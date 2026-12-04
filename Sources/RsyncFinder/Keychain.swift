@@ -1,7 +1,7 @@
 import AppKit
 import Security
 
-/// Heslá k serverom v Kľúčenke macOS. Účet je `user@server`, pri hesle ku kľúču `key:/cesta`.
+/// Heslá k serverom v Kľúčenke macOS. Účet je `user@server`.
 enum Keychain {
     private static let service = "Rsync Commander"
 
@@ -55,38 +55,54 @@ enum Askpass {
             exit(0)
         }
 
-        let isPassphrase = prompt.lowercased().contains("passphrase")
-        let account: String
-        if isPassphrase, let open = prompt.firstIndex(of: "'"), let close = prompt.lastIndex(of: "'"), open < close {
-            account = "key:" + prompt[prompt.index(after: open)..<close]
-        } else {
-            account = host ?? prompt
+        // Text výzvy môže pri niektorých spôsoboch prihlásenia určiť server. Uložené heslo preto
+        // vydáme iba na presnú výzvu, ktorú ssh samo skladá pre tento server ("user@server's password:").
+        // Na čokoľvek iné (heslo ku kľúču, vlastné otázky servera) sa vždy pýtame používateľa
+        // a nič neukladáme – heslá ku kľúčom si ssh v macOS ukladá samo (UseKeychain).
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        var account: String?
+        if let host, !host.isEmpty {
+            let expected = host.contains("@") ? "\(host)'s password:" : "@\(host)'s password:"
+            let matches = host.contains("@") ? trimmed == expected
+                : (trimmed.hasSuffix(expected) && !trimmed.dropLast(expected.count).contains(" "))
+            if matches { account = host }
         }
+        let isPassphrase = account == nil && trimmed.lowercased().hasPrefix("enter passphrase for key")
 
         // Uložené heslo použijeme, ale ak sa ssh pýta hneď znova, bolo zlé – vtedy sa opýtame.
-        let marker = FileManager.default.temporaryDirectory
-            .appendingPathComponent("rsc-askpass-\(abs(account.hashValue))")
-        let askedRecently: Bool = {
-            guard let date = (try? FileManager.default.attributesOfItem(atPath: marker.path))?[.modificationDate] as? Date
-            else { return false }
-            return Date().timeIntervalSince(date) < 10
-        }()
-        if !askedRecently, let stored = Keychain.get(account) {
-            FileManager.default.createFile(atPath: marker.path, contents: nil)
-            print(stored)
-            exit(0)
+        var askedRecently = false
+        if let account {
+            let marker = FileManager.default.temporaryDirectory
+                .appendingPathComponent("rsc-askpass-\(abs(account.hashValue))")
+            if let date = (try? FileManager.default.attributesOfItem(atPath: marker.path))?[.modificationDate] as? Date {
+                askedRecently = Date().timeIntervalSince(date) < 10
+            }
+            if !askedRecently, let stored = Keychain.get(account) {
+                FileManager.default.createFile(atPath: marker.path, contents: nil)
+                print(stored)
+                exit(0)
+            }
         }
 
         let alert = makeAlert()
-        alert.messageText = isPassphrase ? L("Heslo ku kľúču") : L("Heslo pre \(host ?? "server")")
+        if account != nil {
+            alert.messageText = L("Heslo pre \(host ?? "server")")
+        } else if isPassphrase {
+            alert.messageText = L("Heslo ku kľúču")
+        } else {
+            alert.messageText = L("Server \(host ?? "") sa pýta")
+        }
         alert.informativeText = askedRecently ? L("Uložené heslo server neprijal.") + "\n" + prompt : prompt
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 28, width: 300, height: 24))
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: account != nil ? 28 : 0, width: 300, height: 24))
         let save = NSButton(checkboxWithTitle: L("Uložiť do Kľúčenky"), target: nil, action: nil)
         save.frame = NSRect(x: 0, y: 0, width: 300, height: 20)
-        save.state = Keychain.get(account) != nil ? .on : .off
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: 54))
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 300, height: account != nil ? 54 : 24))
         box.addSubview(field)
-        box.addSubview(save)
+        if let account {
+            // Uloženie ponúkame len pri bežnom hesle k serveru.
+            save.state = Keychain.get(account) != nil ? .on : .off
+            box.addSubview(save)
+        }
         alert.accessoryView = box
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: L("Zrušiť"))
@@ -94,7 +110,7 @@ enum Askpass {
         guard alert.runModal() == .alertFirstButtonReturn else { exit(1) }
 
         let password = field.stringValue
-        if save.state == .on {
+        if let account, save.state == .on {
             Keychain.set(password, for: account)
         }
         print(password)

@@ -91,6 +91,9 @@ enum SSH {
             "-o", "ControlPath=~/.ssh/rsc-%C",
             "-o", "ControlPersist=600",
             "-o", "ConnectTimeout=15",
+            // Heslá ku kľúčom si ukladá ssh od Apple do Kľúčenky samo; iné ssh túto voľbu ignoruje.
+            "-o", "IgnoreUnknown=UseKeychain",
+            "-o", "UseKeychain=yes",
         ]
         if let port = port(for: host) { options += ["-p", "\(port)"] }
         if let key = keyFile(for: host) {
@@ -101,7 +104,7 @@ enum SSH {
 
     /// Hodnota pre `rsync -e`. rsync ju delí na medzerách, cesty s medzerou preto dávame do úvodzoviek.
     static func remoteShell(for host: String) -> String {
-        (["ssh"] + options(for: host))
+        (["/usr/bin/ssh"] + options(for: host))
             .map { $0.contains(" ") ? "\"\($0)\"" : $0 }
             .joined(separator: " ")
     }

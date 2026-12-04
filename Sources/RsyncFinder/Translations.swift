@@ -544,5 +544,7 @@ enum Translations {
             "The server did not accept the saved password.",
         "Uložiť do Kľúčenky":
             "Save in Keychain",
+        "Server %@ sa pýta":
+            "Server %@ asks",
     ]
 }
