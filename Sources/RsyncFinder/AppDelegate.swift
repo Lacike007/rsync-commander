@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     private var jobItems: [UUID: NSMenuItem] = [:]
     private var commander: CommanderWindowController?
     private var flashText: String?
+    private let jobsMenu = NSMenu()
     private var flashToken = 0
     private var tool: RsyncTool { RsyncTool.current }
 
@@ -301,11 +302,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     // MARK: - Menu v lište
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        if menu === jobsMenu {
+            fillJobsMenu()
+            return
+        }
         menu.removeAllItems()
         jobItems.removeAll()
 
         menu.addItem(item(L("Otvoriť okno s panelmi…"), #selector(openWindowFromMenu)))
         menu.addItem(item(L("Prenosy…"), #selector(showTransfers as () -> Void)))
+        let saved = SavedJobs.all
+        if !saved.isEmpty {
+            let entry = NSMenuItem(title: L("Uložené úlohy"), action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            saved.forEach { sub.addItem(savedJobItem($0)) }
+            entry.submenu = sub
+            menu.addItem(entry)
+        }
         menu.addItem(.separator())
 
         if jobs.isEmpty {
@@ -570,6 +583,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         completionHandler([.banner, .sound])
     }
 
+    // MARK: - Uložené úlohy
+
+    private func savedJobItem(_ job: SavedJob) -> NSMenuItem {
+        let entry = NSMenuItem(title: job.name, action: #selector(runSavedJob(_:)), keyEquivalent: "")
+        entry.target = self
+        entry.representedObject = job.id.uuidString
+        entry.toolTip = SavedJobs.summary(job.options)
+        return entry
+    }
+
+    private func fillJobsMenu() {
+        jobsMenu.removeAllItems()
+        jobsMenu.addItem(command(L("Uložiť ako úlohu…"), .saveJob, "s"))
+        jobsMenu.addItem(command(L("Spravovať úlohy…"), .manageJobs))
+        let saved = SavedJobs.all
+        if !saved.isEmpty { jobsMenu.addItem(.separator()) }
+        saved.forEach { jobsMenu.addItem(savedJobItem($0)) }
+    }
+
+    @objc private func runSavedJob(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String,
+              let job = SavedJobs.all.first(where: { $0.id.uuidString == id }) else { return }
+        // Potvrdenie sa ukazuje nad oknom s panelmi, preto ho najprv otvoríme.
+        openCommander(mode: nil, sources: [])
+        commander?.runSaved(job)
+    }
+
     // MARK: - Hlavné menu
 
     private func command(_ title: String, _ command: WindowCommand, _ key: String = "",
@@ -635,6 +675,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         toolsItem.submenu = toolsMenu
         main.addItem(paneItem)
         main.addItem(toolsItem)
+
+        let jobsItem = NSMenuItem()
+        jobsMenu.title = L("Úlohy")
+        jobsMenu.delegate = self
+        fillJobsMenu()
+        jobsItem.submenu = jobsMenu
+        main.addItem(jobsItem)
 
         let windowItem = NSMenuItem()
         let windowMenu = NSMenu(title: L("Okno"))

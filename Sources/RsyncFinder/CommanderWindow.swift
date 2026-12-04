@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Príkazy z hlavného menu, ktoré sa týkajú okna s panelmi.
 enum WindowCommand: Int {
-    case filter, folderSizes, compare
+    case filter, folderSizes, compare, saveJob, manageJobs
 }
 
 /// Dvojpanelové okno: aktívny panel je zdroj, druhý panel je cieľ.
@@ -29,6 +29,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     private var keyField: NSTextField?
     private var compare: CompareController?
+    private var jobsEditor: SavedJobsEditor?
 
     var onClose: (() -> Void)?
     var onShowTransfers: (() -> Void)?
@@ -358,6 +359,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         case .filter: active.toggleFilter()
         case .folderSizes: active.computeFolderSizes()
         case .compare: compareFolders()
+        case .saveJob: saveJobDialog()
+        case .manageJobs: manageJobs()
         }
     }
 
@@ -492,6 +495,94 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         if onStart?(options) == true {
             draft.options.dryRun = false
             highlight(nil)
+        }
+    }
+
+    // MARK: - Uložené úlohy
+
+    /// Uloží prenos z aktívneho panela do druhého ako pomenovanú úlohu.
+    private func saveJobDialog() {
+        let source = active
+        let target = passive
+        guard !source.path.isEmpty, !target.path.isEmpty else { return }
+        if source.isRemote && target.isRemote {
+            warn(L("Medzi dvoma servermi sa prenášať nedá"), L("rsync vie prenášať len medzi týmto Macom a serverom. V jednom z panelov otvorte lokálny priečinok."))
+            return
+        }
+        var options = draft.options
+        let selection = source.selectedPaths
+        options.sources = selection.isEmpty ? [source.path] : selection
+        options.contentsOnly = selection.isEmpty
+        options.destination = target.path
+        options.dryRun = false
+        options.filesFromPath = nil
+
+        let alert = NSAlert()
+        alert.messageText = L("Uložiť ako úlohu")
+        alert.informativeText = (selection.isEmpty
+            ? L("Obsah priečinka \(source.path)")
+            : L("Označené položky (\(selection.count)) z \(source.path)"))
+            + L("\n→ \(target.path)\n\nUloží sa aj aktuálne nastavenie volieb pod panelmi. Úlohu potom spustíte z menu Úlohy.")
+        let name = NSTextField(string: Preferences.shortName(source.path) + " → " + Preferences.shortName(target.path))
+        let mode = NSPopUpButton()
+        mode.addItems(withTitles: JobMode.allCases.map { $0.title })
+        func label(_ text: String) -> NSTextField {
+            let field = NSTextField(labelWithString: text)
+            field.alignment = .right
+            return field
+        }
+        let grid = NSGridView(views: [[label(L("Názov:")), name], [label(L("Režim:")), mode]])
+        grid.rowSpacing = 8
+        grid.columnSpacing = 8
+        grid.column(at: 0).xPlacement = .trailing
+        grid.cell(for: mode)?.xPlacement = .leading
+        name.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        grid.setFrameSize(grid.fittingSize)
+        alert.accessoryView = grid
+        alert.addButton(withTitle: L("Uložiť"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        alert.window.initialFirstResponder = name
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            options.mode = JobMode.allCases[max(0, mode.indexOfSelectedItem)]
+            let title = name.stringValue.trimmingCharacters(in: .whitespaces)
+            SavedJobs.all.append(SavedJob(name: title.isEmpty ? options.shortTitle : title, options: options))
+            self.statusLabel.stringValue = L("Úloha uložená – nájdete ju v menu Úlohy.")
+        }
+    }
+
+    private func manageJobs() {
+        let editor = SavedJobsEditor()
+        editor.onRun = { [weak self] job in
+            DispatchQueue.main.async { self?.runSaved(job) }
+        }
+        jobsEditor = editor
+        editor.begin(on: window)
+    }
+
+    /// Spustí uloženú úlohu. Zrkadlenie a presun si potvrdenie pýtajú samy.
+    func runSaved(_ job: SavedJob) {
+        let options = job.options
+        if let missing = options.sources.first(where: { !RsyncCommand.isRemote($0) && !FileManager.default.fileExists(atPath: $0) }) {
+            warn(L("Zdroj úlohy sa nenašiel"), missing)
+            return
+        }
+        if RsyncCommand.unsafeRemotePath(in: options.sources + [options.destination], tool: .current) != nil {
+            warn(L("Názov so špeciálnymi znakmi"), RsyncCommand.unsafeRemoteMessage)
+            return
+        }
+        if options.mode == .mirror || options.mode == .move {
+            _ = onStart?(options)
+            return
+        }
+        let alert = NSAlert()
+        alert.messageText = L("Spustiť úlohu „\(job.name)“?")
+        alert.informativeText = SavedJobs.summary(options)
+        alert.addButton(withTitle: L("Spustiť"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            DispatchQueue.main.async { _ = self?.onStart?(options) }
         }
     }
 

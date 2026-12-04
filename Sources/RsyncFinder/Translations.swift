@@ -551,6 +551,8 @@ enum Translations {
             "Move up",
         "Posunúť nižšie":
             "Move down",
+        "Premenovať…":
+            "Rename…",
         "Odobrať":
             "Remove",
         "Odoberie položku z obľúbených":
@@ -765,5 +767,35 @@ enum Translations {
             "On the clipboard: %@ – ⌘V pastes a copy, ⌥⌘V moves",
         "V schránke nie sú žiadne súbory":
             "There are no files on the clipboard",
+        "Uložené úlohy":
+            "Saved Jobs",
+        "Uložiť ako úlohu…":
+            "Save as Job…",
+        "Spravovať úlohy…":
+            "Manage Jobs…",
+        "Úlohy":
+            "Jobs",
+        "Uložiť ako úlohu":
+            "Save as Job",
+        "Obsah priečinka %@":
+            "Contents of %@",
+        "Označené položky (%@) z %@":
+            "Selected items (%@) from %@",
+        "\n→ %@\n\nUloží sa aj aktuálne nastavenie volieb pod panelmi. Úlohu potom spustíte z menu Úlohy.":
+            "\n→ %@\n\nThe current options below the panes are saved too. Run the job later from the Jobs menu.",
+        "Režim:":
+            "Mode:",
+        "Úloha uložená – nájdete ju v menu Úlohy.":
+            "Job saved – you will find it in the Jobs menu.",
+        "Zdroj úlohy sa nenašiel":
+            "The job's source was not found",
+        "Spustiť úlohu „%@“?":
+            "Run the job “%@”?",
+        "Spustiť":
+            "Run",
+        "%@ položiek z %@":
+            "%@ items from %@",
+        "Premenovať úlohu":
+            "Rename Job",
     ]
 }
