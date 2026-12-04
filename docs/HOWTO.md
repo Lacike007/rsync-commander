@@ -20,6 +20,15 @@ Step-by-step recipes for common tasks.
 - [Open a file or preview it](#open-a-file-or-preview-it)
 - [Edit a file in an editor](#edit-a-file-in-an-editor)
 - [New folder, rename, delete](#new-folder-rename-delete)
+- [Compare two folders and transfer only the differences](#compare-two-folders-and-transfer-only-the-differences)
+- [Save a transfer as a job](#save-a-transfer-as-a-job)
+- [Clipboard and drag and drop](#clipboard-and-drag-and-drop)
+- [Tabs, history, filter and folder sizes](#tabs-history-filter-and-folder-sizes)
+- [Find files](#find-files)
+- [Rename several items at once](#rename-several-items-at-once)
+- [Terminal in the open folder](#terminal-in-the-open-folder)
+- [Transfer queue](#transfer-queue)
+- [Light and dark appearance](#light-and-dark-appearance)
 - [Exclude some files](#exclude-some-files)
 - [Menu bar icon or Dock](#menu-bar-icon-or-dock)
 - [Change the language](#change-the-language)
@@ -312,6 +321,96 @@ Everything applies to the active pane. The same actions are in the right-click m
 
 When deleting you choose **Move to Trash** (can be undone) or **Delete Permanently** (cannot).
 Some network volumes have no Trash – only permanent deletion works there.
+
+## Compare two folders and transfer only the differences
+
+1. Open the first folder in one pane and the second in the other (one may be on a server).
+2. Click **Compare…** (or `⌘D`).
+3. A list of the files that differ opens. Each has a direction and a status:
+   - **→ only on the left** / **← only on the right** – the file exists on one side only,
+   - **→ newer on the left** / **← newer on the right** – it exists on both sides, one is newer,
+   - **≠ differs, same time** – the app cannot tell which one is right; it is unchecked and you decide.
+4. Uncheck what you do not want to transfer. Click the arrow of a changed file to flip its
+   direction. `Space` checks or unchecks the selected rows.
+5. **Synchronize Checked** starts the transfer – one left to right and one right to left.
+
+Comparing changes nothing and synchronizing **never deletes**; use Mirror to delete in the
+destination. By default size and modification time are compared. **Also compare file
+contents** computes checksums – slower, but it also catches files with the same size and
+time. The patterns from the *Exclude* field apply here too.
+
+## Save a transfer as a job
+
+Useful for what you do repeatedly – for example backing up photos to an external drive.
+
+1. Set the panes as for a normal transfer: source in the active pane, destination in the
+   other. Select items, or select nothing and the job works with the whole folder.
+2. Menu **Jobs → Save as Job…** (`⌘S`), enter a name and a mode (Copy, Move, Mirror,
+   Verify). The options below the panes are saved too (verification, limit, excludes…).
+3. Run the job from the **Jobs** menu, or from the menu bar icon → **Saved Jobs**.
+   The app asks before running; mirror and move show the same confirmations as elsewhere.
+
+**Jobs → Manage Jobs…** renames or removes a job.
+
+## Clipboard and drag and drop
+
+- `⌘C` copies the selected items to the clipboard, `⌘V` pastes them into the folder in the
+  active pane, `⌥⌘V` moves them there. This also works between Finder and the app.
+- You can drag items from pane to pane, onto a folder in the list, from Finder into a pane
+  and from a pane to Finder. Dropping means a **copy**; hold `⌘` to move.
+- Pasting and dropping start a normal rsync transfer with the current options; a move asks
+  for confirmation.
+
+## Tabs, history, filter and folder sizes
+
+- **The `..` row** at the top of the list leads one level up – `Enter` or double-click. After
+  opening a folder the cursor is on it, so you can walk around with the keyboard alone.
+- **History:** `⌘[` returns to the previous folder, `⌘]` goes forward again.
+- **Tabs:** `⌘T` opens a new tab in the pane, `⌘W` closes it, `⌃Tab` switches. The tab bar
+  appears when a pane has more than one. Tabs with local folders are remembered.
+- **Filter:** `⌘F` (or the button next to the path) shows a field; the list narrows as you
+  type, ignoring case and accents. `Enter` returns to the list, `Esc` clears the filter.
+- **Folder sizes:** `⌥⌘I` or right-click → *Calculate Folder Size*. It measures the selected
+  folders; with none selected, all folders in the pane. On a server it runs `du`.
+
+## Find files
+
+Menu **Tools → Find Files…** (`⇧⌘F`) searches by name in the active pane's folder and all
+its subfolders. Type part of the name, or a mask with `*` and `?` (e.g. `*.jpg`).
+Double-click a result (or **Go to File**) to open its folder in the pane with the file
+selected. On a server the search runs `find`.
+
+## Rename several items at once
+
+1. Select the items and choose **Tools → Batch Rename…** (`⇧⌘R`).
+2. Set the rules; the table shows the original and the new name right away:
+   - **Name mask** – `[N]` is the original name without extension, `[C]` a counter.
+     E.g. `Holiday [C]` gives *Holiday 01.jpg, Holiday 02.jpg…*
+   - **Find / Replace** – replaces text in the name; an empty *Replace* removes it.
+     With *Regular expression* the pattern is a regex and `$1`, `$2` work in the replacement.
+   - **Counter from** and **digits** – where counting starts and how many digits to pad to.
+   - **Letters** – unchanged, lowercase or uppercase.
+3. **Rename**. The file extension is kept. Collisions (the same name twice, a name that
+   already exists in the folder) are red and block the rename.
+
+Batch rename cannot be undone.
+
+## Terminal in the open folder
+
+**Tools → Open Terminal in This Folder** (`⌥⌘T`). In a local folder Terminal opens right
+there; on a server it logs in over SSH with the same port and key and changes to the open
+folder.
+
+## Transfer queue
+
+By default every transfer starts right away, several at once if need be. In **Settings**
+you can turn on **Run transfers one at a time (queue)**: a new transfer then waits for the
+previous one to finish. Start a waiting transfer right away with *More options* (⋯) in the
+Transfers window → **Start Now**.
+
+## Light and dark appearance
+
+**Settings → Appearance**: *System Default*, *Light* or *Dark*.
 
 ## Exclude some files
 

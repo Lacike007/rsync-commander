@@ -20,6 +20,15 @@ Postupy pre bežné úlohy, krok za krokom.
 - [Otvoriť súbor alebo si pozrieť náhľad](#otvoriť-súbor-alebo-si-pozrieť-náhľad)
 - [Upraviť súbor v editore](#upraviť-súbor-v-editore)
 - [Nový priečinok, premenovanie, mazanie](#nový-priečinok-premenovanie-mazanie)
+- [Porovnať dva priečinky a preniesť len rozdiely](#porovnať-dva-priečinky-a-preniesť-len-rozdiely)
+- [Uložiť si prenos ako úlohu](#uložiť-si-prenos-ako-úlohu)
+- [Schránka a ťahanie myšou](#schránka-a-ťahanie-myšou)
+- [Karty, história, filter a veľkosť priečinkov](#karty-história-filter-a-veľkosť-priečinkov)
+- [Hľadať súbory](#hľadať-súbory)
+- [Premenovať viac položiek naraz](#premenovať-viac-položiek-naraz)
+- [Terminál v otvorenom priečinku](#terminál-v-otvorenom-priečinku)
+- [Fronta prenosov](#fronta-prenosov)
+- [Svetlý a tmavý vzhľad](#svetlý-a-tmavý-vzhľad)
 - [Vynechať niektoré súbory](#vynechať-niektoré-súbory)
 - [Ikona v menu lište alebo v Docku](#ikona-v-menu-lište-alebo-v-docku)
 - [Zmeniť jazyk](#zmeniť-jazyk)
@@ -46,7 +55,7 @@ Okno otvoríte aj z Findera: označte súbory alebo priečinky → pravý klik �
 - **Aktívny panel** je ten, v ktorom ste naposledy klikli; jeho cesta hore je tučným písmom. Je to **zdroj**. Druhý panel je **cieľ**.
 - Šípka na tlačidlách (napr. *Kopírovať →*) ukazuje, ktorým smerom sa bude prenášať.
 - Panel prepnete klávesom `Tab` alebo kliknutím doň.
-- Do priečinka vojdete klávesom `Enter` alebo dvojklikom, o úroveň vyššie klávesom `⌫`.
+- Do priečinka vojdete klávesom `Enter` alebo dvojklikom, o úroveň vyššie klávesom `⌫` alebo cez riadok `..` navrchu zoznamu.
 - Súbor sa klávesom `Enter` alebo dvojklikom otvorí v predvolenej aplikácii, `medzerník` ukáže náhľad.
 - Viac položiek označíte s `⌘` alebo `⇧`, ako vo Finderi.
 - Spodný riadok okna ukazuje stav poslednej úlohy. Šípka na jeho začiatku rozbalí výpis rsyncu.
@@ -306,6 +315,96 @@ Všetko sa týka aktívneho panela. Tie isté akcie sú aj v menu po pravom klik
 
 Pri mazaní si vyberiete **Presunúť do Koša** (dá sa vrátiť) alebo **Zmazať natrvalo** (nedá
 sa vrátiť). Na niektorých sieťových diskoch Kôš nie je – tam funguje len mazanie natrvalo.
+
+## Porovnať dva priečinky a preniesť len rozdiely
+
+1. V jednom paneli otvorte prvý priečinok, v druhom druhý (jeden z nich môže byť na serveri).
+2. Kliknite na **Porovnať…** (alebo `⌘D`).
+3. Otvorí sa zoznam súborov, ktoré sa líšia. Pri každom vidíte smer a stav:
+   - **→ len vľavo** / **← len vpravo** – súbor je len na jednej strane,
+   - **→ novší vľavo** / **← novší vpravo** – súbor je na oboch stranách, jeden je novší,
+   - **≠ líši sa, rovnaký čas** – appka nevie, ktorý je správny; nie je zaškrtnutý a rozhodnete vy.
+4. Odškrtnite, čo preniesť nechcete. Klikom na šípku pri zmenenom súbore otočíte smer.
+   `Medzerník` zaškrtne alebo odškrtne označené riadky.
+5. **Synchronizovať označené** spustí prenos – jeden zľava doprava a jeden sprava doľava.
+
+Porovnanie nič nemení a pri synchronizácii sa **nič nemaže**; na mazanie v cieli slúži
+Zrkadliť. Bežne sa porovnáva veľkosť a čas zmeny. Voľba **Porovnať aj obsah súborov**
+počíta kontrolné súčty – je pomalšia, ale odhalí aj súbory s rovnakou veľkosťou a časom.
+Vzory z poľa *Vynechať* platia aj tu.
+
+## Uložiť si prenos ako úlohu
+
+Hodí sa na to, čo robíte opakovane – napríklad zálohu fotiek na externý disk.
+
+1. Nastavte panely ako pri bežnom prenose: zdroj v aktívnom paneli, cieľ v druhom.
+   Označte položky, alebo neoznačte nič a úloha bude pracovať s celým priečinkom.
+2. Menu **Úlohy → Uložiť ako úlohu…** (`⌘S`), zadajte názov a režim (Kopírovať, Presunúť,
+   Zrkadliť, Overiť). Uložia sa aj voľby pod panelmi (overenie, limit, vynechané súbory…).
+3. Úlohu spustíte z menu **Úlohy**, alebo z ikony v menu lište → **Uložené úlohy**.
+   Pred spustením sa appka opýta; pri zrkadlení a presune platia rovnaké potvrdenia ako inde.
+
+**Úlohy → Spravovať úlohy…** úlohu premenuje alebo odoberie.
+
+## Schránka a ťahanie myšou
+
+- `⌘C` skopíruje označené položky do schránky, `⌘V` ich vloží do priečinka v aktívnom
+  paneli, `⌥⌘V` ich tam presunie. Funguje to aj medzi Finderom a appkou.
+- Položky môžete ťahať myšou z panela do panela, na priečinok v zozname, z Findera do
+  panela aj z panela do Findera. Pustenie znamená **kópiu**; s podržaným `⌘` presun.
+- Vloženie aj pustenie spustí bežný prenos cez rsync s nastavenými voľbami, presun si pýta
+  potvrdenie.
+
+## Karty, história, filter a veľkosť priečinkov
+
+- **Riadok `..`** navrchu zoznamu vedie o úroveň vyššie – `Enter` alebo dvojklik. Po otvorení
+  priečinka je kurzor na ňom, takže sa dá chodiť len klávesnicou.
+- **História:** `⌘[` vráti do predošlého priečinka, `⌘]` späť dopredu.
+- **Karty:** `⌘T` otvorí v paneli novú kartu, `⌘W` ju zavrie, `⌃Tab` prepína. Lišta s kartami
+  sa ukáže, keď je v paneli viac než jedna. Karty s lokálnymi priečinkami sa pamätajú.
+- **Filter:** `⌘F` (alebo tlačidlo vedľa cesty) ukáže pole; zoznam sa zužuje počas písania,
+  bez ohľadu na veľké písmená a diakritiku. `Enter` vráti kurzor do zoznamu, `Esc` filter zruší.
+- **Veľkosť priečinkov:** `⌥⌘I` alebo pravý klik → *Spočítať veľkosť priečinka*. Spočíta
+  označené priečinky; ak nie je označený žiadny, všetky v paneli. Na serveri sa na to
+  spustí príkaz `du`.
+
+## Hľadať súbory
+
+Menu **Nástroje → Hľadať súbory…** (`⇧⌘F`) hľadá podľa názvu v priečinku aktívneho panela
+a vo všetkých jeho podpriečinkoch. Napíšte časť názvu, alebo masku s `*` a `?`
+(napr. `*.jpg`). Dvojklik na výsledok (alebo **Prejsť na súbor**) otvorí jeho priečinok
+v paneli a súbor označí. Na serveri sa na hľadanie spustí príkaz `find`.
+
+## Premenovať viac položiek naraz
+
+1. Označte položky a zvoľte **Nástroje → Hromadne premenovať…** (`⇧⌘R`).
+2. Nastavte pravidlá; tabuľka hneď ukazuje pôvodný a nový názov:
+   - **Maska názvu** – `[N]` je pôvodný názov bez prípony, `[C]` počítadlo.
+     Napr. `Dovolenka [C]` urobí *Dovolenka 01.jpg, Dovolenka 02.jpg…*
+   - **Hľadať / Nahradiť** – nahradí text v názve; prázdne *Nahradiť* ho odstráni.
+     S voľbou *Regulárny výraz* sa hľadá vzor a v nahradení fungujú `$1`, `$2`.
+   - **Počítadlo od** a **číslic** – od čoho počíta a na koľko miest dopĺňa nuly.
+   - **Písmená** – bez zmeny, malé alebo veľké.
+3. **Premenovať**. Prípona súboru sa zachová. Kolízie (rovnaký názov dvakrát, názov, ktorý
+   už v priečinku je) sú červené a premenovanie nepovolia.
+
+Hromadné premenovanie sa nedá vrátiť späť.
+
+## Terminál v otvorenom priečinku
+
+**Nástroje → Otvoriť Terminál v tomto priečinku** (`⌥⌘T`). V lokálnom priečinku otvorí
+Terminál rovno tam; na serveri sa prihlási cez SSH s rovnakým portom a kľúčom a prejde do
+otvoreného priečinka.
+
+## Fronta prenosov
+
+Bežne beží každý prenos hneď, aj viac naraz. V **Nastaveniach** sa dá zapnúť
+**Prenosy spúšťať po jednom (fronta)**: nový prenos potom čaká, kým dobehne predošlý.
+Čakajúci prenos spustíte hneď cez *Ďalšie možnosti* (⋯) v okne Prenosy → **Spustiť hneď**.
+
+## Svetlý a tmavý vzhľad
+
+**Nastavenia → Vzhľad**: *Podľa systému*, *Svetlý* alebo *Tmavý*.
 
 ## Vynechať niektoré súbory
 

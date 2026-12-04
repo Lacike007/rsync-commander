@@ -16,6 +16,11 @@ opens from the **?** button in the app window.
 - pause, cancel, and resume of interrupted transfers
 - progress in the window (status line and a collapsible rsync output pane), in a Transfers window, in the menu bar, on the Dock icon and optionally in Terminal
 - create, rename and delete folders right in the panes; editable favorites
+- folder comparison with a preview: for each file you choose whether and in which direction it is transferred
+- saved jobs (e.g. a regular backup in one click), an optional transfer queue
+- clipboard like in Finder (`⌘C`, `⌘V`, `⌥⌘V`), drag and drop between panes and from/to Finder
+- tabs in panes, back/forward history, quick filter, folder sizes, file search, batch rename, Terminal or SSH in the open folder
+- light and dark appearance, or follow the system
 - open files in their default apps, preview with Space (Quick Look), edit in an editor with F4 – including files on a server
 - servers over SSH: browse right in a pane, upload and download, key files, passwords in the macOS Keychain, import of FileZilla sites; SMB/AFP/NFS network shares
 - optionally without the menu bar icon – as a regular Dock app
@@ -108,7 +113,17 @@ against the contents of the other one. With a selection, only on the selected it
 | `Tab` | switch pane |
 | `Enter`, double-click, `⌘O` | open folder; open a file in its default app |
 | `Space` or `⌘Y` | Quick Look preview, as in Finder |
-| `⌫` | go up one level |
+| `⌫`, or `Enter` on the `..` row | one level up |
+| `⌘[` / `⌘]` | previous / next folder (history) |
+| `⌘C`, `⌘V`, `⌥⌘V` | copy to the clipboard, paste, move here |
+| `⌘F` | filter names in the pane (`Esc` clears the filter) |
+| `⌥⌘I` | calculate folder sizes |
+| `⌘T`, `⌘W`, `⌃Tab` | new tab, close tab, next tab |
+| `⌘D` | compare the folders in the panes |
+| `⇧⌘F` | find files |
+| `⇧⌘R` | batch rename the selection |
+| `⌥⌘T` | Terminal (SSH on a server) in the open folder |
+| `⌘S` | save the transfer as a job |
 | `F5` / `F6` | copy / move |
 | `F4` | edit the file in an editor (also directly on a server) |
 | `F2` or `⇧F6` | rename |
@@ -165,6 +180,13 @@ or cancel each job, change its speed limit, or open a Terminal window with the p
   any other question from the server the app always asks you. Key passphrases are never
   stored by the app.
 - **The server's host key** is verified as with plain ssh; for an unknown server the app asks.
+- **Paths from the clipboard and from drag and drop** are accepted only if they are proper
+  file paths or `user@server:path` addresses, and they are handed to rsync after a `--`
+  separator. Another application therefore cannot slip in a "path" through the clipboard
+  that rsync would read as an option.
+- **Folder sizes, search and batch rename on a server** run the commands `du`, `find` and
+  `mv` on the server over SSH under your account. Batch rename changes names as soon as you
+  confirm and cannot be undone.
 - **Editing a file on a server (F4)** overwrites the file right after you save in the
   editor, without asking.
 - **The app is not signed** with an Apple certificate. If you would rather not run a

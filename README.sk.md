@@ -16,6 +16,11 @@ návod otvára tlačidlo **?** v okne appky.
 - pozastavenie, zrušenie a naviazanie na prerušený prenos
 - priebeh v okne (stavový riadok a rozbaliteľný výpis rsyncu), v okne Prenosy, v menu lište, na ikone v Docku a voliteľne v Termináli
 - vytváranie, premenovanie a mazanie priečinkov priamo v paneloch, upraviteľné obľúbené priečinky
+- porovnanie priečinkov s náhľadom: pri každom súbore si zvolíte, či a ktorým smerom sa prenesie
+- uložené úlohy (napr. pravidelná záloha na jeden klik), voliteľná fronta prenosov
+- schránka ako vo Finderi (`⌘C`, `⌘V`, `⌥⌘V`), ťahanie myšou medzi panelmi aj z/do Findera
+- karty v paneloch, história späť/vpred, rýchly filter, veľkosť priečinkov, hľadanie súborov, hromadné premenovanie, Terminál alebo SSH v otvorenom priečinku
+- svetlý a tmavý vzhľad, alebo podľa systému
 - otváranie súborov v predvolených aplikáciách, náhľad medzerníkom (Quick Look), úprava v editore cez F4 – aj súborov na serveri
 - slovenčina a angličtina, prepínateľné za behu
 - servery cez SSH: prehliadanie priamo v paneli, nahrávanie aj sťahovanie, kľúčové súbory, heslá v Kľúčenke macOS, import miest z FileZilly; sieťové disky SMB/AFP/NFS
@@ -107,7 +112,17 @@ obsahu druhého. S označením len s označenými položkami.
 | `Tab` | prepnúť panel |
 | `Enter`, dvojklik, `⌘O` | otvoriť priečinok; súbor v predvolenej aplikácii |
 | `medzerník` alebo `⌘Y` | náhľad (Quick Look) ako vo Finderi |
-| `⌫` | o úroveň vyššie |
+| `⌫`, alebo `Enter` na riadku `..` | o úroveň vyššie |
+| `⌘[` / `⌘]` | predošlý / nasledujúci priečinok (história) |
+| `⌘C`, `⌘V`, `⌥⌘V` | kopírovať do schránky, vložiť, presunúť sem |
+| `⌘F` | filtrovať názvy v paneli (`Esc` filter zruší) |
+| `⌥⌘I` | spočítať veľkosť priečinkov |
+| `⌘T`, `⌘W`, `⌃Tab` | nová karta, zavrieť kartu, ďalšia karta |
+| `⌘D` | porovnať priečinky v paneloch |
+| `⇧⌘F` | hľadať súbory |
+| `⇧⌘R` | hromadne premenovať označené |
+| `⌥⌘T` | Terminál (na serveri SSH) v otvorenom priečinku |
+| `⌘S` | uložiť prenos ako úlohu |
 | `F5` / `F6` | kopírovať / presunúť |
 | `F4` | upraviť súbor v editore (aj priamo na serveri) |
 | `F2` alebo `⇧F6` | premenovať |
@@ -160,6 +175,12 @@ pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminá
   heslo appka použije iba na presnú výzvu, ktorú ssh skladá pre daný server; na inú otázku
   od servera sa vždy opýta vás. Heslá ku kľúčom appka neukladá.
 - **Kľúč servera** sa overuje ako pri bežnom ssh; pri neznámom serveri sa appka opýta.
+- **Cesty zo schránky a z ťahania myšou** appka prijme, len ak sú to riadne cesty k súborom
+  alebo adresy `user@server:cesta`, a rsyncu ich odovzdáva za oddeľovačom `--`. Iná
+  aplikácia tak nemôže cez schránku podstrčiť „cestu“, ktorú by rsync pochopil ako prepínač.
+- **Veľkosť priečinkov, hľadanie a hromadné premenovanie na serveri** spúšťajú na serveri
+  príkazy `du`, `find` a `mv` cez SSH pod vaším účtom. Hromadné premenovanie mení názvy
+  hneď po potvrdení a nedá sa vrátiť späť.
 - **Úprava súboru na serveri (F4)** prepíše súbor hneď po uložení v editore, bez pýtania.
 - **Appka nie je podpísaná** certifikátom Apple. Ak ju nechcete spúšťať ako stiahnutý
   binárny súbor, zostavte si ju zo zdrojového kódu.
