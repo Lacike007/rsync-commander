@@ -535,4 +535,9 @@ EN = {
 "Pred prepísaním súborov v cieli sa opýtať": "Ask before overwriting files in the destination",
 "Pred kopírovaním a presunom appka zistí, ktoré súbory v cieli už sú a líšia sa, a spýta sa, čo s nimi. Pri veľkých priečinkoch na serveri to chvíľu trvá.": "Before copying and moving, the app finds out which files already exist in the destination and differ, and asks what to do with them. With large folders on a server this takes a moment.",
 "v cieli: %@   →   zdroj: %@": "destination: %@   →   source: %@",
+"Prepísať súbory v cieli?": "Overwrite files in the destination?",
+"Cieľ: %@  ·  nových súborov sa prenesie: %@  ·  rovnaké sa preskakujú": "Destination: %@  ·  new files to transfer: %@  ·  identical ones are skipped",
+"Použiť pre všetky ďalšie prenosy a nepýtať sa": "Use for all further transfers and do not ask",
+"Zvolená odpoveď platí, kým appku neukončíte. Natrvalo sa otázka vypína v Nastaveniach.": "The chosen answer applies until you quit the app. The question is turned off permanently in Settings.",
+"Prepísať všetky": "Overwrite All",
 }

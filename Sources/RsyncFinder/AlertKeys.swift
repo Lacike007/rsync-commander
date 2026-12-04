@@ -7,14 +7,19 @@ final class AlertKeys {
     private weak var window: NSWindow?
     private let buttons: [NSButton]
 
-    private init(alert: NSAlert) {
-        window = alert.window
-        buttons = alert.buttons
+    private init(window: NSWindow, buttons: [NSButton]) {
+        self.window = window
+        self.buttons = buttons
     }
 
     static func attach(to alert: NSAlert) {
-        guard !alert.buttons.isEmpty else { return }
-        let keys = AlertKeys(alert: alert)
+        attach(window: alert.window, buttons: alert.buttons)
+    }
+
+    /// Aj pre vlastné okná s radom tlačidiel.
+    static func attach(window: NSWindow, buttons: [NSButton]) {
+        guard !buttons.isEmpty else { return }
+        let keys = AlertKeys(window: window, buttons: buttons)
         // Sledovanie drží samo seba, kým dialóg nezmizne.
         keys.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             keys.handle(event) ? nil : event

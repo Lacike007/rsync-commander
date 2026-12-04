@@ -87,10 +87,13 @@ Pred kopírovaním a presunom appka najprv zistí, čo v cieli už je (skúšobn
 - **Súbor, ktorý v cieli je, ale líši sa**, sa bez vášho súhlasu neprepíše. Appka ukáže
   zoznam takých súborov – pri každom veľkosť a dátum v cieli aj v zdroji a čo sa líši –
   a ponúkne:
-  - **Prepísať** – cieľ sa nahradí súbormi zo zdroja,
+  - **Prepísať všetky** – cieľ sa nahradí súbormi zo zdroja,
   - **Preskočiť existujúce** – prenesú sa len súbory, ktoré v cieli chýbajú,
   - **Prepísať len staršie** – súbor, ktorý je v cieli novší, ostane,
   - **Zrušiť** – nič sa nezmení.
+
+  Zaškrtnutím **Použiť pre všetky ďalšie prenosy a nepýtať sa** si appka odpoveď zapamätá,
+  kým ju neukončíte.
 
 Ak v cieli nič odlišné nie je, prenos sa spustí hneď. Otázka sa dá vypnúť v
 **Nastaveniach** (*Pred prepísaním súborov v cieli sa opýtať*) – potom sa odlišné súbory

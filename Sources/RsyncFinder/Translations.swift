@@ -1023,12 +1023,8 @@ enum Translations {
             "The destination already has a file that differs",
         "V cieli už je %@ súborov, ktoré sa líšia":
             "The destination already has %@ files that differ",
-        "Cieľ: %@\n\nSúbory s rovnakou veľkosťou aj časom sa preskakujú vždy. Nových súborov sa prenesie: %@.":
-            "Destination: %@\n\nFiles with the same size and time are always skipped. New files to transfer: %@.",
         "… a ďalších %@":
             "… and %@ more",
-        "Prepísať":
-            "Overwrite",
         "Preskočiť existujúce":
             "Skip Existing",
         "Prepísať len staršie":
@@ -1039,5 +1035,15 @@ enum Translations {
             "Before copying and moving, the app finds out which files already exist in the destination and differ, and asks what to do with them. With large folders on a server this takes a moment.",
         "v cieli: %@   →   zdroj: %@":
             "destination: %@   →   source: %@",
+        "Prepísať súbory v cieli?":
+            "Overwrite files in the destination?",
+        "Cieľ: %@  ·  nových súborov sa prenesie: %@  ·  rovnaké sa preskakujú":
+            "Destination: %@  ·  new files to transfer: %@  ·  identical ones are skipped",
+        "Použiť pre všetky ďalšie prenosy a nepýtať sa":
+            "Use for all further transfers and do not ask",
+        "Zvolená odpoveď platí, kým appku neukončíte. Natrvalo sa otázka vypína v Nastaveniach.":
+            "The chosen answer applies until you quit the app. The question is turned off permanently in Settings.",
+        "Prepísať všetky":
+            "Overwrite All",
     ]
 }

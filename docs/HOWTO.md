@@ -90,10 +90,13 @@ run, nothing is transferred):
 - **A file that exists in the destination but differs** is not overwritten without your
   consent. The app lists such files, each with its size and date in the destination and in
   the source and with what differs, and offers:
-  - **Overwrite** – the destination is replaced with the files from the source,
+  - **Overwrite All** – the destination is replaced with the files from the source,
   - **Skip Existing** – only files missing from the destination are transferred,
   - **Overwrite Older Only** – a file that is newer in the destination is kept,
   - **Cancel** – nothing changes.
+
+  Tick **Use for all further transfers and do not ask** and the app remembers the answer
+  until you quit it.
 
 If nothing in the destination differs, the transfer starts right away. You can turn the
 question off in **Settings** (*Ask before overwriting files in the destination*) – differing

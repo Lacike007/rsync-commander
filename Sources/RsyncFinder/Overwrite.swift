@@ -162,14 +162,14 @@ enum OverwriteCheck {
         }
     }
 
-    /// Opýta sa, čo so súbormi, ktoré v cieli už sú a líšia sa.
+    /// Odpoveď, ktorú si používateľ nechal zapamätať; platí do ukončenia appky.
+    static var remembered: Decision?
+
+    /// Opýta sa, čo so súbormi, ktoré v cieli už sú a líšia sa. Široké nízke okno so zoznamom
+    /// a tlačidlami v jednom rade.
     static func ask(_ result: Result, options: JobOptions, target: [Info?] = [], source: [Info?] = []) -> Decision {
         NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.alertStyle = .warning
         let count = result.conflicts.count
-        alert.messageText = count == 1 ? L("V cieli už je súbor, ktorý sa líši") : L("V cieli už je \(count) súborov, ktoré sa líšia")
-        alert.informativeText = L("Cieľ: \(options.destination)\n\nSúbory s rovnakou veľkosťou aj časom sa preskakujú vždy. Nových súborov sa prenesie: \(result.newFiles).")
 
         var lines: [String] = []
         for (index, conflict) in result.conflicts.prefix(listed).enumerated() {
@@ -178,32 +178,106 @@ enum OverwriteCheck {
             var line = conflict.path
             if old != nil || new != nil {
                 line += "\n    " + L("v cieli: \(old ?? "?")   →   zdroj: \(new ?? "?")")
+            } else {
+                line += "\n    \(conflict.reason)"
             }
-            line += "\n    \(conflict.reason)"
             lines.append(line)
         }
         if count > listed { lines.append(L("… a ďalších \(count - listed)")) }
-        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 520, height: 200))
+
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 760, height: 300),
+                            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        panel.title = L("Prepísať súbory v cieli?")
+        panel.minSize = NSSize(width: 640, height: 220)
+
+        let title = NSTextField(labelWithString: count == 1 ? L("V cieli už je súbor, ktorý sa líši")
+                                                            : L("V cieli už je \(count) súborov, ktoré sa líšia"))
+        title.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+        let info = NSTextField(labelWithString: L("Cieľ: \(options.destination)  ·  nových súborov sa prenesie: \(result.newFiles)  ·  rovnaké sa preskakujú"))
+        info.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        info.textColor = .secondaryLabelColor
+        info.lineBreakMode = .byTruncatingMiddle
+        info.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 700, height: 120))
         text.isEditable = false
         text.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         text.textContainerInset = NSSize(width: 4, height: 4)
         text.string = lines.joined(separator: "\n")
         text.autoresizingMask = [.width]
-        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 520, height: 200))
+        let scroll = NSScrollView()
         scroll.documentView = text
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
-        alert.accessoryView = scroll
 
-        alert.addButton(withTitle: L("Prepísať"))
-        alert.addButton(withTitle: L("Preskočiť existujúce"))
-        alert.addButton(withTitle: L("Prepísať len staršie"))
-        alert.addButton(withTitle: L("Zrušiť"))
-        switch alert.runKeyed() {
-        case .alertFirstButtonReturn: return .overwrite
-        case .alertSecondButtonReturn: return .skipExisting
-        case .alertThirdButtonReturn: return .onlyOlder
-        default: return .cancel
+        let remember = NSButton(checkboxWithTitle: L("Použiť pre všetky ďalšie prenosy a nepýtať sa"), target: nil, action: nil)
+        remember.toolTip = L("Zvolená odpoveď platí, kým appku neukončíte. Natrvalo sa otázka vypína v Nastaveniach.")
+
+        var decision = Decision.cancel
+        let handler = ButtonHandler { tag in
+            decision = [Decision.cancel, .skipExisting, .onlyOlder, .overwrite][tag]
+            NSApp.stopModal()
         }
+        func button(_ title: String, _ tag: Int) -> NSButton {
+            let b = NSButton(title: title, target: handler, action: #selector(ButtonHandler.tapped(_:)))
+            b.bezelStyle = .rounded
+            b.tag = tag
+            return b
+        }
+        let cancel = button(L("Zrušiť"), 0)
+        let skip = button(L("Preskočiť existujúce"), 1)
+        let older = button(L("Prepísať len staršie"), 2)
+        let overwrite = button(L("Prepísať všetky"), 3)
+        overwrite.keyEquivalent = "\r"
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let bottom = NSStackView(views: [remember, spacer, cancel, skip, older, overwrite])
+        bottom.orientation = .horizontal
+        bottom.spacing = 8
+
+        let content = NSView()
+        let views: [NSView] = [title, info, scroll, bottom]
+        let m: CGFloat = 16
+        var constraints: [NSLayoutConstraint] = []
+        for view in views {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+            constraints.append(view.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: m))
+            constraints.append(view.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -m))
+        }
+        constraints += [
+            title.topAnchor.constraint(equalTo: content.topAnchor, constant: m),
+            info.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 4),
+            scroll.topAnchor.constraint(equalTo: info.bottomAnchor, constant: 8),
+            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 70),
+            bottom.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 12),
+            bottom.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -m),
+        ]
+        NSLayoutConstraint.activate(constraints)
+        panel.contentView = content
+        // Pri pár súboroch stačí nízke okno; dlhý zoznam sa posúva.
+        let rows = min(lines.count * 2, 12)
+        panel.setContentSize(NSSize(width: 760, height: CGFloat(150 + rows * 15)))
+        panel.center()
+
+        AlertKeys.attach(window: panel, buttons: [overwrite, older, skip, cancel])
+        // Cieľ tlačidiel musí žiť, kým je okno otvorené.
+        withExtendedLifetime(handler) { _ = NSApp.runModal(for: panel) }
+        panel.orderOut(nil)
+        if remember.state == .on, decision != .cancel { remembered = decision }
+        return decision
+    }
+}
+
+/// Cieľ tlačidiel vo vlastnom modálnom okne.
+private final class ButtonHandler: NSObject {
+    private let action: (Int) -> Void
+
+    init(_ action: @escaping (Int) -> Void) {
+        self.action = action
+    }
+
+    @objc func tapped(_ sender: NSButton) {
+        action(sender.tag)
     }
 }
