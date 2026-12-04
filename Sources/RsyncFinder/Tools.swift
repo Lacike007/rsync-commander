@@ -50,6 +50,7 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
     private let counterStart = NSTextField(string: "1")
     private let digits = NSTextField(string: "2")
     private let letterCase = NSPopUpButton()
+    private let presets = NSPopUpButton(frame: .zero, pullsDown: true)
     private let status = NSTextField(labelWithString: "")
     private let renameButton = NSButton()
     private weak var parent: NSWindow?
@@ -99,16 +100,41 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
         let findRow = NSStackView(views: [find, regex])
         findRow.orientation = .horizontal
         findRow.spacing = 8
+        // Hotové príklady: výber vyplní polia, náhľad hneď ukáže výsledok.
+        presets.addItem(withTitle: L("Vybrať príklad…"))
+        for (index, preset) in Self.presetList.enumerated() {
+            presets.addItem(withTitle: preset.title)
+            presets.lastItem?.tag = index
+            // Pod názvom príkladu je menším písmom ukážka, čo z čoho vznikne.
+            let text = NSMutableAttributedString(string: preset.title,
+                                                 attributes: [.font: NSFont.menuFont(ofSize: 0)])
+            text.append(NSAttributedString(string: "\n" + preset.example, attributes: [
+                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]))
+            presets.lastItem?.attributedTitle = text
+        }
+        presets.target = self
+        presets.action = #selector(presetChosen)
+
+        let hint = NSTextField(wrappingLabelWithString: L("[N] = pôvodný názov bez prípony, [C] = počítadlo. Pri regulárnom výraze znamená $1 v poli Nahradiť text z prvej zátvorky. Prípona súboru sa nemení. Výsledok vidíte v tabuľke skôr, než čokoľvek potvrdíte."))
+        hint.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        hint.textColor = .secondaryLabelColor
+        hint.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
         let grid = NSGridView(views: [
+            [label(L("Príklady:")), presets],
             [label(L("Maska názvu:")), mask],
             [label(L("Hľadať:")), findRow],
             [label(L("Nahradiť:")), replace],
             [label(L("Počítadlo od:")), counterRow],
+            [NSGridCell.emptyContentView, hint],
         ])
         grid.rowSpacing = 8
         grid.columnSpacing = 8
         grid.column(at: 0).xPlacement = .trailing
         grid.cell(for: counterRow)?.xPlacement = .leading
+        grid.cell(for: presets)?.xPlacement = .leading
 
         for (id, heading) in [("old", L("Pôvodný názov")), ("new", L("Nový názov"))] {
             let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
@@ -170,6 +196,71 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
     func begin(on window: NSWindow) {
         parent = window
         window.beginSheet(panel, completionHandler: nil)
+    }
+
+    private struct Preset {
+        let title: String
+        /// Ukážka v bubline: čo z čoho vznikne.
+        let example: String
+        var mask = "[N]"
+        var find = ""
+        var replace = ""
+        var regex = false
+        var digits = "2"
+        var letterCase = 0
+        /// Pole, ktoré má používateľ prepísať: 0 žiadne, 1 maska, 2 hľadať, 3 nahradiť.
+        var focus = 0
+    }
+
+    private static var presetList: [Preset] {
+        [
+            Preset(title: L("Očíslovať podľa poradia"),
+                   example: L("IMG_4821.jpg → Dovolenka 01.jpg"),
+                   mask: L("Názov [C]"), focus: 1),
+            Preset(title: L("Pridať text pred názov"),
+                   example: L("správa.pdf → 2026 správa.pdf"),
+                   mask: L("Text [N]"), focus: 1),
+            Preset(title: L("Pridať text za názov"),
+                   example: L("správa.pdf → správa kópia.pdf"),
+                   mask: L("[N] text"), focus: 1),
+            Preset(title: L("Odstrániť alebo nahradiť časť názvu"),
+                   example: L("IMG_4821.jpg → Foto 4821.jpg"),
+                   find: "IMG_", replace: "Foto ", focus: 2),
+            Preset(title: L("Podčiarkovníky a bodky na medzery"),
+                   example: L("Moj.novy_subor.txt → Moj novy subor.txt"),
+                   find: "[._]+", replace: " ", regex: true),
+            Preset(title: L("Seriál: nechať len číslo epizódy"),
+                   example: L("Serial.S01E03.1080p.WEB.mkv → S01E03.mkv"),
+                   find: "^.*([Ss]\\d+[Ee]\\d+).*$", replace: "$1", regex: true),
+            Preset(title: L("Seriál: vlastný názov a číslo epizódy"),
+                   example: L("Serial.S01E03.1080p.WEB.mkv → Názov S01E03.mkv"),
+                   find: "^.*([Ss]\\d+[Ee]\\d+).*$", replace: L("Názov $1"), regex: true, focus: 3),
+            Preset(title: L("Seriál: doplniť nulu v čísle epizódy"),
+                   example: L("S01E3.mkv → S01E03.mkv"),
+                   find: "([Ee])(\\d)(?!\\d)", replace: "$10$2", regex: true),
+            Preset(title: L("Všetko malými písmenami"),
+                   example: L("FOTKA.JPG → fotka.jpg"),
+                   letterCase: 1),
+            Preset(title: L("Vrátiť pôvodné nastavenie"),
+                   example: L("Vyprázdni všetky polia")),
+        ]
+    }
+
+    @objc private func presetChosen() {
+        let index = presets.selectedItem?.tag ?? -1
+        guard presets.indexOfSelectedItem > 0, Self.presetList.indices.contains(index) else { return }
+        let preset = Self.presetList[index]
+        mask.stringValue = preset.mask
+        find.stringValue = preset.find
+        replace.stringValue = preset.replace
+        regex.state = preset.regex ? .on : .off
+        counterStart.stringValue = "1"
+        digits.stringValue = preset.digits
+        letterCase.selectItem(at: preset.letterCase)
+        recompute()
+        // Kurzor do poľa, kde treba prepísať vzorový text vlastným.
+        let editable: NSTextField? = [nil, mask, find, replace][preset.focus]
+        if let editable { panel.makeFirstResponder(editable) }
     }
 
     func controlTextDidChange(_ obj: Notification) { recompute() }

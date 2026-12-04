@@ -383,14 +383,19 @@ selected. On a server the search runs `find`.
 ## Rename several items at once
 
 1. Select the items and choose **Tools → Batch Rename…** (`⇧⌘R`).
-2. Set the rules; the table shows the original and the new name right away:
+2. The easiest way is to pick a ready-made recipe from the **Examples** menu – each one
+   shows what becomes what (numbering, text before or after the name, replacing part of
+   the name, underscores to spaces, TV series: only `S01E03`, your own name + `S01E03`,
+   padding the episode number with a zero). Choosing one fills in the fields and the table
+   shows the result on your files right away; then just overwrite the sample text.
+3. You can also set the rules by hand; the table always shows the original and the new name:
    - **Name mask** – `[N]` is the original name without extension, `[C]` a counter.
      E.g. `Holiday [C]` gives *Holiday 01.jpg, Holiday 02.jpg…*
    - **Find / Replace** – replaces text in the name; an empty *Replace* removes it.
      With *Regular expression* the pattern is a regex and `$1`, `$2` work in the replacement.
    - **Counter from** and **digits** – where counting starts and how many digits to pad to.
    - **Letters** – unchanged, lowercase or uppercase.
-3. **Rename**. The file extension is kept. Collisions (the same name twice, a name that
+4. **Rename**. The file extension is kept. Collisions (the same name twice, a name that
    already exists in the folder) are red and block the rename.
 
 Batch rename cannot be undone.

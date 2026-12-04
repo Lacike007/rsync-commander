@@ -378,14 +378,19 @@ v paneli a súbor označí. Na serveri sa na hľadanie spustí príkaz `find`.
 ## Premenovať viac položiek naraz
 
 1. Označte položky a zvoľte **Nástroje → Hromadne premenovať…** (`⇧⌘R`).
-2. Nastavte pravidlá; tabuľka hneď ukazuje pôvodný a nový názov:
+2. Najjednoduchšie je vybrať hotový postup z ponuky **Príklady** – pri každom je ukážka,
+   čo z čoho vznikne (očíslovanie, text pred alebo za názov, nahradenie časti názvu,
+   podčiarkovníky na medzery, seriály: len `S01E03`, vlastný názov + `S01E03`, doplnenie
+   nuly v čísle epizódy). Výber vyplní polia a tabuľka hneď ukáže výsledok na vašich súboroch;
+   vzorový text potom len prepíšete vlastným.
+3. Pravidlá môžete nastaviť aj ručne; tabuľka stále ukazuje pôvodný a nový názov:
    - **Maska názvu** – `[N]` je pôvodný názov bez prípony, `[C]` počítadlo.
      Napr. `Dovolenka [C]` urobí *Dovolenka 01.jpg, Dovolenka 02.jpg…*
    - **Hľadať / Nahradiť** – nahradí text v názve; prázdne *Nahradiť* ho odstráni.
      S voľbou *Regulárny výraz* sa hľadá vzor a v nahradení fungujú `$1`, `$2`.
    - **Počítadlo od** a **číslic** – od čoho počíta a na koľko miest dopĺňa nuly.
    - **Písmená** – bez zmeny, malé alebo veľké.
-3. **Premenovať**. Prípona súboru sa zachová. Kolízie (rovnaký názov dvakrát, názov, ktorý
+4. **Premenovať**. Prípona súboru sa zachová. Kolízie (rovnaký názov dvakrát, názov, ktorý
    už v priečinku je) sú červené a premenovanie nepovolia.
 
 Hromadné premenovanie sa nedá vrátiť späť.
