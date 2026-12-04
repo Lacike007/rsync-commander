@@ -58,6 +58,28 @@ enum SSH {
         UserDefaults.standard.set(ports, forKey: portsKey)
     }
 
+    private static let keysKey = "sshKeys"
+
+    /// Súbor so súkromným kľúčom pre daný server (ssh -i).
+    static func keyFile(for host: String) -> String? {
+        let keys = UserDefaults.standard.dictionary(forKey: keysKey) as? [String: String] ?? [:]
+        return keys[host]
+    }
+
+    static func setKeyFile(_ path: String?, for host: String) {
+        var keys = UserDefaults.standard.dictionary(forKey: keysKey) as? [String: String] ?? [:]
+        keys[host] = (path?.isEmpty ?? true) ? nil : path
+        UserDefaults.standard.set(keys, forKey: keysKey)
+    }
+
+    /// Kľúče z PuTTY (.ppk) OpenSSH nevie čítať – treba ich najprv previesť.
+    static func isPuTTYKey(_ path: String) -> Bool {
+        guard let handle = FileHandle(forReadingAtPath: (path as NSString).expandingTildeInPath) else { return false }
+        defer { try? handle.close() }
+        let head = String(decoding: handle.readData(ofLength: 32), as: UTF8.self)
+        return head.hasPrefix("PuTTY-User-Key-File")
+    }
+
     static func options(for host: String) -> [String] {
         let sshDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh")
         if !FileManager.default.fileExists(atPath: sshDir.path) {
@@ -71,17 +93,23 @@ enum SSH {
             "-o", "ConnectTimeout=15",
         ]
         if let port = port(for: host) { options += ["-p", "\(port)"] }
+        if let key = keyFile(for: host) {
+            options += ["-i", (key as NSString).expandingTildeInPath]
+        }
         return options
     }
 
-    /// Hodnota pre `rsync -e`.
+    /// Hodnota pre `rsync -e`. rsync ju delí na medzerách, cesty s medzerou preto dávame do úvodzoviek.
     static func remoteShell(for host: String) -> String {
-        (["ssh"] + options(for: host)).joined(separator: " ")
+        (["ssh"] + options(for: host))
+            .map { $0.contains(" ") ? "\"\($0)\"" : $0 }
+            .joined(separator: " ")
     }
 
-    /// Prostredie pre procesy, ktoré môžu spustiť ssh: heslo a potvrdenia idú cez dialóg.
-    static var environment: [String: String] {
+    /// Prostredie pre procesy, ktoré môžu spustiť ssh: heslo a potvrdenia idú cez dialóg appky.
+    static func environment(host: String?) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
+        if let host { env["RSC_HOST"] = host }
         if let askpass = askpassPath() {
             env["SSH_ASKPASS"] = askpass
             env["SSH_ASKPASS_REQUIRE"] = "force"
@@ -90,24 +118,14 @@ enum SSH {
         return env
     }
 
+    /// Malý skript, cez ktorý ssh zavolá túto appku v režime `--askpass`. Tá heslo vezme
+    /// z Kľúčenky alebo sa naň opýta v okne.
     private static func askpassPath() -> String? {
+        guard let binary = Bundle.main.executablePath else { return nil }
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("RsyncFinder", isDirectory: true)
         let url = dir.appendingPathComponent("askpass.sh")
-        let script = """
-        #!/bin/sh
-        # Rsync Commander: ssh sa cez tento skript pýta na heslo alebo potvrdenie kľúča servera.
-        export RSC_PROMPT="$1"
-        case "$1" in
-        *"(yes/no"*)
-          answer=$(/usr/bin/osascript -e 'button returned of (display dialog (system attribute "RSC_PROMPT") with title "Rsync Commander" buttons {"No", "Yes"} default button "Yes")' 2>/dev/null) || exit 1
-          if [ "$answer" = "Yes" ]; then echo yes; else echo no; fi
-          ;;
-        *)
-          /usr/bin/osascript -e 'text returned of (display dialog (system attribute "RSC_PROMPT") with title "Rsync Commander" default answer "" with hidden answer)' 2>/dev/null || exit 1
-          ;;
-        esac
-        """
+        let script = "#!/bin/sh\nexec \(quote(binary)) --askpass \"$1\"\n"
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
             if (try? String(contentsOf: url, encoding: .utf8)) != script {
@@ -131,7 +149,7 @@ enum SSH {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
             p.arguments = options(for: host) + [host, command]
-            p.environment = environment
+            p.environment = environment(host: host)
             p.standardInput = FileHandle.nullDevice
             let pipe = Pipe()
             p.standardOutput = pipe
@@ -174,7 +192,7 @@ enum RemoteLister {
             var args = ["--list-only"]
             if let host { args += ["-e", SSH.remoteShell(for: host)] }
             p.arguments = args + [argument]
-            var env = SSH.environment
+            var env = SSH.environment(host: host)
             env["LC_ALL"] = "C"
             p.environment = env
             p.standardInput = FileHandle.nullDevice

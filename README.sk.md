@@ -18,7 +18,7 @@ návod otvára tlačidlo **?** v okne appky.
 - vytváranie, premenovanie a mazanie priečinkov priamo v paneloch, upraviteľné obľúbené priečinky
 - otváranie súborov v predvolených aplikáciách a náhľad medzerníkom (Quick Look)
 - slovenčina a angličtina, prepínateľné za behu
-- servery cez SSH: prehliadanie priamo v paneli, nahrávanie aj sťahovanie, heslo cez dialóg; sieťové disky SMB/AFP/NFS
+- servery cez SSH: prehliadanie priamo v paneli, nahrávanie aj sťahovanie, kľúčové súbory, heslá v Kľúčenke macOS, import miest z FileZilly; sieťové disky SMB/AFP/NFS
 - voliteľne bez ikony v menu lište – ako bežná appka v Docku
 
 ## Inštalácia
@@ -170,7 +170,8 @@ Jadro sa dá vyskúšať bez UI:
 | `CommanderWindow.swift`, `FilePane.swift` | dvojpanelové okno |
 | `OptionsView.swift` | voľby pod panelmi (SwiftUI) |
 | `AppDelegate.swift` | ikona v menu lište, Dock, služby Findera, upozornenia |
-| `Remote.swift` | SSH: zdieľané spojenie, dialóg na heslo, výpis priečinkov na serveri |
+| `Remote.swift` | SSH: zdieľané spojenie, kľúčové súbory, výpis priečinkov na serveri |
+| `Keychain.swift`, `FileZillaImport.swift` | heslá v Kľúčenke a dialóg na heslo, import z FileZilly |
 | `LogPane.swift`, `TransfersWindow.swift`, `SettingsWindow.swift` | výpis rsyncu v okne, okno prenosov, nastavenia |
 | `RsyncInstaller.swift` | ponuka inštalácie rsyncu |
 | `Localization.swift`, `Translations.swift` | prepínanie jazyka a anglické preklady |

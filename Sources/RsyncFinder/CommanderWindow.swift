@@ -22,6 +22,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private var collapsedBottom: NSLayoutConstraint!
     private var expandedConstraints: [NSLayoutConstraint] = []
 
+    private var keyField: NSTextField?
+
     var onClose: (() -> Void)?
     var onShowTransfers: (() -> Void)?
 
@@ -658,6 +660,16 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         folder.placeholderString = L("/var/www  (prázdne = domovský priečinok)")
         let favorite = NSButton(checkboxWithTitle: L("Pridať do obľúbených (len SSH)"), target: nil, action: nil)
         favorite.state = .on
+        let name = NSTextField()
+        name.placeholderString = L("Názov v obľúbených (nepovinné)")
+        let key = NSTextField()
+        key.placeholderString = L("nepovinné – napr. ~/.ssh/id_ed25519")
+        keyField = key
+        let chooseKey = NSButton(title: L("Vybrať…"), target: self, action: #selector(chooseKeyFile))
+        chooseKey.bezelStyle = .rounded
+        let keyRow = NSStackView(views: [key, chooseKey])
+        keyRow.orientation = .horizontal
+        keyRow.spacing = 6
 
         if let current = RemoteLocation(pane.path) {
             let parts = current.host.split(separator: "@", maxSplits: 1).map(String.init)
@@ -665,6 +677,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             if parts.count == 2 { user.stringValue = parts[0] }
             folder.stringValue = current.path
             if let saved = SSH.port(for: current.host) { port.stringValue = "\(saved)" }
+            if let savedKey = SSH.keyFile(for: current.host) { key.stringValue = savedKey }
+            name.stringValue = Preferences.favoriteNames[current.full] ?? ""
         }
 
         func label(_ text: String) -> NSTextField {
@@ -677,7 +691,9 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             [label("Server:"), server],
             [label(L("Používateľ:")), user],
             [label("Port:"), port],
+            [label(L("Kľúčový súbor:")), keyRow],
             [label(L("Priečinok:")), folder],
+            [label(L("Názov:")), name],
             [NSGridCell.emptyContentView, favorite],
         ])
         grid.rowSpacing = 8
@@ -691,10 +707,19 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         alert.accessoryView = grid
         alert.addButton(withTitle: L("Pripojiť"))
         alert.addButton(withTitle: L("Zrušiť"))
+        if FileZillaImport.isAvailable {
+            alert.addButton(withTitle: L("Importovať z FileZilly…"))
+        }
         alert.window.initialFirstResponder = server
 
         alert.beginSheetModal(for: window) { [weak self] response in
-            guard let self, response == .alertFirstButtonReturn else { return }
+            guard let self else { return }
+            self.keyField = nil
+            if response == .alertThirdButtonReturn {
+                DispatchQueue.main.async { self.importFromFileZilla() }
+                return
+            }
+            guard response == .alertFirstButtonReturn else { return }
             var host = server.stringValue.trimmingCharacters(in: .whitespaces)
             var login = user.stringValue.trimmingCharacters(in: .whitespaces)
             // Server sa dá napísať aj ako user@server.
@@ -709,10 +734,22 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             if kind.indexOfSelectedItem == 0 {
                 let target = login.isEmpty ? host : "\(login)@\(host)"
                 SSH.setPort(portNumber, for: target)
-                let location = "\(target):\(path)"
-                if favorite.state == .on, !Preferences.favorites.contains(location) {
-                    Preferences.favorites.append(RemoteLocation(location)?.full ?? location)
+                let keyPath = key.stringValue.trimmingCharacters(in: .whitespaces)
+                if !keyPath.isEmpty && SSH.isPuTTYKey(keyPath) {
+                    self.warn(L("Kľúč je vo formáte PuTTY (.ppk)"),
+                              L("ssh v macOS tento formát nevie čítať. Preveďte ho na formát OpenSSH:\n\nbrew install putty\nputtygen kluc.ppk -O private-openssh -o ~/.ssh/kluc\n\na potom vyberte prevedený súbor."))
+                    return
                 }
+                SSH.setKeyFile(keyPath.isEmpty ? nil : keyPath, for: target)
+                let raw = "\(target):\(path)"
+                let location = RemoteLocation(raw)?.full ?? raw
+                if favorite.state == .on, !Preferences.favorites.contains(location) {
+                    Preferences.favorites.append(location)
+                }
+                let label = name.stringValue.trimmingCharacters(in: .whitespaces)
+                var names = Preferences.favoriteNames
+                names[location] = label.isEmpty ? nil : label
+                Preferences.favoriteNames = names
                 pane.navigate(to: location)
                 pane.focus()
             } else {
@@ -726,6 +763,54 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                     NSWorkspace.shared.open(url)
                     self.statusLabel.stringValue = L("Finder pripája disk – po pripojení ho nájdete v ponuke Disky.")
                 }
+            }
+        }
+    }
+
+    @objc private func chooseKeyFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.showsHiddenFiles = true
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh")
+        panel.message = L("Vyberte súbor so súkromným kľúčom (nie .pub)")
+        panel.prompt = L("Vybrať")
+        if panel.runModal() == .OK, let url = panel.url {
+            keyField?.stringValue = (url.path as NSString).abbreviatingWithTildeInPath
+        }
+    }
+
+    // MARK: - Import z FileZilly
+
+    private func importFromFileZilla() {
+        let ask = NSAlert()
+        ask.messageText = L("Preniesť miesta z FileZilly?")
+        ask.informativeText = L("Miesta typu SFTP sa pridajú do obľúbených aj s portom, používateľom, kľúčovým súborom a priečinkom. Miesta typu FTP rsync nepodporuje, tie sa preskočia. Vo FileZille sa nič nezmení.")
+        let passwords = NSButton(checkboxWithTitle: L("Preniesť aj uložené heslá do Kľúčenky macOS"), target: nil, action: nil)
+        passwords.state = .on
+        ask.accessoryView = passwords
+        ask.addButton(withTitle: L("Preniesť"))
+        ask.addButton(withTitle: L("Zrušiť"))
+        ask.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            let outcome = FileZillaImport.run(includePasswords: passwords.state == .on)
+            var lines: [String] = []
+            if !outcome.imported.isEmpty {
+                lines.append(L("Pridané do obľúbených (\(outcome.imported.count)): ") + outcome.imported.joined(separator: ", "))
+            }
+            if !outcome.updated.isEmpty {
+                lines.append(L("Už v obľúbených, nastavenia aktualizované (\(outcome.updated.count)): ") + outcome.updated.joined(separator: ", "))
+            }
+            if outcome.passwords > 0 {
+                lines.append(L("Heslá uložené do Kľúčenky: \(outcome.passwords)"))
+            }
+            if !outcome.skipped.isEmpty {
+                lines.append(L("Preskočené (\(outcome.skipped.count)): ") + outcome.skipped.map { "\($0.0) – \($0.1)" }.joined(separator: "; "))
+            }
+            lines += outcome.warnings
+            DispatchQueue.main.async {
+                self.warn(L("Prenos z FileZilly dokončený"),
+                          lines.isEmpty ? L("Vo FileZille sa nenašli žiadne miesta.") : lines.joined(separator: "\n\n"))
             }
         }
     }

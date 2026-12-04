@@ -180,10 +180,13 @@ SFTP client.
 1. Click the network (globe) button above the pane where you want the server.
 2. Leave the type on **SSH / SFTP** and fill in **Server**. Add **User**, **Port** (if not
    22) and **Folder** (empty = home folder) as needed.
-3. Leave **Add to Favorites** ticked if you plan to come back.
-4. Click **Connect**. On the first connection the app asks whether you trust the server's
-   key, then for the password (or the key's passphrase). With password-less key login it asks
-   nothing.
+3. If you log in with a key that is not in `~/.ssh` under a standard name, pick it in the
+   **Key file** row (the private key, not the `.pub`).
+4. Leave **Add to Favorites** ticked if you plan to come back. Use **Name** to choose what
+   the server is called in Favorites.
+5. Click **Connect**. On the first connection the app asks whether you trust the server's
+   key, then for the password (or the key's passphrase). In the password window you can tick
+   **Save in Keychain** – it won't ask again.
 
 After that you move around the pane as in a local folder: `Enter` goes into a folder, `⌫`
 goes up one level.
@@ -198,8 +201,15 @@ goes up one level.
 Good to know:
 
 - **The password is asked once.** The connection stays open for 10 minutes after its last
-  use, so browsing folders and running several transfers in a row does not ask again. The
-  password is not stored anywhere.
+  use, so browsing folders and running several transfers in a row does not ask again.
+- **Passwords live in the macOS Keychain** if you save them (service “Rsync Commander”). You
+  can delete or change them in the Keychain Access app. If the server rejects a saved
+  password, the app asks again.
+- **PuTTY keys (.ppk)** cannot be read by ssh on macOS. Convert them:
+  `brew install putty` and `puttygen key.ppk -O private-openssh -o ~/.ssh/key`.
+- **Importing from FileZilla:** click **Import from FileZilla…** in the connect dialog. SFTP
+  sites are added to Favorites with their port, user, key file and folder, optionally with
+  passwords (into the Keychain). FTP sites are skipped. Nothing changes in FileZilla.
 - **The server must have rsync installed and allow SSH access.** That is the case on typical
   Linux servers and NAS boxes. Hosting that allows *only* SFTP or FTP without a shell does
   not work with rsync – you still need an SFTP/FTP client for those.

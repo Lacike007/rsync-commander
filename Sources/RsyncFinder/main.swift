@@ -5,6 +5,30 @@ if let flag = CommandLine.arguments.firstIndex(of: "--status-icon-preview"), fla
     exit(0)
 }
 
+// ssh sa cez appku pýta na heslo (viď SSH.environment).
+if let flag = CommandLine.arguments.firstIndex(of: "--askpass") {
+    let prompt = flag + 1 < CommandLine.arguments.count ? CommandLine.arguments[flag + 1] : ""
+    Askpass.run(prompt: prompt)
+}
+
+// Prenos miest z FileZilly bez okna. Vypíše len počty, nie názvy ani adresy.
+if CommandLine.arguments.contains("--import-filezilla") {
+    let outcome = FileZillaImport.run(includePasswords: CommandLine.arguments.contains("--with-passwords"))
+    print("imported=\(outcome.imported.count) updated=\(outcome.updated.count) skipped=\(outcome.skipped.count) passwords=\(outcome.passwords) warnings=\(outcome.warnings.count)")
+    for (_, reason) in outcome.skipped { print("skipped: \(reason)") }
+    exit(0)
+}
+
+// Kontrola, že Kľúčenka funguje: uloží, prečíta a zmaže skúšobnú položku.
+if CommandLine.arguments.contains("--keychain-selftest") {
+    let account = "selftest-\(UUID().uuidString)"
+    let saved = Keychain.set("abc123", for: account)
+    let read = Keychain.get(account)
+    let deleted = Keychain.delete(account)
+    print("set=\(saved) get=\(read == "abc123") delete=\(deleted)")
+    exit(saved && read == "abc123" && deleted ? 0 : 1)
+}
+
 // Test výpisu priečinka: --list <cesta alebo server:/cesta>
 if let flag = CommandLine.arguments.firstIndex(of: "--list"), flag + 1 < CommandLine.arguments.count {
     let target = CommandLine.arguments[flag + 1]

@@ -486,5 +486,63 @@ enum Translations {
             "More options",
         "Žiadne prenosy":
             "No transfers",
+        "Názov v obľúbených (nepovinné)":
+            "Name in Favorites (optional)",
+        "nepovinné – napr. ~/.ssh/id_ed25519":
+            "optional – e.g. ~/.ssh/id_ed25519",
+        "Vybrať…":
+            "Choose…",
+        "Kľúčový súbor:":
+            "Key file:",
+        "Názov:":
+            "Name:",
+        "Importovať z FileZilly…":
+            "Import from FileZilla…",
+        "Kľúč je vo formáte PuTTY (.ppk)":
+            "The key is in PuTTY format (.ppk)",
+        "ssh v macOS tento formát nevie čítať. Preveďte ho na formát OpenSSH:\n\nbrew install putty\nputtygen kluc.ppk -O private-openssh -o ~/.ssh/kluc\n\na potom vyberte prevedený súbor.":
+            "ssh on macOS cannot read this format. Convert it to OpenSSH format:\n\nbrew install putty\nputtygen key.ppk -O private-openssh -o ~/.ssh/key\n\nand then choose the converted file.",
+        "Vyberte súbor so súkromným kľúčom (nie .pub)":
+            "Choose the private key file (not the .pub one)",
+        "Vybrať":
+            "Choose",
+        "Preniesť miesta z FileZilly?":
+            "Import sites from FileZilla?",
+        "Miesta typu SFTP sa pridajú do obľúbených aj s portom, používateľom, kľúčovým súborom a priečinkom. Miesta typu FTP rsync nepodporuje, tie sa preskočia. Vo FileZille sa nič nezmení.":
+            "SFTP sites are added to Favorites together with their port, user, key file and folder. rsync does not support FTP sites, so those are skipped. Nothing changes in FileZilla.",
+        "Preniesť aj uložené heslá do Kľúčenky macOS":
+            "Also import saved passwords into the macOS Keychain",
+        "Preniesť":
+            "Import",
+        "Pridané do obľúbených (%@): ":
+            "Added to Favorites (%@): ",
+        "Už v obľúbených, nastavenia aktualizované (%@): ":
+            "Already in Favorites, settings updated (%@): ",
+        "Heslá uložené do Kľúčenky: %@":
+            "Passwords saved to the Keychain: %@",
+        "Preskočené (%@): ":
+            "Skipped (%@): ",
+        "Prenos z FileZilly dokončený":
+            "FileZilla import finished",
+        "Vo FileZille sa nenašli žiadne miesta.":
+            "No sites were found in FileZilla.",
+        "%@ – rsync vie len SSH/SFTP":
+            "%@ – rsync only works over SSH/SFTP",
+        "%@: kľúčový súbor sa nenašiel (%@)":
+            "%@: key file not found (%@)",
+        "%@: kľúč je vo formáte PuTTY (.ppk), ktorý ssh nevie čítať – treba ho previesť":
+            "%@: the key is in PuTTY format (.ppk), which ssh cannot read – it needs converting",
+        "Dôverovať tomuto serveru?":
+            "Trust this server?",
+        "Áno, pripojiť":
+            "Yes, Connect",
+        "Heslo ku kľúču":
+            "Key passphrase",
+        "Heslo pre %@":
+            "Password for %@",
+        "Uložené heslo server neprijal.":
+            "The server did not accept the saved password.",
+        "Uložiť do Kľúčenky":
+            "Save in Keychain",
     ]
 }

@@ -17,7 +17,7 @@ opens from the **?** button in the app window.
 - progress in the window (status line and a collapsible rsync output pane), in a Transfers window, in the menu bar, on the Dock icon and optionally in Terminal
 - create, rename and delete folders right in the panes; editable favorites
 - open files in their default apps and preview them with Space (Quick Look)
-- servers over SSH: browse right in a pane, upload and download, password via a dialog; SMB/AFP/NFS network shares
+- servers over SSH: browse right in a pane, upload and download, key files, passwords in the macOS Keychain, import of FileZilla sites; SMB/AFP/NFS network shares
 - optionally without the menu bar icon – as a regular Dock app
 - English and Slovak interface, switchable at runtime
 
@@ -175,7 +175,8 @@ The core can be exercised without the UI:
 | `CommanderWindow.swift`, `FilePane.swift` | the two-pane window |
 | `OptionsView.swift` | options below the panes (SwiftUI) |
 | `AppDelegate.swift` | menu bar icon, Dock, Finder services, notifications |
-| `Remote.swift` | SSH: shared connection, password dialog, listing folders on a server |
+| `Remote.swift` | SSH: shared connection, key files, listing folders on a server |
+| `Keychain.swift`, `FileZillaImport.swift` | Keychain passwords and the password dialog, FileZilla import |
 | `LogPane.swift`, `TransfersWindow.swift`, `SettingsWindow.swift` | rsync output in the window, transfers window, settings |
 | `RsyncInstaller.swift` | the rsync installation helper |
 | `Localization.swift`, `Translations.swift` | language switching and the English translations |

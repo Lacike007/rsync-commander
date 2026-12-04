@@ -173,9 +173,13 @@ v klientoch SFTP.
 1. Kliknite na tlačidlo s ikonou siete (glóbus) nad panelom, v ktorom chcete server otvoriť.
 2. Typ nechajte **SSH / SFTP** a vyplňte **Server**. Podľa potreby aj **Používateľ**, **Port**
    (ak nie je 22) a **Priečinok** (prázdne = domovský priečinok).
-3. Nechajte zaškrtnuté **Pridať do obľúbených**, ak sa tam chcete vracať.
-4. Kliknite **Pripojiť**. Pri prvom spojení sa appka opýta, či dôverujete kľúču servera,
-   a potom na heslo (alebo heslo ku kľúču). Ak sa prihlasujete kľúčom bez hesla, nepýta sa nič.
+3. Ak sa prihlasujete kľúčom, ktorý nie je v `~/.ssh` pod bežným názvom, vyberte ho
+   v riadku **Kľúčový súbor** (súkromný kľúč, nie `.pub`).
+4. Nechajte zaškrtnuté **Pridať do obľúbených**, ak sa tam chcete vracať. Do poľa **Názov**
+   môžete napísať, ako sa má server v obľúbených volať.
+5. Kliknite **Pripojiť**. Pri prvom spojení sa appka opýta, či dôverujete kľúču servera,
+   a potom na heslo (alebo heslo ku kľúču). V okne s heslom môžete zaškrtnúť
+   **Uložiť do Kľúčenky** – nabudúce sa už nepýta.
 
 Potom sa v paneli pohybujete ako v lokálnom priečinku: `Enter` vojde do priečinka, `⌫` ide
 o úroveň vyššie.
@@ -191,8 +195,16 @@ o úroveň vyššie.
 Dobré vedieť:
 
 - **Heslo sa pýta raz.** Spojenie ostáva otvorené ešte 10 minút po poslednom použití, takže
-  prechádzanie priečinkov ani viac prenosov po sebe sa na heslo znova nepýta. Heslo sa
-  nikam neukladá.
+  prechádzanie priečinkov ani viac prenosov po sebe sa na heslo znova nepýta.
+- **Heslá sú v Kľúčenke macOS**, ak ich tam uložíte (služba „Rsync Commander“). Zmazať alebo
+  zmeniť ich môžete v aplikácii Kľúčenka. Ak server uložené heslo odmietne, appka sa opýta
+  znova.
+- **Kľúče z PuTTY (.ppk)** ssh v macOS nevie čítať. Preveďte ich:
+  `brew install putty` a `puttygen kluc.ppk -O private-openssh -o ~/.ssh/kluc`.
+- **Prenos z FileZilly:** v dialógu na pripojenie kliknite **Importovať z FileZilly…**. Miesta
+  typu SFTP sa pridajú do obľúbených aj s portom, používateľom, kľúčovým súborom a priečinkom,
+  voliteľne aj s heslami (do Kľúčenky). Miesta typu FTP sa preskočia. Vo FileZille sa nič
+  nezmení.
 - **Server musí mať nainštalovaný rsync a povolený prístup cez SSH.** Na bežných linuxových
   serveroch a NAS to tak je. Hostingy, ktoré povoľujú *iba* SFTP alebo FTP bez shellu,
   s rsyncom nefungujú – na tie stále treba klienta SFTP/FTP.

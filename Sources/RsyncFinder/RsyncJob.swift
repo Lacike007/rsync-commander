@@ -190,7 +190,7 @@ final class RsyncJob {
         p.standardOutput = pipe
         p.standardError = pipe
         p.standardInput = FileHandle.nullDevice
-        p.environment = SSH.environment
+        p.environment = SSH.environment(host: (options.sources + [options.destination]).compactMap { RemoteLocation($0)?.host }.first)
 
         let reader = pipe.fileHandleForReading
         reader.readabilityHandler = { [weak self] handle in
