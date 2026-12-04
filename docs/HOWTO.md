@@ -239,6 +239,9 @@ folders at once. If the folder is already there, the menu shows *✓ Already in 
 **Remove:** right-click the folder → **Remove from Favorites**, or the folder button →
 **Edit Favorites** → *Remove “name”*.
 
+**Rename:** the folder button → **Edit Favorites** → *Rename “name”…*. Only the name in the
+list changes (handy for servers); the folder itself is not renamed.
+
 **Restore the originals** (Home, Desktop, Documents, Downloads): the folder button →
 **Edit Favorites** → **Restore Defaults**.
 

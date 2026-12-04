@@ -234,6 +234,9 @@ viac priečinkov naraz. Ak tam priečinok už je, menu ukáže *✓ Už je medzi
 **Odobrať:** pravý klik na priečinok → **Odobrať z obľúbených**, alebo tlačidlo s priečinkom
 → **Upraviť obľúbené** → *Odobrať „názov"*.
 
+**Premenovať:** tlačidlo s priečinkom → **Upraviť obľúbené** → *Premenovať „názov"…*.
+Mení sa len názov v zozname (hodí sa pri serveroch), samotný priečinok sa nepremenuje.
+
 **Obnoviť pôvodné** (Domov, Plocha, Dokumenty, Stiahnuté): tlačidlo s priečinkom →
 **Upraviť obľúbené** → **Obnoviť predvolené**.
 

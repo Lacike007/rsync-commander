@@ -546,5 +546,13 @@ enum Translations {
             "Save in Keychain",
         "Server %@ sa pýta":
             "Server %@ asks",
+        "Premenovať „%@“…":
+            "Rename “%@”…",
+        "Premenovať obľúbenú položku":
+            "Rename Favorite",
+        "%@\n\nMení sa len názov v zozname obľúbených, nie priečinok. Prázdny názov vráti pôvodný.":
+            "%@\n\nOnly the name in the Favorites list changes, not the folder. An empty name restores the original.",
+        "Obľúbená položka sa volá: %@":
+            "Favorite is now called: %@",
     ]
 }

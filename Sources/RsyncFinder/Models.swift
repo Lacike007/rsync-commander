@@ -139,13 +139,15 @@ enum Preferences {
         return title.components(separatedBy: "  —  ").first ?? title
     }
 
-    /// Vlastné názvy obľúbených serverov: umiestnenie → názov.
+    /// Vlastné názvy obľúbených položiek: cesta alebo adresa servera → názov.
     static var favoriteNames: [String: String] {
         get { UserDefaults.standard.dictionary(forKey: "favoriteNames") as? [String: String] ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: "favoriteNames") }
     }
 
     static func favoriteTitle(_ path: String) -> String {
+        // Vlastný názov má prednosť; pri priečinku sa zobrazí sám, pri serveri aj s adresou.
+        if !RsyncCommand.isRemote(path), let name = favoriteNames[path], !name.isEmpty { return name }
         let home = FileManager.default.homeDirectoryForCurrentUser
         switch path {
         case home.path: return L("Domov")

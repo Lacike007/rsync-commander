@@ -720,6 +720,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         let sub = NSMenu()
         sub.autoenablesItems = false
         for favorite in favorites {
+            sub.addItem(place(L("Premenovať „\(Preferences.shortName(favorite))“…"), favorite, #selector(renameFavorite(_:))))
+        }
+        if !favorites.isEmpty { sub.addItem(.separator()) }
+        for favorite in favorites {
             sub.addItem(place(L("Odobrať „\(Preferences.shortName(favorite))“"), favorite, #selector(removeFavorite(_:))))
         }
         if !favorites.isEmpty { sub.addItem(.separator()) }
@@ -756,8 +760,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     }
 
     private func removeFromFavorites(_ paths: [String]) {
+        let removedTitles = paths.map { Preferences.favoriteTitle($0) }
         Preferences.favorites.removeAll { paths.contains($0) }
-        flashFooter(L("Odobrané z obľúbených: \(paths.map { Preferences.favoriteTitle($0) }.joined(separator: ", "))"))
+        var names = Preferences.favoriteNames
+        for path in paths { names[path] = nil }
+        Preferences.favoriteNames = names
+        flashFooter(L("Odobrané z obľúbených: \(removedTitles.joined(separator: ", "))"))
     }
 
     /// Krátka správa v riadku pod panelom, potom sa vráti bežný súhrn.
@@ -849,6 +857,28 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     @objc private func contextRename() { onCommand?(.rename) }
     @objc private func contextDelete() { onCommand?(.delete) }
     @objc private func contextNewFolder() { onCommand?(.newFolder) }
+
+    /// Vlastný názov obľúbeného priečinka alebo servera. Samotný priečinok sa nepremenuje.
+    @objc private func renameFavorite(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? String, let window else { return }
+        let alert = NSAlert()
+        alert.messageText = L("Premenovať obľúbenú položku")
+        alert.informativeText = L("\(target)\n\nMení sa len názov v zozname obľúbených, nie priečinok. Prázdny názov vráti pôvodný.")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        field.stringValue = Preferences.favoriteNames[target] ?? Preferences.shortName(target)
+        alert.accessoryView = field
+        alert.addButton(withTitle: L("Premenovať"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+            var names = Preferences.favoriteNames
+            names[target] = name.isEmpty ? nil : name
+            Preferences.favoriteNames = names
+            self?.flashFooter(L("Obľúbená položka sa volá: \(Preferences.shortName(target))"))
+        }
+    }
 
     @objc private func removeFavorite(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? String else { return }
