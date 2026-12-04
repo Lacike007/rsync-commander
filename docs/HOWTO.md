@@ -366,7 +366,7 @@ Useful for what you do repeatedly – for example backing up photos to an extern
 - **The `..` row** at the top of the list leads one level up – `Enter` or double-click. After
   opening a folder the cursor is on it, so you can walk around with the keyboard alone.
 - **History:** `⌘[` returns to the previous folder, `⌘]` goes forward again.
-- **Tabs:** `⌘T` opens a new tab in the pane, `⌘W` closes it, `⌃Tab` switches. The tab bar
+- **Tabs:** `⌘T` opens a new tab in the pane, `⌘W` or the small “x” on the tab closes it, `⌃Tab` switches. The tab bar
   appears when a pane has more than one. Tabs with local folders are remembered.
 - **Filter:** `⌘F` (or the button next to the path) shows a field; the list narrows as you
   type, ignoring case and accents. `Enter` returns to the list, `Esc` clears the filter.

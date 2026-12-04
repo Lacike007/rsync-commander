@@ -360,7 +360,7 @@ Hodí sa na to, čo robíte opakovane – napríklad zálohu fotiek na externý 
 - **Riadok `..`** navrchu zoznamu vedie o úroveň vyššie – `Enter` alebo dvojklik. Po otvorení
   priečinka je kurzor na ňom, takže sa dá chodiť len klávesnicou.
 - **História:** `⌘[` vráti do predošlého priečinka, `⌘]` späť dopredu.
-- **Karty:** `⌘T` otvorí v paneli novú kartu, `⌘W` ju zavrie, `⌃Tab` prepína. Lišta s kartami
+- **Karty:** `⌘T` otvorí v paneli novú kartu, `⌘W` alebo malé „x“ na karte ju zavrie, `⌃Tab` prepína. Lišta s kartami
   sa ukáže, keď je v paneli viac než jedna. Karty s lokálnymi priečinkami sa pamätajú.
 - **Filter:** `⌘F` (alebo tlačidlo vedľa cesty) ukáže pole; zoznam sa zužuje počas písania,
   bez ohľadu na veľké písmená a diakritiku. `Enter` vráti kurzor do zoznamu, `Esc` filter zruší.

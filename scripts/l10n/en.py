@@ -492,4 +492,6 @@ EN = {
 "FOTKA.JPG → fotka.jpg": "PHOTO.JPG → photo.jpg",
 "Vrátiť pôvodné nastavenie": "Reset the rules",
 "Vyprázdni všetky polia": "Clears all fields",
+"Zavrieť kartu": "Close Tab",
+"Zavrieť kartu (⌘W)": "Close Tab (⌘W)",
 }

@@ -955,5 +955,9 @@ enum Translations {
             "Reset the rules",
         "Vyprázdni všetky polia":
             "Clears all fields",
+        "Zavrieť kartu":
+            "Close Tab",
+        "Zavrieť kartu (⌘W)":
+            "Close Tab (⌘W)",
     ]
 }

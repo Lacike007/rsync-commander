@@ -72,7 +72,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }
     private var tabs = [Tab(path: "")]
     private var tabIndex = 0
-    private let tabBar = NSSegmentedControl()
+    private let tabBar = TabBarView()
     private var tabHeight: NSLayoutConstraint!
     private var tabGap: NSLayoutConstraint!
     /// Pohyb v histórii alebo prepnutie karty – do histórie sa nezapisuje.
@@ -244,13 +244,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         footer.lineBreakMode = .byTruncatingTail
         footer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        tabBar.trackingMode = .selectOne
-        tabBar.segmentDistribution = .fillEqually
-        tabBar.controlSize = .small
-        tabBar.target = self
-        tabBar.action = #selector(tabChosen)
+        tabBar.onSelect = { [weak self] index in
+            guard let self else { return }
+            if index != self.tabIndex { self.selectTab(index) } else { self.focus() }
+        }
+        tabBar.onClose = { [weak self] index in self?.closeTab(at: index) }
         tabBar.isHidden = true
-        tabBar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         for view in [top, tabBar, filterField, scroll, footer] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
@@ -413,9 +412,17 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         focus()
     }
 
-    @objc private func tabChosen() {
-        let index = tabBar.selectedSegment
-        if index != tabIndex { selectTab(index) } else { focus() }
+    /// Zavrie kartu kliknutím na jej „x“. Poslednú kartu zavrieť nejde.
+    private func closeTab(at index: Int) {
+        guard tabs.count > 1, tabs.indices.contains(index) else { return }
+        if index == tabIndex {
+            _ = closeTab()
+            return
+        }
+        tabs.remove(at: index)
+        if index < tabIndex { tabIndex -= 1 }
+        refreshTabBar()
+        onPathChange?()
     }
 
     private static func tabTitle(_ path: String) -> String {
@@ -433,15 +440,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     private func refreshTabBar() {
         let show = tabs.count > 1
         tabBar.isHidden = !show
-        tabHeight.isActive = !show
+        tabHeight.constant = show ? TabBarView.height : 0
         tabGap.constant = show ? 6 : 0
         guard show else { return }
-        tabBar.segmentCount = tabs.count
-        for (i, tab) in tabs.enumerated() {
-            tabBar.setLabel(Self.tabTitle(tab.path), forSegment: i)
-            tabBar.setToolTip(tab.path, forSegment: i)
-        }
-        tabBar.selectedSegment = tabIndex
+        tabBar.show(tabs.map { (title: Self.tabTitle($0.path), tip: $0.path) }, selected: tabIndex)
     }
 
     /// Znovu načíta obsah a zachová označenie.
@@ -1405,6 +1407,103 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         guard let target = sender.representedObject as? String else { return }
         navigate(to: target)
         focus()
+    }
+}
+
+/// Lišta s kartami panela: klik kartu vyberie, malé „x“ ju zavrie.
+final class TabBarView: NSView {
+    static let height: CGFloat = 24
+
+    var onSelect: ((Int) -> Void)?
+    var onClose: ((Int) -> Void)?
+
+    private let stack = NSStackView()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        stack.orientation = .horizontal
+        stack.distribution = .fillEqually
+        stack.spacing = 4
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: topAnchor),
+            stack.bottomAnchor.constraint(equalTo: bottomAnchor),
+            stack.leadingAnchor.constraint(equalTo: leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: trailingAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func show(_ tabs: [(title: String, tip: String)], selected: Int) {
+        stack.arrangedSubviews.forEach {
+            stack.removeArrangedSubview($0)
+            $0.removeFromSuperview()
+        }
+        for (index, tab) in tabs.enumerated() {
+            let item = TabItemView(title: tab.title, selected: index == selected)
+            item.toolTip = tab.tip
+            // Až po dokončení kliknutia – lišta sa pri zmene postaví nanovo aj s touto kartou.
+            item.onSelect = { [weak self] in DispatchQueue.main.async { self?.onSelect?(index) } }
+            item.onClose = { [weak self] in DispatchQueue.main.async { self?.onClose?(index) } }
+            stack.addArrangedSubview(item)
+        }
+    }
+}
+
+final class TabItemView: NSView {
+    var onSelect: (() -> Void)?
+    var onClose: (() -> Void)?
+
+    private let selected: Bool
+
+    init(title: String, selected: Bool) {
+        self.selected = selected
+        super.init(frame: .zero)
+
+        let label = NSTextField(labelWithString: title)
+        label.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: selected ? .semibold : .regular)
+        label.textColor = selected ? .labelColor : .secondaryLabelColor
+        label.lineBreakMode = .byTruncatingMiddle
+        label.alignment = .center
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let close = NSButton(image: NSImage(systemSymbolName: "xmark", accessibilityDescription: L("Zavrieť kartu"))!,
+                             target: self, action: #selector(closeTapped))
+        close.isBordered = false
+        close.imageScaling = .scaleProportionallyDown
+        close.contentTintColor = .secondaryLabelColor
+        close.toolTip = L("Zavrieť kartu (⌘W)")
+
+        for view in [close, label] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            close.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
+            close.centerYAnchor.constraint(equalTo: centerYAnchor),
+            close.widthAnchor.constraint(equalToConstant: 12),
+            close.heightAnchor.constraint(equalToConstant: 12),
+            label.leadingAnchor.constraint(equalTo: close.trailingAnchor, constant: 4),
+            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func draw(_ dirtyRect: NSRect) {
+        (selected ? NSColor.quaternaryLabelColor : NSColor.quaternaryLabelColor.withAlphaComponent(0.04)).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 5, yRadius: 5).fill()
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        onSelect?()
+    }
+
+    @objc private func closeTapped() {
+        onClose?()
     }
 }
 
