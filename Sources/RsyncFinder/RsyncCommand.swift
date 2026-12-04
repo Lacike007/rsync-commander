@@ -175,6 +175,9 @@ enum RsyncCommand {
         }
 
         if options.xattrs { args.append(tool.isModern ? "-X" : "-E") }
+        // Platí aj pre overenie: preskočené súbory sa nesmú hlásiť ako rozdiel.
+        if options.ignoreExisting == true { args.append("--ignore-existing") }
+        if options.updateOnly == true { args.append("--update") }
         if options.mode == .mirror { args.append("--delete") }
         for pattern in options.excludePatterns { args.append("--exclude=\(pattern)") }
         if let list = options.filesFromPath { args.append("--files-from=\(list)") }

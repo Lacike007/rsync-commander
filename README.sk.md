@@ -12,6 +12,7 @@ bezpečný presun, záloha zrkadlením, overenie, SSH, obľúbené, riešenie pr
 návod otvára tlačidlo **?** v okne appky.
 
 - kopírovanie, presun, zrkadlenie (`--delete`) a overenie kontrolnými súčtami
+- pred prepísaním sa opýta: ukáže súbory, ktoré v cieli už sú a líšia sa, s veľkosťami na oboch stranách
 - limit rýchlosti, ktorý sa dá meniť aj počas prenosu
 - pozastavenie, zrušenie a naviazanie na prerušený prenos
 - priebeh v okne (stavový riadok a rozbaliteľný výpis rsyncu), v okne Prenosy, v menu lište, na ikone v Docku a voliteľne v Termináli

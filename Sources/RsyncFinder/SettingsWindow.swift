@@ -8,6 +8,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let codes = ["system", "sk", "en"]
     private let editor = NSPopUpButton()
     private let appearance = NSPopUpButton()
+    private let overwriteToggle = NSButton(checkboxWithTitle: L("Pred prepísaním súborov v cieli sa opýtať"), target: nil, action: nil)
     private let queueToggle = NSButton(checkboxWithTitle: L("Prenosy spúšťať po jednom (fronta)"), target: nil, action: nil)
     private let appearances = ["system", "light", "dark"]
     private let themePopup = NSPopUpButton()
@@ -89,6 +90,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         customBox.addArrangedSubview(monospaced)
         loadCustom()
 
+        overwriteToggle.target = self
+        overwriteToggle.action = #selector(overwriteToggled)
+        overwriteToggle.state = Preferences.askBeforeOverwrite ? .on : .off
+        overwriteToggle.toolTip = L("Pred kopírovaním a presunom appka zistí, ktoré súbory v cieli už sú a líšia sa, a spýta sa, čo s nimi. Pri veľkých priečinkoch na serveri to chvíľu trvá.")
+
         queueToggle.target = self
         queueToggle.action = #selector(queueToggled)
         queueToggle.state = Preferences.queueTransfers ? .on : .off
@@ -101,7 +107,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         editorRow.orientation = .horizontal
         editorRow.spacing = 8
 
-        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, themeRow, customBox, editorRow, queueToggle])
+        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, themeRow, customBox, editorRow, overwriteToggle, queueToggle])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 10
@@ -197,6 +203,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
                                   folder: wells[2].color.hexString, secondary: wells[5].color.hexString,
                                   selection: wells[3].color.hexString, selectionText: wells[4].color.hexString,
                                   monospaced: monospaced.state == .on)
+    }
+
+    @objc private func overwriteToggled() {
+        Preferences.askBeforeOverwrite = overwriteToggle.state == .on
     }
 
     @objc private func queueToggled() {

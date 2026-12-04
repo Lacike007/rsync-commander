@@ -7,6 +7,7 @@ Step-by-step recipes for common tasks.
 - [First launch](#first-launch)
 - [Finding your way around the window](#finding-your-way-around-the-window)
 - [Copy a folder to an external drive](#copy-a-folder-to-an-external-drive)
+- [What happens to files that are already in the destination](#what-happens-to-files-that-are-already-in-the-destination)
 - [Move files and be sure nothing got lost](#move-files-and-be-sure-nothing-got-lost)
 - [Back up a folder by mirroring](#back-up-a-folder-by-mirroring)
 - [Check that a copy is intact](#check-that-a-copy-is-intact)
@@ -79,6 +80,28 @@ it is safe to run the copy again.
 
 With **Verify after transfer** on, a second pass compares checksums after copying. Only then
 does the job finish as *✓ Done*.
+
+## What happens to files that are already in the destination
+
+Before copying and moving, the app first finds out what is already in the destination (a dry
+run, nothing is transferred):
+
+- **An identical file** (same size and modification time) is skipped – always, without asking.
+- **A file that exists in the destination but differs** is not overwritten without your
+  consent. The app lists such files, each with its size and date in the destination and in
+  the source and with what differs, and offers:
+  - **Overwrite** – the destination is replaced with the files from the source,
+  - **Skip Existing** – only files missing from the destination are transferred,
+  - **Overwrite Older Only** – a file that is newer in the destination is kept,
+  - **Cancel** – nothing changes.
+
+If nothing in the destination differs, the transfer starts right away. You can turn the
+question off in **Settings** (*Ask before overwriting files in the destination*) – differing
+files are then overwritten without asking, as plain rsync does. Mirroring has its own warning.
+
+**An interrupted transfer:** an incomplete file has a different size than the source, so the
+next run lists it among the differing ones; after *Overwrite* rsync completes it. You can
+check whether a copy is complete at any time with **Verify**.
 
 ## Move files and be sure nothing got lost
 

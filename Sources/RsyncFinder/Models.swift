@@ -53,6 +53,10 @@ struct JobOptions: Codable, Equatable {
     var openTerminal = false
     /// Zoznam súborov (cesty vzhľadom na zdroj) pre --files-from; používa ho porovnanie priečinkov.
     var filesFromPath: String?
+    /// Odpoveď na otázku pred prepísaním: súbory, ktoré v cieli už sú, nechať tak (--ignore-existing).
+    var ignoreExisting: Bool?
+    /// Odpoveď na otázku pred prepísaním: neprepisovať súbory, ktoré sú v cieli novšie (--update).
+    var updateOnly: Bool?
 
     var excludePatterns: [String] {
         var list = excludes
@@ -100,6 +104,8 @@ enum Preferences {
         opts.destination = ""
         opts.dryRun = false
         opts.filesFromPath = nil
+        opts.ignoreExisting = nil
+        opts.updateOnly = nil
         return opts
     }
 
@@ -185,6 +191,12 @@ enum Preferences {
         // Pri rovnakých názvoch pomôže vidieť aj nadradený priečinok.
         let parent = ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent
         return parent.isEmpty || parent == "/" ? name : "\(name)  —  \(parent)"
+    }
+
+    /// Pred kopírovaním a presunom zistiť, čo by sa v cieli prepísalo, a opýtať sa.
+    static var askBeforeOverwrite: Bool {
+        get { UserDefaults.standard.object(forKey: "askBeforeOverwrite") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "askBeforeOverwrite") }
     }
 
     /// Fronta: ďalší prenos počká, kým dobehne ten, čo práve beží.

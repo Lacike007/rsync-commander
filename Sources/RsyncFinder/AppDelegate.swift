@@ -208,7 +208,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
 
         Preferences.save(options)
-        start(options)
+        guard OverwriteCheck.applies(to: options) else {
+            start(options)
+            return true
+        }
+        // Najprv zistíme, čo by sa v cieli prepísalo; prenos sa spustí až po odpovedi.
+        commander?.showStatus(L("Kontrolujem, čo už v cieli je…"))
+        OverwriteCheck.run(options) { [weak self] result in
+            guard let self else { return }
+            guard let result, !result.conflicts.isEmpty else {
+                self.start(options)
+                return
+            }
+            // K odlišným súborom ešte zistíme veľkosti na oboch stranách, aby bolo vidno, čo sa čím prepíše.
+            OverwriteCheck.details(result, options: options) { [weak self] target, source in
+                guard let self else { return }
+                var final = options
+                switch OverwriteCheck.ask(result, options: options, target: target, source: source) {
+                case .overwrite: break
+                case .skipExisting: final.ignoreExisting = true
+                case .onlyOlder: final.updateOnly = true
+                case .cancel:
+                    self.commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
+                    return
+                }
+                self.start(final)
+            }
+        }
         return true
     }
 

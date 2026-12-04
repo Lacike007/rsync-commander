@@ -373,6 +373,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    func showStatus(_ text: String) {
+        statusLabel.stringValue = text
+    }
+
     func jobChanged(_ job: RsyncJob) {
         updateJobButtons()
         statusLabel.stringValue = "\(job.options.shortTitle)   —   \(job.statusText)"

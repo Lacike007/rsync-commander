@@ -122,6 +122,24 @@ if let flag = CommandLine.arguments.firstIndex(of: "--remote-size"), flag + 1 < 
     RunLoop.main.run()
 }
 
+// Test kontroly pred prepísaním: --overwrite-check <cieľ> <zdroj>...
+if let flag = CommandLine.arguments.firstIndex(of: "--overwrite-check"), flag + 2 < CommandLine.arguments.count {
+    var options = JobOptions()
+    options.destination = CommandLine.arguments[flag + 1]
+    options.sources = Array(CommandLine.arguments[(flag + 2)...])
+    OverwriteCheck.run(options) { result in
+        guard let result else { print("chyba"); exit(1) }
+        print("new=\(result.newFiles) conflicts=\(result.conflicts.count)")
+        OverwriteCheck.details(result, options: options) { target, source in
+            for (index, conflict) in result.conflicts.enumerated() {
+                print(" ", conflict.path, "|", conflict.reason, "|", target[index]?.text ?? "?", "->", source[index]?.text ?? "?")
+            }
+            exit(0)
+        }
+    }
+    RunLoop.main.run()
+}
+
 // Test porovnania priečinkov: --compare <vľavo> <vpravo> [--checksum]
 if let flag = CommandLine.arguments.firstIndex(of: "--compare"), flag + 2 < CommandLine.arguments.count {
     FolderCompare.compare(left: CommandLine.arguments[flag + 1], right: CommandLine.arguments[flag + 2],

@@ -7,6 +7,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [Prvé spustenie](#prvé-spustenie)
 - [Ako sa v okne orientovať](#ako-sa-v-okne-orientovať)
 - [Skopírovať priečinok na externý disk](#skopírovať-priečinok-na-externý-disk)
+- [Čo sa stane so súbormi, ktoré v cieli už sú](#čo-sa-stane-so-súbormi-ktoré-v-cieli-už-sú)
 - [Presunúť súbory a mať istotu, že sa nič nestratilo](#presunúť-súbory-a-mať-istotu-že-sa-nič-nestratilo)
 - [Zálohovať priečinok zrkadlením](#zálohovať-priečinok-zrkadlením)
 - [Overiť, či je kópia v poriadku](#overiť-či-je-kópia-v-poriadku)
@@ -76,6 +77,28 @@ spustiť znova.
 
 Ak je zapnuté **Po prenose overiť**, po skopírovaní prebehne druhý prechod, ktorý porovná
 kontrolné súčty. Až potom úloha skončí ako *✓ Hotovo*.
+
+## Čo sa stane so súbormi, ktoré v cieli už sú
+
+Pred kopírovaním a presunom appka najprv zistí, čo v cieli už je (skúšobný beh, nič sa pri
+ňom neprenáša):
+
+- **Rovnaký súbor** (rovnaká veľkosť aj čas zmeny) sa preskočí – vždy, bez pýtania.
+- **Súbor, ktorý v cieli je, ale líši sa**, sa bez vášho súhlasu neprepíše. Appka ukáže
+  zoznam takých súborov – pri každom veľkosť a dátum v cieli aj v zdroji a čo sa líši –
+  a ponúkne:
+  - **Prepísať** – cieľ sa nahradí súbormi zo zdroja,
+  - **Preskočiť existujúce** – prenesú sa len súbory, ktoré v cieli chýbajú,
+  - **Prepísať len staršie** – súbor, ktorý je v cieli novší, ostane,
+  - **Zrušiť** – nič sa nezmení.
+
+Ak v cieli nič odlišné nie je, prenos sa spustí hneď. Otázka sa dá vypnúť v
+**Nastaveniach** (*Pred prepísaním súborov v cieli sa opýtať*) – potom sa odlišné súbory
+prepíšu bez pýtania, ako to robí samotný rsync. Zrkadlenie má vlastné varovanie.
+
+**Prerušený prenos:** neúplný súbor má inú veľkosť než zdroj, takže ho appka pri ďalšom
+spustení ukáže medzi odlišnými; po voľbe *Prepísať* ho rsync dotiahne celý. Či je kópia
+úplná, kedykoľvek overíte tlačidlom **Overiť**.
 
 ## Presunúť súbory a mať istotu, že sa nič nestratilo
 

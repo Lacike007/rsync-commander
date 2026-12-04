@@ -12,6 +12,7 @@ safe moves, mirror backups, verification, SSH, favorites, troubleshooting. The s
 opens from the **?** button in the app window.
 
 - copy, move, mirror (`--delete`) and checksum verification
+- asks before overwriting: lists the files that already exist in the destination and differ, with sizes on both sides
 - a speed limit you can change while a transfer is running
 - pause, cancel, and resume of interrupted transfers
 - progress in the window (status line and a collapsible rsync output pane), in a Transfers window, in the menu bar, on the Dock icon and optionally in Terminal

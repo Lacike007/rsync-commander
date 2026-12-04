@@ -108,7 +108,7 @@ enum FolderCompare {
         }
     }
 
-    private static func rsync(_ args: [String], host: String?, tool: RsyncTool, run: Run) -> (Int32, String, String) {
+    static func rsync(_ args: [String], host: String?, tool: RsyncTool, run: Run) -> (Int32, String, String) {
         let p = Process()
         p.setExact(tool: tool.path, arguments: args)
         var env = SSH.environment(host: host)
