@@ -2,51 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleName</key>
-	<string>Rsync Commander</string>
-	<key>CFBundleDisplayName</key>
-	<string>Rsync Commander</string>
-	<key>CFBundleIdentifier</key>
-	<string>local.rsynccommander</string>
-	<key>CFBundleExecutable</key>
-	<string>RsyncCommander</string>
-	<key>CFBundleIconFile</key>
-	<string>AppIcon</string>
-	<key>CFBundlePackageType</key>
-	<string>APPL</string>
-	<key>CFBundleShortVersionString</key>
-	<string>2.2</string>
-	<key>CFBundleVersion</key>
-	<string>8</string>
-	<key>CFBundleInfoDictionaryVersion</key>
-	<string>6.0</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
-	<key>CFBundleLocalizations</key>
-	<array>
-		<string>en</string>
-		<string>sk</string>
-	</array>
-	<key>LSMinimumSystemVersion</key>
-	<string>13.0</string>
-	<key>LSUIElement</key>
-	<true/>
-	<key>NSHighResolutionCapable</key>
-	<true/>
-	<key>NSPrincipalClass</key>
-	<string>NSApplication</string>
-
-	<key>NSDesktopFolderUsageDescription</key>
-	<string>Rsync Commander copies the files you choose.</string>
-	<key>NSDocumentsFolderUsageDescription</key>
-	<string>Rsync Commander copies the files you choose.</string>
-	<key>NSDownloadsFolderUsageDescription</key>
-	<string>Rsync Commander copies the files you choose.</string>
-	<key>NSRemovableVolumesUsageDescription</key>
-	<string>Rsync Commander copies files to the external drives you choose.</string>
-	<key>NSNetworkVolumesUsageDescription</key>
-	<string>Rsync Commander copies files to the network volumes you choose.</string>
-
+	<key>CFBundleDisplayName</key>
+	<string>Rsync Commander</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
@@ -62,7 +21,45 @@
 			</array>
 		</dict>
 	</array>
-
+	<key>CFBundleExecutable</key>
+	<string>RsyncCommander</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>local.rsynccommander</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>sk</string>
+	</array>
+	<key>CFBundleName</key>
+	<string>Rsync Commander</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>2.3</string>
+	<key>CFBundleVersion</key>
+	<string>9</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Rsync Commander copies the files you choose.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Rsync Commander copies the files you choose.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Rsync Commander copies the files you choose.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Rsync Commander copies files to the network volumes you choose.</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Rsync Commander copies files to the external drives you choose.</string>
 	<key>NSServices</key>
 	<array>
 		<dict>
@@ -75,14 +72,14 @@
 			<string>runService</string>
 			<key>NSPortName</key>
 			<string>Rsync Commander</string>
-			<key>NSUserData</key>
-			<string>copy</string>
+			<key>NSRequiredContext</key>
+			<dict/>
 			<key>NSSendFileTypes</key>
 			<array>
 				<string>public.item</string>
 			</array>
-			<key>NSRequiredContext</key>
-			<dict/>
+			<key>NSUserData</key>
+			<string>copy</string>
 		</dict>
 		<dict>
 			<key>NSMenuItem</key>
@@ -94,14 +91,14 @@
 			<string>runService</string>
 			<key>NSPortName</key>
 			<string>Rsync Commander</string>
-			<key>NSUserData</key>
-			<string>move</string>
+			<key>NSRequiredContext</key>
+			<dict/>
 			<key>NSSendFileTypes</key>
 			<array>
 				<string>public.item</string>
 			</array>
-			<key>NSRequiredContext</key>
-			<dict/>
+			<key>NSUserData</key>
+			<string>move</string>
 		</dict>
 		<dict>
 			<key>NSMenuItem</key>
@@ -113,14 +110,14 @@
 			<string>runService</string>
 			<key>NSPortName</key>
 			<string>Rsync Commander</string>
-			<key>NSUserData</key>
-			<string>mirror</string>
+			<key>NSRequiredContext</key>
+			<dict/>
 			<key>NSSendFileTypes</key>
 			<array>
 				<string>public.item</string>
 			</array>
-			<key>NSRequiredContext</key>
-			<dict/>
+			<key>NSUserData</key>
+			<string>mirror</string>
 		</dict>
 		<dict>
 			<key>NSMenuItem</key>
@@ -132,14 +129,14 @@
 			<string>runService</string>
 			<key>NSPortName</key>
 			<string>Rsync Commander</string>
-			<key>NSUserData</key>
-			<string>verify</string>
+			<key>NSRequiredContext</key>
+			<dict/>
 			<key>NSSendFileTypes</key>
 			<array>
 				<string>public.item</string>
 			</array>
-			<key>NSRequiredContext</key>
-			<dict/>
+			<key>NSUserData</key>
+			<string>verify</string>
 		</dict>
 	</array>
 </dict>
