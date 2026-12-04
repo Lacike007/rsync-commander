@@ -526,17 +526,39 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
             }
         }
 
-        // Spodná časť sa týka priečinka, ktorý je v paneli otvorený – vždy ho menujeme.
+        // Spodná časť sa týka priečinkov označených v paneli; ak nie je označený žiadny,
+        // tak priečinka, ktorý je v paneli otvorený. Vždy ho menujeme.
         menu.addItem(.separator())
-        let current = Preferences.shortName(path)
-        if isFavorite {
-            header(L("✓ „\(current)“ už je medzi obľúbenými"))
+        let selectedFolders = table.selectedRowIndexes
+            .filter { $0 < entries.count && entries[$0].isDirectory }
+            .map { entries[$0].url.path }
+        let targets = selectedFolders.isEmpty ? (path.isEmpty ? [] : [path]) : selectedFolders
+        let new = targets.filter { !favorites.contains($0) }
+        let existing = targets.filter { favorites.contains($0) }
+
+        func action(_ title: String, _ selector: Selector, _ paths: [String]) {
+            let item = NSMenuItem(title: title, action: selector, keyEquivalent: "")
+            item.target = self
+            item.representedObject = paths
+            menu.addItem(item)
         }
-        let toggle = NSMenuItem(title: isFavorite ? L("Odobrať „\(current)“ z obľúbených") : L("Pridať „\(current)“ do obľúbených"),
-                                action: #selector(toggleFavorite), keyEquivalent: "")
-        toggle.target = self
-        toggle.isEnabled = !path.isEmpty
-        menu.addItem(toggle)
+        if !targets.isEmpty && new.isEmpty {
+            header(targets.count == 1
+                ? L("✓ „\(Preferences.shortName(targets[0]))“ už je medzi obľúbenými")
+                : L("✓ Už je medzi obľúbenými"))
+        }
+        if !new.isEmpty {
+            action(new.count == 1
+                    ? L("Pridať „\(Preferences.shortName(new[0]))“ do obľúbených")
+                    : L("Pridať do obľúbených (\(new.count))"),
+                   #selector(contextAddFavorites(_:)), new)
+        }
+        if !existing.isEmpty {
+            action(existing.count == 1
+                    ? L("Odobrať „\(Preferences.shortName(existing[0]))“ z obľúbených")
+                    : L("Odobrať z obľúbených (\(existing.count))"),
+                   #selector(contextRemoveFavorites(_:)), existing)
+        }
 
         let edit = NSMenuItem(title: L("Upraviť obľúbené"), action: nil, keyEquivalent: "")
         let sub = NSMenu()
