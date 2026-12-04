@@ -1,6 +1,8 @@
 #!/bin/zsh
-# Zostaví RsyncFinder.app do ./build. S parametrom "install" ju aj nainštaluje
-# do ~/Applications, zaregistruje služby Findera a spustí.
+# Zostaví RsyncFinder.app do ./build.
+#   ./scripts/build.sh            iba zostaví
+#   ./scripts/build.sh install    + nainštaluje do ~/Applications, zaregistruje služby Findera a spustí
+#   ./scripts/build.sh package    zostaví univerzálnu appku (Apple Silicon + Intel) a zabalí ju do zipu
 set -euo pipefail
 
 ROOT="${0:A:h:h}"
@@ -8,7 +10,11 @@ APP="$ROOT/build/RsyncFinder.app"
 DEST="$HOME/Applications/RsyncFinder.app"
 
 cd "$ROOT"
-swift build -c release
+if [[ "${1:-}" == "package" ]]; then
+    swift build -c release --arch arm64 --arch x86_64
+else
+    swift build -c release
+fi
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -18,6 +24,13 @@ cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 codesign --force --sign - "$APP"
 echo "Zostavené: $APP"
+
+if [[ "${1:-}" == "package" ]]; then
+    ZIP="$ROOT/build/RsyncCommander.zip"
+    rm -f "$ZIP"
+    ditto -c -k --keepParent "$APP" "$ZIP"
+    echo "Zabalené: $ZIP ($(lipo -archs "$APP/Contents/MacOS/RsyncFinder"))"
+fi
 
 if [[ "${1:-}" == "install" ]]; then
     pkill -x RsyncFinder 2>/dev/null || true

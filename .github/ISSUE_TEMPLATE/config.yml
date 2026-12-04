@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Otázka alebo komentár / Question or comment
+    url: https://github.com/Lacike007/rsync-commander/discussions
+    about: Na otázky, postrehy a voľnú diskusiu sú tu Discussions.

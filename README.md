@@ -17,6 +17,22 @@ integration and progress in the menu bar. The UI is in Slovak.*
 
 ## Inštalácia
 
+### Hotová appka
+
+1. Stiahnite `RsyncCommander.zip` z [posledného vydania](https://github.com/Lacike007/rsync-commander/releases/latest)
+   a rozbaľte ho. Appka beží na Apple Silicon aj Inteli, macOS 13 alebo novší.
+2. Presuňte `RsyncFinder.app` do priečinka Aplikácie.
+3. Appka nie je podpísaná certifikátom Apple, takže ju macOS pri prvom spustení zablokuje.
+   Povolíte ju v Nastavenia systému → Súkromie a bezpečnosť → *Otvoriť aj tak*, alebo
+   príkazom:
+   ```sh
+   xattr -dr com.apple.quarantine /Applications/RsyncFinder.app
+   ```
+4. Spustite ju. Položky v kontextovom menu Findera sa zaregistrujú samy (prípadne až po
+   `killall Finder`).
+
+### Zo zdrojového kódu
+
 Treba macOS 13 alebo novší a Command Line Tools (`xcode-select --install`). Plný Xcode netreba.
 
 ```sh
@@ -122,6 +138,7 @@ pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminá
 ```sh
 ./scripts/build.sh            # zostaví build/RsyncFinder.app
 ./scripts/build.sh install    # + nainštaluje, zaregistruje služby a spustí
+./scripts/build.sh package    # univerzálna appka (arm64 + x86_64) zabalená do build/RsyncCommander.zip
 swift scripts/make_icon.swift # pregeneruje Resources/AppIcon.icns
 ```
 
@@ -142,3 +159,15 @@ Jadro sa dá vyskúšať bez UI:
 | `RsyncInstaller.swift` | ponuka inštalácie rsyncu |
 
 Kód sa zámerne vyhýba makrám SwiftUI (`@State` a pod.), ktoré bez plného Xcode nie sú dostupné.
+
+## Licencia a príspevky
+
+[MIT](LICENSE) – kód môžete voľne používať, upravovať aj šíriť, stačí ponechať text licencie.
+Forky a pull requesty sú vítané.
+
+Máte nápad, čo vylepšiť, alebo niečo nefunguje?
+
+- [Návrh alebo chyba](https://github.com/Lacike007/rsync-commander/issues/new/choose) – cez Issues
+- [Otázka alebo komentár](https://github.com/Lacike007/rsync-commander/discussions) – cez Discussions
+
+*Suggestions, bug reports and comments are welcome, in Slovak or English.*
