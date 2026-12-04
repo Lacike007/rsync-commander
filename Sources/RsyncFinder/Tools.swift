@@ -1,0 +1,514 @@
+import AppKit
+
+// MARK: - Hromadné premenovanie
+
+enum RenameRule {
+    /// Nové názvy podľa masky ([N] pôvodný názov bez prípony, [C] počítadlo), nahradenia a veľkosti písmen.
+    static func apply(_ names: [String], mask: String, find: String, replace: String, regex: Bool,
+                      counterStart: Int, digits: Int, letterCase: Int) -> [String] {
+        let pattern = regex && !find.isEmpty ? try? NSRegularExpression(pattern: find) : nil
+        return names.enumerated().map { index, name in
+            let ext = (name as NSString).pathExtension
+            let original = ext.isEmpty ? name : (name as NSString).deletingPathExtension
+            // Skrytý súbor ako ".zshrc" nemá príponu, celý je názov.
+            let hidden = original.isEmpty
+            let base = hidden ? name : original
+            let counter = String(counterStart + index)
+            let padded = String(repeating: "0", count: max(0, digits - counter.count)) + counter
+            var stem = (mask.isEmpty ? "[N]" : mask)
+                .replacingOccurrences(of: "[N]", with: base)
+                .replacingOccurrences(of: "[C]", with: padded)
+            if !find.isEmpty {
+                if regex {
+                    if let pattern {
+                        stem = pattern.stringByReplacingMatches(in: stem, range: NSRange(stem.startIndex..., in: stem),
+                                                                withTemplate: replace)
+                    }
+                } else {
+                    stem = stem.replacingOccurrences(of: find, with: replace)
+                }
+            }
+            var result = hidden || ext.isEmpty ? stem : "\(stem).\(ext)"
+            switch letterCase {
+            case 1: result = result.lowercased()
+            case 2: result = result.uppercased()
+            default: break
+            }
+            return result
+        }
+    }
+}
+
+/// Okno na premenovanie viacerých položiek naraz so živým náhľadom.
+final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    private let panel: NSWindow
+    private let table = NSTableView()
+    private let mask = NSTextField(string: "[N]")
+    private let find = NSTextField()
+    private let replace = NSTextField()
+    private let regex = NSButton(checkboxWithTitle: L("Regulárny výraz"), target: nil, action: nil)
+    private let counterStart = NSTextField(string: "1")
+    private let digits = NSTextField(string: "2")
+    private let letterCase = NSPopUpButton()
+    private let status = NSTextField(labelWithString: "")
+    private let renameButton = NSButton()
+    private weak var parent: NSWindow?
+
+    private let folder: String
+    private let names: [String]
+    private let others: Set<String>
+    private var results: [String] = []
+    private var problems: [String?] = []
+
+    /// Volá sa po premenovaní s novými názvami (na označenie v paneli) a prípadnou chybou.
+    var onDone: ((Set<String>, String?) -> Void)?
+
+    /// - Parameter existing: všetky názvy v priečinku, aby sa dali odhaliť kolízie.
+    init(folder: String, names: [String], existing: [String]) {
+        self.folder = folder
+        self.names = names
+        others = Set(existing.map { $0.lowercased() }).subtracting(names.map { $0.lowercased() })
+        panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 520),
+                         styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        super.init()
+        panel.minSize = NSSize(width: 600, height: 400)
+
+        let title = NSTextField(labelWithString: L("Hromadné premenovanie (\(names.count))"))
+        title.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+
+        func label(_ text: String) -> NSTextField {
+            let field = NSTextField(labelWithString: text)
+            field.alignment = .right
+            return field
+        }
+        mask.toolTip = L("[N] = pôvodný názov bez prípony, [C] = počítadlo. Napr. „Dovolenka [C]“ alebo „[N]_kópia“. Prípona sa zachová.")
+        find.placeholderString = L("text, ktorý sa má v názve nahradiť")
+        replace.placeholderString = L("čím (prázdne = odstrániť)")
+        letterCase.addItems(withTitles: [L("Bez zmeny"), L("malé písmená"), L("VEĽKÉ PÍSMENÁ")])
+        for field in [mask, find, replace, counterStart, digits] { field.delegate = self }
+        for control in [regex, letterCase] as [NSControl] {
+            control.target = self
+            control.action = #selector(changed)
+        }
+        counterStart.widthAnchor.constraint(equalToConstant: 60).isActive = true
+        digits.widthAnchor.constraint(equalToConstant: 40).isActive = true
+        let counterRow = NSStackView(views: [counterStart, NSTextField(labelWithString: L("číslic:")), digits,
+                                             NSTextField(labelWithString: L("Písmená:")), letterCase])
+        counterRow.orientation = .horizontal
+        counterRow.spacing = 8
+        let findRow = NSStackView(views: [find, regex])
+        findRow.orientation = .horizontal
+        findRow.spacing = 8
+        let grid = NSGridView(views: [
+            [label(L("Maska názvu:")), mask],
+            [label(L("Hľadať:")), findRow],
+            [label(L("Nahradiť:")), replace],
+            [label(L("Počítadlo od:")), counterRow],
+        ])
+        grid.rowSpacing = 8
+        grid.columnSpacing = 8
+        grid.column(at: 0).xPlacement = .trailing
+        grid.cell(for: counterRow)?.xPlacement = .leading
+
+        for (id, heading) in [("old", L("Pôvodný názov")), ("new", L("Nový názov"))] {
+            let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier(id))
+            column.title = heading
+            column.width = 320
+            table.addTableColumn(column)
+        }
+        table.dataSource = self
+        table.delegate = self
+        table.rowHeight = 20
+        table.usesAlternatingRowBackgroundColors = true
+        table.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        table.selectionHighlightStyle = .none
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+
+        status.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        status.textColor = .secondaryLabelColor
+        status.lineBreakMode = .byTruncatingTail
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        status.setContentHuggingPriority(.init(1), for: .horizontal)
+        let cancel = NSButton(title: L("Zrušiť"), target: self, action: #selector(cancelTapped))
+        cancel.bezelStyle = .rounded
+        cancel.keyEquivalent = "\u{1b}"
+        renameButton.title = L("Premenovať")
+        renameButton.bezelStyle = .rounded
+        renameButton.target = self
+        renameButton.action = #selector(renameTapped)
+        renameButton.keyEquivalent = "\r"
+        let bottom = NSStackView(views: [status, cancel, renameButton])
+        bottom.orientation = .horizontal
+        bottom.spacing = 8
+
+        let content = NSView()
+        let views: [NSView] = [title, grid, scroll, bottom]
+        let m: CGFloat = 18
+        var constraints: [NSLayoutConstraint] = []
+        for view in views {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+            constraints.append(view.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: m))
+            constraints.append(view.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -m))
+        }
+        constraints += [
+            title.topAnchor.constraint(equalTo: content.topAnchor, constant: m),
+            grid.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 12),
+            scroll.topAnchor.constraint(equalTo: grid.bottomAnchor, constant: 12),
+            bottom.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 12),
+            bottom.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -m),
+        ]
+        NSLayoutConstraint.activate(constraints)
+        panel.contentView = content
+        panel.initialFirstResponder = mask
+        recompute()
+    }
+
+    func begin(on window: NSWindow) {
+        parent = window
+        window.beginSheet(panel, completionHandler: nil)
+    }
+
+    func controlTextDidChange(_ obj: Notification) { recompute() }
+    @objc private func changed() { recompute() }
+
+    private func recompute() {
+        results = RenameRule.apply(names, mask: mask.stringValue, find: find.stringValue, replace: replace.stringValue,
+                                   regex: regex.state == .on,
+                                   counterStart: Int(counterStart.stringValue.trimmingCharacters(in: .whitespaces)) ?? 1,
+                                   digits: Int(digits.stringValue.trimmingCharacters(in: .whitespaces)) ?? 1,
+                                   letterCase: letterCase.indexOfSelectedItem)
+        var counts: [String: Int] = [:]
+        results.forEach { counts[$0.lowercased(), default: 0] += 1 }
+        problems = results.map { name in
+            if name.isEmpty || name == "." || name == ".." { return L("prázdny názov") }
+            if name.contains("/") { return L("lomka v názve") }
+            if counts[name.lowercased(), default: 0] > 1 { return L("rovnaký názov viackrát") }
+            if others.contains(name.lowercased()) { return L("už existuje") }
+            return nil
+        }
+        table.reloadData()
+        let changed = zip(names, results).filter { $0 != $1 }.count
+        let bad = problems.compactMap { $0 }.count
+        if regex.state == .on, !find.stringValue.isEmpty, (try? NSRegularExpression(pattern: find.stringValue)) == nil {
+            status.stringValue = L("Regulárny výraz nie je platný.")
+            renameButton.isEnabled = false
+            return
+        }
+        status.stringValue = bad > 0 ? L("Názvy s problémom: \(bad) – upravte pravidlá.") : L("Zmení sa \(changed) z \(names.count) názvov.")
+        renameButton.isEnabled = bad == 0 && changed > 0
+    }
+
+    @objc private func cancelTapped() {
+        parent?.endSheet(panel)
+    }
+
+    @objc private func renameTapped() {
+        let pairs = zip(names, results).filter { $0 != $1 }.map { (old: $0, new: $1) }
+        guard !pairs.isEmpty else { return }
+        // Keď nový názov jednej položky patrí inej (napr. výmena názvov), ide sa cez dočasné názvy.
+        let olds = Set(pairs.map { $0.old.lowercased() })
+        let viaTemp = pairs.contains { pair in olds.contains(pair.new.lowercased()) && pair.new.lowercased() != pair.old.lowercased() }
+        let token = UUID().uuidString.prefix(8)
+        var steps: [(from: String, to: String)] = []
+        if viaTemp {
+            for (i, pair) in pairs.enumerated() { steps.append((pair.old, ".rsc-rename-\(token)-\(i)")) }
+            for (i, pair) in pairs.enumerated() { steps.append((".rsc-rename-\(token)-\(i)", pair.new)) }
+        } else {
+            steps = pairs.map { ($0.old, $0.new) }
+        }
+        let selection = Set(results)
+        renameButton.isEnabled = false
+        status.stringValue = L("Premenúvam…")
+
+        let finish: (String?) -> Void = { [weak self] failure in
+            guard let self else { return }
+            self.parent?.endSheet(self.panel)
+            self.onDone?(selection, failure)
+        }
+        if let remote = RemoteLocation(folder) {
+            func path(_ name: String) -> String { RemoteLocation(remote.child(name))?.path ?? name }
+            let command = steps.map { "mv -- \(SSH.quote(path($0.from))) \(SSH.quote(path($0.to)))" }.joined(separator: " && ")
+            SSH.run(host: remote.host, command: command) { status, output in
+                finish(status == 0 ? nil : output)
+            }
+            return
+        }
+        let base = URL(fileURLWithPath: folder, isDirectory: true)
+        DispatchQueue.global(qos: .userInitiated).async {
+            var failure: String?
+            for step in steps {
+                do {
+                    try FileManager.default.moveItem(at: base.appendingPathComponent(step.from),
+                                                     to: base.appendingPathComponent(step.to))
+                } catch {
+                    failure = "\(step.from): \(error.localizedDescription)"
+                    break
+                }
+            }
+            DispatchQueue.main.async { finish(failure) }
+        }
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { names.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard let column = tableColumn, row < names.count, row < results.count else { return nil }
+        let isNew = column.identifier.rawValue == "new"
+        var text = isNew ? results[row] : names[row]
+        let label = NSTextField(labelWithString: "")
+        label.lineBreakMode = .byTruncatingMiddle
+        if isNew, let problem = problems[row] {
+            text += "  – \(problem)"
+            label.textColor = .systemRed
+        } else if isNew, results[row] == names[row] {
+            label.textColor = .tertiaryLabelColor
+        } else if !isNew {
+            label.textColor = .secondaryLabelColor
+        }
+        label.stringValue = text
+        let cell = NSTableCellView()
+        label.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
+            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        return cell
+    }
+}
+
+// MARK: - Hľadanie súborov
+
+/// Okno na hľadanie súborov podľa názvu v priečinku panela a jeho podpriečinkoch.
+final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
+    static let limit = 2000
+
+    private let panel: NSWindow
+    private let table = NSTableView()
+    private let field = NSSearchField()
+    private let status = NSTextField(labelWithString: "")
+    private let spinner = NSProgressIndicator()
+    private let goButton = NSButton()
+    private weak var parent: NSWindow?
+
+    private let folder: String
+    private let showHidden: Bool
+    private var results: [String] = []
+    private var run = SizeRun()
+
+    /// (priečinok, názov položky) – panel doň prejde a položku označí.
+    var onGo: ((String, String) -> Void)?
+
+    init(folder: String, showHidden: Bool) {
+        self.folder = folder
+        self.showHidden = showHidden
+        panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 480),
+                         styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+        super.init()
+        panel.minSize = NSSize(width: 520, height: 320)
+
+        let title = NSTextField(labelWithString: L("Hľadať súbory"))
+        title.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+        let place = NSTextField(labelWithString: L("V priečinku \(folder) a jeho podpriečinkoch"))
+        place.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        place.textColor = .secondaryLabelColor
+        place.lineBreakMode = .byTruncatingMiddle
+        place.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        field.placeholderString = L("časť názvu, alebo maska s * a ? (napr. *.jpg)")
+        field.delegate = self
+        field.sendsWholeSearchString = true
+        field.target = self
+        field.action = #selector(search)
+
+        let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("path"))
+        column.resizingMask = .autoresizingMask
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.rowHeight = 20
+        table.dataSource = self
+        table.delegate = self
+        table.usesAlternatingRowBackgroundColors = true
+        table.target = self
+        table.doubleAction = #selector(goTapped)
+        let scroll = NSScrollView()
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .bezelBorder
+
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        status.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        status.textColor = .secondaryLabelColor
+        status.lineBreakMode = .byTruncatingTail
+        status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        status.setContentHuggingPriority(.init(1), for: .horizontal)
+        status.stringValue = L("Napíšte, čo hľadáte, a stlačte Enter.")
+        let close = NSButton(title: L("Zavrieť"), target: self, action: #selector(closeTapped))
+        close.bezelStyle = .rounded
+        close.keyEquivalent = "\u{1b}"
+        goButton.title = L("Prejsť na súbor")
+        goButton.bezelStyle = .rounded
+        goButton.target = self
+        goButton.action = #selector(goTapped)
+        goButton.isEnabled = false
+        let bottom = NSStackView(views: [spinner, status, close, goButton])
+        bottom.orientation = .horizontal
+        bottom.spacing = 8
+
+        let content = NSView()
+        let views: [NSView] = [title, place, field, scroll, bottom]
+        let m: CGFloat = 18
+        var constraints: [NSLayoutConstraint] = []
+        for view in views {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+            constraints.append(view.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: m))
+            constraints.append(view.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -m))
+        }
+        constraints += [
+            title.topAnchor.constraint(equalTo: content.topAnchor, constant: m),
+            place.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 4),
+            field.topAnchor.constraint(equalTo: place.bottomAnchor, constant: 10),
+            scroll.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 10),
+            bottom.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 12),
+            bottom.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -m),
+        ]
+        NSLayoutConstraint.activate(constraints)
+        panel.contentView = content
+        panel.initialFirstResponder = field
+    }
+
+    func begin(on window: NSWindow) {
+        parent = window
+        window.beginSheet(panel, completionHandler: nil)
+    }
+
+    /// Názov vyhovuje, ak obsahuje hľadaný text; s * alebo ? sa berie ako maska na celý názov.
+    static func matcher(_ query: String) -> (String) -> Bool {
+        let fold: (String) -> String = { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+        let needle = fold(query)
+        if needle.contains("*") || needle.contains("?") {
+            return { name in fnmatch(needle, fold(name), 0) == 0 }
+        }
+        return { name in fold(name).contains(needle) }
+    }
+
+    @objc private func search() {
+        let query = field.stringValue.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return }
+        run.cancel()
+        run = SizeRun()
+        let run = self.run
+        results = []
+        table.reloadData()
+        goButton.isEnabled = false
+        spinner.startAnimation(nil)
+        status.stringValue = L("Hľadám…")
+
+        let done: ([String]) -> Void = { [weak self] found in
+            guard let self, !run.isCancelled else { return }
+            self.spinner.stopAnimation(nil)
+            self.results = found.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+            self.table.reloadData()
+            if found.isEmpty {
+                self.status.stringValue = L("Nič sa nenašlo.")
+            } else if found.count >= Self.limit {
+                self.status.stringValue = L("Prvých \(Self.limit) výsledkov – spresnite hľadanie.")
+            } else {
+                self.status.stringValue = L("Nájdené: \(found.count)")
+            }
+        }
+
+        if let remote = RemoteLocation(folder) {
+            let pattern = query.contains("*") || query.contains("?") ? query : "*\(query)*"
+            let root = remote.path.isEmpty ? "." : remote.path
+            var command = "find \(SSH.quote(root)) -mindepth 1"
+            if !showHidden { command += " -not -path '*/.*'" }
+            command += " -iname \(SSH.quote(pattern)) 2>/dev/null | head -n \(Self.limit)"
+            SSH.run(host: remote.host, command: command) { _, output in
+                let prefix = root.hasSuffix("/") ? root : root + "/"
+                let found = output.split(separator: "\n").map(String.init)
+                    .filter { $0.hasPrefix(prefix) }
+                    .map { String($0.dropFirst(prefix.count)) }
+                done(found)
+            }
+            return
+        }
+
+        let base = URL(fileURLWithPath: folder, isDirectory: true).standardizedFileURL
+        let matches = Self.matcher(query)
+        let hidden = showHidden
+        DispatchQueue.global(qos: .userInitiated).async {
+            var found: [String] = []
+            let prefix = base.path.hasSuffix("/") ? base.path : base.path + "/"
+            if let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil,
+                                                           options: hidden ? [] : [.skipsHiddenFiles]) {
+                for case let url as URL in walker {
+                    if run.isCancelled { return }
+                    guard matches(url.lastPathComponent) else { continue }
+                    let path = url.path
+                    found.append(path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path)
+                    if found.count >= Self.limit { break }
+                }
+            }
+            DispatchQueue.main.async { done(found) }
+        }
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        // Šípka dole z poľa prejde do výsledkov.
+        guard selector == #selector(NSResponder.moveDown(_:)), !results.isEmpty else { return false }
+        panel.makeFirstResponder(table)
+        if table.selectedRow < 0 { table.selectRowIndexes([0], byExtendingSelection: false) }
+        return true
+    }
+
+    @objc private func closeTapped() {
+        run.cancel()
+        parent?.endSheet(panel)
+    }
+
+    @objc private func goTapped() {
+        let row = table.selectedRow >= 0 ? table.selectedRow : table.clickedRow
+        guard row >= 0, row < results.count else { return }
+        let relative = results[row]
+        let name = (relative as NSString).lastPathComponent
+        let subfolder = (relative as NSString).deletingLastPathComponent
+        var target = folder
+        if !subfolder.isEmpty {
+            target = RemoteLocation(folder)?.child(subfolder) ?? (folder as NSString).appendingPathComponent(subfolder)
+        }
+        run.cancel()
+        parent?.endSheet(panel)
+        onGo?(target, name)
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { results.count }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        goButton.isEnabled = table.selectedRow >= 0
+    }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard row < results.count else { return nil }
+        let label = NSTextField(labelWithString: results[row])
+        label.lineBreakMode = .byTruncatingMiddle
+        label.toolTip = results[row]
+        let cell = NSTableCellView()
+        label.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(label)
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 4),
+            label.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -4),
+            label.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        return cell
+    }
+}

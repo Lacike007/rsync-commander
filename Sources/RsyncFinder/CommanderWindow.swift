@@ -5,6 +5,7 @@ import SwiftUI
 enum WindowCommand: Int {
     case filter, folderSizes, compare, saveJob, manageJobs
     case back, forward, newTab, nextTab, previousTab
+    case multiRename, search, terminal
 }
 
 /// Dvojpanelové okno: aktívny panel je zdroj, druhý panel je cieľ.
@@ -31,6 +32,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private var keyField: NSTextField?
     private var compare: CompareController?
     private var jobsEditor: SavedJobsEditor?
+    private var renamer: MultiRenameController?
+    private var searcher: SearchController?
 
     var onClose: (() -> Void)?
     var onShowTransfers: (() -> Void)?
@@ -380,6 +383,9 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         case .newTab: active.newTab()
         case .nextTab: active.cycleTab(by: 1)
         case .previousTab: active.cycleTab(by: -1)
+        case .multiRename: multiRename()
+        case .search: searchFiles()
+        case .terminal: openTerminalHere()
         case .saveJob: saveJobDialog()
         case .manageJobs: manageJobs()
         }
@@ -520,6 +526,70 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         if onStart?(options) == true {
             draft.options.dryRun = false
             highlight(nil)
+        }
+    }
+
+    // MARK: - Nástroje
+
+    private func multiRename() {
+        let pane = active
+        let names = pane.selectedEntries.map { $0.name }
+        guard !names.isEmpty else {
+            warn(L("Nie je nič označené"), L("Označte v aktívnom paneli položky, ktoré chcete premenovať."))
+            return
+        }
+        if pane.isRemote && RemoteLocation(pane.path) == nil { return }
+        let controller = MultiRenameController(folder: pane.path, names: names, existing: pane.allNames)
+        controller.onDone = { [weak self] selection, failure in
+            pane.navigate(to: pane.path, select: selection)
+            self?.passive.reloadIfLocal()
+            pane.focus()
+            if let failure {
+                DispatchQueue.main.async { self?.warn(L("Premenovanie sa nedokončilo"), failure) }
+            }
+        }
+        renamer = controller
+        controller.begin(on: window)
+    }
+
+    private func searchFiles() {
+        let pane = active
+        guard !pane.path.isEmpty, !pane.isRemote || RemoteLocation(pane.path) != nil else { return }
+        let controller = SearchController(folder: pane.path, showHidden: pane.showHidden)
+        controller.onGo = { folder, name in
+            pane.navigate(to: folder, select: [name])
+            pane.focus()
+        }
+        searcher = controller
+        controller.begin(on: window)
+    }
+
+    /// Otvorí Terminál v priečinku aktívneho panela; na serveri sa doň prihlási cez SSH.
+    private func openTerminalHere() {
+        let pane = active
+        let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+        guard pane.isRemote else {
+            NSWorkspace.shared.open([URL(fileURLWithPath: pane.path, isDirectory: true)], withApplicationAt: terminal,
+                                    configuration: NSWorkspace.OpenConfiguration())
+            return
+        }
+        guard let remote = RemoteLocation(pane.path), RsyncCommand.isSafeExternalPath(remote.full) else {
+            warn(L("Tu sa Terminál otvoriť nedá"), L("Terminál sa dá otvoriť v lokálnom priečinku alebo na serveri cez SSH."))
+            return
+        }
+        var arguments = ["/usr/bin/ssh", "-t"]
+        if let port = SSH.port(for: remote.host) { arguments += ["-p", "\(port)"] }
+        if let key = SSH.keyFile(for: remote.host) { arguments += ["-i", (key as NSString).expandingTildeInPath] }
+        let shell = "exec \"$SHELL\" -l"
+        arguments += ["--", remote.host, remote.path.isEmpty ? shell : "cd -- \(SSH.quote(remote.path)) && \(shell)"]
+        let script = "#!/bin/zsh\nclear\nexec " + arguments.map(RsyncCommand.shellQuote).joined(separator: " ") + "\n"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-ssh-\(UUID().uuidString.prefix(8)).command")
+        do {
+            try script.write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+            NSWorkspace.shared.open([url], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration())
+        } catch {
+            warn(L("Terminál sa nepodarilo otvoriť"), error.localizedDescription)
         }
     }
 

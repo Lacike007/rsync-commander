@@ -216,17 +216,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         job.onUpdate = { [weak self] job in self?.jobUpdated(job) }
         job.onFinish = { [weak self] job in self?.jobFinished(job) }
         job.onOutput = { [weak self] job, text in self?.commander?.jobOutput(job, text) }
+        let busy = jobs.contains { $0.state == .running || $0.state == .paused }
         jobs.insert(job, at: 0)
-        commander?.follow(job)
-        job.start()
+        if Preferences.queueTransfers && busy {
+            job.markQueued()
+        } else {
+            launch(job)
+        }
         updateStatus()
         commander?.jobChanged(job)
         transfers?.reload()
         // Bez ikony v lište je okno prenosov jediné miesto, kde vidno priebeh po zatvorení panelov.
         if !Preferences.showMenuBarIcon { showTransfers(activate: false) }
-        if options.openTerminal || options.dryRun {
+    }
+
+    private func launch(_ job: RsyncJob) {
+        commander?.follow(job)
+        job.start()
+        if job.options.openTerminal || job.options.dryRun {
             openTerminal(for: job)
         }
+    }
+
+    /// Keď nič nebeží, spustí najstaršiu úlohu čakajúcu vo fronte.
+    private func startNextQueued() {
+        guard !jobs.contains(where: { $0.state == .running || $0.state == .paused }),
+              let next = jobs.last(where: { $0.state == .queued }) else { return }
+        launch(next)
+        updateStatus()
+        transfers?.reload()
+    }
+
+    @objc private func startNow(_ sender: NSMenuItem) {
+        guard let job = sender.representedObject as? RsyncJob, job.state == .queued else { return }
+        launch(job)
+        updateStatus()
+        transfers?.reload()
     }
 
     // MARK: - Stav úloh
@@ -259,6 +284,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         default:
             break
         }
+        startNextQueued()
     }
 
     private func updateStatus() {
@@ -357,7 +383,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     private func submenu(for job: RsyncJob) -> NSMenu {
         let sub = NSMenu()
-        if job.state.isActive {
+        if job.state == .queued {
+            sub.addItem(item(L("Spustiť hneď"), #selector(startNow(_:)), job))
+            sub.addItem(.separator())
+        } else if job.state.isActive {
             sub.addItem(item(job.state == .paused ? L("Pokračovať") : L("Pozastaviť"), #selector(togglePause(_:)), job))
 
             let speedItem = NSMenuItem(title: L("Limit rýchlosti"), action: nil, keyEquivalent: "")
@@ -688,6 +717,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let toolsItem = NSMenuItem()
         let toolsMenu = NSMenu(title: L("Nástroje"))
         toolsMenu.addItem(command(L("Porovnať priečinky…"), .compare, "d"))
+        toolsMenu.addItem(command(L("Hľadať súbory…"), .search, "f", [.command, .shift]))
+        toolsMenu.addItem(command(L("Hromadne premenovať…"), .multiRename, "r", [.command, .shift]))
+        toolsMenu.addItem(.separator())
+        toolsMenu.addItem(command(L("Otvoriť Terminál v tomto priečinku"), .terminal, "t", [.command, .option]))
         toolsItem.submenu = toolsMenu
         main.addItem(paneItem)
         main.addItem(toolsItem)

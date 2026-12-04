@@ -78,14 +78,19 @@ final class TransferRow: NSView {
         status.toolTip = job.currentFile.isEmpty ? nil : job.currentFile
 
         let active = job.state.isActive
-        pause.isHidden = !active
+        let queued = job.state == .queued
+        pause.isHidden = !active || queued
         pause.image = NSImage(systemSymbolName: job.state == .paused ? "play.fill" : "pause.fill", accessibilityDescription: nil)
         pause.toolTip = job.state == .paused ? L("Pokračovať") : L("Pozastaviť")
         stop.toolTip = active ? L("Zrušiť úlohu") : L("Odstrániť zo zoznamu")
 
         progress.isHidden = !active
         if active {
-            if let percent = job.percent {
+            if queued {
+                progress.isIndeterminate = false
+                progress.stopAnimation(nil)
+                progress.doubleValue = 0
+            } else if let percent = job.percent {
                 progress.isIndeterminate = false
                 progress.stopAnimation(nil)
                 progress.doubleValue = Double(percent)

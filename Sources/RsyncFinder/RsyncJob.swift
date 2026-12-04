@@ -4,13 +4,15 @@ import Foundation
 /// Všetok stav sa mení iba na hlavnom vlákne.
 final class RsyncJob {
     enum State: Equatable {
+        /// Čaká vo fronte, kým dobehne predošlý prenos.
+        case queued
         case running
         case paused
         case succeeded
         case failed(String)
         case cancelled
 
-        var isActive: Bool { self == .running || self == .paused }
+        var isActive: Bool { self == .queued || self == .running || self == .paused }
     }
 
     let id = UUID()
@@ -18,7 +20,7 @@ final class RsyncJob {
     let tool: RsyncTool
     let logURL: URL
     var doneURL: URL { logURL.appendingPathExtension("done") }
-    let started = Date()
+    private(set) var started = Date()
     private(set) var finished: Date?
 
     private(set) var state: State = .running
@@ -82,7 +84,15 @@ final class RsyncJob {
 
     // MARK: - Ovládanie
 
+    /// Zaradí úlohu do fronty; spustí sa neskôr cez `start()`.
+    func markQueued() {
+        state = .queued
+        onUpdate?(self)
+    }
+
     func start() {
+        state = .running
+        started = Date()
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         logHandle = try? FileHandle(forWritingTo: logURL)
         log("RsyncFinder – \(options.shortTitle)\nrsync \(tool.version) (\(tool.path))\n")
@@ -135,6 +145,8 @@ final class RsyncJob {
 
     var statusText: String {
         switch state {
+        case .queued:
+            return L("Čaká vo fronte")
         case .running, .paused:
             var parts = [state == .paused ? L("Pozastavené") : phase.title]
             if let percent { parts.append("\(percent) %") }

@@ -82,6 +82,31 @@ if let flag = CommandLine.arguments.firstIndex(of: "--list"), flag + 1 < Command
     RunLoop.main.run()
 }
 
+// Test pravidiel hromadného premenovania a masky hľadania: --tools-selftest
+if CommandLine.arguments.contains("--tools-selftest") {
+    let names = ["IMG_001.JPG", "IMG_002.JPG", "poznámky.txt", ".zshrc", "priečinok"]
+    var failed = 0
+    func check(_ got: [String], _ want: [String], _ what: String) {
+        let ok = got == want
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what, got)
+    }
+    check(RenameRule.apply(names, mask: "[N]", find: "", replace: "", regex: false, counterStart: 1, digits: 2, letterCase: 0),
+          names, "bez zmeny")
+    check(RenameRule.apply(names, mask: "Foto [C]", find: "", replace: "", regex: false, counterStart: 9, digits: 3, letterCase: 0),
+          ["Foto 009.JPG", "Foto 010.JPG", "Foto 011.txt", "Foto 012", "Foto 013"], "maska s počítadlom")
+    check(RenameRule.apply(names, mask: "[N]", find: "IMG_", replace: "", regex: false, counterStart: 1, digits: 1, letterCase: 1),
+          ["001.jpg", "002.jpg", "poznámky.txt", ".zshrc", "priečinok"], "nahradenie a malé písmená")
+    check(RenameRule.apply(names, mask: "[N]", find: "(\\d+)", replace: "n$1", regex: true, counterStart: 1, digits: 1, letterCase: 0),
+          ["IMG_n001.JPG", "IMG_n002.JPG", "poznámky.txt", ".zshrc", "priečinok"], "regulárny výraz")
+    let star = SearchController.matcher("*.jpg")
+    let part = SearchController.matcher("poznam")
+    check([star("IMG_001.JPG"), star("a.txt"), part("Poznámky.txt"), part("x")].map { "\($0)" },
+          ["true", "false", "true", "false"], "hľadanie")
+    print(failed == 0 ? "all passed" : "\(failed) failed")
+    exit(failed == 0 ? 0 : 1)
+}
+
 // Test porovnania priečinkov: --compare <vľavo> <vpravo> [--checksum]
 if let flag = CommandLine.arguments.firstIndex(of: "--compare"), flag + 2 < CommandLine.arguments.count {
     FolderCompare.compare(left: CommandLine.arguments[flag + 1], right: CommandLine.arguments[flag + 2],

@@ -21,7 +21,7 @@ DENY = {"Rsync Commander", "%@×%@", "rsync %@ – %@", "init(coder:) has not be
         "Jazyk / Language", "Slovenčina", "RsyncFinderFavoritesChanged", "RsyncFinderVolumeEjecting", "Jazyk / Language:", "SSH / SFTP",
         "rsc-%C", "ControlPath=~/.ssh/rsc-%C", "yyyy/MM/dd HH:mm:ss", "rsync %@", "mkdir -p -- %@", "rm -rf -- ",
         "[ -e %@ ] && exit 17; mv -- %@ %@", "Rsync Commander: %@", "#!/bin/sh\nexec %@ --askpass \"$1\"\n",
-        "protocol %@", "rsync %@", "%@/%@.app", "Editor (F4):", "Sublime Text", "Visual Studio Code", "%@'s password:", "@%@'s password:", "enter passphrase for key", "imported=%@ updated=%@ skipped=%@ passwords=%@ warnings=%@", "du -sk -- "}
+        "protocol %@", "rsync %@", "%@/%@.app", "Editor (F4):", "Sublime Text", "Visual Studio Code", "%@'s password:", "@%@'s password:", "enter passphrase for key", "imported=%@ updated=%@ skipped=%@ passwords=%@ warnings=%@", " -iname %@ 2>/dev/null | head -n %@", " -not -path '*/.*'", "#!/bin/zsh\nclear\nexec ", "cd -- %@ && %@", "exec \"$SHELL\" -l", "find %@ -mindepth 1", "mv -- %@ %@", "du -sk -- "}
 SKIP_FILES = {"Localization.swift", "Translations.swift", "RsyncCommand.swift", "main.swift", "Icons.swift", "Remote.swift"}
 
 def eligible(lit):

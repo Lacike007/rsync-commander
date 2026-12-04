@@ -121,6 +121,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         table.selectedRowIndexes.compactMap { $0 < entries.count && !entries[$0].isParent ? entries[$0] : nil }
     }
 
+    /// Názvy všetkých položiek priečinka bez ohľadu na filter.
+    var allNames: [String] { allEntries.map { $0.name } }
+
     /// Nadradený priečinok, alebo nil na koreni disku či v domovskom priečinku na serveri.
     private var parentPath: String? {
         if isRemote { return RemoteLocation(path)?.parent }

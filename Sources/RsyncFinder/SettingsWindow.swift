@@ -8,6 +8,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let codes = ["system", "sk", "en"]
     private let editor = NSPopUpButton()
     private let appearance = NSPopUpButton()
+    private let queueToggle = NSButton(checkboxWithTitle: L("Prenosy spúšťať po jednom (fronta)"), target: nil, action: nil)
     private let appearances = ["system", "light", "dark"]
     private var editorChoices: [URL] = []
 
@@ -48,6 +49,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         appearanceRow.orientation = .horizontal
         appearanceRow.spacing = 8
 
+        queueToggle.target = self
+        queueToggle.action = #selector(queueToggled)
+        queueToggle.state = Preferences.queueTransfers ? .on : .off
+        queueToggle.toolTip = L("Nový prenos počká, kým dobehne ten, čo práve beží. Čakajúci sa dá spustiť hneď z okna Prenosy.")
+
         rebuildEditors()
         editor.target = self
         editor.action = #selector(editorChosen)
@@ -55,7 +61,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         editorRow.orientation = .horizontal
         editorRow.spacing = 8
 
-        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, editorRow])
+        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, editorRow, queueToggle])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 10
@@ -121,6 +127,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             Editors.current = url
         }
         rebuildEditors()
+    }
+
+    @objc private func queueToggled() {
+        Preferences.queueTransfers = queueToggle.state == .on
     }
 
     @objc private func appearanceChosen() {

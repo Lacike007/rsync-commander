@@ -187,6 +187,12 @@ enum Preferences {
         return parent.isEmpty || parent == "/" ? name : "\(name)  —  \(parent)"
     }
 
+    /// Fronta: ďalší prenos počká, kým dobehne ten, čo práve beží.
+    static var queueTransfers: Bool {
+        get { UserDefaults.standard.bool(forKey: "queueTransfers") }
+        set { UserDefaults.standard.set(newValue, forKey: "queueTransfers") }
+    }
+
     /// Vzhľad okien: "system", "light" alebo "dark".
     static var appearance: String {
         get { UserDefaults.standard.string(forKey: "appearance") ?? "system" }
