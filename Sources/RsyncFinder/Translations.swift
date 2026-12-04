@@ -412,10 +412,6 @@ enum Translations {
             "Remove “%@” from Favorites",
         "Pridať „%@“ do obľúbených":
             "Add “%@” to Favorites",
-        "Upraviť obľúbené":
-            "Edit Favorites",
-        "Odobrať „%@“":
-            "Remove “%@”",
         "Obnoviť predvolené":
             "Restore Defaults",
         "Návod…":
@@ -546,13 +542,41 @@ enum Translations {
             "Save in Keychain",
         "Server %@ sa pýta":
             "Server %@ asks",
-        "Premenovať „%@“…":
-            "Rename “%@”…",
         "Premenovať obľúbenú položku":
             "Rename Favorite",
         "%@\n\nMení sa len názov v zozname obľúbených, nie priečinok. Prázdny názov vráti pôvodný.":
             "%@\n\nOnly the name in the Favorites list changes, not the folder. An empty name restores the original.",
-        "Obľúbená položka sa volá: %@":
-            "Favorite is now called: %@",
+        "Vlastné poradie":
+            "Custom Order",
+        "Podľa abecedy":
+            "Alphabetical",
+        "Usporiadať obľúbené":
+            "Organize Favorites",
+        "Usporiadať obľúbené…":
+            "Organize Favorites…",
+        "Posunúť vyššie":
+            "Move up",
+        "Posunúť nižšie":
+            "Move down",
+        "Premenovať…":
+            "Rename…",
+        "Zmení názov v zozname, nie priečinok":
+            "Changes the name in the list, not the folder",
+        "Odobrať":
+            "Remove",
+        "Odoberie položku z obľúbených":
+            "Removes the item from Favorites",
+        "Obnoviť predvolené…":
+            "Restore Defaults…",
+        "Hotovo":
+            "Done",
+        "Priečinky":
+            "Folders",
+        "Servery":
+            "Servers",
+        "Obnoviť predvolené obľúbené?":
+            "Restore the default favorites?",
+        "V zozname ostane len Domov, Plocha, Dokumenty a Stiahnuté. Všetky ostatné priečinky aj servery sa z obľúbených odoberú.":
+            "Only Home, Desktop, Documents and Downloads will remain. All other folders and servers are removed from Favorites.",
     ]
 }

@@ -56,6 +56,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     private let places = NSButton()
     private var loadError: String?
     private var flashToken = 0
+    private var favoritesEditor: FavoritesEditor?
     private var loadToken = 0
     private var loading = false
     private var pendingSelection: Set<String> = []
@@ -657,8 +658,14 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         }
 
         let favorites = Preferences.favorites
+        // Priečinky a servery sú dve skupiny oddelené tenkou čiarou.
+        let groups = Preferences.orderedFavorites()
         header(L("Obľúbené"))
-        for favorite in favorites {
+        for favorite in groups.folders {
+            menu.addItem(place(Preferences.favoriteTitle(favorite), favorite, #selector(placeChosen(_:))))
+        }
+        if !groups.folders.isEmpty && !groups.servers.isEmpty { menu.addItem(.separator()) }
+        for favorite in groups.servers {
             menu.addItem(place(Preferences.favoriteTitle(favorite), favorite, #selector(placeChosen(_:))))
         }
 
@@ -716,23 +723,17 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
                    #selector(contextRemoveFavorites(_:)), existing)
         }
 
-        let edit = NSMenuItem(title: L("Upraviť obľúbené"), action: nil, keyEquivalent: "")
-        let sub = NSMenu()
-        sub.autoenablesItems = false
-        for favorite in favorites {
-            sub.addItem(place(L("Premenovať „\(Preferences.shortName(favorite))“…"), favorite, #selector(renameFavorite(_:))))
-        }
-        if !favorites.isEmpty { sub.addItem(.separator()) }
-        for favorite in favorites {
-            sub.addItem(place(L("Odobrať „\(Preferences.shortName(favorite))“"), favorite, #selector(removeFavorite(_:))))
-        }
-        if !favorites.isEmpty { sub.addItem(.separator()) }
-        let reset = NSMenuItem(title: L("Obnoviť predvolené"), action: #selector(resetFavorites), keyEquivalent: "")
-        reset.target = self
-        reset.isEnabled = favorites != Preferences.defaultFavorites
-        sub.addItem(reset)
-        edit.submenu = sub
+        let edit = NSMenuItem(title: L("Usporiadať obľúbené…"), action: #selector(editFavorites), keyEquivalent: "")
+        edit.target = self
         menu.addItem(edit)
+    }
+
+    /// Okno na poradie, premenovanie a odoberanie obľúbených.
+    @objc private func editFavorites() {
+        guard let window else { return }
+        let editor = FavoritesEditor()
+        favoritesEditor = editor
+        editor.begin(on: window)
     }
 
     private var isFavorite: Bool { Preferences.favorites.contains(path) }
@@ -857,37 +858,6 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     @objc private func contextRename() { onCommand?(.rename) }
     @objc private func contextDelete() { onCommand?(.delete) }
     @objc private func contextNewFolder() { onCommand?(.newFolder) }
-
-    /// Vlastný názov obľúbeného priečinka alebo servera. Samotný priečinok sa nepremenuje.
-    @objc private func renameFavorite(_ sender: NSMenuItem) {
-        guard let target = sender.representedObject as? String, let window else { return }
-        let alert = NSAlert()
-        alert.messageText = L("Premenovať obľúbenú položku")
-        alert.informativeText = L("\(target)\n\nMení sa len názov v zozname obľúbených, nie priečinok. Prázdny názov vráti pôvodný.")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.stringValue = Preferences.favoriteNames[target] ?? Preferences.shortName(target)
-        alert.accessoryView = field
-        alert.addButton(withTitle: L("Premenovať"))
-        alert.addButton(withTitle: L("Zrušiť"))
-        alert.window.initialFirstResponder = field
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertFirstButtonReturn else { return }
-            let name = field.stringValue.trimmingCharacters(in: .whitespaces)
-            var names = Preferences.favoriteNames
-            names[target] = name.isEmpty ? nil : name
-            Preferences.favoriteNames = names
-            self?.flashFooter(L("Obľúbená položka sa volá: \(Preferences.shortName(target))"))
-        }
-    }
-
-    @objc private func removeFavorite(_ sender: NSMenuItem) {
-        guard let target = sender.representedObject as? String else { return }
-        removeFromFavorites([target])
-    }
-
-    @objc private func resetFavorites() {
-        Preferences.resetFavorites()
-    }
 
     @objc private func placeChosen(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? String else { return }

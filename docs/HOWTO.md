@@ -236,15 +236,21 @@ folders at once. If the folder is already there, the menu shows *✓ Already in 
 
 **Open:** the folder button to the left of the path → the **Favorites** section.
 
-**Remove:** right-click the folder → **Remove from Favorites**, or the folder button →
-**Edit Favorites** → *Remove “name”*.
+**Remove:** right-click the folder → **Remove from Favorites**.
 
-**Rename:** the folder button → **Edit Favorites** → *Rename “name”…*. Only the name in the
-list changes: the list then shows just your name (e.g. `mini:local` instead of the server
-address), and the address appears in the tooltip. The folder itself is not renamed.
+The list shows folders first and servers below a thin line.
 
-**Restore the originals** (Home, Desktop, Documents, Downloads): the folder button →
-**Edit Favorites** → **Restore Defaults**.
+**Organize, rename, remove:** the folder button → **Organize Favorites…** A window opens with
+the list split into Folders and Servers:
+
+- **Custom Order / Alphabetical** – the switch at the top. In custom order, select an item
+  and move it with the ▲ ▼ arrows; an item only moves within its own group.
+- **Rename…** (or double-click) – changes the name in the list, e.g. `mini:local` instead of
+  the server address. The address then appears in the tooltip. The folder itself is not
+  renamed.
+- **Remove** – removes the item from Favorites.
+- **Restore Defaults…** – keeps only Home, Desktop, Documents and Downloads; servers are
+  removed.
 
 The lower part of the menu under the folder button acts on the folder **selected in the
 pane**. If none is selected, it acts on the folder you are currently in. The name is always

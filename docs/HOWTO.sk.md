@@ -231,15 +231,19 @@ viac priečinkov naraz. Ak tam priečinok už je, menu ukáže *✓ Už je medzi
 
 **Otvoriť:** tlačidlo s priečinkom vľavo od cesty → časť **Obľúbené**.
 
-**Odobrať:** pravý klik na priečinok → **Odobrať z obľúbených**, alebo tlačidlo s priečinkom
-→ **Upraviť obľúbené** → *Odobrať „názov"*.
+**Odobrať:** pravý klik na priečinok → **Odobrať z obľúbených**.
 
-**Premenovať:** tlačidlo s priečinkom → **Upraviť obľúbené** → *Premenovať „názov"…*.
-V zozname sa potom zobrazí len váš názov (napr. `mini:local` namiesto adresy servera); adresu
-ukáže bublina po nabehnutí myšou. Samotný priečinok sa nepremenuje.
+V zozname sú najprv priečinky a pod tenkou čiarou servery.
 
-**Obnoviť pôvodné** (Domov, Plocha, Dokumenty, Stiahnuté): tlačidlo s priečinkom →
-**Upraviť obľúbené** → **Obnoviť predvolené**.
+**Usporiadať, premenovať, odobrať:** tlačidlo s priečinkom → **Usporiadať obľúbené…**
+Otvorí sa okno so zoznamom rozdeleným na Priečinky a Servery:
+
+- **Vlastné poradie / Podľa abecedy** – prepínač hore. Pri vlastnom poradí označte položku
+  a šípkami ▲ ▼ ju posuňte; položka sa hýbe len v rámci svojej skupiny.
+- **Premenovať…** (alebo dvojklik) – zmení názov v zozname, napr. `mini:local` namiesto adresy
+  servera. Adresu potom ukáže bublina po nabehnutí myšou. Samotný priečinok sa nepremenuje.
+- **Odobrať** – odoberie položku z obľúbených.
+- **Obnoviť predvolené…** – nechá len Domov, Plochu, Dokumenty a Stiahnuté; servery odoberie.
 
 Spodná časť ponuky pod tlačidlom s priečinkom pracuje s priečinkom **označeným v paneli**.
 Ak nie je označený žiadny, týka sa priečinka, v ktorom práve ste. Názov je vždy uvedený

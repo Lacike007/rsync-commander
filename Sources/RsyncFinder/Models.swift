@@ -133,6 +133,26 @@ enum Preferences {
         UserDefaults.standard.removeObject(forKey: favoritesKey)
     }
 
+    /// Radenie obľúbených: podľa abecedy, alebo vo vlastnom poradí, v akom sú uložené.
+    static var favoritesAlphabetical: Bool {
+        get { UserDefaults.standard.bool(forKey: "favoritesAlphabetical") }
+        set { UserDefaults.standard.set(newValue, forKey: "favoritesAlphabetical") }
+    }
+
+    /// Obľúbené rozdelené na priečinky a servery, v nastavenom poradí.
+    static func orderedFavorites() -> (folders: [String], servers: [String]) {
+        var folders = favorites.filter { !RsyncCommand.isRemote($0) }
+        var servers = favorites.filter { RsyncCommand.isRemote($0) }
+        if favoritesAlphabetical {
+            let byTitle: (String, String) -> Bool = {
+                favoriteTitle($0).localizedStandardCompare(favoriteTitle($1)) == .orderedAscending
+            }
+            folders.sort(by: byTitle)
+            servers.sort(by: byTitle)
+        }
+        return (folders, servers)
+    }
+
     /// Krátky názov priečinka do viet typu „Pridať „X“ do obľúbených“.
     static func shortName(_ path: String) -> String {
         let title = favoriteTitle(path)
