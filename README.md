@@ -118,6 +118,7 @@ against the contents of the other one. With a selection, only on the selected it
 | `⌘C`, `⌘V`, `⌥⌘V` | copy to the clipboard, paste, move here |
 | `⌘F` | filter names in the pane (`Esc` clears the filter) |
 | `⌥⌘I` | calculate folder sizes |
+| `⇧⌘.` | show or hide hidden files (also the *Hidden files* checkbox) |
 | `⌘T`, `⌘W`, `⌃Tab` | new tab, close tab, next tab |
 | `⌘D` | compare the folders in the panes |
 | `⇧⌘F` | find files |

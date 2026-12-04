@@ -366,6 +366,9 @@ Hodí sa na to, čo robíte opakovane – napríklad zálohu fotiek na externý 
   sa ukáže, keď je v paneli viac než jedna. Karty s lokálnymi priečinkami sa pamätajú.
 - **Filter:** `⌘F` (alebo tlačidlo vedľa cesty) ukáže pole; zoznam sa zužuje počas písania,
   bez ohľadu na veľké písmená a diakritiku. `Enter` vráti kurzor do zoznamu, `Esc` filter zruší.
+- **Skryté súbory** (názov sa začína bodkou): `⇧⌘.` ako vo Finderi, menu **Panel → Zobraziť
+  skryté súbory**, alebo zaškrtávacie políčko *Skryté súbory* pod panelmi. Platí pre oba
+  panely, aj na serveri, a pamätá sa.
 - **Veľkosť priečinkov:** `⌥⌘I` alebo pravý klik → *Spočítať veľkosť priečinka*. Spočíta
   označené priečinky; ak nie je označený žiadny, všetky v paneli. Na serveri sa na to
   spustí príkaz `du`.

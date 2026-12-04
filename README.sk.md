@@ -117,6 +117,7 @@ obsahu druhého. S označením len s označenými položkami.
 | `⌘C`, `⌘V`, `⌥⌘V` | kopírovať do schránky, vložiť, presunúť sem |
 | `⌘F` | filtrovať názvy v paneli (`Esc` filter zruší) |
 | `⌥⌘I` | spočítať veľkosť priečinkov |
+| `⇧⌘.` | zobraziť alebo skryť skryté súbory (aj zaškrtávacie políčko *Skryté súbory*) |
 | `⌘T`, `⌘W`, `⌃Tab` | nová karta, zavrieť kartu, ďalšia karta |
 | `⌘D` | porovnať priečinky v paneloch |
 | `⇧⌘F` | hľadať súbory |

@@ -667,6 +667,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard menuItem.action == #selector(windowCommand(_:)) else { return true }
         guard let window = commander?.window else { return false }
+        if menuItem.tag == WindowCommand.toggleHidden.rawValue {
+            menuItem.state = commander?.showsHidden == true ? .on : .off
+        }
         return window.isKeyWindow && window.attachedSheet == nil
     }
 
@@ -702,6 +705,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let paneMenu = NSMenu(title: L("Panel"))
         paneMenu.addItem(command(L("Filtrovať názvy"), .filter, "f"))
         paneMenu.addItem(command(L("Spočítať veľkosť priečinkov"), .folderSizes, "i", [.command, .option]))
+        paneMenu.addItem(command(L("Zobraziť skryté súbory"), .toggleHidden, ".", [.command, .shift]))
         paneMenu.addItem(.separator())
         paneMenu.addItem(command(L("Predošlý priečinok"), .back, "["))
         paneMenu.addItem(command(L("Nasledujúci priečinok"), .forward, "]"))

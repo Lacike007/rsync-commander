@@ -372,6 +372,9 @@ Useful for what you do repeatedly – for example backing up photos to an extern
   appears when a pane has more than one. Tabs with local folders are remembered.
 - **Filter:** `⌘F` (or the button next to the path) shows a field; the list narrows as you
   type, ignoring case and accents. `Enter` returns to the list, `Esc` clears the filter.
+- **Hidden files** (names starting with a dot): `⇧⌘.` as in Finder, menu **Pane → Show Hidden
+  Files**, or the *Hidden files* checkbox below the panes. It applies to both panes, on a
+  server too, and is remembered.
 - **Folder sizes:** `⌥⌘I` or right-click → *Calculate Folder Size*. It measures the selected
   folders; with none selected, all folders in the pane. On a server it runs `du`.
 

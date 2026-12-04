@@ -991,5 +991,9 @@ enum Translations {
             "Paper",
         "Veľkosť sa nepodarilo zistiť: %@":
             "Could not get the size: %@",
+        "Zobraziť skryté súbory":
+            "Show Hidden Files",
+        "Zobrazí aj súbory a priečinky, ktorých názov sa začína bodkou (⇧⌘.)":
+            "Also shows files and folders whose name starts with a dot (⇧⌘.)",
     ]
 }

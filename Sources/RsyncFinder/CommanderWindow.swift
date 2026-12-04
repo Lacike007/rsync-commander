@@ -5,7 +5,7 @@ import SwiftUI
 enum WindowCommand: Int {
     case filter, folderSizes, compare, saveJob, manageJobs
     case back, forward, newTab, nextTab, previousTab
-    case multiRename, search, terminal
+    case multiRename, search, terminal, toggleHidden
 }
 
 /// Dvojpanelové okno: aktívny panel je zdroj, druhý panel je cieľ.
@@ -104,6 +104,13 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         refresh.toolTip = L("Obnoviť oba panely (⌘R)")
         hiddenToggle.target = self
         hiddenToggle.action = #selector(toggleHidden)
+        hiddenToggle.toolTip = L("Zobrazí aj súbory a priečinky, ktorých názov sa začína bodkou (⇧⌘.)")
+        // Voľba sa pamätá medzi spusteniami.
+        if UserDefaults.standard.bool(forKey: "showHidden") {
+            hiddenToggle.state = .on
+            left.showHidden = true
+            right.showHidden = true
+        }
 
         let help = NSButton(title: "", target: self, action: #selector(openHelp))
         help.bezelStyle = .helpButton
@@ -389,6 +396,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         active.closeTab()
     }
 
+    var showsHidden: Bool { hiddenToggle.state == .on }
+
     func perform(_ command: WindowCommand) {
         switch command {
         case .filter: active.toggleFilter()
@@ -399,6 +408,9 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         case .newTab: active.newTab()
         case .nextTab: active.cycleTab(by: 1)
         case .previousTab: active.cycleTab(by: -1)
+        case .toggleHidden:
+            hiddenToggle.state = hiddenToggle.state == .on ? .off : .on
+            toggleHidden()
         case .multiRename: multiRename()
         case .search: searchFiles()
         case .terminal: openTerminalHere()
@@ -433,6 +445,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     @objc private func toggleHidden() {
         let show = hiddenToggle.state == .on
+        UserDefaults.standard.set(show, forKey: "showHidden")
         left.showHidden = show
         right.showHidden = show
     }
