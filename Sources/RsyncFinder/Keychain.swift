@@ -51,7 +51,7 @@ enum Askpass {
             alert.informativeText = prompt
             alert.addButton(withTitle: L("Áno, pripojiť"))
             alert.addButton(withTitle: L("Zrušiť"))
-            print(alert.runModal() == .alertFirstButtonReturn ? "yes" : "no")
+            print(alert.runKeyed() == .alertFirstButtonReturn ? "yes" : "no")
             exit(0)
         }
 
@@ -107,7 +107,7 @@ enum Askpass {
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: L("Zrušiť"))
         alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { exit(1) }
+        guard alert.runKeyed() == .alertFirstButtonReturn else { exit(1) }
 
         let password = field.stringValue
         if let account, save.state == .on {

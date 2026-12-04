@@ -653,7 +653,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: L("Uložiť"))
         alert.addButton(withTitle: L("Zrušiť"))
         alert.window.initialFirstResponder = name
-        alert.beginSheetModal(for: window) { [weak self] response in
+        alert.beginKeyedSheet(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }
             options.mode = JobMode.allCases[max(0, mode.indexOfSelectedItem)]
             let title = name.stringValue.trimmingCharacters(in: .whitespaces)
@@ -691,7 +691,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         alert.informativeText = SavedJobs.summary(options)
         alert.addButton(withTitle: L("Spustiť"))
         alert.addButton(withTitle: L("Zrušiť"))
-        alert.beginSheetModal(for: window) { [weak self] response in
+        alert.beginKeyedSheet(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
             DispatchQueue.main.async { _ = self?.onStart?(options) }
         }
@@ -747,7 +747,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: L("Vytvoriť"))
         alert.addButton(withTitle: L("Zrušiť"))
         alert.window.initialFirstResponder = field
-        alert.beginSheetModal(for: window) { [weak self] response in
+        alert.beginKeyedSheet(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }
             let name = field.stringValue.trimmingCharacters(in: .whitespaces)
             guard !name.isEmpty else { return }
@@ -800,7 +800,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: L("Premenovať"))
         alert.addButton(withTitle: L("Zrušiť"))
         alert.window.initialFirstResponder = field
-        alert.beginSheetModal(for: window) { [weak self] response in
+        alert.beginKeyedSheet(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }
             let name = field.stringValue.trimmingCharacters(in: .whitespaces)
             guard !name.isEmpty, name != oldName else { return }
@@ -874,7 +874,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: L("Zmazať natrvalo"))
         alert.addButton(withTitle: L("Zrušiť"))
         alert.buttons[1].hasDestructiveAction = true
-        alert.beginSheetModal(for: window) { [weak self] response in
+        alert.beginKeyedSheet(for: window) { [weak self] response in
             guard let self else { return }
             let permanent: Bool
             switch response {
@@ -932,7 +932,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         alert.buttons[0].hasDestructiveAction = true
         alert.buttons[0].keyEquivalent = ""
         alert.buttons[1].keyEquivalent = "\r"
-        alert.beginSheetModal(for: window) { [weak self] response in
+        alert.beginKeyedSheet(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }
             self.statusLabel.stringValue = L("Mažem \(paths.count == 1 ? names[0] : L("\(paths.count) položiek"))…")
             let command = "rm -rf -- " + remotePaths.map { SSH.quote($0) }.joined(separator: " ")
@@ -1020,7 +1020,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         }
         alert.window.initialFirstResponder = server
 
-        alert.beginSheetModal(for: window) { [weak self] response in
+        alert.beginKeyedSheet(for: window) { [weak self] response in
             guard let self else { return }
             self.keyField = nil
             if response == .alertThirdButtonReturn {
@@ -1122,7 +1122,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         ask.accessoryView = passwords
         ask.addButton(withTitle: L("Preniesť"))
         ask.addButton(withTitle: L("Zrušiť"))
-        ask.beginSheetModal(for: window) { [weak self] response in
+        ask.beginKeyedSheet(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }
             let outcome = FileZillaImport.run(includePasswords: passwords.state == .on)
             var lines: [String] = []
@@ -1151,6 +1151,6 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         alert.messageText = title
         alert.informativeText = text
         alert.addButton(withTitle: "OK")
-        alert.beginSheetModal(for: window)
+        alert.beginKeyedSheet(for: window)
     }
 }

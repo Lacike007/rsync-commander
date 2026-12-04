@@ -59,6 +59,7 @@ Okno otvoríte aj z Findera: označte súbory alebo priečinky → pravý klik �
 - Do priečinka vojdete klávesom `Enter` alebo dvojklikom, o úroveň vyššie klávesom `⌫` alebo cez riadok `..` navrchu zoznamu.
 - Súbor sa klávesom `Enter` alebo dvojklikom otvorí v predvolenej aplikácii, `medzerník` ukáže náhľad.
 - Viac položiek označíte s `⌘` alebo `⇧`, ako vo Finderi.
+- **Dialógy sa dajú ovládať klávesnicou:** šípky alebo `Tab` presúvajú zvýraznené tlačidlo, `Enter` ho stlačí, `Esc` dialóg zruší.
 - Spodný riadok okna ukazuje stav poslednej úlohy. Šípka na jeho začiatku rozbalí výpis rsyncu.
 
 ## Skopírovať priečinok na externý disk

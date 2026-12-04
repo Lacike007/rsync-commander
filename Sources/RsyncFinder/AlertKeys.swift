@@ -1,0 +1,92 @@
+import AppKit
+
+/// Ovládanie dialógov klávesnicou bez toho, aby musel byť v systéme zapnutý „Pohyb klávesnicou“:
+/// šípky a Tab presúvajú zvýraznené (predvolené) tlačidlo, Enter ho stlačí, Esc zruší.
+final class AlertKeys {
+    private var monitor: Any?
+    private weak var window: NSWindow?
+    private let buttons: [NSButton]
+
+    private init(alert: NSAlert) {
+        window = alert.window
+        buttons = alert.buttons
+    }
+
+    static func attach(to alert: NSAlert) {
+        guard !alert.buttons.isEmpty else { return }
+        let keys = AlertKeys(alert: alert)
+        // Sledovanie drží samo seba, kým dialóg nezmizne.
+        keys.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            keys.handle(event) ? nil : event
+        }
+    }
+
+    private func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+    }
+
+    private var cancelButton: NSButton? {
+        buttons.first { $0.title == L("Zrušiť") || $0.title == "Cancel" } ?? (buttons.count == 1 ? buttons[0] : nil)
+    }
+
+    private func handle(_ event: NSEvent) -> Bool {
+        guard let window, window.isVisible else {
+            stop()
+            return false
+        }
+        guard event.window === window else { return false }
+        let typing = window.firstResponder is NSText
+        switch event.keyCode {
+        case 53: // Esc
+            guard let cancelButton else { return false }
+            cancelButton.performClick(nil)
+            return true
+        case 48: // Tab – v dialógu s textovým poľom ostáva na prechod medzi poľami
+            guard !typing else { return false }
+            move(event.modifierFlags.contains(.shift) ? -1 : 1, vertical: nil)
+            return true
+        case 123, 124: // ← →
+            guard !typing else { return false }
+            move(event.keyCode == 124 ? 1 : -1, vertical: false)
+            return true
+        case 125, 126: // ↓ ↑
+            guard !typing else { return false }
+            move(event.keyCode == 125 ? 1 : -1, vertical: true)
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// Presunie predvolené tlačidlo o jedno v smere, ako sú tlačidlá na obrazovke.
+    private func move(_ step: Int, vertical: Bool?) {
+        guard buttons.count > 1 else { return }
+        let frames = buttons.map { $0.convert($0.bounds, to: nil) }
+        let stacked = Set(frames.map { Int($0.midY / 4) }).count > 1
+        // Poradie na obrazovke: vedľa seba zľava doprava, pod sebou zhora nadol.
+        let order = buttons.indices.sorted {
+            stacked ? frames[$0].midY > frames[$1].midY : frames[$0].midX < frames[$1].midX
+        }
+        _ = vertical // šípky v „nesprávnej“ osi sa správajú rovnako ako v správnej
+        let current = order.firstIndex { buttons[$0].keyEquivalent == "\r" } ?? 0
+        let next = order[(current + step + order.count) % order.count]
+        for (index, button) in buttons.enumerated() {
+            button.keyEquivalent = index == next ? "\r" : ""
+        }
+    }
+}
+
+extension NSAlert {
+    /// `runModal()` s ovládaním klávesnicou.
+    func runKeyed() -> NSApplication.ModalResponse {
+        AlertKeys.attach(to: self)
+        return runModal()
+    }
+
+    /// `beginSheetModal(for:)` s ovládaním klávesnicou.
+    func beginKeyedSheet(for window: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) {
+        AlertKeys.attach(to: self)
+        beginSheetModal(for: window, completionHandler: completionHandler)
+    }
+}

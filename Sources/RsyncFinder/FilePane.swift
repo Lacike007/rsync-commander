@@ -1327,7 +1327,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                     alert.messageText = L("Disk sa nepodarilo vysunúť")
                     alert.informativeText = L("\(failure)\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.")
                     alert.addButton(withTitle: "OK")
-                    if let window = self.window { alert.beginSheetModal(for: window) }
+                    if let window = self.window { alert.beginKeyedSheet(for: window) }
                 } else {
                     self.flashFooter(L("Vysunuté: \(name)"))
                 }

@@ -145,7 +145,7 @@ final class SavedJobsEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         alert.addButton(withTitle: L("Premenovať"))
         alert.addButton(withTitle: L("Zrušiť"))
         alert.window.initialFirstResponder = field
-        alert.beginSheetModal(for: panel) { [weak self] response in
+        alert.beginKeyedSheet(for: panel) { [weak self] response in
             let name = field.stringValue.trimmingCharacters(in: .whitespaces)
             guard response == .alertFirstButtonReturn, !name.isEmpty else { return }
             var all = SavedJobs.all

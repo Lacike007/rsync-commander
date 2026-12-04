@@ -62,6 +62,7 @@ selected.
 - Enter a folder with `Enter` or a double-click; go up one level with `⌫`.
 - `Enter` or a double-click on a file opens it in its default app; `Space` shows a preview.
 - Select several items with `⌘` or `⇧`, as in Finder.
+- **Dialogs work from the keyboard:** the arrow keys or `Tab` move the highlighted button, `Enter` presses it, `Esc` cancels the dialog.
 - The bottom line of the window shows the state of the latest job. The arrow at its start expands the rsync output.
 
 ## Copy a folder to an external drive

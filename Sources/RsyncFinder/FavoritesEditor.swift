@@ -284,7 +284,7 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         alert.addButton(withTitle: L("Zrušiť"))
         alert.window.initialFirstResponder = name
 
-        alert.beginSheetModal(for: panel) { [weak self] response in
+        alert.beginKeyedSheet(for: panel) { [weak self] response in
             guard let self else { return }
             self.chooserField = nil
             guard response == .alertFirstButtonReturn else { return }
@@ -302,7 +302,7 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
             alert.messageText = title
             alert.informativeText = text
             alert.addButton(withTitle: "OK")
-            alert.beginSheetModal(for: panel) { [weak self] _ in
+            alert.beginKeyedSheet(for: panel) { [weak self] _ in
                 DispatchQueue.main.async { self?.edit(path, draft: entered) }
             }
         }
@@ -440,7 +440,7 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         alert.informativeText = L("V zozname ostane len Domov, Plocha, Dokumenty a Stiahnuté. Všetky ostatné priečinky aj servery sa z obľúbených odoberú.")
         alert.addButton(withTitle: L("Obnoviť predvolené"))
         alert.addButton(withTitle: L("Zrušiť"))
-        alert.beginSheetModal(for: panel) { [weak self] response in
+        alert.beginKeyedSheet(for: panel) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
             Preferences.resetFavorites()
             self?.reload(select: nil)

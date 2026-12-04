@@ -122,7 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         alert.informativeText = L("Ukončením sa prebiehajúce úlohy zrušia. Neskôr sa dajú spustiť znova a rsync naviaže tam, kde skončil.")
         alert.addButton(withTitle: L("Ukončiť a zrušiť úlohy"))
         alert.addButton(withTitle: L("Nechať bežať"))
-        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        guard alert.runKeyed() == .alertFirstButtonReturn else { return .terminateCancel }
         active.forEach { $0.cancel() }
         return .terminateNow
     }
@@ -190,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             alert.addButton(withTitle: L("Najprv skúška nanečisto"))
             alert.addButton(withTitle: L("Zrkadliť"))
             alert.addButton(withTitle: L("Zrušiť"))
-            switch alert.runModal() {
+            switch alert.runKeyed() {
             case .alertFirstButtonReturn: options.dryRun = true
             case .alertSecondButtonReturn: break
             default: return false
@@ -203,7 +203,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 : L("Overenie je vypnuté – zdrojové súbory sa mažú hneď po prenesení."))
             alert.addButton(withTitle: L("Presunúť"))
             alert.addButton(withTitle: L("Zrušiť"))
-            guard alert.runModal() == .alertFirstButtonReturn else { return false }
+            guard alert.runKeyed() == .alertFirstButtonReturn else { return false }
         }
 
         Preferences.save(options)
@@ -563,7 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             alert.messageText = L("Zdroj a cieľ sa zhodujú")
             alert.informativeText = L("Kontrolné súčty všetkých súborov sedia.\n\n\(job.options.shortTitle)")
             alert.addButton(withTitle: "OK")
-            alert.runModal()
+            alert.runKeyed()
             return
         }
         alert.alertStyle = .warning
@@ -573,7 +573,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         alert.informativeText = L("Tieto položky v cieli chýbajú alebo sa líšia (> súbor by sa preniesol, *deleting je v cieli navyše):\n\n\(list)")
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: L("Otvoriť log"))
-        if alert.runModal() == .alertSecondButtonReturn {
+        if alert.runKeyed() == .alertSecondButtonReturn {
             NSWorkspace.shared.open(job.logURL)
         }
     }
@@ -592,7 +592,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         alert.informativeText = text
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: L("Otvoriť log"))
-        if alert.runModal() == .alertSecondButtonReturn {
+        if alert.runKeyed() == .alertSecondButtonReturn {
             NSWorkspace.shared.open(job.logURL)
         }
     }

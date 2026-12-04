@@ -37,7 +37,7 @@ enum RsyncInstaller {
         alert.suppressionButton?.title = L("Nabudúce sa nepýtať")
 
         NSApp.activate(ignoringOtherApps: true)
-        let answer = alert.runModal()
+        let answer = alert.runKeyed()
         if allowSuppress, alert.suppressionButton?.state == .on {
             UserDefaults.standard.set(true, forKey: suppressKey)
         }
