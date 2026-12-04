@@ -94,3 +94,11 @@ func L(_ text: LocalizableText) -> String {
     }
     return result
 }
+
+/// Návod na GitHube v jazyku rozhrania.
+enum Help {
+    static var url: URL {
+        URL(string: "https://github.com/Lacike007/rsync-commander/blob/main/docs/"
+            + (Lang.current == "sk" ? "HOWTO.sk.md" : "HOWTO.md"))!
+    }
+}

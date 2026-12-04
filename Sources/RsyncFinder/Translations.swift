@@ -420,5 +420,11 @@ enum Translations {
             "Remove “%@”",
         "Obnoviť predvolené":
             "Restore Defaults",
+        "Návod…":
+            "How-To Guide…",
+        "Návod (otvorí sa v prehliadači)":
+            "How-to guide (opens in the browser)",
+        "Pomocník":
+            "Help",
     ]
 }

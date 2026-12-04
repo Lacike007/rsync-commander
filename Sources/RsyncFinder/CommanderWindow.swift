@@ -78,9 +78,13 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         hiddenToggle.target = self
         hiddenToggle.action = #selector(toggleHidden)
 
+        let help = NSButton(title: "", target: self, action: #selector(openHelp))
+        help.bezelStyle = .helpButton
+        help.toolTip = L("Návod (otvorí sa v prehliadači)")
+
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bar = NSStackView(views: [copy, move, mirror, verify, gap, newDir, rename, delete, spacer, hiddenToggle, same, swap, refresh])
+        let bar = NSStackView(views: [copy, move, mirror, verify, gap, newDir, rename, delete, spacer, hiddenToggle, same, swap, refresh, help])
         bar.orientation = .horizontal
         bar.spacing = 8
 
@@ -261,6 +265,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     @objc private func moveAction() { run(.move) }
     @objc private func mirrorAction() { run(.mirror) }
     @objc private func verifyAction() { run(.verify) }
+
+    @objc private func openHelp() {
+        NSWorkspace.shared.open(Help.url)
+    }
 
     @objc private func swapPanes() {
         let (l, r) = (left.path, right.path)

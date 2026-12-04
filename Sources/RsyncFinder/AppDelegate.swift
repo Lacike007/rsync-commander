@@ -239,6 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         menu.addItem(item(L("Otvoriť priečinok s logmi"), #selector(openLogsFolder)))
         menu.addItem(languageMenuItem())
+        menu.addItem(item(L("Návod…"), #selector(openHelp)))
         menu.addItem(.separator())
         let info = NSMenuItem(title: "rsync \(tool.version) – \(tool.path)", action: nil, keyEquivalent: "")
         info.isEnabled = false
@@ -359,6 +360,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         commander?.window.close()
         commander = nil
         if wasVisible { openCommander(mode: nil, sources: []) }
+    }
+
+    @objc private func openHelp() {
+        NSWorkspace.shared.open(Help.url)
     }
 
     @objc private func installRsync() {
@@ -490,6 +495,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         editItem.submenu = edit
         main.addItem(editItem)
 
+        let helpItem = NSMenuItem()
+        let helpMenu = NSMenu(title: L("Pomocník"))
+        let guide = NSMenuItem(title: L("Návod…"), action: #selector(openHelp), keyEquivalent: "?")
+        guide.target = self
+        helpMenu.addItem(guide)
+        helpItem.submenu = helpMenu
+        main.addItem(helpItem)
+
         NSApp.mainMenu = main
+        NSApp.helpMenu = helpMenu
     }
 }

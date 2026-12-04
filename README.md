@@ -7,6 +7,10 @@ context-menu integration and progress in the menu bar.
 
 English · **[Slovensky](README.sk.md)**
 
+**❓ [How-to guide](docs/HOWTO.md)** – step-by-step recipes: copying to an external drive,
+safe moves, mirror backups, verification, SSH, favorites, troubleshooting. The same guide
+opens from the **?** button in the app window.
+
 - copy, move, mirror (`--delete`) and checksum verification
 - a speed limit you can change while a transfer is running
 - pause, cancel, and resume of interrupted transfers

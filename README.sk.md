@@ -7,6 +7,10 @@ Findera a priebehom v menu lište.
 
 **[English](README.md)** · Slovensky
 
+**❓ [Návod](docs/HOWTO.sk.md)** – postupy krok za krokom: kopírovanie na externý disk,
+bezpečný presun, záloha zrkadlením, overenie, SSH, obľúbené, riešenie problémov. Ten istý
+návod otvára tlačidlo **?** v okne appky.
+
 - kopírovanie, presun, zrkadlenie (`--delete`) a overenie kontrolnými súčtami
 - limit rýchlosti, ktorý sa dá meniť aj počas prenosu
 - pozastavenie, zrušenie a naviazanie na prerušený prenos
