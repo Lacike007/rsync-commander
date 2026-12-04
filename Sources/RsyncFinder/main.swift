@@ -122,6 +122,12 @@ if let flag = CommandLine.arguments.firstIndex(of: "--remote-size"), flag + 1 < 
     RunLoop.main.run()
 }
 
+// Vypíše vzory pre --exclude-from k zadaným cestám: --exclude-patterns <cesta>...
+if let flag = CommandLine.arguments.firstIndex(of: "--exclude-patterns") {
+    for path in CommandLine.arguments[(flag + 1)...] { print(OverwriteCheck.excludePattern(path)) }
+    exit(0)
+}
+
 // Test kontroly pred prepísaním: --overwrite-check <cieľ> <zdroj>...
 if let flag = CommandLine.arguments.firstIndex(of: "--overwrite-check"), flag + 2 < CommandLine.arguments.count {
     var options = JobOptions()

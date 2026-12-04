@@ -162,9 +162,14 @@ enum OverwriteCheck {
         }
     }
 
-    /// Vzor pre --exclude-from, ktorý vynechá presne tento jeden súbor (cesta od koreňa prenosu,
-    /// zástupné znaky rsyncu sú zrušené spätnou lomkou).
+    /// Vzor pre --exclude-from, ktorý vynechá presne tento jeden súbor (cesta od koreňa prenosu).
+    ///
+    /// rsync berie spätnú lomku ako „zruš význam nasledujúceho znaku“ len vtedy, keď vzor obsahuje
+    /// zástupný znak (* ? [). Bez neho ju berie doslova. Preto sa znaky rušia iba v názvoch, ktoré
+    /// zástupný znak naozaj obsahujú – inak by vzor na súbor nesedel a ten by sa napriek voľbe
+    /// „Preskočiť“ prepísal.
     static func excludePattern(_ path: String) -> String {
+        guard path.contains(where: { "*?[".contains($0) }) else { return "/" + path }
         var pattern = "/"
         for ch in path {
             if "*?[]\\".contains(ch) { pattern.append("\\") }
