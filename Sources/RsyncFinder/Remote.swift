@@ -1,0 +1,244 @@
+import Foundation
+
+/// Vzdialené umiestnenie v tvare `user@server:/cesta` (rsync cez SSH).
+struct RemoteLocation {
+    /// "user@server" alebo "server".
+    let host: String
+    /// Cesta na serveri; prázdna znamená domovský priečinok.
+    let path: String
+
+    init?(_ full: String) {
+        guard RsyncCommand.isRemote(full), !full.hasPrefix("rsync://"), !full.contains("::"),
+              let colon = full.firstIndex(of: ":") else { return nil }
+        host = String(full[..<colon])
+        var rest = String(full[full.index(after: colon)...])
+        while rest.count > 1 && rest.hasSuffix("/") { rest.removeLast() }
+        path = rest
+    }
+
+    var full: String { "\(host):\(path)" }
+
+    var lastComponent: String { (path as NSString).lastPathComponent }
+
+    func child(_ name: String) -> String {
+        if path.isEmpty { return "\(host):\(name)" }
+        if path == "/" { return "\(host):/\(name)" }
+        return "\(host):\(path)/\(name)"
+    }
+
+    /// Nadradený priečinok, alebo nil na koreni či v domovskom priečinku.
+    var parent: String? {
+        if path.isEmpty || path == "/" { return nil }
+        guard let slash = path.lastIndex(of: "/") else { return "\(host):" }
+        let head = String(path[..<slash])
+        return "\(host):\(head.isEmpty ? "/" : head)"
+    }
+
+    /// Argument pre rsync, ktorý znamená „obsah tohto priečinka“.
+    var contentsArgument: String {
+        if path.isEmpty { return "\(host):./" }
+        if path == "/" { return "\(host):/" }
+        return "\(host):\(path)/"
+    }
+}
+
+/// Spoločné nastavenie SSH pre prenosy aj prehliadanie: zdieľané spojenie (heslo sa pýta raz)
+/// a grafické okno na heslo namiesto terminálu.
+enum SSH {
+    private static let portsKey = "sshPorts"
+
+    static func port(for host: String) -> Int? {
+        let ports = UserDefaults.standard.dictionary(forKey: portsKey) as? [String: Int] ?? [:]
+        return ports[host]
+    }
+
+    static func setPort(_ port: Int?, for host: String) {
+        var ports = UserDefaults.standard.dictionary(forKey: portsKey) as? [String: Int] ?? [:]
+        ports[host] = (port == 22) ? nil : port
+        UserDefaults.standard.set(ports, forKey: portsKey)
+    }
+
+    static func options(for host: String) -> [String] {
+        let sshDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh")
+        if !FileManager.default.fileExists(atPath: sshDir.path) {
+            try? FileManager.default.createDirectory(at: sshDir, withIntermediateDirectories: true,
+                                                     attributes: [.posixPermissions: 0o700])
+        }
+        var options = [
+            "-o", "ControlMaster=auto",
+            "-o", "ControlPath=~/.ssh/rsc-%C",
+            "-o", "ControlPersist=600",
+            "-o", "ConnectTimeout=15",
+        ]
+        if let port = port(for: host) { options += ["-p", "\(port)"] }
+        return options
+    }
+
+    /// Hodnota pre `rsync -e`.
+    static func remoteShell(for host: String) -> String {
+        (["ssh"] + options(for: host)).joined(separator: " ")
+    }
+
+    /// Prostredie pre procesy, ktoré môžu spustiť ssh: heslo a potvrdenia idú cez dialóg.
+    static var environment: [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        if let askpass = askpassPath() {
+            env["SSH_ASKPASS"] = askpass
+            env["SSH_ASKPASS_REQUIRE"] = "force"
+            if env["DISPLAY"] == nil { env["DISPLAY"] = ":0" }
+        }
+        return env
+    }
+
+    private static func askpassPath() -> String? {
+        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RsyncFinder", isDirectory: true)
+        let url = dir.appendingPathComponent("askpass.sh")
+        let script = """
+        #!/bin/sh
+        # Rsync Commander: ssh sa cez tento skript pýta na heslo alebo potvrdenie kľúča servera.
+        export RSC_PROMPT="$1"
+        case "$1" in
+        *"(yes/no"*)
+          answer=$(/usr/bin/osascript -e 'button returned of (display dialog (system attribute "RSC_PROMPT") with title "Rsync Commander" buttons {"No", "Yes"} default button "Yes")' 2>/dev/null) || exit 1
+          if [ "$answer" = "Yes" ]; then echo yes; else echo no; fi
+          ;;
+        *)
+          /usr/bin/osascript -e 'text returned of (display dialog (system attribute "RSC_PROMPT") with title "Rsync Commander" default answer "" with hidden answer)' 2>/dev/null || exit 1
+          ;;
+        esac
+        """
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            if (try? String(contentsOf: url, encoding: .utf8)) != script {
+                try script.write(to: url, atomically: true, encoding: .utf8)
+            }
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
+            return url.path
+        } catch {
+            return nil
+        }
+    }
+
+    /// Bezpečné úvodzovky pre shell na serveri.
+    static func quote(_ text: String) -> String {
+        "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// Spustí príkaz na serveri. `completion` sa volá na hlavnom vlákne.
+    static func run(host: String, command: String, completion: @escaping (Int32, String) -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+            p.arguments = options(for: host) + [host, command]
+            p.environment = environment
+            p.standardInput = FileHandle.nullDevice
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            p.standardError = pipe
+            var status: Int32 = -1
+            var output = ""
+            do {
+                try p.run()
+                output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                p.waitUntilExit()
+                status = p.terminationStatus
+            } catch {
+                output = error.localizedDescription
+            }
+            DispatchQueue.main.async { completion(status, output.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        }
+    }
+}
+
+/// Výpis priečinka na serveri cez `rsync --list-only` – formát je rovnaký bez ohľadu na systém servera.
+enum RemoteLister {
+    private static let lineRegex = try! NSRegularExpression(
+        pattern: #"^([dlbcps\-][rwxsStT\-]{9})\s+([\d,.]*)\s+(\d{4}/\d\d/\d\d)\s+(\d\d:\d\d:\d\d)\s+(.+)$"#)
+
+    private static let dateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy/MM/dd HH:mm:ss"
+        return f
+    }()
+
+    /// Vypíše `argument` (napr. `server:/cesta/` alebo pri teste lokálny priečinok).
+    /// `completion(položky, chyba)` sa volá na hlavnom vlákne.
+    static func list(argument: String, host: String?, showHidden: Bool, fullPath: @escaping (String) -> String,
+                     completion: @escaping ([FileEntry]?, String?) -> Void) {
+        let tool = RsyncTool.current
+        DispatchQueue.global(qos: .userInitiated).async {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: tool.path)
+            var args = ["--list-only"]
+            if let host { args += ["-e", SSH.remoteShell(for: host)] }
+            p.arguments = args + [argument]
+            var env = SSH.environment
+            env["LC_ALL"] = "C"
+            p.environment = env
+            p.standardInput = FileHandle.nullDevice
+            let out = Pipe()
+            let err = Pipe()
+            p.standardOutput = out
+            p.standardError = err
+            var entries: [FileEntry]?
+            var failure: String?
+            do {
+                try p.run()
+                // Chybový výstup čítame bokom, aby sa pri dlhom výpise nezablokovala rúra.
+                var errData = Data()
+                let group = DispatchGroup()
+                group.enter()
+                DispatchQueue.global().async {
+                    errData = err.fileHandleForReading.readDataToEndOfFile()
+                    group.leave()
+                }
+                let data = out.fileHandleForReading.readDataToEndOfFile()
+                group.wait()
+                p.waitUntilExit()
+                if p.terminationStatus == 0 {
+                    entries = parse(String(decoding: data, as: UTF8.self), showHidden: showHidden, fullPath: fullPath)
+                } else {
+                    let lines = String(decoding: errData, as: UTF8.self)
+                        .split(separator: "\n").map(String.init)
+                        .filter { !$0.hasPrefix("rsync error:") && !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                    failure = lines.first ?? "rsync \(p.terminationStatus)"
+                }
+            } catch {
+                failure = error.localizedDescription
+            }
+            DispatchQueue.main.async { completion(entries, failure) }
+        }
+    }
+
+    static func list(_ location: RemoteLocation, showHidden: Bool,
+                     completion: @escaping ([FileEntry]?, String?) -> Void) {
+        list(argument: location.contentsArgument, host: location.host, showHidden: showHidden,
+             fullPath: { location.child($0) }, completion: completion)
+    }
+
+    static func parse(_ output: String, showHidden: Bool, fullPath: (String) -> String) -> [FileEntry] {
+        var result: [FileEntry] = []
+        for raw in output.split(separator: "\n") {
+            let line = String(raw)
+            let ns = line as NSString
+            guard let m = lineRegex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { continue }
+            let mode = ns.substring(with: m.range(at: 1))
+            var name = ns.substring(with: m.range(at: 5))
+            if mode.hasPrefix("l"), let arrow = name.range(of: " -> ") { name = String(name[..<arrow.lowerBound]) }
+            if name == "." || name == ".." || name.isEmpty { continue }
+            if !showHidden && name.hasPrefix(".") { continue }
+            let digits = ns.substring(with: m.range(at: 2)).filter { $0.isNumber }
+            let isDir = mode.hasPrefix("d")
+            let stamp = ns.substring(with: m.range(at: 3)) + " " + ns.substring(with: m.range(at: 4))
+            result.append(FileEntry(url: URL(fileURLWithPath: "/" + name),
+                                    path: fullPath(name),
+                                    name: name,
+                                    isDirectory: isDir,
+                                    size: isDir ? nil : Int64(digits) ?? 0,
+                                    modified: dateFormatter.date(from: stamp)))
+        }
+        return result
+    }
+}

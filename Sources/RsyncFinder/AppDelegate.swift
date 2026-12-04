@@ -3,7 +3,9 @@ import SwiftUI
 import UserNotifications
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
-    private var statusItem: NSStatusItem!
+    private var statusItem: NSStatusItem?
+    private var transfers: TransfersWindowController?
+    private var settings: SettingsWindowController?
     private let menu = NSMenu()
     private var jobs: [RsyncJob] = []
     private var jobItems: [UUID: NSMenuItem] = [:]
@@ -17,19 +19,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     // MARK: - Životný cyklus
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        _ = RsyncTool.current // zistíme rsync hneď, skôr než sa začne čokoľvek asynchrónne
         buildMainMenu()
 
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        if let button = statusItem.button {
-            let image = Icons.statusItem()
-            image.accessibilityDescription = "Rsync Commander"
-            button.image = image
-            button.imagePosition = .imageLeading
-            button.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .small) + 1, weight: .regular)
-        }
         menu.delegate = self
-        statusItem.menu = menu
-        updateStatus()
+        applyMenuBarIcon()
 
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
@@ -37,6 +31,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+
+        // Spustenie appky rovno otvorí okno; do menu lišty sa stiahne až po jeho zatvorení.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.commander == nil else { return }
+            self.openCommander(mode: nil, sources: [])
+        }
+    }
+
+    // MARK: - Ikona v menu lište, Dock
+
+    private func applyMenuBarIcon() {
+        if Preferences.showMenuBarIcon {
+            if statusItem == nil {
+                let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+                if let button = item.button {
+                    let image = Icons.statusItem()
+                    image.accessibilityDescription = "Rsync Commander"
+                    button.image = image
+                    button.imagePosition = .imageLeading
+                    button.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .small) + 1, weight: .regular)
+                }
+                item.menu = menu
+                statusItem = item
+            }
+        } else if let item = statusItem {
+            NSStatusBar.system.removeStatusItem(item)
+            statusItem = nil
+        }
+        updateStatus()
+        refreshPolicy()
+    }
+
+    /// S ikonou v lište je appka v Docku len kým má otvorené okno; bez nej stále.
+    private func refreshPolicy() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            let windows = [self.commander?.window, self.transfers?.window, self.settings?.window]
+            let anyVisible = windows.contains { $0?.isVisible == true }
+            let wanted: NSApplication.ActivationPolicy = (!Preferences.showMenuBarIcon || anyVisible) ? .regular : .accessory
+            if NSApp.activationPolicy() != wanted { NSApp.setActivationPolicy(wanted) }
+        }
+    }
+
+    @objc private func showTransfers() {
+        showTransfers(activate: true)
+    }
+
+    private func showTransfers(activate: Bool) {
+        if transfers == nil {
+            let controller = TransfersWindowController()
+            controller.jobs = { [weak self] in self?.jobs ?? [] }
+            controller.menuFor = { [weak self] job in self?.submenu(for: job) ?? NSMenu() }
+            controller.onRemove = { [weak self] job in self?.remove(job) }
+            controller.onClose = { [weak self] in self?.refreshPolicy() }
+            transfers = controller
+        }
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        transfers?.show(activate: activate)
+    }
+
+    @objc private func showSettings() {
+        if settings == nil {
+            let controller = SettingsWindowController()
+            controller.onMenuBarIconChange = { [weak self] in self?.applyMenuBarIcon() }
+            controller.onLanguageChange = { [weak self] code in self?.applyLanguage(code) }
+            controller.onClose = { [weak self] in self?.refreshPolicy() }
+            settings = controller
+        }
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+        settings?.show()
+    }
+
+    private func remove(_ job: RsyncJob) {
+        jobs.removeAll { $0 === job }
+        updateStatus()
+        transfers?.reload()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -88,7 +158,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if commander == nil {
             let controller = CommanderWindowController()
             controller.onStart = { [weak self] options in self?.confirmAndStart(options) ?? false }
+            controller.onClose = { [weak self] in self?.refreshPolicy() }
+            controller.onShowTransfers = { [weak self] in self?.showTransfers(activate: true) }
             commander = controller
+            if let job = jobs.first(where: { $0.state.isActive }) ?? jobs.first {
+                controller.follow(job)
+            }
         }
         commander?.show(sources: sources, mode: mode)
     }
@@ -138,10 +213,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let job = RsyncJob(options: options, tool: tool)
         job.onUpdate = { [weak self] job in self?.jobUpdated(job) }
         job.onFinish = { [weak self] job in self?.jobFinished(job) }
+        job.onOutput = { [weak self] job, text in self?.commander?.jobOutput(job, text) }
         jobs.insert(job, at: 0)
+        commander?.follow(job)
         job.start()
         updateStatus()
         commander?.jobChanged(job)
+        transfers?.reload()
+        // Bez ikony v lište je okno prenosov jediné miesto, kde vidno priebeh po zatvorení panelov.
+        if !Preferences.showMenuBarIcon { showTransfers(activate: false) }
         if options.openTerminal || options.dryRun {
             openTerminal(for: job)
         }
@@ -153,11 +233,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if let item = jobItems[job.id] {
             item.title = menuTitle(for: job)
         }
+        transfers?.update(job)
         updateStatus()
         commander?.jobChanged(job)
     }
 
     private func jobFinished(_ job: RsyncJob) {
+        transfers?.update(job)
         updateStatus()
         commander?.jobChanged(job)
         switch job.state {
@@ -178,8 +260,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     private func updateStatus() {
-        guard let button = statusItem?.button else { return }
         let active = jobs.filter { $0.state.isActive }
+        let knownPercents = active.compactMap { $0.percent }
+        NSApp.dockTile.badgeLabel = active.isEmpty ? nil
+            : (knownPercents.isEmpty ? "…" : "\(knownPercents.reduce(0, +) / knownPercents.count)%")
+        guard let button = statusItem?.button else { return }
         var text = ""
         if active.count == 1, let job = active.first {
             if job.state == .paused {
@@ -219,6 +304,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         jobItems.removeAll()
 
         menu.addItem(item(L("Otvoriť okno s panelmi…"), #selector(openWindowFromMenu)))
+        menu.addItem(item(L("Prenosy…"), #selector(showTransfers as () -> Void)))
         menu.addItem(.separator())
 
         if jobs.isEmpty {
@@ -238,6 +324,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             menu.addItem(item(L("Vymazať dokončené zo zoznamu"), #selector(clearFinished)))
         }
         menu.addItem(item(L("Otvoriť priečinok s logmi"), #selector(openLogsFolder)))
+        menu.addItem(item(L("Nastavenia…"), #selector(showSettings)))
         menu.addItem(languageMenuItem())
         menu.addItem(item(L("Návod…"), #selector(openHelp)))
         menu.addItem(.separator())
@@ -312,13 +399,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     @objc private func removeJob(_ sender: NSMenuItem) {
         guard let job = sender.representedObject as? RsyncJob else { return }
-        jobs.removeAll { $0 === job }
-        updateStatus()
+        remove(job)
     }
 
     @objc private func clearFinished() {
         jobs.removeAll { !$0.state.isActive }
         updateStatus()
+        transfers?.reload()
     }
 
     @objc private func showInTerminal(_ sender: NSMenuItem) {
@@ -352,14 +439,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     @objc private func setLanguage(_ sender: NSMenuItem) {
-        guard let code = sender.representedObject as? String, code != Lang.setting else { return }
+        guard let code = sender.representedObject as? String else { return }
+        applyLanguage(code)
+    }
+
+    private func applyLanguage(_ code: String) {
+        guard code != Lang.setting else { return }
         Lang.setting = code
         buildMainMenu()
-        // Okno sa postaví nanovo, aby sa preložili všetky jeho texty.
-        let wasVisible = commander?.window.isVisible ?? false
+        // Okná sa postavia nanovo, aby sa preložili všetky ich texty.
+        let commanderVisible = commander?.window.isVisible ?? false
+        let transfersVisible = transfers?.window.isVisible ?? false
+        let settingsVisible = settings?.window.isVisible ?? false
         commander?.window.close()
+        transfers?.window.close()
+        settings?.window.close()
         commander = nil
-        if wasVisible { openCommander(mode: nil, sources: []) }
+        transfers = nil
+        settings = nil
+        if commanderVisible { openCommander(mode: nil, sources: []) }
+        if transfersVisible { showTransfers(activate: false) }
+        if settingsVisible { showSettings() }
     }
 
     @objc private func openHelp() {
@@ -476,6 +576,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
+        let settingsItem = NSMenuItem(title: L("Nastavenia…"), action: #selector(showSettings), keyEquivalent: ",")
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
         appMenu.addItem(languageMenuItem())
         appMenu.addItem(.separator())
         appMenu.addItem(NSMenuItem(title: L("Ukončiť Rsync Commander"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
@@ -494,6 +597,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         edit.addItem(NSMenuItem(title: L("Zavrieť okno"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         editItem.submenu = edit
         main.addItem(editItem)
+
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: L("Okno"))
+        let panes = NSMenuItem(title: L("Okno s panelmi"), action: #selector(openWindowFromMenu), keyEquivalent: "1")
+        panes.target = self
+        windowMenu.addItem(panes)
+        let transfersItem = NSMenuItem(title: L("Prenosy"), action: #selector(showTransfers as () -> Void), keyEquivalent: "2")
+        transfersItem.target = self
+        windowMenu.addItem(transfersItem)
+        windowItem.submenu = windowMenu
+        main.addItem(windowItem)
 
         let helpItem = NSMenuItem()
         let helpMenu = NSMenu(title: L("Pomocník"))

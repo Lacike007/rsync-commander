@@ -430,5 +430,61 @@ enum Translations {
             "Show in Finder",
         "Tab prepína panely · Enter otvorí · medzerník náhľad · ⌫ o úroveň vyššie · F5 kopírovať · F6 presunúť · F2 premenovať · F7 nový priečinok · F8 zmazať":
             "Tab switches panes · Enter opens · Space previews · ⌫ goes up · F5 copy · F6 move · F2 rename · F7 new folder · F8 delete",
+        "Prenosy…":
+            "Transfers…",
+        "Prenosy":
+            "Transfers",
+        "Nastavenia…":
+            "Settings…",
+        "Nastavenia":
+            "Settings",
+        "Okno":
+            "Window",
+        "Typ:":
+            "Type:",
+        "Okno s panelmi":
+            "Commander Window",
+        "Zobraziť alebo skryť výpis rsyncu":
+            "Show or hide the rsync output",
+        "Okno so zoznamom prenosov":
+            "Window with the list of transfers",
+        "Medzi dvoma servermi sa prenášať nedá":
+            "Can't transfer between two servers",
+        "rsync vie prenášať len medzi týmto Macom a serverom. V jednom z panelov otvorte lokálny priečinok.":
+            "rsync can only transfer between this Mac and a server. Open a local folder in one of the panes.",
+        "Zo servera %@:\n\n%@":
+            "From server %@:\n\n%@",
+        "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.":
+            "\n\nThere is no Trash on the server – deleting cannot be undone.",
+        "Pripojiť sa k serveru":
+            "Connect to Server",
+        "SSH / SFTP: prehliadanie a prenos cez rsync. Použite tie isté údaje ako pre SFTP; server musí mať nainštalovaný rsync. SMB, AFP a NFS pripojí Finder ako disk a nájdete ho potom v ponuke Disky.":
+            "SSH / SFTP: browsing and transfer through rsync. Use the same login details as for SFTP; the server must have rsync installed. SMB, AFP and NFS are mounted by Finder as a volume, which you then find under Volumes.",
+        "SMB (Windows, NAS)":
+            "SMB (Windows, NAS)",
+        "/var/www  (prázdne = domovský priečinok)":
+            "/var/www  (empty = home folder)",
+        "Pridať do obľúbených (len SSH)":
+            "Add to Favorites (SSH only)",
+        "Používateľ:":
+            "User:",
+        "Priečinok:":
+            "Folder:",
+        "Pripojiť":
+            "Connect",
+        "Finder pripája disk – po pripojení ho nájdete v ponuke Disky.":
+            "Finder is mounting the volume – once connected you will find it under Volumes.",
+        "Pripojiť sa k serveru alebo sieťovému priečinku":
+            "Connect to a server or network folder",
+        "Pripájam sa a načítavam…":
+            "Connecting and loading…",
+        "Zobrazovať ikonu v menu lište":
+            "Show icon in the menu bar",
+        "Zapnuté: po zatvorení okna ostane appka v menu lište, kde vidno aj priebeh prenosov. Vypnuté: appka ostane v Docku ako bežná aplikácia a priebeh ukazuje okno Prenosy a odznak na ikone v Docku.":
+            "On: after you close the window the app stays in the menu bar, which also shows transfer progress. Off: the app stays in the Dock like a regular application, and progress is shown in the Transfers window and as a badge on the Dock icon.",
+        "Ďalšie možnosti":
+            "More options",
+        "Žiadne prenosy":
+            "No transfers",
     ]
 }

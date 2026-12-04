@@ -1,8 +1,12 @@
 import AppKit
 import Quartz
+import UniformTypeIdentifiers
 
 struct FileEntry {
+    /// Pri lokálnych položkách skutočná adresa; pri vzdialených len zástupná.
     let url: URL
+    /// Celá cesta: lokálna, alebo `server:/cesta/názov`.
+    let path: String
     let name: String
     /// Dá sa do neho vojsť (priečinok alebo odkaz na priečinok, nie balík ako .app).
     let isDirectory: Bool
@@ -11,7 +15,7 @@ struct FileEntry {
 }
 
 enum PaneCommand {
-    case switchPane, copy, move, newFolder, delete, rename
+    case switchPane, copy, move, newFolder, delete, rename, connect
 }
 
 final class PaneTableView: NSTableView {
@@ -52,6 +56,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     private let places = NSButton()
     private var loadError: String?
     private var flashToken = 0
+    private var loadToken = 0
+    private var loading = false
+    private var pendingSelection: Set<String> = []
+    private let connect = NSButton()
 
     private static let sizeFormatter: ByteCountFormatter = {
         let f = ByteCountFormatter()
@@ -67,8 +75,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
 
     var isRemote: Bool { RsyncCommand.isRemote(path) }
 
+    var selectedEntries: [FileEntry] {
+        table.selectedRowIndexes.compactMap { $0 < entries.count ? entries[$0] : nil }
+    }
+
     var selectedPaths: [String] {
-        table.selectedRowIndexes.compactMap { $0 < entries.count ? entries[$0].url.path : nil }
+        table.selectedRowIndexes.compactMap { $0 < entries.count ? entries[$0].path : nil }
     }
 
     // MARK: - Zostavenie
@@ -93,6 +105,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         places.toolTip = L("Obľúbené priečinky a disky")
 
 
+        connect.image = NSImage(systemSymbolName: "network", accessibilityDescription: nil)
+        connect.bezelStyle = .rounded
+        connect.target = self
+        connect.action = #selector(connectTapped)
+        connect.toolTip = L("Pripojiť sa k serveru alebo sieťovému priečinku")
+
         pathField.delegate = self
         pathField.placeholderString = L("/cesta alebo user@server:/cesta")
         pathField.lineBreakMode = .byTruncatingHead
@@ -104,7 +122,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         choose.bezelStyle = .rounded
         choose.toolTip = L("Vybrať priečinok…")
 
-        let top = NSStackView(views: [up, places, pathField, choose])
+        let top = NSStackView(views: [up, places, connect, pathField, choose])
         top.orientation = .horizontal
         top.spacing = 6
 
@@ -192,12 +210,13 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     func navigate(to raw: String, select names: Set<String> = []) {
         let trimmed = raw.trimmingCharacters(in: .whitespaces)
         if RsyncCommand.isRemote(trimmed) {
-            path = trimmed
+            path = RemoteLocation(trimmed)?.full ?? trimmed
         } else {
             let expanded = (trimmed as NSString).expandingTildeInPath
             path = URL(fileURLWithPath: expanded).standardizedFileURL.path
         }
         pathField.stringValue = path
+        pendingSelection = names
         let began = Date()
         loadEntries()
         if Date().timeIntervalSince(began) > 0.7 { onSlowLoad?() }
@@ -212,11 +231,17 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     /// Znovu načíta obsah a zachová označenie.
     func reload() {
         let keep = Set(table.selectedRowIndexes.compactMap { $0 < entries.count ? entries[$0].name : nil })
+        pendingSelection = keep
         loadEntries()
         table.reloadData()
         select(names: keep, scroll: false)
         updateFooter()
         onSelectionChange?()
+    }
+
+    /// Obnoví len lokálny priečinok – vzdialený by znamenal zbytočné spojenie pri každej aktivácii okna.
+    func reloadIfLocal() {
+        if !isRemote { reload() }
     }
 
     private func select(names: Set<String>, scroll: Bool = true) {
@@ -228,7 +253,13 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     }
 
     @objc func goUp() {
-        guard !isRemote, path != "/" else { return }
+        if isRemote {
+            if let location = RemoteLocation(path), let parent = location.parent {
+                navigate(to: parent, select: [location.lastComponent])
+            }
+            return
+        }
+        guard path != "/" else { return }
         let current = (path as NSString).lastPathComponent
         navigate(to: (path as NSString).deletingLastPathComponent, select: [current])
     }
@@ -238,7 +269,11 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         let rows = table.selectedRowIndexes.filter { $0 < entries.count }
         guard let first = rows.first else { return }
         if rows.count == 1, entries[first].isDirectory {
-            navigate(to: entries[first].url.path)
+            navigate(to: entries[first].path)
+            return
+        }
+        guard !isRemote else {
+            NSSound.beep()
             return
         }
         // Pri väčšom výbere otvárame len súbory a s rozumným stropom, aby sa nespustilo sto okien.
@@ -250,13 +285,21 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         let row = table.clickedRow
         guard row >= 0, row < entries.count else { return }
         if entries[row].isDirectory {
-            navigate(to: entries[row].url.path)
+            navigate(to: entries[row].path)
+        } else if isRemote {
+            NSSound.beep()
         } else {
             NSWorkspace.shared.open(entries[row].url)
         }
     }
 
+    @objc private func connectTapped() {
+        focus()
+        onCommand?(.connect)
+    }
+
     @objc private func revealInFinder() {
+        guard !isRemote else { return }
         let urls = table.selectedRowIndexes.filter { $0 < entries.count }.map { entries[$0].url }
         if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
     }
@@ -269,7 +312,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
 
     /// Medzerník ako vo Finderi: ukáže alebo skryje náhľad označených položiek.
     @objc func togglePreview() {
-        guard let panel = QLPreviewPanel.shared() else { return }
+        guard !isRemote, let panel = QLPreviewPanel.shared() else { return }
         if QLPreviewPanel.sharedPreviewPanelExists() && panel.isVisible {
             panel.orderOut(nil)
         } else if !previewURLs.isEmpty {
@@ -385,7 +428,27 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     private func loadEntries() {
         loadError = nil
         entries = []
-        guard !isRemote else { return }
+        loading = false
+        loadToken += 1
+        if isRemote {
+            // Výpis zo servera beží na pozadí; výsledok príde neskôr a panel sa prekreslí.
+            guard let location = RemoteLocation(path) else { return }
+            loading = true
+            let token = loadToken
+            RemoteLister.list(location, showHidden: showHidden) { [weak self] list, failure in
+                guard let self, self.loadToken == token else { return }
+                self.loading = false
+                self.entries = list ?? []
+                self.loadError = failure
+                self.sortEntries()
+                self.table.reloadData()
+                self.select(names: self.pendingSelection)
+                self.pendingSelection = []
+                self.updateFooter()
+                self.onSelectionChange?()
+            }
+            return
+        }
         let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey]
         do {
             let urls = try FileManager.default.contentsOfDirectory(
@@ -399,6 +462,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
                 if values?.isPackage == true { isDir = false }
                 let plainFile = values?.isDirectory != true
                 return FileEntry(url: url,
+                                 path: url.path,
                                  name: url.lastPathComponent,
                                  isDirectory: isDir,
                                  size: plainFile ? values?.fileSize.map(Int64.init) : nil,
@@ -433,8 +497,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     }
 
     private func updateFooter() {
-        if isRemote {
+        if isRemote && RemoteLocation(path) == nil {
             footer.stringValue = L("Vzdialené umiestnenie – obsah sa nezobrazuje, dá sa použiť iba ako cieľ.")
+            return
+        }
+        if loading {
+            footer.stringValue = L("Pripájam sa a načítavam…")
             return
         }
         if let loadError {
@@ -452,7 +520,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
             parts.append(text)
         }
         let url = URL(fileURLWithPath: path)
-        if let free = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+        if !isRemote, let free = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             .volumeAvailableCapacityForImportantUsage, free > 0 {
             parts.append(L("voľné \(Self.sizeFormatter.string(fromByteCount: free))"))
         }
@@ -472,7 +540,13 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         switch id.rawValue {
         case "name":
             cell.textField?.stringValue = entry.name
-            cell.imageView?.image = NSWorkspace.shared.icon(forFile: entry.url.path)
+            if isRemote {
+                let type = entry.isDirectory ? UTType.folder
+                    : (UTType(filenameExtension: (entry.name as NSString).pathExtension) ?? .data)
+                cell.imageView?.image = NSWorkspace.shared.icon(for: type)
+            } else {
+                cell.imageView?.image = NSWorkspace.shared.icon(forFile: entry.path)
+            }
         case "size":
             cell.textField?.stringValue = entry.size.map { Self.sizeFormatter.string(fromByteCount: $0) } ?? "—"
         default:
@@ -563,7 +637,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
             item.representedObject = target
-            if !RsyncCommand.isRemote(target), FileManager.default.fileExists(atPath: target) {
+            if RsyncCommand.isRemote(target) {
+                item.image = NSImage(systemSymbolName: "network", accessibilityDescription: nil)
+            } else if FileManager.default.fileExists(atPath: target) {
                 let icon = NSWorkspace.shared.icon(forFile: target)
                 icon.size = NSSize(width: 16, height: 16)
                 item.image = icon
@@ -608,7 +684,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         menu.addItem(.separator())
         let selectedFolders = table.selectedRowIndexes
             .filter { $0 < entries.count && entries[$0].isDirectory }
-            .map { entries[$0].url.path }
+            .map { entries[$0].path }
         let targets = selectedFolders.isEmpty ? (path.isEmpty ? [] : [path]) : selectedFolders
         let new = targets.filter { !favorites.contains($0) }
         let existing = targets.filter { favorites.contains($0) }
@@ -698,7 +774,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        guard !isRemote else { return }
+        guard !isRemote || RemoteLocation(path) != nil else { return }
 
         // Ako vo Finderi: pravý klik mimo označenia označí položku pod kurzorom.
         let clicked = table.clickedRow
@@ -729,11 +805,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         }
 
         let rows = table.selectedRowIndexes.filter { $0 < entries.count }
-        entry(L("Otvoriť"), #selector(openSelected))
-        entry(L("Náhľad"), #selector(togglePreview))
-        entry(L("Ukázať vo Finderi"), #selector(revealInFinder))
+        let singleFolder = rows.count == 1 && (rows.first.map { entries[$0].isDirectory } ?? false)
+        entry(L("Otvoriť"), #selector(openSelected), enabled: !isRemote || singleFolder)
+        entry(L("Náhľad"), #selector(togglePreview), enabled: !isRemote)
+        entry(L("Ukázať vo Finderi"), #selector(revealInFinder), enabled: !isRemote)
         menu.addItem(.separator())
-        let folders = rows.filter { entries[$0].isDirectory }.map { entries[$0].url.path }
+        let folders = rows.filter { entries[$0].isDirectory }.map { entries[$0].path }
         let favorites = Preferences.favorites
         let new = folders.filter { !favorites.contains($0) }
         let existing = folders.filter { favorites.contains($0) }

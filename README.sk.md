@@ -14,11 +14,12 @@ návod otvára tlačidlo **?** v okne appky.
 - kopírovanie, presun, zrkadlenie (`--delete`) a overenie kontrolnými súčtami
 - limit rýchlosti, ktorý sa dá meniť aj počas prenosu
 - pozastavenie, zrušenie a naviazanie na prerušený prenos
-- priebeh v menu lište, v okne a voliteľne v okne Terminálu
+- priebeh v okne (stavový riadok a rozbaliteľný výpis rsyncu), v okne Prenosy, v menu lište, na ikone v Docku a voliteľne v Termináli
 - vytváranie, premenovanie a mazanie priečinkov priamo v paneloch, upraviteľné obľúbené priečinky
 - otváranie súborov v predvolených aplikáciách a náhľad medzerníkom (Quick Look)
 - slovenčina a angličtina, prepínateľné za behu
-- cieľ môže byť aj vzdialený cez SSH
+- servery cez SSH: prehliadanie priamo v paneli, nahrávanie aj sťahovanie, heslo cez dialóg; sieťové disky SMB/AFP/NFS
+- voliteľne bez ikony v menu lište – ako bežná appka v Docku
 
 ## Inštalácia
 
@@ -82,7 +83,7 @@ defaults write local.rsyncfinder rsyncPath /cesta/k/rsync
 
 ## Použitie
 
-Okno otvoríte z ikony v menu lište, alebo vo Finderi: označte súbory či priečinky → pravý klik
+Okno sa otvorí hneď pri spustení appky; po zatvorení ho otvoríte z ikony v menu lište. Alebo z Findera: označte súbory či priečinky → pravý klik
 → **Služby** → *Rsync: Kopírovať do… / Presunúť do… / Zrkadliť do… / Overiť voči…*. Priečinok
 s označenými položkami sa otvorí v ľavom paneli.
 
@@ -136,8 +137,10 @@ pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminá
 - **Okno Terminálu je len náhľad logu.** Jeho zatvorenie prenos nepreruší.
 - **Overenie** hlási, čo v cieli chýba alebo sa líši. Súbory, ktoré sú v cieli navyše, ukáže
   len pri zrkadlení.
-- **Vzdialený cieľ:** do poľa s cestou v paneli napíšte `user@server:/cesta`. Obsah sa
-  nezobrazí, ale ako cieľ funguje. Treba prihlásenie SSH kľúčom bez hesla.
+- **Servery:** tlačidlo s ikonou siete nad panelom pripojí server cez SSH (alebo sieťový disk
+  SMB/AFP/NFS). Server sa dá prehliadať, nahrávať naň aj sťahovať z neho a uložiť do
+  obľúbených. Musí mať nainštalovaný rsync a prístup cez SSH – hostingy len s SFTP/FTP bez
+  shellu nefungujú. Postup je v [návode](docs/HOWTO.sk.md#pripojiť-sa-k-serveru-ssh--sftp).
 - **Presun** zmaže v zdroji aj súbory `.DS_Store` (ak je zapnuté ich vynechávanie), aby
   po ňom neostávali zdanlivo prázdne priečinky.
 - Ak položky v menu Findera nevidno: Nastavenia systému → Klávesnica → Klávesové skratky →
@@ -166,7 +169,9 @@ Jadro sa dá vyskúšať bez UI:
 | `RsyncJob.swift` | beh úlohy po fázach (prenos, overenie, mazanie zdroja), čítanie priebehu |
 | `CommanderWindow.swift`, `FilePane.swift` | dvojpanelové okno |
 | `OptionsView.swift` | voľby pod panelmi (SwiftUI) |
-| `AppDelegate.swift` | ikona v menu lište, služby Findera, upozornenia |
+| `AppDelegate.swift` | ikona v menu lište, Dock, služby Findera, upozornenia |
+| `Remote.swift` | SSH: zdieľané spojenie, dialóg na heslo, výpis priečinkov na serveri |
+| `LogPane.swift`, `TransfersWindow.swift`, `SettingsWindow.swift` | výpis rsyncu v okne, okno prenosov, nastavenia |
 | `RsyncInstaller.swift` | ponuka inštalácie rsyncu |
 | `Localization.swift`, `Translations.swift` | prepínanie jazyka a anglické preklady |
 

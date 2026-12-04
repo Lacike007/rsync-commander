@@ -16,6 +16,14 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private let hiddenToggle = NSButton(checkboxWithTitle: L("Skryté súbory"), target: nil, action: nil)
     private let statusLabel = NSTextField(labelWithString: "")
     private var highlighted: JobMode?
+    private let logPane = LogPane()
+    private let logToggle = NSButton()
+    private var logJobID: UUID?
+    private var collapsedBottom: NSLayoutConstraint!
+    private var expandedConstraints: [NSLayoutConstraint] = []
+
+    var onClose: (() -> Void)?
+    var onShowTransfers: (() -> Void)?
 
     private var active: FilePane { activeIsLeft ? left : right }
     private var passive: FilePane { activeIsLeft ? right : left }
@@ -102,7 +110,25 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         separator.boxType = .separator
 
         let content = NSView()
-        for view in [panes, bar, separator, options, statusLabel] as [NSView] {
+        logToggle.bezelStyle = .disclosure
+        logToggle.setButtonType(.onOff)
+        logToggle.title = ""
+        logToggle.target = self
+        logToggle.action = #selector(toggleLog)
+        logToggle.toolTip = L("Zobraziť alebo skryť výpis rsyncu")
+        logToggle.state = UserDefaults.standard.bool(forKey: "logPaneOpen") ? .on : .off
+
+        let transfersButton = NSButton(title: L("Prenosy…"), target: self, action: #selector(showTransfers))
+        transfersButton.bezelStyle = .rounded
+        transfersButton.controlSize = .small
+        transfersButton.toolTip = L("Okno so zoznamom prenosov")
+
+        statusLabel.setContentHuggingPriority(.init(1), for: .horizontal)
+        let bottomRow = NSStackView(views: [logToggle, statusLabel, transfersButton])
+        bottomRow.orientation = .horizontal
+        bottomRow.spacing = 6
+
+        for view in [panes, bar, separator, options, bottomRow, logPane] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             content.addSubview(view)
         }
@@ -125,12 +151,21 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             options.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: m),
             options.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -m),
 
-            statusLabel.topAnchor.constraint(equalTo: options.bottomAnchor, constant: 10),
-            statusLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: m),
-            statusLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -m),
-            statusLabel.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10),
+            bottomRow.topAnchor.constraint(equalTo: options.bottomAnchor, constant: 10),
+            bottomRow.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: m),
+            bottomRow.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -m),
+
+            logPane.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: m),
+            logPane.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -m),
         ])
+        collapsedBottom = bottomRow.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10)
+        expandedConstraints = [
+            logPane.topAnchor.constraint(equalTo: bottomRow.bottomAnchor, constant: 6),
+            logPane.heightAnchor.constraint(equalToConstant: LogPane.preferredHeight),
+            logPane.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10),
+        ]
         window.contentView = content
+        applyLogVisibility()
 
         for pane in [left, right] {
             pane.onFocus = { [weak self, weak pane] in
@@ -155,6 +190,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 case .newFolder: self.newFolder()
                 case .delete: self.deleteSelection()
                 case .rename: self.renameSelection()
+                case .connect: self.connectDialog()
                 }
             }
         }
@@ -171,7 +207,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     private func validPath(_ path: String?) -> String? {
         guard let path, !path.isEmpty else { return nil }
-        return RsyncCommand.isRemote(path) || RsyncCommand.isDirectory(path) ? path : nil
+        // Uložený server pri štarte neotvárame – hneď by sa pýtal na spojenie alebo heslo.
+        return RsyncCommand.isDirectory(path) ? path : nil
     }
 
     // MARK: - Zobrazenie
@@ -186,8 +223,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             left.navigate(to: parent, select: names)
             setActive(left: true)
         } else {
-            left.reload()
-            right.reload()
+            left.reloadIfLocal()
+            right.reloadIfLocal()
         }
         highlight(mode)
         // Kým je okno otvorené, appka má ikonu v Docku a je v ⌘Tab – inak by sa okno po
@@ -219,7 +256,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// Premietne aktuálny výber do náhľadu príkazu.
     private func syncDraft() {
-        let selection = active.isRemote ? [] : active.selectedPaths
+        let selection = active.selectedPaths
         if draft.options.sources != selection { draft.options.sources = selection }
         if draft.options.destination != passive.path { draft.options.destination = passive.path }
         if draft.options.contentsOnly { draft.options.contentsOnly = false }
@@ -239,7 +276,44 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
+        onClose?()
+    }
+
+    // MARK: - Výpis rsyncu v okne
+
+    @objc private func toggleLog() {
+        UserDefaults.standard.set(logToggle.state == .on, forKey: "logPaneOpen")
+        applyLogVisibility()
+    }
+
+    private func applyLogVisibility() {
+        let open = logToggle.state == .on
+        if open {
+            collapsedBottom.isActive = false
+            logPane.isHidden = false
+            NSLayoutConstraint.activate(expandedConstraints)
+        } else {
+            NSLayoutConstraint.deactivate(expandedConstraints)
+            logPane.isHidden = true
+            collapsedBottom.isActive = true
+        }
+    }
+
+    /// Výpis začne sledovať túto úlohu; ak už beží, doplní sa doterajší výstup z logu.
+    func follow(_ job: RsyncJob) {
+        logJobID = job.id
+        logPane.clear()
+        if let existing = try? String(contentsOf: job.logURL, encoding: .utf8) {
+            logPane.append(existing)
+        }
+    }
+
+    func jobOutput(_ job: RsyncJob, _ text: String) {
+        if job.id == logJobID { logPane.append(text) }
+    }
+
+    @objc private func showTransfers() {
+        onShowTransfers?()
     }
 
     /// Vráti okno dopredu, ak ho medzitým prekryl systémový dialóg.
@@ -255,8 +329,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             RsyncTool.refresh()
             draft.objectWillChange.send()
         }
-        left.reload()
-        right.reload()
+        left.reloadIfLocal()
+        right.reloadIfLocal()
     }
 
     // MARK: - Akcie
@@ -295,7 +369,11 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let source = active
         let target = passive
 
-        guard !source.isRemote else {
+        if source.isRemote && target.isRemote {
+            warn(L("Medzi dvoma servermi sa prenášať nedá"), L("rsync vie prenášať len medzi týmto Macom a serverom. V jednom z panelov otvorte lokálny priečinok."))
+            return
+        }
+        if source.isRemote && RemoteLocation(source.path) == nil {
             warn(L("Zdroj musí byť lokálny priečinok"), L("Vzdialené umiestnenie sa dá použiť iba ako cieľ. Prepnite sa do panela s lokálnymi súbormi."))
             return
         }
@@ -319,7 +397,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             options.contentsOnly = false
         }
 
-        if !target.isRemote {
+        if !target.isRemote && !source.isRemote {
             let dest = URL(fileURLWithPath: target.path).standardizedFileURL.path
             if options.contentsOnly && dest == source.path {
                 warn(L("Oba panely ukazujú ten istý priečinok"), L("V druhom paneli otvorte cieľový priečinok."))
@@ -345,7 +423,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     @objc private func newFolder() {
         let pane = active
-        guard !pane.isRemote else {
+        let remote = RemoteLocation(pane.path)
+        if pane.isRemote && remote == nil {
             warn(L("Tu sa priečinok vytvoriť nedá"), L("Vo vzdialenom umiestnení sa priečinky vytvárať nedajú. Pri kopírovaní si rsync cieľový priečinok vytvorí sám."))
             return
         }
@@ -362,6 +441,19 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             guard let self, response == .alertFirstButtonReturn else { return }
             let name = field.stringValue.trimmingCharacters(in: .whitespaces)
             guard !name.isEmpty else { return }
+            if let remote {
+                let first = name.split(separator: "/").first.map(String.init) ?? name
+                let path = RemoteLocation(remote.child(name))?.path ?? name
+                SSH.run(host: remote.host, command: "mkdir -p -- \(SSH.quote(path))") { status, output in
+                    if status == 0 {
+                        pane.navigate(to: pane.path, select: [first])
+                        pane.focus()
+                    } else {
+                        self.warn(L("Priečinok sa nepodarilo vytvoriť"), output)
+                    }
+                }
+                return
+            }
             // Lomky v názve vytvoria vnorené priečinky (napr. „2026/december“).
             let target = URL(fileURLWithPath: pane.path).appendingPathComponent(name)
             do {
@@ -379,14 +471,15 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     @objc private func renameSelection() {
         let pane = active
-        let paths = pane.isRemote ? [] : pane.selectedPaths
+        let paths = pane.selectedPaths
         guard paths.count == 1 else {
             warn(paths.isEmpty ? L("Nie je nič označené") : L("Označených je viac položiek"),
                  L("Na premenovanie označte v aktívnom paneli práve jednu položku."))
             return
         }
         let source = URL(fileURLWithPath: paths[0])
-        let oldName = source.lastPathComponent
+        let remoteItem = RemoteLocation(paths[0])
+        let oldName = remoteItem?.lastComponent ?? source.lastPathComponent
 
         let alert = NSAlert()
         alert.messageText = L("Premenovať „\(oldName)“")
@@ -403,6 +496,21 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             guard !name.isEmpty, name != oldName else { return }
             guard !name.contains("/"), name != ".", name != ".." else {
                 DispatchQueue.main.async { self.warn(L("Neplatný názov"), L("Názov nesmie obsahovať lomku.")) }
+                return
+            }
+            if let remoteItem, let folder = RemoteLocation(pane.path) {
+                let newPath = RemoteLocation(folder.child(name))?.path ?? name
+                let command = "[ -e \(SSH.quote(newPath)) ] && exit 17; mv -- \(SSH.quote(remoteItem.path)) \(SSH.quote(newPath))"
+                SSH.run(host: folder.host, command: command) { status, output in
+                    if status == 0 {
+                        pane.navigate(to: pane.path, select: [name])
+                        pane.focus()
+                    } else if status == 17 {
+                        self.warn(L("Názov je už použitý"), L("V tomto priečinku už existuje položka „\(name)“."))
+                    } else {
+                        self.warn(L("Premenovanie zlyhalo"), output)
+                    }
+                }
                 return
             }
             let target = source.deletingLastPathComponent().appendingPathComponent(name)
@@ -432,13 +540,17 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     @objc private func deleteSelection() {
         let pane = active
-        let paths = pane.isRemote ? [] : pane.selectedPaths
+        let paths = pane.selectedPaths
         guard !paths.isEmpty else {
             warn(L("Nie je nič označené"), L("Označte v aktívnom paneli položky, ktoré chcete zmazať."))
             return
         }
-        let names = paths.map { ($0 as NSString).lastPathComponent }
-        let folders = paths.filter { RsyncCommand.isDirectory($0) }.count
+        let names = paths.map { RemoteLocation($0)?.lastComponent ?? ($0 as NSString).lastPathComponent }
+        let folders = pane.selectedEntries.filter { $0.isDirectory }.count
+        if pane.isRemote {
+            deleteRemote(pane: pane, paths: paths, names: names, folders: folders)
+            return
+        }
         var list = names.prefix(8).map { "• \($0)" }.joined(separator: "\n")
         if names.count > 8 { list += L("\n… a ďalších \(names.count - 8)") }
 
@@ -486,6 +598,133 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                                     + (permanent ? "" : L("\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.")))
                     }
                     pane.focus()
+                }
+            }
+        }
+    }
+
+    /// Na serveri Kôš nie je – ponúkame len zmazanie natrvalo.
+    private func deleteRemote(pane: FilePane, paths: [String], names: [String], folders: Int) {
+        guard let folder = RemoteLocation(pane.path) else { return }
+        let remotePaths = paths.compactMap { RemoteLocation($0)?.path }.filter { !$0.isEmpty && $0 != "/" }
+        guard remotePaths.count == paths.count else { return }
+
+        var list = names.prefix(8).map { "• \($0)" }.joined(separator: "\n")
+        if names.count > 8 { list += L("\n… a ďalších \(names.count - 8)") }
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = paths.count == 1 ? L("Zmazať „\(names[0])“?") : L("Zmazať \(paths.count) položiek?")
+        alert.informativeText = L("Zo servera \(pane.path):\n\n\(list)")
+            + (folders > 0 ? L("\n\nPriečinky sa zmažú aj s celým obsahom.") : "")
+            + L("\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.")
+        alert.addButton(withTitle: L("Zmazať natrvalo"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        alert.buttons[0].hasDestructiveAction = true
+        alert.buttons[0].keyEquivalent = ""
+        alert.buttons[1].keyEquivalent = "\r"
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            self.statusLabel.stringValue = L("Mažem \(paths.count == 1 ? names[0] : L("\(paths.count) položiek"))…")
+            let command = "rm -rf -- " + remotePaths.map { SSH.quote($0) }.joined(separator: " ")
+            SSH.run(host: folder.host, command: command) { status, output in
+                pane.reload()
+                if status == 0 {
+                    self.statusLabel.stringValue = L("Zmazané natrvalo: \(paths.count)")
+                } else {
+                    self.warn(L("Niektoré položky sa nepodarilo zmazať"), output)
+                }
+                pane.focus()
+            }
+        }
+    }
+
+    // MARK: - Pripojenie k serveru
+
+    private func connectDialog() {
+        let pane = active
+        let alert = NSAlert()
+        alert.messageText = L("Pripojiť sa k serveru")
+        alert.informativeText = L("SSH / SFTP: prehliadanie a prenos cez rsync. Použite tie isté údaje ako pre SFTP; server musí mať nainštalovaný rsync. SMB, AFP a NFS pripojí Finder ako disk a nájdete ho potom v ponuke Disky.")
+
+        let kind = NSPopUpButton()
+        kind.addItems(withTitles: ["SSH / SFTP", L("SMB (Windows, NAS)"), "AFP", "NFS"])
+        let server = NSTextField()
+        server.placeholderString = "server.example.com"
+        let user = NSTextField()
+        user.placeholderString = NSUserName()
+        let port = NSTextField()
+        port.placeholderString = "22"
+        let folder = NSTextField()
+        folder.placeholderString = L("/var/www  (prázdne = domovský priečinok)")
+        let favorite = NSButton(checkboxWithTitle: L("Pridať do obľúbených (len SSH)"), target: nil, action: nil)
+        favorite.state = .on
+
+        if let current = RemoteLocation(pane.path) {
+            let parts = current.host.split(separator: "@", maxSplits: 1).map(String.init)
+            server.stringValue = parts.last ?? current.host
+            if parts.count == 2 { user.stringValue = parts[0] }
+            folder.stringValue = current.path
+            if let saved = SSH.port(for: current.host) { port.stringValue = "\(saved)" }
+        }
+
+        func label(_ text: String) -> NSTextField {
+            let field = NSTextField(labelWithString: text)
+            field.alignment = .right
+            return field
+        }
+        let grid = NSGridView(views: [
+            [label(L("Typ:")), kind],
+            [label("Server:"), server],
+            [label(L("Používateľ:")), user],
+            [label("Port:"), port],
+            [label(L("Priečinok:")), folder],
+            [NSGridCell.emptyContentView, favorite],
+        ])
+        grid.rowSpacing = 8
+        grid.columnSpacing = 8
+        grid.column(at: 0).xPlacement = .trailing
+        server.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        port.widthAnchor.constraint(equalToConstant: 70).isActive = true
+        grid.cell(for: port)?.xPlacement = .leading
+        grid.cell(for: kind)?.xPlacement = .leading
+        grid.setFrameSize(grid.fittingSize)
+        alert.accessoryView = grid
+        alert.addButton(withTitle: L("Pripojiť"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        alert.window.initialFirstResponder = server
+
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            var host = server.stringValue.trimmingCharacters(in: .whitespaces)
+            var login = user.stringValue.trimmingCharacters(in: .whitespaces)
+            // Server sa dá napísať aj ako user@server.
+            if login.isEmpty, let at = host.firstIndex(of: "@") {
+                login = String(host[..<at])
+                host = String(host[host.index(after: at)...])
+            }
+            guard !host.isEmpty else { return }
+            let portNumber = Int(port.stringValue.trimmingCharacters(in: .whitespaces))
+            let path = folder.stringValue.trimmingCharacters(in: .whitespaces)
+
+            if kind.indexOfSelectedItem == 0 {
+                let target = login.isEmpty ? host : "\(login)@\(host)"
+                SSH.setPort(portNumber, for: target)
+                let location = "\(target):\(path)"
+                if favorite.state == .on, !Preferences.favorites.contains(location) {
+                    Preferences.favorites.append(RemoteLocation(location)?.full ?? location)
+                }
+                pane.navigate(to: location)
+                pane.focus()
+            } else {
+                var components = URLComponents()
+                components.scheme = ["ssh", "smb", "afp", "nfs"][kind.indexOfSelectedItem]
+                components.host = host
+                if !login.isEmpty { components.user = login }
+                components.port = portNumber
+                components.path = path.isEmpty ? "" : (path.hasPrefix("/") ? path : "/" + path)
+                if let url = components.url {
+                    NSWorkspace.shared.open(url)
+                    self.statusLabel.stringValue = L("Finder pripája disk – po pripojení ho nájdete v ponuke Disky.")
                 }
             }
         }

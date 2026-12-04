@@ -32,6 +32,8 @@ final class RsyncJob {
 
     var onUpdate: ((RsyncJob) -> Void)?
     var onFinish: ((RsyncJob) -> Void)?
+    /// Surový výstup (vrátane \r pri prepisovaní riadka s priebehom) pre výpis v okne.
+    var onOutput: ((RsyncJob, String) -> Void)?
 
     private var phases: [Phase] = []
     private var index = 0
@@ -188,6 +190,7 @@ final class RsyncJob {
         p.standardOutput = pipe
         p.standardError = pipe
         p.standardInput = FileHandle.nullDevice
+        p.environment = SSH.environment
 
         let reader = pipe.fileHandleForReading
         reader.readabilityHandler = { [weak self] handle in
@@ -306,10 +309,12 @@ final class RsyncJob {
 
     private func log(_ text: String) {
         logHandle?.write(Data(text.utf8))
+        onOutput?(self, text)
     }
 
     private func consume(_ data: Data) {
         logHandle?.write(data)
+        onOutput?(self, String(decoding: data, as: UTF8.self))
         buffer.append(data)
         var changed = false
         while let i = buffer.firstIndex(where: { $0 == 10 || $0 == 13 }) {

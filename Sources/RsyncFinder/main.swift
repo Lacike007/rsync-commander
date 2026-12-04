@@ -5,6 +5,23 @@ if let flag = CommandLine.arguments.firstIndex(of: "--status-icon-preview"), fla
     exit(0)
 }
 
+// Test výpisu priečinka: --list <cesta alebo server:/cesta>
+if let flag = CommandLine.arguments.firstIndex(of: "--list"), flag + 1 < CommandLine.arguments.count {
+    let target = CommandLine.arguments[flag + 1]
+    let done: ([FileEntry]?, String?) -> Void = { entries, failure in
+        if let failure { print("chyba: \(failure)"); exit(1) }
+        for e in entries ?? [] { print(e.isDirectory ? "d" : "-", e.size ?? -1, e.modified.map { "\($0)" } ?? "?", e.path) }
+        exit(0)
+    }
+    if let remote = RemoteLocation(target) {
+        RemoteLister.list(remote, showHidden: true, completion: done)
+    } else {
+        RemoteLister.list(argument: target.hasSuffix("/") ? target : target + "/", host: nil, showHidden: true,
+                          fullPath: { target + "/" + $0 }, completion: done)
+    }
+    RunLoop.main.run()
+}
+
 // Skrytý režim bez UI na testovanie jadra:
 //   RsyncFinder --headless <copy|move|mirror|verify> <cieľ> <zdroj>... [--bw MB] [--no-verify] [--dry-run] [--contents]
 if let flag = CommandLine.arguments.firstIndex(of: "--headless") {

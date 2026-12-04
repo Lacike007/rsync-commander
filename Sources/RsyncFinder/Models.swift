@@ -109,6 +109,12 @@ enum Preferences {
         UserDefaults.standard.set(Array(recents.prefix(8)), forKey: recentsKey)
     }
 
+    /// Ikona v menu lište. Keď je vypnutá, appka ostáva v Docku ako bežná aplikácia.
+    static var showMenuBarIcon: Bool {
+        get { UserDefaults.standard.object(forKey: "showMenuBarIcon") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "showMenuBarIcon") }
+    }
+
     // MARK: Obľúbené miesta v ponuke panela
 
     private static let favoritesKey = "favorites"

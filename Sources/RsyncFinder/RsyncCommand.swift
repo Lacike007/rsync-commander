@@ -40,7 +40,9 @@ struct RsyncTool {
         p.standardError = pipe
         guard (try? p.run()) != nil else { return nil }
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
+        // Nie waitUntilExit(): to by na hlavnom vlákne roztočilo slučku udalostí a spustilo
+        // iný kód, ktorý môže siahnuť na RsyncTool.current uprostred jeho inicializácie.
+        while p.isRunning { usleep(2_000) }
         let out = String(decoding: data, as: UTF8.self)
 
         var version = "?"
@@ -69,6 +71,10 @@ enum RsyncCommand {
 
     static func normalizedDestination(_ raw: String) -> String {
         var dest = raw.trimmingCharacters(in: .whitespaces)
+        if let remote = RemoteLocation(dest) {
+            // Prázdna cesta je domovský priečinok – "server:/" by bol koreň disku.
+            return remote.contentsArgument
+        }
         if !isRemote(dest) {
             dest = (dest as NSString).expandingTildeInPath
         }
@@ -83,6 +89,9 @@ enum RsyncCommand {
 
     static func sourceArguments(_ options: JobOptions) -> [String] {
         options.sources.map { src in
+            if let remote = RemoteLocation(src) {
+                return options.contentsOnly ? remote.contentsArgument : remote.full
+            }
             var s = src
             while s.count > 1 && s.hasSuffix("/") { s.removeLast() }
             if options.contentsOnly && isDirectory(s) { s += "/" }
@@ -117,6 +126,10 @@ enum RsyncCommand {
         if options.xattrs { args.append(tool.isModern ? "-X" : "-E") }
         if options.mode == .mirror { args.append("--delete") }
         for pattern in options.excludePatterns { args.append("--exclude=\(pattern)") }
+        // SSH so zdieľaným spojením, aby sa heslo pýtalo raz a nie pri každej fáze.
+        if let host = (options.sources + [options.destination]).compactMap({ RemoteLocation($0)?.host }).first {
+            args += ["-e", SSH.remoteShell(for: host)]
+        }
         args += splitArguments(options.extraArgs)
         args += sourceArguments(options)
         args.append(normalizedDestination(options.destination))

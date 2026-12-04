@@ -14,22 +14,27 @@ Postupy pre bežné úlohy, krok za krokom.
 - [Obmedziť rýchlosť](#obmedziť-rýchlosť)
 - [Sledovať, pozastaviť alebo zrušiť prenos](#sledovať-pozastaviť-alebo-zrušiť-prenos)
 - [Pokračovať v prerušenom prenose](#pokračovať-v-prerušenom-prenose)
-- [Kopírovať na server cez SSH](#kopírovať-na-server-cez-ssh)
+- [Pripojiť sa k serveru (SSH / SFTP)](#pripojiť-sa-k-serveru-ssh--sftp)
+- [Pripojiť sieťový disk (SMB, AFP, NFS)](#pripojiť-sieťový-disk-smb-afp-nfs)
 - [Obľúbené priečinky](#obľúbené-priečinky)
 - [Otvoriť súbor alebo si pozrieť náhľad](#otvoriť-súbor-alebo-si-pozrieť-náhľad)
 - [Nový priečinok, premenovanie, mazanie](#nový-priečinok-premenovanie-mazanie)
 - [Vynechať niektoré súbory](#vynechať-niektoré-súbory)
+- [Ikona v menu lište alebo v Docku](#ikona-v-menu-lište-alebo-v-docku)
 - [Zmeniť jazyk](#zmeniť-jazyk)
 - [Keď niečo nejde](#keď-niečo-nejde)
 
 ## Prvé spustenie
 
-1. Spustite `RsyncFinder.app`. V menu lište hore sa objaví ikona s dvoma panelmi a šípkou.
-2. Kliknite na ikonu → **Otvoriť okno s panelmi…**
-3. Ak appka ponúkne inštaláciu novšieho rsyncu, odporúčame ju potvrdiť – s rsyncom vstavaným
+1. Spustite `RsyncFinder.app`. Hneď sa otvorí okno s dvoma panelmi a appka je v Docku ako
+   každá iná.
+2. Ak appka ponúkne inštaláciu novšieho rsyncu, odporúčame ju potvrdiť – s rsyncom vstavaným
    v macOS je priebeh len orientačný. Podrobnosti sú v [README](../README.sk.md#inštalácia-rsyncu).
-4. Keď prvýkrát otvoríte Dokumenty, Plochu alebo externý disk, macOS sa opýta na povolenie.
+3. Keď prvýkrát otvoríte Dokumenty, Plochu alebo externý disk, macOS sa opýta na povolenie.
    Potvrďte ho – okno sa potom samo vráti dopredu.
+4. Keď okno zavriete, appka sa stiahne do menu lišty (ikona s dvoma panelmi a šípkou) a z Docku
+   zmizne. Okno znova otvoríte z tej ikony. Ak ju v lište nechcete, pozrite
+   [Ikona v menu lište alebo v Docku](#ikona-v-menu-lište-alebo-v-docku).
 
 Okno otvoríte aj z Findera: označte súbory alebo priečinky → pravý klik → **Služby** →
 *Rsync: Kopírovať do…* Priečinok sa otvorí v ľavom paneli a položky budú už označené.
@@ -43,7 +48,7 @@ Okno otvoríte aj z Findera: označte súbory alebo priečinky → pravý klik �
 - Do priečinka vojdete klávesom `Enter` alebo dvojklikom, o úroveň vyššie klávesom `⌫`.
 - Súbor sa klávesom `Enter` alebo dvojklikom otvorí v predvolenej aplikácii, `medzerník` ukáže náhľad.
 - Viac položiek označíte s `⌘` alebo `⇧`, ako vo Finderi.
-- Spodný riadok okna ukazuje stav poslednej úlohy.
+- Spodný riadok okna ukazuje stav poslednej úlohy. Šípka na jeho začiatku rozbalí výpis rsyncu.
 
 ## Skopírovať priečinok na externý disk
 
@@ -125,14 +130,23 @@ Hodí sa to, keď kopírovanie spomaľuje sieť alebo zvyšok počítača.
 
 ## Sledovať, pozastaviť alebo zrušiť prenos
 
+Priebeh vidno na viacerých miestach:
+
+- **Spodný riadok okna:** fáza, percentá, rýchlosť a zostávajúci čas.
+- **Výpis v okne:** šípka ▸ na začiatku spodného riadka rozbalí nízky výpis (asi 4 riadky),
+  kde sa naživo vypisuje výstup rsyncu – každý prenášaný súbor a riadok s priebehom. Dá sa
+  v ňom skrolovať späť a text označiť a skopírovať. Šípkou ho zase zbalíte; appka si pamätá,
+  ako ste ho nechali.
+- **Okno Prenosy:** tlačidlo **Prenosy…** vpravo dole (alebo `⌘2`). Malé okno so zoznamom
+  úloh, pri každej je ukazovateľ priebehu a tlačidlá na pozastavenie, ďalšie možnosti
+  a zrušenie.
 - **Menu lišta:** pri ikone vidno percentá a rýchlosť.
-- **Okno:** spodný riadok ukazuje fázu, percentá, rýchlosť a zostávajúci čas.
-- **Terminál:** zaškrtnite **Priebeh v Termináli** pred spustením, alebo počas prenosu zvoľte
-  ikona → úloha → **Zobraziť priebeh v Termináli**. Uvidíte každý prenášaný súbor.
+- **Dock:** na ikone appky je odznak s percentami.
+- **Terminál:** zaškrtnite **Priebeh v Termináli** pred spustením, alebo zvoľte pri úlohe
+  **Zobraziť priebeh v Termináli**. Zatvorenie okna Terminálu prenos **nepreruší** – je to
+  len náhľad.
 
-Zatvorenie okna Terminálu ani `Ctrl-C` v ňom prenos **nepreruší** – je to len náhľad.
-
-Ovládanie úlohy je v menu ikony → úloha:
+Ovládanie úlohy je v okne Prenosy (tlačidlo ⋯) aj v menu ikony v lište → úloha:
 
 | Položka | Čo spraví |
 | --- | --- |
@@ -151,20 +165,52 @@ Keď prenos zrušíte, vypadne disk alebo sa preruší sieť, stačí tú istú 
 s rovnakým zdrojom a cieľom. Hotové súbory sa preskočia a rozpracovaný súbor naviaže tam, kde
 skončil (voľba *Naviazať na čiastočné súbory* v *Ďalších voľbách*, predvolene zapnutá).
 
-## Kopírovať na server cez SSH
+## Pripojiť sa k serveru (SSH / SFTP)
 
-1. Overte si, že sa na server prihlásite kľúčom bez hesla: v Termináli musí
-   `ssh user@server` prejsť bez pýtania hesla. (Appka heslo zadať nevie.)
-2. V paneli, ktorý má byť cieľom, kliknite do poľa s cestou, napíšte
-   `user@server:/cesta/na/serveri` a stlačte `Enter`.
-3. Panel ukáže, že ide o vzdialené umiestnenie – jeho obsah sa nezobrazuje.
-4. Prepnite sa do druhého panela, označte položky a kliknite **Kopírovať →**.
+Server sa dá prehliadať priamo v paneli a súbory naň aj z neho prenášať – podobne ako
+v klientoch SFTP.
 
-Tipy:
+1. Kliknite na tlačidlo s ikonou siete (glóbus) nad panelom, v ktorom chcete server otvoriť.
+2. Typ nechajte **SSH / SFTP** a vyplňte **Server**. Podľa potreby aj **Používateľ**, **Port**
+   (ak nie je 22) a **Priečinok** (prázdne = domovský priečinok).
+3. Nechajte zaškrtnuté **Pridať do obľúbených**, ak sa tam chcete vracať.
+4. Kliknite **Pripojiť**. Pri prvom spojení sa appka opýta, či dôverujete kľúču servera,
+   a potom na heslo (alebo heslo ku kľúču). Ak sa prihlasujete kľúčom bez hesla, nepýta sa nič.
 
+Potom sa v paneli pohybujete ako v lokálnom priečinku: `Enter` vojde do priečinka, `⌫` ide
+o úroveň vyššie.
+
+- **Nahrať na server:** v druhom paneli označte lokálne súbory a kliknite **Kopírovať →**.
+- **Stiahnuť zo servera:** označte súbory v paneli so serverom a kliknite **Kopírovať →**
+  smerom do lokálneho panela.
+- Fungujú aj Presunúť, Zrkadliť a Overiť, v oboch smeroch.
+- **Nový priečinok, Premenovať, Zmazať** fungujú aj na serveri. Na serveri nie je Kôš,
+  zmazanie je vždy natrvalo.
+- Server v obľúbených má ikonu siete; kliknutím sa naň znova pripojíte.
+
+Dobré vedieť:
+
+- **Heslo sa pýta raz.** Spojenie ostáva otvorené ešte 10 minút po poslednom použití, takže
+  prechádzanie priečinkov ani viac prenosov po sebe sa na heslo znova nepýta. Heslo sa
+  nikam neukladá.
+- **Server musí mať nainštalovaný rsync a povolený prístup cez SSH.** Na bežných linuxových
+  serveroch a NAS to tak je. Hostingy, ktoré povoľujú *iba* SFTP alebo FTP bez shellu,
+  s rsyncom nefungujú – na tie stále treba klienta SFTP/FTP.
+- **Medzi dvoma servermi** sa prenášať nedá, jeden panel musí byť lokálny.
+- Súbory na serveri sa nedajú otvoriť ani pozrieť v náhľade – najprv ich stiahnite.
+- Adresu môžete napísať aj rovno do poľa s cestou: `user@server:/cesta` a `Enter`.
 - Pri pomalej linke zapnite **Kompresia (-z)** v *Ďalších voľbách*.
-- Iný port: do poľa **Vlastné parametre** napíšte `-e 'ssh -p 2222'`.
-- Vzdialený panel môže byť len cieľ, nie zdroj.
+
+## Pripojiť sieťový disk (SMB, AFP, NFS)
+
+1. Kliknite na tlačidlo s ikonou siete nad panelom.
+2. Vyberte typ **SMB (Windows, NAS)**, **AFP** alebo **NFS** a vyplňte server, prípadne
+   používateľa a zdieľaný priečinok.
+3. Kliknite **Pripojiť**. Disk pripojí Finder (vypýta si heslo) a po pripojení ho nájdete
+   v ponuke pod tlačidlom s priečinkom → **Disky**.
+
+Pripojený disk sa správa ako lokálny priečinok, takže na ňom funguje všetko vrátane náhľadu
+a Koša (ak ho disk podporuje). Priečinok na ňom si môžete pridať do obľúbených.
 
 ## Obľúbené priečinky
 
@@ -223,10 +269,23 @@ Rozbaľte **Ďalšie voľby** pod panelmi:
 
 Pod voľbami je náhľad príkazu, ktorý sa spustí pri kopírovaní.
 
+## Ikona v menu lište alebo v Docku
+
+Menu appky → **Nastavenia…** (`⌘,`) → **Zobrazovať ikonu v menu lište**.
+
+- **Zapnuté** (predvolené): kým je okno otvorené, appka je v Docku. Po zatvorení okna sa
+  stiahne do menu lišty, kde vidno aj priebeh prenosov.
+- **Vypnuté**: appka je stále v Docku ako bežná aplikácia, aj po zatvorení okna. Okno znova
+  otvoríte kliknutím na ikonu v Docku. Priebeh ukazuje odznak na ikone a okno **Prenosy**,
+  ktoré sa pri spustení prenosu otvorí samo.
+
+V oboch prípadoch prenosy po zatvorení okna bežia ďalej.
+
 ## Zmeniť jazyk
 
-Ikona v menu lište → **Jazyk / Language** → *Podľa systému*, *Slovenčina* alebo *English*.
-Okno sa hneď prestaví. Položky v kontextovom menu Findera sa riadia jazykom systému.
+Menu appky → **Nastavenia…** → *Jazyk / Language*, alebo ikona v menu lište →
+**Jazyk / Language** → *Podľa systému*, *Slovenčina* alebo *English*. Okná sa hneď prestavia.
+Položky v kontextovom menu Findera sa riadia jazykom systému.
 
 ## Keď niečo nejde
 
@@ -251,8 +310,12 @@ Nainštalujte novší: ikona → **Nainštalovať novší rsync…**
 chýbajúce práva alebo plný disk. Otvorte log – presný dôvod je v riadkoch začínajúcich
 `rsync:`.
 
-**Kopírovanie na server zlyhá hneď.** Skúste v Termináli `ssh user@server`. Ak sa pýta heslo,
-nastavte prihlásenie kľúčom (`ssh-copy-id user@server`).
+**Pripojenie k serveru zlyhá.** Skúste v Termináli `ssh user@server` – ak nejde ani tam,
+problém je v adrese, porte alebo prihlasovacích údajoch. Ak ssh ide, ale panel hlási chybu
+s `rsync`, na serveri pravdepodobne rsync nie je nainštalovaný.
+
+**Okno na heslo sa neobjaví alebo je schované.** Pozrite sa za ostatné okná – dialóg patrí
+systému, nie appke. Pohodlnejšie je prihlásenie kľúčom: `ssh-copy-id user@server`.
 
 **Kde sú logy?** Ikona → **Otvoriť priečinok s logmi**, alebo `~/Library/Logs/RsyncFinder/`.
 

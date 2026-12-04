@@ -14,10 +14,11 @@ opens from the **?** button in the app window.
 - copy, move, mirror (`--delete`) and checksum verification
 - a speed limit you can change while a transfer is running
 - pause, cancel, and resume of interrupted transfers
-- progress in the menu bar, in the window and optionally in a Terminal window
+- progress in the window (status line and a collapsible rsync output pane), in a Transfers window, in the menu bar, on the Dock icon and optionally in Terminal
 - create, rename and delete folders right in the panes; editable favorites
 - open files in their default apps and preview them with Space (Quick Look)
-- the destination can be remote over SSH
+- servers over SSH: browse right in a pane, upload and download, password via a dialog; SMB/AFP/NFS network shares
+- optionally without the menu bar icon – as a regular Dock app
 - English and Slovak interface, switchable at runtime
 
 ## Installation
@@ -82,7 +83,7 @@ defaults write local.rsyncfinder rsyncPath /path/to/rsync
 
 ## Usage
 
-Open the window from the menu bar icon, or from Finder: select files or folders → right-click
+The window opens as soon as you launch the app; after closing it, reopen it from the menu bar icon. Or from Finder: select files or folders → right-click
 → **Services** → *Rsync: Copy to… / Move to… / Mirror to… / Verify against…*. The folder with
 the selected items opens in the left pane.
 
@@ -139,8 +140,11 @@ or cancel each job, change its speed limit, or open a Terminal window with the p
 - **The Terminal window is only a log preview.** Closing it does not stop the transfer.
 - **Verification** reports what is missing or different in the destination. Files that are
   extra in the destination are only shown when mirroring.
-- **Remote destination:** type `user@server:/path` into a pane's path field. The contents are
-  not listed, but it works as a destination. Requires password-less SSH key login.
+- **Servers:** the network button above a pane connects to a server over SSH (or mounts an
+  SMB/AFP/NFS share). You can browse the server, upload to it, download from it and keep it
+  in Favorites. It must have rsync installed and allow SSH access – hosting with only
+  SFTP/FTP and no shell does not work. Steps are in the
+  [guide](docs/HOWTO.md#connect-to-a-server-ssh--sftp).
 - **Move** also deletes `.DS_Store` files in the source (when excluding them is on), so no
   seemingly empty folders are left behind.
 - If the items don't show up in Finder's menu: System Settings → Keyboard → Keyboard
@@ -170,7 +174,9 @@ The core can be exercised without the UI:
 | `RsyncJob.swift` | running a job in phases (transfer, verify, remove source), reading progress |
 | `CommanderWindow.swift`, `FilePane.swift` | the two-pane window |
 | `OptionsView.swift` | options below the panes (SwiftUI) |
-| `AppDelegate.swift` | menu bar icon, Finder services, notifications |
+| `AppDelegate.swift` | menu bar icon, Dock, Finder services, notifications |
+| `Remote.swift` | SSH: shared connection, password dialog, listing folders on a server |
+| `LogPane.swift`, `TransfersWindow.swift`, `SettingsWindow.swift` | rsync output in the window, transfers window, settings |
 | `RsyncInstaller.swift` | the rsync installation helper |
 | `Localization.swift`, `Translations.swift` | language switching and the English translations |
 
