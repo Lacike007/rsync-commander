@@ -419,6 +419,11 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             }
         }
 
+        if RsyncCommand.unsafeRemotePath(in: options.sources + [options.destination], tool: .current) != nil {
+            warn(L("Názov so špeciálnymi znakmi"), RsyncCommand.unsafeRemoteMessage)
+            return
+        }
+
         if onStart?(options) == true {
             draft.options.dryRun = false
             highlight(nil)

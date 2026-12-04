@@ -148,6 +148,24 @@ pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminá
   Služby → Súbory a priečinky, prípadne `killall Finder`.
 - Logy sú v `~/Library/Logs/RsyncFinder/`.
 
+## Bezpečnosť
+
+- **Používajte rsync 3.1 alebo novší** (`brew install rsync`). Vstavaný rsync v macOS
+  odovzdáva cestu na serveri shellu, takže názov súboru so špeciálnymi znakmi by sa na
+  serveri mohol vykonať ako príkaz. Appka preto s novším rsyncom posiela názvy chránene
+  (`-s`), a so vstavaným rsyncom odmietne pracovať s cestami na serveri, ktoré obsahujú
+  medzery alebo špeciálne znaky.
+- **Heslá** k serverom sa ukladajú len do Kľúčenky macOS, a len ak to zaškrtnete. Uložené
+  heslo appka použije iba na presnú výzvu, ktorú ssh skladá pre daný server; na inú otázku
+  od servera sa vždy opýta vás. Heslá ku kľúčom appka neukladá.
+- **Kľúč servera** sa overuje ako pri bežnom ssh; pri neznámom serveri sa appka opýta.
+- **Úprava súboru na serveri (F4)** prepíše súbor hneď po uložení v editore, bez pýtania.
+- **Appka nie je podpísaná** certifikátom Apple. Ak ju nechcete spúšťať ako stiahnutý
+  binárny súbor, zostavte si ju zo zdrojového kódu.
+
+Bezpečnostnú chybu prosím nahláste cez
+[Issues](https://github.com/Lacike007/rsync-commander/issues/new/choose).
+
 ## Vývoj
 
 ```sh

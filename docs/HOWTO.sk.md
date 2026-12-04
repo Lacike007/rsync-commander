@@ -353,6 +353,11 @@ Nainštalujte novší: ikona → **Nainštalovať novší rsync…**
 chýbajúce práva alebo plný disk. Otvorte log – presný dôvod je v riadkoch začínajúcich
 `rsync:`.
 
+**„Vstavaný rsync v macOS nevie bezpečne pracovať s názvami…".** Používate rsync vstavaný
+v macOS a cesta na serveri obsahuje medzeru alebo špeciálny znak. Je to ochrana: starý rsync
+by taký názov odovzdal shellu na serveri. Nainštalujte novší rsync (ikona →
+**Nainštalovať novší rsync…**), s ním to funguje bez obmedzení.
+
 **Pripojenie k serveru zlyhá.** Skúste v Termináli `ssh user@server` – ak nejde ani tam,
 problém je v adrese, porte alebo prihlasovacích údajoch. Ak ssh ide, ale panel hlási chybu
 s `rsync`, na serveri pravdepodobne rsync nie je nainštalovaný.

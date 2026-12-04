@@ -622,5 +622,9 @@ enum Translations {
             "Other Application…",
         "Vyberte aplikáciu, v ktorej sa majú súbory upravovať":
             "Choose the application to edit files in",
+        "Názov so špeciálnymi znakmi":
+            "Name with special characters",
+        "Vstavaný rsync v macOS nevie bezpečne pracovať s názvami na serveri, ktoré obsahujú medzery alebo špeciálne znaky. Nainštalujte novší rsync: ikona v menu lište → Nainštalovať novší rsync…":
+            "The rsync built into macOS cannot safely handle names on a server that contain spaces or special characters. Install a newer rsync: menu bar icon → Install a Newer rsync…",
     ]
 }

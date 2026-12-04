@@ -193,7 +193,7 @@ enum RemoteLister {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: tool.path)
             var args = ["--list-only"]
-            if let host { args += ["-e", SSH.remoteShell(for: host)] }
+            if let host { args += ["-e", SSH.remoteShell(for: host)] + RsyncCommand.protectionArguments(tool: tool) }
             p.arguments = args + [argument]
             var env = SSH.environment(host: host)
             env["LC_ALL"] = "C"
@@ -235,6 +235,10 @@ enum RemoteLister {
 
     static func list(_ location: RemoteLocation, showHidden: Bool,
                      completion: @escaping ([FileEntry]?, String?) -> Void) {
+        if RsyncCommand.unsafeRemotePath(in: [location.full], tool: .current) != nil {
+            completion(nil, RsyncCommand.unsafeRemoteMessage)
+            return
+        }
         list(argument: location.contentsArgument, host: location.host, showHidden: showHidden,
              fullPath: { location.child($0) }, completion: completion)
     }

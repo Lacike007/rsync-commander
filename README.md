@@ -152,6 +152,26 @@ or cancel each job, change its speed limit, or open a Terminal window with the p
   Shortcuts → Services → Files and Folders, or run `killall Finder`.
 - Logs are in `~/Library/Logs/RsyncFinder/`.
 
+## Security
+
+- **Use rsync 3.1 or newer** (`brew install rsync`). The rsync built into macOS passes the
+  path on the server to a shell, so a file name with special characters could be executed
+  as a command on the server. With a newer rsync the app therefore sends names protected
+  (`-s`), and with the built-in rsync it refuses to work with server paths that contain
+  spaces or special characters.
+- **Passwords** for servers are stored only in the macOS Keychain, and only if you tick the
+  box. A saved password is used only for the exact prompt ssh builds for that server; for
+  any other question from the server the app always asks you. Key passphrases are never
+  stored by the app.
+- **The server's host key** is verified as with plain ssh; for an unknown server the app asks.
+- **Editing a file on a server (F4)** overwrites the file right after you save in the
+  editor, without asking.
+- **The app is not signed** with an Apple certificate. If you would rather not run a
+  downloaded binary, build it from source.
+
+Please report security problems through
+[Issues](https://github.com/Lacike007/rsync-commander/issues/new/choose).
+
 ## Development
 
 ```sh

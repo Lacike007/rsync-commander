@@ -90,6 +90,10 @@ final class RemoteEditor {
 
     func edit(_ fullPath: String) {
         guard let remote = RemoteLocation(fullPath) else { return }
+        if RsyncCommand.unsafeRemotePath(in: [remote.full], tool: .current) != nil {
+            onFailure?(L("Súbor sa nepodarilo stiahnuť"), RsyncCommand.unsafeRemoteMessage)
+            return
+        }
         if let existing = sessions.first(where: { $0.remote.full == remote.full }) {
             Editors.open([existing.local])
             return
@@ -103,7 +107,8 @@ final class RemoteEditor {
         }
         let name = remote.lastComponent
         onStatus?(L("Sťahujem \(name) zo servera…"))
-        RsyncRunner.run(["-t", "-e", SSH.remoteShell(for: remote.host), remote.full, folder.path + "/"],
+        RsyncRunner.run(["-t", "-e", SSH.remoteShell(for: remote.host)] + RsyncCommand.protectionArguments(tool: .current)
+                            + [remote.full, folder.path + "/"],
                         host: remote.host) { [weak self] status, output in
             guard let self else { return }
             let local = folder.appendingPathComponent(name)
@@ -142,8 +147,9 @@ final class RemoteEditor {
         onStatus?(L("Nahrávam \(name) na server…"))
         // --ignore-times: nahrať vždy. Bez toho by rsync preskočil súbor, ktorý má po úprave
         // rovnakú veľkosť a čas v tej istej sekunde ako pôvodný.
-        RsyncRunner.run(["-t", "--ignore-times", "-e", SSH.remoteShell(for: session.remote.host),
-                         session.local.path, session.remote.full],
+        RsyncRunner.run(["-t", "--ignore-times", "-e", SSH.remoteShell(for: session.remote.host)]
+                            + RsyncCommand.protectionArguments(tool: .current)
+                            + [session.local.path, session.remote.full],
                         host: session.remote.host) { [weak self] status, output in
             session.uploading = false
             guard let self else { return }

@@ -129,11 +129,32 @@ enum RsyncCommand {
         // SSH so zdieľaným spojením, aby sa heslo pýtalo raz a nie pri každej fáze.
         if let host = (options.sources + [options.destination]).compactMap({ RemoteLocation($0)?.host }).first {
             args += ["-e", SSH.remoteShell(for: host)]
+            args += protectionArguments(tool: tool)
         }
         args += splitArguments(options.extraArgs)
         args += sourceArguments(options)
         args.append(normalizedDestination(options.destination))
         return args
+    }
+
+    /// Ochrana názvov na serveri pred shellom: moderný rsync ich pošle mimo príkazového riadka (-s).
+    static func protectionArguments(tool: RsyncTool) -> [String] {
+        tool.isModern ? ["-s"] : []
+    }
+
+    /// Starý rsync cestu na serveri odovzdá shellu, takže názov so špeciálnymi znakmi by sa mohol
+    /// vykonať ako príkaz. Vráti prvú takú cestu; s moderným rsyncom vždy nil.
+    static func unsafeRemotePath(in paths: [String], tool: RsyncTool) -> String? {
+        guard !tool.isModern else { return nil }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-/@+,%=~:"))
+        return paths.first { path in
+            guard let remote = RemoteLocation(path) else { return false }
+            return !remote.path.unicodeScalars.allSatisfy { allowed.contains($0) }
+        }
+    }
+
+    static var unsafeRemoteMessage: String {
+        L("Vstavaný rsync v macOS nevie bezpečne pracovať s názvami na serveri, ktoré obsahujú medzery alebo špeciálne znaky. Nainštalujte novší rsync: ikona v menu lište → Nainštalovať novší rsync…")
     }
 
     static func display(phase: Phase, options: JobOptions, tool: RsyncTool) -> String {

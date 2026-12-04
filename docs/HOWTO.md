@@ -358,6 +358,11 @@ Install a newer one: icon → **Install a Newer rsync…**
 missing permissions or a full disk. Open the log – the exact reason is in the lines starting
 with `rsync:`.
 
+**“The rsync built into macOS cannot safely handle names…”.** You are using the rsync built
+into macOS and the path on the server contains a space or a special character. This is a
+safeguard: the old rsync would hand such a name to a shell on the server. Install a newer
+rsync (icon → **Install a Newer rsync…**); with it there is no such limit.
+
 **Connecting to a server fails.** Try `ssh user@server` in Terminal – if that fails too, the
 problem is the address, port or login details. If ssh works but the pane reports an `rsync`
 error, rsync is probably not installed on the server.
