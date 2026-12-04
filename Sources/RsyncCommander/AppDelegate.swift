@@ -751,7 +751,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let paneItem = NSMenuItem()
         let paneMenu = NSMenu(title: L("Panel"))
         paneMenu.addItem(command(L("Filtrovať názvy"), .filter, "f"))
-        paneMenu.addItem(command(L("Spočítať veľkosť priečinkov"), .folderSizes, "i", [.command, .option]))
         paneMenu.addItem(command(L("Zobraziť skryté súbory"), .toggleHidden, ".", [.command, .shift]))
         paneMenu.addItem(.separator())
         paneMenu.addItem(command(L("Predošlý priečinok"), .back, "["))
@@ -770,6 +769,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         toolsMenu.addItem(command(L("Porovnať priečinky…"), .compare, "d"))
         toolsMenu.addItem(command(L("Hľadať súbory…"), .search, "f", [.command, .shift]))
         toolsMenu.addItem(command(L("Hromadne premenovať…"), .multiRename, "r", [.command, .shift]))
+        toolsMenu.addItem(command(L("Spočítať veľkosť priečinkov"), .folderSizes, "i", [.command, .option]))
         toolsMenu.addItem(.separator())
         toolsMenu.addItem(command(L("Otvoriť Terminál v tomto priečinku"), .terminal, "t", [.command, .option]))
         toolsItem.submenu = toolsMenu
