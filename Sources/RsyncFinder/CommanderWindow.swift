@@ -195,6 +195,9 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 // Načítanie trvalo dlho = systém sa zrejme pýtal na povolenie.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self?.bringBack() }
             }
+            pane.onTransfer = { [weak self] sources, destination, move in
+                self?.transfer(sources: sources, to: destination, move: move)
+            }
             pane.onCommand = { [weak self] command in
                 guard let self else { return }
                 switch command {
@@ -441,6 +444,51 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             return
         }
 
+        if onStart?(options) == true {
+            draft.options.dryRun = false
+            highlight(nil)
+        }
+    }
+
+    /// Prenos položiek pustených myšou alebo vložených zo schránky.
+    private func transfer(sources: [String], to destination: String, move: Bool) {
+        guard !sources.isEmpty, !destination.isEmpty else { return }
+        let remote = sources.filter { RsyncCommand.isRemote($0) }
+        if !remote.isEmpty && (remote.count != sources.count
+                               || Set(remote.map { RemoteLocation($0)?.host ?? $0 }).count > 1) {
+            warn(L("Položky sú z viacerých miest"), L("Naraz sa dajú prenášať položky z tohto Macu alebo z jedného servera."))
+            return
+        }
+        if !remote.isEmpty && RsyncCommand.isRemote(destination) {
+            warn(L("Medzi dvoma servermi sa prenášať nedá"), L("rsync vie prenášať len medzi týmto Macom a serverom. V jednom z panelov otvorte lokálny priečinok."))
+            return
+        }
+        if remote.contains(where: { RemoteLocation($0) == nil }) {
+            warn(L("Zdroj musí byť lokálny priečinok"), L("Vzdialené umiestnenie sa dá použiť iba ako cieľ. Prepnite sa do panela s lokálnymi súbormi."))
+            return
+        }
+        if remote.isEmpty && !RsyncCommand.isRemote(destination) {
+            let dest = URL(fileURLWithPath: destination).standardizedFileURL.path
+            let paths = sources.map { URL(fileURLWithPath: $0).standardizedFileURL.path }
+            if paths.contains(where: { ($0 as NSString).deletingLastPathComponent == dest }) {
+                warn(L("Zdroj a cieľ sú rovnaké"), L("Položky už v cieľovom priečinku sú."))
+                return
+            }
+            if paths.contains(where: { dest == $0 || dest.hasPrefix($0 + "/") }) {
+                warn(L("Cieľ je vnútri zdroja"), L("Cieľový priečinok leží v jednej z prenášaných položiek."))
+                return
+            }
+        }
+        if RsyncCommand.unsafeRemotePath(in: sources + [destination], tool: .current) != nil {
+            warn(L("Názov so špeciálnymi znakmi"), RsyncCommand.unsafeRemoteMessage)
+            return
+        }
+        var options = draft.options
+        options.mode = move ? .move : .copy
+        options.sources = sources
+        options.destination = destination
+        options.contentsOnly = false
+        options.filesFromPath = nil
         if onStart?(options) == true {
             draft.options.dryRun = false
             highlight(nil)

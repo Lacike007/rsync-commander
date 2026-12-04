@@ -389,4 +389,11 @@ EN = {
 "Svetlý": "Light",
 "Tmavý": "Dark",
 "Vzhľad:": "Appearance:",
+"Presunúť sem": "Move Item Here",
+"Položky sú z viacerých miest": "The items come from several places",
+"Naraz sa dajú prenášať položky z tohto Macu alebo z jedného servera.": "You can transfer items from this Mac or from one server at a time.",
+"Položky už v cieľovom priečinku sú.": "The items are already in the destination folder.",
+"Cieľový priečinok leží v jednej z prenášaných položiek.": "The destination folder lies inside one of the transferred items.",
+"V schránke: %@ – ⌘V vloží kópiu, ⌥⌘V presunie": "On the clipboard: %@ – ⌘V pastes a copy, ⌥⌘V moves",
+"V schránke nie sú žiadne súbory": "There are no files on the clipboard",
 }

@@ -614,6 +614,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         edit.addItem(NSMenuItem(title: L("Vystrihnúť"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
         edit.addItem(NSMenuItem(title: L("Kopírovať"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
         edit.addItem(NSMenuItem(title: L("Vložiť"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        let pasteMove = NSMenuItem(title: L("Presunúť sem"), action: #selector(PaneTableView.pasteAndMove(_:)), keyEquivalent: "v")
+        pasteMove.keyEquivalentModifierMask = [.command, .option]
+        edit.addItem(pasteMove)
         edit.addItem(NSMenuItem(title: L("Vybrať všetko"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
         edit.addItem(.separator())
         edit.addItem(NSMenuItem(title: L("Zavrieť okno"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))

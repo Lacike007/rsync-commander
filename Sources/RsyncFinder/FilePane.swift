@@ -34,6 +34,14 @@ final class PaneTableView: NSTableView {
         if ok { onFocus?() }
         return ok
     }
+
+    // Schránka ako vo Finderi: ⌘C, ⌘V a ⌥⌘V (presunúť sem) z menu Úpravy.
+    var onCopy: (() -> Void)?
+    var onPaste: ((_ move: Bool) -> Void)?
+
+    @objc func copy(_ sender: Any?) { onCopy?() }
+    @objc func paste(_ sender: Any?) { onPaste?(false) }
+    @objc func pasteAndMove(_ sender: Any?) { onPaste?(true) }
 }
 
 /// Jeden panel so zoznamom súborov – polovica dvojpanelového okna.
@@ -61,6 +69,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     var onSelectionChange: (() -> Void)?
     var onPathChange: (() -> Void)?
     var onCommand: ((PaneCommand) -> Void)?
+    /// Položky pustené myšou alebo vložené zo schránky: (zdroje, cieľový priečinok, presunúť).
+    var onTransfer: (([String], String, Bool) -> Void)?
+    /// Cesty na serveri v schránke a pri ťahaní (lokálne súbory idú ako bežné adresy súborov).
+    static let pathsType = NSPasteboard.PasteboardType("local.rsyncfinder.paths")
     /// Načítanie priečinka trvalo podozrivo dlho (typicky čakalo na systémový dialóg s povolením).
     var onSlowLoad: (() -> Void)?
 
@@ -189,6 +201,11 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         table.sortDescriptors = [nameCol.sortDescriptorPrototype!]
         table.onFocus = { [weak self] in self?.onFocus?() }
         table.onKey = { [weak self] event in self?.handleKey(event) ?? false }
+        table.onCopy = { [weak self] in self?.copySelection() }
+        table.onPaste = { [weak self] move in self?.pasteHere(move: move) }
+        table.registerForDraggedTypes([.fileURL, Self.pathsType])
+        table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
+        table.setDraggingSourceOperationMask(.copy, forLocal: false)
 
         NotificationCenter.default.addObserver(self, selector: #selector(volumeEjecting(_:)),
                                                name: FilePane.volumeEjecting, object: nil)
@@ -823,6 +840,97 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     func tableView(_ tableView: NSTableView, typeSelectStringFor tableColumn: NSTableColumn?, row: Int) -> String? {
         row < entries.count ? entries[row].name : nil
+    }
+
+    // MARK: - Schránka a ťahanie myšou
+
+    private static func paths(from pasteboard: NSPasteboard) -> [String] {
+        let remote = (pasteboard.pasteboardItems ?? [])
+            .compactMap { $0.string(forType: pathsType) }
+            .flatMap { $0.split(separator: "\n").map(String.init) }
+        if !remote.isEmpty { return remote }
+        let urls = pasteboard.readObjects(forClasses: [NSURL.self],
+                                          options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        return urls.map { $0.path }
+    }
+
+    private static func parent(of path: String) -> String? {
+        if RsyncCommand.isRemote(path) { return RemoteLocation(path)?.parent }
+        return (path as NSString).deletingLastPathComponent
+    }
+
+    private func copySelection() {
+        let items = selectedEntries
+        guard !items.isEmpty else {
+            NSSound.beep()
+            return
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        if isRemote {
+            pasteboard.setString(items.map { $0.path }.joined(separator: "\n"), forType: Self.pathsType)
+        } else {
+            pasteboard.writeObjects(items.map { $0.url as NSURL })
+        }
+        flashFooter(L("V schránke: \(items.count) – ⌘V vloží kópiu, ⌥⌘V presunie"))
+    }
+
+    private func pasteHere(move: Bool) {
+        guard !isRemote || RemoteLocation(path) != nil else { return }
+        let sources = Self.paths(from: .general)
+        guard !sources.isEmpty else {
+            flashFooter(L("V schránke nie sú žiadne súbory"))
+            return
+        }
+        onTransfer?(sources, path, move)
+    }
+
+    func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
+        guard row < entries.count, !entries[row].isParent else { return nil }
+        if isRemote {
+            let item = NSPasteboardItem()
+            item.setString(entries[row].path, forType: Self.pathsType)
+            return item
+        }
+        return entries[row].url as NSURL
+    }
+
+    /// Cieľ pustenia: priečinok pod kurzorom, inak priečinok otvorený v paneli.
+    private func dropDestination(_ sources: [String], row: Int, operation: NSTableView.DropOperation) -> String {
+        if operation == .on, row >= 0, row < entries.count, entries[row].isDirectory,
+           !sources.contains(entries[row].path) {
+            return entries[row].path
+        }
+        return path
+    }
+
+    func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
+                   proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
+        guard !path.isEmpty, !isRemote || RemoteLocation(path) != nil else { return [] }
+        let sources = Self.paths(from: info.draggingPasteboard)
+        guard !sources.isEmpty else { return [] }
+        let destination = dropDestination(sources, row: row, operation: dropOperation)
+        if destination == path { tableView.setDropRow(-1, dropOperation: .on) }
+        // Pustenie tam, kde položky už sú, nič neznamená.
+        if sources.allSatisfy({ Self.parent(of: $0) == destination }) { return [] }
+        // Bežne kópia; s ⌘ systém ponúkne len presun.
+        let mask = info.draggingSourceOperationMask
+        return mask.contains(.copy) ? .copy : (mask.contains(.move) ? .move : [])
+    }
+
+    func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
+                   dropOperation: NSTableView.DropOperation) -> Bool {
+        let sources = Self.paths(from: info.draggingPasteboard)
+        guard !sources.isEmpty else { return false }
+        let destination = dropDestination(sources, row: row, operation: dropOperation)
+        let mask = info.draggingSourceOperationMask
+        let move = !mask.contains(.copy) && mask.contains(.move)
+        // Až po skončení ťahania – prenos môže ukázať potvrdzovacie okno.
+        DispatchQueue.main.async { [weak self] in
+            self?.focus()
+            self?.onTransfer?(sources, destination, move)
+        }
+        return true
     }
 
     // MARK: - Pole s cestou
