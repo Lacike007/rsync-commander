@@ -39,7 +39,7 @@ enum FolderCompare {
         if let host = [source, target].compactMap({ RemoteLocation($0)?.host }).first {
             args += ["-e", SSH.remoteShell(for: host)] + RsyncCommand.protectionArguments(tool: tool)
         }
-        return args + [contentsArgument(source), contentsArgument(target)]
+        return args + ["--", contentsArgument(source), contentsArgument(target)]
     }
 
     /// Z výpisu --itemize-changes vyberie súbory, ktoré by sa preniesli: (cesta, je nový).

@@ -4,6 +4,7 @@ import SwiftUI
 /// Príkazy z hlavného menu, ktoré sa týkajú okna s panelmi.
 enum WindowCommand: Int {
     case filter, folderSizes, compare, saveJob, manageJobs
+    case back, forward, newTab, nextTab, previousTab
 }
 
 /// Dvojpanelové okno: aktívny panel je zdroj, druhý panel je cieľ.
@@ -216,8 +217,16 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
         let defaults = UserDefaults.standard
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        left.navigate(to: validPath(defaults.string(forKey: "leftPath")) ?? home)
-        right.navigate(to: validPath(defaults.string(forKey: "rightPath")) ?? home)
+        for (pane, key) in [(left, "left"), (right, "right")] {
+            // Karty so servermi pri štarte neobnovujeme, rovnako ako uložený server v paneli.
+            let saved = (defaults.stringArray(forKey: key + "Tabs") ?? []).filter { RsyncCommand.isDirectory($0) }
+            let current = validPath(defaults.string(forKey: key + "Path")) ?? home
+            if saved.count > 1 {
+                pane.restoreTabs(saved, index: saved.firstIndex(of: current) ?? 0)
+            } else {
+                pane.navigate(to: current)
+            }
+        }
         setActive(left: true)
 
         window.center()
@@ -284,6 +293,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private func savePaths() {
         UserDefaults.standard.set(left.path, forKey: "leftPath")
         UserDefaults.standard.set(right.path, forKey: "rightPath")
+        UserDefaults.standard.set(left.tabState.paths, forKey: "leftTabs")
+        UserDefaults.standard.set(right.tabState.paths, forKey: "rightTabs")
     }
 
     func jobChanged(_ job: RsyncJob) {
@@ -354,11 +365,21 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     // MARK: - Akcie
 
+    /// ⌘W: zavrie kartu aktívneho panela. Vráti false, ak má panel len jednu – vtedy sa zavrie okno.
+    func closeTab() -> Bool {
+        active.closeTab()
+    }
+
     func perform(_ command: WindowCommand) {
         switch command {
         case .filter: active.toggleFilter()
         case .folderSizes: active.computeFolderSizes()
         case .compare: compareFolders()
+        case .back: active.goBack()
+        case .forward: active.goForward()
+        case .newTab: active.newTab()
+        case .nextTab: active.cycleTab(by: 1)
+        case .previousTab: active.cycleTab(by: -1)
         case .saveJob: saveJobDialog()
         case .manageJobs: manageJobs()
         }
@@ -456,6 +477,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     /// Prenos položiek pustených myšou alebo vložených zo schránky.
     private func transfer(sources: [String], to destination: String, move: Bool) {
         guard !sources.isEmpty, !destination.isEmpty else { return }
+        guard sources.allSatisfy({ RsyncCommand.isSafeExternalPath($0) }) else {
+            warn(L("Tieto položky sa preniesť nedajú"), L("Schránka alebo ťahaný obsah neobsahuje platné cesty k súborom."))
+            return
+        }
         let remote = sources.filter { RsyncCommand.isRemote($0) }
         if !remote.isEmpty && (remote.count != sources.count
                                || Set(remote.map { RemoteLocation($0)?.host ?? $0 }).count > 1) {

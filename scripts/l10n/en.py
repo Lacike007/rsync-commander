@@ -411,4 +411,12 @@ EN = {
 "Spustiť": "Run",
 "%@ položiek z %@": "%@ items from %@",
 "Premenovať úlohu": "Rename Job",
+"Predošlý priečinok": "Previous Folder",
+"Nasledujúci priečinok": "Next Folder",
+"Nová karta": "New Tab",
+"Ďalšia karta": "Next Tab",
+"Predošlá karta": "Previous Tab",
+"Zavrieť kartu alebo okno": "Close Tab or Window",
+"Tieto položky sa preniesť nedajú": "These items cannot be transferred",
+"Schránka alebo ťahaný obsah neobsahuje platné cesty k súborom.": "The clipboard or dragged content does not contain valid file paths.",
 }

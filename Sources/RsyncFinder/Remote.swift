@@ -195,7 +195,7 @@ enum RemoteLister {
             p.executableURL = URL(fileURLWithPath: tool.path)
             var args = ["--list-only"]
             if let host { args += ["-e", SSH.remoteShell(for: host)] + RsyncCommand.protectionArguments(tool: tool) }
-            p.arguments = args + [argument]
+            p.arguments = args + ["--", argument]
             var env = SSH.environment(host: host)
             env["LC_ALL"] = "C"
             p.environment = env

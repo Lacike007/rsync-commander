@@ -621,6 +621,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         return entry
     }
 
+    /// ⌘W zavrie kartu panela; ak má panel len jednu kartu alebo je vpredu iné okno, zavrie okno.
+    @objc private func closeTabOrWindow() {
+        if let commander, commander.window.isKeyWindow, commander.window.attachedSheet == nil, commander.closeTab() {
+            return
+        }
+        NSApp.keyWindow?.performClose(nil)
+    }
+
     @objc private func windowCommand(_ sender: NSMenuItem) {
         guard let command = WindowCommand(rawValue: sender.tag) else { return }
         commander?.perform(command)
@@ -658,8 +666,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         pasteMove.keyEquivalentModifierMask = [.command, .option]
         edit.addItem(pasteMove)
         edit.addItem(NSMenuItem(title: L("Vybrať všetko"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
-        edit.addItem(.separator())
-        edit.addItem(NSMenuItem(title: L("Zavrieť okno"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         editItem.submenu = edit
         main.addItem(editItem)
 
@@ -667,6 +673,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let paneMenu = NSMenu(title: L("Panel"))
         paneMenu.addItem(command(L("Filtrovať názvy"), .filter, "f"))
         paneMenu.addItem(command(L("Spočítať veľkosť priečinkov"), .folderSizes, "i", [.command, .option]))
+        paneMenu.addItem(.separator())
+        paneMenu.addItem(command(L("Predošlý priečinok"), .back, "["))
+        paneMenu.addItem(command(L("Nasledujúci priečinok"), .forward, "]"))
+        paneMenu.addItem(.separator())
+        paneMenu.addItem(command(L("Nová karta"), .newTab, "t"))
+        paneMenu.addItem(command(L("Ďalšia karta"), .nextTab, "\t", [.control]))
+        paneMenu.addItem(command(L("Predošlá karta"), .previousTab, "\t", [.control, .shift]))
+        let close = NSMenuItem(title: L("Zavrieť kartu alebo okno"), action: #selector(closeTabOrWindow), keyEquivalent: "w")
+        close.target = self
+        paneMenu.addItem(close)
         paneItem.submenu = paneMenu
 
         let toolsItem = NSMenuItem()

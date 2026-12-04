@@ -78,6 +78,19 @@ enum RsyncCommand {
         return path[path.index(after: colon)...].hasPrefix(":")
     }
 
+    /// Cesta, ktorá prišla zvonku (schránka, ťahanie myšou), sa smie použiť len vtedy, keď je to
+    /// absolútna lokálna cesta alebo `user@server:cesta` s bežným názvom servera. Inak by si ju
+    /// rsync či ssh mohli vyložiť ako prepínač.
+    static func isSafeExternalPath(_ path: String) -> Bool {
+        guard !path.isEmpty, !path.contains("\n"), !path.contains("\0") else { return false }
+        if !isRemote(path) { return path.hasPrefix("/") }
+        guard let remote = RemoteLocation(path) else { return false }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-@"))
+        return !remote.host.isEmpty && !remote.host.hasPrefix("-") && !remote.host.hasPrefix("@")
+            && !remote.host.contains("@-")
+            && remote.host.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
     static func normalizedDestination(_ raw: String) -> String {
         var dest = raw.trimmingCharacters(in: .whitespaces)
         if let remote = RemoteLocation(dest) {
@@ -142,6 +155,8 @@ enum RsyncCommand {
             args += protectionArguments(tool: tool)
         }
         args += splitArguments(options.extraArgs)
+        // Za "--" už rsync nič neberie ako prepínač, ani cestu začínajúcu pomlčkou.
+        args.append("--")
         args += sourceArguments(options)
         args.append(normalizedDestination(options.destination))
         return args

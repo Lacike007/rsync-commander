@@ -63,6 +63,20 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     private var folderSizes: [String: Int64] = [:]
     private var sizing: Set<String> = []
     private var sizeRun = SizeRun()
+
+    /// Karta panela: otvorený priečinok a jeho história späť/vpred.
+    private struct Tab {
+        var path: String
+        var back: [String] = []
+        var forward: [String] = []
+    }
+    private var tabs = [Tab(path: "")]
+    private var tabIndex = 0
+    private let tabBar = NSSegmentedControl()
+    private var tabHeight: NSLayoutConstraint!
+    private var tabGap: NSLayoutConstraint!
+    /// Pohyb v histórii alebo prepnutie karty – do histórie sa nezapisuje.
+    private var historyMove = false
     var showHidden = false { didSet { if showHidden != oldValue { reload() } } }
 
     var onFocus: (() -> Void)?
@@ -227,7 +241,15 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         footer.lineBreakMode = .byTruncatingTail
         footer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        for view in [top, filterField, scroll, footer] as [NSView] {
+        tabBar.trackingMode = .selectOne
+        tabBar.segmentDistribution = .fillEqually
+        tabBar.controlSize = .small
+        tabBar.target = self
+        tabBar.action = #selector(tabChosen)
+        tabBar.isHidden = true
+        tabBar.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        for view in [top, tabBar, filterField, scroll, footer] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -235,6 +257,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             top.topAnchor.constraint(equalTo: topAnchor),
             top.leadingAnchor.constraint(equalTo: leadingAnchor),
             top.trailingAnchor.constraint(equalTo: trailingAnchor),
+            tabBar.leadingAnchor.constraint(equalTo: leadingAnchor),
+            tabBar.trailingAnchor.constraint(equalTo: trailingAnchor),
             filterField.leadingAnchor.constraint(equalTo: leadingAnchor),
             filterField.trailingAnchor.constraint(equalTo: trailingAnchor),
             scroll.topAnchor.constraint(equalTo: filterField.bottomAnchor, constant: 6),
@@ -246,9 +270,11 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             footer.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
         // Skrytý riadok s filtrom nezaberá miesto: výška 0 a žiadna medzera nad ním.
-        filterGap = filterField.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 0)
+        tabGap = tabBar.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 0)
+        tabHeight = tabBar.heightAnchor.constraint(equalToConstant: 0)
+        filterGap = filterField.topAnchor.constraint(equalTo: tabBar.bottomAnchor, constant: 0)
         filterHeight = filterField.heightAnchor.constraint(equalToConstant: 0)
-        NSLayoutConstraint.activate([filterGap, filterHeight])
+        NSLayoutConstraint.activate([tabGap, tabHeight, filterGap, filterHeight])
         setActive(false)
     }
 
@@ -283,6 +309,13 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         }
         pathField.stringValue = path
         pendingSelection = names
+        if path != previous, !previous.isEmpty, !historyMove {
+            tabs[tabIndex].back.append(previous)
+            if tabs[tabIndex].back.count > 50 { tabs[tabIndex].back.removeFirst() }
+            tabs[tabIndex].forward = []
+        }
+        tabs[tabIndex].path = path
+        refreshTabBar()
         if path != previous {
             folderSizes = [:]
             sizing = []
@@ -303,6 +336,109 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         }
         updateFooter()
         onPathChange?()
+    }
+
+    // MARK: - História a karty
+
+    private func move(to target: String) {
+        let leaving = isRemote ? RemoteLocation(path)?.lastComponent : (path as NSString).lastPathComponent
+        historyMove = true
+        navigate(to: target, select: leaving.map { [$0] } ?? [])
+        historyMove = false
+    }
+
+    /// ⌘[ – predošlý priečinok v tejto karte.
+    func goBack() {
+        guard let target = tabs[tabIndex].back.popLast() else {
+            NSSound.beep()
+            return
+        }
+        tabs[tabIndex].forward.append(path)
+        move(to: target)
+    }
+
+    /// ⌘] – späť dopredu po ⌘[.
+    func goForward() {
+        guard let target = tabs[tabIndex].forward.popLast() else {
+            NSSound.beep()
+            return
+        }
+        tabs[tabIndex].back.append(path)
+        move(to: target)
+    }
+
+    /// Cesty všetkých kariet a poradie aktívnej – na uloženie medzi spusteniami.
+    var tabState: (paths: [String], index: Int) { (tabs.map { $0.path }, tabIndex) }
+
+    /// Obnoví karty po spustení. Aktívna karta sa hneď načíta.
+    func restoreTabs(_ paths: [String], index: Int) {
+        guard !paths.isEmpty else { return }
+        tabs = paths.map { Tab(path: $0) }
+        tabIndex = min(max(0, index), paths.count - 1)
+        historyMove = true
+        navigate(to: paths[tabIndex])
+        historyMove = false
+    }
+
+    /// ⌘T – nová karta s tým istým priečinkom.
+    func newTab() {
+        tabs.insert(Tab(path: path), at: tabIndex + 1)
+        tabIndex += 1
+        refreshTabBar()
+        onPathChange?()
+    }
+
+    /// ⌘W – zavrie kartu. Vráti false, ak je v paneli jediná.
+    func closeTab() -> Bool {
+        guard tabs.count > 1 else { return false }
+        tabs.remove(at: tabIndex)
+        selectTab(min(tabIndex, tabs.count - 1))
+        return true
+    }
+
+    func cycleTab(by offset: Int) {
+        guard tabs.count > 1 else { return }
+        selectTab((tabIndex + offset + tabs.count) % tabs.count)
+    }
+
+    private func selectTab(_ index: Int) {
+        guard tabs.indices.contains(index) else { return }
+        tabIndex = index
+        historyMove = true
+        navigate(to: tabs[index].path)
+        historyMove = false
+        focus()
+    }
+
+    @objc private func tabChosen() {
+        let index = tabBar.selectedSegment
+        if index != tabIndex { selectTab(index) } else { focus() }
+    }
+
+    private static func tabTitle(_ path: String) -> String {
+        var title: String
+        if let remote = RemoteLocation(path) {
+            title = remote.path.isEmpty || remote.path == "/" ? remote.host : remote.lastComponent
+        } else {
+            title = path == "/" ? "/" : (path as NSString).lastPathComponent
+        }
+        if title.count > 24 { title = String(title.prefix(23)) + "…" }
+        return title
+    }
+
+    /// Lišta s kartami je vidno, len keď je kariet viac.
+    private func refreshTabBar() {
+        let show = tabs.count > 1
+        tabBar.isHidden = !show
+        tabHeight.isActive = !show
+        tabGap.constant = show ? 6 : 0
+        guard show else { return }
+        tabBar.segmentCount = tabs.count
+        for (i, tab) in tabs.enumerated() {
+            tabBar.setLabel(Self.tabTitle(tab.path), forSegment: i)
+            tabBar.setToolTip(tab.path, forSegment: i)
+        }
+        tabBar.selectedSegment = tabIndex
     }
 
     /// Znovu načíta obsah a zachová označenie.
@@ -848,7 +984,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         let remote = (pasteboard.pasteboardItems ?? [])
             .compactMap { $0.string(forType: pathsType) }
             .flatMap { $0.split(separator: "\n").map(String.init) }
-        if !remote.isEmpty { return remote }
+        // Vlastný typ môže do schránky zapísať aj iná aplikácia – berieme len riadne adresy serverov.
+        if !remote.isEmpty { return remote.allSatisfy { RsyncCommand.isSafeExternalPath($0) } ? remote : [] }
         let urls = pasteboard.readObjects(forClasses: [NSURL.self],
                                           options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         return urls.map { $0.path }
