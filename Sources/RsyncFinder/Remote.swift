@@ -8,7 +8,8 @@ struct RemoteLocation {
     let path: String
 
     init?(_ full: String) {
-        guard RsyncCommand.isRemote(full), !full.hasPrefix("rsync://"), !full.contains("::"),
+        // Démonové adresy (rsync://, server::modul) nejdú cez ssh; "::" neskôr v ceste je bežný názov.
+        guard RsyncCommand.isRemote(full), !RsyncCommand.isDaemon(full),
               let colon = full.firstIndex(of: ":") else { return nil }
         host = String(full[..<colon])
         var rest = String(full[full.index(after: colon)...])

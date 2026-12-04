@@ -19,6 +19,42 @@ if CommandLine.arguments.contains("--import-filezilla") {
     exit(0)
 }
 
+// Test rozpoznania vzdialených ciest a ochrany pre starý rsync: --path-selftest
+if CommandLine.arguments.contains("--path-selftest") {
+    let legacy = RsyncTool(path: "/usr/bin/rsync", version: "openrsync", isModern: false)
+    let modern = RsyncTool(path: "/opt/homebrew/bin/rsync", version: "3.5.2", isModern: true)
+    // (cesta, je vzdialená, je démon, starý rsync ju má odmietnuť)
+    let cases: [(String, Bool, Bool, Bool)] = [
+        ("/Users/a/b", false, false, false),
+        ("/Users/a/x::y; touch z", false, false, false),
+        ("./a:b", false, false, false),
+        ("dir/a:b", false, false, false),
+        ("host:/var/www", true, false, false),
+        ("user@host:", true, false, false),
+        ("host:/var/my file", true, false, true),
+        ("host:/var/a;touch x", true, false, true),
+        ("host:/var/$(id)", true, false, true),
+        ("host:/var/a::b;touch x", true, false, true),
+        ("host:/var/a::b", true, false, true),
+        ("host::module/dir", true, true, false),
+        ("host::module/a;b", true, true, true),
+        ("rsync://host/module/dir", true, true, false),
+    ]
+    var failed = 0
+    for (path, remote, daemon, refuse) in cases {
+        let gotRemote = RsyncCommand.isRemote(path)
+        let gotDaemon = RsyncCommand.isDaemon(path)
+        let gotRefuse = RsyncCommand.unsafeRemotePath(in: [path], tool: legacy) != nil
+        let parsed = RemoteLocation(path) != nil
+        let ok = gotRemote == remote && gotDaemon == daemon && gotRefuse == refuse && parsed == (remote && !daemon)
+            && RsyncCommand.unsafeRemotePath(in: [path], tool: modern) == nil
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", path, "remote=\(gotRemote) daemon=\(gotDaemon) refuse=\(gotRefuse) parsed=\(parsed)")
+    }
+    print(failed == 0 ? "all passed" : "\(failed) failed")
+    exit(failed == 0 ? 0 : 1)
+}
+
 // Kontrola, že Kľúčenka funguje: uloží, prečíta a zmaže skúšobnú položku.
 if CommandLine.arguments.contains("--keychain-selftest") {
     let account = "selftest-\(UUID().uuidString)"

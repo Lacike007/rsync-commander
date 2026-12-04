@@ -62,11 +62,20 @@ struct RsyncTool {
 }
 
 enum RsyncCommand {
+    /// Rovnaké pravidlo ako v rsyncu: vzdialená je cesta, ktorá má dvojbodku skôr než prvú lomku
+    /// (alebo začína na rsync://). Všetko ostatné je lokálny súbor, aj keby obsahovalo "::".
     static func isRemote(_ path: String) -> Bool {
-        if path.hasPrefix("rsync://") || path.contains("::") { return true }
+        if path.hasPrefix("rsync://") { return true }
         if path.hasPrefix("/") || path.hasPrefix("~") || path.hasPrefix(".") { return false }
         guard let colon = path.firstIndex(of: ":") else { return false }
         return !path[..<colon].contains("/")
+    }
+
+    /// Rsync démon (rsync:// alebo server::modul) – dvojitá dvojbodka musí nasledovať hneď za serverom.
+    static func isDaemon(_ path: String) -> Bool {
+        if path.hasPrefix("rsync://") { return true }
+        guard isRemote(path), let colon = path.firstIndex(of: ":") else { return false }
+        return path[path.index(after: colon)...].hasPrefix(":")
     }
 
     static func normalizedDestination(_ raw: String) -> String {
@@ -146,10 +155,12 @@ enum RsyncCommand {
     /// vykonať ako príkaz. Vráti prvú takú cestu; s moderným rsyncom vždy nil.
     static func unsafeRemotePath(in paths: [String], tool: RsyncTool) -> String? {
         guard !tool.isModern else { return nil }
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-/@+,%=~:"))
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-/@+,%=~"))
         return paths.first { path in
-            guard let remote = RemoteLocation(path) else { return false }
-            return !remote.path.unicodeScalars.allSatisfy { allowed.contains($0) }
+            guard isRemote(path) else { return false }
+            // Pri pochybnosti odmietame: čo sa nedá rozobrať ako server:cesta, kontrolujeme celé.
+            let checked = RemoteLocation(path)?.path ?? path.replacingOccurrences(of: ":", with: "")
+            return !checked.unicodeScalars.allSatisfy { allowed.contains($0) }
         }
     }
 
