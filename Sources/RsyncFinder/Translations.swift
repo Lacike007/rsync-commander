@@ -246,14 +246,6 @@ enum Translations {
             "Volumes",
         "Naposledy použité ciele":
             "Recent destinations",
-        "Odobrať tento priečinok z obľúbených":
-            "Remove This Folder from Favorites",
-        "Pridať tento priečinok medzi obľúbené":
-            "Add This Folder to Favorites",
-        "Odstrániť z obľúbených":
-            "Remove from Favorites",
-        "Obnoviť predvolené obľúbené":
-            "Restore Default Favorites",
         "Overiť":
             "Verify",
         "Skopíruje vybrané položky do cieľa. V cieli sa nič nemaže, existujúce zhodné súbory sa preskočia.":
@@ -416,5 +408,17 @@ enum Translations {
             "Remove from Favorites",
         "Zmazať":
             "Delete",
+        "✓ „%@“ už je medzi obľúbenými":
+            "✓ “%@” is already in Favorites",
+        "Odobrať „%@“ z obľúbených":
+            "Remove “%@” from Favorites",
+        "Pridať „%@“ do obľúbených":
+            "Add “%@” to Favorites",
+        "Upraviť obľúbené":
+            "Edit Favorites",
+        "Odobrať „%@“":
+            "Remove “%@”",
+        "Obnoviť predvolené":
+            "Restore Defaults",
     ]
 }

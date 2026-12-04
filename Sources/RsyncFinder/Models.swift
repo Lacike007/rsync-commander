@@ -127,6 +127,12 @@ enum Preferences {
         UserDefaults.standard.removeObject(forKey: favoritesKey)
     }
 
+    /// Krátky názov priečinka do viet typu „Pridať „X“ do obľúbených“.
+    static func shortName(_ path: String) -> String {
+        let title = favoriteTitle(path)
+        return title.components(separatedBy: "  —  ").first ?? title
+    }
+
     static func favoriteTitle(_ path: String) -> String {
         let home = FileManager.default.homeDirectoryForCurrentUser
         switch path {

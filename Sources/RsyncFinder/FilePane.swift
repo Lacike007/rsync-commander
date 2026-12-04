@@ -526,30 +526,31 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
             }
         }
 
+        // Spodná časť sa týka priečinka, ktorý je v paneli otvorený – vždy ho menujeme.
         menu.addItem(.separator())
-        let toggle = NSMenuItem(title: isFavorite ? L("Odobrať tento priečinok z obľúbených") : L("Pridať tento priečinok medzi obľúbené"),
+        let current = Preferences.shortName(path)
+        if isFavorite {
+            header(L("✓ „\(current)“ už je medzi obľúbenými"))
+        }
+        let toggle = NSMenuItem(title: isFavorite ? L("Odobrať „\(current)“ z obľúbených") : L("Pridať „\(current)“ do obľúbených"),
                                 action: #selector(toggleFavorite), keyEquivalent: "")
         toggle.target = self
         toggle.isEnabled = !path.isEmpty
         menu.addItem(toggle)
 
-        let remove = NSMenuItem(title: L("Odstrániť z obľúbených"), action: nil, keyEquivalent: "")
-        if favorites.isEmpty {
-            remove.isEnabled = false
-        } else {
-            let sub = NSMenu()
-            sub.autoenablesItems = false
-            for favorite in favorites {
-                sub.addItem(place(Preferences.favoriteTitle(favorite), favorite, #selector(removeFavorite(_:))))
-            }
-            remove.submenu = sub
+        let edit = NSMenuItem(title: L("Upraviť obľúbené"), action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        sub.autoenablesItems = false
+        for favorite in favorites {
+            sub.addItem(place(L("Odobrať „\(Preferences.shortName(favorite))“"), favorite, #selector(removeFavorite(_:))))
         }
-        menu.addItem(remove)
-
-        let reset = NSMenuItem(title: L("Obnoviť predvolené obľúbené"), action: #selector(resetFavorites), keyEquivalent: "")
+        if !favorites.isEmpty { sub.addItem(.separator()) }
+        let reset = NSMenuItem(title: L("Obnoviť predvolené"), action: #selector(resetFavorites), keyEquivalent: "")
         reset.target = self
         reset.isEnabled = favorites != Preferences.defaultFavorites
-        menu.addItem(reset)
+        sub.addItem(reset)
+        edit.submenu = sub
+        menu.addItem(edit)
     }
 
     private var isFavorite: Bool { Preferences.favorites.contains(path) }
@@ -619,8 +620,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
 
         if clicked < 0 {
             // Klik do prázdneho miesta sa týka priečinka, ktorý je v paneli otvorený.
-            if isFavorite { entry(L("✓ Už je medzi obľúbenými"), nil) }
-            entry(isFavorite ? L("Odobrať tento priečinok z obľúbených") : L("Pridať tento priečinok medzi obľúbené"),
+            let current = Preferences.shortName(path)
+            if isFavorite { entry(L("✓ „\(current)“ už je medzi obľúbenými"), nil) }
+            entry(isFavorite ? L("Odobrať „\(current)“ z obľúbených") : L("Pridať „\(current)“ do obľúbených"),
                   #selector(toggleFavorite))
             menu.addItem(.separator())
             entry(L("Nový priečinok"), #selector(contextNewFolder))
