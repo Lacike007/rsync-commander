@@ -30,8 +30,7 @@ final class PaneTableView: NSTableView {
 }
 
 /// Jeden panel so zoznamom súborov – polovica dvojpanelového okna.
-final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
-    static let favoritesChanged = Notification.Name("RsyncFinderFavoritesChanged")
+final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
 
     private(set) var path = ""
     private(set) var entries: [FileEntry] = []
@@ -49,8 +48,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     private let footer = NSTextField(labelWithString: "")
     private let scroll = NSScrollView()
     private let places = NSButton()
-    private let star = NSButton()
     private var loadError: String?
+    private var flashToken = 0
 
     private static let sizeFormatter: ByteCountFormatter = {
         let f = ByteCountFormatter()
@@ -91,12 +90,6 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         places.action = #selector(showPlaces)
         places.toolTip = L("Obľúbené priečinky a disky")
 
-        star.bezelStyle = .rounded
-        star.target = self
-        star.action = #selector(toggleFavorite)
-        NotificationCenter.default.addObserver(self, selector: #selector(updateStar),
-                                               name: FilePane.favoritesChanged, object: nil)
-        updateStar()
 
         pathField.delegate = self
         pathField.placeholderString = L("/cesta alebo user@server:/cesta")
@@ -109,7 +102,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         choose.bezelStyle = .rounded
         choose.toolTip = L("Vybrať priečinok…")
 
-        let top = NSStackView(views: [up, places, pathField, star, choose])
+        let top = NSStackView(views: [up, places, pathField, choose])
         top.orientation = .horizontal
         top.spacing = 6
 
@@ -140,6 +133,11 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         table.sortDescriptors = [nameCol.sortDescriptorPrototype!]
         table.onFocus = { [weak self] in self?.onFocus?() }
         table.onKey = { [weak self] event in self?.handleKey(event) ?? false }
+
+        let context = NSMenu()
+        context.delegate = self
+        context.autoenablesItems = false
+        table.menu = context
 
         scroll.documentView = table
         scroll.hasVerticalScroller = true
@@ -206,7 +204,6 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         select(names: names)
         if names.isEmpty { table.scrollRowToVisible(0) }
         updateFooter()
-        updateStar()
         onPathChange?()
     }
 
@@ -557,33 +554,124 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
 
     private var isFavorite: Bool { Preferences.favorites.contains(path) }
 
-    /// Hviezdička pri ceste: pridá alebo odoberie aktuálny priečinok z obľúbených.
+    /// Pridá alebo odoberie aktuálny priečinok z obľúbených.
     @objc private func toggleFavorite() {
         guard !path.isEmpty else { return }
         if isFavorite {
-            Preferences.favorites.removeAll { $0 == path }
+            removeFromFavorites([path])
         } else {
-            Preferences.favorites.append(path)
+            addToFavorites([path])
         }
-        NotificationCenter.default.post(name: FilePane.favoritesChanged, object: nil)
     }
+
+    private func addToFavorites(_ paths: [String]) {
+        var favorites = Preferences.favorites
+        let new = paths.filter { !favorites.contains($0) }
+        guard !new.isEmpty else {
+            flashFooter(L("✓ Už je medzi obľúbenými"))
+            return
+        }
+        favorites += new
+        Preferences.favorites = favorites
+        flashFooter(L("Pridané do obľúbených: \(new.map { Preferences.favoriteTitle($0) }.joined(separator: ", "))"))
+    }
+
+    private func removeFromFavorites(_ paths: [String]) {
+        Preferences.favorites.removeAll { paths.contains($0) }
+        flashFooter(L("Odobrané z obľúbených: \(paths.map { Preferences.favoriteTitle($0) }.joined(separator: ", "))"))
+    }
+
+    /// Krátka správa v riadku pod panelom, potom sa vráti bežný súhrn.
+    private func flashFooter(_ text: String) {
+        footer.stringValue = text
+        footer.textColor = .labelColor
+        flashToken += 1
+        let token = flashToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
+            guard let self, self.flashToken == token else { return }
+            self.footer.textColor = .secondaryLabelColor
+            self.updateFooter()
+        }
+    }
+
+    // MARK: - Kontextové menu (pravý klik)
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard !isRemote else { return }
+
+        // Ako vo Finderi: pravý klik mimo označenia označí položku pod kurzorom.
+        let clicked = table.clickedRow
+        if clicked >= 0, !table.selectedRowIndexes.contains(clicked) {
+            table.selectRowIndexes([clicked], byExtendingSelection: false)
+        } else if clicked < 0 {
+            table.deselectAll(nil)
+        }
+        focus()
+
+        func entry(_ title: String, _ action: Selector?, enabled: Bool = true, object: Any? = nil) {
+            let item = NSMenuItem(title: title, action: enabled ? action : nil, keyEquivalent: "")
+            item.target = self
+            item.isEnabled = enabled && action != nil
+            item.representedObject = object
+            menu.addItem(item)
+        }
+
+        if clicked < 0 {
+            // Klik do prázdneho miesta sa týka priečinka, ktorý je v paneli otvorený.
+            if isFavorite { entry(L("✓ Už je medzi obľúbenými"), nil) }
+            entry(isFavorite ? L("Odobrať tento priečinok z obľúbených") : L("Pridať tento priečinok medzi obľúbené"),
+                  #selector(toggleFavorite))
+            menu.addItem(.separator())
+            entry(L("Nový priečinok"), #selector(contextNewFolder))
+            return
+        }
+
+        let rows = table.selectedRowIndexes.filter { $0 < entries.count }
+        let folders = rows.filter { entries[$0].isDirectory }.map { entries[$0].url.path }
+        let favorites = Preferences.favorites
+        let new = folders.filter { !favorites.contains($0) }
+        let existing = folders.filter { favorites.contains($0) }
+
+        if folders.isEmpty {
+            entry(L("Do obľúbených sa dajú pridať len priečinky"), nil)
+        } else {
+            if new.isEmpty { entry(L("✓ Už je medzi obľúbenými"), nil) }
+            if !new.isEmpty {
+                entry(new.count > 1 ? L("Pridať do obľúbených (\(new.count))") : L("Pridať do obľúbených"),
+                      #selector(contextAddFavorites(_:)), object: new)
+            }
+            if !existing.isEmpty {
+                entry(existing.count > 1 ? L("Odobrať z obľúbených (\(existing.count))") : L("Odobrať z obľúbených"),
+                      #selector(contextRemoveFavorites(_:)), object: existing)
+            }
+        }
+        menu.addItem(.separator())
+        entry(L("Premenovať"), #selector(contextRename), enabled: rows.count == 1)
+        entry(L("Zmazať"), #selector(contextDelete))
+        menu.addItem(.separator())
+        entry(L("Nový priečinok"), #selector(contextNewFolder))
+    }
+
+    @objc private func contextAddFavorites(_ sender: NSMenuItem) {
+        if let paths = sender.representedObject as? [String] { addToFavorites(paths) }
+    }
+
+    @objc private func contextRemoveFavorites(_ sender: NSMenuItem) {
+        if let paths = sender.representedObject as? [String] { removeFromFavorites(paths) }
+    }
+
+    @objc private func contextRename() { onCommand?(.rename) }
+    @objc private func contextDelete() { onCommand?(.delete) }
+    @objc private func contextNewFolder() { onCommand?(.newFolder) }
 
     @objc private func removeFavorite(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? String else { return }
-        Preferences.favorites.removeAll { $0 == target }
-        NotificationCenter.default.post(name: FilePane.favoritesChanged, object: nil)
+        removeFromFavorites([target])
     }
 
     @objc private func resetFavorites() {
         Preferences.resetFavorites()
-        NotificationCenter.default.post(name: FilePane.favoritesChanged, object: nil)
-    }
-
-    @objc private func updateStar() {
-        let on = isFavorite
-        star.image = NSImage(systemSymbolName: on ? "star.fill" : "star", accessibilityDescription: nil)
-        star.contentTintColor = on ? .systemYellow : nil
-        star.toolTip = on ? L("Odobrať tento priečinok z obľúbených") : L("Pridať tento priečinok medzi obľúbené")
     }
 
     @objc private func placeChosen(_ sender: NSMenuItem) {

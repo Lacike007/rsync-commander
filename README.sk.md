@@ -108,10 +108,11 @@ obsahu druhého. S označením len s označenými položkami.
 | `⌘R` | obnoviť |
 | písanie | skok na názov |
 
-**Obľúbené:** hviezdička vedľa cesty pridá aktuálny priečinok medzi obľúbené (alebo ho z nich
-odoberie). Tlačidlo s priečinkom vľavo od cesty otvára zoznam obľúbených, pripojených diskov
-a naposledy použitých cieľov; dajú sa tam aj odstrániť jednotlivé položky a obnoviť
-predvolený zoznam.
+**Obľúbené:** pravý klik na priečinok → *Pridať do obľúbených* alebo *Odobrať z obľúbených*;
+ak tam priečinok už je, menu to ukáže. Pravý klik do prázdneho miesta sa týka priečinka,
+ktorý je v paneli práve otvorený. Tlačidlo s priečinkom vľavo od cesty otvára zoznam
+obľúbených, pripojených diskov a naposledy použitých cieľov; dá sa tam aj obnoviť predvolený
+zoznam. V kontextovom menu je aj Premenovať, Zmazať a Nový priečinok.
 
 **Jazyk:** rozhranie je po slovensky a po anglicky. Predvolene sa riadi jazykom systému;
 prepnete ho v menu ikony v lište alebo v menu appky → *Jazyk / Language*.

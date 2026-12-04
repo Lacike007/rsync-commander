@@ -398,5 +398,23 @@ enum Translations {
             "Verification found %@ differences%@",
         "Priečinok nie je prázdny, ostáva v zdroji: %@\n":
             "Folder is not empty, left in the source: %@\n",
+        "✓ Už je medzi obľúbenými":
+            "✓ Already in Favorites",
+        "Pridané do obľúbených: %@":
+            "Added to Favorites: %@",
+        "Odobrané z obľúbených: %@":
+            "Removed from Favorites: %@",
+        "Do obľúbených sa dajú pridať len priečinky":
+            "Only folders can be added to Favorites",
+        "Pridať do obľúbených (%@)":
+            "Add to Favorites (%@)",
+        "Pridať do obľúbených":
+            "Add to Favorites",
+        "Odobrať z obľúbených (%@)":
+            "Remove from Favorites (%@)",
+        "Odobrať z obľúbených":
+            "Remove from Favorites",
+        "Zmazať":
+            "Delete",
     ]
 }

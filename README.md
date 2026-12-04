@@ -109,10 +109,11 @@ against the contents of the other one. With a selection, only on the selected it
 | `⌘R` | refresh |
 | typing | jump to a name |
 
-**Favorites:** the star next to the path adds the current folder to your favorites (or removes
-it). The folder button to the left of the path opens the list of favorites, mounted volumes
-and recent destinations; you can also remove individual favorites there and restore the
-default list.
+**Favorites:** right-click a folder → *Add to Favorites* or *Remove from Favorites*; if the
+folder is already there, the menu says so. Right-clicking empty space applies to the folder
+currently open in the pane. The folder button to the left of the path opens the list of
+favorites, mounted volumes and recent destinations; you can also restore the default list
+there. The context menu also has Rename, Delete and New Folder.
 
 **Language:** the interface is available in English and Slovak. It follows the system
 language by default; switch it in the menu bar icon's menu or in the app menu →
