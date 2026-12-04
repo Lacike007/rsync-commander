@@ -681,22 +681,29 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         if !volumes.isEmpty {
             menu.addItem(.separator())
             header(L("Disky"))
-            var ejectable: [(String, String)] = []
             for volume in volumes {
                 let values = try? volume.resourceValues(forKeys: Set(volumeKeys))
                 let name = values?.volumeName ?? volume.lastPathComponent
-                menu.addItem(place(name, volume.path, #selector(placeChosen(_:))))
                 // Vysunúť sa dá všetko okrem systémového a vstavaných diskov: externé, sieťové, obrazy diskov.
                 let external = values?.volumeIsEjectable == true || values?.volumeIsRemovable == true
                     || values?.volumeIsLocal == false || values?.volumeIsInternal == false
-                if volume.path != "/" && external { ejectable.append((name, volume.path)) }
-            }
-            for (name, volumePath) in ejectable {
-                let item = NSMenuItem(title: L("Vysunúť „\(name)“"), action: #selector(ejectVolume(_:)), keyEquivalent: "")
-                item.target = self
-                item.representedObject = [volumePath, name]
-                item.image = NSImage(systemSymbolName: "eject", accessibilityDescription: nil)
-                item.toolTip = volumePath
+                guard volume.path != "/" && external else {
+                    menu.addItem(place(name, volume.path, #selector(placeChosen(_:))))
+                    continue
+                }
+                // Riadok s ikonkou ⏏ vpravo, ako v bočnom paneli Findera.
+                let volumePath = volume.path
+                let icon = NSWorkspace.shared.icon(forFile: volumePath)
+                icon.size = NSSize(width: 16, height: 16)
+                let row = VolumeMenuRow(title: name, icon: icon)
+                row.toolTip = volumePath
+                row.onOpen = { [weak self] in
+                    self?.navigate(to: volumePath)
+                    self?.focus()
+                }
+                row.onEject = { [weak self] in self?.eject(volumePath: volumePath, name: name) }
+                let item = NSMenuItem()
+                item.view = row
                 menu.addItem(item)
             }
         }
@@ -758,9 +765,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     }
 
     /// Vysunie disk ako vo Finderi. Panely, ktoré sú na ňom, sa najprv vrátia domov, inak by bol „používaný“.
-    @objc private func ejectVolume(_ sender: NSMenuItem) {
-        guard let info = sender.representedObject as? [String], info.count == 2 else { return }
-        let (volumePath, name) = (info[0], info[1])
+    private func eject(volumePath: String, name: String) {
         NotificationCenter.default.post(name: FilePane.volumeEjecting, object: volumePath)
         flashFooter(L("Vysúvam…"))
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -921,5 +926,75 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         guard let target = sender.representedObject as? String else { return }
         navigate(to: target)
         focus()
+    }
+}
+
+/// Riadok menu pre vysúvateľný disk: klik na názov ho otvorí, ikonka ⏏ vpravo ho vysunie.
+final class VolumeMenuRow: NSView {
+    var onOpen: (() -> Void)?
+    var onEject: (() -> Void)?
+
+    private let label = NSTextField(labelWithString: "")
+    private let image = NSImageView()
+    private let ejectButton = NSButton()
+
+    init(title: String, icon: NSImage) {
+        super.init(frame: NSRect(x: 0, y: 0, width: 240, height: 22))
+        autoresizingMask = [.width]
+
+        image.image = icon
+        label.stringValue = title
+        label.font = NSFont.menuFont(ofSize: 0)
+        label.lineBreakMode = .byTruncatingMiddle
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        ejectButton.image = NSImage(systemSymbolName: "eject.fill", accessibilityDescription: L("Vysunúť"))
+        ejectButton.isBordered = false
+        ejectButton.imageScaling = .scaleProportionallyDown
+        ejectButton.target = self
+        ejectButton.action = #selector(ejectTapped)
+        ejectButton.toolTip = L("Vysunúť")
+
+        for view in [image, label, ejectButton] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            image.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            image.centerYAnchor.constraint(equalTo: centerYAnchor),
+            image.widthAnchor.constraint(equalToConstant: 16),
+            image.heightAnchor.constraint(equalToConstant: 16),
+            label.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 6),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: ejectButton.leadingAnchor, constant: -10),
+            ejectButton.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            ejectButton.centerYAnchor.constraint(equalTo: centerYAnchor),
+            ejectButton.widthAnchor.constraint(equalToConstant: 18),
+            ejectButton.heightAnchor.constraint(equalToConstant: 16),
+        ])
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// Vlastný riadok si zvýraznenie pod kurzorom kreslí sám.
+    override func draw(_ dirtyRect: NSRect) {
+        let highlighted = enclosingMenuItem?.isHighlighted ?? false
+        if highlighted {
+            NSColor.selectedContentBackgroundColor.setFill()
+            NSBezierPath(roundedRect: bounds.insetBy(dx: 5, dy: 0), xRadius: 4, yRadius: 4).fill()
+        }
+        label.textColor = highlighted ? .selectedMenuItemTextColor : .labelColor
+        ejectButton.contentTintColor = highlighted ? .selectedMenuItemTextColor : .secondaryLabelColor
+        super.draw(dirtyRect)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        enclosingMenuItem?.menu?.cancelTracking()
+        onOpen?()
+    }
+
+    @objc private func ejectTapped() {
+        enclosingMenuItem?.menu?.cancelTracking()
+        onEject?()
     }
 }

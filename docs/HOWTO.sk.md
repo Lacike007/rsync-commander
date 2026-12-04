@@ -221,7 +221,7 @@ Dobré vedieť:
 3. Kliknite **Pripojiť**. Disk pripojí Finder (vypýta si heslo) a po pripojení ho nájdete
    v ponuke pod tlačidlom s priečinkom → **Disky**.
 
-**Vysunúť disk:** tlačidlo s priečinkom → pod zoznamom diskov **Vysunúť „názov"**. Funguje pre
+**Vysunúť disk:** tlačidlo s priečinkom → kliknite na ikonku ⏏ vpravo pri názve disku. Funguje pre
 externé aj sieťové disky a obrazy diskov, rovnako ako vo Finderi. Panel, ktorý je na tom disku
 otvorený, sa najprv vráti do domovského priečinka.
 

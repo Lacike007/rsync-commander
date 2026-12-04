@@ -226,7 +226,7 @@ Good to know:
 3. Click **Connect**. Finder mounts the volume (it asks for the password); once connected
    you find it in the menu under the folder button → **Volumes**.
 
-**Eject a volume:** the folder button → below the list of volumes, **Eject “name”**. It works
+**Eject a volume:** the folder button → click the ⏏ icon to the right of the volume's name. It works
 for external and network volumes and disk images, as in Finder. A pane that is open on that
 volume first goes back to the home folder.
 
