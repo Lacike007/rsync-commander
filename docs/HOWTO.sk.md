@@ -84,16 +84,14 @@ Pred kopírovaním a presunom appka najprv zistí, čo v cieli už je (skúšobn
 ňom neprenáša):
 
 - **Rovnaký súbor** (rovnaká veľkosť aj čas zmeny) sa preskočí – vždy, bez pýtania.
-- **Súbor, ktorý v cieli je, ale líši sa**, sa bez vášho súhlasu neprepíše. Appka ukáže
-  zoznam takých súborov – pri každom veľkosť a dátum v cieli aj v zdroji a čo sa líši –
-  a ponúkne:
-  - **Prepísať všetky** – cieľ sa nahradí súbormi zo zdroja,
-  - **Preskočiť existujúce** – prenesú sa len súbory, ktoré v cieli chýbajú,
-  - **Prepísať len staršie** – súbor, ktorý je v cieli novší, ostane,
-  - **Zrušiť** – nič sa nezmení.
+- **Súbor, ktorý v cieli je, ale líši sa**, sa bez vášho súhlasu neprepíše. Appka sa pri
+  každom takom súbore opýta zvlášť a ukáže jeho veľkosť a dátum v cieli aj v zdroji:
+  - **Prepísať** – súbor v cieli sa nahradí tým zo zdroja,
+  - **Preskočiť** – súbor v cieli ostane, ako je (pri presune ostane aj v zdroji),
+  - **Zrušiť** – zruší sa celý prenos, nič sa nezmení.
 
-  Odpoveď platí pre všetky súbory tohto jedného prenosu; pri ďalšom prenose sa appka
-  opýta znova.
+  Keď nechcete odpovedať pri každom súbore, zaškrtnite **Použiť pre všetky ostatné** –
+  odpoveď sa zopakuje pre zvyšné súbory tohto prenosu. Pri ďalšom prenose sa appka pýta znova.
 
 Ak v cieli nič odlišné nie je, prenos sa spustí hneď. Otázka sa dá vypnúť v
 **Nastaveniach** (*Pred prepísaním súborov v cieli sa opýtať*) – potom sa odlišné súbory

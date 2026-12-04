@@ -88,14 +88,14 @@ run, nothing is transferred):
 
 - **An identical file** (same size and modification time) is skipped – always, without asking.
 - **A file that exists in the destination but differs** is not overwritten without your
-  consent. The app lists such files, each with its size and date in the destination and in
-  the source and with what differs, and offers:
-  - **Overwrite All** – the destination is replaced with the files from the source,
-  - **Skip Existing** – only files missing from the destination are transferred,
-  - **Overwrite Older Only** – a file that is newer in the destination is kept,
-  - **Cancel** – nothing changes.
+  consent. The app asks about each such file separately and shows its size and date in the
+  destination and in the source:
+  - **Overwrite** – the file in the destination is replaced with the one from the source,
+  - **Skip** – the file in the destination stays as it is (when moving, it also stays in the source),
+  - **Cancel** – the whole transfer is cancelled, nothing changes.
 
-  The answer applies to all files of this one transfer; the next transfer asks again.
+  If you do not want to answer for every file, tick **Apply to all the rest** – the answer
+  is repeated for the remaining files of this transfer. The next transfer asks again.
 
 If nothing in the destination differs, the transfer starts right away. You can turn the
 question off in **Settings** (*Ask before overwriting files in the destination*) – differing

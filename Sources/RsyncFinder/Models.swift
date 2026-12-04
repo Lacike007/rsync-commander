@@ -57,6 +57,8 @@ struct JobOptions: Codable, Equatable {
     var ignoreExisting: Bool?
     /// Odpoveď na otázku pred prepísaním: neprepisovať súbory, ktoré sú v cieli novšie (--update).
     var updateOnly: Bool?
+    /// Súbor so vzormi (--exclude-from) pre položky, ktoré používateľ pri otázke o prepísaní preskočil.
+    var skipListPath: String?
 
     var excludePatterns: [String] {
         var list = excludes
@@ -106,6 +108,7 @@ enum Preferences {
         opts.filesFromPath = nil
         opts.ignoreExisting = nil
         opts.updateOnly = nil
+        opts.skipListPath = nil
         return opts
     }
 

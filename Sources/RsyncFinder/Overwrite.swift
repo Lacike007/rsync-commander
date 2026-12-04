@@ -25,7 +25,7 @@ enum OverwriteCheck {
     static func applies(to options: JobOptions) -> Bool {
         Preferences.askBeforeOverwrite && (options.mode == .copy || options.mode == .move)
             && !options.dryRun && options.filesFromPath == nil
-            && options.ignoreExisting != true && options.updateOnly != true
+            && options.ignoreExisting != true && options.updateOnly != true && options.skipListPath == nil
     }
 
     static func arguments(_ options: JobOptions, tool: RsyncTool) -> [String] {
@@ -162,54 +162,58 @@ enum OverwriteCheck {
         }
     }
 
-    /// Opýta sa, čo so súbormi, ktoré v cieli už sú a líšia sa. Široké nízke okno so zoznamom
-    /// a tlačidlami v jednom rade.
-    static func ask(_ result: Result, options: JobOptions, target: [Info?] = [], source: [Info?] = []) -> Decision {
-        NSApp.activate(ignoringOtherApps: true)
-        let count = result.conflicts.count
-
-        var lines: [String] = []
-        for (index, conflict) in result.conflicts.prefix(listed).enumerated() {
-            let old = index < target.count ? target[index]?.text : nil
-            let new = index < source.count ? source[index]?.text : nil
-            var line = conflict.path
-            if old != nil || new != nil {
-                line += "\n    " + L("v cieli: \(old ?? "?")   →   zdroj: \(new ?? "?")")
-            } else {
-                line += "\n    \(conflict.reason)"
-            }
-            lines.append(line)
+    /// Vzor pre --exclude-from, ktorý vynechá presne tento jeden súbor (cesta od koreňa prenosu,
+    /// zástupné znaky rsyncu sú zrušené spätnou lomkou).
+    static func excludePattern(_ path: String) -> String {
+        var pattern = "/"
+        for ch in path {
+            if "*?[]\\".contains(ch) { pattern.append("\\") }
+            pattern.append(ch)
         }
-        if count > listed { lines.append(L("… a ďalších \(count - listed)")) }
+        return pattern
+    }
 
-        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 760, height: 300),
-                            styleMask: [.titled, .resizable], backing: .buffered, defer: false)
-        panel.title = L("Prepísať súbory v cieli?")
-        panel.minSize = NSSize(width: 640, height: 220)
+    /// Zapíše vzory vynechaných súborov do dočasného súboru pre --exclude-from.
+    static func writeExcludes(_ paths: [String]) -> String? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-skip-\(UUID().uuidString).txt")
+        let text = paths.map(excludePattern).joined(separator: "\n") + "\n"
+        return FileManager.default.createFile(atPath: url.path, contents: Data(text.utf8)) ? url.path : nil
+    }
 
-        let title = NSTextField(labelWithString: count == 1 ? L("V cieli už je súbor, ktorý sa líši")
-                                                            : L("V cieli už je \(count) súborov, ktoré sa líšia"))
+    /// Pri každom súbore, ktorý v cieli už je a líši sa, sa opýta, či ho prepísať.
+    /// „Použiť pre všetky ostatné“ odpoveď zopakuje pre zvyšok tohto prenosu.
+    /// Vráti súbory, ktoré sa majú preskočiť; nil znamená zrušiť celý prenos.
+    static func askEach(_ result: Result, options: JobOptions, target: [Info?] = [], source: [Info?] = []) -> [String]? {
+        NSApp.activate(ignoringOtherApps: true)
+        let conflicts = result.conflicts
+
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 620, height: 170),
+                            styleMask: [.titled], backing: .buffered, defer: false)
+        panel.title = L("Súbor v cieli už je")
+
+        let title = NSTextField(labelWithString: "")
         title.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
-        let info = NSTextField(labelWithString: L("Cieľ: \(options.destination)  ·  nových súborov sa prenesie: \(result.newFiles)  ·  rovnaké sa preskakujú"))
-        info.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        info.textColor = .secondaryLabelColor
-        info.lineBreakMode = .byTruncatingMiddle
-        info.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        title.lineBreakMode = .byTruncatingMiddle
+        func detail() -> NSTextField {
+            let label = NSTextField(labelWithString: "")
+            label.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+            label.lineBreakMode = .byTruncatingMiddle
+            return label
+        }
+        let folder = NSTextField(labelWithString: "")
+        folder.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        folder.textColor = .secondaryLabelColor
+        folder.lineBreakMode = .byTruncatingMiddle
+        let targetLine = detail()
+        let sourceLine = detail()
+        for label in [title, folder, targetLine, sourceLine] {
+            label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        }
+        let applyAll = NSButton(checkboxWithTitle: "", target: nil, action: nil)
 
-        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 700, height: 120))
-        text.isEditable = false
-        text.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        text.textContainerInset = NSSize(width: 4, height: 4)
-        text.string = lines.joined(separator: "\n")
-        text.autoresizingMask = [.width]
-        let scroll = NSScrollView()
-        scroll.documentView = text
-        scroll.hasVerticalScroller = true
-        scroll.borderType = .bezelBorder
-
-        var decision = Decision.cancel
+        var answer = 0
         let handler = ButtonHandler { tag in
-            decision = [Decision.cancel, .skipExisting, .onlyOlder, .overwrite][tag]
+            answer = tag
             NSApp.stopModal()
         }
         func button(_ title: String, _ tag: Int) -> NSButton {
@@ -219,18 +223,17 @@ enum OverwriteCheck {
             return b
         }
         let cancel = button(L("Zrušiť"), 0)
-        let skip = button(L("Preskočiť existujúce"), 1)
-        let older = button(L("Prepísať len staršie"), 2)
-        let overwrite = button(L("Prepísať všetky"), 3)
-        overwrite.keyEquivalent = "\r"
+        cancel.toolTip = L("Zruší celý prenos, nič sa neprenesie")
+        let skip = button(L("Preskočiť"), 1)
+        let overwrite = button(L("Prepísať"), 2)
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bottom = NSStackView(views: [spacer, cancel, skip, older, overwrite])
+        let bottom = NSStackView(views: [applyAll, spacer, cancel, skip, overwrite])
         bottom.orientation = .horizontal
         bottom.spacing = 8
 
         let content = NSView()
-        let views: [NSView] = [title, info, scroll, bottom]
+        let views: [NSView] = [title, folder, targetLine, sourceLine, bottom]
         let m: CGFloat = 16
         var constraints: [NSLayoutConstraint] = []
         for view in views {
@@ -240,25 +243,53 @@ enum OverwriteCheck {
             constraints.append(view.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -m))
         }
         constraints += [
+            content.widthAnchor.constraint(equalToConstant: 620),
             title.topAnchor.constraint(equalTo: content.topAnchor, constant: m),
-            info.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 4),
-            scroll.topAnchor.constraint(equalTo: info.bottomAnchor, constant: 8),
-            scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 70),
-            bottom.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 12),
+            folder.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 3),
+            targetLine.topAnchor.constraint(equalTo: folder.bottomAnchor, constant: 10),
+            sourceLine.topAnchor.constraint(equalTo: targetLine.bottomAnchor, constant: 4),
+            bottom.topAnchor.constraint(equalTo: sourceLine.bottomAnchor, constant: 14),
             bottom.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -m),
         ]
         NSLayoutConstraint.activate(constraints)
         panel.contentView = content
-        // Pri pár súboroch stačí nízke okno; dlhý zoznam sa posúva.
-        let rows = min(lines.count * 2, 12)
-        panel.setContentSize(NSSize(width: 760, height: CGFloat(150 + rows * 15)))
+        panel.setContentSize(content.fittingSize)
         panel.center()
 
-        AlertKeys.attach(window: panel, buttons: [overwrite, older, skip, cancel])
-        // Cieľ tlačidiel musí žiť, kým je okno otvorené.
-        withExtendedLifetime(handler) { _ = NSApp.runModal(for: panel) }
-        panel.orderOut(nil)
-        return decision
+        var skipped: [String] = []
+        var cancelled = false
+        withExtendedLifetime(handler) {
+            for (index, conflict) in conflicts.enumerated() {
+                let name = (conflict.path as NSString).lastPathComponent
+                let parent = (conflict.path as NSString).deletingLastPathComponent
+                title.stringValue = conflicts.count > 1
+                    ? L("„\(name)“ v cieli už je  (\(index + 1) z \(conflicts.count))")
+                    : L("„\(name)“ v cieli už je")
+                folder.stringValue = (options.destination as NSString).appendingPathComponent(parent)
+                let old = index < target.count ? target[index]?.text : nil
+                let new = index < source.count ? source[index]?.text : nil
+                targetLine.stringValue = L("V cieli:   \(old ?? conflict.reason)")
+                sourceLine.stringValue = L("Zdroj:     \(new ?? "?")")
+                let remaining = conflicts.count - index - 1
+                applyAll.isHidden = remaining == 0
+                applyAll.title = L("Použiť pre všetky ostatné (\(remaining))")
+                applyAll.state = .off
+                for b in [cancel, skip] { b.keyEquivalent = "" }
+                overwrite.keyEquivalent = "\r"
+                AlertKeys.attach(window: panel, buttons: [overwrite, skip, cancel])
+                answer = 0
+                _ = NSApp.runModal(for: panel)
+                panel.orderOut(nil)
+                if answer == 0 {
+                    cancelled = true
+                    return
+                }
+                let rest = applyAll.state == .on ? conflicts[index...] : conflicts[index...index]
+                if answer == 1 { skipped += rest.map { $0.path } }
+                if applyAll.state == .on { return }
+            }
+        }
+        return cancelled ? nil : skipped
     }
 }
 

@@ -1019,27 +1019,27 @@ enum Translations {
             "different contents",
         "líši sa":
             "differs",
-        "V cieli už je súbor, ktorý sa líši":
-            "The destination already has a file that differs",
-        "V cieli už je %@ súborov, ktoré sa líšia":
-            "The destination already has %@ files that differ",
-        "… a ďalších %@":
-            "… and %@ more",
-        "Preskočiť existujúce":
-            "Skip Existing",
-        "Prepísať len staršie":
-            "Overwrite Older Only",
+        "Prepísať":
+            "Overwrite",
         "Pred prepísaním súborov v cieli sa opýtať":
             "Ask before overwriting files in the destination",
         "Pred kopírovaním a presunom appka zistí, ktoré súbory v cieli už sú a líšia sa, a spýta sa, čo s nimi. Pri veľkých priečinkoch na serveri to chvíľu trvá.":
             "Before copying and moving, the app finds out which files already exist in the destination and differ, and asks what to do with them. With large folders on a server this takes a moment.",
-        "v cieli: %@   →   zdroj: %@":
-            "destination: %@   →   source: %@",
-        "Prepísať súbory v cieli?":
-            "Overwrite files in the destination?",
-        "Cieľ: %@  ·  nových súborov sa prenesie: %@  ·  rovnaké sa preskakujú":
-            "Destination: %@  ·  new files to transfer: %@  ·  identical ones are skipped",
-        "Prepísať všetky":
-            "Overwrite All",
+        "Súbor v cieli už je":
+            "The file already exists in the destination",
+        "Zruší celý prenos, nič sa neprenesie":
+            "Cancels the whole transfer, nothing is transferred",
+        "Preskočiť":
+            "Skip",
+        "„%@“ v cieli už je  (%@ z %@)":
+            "“%@” already exists in the destination  (%@ of %@)",
+        "„%@“ v cieli už je":
+            "“%@” already exists in the destination",
+        "V cieli:   %@":
+            "Destination:   %@",
+        "Zdroj:     %@":
+            "Source:        %@",
+        "Použiť pre všetky ostatné (%@)":
+            "Apply to all the rest (%@)",
     ]
 }

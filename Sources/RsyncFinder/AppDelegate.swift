@@ -224,14 +224,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             OverwriteCheck.details(result, options: options) { [weak self] target, source in
                 guard let self else { return }
                 var final = options
-                switch OverwriteCheck.ask(result, options: options, target: target, source: source) {
-                case .overwrite: break
-                case .skipExisting: final.ignoreExisting = true
-                case .onlyOlder: final.updateOnly = true
-                case .cancel:
+                guard let skipped = OverwriteCheck.askEach(result, options: options, target: target, source: source) else {
                     self.commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
                     return
                 }
+                // Preskočené súbory sa z prenosu (aj z overenia) vynechajú.
+                if !skipped.isEmpty { final.skipListPath = OverwriteCheck.writeExcludes(skipped) }
                 self.start(final)
             }
         }

@@ -540,4 +540,12 @@ EN = {
 "Použiť pre všetky ďalšie prenosy a nepýtať sa": "Use for all further transfers and do not ask",
 "Zvolená odpoveď platí, kým appku neukončíte. Natrvalo sa otázka vypína v Nastaveniach.": "The chosen answer applies until you quit the app. The question is turned off permanently in Settings.",
 "Prepísať všetky": "Overwrite All",
+"Súbor v cieli už je": "The file already exists in the destination",
+"Zruší celý prenos, nič sa neprenesie": "Cancels the whole transfer, nothing is transferred",
+"Preskočiť": "Skip",
+"„%@“ v cieli už je  (%@ z %@)": "“%@” already exists in the destination  (%@ of %@)",
+"„%@“ v cieli už je": "“%@” already exists in the destination",
+"V cieli:   %@": "Destination:   %@",
+"Zdroj:     %@": "Source:        %@",
+"Použiť pre všetky ostatné (%@)": "Apply to all the rest (%@)",
 }
