@@ -147,6 +147,11 @@ Useful when copying slows down your network or the rest of the computer.
 
 ## Watch, pause or cancel a transfer
 
+**The quickest way is right in the window with the panes:** while a transfer runs, the bottom
+row shows **Pause** (**Resume** while paused) and **Cancel Transfer** next to the status.
+The shortcuts `⌘P` and `⌘.` and the **Jobs** menu do the same. Cancelling asks for
+confirmation; files already transferred stay, and the next run picks up where it left off.
+
 Progress is shown in several places:
 
 - **Bottom line of the window:** phase, percentage, speed and time left.

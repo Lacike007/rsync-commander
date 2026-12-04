@@ -27,7 +27,7 @@ final class AlertKeys {
     }
 
     private var cancelButton: NSButton? {
-        buttons.first { $0.title == L("Zrušiť") || $0.title == "Cancel" } ?? (buttons.count == 1 ? buttons[0] : nil)
+        buttons.first { $0.title == L("Zrušiť") || $0.title == "Cancel" } ?? buttons.last
     }
 
     private func handle(_ event: NSEvent) -> Bool {

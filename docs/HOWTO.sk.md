@@ -142,6 +142,11 @@ Hodí sa to, keď kopírovanie spomaľuje sieť alebo zvyšok počítača.
 
 ## Sledovať, pozastaviť alebo zrušiť prenos
 
+**Najrýchlejšie priamo v okne s panelmi:** kým prenos beží, v spodnom riadku vedľa stavu sú
+tlačidlá **Pozastaviť** (počas pauzy **Pokračovať**) a **Zrušiť prenos**. To isté robia
+skratky `⌘P` a `⌘.` a menu **Úlohy**. Zrušenie si pýta potvrdenie; už prenesené súbory
+ostanú a pri ďalšom spustení rsync naviaže tam, kde skončil.
+
 Priebeh vidno na viacerých miestach:
 
 - **Spodný riadok okna:** fáza, percentá, rýchlosť a zostávajúci čas.

@@ -512,4 +512,10 @@ EN = {
 "Veľkosť sa nepodarilo zistiť: %@": "Could not get the size: %@",
 "Zobraziť skryté súbory": "Show Hidden Files",
 "Zobrazí aj súbory a priečinky, ktorých názov sa začína bodkou (⇧⌘.)": "Also shows files and folders whose name starts with a dot (⇧⌘.)",
+"Pozastaviť alebo pokračovať v prenose": "Pause or Resume Transfer",
+"Zrušiť prenos": "Cancel Transfer",
+"Pozastaví alebo znova spustí bežiaci prenos (⌘P)": "Pauses or resumes the running transfer (⌘P)",
+"Zruší bežiaci prenos (⌘.). Už prenesené súbory ostanú, neskôr sa dá pokračovať.": "Cancels the running transfer (⌘.). Files already transferred stay; you can continue later.",
+"Zrušiť prenos?": "Cancel the transfer?",
+"%@\n\nUž prenesené súbory ostanú na mieste. Keď ten istý prenos spustíte znova, rsync preskočí hotové súbory a naviaže tam, kde skončil.": "%@\n\nFiles already transferred stay in place. When you start the same transfer again, rsync skips the finished files and picks up where it left off.",
 }

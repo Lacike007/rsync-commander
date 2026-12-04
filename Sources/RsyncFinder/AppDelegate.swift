@@ -162,6 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             controller.onStart = { [weak self] options in self?.confirmAndStart(options) ?? false }
             controller.onClose = { [weak self] in self?.refreshPolicy() }
             controller.onShowTransfers = { [weak self] in self?.showTransfers(activate: true) }
+            controller.jobs = { [weak self] in self?.jobs ?? [] }
             commander = controller
             if let job = jobs.first(where: { $0.state.isActive }) ?? jobs.first {
                 controller.follow(job)
@@ -626,6 +627,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         jobsMenu.removeAllItems()
         jobsMenu.addItem(command(L("Uložiť ako úlohu…"), .saveJob, "s"))
         jobsMenu.addItem(command(L("Spravovať úlohy…"), .manageJobs))
+        jobsMenu.addItem(.separator())
+        jobsMenu.addItem(command(L("Pozastaviť alebo pokračovať v prenose"), .pauseJob, "p"))
+        jobsMenu.addItem(command(L("Zrušiť prenos"), .cancelJob, "."))
         let saved = SavedJobs.all
         if !saved.isEmpty { jobsMenu.addItem(.separator()) }
         saved.forEach { jobsMenu.addItem(savedJobItem($0)) }
@@ -667,6 +671,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         guard menuItem.action == #selector(windowCommand(_:)) else { return true }
         guard let window = commander?.window else { return false }
+        if menuItem.tag == WindowCommand.pauseJob.rawValue || menuItem.tag == WindowCommand.cancelJob.rawValue {
+            guard commander?.hasControllableJob == true else { return false }
+        }
         if menuItem.tag == WindowCommand.toggleHidden.rawValue {
             menuItem.state = commander?.showsHidden == true ? .on : .off
         }

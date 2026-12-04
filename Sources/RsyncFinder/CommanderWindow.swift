@@ -6,6 +6,7 @@ enum WindowCommand: Int {
     case filter, folderSizes, compare, saveJob, manageJobs
     case back, forward, newTab, nextTab, previousTab
     case multiRename, search, terminal, toggleHidden
+    case pauseJob, cancelJob
 }
 
 /// Dvojpanelové okno: aktívny panel je zdroj, druhý panel je cieľ.
@@ -37,6 +38,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     var onClose: (() -> Void)?
     var onShowTransfers: (() -> Void)?
+    /// Všetky úlohy, najnovšia prvá – na tlačidlá Pozastaviť a Zrušiť v stavovom riadku.
+    var jobs: (() -> [RsyncJob])?
+    private let pauseButton = NSButton()
+    private let cancelButton = NSButton()
 
     private var active: FilePane { activeIsLeft ? left : right }
     private var passive: FilePane { activeIsLeft ? right : left }
@@ -150,7 +155,19 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         transfersButton.toolTip = L("Okno so zoznamom prenosov")
 
         statusLabel.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bottomRow = NSStackView(views: [logToggle, statusLabel, transfersButton])
+        func jobButton(_ button: NSButton, _ title: String, _ action: Selector, tip: String) {
+            button.title = title
+            button.bezelStyle = .rounded
+            button.controlSize = .small
+            button.target = self
+            button.action = action
+            button.toolTip = tip
+            button.isHidden = true
+        }
+        jobButton(pauseButton, L("Pozastaviť"), #selector(pauseTapped), tip: L("Pozastaví alebo znova spustí bežiaci prenos (⌘P)"))
+        jobButton(cancelButton, L("Zrušiť prenos"), #selector(cancelTapped), tip: L("Zruší bežiaci prenos (⌘.). Už prenesené súbory ostanú, neskôr sa dá pokračovať."))
+
+        let bottomRow = NSStackView(views: [logToggle, statusLabel, pauseButton, cancelButton, transfersButton])
         bottomRow.orientation = .horizontal
         bottomRow.spacing = 6
 
@@ -281,6 +298,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             right.reloadIfLocal()
         }
         highlight(mode)
+        updateJobButtons()
         // Kým je okno otvorené, appka má ikonu v Docku a je v ⌘Tab – inak by sa okno po
         // systémovom dialógu (napr. povolenie prístupu k priečinku) stratilo za ostatnými.
         if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
@@ -323,7 +341,40 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         UserDefaults.standard.set(right.tabState.paths, forKey: "rightTabs")
     }
 
+    /// Úloha, ktorej sa týkajú tlačidlá v stavovom riadku: bežiaca alebo pozastavená, inak čakajúca vo fronte.
+    private var controllableJob: RsyncJob? {
+        let all = jobs?() ?? []
+        return all.first { $0.state == .running || $0.state == .paused } ?? all.first { $0.state == .queued }
+    }
+
+    var hasControllableJob: Bool { controllableJob != nil }
+
+    private func updateJobButtons() {
+        let job = controllableJob
+        pauseButton.isHidden = job == nil || job?.state == .queued
+        cancelButton.isHidden = job == nil
+        pauseButton.title = job?.state == .paused ? L("Pokračovať") : L("Pozastaviť")
+    }
+
+    @objc private func pauseTapped() {
+        controllableJob?.togglePause()
+        updateJobButtons()
+    }
+
+    @objc private func cancelTapped() {
+        guard let job = controllableJob else { return }
+        let alert = NSAlert()
+        alert.messageText = L("Zrušiť prenos?")
+        alert.informativeText = L("\(job.options.shortTitle)\n\nUž prenesené súbory ostanú na mieste. Keď ten istý prenos spustíte znova, rsync preskočí hotové súbory a naviaže tam, kde skončil.")
+        alert.addButton(withTitle: L("Zrušiť prenos"))
+        alert.addButton(withTitle: L("Nechať bežať"))
+        alert.beginKeyedSheet(for: window) { response in
+            if response == .alertFirstButtonReturn { job.cancel() }
+        }
+    }
+
     func jobChanged(_ job: RsyncJob) {
+        updateJobButtons()
         statusLabel.stringValue = "\(job.options.shortTitle)   —   \(job.statusText)"
         if !job.state.isActive {
             left.reload()
@@ -411,6 +462,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         case .toggleHidden:
             hiddenToggle.state = hiddenToggle.state == .on ? .off : .on
             toggleHidden()
+        case .pauseJob: pauseTapped()
+        case .cancelJob: cancelTapped()
         case .multiRename: multiRename()
         case .search: searchFiles()
         case .terminal: openTerminalHere()
