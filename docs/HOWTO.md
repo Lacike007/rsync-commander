@@ -240,7 +240,8 @@ folders at once. If the folder is already there, the menu shows *✓ Already in 
 **Edit Favorites** → *Remove “name”*.
 
 **Rename:** the folder button → **Edit Favorites** → *Rename “name”…*. Only the name in the
-list changes (handy for servers); the folder itself is not renamed.
+list changes: the list then shows just your name (e.g. `mini:local` instead of the server
+address), and the address appears in the tooltip. The folder itself is not renamed.
 
 **Restore the originals** (Home, Desktop, Documents, Downloads): the folder button →
 **Edit Favorites** → **Restore Defaults**.

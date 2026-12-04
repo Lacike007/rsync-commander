@@ -235,7 +235,8 @@ viac priečinkov naraz. Ak tam priečinok už je, menu ukáže *✓ Už je medzi
 → **Upraviť obľúbené** → *Odobrať „názov"*.
 
 **Premenovať:** tlačidlo s priečinkom → **Upraviť obľúbené** → *Premenovať „názov"…*.
-Mení sa len názov v zozname (hodí sa pri serveroch), samotný priečinok sa nepremenuje.
+V zozname sa potom zobrazí len váš názov (napr. `mini:local` namiesto adresy servera); adresu
+ukáže bublina po nabehnutí myšou. Samotný priečinok sa nepremenuje.
 
 **Obnoviť pôvodné** (Domov, Plocha, Dokumenty, Stiahnuté): tlačidlo s priečinkom →
 **Upraviť obľúbené** → **Obnoviť predvolené**.

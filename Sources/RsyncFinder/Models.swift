@@ -146,8 +146,8 @@ enum Preferences {
     }
 
     static func favoriteTitle(_ path: String) -> String {
-        // Vlastný názov má prednosť; pri priečinku sa zobrazí sám, pri serveri aj s adresou.
-        if !RsyncCommand.isRemote(path), let name = favoriteNames[path], !name.isEmpty { return name }
+        // Vlastný názov má prednosť a zobrazí sa sám; adresa či cesta je v bubline položky.
+        if let name = favoriteNames[path], !name.isEmpty { return name }
         let home = FileManager.default.homeDirectoryForCurrentUser
         switch path {
         case home.path: return L("Domov")
@@ -157,11 +157,7 @@ enum Preferences {
         case "/": return L("Počítač (/)")
         default: break
         }
-        if RsyncCommand.isRemote(path) {
-            // Server môže mať vlastný názov (napr. prenesený z FileZilly).
-            if let name = favoriteNames[path], !name.isEmpty { return "\(name)  —  \(path)" }
-            return path
-        }
+        if RsyncCommand.isRemote(path) { return path }
         let name = (path as NSString).lastPathComponent
         // Pri rovnakých názvoch pomôže vidieť aj nadradený priečinok.
         let parent = ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent
