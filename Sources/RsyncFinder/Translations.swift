@@ -130,8 +130,6 @@ enum Translations {
             "Refresh",
         "Obnoviť oba panely (⌘R)":
             "Refresh both panes (⌘R)",
-        "Tab prepína panely · Enter otvorí priečinok · ⌫ o úroveň vyššie · F5 kopírovať · F6 presunúť · F2 premenovať · F7 nový priečinok · F8 zmazať":
-            "Tab switches panes · Enter opens a folder · ⌫ goes up · F5 copy · F6 move · F2 rename · F7 new folder · F8 delete",
         "Zdroj musí byť lokálny priečinok":
             "The source must be a local folder",
         "Vzdialené umiestnenie sa dá použiť iba ako cieľ. Prepnite sa do panela s lokálnymi súbormi.":
@@ -426,5 +424,11 @@ enum Translations {
             "How-to guide (opens in the browser)",
         "Pomocník":
             "Help",
+        "Náhľad":
+            "Quick Look",
+        "Ukázať vo Finderi":
+            "Show in Finder",
+        "Tab prepína panely · Enter otvorí · medzerník náhľad · ⌫ o úroveň vyššie · F5 kopírovať · F6 presunúť · F2 premenovať · F7 nový priečinok · F8 zmazať":
+            "Tab switches panes · Enter opens · Space previews · ⌫ goes up · F5 copy · F6 move · F2 rename · F7 new folder · F8 delete",
     ]
 }

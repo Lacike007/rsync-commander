@@ -16,6 +16,7 @@ Step-by-step recipes for common tasks.
 - [Resume an interrupted transfer](#resume-an-interrupted-transfer)
 - [Copy to a server over SSH](#copy-to-a-server-over-ssh)
 - [Favorite folders](#favorite-folders)
+- [Open a file or preview it](#open-a-file-or-preview-it)
 - [New folder, rename, delete](#new-folder-rename-delete)
 - [Exclude some files](#exclude-some-files)
 - [Change the language](#change-the-language)
@@ -43,6 +44,7 @@ selected.
 - The arrow on the buttons (e.g. *Copy →*) shows the direction of the transfer.
 - Switch panes with `Tab` or by clicking into one.
 - Enter a folder with `Enter` or a double-click; go up one level with `⌫`.
+- `Enter` or a double-click on a file opens it in its default app; `Space` shows a preview.
 - Select several items with `⌘` or `⇧`, as in Finder.
 - The bottom line of the window shows the state of the latest job.
 
@@ -189,6 +191,20 @@ pane**. If none is selected, it acts on the folder you are currently in. The nam
 spelled out in the item.
 
 The same menu also has **Volumes** (mounted drives, automatic) and **Recent destinations**.
+
+## Open a file or preview it
+
+**Preview as in Finder:** select a file and press `Space` (or `⌘Y`). A Quick Look window
+opens – it works for PDFs, images, videos, text files and anything else Finder can show. Use
+the up and down arrows to move to other files without closing the preview; `Space` or `Esc`
+closes it. With several files selected you can page through them in the preview.
+
+**Open in the default app:** double-click the file, or press `Enter` or `⌘O`. With several
+files selected, all of them open (at most 20 at once).
+
+**Show in Finder:** right-click → *Show in Finder*.
+
+All three are also in the right-click menu.
 
 ## New folder, rename, delete
 

@@ -16,6 +16,7 @@ návod otvára tlačidlo **?** v okne appky.
 - pozastavenie, zrušenie a naviazanie na prerušený prenos
 - priebeh v menu lište, v okne a voliteľne v okne Terminálu
 - vytváranie, premenovanie a mazanie priečinkov priamo v paneloch, upraviteľné obľúbené priečinky
+- otváranie súborov v predvolených aplikáciách a náhľad medzerníkom (Quick Look)
 - slovenčina a angličtina, prepínateľné za behu
 - cieľ môže byť aj vzdialený cez SSH
 
@@ -103,7 +104,8 @@ obsahu druhého. S označením len s označenými položkami.
 | Kláves | |
 | --- | --- |
 | `Tab` | prepnúť panel |
-| `Enter`, dvojklik | otvoriť priečinok |
+| `Enter`, dvojklik, `⌘O` | otvoriť priečinok; súbor v predvolenej aplikácii |
+| `medzerník` alebo `⌘Y` | náhľad (Quick Look) ako vo Finderi |
 | `⌫` | o úroveň vyššie |
 | `F5` / `F6` | kopírovať / presunúť |
 | `F2` alebo `⇧F6` | premenovať |

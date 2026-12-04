@@ -1,4 +1,5 @@
 import AppKit
+import Quartz
 
 struct FileEntry {
     let url: URL
@@ -30,7 +31,8 @@ final class PaneTableView: NSTableView {
 }
 
 /// Jeden panel so zoznamom súborov – polovica dvojpanelového okna.
-final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
+final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate,
+                      QLPreviewPanelDataSource, QLPreviewPanelDelegate {
 
     private(set) var path = ""
     private(set) var entries: [FileEntry] = []
@@ -231,16 +233,79 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         navigate(to: (path as NSString).deletingLastPathComponent, select: [current])
     }
 
-    private func openSelected() {
-        let row = table.selectedRow
-        guard table.selectedRowIndexes.count == 1, row >= 0, row < entries.count, entries[row].isDirectory else { return }
-        navigate(to: entries[row].url.path)
+    /// Priečinok otvorí v paneli, súbory v ich predvolených aplikáciách.
+    @objc private func openSelected() {
+        let rows = table.selectedRowIndexes.filter { $0 < entries.count }
+        guard let first = rows.first else { return }
+        if rows.count == 1, entries[first].isDirectory {
+            navigate(to: entries[first].url.path)
+            return
+        }
+        // Pri väčšom výbere otvárame len súbory a s rozumným stropom, aby sa nespustilo sto okien.
+        let files = rows.filter { !entries[$0].isDirectory }.prefix(20)
+        for row in files { NSWorkspace.shared.open(entries[row].url) }
     }
 
     @objc private func doubleClicked() {
         let row = table.clickedRow
-        guard row >= 0, row < entries.count, entries[row].isDirectory else { return }
-        navigate(to: entries[row].url.path)
+        guard row >= 0, row < entries.count else { return }
+        if entries[row].isDirectory {
+            navigate(to: entries[row].url.path)
+        } else {
+            NSWorkspace.shared.open(entries[row].url)
+        }
+    }
+
+    @objc private func revealInFinder() {
+        let urls = table.selectedRowIndexes.filter { $0 < entries.count }.map { entries[$0].url }
+        if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
+    }
+
+    // MARK: - Náhľad (Quick Look)
+
+    private var previewURLs: [URL] {
+        table.selectedRowIndexes.filter { $0 < entries.count }.map { entries[$0].url }
+    }
+
+    /// Medzerník ako vo Finderi: ukáže alebo skryje náhľad označených položiek.
+    @objc func togglePreview() {
+        guard let panel = QLPreviewPanel.shared() else { return }
+        if QLPreviewPanel.sharedPreviewPanelExists() && panel.isVisible {
+            panel.orderOut(nil)
+        } else if !previewURLs.isEmpty {
+            focus()
+            panel.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
+        true
+    }
+
+    override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = self
+        panel.delegate = self
+    }
+
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        panel.dataSource = nil
+        panel.delegate = nil
+    }
+
+    func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int {
+        previewURLs.count
+    }
+
+    func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> QLPreviewItem! {
+        let urls = previewURLs
+        return index < urls.count ? urls[index] as NSURL : nil
+    }
+
+    /// Šípky a medzerník fungujú aj pri otvorenom náhľade – posúvajú výber v paneli.
+    func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
+        guard event.type == .keyDown else { return false }
+        table.keyDown(with: event)
+        return true
     }
 
     @objc private func chooseFolder() {
@@ -259,6 +324,15 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     private func handleKey(_ event: NSEvent) -> Bool {
         let cmd = event.modifierFlags.contains(.command)
         switch event.keyCode {
+        case 49: // Medzerník
+            togglePreview()
+            return true
+        case 16 where cmd: // ⌘Y
+            togglePreview()
+            return true
+        case 31 where cmd: // ⌘O
+            openSelected()
+            return true
         case 36, 76: // Enter
             openSelected()
             return true
@@ -441,6 +515,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
+        if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
+            panel.reloadData()
+        }
         updateFooter()
         onSelectionChange?()
     }
@@ -652,6 +729,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         }
 
         let rows = table.selectedRowIndexes.filter { $0 < entries.count }
+        entry(L("Otvoriť"), #selector(openSelected))
+        entry(L("Náhľad"), #selector(togglePreview))
+        entry(L("Ukázať vo Finderi"), #selector(revealInFinder))
+        menu.addItem(.separator())
         let folders = rows.filter { entries[$0].isDirectory }.map { entries[$0].url.path }
         let favorites = Preferences.favorites
         let new = folders.filter { !favorites.contains($0) }

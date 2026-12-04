@@ -16,6 +16,7 @@ opens from the **?** button in the app window.
 - pause, cancel, and resume of interrupted transfers
 - progress in the menu bar, in the window and optionally in a Terminal window
 - create, rename and delete folders right in the panes; editable favorites
+- open files in their default apps and preview them with Space (Quick Look)
 - the destination can be remote over SSH
 - English and Slovak interface, switchable at runtime
 
@@ -104,7 +105,8 @@ against the contents of the other one. With a selection, only on the selected it
 | Key | |
 | --- | --- |
 | `Tab` | switch pane |
-| `Enter`, double-click | open folder |
+| `Enter`, double-click, `⌘O` | open folder; open a file in its default app |
+| `Space` or `⌘Y` | Quick Look preview, as in Finder |
 | `⌫` | go up one level |
 | `F5` / `F6` | copy / move |
 | `F2` or `⇧F6` | rename |

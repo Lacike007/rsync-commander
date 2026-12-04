@@ -16,6 +16,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [Pokračovať v prerušenom prenose](#pokračovať-v-prerušenom-prenose)
 - [Kopírovať na server cez SSH](#kopírovať-na-server-cez-ssh)
 - [Obľúbené priečinky](#obľúbené-priečinky)
+- [Otvoriť súbor alebo si pozrieť náhľad](#otvoriť-súbor-alebo-si-pozrieť-náhľad)
 - [Nový priečinok, premenovanie, mazanie](#nový-priečinok-premenovanie-mazanie)
 - [Vynechať niektoré súbory](#vynechať-niektoré-súbory)
 - [Zmeniť jazyk](#zmeniť-jazyk)
@@ -40,6 +41,7 @@ Okno otvoríte aj z Findera: označte súbory alebo priečinky → pravý klik �
 - Šípka na tlačidlách (napr. *Kopírovať →*) ukazuje, ktorým smerom sa bude prenášať.
 - Panel prepnete klávesom `Tab` alebo kliknutím doň.
 - Do priečinka vojdete klávesom `Enter` alebo dvojklikom, o úroveň vyššie klávesom `⌫`.
+- Súbor sa klávesom `Enter` alebo dvojklikom otvorí v predvolenej aplikácii, `medzerník` ukáže náhľad.
 - Viac položiek označíte s `⌘` alebo `⇧`, ako vo Finderi.
 - Spodný riadok okna ukazuje stav poslednej úlohy.
 
@@ -183,6 +185,20 @@ v texte položky.
 
 V tej istej ponuke sú aj **Disky** (pripojené disky, automaticky) a **Naposledy použité
 ciele**.
+
+## Otvoriť súbor alebo si pozrieť náhľad
+
+**Náhľad ako vo Finderi:** označte súbor a stlačte `medzerník` (alebo `⌘Y`). Otvorí sa okno
+Quick Look – funguje na PDF, obrázky, videá, textové súbory a všetko, čo vie zobraziť Finder.
+Šípkami hore a dole prechádzate ďalšie súbory bez zatvárania náhľadu, `medzerník` alebo `Esc`
+ho zavrie. Pri viacerých označených súboroch sa dá v náhľade medzi nimi listovať.
+
+**Otvoriť v predvolenej aplikácii:** dvojklik na súbor, `Enter` alebo `⌘O`. Pri viacerých
+označených súboroch sa otvoria všetky (najviac 20 naraz).
+
+**Ukázať vo Finderi:** pravý klik → *Ukázať vo Finderi*.
+
+Všetky tri možnosti sú aj v menu po pravom kliku.
 
 ## Nový priečinok, premenovanie, mazanie
 
