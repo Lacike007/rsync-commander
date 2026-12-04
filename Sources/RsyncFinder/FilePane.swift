@@ -35,13 +35,24 @@ final class PaneTableView: NSTableView {
 }
 
 /// Jeden panel so zoznamom súborov – polovica dvojpanelového okna.
-final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate,
+final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSMenuDelegate,
                       QLPreviewPanelDataSource, QLPreviewPanelDelegate {
     static let volumeEjecting = Notification.Name("RsyncFinderVolumeEjecting")
 
 
     private(set) var path = ""
+    /// Zobrazené položky (po filtri).
     private(set) var entries: [FileEntry] = []
+    /// Všetky načítané položky priečinka.
+    private var allEntries: [FileEntry] = []
+    private var filterText = ""
+    private let filterField = NSSearchField()
+    private var filterHeight: NSLayoutConstraint!
+    private var filterGap: NSLayoutConstraint!
+    /// Spočítané veľkosti priečinkov (cesta → bajty); platia pre práve otvorený priečinok.
+    private var folderSizes: [String: Int64] = [:]
+    private var sizing: Set<String> = []
+    private var sizeRun = SizeRun()
     var showHidden = false { didSet { if showHidden != oldValue { reload() } } }
 
     var onFocus: (() -> Void)?
@@ -125,7 +136,21 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         choose.bezelStyle = .rounded
         choose.toolTip = L("Vybrať priečinok…")
 
-        let top = NSStackView(views: [up, places, connect, pathField, choose])
+        let filterButton = NSButton(image: NSImage(systemSymbolName: "line.3.horizontal.decrease", accessibilityDescription: L("Filtrovať"))!,
+                                    target: self, action: #selector(toggleFilter))
+        filterButton.bezelStyle = .rounded
+        filterButton.toolTip = L("Filtrovať názvy v tomto priečinku (⌘F)")
+
+        filterField.placeholderString = L("Filtrovať názvy v tomto priečinku")
+        filterField.controlSize = .small
+        filterField.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        filterField.delegate = self
+        filterField.target = self
+        filterField.action = #selector(filterEdited)
+        filterField.sendsSearchStringImmediately = true
+        filterField.isHidden = true
+
+        let top = NSStackView(views: [up, places, connect, pathField, filterButton, choose])
         top.orientation = .horizontal
         top.spacing = 6
 
@@ -177,7 +202,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         footer.lineBreakMode = .byTruncatingTail
         footer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        for view in [top, scroll, footer] as [NSView] {
+        for view in [top, filterField, scroll, footer] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
             addSubview(view)
         }
@@ -185,7 +210,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
             top.topAnchor.constraint(equalTo: topAnchor),
             top.leadingAnchor.constraint(equalTo: leadingAnchor),
             top.trailingAnchor.constraint(equalTo: trailingAnchor),
-            scroll.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 6),
+            filterField.leadingAnchor.constraint(equalTo: leadingAnchor),
+            filterField.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: filterField.bottomAnchor, constant: 6),
             scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
             footer.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 4),
@@ -193,6 +220,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
             footer.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
             footer.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
+        // Skrytý riadok s filtrom nezaberá miesto: výška 0 a žiadna medzera nad ním.
+        filterGap = filterField.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 0)
+        filterHeight = filterField.heightAnchor.constraint(equalToConstant: 0)
+        NSLayoutConstraint.activate([filterGap, filterHeight])
         setActive(false)
     }
 
@@ -217,6 +248,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     // MARK: - Navigácia
 
     func navigate(to raw: String, select names: Set<String> = []) {
+        let previous = path
         let trimmed = raw.trimmingCharacters(in: .whitespaces)
         if RsyncCommand.isRemote(trimmed) {
             path = RemoteLocation(trimmed)?.full ?? trimmed
@@ -226,6 +258,13 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         }
         pathField.stringValue = path
         pendingSelection = names
+        if path != previous {
+            folderSizes = [:]
+            sizing = []
+            sizeRun.cancel()
+            sizeRun = SizeRun()
+        }
+        if !filterText.isEmpty || !filterField.isHidden { hideFilter() }
         let began = Date()
         loadEntries()
         if Date().timeIntervalSince(began) > 0.7 { onSlowLoad?() }
@@ -430,6 +469,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         case 15 where cmd: // ⌘R
             reload()
             return true
+        case 53 where !filterField.isHidden: // Esc zruší filter
+            closeFilter()
+            return true
         default:
             return false
         }
@@ -440,6 +482,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     private func loadEntries() {
         loadError = nil
         entries = []
+        allEntries = []
         loading = false
         loadToken += 1
         if isRemote {
@@ -450,7 +493,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
             RemoteLister.list(location, showHidden: showHidden) { [weak self] list, failure in
                 guard let self, self.loadToken == token else { return }
                 self.loading = false
-                self.entries = list ?? []
+                self.allEntries = list ?? []
                 self.loadError = failure
                 self.sortEntries()
                 self.table.reloadData()
@@ -467,7 +510,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
                 at: URL(fileURLWithPath: path, isDirectory: true),
                 includingPropertiesForKeys: keys,
                 options: showHidden ? [] : [.skipsHiddenFiles])
-            entries = urls.map { url in
+            allEntries = urls.map { url in
                 let values = try? url.resourceValues(forKeys: Set(keys))
                 var isDir = values?.isDirectory ?? false
                 if values?.isSymbolicLink == true { isDir = RsyncCommand.isDirectory(url.path) }
@@ -490,12 +533,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         let descriptor = table.sortDescriptors.first
         let key = descriptor?.key ?? "name"
         let ascending = descriptor?.ascending ?? true
-        entries.sort { a, b in
+        allEntries.sort { a, b in
             if a.isDirectory != b.isDirectory { return a.isDirectory }
             let byName = a.name.localizedStandardCompare(b.name) == .orderedAscending
             switch key {
             case "size":
-                let (x, y) = (a.size ?? -1, b.size ?? -1)
+                let (x, y) = (shownSize(a) ?? -1, shownSize(b) ?? -1)
                 if x == y { return byName }
                 return ascending ? x < y : x > y
             case "date":
@@ -506,6 +549,139 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
                 return ascending ? byName : !byName && a.name != b.name
             }
         }
+        applyFilter()
+    }
+
+    // MARK: - Filter
+
+    private static func folded(_ text: String) -> String {
+        text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    private func applyFilter() {
+        let needle = Self.folded(filterText.trimmingCharacters(in: .whitespaces))
+        entries = needle.isEmpty ? allEntries : allEntries.filter { Self.folded($0.name).contains(needle) }
+    }
+
+    private func setFilter(_ text: String) {
+        guard text != filterText else { return }
+        let keep = Set(selectedEntries.map { $0.name })
+        filterText = text
+        applyFilter()
+        table.reloadData()
+        table.deselectAll(nil)
+        select(names: keep, scroll: false)
+        updateFooter()
+        onSelectionChange?()
+    }
+
+    private func showFilterField(_ show: Bool) {
+        filterField.isHidden = !show
+        filterHeight.isActive = !show
+        filterGap.constant = show ? 6 : 0
+    }
+
+    /// Skryje filter bez prekreslenia – volá sa pri zmene priečinka, kde sa obsah načíta nanovo.
+    private func hideFilter() {
+        filterText = ""
+        filterField.stringValue = ""
+        showFilterField(false)
+    }
+
+    /// ⌘F: ukáže pole s filtrom a začne doň písať.
+    @objc func toggleFilter() {
+        if filterField.isHidden {
+            showFilterField(true)
+            window?.makeFirstResponder(filterField)
+        } else if window?.firstResponder === filterField.currentEditor() {
+            closeFilter()
+        } else {
+            window?.makeFirstResponder(filterField)
+        }
+    }
+
+    private func closeFilter() {
+        filterField.stringValue = ""
+        setFilter("")
+        showFilterField(false)
+        focus()
+    }
+
+    @objc private func filterEdited() {
+        setFilter(filterField.stringValue)
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        if (obj.object as? NSSearchField) === filterField { setFilter(filterField.stringValue) }
+    }
+
+    // MARK: - Veľkosť priečinkov
+
+    private func shownSize(_ entry: FileEntry) -> Int64? {
+        entry.size ?? folderSizes[entry.path]
+    }
+
+    /// Spočíta veľkosť označených priečinkov; bez označenia všetkých v paneli.
+    @objc func computeFolderSizes() {
+        let selected = selectedEntries.filter { $0.isDirectory }
+        let targets = (selected.isEmpty ? entries.filter { $0.isDirectory } : selected)
+            .filter { !sizing.contains($0.path) }
+        guard !targets.isEmpty else {
+            flashFooter(L("Nie je tu žiadny priečinok na spočítanie"))
+            return
+        }
+        targets.forEach { sizing.insert($0.path) }
+        refreshSizes()
+        let run = sizeRun
+
+        if let location = RemoteLocation(path) {
+            let paths = targets.compactMap { RemoteLocation($0.path)?.path }
+            let byRemotePath = Dictionary(uniqueKeysWithValues: targets.compactMap { entry in
+                RemoteLocation(entry.path).map { ($0.path, entry.path) }
+            })
+            let command = "du -sk -- " + paths.map { SSH.quote($0) }.joined(separator: " ")
+            SSH.run(host: location.host, command: command) { [weak self] _, output in
+                guard let self, !run.isCancelled else { return }
+                for line in output.split(separator: "\n") {
+                    let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
+                    guard parts.count == 2, let kb = Int64(parts[0]), let full = byRemotePath[parts[1]] else { continue }
+                    self.folderSizes[full] = kb * 1024
+                }
+                targets.forEach { self.sizing.remove($0.path) }
+                self.refreshSizes()
+            }
+            return
+        }
+
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            for entry in targets {
+                var total: Int64 = 0
+                let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey]
+                if let walker = FileManager.default.enumerator(at: URL(fileURLWithPath: entry.path, isDirectory: true),
+                                                               includingPropertiesForKeys: keys) {
+                    for case let url as URL in walker {
+                        if run.isCancelled { return }
+                        guard let values = try? url.resourceValues(forKeys: Set(keys)),
+                              values.isRegularFile == true else { continue }
+                        total += Int64(values.fileSize ?? 0)
+                    }
+                }
+                DispatchQueue.main.async {
+                    guard let self, !run.isCancelled else { return }
+                    self.folderSizes[entry.path] = total
+                    self.sizing.remove(entry.path)
+                    self.refreshSizes()
+                }
+            }
+        }
+    }
+
+    private func refreshSizes() {
+        let keep = Set(selectedEntries.map { $0.name })
+        if table.sortDescriptors.first?.key == "size" { sortEntries() }
+        table.reloadData()
+        select(names: keep, scroll: false)
+        updateFooter()
     }
 
     private func updateFooter() {
@@ -524,9 +700,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         var parts: [String] = []
         let selected = table.selectedRowIndexes
         if selected.isEmpty {
-            parts.append(L("\(entries.count) položiek"))
+            parts.append(filterText.isEmpty ? L("\(entries.count) položiek")
+                         : L("filter: \(entries.count) z \(allEntries.count) položiek"))
         } else {
-            let bytes = selected.reduce(Int64(0)) { $0 + ($1 < entries.count ? entries[$1].size ?? 0 : 0) }
+            let bytes = selected.reduce(Int64(0)) { $0 + ($1 < entries.count ? shownSize(entries[$1]) ?? 0 : 0) }
             var text = L("označené \(selected.count) z \(entries.count)")
             if bytes > 0 { text += " (\(Self.sizeFormatter.string(fromByteCount: bytes)))" }
             parts.append(text)
@@ -560,7 +737,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
                 cell.imageView?.image = NSWorkspace.shared.icon(forFile: entry.path)
             }
         case "size":
-            cell.textField?.stringValue = entry.size.map { Self.sizeFormatter.string(fromByteCount: $0) } ?? "—"
+            cell.textField?.stringValue = sizing.contains(entry.path) ? "…"
+                : (shownSize(entry).map { Self.sizeFormatter.string(fromByteCount: $0) } ?? "—")
         default:
             cell.textField?.stringValue = entry.modified.map { Self.dateFormatter.string(from: $0) } ?? ""
         }
@@ -622,6 +800,22 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     // MARK: - Pole s cestou
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        if control === filterField {
+            switch selector {
+            case #selector(NSResponder.cancelOperation(_:)):
+                closeFilter()
+                return true
+            case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.moveDown(_:)):
+                // Filter ostáva, kurzor sa vráti do zoznamu.
+                focus()
+                if table.selectedRow < 0, !entries.isEmpty {
+                    table.selectRowIndexes([0], byExtendingSelection: false)
+                }
+                return true
+            default:
+                return false
+            }
+        }
         guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
         let value = pathField.stringValue.trimmingCharacters(in: .whitespaces)
         let expanded = (value as NSString).expandingTildeInPath
@@ -887,6 +1081,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         entry(L("Otvoriť"), #selector(openSelected), enabled: !isRemote || singleFolder)
         entry(L("Náhľad"), #selector(togglePreview), enabled: !isRemote)
         entry(L("Ukázať vo Finderi"), #selector(revealInFinder), enabled: !isRemote)
+        entry(L("Spočítať veľkosť priečinka"), #selector(computeFolderSizes),
+              enabled: rows.contains { entries[$0].isDirectory })
         menu.addItem(.separator())
         let folders = rows.filter { entries[$0].isDirectory }.map { entries[$0].path }
         let favorites = Preferences.favorites
@@ -931,6 +1127,24 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         guard let target = sender.representedObject as? String else { return }
         navigate(to: target)
         focus()
+    }
+}
+
+/// Príznak zrušenia pre počítanie veľkostí na pozadí.
+final class SizeRun {
+    private let lock = NSLock()
+    private var cancelled = false
+
+    var isCancelled: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return cancelled
+    }
+
+    func cancel() {
+        lock.lock()
+        cancelled = true
+        lock.unlock()
     }
 }
 

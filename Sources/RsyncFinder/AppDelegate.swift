@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UserNotifications
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenuItemValidation, NSWindowDelegate, UNUserNotificationCenterDelegate {
     private var statusItem: NSStatusItem?
     private var transfers: TransfersWindowController?
     private var settings: SettingsWindowController?
@@ -569,7 +569,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         completionHandler([.banner, .sound])
     }
 
-    // MARK: - Hlavné menu (kvôli ⌘C/⌘V v textových poliach)
+    // MARK: - Hlavné menu
+
+    private func command(_ title: String, _ command: WindowCommand, _ key: String = "",
+                         _ modifiers: NSEvent.ModifierFlags = [.command]) -> NSMenuItem {
+        let entry = NSMenuItem(title: title, action: #selector(windowCommand(_:)), keyEquivalent: key)
+        entry.keyEquivalentModifierMask = modifiers
+        entry.target = self
+        entry.tag = command.rawValue
+        return entry
+    }
+
+    @objc private func windowCommand(_ sender: NSMenuItem) {
+        guard let command = WindowCommand(rawValue: sender.tag) else { return }
+        commander?.perform(command)
+    }
+
+    /// Príkazy panelov majú zmysel len vtedy, keď je okno s panelmi vpredu a nič ho neprekrýva.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        guard menuItem.action == #selector(windowCommand(_:)) else { return true }
+        guard let window = commander?.window else { return false }
+        return window.isKeyWindow && window.attachedSheet == nil
+    }
 
     private func buildMainMenu() {
         let main = NSMenu()
@@ -597,6 +618,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         edit.addItem(NSMenuItem(title: L("Zavrieť okno"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         editItem.submenu = edit
         main.addItem(editItem)
+
+        let paneItem = NSMenuItem()
+        let paneMenu = NSMenu(title: L("Panel"))
+        paneMenu.addItem(command(L("Filtrovať názvy"), .filter, "f"))
+        paneMenu.addItem(command(L("Spočítať veľkosť priečinkov"), .folderSizes, "i", [.command, .option]))
+        paneItem.submenu = paneMenu
+        main.addItem(paneItem)
 
         let windowItem = NSMenuItem()
         let windowMenu = NSMenu(title: L("Okno"))

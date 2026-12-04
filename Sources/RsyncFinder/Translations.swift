@@ -653,5 +653,23 @@ enum Translations {
             "Invalid address",
         "Priečinok sa nenašiel":
             "Folder not found",
+        "Panel":
+            "Pane",
+        "Filtrovať názvy":
+            "Filter Names",
+        "Spočítať veľkosť priečinkov":
+            "Calculate Folder Sizes",
+        "Filtrovať":
+            "Filter",
+        "Filtrovať názvy v tomto priečinku (⌘F)":
+            "Filter names in this folder (⌘F)",
+        "Filtrovať názvy v tomto priečinku":
+            "Filter names in this folder",
+        "Nie je tu žiadny priečinok na spočítanie":
+            "There is no folder here to measure",
+        "filter: %@ z %@ položiek":
+            "filter: %@ of %@ items",
+        "Spočítať veľkosť priečinka":
+            "Calculate Folder Size",
     ]
 }

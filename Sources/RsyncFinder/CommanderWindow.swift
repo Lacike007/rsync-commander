@@ -1,6 +1,11 @@
 import AppKit
 import SwiftUI
 
+/// Príkazy z hlavného menu, ktoré sa týkajú okna s panelmi.
+enum WindowCommand: Int {
+    case filter, folderSizes
+}
+
 /// Dvojpanelové okno: aktívny panel je zdroj, druhý panel je cieľ.
 final class CommanderWindowController: NSObject, NSWindowDelegate {
     let window: NSWindow
@@ -340,6 +345,13 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     }
 
     // MARK: - Akcie
+
+    func perform(_ command: WindowCommand) {
+        switch command {
+        case .filter: active.toggleFilter()
+        case .folderSizes: active.computeFolderSizes()
+        }
+    }
 
     @objc private func copyAction() { run(.copy) }
     @objc private func moveAction() { run(.move) }
