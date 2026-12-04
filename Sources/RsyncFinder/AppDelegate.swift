@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     // MARK: - Životný cyklus
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Preferences.applyAppearance()
         _ = RsyncTool.current // zistíme rsync hneď, skôr než sa začne čokoľvek asynchrónne
         buildMainMenu()
 
@@ -624,7 +625,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         paneMenu.addItem(command(L("Filtrovať názvy"), .filter, "f"))
         paneMenu.addItem(command(L("Spočítať veľkosť priečinkov"), .folderSizes, "i", [.command, .option]))
         paneItem.submenu = paneMenu
+
+        let toolsItem = NSMenuItem()
+        let toolsMenu = NSMenu(title: L("Nástroje"))
+        toolsMenu.addItem(command(L("Porovnať priečinky…"), .compare, "d"))
+        toolsItem.submenu = toolsMenu
         main.addItem(paneItem)
+        main.addItem(toolsItem)
 
         let windowItem = NSMenuItem()
         let windowMenu = NSMenu(title: L("Okno"))

@@ -7,6 +7,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let language = NSPopUpButton()
     private let codes = ["system", "sk", "en"]
     private let editor = NSPopUpButton()
+    private let appearance = NSPopUpButton()
+    private let appearances = ["system", "light", "dark"]
     private var editorChoices: [URL] = []
 
     var onMenuBarIconChange: (() -> Void)?
@@ -38,6 +40,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         languageRow.orientation = .horizontal
         languageRow.spacing = 8
 
+        appearance.addItems(withTitles: [L("Podľa systému"), L("Svetlý"), L("Tmavý")])
+        appearance.selectItem(at: appearances.firstIndex(of: Preferences.appearance) ?? 0)
+        appearance.target = self
+        appearance.action = #selector(appearanceChosen)
+        let appearanceRow = NSStackView(views: [NSTextField(labelWithString: L("Vzhľad:")), appearance])
+        appearanceRow.orientation = .horizontal
+        appearanceRow.spacing = 8
+
         rebuildEditors()
         editor.target = self
         editor.action = #selector(editorChosen)
@@ -45,7 +55,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         editorRow.orientation = .horizontal
         editorRow.spacing = 8
 
-        let column = NSStackView(views: [iconToggle, note, languageRow, editorRow])
+        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, editorRow])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 10
@@ -111,6 +121,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             Editors.current = url
         }
         rebuildEditors()
+    }
+
+    @objc private func appearanceChosen() {
+        Preferences.appearance = appearances[max(0, appearance.indexOfSelectedItem)]
+        Preferences.applyAppearance()
     }
 
     @objc private func languageChosen() {

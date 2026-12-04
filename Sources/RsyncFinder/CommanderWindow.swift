@@ -3,7 +3,7 @@ import SwiftUI
 
 /// Príkazy z hlavného menu, ktoré sa týkajú okna s panelmi.
 enum WindowCommand: Int {
-    case filter, folderSizes
+    case filter, folderSizes, compare
 }
 
 /// Dvojpanelové okno: aktívny panel je zdroj, druhý panel je cieľ.
@@ -28,6 +28,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private var expandedConstraints: [NSLayoutConstraint] = []
 
     private var keyField: NSTextField?
+    private var compare: CompareController?
 
     var onClose: (() -> Void)?
     var onShowTransfers: (() -> Void)?
@@ -47,7 +48,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private func build() {
         window.title = "Rsync Commander"
         window.isReleasedWhenClosed = false
-        window.minSize = NSSize(width: 820, height: 520)
+        window.minSize = NSSize(width: 960, height: 520)
         window.delegate = self
 
         let panes = NSStackView(views: [left, right])
@@ -66,6 +67,9 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let move = makeButton(.move, #selector(moveAction))
         let mirror = makeButton(.mirror, #selector(mirrorAction))
         let verify = makeButton(.verify, #selector(verifyAction))
+        let compareButton = NSButton(title: L("Porovnať…"), target: self, action: #selector(compareFolders))
+        compareButton.bezelStyle = .rounded
+        compareButton.toolTip = L("Porovná priečinky v oboch paneloch a ukáže rozdiely. Pri každom súbore sa dá zvoliť, či a ktorým smerom sa prenesie (⌘D).")
 
         let newDir = NSButton(title: L("Nový priečinok  F7"), target: self, action: #selector(newFolder))
         newDir.bezelStyle = .rounded
@@ -102,7 +106,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bar = NSStackView(views: [copy, move, mirror, verify, gap, newDir, edit, rename, delete, spacer, hiddenToggle, same, swap, refresh, help])
+        let bar = NSStackView(views: [copy, move, mirror, verify, compareButton, gap, newDir, edit, rename, delete, spacer, hiddenToggle, same, swap, refresh, help])
         bar.orientation = .horizontal
         bar.spacing = 8
 
@@ -350,6 +354,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         switch command {
         case .filter: active.toggleFilter()
         case .folderSizes: active.computeFolderSizes()
+        case .compare: compareFolders()
         }
     }
 
@@ -440,6 +445,38 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             draft.options.dryRun = false
             highlight(nil)
         }
+    }
+
+    // MARK: - Porovnanie priečinkov
+
+    @objc private func compareFolders() {
+        if left.isRemote && right.isRemote {
+            warn(L("Medzi dvoma servermi sa porovnávať nedá"), L("rsync vie pracovať len medzi týmto Macom a serverom. V jednom z panelov otvorte lokálny priečinok."))
+            return
+        }
+        for pane in [left, right] where pane.isRemote && RemoteLocation(pane.path) == nil {
+            warn(L("Toto umiestnenie sa porovnať nedá"), L("Porovnávať sa dá lokálny priečinok a priečinok na serveri cez SSH."))
+            return
+        }
+        guard !left.path.isEmpty, !right.path.isEmpty else { return }
+        if left.path == right.path {
+            warn(L("Oba panely ukazujú ten istý priečinok"), L("V druhom paneli otvorte priečinok, s ktorým chcete porovnávať."))
+            return
+        }
+        if RsyncCommand.unsafeRemotePath(in: [left.path, right.path], tool: .current) != nil {
+            warn(L("Názov so špeciálnymi znakmi"), RsyncCommand.unsafeRemoteMessage)
+            return
+        }
+        var options = draft.options
+        options.sources = []
+        options.destination = ""
+        let controller = CompareController(left: left.path, right: right.path, options: options)
+        controller.onSync = { [weak self] jobs in
+            // Úlohy sa spúšťajú až po zatvorení okna s porovnaním.
+            DispatchQueue.main.async { jobs.forEach { _ = self?.onStart?($0) } }
+        }
+        compare = controller
+        controller.begin(on: window)
     }
 
     // MARK: - Nový priečinok a mazanie

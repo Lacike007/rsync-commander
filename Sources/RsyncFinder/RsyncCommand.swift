@@ -135,6 +135,7 @@ enum RsyncCommand {
         if options.xattrs { args.append(tool.isModern ? "-X" : "-E") }
         if options.mode == .mirror { args.append("--delete") }
         for pattern in options.excludePatterns { args.append("--exclude=\(pattern)") }
+        if let list = options.filesFromPath { args.append("--files-from=\(list)") }
         // SSH so zdieľaným spojením, aby sa heslo pýtalo raz a nie pri každej fáze.
         if let host = (options.sources + [options.destination]).compactMap({ RemoteLocation($0)?.host }).first {
             args += ["-e", SSH.remoteShell(for: host)]
@@ -166,6 +167,27 @@ enum RsyncCommand {
 
     static var unsafeRemoteMessage: String {
         L("Vstavaný rsync v macOS nevie bezpečne pracovať s názvami na serveri, ktoré obsahujú medzery alebo špeciálne znaky. Nainštalujte novší rsync: ikona v menu lište → Nainštalovať novší rsync…")
+    }
+
+    /// rsync vo výpisoch nahrádza „netlačiteľné“ bajty zápisom \#ooo (osmičkovo) – v prostredí
+    /// LC_ALL=C aj časti písmen s diakritikou. Vráti pôvodný text.
+    static func decodeOutput(_ data: Data) -> String {
+        let bytes = [UInt8](data)
+        var out: [UInt8] = []
+        out.reserveCapacity(bytes.count)
+        var i = 0
+        func octal(_ b: UInt8) -> UInt8? { (48...55).contains(b) ? b - 48 : nil }
+        while i < bytes.count {
+            if bytes[i] == 92, i + 4 <= bytes.count - 1, bytes[i + 1] == 35,
+               let a = octal(bytes[i + 2]), a < 4, let b = octal(bytes[i + 3]), let c = octal(bytes[i + 4]) {
+                out.append(a << 6 | b << 3 | c)
+                i += 5
+            } else {
+                out.append(bytes[i])
+                i += 1
+            }
+        }
+        return String(decoding: out, as: UTF8.self)
     }
 
     static func display(phase: Phase, options: JobOptions, tool: RsyncTool) -> String {

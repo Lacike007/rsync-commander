@@ -220,7 +220,7 @@ enum RemoteLister {
                 group.wait()
                 p.waitUntilExit()
                 if p.terminationStatus == 0 {
-                    entries = parse(String(decoding: data, as: UTF8.self), showHidden: showHidden, fullPath: fullPath)
+                    entries = parse(RsyncCommand.decodeOutput(data), showHidden: showHidden, fullPath: fullPath)
                 } else {
                     let lines = String(decoding: errData, as: UTF8.self)
                         .split(separator: "\n").map(String.init)

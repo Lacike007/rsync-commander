@@ -82,6 +82,17 @@ if let flag = CommandLine.arguments.firstIndex(of: "--list"), flag + 1 < Command
     RunLoop.main.run()
 }
 
+// Test porovnania priečinkov: --compare <vľavo> <vpravo> [--checksum]
+if let flag = CommandLine.arguments.firstIndex(of: "--compare"), flag + 2 < CommandLine.arguments.count {
+    FolderCompare.compare(left: CommandLine.arguments[flag + 1], right: CommandLine.arguments[flag + 2],
+                          options: JobOptions(), checksum: CommandLine.arguments.contains("--checksum")) { items, failure in
+        if let failure { print("chyba: \(failure)"); exit(1) }
+        for item in items ?? [] { print(item.toRight ? "->" : "<-", item.checked ? "x" : " ", "\(item.kind)", item.path) }
+        exit(0)
+    }
+    RunLoop.main.run()
+}
+
 // Skrytý režim bez UI na testovanie jadra:
 //   RsyncFinder --headless <copy|move|mirror|verify> <cieľ> <zdroj>... [--bw MB] [--no-verify] [--dry-run] [--contents]
 if let flag = CommandLine.arguments.firstIndex(of: "--headless") {

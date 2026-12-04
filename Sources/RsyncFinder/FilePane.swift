@@ -12,6 +12,8 @@ struct FileEntry {
     let isDirectory: Bool
     let size: Int64?
     let modified: Date?
+    /// Riadok „..“ navrchu zoznamu – nie je to položka priečinka a nedá sa označiť na prenos.
+    var isParent = false
 }
 
 enum PaneCommand {
@@ -90,11 +92,17 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     var isRemote: Bool { RsyncCommand.isRemote(path) }
 
     var selectedEntries: [FileEntry] {
-        table.selectedRowIndexes.compactMap { $0 < entries.count ? entries[$0] : nil }
+        table.selectedRowIndexes.compactMap { $0 < entries.count && !entries[$0].isParent ? entries[$0] : nil }
+    }
+
+    /// Nadradený priečinok, alebo nil na koreni disku či v domovskom priečinku na serveri.
+    private var parentPath: String? {
+        if isRemote { return RemoteLocation(path)?.parent }
+        return path == "/" || path.isEmpty ? nil : (path as NSString).deletingLastPathComponent
     }
 
     var selectedPaths: [String] {
-        table.selectedRowIndexes.compactMap { $0 < entries.count ? entries[$0].path : nil }
+        selectedEntries.map { $0.path }
     }
 
     // MARK: - Zostavenie
@@ -271,7 +279,11 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         table.reloadData()
         table.deselectAll(nil)
         select(names: names)
-        if names.isEmpty { table.scrollRowToVisible(0) }
+        if names.isEmpty {
+            // Kurzor hneď na prvom riadku („..“), aby sa dalo pokračovať klávesnicou.
+            if !entries.isEmpty { table.selectRowIndexes([0], byExtendingSelection: false) }
+            table.scrollRowToVisible(0)
+        }
         updateFooter()
         onPathChange?()
     }
@@ -316,6 +328,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     @objc private func openSelected() {
         let rows = table.selectedRowIndexes.filter { $0 < entries.count }
         guard let first = rows.first else { return }
+        if rows.count == 1, entries[first].isParent {
+            goUp()
+            return
+        }
         if rows.count == 1, entries[first].isDirectory {
             navigate(to: entries[first].path)
             return
@@ -332,7 +348,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     @objc private func doubleClicked() {
         let row = table.clickedRow
         guard row >= 0, row < entries.count else { return }
-        if entries[row].isDirectory {
+        if entries[row].isParent {
+            goUp()
+        } else if entries[row].isDirectory {
             navigate(to: entries[row].path)
         } else if isRemote {
             NSSound.beep()
@@ -348,14 +366,14 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     @objc private func revealInFinder() {
         guard !isRemote else { return }
-        let urls = table.selectedRowIndexes.filter { $0 < entries.count }.map { entries[$0].url }
+        let urls = selectedEntries.map { $0.url }
         if !urls.isEmpty { NSWorkspace.shared.activateFileViewerSelecting(urls) }
     }
 
     // MARK: - Náhľad (Quick Look)
 
     private var previewURLs: [URL] {
-        table.selectedRowIndexes.filter { $0 < entries.count }.map { entries[$0].url }
+        selectedEntries.map { $0.url }
     }
 
     /// Medzerník ako vo Finderi: ukáže alebo skryje náhľad označených položiek.
@@ -481,8 +499,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     private func loadEntries() {
         loadError = nil
-        entries = []
         allEntries = []
+        applyFilter()
         loading = false
         loadToken += 1
         if isRemote {
@@ -560,7 +578,14 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     private func applyFilter() {
         let needle = Self.folded(filterText.trimmingCharacters(in: .whitespaces))
-        entries = needle.isEmpty ? allEntries : allEntries.filter { Self.folded($0.name).contains(needle) }
+        let shown = needle.isEmpty ? allEntries : allEntries.filter { Self.folded($0.name).contains(needle) }
+        // Riadok „..“ je vždy prvý, bez ohľadu na radenie a filter.
+        if let parentPath {
+            entries = [FileEntry(url: URL(fileURLWithPath: isRemote ? "/" : parentPath), path: parentPath, name: "..",
+                                 isDirectory: true, size: nil, modified: nil, isParent: true)] + shown
+        } else {
+            entries = shown
+        }
     }
 
     private func setFilter(_ text: String) {
@@ -624,7 +649,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     /// Spočíta veľkosť označených priečinkov; bez označenia všetkých v paneli.
     @objc func computeFolderSizes() {
         let selected = selectedEntries.filter { $0.isDirectory }
-        let targets = (selected.isEmpty ? entries.filter { $0.isDirectory } : selected)
+        let targets = (selected.isEmpty ? entries.filter { $0.isDirectory && !$0.isParent } : selected)
             .filter { !sizing.contains($0.path) }
         guard !targets.isEmpty else {
             flashFooter(L("Nie je tu žiadny priečinok na spočítanie"))
@@ -698,13 +723,14 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             return
         }
         var parts: [String] = []
-        let selected = table.selectedRowIndexes
+        let selected = selectedEntries
+        let shownCount = entries.filter { !$0.isParent }.count
         if selected.isEmpty {
-            parts.append(filterText.isEmpty ? L("\(entries.count) položiek")
-                         : L("filter: \(entries.count) z \(allEntries.count) položiek"))
+            parts.append(filterText.isEmpty ? L("\(shownCount) položiek")
+                         : L("filter: \(shownCount) z \(allEntries.count) položiek"))
         } else {
-            let bytes = selected.reduce(Int64(0)) { $0 + ($1 < entries.count ? shownSize(entries[$1]) ?? 0 : 0) }
-            var text = L("označené \(selected.count) z \(entries.count)")
+            let bytes = selected.reduce(Int64(0)) { $0 + (shownSize($1) ?? 0) }
+            var text = L("označené \(selected.count) z \(shownCount)")
             if bytes > 0 { text += " (\(Self.sizeFormatter.string(fromByteCount: bytes)))" }
             parts.append(text)
         }
@@ -729,7 +755,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         switch id.rawValue {
         case "name":
             cell.textField?.stringValue = entry.name
-            if isRemote {
+            if entry.isParent {
+                cell.imageView?.image = NSImage(systemSymbolName: "arrow.turn.left.up", accessibilityDescription: L("O úroveň vyššie"))
+            } else if isRemote {
                 let type = entry.isDirectory ? UTType.folder
                     : (UTType(filenameExtension: (entry.name as NSString).pathExtension) ?? .data)
                 cell.imageView?.image = NSWorkspace.shared.icon(for: type)
@@ -737,7 +765,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 cell.imageView?.image = NSWorkspace.shared.icon(forFile: entry.path)
             }
         case "size":
-            cell.textField?.stringValue = sizing.contains(entry.path) ? "…"
+            cell.textField?.stringValue = entry.isParent ? "" : sizing.contains(entry.path) ? "…"
                 : (shownSize(entry).map { Self.sizeFormatter.string(fromByteCount: $0) } ?? "—")
         default:
             cell.textField?.stringValue = entry.modified.map { Self.dateFormatter.string(from: $0) } ?? ""
@@ -918,7 +946,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         // tak priečinka, ktorý je v paneli otvorený. Vždy ho menujeme.
         menu.addItem(.separator())
         let selectedFolders = table.selectedRowIndexes
-            .filter { $0 < entries.count && entries[$0].isDirectory }
+            .filter { $0 < entries.count && entries[$0].isDirectory && !entries[$0].isParent }
             .map { entries[$0].path }
         let targets = selectedFolders.isEmpty ? (path.isEmpty ? [] : [path]) : selectedFolders
         let new = targets.filter { !favorites.contains($0) }
@@ -1049,7 +1077,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         guard !isRemote || RemoteLocation(path) != nil else { return }
 
         // Ako vo Finderi: pravý klik mimo označenia označí položku pod kurzorom.
-        let clicked = table.clickedRow
+        var clicked = table.clickedRow
+        // Riadok „..“ sa správa ako prázdne miesto: menu sa týka otvoreného priečinka.
+        if clicked >= 0, clicked < entries.count, entries[clicked].isParent { clicked = -1 }
         if clicked >= 0, !table.selectedRowIndexes.contains(clicked) {
             table.selectRowIndexes([clicked], byExtendingSelection: false)
         } else if clicked < 0 {
@@ -1076,7 +1106,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             return
         }
 
-        let rows = table.selectedRowIndexes.filter { $0 < entries.count }
+        let rows = table.selectedRowIndexes.filter { $0 < entries.count && !entries[$0].isParent }
         let singleFolder = rows.count == 1 && (rows.first.map { entries[$0].isDirectory } ?? false)
         entry(L("Otvoriť"), #selector(openSelected), enabled: !isRemote || singleFolder)
         entry(L("Náhľad"), #selector(togglePreview), enabled: !isRemote)

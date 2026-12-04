@@ -671,5 +671,85 @@ enum Translations {
             "filter: %@ of %@ items",
         "Spočítať veľkosť priečinka":
             "Calculate Folder Size",
+        "Nástroje":
+            "Tools",
+        "Porovnať priečinky…":
+            "Compare Folders…",
+        "Porovnať…":
+            "Compare…",
+        "Porovná priečinky v oboch paneloch a ukáže rozdiely. Pri každom súbore sa dá zvoliť, či a ktorým smerom sa prenesie (⌘D).":
+            "Compares the folders in both panes and shows the differences. For each file you choose whether and in which direction it is transferred (⌘D).",
+        "Medzi dvoma servermi sa porovnávať nedá":
+            "Cannot compare between two servers",
+        "rsync vie pracovať len medzi týmto Macom a serverom. V jednom z panelov otvorte lokálny priečinok.":
+            "rsync only works between this Mac and a server. Open a local folder in one of the panes.",
+        "Toto umiestnenie sa porovnať nedá":
+            "This location cannot be compared",
+        "Porovnávať sa dá lokálny priečinok a priečinok na serveri cez SSH.":
+            "You can compare a local folder and a folder on a server over SSH.",
+        "V druhom paneli otvorte priečinok, s ktorým chcete porovnávať.":
+            "Open the folder you want to compare with in the other pane.",
+        "Porovnať aj obsah súborov (kontrolné súčty, pomalšie)":
+            "Also compare file contents (checksums, slower)",
+        "Porovnanie priečinkov":
+            "Folder Comparison",
+        "Vľavo: %@":
+            "Left: %@",
+        "Vpravo: %@":
+            "Right: %@",
+        "Smer":
+            "Direction",
+        "Súbor":
+            "File",
+        "Stav":
+            "Status",
+        "Označiť všetko":
+            "Check All",
+        "Zrušiť označenie":
+            "Uncheck All",
+        "Porovnať znova":
+            "Compare Again",
+        "Bez tejto voľby sa súbory porovnávajú podľa veľkosti a času zmeny.":
+            "Without this option files are compared by size and modification time.",
+        "Zavrieť":
+            "Close",
+        "Synchronizovať označené":
+            "Synchronize Checked",
+        "Medzerník označí alebo odznačí vybrané riadky. Klik na šípku otočí smer. Nič sa nemaže.":
+            "Space checks or unchecks the selected rows. Click an arrow to flip the direction. Nothing is deleted.",
+        "Porovnávam…":
+            "Comparing…",
+        "Porovnanie zlyhalo: %@":
+            "Comparison failed: %@",
+        "Synchronizovať označené (%@)":
+            "Synchronize Checked (%@)",
+        "Priečinky sa zhodujú – nie je čo prenášať.":
+            "The folders match – nothing to transfer.",
+        "Rozdielov: %@ · označené doprava: %@, doľava: %@":
+            "Differences: %@ · checked to the right: %@, to the left: %@",
+        " · nerozhodnuté: %@":
+            " · undecided: %@",
+        "len vľavo":
+            "only on the left",
+        "len vpravo":
+            "only on the right",
+        "novší vľavo":
+            "newer on the left",
+        "novší vľavo – prepíše sa starším":
+            "newer on the left – will be overwritten by the older one",
+        "novší vpravo – prepíše sa starším":
+            "newer on the right – will be overwritten by the older one",
+        "novší vpravo":
+            "newer on the right",
+        "líši sa, rovnaký čas":
+            "differs, same time",
+        "Kliknutím otočíte smer prenosu":
+            "Click to flip the transfer direction",
+        "Svetlý":
+            "Light",
+        "Tmavý":
+            "Dark",
+        "Vzhľad:":
+            "Appearance:",
     ]
 }

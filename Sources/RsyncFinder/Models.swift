@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 enum JobMode: String, CaseIterable, Codable, Identifiable {
     case copy, move, mirror, verify
@@ -51,6 +51,8 @@ struct JobOptions: Codable, Equatable {
     var extraArgs = ""
 
     var openTerminal = false
+    /// Zoznam súborov (cesty vzhľadom na zdroj) pre --files-from; používa ho porovnanie priečinkov.
+    var filesFromPath: String?
 
     var excludePatterns: [String] {
         var list = excludes
@@ -97,6 +99,7 @@ enum Preferences {
         opts.sources = []
         opts.destination = ""
         opts.dryRun = false
+        opts.filesFromPath = nil
         return opts
     }
 
@@ -182,6 +185,20 @@ enum Preferences {
         // Pri rovnakých názvoch pomôže vidieť aj nadradený priečinok.
         let parent = ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent
         return parent.isEmpty || parent == "/" ? name : "\(name)  —  \(parent)"
+    }
+
+    /// Vzhľad okien: "system", "light" alebo "dark".
+    static var appearance: String {
+        get { UserDefaults.standard.string(forKey: "appearance") ?? "system" }
+        set { UserDefaults.standard.set(newValue, forKey: "appearance") }
+    }
+
+    static func applyAppearance() {
+        switch appearance {
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        default: NSApp.appearance = nil
+        }
     }
 
     static var recentDestinations: [String] {
