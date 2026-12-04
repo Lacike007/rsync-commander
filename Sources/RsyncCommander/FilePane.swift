@@ -47,7 +47,7 @@ final class PaneTableView: NSTableView {
 /// Jeden panel so zoznamom súborov – polovica dvojpanelového okna.
 final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate, NSMenuDelegate,
                       QLPreviewPanelDataSource, QLPreviewPanelDelegate {
-    static let volumeEjecting = Notification.Name("RsyncFinderVolumeEjecting")
+    static let volumeEjecting = Notification.Name("RsyncCommanderVolumeEjecting")
 
 
     private(set) var path = ""
@@ -87,7 +87,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     /// Položky pustené myšou alebo vložené zo schránky: (zdroje, cieľový priečinok, presunúť).
     var onTransfer: (([String], String, Bool) -> Void)?
     /// Cesty na serveri v schránke a pri ťahaní (lokálne súbory idú ako bežné adresy súborov).
-    static let pathsType = NSPasteboard.PasteboardType("local.rsyncfinder.paths")
+    static let pathsType = NSPasteboard.PasteboardType("local.rsynccommander.paths")
     /// Načítanie priečinka trvalo podozrivo dlho (typicky čakalo na systémový dialóg s povolením).
     var onSlowLoad: (() -> Void)?
 

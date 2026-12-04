@@ -77,7 +77,7 @@ final class RemoteEditor {
 
     private init() {
         root = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("RsyncFinder/edit", isDirectory: true)
+            .appendingPathComponent("RsyncCommander/edit", isDirectory: true)
         // Zvyšky z minulého behu už nikto nesleduje.
         try? FileManager.default.removeItem(at: root)
     }

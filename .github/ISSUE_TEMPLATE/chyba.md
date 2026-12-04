@@ -19,5 +19,5 @@ labels: bug
 - rsync (je v menu ikony v lište / shown in the menu bar icon menu):
 - Mac: Apple Silicon / Intel
 
-**Log** (voliteľné, `~/Library/Logs/RsyncFinder/` – pozor na cesty a názvy súborov, ktoré nechcete zverejniť)
+**Log** (voliteľné, `~/Library/Logs/RsyncCommander/` – pozor na cesty a názvy súborov, ktoré nechcete zverejniť)
 

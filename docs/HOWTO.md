@@ -38,7 +38,7 @@ Step-by-step recipes for common tasks.
 
 ## First launch
 
-1. Launch `RsyncFinder.app`. The two-pane window opens right away and the app is in the Dock
+1. Launch `Rsync Commander.app`. The two-pane window opens right away and the app is in the Dock
    like any other.
 2. If the app offers to install a newer rsync, we recommend accepting – with the rsync built
    into macOS, progress is only approximate. Details are in the
@@ -502,13 +502,13 @@ Finder's context menu follow the system language.
 
 **The app won't open (“developer cannot be verified”).** It is not signed with an Apple
 certificate. System Settings → Privacy & Security → **Open Anyway**, or in Terminal:
-`xattr -dr com.apple.quarantine /Applications/RsyncFinder.app`
+`xattr -dr com.apple.quarantine "/Applications/Rsync Commander.app"`
 
 **There are no Rsync items in Finder.** System Settings → Keyboard → Keyboard Shortcuts →
 Services → Files and Folders, and tick them. Or run `killall Finder` in Terminal.
 
 **A pane says “The folder can't be read”.** macOS has not allowed the app access. System
-Settings → Privacy & Security → Files and Folders (or Full Disk Access) → allow RsyncFinder.
+Settings → Privacy & Security → Files and Folders (or Full Disk Access) → allow Rsync Commander.
 
 **The system keeps asking for permissions.** This happens after every rebuild from source –
 the app is unsigned, so macOS treats each build as a new app.
@@ -532,7 +532,7 @@ error, rsync is probably not installed on the server.
 **The password window doesn't appear or is hidden.** Look behind other windows – the dialog
 belongs to the system, not the app. Key login is more convenient: `ssh-copy-id user@server`.
 
-**Where are the logs?** Icon → **Open Logs Folder**, or `~/Library/Logs/RsyncFinder/`.
+**Where are the logs?** Icon → **Open Logs Folder**, or `~/Library/Logs/RsyncCommander/`.
 
 Didn't find an answer? Ask in [Discussions](https://github.com/Lacike007/rsync-commander/discussions)
 or open an [issue](https://github.com/Lacike007/rsync-commander/issues/new/choose).

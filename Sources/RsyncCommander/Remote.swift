@@ -127,7 +127,7 @@ enum SSH {
     private static func askpassPath() -> String? {
         guard let binary = Bundle.main.executablePath else { return nil }
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("RsyncFinder", isDirectory: true)
+            .appendingPathComponent("RsyncCommander", isDirectory: true)
         let url = dir.appendingPathComponent("askpass.sh")
         let script = "#!/bin/sh\nexec \(quote(binary)) --askpass \"$1\"\n"
         do {

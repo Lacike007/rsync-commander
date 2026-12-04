@@ -31,7 +31,7 @@ struct PaneTheme: Codable, Equatable {
 }
 
 enum Themes {
-    static let changed = Notification.Name("RsyncFinderThemeChanged")
+    static let changed = Notification.Name("RsyncCommanderThemeChanged")
 
     /// Farby klasických správcov súborov z čias DOS-u (16-farebná paleta).
     static let presets: [(id: String, title: String, theme: PaneTheme)] = [

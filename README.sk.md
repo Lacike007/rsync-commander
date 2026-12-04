@@ -33,12 +33,14 @@ návod otvára tlačidlo **?** v okne appky.
 
 1. Stiahnite `RsyncCommander.zip` z [posledného vydania](https://github.com/Lacike007/rsync-commander/releases/latest)
    a rozbaľte ho. Appka beží na Apple Silicon aj Inteli, macOS 13 alebo novší.
-2. Presuňte `RsyncFinder.app` do priečinka Aplikácie.
+2. Presuňte `Rsync Commander.app` do priečinka Aplikácie. Do verzie 2.2 sa appka volala
+   `RsyncFinder.app`; pri prechode na novšiu ju zmažte. Nastavenia a obľúbené miesta sa
+   pri prvom spustení prevezmú.
 3. Appka nie je podpísaná certifikátom Apple, takže ju macOS pri prvom spustení zablokuje.
    Povolíte ju v Nastavenia systému → Súkromie a bezpečnosť → *Otvoriť aj tak*, alebo
    príkazom:
    ```sh
-   xattr -dr com.apple.quarantine /Applications/RsyncFinder.app
+   xattr -dr com.apple.quarantine "/Applications/Rsync Commander.app"
    ```
 4. Spustite ju. Položky v kontextovom menu Findera sa zaregistrujú samy (prípadne až po
    `killall Finder`).
@@ -53,7 +55,7 @@ cd rsync-commander
 ./scripts/build.sh install
 ```
 
-Skript appku zostaví, nainštaluje do `~/Applications/RsyncFinder.app`, zaregistruje položky
+Skript appku zostaví, nainštaluje do `~/Applications/Rsync Commander.app`, zaregistruje položky
 v kontextovom menu Findera a spustí ju. Appka nie je podpísaná vývojárskym certifikátom, preto
 sa zostavuje lokálne; macOS sa pri prvom prístupe k priečinkom (Dokumenty, externé disky) opýta
 na povolenie.
@@ -84,7 +86,7 @@ Terminál, v ktorom prebehne inštalácia – ak chýba aj Homebrew, najprv sa n
 Vlastnú cestu k rsyncu nastavíte takto:
 
 ```sh
-defaults write local.rsyncfinder rsyncPath /cesta/k/rsync
+defaults write local.rsynccommander rsyncPath /cesta/k/rsync
 ```
 
 ## Použitie
@@ -164,7 +166,7 @@ pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminá
   po ňom neostávali zdanlivo prázdne priečinky.
 - Ak položky v menu Findera nevidno: Nastavenia systému → Klávesnica → Klávesové skratky →
   Služby → Súbory a priečinky, prípadne `killall Finder`.
-- Logy sú v `~/Library/Logs/RsyncFinder/`.
+- Logy sú v `~/Library/Logs/RsyncCommander/`.
 
 ## Bezpečnosť
 
@@ -193,7 +195,7 @@ Bezpečnostnú chybu prosím nahláste cez
 ## Vývoj
 
 ```sh
-./scripts/build.sh            # zostaví build/RsyncFinder.app
+./scripts/build.sh            # zostaví build/Rsync Commander.app
 ./scripts/build.sh install    # + nainštaluje, zaregistruje služby a spustí
 ./scripts/build.sh package    # univerzálna appka (arm64 + x86_64) zabalená do build/RsyncCommander.zip
 swift scripts/make_icon.swift # pregeneruje Resources/AppIcon.icns
@@ -202,8 +204,8 @@ swift scripts/make_icon.swift # pregeneruje Resources/AppIcon.icns
 Jadro sa dá vyskúšať bez UI:
 
 ```sh
-.build/release/RsyncFinder --headless copy /cieľ /zdroj --bw 10
-.build/release/RsyncFinder -forceSystemRsync YES --headless verify /cieľ /zdroj
+.build/release/RsyncCommander --headless copy /cieľ /zdroj --bw 10
+.build/release/RsyncCommander -forceSystemRsync YES --headless verify /cieľ /zdroj
 ```
 
 | Súbor | Obsah |

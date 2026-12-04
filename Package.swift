@@ -2,12 +2,12 @@
 import PackageDescription
 
 let package = Package(
-    name: "RsyncFinder",
+    name: "RsyncCommander",
     platforms: [.macOS(.v13)],
     targets: [
         .executableTarget(
-            name: "RsyncFinder",
-            path: "Sources/RsyncFinder"
+            name: "RsyncCommander",
+            path: "Sources/RsyncCommander"
         )
     ]
 )

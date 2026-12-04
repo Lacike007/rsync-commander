@@ -17,8 +17,8 @@ ALLOW = {"Prebieha %@", "prenos", "%@ prenosov", "Disky", "Prenos", "Overovanie"
          "Domov", "Plocha", "Dokumenty", "Limit", "Nastavenia", "Prenosy", "Okno", "Typ:", "Názov:", "Servery", "Hotovo"}
 DENY = {"Rsync Commander", "%@×%@", "rsync %@ – %@", "init(coder:) has not been implemented",
         "openrsync (%@)", "Transfer starting:", "rsync error:", "rsync warning:", "Permission denied",
-        "RsyncFinder – %@\nrsync %@ (%@)\n", "použitie: --headless <mode> <cieľ> <zdroj>...\n",
-        "Jazyk / Language", "Slovenčina", "RsyncFinderFavoritesChanged", "RsyncFinderVolumeEjecting", "Jazyk / Language:", "SSH / SFTP",
+        "Rsync Commander – %@\nrsync %@ (%@)\n", "použitie: --headless <mode> <cieľ> <zdroj>...\n",
+        "Jazyk / Language", "Slovenčina", "RsyncCommanderFavoritesChanged", "RsyncCommanderVolumeEjecting", "Jazyk / Language:", "SSH / SFTP",
         "rsc-%C", "ControlPath=~/.ssh/rsc-%C", "yyyy/MM/dd HH:mm:ss", "rsync %@", "mkdir -p -- %@", "rm -rf -- ",
         "[ -e %@ ] && exit 17; mv -- %@ %@", "Rsync Commander: %@", "#!/bin/sh\nexec %@ --askpass \"$1\"\n",
         "protocol %@", "rsync %@", "%@/%@.app", "Editor (F4):", "Sublime Text", "Visual Studio Code", "%@'s password:", "@%@'s password:", "enter passphrase for key", "imported=%@ updated=%@ skipped=%@ passwords=%@ warnings=%@", "%@, %@", "; do stat -c '%s %Y' -- \"$f\" 2>/dev/null || stat -f '%z %m' -- \"$f\" 2>/dev/null || echo -; done", "cd -- %@ && %@", "for f in ", " -iname %@ 2>/dev/null | head -n %@", " -not -path '*/.*'", "#!/bin/zsh\nclear\nexec ", "cd -- %@ && %@", "exec \"$SHELL\" -l", "find %@ -mindepth 1", "mv -- %@ %@", "du -sk -- "}
@@ -34,7 +34,7 @@ def eligible(lit):
     return bool(' ' in plain.strip() or re.search(r'[^\x00-\x7f]', plain))
 
 keys = {}
-for f in sorted(glob.glob('Sources/RsyncFinder/*.swift')):
+for f in sorted(glob.glob('Sources/RsyncCommander/*.swift')):
     name = f.split('/')[-1]
     if name in SKIP_FILES: continue
     src = open(f).read()
@@ -66,7 +66,7 @@ for k, v in EN.items():
     if k in keys:
         out += f'        "{esc(k)}":\n            "{esc(v)}",\n'
 out += '    ]\n}\n'
-open('Sources/RsyncFinder/Translations.swift', 'w').write(out)
+open('Sources/RsyncCommander/Translations.swift', 'w').write(out)
 print(len(keys), 'texts,', len(missing), 'missing English')
 for k in missing:
     print('  MISSING:', json.dumps(k, ensure_ascii=False))

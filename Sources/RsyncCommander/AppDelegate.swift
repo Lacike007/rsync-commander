@@ -127,7 +127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         return .terminateNow
     }
 
-    /// Súbory pustené na appku alebo `open -a RsyncFinder <cesty>`.
+    /// Súbory pustené na appku alebo `open -a "Rsync Commander" <cesty>`.
     func application(_ application: NSApplication, open urls: [URL]) {
         let paths = urls.filter { $0.isFileURL }.map { $0.path }
         if !paths.isEmpty { openCommander(mode: nil, sources: paths) }
@@ -351,7 +351,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             text = flashText
         }
         button.title = text.isEmpty ? "" : " " + text
-        button.toolTip = active.first.map { "\($0.options.shortTitle)\n\($0.statusText)\n\($0.currentFile)" } ?? "RsyncFinder"
+        button.toolTip = active.first.map { "\($0.options.shortTitle)\n\($0.statusText)\n\($0.currentFile)" } ?? "Rsync Commander"
     }
 
     private func flash(_ text: String) {
@@ -556,7 +556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     @objc private func openLogsFolder() {
         let dir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Logs/RsyncFinder", isDirectory: true)
+            .appendingPathComponent("Logs/RsyncCommander", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         NSWorkspace.shared.open(dir)
     }
@@ -583,7 +583,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         echo
         """
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("rsyncfinder-\(job.id.uuidString.prefix(8)).command")
+            .appendingPathComponent("rsynccommander-\(job.id.uuidString.prefix(8)).command")
         do {
             try script.write(to: url, atomically: true, encoding: .utf8)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)

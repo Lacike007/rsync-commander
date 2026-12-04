@@ -1,5 +1,27 @@
 import AppKit
 
+// Do verzie 2.2 sa appka volala RsyncFinder (`local.rsyncfinder`). Pri prvom spustení pod novým
+// menom prevezme jej nastavenia a logy, aby obľúbené miesta, porty a kľúče nezmizli.
+if Bundle.main.bundleIdentifier == "local.rsynccommander" {
+    let defaults = UserDefaults.standard
+    if !defaults.bool(forKey: "migratedFromRsyncFinder") {
+        if let old = defaults.persistentDomain(forName: "local.rsyncfinder") {
+            let current = defaults.persistentDomain(forName: "local.rsynccommander") ?? [:]
+            defaults.setPersistentDomain(old.merging(current) { _, new in new }, forName: "local.rsynccommander")
+        }
+        defaults.set(true, forKey: "migratedFromRsyncFinder")
+        let fm = FileManager.default
+        let library = fm.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+        let oldLogs = library.appendingPathComponent("Logs/RsyncFinder", isDirectory: true)
+        let newLogs = library.appendingPathComponent("Logs/RsyncCommander", isDirectory: true)
+        if fm.fileExists(atPath: oldLogs.path), !fm.fileExists(atPath: newLogs.path) {
+            try? fm.moveItem(at: oldLogs, to: newLogs)
+        }
+        try? fm.removeItem(at: library.appendingPathComponent("Application Support/RsyncFinder", isDirectory: true))
+        try? fm.removeItem(at: library.appendingPathComponent("Caches/RsyncFinder", isDirectory: true))
+    }
+}
+
 if let flag = CommandLine.arguments.firstIndex(of: "--status-icon-preview"), flag + 1 < CommandLine.arguments.count {
     Icons.writeStatusPreview(to: CommandLine.arguments[flag + 1])
     exit(0)
@@ -158,7 +180,7 @@ if let flag = CommandLine.arguments.firstIndex(of: "--compare"), flag + 2 < Comm
 }
 
 // Skrytý režim bez UI na testovanie jadra:
-//   RsyncFinder --headless <copy|move|mirror|verify> <cieľ> <zdroj>... [--bw MB] [--no-verify] [--dry-run] [--contents]
+//   RsyncCommander --headless <copy|move|mirror|verify> <cieľ> <zdroj>... [--bw MB] [--no-verify] [--dry-run] [--contents]
 if let flag = CommandLine.arguments.firstIndex(of: "--headless") {
     var rest = Array(CommandLine.arguments[(flag + 1)...])
     var options = JobOptions()

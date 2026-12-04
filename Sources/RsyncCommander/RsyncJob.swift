@@ -58,7 +58,7 @@ final class RsyncJob {
         self.tool = tool
 
         let dir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("Logs/RsyncFinder", isDirectory: true)
+            .appendingPathComponent("Logs/RsyncCommander", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyyMMdd-HHmmss"
@@ -95,7 +95,7 @@ final class RsyncJob {
         started = Date()
         FileManager.default.createFile(atPath: logURL.path, contents: nil)
         logHandle = try? FileHandle(forWritingTo: logURL)
-        log("RsyncFinder – \(options.shortTitle)\nrsync \(tool.version) (\(tool.path))\n")
+        log("Rsync Commander – \(options.shortTitle)\nrsync \(tool.version) (\(tool.path))\n")
 
         if !RsyncCommand.isRemote(options.destination) && !options.dryRun && options.mode != .verify {
             let dest = RsyncCommand.normalizedDestination(options.destination)

@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleName</key>
-	<string>RsyncFinder</string>
+	<string>Rsync Commander</string>
 	<key>CFBundleDisplayName</key>
-	<string>RsyncFinder</string>
+	<string>Rsync Commander</string>
 	<key>CFBundleIdentifier</key>
-	<string>local.rsyncfinder</string>
+	<string>local.rsynccommander</string>
 	<key>CFBundleExecutable</key>
-	<string>RsyncFinder</string>
+	<string>RsyncCommander</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
@@ -74,7 +74,7 @@
 			<key>NSMessage</key>
 			<string>runService</string>
 			<key>NSPortName</key>
-			<string>RsyncFinder</string>
+			<string>Rsync Commander</string>
 			<key>NSUserData</key>
 			<string>copy</string>
 			<key>NSSendFileTypes</key>
@@ -93,7 +93,7 @@
 			<key>NSMessage</key>
 			<string>runService</string>
 			<key>NSPortName</key>
-			<string>RsyncFinder</string>
+			<string>Rsync Commander</string>
 			<key>NSUserData</key>
 			<string>move</string>
 			<key>NSSendFileTypes</key>
@@ -112,7 +112,7 @@
 			<key>NSMessage</key>
 			<string>runService</string>
 			<key>NSPortName</key>
-			<string>RsyncFinder</string>
+			<string>Rsync Commander</string>
 			<key>NSUserData</key>
 			<string>mirror</string>
 			<key>NSSendFileTypes</key>
@@ -131,7 +131,7 @@
 			<key>NSMessage</key>
 			<string>runService</string>
 			<key>NSPortName</key>
-			<string>RsyncFinder</string>
+			<string>Rsync Commander</string>
 			<key>NSUserData</key>
 			<string>verify</string>
 			<key>NSSendFileTypes</key>

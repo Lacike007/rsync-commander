@@ -33,11 +33,13 @@ opens from the **?** button in the app window.
 
 1. Download `RsyncCommander.zip` from the [latest release](https://github.com/Lacike007/rsync-commander/releases/latest)
    and unzip it. The app runs on Apple Silicon and Intel, macOS 13 or later.
-2. Move `RsyncFinder.app` to your Applications folder.
+2. Move `Rsync Commander.app` to your Applications folder. Up to version 2.2 the app was
+   called `RsyncFinder.app`; delete that one when upgrading. Settings and favorites are
+   taken over on first launch.
 3. The app is not signed with an Apple certificate, so macOS blocks it on first launch.
    Allow it in System Settings → Privacy & Security → *Open Anyway*, or run:
    ```sh
-   xattr -dr com.apple.quarantine /Applications/RsyncFinder.app
+   xattr -dr com.apple.quarantine "/Applications/Rsync Commander.app"
    ```
 4. Launch it. The Finder context-menu items register themselves (possibly only after
    `killall Finder`).
@@ -53,7 +55,7 @@ cd rsync-commander
 ./scripts/build.sh install
 ```
 
-The script builds the app, installs it to `~/Applications/RsyncFinder.app`, registers the
+The script builds the app, installs it to `~/Applications/Rsync Commander.app`, registers the
 Finder context-menu items and launches it. macOS asks for permission the first time the app
 touches protected folders (Documents, external drives).
 
@@ -84,7 +86,7 @@ window opens and runs the installation – if Homebrew is missing too, it is ins
 To use an rsync in a custom location:
 
 ```sh
-defaults write local.rsyncfinder rsyncPath /path/to/rsync
+defaults write local.rsynccommander rsyncPath /path/to/rsync
 ```
 
 ## Usage
@@ -168,7 +170,7 @@ or cancel each job, change its speed limit, or open a Terminal window with the p
   seemingly empty folders are left behind.
 - If the items don't show up in Finder's menu: System Settings → Keyboard → Keyboard
   Shortcuts → Services → Files and Folders, or run `killall Finder`.
-- Logs are in `~/Library/Logs/RsyncFinder/`.
+- Logs are in `~/Library/Logs/RsyncCommander/`.
 
 ## Security
 
@@ -200,7 +202,7 @@ Please report security problems through
 ## Development
 
 ```sh
-./scripts/build.sh            # builds build/RsyncFinder.app
+./scripts/build.sh            # builds build/Rsync Commander.app
 ./scripts/build.sh install    # + installs, registers the services and launches
 ./scripts/build.sh package    # universal app (arm64 + x86_64) zipped to build/RsyncCommander.zip
 swift scripts/make_icon.swift # regenerates Resources/AppIcon.icns
@@ -209,9 +211,9 @@ swift scripts/make_icon.swift # regenerates Resources/AppIcon.icns
 The core can be exercised without the UI:
 
 ```sh
-.build/release/RsyncFinder --headless copy /destination /source --bw 10
-.build/release/RsyncFinder -forceSystemRsync YES --headless verify /destination /source
-.build/release/RsyncFinder -language en --headless copy /destination /source
+.build/release/RsyncCommander --headless copy /destination /source --bw 10
+.build/release/RsyncCommander -forceSystemRsync YES --headless verify /destination /source
+.build/release/RsyncCommander -language en --headless copy /destination /source
 ```
 
 | File | Contents |

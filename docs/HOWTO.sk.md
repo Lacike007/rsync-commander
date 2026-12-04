@@ -38,7 +38,7 @@ Postupy pre bežné úlohy, krok za krokom.
 
 ## Prvé spustenie
 
-1. Spustite `RsyncFinder.app`. Hneď sa otvorí okno s dvoma panelmi a appka je v Docku ako
+1. Spustite `Rsync Commander.app`. Hneď sa otvorí okno s dvoma panelmi a appka je v Docku ako
    každá iná.
 2. Ak appka ponúkne inštaláciu novšieho rsyncu, odporúčame ju potvrdiť – s rsyncom vstavaným
    v macOS je priebeh len orientačný. Podrobnosti sú v [README](../README.sk.md#inštalácia-rsyncu).
@@ -495,14 +495,14 @@ Položky v kontextovom menu Findera sa riadia jazykom systému.
 
 **Appka sa nedá otvoriť („nedá sa overiť vývojár").** Nie je podpísaná certifikátom Apple.
 Nastavenia systému → Súkromie a bezpečnosť → **Otvoriť aj tak**, alebo v Termináli:
-`xattr -dr com.apple.quarantine /Applications/RsyncFinder.app`
+`xattr -dr com.apple.quarantine "/Applications/Rsync Commander.app"`
 
 **Vo Finderi nie sú položky Rsync.** Nastavenia systému → Klávesnica → Klávesové skratky →
 Služby → Súbory a priečinky a zaškrtnite ich. Prípadne v Termináli `killall Finder`.
 
 **Panel hlási „Priečinok sa nedá načítať".** macOS appke nepovolil prístup. Nastavenia
 systému → Súkromie a bezpečnosť → Súbory a priečinky (alebo Plný prístup k disku) → povoľte
-RsyncFinder.
+Rsync Commander.
 
 **Systém sa na povolenia pýta znova a znova.** Stáva sa to po každom novom zostavení zo
 zdrojového kódu – appka nie je podpísaná, takže ju macOS berie ako novú.
@@ -526,7 +526,7 @@ s `rsync`, na serveri pravdepodobne rsync nie je nainštalovaný.
 **Okno na heslo sa neobjaví alebo je schované.** Pozrite sa za ostatné okná – dialóg patrí
 systému, nie appke. Pohodlnejšie je prihlásenie kľúčom: `ssh-copy-id user@server`.
 
-**Kde sú logy?** Ikona → **Otvoriť priečinok s logmi**, alebo `~/Library/Logs/RsyncFinder/`.
+**Kde sú logy?** Ikona → **Otvoriť priečinok s logmi**, alebo `~/Library/Logs/RsyncCommander/`.
 
 Nenašli ste odpoveď? Napíšte do [Discussions](https://github.com/Lacike007/rsync-commander/discussions)
 alebo založte [issue](https://github.com/Lacike007/rsync-commander/issues/new/choose).
