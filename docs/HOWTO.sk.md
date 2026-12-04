@@ -92,8 +92,8 @@ Pred kopírovaním a presunom appka najprv zistí, čo v cieli už je (skúšobn
   - **Prepísať len staršie** – súbor, ktorý je v cieli novší, ostane,
   - **Zrušiť** – nič sa nezmení.
 
-  Zaškrtnutím **Použiť pre všetky ďalšie prenosy a nepýtať sa** si appka odpoveď zapamätá,
-  kým ju neukončíte.
+  Odpoveď platí pre všetky súbory tohto jedného prenosu; pri ďalšom prenose sa appka
+  opýta znova.
 
 Ak v cieli nič odlišné nie je, prenos sa spustí hneď. Otázka sa dá vypnúť v
 **Nastaveniach** (*Pred prepísaním súborov v cieli sa opýtať*) – potom sa odlišné súbory

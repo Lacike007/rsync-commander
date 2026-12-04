@@ -95,8 +95,7 @@ run, nothing is transferred):
   - **Overwrite Older Only** – a file that is newer in the destination is kept,
   - **Cancel** – nothing changes.
 
-  Tick **Use for all further transfers and do not ask** and the app remembers the answer
-  until you quit it.
+  The answer applies to all files of this one transfer; the next transfer asks again.
 
 If nothing in the destination differs, the transfer starts right away. You can turn the
 question off in **Settings** (*Ask before overwriting files in the destination*) – differing

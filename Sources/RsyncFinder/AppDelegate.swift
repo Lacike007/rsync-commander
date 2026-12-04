@@ -212,14 +212,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             start(options)
             return true
         }
-        // Odpoveď zapamätaná v okne s otázkou platí bez ďalšieho pýtania.
-        if let remembered = OverwriteCheck.remembered {
-            var final = options
-            if remembered == .skipExisting { final.ignoreExisting = true }
-            if remembered == .onlyOlder { final.updateOnly = true }
-            start(final)
-            return true
-        }
         // Najprv zistíme, čo by sa v cieli prepísalo; prenos sa spustí až po odpovedi.
         commander?.showStatus(L("Kontrolujem, čo už v cieli je…"))
         OverwriteCheck.run(options) { [weak self] result in

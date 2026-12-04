@@ -1039,10 +1039,6 @@ enum Translations {
             "Overwrite files in the destination?",
         "Cieľ: %@  ·  nových súborov sa prenesie: %@  ·  rovnaké sa preskakujú":
             "Destination: %@  ·  new files to transfer: %@  ·  identical ones are skipped",
-        "Použiť pre všetky ďalšie prenosy a nepýtať sa":
-            "Use for all further transfers and do not ask",
-        "Zvolená odpoveď platí, kým appku neukončíte. Natrvalo sa otázka vypína v Nastaveniach.":
-            "The chosen answer applies until you quit the app. The question is turned off permanently in Settings.",
         "Prepísať všetky":
             "Overwrite All",
     ]

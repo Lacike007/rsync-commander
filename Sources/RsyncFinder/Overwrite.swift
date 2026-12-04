@@ -162,9 +162,6 @@ enum OverwriteCheck {
         }
     }
 
-    /// Odpoveď, ktorú si používateľ nechal zapamätať; platí do ukončenia appky.
-    static var remembered: Decision?
-
     /// Opýta sa, čo so súbormi, ktoré v cieli už sú a líšia sa. Široké nízke okno so zoznamom
     /// a tlačidlami v jednom rade.
     static func ask(_ result: Result, options: JobOptions, target: [Info?] = [], source: [Info?] = []) -> Decision {
@@ -210,9 +207,6 @@ enum OverwriteCheck {
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder
 
-        let remember = NSButton(checkboxWithTitle: L("Použiť pre všetky ďalšie prenosy a nepýtať sa"), target: nil, action: nil)
-        remember.toolTip = L("Zvolená odpoveď platí, kým appku neukončíte. Natrvalo sa otázka vypína v Nastaveniach.")
-
         var decision = Decision.cancel
         let handler = ButtonHandler { tag in
             decision = [Decision.cancel, .skipExisting, .onlyOlder, .overwrite][tag]
@@ -231,7 +225,7 @@ enum OverwriteCheck {
         overwrite.keyEquivalent = "\r"
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bottom = NSStackView(views: [remember, spacer, cancel, skip, older, overwrite])
+        let bottom = NSStackView(views: [spacer, cancel, skip, older, overwrite])
         bottom.orientation = .horizontal
         bottom.spacing = 8
 
@@ -264,7 +258,6 @@ enum OverwriteCheck {
         // Cieľ tlačidiel musí žiť, kým je okno otvorené.
         withExtendedLifetime(handler) { _ = NSApp.runModal(for: panel) }
         panel.orderOut(nil)
-        if remember.state == .on, decision != .cancel { remembered = decision }
         return decision
     }
 }
