@@ -239,7 +239,7 @@ viac priečinkov naraz. Ak tam priečinok už je, menu ukáže *✓ Už je medzi
 
 V zozname sú najprv priečinky a pod tenkou čiarou servery.
 
-**Usporiadať, premenovať, odobrať:** tlačidlo s priečinkom → **Usporiadať obľúbené…**
+**Premenovať, usporiadať, odobrať:** tlačidlo s priečinkom → **Upraviť obľúbené…**
 Otvorí sa okno so zoznamom rozdeleným na Priečinky a Servery:
 
 - **Vlastné poradie / Podľa abecedy** – prepínač hore. Pri vlastnom poradí označte položku

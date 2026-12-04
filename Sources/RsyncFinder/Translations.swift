@@ -412,6 +412,8 @@ enum Translations {
             "Remove “%@” from Favorites",
         "Pridať „%@“ do obľúbených":
             "Add “%@” to Favorites",
+        "Upraviť obľúbené":
+            "Edit Favorites",
         "Obnoviť predvolené":
             "Restore Defaults",
         "Návod…":
@@ -550,10 +552,6 @@ enum Translations {
             "Custom Order",
         "Podľa abecedy":
             "Alphabetical",
-        "Usporiadať obľúbené":
-            "Organize Favorites",
-        "Usporiadať obľúbené…":
-            "Organize Favorites…",
         "Posunúť vyššie":
             "Move up",
         "Posunúť nižšie":
@@ -590,5 +588,7 @@ enum Translations {
             "Ejected: %@",
         "Vysunúť":
             "Eject",
+        "Upraviť obľúbené…":
+            "Edit Favorites…",
     ]
 }

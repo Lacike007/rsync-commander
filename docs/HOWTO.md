@@ -244,7 +244,7 @@ folders at once. If the folder is already there, the menu shows *✓ Already in 
 
 The list shows folders first and servers below a thin line.
 
-**Organize, rename, remove:** the folder button → **Organize Favorites…** A window opens with
+**Rename, reorder, remove:** the folder button → **Edit Favorites…** A window opens with
 the list split into Folders and Servers:
 
 - **Custom Order / Alphabetical** – the switch at the top. In custom order, select an item

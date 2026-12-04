@@ -24,7 +24,7 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
                          styleMask: [.titled], backing: .buffered, defer: false)
         super.init()
 
-        let title = NSTextField(labelWithString: L("Usporiadať obľúbené"))
+        let title = NSTextField(labelWithString: L("Upraviť obľúbené"))
         title.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
 
         sort.target = self

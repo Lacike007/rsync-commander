@@ -751,7 +751,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
                    #selector(contextRemoveFavorites(_:)), existing)
         }
 
-        let edit = NSMenuItem(title: L("Usporiadať obľúbené…"), action: #selector(editFavorites), keyEquivalent: "")
+        let edit = NSMenuItem(title: L("Upraviť obľúbené…"), action: #selector(editFavorites), keyEquivalent: "")
         edit.target = self
         menu.addItem(edit)
     }
