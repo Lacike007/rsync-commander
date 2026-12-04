@@ -63,6 +63,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     private var folderSizes: [String: Int64] = [:]
     private var sizing: Set<String> = []
     private var sizeRun = SizeRun()
+    private var theme: PaneTheme? = Themes.current
 
     /// Karta panela: otvorený priečinok a jeho história späť/vpred.
     private struct Tab {
@@ -224,6 +225,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         table.setDraggingSourceOperationMask([.copy, .move], forLocal: true)
         table.setDraggingSourceOperationMask(.copy, forLocal: false)
 
+        NotificationCenter.default.addObserver(self, selector: #selector(applyTheme), name: Themes.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(volumeEjecting(_:)),
                                                name: FilePane.volumeEjecting, object: nil)
 
@@ -277,13 +279,14 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         filterGap = filterField.topAnchor.constraint(equalTo: tabBar.bottomAnchor, constant: 0)
         filterHeight = filterField.heightAnchor.constraint(equalToConstant: 0)
         NSLayoutConstraint.activate([tabGap, tabHeight, filterGap, filterHeight])
+        applyTheme()
         setActive(false)
     }
 
     /// Aktívny panel (zdroj) spoznať podľa tučnej cesty; rámik ostáva pri oboch rovnaký a nenápadný.
     func setActive(_ active: Bool) {
         scroll.layer?.borderWidth = 1
-        scroll.layer?.borderColor = NSColor.separatorColor.cgColor
+        scroll.layer?.borderColor = borderColor.cgColor
         let size = NSFont.systemFontSize
         pathField.font = active ? NSFont.boldSystemFont(ofSize: size) : NSFont.systemFont(ofSize: size)
         pathField.textColor = active ? .labelColor : .secondaryLabelColor
@@ -291,7 +294,71 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        scroll.layer?.borderColor = NSColor.separatorColor.cgColor
+        scroll.layer?.borderColor = borderColor.cgColor
+    }
+
+    // MARK: - Téma
+
+    private var borderColor: NSColor { theme?.textColor ?? .separatorColor }
+    private var footerColor: NSColor { theme?.secondaryColor ?? .secondaryLabelColor }
+
+    /// Farby a písmo panela podľa zvolenej témy; bez témy bežný vzhľad macOS.
+    @objc private func applyTheme() {
+        theme = Themes.current
+        if let theme {
+            appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
+            table.backgroundColor = theme.backgroundColor
+            table.usesAlternatingRowBackgroundColors = false
+            scroll.drawsBackground = true
+            scroll.backgroundColor = theme.backgroundColor
+        } else {
+            appearance = nil
+            table.backgroundColor = .controlBackgroundColor
+            table.usesAlternatingRowBackgroundColors = true
+            scroll.backgroundColor = .controlBackgroundColor
+        }
+        footer.textColor = footerColor
+        scroll.layer?.borderColor = borderColor.cgColor
+        table.reloadData()
+    }
+
+    private func style(_ cell: NSTableCellView, column: String, entry: FileEntry, selected: Bool) {
+        let isName = column == "name"
+        guard let theme else {
+            cell.textField?.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+            cell.textField?.textColor = isName ? .labelColor : .secondaryLabelColor
+            cell.imageView?.contentTintColor = nil
+            return
+        }
+        cell.textField?.font = theme.font(bold: isName && entry.isDirectory)
+        if selected {
+            cell.textField?.textColor = theme.selectionTextColor
+        } else if isName {
+            cell.textField?.textColor = entry.isDirectory ? theme.folderColor : theme.textColor
+        } else {
+            cell.textField?.textColor = theme.secondaryColor
+        }
+        if entry.isParent { cell.imageView?.contentTintColor = selected ? theme.selectionTextColor : theme.folderColor }
+    }
+
+    /// S témou má označený riadok vlastnú farbu textu – po zmene označenia ju treba prepočítať.
+    private func restyleVisibleRows() {
+        guard theme != nil else { return }
+        let visible = table.rows(in: table.visibleRect)
+        guard visible.length > 0 else { return }
+        for row in visible.location..<(visible.location + visible.length) where row < entries.count {
+            for column in 0..<table.numberOfColumns {
+                guard let cell = table.view(atColumn: column, row: row, makeIfNecessary: false) as? NSTableCellView else { continue }
+                style(cell, column: table.tableColumns[column].identifier.rawValue, entry: entries[row],
+                      selected: table.isRowSelected(row))
+            }
+        }
+    }
+
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+        let view = ThemedRowView()
+        view.theme = theme
+        return view
     }
 
     func focus() {
@@ -928,6 +995,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         default:
             cell.textField?.stringValue = entry.modified.map { Self.dateFormatter.string(from: $0) } ?? ""
         }
+        style(cell, column: id.rawValue, entry: entry, selected: tableView.isRowSelected(row))
         return cell
     }
 
@@ -957,7 +1025,6 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 5),
             ]
         } else {
-            text.textColor = .secondaryLabelColor
             constraints.append(text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2))
         }
         NSLayoutConstraint.activate(constraints)
@@ -965,6 +1032,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
+        restyleVisibleRows()
         if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
             panel.reloadData()
         }
@@ -1310,12 +1378,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     /// Krátka správa v riadku pod panelom, potom sa vráti bežný súhrn.
     private func flashFooter(_ text: String) {
         footer.stringValue = text
-        footer.textColor = .labelColor
+        footer.textColor = theme?.folderColor ?? .labelColor
         flashToken += 1
         let token = flashToken
         DispatchQueue.main.asyncAfter(deadline: .now() + 3.5) { [weak self] in
             guard let self, self.flashToken == token else { return }
-            self.footer.textColor = .secondaryLabelColor
+            self.footer.textColor = self.footerColor
             self.updateFooter()
         }
     }

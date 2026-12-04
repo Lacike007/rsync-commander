@@ -10,6 +10,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let appearance = NSPopUpButton()
     private let queueToggle = NSButton(checkboxWithTitle: L("Prenosy spúšťať po jednom (fronta)"), target: nil, action: nil)
     private let appearances = ["system", "light", "dark"]
+    private let themePopup = NSPopUpButton()
+    private var themeIDs: [String] = []
+    private var wells: [NSColorWell] = []
+    private let monospaced = NSButton(checkboxWithTitle: L("Neproporcionálne písmo (ako v DOS-e)"), target: nil, action: nil)
+    private let customBox = NSStackView()
     private var editorChoices: [URL] = []
 
     var onMenuBarIconChange: (() -> Void)?
@@ -49,6 +54,41 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         appearanceRow.orientation = .horizontal
         appearanceRow.spacing = 8
 
+        // Téma panelov: klasické farby alebo vlastné.
+        themeIDs = ["system"] + Themes.presets.map { $0.id } + ["custom"]
+        themePopup.addItems(withTitles: [L("Bežný vzhľad macOS")] + Themes.presets.map { $0.title } + [L("Vlastné farby")])
+        themePopup.selectItem(at: themeIDs.firstIndex(of: Themes.currentID) ?? 0)
+        themePopup.target = self
+        themePopup.action = #selector(themeChosen)
+        let themeRow = NSStackView(views: [NSTextField(labelWithString: L("Téma okna:")), themePopup])
+        themeRow.orientation = .horizontal
+        themeRow.spacing = 8
+
+        func well(_ title: String) -> [NSView] {
+            let control = NSColorWell()
+            control.target = self
+            control.action = #selector(customChanged)
+            control.widthAnchor.constraint(equalToConstant: 40).isActive = true
+            control.heightAnchor.constraint(equalToConstant: 22).isActive = true
+            wells.append(control)
+            return [NSTextField(labelWithString: title), control]
+        }
+        let wellGrid = NSGridView(views: [
+            well(L("Pozadie:")) + well(L("Súbory:")) + well(L("Priečinky:")),
+            well(L("Kurzor:")) + well(L("Text v kurzore:")) + well(L("Veľkosť a dátum:")),
+        ])
+        wellGrid.rowSpacing = 6
+        wellGrid.columnSpacing = 6
+        for index in [0, 2, 4] { wellGrid.column(at: index).xPlacement = .trailing }
+        monospaced.target = self
+        monospaced.action = #selector(customChanged)
+        customBox.orientation = .vertical
+        customBox.alignment = .leading
+        customBox.spacing = 8
+        customBox.addArrangedSubview(wellGrid)
+        customBox.addArrangedSubview(monospaced)
+        loadCustom()
+
         queueToggle.target = self
         queueToggle.action = #selector(queueToggled)
         queueToggle.state = Preferences.queueTransfers ? .on : .off
@@ -61,7 +101,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         editorRow.orientation = .horizontal
         editorRow.spacing = 8
 
-        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, editorRow, queueToggle])
+        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, themeRow, customBox, editorRow, queueToggle])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 10
@@ -127,6 +167,36 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             Editors.current = url
         }
         rebuildEditors()
+    }
+
+    /// Farby vlastnej témy do ovládacích prvkov; upravovať sa dajú, len keď je zvolená.
+    private func loadCustom() {
+        let theme = Themes.custom
+        let colors = [theme.backgroundColor, theme.textColor, theme.folderColor,
+                      theme.selectionColor, theme.selectionTextColor, theme.secondaryColor]
+        for (well, color) in zip(wells, colors) { well.color = color }
+        monospaced.state = theme.monospaced ? .on : .off
+        let enabled = Themes.currentID == "custom"
+        wells.forEach { $0.isEnabled = enabled }
+        monospaced.isEnabled = enabled
+    }
+
+    @objc private func themeChosen() {
+        let id = themeIDs[max(0, themePopup.indexOfSelectedItem)]
+        // Vlastné farby začínajú z témy, ktorá bola zvolená doteraz.
+        if id == "custom", UserDefaults.standard.data(forKey: "themeCustom") == nil, let current = Themes.current {
+            Themes.custom = current
+        }
+        Themes.currentID = id
+        loadCustom()
+    }
+
+    @objc private func customChanged() {
+        guard wells.count == 6 else { return }
+        Themes.custom = PaneTheme(background: wells[0].color.hexString, text: wells[1].color.hexString,
+                                  folder: wells[2].color.hexString, secondary: wells[5].color.hexString,
+                                  selection: wells[3].color.hexString, selectionText: wells[4].color.hexString,
+                                  monospaced: monospaced.state == .on)
     }
 
     @objc private func queueToggled() {

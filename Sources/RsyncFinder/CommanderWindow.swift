@@ -232,8 +232,24 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         }
         setActive(left: true)
 
+        NotificationCenter.default.addObserver(self, selector: #selector(applyTheme), name: Themes.changed, object: nil)
+        applyTheme()
+
         window.center()
         window.setFrameAutosaveName("RsyncCommander")
+    }
+
+    /// Téma prefarbí celé okno: pozadie, titulok a podľa jasu pozadia aj svetlé či tmavé ovládacie prvky.
+    @objc private func applyTheme() {
+        if let theme = Themes.current {
+            window.appearance = NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
+            window.backgroundColor = theme.backgroundColor
+            window.titlebarAppearsTransparent = true
+        } else {
+            window.appearance = nil
+            window.backgroundColor = .windowBackgroundColor
+            window.titlebarAppearsTransparent = false
+        }
     }
 
     private func validPath(_ path: String?) -> String? {

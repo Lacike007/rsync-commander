@@ -959,5 +959,35 @@ enum Translations {
             "Close Tab",
         "Zavrieť kartu (⌘W)":
             "Close Tab (⌘W)",
+        "Neproporcionálne písmo (ako v DOS-e)":
+            "Monospaced font (as in DOS)",
+        "Bežný vzhľad macOS":
+            "Standard macOS Look",
+        "Vlastné farby":
+            "Custom Colors",
+        "Téma okna:":
+            "Window theme:",
+        "Pozadie:":
+            "Background:",
+        "Súbory:":
+            "Files:",
+        "Priečinky:":
+            "Folders:",
+        "Kurzor:":
+            "Cursor:",
+        "Text v kurzore:":
+            "Text in cursor:",
+        "Veľkosť a dátum:":
+            "Size and date:",
+        "Norton Commander":
+            "Norton Commander",
+        "Volkov Commander":
+            "Volkov Commander",
+        "Zelený terminál":
+            "Green Terminal",
+        "Jantárový terminál":
+            "Amber Terminal",
+        "Papier":
+            "Paper",
     ]
 }

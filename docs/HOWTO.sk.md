@@ -29,6 +29,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [Terminál v otvorenom priečinku](#terminál-v-otvorenom-priečinku)
 - [Fronta prenosov](#fronta-prenosov)
 - [Svetlý a tmavý vzhľad](#svetlý-a-tmavý-vzhľad)
+- [Témy: Norton Commander, Volkov Commander a vlastné farby](#témy-norton-commander-volkov-commander-a-vlastné-farby)
 - [Vynechať niektoré súbory](#vynechať-niektoré-súbory)
 - [Ikona v menu lište alebo v Docku](#ikona-v-menu-lište-alebo-v-docku)
 - [Zmeniť jazyk](#zmeniť-jazyk)
@@ -410,6 +411,22 @@ Bežne beží každý prenos hneď, aj viac naraz. V **Nastaveniach** sa dá zap
 ## Svetlý a tmavý vzhľad
 
 **Nastavenia → Vzhľad**: *Podľa systému*, *Svetlý* alebo *Tmavý*.
+
+## Témy: Norton Commander, Volkov Commander a vlastné farby
+
+**Nastavenia → Téma okna** prefarbí okno s panelmi:
+
+- **Bežný vzhľad macOS** – predvolený.
+- **Norton Commander**, **Volkov Commander** – modré pozadie, farby a neproporcionálne písmo
+  ako v správcoch súborov z čias DOS-u.
+- **Zelený terminál**, **Jantárový terminál**, **Papier** – ďalšie hotové témy.
+- **Vlastné farby** – sprístupní šesť farieb (pozadie, súbory, priečinky, kurzor, text
+  v kurzore, veľkosť a dátum) a voľbu neproporcionálneho písma. Začína sa z témy, ktorá bola
+  zvolená predtým, takže stačí upraviť, čo vám nesedí.
+
+Zmena sa prejaví hneď. Téma mení farby panelov, pozadie okna a titulok; tlačidlá a polia
+ostávajú systémové, len sa prepnú na svetlý alebo tmavý variant podľa pozadia. Pomocné okná
+(porovnanie, hľadanie, premenovanie) ostávajú v bežnom vzhľade.
 
 ## Vynechať niektoré súbory
 
