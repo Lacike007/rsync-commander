@@ -16,7 +16,7 @@ opens from the **?** button in the app window.
 - pause, cancel, and resume of interrupted transfers
 - progress in the window (status line and a collapsible rsync output pane), in a Transfers window, in the menu bar, on the Dock icon and optionally in Terminal
 - create, rename and delete folders right in the panes; editable favorites
-- open files in their default apps and preview them with Space (Quick Look)
+- open files in their default apps, preview with Space (Quick Look), edit in an editor with F4 – including files on a server
 - servers over SSH: browse right in a pane, upload and download, key files, passwords in the macOS Keychain, import of FileZilla sites; SMB/AFP/NFS network shares
 - optionally without the menu bar icon – as a regular Dock app
 - English and Slovak interface, switchable at runtime
@@ -110,6 +110,7 @@ against the contents of the other one. With a selection, only on the selected it
 | `Space` or `⌘Y` | Quick Look preview, as in Finder |
 | `⌫` | go up one level |
 | `F5` / `F6` | copy / move |
+| `F4` | edit the file in an editor (also directly on a server) |
 | `F2` or `⇧F6` | rename |
 | `F7` or `⇧⌘N` | new folder |
 | `F8` or `⌘⌫` | delete |

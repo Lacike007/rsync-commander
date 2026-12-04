@@ -426,8 +426,6 @@ enum Translations {
             "Quick Look",
         "Ukázať vo Finderi":
             "Show in Finder",
-        "Tab prepína panely · Enter otvorí · medzerník náhľad · ⌫ o úroveň vyššie · F5 kopírovať · F6 presunúť · F2 premenovať · F7 nový priečinok · F8 zmazať":
-            "Tab switches panes · Enter opens · Space previews · ⌫ goes up · F5 copy · F6 move · F2 rename · F7 new folder · F8 delete",
         "Prenosy…":
             "Transfers…",
         "Prenosy":
@@ -590,5 +588,39 @@ enum Translations {
             "Eject",
         "Upraviť obľúbené…":
             "Edit Favorites…",
+        "Upraviť  F4":
+            "Edit  F4",
+        "Otvorí označený súbor v textovom editore. Súbor zo servera sa stiahne a po uložení nahrá späť.":
+            "Opens the selected file in a text editor. A file on a server is downloaded and uploaded back after each save.",
+        "Tab prepína panely · Enter otvorí · medzerník náhľad · ⌫ o úroveň vyššie · F4 upraviť · F5 kopírovať · F6 presunúť · F2 premenovať · F7 nový priečinok · F8 zmazať":
+            "Tab switches panes · Enter opens · Space previews · ⌫ goes up · F4 edit · F5 copy · F6 move · F2 rename · F7 new folder · F8 delete",
+        "Označte v aktívnom paneli súbor, ktorý chcete upraviť.":
+            "Select the file you want to edit in the active pane.",
+        "Priveľa súborov naraz":
+            "Too many files at once",
+        "Naraz sa dá otvoriť najviac 10 súborov.":
+            "At most 10 files can be opened at once.",
+        "Súbor sa nepodarilo stiahnuť":
+            "The file could not be downloaded",
+        "Sťahujem %@ zo servera…":
+            "Downloading %@ from the server…",
+        "%@: otvorené v editore. Po každom uložení sa nahrá späť na server.":
+            "%@: opened in the editor. It is uploaded back to the server after every save.",
+        "Nahrávam %@ na server…":
+            "Uploading %@ to the server…",
+        "✓ %@ nahrané na server (%@)":
+            "✓ %@ uploaded to the server (%@)",
+        "✗ %@ sa nepodarilo nahrať na server":
+            "✗ %@ could not be uploaded to the server",
+        "Zmeny sa nepodarilo nahrať na server":
+            "The changes could not be uploaded to the server",
+        "%@\n\n%@\n\nSúbor ostáva otvorený v editore – po ďalšom uložení sa nahrávanie skúsi znova.":
+            "%@\n\n%@\n\nThe file stays open in the editor – the upload is retried after the next save.",
+        "Upraviť v editore":
+            "Edit in Editor",
+        "Iná aplikácia…":
+            "Other Application…",
+        "Vyberte aplikáciu, v ktorej sa majú súbory upravovať":
+            "Choose the application to edit files in",
     ]
 }

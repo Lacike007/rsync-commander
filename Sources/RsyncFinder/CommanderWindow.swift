@@ -65,6 +65,9 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let newDir = NSButton(title: L("Nový priečinok  F7"), target: self, action: #selector(newFolder))
         newDir.bezelStyle = .rounded
         newDir.toolTip = L("Vytvorí priečinok v aktívnom paneli (F7 alebo ⇧⌘N)")
+        let edit = NSButton(title: L("Upraviť  F4"), target: self, action: #selector(editSelection))
+        edit.bezelStyle = .rounded
+        edit.toolTip = L("Otvorí označený súbor v textovom editore. Súbor zo servera sa stiahne a po uložení nahrá späť.")
         let rename = NSButton(title: L("Premenovať  F2"), target: self, action: #selector(renameSelection))
         rename.bezelStyle = .rounded
         rename.toolTip = L("Premenuje označenú položku v aktívnom paneli (F2 alebo ⇧F6)")
@@ -94,7 +97,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bar = NSStackView(views: [copy, move, mirror, verify, gap, newDir, rename, delete, spacer, hiddenToggle, same, swap, refresh, help])
+        let bar = NSStackView(views: [copy, move, mirror, verify, gap, newDir, edit, rename, delete, spacer, hiddenToggle, same, swap, refresh, help])
         bar.orientation = .horizontal
         bar.spacing = 8
 
@@ -106,7 +109,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingMiddle
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        statusLabel.stringValue = L("Tab prepína panely · Enter otvorí · medzerník náhľad · ⌫ o úroveň vyššie · F5 kopírovať · F6 presunúť · F2 premenovať · F7 nový priečinok · F8 zmazať")
+        statusLabel.stringValue = L("Tab prepína panely · Enter otvorí · medzerník náhľad · ⌫ o úroveň vyššie · F4 upraviť · F5 kopírovať · F6 presunúť · F2 premenovať · F7 nový priečinok · F8 zmazať")
 
         let separator = NSBox()
         separator.boxType = .separator
@@ -193,6 +196,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 case .delete: self.deleteSelection()
                 case .rename: self.renameSelection()
                 case .connect: self.connectDialog()
+                case .edit: self.editSelection()
                 }
             }
         }
@@ -764,6 +768,29 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                     self.statusLabel.stringValue = L("Finder pripája disk – po pripojení ho nájdete v ponuke Disky.")
                 }
             }
+        }
+    }
+
+    // MARK: - Úprava v editore
+
+    @objc private func editSelection() {
+        let pane = active
+        let files = pane.selectedEntries.filter { !$0.isDirectory }
+        guard !files.isEmpty else {
+            warn(L("Nie je nič označené"), L("Označte v aktívnom paneli súbor, ktorý chcete upraviť."))
+            return
+        }
+        guard files.count <= 10 else {
+            warn(L("Priveľa súborov naraz"), L("Naraz sa dá otvoriť najviac 10 súborov."))
+            return
+        }
+        if pane.isRemote {
+            let editor = RemoteEditor.shared
+            editor.onStatus = { [weak self] text in self?.statusLabel.stringValue = text }
+            editor.onFailure = { [weak self] title, text in self?.warn(title, text) }
+            files.forEach { editor.edit($0.path) }
+        } else {
+            Editors.open(files.map { $0.url })
         }
     }
 

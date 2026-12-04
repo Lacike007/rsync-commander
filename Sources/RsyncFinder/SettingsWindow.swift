@@ -1,10 +1,13 @@
 import AppKit
+import UniformTypeIdentifiers
 
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     let window: NSWindow
     private let iconToggle = NSButton(checkboxWithTitle: L("Zobrazovať ikonu v menu lište"), target: nil, action: nil)
     private let language = NSPopUpButton()
     private let codes = ["system", "sk", "en"]
+    private let editor = NSPopUpButton()
+    private var editorChoices: [URL] = []
 
     var onMenuBarIconChange: (() -> Void)?
     var onLanguageChange: ((String) -> Void)?
@@ -35,7 +38,14 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         languageRow.orientation = .horizontal
         languageRow.spacing = 8
 
-        let column = NSStackView(views: [iconToggle, note, languageRow])
+        rebuildEditors()
+        editor.target = self
+        editor.action = #selector(editorChosen)
+        let editorRow = NSStackView(views: [NSTextField(labelWithString: "Editor (F4):"), editor])
+        editorRow.orientation = .horizontal
+        editorRow.spacing = 8
+
+        let column = NSStackView(views: [iconToggle, note, languageRow, editorRow])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 10
@@ -63,6 +73,44 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     @objc private func iconToggled() {
         Preferences.showMenuBarIcon = iconToggle.state == .on
         onMenuBarIconChange?()
+    }
+
+    /// Zoznam nájdených editorov, zvolený (aj vlastný) a možnosť vybrať inú aplikáciu.
+    private func rebuildEditors() {
+        editorChoices = Editors.installed
+        if let current = Editors.current, !editorChoices.contains(current) {
+            editorChoices.insert(current, at: 0)
+        }
+        editor.removeAllItems()
+        for url in editorChoices {
+            editor.addItem(withTitle: Editors.name(url))
+            let icon = NSWorkspace.shared.icon(forFile: url.path)
+            icon.size = NSSize(width: 16, height: 16)
+            editor.lastItem?.image = icon
+        }
+        editor.menu?.addItem(.separator())
+        editor.addItem(withTitle: L("Iná aplikácia…"))
+        if let current = Editors.current, let index = editorChoices.firstIndex(of: current) {
+            editor.selectItem(at: index)
+        }
+    }
+
+    @objc private func editorChosen() {
+        let index = editor.indexOfSelectedItem
+        if index >= 0, index < editorChoices.count {
+            Editors.current = editorChoices[index]
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.canChooseFiles = true
+        panel.message = L("Vyberte aplikáciu, v ktorej sa majú súbory upravovať")
+        panel.prompt = L("Vybrať")
+        if panel.runModal() == .OK, let url = panel.url {
+            Editors.current = url
+        }
+        rebuildEditors()
     }
 
     @objc private func languageChosen() {

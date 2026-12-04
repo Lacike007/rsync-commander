@@ -18,6 +18,7 @@ Step-by-step recipes for common tasks.
 - [Mount a network share (SMB, AFP, NFS)](#mount-a-network-share-smb-afp-nfs)
 - [Favorite folders](#favorite-folders)
 - [Open a file or preview it](#open-a-file-or-preview-it)
+- [Edit a file in an editor](#edit-a-file-in-an-editor)
 - [New folder, rename, delete](#new-folder-rename-delete)
 - [Exclude some files](#exclude-some-files)
 - [Menu bar icon or Dock](#menu-bar-icon-or-dock)
@@ -214,7 +215,8 @@ Good to know:
   Linux servers and NAS boxes. Hosting that allows *only* SFTP or FTP without a shell does
   not work with rsync – you still need an SFTP/FTP client for those.
 - You cannot transfer **between two servers**; one pane must be local.
-- Files on a server cannot be opened or previewed – download them first.
+- Files on a server cannot be opened by double-click or previewed – download them first.
+  You can edit them directly with `F4`.
 - You can also type the address straight into the path field: `user@server:/path` and `Enter`.
 - On a slow link, turn on **Compression (-z)** under *More options*.
 
@@ -275,6 +277,23 @@ files selected, all of them open (at most 20 at once).
 **Show in Finder:** right-click → *Show in Finder*.
 
 All three are also in the right-click menu.
+
+## Edit a file in an editor
+
+Select a file and press `F4` (or the **Edit** button, or right-click → *Edit in Editor*).
+Handy for config files and scripts.
+
+- A **local file** opens directly in the editor.
+- A **file on a server** is downloaded to a temporary folder and opened. Every time you save
+  it in the editor, the app uploads it back to the server by itself; the bottom line of the
+  window shows the state (*✓ name uploaded to the server*). If the upload fails, the app
+  tells you and retries on the next save. Watching lasts while the app is running – so
+  finish and save in the editor before you quit Rsync Commander.
+- **Which editor:** app menu → **Settings…** → *Editor (F4)*. The list has the editors found
+  (e.g. Nextpad++, Visual Studio Code, BBEdit), TextEdit and *Other Application…*.
+
+Uploading overwrites the file on the server right after you save, without asking. For
+important config files make a copy first (on the server: select → Copy to the local pane).
 
 ## New folder, rename, delete
 

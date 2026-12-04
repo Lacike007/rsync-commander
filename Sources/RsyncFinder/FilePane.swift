@@ -15,7 +15,7 @@ struct FileEntry {
 }
 
 enum PaneCommand {
-    case switchPane, copy, move, newFolder, delete, rename, connect
+    case switchPane, copy, move, newFolder, delete, rename, connect, edit
 }
 
 final class PaneTableView: NSTableView {
@@ -408,6 +408,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
             return true
         case 120: // F2
             onCommand?(.rename)
+            return true
+        case 118: // F4
+            onCommand?(.edit)
             return true
         case 97 where event.modifierFlags.contains(.shift): // ⇧F6 ako v Total Commanderi
             onCommand?(.rename)
@@ -904,6 +907,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
             }
         }
         menu.addItem(.separator())
+        entry(L("Upraviť v editore"), #selector(contextEdit), enabled: rows.contains { !entries[$0].isDirectory })
         entry(L("Premenovať"), #selector(contextRename), enabled: rows.count == 1)
         entry(L("Zmazať"), #selector(contextDelete))
         menu.addItem(.separator())
@@ -918,6 +922,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         if let paths = sender.representedObject as? [String] { removeFromFavorites(paths) }
     }
 
+    @objc private func contextEdit() { onCommand?(.edit) }
     @objc private func contextRename() { onCommand?(.rename) }
     @objc private func contextDelete() { onCommand?(.delete) }
     @objc private func contextNewFolder() { onCommand?(.newFolder) }

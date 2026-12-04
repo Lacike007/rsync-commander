@@ -16,7 +16,7 @@ návod otvára tlačidlo **?** v okne appky.
 - pozastavenie, zrušenie a naviazanie na prerušený prenos
 - priebeh v okne (stavový riadok a rozbaliteľný výpis rsyncu), v okne Prenosy, v menu lište, na ikone v Docku a voliteľne v Termináli
 - vytváranie, premenovanie a mazanie priečinkov priamo v paneloch, upraviteľné obľúbené priečinky
-- otváranie súborov v predvolených aplikáciách a náhľad medzerníkom (Quick Look)
+- otváranie súborov v predvolených aplikáciách, náhľad medzerníkom (Quick Look), úprava v editore cez F4 – aj súborov na serveri
 - slovenčina a angličtina, prepínateľné za behu
 - servery cez SSH: prehliadanie priamo v paneli, nahrávanie aj sťahovanie, kľúčové súbory, heslá v Kľúčenke macOS, import miest z FileZilly; sieťové disky SMB/AFP/NFS
 - voliteľne bez ikony v menu lište – ako bežná appka v Docku
@@ -109,6 +109,7 @@ obsahu druhého. S označením len s označenými položkami.
 | `medzerník` alebo `⌘Y` | náhľad (Quick Look) ako vo Finderi |
 | `⌫` | o úroveň vyššie |
 | `F5` / `F6` | kopírovať / presunúť |
+| `F4` | upraviť súbor v editore (aj priamo na serveri) |
 | `F2` alebo `⇧F6` | premenovať |
 | `F7` alebo `⇧⌘N` | nový priečinok |
 | `F8` alebo `⌘⌫` | zmazať |

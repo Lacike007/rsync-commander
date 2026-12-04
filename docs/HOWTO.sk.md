@@ -18,6 +18,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [Pripojiť sieťový disk (SMB, AFP, NFS)](#pripojiť-sieťový-disk-smb-afp-nfs)
 - [Obľúbené priečinky](#obľúbené-priečinky)
 - [Otvoriť súbor alebo si pozrieť náhľad](#otvoriť-súbor-alebo-si-pozrieť-náhľad)
+- [Upraviť súbor v editore](#upraviť-súbor-v-editore)
 - [Nový priečinok, premenovanie, mazanie](#nový-priečinok-premenovanie-mazanie)
 - [Vynechať niektoré súbory](#vynechať-niektoré-súbory)
 - [Ikona v menu lište alebo v Docku](#ikona-v-menu-lište-alebo-v-docku)
@@ -209,7 +210,8 @@ Dobré vedieť:
   serveroch a NAS to tak je. Hostingy, ktoré povoľujú *iba* SFTP alebo FTP bez shellu,
   s rsyncom nefungujú – na tie stále treba klienta SFTP/FTP.
 - **Medzi dvoma servermi** sa prenášať nedá, jeden panel musí byť lokálny.
-- Súbory na serveri sa nedajú otvoriť ani pozrieť v náhľade – najprv ich stiahnite.
+- Súbory na serveri sa nedajú otvoriť dvojklikom ani pozrieť v náhľade – najprv ich stiahnite.
+  Upraviť sa dajú priamo cez `F4`.
 - Adresu môžete napísať aj rovno do poľa s cestou: `user@server:/cesta` a `Enter`.
 - Pri pomalej linke zapnite **Kompresia (-z)** v *Ďalších voľbách*.
 
@@ -269,6 +271,23 @@ označených súboroch sa otvoria všetky (najviac 20 naraz).
 **Ukázať vo Finderi:** pravý klik → *Ukázať vo Finderi*.
 
 Všetky tri možnosti sú aj v menu po pravom kliku.
+
+## Upraviť súbor v editore
+
+Označte súbor a stlačte `F4` (alebo tlačidlo **Upraviť**, prípadne pravý klik →
+*Upraviť v editore*). Hodí sa na konfiguráky a skripty.
+
+- **Lokálny súbor** sa otvorí priamo v editore.
+- **Súbor na serveri** sa stiahne do dočasného priečinka a otvorí. Vždy keď ho v editore
+  uložíte, appka ho sama nahrá späť na server; stav vidno v spodnom riadku okna
+  (*✓ názov nahrané na server*). Ak nahratie zlyhá, appka to oznámi a skúsi to znova pri
+  ďalšom uložení. Sledovanie trvá, kým appka beží – editor preto nechajte dopísať a uložiť
+  skôr, než Rsync Commander ukončíte.
+- **Ktorý editor:** menu appky → **Nastavenia…** → *Editor (F4)*. V ponuke sú nájdené editory
+  (napr. Nextpad++, Visual Studio Code, BBEdit), TextEdit a *Iná aplikácia…*.
+
+Nahrávanie späť prepisuje súbor na serveri hneď po uložení, bez pýtania. Pri dôležitých
+konfigurákoch si najprv spravte kópiu (na serveri: označiť → Kopírovať do lokálneho panela).
 
 ## Nový priečinok, premenovanie, mazanie
 
