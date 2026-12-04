@@ -151,8 +151,7 @@ enum SSH {
     static func run(host: String, command: String, completion: @escaping (Int32, String) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let p = Process()
-            p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-            p.arguments = options(for: host) + [host, command]
+            p.setExact(tool: "/usr/bin/ssh", arguments: options(for: host) + [host, command])
             p.environment = environment(host: host)
             p.standardInput = FileHandle.nullDevice
             let pipe = Pipe()
@@ -192,10 +191,9 @@ enum RemoteLister {
         let tool = RsyncTool.current
         DispatchQueue.global(qos: .userInitiated).async {
             let p = Process()
-            p.executableURL = URL(fileURLWithPath: tool.path)
             var args = ["--list-only"]
             if let host { args += ["-e", SSH.remoteShell(for: host)] + RsyncCommand.protectionArguments(tool: tool) }
-            p.arguments = args + ["--", argument]
+            p.setExact(tool: tool.path, arguments: args + ["--", argument])
             var env = SSH.environment(host: host)
             env["LC_ALL"] = "C"
             p.environment = env

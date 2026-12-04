@@ -110,8 +110,7 @@ enum FolderCompare {
 
     private static func rsync(_ args: [String], host: String?, tool: RsyncTool, run: Run) -> (Int32, String, String) {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: tool.path)
-        p.arguments = args
+        p.setExact(tool: tool.path, arguments: args)
         var env = SSH.environment(host: host)
         env["LC_ALL"] = "C"
         p.environment = env

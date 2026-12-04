@@ -112,6 +112,16 @@ if CommandLine.arguments.contains("--tools-selftest") {
     exit(failed == 0 ? 0 : 1)
 }
 
+// Test veľkosti priečinka na serveri rovnakým príkazom ako v paneli: --remote-size <server:/cesta>
+if let flag = CommandLine.arguments.firstIndex(of: "--remote-size"), flag + 1 < CommandLine.arguments.count,
+   let remote = RemoteLocation(CommandLine.arguments[flag + 1]) {
+    SSH.run(host: remote.host, command: "du -sk -- " + SSH.quote(remote.path)) { status, output in
+        print("status=\(status)", output)
+        exit(status == 0 ? 0 : 1)
+    }
+    RunLoop.main.run()
+}
+
 // Test porovnania priečinkov: --compare <vľavo> <vpravo> [--checksum]
 if let flag = CommandLine.arguments.firstIndex(of: "--compare"), flag + 2 < CommandLine.arguments.count {
     FolderCompare.compare(left: CommandLine.arguments[flag + 1], right: CommandLine.arguments[flag + 2],

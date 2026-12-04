@@ -61,6 +61,35 @@ struct RsyncTool {
     }
 }
 
+extension Process {
+    /// Nastaví program a argumenty tak, aby k nemu dorazili presne v tom tvare, v akom sú.
+    ///
+    /// `Process` prevádza argumenty s diakritikou do rozloženého tvaru Unicode (ě → e + mäkčeň).
+    /// Lokálnemu disku je to jedno, ale server s Linuxom má názvy v zloženom tvare a súbor by
+    /// nenašiel. Argumenty mimo ASCII preto ideme cez krátky skript, do ktorého sa zapíšu bajt po bajte.
+    func setExact(tool: String, arguments: [String]) {
+        func plain() {
+            executableURL = URL(fileURLWithPath: tool)
+            self.arguments = arguments
+        }
+        guard arguments.contains(where: { !$0.unicodeScalars.allSatisfy { $0.isASCII } }) else {
+            plain()
+            return
+        }
+        func quote(_ text: String) -> String { "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-run-\(UUID().uuidString).sh")
+        // Skript sa pred spustením programu sám zmaže.
+        let script = "#!/bin/sh\nrm -f -- \"$0\"\nexec " + ([tool] + arguments).map(quote).joined(separator: " ") + "\n"
+        guard FileManager.default.createFile(atPath: url.path, contents: Data(script.utf8),
+                                             attributes: [.posixPermissions: 0o700]) else {
+            plain()
+            return
+        }
+        executableURL = URL(fileURLWithPath: "/bin/sh")
+        self.arguments = [url.path]
+    }
+}
+
 enum RsyncCommand {
     /// Rovnaké pravidlo ako v rsyncu: vzdialená je cesta, ktorá má dvojbodku skôr než prvú lomku
     /// (alebo začína na rsync://). Všetko ostatné je lokálny súbor, aj keby obsahovalo "::".

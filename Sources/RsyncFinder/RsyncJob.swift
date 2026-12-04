@@ -196,8 +196,7 @@ final class RsyncJob {
         log("\n=== \(phase.title) ===\n$ \(RsyncCommand.display(phase: phase, options: options, tool: tool))\n")
 
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: tool.path)
-        p.arguments = args
+        p.setExact(tool: tool.path, arguments: args)
         let pipe = Pipe()
         p.standardOutput = pipe
         p.standardError = pipe

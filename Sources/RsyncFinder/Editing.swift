@@ -172,8 +172,7 @@ enum RsyncRunner {
         let tool = RsyncTool.current
         DispatchQueue.global(qos: .userInitiated).async {
             let p = Process()
-            p.executableURL = URL(fileURLWithPath: tool.path)
-            p.arguments = arguments
+            p.setExact(tool: tool.path, arguments: arguments)
             p.environment = SSH.environment(host: host)
             p.standardInput = FileHandle.nullDevice
             let pipe = Pipe()
