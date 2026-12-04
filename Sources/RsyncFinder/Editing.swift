@@ -140,7 +140,10 @@ final class RemoteEditor {
         session.uploading = true
         let name = session.remote.lastComponent
         onStatus?(L("Nahrávam \(name) na server…"))
-        RsyncRunner.run(["-t", "-e", SSH.remoteShell(for: session.remote.host), session.local.path, session.remote.full],
+        // --ignore-times: nahrať vždy. Bez toho by rsync preskočil súbor, ktorý má po úprave
+        // rovnakú veľkosť a čas v tej istej sekunde ako pôvodný.
+        RsyncRunner.run(["-t", "--ignore-times", "-e", SSH.remoteShell(for: session.remote.host),
+                         session.local.path, session.remote.full],
                         host: session.remote.host) { [weak self] status, output in
             session.uploading = false
             guard let self else { return }
