@@ -87,7 +87,7 @@ The window opens as soon as you launch the app; after closing it, reopen it from
 → **Services** → *Rsync: Copy to… / Move to… / Mirror to… / Verify against…*. The folder with
 the selected items opens in the left pane.
 
-The **active pane** (blue frame) is the source, the **other pane** is the destination. The
+The **active pane** (the one you clicked last; its path is bold) is the source, the **other pane** is the destination. The
 arrow on the buttons shows the direction.
 
 | Action | What it does |

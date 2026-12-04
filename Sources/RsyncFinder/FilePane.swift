@@ -190,15 +190,18 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         setActive(false)
     }
 
+    /// Aktívny panel (zdroj) spoznať podľa tučnej cesty; rámik ostáva pri oboch rovnaký a nenápadný.
     func setActive(_ active: Bool) {
-        scroll.layer?.borderWidth = active ? 2 : 1
-        scroll.layer?.borderColor = (active ? NSColor.controlAccentColor : NSColor.separatorColor).cgColor
+        scroll.layer?.borderWidth = 1
+        scroll.layer?.borderColor = NSColor.separatorColor.cgColor
+        let size = NSFont.systemFontSize
+        pathField.font = active ? NSFont.boldSystemFont(ofSize: size) : NSFont.systemFont(ofSize: size)
+        pathField.textColor = active ? .labelColor : .secondaryLabelColor
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        let active = (scroll.layer?.borderWidth ?? 1) > 1
-        setActive(active)
+        scroll.layer?.borderColor = NSColor.separatorColor.cgColor
     }
 
     func focus() {

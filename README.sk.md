@@ -87,7 +87,7 @@ Okno sa otvorí hneď pri spustení appky; po zatvorení ho otvoríte z ikony v 
 → **Služby** → *Rsync: Kopírovať do… / Presunúť do… / Zrkadliť do… / Overiť voči…*. Priečinok
 s označenými položkami sa otvorí v ľavom paneli.
 
-**Aktívny panel** (modrý rámik) je zdroj, **druhý panel** je cieľ. Šípka na tlačidlách ukazuje smer.
+**Aktívny panel** (ten, v ktorom ste naposledy klikli; jeho cesta je tučná) je zdroj, **druhý panel** je cieľ. Šípka na tlačidlách ukazuje smer.
 
 | Akcia | Čo robí |
 | --- | --- |

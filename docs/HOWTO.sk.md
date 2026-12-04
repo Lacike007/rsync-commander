@@ -42,7 +42,7 @@ Okno otvoríte aj z Findera: označte súbory alebo priečinky → pravý klik �
 ## Ako sa v okne orientovať
 
 - **Dva panely** vedľa seba, každý ukazuje jeden priečinok.
-- **Aktívny panel** má modrý rámik. Je to **zdroj**. Druhý panel je **cieľ**.
+- **Aktívny panel** je ten, v ktorom ste naposledy klikli; jeho cesta hore je tučným písmom. Je to **zdroj**. Druhý panel je **cieľ**.
 - Šípka na tlačidlách (napr. *Kopírovať →*) ukazuje, ktorým smerom sa bude prenášať.
 - Panel prepnete klávesom `Tab` alebo kliknutím doň.
 - Do priečinka vojdete klávesom `Enter` alebo dvojklikom, o úroveň vyššie klávesom `⌫`.
@@ -95,7 +95,7 @@ Ak v zdroji položky označíte, zrkadlia sa len tie – a mazať sa bude iba vn
 priečinkov v cieli.
 
 > Pozor na smer. Zrkadlenie prázdneho priečinka do plného ten plný vyprázdni. Vždy sa pozrite,
-> ktorý panel má modrý rámik a kam ukazuje šípka.
+> ktorý panel je aktívny (tučná cesta) a kam ukazuje šípka na tlačidle.
 
 ## Overiť, či je kópia v poriadku
 

@@ -44,7 +44,7 @@ selected.
 ## Finding your way around the window
 
 - **Two panes** side by side, each showing one folder.
-- The **active pane** has a blue frame. It is the **source**. The other pane is the
+- The **active pane** is the one you clicked last; its path at the top is bold. It is the **source**. The other pane is the
   **destination**.
 - The arrow on the buttons (e.g. *Copy →*) shows the direction of the transfer.
 - Switch panes with `Tab` or by clicking into one.
@@ -98,7 +98,7 @@ If you select items in the source, only those are mirrored – and deletion happ
 the folders of the same name in the destination.
 
 > Mind the direction. Mirroring an empty folder into a full one empties the full one. Always
-> check which pane has the blue frame and where the arrow points.
+> check which pane is active (bold path) and where the arrow on the button points.
 
 ## Check that a copy is intact
 
