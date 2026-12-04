@@ -202,8 +202,10 @@ The core can be exercised without the UI:
 | `RsyncInstaller.swift` | the rsync installation helper |
 | `Localization.swift`, `Translations.swift` | language switching and the English translations |
 
-Source strings are Slovak; `L("…")` looks up the English text in `Translations.swift`. To add
-another language, add a table there and a case in `Lang`.
+Source strings are Slovak; `L("…")` looks up the English text in `Translations.swift`, which is
+generated. After adding or changing UI text, run `python3 scripts/l10n/wrap.py`: it wraps new
+Slovak strings in `L()` and lists the ones still missing English; add those to
+`scripts/l10n/en.py` and run it again.
 
 The code deliberately avoids SwiftUI macros (`@State` etc.), which are unavailable without
 full Xcode.

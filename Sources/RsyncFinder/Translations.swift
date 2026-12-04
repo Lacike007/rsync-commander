@@ -1,5 +1,6 @@
 // Anglické preklady. Kľúčom je slovenský zdrojový text, kde každá interpolácia je nahradená %@.
 // V preklade sa dá poradie argumentov zmeniť zápisom %1$@, %2$@.
+// Súbor generuje scripts/l10n/wrap.py z scripts/l10n/en.py – needitovať ručne.
 enum Translations {
     static let en: [String: String] = [
         "prenos":

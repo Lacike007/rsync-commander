@@ -195,6 +195,11 @@ Jadro sa dá vyskúšať bez UI:
 | `RsyncInstaller.swift` | ponuka inštalácie rsyncu |
 | `Localization.swift`, `Translations.swift` | prepínanie jazyka a anglické preklady |
 
+Texty v zdrojákoch sú po slovensky; anglické preklady sú v `scripts/l10n/en.py` a súbor
+`Translations.swift` sa z nich generuje. Po pridaní alebo zmene textu spustite
+`python3 scripts/l10n/wrap.py` – obalí nové texty do `L()` a vypíše tie, ktorým chýba
+angličtina.
+
 Kód sa zámerne vyhýba makrám SwiftUI (`@State` a pod.), ktoré bez plného Xcode nie sú dostupné.
 
 ## Licencia a príspevky
