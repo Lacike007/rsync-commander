@@ -1,0 +1,465 @@
+import AppKit
+import SwiftUI
+import UserNotifications
+
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate {
+    private var statusItem: NSStatusItem!
+    private let menu = NSMenu()
+    private var jobs: [RsyncJob] = []
+    private var jobItems: [UUID: NSMenuItem] = [:]
+    private var commander: CommanderWindowController?
+    private var flashText: String?
+    private var flashToken = 0
+    private var tool: RsyncTool { RsyncTool.current }
+
+    private static let speedPresets: [Double] = [0, 1, 5, 10, 25, 50, 100]
+
+    // MARK: - Životný cyklus
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        buildMainMenu()
+
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            let image = Icons.statusItem()
+            image.accessibilityDescription = "Rsync Commander"
+            button.image = image
+            button.imagePosition = .imageLeading
+            button.font = NSFont.monospacedDigitSystemFont(ofSize: NSFont.systemFontSize(for: .small) + 1, weight: .regular)
+        }
+        menu.delegate = self
+        statusItem.menu = menu
+        updateStatus()
+
+        NSApp.servicesProvider = self
+        NSUpdateDynamicServices()
+
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let active = jobs.filter { $0.state.isActive }
+        guard !active.isEmpty else { return .terminateNow }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Prebieha \(active.count == 1 ? "prenos" : "\(active.count) prenosov")"
+        alert.informativeText = "Ukončením sa prebiehajúce úlohy zrušia. Neskôr sa dajú spustiť znova a rsync naviaže tam, kde skončil."
+        alert.addButton(withTitle: "Ukončiť a zrušiť úlohy")
+        alert.addButton(withTitle: "Nechať bežať")
+        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        active.forEach { $0.cancel() }
+        return .terminateNow
+    }
+
+    /// Súbory pustené na appku alebo `open -a RsyncFinder <cesty>`.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let paths = urls.filter { $0.isFileURL }.map { $0.path }
+        if !paths.isEmpty { openCommander(mode: nil, sources: paths) }
+    }
+
+    // MARK: - Služba Findera (kontextové menu)
+
+    @objc func runService(_ pboard: NSPasteboard, userData: String, error: AutoreleasingUnsafeMutablePointer<NSString>) {
+        let urls = pboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let paths = urls.map { $0.path }
+        guard !paths.isEmpty else {
+            error.pointee = "Neboli vybrané žiadne súbory." as NSString
+            return
+        }
+        openCommander(mode: JobMode(rawValue: userData), sources: paths)
+    }
+
+    // MARK: - Dvojpanelové okno
+
+    @objc private func openWindowFromMenu() {
+        openCommander(mode: nil, sources: [])
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openCommander(mode: nil, sources: [])
+        return false
+    }
+
+    private func openCommander(mode: JobMode?, sources: [String]) {
+        if commander == nil {
+            let controller = CommanderWindowController()
+            controller.onStart = { [weak self] options in self?.confirmAndStart(options) ?? false }
+            commander = controller
+        }
+        commander?.show(sources: sources, mode: mode)
+    }
+
+    /// Pri deštruktívnych režimoch sa najprv opýta. Vráti true, ak sa úloha spustila.
+    private func confirmAndStart(_ original: JobOptions) -> Bool {
+        var options = original
+        options.destination = options.destination.trimmingCharacters(in: .whitespaces)
+        let what = options.contentsOnly
+            ? "obsah priečinka „\(options.sources.first ?? "")“"
+            : (options.sources.count == 1
+                ? "„\((options.sources[0] as NSString).lastPathComponent)“"
+                : "\(options.sources.count) položiek")
+
+        if options.mode == .mirror && !options.dryRun {
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = "Zrkadlenie maže súbory v cieli"
+            alert.informativeText = options.contentsOnly
+                ? "Priečinok „\(options.destination)“ sa stane presnou kópiou priečinka „\(options.sources.first ?? "")“. Všetko, čo je v cieli navyše, sa ZMAŽE. Nedá sa to vrátiť."
+                : "Do „\(options.destination)“ sa zrkadlí \(what). V rovnomenných priečinkoch v cieli sa ZMAŽE všetko, čo nie je v zdroji. Nedá sa to vrátiť."
+            alert.addButton(withTitle: "Najprv skúška nanečisto")
+            alert.addButton(withTitle: "Zrkadliť")
+            alert.addButton(withTitle: "Zrušiť")
+            switch alert.runModal() {
+            case .alertFirstButtonReturn: options.dryRun = true
+            case .alertSecondButtonReturn: break
+            default: return false
+            }
+        } else if options.mode == .move && !options.dryRun {
+            let alert = NSAlert()
+            alert.messageText = "Presunúť \(what)?"
+            alert.informativeText = "Cieľ: \(options.destination)\n\n" + (options.verifyAfter
+                ? "Zdroj sa zmaže až po úspešnom overení kontrolnými súčtami."
+                : "Overenie je vypnuté – zdrojové súbory sa mažú hneď po prenesení.")
+            alert.addButton(withTitle: "Presunúť")
+            alert.addButton(withTitle: "Zrušiť")
+            guard alert.runModal() == .alertFirstButtonReturn else { return false }
+        }
+
+        Preferences.save(options)
+        start(options)
+        return true
+    }
+
+    private func start(_ options: JobOptions) {
+        let job = RsyncJob(options: options, tool: tool)
+        job.onUpdate = { [weak self] job in self?.jobUpdated(job) }
+        job.onFinish = { [weak self] job in self?.jobFinished(job) }
+        jobs.insert(job, at: 0)
+        job.start()
+        updateStatus()
+        commander?.jobChanged(job)
+        if options.openTerminal || options.dryRun {
+            openTerminal(for: job)
+        }
+    }
+
+    // MARK: - Stav úloh
+
+    private func jobUpdated(_ job: RsyncJob) {
+        if let item = jobItems[job.id] {
+            item.title = menuTitle(for: job)
+        }
+        updateStatus()
+        commander?.jobChanged(job)
+    }
+
+    private func jobFinished(_ job: RsyncJob) {
+        updateStatus()
+        commander?.jobChanged(job)
+        switch job.state {
+        case .succeeded:
+            if job.options.mode == .verify {
+                showVerifyResult(job)
+            } else {
+                flash("✓")
+                notify(title: job.options.shortTitle, body: job.statusText)
+            }
+        case .failed(let message):
+            flash("✗")
+            notify(title: "Rsync zlyhal", body: message)
+            showFailure(job, message: message)
+        default:
+            break
+        }
+    }
+
+    private func updateStatus() {
+        guard let button = statusItem?.button else { return }
+        let active = jobs.filter { $0.state.isActive }
+        var text = ""
+        if active.count == 1, let job = active.first {
+            if job.state == .paused {
+                text = "⏸" + (job.percent.map { " \($0)%" } ?? "")
+            } else if let percent = job.percent {
+                text = "\(percent)%" + (job.speed.isEmpty ? "" : " \(job.speed)")
+            } else {
+                text = job.phase == .verify ? "overujem…" : "…"
+            }
+        } else if active.count > 1 {
+            let known = active.compactMap { $0.percent }
+            let avg = known.isEmpty ? "" : " \(known.reduce(0, +) / known.count)%"
+            text = "\(active.count)×\(avg)"
+        } else if let flashText {
+            text = flashText
+        }
+        button.title = text.isEmpty ? "" : " " + text
+        button.toolTip = active.first.map { "\($0.options.shortTitle)\n\($0.statusText)\n\($0.currentFile)" } ?? "RsyncFinder"
+    }
+
+    private func flash(_ text: String) {
+        flashText = text
+        flashToken += 1
+        let token = flashToken
+        updateStatus()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let self, self.flashToken == token else { return }
+            self.flashText = nil
+            self.updateStatus()
+        }
+    }
+
+    // MARK: - Menu v lište
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        jobItems.removeAll()
+
+        menu.addItem(item("Otvoriť okno s panelmi…", #selector(openWindowFromMenu)))
+        menu.addItem(.separator())
+
+        if jobs.isEmpty {
+            let empty = NSMenuItem(title: "Žiadne úlohy", action: nil, keyEquivalent: "")
+            empty.isEnabled = false
+            menu.addItem(empty)
+        }
+        for job in jobs {
+            let entry = NSMenuItem(title: menuTitle(for: job), action: nil, keyEquivalent: "")
+            entry.submenu = submenu(for: job)
+            menu.addItem(entry)
+            jobItems[job.id] = entry
+        }
+
+        menu.addItem(.separator())
+        if jobs.contains(where: { !$0.state.isActive }) {
+            menu.addItem(item("Vymazať dokončené zo zoznamu", #selector(clearFinished)))
+        }
+        menu.addItem(item("Otvoriť priečinok s logmi", #selector(openLogsFolder)))
+        menu.addItem(.separator())
+        let info = NSMenuItem(title: "rsync \(tool.version) – \(tool.path)", action: nil, keyEquivalent: "")
+        info.isEnabled = false
+        menu.addItem(info)
+        if !tool.isModern {
+            menu.addItem(item("Nainštalovať novší rsync…", #selector(installRsync)))
+        }
+        menu.addItem(NSMenuItem(title: "Ukončiť RsyncFinder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+    }
+
+    private func menuTitle(for job: RsyncJob) -> String {
+        "\(job.options.shortTitle)   —   \(job.statusText)"
+    }
+
+    private func submenu(for job: RsyncJob) -> NSMenu {
+        let sub = NSMenu()
+        if job.state.isActive {
+            sub.addItem(item(job.state == .paused ? "Pokračovať" : "Pozastaviť", #selector(togglePause(_:)), job))
+
+            let speedItem = NSMenuItem(title: "Limit rýchlosti", action: nil, keyEquivalent: "")
+            let speedMenu = NSMenu()
+            for preset in Self.speedPresets {
+                let title = preset == 0 ? "Bez limitu" : "\(Int(preset)) MB/s"
+                let entry = item(title, #selector(setSpeed(_:)), job)
+                entry.tag = Int(preset)
+                entry.state = job.speedLimitMB == preset ? .on : .off
+                speedMenu.addItem(entry)
+            }
+            if !Self.speedPresets.contains(job.speedLimitMB) {
+                let custom = NSMenuItem(title: "\(job.speedLimitMB) MB/s", action: nil, keyEquivalent: "")
+                custom.state = .on
+                speedMenu.addItem(custom)
+            }
+            speedItem.submenu = speedMenu
+            sub.addItem(speedItem)
+            sub.addItem(.separator())
+        }
+        sub.addItem(item("Zobraziť priebeh v Termináli", #selector(showInTerminal(_:)), job))
+        sub.addItem(item("Otvoriť log", #selector(openLog(_:)), job))
+        if !RsyncCommand.isRemote(job.options.destination) {
+            sub.addItem(item("Ukázať cieľ vo Finderi", #selector(revealDestination(_:)), job))
+        }
+        sub.addItem(.separator())
+        if job.state.isActive {
+            sub.addItem(item("Zrušiť úlohu", #selector(cancelJob(_:)), job))
+        } else {
+            sub.addItem(item("Odstrániť zo zoznamu", #selector(removeJob(_:)), job))
+        }
+        return sub
+    }
+
+    private func item(_ title: String, _ action: Selector, _ job: RsyncJob? = nil) -> NSMenuItem {
+        let entry = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        entry.target = self
+        entry.representedObject = job
+        return entry
+    }
+
+    @objc private func togglePause(_ sender: NSMenuItem) {
+        (sender.representedObject as? RsyncJob)?.togglePause()
+    }
+
+    @objc private func setSpeed(_ sender: NSMenuItem) {
+        (sender.representedObject as? RsyncJob)?.setSpeedLimit(Double(sender.tag))
+    }
+
+    @objc private func cancelJob(_ sender: NSMenuItem) {
+        (sender.representedObject as? RsyncJob)?.cancel()
+    }
+
+    @objc private func removeJob(_ sender: NSMenuItem) {
+        guard let job = sender.representedObject as? RsyncJob else { return }
+        jobs.removeAll { $0 === job }
+        updateStatus()
+    }
+
+    @objc private func clearFinished() {
+        jobs.removeAll { !$0.state.isActive }
+        updateStatus()
+    }
+
+    @objc private func showInTerminal(_ sender: NSMenuItem) {
+        if let job = sender.representedObject as? RsyncJob { openTerminal(for: job) }
+    }
+
+    @objc private func openLog(_ sender: NSMenuItem) {
+        if let job = sender.representedObject as? RsyncJob { NSWorkspace.shared.open(job.logURL) }
+    }
+
+    @objc private func revealDestination(_ sender: NSMenuItem) {
+        guard let job = sender.representedObject as? RsyncJob else { return }
+        let dest = RsyncCommand.normalizedDestination(job.options.destination)
+        NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: dest)
+    }
+
+    @objc private func installRsync() {
+        RsyncInstaller.prompt()
+    }
+
+    @objc private func openLogsFolder() {
+        let dir = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("Logs/RsyncFinder", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(dir)
+    }
+
+    // MARK: - Terminál
+
+    /// Otvorí okno Terminálu, ktoré naživo sleduje log úlohy. Samotný rsync beží v appke,
+    /// takže zatvorenie okna prenos nepreruší.
+    private func openTerminal(for job: RsyncJob) {
+        let log = RsyncCommand.shellQuote(job.logURL.path)
+        let done = RsyncCommand.shellQuote(job.doneURL.path)
+        let script = """
+        #!/bin/zsh
+        clear
+        printf '\\033]0;%s\\007' \(RsyncCommand.shellQuote(job.options.shortTitle))
+        echo "Náhľad priebehu – Ctrl-C alebo zatvorenie okna prenos NEPRERUŠÍ (úlohu zrušíte z ikony v menu lište)."
+        echo
+        tail -n +1 -f \(log) &
+        TAIL=$!
+        trap 'kill $TAIL 2>/dev/null; exit 0' INT TERM HUP
+        while [ ! -e \(done) ]; do sleep 0.5; done
+        sleep 1
+        kill $TAIL 2>/dev/null
+        echo
+        """
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("rsyncfinder-\(job.id.uuidString.prefix(8)).command")
+        do {
+            try script.write(to: url, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        } catch {
+            NSWorkspace.shared.open(job.logURL)
+            return
+        }
+        let terminal = URL(fileURLWithPath: "/System/Applications/Utilities/Terminal.app")
+        NSWorkspace.shared.open([url], withApplicationAt: terminal, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    // MARK: - Výsledky
+
+    private func showVerifyResult(_ job: RsyncJob) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        if job.differences.isEmpty {
+            alert.messageText = "Zdroj a cieľ sa zhodujú"
+            alert.informativeText = "Kontrolné súčty všetkých súborov sedia.\n\n\(job.options.shortTitle)"
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+            return
+        }
+        alert.alertStyle = .warning
+        alert.messageText = "Nájdených rozdielov: \(job.differences.count)"
+        var list = job.differences.prefix(15).joined(separator: "\n")
+        if job.differences.count > 15 { list += "\n… a ďalších \(job.differences.count - 15)" }
+        alert.informativeText = "Tieto položky v cieli chýbajú alebo sa líšia (> súbor by sa preniesol, *deleting je v cieli navyše):\n\n\(list)"
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Otvoriť log")
+        if alert.runModal() == .alertSecondButtonReturn {
+            NSWorkspace.shared.open(job.logURL)
+        }
+    }
+
+    private func showFailure(_ job: RsyncJob, message: String) {
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Úloha zlyhala"
+        var text = "\(job.options.shortTitle)\n\n\(message)"
+        let errors = job.errorLines.suffix(5)
+        if !errors.isEmpty { text += "\n\n" + errors.joined(separator: "\n") }
+        if !job.differences.isEmpty {
+            text += "\n\n" + job.differences.prefix(10).joined(separator: "\n")
+        }
+        alert.informativeText = text
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Otvoriť log")
+        if alert.runModal() == .alertSecondButtonReturn {
+            NSWorkspace.shared.open(job.logURL)
+        }
+    }
+
+    private func notify(title: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        let request = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+
+    // MARK: - Hlavné menu (kvôli ⌘C/⌘V v textových poliach)
+
+    private func buildMainMenu() {
+        let main = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(NSMenuItem(title: "Ukončiť RsyncFinder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Úpravy")
+        edit.addItem(NSMenuItem(title: "Späť", action: Selector(("undo:")), keyEquivalent: "z"))
+        edit.addItem(.separator())
+        edit.addItem(NSMenuItem(title: "Vystrihnúť", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        edit.addItem(NSMenuItem(title: "Kopírovať", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.addItem(NSMenuItem(title: "Vložiť", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        edit.addItem(NSMenuItem(title: "Vybrať všetko", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        edit.addItem(.separator())
+        edit.addItem(NSMenuItem(title: "Zavrieť okno", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        editItem.submenu = edit
+        main.addItem(editItem)
+
+        NSApp.mainMenu = main
+    }
+}

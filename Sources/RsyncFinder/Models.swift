@@ -1,0 +1,150 @@
+import Foundation
+
+enum JobMode: String, CaseIterable, Codable, Identifiable {
+    case copy, move, mirror, verify
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .copy: return "Kopírovať"
+        case .move: return "Presunúť"
+        case .mirror: return "Zrkadliť"
+        case .verify: return "Overiť"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .copy:
+            return "Skopíruje vybrané položky do cieľa. V cieli sa nič nemaže, existujúce zhodné súbory sa preskočia."
+        case .move:
+            return "Skopíruje položky do cieľa a potom ich zmaže zo zdroja. Ak je zapnuté overenie, zdroj sa zmaže až po úspešnom overení."
+        case .mirror:
+            return "Urobí z cieľa presnú kópiu zdroja – v cieli ZMAŽE všetko, čo v zdroji nie je (--delete)."
+        case .verify:
+            return "Nič nekopíruje. Porovná zdroj s cieľom podľa kontrolných súčtov a vypíše rozdiely."
+        }
+    }
+}
+
+struct JobOptions: Codable, Equatable {
+    var mode: JobMode = .copy
+    var sources: [String] = []
+    var destination: String = ""
+
+    /// Po prenose spustí druhý prechod s --checksum a porovná výsledok.
+    var verifyAfter = true
+    /// Pri priečinkoch kopíruje ich obsah (zdroj/), nie priečinok samotný.
+    var contentsOnly = false
+    var dryRun = false
+    /// MB/s, 0 = bez limitu.
+    var bwlimitMB: Double = 0
+
+    var archive = true
+    var compress = false
+    var partial = true
+    var checksumCompare = false
+    var xattrs = false
+    var excludeDSStore = true
+    var excludes = ""
+    var extraArgs = ""
+
+    var openTerminal = false
+
+    var excludePatterns: [String] {
+        var list = excludes
+            .split(whereSeparator: { $0 == "," || $0 == "\n" })
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        if excludeDSStore { list.insert(".DS_Store", at: 0) }
+        return list
+    }
+
+    var shortTitle: String {
+        let first = sources.first.map { ($0 as NSString).lastPathComponent } ?? "?"
+        let more = sources.count > 1 ? " +\(sources.count - 1)" : ""
+        let trimmed = destination.hasSuffix("/") && destination.count > 1 ? String(destination.dropLast()) : destination
+        let dest = RsyncCommand.isRemote(destination) ? destination : (trimmed as NSString).lastPathComponent
+        return "\(mode.title): \(first)\(more) → \(dest)"
+    }
+}
+
+enum Phase: Equatable {
+    case transfer(removeSources: Bool)
+    case verify
+    case cleanup
+
+    var title: String {
+        switch self {
+        case .transfer(let remove): return remove ? "Mazanie zdroja" : "Prenos"
+        case .verify: return "Overovanie"
+        case .cleanup: return "Upratovanie"
+        }
+    }
+}
+
+/// Uložené predvoľby a naposledy použité ciele.
+enum Preferences {
+    private static let optionsKey = "lastOptions"
+    private static let recentsKey = "recentDestinations"
+
+    static func loadOptions() -> JobOptions {
+        guard let data = UserDefaults.standard.data(forKey: optionsKey),
+              var opts = try? JSONDecoder().decode(JobOptions.self, from: data) else {
+            return JobOptions()
+        }
+        opts.sources = []
+        opts.destination = ""
+        opts.dryRun = false
+        return opts
+    }
+
+    static func save(_ options: JobOptions) {
+        if let data = try? JSONEncoder().encode(options) {
+            UserDefaults.standard.set(data, forKey: optionsKey)
+        }
+        var recents = recentDestinations.filter { $0 != options.destination }
+        recents.insert(options.destination, at: 0)
+        UserDefaults.standard.set(Array(recents.prefix(8)), forKey: recentsKey)
+    }
+
+    // MARK: Obľúbené miesta v ponuke panela
+
+    private static let favoritesKey = "favorites"
+
+    static var defaultFavorites: [String] {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        return [home.path] + ["Desktop", "Documents", "Downloads"].map { home.appendingPathComponent($0).path }
+    }
+
+    static var favorites: [String] {
+        get { UserDefaults.standard.stringArray(forKey: favoritesKey) ?? defaultFavorites }
+        set { UserDefaults.standard.set(newValue, forKey: favoritesKey) }
+    }
+
+    static func resetFavorites() {
+        UserDefaults.standard.removeObject(forKey: favoritesKey)
+    }
+
+    static func favoriteTitle(_ path: String) -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        switch path {
+        case home.path: return "Domov"
+        case home.appendingPathComponent("Desktop").path: return "Plocha"
+        case home.appendingPathComponent("Documents").path: return "Dokumenty"
+        case home.appendingPathComponent("Downloads").path: return "Stiahnuté"
+        case "/": return "Počítač (/)"
+        default: break
+        }
+        if RsyncCommand.isRemote(path) { return path }
+        let name = (path as NSString).lastPathComponent
+        // Pri rovnakých názvoch pomôže vidieť aj nadradený priečinok.
+        let parent = ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent
+        return parent.isEmpty || parent == "/" ? name : "\(name)  —  \(parent)"
+    }
+
+    static var recentDestinations: [String] {
+        UserDefaults.standard.stringArray(forKey: recentsKey) ?? []
+    }
+}

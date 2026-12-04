@@ -1,0 +1,161 @@
+import Foundation
+
+struct RsyncTool {
+    let path: String
+    let version: String
+    /// rsync 3.1+ (vie --info=progress2). Systémový openrsync / 2.6.9 to nevie.
+    let isModern: Bool
+
+    /// Aktuálne používaný rsync. Po doinštalovaní sa dá obnoviť cez `refresh()`.
+    static var current: RsyncTool = detect()
+
+    static func refresh() {
+        current = detect()
+    }
+
+    static func detect() -> RsyncTool {
+        var candidates: [String] = []
+        if let custom = UserDefaults.standard.string(forKey: "rsyncPath"), !custom.isEmpty {
+            candidates.append(custom)
+        }
+        candidates += ["/opt/homebrew/bin/rsync", "/usr/local/bin/rsync", "/usr/bin/rsync"]
+        // Na testovanie správania so vstavaným rsyncom: -forceSystemRsync YES
+        if UserDefaults.standard.bool(forKey: "forceSystemRsync") { candidates = ["/usr/bin/rsync"] }
+
+        var fallback: RsyncTool?
+        for path in candidates where FileManager.default.isExecutableFile(atPath: path) {
+            guard let tool = probe(path) else { continue }
+            if tool.isModern { return tool }
+            if fallback == nil { fallback = tool }
+        }
+        return fallback ?? RsyncTool(path: "/usr/bin/rsync", version: "?", isModern: false)
+    }
+
+    private static func probe(_ path: String) -> RsyncTool? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = ["--version"]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = pipe
+        guard (try? p.run()) != nil else { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        let out = String(decoding: data, as: UTF8.self)
+
+        var version = "?"
+        var modern = false
+        if let re = try? NSRegularExpression(pattern: #"rsync\s+version\s+(\d+)\.(\d+)(\.\d+)?"#),
+           let m = re.firstMatch(in: out, range: NSRange(out.startIndex..., in: out)) {
+            let ns = out as NSString
+            let major = Int(ns.substring(with: m.range(at: 1))) ?? 0
+            let minor = Int(ns.substring(with: m.range(at: 2))) ?? 0
+            let patch = m.range(at: 3).location != NSNotFound ? ns.substring(with: m.range(at: 3)) : ""
+            version = "\(major).\(minor)\(patch)"
+            modern = (major > 3 || (major == 3 && minor >= 1)) && !out.contains("openrsync")
+        }
+        if out.contains("openrsync") { version = "openrsync (\(version))" }
+        return RsyncTool(path: path, version: version, isModern: modern)
+    }
+}
+
+enum RsyncCommand {
+    static func isRemote(_ path: String) -> Bool {
+        if path.hasPrefix("rsync://") || path.contains("::") { return true }
+        if path.hasPrefix("/") || path.hasPrefix("~") || path.hasPrefix(".") { return false }
+        guard let colon = path.firstIndex(of: ":") else { return false }
+        return !path[..<colon].contains("/")
+    }
+
+    static func normalizedDestination(_ raw: String) -> String {
+        var dest = raw.trimmingCharacters(in: .whitespaces)
+        if !isRemote(dest) {
+            dest = (dest as NSString).expandingTildeInPath
+        }
+        if !dest.hasSuffix("/") { dest += "/" }
+        return dest
+    }
+
+    static func isDirectory(_ path: String) -> Bool {
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && isDir.boolValue
+    }
+
+    static func sourceArguments(_ options: JobOptions) -> [String] {
+        options.sources.map { src in
+            var s = src
+            while s.count > 1 && s.hasSuffix("/") { s.removeLast() }
+            if options.contentsOnly && isDirectory(s) { s += "/" }
+            return s
+        }
+    }
+
+    static func arguments(phase: Phase, options: JobOptions, tool: RsyncTool) -> [String] {
+        var args: [String] = [options.archive ? "-a" : "-rlt"]
+
+        switch phase {
+        case .verify:
+            args += ["--checksum", "--dry-run", "--itemize-changes"]
+        case .transfer(let removeSources):
+            if tool.isModern {
+                args += ["-h", "--info=progress2,name1", "--no-inc-recursive", "--stats"]
+            } else {
+                args += ["-v", "--progress", "--stats"]
+            }
+            if options.partial { args.append("--partial") }
+            if options.compress { args.append("-z") }
+            if options.checksumCompare { args.append("--checksum") }
+            if options.dryRun { args.append("--dry-run") }
+            if options.bwlimitMB > 0 {
+                args.append("--bwlimit=\(max(1, Int((options.bwlimitMB * 1024).rounded())))")
+            }
+            if removeSources { args.append("--remove-source-files") }
+        case .cleanup:
+            return []
+        }
+
+        if options.xattrs { args.append(tool.isModern ? "-X" : "-E") }
+        if options.mode == .mirror { args.append("--delete") }
+        for pattern in options.excludePatterns { args.append("--exclude=\(pattern)") }
+        args += splitArguments(options.extraArgs)
+        args += sourceArguments(options)
+        args.append(normalizedDestination(options.destination))
+        return args
+    }
+
+    static func display(phase: Phase, options: JobOptions, tool: RsyncTool) -> String {
+        ([tool.path] + arguments(phase: phase, options: options, tool: tool))
+            .map(shellQuote)
+            .joined(separator: " ")
+    }
+
+    static func shellQuote(_ s: String) -> String {
+        let safe = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_=./:,@+~%")
+        if !s.isEmpty && s.unicodeScalars.allSatisfy({ safe.contains($0) }) { return s }
+        return "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    /// Jednoduché delenie na argumenty s podporou úvodzoviek.
+    static func splitArguments(_ text: String) -> [String] {
+        var result: [String] = []
+        var current = ""
+        var quote: Character?
+        var hasToken = false
+        for ch in text {
+            if let q = quote {
+                if ch == q { quote = nil } else { current.append(ch) }
+            } else if ch == "\"" || ch == "'" {
+                quote = ch
+                hasToken = true
+            } else if ch == " " || ch == "\t" || ch == "\n" {
+                if hasToken || !current.isEmpty { result.append(current) }
+                current = ""
+                hasToken = false
+            } else {
+                current.append(ch)
+            }
+        }
+        if hasToken || !current.isEmpty { result.append(current) }
+        return result
+    }
+}

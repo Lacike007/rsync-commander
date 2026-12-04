@@ -1,0 +1,561 @@
+import AppKit
+
+struct FileEntry {
+    let url: URL
+    let name: String
+    /// Dá sa do neho vojsť (priečinok alebo odkaz na priečinok, nie balík ako .app).
+    let isDirectory: Bool
+    let size: Int64?
+    let modified: Date?
+}
+
+enum PaneCommand {
+    case switchPane, copy, move, newFolder, delete
+}
+
+final class PaneTableView: NSTableView {
+    var onKey: ((NSEvent) -> Bool)?
+    var onFocus: (() -> Void)?
+
+    override func keyDown(with event: NSEvent) {
+        if onKey?(event) == true { return }
+        super.keyDown(with: event)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let ok = super.becomeFirstResponder()
+        if ok { onFocus?() }
+        return ok
+    }
+}
+
+/// Jeden panel so zoznamom súborov – polovica dvojpanelového okna.
+final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
+    private(set) var path = ""
+    private(set) var entries: [FileEntry] = []
+    var showHidden = false { didSet { if showHidden != oldValue { reload() } } }
+
+    var onFocus: (() -> Void)?
+    var onSelectionChange: (() -> Void)?
+    var onPathChange: (() -> Void)?
+    var onCommand: ((PaneCommand) -> Void)?
+    /// Načítanie priečinka trvalo podozrivo dlho (typicky čakalo na systémový dialóg s povolením).
+    var onSlowLoad: (() -> Void)?
+
+    let table = PaneTableView()
+    private let pathField = NSTextField()
+    private let footer = NSTextField(labelWithString: "")
+    private let scroll = NSScrollView()
+    private let places = NSPopUpButton(frame: .zero, pullsDown: true)
+    private var loadError: String?
+
+    private static let sizeFormatter: ByteCountFormatter = {
+        let f = ByteCountFormatter()
+        f.countStyle = .file
+        return f
+    }()
+    private static let dateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateStyle = .short
+        f.timeStyle = .short
+        return f
+    }()
+
+    var isRemote: Bool { RsyncCommand.isRemote(path) }
+
+    var selectedPaths: [String] {
+        table.selectedRowIndexes.compactMap { $0 < entries.count ? entries[$0].url.path : nil }
+    }
+
+    // MARK: - Zostavenie
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        build()
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    private func build() {
+        let up = NSButton(image: NSImage(systemSymbolName: "chevron.up", accessibilityDescription: "O úroveň vyššie")!,
+                          target: self, action: #selector(goUp))
+        up.bezelStyle = .rounded
+        up.toolTip = "O úroveň vyššie (⌫)"
+
+        places.addItem(withTitle: "")
+        places.item(at: 0)?.image = NSImage(systemSymbolName: "folder", accessibilityDescription: "Miesta")
+        places.menu?.delegate = self
+        places.menu?.autoenablesItems = false
+        places.toolTip = "Obľúbené priečinky a disky"
+        (places.cell as? NSPopUpButtonCell)?.arrowPosition = .arrowAtBottom
+
+        pathField.delegate = self
+        pathField.placeholderString = "/cesta alebo user@server:/cesta"
+        pathField.lineBreakMode = .byTruncatingHead
+        pathField.usesSingleLineMode = true
+        pathField.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        pathField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        let choose = NSButton(title: "…", target: self, action: #selector(chooseFolder))
+        choose.bezelStyle = .rounded
+        choose.toolTip = "Vybrať priečinok…"
+
+        let top = NSStackView(views: [up, places, pathField, choose])
+        top.orientation = .horizontal
+        top.spacing = 6
+
+        let nameCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
+        nameCol.title = "Názov"
+        nameCol.minWidth = 140
+        nameCol.sortDescriptorPrototype = NSSortDescriptor(key: "name", ascending: true)
+        let sizeCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("size"))
+        sizeCol.title = "Veľkosť"
+        sizeCol.width = 78
+        sizeCol.minWidth = 60
+        sizeCol.sortDescriptorPrototype = NSSortDescriptor(key: "size", ascending: false)
+        let dateCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("date"))
+        dateCol.title = "Zmenené"
+        dateCol.width = 118
+        dateCol.minWidth = 80
+        dateCol.sortDescriptorPrototype = NSSortDescriptor(key: "date", ascending: false)
+        [nameCol, sizeCol, dateCol].forEach(table.addTableColumn)
+
+        table.dataSource = self
+        table.delegate = self
+        table.allowsMultipleSelection = true
+        table.usesAlternatingRowBackgroundColors = true
+        table.rowHeight = 20
+        table.columnAutoresizingStyle = .firstColumnOnlyAutoresizingStyle
+        table.target = self
+        table.doubleAction = #selector(doubleClicked)
+        table.sortDescriptors = [nameCol.sortDescriptorPrototype!]
+        table.onFocus = { [weak self] in self?.onFocus?() }
+        table.onKey = { [weak self] event in self?.handleKey(event) ?? false }
+
+        scroll.documentView = table
+        scroll.hasVerticalScroller = true
+        scroll.borderType = .noBorder
+        scroll.wantsLayer = true
+        scroll.layer?.cornerRadius = 5
+        scroll.layer?.borderWidth = 1
+
+        footer.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        footer.textColor = .secondaryLabelColor
+        footer.lineBreakMode = .byTruncatingTail
+        footer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+        for view in [top, scroll, footer] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(view)
+        }
+        NSLayoutConstraint.activate([
+            top.topAnchor.constraint(equalTo: topAnchor),
+            top.leadingAnchor.constraint(equalTo: leadingAnchor),
+            top.trailingAnchor.constraint(equalTo: trailingAnchor),
+            scroll.topAnchor.constraint(equalTo: top.bottomAnchor, constant: 6),
+            scroll.leadingAnchor.constraint(equalTo: leadingAnchor),
+            scroll.trailingAnchor.constraint(equalTo: trailingAnchor),
+            footer.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 4),
+            footer.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            footer.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -2),
+            footer.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        setActive(false)
+    }
+
+    func setActive(_ active: Bool) {
+        scroll.layer?.borderWidth = active ? 2 : 1
+        scroll.layer?.borderColor = (active ? NSColor.controlAccentColor : NSColor.separatorColor).cgColor
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        let active = (scroll.layer?.borderWidth ?? 1) > 1
+        setActive(active)
+    }
+
+    func focus() {
+        window?.makeFirstResponder(table)
+    }
+
+    // MARK: - Navigácia
+
+    func navigate(to raw: String, select names: Set<String> = []) {
+        let trimmed = raw.trimmingCharacters(in: .whitespaces)
+        if RsyncCommand.isRemote(trimmed) {
+            path = trimmed
+        } else {
+            let expanded = (trimmed as NSString).expandingTildeInPath
+            path = URL(fileURLWithPath: expanded).standardizedFileURL.path
+        }
+        pathField.stringValue = path
+        let began = Date()
+        loadEntries()
+        if Date().timeIntervalSince(began) > 0.7 { onSlowLoad?() }
+        table.reloadData()
+        table.deselectAll(nil)
+        select(names: names)
+        if names.isEmpty { table.scrollRowToVisible(0) }
+        updateFooter()
+        onPathChange?()
+    }
+
+    /// Znovu načíta obsah a zachová označenie.
+    func reload() {
+        let keep = Set(table.selectedRowIndexes.compactMap { $0 < entries.count ? entries[$0].name : nil })
+        loadEntries()
+        table.reloadData()
+        select(names: keep, scroll: false)
+        updateFooter()
+        onSelectionChange?()
+    }
+
+    private func select(names: Set<String>, scroll: Bool = true) {
+        guard !names.isEmpty else { return }
+        var rows = IndexSet()
+        for (i, entry) in entries.enumerated() where names.contains(entry.name) { rows.insert(i) }
+        table.selectRowIndexes(rows, byExtendingSelection: false)
+        if scroll, let first = rows.first { table.scrollRowToVisible(first) }
+    }
+
+    @objc func goUp() {
+        guard !isRemote, path != "/" else { return }
+        let current = (path as NSString).lastPathComponent
+        navigate(to: (path as NSString).deletingLastPathComponent, select: [current])
+    }
+
+    private func openSelected() {
+        let row = table.selectedRow
+        guard table.selectedRowIndexes.count == 1, row >= 0, row < entries.count, entries[row].isDirectory else { return }
+        navigate(to: entries[row].url.path)
+    }
+
+    @objc private func doubleClicked() {
+        let row = table.clickedRow
+        guard row >= 0, row < entries.count, entries[row].isDirectory else { return }
+        navigate(to: entries[row].url.path)
+    }
+
+    @objc private func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Otvoriť"
+        if !isRemote { panel.directoryURL = URL(fileURLWithPath: path) }
+        if panel.runModal() == .OK, let url = panel.url {
+            navigate(to: url.path)
+            focus()
+        }
+    }
+
+    private func handleKey(_ event: NSEvent) -> Bool {
+        let cmd = event.modifierFlags.contains(.command)
+        switch event.keyCode {
+        case 36, 76: // Enter
+            openSelected()
+            return true
+        case 51 where cmd: // ⌘⌫
+            onCommand?(.delete)
+            return true
+        case 98: // F7
+            onCommand?(.newFolder)
+            return true
+        case 100: // F8
+            onCommand?(.delete)
+            return true
+        case 45 where cmd && event.modifierFlags.contains(.shift): // ⇧⌘N
+            onCommand?(.newFolder)
+            return true
+        case 51: // Backspace
+            goUp()
+            return true
+        case 48: // Tab
+            onCommand?(.switchPane)
+            return true
+        case 96: // F5
+            onCommand?(.copy)
+            return true
+        case 97: // F6
+            onCommand?(.move)
+            return true
+        case 126 where cmd: // ⌘↑
+            goUp()
+            return true
+        case 125 where cmd: // ⌘↓
+            openSelected()
+            return true
+        case 15 where cmd: // ⌘R
+            reload()
+            return true
+        default:
+            return false
+        }
+    }
+
+    // MARK: - Načítanie
+
+    private func loadEntries() {
+        loadError = nil
+        entries = []
+        guard !isRemote else { return }
+        let keys: [URLResourceKey] = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey]
+        do {
+            let urls = try FileManager.default.contentsOfDirectory(
+                at: URL(fileURLWithPath: path, isDirectory: true),
+                includingPropertiesForKeys: keys,
+                options: showHidden ? [] : [.skipsHiddenFiles])
+            entries = urls.map { url in
+                let values = try? url.resourceValues(forKeys: Set(keys))
+                var isDir = values?.isDirectory ?? false
+                if values?.isSymbolicLink == true { isDir = RsyncCommand.isDirectory(url.path) }
+                if values?.isPackage == true { isDir = false }
+                let plainFile = values?.isDirectory != true
+                return FileEntry(url: url,
+                                 name: url.lastPathComponent,
+                                 isDirectory: isDir,
+                                 size: plainFile ? values?.fileSize.map(Int64.init) : nil,
+                                 modified: values?.contentModificationDate)
+            }
+            sortEntries()
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+
+    private func sortEntries() {
+        let descriptor = table.sortDescriptors.first
+        let key = descriptor?.key ?? "name"
+        let ascending = descriptor?.ascending ?? true
+        entries.sort { a, b in
+            if a.isDirectory != b.isDirectory { return a.isDirectory }
+            let byName = a.name.localizedStandardCompare(b.name) == .orderedAscending
+            switch key {
+            case "size":
+                let (x, y) = (a.size ?? -1, b.size ?? -1)
+                if x == y { return byName }
+                return ascending ? x < y : x > y
+            case "date":
+                let (x, y) = (a.modified ?? .distantPast, b.modified ?? .distantPast)
+                if x == y { return byName }
+                return ascending ? x < y : x > y
+            default:
+                return ascending ? byName : !byName && a.name != b.name
+            }
+        }
+    }
+
+    private func updateFooter() {
+        if isRemote {
+            footer.stringValue = "Vzdialené umiestnenie – obsah sa nezobrazuje, dá sa použiť iba ako cieľ."
+            return
+        }
+        if let loadError {
+            footer.stringValue = "Priečinok sa nedá načítať: \(loadError)"
+            return
+        }
+        var parts: [String] = []
+        let selected = table.selectedRowIndexes
+        if selected.isEmpty {
+            parts.append("\(entries.count) položiek")
+        } else {
+            let bytes = selected.reduce(Int64(0)) { $0 + ($1 < entries.count ? entries[$1].size ?? 0 : 0) }
+            var text = "označené \(selected.count) z \(entries.count)"
+            if bytes > 0 { text += " (\(Self.sizeFormatter.string(fromByteCount: bytes)))" }
+            parts.append(text)
+        }
+        let url = URL(fileURLWithPath: path)
+        if let free = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
+            .volumeAvailableCapacityForImportantUsage, free > 0 {
+            parts.append("voľné \(Self.sizeFormatter.string(fromByteCount: free))")
+        }
+        footer.stringValue = parts.joined(separator: " · ")
+    }
+
+    // MARK: - Tabuľka
+
+    func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
+
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        guard let column = tableColumn, row < entries.count else { return nil }
+        let entry = entries[row]
+        let id = column.identifier
+        let cell = (tableView.makeView(withIdentifier: id, owner: self) as? NSTableCellView)
+            ?? makeCell(id: id, withImage: id.rawValue == "name")
+        switch id.rawValue {
+        case "name":
+            cell.textField?.stringValue = entry.name
+            cell.imageView?.image = NSWorkspace.shared.icon(forFile: entry.url.path)
+        case "size":
+            cell.textField?.stringValue = entry.size.map { Self.sizeFormatter.string(fromByteCount: $0) } ?? "—"
+        default:
+            cell.textField?.stringValue = entry.modified.map { Self.dateFormatter.string(from: $0) } ?? ""
+        }
+        return cell
+    }
+
+    private func makeCell(id: NSUserInterfaceItemIdentifier, withImage: Bool) -> NSTableCellView {
+        let cell = NSTableCellView()
+        cell.identifier = id
+        let text = NSTextField(labelWithString: "")
+        text.translatesAutoresizingMaskIntoConstraints = false
+        text.lineBreakMode = withImage ? .byTruncatingMiddle : .byTruncatingTail
+        text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        cell.addSubview(text)
+        cell.textField = text
+        var constraints = [
+            text.trailingAnchor.constraint(equalTo: cell.trailingAnchor, constant: -2),
+            text.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ]
+        if withImage {
+            let image = NSImageView()
+            image.translatesAutoresizingMaskIntoConstraints = false
+            cell.addSubview(image)
+            cell.imageView = image
+            constraints += [
+                image.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2),
+                image.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+                image.widthAnchor.constraint(equalToConstant: 16),
+                image.heightAnchor.constraint(equalToConstant: 16),
+                text.leadingAnchor.constraint(equalTo: image.trailingAnchor, constant: 5),
+            ]
+        } else {
+            text.textColor = .secondaryLabelColor
+            constraints.append(text.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 2))
+        }
+        NSLayoutConstraint.activate(constraints)
+        return cell
+    }
+
+    func tableViewSelectionDidChange(_ notification: Notification) {
+        updateFooter()
+        onSelectionChange?()
+    }
+
+    func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        let keep = Set(table.selectedRowIndexes.compactMap { $0 < entries.count ? entries[$0].name : nil })
+        sortEntries()
+        table.reloadData()
+        select(names: keep, scroll: false)
+    }
+
+    func tableView(_ tableView: NSTableView, typeSelectStringFor tableColumn: NSTableColumn?, row: Int) -> String? {
+        row < entries.count ? entries[row].name : nil
+    }
+
+    // MARK: - Pole s cestou
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
+        let value = pathField.stringValue.trimmingCharacters(in: .whitespaces)
+        let expanded = (value as NSString).expandingTildeInPath
+        if RsyncCommand.isRemote(value) || RsyncCommand.isDirectory(expanded) {
+            navigate(to: value)
+            focus()
+        } else {
+            NSSound.beep()
+            pathField.stringValue = path
+        }
+        return true
+    }
+
+    // MARK: - Miesta
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        while menu.items.count > 1 { menu.removeItem(at: 1) }
+
+        func place(_ title: String, _ target: String, _ action: Selector) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            item.representedObject = target
+            if !RsyncCommand.isRemote(target), FileManager.default.fileExists(atPath: target) {
+                let icon = NSWorkspace.shared.icon(forFile: target)
+                icon.size = NSSize(width: 16, height: 16)
+                item.image = icon
+            }
+            item.toolTip = target
+            return item
+        }
+        func header(_ title: String) {
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.isEnabled = false
+            menu.addItem(item)
+        }
+
+        let favorites = Preferences.favorites
+        header("Obľúbené")
+        for favorite in favorites {
+            menu.addItem(place(Preferences.favoriteTitle(favorite), favorite, #selector(placeChosen(_:))))
+        }
+
+        let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeNameKey],
+                                                            options: [.skipHiddenVolumes]) ?? []
+        if !volumes.isEmpty {
+            menu.addItem(.separator())
+            header("Disky")
+            for volume in volumes {
+                let name = (try? volume.resourceValues(forKeys: [.volumeNameKey]).volumeName) ?? volume.lastPathComponent
+                menu.addItem(place(name, volume.path, #selector(placeChosen(_:))))
+            }
+        }
+
+        let recents = Preferences.recentDestinations
+        if !recents.isEmpty {
+            menu.addItem(.separator())
+            header("Naposledy použité ciele")
+            for recent in recents {
+                menu.addItem(place(recent, recent, #selector(placeChosen(_:))))
+            }
+        }
+
+        menu.addItem(.separator())
+        let add = NSMenuItem(title: "Pridať tento priečinok medzi obľúbené", action: #selector(addFavorite), keyEquivalent: "")
+        add.target = self
+        if path.isEmpty || favorites.contains(path) {
+            add.action = nil
+            add.isEnabled = false
+            if favorites.contains(path) { add.title = "Tento priečinok už je medzi obľúbenými" }
+        }
+        menu.addItem(add)
+
+        let remove = NSMenuItem(title: "Odstrániť z obľúbených", action: nil, keyEquivalent: "")
+        if favorites.isEmpty {
+            remove.isEnabled = false
+        } else {
+            let sub = NSMenu()
+            for favorite in favorites {
+                sub.addItem(place(Preferences.favoriteTitle(favorite), favorite, #selector(removeFavorite(_:))))
+            }
+            remove.submenu = sub
+        }
+        menu.addItem(remove)
+
+        let reset = NSMenuItem(title: "Obnoviť predvolené obľúbené", action: #selector(resetFavorites), keyEquivalent: "")
+        reset.target = self
+        if favorites == Preferences.defaultFavorites {
+            reset.action = nil
+            reset.isEnabled = false
+        }
+        menu.addItem(reset)
+    }
+
+    @objc private func addFavorite() {
+        guard !path.isEmpty, !Preferences.favorites.contains(path) else { return }
+        Preferences.favorites.append(path)
+    }
+
+    @objc private func removeFavorite(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? String else { return }
+        Preferences.favorites.removeAll { $0 == target }
+    }
+
+    @objc private func resetFavorites() {
+        Preferences.resetFavorites()
+    }
+
+    @objc private func placeChosen(_ sender: NSMenuItem) {
+        guard let target = sender.representedObject as? String else { return }
+        navigate(to: target)
+        focus()
+    }
+}

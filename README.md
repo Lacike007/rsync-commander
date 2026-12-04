@@ -1,0 +1,142 @@
+<img src="docs/icon.png" width="128" align="right" alt="">
+
+# Rsync Commander
+
+Dvojpanelový správca súborov pre macOS postavený nad `rsync`, s napojením na kontextové menu
+Findera a priebehom v menu lište.
+
+*A two-pane (Total Commander style) rsync front end for macOS with Finder context-menu
+integration and progress in the menu bar. The UI is in Slovak.*
+
+- kopírovanie, presun, zrkadlenie (`--delete`) a overenie kontrolnými súčtami
+- limit rýchlosti, ktorý sa dá meniť aj počas prenosu
+- pozastavenie, zrušenie a naviazanie na prerušený prenos
+- priebeh v menu lište, v okne a voliteľne v okne Terminálu
+- vytváranie a mazanie priečinkov priamo v paneloch, upraviteľné obľúbené priečinky
+- cieľ môže byť aj vzdialený cez SSH
+
+## Inštalácia
+
+Treba macOS 13 alebo novší a Command Line Tools (`xcode-select --install`). Plný Xcode netreba.
+
+```sh
+git clone https://github.com/Lacike007/rsync-commander.git
+cd rsync-commander
+./scripts/build.sh install
+```
+
+Skript appku zostaví, nainštaluje do `~/Applications/RsyncFinder.app`, zaregistruje položky
+v kontextovom menu Findera a spustí ju. Appka nie je podpísaná vývojárskym certifikátom, preto
+sa zostavuje lokálne; macOS sa pri prvom prístupe k priečinkom (Dokumenty, externé disky) opýta
+na povolenie.
+
+## Inštalácia rsyncu
+
+macOS má vstavaný len `openrsync`, ktorý nevie hlásiť celkový priebeh (`--info=progress2`).
+Appka s ním funguje, ale percentá sú len odhad podľa počtu súborov a zostávajúci čas chýba.
+Odporúčaný je rsync 3.1 alebo novší.
+
+**Na kliknutie:** ak appka moderný rsync nenájde, pri otvorení okna ponúkne tlačidlo
+*Nainštalovať*. To isté je v menu ikony v lište (*Nainštalovať novší rsync…*). Otvorí sa
+Terminál, v ktorom prebehne inštalácia – ak chýba aj Homebrew, najprv sa nainštaluje ten
+(vypýta si heslo k Macu).
+
+**Ručne:**
+
+1. Nainštalujte [Homebrew](https://brew.sh), ak ho ešte nemáte:
+   ```sh
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+   ```
+2. Nainštalujte rsync:
+   ```sh
+   brew install rsync
+   ```
+3. Vráťte sa do appky – nový rsync si nájde sama (hľadá v `/opt/homebrew/bin` a `/usr/local/bin`).
+
+Vlastnú cestu k rsyncu nastavíte takto:
+
+```sh
+defaults write local.rsyncfinder rsyncPath /cesta/k/rsync
+```
+
+## Použitie
+
+Okno otvoríte z ikony v menu lište, alebo vo Finderi: označte súbory či priečinky → pravý klik
+→ **Služby** → *Rsync: Kopírovať do… / Presunúť do… / Zrkadliť do… / Overiť voči…*. Priečinok
+s označenými položkami sa otvorí v ľavom paneli.
+
+**Aktívny panel** (modrý rámik) je zdroj, **druhý panel** je cieľ. Šípka na tlačidlách ukazuje smer.
+
+| Akcia | Čo robí |
+| --- | --- |
+| Kopírovať | označené položky skopíruje do druhého panela; v cieli nič nemaže |
+| Presunúť | skopíruje a potom zmaže zo zdroja (pri zapnutom overení až po ňom) |
+| Zrkadliť | cieľ bude presná kópia zdroja – súbory navyše v cieli **zmaže** |
+| Overiť | nič nekopíruje, porovná kontrolné súčty a vypíše rozdiely |
+| Nový priečinok | vytvorí priečinok v aktívnom paneli (`a/b/c` vytvorí vnorené) |
+| Zmazať | označené položky presunie do Koša alebo zmaže natrvalo, priečinky aj s obsahom |
+
+Zrkadliť a Overiť bez označenia pracujú s celými priečinkami: obsah aktívneho panela proti
+obsahu druhého. S označením len s označenými položkami.
+
+| Kláves | |
+| --- | --- |
+| `Tab` | prepnúť panel |
+| `Enter`, dvojklik | otvoriť priečinok |
+| `⌫` | o úroveň vyššie |
+| `F5` / `F6` | kopírovať / presunúť |
+| `F7` alebo `⇧⌘N` | nový priečinok |
+| `F8` alebo `⌘⌫` | zmazať |
+| `⌘R` | obnoviť |
+| písanie | skok na názov |
+
+Tlačidlo s priečinkom nad každým panelom otvára **obľúbené**, pripojené disky a naposledy
+použité ciele. Aktuálny priečinok sa tam dá pridať medzi obľúbené, položky odstrániť alebo
+obnoviť predvolený zoznam.
+
+Pod panelmi sú voľby rsyncu: overenie po prenose, skúška nanečisto, limit rýchlosti, archívny
+režim, kompresia, vynechané vzory, vlastné parametre a náhľad príkazu.
+
+Počas prenosu vidno percentá a rýchlosť pri ikone v menu lište. V jej menu sa dá každá úloha
+pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminálu s priebehom.
+
+### Dobré vedieť
+
+- **Zmena limitu rýchlosti počas prenosu** prenos preruší a hneď naviaže s novým limitom
+  (rsync to inak nevie). Vďaka `--partial` pokračuje v rozpracovanom súbore.
+- **Okno Terminálu je len náhľad logu.** Jeho zatvorenie prenos nepreruší.
+- **Overenie** hlási, čo v cieli chýba alebo sa líši. Súbory, ktoré sú v cieli navyše, ukáže
+  len pri zrkadlení.
+- **Vzdialený cieľ:** do poľa s cestou v paneli napíšte `user@server:/cesta`. Obsah sa
+  nezobrazí, ale ako cieľ funguje. Treba prihlásenie SSH kľúčom bez hesla.
+- **Presun** zmaže v zdroji aj súbory `.DS_Store` (ak je zapnuté ich vynechávanie), aby
+  po ňom neostávali zdanlivo prázdne priečinky.
+- Ak položky v menu Findera nevidno: Nastavenia systému → Klávesnica → Klávesové skratky →
+  Služby → Súbory a priečinky, prípadne `killall Finder`.
+- Logy sú v `~/Library/Logs/RsyncFinder/`.
+
+## Vývoj
+
+```sh
+./scripts/build.sh            # zostaví build/RsyncFinder.app
+./scripts/build.sh install    # + nainštaluje, zaregistruje služby a spustí
+swift scripts/make_icon.swift # pregeneruje Resources/AppIcon.icns
+```
+
+Jadro sa dá vyskúšať bez UI:
+
+```sh
+.build/release/RsyncFinder --headless copy /cieľ /zdroj --bw 10
+.build/release/RsyncFinder -forceSystemRsync YES --headless verify /cieľ /zdroj
+```
+
+| Súbor | Obsah |
+| --- | --- |
+| `RsyncCommand.swift` | hľadanie rsyncu a skladanie parametrov |
+| `RsyncJob.swift` | beh úlohy po fázach (prenos, overenie, mazanie zdroja), čítanie priebehu |
+| `CommanderWindow.swift`, `FilePane.swift` | dvojpanelové okno |
+| `OptionsView.swift` | voľby pod panelmi (SwiftUI) |
+| `AppDelegate.swift` | ikona v menu lište, služby Findera, upozornenia |
+| `RsyncInstaller.swift` | ponuka inštalácie rsyncu |
+
+Kód sa zámerne vyhýba makrám SwiftUI (`@State` a pod.), ktoré bez plného Xcode nie sú dostupné.

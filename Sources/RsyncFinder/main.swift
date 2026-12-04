@@ -1,0 +1,47 @@
+import AppKit
+
+if let flag = CommandLine.arguments.firstIndex(of: "--status-icon-preview"), flag + 1 < CommandLine.arguments.count {
+    Icons.writeStatusPreview(to: CommandLine.arguments[flag + 1])
+    exit(0)
+}
+
+// Skrytý režim bez UI na testovanie jadra:
+//   RsyncFinder --headless <copy|move|mirror|verify> <cieľ> <zdroj>... [--bw MB] [--no-verify] [--dry-run] [--contents]
+if let flag = CommandLine.arguments.firstIndex(of: "--headless") {
+    var rest = Array(CommandLine.arguments[(flag + 1)...])
+    var options = JobOptions()
+    if let i = rest.firstIndex(of: "--bw"), i + 1 < rest.count {
+        options.bwlimitMB = Double(rest[i + 1]) ?? 0
+        rest.removeSubrange(i...(i + 1))
+    }
+    if let i = rest.firstIndex(of: "--no-verify") { options.verifyAfter = false; rest.remove(at: i) }
+    if let i = rest.firstIndex(of: "--dry-run") { options.dryRun = true; rest.remove(at: i) }
+    if let i = rest.firstIndex(of: "--contents") { options.contentsOnly = true; rest.remove(at: i) }
+    guard rest.count >= 3, let mode = JobMode(rawValue: rest[0]) else {
+        FileHandle.standardError.write(Data("použitie: --headless <mode> <cieľ> <zdroj>...\n".utf8))
+        exit(2)
+    }
+    options.mode = mode
+    options.destination = rest[1]
+    options.sources = Array(rest[2...])
+
+    let job = RsyncJob(options: options, tool: .current)
+    var last = ""
+    job.onUpdate = { j in
+        let text = j.statusText
+        if text != last { print(text); last = text }
+    }
+    job.onFinish = { j in
+        for d in j.differences.prefix(20) { print("  rozdiel: \(d)") }
+        print("log: \(j.logURL.path)")
+        exit(j.state == .succeeded ? 0 : 1)
+    }
+    job.start()
+    RunLoop.main.run()
+}
+
+let app = NSApplication.shared
+let delegate = AppDelegate()
+app.delegate = delegate
+app.setActivationPolicy(.accessory)
+app.run()
