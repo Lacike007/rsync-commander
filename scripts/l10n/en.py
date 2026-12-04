@@ -509,4 +509,5 @@ EN = {
 "Zelený terminál": "Green Terminal",
 "Jantárový terminál": "Amber Terminal",
 "Papier": "Paper",
+"Veľkosť sa nepodarilo zistiť: %@": "Could not get the size: %@",
 }

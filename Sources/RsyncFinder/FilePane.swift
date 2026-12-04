@@ -890,15 +890,26 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 RemoteLocation(entry.path).map { ($0.path, entry.path) }
             })
             let command = "du -sk -- " + paths.map { SSH.quote($0) }.joined(separator: " ")
-            SSH.run(host: location.host, command: command) { [weak self] _, output in
+            SSH.run(host: location.host, command: command) { [weak self] status, output in
                 guard let self, !run.isCancelled else { return }
+                var found = 0
+                var other: [String] = []
                 for line in output.split(separator: "\n") {
                     let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
-                    guard parts.count == 2, let kb = Int64(parts[0]), let full = byRemotePath[parts[1]] else { continue }
+                    guard parts.count == 2, let kb = Int64(parts[0].trimmingCharacters(in: .whitespaces)),
+                          let full = byRemotePath[parts[1]] else {
+                        other.append(String(line))
+                        continue
+                    }
                     self.folderSizes[full] = kb * 1024
+                    found += 1
                 }
                 targets.forEach { self.sizing.remove($0.path) }
                 self.refreshSizes()
+                // Keď server nevrátil ani jednu veľkosť, ukážeme, čo odpovedal.
+                if found == 0 {
+                    self.flashFooter(L("Veľkosť sa nepodarilo zistiť: \(other.first ?? "ssh \(status)")"))
+                }
             }
             return
         }

@@ -989,5 +989,7 @@ enum Translations {
             "Amber Terminal",
         "Papier":
             "Paper",
+        "Veľkosť sa nepodarilo zistiť: %@":
+            "Could not get the size: %@",
     ]
 }
