@@ -13,6 +13,11 @@ enum OverwriteCheck {
     struct Result {
         var conflicts: [Conflict] = []
         var newFiles = 0
+        /// Nové priečinky, odkazy a podobne – čokoľvek ďalšie, čo by prenos v cieli vytvoril.
+        var otherChanges = 0
+
+        /// V cieli už je všetko a zhoduje sa – prenos by nič neurobil.
+        var nothingToDo: Bool { conflicts.isEmpty && newFiles == 0 && otherChanges == 0 }
     }
 
     enum Decision {
@@ -47,7 +52,10 @@ enum OverwriteCheck {
             let ns = line as NSString
             guard let m = lineRegex.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) else { continue }
             let action = ns.substring(with: m.range(at: 1))
-            guard action == "<" || action == ">", ns.substring(with: m.range(at: 2)) == "f" else { continue }
+            guard action == "<" || action == ">", ns.substring(with: m.range(at: 2)) == "f" else {
+                if action != "." { result.otherChanges += 1 }
+                continue
+            }
             let flags = ns.substring(with: m.range(at: 3))
             if flags.hasPrefix("+") {
                 result.newFiles += 1

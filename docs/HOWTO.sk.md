@@ -83,7 +83,9 @@ kontrolné súčty. Až potom úloha skončí ako *✓ Hotovo*.
 Pred kopírovaním a presunom appka najprv zistí, čo v cieli už je (skúšobný beh, nič sa pri
 ňom neprenáša):
 
-- **Rovnaký súbor** (rovnaká veľkosť aj čas zmeny) sa preskočí – vždy, bez pýtania.
+- **Rovnaký súbor** (rovnaká veľkosť aj čas zmeny) sa preskočí – vždy, bez pýtania. Ak je
+  takto v cieli už úplne všetko, appka to oznámi („V cieli už všetko je“) a ponúkne overenie
+  obsahu kontrolnými súčtami.
 - **Súbor, ktorý v cieli je, ale líši sa**, sa bez vášho súhlasu neprepíše. Appka sa pri
   každom takom súbore opýta zvlášť a ukáže jeho veľkosť a dátum v cieli aj v zdroji:
   - **Prepísať** – súbor v cieli sa nahradí tým zo zdroja,

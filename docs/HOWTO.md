@@ -87,6 +87,8 @@ Before copying and moving, the app first finds out what is already in the destin
 run, nothing is transferred):
 
 - **An identical file** (same size and modification time) is skipped – always, without asking.
+  If everything is already in the destination this way, the app says so (“Everything is
+  already in the destination”) and offers to verify the contents with checksums.
 - **A file that exists in the destination but differs** is not overwritten without your
   consent. The app asks about each such file separately and shows its size and date in the
   destination and in the source:

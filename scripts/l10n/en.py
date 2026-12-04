@@ -548,4 +548,8 @@ EN = {
 "V cieli:   %@": "Destination:   %@",
 "Zdroj:     %@": "Source:        %@",
 "Použiť pre všetky ostatné (%@)": "Apply to all the rest (%@)",
+"V cieli už všetko je – nebolo čo kopírovať.": "Everything is already in the destination – there was nothing to copy.",
+"V cieli už všetko je": "Everything is already in the destination",
+"Všetky súbory z výberu sú v cieli „%@“ s rovnakou veľkosťou aj časom zmeny, preto sa nič nekopíruje a nie je ani čo prepísať.\n\nAk chcete istotu, že sa zhoduje aj obsah, dajte ho overiť kontrolnými súčtami.": "All files from the selection are in the destination “%@” with the same size and modification time, so nothing is copied and there is nothing to overwrite.\n\nIf you want to be sure the contents match too, verify them with checksums.",
+"Overiť obsah": "Verify Contents",
 }

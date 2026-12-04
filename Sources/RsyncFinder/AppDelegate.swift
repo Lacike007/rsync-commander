@@ -216,6 +216,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         commander?.showStatus(L("Kontrolujem, čo už v cieli je…"))
         OverwriteCheck.run(options) { [weak self] result in
             guard let self else { return }
+            // Pri kopírovaní, kde už v cieli všetko je, to povieme rovno – inak by to vyzeralo, že sa nič nestalo.
+            if let result, result.nothingToDo, options.mode == .copy {
+                self.commander?.showStatus(L("V cieli už všetko je – nebolo čo kopírovať."))
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = L("V cieli už všetko je")
+                alert.informativeText = L("Všetky súbory z výberu sú v cieli „\(options.destination)“ s rovnakou veľkosťou aj časom zmeny, preto sa nič nekopíruje a nie je ani čo prepísať.\n\nAk chcete istotu, že sa zhoduje aj obsah, dajte ho overiť kontrolnými súčtami.")
+                alert.addButton(withTitle: "OK")
+                alert.addButton(withTitle: L("Overiť obsah"))
+                if alert.runKeyed() == .alertSecondButtonReturn {
+                    var verify = options
+                    verify.mode = .verify
+                    self.start(verify)
+                }
+                return
+            }
             guard let result, !result.conflicts.isEmpty else {
                 self.start(options)
                 return
