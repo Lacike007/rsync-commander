@@ -30,7 +30,9 @@ final class PaneTableView: NSTableView {
 }
 
 /// Jeden panel so zoznamom súborov – polovica dvojpanelového okna.
-final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate {
+final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
+    static let favoritesChanged = Notification.Name("RsyncFinderFavoritesChanged")
+
     private(set) var path = ""
     private(set) var entries: [FileEntry] = []
     var showHidden = false { didSet { if showHidden != oldValue { reload() } } }
@@ -46,7 +48,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     private let pathField = NSTextField()
     private let footer = NSTextField(labelWithString: "")
     private let scroll = NSScrollView()
-    private let places = NSPopUpButton(frame: .zero, pullsDown: true)
+    private let places = NSButton()
+    private let star = NSButton()
     private var loadError: String?
 
     private static let sizeFormatter: ByteCountFormatter = {
@@ -77,20 +80,26 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private func build() {
-        let up = NSButton(image: NSImage(systemSymbolName: "chevron.up", accessibilityDescription: "O úroveň vyššie")!,
+        let up = NSButton(image: NSImage(systemSymbolName: "chevron.up", accessibilityDescription: L("O úroveň vyššie"))!,
                           target: self, action: #selector(goUp))
         up.bezelStyle = .rounded
-        up.toolTip = "O úroveň vyššie (⌫)"
+        up.toolTip = L("O úroveň vyššie (⌫)")
 
-        places.addItem(withTitle: "")
-        places.item(at: 0)?.image = NSImage(systemSymbolName: "folder", accessibilityDescription: "Miesta")
-        places.menu?.delegate = self
-        places.menu?.autoenablesItems = false
-        places.toolTip = "Obľúbené priečinky a disky"
-        (places.cell as? NSPopUpButtonCell)?.arrowPosition = .arrowAtBottom
+        places.image = NSImage(systemSymbolName: "folder", accessibilityDescription: nil)
+        places.bezelStyle = .rounded
+        places.target = self
+        places.action = #selector(showPlaces)
+        places.toolTip = L("Obľúbené priečinky a disky")
+
+        star.bezelStyle = .rounded
+        star.target = self
+        star.action = #selector(toggleFavorite)
+        NotificationCenter.default.addObserver(self, selector: #selector(updateStar),
+                                               name: FilePane.favoritesChanged, object: nil)
+        updateStar()
 
         pathField.delegate = self
-        pathField.placeholderString = "/cesta alebo user@server:/cesta"
+        pathField.placeholderString = L("/cesta alebo user@server:/cesta")
         pathField.lineBreakMode = .byTruncatingHead
         pathField.usesSingleLineMode = true
         pathField.setContentHuggingPriority(.defaultLow, for: .horizontal)
@@ -98,23 +107,23 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
 
         let choose = NSButton(title: "…", target: self, action: #selector(chooseFolder))
         choose.bezelStyle = .rounded
-        choose.toolTip = "Vybrať priečinok…"
+        choose.toolTip = L("Vybrať priečinok…")
 
-        let top = NSStackView(views: [up, places, pathField, choose])
+        let top = NSStackView(views: [up, places, pathField, star, choose])
         top.orientation = .horizontal
         top.spacing = 6
 
         let nameCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
-        nameCol.title = "Názov"
+        nameCol.title = L("Názov")
         nameCol.minWidth = 140
         nameCol.sortDescriptorPrototype = NSSortDescriptor(key: "name", ascending: true)
         let sizeCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("size"))
-        sizeCol.title = "Veľkosť"
+        sizeCol.title = L("Veľkosť")
         sizeCol.width = 78
         sizeCol.minWidth = 60
         sizeCol.sortDescriptorPrototype = NSSortDescriptor(key: "size", ascending: false)
         let dateCol = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("date"))
-        dateCol.title = "Zmenené"
+        dateCol.title = L("Zmenené")
         dateCol.width = 118
         dateCol.minWidth = 80
         dateCol.sortDescriptorPrototype = NSSortDescriptor(key: "date", ascending: false)
@@ -197,6 +206,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         select(names: names)
         if names.isEmpty { table.scrollRowToVisible(0) }
         updateFooter()
+        updateStar()
         onPathChange?()
     }
 
@@ -241,7 +251,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
-        panel.prompt = "Otvoriť"
+        panel.prompt = L("Otvoriť")
         if !isRemote { panel.directoryURL = URL(fileURLWithPath: path) }
         if panel.runModal() == .OK, let url = panel.url {
             navigate(to: url.path)
@@ -353,27 +363,27 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
 
     private func updateFooter() {
         if isRemote {
-            footer.stringValue = "Vzdialené umiestnenie – obsah sa nezobrazuje, dá sa použiť iba ako cieľ."
+            footer.stringValue = L("Vzdialené umiestnenie – obsah sa nezobrazuje, dá sa použiť iba ako cieľ.")
             return
         }
         if let loadError {
-            footer.stringValue = "Priečinok sa nedá načítať: \(loadError)"
+            footer.stringValue = L("Priečinok sa nedá načítať: \(loadError)")
             return
         }
         var parts: [String] = []
         let selected = table.selectedRowIndexes
         if selected.isEmpty {
-            parts.append("\(entries.count) položiek")
+            parts.append(L("\(entries.count) položiek"))
         } else {
             let bytes = selected.reduce(Int64(0)) { $0 + ($1 < entries.count ? entries[$1].size ?? 0 : 0) }
-            var text = "označené \(selected.count) z \(entries.count)"
+            var text = L("označené \(selected.count) z \(entries.count)")
             if bytes > 0 { text += " (\(Self.sizeFormatter.string(fromByteCount: bytes)))" }
             parts.append(text)
         }
         let url = URL(fileURLWithPath: path)
         if let free = try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
             .volumeAvailableCapacityForImportantUsage, free > 0 {
-            parts.append("voľné \(Self.sizeFormatter.string(fromByteCount: free))")
+            parts.append(L("voľné \(Self.sizeFormatter.string(fromByteCount: free))"))
         }
         footer.stringValue = parts.joined(separator: " · ")
     }
@@ -467,9 +477,14 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
 
     // MARK: - Miesta
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        while menu.items.count > 1 { menu.removeItem(at: 1) }
+    @objc private func showPlaces() {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        fillPlaces(menu)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: places.bounds.height + 4), in: places)
+    }
 
+    private func fillPlaces(_ menu: NSMenu) {
         func place(_ title: String, _ target: String, _ action: Selector) -> NSMenuItem {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
             item.target = self
@@ -489,7 +504,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         }
 
         let favorites = Preferences.favorites
-        header("Obľúbené")
+        header(L("Obľúbené"))
         for favorite in favorites {
             menu.addItem(place(Preferences.favoriteTitle(favorite), favorite, #selector(placeChosen(_:))))
         }
@@ -498,7 +513,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
                                                             options: [.skipHiddenVolumes]) ?? []
         if !volumes.isEmpty {
             menu.addItem(.separator())
-            header("Disky")
+            header(L("Disky"))
             for volume in volumes {
                 let name = (try? volume.resourceValues(forKeys: [.volumeNameKey]).volumeName) ?? volume.lastPathComponent
                 menu.addItem(place(name, volume.path, #selector(placeChosen(_:))))
@@ -508,27 +523,25 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         let recents = Preferences.recentDestinations
         if !recents.isEmpty {
             menu.addItem(.separator())
-            header("Naposledy použité ciele")
+            header(L("Naposledy použité ciele"))
             for recent in recents {
                 menu.addItem(place(recent, recent, #selector(placeChosen(_:))))
             }
         }
 
         menu.addItem(.separator())
-        let add = NSMenuItem(title: "Pridať tento priečinok medzi obľúbené", action: #selector(addFavorite), keyEquivalent: "")
-        add.target = self
-        if path.isEmpty || favorites.contains(path) {
-            add.action = nil
-            add.isEnabled = false
-            if favorites.contains(path) { add.title = "Tento priečinok už je medzi obľúbenými" }
-        }
-        menu.addItem(add)
+        let toggle = NSMenuItem(title: isFavorite ? L("Odobrať tento priečinok z obľúbených") : L("Pridať tento priečinok medzi obľúbené"),
+                                action: #selector(toggleFavorite), keyEquivalent: "")
+        toggle.target = self
+        toggle.isEnabled = !path.isEmpty
+        menu.addItem(toggle)
 
-        let remove = NSMenuItem(title: "Odstrániť z obľúbených", action: nil, keyEquivalent: "")
+        let remove = NSMenuItem(title: L("Odstrániť z obľúbených"), action: nil, keyEquivalent: "")
         if favorites.isEmpty {
             remove.isEnabled = false
         } else {
             let sub = NSMenu()
+            sub.autoenablesItems = false
             for favorite in favorites {
                 sub.addItem(place(Preferences.favoriteTitle(favorite), favorite, #selector(removeFavorite(_:))))
             }
@@ -536,27 +549,41 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         }
         menu.addItem(remove)
 
-        let reset = NSMenuItem(title: "Obnoviť predvolené obľúbené", action: #selector(resetFavorites), keyEquivalent: "")
+        let reset = NSMenuItem(title: L("Obnoviť predvolené obľúbené"), action: #selector(resetFavorites), keyEquivalent: "")
         reset.target = self
-        if favorites == Preferences.defaultFavorites {
-            reset.action = nil
-            reset.isEnabled = false
-        }
+        reset.isEnabled = favorites != Preferences.defaultFavorites
         menu.addItem(reset)
     }
 
-    @objc private func addFavorite() {
-        guard !path.isEmpty, !Preferences.favorites.contains(path) else { return }
-        Preferences.favorites.append(path)
+    private var isFavorite: Bool { Preferences.favorites.contains(path) }
+
+    /// Hviezdička pri ceste: pridá alebo odoberie aktuálny priečinok z obľúbených.
+    @objc private func toggleFavorite() {
+        guard !path.isEmpty else { return }
+        if isFavorite {
+            Preferences.favorites.removeAll { $0 == path }
+        } else {
+            Preferences.favorites.append(path)
+        }
+        NotificationCenter.default.post(name: FilePane.favoritesChanged, object: nil)
     }
 
     @objc private func removeFavorite(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? String else { return }
         Preferences.favorites.removeAll { $0 == target }
+        NotificationCenter.default.post(name: FilePane.favoritesChanged, object: nil)
     }
 
     @objc private func resetFavorites() {
         Preferences.resetFavorites()
+        NotificationCenter.default.post(name: FilePane.favoritesChanged, object: nil)
+    }
+
+    @objc private func updateStar() {
+        let on = isFavorite
+        star.image = NSImage(systemSymbolName: on ? "star.fill" : "star", accessibilityDescription: nil)
+        star.contentTintColor = on ? .systemYellow : nil
+        star.toolTip = on ? L("Odobrať tento priečinok z obľúbených") : L("Pridať tento priečinok medzi obľúbené")
     }
 
     @objc private func placeChosen(_ sender: NSMenuItem) {

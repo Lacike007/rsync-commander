@@ -7,23 +7,23 @@ enum JobMode: String, CaseIterable, Codable, Identifiable {
 
     var title: String {
         switch self {
-        case .copy: return "Kopírovať"
-        case .move: return "Presunúť"
-        case .mirror: return "Zrkadliť"
-        case .verify: return "Overiť"
+        case .copy: return L("Kopírovať")
+        case .move: return L("Presunúť")
+        case .mirror: return L("Zrkadliť")
+        case .verify: return L("Overiť")
         }
     }
 
     var explanation: String {
         switch self {
         case .copy:
-            return "Skopíruje vybrané položky do cieľa. V cieli sa nič nemaže, existujúce zhodné súbory sa preskočia."
+            return L("Skopíruje vybrané položky do cieľa. V cieli sa nič nemaže, existujúce zhodné súbory sa preskočia.")
         case .move:
-            return "Skopíruje položky do cieľa a potom ich zmaže zo zdroja. Ak je zapnuté overenie, zdroj sa zmaže až po úspešnom overení."
+            return L("Skopíruje položky do cieľa a potom ich zmaže zo zdroja. Ak je zapnuté overenie, zdroj sa zmaže až po úspešnom overení.")
         case .mirror:
-            return "Urobí z cieľa presnú kópiu zdroja – v cieli ZMAŽE všetko, čo v zdroji nie je (--delete)."
+            return L("Urobí z cieľa presnú kópiu zdroja – v cieli ZMAŽE všetko, čo v zdroji nie je (--delete).")
         case .verify:
-            return "Nič nekopíruje. Porovná zdroj s cieľom podľa kontrolných súčtov a vypíše rozdiely."
+            return L("Nič nekopíruje. Porovná zdroj s cieľom podľa kontrolných súčtov a vypíše rozdiely.")
         }
     }
 }
@@ -77,9 +77,9 @@ enum Phase: Equatable {
 
     var title: String {
         switch self {
-        case .transfer(let remove): return remove ? "Mazanie zdroja" : "Prenos"
-        case .verify: return "Overovanie"
-        case .cleanup: return "Upratovanie"
+        case .transfer(let remove): return remove ? L("Mazanie zdroja") : L("Prenos")
+        case .verify: return L("Overovanie")
+        case .cleanup: return L("Upratovanie")
         }
     }
 }
@@ -130,11 +130,11 @@ enum Preferences {
     static func favoriteTitle(_ path: String) -> String {
         let home = FileManager.default.homeDirectoryForCurrentUser
         switch path {
-        case home.path: return "Domov"
-        case home.appendingPathComponent("Desktop").path: return "Plocha"
-        case home.appendingPathComponent("Documents").path: return "Dokumenty"
-        case home.appendingPathComponent("Downloads").path: return "Stiahnuté"
-        case "/": return "Počítač (/)"
+        case home.path: return L("Domov")
+        case home.appendingPathComponent("Desktop").path: return L("Plocha")
+        case home.appendingPathComponent("Documents").path: return L("Dokumenty")
+        case home.appendingPathComponent("Downloads").path: return L("Stiahnuté")
+        case "/": return L("Počítač (/)")
         default: break
         }
         if RsyncCommand.isRemote(path) { return path }

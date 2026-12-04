@@ -104,11 +104,11 @@ final class RsyncJob {
         if state == .running {
             signalTree(SIGSTOP)
             state = .paused
-            log("\n[pozastavené]\n")
+            log(L("\n[pozastavené]\n"))
         } else if state == .paused {
             signalTree(SIGCONT)
             state = .running
-            log("\n[pokračujem]\n")
+            log(L("\n[pokračujem]\n"))
         }
         onUpdate?(self)
     }
@@ -119,7 +119,7 @@ final class RsyncJob {
     func setSpeedLimit(_ mb: Double) {
         guard state.isActive, mb != options.bwlimitMB else { return }
         options.bwlimitMB = mb
-        log("\n[zmena limitu rýchlosti: \(mb > 0 ? "\(mb) MB/s" : "bez limitu")]\n")
+        log(L("\n[zmena limitu rýchlosti: \(mb > 0 ? "\(mb) MB/s" : L("bez limitu"))]\n"))
         guard case .transfer = phase, let p = process, p.isRunning else { return }
         pendingRestart = true
         if state == .paused {
@@ -134,29 +134,29 @@ final class RsyncJob {
     var statusText: String {
         switch state {
         case .running, .paused:
-            var parts = [state == .paused ? "Pozastavené" : phase.title]
+            var parts = [state == .paused ? L("Pozastavené") : phase.title]
             if let percent { parts.append("\(percent) %") }
             if state == .running {
                 if !speed.isEmpty { parts.append(speed) }
-                if !eta.isEmpty, case .transfer = phase { parts.append("zostáva \(eta)") }
+                if !eta.isEmpty, case .transfer = phase { parts.append(L("zostáva \(eta)")) }
             }
             return parts.joined(separator: " · ")
         case .succeeded:
             if options.mode == .verify {
-                return differences.isEmpty ? "✓ Zhoduje sa" : "⚠︎ \(differences.count) rozdielov"
+                return differences.isEmpty ? L("✓ Zhoduje sa") : L("⚠︎ \(differences.count) rozdielov")
             }
-            return "✓ Hotovo" + (options.dryRun ? " (nanečisto)" : "") + " · \(durationText)"
+            return L("✓ Hotovo") + (options.dryRun ? L(" (nanečisto)") : "") + " · \(durationText)"
         case .failed(let message):
             return "✗ \(message)"
         case .cancelled:
-            return "Zrušené"
+            return L("Zrušené")
         }
     }
 
     var durationText: String {
         let secs = Int((finished ?? Date()).timeIntervalSince(started))
-        if secs >= 3600 { return "\(secs / 3600) h \(secs % 3600 / 60) min" }
-        if secs >= 60 { return "\(secs / 60) min \(secs % 60) s" }
+        if secs >= 3600 { return L("\(secs / 3600) h \(secs % 3600 / 60) min") }
+        if secs >= 60 { return L("\(secs / 60) min \(secs % 60) s") }
         return "\(secs) s"
     }
 
@@ -210,7 +210,7 @@ final class RsyncJob {
             try p.run()
             process = p
         } catch {
-            finish(.failed("rsync sa nepodarilo spustiť: \(error.localizedDescription)"))
+            finish(.failed(L("rsync sa nepodarilo spustiť: \(error.localizedDescription)")))
         }
     }
 
@@ -228,17 +228,17 @@ final class RsyncJob {
         // 24 = niektoré zdrojové súbory počas prenosu zmizli; berieme ako varovanie.
         if status != 0 && status != 24 {
             let detail = errorLines.last.map { " – \($0)" } ?? ""
-            finish(.failed("rsync skončil s kódom \(status)\(detail)"))
+            finish(.failed(L("rsync skončil s kódom \(status)\(detail)")))
             return
         }
         if phase == .verify {
             if differences.isEmpty {
-                log("\nOverenie: zdroj a cieľ sa zhodujú.\n")
+                log(L("\nOverenie: zdroj a cieľ sa zhodujú.\n"))
             } else {
-                log("\nOverenie: \(differences.count) rozdielov.\n")
+                log(L("\nOverenie: \(differences.count) rozdielov.\n"))
                 if options.mode != .verify {
-                    let tail = options.mode == .move ? " – zdroj ostal nedotknutý" : ""
-                    finish(.failed("Overenie našlo \(differences.count) rozdielov\(tail)"))
+                    let tail = options.mode == .move ? L(" – zdroj ostal nedotknutý") : ""
+                    finish(.failed(L("Overenie našlo \(differences.count) rozdielov\(tail)")))
                     return
                 }
             }
@@ -283,7 +283,7 @@ final class RsyncJob {
             DispatchQueue.main.async {
                 guard let self else { return }
                 for dir in dirs where FileManager.default.fileExists(atPath: dir) && !contentsOnly {
-                    self.log("Priečinok nie je prázdny, ostáva v zdroji: \(dir)\n")
+                    self.log(L("Priečinok nie je prázdny, ostáva v zdroji: \(dir)\n"))
                 }
                 self.phaseEnded(status: 0)
             }

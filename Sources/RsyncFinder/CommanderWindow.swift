@@ -13,7 +13,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     var onStart: ((JobOptions) -> Bool)?
 
     private var buttons: [JobMode: NSButton] = [:]
-    private let hiddenToggle = NSButton(checkboxWithTitle: "Skryté súbory", target: nil, action: nil)
+    private let hiddenToggle = NSButton(checkboxWithTitle: L("Skryté súbory"), target: nil, action: nil)
     private let statusLabel = NSTextField(labelWithString: "")
     private var highlighted: JobMode?
 
@@ -52,29 +52,29 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let mirror = makeButton(.mirror, #selector(mirrorAction))
         let verify = makeButton(.verify, #selector(verifyAction))
 
-        let newDir = NSButton(title: "Nový priečinok  F7", target: self, action: #selector(newFolder))
+        let newDir = NSButton(title: L("Nový priečinok  F7"), target: self, action: #selector(newFolder))
         newDir.bezelStyle = .rounded
-        newDir.toolTip = "Vytvorí priečinok v aktívnom paneli (F7 alebo ⇧⌘N)"
-        let rename = NSButton(title: "Premenovať  F2", target: self, action: #selector(renameSelection))
+        newDir.toolTip = L("Vytvorí priečinok v aktívnom paneli (F7 alebo ⇧⌘N)")
+        let rename = NSButton(title: L("Premenovať  F2"), target: self, action: #selector(renameSelection))
         rename.bezelStyle = .rounded
-        rename.toolTip = "Premenuje označenú položku v aktívnom paneli (F2 alebo ⇧F6)"
-        let delete = NSButton(title: "Zmazať  F8", target: self, action: #selector(deleteSelection))
+        rename.toolTip = L("Premenuje označenú položku v aktívnom paneli (F2 alebo ⇧F6)")
+        let delete = NSButton(title: L("Zmazať  F8"), target: self, action: #selector(deleteSelection))
         delete.bezelStyle = .rounded
-        delete.toolTip = "Zmaže označené položky v aktívnom paneli vrátane obsahu priečinkov (F8 alebo ⌘⌫)"
+        delete.toolTip = L("Zmaže označené položky v aktívnom paneli vrátane obsahu priečinkov (F8 alebo ⌘⌫)")
         let gap = NSView()
         gap.widthAnchor.constraint(equalToConstant: 10).isActive = true
 
-        let swap = NSButton(image: NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: "Vymeniť panely")!,
+        let swap = NSButton(image: NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: L("Vymeniť panely"))!,
                             target: self, action: #selector(swapPanes))
         swap.bezelStyle = .rounded
-        swap.toolTip = "Vymeniť obsah panelov"
+        swap.toolTip = L("Vymeniť obsah panelov")
         let same = NSButton(title: "=", target: self, action: #selector(samePath))
         same.bezelStyle = .rounded
-        same.toolTip = "Otvoriť v druhom paneli rovnaký priečinok ako v aktívnom"
-        let refresh = NSButton(image: NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: "Obnoviť")!,
+        same.toolTip = L("Otvoriť v druhom paneli rovnaký priečinok ako v aktívnom")
+        let refresh = NSButton(image: NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: L("Obnoviť"))!,
                                target: self, action: #selector(refreshPanes))
         refresh.bezelStyle = .rounded
-        refresh.toolTip = "Obnoviť oba panely (⌘R)"
+        refresh.toolTip = L("Obnoviť oba panely (⌘R)")
         hiddenToggle.target = self
         hiddenToggle.action = #selector(toggleHidden)
 
@@ -92,7 +92,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingMiddle
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        statusLabel.stringValue = "Tab prepína panely · Enter otvorí priečinok · ⌫ o úroveň vyššie · F5 kopírovať · F6 presunúť · F2 premenovať · F7 nový priečinok · F8 zmazať"
+        statusLabel.stringValue = L("Tab prepína panely · Enter otvorí priečinok · ⌫ o úroveň vyššie · F5 kopírovať · F6 presunúť · F2 premenovať · F7 nový priečinok · F8 zmazať")
 
         let separator = NSBox()
         separator.boxType = .separator
@@ -288,7 +288,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let target = passive
 
         guard !source.isRemote else {
-            warn("Zdroj musí byť lokálny priečinok", "Vzdialené umiestnenie sa dá použiť iba ako cieľ. Prepnite sa do panela s lokálnymi súbormi.")
+            warn(L("Zdroj musí byť lokálny priečinok"), L("Vzdialené umiestnenie sa dá použiť iba ako cieľ. Prepnite sa do panela s lokálnymi súbormi."))
             return
         }
         guard !target.path.isEmpty else { return }
@@ -301,7 +301,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         if selection.isEmpty {
             // Bez označenia má zmysel len porovnať alebo zrkadliť celé priečinky proti sebe.
             guard mode == .mirror || mode == .verify else {
-                warn("Nie je nič označené", "Označte v aktívnom paneli súbory alebo priečinky, ktoré chcete \(mode == .copy ? "skopírovať" : "presunúť").")
+                warn(L("Nie je nič označené"), L("Označte v aktívnom paneli súbory alebo priečinky, ktoré chcete \(mode == .copy ? L("skopírovať") : L("presunúť"))."))
                 return
             }
             options.sources = [source.path]
@@ -314,15 +314,15 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         if !target.isRemote {
             let dest = URL(fileURLWithPath: target.path).standardizedFileURL.path
             if options.contentsOnly && dest == source.path {
-                warn("Oba panely ukazujú ten istý priečinok", "V druhom paneli otvorte cieľový priečinok.")
+                warn(L("Oba panely ukazujú ten istý priečinok"), L("V druhom paneli otvorte cieľový priečinok."))
                 return
             }
             if !options.contentsOnly && dest == source.path {
-                warn("Zdroj a cieľ sú rovnaké", "Označené položky už v cieľovom priečinku sú. V druhom paneli otvorte iný priečinok.")
+                warn(L("Zdroj a cieľ sú rovnaké"), L("Označené položky už v cieľovom priečinku sú. V druhom paneli otvorte iný priečinok."))
                 return
             }
             if selection.contains(where: { dest == $0 || dest.hasPrefix($0 + "/") }) {
-                warn("Cieľ je vnútri zdroja", "Cieľový priečinok leží v jednej z označených položiek.")
+                warn(L("Cieľ je vnútri zdroja"), L("Cieľový priečinok leží v jednej z označených položiek."))
                 return
             }
         }
@@ -338,17 +338,17 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     @objc private func newFolder() {
         let pane = active
         guard !pane.isRemote else {
-            warn("Tu sa priečinok vytvoriť nedá", "Vo vzdialenom umiestnení sa priečinky vytvárať nedajú. Pri kopírovaní si rsync cieľový priečinok vytvorí sám.")
+            warn(L("Tu sa priečinok vytvoriť nedá"), L("Vo vzdialenom umiestnení sa priečinky vytvárať nedajú. Pri kopírovaní si rsync cieľový priečinok vytvorí sám."))
             return
         }
         let alert = NSAlert()
-        alert.messageText = "Nový priečinok"
-        alert.informativeText = "Vytvorí sa v: \(pane.path)"
+        alert.messageText = L("Nový priečinok")
+        alert.informativeText = L("Vytvorí sa v: \(pane.path)")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.stringValue = "Nový priečinok"
+        field.stringValue = L("Nový priečinok")
         alert.accessoryView = field
-        alert.addButton(withTitle: "Vytvoriť")
-        alert.addButton(withTitle: "Zrušiť")
+        alert.addButton(withTitle: L("Vytvoriť"))
+        alert.addButton(withTitle: L("Zrušiť"))
         alert.window.initialFirstResponder = field
         alert.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }
@@ -364,7 +364,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 self.passive.reload()
                 pane.focus()
             } catch {
-                DispatchQueue.main.async { self.warn("Priečinok sa nepodarilo vytvoriť", error.localizedDescription) }
+                DispatchQueue.main.async { self.warn(L("Priečinok sa nepodarilo vytvoriť"), error.localizedDescription) }
             }
         }
     }
@@ -373,35 +373,35 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let pane = active
         let paths = pane.isRemote ? [] : pane.selectedPaths
         guard paths.count == 1 else {
-            warn(paths.isEmpty ? "Nie je nič označené" : "Označených je viac položiek",
-                 "Na premenovanie označte v aktívnom paneli práve jednu položku.")
+            warn(paths.isEmpty ? L("Nie je nič označené") : L("Označených je viac položiek"),
+                 L("Na premenovanie označte v aktívnom paneli práve jednu položku."))
             return
         }
         let source = URL(fileURLWithPath: paths[0])
         let oldName = source.lastPathComponent
 
         let alert = NSAlert()
-        alert.messageText = "Premenovať „\(oldName)“"
-        alert.informativeText = "V priečinku: \(pane.path)"
+        alert.messageText = L("Premenovať „\(oldName)“")
+        alert.informativeText = L("V priečinku: \(pane.path)")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
         field.stringValue = oldName
         alert.accessoryView = field
-        alert.addButton(withTitle: "Premenovať")
-        alert.addButton(withTitle: "Zrušiť")
+        alert.addButton(withTitle: L("Premenovať"))
+        alert.addButton(withTitle: L("Zrušiť"))
         alert.window.initialFirstResponder = field
         alert.beginSheetModal(for: window) { [weak self] response in
             guard let self, response == .alertFirstButtonReturn else { return }
             let name = field.stringValue.trimmingCharacters(in: .whitespaces)
             guard !name.isEmpty, name != oldName else { return }
             guard !name.contains("/"), name != ".", name != ".." else {
-                DispatchQueue.main.async { self.warn("Neplatný názov", "Názov nesmie obsahovať lomku.") }
+                DispatchQueue.main.async { self.warn(L("Neplatný názov"), L("Názov nesmie obsahovať lomku.")) }
                 return
             }
             let target = source.deletingLastPathComponent().appendingPathComponent(name)
             // Zmena iba veľkosti písmen je na bežnom (case-insensitive) disku ten istý súbor – tú povolíme.
             let caseOnly = name.lowercased() == oldName.lowercased()
             if FileManager.default.fileExists(atPath: target.path) && !caseOnly {
-                DispatchQueue.main.async { self.warn("Názov je už použitý", "V tomto priečinku už existuje položka „\(name)“.") }
+                DispatchQueue.main.async { self.warn(L("Názov je už použitý"), L("V tomto priečinku už existuje položka „\(name)“.")) }
                 return
             }
             do {
@@ -410,7 +410,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 self.passive.reload()
                 pane.focus()
             } catch {
-                DispatchQueue.main.async { self.warn("Premenovanie zlyhalo", error.localizedDescription) }
+                DispatchQueue.main.async { self.warn(L("Premenovanie zlyhalo"), error.localizedDescription) }
             }
         }
         // Predvyberieme názov bez prípony, aby sa dal hneď prepísať.
@@ -426,23 +426,23 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let pane = active
         let paths = pane.isRemote ? [] : pane.selectedPaths
         guard !paths.isEmpty else {
-            warn("Nie je nič označené", "Označte v aktívnom paneli položky, ktoré chcete zmazať.")
+            warn(L("Nie je nič označené"), L("Označte v aktívnom paneli položky, ktoré chcete zmazať."))
             return
         }
         let names = paths.map { ($0 as NSString).lastPathComponent }
         let folders = paths.filter { RsyncCommand.isDirectory($0) }.count
         var list = names.prefix(8).map { "• \($0)" }.joined(separator: "\n")
-        if names.count > 8 { list += "\n… a ďalších \(names.count - 8)" }
+        if names.count > 8 { list += L("\n… a ďalších \(names.count - 8)") }
 
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = paths.count == 1 ? "Zmazať „\(names[0])“?" : "Zmazať \(paths.count) položiek?"
-        alert.informativeText = "Z priečinka \(pane.path):\n\n\(list)"
-            + (folders > 0 ? "\n\nPriečinky sa zmažú aj s celým obsahom." : "")
-            + "\n\nZ Koša sa dajú položky obnoviť, zmazanie natrvalo sa vrátiť nedá."
-        alert.addButton(withTitle: "Presunúť do Koša")
-        alert.addButton(withTitle: "Zmazať natrvalo")
-        alert.addButton(withTitle: "Zrušiť")
+        alert.messageText = paths.count == 1 ? L("Zmazať „\(names[0])“?") : L("Zmazať \(paths.count) položiek?")
+        alert.informativeText = L("Z priečinka \(pane.path):\n\n\(list)")
+            + (folders > 0 ? L("\n\nPriečinky sa zmažú aj s celým obsahom.") : "")
+            + L("\n\nZ Koša sa dajú položky obnoviť, zmazanie natrvalo sa vrátiť nedá.")
+        alert.addButton(withTitle: L("Presunúť do Koša"))
+        alert.addButton(withTitle: L("Zmazať natrvalo"))
+        alert.addButton(withTitle: L("Zrušiť"))
         alert.buttons[1].hasDestructiveAction = true
         alert.beginSheetModal(for: window) { [weak self] response in
             guard let self else { return }
@@ -452,7 +452,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             case .alertSecondButtonReturn: permanent = true
             default: return
             }
-            self.statusLabel.stringValue = "Mažem \(paths.count == 1 ? names[0] : "\(paths.count) položiek")…"
+            self.statusLabel.stringValue = L("Mažem \(paths.count == 1 ? names[0] : L("\(paths.count) položiek"))…")
             DispatchQueue.global(qos: .userInitiated).async {
                 var errors: [String] = []
                 for path in paths {
@@ -471,11 +471,11 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                     self.left.reload()
                     self.right.reload()
                     let done = paths.count - errors.count
-                    self.statusLabel.stringValue = permanent ? "Zmazané natrvalo: \(done)" : "Presunuté do Koša: \(done)"
+                    self.statusLabel.stringValue = permanent ? L("Zmazané natrvalo: \(done)") : L("Presunuté do Koša: \(done)")
                     if !errors.isEmpty {
-                        self.warn("Niektoré položky sa nepodarilo zmazať",
+                        self.warn(L("Niektoré položky sa nepodarilo zmazať"),
                                   errors.prefix(8).joined(separator: "\n")
-                                    + (permanent ? "" : "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo."))
+                                    + (permanent ? "" : L("\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.")))
                     }
                     pane.focus()
                 }

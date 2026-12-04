@@ -46,10 +46,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         guard !active.isEmpty else { return .terminateNow }
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
-        alert.messageText = "Prebieha \(active.count == 1 ? "prenos" : "\(active.count) prenosov")"
-        alert.informativeText = "Ukončením sa prebiehajúce úlohy zrušia. Neskôr sa dajú spustiť znova a rsync naviaže tam, kde skončil."
-        alert.addButton(withTitle: "Ukončiť a zrušiť úlohy")
-        alert.addButton(withTitle: "Nechať bežať")
+        alert.messageText = L("Prebieha \(active.count == 1 ? L("prenos") : L("\(active.count) prenosov"))")
+        alert.informativeText = L("Ukončením sa prebiehajúce úlohy zrušia. Neskôr sa dajú spustiť znova a rsync naviaže tam, kde skončil.")
+        alert.addButton(withTitle: L("Ukončiť a zrušiť úlohy"))
+        alert.addButton(withTitle: L("Nechať bežať"))
         guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
         active.forEach { $0.cancel() }
         return .terminateNow
@@ -67,7 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let urls = pboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         let paths = urls.map { $0.path }
         guard !paths.isEmpty else {
-            error.pointee = "Neboli vybrané žiadne súbory." as NSString
+            error.pointee = L("Neboli vybrané žiadne súbory.") as NSString
             return
         }
         openCommander(mode: JobMode(rawValue: userData), sources: paths)
@@ -98,21 +98,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         var options = original
         options.destination = options.destination.trimmingCharacters(in: .whitespaces)
         let what = options.contentsOnly
-            ? "obsah priečinka „\(options.sources.first ?? "")“"
+            ? L("obsah priečinka „\(options.sources.first ?? "")“")
             : (options.sources.count == 1
                 ? "„\((options.sources[0] as NSString).lastPathComponent)“"
-                : "\(options.sources.count) položiek")
+                : L("\(options.sources.count) položiek"))
 
         if options.mode == .mirror && !options.dryRun {
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "Zrkadlenie maže súbory v cieli"
+            alert.messageText = L("Zrkadlenie maže súbory v cieli")
             alert.informativeText = options.contentsOnly
-                ? "Priečinok „\(options.destination)“ sa stane presnou kópiou priečinka „\(options.sources.first ?? "")“. Všetko, čo je v cieli navyše, sa ZMAŽE. Nedá sa to vrátiť."
-                : "Do „\(options.destination)“ sa zrkadlí \(what). V rovnomenných priečinkoch v cieli sa ZMAŽE všetko, čo nie je v zdroji. Nedá sa to vrátiť."
-            alert.addButton(withTitle: "Najprv skúška nanečisto")
-            alert.addButton(withTitle: "Zrkadliť")
-            alert.addButton(withTitle: "Zrušiť")
+                ? L("Priečinok „\(options.destination)“ sa stane presnou kópiou priečinka „\(options.sources.first ?? "")“. Všetko, čo je v cieli navyše, sa ZMAŽE. Nedá sa to vrátiť.")
+                : L("Do „\(options.destination)“ sa zrkadlí \(what). V rovnomenných priečinkoch v cieli sa ZMAŽE všetko, čo nie je v zdroji. Nedá sa to vrátiť.")
+            alert.addButton(withTitle: L("Najprv skúška nanečisto"))
+            alert.addButton(withTitle: L("Zrkadliť"))
+            alert.addButton(withTitle: L("Zrušiť"))
             switch alert.runModal() {
             case .alertFirstButtonReturn: options.dryRun = true
             case .alertSecondButtonReturn: break
@@ -120,12 +120,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             }
         } else if options.mode == .move && !options.dryRun {
             let alert = NSAlert()
-            alert.messageText = "Presunúť \(what)?"
-            alert.informativeText = "Cieľ: \(options.destination)\n\n" + (options.verifyAfter
-                ? "Zdroj sa zmaže až po úspešnom overení kontrolnými súčtami."
-                : "Overenie je vypnuté – zdrojové súbory sa mažú hneď po prenesení.")
-            alert.addButton(withTitle: "Presunúť")
-            alert.addButton(withTitle: "Zrušiť")
+            alert.messageText = L("Presunúť \(what)?")
+            alert.informativeText = L("Cieľ: \(options.destination)\n\n") + (options.verifyAfter
+                ? L("Zdroj sa zmaže až po úspešnom overení kontrolnými súčtami.")
+                : L("Overenie je vypnuté – zdrojové súbory sa mažú hneď po prenesení."))
+            alert.addButton(withTitle: L("Presunúť"))
+            alert.addButton(withTitle: L("Zrušiť"))
             guard alert.runModal() == .alertFirstButtonReturn else { return false }
         }
 
@@ -170,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             }
         case .failed(let message):
             flash("✗")
-            notify(title: "Rsync zlyhal", body: message)
+            notify(title: L("Rsync zlyhal"), body: message)
             showFailure(job, message: message)
         default:
             break
@@ -187,7 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             } else if let percent = job.percent {
                 text = "\(percent)%" + (job.speed.isEmpty ? "" : " \(job.speed)")
             } else {
-                text = job.phase == .verify ? "overujem…" : "…"
+                text = job.phase == .verify ? L("overujem…") : "…"
             }
         } else if active.count > 1 {
             let known = active.compactMap { $0.percent }
@@ -218,11 +218,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         menu.removeAllItems()
         jobItems.removeAll()
 
-        menu.addItem(item("Otvoriť okno s panelmi…", #selector(openWindowFromMenu)))
+        menu.addItem(item(L("Otvoriť okno s panelmi…"), #selector(openWindowFromMenu)))
         menu.addItem(.separator())
 
         if jobs.isEmpty {
-            let empty = NSMenuItem(title: "Žiadne úlohy", action: nil, keyEquivalent: "")
+            let empty = NSMenuItem(title: L("Žiadne úlohy"), action: nil, keyEquivalent: "")
             empty.isEnabled = false
             menu.addItem(empty)
         }
@@ -235,17 +235,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         menu.addItem(.separator())
         if jobs.contains(where: { !$0.state.isActive }) {
-            menu.addItem(item("Vymazať dokončené zo zoznamu", #selector(clearFinished)))
+            menu.addItem(item(L("Vymazať dokončené zo zoznamu"), #selector(clearFinished)))
         }
-        menu.addItem(item("Otvoriť priečinok s logmi", #selector(openLogsFolder)))
+        menu.addItem(item(L("Otvoriť priečinok s logmi"), #selector(openLogsFolder)))
+        menu.addItem(languageMenuItem())
         menu.addItem(.separator())
         let info = NSMenuItem(title: "rsync \(tool.version) – \(tool.path)", action: nil, keyEquivalent: "")
         info.isEnabled = false
         menu.addItem(info)
         if !tool.isModern {
-            menu.addItem(item("Nainštalovať novší rsync…", #selector(installRsync)))
+            menu.addItem(item(L("Nainštalovať novší rsync…"), #selector(installRsync)))
         }
-        menu.addItem(NSMenuItem(title: "Ukončiť RsyncFinder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.addItem(NSMenuItem(title: L("Ukončiť Rsync Commander"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
     }
 
     private func menuTitle(for job: RsyncJob) -> String {
@@ -255,12 +256,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private func submenu(for job: RsyncJob) -> NSMenu {
         let sub = NSMenu()
         if job.state.isActive {
-            sub.addItem(item(job.state == .paused ? "Pokračovať" : "Pozastaviť", #selector(togglePause(_:)), job))
+            sub.addItem(item(job.state == .paused ? L("Pokračovať") : L("Pozastaviť"), #selector(togglePause(_:)), job))
 
-            let speedItem = NSMenuItem(title: "Limit rýchlosti", action: nil, keyEquivalent: "")
+            let speedItem = NSMenuItem(title: L("Limit rýchlosti"), action: nil, keyEquivalent: "")
             let speedMenu = NSMenu()
             for preset in Self.speedPresets {
-                let title = preset == 0 ? "Bez limitu" : "\(Int(preset)) MB/s"
+                let title = preset == 0 ? L("Bez limitu") : "\(Int(preset)) MB/s"
                 let entry = item(title, #selector(setSpeed(_:)), job)
                 entry.tag = Int(preset)
                 entry.state = job.speedLimitMB == preset ? .on : .off
@@ -275,16 +276,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             sub.addItem(speedItem)
             sub.addItem(.separator())
         }
-        sub.addItem(item("Zobraziť priebeh v Termináli", #selector(showInTerminal(_:)), job))
-        sub.addItem(item("Otvoriť log", #selector(openLog(_:)), job))
+        sub.addItem(item(L("Zobraziť priebeh v Termináli"), #selector(showInTerminal(_:)), job))
+        sub.addItem(item(L("Otvoriť log"), #selector(openLog(_:)), job))
         if !RsyncCommand.isRemote(job.options.destination) {
-            sub.addItem(item("Ukázať cieľ vo Finderi", #selector(revealDestination(_:)), job))
+            sub.addItem(item(L("Ukázať cieľ vo Finderi"), #selector(revealDestination(_:)), job))
         }
         sub.addItem(.separator())
         if job.state.isActive {
-            sub.addItem(item("Zrušiť úlohu", #selector(cancelJob(_:)), job))
+            sub.addItem(item(L("Zrušiť úlohu"), #selector(cancelJob(_:)), job))
         } else {
-            sub.addItem(item("Odstrániť zo zoznamu", #selector(removeJob(_:)), job))
+            sub.addItem(item(L("Odstrániť zo zoznamu"), #selector(removeJob(_:)), job))
         }
         return sub
     }
@@ -333,6 +334,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: dest)
     }
 
+    // MARK: - Jazyk
+
+    private func languageMenuItem() -> NSMenuItem {
+        let entry = NSMenuItem(title: "Jazyk / Language", action: nil, keyEquivalent: "")
+        let sub = NSMenu()
+        for (code, title) in [("system", L("Podľa systému")), ("sk", "Slovenčina"), ("en", "English")] {
+            let option = NSMenuItem(title: title, action: #selector(setLanguage(_:)), keyEquivalent: "")
+            option.target = self
+            option.representedObject = code
+            option.state = Lang.setting == code ? .on : .off
+            sub.addItem(option)
+        }
+        entry.submenu = sub
+        return entry
+    }
+
+    @objc private func setLanguage(_ sender: NSMenuItem) {
+        guard let code = sender.representedObject as? String, code != Lang.setting else { return }
+        Lang.setting = code
+        buildMainMenu()
+        // Okno sa postaví nanovo, aby sa preložili všetky jeho texty.
+        let wasVisible = commander?.window.isVisible ?? false
+        commander?.window.close()
+        commander = nil
+        if wasVisible { openCommander(mode: nil, sources: []) }
+    }
+
     @objc private func installRsync() {
         RsyncInstaller.prompt()
     }
@@ -355,7 +383,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         #!/bin/zsh
         clear
         printf '\\033]0;%s\\007' \(RsyncCommand.shellQuote(job.options.shortTitle))
-        echo "Náhľad priebehu – Ctrl-C alebo zatvorenie okna prenos NEPRERUŠÍ (úlohu zrušíte z ikony v menu lište)."
+        echo \(RsyncCommand.shellQuote(L("Náhľad priebehu – Ctrl-C alebo zatvorenie okna prenos NEPRERUŠÍ (úlohu zrušíte z ikony v menu lište).")))
         echo
         tail -n +1 -f \(log) &
         TAIL=$!
@@ -384,19 +412,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         if job.differences.isEmpty {
-            alert.messageText = "Zdroj a cieľ sa zhodujú"
-            alert.informativeText = "Kontrolné súčty všetkých súborov sedia.\n\n\(job.options.shortTitle)"
+            alert.messageText = L("Zdroj a cieľ sa zhodujú")
+            alert.informativeText = L("Kontrolné súčty všetkých súborov sedia.\n\n\(job.options.shortTitle)")
             alert.addButton(withTitle: "OK")
             alert.runModal()
             return
         }
         alert.alertStyle = .warning
-        alert.messageText = "Nájdených rozdielov: \(job.differences.count)"
+        alert.messageText = L("Nájdených rozdielov: \(job.differences.count)")
         var list = job.differences.prefix(15).joined(separator: "\n")
-        if job.differences.count > 15 { list += "\n… a ďalších \(job.differences.count - 15)" }
-        alert.informativeText = "Tieto položky v cieli chýbajú alebo sa líšia (> súbor by sa preniesol, *deleting je v cieli navyše):\n\n\(list)"
+        if job.differences.count > 15 { list += L("\n… a ďalších \(job.differences.count - 15)") }
+        alert.informativeText = L("Tieto položky v cieli chýbajú alebo sa líšia (> súbor by sa preniesol, *deleting je v cieli navyše):\n\n\(list)")
         alert.addButton(withTitle: "OK")
-        alert.addButton(withTitle: "Otvoriť log")
+        alert.addButton(withTitle: L("Otvoriť log"))
         if alert.runModal() == .alertSecondButtonReturn {
             NSWorkspace.shared.open(job.logURL)
         }
@@ -406,7 +434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         NSApp.activate(ignoringOtherApps: true)
         let alert = NSAlert()
         alert.alertStyle = .critical
-        alert.messageText = "Úloha zlyhala"
+        alert.messageText = L("Úloha zlyhala")
         var text = "\(job.options.shortTitle)\n\n\(message)"
         let errors = job.errorLines.suffix(5)
         if !errors.isEmpty { text += "\n\n" + errors.joined(separator: "\n") }
@@ -415,7 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         alert.informativeText = text
         alert.addButton(withTitle: "OK")
-        alert.addButton(withTitle: "Otvoriť log")
+        alert.addButton(withTitle: L("Otvoriť log"))
         if alert.runModal() == .alertSecondButtonReturn {
             NSWorkspace.shared.open(job.logURL)
         }
@@ -443,20 +471,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(NSMenuItem(title: "Ukončiť RsyncFinder", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        appMenu.addItem(languageMenuItem())
+        appMenu.addItem(.separator())
+        appMenu.addItem(NSMenuItem(title: L("Ukončiť Rsync Commander"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         appItem.submenu = appMenu
         main.addItem(appItem)
 
         let editItem = NSMenuItem()
-        let edit = NSMenu(title: "Úpravy")
-        edit.addItem(NSMenuItem(title: "Späť", action: Selector(("undo:")), keyEquivalent: "z"))
+        let edit = NSMenu(title: L("Úpravy"))
+        edit.addItem(NSMenuItem(title: L("Späť"), action: Selector(("undo:")), keyEquivalent: "z"))
         edit.addItem(.separator())
-        edit.addItem(NSMenuItem(title: "Vystrihnúť", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
-        edit.addItem(NSMenuItem(title: "Kopírovať", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
-        edit.addItem(NSMenuItem(title: "Vložiť", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
-        edit.addItem(NSMenuItem(title: "Vybrať všetko", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        edit.addItem(NSMenuItem(title: L("Vystrihnúť"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        edit.addItem(NSMenuItem(title: L("Kopírovať"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        edit.addItem(NSMenuItem(title: L("Vložiť"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        edit.addItem(NSMenuItem(title: L("Vybrať všetko"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
         edit.addItem(.separator())
-        edit.addItem(NSMenuItem(title: "Zavrieť okno", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        edit.addItem(NSMenuItem(title: L("Zavrieť okno"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
         editItem.submenu = edit
         main.addItem(editItem)
 

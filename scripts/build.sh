@@ -22,6 +22,7 @@ cp "$ROOT/.build/release/RsyncFinder" "$APP/Contents/MacOS/RsyncFinder"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 [[ -f "$ROOT/Resources/AppIcon.icns" ]] || swift "$ROOT/scripts/make_icon.swift"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
+cp -R "$ROOT"/Resources/*.lproj "$APP/Contents/Resources/"
 codesign --force --sign - "$APP"
 echo "Zostavené: $APP"
 

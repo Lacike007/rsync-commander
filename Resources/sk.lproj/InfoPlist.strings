@@ -1,0 +1,5 @@
+"NSDesktopFolderUsageDescription" = "Rsync Commander kopíruje súbory, ktoré vyberiete.";
+"NSDocumentsFolderUsageDescription" = "Rsync Commander kopíruje súbory, ktoré vyberiete.";
+"NSDownloadsFolderUsageDescription" = "Rsync Commander kopíruje súbory, ktoré vyberiete.";
+"NSRemovableVolumesUsageDescription" = "Rsync Commander kopíruje súbory na externé disky, ktoré vyberiete.";
+"NSNetworkVolumesUsageDescription" = "Rsync Commander kopíruje súbory na sieťové disky, ktoré vyberiete.";

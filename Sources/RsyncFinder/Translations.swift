@@ -1,0 +1,402 @@
+// Anglické preklady. Kľúčom je slovenský zdrojový text, kde každá interpolácia je nahradená %@.
+// V preklade sa dá poradie argumentov zmeniť zápisom %1$@, %2$@.
+enum Translations {
+    static let en: [String: String] = [
+        "prenos":
+            "A transfer",
+        "%@ prenosov":
+            "%@ transfers",
+        "Prebieha %@":
+            "%@ in progress",
+        "Ukončením sa prebiehajúce úlohy zrušia. Neskôr sa dajú spustiť znova a rsync naviaže tam, kde skončil.":
+            "Quitting cancels the running jobs. You can start them again later and rsync will pick up where it left off.",
+        "Ukončiť a zrušiť úlohy":
+            "Quit and Cancel Jobs",
+        "Nechať bežať":
+            "Keep Running",
+        "Neboli vybrané žiadne súbory.":
+            "No files were selected.",
+        "obsah priečinka „%@“":
+            "the contents of “%@”",
+        "%@ položiek":
+            "%@ items",
+        "Zrkadlenie maže súbory v cieli":
+            "Mirroring deletes files in the destination",
+        "Priečinok „%@“ sa stane presnou kópiou priečinka „%@“. Všetko, čo je v cieli navyše, sa ZMAŽE. Nedá sa to vrátiť.":
+            "“%@” will become an exact copy of “%@”. Anything extra in the destination will be DELETED. This cannot be undone.",
+        "Do „%@“ sa zrkadlí %@. V rovnomenných priečinkoch v cieli sa ZMAŽE všetko, čo nie je v zdroji. Nedá sa to vrátiť.":
+            "%2$@ will be mirrored into “%1$@”. In the folders of the same name in the destination, everything that is not in the source will be DELETED. This cannot be undone.",
+        "Najprv skúška nanečisto":
+            "Dry Run First",
+        "Zrkadliť":
+            "Mirror",
+        "Zrušiť":
+            "Cancel",
+        "Presunúť %@?":
+            "Move %@?",
+        "Cieľ: %@\n\n":
+            "Destination: %@\n\n",
+        "Zdroj sa zmaže až po úspešnom overení kontrolnými súčtami.":
+            "The source is deleted only after checksum verification succeeds.",
+        "Overenie je vypnuté – zdrojové súbory sa mažú hneď po prenesení.":
+            "Verification is off – source files are deleted as soon as they are transferred.",
+        "Presunúť":
+            "Move",
+        "Rsync zlyhal":
+            "Rsync failed",
+        "overujem…":
+            "verifying…",
+        "Otvoriť okno s panelmi…":
+            "Open Commander Window…",
+        "Žiadne úlohy":
+            "No jobs",
+        "Vymazať dokončené zo zoznamu":
+            "Clear Finished Jobs",
+        "Otvoriť priečinok s logmi":
+            "Open Logs Folder",
+        "Nainštalovať novší rsync…":
+            "Install a Newer rsync…",
+        "Ukončiť Rsync Commander":
+            "Quit Rsync Commander",
+        "Pokračovať":
+            "Resume",
+        "Pozastaviť":
+            "Pause",
+        "Limit rýchlosti":
+            "Speed Limit",
+        "Bez limitu":
+            "Unlimited",
+        "Zobraziť priebeh v Termináli":
+            "Show Progress in Terminal",
+        "Otvoriť log":
+            "Open Log",
+        "Ukázať cieľ vo Finderi":
+            "Show Destination in Finder",
+        "Zrušiť úlohu":
+            "Cancel Job",
+        "Odstrániť zo zoznamu":
+            "Remove from List",
+        "Podľa systému":
+            "System Default",
+        "Náhľad priebehu – Ctrl-C alebo zatvorenie okna prenos NEPRERUŠÍ (úlohu zrušíte z ikony v menu lište).":
+            "Progress preview – Ctrl-C or closing this window does NOT stop the transfer (cancel the job from the menu bar icon).",
+        "Zdroj a cieľ sa zhodujú":
+            "Source and destination match",
+        "Kontrolné súčty všetkých súborov sedia.\n\n%@":
+            "The checksums of all files match.\n\n%@",
+        "Nájdených rozdielov: %@":
+            "Differences found: %@",
+        "\n… a ďalších %@":
+            "\n… and %@ more",
+        "Tieto položky v cieli chýbajú alebo sa líšia (> súbor by sa preniesol, *deleting je v cieli navyše):\n\n%@":
+            "These items are missing or different in the destination (> the file would be transferred, *deleting is extra in the destination):\n\n%@",
+        "Úloha zlyhala":
+            "Job failed",
+        "Úpravy":
+            "Edit",
+        "Späť":
+            "Undo",
+        "Vystrihnúť":
+            "Cut",
+        "Kopírovať":
+            "Copy",
+        "Vložiť":
+            "Paste",
+        "Vybrať všetko":
+            "Select All",
+        "Zavrieť okno":
+            "Close Window",
+        "Skryté súbory":
+            "Hidden files",
+        "Nový priečinok  F7":
+            "New Folder  F7",
+        "Vytvorí priečinok v aktívnom paneli (F7 alebo ⇧⌘N)":
+            "Creates a folder in the active pane (F7 or ⇧⌘N)",
+        "Premenovať  F2":
+            "Rename  F2",
+        "Premenuje označenú položku v aktívnom paneli (F2 alebo ⇧F6)":
+            "Renames the selected item in the active pane (F2 or ⇧F6)",
+        "Zmazať  F8":
+            "Delete  F8",
+        "Zmaže označené položky v aktívnom paneli vrátane obsahu priečinkov (F8 alebo ⌘⌫)":
+            "Deletes the selected items in the active pane, including folder contents (F8 or ⌘⌫)",
+        "Vymeniť panely":
+            "Swap panes",
+        "Vymeniť obsah panelov":
+            "Swap the two panes",
+        "Otvoriť v druhom paneli rovnaký priečinok ako v aktívnom":
+            "Open the active pane's folder in the other pane",
+        "Obnoviť":
+            "Refresh",
+        "Obnoviť oba panely (⌘R)":
+            "Refresh both panes (⌘R)",
+        "Tab prepína panely · Enter otvorí priečinok · ⌫ o úroveň vyššie · F5 kopírovať · F6 presunúť · F2 premenovať · F7 nový priečinok · F8 zmazať":
+            "Tab switches panes · Enter opens a folder · ⌫ goes up · F5 copy · F6 move · F2 rename · F7 new folder · F8 delete",
+        "Zdroj musí byť lokálny priečinok":
+            "The source must be a local folder",
+        "Vzdialené umiestnenie sa dá použiť iba ako cieľ. Prepnite sa do panela s lokálnymi súbormi.":
+            "A remote location can only be used as a destination. Switch to the pane with local files.",
+        "Nie je nič označené":
+            "Nothing is selected",
+        "skopírovať":
+            "copy",
+        "presunúť":
+            "move",
+        "Označte v aktívnom paneli súbory alebo priečinky, ktoré chcete %@.":
+            "Select the files or folders you want to %@ in the active pane.",
+        "Oba panely ukazujú ten istý priečinok":
+            "Both panes show the same folder",
+        "V druhom paneli otvorte cieľový priečinok.":
+            "Open the destination folder in the other pane.",
+        "Zdroj a cieľ sú rovnaké":
+            "Source and destination are the same",
+        "Označené položky už v cieľovom priečinku sú. V druhom paneli otvorte iný priečinok.":
+            "The selected items are already in the destination folder. Open a different folder in the other pane.",
+        "Cieľ je vnútri zdroja":
+            "The destination is inside the source",
+        "Cieľový priečinok leží v jednej z označených položiek.":
+            "The destination folder is inside one of the selected items.",
+        "Tu sa priečinok vytvoriť nedá":
+            "A folder can't be created here",
+        "Vo vzdialenom umiestnení sa priečinky vytvárať nedajú. Pri kopírovaní si rsync cieľový priečinok vytvorí sám.":
+            "Folders can't be created in a remote location. When copying, rsync creates the destination folder itself.",
+        "Nový priečinok":
+            "New Folder",
+        "Vytvorí sa v: %@":
+            "It will be created in: %@",
+        "Vytvoriť":
+            "Create",
+        "Priečinok sa nepodarilo vytvoriť":
+            "The folder could not be created",
+        "Označených je viac položiek":
+            "More than one item is selected",
+        "Na premenovanie označte v aktívnom paneli práve jednu položku.":
+            "To rename, select exactly one item in the active pane.",
+        "Premenovať „%@“":
+            "Rename “%@”",
+        "V priečinku: %@":
+            "In folder: %@",
+        "Premenovať":
+            "Rename",
+        "Neplatný názov":
+            "Invalid name",
+        "Názov nesmie obsahovať lomku.":
+            "The name can't contain a slash.",
+        "Názov je už použitý":
+            "The name is already taken",
+        "V tomto priečinku už existuje položka „%@“.":
+            "An item named “%@” already exists in this folder.",
+        "Premenovanie zlyhalo":
+            "Renaming failed",
+        "Označte v aktívnom paneli položky, ktoré chcete zmazať.":
+            "Select the items you want to delete in the active pane.",
+        "Zmazať „%@“?":
+            "Delete “%@”?",
+        "Zmazať %@ položiek?":
+            "Delete %@ items?",
+        "Z priečinka %@:\n\n%@":
+            "From folder %@:\n\n%@",
+        "\n\nPriečinky sa zmažú aj s celým obsahom.":
+            "\n\nFolders are deleted together with everything inside them.",
+        "\n\nZ Koša sa dajú položky obnoviť, zmazanie natrvalo sa vrátiť nedá.":
+            "\n\nItems can be restored from the Trash; deleting permanently cannot be undone.",
+        "Presunúť do Koša":
+            "Move to Trash",
+        "Zmazať natrvalo":
+            "Delete Permanently",
+        "Mažem %@…":
+            "Deleting %@…",
+        "Zmazané natrvalo: %@":
+            "Permanently deleted: %@",
+        "Presunuté do Koša: %@":
+            "Moved to Trash: %@",
+        "Niektoré položky sa nepodarilo zmazať":
+            "Some items could not be deleted",
+        "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.":
+            "\n\nSome volumes have no Trash – try Delete Permanently.",
+        "O úroveň vyššie":
+            "Go up",
+        "O úroveň vyššie (⌫)":
+            "Go up one level (⌫)",
+        "Obľúbené priečinky a disky":
+            "Favorite folders and volumes",
+        "/cesta alebo user@server:/cesta":
+            "/path or user@server:/path",
+        "Vybrať priečinok…":
+            "Choose a folder…",
+        "Názov":
+            "Name",
+        "Veľkosť":
+            "Size",
+        "Zmenené":
+            "Modified",
+        "Otvoriť":
+            "Open",
+        "Vzdialené umiestnenie – obsah sa nezobrazuje, dá sa použiť iba ako cieľ.":
+            "Remote location – contents are not shown; it can only be used as a destination.",
+        "Priečinok sa nedá načítať: %@":
+            "The folder can't be read: %@",
+        "označené %@ z %@":
+            "%@ of %@ selected",
+        "voľné %@":
+            "%@ free",
+        "Obľúbené":
+            "Favorites",
+        "Disky":
+            "Volumes",
+        "Naposledy použité ciele":
+            "Recent destinations",
+        "Odobrať tento priečinok z obľúbených":
+            "Remove This Folder from Favorites",
+        "Pridať tento priečinok medzi obľúbené":
+            "Add This Folder to Favorites",
+        "Odstrániť z obľúbených":
+            "Remove from Favorites",
+        "Obnoviť predvolené obľúbené":
+            "Restore Default Favorites",
+        "Overiť":
+            "Verify",
+        "Skopíruje vybrané položky do cieľa. V cieli sa nič nemaže, existujúce zhodné súbory sa preskočia.":
+            "Copies the selected items to the destination. Nothing is deleted there; identical existing files are skipped.",
+        "Skopíruje položky do cieľa a potom ich zmaže zo zdroja. Ak je zapnuté overenie, zdroj sa zmaže až po úspešnom overení.":
+            "Copies the items to the destination and then deletes them from the source. With verification on, the source is deleted only after verification succeeds.",
+        "Urobí z cieľa presnú kópiu zdroja – v cieli ZMAŽE všetko, čo v zdroji nie je (--delete).":
+            "Makes the destination an exact copy of the source – DELETES everything in the destination that is not in the source (--delete).",
+        "Nič nekopíruje. Porovná zdroj s cieľom podľa kontrolných súčtov a vypíše rozdiely.":
+            "Copies nothing. Compares the source with the destination by checksum and lists the differences.",
+        "Mazanie zdroja":
+            "Removing source",
+        "Prenos":
+            "Transfer",
+        "Overovanie":
+            "Verifying",
+        "Upratovanie":
+            "Cleaning up",
+        "Domov":
+            "Home",
+        "Plocha":
+            "Desktop",
+        "Dokumenty":
+            "Documents",
+        "Stiahnuté":
+            "Downloads",
+        "Počítač (/)":
+            "Computer (/)",
+        "Po prenose overiť":
+            "Verify after transfer",
+        "Po prenose spustí druhý prechod s kontrolnými súčtami. Pri presune sa zdroj zmaže až po úspešnom overení.":
+            "Runs a second checksum pass after the transfer. When moving, the source is deleted only after verification succeeds.",
+        "Skúška nanečisto":
+            "Dry run",
+        "Nič sa nezmení, iba sa vypíše, čo by sa stalo.":
+            "Nothing is changed; it only lists what would happen.",
+        "Priebeh v Termináli":
+            "Progress in Terminal",
+        "Limit":
+            "Limit",
+        "0 = bez limitu. Dá sa zmeniť aj počas prenosu z ikony v menu lište.":
+            "0 = unlimited. Can also be changed during a transfer from the menu bar icon.",
+        "Ďalšie voľby":
+            "More options",
+        "Archívny režim (-a)":
+            "Archive mode (-a)",
+        "Zachová práva, vlastníka a časy.":
+            "Preserves permissions, owner and times.",
+        "Naviazať na čiastočné súbory (--partial)":
+            "Resume partial files (--partial)",
+        "Kompresia (-z)":
+            "Compression (-z)",
+        "Užitočné pri prenose cez sieť.":
+            "Useful when transferring over a network.",
+        "Porovnávať kontrolným súčtom (--checksum)":
+            "Compare by checksum (--checksum)",
+        "Zmeny zisťuje obsahom namiesto veľkosti a času. Pomalšie.":
+            "Detects changes by content instead of size and time. Slower.",
+        "Rozšírené atribúty (xattr)":
+            "Extended attributes (xattr)",
+        "Vynechať .DS_Store":
+            "Exclude .DS_Store",
+        "Vynechať":
+            "Exclude",
+        "vzory oddelené čiarkou, napr. *.tmp, node_modules":
+            "comma-separated patterns, e.g. *.tmp, node_modules",
+        "Vlastné parametre":
+            "Custom arguments",
+        "napr. --max-size=2G -e 'ssh -p 2222'":
+            "e.g. --max-size=2G -e 'ssh -p 2222'",
+        "Príkaz, ktorý by sa spustil pri kopírovaní":
+            "The command that would run when copying",
+        "Označte položky v aktívnom paneli – prenesú sa do priečinka v druhom paneli.":
+            "Select items in the active pane – they will be transferred to the folder in the other pane.",
+        "Odporúčame nainštalovať novší rsync":
+            "We recommend installing a newer rsync",
+        "Našiel sa len rsync vstavaný v macOS (%@). Appka s ním funguje, ale nevie ukázať celkové percentá ani zostávajúci čas – priebeh je len orientačný.":
+            "Only the rsync built into macOS was found (%@). The app works with it, but it can't show overall percentage or time remaining – progress is only approximate.",
+        "Tlačidlo Nainštalovať otvorí Terminál a spustí „brew install rsync“.":
+            "The Install button opens Terminal and runs “brew install rsync”.",
+        "Tlačidlo Nainštalovať otvorí Terminál, ktorý najprv nainštaluje Homebrew (správca balíkov z brew.sh, vypýta si heslo k Macu) a potom rsync.":
+            "The Install button opens Terminal, which first installs Homebrew (the package manager from brew.sh; it asks for your Mac password) and then rsync.",
+        "Nainštalovať":
+            "Install",
+        "Zobraziť návod":
+            "Show Guide",
+        "Neskôr":
+            "Later",
+        "Nabudúce sa nepýtať":
+            "Don't ask again",
+        "Rsync Commander – inštalácia rsyncu":
+            "Rsync Commander – installing rsync",
+        "Homebrew nie je nainštalovaný. Spúšťam oficiálny inštalátor z https://brew.sh":
+            "Homebrew is not installed. Running the official installer from https://brew.sh",
+        "(vypýta si heslo k Macu; inštalácia môže trvať niekoľko minút)":
+            "(it asks for your Mac password; installation can take a few minutes)",
+        "Inštalácia Homebrew zlyhala alebo bola prerušená.":
+            "Homebrew installation failed or was interrupted.",
+        "Homebrew sa nepodarilo nájsť.":
+            "Homebrew could not be found.",
+        "Hotovo. Vráťte sa do Rsync Commandera – nový rsync si nájde sám.":
+            "Done. Go back to Rsync Commander – it will find the new rsync by itself.",
+        "Inštalácia rsyncu zlyhala. Návod: https://github.com/Lacike007/rsync-commander":
+            "Installing rsync failed. Guide: https://github.com/Lacike007/rsync-commander",
+        "\n[pozastavené]\n":
+            "\n[paused]\n",
+        "\n[pokračujem]\n":
+            "\n[resumed]\n",
+        "bez limitu":
+            "unlimited",
+        "\n[zmena limitu rýchlosti: %@]\n":
+            "\n[speed limit changed: %@]\n",
+        "Pozastavené":
+            "Paused",
+        "zostáva %@":
+            "%@ left",
+        "✓ Zhoduje sa":
+            "✓ Match",
+        "⚠︎ %@ rozdielov":
+            "⚠︎ %@ differences",
+        "✓ Hotovo":
+            "✓ Done",
+        " (nanečisto)":
+            " (dry run)",
+        "Zrušené":
+            "Cancelled",
+        "%@ h %@ min":
+            "%@ h %@ min",
+        "%@ min %@ s":
+            "%@ min %@ s",
+        "rsync sa nepodarilo spustiť: %@":
+            "rsync could not be started: %@",
+        "rsync skončil s kódom %@%@":
+            "rsync exited with code %@%@",
+        "\nOverenie: zdroj a cieľ sa zhodujú.\n":
+            "\nVerification: source and destination match.\n",
+        "\nOverenie: %@ rozdielov.\n":
+            "\nVerification: %@ differences.\n",
+        " – zdroj ostal nedotknutý":
+            " – the source was left untouched",
+        "Overenie našlo %@ rozdielov%@":
+            "Verification found %@ differences%@",
+        "Priečinok nie je prázdny, ostáva v zdroji: %@\n":
+            "Folder is not empty, left in the source: %@\n",
+    ]
+}

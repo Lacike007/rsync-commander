@@ -15,13 +15,18 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>1.1</string>
 	<key>CFBundleVersion</key>
-	<string>1</string>
+	<string>2</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>sk</string>
+	<string>en</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>sk</string>
+	</array>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>LSUIElement</key>
@@ -32,21 +37,21 @@
 	<string>NSApplication</string>
 
 	<key>NSDesktopFolderUsageDescription</key>
-	<string>RsyncFinder kopíruje súbory, ktoré vyberiete.</string>
+	<string>Rsync Commander copies the files you choose.</string>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>RsyncFinder kopíruje súbory, ktoré vyberiete.</string>
+	<string>Rsync Commander copies the files you choose.</string>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>RsyncFinder kopíruje súbory, ktoré vyberiete.</string>
+	<string>Rsync Commander copies the files you choose.</string>
 	<key>NSRemovableVolumesUsageDescription</key>
-	<string>RsyncFinder kopíruje súbory na externé disky, ktoré vyberiete.</string>
+	<string>Rsync Commander copies files to the external drives you choose.</string>
 	<key>NSNetworkVolumesUsageDescription</key>
-	<string>RsyncFinder kopíruje súbory na sieťové disky, ktoré vyberiete.</string>
+	<string>Rsync Commander copies files to the network volumes you choose.</string>
 
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
 			<key>CFBundleTypeName</key>
-			<string>Súbory a priečinky</string>
+			<string>Files and folders</string>
 			<key>CFBundleTypeRole</key>
 			<string>Viewer</string>
 			<key>LSHandlerRank</key>
@@ -64,7 +69,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Rsync: Kopírovať do…</string>
+				<string>Rsync: Copy to…</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>runService</string>
@@ -83,7 +88,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Rsync: Presunúť do…</string>
+				<string>Rsync: Move to…</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>runService</string>
@@ -102,7 +107,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Rsync: Zrkadliť do…</string>
+				<string>Rsync: Mirror to…</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>runService</string>
@@ -121,7 +126,7 @@
 			<key>NSMenuItem</key>
 			<dict>
 				<key>default</key>
-				<string>Rsync: Overiť voči…</string>
+				<string>Rsync: Verify against…</string>
 			</dict>
 			<key>NSMessage</key>
 			<string>runService</string>

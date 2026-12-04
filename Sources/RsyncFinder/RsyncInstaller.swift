@@ -2,7 +2,11 @@ import AppKit
 
 /// Ponúkne inštaláciu moderného rsyncu (cez Homebrew), ak je v systéme len vstavaný openrsync.
 enum RsyncInstaller {
-    static let guideURL = URL(string: "https://github.com/Lacike007/rsync-commander#in%C5%A1tal%C3%A1cia-rsyncu")!
+    static var guideURL: URL {
+        Lang.current == "sk"
+            ? URL(string: "https://github.com/Lacike007/rsync-commander/blob/main/README.sk.md#in%C5%A1tal%C3%A1cia-rsyncu")!
+            : URL(string: "https://github.com/Lacike007/rsync-commander#installing-rsync")!
+    }
     private static let suppressKey = "skipRsyncInstallPrompt"
     private static var askedThisLaunch = false
 
@@ -19,22 +23,18 @@ enum RsyncInstaller {
     }
 
     static func prompt(allowSuppress: Bool = false) {
-        let hasBrew = brewPath != nil
         let alert = NSAlert()
-        alert.messageText = "Odporúčame nainštalovať novší rsync"
-        alert.informativeText = """
-        Našiel sa len rsync vstavaný v macOS (\(RsyncTool.current.version)). Appka s ním funguje, \
-        ale nevie ukázať celkové percentá ani zostávajúci čas – priebeh je len orientačný.
-
-        \(hasBrew
-            ? "Tlačidlo Nainštalovať otvorí Terminál a spustí „brew install rsync“."
-            : "Tlačidlo Nainštalovať otvorí Terminál, ktorý najprv nainštaluje Homebrew (správca balíkov z brew.sh, vypýta si heslo k Macu) a potom rsync.")
-        """
-        alert.addButton(withTitle: "Nainštalovať")
-        alert.addButton(withTitle: "Zobraziť návod")
-        alert.addButton(withTitle: "Neskôr")
+        alert.messageText = L("Odporúčame nainštalovať novší rsync")
+        let intro = L("Našiel sa len rsync vstavaný v macOS (\(RsyncTool.current.version)). Appka s ním funguje, ale nevie ukázať celkové percentá ani zostávajúci čas – priebeh je len orientačný.")
+        let how = brewPath != nil
+            ? L("Tlačidlo Nainštalovať otvorí Terminál a spustí „brew install rsync“.")
+            : L("Tlačidlo Nainštalovať otvorí Terminál, ktorý najprv nainštaluje Homebrew (správca balíkov z brew.sh, vypýta si heslo k Macu) a potom rsync.")
+        alert.informativeText = intro + "\n\n" + how
+        alert.addButton(withTitle: L("Nainštalovať"))
+        alert.addButton(withTitle: L("Zobraziť návod"))
+        alert.addButton(withTitle: L("Neskôr"))
         alert.showsSuppressionButton = allowSuppress
-        alert.suppressionButton?.title = "Nabudúce sa nepýtať"
+        alert.suppressionButton?.title = L("Nabudúce sa nepýtať")
 
         NSApp.activate(ignoringOtherApps: true)
         let answer = alert.runModal()
@@ -50,36 +50,37 @@ enum RsyncInstaller {
 
     /// Inštalácia beží viditeľne v Termináli – používateľ vidí, čo sa deje, a môže zadať heslo.
     private static func runInstall() {
+        func q(_ text: String) -> String { RsyncCommand.shellQuote(text) }
         let script = """
         #!/bin/zsh
         clear
-        echo "Rsync Commander – inštalácia rsyncu"
+        echo \(q(L("Rsync Commander – inštalácia rsyncu")))
         echo
         BREW=""
         for candidate in /opt/homebrew/bin/brew /usr/local/bin/brew; do
           [ -x "$candidate" ] && BREW="$candidate" && break
         done
         if [ -z "$BREW" ]; then
-          echo "Homebrew nie je nainštalovaný. Spúšťam oficiálny inštalátor z https://brew.sh"
-          echo "(vypýta si heslo k Macu; inštalácia môže trvať niekoľko minút)"
+          echo \(q(L("Homebrew nie je nainštalovaný. Spúšťam oficiálny inštalátor z https://brew.sh")))
+          echo \(q(L("(vypýta si heslo k Macu; inštalácia môže trvať niekoľko minút)")))
           echo
           /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || {
-            echo; echo "Inštalácia Homebrew zlyhala alebo bola prerušená."; exit 1; }
+            echo; echo \(q(L("Inštalácia Homebrew zlyhala alebo bola prerušená."))); exit 1; }
           for candidate in /opt/homebrew/bin/brew /usr/local/bin/brew; do
             [ -x "$candidate" ] && BREW="$candidate" && break
           done
         fi
         if [ -z "$BREW" ]; then
-          echo "Homebrew sa nepodarilo nájsť."; exit 1
+          echo \(q(L("Homebrew sa nepodarilo nájsť."))); exit 1
         fi
-        echo "Spúšťam: $BREW install rsync"
+        echo "$BREW install rsync"
         echo
         if "$BREW" install rsync; then
           echo
-          echo "Hotovo. Vráťte sa do Rsync Commandera – nový rsync si nájde sám."
+          echo \(q(L("Hotovo. Vráťte sa do Rsync Commandera – nový rsync si nájde sám.")))
         else
           echo
-          echo "Inštalácia rsyncu zlyhala. Návod: https://github.com/Lacike007/rsync-commander"
+          echo \(q(L("Inštalácia rsyncu zlyhala. Návod: https://github.com/Lacike007/rsync-commander")))
         fi
         """
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsync-commander-install.command")
