@@ -759,7 +759,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         menu.addItem(edit)
     }
 
-    /// Okno na poradie, premenovanie a odoberanie obľúbených.
+    /// Okno na poradie, úpravu a odoberanie obľúbených.
     @objc private func editFavorites() {
         guard let window else { return }
         let editor = FavoritesEditor()

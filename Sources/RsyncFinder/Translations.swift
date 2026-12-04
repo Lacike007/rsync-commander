@@ -543,10 +543,6 @@ enum Translations {
             "Save in Keychain",
         "Server %@ sa pýta":
             "Server %@ asks",
-        "Premenovať obľúbenú položku":
-            "Rename Favorite",
-        "%@\n\nMení sa len názov v zozname obľúbených, nie priečinok. Prázdny názov vráti pôvodný.":
-            "%@\n\nOnly the name in the Favorites list changes, not the folder. An empty name restores the original.",
         "Vlastné poradie":
             "Custom Order",
         "Podľa abecedy":
@@ -555,10 +551,6 @@ enum Translations {
             "Move up",
         "Posunúť nižšie":
             "Move down",
-        "Premenovať…":
-            "Rename…",
-        "Zmení názov v zozname, nie priečinok":
-            "Changes the name in the list, not the folder",
         "Odobrať":
             "Remove",
         "Odoberie položku z obľúbených":
@@ -627,5 +619,39 @@ enum Translations {
             "Name with special characters",
         "Vstavaný rsync v macOS nevie bezpečne pracovať s názvami na serveri, ktoré obsahujú medzery alebo špeciálne znaky. Nainštalujte novší rsync: ikona v menu lište → Nainštalovať novší rsync…":
             "The rsync built into macOS cannot safely handle names on a server that contain spaces or special characters. Install a newer rsync: menu bar icon → Install a Newer rsync…",
+        "Upraviť…":
+            "Edit…",
+        "Zmení názov, priečinok, a pri serveri aj adresu, používateľa, port a kľúč":
+            "Changes the name, the folder and, for a server, also the address, user, port and key",
+        "Upraviť obľúbenú položku":
+            "Edit Favorite",
+        "Port a kľúčový súbor patria k serveru a používateľovi – platia pre všetky obľúbené položky na ňom. Na serveri sa nič nemení.":
+            "The port and key file belong to the server and user – they apply to every favorite on it. Nothing changes on the server.",
+        "Mení sa len položka v obľúbených, nie priečinok na disku.":
+            "Only the item in Favorites changes, not the folder on disk.",
+        "Adresa:":
+            "Address:",
+        "Uložiť":
+            "Save",
+        "Neplatný server alebo používateľ":
+            "Invalid server or user",
+        "Zadajte názov alebo adresu servera, napr. server.example.com, a meno používateľa bez medzier.":
+            "Enter the server name or address, e.g. server.example.com, and a user name without spaces.",
+        "Neplatný port":
+            "Invalid port",
+        "Port je číslo od 1 do 65535. Prázdne pole znamená 22.":
+            "The port is a number from 1 to 65535. An empty field means 22.",
+        "Kľúčový súbor sa nenašiel":
+            "Key file not found",
+        "Taká položka už v obľúbených je":
+            "This item is already in Favorites",
+        "Chýba priečinok":
+            "Folder missing",
+        "Zadajte cestu k priečinku alebo ho vyberte tlačidlom Vybrať…":
+            "Enter the path to the folder or pick it with the Choose… button",
+        "Neplatná adresa":
+            "Invalid address",
+        "Priečinok sa nenašiel":
+            "Folder not found",
     ]
 }

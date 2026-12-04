@@ -241,13 +241,18 @@ viac priečinkov naraz. Ak tam priečinok už je, menu ukáže *✓ Už je medzi
 
 V zozname sú najprv priečinky a pod tenkou čiarou servery.
 
-**Premenovať, usporiadať, odobrať:** tlačidlo s priečinkom → **Upraviť obľúbené…**
+**Upraviť, usporiadať, odobrať:** tlačidlo s priečinkom → **Upraviť obľúbené…**
 Otvorí sa okno so zoznamom rozdeleným na Priečinky a Servery:
 
 - **Vlastné poradie / Podľa abecedy** – prepínač hore. Pri vlastnom poradí označte položku
   a šípkami ▲ ▼ ju posuňte; položka sa hýbe len v rámci svojej skupiny.
-- **Premenovať…** (alebo dvojklik) – zmení názov v zozname, napr. `mini:local` namiesto adresy
-  servera. Adresu potom ukáže bublina po nabehnutí myšou. Samotný priečinok sa nepremenuje.
+- **Upraviť…** (alebo dvojklik) – zmení názov v zozname, napr. `mini:local` namiesto adresy
+  servera (adresu potom ukáže bublina po nabehnutí myšou), a aj kam položka vedie. Pri
+  priečinku je to cesta, pri serveri adresa, používateľ, port, kľúčový súbor a priečinok –
+  keď sa na serveri niečo zmení, netreba položku vytvárať nanovo. Port a kľúčový súbor patria
+  k serveru a používateľovi, takže platia pre všetky obľúbené položky na ňom. Na disku ani na
+  serveri sa nič nepremenuje ani nepresunie. Heslo v Kľúčenke je uložené pre dvojicu
+  používateľ a server; po ich zmene si ho appka pri prvom pripojení vypýta znova.
 - **Odobrať** – odoberie položku z obľúbených.
 - **Obnoviť predvolené…** – nechá len Domov, Plochu, Dokumenty a Stiahnuté; servery odoberie.
 

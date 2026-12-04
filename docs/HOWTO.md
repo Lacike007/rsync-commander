@@ -246,14 +246,19 @@ folders at once. If the folder is already there, the menu shows *✓ Already in 
 
 The list shows folders first and servers below a thin line.
 
-**Rename, reorder, remove:** the folder button → **Edit Favorites…** A window opens with
+**Edit, reorder, remove:** the folder button → **Edit Favorites…** A window opens with
 the list split into Folders and Servers:
 
 - **Custom Order / Alphabetical** – the switch at the top. In custom order, select an item
   and move it with the ▲ ▼ arrows; an item only moves within its own group.
-- **Rename…** (or double-click) – changes the name in the list, e.g. `mini:local` instead of
-  the server address. The address then appears in the tooltip. The folder itself is not
-  renamed.
+- **Edit…** (or double-click) – changes the name in the list, e.g. `mini:local` instead of
+  the server address (the address then appears in the tooltip), and also where the item
+  points. For a folder that is its path; for a server the address, user, port, key file and
+  folder – when something changes on the server you do not have to create the item again.
+  The port and key file belong to the server and user, so they apply to every favorite on
+  it. Nothing is renamed or moved on disk or on the server. A password in the Keychain is
+  stored for the user and server pair; after changing them the app asks for it again on the
+  first connection.
 - **Remove** – removes the item from Favorites.
 - **Restore Defaults…** – keeps only Home, Desktop, Documents and Downloads; servers are
   removed.

@@ -120,7 +120,8 @@ obsahu druhého. S označením len s označenými položkami.
 ak tam priečinok už je, menu to ukáže. Pravý klik do prázdneho miesta sa týka priečinka,
 ktorý je v paneli práve otvorený. Tlačidlo s priečinkom vľavo od cesty otvára zoznam
 obľúbených, pripojených diskov a naposledy použitých cieľov; dá sa tam aj obnoviť predvolený
-zoznam. V kontextovom menu je aj Premenovať, Zmazať a Nový priečinok.
+zoznam a cez *Upraviť obľúbené…* zmeniť názov, cestu, a pri serveri aj adresu, používateľa,
+port a kľúčový súbor. V kontextovom menu je aj Premenovať, Zmazať a Nový priečinok.
 
 **Jazyk:** rozhranie je po slovensky a po anglicky. Predvolene sa riadi jazykom systému;
 prepnete ho v menu ikony v lište alebo v menu appky → *Jazyk / Language*.

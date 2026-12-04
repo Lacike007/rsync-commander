@@ -121,7 +121,8 @@ against the contents of the other one. With a selection, only on the selected it
 folder is already there, the menu says so. Right-clicking empty space applies to the folder
 currently open in the pane. The folder button to the left of the path opens the list of
 favorites, mounted volumes and recent destinations; you can also restore the default list
-there. The context menu also has Rename, Delete and New Folder.
+there and, under *Edit Favorites…*, change an item's name, path and, for a server, its
+address, user, port and key file. The context menu also has Rename, Delete and New Folder.
 
 **Language:** the interface is available in English and Slovak. It follows the system
 language by default; switch it in the menu bar icon's menu or in the app menu →

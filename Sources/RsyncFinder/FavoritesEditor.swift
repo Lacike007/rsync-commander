@@ -1,6 +1,6 @@
 import AppKit
 
-/// Okno na usporiadanie obľúbených: poradie (vlastné alebo abecedné), premenovanie, odobratie.
+/// Okno na úpravu obľúbených: poradie (vlastné alebo abecedné), úprava položky, odobratie.
 /// Priečinky a servery sú dve samostatné skupiny a položka sa posúva len v rámci svojej.
 final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     private enum Row {
@@ -18,6 +18,17 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
     private let remove = NSButton()
     private var rows: [Row] = []
     private weak var parent: NSWindow?
+    private weak var chooserField: NSTextField?
+
+    /// Rozpísané údaje položky tak, ako sú vo formulári.
+    private struct Draft {
+        var name = ""
+        var server = ""
+        var user = ""
+        var port = ""
+        var key = ""
+        var folder = ""
+    }
 
     override init() {
         panel = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 420),
@@ -40,7 +51,7 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         table.delegate = self
         table.allowsMultipleSelection = false
         table.target = self
-        table.doubleAction = #selector(renameTapped)
+        table.doubleAction = #selector(editTapped)
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
@@ -56,7 +67,8 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         }
         configure(up, symbol: "chevron.up", #selector(moveUp), tip: L("Posunúť vyššie"))
         configure(down, symbol: "chevron.down", #selector(moveDown), tip: L("Posunúť nižšie"))
-        configure(rename, title: L("Premenovať…"), #selector(renameTapped), tip: L("Zmení názov v zozname, nie priečinok"))
+        configure(rename, title: L("Upraviť…"), #selector(editTapped),
+                  tip: L("Zmení názov, priečinok, a pri serveri aj adresu, používateľa, port a kľúč"))
         configure(remove, title: L("Odobrať"), #selector(removeTapped), tip: L("Odoberie položku z obľúbených"))
         let reset = NSButton(title: L("Obnoviť predvolené…"), target: self, action: #selector(resetTapped))
         reset.bezelStyle = .rounded
@@ -178,24 +190,237 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
     @objc private func moveUp() { move(by: -1) }
     @objc private func moveDown() { move(by: 1) }
 
-    @objc private func renameTapped() {
+    @objc private func editTapped() {
         guard let path = selectedPath else { return }
+        edit(path, draft: nil)
+    }
+
+    private func draft(for path: String) -> Draft {
+        var draft = Draft()
+        draft.name = Preferences.favoriteNames[path] ?? ""
+        if let remote = RemoteLocation(path) {
+            let parts = remote.host.split(separator: "@", maxSplits: 1).map(String.init)
+            draft.server = parts.last ?? remote.host
+            if parts.count == 2 { draft.user = parts[0] }
+            if let port = SSH.port(for: remote.host) { draft.port = "\(port)" }
+            draft.key = SSH.keyFile(for: remote.host) ?? ""
+            draft.folder = remote.path
+        } else if RsyncCommand.isRemote(path) {
+            draft.folder = path
+        } else {
+            draft.folder = (path as NSString).abbreviatingWithTildeInPath
+        }
+        return draft
+    }
+
+    /// Formulár na úpravu jednej položky. `draft` nesie rozpísané hodnoty, keď sa formulár
+    /// otvára znova po chybe.
+    private func edit(_ path: String, draft: Draft?) {
+        let values = draft ?? self.draft(for: path)
+        let ssh = RemoteLocation(path) != nil
+        let local = !RsyncCommand.isRemote(path)
+
         let alert = NSAlert()
-        alert.messageText = L("Premenovať obľúbenú položku")
-        alert.informativeText = L("\(path)\n\nMení sa len názov v zozname obľúbených, nie priečinok. Prázdny názov vráti pôvodný.")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        field.stringValue = Preferences.favoriteNames[path] ?? Preferences.shortName(path)
-        alert.accessoryView = field
-        alert.addButton(withTitle: L("Premenovať"))
+        alert.messageText = L("Upraviť obľúbenú položku")
+        alert.informativeText = ssh
+            ? L("Port a kľúčový súbor patria k serveru a používateľovi – platia pre všetky obľúbené položky na ňom. Na serveri sa nič nemení.")
+            : L("Mení sa len položka v obľúbených, nie priečinok na disku.")
+
+        let name = NSTextField(string: values.name)
+        name.placeholderString = ssh ? L("Názov v obľúbených (nepovinné)") : Preferences.shortName(path)
+        let server = NSTextField(string: values.server)
+        server.placeholderString = "server.example.com"
+        let user = NSTextField(string: values.user)
+        user.placeholderString = NSUserName()
+        let port = NSTextField(string: values.port)
+        port.placeholderString = "22"
+        let key = NSTextField(string: values.key)
+        key.placeholderString = L("nepovinné – napr. ~/.ssh/id_ed25519")
+        let folder = NSTextField(string: values.folder)
+        if ssh { folder.placeholderString = L("/var/www  (prázdne = domovský priečinok)") }
+
+        func label(_ text: String) -> NSTextField {
+            let field = NSTextField(labelWithString: text)
+            field.alignment = .right
+            return field
+        }
+        func withChooser(_ field: NSTextField, _ action: Selector) -> NSStackView {
+            let button = NSButton(title: L("Vybrať…"), target: self, action: action)
+            button.bezelStyle = .rounded
+            let row = NSStackView(views: [field, button])
+            row.orientation = .horizontal
+            row.spacing = 6
+            return row
+        }
+
+        var gridRows: [[NSView]] = [[label(L("Názov:")), name]]
+        if ssh {
+            chooserField = key
+            gridRows += [
+                [label("Server:"), server],
+                [label(L("Používateľ:")), user],
+                [label("Port:"), port],
+                [label(L("Kľúčový súbor:")), withChooser(key, #selector(chooseKeyFile))],
+                [label(L("Priečinok:")), folder],
+            ]
+        } else if local {
+            chooserField = folder
+            gridRows.append([label(L("Priečinok:")), withChooser(folder, #selector(chooseFolder))])
+        } else {
+            gridRows.append([label(L("Adresa:")), folder])
+        }
+        let grid = NSGridView(views: gridRows)
+        grid.rowSpacing = 8
+        grid.columnSpacing = 8
+        grid.column(at: 0).xPlacement = .trailing
+        name.widthAnchor.constraint(equalToConstant: 320).isActive = true
+        if ssh {
+            port.widthAnchor.constraint(equalToConstant: 70).isActive = true
+            grid.cell(for: port)?.xPlacement = .leading
+        }
+        grid.setFrameSize(grid.fittingSize)
+        alert.accessoryView = grid
+        alert.addButton(withTitle: L("Uložiť"))
         alert.addButton(withTitle: L("Zrušiť"))
-        alert.window.initialFirstResponder = field
+        alert.window.initialFirstResponder = name
+
         alert.beginSheetModal(for: panel) { [weak self] response in
+            guard let self else { return }
+            self.chooserField = nil
             guard response == .alertFirstButtonReturn else { return }
-            let name = field.stringValue.trimmingCharacters(in: .whitespaces)
-            var names = Preferences.favoriteNames
-            names[path] = name.isEmpty ? nil : name
-            Preferences.favoriteNames = names
-            self?.reload(select: path)
+            func trimmed(_ field: NSTextField) -> String { field.stringValue.trimmingCharacters(in: .whitespaces) }
+            let entered = Draft(name: trimmed(name), server: trimmed(server), user: trimmed(user),
+                                port: trimmed(port), key: trimmed(key), folder: trimmed(folder))
+            // Okno s chybou sa môže ukázať až po zatvorení formulára.
+            DispatchQueue.main.async { self.apply(entered, to: path) }
+        }
+    }
+
+    private func apply(_ entered: Draft, to path: String) {
+        func fail(_ title: String, _ text: String) {
+            let alert = NSAlert()
+            alert.messageText = title
+            alert.informativeText = text
+            alert.addButton(withTitle: "OK")
+            alert.beginSheetModal(for: panel) { [weak self] _ in
+                DispatchQueue.main.async { self?.edit(path, draft: entered) }
+            }
+        }
+
+        var location: String
+        if let old = RemoteLocation(path) {
+            var host = entered.server
+            var login = entered.user
+            // Server sa dá napísať aj ako user@server.
+            if login.isEmpty, let at = host.firstIndex(of: "@") {
+                login = String(host[..<at])
+                host = String(host[host.index(after: at)...])
+            }
+            guard !host.isEmpty, !host.contains(":"), !host.contains("/"), !host.contains(" "),
+                  !host.hasPrefix("-"), !login.hasPrefix("-"),
+                  !login.contains(where: { ":/@ ".contains($0) }) else {
+                fail(L("Neplatný server alebo používateľ"),
+                     L("Zadajte názov alebo adresu servera, napr. server.example.com, a meno používateľa bez medzier."))
+                return
+            }
+            var portNumber: Int?
+            if !entered.port.isEmpty {
+                guard let number = Int(entered.port), (1...65535).contains(number) else {
+                    fail(L("Neplatný port"), L("Port je číslo od 1 do 65535. Prázdne pole znamená 22."))
+                    return
+                }
+                portNumber = number
+            }
+            if !entered.key.isEmpty {
+                if SSH.isPuTTYKey(entered.key) {
+                    fail(L("Kľúč je vo formáte PuTTY (.ppk)"),
+                         L("ssh v macOS tento formát nevie čítať. Preveďte ho na formát OpenSSH:\n\nbrew install putty\nputtygen kluc.ppk -O private-openssh -o ~/.ssh/kluc\n\na potom vyberte prevedený súbor."))
+                    return
+                }
+                if !FileManager.default.fileExists(atPath: (entered.key as NSString).expandingTildeInPath) {
+                    fail(L("Kľúčový súbor sa nenašiel"), entered.key)
+                    return
+                }
+            }
+            let target = login.isEmpty ? host : "\(login)@\(host)"
+            let raw = "\(target):\(entered.folder)"
+            guard let remote = RemoteLocation(raw) else {
+                fail(L("Neplatný server alebo používateľ"), raw)
+                return
+            }
+            location = remote.full
+            if location != path, Preferences.favorites.contains(location) {
+                fail(L("Taká položka už v obľúbených je"), location)
+                return
+            }
+            SSH.setPort(portNumber, for: target)
+            SSH.setKeyFile(entered.key.isEmpty ? nil : entered.key, for: target)
+            // Nastavenia starého servera upraceme, ak naň už nič neukazuje.
+            if old.host != target,
+               !Preferences.favorites.contains(where: { $0 != path && RemoteLocation($0)?.host == old.host }) {
+                SSH.setPort(nil, for: old.host)
+                SSH.setKeyFile(nil, for: old.host)
+            }
+        } else {
+            guard !entered.folder.isEmpty else {
+                fail(L("Chýba priečinok"), L("Zadajte cestu k priečinku alebo ho vyberte tlačidlom Vybrať…"))
+                return
+            }
+            if RsyncCommand.isRemote(path) {
+                location = entered.folder
+                guard RsyncCommand.isRemote(location) else {
+                    fail(L("Neplatná adresa"), location)
+                    return
+                }
+            } else {
+                location = ((entered.folder as NSString).expandingTildeInPath as NSString).standardizingPath
+                var isDirectory: ObjCBool = false
+                guard location.hasPrefix("/"),
+                      FileManager.default.fileExists(atPath: location, isDirectory: &isDirectory),
+                      isDirectory.boolValue else {
+                    fail(L("Priečinok sa nenašiel"), location)
+                    return
+                }
+            }
+            if location != path, Preferences.favorites.contains(location) {
+                fail(L("Taká položka už v obľúbených je"), location)
+                return
+            }
+        }
+
+        var favorites = Preferences.favorites
+        if let index = favorites.firstIndex(of: path) { favorites[index] = location }
+        Preferences.favorites = favorites
+        var names = Preferences.favoriteNames
+        names[path] = nil
+        names[location] = entered.name.isEmpty ? nil : entered.name
+        Preferences.favoriteNames = names
+        reload(select: location)
+    }
+
+    @objc private func chooseKeyFile() {
+        let open = NSOpenPanel()
+        open.canChooseFiles = true
+        open.canChooseDirectories = false
+        open.showsHiddenFiles = true
+        open.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh")
+        open.message = L("Vyberte súbor so súkromným kľúčom (nie .pub)")
+        open.prompt = L("Vybrať")
+        if open.runModal() == .OK, let url = open.url {
+            chooserField?.stringValue = (url.path as NSString).abbreviatingWithTildeInPath
+        }
+    }
+
+    @objc private func chooseFolder() {
+        let open = NSOpenPanel()
+        open.canChooseFiles = false
+        open.canChooseDirectories = true
+        open.canCreateDirectories = true
+        let current = (chooserField?.stringValue ?? "") as NSString
+        if current.length > 0 { open.directoryURL = URL(fileURLWithPath: current.expandingTildeInPath) }
+        open.prompt = L("Vybrať")
+        if open.runModal() == .OK, let url = open.url {
+            chooserField?.stringValue = (url.path as NSString).abbreviatingWithTildeInPath
         }
     }
 
