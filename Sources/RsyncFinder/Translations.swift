@@ -578,5 +578,17 @@ enum Translations {
             "Restore the default favorites?",
         "V zozname ostane len Domov, Plocha, Dokumenty a Stiahnuté. Všetky ostatné priečinky aj servery sa z obľúbených odoberú.":
             "Only Home, Desktop, Documents and Downloads will remain. All other folders and servers are removed from Favorites.",
+        "Vysunúť „%@“":
+            "Eject “%@”",
+        "Vysúvam…":
+            "Ejecting…",
+        "Disk sa nepodarilo vysunúť: %@":
+            "The volume could not be ejected: %@",
+        "Disk sa nepodarilo vysunúť":
+            "The volume could not be ejected",
+        "%@\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.":
+            "%@\n\nUsually another application or a running transfer is still using it.",
+        "Vysunuté: %@":
+            "Ejected: %@",
     ]
 }

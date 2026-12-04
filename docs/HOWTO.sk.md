@@ -221,6 +221,10 @@ Dobré vedieť:
 3. Kliknite **Pripojiť**. Disk pripojí Finder (vypýta si heslo) a po pripojení ho nájdete
    v ponuke pod tlačidlom s priečinkom → **Disky**.
 
+**Vysunúť disk:** tlačidlo s priečinkom → pod zoznamom diskov **Vysunúť „názov"**. Funguje pre
+externé aj sieťové disky a obrazy diskov, rovnako ako vo Finderi. Panel, ktorý je na tom disku
+otvorený, sa najprv vráti do domovského priečinka.
+
 Pripojený disk sa správa ako lokálny priečinok, takže na ňom funguje všetko vrátane náhľadu
 a Koša (ak ho disk podporuje). Priečinok na ňom si môžete pridať do obľúbených.
 

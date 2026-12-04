@@ -37,6 +37,8 @@ final class PaneTableView: NSTableView {
 /// Jeden panel so zoznamom súborov – polovica dvojpanelového okna.
 final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate, NSMenuDelegate,
                       QLPreviewPanelDataSource, QLPreviewPanelDelegate {
+    static let volumeEjecting = Notification.Name("RsyncFinderVolumeEjecting")
+
 
     private(set) var path = ""
     private(set) var entries: [FileEntry] = []
@@ -154,6 +156,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         table.sortDescriptors = [nameCol.sortDescriptorPrototype!]
         table.onFocus = { [weak self] in self?.onFocus?() }
         table.onKey = { [weak self] event in self?.handleKey(event) ?? false }
+
+        NotificationCenter.default.addObserver(self, selector: #selector(volumeEjecting(_:)),
+                                               name: FilePane.volumeEjecting, object: nil)
 
         let context = NSMenu()
         context.delegate = self
@@ -669,14 +674,30 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
             menu.addItem(place(Preferences.favoriteTitle(favorite), favorite, #selector(placeChosen(_:))))
         }
 
-        let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: [.volumeNameKey],
+        let volumeKeys: [URLResourceKey] = [.volumeNameKey, .volumeIsEjectableKey, .volumeIsRemovableKey,
+                                            .volumeIsLocalKey, .volumeIsInternalKey]
+        let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: volumeKeys,
                                                             options: [.skipHiddenVolumes]) ?? []
         if !volumes.isEmpty {
             menu.addItem(.separator())
             header(L("Disky"))
+            var ejectable: [(String, String)] = []
             for volume in volumes {
-                let name = (try? volume.resourceValues(forKeys: [.volumeNameKey]).volumeName) ?? volume.lastPathComponent
+                let values = try? volume.resourceValues(forKeys: Set(volumeKeys))
+                let name = values?.volumeName ?? volume.lastPathComponent
                 menu.addItem(place(name, volume.path, #selector(placeChosen(_:))))
+                // Vysunúť sa dá všetko okrem systémového a vstavaných diskov: externé, sieťové, obrazy diskov.
+                let external = values?.volumeIsEjectable == true || values?.volumeIsRemovable == true
+                    || values?.volumeIsLocal == false || values?.volumeIsInternal == false
+                if volume.path != "/" && external { ejectable.append((name, volume.path)) }
+            }
+            for (name, volumePath) in ejectable {
+                let item = NSMenuItem(title: L("Vysunúť „\(name)“"), action: #selector(ejectVolume(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = [volumePath, name]
+                item.image = NSImage(systemSymbolName: "eject", accessibilityDescription: nil)
+                item.toolTip = volumePath
+                menu.addItem(item)
             }
         }
 
@@ -734,6 +755,43 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
         let editor = FavoritesEditor()
         favoritesEditor = editor
         editor.begin(on: window)
+    }
+
+    /// Vysunie disk ako vo Finderi. Panely, ktoré sú na ňom, sa najprv vrátia domov, inak by bol „používaný“.
+    @objc private func ejectVolume(_ sender: NSMenuItem) {
+        guard let info = sender.representedObject as? [String], info.count == 2 else { return }
+        let (volumePath, name) = (info[0], info[1])
+        NotificationCenter.default.post(name: FilePane.volumeEjecting, object: volumePath)
+        flashFooter(L("Vysúvam…"))
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var failure: String?
+            do {
+                try NSWorkspace.shared.unmountAndEjectDevice(at: URL(fileURLWithPath: volumePath))
+            } catch {
+                failure = error.localizedDescription
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let failure {
+                    self.flashFooter(L("Disk sa nepodarilo vysunúť: \(failure)"))
+                    let alert = NSAlert()
+                    alert.alertStyle = .warning
+                    alert.messageText = L("Disk sa nepodarilo vysunúť")
+                    alert.informativeText = L("\(failure)\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.")
+                    alert.addButton(withTitle: "OK")
+                    if let window = self.window { alert.beginSheetModal(for: window) }
+                } else {
+                    self.flashFooter(L("Vysunuté: \(name)"))
+                }
+            }
+        }
+    }
+
+    @objc private func volumeEjecting(_ notification: Notification) {
+        guard let volumePath = notification.object as? String, !isRemote else { return }
+        if path == volumePath || path.hasPrefix(volumePath + "/") {
+            navigate(to: FileManager.default.homeDirectoryForCurrentUser.path)
+        }
     }
 
     private var isFavorite: Bool { Preferences.favorites.contains(path) }
