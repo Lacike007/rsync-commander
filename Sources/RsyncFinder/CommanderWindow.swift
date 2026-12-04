@@ -55,6 +55,9 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let newDir = NSButton(title: "Nový priečinok  F7", target: self, action: #selector(newFolder))
         newDir.bezelStyle = .rounded
         newDir.toolTip = "Vytvorí priečinok v aktívnom paneli (F7 alebo ⇧⌘N)"
+        let rename = NSButton(title: "Premenovať  F2", target: self, action: #selector(renameSelection))
+        rename.bezelStyle = .rounded
+        rename.toolTip = "Premenuje označenú položku v aktívnom paneli (F2 alebo ⇧F6)"
         let delete = NSButton(title: "Zmazať  F8", target: self, action: #selector(deleteSelection))
         delete.bezelStyle = .rounded
         delete.toolTip = "Zmaže označené položky v aktívnom paneli vrátane obsahu priečinkov (F8 alebo ⌘⌫)"
@@ -77,7 +80,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bar = NSStackView(views: [copy, move, mirror, verify, gap, newDir, delete, spacer, hiddenToggle, same, swap, refresh])
+        let bar = NSStackView(views: [copy, move, mirror, verify, gap, newDir, rename, delete, spacer, hiddenToggle, same, swap, refresh])
         bar.orientation = .horizontal
         bar.spacing = 8
 
@@ -89,7 +92,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         statusLabel.textColor = .secondaryLabelColor
         statusLabel.lineBreakMode = .byTruncatingMiddle
         statusLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        statusLabel.stringValue = "Tab prepína panely · Enter otvorí priečinok · ⌫ o úroveň vyššie · F5 kopírovať · F6 presunúť · F7 nový priečinok · F8 zmazať"
+        statusLabel.stringValue = "Tab prepína panely · Enter otvorí priečinok · ⌫ o úroveň vyššie · F5 kopírovať · F6 presunúť · F2 premenovať · F7 nový priečinok · F8 zmazať"
 
         let separator = NSBox()
         separator.boxType = .separator
@@ -147,6 +150,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 case .move: self.run(.move)
                 case .newFolder: self.newFolder()
                 case .delete: self.deleteSelection()
+                case .rename: self.renameSelection()
                 }
             }
         }
@@ -361,6 +365,59 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 pane.focus()
             } catch {
                 DispatchQueue.main.async { self.warn("Priečinok sa nepodarilo vytvoriť", error.localizedDescription) }
+            }
+        }
+    }
+
+    @objc private func renameSelection() {
+        let pane = active
+        let paths = pane.isRemote ? [] : pane.selectedPaths
+        guard paths.count == 1 else {
+            warn(paths.isEmpty ? "Nie je nič označené" : "Označených je viac položiek",
+                 "Na premenovanie označte v aktívnom paneli práve jednu položku.")
+            return
+        }
+        let source = URL(fileURLWithPath: paths[0])
+        let oldName = source.lastPathComponent
+
+        let alert = NSAlert()
+        alert.messageText = "Premenovať „\(oldName)“"
+        alert.informativeText = "V priečinku: \(pane.path)"
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 340, height: 24))
+        field.stringValue = oldName
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Premenovať")
+        alert.addButton(withTitle: "Zrušiť")
+        alert.window.initialFirstResponder = field
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty, name != oldName else { return }
+            guard !name.contains("/"), name != ".", name != ".." else {
+                DispatchQueue.main.async { self.warn("Neplatný názov", "Názov nesmie obsahovať lomku.") }
+                return
+            }
+            let target = source.deletingLastPathComponent().appendingPathComponent(name)
+            // Zmena iba veľkosti písmen je na bežnom (case-insensitive) disku ten istý súbor – tú povolíme.
+            let caseOnly = name.lowercased() == oldName.lowercased()
+            if FileManager.default.fileExists(atPath: target.path) && !caseOnly {
+                DispatchQueue.main.async { self.warn("Názov je už použitý", "V tomto priečinku už existuje položka „\(name)“.") }
+                return
+            }
+            do {
+                try FileManager.default.moveItem(at: source, to: target)
+                pane.navigate(to: pane.path, select: [name])
+                self.passive.reload()
+                pane.focus()
+            } catch {
+                DispatchQueue.main.async { self.warn("Premenovanie zlyhalo", error.localizedDescription) }
+            }
+        }
+        // Predvyberieme názov bez prípony, aby sa dal hneď prepísať.
+        DispatchQueue.main.async {
+            let stem = (oldName as NSString).deletingPathExtension
+            if !stem.isEmpty, stem != oldName, let editor = field.currentEditor() {
+                editor.selectedRange = NSRange(location: 0, length: (stem as NSString).length)
             }
         }
     }

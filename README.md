@@ -12,7 +12,7 @@ integration and progress in the menu bar. The UI is in Slovak.*
 - limit rýchlosti, ktorý sa dá meniť aj počas prenosu
 - pozastavenie, zrušenie a naviazanie na prerušený prenos
 - priebeh v menu lište, v okne a voliteľne v okne Terminálu
-- vytváranie a mazanie priečinkov priamo v paneloch, upraviteľné obľúbené priečinky
+- vytváranie, premenovanie a mazanie priečinkov priamo v paneloch, upraviteľné obľúbené priečinky
 - cieľ môže byť aj vzdialený cez SSH
 
 ## Inštalácia
@@ -74,6 +74,7 @@ s označenými položkami sa otvorí v ľavom paneli.
 | Zrkadliť | cieľ bude presná kópia zdroja – súbory navyše v cieli **zmaže** |
 | Overiť | nič nekopíruje, porovná kontrolné súčty a vypíše rozdiely |
 | Nový priečinok | vytvorí priečinok v aktívnom paneli (`a/b/c` vytvorí vnorené) |
+| Premenovať | premenuje označenú položku v aktívnom paneli |
 | Zmazať | označené položky presunie do Koša alebo zmaže natrvalo, priečinky aj s obsahom |
 
 Zrkadliť a Overiť bez označenia pracujú s celými priečinkami: obsah aktívneho panela proti
@@ -85,6 +86,7 @@ obsahu druhého. S označením len s označenými položkami.
 | `Enter`, dvojklik | otvoriť priečinok |
 | `⌫` | o úroveň vyššie |
 | `F5` / `F6` | kopírovať / presunúť |
+| `F2` alebo `⇧F6` | premenovať |
 | `F7` alebo `⇧⌘N` | nový priečinok |
 | `F8` alebo `⌘⌫` | zmazať |
 | `⌘R` | obnoviť |

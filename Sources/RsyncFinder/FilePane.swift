@@ -10,7 +10,7 @@ struct FileEntry {
 }
 
 enum PaneCommand {
-    case switchPane, copy, move, newFolder, delete
+    case switchPane, copy, move, newFolder, delete, rename
 }
 
 final class PaneTableView: NSTableView {
@@ -272,6 +272,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSText
             return true
         case 48: // Tab
             onCommand?(.switchPane)
+            return true
+        case 120: // F2
+            onCommand?(.rename)
+            return true
+        case 97 where event.modifierFlags.contains(.shift): // ⇧F6 ako v Total Commanderi
+            onCommand?(.rename)
             return true
         case 96: // F5
             onCommand?(.copy)
