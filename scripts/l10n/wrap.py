@@ -52,6 +52,7 @@ for f in sorted(glob.glob('Sources/RsyncCommander/*.swift')):
         if src[max(0, a-2):a] == 'L(':
             keys.setdefault(key_of(src[a:b]), name)
 # Texty obalené ručne v súboroch, ktoré skript preskakuje.
+keys.setdefault("použiť uložené heslo pre %@", "AskpassBroker.swift")
 keys.setdefault("Neplatná adresa servera", "RsyncCommand.swift")
 keys.setdefault("„%@“ nie je platná adresa. Server zadajte ako user@server:/cesta – názov smie obsahovať písmená, číslice, bodky a pomlčky a nesmie pomlčkou začínať.", "RsyncCommand.swift")
 keys.setdefault("Vstavaný rsync v macOS nevie bezpečne pracovať s názvami na serveri, ktoré obsahujú medzery alebo špeciálne znaky. Nainštalujte novší rsync: ikona v menu lište → Nainštalovať novší rsync…", "RsyncCommand.swift")

@@ -1,4 +1,5 @@
 import Foundation
+import LocalAuthentication
 
 /// Sprostredkovateľ uložených hesiel medzi appkou a jej režimom `--askpass`.
 ///
@@ -7,6 +8,7 @@ import Foundation
 /// pre každé spustenie vyrobí jednorazový kľúč, pošle ho ssh v prostredí a počúva na sokete
 /// v dočasnom priečinku používateľa. Kľúč platí krátko a uložené heslo naň dostane len prvý,
 /// kto sa opýta – druhá otázka s tým istým kľúčom znamená, že server heslo neprijal.
+/// Pýtať sa navyše smie len potomok tohto procesu a dá sa zapnúť potvrdenie cez Touch ID.
 enum AskpassBroker {
     enum Reply: Equatable {
         /// Uložené heslo.
@@ -128,9 +130,59 @@ enum AskpassBroker {
         }
     }
 
+    /// Proces na druhom konci soketu.
+    private static func peer(of fd: Int32) -> pid_t? {
+        var pid: pid_t = 0
+        var size = socklen_t(MemoryLayout<pid_t>.size)
+        guard getsockopt(fd, SOL_LOCAL, LOCAL_PEERPID, &pid, &size) == 0, pid > 0 else { return nil }
+        return pid
+    }
+
+    private static func parent(of pid: pid_t) -> pid_t? {
+        var info = kinfo_proc()
+        var size = MemoryLayout<kinfo_proc>.size
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+        guard sysctl(&mib, UInt32(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
+        return info.kp_eproc.e_ppid
+    }
+
+    /// Heslo dostane len proces, ktorý spustila táto appka (ssh → askpass) – nie ten, kto by
+    /// jednorazový kľúč odpozoroval z prostredia iného procesu.
+    private static func isOwnDescendant(_ pid: pid_t) -> Bool {
+        var current = pid
+        for _ in 0..<12 {
+            if current == getpid() { return true }
+            guard current > 1, let next = parent(of: current) else { return false }
+            current = next
+        }
+        return false
+    }
+
+    /// Voliteľné potvrdenie Touch ID alebo heslom k Macu pred vydaním uloženého hesla.
+    private static func userConfirms(host: String) -> Bool {
+        guard Preferences.confirmPasswordUse else { return true }
+        let context = LAContext()
+        var error: NSError?
+        // Mac bez hesla aj bez Touch ID nemá čím potvrdiť – vtedy sa na heslo servera opýta okno.
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return false }
+        let done = DispatchSemaphore(value: 0)
+        var allowed = false
+        context.evaluatePolicy(.deviceOwnerAuthentication,
+                               localizedReason: L("použiť uložené heslo pre \(host)")) { ok, _ in
+            allowed = ok
+            done.signal()
+        }
+        done.wait()
+        return allowed
+    }
+
     private static func serve(_ client: Int32) {
         setTimeout(client, seconds: 2)
         guard let token = readLine(client, limit: 128) else { return }
+        guard let pid = peer(of: client), isOwnDescendant(pid) else {
+            send(client, "none")
+            return
+        }
         lock.lock()
         var host: String?
         var rejected = false
@@ -149,7 +201,7 @@ enum AskpassBroker {
             send(client, "rejected")
             return
         }
-        guard let host, let password = Keychain.get(host) else {
+        guard let host, Keychain.exists(host), userConfirms(host: host), let password = Keychain.get(host) else {
             send(client, "none")
             return
         }

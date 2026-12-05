@@ -302,6 +302,10 @@ the list split into Folders and Servers:
   it. Nothing is renamed or moved on disk or on the server. A password in the Keychain is
   stored for the user and server pair; after changing them the app asks for it again on the
   first connection.
+  The same form has a **Color** (seven colors like Finder tags; shown as a dot in the
+  corner of the icon) and an **Icon** – pick an emoji from the list or type your own
+  (⌃⌘Space). By default the item keeps its original icon and no color. The icons are plain
+  emoji characters drawn by macOS; the app ships no artwork of its own.
 - **Remove** – removes the item from Favorites.
 - **Restore Defaults…** – keeps only Home, Desktop, Documents and Downloads; servers are
   removed.

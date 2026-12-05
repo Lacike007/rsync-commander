@@ -295,6 +295,10 @@ Otvorí sa okno so zoznamom rozdeleným na Priečinky a Servery:
   k serveru a používateľovi, takže platia pre všetky obľúbené položky na ňom. Na disku ani na
   serveri sa nič nepremenuje ani nepresunie. Heslo v Kľúčenke je uložené pre dvojicu
   používateľ a server; po ich zmene si ho appka pri prvom pripojení vypýta znova.
+  V tom istom formulári je aj **Farba** (sedem farieb ako značky vo Finderi; ukáže sa ako
+  bodka v rohu ikony) a **Ikona** – vyberte emoji zo zoznamu alebo napíšte vlastné
+  (⌃⌘medzerník). Predvolene ostáva pôvodná ikona bez farby. Ikony sú bežné znaky emoji, ktoré
+  kreslí macOS; appka so sebou nenesie žiadne obrázky.
 - **Odobrať** – odoberie položku z obľúbených.
 - **Obnoviť predvolené…** – nechá len Domov, Plochu, Dokumenty a Stiahnuté; servery odoberie.
 

@@ -9,6 +9,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let editor = NSPopUpButton()
     private let appearance = NSPopUpButton()
     private let overwriteToggle = NSButton(checkboxWithTitle: L("Pred prepísaním súborov v cieli sa opýtať"), target: nil, action: nil)
+    private let confirmToggle = NSButton(checkboxWithTitle: L("Pred použitím uloženého hesla žiadať Touch ID alebo heslo k Macu"), target: nil, action: nil)
     private let queueToggle = NSButton(checkboxWithTitle: L("Prenosy spúšťať po jednom (fronta)"), target: nil, action: nil)
     private let appearances = ["system", "light", "dark"]
     private let themePopup = NSPopUpButton()
@@ -95,6 +96,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         overwriteToggle.state = Preferences.askBeforeOverwrite ? .on : .off
         overwriteToggle.toolTip = L("Pred kopírovaním a presunom appka zistí, ktoré súbory v cieli už sú a líšia sa, a spýta sa, čo s nimi. Pri veľkých priečinkoch na serveri to chvíľu trvá.")
 
+        confirmToggle.target = self
+        confirmToggle.action = #selector(confirmToggled)
+        confirmToggle.state = Preferences.confirmPasswordUse ? .on : .off
+        confirmToggle.toolTip = L("Heslo k serveru uložené v Kľúčenke appka použije až po potvrdení odtlačkom alebo heslom k Macu – pri každom novom spojení so serverom. Chráni pred tým, kto si sadne k odomknutému Macu.")
+
         queueToggle.target = self
         queueToggle.action = #selector(queueToggled)
         queueToggle.state = Preferences.queueTransfers ? .on : .off
@@ -107,7 +113,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         editorRow.orientation = .horizontal
         editorRow.spacing = 8
 
-        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, themeRow, customBox, editorRow, overwriteToggle, queueToggle])
+        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, themeRow, customBox, editorRow, overwriteToggle, queueToggle, confirmToggle])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 10
@@ -209,6 +215,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     @objc private func overwriteToggled() {
         Preferences.askBeforeOverwrite = overwriteToggle.state == .on
+    }
+
+    @objc private func confirmToggled() {
+        Preferences.confirmPasswordUse = confirmToggle.state == .on
     }
 
     @objc private func queueToggled() {

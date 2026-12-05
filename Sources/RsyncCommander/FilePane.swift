@@ -1266,6 +1266,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 icon.size = NSSize(width: 16, height: 16)
                 item.image = icon
             }
+            // Obľúbené môžu mať vlastnú ikonu a farebnú značku; disky v tom zozname nie sú.
+            item.image = FavoriteMark.image(for: target, base: item.image)
             item.toolTip = target
             return item
         }
@@ -1442,6 +1444,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         var names = Preferences.favoriteNames
         for path in paths { names[path] = nil }
         Preferences.favoriteNames = names
+        paths.forEach { Preferences.setFavoriteMark(nil, from: $0) }
         flashFooter(L("Odobrané z obľúbených: \(removedTitles.joined(separator: ", "))"))
     }
 

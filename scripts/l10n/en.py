@@ -556,4 +556,13 @@ EN = {
 "neplatný názov servera alebo používateľa": "invalid server or user name",
 "Neplatná adresa servera": "Invalid server address",
 "„%@“ nie je platná adresa. Server zadajte ako user@server:/cesta – názov smie obsahovať písmená, číslice, bodky a pomlčky a nesmie pomlčkou začínať.": "“%@” is not a valid address. Enter the server as user@server:/path – the name may contain letters, digits, dots and hyphens and must not start with a hyphen.",
+"použiť uložené heslo pre %@": "use the saved password for %@",
+"Pred použitím uloženého hesla žiadať Touch ID alebo heslo k Macu": "Require Touch ID or the Mac password before using a saved password",
+"Heslo k serveru uložené v Kľúčenke appka použije až po potvrdení odtlačkom alebo heslom k Macu – pri každom novom spojení so serverom. Chráni pred tým, kto si sadne k odomknutému Macu.": "A server password saved in the Keychain is used only after you confirm with your fingerprint or Mac password – on every new connection to the server. Protects against someone sitting down at your unlocked Mac.",
+"Bez farby": "No Color",
+"Červená": "Red", "Oranžová": "Orange", "Žltá": "Yellow", "Zelená": "Green", "Modrá": "Blue", "Fialová": "Purple", "Sivá": "Gray",
+"pôvodná": "default",
+"Vyberte zo zoznamu alebo napíšte vlastný znak (⌃⌘medzerník otvorí všetky emoji). Prázdne pole = pôvodná ikona.": "Pick from the list or type your own character (⌃⌘Space opens all emoji). Empty = the default icon.",
+"Farba:": "Color:",
+"Ikona:": "Icon:",
 }

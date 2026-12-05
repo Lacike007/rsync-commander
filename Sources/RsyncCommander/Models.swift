@@ -196,6 +196,40 @@ enum Preferences {
         return parent.isEmpty || parent == "/" ? name : "\(name)  —  \(parent)"
     }
 
+    /// Pred použitím uloženého hesla k serveru žiadať Touch ID alebo heslo k Macu.
+    static var confirmPasswordUse: Bool {
+        get { UserDefaults.standard.bool(forKey: "confirmPasswordUse") }
+        set { UserDefaults.standard.set(newValue, forKey: "confirmPasswordUse") }
+    }
+
+    /// Farebná značka obľúbenej položky: cesta → 1…7 (poradie vo FavoriteMark.colors).
+    static var favoriteColors: [String: Int] {
+        get { UserDefaults.standard.dictionary(forKey: "favoriteColors") as? [String: Int] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "favoriteColors") }
+    }
+
+    /// Vlastná ikona obľúbenej položky (emoji): cesta → znak.
+    static var favoriteIcons: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: "favoriteIcons") as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "favoriteIcons") }
+    }
+
+    /// Nastaví značky položky; `from` je jej pôvodná cesta, ak sa pri úprave zmenila.
+    static func setFavoriteMark(_ path: String?, from old: String? = nil, color: Int = 0, icon: String = "") {
+        var colors = favoriteColors
+        var icons = favoriteIcons
+        if let old {
+            colors[old] = nil
+            icons[old] = nil
+        }
+        if let path {
+            colors[path] = color > 0 ? color : nil
+            icons[path] = icon.isEmpty ? nil : icon
+        }
+        favoriteColors = colors
+        favoriteIcons = icons
+    }
+
     /// Pred kopírovaním a presunom zistiť, čo by sa v cieli prepísalo, a opýtať sa.
     static var askBeforeOverwrite: Bool {
         get { UserDefaults.standard.object(forKey: "askBeforeOverwrite") as? Bool ?? true }
@@ -224,5 +258,64 @@ enum Preferences {
 
     static var recentDestinations: [String] {
         UserDefaults.standard.stringArray(forKey: recentsKey) ?? []
+    }
+}
+
+/// Farebná značka a ikona obľúbenej položky. Farby sú systémové farby macOS a ikony sú znaky
+/// emoji zo štandardu Unicode, ktoré kreslí písmo systému – appka so sebou nenesie žiadne obrázky.
+enum FavoriteMark {
+    static var colors: [(title: String, color: NSColor)] {
+        [(L("Červená"), .systemRed), (L("Oranžová"), .systemOrange), (L("Žltá"), .systemYellow),
+         (L("Zelená"), .systemGreen), (L("Modrá"), .systemBlue), (L("Fialová"), .systemPurple),
+         (L("Sivá"), .systemGray)]
+    }
+
+    /// Ponuka hotových ikon; do poľa sa dá napísať aj ľubovoľný iný znak (⌃⌘medzerník).
+    static let icons = ["⭐️", "❤️", "🏠", "💼", "📁", "📷", "🎬", "🎵", "📚", "🧪", "🛠", "🌐", "☁️", "🔒",
+                        "💾", "🖥", "📦", "🚀", "🧾", "🎮"]
+
+    static func color(_ index: Int) -> NSColor? {
+        colors.indices.contains(index - 1) ? colors[index - 1].color : nil
+    }
+
+    /// Z toho, čo používateľ napísal, ostane jeden znak (emoji môže byť zložené z viacerých kódov).
+    static func icon(from text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines).first.map(String.init) ?? ""
+    }
+
+    /// Farebný krúžok do ponuky farieb.
+    static func dot(_ color: NSColor, diameter: CGFloat = 11) -> NSImage {
+        NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
+            color.setFill()
+            NSBezierPath(ovalIn: NSRect(x: rect.midX - diameter / 2, y: rect.midY - diameter / 2,
+                                        width: diameter, height: diameter)).fill()
+            return true
+        }
+    }
+
+    /// Ikona položky 16×16: vlastné emoji alebo `base`, s farebnou značkou v rohu.
+    static func image(for path: String, base: NSImage?) -> NSImage? {
+        let icon = Preferences.favoriteIcons[path] ?? ""
+        let tag = color(Preferences.favoriteColors[path] ?? 0)
+        guard !icon.isEmpty || tag != nil else { return base }
+        return NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
+            if !icon.isEmpty {
+                let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13)]
+                let size = (icon as NSString).size(withAttributes: attributes)
+                (icon as NSString).draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2),
+                                        withAttributes: attributes)
+            } else {
+                base?.draw(in: rect)
+            }
+            if let tag {
+                // Značka v pravom dolnom rohu s tenkým lemom, aby bola čitateľná na každej ikone.
+                let badge = NSRect(x: rect.maxX - 8, y: 0, width: 8, height: 8)
+                NSColor.windowBackgroundColor.setFill()
+                NSBezierPath(ovalIn: badge).fill()
+                tag.setFill()
+                NSBezierPath(ovalIn: badge.insetBy(dx: 1, dy: 1)).fill()
+            }
+            return true
+        }
     }
 }

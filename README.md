@@ -27,6 +27,19 @@ opens from the **?** button in the app window.
 - optionally without the menu bar icon – as a regular Dock app
 - English and Slovak interface, switchable at runtime
 
+## Requirements
+
+| What | Needed | Note |
+|---|---|---|
+| macOS | 13 or later, Apple Silicon or Intel | |
+| rsync on your Mac | **nothing to install** – the app runs with the `openrsync` built into macOS | limited: progress is only an estimate, and server paths with spaces or special characters are refused |
+| rsync 3.1 or newer | **recommended** (`brew install rsync`) | the app offers to install it on first launch, see [Installing rsync](#installing-rsync) |
+| Homebrew | only to install the newer rsync | the *Install* button sets it up too if it is missing |
+| For servers | SSH access to the server and `rsync` installed **on the server** | folder sizes, search and batch rename also use the server's standard `du`, `find`, `mv` and `stat` |
+| To build from source | Command Line Tools (`xcode-select --install`) | full Xcode is not required |
+
+Nothing else is needed – the app has no other dependencies and installs nothing by itself.
+
 ## Installation
 
 ### Prebuilt app
@@ -189,7 +202,11 @@ or cancel each job, change its speed limit, or open a Terminal window with the p
   connection the running app creates a one-time key that is valid for two minutes and
   yields the password once. Running the app's binary with `--askpass` from elsewhere gets
   nothing from the Keychain. (No app can fully protect against another program that already
-  runs under your account and watches your processes; this only closes the easy way.)
+  runs under your account; this closes the practical ways.)
+- **Only an ssh that the app itself started may ask for the password**: the app checks that
+  the asking process is its own descendant, so a key copied from another process is useless.
+  In Settings you can also require **Touch ID or your Mac password** before every use of a
+  saved password. The safest way to log in is still an SSH key instead of a password.
 - **The server's host key** is verified as with plain ssh; for an unknown server the app asks.
 - **A server name must be an ordinary name**: letters, digits, dots, hyphens, optionally
   `user@`. An address starting with a hyphen is refused everywhere (path field, Connect

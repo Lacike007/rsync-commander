@@ -108,6 +108,22 @@ if CommandLine.arguments.contains("--askpass-selftest") {
     setenv("RSC_SOCK", grant.socket, 1)
     setenv("RSC_TOKEN", String(repeating: "0", count: 64), 1)
     check(AskpassBroker.ask() == .none, "cudzí kľúč nič")
+    // Cudzí proces s odpozorovaným platným kľúčom (nie je potomkom tohto procesu) nedostane nič
+    // a kľúč tým nespotrebuje. Osirelý shell patrí launchd, nie nám.
+    let stolen = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-selftest-\(getpid()).txt").path
+    let outsider = Process()
+    outsider.executableURL = URL(fileURLWithPath: "/bin/sh")
+    outsider.arguments = ["-c", "(sleep 0.3; printf '%s\\n' \"$1\" | /usr/bin/nc -U \"$2\" > \"$3\") >/dev/null 2>&1 &",
+                          "sh", grant.token, grant.socket, stolen]
+    try? outsider.run()
+    outsider.waitUntilExit()
+    var answer = ""
+    for _ in 0..<40 where answer.isEmpty {
+        usleep(100_000)
+        answer = (try? String(contentsOfFile: stolen, encoding: .utf8)) ?? ""
+    }
+    try? FileManager.default.removeItem(atPath: stolen)
+    check(answer == "none\n", "cudzí proces s platným kľúčom nič (\(answer.trimmingCharacters(in: .newlines)))")
     // Celá cesta: samostatný proces --askpass s platným kľúčom vypíše uložené heslo.
     let child = Process()
     child.executableURL = URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.arguments[0])

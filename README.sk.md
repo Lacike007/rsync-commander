@@ -27,6 +27,19 @@ návod otvára tlačidlo **?** v okne appky.
 - servery cez SSH: prehliadanie priamo v paneli, nahrávanie aj sťahovanie, kľúčové súbory, heslá v Kľúčenke macOS, import miest z FileZilly; sieťové disky SMB/AFP/NFS
 - voliteľne bez ikony v menu lište – ako bežná appka v Docku
 
+## Čo je potrebné
+
+| Čo | Potrebné | Poznámka |
+|---|---|---|
+| macOS | 13 alebo novší, Apple Silicon alebo Intel | |
+| rsync na Macu | **netreba nič inštalovať** – appka funguje s `openrsync` vstavaným v macOS | obmedzene: priebeh je len odhad a cesty na serveri s medzerami či špeciálnymi znakmi odmietne |
+| rsync 3.1 alebo novší | **odporúčaný** (`brew install rsync`) | appka jeho inštaláciu ponúkne pri prvom spustení, pozri [Inštalácia rsyncu](#inštalácia-rsyncu) |
+| Homebrew | len na inštaláciu novšieho rsyncu | tlačidlo *Nainštalovať* ho doinštaluje, ak chýba |
+| Pre servery | prístup na server cez SSH a `rsync` nainštalovaný **na serveri** | veľkosť priečinkov, hľadanie a hromadné premenovanie používajú aj bežné `du`, `find`, `mv` a `stat` na serveri |
+| Na zostavenie zo zdrojákov | Command Line Tools (`xcode-select --install`) | plný Xcode netreba |
+
+Nič ďalšie netreba – appka nemá iné závislosti a sama nič neinštaluje.
+
 ## Inštalácia
 
 ### Hotová appka
@@ -183,8 +196,12 @@ pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminá
 - **Uložené heslo dostane len ssh, ktoré appka sama spustila.** Bežiaca appka pre každé
   spojenie vyrobí jednorazový kľúč, ktorý platí dve minúty a heslo vydá raz. Kto spustí
   program appky s `--askpass` odinakiaľ, z Kľúčenky nedostane nič. (Pred iným programom,
-  ktorý už beží pod vaším účtom a sleduje vaše procesy, sa žiadna appka úplne neochráni;
-  toto zatvára len tú ľahkú cestu.)
+  ktorý už beží pod vaším účtom, sa žiadna appka úplne neochráni; toto zatvára prakticky
+  použiteľné cesty.)
+- **O heslo sa smie pýtať len ssh, ktoré appka sama spustila**: appka overí, že pýtajúci sa
+  proces je jej vlastný potomok, takže kľúč odpozorovaný z iného procesu je nanič.
+  V Nastaveniach sa dá navyše zapnúť **Touch ID alebo heslo k Macu** pred každým použitím
+  uloženého hesla. Najbezpečnejšie prihlásenie je aj tak kľúč SSH namiesto hesla.
 - **Kľúč servera** sa overuje ako pri bežnom ssh; pri neznámom serveri sa appka opýta.
 - **Názov servera musí byť bežný názov**: písmená, číslice, bodky, pomlčky, prípadne
   `user@`. Adresu začínajúcu pomlčkou appka odmietne všade (pole s cestou, okno Pripojiť,

@@ -28,6 +28,8 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         var port = ""
         var key = ""
         var folder = ""
+        var color = 0
+        var icon = ""
     }
 
     override init() {
@@ -198,6 +200,8 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
     private func draft(for path: String) -> Draft {
         var draft = Draft()
         draft.name = Preferences.favoriteNames[path] ?? ""
+        draft.color = Preferences.favoriteColors[path] ?? 0
+        draft.icon = Preferences.favoriteIcons[path] ?? ""
         if let remote = RemoteLocation(path) {
             let parts = remote.host.split(separator: "@", maxSplits: 1).map(String.init)
             draft.server = parts.last ?? remote.host
@@ -269,7 +273,26 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         } else {
             gridRows.append([label(L("Adresa:")), folder])
         }
+        // Značka ako vo Finderi: farba a voliteľne vlastná ikona (emoji).
+        let color = NSPopUpButton()
+        color.addItem(withTitle: L("Bez farby"))
+        for mark in FavoriteMark.colors {
+            color.addItem(withTitle: mark.title)
+            color.lastItem?.image = FavoriteMark.dot(mark.color)
+        }
+        color.selectItem(at: FavoriteMark.colors.indices.contains(values.color - 1) ? values.color : 0)
+        let icon = NSComboBox()
+        icon.addItems(withObjectValues: FavoriteMark.icons)
+        icon.numberOfVisibleItems = 10
+        icon.stringValue = values.icon
+        icon.placeholderString = L("pôvodná")
+        icon.toolTip = L("Vyberte zo zoznamu alebo napíšte vlastný znak (⌃⌘medzerník otvorí všetky emoji). Prázdne pole = pôvodná ikona.")
+        icon.widthAnchor.constraint(equalToConstant: 90).isActive = true
+        gridRows += [[label(L("Farba:")), color], [label(L("Ikona:")), icon]]
+
         let grid = NSGridView(views: gridRows)
+        grid.cell(for: color)?.xPlacement = .leading
+        grid.cell(for: icon)?.xPlacement = .leading
         grid.rowSpacing = 8
         grid.columnSpacing = 8
         grid.column(at: 0).xPlacement = .trailing
@@ -290,7 +313,8 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
             guard response == .alertFirstButtonReturn else { return }
             func trimmed(_ field: NSTextField) -> String { field.stringValue.trimmingCharacters(in: .whitespaces) }
             let entered = Draft(name: trimmed(name), server: trimmed(server), user: trimmed(user),
-                                port: trimmed(port), key: trimmed(key), folder: trimmed(folder))
+                                port: trimmed(port), key: trimmed(key), folder: trimmed(folder),
+                                color: color.indexOfSelectedItem, icon: FavoriteMark.icon(from: icon.stringValue))
             // Okno s chybou sa môže ukázať až po zatvorení formulára.
             DispatchQueue.main.async { self.apply(entered, to: path) }
         }
@@ -395,6 +419,7 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         names[path] = nil
         names[location] = entered.name.isEmpty ? nil : entered.name
         Preferences.favoriteNames = names
+        Preferences.setFavoriteMark(location, from: path, color: entered.color, icon: entered.icon)
         reload(select: location)
     }
 
@@ -430,6 +455,7 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         var names = Preferences.favoriteNames
         names[path] = nil
         Preferences.favoriteNames = names
+        Preferences.setFavoriteMark(nil, from: path)
         reload(select: nil)
     }
 
@@ -479,11 +505,10 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         case .item(let path):
             let cell = NSTableCellView()
             let image = NSImageView()
-            if RsyncCommand.isRemote(path) {
-                image.image = NSImage(systemSymbolName: "network", accessibilityDescription: nil)
-            } else {
-                image.image = NSWorkspace.shared.icon(forFile: path)
-            }
+            let base = RsyncCommand.isRemote(path)
+                ? NSImage(systemSymbolName: "network", accessibilityDescription: nil)
+                : NSWorkspace.shared.icon(forFile: path)
+            image.image = FavoriteMark.image(for: path, base: base)
             let text = NSTextField(labelWithString: Preferences.favoriteTitle(path))
             text.lineBreakMode = .byTruncatingMiddle
             text.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
