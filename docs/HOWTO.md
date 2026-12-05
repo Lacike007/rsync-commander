@@ -426,9 +426,13 @@ selected. On a server the search runs `find`.
 1. Select the items and choose **Tools → Batch Rename…** (`⇧⌘R`).
 2. The easiest way is to pick a ready-made recipe from the **Examples** menu – each one
    shows what becomes what (numbering, text before or after the name, replacing part of
-   the name, underscores to spaces, TV series: only `S01E03`, your own name + `S01E03`,
-   padding the episode number with a zero). Choosing one fills in the fields and the table
-   shows the result on your files right away; then just overwrite the sample text.
+   the name, underscores to spaces, only the number from the name, padding a single-digit
+   number with a zero). Choosing one fills in the fields and the table shows the result on
+   your files right away; then just overwrite the sample text. The last item, **Your Own
+   Examples…**, opens `~/Library/Application Support/RsyncCommander/rename-presets.json`,
+   where you can add recipes of your own (`title`, `example`, `mask`, `find`, `replace`,
+   `regex`, `digits`, `letterCase`; only `title` is required). They appear in the menu the
+   next time the window opens.
 3. You can also set the rules by hand; the table always shows the original and the new name:
    - **Name mask** – `[N]` is the original name without extension, `[C]` a counter.
      E.g. `Holiday [C]` gives *Holiday 01.jpg, Holiday 02.jpg…*

@@ -420,9 +420,12 @@ v paneli a súbor označí. Na serveri sa na hľadanie spustí príkaz `find`.
 1. Označte položky a zvoľte **Nástroje → Hromadne premenovať…** (`⇧⌘R`).
 2. Najjednoduchšie je vybrať hotový postup z ponuky **Príklady** – pri každom je ukážka,
    čo z čoho vznikne (očíslovanie, text pred alebo za názov, nahradenie časti názvu,
-   podčiarkovníky na medzery, seriály: len `S01E03`, vlastný názov + `S01E03`, doplnenie
-   nuly v čísle epizódy). Výber vyplní polia a tabuľka hneď ukáže výsledok na vašich súboroch;
-   vzorový text potom len prepíšete vlastným.
+   podčiarkovníky na medzery, len číslo z názvu, doplnenie nuly pred jednociferné číslo).
+   Výber vyplní polia a tabuľka hneď ukáže výsledok na vašich súboroch; vzorový text potom
+   len prepíšete vlastným. Posledná položka **Vlastné príklady…** otvorí súbor
+   `~/Library/Application Support/RsyncCommander/rename-presets.json`, do ktorého si môžete
+   dopísať vlastné postupy (`title`, `example`, `mask`, `find`, `replace`, `regex`,
+   `digits`, `letterCase`; povinný je len `title`). V ponuke sa objavia pri ďalšom otvorení okna.
 3. Pravidlá môžete nastaviť aj ručne; tabuľka stále ukazuje pôvodný a nový názov:
    - **Maska názvu** – `[N]` je pôvodný názov bez prípony, `[C]` počítadlo.
      Napr. `Dovolenka [C]` urobí *Dovolenka 01.jpg, Dovolenka 02.jpg…*

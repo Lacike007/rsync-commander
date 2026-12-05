@@ -197,11 +197,11 @@ if CommandLine.arguments.contains("--tools-selftest") {
           ["001.jpg", "002.jpg", "poznámky.txt", ".zshrc", "priečinok"], "nahradenie a malé písmená")
     check(RenameRule.apply(names, mask: "[N]", find: "(\\d+)", replace: "n$1", regex: true, counterStart: 1, digits: 1, letterCase: 0),
           ["IMG_n001.JPG", "IMG_n002.JPG", "poznámky.txt", ".zshrc", "priečinok"], "regulárny výraz")
-    let series = ["Serial.Nazov.S01E01.1080p.WEB.x264.mkv", "serial.s01e10.720p.mkv", "S01E3.mkv"]
-    check(RenameRule.apply(series, mask: "[N]", find: "^.*([Ss]\\d+[Ee]\\d+).*$", replace: "Moj $1", regex: true, counterStart: 1, digits: 2, letterCase: 0),
-          ["Moj S01E01.mkv", "Moj s01e10.mkv", "Moj S01E3.mkv"], "seriál: názov a epizóda")
-    check(RenameRule.apply(series, mask: "[N]", find: "([Ee])(\\d)(?!\\d)", replace: "$10$2", regex: true, counterStart: 1, digits: 2, letterCase: 0),
-          ["Serial.Nazov.S01E01.1080p.WEB.x264.mkv", "serial.s01e10.720p.mkv", "S01E03.mkv"], "seriál: doplniť nulu")
+    let numbered = ["scan_0042_final.pdf", "Report.v3.2024.txt", "kapitola 3.txt"]
+    check(RenameRule.apply(numbered, mask: "[N]", find: "^.*?(\\d+).*$", replace: "$1", regex: true, counterStart: 1, digits: 2, letterCase: 0),
+          ["0042.pdf", "3.txt", "3.txt"], "len číslo z názvu")
+    check(RenameRule.apply(numbered, mask: "[N]", find: "(?<!\\d)(\\d)(?!\\d)", replace: "0$1", regex: true, counterStart: 1, digits: 2, letterCase: 0),
+          ["scan_0042_final.pdf", "Report.v03.2024.txt", "kapitola 03.txt"], "doplniť nulu")
     let star = SearchController.matcher("*.jpg")
     let part = SearchController.matcher("poznam")
     check([star("IMG_001.JPG"), star("a.txt"), part("Poznámky.txt"), part("x")].map { "\($0)" },

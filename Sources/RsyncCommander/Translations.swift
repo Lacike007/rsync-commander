@@ -931,20 +931,6 @@ enum Translations {
             "Underscores and dots to spaces",
         "Moj.novy_subor.txt → Moj novy subor.txt":
             "My.new_file.txt → My new file.txt",
-        "Seriál: nechať len číslo epizódy":
-            "TV series: keep only the episode number",
-        "Serial.S01E03.1080p.WEB.mkv → S01E03.mkv":
-            "Series.S01E03.1080p.WEB.mkv → S01E03.mkv",
-        "Seriál: vlastný názov a číslo epizódy":
-            "TV series: your own name and the episode number",
-        "Serial.S01E03.1080p.WEB.mkv → Názov S01E03.mkv":
-            "Series.S01E03.1080p.WEB.mkv → Name S01E03.mkv",
-        "Názov $1":
-            "Name $1",
-        "Seriál: doplniť nulu v čísle epizódy":
-            "TV series: pad the episode number with a zero",
-        "S01E3.mkv → S01E03.mkv":
-            "S01E3.mkv → S01E03.mkv",
         "Všetko malými písmenami":
             "Everything in lowercase",
         "FOTKA.JPG → fotka.jpg":
@@ -1081,5 +1067,19 @@ enum Translations {
             "Color:",
         "Ikona:":
             "Icon:",
+        "Nechať z názvu len číslo":
+            "Keep only the number from the name",
+        "scan_0042_final.pdf → 0042.pdf":
+            "scan_0042_final.pdf → 0042.pdf",
+        "Doplniť nulu pred jednociferné číslo":
+            "Pad a single-digit number with a zero",
+        "kapitola 3.txt → kapitola 03.txt":
+            "chapter 3.txt → chapter 03.txt",
+        "Vlastné príklady… (otvorí súbor v editore)":
+            "Your Own Examples… (opens the file in an editor)",
+        "Príklady, ktoré si napíšete sami, sa pridajú do tejto ponuky. Zmeny sa prejavia pri ďalšom otvorení tohto okna.":
+            "Examples you write yourself are added to this menu. Changes show up the next time this window opens.",
+        "Môj príklad: dátum na začiatok":
+            "My example: date first",
     ]
 }

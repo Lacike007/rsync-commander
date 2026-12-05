@@ -114,6 +114,10 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
             ]))
             presets.lastItem?.attributedTitle = text
         }
+        presets.menu?.addItem(.separator())
+        presets.addItem(withTitle: L("Vlastné príklady… (otvorí súbor v editore)"))
+        presets.lastItem?.tag = -2
+        presets.lastItem?.toolTip = L("Príklady, ktoré si napíšete sami, sa pridajú do tejto ponuky. Zmeny sa prejavia pri ďalšom otvorení tohto okna.")
         presets.target = self
         presets.action = #selector(presetChosen)
 
@@ -198,10 +202,10 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
         window.beginSheet(panel, completionHandler: nil)
     }
 
-    private struct Preset {
-        let title: String
+    private struct Preset: Decodable {
+        var title: String
         /// Ukážka v bubline: čo z čoho vznikne.
-        let example: String
+        var example: String
         var mask = "[N]"
         var find = ""
         var replace = ""
@@ -210,6 +214,34 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
         var letterCase = 0
         /// Pole, ktoré má používateľ prepísať: 0 žiadne, 1 maska, 2 hľadať, 3 nahradiť.
         var focus = 0
+
+        init(title: String, example: String, mask: String = "[N]", find: String = "", replace: String = "",
+             regex: Bool = false, digits: String = "2", letterCase: Int = 0, focus: Int = 0) {
+            self.title = title
+            self.example = example
+            self.mask = mask
+            self.find = find
+            self.replace = replace
+            self.regex = regex
+            self.digits = digits
+            self.letterCase = letterCase
+            self.focus = focus
+        }
+
+        private enum Keys: String, CodingKey { case title, example, mask, find, replace, regex, digits, letterCase }
+
+        /// V súbore s vlastnými príkladmi je povinný len názov.
+        init(from decoder: Decoder) throws {
+            let values = try decoder.container(keyedBy: Keys.self)
+            self.init(title: try values.decode(String.self, forKey: .title),
+                      example: try values.decodeIfPresent(String.self, forKey: .example) ?? "",
+                      mask: try values.decodeIfPresent(String.self, forKey: .mask) ?? "[N]",
+                      find: try values.decodeIfPresent(String.self, forKey: .find) ?? "",
+                      replace: try values.decodeIfPresent(String.self, forKey: .replace) ?? "",
+                      regex: try values.decodeIfPresent(Bool.self, forKey: .regex) ?? false,
+                      digits: try values.decodeIfPresent(String.self, forKey: .digits) ?? "2",
+                      letterCase: min(2, max(0, try values.decodeIfPresent(Int.self, forKey: .letterCase) ?? 0)))
+        }
     }
 
     private static var presetList: [Preset] {
@@ -229,25 +261,61 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
             Preset(title: L("Podčiarkovníky a bodky na medzery"),
                    example: L("Moj.novy_subor.txt → Moj novy subor.txt"),
                    find: "[._]+", replace: " ", regex: true),
-            Preset(title: L("Seriál: nechať len číslo epizódy"),
-                   example: L("Serial.S01E03.1080p.WEB.mkv → S01E03.mkv"),
-                   find: "^.*([Ss]\\d+[Ee]\\d+).*$", replace: "$1", regex: true),
-            Preset(title: L("Seriál: vlastný názov a číslo epizódy"),
-                   example: L("Serial.S01E03.1080p.WEB.mkv → Názov S01E03.mkv"),
-                   find: "^.*([Ss]\\d+[Ee]\\d+).*$", replace: L("Názov $1"), regex: true, focus: 3),
-            Preset(title: L("Seriál: doplniť nulu v čísle epizódy"),
-                   example: L("S01E3.mkv → S01E03.mkv"),
-                   find: "([Ee])(\\d)(?!\\d)", replace: "$10$2", regex: true),
+            Preset(title: L("Nechať z názvu len číslo"),
+                   example: L("scan_0042_final.pdf → 0042.pdf"),
+                   find: "^.*?(\\d+).*$", replace: "$1", regex: true),
+            Preset(title: L("Doplniť nulu pred jednociferné číslo"),
+                   example: L("kapitola 3.txt → kapitola 03.txt"),
+                   find: "(?<!\\d)(\\d)(?!\\d)", replace: "0$1", regex: true),
             Preset(title: L("Všetko malými písmenami"),
                    example: L("FOTKA.JPG → fotka.jpg"),
                    letterCase: 1),
+        ] + userPresets + [
             Preset(title: L("Vrátiť pôvodné nastavenie"),
                    example: L("Vyprázdni všetky polia")),
         ]
     }
 
+    /// Vlastné príklady používateľa: súbor JSON v priečinku appky, ktorý si každý píše sám.
+    static var userPresetsURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("RsyncCommander/rename-presets.json")
+    }
+
+    private static var userPresets: [Preset] {
+        guard let data = try? Data(contentsOf: userPresetsURL) else { return [] }
+        return (try? JSONDecoder().decode([Preset].self, from: data)) ?? []
+    }
+
+    /// Otvorí súbor s vlastnými príkladmi v editore; ak ešte nie je, založí ho so vzorom.
+    private func openUserPresets() {
+        let url = Self.userPresetsURL
+        if !FileManager.default.fileExists(atPath: url.path) {
+            let sample = """
+            [
+              {
+                "title": "\(L("Môj príklad: dátum na začiatok"))",
+                "example": "faktura_2026-03.pdf → 2026-03 faktura.pdf",
+                "find": "^(.*)_(\\\\d{4}-\\\\d{2})$",
+                "replace": "$2 $1",
+                "regex": true
+              }
+            ]
+
+            """
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? sample.write(to: url, atomically: true, encoding: .utf8)
+        }
+        Editors.open([url])
+    }
+
     @objc private func presetChosen() {
         let index = presets.selectedItem?.tag ?? -1
+        if index == -2 {
+            presets.selectItem(at: 0)
+            openUserPresets()
+            return
+        }
         guard presets.indexOfSelectedItem > 0, Self.presetList.indices.contains(index) else { return }
         let preset = Self.presetList[index]
         mask.stringValue = preset.mask
