@@ -285,16 +285,38 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     /// Aktívny panel (zdroj) spoznať podľa tučnej cesty; rámik ostáva pri oboch rovnaký a nenápadný.
     func setActive(_ active: Bool) {
+        isActivePane = active
         scroll.layer?.borderWidth = 1
         scroll.layer?.borderColor = borderColor.cgColor
+        if let theme, theme.isClassic {
+            // Ako v Norton Commanderi: cesta aktívneho panela je vo farbe kurzora.
+            pathField.font = theme.font(bold: active)
+            pathField.textColor = active ? theme.selectionTextColor : theme.textColor
+            pathField.backgroundColor = active ? theme.selectionColor : theme.backgroundColor
+            return
+        }
         let size = NSFont.systemFontSize
         pathField.font = active ? NSFont.boldSystemFont(ofSize: size) : NSFont.systemFont(ofSize: size)
         pathField.textColor = active ? .labelColor : .secondaryLabelColor
+        pathField.backgroundColor = .textBackgroundColor
+    }
+
+    private var isActivePane = false
+    /// Vnútorná čiara dvojitého rámika v klasickej téme.
+    private let innerFrame = CALayer()
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        innerFrame.frame = scroll.bounds.insetBy(dx: 2, dy: 2)
+        CATransaction.commit()
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
         scroll.layer?.borderColor = borderColor.cgColor
+        innerFrame.borderColor = borderColor.cgColor
     }
 
     // MARK: - Téma
@@ -311,14 +333,42 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             table.usesAlternatingRowBackgroundColors = false
             scroll.drawsBackground = true
             scroll.backgroundColor = theme.backgroundColor
+            table.gridStyleMask = theme.isClassic ? .solidVerticalGridLineMask : []
+            table.gridColor = theme.textColor
         } else {
             appearance = nil
             table.backgroundColor = .controlBackgroundColor
             table.usesAlternatingRowBackgroundColors = true
             scroll.backgroundColor = .controlBackgroundColor
+            table.gridStyleMask = []
         }
+        // Hlavičky stĺpcov vo farbách témy; bez témy bežné systémové.
+        for column in table.tableColumns {
+            let title = column.title
+            if let theme {
+                let cell = ThemedHeaderCell(textCell: title)
+                cell.theme = theme
+                cell.sortKey = column.sortDescriptorPrototype?.key
+                column.headerCell = cell
+            } else if column.headerCell is ThemedHeaderCell {
+                column.headerCell = NSTableHeaderCell(textCell: title)
+            }
+        }
+        table.headerView?.needsDisplay = true
+        // Dvojitý rámik s ostrými rohmi patrí len ku klasickej téme.
+        let classic = theme?.isClassic == true
+        if innerFrame.superlayer == nil, let layer = scroll.layer {
+            innerFrame.borderWidth = 1
+            innerFrame.zPosition = 100
+            layer.addSublayer(innerFrame)
+        }
+        innerFrame.isHidden = !classic
+        innerFrame.borderColor = borderColor.cgColor
+        scroll.layer?.cornerRadius = classic ? 0 : 5
+        needsLayout = true
         footer.textColor = footerColor
-        scroll.layer?.borderColor = borderColor.cgColor
+        footer.font = classic ? theme?.font() : NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        setActive(isActivePane)
         table.reloadData()
     }
 
@@ -1001,8 +1051,16 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 cell.imageView?.image = NSWorkspace.shared.icon(forFile: entry.path)
             }
         case "size":
-            cell.textField?.stringValue = entry.isParent ? "" : sizing.contains(entry.path) ? "…"
-                : (shownSize(entry).map { Self.sizeFormatter.string(fromByteCount: $0) } ?? "—")
+            let classic = theme?.isClassic == true
+            if entry.isParent {
+                cell.textField?.stringValue = classic ? "▶UP--DIR◀" : ""
+            } else if sizing.contains(entry.path) {
+                cell.textField?.stringValue = "…"
+            } else if let size = shownSize(entry) {
+                cell.textField?.stringValue = Self.sizeFormatter.string(fromByteCount: size)
+            } else {
+                cell.textField?.stringValue = classic && entry.isDirectory ? "▶SUB-DIR◀" : "—"
+            }
         default:
             cell.textField?.stringValue = entry.modified.map { Self.dateFormatter.string(from: $0) } ?? ""
         }
@@ -1052,6 +1110,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }
 
     func tableView(_ tableView: NSTableView, sortDescriptorsDidChange oldDescriptors: [NSSortDescriptor]) {
+        tableView.headerView?.needsDisplay = true
         let keep = Set(table.selectedRowIndexes.compactMap { $0 < entries.count ? entries[$0].name : nil })
         sortEntries()
         table.reloadData()

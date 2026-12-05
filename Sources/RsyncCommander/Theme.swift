@@ -9,7 +9,13 @@ struct PaneTheme: Codable, Equatable {
     var selection: String
     var selectionText: String
     var monospaced = true
+    /// Farba hlavičiek stĺpcov; bez nej farba priečinkov.
+    var header: String?
+    /// Vzhľad správcov z DOS-u: dvojitý rámik, zvislé čiary medzi stĺpcami, ▶SUB-DIR◀ pri priečinkoch.
+    var classic: Bool?
 
+    var isClassic: Bool { classic == true }
+    var headerColor: NSColor { header.map { NSColor(hex: $0) } ?? folderColor }
     var backgroundColor: NSColor { NSColor(hex: background) }
     var textColor: NSColor { NSColor(hex: text) }
     var folderColor: NSColor { NSColor(hex: folder) }
@@ -35,12 +41,9 @@ enum Themes {
 
     /// Farby klasických správcov súborov z čias DOS-u (16-farebná paleta).
     static let presets: [(id: String, title: String, theme: PaneTheme)] = [
-        ("norton", L("Norton Commander"),
+        ("norton", L("Norton / Volkov Commander"),
          PaneTheme(background: "0000AA", text: "55FFFF", folder: "FFFFFF", secondary: "55FFFF",
-                   selection: "00AAAA", selectionText: "000000")),
-        ("volkov", L("Volkov Commander"),
-         PaneTheme(background: "0000AA", text: "AAAAAA", folder: "FFFFFF", secondary: "00AAAA",
-                   selection: "00AAAA", selectionText: "FFFFFF")),
+                   selection: "00AAAA", selectionText: "000000", header: "FFFF55", classic: true)),
         ("mono", L("Zelený terminál"),
          PaneTheme(background: "000000", text: "33FF66", folder: "AAFFBB", secondary: "22AA44",
                    selection: "33FF66", selectionText: "000000")),
@@ -54,7 +57,11 @@ enum Themes {
 
     /// "system", id predvoľby, alebo "custom".
     static var currentID: String {
-        get { UserDefaults.standard.string(forKey: "themeID") ?? "system" }
+        get {
+            let id = UserDefaults.standard.string(forKey: "themeID") ?? "system"
+            // Norton a Volkov boli do verzie 2.3 dve témy; teraz je jedna.
+            return id == "volkov" ? "norton" : id
+        }
         set {
             UserDefaults.standard.set(newValue, forKey: "themeID")
             NotificationCenter.default.post(name: changed, object: nil)
@@ -113,5 +120,45 @@ final class ThemedRowView: NSTableRowView {
     /// S témou si farbu textu v označenom riadku určuje panel sám.
     override var interiorBackgroundStyle: NSView.BackgroundStyle {
         theme == nil ? super.interiorBackgroundStyle : .normal
+    }
+}
+
+/// Hlavička stĺpca vo farbách témy: text v strede, šípka pri stĺpci, podľa ktorého sa triedi.
+final class ThemedHeaderCell: NSTableHeaderCell {
+    var theme: PaneTheme?
+    var sortKey: String?
+
+    override func draw(withFrame cellFrame: NSRect, in controlView: NSView) {
+        guard let theme else {
+            super.draw(withFrame: cellFrame, in: controlView)
+            return
+        }
+        theme.backgroundColor.setFill()
+        cellFrame.fill()
+        var title = stringValue
+        if let sort = (controlView as? NSTableHeaderView)?.tableView?.sortDescriptors.first, sort.key == sortKey {
+            title += sort.ascending ? " ↑" : " ↓"
+        }
+        let attributes: [NSAttributedString.Key: Any] = [.font: theme.font(bold: true),
+                                                         .foregroundColor: theme.headerColor]
+        let size = (title as NSString).size(withAttributes: attributes)
+        let x = max(cellFrame.minX + 2, cellFrame.midX - size.width / 2)
+        NSGraphicsContext.saveGraphicsState()
+        cellFrame.clip()
+        (title as NSString).draw(at: NSPoint(x: x, y: cellFrame.midY - size.height / 2), withAttributes: attributes)
+        if theme.isClassic {
+            // Zvislé čiary medzi stĺpcami pokračujú aj cez hlavičku.
+            theme.textColor.setFill()
+            NSRect(x: cellFrame.maxX - 1, y: cellFrame.minY, width: 1, height: cellFrame.height).fill()
+        }
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    override func highlight(_ flag: Bool, withFrame cellFrame: NSRect, in controlView: NSView) {
+        guard theme != nil else {
+            super.highlight(flag, withFrame: cellFrame, in: controlView)
+            return
+        }
+        draw(withFrame: cellFrame, in: controlView)
     }
 }

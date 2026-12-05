@@ -21,7 +21,7 @@ návod otvára tlačidlo **?** v okne appky.
 - uložené úlohy (napr. pravidelná záloha na jeden klik), voliteľná fronta prenosov
 - schránka ako vo Finderi (`⌘C`, `⌘V`, `⌥⌘V`), ťahanie myšou medzi panelmi aj z/do Findera
 - karty v paneloch, história späť/vpred, rýchly filter, veľkosť priečinkov, hľadanie súborov, hromadné premenovanie, Terminál alebo SSH v otvorenom priečinku
-- svetlý a tmavý vzhľad, alebo podľa systému; témy v štýle Norton Commander a Volkov Commander a vlastné farby
+- svetlý a tmavý vzhľad, alebo podľa systému; téma Norton / Volkov Commander (modré panely, žlté hlavičky, dvojitý rámik) a vlastné farby
 - otváranie súborov v predvolených aplikáciách, náhľad medzerníkom (Quick Look), úprava v editore cez F4 – aj súborov na serveri
 - slovenčina a angličtina, prepínateľné za behu
 - servery cez SSH: prehliadanie priamo v paneli, nahrávanie aj sťahovanie, kľúčové súbory, heslá v Kľúčenke macOS, import miest z FileZilly; sieťové disky SMB/AFP/NFS

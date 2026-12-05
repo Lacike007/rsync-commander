@@ -21,7 +21,7 @@ opens from the **?** button in the app window.
 - saved jobs (e.g. a regular backup in one click), an optional transfer queue
 - clipboard like in Finder (`⌘C`, `⌘V`, `⌥⌘V`), drag and drop between panes and from/to Finder
 - tabs in panes, back/forward history, quick filter, folder sizes, file search, batch rename, Terminal or SSH in the open folder
-- light and dark appearance, or follow the system; Norton Commander and Volkov Commander style themes and custom colors
+- light and dark appearance, or follow the system; a Norton / Volkov Commander theme (blue panels, yellow headers, double frame) and custom colors
 - open files in their default apps, preview with Space (Quick Look), edit in an editor with F4 – including files on a server
 - servers over SSH: browse right in a pane, upload and download, key files, passwords in the macOS Keychain, import of FileZilla sites; SMB/AFP/NFS network shares
 - optionally without the menu bar icon – as a regular Dock app

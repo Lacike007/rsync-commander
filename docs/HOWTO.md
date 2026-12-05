@@ -30,7 +30,7 @@ Step-by-step recipes for common tasks.
 - [Terminal in the open folder](#terminal-in-the-open-folder)
 - [Transfer queue](#transfer-queue)
 - [Light and dark appearance](#light-and-dark-appearance)
-- [Themes: Norton Commander, Volkov Commander and custom colors](#themes-norton-commander-volkov-commander-and-custom-colors)
+- [Themes: Norton / Volkov Commander and custom colors](#themes-norton--volkov-commander-and-custom-colors)
 - [Exclude some files](#exclude-some-files)
 - [Menu bar icon or Dock](#menu-bar-icon-or-dock)
 - [Change the language](#change-the-language)
@@ -454,20 +454,23 @@ Transfers window → **Start Now**.
 
 **Settings → Appearance**: *System Default*, *Light* or *Dark*.
 
-## Themes: Norton Commander, Volkov Commander and custom colors
+## Themes: Norton / Volkov Commander and custom colors
 
 **Settings → Window theme** recolors the window with the panes:
 
 - **Standard macOS Look** – the default.
-- **Norton Commander**, **Volkov Commander** – blue background, colors and a monospaced font
-  like the file managers of the DOS era.
+- **Norton / Volkov Commander** – the look of the DOS-era file managers: blue panels with a
+  double frame, yellow column headers, vertical lines between columns, a teal cursor,
+  `▶SUB-DIR◀` next to folders, the active pane's path in the cursor color and the buttons
+  below the panes drawn like the function-key bar. (Up to version 2.3 these were two themes.)
 - **Green Terminal**, **Amber Terminal**, **Paper** – more ready-made themes.
 - **Custom Colors** – unlocks six colors (background, files, folders, cursor, text in the
   cursor, size and date) and the monospaced font option. It starts from the theme that was
   selected before, so you only adjust what you do not like.
 
-The change applies immediately. A theme changes the pane colors, the window background and
-the title bar; buttons and fields stay native and only switch to their light or dark variant
+The change applies immediately. A theme changes the pane colors, the column headers, the
+window background and the title bar; buttons and fields stay native (except in the Norton /
+Volkov Commander theme) and only switch to their light or dark variant
 to match the background. Helper windows (compare, search, rename) keep the standard look.
 
 ## Exclude some files

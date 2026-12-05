@@ -199,10 +199,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 
     @objc private func customChanged() {
         guard wells.count == 6 else { return }
+        // Hlavičky a klasický vzhľad (rámik, čiary) sa dedia z témy, z ktorej vlastné farby vyšli.
+        let base = Themes.custom
         Themes.custom = PaneTheme(background: wells[0].color.hexString, text: wells[1].color.hexString,
                                   folder: wells[2].color.hexString, secondary: wells[5].color.hexString,
                                   selection: wells[3].color.hexString, selectionText: wells[4].color.hexString,
-                                  monospaced: monospaced.state == .on)
+                                  monospaced: monospaced.state == .on, header: base.header, classic: base.classic)
     }
 
     @objc private func overwriteToggled() {

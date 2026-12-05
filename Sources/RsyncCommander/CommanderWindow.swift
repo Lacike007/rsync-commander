@@ -24,6 +24,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private let hiddenToggle = NSButton(checkboxWithTitle: L("Skryté súbory"), target: nil, action: nil)
     private let statusLabel = NSTextField(labelWithString: "")
     private var highlighted: JobMode?
+    /// Tlačidlá s textom v lište pod panelmi – klasická téma ich kreslí ako lištu kláves z DOS-u.
+    private var barButtons: [NSButton] = []
     private let logPane = LogPane()
     private let logToggle = NSButton()
     private var logJobID: UUID?
@@ -126,6 +128,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let bar = NSStackView(views: [copy, move, mirror, verify, compareButton, gap, newDir, edit, rename, delete, spacer, hiddenToggle, same, swap, refresh, help])
         bar.orientation = .horizontal
         bar.spacing = 8
+        barButtons = [copy, move, mirror, verify, compareButton, newDir, edit, rename, delete, same]
 
         let options = NSHostingView(rootView: OptionsView(draft: draft))
         options.setContentHuggingPriority(.required, for: .vertical)
@@ -274,6 +277,31 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             window.backgroundColor = .windowBackgroundColor
             window.titlebarAppearsTransparent = false
         }
+        styleBar()
+    }
+
+    /// V klasickej téme vyzerajú tlačidlá ako spodná lišta Norton Commandera: čierny text na
+    /// tyrkysovom podklade bez rámika. Volá sa po každej zmene nadpisu, lebo ten farbu zahodí.
+    private func styleBar() {
+        let theme = Themes.current
+        for button in barButtons {
+            let title = button.title.trimmingCharacters(in: .whitespaces)
+            guard let theme, theme.isClassic else {
+                if !button.isBordered {
+                    button.isBordered = true
+                    button.layer?.backgroundColor = nil
+                    button.title = title
+                }
+                continue
+            }
+            let lit = buttons.contains { $0.key == highlighted && $0.value === button }
+            button.isBordered = false
+            button.wantsLayer = true
+            button.layer?.backgroundColor = (lit ? theme.headerColor : theme.selectionColor).cgColor
+            button.attributedTitle = NSAttributedString(string: " \(title) ", attributes: [
+                .font: theme.font(), .foregroundColor: theme.selectionTextColor,
+            ])
+        }
     }
 
     private func validPath(_ path: String?) -> String? {
@@ -313,6 +341,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         for (key, button) in buttons {
             button.bezelColor = key == mode ? .controlAccentColor : nil
         }
+        styleBar()
     }
 
     private func setActive(left isLeft: Bool) {
@@ -323,6 +352,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             let key = mode == .copy ? "  F5" : mode == .move ? "  F6" : ""
             button.title = isLeft ? "\(mode.title) →\(key)" : "← \(mode.title)\(key)"
         }
+        styleBar()
         syncDraft()
     }
 

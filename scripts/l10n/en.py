@@ -506,6 +506,7 @@ EN = {
 "Veľkosť a dátum:": "Size and date:",
 "Norton Commander": "Norton Commander",
 "Volkov Commander": "Volkov Commander",
+"Norton / Volkov Commander": "Norton / Volkov Commander",
 "Zelený terminál": "Green Terminal",
 "Jantárový terminál": "Amber Terminal",
 "Papier": "Paper",
