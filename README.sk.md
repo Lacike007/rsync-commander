@@ -33,6 +33,8 @@ návod otvára tlačidlo **?** v okne appky.
 
 1. Stiahnite `RsyncCommander.zip` z [posledného vydania](https://github.com/Lacike007/rsync-commander/releases/latest)
    a rozbaľte ho. Appka beží na Apple Silicon aj Inteli, macOS 13 alebo novší.
+   Od verzie 2.4 je pri každom vydaní v poznámkach kontrolný súčet SHA-256 zipu
+   (aj ako súbor `RsyncCommander.zip.sha256`); porovnajte ho s `shasum -a 256 RsyncCommander.zip`.
 2. Presuňte `Rsync Commander.app` do priečinka Aplikácie. Do verzie 2.2 sa appka volala
    `RsyncFinder.app`; pri prechode na novšiu ju zmažte. Nastavenia a obľúbené miesta sa
    pri prvom spustení prevezmú.
@@ -178,7 +180,19 @@ pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminá
 - **Heslá** k serverom sa ukladajú len do Kľúčenky macOS, a len ak to zaškrtnete. Uložené
   heslo appka použije iba na presnú výzvu, ktorú ssh skladá pre daný server; na inú otázku
   od servera sa vždy opýta vás. Heslá ku kľúčom appka neukladá.
+- **Uložené heslo dostane len ssh, ktoré appka sama spustila.** Bežiaca appka pre každé
+  spojenie vyrobí jednorazový kľúč, ktorý platí dve minúty a heslo vydá raz. Kto spustí
+  program appky s `--askpass` odinakiaľ, z Kľúčenky nedostane nič. (Pred iným programom,
+  ktorý už beží pod vaším účtom a sleduje vaše procesy, sa žiadna appka úplne neochráni;
+  toto zatvára len tú ľahkú cestu.)
 - **Kľúč servera** sa overuje ako pri bežnom ssh; pri neznámom serveri sa appka opýta.
+- **Názov servera musí byť bežný názov**: písmená, číslice, bodky, pomlčky, prípadne
+  `user@`. Adresu začínajúcu pomlčkou appka odmietne všade (pole s cestou, okno Pripojiť,
+  obľúbené, import z FileZilly, uložené úlohy), lebo ssh by ju pochopilo ako prepínač.
+- **Zdieľané SSH spojenia**, ktoré appka otvorila, sa pri jej ukončení zavrú. Dočasné
+  skripty a zoznamy vo vašom súkromnom dočasnom priečinku sa po použití mažú.
+- **Appka je zostavená s hardened runtime**, takže iný program do nej nevie načítať vlastnú
+  knižnicu a čítať jej položky v Kľúčenke.
 - **Cesty zo schránky a z ťahania myšou** appka prijme, len ak sú to riadne cesty k súborom
   alebo adresy `user@server:cesta`, a rsyncu ich odovzdáva za oddeľovačom `--`. Iná
   aplikácia tak nemôže cez schránku podstrčiť „cestu“, ktorú by rsync pochopil ako prepínač.

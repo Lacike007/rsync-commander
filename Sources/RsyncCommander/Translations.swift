@@ -615,8 +615,6 @@ enum Translations {
             "Other Application…",
         "Vyberte aplikáciu, v ktorej sa majú súbory upravovať":
             "Choose the application to edit files in",
-        "Názov so špeciálnymi znakmi":
-            "Name with special characters",
         "Vstavaný rsync v macOS nevie bezpečne pracovať s názvami na serveri, ktoré obsahujú medzery alebo špeciálne znaky. Nainštalujte novší rsync: ikona v menu lište → Nainštalovať novší rsync…":
             "The rsync built into macOS cannot safely handle names on a server that contain spaces or special characters. Install a newer rsync: menu bar icon → Install a Newer rsync…",
         "Upraviť…":
@@ -1049,5 +1047,11 @@ enum Translations {
             "All files from the selection are in the destination “%@” with the same size and modification time, so nothing is copied and there is nothing to overwrite.\n\nIf you want to be sure the contents match too, verify them with checksums.",
         "Overiť obsah":
             "Verify Contents",
+        "neplatný názov servera alebo používateľa":
+            "invalid server or user name",
+        "Neplatná adresa servera":
+            "Invalid server address",
+        "„%@“ nie je platná adresa. Server zadajte ako user@server:/cesta – názov smie obsahovať písmená, číslice, bodky a pomlčky a nesmie pomlčkou začínať.":
+            "“%@” is not a valid address. Enter the server as user@server:/path – the name may contain letters, digits, dots and hyphens and must not start with a hyphen.",
     ]
 }

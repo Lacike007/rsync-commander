@@ -555,8 +555,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             }
         }
 
-        if RsyncCommand.unsafeRemotePath(in: options.sources + [options.destination], tool: .current) != nil {
-            warn(L("Názov so špeciálnymi znakmi"), RsyncCommand.unsafeRemoteMessage)
+        if let problem = RsyncCommand.remoteProblem(in: options.sources + [options.destination]) {
+            warn(problem.title, problem.message)
             return
         }
 
@@ -599,8 +599,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 return
             }
         }
-        if RsyncCommand.unsafeRemotePath(in: sources + [destination], tool: .current) != nil {
-            warn(L("Názov so špeciálnymi znakmi"), RsyncCommand.unsafeRemoteMessage)
+        if let problem = RsyncCommand.remoteProblem(in: sources + [destination]) {
+            warn(problem.title, problem.message)
             return
         }
         var options = draft.options
@@ -668,7 +668,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         if let key = SSH.keyFile(for: remote.host) { arguments += ["-i", (key as NSString).expandingTildeInPath] }
         let shell = "exec \"$SHELL\" -l"
         arguments += ["--", remote.host, remote.path.isEmpty ? shell : "cd -- \(SSH.quote(remote.path)) && \(shell)"]
-        let script = "#!/bin/zsh\nclear\nexec " + arguments.map(RsyncCommand.shellQuote).joined(separator: " ") + "\n"
+        let script = "#!/bin/zsh\nrm -f -- \"$0\"\nclear\nexec " + arguments.map(RsyncCommand.shellQuote).joined(separator: " ") + "\n"
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-ssh-\(UUID().uuidString.prefix(8)).command")
         do {
             try script.write(to: url, atomically: true, encoding: .utf8)
@@ -748,8 +748,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             warn(L("Zdroj úlohy sa nenašiel"), missing)
             return
         }
-        if RsyncCommand.unsafeRemotePath(in: options.sources + [options.destination], tool: .current) != nil {
-            warn(L("Názov so špeciálnymi znakmi"), RsyncCommand.unsafeRemoteMessage)
+        if let problem = RsyncCommand.remoteProblem(in: options.sources + [options.destination]) {
+            warn(problem.title, problem.message)
             return
         }
         if options.mode == .mirror || options.mode == .move {
@@ -783,8 +783,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             warn(L("Oba panely ukazujú ten istý priečinok"), L("V druhom paneli otvorte priečinok, s ktorým chcete porovnávať."))
             return
         }
-        if RsyncCommand.unsafeRemotePath(in: [left.path, right.path], tool: .current) != nil {
-            warn(L("Názov so špeciálnymi znakmi"), RsyncCommand.unsafeRemoteMessage)
+        if let problem = RsyncCommand.remoteProblem(in: [left.path, right.path]) {
+            warn(problem.title, problem.message)
             return
         }
         var options = draft.options
@@ -1106,6 +1106,13 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 host = String(host[host.index(after: at)...])
             }
             guard !host.isEmpty else { return }
+            guard SSH.isValidHost(login.isEmpty ? host : "\(login)@\(host)"), !login.contains("@") else {
+                DispatchQueue.main.async {
+                    self.warn(L("Neplatný server alebo používateľ"),
+                              L("Zadajte názov alebo adresu servera, napr. server.example.com, a meno používateľa bez medzier."))
+                }
+                return
+            }
             let portNumber = Int(port.stringValue.trimmingCharacters(in: .whitespaces))
             let path = folder.stringValue.trimmingCharacters(in: .whitespaces)
 

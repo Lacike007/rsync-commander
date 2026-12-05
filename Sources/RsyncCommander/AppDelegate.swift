@@ -28,6 +28,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         applyMenuBarIcon()
 
         NSApp.servicesProvider = self
+        Self.sweepTemporaryFiles()
         NSUpdateDynamicServices()
 
         let center = UNUserNotificationCenter.current()
@@ -109,6 +110,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         jobs.removeAll { $0 === job }
         updateStatus()
         transfers?.reload()
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        // Zdieľané ssh spojenia by inak ostali otvorené ešte 10 minút.
+        SSH.closeConnections()
+    }
+
+    /// Zmaže zvyšky po minulých behoch v dočasnom priečinku: skripty pre Terminál, zoznamy pre rsync
+    /// a sokety procesov, ktoré už nebežia.
+    private static func sweepTemporaryFiles() {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory
+        let prefixes = ["rsc-", "rsynccommander-", "rsyncfinder-", "rsync-commander-install"]
+        DispatchQueue.global(qos: .utility).async {
+            for name in (try? fm.contentsOfDirectory(atPath: dir.path)) ?? []
+            where prefixes.contains(where: { name.hasPrefix($0) }) {
+                let url = dir.appendingPathComponent(name)
+                if name.hasPrefix("rsc-ask-"), name.hasSuffix(".sock") {
+                    // Soket živého procesu (aj tohto) nechávame.
+                    if let pid = Int32(name.dropFirst(8).dropLast(5)), kill(pid, 0) == 0 { continue }
+                } else if let date = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
+                          Date().timeIntervalSince(date) < 86_400 {
+                    continue
+                }
+                try? fm.removeItem(at: url)
+            }
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -570,6 +598,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let done = RsyncCommand.shellQuote(job.doneURL.path)
         let script = """
         #!/bin/zsh
+        rm -f -- "$0"
         clear
         printf '\\033]0;%s\\007' \(RsyncCommand.shellQuote(job.options.shortTitle))
         echo \(RsyncCommand.shellQuote(L("Náhľad priebehu – Ctrl-C alebo zatvorenie okna prenos NEPRERUŠÍ (úlohu zrušíte z ikony v menu lište).")))
@@ -586,7 +615,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             .appendingPathComponent("rsynccommander-\(job.id.uuidString.prefix(8)).command")
         do {
             try script.write(to: url, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
         } catch {
             NSWorkspace.shared.open(job.logURL)
             return

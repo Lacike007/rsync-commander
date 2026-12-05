@@ -21,8 +21,8 @@ DENY = {"Rsync Commander", "%@×%@", "rsync %@ – %@", "init(coder:) has not be
         "Jazyk / Language", "Slovenčina", "RsyncCommanderFavoritesChanged", "RsyncCommanderVolumeEjecting", "Jazyk / Language:", "SSH / SFTP",
         "rsc-%C", "ControlPath=~/.ssh/rsc-%C", "yyyy/MM/dd HH:mm:ss", "rsync %@", "mkdir -p -- %@", "rm -rf -- ",
         "[ -e %@ ] && exit 17; mv -- %@ %@", "Rsync Commander: %@", "#!/bin/sh\nexec %@ --askpass \"$1\"\n",
-        "protocol %@", "rsync %@", "%@/%@.app", "Editor (F4):", "Sublime Text", "Visual Studio Code", "%@'s password:", "@%@'s password:", "enter passphrase for key", "imported=%@ updated=%@ skipped=%@ passwords=%@ warnings=%@", "%@, %@", "; do stat -c '%s %Y' -- \"$f\" 2>/dev/null || stat -f '%z %m' -- \"$f\" 2>/dev/null || echo -; done", "cd -- %@ && %@", "for f in ", " -iname %@ 2>/dev/null | head -n %@", " -not -path '*/.*'", "#!/bin/zsh\nclear\nexec ", "cd -- %@ && %@", "exec \"$SHELL\" -l", "find %@ -mindepth 1", "mv -- %@ %@", "du -sk -- "}
-SKIP_FILES = {"Localization.swift", "Translations.swift", "RsyncCommand.swift", "main.swift", "Icons.swift", "Remote.swift"}
+        "protocol %@", "rsync %@", "%@/%@.app", "Editor (F4):", "Sublime Text", "Visual Studio Code", "%@'s password:", "@%@'s password:", "enter passphrase for key", "imported=%@ updated=%@ skipped=%@ passwords=%@ warnings=%@", "%@, %@", "; do stat -c '%s %Y' -- \"$f\" 2>/dev/null || stat -f '%z %m' -- \"$f\" 2>/dev/null || echo -; done", "cd -- %@ && %@", "for f in ", " -iname %@ 2>/dev/null | head -n %@", " -not -path '*/.*'", "#!/bin/zsh\nrm -f -- \"$0\"\nclear\nexec ", "cd -- %@ && %@", "exec \"$SHELL\" -l", "find %@ -mindepth 1", "mv -- %@ %@", "du -sk -- "}
+SKIP_FILES = {"Localization.swift", "Translations.swift", "RsyncCommand.swift", "AskpassBroker.swift", "main.swift", "Icons.swift", "Remote.swift"}
 
 def eligible(lit):
     if lit.startswith('"""'): return False
@@ -52,6 +52,8 @@ for f in sorted(glob.glob('Sources/RsyncCommander/*.swift')):
         if src[max(0, a-2):a] == 'L(':
             keys.setdefault(key_of(src[a:b]), name)
 # Texty obalené ručne v súboroch, ktoré skript preskakuje.
+keys.setdefault("Neplatná adresa servera", "RsyncCommand.swift")
+keys.setdefault("„%@“ nie je platná adresa. Server zadajte ako user@server:/cesta – názov smie obsahovať písmená, číslice, bodky a pomlčky a nesmie pomlčkou začínať.", "RsyncCommand.swift")
 keys.setdefault("Vstavaný rsync v macOS nevie bezpečne pracovať s názvami na serveri, ktoré obsahujú medzery alebo špeciálne znaky. Nainštalujte novší rsync: ikona v menu lište → Nainštalovať novší rsync…", "RsyncCommand.swift")
 
 from en import EN

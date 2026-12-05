@@ -53,6 +53,7 @@ enum RsyncInstaller {
         func q(_ text: String) -> String { RsyncCommand.shellQuote(text) }
         let script = """
         #!/bin/zsh
+        rm -f -- "$0"
         clear
         echo \(q(L("Rsync Commander – inštalácia rsyncu")))
         echo
@@ -86,7 +87,7 @@ enum RsyncInstaller {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsync-commander-install.command")
         do {
             try script.write(to: url, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: url.path)
         } catch {
             NSWorkspace.shared.open(guideURL)
             return

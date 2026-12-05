@@ -73,6 +73,66 @@ if CommandLine.arguments.contains("--path-selftest") {
         if !ok { failed += 1 }
         print(ok ? "ok  " : "FAIL", path, "remote=\(gotRemote) daemon=\(gotDaemon) refuse=\(gotRefuse) parsed=\(parsed)")
     }
+    // Server, ktorý by si ssh vyložilo ako prepínač, sa nesmie dať rozobrať ani použiť.
+    let hosts: [(String, Bool)] = [
+        ("-oProxyCommand=x:/tmp/", true), ("-x::module/dir", true), ("user@-host:/a", true),
+        ("ho st:/a", true), ("host;id:/a", true), ("@host:/a", true),
+        ("user@host.example.com:/a", false), ("host-1_x:", false), ("/local/-file:x", false),
+        ("rsync://host/module", false),
+    ]
+    for (path, bad) in hosts {
+        let gotBad = RsyncCommand.invalidRemoteHost(in: [path]) != nil
+        let ok = gotBad == bad && (!bad || RemoteLocation(path) == nil)
+            && (RsyncCommand.remoteProblem(in: [path], tool: modern) != nil) == bad
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", path, "badHost=\(gotBad)")
+    }
+    print(failed == 0 ? "all passed" : "\(failed) failed")
+    exit(failed == 0 ? 0 : 1)
+}
+
+// Kontrola vydávania uloženého hesla cez AskpassBroker: --askpass-selftest
+// Heslo dostane len ten, kto má jednorazový kľúč, a len raz.
+if CommandLine.arguments.contains("--askpass-selftest") {
+    let account = "selftest-\(UUID().uuidString.prefix(8))@example.invalid"
+    let secret = "s3cret \(UUID().uuidString.prefix(6)) ž"
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    check(Keychain.set(secret, for: account), "keychain set")
+    check(Keychain.exists(account), "keychain exists")
+    check(AskpassBroker.ask() == .none, "bez kľúča nič")
+    guard let grant = AskpassBroker.grant(host: account) else { print("FAIL soket"); exit(1) }
+    setenv("RSC_SOCK", grant.socket, 1)
+    setenv("RSC_TOKEN", String(repeating: "0", count: 64), 1)
+    check(AskpassBroker.ask() == .none, "cudzí kľúč nič")
+    // Celá cesta: samostatný proces --askpass s platným kľúčom vypíše uložené heslo.
+    let child = Process()
+    child.executableURL = URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.arguments[0])
+    child.arguments = ["--askpass", "\(account)'s password: "]
+    var env = ProcessInfo.processInfo.environment
+    env["RSC_HOST"] = account
+    env["RSC_SOCK"] = grant.socket
+    env["RSC_TOKEN"] = grant.token
+    child.environment = env
+    let pipe = Pipe()
+    child.standardOutput = pipe
+    try? child.run()
+    let printed = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    child.waitUntilExit()
+    check(printed == secret + "\n", "--askpass s kľúčom vydá heslo")
+    setenv("RSC_TOKEN", grant.token, 1)
+    check(AskpassBroker.ask() == .rejected, "druhá otázka = heslo neprijaté")
+    check(AskpassBroker.ask() == .rejected, "ani tretia heslo nevydá")
+    // Kľúč pre server bez uloženého hesla.
+    if let empty = AskpassBroker.grant(host: "nobody-\(UUID().uuidString.prefix(6))@example.invalid") {
+        setenv("RSC_TOKEN", empty.token, 1)
+        check(AskpassBroker.ask() == .none, "bez uloženého hesla nič")
+        check(AskpassBroker.ask() == .none, "a ani potom")
+    }
+    check(Keychain.delete(account), "keychain delete")
     print(failed == 0 ? "all passed" : "\(failed) failed")
     exit(failed == 0 ? 0 : 1)
 }

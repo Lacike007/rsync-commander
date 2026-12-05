@@ -24,7 +24,8 @@ cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
 [[ -f "$ROOT/Resources/AppIcon.icns" ]] || swift "$ROOT/scripts/make_icon.swift"
 cp "$ROOT/Resources/AppIcon.icns" "$APP/Contents/Resources/AppIcon.icns"
 cp -R "$ROOT"/Resources/*.lproj "$APP/Contents/Resources/"
-codesign --force --sign - "$APP"
+# Hardened runtime: do appky sa nedá vložiť cudzia knižnica (DYLD_INSERT_LIBRARIES), ktorá by čítala jej heslá.
+codesign --force --options runtime --sign - "$APP"
 echo "Zostavené: $APP"
 
 if [[ "${1:-}" == "package" ]]; then
@@ -32,6 +33,8 @@ if [[ "${1:-}" == "package" ]]; then
     rm -f "$ZIP"
     ditto -c -k --keepParent "$APP" "$ZIP"
     echo "Zabalené: $ZIP ($(lipo -archs "$APP/Contents/MacOS/RsyncCommander"))"
+    # Kontrolný súčet do poznámok k vydaniu, aby si stiahnutý zip dal každý overiť.
+    (cd "$ROOT/build" && shasum -a 256 RsyncCommander.zip | tee RsyncCommander.zip.sha256)
 fi
 
 if [[ "${1:-}" == "install" ]]; then

@@ -33,6 +33,8 @@ opens from the **?** button in the app window.
 
 1. Download `RsyncCommander.zip` from the [latest release](https://github.com/Lacike007/rsync-commander/releases/latest)
    and unzip it. The app runs on Apple Silicon and Intel, macOS 13 or later.
+   From version 2.4 on, each release lists the SHA-256 checksum of the zip in its notes
+   (and as `RsyncCommander.zip.sha256`); compare it with `shasum -a 256 RsyncCommander.zip`.
 2. Move `Rsync Commander.app` to your Applications folder. Up to version 2.2 the app was
    called `RsyncFinder.app`; delete that one when upgrading. Settings and favorites are
    taken over on first launch.
@@ -183,7 +185,19 @@ or cancel each job, change its speed limit, or open a Terminal window with the p
   box. A saved password is used only for the exact prompt ssh builds for that server; for
   any other question from the server the app always asks you. Key passphrases are never
   stored by the app.
+- **A saved password is handed out only to an ssh the app started itself.** For every
+  connection the running app creates a one-time key that is valid for two minutes and
+  yields the password once. Running the app's binary with `--askpass` from elsewhere gets
+  nothing from the Keychain. (No app can fully protect against another program that already
+  runs under your account and watches your processes; this only closes the easy way.)
 - **The server's host key** is verified as with plain ssh; for an unknown server the app asks.
+- **A server name must be an ordinary name**: letters, digits, dots, hyphens, optionally
+  `user@`. An address starting with a hyphen is refused everywhere (path field, Connect
+  window, favorites, FileZilla import, saved jobs), because ssh would read it as an option.
+- **Shared SSH connections** the app opened are closed when it quits. Temporary scripts and
+  lists in your private temporary folder are removed after use.
+- **The app is built with the hardened runtime**, so another program cannot load its own
+  library into it to read its Keychain items.
 - **Paths from the clipboard and from drag and drop** are accepted only if they are proper
   file paths or `user@server:path` addresses, and they are handed to rsync after a `--`
   separator. Another application therefore cannot slip in a "path" through the clipboard

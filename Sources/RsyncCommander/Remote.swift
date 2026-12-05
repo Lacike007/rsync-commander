@@ -11,6 +11,8 @@ struct RemoteLocation {
         // Démonové adresy (rsync://, server::modul) nejdú cez ssh; "::" neskôr v ceste je bežný názov.
         guard RsyncCommand.isRemote(full), !RsyncCommand.isDaemon(full),
               let colon = full.firstIndex(of: ":") else { return nil }
+        // Server začínajúci pomlčkou by si ssh vyložilo ako prepínač (napr. -oProxyCommand=…).
+        guard SSH.isValidHost(String(full[..<colon])) else { return nil }
         host = String(full[..<colon])
         var rest = String(full[full.index(after: colon)...])
         while rest.count > 1 && rest.hasSuffix("/") { rest.removeLast() }
@@ -46,6 +48,13 @@ struct RemoteLocation {
 /// Spoločné nastavenie SSH pre prenosy aj prehliadanie: zdieľané spojenie (heslo sa pýta raz)
 /// a grafické okno na heslo namiesto terminálu.
 enum SSH {
+    /// Bežný názov servera, prípadne s menom: písmená, číslice a `._-@`, nikdy nie pomlčka na začiatku.
+    static func isValidHost(_ host: String) -> Bool {
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-@"))
+        return !host.isEmpty && !host.hasPrefix("-") && !host.hasPrefix("@") && !host.contains("@-")
+            && host.unicodeScalars.allSatisfy { allowed.contains($0) }
+    }
+
     private static let portsKey = "sshPorts"
 
     static func port(for host: String) -> Int? {
@@ -100,7 +109,35 @@ enum SSH {
         if let key = keyFile(for: host) {
             options += ["-i", (key as NSString).expandingTildeInPath]
         }
+        usedLock.lock()
+        usedHosts.insert(host)
+        usedLock.unlock()
         return options
+    }
+
+    private static let usedLock = NSLock()
+    private static var usedHosts: Set<String> = []
+
+    /// Zavrie zdieľané spojenia, ktoré appka otvorila – inak by ostali otvorené ešte 10 minút po jej ukončení.
+    static func closeConnections() {
+        usedLock.lock()
+        let hosts = usedHosts
+        usedHosts = []
+        usedLock.unlock()
+        for host in hosts where isValidHost(host) {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+            var args = ["-o", "ControlPath=~/.ssh/rsc-%C", "-O", "exit"]
+            if let port = port(for: host) { args += ["-p", "\(port)"] }
+            p.arguments = args + ["--", host]
+            p.standardInput = FileHandle.nullDevice
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            guard (try? p.run()) != nil else { continue }
+            let deadline = Date().addingTimeInterval(2)
+            while p.isRunning && Date() < deadline { usleep(20_000) }
+            if p.isRunning { p.terminate() }
+        }
     }
 
     /// Hodnota pre `rsync -e`. rsync ju delí na medzerách, cesty s medzerou preto dávame do úvodzoviek.
@@ -113,7 +150,17 @@ enum SSH {
     /// Prostredie pre procesy, ktoré môžu spustiť ssh: heslo a potvrdenia idú cez dialóg appky.
     static func environment(host: String?) -> [String: String] {
         var env = ProcessInfo.processInfo.environment
-        if let host { env["RSC_HOST"] = host }
+        if let host {
+            env["RSC_HOST"] = host
+            // Uložené heslo vydá len táto bežiaca appka, a to na jednorazový kľúč pre toto spustenie.
+            if let grant = AskpassBroker.grant(host: host) {
+                env["RSC_SOCK"] = grant.socket
+                env["RSC_TOKEN"] = grant.token
+            } else {
+                env["RSC_SOCK"] = nil
+                env["RSC_TOKEN"] = nil
+            }
+        }
         if let askpass = askpassPath() {
             env["SSH_ASKPASS"] = askpass
             env["SSH_ASKPASS_REQUIRE"] = "force"
@@ -151,7 +198,7 @@ enum SSH {
     static func run(host: String, command: String, completion: @escaping (Int32, String) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
             let p = Process()
-            p.setExact(tool: "/usr/bin/ssh", arguments: options(for: host) + [host, command])
+            p.setExact(tool: "/usr/bin/ssh", arguments: options(for: host) + ["--", host, command])
             p.environment = environment(host: host)
             p.standardInput = FileHandle.nullDevice
             let pipe = Pipe()
@@ -234,8 +281,8 @@ enum RemoteLister {
 
     static func list(_ location: RemoteLocation, showHidden: Bool,
                      completion: @escaping ([FileEntry]?, String?) -> Void) {
-        if RsyncCommand.unsafeRemotePath(in: [location.full], tool: .current) != nil {
-            completion(nil, RsyncCommand.unsafeRemoteMessage)
+        if let problem = RsyncCommand.remoteProblem(in: [location.full]) {
+            completion(nil, problem.message)
             return
         }
         list(argument: location.contentsArgument, host: location.host, showHidden: showHidden,

@@ -97,6 +97,12 @@ final class RsyncJob {
         logHandle = try? FileHandle(forWritingTo: logURL)
         log("Rsync Commander – \(options.shortTitle)\nrsync \(tool.version) (\(tool.path))\n")
 
+        // Posledná poistka pre úlohy, ktoré neprešli oknom (uložené úlohy, príkazový riadok).
+        if let problem = RsyncCommand.remoteProblem(in: options.sources + [options.destination], tool: tool) {
+            finish(.failed(problem.message))
+            return
+        }
+
         if !RsyncCommand.isRemote(options.destination) && !options.dryRun && options.mode != .verify {
             let dest = RsyncCommand.normalizedDestination(options.destination)
             try? FileManager.default.createDirectory(atPath: dest, withIntermediateDirectories: true)
@@ -312,6 +318,11 @@ final class RsyncJob {
         try? logHandle?.close()
         logHandle = nil
         FileManager.default.createFile(atPath: doneURL.path, contents: nil)
+        // Dočasné zoznamy pre --exclude-from a --files-from už nikto nepotrebuje.
+        for list in [options.skipListPath, options.filesFromPath].compactMap({ $0 })
+        where (list as NSString).lastPathComponent.hasPrefix("rsc-") {
+            try? FileManager.default.removeItem(atPath: list)
+        }
         onUpdate?(self)
         onFinish?(self)
     }

@@ -552,4 +552,7 @@ EN = {
 "V cieli už všetko je": "Everything is already in the destination",
 "Všetky súbory z výberu sú v cieli „%@“ s rovnakou veľkosťou aj časom zmeny, preto sa nič nekopíruje a nie je ani čo prepísať.\n\nAk chcete istotu, že sa zhoduje aj obsah, dajte ho overiť kontrolnými súčtami.": "All files from the selection are in the destination “%@” with the same size and modification time, so nothing is copied and there is nothing to overwrite.\n\nIf you want to be sure the contents match too, verify them with checksums.",
 "Overiť obsah": "Verify Contents",
+"neplatný názov servera alebo používateľa": "invalid server or user name",
+"Neplatná adresa servera": "Invalid server address",
+"„%@“ nie je platná adresa. Server zadajte ako user@server:/cesta – názov smie obsahovať písmená, číslice, bodky a pomlčky a nesmie pomlčkou začínať.": "“%@” is not a valid address. Enter the server as user@server:/path – the name may contain letters, digits, dots and hyphens and must not start with a hyphen.",
 }

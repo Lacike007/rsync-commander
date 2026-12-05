@@ -21,6 +21,14 @@ enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
+    /// Či je heslo uložené – bez toho, aby sa prečítalo.
+    static func exists(_ account: String) -> Bool {
+        var request = query(account)
+        request[kSecMatchLimit as String] = kSecMatchLimitOne
+        request[kSecReturnAttributes as String] = true
+        return SecItemCopyMatching(request as CFDictionary, nil) == errSecSuccess
+    }
+
     @discardableResult
     static func set(_ password: String, for account: String) -> Bool {
         let data = Data(password.utf8)
@@ -69,18 +77,19 @@ enum Askpass {
         }
         let isPassphrase = account == nil && trimmed.lowercased().hasPrefix("enter passphrase for key")
 
-        // Uložené heslo použijeme, ale ak sa ssh pýta hneď znova, bolo zlé – vtedy sa opýtame.
+        // Uložené heslo si tento proces z Kľúčenky neberie sám – inak by ho vydal každému, kto appku
+        // spustí s --askpass. Vypýta si ho od procesu, ktorý ssh spustil (AskpassBroker). Ak sa ssh
+        // pýta s tým istým kľúčom znova, uložené heslo bolo zlé – vtedy sa opýtame používateľa.
         var askedRecently = false
-        if let account {
-            let marker = FileManager.default.temporaryDirectory
-                .appendingPathComponent("rsc-askpass-\(abs(account.hashValue))")
-            if let date = (try? FileManager.default.attributesOfItem(atPath: marker.path))?[.modificationDate] as? Date {
-                askedRecently = Date().timeIntervalSince(date) < 10
-            }
-            if !askedRecently, let stored = Keychain.get(account) {
-                FileManager.default.createFile(atPath: marker.path, contents: nil)
+        if account != nil {
+            switch AskpassBroker.ask() {
+            case .password(let stored):
                 print(stored)
                 exit(0)
+            case .rejected:
+                askedRecently = true
+            case .none:
+                break
             }
         }
 
@@ -100,7 +109,7 @@ enum Askpass {
         box.addSubview(field)
         if let account {
             // Uloženie ponúkame len pri bežnom hesle k serveru.
-            save.state = Keychain.get(account) != nil ? .on : .off
+            save.state = Keychain.exists(account) ? .on : .off
             box.addSubview(save)
         }
         alert.accessoryView = box

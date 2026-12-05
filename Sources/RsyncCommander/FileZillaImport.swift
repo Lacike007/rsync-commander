@@ -109,6 +109,10 @@ enum FileZillaImport {
                 continue
             }
             let hostKey = site.user.isEmpty ? site.host : "\(site.user)@\(site.host)"
+            guard SSH.isValidHost(hostKey), !site.user.contains("@") else {
+                outcome.skipped.append((label, L("neplatný názov servera alebo používateľa")))
+                continue
+            }
             SSH.setPort(site.port, for: hostKey)
 
             if let key = site.keyFile {

@@ -113,11 +113,29 @@ enum RsyncCommand {
     static func isSafeExternalPath(_ path: String) -> Bool {
         guard !path.isEmpty, !path.contains("\n"), !path.contains("\0") else { return false }
         if !isRemote(path) { return path.hasPrefix("/") }
-        guard let remote = RemoteLocation(path) else { return false }
-        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-@"))
-        return !remote.host.isEmpty && !remote.host.hasPrefix("-") && !remote.host.hasPrefix("@")
-            && !remote.host.contains("@-")
-            && remote.host.unicodeScalars.allSatisfy { allowed.contains($0) }
+        // RemoteLocation prijme len bežný názov servera (SSH.isValidHost).
+        return RemoteLocation(path) != nil
+    }
+
+    /// Vzdialená adresa, ktorej server nie je bežný názov – napr. začína pomlčkou, takže by si ho
+    /// ssh vyložilo ako prepínač. Platí pre každý rsync vrátane adries démona (server::modul).
+    static func invalidRemoteHost(in paths: [String]) -> String? {
+        paths.first { path in
+            guard isRemote(path), !path.hasPrefix("rsync://"), let colon = path.firstIndex(of: ":") else { return false }
+            return !SSH.isValidHost(String(path[..<colon]))
+        }
+    }
+
+    /// Dôvod, pre ktorý sa s týmito cestami nesmie spustiť rsync ani ssh (nadpis a text pre okno), alebo nil.
+    static func remoteProblem(in paths: [String], tool: RsyncTool = .current) -> (title: String, message: String)? {
+        if let bad = invalidRemoteHost(in: paths) {
+            return (L("Neplatná adresa servera"),
+                    L("„\(bad)“ nie je platná adresa. Server zadajte ako user@server:/cesta – názov smie obsahovať písmená, číslice, bodky a pomlčky a nesmie pomlčkou začínať."))
+        }
+        if unsafeRemotePath(in: paths, tool: tool) != nil {
+            return (L("Názov so špeciálnymi znakmi"), unsafeRemoteMessage)
+        }
+        return nil
     }
 
     static func normalizedDestination(_ raw: String) -> String {
