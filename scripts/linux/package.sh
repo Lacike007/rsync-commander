@@ -41,6 +41,7 @@ payload_cli() {
     install -m 644 "$ROOT/linux/rscc.py" "$1/rscc.py"
     install -m 644 "$ROOT/linux/rscc_tui.py" "$1/rscc_tui.py"
     install -m 644 "$ROOT/linux/rsc_devices.py" "$1/rsc_devices.py"
+    install -m 644 "$ROOT/linux/rscc_mcp.py" "$1/rscc_mcp.py"
     install -m 644 "$ROOT/linux/l10n.json" "$1/l10n.json"
     mkdir -p "$1/vendor"
     (cd "$VENDOR" && tar -cf - --exclude .stamp --exclude __pycache__ .) | (cd "$1/vendor" && tar -xf -)
@@ -142,6 +143,7 @@ install_cli() {
     install -m 644 "$HERE/lib/rscc.py" "$LIB/rscc.py"
     install -m 644 "$HERE/lib/rscc_tui.py" "$LIB/rscc_tui.py"
     install -m 644 "$HERE/lib/rsc_devices.py" "$LIB/rsc_devices.py"
+    install -m 644 "$HERE/lib/rscc_mcp.py" "$LIB/rscc_mcp.py"
     install -m 644 "$HERE/lib/l10n.json" "$LIB/l10n.json"
     rm -rf "$LIB/vendor"
     cp -R "$HERE/lib/vendor" "$LIB/vendor"

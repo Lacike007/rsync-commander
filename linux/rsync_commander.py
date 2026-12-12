@@ -1221,6 +1221,14 @@ EN = {
         "Change for the Whole Computer…",
     "Žiadny používateľ tohto počítača si heslo k serveru neuloží ani nepoužije z peňaženky – appka sa bude pýtať zakaždým. Zrušiť to môže len správca.":
         "No user of this computer will save a server password or use one from the wallet – the app will ask every time. Only an administrator can undo this.",
+    "Rsync Commander ako nástroj pre AI (MCP)": "Rsync Commander as a Tool for AI (MCP)",
+    "Claude Desktop, Claude Code a ďalšie aplikácie s podporou MCP môžu Rsync Commander používať ako nástroj: prezrieť priečinky aj na serveri, porovnať ich, kopírovať s overením kontrolnými súčtami a povedať, ktorý prenos zlyhal a prečo. Pred každým krokom sa vás aplikácia opýta. Presun a zrkadlenie (mažú súbory) sú vypnuté, kým ich nepovolíte (--allow-changes). Heslá k serverom sa berú len z peňaženky systému.": "Claude Desktop, Claude Code and other apps that support MCP can use Rsync Commander as a tool: browse folders, also on servers, compare them, copy with checksum verification and tell you which transfer failed and why. The app asks you before every step. Move and mirror (they delete files) stay off until you allow them (--allow-changes). Server passwords come only from the system wallet.",
+    "Príklady: „Zálohuj priečinok Dokumenty na server zaloha:/data a over, že dorazil celý.“ · „Porovnaj ~/Projekty s kópiou na serveri a povedz, čo na nej chýba.“ · „Ktorý prenos dnes zlyhal a prečo?“ · „Nájdi v Stiahnutých všetky PDF faktúry.“": "Examples: “Back up the Documents folder to the server backup:/data and check that all of it arrived.” · “Compare ~/Projects with the copy on the server and tell me what is missing there.” · “Which transfer failed today and why?” · “Find all PDF invoices in Downloads.”",
+    "Skopírovať príkaz pre Claude Code": "Copy the Command for Claude Code",
+    "Skopírovať nastavenie pre Claude Desktop": "Copy the Settings for Claude Desktop",
+    "✓ Skopírované. Vložte príkaz do terminálu (raz) a v Claude Code sa objavia nástroje Rsync Commandera.": "✓ Copied. Paste the command into a terminal (once) and Rsync Commander’s tools appear in Claude Code.",
+    "✓ Skopírované. V Claude Desktop: Nastavenia → Developer → Edit Config, vložte časť „rsync-commander“ do „mcpServers“ a Claude reštartujte.": "✓ Copied. In Claude Desktop: Settings → Developer → Edit Config, paste the “rsync-commander” part into “mcpServers” and restart Claude.",
+    "Príkaz rscc sa nenašiel – nainštalujte balík rsync-commander-cli.": "The rscc command was not found – install the rsync-commander-cli package.",
 }
 
 
@@ -9392,9 +9400,64 @@ class AISettingsTab(QWidget):
         layout.addLayout(status_row)
         layout.addWidget(note(T("AI agent pracuje priamo so súbormi v priečinku: vie ich čítať, upravovať, premenovať či triediť – na všetko sa najprv opýta. Spustí sa v Termináli cez pravý klik → AI → Otvoriť AI agenta v tomto priečinku (alebo Nástroje → Otvoriť AI agenta v tomto priečinku). Inštaluje sa raz podľa návodu na odkaze; Claude Code vyžaduje predplatné Claude alebo účet API.")))
         layout.addSpacing(10)
+        # Claude Desktop, Claude Code a iné aplikácie s MCP: rscc mcp ako ich nástroj (ako na macOS).
+        layout.addWidget(heading(T("Rsync Commander ako nástroj pre AI (MCP)")))
+        layout.addWidget(note(T("Claude Desktop, Claude Code a ďalšie aplikácie s podporou MCP môžu Rsync Commander používať ako nástroj: prezrieť priečinky aj na serveri, porovnať ich, kopírovať s overením kontrolnými súčtami a povedať, ktorý prenos zlyhal a prečo. Pred každým krokom sa vás aplikácia opýta. Presun a zrkadlenie (mažú súbory) sú vypnuté, kým ich nepovolíte (--allow-changes). Heslá k serverom sa berú len z peňaženky systému.")))
+        layout.addWidget(note(T("Príklady: „Zálohuj priečinok Dokumenty na server zaloha:/data a over, že dorazil celý.“ · „Porovnaj ~/Projekty s kópiou na serveri a povedz, čo na nej chýba.“ · „Ktorý prenos dnes zlyhal a prečo?“ · „Nájdi v Stiahnutých všetky PDF faktúry.“")))
+        mcp_row = QHBoxLayout()
+        code_button = QPushButton(T("Skopírovať príkaz pre Claude Code"))
+        code_button.clicked.connect(self._copy_mcp_code)
+        desktop_button = QPushButton(T("Skopírovať nastavenie pre Claude Desktop"))
+        desktop_button.clicked.connect(self._copy_mcp_desktop)
+        mcp_row.addWidget(code_button)
+        mcp_row.addWidget(desktop_button)
+        mcp_row.addStretch(1)
+        layout.addLayout(mcp_row)
+        self.mcp_status = note("")
+        layout.addWidget(self.mcp_status)
+        layout.addSpacing(10)
         layout.addWidget(note(T("Čo do AI vložíte, spracuje daná služba podľa svojich podmienok. Citlivé a firemné súbory posielajte len tam, kde to smiete (napr. do firemného ChatGPT).")))
         layout.addStretch(1)
         self._agent_chosen()
+
+    @staticmethod
+    def mcp_command() -> list[str] | None:
+        """Ako spustiť rscc mcp: rscc.exe vedľa appky (Windows), rscc v PATH, inak rscc.py vedľa okna."""
+        if ON_WINDOWS and getattr(sys, "frozen", False):
+            exe = Path(sys.executable).with_name("rscc.exe")
+            return [str(exe), "mcp"] if exe.is_file() else None
+        found = shutil.which("rscc")
+        if found:
+            return [found, "mcp"]
+        script = Path(__file__).resolve().with_name("rscc.py")
+        return [sys.executable, str(script), "mcp"] if script.is_file() else None
+
+    def _mcp_copied(self, text: str, done: str) -> None:
+        QApplication.clipboard().setText(text)
+        self.mcp_status.setText(done)
+        self.mcp_status.setStyleSheet("color: #2e9d4a")
+
+    def _mcp_missing(self) -> None:
+        self.mcp_status.setText(T("Príkaz rscc sa nenašiel – nainštalujte balík rsync-commander-cli."))
+        self.mcp_status.setStyleSheet("color: #c77700")
+
+    def _copy_mcp_code(self) -> None:
+        command = self.mcp_command()
+        if not command:
+            self._mcp_missing()
+            return
+        joined = subprocess.list2cmdline(command) if ON_WINDOWS else shlex.join(command)
+        self._mcp_copied("claude mcp add rsync-commander -- " + joined,
+                         T("✓ Skopírované. Vložte príkaz do terminálu (raz) a v Claude Code sa objavia nástroje Rsync Commandera."))
+
+    def _copy_mcp_desktop(self) -> None:
+        command = self.mcp_command()
+        if not command:
+            self._mcp_missing()
+            return
+        entry = {"mcpServers": {"rsync-commander": {"command": command[0], "args": command[1:]}}}
+        self._mcp_copied(json.dumps(entry, indent=2, ensure_ascii=False),
+                         T("✓ Skopírované. V Claude Desktop: Nastavenia → Developer → Edit Config, vložte časť „rsync-commander“ do „mcpServers“ a Claude reštartujte."))
 
     def _agent_chosen(self, _index: int = 0) -> None:
         agent = self.agent.currentData()

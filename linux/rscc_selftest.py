@@ -216,5 +216,83 @@ if not rscc.is_admin():   # ako správca by test zapísal skutočný súbor – 
 check("rscc policy zle zadané = kód 3", run("policy", "saved-passwords", "možno").returncode == 3)
 os.environ.update(saved_env)
 
+# Presmerovaný výstup vo Windowse (cp1250): ✓ z jadra nesmie zhodiť rscc.
+r = subprocess.run([sys.executable, str(HERE / "rscc.py"), "copy", str(src), str(work / "cp1250")], capture_output=True,
+                   env=dict(env, PYTHONIOENCODING="cp1250"), stdin=subprocess.DEVNULL, timeout=120)
+check("výstup v cp1250 (presmerovanie vo Windowse) nespadne na ✓", r.returncode == 0 and b"Traceback" not in r.stderr,
+      r.stderr.decode("utf-8", "replace")[-500:])
+
+# rscc mcp: protokol MCP cez stdin/stdout (initialize, nástroje, prenos s overením, logy, zákaz presunu).
+mcp_src = work / "mcp zdroj"
+mcp_src.mkdir()
+(mcp_src / "faktúra 1.pdf").write_bytes(b"%PDF-1.4 test")
+(mcp_src / "poznámka.txt").write_text("ahoj\n", encoding="utf-8")
+mcp = subprocess.Popen([sys.executable, str(HERE / "rscc.py"), "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                       stderr=subprocess.PIPE, env=env, text=True, encoding="utf-8")
+counter = iter(range(1, 1000))
+
+
+def ask(method: str, params: dict | None = None) -> dict:
+    number = next(counter)
+    mcp.stdin.write(json.dumps({"jsonrpc": "2.0", "id": number, "method": method, "params": params or {}}) + "\n")
+    mcp.stdin.flush()
+    reply = json.loads(mcp.stdout.readline())
+    assert reply.get("id") == number, reply
+    return reply
+
+
+def tool(name: str, **arguments) -> tuple[bool, object]:
+    result = ask("tools/call", {"name": name, "arguments": arguments})["result"]
+    text = result["content"][0]["text"]
+    try:
+        value = json.loads(text)
+    except ValueError:
+        value = text
+    return not result.get("isError"), value
+
+
+try:
+    hello = ask("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "test", "version": "1"}})
+    check("mcp: initialize", hello["result"]["protocolVersion"] == "2025-06-18"
+          and "tools" in hello["result"]["capabilities"], json.dumps(hello))
+    mcp.stdin.write(json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized"}) + "\n")
+    names = {t["name"] for t in ask("tools/list")["result"]["tools"]}
+    check("mcp: zoznam nástrojov", {"list_folder", "start_transfer", "transfer_status", "recent_transfers"} <= names, str(names))
+    ok, listing = tool("list_folder", path=str(mcp_src))
+    check("mcp: list_folder", ok and sorted(e["name"] for e in listing["entries"]) == ["faktúra 1.pdf", "poznámka.txt"], str(listing))
+    ok, found = tool("find_files", folder=str(work), mask="*.PDF")
+    check("mcp: find_files (maska bez ohľadu na veľkosť)", ok and [Path(f["path"]).name for f in found["files"]] == ["faktúra 1.pdf"], str(found))
+    target = work / "mcp cieľ"
+    ok, started = tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination=str(target))
+    check("mcp: start_transfer vráti id hneď", ok and started.get("id") == 1, str(started))
+    status = {}
+    for _ in range(300):
+        ok, status = tool("transfer_status", id=1)
+        if status.get("state") != "running":
+            break
+        import time
+        time.sleep(0.1)
+    check("mcp: prenos s overením", status.get("state") == "succeeded" and status.get("verified")
+          and (target / mcp_src.name / "poznámka.txt").read_text(encoding="utf-8") == "ahoj\n", str(status))
+    ok, refused = tool("start_transfer", mode="mirror", sources=[str(mcp_src)], destination=str(target))
+    check("mcp: zrkadlenie bez --allow-changes odmietnuté", not ok and "--allow-changes" in refused and (target / mcp_src.name).exists(), str(refused))
+    ok, compared = tool("compare_folders", left=str(mcp_src), right=str(target / mcp_src.name))
+    check("mcp: compare_folders", ok and compared["same"], str(compared))
+    ok, sums = tool("checksums", paths=[str(mcp_src / "poznámka.txt")])
+    check("mcp: checksums", ok and sums[0].get("sha256") == rscc.file_digest(str(mcp_src / "poznámka.txt"), "sha256"), str(sums))
+    ok, bad = tool("list_folder", path="-oProxyCommand=touch x:path")
+    ok2, bad2 = tool("list_folder", path="user@-oProxyCommand=id:/x")
+    check("mcp: cesta ako prepínač sa odmietne", not ok and not ok2 and "valid" in bad and "valid" in bad2, f"{bad} | {bad2}")
+    ok, _ = tool("nie_je")
+    check("mcp: neznámy nástroj je chyba nástroja", not ok)
+    check("mcp: neznáma metóda", ask("resources/list").get("error", {}).get("code") == -32601)
+finally:
+    mcp.stdin.close()
+    try:
+        mcp.wait(timeout=20)
+    except subprocess.TimeoutExpired:
+        mcp.kill()
+check("mcp: po odpojení klienta skončí", mcp.returncode == 0, mcp.stderr.read() if mcp.stderr else "")
+
 print("Všetko prešlo." if not failed else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

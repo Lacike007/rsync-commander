@@ -33,6 +33,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [Zmeniť dátum a atribúty](#zmeniť-dátum-a-atribúty)
 - [Kontrolné súčty (SHA-256, MD5 …) a VirusTotal](#kontrolné-súčty-sha-256-md5--a-virustotal)
 - [AI: Claude, ChatGPT, Gemini a AI agent](#ai-claude-chatgpt-gemini-a-ai-agent)
+  - [Rsync Commander ako nástroj pre AI (MCP)](#rsync-commander-ako-nástroj-pre-ai-mcp)
 - [Otvoriť archív ako priečinok](#otvoriť-archív-ako-priečinok)
 - [Pomocné nástroje](#pomocné-nástroje)
 - [Premenovať viac položiek naraz](#premenovať-viac-položiek-naraz)
@@ -658,6 +659,38 @@ Ak máte API kľúč (Claude, OpenAI alebo Gemini) alebo vlastný server ako [Ol
 
 Platíte službe podľa spotreby. Vlastný server (napr. Ollama na tomto počítači) nechá súbory doma.
 Adresa vlastného servera musí byť `https://`, `http://` je povolené len pre tento počítač a miestnu sieť.
+
+### Rsync Commander ako nástroj pre AI (MCP)
+
+Claude Desktop, Claude Code a ďalšie aplikácie s podporou **MCP** (Model Context Protocol) môžu Rsync
+Commander používať ako nástroj. Napíšete AI, čo chcete, a ona si sama pozrie priečinky, porovná ich,
+spustí kopírovanie s overením kontrolnými súčtami a sleduje ho. Pred každým krokom sa vás aplikácia opýta.
+
+**Nastavenie:** **Nastavenia → AI → Rsync Commander ako nástroj pre AI (MCP)**:
+- **Skopírovať príkaz pre Claude Code**: príkaz vložte raz do terminálu.
+- **Skopírovať nastavenie pre Claude Desktop**: v Claude Desktop otvorte *Nastavenia → Developer → Edit Config*,
+  vložte časť „rsync-commander“ do „mcpServers“ a Claude reštartujte.
+
+Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`brew install python` alebo
+`xcode-select --install`). Prehľad: `rscc mcp --help`.
+
+**Príklady, čo napísať:**
+- „Zálohuj priečinok Dokumenty na server zaloha:/data a over, že dorazil celý.“
+- „Porovnaj ~/Projekty s kópiou na serveri a povedz, čo na nej chýba.“
+- „Ktorý prenos dnes zlyhal a prečo?“ (číta logy prenosov, aj tých z okna appky a naplánovaných)
+- „Nájdi v Stiahnutých všetky PDF faktúry.“
+- „Zhoduje sa ~/Fotky/2026 s kópiou na NAS? Over to kontrolnými súčtami.“
+
+**Čo AI smie:**
+- **Povolené vždy:** prezerať priečinky (aj na serveri cez SSH), hľadať súbory, porovnávať, počítať
+  kontrolné súčty, kopírovať a overovať.
+- **Presun a zrkadlenie** mažú súbory, preto sú vypnuté. Povolíte ich prepínačom `rscc mcp --allow-changes`
+  v nastavení aplikácie s AI. Aj potom má AI najprv spraviť skúšku nanečisto a ukázať vám výsledok.
+- **Heslá k serverom** sa berú len z peňaženky systému (Kľúčenka, KWallet/GNOME Keyring, Správca
+  poverení) alebo zo SSH kľúča. Nikdy ich nevidí AI.
+- Názvy súborov a výpisy, ktoré AI dostane, sú len dáta. Rsync Commander jej to výslovne hovorí, ale
+  aj tak na nebezpečné kroky (mazanie) dohliadajte vy.
+- Keď sa aplikácia s AI odpojí, prenosy, ktoré spustila, sa zrušia.
 
 ## Otvoriť archív ako priečinok
 

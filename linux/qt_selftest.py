@@ -1755,6 +1755,13 @@ rc.Prefs.set("aiService", "claude")
 QApplication.clipboard().clear()
 settings_dialog = rc.SettingsDialog(window, "ai")
 check(settings_dialog.tabs.count() == 3 and settings_dialog.tabs.currentWidget() is settings_dialog.ai_tab, "AI: karta v Nastaveniach")
+settings_dialog.ai_tab._copy_mcp_desktop()
+mcp_config = rc.json.loads(QApplication.clipboard().text())["mcpServers"]["rsync-commander"]
+check(mcp_config["args"][-1] == "mcp" and (mcp_config["command"].endswith(("rscc", "rscc.exe")) or mcp_config["args"][0].endswith("rscc.py")),
+      f"AI: nastavenie MCP pre Claude Desktop ({mcp_config})")
+settings_dialog.ai_tab._copy_mcp_code()
+check(QApplication.clipboard().text().startswith("claude mcp add rsync-commander -- ") and QApplication.clipboard().text().endswith(" mcp"),
+      "AI: príkaz MCP pre Claude Code")
 settings_dialog.ai_tab.show_box.click()
 check(not rc.AI.show_in_menu(), "AI: skrytie z menu")
 settings_dialog.ai_tab.show_box.click()

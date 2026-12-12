@@ -42,7 +42,9 @@ zmena **dátumu a atribútov**, **AI** (otázky k súborom, AI agent v priečink
   serveri či disku to skúsi znova, počítač nezaspí. Pozri [Naplánované prenosy](docs/HOWTO.sk.md#naplánované-prenosy-a-zálohy)
 - **Pre sieťové zariadenia:** sériová konzola cez USB kábel a TFTP na nahratie či stiahnutie (firmvér, konfigurácie)
 - **AI:** otázky k označeným súborom pre Claude, ChatGPT alebo Gemini, AI agent (Claude Code, Gemini CLI,
-  Codex) v priečinku, alebo vlastný kľúč API a odpovede priamo v appke
+  Codex) v priečinku, alebo vlastný kľúč API a odpovede priamo v appke; Claude Desktop a Claude Code môžu
+  Rsync Commander používať ako nástroj cez MCP (`rscc mcp`: „zálohuj Dokumenty na server a over to“, „ktorý prenos
+  dnes zlyhal a prečo?“)
 - **V termináli:** `rscc` (na Linuxových serveroch balík `rsync-commander-cli`) – kopírovanie, presun, zrkadlenie a
   overenie zo skriptu alebo z cronu, s tým istým jadrom, obľúbenými položkami a heslami ako okno, napr.
   `rscc copy ~/Foto +zaloha`; `rscc ui` otvorí dva panely ako v mc (fronta, archívy ako priečinky, porovnanie, hromadné premenovanie, duplikáty). Pozri [Terminál a skripty](docs/HOWTO.sk.md#terminál-a-skripty-rscc) a `man rscc`

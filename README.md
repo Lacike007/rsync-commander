@@ -42,7 +42,9 @@ four more languages. [Release notes](https://github.com/Lacike007/rsync-commande
   server or disk is not there, keeps the computer awake. See [Scheduled transfers](docs/HOWTO.md#scheduled-transfers-and-backups)
 - **For network devices:** serial console over a USB cable and TFTP upload/download (firmware, configurations)
 - **AI:** ask Claude, ChatGPT or Gemini about selected files, open an AI agent (Claude Code, Gemini CLI, Codex)
-  in the folder, or use your own API key for answers right in the app
+  in the folder, or use your own API key for answers right in the app; Claude Desktop and Claude Code can use
+  Rsync Commander as a tool over MCP (`rscc mcp`: "back up Documents to the server and verify it", "which transfer
+  failed today and why?")
 - **In the terminal:** `rscc` (package `rsync-commander-cli` on Linux servers) – copy, move, mirror and verify from
   a script or cron, with the same engine, favorites and passwords as the window, e.g. `rscc copy ~/Photos +backup`;
   `rscc ui` opens two panes like mc (queue, archives as folders, compare, batch rename, duplicates).

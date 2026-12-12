@@ -779,6 +779,8 @@ def askpass_main(prompt: str) -> int:
             print(stored)
             return 0
         rejected = stored is not None
+    if os.environ.get("RSCC_NO_PROMPT"):
+        return 1  # rscc mcp: terminál patrí aplikácii s AI – heslo len z peňaženky, nič sa nepýta
     try:
         reader, writer = _tty_streams()
     except OSError:
@@ -1571,6 +1573,7 @@ Použitie:
   rscc ls [CESTA…]           výpis priečinka (aj server:/cesta)
   rscc sum SÚBOR…            kontrolné súčty (--sha256, --md5, --sha1, --sha512, --crc32, --check SÚBOR)
   rscc fav                   obľúbené položky z appky
+  rscc mcp                   nástroje pre aplikácie s AI (Claude …): rscc mcp --help
   rscc ui [ĽAVÝ [PRAVÝ]]     dva panely ako v mc (F5 kopírovať, F6 presunúť, F10 koniec)
   rscc policy                uložené heslá pre celý počítač (zmeniť: sudo rscc policy saved-passwords on|off)
 
@@ -1651,6 +1654,7 @@ Usage:
   rscc ls [PATH…]            list a folder (also server:/path)
   rscc sum FILE…             checksums (--sha256, --md5, --sha1, --sha512, --crc32, --check FILE)
   rscc fav                   favorites from the app
+  rscc mcp                   tools for AI applications (Claude …): rscc mcp --help
   rscc ui [LEFT [RIGHT]]     two panes like mc (F5 copy, F6 move, F10 quit)
   rscc policy                saved passwords for the whole computer (change: sudo rscc policy saved-passwords on|off)
 
@@ -1731,6 +1735,7 @@ Utilisation :
   rscc ls [CHEMIN…]          lister un dossier (aussi server:/chemin)
   rscc sum FICHIER…          sommes de contrôle (--sha256, --md5, --sha1, --sha512, --crc32, --check FICHIER)
   rscc fav                   favoris de l’app
+  rscc mcp                   outils pour les applications d’IA (Claude …) : rscc mcp --help
   rscc ui [GAUCHE [DROIT]]   deux panneaux comme dans mc (F5 copier, F6 déplacer, F10 quitter)
   rscc policy                mots de passe enregistrés pour tout l’ordinateur (modifier : sudo rscc policy saved-passwords on|off)
 
@@ -1813,6 +1818,7 @@ Uso:
   rscc ls [RUTA…]               listar una carpeta (también server:/ruta)
   rscc sum ARCHIVO…             sumas de comprobación (--sha256, --md5, --sha1, --sha512, --crc32, --check ARCHIVO)
   rscc fav                      favoritos de la app
+  rscc mcp                      herramientas para aplicaciones de IA (Claude …): rscc mcp --help
   rscc ui [IZQUIERDO [DERECHO]] dos paneles como en mc (F5 copiar, F6 mover, F10 salir)
   rscc policy                   contraseñas guardadas para todo el equipo (cambiar: sudo rscc policy saved-passwords on|off)
 
@@ -1893,6 +1899,7 @@ Použití:
   rscc ls [CESTA…]           výpis složky (i server:/cesta)
   rscc sum SOUBOR…           kontrolní součty (--sha256, --md5, --sha1, --sha512, --crc32, --check SOUBOR)
   rscc fav                   oblíbené položky z aplikace
+  rscc mcp                   nástroje pro aplikace s AI (Claude …): rscc mcp --help
   rscc ui [LEVÝ [PRAVÝ]]     dva panely jako v mc (F5 kopírovat, F6 přesunout, F10 konec)
   rscc policy                uložená hesla pro celý počítač (změna: sudo rscc policy saved-passwords on|off)
 
@@ -1972,6 +1979,7 @@ Użycie:
   rscc ls [ŚCIEŻKA…]         lista folderu (także server:/ścieżka)
   rscc sum PLIK…             sumy kontrolne (--sha256, --md5, --sha1, --sha512, --crc32, --check PLIK)
   rscc fav                   ulubione z aplikacji
+  rscc mcp                   narzędzia dla aplikacji AI (Claude …): rscc mcp --help
   rscc ui [LEWY [PRAWY]]     dwa panele jak w mc (F5 kopiuj, F6 przenieś, F10 koniec)
   rscc policy                zapisane hasła dla całego komputera (zmiana: sudo rscc policy saved-passwords on|off)
 
@@ -2057,7 +2065,7 @@ def help_text(topic: str = "main") -> str:
 
 # MARK: - Spustenie -------------------------------------------------------------------------------
 
-COMMANDS = {"ui": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,
+COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,
             "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav}
 
 
@@ -2133,6 +2141,13 @@ def start_interface(paths: list[str]) -> int:
 
 def main(argv: list[str]) -> int:
     global LANG_CODE
+    # Presmerovaný výstup vo Windowse (skript, Plánovač úloh) má kódovanie cp1250/cp852: znak ako ✓ z jadra by inak
+    # zhodil rscc s UnicodeEncodeError. Čo sa v kódovaní nedá zapísať, nahradí „?“.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     if argv[:1] == ["--askpass"]:
         LANG_CODE = choose_language()
         load_translations()
@@ -2194,6 +2209,10 @@ def main(argv: list[str]) -> int:
             if len(rest) > 2 or any(a.startswith("-") for a in rest):
                 raise UsageError(T("Použitie: rscc ui [ĽAVÝ [PRAVÝ]]"))
             return start_interface(rest)
+        if argv[0] == "mcp":
+            # Pre aplikácie s AI (Model Context Protocol): stdin/stdout patria protokolu.
+            import rscc_mcp
+            return rscc_mcp.serve(sys.modules[__name__], argv[1:])
         command, rest = argv[0], argv[1:]
         handler = COMMANDS[command]
         if command == "policy":

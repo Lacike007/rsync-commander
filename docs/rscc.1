@@ -7,6 +7,9 @@ rscc, rsync-commander-cli \- Rsync Commander in the terminal
 .RI [ options ]
 .IR arguments ...
 .br
+.B rscc mcp
+.RB [ \-\-allow\-changes ]
+.br
 .B rscc copy
 .RI [ options ]
 .IR SOURCE ...
@@ -141,6 +144,15 @@ Plain \fBrscc\fR without a command prints the overview of commands; the first ti
 also asks once whether it should open the two panes from then on. After \fBrscc ui \-\-default\fR (or
 F9 \(-> "Open the panes with plain rscc") it opens the two panes instead, but only in an interactive
 terminal; scripts and cron always get the overview. \fBrscc ui \-\-no\-default\fR switches back.
+.TP
+.B mcp \fR[\fB\-\-allow\-changes\fR]
+Serve Rsync Commander as a tool for AI applications (Model Context Protocol over standard input and
+output) \- started by Claude Desktop, Claude Code and similar, not by hand. Tools: favorites, list a
+folder (also over SSH), find files, compare folders, checksums, start a transfer (copy or verify; with
+\fB\-\-allow\-changes\fR also move and mirror, which delete files), its status, cancel it, and recent
+transfers from the logs. Server passwords come only from the system wallet or an SSH key; nothing is
+asked in the terminal. Transfers still running when the AI application disconnects are cancelled.
+Setup: \fBclaude mcp add rsync\-commander \-\- rscc mcp\fR, or in the app Settings \(-> AI.
 .SH OPTIONS
 .SS copy, move, mirror, verify
 .TP

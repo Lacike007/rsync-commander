@@ -497,6 +497,7 @@ final class AISettingsPane: NSObject, NSTextFieldDelegate {
     private let terminalPopup = NSPopUpButton()
     private let agentStatus = NSTextField(labelWithString: "")
     private let agentLink = NSButton()
+    private let mcpStatus = NSTextField(wrappingLabelWithString: "")
 
     override init() {
         super.init()
@@ -589,20 +590,69 @@ final class AISettingsPane: NSObject, NSTextFieldDelegate {
         let agentNote = note(L("AI agent pracuje priamo so súbormi v priečinku: vie ich čítať, upravovať, premenovať či triediť – na všetko sa najprv opýta. Spustí sa v Termináli cez pravý klik → AI → Otvoriť AI agenta v tomto priečinku (alebo Nástroje → Otvoriť AI agenta v tomto priečinku). Inštaluje sa raz podľa návodu na odkaze; Claude Code vyžaduje predplatné Claude alebo účet API."))
         let privacy = note(L("Čo do AI vložíte, spracuje daná služba podľa svojich podmienok. Citlivé a firemné súbory posielajte len tam, kde to smiete (napr. do firemného ChatGPT)."))
 
+        // Claude Desktop, Claude Code a iné aplikácie s MCP: rscc mcp ako ich nástroj (kopírovanie, overenie, logy…).
+        let mcpNote = note(L("Claude Desktop, Claude Code a ďalšie aplikácie s podporou MCP môžu Rsync Commander používať ako nástroj: prezrieť priečinky aj na serveri, porovnať ich, kopírovať s overením kontrolnými súčtami a povedať, ktorý prenos zlyhal a prečo. Pred každým krokom sa vás aplikácia opýta. Presun a zrkadlenie (mažú súbory) sú vypnuté, kým ich nepovolíte (--allow-changes). Heslá k serverom sa berú len z Kľúčenky."))
+        let mcpExamples = note(L("Príklady: „Zálohuj priečinok Dokumenty na server zaloha:/data a over, že dorazil celý.“ · „Porovnaj ~/Projekty s kópiou na serveri a povedz, čo na nej chýba.“ · „Ktorý prenos dnes zlyhal a prečo?“ · „Nájdi v Stiahnutých všetky PDF faktúry.“"))
+        let codeButton = NSButton(title: L("Skopírovať príkaz pre Claude Code"), target: self, action: #selector(copyMCPCode))
+        let desktopButton = NSButton(title: L("Skopírovať nastavenie pre Claude Desktop"), target: self, action: #selector(copyMCPDesktop))
+        for button in [codeButton, desktopButton] { button.bezelStyle = .rounded }
+        let mcpButtons = NSStackView(views: [codeButton, desktopButton])
+        mcpButtons.orientation = .horizontal
+        mcpButtons.spacing = 8
+        mcpStatus.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        mcpStatus.textColor = .secondaryLabelColor
+        mcpStatus.preferredMaxLayoutWidth = 410
+
         view.orientation = .vertical
         view.alignment = .leading
         view.spacing = 10
         for item in [heading(L("AI v prehliadači")), intro, how, showToggle, serviceRow, customRow, customNote, appToggle, links,
-                     heading(L("AI agent v Termináli")), agentRow, terminalRow, agentStatusRow, agentNote, privacy] as [NSView] {
+                     heading(L("AI agent v Termináli")), agentRow, terminalRow, agentStatusRow, agentNote,
+                     heading(L("Rsync Commander ako nástroj pre AI (MCP)")), mcpNote, mcpExamples, mcpButtons, mcpStatus,
+                     privacy] as [NSView] {
             view.addArrangedSubview(item)
         }
         view.setCustomSpacing(18, after: links)
         view.setCustomSpacing(18, after: agentNote)
+        view.setCustomSpacing(18, after: mcpStatus)
         refreshAgent()
     }
 
     @objc private func openLink(_ sender: NSButton) {
         if let id = sender.identifier?.rawValue, let url = URL(string: id) { NSWorkspace.shared.open(url) }
+    }
+
+    /// Python a rscc.py v appke – Claude ich spustí priamo (netreba ~/.local/bin ani PATH aplikácie Claude).
+    private func mcpCommand() -> (python: String, script: String)? {
+        guard let script = TerminalCommand.script?.path else { return nil }
+        guard let python = TerminalCommand.python() else {
+            mcpStatus.stringValue = L("Chýba Python 3 – nainštalujte ho (brew install python alebo xcode-select --install) a skúste znova.")
+            mcpStatus.textColor = .systemRed
+            return nil
+        }
+        return (python, script)
+    }
+
+    private func copyToClipboard(_ text: String, _ done: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        mcpStatus.stringValue = done
+        mcpStatus.textColor = .systemGreen
+    }
+
+    @objc private func copyMCPCode() {
+        guard let command = mcpCommand() else { return }
+        let quoted = [command.python, command.script].map { "'" + $0.replacingOccurrences(of: "'", with: "'\\''") + "'" }
+        copyToClipboard("claude mcp add rsync-commander -- \(quoted[0]) \(quoted[1]) mcp",
+                        L("✓ Skopírované. Vložte príkaz do Terminálu (raz) a v Claude Code sa objavia nástroje Rsync Commandera."))
+    }
+
+    @objc private func copyMCPDesktop() {
+        guard let command = mcpCommand() else { return }
+        let entry: [String: Any] = ["mcpServers": ["rsync-commander": ["command": command.python, "args": [command.script, "mcp"]]]]
+        guard let data = try? JSONSerialization.data(withJSONObject: entry, options: [.prettyPrinted, .withoutEscapingSlashes]),
+              let text = String(data: data, encoding: .utf8) else { return }
+        copyToClipboard(text, L("✓ Skopírované. V Claude Desktop: Nastavenia → Developer → Edit Config, vložte časť „rsync-commander“ do „mcpServers“ a Claude reštartujte."))
     }
 
     @objc private func showToggled() { AI.showInMenu = showToggle.state == .on }

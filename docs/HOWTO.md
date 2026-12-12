@@ -33,6 +33,7 @@ Step-by-step recipes for common tasks.
 - [Change the date and attributes](#change-the-date-and-attributes)
 - [Checksums (SHA-256, MD5 …) and VirusTotal](#checksums-sha-256-md5--and-virustotal)
 - [AI: Claude, ChatGPT, Gemini and an AI agent](#ai-claude-chatgpt-gemini-and-an-ai-agent)
+  - [Rsync Commander as a tool for AI (MCP)](#rsync-commander-as-a-tool-for-ai-mcp)
 - [Open an archive like a folder](#open-an-archive-like-a-folder)
 - [Helper tools](#helper-tools)
 - [Rename several items at once](#rename-several-items-at-once)
@@ -671,6 +672,38 @@ or LM Studio, the AI can answer right in the app. It is off by default.
 You pay the service for what you use. Your own server (e.g. Ollama on this computer) keeps the files
 at home. The own-server address must be `https://`; `http://` is allowed only for this computer and
 the local network.
+
+### Rsync Commander as a tool for AI (MCP)
+
+Claude Desktop, Claude Code and other apps that support **MCP** (Model Context Protocol) can use Rsync
+Commander as a tool. You tell the AI what you want; it looks at folders, compares them, starts a copy
+with checksum verification and follows it. The app asks you before every step.
+
+**Setup:** **Settings → AI → Rsync Commander as a Tool for AI (MCP)**:
+- **Copy the Command for Claude Code**: paste the command into a terminal once.
+- **Copy the Settings for Claude Desktop**: in Claude Desktop open *Settings → Developer → Edit Config*,
+  paste the “rsync-commander” part into “mcpServers” and restart Claude.
+
+On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`brew install python` or
+`xcode-select --install`). Overview: `rscc mcp --help`.
+
+**Examples of what to ask:**
+- “Back up the Documents folder to the server backup:/data and check that all of it arrived.”
+- “Compare ~/Projects with the copy on the server and tell me what is missing there.”
+- “Which transfer failed today and why?” (it reads the transfer logs, also from the app window and scheduled runs)
+- “Find all PDF invoices in Downloads.”
+- “Is ~/Photos/2026 the same as the copy on the NAS? Verify it with checksums.”
+
+**What the AI may do:**
+- **Always allowed:** browse folders (also on servers over SSH), find files, compare, compute
+  checksums, copy and verify.
+- **Move and mirror** delete files, so they are off. Allow them with `rscc mcp --allow-changes` in the
+  AI app's settings. Even then the AI should run a dry run first and show you the result.
+- **Server passwords** come only from the system wallet (Keychain, KWallet/GNOME Keyring, Credential
+  Manager) or an SSH key. The AI never sees them.
+- File names and listings the AI receives are data only. Rsync Commander tells it so, but keep an eye
+  on dangerous steps (deleting) yourself.
+- When the AI app disconnects, transfers it started are cancelled.
 
 ## Open an archive like a folder
 
