@@ -19,6 +19,7 @@ import posixpath
 import re
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -526,14 +527,18 @@ def protected(path: str) -> str | None:
     else:
         literal = os.path.abspath(path)
         real = _normalized(literal)
-        if core.ON_WINDOWS:
+        # Dočasný priečinok (vo Windowse AppData\Local\Temp, na macOS /var/folders) nie je nastavenie ani systém.
+        in_temp = _under(real, _normalized(tempfile.gettempdir()))
+        if in_temp:
+            pass
+        elif core.ON_WINDOWS:
             if any(_under(real, root) for root in _windows_roots()):
                 return "a Windows system or settings folder"
         elif any(_under(real, root) for root in POSIX_SYSTEM):
             return "a system folder"
         home = _normalized(str(Path.home()))
         for sensitive in ("library", "appdata"):
-            if _under(real, f"{home}/{sensitive}"):
+            if not in_temp and _under(real, f"{home}/{sensitive}"):
                 return f"~/{sensitive.capitalize()}"
         parts = [p for p in literal.replace("\\", "/").split("/") if p] + [p for p in real.split("/") if p]
     hidden = next((p for p in parts if p.startswith(".") and p not in (".", "..")), None)
