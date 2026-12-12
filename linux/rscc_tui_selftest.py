@@ -245,6 +245,68 @@ async def main() -> int:
             check(not app.jobs, "X vymaže dokončené")
             await pilot.press("escape")
 
+            # TFTP proti skúšobnému serveru: odoslanie označeného súboru a stiahnutie do priečinka panela
+            server_dir = work / "tftp-server"
+            server_dir.mkdir()
+            server = subprocess.Popen([sys.executable, str(HERE.parent / "scripts" / "testing" / "tftp_server.py"), str(server_dir)],
+                                      stdout=subprocess.PIPE, text=True)
+            try:
+                tftp_port = server.stdout.readline().strip()
+                lp.table.move_cursor(row=names(lp).index("x3.txt"))
+                await app.run_action("tftp")
+                await pilot.pause()
+                screen = app.screen
+                check(isinstance(screen, rscc_tui.TFTPScreen) and screen.file == str(left / "x3.txt")
+                      and not screen.query_one("#download", rscc_tui.Checkbox).value, "TFTP: okno s označeným súborom na odoslanie")
+                screen.query_one("#host", rscc_tui.Input).value = "127.0.0.1"
+                screen.query_one("#port", rscc_tui.Input).value = tftp_port
+                screen.query_one("#name", rscc_tui.Input).value = "cfg.txt"
+                screen.query_one("#yes", rscc_tui.Button).press()
+                await wait_for(pilot, lambda: (server_dir / "cfg.txt").exists() and not screen.running, 20)
+                check((server_dir / "cfg.txt").read_bytes() == (left / "x3.txt").read_bytes(), "TFTP: odoslanie do zariadenia")
+                screen.query_one("#download", rscc_tui.Checkbox).value = True
+                screen.query_one("#name", rscc_tui.Input).value = "../cfg.txt"
+                await pilot.pause()
+                screen.query_one("#yes", rscc_tui.Button).press()
+                await wait_for(pilot, lambda: (left / "cfg.txt").exists() and not screen.running, 20)
+                check((left / "cfg.txt").read_bytes() == (left / "x3.txt").read_bytes(),
+                      "TFTP: stiahnutie do priečinka panela, len pod menom súboru")
+                await pilot.press("escape")
+                await pilot.pause()
+            finally:
+                server.terminate()
+            await app.run_action("serial")
+            await pilot.pause()
+            check(not isinstance(app.screen, rscc_tui.SerialScreen) or app.screen.ports,
+                  "sériová konzola: bez kábla len hlásenie, s káblom výber")
+            if isinstance(app.screen, rscc_tui.SerialScreen):
+                await pilot.press("escape")
+            # s (predstieraným) káblom: výber rýchlosti a záznamu → príkaz pre konzolu
+            module = rscc_tui.devices()
+            saved_ports, saved_tool = module.SerialConsole.ports, module.SerialConsole.tool
+            module.SerialConsole.ports = staticmethod(lambda: [("/dev/null", "Skúšobný kábel")])
+            module.SerialConsole.tool = staticmethod(lambda: "/usr/bin/tio")
+            opened = []
+            saved_open = app._serial_open
+            app._serial_open = lambda choice: opened.append(choice)
+            try:
+                await app.run_action("serial")
+                await pilot.pause()
+                screen = app.screen
+                screen.query_one("#speed", rscc_tui.OptionList).highlighted = module.SerialConsole.SPEEDS.index(115200) + 1
+                screen.query_one("#log", rscc_tui.Checkbox).value = True
+                screen.query_one("#yes", rscc_tui.Button).press()
+                await pilot.pause()
+                tool, port, speed, log = opened[0] if opened else (None, None, None, None)
+                check(tool == "/usr/bin/tio" and port == "/dev/null" and speed == 115200 and log
+                      and os.path.dirname(log) == lp.path and not isinstance(app.screen, rscc_tui.SerialScreen),
+                      "sériová konzola: kábel, rýchlosť a záznam do priečinka panela")
+                check(module.SerialConsole.command(tool, port, speed, log)[:4] == ["/usr/bin/tio", "-b", "115200", "/dev/null"],
+                      "sériová konzola: príkaz pre tio")
+            finally:
+                module.SerialConsole.ports, module.SerialConsole.tool = saved_ports, saved_tool
+                app._serial_open = saved_open
+
             # veľkosť priečinka a kontrolné súčty
             lp.table.move_cursor(row=names(lp).index("Photos"))
             await app.run_action("dir_size")

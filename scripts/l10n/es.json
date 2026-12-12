@@ -1288,5 +1288,19 @@
  "Spustiť hneď popri ňom": "Iniciar ahora a la vez",
  "Prenos vo fronte počká, kým skončí všetko, čo bežalo, keď ste ho zadali, a prenosy pred ním vo fronte. V okne Prenosy sa dá spustiť hneď alebo posunúť vo fronte.": "Una transferencia en cola espera a que terminen todas las que estaban en curso cuando la añadió y las que van delante en la cola. En la ventana Transferencias puede iniciarla de inmediato o moverla en la cola.",
  "Keď už beží iný prenos:": "Cuando ya hay otra transferencia en curso:",
- "Beží viac prenosov naraz: ktorý ukázať vo výpise a v riadku s priebehom": "Hay varias transferencias en curso: cuál mostrar en la salida y en la fila de progreso"
+ "Beží viac prenosov naraz: ktorý ukázať vo výpise a v riadku s priebehom": "Hay varias transferencias en curso: cuál mostrar en la salida y en la fila de progreso",
+ "Sériová konzola %@, %@ b/s – späť do panelov: ukončite konzolu.": "Consola serie %@, %@ b/s – para volver a los paneles, salga de la consola.",
+ "Označte v paneli súbor, ktorý sa má odoslať.": "Seleccione en el panel el archivo que se va a enviar.",
+ "Stiahnuť súbor zo zariadenia (inak odoslať označený súbor)": "Descargar un archivo del dispositivo (si no, enviar el archivo seleccionado)",
+ "Záznam: %@": "Registro: %@",
+ "Zaznamenať reláciu do súboru v priečinku panela": "Registrar la sesión en un archivo de la carpeta del panel",
+ "Nenašiel sa žiadny USB sériový kábel. Pripojte konzolový kábel (USB) a skúste znova.": "No se encontró ningún cable serie USB. Conecte el cable de consola (USB) e inténtelo de nuevo.",
+ "Chýba program na sériovú konzolu. Nainštalujte PuTTY (winget install PuTTY.PuTTY).": "Falta un programa de consola serie. Instale PuTTY (winget install PuTTY.PuTTY).",
+ "Chýba program na sériovú konzolu. Nainštalujte napr. tio: sudo apt install tio (alebo picocom, minicom, screen).": "Falta un programa de consola serie. Instale p. ej. tio: sudo apt install tio (o picocom, minicom, screen).",
+ "TFTP a sériová konzola pracujú s priečinkom na tomto počítači – otvorte ho v paneli.": "TFTP y la consola serie trabajan con una carpeta de este equipo: abra una en el panel.",
+ "Do fronty – počká, kým skončí to, čo beží teraz": "A la cola: espera a que termine lo que se está ejecutando ahora",
+ "Prenos je vo fronte – spustí sa, keď skončí to, čo beží teraz (Ctrl+T).": "La transferencia está en la cola: empezará cuando termine lo que se está ejecutando ahora (Ctrl+T).",
+ "P pozastaviť / pokračovať · N spustiť hneď · - + posunúť vo fronte · Delete zrušiť · X vymazať dokončené · Esc": "P pausar / reanudar · N iniciar ya · - + mover en la cola · Supr cancelar · X borrar terminadas · Esc",
+ "beží: %@": "en curso: %@",
+ "Už beží iný prenos – „%@“": "Ya hay otra transferencia en curso: «%@»"
 }

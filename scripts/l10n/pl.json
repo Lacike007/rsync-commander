@@ -1288,5 +1288,19 @@
  "Spustiť hneď popri ňom": "Uruchom od razu obok niego",
  "Prenos vo fronte počká, kým skončí všetko, čo bežalo, keď ste ho zadali, a prenosy pred ním vo fronte. V okne Prenosy sa dá spustiť hneď alebo posunúť vo fronte.": "Transfer w kolejce czeka, aż skończy się wszystko, co trwało w chwili jego dodania, oraz transfery przed nim w kolejce. W oknie Transfery można go uruchomić od razu albo przesunąć w kolejce.",
  "Keď už beží iný prenos:": "Gdy inny transfer już trwa:",
- "Beží viac prenosov naraz: ktorý ukázať vo výpise a v riadku s priebehom": "Trwa kilka transferów naraz: który pokazać w wynikach i w wierszu postępu"
+ "Beží viac prenosov naraz: ktorý ukázať vo výpise a v riadku s priebehom": "Trwa kilka transferów naraz: który pokazać w wynikach i w wierszu postępu",
+ "Sériová konzola %@, %@ b/s – späť do panelov: ukončite konzolu.": "Konsola szeregowa %@, %@ b/s – powrót do paneli: zakończ konsolę.",
+ "Označte v paneli súbor, ktorý sa má odoslať.": "Zaznacz w panelu plik do wysłania.",
+ "Stiahnuť súbor zo zariadenia (inak odoslať označený súbor)": "Pobierz plik z urządzenia (w przeciwnym razie wyślij zaznaczony plik)",
+ "Záznam: %@": "Zapis: %@",
+ "Zaznamenať reláciu do súboru v priečinku panela": "Zapisz sesję do pliku w folderze panelu",
+ "Nenašiel sa žiadny USB sériový kábel. Pripojte konzolový kábel (USB) a skúste znova.": "Nie znaleziono kabla szeregowego USB. Podłącz kabel konsolowy (USB) i spróbuj ponownie.",
+ "Chýba program na sériovú konzolu. Nainštalujte PuTTY (winget install PuTTY.PuTTY).": "Brak programu konsoli szeregowej. Zainstaluj PuTTY (winget install PuTTY.PuTTY).",
+ "Chýba program na sériovú konzolu. Nainštalujte napr. tio: sudo apt install tio (alebo picocom, minicom, screen).": "Brak programu konsoli szeregowej. Zainstaluj np. tio: sudo apt install tio (lub picocom, minicom, screen).",
+ "TFTP a sériová konzola pracujú s priečinkom na tomto počítači – otvorte ho v paneli.": "TFTP i konsola szeregowa działają z folderem na tym komputerze – otwórz go w panelu.",
+ "Do fronty – počká, kým skončí to, čo beží teraz": "Do kolejki – poczeka, aż skończy się to, co trwa teraz",
+ "Prenos je vo fronte – spustí sa, keď skončí to, čo beží teraz (Ctrl+T).": "Transfer jest w kolejce – zacznie się, gdy skończy się to, co trwa teraz (Ctrl+T).",
+ "P pozastaviť / pokračovať · N spustiť hneď · - + posunúť vo fronte · Delete zrušiť · X vymazať dokončené · Esc": "P wstrzymaj / wznów · N uruchom teraz · - + przesuń w kolejce · Delete anuluj · X usuń zakończone · Esc",
+ "beží: %@": "w toku: %@",
+ "Už beží iný prenos – „%@“": "Inny transfer już trwa – „%@”"
 }

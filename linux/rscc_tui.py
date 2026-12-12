@@ -265,6 +265,65 @@ EN = {
     "Doplniť nulu pred jednociferné číslo": "Pad single digits with a zero",
     "Všetko malými písmenami": "All lower case",
     "Prenosy ešte bežia alebo čakajú (%d). Ukončiť a zrušiť ich?": "Transfers are still running or waiting (%d). Quit and cancel them?",
+    "Stiahnuť": "Get",
+    "Odoslať": "Send",
+    "Zisťujem rýchlosť linky…": "Detecting the line speed…",
+    "Zadajte adresu zariadenia, napr. 192.168.1.1.": "Enter the device's address, e.g. 192.168.1.1.",
+    "Zadajte názov súboru v zariadení.": "Enter the file name on the device.",
+    "Sťahujem…": "Downloading…",
+    "Odosielam…": "Sending…",
+    "TFTP – zariadenie v sieti…": "TFTP – Network Device…",
+    "Sériová konzola…": "Serial Console…",
+    "TFTP a sériová konzola pracujú s priečinkom na tomto počítači – otvorte ho v paneli.": "TFTP and the serial console work with a folder on this computer – open one in the pane.",
+    "Nenašiel sa žiadny USB sériový kábel. Pripojte konzolový kábel (USB) a skúste znova.": "No USB serial cable was found. Connect the console cable (USB) and try again.",
+    "Stiahnuť súbor zo zariadenia (inak odoslať označený súbor)": "Download a file from the device (otherwise send the selected file)",
+    "Uloží sa do: %s": "Will save to: %s",
+    "Odošle sa: %s": "Will send: %s",
+    "Port je číslo od 1 do 65535.": "The port is a number from 1 to 65535.",
+    "Označte v paneli súbor, ktorý sa má odoslať.": "Select the file to send in the pane.",
+    "✓ Odoslané.": "✓ Sent.",
+    "Zaznamenať reláciu do súboru v priečinku panela": "Log the session to a file in the pane’s folder",
+    "Chýba program na sériovú konzolu. Nainštalujte PuTTY (winget install PuTTY.PuTTY).": "A serial console program is missing. Install PuTTY (winget install PuTTY.PuTTY).",
+    "Chýba program na sériovú konzolu. Nainštalujte napr. tio: sudo apt install tio (alebo picocom, minicom, screen).": "A serial console program is missing. Install e.g. tio: sudo apt install tio (or picocom, minicom, screen).",
+    "Sériová konzola %s, %d b/s – späť do panelov: ukončite konzolu.": "Serial console %s, %d bps – to return to the panes, quit the console.",
+    "TFTP – zariadenie v sieti": "TFTP – Network Device",
+    "Na nahranie firmvéru alebo konfigurácie do switcha, routera, telefónu a pod. a na stiahnutie súboru z neho. TFTP nemá heslo ani šifrovanie – používajte ho len v miestnej sieti.": "For uploading firmware or a configuration to a switch, router, phone etc. and downloading a file from it. TFTP has no password and no encryption – use it only on your local network.",
+    "V priečinku je podpriečinok s menom „%s“ – zvoľte iný názov.": "There is a subfolder named “%s” in the folder – choose another name.",
+    "Prepísať ho súborom zo zariadenia?": "Replace it with the file from the device?",
+    "Prepísať": "Overwrite",
+    "✓ Stiahnuté do „%s“.": "✓ Saved to “%s”.",
+    "Sériová konzola": "Serial Console",
+    "Kábel:": "Cable:",
+    "Rýchlosť:": "Speed:",
+    "Otvoriť konzolu": "Open Console",
+    "Záznam: %s": "Log: %s",
+    "Zariadenie:": "Device:",
+    "Port:": "Port:",
+    "Názov v zariadení:": "Name on the device:",
+    "napr. firmware.bin": "e.g. firmware.bin",
+    "„%s“ už v priečinku je": "“%s” Is Already in the Folder",
+    "Zistiť automaticky": "Detect automatically",
+    "súbor sa nenašiel": "file not found",
+    "prístup odmietnutý": "access denied",
+    "zariadeniu došlo miesto": "the device is out of space",
+    "súbor už existuje": "the file already exists",
+    "Zariadenie neodpovedá. Skontrolujte adresu, či na ňom beží TFTP server (UDP port 69) a či ho nezablokoval firewall.": "The device does not answer. Check the address, that a TFTP server runs on it (UDP port 69) and that no firewall blocks it.",
+    "USB sériový port": "USB serial port",
+    "K portu nemáte prístup. Pridajte sa do skupiny %s a znova sa prihláste:\n\nsudo usermod -aG %s $USER": "You have no access to the port. Add yourself to the %s group and log in again:\n\nsudo usermod -aG %s $USER",
+    "Súbor je pre TFTP priveľký.": "The file is too large for TFTP.",
+    "konzola": "console",
+    "Prenos bol zrušený.": "The transfer was cancelled.",
+    "Súbor sa nedá prečítať.": "The file cannot be read.",
+    "Port používa iný program (napr. už otvorená konzola).": "Another program is using the port (for example a console that is already open).",
+    "Koniec: Ctrl-T, potom Q. Break (napr. obnova hesla): Ctrl-T, potom B.": "Quit: Ctrl-T, then Q. Break (e.g. password recovery): Ctrl-T, then B.",
+    "Koniec: Ctrl-A, potom Ctrl-X. Break (napr. obnova hesla): Ctrl-A, potom Ctrl-\\.": "Quit: Ctrl-A, then Ctrl-X. Break (e.g. password recovery): Ctrl-A, then Ctrl-\\.",
+    "Koniec: Ctrl-A, potom X. Break (napr. obnova hesla): Ctrl-A, potom F.": "Quit: Ctrl-A, then X. Break (e.g. password recovery): Ctrl-A, then F.",
+    "Koniec: Ctrl-A, potom K a Y. Break (napr. obnova hesla): Ctrl-A, potom B.": "Quit: Ctrl-A, then K and Y. Break (e.g. password recovery): Ctrl-A, then B.",
+    "Break (napr. obnova hesla): pravý klik na titulok okna PuTTY → Special Command → Break.": "Break (e.g. password recovery): right-click the PuTTY title bar → Special Command → Break.",
+    "Súbor sa nedá zapísať.": "The file cannot be written.",
+    "Adresa „%s“ sa nenašla.": "The address “%s” was not found.",
+    "Zariadenie odmietlo prenos: %s": "The device refused the transfer: %s",
+    "Sériový port": "Serial port",
 }
 
 HELP_SK = """Rsync Commander v termináli – dva panely
@@ -893,6 +952,260 @@ class FavoritesScreen(Choose):
         self.app.push_screen(Confirm(T("Odobrať z obľúbených"),
                                      Text(core.safe(core.Favorites.title(item)) + "\n" + core.safe(item["path"])),
                                      T("Odobrať")), confirmed)
+
+
+def devices():
+    """Spoločný modul s TFTP a sériovou konzolou (ten istý ako v okne appky), s prekladom rozhrania."""
+    import rsc_devices
+    rsc_devices.T = T
+    return rsc_devices
+
+
+class TFTPScreen(Dialog):
+    """TFTP: nahrať súbor z panela do switcha, routera a pod., alebo stiahnuť súbor z neho do priečinka panela.
+    To isté ako TFTP v okne appky (rsc_devices.TFTP). Bez hesla a šifrovania – len pre miestnu sieť."""
+    DEFAULT_CSS = """
+    TFTPScreen .row { height: auto; }
+    TFTPScreen .row Input { width: 1fr; }
+    TFTPScreen .lbl { width: 22; padding-top: 1; }
+    TFTPScreen Checkbox { height: auto; border: none; padding: 0; margin: 0; }
+    TFTPScreen #status { margin-top: 1; height: auto; }
+    """
+
+    def __init__(self, folder: str, file: str | None):
+        super().__init__()
+        self.folder, self.file = folder, file
+        self.running = False
+        self.cancelled = False
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(Text(T("TFTP – zariadenie v sieti")), classes="title")
+            yield Static(Text(T("Na nahranie firmvéru alebo konfigurácie do switcha, routera, telefónu a pod. a na stiahnutie súboru z neho. TFTP nemá heslo ani šifrovanie – používajte ho len v miestnej sieti.")))
+            with Horizontal(classes="row"):
+                yield Static(Text(T("Zariadenie:")), classes="lbl")
+                yield Input(placeholder="192.168.1.1", id="host")
+            with Horizontal(classes="row"):
+                yield Static(Text(T("Port:")), classes="lbl")
+                yield Input(value="69", id="port")
+            with Horizontal(classes="row"):
+                yield Static(Text(T("Názov v zariadení:")), classes="lbl")
+                yield Input(value=os.path.basename(self.file) if self.file else "", placeholder=T("napr. firmware.bin"),
+                            id="name")
+            yield Checkbox(T("Stiahnuť súbor zo zariadenia (inak odoslať označený súbor)"), value=self.file is None,
+                           id="download")
+            yield Static(Text(""), id="status")
+            with Horizontal(classes="buttons"):
+                yield Button(T("Zavrieť"), id="no")
+                yield Button(T("Spustiť"), id="yes", variant="primary")
+
+    def on_mount(self) -> None:
+        self.query_one("#host", Input).focus()
+        self._describe()
+
+    def on_checkbox_changed(self, _event) -> None:
+        self._describe()
+
+    def _describe(self) -> None:
+        download = self.query_one("#download", Checkbox).value
+        self.query_one("#yes", Button).label = T("Stiahnuť") if download else T("Odoslať")
+        self._status(T("Uloží sa do: %s") % display_path(self.folder) if download
+                     else T("Odošle sa: %s") % display_path(self.file or "—"))
+
+    def _status(self, text: str) -> None:
+        self.query_one("#status", Static).update(Text(core.safe(text)))
+
+    def on_input_submitted(self, _event: Input.Submitted) -> None:
+        self._go()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "yes":
+            self._go()
+        else:
+            self.action_cancel()
+
+    def action_cancel(self) -> None:
+        # Esc počas prenosu ho najprv zruší (zariadenie dostane chybu), až potom zavrie okno.
+        if self.running:
+            self.cancelled = True
+            return
+        self.dismiss(None)
+
+    def _go(self) -> None:
+        if self.running:
+            return
+        tftp = devices().TFTP
+        host = self.query_one("#host", Input).value.strip()
+        name = self.query_one("#name", Input).value.strip()
+        download = self.query_one("#download", Checkbox).value
+        try:
+            port = int(self.query_one("#port", Input).value.strip())
+            if not 1 <= port <= 65535:
+                raise ValueError
+        except ValueError:
+            self._status(T("Port je číslo od 1 do 65535."))
+            return
+        if not host:
+            self._status(T("Zadajte adresu zariadenia, napr. 192.168.1.1."))
+            return
+        if not name:
+            self._status(T("Zadajte názov súboru v zariadení."))
+            return
+        target = None
+        if download:
+            local = tftp.local_name(name)
+            if not local:
+                self._status(T("Zadajte názov súboru v zariadení."))
+                return
+            target = os.path.join(self.folder, local)
+            if os.path.isdir(target):
+                self._status(T("V priečinku je podpriečinok s menom „%s“ – zvoľte iný názov.") % local)
+                return
+            if os.path.lexists(target):
+                self.app.push_screen(Confirm(T("„%s“ už v priečinku je") % local, T("Prepísať ho súborom zo zariadenia?"),
+                                             T("Prepísať"), danger=True),
+                                     lambda yes: yes and self._start(host, port, name, target))
+                return
+        elif not self.file:
+            self._status(T("Označte v paneli súbor, ktorý sa má odoslať."))
+            return
+        self._start(host, port, name, target)
+
+    def _start(self, host: str, port: int, name: str, target: str | None) -> None:
+        self.running, self.cancelled = True, False
+        self.query_one("#yes", Button).disabled = True
+        self._status(T("Sťahujem…") if target else T("Odosielam…"))
+        self._transfer(host, port, name, target)
+
+    @work(thread=True)
+    def _transfer(self, host: str, port: int, name: str, target: str | None) -> None:
+        module = devices()
+
+        def report(done, _total) -> None:
+            self.app.call_from_thread(self._status, (T("Sťahujem…") if target else T("Odosielam…")) + " " + human(done))
+        failure = None
+        try:
+            if target:
+                module.TFTP.get(name, host, port, target, report, lambda: self.cancelled)
+            else:
+                module.TFTP.put(self.file, host, port, name, report, lambda: self.cancelled)
+        except module.TFTPFailed as problem:
+            failure = str(problem)
+        except OSError as problem:
+            failure = problem.strerror or str(problem)
+        self.app.call_from_thread(self._finished, failure, target)
+
+    def _finished(self, failure: str | None, target: str | None) -> None:
+        self.running = False
+        self.query_one("#yes", Button).disabled = False
+        if failure:
+            self._status("✗ " + failure)
+        elif target:
+            self._status(T("✓ Stiahnuté do „%s“.") % os.path.basename(target))
+            self.app.action_refresh()  # type: ignore[attr-defined]
+        else:
+            self._status(T("✓ Odoslané."))
+
+
+class SerialScreen(Dialog):
+    """Sériová konzola switcha, routera a pod. cez USB kábel: výber kábla a rýchlosti (alebo zistiť automaticky),
+    záznam relácie do priečinka panela. Konzola (tio, picocom, minicom, screen) beží v tomto termináli – panely sa
+    zatiaľ skryjú a po jej ukončení sa vrátia. Na Windowse sa otvorí PuTTY. Ako okno appky (rsc_devices)."""
+    DEFAULT_CSS = """
+    SerialScreen OptionList { height: auto; max-height: 8; }
+    SerialScreen Checkbox { height: auto; border: none; padding: 0; margin: 0; }
+    SerialScreen .sub { margin-top: 1; text-style: bold; }
+    SerialScreen #status { margin-top: 1; height: auto; }
+    """
+
+    def __init__(self, folder: str | None):
+        super().__init__()
+        self.folder = folder
+        self.ports = devices().SerialConsole.ports()
+        self.running = False
+        self.closed = False
+
+    def compose(self) -> ComposeResult:
+        module = devices()
+        with Vertical():
+            yield Static(Text(T("Sériová konzola")), classes="title")
+            yield Static(Text(T("Kábel:")), classes="sub")
+            yield OptionList(*[Option(Text(core.safe(label)), id=path) for path, label in self.ports], id="port")
+            yield Static(Text(T("Rýchlosť:")), classes="sub")
+            yield OptionList(Option(Text(T("Zistiť automaticky")), id="0"),
+                             *[Option(Text(f"{speed} b/s"), id=str(speed)) for speed in module.SerialConsole.SPEEDS],
+                             id="speed")
+            yield Checkbox(T("Zaznamenať reláciu do súboru v priečinku panela"), value=False, id="log",
+                           disabled=not self.folder)
+            yield Static(Text(""), id="status")
+            with Horizontal(classes="buttons"):
+                yield Button(T("Zavrieť"), id="no")
+                yield Button(T("Otvoriť konzolu"), id="yes", variant="primary")
+
+    def on_mount(self) -> None:
+        self.query_one("#port", OptionList).highlighted = 0
+        self.query_one("#speed", OptionList).highlighted = 0
+        self.query_one("#port", OptionList).focus()
+
+    def _status(self, text: str) -> None:
+        self.query_one("#status", Static).update(Text(core.safe(text)))
+
+    def action_cancel(self) -> None:
+        self.closed = True
+        self.dismiss(None)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "yes":
+            self._open()
+        else:
+            self.action_cancel()
+
+    def _open(self) -> None:
+        if self.running:
+            return
+        console = devices().SerialConsole
+        ports, speeds = self.query_one("#port", OptionList), self.query_one("#speed", OptionList)
+        if ports.highlighted is None:
+            return
+        port = self.ports[ports.highlighted][0]
+        chosen = 0 if speeds.highlighted in (None, 0) else console.SPEEDS[speeds.highlighted - 1]
+        tool = console.tool()
+        if not tool:
+            self._status(T("Chýba program na sériovú konzolu. Nainštalujte PuTTY (winget install PuTTY.PuTTY).") if core.ON_WINDOWS
+                         else T("Chýba program na sériovú konzolu. Nainštalujte napr. tio: sudo apt install tio (alebo picocom, minicom, screen)."))
+            return
+        if not core.ON_WINDOWS and not os.access(port, os.R_OK | os.W_OK):
+            self._status("✗ " + console.access_hint(port))
+            return
+        log = (console.free_log_path(self.folder, port)
+               if self.folder and self.query_one("#log", Checkbox).value else None)
+        if chosen:
+            self.dismiss((tool, port, chosen, log))
+            return
+        self.running = True
+        self.query_one("#yes", Button).disabled = True
+        self._status(T("Zisťujem rýchlosť linky…"))
+        self._detect(tool, port, log)
+
+    @work(thread=True)
+    def _detect(self, tool: str, port: str, log: str | None) -> None:
+        module = devices()
+        try:
+            speed, preview = module.SerialConsole.detect(port, lambda: self.closed)
+            failure = None
+        except (module.SerialFailed, OSError) as problem:
+            speed, preview, failure = None, "", str(problem)
+        if not self.closed:
+            self.app.call_from_thread(self._detected, tool, port, log, speed, preview, failure)
+
+    def _detected(self, tool, port, log, speed, preview, failure) -> None:
+        self.running = False
+        self.query_one("#yes", Button).disabled = False
+        if failure:
+            self._status("✗ " + failure)
+            return
+        # Bez odpovede zariadenia 9600 b/s (Cisco, HP/Aruba, Juniper a väčšina switchov) – ako okno appky.
+        self.dismiss((tool, port, speed or 9600, log))
 
 
 class TransferDialog(Dialog):
@@ -2192,6 +2505,7 @@ class Commander(App):
                    ("pack", T("Zbaliť do ZIP…")), ("shell", T("Príkazový riadok tu (Ctrl+O)")),
                    ("multi_rename", T("Hromadné premenovanie… (Ctrl+N)")), ("duplicates", T("Hľadať duplikáty…")),
                    ("dir_size", T("Veľkosť priečinkov")),
+                   ("tftp", T("TFTP – zariadenie v sieti…")), ("serial", T("Sériová konzola…")),
                    ("checksums", T("Kontrolné súčty…")), ("sort_menu", T("Triediť…")), ("filter", T("Filter…")),
                    ("same", T("Rovnaký priečinok v druhom paneli")),
                    ("swap", T("Vymeniť panely")), ("goto", T("Ísť na cestu…")),
@@ -2637,6 +2951,57 @@ class Commander(App):
             print(T("Príkazový riadok v %s – späť do panelov: exit") % core.safe(display_path(folder)), flush=True)
             try:
                 subprocess.call(command, cwd=cwd)
+            except OSError as problem:
+                print(core.safe(str(problem)))
+        self.action_refresh()
+
+    def _local_folder(self) -> str | None:
+        """Priečinok aktívneho panela na tomto počítači (nie server, nie archív) – inak None s hlásením."""
+        pane = self.active
+        if pane.archive or is_remote(pane.path):
+            self.notify(T("TFTP a sériová konzola pracujú s priečinkom na tomto počítači – otvorte ho v paneli."),
+                        severity="warning", markup=False)
+            return None
+        return pane.path
+
+    def action_tftp(self) -> None:
+        folder = self._local_folder()
+        if folder is None:
+            return
+        files = [e for e in self.active.chosen() if not e["dir"]]
+        file = join(folder, files[0]["name"]) if files else None
+        self.push_screen(TFTPScreen(folder, file))
+
+    def action_serial(self) -> None:
+        pane = self.active
+        folder = None if pane.archive or is_remote(pane.path) else pane.path
+        if not devices().SerialConsole.ports():
+            self.notify(T("Nenašiel sa žiadny USB sériový kábel. Pripojte konzolový kábel (USB) a skúste znova."),
+                        severity="warning", markup=False)
+            return
+        self.push_screen(SerialScreen(folder), self._serial_open)
+
+    def _serial_open(self, choice) -> None:
+        if not choice:
+            return
+        tool, port, speed, log = choice
+        console = devices().SerialConsole
+        command = console.command(tool, port, speed, log)
+        if console.tool_name(tool) == "minicom":
+            console.write_minirc()
+        if core.ON_WINDOWS:
+            try:
+                subprocess.Popen(command, cwd=str(Path.home()))  # noqa: S603 – PuTTY je samostatné okno
+            except OSError as problem:
+                self.notify(core.safe(str(problem)), severity="error", markup=False)
+            return
+        with self.suspend():
+            print(T("Sériová konzola %s, %d b/s – späť do panelov: ukončite konzolu.") % (core.safe(port), speed), flush=True)
+            print(console.hint(tool), flush=True)
+            if log:
+                print(T("Záznam: %s") % core.safe(log), flush=True)
+            try:
+                subprocess.call(command)
             except OSError as problem:
                 print(core.safe(str(problem)))
         self.action_refresh()

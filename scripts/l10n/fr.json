@@ -1288,5 +1288,19 @@
  "Spustiť hneď popri ňom": "Démarrer tout de suite en parallèle",
  "Prenos vo fronte počká, kým skončí všetko, čo bežalo, keď ste ho zadali, a prenosy pred ním vo fronte. V okne Prenosy sa dá spustiť hneď alebo posunúť vo fronte.": "Un transfert en file d’attente attend la fin de tout ce qui tournait quand vous l’avez ajouté, et des transferts qui le précèdent dans la file. Dans la fenêtre Transferts, vous pouvez le démarrer tout de suite ou le déplacer dans la file.",
  "Keď už beží iný prenos:": "Quand un autre transfert est déjà en cours :",
- "Beží viac prenosov naraz: ktorý ukázať vo výpise a v riadku s priebehom": "Plusieurs transferts sont en cours : lequel afficher dans la sortie et dans la ligne de progression"
+ "Beží viac prenosov naraz: ktorý ukázať vo výpise a v riadku s priebehom": "Plusieurs transferts sont en cours : lequel afficher dans la sortie et dans la ligne de progression",
+ "Sériová konzola %@, %@ b/s – späť do panelov: ukončite konzolu.": "Console série %@, %@ b/s – pour revenir aux panneaux, quittez la console.",
+ "Označte v paneli súbor, ktorý sa má odoslať.": "Sélectionnez dans le panneau le fichier à envoyer.",
+ "Stiahnuť súbor zo zariadenia (inak odoslať označený súbor)": "Télécharger un fichier depuis l’appareil (sinon envoyer le fichier sélectionné)",
+ "Záznam: %@": "Journal : %@",
+ "Zaznamenať reláciu do súboru v priečinku panela": "Enregistrer la session dans un fichier du dossier du panneau",
+ "Nenašiel sa žiadny USB sériový kábel. Pripojte konzolový kábel (USB) a skúste znova.": "Aucun câble série USB trouvé. Branchez le câble console (USB) et réessayez.",
+ "Chýba program na sériovú konzolu. Nainštalujte PuTTY (winget install PuTTY.PuTTY).": "Il manque un programme de console série. Installez PuTTY (winget install PuTTY.PuTTY).",
+ "Chýba program na sériovú konzolu. Nainštalujte napr. tio: sudo apt install tio (alebo picocom, minicom, screen).": "Il manque un programme de console série. Installez par ex. tio : sudo apt install tio (ou picocom, minicom, screen).",
+ "TFTP a sériová konzola pracujú s priečinkom na tomto počítači – otvorte ho v paneli.": "TFTP et la console série utilisent un dossier de cet ordinateur – ouvrez-en un dans le panneau.",
+ "Do fronty – počká, kým skončí to, čo beží teraz": "File d’attente – attend la fin de ce qui tourne maintenant",
+ "Prenos je vo fronte – spustí sa, keď skončí to, čo beží teraz (Ctrl+T).": "Le transfert est en file d’attente – il démarrera quand ce qui tourne maintenant sera terminé (Ctrl+T).",
+ "P pozastaviť / pokračovať · N spustiť hneď · - + posunúť vo fronte · Delete zrušiť · X vymazať dokončené · Esc": "P pause / reprise · N démarrer · - + déplacer dans la file · Suppr annuler · X effacer les terminés · Échap",
+ "beží: %@": "en cours : %@",
+ "Už beží iný prenos – „%@“": "Un autre transfert est déjà en cours – « %@ »"
 }
