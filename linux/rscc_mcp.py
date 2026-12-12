@@ -128,7 +128,10 @@ class Server:
                             "move (sources deleted after a verified copy), mirror (destination becomes an exact copy "
                             "of one source folder's contents – extra files there are DELETED). Allowed now: "
                             f"{changing}. Copy and move verify contents with checksums afterwards unless "
-                            "verify=false. Prefer dry_run=true first for move and mirror and show the user the result.",
+                            "verify=false. Prefer dry_run=true first for move and mirror and show the user the result."
+                            + ("" if self.allow_changes else " Without --allow-changes copy never overwrites files "
+                               "that already exist in the destination, and hidden folders (.ssh, .config …), "
+                               "~/Library, AppData and system folders cannot be a source or destination."),
              "inputSchema": {"type": "object", "properties": {
                  "mode": {"type": "string", "enum": ["copy", "verify", "move", "mirror"]},
                  "sources": {"type": "array", "items": {"type": "string"}, "description": "Local paths, +favorites "
@@ -175,6 +178,10 @@ class Server:
         value = value.strip()
         if value.startswith("-") or any(ord(c) < 32 or ord(c) == 127 for c in value):
             raise ToolError(f"not a valid path: {value!r}")
+        # Sieťové a zariadeniové cesty Windowsu (\\server\share, \\?\, //server): prístup k nim by mohol
+        # prezradiť prihlasovacie údaje Windowsu cudziemu serveru.
+        if value.startswith(("\\\\", "//")) or value.replace("/", "\\").startswith("\\\\"):
+            raise ToolError(f"network and device paths are not allowed: {value!r}")
         try:
             path = core.local_path(core.Favorites.resolve(value))
         except core.UsageError as problem:
@@ -285,6 +292,12 @@ class Server:
         for source in sources:
             if not core.is_remote(source) and not os.path.lexists(source):
                 raise ToolError(f"the source does not exist: {source}")
+        if not self.allow_changes:
+            for item in [*sources, destination]:
+                reason = protected(item)
+                if reason:
+                    raise ToolError(f"{item}: {reason} is off limits (keys, settings and system files). The user can "
+                                    f"allow it by starting the server with: rscc mcp --allow-changes")
         contents = mode in ("mirror", "verify") or bool(arguments.get("contents"))
         if contents and len(sources) != 1:
             raise ToolError("contents=true takes exactly one source folder")
@@ -294,6 +307,9 @@ class Server:
         dry_run = bool(arguments.get("dry_run"))
         if dry_run:
             engine_args.append("--dry-run")
+        # Bez --allow-changes kopírovanie nič neprepíše: súbory, ktoré v cieli už sú, ostanú tak.
+        if mode == "copy" and not self.allow_changes:
+            engine_args.append("--skip-existing")
         if arguments.get("verify") is False and mode in ("copy", "move"):
             engine_args.append("--no-verify")
         excludes = _string_list(arguments["exclude"]) if arguments.get("exclude") else []
@@ -457,6 +473,32 @@ class Server:
         return 0
 
 
+def protected(path: str) -> str | None:
+    """Miesto, kam AI bez --allow-changes nesmie kopírovať ani odkiaľ nesmie brať: skryté priečinky a súbory (.ssh,
+    .gnupg, .config, .zshrc …), knižnice a systém (~/Library, /etc …), po spustení načítané priečinky Windowsu.
+    Vráti dôvod, alebo None."""
+    if core.is_remote(path):
+        inner = path.split(":", 1)[1]
+        parts = [p for p in inner.replace("\\", "/").split("/") if p]
+    else:
+        absolute = os.path.abspath(path)
+        lowered = absolute.replace("\\", "/").lower()
+        home = str(Path.home()).replace("\\", "/").lower().rstrip("/")
+        # /var nie: na macOS sú v ňom dočasné priečinky (/var/folders).
+        system = ("/etc", "/system", "/library", "/usr", "/bin", "/sbin", "/boot", "/private/etc",
+                  "c:/windows", "c:/program files", "c:/program files (x86)", "c:/programdata")
+        if any(lowered == root or lowered.startswith(root + "/") for root in system):
+            return "a system folder"
+        for sensitive in ("library", "appdata"):
+            if lowered == f"{home}/{sensitive}" or lowered.startswith(f"{home}/{sensitive}/"):
+                return f"~/{sensitive.capitalize()}"
+        parts = [p for p in absolute.replace("\\", "/").split("/") if p]
+    hidden = next((p for p in parts if p.startswith(".") and p not in (".", "..")), None)
+    if hidden:
+        return f"a hidden file or folder ({hidden})"
+    return None
+
+
 def mcp_env() -> dict:
     """Prostredie jadra: heslo k serveru len z peňaženky, nikdy otázka v termináli (ten patrí aplikácii s AI)."""
     env = core.engine_env()
@@ -524,7 +566,9 @@ Rsync Commander as a tool for AI applications (Model Context Protocol over stdin
 folders (also on servers over SSH), find files, compare folders, compute checksums, copy and verify with
 Rsync Commander's engine, follow transfers and read recent transfer logs.
 
-  --allow-changes   also allow move and mirror (they delete files); without it only copy and verify
+  --allow-changes   also allow move and mirror (they delete files), overwriting files and hidden or system
+                    folders; without it copy never overwrites, and .ssh, .config, ~/Library, AppData and
+                    system folders are off limits
 
 Setup:
   Claude Code:     claude mcp add rsync-commander -- rscc mcp

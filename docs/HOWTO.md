@@ -699,6 +699,10 @@ On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`bre
   checksums, copy and verify.
 - **Move and mirror** delete files, so they are off. Allow them with `rscc mcp --allow-changes` in the
   AI app's settings. Even then the AI should run a dry run first and show you the result.
+- Without `--allow-changes` a copy **never overwrites** a file that already exists in the destination. Hidden
+  folders and files (`.ssh`, `.config`, `.zshrc` …), `~/Library`, `AppData` and system folders cannot be a source
+  or a destination. Windows network paths (`\\server\share`) are refused. A server whose host key you do not
+  know yet is not connected (its host-key question is answered “no”).
 - **Server passwords** come only from the system wallet (Keychain, KWallet/GNOME Keyring, Credential
   Manager) or an SSH key. The AI never sees them.
 - File names and listings the AI receives are data only. Rsync Commander tells it so, but keep an eye

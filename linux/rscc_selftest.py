@@ -6,6 +6,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -270,12 +271,28 @@ try:
         ok, status = tool("transfer_status", id=1)
         if status.get("state") != "running":
             break
-        import time
         time.sleep(0.1)
     check("mcp: prenos s overením", status.get("state") == "succeeded" and status.get("verified")
           and (target / mcp_src.name / "poznámka.txt").read_text(encoding="utf-8") == "ahoj\n", str(status))
     ok, refused = tool("start_transfer", mode="mirror", sources=[str(mcp_src)], destination=str(target))
     check("mcp: zrkadlenie bez --allow-changes odmietnuté", not ok and "--allow-changes" in refused and (target / mcp_src.name).exists(), str(refused))
+    (target / mcp_src.name / "poznámka.txt").write_text("zmenené\n", encoding="utf-8")
+    ok, again = tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination=str(target))
+    for _ in range(300):
+        ok, status = tool("transfer_status", id=again["id"])
+        if status.get("state") != "running":
+            break
+        time.sleep(0.1)
+    check("mcp: kopírovanie bez --allow-changes neprepíše existujúci súbor",
+          (target / mcp_src.name / "poznámka.txt").read_text(encoding="utf-8") == "zmenené\n", str(status))
+    (target / mcp_src.name / "poznámka.txt").write_text("ahoj\n", encoding="utf-8")
+    hidden = work / ".ssh-test"
+    hidden.mkdir()
+    ok, refused = tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")], destination=str(hidden))
+    ok2, refused2 = tool("start_transfer", mode="copy", sources=[str(hidden)], destination=str(target))
+    ok3, refused3 = tool("list_folder", path="\\\\server\\share")
+    check("mcp: skryté priečinky a sieťové cesty Windowsu sa odmietnu", not ok and not ok2 and not ok3
+          and "hidden" in refused and "hidden" in refused2 and "network" in refused3, f"{refused} | {refused2} | {refused3}")
     ok, compared = tool("compare_folders", left=str(mcp_src), right=str(target / mcp_src.name))
     check("mcp: compare_folders", ok and compared["same"], str(compared))
     ok, sums = tool("checksums", paths=[str(mcp_src / "poznámka.txt")])

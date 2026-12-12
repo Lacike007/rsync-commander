@@ -686,6 +686,10 @@ Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`b
   kontrolné súčty, kopírovať a overovať.
 - **Presun a zrkadlenie** mažú súbory, preto sú vypnuté. Povolíte ich prepínačom `rscc mcp --allow-changes`
   v nastavení aplikácie s AI. Aj potom má AI najprv spraviť skúšku nanečisto a ukázať vám výsledok.
+- Bez `--allow-changes` kopírovanie **nikdy neprepíše** súbor, ktorý v cieli už je. Skryté priečinky a súbory
+  (`.ssh`, `.config`, `.zshrc` …), `~/Library`, `AppData` a systémové priečinky nemôžu byť zdrojom ani cieľom.
+  Sieťové cesty Windowsu (`\\server\share`) sa odmietnu. Server, ktorého kľúč ešte nepoznáte, sa nepripojí
+  (otázka na jeho kľúč sa nezobrazí, odpoveď je „nie“).
 - **Heslá k serverom** sa berú len z peňaženky systému (Kľúčenka, KWallet/GNOME Keyring, Správca
   poverení) alebo zo SSH kľúča. Nikdy ich nevidí AI.
 - Názvy súborov a výpisy, ktoré AI dostane, sú len dáta. Rsync Commander jej to výslovne hovorí, ale
