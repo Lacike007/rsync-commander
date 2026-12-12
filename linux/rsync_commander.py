@@ -1229,6 +1229,22 @@ EN = {
     "✓ Skopírované. Vložte príkaz do terminálu (raz) a v Claude Code sa objavia nástroje Rsync Commandera.": "✓ Copied. Paste the command into a terminal (once) and Rsync Commander’s tools appear in Claude Code.",
     "✓ Skopírované. V Claude Desktop: Nastavenia → Developer → Edit Config, vložte časť „rsync-commander“ do „mcpServers“ a Claude reštartujte.": "✓ Copied. In Claude Desktop: Settings → Developer → Edit Config, paste the “rsync-commander” part into “mcpServers” and restart Claude.",
     "Príkaz rscc sa nenašiel – nainštalujte balík rsync-commander-cli.": "The rscc command was not found – install the rsync-commander-cli package.",
+    "Do zoznamu výsledkov sa kopírovať nedá": "You cannot copy into a list of results",
+    "Do zoznamu výsledkov sa vložiť nedá – otvorte priečinok": "You cannot paste into a list of results – open a folder",
+    "Hromadné premenovanie funguje v priečinku": "Batch rename works in a folder",
+    "Položky v zozname výsledkov sú z rôznych priečinkov. Premenujte ich jednotlivo (F2), alebo otvorte ich priečinok.": "The items in the list of results come from different folders. Rename them one by one (F2), or open their folder.",
+    "Stlačte Backspace – vrátite sa do priečinka, z ktorého sa hľadalo.": "Press Backspace to go back to the folder that was searched.",
+    "V druhom paneli otvorte priečinok, kam sa má kopírovať.": "Open the destination folder in the other pane.",
+    "V zozname výsledkov sa priečinok vytvoriť nedá": "You cannot create a folder in a list of results",
+    "Viac položiek má rovnaký názov": "Several items have the same name",
+    "Všetky do panela": "All to the Pane",
+    "Všetky duplicity sa ukážu v paneli ako zoznam – dajú sa porovnať, kopírovať či mazať ako v priečinku. Backspace sa vráti do priečinka.": "All duplicates are shown in the pane as a list – compare, copy or delete them as in a folder. Backspace goes back to the folder.",
+    "Všetky nájdené položky sa ukážu v paneli ako zoznam – dajú sa kopírovať, presúvať, mazať či premenovať ako v priečinku. Backspace sa vráti do priečinka.": "All found items are shown in the pane as a list – copy, move, delete or rename them as in a folder. Backspace goes back to the folder.",
+    "výsledky – Backspace späť do priečinka": "results – Backspace back to the folder",
+    "Zobraziť v paneli": "Show in the Pane",
+    "„%s“ je medzi označenými viackrát (z rôznych priečinkov). Do jedného priečinka sa naraz preniesť nedajú – jedna by prepísala druhú. Označte len jednu z nich.": "“%s” is selected more than once (from different folders). They cannot go into one folder at once – one would overwrite the other. Select only one of them.",
+    "Duplicity (%d skupín)": "Duplicates (%d groups)",
+    "Hľadanie: %s": "Search: %s",
 }
 
 
@@ -3679,6 +3695,18 @@ def dragged_paths(mime: QMimeData) -> list[str]:
     # Cesty v tvare systému („C:\\a“, nie „C:/a“), aby sa dali porovnávať s cestami panelov.
     return [os.path.normpath(url.toLocalFile()) for url in mime.urls() if url.isLocalFile()]
 
+
+def same_names(paths: list[str]) -> str | None:
+    """Názov, ktorý je medzi cestami viackrát (položky z rôznych priečinkov virtuálneho panela), alebo None."""
+    seen: set[str] = set()
+    for path in paths:
+        name = os.path.basename(path.rstrip("/\\")) or path
+        if name.lower() in seen:
+            return name
+        seen.add(name.lower())
+    return None
+
+
 @dataclass
 class Entry:
     name: str
@@ -3943,6 +3971,8 @@ class Pane(QWidget):
         self.tab_index = 0
         self.size_run = 0
         self.process: QProcess | None = None
+        # Virtuálny panel: (názov, celé cesty) – výsledky hľadania alebo duplicity ako zoznam v paneli.
+        self.virtual: tuple[str, list[str]] | None = None
         self.loading = False
         self.error: str | None = None
         self.pending_select: set[str] = set()
@@ -4103,7 +4133,53 @@ class Pane(QWidget):
 
     @property
     def plain(self) -> bool:
-        return not self.remote and self.archive is None
+        return not self.remote and self.archive is None and self.virtual is None
+
+    @property
+    def is_virtual(self) -> bool:
+        """Virtuálny panel: položky z rôznych priečinkov (výsledky hľadania, duplicity) – pracuje sa s nimi ako
+        v priečinku; Backspace alebo „..“ sa vráti do priečinka `path`, z ktorého sa hľadalo. Ako na macOS."""
+        return self.virtual is not None
+
+    def show_virtual(self, title: str, folder: str, paths: list[str]) -> None:
+        self.navigate(folder)
+        self.virtual = (title, list(paths))
+        self.path_field.setText("🔍 " + title)
+        self.update_watch()
+        self.load()
+        self.pathChanged.emit()
+
+    def virtual_renamed(self, old: str, new: str) -> None:
+        if self.virtual:
+            self.virtual = (self.virtual[0], [new if p == old else p for p in self.virtual[1]])
+            self.reload()
+
+    def _load_virtual(self) -> None:
+        """Položky virtuálneho panela, ktoré ešte existujú (po zmazaní či presune zmiznú)."""
+        base = self.path.rstrip(os.sep) + os.sep
+        entries, seen = [], set()
+        for path in self.virtual[1]:
+            if path in seen:
+                continue
+            seen.add(path)
+            try:
+                info = os.lstat(path)
+            except OSError:
+                continue
+            name = path[len(base):] if path.startswith(base) else path
+            is_dir = os.path.isdir(path)
+            entries.append(Entry(name, path, is_dir, None if is_dir else info.st_size, int(info.st_mtime)))
+        keep = self.pending_select or {e.name for e in self.selected_entries()}
+        self.loading, self.error, self.quiet = False, None, None
+        self.model.set_entries(entries, self.path, False)
+        self.table.sortByColumn(self.model.sort_column, self.model.sort_order)
+        self._select(keep)
+        if not keep and len(self.model.rows) > 1:
+            selection = self.table.selectionModel()
+            selection.setCurrentIndex(self.model.index(1, 0), selection.SelectionFlag.NoUpdate)
+        self.pending_select = set()
+        self.update_footer()
+        self.loadFinished.emit()
 
     def selected_entries(self) -> list[Entry]:
         rows = sorted({index.row() for index in self.table.selectionModel().selectedRows()})
@@ -4127,6 +4203,7 @@ class Pane(QWidget):
         return self.tabs[self.tab_index]["back"]
 
     def navigate(self, raw: str, select: set[str] | None = None, remember: bool = True) -> None:
+        self.virtual = None
         # Priečinok, ktorého názov sa končí medzerou, sa musí dať otvoriť: orezáva sa len to, čo ako priečinok neexistuje.
         target = raw.lstrip() if is_remote(raw.lstrip()) or os.path.isdir(os.path.expanduser(raw)) else raw.strip()
         if not is_remote(target):
@@ -4192,6 +4269,9 @@ class Pane(QWidget):
         if self.process:
             self.process.kill()
             self.process = None
+        if self.virtual is not None:
+            self._load_virtual()
+            return
         self.load_attempt = attempt
         self.quiet, self.load_started = quiet, time.monotonic()
         self.loading, self.error = True, None
@@ -4293,6 +4373,9 @@ class Pane(QWidget):
         self.load()
 
     def go_up(self) -> None:
+        if self.virtual is not None:
+            self.navigate(self.path, remember=False)
+            return
         parent = parent_of(self.path)
         if parent is None:
             return
@@ -4443,6 +4526,9 @@ class Pane(QWidget):
         self.flash(T("V schránke: %d – Ctrl+V vloží kópiu, Ctrl+Shift+V presunie") % len(rows))
 
     def paste(self, move: bool = False) -> None:
+        if self.virtual is not None:
+            self.flash(T("Do zoznamu výsledkov sa vložiť nedá – otvorte priečinok"))
+            return
         if self.archive:
             self.flash(T("Archív je len na čítanie – vložiť sa doň nedá"))
             return
@@ -4638,6 +4724,9 @@ class Pane(QWidget):
     # Ťahanie myšou
 
     def _dropped(self, sources: list[str], row: int, move: bool) -> None:
+        if self.virtual is not None:
+            self.window_ref.warn(T("Do zoznamu výsledkov sa kopírovať nedá"), T("V druhom paneli otvorte priečinok, kam sa má kopírovať."))
+            return
         if self.archive:
             self.window_ref.warn(T("Archív je len na čítanie"), T("Z archívu sa dá len kopírovať von."))
             return
@@ -4743,6 +4832,8 @@ class Pane(QWidget):
                 pass
         if self.archive:
             parts.append(T("archív – len na čítanie"))
+        if self.virtual is not None:
+            parts.append(T("výsledky – Backspace späť do priečinka"))
         self.footer.setText(" · ".join(parts))
 
     # Obľúbené
@@ -8297,9 +8388,19 @@ class SearchDialog(QDialog):
         self.go_button.setAutoDefault(False)
         self.go_button.setEnabled(False)
         self.go_button.clicked.connect(self.go)
+        # Všetky výsledky do panela ako zoznam (virtuálny panel) – len pre priečinok na tomto počítači.
+        self.panel_button = QPushButton(T("Zobraziť v paneli"))
+        self.panel_button.setAutoDefault(False)
+        self.panel_button.setEnabled(False)
+        self.panel_button.setToolTip(T("Všetky nájdené položky sa ukážu v paneli ako zoznam – dajú sa kopírovať, presúvať, mazať či premenovať ako v priečinku. Backspace sa vráti do priečinka."))
+        self.panel_button.setVisible(not is_remote(folder))
+        self.panel_button.clicked.connect(self.to_panel)
+        self.virtual: tuple[str, list[str]] | None = None
+        self.query_text = ""
         bottom = QHBoxLayout()
         bottom.addWidget(self.status, 1)
         bottom.addWidget(close)
+        bottom.addWidget(self.panel_button)
         bottom.addWidget(self.go_button)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 18, 18, 18)
@@ -8357,6 +8458,8 @@ class SearchDialog(QDialog):
         self.results = []
         self.list.clear()
         self.go_button.setEnabled(False)
+        self.panel_button.setEnabled(False)
+        self.query_text = " ".join(p for p in (query if query != "*" else "", f"„{content}“" if content else "") if p)
         self.searching = True
         self.status.setText(T("Hľadám v obsahu súborov…") if content else T("Hľadám…"))
 
@@ -8412,6 +8515,7 @@ class SearchDialog(QDialog):
             return
         self.searching = False
         self.results = sorted(found, key=lambda p: folded(p))
+        self.panel_button.setEnabled(bool(found))
         self.list.addItems(self.results)
         for row, path in enumerate(self.results):
             self.list.item(row).setToolTip(plain(path))
@@ -8421,6 +8525,12 @@ class SearchDialog(QDialog):
             self.status.setText(T("Prvých %d výsledkov – spresnite hľadanie.") % self.LIMIT)
         else:
             self.status.setText(T("Nájdené: %d") % len(found))
+
+    def to_panel(self) -> None:
+        if not self.results:
+            return
+        self.virtual = (T("Hľadanie: %s") % self.query_text, [os.path.join(self.folder, r) for r in self.results])
+        self.accept()
 
     def go(self) -> None:
         row = self.list.currentRow()
@@ -10855,15 +10965,19 @@ class DuplicatesDialog(QDialog):
         self.mark_button.clicked.connect(self.mark_all)
         self.show_button = QPushButton(T("Ukázať v paneli"))
         self.show_button.clicked.connect(self.show_file)
+        self.panel_button = QPushButton(T("Všetky do panela"))
+        self.panel_button.setToolTip(T("Všetky duplicity sa ukážu v paneli ako zoznam – dajú sa porovnať, kopírovať či mazať ako v priečinku. Backspace sa vráti do priečinka."))
+        self.panel_button.clicked.connect(self.to_panel)
+        self.virtual: tuple[str, list[str]] | None = None
         self.trash_button = QPushButton(T("Presunúť označené do koša…"))
         self.trash_button.clicked.connect(self.trash)
         close = QPushButton(T("Zavrieť"))
         close.clicked.connect(self.reject)
-        for button in (self.mark_button, self.show_button, self.trash_button, close):
+        for button in (self.mark_button, self.show_button, self.panel_button, self.trash_button, close):
             button.setAutoDefault(False)
         bottom = QHBoxLayout()
         bottom.addWidget(self.status, 1)
-        for button in (self.mark_button, self.show_button, self.trash_button, close):
+        for button in (self.mark_button, self.show_button, self.panel_button, self.trash_button, close):
             bottom.addWidget(button)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 18, 18, 18)
@@ -10956,12 +11070,20 @@ class DuplicatesDialog(QDialog):
 
     def update_buttons(self) -> None:
         self.mark_button.setEnabled(bool(self.groups))
+        self.panel_button.setEnabled(bool(self.groups))
         self.trash_button.setEnabled(bool(self.marked))
         self.show_button.setEnabled(self.selected_place() is not None)
 
     def mark_all(self) -> None:
         self.marked = {item[0] for g in self.groups for item in g[1:]}
         self.fill()
+
+    def to_panel(self) -> None:
+        paths = [item[0] for group in self.groups for item in group]
+        if not paths:
+            return
+        self.virtual = (T("Duplicity (%d skupín)") % len(self.groups), paths)
+        self.accept()
 
     def show_file(self) -> None:
         place = self.selected_place()
@@ -13287,6 +13409,9 @@ class MainWindow(QMainWindow):
 
     def multi_rename(self) -> None:
         pane = self.active
+        if pane.is_virtual:
+            self.warn(T("Hromadné premenovanie funguje v priečinku"), T("Položky v zozname výsledkov sú z rôznych priečinkov. Premenujte ich jednotlivo (F2), alebo otvorte ich priečinok."))
+            return
         if pane.archive:
             self.warn(T("Archív je len na čítanie"))
             return
@@ -13314,7 +13439,11 @@ class MainWindow(QMainWindow):
             return
         dialog = SearchDialog(self, pane.path, pane.show_hidden)
         self.search_dialog = dialog
-        if dialog.exec() == QDialog.DialogCode.Accepted and dialog.target:
+        accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        if accepted and dialog.virtual:
+            pane.show_virtual(dialog.virtual[0], dialog.folder, dialog.virtual[1])
+            pane.table.setFocus()
+        elif accepted and dialog.target:
             folder, name = dialog.target
             pane.navigate(folder, {name})
             pane.table.setFocus()
@@ -13444,7 +13573,10 @@ class MainWindow(QMainWindow):
             for each in (self.left, self.right):
                 if each.plain:
                     each.reload()
-        if accepted and dialog.target:
+        if accepted and dialog.virtual:
+            pane.show_virtual(dialog.virtual[0], dialog.folder, dialog.virtual[1])
+            pane.table.setFocus()
+        elif accepted and dialog.target:
             pane.navigate(dialog.target[0], {dialog.target[1]})
             pane.table.setFocus()
 
@@ -14177,6 +14309,12 @@ class MainWindow(QMainWindow):
         flags: list[str] = ["--contents"] if contents else []
         if sources is None:
             source_pane, target = self.active, self.passive
+            if target.is_virtual:
+                self.warn(T("Do zoznamu výsledkov sa kopírovať nedá"), T("V druhom paneli otvorte priečinok, kam sa má kopírovať."))
+                return
+            if source_pane.is_virtual and mode in ("mirror", "verify") and not source_pane.selected_entries():
+                self.warn(T("Nie je nič označené"), T("Označte položky, ktoré chcete preniesť."))
+                return
             destination = target.path
             selected = [e.path for e in source_pane.selected_entries()]
             if not selected:
@@ -14190,6 +14328,11 @@ class MainWindow(QMainWindow):
                 return
             else:
                 sources = selected
+        clash = same_names(sources)
+        if clash:
+            self.warn(T("Viac položiek má rovnaký názov"),
+                      T("„%s“ je medzi označenými viackrát (z rôznych priečinkov). Do jedného priečinka sa naraz preniesť nedajú – jedna by prepísala druhú. Označte len jednu z nich.") % clash)
+            return
         source_remote = is_remote(sources[0])
         source_archive = None if source_remote else archive_root(sources[0])
         target_remote = is_remote(destination)
@@ -14492,6 +14635,9 @@ class MainWindow(QMainWindow):
 
     def new_folder(self) -> None:
         pane = self.active
+        if pane.is_virtual:
+            self.warn(T("V zozname výsledkov sa priečinok vytvoriť nedá"), T("Stlačte Backspace – vrátite sa do priečinka, z ktorého sa hľadalo."))
+            return
         if pane.archive:
             self.warn(T("Archív je len na čítanie"))
             return
@@ -14531,6 +14677,24 @@ class MainWindow(QMainWindow):
         if len(entries) != 1:
             return
         entry = entries[0]
+        if pane.is_virtual:
+            # Vo virtuálnom paneli je názov s cestou (pod/súbor.txt) – premenúva sa len súbor v jeho priečinku.
+            old_name = os.path.basename(entry.path)
+            name, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=old_name)
+            name = name.strip()
+            if not ok or not name or name == old_name or "/" in name or os.sep in name or name in (".", ".."):
+                return
+            target = os.path.join(os.path.dirname(entry.path), name)
+            if os.path.lexists(target) and not (name.lower() == old_name.lower() and same_item(entry.path, target)):
+                self.warn(T("Nepodarilo sa"), f"„{name}“ – " + T("už existuje"))
+                return
+            try:
+                os.rename(entry.path, target)
+            except OSError as error:
+                self.warn(T("Nepodarilo sa"), str(error))
+                return
+            pane.virtual_renamed(entry.path, target)
+            return
         name, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=entry.name)
         name = name.strip()
         if not ok or not name or name == entry.name or "/" in name or name in (".", ".."):

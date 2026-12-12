@@ -490,6 +490,28 @@ d.list.setCurrentRow(0)
 d.go()
 check(d.target == (str(find / "pod"), "poznámka.md"), f"hľadanie: prechod na súbor {d.target}")
 
+# Virtuálny panel: výsledky hľadania ako zoznam v paneli
+d = searched("*a*")
+d.to_panel()
+pane = window.left
+pane.show_virtual(d.virtual[0], d.folder, d.virtual[1])
+names = sorted(e.name for e in pane.model.rows if not e.is_parent)
+check(pane.is_virtual and sorted(fwd(n) for n in names) == sorted(["pod/obrázok.JPG", "pod/poznámka.md", "Správa.txt"]),
+      f"virtuálny panel: výsledky hľadania v paneli {names}")
+check(pane.model.rows[0].is_parent and not pane.plain, "virtuálny panel: riadok .. a nesleduje sa ako priečinok")
+renamed_row = next(i for i, e in enumerate(pane.model.rows) if e.name.endswith("poznámka.md"))
+pane.table.selectRow(renamed_row)
+answers["text"] = ("poznámka 2.md", True)
+window.set_active(pane)
+window.rename()
+check((find / "pod" / "poznámka 2.md").exists() and any(e.name.replace(os.sep, "/") == "pod/poznámka 2.md" for e in pane.model.rows),
+      "virtuálny panel: F2 premenuje súbor v jeho priečinku a zoznam ostane")
+check(rc.same_names(["/a/x.txt", "/b/X.txt"]) == "X.txt" and rc.same_names(["/a/x", "/b/y"]) is None,
+      "virtuálny panel: rovnaké názvy z rôznych priečinkov")
+pane.go_up()
+check(not pane.is_virtual and pane.path == str(find), "virtuálny panel: Backspace späť do priečinka")
+(find / "pod" / "poznámka 2.md").rename(find / "pod" / "poznámka.md")
+
 # Okno Prenosy a uložené úlohy
 window.transfers.clear_finished()
 jobs_src, jobs_dst = work / "úloha zdroj", work / "úloha cieľ"

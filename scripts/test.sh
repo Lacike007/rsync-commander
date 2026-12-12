@@ -36,6 +36,7 @@ optional() {
 
 check "cesty a servery (--path-selftest)" "$BIN" --path-selftest
 check "premenovanie, hľadanie, ikony (--tools-selftest)" "$BIN" --tools-selftest
+[[ $MAC == 1 ]] && check "virtuálny panel (--pane-selftest)" "$BIN" --pane-selftest
 check "čas naplánovaných prenosov (--schedule-selftest)" "$BIN" --schedule-selftest
 check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest
 check "výpis servera bez rsyncu (--shell-list-selftest)" "$BIN" --shell-list-selftest

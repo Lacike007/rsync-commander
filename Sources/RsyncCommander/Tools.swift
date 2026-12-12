@@ -617,6 +617,10 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
 
     /// (priečinok, názov položky) – panel doň prejde a položku označí.
     var onGo: ((String, String) -> Void)?
+    /// (názov, priečinok hľadania, celé cesty) – výsledky sa ukážu v paneli ako zoznam (virtuálny panel).
+    var onPanel: ((String, String, [String]) -> Void)?
+    private let panelButton = NSButton()
+    private var lastQuery = ""
 
     init(folder: String, showHidden: Bool) {
         self.folder = folder
@@ -680,7 +684,15 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
         goButton.target = self
         goButton.action = #selector(goTapped)
         goButton.isEnabled = false
-        let bottom = NSStackView(views: [spinner, status, close, goButton])
+        panelButton.title = L("Zobraziť v paneli")
+        panelButton.bezelStyle = .rounded
+        panelButton.target = self
+        panelButton.action = #selector(panelTapped)
+        panelButton.isEnabled = false
+        panelButton.toolTip = L("Všetky nájdené položky sa ukážu v paneli ako zoznam – dajú sa kopírovať, presúvať, mazať či premenovať ako v priečinku. ⌫ sa vráti do priečinka.")
+        // Virtuálny panel len pre priečinky na tomto počítači.
+        panelButton.isHidden = RemoteLocation(folder) != nil
+        let bottom = NSStackView(views: [spinner, status, close, panelButton, goButton])
         bottom.orientation = .horizontal
         bottom.spacing = 8
 
@@ -751,6 +763,8 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
         results = []
         table.reloadData()
         goButton.isEnabled = false
+        panelButton.isEnabled = false
+        lastQuery = [query == "*" ? "" : query, content.isEmpty ? "" : "„\(content)“"].filter { !$0.isEmpty }.joined(separator: " ")
         spinner.startAnimation(nil)
         status.stringValue = content.isEmpty ? L("Hľadám…") : L("Hľadám v obsahu súborov…")
 
@@ -759,6 +773,7 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
             self.spinner.stopAnimation(nil)
             self.results = found.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
             self.table.reloadData()
+            self.panelButton.isEnabled = !found.isEmpty
             if found.isEmpty {
                 self.status.stringValue = L("Nič sa nenašlo.")
             } else if found.count >= Self.limit {
@@ -822,6 +837,14 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
     @objc private func closeTapped() {
         run.cancel()
         parent?.endSheet(panel)
+    }
+
+    @objc private func panelTapped() {
+        guard !results.isEmpty else { return }
+        let paths = results.map { (folder as NSString).appendingPathComponent($0) }
+        run.cancel()
+        parent?.endSheet(panel)
+        onPanel?(L("Hľadanie: \(lastQuery)"), folder, paths)
     }
 
     @objc private func goTapped() {

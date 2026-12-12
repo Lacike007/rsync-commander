@@ -103,6 +103,7 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
     private let markButton = NSButton()
     private let trashButton = NSButton()
     private let showButton = NSButton()
+    private let panelButton = NSButton()
     private weak var parent: NSWindow?
     private var groups: [[Duplicates.File]] = []
     private var rows: [Row] = []
@@ -122,6 +123,8 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
 
     /// (priečinok, názov) – panel doň prejde a súbor označí.
     var onShow: ((String, String) -> Void)?
+    /// (názov, priečinok, celé cesty) – všetky duplicity v paneli ako zoznam (virtuálny panel).
+    var onPanel: ((String, String, [String]) -> Void)?
     /// Po presune do koša sa panely obnovia.
     var onChange: (() -> Void)?
 
@@ -179,10 +182,12 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
               tip: L("V každej skupine ostane neoznačený najstarší súbor (zvyčajne originál)."))
         setup(showButton, L("Ukázať v paneli"), #selector(showTapped))
         setup(trashButton, L("Presunúť označené do koša…"), #selector(trashTapped))
+        setup(panelButton, L("Všetky do panela"), #selector(panelTapped),
+              tip: L("Všetky duplicity sa ukážu v paneli ako zoznam – dajú sa porovnať, kopírovať či mazať ako v priečinku. ⌫ sa vráti do priečinka."))
         let close = NSButton(title: L("Zavrieť"), target: self, action: #selector(closeTapped))
         close.bezelStyle = .rounded
         close.keyEquivalent = "\u{1b}"
-        let bottom = NSStackView(views: [spinner, status, markButton, showButton, trashButton, close])
+        let bottom = NSStackView(views: [spinner, status, markButton, showButton, panelButton, trashButton, close])
         bottom.orientation = .horizontal
         bottom.spacing = 8
 
@@ -260,6 +265,7 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
 
     private func updateButtons() {
         markButton.isEnabled = !groups.isEmpty
+        panelButton.isEnabled = !groups.isEmpty
         trashButton.isEnabled = !marked.isEmpty
         showButton.isEnabled = selectedFile() != nil
     }
@@ -321,6 +327,14 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
                 self.status.stringValue = L("Do koša sa nepodarilo presunúť: \(failed.count)")
             }
         }
+    }
+
+    @objc private func panelTapped() {
+        let paths = groups.flatMap { $0.map(\.path) }
+        guard !paths.isEmpty else { return }
+        run.cancel()
+        parent?.endSheet(panel)
+        onPanel?(L("Duplicity (\(groups.count) skupín)"), folder, paths)
     }
 
     @objc private func showTapped() {

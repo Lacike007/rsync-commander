@@ -132,8 +132,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     /// Panel ukazuje vnútro archívu (len na čítanie). Mení sa v `navigate`.
     private(set) var archiveLocation: (archive: String, inner: String)?
     var isArchive: Bool { archiveLocation != nil }
-    /// Obyčajný priečinok na disku – nie server ani archív.
-    private var isPlainFolder: Bool { !isRemote && !isArchive }
+    /// Virtuálny panel: položky z rôznych priečinkov (výsledky hľadania, duplicity). Pracuje sa s nimi ako v priečinku
+    /// – F3, F4, F5, F6, F8, premenovanie, súčty; ⌫ alebo „..“ sa vráti do priečinka `path`, z ktorého sa hľadalo.
+    private(set) var virtualList: (title: String, paths: [String])?
+    var isVirtual: Bool { virtualList != nil }
+    /// Obyčajný priečinok na disku – nie server, archív ani virtuálny panel.
+    private var isPlainFolder: Bool { !isRemote && !isArchive && !isVirtual }
 
     var selectedEntries: [FileEntry] {
         table.selectedRowIndexes.compactMap { $0 < entries.count && !entries[$0].isParent ? entries[$0] : nil }
@@ -144,6 +148,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     /// Nadradený priečinok, alebo nil na koreni disku či v domovskom priečinku na serveri.
     private var parentPath: String? {
+        if isVirtual { return path }
         if isRemote { return RemoteLocation(path)?.parent }
         return path == "/" || path.isEmpty ? nil : (path as NSString).deletingLastPathComponent
     }
@@ -435,6 +440,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     // MARK: - Navigácia
 
     func navigate(to raw: String, select names: Set<String> = []) {
+        virtualList = nil
         let previous = path
         // Priečinok, ktorého názov sa končí medzerou, sa musí dať otvoriť: orezáva sa len to, čo ako priečinok neexistuje.
         let trimmed = RsyncCommand.isRemote(raw) ? String(raw.drop(while: { $0 == " " || $0 == "\t" }))
@@ -656,7 +662,51 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     /// Obnoví len lokálny priečinok – vzdialený by znamenal zbytočné spojenie pri každej aktivácii okna.
     func reloadIfLocal() {
-        if isPlainFolder { reload() }
+        if isPlainFolder || isVirtual { reload() }
+    }
+
+    // MARK: - Virtuálny panel
+
+    /// Ukáže zoznam položiek ako panel. `folder` = priečinok, z ktorého sa hľadalo (⌫ sa doň vráti); položky v ňom
+    /// sa zobrazia s cestou od neho (pod/súbor.txt), ostatné s celou cestou.
+    func showVirtual(title: String, folder: String, paths: [String]) {
+        navigate(to: folder)
+        virtualList = (title, paths)
+        pathField.stringValue = "🔍 " + title
+        loadEntries()
+        table.reloadData()
+        table.deselectAll(nil)
+        if entries.count > 1 { table.selectRowIndexes([1], byExtendingSelection: false) }
+        table.scrollRowToVisible(0)
+        updateFooter()
+        updateWatch()
+        onPathChange?()
+    }
+
+    /// Položka vo virtuálnom paneli dostala nové meno (premenovanie): zoznam ju ukáže pod novým.
+    func virtualRenamed(from old: String, to new: String) {
+        guard let list = virtualList else { return }
+        virtualList = (list.title, list.paths.map { $0 == old ? new : $0 })
+        reload()
+    }
+
+    /// Položky virtuálneho panela, ktoré ešte existujú (po zmazaní či presune zmiznú).
+    private static func virtualEntries(_ paths: [String], base: String) -> [FileEntry] {
+        let prefix = base.hasSuffix("/") ? base : base + "/"
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey]
+        var seen = Set<String>()
+        return paths.compactMap { path in
+            guard seen.insert(path).inserted, (try? FileManager.default.attributesOfItem(atPath: path)) != nil else { return nil }
+            let url = URL(fileURLWithPath: path)
+            let values = try? url.resourceValues(forKeys: keys)
+            var isDir = values?.isDirectory ?? false
+            if values?.isSymbolicLink == true { isDir = RsyncCommand.isDirectory(path) }
+            if values?.isPackage == true { isDir = false }
+            let name = path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
+            return FileEntry(url: url, path: path, name: name, isDirectory: isDir,
+                             size: values?.isDirectory != true ? values?.fileSize.map(Int64.init) : nil,
+                             modified: values?.contentModificationDate)
+        }
     }
 
     private func select(names: Set<String>, scroll: Bool = true) {
@@ -668,6 +718,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }
 
     @objc func goUp() {
+        if isVirtual {
+            navigate(to: path)
+            return
+        }
         if isRemote {
             if let location = RemoteLocation(path), let parent = location.parent {
                 navigate(to: parent, select: [location.lastComponent])
@@ -1027,6 +1081,11 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         applyFilter()
         loading = false
         loadToken += 1
+        if let list = virtualList {
+            allEntries = Self.virtualEntries(list.paths, base: path)
+            sortEntries()
+            return
+        }
         if isRemote {
             // Výpis zo servera beží na pozadí; výsledok príde neskôr a panel sa prekreslí.
             guard let location = RemoteLocation(path) else { return }
@@ -1451,6 +1510,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             parts.append(L("voľné \(Self.sizeFormatter.string(fromByteCount: free))"))
         }
         if isArchive { parts.append(L("archív – len na čítanie")) }
+        if isVirtual { parts.append(L("výsledky – ⌫ späť do priečinka")) }
         footer.stringValue = parts.joined(separator: " · ")
     }
 
@@ -1583,6 +1643,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     private func pasteHere(move: Bool) {
         guard !isRemote || RemoteLocation(path) != nil else { return }
+        guard !isVirtual else {
+            flashFooter(L("Do zoznamu výsledkov sa vložiť nedá – otvorte priečinok"))
+            return
+        }
         guard !isArchive else {
             flashFooter(L("Archív je len na čítanie – vložiť sa doň nedá"))
             return
@@ -1616,7 +1680,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
                    proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
-        guard !path.isEmpty, !isArchive, !isRemote || RemoteLocation(path) != nil else { return [] }
+        guard !path.isEmpty, !isArchive, !isVirtual, !isRemote || RemoteLocation(path) != nil else { return [] }
         let sources = Self.paths(from: info.draggingPasteboard)
         guard !sources.isEmpty else { return [] }
         let destination = dropDestination(sources, row: row, operation: dropOperation)

@@ -763,6 +763,18 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let target = passive
 
         if target.isArchive, refusesArchive(target) { return }
+        if target.isVirtual {
+            warn(L("Do zoznamu výsledkov sa kopírovať nedá"), L("V druhom paneli otvorte priečinok, kam sa má kopírovať."))
+            return
+        }
+        if source.isVirtual, source.selectedPaths.isEmpty {
+            warn(L("Nie je nič označené"), L("Označte v zozname výsledkov súbory alebo priečinky, ktoré chcete \(mode == .move ? L("presunúť") : L("skopírovať"))."))
+            return
+        }
+        if source.isVirtual, let clash = Self.sameNames(source.selectedPaths) {
+            warn(L("Viac položiek má rovnaký názov"), L("„\(clash)“ je medzi označenými viackrát (z rôznych priečinkov). Do jedného priečinka sa naraz preniesť nedajú – jedna by prepísala druhú. Označte len jednu z nich."))
+            return
+        }
         if source.isArchive {
             // Z archívu sa dá len kopírovať von označené položky.
             guard mode == .copy else {
@@ -811,7 +823,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 warn(L("Oba panely ukazujú ten istý priečinok"), L("V druhom paneli otvorte cieľový priečinok."))
                 return
             }
-            if !options.contentsOnly && dest == source.path {
+            let alreadyThere = source.isVirtual
+                ? selection.contains { ($0 as NSString).deletingLastPathComponent == dest }
+                : !options.contentsOnly && dest == source.path
+            if alreadyThere {
                 warn(L("Zdroj a cieľ sú rovnaké"), L("Označené položky už v cieľovom priečinku sú. V druhom paneli otvorte iný priečinok."))
                 return
             }
@@ -832,6 +847,16 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Názov, ktorý je medzi cestami viackrát (položky z rôznych priečinkov virtuálneho panela), alebo nil.
+    static func sameNames(_ paths: [String]) -> String? {
+        var seen = Set<String>()
+        for path in paths {
+            let name = (path as NSString).lastPathComponent
+            if !seen.insert(name.lowercased()).inserted { return name }
+        }
+        return nil
+    }
+
     /// Prenos položiek pustených myšou alebo vložených zo schránky.
     private func transfer(sources: [String], to destination: String, move: Bool, fromArchive: Bool = false) {
         guard !sources.isEmpty, !destination.isEmpty else { return }
@@ -847,6 +872,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             withExtracted(sources) { [weak self] extracted in
                 self?.transfer(sources: extracted, to: destination, move: false, fromArchive: true)
             }
+            return
+        }
+        if let clash = Self.sameNames(sources) {
+            warn(L("Viac položiek má rovnaký názov"), L("„\(clash)“ je medzi označenými viackrát (z rôznych priečinkov). Do jedného priečinka sa naraz preniesť nedajú – jedna by prepísala druhú. Označte len jednu z nich."))
             return
         }
         let remote = sources.filter { RsyncCommand.isRemote($0) }
@@ -899,6 +928,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private func multiRename() {
         if refusesArchive(active) { return }
         let pane = active
+        if pane.isVirtual {
+            warn(L("Hromadné premenovanie funguje v priečinku"), L("Položky v zozname výsledkov sú z rôznych priečinkov. Premenujte ich jednotlivo (F2), alebo otvorte ich priečinok."))
+            return
+        }
         let names = pane.selectedEntries.map { $0.name }
         guard !names.isEmpty else {
             warn(L("Nie je nič označené"), L("Označte v aktívnom paneli položky, ktoré chcete premenovať."))
@@ -925,6 +958,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let controller = SearchController(folder: pane.path, showHidden: pane.showHidden)
         controller.onGo = { folder, name in
             pane.navigate(to: folder, select: [name])
+            pane.focus()
+        }
+        controller.onPanel = { title, folder, paths in
+            pane.showVirtual(title: title, folder: folder, paths: paths)
             pane.focus()
         }
         searcher = controller
@@ -1024,6 +1061,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let controller = DuplicatesController(folder: pane.path)
         controller.onShow = { folder, name in
             pane.navigate(to: folder, select: [name])
+            pane.focus()
+        }
+        controller.onPanel = { title, folder, paths in
+            pane.showVirtual(title: title, folder: folder, paths: paths)
             pane.focus()
         }
         controller.onChange = { [weak self] in
@@ -1282,6 +1323,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     @objc private func newFolder() {
         if refusesArchive(active) { return }
         let pane = active
+        if pane.isVirtual {
+            warn(L("V zozname výsledkov sa priečinok vytvoriť nedá"), L("Stlačte ⌫ – vrátite sa do priečinka, z ktorého sa hľadalo."))
+            return
+        }
         let remote = RemoteLocation(pane.path)
         if pane.isRemote && remote == nil {
             warn(L("Tu sa priečinok vytvoriť nedá"), L("Vo vzdialenom umiestnení sa priečinky vytvárať nedajú. Pri kopírovaní si rsync cieľový priečinok vytvorí sám."))
@@ -1386,6 +1431,12 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             }
             do {
                 try FileManager.default.moveItem(at: source, to: target)
+                if pane.isVirtual {
+                    pane.virtualRenamed(from: source.path, to: target.path)
+                    self.passive.reloadIfLocal()
+                    pane.focus()
+                    return
+                }
                 pane.navigate(to: pane.path, select: [name])
                 self.passive.reload()
                 pane.focus()

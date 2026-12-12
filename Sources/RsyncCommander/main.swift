@@ -386,6 +386,38 @@ if CommandLine.arguments.contains("--schedule-selftest") {
     exit(failed == 0 ? 0 : 1)
 }
 
+#if canImport(AppKit)
+// Virtuálny panel (výsledky hľadania ako zoznam v paneli): --pane-selftest
+if CommandLine.arguments.contains("--pane-selftest") {
+    _ = NSApplication.shared
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-pane-\(Platform.pid)").path
+    try? FileManager.default.createDirectory(atPath: base + "/a/b", withIntermediateDirectories: true)
+    for file in ["/x.txt", "/a/y.txt", "/a/b/z.txt"] { FileManager.default.createFile(atPath: base + file, contents: Data("1".utf8)) }
+    let pane = FilePane(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    pane.navigate(to: base)
+    pane.showVirtual(title: "test", folder: base, paths: [base + "/a/y.txt", base + "/a/b/z.txt", base + "/chyba.txt"])
+    check(pane.isVirtual && pane.path == base, "virtuálny panel: priečinok hľadania")
+    check(pane.allNames.sorted() == ["a/b/z.txt", "a/y.txt"], "virtuálny panel: položky s cestou, chýbajúca vynechaná \(pane.allNames)")
+    try? FileManager.default.removeItem(atPath: base + "/a/y.txt")
+    pane.reloadIfLocal()
+    check(pane.allNames == ["a/b/z.txt"], "virtuálny panel: zmazaná položka po obnovení zmizne")
+    try? FileManager.default.moveItem(atPath: base + "/a/b/z.txt", toPath: base + "/a/b/w.txt")
+    pane.virtualRenamed(from: base + "/a/b/z.txt", to: base + "/a/b/w.txt")
+    check(pane.allNames == ["a/b/w.txt"], "virtuálny panel: premenovaná položka pod novým menom")
+    check(CommanderWindowController.sameNames(["/p/x.txt", "/q/X.txt"]) == "X.txt" && CommanderWindowController.sameNames(["/p/x", "/q/y"]) == nil,
+          "virtuálny panel: rovnaké názvy z rôznych priečinkov")
+    pane.goUp()
+    check(!pane.isVirtual && pane.path == base && pane.allNames.sorted() == ["a", "x.txt"], "virtuálny panel: ⌫ späť do priečinka")
+    try? FileManager.default.removeItem(atPath: base)
+    exit(failed == 0 ? 0 : 1)
+}
+#endif
+
 // Test pravidiel hromadného premenovania a masky hľadania: --tools-selftest
 if CommandLine.arguments.contains("--tools-selftest") {
     let names = ["IMG_001.JPG", "IMG_002.JPG", "poznámky.txt", ".zshrc", "priečinok"]
