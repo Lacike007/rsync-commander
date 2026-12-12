@@ -35,6 +35,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// Vráti true, ak sa úloha naozaj spustila.
     var onStart: ((JobOptions) -> Bool)?
+    /// Viac prenosov, ktoré patria k sebe (synchronizácia po porovnaní).
+    var onStartTogether: (([JobOptions]) -> Void)?
 
     private var buttons: [JobMode: NSButton] = [:]
     private let hiddenToggle = NSButton(checkboxWithTitle: L("Skryté súbory"), target: nil, action: nil)
@@ -1269,7 +1271,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let controller = CompareController(left: left.path, right: right.path, options: options)
         controller.onSync = { [weak self] jobs in
             // Úlohy sa spúšťajú až po zatvorení okna s porovnaním.
-            DispatchQueue.main.async { jobs.forEach { _ = self?.onStart?($0) } }
+            DispatchQueue.main.async { self?.onStartTogether?(jobs) }
         }
         compare = controller
         controller.begin(on: window)

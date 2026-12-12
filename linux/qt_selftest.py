@@ -551,8 +551,7 @@ dialog._clicked(paths.index("starší vľavo.txt"), 1)
 check("(4)" in dialog.sync.text(), f"porovnanie: počet označených na tlačidle ({dialog.sync.text()})")
 dialog.synchronize()
 check(len(dialog.jobs) == 2, "porovnanie: jedna úloha doprava a jedna doľava")
-for job in dialog.jobs:
-    window.transfers.add(job)
+window.transfers.add_together(dialog.jobs)
 wait(lambda: idle(window), 60)
 check((cr / "len vľavo.txt").exists() and (cr / "hlbšie" / "aj tu.txt").exists() and (cl / "len vpravo.txt").exists(),
       "synchronizácia: chýbajúce súbory sú na oboch stranách")

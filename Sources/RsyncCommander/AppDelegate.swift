@@ -266,6 +266,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if commander == nil {
             let controller = CommanderWindowController()
             controller.onStart = { [weak self] options in self?.confirmAndStart(options) ?? false }
+            controller.onStartTogether = { [weak self] list in self?.startTogether(list) }
             controller.onClose = { [weak self] in self?.refreshPolicy() }
             controller.onShowTransfers = { [weak self] in self?.showTransfers(activate: true) }
             controller.jobs = { [weak self] in self?.jobs ?? [] }
@@ -278,7 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     /// Pri deštruktívnych režimoch sa najprv opýta. Vráti true, ak sa úloha spustila.
-    private func confirmAndStart(_ original: JobOptions) -> Bool {
+    private func confirmAndStart(_ original: JobOptions, choice: StartChoice? = nil) -> Bool {
         var options = original
         options.destination = options.destination.trimmingCharacters(in: .whitespaces)
         let what = options.contentsOnly
@@ -315,12 +316,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
         // Server, o ktorom už vieme, že nemá rsync: rovno ponúknuť prenos cez SSH.
         if options.viaSSH != true, let host = SSHFallback.hostWithoutRsync(options) {
-            return SSHFallback.offer(options, host: host) { [weak self] ssh in self?.start(ssh) }
+            return SSHFallback.offer(options, host: host) { [weak self] ssh in self?.start(ssh, choice: choice) }
         }
 
         Preferences.save(options)
         guard OverwriteCheck.applies(to: options) else {
-            start(options)
+            start(options, choice: choice)
             return true
         }
         // Najprv zistíme, čo by sa v cieli prepísalo; prenos sa spustí až po odpovedi.
@@ -339,12 +340,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 if alert.runKeyed() == .alertSecondButtonReturn {
                     var verify = options
                     verify.mode = .verify
-                    self.start(verify)
+                    self.start(verify, choice: choice)
                 }
                 return
             }
             guard let result, !result.conflicts.isEmpty else {
-                self.start(options)
+                self.start(options, choice: choice)
                 return
             }
             // K odlišným súborom ešte zistíme veľkosti na oboch stranách, aby bolo vidno, čo sa čím prepíše.
@@ -365,13 +366,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                     }
                     final.skipListPath = list
                 }
-                self.start(final)
+                self.start(final, choice: choice)
             }
         }
         return true
     }
 
     enum StartChoice { case now, queue }
+
+    /// Prenosy, ktoré patria k sebe (synchronizácia po porovnaní: doprava a doľava): otázka najviac raz, všetky
+    /// pôjdu rovnako – hneď, alebo do fronty.
+    private func startTogether(_ list: [JobOptions]) {
+        guard let first = list.first else { return }
+        var choice = StartChoice.now
+        if jobs.contains(where: { $0.state.isActive }) {
+            guard let decided = askWhenBusy(first) else {
+                commander?.showStatus(L("Prenos zrušený – nič sa nezmenilo."))
+                return
+            }
+            choice = decided
+        }
+        list.forEach { _ = confirmAndStart($0, choice: choice) }
+    }
 
     /// Prenosy vo fronte v poradí, v akom sa spustia.
     private var queueOrder: [UUID] = []

@@ -6213,6 +6213,14 @@ class Transfers(QWidget):
         self.changed.emit()
         return True
 
+    def add_together(self, jobs: list[Job]) -> None:
+        """Prenosy, ktoré patria k sebe: otázka najviac raz, všetky pôjdu rovnako (hneď alebo do fronty)."""
+        how = None
+        for job in jobs:
+            if not self.add(job, how):
+                return
+            how = how or ("queue" if job in self.queue else "now")
+
     def ask_when_busy(self, job: Job) -> str | None:
         """Otázka, keď už iný prenos beží: hneď popri ňom, alebo do fronty. None = zrušiť."""
         choice = Prefs.when_busy()
@@ -14646,9 +14654,9 @@ class MainWindow(QMainWindow):
         self.compare_dialog = dialog
         dialog.exec()
         self.compare_dialog = None
-        # Úlohy sa spúšťajú až po zatvorení okna s porovnaním: najviac jedna doprava a jedna doľava.
-        for job in dialog.jobs:
-            self.transfers.add(job)
+        # Úlohy sa spúšťajú až po zatvorení okna s porovnaním: najviac jedna doprava a jedna doľava. Patria k sebe:
+        # otázka „hneď alebo do fronty“ najviac raz, obe pôjdu rovnako.
+        self.transfers.add_together(dialog.jobs)
 
     def check_overwrite(self, job: Job) -> None:
         """Ako na macOS: pred kopírovaním zistí, ktoré súbory v cieli už sú a líšia sa."""
