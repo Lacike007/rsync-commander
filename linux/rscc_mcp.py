@@ -512,6 +512,9 @@ def protected(path: str) -> str | None:
     názov 8.3; na serveri systémové priečinky, skryté položky a „..“. Vráti dôvod, alebo None."""
     if core.is_remote(path):
         inner = re.sub(r"/+", "/", path.split(":", 1)[1].replace("\\", "/"))
+        # Zástupné znaky by rsync na serveri rozvinul (napr. /e?c) – kontrola cesty by ich nevidela.
+        if re.search(r"[*?\[\]{}$`]", inner):
+            return "a server path with wildcard characters"
         if ".." in inner.split("/"):
             return "a path with .."
         if inner.startswith("~") and not inner.startswith(("~/",)) and inner != "~":
