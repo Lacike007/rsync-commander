@@ -131,7 +131,10 @@ digit (Esc 5 = F5). Typing letters jumps to a matching name (quick search); Ctrl
 name, extension, date or size (again = reversed); Ctrl+F filters by mask; Ctrl+Space shows folder sizes;
 F9 \(-> Checksums computes SHA-256, MD5, SHA-1, SHA-512 or CRC32 of the selected files. F5 and F6 offer
 a dry run, no verification, update only, skip existing, compression, a speed limit and exclusions;
-transfers wait in a queue (Ctrl+T: pause with P, cancel with Delete). SSH passwords are asked in a dialog
+when a transfer is already running, rscc asks whether to queue the new one or start it alongside (Ctrl+T:
+pause with P, start now with N, move in the queue with \- and +, cancel with Delete). F9 also offers
+TFTP (send the selected file to a network device or download into the pane's folder) and the serial
+console (tio, picocom, minicom or screen runs in the same terminal, PuTTY on Windows). SSH passwords are asked in a dialog
 of the interface.
 .IP
 Plain \fBrscc\fR without a command prints the overview of commands; the first time in a terminal it

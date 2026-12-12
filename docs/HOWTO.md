@@ -764,10 +764,24 @@ app tells you which group to join (usually `dialout`).
 
 ## Transfer queue
 
-By default every transfer starts right away, several at once if need be. In **Settings**
-you can turn on **Run transfers one at a time (queue)**: a new transfer then waits for the
-previous one to finish. Start a waiting transfer right away with *More options* (⋯) in the
-Transfers window → **Start Now**.
+When nothing is running, a transfer starts right away. When another transfer is already running
+(F5, F6, drag and drop, paste, a saved job), the app asks: **Queue** or **Start Now** alongside it.
+
+- **Queue:** the transfer waits until everything that was running when you added it, and the
+  transfers ahead of it in the queue, have finished. Queued transfers run one at a time – for example
+  several large copies to the same server that would otherwise share the line.
+- **Start Now:** it runs alongside the others.
+- Tick **Don’t ask next time** and the app remembers the answer. Change it in **Settings → When
+  another transfer is already running** (Ask / Add to the queue / Start now alongside it).
+- In the Transfers window, *More options* (⋯) lets you **start** a waiting transfer **right away** or
+  **move it up / down in the queue**.
+- Synchronizing after a folder comparison (both directions) asks only once; both parts go the same
+  way. Scheduled transfers never ask (nobody may be at the computer): they queue only when Settings
+  say *Add to the queue*, otherwise they start right away.
+
+With several transfers running, the line under the panes stays on one transfer and shows how many
+are running; choose which one it shows (including its rsync output) in the list next to the output
+triangle.
 
 ## Instead of Finder (macOS)
 
@@ -863,7 +877,7 @@ app. Use it on a server without a desktop, in a script, or in a scheduled backup
 **Two panes like mc:** `rscc ui` (or `rscc ui ~/Documents +backup`). Tab switches the pane, Insert or Shift+↑/↓ selects, F5 copies and F6
 moves to the other pane (verified with checksums), F7 new folder, F8 delete, F9 menu (mirror, verify, compare,
 theme), F10 quits, F1 lists all keys. Typing jumps to a name, Ctrl+F3–F6 sort, Ctrl+F filters, Ctrl+Space
-shows folder sizes; F5/F6 offer a dry run, speed limit and exclusions, and transfers queue up (Ctrl+T); Esc and a digit stand in for the F keys (Esc 5 = F5). Plain `rscc`
+shows folder sizes; F5/F6 offer a dry run, speed limit and exclusions; when a transfer is already running it asks whether to queue the new one or start it now (Ctrl+T lists transfers: N start now, − / + move in the queue); F9 also has TFTP (send the selected file to a switch or router, or download into the pane's folder) and the serial console (the panes step aside while tio, picocom, minicom or screen runs in the same terminal; PuTTY on Windows); Esc and a digit stand in for the F keys (Esc 5 = F5). Plain `rscc`
 prints the overview of commands (the first time it asks once whether to open the panes instead); after `rscc ui --default` (or F9 → Open the panes with plain rscc) it opens
 the panes instead – only in a terminal, scripts and cron are not affected. `rscc ui --no-default` switches back.
 

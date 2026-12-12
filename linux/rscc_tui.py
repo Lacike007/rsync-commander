@@ -343,7 +343,7 @@ HELP_SK = """Rsync Commander v termináli – dva panely
   písmená        rýchle hľadanie – kurzor skočí na meno (Esc zruší)
   Ctrl+F3 F4 F5 F6  triediť podľa mena, prípony, dátumu, veľkosti (znova = obrátene)
   Ctrl+F         filter (napr. *.jpg)       Ctrl+Medzera   veľkosť priečinkov
-  Ctrl+T         prenosy: fronta, pozastaviť (P), zrušiť (Delete)
+  Ctrl+T         prenosy: pozastaviť (P), spustiť hneď (N), poradie vo fronte (− +), zrušiť (Delete)
   Enter na archíve  otvorí zip/tar/7z ako priečinok (len na čítanie; F5 skopíruje von)
   Ctrl+D         po porovnaní (F9) označí rozdiely – potom F5
   Ctrl+O         príkazový riadok v priečinku (na serveri cez ssh), exit sa vráti
@@ -370,7 +370,7 @@ HELP_EN = """Rsync Commander in the terminal – two panes
   letters        quick search – the cursor jumps to the name (Esc cancels)
   Ctrl+F3 F4 F5 F6  sort by name, extension, date, size (again = reversed)
   Ctrl+F         filter (e.g. *.jpg)        Ctrl+Space     folder sizes
-  Ctrl+T         transfers: queue, pause (P), cancel (Delete)
+  Ctrl+T         transfers: pause (P), start now (N), queue order (− +), cancel (Delete)
   Enter on archive  opens zip/tar/7z as a folder (read-only; F5 copies out)
   Ctrl+D         after comparing (F9) selects the differences – then F5
   Ctrl+O         command line in the folder (over ssh on a server), exit returns
@@ -398,7 +398,7 @@ HELP_FR = """Rsync Commander dans le terminal – deux panneaux
   lettres            recherche rapide – le curseur saute au nom (Esc annule)
   Ctrl+F3 F4 F5 F6   trier par nom, extension, date, taille (encore = inverse)
   Ctrl+F             filtre (p. ex. *.jpg)     Ctrl+Espace       taille des dossiers
-  Ctrl+T             transferts : file d’attente, pause (P), annuler (Delete)
+  Ctrl+T             transferts : pause (P), démarrer (N), ordre de la file (− +), annuler (Delete)
   Enter sur archive  ouvre zip/tar/7z comme un dossier (lecture seule ; F5 copie vers l’extérieur)
   Ctrl+D             après la comparaison (F9) sélectionne les différences – puis F5
   Ctrl+O             ligne de commande dans le dossier (via ssh sur un serveur), exit revient
@@ -425,7 +425,7 @@ HELP_ES = """Rsync Commander en el terminal – dos paneles
   letras             búsqueda rápida: el cursor salta al nombre (Esc cancela)
   Ctrl+F3 F4 F5 F6   ordenar por nombre, extensión, fecha, tamaño (otra vez = al revés)
   Ctrl+F             filtro (p. ej. *.jpg)  Ctrl+Espacio      tamaño de carpetas
-  Ctrl+T             transferencias: cola, pausar (P), cancelar (Delete)
+  Ctrl+T             transferencias: pausar (P), iniciar ya (N), orden de la cola (− +), cancelar (Delete)
   Enter en archivo   abre zip/tar/7z como carpeta (solo lectura; F5 copia al exterior)
   Ctrl+D             tras comparar (F9) selecciona las diferencias; después F5
   Ctrl+O             línea de comandos en la carpeta (por ssh en un servidor), exit vuelve
@@ -452,7 +452,7 @@ HELP_CS = """Rsync Commander v terminálu – dva panely
   písmena            rychlé hledání – kurzor skočí na jméno (Esc zruší)
   Ctrl+F3 F4 F5 F6   řadit podle jména, přípony, data, velikosti (znovu = obráceně)
   Ctrl+F             filtr (např. *.jpg)        Ctrl+Mezerník     velikost složek
-  Ctrl+T             přenosy: fronta, pozastavit (P), zrušit (Delete)
+  Ctrl+T             přenosy: pozastavit (P), spustit hned (N), pořadí ve frontě (− +), zrušit (Delete)
   Enter na archivu   otevře zip/tar/7z jako složku (jen pro čtení; F5 zkopíruje ven)
   Ctrl+D             po porovnání (F9) označí rozdíly – potom F5
   Ctrl+O             příkazový řádek ve složce (na serveru přes ssh), exit se vrátí
@@ -479,7 +479,7 @@ HELP_PL = """Rsync Commander w terminalu – dwa panele
   litery             szybkie szukanie – kursor skacze do nazwy (Esc anuluje)
   Ctrl+F3 F4 F5 F6   sortuj według nazwy, rozszerzenia, daty, rozmiaru (ponownie = odwrotnie)
   Ctrl+F             filtr (np. *.jpg)           Ctrl+Spacja       rozmiar folderów
-  Ctrl+T             transfery: kolejka, wstrzymaj (P), anuluj (Delete)
+  Ctrl+T             transfery: wstrzymaj (P), uruchom teraz (N), kolejność (− +), anuluj (Delete)
   Enter na archiwum  otwiera zip/tar/7z jak folder (tylko do odczytu; F5 kopiuje na zewnątrz)
   Ctrl+D             po porównaniu (F9) zaznacza różnice – potem F5
   Ctrl+O             wiersz poleceń w folderze (na serwerze przez ssh), exit wraca

@@ -749,9 +749,23 @@ ktorej skupiny sa pridať (zvyčajne `dialout`).
 
 ## Fronta prenosov
 
-Bežne beží každý prenos hneď, aj viac naraz. V **Nastaveniach** sa dá zapnúť
-**Prenosy spúšťať po jednom (fronta)**: nový prenos potom čaká, kým dobehne predošlý.
-Čakajúci prenos spustíte hneď cez *Ďalšie možnosti* (⋯) v okne Prenosy → **Spustiť hneď**.
+Keď nič nebeží, prenos sa spustí hneď. Keď už iný prenos beží (F5, F6, pustenie myšou, vloženie,
+uložená úloha), appka sa opýta: **Do fronty** alebo **Spustiť hneď** popri ňom.
+
+- **Do fronty:** prenos počká, kým skončí všetko, čo bežalo, keď ste ho zadali, a prenosy pred ním
+  vo fronte. Prenosy vo fronte idú po jednom – napríklad niekoľko veľkých kópií na ten istý server,
+  ktoré by sa inak delili o linku.
+- **Spustiť hneď:** beží súbežne s ostatnými.
+- Zaškrtnutím **Nabudúce sa nepýtať** si appka odpoveď zapamätá. Zmeníte ju v **Nastaveniach →
+  Keď už beží iný prenos** (Opýtať sa / Zaradiť do fronty / Spustiť hneď popri ňom).
+- V okne Prenosy cez *Ďalšie možnosti* (⋯) čakajúci prenos **spustíte hneď** alebo ho
+  **posuniete vo fronte dopredu / dozadu**.
+- Synchronizácia po porovnaní priečinkov (doprava aj doľava) sa pýta len raz, obe časti idú rovnako.
+  Naplánované prenosy sa nepýtajú nikdy (pri počítači nemusí nikto byť): idú do fronty, len ak je
+  v Nastaveniach zvolené *Zaradiť do fronty*, inak hneď.
+
+Keď beží viac prenosov naraz, riadok pod panelmi ukazuje stále ten istý prenos a počet bežiacich;
+ktorý prenos ukazuje (aj jeho výpis rsyncu), vyberiete v zozname vedľa trojuholníka s výpisom.
 
 ## Namiesto Findera (macOS)
 
@@ -846,7 +860,10 @@ Funguje aj dlhší názov `rsync-commander-cli`.
 presúva do druhého panela (s overením kontrolnými súčtami), F7 nový priečinok, F8 zmazať, F9 ponuka (zrkadlenie,
 overenie, porovnanie, téma), F10 koniec, F1 všetky klávesy. Písaním skočíte na meno, Ctrl+F3–F6 triedi, Ctrl+F filtruje,
 Ctrl+Medzera ukáže veľkosť priečinkov; F5/F6 ponúkne nanečisto, limit rýchlosti a vynechanie súborov
-a prenosy čakajú vo fronte (Ctrl+T); Esc a číslica nahradia F-klávesy (Esc 5 = F5).
+a keď už prenos beží, opýta sa, či nový zaradiť do fronty, alebo spustiť hneď (Ctrl+T zoznam prenosov: N spustiť hneď,
+− / + posunúť vo fronte); F9 ponúka aj TFTP (odoslať označený súbor do switcha či routera alebo stiahnuť súbor do
+priečinka panela) a sériovú konzolu (panely sa odsunú a v tom istom termináli beží tio, picocom, minicom alebo
+screen; na Windowse PuTTY); Esc a číslica nahradia F-klávesy (Esc 5 = F5).
 Samotné `rscc` vypíše prehľad príkazov (prvýkrát sa raz opýta, či má radšej otvárať panely); po `rscc ui --default` (alebo F9 → Spúšťať panely samotným rscc) otvorí
 rovno panely – len v termináli, skripty a cron sa to netýka. Späť: `rscc ui --no-default`.
 
