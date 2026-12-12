@@ -315,7 +315,10 @@ class Server:
             engine_args.append("--no-verify")
         excludes = _string_list(arguments["exclude"]) if arguments.get("exclude") else []
         if not self.allow_changes:
-            excludes += [e for e in PROTECTED_EXCLUDES if e not in excludes]
+            # Maska nesmie byť pravidlom rsyncu („+ .ssh“ by chránené položky zase pustilo); chránené vzory idú prvé.
+            if any(e.strip().startswith(("+", "-", "!")) or "," in e for e in excludes):
+                raise ToolError("exclude masks cannot start with +, - or ! or contain a comma")
+            excludes = list(PROTECTED_EXCLUDES) + [e for e in excludes if e not in PROTECTED_EXCLUDES]
         if any("\n" in e or "\r" in e for e in excludes):
             raise ToolError("exclude masks cannot contain line breaks")
         if excludes:
@@ -479,8 +482,8 @@ class Server:
 # Bez --allow-changes sa skryté položky a knižnice nepreniesu ani zvnútra kopírovaných priečinkov (napr. ~/.ssh pri
 # kopírovaní celého domovského priečinka, Library/LaunchAgents z priečinka „Library“).
 PROTECTED_EXCLUDES = (".*", "Library/", "AppData/")
-POSIX_SYSTEM = ("/etc", "/system", "/library", "/usr", "/bin", "/sbin", "/boot", "/root", "/private/etc", "/dev", "/proc",
-                "/sys", "/var/spool", "/var/lib")
+POSIX_SYSTEM = ("/etc", "/system", "/library", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/boot", "/root",
+                "/private/etc", "/dev", "/proc", "/sys", "/run", "/var/spool", "/var/lib")
 
 
 def _windows_roots() -> list[str]:
@@ -508,9 +511,11 @@ def protected(path: str) -> str | None:
     .gnupg, .config, .zshrc …), knižnice a systém (~/Library, AppData, /etc …), aj cez symbolický odkaz alebo krátky
     názov 8.3; na serveri systémové priečinky, skryté položky a „..“. Vráti dôvod, alebo None."""
     if core.is_remote(path):
-        inner = path.split(":", 1)[1].replace("\\", "/")
+        inner = re.sub(r"/+", "/", path.split(":", 1)[1].replace("\\", "/"))
         if ".." in inner.split("/"):
             return "a path with .."
+        if inner.startswith("~") and not inner.startswith(("~/",)) and inner != "~":
+            return "another user's home folder"
         normalized = posixpath.normpath(inner) if inner else ""
         if normalized.startswith("/") and any(_under(normalized.lower(), root) for root in POSIX_SYSTEM):
             return "a system folder on the server"

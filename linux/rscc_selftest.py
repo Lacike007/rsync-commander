@@ -315,6 +315,9 @@ try:
         refusals.append(tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")], destination=str(link)))
     refusals.append(tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination="srv.example:data/../.ssh"))
     refusals.append(tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination="srv.example:/etc/cron.d"))
+    refusals.append(tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination="srv.example://etc/cron.d"))
+    refusals.append(tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination="srv.example:~root/x"))
+    refusals.append(tool("start_transfer", mode="copy", sources=[str(nested)], destination=str(target), exclude=["+ .tajné"]))
     check("mcp: odkaz do skrytého priečinka, „..“ a systémový priečinok na serveri sa odmietnu",
           all(not ok for ok, _ in refusals), str(refusals))
     ok, compared = tool("compare_folders", left=str(mcp_src), right=str(target / mcp_src.name))
