@@ -15,6 +15,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -313,6 +314,8 @@ class Server:
         if arguments.get("verify") is False and mode in ("copy", "move"):
             engine_args.append("--no-verify")
         excludes = _string_list(arguments["exclude"]) if arguments.get("exclude") else []
+        if not self.allow_changes:
+            excludes += [e for e in PROTECTED_EXCLUDES if e not in excludes]
         if any("\n" in e or "\r" in e for e in excludes):
             raise ToolError("exclude masks cannot contain line breaks")
         if excludes:
@@ -473,26 +476,58 @@ class Server:
         return 0
 
 
+# Bez --allow-changes sa skryté položky a knižnice nepreniesu ani zvnútra kopírovaných priečinkov (napr. ~/.ssh pri
+# kopírovaní celého domovského priečinka, Library/LaunchAgents z priečinka „Library“).
+PROTECTED_EXCLUDES = (".*", "Library/", "AppData/")
+POSIX_SYSTEM = ("/etc", "/system", "/library", "/usr", "/bin", "/sbin", "/boot", "/root", "/private/etc", "/dev", "/proc",
+                "/sys", "/var/spool", "/var/lib")
+
+
+def _windows_roots() -> list[str]:
+    """Systémové priečinky a priečinky s nastaveniami Windowsu podľa premenných prostredia (nie natvrdo C:)."""
+    names = ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "APPDATA", "LOCALAPPDATA")
+    roots = []
+    for name in names:
+        value = os.environ.get(name)
+        if value:
+            roots.append(_normalized(value))
+    return roots
+
+
+def _normalized(path: str) -> str:
+    """Skutočná cesta (odkazy, krátke názvy 8.3 vo Windowse) s lomkami a malými písmenami na porovnanie."""
+    return os.path.realpath(path).replace("\\", "/").lower().rstrip("/") or "/"
+
+
+def _under(path: str, root: str) -> bool:
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
 def protected(path: str) -> str | None:
     """Miesto, kam AI bez --allow-changes nesmie kopírovať ani odkiaľ nesmie brať: skryté priečinky a súbory (.ssh,
-    .gnupg, .config, .zshrc …), knižnice a systém (~/Library, /etc …), po spustení načítané priečinky Windowsu.
-    Vráti dôvod, alebo None."""
+    .gnupg, .config, .zshrc …), knižnice a systém (~/Library, AppData, /etc …), aj cez symbolický odkaz alebo krátky
+    názov 8.3; na serveri systémové priečinky, skryté položky a „..“. Vráti dôvod, alebo None."""
     if core.is_remote(path):
-        inner = path.split(":", 1)[1]
-        parts = [p for p in inner.replace("\\", "/").split("/") if p]
+        inner = path.split(":", 1)[1].replace("\\", "/")
+        if ".." in inner.split("/"):
+            return "a path with .."
+        normalized = posixpath.normpath(inner) if inner else ""
+        if normalized.startswith("/") and any(_under(normalized.lower(), root) for root in POSIX_SYSTEM):
+            return "a system folder on the server"
+        parts = [p for p in normalized.split("/") if p]
     else:
-        absolute = os.path.abspath(path)
-        lowered = absolute.replace("\\", "/").lower()
-        home = str(Path.home()).replace("\\", "/").lower().rstrip("/")
-        # /var nie: na macOS sú v ňom dočasné priečinky (/var/folders).
-        system = ("/etc", "/system", "/library", "/usr", "/bin", "/sbin", "/boot", "/private/etc",
-                  "c:/windows", "c:/program files", "c:/program files (x86)", "c:/programdata")
-        if any(lowered == root or lowered.startswith(root + "/") for root in system):
+        literal = os.path.abspath(path)
+        real = _normalized(literal)
+        if core.ON_WINDOWS:
+            if any(_under(real, root) for root in _windows_roots()):
+                return "a Windows system or settings folder"
+        elif any(_under(real, root) for root in POSIX_SYSTEM):
             return "a system folder"
+        home = _normalized(str(Path.home()))
         for sensitive in ("library", "appdata"):
-            if lowered == f"{home}/{sensitive}" or lowered.startswith(f"{home}/{sensitive}/"):
+            if _under(real, f"{home}/{sensitive}"):
                 return f"~/{sensitive.capitalize()}"
-        parts = [p for p in absolute.replace("\\", "/").split("/") if p]
+        parts = [p for p in literal.replace("\\", "/").split("/") if p] + [p for p in real.split("/") if p]
     hidden = next((p for p in parts if p.startswith(".") and p not in (".", "..")), None)
     if hidden:
         return f"a hidden file or folder ({hidden})"

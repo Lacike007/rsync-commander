@@ -874,7 +874,10 @@ class Ask(Dialog):
                 yield Button(self.ok, id="yes", variant="primary")
 
     def on_mount(self) -> None:
-        self.query_one(Input).focus()
+        # Dialóg môže byť zavretý skôr, než sa stihne ukázať (napr. rýchly Enter) – potom už pole nie je.
+        fields = self.query(Input)
+        if fields:
+            fields.first().focus()
 
     def _finish(self) -> None:
         value = self.query_one(Input).value

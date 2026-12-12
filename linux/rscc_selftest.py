@@ -286,6 +286,8 @@ try:
     check("mcp: kopírovanie bez --allow-changes neprepíše existujúci súbor",
           (target / mcp_src.name / "poznámka.txt").read_text(encoding="utf-8") == "zmenené\n", str(status))
     (target / mcp_src.name / "poznámka.txt").write_text("ahoj\n", encoding="utf-8")
+    original = (mcp_src / "poznámka.txt").stat()
+    os.utime(target / mcp_src.name / "poznámka.txt", (original.st_atime, original.st_mtime))
     hidden = work / ".ssh-test"
     hidden.mkdir()
     ok, refused = tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")], destination=str(hidden))
@@ -293,6 +295,28 @@ try:
     ok3, refused3 = tool("list_folder", path="\\\\server\\share")
     check("mcp: skryté priečinky a sieťové cesty Windowsu sa odmietnu", not ok and not ok2 and not ok3
           and "hidden" in refused and "hidden" in refused2 and "network" in refused3, f"{refused} | {refused2} | {refused3}")
+    # skryté položky zvnútra priečinka sa neprenesú; odkaz do skrytého priečinka a „..“ na serveri sa odmietnu
+    nested = work / "mcp s tajným"
+    (nested / ".tajné").mkdir(parents=True)
+    (nested / ".tajné" / "kľúč").write_text("x", encoding="utf-8")
+    (nested / "obyčajný.txt").write_text("y", encoding="utf-8")
+    ok, third = tool("start_transfer", mode="copy", sources=[str(nested)], destination=str(target))
+    for _ in range(300):
+        ok, status = tool("transfer_status", id=third["id"])
+        if status.get("state") != "running":
+            break
+        time.sleep(0.1)
+    check("mcp: skryté položky vnútri priečinka sa neprenesú", (target / nested.name / "obyčajný.txt").exists()
+          and not (target / nested.name / ".tajné").exists(), str(status))
+    refusals = []
+    if not rscc.ON_WINDOWS:
+        link = work / "odkaz"
+        link.symlink_to(hidden)
+        refusals.append(tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")], destination=str(link)))
+    refusals.append(tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination="srv.example:data/../.ssh"))
+    refusals.append(tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination="srv.example:/etc/cron.d"))
+    check("mcp: odkaz do skrytého priečinka, „..“ a systémový priečinok na serveri sa odmietnu",
+          all(not ok for ok, _ in refusals), str(refusals))
     ok, compared = tool("compare_folders", left=str(mcp_src), right=str(target / mcp_src.name))
     check("mcp: compare_folders", ok and compared["same"], str(compared))
     ok, sums = tool("checksums", paths=[str(mcp_src / "poznámka.txt")])

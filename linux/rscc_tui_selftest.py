@@ -509,7 +509,8 @@ async def main() -> int:
                 return subprocess.Popen([sys.executable, str(HERE / "rscc.py"), "--askpass", "me@srv.example's password:"],
                                         stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, env=env, text=True)
             process = ask(app.askpass.token)
-            await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.Ask), 15)
+            await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.Ask) and app.screen.query(rscc_tui.Input), 15)
+            await pilot.pause()
             check(isinstance(app.screen, rscc_tui.Ask) and app.screen.password, "askpass otvorí dialóg na heslo")
             app.screen.query_one(rscc_tui.Input).value = "s3cret"
             await pilot.press("enter")
