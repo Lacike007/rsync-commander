@@ -537,6 +537,8 @@ if CommandLine.arguments.contains("--netvolume-selftest") {
     open.connecting(URL(string: "smb://nas.local")!, mounted: [], at: t0)
     expect(!open.didMount(point: "/Volumes/Iny", remount: URL(string: "smb://nas.local/Iny"), network: true, signature: nil,
                           at: t0.addingTimeInterval(300)), "pripojenie bez zdieľania po zrušení nezaberie iný disk")
+    open = NetworkMountBook()   // po zániku čakajúceho pripojenia sa začína znova
+    open.connecting(URL(string: "smb://nas.local")!, mounted: [], at: t0)
     expect(open.didMount(point: "/Volumes/Iny", remount: URL(string: "smb://nas.local/Iny"), network: true, signature: nil,
                          at: t0.addingTimeInterval(30)), "pripojenie bez zdieľania krátko po kliknutí platí")
     // Opätovné pripojenie: len sieťová schéma a bez hesla
@@ -585,6 +587,81 @@ if CommandLine.arguments.contains("--netvolume-selftest") {
         cased.networkRoots = ["/Volumes/nas"]
         expect(NetworkVolumes.roots(for: cased, mounts: real) == ["/Volumes/nas"], "veľkosť písmen v koreni sa na Macu nerozlišuje")
     }
+    // Sieťové typy zhodné s oknom na Linuxe a Windowse; obyčajný fuse s http(s) zdrojom je sieť
+    expect(["fuse.smbnetfs", "fuse.curlftpfs", "fuse.davfs2", "fuse.afpfs", "ncpfs"].allSatisfy { NetworkVolumes.networkTypes.contains($0) },
+           "sieťové typy: smbnetfs, curlftpfs, davfs2, afpfs, ncpfs")
+    expect(NetworkVolumes.isNetworkType("fuse", source: "https://nas/dav") && NetworkVolumes.isNetworkType("fuse", source: "HTTP://nas/dav")
+           && !NetworkVolumes.isNetworkType("fuse", source: "/dev/sda1") && !NetworkVolumes.isNetworkType("ext4", source: "https://x"),
+           "fuse s http(s) zdrojom je sieťový disk")
+    // Server v inom tvare (nas, nas.local, NAS._smb._tcp.local) je ten istý; IP adresy presne
+    expect(NetworkVolumes.identity("//nas/Data") == NetworkVolumes.identity("//NAS.local/Data")
+           && NetworkVolumes.identity("//nas/Data") == NetworkVolumes.identity("//jan@NAS._smb._tcp.local/Data")
+           && NetworkVolumes.identity("//192.168.1.5/D") != NetworkVolumes.identity("//192.168.1.50/D")
+           && NetworkVolumes.identity("//nas.local/D") != NetworkVolumes.identity("//nas.example.com/D"), "názov servera bez .local a veľkosti písmen, IP presne")
+    // Korene z okna (--network-roots)
+    let parsedRoots = NetworkVolumes.parseRoots("{\"/mnt/nas\": \"nas|data\", \"/mnt/b\": \"\"}")
+    expect(parsedRoots?.roots == ["/mnt/b", "/mnt/nas"] && parsedRoots?.sources == ["/mnt/nas": "nas|data"]
+           && NetworkVolumes.parseRoots("[1]") == nil && NetworkVolumes.parseRoots("{\"/x\": 3}") == nil && NetworkVolumes.parseRoots("nie json") == nil,
+           "--network-roots: JSON s koreňmi a identitami")
+    #if !os(Windows)
+    // Jadro s --network-roots samo odmietne prenos na odpojený disk (pred rsyncom nič nevznikne)
+    do {
+        let target = base + "/ciel-jadro"
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.arguments[0])
+        child.arguments = ["--headless", "copy", target, base + "/zdroj", "--json", "--no-verify",
+                           "--network-roots", "{\"\(base)\": \"nas|data\"}"]
+        let pipe = Pipe()
+        child.standardOutput = pipe
+        child.standardError = FileHandle.nullDevice
+        try? child.run()
+        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        child.waitUntilExit()
+        expect(child.terminationStatus == 1 && output.contains("\"state\":\"failed\"") && !fm.fileExists(atPath: target),
+               "jadro s --network-roots odmietne prenos na odpojený disk pred rsyncom")
+    }
+    // Automount: viditeľný je autofs → jeden stat koreňa a nové prečítanie tabuľky
+    let auto = NetworkVolumes.Mount(point: base, type: "autofs", network: false, source: "map")
+    var touched: [String] = []
+    expect(NetworkVolumes.rootProblem(served, mounts: [auto], reread: { [nas] }, trigger: { touched.append($0) }) == nil && touched == [base],
+           "automount: po stat koreňa je disk pripojený")
+    touched = []
+    expect(NetworkVolumes.rootProblem(served, mounts: [auto], reread: { [auto] }, trigger: { touched.append($0) }) == .missing(base) && touched == [base],
+           "automount: ani po stat koreňa nie je pripojený = chýba")
+    expect(NetworkVolumes.rootProblem(served, mounts: [auto], reread: { [NetworkVolumes.Mount(point: base, type: "smbfs", network: true, source: "//ine/Data")] },
+                                      trigger: { _ in }) == .otherServer(base), "automount: po stat koreňa je tam iný server")
+    touched = []
+    _ = NetworkVolumes.rootProblem(served, mounts: [nas], reread: { [nas] }, trigger: { touched.append($0) })
+    expect(touched.isEmpty, "bežný disk sa na automount nevolá")
+    // gvfs: rozhoduje výpis priečinka gvfs (názov musí byť v ňom), nie prístup na zdieľanie
+    let gvfsDir = base + "/gvfs"
+    let gvfsName = "smb-share:server=nas,share=data"
+    try? fm.createDirectory(atPath: gvfsDir + "/" + gvfsName, withIntermediateDirectories: true)
+    let gvfsMount = NetworkVolumes.Mount(point: gvfsDir, type: "fuse.gvfsd-fuse", network: true, source: "gvfsd-fuse")
+    var viaGvfs = JobOptions(sources: [gvfsDir + "/" + gvfsName + "/x"], destination: "/tmp/x")
+    viaGvfs.networkRoots = [gvfsDir + "/" + gvfsName]
+    viaGvfs.networkSources = [gvfsDir + "/" + gvfsName: "nas|data"]
+    expect(NetworkVolumes.rootProblem(viaGvfs, mounts: [gvfsMount]) == nil, "gvfs: zdieľanie v pripojenom gvfs prenos pustí")
+    viaGvfs.networkSources = [gvfsDir + "/" + gvfsName: "ine|data"]
+    expect(NetworkVolumes.rootProblem(viaGvfs, mounts: [gvfsMount]) == .otherServer(gvfsDir + "/" + gvfsName), "gvfs: iný server podľa názvu priečinka")
+    viaGvfs.networkRoots = [gvfsDir + "/smb-share:server=nas,share=zmizlo"]
+    viaGvfs.networkSources = nil
+    expect(NetworkVolumes.rootProblem(viaGvfs, mounts: [gvfsMount]) == .missing(gvfsDir + "/smb-share:server=nas,share=zmizlo"),
+           "gvfs: zdieľanie, ktoré nie je vo výpise, chýba (bez pokusu o jeho pripojenie)")
+    // „Používa disk panel?“: odkazy a (na Macu) veľkosť písmen
+    try? fm.createDirectory(atPath: base + "/disk/pod", withIntermediateDirectories: true)
+    try? fm.createSymbolicLink(atPath: base + "/preskok", withDestinationPath: base + "/disk")
+    expect(NetworkVolumes.isUsed(base + "/disk", by: [base + "/preskok/pod"]), "panel cez odkaz na disk ho používa")
+    #endif
+    if NetworkVolumes.caseInsensitive {
+        expect(NetworkVolumes.isUsed("/Volumes/share", by: ["/volumes/SHARE/a"]), "veľkosť písmen: panel na disku ho používa")
+    }
+    // Pripojenie bez zdieľania po 120 s nezaberie nič (ani bez adresy od systému)
+    var fresh = NetworkMountBook()
+    fresh.connecting(URL(string: "smb://nas.local")!, mounted: [], at: t0)
+    expect(!fresh.didMount(point: "/Volumes/Iny", remount: nil, network: true, signature: nil, source: "//nas.local/Iny",
+                           current: ["/Volumes/Iny"], at: t0.addingTimeInterval(130)) && fresh.pending.isEmpty,
+           "pripojenie bez zdieľania po 120 s zanikne")
     book.adopt(remountURLs: ["/Volumes/Data": URL(string: "smb://iny-server/Data")!])
     expect(book.reconnectList(mounted: ["/Volumes/Data"]).count == 1 && book.owned(mounted: ["/Volumes/Data"]).isEmpty,
            "pri štarte: rovnaký názov z iného servera appke nepatrí")
@@ -1581,6 +1658,17 @@ if let flag = CommandLine.arguments.firstIndex(of: "--headless") {
     // Súbory, pri ktorých okno odpovedalo „Preskočiť“ (vzory pre --exclude-from); jadro zoznam po prenose zmaže.
     if let i = rest.firstIndex(of: "--skip-list"), i + 1 < rest.count {
         options.skipListPath = rest[i + 1]
+        rest.removeSubrange(i...(i + 1))
+    }
+    // Korene sieťových diskov z okna (Linux, Windows): {"koreň": "server|zdieľanie", …}; jadro ich overí samo pred
+    // štartom aj medzi fázami (zlúčia sa s tým, čo nájde samo).
+    if let i = rest.firstIndex(of: "--network-roots"), i + 1 < rest.count {
+        guard let parsed = NetworkVolumes.parseRoots(rest[i + 1]) else {
+            FileHandle.standardError.write(Data("--network-roots: JSON {\"koreň\": \"server|zdieľanie\"}\n".utf8))
+            exit(2)
+        }
+        options.networkRoots = parsed.roots
+        options.networkSources = parsed.sources
         rest.removeSubrange(i...(i + 1))
     }
     if let i = rest.firstIndex(of: "--bw"), i + 1 < rest.count {

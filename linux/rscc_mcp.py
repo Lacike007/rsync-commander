@@ -407,6 +407,14 @@ class Server:
                     whole = contents or source.endswith(("/", "\\"))
                     name = os.path.basename(source.rstrip("/\\"))
                     protect += anchored_excludes(source, "" if whole else unicodedata.normalize("NFC", name) + "/")
+            if core.is_remote(destination) and mac_volume_root(destination):
+                # Koreň disku na serveri s macOS (/Volumes/Macintosh HD je odkaz na „/“): nevznikne v ňom usr, opt …
+                for source in sources:
+                    whole = contents or source.endswith(("/", "\\"))
+                    name = _key(os.path.basename(source.rstrip("/\\"))).rstrip(". ")
+                    if not whole and name in MAC_ROOT_DIRS:
+                        raise ToolError(f"'{name}' would become a system folder on the server's disk, which is off limits")
+                protect += ["/" + v for d in MAC_ROOT_DIRS for v in _ci_variants(d)]
             if not core.is_remote(destination):
                 protect += anchored_excludes(destination, "")
             elif remote_home_root(destination):
@@ -657,9 +665,9 @@ def _ci_variants(name: str) -> list[str]:
     return list(dict.fromkeys("".join(combo) for combo in itertools.product(*options)))
 
 def _trailing(pattern: str) -> list[str]:
-    """Varianty s bodkou alebo medzerou na konci (server s Windowsom z „Startup.“ spraví Startup) – len jeden či dva
-    znaky, nie hocijaká prípona (Startup plan.docx ostane)."""
-    return [pattern + "[. ]", pattern + "[. ][. ]"]
+    """Varianty s bodkou alebo medzerou na konci, aj viacerými (server s Windowsom z „Startup. .“ spraví Startup) – meno
+    musí bodkou alebo medzerou končiť, takže „Startup plan.docx“ ostane."""
+    return [pattern + "[. ]", pattern + "[. ]*[. ]"]
 
 
 def protected_excludes() -> list[str]:
@@ -853,6 +861,12 @@ def _remote_home_rest(low: str, anywhere: bool = False) -> str | None:
         return low[found[-1].end():].lstrip("/") if found else None
     match = re.match(r"/(?:home|users|var/home|export/home)/[^/]+(?:/(.*))?$", low)
     return (match.group(1) or "") if match else None
+
+
+def mac_volume_root(path: str) -> bool:
+    """Cieľ na serveri je priamo koreň disku pod /Volumes (na serveri s macOS môže byť systémový disk)."""
+    inner = re.sub(r"/+", "/", unicodedata.normalize("NFC", path.split(":", 1)[1]))
+    return bool(re.fullmatch(r"/volumes/[^/]+/?", _key(inner)))
 
 
 def remote_home_root(path: str) -> bool:

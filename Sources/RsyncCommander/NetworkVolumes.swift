@@ -16,9 +16,18 @@ enum NetworkVolumes {
         var source: String = ""
     }
 
-    static let networkTypes: Set<String> = ["smbfs", "afpfs", "nfs", "nfs4", "webdav", "cifs", "smb3", "davfs",
-                                            "fuse.sshfs", "fuse.gvfsd-fuse", "fuse.davfs", "fuse.rclone", "ceph", "glusterfs",
+    // Rovnaký zoznam ako NETWORK_FSTYPES v okne na Linuxe a Windowse (linux/rsync_commander.py).
+    static let networkTypes: Set<String> = ["smbfs", "afpfs", "nfs", "nfs4", "webdav", "cifs", "smb3", "davfs", "ncpfs",
+                                            "fuse.sshfs", "fuse.gvfsd-fuse", "fuse.davfs", "fuse.davfs2", "fuse.rclone",
+                                            "fuse.afpfs", "fuse.smbnetfs", "fuse.curlftpfs", "ceph", "glusterfs",
                                             "9p", "fuse.s3fs", "fuse.glusterfs"]
+
+    /// Je to sieťový súborový systém? Obyčajný „fuse“ s adresou http(s):// ako zdrojom je tiež sieť (WebDAV cez FUSE).
+    static func isNetworkType(_ type: String, source: String) -> Bool {
+        if networkTypes.contains(type) || type.hasPrefix("nfs") { return true }
+        let lower = source.lowercased()
+        return type == "fuse" && (lower.hasPrefix("http://") || lower.hasPrefix("https://"))
+    }
 
     /// Pripojené disky podľa tabuľky systému – bez čakania na server (MNT_NOWAIT), zaseknutý disk nič nezdrží.
     static func mounts() -> [Mount] {
@@ -37,7 +46,7 @@ enum NetworkVolumes {
             // Bez príznaku „local“ je disk vzdialený (to isté hlási volumeIsLocalKey); autofs je len mapa.
             let remote = fs.f_flags & UInt32(MNT_LOCAL) == 0 && !["autofs", "devfs", "nullfs"].contains(type)
             let source = withUnsafeBytes(of: &fs.f_mntfromname) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
-            return Mount(point: point, type: type, network: networkTypes.contains(type) || remote, source: source)
+            return Mount(point: point, type: type, network: isNetworkType(type, source: source) || remote, source: source)
         }
         #elseif os(Linux)
         guard let text = try? String(contentsOfFile: "/proc/self/mounts", encoding: .utf8) else { return [] }
@@ -47,8 +56,8 @@ enum NetworkVolumes {
             // Medzery, nové riadky a iné znaky v ceste sú zapísané ako \040, \012 a pod.
             let point = unescapeMount(String(fields[1]))
             let type = String(fields[2])
-            return Mount(point: point, type: type, network: networkTypes.contains(type) || type.hasPrefix("nfs"),
-                         source: unescapeMount(String(fields[0])))
+            let source = unescapeMount(String(fields[0]))
+            return Mount(point: point, type: type, network: isNetworkType(type, source: source), source: source)
         }
         #else
         return []
@@ -114,9 +123,41 @@ enum NetworkVolumes {
             host = String(host[..<colon])
         }
         share = (share.removingPercentEncoding ?? share).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        host = host.lowercased()
+        host = normalizedHost(host)
         guard !host.isEmpty else { return "" }
         return host + "|" + fold(share)
+    }
+
+    /// Názov servera bez rozdielu v tvare: malé písmená, bez „.local“ a „._smb._tcp.local“ (nas = NAS.local =
+    /// NAS._smb._tcp.local). IP adresy ostávajú presné (prípony sa ich netýkajú).
+    static func normalizedHost(_ host: String) -> String {
+        var name = host.lowercased()
+        if name.hasSuffix(".") { name.removeLast() }
+        for suffix in ["._smb._tcp.local", "._afpovertcp._tcp.local", ".local"] where name.hasSuffix(suffix) && name.count > suffix.count {
+            name = String(name.dropLast(suffix.count))
+            break
+        }
+        return name
+    }
+
+    /// Identita z názvu priečinka v gvfs (smb-share:server=nas,share=data; sftp:host=nas,user=ja).
+    static func gvfsIdentity(_ name: String) -> String {
+        guard let colon = name.firstIndex(of: ":") else { return "" }
+        var values: [String: String] = [:]
+        for part in name[name.index(after: colon)...].split(separator: ",") {
+            let pair = part.split(separator: "=", maxSplits: 1)
+            if pair.count == 2 { values[String(pair[0])] = String(pair[1]) }
+        }
+        func decode(_ text: String?) -> String { (text ?? "").removingPercentEncoding ?? (text ?? "") }
+        let host = normalizedHost(decode(values["server"] ?? values["host"]))
+        let share = decode(values["share"]).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return host.isEmpty ? "" : host + "|" + fold(share)
+    }
+
+    /// Identita pripojeného disku: pri gvfs z názvu priečinka, inak z toho, odkiaľ je pripojený.
+    static func identity(of mount: Mount, root: String) -> String {
+        mount.type == "fuse.gvfsd-fuse" && !samePoint(mount.point, root)
+            ? gvfsIdentity((root as NSString).lastPathComponent) : identity(mount.source)
     }
 
     /// Leží cesta na disku s týmto koreňom (len reťazce, na disk sa nesiaha)?
@@ -178,6 +219,18 @@ enum NetworkVolumes {
         return target.point
     }
 
+    /// Korene z okna: JSON {"koreň": "server|zdieľanie"} (identita môže byť prázdna). Nil = neplatný vstup.
+    static func parseRoots(_ text: String) -> (roots: [String], sources: [String: String]?)? {
+        guard let data = text.data(using: .utf8), let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              object.count <= 64 else { return nil }
+        var sources: [String: String] = [:]
+        for (root, value) in object {
+            guard !root.isEmpty, !root.contains("\u{0}"), let identity = value as? String else { return nil }
+            if !identity.isEmpty { sources[root] = identity }
+        }
+        return (object.keys.sorted(), sources.isEmpty ? nil : sources)
+    }
+
     static func localPaths(_ options: JobOptions) -> [String] {
         (options.sources + [options.destination]).filter { !$0.isEmpty && !RsyncCommand.isRemote($0) }
     }
@@ -208,7 +261,7 @@ enum NetworkVolumes {
     static func sources(for roots: [String], old: [String: String]?, mounts: [Mount], adopt: Bool = false) -> [String: String]? {
         var result: [String: String] = [:]
         for root in roots {
-            let current = mounts.last { samePoint($0.point, root) && $0.network }.map { identity($0.source) } ?? ""
+            let current = visibleMount(root, in: mounts).flatMap { $0.network ? identity(of: $0, root: root) : nil } ?? ""
             let stored = old?.first { samePoint($0.key, root) }?.value ?? ""
             let value = adopt && !current.isEmpty ? current : (stored.isEmpty ? current : stored)
             if !value.isEmpty { result[root] = value }
@@ -239,26 +292,65 @@ enum NetworkVolumes {
 
     /// Zapamätaný sieťový disk, ktorý teraz nie je pripojený ako ten istý sieťový disk (odpojený, obyčajný priečinok
     /// na jeho mieste, alebo iný server). Pri viacerých pripojeniach na tom istom mieste platí posledné. Nil = v poriadku.
-    static func rootProblem(_ options: JobOptions, mounts: [Mount]? = nil) -> RootProblem? {
+    static func rootProblem(_ options: JobOptions, mounts: [Mount]? = nil,
+                            reread: (() -> [Mount])? = nil, trigger: ((String) -> Void)? = nil) -> RootProblem? {
+        #if os(Windows)
+        return nil   // Windows: sieťové disky overuje okno (WNet…), jadro tabuľku diskov nemá
+        #else
         guard let roots = options.networkRoots, !roots.isEmpty else { return nil }
-        let list = mounts ?? self.mounts()
+        var list = mounts ?? self.mounts()
         for root in roots {
-            guard let visible = list.last(where: { samePoint($0.point, root) }), visible.network else { return .missing(root) }
+            var visible = visibleMount(root, in: list)
+            // Automount (autofs; systemd x-systemd.automount): disk sa pripojí až pri prvom prístupe. Jeden stat
+            // koreňa spustí vlastný automount systému (nič nové nepripájame), potom sa tabuľka prečíta znova.
+            if visible?.type == "autofs" {
+                (trigger ?? triggerAutomount)(root)
+                list = reread?() ?? (mounts == nil ? self.mounts() : list)
+                visible = visibleMount(root, in: list)
+            }
+            guard let visible, visible.network else { return .missing(root) }
             // Zapamätané bez servera (staršie plány): ako predtým stačí, že tam je sieťový disk.
-            if let stored = options.networkSources?[root], !stored.isEmpty, identity(visible.source) != stored {
+            if let stored = options.networkSources?[root] ?? options.networkSources?.first(where: { samePoint($0.key, root) })?.value,
+               !stored.isEmpty, identity(of: visible, root: root) != stored {
                 return .otherServer(root)
             }
         }
         return nil
+        #endif
     }
 
-    static func missingRoot(_ options: JobOptions, mounts: [Mount]? = nil) -> String? {
-        rootProblem(options, mounts: mounts)?.root
+    /// Čo je na mieste koreňa viditeľné: posledný záznam tabuľky; pri gvfs (Linux) priečinok zdieľania v pripojenom
+    /// gvfs-fuse – podľa výpisu priečinka gvfs (názov musí byť v ňom), nie podľa prístupu na samotné zdieľanie
+    /// (ten by mohol gvfs pripojiť).
+    static func visibleMount(_ root: String, in list: [Mount]) -> Mount? {
+        if let exact = list.last(where: { samePoint($0.point, root) }) { return exact }
+        let parent = (root as NSString).deletingLastPathComponent
+        let name = (root as NSString).lastPathComponent
+        guard let gvfs = list.last(where: { $0.type == "fuse.gvfsd-fuse" && samePoint($0.point, parent) }),
+              let names = try? FileManager.default.contentsOfDirectory(atPath: gvfs.point), names.contains(name) else { return nil }
+        return Mount(point: gvfs.point, type: gvfs.type, network: true, source: "")
+    }
+
+    /// Jeden stat koreňa spustí systémový automount; najviac 10 s (zaseknutý server nezdrží jadro).
+    static func triggerAutomount(_ root: String) {
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            var info = stat()
+            _ = stat(root, &info)
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + 10)
+    }
+
+    static func missingRoot(_ options: JobOptions, mounts: [Mount]? = nil,
+                            reread: (() -> [Mount])? = nil, trigger: ((String) -> Void)? = nil) -> String? {
+        rootProblem(options, mounts: mounts, reread: reread, trigger: trigger)?.root
     }
 
     /// Používa niektorá z ciest (prenosu, panela) disk s týmto koreňom?
     static func isUsed(_ root: String, by paths: [String]) -> Bool {
-        paths.contains { !$0.isEmpty && !RsyncCommand.isRemote($0) && contains(root, standardized($0)) }
+        // Veľkosť písmen (macOS) a odkazy sa riešia ako pri korenoch prenosov.
+        paths.contains { !$0.isEmpty && !RsyncCommand.isRemote($0) && lies($0, under: root) }
     }
 }
 
@@ -328,7 +420,7 @@ struct NetworkMountBook: Codable, Equatable {
     /// Patrí pripojený disk (podľa adresy na opätovné pripojenie) k adrese, ktorú appka otvorila?
     static func matches(_ wanted: String, _ remount: URL) -> Bool {
         guard let want = URLComponents(string: wanted), let have = URLComponents(url: remount, resolvingAgainstBaseURL: false),
-              let host = want.host?.lowercased(), host == have.host?.lowercased() else { return false }
+              let host = want.host.map(NetworkVolumes.normalizedHost), host == have.host.map(NetworkVolumes.normalizedHost) else { return false }
         func share(_ path: String) -> String {
             String(path.split(separator: "/").first ?? "").lowercased()
         }
@@ -337,9 +429,19 @@ struct NetworkMountBook: Codable, Equatable {
         return wantedShare.isEmpty || wantedShare == share(have.path)
     }
 
+    /// Čakajúce pripojenie platí najviac 10 minút; to bez zdieľania (vyberá ho Finder) len 120 s – po zrušení
+    /// nesmie zabrať iný disk.
+    private mutating func expire(at date: Date) {
+        pending.removeAll { item in
+            let age = date.timeIntervalSince(item.since)
+            return age > 600 || (!Self.hasShare(item.url) && age > 120)
+        }
+    }
+
     mutating func connecting(_ url: URL, mounted: Set<String>, at date: Date = Date()) {
         guard let clean = Self.clean(url) else { return }
-        pending.removeAll { $0.url == clean || date.timeIntervalSince($0.since) > 600 }
+        expire(at: date)
+        pending.removeAll { $0.url == clean }
         pending.append(Pending(url: clean, since: date, before: mounted))
     }
 
@@ -348,11 +450,11 @@ struct NetworkMountBook: Codable, Equatable {
     mutating func didMount(point: String, remount: URL?, network: Bool, signature: String?, source: String = "",
                            current: Set<String> = [], at date: Date = Date()) -> Bool {
         guard network else { return false }
-        pending.removeAll { date.timeIntervalSince($0.since) > 600 }
+        expire(at: date)
         let index: Int?
         if let remount {
             // Pripojenie bez zdieľania (vyberá ho Finder) platí len krátko – po zrušení nesmie zabrať iný disk.
-            index = pending.firstIndex { Self.matches($0.url, remount) && (Self.hasShare($0.url) || date.timeIntervalSince($0.since) <= 120) }
+            index = pending.firstIndex { Self.matches($0.url, remount) }
         } else {
             // Bez adresy od systému: práve jeden nový sieťový disk krátko po pripojení z appky a z rovnakého servera.
             index = pending.firstIndex { item in
@@ -360,7 +462,7 @@ struct NetworkMountBook: Codable, Equatable {
                       current.subtracting(item.before).count == 1 else { return false }
                 let have = NetworkVolumes.identity(source).split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
                 guard let host = have.first, !host.isEmpty, let want = URLComponents(string: item.url),
-                      want.host?.lowercased() == String(host) else { return false }
+                      want.host.map(NetworkVolumes.normalizedHost) == String(host) else { return false }
                 let wantedShare = NetworkVolumes.identity("//x/" + (want.path.split(separator: "/").first.map(String.init) ?? "")).split(separator: "|").last.map(String.init) ?? ""
                 return !Self.hasShare(item.url) || (have.count > 1 && wantedShare == String(have[1]))
             }

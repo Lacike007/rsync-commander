@@ -598,9 +598,20 @@ _pat = rscc_mcp.protected_excludes()
 import fnmatch  # noqa: E402
 def _hit(name):
     return any(fnmatch.fnmatchcase(name, p) for p in _pat)
+_usr = work / "usr"
+_usr.mkdir(exist_ok=True)
+_vol = rscc_mcp.Server(False)
+try:
+    _vol.tool_start_transfer({"mode": "copy", "sources": [str(_usr)], "destination": "h:/Volumes/Macintosh HD",
+                              "dry_run": True})
+    _vol_refused = False
+except rscc_mcp.ToolError:
+    _vol_refused = True
+check("mcp: zdroj „usr“ do koreňa disku pod /Volumes na serveri sa odmietne", _vol_refused)
 check("mcp: chránené vzory – bežné mená ostanú, podobné písmená sa zachytia",
       not any(_hit(n) for n in ("library.py", "Startup plan.docx", "ApplicationForm.pdf", "powershell.md", "Bean"))
-      and all(_hit(n) for n in ("Library", "Startup.", "Applicat\u0131ons", "Application\u017f", "W\u0131ndowsPowerShell")),
+      and all(_hit(n) for n in ("Library", "Startup.", "Startup . .", "Applicat\u0131ons", "Application\u017f",
+                                "W\u0131ndowsPowerShell")),
       str([n for n in ("library.py", "Startup plan.docx", "Bean") if _hit(n)]))
 
 print("Všetko prešlo." if not failed else f"Zlyhalo: {failed}")

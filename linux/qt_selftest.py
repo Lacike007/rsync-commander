@@ -2621,6 +2621,108 @@ check(rc.windows_network_root("\\\\nas\\data\\zaloha") == "\\\\nas\\data"
       and rc.windows_network_root("C:\\Users", drive_type=lambda d: 3) is None, "sieť: Windows – UNC a sieťové písmeno")
 check(rc.path_under("\\\\NAS\\Data\\x", "\\\\nas\\data") and not rc.path_under("\\\\nas\\database", "\\\\nas\\data")
       and rc.path_under("/a/b", "/a") and not rc.path_under("/ab", "/a"), "sieť: cesta pod koreňom")
+# Sieťové typy zhodné s jadrom (NetworkVolumes.networkTypes), fuse s http(s) zdrojom je sieť
+swift_net = Path(rc.__file__).resolve().parent.parent / "Sources" / "RsyncCommander" / "NetworkVolumes.swift"
+if swift_net.exists():
+    swift_types = set(re.findall(r'"([^"]+)"', re.search(r"networkTypes: Set<String> = \[(.*?)\]", swift_net.read_text(encoding="utf-8"), re.S).group(1)))
+    check(swift_types == rc.NETWORK_FSTYPES, f"sieť: zoznam sieťových typov je rovnaký ako v jadre ({swift_types ^ rc.NETWORK_FSTYPES})")
+check({"fuse.smbnetfs", "fuse.curlftpfs", "fuse.davfs2", "fuse.afpfs", "ncpfs"} <= rc.NETWORK_FSTYPES
+      and rc.is_network_fstype("fuse", "https://nas/dav") and rc.is_network_fstype("fuse", "HTTP://nas/dav")
+      and not rc.is_network_fstype("fuse", "/dev/sda1") and not rc.is_network_fstype("ext4", "https://x")
+      and rc.is_network_fstype("nfs4-neznamy", ""), "sieť: typy zo siete, fuse s http(s) zdrojom je sieť")
+if not WIN:
+    check(rc.network_root("/mnt/dav/a", [("/mnt/dav", "fuse", "https://nas/dav")]) == "/mnt/dav"
+          and rc.network_root("/mnt/loc/a", [("/mnt/loc", "fuse", "/dev/x")]) is None, "sieť: fuse s adresou https je sieťový disk")
+# Server v inom tvare (nas, nas.local, NAS._smb._tcp.local) je ten istý, IP adresy presne
+check(rc.network_identity("//nas/data") == rc.network_identity("//NAS.local/data")
+      and rc.network_identity("//nas/data") == rc.network_identity("//ja@NAS._smb._tcp.local/data")
+      and rc.network_identity("//192.168.1.5/d") != rc.network_identity("//192.168.1.50/d")
+      and rc.network_identity("//nas.local/d") != rc.network_identity("//nas.example.com/d")
+      and rc.gvfs_identity("smb-share:server=NAS.local,share=data") == rc.network_identity("//nas/data")
+      and rc.gvfs_claim(["smb-share:server=nas.local,share=data"], "NAS", "data") == "smb-share:server=nas.local,share=data",
+      "sieť: názov servera bez .local a veľkosti písmen, IP presne")
+# Korene pre jadro (--network-roots)
+check(rc.network_roots_arguments([], {}) == []
+      and _json.loads(rc.network_roots_arguments(["/mnt/nas", "/mnt/b"], {"/mnt/nas": "nas|data"})[1]) == {"/mnt/nas": "nas|data", "/mnt/b": ""}
+      and rc.network_roots_arguments(["/mnt/nas"], {})[0] == "--network-roots", "sieť: korene a servery sa posielajú jadru")
+# „Už je pripojený“ si appka nezoberie
+check(rc.claim_after_mount("", ["smb-share:server=nas,share=data"], "nas", "data") == "smb-share:server=nas,share=data"
+      and rc.claim_after_mount("Error mounting location: Location is already mounted\n", ["smb-share:server=nas,share=data"], "nas", "data") is None,
+      "sieť: „already mounted“ appka nezaberie")
+# Automount: na mieste koreňa je autofs → jeden stat koreňa a nové prečítanie tabuľky
+if not WIN:
+    auto_root = "/mnt/auto-nas"
+    auto_ident = rc.network_identity("//nas/data")
+    touched = []
+    check(rc.resolve_root(auto_root, [(auto_root, "autofs", "map")], reread=lambda: [(auto_root, "cifs", "//nas/data")],
+                          trigger=touched.append) == (True, auto_ident) and touched == [auto_root],
+          "sieť: automount – po stat koreňa je disk pripojený")
+    touched.clear()
+    check(rc.resolve_root(auto_root, [(auto_root, "autofs", "map")], reread=lambda: [(auto_root, "autofs", "map")],
+                          trigger=touched.append) == (False, "") and touched == [auto_root]
+          and "nie je pripojený" in (rc.network_problem([auto_root], [(auto_root, "autofs", "map")], {}, reread=lambda: [], trigger=lambda r: None) or ""),
+          "sieť: automount – ani po stat koreňa nie je pripojený = chýba")
+    check("iný server" in (rc.network_problem([auto_root], [(auto_root, "autofs", "map")], {auto_root: auto_ident},
+                                              reread=lambda: [(auto_root, "cifs", "//ine/data")], trigger=lambda r: None) or ""),
+          "sieť: automount – po stat koreňa je tam iný server")
+    touched.clear()
+    rc.resolve_root("/mnt/nas data", fake_mounts, reread=lambda: fake_mounts, trigger=touched.append)
+    check(touched == [], "sieť: bežný disk sa na automount nevolá")
+    # gvfs: rozhoduje výpis priečinka gvfs, nie prístup na zdieľanie
+    gvfs_dir = base / "siet-gvfs"
+    gvfs_dir.mkdir(exist_ok=True)
+    (gvfs_dir / "smb-share:server=nas,share=data").mkdir(exist_ok=True)
+    gvfs_table = [(str(gvfs_dir), "fuse.gvfsd-fuse", "gvfsd-fuse")]
+    gvfs_share = str(gvfs_dir / "smb-share:server=nas,share=data")
+    gvfs_gone = str(gvfs_dir / "smb-share:server=nas,share=zmizlo")
+    real_isdir, real_stat = os.path.isdir, os.stat
+
+    def no_share_access(target, *args, **kwargs):
+        if isinstance(target, str) and target.startswith(str(gvfs_dir) + "/smb-share"):
+            raise AssertionError(f"prístup na zdieľanie gvfs: {target}")
+        return real_isdir(target, *args, **kwargs)
+
+    os.path.isdir = no_share_access
+    try:
+        check(rc.resolve_root(gvfs_share, gvfs_table) == (True, "nas|data") and rc.network_root_mounted(gvfs_share, gvfs_table)
+              and not rc.network_root_mounted(gvfs_gone, gvfs_table) and rc.network_guard([gvfs_gone], gvfs_table) is not None
+              and rc.network_guard([gvfs_share], gvfs_table, {gvfs_share: "nas|data"}) is None,
+              "sieť: gvfs – rozhoduje výpis priečinka gvfs, na zdieľanie sa nesiaha")
+    except AssertionError as error:
+        check(False, f"sieť: gvfs – {error}")
+    finally:
+        os.path.isdir = real_isdir
+# Windows: rozhoduje sa len podľa existujúcich pripojení, na server sa nesiaha
+real_windows, real_enum, real_get = rc.ON_WINDOWS, rc._wnet_connections, rc._wnet_get_connection
+touched_server = []
+
+
+def server_probe(target, *args, **kwargs):
+    if isinstance(target, str) and target.startswith("\\\\"):
+        touched_server.append(target)
+    return real_isdir(target, *args, **kwargs)
+
+
+rc.ON_WINDOWS = True
+rc._wnet_connections = lambda: [("Z:", "\\\\nas\\data"), ("", "\\\\NAS\\Foto")]
+rc._wnet_get_connection = lambda drive: "\\\\nas\\data" if drive.upper() == "Z:" else ""
+real_isdir = os.path.isdir
+os.path.isdir = server_probe
+try:
+    check(rc.network_root_mounted("Z:") and rc.network_root_mounted("\\\\nas\\data") and rc.network_root_mounted("\\\\NAS\\Foto")
+          and not rc.network_root_mounted("Y:") and not rc.network_root_mounted("\\\\ine\\nic"),
+          "sieť: Windows – pripojené je len to, čo už Windows pripojené má")
+    check(rc.current_identity("Z:") == "nas|data" and rc.current_identity("\\\\ine\\nic") == ""
+          and "nie je pripojený" in (rc.network_guard(["\\\\ine\\nic"]) or "")
+          and rc.network_guard(["Z:"], sources={"Z:": "nas|data"}) is None
+          and "iný server" in (rc.network_guard(["Z:"], sources={"Z:": "ine|data"}) or ""),
+          "sieť: Windows – identita z existujúceho pripojenia, bez pripojenia „nie je pripojený“")
+    check(rc.windows_connection("Q:", [("q:", "\\\\x\\y")]) == "\\\\x\\y" and rc.windows_connection("\\\\X\\Y", [("", "\\\\x\\y")]) != ""
+          and rc.windows_connection("W:", []) == "", "sieť: Windows – pripojenia podľa zoznamu")
+    check(touched_server == [], f"sieť: Windows – na server sa pri rozhodovaní nesiahlo {touched_server}")
+finally:
+    os.path.isdir = real_isdir
+    rc.ON_WINDOWS, rc._wnet_connections, rc._wnet_get_connection = real_windows, real_enum, real_get
 # Stráž: prenos so zapamätaným, už nepripojeným sieťovým diskom sa nespustí a nič nezapíše.
 net_gone = "\\\\nikto-rscc-nas\\nic" if WIN else "/mnt/nikto-rscc-nas"
 # Cieľ leží na zapamätanom disku (tak to býva naozaj) – zapamätaný koreň, pod ktorým nič neleží, sa zahodí.
@@ -2666,6 +2768,8 @@ real_mount_share = window.mount_share
 window.mount_share = lambda *args: remounted.append(args)
 saved_items = mounts.items
 mounts.items = []
+# Priečinok na lokálnom disku tu hrá sieťový disk: zisťovanie „zmizol mimo appky“ ho nesmie odpísať.
+real_resolve, rc.resolve_root = rc.resolve_root, lambda root, *args, **kwargs: (True, "")
 mounts.remember(str(net_local), "nas/data", ("smb", "nas", "ja", None, "data"))
 mounts.release("network")
 check(unmounted == [] and mounts.items[0]["pending"] and mounts.items[0]["state"] == "mounted",
@@ -2713,8 +2817,106 @@ check(slept == [True, False] and mounts.sleep_buffer == "zvysok".encode(), f"sie
 mounts.prepare_for_sleep, mounts.sleep_monitor = real_sleep, real_monitor
 mounts.sleep_buffer = b""
 mounts.items = saved_items
+rc.resolve_root = real_resolve
 rc.NetworkMounts.unmount_command = real_unmount
 window.mount_share = real_mount_share
+# Jadro samo overí korene, ktoré mu okno pošle (--network-roots): bez poistky okna odmietne prenos na „odpojený“ disk
+engine_dst = base / "siet-ciel-jadro"
+engine_dst.mkdir(exist_ok=True)
+(net_local / "j.txt").write_text("x\n")
+real_guard, real_problem = rc.network_guard, rc.network_problem
+rc.network_guard = rc.network_problem = lambda *args, **kwargs: None
+try:
+    by_engine = rc.Job("copy", str(engine_dst), [str(net_local / "j.txt")], [], "jadro overí disk")
+    by_engine.network_roots = [str(net_local)]
+    by_engine.network_sources = {str(net_local): "nas|data"}
+    window.transfers.add(by_engine, "now")
+    wait(lambda: idle(window))
+finally:
+    rc.network_guard, rc.network_problem = real_guard, real_problem
+# Windows: jadro tabuľku diskov nemá, tam rozhoduje okno (podľa pripojení Windows).
+check(WIN or (by_engine.state == "failed" and not (engine_dst / "j.txt").exists() and bool(by_engine.text)),
+      f"sieť: jadro samo odmietne prenos na nepripojený disk ({by_engine.state}: {by_engine.text})")
+# Disk, ktorý zmizol mimo appky, sa označí za odpojený (neskorší disk niekoho iného sa neodpojí)
+if not WIN:
+    gone_point = os.path.realpath(str(net_local))
+    saved_items, mounts.items = mounts.items, []
+    mounts.remember(gone_point, "nas/data", ("smb", "nas", "ja", None, "data"))
+    mounts.sync_gone([(gone_point, "cifs", "//NAS.local/Data")])
+    still_ours = mounts.items[0]["state"] == "mounted"
+    mounts.sync_gone([(gone_point, "cifs", "//ine/Data")])
+    other_server = mounts.items[0]["state"]
+    mounts.items[0]["state"] = "mounted"
+    mounts.sync_gone([])
+    check(still_ours and other_server == "unmounted" and mounts.items[0]["state"] == "unmounted",
+          "sieť: disk, ktorý zmizol mimo appky (alebo je tam iný server), sa označí za odpojený")
+    unmounted_later = []
+    real_unmount_cmd, rc.NetworkMounts.unmount_command = rc.NetworkMounts.unmount_command, staticmethod(lambda root: unmounted_later.append(root) or "")
+    real_resolve, rc.resolve_root = rc.resolve_root, lambda root, *args, **kwargs: (False, "")
+    mounts.items[0]["state"] = "mounted"
+    mounts.release("network")
+    check(unmounted_later == [] and [i["title"] for i in mounts.reconnectable()] == ["nas/data"],
+          "sieť: zmizol mimo appky – pri zmene siete sa nič neodpája, ponúkne sa pripojenie znova")
+    rc.resolve_root = real_resolve
+    rc.NetworkMounts.unmount_command = real_unmount_cmd
+    mounts.items = saved_items
+    # Panel alebo prenos cez odkaz na disk ho používa; na Macu a Windowse bez ohľadu na veľkosť písmen
+    window.left.navigate(str(link))
+    wait(lambda: idle(window))
+    check(mounts.used_by_pane(point) and rc.lies_under(str(link / "x"), point), "sieť: panel cez odkaz na disk ho používa")
+    window.left.navigate(str(Path.home()))
+    wait(lambda: idle(window))
+    check(rc.path_under("/Volumes/NAS/a", "/volumes/nas") == rc.NET_CASE_INSENSITIVE
+          and not rc.path_under("/Volumes/NAS2/a", "/volumes/nas"), "sieť: veľkosť písmen sa rozlišuje len tam, kde ju systém nerozlišuje")
+# Vysunutie: po otázke sa znova overí, či disk niekto nepoužil; Windows: adresa servera sa overí pred pripojením
+class FakeBox:
+    Icon = rc.QMessageBox.Icon
+    ButtonRole = rc.QMessageBox.ButtonRole
+    first = None
+    during = None
+
+    def __init__(self, *args, **kwargs):
+        self.buttons = []
+
+    def addButton(self, *args):
+        self.buttons.append(object())
+        return self.buttons[-1]
+
+    def clickedButton(self):
+        return self.buttons[0]
+
+    def exec(self):
+        FakeBox.during and FakeBox.during()
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+
+ejected = []
+eject_state = {"pane": False}
+real_box, real_mounted_fn = rc.QMessageBox, rc.network_root_mounted
+real_used_pane = mounts.used_by_pane
+rc.QMessageBox, rc.network_root_mounted = FakeBox, lambda root, *args, **kwargs: True
+mounts.used_by_pane = lambda root, skip=None: eject_state["pane"]
+mounts.unmount = lambda root: ejected.append(root) or ""
+try:
+    FakeBox.during = lambda: eject_state.update(pane=True)
+    window.offer_eject("/mnt/siet-vysun")
+    after_use = list(ejected)
+    eject_state["pane"] = False
+    FakeBox.during = None
+    window.offer_eject("/mnt/siet-vysun")
+finally:
+    rc.QMessageBox, rc.network_root_mounted = real_box, real_mounted_fn
+    mounts.used_by_pane = real_used_pane
+    del mounts.unmount
+check(after_use == [] and ejected == ["/mnt/siet-vysun"], "sieť: po otázke o vysunutí sa znova overí, či disk niekto nepoužíva")
+warned = []
+real_warn, window.warn = window.warn, lambda *args: warned.append(args)
+window.mount_share_windows("smb", "-oProxy", "", "data")
+window.mount_share_windows("smb", "nas", "ja:heslo", "data")
+window.warn = real_warn
+check(len(warned) == 2 and all(rc.T("Neplatná adresa servera.") in w for w in warned), "sieť: Windows – adresa servera sa overí pred pripojením")
 # Voľba „ponúknuť vysunutie“: predvolene vypnutá, v Nastaveniach
 check(rc.Prefs.flag(rc.OFFER_EJECT_KEY) is False, "sieť: ponuka vysunutia je predvolene vypnutá")
 net_settings = rc.SettingsDialog(window)

@@ -553,13 +553,17 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         DispatchQueue.main.async { [weak self] in self?.offerEject(root) }
     }
 
-    private func offerEject(_ root: String) {
-        guard window.attachedSheet == nil, !askingEject,
-              !NetworkMountTracker.shared.ejecting.contains(root),
-              NetworkVolumes.mounts().contains(where: { $0.point == root && $0.network }) else { return }
+    /// Dá sa disk ešte ponúknuť na vysunutie (je pripojený a nič ho nepoužíva)? Overuje sa aj po zatvorení otázky.
+    private func ejectable(_ root: String) -> Bool {
+        guard !NetworkMountTracker.shared.ejecting.contains(root),
+              NetworkVolumes.mounts().contains(where: { $0.point == root && $0.network }) else { return false }
         let jobPaths = (jobs?() ?? []).filter { $0.state.isActive }
             .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) }
-        guard !NetworkVolumes.isUsed(root, by: left.tabPaths + right.tabPaths + jobPaths) else { return }
+        return !NetworkVolumes.isUsed(root, by: left.tabPaths + right.tabPaths + jobPaths)
+    }
+
+    private func offerEject(_ root: String) {
+        guard window.attachedSheet == nil, !askingEject, ejectable(root) else { return }
         let name = FileManager.default.displayName(atPath: root)
         askingEject = true
         let alert = NSAlert()
@@ -574,6 +578,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             self.askingEject = false
             if alert.suppressionButton?.state == .on { Preferences.offerEjectOnLeave = false }
             guard response == .alertFirstButtonReturn else { return }
+            // Kým otázka visela, mohol disk niekto použiť (panel, prenos) alebo zmiznúť.
+            guard self.ejectable(root) else { return }
             self.active.eject(volumePath: root, name: name)
         }
     }
