@@ -154,6 +154,11 @@ enum FolderCompare {
                         tool: RsyncTool = .current,
                         completion: @escaping ([CompareItem]?, String?) -> Void) -> Run {
         let run = Run()
+        // Aj porovnanie spúšťa rsync na serveri: neplatný server alebo cesta, ktorú by starý rsync vzal ako prepínač.
+        if let problem = RsyncCommand.remoteProblem(in: [left, right], tool: tool) {
+            DispatchQueue.main.async { completion(nil, problem.message) }
+            return run
+        }
         let host = [left, right].compactMap { RemoteLocation($0)?.host }.first
         DispatchQueue.global(qos: .userInitiated).async {
             var lists: [[(path: String, isNew: Bool)]] = []

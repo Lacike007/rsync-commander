@@ -763,8 +763,11 @@ On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`bre
   names, `Library`, `AppData`, `LaunchAgents`, `Startup`, `PowerShell`/`WindowsPowerShell`, `~/bin` and
   `~/Applications` are refused (in any letter case, also with look-alike letters such as `ſ`), and so are
   shared Windows profiles (`C:/Users/All Users`, `Default`, `Public`), NAS system folders (`@appstore` …),
+  path parts starting with `-`, the system disk of a Mac server (`/Volumes/Macintosh HD/usr` …),
   backslashes, `C:folder`, wildcards, `..` and another user's `~name` – even with `--allow-changes`. Symbolic
-  links on the server cannot be checked from here – a link in an ordinary folder can still lead elsewhere.
+  links on the server cannot be checked from here – a link in an ordinary folder can still lead elsewhere. That is
+  why transfers skip links that point outside the copied folder (`--safe-links`), so the AI cannot plant one.
+  Checksums handle at most 20 GB per call.
 - **Server passwords** come only from the system wallet (Keychain, KWallet/GNOME Keyring, Credential
   Manager) or an SSH key. The AI never sees them.
 - File names and listings the AI receives are data only. Rsync Commander tells it so, but keep an eye

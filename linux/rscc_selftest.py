@@ -579,6 +579,29 @@ try:
 finally:
     rscc_mcp.FIND_BUDGET_ENTRIES = saved_budget
 check("mcp: find_files sa po rozpočte zastaví s poznámkou", cut.get("truncated") and "note" in cut, str(cut)[:500])
+# Súčty majú rozpočet dát; cesta na serveri s pomlčkou a systémový disk Macu cez /Volumes sa odmietnu.
+saved_bytes = rscc_mcp.CHECKSUM_BUDGET_BYTES
+rscc_mcp.CHECKSUM_BUDGET_BYTES = 3
+(work / "rozpočet.txt").write_text("viac ako tri bajty", encoding="utf-8")
+try:
+    sums_cut = rscc_mcp.Server(False).tool_checksums({"paths": [str(work / "rozpočet.txt")]})
+finally:
+    rscc_mcp.CHECKSUM_BUDGET_BYTES = saved_bytes
+check("mcp: checksums má rozpočet dát", "skipped" in str(sums_cut) and "sha256" not in str(sums_cut[0]), str(sums_cut))
+odd_remote = ["h:--log-file=/srv/http/x.php", "h:dir/-e", "h:/Volumes/Macintosh HD/opt/homebrew/bin",
+              "h:/Volumes/Macintosh HD/usr/local/bin", "h:/Volumes/Data/Users/other/x"]
+check("mcp: server – pomlčka na začiatku časti a systémový disk Macu cez /Volumes sa odmietnu",
+      all(rscc_mcp.protected(r) for r in odd_remote) and rscc_mcp.protected("h:/Volumes/USB/zaloha") is None,
+      str([(r, rscc_mcp.protected(r)) for r in odd_remote]))
+# Chránené vzory nezahodia bežné súbory (library.py, Startup plan.docx, Bean) a zachytia podobné písmená.
+_pat = rscc_mcp.protected_excludes()
+import fnmatch  # noqa: E402
+def _hit(name):
+    return any(fnmatch.fnmatchcase(name, p) for p in _pat)
+check("mcp: chránené vzory – bežné mená ostanú, podobné písmená sa zachytia",
+      not any(_hit(n) for n in ("library.py", "Startup plan.docx", "ApplicationForm.pdf", "powershell.md", "Bean"))
+      and all(_hit(n) for n in ("Library", "Startup.", "Applicat\u0131ons", "Application\u017f", "W\u0131ndowsPowerShell")),
+      str([n for n in ("library.py", "Startup plan.docx", "Bean") if _hit(n)]))
 
 print("Všetko prešlo." if not failed else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

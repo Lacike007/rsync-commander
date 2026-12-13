@@ -39,6 +39,9 @@ FIND_LIMIT = 500
 # Hľadanie sa zastaví po toľkých položkách alebo sekundách (celý disk by inak AI zablokoval na dlho).
 FIND_BUDGET_ENTRIES = 200_000
 FIND_BUDGET_SECONDS = 30.0
+# Kontrolné súčty v jednom volaní: najviac toľko dát a času (veľké súbory by server dlho zablokovali).
+CHECKSUM_BUDGET_BYTES = 20 * 1024 ** 3
+CHECKSUM_BUDGET_SECONDS = 120.0
 BANDWIDTH_MAX = 100_000
 
 
@@ -328,13 +331,23 @@ class Server:
         if not isinstance(algorithm, str) or algorithm not in core.HASHES:
             raise ToolError(f"unknown algorithm: {algorithm}")
         results = []
+        budget, deadline = CHECKSUM_BUDGET_BYTES, time.monotonic() + CHECKSUM_BUDGET_SECONDS
         for value in _string_list(arguments.get("paths"))[:200]:
+            if budget <= 0 or time.monotonic() > deadline:
+                results.append({"path": value, "error": "skipped: too much data for one call; ask for fewer files"})
+                continue
             path = self.resolve(value)
             if core.is_remote(path):
                 results.append({"path": path, "error": "checksums are computed on this computer only"})
                 continue
             try:
                 self.check_path(path)
+                size = os.stat(path).st_size
+                if size > budget:
+                    results.append({"path": path, "error": "skipped: too much data for one call; ask for fewer files"})
+                    budget = 0
+                    continue
+                budget -= size
                 results.append({"path": path, algorithm: _digest_regular(path, algorithm)})
             except ToolError as problem:
                 results.append({"path": path, "error": str(problem)})
@@ -369,6 +382,10 @@ class Server:
         engine_args = ["--headless", mode, destination, *sources]
         if contents:
             engine_args.append("--contents")
+        if not self.allow_changes:
+            # Odkazy mimo kopírovaného stromu (napr. p → ~/.ssh) sa neprenesú: na serveri by inak cez ne ďalší prenos
+            # zapisoval alebo čítal tam, kam AI nesmie.
+            engine_args += ["--extra-args", "--safe-links"]
         dry_run = arguments.get("dry_run") is True
         if dry_run:
             engine_args.append("--dry-run")
@@ -399,13 +416,14 @@ class Server:
                     name = _key(os.path.basename(source.rstrip("/\\"))).rstrip(". ")
                     if not whole and name in ("bin", "applications"):
                         raise ToolError(f"'{name}' would become {HOME_PARTS[name]} on the server, which is off limits")
-                home_names = [_ci("bin"), _ci_loose("bin"), _ci("Applications"), _ci_loose("Applications")]
-                protect += ["/" + n for n in home_names] + ["/" + n + "[. ]*" for n in home_names]
+                home_names = _ci_variants("bin") + _ci_variants("Applications")
+                protect += ["/" + n for n in home_names] + ["/" + t for n in home_names for t in _trailing(n)]
             if core.is_remote(destination):
                 # Zdroj „home“ skopírovaný napr. do /var by vytvoril /var/home/<meno>/bin – v akejkoľvek hĺbke nie.
-                protect += [f"{top}/*/{name}" for top in (_ci("home") + "*", _ci_loose("User") + "*")
-                            for name in (_ci("bin"), _ci_loose("bin"), _ci_loose("Applications"),
-                                         _ci("bin") + "[. ]*", _ci_loose("Applications") + "[. ]*")]
+                names = _ci_variants("bin") + _ci_variants("Applications")
+                names += [t for n in names for t in _trailing(n)]
+                protect += [f"{top}/*/{name}" for top in (_ci("home"), _ci("homes"), *_ci_variants("Users"))
+                            for name in names]
             protect = list(dict.fromkeys(protect))
             excludes = protect + [e for e in excludes if e not in protect]
         if any("\n" in e or "\r" in e for e in excludes):
@@ -599,6 +617,8 @@ WINDOWS_SYSTEM = ("windows", "program files", "program files (x86)", "programdat
 POSIX_SYSTEM = ("/etc", "/system", "/library", "/applications", "/usr", "/bin", "/sbin", "/boot", "/root", "/opt",
                 "/private/etc", "/private/var/root", "/var/root", "/var/cron", "/private/var/cron", "/dev", "/proc",
                 "/sys", "/run", "/var/spool", "/var/lib")
+MAC_ROOT_DIRS = ("usr", "opt", "private", "system", "library", "applications", "users", "bin", "sbin", "etc", "var",
+                 "cores", "volumes", "tmp", "home", "dev")
 WINDOWS_SHARED_PROFILES = ("all users", "default", "default user", "public", "defaultapppool")
 WEB_PARTS = ("public_html", "www", "htdocs", "wwwroot", "inetpub", "web", "web_packages", "qweb", "cgi-bin")
 OUTSIDE = "a place outside your home folder, the temporary folder and external drives"
@@ -617,9 +637,29 @@ def _ci(text: str) -> str:
     return "".join(out)
 
 
-def _ci_loose(name: str) -> str:
-    """Vzor rsyncu s „*“ namiesto s a i (ſ, ı) – zachytí aj podobné písmená, ktoré disky macOS a Windowsu zlúčia."""
-    return "".join("*" if c in "sSiI" else _ci(c) for c in name)
+def _ci_variants(name: str) -> list[str]:
+    """Vzory pre meno s každou kombináciou s/i ↔ ſ/ı/İ (aj zmiešané, napr. „Applicatıons“) – podobné písmená, ktoré
+    disky macOS a Windowsu berú ako s a i, ale vzor rsyncu (porovnáva bajty) nie. Pri viac ako troch takých písmenách
+    len presné, všetky podobné a po jednom podobnom písmene."""
+    look = {"s": ["ſ"], "i": ["ı", "İ"]}
+    options = [[_ci(c)] + look.get(c.lower(), []) for c in name]
+    spots = [i for i, c in enumerate(name) if c.lower() in look]
+    if len(spots) > 3:
+        plain = [o[0] for o in options]
+        variants = ["".join(plain)]
+        for alt in range(2):
+            variants.append("".join(o[min(1 + alt, len(o) - 1)] if i in spots else o[0] for i, o in enumerate(options)))
+        for spot in spots:
+            for other in options[spot][1:]:
+                variants.append("".join(other if i == spot else plain[i] for i in range(len(name))))
+        return list(dict.fromkeys(variants))
+    import itertools
+    return list(dict.fromkeys("".join(combo) for combo in itertools.product(*options)))
+
+def _trailing(pattern: str) -> list[str]:
+    """Varianty s bodkou alebo medzerou na konci (server s Windowsom z „Startup.“ spraví Startup) – len jeden či dva
+    znaky, nie hocijaká prípona (Startup plan.docx ostane)."""
+    return [pattern + "[. ]", pattern + "[. ][. ]"]
 
 
 def protected_excludes() -> list[str]:
@@ -630,12 +670,9 @@ def protected_excludes() -> list[str]:
         if name.startswith("."):
             patterns.append(name)
             continue
-        patterns.append(_ci(name))
-        # Variant s „*“ namiesto s a i: ſ (dlhé s) a ı (turecké i) disky macOS a Windowsu berú ako s a i.
-        if any(c in "sSiI" for c in name):
-            patterns.append(_ci_loose(name))
-    # Bodka alebo medzera na konci: server s Windowsom z „Startup.“ spraví Startup.
-    return patterns + [p + "[. ]*" for p in patterns if p != ".*"]
+        # Varianty s ſ (dlhé s) a ı (turecké i), ktoré disky macOS a Windowsu berú ako s a i.
+        patterns += _ci_variants(name)
+    return patterns + [t for p in patterns if p != ".*" for t in _trailing(p)]
 
 
 def _fold(path: str) -> str:
@@ -655,7 +692,7 @@ def _under(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip("/") + "/")
 
 
-def _path_dirs() -> list[str]:
+def _path_dirs(raw: bool = False) -> list[str]:
     """Priečinky z PATH (skutočné cesty): súbor v nich je príkaz, ktorý spustí terminál alebo skript."""
     dirs = []
     # Aj bežné priečinky s programami, ktoré v PATH appky spustenej z grafického prostredia chýbajú.
@@ -663,7 +700,7 @@ def _path_dirs() -> list[str]:
     for entry in os.environ.get("PATH", "").split(os.pathsep) + known:
         entry = os.path.expanduser(entry.strip().strip('"'))
         if entry and os.path.isabs(entry):
-            dirs.append(_real(entry))
+            dirs.append(os.path.realpath(entry).replace("\\", "/") if raw else _real(entry))
     return list(dict.fromkeys(dirs))
 
 
@@ -750,6 +787,9 @@ def _remote_refusal(path: str) -> str | None:
         return "a server path with wildcard characters"
     if ".." in inner.split("/"):
         return "a path with .."
+    # Časť cesty s pomlčkou na začiatku by starší rsync na serveri vzal ako prepínač (--log-file=…).
+    if any(p.startswith("-") for p in inner.split("/")):
+        return "a server path part starting with a dash"
     # Windows na serveri: „All Users.“, „Startup “ a krátke mená 8.3 (ALLUSE~1) vedú do toho istého priečinka ako
     # meno bez nich – kontrola mien by ich nespoznala.
     if any(p.endswith((".", " ")) and p not in (".",) or re.search(r"~\d", p) for p in inner.split("/")):
@@ -779,6 +819,10 @@ def _remote_refusal(path: str) -> str | None:
     # /Volumes, /volumeN a /share na NAS). Iné miesta (napr. /var/www, /srv) by mohli spustiť skopírovaný súbor.
     if rest is None and not re.match(r"/(?:tmp|var/tmp|media|run/media|volumes|volume\d+|share)(?:/|$)|/mnt/(?![a-z](?:/|$))", low):
         return OUTSIDE + " on the server"
+    # macOS server: /Volumes/Macintosh HD je odkaz na koreň disku – systémové a domovské priečinky pod ním nie.
+    volume = re.match(r"/volumes/[^/]+/([^/]+)", low)
+    if volume and volume.group(1) in MAC_ROOT_DIRS:
+        return "the system disk of a Mac server (/Volumes/<disk>/" + volume.group(1) + ")"
     # Systémové priečinky NAS (@appstore, @eaDir …) patria systému.
     if any(p.startswith("@") for p in parts):
         return "a NAS system folder on the server"
@@ -828,16 +872,20 @@ def anchored_excludes(folder: str, prefix: str) -> list[str]:
     """Chránené priečinky (PATH, ~/bin) vnútri miestneho zdroja alebo cieľa ako zakotvené vzory rsyncu: prefix je
     meno zdroja v prenose („“ pre obsah priečinka alebo cieľ, kam prenos ukladá priamo)."""
     real = _real(folder)
-    inside = _path_dirs() + [_real(str(Path.home() / "bin"))]
+    raw_folder = os.path.realpath(folder).replace("\\", "/").rstrip("/")
     patterns = []
-    for area in inside:
+    for raw_area in _path_dirs(raw=True) + [os.path.realpath(str(Path.home() / "bin")).replace("\\", "/")]:
+        area = _fold(raw_area)
         if area != real and _under(area, real):
-            relative = prefix + area[len(real.rstrip("/")) + 1:]
-            if "," in relative or "\n" in relative:
-                raise ToolError(f"{folder}: contains a folder with programs that cannot be excluded")
-            pattern = "/" + _ci(relative)
-            if pattern not in patterns:
-                patterns.append(pattern)
+            # Relatívna cesta z mien na disku (nie zložených: „Straße“ či „Über“ by vzor rsyncu inak nezachytil).
+            tail = raw_area[len(raw_folder) + 1:] if raw_area.startswith(raw_folder + "/") else area[len(real.rstrip("/")) + 1:]
+            for form in dict.fromkeys((tail, unicodedata.normalize("NFC", tail), unicodedata.normalize("NFD", tail))):
+                relative = prefix + form
+                if "," in relative or "\n" in relative:
+                    raise ToolError(f"{folder}: contains a folder with programs that cannot be excluded")
+                pattern = "/" + _ci(relative)
+                if pattern not in patterns:
+                    patterns.append(pattern)
     return patterns
 
 

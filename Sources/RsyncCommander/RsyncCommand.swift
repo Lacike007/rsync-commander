@@ -280,7 +280,8 @@ enum RsyncCommand {
             guard isRemote(path) else { return false }
             // Pri pochybnosti odmietame: čo sa nedá rozobrať ako server:cesta, kontrolujeme celé.
             let checked = RemoteLocation(path)?.path ?? path.replacingOccurrences(of: ":", with: "")
-            return !checked.unicodeScalars.allSatisfy { allowed.contains($0) }
+            // Cesta začínajúca pomlčkou by bola pre rsync na serveri prepínač (napr. --log-file=…).
+            return checked.hasPrefix("-") || !checked.unicodeScalars.allSatisfy { allowed.contains($0) }
         }
     }
 
