@@ -319,6 +319,31 @@ A network volume sometimes shows nothing for a moment when first opened (the con
 being set up, or macOS is waiting for access to be allowed). The pane tries again by itself a few
 times over a few seconds, so there is no need to refresh it by hand.
 
+**Safeguards for network volumes:**
+
+- **A transfer never writes to this computer instead of the network volume.** When you start,
+  queue or schedule a transfer whose source or destination is on a network volume, the app
+  remembers that volume (scheduled transfers keep it). Right before rsync starts, it checks that the
+  volume is still mounted as a network volume. If it is not (or an ordinary folder of the same name
+  is there now), the transfer fails with a clear message and nothing is written; a scheduled
+  transfer tries again in 5 minutes.
+- **Volumes the app mounted are unmounted before sleep and when the network changes** (another
+  Wi-Fi, cable, gateway). Otherwise macOS could reconnect on a foreign network to a server with the
+  same name or address and hand it your login (the NTLM hash of the password). A volume that a
+  running or queued transfer uses is unmounted only after the transfer ends. Panes on the volume go
+  back to the home folder and the status line says what happened. Volumes you mounted in Finder or
+  otherwise are never touched.
+- **The app never reconnects on its own.** Under the folder button → **Volumes** you find
+  **Reconnect: server/share** for each volume the app mounted that is no longer mounted; one
+  click opens the remembered address again. The list is kept across launches (without passwords),
+  but nothing happens without your click. A volume you eject yourself disappears from it.
+- **Offer to eject when leaving** (Settings, off by default): when a pane leaves a network volume
+  and neither the other pane nor a transfer uses it, the app asks **Eject** / **Keep mounted**;
+  **Don't ask** turns the option off.
+
+On networks you do not trust (hotels, cafés, conferences), use a VPN to reach your file server and
+turn on SMB signing on the server (and on the Mac: `signing_required=yes` in `/etc/nsmb.conf`).
+
 ## Favorite folders
 
 **Add:** right-click a folder in a pane → **Add to Favorites**. You can select several

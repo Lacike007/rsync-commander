@@ -283,9 +283,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 self.setActive(left: pane === self.left)
             }
             pane.onSelectionChange = { [weak self] in self?.syncDraft() }
-            pane.onPathChange = { [weak self] in
+            pane.onPathChange = { [weak self, weak pane] in
                 self?.savePaths()
                 self?.syncDraft()
+                if let pane { self?.paneMoved(pane) }
             }
             pane.onSlowLoad = { [weak self] in
                 // Načítanie trvalo dlho = systém sa zrejme pýtal na povolenie.
@@ -532,6 +533,49 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     func showStatus(_ text: String) {
         statusLabel.stringValue = text
+    }
+
+    // MARK: - Odchod panela zo sieťového disku
+
+    /// Posledná cesta každého panela – na zistenie, z ktorého disku panel odišiel.
+    private var lastPanePaths: [ObjectIdentifier: String] = [:]
+    private var askingEject = false
+
+    /// Panel odišiel zo sieťového disku, ktorý už nič nepoužíva: ponúknuť vysunutie (ak je to zapnuté v Nastaveniach).
+    private func paneMoved(_ pane: FilePane) {
+        let key = ObjectIdentifier(pane)
+        let before = lastPanePaths[key]
+        lastPanePaths[key] = pane.path
+        guard Preferences.offerEjectOnLeave, let before, !askingEject,
+              let root = NetworkVolumes.networkRoot(of: before, followLinks: false),
+              NetworkVolumes.networkRoot(of: pane.path, followLinks: false) != root else { return }
+        // Až po doručení oznámení o vysúvaní (panely sa vtedy presúvajú domov samy).
+        DispatchQueue.main.async { [weak self] in self?.offerEject(root) }
+    }
+
+    private func offerEject(_ root: String) {
+        guard window.attachedSheet == nil, !askingEject,
+              !NetworkMountTracker.shared.ejecting.contains(root),
+              NetworkVolumes.mounts().contains(where: { $0.point == root && $0.network }) else { return }
+        let jobPaths = (jobs?() ?? []).filter { $0.state.isActive }
+            .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) }
+        guard !NetworkVolumes.isUsed(root, by: left.tabPaths + right.tabPaths + jobPaths) else { return }
+        let name = FileManager.default.displayName(atPath: root)
+        askingEject = true
+        let alert = NSAlert()
+        alert.messageText = L("Vysunúť sieťový disk „\(name)“?")
+        alert.informativeText = L("Panel z neho odišiel a nepoužíva ho iný panel ani prenos.")
+        alert.addButton(withTitle: L("Vysunúť"))
+        alert.addButton(withTitle: L("Nechať pripojený"))
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = L("Nepýtať sa")
+        alert.beginKeyedSheet(for: window) { [weak self] response in
+            guard let self else { return }
+            self.askingEject = false
+            if alert.suppressionButton?.state == .on { Preferences.offerEjectOnLeave = false }
+            guard response == .alertFirstButtonReturn else { return }
+            self.active.eject(volumePath: root, name: name)
+        }
     }
 
     /// Kedy sa naposledy prepísal riadok s priebehom (pri bežiacom prenose najviac raz za sekundu).
@@ -1794,6 +1838,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
                 components.port = portNumber
                 components.path = path.isEmpty ? "" : (path.hasPrefix("/") ? path : "/" + path)
                 if let url = components.url {
+                    // Disk, ktorý systém potom pripojí, patrí appke: pri uspaní a zmene siete sa odpojí.
+                    NetworkMountTracker.shared.connecting(url)
                     NSWorkspace.shared.open(url)
                     self.statusLabel.stringValue = L("Finder pripája disk – po pripojení ho nájdete v ponuke Disky.")
                 }

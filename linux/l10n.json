@@ -1428,7 +1428,20 @@
 "Otvoriť okno Prenosy": "Ouvrir la fenêtre Transferts",
 "Vymazať dokončené": "Effacer les terminés",
 "Cesta nesmie začínať pomlčkou: %@": "Un chemin ne doit pas commencer par un tiret : %@",
-"Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Les fichiers dont le nom contient un saut de ligne ne sont pas vérifiés sur le serveur : %@"
+"Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Les fichiers dont le nom contient un saut de ligne ne sont pas vérifiés sur le serveur : %@",
+"Sieťový disk %@ nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.": "Le disque réseau %@ n’est pas connecté – le transfert n’a pas démarré afin de ne rien écrire sur cet ordinateur.",
+"Pripojiť znova: %@": "Reconnecter : %@",
+"Pri odchode panela zo sieťového disku ponúknuť jeho vysunutie": "Proposer d’éjecter un disque réseau quand un panneau le quitte",
+"Vysunúť sieťový disk „%@“?": "Éjecter le disque réseau « %@ » ?",
+"Nechať pripojený": "Garder connecté",
+"Nepýtať sa": "Ne pas demander",
+"Počítač zaspáva – odpojené sieťové disky: %@": "L’ordinateur se met en veille – disques réseau déconnectés : %@",
+"Sieť sa zmenila – odpojené sieťové disky: %@": "Le réseau a changé – disques réseau déconnectés : %@",
+"%@ sa odpojí, keď skončí prenos, ktorý ho používa.": "%@ sera déconnecté à la fin du transfert qui l’utilise.",
+"Sieťový disk %@ je odpojený.": "Le disque réseau %@ est déconnecté.",
+"Odpojenie sieťových diskov pred uspaním": "Déconnexion des disques réseau avant la mise en veille",
+"Žiadny panel ani prenos ho už nepoužíva. Kým je pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Aucun panneau ni transfert ne l’utilise plus. Tant qu’il est connecté, le système peut se reconnecter seul au serveur, même sur un autre réseau.",
+"Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Quand un panneau quitte un disque réseau que ni l’autre panneau ni un transfert n’utilise, l’app demande s’il faut l’éjecter. Tant que le disque est connecté, le système peut se reconnecter seul au serveur, même sur un autre réseau."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -2859,7 +2872,20 @@
 "Otvoriť okno Prenosy": "Abrir la ventana Transferencias",
 "Vymazať dokončené": "Borrar terminadas",
 "Cesta nesmie začínať pomlčkou: %@": "Una ruta no puede empezar con un guion: %@",
-"Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Los archivos con un salto de línea en el nombre no se comprueban en el servidor: %@"
+"Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Los archivos con un salto de línea en el nombre no se comprueban en el servidor: %@",
+"Sieťový disk %@ nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.": "El disco de red %@ no está conectado: la transferencia no se inició para no escribir nada en este ordenador.",
+"Pripojiť znova: %@": "Volver a conectar: %@",
+"Pri odchode panela zo sieťového disku ponúknuť jeho vysunutie": "Ofrecer expulsar un disco de red cuando un panel lo abandona",
+"Vysunúť sieťový disk „%@“?": "¿Expulsar el disco de red «%@»?",
+"Nechať pripojený": "Mantener conectado",
+"Nepýtať sa": "No preguntar",
+"Počítač zaspáva – odpojené sieťové disky: %@": "El ordenador entra en reposo: discos de red desconectados: %@",
+"Sieť sa zmenila – odpojené sieťové disky: %@": "La red ha cambiado: discos de red desconectados: %@",
+"%@ sa odpojí, keď skončí prenos, ktorý ho používa.": "%@ se desconectará cuando termine la transferencia que lo usa.",
+"Sieťový disk %@ je odpojený.": "El disco de red %@ está desconectado.",
+"Odpojenie sieťových diskov pred uspaním": "Desconexión de los discos de red antes del reposo",
+"Žiadny panel ani prenos ho už nepoužíva. Kým je pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Ningún panel ni transferencia lo usa ya. Mientras esté conectado, el sistema puede volver a iniciar sesión en el servidor por sí solo, incluso en otra red.",
+"Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Cuando un panel abandona un disco de red que no usa el otro panel ni ninguna transferencia, la app pregunta si expulsarlo. Mientras el disco esté conectado, el sistema puede volver a iniciar sesión en el servidor por sí solo, incluso en otra red."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -4290,7 +4316,20 @@
 "Otvoriť okno Prenosy": "Otevřít okno Přenosy",
 "Vymazať dokončené": "Vymazat dokončené",
 "Cesta nesmie začínať pomlčkou: %@": "Cesta nesmí začínat pomlčkou: %@",
-"Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Soubory s novým řádkem v názvu se na serveru nepočítají: %@"
+"Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Soubory s novým řádkem v názvu se na serveru nepočítají: %@",
+"Sieťový disk %@ nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.": "Síťový disk %@ není připojen – přenos se nespustil, aby nic nezapsal do tohoto počítače.",
+"Pripojiť znova: %@": "Znovu připojit: %@",
+"Pri odchode panela zo sieťového disku ponúknuť jeho vysunutie": "Při odchodu panelu ze síťového disku nabídnout jeho vysunutí",
+"Vysunúť sieťový disk „%@“?": "Vysunout síťový disk „%@“?",
+"Nechať pripojený": "Nechat připojený",
+"Nepýtať sa": "Neptat se",
+"Počítač zaspáva – odpojené sieťové disky: %@": "Počítač usíná – odpojené síťové disky: %@",
+"Sieť sa zmenila – odpojené sieťové disky: %@": "Síť se změnila – odpojené síťové disky: %@",
+"%@ sa odpojí, keď skončí prenos, ktorý ho používa.": "%@ se odpojí, až skončí přenos, který ho používá.",
+"Sieťový disk %@ je odpojený.": "Síťový disk %@ je odpojen.",
+"Odpojenie sieťových diskov pred uspaním": "Odpojení síťových disků před uspáním",
+"Žiadny panel ani prenos ho už nepoužíva. Kým je pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Žádný panel ani přenos ho už nepoužívá. Dokud je připojen, systém se k serveru může sám znovu přihlásit, i v jiné síti.",
+"Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Když panel opustí síťový disk, který nepoužívá druhý panel ani přenos, aplikace se zeptá, zda ho vysunout. Dokud je disk připojen, systém se k serveru může sám znovu přihlásit, i v jiné síti."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -5721,6 +5760,19 @@
 "Otvoriť okno Prenosy": "Otwórz okno Transfery",
 "Vymazať dokončené": "Wyczyść zakończone",
 "Cesta nesmie začínať pomlčkou: %@": "Ścieżka nie może zaczynać się od myślnika: %@",
-"Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Pliki ze znakiem nowej linii w nazwie nie są sprawdzane na serwerze: %@"
+"Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Pliki ze znakiem nowej linii w nazwie nie są sprawdzane na serwerze: %@",
+"Sieťový disk %@ nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.": "Dysk sieciowy %@ nie jest podłączony – transfer nie został uruchomiony, aby nic nie zapisać na tym komputerze.",
+"Pripojiť znova: %@": "Podłącz ponownie: %@",
+"Pri odchode panela zo sieťového disku ponúknuť jeho vysunutie": "Proponuj wysunięcie dysku sieciowego, gdy panel go opuszcza",
+"Vysunúť sieťový disk „%@“?": "Wysunąć dysk sieciowy „%@”?",
+"Nechať pripojený": "Pozostaw podłączony",
+"Nepýtať sa": "Nie pytaj",
+"Počítač zaspáva – odpojené sieťové disky: %@": "Komputer przechodzi w uśpienie – odłączone dyski sieciowe: %@",
+"Sieť sa zmenila – odpojené sieťové disky: %@": "Sieć się zmieniła – odłączone dyski sieciowe: %@",
+"%@ sa odpojí, keď skončí prenos, ktorý ho používa.": "%@ zostanie odłączony po zakończeniu transferu, który go używa.",
+"Sieťový disk %@ je odpojený.": "Dysk sieciowy %@ jest odłączony.",
+"Odpojenie sieťových diskov pred uspaním": "Odłączanie dysków sieciowych przed uśpieniem",
+"Žiadny panel ani prenos ho už nepoužíva. Kým je pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Żaden panel ani transfer już go nie używa. Dopóki jest podłączony, system może sam ponownie zalogować się do serwera, nawet w innej sieci.",
+"Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Gdy panel opuszcza dysk sieciowy, którego nie używa drugi panel ani transfer, aplikacja pyta, czy go wysunąć. Dopóki dysk jest podłączony, system może sam ponownie zalogować się do serwera, nawet w innej sieci."
 }
 }

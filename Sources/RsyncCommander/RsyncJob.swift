@@ -35,6 +35,8 @@ final class RsyncJob {
     private(set) var verified = false
     /// Návratový kód rsyncu (alebo ssh), ktorým prenos zlyhal – rscc podľa neho rozlíši nedostupný server.
     private(set) var failedStatus: Int32?
+    /// Zapamätaný sieťový disk pri spustení nebol pripojený – naplánovaný prenos to skúsi znova neskôr.
+    private(set) var networkVolumeMissing = false
 
     /// Práve beží (alebo je pozastavené) overovanie kontrolnými súčtami – okná ho zvýraznia,
     /// lebo rsync pri ňom nehlási priebeh a riadok by inak vyzeral ako zaseknutý prenos.
@@ -75,6 +77,9 @@ final class RsyncJob {
         pattern: #"^(?:[<>ch][fdLDS][^ ]{7,14}|\*deleting) +(.+)$"#, options: .dotMatchesLineSeparators)   // U+2028/U+0085 v názve
 
     init(options: JobOptions, tool: RsyncTool) {
+        var options = options
+        // Sieťové disky, na ktorých prenos leží: pred spustením sa overí, že sú stále pripojené.
+        options.networkRoots = NetworkVolumes.roots(for: options)
         self.options = options
         self.tool = tool
 
@@ -118,6 +123,13 @@ final class RsyncJob {
         FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
         logHandle = try? FileHandle(forWritingTo: logURL)
         log("Rsync Commander – \(options.shortTitle)\nrsync \(tool.version) (\(tool.path))\n")
+
+        // Sieťový disk medzitým zmizol: rsync by zapisoval na tento počítač (do prázdneho priečinka namiesto disku).
+        if let root = NetworkVolumes.missingRoot(options) {
+            networkVolumeMissing = true
+            finish(.failed(L("Sieťový disk \(root) nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.")))
+            return
+        }
 
         // Posledná poistka pre úlohy, ktoré neprešli oknom (uložené úlohy, príkazový riadok).
         if options.viaSSH != true,
@@ -252,6 +264,13 @@ final class RsyncJob {
         legacyTotal = 0
         buffer.removeAll()
         onUpdate?(self)
+
+        // Medzi fázami (overenie, mazanie zdroja) mohol sieťový disk zmiznúť, napr. pri uspaní.
+        if index > 0, let root = NetworkVolumes.missingRoot(options) {
+            networkVolumeMissing = true
+            finish(.failed(L("Sieťový disk \(root) medzičasom zmizol – prenos sa zastavil, aby nič nezapísal na tento počítač.")))
+            return
+        }
 
         if phase == .cleanup {
             runCleanup()

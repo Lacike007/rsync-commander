@@ -21,6 +21,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let busyPopup = NSPopUpButton()
     private let busyChoices: [Preferences.WhenBusy] = [.ask, .queue, .now]
     private let folderToggle = NSButton(checkboxWithTitle: L("„Ukázať vo Finderi“ otvárať v Rsync Commanderi"), target: nil, action: nil)
+    private let ejectToggle = NSButton(checkboxWithTitle: L("Pri odchode panela zo sieťového disku ponúknuť jeho vysunutie"), target: nil, action: nil)
     private let appearances = ["system", "light", "dark"]
     private let themePopup = NSPopUpButton()
     private var themeIDs: [String] = []
@@ -125,6 +126,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         folderToggle.state = FolderHandler.isDefault ? .on : .off
         folderToggle.toolTip = L("„Ukázať vo Finderi“ v iných aplikáciách (napr. stiahnuté súbory v prehliadači) otvorí priečinok v paneli tejto appky a položku v ňom označí. Vo Finderi samotnom sa priečinky otvárajú ďalej vo Finderi a príkaz open v Termináli ich tiež pošle Finderu – macOS iné nastavenie pre priečinky nedovolí. Vypnutím sa vráti Finder.")
 
+        ejectToggle.target = self
+        ejectToggle.action = #selector(ejectToggled)
+        ejectToggle.state = Preferences.offerEjectOnLeave ? .on : .off
+
         savePasswordsToggle.target = self
         savePasswordsToggle.action = #selector(savePasswordsToggled)
         savePasswordsToggle.toolTip = L("Vypnuté: heslo k serveru sa nikdy neuloží ani nepoužije z Kľúčenky – appka sa pýta zakaždým. Vypnúť si to môže každý sám; zapnúť len vtedy, keď to správca Macu nezakázal.")
@@ -188,7 +193,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         version.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         version.textColor = .secondaryLabelColor
         version.isSelectable = true
-        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, themeRow, customBox, editorRow, recentRow, overwriteToggle, busyRow, folderToggle, savePasswordsToggle, passwordsPolicyRow(), confirmToggle, updateToggle, wrappingCheckbox(panesToggle), toolsButton, version])
+        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, themeRow, customBox, editorRow, recentRow, overwriteToggle, busyRow, folderToggle, wrappingCheckbox(ejectToggle), savePasswordsToggle, passwordsPolicyRow(), confirmToggle, updateToggle, wrappingCheckbox(panesToggle), toolsButton, version])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 10
@@ -296,6 +301,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        // „Nepýtať sa“ v otázke o vysunutí ho mohlo medzitým vypnúť.
+        ejectToggle.state = Preferences.offerEjectOnLeave ? .on : .off
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
@@ -391,6 +398,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     @objc private func recentClearTapped() {
         Preferences.clearRecentDestinations()
         recentClear.isEnabled = false
+    }
+
+    @objc private func ejectToggled() {
+        Preferences.offerEjectOnLeave = ejectToggle.state == .on
     }
 
     @objc private func overwriteToggled() {

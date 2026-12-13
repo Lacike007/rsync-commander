@@ -451,6 +451,83 @@ if CommandLine.arguments.contains("--schedule-selftest") {
     exit(failed == 0 ? 0 : 1)
 }
 
+// Sieťové disky: rozpoznanie, poistka pred spustením, „používa ho panel/prenos“, ponuka Pripojiť znova: --netvolume-selftest
+if CommandLine.arguments.contains("--netvolume-selftest") {
+    var failed = 0
+    func expect(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent("rsc-net-\(Platform.pid)").path
+    try? fm.createDirectory(atPath: base + "/zdroj", withIntermediateDirectories: true)
+    defer { try? fm.removeItem(atPath: base) }
+    let real = NetworkVolumes.mounts()
+    expect(!real.isEmpty, "tabuľka pripojených diskov")
+    expect(NetworkVolumes.networkRoot(of: base) == nil && NetworkVolumes.networkRoot(of: NSHomeDirectory()) == nil,
+           "lokálna cesta nie je na sieťovom disku")
+    expect(NetworkVolumes.networkRoot(of: "server:/x") == nil, "cesta na serveri (ssh) nie je sieťový disk")
+    // Priečinok zapamätaný ako koreň sieťového disku, ktorý ním nie je (odpojený disk, na jeho mieste priečinok).
+    var job = JobOptions(sources: [base + "/zdroj"], destination: base + "/ciel")
+    job.networkRoots = [base]
+    expect(NetworkVolumes.missingRoot(job) == base, "prenos s odpojeným sieťovým diskom sa nespustí")
+    let fake = real + [NetworkVolumes.Mount(point: base, type: "smbfs", network: true)]
+    expect(NetworkVolumes.missingRoot(job, mounts: fake) == nil, "pripojený sieťový disk prenos pustí")
+    expect(NetworkVolumes.networkRoot(of: base + "/ciel/novy", mounts: fake) == base, "koreň sieťového disku aj pre neexistujúci cieľ")
+    expect(NetworkVolumes.roots(for: JobOptions(sources: [base + "/zdroj"], destination: "/tmp/x"), mounts: fake) == [base],
+           "koreň sa zapamätá pri vytvorení prenosu")
+    expect(NetworkVolumes.roots(for: job, mounts: real) == [base], "zapamätaný koreň ostane, aj keď disk nie je pripojený")
+    var moved = job
+    moved.sources = ["/tmp/a"]
+    moved.destination = "/tmp/b"
+    expect(NetworkVolumes.roots(for: moved, mounts: real) == nil, "zmenený prenos mimo disku koreň zabudne")
+    let local = JobOptions(sources: [base + "/zdroj"], destination: base + "/ciel")
+    expect(NetworkVolumes.roots(for: local) == nil && NetworkVolumes.missingRoot(local) == nil, "lokálny prenos sa spustí")
+    #if !os(Windows)
+    let rsyncJob = RsyncJob(options: job, tool: RsyncTool.current)
+    rsyncJob.start()
+    expect(rsyncJob.networkVolumeMissing && !fm.fileExists(atPath: base + "/ciel"),
+           "úloha zlyhá a nevytvorí cieľ na tomto počítači")
+    try? fm.removeItem(at: rsyncJob.logURL)
+    try? fm.removeItem(at: rsyncJob.doneURL)
+    #endif
+    // Používa disk panel alebo prenos?
+    expect(NetworkVolumes.isUsed("/Volumes/share", by: ["/Users/x", "/Volumes/share/a/b"]), "panel na disku ho používa")
+    expect(!NetworkVolumes.isUsed("/Volumes/share", by: ["/Volumes/share-1/a", "/Volumes/sharex", "share:/x", ""]),
+           "podobný názov ani server ho nepoužíva")
+    expect(NetworkVolumes.isUsed("/Volumes/share", by: ["/Volumes/share"]), "koreň disku sám")
+    // Ponuka Pripojiť znova
+    var book = NetworkMountBook()
+    let t0 = Date()
+    book.connecting(URL(string: "smb://jan:tajne@nas.local/Data/sub")!, mounted: ["/Volumes/Iny"], at: t0)
+    expect(book.pending.first?.url == "smb://jan@nas.local/Data/sub", "heslo sa nepamätá")
+    expect(!book.didMount(point: "/Volumes/Cudzi", remount: URL(string: "smb://ine.local/Cudzi"), network: true, signature: "a", at: t0),
+           "disk z iného servera nepatrí appke")
+    expect(book.didMount(point: "/Volumes/Data", remount: URL(string: "smb://jan@NAS.local/data"), network: true, signature: "a", at: t0),
+           "disk pripojený z appky patrí appke")
+    expect(book.owned(mounted: ["/Volumes/Data"]).map(\.point) == ["/Volumes/Data"] && book.reconnectList(mounted: ["/Volumes/Data"]).isEmpty,
+           "pripojený disk nie je v ponuke Pripojiť znova")
+    book.didUnmount(point: "/Volumes/Data")
+    expect(book.reconnectList(mounted: []).map(\.title) == ["nas.local/Data/sub"] && book.owned(mounted: []).isEmpty,
+           "odpojený disk je v ponuke Pripojiť znova")
+    book.connecting(URL(string: "smb://jan@nas.local/Data/sub")!, mounted: [], at: t0)
+    expect(book.didMount(point: "/Volumes/Data", remount: nil, network: true, signature: "b", at: t0.addingTimeInterval(30))
+           && book.records.count == 1, "pripojený znova (bez adresy od systému: nový disk po kliknutí)")
+    book.connecting(URL(string: "afp://mac.local/Foto")!, mounted: ["/Volumes/Data"], at: t0)
+    expect(!book.didMount(point: "/Volumes/Data", remount: nil, network: true, signature: "b", at: t0.addingTimeInterval(30)),
+           "disk pripojený už predtým nepatrí novému pripojeniu")
+    expect(!book.didMount(point: "/Volumes/Foto", remount: nil, network: true, signature: "b", at: t0.addingTimeInterval(400)),
+           "neskoré pripojenie bez adresy nepatrí appke")
+    book.adopt(remountURLs: ["/Volumes/Data": URL(string: "smb://iny-server/Data")!])
+    expect(book.reconnectList(mounted: ["/Volumes/Data"]).count == 1 && book.owned(mounted: ["/Volumes/Data"]).isEmpty,
+           "pri štarte: rovnaký názov z iného servera appke nepatrí")
+    book.forget(url: "smb://jan@nas.local/Data/sub")
+    expect(book.records.isEmpty, "vysunutý používateľom sa neponúka")
+    let saved = try? JSONDecoder().decode(NetworkMountBook.self, from: JSONEncoder().encode(book))
+    expect(saved?.pending.isEmpty == true, "čakajúce pripojenia sa neukladajú")
+    exit(failed == 0 ? 0 : 1)
+}
+
 #if canImport(AppKit)
 // Virtuálny panel (výsledky hľadania ako zoznam v paneli): --pane-selftest
 if CommandLine.arguments.contains("--pane-selftest") {

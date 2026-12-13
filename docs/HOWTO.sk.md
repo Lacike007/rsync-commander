@@ -311,6 +311,29 @@ Sieťový disk pri prvom otvorení niekedy chvíľu nič neukáže (spojenie sa 
 macOS čaká na povolenie prístupu). Panel to skúsi znova sám ešte niekoľkokrát počas pár sekúnd,
 netreba ho obnovovať ručne.
 
+**Poistky pre sieťové disky:**
+
+- **Prenos nikdy nezapíše na tento počítač namiesto sieťového disku.** Keď spustíte, zaradíte do
+  fronty alebo naplánujete prenos, ktorého zdroj alebo cieľ je na sieťovom disku, appka si ten disk
+  zapamätá (naplánovaný prenos ho má uložený). Tesne pred spustením rsyncu overí, že je disk stále
+  pripojený ako sieťový. Ak nie je (alebo je na jeho mieste obyčajný priečinok s rovnakým menom),
+  prenos zlyhá so zrozumiteľnou správou a nič sa nezapíše; naplánovaný prenos to skúsi znova o 5 minút.
+- **Disky, ktoré pripojila appka, sa odpoja pred uspaním a pri zmene siete** (iná Wi-Fi, kábel,
+  brána). Inak by sa macOS v cudzej sieti mohol pripojiť k serveru s rovnakým menom či adresou
+  a poslať mu vaše prihlásenie (NTLM odtlačok hesla). Disk, ktorý používa bežiaci alebo čakajúci
+  prenos, sa odpojí až po jeho skončení. Panely na disku sa vrátia do domovského priečinka a stavový
+  riadok to oznámi. Disky pripojené vo Finderi alebo inak appka nikdy neodpája.
+- **Appka sa nikdy sama nepripája.** V ponuke pod tlačidlom s priečinkom → **Disky** nájdete
+  **Pripojiť znova: server/zdieľanie** pre každý disk, ktorý appka pripojila a už nie je pripojený;
+  jedným klikom sa otvorí zapamätaná adresa. Zoznam ostáva aj po reštarte appky (bez hesiel), ale
+  bez vášho kliknutia sa nič nestane. Disk, ktorý vysuniete sami, z neho zmizne.
+- **Ponuka vysunutia pri odchode** (Nastavenia, predvolene vypnutá): keď panel odíde zo sieťového
+  disku a nepoužíva ho druhý panel ani prenos, appka sa opýta **Vysunúť** / **Nechať pripojený**;
+  **Nepýtať sa** voľbu vypne.
+
+V sieťach, ktorým nedôverujete (hotel, kaviareň, konferencia), sa k súborovému serveru pripájajte
+cez VPN a na serveri zapnite podpisovanie SMB (a na Macu `signing_required=yes` v `/etc/nsmb.conf`).
+
 ## Obľúbené priečinky
 
 **Pridať:** pravý klik na priečinok v paneli → **Pridať do obľúbených**. Dá sa označiť aj

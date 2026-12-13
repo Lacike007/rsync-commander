@@ -2532,6 +2532,116 @@ if not WIN:   # mazanie hesiel k serverom na podstrčenom výstupe secret-tool (
     check(sorted(set(cleared)) == ["me@srv", "x@y"] and "ai-api:claude" not in cleared, "heslá: mazanie nechá API kľúče k AI")
     rc.Secrets._run = real_run
 
+# Sieťové disky: rozpoznanie, stráž pred prenosom, odpojenie a „Pripojiť znova“, voľba vysunutia
+net_local = base / "siet-lokalne"
+net_local.mkdir(exist_ok=True)
+check(rc.network_root(str(net_local)) is None, "sieť: lokálny priečinok nie je sieťový disk")
+check(rc.network_roots_for([str(net_local), "server:/data"]) == [], "sieť: lokálna cesta a server nemajú sieťový koreň")
+fake_mountinfo = (
+    "22 1 8:2 / / rw,relatime shared:1 - ext4 /dev/sda2 rw\n"
+    "40 22 0:45 / /mnt/nas\\040data rw,relatime shared:20 - cifs //nas/data rw,vers=3.1.1\n"
+    "41 22 0:46 / /srv/nfs rw shared:21 - nfs4 nas:/export rw\n"
+    "42 22 0:47 / /home/ja/ssh rw shared:22 - fuse.sshfs ja@host: rw\n"
+    "43 22 0:48 / /run/user/1000/gvfs rw,nosuid shared:23 - fuse.gvfsd-fuse gvfsd-fuse rw\n"
+    "44 22 0:49 / /media/usb rw - vfat /dev/sdb1 rw\n"
+    "zlý riadok\n")
+fake_mounts = rc.parse_mountinfo(fake_mountinfo)
+check(fake_mounts == [("/", "ext4"), ("/mnt/nas data", "cifs"), ("/srv/nfs", "nfs4"), ("/home/ja/ssh", "fuse.sshfs"),
+                      ("/run/user/1000/gvfs", "fuse.gvfsd-fuse"), ("/media/usb", "vfat")], f"sieť: mountinfo {fake_mounts}")
+if not WIN:
+    check(rc.network_root("/mnt/nas data/zaloha/x", fake_mounts) == "/mnt/nas data"
+          and rc.network_root("/srv/nfs", fake_mounts) == "/srv/nfs"
+          and rc.network_root("/home/ja/ssh/a", fake_mounts) == "/home/ja/ssh"
+          and rc.network_root("/media/usb/a", fake_mounts) is None and rc.network_root("/mnt/nasx", fake_mounts) is None,
+          "sieť: koreň sieťového disku podľa mountinfo (cifs, nfs4, sshfs; nie USB)")
+    check(rc.network_root("/run/user/1000/gvfs/smb-share:server=nas,share=data/a/b", fake_mounts)
+          == "/run/user/1000/gvfs/smb-share:server=nas,share=data", "sieť: gvfs mimo XDG_RUNTIME_DIR – koreň je zdieľanie")
+    gvfs_root = str(rc.MainWindow.gvfs_folder() / "smb-share:server=nas,share=data")
+    check(rc.network_root(gvfs_root + "/a") == gvfs_root
+          and rc.network_root(str(rc.MainWindow.gvfs_folder() / "mtp:host=telefon" / "a")) is None,
+          "sieť: priečinok v gvfs zo siete áno, telefón cez MTP nie")
+    check(rc.network_root_mounted("/mnt/nas data", fake_mounts) and not rc.network_root_mounted("/mnt/nas data", [])
+          and not rc.network_root_mounted("/media/usb", fake_mounts), "sieť: je koreň stále pripojený")
+    check(rc.network_guard(["/mnt/nas data"], fake_mounts) is None and rc.network_guard([], []) is None
+          and "/mnt/nas data" in (rc.network_guard(["/mnt/nas data"], []) or ""), "sieť: stráž pustí pripojený disk aj lokálny prenos")
+check(rc.windows_network_root("\\\\nas\\data\\zaloha") == "\\\\nas\\data"
+      and rc.windows_network_root("//nas/data") == "\\\\nas\\data"
+      and rc.windows_network_root("\\\\?\\UNC\\nas\\data\\x") == "\\\\nas\\data"
+      and rc.windows_network_root("\\\\nas") is None
+      and rc.windows_network_root("Z:\\zaloha", drive_type=lambda d: 4) == "Z:"
+      and rc.windows_network_root("C:\\Users", drive_type=lambda d: 3) is None, "sieť: Windows – UNC a sieťové písmeno")
+check(rc.path_under("\\\\NAS\\Data\\x", "\\\\nas\\data") and not rc.path_under("\\\\nas\\database", "\\\\nas\\data")
+      and rc.path_under("/a/b", "/a") and not rc.path_under("/ab", "/a"), "sieť: cesta pod koreňom")
+# Stráž: prenos so zapamätaným, už nepripojeným sieťovým diskom sa nespustí a nič nezapíše.
+net_gone = "\\\\nikto-rscc-nas\\nic" if WIN else "/mnt/nikto-rscc-nas"
+guard_dst = base / "siet-ciel"
+guard_dst.mkdir(exist_ok=True)
+(net_local / "g.txt").write_text("x\n")
+guarded = rc.Job("copy", str(guard_dst), [str(net_local / "g.txt")], [], "stráž siete")
+guarded.network_roots = [net_gone]
+window.transfers.add(guarded, "now")
+wait(lambda: idle(window))
+check(guarded.state == "failed" and guarded.process is None and "nie je pripojený" in guarded.text
+      and not (guard_dst / "g.txt").exists(), f"sieť: stráž odmietne prenos na nepripojený disk ({guarded.state})")
+allowed = rc.Job("copy", str(guard_dst), [str(net_local / "g.txt")], [], "lokálny prenos")
+window.transfers.add(allowed, "now")
+wait(lambda: idle(window), 60)
+check(allowed.state == "succeeded" and allowed.network_roots == [] and (guard_dst / "g.txt").exists(),
+      "sieť: lokálny prenos stráž pustí")
+plan_item = {"id": "plan-siet", "job": {"mode": "copy", "sources": [net_gone + "/a"], "destination": str(guard_dst),
+                                        "networkRoots": [net_gone]}}
+rc.Scheduler.remember_network(plan_item)
+check(plan_item["job"].get("networkRoots") == [net_gone], "sieť: naplánovaný prenos si nepripojený disk zapamätá")
+# Kto disk používa: panel a prenos vo fronte
+mounts = rc.NETWORK_MOUNTS
+check(mounts is not None, "sieť: evidencia diskov appky existuje")
+window.left.navigate(str(net_local))
+wait(lambda: idle(window))
+check(mounts.used_by_pane(str(net_local)) and (not mounts.used_by_pane(str(net_local), skip=window.left)
+                                                or rc.path_under(window.right.path, str(net_local))), "sieť: disk používa panel")
+queued = rc.Job("copy", str(guard_dst), [str(net_local)], [], "vo fronte")
+window.transfers.queue.append(queued)
+check(mounts.used_by_transfer(str(net_local)) and not mounts.used_by_transfer(str(base / "inde")), "sieť: disk používa prenos vo fronte")
+# Odpojenie pri zmene siete: disk v prenose počká, potom sa odpojí; panel ide domov; potom „Pripojiť znova“.
+unmounted, remounted = [], []
+real_unmount, rc.NetworkMounts.unmount_command = rc.NetworkMounts.unmount_command, staticmethod(lambda root: unmounted.append(root) or "")
+real_mount_share = window.mount_share
+window.mount_share = lambda *args: remounted.append(args)
+saved_items = mounts.items
+mounts.items = []
+mounts.remember(str(net_local), "nas/data", ("smb", "nas", "ja", None, "data"))
+mounts.release("network")
+check(unmounted == [] and mounts.items[0]["pending"] and mounts.items[0]["state"] == "mounted",
+      "sieť: disk, ktorý používa prenos, sa odpojí až po ňom")
+window.transfers.queue.remove(queued)
+mounts.transfers_changed()
+wait(lambda: idle(window))
+check(unmounted == [str(net_local)] and mounts.items[0]["state"] == "unmounted"
+      and not window.left.path.startswith(str(net_local)), "sieť: po prenose odpojený, panel sa vrátil domov")
+check([i["title"] for i in mounts.reconnectable()] == ["nas/data"], "sieť: odpojený disk sa dá pripojiť znova")
+window.left._fill_favorites()
+again = [a for a in window.left.favorites_menu.actions() if a.text() == rc.T("Pripojiť znova: %s") % "nas/data"]
+check(len(again) == 1, "sieť: v ponuke Disky je „Pripojiť znova: nas/data“")
+if again:
+    again[0].trigger()
+check(remounted == [("smb", "nas", "ja", None, "data")], f"sieť: znova pripojí rovnako ako prvýkrát {remounted}")
+mounts.release("sleep")
+check(unmounted == [str(net_local)], "sieť: odpojený disk sa druhýkrát neodpája a disky z iných programov sa neevidujú")
+mounts.remember(str(net_local), "nas/data", ("smb", "nas", "ja", None, "data"))
+mounts.prepare_for_sleep(True)
+check(unmounted == [str(net_local)] * 2 and mounts.items[0]["state"] == "unmounted" and mounts.delay_lock is None,
+      "sieť: pri uspaní sa disk appky odpojí a zámok pred uspaním sa pustí")
+check(mounts.interfaces() == mounts.interfaces() and mounts.interfaces()[0][0] == "route", "sieť: stav siete je stály, kým sa nezmení")
+mounts.items = saved_items
+rc.NetworkMounts.unmount_command = real_unmount
+window.mount_share = real_mount_share
+# Voľba „ponúknuť vysunutie“: predvolene vypnutá, v Nastaveniach
+check(rc.Prefs.flag(rc.OFFER_EJECT_KEY) is False, "sieť: ponuka vysunutia je predvolene vypnutá")
+net_settings = rc.SettingsDialog(window)
+check(not net_settings.offer_eject.isChecked() and net_settings.offer_eject.text() == rc.T("Pri odchode panela zo sieťového disku ponúknuť jeho vysunutie"),
+      "sieť: voľba v Nastaveniach, vypnutá")
+net_settings.done(0)
+
 # Jedna bežiaca appka
 if WIN:
     listening = rc.single_instance()

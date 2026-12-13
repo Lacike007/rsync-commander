@@ -128,6 +128,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }()
 
     var isRemote: Bool { RsyncCommand.isRemote(path) }
+    /// Cesty všetkých kariet panela (aj tých v pozadí).
+    var tabPaths: [String] { tabs.enumerated().map { $0.offset == tabIndex ? path : $0.element.path } }
 
     /// Panel ukazuje vnútro archívu (len na čítanie). Mení sa v `navigate`.
     private(set) var archiveLocation: (archive: String, inner: String)?
@@ -1815,6 +1817,15 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 item.view = row
                 menu.addItem(item)
             }
+            // Sieťové disky, ktoré appka pripojila a sú odpojené: znova ich pripojí až klik.
+            for record in NetworkMountTracker.shared.reconnectList {
+                let item = NSMenuItem(title: L("Pripojiť znova: \(record.title)"), action: #selector(reconnectChosen(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = record.url
+                item.image = NSImage(systemSymbolName: "arrow.clockwise", accessibilityDescription: nil)
+                item.toolTip = record.url
+                menu.addItem(item)
+            }
         }
 
         let clouds = Self.cloudPlaces()
@@ -1883,7 +1894,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }
 
     /// Vysunie disk ako vo Finderi. Panely, ktoré sú na ňom, sa najprv vrátia domov, inak by bol „používaný“.
-    private func eject(volumePath: String, name: String) {
+    func eject(volumePath: String, name: String) {
+        // Vysunul ho používateľ sám: ak ho pripojila appka, „Pripojiť znova“ sa neponúkne.
+        NetworkMountTracker.shared.userEjects(volumePath)
         NotificationCenter.default.post(name: FilePane.volumeEjecting, object: volumePath)
         flashFooter(L("Vysúvam…"))
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
@@ -1908,6 +1921,11 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 }
             }
         }
+    }
+
+    @objc private func reconnectChosen(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? String else { return }
+        NetworkMountTracker.shared.reconnect(url)
     }
 
     @objc private func volumeEjecting(_ notification: Notification) {

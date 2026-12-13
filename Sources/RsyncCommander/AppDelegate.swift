@@ -80,6 +80,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             self?.updateStatus()
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { scheduler.begin() }
+        // Sieťové disky pripojené appkou: pri uspaní a zmene siete sa odpoja (okrem tých, ktoré používa prenos).
+        let mounts = NetworkMountTracker.shared
+        mounts.busyPaths = { [weak self] in
+            (self?.jobs ?? []).filter { $0.state.isActive }
+                .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) }
+        }
+        mounts.status = { [weak self] text in self?.commander?.showStatus(text) }
+        mounts.begin()
     }
 
     // MARK: - Ikona v menu lište, Dock
@@ -529,6 +537,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // Ďalší prenos z fronty sa spustí skôr, než sa ukáže okno s výsledkom: inak by fronta stála,
         // kým okno niekto nezavrie (napr. celú noc).
         startNextQueued()
+        // Sieťový disk, ktorého odpojenie čakalo na tento prenos.
+        NetworkMountTracker.shared.transfersChanged()
         // Naplánovaný prenos vybaví plánovač (oznámenie, opakovanie po chybe spojenia) – bez okien, ktoré by
         // čakali na niekoho pri počítači.
         if TransferScheduler.shared.jobFinished(job) {

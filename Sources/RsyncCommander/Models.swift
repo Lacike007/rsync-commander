@@ -135,6 +135,9 @@ struct JobOptions: Codable, Equatable {
     /// Zálohy do nového priečinka pri každom behu: nezmenené súbory sa len prepoja s predošlou zálohou
     /// („../2026-12-11_1500“, rsync --link-dest), takže nezaberajú miesto znova.
     var linkDest: String?
+    /// Korene sieťových diskov (/Volumes/zdielane), na ktorých prenos pri vytvorení ležal. Pred spustením musia byť
+    /// stále pripojené ako sieťové disky – inak by rsync zapisoval na tento počítač.
+    var networkRoots: [String]?
 
     /// Priečinok verzií: len bezpečná relatívna cesta (písmená, číslice, . _ -, bez „..“) – hodnota môže prísť
     /// z uložených nastavení alebo z iného programu a ide rovno do príkazu rsyncu.
@@ -224,6 +227,7 @@ enum Preferences {
         opts.ignoreExisting = nil
         opts.updateOnly = nil
         opts.skipListPath = nil
+        opts.networkRoots = nil
         return opts
     }
 
@@ -236,6 +240,12 @@ enum Preferences {
         var recents = (UserDefaults.standard.stringArray(forKey: recentsKey) ?? []).filter { $0 != options.destination }
         recents.insert(options.destination, at: 0)
         UserDefaults.standard.set(Array(recents.prefix(recentLimitChoices.last ?? 20)), forKey: recentsKey)
+    }
+
+    /// Pri odchode panela zo sieťového disku ponúknuť jeho vysunutie (predvolene vypnuté).
+    static var offerEjectOnLeave: Bool {
+        get { UserDefaults.standard.bool(forKey: "offerEjectOnLeave") }
+        set { UserDefaults.standard.set(newValue, forKey: "offerEjectOnLeave") }
     }
 
     /// Ikona v menu lište. Keď je vypnutá, appka ostáva v Docku ako bežná aplikácia.
