@@ -20,7 +20,8 @@ struct CompareItem {
 /// Porovnanie dvoch priečinkov dvoma skúšobnými behmi rsyncu (tam a späť) s voľbou --update.
 /// Nič sa pri ňom neprenáša ani nemaže.
 enum FolderCompare {
-    private static let lineRegex = try! NSRegularExpression(pattern: #"^([<>ch.])([fdLDS])(\S{7,14}) (.+)$"#)
+    private static let lineRegex = try! NSRegularExpression(pattern: #"^([<>ch.])([fdLDS])(\S{7,14}) (.+)$"#,
+        options: .dotMatchesLineSeparators)   // „.“ inak nezachytí U+2028/U+0085 v názve súboru
 
     static func contentsArgument(_ path: String) -> String {
         if let remote = RemoteLocation(path) { return remote.contentsArgument }

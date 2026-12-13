@@ -94,6 +94,46 @@ check("sum --check: nezhoda = kód 2, mimo priečinka sa nečíta", r.returncode
 r = run("sum", "--crc32", str(src / "a.txt"))
 check("sum --crc32", r.returncode == 0 and len(r.stdout.split()[0]) == 8, r.stdout)
 
+# Písma sveta v názvoch priečinkov: kopírovanie, overenie a presun (na Windowse ostával zdrojový priečinok).
+world = work / "svet"
+names = ["日本語の写真", "한국어 폴더", "中文文件夹", "繁體中文", "مجلد عربي", "می\u200cخواهم", "👨\u200d👩\u200d👧", "שלום"]
+for name in names:
+    (world / name).mkdir(parents=True)
+    (world / name / f"{name}.txt").write_text(name, encoding="utf-8")
+r1 = run("copy", str(world), str(work / "svet-kópia"))
+r2 = run("verify", str(world), str(work / "svet-kópia"))
+r3 = run("move", *[str(world / n) for n in names], str(work / "svet-presun"))
+moved = all((work / "svet-presun" / n / f"{n}.txt").read_text(encoding="utf-8") == n for n in names)
+check("písma sveta (japonské, kórejské, čínske, arabské, perzské, emoji): copy, verify, move bez zvyškov v zdroji",
+      r1.returncode == 0 and r2.returncode == 0 and r3.returncode == 0 and moved and not any(world.iterdir()),
+      f"{r1.stdout}{r2.stdout}{r3.stdout}{r3.stderr}{sorted(p.name for p in world.iterdir())}"[:2000])
+
+# Oddeľovače riadkov v názve (U+2028, U+0085): zmenený súbor musí overenie aj porovnanie nájsť, ls ho vypíše.
+odd = work / "oddeľovače"
+odd.mkdir()
+for name in ("ls\u2028sep", "nel\x85x"):
+    (odd / name).write_text("hello world", encoding="utf-8")
+r = run("copy", str(odd), str(work / "odd-cieľ"))
+for name in ("ls\u2028sep", "nel\x85x"):
+    copy = work / "odd-cieľ" / odd.name / name
+    stamp = copy.stat()
+    copy.write_text("hellO world", encoding="utf-8")
+    os.utime(copy, ns=(stamp.st_atime_ns, stamp.st_mtime_ns))
+r1 = run("verify", str(odd), str(work / "odd-cieľ"))
+r2 = run("compare", "-c", str(odd), str(work / "odd-cieľ" / odd.name))
+r3 = run("ls", "-a", "--json", str(odd))
+check("U+2028/U+0085 v názve: verify a compare -c nájdu zmenu, ls --json funguje",
+      r.returncode == 0 and r1.returncode == 2 and r2.returncode == 2 and r3.returncode == 0
+      and len(json.loads(r3.stdout)["entries"]) == 2, f"{r.stdout}{r1.stdout}{r2.stdout}{r3.stdout}{r3.stderr}"[:2000])
+if os.name != "nt":   # Windows medzeru na konci názvu nedovolí
+    (src / "medzera ").write_text("x", encoding="utf-8")
+    (src / "SUMS-medzera").write_text(run("sum", str(src / "medzera ")).stdout.split()[0] + "  medzera \n",
+                                      encoding="utf-8")
+    r = run("sum", "--check", str(src / "SUMS-medzera"))
+    check("sum --check: medzera na konci názvu", r.returncode == 0, r.stdout + r.stderr)
+    (src / "medzera ").unlink()
+    (src / "SUMS-medzera").unlink()
+
 # Nastavenia okna Qt (Linux): presne to, čo zapísal QSettings v Qt 6.
 check("INI: úvodzovky a spätné lomky", rscc.qt_ini_unescape(
     r'"[{\"path\": \"/home/x/Fotky \x10d. 1\", \"name\": \"Z\\\"a\"}]"') == '[{"path": "/home/x/Fotky č. 1", "name": "Z\\"a"}]')

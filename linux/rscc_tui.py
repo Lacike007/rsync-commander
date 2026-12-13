@@ -620,7 +620,7 @@ def list_remote(path: str, hidden: bool, env: dict) -> list[dict]:
     done = subprocess.run(command, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL,
                           encoding="utf-8", errors="replace", **NO_WINDOW)
     try:
-        data = json.loads(done.stdout.strip().splitlines()[-1]) if done.stdout.strip() else {}
+        data = json.loads(done.stdout.strip().split("\n")[-1]) if done.stdout.strip() else {}
     except ValueError:
         data = {}
     if "entries" not in data:
@@ -645,7 +645,7 @@ def list_archive(archive: str, inner: str, env: dict) -> list[dict]:
                archive + ("/" + inner if inner else "")]
     done = subprocess.run(command, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL,
                           encoding="utf-8", errors="replace", **NO_WINDOW)
-    lines = done.stdout.splitlines()
+    lines = done.stdout.split("\n")   # nie splitlines(): U+2028 v názve súboru
     if done.returncode != 0 or (lines and lines[0].startswith("chyba")):
         raise OSError((lines[0].partition(": ")[2] if lines else "") or done.stderr.strip() or f"exit {done.returncode}")
     entries = []
@@ -665,7 +665,7 @@ def extract_archive(paths: list[str], env: dict) -> tuple[list[str], str | None]
     command = [core.engine_or_exit(), "-language", core.LANG_CODE, "--archive-extract", *paths]
     done = subprocess.run(command, capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL,
                           encoding="utf-8", errors="replace", **NO_WINDOW)
-    lines = [line for line in done.stdout.splitlines() if line.strip()]
+    lines = [line for line in done.stdout.split("\n") if line.strip()]
     if done.returncode != 0 or not lines or lines[0].startswith("chyba"):
         raise OSError((lines[0].partition(": ")[2] if lines else "") or done.stderr.strip() or f"exit {done.returncode}")
     # Jadro rozbaľuje do <temp>/rsc-archive-XXXXXX/<uuid>/…; zmaže sa celý jeho priečinok rsc-archive-*.
@@ -3060,7 +3060,7 @@ class Commander(App):
         done = subprocess.run(command, capture_output=True, text=True, env=self.env, stdin=subprocess.DEVNULL,
                               encoding="utf-8", errors="replace", **NO_WINDOW)
         try:
-            data = json.loads(done.stdout.strip().splitlines()[-1]) if done.stdout.strip() else {}
+            data = json.loads(done.stdout.strip().split("\n")[-1]) if done.stdout.strip() else {}
         except ValueError:
             data = {}
         self.call_from_thread(self._compared, left, right, data, done.stderr.strip())
@@ -3749,7 +3749,7 @@ class Commander(App):
             paths = [posixpath.join(inner, n) if inner else n for n in names]
             code, output = run_ssh(host, "du -sk -- " + " ".join(remote_arg(p) for p in paths) + " 2>/dev/null; true",
                                    self.ssh_env, timeout=600, want_output=True)
-            lines = [line.split("\t", 1)[0] for line in output.splitlines() if "\t" in line]
+            lines = [line.split("\t", 1)[0] for line in output.split("\n") if "\t" in line]
             for name, value in zip(names, lines):
                 if value.isdigit():
                     sizes[name] = int(value) * 1024

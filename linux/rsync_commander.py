@@ -4829,7 +4829,7 @@ class Pane(QWidget):
             def work() -> None:
                 code, output = self.window_ref._ssh(host, command, want_output=True, timeout=3600)
                 sizes, other = {}, []
-                for line in output.splitlines():
+                for line in output.split("\n"):   # nie splitlines(): U+2028 v názve súboru
                     kb, _, name = line.partition("\t")
                     name = name[2:] if name.startswith("./") else name
                     if kb.strip().isdigit() and name in by_remote:
@@ -9033,8 +9033,8 @@ class Checksum:
     def parse_list(text: str, default_name: str | None) -> list[tuple[str, str]]:
         """(súčet, názov) z riadkov súboru so súčtami. Holý súčet bez názvu patrí súboru `default_name`."""
         result = []
-        for raw in text.splitlines():
-            line = raw.strip()
+        for raw in text.split("\n"):   # nie splitlines(): U+2028 v názve súboru
+            line = raw.rstrip("\r").lstrip()   # medzera na konci patrí k názvu
             if not line or line.startswith(("#", ";")):
                 continue
             if match := Checksum.BSD.match(line):
@@ -10566,7 +10566,7 @@ class AIAPI:
             stem_original, ext = os.path.splitext(original)
             hidden = original.startswith(".") and not stem_original.strip(".")
             ext = "" if hidden else ext[1:]
-            stem = item["name"]
+            stem = AIAPI.visible_only(item["name"])
             if ext and stem.lower().endswith("." + ext.lower()):
                 stem = stem[:-(len(ext) + 1)]
             stem = re.sub(r'[/\\:*?"<>|\0\n\r\t]', " ", stem).strip(" .")[:120]
@@ -10741,10 +10741,18 @@ class AIAPI:
                 + (f"User's wishes: {hint}" if hint else "") + "\n"
                 'Reply only with JSON like {"moves": [{"index": 0, "folder": "Photos/2024"}]}.')
 
+    # Riadiace znaky, smer textu (U+202E: „faktúra‮cod.exe“ by vyzerala ako .doc), medzera nulovej šírky, BOM,
+    # oddeľovače riadkov. Spojovače U+200C/U+200D ostanú (perzské a arabské písmo, emoji z viacerých častí).
+    INVISIBLE = re.compile("[\x00-\x1f\x7f-\x9f\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
+
+    @staticmethod
+    def visible_only(text: str) -> str:
+        return AIAPI.INVISIBLE.sub("", text)
+
     @staticmethod
     def tidy_folder(raw: str) -> str | None:
         """Bezpečný cieľový podpriečinok: najviac 2 úrovne, žiadne „..“, „.“ na začiatku, zakázané znaky ani absolútna cesta."""
-        parts = [re.sub(r'[:*?"<>|\0\n\r\t]', " ", p).strip() for p in raw.replace("\\", "/").split("/")]
+        parts = [re.sub(r'[:*?"<>|\0\n\r\t]', " ", p).strip() for p in AIAPI.visible_only(raw).replace("\\", "/").split("/")]
         parts = [p for p in parts if p]
         if not parts or len(parts) > 2 or any(p.startswith(".") or len(p) > 60 for p in parts):
             return None

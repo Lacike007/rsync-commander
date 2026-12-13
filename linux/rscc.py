@@ -1024,7 +1024,7 @@ def enable_windows_ansi() -> None:
 
 # Riadiace znaky a znaky, ktoré menia smer textu (U+202A–202E, U+2066–2069, U+200E/F): „faktúra\u202Efdp.exe“
 # by sa inak ukázala ako „faktúraexe.pdf“.
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]")
+_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]")   # bez U+200C/D (perzština, emoji)
 
 
 def is_terminal(stream) -> bool:
@@ -1309,7 +1309,7 @@ def cmd_ls(args: list[str]) -> int:
         done = subprocess.run(command, capture_output=True, text=True, env=engine_env(),
                               stdin=None if is_terminal(sys.stdin) else subprocess.DEVNULL)
         try:
-            data = json.loads(done.stdout.strip().splitlines()[-1]) if done.stdout.strip() else {}
+            data = json.loads(done.stdout.strip().split("\n")[-1]) if done.stdout.strip() else {}
         except ValueError:
             data = {}
         if options.get("--json"):
@@ -1348,7 +1348,7 @@ def cmd_compare(args: list[str]) -> int:
     done = subprocess.run(command, capture_output=True, text=True, env=engine_env(),
                           stdin=None if is_terminal(sys.stdin) else subprocess.DEVNULL)
     try:
-        data = json.loads(done.stdout.strip().splitlines()[-1]) if done.stdout.strip() else {}
+        data = json.loads(done.stdout.strip().split("\n")[-1]) if done.stdout.strip() else {}
     except ValueError:
         data = {}
     if options.get("--json"):
@@ -1410,17 +1410,37 @@ def cmd_sum(args: list[str]) -> int:
             status = EXIT_USAGE
             continue
         try:
-            print(f"{file_digest(path, algorithm)}  {safe(argument)}")
+            digest = file_digest(path, algorithm)
+            shown = argument.replace("\\", "/") if os.name == "nt" else argument   # Windows rozumie aj „/“
+            if safe(shown) == shown and "\\" not in shown:
+                print(f"{digest}  {shown}")
+            else:
+                # Ako sha256sum: riadok s „\“ na začiatku má v názve únikové sekvencie (\\, \xNN, \uXXXX),
+                # takže --check vie názov s neviditeľnými znakmi presne obnoviť.
+                print(f"\\{digest}  {safe(shown.replace(chr(92), chr(92) * 2))}")
         except OSError as error:
             fail(T("Nedá sa prečítať %s: %s") % (argument, error.strerror or error))
             status = EXIT_FAILED
     return status
 
 
+def unescape_name(text: str) -> str:
+    """Opak únikových sekvencií z `sum`: \\\\ → \\, \\n → nový riadok, \\xNN a \\uXXXX → znak."""
+    def one(match: re.Match) -> str:
+        body = match.group(1)
+        if body == "\\":
+            return "\\"
+        if body == "n":
+            return "\n"
+        return chr(int(body[1:], 16))
+    return re.sub(r"\\(\\|n|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})", one, text)
+
+
 def check_sums(listing: str, forced: str | None, out: Out) -> int:
     """Súbor so súčtami vo formáte sha256sum („súčet  názov“, „súčet *názov“) alebo BSD („SHA256 (názov) = súčet“)."""
     try:
-        lines = Path(listing).read_text(encoding="utf-8", errors="replace").splitlines()
+        # Len \n: splitlines() by delil aj na U+2028/U+0085 v názve súboru.
+        lines = Path(listing).read_text(encoding="utf-8", errors="replace").split("\n")
     except OSError as error:
         fail(T("Nedá sa prečítať %s: %s") % (listing, error.strerror or error))
         return EXIT_FAILED
@@ -1428,13 +1448,16 @@ def check_sums(listing: str, forced: str | None, out: Out) -> int:
     by_length = {32: "md5", 40: "sha1", 64: "sha256", 128: "sha512", 8: "crc32"}
     checked = matched = 0
     for line in lines:
-        line = line.strip()
+        line = line.rstrip("\r").lstrip()   # medzera na konci patrí k názvu súboru
         bsd = re.match(r"^(MD5|SHA1|SHA256|SHA512|CRC32) \((.+)\) = ([0-9a-fA-F]+)$", line)
-        gnu = re.match(r"^([0-9a-fA-F]{8,128}) [ *](.+)$", line)
+        escaped = line.startswith("\\")
+        gnu = re.match(r"^\\?([0-9a-fA-F]{8,128}) [ *](.+)$", line)
         if bsd:
             algorithm, name, expected = bsd.group(1).lower(), bsd.group(2), bsd.group(3).lower()
         elif gnu:
             expected, name = gnu.group(1).lower(), gnu.group(2)
+            if escaped:
+                name = unescape_name(name)
             algorithm = forced or by_length.get(len(expected))
         else:
             continue

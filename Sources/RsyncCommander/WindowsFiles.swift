@@ -8,6 +8,13 @@ import WinSDK
 /// sa nedá prečítať jediná položka – a v domovskom priečinku také sú vždy (staré odkazy „Application
 /// Data“, „My Documents“…, do ktorých bežný účet nesmie). Tu sa položka bez prístupu len vypíše bez údajov.
 enum WindowsFiles {
+    /// Zmaže prázdny priečinok (s obsahom zlyhá). rmdir() z C berie cestu v kódovej stránke ANSI, takže
+    /// priečinky s diakritikou, emoji či písmom CJK by po presune v zdroji ostali.
+    static func removeEmptyDirectory(_ path: String) -> Bool {
+        Platform.slashed(path).replacingOccurrences(of: "/", with: "\\")
+            .withCString(encodedAs: UTF16.self) { RemoveDirectoryW($0) }
+    }
+
     static func list(_ folder: String, hidden: Bool) throws -> [FileEntry] {
         let names = try FileManager.default.contentsOfDirectory(atPath: folder)
         var base = Platform.slashed(folder)

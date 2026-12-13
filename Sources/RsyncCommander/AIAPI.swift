@@ -691,12 +691,14 @@ enum AIAPI {
         """
     }
 
-    /// Bez riadiacich a neviditeľných formátovacích znakov (Cc, Cf – napr. U+202E otočí smer textu a „faktúra‮cod.exe“
-    /// by vyzerala ako .doc) a bez oddeľovačov riadkov.
+    /// Bez riadiacich znakov, znakov smeru textu (napr. U+202E otočí smer a „faktúra‮cod.exe“ by vyzerala ako .doc),
+    /// medzery nulovej šírky, BOM a oddeľovačov riadkov. Spojovače U+200C/U+200D ostanú – potrebuje ich perzské
+    /// a arabské písmo, indické písma aj emoji zložené z viacerých častí.
     static func visibleOnly(_ text: String) -> String {
-        String(String.UnicodeScalarView(text.unicodeScalars.filter {
-            !($0.properties.generalCategory == .control || $0.properties.generalCategory == .format
-              || $0.value == 0x2028 || $0.value == 0x2029)
+        String(String.UnicodeScalarView(text.unicodeScalars.filter { scalar in
+            let v = scalar.value
+            return !(scalar.properties.generalCategory == .control || v == 0x200B || v == 0x200E || v == 0x200F
+                     || (0x2028...0x202E).contains(v) || (0x2060...0x2069).contains(v) || v == 0xFEFF)
         }))
     }
 

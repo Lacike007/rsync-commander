@@ -136,15 +136,15 @@ enum Checksum {
         let name: String
     }
 
-    private static let bsdLine = try! NSRegularExpression(pattern: #"^(?:SHA-?256|SHA-?1|MD5|SHA-?512)\s*\((.+)\)\s*=\s*([0-9A-Fa-f]+)$"#)
-    private static let gnuLine = try! NSRegularExpression(pattern: #"^\\?([0-9A-Fa-f]{8,128})\s+\*?(.+)$"#)
-    private static let sfvLine = try! NSRegularExpression(pattern: #"^(.+?)\s+([0-9A-Fa-f]{8})$"#)
+    private static let bsdLine = try! NSRegularExpression(pattern: #"^(?:SHA-?256|SHA-?1|MD5|SHA-?512)\s*\((.+)\)\s*=\s*([0-9A-Fa-f]+)$"#, options: .dotMatchesLineSeparators)
+    private static let gnuLine = try! NSRegularExpression(pattern: #"^\\?([0-9A-Fa-f]{8,128})\s+\*?(.+)$"#, options: .dotMatchesLineSeparators)
+    private static let sfvLine = try! NSRegularExpression(pattern: #"^(.+?)\s+([0-9A-Fa-f]{8})$"#, options: .dotMatchesLineSeparators)
 
     /// Riadky súboru so súčtami. Holý súčet bez názvu (napr. v „x.iso.sha256“) patrí súboru `defaultName`.
     static func parseList(_ text: String, defaultName: String?) -> [Listed] {
         var result: [Listed] = []
-        for raw in text.split(whereSeparator: \.isNewline) {
-            let line = raw.trimmingCharacters(in: .whitespaces)
+        for raw in text.split(whereSeparator: { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }) {   // nie U+2028 v názve
+            let line = String(raw.drop(while: { $0 == " " || $0 == "\t" }))   // medzera na konci patrí k názvu
             if line.isEmpty || line.hasPrefix("#") || line.hasPrefix(";") { continue }
             let range = NSRange(line.startIndex..., in: line)
             func group(_ match: NSTextCheckingResult, _ index: Int) -> String {

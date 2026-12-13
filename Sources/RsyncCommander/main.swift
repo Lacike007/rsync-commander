@@ -932,6 +932,9 @@ if let flag = CommandLine.arguments.firstIndex(of: "--ai-api-selftest"), flag + 
     expect(tidy == [0: "Fotky"], "AI roztriedenie: neplatné návrhy sa zahodia \(tidy)")
     expect(AIAPI.tidyFolder("Faktúry\u{202E}fdp") == "Faktúryfdp" && AIAPI.renameResults(#"{"names":[{"index":0,"name":"invoice\u202Ecod"}]}"#, names: ["a.exe"]) == [0: "invoicecod.exe"],
            "AI názvy: bez znakov, ktoré otočia smer textu")
+    let scripts = ["می\u{200C}خواهم", "👨\u{200D}👩\u{200D}👧", "日本語/写真", "한국어", "中文文件", "مرحبا", "שלום"]
+    expect(scripts.allSatisfy { AIAPI.tidyFolder($0) == $0 },
+           "AI názvy: perzština so spojovačom, emoji, japončina, kórejčina, čínština, arabčina, hebrejčina ostanú")
     AIAPI.customBase = base + "/redir"
     wait { finish in
         AIAPI.listModels(provider: .custom) { result in

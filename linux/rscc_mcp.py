@@ -391,6 +391,9 @@ class Server:
                     if not whole and name in ("bin", "applications"):
                         raise ToolError(f"'{name}' would become {HOME_PARTS[name]} on the server, which is off limits")
                 protect += ["/" + _ci("bin"), "/" + _ci("Applications")]
+            if core.is_remote(destination):
+                # Zdroj „home“ skopírovaný napr. do /var by vytvoril /var/home/<meno>/bin – v akejkoľvek hĺbke nie.
+                protect += [f"{_ci(top)}/*/{_ci(name)}" for top in ("home", "Users") for name in ("bin", "Applications")]
             protect = list(dict.fromkeys(protect))
             excludes = protect + [e for e in excludes if e not in protect]
         if any("\n" in e or "\r" in e for e in excludes):

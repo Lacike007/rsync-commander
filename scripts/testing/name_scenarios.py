@@ -413,7 +413,7 @@ def run_name_case(label: str, name: str, kind: str, may_fail_clean=False, conten
         if kind == "file":
             r = Run(["sum", item], cwd, env)
             out_clean(c, r, name, "sum")
-            c.check(r.rc == 0 and r.text.strip().startswith(sha(data)), "sum: wrong hash", r, expected=sha(data))
+            c.check(r.rc == 0 and r.text.strip().lstrip("\\").startswith(sha(data)), "sum: wrong hash", r, expected=sha(data))
             if not CTL_NAME.search(name) and "\u202e" not in name:
                 # round trip: sum prints names relative to the argument; --check accepts only names below the sums file
                 r1 = Run(["sum", "S/" + name], sb, env)
@@ -484,7 +484,8 @@ def names_unicode():
     nfc, nfd = "é", unicodedata.normalize("NFD", "é")
     n = ["čľťžýáíéúôňďŕĺä", "ČĽŤŽÝÁÍÉÚÔŇĎŔĹÄ", "ľščťžýáíé.txt", "zażółć gęślą jaźń", "çàéèêëîïôùûüÿœæ", "ñ¿¡áéíóú ü", "😀", "👨‍👩‍👧‍👦", "🏳️‍🌈",
          "👍🏽 ok", "abc‮fdp.txt", "a‍b", "a​b", "﻿bom", "́x", "ＦＵＬＬ　ｗｉｄｔｈ.txt", "日本語.txt",
-         "한국어", "مرحبا", "שלום", "Å-ångström", "Å-angstrom-sign", "Å-a-ring", "nfc-" + nfc, "nfd-" + nfd,
+         "한국어", "한글 파일.txt", "中文文件.txt", "简体中文", "繁體中文", "カタカナ.txt", "مرحبا", "ملف عربي.txt",
+         "می\u200cخواهم", "👨\u200d👩\u200d👧", "שלום", "Å-ångström", "Å-angstrom-sign", "Å-a-ring", "nfc-" + nfc, "nfd-" + nfd,
          "CON", "con.txt", "nul.txt", "aux", "PRN", "COM1", "LPT1.txt", "a.", "a ", "trail.dot.", "trail space ", "NUL", "a.b ."]
     if not NT:
         n += ["bad-utf8-\udcff-byte"]

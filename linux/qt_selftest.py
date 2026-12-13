@@ -1980,6 +1980,10 @@ check(rc.AIAPI.exclude_patterns({"patterns": ["node_modules/", "*.tmp", "+ keep"
 check(rc.AIAPI.tidy_folder("Faktúry/2024") == "Faktúry/2024" and rc.AIAPI.tidy_folder("../x") is None
       and rc.AIAPI.tidy_folder("/etc") == "etc" and rc.AIAPI.tidy_folder("a/b/c") is None and rc.AIAPI.tidy_folder(".skryté") is None
       and rc.AIAPI.tidy_folder("a\\b") == "a/b" and rc.AIAPI.tidy_folder("") is None, "AI roztriedenie: bezpečné názvy priečinkov")
+_scripts = ["می\u200cخواهم", "👨\u200d👩\u200d👧", "日本語/写真", "한국어", "中文文件", "مرحبا", "שלום"]
+check(all(rc.AIAPI.tidy_folder(n) == n for n in _scripts) and rc.AIAPI.tidy_folder("Faktúry\u202efdp") == "Faktúryfdp"
+      and rc.AIAPI.rename_results('{"names":[{"index":0,"name":"invoice\u202ecod"}]}', ["a.exe"]) == {0: "invoicecod.exe"},
+      "AI názvy: smer textu preč, perzština, emoji, japončina, kórejčina, čínština, arabčina ostanú")
 tidy = rc.AIAPI.tidy_results({"moves": [{"index": 0, "folder": "Fotky"}, {"index": 1, "folder": "../preč"},
                                         {"index": 2, "folder": "faktura.pdf"}, {"index": 9, "folder": "X"}]},
                              ["a.jpg", "b.txt", "faktura.pdf"])

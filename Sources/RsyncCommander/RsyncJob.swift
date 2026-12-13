@@ -70,7 +70,7 @@ final class RsyncJob {
         pattern: #"^\s*([\d.,]+\w*)\s+(\d{1,3})%\s+(\S+/s)\s+(\d+:\d{2}:\d{2})"#)
     private static let toCheckRegex = try! NSRegularExpression(pattern: #"to-ch(?:ec)?k=(\d+)/(\d+)"#)
     private static let itemizeRegex = try! NSRegularExpression(
-        pattern: #"^(?:[<>ch][fdLDS][^ ]{7,14}|\*deleting) +(.+)$"#)
+        pattern: #"^(?:[<>ch][fdLDS][^ ]{7,14}|\*deleting) +(.+)$"#, options: .dotMatchesLineSeparators)   // U+2028/U+0085 v názve
 
     init(options: JobOptions, tool: RsyncTool) {
         self.options = options
@@ -517,7 +517,11 @@ final class RsyncJob {
             }
         }
         guard left == 0, removeSelf else { return false }
+        #if os(Windows)
+        return WindowsFiles.removeEmptyDirectory(path)
+        #else
         return rmdir(path) == 0
+        #endif
     }
 
     /// Po presune zmaže prázdne priečinky, ktoré po --remove-source-files ostali v zdroji (aj na serveri).

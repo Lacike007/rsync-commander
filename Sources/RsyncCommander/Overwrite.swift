@@ -28,7 +28,8 @@ enum OverwriteCheck {
         case overwrite, skipExisting, onlyOlder, cancel
     }
 
-    private static let lineRegex = try! NSRegularExpression(pattern: #"^([<>ch.])([fdLDS])(\S{7,14}) (.+)$"#)
+    private static let lineRegex = try! NSRegularExpression(pattern: #"^([<>ch.])([fdLDS])(\S{7,14}) (.+)$"#,
+        options: .dotMatchesLineSeparators)   // „.“ inak nezachytí U+2028/U+0085 v názve súboru
 
     /// Má zmysel len pri bežnom kopírovaní a presune; zrkadlenie má vlastné varovanie.
     static func applies(to options: JobOptions) -> Bool {
