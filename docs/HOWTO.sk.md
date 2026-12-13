@@ -495,9 +495,12 @@ beží (stačí ikona v menu lište alebo v oznamovacej oblasti; netreba cron, l
 
 1. Nastavte panely ako pri bežnom prenose (označte položky, alebo nič pre celý priečinok) a dajte
    **Úlohy → Naplánovať prenos…**. Naplánovať sa dá aj uložená úloha: **Úlohy → Spravovať úlohy… → Naplánovať…**.
-2. **Kedy:** o N minút, jednorazovo v čase, každý deň, vo vybrané dni alebo každých N hodín. Okno ukáže,
-   kedy sa spustí prvýkrát.
-3. **Ako ukladať:**
+2. **Cieľ:** priečinok z druhého panela alebo ktorýkoľvek obľúbený priečinok či server. **Vyskúšať
+   spojenie** hneď overí, že server odpovedá a do priečinka sa dá zapisovať (disk je pripojený).
+3. **Kedy:** o N minút, jednorazovo v čase, každý deň, vo vybrané dni alebo každých N hodín. Okno ukáže,
+   kedy sa spustí prvýkrát. Jednorazový prenos po úspešnom behu zo zoznamu naplánovaných zmizne
+   (výsledok ostane v riadku prenosu); zlyhaný ostane s ✗ a dá sa spustiť znova.
+4. **Ako ukladať:**
    - **Jedna aktuálna kópia – zmenené súbory sa prepíšu** (predvolené). Nedokončený súbor sa pri ďalšom
      behu dokončí.
    - **Kópia + staré verzie bokom:** pred prepísaním alebo zmazaním sa stará verzia súboru presunie do
@@ -508,7 +511,7 @@ beží (stačí ikona v menu lište alebo v oznamovacej oblasti; netreba cron, l
      a na serveroch; na FAT/exFAT sa kopíruje všetko znova.
    - **Súbory v cieli:** prepísať len staršie, alebo neprepisovať existujúce; overiť kontrolnými súčtami
      (predvolene zapnuté).
-4. Naplánovaný prenos je navrchu okna **Prenosy** („⏰ Naplánované na 22:00“) s tlačidlami **Spustiť teraz**,
+5. Naplánovaný prenos je navrchu okna **Prenosy** („⏰ Naplánované na 22:00“) s tlačidlami **Spustiť teraz**,
    **Zmeniť čas** a **Zrušiť**; najbližší čas vidno pri ikone v menu lište (na Linuxe a vo Windowse v bublinke
    ikony v oznamovacej oblasti).
 
@@ -815,7 +818,10 @@ uložená úloha), appka sa opýta: **Do fronty** alebo **Spustiť hneď** popri
 - Zaškrtnutím **Nabudúce sa nepýtať** si appka odpoveď zapamätá. Zmeníte ju v **Nastaveniach →
   Keď už beží iný prenos** (Opýtať sa / Zaradiť do fronty / Spustiť hneď popri ňom).
 - V okne Prenosy cez *Ďalšie možnosti* (⋯) čakajúci prenos **spustíte hneď** alebo ho
-  **posuniete vo fronte dopredu / dozadu**.
+  **posuniete vo fronte dopredu / dozadu**. Čakajúce prenosy sú jemne jantárové.
+- **Vynechať z prenosu:** pri prenose viacerých súborov naraz (napr. 8 dielov seriálu) cez ⋯ vyradíte
+  jeden z nich – čakajúci prenos ho len odoberie, bežiaci sa preruší a hneď naviaže bez neho (už
+  prenesené súbory rsync preskočí, rozrobený dokončí). Hotové súbory majú v zozname ✓.
 - Synchronizácia po porovnaní priečinkov (doprava aj doľava) sa pýta len raz, obe časti idú rovnako.
   Naplánované prenosy sa nepýtajú nikdy (pri počítači nemusí nikto byť): idú do fronty, len ak je
   v Nastaveniach zvolené *Zaradiť do fronty*, inak hneď.

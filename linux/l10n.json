@@ -1418,7 +1418,9 @@
 "✓ Priečinok existuje a dá sa doň zapisovať.": "✓ Le dossier existe et est accessible en écriture.",
 "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Le dossier n’existe pas ou n’est pas accessible en écriture.",
 "Zvoľte ako cieľ priečinok na tomto Macu.": "Choisissez un dossier de ce Mac comme destination.",
-"Zvoľte ako cieľ priečinok na tomto počítači.": "Choisissez un dossier de cet ordinateur comme destination."
+"Zvoľte ako cieľ priečinok na tomto počítači.": "Choisissez un dossier de cet ordinateur comme destination.",
+"Vynechať z prenosu": "Retirer du transfert",
+"\n[vynechané z prenosu: %@]\n": "\n[retiré du transfert : %@]\n"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -2839,7 +2841,9 @@
 "✓ Priečinok existuje a dá sa doň zapisovať.": "✓ La carpeta existe y se puede escribir en ella.",
 "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ La carpeta no existe o no se puede escribir en ella.",
 "Zvoľte ako cieľ priečinok na tomto Macu.": "Elija como destino una carpeta de este Mac.",
-"Zvoľte ako cieľ priečinok na tomto počítači.": "Elija como destino una carpeta de este ordenador."
+"Zvoľte ako cieľ priečinok na tomto počítači.": "Elija como destino una carpeta de este ordenador.",
+"Vynechať z prenosu": "Quitar de la transferencia",
+"\n[vynechané z prenosu: %@]\n": "\n[quitado de la transferencia: %@]\n"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -4260,7 +4264,9 @@
 "✓ Priečinok existuje a dá sa doň zapisovať.": "✓ Složka existuje a lze do ní zapisovat.",
 "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Složka neexistuje nebo do ní nelze zapisovat.",
 "Zvoľte ako cieľ priečinok na tomto Macu.": "Zvolte jako cíl složku na tomto Macu.",
-"Zvoľte ako cieľ priečinok na tomto počítači.": "Zvolte jako cíl složku na tomto počítači."
+"Zvoľte ako cieľ priečinok na tomto počítači.": "Zvolte jako cíl složku na tomto počítači.",
+"Vynechať z prenosu": "Vynechat z přenosu",
+"\n[vynechané z prenosu: %@]\n": "\n[vynecháno z přenosu: %@]\n"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -5681,6 +5687,8 @@
 "✓ Priečinok existuje a dá sa doň zapisovať.": "✓ Folder istnieje i można do niego zapisywać.",
 "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Folder nie istnieje lub nie można do niego zapisywać.",
 "Zvoľte ako cieľ priečinok na tomto Macu.": "Wybierz jako cel folder na tym Macu.",
-"Zvoľte ako cieľ priečinok na tomto počítači.": "Wybierz jako cel folder na tym komputerze."
+"Zvoľte ako cieľ priečinok na tomto počítači.": "Wybierz jako cel folder na tym komputerze.",
+"Vynechať z prenosu": "Pomiń w transferze",
+"\n[vynechané z prenosu: %@]\n": "\n[pominięte w transferze: %@]\n"
 }
 }

@@ -1397,5 +1397,7 @@
  "✓ Priečinok existuje a dá sa doň zapisovať.": "✓ Složka existuje a lze do ní zapisovat.",
  "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Složka neexistuje nebo do ní nelze zapisovat.",
  "Zvoľte ako cieľ priečinok na tomto Macu.": "Zvolte jako cíl složku na tomto Macu.",
- "Zvoľte ako cieľ priečinok na tomto počítači.": "Zvolte jako cíl složku na tomto počítači."
+ "Zvoľte ako cieľ priečinok na tomto počítači.": "Zvolte jako cíl složku na tomto počítači.",
+ "Vynechať z prenosu": "Vynechat z přenosu",
+ "\n[vynechané z prenosu: %@]\n": "\n[vynecháno z přenosu: %@]\n"
 }

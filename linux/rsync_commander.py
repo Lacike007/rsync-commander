@@ -52,7 +52,7 @@ from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QDate, QDateTim
                             QModelIndex, QObject, QProcess, QProcessEnvironment, QSettings, QSize, QSocketNotifier, QStandardPaths, QStorageInfo,
                             Qt, QTimer,
                             QUrl, Signal)
-from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFontDatabase, QIcon, QImageReader, QKeySequence, QPainter, QPalette, QTextCursor,
+from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFontDatabase, QFontMetrics, QIcon, QImageReader, QKeySequence, QPainter, QPalette, QTextCursor,
                            QPixmap, QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QCheckBox, QColorDialog, QComboBox, QDialog,
                                QDialogButtonBox, QGridLayout,
@@ -1296,6 +1296,7 @@ EN = {
     "✓ Priečinok existuje a dá sa doň zapisovať.": "✓ The folder exists and is writable.",
     "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ The folder does not exist or is not writable.",
     "Zvoľte ako cieľ priečinok na tomto počítači.": "Choose a folder on this computer as the destination.",
+    "Vynechať z prenosu": "Leave Out of the Transfer",
 }
 
 
@@ -3131,10 +3132,66 @@ def saved_passwords_allowed() -> bool:
     return personal_passwords_allowed() and machine_passwords_allowed()
 
 
+def write_machine_policy(value: str) -> int:
+    """Zápis policy.conf s právami správcu (spúšťa ho povýšený Rsync Commander na Windowse: --set-machine-passwords).
+    Do ProgramData môžu bežne zapisovať všetci: priečinok dostane práva len pre správcov a SYSTEM (čítať môžu všetci).
+    SID namiesto mien skupín – fungujú v každom jazyku Windowsu. Zapisuje sa len pevný text."""
+    if value not in ("on", "off"):
+        return 2
+    try:
+        import ctypes
+        if not ctypes.windll.shell32.IsUserAnAdmin():
+            return 5   # bez práv správcu sa nič nemení
+    except (AttributeError, OSError):
+        return 5
+    path = policy_path()
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["icacls", str(path.parent), "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F",
+                        "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX"], capture_output=True, check=True, **NO_WINDOW)
+        path.write_text(f"# Rsync Commander\nsaved-passwords = {value}\n", encoding="ascii")
+    except (OSError, subprocess.SubprocessError):
+        return 1
+    return 0
+
+
+def run_elevated_self(arguments: str) -> int | None:
+    """Spustí tento Rsync Commander s právami správcu (okno UAC ukáže Rsync Commander, nie PowerShell) a počká
+    na koniec. Vráti návratový kód, None = používateľ v UAC odmietol."""
+    import ctypes
+    from ctypes import wintypes
+
+    class ShellExecuteInfo(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.DWORD), ("fMask", ctypes.c_ulong), ("hwnd", wintypes.HWND),
+                    ("lpVerb", wintypes.LPCWSTR), ("lpFile", wintypes.LPCWSTR), ("lpParameters", wintypes.LPCWSTR),
+                    ("lpDirectory", wintypes.LPCWSTR), ("nShow", ctypes.c_int), ("hInstApp", wintypes.HINSTANCE),
+                    ("lpIDList", ctypes.c_void_p), ("lpClass", wintypes.LPCWSTR), ("hkeyClass", wintypes.HKEY),
+                    ("dwHotKey", wintypes.DWORD), ("hIconOrMonitor", wintypes.HANDLE), ("hProcess", wintypes.HANDLE)]
+    info = ShellExecuteInfo()
+    info.cbSize = ctypes.sizeof(info)
+    info.fMask = 0x00000040 | 0x00000400   # SEE_MASK_NOCLOSEPROCESS | SEE_MASK_FLAG_NO_UI
+    info.lpVerb = "runas"
+    info.lpFile = sys.executable
+    info.lpParameters = arguments
+    info.nShow = 0
+    if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(info)):
+        return None if ctypes.GetLastError() == 1223 else 1   # ERROR_CANCELLED
+    ctypes.windll.kernel32.WaitForSingleObject(info.hProcess, 300_000)
+    code = wintypes.DWORD()
+    ctypes.windll.kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
+    ctypes.windll.kernel32.CloseHandle(info.hProcess)
+    return code.value
+
+
 def set_machine_passwords(allowed: bool) -> str | None:
     """Zmení zákaz pre celý počítač s právami správcu (Linux pkexec, Windows UAC). Zapisuje sa len pevný text.
     Vráti None pri úspechu, inak text chyby ("" = používateľ zrušil)."""
     value = "on" if allowed else "off"
+    if ON_WINDOWS and getattr(sys, "frozen", False):
+        code = run_elevated_self(f"--set-machine-passwords {value}")
+        if code is None:
+            return ""   # UAC zrušené
+        return None if machine_passwords_allowed() == allowed else f"exit {code}"
     if ON_WINDOWS:
         folder = str(policy_path().parent).replace("'", "''")   # PowerShell: apostrof v reťazci sa zdvojí
         # Do ProgramData môžu bežne zapisovať všetci: priečinok dostane práva len pre správcov a SYSTEM (čítať môžu
@@ -3914,6 +3971,12 @@ class FileModel(QAbstractTableModel):
             return QColor("#" + self.theme["secondary"])
         elif role == Qt.ItemDataRole.FontRole and self.theme_fonts:
             return self.theme_fonts[1 if column == 0 and entry.is_dir else 0]
+        elif role == Qt.ItemDataRole.SizeHintRole and column in (1, 2):
+            # Veľkosť a dátum celé: štýl Windows 11 má okolo textu viac miesta, než ráta „podľa obsahu“
+            # (dátum sa inak orezal na „13. 12. 2026 1…“).
+            text = self.data(index, Qt.ItemDataRole.DisplayRole) or ""
+            font = self.theme_fonts[0] if self.theme_fonts else QApplication.font()
+            return QSize(QFontMetrics(font).horizontalAdvance(text) + 24, QFontMetrics(font).height() + 8)
         return None
 
     def sort(self, column, order=Qt.SortOrder.AscendingOrder) -> None:
@@ -6480,6 +6543,19 @@ class Transfers(QWidget):
                 job.state = "running"
         self.changed.emit()
 
+    def skip_source(self, job: Job, source: str) -> None:
+        """Vyradí jeden zo zdrojov prenosu viacerých položiek: čakajúci ho len odoberie, bežiaci jadro preruší
+        a naviaže bez neho (prenesené súbory rsync preskočí, rozrobený dokončí)."""
+        if job.state not in ("queued", "running", "paused") or len(job.sources) < 2 or source not in job.sources \
+                or "\n" in source:
+            return
+        job.sources = [s for s in job.sources if s != source]
+        if job.process is not None:
+            job.process.write(f"skip {source}\n".encode())
+            if job.state == "paused":
+                job.state = "running"
+        self.changed.emit()
+
     # Výpis rsyncu ako v termináli (ako LogPane na macOS): \r prepíše rozpísaný riadok, \n začne nový.
     _output_open = False
     _output_return = False
@@ -6951,6 +7027,13 @@ def fill_job_menu(menu: QMenu, transfers: "Transfers", job: "Job") -> None:
             custom.setCheckable(True)
             custom.setChecked(True)
             custom.setEnabled(False)
+        # Prenos viacerých položiek: jedna sa dá vyradiť (čakajúci, aj počas prenosu pred overením).
+        if len(job.sources) > 1 and "--via-ssh" not in job.flags and job.phase in ("", "transfer"):
+            skip = menu.addMenu(T("Vynechať z prenosu"))
+            for source in job.sources:
+                entry = skip.addAction(os.path.basename(source.rstrip("/\\")) or source,
+                                       lambda path=source: transfers.skip_source(job, path))
+                entry.setToolTip(plain(source))
         menu.addSeparator()
     log = menu.addAction(T("Otvoriť log"), lambda: open_external(job.log))
     log.setEnabled(bool(job.log) and os.path.exists(job.log))
@@ -7803,6 +7886,8 @@ class ScheduleDialog(QDialog):
             self.style.addItem(T(title), key)
         self.style_note = QLabel()
         self.style_note.setWordWrap(True)
+        # Zalomený text hore v riadku (centrovaný nechával nad sebou medzeru).
+        self.style_note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.style_note.setStyleSheet("color: palette(placeholder-text)")
         self.keep = QSpinBox()
         self.keep.setRange(1, 1000)
@@ -7849,6 +7934,7 @@ class ScheduleDialog(QDialog):
         self.test_status = QLabel()
         self.test_status.setTextFormat(Qt.TextFormat.PlainText)
         self.test_status.setWordWrap(True)
+        self.test_status.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
         self.test_status.setStyleSheet("color: palette(placeholder-text)")
         target_row = QHBoxLayout()
         target_row.addWidget(self.target, 1)
@@ -7972,12 +8058,20 @@ class ScheduleDialog(QDialog):
         else:
             self.preview.setText(T("Vyberte aspoň jeden deň.") if key == "weekdays" else T("Tento čas už prešiel."))
         self.ok.setEnabled(first is not None)
+        self.form.setRowVisible(self.test_status, bool(self.test_status.text()))
+        # Okno na obsah: po prepnutí na kratšiu voľbu by voľné miesto ostalo ako medzery medzi riadkami.
+        QTimer.singleShot(0, self.adjustSize)
 
     def chosen_target(self) -> str:
         return self.target.currentData() or self.targets[0]
 
+    def _show_test(self) -> None:
+        self.form.setRowVisible(self.test_status, bool(self.test_status.text()))
+        QTimer.singleShot(0, self.adjustSize)
+
     def _target_chosen(self, _index: int = 0) -> None:
         self.test_status.setText("")
+        self._show_test()
         # Názov sa prispôsobí cieľu, kým ho používateľ sám neprepísal.
         if self.name.text() == self.suggested_name and " → " in self.suggested_name:
             self.suggested_name = self.suggested_name.split(" → ")[0] + " → " + Favorites.title({"path": self.chosen_target()})
@@ -7995,6 +8089,7 @@ class ScheduleDialog(QDialog):
             folder = shlex.quote(inner if inner.startswith("/") else "./" + inner) if inner else "."
             self.test_button.setEnabled(False)
             self.test_status.setText(T("Pripájam sa k %s…") % host)
+            self._show_test()
 
             def work() -> None:
                 code, output = ssh(host, f"test -d {folder} && test -w {folder} && echo rsc-ok", want_output=True, timeout=30)
@@ -8007,20 +8102,24 @@ class ScheduleDialog(QDialog):
         if os.path.isdir(path) and os.access(path, os.W_OK):
             self.test_status.setStyleSheet("color: #2e9d4a")
             self.test_status.setText(T("✓ Priečinok existuje a dá sa doň zapisovať."))
+            self._show_test()
         else:
             self.test_status.setStyleSheet("color: #c0392b")
             self.test_status.setText(T("✗ Priečinok neexistuje alebo sa doň nedá zapisovať."))
+            self._show_test()
 
     def _tested(self, code: int, output: str) -> None:
         self.test_button.setEnabled(True)
         if code == 0 and "rsc-ok" in output:
             self.test_status.setStyleSheet("color: #2e9d4a")
             self.test_status.setText(T("✓ Spojenie funguje, do priečinka sa dá zapisovať."))
+            self._show_test()
             return
         self.test_status.setStyleSheet("color: #c0392b")
         detail = (output.strip().splitlines() or [""])[-1]
         self.test_status.setText(T("✗ Server odpovedá, ale priečinok neexistuje alebo sa doň nedá zapisovať.") if code == 1 and not detail
                                  else "✗ " + (detail or T("Pripojenie zlyhalo (kód %d).") % code))
+        self._show_test()
 
     def finish(self) -> None:
         schedule = self.schedule()
@@ -9712,10 +9811,12 @@ class CollapsibleNote(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(1)
         self.label = QLabel(self.short)
+        self.label.setTextFormat(Qt.TextFormat.PlainText)
         self.label.setWordWrap(True)
         self.label.setStyleSheet("color: palette(placeholder-text)")
         layout.addWidget(self.label)
         self.toggle = QLabel()
+        self.toggle.setTextFormat(Qt.TextFormat.RichText)   # inak by sa ukázal doslovný text <a href…>
         self.toggle.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
         self.toggle.linkActivated.connect(lambda _link: self.flip())
         self.toggle.setVisible(self.short != self.full)
@@ -11912,15 +12013,18 @@ class DuplicatesDialog(QDialog):
         close.clicked.connect(self.reject)
         for button in (self.mark_button, self.show_button, self.panel_button, self.trash_button, close):
             button.setAutoDefault(False)
+        # Stav na vlastnom riadku – vedľa piatich tlačidiel by sa nezmestil (ako na macOS).
         bottom = QHBoxLayout()
-        bottom.addWidget(self.status, 1)
-        for button in (self.mark_button, self.show_button, self.panel_button, self.trash_button, close):
+        for button in (self.mark_button, self.show_button, self.panel_button, self.trash_button):
             bottom.addWidget(button)
+        bottom.addStretch(1)
+        bottom.addWidget(close)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 18, 18, 18)
         layout.addWidget(title)
         layout.addWidget(place)
         layout.addWidget(self.table, 1)
+        layout.addWidget(self.status)
         layout.addLayout(bottom)
         self.found.connect(self._found)
         self.progressed.connect(lambda run, text: run == self.run and self.status.setText(text))
@@ -11969,6 +12073,9 @@ class DuplicatesDialog(QDialog):
                 self.table.setItem(row, 0, item)
                 date = QTableWidgetItem(QDateTime.fromSecsSinceEpoch(int(mtime)).toString("yyyy-MM-dd HH:mm"))
                 date.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+                # Celý dátum aj v štýle Windows 11 (ten okolo textu pridáva viac miesta, než ráta „podľa obsahu“).
+                metrics = self.table.fontMetrics()
+                date.setSizeHint(QSize(metrics.horizontalAdvance(date.text()) + 24, metrics.height() + 8))
                 self.table.setItem(row, 1, date)
                 self.rows.append((g, f))
         self.table.blockSignals(False)
@@ -16218,6 +16325,10 @@ def main() -> int:
         print(f"update {version}: {setup}")
         SelfUpdate.launch(setup)
         return 0
+    if "--set-machine-passwords" in sys.argv and ON_WINDOWS:
+        # Povýšený beh z Nastavení (UAC): len zapíše zákaz/povolenie hesiel pre celý počítač a skončí.
+        position = sys.argv.index("--set-machine-passwords")
+        return write_machine_policy(sys.argv[position + 1] if position + 1 < len(sys.argv) else "")
     if "--askpass" in sys.argv:
         # ssh sa cez toto okno pýta na heslo (pozri askpass_script).
         position = sys.argv.index("--askpass")

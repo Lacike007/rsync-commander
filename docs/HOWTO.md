@@ -508,9 +508,12 @@ as long as it is running (the menu bar or tray icon is enough; no cron, launchd 
 
 1. Set the panes as for a normal transfer (select items, or nothing for the whole folder), then
    **Jobs → Schedule Transfer…**. A saved job can be scheduled too: **Jobs → Manage Jobs… → Schedule…**.
-2. **When:** in N minutes, once at a time, every day, on chosen weekdays, or every N hours. The window shows
-   when it runs first.
-3. **How to store it:**
+2. **Destination:** the folder in the other pane or any favorite folder or server. **Test Connection** checks
+   right away that the server answers and the folder is writable (the disk is connected).
+3. **When:** in N minutes, once at a time, every day, on chosen weekdays, or every N hours. The window shows
+   when it runs first. A one-off transfer leaves the scheduled list after it succeeds (the result stays in
+   its transfer row); a failed one stays with ✗ and can be run again.
+4. **How to store it:**
    - **One current copy – changed files are overwritten** (default). A file that did not finish is
      completed on the next run.
    - **Copy + old versions aside:** before a file is overwritten or deleted, its old version is moved to
@@ -521,7 +524,7 @@ as long as it is running (the menu bar or tray icon is enough; no cron, launchd 
      on FAT/exFAT every file is copied again.
    - **Files in the destination:** overwrite only older files, or do not overwrite existing ones; verify
      with checksums (on by default).
-4. The scheduled transfer appears at the top of the **Transfers** window (“⏰ Scheduled for 22:00”) with
+5. The scheduled transfer appears at the top of the **Transfers** window (“⏰ Scheduled for 22:00”) with
    **Run now**, **Change time** and **Cancel**; the next time is shown next to the menu bar icon (in the tray
    tooltip on Linux and Windows).
 
@@ -829,7 +832,11 @@ When nothing is running, a transfer starts right away. When another transfer is 
 - Tick **Don’t ask next time** and the app remembers the answer. Change it in **Settings → When
   another transfer is already running** (Ask / Add to the queue / Start now alongside it).
 - In the Transfers window, *More options* (⋯) lets you **start** a waiting transfer **right away** or
-  **move it up / down in the queue**.
+  **move it up / down in the queue**. Waiting transfers are subtly amber.
+- **Leave Out of the Transfer:** when several files go in one transfer (e.g. 8 episodes of a series), ⋯
+  removes one of them – a waiting transfer just drops it, a running one stops and continues right away
+  without it (files already transferred are skipped, the partly copied one is finished). Finished files
+  have a ✓ in the list.
 - Synchronizing after a folder comparison (both directions) asks only once; both parts go the same
   way. Scheduled transfers never ask (nobody may be at the computer): they queue only when Settings
   say *Add to the queue*, otherwise they start right away.

@@ -878,6 +878,27 @@ window.transfers.cancel_all()
 check(wait(lambda: idle(window), 30), "zrušenie všetkých prenosov")
 check(window.transfers.cancel_button.text() == rc.T("Zrušiť prenos"), "jeden alebo žiadny prenos: tlačidlo bez výberu")
 window.transfers.clear_finished()
+# Vynechať z prenosu: čakajúci prenos zdroj len odoberie, bežiaci sa preruší a naviaže bez neho.
+skip_dst = work / "vynechat"
+skip_dst.mkdir()
+parts = []
+for name in ("a.bin", "b.bin", "c.bin"):
+    (work / name).write_bytes(os.urandom(400_000))
+    parts.append(str(work / name))
+first = rc.Job("copy", str(skip_dst), list(parts), ["--bw", "0.2", "--no-verify"], "tri súbory")
+waiting = rc.Job("copy", str(skip_dst), list(parts), ["--no-verify"], "čakajúci")
+rc.Prefs.set("whenBusy", "queue")
+window.transfers.add(first)
+window.transfers.add(waiting)
+window.transfers.skip_source(waiting, parts[1])
+check(waiting.sources == [parts[0], parts[2]], "vynechať: čakajúcemu prenosu sa zdroj odoberie")
+window.transfers.cancel(waiting)
+wait(lambda: first.phase == "transfer", 15)
+window.transfers.skip_source(first, parts[2])
+check(wait(lambda: first.state == "succeeded", 60) and (skip_dst / "a.bin").exists() and (skip_dst / "b.bin").exists()
+      and not (skip_dst / "c.bin").exists(), f"vynechať: bežiaci prenos naviaže bez vyradeného súboru ({first.state} {first.text})")
+rc.Prefs.set("whenBusy", "now")
+window.transfers.clear_finished()
 
 # Server sa neozval: dôvod po ľudsky
 H = rc.connection_hint
@@ -1783,6 +1804,7 @@ check(rc.first_sentence("Prvá veta. Druhá veta.") == "Prvá veta." and rc.firs
       and rc.first_sentence("Spýtať sa AI… Vyberte otázku.") == "Spýtať sa AI…" and rc.first_sentence("Jedna veta.") == "Jedna veta.",
       "Nastavenia: prvá veta poznámky")
 folded = rc.CollapsibleNote("Prvá veta. Druhá veta.")
+check(folded.toggle.textFormat() == rc.Qt.TextFormat.RichText, "Nastavenia: „Viac…“ je odkaz, nie doslovný text <a href…>")
 folded.flip()
 check(folded.label.text() == "Prvá veta. Druhá veta." and not folded.toggle.isHidden(), "Nastavenia: rozbalenie poznámky")
 folded.flip()

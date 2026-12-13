@@ -708,6 +708,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             sub.addItem(speedItem)
             sub.addItem(.separator())
         }
+        // Prenos viacerých súborov: jeden z nich sa dá vyradiť (čakajúce, aj počas prenosu).
+        if job.canSkipSources {
+            let skipItem = NSMenuItem(title: L("Vynechať z prenosu"), action: nil, keyEquivalent: "")
+            let skipMenu = NSMenu()
+            for source in job.options.sources {
+                let entry = item((source as NSString).lastPathComponent, #selector(skipSource(_:)), job)
+                entry.toolTip = source
+                entry.identifier = NSUserInterfaceItemIdentifier(source)
+                if job.isDone(source: source) {
+                    entry.title += "  ✓"
+                    entry.action = nil
+                }
+                skipMenu.addItem(entry)
+            }
+            skipItem.submenu = skipMenu
+            sub.addItem(skipItem)
+            sub.addItem(.separator())
+        }
         sub.addItem(item(L("Zobraziť priebeh v Termináli"), #selector(showInTerminal(_:)), job))
         sub.addItem(item(L("Otvoriť log"), #selector(openLog(_:)), job))
         if case .failed = job.state, AIAPI.ready {
@@ -723,6 +741,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             sub.addItem(item(L("Odstrániť zo zoznamu"), #selector(removeJob(_:)), job))
         }
         return sub
+    }
+
+    @objc private func skipSource(_ sender: NSMenuItem) {
+        guard let job = sender.representedObject as? RsyncJob, let source = sender.identifier?.rawValue else { return }
+        job.skip(source: source)
     }
 
     /// Zlyhaný prenos z okna Prenosy: odošle sa len hláška a posledné chybové riadky.

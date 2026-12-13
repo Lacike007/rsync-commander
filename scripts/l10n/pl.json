@@ -1397,5 +1397,7 @@
  "✓ Priečinok existuje a dá sa doň zapisovať.": "✓ Folder istnieje i można do niego zapisywać.",
  "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Folder nie istnieje lub nie można do niego zapisywać.",
  "Zvoľte ako cieľ priečinok na tomto Macu.": "Wybierz jako cel folder na tym Macu.",
- "Zvoľte ako cieľ priečinok na tomto počítači.": "Wybierz jako cel folder na tym komputerze."
+ "Zvoľte ako cieľ priečinok na tomto počítači.": "Wybierz jako cel folder na tym komputerze.",
+ "Vynechať z prenosu": "Pomiń w transferze",
+ "\n[vynechané z prenosu: %@]\n": "\n[pominięte w transferze: %@]\n"
 }

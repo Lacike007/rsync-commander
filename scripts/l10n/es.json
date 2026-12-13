@@ -1397,5 +1397,7 @@
  "✓ Priečinok existuje a dá sa doň zapisovať.": "✓ La carpeta existe y se puede escribir en ella.",
  "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ La carpeta no existe o no se puede escribir en ella.",
  "Zvoľte ako cieľ priečinok na tomto Macu.": "Elija como destino una carpeta de este Mac.",
- "Zvoľte ako cieľ priečinok na tomto počítači.": "Elija como destino una carpeta de este ordenador."
+ "Zvoľte ako cieľ priečinok na tomto počítači.": "Elija como destino una carpeta de este ordenador.",
+ "Vynechať z prenosu": "Quitar de la transferencia",
+ "\n[vynechané z prenosu: %@]\n": "\n[quitado de la transferencia: %@]\n"
 }

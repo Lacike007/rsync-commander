@@ -1160,4 +1160,6 @@ EN = {
 "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ The folder does not exist or is not writable.",
 "Zvoľte ako cieľ priečinok na tomto Macu.": "Choose a folder on this Mac as the destination.",
 "Zvoľte ako cieľ priečinok na tomto počítači.": "Choose a folder on this computer as the destination.",
+"Vynechať z prenosu": "Leave Out of the Transfer",
+"\n[vynechané z prenosu: %@]\n": "\n[left out of the transfer: %@]\n",
 }

@@ -2392,6 +2392,8 @@ enum Translations {
         "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ The folder does not exist or is not writable.",
         "Zvoľte ako cieľ priečinok na tomto Macu.": "Choose a folder on this Mac as the destination.",
         "Zvoľte ako cieľ priečinok na tomto počítači.": "Choose a folder on this computer as the destination.",
+        "Vynechať z prenosu": "Leave Out of the Transfer",
+        "\n[vynechané z prenosu: %@]\n": "\n[left out of the transfer: %@]\n",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -3754,6 +3756,8 @@ enum Translations {
         "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Le dossier n’existe pas ou n’est pas accessible en écriture.",
         "Zvoľte ako cieľ priečinok na tomto Macu.": "Choisissez un dossier de ce Mac comme destination.",
         "Zvoľte ako cieľ priečinok na tomto počítači.": "Choisissez un dossier de cet ordinateur comme destination.",
+        "Vynechať z prenosu": "Retirer du transfert",
+        "\n[vynechané z prenosu: %@]\n": "\n[retiré du transfert : %@]\n",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -5116,6 +5120,8 @@ enum Translations {
         "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ La carpeta no existe o no se puede escribir en ella.",
         "Zvoľte ako cieľ priečinok na tomto Macu.": "Elija como destino una carpeta de este Mac.",
         "Zvoľte ako cieľ priečinok na tomto počítači.": "Elija como destino una carpeta de este ordenador.",
+        "Vynechať z prenosu": "Quitar de la transferencia",
+        "\n[vynechané z prenosu: %@]\n": "\n[quitado de la transferencia: %@]\n",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -6478,6 +6484,8 @@ enum Translations {
         "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Složka neexistuje nebo do ní nelze zapisovat.",
         "Zvoľte ako cieľ priečinok na tomto Macu.": "Zvolte jako cíl složku na tomto Macu.",
         "Zvoľte ako cieľ priečinok na tomto počítači.": "Zvolte jako cíl složku na tomto počítači.",
+        "Vynechať z prenosu": "Vynechat z přenosu",
+        "\n[vynechané z prenosu: %@]\n": "\n[vynecháno z přenosu: %@]\n",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -7840,6 +7848,8 @@ enum Translations {
         "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Folder nie istnieje lub nie można do niego zapisywać.",
         "Zvoľte ako cieľ priečinok na tomto Macu.": "Wybierz jako cel folder na tym Macu.",
         "Zvoľte ako cieľ priečinok na tomto počítači.": "Wybierz jako cel folder na tym komputerze.",
+        "Vynechať z prenosu": "Pomiń w transferze",
+        "\n[vynechané z prenosu: %@]\n": "\n[pominięte w transferze: %@]\n",
     ]
 
     static func table(_ language: String) -> [String: String] {

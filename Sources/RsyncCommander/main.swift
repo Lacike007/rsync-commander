@@ -1425,7 +1425,7 @@ if let flag = CommandLine.arguments.firstIndex(of: "--headless") {
     // --json: priebeh po riadkoch v JSON pre okno na Linuxe.
     var json = false
     if let i = rest.firstIndex(of: "--json") { json = true; rest.remove(at: i) }
-    // --control: okno posiela príkazy na štandardný vstup (zatiaľ „limit <MB/s>“ – zmena limitu rýchlosti za behu).
+    // --control: okno posiela príkazy na štandardný vstup: „limit <MB/s>“, „pause“, „cancel“, „skip <zdroj>“.
     var control = false
     if let i = rest.firstIndex(of: "--control") { control = true; rest.remove(at: i) }
     if let i = rest.firstIndex(of: "--xattrs") { options.xattrs = true; rest.remove(at: i) }
@@ -1537,6 +1537,10 @@ if let flag = CommandLine.arguments.firstIndex(of: "--headless") {
                         DispatchQueue.main.async { job.togglePause() }
                     } else if command == "cancel" {
                         DispatchQueue.main.async { job.cancel() }
+                    } else if command.hasPrefix("skip ") {
+                        // Vyradenie jedného zo zdrojov (celá cesta za medzerou, ako ju jadro dostalo).
+                        let source = String(command.dropFirst(5))
+                        DispatchQueue.main.async { job.skip(source: source) }
                     }
                 }
                 if pending.count > 4096 { pending.removeAll() }

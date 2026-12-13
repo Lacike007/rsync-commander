@@ -1397,5 +1397,7 @@
  "✓ Priečinok existuje a dá sa doň zapisovať.": "✓ Le dossier existe et est accessible en écriture.",
  "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Le dossier n’existe pas ou n’est pas accessible en écriture.",
  "Zvoľte ako cieľ priečinok na tomto Macu.": "Choisissez un dossier de ce Mac comme destination.",
- "Zvoľte ako cieľ priečinok na tomto počítači.": "Choisissez un dossier de cet ordinateur comme destination."
+ "Zvoľte ako cieľ priečinok na tomto počítači.": "Choisissez un dossier de cet ordinateur comme destination.",
+ "Vynechať z prenosu": "Retirer du transfert",
+ "\n[vynechané z prenosu: %@]\n": "\n[retiré du transfert : %@]\n"
 }

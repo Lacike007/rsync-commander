@@ -169,6 +169,38 @@ final class RsyncJob {
         p.terminateTree()
     }
 
+    /// Vyradí jeden zo zdrojov (prenos viacerých súborov naraz). Čakajúci prenos ho len odoberie; bežiaci sa
+    /// preruší a hneď naviaže bez neho – už prenesené súbory rsync preskočí, rozrobený dokončí (--partial).
+    func skip(source: String) {
+        guard state.isActive, options.sources.count > 1, options.sources.contains(source) else { return }
+        options.sources.removeAll { $0 == source }
+        log(L("\n[vynechané z prenosu: \((source as NSString).lastPathComponent)]\n"))
+        onUpdate?(self)
+        guard case .transfer = phase, let p = process, p.isRunning else { return }
+        pendingRestart = true
+        if state == .paused {
+            setFrozen(false)
+            state = .running
+        }
+        p.terminateTree()
+    }
+
+    /// Dá sa ešte vyradiť? (prenos viacerých položiek, pred overením)
+    var canSkipSources: Bool {
+        guard options.sources.count > 1, options.viaSSH != true else { return false }
+        if state == .queued { return true }
+        if case .transfer = phase, state.isActive { return true }
+        return false
+    }
+
+    /// Zdroj sa už preniesol? rsync berie položky podľa mena – všetky pred práve prenášanou sú hotové.
+    func isDone(source: String) -> Bool {
+        guard state.isActive, state != .queued, case .transfer = phase, !currentFile.isEmpty else { return false }
+        let current = currentFile.split(separator: "/").first.map(String.init) ?? currentFile
+        let name = (source as NSString).lastPathComponent
+        return name != current && name.compare(current, options: .literal) == .orderedAscending
+    }
+
     // MARK: - Stav pre UI
 
     var statusText: String {
