@@ -1407,6 +1407,7 @@
  "Vymazať dokončené": "Borrar terminadas",
  "Cesta nesmie začínať pomlčkou: %@": "Una ruta no puede empezar con un guion: %@",
  "Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Los archivos con un salto de línea en el nombre no se comprueban en el servidor: %@",
+ "Názov s novým riadkom sa nedá synchronizovať – skopírujte ho ručne.": "Un nombre con un salto de línea no se puede sincronizar: cópialo manualmente.",
  "Na mieste sieťového disku %@ je teraz pripojený iný server – prenos sa nespustil.": "Ahora hay otro servidor montado en lugar del disco de red %@: la transferencia no se inició.",
  "Na mieste sieťového disku %@ je teraz pripojený iný server – prenos sa zastavil.": "Ahora hay otro servidor montado en lugar del disco de red %@: la transferencia se detuvo.",
  "Neplatná adresa servera.": "Dirección de servidor no válida.",

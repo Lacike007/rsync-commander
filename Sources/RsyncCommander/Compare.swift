@@ -402,7 +402,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     // MARK: - Akcie
 
     private func setChecked(_ value: Bool, rows: IndexSet) {
-        for row in rows where row < items.count { items[row].checked = value }
+        for row in rows where row < items.count && !items[row].ambiguous { items[row].checked = value }
         table.reloadData(forRowIndexes: rows, columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
         updateStatus()
     }
@@ -425,7 +425,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     @objc private func directionTapped(_ sender: NSButton) {
         let row = table.row(for: sender)
-        guard row >= 0, row < items.count, items[row].canFlip else { return }
+        guard row >= 0, row < items.count, items[row].canFlip, !items[row].ambiguous else { return }
         items[row].toRight.toggle()
         items[row].checked = true
         table.reloadData(forRowIndexes: [row], columnIndexes: IndexSet(integersIn: 0..<table.numberOfColumns))
@@ -438,7 +438,8 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     }
 
     @objc private func syncTapped() {
-        let checked = items.filter { $0.checked }
+        // Nejednoznačné názvy sa nesynchronizujú nikdy (aj keby boli označené) – mohol by sa preniesť iný súbor.
+        let checked = items.filter { $0.checked && !$0.ambiguous }
         guard !checked.isEmpty else { return }
         var jobs: [JobOptions] = []
         for (toRight, source, target) in [(true, left, right), (false, right, left)] {
@@ -479,6 +480,8 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         case "check":
             let box = NSButton(checkboxWithTitle: "", target: self, action: #selector(checkTapped(_:)))
             box.state = item.checked ? .on : .off
+            box.isEnabled = !item.ambiguous
+            if item.ambiguous { box.toolTip = L("Názov s novým riadkom sa nedá synchronizovať – skopírujte ho ručne.") }
             return box
         case "direction":
             let arrow = NSButton(title: item.kind == .differs && !item.checked ? "≠" : (item.toRight ? "→" : "←"),
@@ -486,7 +489,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
             arrow.isBordered = false
             arrow.font = NSFont.systemFont(ofSize: 14, weight: .medium)
             arrow.contentTintColor = item.checked ? .labelColor : .tertiaryLabelColor
-            arrow.isEnabled = item.canFlip
+            arrow.isEnabled = item.canFlip && !item.ambiguous
             arrow.toolTip = item.canFlip ? L("Kliknutím otočíte smer prenosu") : nil
             return arrow
         default:

@@ -1537,7 +1537,8 @@ if let flag = CommandLine.arguments.firstIndex(of: "--compare"), flag + 2 < Comm
         }
         if json {
             answer(["items": (items ?? []).map {
-                ["path": $0.path, "kind": "\($0.kind)", "toRight": $0.toRight, "checked": $0.checked] as [String: Any]
+                ["path": $0.path, "kind": "\($0.kind)", "toRight": $0.toRight, "checked": $0.checked,
+                 "ambiguous": $0.ambiguous] as [String: Any]
             }])
         } else {
             for item in items ?? [] { print(item.toRight ? "->" : "<-", item.checked ? "x" : " ", "\(item.kind)", item.path) }

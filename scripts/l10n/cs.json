@@ -1407,6 +1407,7 @@
  "Vymazať dokončené": "Vymazat dokončené",
  "Cesta nesmie začínať pomlčkou: %@": "Cesta nesmí začínat pomlčkou: %@",
  "Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Soubory s novým řádkem v názvu se na serveru nepočítají: %@",
+ "Názov s novým riadkom sa nedá synchronizovať – skopírujte ho ručne.": "Název s novým řádkem nelze synchronizovat – zkopírujte ho ručně.",
  "Na mieste sieťového disku %@ je teraz pripojený iný server – prenos sa nespustil.": "Na místě síťového disku %@ je teď připojen jiný server – přenos se nespustil.",
  "Na mieste sieťového disku %@ je teraz pripojený iný server – prenos sa zastavil.": "Na místě síťového disku %@ je teď připojen jiný server – přenos se zastavil.",
  "Neplatná adresa servera.": "Neplatná adresa serveru.",

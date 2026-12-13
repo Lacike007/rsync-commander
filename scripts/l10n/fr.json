@@ -1407,6 +1407,7 @@
  "Vymazať dokončené": "Effacer les terminés",
  "Cesta nesmie začínať pomlčkou: %@": "Un chemin ne doit pas commencer par un tiret : %@",
  "Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Les fichiers dont le nom contient un saut de ligne ne sont pas vérifiés sur le serveur : %@",
+ "Názov s novým riadkom sa nedá synchronizovať – skopírujte ho ručne.": "Un nom contenant un saut de ligne ne peut pas être synchronisé – copiez-le manuellement.",
  "Na mieste sieťového disku %@ je teraz pripojený iný server – prenos sa nespustil.": "Un autre serveur est maintenant monté à la place du disque réseau %@ – le transfert n’a pas démarré.",
  "Na mieste sieťového disku %@ je teraz pripojený iný server – prenos sa zastavil.": "Un autre serveur est maintenant monté à la place du disque réseau %@ – le transfert s’est arrêté.",
  "Neplatná adresa servera.": "Adresse de serveur non valide.",

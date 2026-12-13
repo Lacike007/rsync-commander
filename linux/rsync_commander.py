@@ -14203,7 +14203,11 @@ class CompareDialog(QDialog):
         for row in range(len(self.items)):
             for column in range(4):
                 self.table.setItem(row, column, QTableWidgetItem())
-            self.table.item(row, 0).setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsUserCheckable)
+            # Nejednoznačný názov (nový riadok) sa označiť nedá – synchronizovať sa nesmie.
+            flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+            if not self.items[row].get("ambiguous"):
+                flags |= Qt.ItemFlag.ItemIsUserCheckable
+            self.table.item(row, 0).setFlags(flags)
             self.table.item(row, 1).setTextAlignment(Qt.AlignmentFlag.AlignCenter)
             self._show(row)
         self.filling = False
@@ -14232,7 +14236,7 @@ class CompareDialog(QDialog):
         self.set_checked(cell.checkState() == Qt.CheckState.Checked, [cell.row()])
 
     def _clicked(self, row: int, column: int) -> None:
-        if column == 1 and row < len(self.items) and self.can_flip(self.items[row]):
+        if column == 1 and row < len(self.items) and self.can_flip(self.items[row]) and not self.items[row].get("ambiguous"):
             self.items[row]["toRight"] = not self.items[row]["toRight"]
             self.items[row]["checked"] = True
             self._show(row)
@@ -14240,7 +14244,7 @@ class CompareDialog(QDialog):
 
     def set_checked(self, value: bool, rows) -> None:
         for row in rows:
-            if row < len(self.items):
+            if row < len(self.items) and not self.items[row].get("ambiguous"):
                 self.items[row]["checked"] = value
                 self._show(row)
         self.update_status()
@@ -14267,7 +14271,8 @@ class CompareDialog(QDialog):
     # Synchronizácia
 
     def synchronize(self) -> None:
-        checked = [i for i in self.items if i["checked"]]
+        # Nejednoznačné názvy (nový riadok) sa nesynchronizujú nikdy – mohol by sa preniesť iný súbor.
+        checked = [i for i in self.items if i["checked"] and not i.get("ambiguous")]
         if not checked:
             return
         # Skúška nanečisto tu neplatí: kto klikne na Synchronizovať, chce preniesť.
