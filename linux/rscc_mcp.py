@@ -597,6 +597,7 @@ WINDOWS_SYSTEM = ("windows", "program files", "program files (x86)", "programdat
 POSIX_SYSTEM = ("/etc", "/system", "/library", "/applications", "/usr", "/bin", "/sbin", "/boot", "/root", "/opt",
                 "/private/etc", "/private/var/root", "/var/root", "/var/cron", "/private/var/cron", "/dev", "/proc",
                 "/sys", "/run", "/var/spool", "/var/lib")
+WEB_PARTS = ("public_html", "www", "htdocs", "wwwroot", "inetpub", "web", "web_packages", "qweb", "cgi-bin")
 OUTSIDE = "a place outside your home folder, the temporary folder and external drives"
 
 
@@ -760,7 +761,8 @@ def _remote_refusal(path: str) -> str | None:
     # /Volumes, /volumeN a /share na NAS). Iné miesta (napr. /var/www, /srv) by mohli spustiť skopírovaný súbor.
     if rest is None and not re.match(r"/(?:tmp|var/tmp|media|run/media|volumes|volume\d+|share)(?:/|$)|/mnt/(?![a-z](?:/|$))", low):
         return OUTSIDE + " on the server"
-    if rest is not None and "public_html" in [_key(p) for p in rest.split("/")]:
+    # Webové priečinky (aj na NAS: /volume1/web, /share/Web, Qweb) – skopírovaný súbor by mohol server spustiť.
+    if any(_key(p) in WEB_PARTS for p in parts):
         return "a web folder on the server"
     return None
 
@@ -776,7 +778,8 @@ def _remote_home_rest(low: str) -> str | None:
     if low in ("", ".", "~") or not low.startswith("/"):
         rest = low[1:] if low.startswith("~") else low
         return "" if rest in ("", ".", "/") else rest.lstrip("/")
-    match = re.match(r"/(?:[^/]+/)*?(?:home|users)/[^/]+(?:/(.*))?$", low)
+    # Len skutočné korene domovských priečinkov – nie „home“ hocikde (napr. /var/www/home/x).
+    match = re.match(r"/(?:home|users|var/home|export/home)/[^/]+(?:/(.*))?$", low)
     return (match.group(1) or "") if match else None
 
 

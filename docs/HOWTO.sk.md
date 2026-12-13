@@ -721,7 +721,7 @@ Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`b
 - **Servery** len cez SSH (`user@server:/cesta`); démon rsyncu (`rsync://…`, `server::…`) sa odmietne vždy.
   Ako na tomto počítači sú povolené len domovský priečinok na serveri (`~/…`, relatívne cesty, `/home/<meno>/…`,
   `/Users/<meno>/…`, `C:/Users/<meno>/…`), `/tmp` a disky (`/mnt/…`, `/media/…`, `/Volumes/…`, `/volume1/…`,
-  `/share/…`) – webové priečinky ako `/var/www`, `/srv` či `~/public_html` nie. V nich sa odmietnu skryté mená,
+  `/share/…`) – webové priečinky ako `/var/www`, `/srv`, `~/public_html` či `/volume1/web` nie. V nich sa odmietnu skryté mená,
   `Library`, `AppData`, `LaunchAgents`, `Startup`, `PowerShell`/`WindowsPowerShell`, `~/bin` a `~/Applications`
   (bez ohľadu na veľkosť písmen, aj s podobnými písmenami ako `ſ`), ďalej spätné lomky, `C:priečinok`, zástupné
   znaky, `..` a cudzie `~meno` – aj s `--allow-changes`. Symbolické odkazy na serveri sa odtiaľto overiť

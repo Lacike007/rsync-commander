@@ -486,7 +486,8 @@ try:
           and not any(documents.rglob("profile.ps1")), f"{ok_a} {ok_b} {list(documents.rglob('*'))}")
     remote_more = ["srv.example:/var/www/html", "srv.example:/srv/x", "srv.example:C:/inetpub/wwwroot",
                    "srv.example:C:x", "srv.example:\\\\attacker\\share", "srv.example:/home/u/public_html",
-                   "srv.example:~/Applicationſ", "srv.example:/mnt/c/Windows", "srv.example:Documents/PowerShell"]
+                   "srv.example:~/Applicationſ", "srv.example:/mnt/c/Windows", "srv.example:Documents/PowerShell",
+                   "srv.example:/var/www/home/x", "srv.example:/volume1/web/x", "srv.example:/share/Qweb"]
     more_refused = [tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination=r, dry_run=True)
                     for r in remote_more]
     check("mcp: server – len domov, /tmp a disky; webový priečinok, \\, C:x a dlhé s sa odmietnu",

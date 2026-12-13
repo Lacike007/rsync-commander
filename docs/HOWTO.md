@@ -734,7 +734,7 @@ On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`bre
 - **Servers** are reached only over SSH (`user@server:/path`); the rsync daemon (`rsync://…`, `server::…`) is
   always refused. As on this computer, only the server home folder (`~/…`, relative paths, `/home/<name>/…`,
   `/Users/<name>/…`, `C:/Users/<name>/…`), `/tmp` and drives (`/mnt/…`, `/media/…`, `/Volumes/…`, `/volume1/…`,
-  `/share/…`) are allowed – web folders such as `/var/www`, `/srv` or `~/public_html` are not. Inside them hidden
+  `/share/…`) are allowed – web folders such as `/var/www`, `/srv`, `~/public_html` or `/volume1/web` are not. Inside them hidden
   names, `Library`, `AppData`, `LaunchAgents`, `Startup`, `PowerShell`/`WindowsPowerShell`, `~/bin` and
   `~/Applications` are refused (in any letter case, also with look-alike letters such as `ſ`), and so are
   backslashes, `C:folder`, wildcards, `..` and another user's `~name` – even with `--allow-changes`. Symbolic
