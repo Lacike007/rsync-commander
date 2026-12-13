@@ -547,6 +547,35 @@ if CommandLine.arguments.contains("--tools-selftest") {
     check(Checksum.parseList("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n", defaultName: Checksum.defaultName(forList: "x.iso.sha256"))
             .map(\.name) + [Checksum.isListFile("SHA256SUMS") ? "ano" : "nie", Checksum.isListFile("a.txt") ? "ano" : "nie"],
           ["x.iso", "ano", "nie"], "holý súčet v súbor.iso.sha256")
+    // Názov s medzerou na začiatku, zapísaný názov s \n (zvyk sha256sum) a konflikt na serveri.
+    let sumA = "900150983cd24fb0d6963f7d28e17f72"
+    check(Checksum.parseList("\(sumA)   lead.txt\n\\\(sumA)  a\\nb\\\\c.txt\n", defaultName: nil).map(\.name), [" lead.txt", "a\nb\\c.txt"],
+          "súčty: medzera na začiatku názvu a zapísaný názov")
+    let remoteOut = Checksum.parseRemote("\(sumA)  a\n\(sumA) b\n\(sumA)  dup\n\(sumA)  dup\n")
+    check([remoteOut.hashes["a"] != nil, remoteOut.hashes["b"] != nil, remoteOut.hashes["dup"] == nil, remoteOut.conflicts.contains("dup")]
+            .map { $0 ? "ano" : "nie" }, ["ano", "ano", "ano", "ano"], "súčty zo servera: dvakrát ten istý názov je konflikt")
+    // Zoznam pre --files-from: názvy začínajúce # alebo ; sa musia preniesť (bez „./“ by ich rsync vzal za komentár).
+    do {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-selftest-\(Platform.pid)-ff")
+        let src = root.appendingPathComponent("src"), dst = root.appendingPathComponent("dst")
+        try? FileManager.default.createDirectory(at: src.appendingPathComponent("d"), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(at: dst, withIntermediateDirectories: true)
+        for name in ["#x", ";y", "d/z"] { try? Data("1".utf8).write(to: src.appendingPathComponent(name)) }
+        if let list = FolderCompare.writeList(["#x", ";y", "d/z"]) {
+            let p = Process()
+            p.setExact(tool: RsyncTool.current.path, arguments: ["-r", "--files-from=" + Platform.toolPath(list), "--", Platform.toolPath(src.path + "/"), Platform.toolPath(dst.path + "/")])
+            p.standardOutput = FileHandle.nullDevice
+            p.standardError = FileHandle.nullDevice
+            try? p.run()
+            p.waitUntilExit()
+            try? FileManager.default.removeItem(atPath: list)
+        }
+        check(["#x", ";y", "d/z"].map { FileManager.default.fileExists(atPath: dst.appendingPathComponent($0).path) ? "ano" : "nie" }, ["ano", "ano", "ano"],
+              "porovnanie: --files-from prenesie aj názvy začínajúce # a ;")
+        try? FileManager.default.removeItem(at: root)
+    }
+    check(FolderCompare.parse(">f+++++++++ n\\#012l\n>f+++++++++ ok\n").map(\.path), ["ok"],
+          "porovnanie: názov s \\#012 sa preskočí")
     check([AI.url(.claude, prompt: "Zhrň & prelož?", desktopApp: false)?.absoluteString ?? "-",
            AI.url(.claude, prompt: "a", desktopApp: true)?.absoluteString ?? "-",
            AI.url(.chatgpt, prompt: "x y", desktopApp: false)?.absoluteString ?? "-",
@@ -637,7 +666,7 @@ if CommandLine.arguments.contains("--tools-selftest") {
     let aiRenamed = AIAPI.renameResults("```json\n{\"names\":[{\"index\":0,\"name\":\"Faktúra 2026-03.pdf\"},{\"index\":1,\"name\":\"a/b: c\"},{\"index\":2,\"name\":\"rovnaký\"},{\"index\":9,\"name\":\"x\"}]}\n```",
                                         names: ["scan1.pdf", "IMG_1.JPG", "rovnaký"])
     check([aiRenamed[0] ?? "-", aiRenamed[1] ?? "-", aiRenamed[2] ?? "-", "\(aiRenamed.count)"],
-          ["Faktúra 2026-03.pdf", "a b  c.JPG", "-", "2"], "AI API: návrhy názvov")
+          ["Faktúra 2026-03.pdf", "a b c.JPG", "-", "2"], "AI API: návrhy názvov")
     try? FileManager.default.removeItem(at: textFile)
     try? FileManager.default.removeItem(at: binFile)
     let diffDir = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-selftest-\(Platform.pid)-diff")
@@ -932,6 +961,10 @@ if let flag = CommandLine.arguments.firstIndex(of: "--ai-api-selftest"), flag + 
     expect(tidy == [0: "Fotky"], "AI roztriedenie: neplatné návrhy sa zahodia \(tidy)")
     expect(AIAPI.tidyFolder("Faktúry\u{202E}fdp") == "Faktúryfdp" && AIAPI.renameResults(#"{"names":[{"index":0,"name":"invoice\u202Ecod"}]}"#, names: ["a.exe"]) == [0: "invoicecod.exe"],
            "AI názvy: bez znakov, ktoré otočia smer textu")
+    expect(AIAPI.visibleOnly("a\u{00AD}b\u{2800}c\u{061C}d\u{3164}e\u{E0041}f\u{200C}g\u{200D}h") == "abcdef\u{200C}g\u{200D}h",
+           "AI názvy: mäkký spojovník, Braille, tagy a výplne preč, spojovače ostanú")
+    expect(AIAPI.renameResults(#"{"names":[{"index":0,"name":"a   b\t\u3000 c"}]}"#, names: ["x.txt"]) == [0: "a b c.txt"],
+           "AI názvy: série medzier sa zlúčia")
     let scripts = ["می\u{200C}خواهم", "👨\u{200D}👩\u{200D}👧", "日本語/写真", "한국어", "中文文件", "مرحبا", "שלום"]
     expect(scripts.allSatisfy { AIAPI.tidyFolder($0) == $0 },
            "AI názvy: perzština so spojovačom, emoji, japončina, kórejčina, čínština, arabčina, hebrejčina ostanú")
@@ -1499,6 +1532,8 @@ if let flag = CommandLine.arguments.firstIndex(of: "--headless") {
                                          "differences": Array(j.differences.prefix(200))]
             if case .failed(let message) = j.state {
                 object["error"] = message
+                // Chybové riadky len zo stderr rsyncu: okno ich dá AI, názvy súborov z výpisu medzi ne nepatria.
+                object["errorLines"] = Array(j.errorLines.suffix(30))
                 if j.errorLines.contains(RemoteLister.missingRsyncMessage) { object["missingRsync"] = true }
                 if let status = j.failedStatus { object["rsyncStatus"] = Int(status) }
             }

@@ -1405,5 +1405,6 @@
  "spolu %@": "%@ en total",
  "Otvoriť okno Prenosy": "Abrir la ventana Transferencias",
  "Vymazať dokončené": "Borrar terminadas",
- "Cesta nesmie začínať pomlčkou: %@": "Una ruta no puede empezar con un guion: %@"
+ "Cesta nesmie začínať pomlčkou: %@": "Una ruta no puede empezar con un guion: %@",
+ "Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Los archivos con un salto de línea en el nombre no se comprueban en el servidor: %@"
 }

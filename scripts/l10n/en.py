@@ -1168,4 +1168,5 @@ EN = {
 "Otvoriť okno Prenosy": "Open the Transfers Window",
 "Vymazať dokončené": "Clear Finished",
 "Cesta nesmie začínať pomlčkou: %@": "A path must not start with a hyphen: %@",
+"Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Files with a line break in the name are not checked on the server: %@",
 }

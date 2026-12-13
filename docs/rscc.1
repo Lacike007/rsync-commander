@@ -159,9 +159,10 @@ transfers from the logs. Without \fB\-\-allow\-changes\fR copy never overwrites,
 in the home folder, the system temporary folder or on an external drive, never hidden, \fILibrary\fR,
 \fIAppData\fR, a folder on \fBPATH\fR, \fI~/bin\fR, \fIApplications\fR, LaunchAgents, Startup or a
 PowerShell profile (also for listing, finding, comparing and checksums). Servers only over SSH: rsync daemon
-addresses (\fBrsync://\fR, \fIserver\fR\fB::\fR) are always refused, and so are hidden, library and system
-paths on the server and \fI~/bin\fR or \fI~/Applications\fR in its home folder, and the server root,
-\fI/home\fR and \fI/Users\fR themselves; symbolic links on the server cannot be checked. Server passwords come only from the
+addresses (\fBrsync://\fR, \fIserver\fR\fB::\fR) are always refused; on a server only its home folder,
+\fI/tmp\fR and drives (\fI/mnt\fR, \fI/media\fR, \fI/Volumes\fR, \fI/volume1\fR, \fI/share\fR) are allowed, never
+web folders, hidden, library, PowerShell or Startup paths, \fI~/bin\fR or \fI~/Applications\fR, backslashes or
+\fIC:folder\fR; symbolic links on the server cannot be checked. Server passwords come only from the
 system wallet or an SSH key; nothing is asked in the terminal. Transfers still running when the AI
 application disconnects are cancelled.
 Setup: \fBclaude mcp add rsync\-commander \-\- rscc mcp\fR, or in the app Settings \(-> AI.

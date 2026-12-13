@@ -210,6 +210,7 @@ SLOVAK = LANG_CODE == "sk"
 EN = {
     "Systém nedovolil zabrániť uspaniu – počítač môže zaspať skôr, než sa naplánovaný prenos spustí.": "The system did not allow preventing sleep – the computer may go to sleep before the scheduled transfer starts.",
     "Cesta nesmie začínať pomlčkou: %s": "A path must not start with a hyphen: %s",
+    "Súbory s novým riadkom v názve sa na serveri nepočítajú: %d": "Files with a line break in the name are not checked on the server: %d",
     "Názov": "Name", "Veľkosť": "Size", "Zmenené": "Modified",
     "Porovnať…": "Compare…", "Vybrať priečinok…": "Choose a folder…", "Vybrať…": "Choose…",
     "Filtrovať názvy v tomto priečinku": "Filter names in this folder",
@@ -6293,6 +6294,8 @@ class Job:
     from_queue: bool = False
     # Výstup rsyncu tohto prenosu (koniec), aby sa dal ukázať vo výpise aj po prepnutí z iného prenosu.
     raw: str = ""
+    # Chybové riadky z stderr rsyncu, ako ich poslalo jadro (názvy súborov z výpisu sa k nim nedostanú); None = jadro ich neposlalo.
+    error_lines: list | None = None
 
     @property
     def verifying(self) -> bool:
@@ -6690,6 +6693,8 @@ class Transfers(QWidget):
             "succeeded" if result.get("ok") else "failed")
         job.text, job.log = result.get("text", ""), result.get("log", "")
         job.phase, job.verified = "", bool(result.get("verified"))
+        if isinstance(result.get("errorLines"), list):
+            job.error_lines = [str(line) for line in result["errorLines"]]
         job.percent = 100 if job.state == "succeeded" else job.percent
         self.note(f"{job.title}: " + result.get("text", "") + (f"\nlog: {result['log']}" if result.get("log") else ""))
         if self.active:
@@ -7046,6 +7051,8 @@ QUEUED_ROW_STYLE = "#transferRow { background: rgba(255, 149, 0, 0.08); border-r
 
 def job_error_lines(job: "Job") -> list[str]:
     """Chybové riadky rsyncu a ssh z výstupu prenosu (ako errorLines na macOS), najviac posledných 30."""
+    if job.error_lines is not None:
+        return job.error_lines[-30:]
     lines = [line.strip() for line in job.raw.splitlines()]
     lines = [line for line in lines if line.startswith(("rsync:", "rsync error:", "rsync warning:", "ssh:")) or "Permission denied" in line]
     return lines[-30:]
@@ -8988,7 +8995,9 @@ class Checksum:
     LIST_EXTENSIONS = ("sha256", "sha1", "md5", "sha512", "sha256sum", "sha1sum", "md5sum", "sha512sum")
     LIST_NAMES = ("sha256sums", "sha1sums", "md5sums", "sha512sums", "checksums", "checksums.txt", "sha256sums.txt")
     BSD = re.compile(r"^(?:SHA-?256|SHA-?1|MD5|SHA-?512)\s*\((.+)\)\s*=\s*([0-9A-Fa-f]+)$")
-    GNU = re.compile(r"^\\?([0-9A-Fa-f]{8,128})\s+\*?(.+)$")
+    GNU = re.compile(r"^(\\)?([0-9A-Fa-f]{8,128}) [ *](.+)$", re.DOTALL)
+    # „súčet názov“ s jednou medzerou (md5 -r z BSD); len pre výstup zo servera.
+    SINGLE_SPACE = re.compile(r"^([0-9A-Fa-f]{8,128}) (.+)$", re.DOTALL)
     SFV = re.compile(r"^(.+?)\s+([0-9A-Fa-f]{8})$")
 
     @staticmethod
@@ -9030,7 +9039,12 @@ class Checksum:
         return f"{crc & 0xFFFFFFFF:08x}" if digest is None else digest.hexdigest()
 
     @staticmethod
-    def parse_list(text: str, default_name: str | None) -> list[tuple[str, str]]:
+    def unescape_name(name: str) -> str:
+        """Názov z riadka so začiatočným „\\“: \\\\ → \\, \\n → nový riadok, \\r → návrat vozíka (zvyk sha256sum)."""
+        return re.sub(r"\\(.?)", lambda m: {"n": "\n", "r": "\r", "\\": "\\"}.get(m.group(1), "\\" + m.group(1)), name, flags=re.DOTALL)
+
+    @staticmethod
+    def parse_list(text: str, default_name: str | None, single_space: bool = False) -> list[tuple[str, str]]:
         """(súčet, názov) z riadkov súboru so súčtami. Holý súčet bez názvu patrí súboru `default_name`."""
         result = []
         for raw in text.split("\n"):   # nie splitlines(): U+2028 v názve súboru
@@ -9040,6 +9054,9 @@ class Checksum:
             if match := Checksum.BSD.match(line):
                 result.append((match.group(2).lower(), match.group(1)))
             elif match := Checksum.GNU.match(line):
+                name = match.group(3)
+                result.append((match.group(2).lower(), Checksum.unescape_name(name) if match.group(1) else name))
+            elif single_space and (match := Checksum.SINGLE_SPACE.match(line)):
                 result.append((match.group(1).lower(), match.group(2)))
             elif (value := Checksum.normalize(line)) and default_name:
                 result.append((value, default_name))
@@ -9231,7 +9248,14 @@ class ChecksumDialog(QDialog):
         self.update_state()
         if self.remote:
             host, path = split_remote(self.folder)
-            command = Checksum.remote_command(algorithm, path or ".", [r["name"] for r in self.rows])
+            # Názov s novým riadkom by na serveri (BSD) vyrobil falošný riadok so súčtom: na server sa neposiela.
+            bad = {i for i, r in enumerate(self.rows) if "\n" in r["name"] or "\r" in r["name"]}
+            command = Checksum.remote_command(algorithm, path or ".", [r["name"] for i, r in enumerate(self.rows) if i not in bad])
+            if len(bad) == len(self.rows):
+                for index in range(len(self.rows)):
+                    self.computed.emit(run, index, None)
+                self.finished_run.emit(run, T("Súbory s novým riadkom v názve sa na serveri nepočítajú: %d") % len(bad))
+                return
             if command is None:
                 self.finished_run.emit(run, T("%s sa na serveri počítať nedá – zvoľte SHA-256, SHA-1, MD5 alebo SHA-512.")
                                        % Checksum.TITLES[algorithm])
@@ -9241,10 +9265,18 @@ class ChecksumDialog(QDialog):
 
             def remote() -> None:
                 code, output = window._ssh(host, command, want_output=True, timeout=6 * 3600, cancelled=lambda: run != self.run)
-                found = {name: value for value, name in Checksum.parse_list(output, None)}
+                found: dict[str, str] = {}
+                conflicts: set[str] = set()
+                for value, name in Checksum.parse_list(output, None, single_space=True):
+                    if name in found or name in conflicts:   # dvakrát tým istým názvom: podstrčený riadok
+                        found.pop(name, None)
+                        conflicts.add(name)
+                    else:
+                        found[name] = value
                 for index, row in enumerate(self.rows):
-                    self.computed.emit(run, index, found.get(row["name"]))
-                self.finished_run.emit(run, T("Server neodpovedal včas.") if code == 124 else "")
+                    self.computed.emit(run, index, None if index in bad else found.get(row["name"]))
+                note = T("Súbory s novým riadkom v názve sa na serveri nepočítajú: %d") % len(bad) if bad else ""
+                self.finished_run.emit(run, T("Server neodpovedal včas.") if code == 124 else note)
             threading.Thread(target=remote, daemon=True).start()
             return
         paths = [self.local_path(r["name"]) for r in self.rows]
@@ -10569,7 +10601,7 @@ class AIAPI:
             stem = AIAPI.visible_only(item["name"])
             if ext and stem.lower().endswith("." + ext.lower()):
                 stem = stem[:-(len(ext) + 1)]
-            stem = re.sub(r'[/\\:*?"<>|\0\n\r\t]', " ", stem).strip(" .")[:120]
+            stem = re.sub(r"\s+", " ", re.sub(r'[/\\:*?"<>|\0\n\r\t]', " ", stem)).strip(" .")[:120]
             if not stem:
                 continue
             name = f"{stem}.{ext}" if ext else stem
@@ -10741,13 +10773,16 @@ class AIAPI:
                 + (f"User's wishes: {hint}" if hint else "") + "\n"
                 'Reply only with JSON like {"moves": [{"index": 0, "folder": "Photos/2024"}]}.')
 
-    # Riadiace znaky, smer textu (U+202E: „faktúra‮cod.exe“ by vyzerala ako .doc), medzera nulovej šírky, BOM,
-    # oddeľovače riadkov. Spojovače U+200C/U+200D ostanú (perzské a arabské písmo, emoji z viacerých častí).
-    INVISIBLE = re.compile("[\x00-\x1f\x7f-\x9f\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]")
+    # Riadiace a všetky neviditeľné formátovacie znaky (smer textu: U+202E, mäkký spojovník, medzera nulovej šírky, BOM,
+    # značky U+E0000…, oddeľovače riadkov) a „prázdne“ výplne (Hangul, Braille U+2800, U+180E). Spojovače U+200C/U+200D
+    # ostanú (perzské a arabské písmo, emoji z viacerých častí).
+    INVISIBLE_EXTRA = frozenset("\u00ad\u061c\u180e\u115f\u1160\u3164\uffa0\u2800")
 
     @staticmethod
     def visible_only(text: str) -> str:
-        return AIAPI.INVISIBLE.sub("", text)
+        return "".join(c for c in text if c in "\u200c\u200d" or (
+            unicodedata.category(c) not in ("Cc", "Cf", "Zl", "Zp") and c not in AIAPI.INVISIBLE_EXTRA
+            and not 0x2028 <= ord(c) <= 0x202e and not 0x2060 <= ord(c) <= 0x2069 and not 0xE0000 <= ord(c) <= 0xE007F))
 
     @staticmethod
     def tidy_folder(raw: str) -> str | None:
@@ -13531,7 +13566,8 @@ class CompareDialog(QDialog):
             # Zoznam pre `rsync --files-from`; jadro ho po prenose zmaže.
             handle, name = tempfile.mkstemp(prefix="rsc-files-", suffix=".txt")
             with os.fdopen(handle, "w", encoding="utf-8") as file:
-                file.write("\n".join(paths) + "\n")
+                # Každý záznam s "./": rsync inak berie riadky začínajúce # alebo ; za komentár.
+                file.write("\n".join("./" + p for p in paths) + "\n")
             title = f"{T('Synchronizovať')}: {len(paths)} → {target}"
             self.jobs.append(Job("copy", target, [source], ["--contents", "--files-from", name, *flags], title))
         self.accept()

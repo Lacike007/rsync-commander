@@ -137,11 +137,13 @@ enum Checksum {
     }
 
     private static let bsdLine = try! NSRegularExpression(pattern: #"^(?:SHA-?256|SHA-?1|MD5|SHA-?512)\s*\((.+)\)\s*=\s*([0-9A-Fa-f]+)$"#, options: .dotMatchesLineSeparators)
-    private static let gnuLine = try! NSRegularExpression(pattern: #"^\\?([0-9A-Fa-f]{8,128})\s+\*?(.+)$"#, options: .dotMatchesLineSeparators)
+    private static let gnuLine = try! NSRegularExpression(pattern: #"^(\\)?([0-9A-Fa-f]{8,128}) [ *](.+)$"#, options: .dotMatchesLineSeparators)
+    /// „súčet názov“ s jednou medzerou (md5 -r z BSD); len pre výstup zo servera.
+    private static let singleSpaceLine = try! NSRegularExpression(pattern: #"^([0-9A-Fa-f]{8,128}) (.+)$"#, options: .dotMatchesLineSeparators)
     private static let sfvLine = try! NSRegularExpression(pattern: #"^(.+?)\s+([0-9A-Fa-f]{8})$"#, options: .dotMatchesLineSeparators)
 
     /// Riadky súboru so súčtami. Holý súčet bez názvu (napr. v „x.iso.sha256“) patrí súboru `defaultName`.
-    static func parseList(_ text: String, defaultName: String?) -> [Listed] {
+    static func parseList(_ text: String, defaultName: String?, singleSpace: Bool = false) -> [Listed] {
         var result: [Listed] = []
         for raw in text.split(whereSeparator: { $0 == "\n" || $0 == "\r\n" || $0 == "\r" }) {   // nie U+2028 v názve
             let line = String(raw.drop(while: { $0 == " " || $0 == "\t" }))   // medzera na konci patrí k názvu
@@ -153,6 +155,11 @@ enum Checksum {
             if let match = bsdLine.firstMatch(in: line, range: range) {
                 result.append(Listed(hash: group(match, 2).lowercased(), name: group(match, 1)))
             } else if let match = gnuLine.firstMatch(in: line, range: range) {
+                // Riadok začínajúci „\“ má v názve zapísané \\, \n a \r (zvyk sha256sum).
+                var name = group(match, 3)
+                if match.range(at: 1).location != NSNotFound { name = unescapeName(name) }
+                result.append(Listed(hash: group(match, 2).lowercased(), name: name))
+            } else if singleSpace, let match = singleSpaceLine.firstMatch(in: line, range: range) {
                 result.append(Listed(hash: group(match, 1).lowercased(), name: group(match, 2)))
             } else if let hash = normalize(line), let defaultName {
                 result.append(Listed(hash: hash, name: defaultName))
@@ -161,6 +168,29 @@ enum Checksum {
             }
         }
         return result.filter { Algorithm.guess($0.hash) != nil && !$0.name.isEmpty }
+    }
+
+    /// Spätný zápis názvu z riadka so začiatočným „\“: \\ → \, \n → nový riadok, \r → návrat vozíka.
+    static func unescapeName(_ name: String) -> String {
+        var out = ""
+        var pending = false
+        for ch in name {
+            if pending {
+                pending = false
+                switch ch {
+                case "n": out.append("\n")
+                case "r": out.append("\r")
+                case "\\": out.append("\\")
+                default: out.append("\\"); out.append(ch)
+                }
+            } else if ch == "\\" {
+                pending = true
+            } else {
+                out.append(ch)
+            }
+        }
+        if pending { out.append("\\") }
+        return out
     }
 
     /// Súbor „x.iso.sha256“ patrí súboru „x.iso“.
@@ -177,10 +207,19 @@ enum Checksum {
     }
 
     /// Výstup príkazu na serveri („súčet  názov“ z coreutils, „súčet názov“ z md5 -r).
-    static func parseRemote(_ output: String) -> [String: String] {
+    /// Názov, ktorý sa vo výstupe objaví dvakrát, je konflikt (podstrčený riadok): nepatrí do `hashes`.
+    static func parseRemote(_ output: String) -> (hashes: [String: String], conflicts: Set<String>) {
         var result: [String: String] = [:]
-        for item in parseList(output, defaultName: nil) { result[item.name] = item.hash }
-        return result
+        var conflicts = Set<String>()
+        for item in parseList(output, defaultName: nil, singleSpace: true) {
+            if result[item.name] != nil || conflicts.contains(item.name) {
+                result[item.name] = nil
+                conflicts.insert(item.name)
+            } else {
+                result[item.name] = item.hash
+            }
+        }
+        return (result, conflicts)
     }
 
     static func virusTotalURL(_ hash: String) -> URL? {
@@ -393,7 +432,15 @@ final class ChecksumController: NSObject, NSTableViewDataSource, NSTableViewDele
         spinner.startAnimation(nil)
 
         if let remote {
-            let names = rows.map { SSH.quote($0.name) }.joined(separator: " ")
+            // Názov s novým riadkom by na serveri (BSD) vyrobil falošný riadok so súčtom: na server sa neposiela.
+            var skipped = 0
+            for index in rows.indices where rows[index].name.contains("\n") || rows[index].name.contains("\r") {
+                rows[index].failed = true
+                skipped += 1
+            }
+            let names = rows.filter { !$0.failed }.map { SSH.quote($0.name) }.joined(separator: " ")
+            let note = skipped > 0 ? L("Súbory s novým riadkom v názve sa na serveri nepočítajú: \(skipped)") : nil
+            if names.isEmpty { finish(run, message: note); return }
             guard let command = algorithm.remoteCommand(directory: remote.path.isEmpty ? "." : remote.path, quotedNames: names) else {
                 finish(run, message: L("\(algorithm.title) sa na serveri počítať nedá – zvoľte SHA-256, SHA-1, MD5 alebo SHA-512."))
                 return
@@ -403,11 +450,11 @@ final class ChecksumController: NSObject, NSTableViewDataSource, NSTableViewDele
             remoteTask = SSH.run(host: remote.host, command: command) { [weak self] _, output in
                 guard let self, !run.isCancelled else { return }
                 let found = Checksum.parseRemote(output)
-                for index in self.rows.indices {
-                    self.rows[index].actual = found[self.rows[index].name]
+                for index in self.rows.indices where !(self.rows[index].name.contains("\n") || self.rows[index].name.contains("\r")) {
+                    self.rows[index].actual = found.hashes[self.rows[index].name]
                     self.rows[index].failed = self.rows[index].actual == nil
                 }
-                self.finish(run, message: nil)
+                self.finish(run, message: note)
             }
             return
         }

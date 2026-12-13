@@ -719,11 +719,13 @@ Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`b
   obyčajné súbory. Sieťové cesty Windowsu (`\\server\share`) sa odmietnu. Server, ktorého kľúč ešte
   nepoznáte, sa nepripojí (otázka na jeho kľúč sa nezobrazí, odpoveď je „nie“).
 - **Servery** len cez SSH (`user@server:/cesta`); démon rsyncu (`rsync://…`, `server::…`) sa odmietne vždy.
-  Cesty na serveri so skrytými menami, `Library`, `AppData`, `LaunchAgents`, `Startup`, profilmi PowerShellu, `~/bin`
-  a `~/Applications` v domovskom priečinku na serveri, koreňom disku, samotným `/home` či `/Users`,
-  systémovými priečinkami (`/etc`, `/usr`, `/opt`, `/var/root` …, aj `C:/Windows`, `/cygdrive/c/…`,
-  `/mnt/c/…`), zástupnými znakmi, `..` alebo cudzím `~meno` sa odmietnu, aj s `--allow-changes`. Symbolické
-  odkazy na serveri sa odtiaľto overiť nedajú – odkaz v obyčajnom priečinku môže viesť inam.
+  Ako na tomto počítači sú povolené len domovský priečinok na serveri (`~/…`, relatívne cesty, `/home/<meno>/…`,
+  `/Users/<meno>/…`, `C:/Users/<meno>/…`), `/tmp` a disky (`/mnt/…`, `/media/…`, `/Volumes/…`, `/volume1/…`,
+  `/share/…`) – webové priečinky ako `/var/www`, `/srv` či `~/public_html` nie. V nich sa odmietnu skryté mená,
+  `Library`, `AppData`, `LaunchAgents`, `Startup`, `PowerShell`/`WindowsPowerShell`, `~/bin` a `~/Applications`
+  (bez ohľadu na veľkosť písmen, aj s podobnými písmenami ako `ſ`), ďalej spätné lomky, `C:priečinok`, zástupné
+  znaky, `..` a cudzie `~meno` – aj s `--allow-changes`. Symbolické odkazy na serveri sa odtiaľto overiť
+  nedajú – odkaz v obyčajnom priečinku môže viesť inam.
 - **Heslá k serverom** sa berú len z peňaženky systému (Kľúčenka, KWallet/GNOME Keyring, Správca
   poverení) alebo zo SSH kľúča. Nikdy ich nevidí AI.
 - Názvy súborov a výpisy, ktoré AI dostane, sú len dáta. Rsync Commander jej to výslovne hovorí, ale

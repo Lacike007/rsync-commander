@@ -1599,6 +1599,11 @@ listed = C.parse_list("# x\n900150983cd24fb0d6963f7d28e17f72  a.txt\n900150983CD
                       f"SHA256 (c d.txt) = {SHA}\ne.zip 352441C2\nnie je súčet\n", None)
 check([(n, h[:6]) for h, n in listed] == [("a.txt", "900150"), ("bin/b.iso", "900150"), ("c d.txt", "ba7816"), ("e.zip", "352441")],
       f"súčty: súbor so súčtami {listed}")
+_A = "900150983cd24fb0d6963f7d28e17f72"
+check([n for _, n in C.parse_list(f"{_A}   lead.txt\n\\{_A}  a\\nb\\\\c.txt\n", None)] == [" lead.txt", "a\nb\\c.txt"],
+      "súčty: medzera na začiatku názvu a zapísaný názov")
+check([n for _, n in C.parse_list(f"{_A} b\n{_A}  c\n", None, single_space=True)] == ["b", "c"]
+      and [n for _, n in C.parse_list(f"{_A} b\n", None)] == [], "súčty: jedna medzera len pri výstupe zo servera")
 check(C.parse_list(SHA + "\n", C.default_name("x.iso.sha256")) == [(SHA, "x.iso")] and C.is_list_file("SHA256SUMS")
       and C.is_list_file("a.iso.sha256") and not C.is_list_file("a.txt") and not C.is_list_file("sha256"),
       "súčty: holý súčet v súbor.iso.sha256")
@@ -1870,7 +1875,7 @@ check([parsed("anthropic", 200, '{"content":[{"type":"thinking","thinking":""},{
        parsed("openai", 401, '{"error":{"message":"bad key"}}')] == ["Ahoj", "chyba", "OK", "G", "chyba"], "AI API: čítanie odpovede")
 renamed = rc.AIAPI.rename_results('```json\n{"names":[{"index":0,"name":"Faktúra 2026-03.pdf"},{"index":1,"name":"a/b: c"},'
                                   '{"index":2,"name":"rovnaký"},{"index":9,"name":"x"}]}\n```', ["scan1.pdf", "IMG_1.JPG", "rovnaký"])
-check(renamed == {0: "Faktúra 2026-03.pdf", 1: "a b  c.JPG"}, f"AI API: návrhy názvov {renamed}")
+check(renamed == {0: "Faktúra 2026-03.pdf", 1: "a b c.JPG"}, f"AI API: návrhy názvov {renamed}")
 
 import http.server  # noqa: E402
 import json as json_module  # noqa: E402
@@ -1984,6 +1989,9 @@ _scripts = ["می\u200cخواهم", "👨\u200d👩\u200d👧", "日本語/写�
 check(all(rc.AIAPI.tidy_folder(n) == n for n in _scripts) and rc.AIAPI.tidy_folder("Faktúry\u202efdp") == "Faktúryfdp"
       and rc.AIAPI.rename_results('{"names":[{"index":0,"name":"invoice\u202ecod"}]}', ["a.exe"]) == {0: "invoicecod.exe"},
       "AI názvy: smer textu preč, perzština, emoji, japončina, kórejčina, čínština, arabčina ostanú")
+check(rc.AIAPI.visible_only("a\u00adb\u2800c\u061cd\u3164e\U000e0041f\u200cg\u200dh") == "abcdef\u200cg\u200dh"
+      and rc.AIAPI.rename_results('{"names":[{"index":0,"name":"a   b\\t\u3000 c"}]}', ["x.txt"]) == {0: "a b c.txt"},
+      "AI názvy: neviditeľné znaky preč, spojovače ostanú, série medzier sa zlúčia")
 tidy = rc.AIAPI.tidy_results({"moves": [{"index": 0, "folder": "Fotky"}, {"index": 1, "folder": "../preč"},
                                         {"index": 2, "folder": "faktura.pdf"}, {"index": 9, "folder": "X"}]},
                              ["a.jpg", "b.txt", "faktura.pdf"])

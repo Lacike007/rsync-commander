@@ -15,6 +15,15 @@ enum WindowsFiles {
             .withCString(encodedAs: UTF16.self) { RemoveDirectoryW($0) }
     }
 
+    /// Odkaz alebo spojenie (junction, symlink – príznak REPARSE_POINT 0x400). Čo sa zistiť nedá, sa berie ako odkaz,
+    /// aby sa cez to nič nemazalo. Rovnaké GetFileAttributesExW ako vo výpise nižšie.
+    static func isReparsePoint(_ path: String) -> Bool {
+        var data = WIN32_FILE_ATTRIBUTE_DATA()
+        let known = Platform.slashed(path).replacingOccurrences(of: "/", with: "\\")
+            .withCString(encodedAs: UTF16.self) { GetFileAttributesExW($0, GetFileExInfoStandard, &data) }
+        return !known || data.dwFileAttributes & 0x400 != 0
+    }
+
     static func list(_ folder: String, hidden: Bool) throws -> [FileEntry] {
         let names = try FileManager.default.contentsOfDirectory(atPath: folder)
         var base = Platform.slashed(folder)

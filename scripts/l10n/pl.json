@@ -1405,5 +1405,6 @@
  "spolu %@": "razem %@",
  "Otvoriť okno Prenosy": "Otwórz okno Transfery",
  "Vymazať dokončené": "Wyczyść zakończone",
- "Cesta nesmie začínať pomlčkou: %@": "Ścieżka nie może zaczynać się od myślnika: %@"
+ "Cesta nesmie začínať pomlčkou: %@": "Ścieżka nie może zaczynać się od myślnika: %@",
+ "Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Pliki ze znakiem nowej linii w nazwie nie są sprawdzane na serwerze: %@"
 }

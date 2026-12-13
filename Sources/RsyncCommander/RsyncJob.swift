@@ -61,6 +61,8 @@ final class RsyncJob {
     private var helper: Process?
     private var logHandle: FileHandle?
     private var buffer = Data()
+    /// Nedokončený riadok zo stderr rsyncu (chyby sa zbierajú len odtiaľ, nie z výpisu názvov súborov).
+    private var errorBuffer = Data()
     private var cancelled = false
     private var pendingRestart = false
     private var legacyDone = 0
@@ -266,8 +268,10 @@ final class RsyncJob {
         let p = Process()
         p.setExact(tool: tool.path, arguments: args)
         let pipe = Pipe()
+        // Chyby idú osobnou rúrou: riadok vo výpise názvov súborov („Permission denied …“) tak nie je chyba.
+        let errorPipe = Pipe()
         p.standardOutput = pipe
-        p.standardError = pipe
+        p.standardError = errorPipe
         p.standardInput = FileHandle.nullDevice
         p.environment = SSH.environment(host: (options.sources + [options.destination]).compactMap { RemoteLocation($0)?.host }.first)
 
@@ -277,13 +281,23 @@ final class RsyncJob {
             guard !data.isEmpty else { return }
             DispatchQueue.main.async { self?.consume(data) }
         }
+        let errorReader = errorPipe.fileHandleForReading
+        errorReader.readabilityHandler = { [weak self] handle in
+            let data = handle.availableData
+            guard !data.isEmpty else { return }
+            DispatchQueue.main.async { self?.consumeErrors(data) }
+        }
         p.terminationHandler = { [weak self] proc in
             reader.readabilityHandler = nil
+            errorReader.readabilityHandler = nil
             let rest = try? reader.readToEnd()
+            let errorRest = try? errorReader.readToEnd()
             DispatchQueue.main.async {
                 guard let self else { return }
                 if let rest, !rest.isEmpty { self.consume(rest) }
                 self.flushBuffer()
+                if let errorRest, !errorRest.isEmpty { self.consumeErrors(errorRest) }
+                self.flushErrorBuffer()
                 self.phaseEnded(status: proc.terminationStatus)
             }
         }
@@ -509,9 +523,16 @@ final class RsyncJob {
         let fm = FileManager.default
         guard let type = (try? fm.attributesOfItem(atPath: path))?[.type] as? FileAttributeType, type == .typeDirectory,
               let names = try? fm.contentsOfDirectory(atPath: path) else { return false }
+        #if os(Windows)
+        if WindowsFiles.isReparsePoint(path) { return false }
+        #endif
         var left = 0
         for name in names {
             let child = (path as NSString).appendingPathComponent(name)
+            #if os(Windows)
+            // Spojenia a odkazy sa nenasledujú ani nemažú: nechajú priečinok „neprázdny“.
+            if WindowsFiles.isReparsePoint(child) { left += 1; continue }
+            #endif
             let childType = (try? fm.attributesOfItem(atPath: child))?[.type] as? FileAttributeType
             if childType == .typeDirectory {
                 if !pruneEmpty(child, removeSelf: true, dropJunk: dropJunk) { left += 1 }
@@ -596,6 +617,39 @@ final class RsyncJob {
         if changed { onUpdate?(self) }
     }
 
+    /// Výstup rsyncu na stderr: riadky chýb pre správu o zlyhaní.
+    private func consumeErrors(_ data: Data) {
+        logHandle?.write(data)
+        onOutput?(self, String(decoding: data, as: UTF8.self))
+        errorBuffer.append(data)
+        while let i = errorBuffer.firstIndex(where: { $0 == 10 || $0 == 13 }) {
+            let line = String(decoding: errorBuffer[errorBuffer.startIndex..<i], as: UTF8.self)
+            errorBuffer.removeSubrange(errorBuffer.startIndex...i)
+            handleErrorLine(line)
+        }
+    }
+
+    private func flushErrorBuffer() {
+        guard !errorBuffer.isEmpty else { return }
+        let line = String(decoding: errorBuffer, as: UTF8.self)
+        errorBuffer.removeAll()
+        handleErrorLine(line)
+    }
+
+    private func handleErrorLine(_ raw: String) {
+        let line = raw.trimmingCharacters(in: .whitespaces)
+        guard !line.isEmpty else { return }
+        if RemoteLister.isMissingRsync(line) {
+            errorLines.append(RemoteLister.missingRsyncMessage)
+            return
+        }
+        if line.hasPrefix("rsync:") || line.hasPrefix("rsync error:") || line.hasPrefix("rsync warning:")
+            || line.hasPrefix("ssh:") || line.contains("Permission denied") {
+            errorLines.append(line)
+            if errorLines.count > 50 { errorLines.removeFirst() }
+        }
+    }
+
     private func flushBuffer() {
         guard !buffer.isEmpty else { return }
         let line = String(decoding: buffer, as: UTF8.self)
@@ -642,17 +696,6 @@ final class RsyncJob {
                 differences.append(line)
                 return differences.count % 50 == 1
             }
-        }
-
-        if RemoteLister.isMissingRsync(line) {
-            errorLines.append(RemoteLister.missingRsyncMessage)
-            return false
-        }
-        if line.hasPrefix("rsync:") || line.hasPrefix("rsync error:") || line.hasPrefix("rsync warning:")
-            || line.hasPrefix("ssh:") || line.contains("Permission denied") {
-            errorLines.append(line)
-            if errorLines.count > 50 { errorLines.removeFirst() }
-            return false
         }
 
         if case .transfer = phase {

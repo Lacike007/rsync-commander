@@ -2400,6 +2400,7 @@ enum Translations {
         "Otvoriť okno Prenosy": "Open the Transfers Window",
         "Vymazať dokončené": "Clear Finished",
         "Cesta nesmie začínať pomlčkou: %@": "A path must not start with a hyphen: %@",
+        "Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Files with a line break in the name are not checked on the server: %@",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -3770,6 +3771,7 @@ enum Translations {
         "Otvoriť okno Prenosy": "Ouvrir la fenêtre Transferts",
         "Vymazať dokončené": "Effacer les terminés",
         "Cesta nesmie začínať pomlčkou: %@": "Un chemin ne doit pas commencer par un tiret : %@",
+        "Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Les fichiers dont le nom contient un saut de ligne ne sont pas vérifiés sur le serveur : %@",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -5140,6 +5142,7 @@ enum Translations {
         "Otvoriť okno Prenosy": "Abrir la ventana Transferencias",
         "Vymazať dokončené": "Borrar terminadas",
         "Cesta nesmie začínať pomlčkou: %@": "Una ruta no puede empezar con un guion: %@",
+        "Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Los archivos con un salto de línea en el nombre no se comprueban en el servidor: %@",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -6510,6 +6513,7 @@ enum Translations {
         "Otvoriť okno Prenosy": "Otevřít okno Přenosy",
         "Vymazať dokončené": "Vymazat dokončené",
         "Cesta nesmie začínať pomlčkou: %@": "Cesta nesmí začínat pomlčkou: %@",
+        "Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Soubory s novým řádkem v názvu se na serveru nepočítají: %@",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -7880,6 +7884,7 @@ enum Translations {
         "Otvoriť okno Prenosy": "Otwórz okno Transfery",
         "Vymazať dokončené": "Wyczyść zakończone",
         "Cesta nesmie začínať pomlčkou: %@": "Ścieżka nie może zaczynać się od myślnika: %@",
+        "Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Pliki ze znakiem nowej linii w nazwie nie są sprawdzane na serwerze: %@",
     ]
 
     static func table(_ language: String) -> [String: String] {

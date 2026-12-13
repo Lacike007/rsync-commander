@@ -498,6 +498,7 @@ enum AIAPI {
             let ext = (original as NSString).pathExtension
             if !ext.isEmpty, stem.lowercased().hasSuffix("." + ext.lowercased()) { stem = String(stem.dropLast(ext.count + 1)) }
             stem = stem.components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|\0\n\r\t")).joined(separator: " ")
+                .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)   // série medzier na jednu
                 .trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: ".")))
             stem = String(stem.prefix(120))
             guard !stem.isEmpty else { continue }
@@ -691,14 +692,21 @@ enum AIAPI {
         """
     }
 
-    /// Bez riadiacich znakov, znakov smeru textu (napr. U+202E otočí smer a „faktúra‮cod.exe“ by vyzerala ako .doc),
-    /// medzery nulovej šírky, BOM a oddeľovačov riadkov. Spojovače U+200C/U+200D ostanú – potrebuje ich perzské
-    /// a arabské písmo, indické písma aj emoji zložené z viacerých častí.
+    /// Bez riadiacich znakov, všetkých neviditeľných formátovacích znakov (smer textu: U+202E otočí smer a „faktúra‮cod.exe“
+    /// by vyzerala ako .doc; mäkký spojovník, medzera nulovej šírky, BOM, značky U+E0000…, oddeľovače riadkov) a „prázdnych“
+    /// výplní (Hangul U+115F/U+1160/U+3164/U+FFA0, Braille U+2800, U+180E). Spojovače U+200C/U+200D ostanú – potrebuje ich
+    /// perzské a arabské písmo, indické písma aj emoji zložené z viacerých častí.
     static func visibleOnly(_ text: String) -> String {
         String(String.UnicodeScalarView(text.unicodeScalars.filter { scalar in
             let v = scalar.value
-            return !(scalar.properties.generalCategory == .control || v == 0x200B || v == 0x200E || v == 0x200F
-                     || (0x2028...0x202E).contains(v) || (0x2060...0x2069).contains(v) || v == 0xFEFF)
+            if v == 0x200C || v == 0x200D { return true }
+            switch scalar.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator: return false
+            default: break
+            }
+            return !(v == 0x00AD || v == 0x061C || v == 0x180E || v == 0x115F || v == 0x1160 || v == 0x3164 || v == 0xFFA0
+                     || v == 0x2800 || v == 0x200B || v == 0x200E || v == 0x200F || (0x2028...0x202E).contains(v)
+                     || (0x2060...0x2069).contains(v) || v == 0xFEFF || (0xE0000...0xE007F).contains(v))
         }))
     }
 

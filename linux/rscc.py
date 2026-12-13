@@ -29,7 +29,7 @@ import tempfile
 import threading
 import time
 import zlib
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 VERSION = "3.0.1"
 ON_WINDOWS = sys.platform == "win32"
@@ -139,7 +139,7 @@ EN = {
     "Obľúbené": "Favorites", "Žiadne obľúbené položky.": "No favorites.",
     "Súbor neexistuje: %s": "File not found: %s",
     "Súčty sa dajú počítať len zo súborov na tomto počítači: %s": "Checksums can only be computed for files on this computer: %s",
-    "%s: v poriadku": "%s: OK", "%s: LÍŠI SA": "%s: DIFFERS", "%s: chýba": "%s: missing",
+    "%s: v poriadku": "%s: OK", "%s: LÍŠI SA": "%s: DIFFERS", "%s: chýba": "%s: missing", "nie je obyčajný súbor": "not a regular file",
     "V súbore %s sa nenašiel žiadny súčet.": "No checksum was found in %s.",
     "Zhoduje sa %d z %d.": "%d of %d match.",
     "Nedá sa prečítať %s: %s": "Cannot read %s: %s",
@@ -1376,15 +1376,24 @@ def cmd_compare(args: list[str]) -> int:
 HASHES = ("md5", "sha1", "sha256", "sha512", "crc32")
 
 
+def _open_regular(path: str):
+    """Otvorí len obyčajný súbor: FIFO, zariadenie (/dev/zero) či priečinok by čítanie zasekli alebo nikdy neskončili."""
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        os.close(descriptor)
+        raise OSError(T("nie je obyčajný súbor"))
+    return os.fdopen(descriptor, "rb")
+
+
 def file_digest(path: str, algorithm: str) -> str:
     if algorithm == "crc32":
         value = 0
-        with open(path, "rb") as handle:
+        with _open_regular(path) as handle:
             for block in iter(lambda: handle.read(1 << 20), b""):
                 value = zlib.crc32(block, value)
         return f"{value & 0xFFFFFFFF:08x}"
     digest = hashlib.new(algorithm)
-    with open(path, "rb") as handle:
+    with _open_regular(path) as handle:
         for block in iter(lambda: handle.read(1 << 20), b""):
             digest.update(block)
     return digest.hexdigest()
@@ -1463,14 +1472,16 @@ def check_sums(listing: str, forced: str | None, out: Out) -> int:
             continue
         if not algorithm:
             continue
-        # Len súbory v priečinku so súčtami alebo pod ním – nič mimo neho.
-        if os.path.isabs(name) or ".." in Path(name).parts:
+        # Len súbory v priečinku so súčtami alebo pod ním – nič mimo neho (ani „C:tajné“ či „\\server“ vo Windowse).
+        windows = PureWindowsPath(name)
+        if (os.path.isabs(name) or ".." in Path(name).parts or ".." in windows.parts or windows.drive
+                or windows.root or "\0" in name):
             continue
         checked += 1
         path = os.path.join(base, name)
         try:
             actual = file_digest(path, algorithm)
-        except OSError:
+        except (OSError, ValueError):
             out.line(T("%s: chýba") % safe(name), "error")
             continue
         if actual == expected:

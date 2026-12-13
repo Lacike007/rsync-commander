@@ -732,11 +732,13 @@ On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`bre
   regular files. Windows network paths (`\\server\share`) are refused. A server whose host key you do not
   know yet is not connected (its host-key question is answered “no”).
 - **Servers** are reached only over SSH (`user@server:/path`); the rsync daemon (`rsync://…`, `server::…`) is
-  always refused. Server paths with hidden names, `Library`, `AppData`, `LaunchAgents`, `Startup`,
-  PowerShell profiles, `~/bin` and `~/Applications` in the server home, the server root and `/home` or `/Users` themselves, system folders (`/etc`, `/usr`, `/opt`, `/var/root` …, also `C:/Windows`,
-  `/cygdrive/c/…`, `/mnt/c/…`), wildcards, `..` or another user's `~name` are refused, even with
-  `--allow-changes`. Symbolic links on the server cannot be checked from here – a link in an ordinary
-  folder can still lead elsewhere.
+  always refused. As on this computer, only the server home folder (`~/…`, relative paths, `/home/<name>/…`,
+  `/Users/<name>/…`, `C:/Users/<name>/…`), `/tmp` and drives (`/mnt/…`, `/media/…`, `/Volumes/…`, `/volume1/…`,
+  `/share/…`) are allowed – web folders such as `/var/www`, `/srv` or `~/public_html` are not. Inside them hidden
+  names, `Library`, `AppData`, `LaunchAgents`, `Startup`, `PowerShell`/`WindowsPowerShell`, `~/bin` and
+  `~/Applications` are refused (in any letter case, also with look-alike letters such as `ſ`), and so are
+  backslashes, `C:folder`, wildcards, `..` and another user's `~name` – even with `--allow-changes`. Symbolic
+  links on the server cannot be checked from here – a link in an ordinary folder can still lead elsewhere.
 - **Server passwords** come only from the system wallet (Keychain, KWallet/GNOME Keyring, Credential
   Manager) or an SSH key. The AI never sees them.
 - File names and listings the AI receives are data only. Rsync Commander tells it so, but keep an eye

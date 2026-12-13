@@ -56,6 +56,8 @@ enum FolderCompare {
             guard action != ".", type == "f" || type == "L" else { continue }
             var path = ns.substring(with: m.range(at: 4))
             if type == "L", let arrow = path.range(of: " -> ") { path = String(path[..<arrow.lowerBound]) }
+            // Názov s novým riadkom (\#012) a názov s doslovným „\#012“ by po dekódovaní splynuli: preskočiť.
+            guard !path.contains("\\#012"), !path.contains("\\#015") else { continue }
             result.append((path, ns.substring(with: m.range(at: 3)).hasPrefix("+")))
         }
         return result
@@ -173,7 +175,8 @@ enum FolderCompare {
     static func writeList(_ paths: [String]) -> String? {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-files-\(UUID().uuidString).txt")
         // Len pre vlastníka: na Linuxe je dočasný priečinok spoločné /tmp.
-        let text = paths.joined(separator: "\n") + "\n"
+        // Každý záznam s "./": rsync inak berie riadky začínajúce # alebo ; za komentár.
+        let text = paths.map { "./" + $0 }.joined(separator: "\n") + "\n"
         return FileManager.default.createFile(atPath: url.path, contents: Data(text.utf8),
                                               attributes: [.posixPermissions: 0o600]) ? url.path : nil
     }

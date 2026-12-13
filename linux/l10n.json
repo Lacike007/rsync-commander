@@ -1106,6 +1106,7 @@
 "Súčty sa dajú počítať len zo súborov na tomto počítači: %@": "Les sommes ne se calculent que pour des fichiers de cet ordinateur : %@",
 "%@: v poriadku": "%@ : OK",
 "%@: LÍŠI SA": "%@ : DIFFÈRE",
+"nie je obyčajný súbor": "ce n’est pas un fichier ordinaire",
 "%@: chýba": "%@ : manquant",
 "V súbore %@ sa nenašiel žiadny súčet.": "Aucune somme trouvée dans %@.",
 "Zhoduje sa %@ z %@.": "%@ sur %@ correspondent.",
@@ -1426,7 +1427,8 @@
 "spolu %@": "%@ au total",
 "Otvoriť okno Prenosy": "Ouvrir la fenêtre Transferts",
 "Vymazať dokončené": "Effacer les terminés",
-"Cesta nesmie začínať pomlčkou: %@": "Un chemin ne doit pas commencer par un tiret : %@"
+"Cesta nesmie začínať pomlčkou: %@": "Un chemin ne doit pas commencer par un tiret : %@",
+"Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Les fichiers dont le nom contient un saut de ligne ne sont pas vérifiés sur le serveur : %@"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -2535,6 +2537,7 @@
 "Súčty sa dajú počítať len zo súborov na tomto počítači: %@": "Las sumas solo se pueden calcular para archivos de este equipo: %@",
 "%@: v poriadku": "%@: correcto",
 "%@: LÍŠI SA": "%@: DIFIERE",
+"nie je obyčajný súbor": "no es un archivo normal",
 "%@: chýba": "%@: falta",
 "V súbore %@ sa nenašiel žiadny súčet.": "No se encontró ninguna suma en %@.",
 "Zhoduje sa %@ z %@.": "Coinciden %@ de %@.",
@@ -2855,7 +2858,8 @@
 "spolu %@": "%@ en total",
 "Otvoriť okno Prenosy": "Abrir la ventana Transferencias",
 "Vymazať dokončené": "Borrar terminadas",
-"Cesta nesmie začínať pomlčkou: %@": "Una ruta no puede empezar con un guion: %@"
+"Cesta nesmie začínať pomlčkou: %@": "Una ruta no puede empezar con un guion: %@",
+"Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Los archivos con un salto de línea en el nombre no se comprueban en el servidor: %@"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -3964,6 +3968,7 @@
 "Súčty sa dajú počítať len zo súborov na tomto počítači: %@": "Součty lze počítat jen ze souborů na tomto počítači: %@",
 "%@: v poriadku": "%@: v pořádku",
 "%@: LÍŠI SA": "%@: LIŠÍ SE",
+"nie je obyčajný súbor": "není obyčejný soubor",
 "%@: chýba": "%@: chybí",
 "V súbore %@ sa nenašiel žiadny súčet.": "V souboru %@ nebyl nalezen žádný součet.",
 "Zhoduje sa %@ z %@.": "Shoduje se %@ z %@.",
@@ -4284,7 +4289,8 @@
 "spolu %@": "celkem %@",
 "Otvoriť okno Prenosy": "Otevřít okno Přenosy",
 "Vymazať dokončené": "Vymazat dokončené",
-"Cesta nesmie začínať pomlčkou: %@": "Cesta nesmí začínat pomlčkou: %@"
+"Cesta nesmie začínať pomlčkou: %@": "Cesta nesmí začínat pomlčkou: %@",
+"Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Soubory s novým řádkem v názvu se na serveru nepočítají: %@"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -5393,6 +5399,7 @@
 "Súčty sa dajú počítať len zo súborov na tomto počítači: %@": "Sumy można liczyć tylko dla plików na tym komputerze: %@",
 "%@: v poriadku": "%@: w porządku",
 "%@: LÍŠI SA": "%@: RÓŻNI SIĘ",
+"nie je obyčajný súbor": "to nie jest zwykły plik",
 "%@: chýba": "%@: brak",
 "V súbore %@ sa nenašiel žiadny súčet.": "W pliku %@ nie znaleziono żadnej sumy.",
 "Zhoduje sa %@ z %@.": "Zgadza się %@ z %@.",
@@ -5713,6 +5720,7 @@
 "spolu %@": "razem %@",
 "Otvoriť okno Prenosy": "Otwórz okno Transfery",
 "Vymazať dokončené": "Wyczyść zakończone",
-"Cesta nesmie začínať pomlčkou: %@": "Ścieżka nie może zaczynać się od myślnika: %@"
+"Cesta nesmie začínať pomlčkou: %@": "Ścieżka nie może zaczynać się od myślnika: %@",
+"Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Pliki ze znakiem nowej linii w nazwie nie są sprawdzane na serwerze: %@"
 }
 }

@@ -285,9 +285,16 @@ class Server:
         found: list[dict] = []
         visited, deadline = 0, time.monotonic() + FIND_BUDGET_SECONDS
         for root, dirs, files in os.walk(folder):
+            # Spojenie (junction) vo Windowse os.walk nasleduje – do odkazov a spojení sa nevstupuje; každý priečinok
+            # sa ešte raz overí (keby predsa viedol mimo povolených miest).
+            dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))
+                       and not getattr(os.path, "isjunction", lambda _p: False)(os.path.join(root, d))]
+            if not self.allow_changes and root != folder and protected(root):
+                dirs[:] = []
+                continue
             if not hidden:
                 # Skryté položky a knižnice sa neprehľadávajú (rovnaké pravidlá ako pri prenose).
-                dirs[:] = [d for d in dirs if not _hidden_part(d) and d.lower() not in PROTECTED_PARTS]
+                dirs[:] = [d for d in dirs if not _hidden_part(d) and _key(d) not in PROTECTED_PARTS]
             dirs.sort()
             visited += len(dirs) + len(files)
             if visited > FIND_BUDGET_ENTRIES or time.monotonic() > deadline:
@@ -389,13 +396,14 @@ class Server:
                 # Na serveri sa PATH zistiť nedá: do domovského priečinka nesmie vzniknúť bin ani Applications.
                 for source in sources:
                     whole = contents or source.endswith(("/", "\\"))
-                    name = os.path.basename(source.rstrip("/\\")).lower()
+                    name = _key(os.path.basename(source.rstrip("/\\")))
                     if not whole and name in ("bin", "applications"):
                         raise ToolError(f"'{name}' would become {HOME_PARTS[name]} on the server, which is off limits")
-                protect += ["/" + _ci("bin"), "/" + _ci("Applications")]
+                protect += ["/" + _ci("bin"), "/" + _ci("Applications"), "/" + _ci("Application") + "*"]
             if core.is_remote(destination):
                 # Zdroj „home“ skopírovaný napr. do /var by vytvoril /var/home/<meno>/bin – v akejkoľvek hĺbke nie.
-                protect += [f"{_ci(top)}/*/{_ci(name)}" for top in ("home", "Users") for name in ("bin", "Applications")]
+                protect += [f"{top}/*/{name}" for top in (_ci("home"), _ci("User") + "*")
+                            for name in (_ci("bin"), _ci("Application") + "*")]
             protect = list(dict.fromkeys(protect))
             excludes = protect + [e for e in excludes if e not in protect]
         if any("\n" in e or "\r" in e for e in excludes):
@@ -564,20 +572,24 @@ class Server:
 # Bez --allow-changes sa skryté položky, knižnice, programy a položky spúšťané pri prihlásení nepreniesu ani zvnútra
 # kopírovaných priečinkov (napr. ~/.ssh pri kopírovaní celého domovského priečinka, Library/LaunchAgents z priečinka
 # „Library“). Bez ohľadu na veľkosť písmen ([Ll]ibrary): disky macOS a Windowsu ju nerozlišujú, rsync áno.
+# Profily PowerShellu a Startup sa chránia samotným menom: zdroj „WindowsPowerShell“ skopírovaný do Documents
+# by inak vytvoril profil (cesta v prenose „Documents“ neobsahuje).
 PROTECTED_NAMES = (".*", "Library", "AppData", "Applications", "LaunchAgents", "LaunchDaemons",
-                   "Documents/WindowsPowerShell", "Documents/PowerShell", "Start Menu/Programs/Startup",
-                   "$RECYCLE.BIN", "System Volume Information")
+                   "WindowsPowerShell", "PowerShell", "Startup", "$RECYCLE.BIN", "System Volume Information")
 # Systémové priečinky Windowsu na diskoch (aj na USB disku pripojenom k Macu či Linuxu) – berú sa ako skryté.
 SYSTEM_HIDDEN = ("$recycle.bin", "system volume information")
 
 
 def _hidden_part(part: str) -> bool:
     """Skrytá položka: bodka na začiatku, kôš a záznamy systému Windows; vo Windowse aj mená s $ ($WinREAgent …)."""
-    low = part.lower()
+    low = _key(part)
     return (part.startswith(".") and part not in (".", "..")) or low in SYSTEM_HIDDEN \
         or (core is not None and core.ON_WINDOWS and part.startswith("$"))
 # Mená, ktoré sa odmietnu v ktorejkoľvek časti cesty (malými písmenami).
-PROTECTED_PARTS = ("library", "appdata", "launchagents", "launchdaemons")
+PROTECTED_PARTS = {"library": "the Library folder", "appdata": "the AppData folder",
+                   "launchagents": "the LaunchAgents folder", "launchdaemons": "the LaunchDaemons folder",
+                   "windowspowershell": "a PowerShell profile folder", "powershell": "a PowerShell profile folder",
+                   "startup": "a Startup folder"}
 # Mená, ktoré sa odmietnu priamo v domovskom priečinku.
 HOME_PARTS = {"library": "~/Library", "appdata": "AppData", "bin": "~/bin", "applications": "~/Applications"}
 WINDOWS_SYSTEM = ("windows", "program files", "program files (x86)", "programdata")
@@ -602,15 +614,24 @@ def _ci(text: str) -> str:
 
 
 def protected_excludes() -> list[str]:
-    """Nezakotvené vzory chránených mien (zhodujú sa v každej hĺbke prenosu); „.*“ ostáva ako je."""
-    return [name if name.startswith(".") else _ci(name) for name in PROTECTED_NAMES]
+    """Nezakotvené vzory chránených mien (zhodujú sa v každej hĺbke prenosu); „.*“ ostáva ako je. Ku každému menu
+    s „s“ aj vzor s „*“ namiesto neho: „ſ“ (dlhé s) disky macOS a Windowsu berú ako s, vzor rsyncu nie."""
+    patterns = []
+    for name in PROTECTED_NAMES:
+        if name.startswith("."):
+            patterns.append(name)
+            continue
+        patterns.append(_ci(name))
+        if "s" in name.lower():
+            patterns.append("".join("*" if c in "sS" else _ci(c) for c in name))
+    return patterns
 
 
 def _fold(path: str) -> str:
     """Cesta na porovnanie: NFC, lomky; na macOS a vo Windowse malými písmenami (disky nerozlišujú veľkosť)."""
     text = unicodedata.normalize("NFC", path).replace("\\", "/")
     if core.ON_MAC or core.ON_WINDOWS:
-        text = text.lower()
+        text = _key(text)
     return text.rstrip("/") or "/"
 
 
@@ -626,11 +647,13 @@ def _under(path: str, root: str) -> bool:
 def _path_dirs() -> list[str]:
     """Priečinky z PATH (skutočné cesty): súbor v nich je príkaz, ktorý spustí terminál alebo skript."""
     dirs = []
-    for entry in os.environ.get("PATH", "").split(os.pathsep):
+    # Aj bežné priečinky s programami, ktoré v PATH appky spustenej z grafického prostredia chýbajú.
+    known = [str(Path.home() / sub / "bin") for sub in ("go", "miniconda3", "anaconda3", "miniforge3", "mambaforge")]
+    for entry in os.environ.get("PATH", "").split(os.pathsep) + known:
         entry = os.path.expanduser(entry.strip().strip('"'))
         if entry and os.path.isabs(entry):
             dirs.append(_real(entry))
-    return dirs
+    return list(dict.fromkeys(dirs))
 
 
 def _area(real: str) -> tuple[str, str] | None:
@@ -658,25 +681,24 @@ def _area(real: str) -> tuple[str, str] | None:
     return max(inside, key=lambda area: len(area[0])) if inside else None
 
 
+def _key(name: str) -> str:
+    """Meno na porovnanie: NFKC a casefold – „Applicationſ“ (dlhé s) je na APFS aj NTFS to isté ako Applications."""
+    return unicodedata.normalize("NFKC", unicodedata.normalize("NFC", name)).casefold()
+
+
 def _name_refusal(parts: list[str], kind: str = "") -> str | None:
     """Chránené mená v častiach cesty (malými písmenami): skryté položky, knižnice, položky spúšťané pri prihlásení,
     profily PowerShellu; v domovskom priečinku aj bin a Applications, na disku Windowsu systémové priečinky."""
     hidden = next((p for p in parts if _hidden_part(p)), None)
     if hidden:
         return f"a hidden file or folder ({hidden})"
+    parts = [_key(p) for p in parts]
     if kind == "home" and parts and parts[0] in HOME_PARTS:
         return HOME_PARTS[parts[0]]
     if kind == "drive" and parts and parts[0] in WINDOWS_SYSTEM:
         return "a Windows system folder"
     name = next((p for p in parts if p in PROTECTED_PARTS), None)
-    if name:
-        return f"the {dict(zip(PROTECTED_PARTS, PROTECTED_NAMES[1:3] + PROTECTED_NAMES[4:6]))[name]} folder"
-    for index in range(len(parts) - 1):
-        if parts[index] == "documents" and parts[index + 1] in ("windowspowershell", "powershell"):
-            return "a PowerShell profile folder"
-        if parts[index:index + 3] == ["start menu", "programs", "startup"]:
-            return "a Startup folder"
-    return None
+    return PROTECTED_PARTS[name] if name else None
 
 
 def _local_refusal(path: str) -> str | None:
@@ -705,12 +727,18 @@ def _remote_refusal(path: str) -> str | None:
     """Cesta na serveri: systémové priečinky (aj tvary Windowsu C:/…, /cygdrive/c/…, /mnt/c/…), skryté položky,
     knižnice a spúšťané položky bez ohľadu na veľkosť písmen, zástupné znaky, „..“ a cudzí domovský priečinok.
     Symbolické odkazy na serveri sa overiť nedajú."""
-    inner = re.sub(r"/+", "/", unicodedata.normalize("NFC", path.split(":", 1)[1]).replace("\\", "/"))
+    raw = path.split(":", 1)[1]
+    # Spätná lomka: kontrola by videla inú cestu, než akú dostane rsync (na serveri s Windowsom \\server\share = UNC).
+    if "\\" in raw:
+        return "a server path with backslashes (use forward slashes, e.g. C:/Users/name/folder)"
+    inner = re.sub(r"/+", "/", unicodedata.normalize("NFC", raw))
     # Zástupné znaky by rsync na serveri rozvinul (napr. /e?c) – kontrola cesty by ich nevidela.
     if re.search(r"[*?\[\]{}$`]", inner):
         return "a server path with wildcard characters"
     if ".." in inner.split("/"):
         return "a path with .."
+    if re.match(r"/?[a-zA-Z]:(?!/|$)", inner):   # C:priečinok = relatívne k aktuálnemu priečinku disku
+        return "a drive-relative server path (use C:/…)"
     if inner.startswith("~") and not inner.startswith(("~/",)) and inner != "~":
         return "another user's home folder"
     low = posixpath.normpath(inner.lower()) if inner else ""
@@ -728,14 +756,23 @@ def _remote_refusal(path: str) -> str | None:
     reason = reason or _name_refusal(parts)
     if reason:
         return reason
-    if any(p in ("startup", "windowspowershell", "powershell") for p in parts):
-        return "a startup or PowerShell folder on the server"
+    # Zoznam povolených miest ako na tomto počítači: domovský priečinok, dočasný priečinok a disky (/mnt, /media,
+    # /Volumes, /volumeN a /share na NAS). Iné miesta (napr. /var/www, /srv) by mohli spustiť skopírovaný súbor.
+    if rest is None and not re.match(r"/(?:tmp|var/tmp|media|run/media|volumes|volume\d+|share)(?:/|$)|/mnt/(?![a-z](?:/|$))", low):
+        return OUTSIDE + " on the server"
+    if rest is not None and "public_html" in [_key(p) for p in rest.split("/")]:
+        return "a web folder on the server"
     return None
 
 
 def _remote_home_rest(low: str) -> str | None:
     """Časť cesty na serveri za domovským priečinkom („“ pre domovský priečinok sám), alebo None, keď cesta
-    nevedie do domovského priečinka: relatívne cesty a ~/… sú v ňom, absolútne len /home/<meno> a /users/<meno>."""
+    nevedie do domovského priečinka: relatívne cesty a ~/… sú v ňom, absolútne len /home/<meno> a /users/<meno>
+    (aj C:/Users/<meno>, /cygdrive/c/Users/<meno>, /mnt/c/Users/<meno> na serveri s Windowsom)."""
+    drive = re.match(r"/?[a-z]:(/.*)?$", low) or re.match(r"/(?:cygdrive|mnt)/[a-z](/.*)?$", low)
+    if drive:
+        match = re.match(r"/users/[^/]+(?:/(.*))?$", drive.group(1) or "")
+        return (match.group(1) or "") if match else None
     if low in ("", ".", "~") or not low.startswith("/"):
         rest = low[1:] if low.startswith("~") else low
         return "" if rest in ("", ".", "/") else rest.lstrip("/")

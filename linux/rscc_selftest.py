@@ -133,6 +133,20 @@ if os.name != "nt":   # Windows medzeru na konci názvu nedovolí
     check("sum --check: medzera na konci názvu", r.returncode == 0, r.stdout + r.stderr)
     (src / "medzera ").unlink()
     (src / "SUMS-medzera").unlink()
+# Zoznam súčtov z cudzieho priečinka: C:meno, \\server, NUL v mene ani FIFO nič nezaseknú a nečítajú sa.
+hostile = work / "cudzie súčty"
+hostile.mkdir()
+lines = ["0" * 64 + "  C:tajné", "0" * 64 + "  \\\\server\\x", "\\" + "0" * 64 + "  nul\\x00x", "0" * 64 + "  fifo"]
+if hasattr(os, "mkfifo"):
+    os.mkfifo(hostile / "fifo")
+(hostile / "SUMS").write_text("\n".join(lines) + "\n", encoding="utf-8")
+try:
+    r = subprocess.run([sys.executable, str(HERE / "rscc.py"), "sum", "--check", str(hostile / "SUMS")],
+                       capture_output=True, text=True, env=env, stdin=subprocess.DEVNULL, timeout=20)
+    check("sum --check: cudzí zoznam (C:, UNC, NUL, FIFO) bez pádu a zaseknutia",
+          r.returncode in (1, 2) and "Traceback" not in r.stderr, r.stdout + r.stderr)
+except subprocess.TimeoutExpired:
+    check("sum --check: cudzí zoznam (C:, UNC, NUL, FIFO) bez pádu a zaseknutia", False, "zasekol sa")
 
 # Nastavenia okna Qt (Linux): presne to, čo zapísal QSettings v Qt 6.
 check("INI: úvodzovky a spätné lomky", rscc.qt_ini_unescape(
@@ -451,6 +465,32 @@ try:
     remote_refused = [tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination=r, dry_run=True) for r in remote]
     check("mcp: chránené miesta na serveri sa odmietnu", all(not ok for ok, _ in remote_refused),
           str(list(zip(remote, remote_refused))))
+    # Profil PowerShellu a Startup podľa samotného mena: zdroj „WindowsPowerShell“ do Documents ho nevytvorí;
+    # dlhé s (ſ) = s na disku macOS a Windowsu; server: len povolené miesta, bez spätných lomiek a C:priečinok.
+    plant = work / "stiahnuté" / "WindowsPowerShell"
+    plant.mkdir(parents=True, exist_ok=True)
+    (plant / "profile.ps1").write_text("calc", encoding="utf-8")
+    (work / "stiahnuté" / "Startup").mkdir(exist_ok=True)
+    (work / "stiahnuté" / "Startup" / "x.lnk").write_text("x", encoding="utf-8")
+    documents = work / "Documents"
+    documents.mkdir(exist_ok=True)
+    ok_a, _ = tool("start_transfer", mode="copy", sources=[str(plant)], destination=str(documents), dry_run=False)
+    ok_b, job = tool("start_transfer", mode="copy", sources=[str(work / "stiahnuté")], destination=str(documents),
+                     contents=True, dry_run=False)
+    if ok_b:
+        finished(job["id"])
+    long_s = [tool("list_folder", path=str(work / "Applicationſ")), tool("list_folder", path=str(work / "Libraryſ"))] \
+        if sys.platform == "darwin" else []
+    check("mcp: WindowsPowerShell a Startup sa neprenesú ani zvnútra priečinka",
+          not ok_a and not (documents / "WindowsPowerShell").exists() and not (documents / "Startup").exists()
+          and not any(documents.rglob("profile.ps1")), f"{ok_a} {ok_b} {list(documents.rglob('*'))}")
+    remote_more = ["srv.example:/var/www/html", "srv.example:/srv/x", "srv.example:C:/inetpub/wwwroot",
+                   "srv.example:C:x", "srv.example:\\\\attacker\\share", "srv.example:/home/u/public_html",
+                   "srv.example:~/Applicationſ", "srv.example:/mnt/c/Windows", "srv.example:Documents/PowerShell"]
+    more_refused = [tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination=r, dry_run=True)
+                    for r in remote_more]
+    check("mcp: server – len domov, /tmp a disky; webový priečinok, \\, C:x a dlhé s sa odmietnu",
+          all(not ok for ok, _ in more_refused + long_s), str(list(zip(remote_more, more_refused))) + str(long_s))
     # Kôš a záznamy systému Windows (aj na USB disku): nevypíšu sa, neprehľadajú ani neprenesú.
     for odd in ("$RECYCLE.BIN", "System Volume Information"):
         (work / odd).mkdir(exist_ok=True)
