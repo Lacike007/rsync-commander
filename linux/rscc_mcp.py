@@ -396,15 +396,16 @@ class Server:
                 # Na serveri sa PATH zistiť nedá: do domovského priečinka nesmie vzniknúť bin ani Applications.
                 for source in sources:
                     whole = contents or source.endswith(("/", "\\"))
-                    name = _key(os.path.basename(source.rstrip("/\\")))
+                    name = _key(os.path.basename(source.rstrip("/\\"))).rstrip(". ")
                     if not whole and name in ("bin", "applications"):
                         raise ToolError(f"'{name}' would become {HOME_PARTS[name]} on the server, which is off limits")
-                protect += ["/" + _ci("bin"), "/" + _ci_loose("bin"), "/" + _ci("Applications"),
-                            "/" + _ci_loose("Applications")]
+                home_names = [_ci("bin"), _ci_loose("bin"), _ci("Applications"), _ci_loose("Applications")]
+                protect += ["/" + n for n in home_names] + ["/" + n + "[. ]*" for n in home_names]
             if core.is_remote(destination):
                 # Zdroj „home“ skopírovaný napr. do /var by vytvoril /var/home/<meno>/bin – v akejkoľvek hĺbke nie.
                 protect += [f"{top}/*/{name}" for top in (_ci("home") + "*", _ci_loose("User") + "*")
-                            for name in (_ci("bin"), _ci_loose("bin"), _ci_loose("Applications"))]
+                            for name in (_ci("bin"), _ci_loose("bin"), _ci_loose("Applications"),
+                                         _ci("bin") + "[. ]*", _ci_loose("Applications") + "[. ]*")]
             protect = list(dict.fromkeys(protect))
             excludes = protect + [e for e in excludes if e not in protect]
         if any("\n" in e or "\r" in e for e in excludes):
@@ -632,8 +633,9 @@ def protected_excludes() -> list[str]:
         patterns.append(_ci(name))
         # Variant s „*“ namiesto s a i: ſ (dlhé s) a ı (turecké i) disky macOS a Windowsu berú ako s a i.
         if any(c in "sSiI" for c in name):
-            patterns.append("".join("*" if c in "sSiI" else _ci(c) for c in name))
-    return patterns
+            patterns.append(_ci_loose(name))
+    # Bodka alebo medzera na konci: server s Windowsom z „Startup.“ spraví Startup.
+    return patterns + [p + "[. ]*" for p in patterns if p != ".*"]
 
 
 def _fold(path: str) -> str:
