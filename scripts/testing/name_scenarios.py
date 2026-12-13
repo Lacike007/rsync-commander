@@ -232,6 +232,12 @@ BAD_OUT = re.compile("[\x00-\x08\x0b\x0c\x0d\x0e-\x1f\x7f\x80-\x9f]")   # raw co
 CTL_NAME = re.compile("[\x00-\x1f\x7f\x80-\x9f]")   # names with control characters (incl. \\t \\n)
 
 
+def msg_of(r: Run) -> str:
+    """The error line of the tool output (not the trailing 'Log:' line)."""
+    lines = [x for x in r.text.strip().splitlines() if x.strip() and not x.startswith("Log:")]
+    return (lines[-1] if lines else "(no message)")[:200]
+
+
 class Verdict(Exception):
     def __init__(self, status, why):
         super().__init__(why)
@@ -350,7 +356,9 @@ def run_name_case(label: str, name: str, kind: str, may_fail_clean=False, conten
         if not exp:
             c.limit = "name not storable (nothing was created)"
             return c
-        if NT:
+        if NT and len(item) >= 250:
+            may_fail_clean = True   # beyond MAX_PATH: whatever the tool does, it must be a clean message (or success)
+        elif NT:
             # name must be addressable through ordinary Win32 paths (CON, trailing dot/space are not)
             try:
                 ok = os.path.exists(item) and (os.path.isdir(item) if kind == "dir" else read_file(item) == data)
@@ -366,7 +374,7 @@ def run_name_case(label: str, name: str, kind: str, may_fail_clean=False, conten
         out_clean(c, r, name, "copy")
         if r.rc != 0:
             if may_fail_clean and r.text.strip() and "Traceback" not in r.text and not r.hung:
-                c.limit = f"tool refuses with message: {r.text.strip().splitlines()[-1][:160]}"
+                c.limit = f"tool refuses with message: {msg_of(r)}"
                 got = snapshot(dst) if os.path.isdir(lp(dst)) else {}
                 c.check(not got, "partial files left behind after refusal", r, got=str(sorted(got)[:5]))
                 sandbox_checks(c, sb)
@@ -587,14 +595,14 @@ def sc_toolong_dest():
             if n <= 255:
                 if r.rc != 0:
                     if NT:
-                        c.limit = "MAX_PATH / Win32 limit: " + (r.text.strip().splitlines() or [""])[-1][:120]
+                        c.limit = "MAX_PATH / Win32 limit: " + msg_of(r)
                     else:
                         c.check(False, "copy into 255-char folder name failed", r)
                 else:
                     c.check(snapshot(dst) == {"f.txt": ("f", sha(b"data\n"), 5)}, "content wrong", r)
             else:
                 c.check(r.rc != 0 and bool(r.text.strip()), "must fail with a message", r)
-                c.limit = "OS limit: " + (r.text.strip().splitlines() or ["(no message)"])[-1][:140]
+                c.limit = "OS limit: " + msg_of(r)
             sandbox_checks(c, sb, ("d" * n,))
             # missing source with too long name
             r = Run(["copy", j(S, "m" * n), j(sb, "dst")], j(sb, "cwd"), env)
@@ -646,7 +654,7 @@ def sc_deep():
                 clean = bool(msg) and "Traceback" not in msg and not r.hung
                 c.check(clean, "failure without a readable message / crash / hang", r)
                 if factor > 1 or NT:
-                    c.limit = "OS limit, tool refuses: " + (msg.splitlines() or ["(no message)"])[-1][:150]
+                    c.limit = "OS limit, tool refuses: " + msg_of(r)
                 else:
                     c.check(False, "copy under the limit failed", r)
                 partial = [k for k, v in got.items() if v[0] == "f"]

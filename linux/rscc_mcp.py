@@ -383,6 +383,14 @@ class Server:
                     protect += anchored_excludes(source, "" if whole else unicodedata.normalize("NFC", name) + "/")
             if not core.is_remote(destination):
                 protect += anchored_excludes(destination, "")
+            elif remote_home_root(destination):
+                # Na serveri sa PATH zistiť nedá: do domovského priečinka nesmie vzniknúť bin ani Applications.
+                for source in sources:
+                    whole = contents or source.endswith(("/", "\\"))
+                    name = os.path.basename(source.rstrip("/\\")).lower()
+                    if not whole and name in ("bin", "applications"):
+                        raise ToolError(f"'{name}' would become {HOME_PARTS[name]} on the server, which is off limits")
+                protect += ["/" + _ci("bin"), "/" + _ci("Applications")]
             protect = list(dict.fromkeys(protect))
             excludes = protect + [e for e in excludes if e not in protect]
         if any("\n" in e or "\r" in e for e in excludes):
@@ -697,12 +705,30 @@ def _remote_refusal(path: str) -> str | None:
     if low.startswith("/") and (any(_under(low, root) for root in POSIX_SYSTEM) or re.match(r"/lib[^/]*(/|$)", low)):
         return "a system folder on the server"
     parts = [p for p in low.split("/") if p and p != "~"]
-    reason = _name_refusal(parts)
+    rest = _remote_home_rest(low)
+    reason = _name_refusal([p for p in rest.split("/") if p], "home") if rest is not None else None
+    reason = reason or _name_refusal(parts)
     if reason:
         return reason
     if any(p in ("startup", "windowspowershell", "powershell") for p in parts):
         return "a startup or PowerShell folder on the server"
     return None
+
+
+def _remote_home_rest(low: str) -> str | None:
+    """Časť cesty na serveri za domovským priečinkom („“ pre domovský priečinok sám), alebo None, keď cesta
+    nevedie do domovského priečinka: relatívne cesty a ~/… sú v ňom, absolútne len /home/<meno> a /users/<meno>."""
+    if low in ("", ".", "~") or not low.startswith("/"):
+        rest = low[1:] if low.startswith("~") else low
+        return "" if rest in ("", ".", "/") else rest.lstrip("/")
+    match = re.match(r"/(?:home|users)/[^/]+(?:/(.*))?$", low)
+    return (match.group(1) or "") if match else None
+
+
+def remote_home_root(path: str) -> bool:
+    """Cieľ na serveri je priamo domovský priečinok (zdroj „bin“ by tam vytvoril ~/bin)."""
+    inner = re.sub(r"/+", "/", unicodedata.normalize("NFC", path.split(":", 1)[1]).replace("\\", "/"))
+    return _remote_home_rest(posixpath.normpath(inner.lower()) if inner else "") == ""
 
 
 def protected(path: str) -> str | None:

@@ -410,6 +410,16 @@ try:
     remote_refused = [tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination=r, dry_run=True) for r in remote]
     check("mcp: chránené miesta na serveri sa odmietnu", all(not ok for ok, _ in remote_refused),
           str(list(zip(remote, remote_refused))))
+    # Domovský priečinok na serveri: ~/bin a ~/Applications (aj relatívne a /home/<meno>/…), zdroj „bin“ do neho tiež nie.
+    (work / "bin").mkdir(exist_ok=True)
+    home_remote = ["srv.example:~/bin", "srv.example:bin/x", "srv.example:/home/u/Bin", "srv.example:~/APPLICATIONS/x",
+                   "srv.example:/Users/u/bin"]
+    home_refused = [tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination=r, dry_run=True)
+                    for r in home_remote]
+    home_refused += [tool("start_transfer", mode="copy", sources=[str(work / "bin")], destination=r, dry_run=True)
+                     for r in ("srv.example:", "srv.example:~", "srv.example:/home/u")]
+    check("mcp: ~/bin a ~/Applications na serveri sa odmietnu", all(not ok for ok, _ in home_refused),
+          str(home_refused))
     # hidden=true bez --allow-changes nič nezmení; skrytý priečinok sa nedá vypísať, porovnať ani spočítať.
     (hidden / "kľúč").write_text("tajné", encoding="utf-8")
     ok, listing = tool("list_folder", path=str(work), hidden=True)

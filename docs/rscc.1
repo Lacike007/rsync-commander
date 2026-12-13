@@ -158,7 +158,7 @@ in the home folder, the system temporary folder or on an external drive, never h
 \fIAppData\fR, a folder on \fBPATH\fR, \fI~/bin\fR, \fIApplications\fR, LaunchAgents, Startup or a
 PowerShell profile (also for listing, finding, comparing and checksums). Servers only over SSH: rsync daemon
 addresses (\fBrsync://\fR, \fIserver\fR\fB::\fR) are always refused, and so are hidden, library and system
-paths on the server; symbolic links on the server cannot be checked. Server passwords come only from the
+paths on the server and \fI~/bin\fR or \fI~/Applications\fR in its home folder; symbolic links on the server cannot be checked. Server passwords come only from the
 system wallet or an SSH key; nothing is asked in the terminal. Transfers still running when the AI
 application disconnects are cancelled.
 Setup: \fBclaude mcp add rsync\-commander \-\- rscc mcp\fR, or in the app Settings \(-> AI.

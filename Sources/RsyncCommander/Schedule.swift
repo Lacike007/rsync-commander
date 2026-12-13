@@ -540,7 +540,7 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
     func applyAI(_ object: [String: Any]) -> String? {
         // Čísla z odpovede AI: len rozumné celé čísla (obrovské 1e300 by pri prevode na Int zhodilo appku).
         func whole(_ value: Any?) -> Int? {
-            if let number = value as? Int { return abs(number) < 1_000_000 ? number : nil }
+            if let number = value as? Int { return number.magnitude < 1_000_000 ? number : nil }   // abs(Int.min) by spadol
             guard let double = value as? Double, double.isFinite, abs(double) < 1_000_000 else { return nil }
             return Int(double)
         }
