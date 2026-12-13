@@ -987,8 +987,9 @@ def _destination_link(sources: list[str], destination: str, contents: bool) -> s
         return os.path.islink(path) or junction(path)
     seen = 0
     for source in sources:
-        name = os.path.basename(source.rstrip("/\\")) if not core.is_remote(source) else \
-            posixpath.basename(source.split(":", 1)[1].rstrip("/")) or ""
+        # Pri zdroji na serveri meno cieľového priečinka nehádať (host:~ prinesie skutočné meno domovského priečinka):
+        # skontroluje sa celý cieľ.
+        name = os.path.basename(source.rstrip("/\\")) if not core.is_remote(source) else ""
         whole = contents or source.endswith(("/", "\\"))
         base = destination if whole or not name else os.path.join(destination, name)
         if linked(base):
@@ -996,8 +997,8 @@ def _destination_link(sources: list[str], destination: str, contents: bool) -> s
         if not core.is_remote(source):
             if not os.path.isdir(source):
                 continue
+            # Všetky priečinky, aj skryté a chránené: nech kontrola nevynechá nič, čo by rsync preniesol.
             for root, dirs, _files in os.walk(source):
-                dirs[:] = [d for d in dirs if not _hidden_part(d) and _key(d) not in PROTECTED_PARTS]
                 for d in dirs:
                     target = os.path.join(base, os.path.relpath(os.path.join(root, d), source))
                     if linked(target):
