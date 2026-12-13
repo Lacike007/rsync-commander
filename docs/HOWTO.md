@@ -766,7 +766,8 @@ On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`bre
   path parts starting with `-`, the system disk of a Mac server (`/Volumes/Macintosh HD/usr` …),
   backslashes, `C:folder`, wildcards, `..` and another user's `~name` – even with `--allow-changes`. Symbolic
   links on the server cannot be checked from here – a link in an ordinary folder can still lead elsewhere. That is
-  why transfers skip links that point outside the copied folder (`--safe-links`), so the AI cannot plant one.
+  why a folder containing symbolic links is not copied to a server at all, and other transfers skip links that
+  point outside the copied folder (`--safe-links`), so the AI cannot plant one.
   Checksums handle at most 20 GB per call.
 - **Server passwords** come only from the system wallet (Keychain, KWallet/GNOME Keyring, Credential
   Manager) or an SSH key. The AI never sees them.

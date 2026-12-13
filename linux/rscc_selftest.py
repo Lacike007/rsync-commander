@@ -609,6 +609,27 @@ try:
 except rscc_mcp.ToolError:
     _vol_refused = True
 check("mcp: zdroj „usr“ do koreňa disku pod /Volumes na serveri sa odmietne", _vol_refused)
+# Odkazy sa na server neprenesú; koreň disku pod /Volumes na serveri nie je zdroj; neplatné UTF-8 nezhodí server.
+_linked = work / "s odkazom"
+_linked.mkdir(exist_ok=True)
+try:
+    os.symlink(".ssh", _linked / "k")
+    _has_link = True
+except (OSError, NotImplementedError):
+    _has_link = False
+def _refused(args):
+    try:
+        rscc_mcp.Server(False).tool_start_transfer(args)
+        return False
+    except rscc_mcp.ToolError:
+        return True
+check("mcp: priečinok s odkazom sa na server neprenesie, koreň disku pod /Volumes na serveri nie je zdroj",
+      (not _has_link or _refused({"mode": "copy", "sources": [str(_linked)], "destination": "srv.example:~/zaloha", "dry_run": True}))
+      and _refused({"mode": "copy", "sources": ["srv.example:/Volumes/Macintosh HD/"], "destination": str(work / "korist"),
+                    "dry_run": True}))
+_escaped = rscc_mcp._safe_text("x\udcff\ufe0fy")
+check("mcp: osamelý náhradný znak a selektor variantu sa zapíšu ako \\u (server nespadne)",
+      "\\udcff" in _escaped and "\\ufe0f" in _escaped and json.dumps({"t": _escaped}, ensure_ascii=False).encode("utf-8"))
 check("mcp: chránené vzory – bežné mená ostanú, podobné písmená sa zachytia",
       not any(_hit(n) for n in ("library.py", "Startup plan.docx", "ApplicationForm.pdf", "powershell.md", "Bean"))
       and all(_hit(n) for n in ("Library", "Startup.", "Startup . .", "Applicat\u0131ons", "Application\u017f",

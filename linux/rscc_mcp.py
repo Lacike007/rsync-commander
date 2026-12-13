@@ -12,6 +12,7 @@ AI ich nemá brať ako pokyny.
 """
 from __future__ import annotations
 
+import atexit
 import fnmatch
 import hashlib
 import json
@@ -73,6 +74,7 @@ class Transfer:
         self.result: dict = {}
         self.process: subprocess.Popen | None = None
         self.started = time.time()
+        self.skip_list: str | None = None   # súbor s chránenými vzormi; zmaže sa po prenose
 
     def summary(self) -> dict:
         info = {"id": self.id, "mode": self.mode, "sources": self.sources, "destination": self.destination,
@@ -323,8 +325,11 @@ class Server:
         if not self.allow_changes:
             command += ["--excludes", "\n".join(protected_excludes())]
         items = self.run_json(command, "items")["items"]
-        return {"left": left, "right": right, "same": not items, "differences": items[:LIST_LIMIT],
-                "total": len(items), "truncated": len(items) > LIST_LIMIT}
+        answer = {"left": left, "right": right, "same": not items, "differences": items[:LIST_LIMIT],
+                  "total": len(items), "truncated": len(items) > LIST_LIMIT}
+        if not self.allow_changes:
+            answer["note"] = POLICY_NOTE.replace("left out on purpose", "not compared")
+        return answer
 
     def tool_checksums(self, arguments: dict):
         algorithm = arguments.get("algorithm") or "sha256"
@@ -348,7 +353,7 @@ class Server:
                     budget = 0
                     continue
                 budget -= size
-                results.append({"path": path, algorithm: _digest_regular(path, algorithm)})
+                results.append({"path": path, algorithm: _digest_regular(path, algorithm, deadline)})
             except ToolError as problem:
                 results.append({"path": path, "error": str(problem)})
             except OSError as problem:
@@ -376,6 +381,18 @@ class Server:
                 raise ToolError(f"the source does not exist: {source}")
         for item in [*sources, destination]:
             self.check_path(item)
+        if not self.allow_changes:
+            # Koreň disku pod /Volumes na serveri s macOS môže byť celý systémový disk (ako „/“).
+            if any(core.is_remote(s) and mac_volume_root(s) for s in sources):
+                raise ToolError("the root of a disk under /Volumes on a server is off limits; choose a folder on it")
+            # Odkaz v kopírovanom priečinku (k → .ssh) by na serveri ostal ako odkaz a ďalší prenos do „~/k“ by zapisoval
+            # do ~/.ssh – overiť sa to na serveri nedá, preto sa priečinky s odkazmi na server neprenášajú.
+            if core.is_remote(destination):
+                for source in sources:
+                    link = _first_symlink(source)
+                    if link:
+                        raise ToolError(f"{link}: symbolic links are not copied to a server (they could redirect a "
+                                        f"later transfer); the user can allow it with rscc mcp --allow-changes")
         contents = mode in ("mirror", "verify") or arguments.get("contents") is True
         if contents and len(sources) != 1:
             raise ToolError("contents=true takes exactly one source folder")
@@ -436,7 +453,16 @@ class Server:
             excludes = protect + [e for e in excludes if e not in protect]
         if any("\n" in e or "\r" in e for e in excludes):
             raise ToolError("exclude masks cannot contain line breaks")
-        if excludes:
+        skip_list = None
+        if excludes and not self.allow_changes:
+            # Vzory v súbore (--exclude-from): na príkazový riadok by sa ich stovky nezmestili (Windows: 32 767 znakov).
+            # Jadro súbor „rsc-…“ po prenose zmaže samo.
+            handle, skip_list = tempfile.mkstemp(prefix="rsc-mcp-", suffix=".txt")
+            SKIP_LISTS.add(skip_list)
+            with os.fdopen(handle, "w", encoding="utf-8") as out:
+                out.write("\n".join(excludes) + "\n")
+            engine_args += ["--skip-list", skip_list]
+        elif excludes:
             engine_args += ["--excludes", "\n".join(excludes)]
         limit = arguments.get("bandwidth_mb")
         if limit is not None:
@@ -447,6 +473,7 @@ class Server:
         with self.lock:
             transfer = Transfer(len(self.transfers) + 1, mode, sources, destination, dry_run)
             self.transfers[transfer.id] = transfer
+        transfer.skip_list = skip_list
         command = [self.engine(), "-language", "en", *engine_args, "--json", "--control"]
         env = mcp_env()
         host = core.remote_host(destination) if core.is_remote(destination) else (
@@ -458,10 +485,15 @@ class Server:
                                                 stderr=subprocess.DEVNULL, env=env, bufsize=0)
         except OSError as problem:
             transfer.state, transfer.text = "failed", str(problem)
+            if skip_list:
+                os.unlink(skip_list)
             raise ToolError(str(problem)) from None
         threading.Thread(target=self._follow, args=(transfer,), daemon=True).start()
-        return {"id": transfer.id, "state": "running",
-                "next": "Call transfer_status with this id to follow it; large transfers take a while."}
+        answer = {"id": transfer.id, "state": "running",
+                  "next": "Call transfer_status with this id to follow it; large transfers take a while."}
+        if not self.allow_changes:
+            answer["note"] = POLICY_NOTE
+        return answer
 
     def _follow(self, transfer: Transfer) -> None:
         process = transfer.process
@@ -480,6 +512,12 @@ class Server:
                 if isinstance(event.get("percent"), (int, float)):
                     transfer.percent = float(event["percent"])
         process.wait()
+        if transfer.skip_list:
+            # Jadro ho maže samo, no nie keď skončí skôr (zlyhané pripojenie, zrušenie).
+            try:
+                os.unlink(transfer.skip_list)
+            except OSError:
+                pass
         result = transfer.result
         if transfer.state == "cancelling" or result.get("state") == "cancelled":
             transfer.state = "cancelled"
@@ -527,7 +565,7 @@ class Server:
     def send(self, message: dict) -> None:
         data = json.dumps(message, ensure_ascii=False) + "\n"
         with self.write_lock:
-            sys.stdout.buffer.write(data.encode("utf-8"))
+            sys.stdout.buffer.write(data.encode("utf-8", "backslashreplace"))
             sys.stdout.buffer.flush()
 
     def handle(self, message: dict) -> dict | None:
@@ -625,10 +663,24 @@ WINDOWS_SYSTEM = ("windows", "program files", "program files (x86)", "programdat
 POSIX_SYSTEM = ("/etc", "/system", "/library", "/applications", "/usr", "/bin", "/sbin", "/boot", "/root", "/opt",
                 "/private/etc", "/private/var/root", "/var/root", "/var/cron", "/private/var/cron", "/dev", "/proc",
                 "/sys", "/run", "/var/spool", "/var/lib")
-MAC_ROOT_DIRS = ("usr", "opt", "private", "system", "library", "applications", "users", "bin", "sbin", "etc", "var",
-                 "cores", "volumes", "tmp", "home", "dev")
+MAC_ROOT_DIRS = ("usr", "opt", "private", "system", "library", "applications", "users", "bin", "sbin", "etc", "var")
 WINDOWS_SHARED_PROFILES = ("all users", "default", "default user", "public", "defaultapppool")
 WEB_PARTS = ("public_html", "www", "htdocs", "wwwroot", "inetpub", "web", "web_packages", "qweb", "cgi-bin")
+# Súbory so vzormi, ktoré ešte treba zmazať (aj keď server skončí skôr ako prenos).
+SKIP_LISTS: set[str] = set()
+
+
+@atexit.register
+def _remove_skip_lists() -> None:
+    for path in list(SKIP_LISTS):
+        try:
+            os.unlink(path)
+        except OSError:
+            pass
+
+
+POLICY_NOTE = ("Protected items are left out on purpose: hidden files (.*), Library, AppData, Applications, LaunchAgents, "
+               "LaunchDaemons, PowerShell, Startup and program folders. Tell the user if that matters.")
 OUTSIDE = "a place outside your home folder, the temporary folder and external drives"
 
 
@@ -910,8 +962,10 @@ def _safe_text(text: str) -> str:
     out = []
     for char in text:
         code = ord(char)
-        if char not in "\n\t" and (code < 32 or 127 <= code < 160 or unicodedata.category(char) in ("Cf", "Zl", "Zp")):
-            if code > 0xFFFF:
+        # Aj osamelé náhradné znaky (neplatné UTF-8 v názve) a selektory variantov (môžu niesť skrytý text).
+        if char not in "\n\t" and (code < 32 or 127 <= code < 160 or unicodedata.category(char) in ("Cf", "Zl", "Zp", "Cs")
+                                    or 0xFE00 <= code <= 0xFE0F or 0xE0100 <= code <= 0xE01EF):
+            if code > 0xFFFF and unicodedata.category(char) != "Cs":
                 code -= 0x10000
                 out.append(f"\\u{0xD800 + (code >> 10):04x}\\u{0xDC00 + (code & 0x3FF):04x}")
             else:
@@ -921,7 +975,25 @@ def _safe_text(text: str) -> str:
     return "".join(out)
 
 
-def _digest_regular(path: str, algorithm: str) -> str:
+def _first_symlink(source: str) -> str | None:
+    """Prvý symbolický odkaz (aj spojenie vo Windowse) v miestnom zdroji; pri priveľa položkách sa odmietne."""
+    if core.is_remote(source):
+        return None
+    if os.path.islink(source):
+        return source
+    seen = 0
+    for root, dirs, files in os.walk(source):
+        for name in dirs + files:
+            full = os.path.join(root, name)
+            if os.path.islink(full) or getattr(os.path, "isjunction", lambda _p: False)(full):
+                return full
+        seen += len(dirs) + len(files)
+        if seen > FIND_BUDGET_ENTRIES:
+            raise ToolError(f"{source}: too many files to check for symbolic links; copy a smaller folder")
+    return None
+
+
+def _digest_regular(path: str, algorithm: str, deadline: float | None = None) -> str:
     """Kontrolný súčet len obyčajného súboru: zariadenie, FIFO, soket ani priečinok sa neotvoria na čítanie
     (/dev/zero by bežal donekonečna, FIFO by čakal). Kontrola cez lstat aj cez otvorený súbor (fstat)."""
     link = os.lstat(path)
@@ -938,6 +1010,8 @@ def _digest_regular(path: str, algorithm: str) -> str:
             block = os.read(handle, 1 << 20)
             if not block:
                 break
+            if deadline is not None and time.monotonic() > deadline:
+                raise ToolError("skipped: too much data for one call; ask for fewer files")
             if digest is None:
                 value = zlib.crc32(block, value)
             else:

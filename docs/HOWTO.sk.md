@@ -750,8 +750,9 @@ Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`b
   NAS (`@appstore` …), časti cesty začínajúce `-`, systémový disk servera s macOS
   (`/Volumes/Macintosh HD/usr` …), ďalej spätné lomky, `C:priečinok`, zástupné
   znaky, `..` a cudzie `~meno` – aj s `--allow-changes`. Symbolické odkazy na serveri sa odtiaľto overiť
-  nedajú – odkaz v obyčajnom priečinku môže viesť inam. Preto prenos vynechá odkazy, ktoré vedú mimo kopírovaného
-  priečinka (`--safe-links`), takže AI si taký odkaz nepodstrčí. Kontrolné súčty spracujú najviac 20 GB naraz.
+  nedajú – odkaz v obyčajnom priečinku môže viesť inam. Preto sa priečinok so symbolickými odkazmi na server vôbec
+  neprenesie a iné prenosy vynechajú odkazy, ktoré vedú mimo kopírovaného priečinka (`--safe-links`), takže AI
+  si taký odkaz nepodstrčí. Kontrolné súčty spracujú najviac 20 GB naraz.
 - **Heslá k serverom** sa berú len z peňaženky systému (Kľúčenka, KWallet/GNOME Keyring, Správca
   poverení) alebo zo SSH kľúča. Nikdy ich nevidí AI.
 - Názvy súborov a výpisy, ktoré AI dostane, sú len dáta. Rsync Commander jej to výslovne hovorí, ale
