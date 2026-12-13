@@ -264,6 +264,8 @@ class Server:
         # Bez --allow-changes sa skryté položky nevypíšu, aj keď AI o ne požiada.
         command = ["--list-json", path] + (["--hidden"] if arguments.get("hidden") is True and self.allow_changes else [])
         entries = self.run_json(command, "entries")["entries"]
+        if "--hidden" not in command:
+            entries = [e for e in entries if not _hidden_part(str(e.get("name", "")))]
         entries = sorted(entries, key=lambda e: (not e.get("dir"), str(e.get("name", "")).lower()))
         shown = [{k: e[k] for k in ("name", "dir", "size", "mtime") if k in e} for e in entries[:LIST_LIMIT]]
         return {"path": path, "entries": shown, "total": len(entries), "truncated": len(entries) > LIST_LIMIT}
@@ -285,14 +287,14 @@ class Server:
         for root, dirs, files in os.walk(folder):
             if not hidden:
                 # Skryté položky a knižnice sa neprehľadávajú (rovnaké pravidlá ako pri prenose).
-                dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in PROTECTED_PARTS]
+                dirs[:] = [d for d in dirs if not _hidden_part(d) and d.lower() not in PROTECTED_PARTS]
             dirs.sort()
             visited += len(dirs) + len(files)
             if visited > FIND_BUDGET_ENTRIES or time.monotonic() > deadline:
                 return {"files": found, "truncated": True,
                         "note": "The search was cut short (too many folders); search a smaller folder."}
             for name in sorted(files):
-                if (hidden or not name.startswith(".")) and fnmatch.fnmatch(name.lower(), pattern):
+                if (hidden or not _hidden_part(name)) and fnmatch.fnmatch(name.lower(), pattern):
                     full = os.path.join(root, name)
                     try:
                         info = os.lstat(full)
@@ -563,7 +565,17 @@ class Server:
 # kopírovaných priečinkov (napr. ~/.ssh pri kopírovaní celého domovského priečinka, Library/LaunchAgents z priečinka
 # „Library“). Bez ohľadu na veľkosť písmen ([Ll]ibrary): disky macOS a Windowsu ju nerozlišujú, rsync áno.
 PROTECTED_NAMES = (".*", "Library", "AppData", "Applications", "LaunchAgents", "LaunchDaemons",
-                   "Documents/WindowsPowerShell", "Documents/PowerShell", "Start Menu/Programs/Startup")
+                   "Documents/WindowsPowerShell", "Documents/PowerShell", "Start Menu/Programs/Startup",
+                   "$RECYCLE.BIN", "System Volume Information")
+# Systémové priečinky Windowsu na diskoch (aj na USB disku pripojenom k Macu či Linuxu) – berú sa ako skryté.
+SYSTEM_HIDDEN = ("$recycle.bin", "system volume information")
+
+
+def _hidden_part(part: str) -> bool:
+    """Skrytá položka: bodka na začiatku, kôš a záznamy systému Windows; vo Windowse aj mená s $ ($WinREAgent …)."""
+    low = part.lower()
+    return (part.startswith(".") and part not in (".", "..")) or low in SYSTEM_HIDDEN \
+        or (core is not None and core.ON_WINDOWS and part.startswith("$"))
 # Mená, ktoré sa odmietnu v ktorejkoľvek časti cesty (malými písmenami).
 PROTECTED_PARTS = ("library", "appdata", "launchagents", "launchdaemons")
 # Mená, ktoré sa odmietnu priamo v domovskom priečinku.
@@ -649,7 +661,7 @@ def _area(real: str) -> tuple[str, str] | None:
 def _name_refusal(parts: list[str], kind: str = "") -> str | None:
     """Chránené mená v častiach cesty (malými písmenami): skryté položky, knižnice, položky spúšťané pri prihlásení,
     profily PowerShellu; v domovskom priečinku aj bin a Applications, na disku Windowsu systémové priečinky."""
-    hidden = next((p for p in parts if p.startswith(".") and p not in (".", "..")), None)
+    hidden = next((p for p in parts if _hidden_part(p)), None)
     if hidden:
         return f"a hidden file or folder ({hidden})"
     if kind == "home" and parts and parts[0] in HOME_PARTS:
@@ -671,7 +683,7 @@ def _local_refusal(path: str) -> str | None:
     """Miestna cesta bez --allow-changes: len v povolenej oblasti (zoznam povolených, nie zakázaných miest) a ani tam
     nie skryté položky, knižnice, priečinky s programami (PATH, ~/bin, ~/Applications) a spúšťané pri prihlásení."""
     literal = os.path.abspath(path)
-    hidden = _name_refusal([p.lower() for p in _fold(literal).split("/") if p.startswith(".")])
+    hidden = _name_refusal([p.lower() for p in _fold(literal).split("/") if _hidden_part(p)])
     if hidden:
         return hidden
     real = _real(literal)

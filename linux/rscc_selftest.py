@@ -386,7 +386,8 @@ try:
         return state
 
     # Zoznam povolených miest: mimo domova, dočasného priečinka a externých diskov nič (koreň disku, priečinok Pythonu).
-    root = os.path.abspath(os.sep)
+    # Vo Windowse koreň systémového disku: iný disk (napr. D:\ na CI) je povolený ako externý disk.
+    root = (os.environ.get("SystemDrive", "C:") + "\\") if os.name == "nt" else os.path.abspath(os.sep)
     outside = [tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")], destination=root, dry_run=True),
                tool("start_transfer", mode="copy", sources=[root], destination=str(target), dry_run=True),
                tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")],
@@ -450,6 +451,18 @@ try:
     remote_refused = [tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination=r, dry_run=True) for r in remote]
     check("mcp: chránené miesta na serveri sa odmietnu", all(not ok for ok, _ in remote_refused),
           str(list(zip(remote, remote_refused))))
+    # Kôš a záznamy systému Windows (aj na USB disku): nevypíšu sa, neprehľadajú ani neprenesú.
+    for odd in ("$RECYCLE.BIN", "System Volume Information"):
+        (work / odd).mkdir(exist_ok=True)
+        (work / odd / "tajné.txt").write_text("x", encoding="utf-8")
+    ok, listing = tool("list_folder", path=str(work))
+    ok2, found = tool("find_files", folder=str(work), mask="tajné*")
+    sys_refused = [tool("list_folder", path=str(work / "$RECYCLE.BIN")),
+                   tool("checksums", paths=[str(work / "System Volume Information" / "tajné.txt")])]
+    check("mcp: $RECYCLE.BIN a System Volume Information sa nevypíšu ani neprehľadajú",
+          ok and ok2 and not any(e["name"] in ("$RECYCLE.BIN", "System Volume Information") for e in listing["entries"])
+          and not found["files"] and not sys_refused[0][0] and "sha256" not in str(sys_refused[1][1]),
+          f"{listing} | {found} | {sys_refused}"[:2000])
     # Domovský priečinok na serveri: ~/bin a ~/Applications (aj relatívne a /home/<meno>/…), zdroj „bin“ do neho tiež nie.
     (work / "bin").mkdir(exist_ok=True)
     home_remote = ["srv.example:~/bin", "srv.example:bin/x", "srv.example:/home/u/Bin", "srv.example:~/APPLICATIONS/x",

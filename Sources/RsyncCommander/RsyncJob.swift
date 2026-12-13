@@ -310,7 +310,7 @@ final class RsyncJob {
         // 24 = niektoré zdrojové súbory počas prenosu zmizli; berieme ako varovanie.
         if status != 0 && status != 24 {
             failedStatus = status
-            let detail = errorLines.last.map { " – \($0)" } ?? ""
+            let detail = errorDetail.map { " – \($0)" } ?? ""
             finish(.failed(L("rsync skončil s kódom \(status)\(detail)")))
             return
         }
@@ -458,7 +458,7 @@ final class RsyncJob {
                 if let archiveError { self.sshErrorOutput(Data((archiveError + "\n").utf8)) }
                 if let completeError { self.sshErrorOutput(Data((completeError + "\n").utf8)) }
                 guard ok else {
-                    let detail = self.errorLines.last.map { " – \($0)" } ?? ""
+                    let detail = self.errorDetail.map { " – \($0)" } ?? ""
                     self.finish(.failed(L("Prenos cez SSH skončil s kódom \(status)\(detail)")))
                     return
                 }
@@ -485,6 +485,11 @@ final class RsyncJob {
         }
         currentFile = ByteCountFormatter.string(fromByteCount: sent, countStyle: .file)
         onUpdate?(self)
+    }
+
+    /// Riadok chyby do správy: konkrétna príčina („rsync: … No such file …“) pred súhrnom „rsync error: … (code 23)“.
+    private var errorDetail: String? {
+        errorLines.last { !$0.hasPrefix("rsync error:") && !$0.hasPrefix("rsync warning:") } ?? errorLines.last
     }
 
     private func sshErrorOutput(_ chunk: Data) {
