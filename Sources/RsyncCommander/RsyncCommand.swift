@@ -215,8 +215,9 @@ enum RsyncCommand {
     }
 
     static func arguments(phase: Phase, options: JobOptions, tool: RsyncTool) -> [String] {
-        // Bez odkazov: -a bez -l (funguje aj starý openrsync, ktorý --no-links nepozná).
-        var args: [String] = options.noLinks == true ? [options.archive ? "-rptgoD" : "-rt"] : [options.archive ? "-a" : "-rlt"]
+        // Bez odkazov: -a bez -l (funguje aj starý openrsync, ktorý --no-links nepozná) a bez -D (FIFO zo servera
+        // by neskoršie čítanie zaseklo).
+        var args: [String] = options.noLinks == true ? [options.archive ? "-rptgo" : "-rt"] : [options.archive ? "-a" : "-rlt"]
 
         switch phase {
         case .verify:

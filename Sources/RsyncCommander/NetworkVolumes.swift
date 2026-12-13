@@ -263,15 +263,17 @@ enum NetworkVolumes {
         return path
         #else
         // Vlastné čistenie (., .., //): standardizedFileURL by z /private/var spravil späť /var – odkaz by sa točil dookola.
-        var parts: [String] = []
-        let absolute = path.hasPrefix("/") ? path : FileManager.default.currentDirectoryPath + "/" + path
-        for part in (absolute as NSString).expandingTildeInPath.split(separator: "/").map(String.init) {
-            if part == "." { continue }
-            if part == ".." { if !parts.isEmpty { parts.removeLast() }; continue }
-            parts.append(part)
-        }
+        // „..“ sa rieši až počas prechodu, keď je časť pred ním už bez odkazov (ako realpath).
+        let expanded = (path as NSString).expandingTildeInPath
+        let absolute = expanded.hasPrefix("/") ? expanded : FileManager.default.currentDirectoryPath + "/" + expanded
+        let parts = absolute.split(separator: "/").map(String.init).filter { $0 != "." }
         var current = ""
         for (index, part) in parts.enumerated() {
+            if part == ".." {
+                current = (current as NSString).deletingLastPathComponent
+                if current == "/" { current = "" }
+                continue
+            }
             let next = current + "/" + part
             let rest = parts[(index + 1)...].joined(separator: "/")
             if onNetwork(next, mounts) { return rest.isEmpty ? next : next + "/" + rest }

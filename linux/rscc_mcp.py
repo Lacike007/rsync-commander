@@ -389,7 +389,7 @@ class Server:
             if any(core.is_remote(s) and mac_volume_root(s) for s in sources):
                 raise ToolError("the root of a disk under /Volumes on a server is off limits; choose a folder on it")
             # Odkaz už v cieli (k → .ssh): s --ignore-existing ho rsync nenahradí priečinkom, ale zapíše cezeň.
-            if not core.is_remote(destination):
+            if not core.is_remote(destination) and mode != "verify":
                 link = _destination_link(sources, destination, contents)
                 if link:
                     raise ToolError(f"{link}: the destination has a symbolic link where the copy would put a folder; "
@@ -992,7 +992,8 @@ def _destination_link(sources: list[str], destination: str, contents: bool) -> s
         name = os.path.basename(source.rstrip("/\\")) if not core.is_remote(source) else ""
         whole = contents or source.endswith(("/", "\\"))
         base = destination if whole or not name else os.path.join(destination, name)
-        if linked(base):
+        # Samotný cieľ už overil check_path (skutočná cesta); kontrolujú sa len priečinky pod ním.
+        if base != destination and linked(base):
             return base
         if not core.is_remote(source):
             if not os.path.isdir(source):

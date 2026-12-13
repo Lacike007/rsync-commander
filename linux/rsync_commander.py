@@ -6585,9 +6585,16 @@ def _on_network_or_auto(path: str, mounts: list) -> bool:
 def link_resolved(path: str, mounts: list, hops: int = 0) -> str:
     """Cesta s rozbalenými odkazmi po jednom (lstat a readlink len na lokálnych častiach): zastaví sa, len čo časť cesty
     leží na sieťovom disku alebo autofs – na nedostupný server sa tak nikdy nesiahne (realpath by mohol visieť)."""
-    parts = [p for p in os.path.normpath(os.path.abspath(path)).split("/") if p]
+    # „..“ sa rieši až počas prechodu, keď je časť pred ním už bez odkazov (ako realpath); normpath by ho zložil skôr.
+    expanded = os.path.expanduser(path)
+    absolute = expanded if expanded.startswith("/") else os.getcwd() + "/" + expanded
+    parts = [p for p in absolute.split("/") if p and p != "."]
     current = ""
     for index, part in enumerate(parts):
+        if part == "..":
+            current = os.path.dirname(current) if current else ""
+            current = "" if current == "/" else current
+            continue
         nxt = current + "/" + part
         rest = "/".join(parts[index + 1:])
         if _on_network_or_auto(nxt, mounts):
