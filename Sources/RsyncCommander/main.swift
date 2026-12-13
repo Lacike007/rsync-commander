@@ -715,8 +715,10 @@ if CommandLine.arguments.contains("--tools-selftest") {
               "porovnanie: --files-from prenesie aj názvy začínajúce # a ;")
         try? FileManager.default.removeItem(at: root)
     }
-    check(FolderCompare.parse(">f+++++++++ n\\#012l\n>f+++++++++ ok\n").map(\.path), ["ok"],
-          "porovnanie: názov s \\#012 sa preskočí")
+    let ambiguous = FolderCompare.merge(leftToRight: FolderCompare.parse(">f+++++++++ n\\#012l\n>f+++++++++ ok\n"),
+                                        rightToLeft: [])
+    check(ambiguous.map { "\($0.path) \($0.ambiguous) \($0.checked)" }, ["n\\#012l true false", "ok false true"],
+          "porovnanie: názov s \\#012 ostane ako rozdiel, ale neoznačený a nesynchronizuje sa")
     check([AI.url(.claude, prompt: "Zhrň & prelož?", desktopApp: false)?.absoluteString ?? "-",
            AI.url(.claude, prompt: "a", desktopApp: true)?.absoluteString ?? "-",
            AI.url(.chatgpt, prompt: "x y", desktopApp: false)?.absoluteString ?? "-",

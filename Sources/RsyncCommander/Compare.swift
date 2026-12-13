@@ -12,6 +12,9 @@ struct CompareItem {
     /// Smer prenosu: true = zľava doprava.
     var toRight: Bool
     var checked: Bool
+    /// Názov, ktorý rsync nevie ukázať jednoznačne (nový riadok \#012 / \#015 a doslovné „\#012“ splývajú): ukáže sa
+    /// ako rozdiel, ale synchronizovať sa nedá – inak by sa mohol preniesť iný súbor.
+    var ambiguous = false
 
     /// Pri súbore, ktorý je len na jednej strane, sa smer zmeniť nedá.
     var canFlip: Bool { kind != .onlyLeft && kind != .onlyRight }
@@ -56,8 +59,6 @@ enum FolderCompare {
             guard action != ".", type == "f" || type == "L" else { continue }
             var path = ns.substring(with: m.range(at: 4))
             if type == "L", let arrow = path.range(of: " -> ") { path = String(path[..<arrow.lowerBound]) }
-            // Názov s novým riadkom (\#012) a názov s doslovným „\#012“ by po dekódovaní splynuli: preskočiť.
-            guard !path.contains("\\#012"), !path.contains("\\#015") else { continue }
             result.append((path, ns.substring(with: m.range(at: 3)).hasPrefix("+")))
         }
         return result
@@ -80,6 +81,11 @@ enum FolderCompare {
         for entry in rightToLeft where seen.insert(entry.path).inserted {
             items.append(CompareItem(path: entry.path, kind: entry.isNew ? .onlyRight : .newerRight,
                                      toRight: false, checked: true))
+        }
+        // Nejednoznačný názov ostane v zozname ako rozdiel (porovnanie nesmie povedať „zhodujú sa“), no neoznačený.
+        for index in items.indices where items[index].path.contains("\\#012") || items[index].path.contains("\\#015") {
+            items[index].ambiguous = true
+            items[index].checked = false
         }
         return items.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
     }
