@@ -451,8 +451,6 @@ class Server:
             excludes = protect + [e for e in excludes if e not in protect]
         if any("\n" in e or "\r" in e for e in excludes):
             raise ToolError("exclude masks cannot contain line breaks")
-        if excludes and self.allow_changes:
-            engine_args += ["--excludes", "\n".join(excludes)]
         limit = arguments.get("bandwidth_mb")
         if limit is not None:
             if (not isinstance(limit, (int, float)) or isinstance(limit, bool) or not math.isfinite(limit)
@@ -461,8 +459,9 @@ class Server:
             engine_args += ["--bw", f"{float(limit):g}"]
         engine = self.engine()
         skip_list = None
-        if excludes and not self.allow_changes:
-            # Vzory v súbore (--exclude-from): na príkazový riadok by sa ich stovky nezmestili (Windows: 32 767 znakov).
+        if excludes:
+            # Vzory v súbore (--exclude-from) – aj s --allow-changes: maska nikdy nie je argument jadra (hodnota ako
+            # „--import-filezilla“ by ho inak mohla prepnúť do iného režimu): na príkazový riadok by sa ich stovky nezmestili (Windows: 32 767 znakov).
             # Riadok s # alebo ; na začiatku by bol komentár – taká maska sa zapíše ako [#]… Jadro súbor „rsc-…“ po
             # prenose zmaže samo; inak ho zmaže tento server.
             lines = [("[" + e[0] + "]" + e[1:]) if e[:1] in "#;" and e else e for e in excludes]

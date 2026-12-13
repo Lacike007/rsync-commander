@@ -5918,9 +5918,11 @@ class Favorites:
             else:
                 # Priečinok v domovskom priečinku na inom počítači (macOS, Linux, Windows) sa preloží na ten tu.
                 path_here = local_home_path(raw, home)
-                if not os.path.isdir(path_here):
+                # Len absolútna cesta (ako na macOS): relatívna by v rscc a MCP znamenala iný priečinok.
+                if not os.path.isabs(path_here) or not os.path.isdir(path_here):
                     skipped += 1
                     continue
+                path_here = os.path.abspath(path_here)
             name = item.get("name") if isinstance(item.get("name"), str) else ""
             if is_remote(raw) and not windows_path:
                 # Port a kľúč patria k serveru; čo už je nastavené tu, sa neprepíše.

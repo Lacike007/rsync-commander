@@ -60,14 +60,33 @@ if Bundle.main.bundleIdentifier == "local.rsynccommander" {
     }
 }
 
+/// Režim jadra (--headless, --compare, --askpass …) je len prvý argument s „--“ za úvodnými dvojicami ako
+/// „-language sk“. Neskorší argument (napr. maska vylúčenia „--import-filezilla“) tak jadro neprepne do iného režimu.
+let engineModeIndex: Int? = {
+    let args = CommandLine.arguments
+    var index = 1
+    // Úvodné dvojice „-language sk“ a globálne prepínače bez hodnoty (--force-7zip pre testy) sa preskočia.
+    while index < args.count, args[index].hasPrefix("-") {
+        if args[index] == "--force-7zip" { index += 1; continue }
+        if args[index].hasPrefix("--") { break }
+        index += 2
+    }
+    return index < args.count && args[index].hasPrefix("--") ? index : nil
+}()
+
+func modeFlag(_ flag: String) -> Int? {
+    guard let index = engineModeIndex, CommandLine.arguments[index] == flag else { return nil }
+    return index
+}
+
 #if canImport(AppKit)
-if let flag = CommandLine.arguments.firstIndex(of: "--status-icon-preview"), flag + 1 < CommandLine.arguments.count {
+if let flag = modeFlag("--status-icon-preview"), flag + 1 < CommandLine.arguments.count {
     Icons.writeStatusPreview(to: CommandLine.arguments[flag + 1])
     exit(0)
 }
 
 // Všetky dialógy do PNG (kontrola rozloženia bez obrazovky): --dialog-snapshots <priečinok>
-if let flag = CommandLine.arguments.firstIndex(of: "--dialog-snapshots"), flag + 1 < CommandLine.arguments.count {
+if let flag = modeFlag("--dialog-snapshots"), flag + 1 < CommandLine.arguments.count {
     _ = NSApplication.shared
     let out = URL(fileURLWithPath: CommandLine.arguments[flag + 1])
     try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
@@ -132,20 +151,20 @@ if let flag = CommandLine.arguments.firstIndex(of: "--dialog-snapshots"), flag +
 }
 
 // Karty Nastavení do PNG (kontrola rozloženia bez obrazovky): --settings-snapshot <priečinok>
-if let flag = CommandLine.arguments.firstIndex(of: "--settings-snapshot"), flag + 1 < CommandLine.arguments.count {
+if let flag = modeFlag("--settings-snapshot"), flag + 1 < CommandLine.arguments.count {
     _ = NSApplication.shared
     SettingsWindowController.writeSnapshots(to: CommandLine.arguments[flag + 1])
     exit(0)
 }
 
 // ssh sa cez appku pýta na heslo (viď SSH.environment).
-if let flag = CommandLine.arguments.firstIndex(of: "--askpass") {
+if let flag = modeFlag("--askpass") {
     let prompt = flag + 1 < CommandLine.arguments.count ? CommandLine.arguments[flag + 1] : ""
     Askpass.run(prompt: prompt)
 }
 
 // Prenos miest z FileZilly bez okna. Vypíše len počty, nie názvy ani adresy.
-if CommandLine.arguments.contains("--import-filezilla") {
+if (modeFlag("--import-filezilla") != nil) {
     let outcome = FileZillaImport.run(includePasswords: CommandLine.arguments.contains("--with-passwords"))
     print("imported=\(outcome.imported.count) updated=\(outcome.updated.count) skipped=\(outcome.skipped.count) passwords=\(outcome.passwords) warnings=\(outcome.warnings.count)")
     for (_, reason) in outcome.skipped { print("skipped: \(reason)") }
@@ -154,7 +173,7 @@ if CommandLine.arguments.contains("--import-filezilla") {
 #endif
 
 // Test rozpoznania vzdialených ciest a ochrany pre starý rsync: --path-selftest
-if CommandLine.arguments.contains("--path-selftest") {
+if (modeFlag("--path-selftest") != nil) {
     let legacy = RsyncTool(path: "/usr/bin/rsync", version: "openrsync", isModern: false)
     let modern = RsyncTool(path: "/opt/homebrew/bin/rsync", version: "3.5.2", isModern: true)
     // (cesta, je vzdialená, je démon, starý rsync ju má odmietnuť)
@@ -250,7 +269,7 @@ if CommandLine.arguments.contains("--path-selftest") {
 #if canImport(AppKit)
 // Kontrola vydávania uloženého hesla cez AskpassBroker: --askpass-selftest
 // Heslo dostane len ten, kto má jednorazový kľúč, a len raz.
-if CommandLine.arguments.contains("--askpass-selftest") {
+if (modeFlag("--askpass-selftest") != nil) {
     let account = "selftest-\(UUID().uuidString.prefix(8))@example.invalid"
     let secret = "s3cret \(UUID().uuidString.prefix(6)) ž"
     var failed = 0
@@ -311,7 +330,7 @@ if CommandLine.arguments.contains("--askpass-selftest") {
 }
 
 // Kontrola, že Kľúčenka funguje: uloží, prečíta a zmaže skúšobnú položku.
-if CommandLine.arguments.contains("--keychain-selftest") {
+if (modeFlag("--keychain-selftest") != nil) {
     let account = "selftest-\(UUID().uuidString)"
     let saved = Keychain.set("abc123", for: account)
     let read = Keychain.get(account)
@@ -323,7 +342,7 @@ if CommandLine.arguments.contains("--keychain-selftest") {
 
 // Výpis priečinka pre okno na Linuxe, v JSON: --list-json <cesta | server:/cesta | /archív.zip/vnútri> [--hidden]
 // Odpoveď je jeden objekt: {"entries":[{"name","path","dir","size","mtime"}]} alebo {"error":"…"}.
-if let flag = CommandLine.arguments.firstIndex(of: "--list-json"), flag + 1 < CommandLine.arguments.count {
+if let flag = modeFlag("--list-json"), flag + 1 < CommandLine.arguments.count {
     let target = CommandLine.arguments[flag + 1]
     let hidden = CommandLine.arguments.contains("--hidden")
     func emit(_ entries: [FileEntry]?, _ failure: String?) -> Never {
@@ -380,7 +399,7 @@ if let flag = CommandLine.arguments.firstIndex(of: "--list-json"), flag + 1 < Co
 }
 
 // Test výpisu priečinka: --list <cesta alebo server:/cesta>
-if let flag = CommandLine.arguments.firstIndex(of: "--list"), flag + 1 < CommandLine.arguments.count {
+if let flag = modeFlag("--list"), flag + 1 < CommandLine.arguments.count {
     let target = CommandLine.arguments[flag + 1]
     let done: ([FileEntry]?, String?) -> Void = { entries, failure in
         if let failure { print("chyba: \(failure)"); exit(1) }
@@ -397,7 +416,7 @@ if let flag = CommandLine.arguments.firstIndex(of: "--list"), flag + 1 < Command
 }
 
 // Test výpočtu času naplánovaných prenosov: --schedule-selftest
-if CommandLine.arguments.contains("--schedule-selftest") {
+if (modeFlag("--schedule-selftest") != nil) {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(identifier: "Europe/Bratislava")!
     func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int, _ min: Int) -> Date {
@@ -463,7 +482,7 @@ if CommandLine.arguments.contains("--schedule-selftest") {
 }
 
 // Sieťové disky: rozpoznanie, poistka pred spustením, „používa ho panel/prenos“, ponuka Pripojiť znova: --netvolume-selftest
-if CommandLine.arguments.contains("--netvolume-selftest") {
+if (modeFlag("--netvolume-selftest") != nil) {
     var failed = 0
     func expect(_ ok: Bool, _ what: String) {
         if !ok { failed += 1 }
@@ -755,7 +774,7 @@ if CommandLine.arguments.contains("--netvolume-selftest") {
 
 #if canImport(AppKit)
 // Virtuálny panel (výsledky hľadania ako zoznam v paneli): --pane-selftest
-if CommandLine.arguments.contains("--pane-selftest") {
+if (modeFlag("--pane-selftest") != nil) {
     _ = NSApplication.shared
     var failed = 0
     func check(_ ok: Bool, _ what: String) {
@@ -786,7 +805,7 @@ if CommandLine.arguments.contains("--pane-selftest") {
 #endif
 
 // Test pravidiel hromadného premenovania a masky hľadania: --tools-selftest
-if CommandLine.arguments.contains("--tools-selftest") {
+if (modeFlag("--tools-selftest") != nil) {
     let names = ["IMG_001.JPG", "IMG_002.JPG", "poznámky.txt", ".zshrc", "priečinok"]
     var failed = 0
     func check(_ got: [String], _ want: [String], _ what: String) {
@@ -1140,7 +1159,7 @@ if CommandLine.arguments.contains("--tools-selftest") {
 }
 
 // Výpis priečinka na serveri bez rsyncu (skript pre sh), spustený lokálne: --shell-list-selftest
-if CommandLine.arguments.contains("--shell-list-selftest") {
+if (modeFlag("--shell-list-selftest") != nil) {
     let fm = FileManager.default
     let root = fm.temporaryDirectory.appendingPathComponent("rsc-shell-\(Platform.pid)").path
     try? fm.createDirectory(atPath: root + "/data/podpriečinok s medzerou", withIntermediateDirectories: true)
@@ -1199,7 +1218,7 @@ if CommandLine.arguments.contains("--shell-list-selftest") {
 
 // AI cez API proti skúšobnému serveru (scripts/testing/fake_ai_server.py): --ai-api-selftest <adresa>
 #if canImport(AppKit)
-if let flag = CommandLine.arguments.firstIndex(of: "--ai-api-selftest"), flag + 1 < CommandLine.arguments.count {
+if let flag = modeFlag("--ai-api-selftest"), flag + 1 < CommandLine.arguments.count {
     let base = CommandLine.arguments[flag + 1]
     // Skutočné nastavenia AI sa po teste vrátia (test beží aj na počítači, kde ich niekto používa).
     let keys = ["aiApiBaseURL", "aiApiProvider", "aiApiModel.custom", "aiApiEnabled"]
@@ -1297,7 +1316,7 @@ if let flag = CommandLine.arguments.firstIndex(of: "--ai-api-selftest"), flag + 
 #endif
 
 // Porovnanie čísel verzií pre kontrolu aktualizácií: --update-selftest
-if CommandLine.arguments.contains("--update-selftest") {
+if (modeFlag("--update-selftest") != nil) {
     // (kandidát, aktuálna, je novší)
     let cases: [(String, String, Bool)] = [
         ("2.5", "2.4", true), ("v2.5", "2.4", true), ("2.4", "2.4", false), ("2.4.0", "2.4", false),
@@ -1315,7 +1334,7 @@ if CommandLine.arguments.contains("--update-selftest") {
 }
 
 // Skutočná otázka na GitHub, vypíše posledné vydanie: --update-check
-if CommandLine.arguments.contains("--update-check") {
+if (modeFlag("--update-check") != nil) {
     UpdateCheck.fetchLatest { version in
         guard let version else { print("chyba"); exit(1) }
         print("latest=\(version) current=\(UpdateCheck.currentVersion) newer=\(UpdateCheck.isNewer(version, than: UpdateCheck.currentVersion))")
@@ -1325,7 +1344,7 @@ if CommandLine.arguments.contains("--update-check") {
 }
 
 // Výpis priečinka vnútri archívu: --archive-list </cesta/archív.zip[/vnútri]>
-if let flag = CommandLine.arguments.firstIndex(of: "--archive-list"), flag + 1 < CommandLine.arguments.count {
+if let flag = modeFlag("--archive-list"), flag + 1 < CommandLine.arguments.count {
     guard let location = Archives.split(CommandLine.arguments[flag + 1]) else { print("chyba: nie je archív"); exit(1) }
     let (tree, failure) = ArchiveReader.read(location.archive)
     guard let tree, let items = tree.folders[location.inner] else { print("chyba: \(failure ?? "priečinok v archíve nie je")"); exit(1) }
@@ -1336,7 +1355,7 @@ if let flag = CommandLine.arguments.firstIndex(of: "--archive-list"), flag + 1 <
 }
 
 // Rozbalenie položiek z archívu do dočasného priečinka, vypíše cesty: --archive-extract </cesta/archív.zip/položka>...
-if let flag = CommandLine.arguments.firstIndex(of: "--archive-extract"), flag + 1 < CommandLine.arguments.count {
+if let flag = modeFlag("--archive-extract"), flag + 1 < CommandLine.arguments.count {
     ArchiveReader.extract(Array(CommandLine.arguments[(flag + 1)...])) { paths, failure in
         guard let paths else { print("chyba: \(failure ?? "")"); exit(1) }
         paths.forEach { print($0) }
@@ -1490,14 +1509,14 @@ func imageSelfTest() -> Bool {
 }
 
 // Rýchle akcie nad obrázkami (sips, PDFKit): --image-selftest
-if CommandLine.arguments.contains("--image-selftest") {
+if (modeFlag("--image-selftest") != nil) {
     let ok = imageSelfTest()
     print(ok ? "all passed" : "failed")
     exit(ok ? 0 : 1)
 }
 
 // Panel sa obnoví sám, keď do zobrazeného priečinka niečo uloží iná appka: --watch-selftest
-if CommandLine.arguments.contains("--watch-selftest") {
+if (modeFlag("--watch-selftest") != nil) {
     let folder = NSTemporaryDirectory() + "rsc-watch-" + UUID().uuidString.prefix(8)
     try? FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(atPath: folder) }
@@ -1546,7 +1565,7 @@ if CommandLine.arguments.contains("--watch-selftest") {
 #endif
 
 // Šifrovaný export obľúbených: tam a späť, zlé heslo, zmenený súbor, kontrola cudzích položiek. --favorites-selftest
-if CommandLine.arguments.contains("--favorites-selftest") {
+if (modeFlag("--favorites-selftest") != nil) {
     var failed = 0
     func check(_ ok: Bool, _ what: String) {
         if !ok { failed += 1 }
@@ -1619,14 +1638,14 @@ if CommandLine.arguments.contains("--favorites-selftest") {
 }
 
 // Názvy súborov ikon obľúbených, ktoré majú byť v Resources/Emoji: --icon-keys
-if CommandLine.arguments.contains("--icon-keys") {
+if (modeFlag("--icon-keys") != nil) {
     for icon in FavoriteMark.icons { print(FavoriteMark.key(icon)) }
     exit(0)
 }
 #endif
 
 // Test veľkosti priečinka na serveri rovnakým príkazom ako v paneli: --remote-size <server:/cesta>
-if let flag = CommandLine.arguments.firstIndex(of: "--remote-size"), flag + 1 < CommandLine.arguments.count,
+if let flag = modeFlag("--remote-size"), flag + 1 < CommandLine.arguments.count,
    let remote = RemoteLocation(CommandLine.arguments[flag + 1]) {
     SSH.run(host: remote.host, command: "du -sk -- " + SSH.quote(remote.path)) { status, output in
         print("status=\(status)", output)
@@ -1636,7 +1655,7 @@ if let flag = CommandLine.arguments.firstIndex(of: "--remote-size"), flag + 1 < 
 }
 
 // Vypíše vzory pre --exclude-from k zadaným cestám: --exclude-patterns <cesta>...
-if let flag = CommandLine.arguments.firstIndex(of: "--exclude-patterns") {
+if let flag = modeFlag("--exclude-patterns") {
     for path in CommandLine.arguments[(flag + 1)...] { print(OverwriteCheck.excludePattern(path)) }
     exit(0)
 }
@@ -1644,7 +1663,7 @@ if let flag = CommandLine.arguments.firstIndex(of: "--exclude-patterns") {
 // Kontrola pred prepísaním (okno na Linuxe a Windowse): --overwrite-check [voľby prenosu] <cieľ> <zdroj>...
 // Voľby musia byť tie isté ako pri prenose (--contents, --excludes …) – inak by kontrola porovnávala iné
 // cesty než prenos a ten by prepisoval bez opýtania.
-if let flag = CommandLine.arguments.firstIndex(of: "--overwrite-check"), flag + 2 < CommandLine.arguments.count {
+if let flag = modeFlag("--overwrite-check"), flag + 2 < CommandLine.arguments.count {
     var options = JobOptions()
     var rest = Array(CommandLine.arguments[(flag + 1)...])
     // Prepínače s voľným textom idú prvé: ich hodnota môže vyzerať ako iný prepínač.
@@ -1675,7 +1694,7 @@ if let flag = CommandLine.arguments.firstIndex(of: "--overwrite-check"), flag + 
 
 // Porovnanie priečinkov: --compare <vľavo> <vpravo> [--checksum] [--json] [--no-archive] [--keep-ds-store] [--excludes vzory]
 // S --json jeden riadok pre okno na Linuxe: {"items":[{"path","kind","toRight","checked"}]} alebo {"error":"…"}.
-if let flag = CommandLine.arguments.firstIndex(of: "--compare"), flag + 2 < CommandLine.arguments.count {
+if let flag = modeFlag("--compare"), flag + 2 < CommandLine.arguments.count {
     var rest = Array(CommandLine.arguments[(flag + 3)...])
     var options = JobOptions()
     if let i = rest.firstIndex(of: "--excludes"), i + 1 < rest.count {
@@ -1712,7 +1731,7 @@ if let flag = CommandLine.arguments.firstIndex(of: "--compare"), flag + 2 < Comm
 // Skrytý režim bez UI na testovanie jadra:
 //   RsyncCommander --headless <copy|move|mirror|verify> <cieľ> <zdroj>... [--bw MB] [--no-verify] [--dry-run] [--contents]
 //       [--no-archive] [--no-partial] [--compress] [--checksum-compare] [--keep-ds-store] [--excludes vzory] [--extra-args parametre]
-if let flag = CommandLine.arguments.firstIndex(of: "--headless") {
+if let flag = modeFlag("--headless") {
     // Hneď na začiatku: signál od okna (pozastavenie, zrušenie), ktorý príde skôr, než sa nižšie nastaví
     // jeho spracovanie, nesmie jadro ukončiť.
     #if !os(Windows)
