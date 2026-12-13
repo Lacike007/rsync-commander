@@ -588,10 +588,11 @@ try:
 finally:
     rscc_mcp.CHECKSUM_BUDGET_BYTES = saved_bytes
 check("mcp: checksums má rozpočet dát", "skipped" in str(sums_cut) and "sha256" not in str(sums_cut[0]), str(sums_cut))
-odd_remote = ["h:--log-file=/srv/http/x.php", "h:dir/-e", "h:/Volumes/Macintosh HD/opt/homebrew/bin",
-              "h:/Volumes/Macintosh HD/usr/local/bin", "h:/Volumes/Data/Users/other/x"]
+odd_remote = ["srv.example:--log-file=/srv/http/x.php", "srv.example:dir/-e",
+              "srv.example:/Volumes/Macintosh HD/opt/homebrew/bin", "srv.example:/Volumes/Macintosh HD/usr/local/bin",
+              "srv.example:/Volumes/Data/Users/other/x"]
 check("mcp: server – pomlčka na začiatku časti a systémový disk Macu cez /Volumes sa odmietnu",
-      all(rscc_mcp.protected(r) for r in odd_remote) and rscc_mcp.protected("h:/Volumes/USB/zaloha") is None,
+      all(rscc_mcp.protected(r) for r in odd_remote) and rscc_mcp.protected("srv.example:/Volumes/USB/zaloha") is None,
       str([(r, rscc_mcp.protected(r)) for r in odd_remote]))
 # Chránené vzory nezahodia bežné súbory (library.py, Startup plan.docx, Bean) a zachytia podobné písmená.
 _pat = rscc_mcp.protected_excludes()
@@ -602,7 +603,7 @@ _usr = work / "usr"
 _usr.mkdir(exist_ok=True)
 _vol = rscc_mcp.Server(False)
 try:
-    _vol.tool_start_transfer({"mode": "copy", "sources": [str(_usr)], "destination": "h:/Volumes/Macintosh HD",
+    _vol.tool_start_transfer({"mode": "copy", "sources": [str(_usr)], "destination": "srv.example:/Volumes/Macintosh HD",
                               "dry_run": True})
     _vol_refused = False
 except rscc_mcp.ToolError:
