@@ -6600,7 +6600,8 @@ def link_resolved(path: str, mounts: list, hops: int = 0) -> str:
         nxt = current + "/" + part
         rest = "/".join(parts[index + 1:])
         if _on_network_or_auto(nxt, mounts):
-            return nxt + ("/" + rest if rest else "")
+            # Ďalej sa na disk nesiaha; zvyšok sa len textovo vyčistí („..“), nech „/mnt/nas/../x“ nie je pod /mnt/nas.
+            return posixpath.normpath(nxt + ("/" + rest if rest else ""))
         try:
             is_link = hops < 40 and stat.S_ISLNK(os.lstat(nxt).st_mode)
             target = os.readlink(nxt) if is_link else ""

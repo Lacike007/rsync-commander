@@ -276,7 +276,14 @@ enum NetworkVolumes {
             }
             let next = current + "/" + part
             let rest = parts[(index + 1)...].joined(separator: "/")
-            if onNetwork(next, mounts) { return rest.isEmpty ? next : next + "/" + rest }
+            if onNetwork(next, mounts) {
+                // Ďalej sa na disk nesiaha; zvyšok sa len textovo vyčistí („..“), nech „/mnt/nas/../x“ nie je pod /mnt/nas.
+                var clean: [String] = next.split(separator: "/").map(String.init)
+                for piece in rest.split(separator: "/").map(String.init) where piece != "." {
+                    if piece == ".." { if !clean.isEmpty { clean.removeLast() } } else { clean.append(piece) }
+                }
+                return "/" + clean.joined(separator: "/")
+            }
             var info = stat()
             if hops < 40, lstat(next, &info) == 0, info.st_mode & S_IFMT == S_IFLNK,
                let target = try? FileManager.default.destinationOfSymbolicLink(atPath: next) {

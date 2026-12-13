@@ -74,6 +74,24 @@ let engineModeIndex: Int? = {
     return index < args.count && args[index].hasPrefix("--") ? index : nil
 }()
 
+// Foundation číta dvojice „-kľúč hodnota“ z celého príkazového riadka ako nastavenia (napr. -rsyncPath /iný/rsync).
+// V režime jadra platia len dvojice pred režimom (-language, -forceSystemRsync); neskoršie (cesty, hodnoty) nie.
+if let modeIndex = engineModeIndex {
+    let args = CommandLine.arguments
+    var leading: [String: Any] = [:]
+    var index = 1
+    while index + 1 < modeIndex {
+        if args[index].hasPrefix("-"), !args[index].hasPrefix("--") {
+            leading[String(args[index].dropFirst())] = args[index + 1]
+            index += 2
+        } else {
+            index += 1
+        }
+    }
+    UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain)
+    UserDefaults.standard.setVolatileDomain(leading, forName: UserDefaults.argumentDomain)
+}
+
 func modeFlag(_ flag: String) -> Int? {
     guard let index = engineModeIndex, CommandLine.arguments[index] == flag else { return nil }
     return index
