@@ -137,7 +137,10 @@ a dry run, no verification, update only, skip existing, compression, a speed lim
 when a transfer is already running, rscc asks whether to queue the new one or start it alongside (Ctrl+T:
 pause with P, start now with N, move in the queue with \- and +, cancel with Delete). F9 also offers
 TFTP (send the selected file to a network device or download into the pane's folder) and the serial
-console (tio, picocom, minicom or screen runs in the same terminal, PuTTY on Windows). SSH passwords are asked in a dialog
+console (tio, picocom, minicom or screen runs in the same terminal, PuTTY on Windows). Alt+F7 (or F9 \(-> Find Files)
+finds files by name masks and optionally by text inside, also on a server, and shows the results as a list
+in the pane: F3, F5, F6, F8 and Shift+F6 work on them as in a folder, Backspace goes back to the folder; in
+Find duplicates, P puts all copies into the pane. SSH passwords are asked in a dialog
 of the interface.
 .IP
 Plain \fBrscc\fR without a command prints the overview of commands; the first time in a terminal it

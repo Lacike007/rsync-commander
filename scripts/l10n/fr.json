@@ -1336,5 +1336,16 @@
  "Zobraziť v paneli": "Afficher dans le panneau",
  "Označte v zozname výsledkov súbory alebo priečinky, ktoré chcete %@.": "Sélectionnez dans la liste de résultats les fichiers ou dossiers à %@.",
  "Viac…": "Plus…",
- "Menej": "Moins"
+ "Menej": "Moins",
+ "V zozname výsledkov to nejde – ⌫ vráti panel do priečinka.": "Impossible dans une liste de résultats – ⌫ ramène le panneau au dossier.",
+ "Hľadať súbory… (Alt+F7)": "Rechercher des fichiers… (Alt+F7)",
+ "Názov (masky, napr. *.jpg *.png):": "Nom (masques, p. ex. *.jpg *.png) :",
+ "Obsahuje text (nepovinné):": "Contient le texte (facultatif) :",
+ "Aj v podpriečinkoch": "Aussi dans les sous-dossiers",
+ "Hľadať": "Rechercher",
+ "P všetky do panela": "P tout dans le panneau",
+ "Duplikáty": "Doublons",
+ "Hľadá sa…": "Recherche…",
+ "Hľadanie zlyhalo: %@": "La recherche a échoué : %s",
+ "Zobrazilo sa prvých %@ nájdených.": "Seuls les %d premiers résultats sont affichés."
 }

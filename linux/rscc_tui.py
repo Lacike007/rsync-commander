@@ -324,6 +324,28 @@ EN = {
     "Adresa „%s“ sa nenašla.": "The address “%s” was not found.",
     "Zariadenie odmietlo prenos: %s": "The device refused the transfer: %s",
     "Sériový port": "Serial port",
+    "V zozname výsledkov to nejde – ⌫ vráti panel do priečinka.": "Not possible in a list of results – ⌫ takes the pane back to the folder.",
+    "Hľadať súbory": "Find Files",
+    "Hľadať súbory… (Alt+F7)": "Find Files… (Alt+F7)",
+    "Názov (masky, napr. *.jpg *.png):": "Name (masks, e.g. *.jpg *.png):",
+    "Obsahuje text (nepovinné):": "Contains text (optional):",
+    "Aj v podpriečinkoch": "Also in subfolders",
+    "Hľadať": "Find",
+    "P všetky do panela": "P all to the pane",
+    "Duplikáty": "Duplicates",
+    "Hľadá sa…": "Searching…",
+    "Hľadanie zlyhalo: %s": "Search failed: %s",
+    "Nič sa nenašlo.": "Nothing found.",
+    "Hľadanie: %s": "Search: %s",
+    "Zobrazilo sa prvých %d nájdených.": "Showing the first %d found.",
+    "Do zoznamu výsledkov sa kopírovať nedá": "You cannot copy into a list of results",
+    "V druhom paneli otvorte priečinok, kam sa má kopírovať.": "Open the destination folder in the other pane.",
+    "V zozname výsledkov sa priečinok vytvoriť nedá": "You cannot create a folder in a list of results",
+    "Stlačte ⌫ – vrátite sa do priečinka, z ktorého sa hľadalo.": "Press ⌫ to go back to the folder that was searched.",
+    "Viac položiek má rovnaký názov": "Several items have the same name",
+    "„%s“ je medzi označenými viackrát (z rôznych priečinkov). Do jedného priečinka sa naraz preniesť nedajú – jedna by prepísala druhú. Označte len jednu z nich.": "“%s” is selected more than once (from different folders). They cannot go into one folder at once – one would overwrite the other. Select only one of them.",
+    "Hromadné premenovanie funguje v priečinku": "Batch rename works in a folder",
+    "výsledky – ⌫ späť do priečinka": "results – ⌫ back to the folder",
 }
 
 HELP_SK = """Rsync Commander v termináli – dva panely
@@ -348,6 +370,8 @@ HELP_SK = """Rsync Commander v termináli – dva panely
   Ctrl+D         po porovnaní (F9) označí rozdiely – potom F5
   Ctrl+O         príkazový riadok v priečinku (na serveri cez ssh), exit sa vráti
   Ctrl+N         hromadné premenovanie s príkladmi a ukážkou
+  Alt+F7         hľadať súbory (aj na serveri) – výsledky v paneli ako zoznam: F3 F5 F6 F8, ⌫ späť;
+                 v duplikátoch P = všetky do panela
   Esc a číslica  namiesto F1–F10 (Esc 5 = F5), keď terminál F-klávesy neposiela
 
 Kopíruje a presúva sa do priečinka v druhom paneli; obsah sa po prenose overí kontrolnými súčtami.
@@ -375,6 +399,8 @@ HELP_EN = """Rsync Commander in the terminal – two panes
   Ctrl+D         after comparing (F9) selects the differences – then F5
   Ctrl+O         command line in the folder (over ssh on a server), exit returns
   Ctrl+N         rename several items with examples and a preview
+  Alt+F7         find files (also on a server) – results as a list in the pane: F3 F5 F6 F8, ⌫ back;
+                 in duplicates P = all to the pane
   Esc and a digit  instead of F1–F10 (Esc 5 = F5) when the terminal does not send F keys
 
 Copy and move go to the folder in the other pane; the contents are verified with checksums afterwards.
@@ -403,6 +429,8 @@ HELP_FR = """Rsync Commander dans le terminal – deux panneaux
   Ctrl+D             après la comparaison (F9) sélectionne les différences – puis F5
   Ctrl+O             ligne de commande dans le dossier (via ssh sur un serveur), exit revient
   Ctrl+N             renommer par lot avec exemples et aperçu
+  Alt+F7             rechercher des fichiers (aussi sur un serveur) – résultats en liste dans le panneau :
+                     F3 F5 F6 F8, ⌫ retour ; dans les doublons P = tout dans le panneau
   Esc et un chiffre  au lieu de F1–F10 (Esc 5 = F5) si le terminal n’envoie pas les touches F
 
 La copie et le déplacement vont vers le dossier de l’autre panneau ; le contenu est ensuite vérifié par sommes de contrôle.
@@ -430,6 +458,8 @@ HELP_ES = """Rsync Commander en el terminal – dos paneles
   Ctrl+D             tras comparar (F9) selecciona las diferencias; después F5
   Ctrl+O             línea de comandos en la carpeta (por ssh en un servidor), exit vuelve
   Ctrl+N             renombrado por lotes con ejemplos y vista previa
+  Alt+F7             buscar archivos (también en un servidor) – resultados como lista en el panel:
+                     F3 F5 F6 F8, ⌫ volver; en duplicados P = todo al panel
   Esc y un dígito    en lugar de F1–F10 (Esc 5 = F5) si el terminal no envía las teclas F
 
 Copiar y mover van a la carpeta del otro panel; después se verifica el contenido con sumas de comprobación.
@@ -457,6 +487,8 @@ HELP_CS = """Rsync Commander v terminálu – dva panely
   Ctrl+D             po porovnání (F9) označí rozdíly – potom F5
   Ctrl+O             příkazový řádek ve složce (na serveru přes ssh), exit se vrátí
   Ctrl+N             hromadné přejmenování s příklady a náhledem
+  Alt+F7             hledat soubory (i na serveru) – výsledky v panelu jako seznam: F3 F5 F6 F8, ⌫ zpět;
+                     v duplikátech P = vše do panelu
   Esc a číslice      místo F1–F10 (Esc 5 = F5), když terminál F-klávesy neposílá
 
 Kopíruje a přesouvá se do složky v druhém panelu; obsah se po přenosu ověří kontrolními součty.
@@ -484,6 +516,8 @@ HELP_PL = """Rsync Commander w terminalu – dwa panele
   Ctrl+D             po porównaniu (F9) zaznacza różnice – potem F5
   Ctrl+O             wiersz poleceń w folderze (na serwerze przez ssh), exit wraca
   Ctrl+N             zmiana nazw grupowo z przykładami i podglądem
+  Alt+F7             szukaj plików (także na serwerze) – wyniki jako lista w panelu: F3 F5 F6 F8, ⌫ wstecz;
+                     w duplikatach P = wszystko do panelu
   Esc i cyfra        zamiast F1–F10 (Esc 5 = F5), gdy terminal nie wysyła klawiszy F
 
 Kopiowanie i przenoszenie idzie do folderu w drugim panelu; zawartość jest potem weryfikowana sumami kontrolnymi.
@@ -1275,6 +1309,118 @@ class TransferDialog(Dialog):
             self.dismiss(None)
 
 
+class SearchScreen(Dialog):
+    """Alt+F7: hľadanie súborov v priečinku panela (aj na serveri); výsledky sa ukážu v paneli ako zoznam."""
+
+    def __init__(self, folder: str, remote: bool):
+        super().__init__()
+        self.folder, self.remote = folder, remote
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(Text(T("Hľadať súbory") + " – " + core.safe(display_path(self.folder))), classes="title")
+            yield Static(Text(T("Názov (masky, napr. *.jpg *.png):")))
+            yield Input(value="*", id="mask")
+            yield Static(Text(T("Obsahuje text (nepovinné):")))
+            yield Input(id="text")
+            yield Checkbox(T("Aj v podpriečinkoch"), value=True, id="deep")
+            with Horizontal(classes="buttons"):
+                yield Button(T("Zrušiť"), id="no")
+                yield Button(T("Hľadať"), id="yes", variant="primary")
+
+    def on_mount(self) -> None:
+        self.query_one("#mask", Input).focus()
+
+    def _finish(self) -> None:
+        masks = self.query_one("#mask", Input).value.replace(";", " ").split() or ["*"]
+        self.dismiss({"masks": masks, "text": self.query_one("#text", Input).value,
+                      "deep": self.query_one("#deep", Checkbox).value})
+
+    def on_input_submitted(self, _event: Input.Submitted) -> None:
+        self._finish()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "yes":
+            self._finish()
+        else:
+            self.dismiss(None)
+
+
+SEARCH_LIMIT = 5000
+
+
+def name_matches(name: str, masks: list[str]) -> bool:
+    """Masky ako filter panela: bez * ? [ sa hľadá časť mena; veľkosť písmen nehrá rolu."""
+    low = name.casefold()
+    for mask in masks:
+        mask = mask.casefold()
+        if not any(c in mask for c in "*?["):
+            mask = f"*{mask}*"
+        if fnmatch.fnmatchcase(low, mask):
+            return True
+    return False
+
+
+def contains_text(path: str, needle: bytes) -> bool:
+    """Obsahuje súbor text (UTF-8, bez ohľadu na veľkosť písmen ASCII)? Číta po blokoch, s prekryvom."""
+    tail = b""
+    try:
+        with open(path, "rb") as handle:
+            while True:
+                block = handle.read(1 << 20)
+                if not block:
+                    return False
+                if needle in (tail + block).lower():
+                    return True
+                tail = block[-len(needle):].lower()
+    except OSError:
+        return False
+
+
+def search_local(base: str, masks: list[str], text: str, deep: bool, hidden: bool) -> tuple[list[dict], bool]:
+    """Nájdené položky s menami relatívnymi k base; druhá hodnota = zoznam bol orezaný na SEARCH_LIMIT."""
+    needle = text.encode("utf-8").lower() if text else b""
+    found: list[dict] = []
+    for folder, dirs, files in os.walk(base):
+        if not hidden:
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+        dirs.sort(key=str.casefold)
+        candidates = ([] if needle else [(d, True) for d in dirs]) + [(f, False) for f in sorted(files, key=str.casefold)]
+        for name, folder_entry in candidates:
+            if (not hidden and name.startswith(".")) or not name_matches(name, masks):
+                continue
+            path = os.path.join(folder, name)
+            try:
+                info = os.stat(path)
+            except OSError:
+                continue
+            if needle and (not stat.S_ISREG(info.st_mode) or not contains_text(path, needle)):
+                continue
+            found.append({"name": os.path.relpath(path, base), "dir": folder_entry, "mtime": info.st_mtime,
+                          "size": None if folder_entry else info.st_size})
+            if len(found) >= SEARCH_LIMIT:
+                return found, True
+        if not deep:
+            break
+    return found, False
+
+
+def search_remote_command(inner: str, masks: list[str], text: str, deep: bool, hidden: bool) -> str:
+    """Príkaz find pre server (POSIX: -exec … {} +, bez GNU -printf); riadky „d cesta“ a „f cesta“."""
+    names = " -o ".join(f"-iname {shlex.quote(m if any(c in m for c in '*?[') else f'*{m}*')}" for m in masks)
+    prune = "" if hidden else "-name '.?*' -prune -o "
+    depth = "" if deep else "-maxdepth 1 "
+    start = f"cd -- {remote_arg(inner)} && " if inner else ""
+    # Nečitateľné priečinky (find skončí s 1) nevadia – chybové hlásenia sa zahodia, nájdené ostanú.
+    if text:
+        action = f"-type f -exec grep -l -i -F -e {shlex.quote(text)} {{}} + 2>/dev/null | sed 's/^/f /'"
+        command = start + f"find . -mindepth 1 {depth}{prune}\\( {names} \\) " + action
+    else:
+        command = start + (f"find . -mindepth 1 {depth}{prune}\\( {names} \\) "
+                           "\\( -type d -exec printf 'd %s\\n' {} + -o -exec printf 'f %s\\n' {} + \\) 2>/dev/null")
+    return "sh -c " + shlex.quote(command)
+
+
 class Job:
     """Jeden prenos vo fronte."""
     counter = 0
@@ -1602,7 +1748,8 @@ class DuplicatesScreen(ModalScreen):
     DuplicatesScreen .hint { height: 1; color: $text-muted; }
     """
     BINDINGS = [Binding("escape", "close", show=False), Binding("space", "toggle", show=False),
-                Binding("a", "auto", show=False), Binding("delete,f8", "delete", show=False)]
+                Binding("a", "auto", show=False), Binding("delete,f8", "delete", show=False),
+                Binding("p", "to_pane", show=False)]
 
     def __init__(self, base: str, groups: list[list[tuple[str, int]]], digests: dict[str, tuple] | None = None):
         super().__init__()
@@ -1620,8 +1767,8 @@ class DuplicatesScreen(ModalScreen):
             table.add_column(T("Súbor"), key="path")
             table.add_column(Text(T("Veľkosť"), justify="right"), key="size", width=10)
             yield table
-            yield Static(Text(T("Medzera označiť · A v každej skupine všetky okrem prvého · Delete zmazať označené · Esc zavrieť")),
-                         classes="hint")
+            yield Static(Text(T("Medzera označiť · A v každej skupine všetky okrem prvého · Delete zmazať označené · Esc zavrieť")
+                              + " · " + T("P všetky do panela")), classes="hint")
 
     def on_mount(self) -> None:
         self.refresh_rows()
@@ -1709,6 +1856,10 @@ class DuplicatesScreen(ModalScreen):
 
     def action_close(self) -> None:
         self.dismiss(None)
+
+    def action_to_pane(self) -> None:
+        """Všetky súbory zo všetkých skupín do panela ako zoznam (kopírovať, presunúť, zmazať ako v priečinku)."""
+        self.dismiss([path for group in self.groups for path, _size in group])
 
 
 def file_sha256(path: str) -> str:
@@ -1827,6 +1978,9 @@ class Pane(Vertical):
         self.archive: str | None = None        # otvorený archív (len na čítanie) a priečinok v ňom
         self.inner = ""
         self.marks: dict[str, str] = {}        # porovnanie panelov: meno → only / newer / older
+        # Zoznam výsledkov (hľadanie, duplikáty): path = priečinok hľadania, mená položiek = cesty relatívne k nemu,
+        # takže F3/F4/F5/F6/F8 fungujú ako v priečinku. back = kam sa vráti ⌫.
+        self.virtual: dict | None = None
 
     def compose(self) -> ComposeResult:
         yield Static(Text(""), classes="path")
@@ -1850,6 +2004,12 @@ class Pane(Vertical):
 
     def load(self, path: str | None = None, focus_name: str | None = None, archive: str | None = None,
              inner: str = "") -> None:
+        if path is not None and self.virtual is not None:
+            self.virtual = None
+            self.selected.clear()
+            self.dir_sizes.clear()
+            self.marks.clear()
+            self.all_entries = []
         if path is not None and (path != self.path or archive != self.archive):
             self.selected.clear()
             self.dir_sizes.clear()
@@ -1859,15 +2019,64 @@ class Pane(Vertical):
             self.archive, self.inner = archive, inner
         self.loading = True
         self.error = ""
-        self.query_one(".path", Static).update(shown(display_path(self.path)))
+        self.update_path()
         self.query_one(".info", Static).update(Text(T("Načítava sa…")))
         self._load(self.path, focus_name)
+
+    def update_path(self) -> None:
+        if self.virtual is not None:
+            self.query_one(".path", Static).update(shown("🔍 " + self.virtual["title"] + " · " + display_path(self.path)))
+        else:
+            self.query_one(".path", Static).update(shown(display_path(self.path)))
+
+    def show_virtual(self, title: str, base: str, entries: list[dict]) -> None:
+        """Výsledky hľadania alebo duplikáty ako zoznam v paneli (mená = cesty relatívne k base)."""
+        back = (self.path, self.current_name()) if self.virtual is None else self.virtual["back"]
+        if self.archive:
+            back = (os.path.dirname(self.archive), os.path.basename(self.archive))
+        self.archive, self.inner = None, ""
+        self.selected.clear()
+        self.dir_sizes.clear()
+        self.marks.clear()
+        self.end_search()
+        self.path = base
+        self.virtual = {"title": title, "back": back}
+        self.all_entries = entries
+        self.loading, self.error, self.free = False, "", ""
+        self.update_path()
+        self.populate()
+        self.table.move_cursor(row=1 if self.table.row_count > 1 else 0, animate=False)
+
+    def virtual_renamed(self, old: str, new: str) -> None:
+        for entry in self.all_entries:
+            if entry["name"] == old:
+                entry["name"] = new
+
+    def virtual_removed(self, names: set[str]) -> None:
+        self.all_entries = [e for e in self.all_entries if e["name"] not in names]
+        self.selected -= names
+
+    def restat_virtual(self, path: str) -> list[dict]:
+        """Obnovenie zoznamu výsledkov: na tomto počítači zmiznú zmazané a presunuté položky, veľkosti sa obnovia."""
+        if is_remote(path):
+            return list(self.all_entries)
+        entries = []
+        for entry in self.all_entries:
+            try:
+                info = os.stat(os.path.join(path, entry["name"]))
+            except OSError:
+                continue
+            folder = stat.S_ISDIR(info.st_mode)
+            entries.append({**entry, "dir": folder, "size": None if folder else info.st_size, "mtime": info.st_mtime})
+        return entries
 
     @work(thread=True, exclusive=True, group="list")
     def _load(self, path: str, focus_name: str | None) -> None:
         hidden = self.app_.show_hidden
         try:
-            if self.archive:
+            if self.virtual is not None:
+                entries, free = self.restat_virtual(path), ""
+            elif self.archive:
                 entries, free = list_archive(self.archive, self.inner, self.app_.env), ""
             elif is_remote(path):
                 entries, free = list_remote(path, hidden, self.app_.env), ""
@@ -1950,7 +2159,7 @@ class Pane(Vertical):
             table.columns[next(iter(table.columns))].auto_width = False
         table.clear()
         colors = self.app_.colors
-        if self.archive or parent(self.path) != self.path:
+        if self.archive or self.virtual is not None or parent(self.path) != self.path:
             table.add_row(Text("..", style=colors["dir"]), Text(""), Text(""), key="..")
         for entry in self.entries:
             name = core.safe(entry["name"])
@@ -1987,6 +2196,8 @@ class Pane(Vertical):
                 text = T("filter: %s") % core.safe(self.filter) + " · " + text
             if self.free:
                 text += " · " + T("voľné: %s") % self.free
+            if self.virtual is not None:
+                text += " · " + T("výsledky – ⌫ späť do priečinka")
         self.query_one(".info", Static).update(Text(text))
 
     def current_name(self) -> str | None:
@@ -2033,6 +2244,10 @@ class Pane(Vertical):
                 self.app_.action_view()
 
     def go_up(self) -> None:
+        if self.virtual is not None:
+            path, focus = self.virtual["back"]
+            self.load(path, focus_name=focus)
+            return
         if self.archive:
             if self.inner:
                 head, name = posixpath.split(self.inner)
@@ -2093,7 +2308,8 @@ class Pane(Vertical):
         low = text.casefold()
         rows = [row.key.value for row in self.table.ordered_rows]
         names = [n for n in rows if n != ".."]
-        hit = next((n for n in names if n.casefold().startswith(low)), None) \
+        own = lambda n: n.replace("\\", "/").rsplit("/", 1)[-1].casefold()  # noqa: E731 – v zozname výsledkov meno bez priečinka
+        hit = next((n for n in names if own(n).startswith(low)), None) \
             or next((n for n in names if low in n.casefold()), None)
         if hit is None:
             return False
@@ -2231,6 +2447,7 @@ class Commander(App):
         Binding("ctrl+d", "select_differences", show=False),
         Binding("ctrl+o", "shell", show=False),
         Binding("ctrl+n", "multi_rename", show=False),
+        Binding("alt+f7", "search", show=False, priority=True),
     ]
 
     def __init__(self, left: str, right: str):
@@ -2506,7 +2723,7 @@ class Commander(App):
                    ("compare", T("Porovnať panely")), ("select_differences", T("Označiť rozdiely (Ctrl+D)")),
                    ("saved_jobs", T("Uložené úlohy…")), ("unpack", T("Rozbaliť do druhého panela")),
                    ("pack", T("Zbaliť do ZIP…")), ("shell", T("Príkazový riadok tu (Ctrl+O)")),
-                   ("multi_rename", T("Hromadné premenovanie… (Ctrl+N)")), ("duplicates", T("Hľadať duplikáty…")),
+                   ("multi_rename", T("Hromadné premenovanie… (Ctrl+N)")), ("search", T("Hľadať súbory… (Alt+F7)")), ("duplicates", T("Hľadať duplikáty…")),
                    ("dir_size", T("Veľkosť priečinkov")),
                    ("tftp", T("TFTP – zariadenie v sieti…")), ("serial", T("Sériová konzola…")),
                    ("checksums", T("Kontrolné súčty…")), ("sort_menu", T("Triediť…")), ("filter", T("Filter…")),
@@ -2593,6 +2810,13 @@ class Commander(App):
             return True
         return False
 
+    def in_results(self, *panes: Pane) -> bool:
+        """Porovnanie, zrkadlenie, overenie či ZIP potrebujú skutočný priečinok, nie zoznam výsledkov."""
+        if any(pane.virtual is not None for pane in panes):
+            self.notify(T("V zozname výsledkov to nejde – ⌫ vráti panel do priečinka."), severity="warning", markup=False)
+            return True
+        return False
+
     def action_edit(self) -> None:
         if self.read_only(self.active):
             return
@@ -2615,6 +2839,10 @@ class Commander(App):
         pane = self.active
         if self.read_only(pane):
             return
+        if pane.virtual is not None:
+            self.notify(T("V zozname výsledkov sa priečinok vytvoriť nedá") + "\n" +
+                        T("Stlačte ⌫ – vrátite sa do priečinka, z ktorého sa hľadalo."), severity="warning", markup=False)
+            return
 
         def create(name) -> None:
             if not name:
@@ -2633,14 +2861,21 @@ class Commander(App):
         if not entry:
             return
 
+        # V zozname výsledkov je meno cesta od priečinka hľadania: premenuje sa len posledná časť, v jej priečinku.
+        folder, own = "", entry["name"]
+        if pane.virtual is not None:
+            folder, own = posixpath.split(entry["name"]) if is_remote(pane.path) else os.path.split(entry["name"])
+
         def rename(name) -> None:
-            if not name or name == entry["name"]:
+            if not name or name == own:
                 return
             if "/" in name or (core.ON_WINDOWS and "\\" in name):
                 self.notify(T("Názov nesmie obsahovať lomku."), severity="error", markup=False)
                 return
-            self._fs_op(pane, "rename", [join(pane.path, entry["name"]), join(pane.path, name)], focus=name)
-        self.push_screen(Ask(T("Premenovať"), T("Nový názov:"), entry["name"], T("Premenovať")), rename)
+            new = (posixpath.join(folder, name) if is_remote(pane.path) else os.path.join(folder, name)) if folder else name
+            self._fs_op(pane, "rename", [join(pane.path, entry["name"]), join(pane.path, new)], focus=new,
+                        names=[entry["name"], new])
+        self.push_screen(Ask(T("Premenovať"), T("Nový názov:"), own, T("Premenovať")), rename)
 
     def action_delete(self) -> None:
         pane = self.active
@@ -2654,12 +2889,13 @@ class Commander(App):
         def confirmed(yes) -> None:
             if yes:
                 pane.selected.clear()
-                self._fs_op(pane, "delete", [join(pane.path, e["name"]) for e in items])
+                self._fs_op(pane, "delete", [join(pane.path, e["name"]) for e in items], names=[e["name"] for e in items])
         self.push_screen(Confirm(T("Zmazať"), T("Zmazať %s? Nedá sa to vrátiť.") % what, T("Zmazať"), danger=True),
                          confirmed)
 
     @work(thread=True)
-    def _fs_op(self, pane: Pane, operation: str, paths: list[str], focus: str | None = None) -> None:
+    def _fs_op(self, pane: Pane, operation: str, paths: list[str], focus: str | None = None,
+               names: list[str] | None = None) -> None:
         error = ""
         try:
             if is_remote(paths[0]):
@@ -2692,6 +2928,12 @@ class Commander(App):
             error = str(problem)
         if error:
             self.call_from_thread(self.notify, core.safe(error), severity="error", markup=False)
+        elif names and pane.virtual is not None:
+            # Zoznam výsledkov sa znova nenačíta zo servera – zmena sa zapíše doň priamo.
+            if operation == "rename":
+                self.call_from_thread(pane.virtual_renamed, names[0], names[1])
+            elif operation == "delete":
+                self.call_from_thread(pane.virtual_removed, set(names))
         self.call_from_thread(self._reload_after, pane, focus)
 
     def _reload_after(self, pane: Pane, focus: str | None) -> None:
@@ -2710,10 +2952,25 @@ class Commander(App):
         source = self.active
         if self.read_only(self.other) or (mode == "move" and self.read_only(source)):
             return
+        if self.other.virtual is not None:
+            self.notify(T("Do zoznamu výsledkov sa kopírovať nedá") + "\n" + T("V druhom paneli otvorte priečinok, kam sa má kopírovať."),
+                        severity="warning", markup=False)
+            return
         items = source.chosen()
         if not items:
             self.notify(T("Nič nie je vybraté."), severity="warning", markup=False)
             return
+        if source.virtual is not None:
+            # Z rôznych priečinkov do jedného: rovnaké mená by sa navzájom prepísali.
+            seen: set[str] = set()
+            for entry in items:
+                own = entry["name"].replace("\\", "/").rsplit("/", 1)[-1]
+                key = own.casefold() if core.ON_WINDOWS or sys.platform == "darwin" else own
+                if key in seen:
+                    self.notify(T("Viac položiek má rovnaký názov") + "\n" + T("„%s“ je medzi označenými viackrát (z rôznych priečinkov). Do jedného priečinka sa naraz preniesť nedajú – jedna by prepísala druhú. Označte len jednu z nich.") % core.safe(own),
+                                severity="error", markup=False, timeout=10)
+                    return
+                seen.add(key)
         what = f"„{core.safe(items[0]['name'])}“" if len(items) == 1 else T("%d položiek") % len(items)
         title = T("Kopírovať") if mode == "copy" else T("Presunúť")
         label = (T("Kopírovať %s do:") if mode == "copy" else T("Presunúť %s do:")) % what
@@ -2760,7 +3017,7 @@ class Commander(App):
                               [cleanup] if cleanup else [])
 
     def action_mirror(self) -> None:
-        if self.read_only(self.active, self.other):
+        if self.read_only(self.active, self.other) or self.in_results(self.active, self.other):
             return
         source, target = self.active.path, self.other.path
         message = Text(T("Zrkadliť „%s“ do „%s“?") % (core.safe(display_path(source)), core.safe(display_path(target)))
@@ -2773,7 +3030,7 @@ class Commander(App):
         self.push_screen(Confirm(T("Zrkadliť"), message, T("Zrkadliť"), danger=True), go)
 
     def action_verify(self) -> None:
-        if self.read_only(self.active, self.other):
+        if self.read_only(self.active, self.other) or self.in_results(self.active, self.other):
             return
         self.run_transfer("verify", [self.active.path], self.other.path, contents=True,
                           title=f"{T('Overiť')}: {display_path(self.active.path)} ↔ {display_path(self.other.path)}")
@@ -2781,7 +3038,7 @@ class Commander(App):
     def action_compare(self) -> None:
         """Porovnanie priamo v paneloch: rozdiely sa vyfarbia (zelené = len tu alebo novšie tu, iná farba = novšie
         v druhom paneli); Ctrl+D ich v aktívnom paneli označí a F5 ich prenesie."""
-        if self.read_only(self.active, self.other):
+        if self.read_only(self.active, self.other) or self.in_results(self.active, self.other):
             return
         left, right = self.query_one("#left", Pane), self.query_one("#right", Pane)
         if is_remote(left.path) and is_remote(right.path):
@@ -2854,6 +3111,9 @@ class Commander(App):
     def action_multi_rename(self) -> None:
         pane = self.active
         if self.read_only(pane):
+            return
+        if pane.virtual is not None:
+            self.notify(T("Hromadné premenovanie funguje v priečinku"), severity="warning", markup=False)
             return
         names = [e["name"] for e in pane.chosen()]
         if not names:
@@ -2931,7 +3191,76 @@ class Commander(App):
         if not groups:
             self.call_from_thread(self.notify, T("Žiadne duplikáty."), markup=False)
             return
-        self.call_from_thread(self.push_screen, DuplicatesScreen(base, groups, digests), lambda _r: self.action_refresh())
+        pane = self.active
+
+        def closed(paths) -> None:
+            if paths:
+                entries = []
+                for path in paths:
+                    try:
+                        info = os.stat(path)
+                    except OSError:
+                        continue
+                    entries.append({"name": os.path.relpath(path, base), "dir": False, "size": info.st_size,
+                                    "mtime": info.st_mtime})
+                pane.show_virtual(T("Duplikáty"), base, entries)
+                self.activate(pane)
+            else:
+                self.action_refresh()
+        self.call_from_thread(self.push_screen, DuplicatesScreen(base, groups, digests), closed)
+
+    # --- hľadanie súborov (výsledky ako zoznam v paneli) ---
+    def action_search(self) -> None:
+        pane = self.active
+        if self.read_only(pane):
+            return
+        base = pane.path
+
+        def go(answer) -> None:
+            if answer:
+                self.status(T("Hľadá sa…"))
+                self._search(pane, base, answer)
+        self.push_screen(SearchScreen(base, is_remote(base)), go)
+
+    @work(thread=True, exclusive=True, group="search")
+    def _search(self, pane: Pane, base: str, answer: dict) -> None:
+        masks, text, deep = answer["masks"], answer["text"], answer["deep"]
+        error, cut = "", False
+        if is_remote(base):
+            host, inner = split_remote(base)
+            code, output = run_ssh(host, search_remote_command(inner, masks, text, deep, self.show_hidden), self.ssh_env,
+                                   timeout=600, want_output=True)
+            entries = []
+            if code not in (0, 1) or (code == 1 and output and not output.startswith(("d ", "f "))):
+                error = output or f"exit {code}"
+            else:
+                for line in output.splitlines():
+                    kind, _space, path = line.partition(" ")
+                    path = path[2:] if path.startswith("./") else path
+                    if kind in ("d", "f") and path:
+                        entries.append({"name": path, "dir": kind == "d", "size": None, "mtime": None})
+                cut = len(entries) > SEARCH_LIMIT
+                entries = sorted(entries, key=lambda e: e["name"].casefold())[:SEARCH_LIMIT]
+        else:
+            try:
+                entries, cut = search_local(base, masks, text, deep, self.show_hidden)
+            except OSError as problem:
+                entries, error = [], str(problem)
+        self.call_from_thread(self._searched, pane, base, " ".join(masks) + (f" · „{text}“" if text else ""),
+                              entries, cut, error)
+
+    def _searched(self, pane: Pane, base: str, title: str, entries: list[dict], cut: bool, error: str) -> None:
+        self.status("")
+        if error:
+            self.notify(core.safe(T("Hľadanie zlyhalo: %s") % error), severity="error", markup=False)
+            return
+        if not entries:
+            self.notify(T("Nič sa nenašlo."), markup=False)
+            return
+        pane.show_virtual(T("Hľadanie: %s") % title, base, entries)
+        self.activate(pane)
+        if cut:
+            self.notify(T("Zobrazilo sa prvých %d nájdených.") % SEARCH_LIMIT, severity="warning", markup=False)
 
     # --- shell a uložené úlohy ---
     def action_shell(self) -> None:
@@ -3091,7 +3420,7 @@ class Commander(App):
     # --- archívy: rozbaliť a zbaliť ---
     def action_unpack(self) -> None:
         pane, target = self.active, self.other
-        if self.read_only(target):
+        if self.read_only(target) or self.in_results(target):
             return
         if pane.archive:
             names = [e["name"] for e in pane.chosen()]
@@ -3104,7 +3433,7 @@ class Commander(App):
                         severity="warning", markup=False)
             return
         archive = join(pane.path, entry["name"])
-        stem = entry["name"]
+        stem = os.path.basename(entry["name"])   # v zozname výsledkov je meno cesta
         for suffix in sorted(ARCHIVE_SUFFIXES, key=len, reverse=True):
             if stem.lower().endswith(suffix):
                 stem = stem[:-len(suffix)] or stem
@@ -3128,7 +3457,7 @@ class Commander(App):
 
     def action_pack(self) -> None:
         pane, target = self.active, self.other
-        if self.read_only(pane, target):
+        if self.read_only(pane, target) or self.in_results(pane, target):
             return
         if is_remote(pane.path) or is_remote(target.path):
             self.notify(T("Zbaliť sa dajú súbory na tomto počítači do priečinka na tomto počítači."), severity="warning",

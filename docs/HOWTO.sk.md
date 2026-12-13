@@ -901,7 +901,9 @@ Ctrl+Medzera ukáže veľkosť priečinkov; F5/F6 ponúkne nanečisto, limit rý
 a keď už prenos beží, opýta sa, či nový zaradiť do fronty, alebo spustiť hneď (Ctrl+T zoznam prenosov: N spustiť hneď,
 − / + posunúť vo fronte); F9 ponúka aj TFTP (odoslať označený súbor do switcha či routera alebo stiahnuť súbor do
 priečinka panela) a sériovú konzolu (panely sa odsunú a v tom istom termináli beží tio, picocom, minicom alebo
-screen; na Windowse PuTTY); Esc a číslica nahradia F-klávesy (Esc 5 = F5).
+screen; na Windowse PuTTY); Alt+F7 (alebo F9 → Hľadať súbory) hľadá podľa masiek mena a voliteľne textu vnútri, aj na
+serveri, a výsledky ukáže v paneli ako zoznam – F3, F5, F6, F8 a Shift+F6 s nimi fungujú ako v priečinku, Backspace
+sa vráti; v Hľadať duplikáty dá P všetky kópie do panela; Esc a číslica nahradia F-klávesy (Esc 5 = F5).
 Samotné `rscc` vypíše prehľad príkazov (prvýkrát sa raz opýta, či má radšej otvárať panely); po `rscc ui --default` (alebo F9 → Spúšťať panely samotným rscc) otvorí
 rovno panely – len v termináli, skripty a cron sa to netýka. Späť: `rscc ui --no-default`.
 

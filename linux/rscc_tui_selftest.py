@@ -469,6 +469,88 @@ async def main() -> int:
             check(len(left_over) == 2 and Path(changed).exists() and (dup / "iny.bin").exists(),
                   f"duplikáty: zmazaná len nezmenená kópia, zmenený súbor ostal {left_over}")
             await pilot.press("escape")
+
+            # Zoznam výsledkov v paneli: hľadanie (Alt+F7) → položky z rôznych priečinkov ako v priečinku
+            res = left / "res"
+            for folder in ("a", "b", "c"):
+                (res / folder).mkdir(parents=True)
+            (res / "a" / "same.txt").write_text("Hľadaný Text", encoding="utf-8")
+            (res / "b" / "same.txt").write_text("b", encoding="utf-8")
+            (res / "c" / "other.txt").write_text("c", encoding="utf-8")
+            (res / "c" / "pic.jpg").write_bytes(b"jpg")
+            hits, cut = rscc_tui.search_local(str(res), ["hľadaný"], "", True, False)
+            check(not hits and not cut, "hľadanie: maska bez * hľadá časť mena (nič)")
+            hits, _cut = rscc_tui.search_local(str(res), ["*"], "hľadaný text", True, False)
+            check([h["name"] for h in hits] == [os.path.join("a", "same.txt")], f"hľadanie: obsahuje text {hits}")
+            hits, _cut = rscc_tui.search_local(str(res), ["*.txt"], "", False, False)
+            check(not hits, "hľadanie: bez podpriečinkov len priamo v priečinku")
+            lp.load(str(res))
+            await wait_for(pilot, lambda: not lp.loading)
+            app.activate(lp)
+            await app.run_action("search")
+            await pilot.pause()
+            check(isinstance(app.screen, rscc_tui.SearchScreen), "Alt+F7: okno hľadania")
+            app.screen.query_one("#mask", rscc_tui.Input).value = "*.txt"
+            app.screen.query_one("#yes", rscc_tui.Button).press()
+            await wait_for(pilot, lambda: lp.virtual is not None, 15)
+            expected = [os.path.join("a", "same.txt"), os.path.join("b", "same.txt"), os.path.join("c", "other.txt")]
+            check(sorted(e["name"] for e in lp.entries) == expected and lp.path == str(res) and names(lp)[0] == "..",
+                  f"hľadanie: výsledky v paneli ako zoznam {names(lp)}")
+            # rovnaké mená z rôznych priečinkov sa do jedného priečinka naraz nekopírujú
+            lp.selected = set(expected[:2])
+            await app.run_action("copy")
+            await pilot.pause()
+            check(not isinstance(app.screen, rscc_tui.TransferDialog), "zoznam výsledkov: rovnaké mená sa neprenesú naraz")
+            lp.selected.clear()
+            app.activate(rp)
+            await app.run_action("copy")
+            await pilot.pause()
+            check(not isinstance(app.screen, rscc_tui.TransferDialog), "zoznam výsledkov: doň sa kopírovať nedá")
+            app.activate(lp)
+            await app.run_action("mkdir")
+            await pilot.pause()
+            check(not isinstance(app.screen, rscc_tui.Ask), "zoznam výsledkov: nový priečinok sa v ňom nevytvorí")
+            # premenovanie: len meno, v jeho priečinku
+            lp.table.move_cursor(row=names(lp).index(expected[2]))
+            await app.run_action("rename")
+            await pilot.pause()
+            check(app.screen.query_one(rscc_tui.Input).value == "other.txt", "zoznam výsledkov: premenovať ponúkne meno bez priečinka")
+            app.screen.query_one(rscc_tui.Input).value = "renamed.txt"
+            app.screen.query_one("#yes", rscc_tui.Button).press()
+            await wait_for(pilot, lambda: (res / "c" / "renamed.txt").exists() and os.path.join("c", "renamed.txt") in names(lp), 15)
+            check(not (res / "c" / "other.txt").exists() and os.path.join("c", "renamed.txt") in names(lp),
+                  "zoznam výsledkov: premenovanie v priečinku položky")
+            # F5 z výsledkov do druhého panela, potom zmazanie (F8)
+            rp.load(str(right))
+            await wait_for(pilot, lambda: not rp.loading)
+            lp.table.move_cursor(row=names(lp).index(expected[1]))
+            await app.run_action("copy")
+            await pilot.pause()
+            app.screen.query_one("#yes", rscc_tui.Button).press()
+            await wait_for(pilot, lambda: (right / "same.txt").exists() and not any(j.active for j in app.jobs), 60)
+            check((right / "same.txt").read_text(encoding="utf-8") == "b", "zoznam výsledkov: F5 skopíruje položku do druhého panela")
+            lp.table.move_cursor(row=names(lp).index(expected[1]))
+            await app.run_action("delete")
+            await pilot.pause()
+            app.screen.query_one("#yes", rscc_tui.Button).press()
+            await wait_for(pilot, lambda: not (res / "b" / "same.txt").exists() and expected[1] not in names(lp), 15)
+            check(not (res / "b" / "same.txt").exists() and expected[1] not in names(lp) and lp.virtual is not None,
+                  "zoznam výsledkov: F8 zmaže a položka zmizne zo zoznamu")
+            # ⌫ späť do priečinka
+            lp.go_up()
+            await wait_for(pilot, lambda: not lp.loading)
+            check(lp.virtual is None and lp.path == str(res) and sorted(n for n in names(lp) if n != "..") == ["a", "b", "c"],
+                  f"zoznam výsledkov: ⌫ späť do priečinka {names(lp)}")
+            # duplikáty → P všetky do panela
+            (res / "c" / "copy.txt").write_text("Hľadaný Text", encoding="utf-8")
+            await app.run_action("duplicates")
+            await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.DuplicatesScreen), 15)
+            await pilot.press("p")
+            await wait_for(pilot, lambda: lp.virtual is not None, 10)
+            check(sorted(e["name"] for e in lp.entries) == [os.path.join("a", "same.txt"), os.path.join("c", "copy.txt")],
+                  f"duplikáty: P dá všetky do panela {names(lp)}")
+            lp.go_up()
+            await wait_for(pilot, lambda: not lp.loading)
             lp.load(str(left))
             await wait_for(pilot, lambda: not lp.loading)
 
