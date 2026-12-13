@@ -399,11 +399,12 @@ class Server:
                     name = _key(os.path.basename(source.rstrip("/\\")))
                     if not whole and name in ("bin", "applications"):
                         raise ToolError(f"'{name}' would become {HOME_PARTS[name]} on the server, which is off limits")
-                protect += ["/" + _ci("bin"), "/" + _ci("Applications"), "/" + _ci("Application") + "*"]
+                protect += ["/" + _ci("bin"), "/" + _ci_loose("bin"), "/" + _ci("Applications"),
+                            "/" + _ci_loose("Applications")]
             if core.is_remote(destination):
                 # Zdroj „home“ skopírovaný napr. do /var by vytvoril /var/home/<meno>/bin – v akejkoľvek hĺbke nie.
-                protect += [f"{top}/*/{name}" for top in (_ci("home") + "*", _ci("User") + "*")
-                            for name in (_ci("bin"), _ci("Application") + "*")]
+                protect += [f"{top}/*/{name}" for top in (_ci("home") + "*", _ci_loose("User") + "*")
+                            for name in (_ci("bin"), _ci_loose("bin"), _ci_loose("Applications"))]
             protect = list(dict.fromkeys(protect))
             excludes = protect + [e for e in excludes if e not in protect]
         if any("\n" in e or "\r" in e for e in excludes):
@@ -615,6 +616,11 @@ def _ci(text: str) -> str:
     return "".join(out)
 
 
+def _ci_loose(name: str) -> str:
+    """Vzor rsyncu s „*“ namiesto s a i (ſ, ı) – zachytí aj podobné písmená, ktoré disky macOS a Windowsu zlúčia."""
+    return "".join("*" if c in "sSiI" else _ci(c) for c in name)
+
+
 def protected_excludes() -> list[str]:
     """Nezakotvené vzory chránených mien (zhodujú sa v každej hĺbke prenosu); „.*“ ostáva ako je. Ku každému menu
     s „s“ aj vzor s „*“ namiesto neho: „ſ“ (dlhé s) disky macOS a Windowsu berú ako s, vzor rsyncu nie."""
@@ -742,6 +748,10 @@ def _remote_refusal(path: str) -> str | None:
         return "a server path with wildcard characters"
     if ".." in inner.split("/"):
         return "a path with .."
+    # Windows na serveri: „All Users.“, „Startup “ a krátke mená 8.3 (ALLUSE~1) vedú do toho istého priečinka ako
+    # meno bez nich – kontrola mien by ich nespoznala.
+    if any(p.endswith((".", " ")) and p not in (".",) or re.search(r"~\d", p) for p in inner.split("/")):
+        return "a server path with a trailing dot or space or a short 8.3 name"
     if re.match(r"/?[a-zA-Z]:(?!/|$)", inner):   # C:priečinok = relatívne k aktuálnemu priečinku disku
         return "a drive-relative server path (use C:/…)"
     if inner.startswith("~") and not inner.startswith(("~/",)) and inner != "~":
