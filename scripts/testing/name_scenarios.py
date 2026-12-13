@@ -377,6 +377,10 @@ def run_name_case(label: str, name: str, kind: str, may_fail_clean=False, conten
             # súbor „nenájde“ – známe obmedzenie; v priečinku sa taký súbor prenesie (prípad [dir] nižšie to ukáže).
             if any(0xDC80 <= ord(ch) <= 0xDCFF for ch in name) and "No such file" in r.text and "Traceback" not in r.text:
                 may_fail_clean = True
+            # Windows: rsync z MSYS2 nevie vytvoriť meno, ktoré začína samostatnou kombinačnou značkou (U+0301 …) – známe
+            # obmedzenie nástroja; správa uvádza konkrétnu príčinu (mkstemp/mkdir … No such file).
+            if os.name == "nt" and name and unicodedata.combining(name[0]) and "No such file" in r.text:
+                may_fail_clean = True
             if may_fail_clean and r.text.strip() and "Traceback" not in r.text and not r.hung:
                 c.limit = f"tool refuses with message: {msg_of(r)}"
                 got = snapshot(dst) if os.path.isdir(lp(dst)) else {}
