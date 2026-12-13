@@ -2370,9 +2370,15 @@ if not WIN:
     os.close(slave)
     check(reply == "Switch>", f"sériová konzola: odpoveď zariadenia {reply!r}")
     os.close(master)
-first_log = SC.free_log_path(str(base), "/dev/ttyUSB0")
-Path(first_log).write_text("")
-check(SC.free_log_path(str(base), "/dev/ttyUSB0") == first_log[:-4] + "-2.log", "sériová konzola: záznam neprepíše starý")
+# Názov záznamu obsahuje čas – pevný názov, inak by prechod cez celú sekundu medzi volaniami test občas zhodil.
+_real_log_name = SC.log_name
+SC.log_name = staticmethod(lambda port: "konzola-test.log")
+try:
+    first_log = SC.free_log_path(str(base), "/dev/ttyUSB0")
+    Path(first_log).write_text("")
+    check(SC.free_log_path(str(base), "/dev/ttyUSB0") == first_log[:-4] + "-2.log", "sériová konzola: záznam neprepíše starý")
+finally:
+    SC.log_name = _real_log_name
 os.unlink(first_log)
 SC.write_minirc(base)
 check("pu rtscts           No" in (base / ".minirc.rsc").read_text(), "sériová konzola: minicom bez riadenia toku")
