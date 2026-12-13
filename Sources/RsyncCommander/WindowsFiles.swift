@@ -11,15 +11,25 @@ enum WindowsFiles {
     /// Zmaže prázdny priečinok (s obsahom zlyhá). rmdir() z C berie cestu v kódovej stránke ANSI, takže
     /// priečinky s diakritikou, emoji či písmom CJK by po presune v zdroji ostali.
     static func removeEmptyDirectory(_ path: String) -> Bool {
-        Platform.slashed(path).replacingOccurrences(of: "/", with: "\\")
-            .withCString(encodedAs: UTF16.self) { RemoveDirectoryW($0) }
+        longPath(path).withCString(encodedAs: UTF16.self) { RemoveDirectoryW($0) }
+    }
+
+    /// Cesta pre funkcie Windowsu aj nad 260 znakov: \\?\C:\… a \\?\UNC\server\… (bez nich by sa priečinok s dlhým
+    /// menom po presune nezmazal). Relatívne cesty a už označené ostanú.
+    static func longPath(_ path: String) -> String {
+        let native = Platform.slashed(path).replacingOccurrences(of: "/", with: "\\")
+        if native.hasPrefix("\\\\?\\") { return native }
+        if native.hasPrefix("\\\\") { return "\\\\?\\UNC\\" + native.dropFirst(2) }
+        let chars = Array(native)
+        if chars.count >= 3, chars[0].isLetter, chars[1] == ":", chars[2] == "\\" { return "\\\\?\\" + native }
+        return native
     }
 
     /// Odkaz alebo spojenie (junction, symlink – príznak REPARSE_POINT 0x400). Čo sa zistiť nedá, sa berie ako odkaz,
     /// aby sa cez to nič nemazalo. Rovnaké GetFileAttributesExW ako vo výpise nižšie.
     static func isReparsePoint(_ path: String) -> Bool {
         var data = WIN32_FILE_ATTRIBUTE_DATA()
-        let known = Platform.slashed(path).replacingOccurrences(of: "/", with: "\\")
+        let known = longPath(path)
             .withCString(encodedAs: UTF16.self) { GetFileAttributesExW($0, GetFileExInfoStandard, &data) }
         return !known || data.dwFileAttributes & 0x400 != 0
     }
