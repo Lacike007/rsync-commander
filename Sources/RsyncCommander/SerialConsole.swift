@@ -168,7 +168,7 @@ private extension String {
 }
 
 final class SerialConsoleController: NSObject {
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let folder: String?
     private let portPopup = NSPopUpButton()
     private let speedPopup = NSPopUpButton()
@@ -246,6 +246,9 @@ final class SerialConsoleController: NSObject {
             bottom.widthAnchor.constraint(equalToConstant: 484),
         ])
         panel.contentView = content
+        // Okno presne na obsah (pevná výška nechávala prázdne miesto a naťahovala riadky mriežky).
+        content.layoutSubtreeIfNeeded()
+        panel.setContentSize(content.fittingSize)
         refreshPorts()
     }
 

@@ -126,7 +126,7 @@ enum Attributes {
 }
 
 final class AttributesController: NSObject {
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let paths: [String]
     private let datePopup = NSPopUpButton()
     private let datePicker = NSDatePicker()
@@ -206,6 +206,9 @@ final class AttributesController: NSObject {
             summary.widthAnchor.constraint(lessThanOrEqualToConstant: 444),
         ])
         panel.contentView = content
+        // Okno presne na obsah (pevná výška nechávala prázdne miesto a naťahovala riadky mriežky).
+        content.layoutSubtreeIfNeeded()
+        panel.setContentSize(content.fittingSize)
         changed()
     }
 

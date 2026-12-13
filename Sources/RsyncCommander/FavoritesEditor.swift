@@ -10,7 +10,7 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
         case item(String)
     }
 
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let table = NSTableView()
     private let sort = NSSegmentedControl(labels: [L("Vlastné poradie"), L("Podľa abecedy")], trackingMode: .selectOne,
                                           target: nil, action: nil)

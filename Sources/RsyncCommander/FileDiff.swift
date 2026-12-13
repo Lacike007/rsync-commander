@@ -131,12 +131,12 @@ enum FileDiff {
 }
 
 final class FileDiffController: NSObject {
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let left: String
     private let right: String
     private let textView = NSTextView()
     private let status = NSTextField(labelWithString: "")
-    private let spinner = NSProgressIndicator()
+    private let spinner = StackSpinner()
     private let toolPopup = NSPopUpButton()
     private weak var parent: NSWindow?
 

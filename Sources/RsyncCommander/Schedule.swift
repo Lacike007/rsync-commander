@@ -380,6 +380,9 @@ final class TransferScheduler {
             $0.runningSnapshot = nil
         }
         removeSnapshots(outdated, in: item.options.destination)
+        // Jednorazový prenos, ktorý prebehol úspešne, už nie je naplánovaný: zo zoznamu zmizne (výsledok ostáva
+        // v riadku prenosu a v oznámení). Zlyhaný ostane s ✗, aby sa dal spustiť znova.
+        if succeeded, items.first(where: { $0.id == id })?.nextRun == nil { remove(id) }
         if succeeded {
             notify?(L("Naplánovaný prenos „\(item.name)“ je hotový"), text)
         } else {
@@ -438,13 +441,86 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
         (L("Každý beh do nového priečinka s dátumom (snímky)"), .snapshots),
     ]
     private var grid: NSGridView!
+    /// Riadky, ktoré sa skrývajú podľa voľby (hľadajú sa podľa obsahu – poradie riadkov sa môže meniť).
+    private var minuteRowView: NSView?
+    private var pickerRowView: NSView?
+    private var dayRowView: NSView?
+    private var hourRowView: NSView?
+    private var keepRowView: NSView?
     private weak var alert: NSAlert?
+    /// Cieľ: priečinok z druhého panela alebo obľúbený priečinok či server; tlačidlo overí spojenie vopred.
+    private let target = NSPopUpButton()
+    private let testButton = NSButton()
+    private let testStatus = NSTextField(labelWithString: "")
+    private var targets: [String] = []
+    private var suggestedName = ""
+    private var sources: [String] = []
 
     /// Poradie položiek v ponuke „Kedy“: prvá je „o chvíľu“ (z nej je jednorazový prenos).
     private static let kinds: [(title: String, kind: TransferSchedule.Kind?)] = [
         (L("O chvíľu"), nil), (L("Jednorazovo v čase"), .once), (L("Každý deň"), .daily),
         (L("Vo vybrané dni"), .weekdays), (L("Opakovane každých N hodín"), .interval),
     ]
+
+    /// Pre test rozloženia: zvolí položku „Kedy“ (0 = o chvíľu … 4 = každých N hodín) a štýl zálohy.
+    func select(kind index: Int, style styleIndex: Int = 0) {
+        kind.selectItem(at: index)
+        style.selectItem(at: styleIndex)
+        changed()
+    }
+
+    private var chosenTarget: String { targets[max(0, min(target.indexOfSelectedItem, targets.count - 1))] }
+
+    private func showTest(_ text: String, _ color: NSColor) {
+        testStatus.stringValue = text
+        testStatus.textColor = color
+        if let row = grid.cell(for: testStatus)?.row { row.isHidden = text.isEmpty }
+        grid.setFrameSize(grid.fittingSize)
+        alert?.layout()
+    }
+
+    @objc private func targetChosen() {
+        showTest("", .secondaryLabelColor)
+        // Názov sa prispôsobí cieľu, kým ho používateľ sám neprepísal.
+        if name.stringValue == suggestedName, let source = sources.first {
+            let base = sources.count == 1 ? Preferences.shortName(source) : Preferences.shortName((source as NSString).deletingLastPathComponent)
+            suggestedName = base + " → " + Preferences.shortName(chosenTarget)
+            name.stringValue = suggestedName
+        }
+    }
+
+    /// Overí cieľ ešte pred naplánovaním: server odpovedá a priečinok existuje a dá sa doň zapisovať; disk je pripojený.
+    @objc private func testTapped() {
+        let path = chosenTarget
+        if let remote = RemoteLocation(path) {
+            testButton.isEnabled = false
+            showTest(L("Pripájam sa k \(remote.host)…"), .secondaryLabelColor)
+            let folder = remote.path.isEmpty ? "." : remote.path
+            SSH.run(host: remote.host, command: "test -d \(SSH.quote(folder)) && test -w \(SSH.quote(folder)) && echo rsc-ok") { [weak self] status, output in
+                guard let self else { return }
+                self.testButton.isEnabled = true
+                if status == 0 && output.contains("rsc-ok") {
+                    self.showTest(L("✓ Spojenie funguje, do priečinka sa dá zapisovať."), .systemGreen)
+                } else {
+                    let detail = output.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: "\n").last.map(String.init) ?? ""
+                    self.showTest(status == 1 && detail.isEmpty
+                        ? L("✗ Server odpovedá, ale priečinok neexistuje alebo sa doň nedá zapisovať.")
+                        : "✗ " + (detail.isEmpty ? L("Pripojenie zlyhalo (kód \(status)).") : detail), .systemRed)
+                    self.testStatus.toolTip = output
+                }
+            }
+            return
+        }
+        var isDirectory: ObjCBool = false
+        if let volume = ScheduledTransfers.missingVolume(JobOptions(sources: [], destination: path)) {
+            showTest(L("✗ Disk \(volume) nie je pripojený."), .systemRed)
+        } else if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue,
+                  FileManager.default.isWritableFile(atPath: path) {
+            showTest(L("✓ Priečinok existuje a dá sa doň zapisovať."), .systemGreen)
+        } else {
+            showTest(L("✗ Priečinok neexistuje alebo sa doň nedá zapisovať."), .systemRed)
+        }
+    }
 
     /// Vyplní formulár z odpovede AI (len známe hodnoty; nezmyselné sa preskočia). Vráti popis pre poznámku.
     func applyAI(_ object: [String: Any]) -> String? {
@@ -482,8 +558,8 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
     }
 
     /// `existing`: úprava času už naplánovaného prenosu (tlačidlo „Zmeniť čas“).
-    func present(options: JobOptions, name suggested: String, existing: ScheduledTransfer? = nil,
-                 on window: NSWindow?, completion: @escaping (ScheduledTransfer) -> Void) {
+    /// Okno so všetkými ovládacími prvkami (bez zobrazenia) – present ho ukáže, test rozloženia ho vykreslí.
+    func build(options: JobOptions, name suggested: String, existing: ScheduledTransfer? = nil) -> NSAlert {
         let alert = NSAlert()
         self.alert = alert
         alert.messageText = existing == nil ? L("Naplánovať prenos") : L("Zmeniť čas prenosu")
@@ -492,7 +568,29 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
             + (options.mode == .mirror ? "\n\n" + L("Zrkadlenie zmaže v cieli súbory, ktoré v zdroji nie sú – v naplánovanom čase sa už nebude pýtať.") : "")
 
         name.stringValue = existing?.name ?? suggested
+        suggestedName = suggested
+        sources = options.sources
         name.widthAnchor.constraint(equalToConstant: 300).isActive = true
+        targets = [options.destination] + Preferences.favorites.filter { $0 != options.destination }
+        for (index, path) in targets.enumerated() {
+            // Druhý panel celou cestou (skrátenou ~), obľúbené svojím názvom; celá cesta je v bubline.
+            let home = NSHomeDirectory()
+            let shown = path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+            target.addItem(withTitle: index == 0 ? L("Druhý panel: ") + shown : "★ " + Preferences.shortName(path))
+            target.lastItem?.toolTip = path
+        }
+        target.target = self
+        target.action = #selector(targetChosen)
+        target.isEnabled = existing == nil
+        target.widthAnchor.constraint(lessThanOrEqualToConstant: 340).isActive = true
+        testButton.title = L("Vyskúšať spojenie")
+        testButton.bezelStyle = .rounded
+        testButton.target = self
+        testButton.action = #selector(testTapped)
+        testStatus.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        testStatus.textColor = .secondaryLabelColor
+        testStatus.lineBreakMode = .byTruncatingTail
+        testStatus.widthAnchor.constraint(lessThanOrEqualToConstant: 420).isActive = true
         mode.addItems(withTitles: JobMode.allCases.map { $0.title })
         mode.selectItem(at: JobMode.allCases.firstIndex(of: options.mode) ?? 0)
         mode.isEnabled = existing == nil
@@ -558,6 +656,8 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
         grid = NSGridView(views: [
             [label(L("Slovami:")), aiRow],
             [label(L("Názov:")), name],
+            [label(L("Cieľ:")), NSStackView(views: [target, testButton])],
+            [NSView(), testStatus],
             [label(L("Režim:")), mode],
             [label(L("Kedy:")), kind],
             [label(L("O:")), minuteRow],
@@ -571,6 +671,12 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
             [label(L("Súbory v cieli:")), checks],
         ])
         grid.row(at: 0).isHidden = aiRow.isHidden
+        grid.cell(for: testStatus)?.row?.isHidden = true
+        minuteRowView = minuteRow
+        pickerRowView = picker
+        dayRowView = dayRow
+        hourRowView = hourRow
+        keepRowView = keepRow
         grid.rowSpacing = 8
         grid.columnSpacing = 8
         grid.column(at: 0).xPlacement = .trailing
@@ -592,7 +698,12 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
         alert.addButton(withTitle: existing == nil ? L("Naplánovať") : L("Uložiť"))
         alert.addButton(withTitle: L("Zrušiť"))
         alert.window.initialFirstResponder = name
+        return alert
+    }
 
+    func present(options: JobOptions, name suggested: String, existing: ScheduledTransfer? = nil,
+                 on window: NSWindow?, completion: @escaping (ScheduledTransfer) -> Void) {
+        let alert = build(options: options, name: suggested, existing: existing)
         let finish: (NSApplication.ModalResponse) -> Void = { [self] response in
             guard response == .alertFirstButtonReturn, let schedule = self.schedule() else { return }
             guard let first = schedule.next(after: Date()) else {
@@ -603,6 +714,14 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
                 return
             }
             var options = options
+            if existing == nil { options.destination = self.chosenTarget }
+            if options.sources.contains(where: RsyncCommand.isRemote) && RsyncCommand.isRemote(options.destination) {
+                let warning = NSAlert()
+                warning.messageText = L("Medzi dvoma servermi sa prenášať nedá")
+                warning.informativeText = L("Zvoľte ako cieľ priečinok na tomto Macu.")
+                warning.runModal()
+                return
+            }
             options.mode = JobMode.allCases[max(0, self.mode.indexOfSelectedItem)]
             options.dryRun = false
             options.openTerminal = false
@@ -610,6 +729,7 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
             options.updateOnly = self.updateOnly.state == .on ? true : nil
             options.ignoreExisting = self.skipExisting.state == .on ? true : nil
             var item = existing ?? ScheduledTransfer(name: "", options: options, schedule: schedule)
+            if existing == nil { item.options.destination = options.destination }
             item.options.verifyAfter = options.verifyAfter
             item.options.updateOnly = options.updateOnly
             item.options.ignoreExisting = options.ignoreExisting
@@ -654,14 +774,15 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
 
     @objc private func changed() {
         let selected = Self.kinds[max(0, kind.indexOfSelectedItem)].kind
-        // Riadky: 3 = o X minút, 4 = čas, 5 = dni, 6 = každých N hodín.
-        grid.row(at: 3).isHidden = selected != nil
-        grid.row(at: 4).isHidden = selected == nil
-        grid.row(at: 5).isHidden = selected != .weekdays
-        grid.row(at: 6).isHidden = selected != .interval
-        // 10 = počet snímok (len pri snímkach)
+        func show(_ view: NSView?, _ visible: Bool) {
+            if let view, let row = grid.cell(for: view)?.row { row.isHidden = !visible }
+        }
+        show(minuteRowView, selected == nil)
+        show(pickerRowView, selected != nil)
+        show(dayRowView, selected == .weekdays)
+        show(hourRowView, selected == .interval)
         let chosen = Self.styles[max(0, style.indexOfSelectedItem)].style
-        grid.row(at: 10).isHidden = chosen != .snapshots
+        show(keepRowView, chosen == .snapshots)
         switch chosen {
         case .update:
             styleNote.stringValue = L("Cieľ je vždy jedna aktuálna kópia. Zmenené súbory sa prepíšu, nedokončený súbor sa pri ďalšom behu dokončí.")

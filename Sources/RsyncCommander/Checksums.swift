@@ -202,12 +202,12 @@ final class ChecksumController: NSObject, NSTableViewDataSource, NSTableViewDele
         var failed = false
     }
 
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let table = NSTableView()
     private let algorithmPopup = NSPopUpButton()
     private let expectedField = NSTextField(string: "")
     private let status = NSTextField(labelWithString: "")
-    private let spinner = NSProgressIndicator()
+    private let spinner = StackSpinner()
     private let copyButton = NSButton()
     private let saveButton = NSButton()
     private let listButton = NSButton()

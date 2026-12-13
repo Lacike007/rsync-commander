@@ -2366,10 +2366,10 @@ scheduler.add(item)
 check(scheduler.guard.held, "plánovač drží počítač hore, kým je niečo naplánované")
 scheduler.tick()
 wait(lambda: idle(window) and not scheduler.running, 60)
-saved = next(i for i in rc.ScheduledTransfers.load() if i["id"] == "test-plan")
+check(not any(i["id"] == "test-plan" for i in rc.ScheduledTransfers.load()),
+      "plán: úspešný jednorazový prenos zo zoznamu naplánovaných zmizne")
 check((sched_dst / "Photos" / "a.jpg").read_bytes() == (sched_src / "Photos" / "a.jpg").read_bytes(),
       "plán: prenos prebehol v naplánovanom čase")
-check(saved.get("lastSucceeded") is True and saved.get("nextRun") is None, f"plán: výsledok uložený ({saved.get('lastResult')})")
 check(not answers["shown"], f"plán: žiadne okno s otázkou ({answers['shown'][:2]})")
 check(not scheduler.guard.held, "plán: po poslednom prenose sa počítač môže uspať")
 if not WIN:
@@ -2393,6 +2393,7 @@ snap_dst = base / "plan-snimky"
 (snap_dst / "2026-01-02_0000" / "Photos").mkdir(parents=True)
 shutil.copy2(sched_src / "Photos" / "a.jpg", snap_dst / "2026-01-02_0000" / "Photos" / "a.jpg")
 snap_item = dict(item, id="test-snap", nextRun=time.time() - 1, job=dict(item["job"], destination=str(snap_dst)),
+                 schedule={"kind": "daily", "date": "2026-01-01T03:00"},
                  backup={"style": "snapshots", "keep": 2, "snapshots": ["2026-01-01_0000", "2026-01-02_0000"],
                          "lastGood": "2026-01-02_0000"})
 scheduler.add(snap_item)
@@ -2407,6 +2408,15 @@ if not WIN:
     check(os.stat(snap_dst / newest / "Photos" / "a.jpg").st_ino == os.stat(snap_dst / "2026-01-02_0000" / "Photos" / "a.jpg").st_ino,
           "záloha: nezmenený súbor je pevný odkaz na predošlú snímku")
 dialog = rc.ScheduleDialog(window, item["job"], "Skúška")
+dialog.test_target()
+check(dialog.chosen_target() == str(sched_dst) and dialog.test_status.text() == rc.T("✓ Priečinok existuje a dá sa doň zapisovať."),
+      f"plán: cieľ z druhého panela, overenie priečinka ({dialog.test_status.text()})")
+dialog.targets[0] = str(base / "neexistuje")
+dialog.target.setItemData(0, dialog.targets[0])
+dialog.test_target()
+check(dialog.test_status.text().startswith("✗"), "plán: neexistujúci cieľ sa ohlási vopred")
+dialog.target.setItemData(0, str(sched_dst))
+dialog.targets[0] = str(sched_dst)
 dialog.kind.setCurrentIndex(3)   # vo vybrané dni
 for box in dialog.days:
     box.setChecked(False)

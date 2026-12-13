@@ -242,7 +242,7 @@ enum AI {
 // MARK: - Okno „Spýtať sa AI“
 
 final class AskAIController: NSObject, NSTextViewDelegate {
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let paths: [String]
     private let inline: String?
     private lazy var attachments = AIAPI.attachments(paths, provider: AIAPI.provider)

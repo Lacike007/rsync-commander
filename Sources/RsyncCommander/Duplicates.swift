@@ -95,11 +95,11 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
         case file(Int, Int)
     }
 
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let folder: String
     private let table = NSTableView()
     private let status = NSTextField(labelWithString: "")
-    private let spinner = NSProgressIndicator()
+    private let spinner = StackSpinner()
     private let markButton = NSButton()
     private let trashButton = NSButton()
     private let showButton = NSButton()
@@ -187,12 +187,18 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
         let close = NSButton(title: L("Zavrieť"), target: self, action: #selector(closeTapped))
         close.bezelStyle = .rounded
         close.keyEquivalent = "\u{1b}"
-        let bottom = NSStackView(views: [spinner, status, markButton, showButton, panelButton, trashButton, close])
+        // Stav na vlastnom riadku – vedľa piatich tlačidiel by sa z neho ukázalo len „Hľa…“.
+        let statusRow = NSStackView(views: [spinner, status])
+        statusRow.orientation = .horizontal
+        statusRow.spacing = 6
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let bottom = NSStackView(views: [markButton, showButton, panelButton, trashButton, spacer, close])
         bottom.orientation = .horizontal
         bottom.spacing = 8
 
         let content = NSView()
-        let views: [NSView] = [title, place, scroll, bottom]
+        let views: [NSView] = [title, place, scroll, statusRow, bottom]
         let m: CGFloat = 18
         var constraints: [NSLayoutConstraint] = []
         for view in views {
@@ -205,7 +211,8 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
             title.topAnchor.constraint(equalTo: content.topAnchor, constant: m),
             place.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 4),
             scroll.topAnchor.constraint(equalTo: place.bottomAnchor, constant: 10),
-            bottom.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 12),
+            statusRow.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 8),
+            bottom.topAnchor.constraint(equalTo: statusRow.bottomAnchor, constant: 10),
             bottom.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -m),
         ]
         NSLayoutConstraint.activate(constraints)

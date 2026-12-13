@@ -1385,5 +1385,17 @@
  "Vrátené späť, okrem %@ súborov (na pôvodnom mieste je už iný súbor).": "Deshecho, salvo %@ archivos (en su lugar original ya hay otro archivo).",
  "Roztriediť sa dá priečinok na tomto počítači": "Solo se puede ordenar una carpeta de este ordenador",
  "Najprv zapnite AI s kľúčom": "Active primero la IA con clave",
- "Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "La ordenación la propone la IA mediante una API. Configúrela en Ajustes → IA con clave."
+ "Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "La ordenación la propone la IA mediante una API. Configúrela en Ajustes → IA con clave.",
+ "Spustí sa, keď skončia prenosy pred ním.": "Empieza cuando terminen las transferencias anteriores.",
+ "Druhý panel: ": "Otro panel: ",
+ "Cieľ:": "Destino:",
+ "Vyskúšať spojenie": "Probar la conexión",
+ "✓ Spojenie funguje, do priečinka sa dá zapisovať.": "✓ La conexión funciona y se puede escribir en la carpeta.",
+ "✗ Server odpovedá, ale priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ El servidor responde, pero la carpeta no existe o no se puede escribir en ella.",
+ "Pripojenie zlyhalo (kód %@).": "La conexión falló (código %@).",
+ "✗ Disk %@ nie je pripojený.": "✗ El disco %@ no está conectado.",
+ "✓ Priečinok existuje a dá sa doň zapisovať.": "✓ La carpeta existe y se puede escribir en ella.",
+ "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ La carpeta no existe o no se puede escribir en ella.",
+ "Zvoľte ako cieľ priečinok na tomto Macu.": "Elija como destino una carpeta de este Mac.",
+ "Zvoľte ako cieľ priečinok na tomto počítači.": "Elija como destino una carpeta de este ordenador."
 }

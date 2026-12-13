@@ -256,7 +256,8 @@ EN = {
     "Tab prepína panely · Enter otvorí · Backspace o úroveň vyššie · F4 upraviť · F5 kopírovať · F6 presunúť · F2 premenovať · F7 nový priečinok · F8 zmazať":
         "Tab switches panes · Enter opens · Backspace goes up · F4 edit · F5 copy · F6 move · F2 rename · F7 new folder · F8 delete",
     "Zobraziť alebo skryť výpis rsyncu": "Show or hide the rsync output",
-    "Pripájam sa k %s…": "Connecting to %s…", "Nepodarilo sa pripojiť k serveru %s": "Could not connect to the server %s",
+    "Pripájam sa k %s…": "Connecting to %s…",
+    "Pripojenie zlyhalo (kód %d).": "The connection failed (code %d).", "Nepodarilo sa pripojiť k serveru %s": "Could not connect to the server %s",
     "SSH / SFTP: prehliadanie a prenos cez rsync. Použite tie isté údaje ako pre SFTP; server musí mať nainštalovaný rsync.":
         "SSH / SFTP: browsing and transfers over rsync. Use the same details as for SFTP; the server must have rsync installed.",
     "nepovinné": "optional",
@@ -1286,6 +1287,15 @@ EN = {
     "Nepresunuté: %d": "Not moved: %d",
     "Vrátené späť.": "Undone.",
     "Vrátené späť, okrem %d súborov (na pôvodnom mieste je už iný súbor).": "Undone, except %d files (another file is already in their original place).",
+    "Spustí sa, keď skončia prenosy pred ním.": "Starts when the transfers before it finish.",
+    "Druhý panel: ": "Other pane: ",
+    "Cieľ:": "Destination:",
+    "Vyskúšať spojenie": "Test Connection",
+    "✓ Spojenie funguje, do priečinka sa dá zapisovať.": "✓ The connection works and the folder is writable.",
+    "✗ Server odpovedá, ale priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ The server answers, but the folder does not exist or is not writable.",
+    "✓ Priečinok existuje a dá sa doň zapisovať.": "✓ The folder exists and is writable.",
+    "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ The folder does not exist or is not writable.",
+    "Zvoľte ako cieľ priečinok na tomto počítači.": "Choose a folder on this computer as the destination.",
 }
 
 
@@ -6324,9 +6334,12 @@ class Transfers(QWidget):
         parts = [job.title + (f"  ·  {job.text}" if job.text else "")]
         if len(self.active) > 1:
             parts.append(T("Beží prenosov: %d") % len(self.active))
+        # Názvy sú text zo súborového systému: escapované, čakajúce vo fronte jemne jantárovo.
+        line = html.escape("  ·  ".join(parts))
         if self.queue:
-            parts.append(T("Čaká vo fronte: %d") % len(self.queue))
-        self.label.setText("  ·  ".join(parts))
+            line += "  ·  " + f'<span style="color:#c77700">⏳ {html.escape(T("Čaká vo fronte: %d") % len(self.queue))}</span>'
+        self.label.setTextFormat(Qt.TextFormat.RichText)
+        self.label.setText(line)
         self.label.setStyleSheet(VERIFY_STYLE if job.verifying else "")
         if job.percent is None:
             self.progress.setRange(0, 0)
@@ -6711,12 +6724,15 @@ class TransfersWindow(QDialog):
 
     def _scheduled_row(self, item: dict) -> QWidget:
         widget = QWidget()
-        title = QLabel("⏰ " + item.get("name", ""))
+        running = SCHEDULER.is_running(item["id"])
+        # Prebehnutý jednorazový prenos (zlyhal – úspešný zo zoznamu zmizne) už nie je naplánovaný: bez budíka.
+        finished = not item.get("nextRun") and not running
+        title = QLabel(("✗ " if finished else "⏰ ") + item.get("name", ""))
+        title.setTextFormat(Qt.TextFormat.PlainText)
         title.setToolTip(plain(SavedJobs.summary(item["job"])))
         font = title.font()
         font.setWeight(font.Weight.Medium)
         title.setFont(font)
-        running = SCHEDULER.is_running(item["id"])
         parts = []
         if running:
             parts.append(T("Práve beží"))
@@ -6738,7 +6754,8 @@ class TransfersWindow(QDialog):
         status.setWordWrap(True)
         status.setStyleSheet("color: #c0392b" if item.get("lastSucceeded") is False else "color: palette(placeholder-text)")
         run, edit, remove = QToolButton(), QToolButton(), QToolButton()
-        for button, text, tip in ((run, "▶", T("Spustiť teraz")), (edit, "🕑", T("Zmeniť čas")), (remove, "✕", T("Zrušiť naplánovanie"))):
+        for button, text, tip in ((run, "▶", T("Spustiť znova") if finished else T("Spustiť teraz")), (edit, "🕑", T("Zmeniť čas")),
+                                  (remove, "✕", T("Odstrániť zo zoznamu") if finished else T("Zrušiť naplánovanie"))):
             button.setText(text)
             button.setToolTip(tip)
             button.setAutoRaise(True)
@@ -6766,6 +6783,10 @@ class TransfersWindow(QDialog):
     def _remove_schedule(self, item_id: str) -> None:
         item = next((i for i in SCHEDULER.items if i["id"] == item_id), None)
         if item is None:
+            return
+        # Prebehnutý (už nenaplánovaný) sa len odstráni zo zoznamu, bez otázky o zrušení naplánovania.
+        if not item.get("nextRun") and not SCHEDULER.is_running(item_id):
+            SCHEDULER.remove(item_id)
             return
         box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Zrušiť naplánovaný prenos „%s“?") % item.get("name", ""), parent=self)
         box.setInformativeText(SavedJobs.summary(item["job"]))
@@ -6795,7 +6816,10 @@ class TransfersWindow(QDialog):
 
     def _row(self, job: Job) -> tuple[QWidget, dict]:
         widget = QWidget()
+        widget.setObjectName("transferRow")
+        widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         title = QLabel(job.title)
+        title.setTextFormat(Qt.TextFormat.PlainText)
         title.setToolTip(plain(job.title))
         font = title.font()
         font.setWeight(font.Weight.Medium)
@@ -6827,7 +6851,8 @@ class TransfersWindow(QDialog):
         column.addLayout(top)
         column.addWidget(progress)
         column.addWidget(status)
-        return widget, {"pause": pause, "stop": stop, "progress": progress, "status": status}
+        status.setTextFormat(Qt.TextFormat.PlainText)
+        return widget, {"pause": pause, "stop": stop, "progress": progress, "status": status, "row": widget}
 
     def _update(self, job: Job, parts: dict) -> None:
         active = job.state in ("queued", "running", "paused")
@@ -6848,7 +6873,13 @@ class TransfersWindow(QDialog):
             progress.setRange(0, 100)
             progress.setValue(job.percent or 0)
         # Overovanie zvýraznené farbou a štítom, overený prenos zelenou – ako v okne pre macOS.
-        if job.verifying:
+        # Čakajúci vo fronte: jemne jantárový nádych riadku, aby bolo vidno, že niečo čaká.
+        parts["row"].setStyleSheet(QUEUED_ROW_STYLE if job.state == "queued" else "")
+        if job.state == "queued":
+            parts["status"].setText("⏳ " + job.text)
+            parts["status"].setStyleSheet(QUEUED_STYLE)
+            parts["status"].setToolTip(T("Spustí sa, keď skončia prenosy pred ním."))
+        elif job.verifying:
             parts["status"].setText("🛡 " + job.text)
             parts["status"].setStyleSheet(VERIFY_STYLE)
             parts["status"].setToolTip(T("Po prenose sa zdroj a cieľ porovnávajú kontrolnými súčtami. Pri veľkých súboroch to chvíľu trvá."))
@@ -6877,6 +6908,8 @@ SPEED_PRESETS = (0, 1, 5, 10, 25, 50, 100)
 # Riadok prenosu pri overovaní kontrolnými súčtami a po úspešnom overení (čitateľné vo svetlom aj tmavom vzhľade).
 VERIFY_STYLE = "color: palette(link); font-weight: 600"
 VERIFIED_STYLE = "color: #2e9d55; font-weight: 600"
+QUEUED_STYLE = "color: #c77700"
+QUEUED_ROW_STYLE = "#transferRow { background: rgba(255, 149, 0, 0.08); border-radius: 6px; }"
 
 
 def job_error_lines(job: "Job") -> list[str]:
@@ -7669,6 +7702,10 @@ class Scheduler(QObject):
                 backup["snapshots"] = names
         self.update(item_id, done)
         self.remove_snapshots(item["job"]["destination"], outdated)
+        # Jednorazový prenos, ktorý prebehol úspešne, už nie je naplánovaný: zo zoznamu zmizne (výsledok ostáva
+        # v riadku prenosu a v oznámení). Zlyhaný ostane s ✗, aby sa dal spustiť znova.
+        if succeeded and not next((i for i in self.items if i["id"] == item_id), {}).get("nextRun", 1):
+            self.remove(item_id)
         self.notify((T("Naplánovaný prenos „%s“ je hotový") if succeeded else T("Naplánovaný prenos „%s“ zlyhal")) % name, text)
 
 
@@ -7703,6 +7740,7 @@ def backup_run(item: dict, now: datetime.datetime | None = None) -> tuple[dict, 
 class ScheduleDialog(QDialog):
     """Naplánovať prenos: o chvíľu, jednorazovo v čase, každý deň, vo vybrané dni, každých N hodín; s ukážkou
     prvého spustenia a upozornením, že appka musí bežať a počítač nezaspí."""
+    tested = Signal(int, str)
 
     KINDS = (("O chvíľu", None), ("Jednorazovo v čase", "once"), ("Každý deň", "daily"),
              ("Vo vybrané dni", "weekdays"), ("Opakovane každých N hodín", "interval"))
@@ -7793,6 +7831,31 @@ class ScheduleDialog(QDialog):
         if AIAPI.ready():
             self.form.addRow(T("Slovami:"), self.ai_row)
         self.form.addRow(T("Názov:"), self.name)
+        # Cieľ: priečinok z druhého panela alebo obľúbený priečinok či server; spojenie sa dá overiť vopred.
+        self.suggested_name = name
+        self.targets = [job.get("destination", "")]
+        self.target = QComboBox()
+        self.target.addItem(T("Druhý panel: ") + self.targets[0], self.targets[0])
+        for favorite in Favorites.load():
+            if favorite["path"] not in self.targets:
+                self.targets.append(favorite["path"])
+                title = Favorites.title(favorite)
+                self.target.addItem("★ " + (title if title == favorite["path"] else f"{title}  —  {favorite['path']}"), favorite["path"])
+        self.target.setEnabled(existing is None)
+        self.target.activated.connect(self._target_chosen)
+        self.test_button = QPushButton(T("Vyskúšať spojenie"))
+        self.test_button.setAutoDefault(False)
+        self.test_button.clicked.connect(self.test_target)
+        self.test_status = QLabel()
+        self.test_status.setTextFormat(Qt.TextFormat.PlainText)
+        self.test_status.setWordWrap(True)
+        self.test_status.setStyleSheet("color: palette(placeholder-text)")
+        target_row = QHBoxLayout()
+        target_row.addWidget(self.target, 1)
+        target_row.addWidget(self.test_button)
+        self.form.addRow(T("Cieľ:"), target_row)
+        self.form.addRow("", self.test_status)
+        self.tested.connect(self._tested)
         self.form.addRow(T("Režim:"), self.mode)
         self.form.addRow(T("Kedy:"), self.kind)
         self.form.addRow(T("O:"), self.minutes)
@@ -7910,12 +7973,67 @@ class ScheduleDialog(QDialog):
             self.preview.setText(T("Vyberte aspoň jeden deň.") if key == "weekdays" else T("Tento čas už prešiel."))
         self.ok.setEnabled(first is not None)
 
+    def chosen_target(self) -> str:
+        return self.target.currentData() or self.targets[0]
+
+    def _target_chosen(self, _index: int = 0) -> None:
+        self.test_status.setText("")
+        # Názov sa prispôsobí cieľu, kým ho používateľ sám neprepísal.
+        if self.name.text() == self.suggested_name and " → " in self.suggested_name:
+            self.suggested_name = self.suggested_name.split(" → ")[0] + " → " + Favorites.title({"path": self.chosen_target()})
+            self.name.setText(self.suggested_name)
+
+    def test_target(self) -> None:
+        """Overí cieľ ešte pred naplánovaním: server odpovedá a priečinok existuje a dá sa doň zapisovať; disk je pripojený."""
+        path = self.chosen_target()
+        self.test_status.setStyleSheet("color: palette(placeholder-text)")
+        if is_remote(path):
+            host, inner = split_remote(path)
+            ssh = getattr(self.parent(), "_ssh", None)
+            if ssh is None:
+                return
+            folder = shlex.quote(inner if inner.startswith("/") else "./" + inner) if inner else "."
+            self.test_button.setEnabled(False)
+            self.test_status.setText(T("Pripájam sa k %s…") % host)
+
+            def work() -> None:
+                code, output = ssh(host, f"test -d {folder} && test -w {folder} && echo rsc-ok", want_output=True, timeout=30)
+                try:
+                    self.tested.emit(code, output)
+                except RuntimeError:
+                    pass  # okno je už zavreté
+            threading.Thread(target=work, daemon=True).start()
+            return
+        if os.path.isdir(path) and os.access(path, os.W_OK):
+            self.test_status.setStyleSheet("color: #2e9d4a")
+            self.test_status.setText(T("✓ Priečinok existuje a dá sa doň zapisovať."))
+        else:
+            self.test_status.setStyleSheet("color: #c0392b")
+            self.test_status.setText(T("✗ Priečinok neexistuje alebo sa doň nedá zapisovať."))
+
+    def _tested(self, code: int, output: str) -> None:
+        self.test_button.setEnabled(True)
+        if code == 0 and "rsc-ok" in output:
+            self.test_status.setStyleSheet("color: #2e9d4a")
+            self.test_status.setText(T("✓ Spojenie funguje, do priečinka sa dá zapisovať."))
+            return
+        self.test_status.setStyleSheet("color: #c0392b")
+        detail = (output.strip().splitlines() or [""])[-1]
+        self.test_status.setText(T("✗ Server odpovedá, ale priečinok neexistuje alebo sa doň nedá zapisovať.") if code == 1 and not detail
+                                 else "✗ " + (detail or T("Pripojenie zlyhalo (kód %d).") % code))
+
     def finish(self) -> None:
         schedule = self.schedule()
         first = schedule_next(schedule, datetime.datetime.now()) if schedule else None
         if first is None:
             return
         job = dict(self.job)
+        if self.existing is None:
+            job["destination"] = self.chosen_target()
+            if any(is_remote(s) for s in job.get("sources", [])) and is_remote(job["destination"]):
+                QMessageBox.warning(self, "Rsync Commander", T("Medzi dvoma servermi sa prenášať nedá") + "\n\n"
+                                    + T("Zvoľte ako cieľ priečinok na tomto počítači."))
+                return
         job["mode"] = self.mode.currentData()
         flags = [f for f in job.get("flags", []) if f not in ("--dry-run", "--update-only", "--skip-existing", "--no-verify")]
         if self.update_only.isChecked():

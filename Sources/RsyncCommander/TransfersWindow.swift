@@ -80,6 +80,10 @@ final class TransferRow: NSView {
         if job.isVerifying {
             status.attributedStringValue = Self.badged(job.statusText, symbol: "checkmark.shield", color: .systemBlue)
             status.toolTip = L("Po prenose sa zdroj a cieľ porovnávajú kontrolnými súčtami. Pri veľkých súboroch to chvíľu trvá.")
+        } else if job.state == .queued {
+            // Čakajúci vo fronte: jemne jantárový (text, presýpacie hodiny a nádych pozadia riadku).
+            status.attributedStringValue = Self.badged(job.statusText, symbol: "hourglass", color: .systemOrange)
+            status.toolTip = L("Spustí sa, keď skončia prenosy pred ním.")
         } else if job.verified && job.state == .succeeded {
             status.attributedStringValue = Self.badged(job.statusText, symbol: "checkmark.shield.fill", color: .systemGreen)
             status.toolTip = L("Zdroj a cieľ sa po prenose zhodujú (overené kontrolnými súčtami).")
@@ -91,6 +95,9 @@ final class TransferRow: NSView {
 
         let active = job.state.isActive
         let queued = job.state == .queued
+        wantsLayer = true
+        layer?.cornerRadius = 6
+        layer?.backgroundColor = queued ? NSColor.systemOrange.withAlphaComponent(0.08).cgColor : nil
         pause.isHidden = !active || queued
         pause.image = NSImage(systemSymbolName: job.state == .paused ? "play.fill" : "pause.fill", accessibilityDescription: nil)
         pause.toolTip = job.state == .paused ? L("Pokračovať") : L("Pozastaviť")
@@ -194,7 +201,11 @@ final class ScheduledRow: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func update(_ item: ScheduledTransfer, running: Bool) {
-        title.stringValue = "⏰ " + item.name
+        // Prebehnutý jednorazový prenos (zlyhal – úspešný zo zoznamu zmizne) už nie je naplánovaný: bez budíka.
+        let finished = item.nextRun == nil && !running
+        title.stringValue = (finished ? "✗ " : "⏰ ") + item.name
+        runNow.toolTip = finished ? L("Spustiť znova") : L("Spustiť teraz")
+        remove.toolTip = finished ? L("Odstrániť zo zoznamu") : L("Zrušiť naplánovanie")
         title.toolTip = SavedJobs.summary(item.options)
         var parts: [String] = []
         if running {
@@ -322,6 +333,11 @@ final class TransfersWindowController: NSObject, NSWindowDelegate {
                 self?.onEditSchedule(current)
             }
             row.onRemove = { [weak self] in
+                // Prebehnutý (už nenaplánovaný) sa len odstráni zo zoznamu, bez otázky o zrušení naplánovania.
+                if scheduler.items.first(where: { $0.id == id })?.nextRun == nil && !scheduler.isRunning(id) {
+                    scheduler.remove(id)
+                    return
+                }
                 let alert = NSAlert()
                 alert.messageText = L("Zrušiť naplánovaný prenos „\(item.name)“?")
                 alert.informativeText = SavedJobs.summary(item.options)

@@ -1385,5 +1385,17 @@
  "Vrátené späť, okrem %@ súborov (na pôvodnom mieste je už iný súbor).": "Cofnięto, z wyjątkiem %@ plików (w pierwotnym miejscu jest już inny plik).",
  "Roztriediť sa dá priečinok na tomto počítači": "Uporządkować można tylko folder na tym komputerze",
  "Najprv zapnite AI s kľúčom": "Najpierw włącz AI z kluczem",
- "Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "Uporządkowanie proponuje AI przez API. Skonfiguruj ją w Ustawienia → AI z kluczem."
+ "Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "Uporządkowanie proponuje AI przez API. Skonfiguruj ją w Ustawienia → AI z kluczem.",
+ "Spustí sa, keď skončia prenosy pred ním.": "Rozpocznie się, gdy zakończą się transfery przed nim.",
+ "Druhý panel: ": "Drugi panel: ",
+ "Cieľ:": "Cel:",
+ "Vyskúšať spojenie": "Sprawdź połączenie",
+ "✓ Spojenie funguje, do priečinka sa dá zapisovať.": "✓ Połączenie działa, do folderu można zapisywać.",
+ "✗ Server odpovedá, ale priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Serwer odpowiada, ale folder nie istnieje lub nie można do niego zapisywać.",
+ "Pripojenie zlyhalo (kód %@).": "Połączenie nie powiodło się (kod %@).",
+ "✗ Disk %@ nie je pripojený.": "✗ Dysk %@ nie jest podłączony.",
+ "✓ Priečinok existuje a dá sa doň zapisovať.": "✓ Folder istnieje i można do niego zapisywać.",
+ "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Folder nie istnieje lub nie można do niego zapisywać.",
+ "Zvoľte ako cieľ priečinok na tomto Macu.": "Wybierz jako cel folder na tym Macu.",
+ "Zvoľte ako cieľ priečinok na tomto počítači.": "Wybierz jako cel folder na tym komputerze."
 }

@@ -184,10 +184,10 @@ import AppKit
 
 /// Okno s rozdielmi medzi panelmi: pri každom súbore zaškrtávacie políčko a smer prenosu.
 final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let table = PaneTableView()
     private let status = NSTextField(labelWithString: "")
-    private let spinner = NSProgressIndicator()
+    private let spinner = StackSpinner()
     private let checksum = NSButton(checkboxWithTitle: L("Porovnať aj obsah súborov (kontrolné súčty, pomalšie)"), target: nil, action: nil)
     private let syncButton = NSButton()
     private let again = NSButton()

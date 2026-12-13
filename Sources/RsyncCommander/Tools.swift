@@ -45,7 +45,7 @@ import AppKit
 
 /// Okno na premenovanie viacerých položiek naraz so živým náhľadom.
 final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSTextFieldDelegate {
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let table = NSTableView()
     private let mask = NSTextField(string: "[N]")
     private let find = NSTextField(string: "")
@@ -601,12 +601,12 @@ final class MultiRenameController: NSObject, NSTableViewDataSource, NSTableViewD
 final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate {
     static let limit = 2000
 
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let table = NSTableView()
     private let field = NSSearchField()
     private let contentField = NSSearchField()
     private let status = NSTextField(labelWithString: "")
-    private let spinner = NSProgressIndicator()
+    private let spinner = StackSpinner()
     private let goButton = NSButton()
     private weak var parent: NSWindow?
 

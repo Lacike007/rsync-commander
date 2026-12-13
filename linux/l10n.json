@@ -1406,7 +1406,19 @@
 "Vrátené späť, okrem %@ súborov (na pôvodnom mieste je už iný súbor).": "Annulé, sauf %@ fichiers (un autre fichier occupe désormais leur emplacement d’origine).",
 "Roztriediť sa dá priečinok na tomto počítači": "Seul un dossier de cet ordinateur peut être trié",
 "Najprv zapnite AI s kľúčom": "Activez d’abord l’IA avec clé",
-"Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "Le tri est proposé par l’IA via une API. Configurez-la dans Réglages → IA avec clé."
+"Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "Le tri est proposé par l’IA via une API. Configurez-la dans Réglages → IA avec clé.",
+"Spustí sa, keď skončia prenosy pred ním.": "Démarre quand les transferts précédents sont terminés.",
+"Druhý panel: ": "Autre panneau : ",
+"Cieľ:": "Destination :",
+"Vyskúšať spojenie": "Tester la connexion",
+"✓ Spojenie funguje, do priečinka sa dá zapisovať.": "✓ La connexion fonctionne et le dossier est accessible en écriture.",
+"✗ Server odpovedá, ale priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Le serveur répond, mais le dossier n’existe pas ou n’est pas accessible en écriture.",
+"Pripojenie zlyhalo (kód %@).": "La connexion a échoué (code %@).",
+"✗ Disk %@ nie je pripojený.": "✗ Le disque %@ n’est pas connecté.",
+"✓ Priečinok existuje a dá sa doň zapisovať.": "✓ Le dossier existe et est accessible en écriture.",
+"✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Le dossier n’existe pas ou n’est pas accessible en écriture.",
+"Zvoľte ako cieľ priečinok na tomto Macu.": "Choisissez un dossier de ce Mac comme destination.",
+"Zvoľte ako cieľ priečinok na tomto počítači.": "Choisissez un dossier de cet ordinateur comme destination."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -2815,7 +2827,19 @@
 "Vrátené späť, okrem %@ súborov (na pôvodnom mieste je už iný súbor).": "Deshecho, salvo %@ archivos (en su lugar original ya hay otro archivo).",
 "Roztriediť sa dá priečinok na tomto počítači": "Solo se puede ordenar una carpeta de este ordenador",
 "Najprv zapnite AI s kľúčom": "Active primero la IA con clave",
-"Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "La ordenación la propone la IA mediante una API. Configúrela en Ajustes → IA con clave."
+"Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "La ordenación la propone la IA mediante una API. Configúrela en Ajustes → IA con clave.",
+"Spustí sa, keď skončia prenosy pred ním.": "Empieza cuando terminen las transferencias anteriores.",
+"Druhý panel: ": "Otro panel: ",
+"Cieľ:": "Destino:",
+"Vyskúšať spojenie": "Probar la conexión",
+"✓ Spojenie funguje, do priečinka sa dá zapisovať.": "✓ La conexión funciona y se puede escribir en la carpeta.",
+"✗ Server odpovedá, ale priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ El servidor responde, pero la carpeta no existe o no se puede escribir en ella.",
+"Pripojenie zlyhalo (kód %@).": "La conexión falló (código %@).",
+"✗ Disk %@ nie je pripojený.": "✗ El disco %@ no está conectado.",
+"✓ Priečinok existuje a dá sa doň zapisovať.": "✓ La carpeta existe y se puede escribir en ella.",
+"✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ La carpeta no existe o no se puede escribir en ella.",
+"Zvoľte ako cieľ priečinok na tomto Macu.": "Elija como destino una carpeta de este Mac.",
+"Zvoľte ako cieľ priečinok na tomto počítači.": "Elija como destino una carpeta de este ordenador."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -4224,7 +4248,19 @@
 "Vrátené späť, okrem %@ súborov (na pôvodnom mieste je už iný súbor).": "Vráceno zpět, kromě %@ souborů (na původním místě už je jiný soubor).",
 "Roztriediť sa dá priečinok na tomto počítači": "Roztřídit lze složku na tomto počítači",
 "Najprv zapnite AI s kľúčom": "Nejprve zapněte AI s klíčem",
-"Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "Roztřídění navrhuje AI přes API. Nastavte ji v Nastavení → AI s klíčem."
+"Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "Roztřídění navrhuje AI přes API. Nastavte ji v Nastavení → AI s klíčem.",
+"Spustí sa, keď skončia prenosy pred ním.": "Spustí se, až skončí přenosy před ním.",
+"Druhý panel: ": "Druhý panel: ",
+"Cieľ:": "Cíl:",
+"Vyskúšať spojenie": "Vyzkoušet spojení",
+"✓ Spojenie funguje, do priečinka sa dá zapisovať.": "✓ Spojení funguje, do složky lze zapisovat.",
+"✗ Server odpovedá, ale priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Server odpovídá, ale složka neexistuje nebo do ní nelze zapisovat.",
+"Pripojenie zlyhalo (kód %@).": "Připojení selhalo (kód %@).",
+"✗ Disk %@ nie je pripojený.": "✗ Disk %@ není připojen.",
+"✓ Priečinok existuje a dá sa doň zapisovať.": "✓ Složka existuje a lze do ní zapisovat.",
+"✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Složka neexistuje nebo do ní nelze zapisovat.",
+"Zvoľte ako cieľ priečinok na tomto Macu.": "Zvolte jako cíl složku na tomto Macu.",
+"Zvoľte ako cieľ priečinok na tomto počítači.": "Zvolte jako cíl složku na tomto počítači."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -5633,6 +5669,18 @@
 "Vrátené späť, okrem %@ súborov (na pôvodnom mieste je už iný súbor).": "Cofnięto, z wyjątkiem %@ plików (w pierwotnym miejscu jest już inny plik).",
 "Roztriediť sa dá priečinok na tomto počítači": "Uporządkować można tylko folder na tym komputerze",
 "Najprv zapnite AI s kľúčom": "Najpierw włącz AI z kluczem",
-"Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "Uporządkowanie proponuje AI przez API. Skonfiguruj ją w Ustawienia → AI z kluczem."
+"Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "Uporządkowanie proponuje AI przez API. Skonfiguruj ją w Ustawienia → AI z kluczem.",
+"Spustí sa, keď skončia prenosy pred ním.": "Rozpocznie się, gdy zakończą się transfery przed nim.",
+"Druhý panel: ": "Drugi panel: ",
+"Cieľ:": "Cel:",
+"Vyskúšať spojenie": "Sprawdź połączenie",
+"✓ Spojenie funguje, do priečinka sa dá zapisovať.": "✓ Połączenie działa, do folderu można zapisywać.",
+"✗ Server odpovedá, ale priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Serwer odpowiada, ale folder nie istnieje lub nie można do niego zapisywać.",
+"Pripojenie zlyhalo (kód %@).": "Połączenie nie powiodło się (kod %@).",
+"✗ Disk %@ nie je pripojený.": "✗ Dysk %@ nie jest podłączony.",
+"✓ Priečinok existuje a dá sa doň zapisovať.": "✓ Folder istnieje i można do niego zapisywać.",
+"✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Folder nie istnieje lub nie można do niego zapisywać.",
+"Zvoľte ako cieľ priečinok na tomto Macu.": "Wybierz jako cel folder na tym Macu.",
+"Zvoľte ako cieľ priečinok na tomto počítači.": "Wybierz jako cel folder na tym komputerze."
 }
 }

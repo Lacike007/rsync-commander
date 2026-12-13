@@ -525,6 +525,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// Kedy sa naposledy prepísal riadok s priebehom (pri bežiacom prenose najviac raz za sekundu).
     private var lastStatusUpdate = Date.distantPast
+    private var lastStatusKey = ""
 
     func jobChanged(_ job: RsyncJob) {
         updateJobButtons()
@@ -536,14 +537,24 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         updateJobPicker(running)
         let progressOnly = job.state == .running
         if progressOnly && job.id != shown.id { return }
-        if progressOnly && Date().timeIntervalSince(lastStatusUpdate) < 1 { return }
+        // Zmena fázy (prenos → overenie) sa ukáže hneď – overenie ďalší priebeh nehlási, takže zahodená
+        // zmena by nechala v riadku „Prenos · 99 %“ až do konca.
+        let key = "\(shown.id) \(shown.phase) \(shown.state)"
+        if progressOnly && key == lastStatusKey && Date().timeIntervalSince(lastStatusUpdate) < 1 { return }
         lastStatusUpdate = Date()
+        lastStatusKey = key
         var text = "\(shown.options.shortTitle)   —   \(shown.statusText)"
         if running.count > 1 { text += "   ·   " + L("Beží prenosov: \(running.count)") }
+        let base: NSColor = shown.isVerifying ? .systemBlue : .secondaryLabelColor
+        let line = NSMutableAttributedString(string: text, attributes: [.foregroundColor: base, .font: statusLabel.font as Any])
+        // Čakajúce vo fronte jemne jantárovo, aby bolo vidno, že niečo čaká.
         let queued = all.filter { $0.state == .queued }.count
-        if queued > 0 { text += "   ·   " + L("Čaká vo fronte: \(queued)") }
-        statusLabel.stringValue = text
-        statusLabel.textColor = shown.isVerifying ? .systemBlue : .secondaryLabelColor
+        if queued > 0 {
+            line.append(NSAttributedString(string: "   ·   ", attributes: [.foregroundColor: base, .font: statusLabel.font as Any]))
+            line.append(NSAttributedString(string: "⏳ " + L("Čaká vo fronte: \(queued)"),
+                                           attributes: [.foregroundColor: NSColor.systemOrange, .font: statusLabel.font as Any]))
+        }
+        statusLabel.attributedStringValue = line
         if !job.state.isActive {
             left.reload()
             right.reload()

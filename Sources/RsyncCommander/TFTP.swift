@@ -203,7 +203,7 @@ enum TFTP {
 }
 
 final class TFTPController: NSObject {
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let folder: String
     private let file: String?
     private let hostField = NSTextField(string: "")
@@ -288,6 +288,9 @@ final class TFTPController: NSObject {
             bottom.widthAnchor.constraint(equalToConstant: 484),
         ])
         panel.contentView = content
+        // Okno presne na obsah (pevná výška nechávala prázdne miesto a naťahovala riadky mriežky).
+        content.layoutSubtreeIfNeeded()
+        panel.setContentSize(content.fittingSize)
         panel.initialFirstResponder = hostField
         modeChanged()
     }

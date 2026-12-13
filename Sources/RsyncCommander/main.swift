@@ -66,6 +66,71 @@ if let flag = CommandLine.arguments.firstIndex(of: "--status-icon-preview"), fla
     exit(0)
 }
 
+// Všetky dialógy do PNG (kontrola rozloženia bez obrazovky): --dialog-snapshots <priečinok>
+if let flag = CommandLine.arguments.firstIndex(of: "--dialog-snapshots"), flag + 1 < CommandLine.arguments.count {
+    _ = NSApplication.shared
+    let out = URL(fileURLWithPath: CommandLine.arguments[flag + 1])
+    try? FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
+    // AI riadky sa ukážu len so zapnutou AI cez API – na chvíľu vlastný server bez kľúča, potom sa nastavenia vrátia.
+    let keys = ["aiApiBaseURL", "aiApiProvider", "aiApiModel.custom", "aiApiEnabled"]
+    let saved = keys.map { UserDefaults.standard.object(forKey: $0) }
+    AIAPI.customBase = "http://127.0.0.1:9/v1"
+    AIAPI.provider = .custom
+    AIAPI.setModel("model", for: .custom)
+    AIAPI.enabled = true
+    let work = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-dialogs-\(Platform.pid)")
+    let other = work.appendingPathComponent("Záloha")
+    try? FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+    for name in ["faktura_2024_03.pdf", "IMG_4411.jpg", "Leto pri mori.heic", "setup.exe", "poznámky.txt"] {
+        try? Data(name.utf8).write(to: work.appendingPathComponent(name))
+    }
+    func snap(_ view: NSView?, _ name: String) {
+        guard let view else { return }
+        view.layoutSubtreeIfNeeded()
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: out.appendingPathComponent(name + ".png"))
+    }
+    func window(_ window: NSWindow, _ name: String) {
+        window.appearance = NSAppearance(named: .aqua)
+        snap(window.contentView, name)
+    }
+    let folder = work.path
+    let names = ["faktura_2024_03.pdf", "IMG_4411.jpg", "poznámky.txt"]
+    window(SearchController(folder: folder, showHidden: false).panel, "search")
+    window(TidyController(folder: folder, showHidden: false).panel, "tidy")
+    window(CompareController(left: folder, right: other.path, options: JobOptions()).panel, "compare")
+    window(DuplicatesController(folder: folder).panel, "duplicates")
+    window(MultiRenameController(folder: folder, names: names, existing: names).panel, "rename")
+    window(ChecksumController(folder: folder, names: names, directories: []).panel, "checksums")
+    window(AttributesController(paths: names.map { work.appendingPathComponent($0).path }).panel, "attributes")
+    window(TFTPController(folder: folder, file: work.appendingPathComponent(names[2]).path).panel, "tftp")
+    window(SerialConsoleController(folder: folder).panel, "serial")
+    window(SpaceUsageController(folder: folder).panel, "space")
+    window(FileDiffController(left: work.appendingPathComponent(names[2]).path, right: work.appendingPathComponent(names[0]).path).panel, "filediff")
+    window(AskAIController(paths: [work.appendingPathComponent(names[2]).path]).panel, "ask-ai")
+    window(FavoritesEditor().panel, "favorites")
+    window(SavedJobsEditor().panel, "saved-jobs")
+    window(AIAnswerController(question: "Zhrnutie porovnania", attachments: [], folder: folder, sent: "only left: a.txt",
+                              note: "Odošlú sa len cesty rozdielov (1).", heading: L("Odošle sa:")).window, "ai-review")
+    let schedule = ScheduleEditor()
+    var options = JobOptions()
+    options.sources = [work.appendingPathComponent(names[0]).path]
+    options.destination = other.path
+    let alert = schedule.build(options: options, name: "faktura → Záloha")
+    for (index, title) in ["soon", "once", "daily", "weekdays", "interval"].enumerated() {
+        schedule.select(kind: index, style: index == 4 ? 2 : 0)
+        alert.layout()
+        alert.window.appearance = NSAppearance(named: .aqua)
+        snap(alert.window.contentView, "schedule-" + title)
+    }
+    for (key, value) in zip(keys, saved) {
+        if let value { UserDefaults.standard.set(value, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
+    }
+    try? FileManager.default.removeItem(at: work)
+    exit(0)
+}
+
 // Karty Nastavení do PNG (kontrola rozloženia bez obrazovky): --settings-snapshot <priečinok>
 if let flag = CommandLine.arguments.firstIndex(of: "--settings-snapshot"), flag + 1 < CommandLine.arguments.count {
     _ = NSApplication.shared

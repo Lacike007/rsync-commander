@@ -14,11 +14,11 @@ final class TidyController: NSObject, NSTableViewDataSource, NSTableViewDelegate
         var checked: Bool
     }
 
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let table = NSTableView()
     private let hint = NSTextField(string: "")
     private let status = NSTextField(wrappingLabelWithString: "")
-    private let spinner = NSProgressIndicator()
+    private let spinner = StackSpinner()
     private let suggest = NSButton()
     private let move = NSButton()
     private let undo = NSButton()

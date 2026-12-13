@@ -61,11 +61,11 @@ import AppKit
 
 /// Okno „Čo zaberá miesto“ nad priečinkom panela: dvojklik na priečinok ide dovnútra, Hore späť.
 final class SpaceUsageController: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let table = NSTableView()
     private let place = NSTextField(labelWithString: "")
     private let status = NSTextField(labelWithString: "")
-    private let spinner = NSProgressIndicator()
+    private let spinner = StackSpinner()
     private let upButton = NSButton()
     private let showButton = NSButton()
     private let trashButton = NSButton()

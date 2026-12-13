@@ -1385,5 +1385,17 @@
  "Vrátené späť, okrem %@ súborov (na pôvodnom mieste je už iný súbor).": "Vráceno zpět, kromě %@ souborů (na původním místě už je jiný soubor).",
  "Roztriediť sa dá priečinok na tomto počítači": "Roztřídit lze složku na tomto počítači",
  "Najprv zapnite AI s kľúčom": "Nejprve zapněte AI s klíčem",
- "Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "Roztřídění navrhuje AI přes API. Nastavte ji v Nastavení → AI s klíčem."
+ "Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "Roztřídění navrhuje AI přes API. Nastavte ji v Nastavení → AI s klíčem.",
+ "Spustí sa, keď skončia prenosy pred ním.": "Spustí se, až skončí přenosy před ním.",
+ "Druhý panel: ": "Druhý panel: ",
+ "Cieľ:": "Cíl:",
+ "Vyskúšať spojenie": "Vyzkoušet spojení",
+ "✓ Spojenie funguje, do priečinka sa dá zapisovať.": "✓ Spojení funguje, do složky lze zapisovat.",
+ "✗ Server odpovedá, ale priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Server odpovídá, ale složka neexistuje nebo do ní nelze zapisovat.",
+ "Pripojenie zlyhalo (kód %@).": "Připojení selhalo (kód %@).",
+ "✗ Disk %@ nie je pripojený.": "✗ Disk %@ není připojen.",
+ "✓ Priečinok existuje a dá sa doň zapisovať.": "✓ Složka existuje a lze do ní zapisovat.",
+ "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ Složka neexistuje nebo do ní nelze zapisovat.",
+ "Zvoľte ako cieľ priečinok na tomto Macu.": "Zvolte jako cíl složku na tomto Macu.",
+ "Zvoľte ako cieľ priečinok na tomto počítači.": "Zvolte jako cíl složku na tomto počítači."
 }

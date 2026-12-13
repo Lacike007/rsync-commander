@@ -35,7 +35,7 @@ import AppKit
 
 /// Okno so zoznamom uložených úloh: spustiť, premenovať, odobrať.
 final class SavedJobsEditor: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-    private let panel: NSWindow
+    let panel: NSWindow   // aj pre --dialog-snapshots
     private let table = NSTableView()
     private let runButton = NSButton()
     private let scheduleButton = NSButton()

@@ -736,7 +736,7 @@ enum AIAPI {
 
 /// Samostatné okno: otázka, súbory, odpoveď AI. Počas čakania sa dá zrušiť; odpoveď sa dá skopírovať či uložiť.
 final class AIAnswerController: NSObject, NSWindowDelegate {
-    private let window: NSWindow
+    let window: NSWindow   // aj pre --dialog-snapshots
     private let answer = NSTextView()
     private let status = NSTextField(labelWithString: "")
     private let spinner = NSProgressIndicator()
@@ -1121,6 +1121,29 @@ final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate
 #endif
 
 #if canImport(AppKit)
+// MARK: - Koliesko v rade s textom
+
+/// Koliesko čakania, ktoré sa po zastavení skryje – v NSStackView potom nezaberá miesto a text vedľa neho
+/// začína pri okraji (zarovnaný s ostatnými prvkami okna).
+final class StackSpinner: NSProgressIndicator {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func startAnimation(_ sender: Any?) {
+        isHidden = false
+        super.startAnimation(sender)
+    }
+
+    override func stopAnimation(_ sender: Any?) {
+        super.stopAnimation(sender)
+        isHidden = true
+    }
+}
+
 // MARK: - Riadok „Opíš slovami“: AI z vety vyplní formulár
 
 /// Pole na vetu a tlačidlo Vyplniť; AI vráti JSON podľa schémy a `apply` ho zapíše do formulára.
@@ -1128,7 +1151,7 @@ final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate
 final class AIFillRow: NSStackView, NSTextFieldDelegate {
     let field = NSTextField(string: "")
     private let button = NSButton()
-    private let spinner = NSProgressIndicator()
+    private let spinner = StackSpinner()
     private let note = NSTextField(wrappingLabelWithString: "")
     private var task: URLSessionDataTask?
     private let system: String
@@ -1147,6 +1170,7 @@ final class AIFillRow: NSStackView, NSTextFieldDelegate {
         alignment = .leading
         spacing = 3
         field.placeholderString = placeholder
+        field.bezelStyle = .roundedBezel
         field.cell?.wraps = false
         field.cell?.isScrollable = true
         field.target = self
