@@ -1405,19 +1405,26 @@ def search_local(base: str, masks: list[str], text: str, deep: bool, hidden: boo
     return found, False
 
 
+def safe_relative(path: str) -> bool:
+    """Relatívna cesta bez „..“, prázdnych častí a riadiacich znakov – zostane vnútri priečinka hľadania."""
+    if not path or path.startswith("/") or any(ord(c) < 32 for c in path):
+        return False
+    return all(part not in ("", ".", "..") for part in path.split("/"))
+
+
 def search_remote_command(inner: str, masks: list[str], text: str, deep: bool, hidden: bool) -> str:
     """Príkaz find pre server (POSIX: -exec … {} +, bez GNU -printf); riadky „d cesta“ a „f cesta“."""
     names = " -o ".join(f"-iname {shlex.quote(m if any(c in m for c in '*?[') else f'*{m}*')}" for m in masks)
     prune = "" if hidden else "-name '.?*' -prune -o "
     depth = "" if deep else "-maxdepth 1 "
     start = f"cd -- {remote_arg(inner)} && " if inner else ""
-    # Nečitateľné priečinky (find skončí s 1) nevadia – chybové hlásenia sa zahodia, nájdené ostanú.
+    # Nečitateľné priečinky (find skončí s 1) nevadia – chybové hlásenia sa zahodia, nájdené ostanú. Položky sú
+    # oddelené znakom NUL (meno súboru na serveri môže obsahovať nový riadok a podstrčiť tak falošnú položku).
     if text:
-        action = f"-type f -exec grep -l -i -F -e {shlex.quote(text)} {{}} + 2>/dev/null | sed 's/^/f /'"
-        command = start + f"find . -mindepth 1 {depth}{prune}\\( {names} \\) " + action
+        action = f"-type f -exec grep -q -i -F -e {shlex.quote(text)} {{}} \\; -exec printf 'f %s\\0' {{}} +"
     else:
-        command = start + (f"find . -mindepth 1 {depth}{prune}\\( {names} \\) "
-                           "\\( -type d -exec printf 'd %s\\n' {} + -o -exec printf 'f %s\\n' {} + \\) 2>/dev/null")
+        action = "\\( -type d -exec printf 'd %s\\0' {} + -o -exec printf 'f %s\\0' {} + \\)"
+    command = start + f"find . -mindepth 1 {depth}{prune}\\( {names} \\) {action} 2>/dev/null"
     return "sh -c " + shlex.quote(command)
 
 
@@ -3234,10 +3241,11 @@ class Commander(App):
             if code not in (0, 1) or (code == 1 and output and not output.startswith(("d ", "f "))):
                 error = output or f"exit {code}"
             else:
-                for line in output.splitlines():
-                    kind, _space, path = line.partition(" ")
+                for item in output.split("\0"):
+                    kind, _space, path = item.partition(" ")
                     path = path[2:] if path.startswith("./") else path
-                    if kind in ("d", "f") and path:
+                    # Len cesty vnútri hľadaného priečinka (nič absolútne ani s „..“) – F8 by inak mazal mimo neho.
+                    if kind in ("d", "f") and safe_relative(path):
                         entries.append({"name": path, "dir": kind == "d", "size": None, "mtime": None})
                 cut = len(entries) > SEARCH_LIMIT
                 entries = sorted(entries, key=lambda e: e["name"].casefold())[:SEARCH_LIMIT]

@@ -478,6 +478,12 @@ async def main() -> int:
             (res / "b" / "same.txt").write_text("b", encoding="utf-8")
             (res / "c" / "other.txt").write_text("c", encoding="utf-8")
             (res / "c" / "pic.jpg").write_bytes(b"jpg")
+            # Mená zo servera: len cesty vnútri hľadaného priečinka (nový riadok v mene nesmie podstrčiť „../“).
+            check([rscc_tui.safe_relative(x) for x in ("a/b.txt", "../x", "/etc/passwd", "a/../b", "a//b", "x\nf ../y", ".")]
+                  == [True, False, False, False, False, False, False], "hľadanie na serveri: len cesty vnútri priečinka")
+            check("\\0" in rscc_tui.search_remote_command("/data", ["*"], "", True, False)
+                  and "\\0" in rscc_tui.search_remote_command("/data", ["*"], "text", True, False),
+                  "hľadanie na serveri: položky oddelené znakom NUL")
             hits, cut = rscc_tui.search_local(str(res), ["hľadaný"], "", True, False)
             check(not hits and not cut, "hľadanie: maska bez * hľadá časť mena (nič)")
             hits, _cut = rscc_tui.search_local(str(res), ["*"], "hľadaný text", True, False)
