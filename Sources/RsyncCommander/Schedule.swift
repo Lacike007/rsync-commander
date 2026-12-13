@@ -446,6 +446,41 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
         (L("Vo vybrané dni"), .weekdays), (L("Opakovane každých N hodín"), .interval),
     ]
 
+    /// Vyplní formulár z odpovede AI (len známe hodnoty; nezmyselné sa preskočia). Vráti popis pre poznámku.
+    func applyAI(_ object: [String: Any]) -> String? {
+        let int: (String) -> Int? = { key in (object[key] as? Int) ?? (object[key] as? Double).map { Int($0) } }
+        let when = object["when"] as? String ?? ""
+        let wanted: TransferSchedule.Kind? = ["once": .once, "daily": .daily, "weekdays": .weekdays, "interval": .interval][when]
+        if when == "soon" || wanted != nil, let index = Self.kinds.firstIndex(where: { $0.kind == wanted }) {
+            kind.selectItem(at: index)
+        }
+        if let value = int("minutes"), (1...1440).contains(value) { minutes.stringValue = String(value) }
+        if let value = int("hours"), (1...168).contains(value) { hours.stringValue = String(value) }
+        let calendar = Calendar.current
+        let parts = (object["time"] as? String ?? "").split(separator: ":").compactMap { Int($0) }
+        var date = picker.dateValue
+        let day = (object["date"] as? String).flatMap { AIAPI.SearchCriteria.day($0, endOfDay: false) }
+        if let day { date = day }
+        if parts.count == 2, (0...23).contains(parts[0]), (0...59).contains(parts[1]),
+           let set = calendar.date(bySettingHour: parts[0], minute: parts[1], second: 0, of: day ?? date) {
+            date = set
+        }
+        picker.dateValue = date
+        let iso = (object["weekdays"] as? [Any] ?? []).compactMap { ($0 as? Int) ?? ($0 as? Double).map { Int($0) } }.filter { (1...7).contains($0) }
+        if wanted == .weekdays, !iso.isEmpty {
+            // ISO 1 = pondelok … 7 = nedeľa → Calendar 2 … 7, 1
+            let days = Set(iso.map { $0 == 7 ? 1 : $0 + 1 })
+            for (day, box) in dayBoxes { box.state = days.contains(day) ? .on : .off }
+        }
+        if let raw = object["style"] as? String, let wantedStyle = BackupSettings.Style(rawValue: raw),
+           let index = Self.styles.firstIndex(where: { $0.style == wantedStyle }) {
+            style.selectItem(at: index)
+        }
+        if let value = int("keep"), (1...1000).contains(value) { keep.stringValue = String(value) }
+        changed()
+        return L("Vyplnené – skontrolujte čas a dni.")
+    }
+
     /// `existing`: úprava času už naplánovaného prenosu (tlačidlo „Zmeniť čas“).
     func present(options: JobOptions, name suggested: String, existing: ScheduledTransfer? = nil,
                  on window: NSWindow?, completion: @escaping (ScheduledTransfer) -> Void) {
@@ -515,7 +550,13 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
         checks.orientation = .vertical
         checks.alignment = .leading
         checks.spacing = 4
+        // Plán slovami: AI vyplní Kedy, čas, dni a spôsob zálohy (zdroj a cieľ ostávajú z prenosu).
+        let aiRow = AIFillRow(placeholder: L("napr. každý pracovný deň o 22:00, nechať 5 verzií"),
+                              system: "You turn descriptions of when to run a backup into a schedule for a file manager.",
+                              schema: AIAPI.scheduleSchema, width: 300, prompt: AIAPI.schedulePrompt)
+        aiRow.apply = { [weak self] object in self?.applyAI(object) }
         grid = NSGridView(views: [
+            [label(L("Slovami:")), aiRow],
             [label(L("Názov:")), name],
             [label(L("Režim:")), mode],
             [label(L("Kedy:")), kind],
@@ -529,6 +570,7 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
             [label(L("Ponechať:")), keepRow],
             [label(L("Súbory v cieli:")), checks],
         ])
+        grid.row(at: 0).isHidden = aiRow.isHidden
         grid.rowSpacing = 8
         grid.columnSpacing = 8
         grid.column(at: 0).xPlacement = .trailing

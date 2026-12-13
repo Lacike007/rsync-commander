@@ -48,7 +48,7 @@ from xml.etree import ElementTree
 
 import rsc_devices  # TFTP a sériová konzola, spoločné s rscc_tui (vedľa tohto súboru)
 
-from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QDateTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
+from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
                             QModelIndex, QObject, QProcess, QProcessEnvironment, QSettings, QSize, QSocketNotifier, QStandardPaths, QStorageInfo,
                             Qt, QTimer,
                             QUrl, Signal)
@@ -1247,6 +1247,45 @@ EN = {
     "Hľadanie: %s": "Search: %s",
     "Viac…": "More…",
     "Menej": "Less",
+    # AI z vety: hľadanie, výnimky, plán, roztriedenie, zhrnutie porovnania
+    "Vyplniť (AI)": "Fill in (AI)",
+    "Odošle sa len táto veta do %s.": "Only this sentence is sent to %s.",
+    "Vyplnené – skontrolujte to.": "Filled in – please check it.",
+    "AI neodpovedala v očakávanom tvare – skúste to opísať inak.": "The AI did not answer in the expected form – try to describe it differently.",
+    "Opíšte, čo hľadáte – napr. fotky z leta 2024 väčšie ako 5 MB": "Describe what you are looking for – e.g. photos from summer 2024 larger than 5 MB",
+    "Opísať slovami, čo vynechať (AI)": "Describe in words what to leave out (AI)",
+    "Čo vynechať?": "What to leave out?",
+    "napr. bez node_modules, dočasných súborov a videí": "e.g. without node_modules, temporary files and videos",
+    "Doplnené: %s": "Added: %s",
+    "AI nenavrhla žiadne masky.": "The AI suggested no patterns.",
+    "Slovami:": "In words:",
+    "napr. každý pracovný deň o 22:00, nechať 5 verzií": "e.g. every working day at 22:00, keep 5 versions",
+    "Vyplnené – skontrolujte čas a dni.": "Filled in – please check the time and days.",
+    "Zhrnúť (AI)": "Summarize (AI)",
+    "Zhrnutie porovnania": "Comparison summary",
+    "Odošlú sa len cesty rozdielov (%d), nie obsah súborov, do %s.": "Only the paths of the differences (%d) are sent, not the file contents, to %s.",
+    "Odošle sa:": "To be sent:",
+    "Skontrolujte, čo sa odošle, a kliknite na Odoslať.": "Check what will be sent and click Send.",
+    "Roztriediť priečinok (AI)…": "Sort Folder (AI)…",
+    "Roztriediť priečinok (AI)": "Sort Folder (AI)",
+    "Roztriediť sa dá priečinok na tomto počítači": "Only a folder on this computer can be sorted",
+    "Najprv zapnite AI s kľúčom": "Turn on AI with a key first",
+    "Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "The AI suggests the sorting through its API. Set it up in Settings → AI with a key.",
+    "Pokyny (nepovinné) – napr. faktúry podľa roku, fotky zvlášť": "Instructions (optional) – e.g. invoices by year, photos separately",
+    "Navrhnúť": "Suggest",
+    "Presunúť do": "Move to",
+    "Presunúť označené": "Move Selected",
+    "Vrátiť späť": "Undo",
+    "V priečinku nie sú žiadne súbory.": "There are no files in the folder.",
+    "Navrhnúť odošle len názvy týchto súborov (%d) do %s, nie ich obsah.": "Suggest sends only the names of these files (%d) to %s, not their contents.",
+    "Priečinok má viac súborov – berie sa prvých %d.": "The folder has more files – the first %d are used.",
+    "AI nenavrhla žiadne presuny.": "The AI suggested no moves.",
+    "Návrh: %d súborov do %d priečinkov. Skontrolujte ho – stĺpec „Presunúť do“ sa dá upraviť, odznačené ostanú na mieste.": "Suggestion: %d files into %d folders. Check it – the “Move to” column can be edited, unchecked files stay where they are.",
+    "Presunuté: %d.": "Moved: %d.",
+    "Kým je okno otvorené, dá sa to vrátiť späť.": "While this window is open, it can be undone.",
+    "Nepresunuté: %d": "Not moved: %d",
+    "Vrátené späť.": "Undone.",
+    "Vrátené späť, okrem %d súborov (na pôvodnom mieste je už iný súbor).": "Undone, except %d files (another file is already in their original place).",
 }
 
 
@@ -6840,6 +6879,19 @@ VERIFY_STYLE = "color: palette(link); font-weight: 600"
 VERIFIED_STYLE = "color: #2e9d55; font-weight: 600"
 
 
+def job_error_lines(job: "Job") -> list[str]:
+    """Chybové riadky rsyncu a ssh z výstupu prenosu (ako errorLines na macOS), najviac posledných 30."""
+    lines = [line.strip() for line in job.raw.splitlines()]
+    lines = [line for line in lines if line.startswith(("rsync:", "rsync error:", "rsync warning:", "ssh:")) or "Permission denied" in line]
+    return lines[-30:]
+
+
+def explain_job(job: "Job") -> None:
+    """Zlyhaný prenos z okna Prenosy: AI dostane len hlášku a posledné chybové riadky (nie cesty ani názov prenosu)."""
+    lines = job_error_lines(job)
+    AIAnswerDialog.explain(QApplication.activeWindow(), T("Prenos zlyhal"), job.text + ("\n\n" + "\n".join(lines) if lines else ""))
+
+
 def fill_job_menu(menu: QMenu, transfers: "Transfers", job: "Job") -> None:
     """Ponuka jednej úlohy (okno Prenosy aj ikona v paneli úloh): spustenie, pozastavenie, limit, log, zrušenie."""
     active = job.state in ("queued", "running", "paused")
@@ -6869,6 +6921,8 @@ def fill_job_menu(menu: QMenu, transfers: "Transfers", job: "Job") -> None:
         menu.addSeparator()
     log = menu.addAction(T("Otvoriť log"), lambda: open_external(job.log))
     log.setEnabled(bool(job.log) and os.path.exists(job.log))
+    if job.state == "failed" and AIAPI.ready():
+        menu.addAction(T("Vysvetliť cez AI"), lambda: explain_job(job))
     if not is_remote(job.destination):
         menu.addAction(T("Ukázať cieľ v správcovi súborov"),
                        lambda: open_external(job.destination))
@@ -7731,6 +7785,13 @@ class ScheduleDialog(QDialog):
         for box in (self.update_only, self.skip_existing, self.verify):
             checks_layout.addWidget(box)
         self.form = QFormLayout()
+        # Plán slovami: AI vyplní Kedy, čas, dni a spôsob zálohy (zdroj a cieľ ostávajú z prenosu).
+        self.ai_row = AIFillRow(T("napr. každý pracovný deň o 22:00, nechať 5 verzií"),
+                                "You turn descriptions of when to run a backup into a schedule for a file manager.",
+                                AIAPI.SCHEDULE_SCHEMA, AIAPI.schedule_prompt)
+        self.ai_row.apply = self.apply_ai
+        if AIAPI.ready():
+            self.form.addRow(T("Slovami:"), self.ai_row)
         self.form.addRow(T("Názov:"), self.name)
         self.form.addRow(T("Režim:"), self.mode)
         self.form.addRow(T("Kedy:"), self.kind)
@@ -7773,6 +7834,45 @@ class ScheduleDialog(QDialog):
         self.resize(560, self.sizeHint().height())
         self.update_preview()
 
+    def apply_ai(self, obj: dict) -> str:
+        """Vyplní formulár z odpovede AI (len známe hodnoty; nezmyselné sa preskočia)."""
+        def number(value) -> int | None:
+            return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) and value == value \
+                and abs(value) < 1e9 else None
+        when = obj.get("when")
+        wanted = when if when in ("once", "daily", "weekdays", "interval") else None
+        if when == "soon" or wanted:
+            index = next((n for n, (_t, key) in enumerate(self.KINDS) if key == wanted), None)
+            if index is not None:
+                self.kind.setCurrentIndex(index)
+        minutes, hours, keep = number(obj.get("minutes")), number(obj.get("hours")), number(obj.get("keep"))
+        if minutes is not None and 1 <= minutes <= 1440:
+            self.minutes.setValue(minutes)
+        if hours is not None and 1 <= hours <= 168:
+            self.hours.setValue(hours)
+        moment = self.when.dateTime()
+        day = AIAPI.SearchCriteria.day(obj.get("date"), False)
+        if day is not None:
+            moment = QDateTime(QDate(day.year, day.month, day.day), moment.time())
+        parts = [int(p) for p in str(obj.get("time") or "").split(":") if p.strip().isdigit()] \
+            if isinstance(obj.get("time"), str) and len(obj["time"].split(":")) == 2 else []
+        if len(parts) == 2 and 0 <= parts[0] <= 23 and 0 <= parts[1] <= 59:
+            moment = QDateTime(moment.date(), QTime(parts[0], parts[1]))
+        self.when.setDateTime(moment)
+        raw = obj.get("weekdays")
+        iso = [n for n in (number(v) for v in raw if not isinstance(v, str)) if n is not None and 1 <= n <= 7] \
+            if isinstance(raw, list) else []
+        if wanted == "weekdays" and iso:
+            for index, box in enumerate(self.days):
+                box.setChecked(index + 1 in iso)  # ISO 1 = pondelok … 7 = nedeľa
+        style = self.style.findData(obj.get("style")) if isinstance(obj.get("style"), str) else -1
+        if style >= 0:
+            self.style.setCurrentIndex(style)
+        if keep is not None and 1 <= keep <= 1000:
+            self.keep.setValue(keep)
+        self.update_preview()
+        return T("Vyplnené – skontrolujte čas a dni.")
+
     def schedule(self) -> dict | None:
         key = self.KINDS[self.kind.currentIndex()][1]
         if key is None:
@@ -7796,6 +7896,8 @@ class ScheduleDialog(QDialog):
         self.form.setRowVisible(self.days_widget, key == "weekdays")
         self.form.setRowVisible(self.hours, key == "interval")
         self.when.setDisplayFormat("HH:mm" if key in ("daily", "weekdays") else "d. M. yyyy HH:mm")
+        # Časový formát zúži rozsah na dnešok a po návrate na dátum by sa iný deň nedal zvoliť.
+        self.when.setDateTimeRange(QDateTime(QDate(2000, 1, 1), QTime(0, 0)), QDateTime(QDate(7999, 12, 31), QTime(23, 59)))
         style = self.style.currentData()
         self.style_note.setText(T(self.STYLE_NOTES[style]))
         self.form.setRowVisible(self.keep, style == "snapshots")
@@ -8361,6 +8463,8 @@ class SearchDialog(QDialog):
         self.target: tuple[str, str] | None = None
         self.run = 0
         self.searching = False
+        # Veľkosť a dátum z vety (AI) – platia, kým sa pole „Opíšte, čo hľadáte“ nevymaže.
+        self.criteria = AIAPI.SearchCriteria()
         self.setWindowTitle(T("Hľadať súbory"))
         self.resize(720, 520)
         title = QLabel(T("Hľadať súbory"))
@@ -8369,6 +8473,11 @@ class SearchDialog(QDialog):
         title.setFont(font)
         place = QLabel(T("V priečinku %s a jeho podpriečinkoch") % folder)
         place.setStyleSheet("color: palette(placeholder-text)")
+        self.ai_row = AIFillRow(T("Opíšte, čo hľadáte – napr. fotky z leta 2024 väčšie ako 5 MB"),
+                                "You turn descriptions of files into search criteria for a file manager.",
+                                AIAPI.SEARCH_SCHEMA, AIAPI.search_prompt)
+        self.ai_row.apply = self._apply_ai
+        self.ai_row.field.textChanged.connect(lambda text: None if text else setattr(self, "criteria", AIAPI.SearchCriteria()))
         self.field, self.content_field = QLineEdit(), QLineEdit()
         self.field.setPlaceholderText(T("časť názvu, alebo maska s * a ? (napr. *.jpg)"))
         self.content_field.setPlaceholderText(T("text vnútri súborov (nepovinné) – veľkosť písmen nerozhoduje"))
@@ -8408,6 +8517,7 @@ class SearchDialog(QDialog):
         layout.setContentsMargins(18, 18, 18, 18)
         layout.addWidget(title)
         layout.addWidget(place)
+        layout.addWidget(self.ai_row)
         layout.addWidget(self.field)
         layout.addWidget(self.content_field)
         layout.addWidget(self.list, 1)
@@ -8425,11 +8535,25 @@ class SearchDialog(QDialog):
             if self.list.currentRow() < 0:
                 self.list.setCurrentRow(0)
 
+    def _apply_ai(self, obj: dict) -> str:
+        found = AIAPI.SearchCriteria(obj)
+        self.criteria = found
+        self.field.setText("" if found.masks == ["*"] else " ".join(found.masks))
+        self.content_field.setText(found.text)
+        self.search()
+        return " · ".join(p for p in (self.field.text(), f"„{found.text}“" if found.text else "", found.summary()) if p)
+
     @staticmethod
     def matcher(query: str):
         """Názov vyhovuje, ak obsahuje hľadaný text; s * alebo ? sa berie ako maska na celý názov."""
         needle = folded(query)
         if "*" in needle or "?" in needle:
+            # Viac masiek oddelených medzerou (napr. „*.jpg *.png“ od AI): stačí jedna; token bez * a ? je časť názvu.
+            tokens = needle.split()
+            if len(tokens) > 1:
+                parts = [(re.compile(fnmatch.translate(t)), t) for t in tokens]
+                return lambda name: any((p.match(folded(name)) is not None) if "*" in t or "?" in t else t in folded(name)
+                                        for p, t in parts)
             pattern = re.compile(fnmatch.translate(needle))
             return lambda name: pattern.match(folded(name)) is not None
         return lambda name: needle in folded(name)
@@ -8451,9 +8575,10 @@ class SearchDialog(QDialog):
 
     def search(self) -> None:
         query, content = self.field.text().strip(), self.content_field.text().strip()
-        if not query and not content:
+        criteria = self.criteria
+        if not query and not content and not criteria.is_filtered:
             return
-        # Len text v obsahu: prehľadajú sa všetky súbory.
+        # Len text v obsahu (alebo len veľkosť či dátum): prehľadajú sa všetky súbory.
         query = query or "*"
         self.run += 1
         run, folder, hidden = self.run, self.folder, self.show_hidden
@@ -8462,19 +8587,32 @@ class SearchDialog(QDialog):
         self.go_button.setEnabled(False)
         self.panel_button.setEnabled(False)
         self.query_text = " ".join(p for p in (query if query != "*" else "", f"„{content}“" if content else "") if p)
+        if criteria.is_filtered:
+            self.query_text += (" · " if self.query_text else "") + criteria.summary()
         self.searching = True
         self.status.setText(T("Hľadám v obsahu súborov…") if content else T("Hľadám…"))
 
         if is_remote(folder):
             host, path = split_remote(folder)
-            pattern = query if "*" in query or "?" in query else f"*{query}*"
+            wild = "*" in query or "?" in query
+            patterns = [t if "*" in t or "?" in t else f"*{t}*" for t in query.split()] if wild else [f"*{query}*"]
             # Relatívna cesta (domovský priečinok) dostane „./“, aby ju find nikdy nevzal ako prepínač.
             root = "." if not path else (path if path.startswith("/") else "./" + path)
             # Hľadá sa z priečinka („find .“), aby sa pravidlo o skrytých položkách netýkalo cesty k nemu.
             command = f"cd -- {shlex.quote(root)} && find . -mindepth 1"
             if not hidden:
                 command += " -not -path '*/.*'"
-            command += f" -iname {shlex.quote(pattern)}"
+            command += " \\( " + " -o ".join(f"-iname {shlex.quote(p)}" for p in patterns) + " \\)"
+            # Veľkosť a dátum (z vety cez AI) – POSIX find: -size v bajtoch (c), -mtime v dňoch.
+            now = datetime.datetime.now()
+            if criteria.min_bytes > 0:
+                command += f" -type f -size +{criteria.min_bytes - 1}c"
+            if criteria.max_bytes > 0:
+                command += f" -type f -size -{criteria.max_bytes + 1}c"
+            if criteria.after is not None:
+                command += f" -mtime -{max(1, math.ceil((now - criteria.after).total_seconds() / 86400))}"
+            if criteria.before is not None and criteria.before < now:
+                command += f" -mtime +{max(0, math.floor((now - criteria.before).total_seconds() / 86400) - 1)}"
             # Obsah hľadá grep na serveri: -I preskočí binárne súbory, -F berie text doslova.
             if content:
                 command += f" -type f -exec grep -IliF -e {shlex.quote(content)} -- {{}} +"
@@ -8499,10 +8637,18 @@ class SearchDialog(QDialog):
                 if not hidden:
                     dirs[:] = [d for d in dirs if not d.startswith(".")]
                     files = [f for f in files if not f.startswith(".")]
-                for name in sorted(dirs) + sorted(files):
+                for name in (sorted(files) if criteria.is_filtered else sorted(dirs) + sorted(files)):
                     if not matches(name):
                         continue
                     full = os.path.join(where, name)
+                    if criteria.is_filtered:
+                        try:
+                            info = os.lstat(full)
+                        except OSError:
+                            continue
+                        if not stat.S_ISREG(info.st_mode) or not criteria.accepts(
+                                info.st_size, datetime.datetime.fromtimestamp(info.st_mtime)):
+                            continue
                     if content and not self.file_contains(full, content):
                         continue
                     found.append(full[len(prefix):] if full.startswith(prefix) else full)
@@ -10151,6 +10297,220 @@ class AIAPI:
                 result[index] = name
         return result
 
+    # Vyplnenie formulára z vety (hľadanie, výnimky, plán, roztriedenie) – to isté ako v AIAPI.swift
+
+    @staticmethod
+    def fill(system: str, prompt: str, schema: dict) -> dict:
+        """Pošle vetu používateľa (a nič iné, čo nie je v prompte) a vráti JSON objekt podľa schémy (blokuje)."""
+        found = AIAPI.json_object(AIAPI.send(system, prompt, [], schema))
+        if found is None:
+            raise AIAPI.Failure(T("AI neodpovedala v očakávanom tvare – skúste to opísať inak."))
+        return found
+
+    @staticmethod
+    def today() -> str:
+        names = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+        now = datetime.date.today()
+        return f"{now:%Y-%m-%d} {names[now.weekday()]}"
+
+    SEARCH_SCHEMA = {"type": "object", "additionalProperties": False,
+                     "required": ["masks", "text", "min_mb", "max_mb", "after", "before"],
+                     "properties": {"masks": {"type": "array", "items": {"type": "string"}}, "text": {"type": "string"},
+                                    "min_mb": {"type": "number"}, "max_mb": {"type": "number"},
+                                    "after": {"type": "string"}, "before": {"type": "string"}}}
+
+    @staticmethod
+    def search_prompt(sentence: str) -> str:
+        return (f"Today is {AIAPI.today()}. Turn the user's description of files they are looking for into search criteria for a file manager.\n"
+                'masks: file name patterns with * and ? (e.g. "*.jpg"); for a category list its usual extensions '
+                "(photos: *.jpg *.jpeg *.heic *.png *.raw *.dng; documents: *.pdf *.doc *.docx *.odt *.txt; videos: *.mp4 *.mov *.mkv *.avi); "
+                'a word that must be in the name becomes "*word*"; ["*"] when the name does not matter.\n'
+                'text: words that must appear inside the files – only when the user asks about content, otherwise "".\n'
+                "min_mb, max_mb: size limits in megabytes, 0 = no limit.\n"
+                'after, before: modification date range as YYYY-MM-DD (inclusive), "" = no limit.\n'
+                f"Description: {sentence}\n"
+                "Reply only with JSON.")
+
+    class SearchCriteria:
+        """Kritériá hľadania z odpovede (masky bez lomiek, dátumy len v tvare RRRR-MM-DD)."""
+
+        def __init__(self, obj: dict | None = None) -> None:
+            self.masks: list[str] = ["*"]
+            self.text = ""
+            self.min_bytes = self.max_bytes = 0
+            self.after: datetime.datetime | None = None
+            self.before: datetime.datetime | None = None
+            if not obj:
+                return
+            raw = obj.get("masks")
+            masks = [m.strip() for m in raw if isinstance(m, str)] if isinstance(raw, list) else []
+            masks = [m for m in masks if m and "/" not in m and "\\" not in m and len(m) <= 80]
+            self.masks = masks[:20] or ["*"]
+            self.text = obj["text"][:200] if isinstance(obj.get("text"), str) else ""
+
+            def size(key: str) -> int:
+                mb = obj.get(key)
+                if isinstance(mb, bool) or not isinstance(mb, (int, float)):
+                    return 0
+                return int(mb * 1024 * 1024) if 0 < mb < 10_000_000 else 0
+            self.min_bytes, self.max_bytes = size("min_mb"), size("max_mb")
+            self.after = AIAPI.SearchCriteria.day(obj.get("after"), False)
+            self.before = AIAPI.SearchCriteria.day(obj.get("before"), True)
+
+        @staticmethod
+        def day(text, end_of_day: bool) -> "datetime.datetime | None":
+            if not isinstance(text, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+                return None
+            try:
+                date = datetime.datetime.strptime(text, "%Y-%m-%d")
+            except ValueError:
+                return None
+            return date + datetime.timedelta(days=1, seconds=-1) if end_of_day else date
+
+        @property
+        def is_filtered(self) -> bool:
+            return self.min_bytes > 0 or self.max_bytes > 0 or self.after is not None or self.before is not None
+
+        def accepts(self, size: int | None, modified: "datetime.datetime | None") -> bool:
+            if self.min_bytes > 0 or self.max_bytes > 0:
+                if size is None or (self.min_bytes > 0 and size < self.min_bytes) or (self.max_bytes > 0 and size > self.max_bytes):
+                    return False
+            if self.after is not None or self.before is not None:
+                if modified is None or (self.after is not None and modified < self.after) \
+                        or (self.before is not None and modified > self.before):
+                    return False
+            return True
+
+        def summary(self) -> str:
+            """„≥ 5 MB · 1. 6. 2024 – 31. 8. 2024“"""
+            parts = []
+            if self.min_bytes > 0:
+                parts.append("≥ " + human_size(self.min_bytes))
+            if self.max_bytes > 0:
+                parts.append("≤ " + human_size(self.max_bytes))
+
+            def show(value: "datetime.datetime | None") -> str:
+                return QLocale().toString(QDate(value.year, value.month, value.day), QLocale.FormatType.ShortFormat) if value else "…"
+            if self.after is not None or self.before is not None:
+                parts.append(show(self.after) + " – " + show(self.before))
+            return " · ".join(parts)
+
+    EXCLUDE_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["patterns"],
+                      "properties": {"patterns": {"type": "array", "items": {"type": "string"}}}}
+
+    @staticmethod
+    def exclude_prompt(sentence: str) -> str:
+        return ("Turn the user's description of what to leave out of a copy into rsync exclude patterns (as used with --exclude): "
+                'a folder name with a trailing slash (e.g. "node_modules/"), file patterns with * and ? (e.g. "*.tmp"). '
+                "Include the usual names for a category (temporary files: *.tmp *~ .DS_Store Thumbs.db; videos: *.mp4 *.mov *.mkv *.avi). "
+                'No include rules, no leading "+" or "-", no absolute paths.\n'
+                f"Description: {sentence}\n"
+                "Reply only with JSON.")
+
+    @staticmethod
+    def exclude_patterns(obj: dict) -> list[str]:
+        """Masky z odpovede: bez pravidiel rsyncu (+ - ! :), bez nových riadkov, najviac 40."""
+        seen: set[str] = set()
+        result: list[str] = []
+        raw = obj.get("patterns")
+        for item in raw if isinstance(raw, list) else []:
+            if not isinstance(item, str):
+                continue
+            pattern = item.strip(" \t")
+            if (not pattern or len(pattern) > 100 or "," in pattern or "\n" in pattern or "\r" in pattern
+                    or pattern.startswith(("+", "-", "!", ":", "/")) or pattern in seen):
+                continue
+            seen.add(pattern)
+            result.append(pattern)
+        return result[:40]
+
+    SCHEDULE_SCHEMA = {"type": "object", "additionalProperties": False,
+                       "required": ["when", "minutes", "date", "time", "weekdays", "hours", "style", "keep"],
+                       "properties": {"when": {"type": "string", "enum": ["soon", "once", "daily", "weekdays", "interval"]},
+                                      "minutes": {"type": "integer"}, "date": {"type": "string"}, "time": {"type": "string"},
+                                      "weekdays": {"type": "array", "items": {"type": "integer"}}, "hours": {"type": "integer"},
+                                      "style": {"type": "string", "enum": ["update", "versions", "snapshots", ""]},
+                                      "keep": {"type": "integer"}}}
+
+    @staticmethod
+    def schedule_prompt(sentence: str) -> str:
+        return (f"Today is {AIAPI.today()}. Turn the user's description of when to run a file transfer or backup into a schedule.\n"
+                'when: "soon" (in N minutes), "once" (one date and time), "daily", "weekdays" (selected days every week), '
+                '"interval" (every N hours).\n'
+                'minutes: for "soon". date: YYYY-MM-DD for "once" (else ""). time: HH:MM (24 h) for once, daily, weekdays and '
+                "the first run of interval. weekdays: ISO numbers 1 = Monday … 7 = Sunday for \"weekdays\" (working days = 1-5).\n"
+                'hours: for "interval".\n'
+                'style: "update" = one current copy, "versions" = keep old versions of changed files aside, '
+                '"snapshots" = every run into a new dated folder; "" when not mentioned. keep: number of snapshots to keep, 0 = not mentioned.\n'
+                f"Description: {sentence}\n"
+                "Reply only with JSON.")
+
+    TIDY_SCHEMA = {"type": "object", "additionalProperties": False, "required": ["moves"],
+                   "properties": {"moves": {"type": "array", "items": {
+                       "type": "object", "additionalProperties": False, "required": ["index", "folder"],
+                       "properties": {"index": {"type": "integer"}, "folder": {"type": "string"}}}}}}
+
+    @staticmethod
+    def tidy_prompt(names: list[str], hint: str) -> str:
+        listing = "\n".join(f"{i}: {n}" for i, n in enumerate(names))
+        language = LANGUAGE_TITLES.get(LANG_CODE, "English")
+        return ("Sort the files of one folder into subfolders by their names and types. Files (index: name):\n"
+                f"{listing}\n\n"
+                f"Rules: folder names in {language}, short and clear (e.g. Invoices, Photos/2024, Installers); at most two levels "
+                'separated by "/"; reuse the same folder for similar files; leave out files that fit nowhere. '
+                + (f"User's wishes: {hint}" if hint else "") + "\n"
+                'Reply only with JSON like {"moves": [{"index": 0, "folder": "Photos/2024"}]}.')
+
+    @staticmethod
+    def tidy_folder(raw: str) -> str | None:
+        """Bezpečný cieľový podpriečinok: najviac 2 úrovne, žiadne „..“, „.“ na začiatku, zakázané znaky ani absolútna cesta."""
+        parts = [re.sub(r'[:*?"<>|\0\n\r\t]', " ", p).strip() for p in raw.replace("\\", "/").split("/")]
+        parts = [p for p in parts if p]
+        if not parts or len(parts) > 2 or any(p.startswith(".") or len(p) > 60 for p in parts):
+            return None
+        return "/".join(parts)
+
+    @staticmethod
+    def tidy_results(obj: dict, names: list[str]) -> dict[int, str]:
+        result: dict[int, str] = {}
+        moves = obj.get("moves")
+        for item in moves if isinstance(moves, list) else []:
+            if not isinstance(item, dict):
+                continue
+            index = item.get("index")
+            if isinstance(index, str) and index.strip().isdigit():
+                index = int(index)
+            elif isinstance(index, float) and index.is_integer():
+                index = int(index)
+            if isinstance(index, bool) or not isinstance(index, int) or not 0 <= index < len(names):
+                continue
+            folder = AIAPI.tidy_folder(item["folder"]) if isinstance(item.get("folder"), str) else None
+            if folder is None:
+                continue
+            # Do priečinka s menom niektorého zo súborov sa nepresúva (napr. súbor „Fotky“ a priečinok „Fotky/“).
+            first = folder.split("/")[0].casefold()
+            if any(name.casefold() == first for name in names):
+                continue
+            result[index] = folder
+        return result
+
+    @staticmethod
+    def compare_prompt(left: str, right: str, items: list[dict]) -> str:
+        kinds = {"onlyLeft": "only left", "onlyRight": "only right", "newerLeft": "newer left",
+                 "newerRight": "newer right", "differs": "different content"}
+        counts: dict[str, int] = {}
+        for item in items:
+            key = kinds.get(item.get("kind"), "?")
+            counts[key] = counts.get(key, 0) + 1
+        lines = "\n".join(f"{kinds.get(i.get('kind'), '?')}: {i.get('path')}" for i in items[:300])
+        more = f" (first 300 of {len(items)})" if len(items) > 300 else ""
+        return (f"Two folders were compared. Left: {left}  Right: {right}\n"
+                f"Counts: {', '.join(f'{k} {v}' for k, v in sorted(counts.items()))}\n"
+                f"Differences{more}:\n"
+                f"{lines}\n\n"
+                "Summarize in a few short sentences what differs (group by folders and file types, mention dates or numbers when visible) "
+                "and what the user most likely wants to synchronize and in which direction. Do not invent files.")
+
 
 class AIAnswerDialog(QDialog):
     """Samostatné okno s odpoveďou AI: otázka, čo sa odoslalo, odpoveď; dá sa zastaviť, skopírovať a uložiť."""
@@ -10168,10 +10528,24 @@ class AIAnswerDialog(QDialog):
         dialog.start(system, f"{title}\n\n{details}", [])
         return dialog
 
-    def __init__(self, parent: QWidget, question: str, items: list, folder: str, sent: str | None = None) -> None:
+    @staticmethod
+    def review(parent: QWidget, title: str, system: str, prompt: str, shown: str, note: str, folder: str) -> "AIAnswerDialog":
+        """Najprv ukáže, čo presne sa odošle (cesty, názvy), a odošle až po kliknutí na Odoslať."""
+        dialog = AIAnswerDialog(parent, title, [], folder, sent=shown, note=note, sent_heading=T("Odošle sa:"))
+        dialog.pending = (system, prompt)
+        dialog._register()
+        dialog._busy(False)
+        dialog.send_button.setVisible(True)
+        dialog.status.setText(T("Skontrolujte, čo sa odošle, a kliknite na Odoslať."))
+        dialog.show()
+        return dialog
+
+    def __init__(self, parent: QWidget, question: str, items: list, folder: str, sent: str | None = None,
+                 note: str | None = None, sent_heading: str | None = None) -> None:
         super().__init__(parent)
         self.folder = folder
         self.cancelled = False
+        self.pending: tuple[str, str] | None = None
         self.setWindowTitle(T("Odpoveď AI"))
         self.setModal(False)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
@@ -10184,14 +10558,14 @@ class AIAnswerDialog(QDialog):
         font.setBold(True)
         heading.setFont(font)
         info = QLabel(f"{AIAPI.short(provider)} · {AIAPI.model(provider)} · " + (
-            AIAPI.summary(items, provider) if sent is None else T("Odošle sa len text chyby do %s.") % AIAPI.endpoint_host(provider)))
+            note or (AIAPI.summary(items, provider) if sent is None else T("Odošle sa len text chyby do %s.") % AIAPI.endpoint_host(provider))))
         info.setWordWrap(True)
         info.setTextFormat(Qt.TextFormat.PlainText)
         info.setStyleSheet("color: palette(placeholder-text)")
         self.answer = QPlainTextEdit()
         self.answer.setReadOnly(True)
         if sent is not None:
-            self.answer.setPlainText(T("Odoslané:") + "\n\n" + sent)
+            self.answer.setPlainText((sent_heading or T("Odoslané:")) + "\n\n" + sent)
             self.answer.setStyleSheet("color: palette(placeholder-text)")
         self.status = QLabel()
         self.status.setTextFormat(Qt.TextFormat.PlainText)
@@ -10202,9 +10576,12 @@ class AIAnswerDialog(QDialog):
         self.copy_button.clicked.connect(lambda: QApplication.clipboard().setText(self.answer.toPlainText()))
         self.save_button = QPushButton(T("Uložiť…"))
         self.save_button.clicked.connect(self._save)
+        self.send_button = QPushButton(T("Odoslať"))
+        self.send_button.setVisible(False)
+        self.send_button.clicked.connect(self._send)
         bottom = QHBoxLayout()
         bottom.addWidget(self.status, 1)
-        for button in (self.stop_button, self.copy_button, self.save_button):
+        for button in (self.stop_button, self.copy_button, self.save_button, self.send_button):
             button.setAutoDefault(False)
             bottom.addWidget(button)
         layout = QVBoxLayout(self)
@@ -10215,9 +10592,20 @@ class AIAnswerDialog(QDialog):
         layout.addLayout(bottom)
         self.done.connect(self._finished)
 
+    def _register(self) -> None:
+        if self not in AIAnswerDialog.open_dialogs:
+            AIAnswerDialog.open_dialogs.append(self)
+            self.destroyed.connect(lambda *_: AIAnswerDialog.open_dialogs.remove(self) if self in AIAnswerDialog.open_dialogs else None)
+
+    def _send(self) -> None:
+        if self.pending is None:
+            return
+        (system, prompt), self.pending = self.pending, None
+        self.send_button.setVisible(False)
+        self.start(system, prompt, [])
+
     def start(self, system: str, prompt: str, items: list) -> None:
-        AIAnswerDialog.open_dialogs.append(self)
-        self.destroyed.connect(lambda *_: AIAnswerDialog.open_dialogs.remove(self) if self in AIAnswerDialog.open_dialogs else None)
+        self._register()
         self._busy(True)
         self.status.setText(T("Čakám na odpoveď…"))
         self.show()
@@ -10262,6 +10650,352 @@ class AIAnswerDialog(QDialog):
                 Path(target).write_text(self.answer.toPlainText(), encoding="utf-8")
             except OSError as error:
                 self.status.setText(str(error))
+
+
+FILL_GREEN = "color: #2e9d55"
+FILL_RED = "color: #e5484d"
+FILL_DIM = "color: palette(placeholder-text)"
+
+
+class AIFillRow(QWidget):
+    """Riadok „Opíšte slovami“: AI z vety vyplní formulár. Odošle sa len veta (poznámka pod poľom to hovorí);
+    bez zapnutej AI cez API je riadok skrytý. To isté ako AIFillRow na macOS."""
+    answered = Signal(bool, object)
+
+    def __init__(self, placeholder: str, system: str, schema: dict, prompt, sends: str | None = None,
+                 parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.system, self.schema, self.prompt = system, schema, prompt
+        # Zapíše výsledok do formulára; vráti text pre poznámku (alebo None). Chyba AIAPI.Failure sa ukáže červene.
+        self.apply = None
+        self.running = False
+        self.field = QLineEdit()
+        self.field.setPlaceholderText(placeholder)
+        self.field.setClearButtonEnabled(True)
+        self.field.installEventFilter(self)
+        self.button = QPushButton(T("Vyplniť (AI)"))
+        self.button.setAutoDefault(False)
+        self.button.clicked.connect(self.go)
+        self.note = QLabel(sends or T("Odošle sa len táto veta do %s.") % AIAPI.endpoint_host(AIAPI.provider()))
+        self.note.setTextFormat(Qt.TextFormat.PlainText)
+        self.note.setWordWrap(True)
+        self.note.setStyleSheet(FILL_DIM)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.field, 1)
+        row.addWidget(self.button)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(3)
+        layout.addLayout(row)
+        layout.addWidget(self.note)
+        self.answered.connect(self._answered)
+        self.setVisible(AIAPI.ready())
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        # Enter v poli odošle vetu, no nesmie stlačiť predvolené tlačidlo okna (Naplánovať, Hľadať …).
+        if watched is self.field and event.type() == QEvent.Type.KeyPress and event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            self.go()
+            return True
+        return super().eventFilter(watched, event)
+
+    def go(self) -> None:
+        sentence = self.field.text().strip()
+        if not sentence or self.running:
+            return
+        self.running = True
+        self.button.setEnabled(False)
+        self.note.setStyleSheet(FILL_DIM)
+        self.note.setText(T("Čakám na odpoveď…"))
+        prompt = self.prompt(sentence[:500])
+
+        def work() -> None:
+            try:
+                result = (True, AIAPI.fill(self.system, prompt, self.schema))
+            except Exception as error:  # noqa: BLE001 – chyba služby aj nečakaná sa ukáže v poznámke
+                result = (False, str(error))
+            try:
+                self.answered.emit(*result)
+            except RuntimeError:
+                pass  # okno je už zavreté
+        threading.Thread(target=work, daemon=True).start()
+
+    def _answered(self, ok: bool, result) -> None:
+        self.running = False
+        self.button.setEnabled(True)
+        if ok:
+            try:
+                text = self.apply(result) if self.apply else None
+            except AIAPI.Failure as error:
+                ok, result = False, str(error)
+            else:
+                self.note.setStyleSheet(FILL_GREEN)
+                self.note.setText("✓ " + (text or T("Vyplnené – skontrolujte to.")))
+        if not ok:
+            self.note.setStyleSheet(FILL_RED)
+            self.note.setText(str(result))
+
+
+class TidyDialog(QDialog):
+    """Roztriedenie priečinka cez AI: AI dostane len názvy súborov (nie obsah) a navrhne podpriečinky. Návrh je v tabuľke,
+    dá sa upraviť a odznačiť; presúva sa až po kliknutí, nič sa neprepíše a kým je okno otvorené, dá sa to vrátiť späť.
+    To isté ako TidyController na macOS."""
+    LIMIT = 300
+    suggested = Signal(int, bool, object)
+    changed = Signal()
+
+    @staticmethod
+    def files(folder: str, show_hidden: bool) -> tuple[list[str], bool]:
+        """Súbory priamo v priečinku (bez skrytých, bez podpriečinkov), najviac LIMIT."""
+        names: list[str] = []
+        try:
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    if not show_hidden and entry.name.startswith("."):
+                        continue
+                    try:
+                        if entry.is_file(follow_symlinks=False):
+                            names.append(entry.name)
+                    except OSError:
+                        continue
+        except OSError:
+            pass
+        names.sort(key=lambda n: (folded(n), n))
+        return names[:TidyDialog.LIMIT], len(names) > TidyDialog.LIMIT
+
+    def __init__(self, parent: QWidget, folder: str, show_hidden: bool) -> None:
+        super().__init__(parent)
+        self.folder = folder
+        self.run = 0
+        self.running = False
+        self.filling = False
+        # Vykonané presuny (odkiaľ, kam) a priečinky, ktoré appka vytvorila – pre „Vrátiť späť“.
+        self.moved: list[tuple[str, str]] = []
+        self.created: list[str] = []
+        names, more = self.files(folder, show_hidden)
+        self.rows = [{"name": n, "folder": "", "checked": False} for n in names]
+        self.setWindowTitle(T("Roztriediť priečinok (AI)"))
+        self.resize(720, 520)
+        title = QLabel(T("Roztriediť priečinok (AI)"))
+        font = title.font()
+        font.setBold(True)
+        title.setFont(font)
+        place = QLabel(folder)
+        place.setTextFormat(Qt.TextFormat.PlainText)
+        place.setStyleSheet(FILL_DIM)
+        self.hint = QLineEdit()
+        self.hint.setPlaceholderText(T("Pokyny (nepovinné) – napr. faktúry podľa roku, fotky zvlášť"))
+        self.hint.setClearButtonEnabled(True)
+        self.suggest = QPushButton(T("Navrhnúť"))
+        self.suggest.setAutoDefault(False)
+        self.suggest.setEnabled(bool(self.rows))
+        self.suggest.clicked.connect(self.suggest_tapped)
+        self.hint.returnPressed.connect(self.suggest_tapped)
+        hint_row = QHBoxLayout()
+        hint_row.addWidget(self.hint, 1)
+        hint_row.addWidget(self.suggest)
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["", T("Súbor"), T("Presunúť do")])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.verticalHeader().hide()
+        header = self.table.horizontalHeader()
+        header.setHighlightSections(False)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.resizeSection(2, 260)
+        self.table.itemChanged.connect(self._item_changed)
+        self.status = QLabel(T("V priečinku nie sú žiadne súbory.") if not self.rows else
+                             T("Navrhnúť odošle len názvy týchto súborov (%d) do %s, nie ich obsah.")
+                             % (len(self.rows), AIAPI.endpoint_host(AIAPI.provider()))
+                             + (" " + T("Priečinok má viac súborov – berie sa prvých %d.") % self.LIMIT if more else ""))
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.status.setWordWrap(True)
+        self.status.setStyleSheet(FILL_DIM)
+        close = QPushButton(T("Zavrieť"))
+        close.setAutoDefault(False)
+        close.clicked.connect(self.reject)
+        self.undo = QPushButton(T("Vrátiť späť"))
+        self.undo.setAutoDefault(False)
+        self.undo.setVisible(False)
+        self.undo.clicked.connect(self.undo_tapped)
+        self.move_button = QPushButton(T("Presunúť označené"))
+        self.move_button.setAutoDefault(False)
+        self.move_button.setEnabled(False)
+        self.move_button.clicked.connect(self.move_tapped)
+        bottom = QHBoxLayout()
+        bottom.addStretch(1)
+        bottom.addWidget(close)
+        bottom.addWidget(self.undo)
+        bottom.addWidget(self.move_button)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.addWidget(title)
+        layout.addWidget(place)
+        layout.addLayout(hint_row)
+        layout.addWidget(self.table, 1)
+        layout.addWidget(self.status)
+        layout.addLayout(bottom)
+        self.suggested.connect(self._suggested)
+        self.fill()
+        self.hint.setFocus()
+
+    # Tabuľka
+
+    def fill(self) -> None:
+        self.filling = True
+        editable = not self.moved
+        self.table.setRowCount(len(self.rows))
+        red = QColor("#e5484d")
+        for number, row in enumerate(self.rows):
+            check = QTableWidgetItem()
+            check.setFlags(Qt.ItemFlag.ItemIsEnabled | (Qt.ItemFlag.ItemIsUserCheckable if editable else Qt.ItemFlag.NoItemFlags))
+            check.setCheckState(Qt.CheckState.Checked if row["checked"] else Qt.CheckState.Unchecked)
+            name = QTableWidgetItem(row["name"])
+            name.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+            name.setToolTip(plain(row["name"]))
+            target = QTableWidgetItem(row["folder"])
+            target.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+                            | (Qt.ItemFlag.ItemIsEditable if editable else Qt.ItemFlag.NoItemFlags))
+            if row["folder"] and AIAPI.tidy_folder(row["folder"]) is None:
+                target.setForeground(red)
+            for column, item in enumerate((check, name, target)):
+                self.table.setItem(number, column, item)
+        self.filling = False
+        self.refresh_buttons()
+
+    def _item_changed(self, cell: QTableWidgetItem) -> None:
+        if self.filling or cell.row() >= len(self.rows):
+            return
+        row = self.rows[cell.row()]
+        if cell.column() == 0:
+            row["checked"] = cell.checkState() == Qt.CheckState.Checked
+        elif cell.column() == 2:
+            valid = AIAPI.tidy_folder(cell.text()) is not None
+            row["folder"], row["checked"] = cell.text(), valid
+            self.filling = True
+            self.table.item(cell.row(), 0).setCheckState(Qt.CheckState.Checked if valid else Qt.CheckState.Unchecked)
+            cell.setForeground(QColor("#e5484d") if cell.text() and not valid else self.palette().text())
+            self.filling = False
+        self.refresh_buttons()
+
+    def refresh_buttons(self) -> None:
+        self.move_button.setEnabled(not self.moved and any(r["checked"] and AIAPI.tidy_folder(r["folder"]) for r in self.rows))
+
+    def _say(self, text: str, style: str = FILL_DIM) -> None:
+        self.status.setStyleSheet(style)
+        self.status.setText(text)
+
+    # Návrh od AI
+
+    def suggest_tapped(self) -> None:
+        if self.running or not self.rows:
+            return
+        names = [r["name"] for r in self.rows]
+        wishes = self.hint.text().strip()[:300]
+        prompt = AIAPI.tidy_prompt(names, wishes)
+        self.running = True
+        self.run += 1
+        run = self.run
+        self.suggest.setEnabled(False)
+        self._say(T("Čakám na odpoveď…"))
+
+        def work() -> None:
+            try:
+                result = (True, AIAPI.fill("You organize files into folders for a file manager.", prompt, AIAPI.TIDY_SCHEMA))
+            except Exception as error:  # noqa: BLE001 – chyba sa ukáže v stavovom riadku
+                result = (False, str(error))
+            try:
+                self.suggested.emit(run, *result)
+            except RuntimeError:
+                pass  # okno je už zavreté
+        threading.Thread(target=work, daemon=True).start()
+
+    def _suggested(self, run: int, ok: bool, result) -> None:
+        if run != self.run:
+            return
+        self.running = False
+        self.suggest.setEnabled(not self.moved)
+        if not ok:
+            self._say(str(result), FILL_RED)
+            return
+        moves = AIAPI.tidy_results(result, [r["name"] for r in self.rows])
+        for index, row in enumerate(self.rows):
+            row["folder"] = moves.get(index, "")
+            row["checked"] = index in moves
+        self.fill()
+        self._say(T("AI nenavrhla žiadne presuny.") if not moves else
+                  T("Návrh: %d súborov do %d priečinkov. Skontrolujte ho – stĺpec „Presunúť do“ sa dá upraviť, odznačené ostanú na mieste.")
+                  % (len(moves), len(set(moves.values()))))
+
+    # Presun a vrátenie späť
+
+    def move_tapped(self) -> None:
+        failures: list[str] = []
+        for row in self.rows:
+            target = AIAPI.tidy_folder(row["folder"])
+            if not row["checked"] or target is None:
+                continue
+            directory = os.path.join(self.folder, *target.split("/"))
+            source = os.path.join(self.folder, row["name"])
+            destination = os.path.join(directory, row["name"])
+            try:
+                if os.path.lexists(directory):
+                    if not os.path.isdir(directory):
+                        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), target)
+                else:
+                    # Zapamätať si každú úroveň, ktorú appka vytvorí (Fotky aj Fotky/2024).
+                    level = self.folder
+                    for part in target.split("/"):
+                        level = os.path.join(level, part)
+                        if not os.path.lexists(level):
+                            os.mkdir(level)
+                            self.created.append(level)
+                # Nič sa neprepíše: rovnaký názov v cieli = súbor ostane na mieste.
+                if os.path.lexists(destination):
+                    raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), row["name"])
+                os.rename(source, destination)
+                self.moved.append((source, destination))
+            except OSError as error:
+                failures.append(f"{row['name']}: {error.strerror or error}")
+        self.changed.emit()
+        self.suggest.setEnabled(False)
+        self.undo.setVisible(bool(self.moved))
+        self.fill()
+        text = T("Presunuté: %d.") % len(self.moved)
+        text += (" " + T("Kým je okno otvorené, dá sa to vrátiť späť.") if not failures
+                 else " " + T("Nepresunuté: %d") % len(failures) + " – " + "; ".join(failures[:3]))
+        self._say(text, FILL_GREEN if not failures else "color: #c77700")
+
+    def undo_tapped(self) -> None:
+        failed = 0
+        for source, destination in reversed(self.moved):
+            try:
+                if os.path.lexists(source):
+                    raise FileExistsError(source)
+                os.rename(destination, source)
+            except OSError:
+                failed += 1
+        # Vytvorené priečinky sa zmažú len prázdne (od najhlbšieho).
+        for directory in reversed(self.created):
+            try:
+                os.rmdir(directory)
+            except OSError:
+                pass
+        self.moved, self.created = [], []
+        self.undo.setVisible(False)
+        self.suggest.setEnabled(bool(self.rows))
+        self.fill()
+        self.changed.emit()
+        self._say(T("Vrátené späť.") if failed == 0 else
+                  T("Vrátené späť, okrem %d súborov (na pôvodnom mieste je už iný súbor).") % failed,
+                  FILL_DIM if failed == 0 else "color: #c77700")
+
+    def done(self, result: int) -> None:
+        self.run += 1
+        super().done(result)
 
 
 class AIAPISettingsTab(QWidget):
@@ -12036,7 +12770,18 @@ class Options(QWidget):
             more_layout.addLayout(row)
         form = QFormLayout()
         form.setContentsMargins(0, 0, 0, 0)
-        form.addRow(T("Vynechať"), self.excludes)
+        # ✨ pri poli Vynechať: opíšte slovami, čo vynechať, a AI doplní masky (len keď je AI cez API zapnutá).
+        self.ai_exclude = QToolButton()
+        self.ai_exclude.setText("✨")
+        self.ai_exclude.setAutoRaise(True)
+        self.ai_exclude.setToolTip(T("Opísať slovami, čo vynechať (AI)"))
+        self.ai_exclude.setVisible(AIAPI.ready())
+        self.ai_exclude.clicked.connect(self.ask_excludes)
+        excludes_row = QHBoxLayout()
+        excludes_row.setContentsMargins(0, 0, 0, 0)
+        excludes_row.addWidget(self.excludes, 1)
+        excludes_row.addWidget(self.ai_exclude)
+        form.addRow(T("Vynechať"), excludes_row)
         form.addRow(T("Vlastné parametre"), self.extra)
         more_layout.addLayout(form)
 
@@ -12065,6 +12810,43 @@ class Options(QWidget):
         self.preview.setFont(mono)
         self.preview.setStyleSheet("QLineEdit { background: transparent; color: palette(placeholder-text); }")
         layout.addWidget(self.preview)
+
+    def refresh_ai(self) -> None:
+        self.ai_exclude.setVisible(AIAPI.ready())
+
+    def add_excludes(self, obj: dict) -> list[str]:
+        """Nové masky z odpovede AI sa pridajú k poľu Vynechať (už zadané sa nezdvoja); vráti pridané."""
+        patterns = AIAPI.exclude_patterns(obj)
+        if not patterns:
+            raise AIAPI.Failure(T("AI nenavrhla žiadne masky."))
+        current = [p.strip() for p in self.excludes.text().split(",") if p.strip()]
+        added = [p for p in patterns if p not in current]
+        self.excludes.setText(", ".join(current + added))
+        return added
+
+    def ask_excludes(self) -> None:
+        """Malé okno „Čo vynechať?“: veta → masky do poľa Vynechať (odošle sa len veta)."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle(T("Čo vynechať?"))
+        title = QLabel(T("Čo vynechať?"))
+        font = title.font()
+        font.setBold(True)
+        title.setFont(font)
+        row = AIFillRow(T("napr. bez node_modules, dočasných súborov a videí"), "You write rsync exclude patterns for a file manager.",
+                        AIAPI.EXCLUDE_SCHEMA, AIAPI.exclude_prompt)
+
+        def apply(obj: dict) -> str:
+            added = self.add_excludes(obj)
+            if added:
+                QTimer.singleShot(900, dialog.accept)  # po chvíli sa okno zavrie, poznámka je ešte vidieť
+            return T("Doplnené: %s") % " ".join(added)
+        row.apply = apply
+        row.setVisible(True)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(title)
+        layout.addWidget(row)
+        dialog.setMinimumWidth(460)
+        dialog.exec()
 
     def flags(self) -> list[str]:
         """Prepínače pre jadro (`--headless`)."""
@@ -12230,11 +13012,18 @@ class CompareDialog(QDialog):
         self.checksum.setToolTip(T("Bez tejto voľby sa súbory porovnávajú podľa veľkosti a času zmeny."))
         self.again = QPushButton(T("Porovnať znova"))
         self.again.clicked.connect(self.start)
+        # Zhrnutie rozdielov cez AI: odošlú sa len cesty a druh rozdielu, nie obsah súborov (najprv sa ukáže čo).
+        self.summarize = QPushButton(T("Zhrnúť (AI)"))
+        self.summarize.setAutoDefault(False)
+        self.summarize.setEnabled(False)
+        self.summarize.setVisible(AIAPI.ready())
+        self.summarize.clicked.connect(self.summarize_ai)
         tools = QHBoxLayout()
         tools.addWidget(check_all)
         tools.addWidget(check_none)
         tools.addStretch(1)
         tools.addWidget(self.checksum)
+        tools.addWidget(self.summarize)
         tools.addWidget(self.again)
 
         self.table = QTableWidget(0, 4)
@@ -12292,10 +13081,21 @@ class CompareDialog(QDialog):
 
     # Porovnanie
 
+    def summarize_ai(self) -> None:
+        if not self.items:
+            return
+        prompt = AIAPI.compare_prompt(self.left, self.right, self.items)
+        language = LANGUAGE_TITLES.get(LANG_CODE, "English")
+        self.ai_review = AIAnswerDialog.review(
+            self, T("Zhrnutie porovnania"), f"You explain folder comparisons for users of a file manager. Answer in {language}.",
+            prompt, prompt, T("Odošlú sa len cesty rozdielov (%d), nie obsah súborov, do %s.")
+            % (min(len(self.items), 300), AIAPI.endpoint_host(AIAPI.provider())), str(Path.home()))
+
     def start(self) -> None:
         self.stop()
         self.compared = False
         self.items = []
+        self.summarize.setEnabled(False)
         self.fill()
         self.status.setText(T("Porovnávam…"))
         self.again.setEnabled(False)
@@ -12337,6 +13137,7 @@ class CompareDialog(QDialog):
         except (json.JSONDecodeError, IndexError):
             answer = {"error": raw[:300] or "?"}
         self.items = [i for i in answer.get("items", []) if isinstance(i, dict) and i.get("kind") in self.STATES]
+        self.summarize.setEnabled(bool(self.items))
         self.fill()
         if answer.get("error"):
             self.status.setText(T("Porovnanie zlyhalo: %s") % answer["error"])
@@ -13302,6 +14103,7 @@ class MainWindow(QMainWindow):
         tools.addSeparator()
         add(tools, "Spýtať sa AI…", self.ask_ai, "Ctrl+Alt+J")
         add(tools, "Otvoriť AI agenta v tomto priečinku", self.open_ai_agent, "Ctrl+Alt+Shift+J")
+        add(tools, "Roztriediť priečinok (AI)…", self.tidy_folder)
         add(tools, "Nastavenia AI…", lambda: self.open_settings("ai"))
         self.tools_menu = tools
 
@@ -13590,6 +14392,7 @@ class MainWindow(QMainWindow):
 
     def open_settings(self, tab: str = "general") -> None:
         SettingsDialog(self, tab).exec()
+        self.options.refresh_ai()
 
     def change_attributes(self) -> None:
         """Dátum zmeny a atribúty označených položiek (lokálne)."""
@@ -13706,6 +14509,21 @@ class MainWindow(QMainWindow):
             self.open_settings("ai")
         elif dialog.wants_api_settings:
             self.open_settings("aiapi")
+
+    def tidy_folder(self) -> None:
+        """Roztriedenie súborov aktívneho priečinka do podpriečinkov podľa návrhu AI (len názvy, s náhľadom)."""
+        pane = self.active
+        if pane.remote or pane.archive or pane.is_virtual or not pane.path:
+            self.warn(T("Roztriediť sa dá priečinok na tomto počítači"), T("Otvorte v paneli priečinok na disku."))
+            return
+        if not AIAPI.ready():
+            self.warn(T("Najprv zapnite AI s kľúčom"), T("Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom."))
+            self.open_settings("aiapi")
+            return
+        dialog = TidyDialog(self, pane.path, pane.show_hidden)
+        dialog.changed.connect(lambda: [each.reload() for each in (self.left, self.right) if each.plain])
+        self.tidy_dialog = dialog
+        dialog.exec()
 
     def open_ai_agent(self) -> None:
         """Claude Code (alebo Gemini CLI, Codex) v termináli v priečinku aktívneho panela."""

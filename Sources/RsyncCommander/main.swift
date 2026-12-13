@@ -833,6 +833,38 @@ if let flag = CommandLine.arguments.firstIndex(of: "--ai-api-selftest"), flag + 
             finish()
         }
     }
+    // Vyplnenie formulára z vety: odpoveď, ktorá nie je JSON, je zrozumiteľná chyba.
+    wait { finish in
+        AIAPI.fill(system: "S", prompt: "x", schema: AIAPI.excludeSchema) { result in
+            if case .failure(let error) = result { expect(error.localizedDescription.contains("JSON") || !error.localizedDescription.isEmpty, "AI vyplnenie: odpoveď bez JSON = chyba") }
+            else { expect(false, "AI vyplnenie: odpoveď bez JSON = chyba") }
+            finish()
+        }
+    }
+    // Hľadanie slovami: masky, veľkosť, dátumy; nezmysly sa zahodia.
+    let criteria = AIAPI.SearchCriteria(["masks": ["*.jpg", "a/b", ""], "text": "", "min_mb": 5, "max_mb": 0,
+                                          "after": "2024-06-01", "before": "2024-08-31"])
+    let june = AIAPI.SearchCriteria.day("2024-06-15", endOfDay: false)
+    expect(criteria.masks == ["*.jpg"] && criteria.minBytes == 5 * 1024 * 1024 && criteria.maxBytes == 0
+           && criteria.accepts(size: 6_000_000, modified: june) && !criteria.accepts(size: 1000, modified: june)
+           && !criteria.accepts(size: 6_000_000, modified: AIAPI.SearchCriteria.day("2024-09-01", endOfDay: false))
+           && criteria.accepts(size: 6_000_000, modified: AIAPI.SearchCriteria.day("2024-08-31", endOfDay: false)?.addingTimeInterval(80000)),
+           "AI hľadanie: masky, veľkosť a dátumy")
+    expect(AIAPI.SearchCriteria(["masks": [], "min_mb": -1, "after": "včera"]).masks == ["*"]
+           && !AIAPI.SearchCriteria(["masks": [], "min_mb": -1, "after": "včera"]).isFiltered, "AI hľadanie: neplatné hodnoty sa zahodia")
+    let matcher = SearchController.matcher("*.jpg *.png")
+    expect(matcher("Leto.JPG") && matcher("a.png") && !matcher("a.pdf"), "hľadanie: viac masiek oddelených medzerou")
+    // Výnimky slovami: len bezpečné masky (žiadne pravidlá rsyncu, čiarky ani absolútne cesty).
+    expect(AIAPI.excludePatterns(["patterns": ["node_modules/", "*.tmp", "+ keep", "- x", "/etc", "a,b", "*.tmp", "x\ny"]])
+           == ["node_modules/", "*.tmp"], "AI výnimky: len bezpečné masky")
+    // Roztriedenie: bezpečné podpriečinky, najviac 2 úrovne, nie meno existujúceho súboru.
+    expect(AIAPI.tidyFolder("Faktúry/2024") == "Faktúry/2024" && AIAPI.tidyFolder("../x") == nil && AIAPI.tidyFolder("/etc") == "etc"
+           && AIAPI.tidyFolder("a/b/c") == nil && AIAPI.tidyFolder(".skryté") == nil && AIAPI.tidyFolder("a\\b") == "a/b"
+           && AIAPI.tidyFolder("") == nil, "AI roztriedenie: bezpečné názvy priečinkov")
+    let tidy = AIAPI.tidyResults(["moves": [["index": 0, "folder": "Fotky"], ["index": 1, "folder": "../preč"],
+                                            ["index": 2, "folder": "faktura.pdf"], ["index": 9, "folder": "X"]]],
+                                 names: ["a.jpg", "b.txt", "faktura.pdf"])
+    expect(tidy == [0: "Fotky"], "AI roztriedenie: neplatné návrhy sa zahodia \(tidy)")
     AIAPI.customBase = base + "/redir"
     wait { finish in
         AIAPI.listModels(provider: .custom) { result in

@@ -1883,6 +1883,13 @@ class FakeAI(http.server.BaseHTTPRequestHandler):
         api_requests.append(request)
         prompt = request["messages"][-1]["content"][-1]["text"]
         answer = '{"names": [{"index": 0, "name": "Poznámka o obsahu"}]}' if "Navrhni" in prompt else "Odpoveď zo servera"
+        if "files they are looking for" in prompt:
+            answer = ('{"masks": ["*.jpg", "*.md"], "text": "", "min_mb": %s, "max_mb": 0, "after": "", "before": ""}'
+                      % ("0.00001" if "väčšie" in prompt else "0"))
+        elif "rsync exclude patterns" in prompt:
+            answer = '{"patterns": ["*.tmp", "node_modules/", "+ x", "/etc"]}'
+        elif "Sort the files of one folder" in prompt:
+            answer = '{"moves": [{"index": 0, "folder": "Fotky/2024"}, {"index": 1, "folder": "Texty"}, {"index": 2, "folder": "../zle"}]}'
         self.reply({"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]})
 
 
@@ -1927,6 +1934,163 @@ wait(lambda: not rename_dialog.ai_running, 15)
 check(rename_dialog.results == ["Poznámka o obsahu.txt", "obr.bin"] and rename_dialog.rename_button.isEnabled(),
       f"AI API: názvy podľa obsahu v hromadnom premenovaní {rename_dialog.results} {rename_dialog.status.text()}")
 rename_dialog.done(0)
+# AI z vety: hľadanie, výnimky, plán, roztriedenie, zhrnutie porovnania, kontrola pred odoslaním
+criteria = rc.AIAPI.SearchCriteria({"masks": ["*.jpg", "a/b", "", "x\\y"], "text": "t" * 300, "min_mb": 5, "max_mb": 0,
+                                    "after": "2024-06-01", "before": "2024-08-31"})
+june, sept = rc.AIAPI.SearchCriteria.day("2024-06-15", False), rc.AIAPI.SearchCriteria.day("2024-09-01", False)
+last_day = rc.AIAPI.SearchCriteria.day("2024-08-31", False) + rc.datetime.timedelta(seconds=80000)
+check(criteria.masks == ["*.jpg"] and len(criteria.text) == 200 and criteria.min_bytes == 5 * 1024 * 1024 and criteria.max_bytes == 0
+      and criteria.accepts(6_000_000, june) and not criteria.accepts(1000, june) and not criteria.accepts(6_000_000, sept)
+      and criteria.accepts(6_000_000, last_day) and criteria.is_filtered and criteria.summary().startswith("≥ "),
+      "AI hľadanie: masky, veľkosť a dátumy")
+empty = rc.AIAPI.SearchCriteria({"masks": [], "min_mb": -1, "max_mb": 1e12, "after": "včera", "before": "2024-13-45"})
+check(empty.masks == ["*"] and not empty.is_filtered, "AI hľadanie: neplatné hodnoty sa zahodia")
+matcher = rc.SearchDialog.matcher("*.jpg *.png")
+check(matcher("Leto.JPG") and matcher("a.png") and not matcher("a.pdf") and rc.SearchDialog.matcher("*.jpg znak")("znak.txt"),
+      "hľadanie: viac masiek oddelených medzerou")
+check(rc.AIAPI.exclude_patterns({"patterns": ["node_modules/", "*.tmp", "+ keep", "- x", "! y", ": z", "/etc", "a,b", "*.tmp", "x\ny", ""]})
+      == ["node_modules/", "*.tmp"], "AI výnimky: len bezpečné masky")
+check(rc.AIAPI.tidy_folder("Faktúry/2024") == "Faktúry/2024" and rc.AIAPI.tidy_folder("../x") is None
+      and rc.AIAPI.tidy_folder("/etc") == "etc" and rc.AIAPI.tidy_folder("a/b/c") is None and rc.AIAPI.tidy_folder(".skryté") is None
+      and rc.AIAPI.tidy_folder("a\\b") == "a/b" and rc.AIAPI.tidy_folder("") is None, "AI roztriedenie: bezpečné názvy priečinkov")
+tidy = rc.AIAPI.tidy_results({"moves": [{"index": 0, "folder": "Fotky"}, {"index": 1, "folder": "../preč"},
+                                        {"index": 2, "folder": "faktura.pdf"}, {"index": 9, "folder": "X"}]},
+                             ["a.jpg", "b.txt", "faktura.pdf"])
+check(tidy == {0: "Fotky"}, f"AI roztriedenie: neplatné návrhy sa zahodia {tidy}")
+try:
+    rc.AIAPI.fill("S", "x", rc.AIAPI.EXCLUDE_SCHEMA)
+    not_json = "bez chyby"
+except rc.AIAPI.Failure as error:
+    not_json = str(error)
+check(not_json == rc.T("AI neodpovedala v očakávanom tvare – skúste to opísať inak."), f"AI vyplnenie: odpoveď bez JSON = chyba ({not_json})")
+check("Today is " in rc.AIAPI.search_prompt("x") and "Description: x" in rc.AIAPI.schedule_prompt("x")
+      and "Sort the files" in rc.AIAPI.tidy_prompt(["a"], "") and "0: a" in rc.AIAPI.tidy_prompt(["a"], ""), "AI: texty promptov")
+
+# Hľadanie slovami: masky, veľkosť (súbor „poznámka.md“ je menší ako 10 bajtov), vymazanie vety zruší kritériá
+d = rc.SearchDialog(window, str(find), False)
+d.ai_row.field.setText("fotky a poznámky")
+d.ai_row.go()
+wait(lambda: not d.ai_row.running, 15)
+wait(lambda: not d.searching and d.results, 15)
+check(d.field.text() == "*.jpg *.md" and [fwd(r) for r in d.results] == ["pod/obrázok.JPG", "pod/poznámka.md"]
+      and d.ai_row.note.text().startswith("✓ "), f"AI hľadanie: masky z vety {d.results} {d.ai_row.note.text()}")
+d.ai_row.field.setText("väčšie súbory")
+d.ai_row.go()
+wait(lambda: not d.ai_row.running, 15)
+wait(lambda: d.criteria.is_filtered and not d.searching, 15)
+check([fwd(r) for r in d.results] == ["pod/obrázok.JPG"] and d.criteria.min_bytes > 0 and "≥" in d.query_text,
+      f"AI hľadanie: veľkosť z vety filtruje {d.results} {d.query_text}")
+d.ai_row.field.setText("")
+check(not d.criteria.is_filtered, "AI hľadanie: prázdna veta zruší kritériá")
+d.done(0)
+
+# Výnimky slovami: nové masky sa doplnia, existujúce sa nezdvoja
+window.options.excludes.setText("*.log, *.tmp")
+added = window.options.add_excludes({"patterns": ["*.tmp", "node_modules/", "+ x"]})
+check(added == ["node_modules/"] and window.options.excludes.text() == "*.log, *.tmp, node_modules/", f"AI výnimky: pole {window.options.excludes.text()}")
+try:
+    window.options.add_excludes({"patterns": ["+ x"]})
+    nothing = "bez chyby"
+except rc.AIAPI.Failure as error:
+    nothing = str(error)
+check(nothing == rc.T("AI nenavrhla žiadne masky."), "AI výnimky: žiadne bezpečné masky")
+window.options.excludes.setText("")
+window.options.refresh_ai()
+check(window.options.ai_exclude.isVisibleTo(window.options.ai_exclude.parentWidget()), "AI výnimky: ✨ pri zapnutej AI")
+
+# Plán slovami
+job_dict = {"mode": "copy", "sources": ["/a"], "destination": "/b", "flags": []}
+plan = rc.ScheduleDialog(window, job_dict, "Skúška")
+note = plan.apply_ai({"when": "weekdays", "minutes": 0, "date": "", "time": "22:30", "weekdays": [1, 3, 7, 9], "hours": 0,
+                      "style": "snapshots", "keep": 5})
+check(plan.KINDS[plan.kind.currentIndex()][1] == "weekdays" and [b.isChecked() for b in plan.days] == [True, False, True, False, False, False, True]
+      and plan.when.dateTime().time().toString("HH:mm") == "22:30" and plan.style.currentData() == "snapshots" and plan.keep.value() == 5
+      and note == rc.T("Vyplnené – skontrolujte čas a dni."), f"AI plán: dni, čas, snímky {note}")
+plan.apply_ai({"when": "once", "date": "2031-02-03", "time": "07:05", "weekdays": [], "style": "", "keep": 0, "minutes": 0, "hours": 0})
+check(plan.when.dateTime().toString("yyyy-MM-dd HH:mm") == "2031-02-03 07:05" and plan.style.currentData() == "snapshots",
+      "AI plán: jednorazovo a prázdny spôsob nič nemení")
+plan.apply_ai({"when": "soon", "minutes": 15, "hours": 9999, "time": "25:99", "date": "zle", "weekdays": "x"})
+check(plan.KINDS[plan.kind.currentIndex()][1] is None and plan.minutes.value() == 15 and plan.hours.value() != 9999
+      and plan.when.dateTime().toString("yyyy-MM-dd HH:mm") == "2031-02-03 07:05", "AI plán: nezmyselné hodnoty sa preskočia")
+plan.apply_ai({"when": "interval", "hours": 6})
+check(plan.KINDS[plan.kind.currentIndex()][1] == "interval" and plan.hours.value() == 6, "AI plán: každých N hodín")
+check(plan.ai_row.isVisibleTo(plan), "AI plán: riadok Slovami je pri zapnutej AI")
+plan.done(0)
+
+# Kontrola pred odoslaním: nič sa neodošle, kým sa nekliklo na Odoslať
+before = len(api_requests)
+review = rc.AIAnswerDialog.review(window, "Zhrnutie porovnania", "System", "Two folders were compared. Left: /x", "Two folders were compared. Left: /x",
+                                   "Odošlú sa len cesty rozdielov (1), nie obsah súborov, do 127.0.0.1.", str(base))
+time.sleep(0.5)
+rc.QApplication.processEvents()
+check(len(api_requests) == before and review.send_button.isVisibleTo(review) and review.answer.toPlainText().startswith(rc.T("Odošle sa:"))
+      and "Left: /x" in review.answer.toPlainText() and review.status.text() == rc.T("Skontrolujte, čo sa odošle, a kliknite na Odoslať."),
+      "AI kontrola: pred kliknutím sa nič neodošle")
+review.send_button.click()
+wait(lambda: review.answer.toPlainText() == "Odpoveď zo servera", 15)
+check(len(api_requests) == before + 1 and not review.send_button.isVisibleTo(review) and review.answer.toPlainText() == "Odpoveď zo servera",
+      "AI kontrola: po Odoslať príde odpoveď")
+review.close()
+
+# Zhrnutie porovnania: tlačidlo je dostupné, len keď sú rozdiely
+compare = rc.CompareDialog(window, str(cl), str(cr), window.options)
+wait(lambda: compare.compared, 60)
+check(compare.summarize.isEnabled() and compare.summarize.isVisibleTo(compare), "AI porovnanie: tlačidlo Zhrnúť pri rozdieloch")
+compare.summarize_ai()
+check(compare.ai_review.send_button.isVisibleTo(compare.ai_review) and "Two folders were compared" in compare.ai_review.answer.toPlainText(),
+      "AI porovnanie: ukáže, čo sa odošle")
+compare.ai_review.close()
+compare.start()
+check(not compare.summarize.isEnabled(), "AI porovnanie: pri novom porovnaní je tlačidlo vypnuté")
+compare.stop()
+compare.done(0)
+
+# Zlyhaný prenos: ponuka Vysvetliť cez AI a len chybové riadky
+failed_job = rc.Job("copy", "/x", ["/a"], [], "tajný názov", "failed", "rsync error: code 23")
+failed_job.raw = "súbor1\nrsync: send_files failed to open \"/a/b\": Permission denied (13)\n" + "\n".join(f"ssh: chyba {i}" for i in range(40))
+lines = rc.job_error_lines(failed_job)
+check(len(lines) == 30 and "súbor1" not in lines and lines[-1] == "ssh: chyba 39", "AI prenos: len chybové riadky, najviac 30")
+menu = rc.QMenu()
+rc.fill_job_menu(menu, window.transfers, failed_job)
+check(rc.T("Vysvetliť cez AI") in [a.text() for a in menu.actions()], "AI prenos: zlyhaný prenos má Vysvetliť cez AI")
+failed_job.state = "succeeded"
+menu = rc.QMenu()
+rc.fill_job_menu(menu, window.transfers, failed_job)
+check(rc.T("Vysvetliť cez AI") not in [a.text() for a in menu.actions()], "AI prenos: úspešný prenos ho nemá")
+before = len(api_requests)
+failed_job.state = "failed"
+dialog = rc.AIAnswerDialog.explain(window, rc.T("Prenos zlyhal"), failed_job.text + "\n\n" + "\n".join(lines))
+wait(lambda: len(api_requests) > before, 15)
+sent_prompt = api_requests[-1]["messages"][-1]["content"][-1]["text"]
+check("tajný názov" not in sent_prompt and "code 23" in sent_prompt, "AI prenos: názov prenosu sa neodošle")
+dialog.close()
+
+# Roztriedenie priečinka: návrh, presun bez prepísania, vrátenie späť
+tidy_dir = base / "roztriedit"
+tidy_dir.mkdir()
+for name in ("a.jpg", "b.txt", "c.pdf", ".skryté"):
+    (tidy_dir / name).write_text(name)
+(tidy_dir / "podpriečinok").mkdir()
+names, more = rc.TidyDialog.files(str(tidy_dir), False)
+check(names == ["a.jpg", "b.txt", "c.pdf"] and not more, f"roztriedenie: len súbory bez skrytých {names}")
+tidy_window = rc.TidyDialog(window, str(tidy_dir), False)
+tidy_window.suggest_tapped()
+wait(lambda: not tidy_window.running, 15)
+check([(r["name"], r["folder"], r["checked"]) for r in tidy_window.rows] == [("a.jpg", "Fotky/2024", True), ("b.txt", "Texty", True), ("c.pdf", "", False)]
+      and tidy_window.move_button.isEnabled(), f"roztriedenie: návrh od AI {tidy_window.rows} {tidy_window.status.text()}")
+sent_names = api_requests[-1]["messages"][-1]["content"][-1]["text"]
+check("0: a.jpg" in sent_names and str(tidy_dir) not in sent_names, "roztriedenie: odošlú sa len názvy, nie cesta")
+(tidy_dir / "Texty").mkdir()
+(tidy_dir / "Texty" / "b.txt").write_text("iný súbor")
+tidy_window.move_tapped()
+check((tidy_dir / "Fotky" / "2024" / "a.jpg").read_text() == "a.jpg" and (tidy_dir / "b.txt").exists()
+      and (tidy_dir / "Texty" / "b.txt").read_text() == "iný súbor" and (tidy_dir / "c.pdf").exists() and tidy_window.undo.isVisibleTo(tidy_window),
+      f"roztriedenie: presun bez prepísania {tidy_window.status.text()}")
+tidy_window.undo_tapped()
+check((tidy_dir / "a.jpg").exists() and not (tidy_dir / "Fotky").exists() and (tidy_dir / "Texty" / "b.txt").exists()
+      and tidy_window.status.text() == rc.T("Vrátené späť."), "roztriedenie: vrátenie späť zmaže len priečinky, ktoré appka vytvorila")
+tidy_window.done(0)
+
 settings_dialog = rc.SettingsDialog(window, "aiapi")
 check(settings_dialog.tabs.currentWidget() is settings_dialog.ai_api_tab and settings_dialog.ai_api_tab.base.isVisibleTo(settings_dialog.ai_api_tab),
       "AI API: karta AI s kľúčom")

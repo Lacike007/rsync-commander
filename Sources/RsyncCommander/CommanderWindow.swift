@@ -10,6 +10,7 @@ enum WindowCommand: Int {
     case multiRename, search, terminal, toggleHidden
     case pauseJob, cancelJob, scheduleJob
     case connect, preview, checksums, askAI, aiAgent, diffFiles, duplicates, tftp, serialConsole, attributes, spaceUsage
+    case tidy
 }
 
 extension NSTextField {
@@ -69,6 +70,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private var aiAsker: AskAIController?
     private var differ: FileDiffController?
     private var duplicateFinder: DuplicatesController?
+    private var tidier: TidyController?
     private var spaceWindow: SpaceUsageController?
     private var tftpWindow: TFTPController?
     private var serialWindow: SerialConsoleController?
@@ -688,6 +690,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         case .serialConsole: serialConsole()
         case .attributes: changeAttributes()
         case .askAI: askAI()
+        case .tidy: tidyFolder()
         case .aiAgent: openAIAgent()
         case .terminal: openTerminalHere()
         case .saveJob: saveJobDialog()
@@ -1048,6 +1051,27 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             self?.right.reloadIfLocal()
         }
         spaceWindow = controller
+        controller.begin(on: window)
+    }
+
+    /// Roztriedenie súborov aktívneho priečinka do podpriečinkov podľa návrhu AI (len názvy, s náhľadom).
+    private func tidyFolder() {
+        let pane = active
+        guard !pane.isRemote, !pane.isArchive, !pane.isVirtual, !pane.path.isEmpty else {
+            warn(L("Roztriediť sa dá priečinok na tomto počítači"), L("Otvorte v paneli priečinok na disku."))
+            return
+        }
+        guard AIAPI.ready else {
+            warn(L("Najprv zapnite AI s kľúčom"), L("Roztriedenie navrhuje AI cez API. Nastavte ju v Nastavenia → AI s kľúčom."))
+            NotificationCenter.default.post(name: AI.showSettings, object: "api")
+            return
+        }
+        let controller = TidyController(folder: pane.path, showHidden: showsHidden)
+        controller.onChange = { [weak self] in
+            self?.left.reloadIfLocal()
+            self?.right.reloadIfLocal()
+        }
+        tidier = controller
         controller.begin(on: window)
     }
 

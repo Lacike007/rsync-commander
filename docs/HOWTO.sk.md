@@ -656,6 +656,24 @@ Ak máte API kľúč (Claude, OpenAI alebo Gemini) alebo vlastný server ako [Ol
 
 5. Keď prenos zlyhá alebo sa server nedá načítať, okno s chybou má tlačidlo **Vysvetliť cez AI** –
    odošle sa len text chyby (nie súbory) a AI po ľudsky povie, čo sa stalo a čo s tým.
+   Zlyhaný prenos v okne **Prenosy** má tú istú položku v ponuke.
+6. **Slovami** – napíšte vetu a kliknite na **Vyplniť (AI)**; odošle sa len táto veta a AI vyplní
+   formulár, ktorý pred čímkoľvek skontrolujete:
+   - **Hľadať súbory**: „fotky z leta 2024 väčšie ako 5 MB“ → masky `*.jpg *.heic …`, veľkosť a dátumy
+     (samotné hľadanie beží na vašom počítači alebo serveri; viac masiek oddelených medzerou funguje aj
+     bez AI).
+   - **Voľby kopírovania → Vynechať → ✨**: „bez node_modules, dočasných súborov a videí“ →
+     do poľa sa doplní `node_modules/, *.tmp, *~, *.mp4 …`.
+   - **Naplánovať prenos → Slovami**: „každý pracovný deň o 22:00, nechať 5 verzií“ → kedy, čas, dni
+     a spôsob ukladania. Zdroj a cieľ ostávajú z prenosu.
+7. **Porovnať priečinky → Zhrnúť (AI)**: pár viet o tom, čo sa líši a čo synchronizovať. Pred odoslaním
+   okno ukáže presne to, čo odíde – cesty rozdielov (najviac 300), nikdy obsah súborov – a odošle až po
+   **Odoslať**.
+8. **Nástroje → Roztriediť priečinok (AI)…**: AI dostane len názvy súborov v priečinku (najviac 300)
+   a navrhne podpriečinky (Faktúry, Fotky/2024 …). Návrh vidíte v tabuľke; cieľ sa dá upraviť, čo má
+   ostať, odznačte, potom **Presunúť označené**. Nič sa neprepíše (súbor, ktorého meno v cieli už je,
+   ostane na mieste) a kým je okno otvorené, **Vrátiť späť** všetko presunie naspäť a vytvorené priečinky
+   zmaže, ak sú prázdne.
 
 Platíte službe podľa spotreby. Vlastný server (napr. Ollama na tomto počítači) nechá súbory doma.
 Adresa vlastného servera musí byť `https://`, `http://` je povolené len pre tento počítač a miestnu sieť.

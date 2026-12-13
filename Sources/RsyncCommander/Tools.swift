@@ -621,6 +621,25 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
     var onPanel: ((String, String, [String]) -> Void)?
     private let panelButton = NSButton()
     private var lastQuery = ""
+    /// Veľkosť a dátum z vety (AI) – platia, kým sa pole „Opíšte, čo hľadáte“ nevymaže.
+    private var criteria = AIAPI.SearchCriteria()
+    private lazy var aiRow: AIFillRow = {
+        let row = AIFillRow(placeholder: L("Opíšte, čo hľadáte – napr. fotky z leta 2024 väčšie ako 5 MB"),
+                            system: "You turn descriptions of files into search criteria for a file manager.",
+                            schema: AIAPI.searchSchema, width: 520, prompt: AIAPI.searchPrompt)
+        row.apply = { [weak self] object in
+            guard let self else { return nil }
+            let found = AIAPI.SearchCriteria(object)
+            self.criteria = found
+            self.field.stringValue = found.masks == ["*"] ? "" : found.masks.joined(separator: " ")
+            self.contentField.stringValue = found.text
+            self.search()
+            return [self.field.stringValue, found.text.isEmpty ? "" : "„\(found.text)“", found.summary]
+                .filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+        row.field.delegate = self
+        return row
+    }()
 
     init(folder: String, showHidden: Bool) {
         self.folder = folder
@@ -697,7 +716,7 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
         bottom.spacing = 8
 
         let content = NSView()
-        let views: [NSView] = [title, place, field, contentField, scroll, bottom]
+        let views: [NSView] = [title, place, aiRow, field, contentField, scroll, bottom]
         let m: CGFloat = 18
         var constraints: [NSLayoutConstraint] = []
         for view in views {
@@ -709,7 +728,8 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
         constraints += [
             title.topAnchor.constraint(equalTo: content.topAnchor, constant: m),
             place.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 4),
-            field.topAnchor.constraint(equalTo: place.bottomAnchor, constant: 10),
+            aiRow.topAnchor.constraint(equalTo: place.bottomAnchor, constant: aiRow.isHidden ? 0 : 10),
+            field.topAnchor.constraint(equalTo: aiRow.isHidden ? place.bottomAnchor : aiRow.bottomAnchor, constant: 10),
             contentField.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 8),
             scroll.topAnchor.constraint(equalTo: contentField.bottomAnchor, constant: 10),
             bottom.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 12),
@@ -732,6 +752,14 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
         let fold: (String) -> String = { $0.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
         let needle = fold(query)
         if needle.contains("*") || needle.contains("?") {
+            // Viac masiek oddelených medzerou (napr. „*.jpg *.png“ od AI): stačí jedna.
+            let masks = needle.split(separator: " ").map(String.init)
+            if masks.count > 1 {
+                return { name in
+                    let folded = fold(name)
+                    return masks.contains { $0.contains("*") || $0.contains("?") ? Platform.glob($0, folded) : folded.contains($0) }
+                }
+            }
             return { name in Platform.glob(needle, fold(name)) }
         }
         return { name in fold(name).contains(needle) }
@@ -767,6 +795,8 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
         lastQuery = [query == "*" ? "" : query, content.isEmpty ? "" : "„\(content)“"].filter { !$0.isEmpty }.joined(separator: " ")
         spinner.startAnimation(nil)
         status.stringValue = content.isEmpty ? L("Hľadám…") : L("Hľadám v obsahu súborov…")
+        let criteria = self.criteria
+        if criteria.isFiltered { lastQuery += (lastQuery.isEmpty ? "" : " · ") + criteria.summary }
 
         let done: ([String]) -> Void = { [weak self] found in
             guard let self, !run.isCancelled else { return }
@@ -784,14 +814,25 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
         }
 
         if let remote = RemoteLocation(folder) {
-            let pattern = query.contains("*") || query.contains("?") ? query : "*\(query)*"
+            let wild = query.contains("*") || query.contains("?")
+            let patterns = wild ? query.split(separator: " ").map { $0.contains("*") || $0.contains("?") ? String($0) : "*\($0)*" }
+                : ["*\(query)*"]
             // Relatívna cesta (domovský priečinok) dostane „./“, aby ju find nikdy nevzal ako prepínač.
             let root = remote.path.isEmpty ? "." : (remote.path.hasPrefix("/") ? remote.path : "./" + remote.path)
             // Hľadá sa z priečinka („find .“), aby sa pravidlo o skrytých položkách netýkalo cesty k nemu
             // (priečinok pod „.config“ by inak nenašiel nič).
             var command = "cd -- \(SSH.quote(root)) && find . -mindepth 1"
             if !showHidden { command += " -not -path '*/.*'" }
-            command += " -iname \(SSH.quote(pattern))"
+            command += " \\( " + patterns.map { "-iname \(SSH.quote($0))" }.joined(separator: " -o ") + " \\)"
+            // Veľkosť a dátum (z vety cez AI) – POSIX find: -size v bajtoch (c), -mtime v dňoch.
+            if criteria.minBytes > 0 { command += " -type f -size +\(criteria.minBytes - 1)c" }
+            if criteria.maxBytes > 0 { command += " -type f -size -\(criteria.maxBytes + 1)c" }
+            if let after = criteria.after {
+                command += " -mtime -\(max(1, Int(ceil(Date().timeIntervalSince(after) / 86400))))"
+            }
+            if let before = criteria.before, before < Date() {
+                command += " -mtime +\(max(0, Int(floor(Date().timeIntervalSince(before) / 86400)) - 1))"
+            }
             // Obsah hľadá grep na serveri: -I preskočí binárne súbory, -F berie text doslova.
             if !content.isEmpty { command += " -type f -exec grep -IliF -e \(SSH.quote(content)) -- {} +" }
             command += " 2>/dev/null | head -n \(Self.limit)"
@@ -811,11 +852,17 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
         DispatchQueue.global(qos: .userInitiated).async {
             var found: [String] = []
             let prefix = base.path.hasSuffix("/") ? base.path : base.path + "/"
-            if let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: nil,
+            let keys: [URLResourceKey] = criteria.isFiltered ? [.fileSizeKey, .contentModificationDateKey, .isRegularFileKey] : []
+            if let walker = FileManager.default.enumerator(at: base, includingPropertiesForKeys: keys,
                                                            options: hidden ? [] : [.skipsHiddenFiles]) {
                 for case let url as URL in walker {
                     if run.isCancelled { return }
                     guard matches(url.lastPathComponent) else { continue }
+                    if criteria.isFiltered {
+                        let values = try? url.resourceValues(forKeys: Set(keys))
+                        guard values?.isRegularFile == true,
+                              criteria.accepts(size: values?.fileSize.map(Int64.init), modified: values?.contentModificationDate) else { continue }
+                    }
                     if !content.isEmpty, !Self.fileContains(url, text: content) { continue }
                     let path = url.path
                     found.append(path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path)
@@ -824,6 +871,10 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
             }
             DispatchQueue.main.async { done(found) }
         }
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        if (obj.object as? NSTextField) === aiRow.field, aiRow.field.stringValue.isEmpty { criteria = AIAPI.SearchCriteria() }
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {

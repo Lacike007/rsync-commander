@@ -191,6 +191,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let checksum = NSButton(checkboxWithTitle: L("Porovnať aj obsah súborov (kontrolné súčty, pomalšie)"), target: nil, action: nil)
     private let syncButton = NSButton()
     private let again = NSButton()
+    private let summarize = NSButton()
     private var items: [CompareItem] = []
     private var run: FolderCompare.Run?
     private weak var parent: NSWindow?
@@ -279,7 +280,14 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         checksum.toolTip = L("Bez tejto voľby sa súbory porovnávajú podľa veľkosti a času zmeny.")
         let spacer1 = NSView()
         spacer1.setContentHuggingPriority(.init(1), for: .horizontal)
-        let tools = NSStackView(views: [all, none, spacer1, checksum, again])
+        // Zhrnutie rozdielov cez AI: odošlú sa len cesty a druh rozdielu, nie obsah súborov (najprv sa ukáže čo).
+        summarize.title = L("Zhrnúť (AI)")
+        summarize.bezelStyle = .rounded
+        summarize.target = self
+        summarize.action = #selector(summarizeTapped)
+        summarize.isHidden = !AIAPI.ready
+        summarize.isEnabled = false
+        let tools = NSStackView(views: [all, none, spacer1, checksum, summarize, again])
         tools.orientation = .horizontal
         tools.spacing = 8
 
@@ -328,11 +336,23 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         start()
     }
 
+    @objc private func summarizeTapped() {
+        guard !items.isEmpty else { return }
+        let prompt = AIAPI.comparePrompt(left: left, right: right, items: items)
+        let language = Lang.titles[Lang.current] ?? "English"
+        AIAnswerController.review(title: L("Zhrnutie porovnania"),
+                                  system: "You explain folder comparisons for users of a file manager. Answer in \(language).",
+                                  prompt: prompt, shown: prompt,
+                                  note: L("Odošlú sa len cesty rozdielov (\(min(items.count, 300))), nie obsah súborov, do \(AIAPI.endpointHost(AIAPI.provider))."),
+                                  folder: NSHomeDirectory())
+    }
+
     // MARK: - Porovnanie
 
     private func start() {
         run?.cancel()
         items = []
+        summarize.isEnabled = false
         table.reloadData()
         spinner.startAnimation(nil)
         status.stringValue = L("Porovnávam…")
@@ -344,6 +364,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
             self.spinner.stopAnimation(nil)
             self.again.isEnabled = true
             self.items = items ?? []
+            self.summarize.isEnabled = !self.items.isEmpty
             self.table.reloadData()
             if let failure {
                 self.status.stringValue = L("Porovnanie zlyhalo: \(failure)")

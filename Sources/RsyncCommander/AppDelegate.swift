@@ -710,6 +710,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         sub.addItem(item(L("Zobraziť priebeh v Termináli"), #selector(showInTerminal(_:)), job))
         sub.addItem(item(L("Otvoriť log"), #selector(openLog(_:)), job))
+        if case .failed = job.state, AIAPI.ready {
+            sub.addItem(item(L("Vysvetliť cez AI"), #selector(explainJob(_:)), job))
+        }
         if !RsyncCommand.isRemote(job.options.destination) {
             sub.addItem(item(L("Ukázať cieľ vo Finderi"), #selector(revealDestination(_:)), job))
         }
@@ -720,6 +723,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             sub.addItem(item(L("Odstrániť zo zoznamu"), #selector(removeJob(_:)), job))
         }
         return sub
+    }
+
+    /// Zlyhaný prenos z okna Prenosy: odošle sa len hláška a posledné chybové riadky.
+    @objc private func explainJob(_ sender: NSMenuItem) {
+        guard let job = sender.representedObject as? RsyncJob, case .failed(let message) = job.state else { return }
+        let lines = job.errorLines.suffix(30)
+        AIAnswerController.explain(title: L("Prenos zlyhal"),
+                                   details: message + (lines.isEmpty ? "" : "\n\n" + lines.joined(separator: "\n")))
     }
 
     private func item(_ title: String, _ action: Selector, _ job: RsyncJob? = nil) -> NSMenuItem {
@@ -1106,6 +1117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         toolsMenu.addItem(.separator())
         toolsMenu.addItem(command(L("Spýtať sa AI…"), .askAI, "j", [.command, .option]))
         toolsMenu.addItem(command(L("Otvoriť AI agenta v tomto priečinku"), .aiAgent, "j", [.command, .option, .shift]))
+        toolsMenu.addItem(command(L("Roztriediť priečinok (AI)…"), .tidy, ""))
         let aiSettings = NSMenuItem(title: L("Nastavenia AI…"), action: #selector(showAISettings), keyEquivalent: "")
         aiSettings.target = self
         toolsMenu.addItem(aiSettings)

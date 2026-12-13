@@ -114,7 +114,8 @@ windows_qt() {
          for (\$i = 0; \$i -lt 400; \$i++) { if (Test-Path '$dir\\it-done.txt') { break }; Start-Sleep 3 }
          Get-Content '$dir\\it-out.txt' -Encoding Unicode | ForEach-Object { \"\$_\" }
          \$rc = Get-Content '$dir\\it-done.txt' -ErrorAction SilentlyContinue
-         if (\$rc -ne 'rc=0') { exit 1 }"
+         # it-done.txt: „qt=0 rscc=0 tui=…“ – tu sa hodnotí Qt okno (rscc a panely sa testujú cez ssh zvlášť).
+         if (-not (\"\$rc\" -match '(^| )qt=0( |\$)')) { exit 1 }"
 }
 
 # --- Kolá ------------------------------------------------------------------------------------------

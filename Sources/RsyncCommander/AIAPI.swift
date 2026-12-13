@@ -506,6 +506,230 @@ enum AIAPI {
         }
         return result
     }
+
+    // MARK: Vyplnenie formulára z vety (hľadanie, výnimky, plán, roztriedenie)
+
+    /// Pošle vetu používateľa (a nič iné, čo nie je v prompte) a vráti JSON objekt podľa schémy.
+    @discardableResult
+    static func fill(system: String, prompt: String, schema: [String: Any],
+                     completion: @escaping (Result<[String: Any], Error>) -> Void) -> URLSessionDataTask? {
+        send(system: system, prompt: prompt, attachments: [], schema: schema) { result in
+            completion(result.flatMap { text in
+                if let object = jsonObject(text) { return .success(object) }
+                return .failure(Failure(message: L("AI neodpovedala v očakávanom tvare – skúste to opísať inak.")))
+            })
+        }
+    }
+
+    static var today: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd EEEE"
+        return formatter.string(from: Date())
+    }
+
+    static let searchSchema: [String: Any] = [
+        "type": "object", "additionalProperties": false,
+        "required": ["masks", "text", "min_mb", "max_mb", "after", "before"],
+        "properties": ["masks": ["type": "array", "items": ["type": "string"]], "text": ["type": "string"],
+                       "min_mb": ["type": "number"], "max_mb": ["type": "number"],
+                       "after": ["type": "string"], "before": ["type": "string"]],
+    ]
+
+    static func searchPrompt(_ sentence: String) -> String {
+        """
+        Today is \(today). Turn the user's description of files they are looking for into search criteria for a file manager.
+        masks: file name patterns with * and ? (e.g. "*.jpg"); for a category list its usual extensions \
+        (photos: *.jpg *.jpeg *.heic *.png *.raw *.dng; documents: *.pdf *.doc *.docx *.odt *.txt; videos: *.mp4 *.mov *.mkv *.avi); \
+        a word that must be in the name becomes "*word*"; ["*"] when the name does not matter.
+        text: words that must appear inside the files – only when the user asks about content, otherwise "".
+        min_mb, max_mb: size limits in megabytes, 0 = no limit.
+        after, before: modification date range as YYYY-MM-DD (inclusive), "" = no limit.
+        Description: \(sentence)
+        Reply only with JSON.
+        """
+    }
+
+    /// Kritériá hľadania z odpovede (masky bez lomiek, dátumy len v tvare RRRR-MM-DD).
+    struct SearchCriteria: Equatable {
+        var masks: [String] = ["*"]
+        var text = ""
+        var minBytes: Int64 = 0
+        var maxBytes: Int64 = 0
+        var after: Date?
+        var before: Date?
+
+        var isFiltered: Bool { minBytes > 0 || maxBytes > 0 || after != nil || before != nil }
+
+        static func day(_ text: String, endOfDay: Bool) -> Date? {
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd"
+            guard text.count == 10, let date = formatter.date(from: text) else { return nil }
+            return endOfDay ? Calendar.current.date(byAdding: DateComponents(day: 1, second: -1), to: date) : date
+        }
+
+        init() {}
+
+        init(_ object: [String: Any]) {
+            let masks = (object["masks"] as? [String] ?? []).map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && !$0.contains("/") && !$0.contains("\\") && $0.count <= 80 }
+            self.masks = masks.isEmpty ? ["*"] : Array(masks.prefix(20))
+            text = String((object["text"] as? String ?? "").prefix(200))
+            func bytes(_ key: String) -> Int64 {
+                let mb = (object[key] as? Double) ?? Double(object[key] as? Int ?? 0)
+                return mb > 0 && mb < 10_000_000 ? Int64(mb * 1024 * 1024) : 0
+            }
+            minBytes = bytes("min_mb")
+            maxBytes = bytes("max_mb")
+            after = Self.day(object["after"] as? String ?? "", endOfDay: false)
+            before = Self.day(object["before"] as? String ?? "", endOfDay: true)
+        }
+
+        func accepts(size: Int64?, modified: Date?) -> Bool {
+            if minBytes > 0 || maxBytes > 0 {
+                guard let size else { return false }
+                if minBytes > 0 && size < minBytes { return false }
+                if maxBytes > 0 && size > maxBytes { return false }
+            }
+            if after != nil || before != nil {
+                guard let modified else { return false }
+                if let after, modified < after { return false }
+                if let before, modified > before { return false }
+            }
+            return true
+        }
+
+        /// „> 5 MB · 1. 6. 2024 – 31. 8. 2024“
+        var summary: String {
+            var parts: [String] = []
+            let size = ByteCountFormatter()
+            if minBytes > 0 { parts.append("≥ " + size.string(fromByteCount: minBytes)) }
+            if maxBytes > 0 { parts.append("≤ " + size.string(fromByteCount: maxBytes)) }
+            let date = DateFormatter()
+            date.locale = Locale(identifier: Lang.current)
+            date.dateStyle = .medium
+            date.timeStyle = .none
+            if after != nil || before != nil {
+                parts.append((after.map { date.string(from: $0) } ?? "…") + " – " + (before.map { date.string(from: $0) } ?? "…"))
+            }
+            return parts.joined(separator: " · ")
+        }
+    }
+
+    static let excludeSchema: [String: Any] = [
+        "type": "object", "additionalProperties": false, "required": ["patterns"],
+        "properties": ["patterns": ["type": "array", "items": ["type": "string"]]],
+    ]
+
+    static func excludePrompt(_ sentence: String) -> String {
+        """
+        Turn the user's description of what to leave out of a copy into rsync exclude patterns (as used with --exclude): \
+        a folder name with a trailing slash (e.g. "node_modules/"), file patterns with * and ? (e.g. "*.tmp"). \
+        Include the usual names for a category (temporary files: *.tmp *~ .DS_Store Thumbs.db; videos: *.mp4 *.mov *.mkv *.avi). \
+        No include rules, no leading "+" or "-", no absolute paths.
+        Description: \(sentence)
+        Reply only with JSON.
+        """
+    }
+
+    /// Masky z odpovede: bez pravidiel rsyncu (+ - ! :), bez nových riadkov, najviac 40.
+    static func excludePatterns(_ object: [String: Any]) -> [String] {
+        var seen = Set<String>()
+        return (object["patterns"] as? [String] ?? []).compactMap { raw -> String? in
+            let pattern = raw.trimmingCharacters(in: .whitespaces)
+            guard !pattern.isEmpty, pattern.count <= 100, !pattern.contains(","), !pattern.contains("\n"), !pattern.contains("\r"),
+                  !["+", "-", "!", ":"].contains(where: { pattern.hasPrefix($0) }), !pattern.hasPrefix("/"),
+                  seen.insert(pattern).inserted else { return nil }
+            return pattern
+        }.prefix(40).map { $0 }
+    }
+
+    static let scheduleSchema: [String: Any] = [
+        "type": "object", "additionalProperties": false,
+        "required": ["when", "minutes", "date", "time", "weekdays", "hours", "style", "keep"],
+        "properties": ["when": ["type": "string", "enum": ["soon", "once", "daily", "weekdays", "interval"]],
+                       "minutes": ["type": "integer"], "date": ["type": "string"], "time": ["type": "string"],
+                       "weekdays": ["type": "array", "items": ["type": "integer"]], "hours": ["type": "integer"],
+                       "style": ["type": "string", "enum": ["update", "versions", "snapshots", ""]], "keep": ["type": "integer"]],
+    ]
+
+    static func schedulePrompt(_ sentence: String) -> String {
+        """
+        Today is \(today). Turn the user's description of when to run a file transfer or backup into a schedule.
+        when: "soon" (in N minutes), "once" (one date and time), "daily", "weekdays" (selected days every week), \
+        "interval" (every N hours).
+        minutes: for "soon". date: YYYY-MM-DD for "once" (else ""). time: HH:MM (24 h) for once, daily, weekdays and \
+        the first run of interval. weekdays: ISO numbers 1 = Monday … 7 = Sunday for "weekdays" (working days = 1-5).
+        hours: for "interval".
+        style: "update" = one current copy, "versions" = keep old versions of changed files aside, \
+        "snapshots" = every run into a new dated folder; "" when not mentioned. keep: number of snapshots to keep, 0 = not mentioned.
+        Description: \(sentence)
+        Reply only with JSON.
+        """
+    }
+
+    static let tidySchema: [String: Any] = [
+        "type": "object", "additionalProperties": false, "required": ["moves"],
+        "properties": ["moves": ["type": "array", "items": [
+            "type": "object", "additionalProperties": false, "required": ["index", "folder"],
+            "properties": ["index": ["type": "integer"], "folder": ["type": "string"]],
+        ]]],
+    ]
+
+    static func tidyPrompt(names: [String], hint: String) -> String {
+        let list = names.enumerated().map { "\($0.offset): \($0.element)" }.joined(separator: "\n")
+        let language = Lang.titles[Lang.current] ?? "English"
+        return """
+        Sort the files of one folder into subfolders by their names and types. Files (index: name):
+        \(list)
+
+        Rules: folder names in \(language), short and clear (e.g. Invoices, Photos/2024, Installers); at most two levels \
+        separated by "/"; reuse the same folder for similar files; leave out files that fit nowhere. \
+        \(hint.isEmpty ? "" : "User's wishes: \(hint)")
+        Reply only with JSON like {"moves": [{"index": 0, "folder": "Photos/2024"}]}.
+        """
+    }
+
+    /// Bezpečný cieľový podpriečinok: najviac 2 úrovne, žiadne „..“, „.“ na začiatku, zakázané znaky ani absolútna cesta.
+    static func tidyFolder(_ raw: String) -> String? {
+        let parts = raw.replacingOccurrences(of: "\\", with: "/").split(separator: "/").map {
+            $0.components(separatedBy: CharacterSet(charactersIn: ":*?\"<>|\0\n\r\t")).joined(separator: " ")
+                .trimmingCharacters(in: .whitespaces)
+        }.filter { !$0.isEmpty }
+        guard !parts.isEmpty, parts.count <= 2,
+              parts.allSatisfy({ !$0.hasPrefix(".") && $0.count <= 60 }) else { return nil }
+        return parts.joined(separator: "/")
+    }
+
+    static func tidyResults(_ object: [String: Any], names: [String]) -> [Int: String] {
+        var result: [Int: String] = [:]
+        for item in object["moves"] as? [[String: Any]] ?? [] {
+            guard let index = (item["index"] as? Int) ?? (item["index"] as? String).flatMap(Int.init),
+                  names.indices.contains(index), let folder = tidyFolder(item["folder"] as? String ?? "") else { continue }
+            // Do priečinka s menom niektorého zo súborov sa nepresúva (napr. súbor „Fotky“ a priečinok „Fotky/“).
+            if names.contains(where: { $0.caseInsensitiveCompare(folder.split(separator: "/")[0].description) == .orderedSame }) { continue }
+            result[index] = folder
+        }
+        return result
+    }
+
+    static func comparePrompt(left: String, right: String, items: [CompareItem]) -> String {
+        let kinds: [CompareItem.Kind: String] = [.onlyLeft: "only left", .onlyRight: "only right", .newerLeft: "newer left",
+                                                 .newerRight: "newer right", .differs: "different content"]
+        var counts: [String: Int] = [:]
+        for item in items { counts[kinds[item.kind] ?? "?", default: 0] += 1 }
+        let lines = items.prefix(300).map { "\(kinds[$0.kind] ?? "?"): \($0.path)" }.joined(separator: "\n")
+        return """
+        Two folders were compared. Left: \(left)  Right: \(right)
+        Counts: \(counts.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))
+        Differences\(items.count > 300 ? " (first 300 of \(items.count))" : ""):
+        \(lines)
+
+        Summarize in a few short sentences what differs (group by folders and file types, mention dates or numbers when visible) \
+        and what the user most likely wants to synchronize and in which direction. Do not invent files.
+        """
+    }
 }
 
 // MARK: - Okno s odpoveďou AI
@@ -519,6 +743,8 @@ final class AIAnswerController: NSObject, NSWindowDelegate {
     private let copyButton = NSButton()
     private let saveButton = NSButton()
     private let stopButton = NSButton()
+    private let sendButton = NSButton()
+    private var pending: (system: String, prompt: String)?
     private var task: URLSessionDataTask?
     private let folder: String
     private static var open: [AIAnswerController] = []
@@ -534,7 +760,20 @@ final class AIAnswerController: NSObject, NSWindowDelegate {
         controller.start(system: system, prompt: "\(title)\n\n\(details)", attachments: [])
     }
 
-    init(question: String, attachments: [AIAPI.Attachment], folder: String, sent: String? = nil) {
+    /// Najprv ukáže, čo presne sa odošle (cesty, názvy), a odošle až po kliknutí na Odoslať.
+    static func review(title: String, system: String, prompt: String, shown: String, note: String, folder: String) {
+        let controller = AIAnswerController(question: title, attachments: [], folder: folder, sent: shown, note: note,
+                                            heading: L("Odošle sa:"))
+        controller.pending = (system, prompt)
+        Self.open.append(controller)
+        controller.window.makeKeyAndOrderFront(nil)
+        controller.busy(false)
+        controller.sendButton.isHidden = false
+        controller.status.stringValue = L("Skontrolujte, čo sa odošle, a kliknite na Odoslať.")
+    }
+
+    init(question: String, attachments: [AIAPI.Attachment], folder: String, sent: String? = nil, note: String? = nil,
+         heading sentHeading: String? = nil) {
         self.folder = folder
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 640, height: 520),
                           styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
@@ -550,7 +789,7 @@ final class AIAnswerController: NSObject, NSWindowDelegate {
         heading.maximumNumberOfLines = 4
         heading.lineBreakMode = .byTruncatingTail
         let info = NSTextField(wrappingLabelWithString: "\(provider.short) · \(AIAPI.model(provider)) · "
-            + (sent == nil ? AIAPI.summary(attachments, provider: provider) : L("Odošle sa len text chyby do \(AIAPI.endpointHost(provider)).")))
+            + (note ?? (sent == nil ? AIAPI.summary(attachments, provider: provider) : L("Odošle sa len text chyby do \(AIAPI.endpointHost(provider))."))))
         info.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         info.textColor = .secondaryLabelColor
 
@@ -574,7 +813,8 @@ final class AIAnswerController: NSObject, NSWindowDelegate {
         status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         for (button, title, action) in [(copyButton, L("Kopírovať"), #selector(copyTapped)),
                                         (saveButton, L("Uložiť…"), #selector(saveTapped)),
-                                        (stopButton, L("Zastaviť"), #selector(stopTapped))] {
+                                        (stopButton, L("Zastaviť"), #selector(stopTapped)),
+                                        (sendButton, L("Odoslať"), #selector(sendTapped))] {
             button.title = title
             button.bezelStyle = .rounded
             button.target = self
@@ -582,7 +822,9 @@ final class AIAnswerController: NSObject, NSWindowDelegate {
         }
         let spacer = NSView()
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
-        let bottom = NSStackView(views: [spinner, status, spacer, stopButton, copyButton, saveButton])
+        sendButton.isHidden = true
+        sendButton.keyEquivalent = "\r"
+        let bottom = NSStackView(views: [spinner, status, spacer, stopButton, copyButton, saveButton, sendButton])
         bottom.orientation = .horizontal
         bottom.spacing = 8
 
@@ -606,13 +848,20 @@ final class AIAnswerController: NSObject, NSWindowDelegate {
         window.contentView = content
         window.center()
         if let sent {
-            answer.string = L("Odoslané:") + "\n\n" + sent
+            answer.string = (sentHeading ?? L("Odoslané:")) + "\n\n" + sent
             answer.textColor = .secondaryLabelColor
         }
     }
 
+    @objc private func sendTapped() {
+        guard let pending else { return }
+        self.pending = nil
+        sendButton.isHidden = true
+        start(system: pending.system, prompt: pending.prompt, attachments: [])
+    }
+
     func start(system: String, prompt: String, attachments: [AIAPI.Attachment]) {
-        Self.open.append(self)
+        if !Self.open.contains(where: { $0 === self }) { Self.open.append(self) }
         window.makeKeyAndOrderFront(nil)
         busy(true)
         status.stringValue = L("Čakám na odpoveď…")
@@ -868,5 +1117,86 @@ final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate
             }
         }
     }
+}
+#endif
+
+#if canImport(AppKit)
+// MARK: - Riadok „Opíš slovami“: AI z vety vyplní formulár
+
+/// Pole na vetu a tlačidlo Vyplniť; AI vráti JSON podľa schémy a `apply` ho zapíše do formulára.
+/// Odošle sa len veta (a čo je v prompte) – poznámka pod poľom to hovorí. Bez zapnutej AI cez API sa riadok skryje.
+final class AIFillRow: NSStackView, NSTextFieldDelegate {
+    let field = NSTextField(string: "")
+    private let button = NSButton()
+    private let spinner = NSProgressIndicator()
+    private let note = NSTextField(wrappingLabelWithString: "")
+    private var task: URLSessionDataTask?
+    private let system: String
+    private let prompt: (String) -> String
+    private let schema: [String: Any]
+    /// Zapíše výsledok do formulára; vráti text pre poznámku (napr. čo sa vyplnilo) alebo nil.
+    var apply: (([String: Any]) -> String?)?
+
+    init(placeholder: String, system: String, schema: [String: Any], sends: String? = nil, width: CGFloat = 400,
+         prompt: @escaping (String) -> String) {
+        self.system = system
+        self.prompt = prompt
+        self.schema = schema
+        super.init(frame: .zero)
+        orientation = .vertical
+        alignment = .leading
+        spacing = 3
+        field.placeholderString = placeholder
+        field.cell?.wraps = false
+        field.cell?.isScrollable = true
+        field.target = self
+        field.action = #selector(go)
+        field.widthAnchor.constraint(equalToConstant: width).isActive = true
+        button.title = L("Vyplniť (AI)")
+        button.bezelStyle = .rounded
+        button.target = self
+        button.action = #selector(go)
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
+        let row = NSStackView(views: [field, button, spinner])
+        row.orientation = .horizontal
+        row.spacing = 6
+        note.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        note.textColor = .secondaryLabelColor
+        note.preferredMaxLayoutWidth = width + 100
+        let host = AIAPI.endpointHost(AIAPI.provider)
+        note.stringValue = sends ?? L("Odošle sa len táto veta do \(host).")
+        addArrangedSubview(row)
+        addArrangedSubview(note)
+        isHidden = !AIAPI.ready
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    @objc private func go() {
+        let sentence = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sentence.isEmpty, task == nil else { return }
+        button.isEnabled = false
+        spinner.startAnimation(nil)
+        note.textColor = .secondaryLabelColor
+        note.stringValue = L("Čakám na odpoveď…")
+        task = AIAPI.fill(system: system, prompt: prompt(String(sentence.prefix(500))), schema: schema) { [weak self] result in
+            guard let self else { return }
+            self.task = nil
+            self.button.isEnabled = true
+            self.spinner.stopAnimation(nil)
+            switch result {
+            case .success(let object):
+                self.note.textColor = .systemGreen
+                self.note.stringValue = "✓ " + (self.apply?(object) ?? L("Vyplnené – skontrolujte to."))
+            case .failure(let error):
+                self.note.textColor = .systemRed
+                self.note.stringValue = error is CancellationError ? L("Zastavené.") : error.localizedDescription
+            }
+        }
+    }
+
+    func cancel() { task?.cancel() }
 }
 #endif

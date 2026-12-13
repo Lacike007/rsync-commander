@@ -7,9 +7,69 @@ import SwiftUI
 final class JobDraft: ObservableObject {
     @Published var options: JobOptions
     @Published var showAdvanced = false
+    let aiExclude = AIExcludeModel()
 
     init(options: JobOptions) {
         self.options = options
+    }
+}
+
+/// ✨ pri poli Vynechať: opíšte slovami, čo vynechať, a AI doplní masky (odošle sa len veta).
+final class AIExcludeModel: ObservableObject {
+    @Published var open = false
+    @Published var sentence = ""
+    @Published var note = ""
+    @Published var busy = false
+}
+
+struct AIExcludeButton: View {
+    @Binding var excludes: String
+    @ObservedObject var model: AIExcludeModel
+
+    var body: some View {
+        Button("✨") { model.open = true }
+            .buttonStyle(.borderless)
+            .help(L("Opísať slovami, čo vynechať (AI)"))
+            .popover(isPresented: $model.open, arrowEdge: .bottom) {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L("Čo vynechať?")).bold()
+                    TextField(L("napr. bez node_modules, dočasných súborov a videí"), text: $model.sentence)
+                        .frame(width: 360)
+                        .onSubmit(fill)
+                    HStack {
+                        Text(model.note.isEmpty ? L("Odošle sa len táto veta do \(AIAPI.endpointHost(AIAPI.provider)).") : model.note)
+                            .font(.caption).foregroundStyle(.secondary)
+                            .frame(maxWidth: 280, alignment: .leading)
+                        Spacer()
+                        if model.busy { ProgressView().controlSize(.small) }
+                        Button(L("Vyplniť (AI)"), action: fill).disabled(model.busy || model.sentence.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+                .padding(14)
+            }
+    }
+
+    private func fill() {
+        let text = model.sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !model.busy else { return }
+        model.busy = true
+        model.note = L("Čakám na odpoveď…")
+        AIAPI.fill(system: "You write rsync exclude patterns for a file manager.", prompt: AIAPI.excludePrompt(String(text.prefix(500))),
+                   schema: AIAPI.excludeSchema) { result in
+            model.busy = false
+            switch result {
+            case .success(let object):
+                let patterns = AIAPI.excludePatterns(object)
+                guard !patterns.isEmpty else { model.note = L("AI nenavrhla žiadne masky."); return }
+                let current = excludes.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                let added = patterns.filter { !current.contains($0) }
+                excludes = (current + added).joined(separator: ", ")
+                model.note = "✓ " + L("Doplnené: \(added.joined(separator: " "))")
+                if !added.isEmpty { model.open = false }
+            case .failure(let error):
+                model.note = error.localizedDescription
+            }
+        }
     }
 }
 
@@ -50,7 +110,10 @@ struct OptionsView: View {
                         Toggle(L("Vynechať .DS_Store"), isOn: $draft.options.excludeDSStore)
                     }
                     LabeledContent(L("Vynechať")) {
-                        TextField(L("vzory oddelené čiarkou, napr. *.tmp, node_modules"), text: $draft.options.excludes)
+                        HStack(spacing: 6) {
+                            TextField(L("vzory oddelené čiarkou, napr. *.tmp, node_modules"), text: $draft.options.excludes)
+                            if AIAPI.ready { AIExcludeButton(excludes: $draft.options.excludes, model: draft.aiExclude) }
+                        }
                     }
                     LabeledContent(L("Vlastné parametre")) {
                         TextField(L("napr. --max-size=2G -e 'ssh -p 2222'"), text: $draft.options.extraArgs)

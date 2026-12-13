@@ -668,6 +668,24 @@ or LM Studio, the AI can answer right in the app. It is off by default.
 
 5. When a transfer fails or a server folder cannot be loaded, the error window has **Explain with AI** –
    only the error text is sent (no files) and the AI says in plain words what happened and what to do.
+   A failed transfer in the **Transfers** window has the same item in its menu.
+6. **In words** – type a sentence and click **Fill In (AI)**; only that sentence is sent and the AI fills
+   in the form, which you check before anything happens:
+   - **Find Files**: "photos from summer 2024 larger than 5 MB" → masks `*.jpg *.heic …`, size and date
+     range (the search itself runs on your computer or the server; several masks separated by spaces work
+     without AI too).
+   - **Copy options → Exclude → ✨**: "without node_modules, temporary files and videos" →
+     `node_modules/, *.tmp, *~, *.mp4 …` added to the field.
+   - **Schedule a Transfer → In words**: "every working day at 22:00, keep 5 versions" → when, time, days,
+     how to keep copies. Source and destination stay those of the transfer.
+7. **Compare Folders → Summarize (AI)**: a few sentences on what differs and what to synchronize. Before
+   sending, the window shows exactly what goes out – the paths of the differences (at most 300), never
+   the contents of files – and sends only after **Send**.
+8. **Tools → Sort Folder (AI)…**: the AI gets only the names of the files in the folder (at most 300)
+   and suggests subfolders (Invoices, Photos/2024 …). The table shows the suggestion; edit the target,
+   uncheck what should stay, then **Move Selected**. Nothing is overwritten (a file whose name is already
+   in the target stays put) and while the window is open, **Undo** moves everything back and removes the
+   folders it created if they are empty.
 
 You pay the service for what you use. Your own server (e.g. Ollama on this computer) keeps the files
 at home. The own-server address must be `https://`; `http://` is allowed only for this computer and
