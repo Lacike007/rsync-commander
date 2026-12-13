@@ -10942,17 +10942,20 @@ class TidyDialog(QDialog):
             source = os.path.join(self.folder, row["name"])
             destination = os.path.join(directory, row["name"])
             try:
-                if os.path.lexists(directory):
-                    if not os.path.isdir(directory):
-                        raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), target)
-                else:
-                    # Zapamätať si každú úroveň, ktorú appka vytvorí (Fotky aj Fotky/2024).
-                    level = self.folder
-                    for part in target.split("/"):
-                        level = os.path.join(level, part)
-                        if not os.path.lexists(level):
-                            os.mkdir(level)
-                            self.created.append(level)
+                # Každá úroveň musí byť skutočný priečinok (nie odkaz, ktorý by viedol mimo); chýbajúce sa vytvoria
+                # a zapamätajú (Fotky aj Fotky/2024).
+                level = self.folder
+                for part in target.split("/"):
+                    level = os.path.join(level, part)
+                    if os.path.lexists(level):
+                        if os.path.islink(level) or not os.path.isdir(level):
+                            raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), target)
+                    else:
+                        os.mkdir(level)
+                        self.created.append(level)
+                root = os.path.realpath(self.folder)
+                if not os.path.realpath(directory).startswith(root.rstrip(os.sep) + os.sep):
+                    raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), target)
                 # Nič sa neprepíše: rovnaký názov v cieli = súbor ostane na mieste.
                 if os.path.lexists(destination):
                     raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST), row["name"])

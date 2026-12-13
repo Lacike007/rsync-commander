@@ -194,19 +194,21 @@ final class TidyController: NSObject, NSTableViewDataSource, NSTableViewDelegate
             let source = (folder as NSString).appendingPathComponent(row.name)
             let destination = (directory as NSString).appendingPathComponent(row.name)
             do {
-                var isDirectory: ObjCBool = false
-                if fm.fileExists(atPath: directory, isDirectory: &isDirectory) {
-                    guard isDirectory.boolValue else { throw CocoaError(.fileWriteFileExists) }
-                } else {
-                    // Zapamätať si každú úroveň, ktorú appka vytvorí (Fotky aj Fotky/2024).
-                    var level = folder
-                    for part in target.split(separator: "/") {
-                        level = (level as NSString).appendingPathComponent(String(part))
-                        if !fm.fileExists(atPath: level) {
-                            try fm.createDirectory(atPath: level, withIntermediateDirectories: false)
-                            created.append(level)
-                        }
+                // Každá úroveň musí byť skutočný priečinok (nie odkaz, ktorý by viedol mimo); chýbajúce sa vytvoria
+                // a zapamätajú (Fotky aj Fotky/2024).
+                var level = folder
+                for part in target.split(separator: "/") {
+                    level = (level as NSString).appendingPathComponent(String(part))
+                    if let type = (try? fm.attributesOfItem(atPath: level))?[.type] as? FileAttributeType {
+                        guard type == .typeDirectory else { throw CocoaError(.fileWriteFileExists) }
+                    } else {
+                        try fm.createDirectory(atPath: level, withIntermediateDirectories: false)
+                        created.append(level)
                     }
+                }
+                let root = URL(fileURLWithPath: folder).resolvingSymlinksInPath().path
+                guard URL(fileURLWithPath: directory).resolvingSymlinksInPath().path.hasPrefix(root.hasSuffix("/") ? root : root + "/") else {
+                    throw CocoaError(.fileWriteNoPermission)
                 }
                 // Nič sa neprepíše: rovnaký názov v cieli = súbor ostane na mieste.
                 if fm.fileExists(atPath: destination) { throw CocoaError(.fileWriteFileExists) }

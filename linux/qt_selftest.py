@@ -2090,6 +2090,19 @@ tidy_window.undo_tapped()
 check((tidy_dir / "a.jpg").exists() and not (tidy_dir / "Fotky").exists() and (tidy_dir / "Texty" / "b.txt").exists()
       and tidy_window.status.text() == rc.T("Vrátené späť."), "roztriedenie: vrátenie späť zmaže len priečinky, ktoré appka vytvorila")
 tidy_window.done(0)
+# Podpriečinok, ktorý je odkazom mimo priečinka, sa nepoužije (súbor ostane na mieste).
+outside = base / "mimo-roztriedenia"
+outside.mkdir()
+try:
+    os.symlink(outside, tidy_dir / "Odkaz", target_is_directory=True)
+except (OSError, NotImplementedError):
+    print("      (roztriedenie: odkaz sa nedá vytvoriť – bez práv na symbolické odkazy, preskočené)")
+else:
+    tidy_window = rc.TidyDialog(window, str(tidy_dir), False)
+    tidy_window.rows[0].update(folder="Odkaz", checked=True)
+    tidy_window.move_tapped()
+    check((tidy_dir / "a.jpg").exists() and not any(outside.iterdir()), "roztriedenie: odkaz mimo priečinka sa nepoužije")
+    tidy_window.done(0)
 
 settings_dialog = rc.SettingsDialog(window, "aiapi")
 check(settings_dialog.tabs.currentWidget() is settings_dialog.ai_api_tab and settings_dialog.ai_api_tab.base.isVisibleTo(settings_dialog.ai_api_tab),
