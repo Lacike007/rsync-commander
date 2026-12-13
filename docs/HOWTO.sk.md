@@ -720,7 +720,7 @@ Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`b
   nepoznáte, sa nepripojí (otázka na jeho kľúč sa nezobrazí, odpoveď je „nie“).
 - **Servery** len cez SSH (`user@server:/cesta`); démon rsyncu (`rsync://…`, `server::…`) sa odmietne vždy.
   Cesty na serveri so skrytými menami, `Library`, `AppData`, `LaunchAgents`, `Startup`, profilmi PowerShellu, `~/bin`
-  a `~/Applications` v domovskom priečinku na serveri,
+  a `~/Applications` v domovskom priečinku na serveri, koreňom disku, samotným `/home` či `/Users`,
   systémovými priečinkami (`/etc`, `/usr`, `/opt`, `/var/root` …, aj `C:/Windows`, `/cygdrive/c/…`,
   `/mnt/c/…`), zástupnými znakmi, `..` alebo cudzím `~meno` sa odmietnu, aj s `--allow-changes`. Symbolické
   odkazy na serveri sa odtiaľto overiť nedajú – odkaz v obyčajnom priečinku môže viesť inam.

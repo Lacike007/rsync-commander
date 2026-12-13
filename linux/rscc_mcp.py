@@ -704,6 +704,9 @@ def _remote_refusal(path: str) -> str | None:
         return "a Windows system folder on the server"
     if low.startswith("/") and (any(_under(low, root) for root in POSIX_SYSTEM) or re.match(r"/lib[^/]*(/|$)", low)):
         return "a system folder on the server"
+    # Koreň disku a priečinky nad domovskými (/home, /Users, /var/home …): cez podpriečinky by vzniklo cudzie ~/bin.
+    if low == "/" or re.fullmatch(r"/(?:[^/]+/)*?(?:home|users)", low):
+        return "the server's root or the folder that holds the home folders"
     parts = [p for p in low.split("/") if p and p != "~"]
     rest = _remote_home_rest(low)
     reason = _name_refusal([p for p in rest.split("/") if p], "home") if rest is not None else None
@@ -721,7 +724,7 @@ def _remote_home_rest(low: str) -> str | None:
     if low in ("", ".", "~") or not low.startswith("/"):
         rest = low[1:] if low.startswith("~") else low
         return "" if rest in ("", ".", "/") else rest.lstrip("/")
-    match = re.match(r"/(?:home|users)/[^/]+(?:/(.*))?$", low)
+    match = re.match(r"/(?:[^/]+/)*?(?:home|users)/[^/]+(?:/(.*))?$", low)
     return (match.group(1) or "") if match else None
 
 

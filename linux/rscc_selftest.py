@@ -413,7 +413,8 @@ try:
     # Domovský priečinok na serveri: ~/bin a ~/Applications (aj relatívne a /home/<meno>/…), zdroj „bin“ do neho tiež nie.
     (work / "bin").mkdir(exist_ok=True)
     home_remote = ["srv.example:~/bin", "srv.example:bin/x", "srv.example:/home/u/Bin", "srv.example:~/APPLICATIONS/x",
-                   "srv.example:/Users/u/bin"]
+                   "srv.example:/Users/u/bin", "srv.example:/", "srv.example:/home", "srv.example:/Users/",
+                   "srv.example:/var/home", "srv.example:/var/home/u/bin"]
     home_refused = [tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination=r, dry_run=True)
                     for r in home_remote]
     home_refused += [tool("start_transfer", mode="copy", sources=[str(work / "bin")], destination=r, dry_run=True)

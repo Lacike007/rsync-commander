@@ -733,7 +733,7 @@ On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`bre
   know yet is not connected (its host-key question is answered “no”).
 - **Servers** are reached only over SSH (`user@server:/path`); the rsync daemon (`rsync://…`, `server::…`) is
   always refused. Server paths with hidden names, `Library`, `AppData`, `LaunchAgents`, `Startup`,
-  PowerShell profiles, `~/bin` and `~/Applications` in the server home, system folders (`/etc`, `/usr`, `/opt`, `/var/root` …, also `C:/Windows`,
+  PowerShell profiles, `~/bin` and `~/Applications` in the server home, the server root and `/home` or `/Users` themselves, system folders (`/etc`, `/usr`, `/opt`, `/var/root` …, also `C:/Windows`,
   `/cygdrive/c/…`, `/mnt/c/…`), wildcards, `..` or another user's `~name` are refused, even with
   `--allow-changes`. Symbolic links on the server cannot be checked from here – a link in an ordinary
   folder can still lead elsewhere.
