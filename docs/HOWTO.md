@@ -762,6 +762,7 @@ On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`bre
   `/share/…`) are allowed – web folders such as `/var/www`, `/srv`, `~/public_html` or `/volume1/web` are not. Inside them hidden
   names, `Library`, `AppData`, `LaunchAgents`, `Startup`, `PowerShell`/`WindowsPowerShell`, `~/bin` and
   `~/Applications` are refused (in any letter case, also with look-alike letters such as `ſ`), and so are
+  shared Windows profiles (`C:/Users/All Users`, `Default`, `Public`), NAS system folders (`@appstore` …),
   backslashes, `C:folder`, wildcards, `..` and another user's `~name` – even with `--allow-changes`. Symbolic
   links on the server cannot be checked from here – a link in an ordinary folder can still lead elsewhere.
 - **Server passwords** come only from the system wallet (Keychain, KWallet/GNOME Keyring, Credential

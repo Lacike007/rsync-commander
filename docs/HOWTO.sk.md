@@ -746,7 +746,8 @@ Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`b
   `/Users/<meno>/…`, `C:/Users/<meno>/…`), `/tmp` a disky (`/mnt/…`, `/media/…`, `/Volumes/…`, `/volume1/…`,
   `/share/…`) – webové priečinky ako `/var/www`, `/srv`, `~/public_html` či `/volume1/web` nie. V nich sa odmietnu skryté mená,
   `Library`, `AppData`, `LaunchAgents`, `Startup`, `PowerShell`/`WindowsPowerShell`, `~/bin` a `~/Applications`
-  (bez ohľadu na veľkosť písmen, aj s podobnými písmenami ako `ſ`), ďalej spätné lomky, `C:priečinok`, zástupné
+  (bez ohľadu na veľkosť písmen, aj s podobnými písmenami ako `ſ`), zdieľané profily Windowsu (`C:/Users/All Users`, `Default`, `Public`), systémové priečinky
+  NAS (`@appstore` …), ďalej spätné lomky, `C:priečinok`, zástupné
   znaky, `..` a cudzie `~meno` – aj s `--allow-changes`. Symbolické odkazy na serveri sa odtiaľto overiť
   nedajú – odkaz v obyčajnom priečinku môže viesť inam.
 - **Heslá k serverom** sa berú len z peňaženky systému (Kľúčenka, KWallet/GNOME Keyring, Správca

@@ -402,7 +402,7 @@ class Server:
                 protect += ["/" + _ci("bin"), "/" + _ci("Applications"), "/" + _ci("Application") + "*"]
             if core.is_remote(destination):
                 # Zdroj „home“ skopírovaný napr. do /var by vytvoril /var/home/<meno>/bin – v akejkoľvek hĺbke nie.
-                protect += [f"{top}/*/{name}" for top in (_ci("home"), _ci("User") + "*")
+                protect += [f"{top}/*/{name}" for top in (_ci("home") + "*", _ci("User") + "*")
                             for name in (_ci("bin"), _ci("Application") + "*")]
             protect = list(dict.fromkeys(protect))
             excludes = protect + [e for e in excludes if e not in protect]
@@ -597,6 +597,7 @@ WINDOWS_SYSTEM = ("windows", "program files", "program files (x86)", "programdat
 POSIX_SYSTEM = ("/etc", "/system", "/library", "/applications", "/usr", "/bin", "/sbin", "/boot", "/root", "/opt",
                 "/private/etc", "/private/var/root", "/var/root", "/var/cron", "/private/var/cron", "/dev", "/proc",
                 "/sys", "/run", "/var/spool", "/var/lib")
+WINDOWS_SHARED_PROFILES = ("all users", "default", "default user", "public", "defaultapppool")
 WEB_PARTS = ("public_html", "www", "htdocs", "wwwroot", "inetpub", "web", "web_packages", "qweb", "cgi-bin")
 OUTSIDE = "a place outside your home folder, the temporary folder and external drives"
 
@@ -623,8 +624,9 @@ def protected_excludes() -> list[str]:
             patterns.append(name)
             continue
         patterns.append(_ci(name))
-        if "s" in name.lower():
-            patterns.append("".join("*" if c in "sS" else _ci(c) for c in name))
+        # Variant s „*“ namiesto s a i: ſ (dlhé s) a ı (turecké i) disky macOS a Windowsu berú ako s a i.
+        if any(c in "sSiI" for c in name):
+            patterns.append("".join("*" if c in "sSiI" else _ci(c) for c in name))
     return patterns
 
 
@@ -684,7 +686,9 @@ def _area(real: str) -> tuple[str, str] | None:
 
 def _key(name: str) -> str:
     """Meno na porovnanie: NFKC a casefold – „Applicationſ“ (dlhé s) je na APFS aj NTFS to isté ako Applications."""
-    return unicodedata.normalize("NFKC", unicodedata.normalize("NFC", name)).casefold()
+    # Turecké ı/İ: tabuľka veľkých písmen NTFS ich berie ako I – „WındowsPowerShell“ je ten istý priečinok.
+    text = unicodedata.normalize("NFC", name).replace("İ", "i").replace("ı", "i")
+    return unicodedata.normalize("NFKC", text).casefold()
 
 
 def _name_refusal(parts: list[str], kind: str = "") -> str | None:
@@ -763,6 +767,9 @@ def _remote_refusal(path: str) -> str | None:
     # /Volumes, /volumeN a /share na NAS). Iné miesta (napr. /var/www, /srv) by mohli spustiť skopírovaný súbor.
     if rest is None and not re.match(r"/(?:tmp|var/tmp|media|run/media|volumes|volume\d+|share)(?:/|$)|/mnt/(?![a-z](?:/|$))", low):
         return OUTSIDE + " on the server"
+    # Systémové priečinky NAS (@appstore, @eaDir …) patria systému.
+    if any(p.startswith("@") for p in parts):
+        return "a NAS system folder on the server"
     # Webové priečinky (aj na NAS: /volume1/web, /share/Web, Qweb) – skopírovaný súbor by mohol server spustiť.
     if any(_key(p) in WEB_PARTS for p in parts):
         return "a web folder on the server"
@@ -775,8 +782,11 @@ def _remote_home_rest(low: str, anywhere: bool = False) -> str | None:
     (aj C:/Users/<meno>, /cygdrive/c/Users/<meno>, /mnt/c/Users/<meno> na serveri s Windowsom)."""
     drive = re.match(r"/?[a-z]:(/.*)?$", low) or re.match(r"/(?:cygdrive|mnt)/[a-z](/.*)?$", low)
     if drive:
-        match = re.match(r"/users/[^/]+(?:/(.*))?$", drive.group(1) or "")
-        return (match.group(1) or "") if match else None
+        match = re.match(r"/users/([^/]+)(?:/(.*))?$", drive.group(1) or "")
+        # „All Users“, „Default“ … nie sú domovské priečinky (All Users = spojenie do ProgramData).
+        if not match or _key(match.group(1)) in WINDOWS_SHARED_PROFILES:
+            return None
+        return match.group(2) or ""
     if low in ("", ".", "~") or not low.startswith("/"):
         rest = low[1:] if low.startswith("~") else low
         return "" if rest in ("", ".", "/") else rest.lstrip("/")

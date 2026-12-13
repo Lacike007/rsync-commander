@@ -488,7 +488,9 @@ try:
                    "srv.example:C:x", "srv.example:\\\\attacker\\share", "srv.example:/home/u/public_html",
                    "srv.example:~/Applicationſ", "srv.example:/mnt/c/Windows", "srv.example:Documents/PowerShell",
                    "srv.example:/var/www/home/x", "srv.example:/volume1/web/x", "srv.example:/share/Qweb",
-                   "srv.example:/mnt/disk/home/u/bin", "srv.example:/volume1/homes/u/Applications"]
+                   "srv.example:/mnt/disk/home/u/bin", "srv.example:/volume1/homes/u/Applications",
+                   "srv.example:C:/Users/All Users/chocolatey/bin", "srv.example:/cygdrive/c/Users/Default/x",
+                   "srv.example:Documents/W\u0131ndowsPowerShell", "srv.example:~/L\u0131brary", "srv.example:/volume1/@appstore/x"]
     more_refused = [tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination=r, dry_run=True)
                     for r in remote_more]
     check("mcp: server – len domov, /tmp a disky; webový priečinok, \\, C:x a dlhé s sa odmietnu",
