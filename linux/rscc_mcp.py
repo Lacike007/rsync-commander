@@ -753,7 +753,9 @@ def _remote_refusal(path: str) -> str | None:
         return "the server's root or the folder that holds the home folders"
     parts = [p for p in low.split("/") if p and p != "~"]
     rest = _remote_home_rest(low)
-    reason = _name_refusal([p for p in rest.split("/") if p], "home") if rest is not None else None
+    # Ochrana ~/bin a ~/Applications aj pre domovský priečinok na pripojenom disku (/mnt/disk/home/<meno>/bin).
+    like = _remote_home_rest(low, anywhere=True)
+    reason = _name_refusal([p for p in like.split("/") if p], "home") if like is not None else None
     reason = reason or _name_refusal(parts)
     if reason:
         return reason
@@ -767,7 +769,7 @@ def _remote_refusal(path: str) -> str | None:
     return None
 
 
-def _remote_home_rest(low: str) -> str | None:
+def _remote_home_rest(low: str, anywhere: bool = False) -> str | None:
     """Časť cesty na serveri za domovským priečinkom („“ pre domovský priečinok sám), alebo None, keď cesta
     nevedie do domovského priečinka: relatívne cesty a ~/… sú v ňom, absolútne len /home/<meno> a /users/<meno>
     (aj C:/Users/<meno>, /cygdrive/c/Users/<meno>, /mnt/c/Users/<meno> na serveri s Windowsom)."""
@@ -778,7 +780,11 @@ def _remote_home_rest(low: str) -> str | None:
     if low in ("", ".", "~") or not low.startswith("/"):
         rest = low[1:] if low.startswith("~") else low
         return "" if rest in ("", ".", "/") else rest.lstrip("/")
-    # Len skutočné korene domovských priečinkov – nie „home“ hocikde (napr. /var/www/home/x).
+    # Pre zoznam povolených miest len skutočné korene domovských priečinkov – nie „home“ hocikde (/var/www/home/x);
+    # s anywhere=True (ochrana bin a Applications) aj home/<meno> v ktorejkoľvek hĺbke – posledný výskyt.
+    if anywhere:
+        found = list(re.finditer(r"/(?:home|homes|users)/[^/]+(?=/|$)", low))
+        return low[found[-1].end():].lstrip("/") if found else None
     match = re.match(r"/(?:home|users|var/home|export/home)/[^/]+(?:/(.*))?$", low)
     return (match.group(1) or "") if match else None
 
@@ -786,7 +792,8 @@ def _remote_home_rest(low: str) -> str | None:
 def remote_home_root(path: str) -> bool:
     """Cieľ na serveri je priamo domovský priečinok (zdroj „bin“ by tam vytvoril ~/bin)."""
     inner = re.sub(r"/+", "/", unicodedata.normalize("NFC", path.split(":", 1)[1]).replace("\\", "/"))
-    return _remote_home_rest(posixpath.normpath(inner.lower()) if inner else "") == ""
+    low = posixpath.normpath(inner.lower()) if inner else ""
+    return _remote_home_rest(low) == "" or _remote_home_rest(low, anywhere=True) == ""
 
 
 def protected(path: str) -> str | None:
