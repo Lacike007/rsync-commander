@@ -2339,6 +2339,8 @@ enum Translations {
         "výsledky – Backspace späť do priečinka": "results – Backspace back to the folder",
         "Zobraziť v paneli": "Show in the Pane",
         "Označte v zozname výsledkov súbory alebo priečinky, ktoré chcete %@.": "Select the files or folders you want to %@ in the list of results.",
+        "Viac…": "More…",
+        "Menej": "Less",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -3648,6 +3650,8 @@ enum Translations {
         "výsledky – Backspace späť do priečinka": "résultats – Retour arrière vers le dossier",
         "Zobraziť v paneli": "Afficher dans le panneau",
         "Označte v zozname výsledkov súbory alebo priečinky, ktoré chcete %@.": "Sélectionnez dans la liste de résultats les fichiers ou dossiers à %@.",
+        "Viac…": "Plus…",
+        "Menej": "Moins",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -4957,6 +4961,8 @@ enum Translations {
         "výsledky – Backspace späť do priečinka": "resultados: Retroceso vuelve a la carpeta",
         "Zobraziť v paneli": "Mostrar en el panel",
         "Označte v zozname výsledkov súbory alebo priečinky, ktoré chcete %@.": "Seleccione en la lista de resultados los archivos o carpetas que quiere %@.",
+        "Viac…": "Más…",
+        "Menej": "Menos",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -6266,6 +6272,8 @@ enum Translations {
         "výsledky – Backspace späť do priečinka": "výsledky – Backspace zpět do složky",
         "Zobraziť v paneli": "Zobrazit v panelu",
         "Označte v zozname výsledkov súbory alebo priečinky, ktoré chcete %@.": "Označte v seznamu výsledků soubory nebo složky, které chcete %@.",
+        "Viac…": "Více…",
+        "Menej": "Méně",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -7575,6 +7583,8 @@ enum Translations {
         "výsledky – Backspace späť do priečinka": "wyniki – Backspace powrót do folderu",
         "Zobraziť v paneli": "Pokaż w panelu",
         "Označte v zozname výsledkov súbory alebo priečinky, ktoré chcete %@.": "Zaznacz na liście wyników pliki lub foldery, które chcesz %@.",
+        "Viac…": "Więcej…",
+        "Menej": "Mniej",
     ]
 
     static func table(_ language: String) -> [String: String] {

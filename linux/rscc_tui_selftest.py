@@ -263,7 +263,9 @@ async def main() -> int:
                 screen.query_one("#name", rscc_tui.Input).value = "cfg.txt"
                 screen.query_one("#yes", rscc_tui.Button).press()
                 await wait_for(pilot, lambda: (server_dir / "cfg.txt").exists() and not screen.running, 20)
-                check((server_dir / "cfg.txt").read_bytes() == (left / "x3.txt").read_bytes(), "TFTP: odoslanie do zariadenia")
+                sent = (server_dir / "cfg.txt").read_bytes() if (server_dir / "cfg.txt").exists() else None
+                check(sent == (left / "x3.txt").read_bytes(),
+                      f"TFTP: odoslanie do zariadenia ({screen.query_one('#status', rscc_tui.Static).render()})")
                 screen.query_one("#download", rscc_tui.Checkbox).value = True
                 screen.query_one("#name", rscc_tui.Input).value = "../cfg.txt"
                 await pilot.pause()

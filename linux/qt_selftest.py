@@ -1776,12 +1776,22 @@ rc.open_external = real_open
 rc.Prefs.set("aiService", "claude")
 QApplication.clipboard().clear()
 settings_dialog = rc.SettingsDialog(window, "ai")
-check(settings_dialog.tabs.count() == 3 and settings_dialog.tabs.currentWidget() is settings_dialog.ai_tab, "AI: karta v Nastaveniach")
-settings_dialog.ai_tab._copy_mcp_desktop()
+check(settings_dialog.tabs.count() == 4 and settings_dialog.tabs.currentWidget() is settings_dialog.ai_tab, "AI: karta v Nastaveniach")
+check(settings_dialog.tabs.tabText(3) == "MCP", "MCP: samostatná karta v Nastaveniach")
+# Dlhé poznámky: prvá veta a „Viac…“ (nie po skratke), rozbalenie ukáže celý text.
+check(rc.first_sentence("Prvá veta. Druhá veta.") == "Prvá veta." and rc.first_sentence("Ako napr. Ollama doma. Ďalej.") == "Ako napr. Ollama doma."
+      and rc.first_sentence("Spýtať sa AI… Vyberte otázku.") == "Spýtať sa AI…" and rc.first_sentence("Jedna veta.") == "Jedna veta.",
+      "Nastavenia: prvá veta poznámky")
+folded = rc.CollapsibleNote("Prvá veta. Druhá veta.")
+folded.flip()
+check(folded.label.text() == "Prvá veta. Druhá veta." and not folded.toggle.isHidden(), "Nastavenia: rozbalenie poznámky")
+folded.flip()
+check(folded.label.text() == "Prvá veta.", "Nastavenia: zbalenie poznámky")
+settings_dialog.mcp_tab._copy_mcp_desktop()
 mcp_config = rc.json.loads(QApplication.clipboard().text())["mcpServers"]["rsync-commander"]
 check(mcp_config["args"][-1] == "mcp" and (mcp_config["command"].lower().endswith(("rscc", "rscc.exe")) or mcp_config["args"][0].endswith("rscc.py")),
       f"AI: nastavenie MCP pre Claude Desktop ({mcp_config})")
-settings_dialog.ai_tab._copy_mcp_code()
+settings_dialog.mcp_tab._copy_mcp_code()
 check(QApplication.clipboard().text().startswith("claude mcp add rsync-commander -- ") and QApplication.clipboard().text().endswith(" mcp"),
       "AI: príkaz MCP pre Claude Code")
 settings_dialog.ai_tab.show_box.click()

@@ -1107,4 +1107,6 @@ EN = {
 "výsledky – Backspace späť do priečinka": "results – Backspace back to the folder",
 "Zobraziť v paneli": "Show in the Pane",
 "Označte v zozname výsledkov súbory alebo priečinky, ktoré chcete %@.": "Select the files or folders you want to %@ in the list of results.",
+"Viac…": "More…",
+"Menej": "Less",
 }

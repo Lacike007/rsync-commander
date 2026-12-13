@@ -1245,6 +1245,8 @@ EN = {
     "„%s“ je medzi označenými viackrát (z rôznych priečinkov). Do jedného priečinka sa naraz preniesť nedajú – jedna by prepísala druhú. Označte len jednu z nich.": "“%s” is selected more than once (from different folders). They cannot go into one folder at once – one would overwrite the other. Select only one of them.",
     "Duplicity (%d skupín)": "Duplicates (%d groups)",
     "Hľadanie: %s": "Search: %s",
+    "Viac…": "More…",
+    "Menej": "Less",
 }
 
 
@@ -9419,6 +9421,52 @@ class AskAIDialog(QDialog):
             open_external(target)
 
 
+def first_sentence(text: str) -> str:
+    """Prvá veta: po „.“, „!“, „?“ alebo „…“, za ktorými ide medzera a veľké písmeno – nie po skratke (napr., e.g. …)."""
+    abbreviations = {"napr", "např", "np", "e.g", "i.e", "ex", "z.B", "resp", "tj", "t.j", "p.ej", "cf", "vs"}
+    for match in re.finditer(r"([.!?…]) (?=[^\W\d_])", text):
+        index = match.start()
+        if not text[index + 2].isupper():
+            continue
+        start = index
+        while start > 0 and not text[start - 1].isspace() and text[start - 1] != "(":
+            start -= 1
+        if match.group(1) != "." or text[start:index] not in abbreviations:
+            return text[:index + 1]
+    return text
+
+
+class CollapsibleNote(QWidget):
+    """Dlhá poznámka v Nastaveniach: prvá veta a „Viac…“, ktoré rozbalí celý text („Menej“ ho zbalí)."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__()
+        self.full = text
+        self.short = first_sentence(text)
+        self.expanded = False
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(1)
+        self.label = QLabel(self.short)
+        self.label.setWordWrap(True)
+        self.label.setStyleSheet("color: palette(placeholder-text)")
+        layout.addWidget(self.label)
+        self.toggle = QLabel()
+        self.toggle.setTextInteractionFlags(Qt.TextInteractionFlag.LinksAccessibleByMouse)
+        self.toggle.linkActivated.connect(lambda _link: self.flip())
+        self.toggle.setVisible(self.short != self.full)
+        layout.addWidget(self.toggle)
+        self._show()
+
+    def _show(self) -> None:
+        self.label.setText(self.full if self.expanded else self.short)
+        self.toggle.setText(f'<a href="#">{html.escape(T("Menej") if self.expanded else T("Viac…"))}</a>')
+
+    def flip(self) -> None:
+        self.expanded = not self.expanded
+        self._show()
+
+
 class AISettingsTab(QWidget):
     """Karta AI v Nastaveniach: čo AI v appke robí, ako na to, odkazy a AI agent v termináli."""
     located = Signal(str, object)
@@ -9495,8 +9543,8 @@ class AISettingsTab(QWidget):
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(9)
         layout.addWidget(heading(T("AI v prehliadači")))
-        layout.addWidget(note(T("Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT alebo Gemini. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.")))
-        layout.addWidget(note(T("Ako na to: označte súbory → pravý klik → AI → Spýtať sa AI… Vyberte hotovú otázku (zhrnutie, preklad, kontrola chýb, popis obrázka …) alebo napíšte vlastnú. Prihlásiť sa treba v prehliadači, ako pri bežnom používaní služby.")))
+        layout.addWidget(CollapsibleNote(T("Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT alebo Gemini. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.").replace("⌘V", paste)))
+        layout.addWidget(CollapsibleNote(T("Ako na to: označte súbory → pravý klik → AI → Spýtať sa AI… Vyberte hotovú otázku (zhrnutie, preklad, kontrola chýb, popis obrázka …) alebo napíšte vlastnú. Prihlásiť sa treba v prehliadači, ako pri bežnom používaní služby.")))
         layout.addWidget(self.show_box)
         layout.addLayout(form)
         layout.addWidget(note(T("Napríklad firemný ChatGPT alebo iná služba na vlastnej adrese (len https). {prompt} sa nahradí otázkou; bez neho sa otázka dá do schránky.")))
@@ -9508,27 +9556,80 @@ class AISettingsTab(QWidget):
         layout.addWidget(heading(T("AI agent v Termináli")))
         layout.addLayout(agent_form)
         layout.addLayout(status_row)
-        layout.addWidget(note(T("AI agent pracuje priamo so súbormi v priečinku: vie ich čítať, upravovať, premenovať či triediť – na všetko sa najprv opýta. Spustí sa v Termináli cez pravý klik → AI → Otvoriť AI agenta v tomto priečinku (alebo Nástroje → Otvoriť AI agenta v tomto priečinku). Inštaluje sa raz podľa návodu na odkaze; Claude Code vyžaduje predplatné Claude alebo účet API.")))
+        layout.addWidget(CollapsibleNote(T("AI agent pracuje priamo so súbormi v priečinku: vie ich čítať, upravovať, premenovať či triediť – na všetko sa najprv opýta. Spustí sa v Termináli cez pravý klik → AI → Otvoriť AI agenta v tomto priečinku (alebo Nástroje → Otvoriť AI agenta v tomto priečinku). Inštaluje sa raz podľa návodu na odkaze; Claude Code vyžaduje predplatné Claude alebo účet API.")))
         layout.addSpacing(10)
+        layout.addWidget(CollapsibleNote(T("Čo do AI vložíte, spracuje daná služba podľa svojich podmienok. Citlivé a firemné súbory posielajte len tam, kde to smiete (napr. do firemného ChatGPT).")))
+        layout.addStretch(1)
+        self._agent_chosen()
+
+    def _agent_chosen(self, _index: int = 0) -> None:
+        agent = self.agent.currentData()
+        Prefs.set("aiAgent", agent)
+        self.agent_status.setText(T("Hľadám…"))
+        self.agent_status.setStyleSheet("color: palette(placeholder-text)")
+        self.agent_link.setText(f'<a href="{AI.AGENT_GUIDES[agent]}">{html.escape(T("Návod na inštaláciu"))}</a>')
+        threading.Thread(target=lambda: self.located.emit(agent, AI.locate(agent)), daemon=True).start()
+
+    def _located(self, agent: str, path) -> None:
+        if agent != self.agent.currentData():
+            return
+        if path:
+            self.agent_status.setText(T("✓ Nainštalovaný: %s") % path)
+            self.agent_status.setStyleSheet("color: #2e9d4a")
+            self.agent_link.setText(f'<a href="{AI.AGENT_GUIDES[agent]}">{html.escape(T("Dokumentácia"))}</a>')
+        else:
+            self.agent_status.setText(T("Nie je nainštalovaný."))
+            self.agent_status.setStyleSheet("color: #c77700")
+
+
+class MCPSettingsTab(QWidget):
+    """Karta MCP v Nastaveniach: Rsync Commander ako nástroj pre Claude Desktop, Claude Code a iné aplikácie (rscc mcp)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+
+        def note(text: str) -> QLabel:
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setStyleSheet("color: palette(placeholder-text)")
+            return label
+
+        def heading(text: str) -> QLabel:
+            label = QLabel(text)
+            font = label.font()
+            font.setBold(True)
+            label.setFont(font)
+            return label
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(9)
         # Claude Desktop, Claude Code a iné aplikácie s MCP: rscc mcp ako ich nástroj (ako na macOS).
         layout.addWidget(heading(T("Rsync Commander ako nástroj pre AI (MCP)")))
-        layout.addWidget(note(T("Claude Desktop, Claude Code a ďalšie aplikácie s podporou MCP môžu Rsync Commander používať ako nástroj: prezrieť priečinky aj na serveri, porovnať ich, kopírovať s overením kontrolnými súčtami a povedať, ktorý prenos zlyhal a prečo. Pred každým krokom sa vás aplikácia opýta. Presun a zrkadlenie (mažú súbory) sú vypnuté, kým ich nepovolíte (--allow-changes). Heslá k serverom sa berú len z peňaženky systému.")))
-        layout.addWidget(note(T("Príklady: „Zálohuj priečinok Dokumenty na server zaloha:/data a over, že dorazil celý.“ · „Porovnaj ~/Projekty s kópiou na serveri a povedz, čo na nej chýba.“ · „Ktorý prenos dnes zlyhal a prečo?“ · „Nájdi v Stiahnutých všetky PDF faktúry.“")))
-        mcp_row = QHBoxLayout()
+        layout.addWidget(CollapsibleNote(T("Claude Desktop, Claude Code a ďalšie aplikácie s podporou MCP môžu Rsync Commander používať ako nástroj: prezrieť priečinky aj na serveri, porovnať ich, kopírovať s overením kontrolnými súčtami a povedať, ktorý prenos zlyhal a prečo. Pred každým krokom sa vás aplikácia opýta. Presun a zrkadlenie (mažú súbory) sú vypnuté, kým ich nepovolíte (--allow-changes). Heslá k serverom sa berú len z peňaženky systému.")))
+        # Príklady po jednom na riadok: „Príklady: „…“ · „…““ → nadpis a odrážky (platí pre každý jazyk).
+        items = T("Príklady: „Zálohuj priečinok Dokumenty na server zaloha:/data a over, že dorazil celý.“ · „Porovnaj ~/Projekty s kópiou na serveri a povedz, čo na nej chýba.“ · „Ktorý prenos dnes zlyhal a prečo?“ · „Nájdi v Stiahnutých všetky PDF faktúry.“").split(" · ")
+        title, _colon, items[0] = items[0].partition(":")
+        layout.addSpacing(8)
+        layout.addWidget(heading(title.strip() + ":"))
+        for item in items:
+            line = QLabel("•  " + item.strip())
+            line.setTextFormat(Qt.TextFormat.PlainText)
+            line.setWordWrap(True)
+            layout.addWidget(line)
+        layout.addSpacing(8)
         code_button = QPushButton(T("Skopírovať príkaz pre Claude Code"))
         code_button.clicked.connect(self._copy_mcp_code)
         desktop_button = QPushButton(T("Skopírovať nastavenie pre Claude Desktop"))
         desktop_button.clicked.connect(self._copy_mcp_desktop)
-        mcp_row.addWidget(code_button)
-        mcp_row.addWidget(desktop_button)
-        mcp_row.addStretch(1)
-        layout.addLayout(mcp_row)
+        for button in (code_button, desktop_button):
+            row = QHBoxLayout()
+            row.addWidget(button)
+            row.addStretch(1)
+            layout.addLayout(row)
         self.mcp_status = note("")
         layout.addWidget(self.mcp_status)
-        layout.addSpacing(10)
-        layout.addWidget(note(T("Čo do AI vložíte, spracuje daná služba podľa svojich podmienok. Citlivé a firemné súbory posielajte len tam, kde to smiete (napr. do firemného ChatGPT).")))
         layout.addStretch(1)
-        self._agent_chosen()
 
     @staticmethod
     def mcp_command() -> list[str] | None:
@@ -9568,25 +9669,6 @@ class AISettingsTab(QWidget):
         entry = {"mcpServers": {"rsync-commander": {"command": command[0], "args": command[1:]}}}
         self._mcp_copied(json.dumps(entry, indent=2, ensure_ascii=False),
                          T("✓ Skopírované. V Claude Desktop: Nastavenia → Developer → Edit Config, vložte časť „rsync-commander“ do „mcpServers“ a Claude reštartujte."))
-
-    def _agent_chosen(self, _index: int = 0) -> None:
-        agent = self.agent.currentData()
-        Prefs.set("aiAgent", agent)
-        self.agent_status.setText(T("Hľadám…"))
-        self.agent_status.setStyleSheet("color: palette(placeholder-text)")
-        self.agent_link.setText(f'<a href="{AI.AGENT_GUIDES[agent]}">{html.escape(T("Návod na inštaláciu"))}</a>')
-        threading.Thread(target=lambda: self.located.emit(agent, AI.locate(agent)), daemon=True).start()
-
-    def _located(self, agent: str, path) -> None:
-        if agent != self.agent.currentData():
-            return
-        if path:
-            self.agent_status.setText(T("✓ Nainštalovaný: %s") % path)
-            self.agent_status.setStyleSheet("color: #2e9d4a")
-            self.agent_link.setText(f'<a href="{AI.AGENT_GUIDES[agent]}">{html.escape(T("Dokumentácia"))}</a>')
-        else:
-            self.agent_status.setText(T("Nie je nainštalovaný."))
-            self.agent_status.setStyleSheet("color: #c77700")
 
 
 class Terminals:
@@ -10199,7 +10281,7 @@ class AIAPISettingsTab(QWidget):
         font = heading.font()
         font.setBold(True)
         heading.setFont(font)
-        intro = note(T("S vlastným API kľúčom odpovedá AI priamo v appke: zhrnie či preloží označené súbory, popíše obrázky a navrhne názvy súborov podľa obsahu (Hromadné premenovanie → Navrhnúť názvy cez AI). Platíte službe podľa spotreby; kľúč je bezpečne uložený v systéme (%s). Pred každým odoslaním appka ukáže, ktoré súbory a kam pôjdu.") % self.store())
+        intro = CollapsibleNote(T("S vlastným API kľúčom odpovedá AI priamo v appke: zhrnie či preloží označené súbory, popíše obrázky a navrhne názvy súborov podľa obsahu (Hromadné premenovanie → Navrhnúť názvy cez AI). Platíte službe podľa spotreby; kľúč je bezpečne uložený v systéme (%s). Pred každým odoslaním appka ukáže, ktoré súbory a kam pôjdu.") % self.store())
         self.enable_box = QCheckBox(T("Zapnúť AI priamo v appke (cez API)"))
         self.enable_box.setChecked(AIAPI.enabled())
         self.enable_box.clicked.connect(lambda on: Prefs.set("aiApiEnabled", bool(on)))
@@ -10264,7 +10346,7 @@ class AIAPISettingsTab(QWidget):
         layout.addLayout(form)
         layout.addLayout(test_row)
         layout.addWidget(self.status)
-        layout.addWidget(note(T("Súbory sa posielajú len vtedy, keď kliknete na Odoslať, a len na adresu zvolenej služby. Vlastný server (napr. Ollama na tomto počítači) nechá súbory doma. Citlivé a firemné súbory posielajte len tam, kde to smiete.")))
+        layout.addWidget(CollapsibleNote(T("Súbory sa posielajú len vtedy, keď kliknete na Odoslať, a len na adresu zvolenej služby. Vlastný server (napr. Ollama na tomto počítači) nechá súbory doma. Citlivé a firemné súbory posielajte len tam, kde to smiete.")))
         layout.addStretch(1)
         self.finished.connect(self._finished)
         self.refresh()
@@ -12655,6 +12737,8 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(self.ai_tab, "AI")
         self.ai_api_tab = AIAPISettingsTab()
         self.tabs.addTab(self.ai_api_tab, T("AI s kľúčom"))
+        self.mcp_tab = MCPSettingsTab()
+        self.tabs.addTab(self.mcp_tab, "MCP")
         if tab == "aiapi" or (tab == "ai" and AIAPI.enabled()):
             self.tabs.setCurrentWidget(self.ai_api_tab)
         elif tab == "ai":

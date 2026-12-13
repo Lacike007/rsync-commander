@@ -707,7 +707,7 @@ final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate
             return button
         }
 
-        let intro = note(L("S vlastným API kľúčom odpovedá AI priamo v appke: zhrnie či preloží označené súbory, popíše obrázky a navrhne názvy súborov podľa obsahu (Hromadné premenovanie → Navrhnúť názvy cez AI). Platíte službe podľa spotreby; kľúč je uložený v Kľúčenke. Pred každým odoslaním appka ukáže, ktoré súbory a kam pôjdu."))
+        let intro = CollapsibleNote(L("S vlastným API kľúčom odpovedá AI priamo v appke: zhrnie či preloží označené súbory, popíše obrázky a navrhne názvy súborov podľa obsahu (Hromadné premenovanie → Navrhnúť názvy cez AI). Platíte službe podľa spotreby; kľúč je uložený v Kľúčenke. Pred každým odoslaním appka ukáže, ktoré súbory a kam pôjdu."))
         enableToggle.state = AIAPI.enabled ? .on : .off
         enableToggle.target = self
         enableToggle.action = #selector(enableToggled)
@@ -744,7 +744,7 @@ final class AIAPISettingsPane: NSObject, NSTextFieldDelegate, NSComboBoxDelegate
         status.textColor = .secondaryLabelColor
         status.preferredMaxLayoutWidth = 410
 
-        let privacy = note(L("Súbory sa posielajú len vtedy, keď kliknete na Odoslať, a len na adresu zvolenej služby. Vlastný server (napr. Ollama na tomto počítači) nechá súbory doma. Citlivé a firemné súbory posielajte len tam, kde to smiete."))
+        let privacy = CollapsibleNote(L("Súbory sa posielajú len vtedy, keď kliknete na Odoslať, a len na adresu zvolenej služby. Vlastný server (napr. Ollama na tomto počítači) nechá súbory doma. Citlivé a firemné súbory posielajte len tam, kde to smiete."))
 
         view.orientation = .vertical
         view.alignment = .leading

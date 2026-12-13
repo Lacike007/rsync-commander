@@ -33,6 +33,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let tabs = NSTabView()
     private let aiPane = AISettingsPane()
     private let apiPane = AIAPISettingsPane()
+    private let mcpPane = MCPSettingsPane()
+    private var tabContents: [NSView] = []
+    private var tabsWidth: NSLayoutConstraint?
+    private var tabsHeight: NSLayoutConstraint?
 
     var onMenuBarIconChange: (() -> Void)?
     var onLanguageChange: ((String) -> Void)?
@@ -184,7 +188,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         version.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         version.textColor = .secondaryLabelColor
         version.isSelectable = true
-        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, themeRow, customBox, editorRow, recentRow, overwriteToggle, busyRow, folderToggle, savePasswordsToggle, passwordsPolicyRow(), confirmToggle, updateToggle, panesToggle, toolsButton, version])
+        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, themeRow, customBox, editorRow, recentRow, overwriteToggle, busyRow, folderToggle, savePasswordsToggle, passwordsPolicyRow(), confirmToggle, updateToggle, wrappingCheckbox(panesToggle), toolsButton, version])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 10
@@ -201,52 +205,78 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             column.widthAnchor.constraint(equalToConstant: 412),
         ])
 
-        // Karta AI: ako poslať súbory do Claude, ChatGPT či Gemini a AI agent v Termináli, s návodom a odkazmi.
-        let aiContent = NSView()
-        let aiColumn = aiPane.view
-        aiColumn.translatesAutoresizingMaskIntoConstraints = false
-        aiContent.addSubview(aiColumn)
-        NSLayoutConstraint.activate([
-            aiColumn.topAnchor.constraint(equalTo: aiContent.topAnchor, constant: 20),
-            aiColumn.bottomAnchor.constraint(lessThanOrEqualTo: aiContent.bottomAnchor, constant: -20),
-            aiColumn.leadingAnchor.constraint(equalTo: aiContent.leadingAnchor, constant: 24),
-            aiColumn.trailingAnchor.constraint(equalTo: aiContent.trailingAnchor, constant: -24),
-            aiColumn.widthAnchor.constraint(equalToConstant: 412),
-        ])
-        // Karta AI s kľúčom: odpovede priamo v appke cez API (Claude, OpenAI, Gemini, vlastný server).
-        let apiContent = NSView()
-        let apiColumn = apiPane.view
-        apiColumn.translatesAutoresizingMaskIntoConstraints = false
-        apiContent.addSubview(apiColumn)
-        NSLayoutConstraint.activate([
-            apiColumn.topAnchor.constraint(equalTo: apiContent.topAnchor, constant: 20),
-            apiColumn.bottomAnchor.constraint(lessThanOrEqualTo: apiContent.bottomAnchor, constant: -20),
-            apiColumn.leadingAnchor.constraint(equalTo: apiContent.leadingAnchor, constant: 24),
-            apiColumn.trailingAnchor.constraint(equalTo: apiContent.trailingAnchor, constant: -24),
-            apiColumn.widthAnchor.constraint(equalToConstant: 412),
-        ])
-        let fitting = [content.fittingSize, aiContent.fittingSize, apiContent.fittingSize]
-        let size = NSSize(width: fitting.map(\.width).max() ?? 460, height: fitting.map(\.height).max() ?? 400)
-        for (view, id, label) in [(content, "general", L("Všeobecné")), (aiContent, "ai", "AI"),
-                                  (apiContent, "aiapi", L("AI s kľúčom"))] {
+        // Karty AI (prehliadač a agent), AI s kľúčom (odpovede cez API) a MCP (Rsync Commander ako nástroj pre AI).
+        func page(_ column: NSView) -> NSView {
+            let page = NSView()
+            column.translatesAutoresizingMaskIntoConstraints = false
+            page.addSubview(column)
+            NSLayoutConstraint.activate([
+                column.topAnchor.constraint(equalTo: page.topAnchor, constant: 20),
+                column.bottomAnchor.constraint(lessThanOrEqualTo: page.bottomAnchor, constant: -20),
+                column.leadingAnchor.constraint(equalTo: page.leadingAnchor, constant: 24),
+                column.trailingAnchor.constraint(equalTo: page.trailingAnchor, constant: -24),
+                column.widthAnchor.constraint(equalToConstant: 412),
+            ])
+            return page
+        }
+        let pages = [(content, "general", L("Všeobecné")), (page(aiPane.view), "ai", "AI"),
+                     (page(apiPane.view), "aiapi", L("AI s kľúčom")), (page(mcpPane.view), "mcp", "MCP")]
+        for (view, id, label) in pages {
             let item = NSTabViewItem(identifier: id)
             item.label = label
             item.view = view
             tabs.addTabViewItem(item)
         }
+        tabContents = pages.map { $0.0 }
         tabs.translatesAutoresizingMaskIntoConstraints = false
         let root = NSView()
         root.addSubview(tabs)
+        let width = tabs.widthAnchor.constraint(equalToConstant: 460)
+        let height = tabs.heightAnchor.constraint(equalToConstant: 400)
         NSLayoutConstraint.activate([
             tabs.topAnchor.constraint(equalTo: root.topAnchor, constant: 12),
             tabs.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -12),
             tabs.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 12),
             tabs.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -12),
-            tabs.widthAnchor.constraint(equalToConstant: size.width + 16),
-            tabs.heightAnchor.constraint(equalToConstant: size.height + 40),
+            width, height,
         ])
+        tabsWidth = width
+        tabsHeight = height
+        fitTabs()
+        // Rozbalená poznámka („Viac…“) môže kartu predĺžiť – okno sa zväčší, horný okraj ostane na mieste.
+        NotificationCenter.default.addObserver(forName: CollapsibleNote.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.fitTabs(keepTop: true)
+        }
         window.contentView = root
         window.center()
+    }
+
+    /// Zaškrtávacie políčko s dlhým textom: text vedľa neho sa zalomí na viac riadkov (namiesto „…“), klik naň prepína.
+    private func wrappingCheckbox(_ box: NSButton) -> NSView {
+        let label = NSTextField(wrappingLabelWithString: box.title)
+        label.preferredMaxLayoutWidth = 385
+        label.toolTip = box.toolTip
+        label.addGestureRecognizer(NSClickGestureRecognizer(target: box, action: #selector(NSButton.performClick(_:))))
+        box.title = ""
+        box.setAccessibilityLabel(label.stringValue)
+        let row = NSStackView(views: [box, label])
+        row.orientation = .horizontal
+        row.alignment = .firstBaseline
+        row.spacing = 7
+        return row
+    }
+
+    /// Veľkosť kariet podľa najvyššej z nich (pri zmene obsahu sa okno prispôsobí, horný okraj ostane).
+    private func fitTabs(keepTop: Bool = false) {
+        let fitting = tabContents.map(\.fittingSize)
+        tabsWidth?.constant = (fitting.map(\.width).max() ?? 460) + 16
+        tabsHeight?.constant = (fitting.map(\.height).max() ?? 400) + 40
+        guard keepTop, let root = window.contentView else { return }
+        let top = window.frame.maxY
+        root.layoutSubtreeIfNeeded()
+        var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: root.fittingSize))
+        frame.origin = NSPoint(x: window.frame.minX, y: top - frame.height)
+        window.setFrame(frame, display: true, animate: false)
     }
 
     /// Každú kartu vykreslí do <priečinok>/settings-<id>.png (ladenie rozloženia).
