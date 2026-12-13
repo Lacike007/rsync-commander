@@ -286,7 +286,7 @@ final class TransferScheduler {
     func add(_ item: ScheduledTransfer) {
         var item = item
         // Sieťové disky prenosu sa zapamätajú s naplánovaným prenosom (overia sa pri každom behu).
-        item.options.networkRoots = NetworkVolumes.roots(for: item.options)
+        NetworkVolumes.remember(in: &item.options, adopt: true)
         var list = items
         list.append(item)
         ScheduledTransfers.all = list
@@ -297,7 +297,7 @@ final class TransferScheduler {
 
     func replace(_ item: ScheduledTransfer) {
         var item = item
-        item.options.networkRoots = NetworkVolumes.roots(for: item.options)
+        NetworkVolumes.remember(in: &item.options, adopt: true)
         var list = items
         if let index = list.firstIndex(where: { $0.id == item.id }) { list[index] = item } else { list.append(item) }
         ScheduledTransfers.all = list
@@ -354,6 +354,13 @@ final class TransferScheduler {
         guard let id = running.removeValue(forKey: job.id) else { return false }
         switch job.state {
         case .succeeded:
+            // Korene, ktoré sa prenos naučil pri behu (plán vznikol pred touto poistkou alebo pri odpojenom disku).
+            if let roots = job.options.networkRoots {
+                update(id) {
+                    $0.options.networkRoots = roots
+                    $0.options.networkSources = job.options.networkSources
+                }
+            }
             finish(id, succeeded: true, text: job.statusText, retry: false)
         case .failed(let message):
             finish(id, succeeded: false, text: message,

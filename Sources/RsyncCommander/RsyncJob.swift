@@ -79,7 +79,7 @@ final class RsyncJob {
     init(options: JobOptions, tool: RsyncTool) {
         var options = options
         // Sieťové disky, na ktorých prenos leží: pred spustením sa overí, že sú stále pripojené.
-        options.networkRoots = NetworkVolumes.roots(for: options)
+        NetworkVolumes.remember(in: &options)
         self.options = options
         self.tool = tool
 
@@ -125,9 +125,14 @@ final class RsyncJob {
         log("Rsync Commander – \(options.shortTitle)\nrsync \(tool.version) (\(tool.path))\n")
 
         // Sieťový disk medzitým zmizol: rsync by zapisoval na tento počítač (do prázdneho priečinka namiesto disku).
-        if let root = NetworkVolumes.missingRoot(options) {
+        if let problem = NetworkVolumes.rootProblem(options) {
             networkVolumeMissing = true
-            finish(.failed(L("Sieťový disk \(root) nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.")))
+            switch problem {
+            case .missing(let root):
+                finish(.failed(L("Sieťový disk \(root) nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.")))
+            case .otherServer(let root):
+                finish(.failed(L("Na mieste sieťového disku \(root) je teraz pripojený iný server – prenos sa nespustil.")))
+            }
             return
         }
 
@@ -266,9 +271,14 @@ final class RsyncJob {
         onUpdate?(self)
 
         // Medzi fázami (overenie, mazanie zdroja) mohol sieťový disk zmiznúť, napr. pri uspaní.
-        if index > 0, let root = NetworkVolumes.missingRoot(options) {
+        if index > 0, let problem = NetworkVolumes.rootProblem(options) {
             networkVolumeMissing = true
-            finish(.failed(L("Sieťový disk \(root) medzičasom zmizol – prenos sa zastavil, aby nič nezapísal na tento počítač.")))
+            switch problem {
+            case .missing(let root):
+                finish(.failed(L("Sieťový disk \(root) medzičasom zmizol – prenos sa zastavil, aby nič nezapísal na tento počítač.")))
+            case .otherServer(let root):
+                finish(.failed(L("Na mieste sieťového disku \(root) je teraz pripojený iný server – prenos sa zastavil.")))
+            }
             return
         }
 

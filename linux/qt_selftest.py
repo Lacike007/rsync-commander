@@ -2546,8 +2546,11 @@ fake_mountinfo = (
     "44 22 0:49 / /media/usb rw - vfat /dev/sdb1 rw\n"
     "zlý riadok\n")
 fake_mounts = rc.parse_mountinfo(fake_mountinfo)
-check(fake_mounts == [("/", "ext4"), ("/mnt/nas data", "cifs"), ("/srv/nfs", "nfs4"), ("/home/ja/ssh", "fuse.sshfs"),
-                      ("/run/user/1000/gvfs", "fuse.gvfsd-fuse"), ("/media/usb", "vfat")], f"sieť: mountinfo {fake_mounts}")
+check(fake_mounts == [("/", "ext4", "/dev/sda2"), ("/mnt/nas data", "cifs", "//nas/data"), ("/srv/nfs", "nfs4", "nas:/export"),
+                      ("/home/ja/ssh", "fuse.sshfs", "ja@host:"), ("/run/user/1000/gvfs", "fuse.gvfsd-fuse", "gvfsd-fuse"),
+                      ("/media/usb", "vfat", "/dev/sdb1")], f"sieť: mountinfo {fake_mounts}")
+check(rc.unescape_mount("/mnt/a\\040b\\012c\\134d") == "/mnt/a b\nc\\d" and "9p" in rc.NETWORK_FSTYPES
+      and {"ceph", "glusterfs", "fuse.s3fs", "fuse.rclone"} <= rc.NETWORK_FSTYPES, "sieť: tabuľka diskov – \\012 a ďalšie typy")
 if not WIN:
     check(rc.network_root("/mnt/nas data/zaloha/x", fake_mounts) == "/mnt/nas data"
           and rc.network_root("/srv/nfs", fake_mounts) == "/srv/nfs"
@@ -2564,6 +2567,52 @@ if not WIN:
           and not rc.network_root_mounted("/media/usb", fake_mounts), "sieť: je koreň stále pripojený")
     check(rc.network_guard(["/mnt/nas data"], fake_mounts) is None and rc.network_guard([], []) is None
           and "/mnt/nas data" in (rc.network_guard(["/mnt/nas data"], []) or ""), "sieť: stráž pustí pripojený disk aj lokálny prenos")
+    # Server na mieste disku, viac pripojení na tom istom mieste, odkaz na sieťový disk, zlúčené korene
+    point = os.path.realpath(str(net_local))
+    nas_mount = [(point, "cifs", "//ja@NAS/Data")]
+    ident = rc.network_identity("//nas/Data")
+    check(rc.network_identity("//ja@NAS/Data") == ident and rc.network_identity("nas:/export") == rc.network_identity("NAS:/export/")
+          and ident != rc.network_identity("//ine/Data") and ident != rc.network_identity("//nas/Foto")
+          and rc.network_identity("gvfsd-fuse") == "" and rc.network_identity("\\\\nas\\data") == "nas|data"
+          or rc.NET_CASE_INSENSITIVE, "sieť: identita servera a zdieľania")
+    check(rc.network_guard([point], nas_mount, {point: ident}) is None
+          and "iný server" in (rc.network_guard([point], [(point, "cifs", "//ine/Data")], {point: ident}) or "")
+          and "iný server" in (rc.network_guard([point], [(point, "cifs", "//nas/Foto")], {point: ident}) or "")
+          and rc.network_guard([point], [(point, "cifs", "//ine/Data")], {}) is None, "sieť: iný server na tom istom mieste stráž odmietne")
+    check("zastavil" in (rc.network_problem([point], [(point, "cifs", "//ine/Data")], {point: ident}, running=True) or "")
+          and "zmizol" in (rc.network_problem([point], [], {point: ident}, running=True) or ""), "sieť: stráž medzi fázami")
+    stacked = [(point, "cifs", "//nas/Data"), (point, "ext4", "/dev/sda1")]
+    check(rc.network_root(point + "/a", stacked) is None and rc.network_root(point + "/a", stacked[::-1]) == point
+          and not rc.network_root_mounted(point, stacked) and rc.network_root_mounted(point, stacked[::-1]),
+          "sieť: pri viacerých pripojeniach na tom istom mieste platí posledné")
+    link = base / "odkaz-na-siet"
+    if link.is_symlink() or link.exists():
+        link.unlink()
+    link.symlink_to(point)
+    check(rc.network_root(str(link / "x" / "novy"), nas_mount) == point and rc.network_roots_for([str(link)], nas_mount) == [point],
+          "sieť: odkaz na sieťový disk sa pozná")
+    dangling = base / "odkaz-na-zmiznuty"
+    if dangling.is_symlink():
+        dangling.unlink()
+    dangling.symlink_to(base / "zmiznuty-disk" / "x")
+    roots_kept, sources_kept = rc.merge_network_roots([str(dangling / "a")], [str(base / "zmiznuty-disk")], {str(base / "zmiznuty-disk"): "nas|data"}, [])
+    check(roots_kept == [str(base / "zmiznuty-disk")] and sources_kept == {str(base / "zmiznuty-disk"): "nas|data"},
+          "sieť: zapamätaný koreň aj server ostanú pri odkaze na zmiznutý disk")
+    roots_new, sources_new = rc.merge_network_roots([point + "/a"], [], {}, nas_mount)
+    roots_back, sources_back = rc.merge_network_roots([point + "/a"], [point], {point: "stary|server"}, [(point, "cifs", "//ine/Data")])
+    check(roots_new == [point] and sources_new == {point: ident} and sources_back == {point: "stary|server"}
+          and rc.merge_network_roots(["/tmp/a"], [point], {}, nas_mount)[0] == [], "sieť: zlučovanie koreňov a serverov")
+    # Pripojenie, ktoré si appka zoberie: nový disk z toho istého servera (a zdieľania), práve jeden
+    check(rc.gvfs_claim(["smb-share:server=nas,share=data"], "NAS", "data") == "smb-share:server=nas,share=data"
+          and rc.gvfs_claim(["smb-share:server=ine,share=data"], "nas", "data") is None
+          and rc.gvfs_claim(["smb-share:server=nas,share=foto"], "nas", "data") is None
+          and rc.gvfs_claim(["smb-share:server=nas,share=data", "smb-share:server=nas,share=foto"], "nas") is None
+          and rc.gvfs_claim(["mtp:host=nas"], "nas") is None and rc.gvfs_claim([], "nas") is None,
+          "sieť: zaberie sa len nový disk z toho istého servera, práve jeden")
+    check(rc.valid_mount_args(("smb", "nas", "ja", None, "data")) and not rc.valid_mount_args(("file", "nas", "ja", None, "data"))
+          and not rc.valid_mount_args(("smb", "-oProxy", "", None, "d")) and not rc.valid_mount_args(("smb", "nas", "ja:heslo", None, "d"))
+          and not rc.valid_mount_args(("smb", "nas", "", 99999, "d")) and not rc.valid_mount_args(("smb", "nas", "", None, "a\nb"))
+          and not rc.valid_mount_args(None), "sieť: argumenty pripojenia – len sieťová schéma a rozumný server")
 check(rc.windows_network_root("\\\\nas\\data\\zaloha") == "\\\\nas\\data"
       and rc.windows_network_root("//nas/data") == "\\\\nas\\data"
       and rc.windows_network_root("\\\\?\\UNC\\nas\\data\\x") == "\\\\nas\\data"
@@ -2574,20 +2623,28 @@ check(rc.path_under("\\\\NAS\\Data\\x", "\\\\nas\\data") and not rc.path_under("
       and rc.path_under("/a/b", "/a") and not rc.path_under("/ab", "/a"), "sieť: cesta pod koreňom")
 # Stráž: prenos so zapamätaným, už nepripojeným sieťovým diskom sa nespustí a nič nezapíše.
 net_gone = "\\\\nikto-rscc-nas\\nic" if WIN else "/mnt/nikto-rscc-nas"
+# Cieľ leží na zapamätanom disku (tak to býva naozaj) – zapamätaný koreň, pod ktorým nič neleží, sa zahodí.
+gone_dst = Path(net_gone) / "zaloha"
 guard_dst = base / "siet-ciel"
 guard_dst.mkdir(exist_ok=True)
 (net_local / "g.txt").write_text("x\n")
-guarded = rc.Job("copy", str(guard_dst), [str(net_local / "g.txt")], [], "stráž siete")
+guarded = rc.Job("copy", str(gone_dst), [str(net_local / "g.txt")], [], "stráž siete")
 guarded.network_roots = [net_gone]
 window.transfers.add(guarded, "now")
 wait(lambda: idle(window))
 check(guarded.state == "failed" and guarded.process is None and "nie je pripojený" in guarded.text
-      and not (guard_dst / "g.txt").exists(), f"sieť: stráž odmietne prenos na nepripojený disk ({guarded.state})")
+      and not (guard_dst / "g.txt").exists() and not gone_dst.exists(), f"sieť: stráž odmietne prenos na nepripojený disk ({guarded.state})")
 allowed = rc.Job("copy", str(guard_dst), [str(net_local / "g.txt")], [], "lokálny prenos")
 window.transfers.add(allowed, "now")
 wait(lambda: idle(window), 60)
 check(allowed.state == "succeeded" and allowed.network_roots == [] and (guard_dst / "g.txt").exists(),
       "sieť: lokálny prenos stráž pustí")
+html_job = rc.Job("copy", str(guard_dst), [str(net_local / "g.txt")], [], "<img src=x>sieť")
+html_job.network_roots = [net_gone]
+window.transfers.add(html_job, "now")
+wait(lambda: idle(window))
+check("<img" not in window.transfers.label.text(),
+      "sieť: názov prenosu v riadku stavu nie je HTML")
 plan_item = {"id": "plan-siet", "job": {"mode": "copy", "sources": [net_gone + "/a"], "destination": str(guard_dst),
                                         "networkRoots": [net_gone]}}
 rc.Scheduler.remember_network(plan_item)
@@ -2632,6 +2689,29 @@ mounts.prepare_for_sleep(True)
 check(unmounted == [str(net_local)] * 2 and mounts.items[0]["state"] == "unmounted" and mounts.delay_lock is None,
       "sieť: pri uspaní sa disk appky odpojí a zámok pred uspaním sa pustí")
 check(mounts.interfaces() == mounts.interfaces() and mounts.interfaces()[0][0] == "route", "sieť: stav siete je stály, kým sa nezmení")
+# gdbus monitor: riadok rozdelený medzi dve čítania sa spojí a až potom vyhodnotí
+class SplitOutput:
+    def __init__(self, chunks):
+        self.chunks = list(chunks)
+
+    def readAllStandardOutput(self):
+        return self.chunks.pop(0) if self.chunks else b""
+
+
+real_monitor, real_sleep = getattr(mounts, "sleep_monitor", None), mounts.prepare_for_sleep
+slept = []
+mounts.prepare_for_sleep = lambda going: slept.append(going)
+mounts.sleep_buffer = b""
+mounts.sleep_monitor = SplitOutput([b"/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareFor",
+                                    b"Sleep (true,)\n/org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (fa",
+                                    b"lse,)\nzvysok"])
+for _ in range(3):
+    mounts._sleep_lines()
+    if _ == 0:
+        check(slept == [], "sieť: neúplný riadok od gdbus sa nevyhodnotí")
+check(slept == [True, False] and mounts.sleep_buffer == "zvysok".encode(), f"sieť: riadok rozdelený medzi čítania sa spojí {slept}")
+mounts.prepare_for_sleep, mounts.sleep_monitor = real_sleep, real_monitor
+mounts.sleep_buffer = b""
 mounts.items = saved_items
 rc.NetworkMounts.unmount_command = real_unmount
 window.mount_share = real_mount_share

@@ -1169,6 +1169,8 @@ EN = {
 "Vymazať dokončené": "Clear Finished",
 "Cesta nesmie začínať pomlčkou: %@": "A path must not start with a hyphen: %@",
 "Súbory s novým riadkom v názve sa na serveri nepočítajú: %@": "Files with a line break in the name are not checked on the server: %@",
+"Na mieste sieťového disku %@ je teraz pripojený iný server – prenos sa nespustil.": "A different server is now mounted in place of the network disk %@ – the transfer did not start.",
+"Na mieste sieťového disku %@ je teraz pripojený iný server – prenos sa zastavil.": "A different server is now mounted in place of the network disk %@ – the transfer stopped.",
 "Sieťový disk %@ nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.": "The network disk %@ is not connected – the transfer did not start, so nothing is written to this computer.",
 "Sieťový disk %@ medzičasom zmizol – prenos sa zastavil, aby nič nezapísal na tento počítač.": "The network disk %@ has disappeared in the meantime – the transfer stopped so nothing is written to this computer.",
 "Sieťové disky odpojené (%@) – znova ich pripojíte v ponuke Disky.": "Network disks disconnected (%@) – reconnect them from the Disks menu.",

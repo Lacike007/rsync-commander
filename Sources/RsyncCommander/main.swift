@@ -511,13 +511,77 @@ if CommandLine.arguments.contains("--netvolume-selftest") {
     expect(book.reconnectList(mounted: []).map(\.title) == ["nas.local/Data/sub"] && book.owned(mounted: []).isEmpty,
            "odpojený disk je v ponuke Pripojiť znova")
     book.connecting(URL(string: "smb://jan@nas.local/Data/sub")!, mounted: [], at: t0)
-    expect(book.didMount(point: "/Volumes/Data", remount: nil, network: true, signature: "b", at: t0.addingTimeInterval(30))
+    expect(book.didMount(point: "/Volumes/Data", remount: nil, network: true, signature: "b", source: "//jan@NAS.local/Data",
+                         current: ["/Volumes/Data"], at: t0.addingTimeInterval(30))
            && book.records.count == 1, "pripojený znova (bez adresy od systému: nový disk po kliknutí)")
     book.connecting(URL(string: "afp://mac.local/Foto")!, mounted: ["/Volumes/Data"], at: t0)
-    expect(!book.didMount(point: "/Volumes/Data", remount: nil, network: true, signature: "b", at: t0.addingTimeInterval(30)),
+    expect(!book.didMount(point: "/Volumes/Data", remount: nil, network: true, signature: "b", source: "//mac.local/Foto",
+                          current: ["/Volumes/Data"], at: t0.addingTimeInterval(30)),
            "disk pripojený už predtým nepatrí novému pripojeniu")
-    expect(!book.didMount(point: "/Volumes/Foto", remount: nil, network: true, signature: "b", at: t0.addingTimeInterval(400)),
+    expect(!book.didMount(point: "/Volumes/Foto", remount: nil, network: true, signature: "b", source: "//mac.local/Foto",
+                          current: ["/Volumes/Data", "/Volumes/Foto"], at: t0.addingTimeInterval(400)),
            "neskoré pripojenie bez adresy nepatrí appke")
+    expect(!book.didMount(point: "/Volumes/Foto", remount: nil, network: true, signature: "b", source: "//mac.local/Foto",
+                          current: ["/Volumes/Data", "/Volumes/Foto"], at: t0.addingTimeInterval(90)),
+           "pripojenie bez adresy po minúte nepatrí appke")
+    expect(!book.didMount(point: "/Volumes/Cudzi", remount: nil, network: true, signature: "b", source: "//ine.local/Cudzi",
+                          current: ["/Volumes/Data", "/Volumes/Cudzi"], at: t0.addingTimeInterval(20)),
+           "pripojenie bez adresy z iného servera nepatrí appke")
+    expect(!book.didMount(point: "/Volumes/Foto", remount: nil, network: true, signature: "b", source: "//mac.local/Foto",
+                          current: ["/Volumes/Data", "/Volumes/Foto", "/Volumes/Dalsi"], at: t0.addingTimeInterval(20)),
+           "dva nové disky naraz: bez adresy sa nezabere ani jeden")
+    var open = NetworkMountBook()
+    open.connecting(URL(string: "smb://nas.local")!, mounted: [], at: t0)
+    expect(!open.didMount(point: "/Volumes/Iny", remount: URL(string: "smb://nas.local/Iny"), network: true, signature: nil,
+                          at: t0.addingTimeInterval(300)), "pripojenie bez zdieľania po zrušení nezaberie iný disk")
+    expect(open.didMount(point: "/Volumes/Iny", remount: URL(string: "smb://nas.local/Iny"), network: true, signature: nil,
+                         at: t0.addingTimeInterval(30)), "pripojenie bez zdieľania krátko po kliknutí platí")
+    // Opätovné pripojenie: len sieťová schéma a bez hesla
+    expect(NetworkMountBook.safeURL("file:///etc/passwd") == nil && NetworkMountBook.safeURL("javascript:alert(1)") == nil
+           && NetworkMountBook.safeURL("smb://jan:tajne@nas/Data") == nil && NetworkMountBook.safeURL("smb:///Data") == nil,
+           "opätovné pripojenie odmietne file://, cudziu schému a heslo")
+    expect(NetworkMountBook.safeURL("smb://jan@nas/Data")?.absoluteString == "smb://jan@nas/Data", "bežná adresa prejde")
+    var tampered = NetworkMountBook()
+    tampered.records = [.init(url: "file:///Applications", point: nil, network: nil), .init(url: "smb://jan:x@nas/D", point: nil, network: nil),
+                        .init(url: "smb://nas/D", point: nil, network: nil)]
+    tampered.sanitize()
+    expect(tampered.records.map(\.url) == ["smb://nas/D"], "záznamy z UserDefaults sa po načítaní overia")
+    // Server na mieste disku, viac pripojení na tom istom mieste, zlúčené korene
+    expect(NetworkVolumes.identity("//jan@NAS.local/Backup") == NetworkVolumes.identity("//NAS.local/backup") ||
+           !NetworkVolumes.caseInsensitive, "server bez používateľa a veľkosti písmen")
+    expect(NetworkVolumes.identity("//nas/Data") != NetworkVolumes.identity("//ine/Data")
+           && NetworkVolumes.identity("//nas/Data") != NetworkVolumes.identity("//nas/Foto")
+           && NetworkVolumes.identity("nas:/export") == NetworkVolumes.identity("NAS:/export/")
+           && NetworkVolumes.identity("gvfsd-fuse") == "", "identita servera a zdieľania")
+    expect(NetworkVolumes.unescapeMount("/mnt/a\\040b\\012c\\134d") == "/mnt/a b\nc\\d", "tabuľka diskov: \\040 \\012 \\134")
+    let nas = NetworkVolumes.Mount(point: base, type: "smbfs", network: true, source: "//jan@nas/Data")
+    var served = JobOptions(sources: [base + "/zdroj"], destination: "/tmp/x")
+    NetworkVolumes.remember(in: &served, mounts: [nas])
+    expect(served.networkRoots == [base] && served.networkSources?[base] == NetworkVolumes.identity("//nas/Data"),
+           "pri vzniku prenosu sa zapamätá aj server")
+    expect(NetworkVolumes.rootProblem(served, mounts: [nas]) == nil, "ten istý server prenos pustí")
+    expect(NetworkVolumes.rootProblem(served, mounts: [NetworkVolumes.Mount(point: base, type: "smbfs", network: true, source: "//ine/Data")])
+           == .otherServer(base), "iný server na tom istom mieste: prenos sa nespustí")
+    expect(NetworkVolumes.rootProblem(served, mounts: [NetworkVolumes.Mount(point: base, type: "smbfs", network: true, source: "//nas/Ine")])
+           == .otherServer(base), "iné zdieľanie na tom istom mieste: prenos sa nespustí")
+    expect(NetworkVolumes.rootProblem(job, mounts: [nas]) == nil, "koreň bez zapamätaného servera sa overuje ako predtým")
+    let local2 = NetworkVolumes.Mount(point: base, type: "apfs", network: false)
+    expect(NetworkVolumes.rootProblem(served, mounts: [nas, local2]) == .missing(base), "viditeľný je posledný záznam: lokálny disk navrchu")
+    expect(NetworkVolumes.rootProblem(served, mounts: [local2, nas]) == nil, "viditeľný je posledný záznam: sieťový disk navrchu")
+    expect(NetworkVolumes.mount(containing: base + "/zdroj", in: [local2, nas]) == nas
+           && NetworkVolumes.mount(containing: base + "/zdroj", in: [nas, local2]) == local2, "viac pripojení na tom istom mieste: posledné")
+    // Zapamätaný koreň ostane aj pri odkaze na zmiznutý disk
+    #if !os(Windows)
+    try? fm.createSymbolicLink(atPath: base + "/odkaz", withDestinationPath: base + "/zmiznuty/disk")
+    var dangling = JobOptions(sources: [base + "/odkaz/dir"], destination: "/tmp/x")
+    dangling.networkRoots = [base + "/zmiznuty"]
+    expect(NetworkVolumes.roots(for: dangling, mounts: real) == [base + "/zmiznuty"], "zapamätaný koreň ostane pri odkaze na zmiznutý disk")
+    #endif
+    if NetworkVolumes.caseInsensitive {
+        var cased = JobOptions(sources: ["/Volumes/NAS/a"], destination: "/tmp/x")
+        cased.networkRoots = ["/Volumes/nas"]
+        expect(NetworkVolumes.roots(for: cased, mounts: real) == ["/Volumes/nas"], "veľkosť písmen v koreni sa na Macu nerozlišuje")
+    }
     book.adopt(remountURLs: ["/Volumes/Data": URL(string: "smb://iny-server/Data")!])
     expect(book.reconnectList(mounted: ["/Volumes/Data"]).count == 1 && book.owned(mounted: ["/Volumes/Data"]).isEmpty,
            "pri štarte: rovnaký názov z iného servera appke nepatrí")

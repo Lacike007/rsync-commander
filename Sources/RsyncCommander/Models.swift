@@ -138,6 +138,8 @@ struct JobOptions: Codable, Equatable {
     /// Korene sieťových diskov (/Volumes/zdielane), na ktorých prenos pri vytvorení ležal. Pred spustením musia byť
     /// stále pripojené ako sieťové disky – inak by rsync zapisoval na tento počítač.
     var networkRoots: [String]?
+    /// Server a zdieľanie každého koreňa („server|zdielanie“), aby na jeho mieste nebol pripojený iný server.
+    var networkSources: [String: String]?
 
     /// Priečinok verzií: len bezpečná relatívna cesta (písmená, číslice, . _ -, bez „..“) – hodnota môže prísť
     /// z uložených nastavení alebo z iného programu a ide rovno do príkazu rsyncu.
@@ -228,6 +230,7 @@ enum Preferences {
         opts.updateOnly = nil
         opts.skipListPath = nil
         opts.networkRoots = nil
+        opts.networkSources = nil
         return opts
     }
 

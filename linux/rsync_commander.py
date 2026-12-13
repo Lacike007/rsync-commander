@@ -210,6 +210,9 @@ SLOVAK = LANG_CODE == "sk"
 
 EN = {
     "Sieťový disk %s nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.": "The network disk %s is not connected – the transfer did not start, so nothing is written to this computer.",
+    "Na mieste sieťového disku %s je teraz pripojený iný server – prenos sa nespustil.": "A different server is now connected in place of the network disk %s – the transfer did not start.",
+    "Sieťový disk %s medzičasom zmizol – prenos sa zastavil, aby nič nezapísal na tento počítač.": "The network disk %s has disappeared in the meantime – the transfer stopped so nothing is written to this computer.",
+    "Na mieste sieťového disku %s je teraz pripojený iný server – prenos sa zastavil.": "A different server is now connected in place of the network disk %s – the transfer stopped.",
     "Počítač zaspáva – odpojené sieťové disky: %s": "The computer is going to sleep – network disks disconnected: %s",
     "Sieť sa zmenila – odpojené sieťové disky: %s": "The network changed – network disks disconnected: %s",
     "%s sa odpojí, keď skončí prenos, ktorý ho používa.": "%s will be disconnected when the transfer using it ends.",
@@ -224,6 +227,7 @@ EN = {
     "Nepýtať sa": "Don't Ask",
     "Systém nedovolil zabrániť uspaniu – počítač môže zaspať skôr, než sa naplánovaný prenos spustí.": "The system did not allow preventing sleep – the computer may go to sleep before the scheduled transfer starts.",
     "Cesta nesmie začínať pomlčkou: %s": "A path must not start with a hyphen: %s",
+    "Neplatná adresa servera.": "Invalid server address.",
     "Súbory s novým riadkom v názve sa na serveri nepočítajú: %d": "Files with a line break in the name are not checked on the server: %d",
     "Názov": "Name", "Veľkosť": "Size", "Zmenené": "Modified",
     "Porovnať…": "Compare…", "Vybrať priečinok…": "Choose a folder…", "Vybrať…": "Choose…",
@@ -6292,7 +6296,7 @@ class FavoritesDialog(QDialog):
 # Súborové systémy zo siete v /proc/self/mountinfo (SMB, NFS, SSHFS, gvfs, AFP, WebDAV…).
 NETWORK_FSTYPES = {"cifs", "smb3", "smbfs", "nfs", "nfs4", "afpfs", "davfs", "ncpfs", "ceph", "glusterfs",
                    "fuse.sshfs", "fuse.gvfsd-fuse", "fuse.afpfs", "fuse.davfs", "fuse.davfs2", "fuse.smbnetfs",
-                   "fuse.curlftpfs", "fuse.rclone", "fuse.s3fs", "fuse.glusterfs"}
+                   "fuse.curlftpfs", "fuse.rclone", "fuse.s3fs", "fuse.glusterfs", "9p"}
 # Priečinky v gvfs, ktoré sú zo siete (nie telefón cez MTP ani fotoaparát).
 GVFS_NETWORK_PREFIXES = ("smb-share:", "smb-server:", "afp-volume:", "afp-server:", "nfs:", "sftp:", "ftp:", "ftps:",
                          "dav:", "davs:", "dav+sd:", "davs+sd:", "google-drive:", "onedrive:")
@@ -6300,24 +6304,93 @@ GVFS_NETWORK_PREFIXES = ("smb-share:", "smb-server:", "afp-volume:", "afp-server
 OFFER_EJECT_KEY = "offerEjectNetworkDisk"
 
 
-def parse_mountinfo(text: str) -> list[tuple[str, str]]:
-    """(prípojný bod, typ súborového systému) z textu /proc/self/mountinfo; medzery a pod. v ceste sú ako \\040."""
+def unescape_mount(text: str) -> str:
+    """Osmičkové zápisy \\NNN z tabuľky diskov (\\040 medzera, \\012 nový riadok, \\134 spätná lomka)."""
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), text)
+
+
+def parse_mountinfo(text: str) -> list[tuple[str, str, str]]:
+    """(prípojný bod, typ súborového systému, odkiaľ je pripojený) z textu /proc/self/mountinfo, v poradí tabuľky
+    (pri viacerých záznamoch na tom istom mieste je viditeľný posledný)."""
     mounts = []
     for line in text.splitlines():
         left, separator, right = line.partition(" - ")
         fields, tail = left.split(), right.split()
         if not separator or len(fields) < 5 or not tail:
             continue
-        point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[4])
-        mounts.append((point, tail[0]))
+        mounts.append((unescape_mount(fields[4]), tail[0], unescape_mount(tail[1]) if len(tail) > 1 else ""))
     return mounts
 
 
-def system_mounts() -> list[tuple[str, str]]:
+def system_mounts() -> list[tuple[str, str, str]]:
     try:
         return parse_mountinfo(Path("/proc/self/mountinfo").read_text(encoding="utf-8", errors="surrogateescape"))
     except OSError:
         return []
+
+
+def mount_source(mount: tuple) -> str:
+    return mount[2] if len(mount) > 2 else ""
+
+
+# Súborový systém nerozlišuje veľkosť písmen: Windows (aj macOS) áno, Linux nie.
+NET_CASE_INSENSITIVE = sys.platform in ("win32", "darwin")
+
+
+def same_point(a: str, b: str) -> bool:
+    """Rovnaký prípojný bod (vo Windowse bez ohľadu na veľkosť písmen a smer lomiek)."""
+    if NET_CASE_INSENSITIVE:
+        return a.replace("/", "\\").lower().rstrip("\\") == b.replace("/", "\\").lower().rstrip("\\")
+    return a == b
+
+
+def network_identity(source: str) -> str:
+    """„server|zdieľanie“ z toho, odkiaľ je disk pripojený (//používateľ@server/zdieľanie, server:/export,
+    používateľ@server:/cesta, \\\\server\\zdieľanie, smb://…): server malými písmenami a bez používateľa, zdieľanie
+    vo Windowse malými. Prázdna, keď tvar nepoznáme (vtedy sa server neporovnáva)."""
+    text = (source or "").strip()
+    if text.startswith("\\\\"):
+        text = text.replace("\\", "/")
+    host = share = ""
+    if text.startswith("//"):
+        host, _, share = text[2:].partition("/")
+    elif "://" in text:
+        host, _, share = text.split("://", 1)[1].partition("/")
+    elif text and not text.startswith("/") and ":" in text and "/" not in text.split(":", 1)[0]:
+        host, _, share = text.partition(":")
+    else:
+        return ""
+    host = host.rsplit("@", 1)[-1]
+    if not host.startswith("[") and re.fullmatch(r".*:\d+", host):
+        host = host.rsplit(":", 1)[0]
+    share = urllib.parse.unquote(share).strip("/")
+    if not host:
+        return ""
+    return host.lower() + "|" + (share.lower() if NET_CASE_INSENSITIVE else share)
+
+
+def gvfs_identity(name: str) -> str:
+    """Server a zdieľanie z názvu priečinka v gvfs (smb-share:server=nas,share=data; sftp:host=nas,user=ja)."""
+    values = dict(part.split("=", 1) for part in name.partition(":")[2].split(",") if "=" in part)
+    host = urllib.parse.unquote(values.get("server") or values.get("host") or "").lower()
+    share = urllib.parse.unquote(values.get("share") or "").strip("/")
+    return f"{host}|{share.lower() if NET_CASE_INSENSITIVE else share}" if host else ""
+
+
+def windows_identity(root: str) -> str:
+    """Windows: \\\\server\\zdieľanie, alebo pri sieťovom písmene vzdialený názov (WNetGetConnectionW)."""
+    remote = root
+    if not root.startswith("\\\\") and len(root) == 2 and root[1] == ":":
+        try:
+            import ctypes
+            size = ctypes.c_ulong(1024)
+            buffer = ctypes.create_unicode_buffer(1024)
+            if ctypes.WinDLL("mpr").WNetGetConnectionW(root, buffer, ctypes.byref(size)) != 0:
+                return ""
+            remote = buffer.value
+        except (OSError, AttributeError, ValueError):
+            return ""
+    return network_identity(remote)
 
 
 def path_under(path: str, root: str) -> bool:
@@ -6356,20 +6429,17 @@ def windows_network_root(path: str, drive_type=None) -> str | None:
     return None
 
 
-def network_root(path: str, mounts: list | None = None) -> str | None:
-    """Koreň sieťového disku, na ktorom leží lokálna cesta, inak None. Linux: prípojný bod z mountinfo (cifs, nfs,
-    sshfs…), pri gvfs priečinok zdieľania; Windows: \\\\server\\zdieľanie alebo sieťové písmeno."""
-    if not isinstance(path, str) or not path or is_remote(path):
-        return None
-    if ON_WINDOWS:
-        return windows_network_root(path)
-    path = os.path.normpath(os.path.abspath(os.path.expanduser(path)))
+def _network_root_of(path: str, mounts: list) -> str | None:
+    """Koreň podľa reťazca cesty (bez rozbaľovania odkazov)."""
     gvfs = str(MainWindow.gvfs_folder())
     if path_under(path, gvfs) and path != gvfs:
         name = Path(os.path.relpath(path, gvfs)).parts[0]
         return os.path.join(gvfs, name) if name.startswith(GVFS_NETWORK_PREFIXES) else None
-    mounts = system_mounts() if mounts is None else mounts
-    best = max((m for m in mounts if path_under(path, m[0])), key=lambda m: len(m[0]), default=None)
+    # Najdlhší prípojný bod; pri rovnakom (pripojené cez seba) je viditeľný posledný záznam tabuľky.
+    best = None
+    for mount in mounts:
+        if path_under(path, mount[0]) and (best is None or len(mount[0]) >= len(best[0])):
+            best = mount
     if best is None or best[1] not in NETWORK_FSTYPES:
         return None
     if best[1] == "fuse.gvfsd-fuse":
@@ -6377,6 +6447,32 @@ def network_root(path: str, mounts: list | None = None) -> str | None:
         rest = os.path.relpath(path, best[0])
         return os.path.join(best[0], Path(rest).parts[0]) if rest != "." else None
     return best[0]
+
+
+def resolved_path(path: str) -> str:
+    """Cesta bez odkazov; časť, ktorá neexistuje (cieľ prenosu, odkaz na zmiznutý disk), sa pripojí (ako Swift resolved)."""
+    try:
+        return os.path.realpath(path)
+    except (OSError, ValueError):
+        return path
+
+
+def network_root(path: str, mounts: list | None = None) -> str | None:
+    """Koreň sieťového disku, na ktorom leží lokálna cesta, inak None. Linux: prípojný bod z mountinfo (cifs, nfs,
+    sshfs…), pri gvfs priečinok zdieľania; Windows: \\\\server\\zdieľanie alebo sieťové písmeno. Odkazy sa rozbaľujú
+    (s prístupom na disk) až vtedy, keď cesta podľa reťazca leží na lokálnom disku."""
+    if not isinstance(path, str) or not path or is_remote(path):
+        return None
+    if ON_WINDOWS:
+        return windows_network_root(path)
+    path = os.path.normpath(os.path.abspath(os.path.expanduser(path)))
+    mounts = system_mounts() if mounts is None else mounts
+    root = _network_root_of(path, mounts)
+    if root is None:
+        real = resolved_path(path)
+        if real != path:
+            root = _network_root_of(real, mounts)
+    return root
 
 
 def network_roots_for(paths: list, mounts: list | None = None) -> list[str]:
@@ -6389,6 +6485,28 @@ def network_roots_for(paths: list, mounts: list | None = None) -> list[str]:
     return roots
 
 
+def lies_under(path: str, root: str) -> bool:
+    """Leží lokálna cesta pod koreňom (aj cez odkaz na zmiznutý disk, vo Windowse bez ohľadu na veľkosť písmen)?"""
+    if not isinstance(path, str) or not path or is_remote(path):
+        return False
+    if ON_WINDOWS:
+        return path_under(path, root)
+    plain = os.path.normpath(os.path.abspath(os.path.expanduser(path)))
+    return any(path_under(candidate, other) for candidate in (plain, resolved_path(plain))
+               for other in (root, resolved_path(root)))
+
+
+def visible_mount(root: str, mounts: list) -> tuple | None:
+    """Záznam tabuľky, ktorý je na mieste koreňa viditeľný (posledný), a pri gvfs záznam priečinka gvfs."""
+    found = None
+    for mount in mounts:
+        if mount[0] == root:
+            found = mount
+        elif mount[1] == "fuse.gvfsd-fuse" and os.path.dirname(root) == mount[0] and found is None:
+            found = mount
+    return found
+
+
 def network_root_mounted(root: str, mounts: list | None = None) -> bool:
     """Je koreň stále pripojený sieťový disk? Linux podľa mountinfo (pri gvfs aj priečinok zdieľania), Windows:
     zdieľanie je dostupné, písmeno je stále sieťové."""
@@ -6397,24 +6515,68 @@ def network_root_mounted(root: str, mounts: list | None = None) -> bool:
             return os.path.isdir(root)
         return _drive_type(root) == 4 and os.path.isdir(root + "\\")
     mounts = system_mounts() if mounts is None else mounts
-    for point, fstype in mounts:
-        if fstype not in NETWORK_FSTYPES:
-            continue
-        if point == root:
-            return True
-        # gvfs: pripojený je celý priečinok gvfs, zdieľanie je v ňom, kým je pripojené.
-        if fstype == "fuse.gvfsd-fuse" and os.path.dirname(root) == point:
-            return os.path.isdir(root)
-    return False
+    mount = visible_mount(root, mounts)
+    if mount is None or mount[1] not in NETWORK_FSTYPES:
+        return False
+    # gvfs: pripojený je celý priečinok gvfs, zdieľanie je v ňom, kým je pripojené.
+    return os.path.isdir(root) if mount[1] == "fuse.gvfsd-fuse" and mount[0] != root else True
 
 
-def network_guard(roots: list, mounts: list | None = None) -> str | None:
-    """Text chyby, keď niektorý zapamätaný sieťový disk prenosu už nie je pripojený (nepripojený /mnt/nas je obyčajný
-    prázdny priečinok na tomto počítači – prenos by zapisoval naň); inak None."""
+def current_identity(root: str, mounts: list | None = None) -> str:
+    """Server a zdieľanie, ktoré sú teraz pripojené na mieste koreňa (prázdne = nepripojené alebo neznáme)."""
+    if ON_WINDOWS:
+        return windows_identity(root) if network_root_mounted(root) else ""
+    mounts = system_mounts() if mounts is None else mounts
+    mount = visible_mount(root, mounts)
+    if mount is None or mount[1] not in NETWORK_FSTYPES:
+        return ""
+    if mount[1] == "fuse.gvfsd-fuse":
+        return gvfs_identity(os.path.basename(root))
+    return network_identity(mount_source(mount))
+
+
+def merge_network_roots(paths: list, stored_roots: list | None = None, stored_sources: dict | None = None,
+                        mounts: list | None = None, adopt: bool = False) -> tuple[list, dict]:
+    """Korene a servery sieťových diskov prenosu: nájdené teraz zlúčené so zapamätanými, ktoré ostávajú, kým pod nimi
+    niektorá cesta leží (aj keď disk práve nie je pripojený, cez odkaz na zmiznutý disk, alebo s inou veľkosťou písmen).
+    Už zapamätaný server sa neprepíše (okrem `adopt`: používateľ prenos uložil sám)."""
+    mounts = (system_mounts() if not ON_WINDOWS else []) if mounts is None else mounts
+    roots = network_roots_for(paths, mounts)
+    for root in stored_roots or []:
+        if isinstance(root, str) and root and not any(same_point(root, r) for r in roots) \
+                and any(lies_under(p, root) for p in paths):
+            roots.append(root)
+    old = {k: v for k, v in (stored_sources or {}).items() if isinstance(k, str) and isinstance(v, str)}
+    sources = {}
+    for root in roots:
+        now = current_identity(root, mounts)
+        before = next((v for k, v in old.items() if same_point(k, root)), "")
+        value = now if (adopt and now) else (before or now)
+        if value:
+            sources[root] = value
+    return roots, sources
+
+
+def network_problem(roots: list, mounts: list | None = None, sources: dict | None = None, running: bool = False) -> str | None:
+    """Text chyby, keď niektorý zapamätaný sieťový disk prenosu už nie je pripojený, alebo je na jeho mieste iný server
+    (running: prenos už beží a zastavuje sa); inak None."""
     for root in roots or []:
-        if isinstance(root, str) and root and not network_root_mounted(root, mounts):
-            return T("Sieťový disk %s nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.") % root
+        if not (isinstance(root, str) and root):
+            continue
+        if not network_root_mounted(root, mounts):
+            return (T("Sieťový disk %s medzičasom zmizol – prenos sa zastavil, aby nič nezapísal na tento počítač.") if running
+                    else T("Sieťový disk %s nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.")) % root
+        wanted = next((v for k, v in (sources or {}).items() if isinstance(k, str) and same_point(k, root)), "")
+        if wanted and current_identity(root, mounts) != wanted:
+            return (T("Na mieste sieťového disku %s je teraz pripojený iný server – prenos sa zastavil.") if running
+                    else T("Na mieste sieťového disku %s je teraz pripojený iný server – prenos sa nespustil.")) % root
     return None
+
+
+def network_guard(roots: list, mounts: list | None = None, sources: dict | None = None) -> str | None:
+    """Text chyby pred štartom (nepripojený /mnt/nas je obyčajný prázdny priečinok na tomto počítači – prenos by
+    zapisoval naň); inak None."""
+    return network_problem(roots, mounts, sources)
 
 
 def network_title(root: str) -> str:
@@ -6424,6 +6586,42 @@ def network_title(root: str) -> str:
     if server and share:
         return f"{urllib.parse.unquote(server.group(1))}/{urllib.parse.unquote(share.group(1))}"
     return root
+
+
+def gvfs_claim(new: list, host: str, share: str = "") -> str | None:
+    """Z nových priečinkov v gvfs ten, ktorý pripojila appka: server (server=/host= v názve) je ten, ku ktorému sa
+    používateľ pripájal, a zdieľanie, ak je zadané; musí to byť práve jeden, inak sa nič nezaberie."""
+    wanted_host = host.lower()
+    found = []
+    new = [name for name in new if name.startswith(GVFS_NETWORK_PREFIXES)]
+    for name in new:
+        values = dict(part.split("=", 1) for part in name.partition(":")[2].split(",") if "=" in part)
+        server = urllib.parse.unquote(values.get("server") or values.get("host") or "").lower()
+        if server != wanted_host:
+            continue
+        if share and "share" in values and urllib.parse.unquote(values["share"]).lower() != share.lower():
+            continue
+        found.append(name)
+    return found[0] if len(new) == 1 and len(found) == 1 else None
+
+
+MOUNT_SCHEMES = ("smb", "afp", "nfs", "cifs", "ssh", "sftp", "dav", "davs", "webdav", "webdavs")
+
+
+def valid_mount_args(args) -> bool:
+    """Argumenty pripojenia (schéma, server, používateľ, port, priečinok): len sieťová schéma, rozumný názov servera
+    (nie voľba príkazu ani adresa s heslom), bez riadiacich znakov."""
+    if not isinstance(args, (tuple, list)) or len(args) != 5:
+        return False
+    scheme, host, user, port, folder = args
+    if not (isinstance(scheme, str) and scheme in MOUNT_SCHEMES and isinstance(host, str)
+            and re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._\-]*|\[[0-9A-Fa-f:.]+\]", host)):
+        return False
+    if not isinstance(user, str) or re.search(r"[\s@:/\\\x00-\x1f]", user) or user.startswith("-"):
+        return False
+    if port is not None and not (isinstance(port, int) and not isinstance(port, bool) and 0 < port < 65536):
+        return False
+    return isinstance(folder, str) and not re.search(r"[\x00-\x1f\x7f]", folder) and "://" not in folder
 
 
 class NetworkMounts(QObject):
@@ -6463,8 +6661,9 @@ class NetworkMounts(QObject):
         return found
 
     def reconnect(self, item: dict, window: "MainWindow") -> None:
-        """Ručne, jedným klikom: to isté pripojenie ako prvýkrát."""
-        window.mount_share(*item["args"])
+        """Ručne, jedným klikom: to isté pripojenie ako prvýkrát (argumenty sa znova overia)."""
+        if valid_mount_args(item.get("args")):
+            window.mount_share(*item["args"])
 
     # Kto disk používa
 
@@ -6536,9 +6735,9 @@ class NetworkMounts(QObject):
         notes = []
         if done:
             notes.append((T("Počítač zaspáva – odpojené sieťové disky: %s") if reason == "sleep"
-                          else T("Sieť sa zmenila – odpojené sieťové disky: %s")) % ", ".join(done))
+                          else T("Sieť sa zmenila – odpojené sieťové disky: %s")) % plain(", ".join(done)))
         if later:
-            notes.append(T("%s sa odpojí, keď skončí prenos, ktorý ho používa.") % ", ".join(later))
+            notes.append(T("%s sa odpojí, keď skončí prenos, ktorý ho používa.") % plain(", ".join(later)))
         if notes:
             for window in self.windows():
                 window.status(" ".join(notes))
@@ -6548,7 +6747,7 @@ class NetworkMounts(QObject):
         for item in self.mounted():
             if item["pending"] and not self.used_by_transfer(item["root"]) and not self.unmount(item["root"]):
                 for window in self.windows():
-                    window.status(T("Sieťový disk %s je odpojený.") % item["title"])
+                    window.status(T("Sieťový disk %s je odpojený.") % plain(item["title"]))
 
     # Uspanie
 
@@ -6569,14 +6768,26 @@ class NetworkMounts(QObject):
         if not shutil.which("gdbus"):
             return
         self.sleep_monitor = QProcess(self)
+        self.sleep_buffer = b""
         self.sleep_monitor.readyReadStandardOutput.connect(self._sleep_lines)
         self.sleep_monitor.start("gdbus", ["monitor", "--system", "--dest", "org.freedesktop.login1",
                                            "--object-path", "/org/freedesktop/login1"])
-        atexit.register(self.sleep_monitor.kill)
+        atexit.register(self._kill_monitor)
+
+    def _kill_monitor(self) -> None:
+        """Pri ukončení: objekt Qt už nemusí existovať."""
+        try:
+            self.sleep_monitor.kill()
+        except (RuntimeError, AttributeError):
+            pass
 
     def _sleep_lines(self) -> None:
-        text = bytes(self.sleep_monitor.readAllStandardOutput()).decode("utf-8", "replace")
-        for line in text.splitlines():
+        # Riadok sa môže rozdeliť medzi dve čítania: spracujú sa len celé riadky, zvyšok počká.
+        self.sleep_buffer += bytes(self.sleep_monitor.readAllStandardOutput())
+        *lines, self.sleep_buffer = self.sleep_buffer.split(b"\n")
+        self.sleep_buffer = self.sleep_buffer[-4096:]
+        for raw in lines:
+            line = raw.decode("utf-8", "replace")
             # /org/freedesktop/login1: org.freedesktop.login1.Manager.PrepareForSleep (true,)
             if "login1.Manager.PrepareForSleep (" in line:
                 self.prepare_for_sleep("(true" in line)
@@ -6596,22 +6807,33 @@ class NetworkMounts(QObject):
         try:
             self.delay_lock = subprocess.Popen(
                 ["systemd-inhibit", "--what=sleep", "--who=Rsync Commander", "--mode=delay",
-                 "--why=" + T("Odpojenie sieťových diskov pred uspaním"), "sleep", "infinity"],
-                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                 "--why=" + T("Odpojenie sieťových diskov pred uspaním"), "cat"],
+                # Zámok drží, kým je otvorený vstup: keď appka zomrie, rúra sa zatvorí a „cat“ (aj zámok) skončí.
+                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             if not getattr(self, "exit_hook", False):
                 self.exit_hook = True
-                atexit.register(self._release_delay)
+                atexit.register(self._exit_release)
         except OSError:
             self.delay_lock = None
 
+    def _exit_release(self) -> None:
+        try:
+            self._release_delay()
+        except RuntimeError:
+            pass   # objekt Qt je už zničený
+
     def _release_delay(self) -> None:
-        if self.delay_lock is not None:
-            self.delay_lock.terminate()
+        lock, self.delay_lock = self.delay_lock, None
+        if lock is not None:
             try:
-                self.delay_lock.wait(timeout=3)
+                if lock.stdin:
+                    lock.stdin.close()
+                lock.terminate()
+                lock.wait(timeout=3)
             except subprocess.TimeoutExpired:
-                self.delay_lock.kill()
-            self.delay_lock = None
+                lock.kill()
+            except (OSError, RuntimeError):
+                pass
 
     # Zmena siete
 
@@ -6725,6 +6947,10 @@ class Job:
     error_lines: list | None = None
     # Korene sieťových diskov pod zdrojom alebo cieľom (pri vzniku prenosu); pred štartom sa overí, že sú pripojené.
     network_roots: list = field(default_factory=list)
+    # Server a zdieľanie každého koreňa (korene bez zapamätaného servera sa overujú ako predtým).
+    network_sources: dict = field(default_factory=dict)
+    # Text, prečo sa prenos zastavil medzi fázami (sieťový disk zmizol alebo je na ňom iný server).
+    guard_problem: str = ""
 
     @property
     def verifying(self) -> bool:
@@ -6896,7 +7122,8 @@ class Transfers(QWidget):
         else:
             how = "now"
         # Zapamätá sa, ktoré sieťové disky prenos používa – v čase štartu musia byť stále pripojené.
-        job.network_roots += [r for r in network_roots_for([job.destination, *job.sources]) if r not in job.network_roots]
+        job.network_roots, job.network_sources = merge_network_roots(
+            [job.destination, *job.sources], job.network_roots, job.network_sources)
         Recents.record(job.destination)
         job.state, job.text = "queued", T("čaká vo fronte")
         self.jobs.append(job)
@@ -6986,7 +7213,7 @@ class Transfers(QWidget):
             job.state, job.text = "failed", T("Cesta nesmie začínať pomlčkou: %s") % bad
             self.changed.emit()
             return
-        problem = network_guard(job.network_roots)
+        problem = network_guard(job.network_roots, sources=job.network_sources)
         if problem:
             self.refuse(job, problem)
             return
@@ -7101,7 +7328,13 @@ class Transfers(QWidget):
                     self.write_output(chunk)
                 continue
             job.text = event.get("text", "")
-            job.phase = event.get("phase", job.phase)
+            before_phase, job.phase = job.phase, event.get("phase", job.phase)
+            # Medzi fázami (overenie, mazanie zdroja) mohol sieťový disk zmiznúť alebo sa pripojil iný server.
+            if job.phase != before_phase and job.network_roots and not job.cancelling and not job.guard_problem:
+                problem = network_problem(job.network_roots, sources=job.network_sources, running=True)
+                if problem:
+                    job.guard_problem = problem
+                    self.cancel(job)
             if "percent" in event:
                 job.percent = int(event["percent"])
             if event.get("state") in ("running", "paused"):
@@ -7118,7 +7351,7 @@ class Transfers(QWidget):
         """Prenos sa nespustí (jadro sa ani nezavolá): skončí ako zlyhaný, s oznámením ako po bežnom zlyhaní."""
         job.state, job.text = "failed", text
         self.note(f"{job.title}: {text}")
-        self.label.setText(f"{job.title}  ·  {text}")
+        self.label.setText(plain(f"{job.title}  ·  {text}"))
         self.update_buttons()
         self.start_next()
         self.changed.emit()
@@ -7131,6 +7364,8 @@ class Transfers(QWidget):
         self._read(job)
         result = job.result or ({"ok": False, "state": "cancelled", "text": T("zrušené")} if job.cancelling
                                 else {"ok": code == 0, "text": f"exit {code}"})
+        if job.guard_problem:
+            result = {"ok": False, "state": "failed", "text": job.guard_problem, "error": job.guard_problem}
         job.process.deleteLater()
         job.process, job.result = None, None
         if job in self.active:
@@ -7148,7 +7383,7 @@ class Transfers(QWidget):
         else:
             self._update_picker()
             self.progress.hide()
-            self.label.setText(f"{job.title}  ·  {result.get('text', '')}")
+            self.label.setText(plain(f"{job.title}  ·  {result.get('text', '')}"))
         self.update_buttons()
         # Ďalší prenos z fronty sa spustí skôr, než sa ukáže okno s výsledkom: inak by fronta stála,
         # kým okno niekto nezavrie.
@@ -8179,13 +8414,20 @@ class Scheduler(QObject):
         cesty stále sú, aj keď disk práve nie je pripojený."""
         job = item["job"]
         paths = [p for p in [job.get("destination", ""), *job.get("sources", [])] if isinstance(p, str)]
-        old = [r for r in ((previous or {}).get("job", {}).get("networkRoots") or []) + (job.get("networkRoots") or [])
-               if isinstance(r, str) and any(path_under(p, r) for p in paths)]
-        roots = list(dict.fromkeys(old + network_roots_for(paths)))
+        before = previous.get("job", {}) if previous else {}
+        stored = list(before.get("networkRoots") or []) + list(job.get("networkRoots") or [])
+        # Staré servery z predošlej verzie, ktoré ostali; adopt: používateľ plán uložil, vezme sa to, čo je pripojené.
+        sources = {**(before.get("networkSources") or {}), **(job.get("networkSources") or {})}
+        roots, found = merge_network_roots(paths, stored, sources, adopt=True)
         if roots:
             job["networkRoots"] = roots
+            if found:
+                job["networkSources"] = found
+            else:
+                job.pop("networkSources", None)
         else:
             job.pop("networkRoots", None)
+            job.pop("networkSources", None)
 
     def add(self, item: dict) -> None:
         self.remember_network(item)
@@ -8266,6 +8508,8 @@ class Scheduler(QObject):
         title = "⏰ " + (item.get("name") or SavedJobs.summary(job))
         transfer = Job(job["mode"], job["destination"], list(job["sources"]), flags, title)
         transfer.network_roots = [r for r in job.get("networkRoots") or [] if isinstance(r, str)]
+        transfer.network_sources = {k: v for k, v in (job.get("networkSources") or {}).items()
+                                    if isinstance(k, str) and isinstance(v, str)}
         self.running[id(transfer)] = item_id
         self.jobs[id(transfer)] = transfer
         self.update(item_id, lambda i: i.update(lastRun=time.time(), runningSnapshot=snapshot))
@@ -8282,6 +8526,11 @@ class Scheduler(QObject):
         if result.get("state") == "cancelled":
             self.finish(item_id, False, T("Zrušené."), retry=False)
         elif result.get("ok"):
+            # Korene, ktoré sa prenos naučil pri behu (plán vznikol pred touto poistkou alebo pri odpojenom disku).
+            if job.network_roots:
+                self.update(item_id, lambda i: i["job"].update(networkRoots=list(job.network_roots),
+                                                               **({"networkSources": dict(job.network_sources)}
+                                                                  if job.network_sources else {})))
             self.finish(item_id, True, text, retry=False)
         else:
             self.finish(item_id, False, text, retry=result.get("rsyncStatus") in CONNECTION_STATUSES)
@@ -15697,6 +15946,9 @@ class MainWindow(QMainWindow):
         if ON_WINDOWS:
             self.mount_share_windows(scheme, host, user, folder)
             return
+        if not valid_mount_args((scheme, host, user, port, folder)):
+            self.warn(T("Disk sa nepodarilo pripojiť"), T("Neplatná adresa servera."))
+            return
         url = f"{scheme}://{(user + '@') if user else ''}{host}{f':{port}' if port else ''}/{folder.lstrip('/')}"
         if not shutil.which("gio"):
             open_external(url)
@@ -15754,9 +16006,10 @@ class MainWindow(QMainWindow):
             now = sorted(os.listdir(self.gvfs_folder())) if self.gvfs_folder().is_dir() else []
             new = [n for n in now if n not in before]
             fresh = new or [n for n in now if f"={host}" in n or host in n]
-            if new and NETWORK_MOUNTS is not None:
-                # Len disk, ktorý pripojila táto appka (nie ten, čo už bol pripojený inde).
-                NETWORK_MOUNTS.remember(str(self.gvfs_folder() / new[0]), f"{host}/{folder.strip('/').split('/')[0]}",
+            claimed = gvfs_claim(new, host, folder.strip("/").split("/")[0])
+            if claimed and NETWORK_MOUNTS is not None:
+                # Len disk, ktorý pripojila táto appka: nový, z toho istého servera (a zdieľania), práve jeden.
+                NETWORK_MOUNTS.remember(str(self.gvfs_folder() / claimed), f"{host}/{folder.strip('/').split('/')[0]}",
                                         (scheme, host, user, port, folder))
             if fresh:
                 pane.navigate(str(self.gvfs_folder() / fresh[0]))
@@ -16006,7 +16259,8 @@ class MainWindow(QMainWindow):
                 or not network_root_mounted(root):
             return
         title = network_title(root)
-        box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Vysunúť sieťový disk „%s“?") % title, parent=self)
+        box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Vysunúť sieťový disk „%s“?") % plain(title), parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
         box.setInformativeText(T("Žiadny panel ani prenos ho už nepoužíva. Kým je pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti."))
         eject = box.addButton(T("Vysunúť"), QMessageBox.ButtonRole.AcceptRole)
         box.addButton(T("Nechať pripojený"), QMessageBox.ButtonRole.RejectRole)
@@ -16021,7 +16275,7 @@ class MainWindow(QMainWindow):
         if failure:
             self.warn(T("Disk sa nepodarilo vysunúť"), failure)
         else:
-            self.status(T("Vysunuté: %s") % title)
+            self.status(T("Vysunuté: %s") % plain(title))
 
     def _connecting(self, pane: Pane, done: bool = False) -> None:
         """Kým sa server ozve, je to vidieť v stavovom riadku (ssh môže čakať aj 15 sekúnd)."""
