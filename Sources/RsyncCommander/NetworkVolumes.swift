@@ -49,8 +49,18 @@ enum NetworkVolumes {
             return Mount(point: point, type: type, network: isNetworkType(type, source: source) || remote, source: source)
         }
         #elseif os(Linux)
-        guard let text = try? String(contentsOfFile: "/proc/self/mounts", encoding: .utf8) else { return [] }
-        return text.split(separator: "\n").compactMap { line in
+        guard let data = FileManager.default.contents(atPath: "/proc/self/mounts") else { return [] }
+        return parseMounts(data)
+        #else
+        return []
+        #endif
+    }
+
+    /// Tabuľka pripojených diskov z Linuxu (/proc/self/mounts) po riadkoch; riadok s neplatným UTF-8 (názov prípojného
+    /// bodu s cudzím bajtom) sa prečíta zhovievavo, nezahodí sa celá tabuľka (inak by prenos nemal žiadnu stráž).
+    static func parseMounts(_ data: Data) -> [Mount] {
+        data.split(separator: 0x0A, omittingEmptySubsequences: true).compactMap { rawLine in
+            let line = String(decoding: rawLine, as: UTF8.self)
             let fields = line.split(separator: " ")
             guard fields.count >= 3 else { return nil }
             // Medzery, nové riadky a iné znaky v ceste sú zapísané ako \040, \012 a pod.
@@ -59,9 +69,6 @@ enum NetworkVolumes {
             let source = unescapeMount(String(fields[0]))
             return Mount(point: point, type: type, network: isNetworkType(type, source: source), source: source)
         }
-        #else
-        return []
-        #endif
     }
 
     /// Osmičkové zápisy \NNN z tabuľky pripojených diskov (\040 medzera, \012 nový riadok, \134 spätná lomka).
@@ -180,7 +187,11 @@ enum NetworkVolumes {
     }
 
     /// Cesta bez odkazov (symlinkov); časť, ktorá ešte neexistuje (cieľ prenosu), sa len pripojí.
+    /// Pre testy: zavolá sa pri každom rozbaľovaní odkazov (na ten sa pristupuje na disk).
+    static var resolveHook: ((String) -> Void)?
+
     static func resolved(_ path: String, depth: Int = 0) -> String {
+        if depth == 0 { resolveHook?(path) }
         #if os(Windows)
         return path
         #else
@@ -235,11 +246,26 @@ enum NetworkVolumes {
         (options.sources + [options.destination]).filter { !$0.isEmpty && !RsyncCommand.isRemote($0) }
     }
 
-    /// Leží cesta pod koreňom (na Macu bez ohľadu na veľkosť písmen), aj cez odkaz, ktorého cieľ zmizol?
-    private static func lies(_ path: String, under root: String) -> Bool {
+    /// Leží cesta na sieťovom disku (alebo na autofs, ktorého stat by disk pripojil)? Len podľa reťazcov a tabuľky.
+    private static func onNetwork(_ path: String, _ mounts: [Mount]) -> Bool {
+        var best: Mount?
+        for item in mounts where contains(fold(item.point), fold(path)) {
+            if best == nil || item.point.count >= best!.point.count { best = item }
+        }
+        return best.map { $0.network || $0.type == "autofs" } ?? false
+    }
+
+    /// Leží cesta pod koreňom (na Macu bez ohľadu na veľkosť písmen), aj cez odkaz, ktorého cieľ zmizol? Najprv len
+    /// podľa reťazcov; odkazy sa rozbaľujú (prístup na disk) až keď reťazec nerozhodol a cesta ani koreň neležia na sieti.
+    private static func lies(_ path: String, under root: String, mounts: [Mount]) -> Bool {
         let plain = standardized(path)
+        if contains(fold(root), fold(plain)) { return true }
+        if onNetwork(plain, mounts) { return false }
         let real = resolved(plain)
-        return [root, resolved(root)].contains { contains(fold($0), fold(plain)) || contains(fold($0), fold(real)) }
+        if contains(fold(root), fold(real)) { return true }
+        if mounts.contains(where: { samePoint($0.point, root) }) || onNetwork(root, mounts) { return false }
+        let realRoot = resolved(root)
+        return contains(fold(realRoot), fold(plain)) || contains(fold(realRoot), fold(real))
     }
 
     /// Korene sieťových diskov, ktoré prenos používa – zapamätajú sa pri vytvorení prenosu. Už zapamätané korene
@@ -251,7 +277,7 @@ enum NetworkVolumes {
         var found = Set(paths.compactMap { networkRoot(of: $0, mounts: list) })
         for root in options.networkRoots ?? [] {
             if found.contains(where: { samePoint($0, root) }) { continue }
-            if paths.contains(where: { lies($0, under: root) }) { found.insert(root) }
+            if paths.contains(where: { lies($0, under: root, mounts: list) }) { found.insert(root) }
         }
         return found.isEmpty ? nil : found.sorted()
     }
@@ -270,9 +296,19 @@ enum NetworkVolumes {
     }
 
     /// Zapamätá korene a servery sieťových diskov prenosu (pri vzniku prenosu, uložení plánu).
-    static func remember(in options: inout JobOptions, mounts: [Mount]? = nil, adopt: Bool = false) {
-        let list = mounts ?? self.mounts()
+    static func remember(in options: inout JobOptions, mounts: [Mount]? = nil, adopt: Bool = false,
+                         reread: (() -> [Mount])? = nil, trigger: ((String) -> Void)? = nil) {
+        var list = mounts ?? self.mounts()
         let roots = self.roots(for: options, mounts: list)
+        #if !os(Windows)
+        // Automount: disk sa pripojí až pri prvom prístupe; po jednom stat sa tabuľka prečíta znova, aby sa uložil server.
+        var touchedAny = false
+        for root in roots ?? [] where visibleMount(root, in: list)?.type == "autofs" {
+            (trigger ?? { _ = triggerAutomount($0) })(root)
+            touchedAny = true
+        }
+        if touchedAny { list = reread?() ?? (mounts == nil ? self.mounts() : list) }
+        #endif
         options.networkSources = sources(for: roots ?? [], old: options.networkSources, mounts: list, adopt: adopt)
         options.networkRoots = roots
     }
@@ -304,7 +340,7 @@ enum NetworkVolumes {
             // Automount (autofs; systemd x-systemd.automount): disk sa pripojí až pri prvom prístupe. Jeden stat
             // koreňa spustí vlastný automount systému (nič nové nepripájame), potom sa tabuľka prečíta znova.
             if visible?.type == "autofs" {
-                (trigger ?? triggerAutomount)(root)
+                (trigger ?? { _ = triggerAutomount($0) })(root)
                 list = reread?() ?? (mounts == nil ? self.mounts() : list)
                 visible = visibleMount(root, in: list)
             }
@@ -331,15 +367,45 @@ enum NetworkVolumes {
         return Mount(point: gvfs.point, type: gvfs.type, network: true, source: "")
     }
 
-    /// Jeden stat koreňa spustí systémový automount; najviac 10 s (zaseknutý server nezdrží jadro).
-    static func triggerAutomount(_ root: String) {
+    private static let automountLock = NSLock()
+    private final class AutomountTry { var running = true; let at: Date; init(_ at: Date) { self.at = at } }
+    private static var automountTried: [String: AutomountTry] = [:]
+    /// Pre testy: hodiny a samotný stat koreňa.
+    static var automountClock: () -> Date = { Date() }
+    static var automountTouch: (String) -> Void = { root in var info = stat(); _ = stat(root, &info) }
+
+    /// Jeden stat koreňa spustí systémový automount; čaká najviac 3 s (volá sa z hlavného vlákna). Pokus sa pre koreň
+    /// opakuje najviac raz za 60 s a nikdy sa nezačne nový, kým predchádzajúci stat ešte visí (zaseknutý server).
+    /// Vráti true, keď sa stat naozaj spustil.
+    @discardableResult
+    static func triggerAutomount(_ root: String) -> Bool {
+        let now = automountClock()
+        let attempt = AutomountTry(now)
+        automountLock.lock()
+        if let old = automountTried[root], old.running || now.timeIntervalSince(old.at) < 60 {
+            automountLock.unlock()
+            return false
+        }
+        automountTried[root] = attempt
+        automountLock.unlock()
         let done = DispatchSemaphore(value: 0)
+        let touch = automountTouch
         DispatchQueue.global().async {
-            var info = stat()
-            _ = stat(root, &info)
+            touch(root)
+            automountLock.lock()
+            attempt.running = false
+            automountLock.unlock()
             done.signal()
         }
-        _ = done.wait(timeout: .now() + 10)
+        _ = done.wait(timeout: .now() + 3)
+        return true
+    }
+
+    /// Pre testy: zabudne pokusy o automount.
+    static func resetAutomountCache() {
+        automountLock.lock()
+        automountTried = [:]
+        automountLock.unlock()
     }
 
     static func missingRoot(_ options: JobOptions, mounts: [Mount]? = nil,
@@ -348,9 +414,10 @@ enum NetworkVolumes {
     }
 
     /// Používa niektorá z ciest (prenosu, panela) disk s týmto koreňom?
-    static func isUsed(_ root: String, by paths: [String]) -> Bool {
+    static func isUsed(_ root: String, by paths: [String], mounts: [Mount]? = nil) -> Bool {
         // Veľkosť písmen (macOS) a odkazy sa riešia ako pri korenoch prenosov.
-        paths.contains { !$0.isEmpty && !RsyncCommand.isRemote($0) && lies($0, under: root) }
+        let list = mounts ?? self.mounts()
+        return paths.contains { !$0.isEmpty && !RsyncCommand.isRemote($0) && lies($0, under: root, mounts: list) }
     }
 }
 

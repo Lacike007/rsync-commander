@@ -278,6 +278,18 @@ enum RsyncCommand {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-/@+,%=~"))
         return paths.first { path in
             guard isRemote(path) else { return false }
+            // Démon (host::modul/cesta, rsync://host/modul/cesta): modul ani žiadna časť cesty nesmie začínať pomlčkou.
+            if isDaemon(path) {
+                let rest: Substring
+                if path.hasPrefix("rsync://") {
+                    rest = path.dropFirst(8).drop { $0 != "/" }
+                } else if let range = path.range(of: "::") {
+                    rest = path[range.upperBound...]
+                } else {
+                    rest = Substring(path)
+                }
+                if rest.split(separator: "/", omittingEmptySubsequences: true).contains(where: { $0.hasPrefix("-") }) { return true }
+            }
             // Pri pochybnosti odmietame: čo sa nedá rozobrať ako server:cesta, kontrolujeme celé.
             let checked = RemoteLocation(path)?.path ?? path.replacingOccurrences(of: ":", with: "")
             // Cesta začínajúca pomlčkou by bola pre rsync na serveri prepínač (napr. --log-file=…).

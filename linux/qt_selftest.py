@@ -2723,6 +2723,87 @@ try:
 finally:
     os.path.isdir = real_isdir
     rc.ON_WINDOWS, rc._wnet_connections, rc._wnet_get_connection = real_windows, real_enum, real_get
+# Windows: keď Windows pripojenia nevie vypísať (chyba API), je to „nerozhodnuté“ – nič sa nezaberie ani neoznačí
+import types  # noqa: E402
+rc.ON_WINDOWS, rc._wnet_connections, rc._wnet_get_connection = True, lambda: None, lambda drive: None
+try:
+    check(rc.windows_connection("Z:") is None and rc.windows_connection("\\\\nas\\data") is None
+          and rc.resolve_root("Z:") == (None, "") and not rc.network_root_mounted("Z:") and rc.current_identity("Z:") == "",
+          "sieť: Windows – chyba API je nerozhodnuté (None), nie „nepripojené“")
+    check("nie je pripojený" in (rc.network_guard(["Z:"], sources={"Z:": "nas|data"}) or "")
+          and "nie je pripojený" in (rc.network_guard(["\\\\nas\\data"]) or ""),
+          "sieť: Windows – pri nerozhodnutom stráž prenos odmietne (zlyhá na bezpečnú stranu)")
+    items = [{"root": "Z:", "args": ("smb", "nas", "", None, "data"), "state": "mounted", "pending": False}]
+    fake_book = types.SimpleNamespace(items=items, mounted=lambda: [i for i in items if i["state"] == "mounted"],
+                                      _release_delay=lambda: None)
+    rc.NetworkMounts.sync_gone(fake_book)
+    check(items[0]["state"] == "mounted", "sieť: Windows – pri nerozhodnutom sa pripojenie appky neoznačí za zmiznuté")
+    rc._wnet_get_connection = lambda drive: ""
+    rc._wnet_connections = lambda: []
+    rc.NetworkMounts.sync_gone(fake_book)
+    check(items[0]["state"] == "unmounted", "sieť: Windows – pri rozhodnutom „nepripojené“ sa označí za zmiznuté")
+finally:
+    rc.ON_WINDOWS, rc._wnet_connections, rc._wnet_get_connection = real_windows, real_enum, real_get
+if not WIN:
+    # lies_under: reťazec rozhodne bez rozbaľovania odkazov (realpath na sieťovej ceste by mohol visieť)
+    lies_mounts = [("/mnt/nas", "cifs", "//nas/Data"), ("/mnt/iny", "nfs4", "srv:/x"), ("/mnt/auto", "autofs", "map")]
+    resolved_calls = []
+    real_resolved = rc.resolved_path
+    rc.resolved_path = lambda p: (resolved_calls.append(p), p)[1]
+    try:
+        check(rc.lies_under("/mnt/nas/a/b", "/mnt/nas", lies_mounts) and rc.lies_under("/mnt/nas", "/mnt/nas", lies_mounts)
+              and not resolved_calls, "sieť: lies_under – cesta pod koreňom sa rozhodne bez realpath")
+        check(not rc.lies_under("/mnt/iny/a", "/mnt/nas", lies_mounts) and not rc.lies_under("/mnt/auto/a", "/mnt/nas", lies_mounts)
+              and not resolved_calls, "sieť: lies_under – cesta na inom sieťovom disku alebo autofs sa nerozbaľuje")
+        check(not rc.lies_under("/home/x/lokalne", "/mnt/nas", lies_mounts) and resolved_calls == ["/home/x/lokalne"],
+              "sieť: lies_under – lokálna cesta sa rozbalí, koreň, ktorý je prípojný bod, nie")
+        resolved_calls.clear()
+        check(not rc.lies_under("/home/x/lokalne", "/mnt/chybajuci", lies_mounts)
+              and resolved_calls == ["/home/x/lokalne", "/mnt/chybajuci"], "sieť: lies_under – koreň, ktorý nie je prípojný bod, sa rozbalí")
+    finally:
+        rc.resolved_path = real_resolved
+    # Automount: pokus najviac raz za 60 s, nový stat nezačne, kým predchádzajúci visí
+    import threading as _threading  # noqa: E402
+    saved_automount = (rc._automount_touch, rc._automount_clock, rc.AUTOMOUNT_WAIT)
+    stats, now_box, release = [], [1000.0], _threading.Event()
+    stuck_roots = set()
+
+    def fake_touch(root):
+        stats.append(root)
+        if root in stuck_roots:
+            release.wait(10)
+
+    rc._automount_touch, rc._automount_clock, rc.AUTOMOUNT_WAIT = fake_touch, lambda: now_box[0], 0.2
+    rc._automount_tried.clear()
+    try:
+        check(rc.trigger_automount("/mnt/a") is True and stats == ["/mnt/a"], "sieť: automount – prvý pokus spustí stat")
+        now_box[0] += 30
+        check(rc.trigger_automount("/mnt/a") is False and stats == ["/mnt/a"], "sieť: automount – druhý pokus do 60 s sa neopakuje")
+        now_box[0] += 40
+        check(rc.trigger_automount("/mnt/a") is True and len(stats) == 2, "sieť: automount – po 60 s sa skúsi znova")
+        stuck_roots.add("/mnt/c")
+        check(rc.trigger_automount("/mnt/c") is True, "sieť: automount – zaseknutý stat nezdrží dlhšie než 3 s")
+        now_box[0] += 500
+        check(rc.trigger_automount("/mnt/c") is False and stats.count("/mnt/c") == 1,
+              "sieť: automount – kým stat visí, nový sa nezačne")
+        release.set()
+        # Po spustení automountu sa server uloží (tabuľka sa prečíta znova)
+        auto_before = [("/mnt/auto", "autofs", "map")]
+        auto_after = [("/mnt/auto", "cifs", "//nas/data")]
+        roots_now, sources_now = rc.merge_network_roots(["/mnt/auto/x"], ["/mnt/auto"], None, auto_before, reread=lambda: auto_after)
+        check(roots_now == ["/mnt/auto"] and sources_now == {"/mnt/auto": "nas|data"},
+              "sieť: automount – po stat koreňa sa uloží server")
+    finally:
+        rc._automount_touch, rc._automount_clock, rc.AUTOMOUNT_WAIT = saved_automount
+        rc._automount_tried.clear()
+    # Tabuľka diskov s neplatným bajtom v jednom riadku: ostatné záznamy ostanú
+    bad_table = (b"1 1 0:1 / /mnt/nas rw - cifs //nas/Data rw\n"
+                 b"2 1 0:2 / /mnt/zl\xffy rw - ext4 /dev/sdb rw\n"
+                 b"3 1 0:3 / /mnt/moje\\040foto rw - cifs //nas/Moje\\040foto rw\n").decode("utf-8", "surrogateescape")
+    parsed_table = rc.parse_mountinfo(bad_table)
+    check(len(parsed_table) == 3 and parsed_table[0][0] == "/mnt/nas" and parsed_table[2][0] == "/mnt/moje foto"
+          and rc.network_root("/mnt/moje foto/x", parsed_table) == "/mnt/moje foto",
+          "sieť: tabuľka diskov – neplatný bajt v jednom riadku nezahodí ostatné")
 # Stráž: prenos so zapamätaným, už nepripojeným sieťovým diskom sa nespustí a nič nezapíše.
 net_gone = "\\\\nikto-rscc-nas\\nic" if WIN else "/mnt/nikto-rscc-nas"
 # Cieľ leží na zapamätanom disku (tak to býva naozaj) – zapamätaný koreň, pod ktorým nič neleží, sa zahodí.

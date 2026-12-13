@@ -6397,21 +6397,25 @@ def gvfs_identity(name: str) -> str:
     return f"{host}|{share.lower() if NET_CASE_INSENSITIVE else share}" if host else ""
 
 
-def _wnet_get_connection(drive: str) -> str:
-    """WNetGetConnectionW: vzdialený názov sieťového písmena („\\\\server\\zdieľanie“), "" keď písmeno nie je pripojené.
-    Pýta sa len Windows na to, čo už pozná – na server sa nesiaha."""
+def _wnet_get_connection(drive: str) -> str | None:
+    """WNetGetConnectionW: vzdialený názov sieťového písmena („\\\\server\\zdieľanie“), "" keď písmeno nie je pripojené
+    (ERROR_NOT_CONNECTED), None keď sa to zistiť nepodarilo (chyba API). Pýta sa len Windows na to, čo už pozná – na
+    server sa nesiaha."""
     try:
         import ctypes
         size = ctypes.c_ulong(1024)
         buffer = ctypes.create_unicode_buffer(1024)
-        return buffer.value if ctypes.WinDLL("mpr").WNetGetConnectionW(drive, buffer, ctypes.byref(size)) == 0 else ""
+        code = ctypes.WinDLL("mpr").WNetGetConnectionW(drive, buffer, ctypes.byref(size))
+        if code == 0:
+            return buffer.value
+        return "" if code == 2250 else None
     except (OSError, AttributeError, ValueError):
-        return ""
+        return None
 
 
-def _wnet_connections() -> list[tuple[str, str]]:
-    """Existujúce pripojenia diskov (RESOURCE_CONNECTED): [(písmeno alebo "", „\\\\server\\zdieľanie“)]. Windows ich
-    pozná sám, na server sa nesiaha."""
+def _wnet_connections() -> list[tuple[str, str]] | None:
+    """Existujúce pripojenia diskov (RESOURCE_CONNECTED): [(písmeno alebo "", „\\\\server\\zdieľanie“)]; None, keď sa
+    zoznam zistiť nepodarilo (chyba API). Windows ich pozná sám, na server sa nesiaha."""
     found: list[tuple[str, str]] = []
     try:
         import ctypes
@@ -6425,28 +6429,35 @@ def _wnet_connections() -> list[tuple[str, str]]:
         mpr = ctypes.WinDLL("mpr")
         handle = wintypes.HANDLE()
         # RESOURCE_CONNECTED = 1, RESOURCETYPE_DISK = 1
-        if mpr.WNetOpenEnumW(1, 1, 0, None, ctypes.byref(handle)) != 0:
+        opened = mpr.WNetOpenEnumW(1, 1, 0, None, ctypes.byref(handle))
+        if opened == 1222:               # ERROR_NO_NETWORK: žiadna sieť, teda ani pripojenia
             return found
+        if opened != 0:
+            return None
         try:
             while True:
                 count = wintypes.DWORD(0xFFFFFFFF)
                 size = wintypes.DWORD(65536)
                 buffer = ctypes.create_string_buffer(size.value)
-                if mpr.WNetEnumResourceW(handle, ctypes.byref(count), buffer, ctypes.byref(size)) != 0:
+                code = mpr.WNetEnumResourceW(handle, ctypes.byref(count), buffer, ctypes.byref(size))
+                if code == 259:          # ERROR_NO_MORE_ITEMS
                     break
+                if code != 0:
+                    return None
                 items = ctypes.cast(buffer, ctypes.POINTER(NETRESOURCE))
                 for index in range(count.value):
                     found.append((items[index].lpLocalName or "", items[index].lpRemoteName or ""))
         finally:
             mpr.WNetCloseEnum(handle)
     except (OSError, AttributeError, ValueError):
-        pass
+        return None
     return found
 
 
-def windows_connection(root: str, connections: list | None = None) -> str:
+def windows_connection(root: str, connections: list | None = None) -> str | None:
     """Windows: vzdialený názov (\\\\server\\zdieľanie), keď už existuje pripojenie na tento koreň (sieťové písmeno
-    alebo zdieľanie UNC), inak "". Rozhoduje sa len podľa pripojení, ktoré Windows pozná – nikdy sa nesiaha na server
+    alebo zdieľanie UNC), "" keď pripojenie nie je, None keď sa to zistiť nepodarilo (chyba API – nerozhodnuté).
+    Rozhoduje sa len podľa pripojení, ktoré Windows pozná – nikdy sa nesiaha na server
     (os.path.isdir na \\\\host\\zdieľanie by ho vyvolal). `connections`: [(písmeno, vzdialený názov)] pre testy."""
     if not root:
         return ""
@@ -6455,7 +6466,10 @@ def windows_connection(root: str, connections: list | None = None) -> str:
             return _wnet_get_connection(root)
         return next((remote for local, remote in connections if local.upper() == root.upper()), "")
     wanted = root.replace("/", "\\").rstrip("\\").lower()
-    for _local, remote in (_wnet_connections() if connections is None else connections):
+    known = _wnet_connections() if connections is None else connections
+    if known is None:
+        return None
+    for _local, remote in known:
         if remote.replace("/", "\\").rstrip("\\").lower() == wanted:
             return remote
     return ""
@@ -6561,15 +6575,34 @@ def network_roots_for(paths: list, mounts: list | None = None) -> list[str]:
     return roots
 
 
-def lies_under(path: str, root: str) -> bool:
-    """Leží lokálna cesta pod koreňom (aj cez odkaz na zmiznutý disk, vo Windowse bez ohľadu na veľkosť písmen)?"""
+def _on_network_or_auto(path: str, mounts: list) -> bool:
+    """Leží cesta podľa reťazca na sieťovom disku (alebo na autofs, ktorého stat by disk pripojil)? Bez prístupu na disk."""
+    if _network_root_of(path, mounts) is not None:
+        return True
+    return any(m[1] == "autofs" and path_under(path, m[0]) for m in mounts)
+
+
+def lies_under(path: str, root: str, mounts: list | None = None) -> bool:
+    """Leží lokálna cesta pod koreňom (aj cez odkaz na zmiznutý disk, vo Windowse bez ohľadu na veľkosť písmen)?
+    Najprv len podľa reťazcov; odkazy sa rozbaľujú (prístup na disk) až keď reťazec nerozhodol a cesta ani koreň neležia
+    na sieti – zaseknutý server tak nezablokuje okno (volá sa z vlákna okna pri uspaní a zmene siete)."""
     if not isinstance(path, str) or not path or is_remote(path):
         return False
     if ON_WINDOWS:
         return path_under(path, root)
     plain = os.path.normpath(os.path.abspath(os.path.expanduser(path)))
-    return any(path_under(candidate, other) for candidate in (plain, resolved_path(plain))
-               for other in (root, resolved_path(root)))
+    if path_under(plain, root):
+        return True
+    mounts = system_mounts() if mounts is None else mounts
+    if _on_network_or_auto(plain, mounts):
+        return False
+    real = resolved_path(plain)
+    if path_under(real, root):
+        return True
+    if any(same_point(m[0], root) for m in mounts) or _on_network_or_auto(root, mounts):
+        return False
+    real_root = resolved_path(root)
+    return path_under(plain, real_root) or path_under(real, real_root)
 
 
 def gvfs_lists(root: str, gvfs_mount: tuple) -> bool:
@@ -6592,25 +6625,45 @@ def visible_mount(root: str, mounts: list) -> tuple | None:
     return found
 
 
-def trigger_automount(root: str) -> None:
-    """Jeden stat koreňa spustí automount, ktorý si systém sám nastavil (autofs, systemd x-systemd.automount);
-    najviac 10 s, zaseknutý server nezdrží okno."""
-    def touch() -> None:
-        try:
-            os.stat(root)
-        except OSError:
-            pass
-    worker = threading.Thread(target=touch, daemon=True)
-    worker.start()
-    worker.join(10)
+AUTOMOUNT_RETRY = 60.0     # najviac jeden pokus za túto dobu na koreň
+AUTOMOUNT_WAIT = 3.0       # ako dlho sa čaká na stat (volá sa z vlákna okna)
+_automount_tried: dict[str, tuple[float, threading.Thread]] = {}
+_automount_lock = threading.Lock()
+_automount_clock = time.monotonic
 
 
-def resolve_root(root: str, mounts: list | None = None, reread=None, trigger=None) -> tuple[bool, str]:
+def _automount_touch(root: str) -> None:
+    try:
+        os.stat(root)
+    except OSError:
+        pass
+
+
+def trigger_automount(root: str) -> bool:
+    """Jeden stat koreňa spustí automount, ktorý si systém sám nastavil (autofs, systemd x-systemd.automount); čaká
+    najviac 3 s. Pokus sa pre koreň opakuje najviac raz za 60 s a nový sa nezačne, kým predchádzajúci stat ešte visí
+    (zaseknutý server). Vráti True, keď sa stat naozaj spustil."""
+    now = _automount_clock()
+    with _automount_lock:
+        old = _automount_tried.get(root)
+        if old is not None and (old[1].is_alive() or now - old[0] < AUTOMOUNT_RETRY):
+            return False
+        worker = threading.Thread(target=lambda: _automount_touch(root), daemon=True)
+        _automount_tried[root] = (now, worker)
+        worker.start()
+    worker.join(AUTOMOUNT_WAIT)
+    return True
+
+
+def resolve_root(root: str, mounts: list | None = None, reread=None, trigger=None) -> tuple[bool | None, str]:
     """(je koreň pripojený sieťový disk, server a zdieľanie na jeho mieste). Linux: podľa mountinfo; pri gvfs musí byť
     zdieľanie vo výpise priečinka gvfs. Ak je na mieste koreňa autofs (automount), jeden stat koreňa ho spustí
-    a tabuľka sa prečíta znova – až potom sa rozhodne (chýba / iný server). Windows: podľa existujúcich pripojení."""
+    a tabuľka sa prečíta znova – až potom sa rozhodne (chýba / iný server). Windows: podľa existujúcich pripojení;
+    keď ich Windows nevie vypísať, je výsledok (None, "") = nerozhodnuté."""
     if ON_WINDOWS:
         remote = windows_connection(root)
+        if remote is None:
+            return None, ""
         return bool(remote), network_identity(remote) if remote else ""
     own = mounts is None
     mounts = system_mounts() if own else mounts
@@ -6631,16 +6684,18 @@ def resolve_root(root: str, mounts: list | None = None, reread=None, trigger=Non
 def network_root_mounted(root: str, mounts: list | None = None, reread=None, trigger=None) -> bool:
     """Je koreň stále pripojený sieťový disk? Linux podľa mountinfo (pri gvfs výpis priečinka gvfs, automount sa
     spustí jedným stat), Windows podľa existujúcich pripojení (na server sa nesiaha)."""
-    return resolve_root(root, mounts, reread, trigger)[0]
+    return resolve_root(root, mounts, reread, trigger)[0] is True
 
 
-def current_identity(root: str, mounts: list | None = None) -> str:
-    """Server a zdieľanie, ktoré sú teraz pripojené na mieste koreňa (prázdne = nepripojené alebo neznáme)."""
-    return resolve_root(root, mounts)[1]
+def current_identity(root: str, mounts: list | None = None, reread=None) -> str:
+    """Server a zdieľanie, ktoré sú teraz pripojené na mieste koreňa (prázdne = nepripojené, neznáme alebo Windows
+    to nevie zistiť). Keď je na mieste koreňa autofs a stat ho pripojí, tabuľka sa prečíta znova (`reread`, predvolene
+    z systému), aby sa server uložil."""
+    return resolve_root(root, mounts, reread or (system_mounts if not ON_WINDOWS else None))[1]
 
 
 def merge_network_roots(paths: list, stored_roots: list | None = None, stored_sources: dict | None = None,
-                        mounts: list | None = None, adopt: bool = False) -> tuple[list, dict]:
+                        mounts: list | None = None, adopt: bool = False, reread=None) -> tuple[list, dict]:
     """Korene a servery sieťových diskov prenosu: nájdené teraz zlúčené so zapamätanými, ktoré ostávajú, kým pod nimi
     niektorá cesta leží (aj keď disk práve nie je pripojený, cez odkaz na zmiznutý disk, alebo s inou veľkosťou písmen).
     Už zapamätaný server sa neprepíše (okrem `adopt`: používateľ prenos uložil sám)."""
@@ -6648,12 +6703,12 @@ def merge_network_roots(paths: list, stored_roots: list | None = None, stored_so
     roots = network_roots_for(paths, mounts)
     for root in stored_roots or []:
         if isinstance(root, str) and root and not any(same_point(root, r) for r in roots) \
-                and any(lies_under(p, root) for p in paths):
+                and any(lies_under(p, root, mounts) for p in paths):
             roots.append(root)
     old = {k: v for k, v in (stored_sources or {}).items() if isinstance(k, str) and isinstance(v, str)}
     sources = {}
     for root in roots:
-        now = current_identity(root, mounts)
+        now = current_identity(root, mounts, reread)
         before = next((v for k, v in old.items() if same_point(k, root)), "")
         value = now if (adopt and now) else (before or now)
         if value:
@@ -6669,7 +6724,7 @@ def network_problem(roots: list, mounts: list | None = None, sources: dict | Non
         if not (isinstance(root, str) and root):
             continue
         mounted, identity = resolve_root(root, mounts, reread, trigger)
-        if not mounted:
+        if not mounted:      # aj nerozhodnuté (None): stráž zlyhá na bezpečnú stranu
             return (T("Sieťový disk %s medzičasom zmizol – prenos sa zastavil, aby nič nezapísal na tento počítač.") if running
                     else T("Sieťový disk %s nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.")) % root
         wanted = next((v for k, v in (sources or {}).items() if isinstance(k, str) and same_point(k, root)), "")
@@ -6782,6 +6837,8 @@ class NetworkMounts(QObject):
             if item["state"] != "mounted":
                 continue
             mounted, identity = resolve_root(item["root"], mounts)
+            if mounted is None:      # Windows nevie pripojenia vypísať: stav sa nemení
+                continue
             host = normalized_host(item["args"][1]) if len(item["args"]) > 1 and isinstance(item["args"][1], str) else ""
             # Iný server na tom istom mieste: nie je to disk appky.
             if not mounted or (identity and host and identity.split("|", 1)[0] != host):
@@ -6806,17 +6863,19 @@ class NetworkMounts(QObject):
         return [w for w in QApplication.topLevelWidgets() if isinstance(w, MainWindow)]
 
     def used_by_transfer(self, root: str) -> bool:
+        mounts = [] if ON_WINDOWS else system_mounts()
         for window in self.windows():
             for job in window.transfers.active + window.transfers.queue:
                 paths = [p for p in [job.destination, *job.sources] if not is_remote(p)]
-                if any(same_point(root, r) for r in job.network_roots) or any(lies_under(p, root) for p in paths):
+                if any(same_point(root, r) for r in job.network_roots) or any(lies_under(p, root, mounts) for p in paths):
                     return True
         return False
 
     def used_by_pane(self, root: str, skip=None) -> bool:
+        mounts = [] if ON_WINDOWS else system_mounts()
         for window in self.windows():
             for pane in (window.left, window.right):
-                if pane is not skip and not pane.remote and lies_under(pane.path, root):
+                if pane is not skip and not pane.remote and lies_under(pane.path, root, mounts):
                     return True
         return False
 
@@ -16070,8 +16129,10 @@ class MainWindow(QMainWindow):
 
         try:
             # Či už pripojenie je, sa zisťuje len podľa pripojení Windows (na server sa nesiaha).
-            made = not windows_connection(share)
-            code = connect() if made else 0
+            before = windows_connection(share)
+            # Keď Windows pripojenia nevie vypísať (None), disk sa nezaberie: nevieme, či ho nepripojil niekto iný.
+            made = before == ""
+            code = connect() if before is None or made else 0
         except (OSError, AttributeError) as error:
             self.warn(T("Disk sa nepodarilo pripojiť"), str(error))
             return

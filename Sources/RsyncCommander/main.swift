@@ -176,6 +176,12 @@ if CommandLine.arguments.contains("--path-selftest") {
         ("host::module/dir", true, true, false),
         ("host::module/a;b", true, true, true),
         ("rsync://host/module/dir", true, true, false),
+        ("host::-x", true, true, true),
+        ("host::module/-x", true, true, true),
+        ("host::module/dir/--log-file=x", true, true, true),
+        ("rsync://host/-x", true, true, true),
+        ("rsync://host/module/a/-x", true, true, true),
+        ("host::mo-dule/di-r", true, true, false),
     ]
     var failed = 0
     for (path, remote, daemon, refuse) in cases {
@@ -648,6 +654,78 @@ if CommandLine.arguments.contains("--netvolume-selftest") {
     viaGvfs.networkSources = nil
     expect(NetworkVolumes.rootProblem(viaGvfs, mounts: [gvfsMount]) == .missing(gvfsDir + "/smb-share:server=nas,share=zmizlo"),
            "gvfs: zdieľanie, ktoré nie je vo výpise, chýba (bez pokusu o jeho pripojenie)")
+    // Kontrola „leží pod koreňom“ nesmie siahať na sieť: reťazec rozhodne bez rozbaľovania odkazov
+    do {
+        var resolvedCalls: [String] = []
+        NetworkVolumes.resolveHook = { resolvedCalls.append($0) }
+        defer { NetworkVolumes.resolveHook = nil }
+        let hit = NetworkVolumes.Mount(point: "/Volumes/siet-a", type: "smbfs", network: true, source: "//nas/A")
+        let other = NetworkVolumes.Mount(point: "/Volumes/siet-b", type: "smbfs", network: true, source: "//nas/B")
+        expect(NetworkVolumes.isUsed("/Volumes/siet-a", by: ["/Volumes/siet-a/x/y"], mounts: [hit, other]) && resolvedCalls.isEmpty,
+               "isUsed: cesta pod koreňom sa rozhodne bez rozbaľovania odkazov")
+        expect(!NetworkVolumes.isUsed("/Volumes/siet-a", by: ["/Volumes/siet-b/x"], mounts: [hit, other]) && resolvedCalls.isEmpty,
+               "isUsed: cesta na inom sieťovom disku sa nerozbaľuje")
+        let auto2 = NetworkVolumes.Mount(point: "/Volumes/auto-c", type: "autofs", network: false, source: "map")
+        expect(!NetworkVolumes.isUsed("/Volumes/siet-a", by: ["/Volumes/auto-c/x"], mounts: [hit, auto2]) && resolvedCalls.isEmpty,
+               "isUsed: cesta na autofs sa nerozbaľuje (stat by disk pripojil)")
+        expect(!NetworkVolumes.isUsed("/Volumes/siet-a", by: [base + "/zdroj"], mounts: [hit]) && resolvedCalls.count == 1 && resolvedCalls[0].hasSuffix("/zdroj"),
+               "isUsed: lokálna cesta sa rozbalí len raz a koreň, ktorý je prípojný bod, sa nerozbaľuje")
+        resolvedCalls = []
+        var gone = JobOptions(sources: ["/Volumes/siet-a/x"], destination: base + "/ciel")
+        gone.networkRoots = ["/Volumes/siet-a"]
+        expect(NetworkVolumes.roots(for: gone, mounts: [hit]) == ["/Volumes/siet-a"] && !resolvedCalls.contains("/Volumes/siet-a"),
+               "roots: koreň na sieťovom disku sa nerozbaľuje")
+    }
+    // Automount: pokus najviac raz za 60 s, nový stat nezačne, kým predchádzajúci visí
+    do {
+        NetworkVolumes.resetAutomountCache()
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        var statCalls = 0
+        var stuck = false
+        let release = DispatchSemaphore(value: 0)
+        NetworkVolumes.automountClock = { clock }
+        NetworkVolumes.automountTouch = { _ in
+            statCalls += 1
+            if stuck { release.wait() }
+        }
+        defer {
+            NetworkVolumes.automountClock = { Date() }
+            NetworkVolumes.automountTouch = { root in var info = stat(); _ = stat(root, &info) }
+            NetworkVolumes.resetAutomountCache()
+        }
+        expect(NetworkVolumes.triggerAutomount("/mnt/a") && statCalls == 1, "automount: prvý pokus spustí stat")
+        clock = clock.addingTimeInterval(30)
+        expect(!NetworkVolumes.triggerAutomount("/mnt/a") && statCalls == 1, "automount: druhý pokus do 60 s sa neopakuje")
+        clock = clock.addingTimeInterval(40)
+        expect(NetworkVolumes.triggerAutomount("/mnt/a") && statCalls == 2, "automount: po 60 s sa skúsi znova")
+        expect(NetworkVolumes.triggerAutomount("/mnt/b") && statCalls == 3, "automount: iný koreň má vlastný pokus")
+        stuck = true
+        clock = clock.addingTimeInterval(100)
+        let began = Date()
+        expect(NetworkVolumes.triggerAutomount("/mnt/c") && Date().timeIntervalSince(began) < 5, "automount: zaseknutý stat zdrží najviac pár sekúnd")
+        clock = clock.addingTimeInterval(500)
+        expect(!NetworkVolumes.triggerAutomount("/mnt/c") && statCalls == 4, "automount: kým stat visí, nový sa nezačne")
+        release.signal()
+        // Po spustení automountu sa zapamätá server (tabuľka sa prečíta znova)
+        let autoRoot = base + "/auto-ulozenie"
+        let autoBefore = NetworkVolumes.Mount(point: autoRoot, type: "autofs", network: false, source: "map")
+        let autoAfter = NetworkVolumes.Mount(point: autoRoot, type: "cifs", network: true, source: "//nas/data")
+        var rememberJob = JobOptions(sources: [autoRoot + "/x"], destination: base + "/ciel")
+        rememberJob.networkRoots = [autoRoot]
+        var triggered: [String] = []
+        NetworkVolumes.remember(in: &rememberJob, mounts: [autoBefore], reread: { [autoAfter] }, trigger: { triggered.append($0) })
+        expect(triggered == [autoRoot] && rememberJob.networkSources?[autoRoot] == "nas|data",
+               "automount: po stat koreňa sa zapamätá server (tabuľka sa prečíta znova)")
+    }
+    // /proc/self/mounts: riadok s neplatným UTF-8 nezahodí celú tabuľku
+    do {
+        var table = Data("//nas/Data /mnt/nas cifs rw 0 0\n".utf8)
+        table.append(Data("/dev/sdb /mnt/zl".utf8)); table.append(0xFF); table.append(Data("a ext4 rw 0 0\n".utf8))
+        table.append(Data("//nas/Moje\\040foto /mnt/moje\\040foto cifs rw 0 0\n".utf8))
+        let parsed = NetworkVolumes.parseMounts(table)
+        expect(parsed.count == 3 && parsed[0].point == "/mnt/nas" && parsed[0].network && parsed[2].point == "/mnt/moje foto" && parsed[2].network
+               && !parsed[1].network, "tabuľka diskov: neplatný bajt v jednom riadku nezahodí ostatné")
+    }
     // „Používa disk panel?“: odkazy a (na Macu) veľkosť písmen
     try? fm.createDirectory(atPath: base + "/disk/pod", withIntermediateDirectories: true)
     try? fm.createSymbolicLink(atPath: base + "/preskok", withDestinationPath: base + "/disk")

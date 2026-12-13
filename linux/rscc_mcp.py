@@ -664,6 +664,8 @@ POSIX_SYSTEM = ("/etc", "/system", "/library", "/applications", "/usr", "/bin", 
                 "/private/etc", "/private/var/root", "/var/root", "/var/cron", "/private/var/cron", "/dev", "/proc",
                 "/sys", "/run", "/var/spool", "/var/lib")
 MAC_ROOT_DIRS = ("usr", "opt", "private", "system", "library", "applications", "users", "bin", "sbin", "etc", "var")
+# Pre cestu aj „volumes“ (/Volumes/Macintosh HD/Volumes/Macintosh HD/usr = /usr), dev a cores.
+MAC_PATH_DIRS = MAC_ROOT_DIRS + ("volumes", "dev", "cores")
 WINDOWS_SHARED_PROFILES = ("all users", "default", "default user", "public", "defaultapppool")
 WEB_PARTS = ("public_html", "www", "htdocs", "wwwroot", "inetpub", "web", "web_packages", "qweb", "cgi-bin")
 # Súbory so vzormi, ktoré ešte treba zmazať (aj keď server skončí skôr ako prenos).
@@ -881,7 +883,7 @@ def _remote_refusal(path: str) -> str | None:
         return OUTSIDE + " on the server"
     # macOS server: /Volumes/Macintosh HD je odkaz na koreň disku – systémové a domovské priečinky pod ním nie.
     volume = re.match(r"/volumes/[^/]+/([^/]+)", low)
-    if volume and volume.group(1) in MAC_ROOT_DIRS:
+    if volume and volume.group(1) in MAC_PATH_DIRS:
         return "the system disk of a Mac server (/Volumes/<disk>/" + volume.group(1) + ")"
     # Systémové priečinky NAS (@appstore, @eaDir …) patria systému.
     if any(p.startswith("@") for p in parts):
