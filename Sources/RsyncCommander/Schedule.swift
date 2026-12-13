@@ -20,7 +20,7 @@ struct TransferSchedule: Codable, Equatable {
         case .once:
             return date > now ? date : nil
         case .interval:
-            let step = TimeInterval(max(1, hours) * 3600)
+            let step = TimeInterval(min(max(1, hours), 8760)) * 3600   // obmedzené – veľké číslo by pretieklo
             if date > now { return date }
             let passed = floor(now.timeIntervalSince(date) / step) + 1
             return date.addingTimeInterval(passed * step)
@@ -538,7 +538,13 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
 
     /// Vyplní formulár z odpovede AI (len známe hodnoty; nezmyselné sa preskočia). Vráti popis pre poznámku.
     func applyAI(_ object: [String: Any]) -> String? {
-        let int: (String) -> Int? = { key in (object[key] as? Int) ?? (object[key] as? Double).map { Int($0) } }
+        // Čísla z odpovede AI: len rozumné celé čísla (obrovské 1e300 by pri prevode na Int zhodilo appku).
+        func whole(_ value: Any?) -> Int? {
+            if let number = value as? Int { return abs(number) < 1_000_000 ? number : nil }
+            guard let double = value as? Double, double.isFinite, abs(double) < 1_000_000 else { return nil }
+            return Int(double)
+        }
+        let int: (String) -> Int? = { key in whole(object[key]) }
         let when = object["when"] as? String ?? ""
         let wanted: TransferSchedule.Kind? = ["once": .once, "daily": .daily, "weekdays": .weekdays, "interval": .interval][when]
         if when == "soon" || wanted != nil, let index = Self.kinds.firstIndex(where: { $0.kind == wanted }) {
@@ -556,7 +562,7 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
             date = set
         }
         picker.dateValue = date
-        let iso = (object["weekdays"] as? [Any] ?? []).compactMap { ($0 as? Int) ?? ($0 as? Double).map { Int($0) } }.filter { (1...7).contains($0) }
+        let iso = (object["weekdays"] as? [Any] ?? []).compactMap { whole($0) }.filter { (1...7).contains($0) }
         if wanted == .weekdays, !iso.isEmpty {
             // ISO 1 = pondelok … 7 = nedeľa → Calendar 2 … 7, 1
             let days = Set(iso.map { $0 == 7 ? 1 : $0 + 1 })
@@ -771,8 +777,9 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
         let selected = Self.kinds[max(0, kind.indexOfSelectedItem)].kind
         switch selected {
         case nil:
-            let count = max(1, Int(minutes.stringValue.trimmingCharacters(in: .whitespaces)) ?? 10)
-            return TransferSchedule(kind: .once, date: Date().addingTimeInterval(TimeInterval(count * 60)))
+            // Obmedzené na týždeň / rok: obrovské číslo napísané do poľa by pri násobení pretieklo a zhodilo appku.
+            let count = min(max(1, Int(minutes.stringValue.trimmingCharacters(in: .whitespaces)) ?? 10), 10080)
+            return TransferSchedule(kind: .once, date: Date().addingTimeInterval(TimeInterval(count) * 60))
         case .once:
             return TransferSchedule(kind: .once, date: picker.dateValue)
         case .daily:
@@ -781,7 +788,7 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
             let days = dayBoxes.filter { $0.value.state == .on }.map { $0.key }
             return days.isEmpty ? nil : TransferSchedule(kind: .weekdays, date: picker.dateValue, weekdays: days)
         case .interval:
-            let count = max(1, Int(hours.stringValue.trimmingCharacters(in: .whitespaces)) ?? 6)
+            let count = min(max(1, Int(hours.stringValue.trimmingCharacters(in: .whitespaces)) ?? 6), 8760)
             return TransferSchedule(kind: .interval, date: picker.dateValue, hours: count)
         }
     }

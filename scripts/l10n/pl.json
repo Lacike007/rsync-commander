@@ -1404,5 +1404,6 @@
  "Naplánované: „%@“ %@": "Zaplanowane: „%@” %@",
  "spolu %@": "razem %@",
  "Otvoriť okno Prenosy": "Otwórz okno Transfery",
- "Vymazať dokončené": "Wyczyść zakończone"
+ "Vymazať dokončené": "Wyczyść zakończone",
+ "Cesta nesmie začínať pomlčkou: %@": "Ścieżka nie może zaczynać się od myślnika: %@"
 }

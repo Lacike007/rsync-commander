@@ -1425,7 +1425,8 @@
 "Naplánované: „%@“ %@": "Planifié : « %@ » %@",
 "spolu %@": "%@ au total",
 "Otvoriť okno Prenosy": "Ouvrir la fenêtre Transferts",
-"Vymazať dokončené": "Effacer les terminés"
+"Vymazať dokončené": "Effacer les terminés",
+"Cesta nesmie začínať pomlčkou: %@": "Un chemin ne doit pas commencer par un tiret : %@"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -2853,7 +2854,8 @@
 "Naplánované: „%@“ %@": "Programado: «%@» %@",
 "spolu %@": "%@ en total",
 "Otvoriť okno Prenosy": "Abrir la ventana Transferencias",
-"Vymazať dokončené": "Borrar terminadas"
+"Vymazať dokončené": "Borrar terminadas",
+"Cesta nesmie začínať pomlčkou: %@": "Una ruta no puede empezar con un guion: %@"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -4281,7 +4283,8 @@
 "Naplánované: „%@“ %@": "Naplánováno: „%@“ %@",
 "spolu %@": "celkem %@",
 "Otvoriť okno Prenosy": "Otevřít okno Přenosy",
-"Vymazať dokončené": "Vymazat dokončené"
+"Vymazať dokončené": "Vymazat dokončené",
+"Cesta nesmie začínať pomlčkou: %@": "Cesta nesmí začínat pomlčkou: %@"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -5709,6 +5712,7 @@
 "Naplánované: „%@“ %@": "Zaplanowane: „%@” %@",
 "spolu %@": "razem %@",
 "Otvoriť okno Prenosy": "Otwórz okno Transfery",
-"Vymazať dokončené": "Wyczyść zakończone"
+"Vymazať dokončené": "Wyczyść zakończone",
+"Cesta nesmie začínať pomlčkou: %@": "Ścieżka nie może zaczynać się od myślnika: %@"
 }
 }

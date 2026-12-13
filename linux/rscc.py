@@ -18,9 +18,11 @@ import json
 import os
 import plistlib
 import re
+import secrets
 import shlex
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -790,14 +792,14 @@ def askpass_main(prompt: str) -> int:
         if rejected:
             writer.write(T("Uložené heslo server neprijal.") + "\n")
         if "(yes/no" in prompt:
-            writer.write(prompt.rstrip() + "\n" + T("Dôverovať tomuto serveru? [a/N] "))
+            writer.write(safe(prompt.rstrip()) + "\n" + T("Dôverovať tomuto serveru? [a/N] "))
             writer.flush()
             print("yes" if yes(reader.readline()) else "no")
             return 0
         if account:
             writer.write(T("Heslo pre %s: ") % host)
         else:
-            writer.write(prompt.rstrip() + " ")
+            writer.write(safe(prompt.rstrip()) + " ")
         writer.flush()
         password = _read_hidden(reader, writer)
         if account and password and Secrets.available():
@@ -1118,6 +1120,9 @@ def run_transfer(mode: str, args: list[str]) -> int:
     if len(positional) < 2:
         raise UsageError(T("Chýba zdroj alebo cieľ. Pomoc: rscc %s --help") % mode)
     resolved = [local_path(Favorites.resolve(p)) for p in positional]
+    # Cesta, ktorá začína pomlčkou (napr. z upraveného súboru s úlohami či obľúbenými), by jadro vzalo ako voľbu.
+    if any(p.startswith("-") for p in resolved):
+        raise UsageError(T("Cesta nesmie začínať pomlčkou: %s") % safe(next(p for p in resolved if p.startswith("-"))))
     sources, destination = resolved[:-1], resolved[-1]
     if mode in ("mirror", "verify") and len(sources) != 1:
         raise UsageError(T("Zrkadliť sa dá len jeden zdroj.") if mode == "mirror" else
@@ -1467,6 +1472,56 @@ def is_admin() -> bool:
     return hasattr(os, "geteuid") and os.geteuid() == 0
 
 
+def _windows_owner_sid(path) -> str | None:
+    """Vlastník súboru alebo priečinka ako SID (S-1-5-32-544 = Administrators) – None, keď sa nedá zistiť."""
+    import ctypes
+    from ctypes import wintypes
+    advapi32 = ctypes.WinDLL("advapi32")
+    kernel32 = ctypes.WinDLL("kernel32")
+    owner, descriptor = ctypes.c_void_p(), ctypes.c_void_p()
+    advapi32.GetNamedSecurityInfoW.argtypes = [wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p),
+                                               ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    if advapi32.GetNamedSecurityInfoW(str(path), 1, 1, ctypes.byref(owner), None, None, None, ctypes.byref(descriptor)) != 0:
+        return None
+    text = wintypes.LPWSTR()
+    try:
+        if not advapi32.ConvertSidToStringSidW(owner, ctypes.byref(text)):
+            return None
+        value = text.value
+        kernel32.LocalFree(text)
+        return value
+    finally:
+        kernel32.LocalFree(descriptor)
+
+
+def write_windows_policy(path, value: str) -> None:
+    """Zapíše policy.conf s právami správcu tak, aby ho bežný používateľ nemohol vopred podstrčiť ani neskôr zmeniť.
+    Do ProgramData môžu zakladať priečinky všetci: priečinok, ktorý je odkazom (junction) alebo nepatrí správcom,
+    sa odsunie bokom (premenuje sa len samotný odkaz, jeho cieľ ostane nedotknutý) a založí sa nový. Priečinok
+    dostane vlastníka Administrators a práva len pre správcov a SYSTEM (čítať môžu všetci); súbor sa zapíše nanovo,
+    aj keby tam niekto medzitým nejaký vložil. SID namiesto mien skupín – fungujú v každom jazyku Windowsu."""
+    folder = path.parent
+    try:
+        info = os.lstat(folder)
+    except FileNotFoundError:
+        info = None
+    if info is not None:
+        reparse = getattr(info, "st_file_attributes", 0) & 0x400   # FILE_ATTRIBUTE_REPARSE_POINT (junction, odkaz)
+        if reparse or not stat.S_ISDIR(info.st_mode) or _windows_owner_sid(folder) not in ("S-1-5-32-544", "S-1-5-18"):
+            os.rename(folder, folder.with_name(folder.name + ".untrusted-" + secrets.token_hex(4)))
+            info = None
+    if info is None:
+        os.mkdir(folder)   # bez exist_ok: keby ho medzitým niekto založil, zlyhá
+    flags = {"creationflags": 0x08000000}   # CREATE_NO_WINDOW
+    subprocess.run(["icacls", str(folder), "/setowner", "*S-1-5-32-544", "/L"], capture_output=True, check=True, **flags)
+    subprocess.run(["icacls", str(folder), "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F",
+                    "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/L"], capture_output=True, check=True, **flags)
+    if os.path.lexists(path):
+        os.remove(path)
+    with open(path, "x", encoding="ascii", newline="\n") as handle:
+        handle.write(f"# Rsync Commander\nsaved-passwords = {value}\n")
+
+
 def cmd_policy(args: list[str]) -> int:
     """rscc policy [saved-passwords on|off]: zákaz uložených hesiel pre celý počítač (len root / správca)."""
     positional, options = parse("policy", args, {"--help", "-h"})
@@ -1489,13 +1544,12 @@ def cmd_policy(args: list[str]) -> int:
         return EXIT_FAILED
     path = policy_file()
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"# Rsync Commander\nsaved-passwords = {positional[1]}\n", encoding="ascii")
         if ON_WINDOWS:
-            # Do ProgramData môžu bežne zapisovať všetci – priečinok len pre správcov a SYSTEM, čítať môžu všetci.
-            subprocess.run(["icacls", str(path.parent), "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F",
-                            "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX"], capture_output=True, check=True)
+            # ProgramData: priečinok, ktorý si vopred založil bežný používateľ (alebo odkaz inam), sa nepoužije.
+            write_windows_policy(path, positional[1])
         else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(f"# Rsync Commander\nsaved-passwords = {positional[1]}\n", encoding="ascii")
             os.chmod(path, 0o644)
     except (OSError, subprocess.SubprocessError) as problem:
         fail(str(problem))

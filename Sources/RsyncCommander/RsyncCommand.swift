@@ -226,7 +226,9 @@ enum RsyncCommand {
             if options.checksumCompare { args.append("--checksum") }
             if options.dryRun { args.append("--dry-run") }
             if options.bwlimitMB > 0 {
-                args.append("--bwlimit=\(max(1, Int((options.bwlimitMB * 1024).rounded())))")
+                // Obmedzené na 100 GB/s: obrovská alebo nekonečná hodnota by pri prevode na Int zhodila jadro.
+                let limit = options.bwlimitMB.isFinite ? min(options.bwlimitMB, 100_000) : 100_000
+                args.append("--bwlimit=\(max(1, Int((limit * 1024).rounded())))")
             }
             if removeSources { args.append("--remove-source-files") }
             if let dir = options.backupDir, JobOptions.isSafeBackupDir(dir) {

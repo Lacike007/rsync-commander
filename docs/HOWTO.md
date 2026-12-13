@@ -720,10 +720,23 @@ On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`bre
   checksums, copy and verify.
 - **Move and mirror** delete files, so they are off. Allow them with `rscc mcp --allow-changes` in the
   AI app's settings. Even then the AI should run a dry run first and show you the result.
-- Without `--allow-changes` a copy **never overwrites** a file that already exists in the destination. Hidden
-  folders and files (`.ssh`, `.config`, `.zshrc` …), `~/Library`, `AppData` and system folders cannot be a source
-  or a destination and are not transferred from inside a copied folder either (the system temporary folder is allowed). Windows network paths (`\\server\share`) are refused. A server whose host key you do not
+- Without `--allow-changes` a copy **never overwrites** a file that already exists in the destination, and
+  local paths must lie in your **home folder**, the **system temporary folder** or on an **external drive**
+  (`/Volumes/…` on a Mac, `/media`, `/run/media`, `/mnt` on Linux, another drive letter on Windows);
+  everything else (`/`, `/opt`, `/Applications`, `C:\` …) is refused. Even there, hidden folders and files
+  (`.ssh`, `.config`, `.zshrc` …), `~/Library`, `AppData`, folders with programs (every folder on `PATH`,
+  `~/bin`, `~/Applications`), `LaunchAgents`/`LaunchDaemons`, the Windows `Startup` folder and PowerShell
+  profiles (`Documents/PowerShell`, `Documents/WindowsPowerShell`) cannot be a source or a destination and are
+  not transferred from inside a copied folder either (upper and lower case alike). The same rules apply to
+  listing, finding, comparing and checksums; `hidden: true` is ignored. Checksums are computed only for
+  regular files. Windows network paths (`\\server\share`) are refused. A server whose host key you do not
   know yet is not connected (its host-key question is answered “no”).
+- **Servers** are reached only over SSH (`user@server:/path`); the rsync daemon (`rsync://…`, `server::…`) is
+  always refused. Server paths with hidden names, `Library`, `AppData`, `LaunchAgents`, `Startup`,
+  PowerShell profiles, system folders (`/etc`, `/usr`, `/opt`, `/var/root` …, also `C:/Windows`,
+  `/cygdrive/c/…`, `/mnt/c/…`), wildcards, `..` or another user's `~name` are refused, even with
+  `--allow-changes`. Symbolic links on the server cannot be checked from here – a link in an ordinary
+  folder can still lead elsewhere.
 - **Server passwords** come only from the system wallet (Keychain, KWallet/GNOME Keyring, Credential
   Manager) or an SSH key. The AI never sees them.
 - File names and listings the AI receives are data only. Rsync Commander tells it so, but keep an eye

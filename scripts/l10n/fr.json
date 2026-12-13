@@ -1404,5 +1404,6 @@
  "Naplánované: „%@“ %@": "Planifié : « %@ » %@",
  "spolu %@": "%@ au total",
  "Otvoriť okno Prenosy": "Ouvrir la fenêtre Transferts",
- "Vymazať dokončené": "Effacer les terminés"
+ "Vymazať dokončené": "Effacer les terminés",
+ "Cesta nesmie začínať pomlčkou: %@": "Un chemin ne doit pas commencer par un tiret : %@"
 }

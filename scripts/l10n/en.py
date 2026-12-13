@@ -1167,4 +1167,5 @@ EN = {
 "spolu %@": "%@ in total",
 "Otvoriť okno Prenosy": "Open the Transfers Window",
 "Vymazať dokončené": "Clear Finished",
+"Cesta nesmie začínať pomlčkou: %@": "A path must not start with a hyphen: %@",
 }

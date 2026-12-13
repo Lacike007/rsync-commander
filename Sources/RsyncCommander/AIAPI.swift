@@ -493,7 +493,7 @@ enum AIAPI {
         var result: [Int: String] = [:]
         for item in items {
             guard let index = (item["index"] as? Int) ?? (item["index"] as? String).flatMap(Int.init),
-                  names.indices.contains(index), var stem = item["name"] as? String else { continue }
+                  names.indices.contains(index), var stem = (item["name"] as? String).map(visibleOnly) else { continue }
             let original = names[index]
             let ext = (original as NSString).pathExtension
             if !ext.isEmpty, stem.lowercased().hasSuffix("." + ext.lowercased()) { stem = String(stem.dropLast(ext.count + 1)) }
@@ -691,9 +691,18 @@ enum AIAPI {
         """
     }
 
+    /// Bez riadiacich a neviditeľných formátovacích znakov (Cc, Cf – napr. U+202E otočí smer textu a „faktúra‮cod.exe“
+    /// by vyzerala ako .doc) a bez oddeľovačov riadkov.
+    static func visibleOnly(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.filter {
+            !($0.properties.generalCategory == .control || $0.properties.generalCategory == .format
+              || $0.value == 0x2028 || $0.value == 0x2029)
+        }))
+    }
+
     /// Bezpečný cieľový podpriečinok: najviac 2 úrovne, žiadne „..“, „.“ na začiatku, zakázané znaky ani absolútna cesta.
     static func tidyFolder(_ raw: String) -> String? {
-        let parts = raw.replacingOccurrences(of: "\\", with: "/").split(separator: "/").map {
+        let parts = visibleOnly(raw).replacingOccurrences(of: "\\", with: "/").split(separator: "/").map {
             $0.components(separatedBy: CharacterSet(charactersIn: ":*?\"<>|\0\n\r\t")).joined(separator: " ")
                 .trimmingCharacters(in: .whitespaces)
         }.filter { !$0.isEmpty }
@@ -755,9 +764,10 @@ final class AIAnswerController: NSObject, NSWindowDelegate {
         let system = "You help users of Rsync Commander, a file manager that copies files with rsync and ssh, understand an error. "
             + "Explain briefly and in plain words what went wrong and what the user can do about it. Answer in \(language). "
             + "Never ask for passwords or private keys."
-        let controller = AIAnswerController(question: L("Vysvetliť chybu: \(title)"), attachments: [], folder: NSHomeDirectory(),
-                                            sent: details)
-        controller.start(system: system, prompt: "\(title)\n\n\(details)", attachments: [])
+        // V texte chyby môžu byť cesty a názvy súborov: najprv sa ukáže, odošle sa až po kliknutí na Odoslať.
+        let prompt = "\(title)\n\n\(details)"
+        review(title: L("Vysvetliť chybu: \(title)"), system: system, prompt: prompt, shown: prompt,
+               note: L("Odošle sa len text chyby do \(AIAPI.endpointHost(AIAPI.provider))."), folder: NSHomeDirectory())
     }
 
     /// Najprv ukáže, čo presne sa odošle (cesty, názvy), a odošle až po kliknutí na Odoslať.

@@ -1404,5 +1404,6 @@
  "Naplánované: „%@“ %@": "Programado: «%@» %@",
  "spolu %@": "%@ en total",
  "Otvoriť okno Prenosy": "Abrir la ventana Transferencias",
- "Vymazať dokončené": "Borrar terminadas"
+ "Vymazať dokončené": "Borrar terminadas",
+ "Cesta nesmie začínať pomlčkou: %@": "Una ruta no puede empezar con un guion: %@"
 }

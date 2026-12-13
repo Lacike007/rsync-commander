@@ -707,11 +707,22 @@ Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`b
   kontrolné súčty, kopírovať a overovať.
 - **Presun a zrkadlenie** mažú súbory, preto sú vypnuté. Povolíte ich prepínačom `rscc mcp --allow-changes`
   v nastavení aplikácie s AI. Aj potom má AI najprv spraviť skúšku nanečisto a ukázať vám výsledok.
-- Bez `--allow-changes` kopírovanie **nikdy neprepíše** súbor, ktorý v cieli už je. Skryté priečinky a súbory
-  (`.ssh`, `.config`, `.zshrc` …), `~/Library`, `AppData` a systémové priečinky nemôžu byť zdrojom ani cieľom
-  a nepreniesu sa ani zvnútra kopírovaného priečinka (dočasný priečinok systému je povolený).
-  Sieťové cesty Windowsu (`\\server\share`) sa odmietnu. Server, ktorého kľúč ešte nepoznáte, sa nepripojí
-  (otázka na jeho kľúč sa nezobrazí, odpoveď je „nie“).
+- Bez `--allow-changes` kopírovanie **nikdy neprepíše** súbor, ktorý v cieli už je, a miestne cesty musia
+  ležať v **domovskom priečinku**, v **dočasnom priečinku systému** alebo na **externom disku** (`/Volumes/…`
+  na Macu, `/media`, `/run/media`, `/mnt` na Linuxe, iné písmeno disku vo Windowse); všetko ostatné (`/`,
+  `/opt`, `/Applications`, `C:\` …) sa odmietne. Ani tam nemôžu byť zdrojom ani cieľom skryté priečinky
+  a súbory (`.ssh`, `.config`, `.zshrc` …), `~/Library`, `AppData`, priečinky s programami (každý priečinok
+  z `PATH`, `~/bin`, `~/Applications`), `LaunchAgents`/`LaunchDaemons`, priečinok `Startup` vo Windowse
+  a profily PowerShellu (`Documents/PowerShell`, `Documents/WindowsPowerShell`) a nepreniesu sa ani zvnútra
+  kopírovaného priečinka (bez ohľadu na veľké a malé písmená). Rovnaké pravidlá platia pre výpis,
+  hľadanie, porovnanie a kontrolné súčty; `hidden: true` sa ignoruje. Kontrolné súčty sa počítajú len pre
+  obyčajné súbory. Sieťové cesty Windowsu (`\\server\share`) sa odmietnu. Server, ktorého kľúč ešte
+  nepoznáte, sa nepripojí (otázka na jeho kľúč sa nezobrazí, odpoveď je „nie“).
+- **Servery** len cez SSH (`user@server:/cesta`); démon rsyncu (`rsync://…`, `server::…`) sa odmietne vždy.
+  Cesty na serveri so skrytými menami, `Library`, `AppData`, `LaunchAgents`, `Startup`, profilmi PowerShellu,
+  systémovými priečinkami (`/etc`, `/usr`, `/opt`, `/var/root` …, aj `C:/Windows`, `/cygdrive/c/…`,
+  `/mnt/c/…`), zástupnými znakmi, `..` alebo cudzím `~meno` sa odmietnu, aj s `--allow-changes`. Symbolické
+  odkazy na serveri sa odtiaľto overiť nedajú – odkaz v obyčajnom priečinku môže viesť inam.
 - **Heslá k serverom** sa berú len z peňaženky systému (Kľúčenka, KWallet/GNOME Keyring, Správca
   poverení) alebo zo SSH kľúča. Nikdy ich nevidí AI.
 - Názvy súborov a výpisy, ktoré AI dostane, sú len dáta. Rsync Commander jej to výslovne hovorí, ale

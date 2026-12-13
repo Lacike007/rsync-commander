@@ -1404,5 +1404,6 @@
  "Naplánované: „%@“ %@": "Naplánováno: „%@“ %@",
  "spolu %@": "celkem %@",
  "Otvoriť okno Prenosy": "Otevřít okno Přenosy",
- "Vymazať dokončené": "Vymazat dokončené"
+ "Vymazať dokončené": "Vymazat dokončené",
+ "Cesta nesmie začínať pomlčkou: %@": "Cesta nesmí začínat pomlčkou: %@"
 }

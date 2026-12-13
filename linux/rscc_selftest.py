@@ -228,8 +228,15 @@ mcp_src = work / "mcp zdroj"
 mcp_src.mkdir()
 (mcp_src / "faktúra 1.pdf").write_bytes(b"%PDF-1.4 test")
 (mcp_src / "poznámka.txt").write_text("ahoj\n", encoding="utf-8")
+# Priečinok s programami na PATH vnútri povolenej oblasti: nesmie byť cieľom ani sa doň nesmie nič dostať.
+mcp_tree = work / "mcp strom"
+mcp_programs = mcp_tree / "programy"
+mcp_programs.mkdir(parents=True)
+(mcp_tree / "obyčajný.txt").write_text("z", encoding="utf-8")
+(mcp_programs / "nástroj").write_text("#!/bin/sh\n", encoding="utf-8")
 mcp = subprocess.Popen([sys.executable, str(HERE / "rscc.py"), "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                       stderr=subprocess.PIPE, env=env, text=True, encoding="utf-8")
+                       stderr=subprocess.PIPE, env=dict(env, PATH=str(mcp_programs) + os.pathsep + env.get("PATH", "")),
+                       text=True, encoding="utf-8")
 counter = iter(range(1, 1000))
 
 
@@ -328,6 +335,120 @@ try:
     ok, bad = tool("list_folder", path="-oProxyCommand=touch x:path")
     ok2, bad2 = tool("list_folder", path="user@-oProxyCommand=id:/x")
     check("mcp: cesta ako prepínač sa odmietne", not ok and not ok2 and "valid" in bad and "valid" in bad2, f"{bad} | {bad2}")
+
+    def finished(number: int) -> dict:
+        state = {}
+        for _ in range(300):
+            _ok, state = tool("transfer_status", id=number)
+            if not isinstance(state, dict) or state.get("state") != "running":
+                break
+            time.sleep(0.1)
+        return state
+
+    # Zoznam povolených miest: mimo domova, dočasného priečinka a externých diskov nič (koreň disku, priečinok Pythonu).
+    root = os.path.abspath(os.sep)
+    outside = [tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")], destination=root, dry_run=True),
+               tool("start_transfer", mode="copy", sources=[root], destination=str(target), dry_run=True),
+               tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")],
+                    destination=str(Path(sys.executable).resolve().parent), dry_run=True),
+               tool("list_folder", path=root), tool("find_files", folder=root, mask="*"),
+               tool("compare_folders", left=root, right=str(target)), tool("checksums", paths=[os.path.abspath(sys.executable)])]
+    check("mcp: miesta mimo povolených sa odmietnu (aj na čítanie)",
+          all(not ok for ok, _ in outside[:6]) and "error" in outside[6][1][0], str(outside)[:2000])
+    # Priečinok na PATH: cieľ ani podpriečinok nie; zvnútra kopírovaného priečinka sa neprenesie; zdroj „programy“
+    # skopírovaný do jeho rodiča (mcp strom) by ho vytvoril – zakotvený vzor ho vynechá.
+    path_refused = [tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")], destination=str(mcp_programs)),
+                    tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")],
+                         destination=str(mcp_programs / "pod"))]
+    ok, started = tool("start_transfer", mode="copy", sources=[str(mcp_tree)], destination=str(target))
+    tree_state = finished(started["id"]) if ok else started
+    other = work / "mcp iný" / "programy"
+    other.mkdir(parents=True)
+    (other / "podvrh").write_text("#!/bin/sh\n", encoding="utf-8")
+    ok2, started2 = tool("start_transfer", mode="copy", sources=[str(other)], destination=str(mcp_tree))
+    other_state = finished(started2["id"]) if ok2 else started2
+    check("mcp: priečinok s programami (PATH) sa nezmení ani neprenesie",
+          all(not ok for ok, _ in path_refused) and "PATH" in path_refused[0][1]
+          and (target / mcp_tree.name / "obyčajný.txt").exists() and not (target / mcp_tree.name / "programy").exists()
+          and not (mcp_programs / "podvrh").exists(), f"{path_refused} | {tree_state} | {other_state}")
+    # Knižnica bez ohľadu na veľkosť písmen (disk macOS/Windowsu ju nerozlišuje) sa zvnútra priečinka neprenesie.
+    library = work / "mcp knižnica"
+    (library / "library" / "LaunchAgents").mkdir(parents=True)
+    (library / "library" / "LaunchAgents" / "agent.plist").write_text("x", encoding="utf-8")
+    (library / "dobrý.txt").write_text("x", encoding="utf-8")
+    ok, started = tool("start_transfer", mode="copy", sources=[str(library)], destination=str(target))
+    lib_state = finished(started["id"]) if ok else started
+    check("mcp: library/LaunchAgents (malými) sa neprenesie", (target / library.name / "dobrý.txt").exists()
+          and not (target / library.name / "library").exists(), str(lib_state))
+    refused_local = [tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")],
+                          destination=str(work / "x" / "Documents" / "WindowsPowerShell")),
+                     tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")],
+                          destination=str(work / "x" / "Start Menu" / "Programs" / "Startup")),
+                     tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")],
+                          destination=str(work / "x" / "launchagents")),
+                     tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")],
+                          destination=str(Path.home() / "bin")),
+                     tool("start_transfer", mode="copy", sources=[str(mcp_src / "poznámka.txt")],
+                          destination=str(Path.home() / "Applications"))]
+    check("mcp: profily PowerShellu, Startup, LaunchAgents, ~/bin a ~/Applications sa odmietnu",
+          all(not ok for ok, _ in refused_local), str(refused_local))
+    # Démon rsyncu (rsync://, server::) nikde, ani pri porovnaní a výpise.
+    daemon = [tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination="rsync://127.0.0.1:9/upload", dry_run=True),
+              tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination="RSYNC://127.0.0.1/x", dry_run=True),
+              tool("start_transfer", mode="copy", sources=["127.0.0.1::modul/ls"], destination=str(target), dry_run=True),
+              tool("compare_folders", left=str(mcp_src), right="rsync://127.0.0.1:9/x"),
+              tool("compare_folders", left=str(mcp_src), right="127.0.0.1::x"),
+              tool("list_folder", path="rsync://127.0.0.1:9/x"), tool("list_folder", path="127.0.0.1::x")]
+    check("mcp: démon rsyncu (rsync://, server::) sa odmietne", all(not ok and "daemon" in text for ok, text in daemon),
+          str(daemon))
+    # Server: mená bez ohľadu na veľkosť písmen, tvary Windowsu a ďalšie systémové priečinky.
+    remote = ["srv.example:Library/LaunchAgents", "srv.example:/home/u/.SSH", "srv.example:C:/Windows/System32",
+              "srv.example:c:\\Program Files\\x", "srv.example:/cygdrive/c/windows", "srv.example:/mnt/c/ProgramData",
+              "srv.example:AppData/Roaming/Microsoft/Windows/Start Menu/Programs/Startup",
+              "srv.example:Documents/WindowsPowerShell", "srv.example:/var/root/x", "srv.example:/LIB64",
+              "srv.example:/opt/x", "srv.example:/private/etc/x", "srv.example:/var/cron/tabs", "srv.example:/System/x"]
+    remote_refused = [tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination=r, dry_run=True) for r in remote]
+    check("mcp: chránené miesta na serveri sa odmietnu", all(not ok for ok, _ in remote_refused),
+          str(list(zip(remote, remote_refused))))
+    # hidden=true bez --allow-changes nič nezmení; skrytý priečinok sa nedá vypísať, porovnať ani spočítať.
+    (hidden / "kľúč").write_text("tajné", encoding="utf-8")
+    ok, listing = tool("list_folder", path=str(work), hidden=True)
+    ok2, found = tool("find_files", folder=str(work), mask="*", hidden=True)
+    read_refused = [tool("list_folder", path=str(hidden), hidden=True), tool("find_files", folder=str(hidden), mask="*"),
+                    tool("compare_folders", left=str(hidden), right=str(target))]
+    ok3, sums = tool("checksums", paths=[str(hidden / "kľúč")])
+    check("mcp: skryté položky sa nevypíšu ani pri hidden=true",
+          ok and ok2 and not any(e["name"].startswith(".") for e in listing["entries"])
+          and not any("/." in f["path"].replace("\\", "/") for f in found["files"])
+          and all(not ok for ok, _ in read_refused) and "error" in sums[0] and "sha256" not in sums[0],
+          f"{listing} | {found} | {read_refused} | {sums}"[:3000])
+    # Kontrolné súčty len obyčajných súborov (priečinok, FIFO by čakal donekonečna).
+    special = [str(mcp_src)]
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(work / "mcp fifo")
+        special.append(str(work / "mcp fifo"))
+    ok, sums = tool("checksums", paths=special)
+    check("mcp: checksums odmietne priečinok a FIFO", ok and all("error" in item for item in sums), str(sums))
+    # Čísla: rýchlosť konečná 0–100000, id prenosu celé číslo.
+    numbers = [tool("start_transfer", mode="copy", sources=[str(mcp_src)], destination=str(target), dry_run=True,
+                    bandwidth_mb=value) for value in (float("nan"), float("inf"), 1e300, -1, 100001, True)]
+    numbers += [tool("transfer_status", id=[1]), tool("transfer_status", id="1"), tool("cancel_transfer", id=1.5)]
+    check("mcp: neplatné čísla (NaN, nekonečno, obrovské, id) sa odmietnu",
+          all(not ok for ok, _ in numbers) and "bandwidth_mb" in numbers[0][1], str(numbers))
+    # Riadiace a neviditeľné znaky v názvoch ako \uXXXX (U+202E by otočil text pred používateľom).
+    if not rscc.ON_WINDOWS:
+        tricky = work / "mcp znaky"
+        tricky.mkdir()
+        (tricky / "faktúra\u202efdp.exe").write_text("x", encoding="utf-8")
+        (tricky / "a\u200bb\x85c\x1bd").write_text("x", encoding="utf-8")
+        raw = ask("tools/call", {"name": "list_folder", "arguments": {"path": str(tricky)}})["result"]["content"][0]["text"]
+        try:
+            names_back = sorted(e["name"] for e in json.loads(raw)["entries"])
+        except (ValueError, KeyError, TypeError):
+            names_back = []
+        check("mcp: riadiace a formátovacie znaky v názvoch ako \\uXXXX",
+              not any(c in raw for c in "\u202e\u200b\x85\x1b") and "\\u202e" in raw and "\\u200b" in raw
+              and "\\u0085" in raw and names_back == sorted(["faktúra\u202efdp.exe", "a\u200bb\x85c\x1bd"]), raw)
     ok, _ = tool("nie_je")
     check("mcp: neznámy nástroj je chyba nástroja", not ok)
     check("mcp: neznáma metóda", ask("resources/list").get("error", {}).get("code") == -32601)
@@ -338,6 +459,17 @@ finally:
     except subprocess.TimeoutExpired:
         mcp.kill()
 check("mcp: po odpojení klienta skončí", mcp.returncode == 0, mcp.stderr.read() if mcp.stderr else "")
+
+# Hľadanie má rozpočet: po limite vráti, čo našlo, s poznámkou (priamo cez modul, limit znížený).
+import rscc_mcp  # noqa: E402
+rscc_mcp.core = rscc
+saved_budget = rscc_mcp.FIND_BUDGET_ENTRIES
+rscc_mcp.FIND_BUDGET_ENTRIES = 3
+try:
+    cut = rscc_mcp.Server(False).tool_find_files({"folder": str(work), "mask": "*"})
+finally:
+    rscc_mcp.FIND_BUDGET_ENTRIES = saved_budget
+check("mcp: find_files sa po rozpočte zastaví s poznámkou", cut.get("truncated") and "note" in cut, str(cut)[:500])
 
 print("Všetko prešlo." if not failed else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

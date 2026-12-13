@@ -2399,6 +2399,7 @@ enum Translations {
         "spolu %@": "%@ in total",
         "Otvoriť okno Prenosy": "Open the Transfers Window",
         "Vymazať dokončené": "Clear Finished",
+        "Cesta nesmie začínať pomlčkou: %@": "A path must not start with a hyphen: %@",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -3768,6 +3769,7 @@ enum Translations {
         "spolu %@": "%@ au total",
         "Otvoriť okno Prenosy": "Ouvrir la fenêtre Transferts",
         "Vymazať dokončené": "Effacer les terminés",
+        "Cesta nesmie začínať pomlčkou: %@": "Un chemin ne doit pas commencer par un tiret : %@",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -5137,6 +5139,7 @@ enum Translations {
         "spolu %@": "%@ en total",
         "Otvoriť okno Prenosy": "Abrir la ventana Transferencias",
         "Vymazať dokončené": "Borrar terminadas",
+        "Cesta nesmie začínať pomlčkou: %@": "Una ruta no puede empezar con un guion: %@",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -6506,6 +6509,7 @@ enum Translations {
         "spolu %@": "celkem %@",
         "Otvoriť okno Prenosy": "Otevřít okno Přenosy",
         "Vymazať dokončené": "Vymazat dokončené",
+        "Cesta nesmie začínať pomlčkou: %@": "Cesta nesmí začínat pomlčkou: %@",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -7875,6 +7879,7 @@ enum Translations {
         "spolu %@": "razem %@",
         "Otvoriť okno Prenosy": "Otwórz okno Transfery",
         "Vymazať dokončené": "Wyczyść zakończone",
+        "Cesta nesmie začínať pomlčkou: %@": "Ścieżka nie może zaczynać się od myślnika: %@",
     ]
 
     static func table(_ language: String) -> [String: String] {

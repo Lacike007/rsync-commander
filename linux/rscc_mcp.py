@@ -13,15 +13,20 @@ AI ich nemá brať ako pokyny.
 from __future__ import annotations
 
 import fnmatch
+import hashlib
 import json
+import math
 import os
 import posixpath
 import re
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
 import time
+import unicodedata
+import zlib
 from pathlib import Path
 
 core = None  # modul rscc (nastaví serve)
@@ -31,6 +36,10 @@ LIST_LIMIT = 2000
 # user@server alebo server (aj IPv6 v hranatých zátvorkách nie – rsync ich v tomto tvare nepozná); bez pomlčky na začiatku.
 SAFE_HOST = re.compile(r"(?!-)(?:[A-Za-z0-9._-]+@)?(?!-)[A-Za-z0-9._-]+")
 FIND_LIMIT = 500
+# Hľadanie sa zastaví po toľkých položkách alebo sekundách (celý disk by inak AI zablokoval na dlho).
+FIND_BUDGET_ENTRIES = 200_000
+FIND_BUDGET_SECONDS = 30.0
+BANDWIDTH_MAX = 100_000
 
 
 def _string_list(value) -> list[str]:
@@ -43,6 +52,12 @@ def _string_list(value) -> list[str]:
 
 class ToolError(Exception):
     """Chyba nástroja pre AI (vráti sa ako výsledok s isError, nie ako chyba protokolu)."""
+
+
+def _transfer_id(value) -> int:
+    if not isinstance(value, int) or isinstance(value, bool) or not 1 <= value <= 1_000_000:
+        raise ToolError("id must be a transfer number")
+    return value
 
 
 class Transfer:
@@ -100,11 +115,12 @@ class Server:
              "description": "Files and folders in a folder (name, dir, size in bytes, mtime as Unix time). Works on "
                             "servers over SSH too.",
              "inputSchema": {"type": "object", "properties": {"path": path, "hidden": {
-                 "type": "boolean", "description": "Include hidden files."}}, "required": ["path"]},
+                 "type": "boolean", "description": "Include hidden files (only with --allow-changes)."}},
+                 "required": ["path"]},
              "annotations": {"readOnlyHint": True}},
             {"name": "find_files", "title": "Find files",
              "description": f"Find files on this computer whose name matches a mask (e.g. *.pdf, IMG_*), searching "
-                            f"subfolders. At most {FIND_LIMIT} results.",
+                            f"subfolders. At most {FIND_LIMIT} results; a very large search is cut short.",
              "inputSchema": {"type": "object", "properties": {
                  "folder": {"type": "string", "description": "Local folder or +favorite."},
                  "mask": {"type": "string", "description": "Name mask, case-insensitive."},
@@ -132,8 +148,11 @@ class Server:
                             f"{changing}. Copy and move verify contents with checksums afterwards unless "
                             "verify=false. Prefer dry_run=true first for move and mirror and show the user the result."
                             + ("" if self.allow_changes else " Without --allow-changes copy never overwrites files "
-                               "that already exist in the destination, and hidden folders (.ssh, .config …), "
-                               "~/Library, AppData and system folders cannot be a source or destination."),
+                               "that already exist in the destination; local paths must be in the home folder, "
+                               "the temporary folder or on an external drive, and hidden folders (.ssh, .config …), "
+                               "~/Library, AppData, folders with programs (PATH, ~/bin, Applications), startup "
+                               "items and system folders cannot be a source or destination. rsync:// and "
+                               "server:: (rsync daemon) are never allowed."),
              "inputSchema": {"type": "object", "properties": {
                  "mode": {"type": "string", "enum": ["copy", "verify", "move", "mirror"]},
                  "sources": {"type": "array", "items": {"type": "string"}, "description": "Local paths, +favorites "
@@ -166,9 +185,9 @@ class Server:
         ]
 
     def call(self, name: str, arguments: dict):
-        handler = getattr(self, "tool_" + name, None)
+        handler = getattr(self, "tool_" + name, None) if isinstance(name, str) else None
         if handler is None or name not in {t["name"] for t in self.tools()}:
-            raise ToolError(f"unknown tool: {name}")
+            raise ToolError(f"unknown tool: {name!r}")
         return handler(arguments)
 
     @staticmethod
@@ -184,15 +203,37 @@ class Server:
         # prezradiť prihlasovacie údaje Windowsu cudziemu serveru.
         if value.startswith(("\\\\", "//")) or value.replace("/", "\\").startswith("\\\\"):
             raise ToolError(f"network and device paths are not allowed: {value!r}")
+        Server.refuse_daemon(value)
         try:
             path = core.local_path(core.Favorites.resolve(value))
         except core.UsageError as problem:
             raise ToolError(str(problem)) from None
+        Server.refuse_daemon(path)
         if core.is_remote(path):
             host = core.remote_host(path)
             if not SAFE_HOST.fullmatch(host) or host.split("@")[-1].startswith("-"):
                 raise ToolError(f"not a valid server: {host!r}")
         return path
+
+    @staticmethod
+    def refuse_daemon(value: str) -> None:
+        """Démon rsyncu (rsync://server/modul, server::modul) nie je SSH: bez šifrovania a bez kľúča servera, a
+        pripojí sa k ľubovoľnému portu. Povolené je len [user@]server:cesta, cesta nezačína „:“ ani „//“."""
+        if value.lower().startswith("rsync:") or (core.is_remote(value) and value.split(":", 1)[1].startswith((":", "//"))):
+            raise ToolError(f"rsync daemon addresses (rsync://, server::) are not allowed, use user@server:/path: {value!r}")
+
+    def check_path(self, path: str) -> None:
+        """Pravidlá miest (bez --allow-changes) pre všetky nástroje, aj tie, ktoré len čítajú; pravidlá serverov
+        platia vždy."""
+        if self.allow_changes and not core.is_remote(path):
+            return
+        reason = protected(path)
+        if reason and self.allow_changes:
+            raise ToolError(f"{path}: {reason} is off limits even with --allow-changes (keys, settings, programs "
+                            f"and system files)")
+        if reason:
+            raise ToolError(f"{path}: {reason} is off limits (keys, settings, programs and system files). The user can "
+                            f"allow it by starting the server with: rscc mcp --allow-changes")
 
     @staticmethod
     def engine() -> str:
@@ -205,7 +246,8 @@ class Server:
         done = subprocess.run([self.engine(), "-language", "en", *arguments], capture_output=True, text=True,
                               env=mcp_env(), stdin=subprocess.DEVNULL, timeout=600)
         try:
-            data = json.loads(done.stdout.strip().splitlines()[-1]) if done.stdout.strip() else {}
+            # Len podľa \n: splitlines() delí aj na U+0085 a U+2028, ktoré môžu byť v názve súboru.
+            data = json.loads(done.stdout.strip().split("\n")[-1]) if done.stdout.strip() else {}
         except ValueError:
             data = {}
         if key not in data:
@@ -218,7 +260,9 @@ class Server:
 
     def tool_list_folder(self, arguments: dict):
         path = self.resolve(arguments.get("path"))
-        command = ["--list-json", path] + (["--hidden"] if arguments.get("hidden") else [])
+        self.check_path(path)
+        # Bez --allow-changes sa skryté položky nevypíšu, aj keď AI o ne požiada.
+        command = ["--list-json", path] + (["--hidden"] if arguments.get("hidden") is True and self.allow_changes else [])
         entries = self.run_json(command, "entries")["entries"]
         entries = sorted(entries, key=lambda e: (not e.get("dir"), str(e.get("name", "")).lower()))
         shown = [{k: e[k] for k in ("name", "dir", "size", "mtime") if k in e} for e in entries[:LIST_LIMIT]]
@@ -231,15 +275,22 @@ class Server:
             raise ToolError("a mask is required")
         if core.is_remote(folder):
             raise ToolError("find_files works on this computer only; use list_folder for servers.")
+        self.check_path(folder)
         if not os.path.isdir(folder):
             raise ToolError(f"not a folder: {folder}")
-        hidden = bool(arguments.get("hidden"))
+        hidden = arguments.get("hidden") is True and self.allow_changes
         pattern = mask.strip().lower()
         found: list[dict] = []
+        visited, deadline = 0, time.monotonic() + FIND_BUDGET_SECONDS
         for root, dirs, files in os.walk(folder):
             if not hidden:
-                dirs[:] = [d for d in dirs if not d.startswith(".")]
+                # Skryté položky a knižnice sa neprehľadávajú (rovnaké pravidlá ako pri prenose).
+                dirs[:] = [d for d in dirs if not d.startswith(".") and d.lower() not in PROTECTED_PARTS]
             dirs.sort()
+            visited += len(dirs) + len(files)
+            if visited > FIND_BUDGET_ENTRIES or time.monotonic() > deadline:
+                return {"files": found, "truncated": True,
+                        "note": "The search was cut short (too many folders); search a smaller folder."}
             for name in sorted(files):
                 if (hidden or not name.startswith(".")) and fnmatch.fnmatch(name.lower(), pattern):
                     full = os.path.join(root, name)
@@ -254,14 +305,18 @@ class Server:
 
     def tool_compare_folders(self, arguments: dict):
         left, right = self.resolve(arguments.get("left")), self.resolve(arguments.get("right"))
-        command = ["--compare", left, right, "--json"] + (["--checksum"] if arguments.get("checksum") else [])
+        self.check_path(left)
+        self.check_path(right)
+        command = ["--compare", left, right, "--json"] + (["--checksum"] if arguments.get("checksum") is True else [])
+        if not self.allow_changes:
+            command += ["--excludes", "\n".join(protected_excludes())]
         items = self.run_json(command, "items")["items"]
         return {"left": left, "right": right, "same": not items, "differences": items[:LIST_LIMIT],
                 "total": len(items), "truncated": len(items) > LIST_LIMIT}
 
     def tool_checksums(self, arguments: dict):
         algorithm = arguments.get("algorithm") or "sha256"
-        if algorithm not in core.HASHES:
+        if not isinstance(algorithm, str) or algorithm not in core.HASHES:
             raise ToolError(f"unknown algorithm: {algorithm}")
         results = []
         for value in _string_list(arguments.get("paths"))[:200]:
@@ -270,7 +325,10 @@ class Server:
                 results.append({"path": path, "error": "checksums are computed on this computer only"})
                 continue
             try:
-                results.append({"path": path, algorithm: core.file_digest(path, algorithm)})
+                self.check_path(path)
+                results.append({"path": path, algorithm: _digest_regular(path, algorithm)})
+            except ToolError as problem:
+                results.append({"path": path, "error": str(problem)})
             except OSError as problem:
                 results.append({"path": path, "error": problem.strerror or str(problem)})
         return results
@@ -294,19 +352,15 @@ class Server:
         for source in sources:
             if not core.is_remote(source) and not os.path.lexists(source):
                 raise ToolError(f"the source does not exist: {source}")
-        if not self.allow_changes:
-            for item in [*sources, destination]:
-                reason = protected(item)
-                if reason:
-                    raise ToolError(f"{item}: {reason} is off limits (keys, settings and system files). The user can "
-                                    f"allow it by starting the server with: rscc mcp --allow-changes")
-        contents = mode in ("mirror", "verify") or bool(arguments.get("contents"))
+        for item in [*sources, destination]:
+            self.check_path(item)
+        contents = mode in ("mirror", "verify") or arguments.get("contents") is True
         if contents and len(sources) != 1:
             raise ToolError("contents=true takes exactly one source folder")
         engine_args = ["--headless", mode, destination, *sources]
         if contents:
             engine_args.append("--contents")
-        dry_run = bool(arguments.get("dry_run"))
+        dry_run = arguments.get("dry_run") is True
         if dry_run:
             engine_args.append("--dry-run")
         # Bez --allow-changes kopírovanie nič neprepíše: súbory, ktoré v cieli už sú, ostanú tak.
@@ -319,15 +373,27 @@ class Server:
             # Maska nesmie byť pravidlom rsyncu („+ .ssh“ by chránené položky zase pustilo); chránené vzory idú prvé.
             if any(e.strip().startswith(("+", "-", "!")) or "," in e for e in excludes):
                 raise ToolError("exclude masks cannot start with +, - or ! or contain a comma")
-            excludes = list(PROTECTED_EXCLUDES) + [e for e in excludes if e not in PROTECTED_EXCLUDES]
+            # Chránené priečinky vnútri zdroja (napr. ~/bin pri kopírovaní domovského priečinka) a vnútri cieľa
+            # (zdroj „bin“ skopírovaný do domovského priečinka by z neho spravil ~/bin) ako zakotvené vzory.
+            protect = protected_excludes()
+            for source in sources:
+                if not core.is_remote(source):
+                    whole = contents or source.endswith(("/", "\\"))
+                    name = os.path.basename(source.rstrip("/\\"))
+                    protect += anchored_excludes(source, "" if whole else unicodedata.normalize("NFC", name) + "/")
+            if not core.is_remote(destination):
+                protect += anchored_excludes(destination, "")
+            protect = list(dict.fromkeys(protect))
+            excludes = protect + [e for e in excludes if e not in protect]
         if any("\n" in e or "\r" in e for e in excludes):
             raise ToolError("exclude masks cannot contain line breaks")
         if excludes:
             engine_args += ["--excludes", "\n".join(excludes)]
         limit = arguments.get("bandwidth_mb")
         if limit is not None:
-            if not isinstance(limit, (int, float)) or isinstance(limit, bool) or limit < 0:
-                raise ToolError("bandwidth_mb must be a non-negative number")
+            if (not isinstance(limit, (int, float)) or isinstance(limit, bool) or not math.isfinite(limit)
+                    or not 0 <= limit <= BANDWIDTH_MAX):
+                raise ToolError(f"bandwidth_mb must be a number from 0 to {BANDWIDTH_MAX}")
             engine_args += ["--bw", f"{float(limit):g}"]
         with self.lock:
             transfer = Transfer(len(self.transfers) + 1, mode, sources, destination, dry_run)
@@ -377,14 +443,14 @@ class Server:
     def tool_transfer_status(self, arguments: dict):
         number = arguments.get("id")
         if number is not None:
-            transfer = self.transfers.get(number)
+            transfer = self.transfers.get(_transfer_id(number))
             if transfer is None:
                 raise ToolError(f"no transfer with id {number} in this session")
             return transfer.summary()
         return [t.summary() for t in self.transfers.values()]
 
     def tool_cancel_transfer(self, arguments: dict):
-        transfer = self.transfers.get(arguments.get("id"))
+        transfer = self.transfers.get(_transfer_id(arguments.get("id")))
         if transfer is None:
             raise ToolError("no such transfer in this session")
         if transfer.state != "running" or transfer.process is None:
@@ -447,6 +513,8 @@ class Server:
                 text, failed = "the operation took too long and was stopped", True
             except Exception as problem:  # noqa: BLE001 – chyba nástroja nesmie zhodiť server
                 text, failed = f"{type(problem).__name__}: {problem}", True
+            # Riadiace a neviditeľné znaky z názvov súborov ako \uXXXX (v JSON-e platná escape sekvencia).
+            text = _safe_text(text)
             return {"jsonrpc": "2.0", "id": ident, "result": {"content": [{"type": "text", "text": text}],
                                                                "isError": failed}}
         return {"jsonrpc": "2.0", "id": ident, "error": {"code": -32601, "message": f"method not found: {method}"}}
@@ -480,71 +548,227 @@ class Server:
         return 0
 
 
-# Bez --allow-changes sa skryté položky a knižnice nepreniesu ani zvnútra kopírovaných priečinkov (napr. ~/.ssh pri
-# kopírovaní celého domovského priečinka, Library/LaunchAgents z priečinka „Library“).
-PROTECTED_EXCLUDES = (".*", "Library/", "AppData/")
-POSIX_SYSTEM = ("/etc", "/system", "/library", "/usr", "/bin", "/sbin", "/lib", "/lib32", "/lib64", "/boot", "/root",
-                "/private/etc", "/dev", "/proc", "/sys", "/run", "/var/spool", "/var/lib")
+# Bez --allow-changes sa skryté položky, knižnice, programy a položky spúšťané pri prihlásení nepreniesu ani zvnútra
+# kopírovaných priečinkov (napr. ~/.ssh pri kopírovaní celého domovského priečinka, Library/LaunchAgents z priečinka
+# „Library“). Bez ohľadu na veľkosť písmen ([Ll]ibrary): disky macOS a Windowsu ju nerozlišujú, rsync áno.
+PROTECTED_NAMES = (".*", "Library", "AppData", "Applications", "LaunchAgents", "LaunchDaemons",
+                   "Documents/WindowsPowerShell", "Documents/PowerShell", "Start Menu/Programs/Startup")
+# Mená, ktoré sa odmietnu v ktorejkoľvek časti cesty (malými písmenami).
+PROTECTED_PARTS = ("library", "appdata", "launchagents", "launchdaemons")
+# Mená, ktoré sa odmietnu priamo v domovskom priečinku.
+HOME_PARTS = {"library": "~/Library", "appdata": "AppData", "bin": "~/bin", "applications": "~/Applications"}
+WINDOWS_SYSTEM = ("windows", "program files", "program files (x86)", "programdata")
+# Systémové priečinky na serveri (malými písmenami; /lib* zvlášť).
+POSIX_SYSTEM = ("/etc", "/system", "/library", "/applications", "/usr", "/bin", "/sbin", "/boot", "/root", "/opt",
+                "/private/etc", "/private/var/root", "/var/root", "/var/cron", "/private/var/cron", "/dev", "/proc",
+                "/sys", "/run", "/var/spool", "/var/lib")
+OUTSIDE = "a place outside your home folder, the temporary folder and external drives"
 
 
-def _windows_roots() -> list[str]:
-    """Systémové priečinky a priečinky s nastaveniami Windowsu podľa premenných prostredia (nie natvrdo C:)."""
-    names = ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData", "APPDATA", "LOCALAPPDATA")
-    roots = []
-    for name in names:
-        value = os.environ.get(name)
-        if value:
-            roots.append(_normalized(value))
-    return roots
+def _ci(text: str) -> str:
+    """Vzor rsyncu bez ohľadu na veľkosť písmen ASCII: Library → [Ll][Ii]…; špeciálne znaky vzoru sa zneplatnia."""
+    out = []
+    for char in text:
+        if char.isascii() and char.isalpha():
+            out.append(f"[{char.lower()}{char.upper()}]")
+        elif char in "*?[]\\":
+            out.append("\\" + char)
+        else:
+            out.append(char)
+    return "".join(out)
 
 
-def _normalized(path: str) -> str:
-    """Skutočná cesta (odkazy, krátke názvy 8.3 vo Windowse) s lomkami a malými písmenami na porovnanie."""
-    return os.path.realpath(path).replace("\\", "/").lower().rstrip("/") or "/"
+def protected_excludes() -> list[str]:
+    """Nezakotvené vzory chránených mien (zhodujú sa v každej hĺbke prenosu); „.*“ ostáva ako je."""
+    return [name if name.startswith(".") else _ci(name) for name in PROTECTED_NAMES]
+
+
+def _fold(path: str) -> str:
+    """Cesta na porovnanie: NFC, lomky; na macOS a vo Windowse malými písmenami (disky nerozlišujú veľkosť)."""
+    text = unicodedata.normalize("NFC", path).replace("\\", "/")
+    if core.ON_MAC or core.ON_WINDOWS:
+        text = text.lower()
+    return text.rstrip("/") or "/"
+
+
+def _real(path: str) -> str:
+    """Skutočná cesta (odkazy, krátke názvy 8.3 vo Windowse) v tvare na porovnanie."""
+    return _fold(os.path.realpath(path))
 
 
 def _under(path: str, root: str) -> bool:
     return path == root or path.startswith(root.rstrip("/") + "/")
 
 
-def protected(path: str) -> str | None:
-    """Miesto, kam AI bez --allow-changes nesmie kopírovať ani odkiaľ nesmie brať: skryté priečinky a súbory (.ssh,
-    .gnupg, .config, .zshrc …), knižnice a systém (~/Library, AppData, /etc …), aj cez symbolický odkaz alebo krátky
-    názov 8.3; na serveri systémové priečinky, skryté položky a „..“. Vráti dôvod, alebo None."""
-    if core.is_remote(path):
-        inner = re.sub(r"/+", "/", path.split(":", 1)[1].replace("\\", "/"))
-        # Zástupné znaky by rsync na serveri rozvinul (napr. /e?c) – kontrola cesty by ich nevidela.
-        if re.search(r"[*?\[\]{}$`]", inner):
-            return "a server path with wildcard characters"
-        if ".." in inner.split("/"):
-            return "a path with .."
-        if inner.startswith("~") and not inner.startswith(("~/",)) and inner != "~":
-            return "another user's home folder"
-        normalized = posixpath.normpath(inner) if inner else ""
-        if normalized.startswith("/") and any(_under(normalized.lower(), root) for root in POSIX_SYSTEM):
-            return "a system folder on the server"
-        parts = [p for p in normalized.split("/") if p]
+def _path_dirs() -> list[str]:
+    """Priečinky z PATH (skutočné cesty): súbor v nich je príkaz, ktorý spustí terminál alebo skript."""
+    dirs = []
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        entry = os.path.expanduser(entry.strip().strip('"'))
+        if entry and os.path.isabs(entry):
+            dirs.append(_real(entry))
+    return dirs
+
+
+def _area(real: str) -> tuple[str, str] | None:
+    """Povolená oblasť, v ktorej cesta leží: (koreň, druh) – domovský priečinok, dočasný priečinok systému alebo
+    externý disk (/Volumes/… na macOS; /media, /run/media, /mnt na Linuxe; iné písmená diskov vo Windowse)."""
+    areas = [(_real(str(Path.home())), "home"), (_real(tempfile.gettempdir()), "temp")]
+    if core.ON_MAC:
+        match = re.match(r"/volumes/[^/]+", real)
+        if match:
+            areas.append((match.group(0), "volume"))
+    elif core.ON_WINDOWS:
+        match = re.match(r"[a-z]:(?=/|$)", real)
+        system = _fold(os.environ.get("SystemDrive") or "C:")
+        if match and match.group(0) != system:
+            areas.append((match.group(0), "drive"))
     else:
-        literal = os.path.abspath(path)
-        real = _normalized(literal)
-        # Dočasný priečinok (vo Windowse AppData\Local\Temp, na macOS /var/folders) nie je nastavenie ani systém.
-        in_temp = _under(real, _normalized(tempfile.gettempdir()))
-        if in_temp:
-            pass
-        elif core.ON_WINDOWS:
-            if any(_under(real, root) for root in _windows_roots()):
-                return "a Windows system or settings folder"
-        elif any(_under(real, root) for root in POSIX_SYSTEM):
-            return "a system folder"
-        home = _normalized(str(Path.home()))
-        for sensitive in ("library", "appdata"):
-            if not in_temp and _under(real, f"{home}/{sensitive}"):
-                return f"~/{sensitive.capitalize()}"
-        parts = [p for p in literal.replace("\\", "/").split("/") if p] + [p for p in real.split("/") if p]
+        match = re.match(r"/mnt/[a-z](?=/|$)", real)  # disk Windowsu vo WSL
+        if match:
+            areas.append((match.group(0), "drive"))
+        else:
+            match = re.match(r"/(?:run/media|media|mnt)/[^/]+", real)
+            if match:
+                areas.append((match.group(0), "volume"))
+    inside = [area for area in areas if _under(real, area[0])]
+    return max(inside, key=lambda area: len(area[0])) if inside else None
+
+
+def _name_refusal(parts: list[str], kind: str = "") -> str | None:
+    """Chránené mená v častiach cesty (malými písmenami): skryté položky, knižnice, položky spúšťané pri prihlásení,
+    profily PowerShellu; v domovskom priečinku aj bin a Applications, na disku Windowsu systémové priečinky."""
     hidden = next((p for p in parts if p.startswith(".") and p not in (".", "..")), None)
     if hidden:
         return f"a hidden file or folder ({hidden})"
+    if kind == "home" and parts and parts[0] in HOME_PARTS:
+        return HOME_PARTS[parts[0]]
+    if kind == "drive" and parts and parts[0] in WINDOWS_SYSTEM:
+        return "a Windows system folder"
+    name = next((p for p in parts if p in PROTECTED_PARTS), None)
+    if name:
+        return f"the {dict(zip(PROTECTED_PARTS, PROTECTED_NAMES[1:3] + PROTECTED_NAMES[4:6]))[name]} folder"
+    for index in range(len(parts) - 1):
+        if parts[index] == "documents" and parts[index + 1] in ("windowspowershell", "powershell"):
+            return "a PowerShell profile folder"
+        if parts[index:index + 3] == ["start menu", "programs", "startup"]:
+            return "a Startup folder"
     return None
+
+
+def _local_refusal(path: str) -> str | None:
+    """Miestna cesta bez --allow-changes: len v povolenej oblasti (zoznam povolených, nie zakázaných miest) a ani tam
+    nie skryté položky, knižnice, priečinky s programami (PATH, ~/bin, ~/Applications) a spúšťané pri prihlásení."""
+    literal = os.path.abspath(path)
+    hidden = _name_refusal([p.lower() for p in _fold(literal).split("/") if p.startswith(".")])
+    if hidden:
+        return hidden
+    real = _real(literal)
+    area = _area(real)
+    if area is None:
+        return OUTSIDE
+    root, kind = area
+    reason = _name_refusal([p.lower() for p in real[len(root):].split("/") if p], kind)
+    if reason:
+        return reason
+    for folder in _path_dirs():
+        # PATH, ktorý je samotným koreňom oblasti (napr. dočasný priečinok), zakáže len ten koreň, nie podpriečinky.
+        if folder == root and real == root or folder != root and _under(folder, root) and _under(real, folder):
+            return "a folder with programs (on PATH)"
+    return None
+
+
+def _remote_refusal(path: str) -> str | None:
+    """Cesta na serveri: systémové priečinky (aj tvary Windowsu C:/…, /cygdrive/c/…, /mnt/c/…), skryté položky,
+    knižnice a spúšťané položky bez ohľadu na veľkosť písmen, zástupné znaky, „..“ a cudzí domovský priečinok.
+    Symbolické odkazy na serveri sa overiť nedajú."""
+    inner = re.sub(r"/+", "/", unicodedata.normalize("NFC", path.split(":", 1)[1]).replace("\\", "/"))
+    # Zástupné znaky by rsync na serveri rozvinul (napr. /e?c) – kontrola cesty by ich nevidela.
+    if re.search(r"[*?\[\]{}$`]", inner):
+        return "a server path with wildcard characters"
+    if ".." in inner.split("/"):
+        return "a path with .."
+    if inner.startswith("~") and not inner.startswith(("~/",)) and inner != "~":
+        return "another user's home folder"
+    low = posixpath.normpath(inner.lower()) if inner else ""
+    windows = re.match(r"/?[a-z]:/?(.*)", low) or re.match(r"/(?:cygdrive|mnt)/[a-z](?:/(.*)|$)", low)
+    if windows and (windows.group(1) or "").split("/")[0] in WINDOWS_SYSTEM:
+        return "a Windows system folder on the server"
+    if low.startswith("/") and (any(_under(low, root) for root in POSIX_SYSTEM) or re.match(r"/lib[^/]*(/|$)", low)):
+        return "a system folder on the server"
+    parts = [p for p in low.split("/") if p and p != "~"]
+    reason = _name_refusal(parts)
+    if reason:
+        return reason
+    if any(p in ("startup", "windowspowershell", "powershell") for p in parts):
+        return "a startup or PowerShell folder on the server"
+    return None
+
+
+def protected(path: str) -> str | None:
+    """Miesto, kam AI bez --allow-changes nesmie kopírovať, odkiaľ nesmie brať a čo nesmie čítať. Vráti dôvod,
+    alebo None."""
+    return _remote_refusal(path) if core.is_remote(path) else _local_refusal(path)
+
+
+def anchored_excludes(folder: str, prefix: str) -> list[str]:
+    """Chránené priečinky (PATH, ~/bin) vnútri miestneho zdroja alebo cieľa ako zakotvené vzory rsyncu: prefix je
+    meno zdroja v prenose („“ pre obsah priečinka alebo cieľ, kam prenos ukladá priamo)."""
+    real = _real(folder)
+    inside = _path_dirs() + [_real(str(Path.home() / "bin"))]
+    patterns = []
+    for area in inside:
+        if area != real and _under(area, real):
+            relative = prefix + area[len(real.rstrip("/")) + 1:]
+            if "," in relative or "\n" in relative:
+                raise ToolError(f"{folder}: contains a folder with programs that cannot be excluded")
+            pattern = "/" + _ci(relative)
+            if pattern not in patterns:
+                patterns.append(pattern)
+    return patterns
+
+
+def _safe_text(text: str) -> str:
+    """Riadiace znaky C0/C1 a neviditeľné formátovacie znaky Unicode (U+202E, nulová šírka …) ako \\uXXXX: názov
+    súboru nesmie pred používateľom skryť alebo otočiť text. Zalomenie riadka a tabulátor ostanú."""
+    out = []
+    for char in text:
+        code = ord(char)
+        if char not in "\n\t" and (code < 32 or 127 <= code < 160 or unicodedata.category(char) in ("Cf", "Zl", "Zp")):
+            if code > 0xFFFF:
+                code -= 0x10000
+                out.append(f"\\u{0xD800 + (code >> 10):04x}\\u{0xDC00 + (code & 0x3FF):04x}")
+            else:
+                out.append(f"\\u{code:04x}")
+        else:
+            out.append(char)
+    return "".join(out)
+
+
+def _digest_regular(path: str, algorithm: str) -> str:
+    """Kontrolný súčet len obyčajného súboru: zariadenie, FIFO, soket ani priečinok sa neotvoria na čítanie
+    (/dev/zero by bežal donekonečna, FIFO by čakal). Kontrola cez lstat aj cez otvorený súbor (fstat)."""
+    link = os.lstat(path)
+    if not (stat.S_ISREG(link.st_mode) or stat.S_ISLNK(link.st_mode)) or not stat.S_ISREG(os.stat(path).st_mode):
+        raise ToolError("not a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    handle = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            raise ToolError("not a regular file")
+        digest = None if algorithm == "crc32" else hashlib.new(algorithm)
+        value = 0
+        while True:
+            block = os.read(handle, 1 << 20)
+            if not block:
+                break
+            if digest is None:
+                value = zlib.crc32(block, value)
+            else:
+                digest.update(block)
+        return f"{value & 0xFFFFFFFF:08x}" if digest is None else digest.hexdigest()
+    finally:
+        os.close(handle)
 
 
 def mcp_env() -> dict:
@@ -615,8 +839,11 @@ folders (also on servers over SSH), find files, compare folders, compute checksu
 Rsync Commander's engine, follow transfers and read recent transfer logs.
 
   --allow-changes   also allow move and mirror (they delete files), overwriting files and hidden or system
-                    folders; without it copy never overwrites, and .ssh, .config, ~/Library, AppData and
-                    system folders are off limits
+                    folders on this computer; without it copy never overwrites, local paths must be in
+                    the home folder, the temporary folder or on an external drive, and .ssh, .config,
+                    ~/Library, AppData, folders with programs (PATH, ~/bin, Applications), startup items
+                    and system folders are off limits (also for listing, finding and checksums).
+                    Server paths always obey these rules; rsync:// and server:: are never allowed.
 
 Setup:
   Claude Code:     claude mcp add rsync-commander -- rscc mcp

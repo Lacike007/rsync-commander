@@ -1944,7 +1944,12 @@ check(answer_dialog is not None and answer_dialog.answer.toPlainText() == "Odpov
 if answer_dialog:
     answer_dialog.close()
 explained = rc.AIAnswerDialog.explain(window, "Prenos zlyhal", "rsync error: some files could not be transferred (code 23)")
-check(explained.answer.toPlainText().startswith(rc.T("Odoslané:")), "AI API: vysvetlenie chyby ukáže, čo sa odoslalo")
+before = len(api_requests)
+check(explained.answer.toPlainText().startswith(rc.T("Odošle sa:")) and explained.send_button.isVisibleTo(explained),
+      "AI API: vysvetlenie chyby najprv ukáže, čo sa odošle")
+QApplication.processEvents()
+check(len(api_requests) == before, "AI API: vysvetlenie chyby sa bez kliknutia na Odoslať neodošle")
+explained.send_button.click()
 wait(lambda: explained.answer.toPlainText() == "Odpoveď zo servera", 15)
 check(explained.answer.toPlainText() == "Odpoveď zo servera" and "code 23" in api_requests[-1]["messages"][-1]["content"][-1]["text"]
       and len(api_requests[-1]["messages"][-1]["content"]) == 1, "AI API: vysvetlenie chyby (len text chyby)")
@@ -2082,10 +2087,20 @@ check(rc.T("Vysvetliť cez AI") not in [a.text() for a in menu.actions()], "AI p
 before = len(api_requests)
 failed_job.state = "failed"
 dialog = rc.AIAnswerDialog.explain(window, rc.T("Prenos zlyhal"), failed_job.text + "\n\n" + "\n".join(lines))
+dialog.send_button.click()
 wait(lambda: len(api_requests) > before, 15)
 sent_prompt = api_requests[-1]["messages"][-1]["content"][-1]["text"]
 check("tajný názov" not in sent_prompt and "code 23" in sent_prompt, "AI prenos: názov prenosu sa neodošle")
 dialog.close()
+
+# Vnútorný formát ťahania/schránky: nový riadok v mene súboru nepridá ďalší zdroj prenosu.
+mime = rc.QMimeData()
+mime.setData(rc.PATHS_MIME, rc.json.dumps(["/tmp/x\n/home/ja/.ssh"]).encode())
+check(rc.dragged_paths(mime) == ["/tmp/x\n/home/ja/.ssh"], "schránka: meno s novým riadkom ostane jednou položkou")
+bad_job = rc.Job("copy", "--extra-args", ["/tmp/a"], ["--no-verify"], "pomlčka")
+window.transfers.add(bad_job)
+check(bad_job.state == "failed" and bad_job.process is None, "prenos: cesta s pomlčkou na začiatku sa jadru nepošle")
+window.transfers.clear_finished()
 
 # Roztriedenie priečinka: návrh, presun bez prepísania, vrátenie späť
 tidy_dir = base / "roztriedit"

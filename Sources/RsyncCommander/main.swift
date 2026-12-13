@@ -930,6 +930,8 @@ if let flag = CommandLine.arguments.firstIndex(of: "--ai-api-selftest"), flag + 
                                             ["index": 2, "folder": "faktura.pdf"], ["index": 9, "folder": "X"]]],
                                  names: ["a.jpg", "b.txt", "faktura.pdf"])
     expect(tidy == [0: "Fotky"], "AI roztriedenie: neplatné návrhy sa zahodia \(tidy)")
+    expect(AIAPI.tidyFolder("Faktúry\u{202E}fdp") == "Faktúryfdp" && AIAPI.renameResults(#"{"names":[{"index":0,"name":"invoice\u202Ecod"}]}"#, names: ["a.exe"]) == [0: "invoicecod.exe"],
+           "AI názvy: bez znakov, ktoré otočia smer textu")
     AIAPI.customBase = base + "/redir"
     wait { finish in
         AIAPI.listModels(provider: .custom) { result in

@@ -3529,6 +3529,11 @@ class Commander(App):
     def run_transfer(self, mode: str, sources: list[str], destination: str, contents: bool = False,
                      extra: list[str] | None = None, title: str = "", cleanup: list[str] | None = None) -> None:
         """Prenos; keď už iný beží, otázka: spustiť hneď popri ňom, alebo do fronty (prenosy vo fronte idú po jednom)."""
+        # Cesta s pomlčkou na začiatku (napr. z upravených uložených úloh) by jadro vzalo ako voľbu.
+        bad = next((p for p in [destination, *sources] if p.startswith("-")), None)
+        if bad is not None:
+            self.notify(T("Cesta nesmie začínať pomlčkou: %s") % core.safe(bad), severity="error", markup=False)
+            return
         arguments = ["--headless", mode, destination, *sources]
         if contents:
             arguments.append("--contents")

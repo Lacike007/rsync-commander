@@ -22,6 +22,7 @@ import json
 import os
 import posixpath
 import re
+import secrets
 import shlex
 import shutil
 import signal
@@ -208,6 +209,7 @@ SLOVAK = LANG_CODE == "sk"
 
 EN = {
     "Systém nedovolil zabrániť uspaniu – počítač môže zaspať skôr, než sa naplánovaný prenos spustí.": "The system did not allow preventing sleep – the computer may go to sleep before the scheduled transfer starts.",
+    "Cesta nesmie začínať pomlčkou: %s": "A path must not start with a hyphen: %s",
     "Názov": "Name", "Veľkosť": "Size", "Zmenené": "Modified",
     "Porovnať…": "Compare…", "Vybrať priečinok…": "Choose a folder…", "Vybrať…": "Choose…",
     "Filtrovať názvy v tomto priečinku": "Filter names in this folder",
@@ -3135,25 +3137,66 @@ def saved_passwords_allowed() -> bool:
     return personal_passwords_allowed() and machine_passwords_allowed()
 
 
+def _windows_owner_sid(path) -> str | None:
+    """Vlastník súboru alebo priečinka ako SID (S-1-5-32-544 = Administrators) – None, keď sa nedá zistiť."""
+    import ctypes
+    from ctypes import wintypes
+    advapi32 = ctypes.WinDLL("advapi32")
+    kernel32 = ctypes.WinDLL("kernel32")
+    owner, descriptor = ctypes.c_void_p(), ctypes.c_void_p()
+    advapi32.GetNamedSecurityInfoW.argtypes = [wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p),
+                                               ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    if advapi32.GetNamedSecurityInfoW(str(path), 1, 1, ctypes.byref(owner), None, None, None, ctypes.byref(descriptor)) != 0:
+        return None
+    text = wintypes.LPWSTR()
+    try:
+        if not advapi32.ConvertSidToStringSidW(owner, ctypes.byref(text)):
+            return None
+        value = text.value
+        kernel32.LocalFree(text)
+        return value
+    finally:
+        kernel32.LocalFree(descriptor)
+
+
+def write_windows_policy(path, value: str) -> None:
+    """Zapíše policy.conf s právami správcu tak, aby ho bežný používateľ nemohol vopred podstrčiť ani neskôr zmeniť.
+    Do ProgramData môžu zakladať priečinky všetci: priečinok, ktorý je odkazom (junction) alebo nepatrí správcom,
+    sa odsunie bokom (premenuje sa len samotný odkaz, jeho cieľ ostane nedotknutý) a založí sa nový. Priečinok
+    dostane vlastníka Administrators a práva len pre správcov a SYSTEM (čítať môžu všetci); súbor sa zapíše nanovo,
+    aj keby tam niekto medzitým nejaký vložil. SID namiesto mien skupín – fungujú v každom jazyku Windowsu."""
+    folder = path.parent
+    try:
+        info = os.lstat(folder)
+    except FileNotFoundError:
+        info = None
+    if info is not None:
+        reparse = getattr(info, "st_file_attributes", 0) & 0x400   # FILE_ATTRIBUTE_REPARSE_POINT (junction, odkaz)
+        if reparse or not stat.S_ISDIR(info.st_mode) or _windows_owner_sid(folder) not in ("S-1-5-32-544", "S-1-5-18"):
+            os.rename(folder, folder.with_name(folder.name + ".untrusted-" + secrets.token_hex(4)))
+            info = None
+    if info is None:
+        os.mkdir(folder)   # bez exist_ok: keby ho medzitým niekto založil, zlyhá
+    flags = {"creationflags": 0x08000000}   # CREATE_NO_WINDOW
+    subprocess.run(["icacls", str(folder), "/setowner", "*S-1-5-32-544", "/L"], capture_output=True, check=True, **flags)
+    subprocess.run(["icacls", str(folder), "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F",
+                    "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/L"], capture_output=True, check=True, **flags)
+    if os.path.lexists(path):
+        os.remove(path)
+    with open(path, "x", encoding="ascii", newline="\n") as handle:
+        handle.write(f"# Rsync Commander\nsaved-passwords = {value}\n")
+
+
 def write_machine_policy(value: str) -> int:
-    """Zápis policy.conf s právami správcu (spúšťa ho povýšený Rsync Commander na Windowse: --set-machine-passwords).
-    Do ProgramData môžu bežne zapisovať všetci: priečinok dostane práva len pre správcov a SYSTEM (čítať môžu všetci).
-    SID namiesto mien skupín – fungujú v každom jazyku Windowsu. Zapisuje sa len pevný text."""
+    """Povýšený beh z Nastavení (Windows): --set-machine-passwords on|off. Bez práv správcu sa nič nemení."""
     if value not in ("on", "off"):
         return 2
     try:
         import ctypes
         if not ctypes.windll.shell32.IsUserAnAdmin():
-            return 5   # bez práv správcu sa nič nemení
-    except (AttributeError, OSError):
-        return 5
-    path = policy_path()
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        subprocess.run(["icacls", str(path.parent), "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F",
-                        "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX"], capture_output=True, check=True, **NO_WINDOW)
-        path.write_text(f"# Rsync Commander\nsaved-passwords = {value}\n", encoding="ascii")
-    except (OSError, subprocess.SubprocessError):
+            return 5
+        write_windows_policy(policy_path(), value)
+    except (AttributeError, OSError, subprocess.SubprocessError):
         return 1
     return 0
 
@@ -3190,30 +3233,14 @@ def set_machine_passwords(allowed: bool) -> str | None:
     """Zmení zákaz pre celý počítač s právami správcu (Linux pkexec, Windows UAC). Zapisuje sa len pevný text.
     Vráti None pri úspechu, inak text chyby ("" = používateľ zrušil)."""
     value = "on" if allowed else "off"
-    if ON_WINDOWS and getattr(sys, "frozen", False):
-        code = run_elevated_self(f"--set-machine-passwords {value}")
+    if ON_WINDOWS:
+        # Povýši sa samotná appka (okno UAC ukáže Rsync Commander) a zapíše policy.conf bezpečne (write_windows_policy).
+        script = "" if getattr(sys, "frozen", False) else subprocess.list2cmdline([str(Path(__file__).resolve())]) + " "
+        code = run_elevated_self(script + f"--set-machine-passwords {value}")
         if code is None:
             return ""   # UAC zrušené
         return None if machine_passwords_allowed() == allowed else f"exit {code}"
-    if ON_WINDOWS:
-        folder = str(policy_path().parent).replace("'", "''")   # PowerShell: apostrof v reťazci sa zdvojí
-        # Do ProgramData môžu bežne zapisovať všetci: priečinok dostane práva len pre správcov a SYSTEM (čítať môžu
-        # všetci). SID namiesto mien skupín – fungujú v každom jazyku Windowsu.
-        script = (f"$d='{folder}'; New-Item -ItemType Directory -Force $d | Out-Null; "
-                  f"icacls $d /inheritance:r /grant:r '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-545:(OI)(CI)RX' | Out-Null; "
-                  f"Set-Content -Path (Join-Path $d 'policy.conf') -Value '# Rsync Commander','saved-passwords = {value}' -Encoding ASCII")
-        # Príkaz pre povýšený PowerShell ide zakódovaný (-EncodedCommand): žiadne úvodzovky ani $ medzi dvoma shellmi.
-        encoded = base64.b64encode(script.encode("utf-16-le")).decode("ascii")
-        outer = ("$p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden "
-                 f"-ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-EncodedCommand','{encoded}'; exit $p.ExitCode")
-        try:
-            done = subprocess.run(["powershell", "-NoProfile", "-Command", outer], capture_output=True, text=True,
-                                  timeout=300, **NO_WINDOW)
-        except (OSError, subprocess.SubprocessError) as error:
-            return str(error)
-        if done.returncode != 0 and "cancel" in (done.stderr or "").lower():
-            return ""
-    else:
+    if True:
         command = (f"mkdir -p /etc/rsync-commander && printf '# Rsync Commander\\nsaved-passwords = {value}\\n' "
                    "> /etc/rsync-commander/policy.conf && chmod 644 /etc/rsync-commander/policy.conf")
         try:
@@ -3802,7 +3829,13 @@ PATHS_MIME = "application/x-rsynccommander-paths"
 
 def dragged_paths(mime: QMimeData) -> list[str]:
     if mime.hasFormat(PATHS_MIME):
-        return [line for line in bytes(mime.data(PATHS_MIME)).decode("utf-8", "replace").split("\n") if line]
+        # Zoznam ciest ako JSON: meno súboru s novým riadkom (na Linuxe povolené) by inak pridalo ďalší zdroj
+        # prenosu, napr. „x⏎/home/ja/.ssh“.
+        try:
+            paths = json.loads(bytes(mime.data(PATHS_MIME)).decode("utf-8"))
+        except ValueError:
+            return []
+        return [p for p in paths if isinstance(p, str) and p] if isinstance(paths, list) else []
     # Cesty v tvare systému („C:\\a“, nie „C:/a“), aby sa dali porovnávať s cestami panelov.
     return [os.path.normpath(url.toLocalFile()) for url in mime.urls() if url.isLocalFile()]
 
@@ -3936,7 +3969,7 @@ class FileModel(QAbstractTableModel):
         rows = sorted({index.row() for index in indexes})
         entries = [self.rows[r] for r in rows if r < len(self.rows) and not self.rows[r].is_parent]
         data = QMimeData()
-        data.setData(PATHS_MIME, "\n".join(e.path for e in entries).encode())
+        data.setData(PATHS_MIME, json.dumps([e.path for e in entries], ensure_ascii=False).encode())
         # Obyčajné priečinky aj ako adresy súborov, aby sa dali pustiť do Dolphinu či na plochu.
         if self.local:
             data.setUrls([QUrl.fromLocalFile(e.path) for e in entries])
@@ -6513,6 +6546,12 @@ class Transfers(QWidget):
             job.state, job.text = "failed", T("Jadro rsynccommander sa nenašlo")
             self.changed.emit()
             return
+        # Cesta s pomlčkou na začiatku (napr. z upravenej uloženej úlohy) by jadro vzalo ako voľbu.
+        bad = next((p for p in [job.destination, *job.sources] if p.startswith("-")), None)
+        if bad is not None:
+            job.state, job.text = "failed", T("Cesta nesmie začínať pomlčkou: %s") % bad
+            self.changed.emit()
+            return
         job.state, job.text, job.percent, job.buffer, job.result = "running", "", None, b"", None
         job.phase, job.verified = "", False
         process = QProcess(self)
@@ -7013,7 +7052,8 @@ def job_error_lines(job: "Job") -> list[str]:
 
 
 def explain_job(job: "Job") -> None:
-    """Zlyhaný prenos z okna Prenosy: AI dostane len hlášku a posledné chybové riadky (nie cesty ani názov prenosu)."""
+    """Zlyhaný prenos z okna Prenosy: AI dostane len hlášku a posledné chybové riadky (nie názov prenosu); v nich môžu
+    byť cesty, preto sa text najprv ukáže a odošle až po kliknutí na Odoslať."""
     lines = job_error_lines(job)
     AIAnswerDialog.explain(QApplication.activeWindow(), T("Prenos zlyhal"), job.text + ("\n\n" + "\n".join(lines) if lines else ""))
 
@@ -10759,14 +10799,15 @@ class AIAnswerDialog(QDialog):
 
     @staticmethod
     def explain(parent: QWidget, title: str, details: str) -> "AIAnswerDialog":
-        """Chyba prenosu či pripojenia vysvetlená po ľudsky (len keď je AI cez API zapnutá). Odošle sa iba text chyby."""
+        """Chyba prenosu či pripojenia vysvetlená po ľudsky (len keď je AI cez API zapnutá). Odošle sa len text chyby –
+        v ňom však môžu byť cesty a názvy súborov, preto sa najprv ukáže a odošle až po kliknutí na Odoslať."""
         language = LANGUAGE_TITLES.get(LANG_CODE, "English")
         system = ("You help users of Rsync Commander, a file manager that copies files with rsync and ssh, understand an error. "
                   "Explain briefly and in plain words what went wrong and what the user can do about it. "
                   f"Answer in {language}. Never ask for passwords or private keys.")
-        dialog = AIAnswerDialog(parent, T("Vysvetliť chybu: %s") % title, [], str(Path.home()), sent=details)
-        dialog.start(system, f"{title}\n\n{details}", [])
-        return dialog
+        prompt = f"{title}\n\n{details}"
+        return AIAnswerDialog.review(parent, T("Vysvetliť chybu: %s") % title, system, prompt, prompt,
+                                     T("Odošle sa len text chyby do %s.") % AIAPI.endpoint_host(AIAPI.provider()), str(Path.home()))
 
     @staticmethod
     def review(parent: QWidget, title: str, system: str, prompt: str, shown: str, note: str, folder: str) -> "AIAnswerDialog":
@@ -14436,8 +14477,8 @@ class MainWindow(QMainWindow):
         button.setText("⏰" + (f" {len(pending)}" if len(pending) > 1 else ""))
         first = pending[0]
         when = describe_when(datetime.datetime.fromtimestamp(first["nextRun"]))
-        button.setToolTip(T("Naplánované: „%s“ %s") % (first.get("name", ""), when)
-                          + (" · " + T("spolu %d") % len(pending) if len(pending) > 1 else ""))
+        button.setToolTip(plain(T("Naplánované: „%s“ %s") % (first.get("name", ""), when)
+                                + (" · " + T("spolu %d") % len(pending) if len(pending) > 1 else "")))
         menu = QMenu(button)
         for item in pending:
             item_id = item["id"]

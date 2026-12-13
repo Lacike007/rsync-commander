@@ -834,14 +834,19 @@ final class SearchController: NSObject, NSTableViewDataSource, NSTableViewDelega
                 command += " -mtime +\(max(0, Int(floor(Date().timeIntervalSince(before) / 86400)) - 1))"
             }
             // Obsah hľadá grep na serveri: -I preskočí binárne súbory, -F berie text doslova.
-            if !content.isEmpty { command += " -type f -exec grep -IliF -e \(SSH.quote(content)) -- {} +" }
-            command += " 2>/dev/null | head -n \(Self.limit)"
+            // Výsledky oddelené znakom NUL: meno súboru na serveri môže obsahovať nový riadok a podstrčiť tak
+            // falošnú položku (napr. „x⏎./../../etc“). Limit v bajtoch (head -c je v POSIXe, head -z nie).
+            if !content.isEmpty { command += " -type f -exec grep -IqiF -e \(SSH.quote(content)) -- {} \\; -print0" }
+            else { command += " -print0" }
+            command += " 2>/dev/null | head -c 4000000"
             SSH.run(host: remote.host, command: command) { _, output in
                 let prefix = "./"
-                let found = output.split(separator: "\n").map(String.init)
-                    .filter { $0.hasPrefix(prefix) }
+                var items = output.components(separatedBy: "\0")
+                if !output.hasSuffix("\0") { items.removeLast() }   // posledná položka orezaná limitom
+                let found = items
+                    .filter { $0.hasPrefix(prefix) && !$0.contains("\n") && !$0.split(separator: "/").contains("..") }
                     .map { String($0.dropFirst(prefix.count)) }
-                done(found)
+                done(Array(found.prefix(Self.limit)))
             }
             return
         }
