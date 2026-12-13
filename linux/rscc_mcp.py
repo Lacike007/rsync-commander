@@ -865,8 +865,9 @@ def _remote_home_rest(low: str, anywhere: bool = False) -> str | None:
 
 def mac_volume_root(path: str) -> bool:
     """Cieľ na serveri je priamo koreň disku pod /Volumes (na serveri s macOS môže byť systémový disk)."""
-    inner = re.sub(r"/+", "/", unicodedata.normalize("NFC", path.split(":", 1)[1]))
-    return bool(re.fullmatch(r"/volumes/[^/]+/?", _key(inner)))
+    inner = re.sub(r"/+", "/", unicodedata.normalize("NFC", path.split(":", 1)[1]).replace("\\", "/"))
+    # Normalizované ako pri domovskom priečinku: „/Volumes/Macintosh HD/.“ je tiež koreň disku.
+    return bool(re.fullmatch(r"/volumes/[^/]+", posixpath.normpath(_key(inner)) if inner else ""))
 
 
 def remote_home_root(path: str) -> bool:
