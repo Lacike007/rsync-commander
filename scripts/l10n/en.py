@@ -1162,4 +1162,9 @@ EN = {
 "Zvoľte ako cieľ priečinok na tomto počítači.": "Choose a folder on this computer as the destination.",
 "Vynechať z prenosu": "Leave Out of the Transfer",
 "\n[vynechané z prenosu: %@]\n": "\n[left out of the transfer: %@]\n",
+"Naplánované prenosy": "Scheduled Transfers",
+"Naplánované: „%@“ %@": "Scheduled: “%@” %@",
+"spolu %@": "%@ in total",
+"Otvoriť okno Prenosy": "Open the Transfers Window",
+"Vymazať dokončené": "Clear Finished",
 }

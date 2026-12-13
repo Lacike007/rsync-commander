@@ -217,7 +217,18 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         jobPicker.toolTip = L("Beží viac prenosov naraz: ktorý ukázať vo výpise a v riadku s priebehom")
         jobPicker.isHidden = true
         jobPicker.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        let bottomRow = NSStackView(views: [logToggle, jobPicker, statusLabel, pauseButton, cancelButton, transfersButton])
+        // Budík: ukáže sa, len keď je niečo naplánované; klik ukáže naplánované prenosy.
+        scheduleButton.bezelStyle = .rounded
+        scheduleButton.controlSize = .small
+        scheduleButton.image = NSImage(systemSymbolName: "alarm", accessibilityDescription: L("Naplánované prenosy"))
+        scheduleButton.imagePosition = .imageLeading
+        scheduleButton.target = self
+        scheduleButton.action = #selector(scheduleMenu(_:))
+        updateScheduleButton()
+        NotificationCenter.default.addObserver(forName: TransferScheduler.didChange, object: nil, queue: .main) { [weak self] _ in
+            self?.updateScheduleButton()
+        }
+        let bottomRow = NSStackView(views: [logToggle, jobPicker, statusLabel, pauseButton, cancelButton, scheduleButton, transfersButton])
         bottomRow.orientation = .horizontal
         bottomRow.spacing = 6
 
@@ -646,6 +657,62 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     @objc private func showTransfers() {
         onShowTransfers?()
+    }
+
+    private let scheduleButton = NSButton(title: "", target: nil, action: nil)
+
+    private func updateScheduleButton() {
+        let pending = TransferScheduler.shared.pending
+        scheduleButton.isHidden = pending.isEmpty
+        scheduleButton.title = pending.count > 1 ? "\(pending.count)" : ""
+        if let next = pending.first, let when = next.nextRun {
+            scheduleButton.toolTip = L("Naplánované: „\(next.name)“ \(TransferSchedule.describe(when))")
+                + (pending.count > 1 ? " · " + L("spolu \(pending.count)") : "")
+        }
+    }
+
+    /// Ponuka naplánovaných prenosov: čo a kedy, Spustiť teraz, Zrušiť naplánovanie, okno Prenosy.
+    @objc private func scheduleMenu(_ sender: NSButton) {
+        let scheduler = TransferScheduler.shared
+        let menu = NSMenu()
+        for item in scheduler.pending {
+            guard let when = item.nextRun else { continue }
+            let entry = NSMenuItem(title: "⏰ \(item.name) – \(TransferSchedule.describe(when))", action: nil, keyEquivalent: "")
+            entry.toolTip = SavedJobs.summary(item.options)
+            let sub = NSMenu()
+            let run = NSMenuItem(title: L("Spustiť teraz"), action: #selector(runScheduled(_:)), keyEquivalent: "")
+            run.target = self
+            run.representedObject = item.id
+            let cancel = NSMenuItem(title: L("Zrušiť naplánovanie"), action: #selector(cancelScheduled(_:)), keyEquivalent: "")
+            cancel.target = self
+            cancel.representedObject = item.id
+            sub.addItem(run)
+            sub.addItem(cancel)
+            entry.submenu = sub
+            menu.addItem(entry)
+        }
+        menu.addItem(.separator())
+        let open = NSMenuItem(title: L("Otvoriť okno Prenosy"), action: #selector(showTransfers), keyEquivalent: "")
+        open.target = self
+        menu.addItem(open)
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+    }
+
+    @objc private func runScheduled(_ sender: NSMenuItem) {
+        if let id = sender.representedObject as? UUID { TransferScheduler.shared.run(id) }
+    }
+
+    @objc private func cancelScheduled(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID,
+              let item = TransferScheduler.shared.items.first(where: { $0.id == id }) else { return }
+        let alert = NSAlert()
+        alert.messageText = L("Zrušiť naplánovaný prenos „\(item.name)“?")
+        alert.informativeText = SavedJobs.summary(item.options)
+        alert.addButton(withTitle: L("Zrušiť naplánovanie"))
+        alert.addButton(withTitle: L("Nechať"))
+        alert.beginKeyedSheet(for: window) { response in
+            if response == .alertFirstButtonReturn { TransferScheduler.shared.remove(id) }
+        }
     }
 
     /// Vráti okno dopredu, ak ho medzitým prekryl systémový dialóg.

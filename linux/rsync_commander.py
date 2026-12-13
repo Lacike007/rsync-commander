@@ -1297,6 +1297,9 @@ EN = {
     "✗ Priečinok neexistuje alebo sa doň nedá zapisovať.": "✗ The folder does not exist or is not writable.",
     "Zvoľte ako cieľ priečinok na tomto počítači.": "Choose a folder on this computer as the destination.",
     "Vynechať z prenosu": "Leave Out of the Transfer",
+    "Naplánované: „%s“ %s": "Scheduled: “%s” %s",
+    "spolu %d": "%d in total",
+    "Otvoriť okno Prenosy": "Open the Transfers Window",
 }
 
 
@@ -6336,6 +6339,13 @@ class Transfers(QWidget):
         row.addWidget(self.progress)
         row.addWidget(self.pause_button)
         row.addWidget(self.cancel_button)
+        # Budík: ukáže sa, len keď je niečo naplánované; klik ukáže naplánované prenosy (MainWindow ho napojí).
+        self.schedule_button = QToolButton()
+        self.schedule_button.setText("⏰")
+        self.schedule_button.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.schedule_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.schedule_button.hide()
+        row.addWidget(self.schedule_button)
         row.addWidget(self.window_button)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -6735,6 +6745,11 @@ class Transfers(QWidget):
 
     def clear_finished(self) -> None:
         self.jobs = [j for j in self.jobs if j.state not in ("succeeded", "failed", "cancelled")]
+        # Aj prebehnuté naplánované (jednorazové, ktoré už nebežia).
+        if SCHEDULER is not None:
+            for item in SCHEDULER.items:
+                if not item.get("nextRun") and not SCHEDULER.is_running(item["id"]):
+                    SCHEDULER.remove(item["id"])
         self.changed.emit()
 
     def cancel_all(self) -> None:
@@ -6803,7 +6818,7 @@ class TransfersWindow(QDialog):
         running = SCHEDULER.is_running(item["id"])
         # Prebehnutý jednorazový prenos (zlyhal – úspešný zo zoznamu zmizne) už nie je naplánovaný: bez budíka.
         finished = not item.get("nextRun") and not running
-        title = QLabel(("✗ " if finished else "⏰ ") + item.get("name", ""))
+        title = QLabel((("✓ " if item.get("lastSucceeded") else "✗ ") if finished else "⏰ ") + item.get("name", ""))
         title.setTextFormat(Qt.TextFormat.PlainText)
         title.setToolTip(plain(SavedJobs.summary(item["job"])))
         font = title.font()
@@ -6825,7 +6840,9 @@ class TransfersWindow(QDialog):
         elif backup.get("style") == "snapshots":
             parts.append(T("snímky %d/%d") % (len(backup.get("snapshots") or []), int(backup.get("keep") or 10)))
         if item.get("lastResult"):
-            parts.append(("✓ " if item.get("lastSucceeded") else "✗ ") + item["lastResult"])
+            # Výsledok z prenosu už značku má („✓ Hotovo“) – nepridávať druhú.
+            result = item["lastResult"]
+            parts.append(result if result[:1] in ("✓", "✗", "⚠") else ("✓ " if item.get("lastSucceeded") else "✗ ") + result)
         status = QLabel(" · ".join(parts))
         status.setWordWrap(True)
         status.setStyleSheet("color: #c0392b" if item.get("lastSucceeded") is False else "color: palette(placeholder-text)")
@@ -7601,6 +7618,10 @@ class Scheduler(QObject):
 
     def begin(self) -> None:
         """Pri štarte: zmeškané prenosy (appka vtedy nebežala) sa opýta, potom kontrola každých 15 s."""
+        # Jednorazové prenosy, ktoré prebehli úspešne ešte pred touto verziou, už nie sú naplánované.
+        stale = [i["id"] for i in self.items if not i.get("nextRun") and i.get("lastSucceeded") is True]
+        for item_id in stale:
+            self.remove(item_id)
         now = time.time()
         for item in self.items:
             when = item.get("nextRun")
@@ -14200,6 +14221,8 @@ class MainWindow(QMainWindow):
             SCHEDULER = Scheduler(self)
             QTimer.singleShot(1500, SCHEDULER.begin)
         self.transfers.window_button.clicked.connect(self.show_transfers)
+        SCHEDULER.changed.connect(self.update_schedule_button)
+        self.update_schedule_button()
         self.transfers_window: TransfersWindow | None = None
         self.transfers.log_toggle.setToolTip(T("Zobraziť alebo skryť výpis rsyncu"))
         bottom = QWidget()
@@ -14402,6 +14425,45 @@ class MainWindow(QMainWindow):
             item = menu.addAction(job.get("name") or SavedJobs.summary(job))
             item.setToolTip(plain(SavedJobs.summary(job)))
             item.triggered.connect(lambda _=False, j=job: self.run_saved(j))
+
+    def update_schedule_button(self) -> None:
+        """Budík vedľa „Prenosy…“: len keď je niečo naplánované; ponuka s naplánovanými prenosmi."""
+        button = self.transfers.schedule_button
+        pending = SCHEDULER.pending if SCHEDULER is not None else []
+        button.setVisible(bool(pending))
+        if not pending:
+            return
+        button.setText("⏰" + (f" {len(pending)}" if len(pending) > 1 else ""))
+        first = pending[0]
+        when = describe_when(datetime.datetime.fromtimestamp(first["nextRun"]))
+        button.setToolTip(T("Naplánované: „%s“ %s") % (first.get("name", ""), when)
+                          + (" · " + T("spolu %d") % len(pending) if len(pending) > 1 else ""))
+        menu = QMenu(button)
+        for item in pending:
+            item_id = item["id"]
+            sub = menu.addMenu("⏰ " + item.get("name", "") + " – "
+                               + describe_when(datetime.datetime.fromtimestamp(item["nextRun"])))
+            sub.setToolTip(plain(SavedJobs.summary(item["job"])))
+            sub.addAction(T("Spustiť teraz"), lambda i=item_id: SCHEDULER.run(i))
+            sub.addAction(T("Zrušiť naplánovanie"), lambda i=item_id: self.cancel_scheduled(i))
+        menu.addSeparator()
+        menu.addAction(T("Otvoriť okno Prenosy"), self.show_transfers)
+        old = button.menu()
+        button.setMenu(menu)
+        if old is not None:
+            old.deleteLater()
+
+    def cancel_scheduled(self, item_id: str) -> None:
+        item = next((i for i in SCHEDULER.items if i["id"] == item_id), None)
+        if item is None:
+            return
+        box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Zrušiť naplánovaný prenos „%s“?") % item.get("name", ""), parent=self)
+        box.setInformativeText(SavedJobs.summary(item["job"]))
+        yes = box.addButton(T("Zrušiť naplánovanie"), QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(T("Nechať"), QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is yes:
+            SCHEDULER.remove(item_id)
 
     def show_transfers(self) -> None:
         if self.transfers_window is None:

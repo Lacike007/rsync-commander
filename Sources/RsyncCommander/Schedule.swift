@@ -231,6 +231,9 @@ final class TransferScheduler {
     /// Už oznámené „o 2 minúty sa spustí“.
     private var announced: Set<String> = []
 
+    /// Zmena zoznamu naplánovaných (budík v okne s panelmi sa podľa nej ukáže či skryje).
+    static let didChange = Notification.Name("RsyncCommanderSchedulesChanged")
+
     var items: [ScheduledTransfer] { ScheduledTransfers.all }
     var pending: [ScheduledTransfer] { items.filter { $0.nextRun != nil }.sorted { $0.nextRun! < $1.nextRun! } }
     var next: ScheduledTransfer? { pending.first }
@@ -239,6 +242,13 @@ final class TransferScheduler {
 
     /// Pri štarte appky: zmeškané prenosy (appka vtedy nebežala) sa opýta, potom pravidelná kontrola.
     func begin() {
+        // Jednorazové prenosy, ktoré prebehli úspešne ešte pred touto verziou, už nie sú naplánované.
+        let finished = items.filter { $0.nextRun == nil && $0.lastSucceeded == true }.map(\.id)
+        if !finished.isEmpty {
+            ScheduledTransfers.all = items.filter { !finished.contains($0.id) }
+            changed?()
+            NotificationCenter.default.post(name: Self.didChange, object: nil)
+        }
         let now = Date()
         for item in items {
             guard let when = item.nextRun, when < now.addingTimeInterval(-60) else { continue }
@@ -279,6 +289,7 @@ final class TransferScheduler {
         ScheduledTransfers.all = list
         updateActivity()
         changed?()
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 
     func replace(_ item: ScheduledTransfer) {
@@ -287,12 +298,14 @@ final class TransferScheduler {
         ScheduledTransfers.all = list
         updateActivity()
         changed?()
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 
     func remove(_ id: UUID) {
         ScheduledTransfers.all = items.filter { $0.id != id }
         updateActivity()
         changed?()
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 
     private func update(_ id: UUID, _ change: (inout ScheduledTransfer) -> Void) {
@@ -302,6 +315,7 @@ final class TransferScheduler {
         ScheduledTransfers.all = list
         updateActivity()
         changed?()
+        NotificationCenter.default.post(name: Self.didChange, object: nil)
     }
 
     /// Spustí naplánovaný prenos hneď (aj ručne z okna prenosov). Bez otázok – používateľ pri počítači byť nemusí.

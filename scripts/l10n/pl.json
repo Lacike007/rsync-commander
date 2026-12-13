@@ -1399,5 +1399,10 @@
  "Zvoľte ako cieľ priečinok na tomto Macu.": "Wybierz jako cel folder na tym Macu.",
  "Zvoľte ako cieľ priečinok na tomto počítači.": "Wybierz jako cel folder na tym komputerze.",
  "Vynechať z prenosu": "Pomiń w transferze",
- "\n[vynechané z prenosu: %@]\n": "\n[pominięte w transferze: %@]\n"
+ "\n[vynechané z prenosu: %@]\n": "\n[pominięte w transferze: %@]\n",
+ "Naplánované prenosy": "Zaplanowane transfery",
+ "Naplánované: „%@“ %@": "Zaplanowane: „%@” %@",
+ "spolu %@": "razem %@",
+ "Otvoriť okno Prenosy": "Otwórz okno Transfery",
+ "Vymazať dokončené": "Wyczyść zakończone"
 }

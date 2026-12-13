@@ -1420,7 +1420,12 @@
 "Zvoľte ako cieľ priečinok na tomto Macu.": "Choisissez un dossier de ce Mac comme destination.",
 "Zvoľte ako cieľ priečinok na tomto počítači.": "Choisissez un dossier de cet ordinateur comme destination.",
 "Vynechať z prenosu": "Retirer du transfert",
-"\n[vynechané z prenosu: %@]\n": "\n[retiré du transfert : %@]\n"
+"\n[vynechané z prenosu: %@]\n": "\n[retiré du transfert : %@]\n",
+"Naplánované prenosy": "Transferts planifiés",
+"Naplánované: „%@“ %@": "Planifié : « %@ » %@",
+"spolu %@": "%@ au total",
+"Otvoriť okno Prenosy": "Ouvrir la fenêtre Transferts",
+"Vymazať dokončené": "Effacer les terminés"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -2843,7 +2848,12 @@
 "Zvoľte ako cieľ priečinok na tomto Macu.": "Elija como destino una carpeta de este Mac.",
 "Zvoľte ako cieľ priečinok na tomto počítači.": "Elija como destino una carpeta de este ordenador.",
 "Vynechať z prenosu": "Quitar de la transferencia",
-"\n[vynechané z prenosu: %@]\n": "\n[quitado de la transferencia: %@]\n"
+"\n[vynechané z prenosu: %@]\n": "\n[quitado de la transferencia: %@]\n",
+"Naplánované prenosy": "Transferencias programadas",
+"Naplánované: „%@“ %@": "Programado: «%@» %@",
+"spolu %@": "%@ en total",
+"Otvoriť okno Prenosy": "Abrir la ventana Transferencias",
+"Vymazať dokončené": "Borrar terminadas"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -4266,7 +4276,12 @@
 "Zvoľte ako cieľ priečinok na tomto Macu.": "Zvolte jako cíl složku na tomto Macu.",
 "Zvoľte ako cieľ priečinok na tomto počítači.": "Zvolte jako cíl složku na tomto počítači.",
 "Vynechať z prenosu": "Vynechat z přenosu",
-"\n[vynechané z prenosu: %@]\n": "\n[vynecháno z přenosu: %@]\n"
+"\n[vynechané z prenosu: %@]\n": "\n[vynecháno z přenosu: %@]\n",
+"Naplánované prenosy": "Naplánované přenosy",
+"Naplánované: „%@“ %@": "Naplánováno: „%@“ %@",
+"spolu %@": "celkem %@",
+"Otvoriť okno Prenosy": "Otevřít okno Přenosy",
+"Vymazať dokončené": "Vymazat dokončené"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -5689,6 +5704,11 @@
 "Zvoľte ako cieľ priečinok na tomto Macu.": "Wybierz jako cel folder na tym Macu.",
 "Zvoľte ako cieľ priečinok na tomto počítači.": "Wybierz jako cel folder na tym komputerze.",
 "Vynechať z prenosu": "Pomiń w transferze",
-"\n[vynechané z prenosu: %@]\n": "\n[pominięte w transferze: %@]\n"
+"\n[vynechané z prenosu: %@]\n": "\n[pominięte w transferze: %@]\n",
+"Naplánované prenosy": "Zaplanowane transfery",
+"Naplánované: „%@“ %@": "Zaplanowane: „%@” %@",
+"spolu %@": "razem %@",
+"Otvoriť okno Prenosy": "Otwórz okno Transfery",
+"Vymazať dokončené": "Wyczyść zakończone"
 }
 }

@@ -203,7 +203,7 @@ final class ScheduledRow: NSView {
     func update(_ item: ScheduledTransfer, running: Bool) {
         // Prebehnutý jednorazový prenos (zlyhal – úspešný zo zoznamu zmizne) už nie je naplánovaný: bez budíka.
         let finished = item.nextRun == nil && !running
-        title.stringValue = (finished ? "✗ " : "⏰ ") + item.name
+        title.stringValue = (finished ? (item.lastSucceeded == true ? "✓ " : "✗ ") : "⏰ ") + item.name
         runNow.toolTip = finished ? L("Spustiť znova") : L("Spustiť teraz")
         remove.toolTip = finished ? L("Odstrániť zo zoznamu") : L("Zrušiť naplánovanie")
         title.toolTip = SavedJobs.summary(item.options)
@@ -223,7 +223,9 @@ final class ScheduledRow: NSView {
         default: break
         }
         if let result = item.lastResult, !result.isEmpty {
-            parts.append((item.lastSucceeded == true ? "✓ " : "✗ ") + result)
+            // Výsledok z prenosu už značku má („✓ Hotovo“) – nepridávať druhú.
+            let marked = result.hasPrefix("✓") || result.hasPrefix("✗") || result.hasPrefix("⚠")
+            parts.append(marked ? result : (item.lastSucceeded == true ? "✓ " : "✗ ") + result)
         }
         status.stringValue = parts.joined(separator: " · ")
         status.textColor = item.lastSucceeded == false ? .systemRed : .secondaryLabelColor
@@ -276,12 +278,21 @@ final class TransfersWindowController: NSObject, NSWindowDelegate {
         empty.textColor = .secondaryLabelColor
         empty.translatesAutoresizingMaskIntoConstraints = false
 
+        // Dole: dokončené prenosy (aj prebehnuté naplánované) preč naraz.
+        let clear = NSButton(title: L("Vymazať dokončené"), target: self, action: #selector(clearFinished))
+        clear.bezelStyle = .rounded
+        clear.controlSize = .small
+        clear.translatesAutoresizingMaskIntoConstraints = false
+
         let content = NSView()
         content.addSubview(scroll)
         content.addSubview(empty)
+        content.addSubview(clear)
         NSLayoutConstraint.activate([
             scroll.topAnchor.constraint(equalTo: content.topAnchor),
-            scroll.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            scroll.bottomAnchor.constraint(equalTo: clear.topAnchor, constant: -8),
+            clear.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -12),
+            clear.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -10),
             scroll.leadingAnchor.constraint(equalTo: content.leadingAnchor),
             scroll.trailingAnchor.constraint(equalTo: content.trailingAnchor),
 
@@ -311,6 +322,13 @@ final class TransfersWindowController: NSObject, NSWindowDelegate {
         } else {
             window.orderFront(nil)
         }
+    }
+
+    @objc private func clearFinished() {
+        for job in jobs() where !job.state.isActive { onRemove(job) }
+        let scheduler = TransferScheduler.shared
+        for item in scheduler.items where item.nextRun == nil && !scheduler.isRunning(item.id) { scheduler.remove(item.id) }
+        reload()
     }
 
     func reload() {

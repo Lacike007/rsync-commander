@@ -1399,5 +1399,10 @@
  "Zvoľte ako cieľ priečinok na tomto Macu.": "Elija como destino una carpeta de este Mac.",
  "Zvoľte ako cieľ priečinok na tomto počítači.": "Elija como destino una carpeta de este ordenador.",
  "Vynechať z prenosu": "Quitar de la transferencia",
- "\n[vynechané z prenosu: %@]\n": "\n[quitado de la transferencia: %@]\n"
+ "\n[vynechané z prenosu: %@]\n": "\n[quitado de la transferencia: %@]\n",
+ "Naplánované prenosy": "Transferencias programadas",
+ "Naplánované: „%@“ %@": "Programado: «%@» %@",
+ "spolu %@": "%@ en total",
+ "Otvoriť okno Prenosy": "Abrir la ventana Transferencias",
+ "Vymazať dokončené": "Borrar terminadas"
 }

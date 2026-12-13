@@ -2394,6 +2394,11 @@ enum Translations {
         "Zvoľte ako cieľ priečinok na tomto počítači.": "Choose a folder on this computer as the destination.",
         "Vynechať z prenosu": "Leave Out of the Transfer",
         "\n[vynechané z prenosu: %@]\n": "\n[left out of the transfer: %@]\n",
+        "Naplánované prenosy": "Scheduled Transfers",
+        "Naplánované: „%@“ %@": "Scheduled: “%@” %@",
+        "spolu %@": "%@ in total",
+        "Otvoriť okno Prenosy": "Open the Transfers Window",
+        "Vymazať dokončené": "Clear Finished",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -3758,6 +3763,11 @@ enum Translations {
         "Zvoľte ako cieľ priečinok na tomto počítači.": "Choisissez un dossier de cet ordinateur comme destination.",
         "Vynechať z prenosu": "Retirer du transfert",
         "\n[vynechané z prenosu: %@]\n": "\n[retiré du transfert : %@]\n",
+        "Naplánované prenosy": "Transferts planifiés",
+        "Naplánované: „%@“ %@": "Planifié : « %@ » %@",
+        "spolu %@": "%@ au total",
+        "Otvoriť okno Prenosy": "Ouvrir la fenêtre Transferts",
+        "Vymazať dokončené": "Effacer les terminés",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -5122,6 +5132,11 @@ enum Translations {
         "Zvoľte ako cieľ priečinok na tomto počítači.": "Elija como destino una carpeta de este ordenador.",
         "Vynechať z prenosu": "Quitar de la transferencia",
         "\n[vynechané z prenosu: %@]\n": "\n[quitado de la transferencia: %@]\n",
+        "Naplánované prenosy": "Transferencias programadas",
+        "Naplánované: „%@“ %@": "Programado: «%@» %@",
+        "spolu %@": "%@ en total",
+        "Otvoriť okno Prenosy": "Abrir la ventana Transferencias",
+        "Vymazať dokončené": "Borrar terminadas",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -6486,6 +6501,11 @@ enum Translations {
         "Zvoľte ako cieľ priečinok na tomto počítači.": "Zvolte jako cíl složku na tomto počítači.",
         "Vynechať z prenosu": "Vynechat z přenosu",
         "\n[vynechané z prenosu: %@]\n": "\n[vynecháno z přenosu: %@]\n",
+        "Naplánované prenosy": "Naplánované přenosy",
+        "Naplánované: „%@“ %@": "Naplánováno: „%@“ %@",
+        "spolu %@": "celkem %@",
+        "Otvoriť okno Prenosy": "Otevřít okno Přenosy",
+        "Vymazať dokončené": "Vymazat dokončené",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -7850,6 +7870,11 @@ enum Translations {
         "Zvoľte ako cieľ priečinok na tomto počítači.": "Wybierz jako cel folder na tym komputerze.",
         "Vynechať z prenosu": "Pomiń w transferze",
         "\n[vynechané z prenosu: %@]\n": "\n[pominięte w transferze: %@]\n",
+        "Naplánované prenosy": "Zaplanowane transfery",
+        "Naplánované: „%@“ %@": "Zaplanowane: „%@” %@",
+        "spolu %@": "razem %@",
+        "Otvoriť okno Prenosy": "Otwórz okno Transfery",
+        "Vymazať dokončené": "Wyczyść zakończone",
     ]
 
     static func table(_ language: String) -> [String: String] {

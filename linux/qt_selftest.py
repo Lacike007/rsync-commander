@@ -2386,6 +2386,9 @@ item = {"id": "test-plan", "name": "Skúška plánovača", "job": {"mode": "copy
 answers["shown"] = []
 scheduler.add(item)
 check(scheduler.guard.held, "plánovač drží počítač hore, kým je niečo naplánované")
+check(window.transfers.schedule_button.isVisibleTo(window) and window.transfers.schedule_button.menu() is not None
+      and any("Skúška plánovača" in a.text() for a in window.transfers.schedule_button.menu().actions()),
+      "budík vedľa Prenosov: ukáže sa s naplánovaným prenosom")
 scheduler.tick()
 wait(lambda: idle(window) and not scheduler.running, 60)
 check(not any(i["id"] == "test-plan" for i in rc.ScheduledTransfers.load()),
@@ -2394,6 +2397,16 @@ check((sched_dst / "Photos" / "a.jpg").read_bytes() == (sched_src / "Photos" / "
       "plán: prenos prebehol v naplánovanom čase")
 check(not answers["shown"], f"plán: žiadne okno s otázkou ({answers['shown'][:2]})")
 check(not scheduler.guard.held, "plán: po poslednom prenose sa počítač môže uspať")
+check(not window.transfers.schedule_button.isVisibleTo(window), "budík sa skryje, keď nič naplánované nie je")
+# Staré úspešné jednorazové (z predošlej verzie) sa pri štarte upracú; Vymazať dokončené zmaže aj zlyhané prebehnuté.
+scheduler.add(dict(item, id="stary-hotovy", nextRun=None, lastSucceeded=True, lastResult="✓ Hotovo"))
+scheduler.add(dict(item, id="stary-zlyhany", nextRun=None, lastSucceeded=False, lastResult="chyba"))
+scheduler.timer.stop()
+scheduler.begin()
+ids = [i["id"] for i in rc.ScheduledTransfers.load()]
+check("stary-hotovy" not in ids and "stary-zlyhany" in ids, f"plán: staré úspešné jednorazové sa upracú {ids}")
+window.transfers.clear_finished()
+check("stary-zlyhany" not in [i["id"] for i in rc.ScheduledTransfers.load()], "Vymazať dokončené zmaže aj prebehnuté naplánované")
 if not WIN:
     retry = dict(item, id="test-retry", nextRun=time.time() - 1,
                  job=dict(item["job"], destination="/media/nikto-rscc/ZiadnyDisk/zaloha"))
