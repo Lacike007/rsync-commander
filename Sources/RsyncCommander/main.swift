@@ -181,6 +181,8 @@ if CommandLine.arguments.contains("--path-selftest") {
         ("host::module/dir/--log-file=x", true, true, true),
         ("rsync://host/-x", true, true, true),
         ("rsync://host/module/a/-x", true, true, true),
+        ("RSYNC://host/-x", true, true, true),
+        ("Rsync://host/module/--log-file=x", true, true, true),
         ("host::mo-dule/di-r", true, true, false),
     ]
     var failed = 0
@@ -729,7 +731,8 @@ if CommandLine.arguments.contains("--netvolume-selftest") {
     // „Používa disk panel?“: odkazy a (na Macu) veľkosť písmen
     try? fm.createDirectory(atPath: base + "/disk/pod", withIntermediateDirectories: true)
     try? fm.createSymbolicLink(atPath: base + "/preskok", withDestinationPath: base + "/disk")
-    expect(NetworkVolumes.isUsed(base + "/disk", by: [base + "/preskok/pod"]), "panel cez odkaz na disk ho používa")
+    expect(NetworkVolumes.isUsed(base + "/disk", by: [base + "/preskok/pod"]),
+           "panel cez odkaz na disk ho používa")
     #endif
     if NetworkVolumes.caseInsensitive {
         expect(NetworkVolumes.isUsed("/Volumes/share", by: ["/volumes/SHARE/a"]), "veľkosť písmen: panel na disku ho používa")
@@ -1790,6 +1793,7 @@ if let flag = CommandLine.arguments.firstIndex(of: "--headless") {
     if let i = rest.firstIndex(of: "--keep-ds-store") { options.excludeDSStore = false; rest.remove(at: i) }
     // Pri súboroch, ktoré v cieli už sú: --skip-existing ich nechá tak, --update-only prepíše len staršie.
     if let i = rest.firstIndex(of: "--skip-existing") { options.ignoreExisting = true; rest.remove(at: i) }
+    if let i = rest.firstIndex(of: "--no-links") { options.noLinks = true; rest.remove(at: i) }
     if let i = rest.firstIndex(of: "--update-only") { options.updateOnly = true; rest.remove(at: i) }
     guard rest.count >= 3, let mode = JobMode(rawValue: rest[0]) else {
         FileHandle.standardError.write(Data("použitie: --headless <mode> <cieľ> <zdroj>...\n".utf8))

@@ -1376,7 +1376,7 @@ def local_path(path: str) -> str:
 
 def is_remote(path: str) -> bool:
     """Rovnaké pravidlo ako rsync: dvojbodka pred prvou lomkou (a nie lokálna cesta)."""
-    if path.startswith("rsync://"):
+    if path[:8].lower() == "rsync://":
         return True
     if path.startswith(("/", "~", ".")):
         return False
@@ -6582,6 +6582,28 @@ def _on_network_or_auto(path: str, mounts: list) -> bool:
     return any(m[1] == "autofs" and path_under(path, m[0]) for m in mounts)
 
 
+def link_resolved(path: str, mounts: list, hops: int = 0) -> str:
+    """Cesta s rozbalenými odkazmi po jednom (lstat a readlink len na lokálnych častiach): zastaví sa, len čo časť cesty
+    leží na sieťovom disku alebo autofs – na nedostupný server sa tak nikdy nesiahne (realpath by mohol visieť)."""
+    parts = [p for p in os.path.normpath(os.path.abspath(path)).split("/") if p]
+    current = ""
+    for index, part in enumerate(parts):
+        nxt = current + "/" + part
+        rest = "/".join(parts[index + 1:])
+        if _on_network_or_auto(nxt, mounts):
+            return nxt + ("/" + rest if rest else "")
+        try:
+            is_link = hops < 40 and stat.S_ISLNK(os.lstat(nxt).st_mode)
+            target = os.readlink(nxt) if is_link else ""
+        except OSError:
+            is_link = False
+        if is_link:
+            base = target if target.startswith("/") else (current or "/") + "/" + target
+            return link_resolved(base + ("/" + rest if rest else ""), mounts, hops + 1)
+        current = nxt
+    return current or "/"
+
+
 def lies_under(path: str, root: str, mounts: list | None = None) -> bool:
     """Leží lokálna cesta pod koreňom (aj cez odkaz na zmiznutý disk, vo Windowse bez ohľadu na veľkosť písmen)?
     Najprv len podľa reťazcov; odkazy sa rozbaľujú (prístup na disk) až keď reťazec nerozhodol a cesta ani koreň neležia
@@ -6596,12 +6618,12 @@ def lies_under(path: str, root: str, mounts: list | None = None) -> bool:
     mounts = system_mounts() if mounts is None else mounts
     if _on_network_or_auto(plain, mounts):
         return False
-    real = resolved_path(plain)
+    real = link_resolved(plain, mounts)
     if path_under(real, root):
         return True
     if any(same_point(m[0], root) for m in mounts) or _on_network_or_auto(root, mounts):
         return False
-    real_root = resolved_path(root)
+    real_root = link_resolved(root, mounts)
     return path_under(plain, real_root) or path_under(real, real_root)
 
 
@@ -15647,7 +15669,7 @@ class MainWindow(QMainWindow):
             self.warn(T("Nie sú označené žiadne súbory"),
                       T("Označte súbory, ktorým chcete spočítať kontrolný súčet, alebo súbor so súčtami (napr. SHA256SUMS)."))
             return
-        if pane.remote and (pane.path.startswith("rsync://") or "::" in pane.path.split("/")[0]):
+        if pane.remote and (pane.path[:8].lower() == "rsync://" or "::" in pane.path.split("/")[0]):
             self.warn(T("Na tomto serveri sa súčty počítať nedajú"),
                       T("Server je pripojený priamo cez rsync, bez ssh, takže na ňom nejde spustiť príkaz."))
             return
@@ -15732,7 +15754,7 @@ class MainWindow(QMainWindow):
     def space_usage(self) -> None:
         """Čo zaberá miesto v priečinku aktívneho panela (aj na serveri)."""
         pane = self.active
-        if pane.archive or not pane.path or (pane.remote and (pane.path.startswith("rsync://") or "::" in pane.path.split("/")[0])):
+        if pane.archive or not pane.path or (pane.remote and (pane.path[:8].lower() == "rsync://" or "::" in pane.path.split("/")[0])):
             self.warn(T("Veľkosti sa v archíve nepočítajú"), T("Otvorte v paneli priečinok na disku alebo na serveri."))
             return
         dialog = SpaceDialog(self, pane.path)

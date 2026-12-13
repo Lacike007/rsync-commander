@@ -623,10 +623,30 @@ def _refused(args):
         return False
     except rscc_mcp.ToolError:
         return True
-check("mcp: priečinok s odkazom sa na server neprenesie, koreň disku pod /Volumes na serveri nie je zdroj",
-      (not _has_link or _refused({"mode": "copy", "sources": [str(_linked)], "destination": "srv.example:~/zaloha", "dry_run": True}))
-      and _refused({"mode": "copy", "sources": ["srv.example:/Volumes/Macintosh HD/"], "destination": str(work / "korist"),
-                    "dry_run": True}))
+check("mcp: koreň disku pod /Volumes na serveri nie je zdroj",
+      _refused({"mode": "copy", "sources": ["srv.example:/Volumes/Macintosh HD/"], "destination": str(work / "korist"),
+                "dry_run": True}))
+if _has_link:
+    # Reťaz z prieskumu: 1) priečinok s odkazom k → .ssh sa skopíruje (odkaz nie), 2) keby odkaz v cieli bol, prenos
+    # priečinka k/ do toho istého cieľa sa odmietne – súbory by sa zapísali cez odkaz.
+    _chain = work / "reťaz-cieľ"
+    _chain.mkdir(exist_ok=True)
+    _srv = rscc_mcp.Server(False)
+    _first = _srv.tool_start_transfer({"mode": "copy", "sources": [str(_linked)], "destination": str(_chain),
+                                       "contents": True})
+    _deadline = time.time() + 60
+    while _srv.transfers[_first["id"]].state == "running" and time.time() < _deadline:
+        time.sleep(0.1)
+    _second_src = work / "reťaz-zdroj"
+    (_second_src / "k").mkdir(parents=True, exist_ok=True)
+    (_second_src / "k" / "authorized_keys").write_text("kľúč", encoding="utf-8")
+    os.symlink(str(work / "tajné-ssh"), _chain / "k2")
+    (work / "tajné-ssh").mkdir(exist_ok=True)
+    (_second_src / "k2").mkdir(exist_ok=True)
+    check("mcp: odkaz sa neprenesie a cez odkaz v cieli sa nezapisuje",
+          _srv.transfers[_first["id"]].state == "succeeded" and not os.path.lexists(_chain / "k")
+          and _refused({"mode": "copy", "sources": [str(_second_src)], "destination": str(_chain), "contents": True}),
+          f"{_srv.transfers[_first['id']].state} {sorted(os.listdir(_chain))}")
 _escaped = rscc_mcp._safe_text("x\udcff\ufe0fy")
 check("mcp: osamelý náhradný znak a selektor variantu sa zapíšu ako \\u (server nespadne)",
       "\\udcff" in _escaped and "\\ufe0f" in _escaped and json.dumps({"t": _escaped}, ensure_ascii=False).encode("utf-8"))

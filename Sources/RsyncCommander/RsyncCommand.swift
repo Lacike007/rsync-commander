@@ -126,8 +126,13 @@ extension Process {
 enum RsyncCommand {
     /// Rovnaké pravidlo ako v rsyncu: vzdialená je cesta, ktorá má dvojbodku skôr než prvú lomku
     /// (alebo začína na rsync://). Všetko ostatné je lokálny súbor, aj keby obsahovalo "::".
+    /// rsync:// bez ohľadu na veľkosť písmen – rsync schému porovnáva tak, „RSYNC://“ je tiež démon.
+    static func hasDaemonScheme(_ path: String) -> Bool {
+        path.prefix(8).lowercased() == "rsync://"
+    }
+
     static func isRemote(_ path: String) -> Bool {
-        if path.hasPrefix("rsync://") { return true }
+        if hasDaemonScheme(path) { return true }
         if path.hasPrefix("/") || path.hasPrefix("~") || path.hasPrefix(".") { return false }
         if Platform.isLocalDrivePath(path) { return false }
         guard let colon = path.firstIndex(of: ":") else { return false }
@@ -136,7 +141,7 @@ enum RsyncCommand {
 
     /// Rsync démon (rsync:// alebo server::modul) – dvojitá dvojbodka musí nasledovať hneď za serverom.
     static func isDaemon(_ path: String) -> Bool {
-        if path.hasPrefix("rsync://") { return true }
+        if hasDaemonScheme(path) { return true }
         guard isRemote(path), let colon = path.firstIndex(of: ":") else { return false }
         return path[path.index(after: colon)...].hasPrefix(":")
     }
@@ -155,7 +160,7 @@ enum RsyncCommand {
     /// ssh vyložilo ako prepínač. Platí pre každý rsync vrátane adries démona (server::modul).
     static func invalidRemoteHost(in paths: [String]) -> String? {
         paths.first { path in
-            guard isRemote(path), !path.hasPrefix("rsync://"), let colon = path.firstIndex(of: ":") else { return false }
+            guard isRemote(path), !hasDaemonScheme(path), let colon = path.firstIndex(of: ":") else { return false }
             return !SSH.isValidHost(String(path[..<colon]))
         }
     }
@@ -210,7 +215,8 @@ enum RsyncCommand {
     }
 
     static func arguments(phase: Phase, options: JobOptions, tool: RsyncTool) -> [String] {
-        var args: [String] = [options.archive ? "-a" : "-rlt"]
+        // Bez odkazov: -a bez -l (funguje aj starý openrsync, ktorý --no-links nepozná).
+        var args: [String] = options.noLinks == true ? [options.archive ? "-rptgoD" : "-rt"] : [options.archive ? "-a" : "-rlt"]
 
         switch phase {
         case .verify:
@@ -281,7 +287,7 @@ enum RsyncCommand {
             // Démon (host::modul/cesta, rsync://host/modul/cesta): modul ani žiadna časť cesty nesmie začínať pomlčkou.
             if isDaemon(path) {
                 let rest: Substring
-                if path.hasPrefix("rsync://") {
+                if hasDaemonScheme(path) {
                     rest = path.dropFirst(8).drop { $0 != "/" }
                 } else if let range = path.range(of: "::") {
                     rest = path[range.upperBound...]

@@ -123,6 +123,8 @@ struct JobOptions: Codable, Equatable {
     var filesFromPath: String?
     /// Odpoveď na otázku pred prepísaním: súbory, ktoré v cieli už sú, nechať tak (--ignore-existing).
     var ignoreExisting: Bool?
+    /// Symbolické odkazy sa neprenášajú (rsync bez -l); pre MCP – odkaz by presmeroval neskorší prenos.
+    var noLinks: Bool?
     /// Odpoveď na otázku pred prepísaním: neprepisovať súbory, ktoré sú v cieli novšie (--update).
     var updateOnly: Bool?
     /// Súbor so vzormi (--exclude-from) pre položky, ktoré používateľ pri otázke o prepísaní preskočil.

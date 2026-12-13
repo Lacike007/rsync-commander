@@ -2748,8 +2748,8 @@ if not WIN:
     # lies_under: reťazec rozhodne bez rozbaľovania odkazov (realpath na sieťovej ceste by mohol visieť)
     lies_mounts = [("/mnt/nas", "cifs", "//nas/Data"), ("/mnt/iny", "nfs4", "srv:/x"), ("/mnt/auto", "autofs", "map")]
     resolved_calls = []
-    real_resolved = rc.resolved_path
-    rc.resolved_path = lambda p: (resolved_calls.append(p), p)[1]
+    real_resolved = rc.link_resolved
+    rc.link_resolved = lambda p, mounts, hops=0: (resolved_calls.append(p), p)[1]
     try:
         check(rc.lies_under("/mnt/nas/a/b", "/mnt/nas", lies_mounts) and rc.lies_under("/mnt/nas", "/mnt/nas", lies_mounts)
               and not resolved_calls, "sieť: lies_under – cesta pod koreňom sa rozhodne bez realpath")
@@ -2761,7 +2761,12 @@ if not WIN:
         check(not rc.lies_under("/home/x/lokalne", "/mnt/chybajuci", lies_mounts)
               and resolved_calls == ["/home/x/lokalne", "/mnt/chybajuci"], "sieť: lies_under – koreň, ktorý nie je prípojný bod, sa rozbalí")
     finally:
-        rc.resolved_path = real_resolved
+        rc.link_resolved = real_resolved
+    # Rozbaľovanie po jednom odkaze sa zastaví na sieťovom disku: ďalej sa nesiaha (nedostupný server nezablokuje okno).
+    _lr = Path(tempfile.mkdtemp(prefix="rsc-odkazy-"))
+    os.symlink("/mnt/nas/hlboko", _lr / "nas")
+    check(rc.link_resolved(str(_lr / "nas" / "x"), [("/mnt/nas", "cifs", "//nas/data")]) == "/mnt/nas/hlboko/x",
+          "sieť: odkaz na sieťový disk sa rozbalí len po jeho koreň, bez prístupu naň")
     # Automount: pokus najviac raz za 60 s, nový stat nezačne, kým predchádzajúci visí
     import threading as _threading  # noqa: E402
     saved_automount = (rc._automount_touch, rc._automount_clock, rc.AUTOMOUNT_WAIT)

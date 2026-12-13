@@ -381,28 +381,26 @@ class Server:
                 raise ToolError(f"the source does not exist: {source}")
         for item in [*sources, destination]:
             self.check_path(item)
+        contents = mode in ("mirror", "verify") or arguments.get("contents") is True
+        if contents and len(sources) != 1:
+            raise ToolError("contents=true takes exactly one source folder")
         if not self.allow_changes:
             # Koreň disku pod /Volumes na serveri s macOS môže byť celý systémový disk (ako „/“).
             if any(core.is_remote(s) and mac_volume_root(s) for s in sources):
                 raise ToolError("the root of a disk under /Volumes on a server is off limits; choose a folder on it")
-            # Odkaz v kopírovanom priečinku (k → .ssh) by na serveri ostal ako odkaz a ďalší prenos do „~/k“ by zapisoval
-            # do ~/.ssh – overiť sa to na serveri nedá, preto sa priečinky s odkazmi na server neprenášajú.
-            if core.is_remote(destination):
-                for source in sources:
-                    link = _first_symlink(source)
-                    if link:
-                        raise ToolError(f"{link}: symbolic links are not copied to a server (they could redirect a "
-                                        f"later transfer); the user can allow it with rscc mcp --allow-changes")
-        contents = mode in ("mirror", "verify") or arguments.get("contents") is True
-        if contents and len(sources) != 1:
-            raise ToolError("contents=true takes exactly one source folder")
+            # Odkaz už v cieli (k → .ssh): s --ignore-existing ho rsync nenahradí priečinkom, ale zapíše cezeň.
+            if not core.is_remote(destination):
+                link = _destination_link(sources, destination, contents)
+                if link:
+                    raise ToolError(f"{link}: the destination has a symbolic link where the copy would put a folder; "
+                                    f"files would be written through it. Copy into another folder.")
         engine_args = ["--headless", mode, destination, *sources]
         if contents:
             engine_args.append("--contents")
         if not self.allow_changes:
-            # Odkazy mimo kopírovaného stromu (napr. p → ~/.ssh) sa neprenesú: na serveri by inak cez ne ďalší prenos
-            # zapisoval alebo čítal tam, kam AI nesmie.
-            engine_args += ["--extra-args", "--safe-links"]
+            # Symbolické odkazy sa neprenášajú vôbec (rsync bez -l): odkaz k → .ssh by inak presmeroval neskorší prenos
+            # (na serveri sa to overiť nedá, v cieli by ho --ignore-existing nenahradil).
+            engine_args.append("--no-links")
         dry_run = arguments.get("dry_run") is True
         if dry_run:
             engine_args.append("--dry-run")
@@ -453,16 +451,7 @@ class Server:
             excludes = protect + [e for e in excludes if e not in protect]
         if any("\n" in e or "\r" in e for e in excludes):
             raise ToolError("exclude masks cannot contain line breaks")
-        skip_list = None
-        if excludes and not self.allow_changes:
-            # Vzory v súbore (--exclude-from): na príkazový riadok by sa ich stovky nezmestili (Windows: 32 767 znakov).
-            # Jadro súbor „rsc-…“ po prenose zmaže samo.
-            handle, skip_list = tempfile.mkstemp(prefix="rsc-mcp-", suffix=".txt")
-            SKIP_LISTS.add(skip_list)
-            with os.fdopen(handle, "w", encoding="utf-8") as out:
-                out.write("\n".join(excludes) + "\n")
-            engine_args += ["--skip-list", skip_list]
-        elif excludes:
+        if excludes and self.allow_changes:
             engine_args += ["--excludes", "\n".join(excludes)]
         limit = arguments.get("bandwidth_mb")
         if limit is not None:
@@ -470,11 +459,23 @@ class Server:
                     or not 0 <= limit <= BANDWIDTH_MAX):
                 raise ToolError(f"bandwidth_mb must be a number from 0 to {BANDWIDTH_MAX}")
             engine_args += ["--bw", f"{float(limit):g}"]
+        engine = self.engine()
+        skip_list = None
+        if excludes and not self.allow_changes:
+            # Vzory v súbore (--exclude-from): na príkazový riadok by sa ich stovky nezmestili (Windows: 32 767 znakov).
+            # Riadok s # alebo ; na začiatku by bol komentár – taká maska sa zapíše ako [#]… Jadro súbor „rsc-…“ po
+            # prenose zmaže samo; inak ho zmaže tento server.
+            lines = [("[" + e[0] + "]" + e[1:]) if e[:1] in "#;" and e else e for e in excludes]
+            handle, skip_list = tempfile.mkstemp(prefix="rsc-mcp-", suffix=".txt")
+            SKIP_LISTS.add(skip_list)
+            with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as out:
+                out.write("\n".join(lines) + "\n")
+            engine_args += ["--skip-list", skip_list]
         with self.lock:
             transfer = Transfer(len(self.transfers) + 1, mode, sources, destination, dry_run)
             self.transfers[transfer.id] = transfer
         transfer.skip_list = skip_list
-        command = [self.engine(), "-language", "en", *engine_args, "--json", "--control"]
+        command = [engine, "-language", "en", *engine_args, "--json", "--control"]
         env = mcp_env()
         host = core.remote_host(destination) if core.is_remote(destination) else (
             core.remote_host(remote[0]) if remote else "")
@@ -514,6 +515,7 @@ class Server:
         process.wait()
         if transfer.skip_list:
             # Jadro ho maže samo, no nie keď skončí skôr (zlyhané pripojenie, zrušenie).
+            SKIP_LISTS.discard(transfer.skip_list)
             try:
                 os.unlink(transfer.skip_list)
             except OSError:
@@ -977,23 +979,41 @@ def _safe_text(text: str) -> str:
     return "".join(out)
 
 
-def _first_symlink(source: str) -> str | None:
-    """Prvý symbolický odkaz (aj spojenie vo Windowse) v miestnom zdroji; pri priveľa položkách sa odmietne."""
-    if core.is_remote(source):
-        return None
-    if os.path.islink(source):
-        return source
+def _destination_link(sources: list[str], destination: str, contents: bool) -> str | None:
+    """Symbolický odkaz v miestnom cieli tam, kam prenos dá priečinok (k → .ssh): rsync s --ignore-existing ho nenahradí
+    a zapíše súbory cezeň. Pri miestnom zdroji sa skontrolujú presne jeho priečinky, pri zdroji na serveri celý cieľ."""
+    junction = getattr(os.path, "isjunction", lambda _p: False)
+    def linked(path: str) -> bool:
+        return os.path.islink(path) or junction(path)
     seen = 0
-    for root, dirs, files in os.walk(source):
-        for name in dirs + files:
-            full = os.path.join(root, name)
-            if os.path.islink(full) or getattr(os.path, "isjunction", lambda _p: False)(full):
-                return full
-        seen += len(dirs) + len(files)
-        if seen > FIND_BUDGET_ENTRIES:
-            raise ToolError(f"{source}: too many files to check for symbolic links; copy a smaller folder")
+    for source in sources:
+        name = os.path.basename(source.rstrip("/\\")) if not core.is_remote(source) else \
+            posixpath.basename(source.split(":", 1)[1].rstrip("/")) or ""
+        whole = contents or source.endswith(("/", "\\"))
+        base = destination if whole or not name else os.path.join(destination, name)
+        if linked(base):
+            return base
+        if not core.is_remote(source):
+            if not os.path.isdir(source):
+                continue
+            for root, dirs, _files in os.walk(source):
+                dirs[:] = [d for d in dirs if not _hidden_part(d) and _key(d) not in PROTECTED_PARTS]
+                for d in dirs:
+                    target = os.path.join(base, os.path.relpath(os.path.join(root, d), source))
+                    if linked(target):
+                        return target
+                seen += len(dirs)
+                if seen > FIND_BUDGET_ENTRIES:
+                    raise ToolError(f"{source}: too many folders to check; copy a smaller folder")
+        elif os.path.isdir(base):
+            for root, dirs, files in os.walk(base):
+                for item in dirs + files:
+                    if linked(os.path.join(root, item)):
+                        return os.path.join(root, item)
+                seen += len(dirs) + len(files)
+                if seen > FIND_BUDGET_ENTRIES:
+                    raise ToolError(f"{base}: too many files to check for symbolic links; copy into a new or smaller folder")
     return None
-
 
 def _digest_regular(path: str, algorithm: str, deadline: float | None = None) -> str:
     """Kontrolný súčet len obyčajného súboru: zariadenie, FIFO, soket ani priečinok sa neotvoria na čítanie

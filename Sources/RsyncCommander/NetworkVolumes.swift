@@ -255,16 +255,48 @@ enum NetworkVolumes {
         return best.map { $0.network || $0.type == "autofs" } ?? false
     }
 
+    /// Cesta s rozbalenými odkazmi po jednom (lstat a readlink len na lokálnych častiach): zastaví sa, len čo časť cesty
+    /// leží na sieťovom disku alebo autofs – na nedostupný server sa tak nikdy nesiahne (realpath by mohol visieť).
+    static func linkResolved(_ path: String, mounts: [Mount], hops: Int = 0) -> String {
+        if hops == 0 { resolveHook?(path) }
+        #if os(Windows)
+        return path
+        #else
+        // Vlastné čistenie (., .., //): standardizedFileURL by z /private/var spravil späť /var – odkaz by sa točil dookola.
+        var parts: [String] = []
+        let absolute = path.hasPrefix("/") ? path : FileManager.default.currentDirectoryPath + "/" + path
+        for part in (absolute as NSString).expandingTildeInPath.split(separator: "/").map(String.init) {
+            if part == "." { continue }
+            if part == ".." { if !parts.isEmpty { parts.removeLast() }; continue }
+            parts.append(part)
+        }
+        var current = ""
+        for (index, part) in parts.enumerated() {
+            let next = current + "/" + part
+            let rest = parts[(index + 1)...].joined(separator: "/")
+            if onNetwork(next, mounts) { return rest.isEmpty ? next : next + "/" + rest }
+            var info = stat()
+            if hops < 40, lstat(next, &info) == 0, info.st_mode & S_IFMT == S_IFLNK,
+               let target = try? FileManager.default.destinationOfSymbolicLink(atPath: next) {
+                let base = target.hasPrefix("/") ? target : (current.isEmpty ? "/" : current) + "/" + target
+                return linkResolved(rest.isEmpty ? base : base + "/" + rest, mounts: mounts, hops: hops + 1)
+            }
+            current = next
+        }
+        return current.isEmpty ? "/" : current
+        #endif
+    }
+
     /// Leží cesta pod koreňom (na Macu bez ohľadu na veľkosť písmen), aj cez odkaz, ktorého cieľ zmizol? Najprv len
     /// podľa reťazcov; odkazy sa rozbaľujú (prístup na disk) až keď reťazec nerozhodol a cesta ani koreň neležia na sieti.
     private static func lies(_ path: String, under root: String, mounts: [Mount]) -> Bool {
         let plain = standardized(path)
         if contains(fold(root), fold(plain)) { return true }
         if onNetwork(plain, mounts) { return false }
-        let real = resolved(plain)
+        let real = linkResolved(plain, mounts: mounts)
         if contains(fold(root), fold(real)) { return true }
         if mounts.contains(where: { samePoint($0.point, root) }) || onNetwork(root, mounts) { return false }
-        let realRoot = resolved(root)
+        let realRoot = linkResolved(root, mounts: mounts)
         return contains(fold(realRoot), fold(plain)) || contains(fold(realRoot), fold(real))
     }
 
