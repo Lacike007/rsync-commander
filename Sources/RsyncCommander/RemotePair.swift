@@ -278,7 +278,8 @@ enum RemotePair {
     /// nevyloží inak – v príkaze nie sú spätné lomky ani úvodzovky z názvov súborov.
     static func remoteCommand(_ script: String) -> String {
         let encoded = Data(script.utf8).base64EncodedString()
-        return "sh -c 'eval \"$(printf %s \(encoded) | base64 -d 2>/dev/null || printf %s \(encoded) | base64 -D)\"'"
+        return "sh -c 'command -v base64 >/dev/null 2>&1 || { echo rsync-commander: base64 is missing on this server >&2; exit 98; }; "
+            + "eval \"$(printf %s \(encoded) | base64 -d 2>/dev/null || printf %s \(encoded) | base64 -D)\"'"
     }
 
     static func runOnServer(_ host: String, script: String, input: Data? = nil, timeout: TimeInterval = 180) -> Output {

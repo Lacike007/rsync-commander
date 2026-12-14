@@ -325,7 +325,7 @@ HOME=$home PATH="$PATHX" TMPDIR="$RSC_TEST_PT/tmp" exec /bin/sh -c "$*"
 SH
 chmod +x "$PT/bin/du" "$PT/bin/ssh" "$PT/ssh-outer"
 mkdir -p "$PT/minbin"
-for tool in sh mktemp head tail wc grep rm cat du sed tr mkdir touch cut kill; do ln -sf "$(command -v $tool)" "$PT/minbin/$tool"; done
+for tool in sh mktemp head tail wc grep rm cat du sed tr mkdir touch cut kill base64; do ln -sf "$(command -v $tool)" "$PT/minbin/$tool"; done
 ln -sf "$PT/bin/ssh" "$PT/minbin/ssh"
 # Kľúče hostiteľov: pb.test sedí s known_hosts, pw.test má v known_hosts iný kľúč, pu.test v known_hosts nie je.
 for h in pb pw pu pd; do ssh-keygen -q -t ed25519 -N '' -C "host $h" -f "$PT/hostkey/$h.test" > /dev/null; done
@@ -483,6 +483,14 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
     sleep 1
     [[ -z "$(ls "$PT/relay")" ]] && pass "cez Mac: po zrušení sa dočasný priečinok zmaže" || fail "cez Mac: po zrušení sa dočasný priečinok zmaže"
     pkill -f relaycancel 2> /dev/null
+    # Priečinok bez práv zo servera A nezostane v dočasných kópiách; staré cudzie priečinky (nie UUID) sa nemažú.
+    mkdir -p "$PT/a/locked/zamknute" "$PT/relay/cudzi"; print x > "$PT/a/locked/zamknute/f.txt"; chmod 000 "$PT/a/locked/zamknute"
+    touch -t 202001010000 "$PT/relay/cudzi"
+    pairjob copy "pB:$PT/b/locked" "pA:$PT/a/locked" --via-mac > /dev/null 2>&1
+    chmod 755 "$PT/a/locked/zamknute"
+    [[ "$(ls "$PT/relay")" == cudzi ]] && pass "cez Mac: priečinok bez práv sa z dočasných kópií zmaže, cudzí priečinok ostane" \
+        || fail "cez Mac: dočasné kópie po priečinku bez práv ($(ls "$PT/relay" | tr '\n' ' '))"
+    rm -rf "$PT/relay/cudzi"; chmod -R u+rwX "$PT/relay" 2> /dev/null; rm -rf "$PT/relay"/*(N)
     # Zrušenie prístupu: riadok na B zmizne (iné kľúče ostanú), kľúč na A tiež, dvojica je znova „auth“.
     out="$(pair_json --pair-forget pA:/x pB:/y)"
     [[ "$out" == *'"ok":true'* && "$(grep -c rsync-commander "$PT/home-b/.ssh/authorized_keys")" == 0 \
