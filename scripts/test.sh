@@ -425,8 +425,9 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
     [[ -f "$PT/b/mv/mv/sub/f.txt" && -f "$PT/b/mv/mv/g h.txt" && ! -e "$PT/a/mv" ]] \
         && pass "priamo A → B: presun (zdroj a prázdne priečinky na A zmizli)" || { fail "priamo A → B: presun"; ls -R "$PT/a" | sed 's/^/        /'; tail -3 "$WORK/pair-out.txt" | sed 's/^/        /' }
     logfile="$(sed -n 's/.*"log":"\([^"]*\)".*/\1/p' "$WORK/pair-out.txt" | tail -1 | sed 's|\\/|/|g')"
-    [[ -f "$logfile" ]] && [[ "$(grep -n '^=== ' "$logfile" | sed 's/^[0-9]*://' | tr '\n' ' ')" == *"Prenos"*"Overovanie"*"Mazanie zdroja"*"Upratovanie"* ]] \
-        && pass "priamo A → B: poradie presunu prenos, overenie, mazanie, upratovanie" || fail "priamo A → B: poradie presunu"
+    [[ -f "$logfile" ]] && [[ "$(grep -n '^=== ' "$logfile" | sed 's/^[0-9]*://' | tr '\n' ' ')" == *("Prenos"|"Transfer")*("Overovanie"|"Verifying")*("Mazanie zdroja"|"Removing source")*("Upratovanie"|"Cleaning up")* ]] \
+        && pass "priamo A → B: poradie presunu prenos, overenie, mazanie, upratovanie" \
+        || { fail "priamo A → B: poradie presunu ($logfile)"; grep -a '^=== ' "$logfile" 2>&1 | sed 's/^/        /' }
     mkdir -p "$PT/a/mv2" "$PT/b/ro"; print data > "$PT/a/mv2/f.txt"; chmod 555 "$PT/b/ro"
     pairjob move "pB:$PT/b/ro" "pA:$PT/a/mv2" > /dev/null 2>&1 && fail "priamo A → B: presun do cieľa bez práva zápisu zlyhá" || pass "priamo A → B: presun do cieľa bez práva zápisu zlyhá"
     [[ -f "$PT/a/mv2/f.txt" ]] && pass "priamo A → B: pri zlyhaní zdroj na A ostane" || fail "priamo A → B: pri zlyhaní zdroj na A ostane"
