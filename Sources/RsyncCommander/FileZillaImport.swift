@@ -45,7 +45,8 @@ enum FileZillaImport {
             var site = Site()
             site.name = text("Name")
             site.host = text("Host")
-            site.port = Int(text("Port")) ?? 22
+            // Port mimo 1…65535 nahradí predvolený.
+            site.port = Int(text("Port")).flatMap { (1...65535).contains($0) ? $0 : nil } ?? 22
             site.protocolCode = Int(text("Protocol")) ?? 0
             site.user = text("User")
             if let pass = element.elements(forName: "Pass").first, let raw = pass.stringValue, !raw.isEmpty {
@@ -59,6 +60,10 @@ enum FileZillaImport {
             let key = text("Keyfile")
             site.keyFile = key.isEmpty ? nil : key
             site.remoteDir = decodeRemoteDir(text("RemoteDir"))
+            // Cesta s novým riadkom či riadiacim znakom by sa do príkazov nemala dostať: server sa preskočí.
+            if let dir = site.remoteDir, dir.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) }) {
+                return nil
+            }
             return site.host.isEmpty ? nil : site
         }
     }

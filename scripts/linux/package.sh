@@ -172,7 +172,6 @@ PYTHON=python3
 if [ "${1:-}" = "--venv" ]; then
     mkdir -p "$LIB"
     python3 -m venv "$LIB/venv"
-    "$LIB/venv/bin/pip" install --quiet --upgrade pip
     # Presné verzie s kontrolnými súčtami (PySide6 6.5+ s tým, s čím bolo okno vyskúšané).
     "$LIB/venv/bin/pip" install --quiet --require-hashes -r "$HERE/requirements.txt"
     PYTHON="$LIB/venv/bin/python3"

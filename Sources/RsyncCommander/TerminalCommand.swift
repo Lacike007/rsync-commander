@@ -28,8 +28,10 @@ enum TerminalCommand {
 
     static func setSharedFlag(_ key: String, _ value: Bool) {
         var json: [String: Any] = [:]
-        if let data = try? Data(contentsOf: settingsFile),
-           let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+        if FileManager.default.fileExists(atPath: settingsFile.path) {
+            // Súbor, ktorý sa nedá prečítať, sa neprepisuje súborom s jedným kľúčom (stratili by sa ostatné voľby rscc).
+            guard let data = try? Data(contentsOf: settingsFile),
+                  let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
             json = existing
         }
         json[key] = value

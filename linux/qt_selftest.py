@@ -1775,6 +1775,22 @@ if not WIN:
     unwrapped = subprocess.run(["/bin/sh", "-c", "printf %s " + rc.shlex.quote(agent[-1])], capture_output=True, text=True).stdout
     check(agent[1:3] == ["-l", "-c"] and unwrapped.startswith("cd -- '/tmp/a'\"'\"'b' || exit 1;") and "then claude; else" in unwrapped,
           "AI: agent v termináli")
+_was_windows, _was_found = rc.ON_WINDOWS, rc.AI.windows_agent
+try:
+    rc.ON_WINDOWS = True
+    rc.AI.windows_agent = staticmethod(lambda _a: r"C:\Program Files\tools\claude.exe")
+    win_cmd = rc.AI.agent_command("claude", r"C:\Users\a b")
+    check(win_cmd[:2] == ["cmd.exe", "/k"] and win_cmd[-1] == r"C:\Program Files\tools\claude.exe" and not any('"' in part for part in win_cmd)
+          and rc.subprocess.list2cmdline(win_cmd).endswith('&& "C:\\Program Files\\tools\\claude.exe"'), "AI: cmd na Windowse bez vlastných úvodzoviek")
+    for bad in ("C:\\a&b", "C:\\a|b", "C:\\a<b", "C:\\a>b", "C:\\a^b", "C:\\a%b", 'C:\\a"b', "C:\\a\nb"):
+        refused = rc.AI.agent_command("claude", bad)
+        check(refused[-1] != r"C:\Program Files\tools\claude.exe" and "echo" in refused, f"AI: cmd odmietne priečinok {bad!r}")
+        rc.AI.windows_agent = staticmethod(lambda _a, bad=bad: "C:\\x" + bad[-3:])
+        refused = rc.AI.agent_command("claude", r"C:\ok")
+        check("echo" in refused and not any(ch in " ".join(refused[5:]) for ch in '&|<>^%"'), f"AI: cmd odmietne cestu agenta {bad!r}")
+        rc.AI.windows_agent = staticmethod(lambda _a: r"C:\Program Files\tools\claude.exe")
+finally:
+    rc.ON_WINDOWS, rc.AI.windows_agent = _was_windows, _was_found
 session_env = {"CLAUDECODE": "1", "CLAUDE_CODE_CHILD_SESSION": "1", "CLAUDE_PID": "7", "CLAUDE_CONFIG_DIR": "/c", "PATH": "/bin"}
 rc.scrub_agent_session(session_env)
 own_env = {"CLAUDE_CODE_USE_BEDROCK": "1"}
@@ -2219,7 +2235,7 @@ for name, data in (("a.txt", "rovnaké".encode()), ("pod/b.txt", "rovnaké".enco
                    ("x.bin", big), ("pod/y.bin", big), ("z.bin", bytes(other)), ("prazdny", b""), ("pod/prazdny2", b"")):
     (dup / name).write_bytes(data)
 groups = rc.Duplicates.find(str(dup))
-names = ["=".join(sorted(os.path.relpath(p, dup).replace(os.sep, "/") for p, _s, _t in g)) for g in groups]
+names = ["=".join(sorted(os.path.relpath(p, dup).replace(os.sep, "/") for p, *_rest in g)) for g in groups]
 check(names == ["pod/y.bin=x.bin", "a.txt=pod/b.txt"], f"duplicity {names}")
 dialog = rc.DuplicatesDialog(window, str(dup))
 wait(lambda: not dialog.searching, 10)

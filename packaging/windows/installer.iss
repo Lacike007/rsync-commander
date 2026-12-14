@@ -63,8 +63,8 @@ Source: "..\..\build\windows\app\Rsync Commander\*"; DestDir: "{app}"; Flags: re
 Source: "rsync-commander-cli.cmd"; DestDir: "{app}"; Flags: ignoreversion
 
 [Registry]
-Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Check: NeedsAddPath(False)
-Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}"; Check: NeedsAddPath(True)
+Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{code:PathWithApp|{olddata}}"; Check: NeedsAddPath(False)
+Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Control\Session Manager\Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{code:PathWithApp|{olddata}}"; Check: NeedsAddPath(True)
 
 [Icons]
 Name: "{autoprograms}\Rsync Commander"; Filename: "{app}\Rsync Commander.exe"
@@ -124,6 +124,15 @@ begin
 end;
 
 { Priečinok appky v PATH ešte nie je (porovnáva sa celá položka, bez ohľadu na veľkosť písmen a lomku na konci). }
+{ Pôvodná hodnota PATH + priečinok appky; pri prázdnej hodnote bez úvodného „;“. }
+function PathWithApp(Old: String): String;
+begin
+  if Trim(Old) = '' then
+    Result := ExpandConstant('{app}')
+  else
+    Result := Old + ';' + ExpandConstant('{app}');
+end;
+
 function NeedsAddPath(System: Boolean): Boolean;
 var
   Path, Dir: String;

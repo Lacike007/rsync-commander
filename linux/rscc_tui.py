@@ -391,6 +391,7 @@ EN = {
     "Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú.": "If you quit the app now, the file being overwritten will stay damaged and the other items will not be deleted.",
     "Zrušiť a ukončiť": "Cancel and Quit",
     "Počkať": "Wait",
+    "nie je to obyčajný súbor": "not a regular file",
 }
 
 HELP_SK = """Rsync Commander v termináli – dva panely
@@ -658,6 +659,11 @@ def list_local(path: str, hidden: bool) -> list[dict]:
     return entries
 
 
+def valid_entry_name(name) -> bool:
+    """Položka výpisu je jedno meno, nie cesta (žiadne „/“ ani NUL), a nie je „“, „.“ ani „..“."""
+    return isinstance(name, str) and name not in ("", ".", "..") and "/" not in name and "\x00" not in name
+
+
 def list_remote(path: str, hidden: bool, env: dict) -> list[dict]:
     command = [core.engine_or_exit(), "-language", core.LANG_CODE, "--list-json", path]
     if hidden:
@@ -671,7 +677,7 @@ def list_remote(path: str, hidden: bool, env: dict) -> list[dict]:
     if "entries" not in data:
         raise OSError(data.get("error") or done.stderr.strip() or f"exit {done.returncode}")
     return [{"name": e.get("name", ""), "dir": bool(e.get("dir")), "size": e.get("size"), "mtime": e.get("mtime")}
-            for e in data["entries"] if e.get("name") not in ("", ".", "..")]
+            for e in data["entries"] if valid_entry_name(e.get("name"))]
 
 
 # MARK: - Archívy (čítanie a rozbaľovanie robí jadro: --archive-list, --archive-extract) -------------
@@ -696,7 +702,7 @@ def list_archive(archive: str, inner: str, env: dict) -> list[dict]:
     entries = []
     for line in lines:
         parts = line.split(" ", 3)
-        if len(parts) != 4 or parts[3] in ("", ".", ".."):
+        if len(parts) != 4 or not valid_entry_name(parts[3]):
             continue
         kind, size, _date, name = parts
         entries.append({"name": name, "dir": kind == "d",
@@ -1997,7 +2003,7 @@ class DuplicatesScreen(ModalScreen):
                     return
                 app = self.app
                 self.dismiss(None)
-                app._shred_prepare(app.active, paths)
+                app._shred_prepare(app.active, paths, lambda: [p for p in paths if not verified(p)])
                 return
             if not yes:
                 return
@@ -2993,6 +2999,12 @@ class Commander(App):
                     raise OSError(done.stderr.decode("utf-8", "replace").strip() or f"exit {done.returncode}")
                 data = done.stdout
             else:
+                # FIFO alebo zariadenie by vlákno zablokovalo navždy: číta sa len obyčajný súbor (odkaz len na taký)
+                info = os.lstat(path)
+                if stat.S_ISLNK(info.st_mode):
+                    info = os.stat(path)
+                if not stat.S_ISREG(info.st_mode):
+                    raise OSError(T("nie je to obyčajný súbor"))
                 with open(path, "rb") as handle:
                     data = handle.read(limit + 1)
         except (OSError, subprocess.SubprocessError) as problem:
@@ -3097,7 +3109,7 @@ class Commander(App):
                                  extra=T("Prepísať a zmazať…") if offer else None), confirmed)
 
     @work(thread=True)
-    def _shred_prepare(self, pane: Pane, paths: list[str]) -> None:
+    def _shred_prepare(self, pane: Pane, paths: list[str], verify=None) -> None:
         shred = shredder()
         folder = os.path.dirname(os.path.abspath(paths[0]))
         plan = shred.plan(paths)
@@ -3111,8 +3123,10 @@ class Commander(App):
             if answer[0] == "plain":
                 self._shred_plain(pane, paths)
                 return
-            full = shred.plan(paths, include=trash[0]) if answer[1] else plan
-            self._shred_run(pane, full, paths)
+            if not answer[1]:
+                self._shred_start(pane, plan, paths, None, verify)
+                return
+            self._shred_start(pane, plan, paths, trash[0], verify)
         self.call_from_thread(self.push_screen, ShredScreen(paths, plan, info, trash), chosen)
 
     @work(thread=True)
@@ -3122,6 +3136,24 @@ class Commander(App):
         if errors:
             self.call_from_thread(self.notify, core.safe("\n".join(errors[:6])), severity="error", markup=False, timeout=15)
         self.call_from_thread(self._reload_after, pane, None)
+
+    @work(thread=True)
+    def _shred_start(self, pane: Pane, plan, paths: list[str], include, verify) -> None:
+        """Po potvrdení: prvý plán ostáva (identity sa nepripínajú znova), len sa pridá obsah Koša.
+        Plánovanie Koša beží vo vlákne, nie v UI."""
+        shred = shredder()
+        if verify is not None:
+            bad = verify()
+            if bad:
+                self.call_from_thread(self.notify, core.safe("\n".join(f"{p}: {T('medzitým sa zmenil, nezmazaný')}" for p in bad[:5])),
+                                      severity="error", markup=False)
+                return
+        full = plan
+        if include:
+            extra = shred.plan([], include=include)
+            full = shred.Plan(items=plan.items + extra.items, problems=plan.problems + extra.problems,
+                              companions=plan.companions + extra.companions)
+        self.call_from_thread(self._shred_run, pane, full, paths)
 
     def _shred_run(self, pane: Pane, plan, paths: list[str]) -> None:
         name = core.safe(os.path.basename(paths[0])) if len(paths) == 1 else ""

@@ -8553,16 +8553,16 @@ class Tray(QObject):
         if saved:
             sub = menu.addMenu(T("Uložené úlohy"))
             for job in saved:
-                sub.addAction(job.get("name") or SavedJobs.summary(job), lambda j=job: (window.show_window(), window.run_saved(j)))
+                sub.addAction((job.get("name") or SavedJobs.summary(job)).replace("&", "&&"), lambda j=job: (window.show_window(), window.run_saved(j)))
         menu.addSeparator()
         jobs = window.transfers.jobs
         shreds = [t for t in window.transfers.shred_tasks if t.active]
         if not jobs and not shreds:
             menu.addAction(T("Žiadne prenosy")).setEnabled(False)
         for task in shreds:
-            menu.addAction(f"{task.title}   —   {task.status_text()}"[:120], window.show_transfers)
+            menu.addAction(f"{task.title}   —   {task.status_text()}"[:120].replace("&", "&&"), window.show_transfers)
         for job in reversed(jobs[-15:]):
-            fill_job_menu(menu.addMenu(f"{job.title}   —   {job.text}"[:120]), window.transfers, job)
+            fill_job_menu(menu.addMenu(f"{job.title}   —   {job.text}"[:120].replace("&", "&&")), window.transfers, job)
         menu.addSeparator()
         if any(j.state in ("succeeded", "failed", "cancelled") for j in jobs):
             menu.addAction(T("Vymazať dokončené zo zoznamu"), window.transfers.clear_finished)
@@ -10788,8 +10788,18 @@ class AI:
             # Celá cesta nájdená mimo otvoreného priečinka: cmd by inak spustil podstrčený claude.exe z neho.
             found = AI.windows_agent(agent)
             # Premenná aj priamo v príkaze: Windows Terminal nemusí zdediť prostredie appky (npm shim spúšťa „node“).
-            return ["cmd.exe", "/k", "set NoDefaultCurrentDirectoryInExePath=1&& " + (f'"{found}"' if found and not re.search(r'["%]', found)
-                                     else "echo " + re.sub(r'[&|<>^%"]', "", missing))]
+            # Príkaz pre cmd ide ako samostatné argumenty bez vlastných úvodzoviek: list2cmdline potom uzavrie do úvodzoviek
+            # len cestu s medzerou (cmd nepozná \" ). Cesta či priečinok so znakmi & | < > ^ % " alebo novým riadkom
+            # by cmd rozdelili na viac príkazov, preto sa nespustia.
+            unsafe = re.compile(r'[&|<>^%"\r\n]')
+            prefix = ["cmd.exe", "/k", "set", "NoDefaultCurrentDirectoryInExePath=1", "&&"]
+            if found and not unsafe.search(found) and not unsafe.search(folder or ""):
+                return prefix + [found]
+            if found and not unsafe.search(found):
+                text = T("AI agent sa spúšťa v priečinku na tomto počítači")
+            else:
+                text = missing
+            return prefix + ["echo"] + re.sub(r'[&|<>^%"\r\n]', "", text).split()
         inner = (f"cd -- {shlex.quote(folder)} || exit 1; if command -v {agent} >/dev/null 2>&1; then {agent}; "
                  f"else printf '%s\\n' {shlex.quote(missing)}; fi; exec \"${{SHELL:-sh}}\" -l")
         return [os.environ.get("SHELL") or "/bin/sh", "-l", "-c", inner]
@@ -12866,8 +12876,8 @@ class Duplicates:
 
     @staticmethod
     def find(folder: str, progress=lambda _t: None, cancelled=lambda: False) -> list[list[tuple[str, int, float]]]:
-        """Skupiny (cesta, veľkosť, čas zmeny), každá aspoň dva súbory; najväčšie plytvanie navrchu, v skupine od najstaršieho."""
-        by_size: dict[int, list[tuple[str, int, float]]] = {}
+        """Skupiny (cesta, veľkosť, čas zmeny, zariadenie, inode), každá aspoň dva súbory; najväčšie plytvanie navrchu, v skupine od najstaršieho."""
+        by_size: dict[int, list[tuple[str, int, float, int, int]]] = {}
         count = 0
         for where, dirs, files in os.walk(folder, onerror=lambda _e: None):
             if cancelled():
@@ -12883,7 +12893,7 @@ class Duplicates:
                     continue
                 if not stat.S_ISREG(info.st_mode) or info.st_size < 1:
                     continue
-                by_size.setdefault(info.st_size, []).append((path, info.st_size, info.st_mtime))
+                by_size.setdefault(info.st_size, []).append((path, info.st_size, info.st_mtime, info.st_dev, info.st_ino))
                 count += 1
                 if count % 500 == 0:
                     progress(T("Prechádzam súbory: %d") % count)
@@ -13326,7 +13336,7 @@ class DuplicatesDialog(QDialog):
             self.table.setItem(row, 0, header)
             self.table.setSpan(row, 0, 1, 2)
             self.rows.append(None)
-            for f, (path, _size, mtime) in enumerate(group):
+            for f, (path, _size, mtime, *_ident) in enumerate(group):
                 row = self.table.rowCount()
                 self.table.insertRow(row)
                 item = QTableWidgetItem(self.relative(path))
@@ -13425,7 +13435,8 @@ class DuplicatesDialog(QDialog):
                     info = os.lstat(item[0])
                 except OSError:
                     return False
-                return stat.S_ISREG(info.st_mode) and info.st_size == item[1] and int(info.st_mtime) == int(item[2])
+                return (stat.S_ISREG(info.st_mode) and info.st_size == item[1] and int(info.st_mtime) == int(item[2])
+                        and (len(item) < 5 or (info.st_dev, info.st_ino) == (item[3], item[4])))
             for group in self.groups:
                 if any(item[0] in self.marked for item in group) and (
                         not all(unchanged(item) for item in group if item[0] in self.marked)
@@ -15044,10 +15055,32 @@ class ShredDialog(QDialog):
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         if dialog.choice == "plain":
-            errors = rsc_shred.remove_permanently(paths)
-            reload()
-            if errors:
-                plain_warning(window, T("Niektoré položky sa nepodarilo zmazať"), "\n".join(errors[:8]))
+            outcome: dict = {"errors": None}
+
+            def remove() -> None:
+                try:
+                    outcome["errors"] = rsc_shred.remove_permanently(paths)
+                except Exception as problem:  # noqa: BLE001
+                    outcome["errors"] = [f"{type(problem).__name__}: {problem}"]
+            worker = threading.Thread(target=remove, daemon=True)
+            QApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
+            worker.start()
+            waiter = QTimer(QApplication.instance())  # nie okno: môže sa medzitým zrušiť (zmena jazyka)
+
+            def finished() -> None:
+                if worker.is_alive():
+                    return
+                waiter.stop()
+                waiter.deleteLater()
+                QApplication.restoreOverrideCursor()
+                try:
+                    reload()
+                except Exception:  # noqa: BLE001 – okno sa medzitým zatvorilo
+                    pass
+                if outcome["errors"]:
+                    plain_warning(window, T("Niektoré položky sa nepodarilo zmazať"), "\n".join(outcome["errors"][:8]))
+            waiter.timeout.connect(finished)
+            waiter.start(50)
             return
         if dialog.trash_box.isChecked():
             plan = rsc_shred.plan(paths, include=trash[0])
@@ -15060,7 +15093,7 @@ class ShredDialog(QDialog):
         names = [os.path.basename(p.rstrip("/\\")) for p in paths] if paths else [os.path.basename(plan.items[-1].path.rstrip("/\\")) if plan.items else "…"]
         title = T("Prepísať a zmazať: „%s“") % names[0] if len(names) == 1 else T("Prepísať a zmazať: položky (%d)") % len(names)
         task = ShredTask(title, plan.total)
-        feed = {"done": 0, "path": "", "result": None}
+        feed = {"done": 0, "path": "", "result": None, "left": False}
 
         def work() -> None:
             def step(done: int, path: str) -> None:
@@ -15069,6 +15102,10 @@ class ShredDialog(QDialog):
                 feed["result"] = rsc_shred.run(plan, step, lambda: task.cancel_requested)
             except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
                 feed["result"] = ([f"{type(problem).__name__}: {problem}"], None)
+            try:  # či niečo ostalo (rozhoduje o zrušení): vo vlákne, sieťový disk by zmrazil okno
+                feed["left"] = any(os.path.lexists(item.path) for item in plan.items)
+            except Exception:  # noqa: BLE001
+                feed["left"] = True
         task.thread = threading.Thread(target=work, daemon=True)
         transfers = window.transfers
         transfers.add_shred(task)
@@ -15089,7 +15126,7 @@ class ShredDialog(QDialog):
             errors, damaged = feed["result"] or ([], None)
             task.errors, task.damaged = list(errors), damaged
             if damaged or task.cancel_requested:
-                left = any(os.path.lexists(item.path) for item in plan.items)
+                left = feed["left"]
                 task.state = "cancelled" if (damaged or (not errors and left)) else ("failed" if errors else "succeeded")
             else:
                 task.state = "failed" if errors else "succeeded"

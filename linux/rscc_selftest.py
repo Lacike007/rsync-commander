@@ -672,6 +672,9 @@ check("rm --overwrite: súbor aj priečinok zmazané, nič s ich menom neostalo"
       r.returncode == 0 and list(_rm.iterdir()) == [], r.stdout + r.stderr + str(list(_rm.iterdir())))
 r = run("rm", "--overwrite", "--permanent", "-y", str(_rm))
 check("rm: --overwrite s --permanent je zlé použitie", r.returncode == 3 and _rm.exists(), r.stdout + r.stderr)
+if sys.platform == "win32":
+    r = run("rm", "--overwrite", "-y", "C:\\")
+    check("rm: holý disk (C:\\) sa nemaže", r.returncode == 3, r.stdout + r.stderr)
 r = run("rm", "-y", "server:/etc/passwd")
 check("rm: server odmietne", r.returncode == 3, r.stdout + r.stderr)
 r = run("rm", "--permanent", "-y", "/")

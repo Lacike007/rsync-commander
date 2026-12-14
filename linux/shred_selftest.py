@@ -115,6 +115,19 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
         forbidden_list += ["/System/Volumes/Data", "/System/Volumes/Data/Users"]
     check(all(rsc_shred.forbidden(p) for p in forbidden_list) and not rsc_shred.forbidden(str(probe))
           and not rsc_shred.forbidden(str(base)), "zakázané: koreň, domov, priečinok v koreni; dočasný súbor a priečinok nie")
+    # nadradený priečinok domova (napr. /home pri /home/alice) sa nemaže tiež
+    check(rsc_shred.forbidden(os.path.dirname(os.path.realpath(home_dir))) or os.path.dirname(os.path.realpath(home_dir)) == os.path.realpath(home_dir),
+          "zakázané: priečinok nad domovom")
+    if not ON_WINDOWS:
+        deep = base / "staff" / "alice"
+        deep.mkdir(parents=True, exist_ok=True)
+        saved = os.environ.get("HOME")
+        os.environ["HOME"] = str(deep)
+        try:
+            check(rsc_shred.forbidden(str(base / "staff")) and not rsc_shred.forbidden(str(deep / "x")),
+                  "zakázané: predok domova (staff nad alice), ale nie súbor v ňom")
+        finally:
+            os.environ["HOME"] = saved if saved is not None else ""
     home_plan = rsc_shred.plan([home_dir])   # iba plán, nič sa nespúšťa
     check(not home_plan.items and len(home_plan.problems) == 1, "plán domovského priečinka: nič v položkách, jeden problém")
     probe.unlink()

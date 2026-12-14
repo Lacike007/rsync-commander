@@ -10,7 +10,7 @@
 # macOS: stiahne appku z posledného vydania, overí SHA-256, uloží ju do /Applications (alebo ~/Applications)
 #   a ponúkne novší rsync cez Homebrew.
 # Sťahuje len z github.com a lacike007.github.io; súbory overuje podpísaným manifestom vydania (Ed25519, kľúč je
-# v tomto skripte; treba OpenSSL 3, na macOS z Homebrew), inak aspoň kontrolnými súčtami z vydania.
+# v tomto skripte; treba OpenSSL 3 alebo python3; bez nich sa skript zastaví, ak nie je RSC_GET_UNVERIFIED=1).
 # Na skúšky: RSC_APP_DIR=<priečinok> (macOS, inam než do Applications, bežiaca appka sa nezatvára),
 #            RSC_METHOD=tarball (Linux bez apt repozitára), RSC_SKIP_DEPS=1 (bez inštalácie závislostí).
 set -eu
@@ -65,8 +65,8 @@ MCowBQYDK2VwAyEAm7yo6ytXNfbs47UkEVrSAfZFBHmajq7Kk3LAKEbIfVI=
 -----END PUBLIC KEY-----'
 
 openssl3() {
-    # OpenSSL 3 vie Ed25519; LibreSSL v macOS nie (vtedy ostane len kontrolný súčet).
-    for candidate in openssl /opt/homebrew/bin/openssl /usr/local/bin/openssl; do
+    # OpenSSL 3 vie Ed25519; LibreSSL v macOS nie. Hľadá sa v PATH aj v bežných miestach Homebrew.
+    for candidate in openssl /opt/homebrew/opt/openssl@3/bin/openssl /usr/local/opt/openssl@3/bin/openssl /opt/homebrew/bin/openssl /usr/local/bin/openssl; do
         if have "$candidate" && "$candidate" version 2> /dev/null | grep -q '^OpenSSL [3-9]'; then
             printf '%s' "$candidate"
             return 0
@@ -75,19 +75,128 @@ openssl3() {
     return 1
 }
 
-# signed_sha256 <verzia> <druh: linux|macos> → podpísaný súčet z manifestu vydania; prázdne len vtedy, keď chýba
-# OpenSSL 3. Každé vydanie od 3.0.0 nesie súbory pre Linux a macOS v manifeste, takže chýbajúci manifest, súbor
-# v ňom či neplatný podpis inštaláciu zastavia – inak by stačilo manifest z vydania zmazať a podpis by sa obišiel.
+python3_tool() {
+    # python3 na čistý Python overovač; na macOS /usr/bin/python3 bez Command Line Tools len otvorí inštalačné okno.
+    for candidate in python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+        have "$candidate" || continue
+        path="$(command -v "$candidate")"
+        if [ "$path" = /usr/bin/python3 ] && [ "$(uname -s)" = Darwin ] && ! xcode-select -p > /dev/null 2>&1; then
+            continue
+        fi
+        printf '%s' "$path"
+        return 0
+    done
+    return 1
+}
+
+# Čistý Python (bez knižníc): overenie Ed25519 podľa referenčného algoritmu z RFC 8032, pre systémy bez OpenSSL 3.
+# Argumenty: verejný kľúč (PEM), podpis (base64), súbor. Skončí s 0 len pri platnom podpise.
+write_ed25519_verifier() {
+    cat > "$WORK/ed25519_verify.py" << 'PYEOF'
+import sys, base64, hashlib
+p = 2**255 - 19
+q = 2**252 + 27742317777372353535851937790883648493
+d = -121665 * pow(121666, p - 2, p) % p
+I = pow(2, (p - 1) // 4, p)
+
+def add(P, Q):
+    A = (P[1] - P[0]) * (Q[1] - Q[0]) % p
+    B = (P[1] + P[0]) * (Q[1] + Q[0]) % p
+    C = 2 * P[3] * Q[3] * d % p
+    D = 2 * P[2] * Q[2] % p
+    E, F, G, H = B - A, D - C, D + C, B + A
+    return (E * F % p, G * H % p, F * G % p, E * H % p)
+
+def mul(s, P):
+    Q = (0, 1, 1, 0)
+    while s > 0:
+        if s & 1:
+            Q = add(Q, P)
+        P = add(P, P)
+        s >>= 1
+    return Q
+
+def equal(P, Q):
+    return (P[0] * Q[2] - Q[0] * P[2]) % p == 0 and (P[1] * Q[2] - Q[1] * P[2]) % p == 0
+
+def decode(b):
+    if len(b) != 32:
+        return None
+    y = int.from_bytes(b, "little")
+    sign = y >> 255
+    y &= (1 << 255) - 1
+    if y >= p:
+        return None
+    x2 = (y * y - 1) * pow(d * y * y + 1, p - 2, p) % p
+    x = pow(x2, (p + 3) // 8, p)
+    if (x * x - x2) % p != 0:
+        x = x * I % p
+    if (x * x - x2) % p != 0:
+        return None
+    if x == 0 and sign:
+        return None
+    if x & 1 != sign:
+        x = p - x
+    return (x, y, 1, x * y % p)
+
+gy = 4 * pow(5, p - 2, p) % p
+B = decode(gy.to_bytes(32, "little"))
+
+def main():
+    pem = open(sys.argv[1]).read().splitlines()
+    der = base64.b64decode("".join(x.strip() for x in pem if not x.startswith("-----")))
+    pub = der[-32:]
+    sig = base64.b64decode(open(sys.argv[2]).read())
+    msg = open(sys.argv[3], "rb").read()
+    if len(der) != 44 or len(sig) != 64:
+        return 1
+    A, R = decode(pub), decode(sig[:32])
+    S = int.from_bytes(sig[32:], "little")
+    if A is None or R is None or S >= q:
+        return 1
+    h = int.from_bytes(hashlib.sha512(sig[:32] + pub + msg).digest(), "little") % q
+    return 0 if equal(mul(S, B), add(R, mul(h, A))) else 1
+
+sys.exit(main())
+PYEOF
+}
+
+# signed_sha256 <verzia> <druh: linux|macos> → podpísaný súčet z manifestu vydania. Každé vydanie od 3.0.0 nesie
+# súbory pre Linux a macOS v manifeste, takže chýbajúci manifest, súbor v ňom či neplatný podpis inštaláciu
+# zastavia – inak by stačilo manifest z vydania zmazať a podpis by sa obišiel. Bez OpenSSL 3 aj bez python3 sa
+# podpis nedá overiť: skript sa zastaví, ak si používateľ výslovne nevypýta len kontrolný súčet (RSC_GET_UNVERIFIED=1).
 signed_sha256() {
-    tool="$(openssl3)" || { say "– podpis sa nedá overiť (chýba OpenSSL 3), len SHA-256 / signature not checked (no OpenSSL 3), SHA-256 only" >&2; return 0; }
+    tool="$(openssl3)" || tool=""
+    py=""
+    [ -n "$tool" ] || py="$(python3_tool)" || py=""
+    if [ -z "$tool" ] && [ -z "$py" ]; then
+        if [ "${RSC_GET_UNVERIFIED:-}" = 1 ]; then
+            say "– podpis sa nekontroluje (RSC_GET_UNVERIFIED=1), len SHA-256 / signature NOT checked (RSC_GET_UNVERIFIED=1), SHA-256 only" >&2
+            return 0
+        fi
+        {
+            say "Chyba / Error: the release signature cannot be checked on this system (neither OpenSSL 3 nor python3 found)."
+            say "Podpis vydania sa na tomto systéme nedá overiť (chýba OpenSSL 3 aj python3)."
+            say "  - install OpenSSL 3, e.g. on macOS:  brew install openssl@3   (then run this installer again)"
+            say "  - or accept the checksum-only check (SHA-256 from the same release, no signature):"
+            say "      curl -fsSL https://raw.githubusercontent.com/$REPO/main/scripts/get.sh | RSC_GET_UNVERIFIED=1 sh"
+        } >&2
+        exit 1
+    fi
     curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$WORK/manifest.json" "$RELEASES/download/v$1/rsync-commander-update.json" 2> /dev/null \
         && curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o "$WORK/manifest.sig" "$RELEASES/download/v$1/rsync-commander-update.json.sig" 2> /dev/null \
         || fail "vydanie nemá podpísaný manifest / the release has no signed manifest"
     printf '%s\n' "$PUBLIC_KEY" > "$WORK/public.pem"
-    base64 -d < "$WORK/manifest.sig" > "$WORK/manifest.sig.bin" 2> /dev/null \
-        || base64 -D < "$WORK/manifest.sig" > "$WORK/manifest.sig.bin" 2> /dev/null || fail "podpis sa nedá prečítať / unreadable signature"
-    "$tool" pkeyutl -verify -rawin -pubin -inkey "$WORK/public.pem" -in "$WORK/manifest.json" -sigfile "$WORK/manifest.sig.bin" > /dev/null 2>&1 \
-        || fail "podpis vydania nesedí / release signature is invalid"
+    if [ -n "$tool" ]; then
+        base64 -d < "$WORK/manifest.sig" > "$WORK/manifest.sig.bin" 2> /dev/null \
+            || base64 -D < "$WORK/manifest.sig" > "$WORK/manifest.sig.bin" 2> /dev/null || fail "podpis sa nedá prečítať / unreadable signature"
+        "$tool" pkeyutl -verify -rawin -pubin -inkey "$WORK/public.pem" -in "$WORK/manifest.json" -sigfile "$WORK/manifest.sig.bin" > /dev/null 2>&1 \
+            || fail "podpis vydania nesedí / release signature is invalid"
+    else
+        write_ed25519_verifier
+        "$py" -I "$WORK/ed25519_verify.py" "$WORK/public.pem" "$WORK/manifest.sig" "$WORK/manifest.json" > /dev/null 2>&1 \
+            || fail "podpis vydania nesedí / release signature is invalid"
+    fi
     grep -qF "\"version\": \"$1\"" "$WORK/manifest.json" || fail "podpísaný manifest je pre inú verziu / signed manifest is for another version"
     # Súčet z bloku "sha256" (manifest píše update-manifest.sh, jeden kľúč na riadok).
     digest="$(awk -v kind="\"$2\":" '/"sha256": \{/ { block = 1; next } block && /\}/ { block = 0 }
@@ -140,6 +249,9 @@ install_apt() {
     say "Repozitár apt / apt repository: $PAGES"
     download "$PAGES/rsync-commander.gpg" "$WORK/rsync-commander.gpg"
     download "$PAGES/rsync-commander.sources" "$WORK/rsync-commander.sources"
+    # Pripnutý SHA-256 súboru s podpisovým kľúčom repozitára (linux/apt/rsync-commander.gpg); iný kľúč sa nenainštaluje.
+    [ "$(sha256_of "$WORK/rsync-commander.gpg")" = "830eee5f2795b8cb4965393737724d2c8d96824c90126be1de285b415bad2304" ] \
+        || fail "kľúč repozitára nesedí s pripnutým / the repository key does not match the pinned one"
     grep -q "^Signed-By: /usr/share/keyrings/rsync-commander.gpg" "$WORK/rsync-commander.sources" \
         || fail "neočakávaný súbor repozitára / unexpected repository file"
     # Každý krok sa kontroluje (funkcia beží v „install_apt && …“, kde set -e neplatí). Keď balík nejde

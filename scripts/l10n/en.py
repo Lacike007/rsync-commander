@@ -1274,4 +1274,5 @@ EN = {
 "Zrušiť prepisovanie": "Cancel Overwriting",
 "medzitým sa zmenil, nezmazaný": "changed in the meantime, not deleted",
 "neúplný (prerušený prenos), Prepísať ho dokončí": "incomplete (interrupted transfer), Overwrite finishes it",
+"nie je to obyčajný súbor": "not a regular file",
 }

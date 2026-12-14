@@ -1398,6 +1398,9 @@ def cmd_rm(args: list[str]) -> int:
         resolved = Favorites.resolve(target)
         if is_remote(resolved):
             raise UsageError(T("rm: len súbory na tomto počítači (%s je na serveri).") % target)
+        # „C:\“ by sa po odrezaní lomítka zmenilo na „C:“ (= aktuálny priečinok na tom disku)
+        if ON_WINDOWS and re.fullmatch(r"[A-Za-z]:[\\/]*", resolved):
+            raise UsageError(T("rm: „%s“ sa mazať nebude.") % resolved)
         path = os.path.abspath(os.path.expanduser(resolved.rstrip("/\\" if ON_WINDOWS else "/") or resolved))
         # Koreň disku, pripojený disk ako celok, domovský priečinok a priečinky priamo v koreni (/etc, /Users…) nie.
         if rsc_shred.forbidden(path):
@@ -1430,18 +1433,23 @@ def cmd_rm(args: list[str]) -> int:
         return EXIT_FAILED if errors else EXIT_OK
 
     plan = rsc_shred.plan(paths)
+    problems = list(plan.problems)
     if not assume_yes:
-        info = rsc_shred.disk_info(os.path.dirname(paths[0]))
-        warnings, good = rsc_shred.advice(info)
         out = Out()
         print(T("Prepísať a zmazať:") + "\n" + listing)
-        for text in warnings:
-            out.line("! " + text, "warn")
-        for text in good:
-            out.line("✓ " + text, "ok")
+        roots = list(dict.fromkeys(rsc_shred.mount_root(os.path.dirname(p)) for p in paths))
+        for root in roots:
+            warnings, good = rsc_shred.advice(rsc_shred.disk_info(root))
+            prefix = safe(root) + ": " if len(roots) > 1 else ""
+            for text in warnings:
+                out.line("! " + prefix + text, "warn")
+            for text in good:
+                out.line("✓ " + prefix + text, "ok")
         print(T("Prepíše sa súborov: %d (%s).") % (len(plan.files), human_size(plan.total)))
         if plan.hardlinks:
             print(T("Súbory s ďalším menom (pevný odkaz): %d – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.") % len(plan.hardlinks))
+        if plan.companions:
+            print(T("Aj skryté súbory so značkami macOS (._meno): %d.") % len(plan.companions))
         for problem in plan.problems[:8]:
             fail(safe(problem))
         question, answer = rsc_shred.captcha()
@@ -1452,6 +1460,9 @@ def cmd_rm(args: list[str]) -> int:
         if typed.strip() != str(answer):
             print(T("Zlý výsledok – nič sa nezmazalo."))
             return EXIT_FAILED
+    if assume_yes:
+        for problem in problems[:8]:
+            fail(safe(problem))
     state = {"done": 0, "result": None, "cancel": False}
     total = plan.total
 
@@ -1484,7 +1495,7 @@ def cmd_rm(args: list[str]) -> int:
         fail(T("Súbor „%s“ sa stihol prepísať len čiastočne – jeho obsah je už poškodený, meno ostalo. Ostatné nezmazané položky sú nedotknuté.") % safe(damaged))
     if state["cancel"]:
         return EXIT_INTERRUPTED
-    return EXIT_FAILED if errors else EXIT_OK
+    return EXIT_FAILED if (errors or problems) else EXIT_OK
 
 
 def cmd_compare(args: list[str]) -> int:
@@ -2404,8 +2415,15 @@ def set_panes_by_default(enabled: bool, key: str = "default") -> None:
     tui_settings_file().parent.mkdir(parents=True, exist_ok=True)
     # Atomicky (dočasný súbor + nahradenie), aby appka nikdy neprečítala napoly zapísaný súbor.
     temporary = tui_settings_file().with_name(tui_settings_file().name + f".{os.getpid()}.tmp")
-    temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    os.replace(temporary, tui_settings_file())
+    try:
+        temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary, tui_settings_file())
+    except BaseException:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
 
 
 def use_vendored_textual() -> None:

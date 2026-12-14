@@ -207,6 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // Zdieľané ssh spojenia by inak ostali otvorené ešte 10 minút.
         SSH.closeConnections()
         ArchiveReader.cleanUp()
+        RemoteEditor.shared.cleanUpOnQuit()
     }
 
     /// Zmaže zvyšky po minulých behoch v dočasnom priečinku: skripty pre Terminál, zoznamy pre rsync

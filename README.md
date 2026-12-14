@@ -91,9 +91,10 @@ Linux with apt (Ubuntu, Debian, KDE neon, Mint) it adds the signed repository an
 – later versions come with system updates. On Fedora, RHEL (dnf/yum), openSUSE (zypper) and Arch Linux
 (pacman) it installs the dependencies with the package manager and the app from the tar.gz into
 `~/.local` (run it as a normal user; sudo asks for the password). Downloads are checked against the
-release's signed manifest (Ed25519; the public key is inside the script, not in the release) when OpenSSL 3
-is available – on Linux it always is, on the Mac it comes with Homebrew (`brew install openssl`); without it
-only the SHA-256 from the release is checked. Read the script first if you like:
+release's signed manifest (Ed25519; the public key is inside the script, not in the release). This needs
+OpenSSL 3 (on the Mac `brew install openssl@3`) or python3; if neither is found the installer stops
+instead of continuing silently – re-run it with `RSC_GET_UNVERIFIED=1` to accept the SHA-256 from the
+release alone. Read the script first if you like:
 [`scripts/get.sh`](scripts/get.sh).
 
 ### Prebuilt app

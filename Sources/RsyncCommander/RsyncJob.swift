@@ -86,6 +86,8 @@ final class RsyncJob {
         let dir = AppPaths.logs
         // Záznamy obsahujú názvy súborov a serverov: len pre používateľa.
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        // Priečinok, ktorý už existoval (starší beh), dostane tie isté práva.
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path)
         let fmt = DateFormatter()
         fmt.dateFormat = "yyyyMMdd-HHmmss"
         logURL = dir.appendingPathComponent("\(fmt.string(from: Date()))-\(id.uuidString.prefix(6)).log")

@@ -120,6 +120,8 @@ enum SSHCopy {
             // Pri vybraných položkách rozbalí tar do skrytého priečinka v cieli a do cieľa sa presunú len
             // tie, o ktoré sa žiadalo (pozri `Staging`). Pri obsahu priečinka patrí do cieľa všetko.
             let staging = names.isEmpty ? nil : Staging(destination: destination, names: names)
+            // Overené (2026-12): archív so symbolickým odkazom „x“ (absolútny aj „../victim“) a súborom „x/owned.txt“
+            // sa ani v GNU tar 1.35 (Linux), ani v bsdtar (macOS) nezapíše mimo cieľa – tar odmietne ísť cez odkaz.
             let consumer = localTar(["-x", "-f", "-", "-C", Platform.path(staging?.folder ?? destination, for: Platform.tar)]
                                     + Platform.tarExtractGuard(for: Platform.tar)
                                     + (Platform.isGNUTar ? ["--no-overwrite-dir"] : []))

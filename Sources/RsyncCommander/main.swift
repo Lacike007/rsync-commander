@@ -451,6 +451,9 @@ if let flag = modeFlag("--list"), flag + 1 < CommandLine.arguments.count {
     }
     if let remote = RemoteLocation(target) {
         RemoteLister.list(remote, showHidden: true, completion: done)
+    } else if RsyncCommand.remoteProblem(in: [target]) != nil {
+        // Rovnaká kontrola adresy servera ako pri --list-json (neplatný server nesmie ísť do rsyncu).
+        print("chyba: neplatná adresa servera"); exit(1)
     } else {
         RemoteLister.list(argument: target.hasSuffix("/") ? target : target + "/", host: nil, showHidden: true,
                           fullPath: { target + "/" + $0 }, completion: done)
@@ -1556,7 +1559,20 @@ func imageSelfTest() -> Bool {
 #if os(macOS)
 if let flag = modeFlag("--trash"), flag + 1 < CommandLine.arguments.count {
     var failedAny = false
+    var handled = 0
     for path in CommandLine.arguments[(flag + 1)...] {
+        if path.isEmpty { continue }   // prázdny argument sa preskočí
+        handled += 1
+        if !path.hasPrefix("/") {
+            failedAny = true
+            print("\(path): nie je absolútna cesta")
+            continue
+        }
+        if Shred.forbidden((path as NSString).standardizingPath) {
+            failedAny = true
+            print(L("\(path): celý disk, domovský priečinok ani systémový priečinok sa takto nemaže"))
+            continue
+        }
         do {
             try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
         } catch {
@@ -1564,7 +1580,7 @@ if let flag = modeFlag("--trash"), flag + 1 < CommandLine.arguments.count {
             print("\(path): \(error.localizedDescription)")
         }
     }
-    exit(failedAny ? 1 : 0)
+    exit(failedAny || handled == 0 ? 1 : 0)   // nič na presun = chyba
 }
 #endif
 

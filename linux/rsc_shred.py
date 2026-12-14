@@ -134,7 +134,13 @@ def forbidden(path: str) -> bool:
               lambda: os.path.samefile(real, os.path.expanduser("~")),
               lambda: os.path.isdir(real) and any(os.path.samefile(folder, system_root)
                                                   for folder in (parent, os.path.dirname(os.path.abspath(path)))))
-    for check in checks:
+    def ancestor_of_home() -> bool:
+        # Nadradený priečinok domova (/home, /var/home, /home/staff pri domove /home/staff/alice) sa nemaže tiež.
+        try:
+            return os.path.commonpath([real, os.path.realpath(os.path.expanduser("~"))]) == real
+        except ValueError:  # Windows: iný disk
+            return False
+    for check in (*checks, ancestor_of_home):
         try:
             if check():
                 return True

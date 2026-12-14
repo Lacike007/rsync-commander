@@ -84,6 +84,12 @@ final class RemoteEditor {
         try? FileManager.default.removeItem(at: root)
     }
 
+    /// Pri ukončení appky zmaže stiahnuté kópie, ak práve nič nenahrávame (inak by ostali až do ďalšieho spustenia).
+    func cleanUpOnQuit() {
+        guard !sessions.contains(where: { $0.uploading }) else { return }
+        try? FileManager.default.removeItem(at: root)
+    }
+
     private static func state(of url: URL) -> (Date, Int)? {
         // Len obyčajný súbor (attributesOfItem odkaz nenasleduje): odkaz zo servera by editor zaviedol
         // k inému súboru na tomto Macu.
