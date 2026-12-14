@@ -113,14 +113,17 @@ def forbidden(path: str) -> bool:
     if parent == real or (ON_MAC and (real == "/System/Volumes/Data" or parent == "/System/Volumes/Data")):
         return True
     system_root = (os.environ.get("SystemDrive", "C:") + "\\") if ON_WINDOWS else "/"
-    try:
-        if os.path.ismount(real) or os.path.samefile(real, os.path.expanduser("~")):
-            return True
-        if os.path.isdir(real) and any(os.path.samefile(folder, system_root)
-                                       for folder in (parent, os.path.dirname(os.path.abspath(path)))):
-            return True
-    except OSError:
-        pass
+    # Každá kontrola zvlášť: keď jedna zlyhá (napr. domovský priečinok neexistuje), ostatné platia ďalej.
+    checks = (lambda: os.path.ismount(real),
+              lambda: os.path.samefile(real, os.path.expanduser("~")),
+              lambda: os.path.isdir(real) and any(os.path.samefile(folder, system_root)
+                                                  for folder in (parent, os.path.dirname(os.path.abspath(path)))))
+    for check in checks:
+        try:
+            if check():
+                return True
+        except OSError:
+            continue
     return False
 
 
@@ -156,7 +159,8 @@ def plan(paths: list[str], include: list[str] | None = None) -> Plan:
                 return
             for name in names:
                 child = os.path.join(path, name)
-                # Pripojený disk vnútri (aj „bind mount“ toho istého disku, ktorý má rovnaké st_dev).
+                # Pripojený disk vnútri (ismount porovná aj s nadradeným priečinkom; „bind mount“ podpriečinka
+                # toho istého disku sa takto nerozpozná – zriedkavé, vyžaduje správcu).
                 if os.path.ismount(child):
                     result.problems.append(T("%s: iný disk vnútri priečinka – vynechaný") % child)
                     continue

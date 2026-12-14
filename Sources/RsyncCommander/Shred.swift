@@ -196,6 +196,7 @@ enum Shred {
             var offset = 0
             while offset < count {
                 let done = block.withUnsafeBytes { write(fd, $0.baseAddress! + offset, count - offset) }
+                if done < 0 && errno == EINTR { continue }   // prerušené signálom – skúsi sa znova
                 guard done > 0 else { throw written > 0 ? Damaged(text: errorText()) : ShredError(text: errorText()) }
                 offset += done
                 written += Int64(done)
