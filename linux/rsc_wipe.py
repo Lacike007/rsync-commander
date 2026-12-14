@@ -6,7 +6,7 @@ nenájde.
 Zásady (bezpečnosť):
 - ponúkne sa len CELÉ fyzické zariadenie pripojené cez USB alebo čítačku kariet (SD/MMC), nikdy interný disk,
   disk so systémom, domovským priečinkom, odkladacím priestorom alebo s touto aplikáciou, nikdy oddiel,
-  obraz disku či virtuálne zariadenie; veľkosť najviac 2 TB (nad 256 GB výrazné upozornenie);
+  obraz disku či virtuálne zariadenie; veľkosť najviac 2 TB (od 128 GB výrazné upozornenie); točivé disky (zálohy) sa neponúkajú;
 - tesne pred zápisom sa zariadenie znova zistí a porovná s tým, čo používateľ videl (sériové číslo, veľkosť, model,
   názov) – kľúč mohol byť medzitým vymenený;
 - žiadny shell: príkazy sú zoznamy argumentov (gdbus, powershell); nič, čo nebolo overené, sa nikam nevkladá;
@@ -35,7 +35,8 @@ ON_WINDOWS = sys.platform == "win32"
 ON_MAC = sys.platform == "darwin"
 
 MAX_SIZE = 2 * 10**12          # viac ako 2 TB sa neponúkne
-BIG_SIZE = 256 * 10**9         # nad tým výrazné upozornenie
+BIG_SIZE = 128 * 10**9         # nad tým výrazné upozornenie
+CANCEL_WAIT = 30               # koľko sekúnd čakať, kým po zrušení zmizne úloha UDisks2
 FS_CHOICES = ("exfat", "fat32")
 FAT32_WINDOWS_LIMIT = 32 * 10**9 + 10**9   # Format-Volume: FAT32 len do 32 GB (marketingové GB, malá rezerva)
 LABEL_LIMIT = {"exfat": 15, "fat32": 11}
@@ -54,7 +55,23 @@ class WipeError(Exception):
 
 
 class WipeCancelled(Exception):
-    """Používateľ vymazanie zrušil; zariadenie môže byť čiastočne prepísané a bez tabuľky oddielov."""
+    """Používateľ vymazanie zrušil. stage: "before" = ešte sa nič nezapísalo, "after" = zapisovanie sa zastavilo
+    (zariadenie je čiastočne prepísané a bez tabuľky oddielov), "unsure" = zrušenie sa nepodarilo potvrdiť
+    (prepisovanie môže ešte bežať)."""
+
+    def __init__(self, stage: str = "after") -> None:
+        super().__init__(stage)
+        self.stage = stage
+
+
+def cancelled_text(problem: BaseException | None = None) -> str:
+    """Text o zrušení podľa toho, či sa už niečo zapísalo."""
+    stage = getattr(problem, "stage", "after")
+    if stage == "before":
+        return T("Vymazanie sa zrušilo skôr, než sa čokoľvek zapísalo. Nič sa nezmazalo.")
+    if stage == "unsure":
+        return T("Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte; kým ho znova nenaformátujete, je nepoužiteľné.")
+    return T("Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete.")
 
 
 # MARK: - Texty -------------------------------------------------------------------------------------
@@ -116,7 +133,11 @@ def validate_label(fs: str, label: str) -> str:
 # MARK: - Výber zariadení: Linux --------------------------------------------------------------------
 
 LINUX_SYSTEM_MOUNTS = {"/", "/boot", "/boot/efi", "/efi", "/home", "/usr", "/var", "/etc", "/opt", "/srv", "/nix", "[SWAP]"}
+# Živé systémy (USB, z ktorého beží systém): médium, z ktorého sa zaviedol, sa nikdy neponúka.
+LIVE_MOUNTS = ("/run/live/medium", "/cdrom", "/run/archiso/bootmnt", "/rofs", "/lib/live/mount", "/run/initramfs")
 INTERNAL_TRAN = {"sata", "ata", "nvme", "sas", "scsi", "virtio", "pcie", "spi", "fc", "iscsi", "ide"}
+CMDLINE_KEYS = ("root", "live-media", "resume", "archisodevice", "archisolabel")
+ROTA_REFUSE_FROM = BIG_SIZE    # točivý disk od tejto veľkosti = záložný disk, nie kľúč (malé kľúče často hlásia ROTA=1)
 
 
 def _flag(value) -> bool:
@@ -134,6 +155,13 @@ def _text(value) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()
 
 
+def norm_id(value) -> str:
+    """Sériové číslo a podobné identifikátory porovnávané rovnako na oboch stranách (aj vo Windowse): bez riadiacich
+    znakov (NUL…), medzery zhustené, okraje orezané. Zrkadlí ho PowerShell vo WINDOWS_WIPE_BODY (Norm)."""
+    text = re.sub(r"[\x00-\x1f\x7f]", "", str(value if value is not None else ""))
+    return re.sub(" +", " ", text).strip(" ")
+
+
 def _mounts(node: dict) -> list[str]:
     points = node.get("mountpoints")
     if points is None and node.get("mountpoint") is not None:
@@ -149,16 +177,116 @@ def _descendants(node: dict) -> list[dict]:
     return result
 
 
+def _live_mount(point: str) -> bool:
+    clean = point.rstrip("/") or "/"
+    return any(clean == m or clean.startswith(m + "/") for m in LIVE_MOUNTS)
+
+
 def _system_mount(point: str, system_mounts) -> bool:
-    return point in LINUX_SYSTEM_MOUNTS or point in system_mounts or point.startswith("/boot") or point == "[SWAP]"
+    return (point in LINUX_SYSTEM_MOUNTS or point in system_mounts or point.startswith("/boot") or point == "[SWAP]"
+            or _live_mount(point))
+
+
+def _unescape(value: str) -> str:
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), value)
+
+
+def parse_mountinfo(text: str) -> list[tuple[str, str]]:
+    """(major:minor, prípojný bod) z /proc/self/mountinfo – doplnok k lsblk (staré lsblk ukáže len jeden bod)."""
+    result = []
+    for line in (text or "").splitlines():
+        fields = line.split(" ")
+        if len(fields) >= 10 and re.fullmatch(r"\d+:\d+", fields[2]):
+            result.append((fields[2], _unescape(fields[4])))
+    return result
+
+
+def parse_swaps(text: str) -> list[str]:
+    """Cesty odkladacích zariadení a súborov z /proc/swaps."""
+    result = []
+    for line in (text or "").splitlines()[1:]:
+        fields = line.split()
+        if fields:
+            result.append(_unescape(fields[0]))
+    return result
+
+
+def parse_cmdline_refs(text: str, resolve: Callable[[str], str] | None = None) -> list[tuple[str, str]]:
+    """Zariadenia, na ktoré odkazuje /proc/cmdline (root=, live-media=, resume=, archisodevice=, archisolabel=):
+    [("path", "/dev/sdb1"), ("uuid", …), ("partuuid", …), ("label", …)]. Cesty /dev/disk/by-… sa cez resolve
+    (predvolene os.path.realpath) zmenia na skutočné zariadenie."""
+    resolve = resolve or os.path.realpath
+    refs: list[tuple[str, str]] = []
+    for token in (text or "").split():
+        key, _, value = token.partition("=")
+        if key not in CMDLINE_KEYS or not value:
+            continue
+        if key == "archisolabel":
+            refs.append(("label", value))
+            continue
+        for prefix in ("live:", "block:"):
+            if value.startswith(prefix):
+                value = value[len(prefix):]
+        kind, _, rest = value.partition("=")
+        if value.startswith("/dev/"):
+            refs.append(("path", resolve(value) if value.startswith("/dev/disk/") else value))
+        elif kind.upper() in ("UUID", "PARTUUID", "LABEL", "CDLABEL") and rest:
+            refs.append(({"UUID": "uuid", "PARTUUID": "partuuid"}.get(kind.upper(), "label"), rest))
+    return refs
+
+
+def parse_losetup(text: str) -> list[str]:
+    """Súbory, ktoré sú pripojené ako loop zariadenia (`losetup -J -l`)."""
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return []
+    result = []
+    for item in data.get("loopdevices") or [] if isinstance(data, dict) else []:
+        back = item.get("back-file") if isinstance(item, dict) else None
+        if isinstance(back, str) and back:
+            result.append(re.sub(r" \(deleted\)$", "", back))
+    return result
+
+
+def _busy_reason(node: dict, family: list[dict], context: dict | None, system_mounts) -> str:
+    """Prečo sa zariadenie nesmie vymazať, hoci vyzerá ako kľúč: systém, domov, živé médium, odkladací priestor,
+    loop zariadenie, odkaz z /proc/cmdline. Prázdny text = nič nenašlo."""
+    context = context or {}
+    everything = [node] + family
+    ids = {_text(n.get("maj:min")) for n in everything if n.get("maj:min")}
+    points = [p for n in everything for p in _mounts(n)]
+    points += [point for majmin, point in context.get("mountinfo", []) if majmin in ids]
+    bad = next((p for p in points if _system_mount(p, system_mounts)), None)
+    if bad:
+        return f"holds a system, home, live-media or swap mount ({bad})"
+    paths = {_text(n.get("path")) for n in everything} - {""}
+    real_points = [p.rstrip("/") for p in points if p.rstrip("/")]
+    for swap in context.get("swaps", []):
+        if swap in paths or any(swap.startswith(p + "/") for p in real_points):
+            return f"used as swap ({swap})"
+    for back in context.get("loops", []):
+        if back in paths or any(back.startswith(p + "/") for p in real_points):
+            return f"backs a loop device ({back})"
+    for kind, value in context.get("refs", []):
+        for n in everything:
+            same = {"path": _text(n.get("path")) == value,
+                    "uuid": bool(n.get("uuid")) and _text(n.get("uuid")).lower() == value.lower(),
+                    "partuuid": bool(n.get("partuuid")) and _text(n.get("partuuid")).lower() == value.lower(),
+                    "label": bool(n.get("label")) and _text(n.get("label")) == value}.get(kind, False)
+            if same:
+                return f"referenced by the kernel command line ({kind}={value})"
+    return ""
 
 
 def parse_lsblk(json_text: str, system_mounts=(), sd_types: dict | None = None,
-                refused: list | None = None) -> list[dict]:
-    """Zariadenia vhodné na vymazanie z výstupu `lsblk -J -b -o NAME,PATH,TYPE,RM,HOTPLUG,TRAN,SIZE,MODEL,VENDOR,
-    SERIAL,MOUNTPOINTS,LABEL,FSTYPE`. system_mounts = ďalšie prípojné body, na ktorých leží niečo, čo sa nesmie
+                refused: list | None = None, sysfs_paths: dict | None = None, context: dict | None = None) -> list[dict]:
+    """Zariadenia vhodné na vymazanie z výstupu `lsblk -J -b -o` (LSBLK_COLUMNS). Ponúkne sa len tran=usb alebo
+    mmcblk, ktorého typ v /sys je SD. system_mounts = ďalšie prípojné body, na ktorých leží niečo, čo sa nesmie
     zničiť (domov, táto aplikácia). sd_types = {"mmcblk0": "SD" | "MMC"} z /sys (eMMC sa neponúkne).
-    refused (ak je zadaný) dostane (cesta, dôvod) pre každé odmietnuté zariadenie."""
+    sysfs_paths = {"sdb": skutočná cesta /sys/block/sdb} (ak je zadané, USB zariadenie musí ísť cez „/usb“).
+    context = {"mountinfo", "swaps", "loops", "refs"} (pozri _system_context). refused (ak je zadaný) dostane
+    (cesta, dôvod) pre každé odmietnuté zariadenie."""
     try:
         data = json.loads(json_text)
     except ValueError:
@@ -181,23 +309,19 @@ def parse_lsblk(json_text: str, system_mounts=(), sd_types: dict | None = None,
             refuse("virtual or unsupported device name")
             continue
         tran = _text(node.get("tran")).lower()
-        rm, hotplug = _flag(node.get("rm")), _flag(node.get("hotplug"))
         bus = ""
         if tran == "usb":
             bus = "USB"
-        elif tran in ("mmc", "sd"):
+        elif name.startswith("mmcblk") and (sd_types or {}).get(name) == "SD":
             bus = "SD/MMC"
-        elif name.startswith("mmcblk"):
-            card = (sd_types or {}).get(name)
-            if card == "SD" or (card is None and rm and hotplug):
-                bus = "SD/MMC"
-        elif rm and hotplug and tran not in INTERNAL_TRAN:
-            bus = "USB"
         if not bus:
             refuse("not a USB stick or memory card")
             continue
         if tran in INTERNAL_TRAN:
             refuse("internal bus")
+            continue
+        if bus == "USB" and sysfs_paths is not None and "/usb" not in (sysfs_paths.get(name) or ""):
+            refuse("the device does not sit behind a USB port in /sys")
             continue
         size = _int(node.get("size"))
         if size <= 0:
@@ -206,14 +330,16 @@ def parse_lsblk(json_text: str, system_mounts=(), sd_types: dict | None = None,
         if size > MAX_SIZE:
             refuse("larger than 2 TB")
             continue
+        if _flag(node.get("rota")) and size >= ROTA_REFUSE_FROM:
+            refuse("spinning disk (a backup disk, not a stick)")
+            continue
         family = _descendants(node)
-        everything = [node] + family
-        bad = next((p for n in everything for p in _mounts(n) if _system_mount(p, system_mounts)), None)
-        if bad:
-            refuse(f"holds a system, home or swap mount ({bad})")
+        busy = _busy_reason(node, family, context, system_mounts)
+        if busy:
+            refuse(busy)
             continue
         warnings: list[str] = []
-        serial = _text(node.get("serial"))
+        serial = norm_id(node.get("serial"))
         big = size > BIG_SIZE
         if big:
             warnings.append(T("Toto zariadenie má %s – vyzerá skôr ako disk než kľúč alebo karta. Skontrolujte, že je to naozaj to, čo chcete vymazať.") % human_size(size))
@@ -226,11 +352,12 @@ def parse_lsblk(json_text: str, system_mounts=(), sd_types: dict | None = None,
             mounts = _mounts(child)
             partitions.append({"name": _text(child.get("name")), "path": _text(child.get("path")),
                                "label": _text(child.get("label")), "fstype": _text(child.get("fstype")),
+                               "uuid": _text(child.get("uuid")), "partuuid": _text(child.get("partuuid")),
                                "mountpoint": mounts[0] if mounts else "", "mountpoints": mounts,
                                "size": _int(child.get("size")), "type": child.get("type") or ""})
         result.append({"id": name, "path": path, "vendor": _text(node.get("vendor")), "model": _text(node.get("model")),
-                       "serial": serial, "size": size, "bus": bus, "partitions": partitions, "warnings": warnings,
-                       "big": big, "platform": "linux"})
+                       "serial": serial, "size": size, "bus": bus, "ptuuid": _text(node.get("ptuuid")),
+                       "partitions": partitions, "warnings": warnings, "big": big, "platform": "linux"})
     return result
 
 
@@ -263,11 +390,50 @@ def _sd_types() -> dict:
     return types
 
 
-LSBLK_COLUMNS = "NAME,PATH,TYPE,RM,HOTPLUG,TRAN,SIZE,MODEL,VENDOR,SERIAL,MOUNTPOINTS,LABEL,FSTYPE"
+def _sysfs_paths() -> dict | None:
+    """{"sdb": skutočná cesta /sys/block/sdb}; None, ak sa /sys nedá prečítať (vtedy sa kontrola preskočí)."""
+    try:
+        return {entry.name: os.path.realpath(entry) for entry in Path("/sys/block").iterdir()}
+    except OSError:
+        return None
+
+
+def _read(path: str) -> str:
+    try:
+        return Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+
+
+def _system_context() -> dict:
+    """Čo ešte používa zariadenia: všetky prípojné body (mountinfo), odkladací priestor, loop zariadenia a odkazy
+    z /proc/cmdline (živý systém)."""
+    loops: list[str] = []
+    try:
+        done = subprocess.run(["losetup", "-J", "-l"], capture_output=True, text=True, timeout=15)
+        if done.returncode == 0:
+            loops += parse_losetup(done.stdout)
+    except (OSError, subprocess.SubprocessError):
+        pass
+    try:
+        for entry in Path("/sys/block").glob("loop*/loop/backing_file"):
+            text = _read(str(entry)).strip()
+            if text:
+                loops.append(re.sub(r" \(deleted\)$", "", text))
+    except OSError:
+        pass
+    return {"mountinfo": parse_mountinfo(_read("/proc/self/mountinfo")), "swaps": parse_swaps(_read("/proc/swaps")),
+            "refs": parse_cmdline_refs(_read("/proc/cmdline")), "loops": loops}
+
+
+LSBLK_COLUMNS = "NAME,PATH,TYPE,RM,HOTPLUG,TRAN,SIZE,MODEL,VENDOR,SERIAL,MOUNTPOINTS,LABEL,FSTYPE,UUID,PTUUID,PARTUUID,ROTA,MAJ:MIN"
 
 
 def _lsblk() -> str:
-    for columns in (LSBLK_COLUMNS, LSBLK_COLUMNS.replace("MOUNTPOINTS", "MOUNTPOINT")):
+    full = LSBLK_COLUMNS
+    old = full.replace("MOUNTPOINTS", "MOUNTPOINT")
+    for columns in (full, old, old.replace(",PTUUID", "").replace(",PARTUUID", ""),
+                    old.replace(",PTUUID", "").replace(",PARTUUID", "").replace(",MAJ:MIN", "")):
         try:
             done = subprocess.run(["lsblk", "-J", "-b", "-o", columns], capture_output=True, text=True, timeout=20)
         except (OSError, subprocess.SubprocessError):
@@ -284,12 +450,16 @@ WINDOWS_BUS = {7: "USB", 12: "SD", 13: "MMC", "USB": "USB", "SD": "SD", "MMC": "
 WINDOWS_LIST_SCRIPT = (
     "$ErrorActionPreference='SilentlyContinue';"
     "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
-    "$r=@(Get-Disk | ForEach-Object { $d=$_; $parts=@(Get-Partition -DiskNumber $d.Number | ForEach-Object { "
+    "$r=@(Get-Disk | ForEach-Object { $d=$_; $pok=$true; $parts=@(); "
+    "try { $parts=@(Get-Partition -DiskNumber $d.Number -ErrorAction Stop | ForEach-Object { "
     "$p=$_; $v=$p | Get-Volume; [pscustomobject]@{PartitionNumber=$p.PartitionNumber;DriveLetter=[string]$p.DriveLetter;"
-    "Size=$p.Size;Label=$v.FileSystemLabel;FileSystem=$v.FileSystem} }); "
+    "Size=$p.Size;Label=$v.FileSystemLabel;FileSystem=$v.FileSystem;Guid=[string]$p.Guid} }) } "
+    "catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { $pok=$false } }; "
+    "$pd=Get-PhysicalDisk -DeviceId $d.Number -ErrorAction SilentlyContinue; "
     "[pscustomobject]@{Number=$d.Number;FriendlyName=$d.FriendlyName;Model=$d.Model;Manufacturer=$d.Manufacturer;"
     "SerialNumber=$d.SerialNumber;Size=$d.Size;BusType=[string]$d.BusType;IsBoot=$d.IsBoot;IsSystem=$d.IsSystem;"
-    "IsReadOnly=$d.IsReadOnly;PartitionStyle=[string]$d.PartitionStyle;Partitions=$parts} });"
+    "IsReadOnly=$d.IsReadOnly;PartitionStyle=[string]$d.PartitionStyle;Guid=[string]$d.Guid;Signature=[string]$d.Signature;"
+    "UniqueId=[string]$d.UniqueId;MediaType=[string]$pd.MediaType;PartitionsOk=$pok;Partitions=$parts} });"
     "ConvertTo-Json -InputObject $r -Depth 4 -Compress"
 )
 
@@ -321,11 +491,21 @@ def parse_windows(json_text: str, own_letters=(), refused: list | None = None) -
         if not bus:
             refuse("not USB / SD / MMC")
             continue
-        if _flag(node.get("IsBoot")) or _flag(node.get("IsSystem")):
+        # Chýbajúci alebo nelogický údaj = neznámy stav = odmietnuť (nikdy „asi je to v poriadku“).
+        if node.get("IsBoot") is True or node.get("IsSystem") is True:
             refuse("boot or system disk")
             continue
-        if _flag(node.get("IsReadOnly")):
+        if node.get("IsReadOnly") is True:
             refuse("read-only")
+            continue
+        if node.get("IsBoot") is not False or node.get("IsSystem") is not False or node.get("IsReadOnly") is not False:
+            refuse("boot / system / read-only state unknown")
+            continue
+        if node.get("PartitionsOk") is not True:
+            refuse("the partitions could not be listed")
+            continue
+        if _text(node.get("MediaType")).upper() in ("HDD", "3"):
+            refuse("spinning disk (a backup disk, not a stick)")
             continue
         size = _int(node.get("Size"))
         if size <= 0:
@@ -341,7 +521,7 @@ def parse_windows(json_text: str, own_letters=(), refused: list | None = None) -
         if any(_text(p.get("DriveLetter")).upper() in letters for p in raw_parts if _text(p.get("DriveLetter"))):
             refuse("holds this application or the home folder")
             continue
-        serial = _text(node.get("SerialNumber"))
+        serial = norm_id(node.get("SerialNumber"))
         model = _text(node.get("Model")) or _text(node.get("FriendlyName"))
         vendor = _text(node.get("Manufacturer"))
         warnings: list[str] = []
@@ -354,18 +534,32 @@ def parse_windows(json_text: str, own_letters=(), refused: list | None = None) -
         for part in raw_parts:
             letter = _text(part.get("DriveLetter"))
             partitions.append({"name": f"{number}:{_int(part.get('PartitionNumber'))}", "path": "",
+                               "number": _int(part.get("PartitionNumber")), "guid": _text(part.get("Guid")),
                                "label": _text(part.get("Label")), "fstype": _text(part.get("FileSystem")),
                                "mountpoint": (letter + ":\\") if letter else "", "mountpoints": [letter + ":\\"] if letter else [],
                                "size": _int(part.get("Size")), "type": "part"})
         result.append({"id": str(number), "path": path, "number": number, "vendor": vendor, "model": model,
                        "serial": serial, "size": size, "bus": "SD/MMC" if bus in ("SD", "MMC") else bus,
+                       "friendly": norm_id(node.get("FriendlyName")), "model_raw": norm_id(node.get("Model")),
+                       "guid": norm_id(node.get("Guid")), "signature": norm_id(node.get("Signature")),
+                       "unique_id": norm_id(node.get("UniqueId")), "partition_style": _text(node.get("PartitionStyle")),
                        "partitions": partitions, "warnings": warnings, "big": big, "platform": "windows"})
     return result
 
 
+def _windows_directory() -> str:
+    """Adresár Windows z GetSystemWindowsDirectoryW (nie z premennej prostredia, ktorú môže niekto prepísať)."""
+    import ctypes
+    buffer = ctypes.create_unicode_buffer(520)
+    length = ctypes.windll.kernel32.GetSystemWindowsDirectoryW(buffer, 520)
+    if not 0 < length < 520 or not buffer.value:
+        raise WipeError(T("Nepodarilo sa zistiť adresár Windows."))
+    return buffer.value
+
+
 def _windows_powershell() -> str:
-    root = os.environ.get("SystemRoot", r"C:\Windows")
-    return os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    import ntpath
+    return ntpath.join(_windows_directory(), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 
 
 def _windows_own_letters() -> set[str]:
@@ -392,7 +586,7 @@ def list_devices(refused: list | None = None) -> list[dict]:
     if ON_MAC:
         return []
     text = _lsblk()
-    return parse_lsblk(text, _own_mount_points(), _sd_types(), refused) if text else []
+    return parse_lsblk(text, _own_mount_points(), _sd_types(), refused, _sysfs_paths(), _system_context()) if text else []
 
 
 def find_device(devices: list[dict], wanted: str) -> dict | None:
@@ -407,16 +601,40 @@ def find_device(devices: list[dict], wanted: str) -> dict | None:
     return None
 
 
-def identity(device: dict) -> tuple:
+def identity(device: dict, partitions: bool = True) -> tuple:
     """Čo musí ostať rovnaké medzi výberom a zápisom: systém, id (názov jadra / číslo disku), cesta, sériové číslo,
-    veľkosť, výrobca a model."""
-    return (device.get("platform", ""), device.get("id", ""), device.get("path", ""),
-            _text(device.get("serial")).lower(), int(device.get("size") or 0),
+    veľkosť, výrobca a model; s partitions=True aj podpis disku (PTUUID, GUID, Signature…) a oddiely (číslo, názov,
+    UUID, systém súborov, veľkosť) – iný kľúč s rovnakým modelom a bez sériového čísla sa tak nezamení.
+    partitions=False = základ bez oddielov (po prepísaní už oddiely nie sú)."""
+    base = (device.get("platform", ""), device.get("id", ""), device.get("path", ""),
+            norm_id(device.get("serial")).lower(), int(device.get("size") or 0),
             _text(device.get("vendor")).lower(), _text(device.get("model")).lower())
+    if not partitions:
+        return base
+    parts = tuple(sorted((_text(p.get("name")), _int(p.get("number")), _text(p.get("label")), _text(p.get("fstype")),
+                          _text(p.get("uuid")).lower(), _text(p.get("partuuid")).lower(), _text(p.get("guid")).lower(),
+                          _int(p.get("size"))) for p in device.get("partitions") or []))
+    signature = tuple(_text(device.get(key)).lower() for key in ("ptuuid", "guid", "signature", "unique_id", "friendly", "model_raw"))
+    return base + (signature, parts)
 
 
-def same_device(before: dict | None, after: dict | None) -> bool:
-    return bool(before) and bool(after) and identity(before) == identity(after)
+def same_device(before: dict | None, after: dict | None, partitions: bool = True) -> bool:
+    return bool(before) and bool(after) and identity(before, partitions) == identity(after, partitions)
+
+
+def identity_note(device: dict) -> str:
+    """Zreteľný riadok do potvrdenia, keď zariadenie nemá sériové číslo (inak prázdny)."""
+    if norm_id(device.get("serial")):
+        return ""
+    return T("Pozor: zariadenie nemá sériové číslo, takže sa pred zápisom nedá jednoznačne overiť – skontrolujte, že je pripojený len tento jeden kľúč.")
+
+
+def detail_line(device: dict) -> str:
+    """Jeden riadok o zariadení pre potvrdenie: cesta, sériové číslo, veľkosť, model, počet oddielov."""
+    name = " ".join(x for x in (device.get("vendor", ""), device.get("model", "")) if x).strip() or "–"
+    return T("Cesta: %s · sériové číslo: %s · veľkosť: %s (%d B) · model: %s · oddiely: %d") % (
+        device.get("path", ""), norm_id(device.get("serial")) or T("(žiadne)"), human_size(device.get("size", 0)),
+        int(device.get("size") or 0), name, len(device.get("partitions") or []))
 
 
 def recheck(device: dict) -> dict | None:
@@ -540,6 +758,8 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
         raise WipeError(T("Na vymazanie celého zariadenia treba UDisks2 (služba udisks2 a príkaz gdbus). Nainštalujte balík udisks2 a skúste znova."))
     name = device["id"]
     block = object_path(name)
+    if cancelled.is_set():
+        raise WipeCancelled("before")
     progress(None, T("Odpájam oddiely…"))
     mounted = [p for p in device.get("partitions", []) if p.get("mountpoints")]
     for part in mounted:
@@ -548,7 +768,7 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
         if done.returncode != 0:
             raise WipeError(T("Nepodarilo sa odpojiť %s: %s") % (part_name, _error_text(done)))
     if cancelled.is_set():
-        raise WipeCancelled()
+        raise WipeCancelled("before")   # zatiaľ sa nič nezapísalo
     progress(0.0, T("Prepisujem celé zariadenie nulami…"))
     process = subprocess.Popen(gdbus_format_argv(name), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     cancel_sent = False
@@ -576,16 +796,25 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
     finally:
         out, err = process.communicate()
     if cancel_sent or cancelled.is_set():
-        raise WipeCancelled()
+        # Zrušenie platí, až keď úloha UDisks2 naozaj zmizla (gdbus sa dá ukončiť, úloha v démone beží ďalej).
+        waited = 0.0
+        while _job_for(block) and waited < CANCEL_WAIT:
+            time.sleep(1.0)
+            waited += 1.0
+        raise WipeCancelled("unsure" if _job_for(block) else "after")
     if process.returncode != 0:
         raise WipeError(T("Vymazanie zlyhalo: %s") % ((err or out or "").strip().splitlines() or [f"exit {process.returncode}"])[-1][:300])
     # Ak Format vrátil skôr než úloha skončila, počkáme na ňu.
     waited = 0
     while waited < 600 and _job_for(block):
         if cancelled.is_set():
-            raise WipeCancelled()
+            raise WipeCancelled("after")
         time.sleep(1.0)
         waited += 1
+    # Tesne pred formátovaním sa zariadenie znova overí (oddiely už nie sú, preto len základná identita).
+    now = recheck(device)
+    if not same_device(device, now, partitions=False):
+        raise WipeError(T("Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril."))
     progress(1.0, T("Vytváram oddiel a formátujem…"))
     created = None
     for _attempt in range(20):   # rozhranie PartitionTable sa objaví s malým oneskorením
@@ -611,17 +840,38 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
 WINDOWS_WIPE_BODY = r"""
 $ErrorActionPreference = 'Stop'
 function Decode([string]$h) { if ($h.Length -eq 0) { return '' }; $b = New-Object byte[] ($h.Length / 2); for ($i = 0; $i -lt $b.Length; $i++) { $b[$i] = [Convert]::ToByte($h.Substring(2 * $i, 2), 16) }; return [Text.Encoding]::UTF8.GetString($b) }
+function Norm($x) { $t = [string]$x; $t = $t -replace '[\x00-\x1f\x7f]', ''; $t = $t -replace ' +', ' '; return $t.Trim(' ') }
 try {
     $serial = Decode $SerialHex
+    $model = Decode $ModelHex
+    $friendly = Decode $FriendlyHex
+    $guid = Decode $GuidHex
+    $signature = Decode $SignatureHex
+    $uniqueId = Decode $UniqueIdHex
     $label = Decode $LabelHex
     $d = Get-Disk -Number $Number
     if ($d.Size -ne $Size) { exit 10 }
-    if (([string]$d.SerialNumber).Trim() -ne $serial) { exit 10 }
+    if ((Norm $d.SerialNumber) -ne $serial) { exit 10 }
+    if ((Norm $d.Model) -ne $model) { exit 10 }
+    if ((Norm $d.FriendlyName) -ne $friendly) { exit 10 }
+    if ((Norm $d.Guid) -ne $guid) { exit 10 }
+    if ((Norm $d.Signature) -ne $signature) { exit 10 }
+    if ((Norm $d.UniqueId) -ne $uniqueId) { exit 10 }
+    $found = @(Get-Partition -DiskNumber $Number -ErrorAction SilentlyContinue | Sort-Object PartitionNumber)
+    $now = (@($found | ForEach-Object { '{0}:{1}' -f $_.PartitionNumber, $_.Size })) -join ','
+    if ($now -ne $PartsExpected) { exit 10 }
+    foreach ($p in $found) { $l = ([string]$p.DriveLetter).ToUpper(); if ($l -ne '' -and $OwnLetters.Contains($l)) { exit 11 } }
     if (@('USB', 'SD', 'MMC') -notcontains [string]$d.BusType) { exit 11 }
-    if ($d.IsBoot -or $d.IsSystem -or $d.IsReadOnly) { exit 11 }
+    if (($d.IsBoot -ne $false) -or ($d.IsSystem -ne $false) -or ($d.IsReadOnly -ne $false)) { exit 11 }
+    $pd = Get-PhysicalDisk -DeviceId $Number -ErrorAction SilentlyContinue
+    if ($pd -and ([string]$pd.MediaType -eq 'HDD')) { exit 11 }
     if ($Fs -eq 'FAT32' -and $d.Size -gt $Fat32Limit) { exit 14 }
     "select disk $Number`r`nclean all`r`n" | diskpart | Out-Null
     if ($LASTEXITCODE -ne 0) { exit 12 }
+    Update-HostStorageCache
+    $after = Get-Disk -Number $Number
+    if ([string]$after.PartitionStyle -ne 'RAW') { exit 15 }
+    if (@(Get-Partition -DiskNumber $Number -ErrorAction SilentlyContinue).Count -ne 0) { exit 15 }
     Initialize-Disk -Number $Number -PartitionStyle MBR
     $p = New-Partition -DiskNumber $Number -UseMaximumSize -AssignDriveLetter
     Format-Volume -Partition $p -FileSystem $Fs -NewFileSystemLabel $label -Confirm:$false | Out-Null
@@ -634,28 +884,43 @@ def windows_exit_text(code: int) -> str:
     if code == 10:
         return T("Zariadenie sa medzitým zmenilo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.")
     if code == 11:
-        return T("Zariadenie už nie je vhodné na vymazanie (systémový disk alebo nie je USB/SD). Nič sa nezmazalo.")
+        return T("Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.")
     if code == 12:
         return T("Prepísanie celého zariadenia zlyhalo (diskpart).")
     if code == 13:
         return T("Vytvorenie oddielu alebo formátovanie zlyhalo.")
     if code == 14:
         return T("FAT32 sa vo Windowse dá vytvoriť len na zariadení do 32 GB. Zvoľte exFAT.")
+    if code == 15:
+        return T("Po prepísaní sa nepodarilo overiť, že je zariadenie prázdne (bez oddielov) – nepovažujte ho za vymazané. Naformátujte ho znova.")
     return T("Vymazanie zlyhalo (kód %d).") % code
 
 
-def windows_script(device: dict, fs: str, label: str) -> str:
-    """Celý text povýšeného skriptu: hlavička z overených hodnôt (celé číslo, číslo, hex, dvojica pevných slov)
-    + pevné telo. Žiadny voľný text sa sem nedostane."""
+def windows_script(device: dict, fs: str, label: str, own_letters=None) -> str:
+    """Celý text povýšeného skriptu: hlavička z overených hodnôt (celé číslo, číslo, hex, písmená A-Z, dvojica
+    pevných slov) + pevné telo. Žiadny voľný text sa sem nedostane. Povýšený skript znova overí celý odtlačok
+    disku (veľkosť, sériové číslo, model, GUID/Signature, oddiely) a odmietne disk s písmenom tejto aplikácie
+    alebo domova (own_letters; predvolene sa zistia teraz)."""
     label = validate_label(fs, label)
     number, size = device.get("number"), device.get("size")
     if isinstance(number, bool) or not isinstance(number, int) or number < 0 or number > 4096:
         raise WipeError(T("Nepodporované číslo disku."))
     if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
         raise WipeError(T("Nepodporovaná veľkosť disku."))
-    serial_hex = _text(device.get("serial")).encode("utf-8").hex()
-    label_hex = label.encode("utf-8").hex()
-    header = (f"$Number = {number}\n$Size = {size}\n$SerialHex = '{serial_hex}'\n$LabelHex = '{label_hex}'\n"
+    letters = _windows_own_letters() if own_letters is None else own_letters
+    clean = sorted({str(x).upper().rstrip(":\\") for x in letters})
+    if any(not re.fullmatch(r"[A-Z]", x) for x in clean):
+        raise WipeError(T("Nepodporované písmeno disku."))
+
+    def hexed(value) -> str:
+        return norm_id(value).encode("utf-8").hex()
+    numbered = sorted((_int(p.get("number")), _int(p.get("size"))) for p in device.get("partitions") or [])
+    parts = ",".join(f"{n}:{z}" for n, z in numbered)
+    header = (f"$Number = {number}\n$Size = {size}\n$SerialHex = '{hexed(device.get('serial'))}'\n"
+              f"$ModelHex = '{hexed(device.get('model_raw'))}'\n$FriendlyHex = '{hexed(device.get('friendly'))}'\n"
+              f"$GuidHex = '{hexed(device.get('guid'))}'\n$SignatureHex = '{hexed(device.get('signature'))}'\n"
+              f"$UniqueIdHex = '{hexed(device.get('unique_id'))}'\n$PartsExpected = '{parts}'\n$OwnLetters = '{''.join(clean)}'\n"
+              f"$LabelHex = '{label.encode('utf-8').hex()}'\n"
               f"$Fs = '{'exFAT' if fs == 'exfat' else 'FAT32'}'\n$Fat32Limit = {FAT32_WINDOWS_LIMIT}\n")
     return header + WINDOWS_WIPE_BODY
 
@@ -711,7 +976,7 @@ def _wipe_windows(device: dict, fs: str, label: str, progress: Callable, cancell
     expected = max(30.0, device["size"] / WINDOWS_SPEED)
     progress(None, T("Čakám na povolenie správcu (Windows)…"))
     if cancelled.is_set():
-        raise WipeCancelled()
+        raise WipeCancelled("before")
 
     def tick() -> None:
         progress(min(0.95, (time.monotonic() - started) / expected), T("Prepisujem celé zariadenie nulami…"))

@@ -8,11 +8,27 @@ import json
 import re
 import subprocess
 import sys
+import ctypes
+import os
 import threading
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rsc_wipe  # noqa: E402
+
+
+class FakeKernel:
+    def GetSystemWindowsDirectoryW(self, buffer, size):  # noqa: N802
+        buffer.value = "C:\\RealWin"
+        return len("C:\\RealWin")
+
+
+class FakeWindll:
+    kernel32 = FakeKernel()
+
+
+if not hasattr(ctypes, "windll"):
+    ctypes.windll = FakeWindll()   # test beží aj mimo Windowsu
 
 failed = 0
 
@@ -27,15 +43,18 @@ def check(ok: bool, what: str) -> None:
 GB = 10**9
 
 
-def disk(name, size, tran="usb", rm=True, hotplug=True, serial="SER" , model="Cruzer", vendor="SanDisk", children=None, typ="disk"):
+def disk(name, size, tran="usb", rm=True, hotplug=True, serial="SER" , model="Cruzer", vendor="SanDisk", children=None, typ="disk",
+         rota=False, majmin=None):
     return {"name": name, "path": "/dev/" + name, "type": typ, "rm": rm, "hotplug": hotplug, "tran": tran, "size": size,
             "model": model, "vendor": vendor, "serial": serial, "mountpoints": [None], "label": None, "fstype": None,
+            "uuid": None, "ptuuid": "PT-" + name, "partuuid": None, "rota": rota, "maj:min": majmin or "8:0",
             "children": children or []}
 
 
-def part(name, size, mounts=None, label=None, fstype="vfat", typ="part"):
+def part(name, size, mounts=None, label=None, fstype="vfat", typ="part", uuid=None, partuuid=None, majmin=None):
     return {"name": name, "path": "/dev/" + name, "type": typ, "size": size, "mountpoints": mounts or [None],
-            "label": label, "fstype": fstype}
+            "label": label, "fstype": fstype, "uuid": uuid or "UU-" + name, "partuuid": partuuid or "PU-" + name,
+            "maj:min": majmin or "8:1"}
 
 
 LSBLK = json.dumps({"blockdevices": [
@@ -75,7 +94,10 @@ check("/dev/loop0" in why and "/dev/zram0" in why, "Linux: loop a virtuálne zar
 check("/dev/sdg" in why and "2 TB" in why["/dev/sdg"], "Linux: nad 2 TB odmietnuté")
 check("/dev/sdi" in why, "Linux: prázdna čítačka (veľkosť 0) odmietnutá")
 check("/dev/sdj" in why, "Linux: SATA zariadenie s príznakom RM aj keď hotplug odmietnuté")
-check(found["sdh"]["big"] and any("500.0 GB" in w for w in found["sdh"]["warnings"]) and not found["sdb"]["big"], "Linux: nad 256 GB výrazné upozornenie")
+check(found["sdh"]["big"] and any("500.0 GB" in w for w in found["sdh"]["warnings"]) and not found["sdb"]["big"], "Linux: nad 128 GB výrazné upozornenie")
+check(rsc_wipe.BIG_SIZE == 128 * GB, "Linux: prah upozornenia je 128 GB")
+check(rsc_wipe.parse_lsblk(json.dumps({"blockdevices": [disk("sdq", 130 * GB)]}))[0]["big"]
+      and not rsc_wipe.parse_lsblk(json.dumps({"blockdevices": [disk("sdq", 127 * GB)]}))[0]["big"], "Linux: 130 GB upozornenie, 127 GB nie")
 check(found["sdc"]["serial"] == "" and any("sériové" in w for w in found["sdc"]["warnings"]) and not found["sdb"]["warnings"],
       "Linux: chýbajúce sériové číslo = upozornenie, nepád")
 # staršie lsblk: RM/HOTPLUG ako reťazce, jeden prípojný bod
@@ -88,11 +110,101 @@ check(len(old) == 1 and old[0]["size"] == 16008609792 and old[0]["vendor"] == "S
 check(rsc_wipe.parse_lsblk("nie je json") == [] and rsc_wipe.parse_lsblk("{}") == [] and rsc_wipe.parse_lsblk('{"blockdevices": [1, null]}') == [],
       "Linux: nezmyselný vstup nespadne")
 
+# Linux: zbernica, sysfs, točivé disky
+def lsblk_of(*disks):
+    return json.dumps({"blockdevices": list(disks)})
+
+
+def parsed(*disks, **kw):
+    why_: list = []
+    got = {d["id"]: d for d in rsc_wipe.parse_lsblk(lsblk_of(*disks), refused=why_, **kw)}
+    return got, dict(why_)
+
+
+got, why2 = parsed(disk("sdr", 16 * GB, tran=None), disk("sds", 16 * GB, tran="sata"), disk("sdt", 16 * GB, tran="usb"),
+                   disk("mmcblk2", 16 * GB, tran=None), disk("mmcblk3", 16 * GB, tran=None, rm=False, hotplug=False),
+                   sd_types={"mmcblk3": "SD"})
+check(set(got) == {"sdt", "mmcblk3"} and "/dev/sdr" in why2 and "/dev/mmcblk2" in why2,
+      f"Linux: len tran=usb alebo mmcblk typu SD; ostatné (aj rm+hotplug bez tran, mmcblk bez typu) nie ({sorted(got)})")
+got, why2 = parsed(disk("sdu", 16 * GB, tran="mmc"), disk("sdv", 16 * GB, tran="sd"), disk("sdw", 16 * GB, tran="", rm=True, hotplug=True))
+check(not got, "Linux: tran mmc/sd/prázdny bez mmcblk sa neponúka (žiadne všeobecné záložné pravidlo)")
+paths = {"sdx": "/sys/devices/pci0000:00/0000:00:14.0/usb2/2-1/2-1:1.0/host6/target6:0:0/6:0:0:0/block/sdx",
+         "sdy": "/sys/devices/pci0000:00/0000:00:1f.2/ata1/host0/target0:0:0/0:0:0:0/block/sdy"}
+got, why2 = parsed(disk("sdx", 16 * GB), disk("sdy", 16 * GB), disk("sdz", 16 * GB), sysfs_paths=paths)
+check(set(got) == {"sdx"} and "USB" in why2["/dev/sdy"] and "/dev/sdz" in why2,
+      "Linux: USB musí byť v /sys naozaj za portom USB (sdy cez ata a sdz bez cesty odmietnuté)")
+got, _ = parsed(disk("sdy", 16 * GB), sysfs_paths=None)
+check("sdy" in got, "Linux: nečitateľné /sys kontrolu USB len preskočí")
+got, why2 = parsed(disk("sdaa", 16 * GB, rota=True), disk("sdab", 1000 * GB, rota=True), disk("sdac", 16 * GB, rota=True),
+                   disk("sdad", 1000 * GB, rota="1"))
+check("/dev/sdab" in why2 and "spinning" in why2["/dev/sdab"] and "/dev/sdad" in why2 and "sdaa" in got and "sdac" in got,
+      "Linux: točivý disk (ROTA=1) od 128 GB odmietnutý, malý kľúč s ROTA=1 (bežné) prejde")
+
+# živé systémy a ďalšie používanie
+def refused_by(context=None, children=None, **kw):
+    got_, why_ = parsed(disk("sdl1", 16 * GB, children=children or [part("sdl1p1", 16 * GB, ["/media/u/K"], "K")], majmin="8:16"),
+                        context=context, **kw)
+    return got_, why_.get("/dev/sdl1", "")
+
+
+for live in ("/run/live/medium", "/cdrom", "/run/archiso/bootmnt", "/lib/live/mount/medium", "/run/initramfs/live", "/rofs",
+             "/run/live/medium/", "/cdrom/casper"):
+    got_, reason = refused_by(children=[part("sdl1p1", 16 * GB, [live])])
+    check("sdl1" not in got_ and "live" in reason, f"Linux: médium živého systému {live} odmietnuté")
+got_, reason = refused_by(children=[part("sdl1p1", 16 * GB, ["/media/u/cdrom-photos"])])
+check("sdl1" in got_, "Linux: podobný názov (cdrom-photos) nie je živé médium")
+MOUNTINFO = ("36 35 8:17 / /run/live/medium rw,relatime shared:1 - iso9660 /dev/sdl1p1 ro\n"
+             "37 35 8:17 / /media/u/with\\040space rw - vfat /dev/sdl1p1 rw\n"
+             "bad line\n")
+mi = rsc_wipe.parse_mountinfo(MOUNTINFO)
+check(mi == [("8:17", "/run/live/medium"), ("8:17", "/media/u/with space")], f"mountinfo: major:minor a prípojný bod ({mi})")
+got_, reason = refused_by(context={"mountinfo": mi}, children=[part("sdl1p1", 16 * GB, [None], majmin="8:17")])
+check("sdl1" not in got_ and "live" in reason, "Linux: lsblk bez prípojného bodu, ale mountinfo ukáže /run/live/medium → odmietnuté")
+got_, reason = refused_by(context={"mountinfo": [("9:9", "/run/live/medium")]})
+check("sdl1" in got_, "Linux: mountinfo iného zariadenia nevadí")
+check(rsc_wipe.parse_swaps("Filename\t\tType\tSize\tUsed\tPriority\n/dev/sdl1p2 partition 100 0 -2\n/media/u/K/swapfile file 5 0 -3\n")
+      == ["/dev/sdl1p2", "/media/u/K/swapfile"], "swaps: zariadenia a súbory")
+got_, reason = refused_by(context={"swaps": ["/dev/sdl1p1"]})
+check("sdl1" not in got_ and "swap" in reason, "Linux: oddiel použitý ako swap (z /proc/swaps) odmietnutý")
+got_, reason = refused_by(context={"swaps": ["/media/u/K/swapfile"]})
+check("sdl1" not in got_ and "swap" in reason, "Linux: swap súbor na zariadení odmietnutý")
+LOSETUP = json.dumps({"loopdevices": [{"name": "/dev/loop0", "back-file": "/media/u/K/image.img"}, {"name": "/dev/loop1", "back-file": "/x/y.iso (deleted)"}]})
+check(rsc_wipe.parse_losetup(LOSETUP) == ["/media/u/K/image.img", "/x/y.iso"] and rsc_wipe.parse_losetup("zle") == [], "losetup: súbory pod loop zariadeniami")
+got_, reason = refused_by(context={"loops": rsc_wipe.parse_losetup(LOSETUP)})
+check("sdl1" not in got_ and "loop" in reason, "Linux: zariadenie, na ktorom leží súbor pod loop zariadením, odmietnuté")
+got_, reason = refused_by(context={"loops": ["/dev/sdl1p1"]})
+check("sdl1" not in got_ and "loop" in reason, "Linux: oddiel pod loop zariadením odmietnutý")
+CMDLINE = ("BOOT_IMAGE=/vmlinuz root=live:LABEL=Fedora-Live live-media=/dev/disk/by-id/usb-X-part1 resume=UUID=ABCD-1234 "
+           "archisodevice=/dev/sdl1p1 archisolabel=ARCH_2026 root=PARTUUID=1111-22 quiet splash")
+refs = rsc_wipe.parse_cmdline_refs(CMDLINE, resolve=lambda path: "/dev/sdl1p9")
+check(("label", "Fedora-Live") in refs and ("path", "/dev/sdl1p9") in refs and ("uuid", "ABCD-1234") in refs
+      and ("path", "/dev/sdl1p1") in refs and ("label", "ARCH_2026") in refs and ("partuuid", "1111-22") in refs, f"cmdline: odkazy ({refs})")
+check(rsc_wipe.parse_cmdline_refs("root=nfs:1.2.3.4:/x quiet init=/sbin/init") == [], "cmdline: sieťový koreň nie je zariadenie")
+for ref, kid in ((("path", "/dev/sdl1p1"), None), (("uuid", "uu-sdl1p1"), None), (("partuuid", "PU-SDL1P1"), None), (("label", "K"), None)):
+    got_, reason = refused_by(context={"refs": [ref]})
+    check("sdl1" not in got_ and "command line" in reason, f"Linux: zariadenie z /proc/cmdline ({ref[0]}) odmietnuté")
+got_, reason = refused_by(context={"refs": [("label", "INY")]})
+check("sdl1" in got_, "Linux: cudzí odkaz z cmdline nevadí")
+
+# identita: oddiely a podpisy
+base = rsc_wipe.parse_lsblk(lsblk_of(disk("sdq1", 16 * GB, children=[part("sdq1p1", 16 * GB, [], "KLUC", uuid="AAAA")])))[0]
+check(rsc_wipe.same_device(base, dict(base)), "identita: rovnaký kľúč s oddielmi")
+for what, changed in (("label", [dict(base["partitions"][0], label="INA")]), ("UUID", [dict(base["partitions"][0], uuid="BBBB")]),
+                      ("PARTUUID", [dict(base["partitions"][0], partuuid="X")]), ("fstype", [dict(base["partitions"][0], fstype="ntfs")]),
+                      ("veľkosť oddielu", [dict(base["partitions"][0], size=1)]), ("počet oddielov", [])):
+    check(not rsc_wipe.same_device(base, dict(base, partitions=changed)), f"identita: iný {what} oddielu = iný kľúč")
+check(not rsc_wipe.same_device(base, dict(base, ptuuid="INE")), "identita: iný PTUUID disku = iný kľúč")
+check(rsc_wipe.same_device(base, dict(base, partitions=[], ptuuid="NOVE"), partitions=False)
+      and not rsc_wipe.same_device(base, dict(base, size=1), partitions=False), "identita: základ bez oddielov ignoruje oddiely a PTUUID, nie veľkosť")
+check(rsc_wipe.identity_note(base) == "" and "sériové" in rsc_wipe.identity_note(dict(base, serial="  ")), "identita: riadok o chýbajúcom sériovom čísle")
+check(all(x in rsc_wipe.detail_line(base) for x in ("/dev/sdq1", "SER", "16.0 GB", "Cruzer", "oddiely: 1")), f"detail_line: {rsc_wipe.detail_line(base)}")
+
 # Windows
-def wdisk(number, bus, size, boot=False, system=False, serial="WX12", partitions=None, ro=False):
+def wdisk(number, bus, size, boot=False, system=False, serial="WX12", partitions=None, ro=False, ok=True, media="Unspecified"):
     return {"Number": number, "FriendlyName": "Kingston DataTraveler", "Model": "DataTraveler 3.0", "Manufacturer": "Kingston",
             "SerialNumber": serial, "Size": size, "BusType": bus, "IsBoot": boot, "IsSystem": system, "IsReadOnly": ro,
-            "PartitionStyle": "MBR", "Partitions": partitions}
+            "PartitionStyle": "MBR", "Guid": "", "Signature": "1234567", "UniqueId": "USBSTOR\\" + str(number), "MediaType": media,
+            "PartitionsOk": ok, "Partitions": partitions}
 
 
 WIN = json.dumps([
@@ -118,6 +230,41 @@ check(all(d["id"] not in ("5", "6", "7", "8", "9") for d in wfound.values()), "W
 check(wfound["3"]["big"] and wfound["2"]["serial"] == "" and any("sériové" in w for w in wfound["2"]["warnings"]), "Windows: veľký disk = upozornenie, chýbajúce sériové číslo")
 check(rsc_wipe.parse_windows("") == [] and rsc_wipe.parse_windows("{}") == [] and len(rsc_wipe.parse_windows(json.dumps(wdisk(1, 7, GB)))) == 1,
       "Windows: prázdny vstup, jediný objekt")
+
+def wparsed(*nodes, **kw):
+    why_: list = []
+    got_ = {d["id"]: d for d in rsc_wipe.parse_windows(json.dumps(list(nodes)), refused=why_, **kw)}
+    return got_, dict(why_)
+
+
+w_ok, _ = wparsed(wdisk(20, "USB", 8 * GB))
+check("20" in w_ok, "Windows: úplný výpis prejde")
+for what, node in (("IsBoot chýba", {k: v for k, v in wdisk(21, "USB", 8 * GB).items() if k != "IsBoot"}),
+                   ("IsSystem chýba", {k: v for k, v in wdisk(21, "USB", 8 * GB).items() if k != "IsSystem"}),
+                   ("IsReadOnly chýba", {k: v for k, v in wdisk(21, "USB", 8 * GB).items() if k != "IsReadOnly"}),
+                   ("IsBoot nie je bool", dict(wdisk(21, "USB", 8 * GB), IsBoot="False")),
+                   ("IsSystem je číslo", dict(wdisk(21, "USB", 8 * GB), IsSystem=0)),
+                   ("IsReadOnly null", dict(wdisk(21, "USB", 8 * GB), IsReadOnly=None)),
+                   ("oddiely sa nepodarilo vypísať", wdisk(21, "USB", 8 * GB, ok=False)),
+                   ("PartitionsOk chýba", {k: v for k, v in wdisk(21, "USB", 8 * GB).items() if k != "PartitionsOk"}),
+                   ("PartitionsOk nie je bool", dict(wdisk(21, "USB", 8 * GB), PartitionsOk="True")),
+                   ("MediaType HDD", wdisk(21, "USB", 8 * GB, media="HDD")), ("MediaType 3", wdisk(21, "USB", 8 * GB, media="3"))):
+    got_, why_ = wparsed(node)
+    check("21" not in got_ and why_, f"Windows: {what} = odmietnuté")
+w_ok, _ = wparsed(wdisk(22, "USB", 8 * GB, media="SSD"), wdisk(23, "USB", 8 * GB, media="Unspecified"))
+check(set(w_ok) == {"22", "23"}, "Windows: SSD a neurčený typ média prejdú")
+check(all(WL in rsc_wipe.WINDOWS_LIST_SCRIPT for WL in ("PartitionsOk", "MediaType", "Guid=[string]$d.Guid", "Signature", "UniqueId", "-ErrorAction Stop")),
+      "Windows: výpis pýta GUID, Signature, UniqueId, MediaType a chybu výpisu oddielov")
+check(rsc_wipe.norm_id("  AB\x00 C\t  D \x7f") == "AB C D" and rsc_wipe.norm_id(None) == "" and rsc_wipe.norm_id("A\x00") == "A",
+      "norm_id: bez riadiacich znakov, medzery zhustené")
+padded = rsc_wipe.parse_windows(json.dumps([wdisk(24, "USB", 8 * GB, serial="WX 12\x00\x00  ")]))[0]
+check(padded["serial"] == "WX 12" and rsc_wipe.same_device(padded, dict(padded, serial="wx  12")), "Windows: sériové číslo s NUL a medzerami sa normalizuje rovnako na oboch stranách")
+wsig = rsc_wipe.parse_windows(json.dumps([wdisk(25, "USB", 8 * GB, partitions=[{"PartitionNumber": 1, "DriveLetter": "H", "Size": 5, "Label": "A", "FileSystem": "NTFS", "Guid": "{G}"}])]))[0]
+check(wsig["signature"] == "1234567" and wsig["unique_id"] == "USBSTOR\\25" and wsig["friendly"] == "Kingston DataTraveler"
+      and wsig["partitions"][0]["number"] == 1 and wsig["partitions"][0]["guid"] == "{G}", "Windows: odtlačok disku (Signature, UniqueId, názov, GUID oddielu)")
+check(not rsc_wipe.same_device(wsig, dict(wsig, signature="999")) and not rsc_wipe.same_device(wsig, dict(wsig, unique_id="X"))
+      and not rsc_wipe.same_device(wsig, dict(wsig, guid="{N}")) and not rsc_wipe.same_device(wsig, dict(wsig, partitions=[])),
+      "Windows: iná Signature, UniqueId, GUID alebo oddiely = iný kľúč")
 
 # find_device
 check(rsc_wipe.find_device(list(found.values()), "/dev/sdb")["id"] == "sdb" and rsc_wipe.find_device(list(found.values()), "SDB")["id"] == "sdb"
@@ -186,10 +333,43 @@ check(rsc_wipe.parse_job_props("({'Progress': <0.9>, 'ProgressValid': <false>},)
 
 # Windows skript
 dev = wfound["1"]
-script = rsc_wipe.windows_script(dev, "exfat", "Foto")
+script = rsc_wipe.windows_script(dev, "exfat", "Foto", own_letters={"C", "D:"})
 header = script.split("$ErrorActionPreference")[0]
-check(re.fullmatch(r"\$Number = 1\n\$Size = 16000000000\n\$SerialHex = '[0-9a-f]*'\n\$LabelHex = '[0-9a-f]*'\n\$Fs = '(exFAT|FAT32)'\n\$Fat32Limit = \d+\n\n?", header)
-      is not None, f"Windows: hlavička skriptu má len číslo, veľkosť, hex a pevné slovo ({header!r})")
+check(re.fullmatch(r"\$Number = 1\n\$Size = 16000000000\n\$SerialHex = '[0-9a-f]*'\n\$ModelHex = '[0-9a-f]*'\n\$FriendlyHex = '[0-9a-f]*'\n"
+                   r"\$GuidHex = '[0-9a-f]*'\n\$SignatureHex = '[0-9a-f]*'\n\$UniqueIdHex = '[0-9a-f]*'\n\$PartsExpected = '[0-9:,]*'\n"
+                   r"\$OwnLetters = '[A-Z]*'\n\$LabelHex = '[0-9a-f]*'\n\$Fs = '(exFAT|FAT32)'\n\$Fat32Limit = \d+\n\n?", header)
+      is not None, f"Windows: hlavička skriptu má len číslo, veľkosť, hex, čísla oddielov, písmená a pevné slovo ({header!r})")
+check("$OwnLetters = 'CD'" in header and "$PartsExpected = '1:16000000000'" in header, "Windows: písmená aplikácie a oddiely v hlavičke")
+check(bytes.fromhex(re.search(r"ModelHex = '([0-9a-f]*)'", script).group(1)).decode() == "DataTraveler 3.0"
+      and bytes.fromhex(re.search(r"FriendlyHex = '([0-9a-f]*)'", script).group(1)).decode() == "Kingston DataTraveler"
+      and bytes.fromhex(re.search(r"SignatureHex = '([0-9a-f]*)'", script).group(1)).decode() == "1234567", "Windows: model, názov a Signature idú ako hex")
+for token in ("Norm $d.Model", "Norm $d.FriendlyName", "Norm $d.Guid", "Norm $d.Signature", "Norm $d.UniqueId", "$PartsExpected", "$OwnLetters.Contains",
+              "Get-PhysicalDisk", "'HDD'", "$d.IsBoot -ne $false", "exit 15", "'RAW'", "Get-Partition -DiskNumber $Number"):
+    check(token in script, f"Windows: povýšený skript obsahuje {token}")
+check(script.index("exit 10") < script.index("diskpart") and script.index("$OwnLetters.Contains") < script.index("diskpart")
+      and script.index("'RAW'") > script.index("diskpart") and script.index("Initialize-Disk") > script.index("'RAW'"),
+      "Windows: všetky overenia pred diskpartom, kontrola RAW a prázdnych oddielov až po ňom a pred novým oddielom")
+for bad_letters in ({"1"}, {"AB"}, {"C;calc"}, {"é"}):
+    try:
+        rsc_wipe.windows_script(dev, "exfat", "x", own_letters=bad_letters)
+        check(False, f"Windows: zlé písmeno disku odmietnuté ({bad_letters})")
+    except rsc_wipe.WipeError:
+        check(True, f"Windows: zlé písmeno disku odmietnuté ({bad_letters})")
+nos = dict(dev, serial="")
+check("$SerialHex = ''" in rsc_wipe.windows_script(nos, "exfat", "x", own_letters=set()) and "$OwnLetters = ''" in rsc_wipe.windows_script(nos, "exfat", "x", own_letters=set()),
+      "Windows: bez sériového čísla ostane v hlavičke prázdne a overí sa zvyšok odtlačku")
+saved_letters = rsc_wipe._windows_own_letters
+rsc_wipe._windows_own_letters = lambda: {"K"}
+check("$OwnLetters = 'K'" in rsc_wipe.windows_script(dev, "exfat", "x"), "Windows: písmená aplikácie sa bez zadania zistia samy")
+rsc_wipe._windows_own_letters = saved_letters
+# cesta k PowerShellu zo systémového adresára Windows, nie z premennej prostredia
+os.environ["SystemRoot"] = "D:\\Evil"
+try:
+    ps = rsc_wipe._windows_powershell()
+finally:
+    os.environ.pop("SystemRoot", None)
+check(ps == "C:\\RealWin\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", f"Windows: PowerShell z GetSystemWindowsDirectoryW, nie z SystemRoot ({ps})")
+check(all("kód" not in rsc_wipe.windows_exit_text(c) for c in (10, 11, 12, 13, 14, 15)) and "kód 99" in rsc_wipe.windows_exit_text(99), "Windows: každý návratový kód 10–15 má vlastný text")
 check(bytes.fromhex(re.search(r"SerialHex = '([0-9a-f]*)'", script).group(1)).decode() == "WX12"
       and bytes.fromhex(re.search(r"LabelHex = '([0-9a-f]*)'", script).group(1)).decode() == "Foto", "Windows: sériové číslo a názov idú ako hex")
 check(script.endswith(rsc_wipe.WINDOWS_WIPE_BODY) and "clean all" in script and "Initialize-Disk" in script and "-PartitionStyle MBR" in script
@@ -282,6 +462,100 @@ try:
     check("Foto" in message and "exFAT" in message and steps and steps[-1] == "Hotovo", f"wipe Linux: správa a priebeh ({message})")
     check(all(isinstance(c[1], list) for c in calls), "wipe Linux: každý príkaz je zoznam argumentov")
 
+    # Linux: opätovná kontrola tesne pred vytvorením oddielu (oddiely už nie sú, PTUUID sa zmenil – to nevadí)
+    def run_linux(device, fresh_devices, cancel_event=None, job_state=None, popen_cls=FakeProcess, wait=None):
+        calls.clear()
+        state = job_state if job_state is not None else {"job": False, "cancel_ends": True}
+        fresh = list(fresh_devices)
+
+        def fake_run2(argv, capture_output=True, text=True, timeout=None, **_kw):
+            calls.append(("run", argv))
+            out = ""
+            if argv[:2] == ["gdbus", "introspect"]:
+                out = "node /org/freedesktop/UDisks2/jobs/7 {\n}\n" if state["job"] else ""
+            elif "org.freedesktop.DBus.Properties.GetAll" in argv:
+                out = "({'Progress': <0.5>, 'ProgressValid': <true>, 'Objects': <[objectpath '/org/freedesktop/UDisks2/block_devices/sdb']>},)"
+            elif any(a.endswith("Job.Cancel") for a in argv):
+                state["cancel_sent"] = True
+                if state["cancel_ends"]:
+                    state["job"] = False
+            elif argv[-1] == "Version" or "PartitionTable.CreatePartitionAndFormat" in argv:
+                out = "(objectpath '/org/freedesktop/UDisks2/block_devices/sdb1',)"
+            return subprocess.CompletedProcess(argv, 0, out, "")
+        saved_inner = (subprocess.run, subprocess.Popen, rsc_wipe.shutil.which, rsc_wipe.recheck, rsc_wipe.time.sleep, rsc_wipe.CANCEL_WAIT)
+        subprocess.run, subprocess.Popen = fake_run2, popen_cls
+        rsc_wipe.shutil.which = lambda _n: "/usr/bin/gdbus"
+        rsc_wipe.recheck = lambda d: fresh.pop(0) if fresh else None
+        rsc_wipe.time.sleep = lambda _s: None
+        if wait is not None:
+            rsc_wipe.CANCEL_WAIT = wait
+        try:
+            return rsc_wipe.wipe(device, "exfat", "Foto", None, cancel_event), None
+        except (rsc_wipe.WipeError, rsc_wipe.WipeCancelled) as problem:
+            return None, problem
+        finally:
+            subprocess.run, subprocess.Popen, rsc_wipe.shutil.which, rsc_wipe.recheck, rsc_wipe.time.sleep, rsc_wipe.CANCEL_WAIT = saved_inner
+
+    def created(calls_) -> bool:
+        return any(a.endswith("PartitionTable.CreatePartitionAndFormat") for c in calls_ for a in c[1])
+    sdb = found["sdb"]
+    emptied = dict(sdb, partitions=[], ptuuid="NOVY-PODPIS")
+    done_text, problem = run_linux(sdb, [sdb, emptied])
+    check(problem is None and created(calls), "wipe Linux: druhé overenie po prepísaní (bez oddielov, iný PTUUID) prejde")
+    for what, other in (("iné sériové číslo", dict(emptied, serial="INY")), ("iná veľkosť", dict(emptied, size=sdb["size"] - 1)),
+                        ("iný model", dict(emptied, model="Iny")), ("zmizlo", None)):
+        done_text, problem = run_linux(sdb, [sdb, other])
+        check(isinstance(problem, rsc_wipe.WipeError) and "nový oddiel sa nevytvoril" in str(problem) and not created(calls),
+              f"wipe Linux: pred formátovaním {what} = chyba a žiadny CreatePartitionAndFormat")
+    done_text, problem = run_linux(sdb, [sdb, dict(emptied, platform="windows")])
+    check(isinstance(problem, rsc_wipe.WipeError), "wipe Linux: iná platforma pri druhom overení = chyba")
+
+    # Linux: zrušenie pred zápisom, počas zápisu (úloha zmizne / ostane bežať)
+    event = threading.Event()
+    event.set()
+    done_text, problem = run_linux(sdb, [sdb, emptied], event)
+    check(isinstance(problem, rsc_wipe.WipeCancelled) and problem.stage == "before"
+          and not any(c[0] == "popen" for c in calls) and "Nič sa nezmazalo" in rsc_wipe.cancelled_text(problem)
+          and "nepoužiteľný" not in rsc_wipe.cancelled_text(problem), "wipe Linux: zrušenie pred zápisom = nič sa nezmazalo, Format sa nespustil")
+
+    class BusyProcess(FakeProcess):
+        ended = False
+
+        def __init__(self, argv, **kw):
+            super().__init__(argv, **kw)
+            self.ended = False
+
+        def poll(self):
+            return 0 if self.ended else None
+
+        def terminate(self):
+            self.ended = True
+
+        def communicate(self):
+            self.ended = True
+            return "", "Cancelled"
+
+        returncode = -15
+    event = threading.Event()
+    event.set()
+    state = {"job": True, "cancel_ends": True}
+    # zrušenie sa nastaví až po spustení Formatu: simulujeme to udalosťou nastavenou tesne po Popen
+    class LateCancel(BusyProcess):
+        def __init__(self, argv, **kw):
+            super().__init__(argv, **kw)
+            event_late.set()
+    event_late = threading.Event()
+    done_text, problem = run_linux(sdb, [sdb, emptied], event_late, state, LateCancel, wait=5)
+    check(isinstance(problem, rsc_wipe.WipeCancelled) and problem.stage == "after" and state.get("cancel_sent")
+          and "nepoužiteľný" in rsc_wipe.cancelled_text(problem) and not created(calls),
+          "wipe Linux: zrušenie počas prepisovania, úloha zmizla = zastavené, kľúč nepoužiteľný")
+    event_late = threading.Event()
+    state = {"job": True, "cancel_ends": False}
+    done_text, problem = run_linux(sdb, [sdb, emptied], event_late, state, LateCancel, wait=3)
+    check(isinstance(problem, rsc_wipe.WipeCancelled) and problem.stage == "unsure" and "ešte môže bežať" in rsc_wipe.cancelled_text(problem),
+          "wipe Linux: úloha po zrušení nezmizla do limitu = hlási, že prepisovanie ešte môže bežať")
+    check(rsc_wipe.CANCEL_WAIT == 30, "wipe Linux: čakanie na zrušenie je 30 s")
+
     # Windows: FAT32 > 32 GB odmietnutý ešte pred povýšením
     rsc_wipe.ON_WINDOWS = True
     rsc_wipe.sys.platform = "win32"
@@ -310,6 +584,12 @@ try:
             check(False, "wipe Windows: zmena zariadenia v povýšenom skripte")
         except rsc_wipe.WipeError as problem:
             check("medzitým" in str(problem), "wipe Windows: povýšený skript hlási zmenu zariadenia")
+        rsc_wipe._run_elevated = lambda argv, tick: 15
+        try:
+            rsc_wipe.wipe(wfound["1"], "exfat", "Foto")
+            check(False, "wipe Windows: po diskparte disk nie je RAW")
+        except rsc_wipe.WipeError as problem:
+            check("nepovažujte" in str(problem) and "Hotovo" not in str(problem), "wipe Windows: neoverené prepísanie sa nikdy nehlási ako hotové")
         event = threading.Event()
         event.set()
         rsc_wipe._run_elevated = lambda argv, tick: elevated.append("zle") or 0
@@ -317,8 +597,9 @@ try:
         try:
             rsc_wipe.wipe(wfound["1"], "exfat", "Foto", None, event)
             check(False, "wipe Windows: zrušenie pred UAC")
-        except rsc_wipe.WipeCancelled:
-            check(len(elevated) == before, "wipe Windows: zrušenie pred UAC nič nespustí")
+        except rsc_wipe.WipeCancelled as problem:
+            check(len(elevated) == before and problem.stage == "before" and "Nič sa nezmazalo" in rsc_wipe.cancelled_text(problem),
+                  "wipe Windows: zrušenie pred UAC nič nespustí a hlási, že sa nič nezmazalo")
     finally:
         rsc_wipe._run_elevated = saved_elevated
 finally:

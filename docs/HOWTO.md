@@ -1092,9 +1092,12 @@ rscc copy srvA:/data srvB:/backup            # from one server to another (direc
 - `rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [-y]` erases a whole USB stick or card (everything
   is overwritten with zeros, then one partition is created). Without an argument it lists the devices that can
   be erased (only USB sticks and cards, never an internal disk, a system disk or a partition; at most 2 TB).
-  Before writing it checks the serial number, size and model again. It asks for the sum; without a terminal it
-  refuses unless you pass `--yes` (exit code 3), and even then it prints what it erases. Ctrl+C cancels (exit
-  code 130; the stick is then unusable until formatted again). Linux: needs UDisks2; Windows: administrator
+  Before writing it checks the serial number, size, model and partitions again. It asks for the sum and prints
+  the whole device line first (path, serial number, size, model, partitions); without a terminal it refuses
+  unless you pass `--yes` (exit code 3). With `--yes` you must also say WHAT is erased: `--serial SERIAL`, or
+  `--expect-size BYTES` together with `--expect-model MODEL` (`rscc wipe-device` prints the values), otherwise
+  it refuses (exit code 3). Live media, spinning disks, swap and loop devices are never offered. Ctrl+C cancels
+  (exit code 130); once writing has started the stick is unusable until formatted again, before that nothing is erased. Linux: needs UDisks2; Windows: administrator
   prompt (UAC), cancelling is possible only before it; macOS: use the app window.
 - Paths: a local one, `server:/path` or `user@server:/path`, and **`+name`** for a favorite from the app
   (`rscc fav` lists them; `+name/subfolder` works too). Add and remove:

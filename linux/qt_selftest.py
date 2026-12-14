@@ -3143,6 +3143,14 @@ try:
     check(wipe_dialog.findChildren(rc.QPushButton)[-1].isDefault() or any(b.isDefault() and b.text() == rc.T("Zrušiť")
                                                                        for b in wipe_dialog.findChildren(rc.QPushButton)),
           "vymazať zariadenie: predvolené tlačidlo je Zrušiť")
+    check(wipe_dialog.no_serial.isHidden() and "/dev/sdz" in wipe_dialog.details.text() and "S1" in wipe_dialog.details.text(),
+          "vymazať zariadenie: s sériovým číslom bez výrazného riadku, v detaile cesta a sériové číslo")
+    rc.rsc_wipe.list_devices = lambda refused=None: [dict(wipe_device, serial="")]
+    bare_dialog = rc.WipeDeviceDialog(window)
+    wait(lambda: bare_dialog.list.count() == 1)
+    check(not bare_dialog.no_serial.isHidden() and "sériové číslo" in bare_dialog.no_serial.text() and not bare_dialog.go.isEnabled(),
+          "vymazať zariadenie: bez sériového čísla je v potvrdení výrazný riadok")
+    rc.rsc_wipe.list_devices = lambda refused=None: [wipe_device]
     wipe_dialog.field.setText(str(wipe_dialog.answer + 1))
     check(not wipe_dialog.go.isEnabled(), "vymazať zariadenie: zlý súčet tlačidlo nepovolí")
     wipe_dialog.field.setText(str(wipe_dialog.answer))

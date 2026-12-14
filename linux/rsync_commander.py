@@ -1429,6 +1429,19 @@ EN = {
     "Všetky dáta na zariadení zmiznú nenávratne – aj skryté a už zmazané súbory. Celé zariadenie sa prepíše nulami a potom sa znova naformátuje.": "All data on the device will be gone for good – hidden and already deleted files too. The whole device is overwritten with zeros and then formatted again.",
     "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks and cards have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
     "Ak vymazanie uprostred zrušíte, kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the stick stays unusable until you format it again.",
+    "Vymazanie sa zrušilo skôr, než sa čokoľvek zapísalo. Nič sa nezmazalo.": "The erase was cancelled before anything was written. Nothing was erased.",
+    "Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte; kým ho znova nenaformátujete, je nepoužiteľné.": "The cancellation could not be confirmed – the device may still be being overwritten. Do not unplug it; it is unusable until you format it again.",
+    "Pozor: zariadenie nemá sériové číslo, takže sa pred zápisom nedá jednoznačne overiť – skontrolujte, že je pripojený len tento jeden kľúč.": "Warning: the device has no serial number, so it cannot be verified unambiguously before writing – make sure only this one stick is connected.",
+    "Cesta: %s · sériové číslo: %s · veľkosť: %s (%d B) · model: %s · oddiely: %d": "Path: %s · serial number: %s · size: %s (%d B) · model: %s · partitions: %d",
+    "(žiadne)": "(none)",
+    "Nepodarilo sa zistiť adresár Windows.": "Could not determine the Windows directory.",
+    "Nepodporované písmeno disku.": "Unsupported drive letter.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie prázdne (bez oddielov) – nepovažujte ho za vymazané. Naformátujte ho znova.": "After overwriting, it could not be verified that the device is empty (no partitions) – do not consider it erased. Format it again.",
+    "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "The device was disconnected or changed during the erase – the new partition was not created.",
+    "--expect-size: treba počet bajtov (celé číslo).": "--expect-size: a number of bytes (an integer) is needed.",
+    "wipe-device --yes: treba povedať, ktoré zariadenie sa maže – pridajte --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL (hodnoty vypíše rscc wipe-device).": "wipe-device --yes: say which device is erased – add --serial SERIAL, or --expect-size BYTES and --expect-model MODEL (rscc wipe-device prints the values).",
+    "Zariadenie %s nezodpovedá zadanému %s (%s) – nič sa nezmazalo.": "Device %s does not match the given %s (%s) – nothing was erased.",
+    "Bez otázky (--yes) treba aj --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL.": "Without a question (--yes) you also need --serial SERIAL, or --expect-size BYTES and --expect-model MODEL.",
     "Zariadenie": "Device",
     "Hotovo. Kľúč je prázdny a naformátovaný ako %s „%s“.": "Done. The stick is empty and formatted as %s “%s”.",
     "Hotovo. Kľúč je prázdny a naformátovaný ako %s.": "Done. The stick is empty and formatted as %s.",
@@ -1447,7 +1460,7 @@ EN = {
     "Vytváram oddiel a formátujem…": "Creating the partition and formatting…",
     "Oddiel sa nepodarilo vytvoriť: %s": "Could not create the partition: %s",
     "Zariadenie sa medzitým zmenilo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed in the meantime (another stick, serial number or size). Nothing was erased.",
-    "Zariadenie už nie je vhodné na vymazanie (systémový disk alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (a system disk, or not USB/SD). Nothing was erased.",
+    "Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (system disk, disk holding this application, spinning disk, or not USB/SD). Nothing was erased.",
     "Prepísanie celého zariadenia zlyhalo (diskpart).": "Overwriting the whole device failed (diskpart).",
     "Vytvorenie oddielu alebo formátovanie zlyhalo.": "Creating the partition or formatting failed.",
     "FAT32 sa vo Windowse dá vytvoriť len na zariadení do 32 GB. Zvoľte exFAT.": "On Windows FAT32 can only be created on a device up to 32 GB. Choose exFAT.",
@@ -15100,6 +15113,13 @@ class WipeDeviceDialog(QDialog):
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        # Zreteľný riadok tesne nad potvrdením: zariadenie bez sériového čísla sa dá overiť len slabšie.
+        self.no_serial = QLabel("")
+        self.no_serial.setTextFormat(Qt.TextFormat.PlainText)
+        self.no_serial.setWordWrap(True)
+        self.no_serial.setStyleSheet("padding: 6px 8px; border-radius: 6px; font-weight: bold; color: #4a1010; background: #f8d0d0; border: 1px solid #c05050;")
+        self.no_serial.setVisible(False)
+        layout.addWidget(self.no_serial)
         question, self.answer = rsc_shred.captcha()
         prompt_row = QHBoxLayout()
         prompt = QLabel(T("Na potvrdenie napíšte výsledok:") + " " + question)
@@ -15179,8 +15199,12 @@ class WipeDeviceDialog(QDialog):
             for part in device.get("partitions", []):
                 lines.append("  · " + " ".join(x for x in (part.get("label") or T("(bez mena)"), human_size(part.get("size")),
                                                           part.get("fstype") or "", part.get("mountpoint") or "") if x))
+            lines.append(rsc_wipe.detail_line(device))
             lines += ["! " + text for text in device["warnings"]]
         self.details.setText("\n".join(lines))
+        note = rsc_wipe.identity_note(device) if device else ""
+        self.no_serial.setText(note)
+        self.no_serial.setVisible(bool(note))
         self._ready()
 
     def _ready(self) -> None:
@@ -15258,8 +15282,8 @@ class WipeProgressDialog(QDialog):
         try:
             feed["result"] = rsc_wipe.wipe(self.device, self.fs, self.label,
                                            lambda fraction, text: feed.update(fraction=fraction, text=text), self.cancel_event)
-        except rsc_wipe.WipeCancelled:
-            feed["error"] = T("Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete.")
+        except rsc_wipe.WipeCancelled as problem:
+            feed["error"] = rsc_wipe.cancelled_text(problem)
         except rsc_wipe.WipeError as problem:
             feed["error"] = str(problem)
         except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech

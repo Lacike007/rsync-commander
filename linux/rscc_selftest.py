@@ -689,8 +689,92 @@ r = run("wipe-device", "sdb", "--fs", "ntfs", "--yes")
 check("wipe-device: neznámy súborový systém = kód 3", r.returncode == 3, r.stdout + r.stderr)
 r = run("wipe-device", "--help")
 check("wipe-device --help", r.returncode == 0 and "--fs" in r.stdout and "PhotoRec" in r.stdout, r.stdout + r.stderr)
-r = run("wipe-device", "neexistujuce-zariadenie-xyz", "--yes")
+r = run("wipe-device", "neexistujuce-zariadenie-xyz", "--yes", "--serial", "X1")
 check("wipe-device: neznáme zariadenie sa nemaže (kód 1)", r.returncode == 1, r.stdout + r.stderr)
+r = run("wipe-device", "sdb", "--yes")
+check("wipe-device --yes bez --serial / --expect-size + --expect-model = kód 3", r.returncode == 3 and "--serial" in r.stderr and "--expect-model" in r.stderr, r.stdout + r.stderr)
+r = run("wipe-device", "sdb", "--yes", "--expect-size", "16000000000")
+check("wipe-device --yes len s veľkosťou (bez modelu) = kód 3", r.returncode == 3, r.stdout + r.stderr)
+r = run("wipe-device", "sdb", "--yes", "--expect-model", "Cruzer")
+check("wipe-device --yes len s modelom (bez veľkosti) = kód 3", r.returncode == 3, r.stdout + r.stderr)
+r = run("wipe-device", "sdb", "--yes", "--serial", "X1", "--expect-size", "abc")
+check("wipe-device: --expect-size musí byť číslo (kód 3)", r.returncode == 3, r.stdout + r.stderr)
+r = run("wipe-device", "--help")
+check("wipe-device --help: --serial, --expect-size, --expect-model", all(x in r.stdout for x in ("--serial", "--expect-size", "--expect-model")), r.stdout)
+for code in ("en", "fr", "es", "cs", "pl"):
+    r = subprocess.run([sys.executable, str(HERE / "rscc.py"), "wipe-device", "--help"], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                       env=dict(env, RSYNCCOMMANDER_LANG=code), timeout=60)
+    check(f"wipe-device --help ({code}): nové voľby", all(x in r.stdout for x in ("--serial", "--expect-size", "--expect-model")), r.stdout)
+
+# wipe-device v tom istom procese: predstierané zariadenie, nič sa nezapisuje
+import contextlib  # noqa: E402
+import io  # noqa: E402
+import threading  # noqa: E402
+
+import rsc_wipe  # noqa: E402
+
+_fake_device = {"id": "sdz", "path": "/dev/sdz", "vendor": "SanDisk", "model": "Cruzer", "serial": "SER 42", "size": 16 * 10**9,
+                "bus": "USB", "partitions": [{"name": "sdz1", "path": "/dev/sdz1", "label": "KLUC", "fstype": "vfat", "mountpoint": "",
+                                             "mountpoints": [], "size": 16 * 10**9}], "warnings": [], "big": False, "platform": "linux"}
+
+
+def wipe_in_process(args, device=_fake_device, tty=False, answer="", wipe_raises=None):
+    wiped = []
+    saved = (rsc_wipe.list_devices, rsc_wipe.wipe, rscc.sys.platform, rscc.LANG_CODE, rscc.is_terminal, rscc.rsc_shred_captcha)
+    saved_input = __builtins__["input"] if isinstance(__builtins__, dict) else __builtins__.input
+    rsc_wipe.list_devices = lambda refused=None: [dict(device)]
+
+    def fake_wipe(dev, fs, label, progress_cb=None, cancel_event=None):
+        if wipe_raises:
+            raise wipe_raises
+        wiped.append((dev["id"], fs, label))
+        return "Hotovo"
+    rsc_wipe.wipe = fake_wipe
+    rscc.sys.platform = "linux"
+    rscc.LANG_CODE = "sk"
+    rscc.is_terminal = lambda _stream: tty
+    rscc.rsc_shred_captcha = lambda: ("2 + 3", 5)
+    import builtins
+    builtins.input = lambda _prompt="": answer
+    out, err = io.StringIO(), io.StringIO()
+    try:
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = rscc.cmd_wipe_device(args)
+    finally:
+        rsc_wipe.list_devices, rsc_wipe.wipe, rscc.sys.platform, rscc.LANG_CODE, rscc.is_terminal, rscc.rsc_shred_captcha = saved
+        builtins.input = saved_input
+    return code, wiped, out.getvalue(), err.getvalue()
+
+
+code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes"])
+check("wipe-device --yes bez odtlačku: kód 3, nič sa nemaže", code == 3 and not wiped, err_text)
+code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes", "--serial", "INY"])
+check("wipe-device --yes so zlým sériovým číslom: kód 3, nič sa nemaže", code == 3 and not wiped and "--serial" in err_text, err_text)
+code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes", "--serial", "ser  42"])
+check("wipe-device --yes so správnym sériovým číslom (iné medzery a veľkosť písmen) zmaže", code == 0 and wiped == [("sdz", "exfat", "USB")]
+      and "/dev/sdz" in out_text and "SER 42" in out_text and "oddiely: 1" in out_text, out_text + err_text)
+code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes", "--expect-size", "16000000000", "--expect-model", "sandisk cruzer"])
+check("wipe-device --yes s veľkosťou a modelom zmaže", code == 0 and len(wiped) == 1, out_text + err_text)
+code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes", "--expect-size", "16000000001", "--expect-model", "Cruzer"])
+check("wipe-device --yes s inou veľkosťou nezmaže", code == 3 and not wiped and "--expect-size" in err_text, err_text)
+code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes", "--expect-size", "16000000000", "--expect-model", "Iny model"])
+check("wipe-device --yes s iným modelom nezmaže", code == 3 and not wiped and "--expect-model" in err_text, err_text)
+no_serial = dict(_fake_device, serial="")
+code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes", "--serial", "SER 42"], no_serial)
+check("wipe-device --serial pri zariadení bez sériového čísla nezmaže", code == 3 and not wiped, err_text)
+code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes", "--expect-size", "16000000000", "--expect-model", "Cruzer"], no_serial)
+check("wipe-device bez sériového čísla: výrazný riadok a veľkosť + model stačia", code == 0 and len(wiped) == 1 and "sériové číslo" in out_text and "! " in out_text, out_text + err_text)
+code, wiped, out_text, err_text = wipe_in_process(["sdz"], tty=True, answer="5")
+check("wipe-device interaktívne: pred otázkou celý riadok (cesta, sériové číslo, veľkosť, model, oddiely) a zmaže", code == 0 and len(wiped) == 1
+      and all(x in out_text for x in ("/dev/sdz", "SER 42", "16000000000", "Cruzer", "oddiely: 1")), out_text + err_text)
+code, wiped, out_text, err_text = wipe_in_process(["sdz"], tty=True, answer="4")
+check("wipe-device interaktívne: zlý súčet nič nezmaže", code == 1 and not wiped, out_text + err_text)
+code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes", "--serial", "SER 42"], wipe_raises=rsc_wipe.WipeCancelled("before"))
+check("wipe-device: zrušenie pred zápisom hlási, že sa nič nezmazalo (kód 130)", code == 130 and "Nič sa nezmazalo" in err_text and "nepoužiteľný" not in err_text, err_text)
+code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes", "--serial", "SER 42"], wipe_raises=rsc_wipe.WipeCancelled("after"))
+check("wipe-device: zrušenie počas zápisu hlási nepoužiteľný kľúč", code == 130 and "nepoužiteľný" in err_text, err_text)
+code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes", "--serial", "SER 42"], wipe_raises=rsc_wipe.WipeCancelled("unsure"))
+check("wipe-device: nepotvrdené zrušenie hlási, že prepisovanie môže ešte bežať", code == 130 and "ešte môže bežať" in err_text, err_text)
 r = run("rm", "--help")
 check("rm --help", r.returncode == 0 and "--overwrite" in r.stdout, r.stdout)
 

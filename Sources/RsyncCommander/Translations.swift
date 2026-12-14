@@ -2702,6 +2702,18 @@ enum Translations {
             "Erasing failed",
         "Zariadenie je vymazané.":
             "The device has been erased.",
+        "Je to APFS kontajner, nie fyzické zariadenie.":
+            "It is an APFS container, not a physical device.",
+        "Tento Mac":
+            "This Mac",
+        "Nepodarilo sa zistiť, na ktorom disku je systém – z bezpečnosti sa neponúka žiadne zariadenie.":
+            "Could not determine which disk holds the system – for safety no device is offered.",
+        "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.":
+            "It holds a Time Machine backup (“%@”). If you really want to erase it, first remove it in System Settings → Time Machine.",
+        "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.":
+            "Warning: the device is larger than 128 GB – check that it is not an external disk with backups.",
+        "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.":
+            "The device was disconnected or changed during the erase – the new partition was not created.",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -4277,6 +4289,12 @@ enum Translations {
         "Vymazanie zrušené": "Effacement annulé",
         "Vymazanie zlyhalo": "L’effacement a échoué",
         "Zariadenie je vymazané.": "L’appareil a été effacé.",
+        "Je to APFS kontajner, nie fyzické zariadenie.": "C’est un conteneur APFS, pas un appareil physique.",
+        "Tento Mac": "Ce Mac",
+        "Nepodarilo sa zistiť, na ktorom disku je systém – z bezpečnosti sa neponúka žiadne zariadenie.": "Impossible de déterminer sur quel disque se trouve le système – par sécurité, aucun appareil n’est proposé.",
+        "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.": "Il contient une sauvegarde Time Machine (« %@ »). Si vous voulez vraiment l’effacer, retirez-le d’abord dans Réglages Système → Time Machine.",
+        "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Attention : l’appareil dépasse 128 Go – vérifiez qu’il ne s’agit pas d’un disque externe de sauvegardes.",
+        "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "L’appareil a été débranché ou modifié pendant l’effacement – la nouvelle partition n’a pas été créée.",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -5852,6 +5870,12 @@ enum Translations {
         "Vymazanie zrušené": "Borrado cancelado",
         "Vymazanie zlyhalo": "Falló el borrado",
         "Zariadenie je vymazané.": "El dispositivo se ha borrado.",
+        "Je to APFS kontajner, nie fyzické zariadenie.": "Es un contenedor APFS, no un dispositivo físico.",
+        "Tento Mac": "Este Mac",
+        "Nepodarilo sa zistiť, na ktorom disku je systém – z bezpečnosti sa neponúka žiadne zariadenie.": "No se pudo determinar en qué disco está el sistema; por seguridad no se ofrece ningún dispositivo.",
+        "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.": "Contiene una copia de seguridad de Time Machine («%@»). Si de verdad quiere borrarlo, primero quítelo en Ajustes del Sistema → Time Machine.",
+        "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Atención: el dispositivo es mayor de 128 GB; compruebe que no sea un disco externo con copias de seguridad.",
+        "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "El dispositivo se desconectó o cambió durante el borrado; no se creó la nueva partición.",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -7427,6 +7451,12 @@ enum Translations {
         "Vymazanie zrušené": "Vymazání zrušeno",
         "Vymazanie zlyhalo": "Vymazání selhalo",
         "Zariadenie je vymazané.": "Zařízení bylo vymazáno.",
+        "Je to APFS kontajner, nie fyzické zariadenie.": "Je to kontejner APFS, ne fyzické zařízení.",
+        "Tento Mac": "Tento Mac",
+        "Nepodarilo sa zistiť, na ktorom disku je systém – z bezpečnosti sa neponúka žiadne zariadenie.": "Nepodařilo se zjistit, na kterém disku je systém – z bezpečnostních důvodů se nenabízí žádné zařízení.",
+        "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.": "Je na něm záloha Time Machine („%@“). Chcete-li ho opravdu vymazat, nejprve ho odeberte v Nastavení systému → Time Machine.",
+        "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Pozor: zařízení je větší než 128 GB – zkontrolujte, zda to není externí disk se zálohami.",
+        "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "Zařízení se během mazání odpojilo nebo změnilo – nový oddíl se nevytvořil.",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -9002,6 +9032,12 @@ enum Translations {
         "Vymazanie zrušené": "Wymazywanie anulowane",
         "Vymazanie zlyhalo": "Wymazywanie nie powiodło się",
         "Zariadenie je vymazané.": "Urządzenie zostało wymazane.",
+        "Je to APFS kontajner, nie fyzické zariadenie.": "To kontener APFS, a nie urządzenie fizyczne.",
+        "Tento Mac": "Ten Mac",
+        "Nepodarilo sa zistiť, na ktorom disku je systém – z bezpečnosti sa neponúka žiadne zariadenie.": "Nie udało się ustalić, na którym dysku jest system – ze względów bezpieczeństwa nie jest oferowane żadne urządzenie.",
+        "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.": "Znajduje się na nim kopia zapasowa Time Machine („%@”). Jeśli naprawdę chcesz go wymazać, najpierw usuń go w Ustawieniach systemowych → Time Machine.",
+        "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Uwaga: urządzenie jest większe niż 128 GB – sprawdź, czy to nie jest dysk zewnętrzny z kopiami zapasowymi.",
+        "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "Urządzenie zostało odłączone lub zmienione podczas wymazywania – nowa partycja nie została utworzona.",
     ]
 
     static func table(_ language: String) -> [String: String] {

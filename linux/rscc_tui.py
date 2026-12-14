@@ -404,6 +404,15 @@ EN = {
     "Všetky dáta na zariadení zmiznú nenávratne – aj skryté a už zmazané súbory. Celé zariadenie sa prepíše nulami a potom sa znova naformátuje.": "All data on the device will be gone for good – hidden and already deleted files too. The whole device is overwritten with zeros and then formatted again.",
     "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks and cards have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
     "Ak vymazanie uprostred zrušíte, kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the stick stays unusable until you format it again.",
+    "Vymazanie sa zrušilo skôr, než sa čokoľvek zapísalo. Nič sa nezmazalo.": "The erase was cancelled before anything was written. Nothing was erased.",
+    "Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte; kým ho znova nenaformátujete, je nepoužiteľné.": "The cancellation could not be confirmed – the device may still be being overwritten. Do not unplug it; it is unusable until you format it again.",
+    "Pozor: zariadenie nemá sériové číslo, takže sa pred zápisom nedá jednoznačne overiť – skontrolujte, že je pripojený len tento jeden kľúč.": "Warning: the device has no serial number, so it cannot be verified unambiguously before writing – make sure only this one stick is connected.",
+    "Cesta: %s · sériové číslo: %s · veľkosť: %s (%d B) · model: %s · oddiely: %d": "Path: %s · serial number: %s · size: %s (%d B) · model: %s · partitions: %d",
+    "(žiadne)": "(none)",
+    "Nepodarilo sa zistiť adresár Windows.": "Could not determine the Windows directory.",
+    "Nepodporované písmeno disku.": "Unsupported drive letter.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie prázdne (bez oddielov) – nepovažujte ho za vymazané. Naformátujte ho znova.": "After overwriting, it could not be verified that the device is empty (no partitions) – do not consider it erased. Format it again.",
+    "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "The device was disconnected or changed during the erase – the new partition was not created.",
     "Zariadenie": "Device",
     "Hotovo. Kľúč je prázdny a naformátovaný ako %s „%s“.": "Done. The stick is empty and formatted as %s “%s”.",
     "Hotovo. Kľúč je prázdny a naformátovaný ako %s.": "Done. The stick is empty and formatted as %s.",
@@ -422,7 +431,7 @@ EN = {
     "Vytváram oddiel a formátujem…": "Creating the partition and formatting…",
     "Oddiel sa nepodarilo vytvoriť: %s": "Could not create the partition: %s",
     "Zariadenie sa medzitým zmenilo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed in the meantime (another stick, serial number or size). Nothing was erased.",
-    "Zariadenie už nie je vhodné na vymazanie (systémový disk alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (a system disk, or not USB/SD). Nothing was erased.",
+    "Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (system disk, disk holding this application, spinning disk, or not USB/SD). Nothing was erased.",
     "Prepísanie celého zariadenia zlyhalo (diskpart).": "Overwriting the whole device failed (diskpart).",
     "Vytvorenie oddielu alebo formátovanie zlyhalo.": "Creating the partition or formatting failed.",
     "FAT32 sa vo Windowse dá vytvoriť len na zariadení do 32 GB. Zvoľte exFAT.": "On Windows FAT32 can only be created on a device up to 32 GB. Choose exFAT.",
@@ -1245,6 +1254,7 @@ class WipeScreen(Dialog):
                 yield Static(Text("! " + text), classes="danger")
             yield OptionList(id="devices")
             yield Static(Text(""), id="details")
+            yield Static(Text(""), id="noserial", classes="danger")
             yield Checkbox(T("FAT32 namiesto exFAT (staré zariadenia, najviac 32 GB vo Windowse)"), id="fat32")
             yield Input(value="USB", placeholder=T("Meno nového oddielu"), id="label")
             yield Static(Text(T("Na potvrdenie napíšte výsledok:") + " " + self.question))
@@ -1299,8 +1309,12 @@ class WipeScreen(Dialog):
             for part in device.get("partitions", []):
                 lines.append("  · " + " ".join(x for x in (part.get("label") or T("(bez mena)"), core.human_size(part.get("size")),
                                                           part.get("fstype") or "", part.get("mountpoint") or "") if x))
+            lines.append(wiper().detail_line(device))
             lines += ["! " + text for text in device["warnings"]]
         self.query_one("#details", Static).update(Text(core.safe("\n".join(lines))))
+        # Zreteľný riadok tesne nad potvrdením: zariadenie bez sériového čísla sa dá overiť len slabšie.
+        note = wiper().identity_note(device) if device else ""
+        self.query_one("#noserial", Static).update(Text(core.safe("! " + note if note else "")))
         self._ready()
 
     def _ready(self) -> None:
@@ -1374,8 +1388,8 @@ class WipeProgressScreen(Dialog):
         try:
             result = module.wipe(self.device, self.fs, self.label,
                                  lambda fraction, text: self.app.call_from_thread(self._progress, fraction, text), self.cancel_event)
-        except module.WipeCancelled:
-            failure = T("Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete.")
+        except module.WipeCancelled as problem:
+            failure = module.cancelled_text(problem)
         except module.WipeError as problem:
             failure = str(problem)
         except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech

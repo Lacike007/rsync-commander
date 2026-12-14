@@ -1074,8 +1074,12 @@ rscc copy srvA:/data srvB:/zaloha            # zo servera na iný server (priamo
 - `rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [-y]` vymaže celý USB kľúč alebo kartu
   (všetko sa prepíše nulami, potom vznikne jeden oddiel). Bez argumentu vypíše zariadenia, ktoré sa dajú vymazať
   (len USB kľúče a karty, nikdy interný disk, systémový disk ani oddiel; najviac 2 TB). Pred zápisom znova overí
-  sériové číslo, veľkosť a model. Pýta sa na súčet; bez terminálu odmietne bežať bez `--yes` (kód 3), ale aj
-  s ním vypíše, čo maže. Ctrl+C zruší (kód 130; kľúč potom ostane nepoužiteľný, kým ho znova nenaformátujete).
+  sériové číslo, veľkosť, model a oddiely. Pýta sa na súčet a pred ním vypíše celý riadok o zariadení (cesta,
+  sériové číslo, veľkosť, model, oddiely); bez terminálu odmietne bežať bez `--yes` (kód 3). S `--yes` treba
+  povedať aj ČO sa maže: `--serial SÉRIOVÉ_ČÍSLO`, alebo `--expect-size BAJTY` spolu s `--expect-model MODEL`
+  (hodnoty vypíše `rscc wipe-device`), inak odmietne (kód 3). Živé médium, točivé disky, odkladací priestor
+  a loop zariadenia sa nikdy neponúkajú. Ctrl+C zruší (kód 130); po začatí zápisu ostane kľúč nepoužiteľný, kým
+  ho znova nenaformátujete, pred ním sa nič nezmaže.
   Linux: treba UDisks2; Windows: potvrdenie správcu (UAC), zrušiť sa dá len pred ním; macOS: v okne appky.
 - Cesty: miestna, `server:/cesta` alebo `user@server:/cesta` a **`+meno`** pre obľúbenú položku z appky
   (`rscc fav` ich vypíše; funguje aj `+meno/podpriečinok`). Pridať a odobrať:

@@ -262,6 +262,19 @@ EN = {
     "Všetky dáta na zariadení zmiznú nenávratne – aj skryté a už zmazané súbory. Celé zariadenie sa prepíše nulami a potom sa znova naformátuje.": "All data on the device will be gone for good – hidden and already deleted files too. The whole device is overwritten with zeros and then formatted again.",
     "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks and cards have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
     "Ak vymazanie uprostred zrušíte, kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the stick stays unusable until you format it again.",
+    "Vymazanie sa zrušilo skôr, než sa čokoľvek zapísalo. Nič sa nezmazalo.": "The erase was cancelled before anything was written. Nothing was erased.",
+    "Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte; kým ho znova nenaformátujete, je nepoužiteľné.": "The cancellation could not be confirmed – the device may still be being overwritten. Do not unplug it; it is unusable until you format it again.",
+    "Pozor: zariadenie nemá sériové číslo, takže sa pred zápisom nedá jednoznačne overiť – skontrolujte, že je pripojený len tento jeden kľúč.": "Warning: the device has no serial number, so it cannot be verified unambiguously before writing – make sure only this one stick is connected.",
+    "Cesta: %s · sériové číslo: %s · veľkosť: %s (%d B) · model: %s · oddiely: %d": "Path: %s · serial number: %s · size: %s (%d B) · model: %s · partitions: %d",
+    "(žiadne)": "(none)",
+    "Nepodarilo sa zistiť adresár Windows.": "Could not determine the Windows directory.",
+    "Nepodporované písmeno disku.": "Unsupported drive letter.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie prázdne (bez oddielov) – nepovažujte ho za vymazané. Naformátujte ho znova.": "After overwriting, it could not be verified that the device is empty (no partitions) – do not consider it erased. Format it again.",
+    "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "The device was disconnected or changed during the erase – the new partition was not created.",
+    "--expect-size: treba počet bajtov (celé číslo).": "--expect-size: a number of bytes (an integer) is needed.",
+    "wipe-device --yes: treba povedať, ktoré zariadenie sa maže – pridajte --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL (hodnoty vypíše rscc wipe-device).": "wipe-device --yes: say which device is erased – add --serial SERIAL, or --expect-size BYTES and --expect-model MODEL (rscc wipe-device prints the values).",
+    "Zariadenie %s nezodpovedá zadanému %s (%s) – nič sa nezmazalo.": "Device %s does not match the given %s (%s) – nothing was erased.",
+    "Bez otázky (--yes) treba aj --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL.": "Without a question (--yes) you also need --serial SERIAL, or --expect-size BYTES and --expect-model MODEL.",
     "Zariadenie": "Device",
     "Hotovo. Kľúč je prázdny a naformátovaný ako %s „%s“.": "Done. The stick is empty and formatted as %s “%s”.",
     "Hotovo. Kľúč je prázdny a naformátovaný ako %s.": "Done. The stick is empty and formatted as %s.",
@@ -280,7 +293,7 @@ EN = {
     "Vytváram oddiel a formátujem…": "Creating the partition and formatting…",
     "Oddiel sa nepodarilo vytvoriť: %s": "Could not create the partition: %s",
     "Zariadenie sa medzitým zmenilo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed in the meantime (another stick, serial number or size). Nothing was erased.",
-    "Zariadenie už nie je vhodné na vymazanie (systémový disk alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (a system disk, or not USB/SD). Nothing was erased.",
+    "Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (system disk, disk holding this application, spinning disk, or not USB/SD). Nothing was erased.",
     "Prepísanie celého zariadenia zlyhalo (diskpart).": "Overwriting the whole device failed (diskpart).",
     "Vytvorenie oddielu alebo formátovanie zlyhalo.": "Creating the partition or formatting failed.",
     "FAT32 sa vo Windowse dá vytvoriť len na zariadení do 32 GB. Zvoľte exFAT.": "On Windows FAT32 can only be created on a device up to 32 GB. Choose exFAT.",
@@ -1801,15 +1814,36 @@ def wipe_device_lines(device: dict) -> list[str]:
     return lines
 
 
+def wipe_expectation_mismatch(device: dict, serial: str, size: str, model: str) -> tuple[str, str] | None:
+    """Čo používateľ pri --serial / --expect-size / --expect-model očakával a zariadenie nespĺňa: (voľba, hodnota)."""
+    wipe = wiper()
+    if serial and (not wipe.norm_id(device.get("serial")) or wipe.norm_id(serial).lower() != wipe.norm_id(device.get("serial")).lower()):
+        return ("--serial", serial)
+    if size and int(size) != int(device.get("size") or 0):
+        return ("--expect-size", size)
+    if model:
+        names = {wipe.norm_id(device.get("model")).lower(),
+                 wipe.norm_id(" ".join(x for x in (device.get("vendor", ""), device.get("model", "")) if x)).lower()}
+        if wipe.norm_id(model).lower() not in names:
+            return ("--expect-model", model)
+    return None
+
+
 def cmd_wipe_device(args: list[str]) -> int:
     """Vymazanie celého USB kľúča alebo karty: prepísanie nulami a nový oddiel. Bez argumentu zoznam zariadení."""
-    positional, options = parse("wipe-device", args, {"--yes", "-y", "--help", "-h"}, valued=("--fs", "--name"))
+    positional, options = parse("wipe-device", args, {"--yes", "-y", "--help", "-h"},
+                                valued=("--fs", "--name", "--serial", "--expect-size", "--expect-model"))
     if options.get("--help") or options.get("-h"):
         print(help_text("wipe-device"))
         return EXIT_OK
     wipe = wiper()
     if len(positional) > 1:
         raise UsageError(T("Použitie: rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [-y]"))
+    expect_serial = (options.get("--serial") or [""])[-1].strip()
+    expect_model = (options.get("--expect-model") or [""])[-1].strip()
+    expect_size = (options.get("--expect-size") or [""])[-1].strip()
+    if expect_size and not expect_size.isdigit():
+        raise UsageError(T("--expect-size: treba počet bajtov (celé číslo)."))
     out = Out()
     if not positional and sys.platform == "darwin":
         fail(T("Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…)."))
@@ -1821,9 +1855,11 @@ def cmd_wipe_device(args: list[str]) -> int:
             return EXIT_OK
         for device in devices:
             print("\n".join(wipe_device_lines(device)))
+            print("           " + safe(wipe.detail_line(device)))
             for text in device["warnings"]:
                 out.line("  ! " + safe(text), "warn")
         print("\n" + T("Vymazať: rscc wipe-device ZARIADENIE [--fs exfat|fat32] [--name MENO]"))
+        print(T("Bez otázky (--yes) treba aj --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL."))
         return EXIT_OK
     fs = (options.get("--fs") or ["exfat"])[-1].lower()
     try:
@@ -1834,6 +1870,10 @@ def cmd_wipe_device(args: list[str]) -> int:
     if not assume_yes and not is_terminal(sys.stdin):
         fail(T("wipe-device: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes."))
         return EXIT_USAGE
+    if assume_yes and not (expect_serial or (expect_size and expect_model)):
+        # Bez otázky sa musí zadať, ČO sa maže: sériové číslo, alebo veľkosť aj model (z výpisu rscc wipe-device).
+        fail(T("wipe-device --yes: treba povedať, ktoré zariadenie sa maže – pridajte --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL (hodnoty vypíše rscc wipe-device)."))
+        return EXIT_USAGE
     if sys.platform == "darwin":
         fail(T("Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…)."))
         return EXIT_FAILED
@@ -1841,8 +1881,16 @@ def cmd_wipe_device(args: list[str]) -> int:
     if device is None:
         fail(T("%s: také zariadenie sa nenašlo (zoznam: rscc wipe-device)") % safe(positional[0]))
         return EXIT_FAILED
+    mismatch = wipe_expectation_mismatch(device, expect_serial, expect_size, expect_model)
+    if mismatch:
+        fail(T("Zariadenie %s nezodpovedá zadanému %s (%s) – nič sa nezmazalo.") % (safe(device["path"]), mismatch[0], safe(mismatch[1])))
+        return EXIT_USAGE
     print(T("Vymaže sa CELÉ zariadenie:"))
     print("\n".join(wipe_device_lines(device)))
+    print(safe(wipe.detail_line(device)))
+    note = wipe.identity_note(device)
+    if note:
+        out.line("! " + safe(note), "warn")
     print(T("Potom: jeden oddiel %s „%s“.") % ("exFAT" if fs == "exfat" else "FAT32", safe(label)))
     for text in device["warnings"]:
         out.line("! " + safe(text), "warn")
@@ -1863,8 +1911,9 @@ def cmd_wipe_device(args: list[str]) -> int:
     def work() -> None:
         try:
             state["result"] = wipe.wipe(device, fs, label, lambda f, t: state.update(fraction=f, text=t), cancel)
-        except wipe.WipeCancelled:
+        except wipe.WipeCancelled as problem:
             state["error"] = "cancelled"
+            state["cancel_text"] = wipe.cancelled_text(problem)
         except wipe.WipeError as problem:
             state["error"] = str(problem)
         except BaseException as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
@@ -1890,7 +1939,7 @@ def cmd_wipe_device(args: list[str]) -> int:
     if show:
         sys.stderr.write("\r" + " " * 70 + "\r")
     if state["error"] == "cancelled" or (cancel.is_set() and state["error"]):
-        fail(T("Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete."))
+        fail(safe(state.get("cancel_text") or wipe.cancelled_text(None)))
         return EXIT_INTERRUPTED
     if state["error"]:
         fail(safe(state["error"]))
@@ -2292,8 +2341,13 @@ a karty, nikdy interný disk, systémový disk ani oddiel; najviac 2 TB).
       --fs exfat|fat32  systém súborov nového oddielu (predvolene exfat; FAT32 vo Windowse len do 32 GB)
       --name MENO       meno oddielu (exFAT najviac 15 znakov, FAT32 11 veľkými písmenami)
   -y, --yes             bez otázky – vtedy sa len vypíše, čo sa maže; bez terminálu je --yes nutné
+      --serial SN       pri -y: sériové číslo zariadenia (vypíše ho rscc wipe-device)
+      --expect-size B   pri -y namiesto --serial: veľkosť v bajtoch (spolu s --expect-model)
+      --expect-model M  pri -y namiesto --serial: model zariadenia (spolu s --expect-size)
 Tesne pred zápisom sa overí, že je to stále to isté zariadenie (sériové číslo, veľkosť, model). Ctrl+C zruší,
 kľúč potom ostane nepoužiteľný, kým sa znova nenaformátuje (vo Windowse sa po povolení správcu zrušiť nedá).
+Bez otázky (-y) treba povedať, ČO sa maže: --serial, alebo --expect-size a --expect-model; inak odmietne (kód 3).
+Pred otázkou vypíše celý riadok o zariadení (cesta, sériové číslo, veľkosť, model, oddiely). Ctrl+C pred začiatkom zápisu nič nezmaže.
 Poctivo: kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva; prepísanie zabráni obnove bežnými
 nástrojmi (PhotoRec, Recuva…), nie laboratórnemu čítaniu čipov. Pre citlivé dáta šifrovaný kľúč.
 Linux: treba UDisks2 (udisks2, gdbus). Windows: potvrdenie správcu (UAC). macOS: v okne aplikácie.""",
@@ -2396,9 +2450,14 @@ USB sticks and cards, never an internal disk, a system disk or a partition; at m
       --fs exfat|fat32  file system of the new partition (default exfat; FAT32 on Windows only up to 32 GB)
       --name NAME       partition name (exFAT at most 15 characters, FAT32 11 capital letters)
   -y, --yes             no question – it then only prints what is erased; without a terminal --yes is required
+      --serial SN       with -y: serial number of the device (rscc wipe-device prints it)
+      --expect-size B   with -y instead of --serial: size in bytes (together with --expect-model)
+      --expect-model M  with -y instead of --serial: model of the device (together with --expect-size)
 Right before writing it checks that it is still the same device (serial number, size, model). Ctrl+C cancels;
 the stick then stays unusable until it is formatted again (on Windows it cannot be cancelled after the
 administrator prompt).
+Without a question (-y) you must say WHAT is erased: --serial, or --expect-size and --expect-model; otherwise it refuses (exit code 3).
+Before asking it prints the whole device line (path, serial number, size, model, partitions). Ctrl+C before writing has started erases nothing.
 Honestly: sticks and cards have their own controller that hides part of the memory; overwriting stops recovery
 with ordinary tools (PhotoRec, Recuva…), not reading the chips in a laboratory. For sensitive data use an encrypted stick.
 Linux: needs UDisks2 (udisks2, gdbus). Windows: administrator prompt (UAC). macOS: in the app window.""",
@@ -2506,9 +2565,14 @@ fichiers supprimés aussi) et une seule partition est créée. Sans argument, li
       --fs exfat|fat32  système de fichiers de la nouvelle partition (exfat par défaut ; FAT32 sous Windows jusqu’à 32 Go seulement)
       --name NOM        nom de la partition (exFAT 15 caractères au maximum, FAT32 11 majuscules)
   -y, --yes             sans question – affiche alors seulement ce qui est effacé ; sans terminal, --yes est obligatoire
+      --serial SN       avec -y : numéro de série de l’appareil (affiché par rscc wipe-device)
+      --expect-size B   avec -y à la place de --serial : taille en octets (avec --expect-model)
+      --expect-model M  avec -y à la place de --serial : modèle de l’appareil (avec --expect-size)
 Juste avant l’écriture, il est vérifié que c’est toujours le même appareil (numéro de série, taille, modèle). Ctrl+C annule ;
 la clé reste alors inutilisable jusqu’à un nouveau formatage (sous Windows, impossible d’annuler après l’autorisation de
 l’administrateur).
+Sans question (-y), il faut dire CE QUI est effacé : --serial, ou --expect-size et --expect-model ; sinon refus (code 3).
+Avant de demander, la ligne complète de l’appareil est affichée (chemin, numéro de série, taille, modèle, partitions). Ctrl+C avant le début de l’écriture n’efface rien.
 En toute honnêteté : les clés et les cartes ont leur propre contrôleur qui masque une partie de la mémoire ; l’écrasement empêche
 la récupération avec les outils courants (PhotoRec, Recuva…), pas la lecture des puces en laboratoire. Pour des données sensibles, utilisez une clé chiffrée.
 Linux : UDisks2 requis (udisks2, gdbus). Windows : autorisation de l’administrateur (UAC). macOS : dans la fenêtre de l’app.""",
@@ -2611,9 +2675,14 @@ archivos borrados antes) y se crea una única partición. Sin argumento, lista l
       --fs exfat|fat32  sistema de archivos de la nueva partición (por defecto exfat; FAT32 en Windows solo hasta 32 GB)
       --name NOMBRE     nombre de la partición (exFAT como máximo 15 caracteres, FAT32 11 mayúsculas)
   -y, --yes             sin pregunta: entonces solo muestra lo que se borra; sin terminal, --yes es obligatorio
+      --serial SN       con -y: número de serie del dispositivo (lo muestra rscc wipe-device)
+      --expect-size B   con -y en lugar de --serial: tamaño en bytes (junto con --expect-model)
+      --expect-model M  con -y en lugar de --serial: modelo del dispositivo (junto con --expect-size)
 Justo antes de escribir se comprueba que sigue siendo el mismo dispositivo (número de serie, tamaño, modelo). Ctrl+C cancela;
 la memoria queda entonces inutilizable hasta que se vuelva a formatear (en Windows no se puede cancelar tras el permiso de
 administrador).
+Sin pregunta (-y) hay que indicar QUÉ se borra: --serial, o --expect-size y --expect-model; si no, se rechaza (código 3).
+Antes de preguntar muestra la línea completa del dispositivo (ruta, número de serie, tamaño, modelo, particiones). Ctrl+C antes de empezar a escribir no borra nada.
 Con honestidad: las memorias y tarjetas tienen su propio controlador, que oculta parte de la memoria; sobrescribir impide la
 recuperación con herramientas habituales (PhotoRec, Recuva…), no la lectura de los chips en un laboratorio. Para datos sensibles, use una memoria cifrada.
 Linux: hace falta UDisks2 (udisks2, gdbus). Windows: permiso de administrador (UAC). macOS: en la ventana de la aplicación.""",
@@ -2714,8 +2783,13 @@ a karty, nikdy interní disk, systémový disk ani oddíl; nejvýše 2 TB).
       --fs exfat|fat32  souborový systém nového oddílu (výchozí exfat; FAT32 ve Windows jen do 32 GB)
       --name NÁZEV      název oddílu (exFAT nejvýše 15 znaků, FAT32 11 velkých písmen)
   -y, --yes             bez otázky – pak se jen vypíše, co se maže; bez terminálu je --yes nutné
+      --serial SN       při -y: sériové číslo zařízení (vypíše ho rscc wipe-device)
+      --expect-size B   při -y místo --serial: velikost v bajtech (spolu s --expect-model)
+      --expect-model M  při -y místo --serial: model zařízení (spolu s --expect-size)
 Těsně před zápisem se ověří, že je to stále stejné zařízení (sériové číslo, velikost, model). Ctrl+C zruší,
 flash disk pak zůstane nepoužitelný, dokud se znovu nenaformátuje (ve Windows nelze po potvrzení správce zrušit).
+Bez otázky (-y) je třeba říct, CO se maže: --serial, nebo --expect-size a --expect-model; jinak odmítne (kód 3).
+Před otázkou vypíše celý řádek o zařízení (cesta, sériové číslo, velikost, model, oddíly). Ctrl+C před začátkem zápisu nic nesmaže.
 Upřímně: flash disky a karty mají vlastní řadič, který část paměti skrývá; přepsání zabrání obnově běžnými
 nástroji (PhotoRec, Recuva…), ne laboratornímu čtení čipů. Pro citlivá data šifrovaný flash disk.
 Linux: je třeba UDisks2 (udisks2, gdbus). Windows: potvrzení správce (UAC). macOS: v okně aplikace.""",
@@ -2815,8 +2889,13 @@ i karty, nigdy dysk wewnętrzny, dysk systemowy ani partycja; najwyżej 2 TB).
       --fs exfat|fat32  system plików nowej partycji (domyślnie exfat; FAT32 w systemie Windows tylko do 32 GB)
       --name NAZWA      nazwa partycji (exFAT najwyżej 15 znaków, FAT32 11 wielkich liter)
   -y, --yes             bez pytania – wtedy tylko wypisuje, co zostanie wymazane; bez terminala --yes jest konieczne
+      --serial SN       przy -y: numer seryjny urządzenia (wypisuje go rscc wipe-device)
+      --expect-size B   przy -y zamiast --serial: rozmiar w bajtach (razem z --expect-model)
+      --expect-model M  przy -y zamiast --serial: model urządzenia (razem z --expect-size)
 Tuż przed zapisem sprawdzane jest, czy to nadal to samo urządzenie (numer seryjny, rozmiar, model). Ctrl+C anuluje;
 pendrive pozostaje wtedy bezużyteczny, dopóki nie zostanie sformatowany ponownie (w systemie Windows po zgodzie administratora nie można anulować).
+Bez pytania (-y) trzeba podać, CO jest wymazywane: --serial albo --expect-size i --expect-model; inaczej odmówi (kod 3).
+Przed pytaniem wypisuje pełny wiersz urządzenia (ścieżka, numer seryjny, rozmiar, model, partycje). Ctrl+C przed rozpoczęciem zapisu niczego nie kasuje.
 Uczciwie: pendrive’y i karty mają własny kontroler, który ukrywa część pamięci; nadpisanie uniemożliwia odzyskanie
 zwykłymi narzędziami (PhotoRec, Recuva…), ale nie odczyt układów w laboratorium. Przy wrażliwych danych używaj zaszyfrowanego pendrive’a.
 Linux: potrzebny UDisks2 (udisks2, gdbus). Windows: zgoda administratora (UAC). macOS: w oknie aplikacji.""",

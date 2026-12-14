@@ -307,8 +307,12 @@ USB sticks and SD/MMC cards, never an internal disk, a system, home or swap disk
 than 2 TB. Right before writing it checks that the device is still the same (serial number, size, model).
 Linux needs UDisks2 (\fBgdbus\fR); Windows asks for administrator rights (UAC); on macOS use the app window.
 Without a terminal it refuses unless \fB\-\-yes\fR is given (exit code 3); even then it prints what is erased.
-Ctrl+C cancels (exit code 130) and leaves the stick unusable until it is formatted again; on Windows it cannot be
-cancelled once the administrator prompt was accepted. Overwriting stops recovery with ordinary tools, not reading
+With \fB\-\-yes\fR you must also say which device is meant: \fB\-\-serial\fR, or \fB\-\-expect\-size\fR together with
+\fB\-\-expect\-model\fR (\fBrscc wipe\-device\fR prints the values); otherwise it refuses (exit code 3). Before it asks it
+prints the whole device line (path, serial number, size, model, partitions). Live media, spinning disks, swap and
+loop devices are never offered.
+Ctrl+C cancels (exit code 130); once writing has started it leaves the stick unusable until it is formatted again
+(before that nothing is erased); on Windows it cannot be cancelled once the administrator prompt was accepted. Overwriting stops recovery with ordinary tools, not reading
 the memory chips in a laboratory.
 .TP
 .BI \-\-fs " exfat" | fat32
@@ -318,7 +322,16 @@ File system of the new partition (default exfat; FAT32 on Windows only up to 32 
 Partition name (exFAT at most 15 characters, FAT32 at most 11, upper case).
 .TP
 .BR \-y ", " \-\-yes
-Do not ask (also the sum). Required when there is no terminal.
+Do not ask (also the sum). Required when there is no terminal; needs \fB\-\-serial\fR or \fB\-\-expect\-size\fR and \fB\-\-expect\-model\fR.
+.TP
+.BI \-\-serial " SERIAL"
+Serial number the device must have (compared ignoring case and extra spaces).
+.TP
+.BI \-\-expect\-size " BYTES"
+Size in bytes the device must have (together with \fB\-\-expect\-model\fR).
+.TP
+.BI \-\-expect\-model " MODEL"
+Model the device must have, with or without the vendor (together with \fB\-\-expect\-size\fR).
 .SS fav
 .TP
 .B \-\-json

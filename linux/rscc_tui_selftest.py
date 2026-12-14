@@ -673,6 +673,17 @@ async def main() -> int:
                 wipe_screen = app.screen
                 check(wipe_screen.selected() and wipe_screen.selected()["id"] == "sdz" and wipe_screen.query_one("#go", rscc_tui.Button).disabled,
                       "vymazanie celého zariadenia: zariadenie vybrané, tlačidlo vypnuté bez súčtu")
+                check(not str(wipe_screen.query_one("#noserial", rscc_tui.Static).render()).strip()
+                      and "/dev/sdz" in str(wipe_screen.query_one("#details", rscc_tui.Static).render()),
+                      "vymazanie celého zariadenia: so sériovým číslom bez výrazného riadku, v detaile cesta")
+                module.list_devices = lambda refused=None: [dict(fake_device, serial="")]
+                app.push_screen(rscc_tui.WipeScreen(), lambda _choice: None)
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.WipeScreen) and app.screen is not wipe_screen and bool(app.screen.devices))
+                check("sériové číslo" in str(app.screen.query_one("#noserial", rscc_tui.Static).render()),
+                      "vymazanie celého zariadenia: bez sériového čísla je pri potvrdení výrazný riadok")
+                await pilot.press("escape")
+                await wait_for(pilot, lambda: app.screen is wipe_screen)
+                module.list_devices = lambda refused=None: [fake_device]
                 wipe_screen.query_one("#answer", rscc_tui.Input).value = str(wipe_screen.answer + 1)
                 await pilot.pause()
                 check(wipe_screen.query_one("#go", rscc_tui.Button).disabled, "vymazanie celého zariadenia: zlý súčet tlačidlo nezapne")
