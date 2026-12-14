@@ -1610,5 +1610,6 @@
  "jeden súbor je prepísaný len čiastočne": "jeden plik jest nadpisany tylko częściowo",
  "Nepodarilo sa prepísať a zmazať: %@": "Nie udało się nadpisać i usunąć: %@",
  "Zrušiť prepisovanie": "Anuluj nadpisywanie",
- "medzitým sa zmenil, nezmazaný": "zmienił się w międzyczasie, nie usunięto"
+ "medzitým sa zmenil, nezmazaný": "zmienił się w międzyczasie, nie usunięto",
+ "neúplný (prerušený prenos), Prepísať ho dokončí": "niepełny (przerwany transfer), Nadpisz go dokończy"
 }

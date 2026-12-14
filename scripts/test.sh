@@ -90,6 +90,13 @@ transfers() {
     "$BIN" $flags --overwrite-check "$WORK/dst" "$WORK/src" > "$WORK/overwrite.txt" 2>&1
     grep -q "^new=0 conflicts=1 other=0$" "$WORK/overwrite.txt" && pass "$label: otázka pred prepísaním" \
         || { fail "$label: otázka pred prepísaním"; sed 's/^/        /' "$WORK/overwrite.txt" }
+    # Neúplný súbor po prerušenom prenose (rsync --partial mu dá čas 0): v otázke slovami, nie 1.1.1970.
+    touch -t 197001010000.00 "$WORK/dst/src/súbor č. 1.txt" 2> /dev/null
+    python3 -c 'import os,sys; os.utime(sys.argv[1], (0.4, 0.4))' "$WORK/dst/src/súbor č. 1.txt" 2> /dev/null
+    "$BIN" $flags -language sk --overwrite-check "$WORK/dst" "$WORK/src" > "$WORK/overwrite.txt" 2>&1
+    grep -q "neúplný (prerušený prenos)" "$WORK/overwrite.txt" && ! grep -q "1970" "$WORK/overwrite.txt" \
+        && pass "$label: neúplný súbor v cieli opísaný slovami" \
+        || { fail "$label: neúplný súbor v cieli opísaný slovami"; sed 's/^/        /' "$WORK/overwrite.txt" }
     # „Preskočiť“ pri jednom súbore: zoznam pre --exclude-from, súbor v cieli ostane, ostatné sa prenesú.
     print "/src/súbor č. 1.txt" > "$WORK/rsc-skip-test.txt"
     print "nový" > "$WORK/src/nový.txt"

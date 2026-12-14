@@ -1272,4 +1272,5 @@ EN = {
 "Nepodarilo sa prepísať a zmazať: %@": "Could not overwrite and delete: %@",
 "Zrušiť prepisovanie": "Cancel Overwriting",
 "medzitým sa zmenil, nezmazaný": "changed in the meantime, not deleted",
+"neúplný (prerušený prenos), Prepísať ho dokončí": "incomplete (interrupted transfer), Overwrite finishes it",
 }

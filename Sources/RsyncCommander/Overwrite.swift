@@ -104,8 +104,13 @@ enum OverwriteCheck {
         let size: Int64
         let date: Date?
 
+        /// rsync s --partial dá neúplnému súboru po prerušenom prenose zámerne čas 0 (1.1.1970),
+        /// aby ho ďalší prenos nepovažoval za hotový – namiesto toho dátumu sa to povie slovami.
+        var isUnfinished: Bool { (date?.timeIntervalSince1970).map { $0 >= 0 && $0 < 1 } ?? false }
+
         var text: String {
             let size = OverwriteCheck.sizeFormatter.string(fromByteCount: self.size)
+            if isUnfinished { return "\(size) – " + L("neúplný (prerušený prenos), Prepísať ho dokončí") }
             return date.map { "\(size), \(OverwriteCheck.dateFormatter.string(from: $0))" } ?? size
         }
     }

@@ -1610,5 +1610,6 @@
  "jeden súbor je prepísaný len čiastočne": "jeden soubor je přepsaný jen částečně",
  "Nepodarilo sa prepísať a zmazať: %@": "Nepodařilo se přepsat a smazat: %@",
  "Zrušiť prepisovanie": "Zrušit přepisování",
- "medzitým sa zmenil, nezmazaný": "mezitím se změnil, nesmazán"
+ "medzitým sa zmenil, nezmazaný": "mezitím se změnil, nesmazán",
+ "neúplný (prerušený prenos), Prepísať ho dokončí": "neúplný (přerušený přenos), Přepsat ho dokončí"
 }

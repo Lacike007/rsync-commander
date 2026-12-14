@@ -1610,5 +1610,6 @@
  "jeden súbor je prepísaný len čiastočne": "un archivo está sobrescrito solo en parte",
  "Nepodarilo sa prepísať a zmazať: %@": "No se pudo sobrescribir y eliminar: %@",
  "Zrušiť prepisovanie": "Cancelar la sobrescritura",
- "medzitým sa zmenil, nezmazaný": "cambió entretanto, no eliminado"
+ "medzitým sa zmenil, nezmazaný": "cambió entretanto, no eliminado",
+ "neúplný (prerušený prenos), Prepísať ho dokončí": "incompleto (transferencia interrumpida), Sobrescribir lo completa"
 }
