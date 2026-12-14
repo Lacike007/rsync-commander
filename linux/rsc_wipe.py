@@ -455,7 +455,7 @@ WINDOWS_LIST_SCRIPT = (
     "$p=$_; $v=$p | Get-Volume; [pscustomobject]@{PartitionNumber=$p.PartitionNumber;DriveLetter=[string]$p.DriveLetter;"
     "Size=$p.Size;Label=$v.FileSystemLabel;FileSystem=$v.FileSystem;Guid=[string]$p.Guid} }) } "
     "catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { $pok=$false } }; "
-    "$pd=Get-PhysicalDisk -DeviceId $d.Number -ErrorAction SilentlyContinue; "
+    "$pd=@(Get-PhysicalDisk | Where-Object { [string]$_.DeviceId -eq [string]$d.Number })[0]; "
     "[pscustomobject]@{Number=$d.Number;FriendlyName=$d.FriendlyName;Model=$d.Model;Manufacturer=$d.Manufacturer;"
     "SerialNumber=$d.SerialNumber;Size=$d.Size;BusType=[string]$d.BusType;IsBoot=$d.IsBoot;IsSystem=$d.IsSystem;"
     "IsReadOnly=$d.IsReadOnly;PartitionStyle=[string]$d.PartitionStyle;Guid=[string]$d.Guid;Signature=[string]$d.Signature;"
@@ -863,7 +863,7 @@ try {
     foreach ($p in $found) { $l = ([string]$p.DriveLetter).ToUpper(); if ($l -ne '' -and $OwnLetters.Contains($l)) { exit 11 } }
     if (@('USB', 'SD', 'MMC') -notcontains [string]$d.BusType) { exit 11 }
     if (($d.IsBoot -ne $false) -or ($d.IsSystem -ne $false) -or ($d.IsReadOnly -ne $false)) { exit 11 }
-    $pd = Get-PhysicalDisk -DeviceId $Number -ErrorAction SilentlyContinue
+    $pd = @(Get-PhysicalDisk | Where-Object { [string]$_.DeviceId -eq [string]$Number })[0]
     if ($pd -and ([string]$pd.MediaType -eq 'HDD')) { exit 11 }
     if ($Fs -eq 'FAT32' -and $d.Size -gt $Fat32Limit) { exit 14 }
     "select disk $Number`r`nclean all`r`n" | diskpart | Out-Null

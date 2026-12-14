@@ -606,6 +606,8 @@ finally:
     rsc_wipe.recheck, rsc_wipe.ON_WINDOWS, rsc_wipe.ON_MAC, rsc_wipe.sys.platform = saved
 
 check(any("PhotoRec" in t for t in rsc_wipe.warning_text()) and len(rsc_wipe.warning_text()) == 3, "poctivé upozornenie je v jadre")
+# Get-PhysicalDisk nemá parameter -DeviceId: chyba väzby by ukončila celý skript (vo Windowse overené – zoznam bol prázdny).
+check("-DeviceId" not in rsc_wipe.WINDOWS_LIST_SCRIPT and "-DeviceId" not in rsc_wipe.WINDOWS_WIPE_BODY, "Windows: Get-PhysicalDisk bez neexistujúceho parametra")
 
 print("\nvšetko v poriadku" if not failed else f"\nzlyhalo: {failed}")
 sys.exit(1 if failed else 0)
