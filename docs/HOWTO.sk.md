@@ -1058,8 +1058,14 @@ rscc compare ~/Dokumenty /Volumes/Zaloha/Dokumenty
 rscc ls -a me@nas:/srv
 rscc sum správa.pdf                          # SHA-256; --check SHA256SUMS overí
 rscc rm ~/Stiahnuté/faktúra.pdf              # do Koša; --permanent natrvalo, --overwrite prepísať a zmazať
+rscc copy srvA:/data srvB:/zaloha            # zo servera na iný server (priamo, alebo --via-host)
 ```
 
+- Zo servera na iný server: `rscc copy srvA:/x srvB:/y` (aj move, mirror, verify). rscc najprv zistí, či sa A
+  prihlási na B; ak nie, v termináli ponúkne nastavenie prístupu alebo prenos cez tento počítač, v skripte skončí
+  s kódom 4 a radou. `--via-host` prenesie cez tento počítač hneď. Prístup spravuje
+  `rscc pair check|setup|forget srvA srvB` (setup a forget sa pýtajú, `--yes` bez otázky).
+  Pozri [Preniesť zo servera na iný server](#preniesť-zo-servera-na-iný-server).
 - `rscc rm CESTA… [--permanent | --overwrite] [-y]` maže miestne položky. Predvolene ich presunie do Koša
   (macOS cez jadro appky, Linux cez `gio trash`, Windows do Koša); `--permanent` zmaže natrvalo;
   `--overwrite` prepíše a zmaže (ukáže radu k danému disku a opýta sa na súčet, pri `-y` sa nepýta).

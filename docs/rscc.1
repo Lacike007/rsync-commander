@@ -52,6 +52,11 @@ rscc, rsync-commander-cli \- Rsync Commander in the terminal
 .RB [ \-y ]
 .IR PATH ...
 .br
+.B rscc pair
+.RB { check | setup | forget }
+.I SERVER_A\fR[:\fIPATH\fR] \fISERVER_B\fR[:\fIPATH\fR]
+.RB [ \-y ]
+.br
 .B rscc fav
 .RB [ \-\-json ]
 .br
@@ -117,6 +122,15 @@ format (SHA-256 by default), or with
 verify files against a file of checksums (sha256sum and BSD formats). Exit status 2 on a mismatch.
 A name with invisible or control characters is written escaped (\e\e, \exNN, \euXXXX) on a line that
 starts with a backslash, as sha256sum does, and \fB\-\-check\fR reads it back exactly.
+.TP
+.B pair \fR{\fBcheck\fR|\fBsetup\fR|\fBforget\fR} \fISERVER_A\fR \fISERVER_B\fR
+Transfers from one server to another (\fBrscc copy srvA:/x srvB:/y\fR) run rsync on server A, which sends
+directly to B with B's host key pinned from this computer's known_hosts. Before each such transfer rscc checks
+whether A can log in to B. \fBcheck\fR prints the result. \fBsetup\fR (after confirmation, or with
+\fB\-\-yes\fR) creates a key ~/.ssh/rsync\-commander\-\fIID\fR without a passphrase on A and adds its public part to
+~/.ssh/authorized_keys on B with the \fBrestrict\fR option; anyone who controls A or obtains that key can then
+reach your account on B. \fBforget\fR removes that line from B and the key from A. When A cannot log in to B
+and there is no terminal, a transfer exits with status 4.
 .TP
 .BI "rm " "PATH..."
 Delete local files and folders. By default they are moved to the Trash (macOS through the engine of the
@@ -222,6 +236,10 @@ Compare files by content, not by size and time.
 .TP
 .BR \-z ", " \-\-compress
 Compress during the transfer (slow networks).
+.TP
+.B \-\-via\-host
+For a transfer from one server to another: go through this computer (download to a temporary folder,
+upload to the destination, delete the temporary copy) instead of directly from server A to B.
 .TP
 .B \-\-via\-ssh
 For a server without rsync: transfer over ssh and tar (without verification).

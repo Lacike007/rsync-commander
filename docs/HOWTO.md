@@ -1076,8 +1076,14 @@ rscc compare ~/Documents /Volumes/Backup/Documents
 rscc ls -a me@nas:/srv
 rscc sum report.pdf                          # SHA-256; --check SHA256SUMS verifies
 rscc rm ~/Downloads/invoice.pdf              # to the Trash; --permanent deletes, --overwrite overwrites and deletes
+rscc copy srvA:/data srvB:/backup            # from one server to another (directly, or --via-host)
 ```
 
+- From one server to another: `rscc copy srvA:/x srvB:/y` (also move, mirror, verify). rscc first checks whether
+  A can log in to B; if not, in a terminal it offers to set up access or to transfer via this computer, in a script
+  it exits with status 4 and a hint. `--via-host` transfers via this computer right away. Access is managed with
+  `rscc pair check|setup|forget srvA srvB` (setup and forget ask first, `--yes` skips the question).
+  See [Transfer from one server to another](#transfer-from-one-server-to-another).
 - `rscc rm PATH… [--permanent | --overwrite] [-y]` deletes local items. By default they go to the Trash
   (macOS through the app's engine, Linux through `gio trash`, Windows to the Recycle Bin); `--permanent`
   deletes for good; `--overwrite` overwrites and deletes (it shows advice for that disk and asks for the sum
