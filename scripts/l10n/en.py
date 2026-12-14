@@ -1275,4 +1275,5 @@ EN = {
 "medzitým sa zmenil, nezmazaný": "changed in the meantime, not deleted",
 "neúplný (prerušený prenos), Prepísať ho dokončí": "incomplete (interrupted transfer), Overwrite finishes it",
 "nie je to obyčajný súbor": "not a regular file",
+"Platí pre servery s heslom. Prihlásenie SSH kľúčom sa na Touch ID nepýta a otvorené spojenie so serverom appka ešte 10 minút znova použije.": "Applies to servers with a password. Signing in with an SSH key does not ask for Touch ID, and the app reuses an open connection to the server for another 10 minutes.",
 }

@@ -270,7 +270,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
         let looks = page(column([appearanceRow, themeRow, customBox]))
         let files = page(column([editorRow, overwriteToggle, wrappingCheckbox(shredToggle), shredNote, folderToggle, recentRow], notes: [shredNote]))
         let transfersPage = page(column([busyRow, wrappingCheckbox(ejectToggle)]))
-        let security = page(column([savePasswordsToggle, passwordsPolicyRow(), confirmToggle]))
+        // Voľba platí len pre heslá – pri prihlásení SSH kľúčom sa heslo nepoužije, a teda ani Touch ID.
+        let confirmNote = NSTextField(wrappingLabelWithString: L("Platí pre servery s heslom. Prihlásenie SSH kľúčom sa na Touch ID nepýta a otvorené spojenie so serverom appka ešte 10 minút znova použije."))
+        confirmNote.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        confirmNote.textColor = .secondaryLabelColor
+        confirmNote.preferredMaxLayoutWidth = 385
+        let security = page(column([savePasswordsToggle, passwordsPolicyRow(), confirmToggle, confirmNote], notes: [confirmNote]))
         let terminal = page(column([wrappingCheckbox(panesToggle), terminalButton]))
         let pages = [(general, "general", L("Všeobecné")), (looks, "looks", L("Vzhľad")),
                      (inner([(files, "files", L("Súbory")), (transfersPage, "transfers", L("Prenosy"))]), "filesTransfers", L("Súbory a prenosy")),

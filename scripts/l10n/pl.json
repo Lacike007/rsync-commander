@@ -1613,5 +1613,6 @@
  "medzitým sa zmenil, nezmazaný": "zmienił się w międzyczasie, nie usunięto",
  "neúplný (prerušený prenos), Prepísať ho dokončí": "niepełny (przerwany transfer), Nadpisz go dokończy",
  "Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT, Gemini alebo Copilot. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.": "Rsync Commander może przekazać pliki do AI, którego już używasz – Claude, ChatGPT, Gemini lub Copilot. Bez klucza i bez konfiguracji: aplikacja otwiera usługę w przeglądarce (lub w aplikacji Claude) z Twoim pytaniem i umieszcza pliki w schowku, więc wklejasz je (⌘V) lub przeciągasz z panelu. Sama niczego nie wysyła – decydujesz w oknie AI.",
- "nie je to obyčajný súbor": "to nie jest zwykły plik"
+ "nie je to obyčajný súbor": "to nie jest zwykły plik",
+ "Platí pre servery s heslom. Prihlásenie SSH kľúčom sa na Touch ID nepýta a otvorené spojenie so serverom appka ešte 10 minút znova použije.": "Dotyczy serwerów z hasłem. Logowanie kluczem SSH nie pyta o Touch ID, a otwarte połączenie z serwerem aplikacja wykorzystuje jeszcze przez 10 minut."
 }
