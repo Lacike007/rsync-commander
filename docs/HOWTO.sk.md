@@ -768,6 +768,15 @@ Ak máte API kľúč (Claude, OpenAI alebo Gemini) alebo vlastný server ako [Ol
    ostať, odznačte, potom **Presunúť označené**. Nič sa neprepíše (súbor, ktorého meno v cieli už je,
    ostane na mieste) a kým je okno otvorené, **Vrátiť späť** všetko presunie naspäť a vytvorené priečinky
    zmaže, ak sú prázdne.
+9. **Nástroje → Čo s označenými? (AI)…**: označte v paneli (priečinok na tomto počítači) najviac 100
+   položiek a AI dostane len ich **mená, či ide o priečinok alebo súbor, a veľkosti** – nikdy obsah (okno
+   hovorí, na ktorý server to ide). Navrhne najviac 6 krokov z pevného zoznamu: zbaliť do ZIP, urobiť
+   PDF, konvertovať na JPEG/PNG, rozpoznať text, zapísať kontrolné súčty SHA-256 (`SHA256SUMS.txt`),
+   presunúť do **nového** podpriečinka, premenovať jednu položku (prípona ostane) alebo skopírovať do
+   druhého panela (bežný prenos s overením). **Nič sa nemaže ani neprepisuje.** Každý krok appka sama
+   prísne overí (neznáme akcie, cudzie čísla položiek a nebezpečné mená vypadnú), vy ich vidíte
+   v tabuľke, môžete odznačiť a až **Vykonať označené** ich spustí jeden po druhom. Potom sa návrh
+   zruší – nový si vypýtate tlačidlom **Navrhnúť**.
 
 Platíte službe podľa spotreby. Vlastný server (napr. Ollama na tomto počítači) nechá súbory doma.
 Adresa vlastného servera musí byť `https://`, `http://` je povolené len pre tento počítač a miestnu sieť.

@@ -54,6 +54,14 @@ if [[ $MAC == 1 ]]; then
         diskutil unmountDisk "$ram" > /dev/null 2>&1
         [[ "$(LC_ALL=C grep -a -c TAJNE-HESLO-RSC "$ram")" == 0 ]] && grep -q '"ok":true' "$WORK/wipe.txt" \
             && pass "vymazanie: staré dáta sú preč a zariadenie je naformátované" || { fail "vymazanie celého zariadenia"; sed 's/^/        /' "$WORK/wipe.txt" }
+        # To isté cez rscc wipe-device (jadro appky): bez odtlačku s --yes odmietne, s veľkosťou a modelom vymaže.
+        size="$(diskutil info -plist "$ram" | plutil -extract Size raw - 2> /dev/null)"
+        RSC_WIPE_TEST_IMAGES=1 RSYNCCOMMANDER_ENGINE="$BIN" python3 "$ROOT/linux/rscc.py" wipe-device "${ram#/dev/}" --yes < /dev/null > /dev/null 2>&1 \
+            && fail "rscc wipe-device --yes bez odtlačku sa odmietne" || pass "rscc wipe-device --yes bez odtlačku sa odmietne"
+        RSC_WIPE_TEST_IMAGES=1 RSYNCCOMMANDER_ENGINE="$BIN" python3 "$ROOT/linux/rscc.py" wipe-device "${ram#/dev/}" --yes \
+            --expect-size "$size" --expect-model "Disk Image" --name RSCC < /dev/null > "$WORK/wipe.txt" 2>&1 \
+            && diskutil list "$ram" | grep -q RSCC && pass "rscc wipe-device na macOS (cez jadro appky)" \
+            || { fail "rscc wipe-device na macOS"; sed 's/^/        /' "$WORK/wipe.txt" }
         diskutil eject "$ram" > /dev/null 2>&1
     else
         print -- "skip  vymazanie celého kľúča (RAM disk sa nepodarilo vytvoriť)"

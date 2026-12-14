@@ -1960,6 +1960,9 @@ class FakeAI(http.server.BaseHTTPRequestHandler):
             answer = '{"patterns": ["*.tmp", "node_modules/", "+ x", "/etc"]}'
         elif "Sort the files of one folder" in prompt:
             answer = '{"moves": [{"index": 0, "folder": "Fotky/2024"}, {"index": 1, "folder": "Texty"}, {"index": 2, "folder": "../zle"}]}'
+        elif "A user selected these items" in prompt:
+            answer = ('{"summary": "Zabaliť.", "steps": [{"action": "folder", "items": [0], "name": "Hotové", "why": "poriadok"},'
+                      ' {"action": "delete", "items": [1], "name": "", "why": "x"}]}')
         self.reply({"choices": [{"message": {"content": answer}, "finish_reason": "stop"}]})
 
 
@@ -2195,6 +2198,116 @@ else:
     tidy_window.move_tapped()
     check((tidy_dir / "a.jpg").exists() and not any(outside.iterdir()), "roztriedenie: odkaz mimo priečinka sa nepoužije")
     tidy_window.done(0)
+
+# Čo s označenými? (AI): prísne overenie návrhu, vykonanie krokov, okno
+plan_items = [rc.AIPlan.Item("IMG_1.jpg", False, 1000), rc.AIPlan.Item("faktura.pdf", False, 2000),
+              rc.AIPlan.Item("Fotky", True, 0), rc.AIPlan.Item("zmluva.docx", False, 500)]
+
+
+def plan_steps(steps, other=None):
+    return rc.AIPlan.steps({"steps": steps}, plan_items, other)
+
+
+def plan_step(action, items, name="", why="x"):
+    return {"action": action, "items": items, "name": name, "why": why}
+
+
+zipped = plan_steps([plan_step("zip", [0, 1, 99, -1, 1], why="spolu"), plan_step("delete", [0]), plan_step("png", [1, 2, 0]),
+                     plan_step("folder", [0], "../../etc"), plan_step("folder", [0, 2], "Fotky"),
+                     plan_step("folder", [0], "Dovolenka 2026")])
+check(zipped[0] == rc.AIPlan.Step("zip", (0, 1), "", "spolu"), f"AI plán: zip len platné indexy bez opakovania {zipped[:1]}")
+check(not any(st.action == "delete" for st in zipped), "AI plán: neznáma akcia (mazanie) vypadne")
+check(any(st.action == "png" and st.items == (0,) for st in zipped), "AI plán: konverzia len na obrázky")
+check(not any(st.action == "folder" and (".." in st.name or st.name == "Fotky") for st in zipped)
+      and any(st.action == "folder" and st.name == "Dovolenka 2026" for st in zipped), "AI plán: priečinok s lomkami alebo s menom presúvanej položky vypadne")
+more = plan_steps([plan_step("rename", [1], "Faktúra marec"), plan_step("rename", [0, 1], "spolu"), plan_step("copy_other", [0]),
+                   plan_step("rename", [3], "zmluva.DOCX"), plan_step("rename", [0], "ZMLUVA.DOCX")])
+check([st.name for st in more if st.action == "rename"] == ["Faktúra marec.pdf", "ZMLUVA.DOCX.jpg"], f"AI plán: premenovanie zachová príponu, len jedna položka {more}")
+check(not any(st.name == "zmluva.DOCX" for st in more), "AI plán: premenovanie na meno, ktoré už má označená položka, vypadne")
+check(not any(st.action == "copy_other" for st in more) and plan_steps([plan_step("copy_other", [0])], "/x")[0].action == "copy_other",
+      "AI plán: kopírovanie do druhého panela len keď je k dispozícii")
+check(len(plan_steps([plan_step("zip", [0])] * 9)) == 6, "AI plán: najviac 6 krokov")
+check(rc.AIPlan.safe_name(".skryty") is None and rc.AIPlan.safe_name("-x") is None and rc.AIPlan.safe_name("a/b") == "a b"
+      and rc.AIPlan.safe_name("\u202ecod.exe") == "cod.exe" and rc.AIPlan.safe_name("x" * 81) is None and rc.AIPlan.safe_name("NUL") is None,
+      "AI plán: bezpečné mená")
+check(rc.AIPlan.steps({"steps": "zlé"}, plan_items, None) == [] and plan_steps([plan_step("pdf", [1]), plan_step("pdf", [0, 1, 3]),
+      plan_step("checksum", [0, 2]), plan_step("ocr", [3])]) == [rc.AIPlan.Step("pdf", (0, 1, 3), "", "x"), rc.AIPlan.Step("checksum", (0,), "", "x")],
+      "AI plán: PDF len z vhodných súborov, súčty len zo súborov, OCR len z obrázkov a PDF")
+check("IMG_1.jpg" in rc.AIPlan.prompt(plan_items, "", None) and "NOT available now" in rc.AIPlan.prompt(plan_items, "", None)
+      and "(folder)" in rc.AIPlan.prompt(plan_items, "", "/x") and "NOT" not in rc.AIPlan.prompt(plan_items, "", "/x"), "AI plán: prompt")
+
+plan_dir = base / "plan"
+plan_dir.mkdir()
+for name in ("a.txt", "b.txt", "c.txt", "d.txt"):
+    (plan_dir / name).write_text(name)
+(plan_dir / "Hotove").mkdir()
+plan_paths = [str(plan_dir / n) for n in ("a.txt", "b.txt", "c.txt", "d.txt")]
+perform = lambda step: rc.AIPlan.perform(step, plan_paths, str(plan_dir))  # noqa: E731
+perform(rc.AIPlan.Step("folder", (0, 1), "Nový"))
+check((plan_dir / "Nový" / "a.txt").read_text() == "a.txt" and (plan_dir / "Nový" / "b.txt").exists() and not (plan_dir / "a.txt").exists(),
+      "AI plán: presun do nového priečinka")
+(plan_dir / "d.txt").write_text("d")
+(plan_dir / "Nový" / "c.txt").write_text("iný")
+try:
+    perform(rc.AIPlan.Step("folder", (2,), "Nový"))
+    clash = False
+except rc.AIPlan.Failure:
+    clash = True
+check(clash and (plan_dir / "c.txt").read_text() == "c.txt" and (plan_dir / "Nový" / "c.txt").read_text() == "iný", "AI plán: v cieli sa nič neprepíše")
+(plan_dir / "subor").write_text("súbor")
+try:
+    perform(rc.AIPlan.Step("folder", (2,), "subor"))
+    refused = False
+except rc.AIPlan.Failure:
+    refused = True
+check(refused and (plan_dir / "c.txt").exists(), "AI plán: súbor s menom priečinka sa odmietne")
+try:
+    os.symlink(plan_dir / "Hotove", plan_dir / "Odkaz", target_is_directory=True)
+except (OSError, NotImplementedError):
+    print("      (AI plán: odkaz sa nedá vytvoriť, preskočené)")
+else:
+    try:
+        perform(rc.AIPlan.Step("folder", (2,), "Odkaz"))
+        refused = False
+    except rc.AIPlan.Failure:
+        refused = True
+    check(refused and not any((plan_dir / "Hotove").iterdir()), "AI plán: odkaz namiesto priečinka sa odmietne")
+perform(rc.AIPlan.Step("rename", (2,), "nové.txt"))
+check((plan_dir / "nové.txt").read_text() == "c.txt" and not (plan_dir / "c.txt").exists(), "AI plán: premenovanie")
+(plan_dir / "c.txt").write_text("nové c")
+plan_paths[2] = str(plan_dir / "c.txt")
+try:
+    perform(rc.AIPlan.Step("rename", (2,), "nové.txt"))
+    refused = False
+except rc.AIPlan.Failure:
+    refused = True
+check(refused and (plan_dir / "nové.txt").read_text() == "c.txt" and (plan_dir / "c.txt").read_text() == "nové c", "AI plán: premenovanie neprepíše")
+(plan_dir / "SHA256SUMS.txt").write_text("stará")
+perform(rc.AIPlan.Step("checksum", (2, 3)))
+sums = (plan_dir / "SHA256SUMS 2.txt").read_text()
+check((plan_dir / "SHA256SUMS.txt").read_text() == "stará" and rc.Checksum.file(plan_paths[2], "sha256") + "  c.txt\n" in sums
+      and rc.Checksum.file(plan_paths[3], "sha256") + "  d.txt\n" in sums, f"AI plán: súbor so súčtami s voľným menom {sums!r}")
+
+# Okno: návrh od (falošnej) AI, odznačenie, vykonanie, vyčistenie návrhu
+(plan_dir / "e.txt").write_text("e")
+(plan_dir / "f.txt").write_text("f")
+plan_window = rc.AIPlanDialog(window, [str(plan_dir / "e.txt"), str(plan_dir / "f.txt")], None)
+changed_count = []
+plan_window.changed.connect(lambda: changed_count.append(1))
+check(rc.AIAPI.endpoint_host("custom") in plan_window.status.text() and "nie ich obsah" in plan_window.status.text(), "AI plán: okno uvádza server a že obsah neodchádza")
+plan_window.suggest_tapped()
+wait(lambda: not plan_window.running, 15)
+check(len(plan_window.steps) == 1 and plan_window.table.rowCount() == 1 and plan_window.run_button.isEnabled(), f"AI plán: návrh v tabuľke {plan_window.status.text()}")
+sent = api_requests[-1]["messages"][-1]["content"][-1]["text"]
+check("0: e.txt" in sent and str(plan_dir) not in sent, "AI plán: odošlú sa len mená, nie cesta")
+plan_window.table.item(0, 0).setCheckState(rc.Qt.CheckState.Unchecked)
+check(not plan_window.run_button.isEnabled(), "AI plán: odznačené kroky sa nevykonajú")
+plan_window.table.item(0, 0).setCheckState(rc.Qt.CheckState.Checked)
+plan_window.run_tapped()
+wait(lambda: not plan_window.executing, 15)
+check((plan_dir / "Hotové" / "e.txt").exists() and (plan_dir / "f.txt").exists() and plan_window.table.rowCount() == 0 and changed_count
+      and not plan_window.run_button.isEnabled(), f"AI plán: vykonané a návrh vyčistený {plan_window.status.text()}")
+plan_window.done(0)
 
 settings_dialog = rc.SettingsDialog(window, "aiapi")
 check(settings_dialog.ai_tabs.currentWidget() is settings_dialog.ai_api_tab and settings_dialog.ai_api_tab.base.isVisibleTo(settings_dialog.ai_api_tab),

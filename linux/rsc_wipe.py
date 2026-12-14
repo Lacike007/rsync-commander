@@ -60,14 +60,18 @@ class WipeCancelled(Exception):
     (zariadenie je čiastočne prepísané a bez tabuľky oddielov), "unsure" = zrušenie sa nepodarilo potvrdiť
     (prepisovanie môže ešte bežať)."""
 
-    def __init__(self, stage: str = "after") -> None:
+    def __init__(self, stage: str = "after", text: str | None = None) -> None:
         super().__init__(stage)
         self.stage = stage
+        # Vlastný presný text (macOS: jadro po zrušení zariadenie naformátuje a povie, ako dopadlo).
+        self.text = text
 
 
 def cancelled_text(problem: BaseException | None = None) -> str:
     """Text o zrušení podľa toho, či sa už niečo zapísalo."""
     stage = getattr(problem, "stage", "after")
+    if getattr(problem, "text", None):
+        return problem.text
     if stage == "before":
         return T("Vymazanie sa zrušilo skôr, než sa čokoľvek zapísalo. Nič sa nezmazalo.")
     if stage == "unsure":
@@ -606,9 +610,101 @@ def list_devices(refused: list | None = None) -> list[dict]:
         text = done.stdout.decode("utf-8", "replace")
         return parse_windows(text, _windows_own_letters(), refused) if done.returncode == 0 and text.strip() else []
     if ON_MAC:
-        return []
+        return _mac_devices(refused)
     text = _lsblk()
     return parse_lsblk(text, _own_mount_points(), _sd_types(), refused, _sysfs_paths(), _system_context()) if text else []
+
+
+# macOS: výber aj vymazanie robí jadro appky (DeviceWipe.swift); front end nastaví ENGINE (inak RSYNCCOMMANDER_ENGINE).
+ENGINE: str | None = None
+
+
+def _mac_engine() -> str:
+    engine = ENGINE or os.environ.get("RSYNCCOMMANDER_ENGINE", "")
+    if not engine or not os.path.isfile(engine):
+        raise WipeError(T("Jadro Rsync Commandera sa nenašlo."))
+    return engine
+
+
+def parse_mac(json_text: str, refused: list | None = None) -> list[dict]:
+    """Výstup `RsyncCommander --wipe-list` → zariadenia v tom istom tvare ako na Linuxe/Windowse."""
+    try:
+        data = json.loads(json_text)
+    except ValueError:
+        return []
+    if not isinstance(data, dict):
+        return []
+    result = []
+    for raw in data.get("devices") or []:
+        if not isinstance(raw, dict):
+            continue
+        ident = _text(raw.get("id"))
+        size = _int(raw.get("size"))
+        token = _text(raw.get("identity"))
+        if not re.fullmatch(r"disk[0-9]+", ident) or size <= 0 or not re.fullmatch(r"[0-9a-f]{64}", token):
+            continue
+        parts = [{"name": _text(p.get("id")), "label": _text(p.get("name")), "mountpoint": _text(p.get("mountPoint")),
+                  "size": _int(p.get("size"))} for p in raw.get("partitions") or [] if isinstance(p, dict)]
+        warnings = []
+        if size > BIG_SIZE:
+            warnings.append(T("Toto zariadenie má %s – vyzerá skôr ako disk než kľúč alebo karta. Skontrolujte, že je to naozaj to, čo chcete vymazať.") % human_size(size))
+        result.append({"platform": "mac", "id": ident, "path": "/dev/" + ident, "vendor": "", "model": _text(raw.get("media")),
+                       "serial": _text(raw.get("serial")), "size": size, "bus": _text(raw.get("bus")), "partitions": parts,
+                       "warnings": warnings, "engine_identity": token})
+    if refused is not None:
+        for raw in data.get("refused") or []:
+            if isinstance(raw, dict):
+                refused.append((_text(raw.get("name")), _text(raw.get("reason"))))
+    return result
+
+
+def _mac_devices(refused: list | None = None) -> list[dict]:
+    try:
+        done = subprocess.run([_mac_engine(), "--wipe-list"], capture_output=True, timeout=120)
+    except (OSError, subprocess.SubprocessError, WipeError):
+        return []
+    return parse_mac(done.stdout.decode("utf-8", "replace"), refused) if done.returncode == 0 else []
+
+
+def _wipe_mac(device: dict, fs: str, label: str, progress, cancelled: threading.Event) -> None:
+    token = _text(device.get("engine_identity"))
+    if not re.fullmatch(r"disk[0-9]+", _text(device.get("id"))) or not re.fullmatch(r"[0-9a-f]{64}", token):
+        raise WipeError(T("Nepodporovaný názov zariadenia: %s") % _text(device.get("id")))
+    process = subprocess.Popen([_mac_engine(), "--wipe-device", device["id"], fs, label, token],
+                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    final: dict = {}
+    sent = False
+
+    def watch() -> None:
+        nonlocal sent
+        while process.poll() is None:
+            if cancelled.wait(0.3) and not sent and process.stdin:
+                sent = True
+                try:
+                    process.stdin.write(b"cancel\n")
+                    process.stdin.flush()
+                except OSError:
+                    pass
+    threading.Thread(target=watch, daemon=True).start()
+    progress(None, T("Prepisujem celé zariadenie nulami…"))
+    for line in process.stdout:
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict) and isinstance(item.get("progress"), (int, float)):
+            progress(max(0.0, min(1.0, float(item["progress"]))), T("Prepisujem celé zariadenie nulami…"))
+        elif isinstance(item, dict) and item.get("done"):
+            final = item
+    process.wait()
+    if final.get("ok") is True:
+        return
+    text = _text(final.get("text") or final.get("error")) or T("Vymazanie zlyhalo (kód %d).") % process.returncode
+    if final.get("cancelled"):
+        raise WipeCancelled("after", text)
+    if final.get("needsAdmin"):
+        text += " " + T("Na tomto Macu to treba spustiť z okna aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…), kde sa dá zadať heslo správcu.")
+    raise WipeError(text)
 
 
 def find_device(devices: list[dict], wanted: str) -> dict | None:
@@ -1147,7 +1243,12 @@ def wipe(device: dict, fs: str, label: str, progress_cb: Callable[[float | None,
     if fs not in FS_CHOICES:
         raise WipeError(T("Neznámy súborový systém „%s“ (exfat alebo fat32).") % fs)
     label = validate_label(fs, label)
-    if ON_MAC or sys.platform not in ("linux", "win32"):
+    if ON_MAC:
+        # Na macOS maže jadro appky (diskutil): samo znova overí zariadenie podľa odtlačku z výpisu.
+        _wipe_mac(device, fs, label, progress, cancelled)
+        progress(1.0, T("Hotovo"))
+        return done_text(fs, label)
+    if sys.platform not in ("linux", "win32"):
         raise WipeError(T("Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…)."))
     fresh = recheck(device)
     if not same_device(device, fresh):

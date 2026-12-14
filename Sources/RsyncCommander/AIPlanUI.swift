@@ -49,7 +49,7 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
         place.textColor = .secondaryLabelColor
         place.lineBreakMode = .byTruncatingMiddle
         place.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        hint.placeholderString = L("Čo chcete dosiahnuť (nepovinné) – napr. poslať e-mailom, archivovať, uprac")
+        hint.placeholderString = L("Čo chcete dosiahnuť (nepovinné) – napr. poslať e-mailom, archivovať, upratať")
         hint.cell?.wraps = false
         hint.cell?.isScrollable = true
         suggest.title = L("Navrhnúť")

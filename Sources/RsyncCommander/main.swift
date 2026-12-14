@@ -175,6 +175,15 @@ if let flag = modeFlag("--dialog-snapshots"), flag + 1 < CommandLine.arguments.c
     let ssd = ShredFlow.previewAlert(paths: [cardPath], info: Shred.DiskInfo(kind: .ssd, fs: "apfs", encrypted: true, cow: true), trashCount: 0)
     ssd.layout()
     window(ssd.window, "shred-ssd")
+    // Čo s označenými? (AI): vymyslený návrh bez volania AI.
+    let planPaths = names.prefix(4).map { work.appendingPathComponent($0).path }
+    let planner = AIPlanController(paths: Array(planPaths), otherPane: other.path)
+    planner.preview([
+        AIPlan.Step(action: .pdf, items: [0, 1], name: "", why: "Faktúru a fotku pošlete jedným súborom."),
+        AIPlan.Step(action: .folder, items: [1, 2], name: "Dovolenka 2026", why: "Fotky z dovolenky budú pokope."),
+        AIPlan.Step(action: .checksum, items: [2], name: "", why: "Overíte, že sa poznámky nepoškodili."),
+        AIPlan.Step(action: .copyOther, items: [0], name: "", why: "Faktúra patrí aj do zálohy.")])
+    window(planner.panel, "ai-plan")
     // Vymazanie celého kľúča: dva vymyslené kľúče.
     let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
     let wipe = DeviceWipeFlow.previewAlert([
@@ -1941,7 +1950,7 @@ if modeFlag("--wipe-selftest") != nil {
 if modeFlag("--wipe-list") != nil {
     let found = DeviceWipe.devices()
     let list: [[String: Any]] = found.ok.map { d in
-        ["id": d.id, "title": d.title, "media": d.media, "bus": d.bus, "size": d.size, "large": d.large,
+        ["id": d.id, "title": d.title, "media": d.media, "bus": d.bus, "size": d.size, "large": d.large, "serial": d.serial,
          "identity": RemotePair.sha256Hex(Data(d.identity.utf8)),
          "partitions": d.partitions.map { ["id": $0.id, "name": $0.name, "mountPoint": $0.mountPoint, "size": $0.size] }]
     }

@@ -1350,6 +1350,40 @@ EN = {
     "Presunuté: %d.": "Moved: %d.",
     "Kým je okno otvorené, dá sa to vrátiť späť.": "While this window is open, it can be undone.",
     "Nepresunuté: %d": "Not moved: %d",
+    "a ďalšie (%s)": "and more (%s)",
+    "Zbaliť do ZIP: %s": "Pack into ZIP: %s",
+    "Vytvoriť PDF z: %s": "Create PDF from: %s",
+    "Konvertovať na JPEG: %s": "Convert to JPEG: %s",
+    "Konvertovať na PNG: %s": "Convert to PNG: %s",
+    "Rozpoznať text: %s": "Recognize text: %s",
+    "Zapísať kontrolné súčty SHA-256: %s": "Write SHA-256 checksums: %s",
+    "Presunúť do nového priečinka „%s“: %s": "Move into new folder “%s”: %s",
+    "Premenovať %s na „%s“": "Rename %s to “%s”",
+    "Skopírovať do druhého panela: %s": "Copy to the other pane: %s",
+    "Čo s označenými? (AI)": "What to Do with the Selected? (AI)",
+    "Čo s označenými? (AI)…": "What to Do with the Selected? (AI)…",
+    "Označené: %s v %s": "Selected: %s in %s",
+    "Čo chcete dosiahnuť (nepovinné) – napr. poslať e-mailom, archivovať, upratať": "What do you want to achieve (optional) – e.g. send by e-mail, archive, tidy up",
+    "Krok": "Step",
+    "Prečo": "Why",
+    "Navrhnúť odošle do %s len mená, druhy a veľkosti označených položiek (%s), nie ich obsah. Kroky nič nemažú ani neprepisujú a vykonajú sa až po kliknutí.": "Suggest sends to %s only the names, kinds and sizes of the selected items (%s), not their contents. Steps delete and overwrite nothing and run only after you click.",
+    "Vykonať označené": "Run Selected",
+    "AI nenavrhla žiadne kroky.": "The AI suggested no steps.",
+    "Skontrolujte návrh – odznačené kroky sa nevykonajú.": "Review the proposal – unchecked steps will not be run.",
+    "Vykonávam…": "Running…",
+    "Hotovo: %s krokov.": "Done: %s steps.",
+    "Kopírovanie beží v okne Prenosy.": "Copying runs in the Transfers window.",
+    "Nepodarilo sa:": "Failed:",
+    "Súbor sa nedá prečítať: %s": "Cannot read file: %s",
+    "Neplatné meno priečinka.": "Invalid folder name.",
+    "„%s“ už existuje a nie je to priečinok.": "“%s” already exists and is not a folder.",
+    "V priečinku „%s“ už je „%s“.": "“%s” already contains “%s”.",
+    "Neplatné meno.": "Invalid name.",
+    "„%s“ už existuje.": "“%s” already exists.",
+    "Návrh funguje pre položky na tomto počítači": "The proposal works for items on this computer",
+    "Otvorte v paneli priečinok na disku a označte súbory.": "Open a folder on disk in the pane and select files.",
+    "Označte súbory alebo priečinky, s ktorými chcete niečo urobiť.": "Select the files or folders you want to do something with.",
+    "Návrh krokov robí AI cez API. Nastavte ju v Nastavenia → AI s kľúčom.": "The AI proposes the steps through its API. Set it up in Settings → AI with a Key.",
     "Vrátené späť.": "Undone.",
     "Vrátené späť, okrem %d súborov (na pôvodnom mieste je už iný súbor).": "Undone, except %d files (another file is already in their original place).",
     "Spustí sa, keď skončia prenosy pred ním.": "Starts when the transfers before it finish.",
@@ -1469,6 +1503,7 @@ EN = {
     "Nepodporovaná veľkosť disku.": "Unsupported disk size.",
     "Čakám na povolenie správcu (Windows)…": "Waiting for administrator permission (Windows)…",
     "Povolenie správcu sa neudelilo. Nič sa nezmazalo.": "Administrator permission was not granted. Nothing was erased.",
+    "Na tomto Macu to treba spustiť z okna aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…), kde sa dá zadať heslo správcu.": "On this Mac run it from the app window (Tools → Erase a Whole USB Stick or Card…), where the administrator password can be entered.",
     "Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…).": "On macOS a whole stick is erased in the app window (Tools → Erase a Whole USB Stick or Card…).",
     "Zariadenie sa medzitým zmenilo alebo zmizlo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed or disappeared in the meantime (another stick, serial number or size). Nothing was erased.",
     "(bez mena)": "(no name)",
@@ -12627,6 +12662,424 @@ class TidyDialog(QDialog):
         super().done(result)
 
 
+class AIPlan:
+    """„Čo s označenými? (AI)“ – jadro: AI dostane len mená, druhy a veľkosti označených položiek (nie obsah) a navrhne
+    kroky z PEVNÉHO zoznamu akcií appky. Nič z návrhu nič nemaže ani neprepisuje; každý krok sa prísne overí a vykoná sa
+    až po odsúhlasení v okne. To isté ako AIPlan.swift na macOS."""
+    LIMIT = 100
+    ACTIONS = ("zip", "pdf", "jpeg", "png", "ocr", "checksum", "folder", "rename", "copy_other")
+    # Mená, ktoré Windows berie ako zariadenia (aj s príponou); nový priečinok ani nové meno ich nemá dostať.
+    RESERVED = frozenset(["con", "prn", "aux", "nul"] + [f"com{n}" for n in range(1, 10)] + [f"lpt{n}" for n in range(1, 10)])
+
+    @dataclass(frozen=True)
+    class Item:
+        name: str
+        is_folder: bool
+        size: int
+
+    @dataclass(frozen=True)
+    class Step:
+        action: str
+        items: tuple  # indexy do zoznamu označených položiek
+        name: str = ""  # meno nového priečinka (folder) alebo nové meno (rename); inak prázdne
+        why: str = ""
+
+    SCHEMA = {"type": "object", "additionalProperties": False, "required": ["summary", "steps"],
+              "properties": {"summary": {"type": "string"},
+                             "steps": {"type": "array", "items": {
+                                 "type": "object", "additionalProperties": False, "required": ["action", "items", "name", "why"],
+                                 "properties": {"action": {"type": "string", "enum": list(ACTIONS)},
+                                                "items": {"type": "array", "items": {"type": "integer"}},
+                                                "name": {"type": "string"}, "why": {"type": "string"}}}}}}
+
+    @staticmethod
+    def prompt(items: list, hint: str, other_pane: str | None) -> str:
+        listing = "\n".join(f"{i}: {item.name}" + (" (folder)" if item.is_folder else f" ({human_size(item.size)})")
+                            for i, item in enumerate(items))
+        language = LANGUAGE_TITLES.get(LANG_CODE, "English")
+        return ("A user selected these items in a file manager (index: name). You see only names, types and sizes, not contents.\n"
+                f"{listing}\n\n"
+                "Propose a short plan (at most 6 steps) of what to do with them, using ONLY these actions:\n"
+                "- zip: pack the given items into one ZIP archive next to them\n"
+                "- pdf: make one PDF from the given images/PDFs/office documents\n"
+                "- jpeg / png: convert the given images to JPEG / PNG (new files, originals stay)\n"
+                "- ocr: recognize text in the given images/PDFs into .txt files\n"
+                "- checksum: write a SHA-256 checksum list for the given files\n"
+                '- folder: move the given items into a NEW subfolder "name" in the same folder\n'
+                '- rename: rename exactly one item to "name" (keep its extension)\n'
+                "- copy_other: copy the given items to the folder open in the other pane"
+                + (" (NOT available now)" if other_pane is None else "") + "\n"
+                'Nothing may be deleted. Use only indexes from the list. "why" = one short sentence in ' + language + ' for the user; '
+                '"name" only for folder/rename, otherwise "". "summary" = one sentence in ' + language + ". If nothing sensible fits, "
+                "return no steps and explain in the summary.\n"
+                + (f"The user's wish: {hint}\n" if hint else "")
+                + 'Reply only with JSON like {"summary": "...", "steps": [{"action": "zip", "items": [0, 2], "name": "", "why": "..."}]}.')
+
+    @staticmethod
+    def safe_name(raw: str) -> str | None:
+        """Meno pre nový priečinok alebo premenovanie: jedna časť cesty, bez skrytých mien a zvláštnych znakov."""
+        text = re.sub(r'[/\\:*?"<>|\0\n\r\t]', " ", AIAPI.visible_only(raw)).strip()
+        if (not text or len(text) > 80 or text.startswith((".", "-")) or text.endswith(".")
+                or text.split(".")[0].rstrip().casefold() in AIPlan.RESERVED):
+            return None
+        return text
+
+    @staticmethod
+    def _index(value) -> int | None:
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, float) and value.is_integer():
+            return int(value)
+        if isinstance(value, str) and value.isascii() and value.isdigit():
+            return int(value)
+        return value if isinstance(value, int) else None
+
+    @staticmethod
+    def steps(obj: dict, items: list, other_pane: str | None) -> list:
+        """Prísne overenie odpovede AI: len známe akcie, len indexy z označených položiek, akcie len na vhodné druhy
+        súborov, mená bez lomiek a skrytých znakov, premenovanie zachová príponu. Čo nesedí, vypadne."""
+        result: list = []
+        raw_steps = obj.get("steps") if isinstance(obj, dict) else None
+        for raw in (raw_steps if isinstance(raw_steps, list) else [])[:6]:
+            if not isinstance(raw, dict) or not isinstance(raw.get("action"), str) or raw["action"] not in AIPlan.ACTIONS:
+                continue
+            action = raw["action"]
+            indexes: list[int] = []
+            for value in raw.get("items") if isinstance(raw.get("items"), list) else []:
+                index = AIPlan._index(value)
+                if index is not None and 0 <= index < len(items) and index not in indexes:
+                    indexes.append(index)
+            files = [i for i in indexes if not items[i].is_folder]
+            why = AIAPI.visible_only(raw["why"] if isinstance(raw.get("why"), str) else "")[:200]
+            raw_name = raw["name"] if isinstance(raw.get("name"), str) else ""
+            name = ""
+            if action == "zip":
+                if not indexes:
+                    continue
+            elif action == "pdf":
+                indexes = [i for i in files if is_image(items[i].name) or is_pdf(items[i].name) or is_office(items[i].name)]
+                if not indexes or (len(indexes) == 1 and is_pdf(items[indexes[0]].name)):
+                    continue
+            elif action in ("jpeg", "png"):
+                indexes = [i for i in files if is_image(items[i].name) and not is_pdf(items[i].name)]
+                if not indexes:
+                    continue
+            elif action == "ocr":
+                indexes = [i for i in files if is_image(items[i].name) or is_pdf(items[i].name)]
+                if not indexes:
+                    continue
+            elif action == "checksum":
+                indexes = files
+                if not indexes:
+                    continue
+            elif action == "folder":
+                safe = AIPlan.safe_name(raw_name)
+                # Nie do priečinka, ktorý je sám medzi presúvanými položkami.
+                if not indexes or safe is None or any(items[i].name.casefold() == safe.casefold() for i in indexes):
+                    continue
+                name = safe
+            elif action == "rename":
+                safe = AIPlan.safe_name(raw_name)
+                if len(indexes) != 1 or safe is None:
+                    continue
+                old = items[indexes[0]].name
+                extension = os.path.splitext(old)[1][1:]
+                if not items[indexes[0]].is_folder and extension and os.path.splitext(safe)[1][1:].lower() != extension.lower():
+                    safe += "." + extension
+                if safe == old or any(item.name.casefold() == safe.casefold() for item in items) or len(safe) > 255:
+                    continue
+                name = safe
+            elif action == "copy_other":
+                if other_pane is None or not indexes:
+                    continue
+            result.append(AIPlan.Step(action, tuple(indexes), name, why))
+        return result
+
+    @staticmethod
+    def describe(step: "AIPlan.Step", items: list) -> str:
+        names = ", ".join(f"„{items[i].name}“" for i in step.items[:3])
+        if len(step.items) > 3:
+            names += " " + T("a ďalšie (%s)") % (len(step.items) - 3)
+        if step.action == "folder":
+            return T("Presunúť do nového priečinka „%s“: %s") % (step.name, names)
+        if step.action == "rename":
+            return T("Premenovať %s na „%s“") % (names, step.name)
+        return {"zip": T("Zbaliť do ZIP: %s"), "pdf": T("Vytvoriť PDF z: %s"), "jpeg": T("Konvertovať na JPEG: %s"),
+                "png": T("Konvertovať na PNG: %s"), "ocr": T("Rozpoznať text: %s"),
+                "checksum": T("Zapísať kontrolné súčty SHA-256: %s"),
+                "copy_other": T("Skopírovať do druhého panela: %s")}[step.action] % names
+
+    class Failure(Exception):
+        pass
+
+    @staticmethod
+    def perform(step: "AIPlan.Step", paths: list[str], folder: str) -> None:
+        """Jeden krok: nové súbory vedľa pôvodných, presun len do nového (alebo existujúceho skutočného) priečinka,
+        nič sa neprepíše."""
+        chosen = [paths[i] for i in step.items]
+        if step.action == "zip":
+            make_archive(chosen, "zip")
+        elif step.action == "pdf":
+            make_pdf(chosen)
+        elif step.action in ("jpeg", "png"):
+            convert_images(chosen, step.action, 0, 0)
+        elif step.action == "ocr":
+            recognize_text(chosen)
+        elif step.action == "checksum":
+            lines = []
+            for path in chosen:
+                digest = Checksum.file(path, "sha256")
+                if digest is None:
+                    raise AIPlan.Failure(T("Súbor sa nedá prečítať: %s") % os.path.basename(path))
+                lines.append((digest, os.path.basename(path)))
+            text = Checksum.format(lines)
+            while True:
+                target = free_path(folder, "SHA256SUMS", "txt")
+                try:
+                    with open(target, "x", encoding="utf-8", newline="\n") as handle:  # "x": nikdy neprepíše
+                        handle.write(text)
+                    break
+                except FileExistsError:
+                    continue
+        elif step.action == "folder":
+            name = AIPlan.safe_name(step.name)
+            if name is None:
+                raise AIPlan.Failure(T("Neplatné meno priečinka."))
+            directory = os.path.join(folder, name)
+            if os.path.lexists(directory):
+                # Existujúci priečinok len ak je skutočný (nie odkaz, ktorý by viedol inam).
+                if os.path.islink(directory) or not stat.S_ISDIR(os.lstat(directory).st_mode):
+                    raise AIPlan.Failure(T("„%s“ už existuje a nie je to priečinok.") % name)
+            else:
+                os.mkdir(directory)
+            for path in chosen:
+                target = os.path.join(directory, os.path.basename(path))
+                if os.path.lexists(target) or os.path.normcase(os.path.realpath(path)) == os.path.normcase(os.path.realpath(directory)):
+                    raise AIPlan.Failure(T("V priečinku „%s“ už je „%s“.") % (name, os.path.basename(path)))
+                os.rename(path, target)
+        elif step.action == "rename":
+            name = AIPlan.safe_name(step.name)
+            if not chosen or name is None:
+                raise AIPlan.Failure(T("Neplatné meno."))
+            target = os.path.join(folder, name)
+            if os.path.lexists(target):
+                raise AIPlan.Failure(T("„%s“ už existuje.") % name)
+            os.rename(chosen[0], target)
+
+
+class AIPlanDialog(QDialog):
+    """Nástroje → „Čo s označenými? (AI)“: AI navrhne kroky (AIPlan), používateľ ich skontroluje a odznačí; vykonajú sa až
+    po kliknutí, jeden po druhom, mimo hlavného vlákna. Nič sa nemaže ani neprepisuje. To isté ako AIPlanController na macOS."""
+    suggested = Signal(int, bool, object)
+    finished_run = Signal(list, list, list)
+    changed = Signal()
+    copy_requested = Signal(list)
+
+    def __init__(self, parent: QWidget, paths: list[str], other_pane: str | None) -> None:
+        super().__init__(parent)
+        self.paths = paths[:AIPlan.LIMIT]
+        self.folder = os.path.dirname(self.paths[0]) if self.paths else ""
+        self.other_pane = other_pane
+        self.items = []
+        for path in self.paths:
+            try:
+                info = os.stat(path)
+                is_folder, size = stat.S_ISDIR(info.st_mode), info.st_size
+            except OSError:
+                is_folder, size = False, 0
+            self.items.append(AIPlan.Item(os.path.basename(path), is_folder, 0 if is_folder else size))
+        self.steps: list = []
+        self.run = 0
+        self.running = False
+        self.executing = False
+        self.setWindowTitle(T("Čo s označenými? (AI)"))
+        self.resize(720, 480)
+        title = QLabel(T("Čo s označenými? (AI)"))
+        font = title.font()
+        font.setBold(True)
+        title.setFont(font)
+        place = QLabel(T("Označené: %s v %s") % (len(self.items), self.folder))
+        place.setTextFormat(Qt.TextFormat.PlainText)
+        place.setStyleSheet(FILL_DIM)
+        self.hint = QLineEdit()
+        self.hint.setPlaceholderText(T("Čo chcete dosiahnuť (nepovinné) – napr. poslať e-mailom, archivovať, upratať"))
+        self.hint.setClearButtonEnabled(True)
+        self.suggest = QPushButton(T("Navrhnúť"))
+        self.suggest.setAutoDefault(False)
+        self.suggest.setEnabled(bool(self.items))
+        self.suggest.clicked.connect(self.suggest_tapped)
+        self.hint.returnPressed.connect(self.suggest_tapped)
+        hint_row = QHBoxLayout()
+        hint_row.addWidget(self.hint, 1)
+        hint_row.addWidget(self.suggest)
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(["", T("Krok"), T("Prečo")])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setAlternatingRowColors(True)
+        self.table.setShowGrid(False)
+        self.table.verticalHeader().hide()
+        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
+        header = self.table.horizontalHeader()
+        header.setHighlightSections(False)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        header.resizeSection(2, 240)
+        self.table.itemChanged.connect(lambda _item: self.refresh_buttons())
+        self.status = QLabel(T("Navrhnúť odošle do %s len mená, druhy a veľkosti označených položiek (%s), nie ich obsah. "
+                               "Kroky nič nemažú ani neprepisujú a vykonajú sa až po kliknutí.")
+                             % (AIAPI.endpoint_host(AIAPI.provider()), len(self.items)))
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.status.setWordWrap(True)
+        self.status.setStyleSheet(FILL_DIM)
+        close = QPushButton(T("Zavrieť"))
+        close.setAutoDefault(False)
+        close.clicked.connect(self.reject)
+        self.run_button = QPushButton(T("Vykonať označené"))
+        self.run_button.setAutoDefault(False)
+        self.run_button.setEnabled(False)
+        self.run_button.clicked.connect(self.run_tapped)
+        bottom = QHBoxLayout()
+        bottom.addStretch(1)
+        bottom.addWidget(close)
+        bottom.addWidget(self.run_button)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.addWidget(title)
+        layout.addWidget(place)
+        layout.addLayout(hint_row)
+        layout.addWidget(self.table, 1)
+        layout.addWidget(self.status)
+        layout.addLayout(bottom)
+        self.suggested.connect(self._suggested)
+        self.finished_run.connect(self._finished_run)
+        self.hint.setFocus()
+
+    def _say(self, text: str, style: str = FILL_DIM) -> None:
+        self.status.setStyleSheet(style)
+        self.status.setText(text)
+
+    def show_steps(self, steps: list) -> None:
+        self.steps = steps
+        self.table.blockSignals(True)
+        self.table.setRowCount(len(steps))
+        for number, step in enumerate(steps):
+            check = QTableWidgetItem()
+            check.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+            check.setCheckState(Qt.CheckState.Checked)
+            text = AIPlan.describe(step, self.items)
+            what = QTableWidgetItem(text)
+            why = QTableWidgetItem(step.why)
+            for item, tip in ((what, text), (why, step.why)):
+                item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+                item.setToolTip(plain(tip))
+            for column, item in enumerate((check, what, why)):
+                self.table.setItem(number, column, item)
+        self.table.blockSignals(False)
+        self.refresh_buttons()
+
+    def chosen(self) -> list:
+        return [step for number, step in enumerate(self.steps)
+                if self.table.item(number, 0) and self.table.item(number, 0).checkState() == Qt.CheckState.Checked]
+
+    def refresh_buttons(self) -> None:
+        self.run_button.setEnabled(not self.executing and not self.running and bool(self.chosen()))
+
+    # Návrh od AI
+
+    def suggest_tapped(self) -> None:
+        if self.running or self.executing or not self.items:
+            return
+        wish = self.hint.text().strip()[:300]
+        prompt = AIPlan.prompt(self.items, wish, self.other_pane)
+        self.running = True
+        self.run += 1
+        run = self.run
+        self.suggest.setEnabled(False)
+        self.run_button.setEnabled(False)
+        self._say(T("Čakám na odpoveď…"))
+
+        def work() -> None:
+            try:
+                result = (True, AIAPI.fill("You suggest safe, useful actions for selected files in a file manager.", prompt, AIPlan.SCHEMA))
+            except Exception as error:  # noqa: BLE001 – chyba sa ukáže v stavovom riadku
+                result = (False, str(error))
+            try:
+                self.suggested.emit(run, *result)
+            except RuntimeError:
+                pass  # okno je už zavreté
+        threading.Thread(target=work, daemon=True).start()
+
+    def _suggested(self, run: int, ok: bool, result) -> None:
+        if run != self.run:
+            return
+        self.running = False
+        self.suggest.setEnabled(not self.executing)
+        if not ok:
+            self._say(str(result), FILL_RED)
+            self.refresh_buttons()
+            return
+        self.show_steps(AIPlan.steps(result, self.items, self.other_pane))
+        summary = AIAPI.visible_only(result.get("summary") if isinstance(result.get("summary"), str) else "")[:300]
+        self._say((summary + " " if summary else "")
+                  + (T("AI nenavrhla žiadne kroky.") if not self.steps else T("Skontrolujte návrh – odznačené kroky sa nevykonajú.")))
+
+    # Vykonanie
+
+    def run_tapped(self) -> None:
+        chosen = self.chosen()
+        if self.executing or not chosen:
+            return
+        self.executing = True
+        self.run_button.setEnabled(False)
+        self.suggest.setEnabled(False)
+        self._say(T("Vykonávam…"))
+        copies = [self.paths[i] for step in chosen if step.action == "copy_other" for i in step.items]
+        local = [step for step in chosen if step.action != "copy_other"]
+        paths, items, folder = self.paths, self.items, self.folder
+
+        def work() -> None:
+            done: list[str] = []
+            failed: list[str] = []
+            for step in local:
+                try:
+                    AIPlan.perform(step, paths, folder)
+                    done.append(AIPlan.describe(step, items))
+                except Exception as error:  # noqa: BLE001 – chyba kroku sa ukáže v okne, ostatné kroky bežia ďalej
+                    reason = error.strerror if isinstance(error, OSError) and error.strerror else str(error)
+                    failed.append(AIPlan.describe(step, items) + " – " + reason)
+            try:
+                self.finished_run.emit(done, failed, copies)
+            except RuntimeError:
+                pass  # okno je už zavreté
+        threading.Thread(target=work, daemon=True).start()
+
+    def _finished_run(self, done: list, failed: list, copies: list) -> None:
+        self.executing = False
+        self.suggest.setEnabled(bool(self.items))
+        self.changed.emit()
+        # Položky mohol predchádzajúci krok presunúť: kopíruje sa len to, čo na pôvodnom mieste ešte je.
+        present = [p for p in copies if os.path.lexists(p)]
+        for path in copies:
+            if path not in present:
+                failed.append(T("Skopírovať do druhého panela: %s") % f"„{os.path.basename(path)}“" + " – "
+                              + T("Súbor sa nedá prečítať: %s") % os.path.basename(path))
+        if present:
+            self.copy_requested.emit(present)
+        text = T("Hotovo: %s krokov.") % (len(done) + (1 if present else 0))
+        if present:
+            text += " " + T("Kopírovanie beží v okne Prenosy.")
+        if failed:
+            text += "\n" + T("Nepodarilo sa:") + "\n" + "\n".join(failed[:4])
+        self._say(text, FILL_DIM if not failed else FILL_RED)
+        # Po vykonaní sa návrh nedá spustiť znova (položky sa mohli presunúť) – nový návrh treba vypýtať.
+        self.show_steps([])
+
+    def done(self, result: int) -> None:
+        self.run += 1
+        super().done(result)
+
+
 class AIAPISettingsTab(QWidget):
     """Karta „AI s kľúčom“ v Nastaveniach: služba, kľúč, model, vyskúšanie."""
     finished = Signal(str, bool, object)
@@ -16391,6 +16844,7 @@ class MainWindow(QMainWindow):
         add(tools, "Spýtať sa AI…", self.ask_ai, "Ctrl+Alt+J")
         add(tools, "Otvoriť AI agenta v tomto priečinku", self.open_ai_agent, "Ctrl+Alt+Shift+J")
         add(tools, "Roztriediť priečinok (AI)…", self.tidy_folder)
+        add(tools, "Čo s označenými? (AI)…", self.ai_plan)
         add(tools, "Nastavenia AI…", lambda: self.open_settings("ai"))
         self.tools_menu = tools
 
@@ -16881,6 +17335,29 @@ class MainWindow(QMainWindow):
         dialog = TidyDialog(self, pane.path, pane.show_hidden)
         dialog.changed.connect(lambda: [each.reload() for each in (self.left, self.right) if each.plain])
         self.tidy_dialog = dialog
+        dialog.exec()
+
+    def ai_plan(self) -> None:
+        """Nástroje → Čo s označenými? (AI): AI navrhne kroky z pevného zoznamu akcií, vykonajú sa po odsúhlasení."""
+        pane = self.active
+        if pane.remote or pane.archive or pane.is_virtual or not pane.path:
+            self.warn(T("Návrh funguje pre položky na tomto počítači"), T("Otvorte v paneli priečinok na disku a označte súbory."))
+            return
+        selection = [e.path for e in pane.selected_entries()]
+        if not selection:
+            self.warn(T("Nie je nič označené"), T("Označte súbory alebo priečinky, s ktorými chcete niečo urobiť."))
+            return
+        if not AIAPI.ready():
+            self.warn(T("Najprv zapnite AI s kľúčom"), T("Návrh krokov robí AI cez API. Nastavte ju v Nastavenia → AI s kľúčom."))
+            self.open_settings("aiapi")
+            return
+        other_pane = self.passive
+        other = None if other_pane.remote or other_pane.archive or other_pane.is_virtual or not other_pane.path else other_pane.path
+        dialog = AIPlanDialog(self, selection, other)
+        dialog.changed.connect(lambda: [each.reload() for each in (self.left, self.right) if each.plain])
+        if other is not None:
+            dialog.copy_requested.connect(lambda paths: self.transfer("copy", paths, other))
+        self.ai_plan_dialog = dialog
         dialog.exec()
 
     def open_ai_agent(self) -> None:

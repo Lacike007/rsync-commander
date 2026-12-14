@@ -783,6 +783,15 @@ or LM Studio, the AI can answer right in the app. It is off by default.
    uncheck what should stay, then **Move Selected**. Nothing is overwritten (a file whose name is already
    in the target stays put) and while the window is open, **Undo** moves everything back and removes the
    folders it created if they are empty.
+9. **Tools → What to Do with the Selected? (AI)…**: select up to 100 items in the pane (a folder on
+   this computer) and the AI gets only their **names, whether each is a folder or a file, and sizes** –
+   never contents (the window names the server it goes to). It proposes at most 6 steps from a fixed
+   list: pack into ZIP, make a PDF, convert to JPEG/PNG, recognize text, write SHA-256 checksums
+   (`SHA256SUMS.txt`), move into a **new** subfolder, rename one item (the extension stays) or copy to
+   the other pane (the normal transfer with verification). **Nothing is deleted or overwritten.** The
+   app strictly validates every step itself (unknown actions, foreign item numbers and unsafe names are
+   dropped); you see them in the table, can uncheck some, and only **Run Selected** runs them one by one.
+   Afterwards the proposal is cleared – ask for a new one with **Suggest**.
 
 You pay the service for what you use. Your own server (e.g. Ollama on this computer) keeps the files
 at home. The own-server address must be `https://`; `http://` is allowed only for this computer and

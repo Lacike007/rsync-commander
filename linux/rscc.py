@@ -302,6 +302,7 @@ EN = {
     "Nepodporovaná veľkosť disku.": "Unsupported disk size.",
     "Čakám na povolenie správcu (Windows)…": "Waiting for administrator permission (Windows)…",
     "Povolenie správcu sa neudelilo. Nič sa nezmazalo.": "Administrator permission was not granted. Nothing was erased.",
+    "Na tomto Macu to treba spustiť z okna aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…), kde sa dá zadať heslo správcu.": "On this Mac run it from the app window (Tools → Erase a Whole USB Stick or Card…), where the administrator password can be entered.",
     "Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…).": "On macOS a whole stick is erased in the app window (Tools → Erase a Whole USB Stick or Card…).",
     "Zariadenie sa medzitým zmenilo alebo zmizlo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed or disappeared in the meantime (another stick, serial number or size). Nothing was erased.",
     "Hotovo": "Done",
@@ -1806,6 +1807,8 @@ def wiper():
     """Spoločné jadro „Vymazať celý USB kľúč alebo kartu“ (to isté v okne appky a v rscc ui), s prekladom rozhrania."""
     import rsc_wipe
     rsc_wipe.T = T
+    if ON_MAC:
+        rsc_wipe.ENGINE = find_engine()
     return rsc_wipe
 
 
@@ -1851,10 +1854,7 @@ def cmd_wipe_device(args: list[str]) -> int:
     if expect_size and not expect_size.isdigit():
         raise UsageError(T("--expect-size: treba počet bajtov (celé číslo)."))
     out = Out()
-    if not positional and sys.platform == "darwin":
-        fail(T("Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…)."))
-        return EXIT_FAILED
-    devices = wipe.list_devices() if positional or sys.platform != "darwin" else []
+    devices = wipe.list_devices()
     if not positional:
         if not devices:
             print(T("Nenašiel sa žiadny USB kľúč ani pamäťová karta, ktoré by sa dali vymazať."))
@@ -1880,9 +1880,6 @@ def cmd_wipe_device(args: list[str]) -> int:
         # Bez otázky sa musí zadať, ČO sa maže: sériové číslo, alebo veľkosť aj model (z výpisu rscc wipe-device).
         fail(T("wipe-device --yes: treba povedať, ktoré zariadenie sa maže – pridajte --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL (hodnoty vypíše rscc wipe-device)."))
         return EXIT_USAGE
-    if sys.platform == "darwin":
-        fail(T("Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…)."))
-        return EXIT_FAILED
     device = wipe.find_device(devices, positional[0])
     if device is None:
         fail(T("%s: také zariadenie sa nenašlo (zoznam: rscc wipe-device)") % safe(positional[0]))

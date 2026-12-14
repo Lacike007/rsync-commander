@@ -440,6 +440,7 @@ EN = {
     "Nepodporovaná veľkosť disku.": "Unsupported disk size.",
     "Čakám na povolenie správcu (Windows)…": "Waiting for administrator permission (Windows)…",
     "Povolenie správcu sa neudelilo. Nič sa nezmazalo.": "Administrator permission was not granted. Nothing was erased.",
+    "Na tomto Macu to treba spustiť z okna aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…), kde sa dá zadať heslo správcu.": "On this Mac run it from the app window (Tools → Erase a Whole USB Stick or Card…), where the administrator password can be entered.",
     "Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…).": "On macOS a whole stick is erased in the app window (Tools → Erase a Whole USB Stick or Card…).",
     "Zariadenie sa medzitým zmenilo alebo zmizlo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed or disappeared in the meantime (another stick, serial number or size). Nothing was erased.",
     "(bez mena)": "(no name)",
@@ -1233,6 +1234,8 @@ def wiper():
     """Spoločné jadro „Vymazať celý USB kľúč alebo kartu“ (to isté v okne appky a v rscc wipe-device), s prekladom."""
     import rsc_wipe
     rsc_wipe.T = T
+    if sys.platform == "darwin":
+        rsc_wipe.ENGINE = core.find_engine()
     return rsc_wipe
 
 
@@ -3907,11 +3910,6 @@ class Commander(App):
         self.push_screen(TFTPScreen(folder, file))
 
     def action_wipe_device(self) -> None:
-        if sys.platform == "darwin":
-            self.notify(T("Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…)."),
-                        severity="warning", markup=False)
-            return
-
         def chosen(choice) -> None:
             if choice:
                 self.push_screen(WipeProgressScreen(choice["device"], choice["fs"], choice["label"]), finished)

@@ -685,6 +685,16 @@ finally:
     rsc_wipe.recheck, rsc_wipe.ON_WINDOWS, rsc_wipe.ON_MAC, rsc_wipe.sys.platform = saved
 
 check(any("PhotoRec" in t for t in rsc_wipe.warning_text()) and len(rsc_wipe.warning_text()) == 3, "poctivé upozornenie je v jadre")
+# macOS: výstup jadra --wipe-list.
+mac = rsc_wipe.parse_mac(json.dumps({"devices": [
+    {"id": "disk4", "media": "SanDisk", "bus": "USB", "size": 32000000000, "serial": "AB12", "identity": "a" * 64,
+     "partitions": [{"id": "disk4s1", "name": "FOTKY", "mountPoint": "/Volumes/FOTKY", "size": 31000000000}]},
+    {"id": "disk5;rm", "media": "x", "bus": "USB", "size": 1, "identity": "a" * 64},
+    {"id": "disk6", "media": "x", "bus": "USB", "size": 1000, "identity": "nehex"}],
+    "refused": [{"name": "Interný", "reason": "interný disk"}]}), refused := [])
+check(len(mac) == 1 and mac[0]["path"] == "/dev/disk4" and mac[0]["serial"] == "AB12" and mac[0]["partitions"][0]["label"] == "FOTKY"
+      and refused == [("Interný", "interný disk")], "macOS: výpis jadra, zlé id a odtlačok vypadnú")
+check(rsc_wipe.parse_mac("nie json") == [] and rsc_wipe.parse_mac("[]") == [], "macOS: zlý výstup jadra = nič")
 # Get-PhysicalDisk nemá parameter -DeviceId: chyba väzby by ukončila celý skript (vo Windowse overené – zoznam bol prázdny).
 check("-DeviceId" not in rsc_wipe.WINDOWS_LIST_SCRIPT and "-DeviceId" not in rsc_wipe.WINDOWS_WIPE_BODY, "Windows: Get-PhysicalDisk bez neexistujúceho parametra")
 
