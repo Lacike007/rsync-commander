@@ -335,6 +335,12 @@ EN = {
     "Pokračovať": "Continue",
     "Zavrieť": "Close",
     "Zrušiť": "Cancel",
+    "Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "The device is still being overwritten – no partition was created. Do not unplug it; wait, then format it again.",
+    "Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Could not tell whether the device is still being overwritten – no partition was created. Do not unplug it; wait, then format it again.",
+    "Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.": "The device could not be prepared for erasing (the elevated script failed). Nothing was erased.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "After overwriting, it could not be verified that the device is zeroed – do not treat it as erased or usable. Format it again.",
+    "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "The device was overwritten, but the partition could not be created or formatted – format it again.",
+    "Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "The elevated helper command could not be started. Nothing was erased.",
 }
 
 LANG_CODE = "en"
@@ -1938,7 +1944,7 @@ def cmd_wipe_device(args: list[str]) -> int:
                 sys.stderr.write("\n" + T("Vo Windowse sa už spustené vymazanie zrušiť nedá – počkajte na koniec.") + "\n")
     if show:
         sys.stderr.write("\r" + " " * 70 + "\r")
-    if state["error"] == "cancelled" or (cancel.is_set() and state["error"]):
+    if state["error"] == "cancelled":   # len skutočné zrušenie; iná chyba sa po Ctrl-C nesmie schovať za „zrušené“
         fail(safe(state.get("cancel_text") or wipe.cancelled_text(None)))
         return EXIT_INTERRUPTED
     if state["error"]:

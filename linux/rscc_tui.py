@@ -470,6 +470,12 @@ EN = {
     "Vo Windowse sa už spustené vymazanie zrušiť nedá.": "On Windows an erase that has started cannot be cancelled.",
     "Počkajte, kým skončí prebiehajúci prenos.": "Wait until the running transfer finishes.",
     "Pokračovať": "Continue",
+    "Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "The device is still being overwritten – no partition was created. Do not unplug it; wait, then format it again.",
+    "Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Could not tell whether the device is still being overwritten – no partition was created. Do not unplug it; wait, then format it again.",
+    "Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.": "The device could not be prepared for erasing (the elevated script failed). Nothing was erased.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "After overwriting, it could not be verified that the device is zeroed – do not treat it as erased or usable. Format it again.",
+    "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "The device was overwritten, but the partition could not be created or formatted – format it again.",
+    "Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "The elevated helper command could not be started. Nothing was erased.",
 }
 
 HELP_SK = """Rsync Commander v termináli – dva panely

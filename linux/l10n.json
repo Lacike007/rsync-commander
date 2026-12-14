@@ -1632,7 +1632,13 @@
 "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "L’appareil a été débranché ou modifié pendant l’effacement – la nouvelle partition n’a pas été créée.",
 "Zariadenie %@ nezodpovedá zadanému %@ (%@) – nič sa nezmazalo.": "L’appareil %@ ne correspond pas à %@ (%@) indiqué – rien n’a été effacé.",
 "wipe-device --yes: treba povedať, ktoré zariadenie sa maže – pridajte --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL (hodnoty vypíše rscc wipe-device).": "wipe-device --yes : indiquez quel appareil est effacé – ajoutez --serial NUMÉRO_DE_SÉRIE, ou --expect-size OCTETS et --expect-model MODÈLE (rscc wipe-device affiche les valeurs).",
-"Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "L’appareil ne convient plus à l’effacement (disque système, disque contenant cette application, disque rotatif, ou ni USB ni SD). Rien n’a été effacé."
+"Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "L’appareil ne convient plus à l’effacement (disque système, disque contenant cette application, disque rotatif, ou ni USB ni SD). Rien n’a été effacé.",
+"Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "L’écrasement de l’appareil est encore en cours – aucune partition n’a été créée. Ne le débranchez pas ; attendez, puis formatez-le à nouveau.",
+"Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Impossible de savoir si l’écrasement de l’appareil est encore en cours – aucune partition n’a été créée. Ne le débranchez pas ; attendez, puis formatez-le à nouveau.",
+"Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.": "L’appareil n’a pas pu être préparé pour l’effacement (le script élevé a échoué). Rien n’a été effacé.",
+"Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "Après l’écrasement, il n’a pas été possible de vérifier que l’appareil est à zéro – ne le considérez ni comme effacé ni comme utilisable. Formatez-le à nouveau.",
+"Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "L’appareil a été écrasé, mais la partition n’a pas pu être créée ou formatée – formatez-le à nouveau.",
+"Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "La commande élevée n’a pas pu être lancée. Rien n’a été effacé."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -3267,7 +3273,13 @@
 "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "El dispositivo se desconectó o cambió durante el borrado; no se creó la nueva partición.",
 "Zariadenie %@ nezodpovedá zadanému %@ (%@) – nič sa nezmazalo.": "El dispositivo %@ no coincide con %@ (%@) indicado; no se borró nada.",
 "wipe-device --yes: treba povedať, ktoré zariadenie sa maže – pridajte --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL (hodnoty vypíše rscc wipe-device).": "wipe-device --yes: indique qué dispositivo se borra; añada --serial NÚMERO_DE_SERIE, o --expect-size BYTES y --expect-model MODELO (rscc wipe-device muestra los valores).",
-"Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "El dispositivo ya no es apto para borrarse (disco del sistema, disco con esta aplicación, disco giratorio, o no es USB/SD). No se borró nada."
+"Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "El dispositivo ya no es apto para borrarse (disco del sistema, disco con esta aplicación, disco giratorio, o no es USB/SD). No se borró nada.",
+"Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "El dispositivo aún se está sobrescribiendo: no se creó ninguna partición. No lo desconecte; espere y vuelva a formatearlo.",
+"Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "No se pudo saber si el dispositivo aún se está sobrescribiendo: no se creó ninguna partición. No lo desconecte; espere y vuelva a formatearlo.",
+"Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.": "No se pudo preparar el dispositivo para el borrado (falló el script con privilegios). No se borró nada.",
+"Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "Tras la sobrescritura no se pudo verificar que el dispositivo esté a cero: no lo considere borrado ni utilizable. Vuelva a formatearlo.",
+"Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "El dispositivo se sobrescribió, pero no se pudo crear o formatear la partición: vuelva a formatearlo.",
+"Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "No se pudo iniciar el comando con privilegios. No se borró nada."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -4902,7 +4914,13 @@
 "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "Zařízení se během mazání odpojilo nebo změnilo – nový oddíl se nevytvořil.",
 "Zariadenie %@ nezodpovedá zadanému %@ (%@) – nič sa nezmazalo.": "Zařízení %@ neodpovídá zadanému %@ (%@) – nic se nesmazalo.",
 "wipe-device --yes: treba povedať, ktoré zariadenie sa maže – pridajte --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL (hodnoty vypíše rscc wipe-device).": "wipe-device --yes: je třeba říct, které zařízení se maže – přidejte --serial SÉRIOVÉ_ČÍSLO, nebo --expect-size BAJTY a --expect-model MODEL (hodnoty vypíše rscc wipe-device).",
-"Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "Zařízení už není vhodné k vymazání (systémový disk, disk s touto aplikací, točivý disk, nebo není USB/SD). Nic se nesmazalo."
+"Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "Zařízení už není vhodné k vymazání (systémový disk, disk s touto aplikací, točivý disk, nebo není USB/SD). Nic se nesmazalo.",
+"Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Zařízení se stále přepisuje – žádný oddíl se nevytvořil. Nevytahujte ho; počkejte a naformátujte ho znovu.",
+"Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Nepodařilo se zjistit, zda se zařízení ještě přepisuje – žádný oddíl se nevytvořil. Nevytahujte ho; počkejte a naformátujte ho znovu.",
+"Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.": "Zařízení se nepodařilo připravit na vymazání (skript se zvýšenými oprávněními selhal). Nic se nesmazalo.",
+"Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "Po přepsání se nepodařilo ověřit, že je zařízení vynulované – nepovažujte ho za vymazané ani za použitelné. Naformátujte ho znovu.",
+"Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "Zařízení se přepsalo, ale oddíl se nepodařilo vytvořit nebo naformátovat – naformátujte ho znovu.",
+"Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "Příkaz se zvýšenými oprávněními se nepodařilo spustit. Nic se nesmazalo."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -6537,6 +6555,12 @@
 "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "Urządzenie zostało odłączone lub zmienione podczas wymazywania – nowa partycja nie została utworzona.",
 "Zariadenie %@ nezodpovedá zadanému %@ (%@) – nič sa nezmazalo.": "Urządzenie %@ nie odpowiada podanemu %@ (%@) – nic nie zostało wymazane.",
 "wipe-device --yes: treba povedať, ktoré zariadenie sa maže – pridajte --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL (hodnoty vypíše rscc wipe-device).": "wipe-device --yes: trzeba podać, które urządzenie jest wymazywane – dodaj --serial NUMER_SERYJNY albo --expect-size BAJTY i --expect-model MODEL (wartości wypisuje rscc wipe-device).",
-"Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "Urządzenie nie nadaje się już do wymazania (dysk systemowy, dysk z tą aplikacją, dysk talerzowy albo nie USB/SD). Nic nie zostało wymazane."
+"Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "Urządzenie nie nadaje się już do wymazania (dysk systemowy, dysk z tą aplikacją, dysk talerzowy albo nie USB/SD). Nic nie zostało wymazane.",
+"Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Urządzenie jest nadal nadpisywane – nie utworzono partycji. Nie odłączaj go; poczekaj i sformatuj je ponownie.",
+"Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Nie udało się ustalić, czy urządzenie jest nadal nadpisywane – nie utworzono partycji. Nie odłączaj go; poczekaj i sformatuj je ponownie.",
+"Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.": "Nie udało się przygotować urządzenia do wymazania (skrypt z podwyższonymi uprawnieniami zawiódł). Nic nie zostało wymazane.",
+"Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "Po nadpisaniu nie udało się potwierdzić, że urządzenie jest wyzerowane – nie uznawaj go za wymazane ani za nadające się do użytku. Sformatuj je ponownie.",
+"Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "Urządzenie zostało nadpisane, ale nie udało się utworzyć ani sformatować partycji – sformatuj je ponownie.",
+"Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "Nie udało się uruchomić polecenia z podwyższonymi uprawnieniami. Nic nie zostało wymazane."
 }
 }

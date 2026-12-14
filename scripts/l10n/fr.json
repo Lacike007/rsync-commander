@@ -1827,5 +1827,15 @@
  "Tento Mac": "Ce Mac",
  "Nepodarilo sa zistiť, na ktorom disku je systém – z bezpečnosti sa neponúka žiadne zariadenie.": "Impossible de déterminer sur quel disque se trouve le système – par sécurité, aucun appareil n’est proposé.",
  "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.": "Il contient une sauvegarde Time Machine (« %@ »). Si vous voulez vraiment l’effacer, retirez-le d’abord dans Réglages Système → Time Machine.",
- "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Attention : l’appareil dépasse 128 Go – vérifiez qu’il ne s’agit pas d’un disque externe de sauvegardes."
+ "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Attention : l’appareil dépasse 128 Go – vérifiez qu’il ne s’agit pas d’un disque externe de sauvegardes.",
+ "Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "L’écrasement de l’appareil est encore en cours – aucune partition n’a été créée. Ne le débranchez pas ; attendez, puis formatez-le à nouveau.",
+ "Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Impossible de savoir si l’écrasement de l’appareil est encore en cours – aucune partition n’a été créée. Ne le débranchez pas ; attendez, puis formatez-le à nouveau.",
+ "Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.": "L’appareil n’a pas pu être préparé pour l’effacement (le script élevé a échoué). Rien n’a été effacé.",
+ "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "Après l’écrasement, il n’a pas été possible de vérifier que l’appareil est à zéro – ne le considérez ni comme effacé ni comme utilisable. Formatez-le à nouveau.",
+ "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "L’appareil a été écrasé, mais la partition n’a pas pu être créée ou formatée – formatez-le à nouveau.",
+ "Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "La commande élevée n’a pas pu être lancée. Rien n’a été effacé.",
+ "Je to pevný disk (točiaci sa) – to nie je kľúč ani karta.": "C’est un disque dur (rotatif) – ni une clé ni une carte.",
+ "Zariadenie môže byť čiastočne prepísané a je odpojené – naformátujte ho znova (napr. v Diskovej utilite).": "L’appareil est peut-être partiellement écrasé et démonté – formatez-le à nouveau (p. ex. dans Utilitaire de disque).",
+ "Zariadenie nehlási sériové číslo – pred zápisom sa dá overiť len podľa modelu, veľkosti a oddielov. Nevymieňajte kľúč, kým vymazávanie nezačne.": "L’appareil ne signale pas de numéro de série – avant l’écriture, il ne peut être vérifié que par modèle, taille et partitions. Ne changez pas de clé avant le début de l’effacement.",
+ "Sériové číslo: %@": "Numéro de série : %@"
 }

@@ -40,6 +40,7 @@ check "premenovanie, hľadanie, ikony (--tools-selftest)" "$BIN" --tools-selftes
 # Vymazanie celého kľúča (macOS): pravidlá výberu a skutočné vymazanie RAM disku (obraz disku len v testovacom režime).
 if [[ $MAC == 1 ]]; then
     check "vymazanie celého kľúča: výber zariadení (--wipe-selftest)" "$BIN" --wipe-selftest
+    check "AI návrh krokov: overenie odpovede (--aiplan-selftest)" "$BIN" --aiplan-selftest
     ram="$(diskutil image attach --noMount ram://131072 2> /dev/null | awk 'NR==1 {print $1}')"
     if [[ "$ram" == /dev/disk* ]]; then
         diskutil eraseDisk ExFAT RSCWIPE MBR "$ram" > /dev/null 2>&1

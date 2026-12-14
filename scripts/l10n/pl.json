@@ -1827,5 +1827,15 @@
  "Tento Mac": "Ten Mac",
  "Nepodarilo sa zistiť, na ktorom disku je systém – z bezpečnosti sa neponúka žiadne zariadenie.": "Nie udało się ustalić, na którym dysku jest system – ze względów bezpieczeństwa nie jest oferowane żadne urządzenie.",
  "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.": "Znajduje się na nim kopia zapasowa Time Machine („%@”). Jeśli naprawdę chcesz go wymazać, najpierw usuń go w Ustawieniach systemowych → Time Machine.",
- "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Uwaga: urządzenie jest większe niż 128 GB – sprawdź, czy to nie jest dysk zewnętrzny z kopiami zapasowymi."
+ "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Uwaga: urządzenie jest większe niż 128 GB – sprawdź, czy to nie jest dysk zewnętrzny z kopiami zapasowymi.",
+ "Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Urządzenie jest nadal nadpisywane – nie utworzono partycji. Nie odłączaj go; poczekaj i sformatuj je ponownie.",
+ "Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Nie udało się ustalić, czy urządzenie jest nadal nadpisywane – nie utworzono partycji. Nie odłączaj go; poczekaj i sformatuj je ponownie.",
+ "Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.": "Nie udało się przygotować urządzenia do wymazania (skrypt z podwyższonymi uprawnieniami zawiódł). Nic nie zostało wymazane.",
+ "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "Po nadpisaniu nie udało się potwierdzić, że urządzenie jest wyzerowane – nie uznawaj go za wymazane ani za nadające się do użytku. Sformatuj je ponownie.",
+ "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "Urządzenie zostało nadpisane, ale nie udało się utworzyć ani sformatować partycji – sformatuj je ponownie.",
+ "Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "Nie udało się uruchomić polecenia z podwyższonymi uprawnieniami. Nic nie zostało wymazane.",
+ "Je to pevný disk (točiaci sa) – to nie je kľúč ani karta.": "To dysk twardy (obrotowy) – nie pendrive ani karta.",
+ "Zariadenie môže byť čiastočne prepísané a je odpojené – naformátujte ho znova (napr. v Diskovej utilite).": "Urządzenie może być częściowo nadpisane i jest odmontowane – sformatuj je ponownie (np. w Narzędziu dyskowym).",
+ "Zariadenie nehlási sériové číslo – pred zápisom sa dá overiť len podľa modelu, veľkosti a oddielov. Nevymieňajte kľúč, kým vymazávanie nezačne.": "Urządzenie nie podaje numeru seryjnego – przed zapisem można je zweryfikować tylko po modelu, rozmiarze i partycjach. Nie wymieniaj pendrive’a, zanim wymazywanie się nie rozpocznie.",
+ "Sériové číslo: %@": "Numer seryjny: %@"
 }

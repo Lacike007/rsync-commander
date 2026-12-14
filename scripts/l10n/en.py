@@ -1402,4 +1402,8 @@ EN = {
 "Nepodarilo sa zistiť, na ktorom disku je systém – z bezpečnosti sa neponúka žiadne zariadenie.": "Could not determine which disk holds the system – for safety no device is offered.",
 "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.": "It holds a Time Machine backup (“%@”). If you really want to erase it, first remove it in System Settings → Time Machine.",
 "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Warning: the device is larger than 128 GB – check that it is not an external disk with backups.",
+"Je to pevný disk (točiaci sa) – to nie je kľúč ani karta.": "It is a hard disk (spinning) – not a stick or a card.",
+"Zariadenie môže byť čiastočne prepísané a je odpojené – naformátujte ho znova (napr. v Diskovej utilite).": "The device may be partly overwritten and is unmounted – format it again (e.g. in Disk Utility).",
+"Zariadenie nehlási sériové číslo – pred zápisom sa dá overiť len podľa modelu, veľkosti a oddielov. Nevymieňajte kľúč, kým vymazávanie nezačne.": "The device reports no serial number – before writing it can only be verified by model, size and partitions. Do not swap the stick until erasing has started.",
+"Sériové číslo: %@": "Serial number: %@",
 }

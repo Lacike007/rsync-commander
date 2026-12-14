@@ -1926,6 +1926,12 @@ var wipeSignalSources: [DispatchSourceSignal] = []
 //   --wipe-list                                  JSON: zariadenia, ktoré sa dajú vymazať (+ odmietnuté s dôvodom)
 //   --wipe-device <diskN> <exfat|fat32> <meno> <odtlačok>   prepíše a naformátuje; odtlačok z --wipe-list musí sedieť
 #if os(macOS)
+if modeFlag("--aiplan-selftest") != nil {
+    let failures = AIPlan.selfTest()
+    for failure in failures { print("FAIL \(failure)") }
+    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
+    exit(failures.isEmpty ? 0 : 1)
+}
 if modeFlag("--wipe-selftest") != nil {
     let failures = DeviceWipe.selfTest()
     for failure in failures { print("FAIL \(failure)") }

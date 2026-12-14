@@ -161,6 +161,11 @@ final class DeviceWipeFlow: NSObject, NSTextFieldDelegate {
                 lines.append("• " + (part.name.isEmpty ? part.id : "„\(part.name)“") + " (\(size))" + (part.mountPoint.isEmpty ? "" : " – \(part.mountPoint)"))
             }
         }
+        if device.serial.isEmpty {
+            lines.append(L("Zariadenie nehlási sériové číslo – pred zápisom sa dá overiť len podľa modelu, veľkosti a oddielov. Nevymieňajte kľúč, kým vymazávanie nezačne."))
+        } else {
+            lines.append(L("Sériové číslo: \(device.serial)"))
+        }
         if device.large {
             lines.append(L("Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami."))
         }

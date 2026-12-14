@@ -1209,6 +1209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         toolsMenu.addItem(command(L("Spýtať sa AI…"), .askAI, "j", [.command, .option]))
         toolsMenu.addItem(command(L("Otvoriť AI agenta v tomto priečinku"), .aiAgent, "j", [.command, .option, .shift]))
         toolsMenu.addItem(command(L("Roztriediť priečinok (AI)…"), .tidy, ""))
+        toolsMenu.addItem(command(L("Čo s označenými? (AI)…"), .aiPlan, ""))
         let aiSettings = NSMenuItem(title: L("Nastavenia AI…"), action: #selector(showAISettings), keyEquivalent: "")
         aiSettings.target = self
         toolsMenu.addItem(aiSettings)

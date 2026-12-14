@@ -10,7 +10,7 @@ enum WindowCommand: Int {
     case multiRename, search, terminal, toggleHidden
     case pauseJob, cancelJob, scheduleJob
     case connect, preview, checksums, askAI, aiAgent, diffFiles, duplicates, tftp, serialConsole, attributes, spaceUsage
-    case tidy, forgetPair, wipeDevice
+    case tidy, forgetPair, wipeDevice, aiPlan
 }
 
 extension NSTextField {
@@ -71,6 +71,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private var differ: FileDiffController?
     private var duplicateFinder: DuplicatesController?
     private var tidier: TidyController?
+    private var planner: AIPlanController?
     private var spaceWindow: SpaceUsageController?
     private var tftpWindow: TFTPController?
     private var serialWindow: SerialConsoleController?
@@ -820,6 +821,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         case .attributes: changeAttributes()
         case .askAI: askAI()
         case .tidy: tidyFolder()
+        case .aiPlan: aiPlan()
         case .wipeDevice:
             DeviceWipeFlow.start(window: window, showTransfers: { [weak self] in self?.onShowTransfers?() }) { [weak self] text in
                 self?.statusLabel.stringValue = text
@@ -1205,6 +1207,37 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Roztriedenie súborov aktívneho priečinka do podpriečinkov podľa návrhu AI (len názvy, s náhľadom).
+    /// Nástroje → Čo s označenými? (AI): AI navrhne kroky z pevného zoznamu akcií, vykonajú sa po odsúhlasení.
+    private func aiPlan() {
+        let pane = active
+        guard !pane.isRemote, !pane.isArchive, !pane.isVirtual, !pane.path.isEmpty else {
+            warn(L("Návrh funguje pre položky na tomto počítači"), L("Otvorte v paneli priečinok na disku a označte súbory."))
+            return
+        }
+        let selection = pane.selectedPaths
+        guard !selection.isEmpty else {
+            warn(L("Nie je nič označené"), L("Označte súbory alebo priečinky, s ktorými chcete niečo urobiť."))
+            return
+        }
+        guard AIAPI.ready else {
+            warn(L("Najprv zapnite AI s kľúčom"), L("Návrh krokov robí AI cez API. Nastavte ju v Nastavenia → AI s kľúčom."))
+            NotificationCenter.default.post(name: AI.showSettings, object: "api")
+            return
+        }
+        let other = passive.path.isEmpty || passive.isArchive || passive.isVirtual ? nil : passive.path
+        let controller = AIPlanController(paths: selection, otherPane: other)
+        controller.onChange = { [weak self] in
+            self?.left.reloadIfLocal()
+            self?.right.reloadIfLocal()
+        }
+        controller.onCopy = { [weak self] paths in
+            guard let self, let other else { return }
+            self.transfer(sources: paths, to: other, move: false)
+        }
+        planner = controller
+        controller.begin(on: window)
+    }
+
     private func tidyFolder() {
         let pane = active
         guard !pane.isRemote, !pane.isArchive, !pane.isVirtual, !pane.path.isEmpty else {

@@ -725,7 +725,9 @@ def wipe_in_process(args, device=_fake_device, tty=False, answer="", wipe_raises
     rsc_wipe.list_devices = lambda refused=None: [dict(device)]
 
     def fake_wipe(dev, fs, label, progress_cb=None, cancel_event=None):
-        if wipe_raises:
+        if callable(wipe_raises):
+            wipe_raises(cancel_event)
+        if wipe_raises and not callable(wipe_raises):
             raise wipe_raises
         wiped.append((dev["id"], fs, label))
         return "Hotovo"
@@ -775,6 +777,13 @@ code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes", "--serial", "
 check("wipe-device: zrušenie počas zápisu hlási nepoužiteľný kľúč", code == 130 and "nepoužiteľný" in err_text, err_text)
 code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes", "--serial", "SER 42"], wipe_raises=rsc_wipe.WipeCancelled("unsure"))
 check("wipe-device: nepotvrdené zrušenie hlási, že prepisovanie môže ešte bežať", code == 130 and "ešte môže bežať" in err_text, err_text)
+def _error_after_cancel(event):
+    event.set()   # ako po Ctrl-C: zrušenie je nastavené, ale vlákno skončí skutočnou chybou
+    raise rsc_wipe.WipeError("Skutočná chyba zápisu")
+
+
+code, wiped, out_text, err_text = wipe_in_process(["sdz", "--yes", "--serial", "SER 42"], wipe_raises=_error_after_cancel)
+check("wipe-device: po Ctrl-C sa skutočná chyba nezakryje textom o zrušení", code == 1 and "Skutočná chyba zápisu" in err_text and "zrušilo" not in err_text, err_text)
 r = run("rm", "--help")
 check("rm --help", r.returncode == 0 and "--overwrite" in r.stdout, r.stdout)
 

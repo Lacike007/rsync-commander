@@ -2,6 +2,7 @@
 // zariadenie, prepísanie nulami (diskutil secureErase 0) a nový oddiel (diskutil eraseDisk). Okno je v DeviceWipeUI.swift.
 #if os(macOS)
 import Foundation
+import IOKit
 
 enum DeviceWipe {
     struct Partition: Equatable {
@@ -18,21 +19,23 @@ enum DeviceWipe {
         var bus: String           // USB, Secure Digital
         var size: Int64
         var partitions: [Partition]
+        /// Sériové číslo z hardvéru (USB / čítačka kariet); prázdne, keď ho zariadenie nehlási.
+        var serial: String = ""
         /// Zariadenie je veľké – skôr disk než kľúč (upozornenie, nie odmietnutie).
         var large: Bool { size > 128 * 1_000_000_000 }
 
         var title: String {
             let size = ByteCountFormatter.string(fromByteCount: self.size, countStyle: .file)
             let names = partitions.map { $0.name }.filter { !$0.isEmpty }
-            return "\(media.isEmpty ? id : media) · \(size) · \(bus)" + (names.isEmpty ? "" : " — " + names.joined(separator: ", "))
+            return "\(media.isEmpty ? id : media) · \(size) · \(bus) · \(id)" + (names.isEmpty ? "" : " — " + names.joined(separator: ", "))
         }
 
         /// Odtlačok bez oddielov – po prepísaní nulami oddiely zmiznú, zariadenie je to isté.
-        var baseIdentity: String { [id, media, bus, String(size)].joined(separator: "\n") }
+        var baseIdentity: String { [id, media, bus, String(size), serial].joined(separator: "\n") }
 
         /// Odtlačok na overenie tesne pred zápisom: zariadenie mohlo byť medzitým vymenené za iné.
         var identity: String {
-            ([id, media, bus, String(size)] + partitions.map { $0.uuid + "|" + $0.name + "|" + String($0.size) }).joined(separator: "\n")
+            ([id, media, bus, String(size), serial] + partitions.map { $0.uuid + "|" + $0.name + "|" + String($0.size) }).joined(separator: "\n")
         }
     }
 
@@ -64,6 +67,8 @@ enum DeviceWipe {
             let removable = info["Removable"] as? Bool == true || info["RemovableMedia"] as? Bool == true || info["Ejectable"] as? Bool == true
             if !removable { return L("Zariadenie sa nedá vysunúť – nevyzerá ako kľúč ani karta.") }
         }
+        // Točiaci sa disk cez USB je takmer vždy externý disk so zálohami, nie kľúč ani karta.
+        if info["SolidState"] as? Bool == false && !virtual { return L("Je to pevný disk (točiaci sa) – to nie je kľúč ani karta.") }
         if systemDisks.contains(id) { return L("Je na ňom systém, domovský priečinok alebo táto appka.") }
         if info["OSInternalMedia"] as? Bool == true { return L("Je to disk so systémom.") }
         let size = (info["Size"] as? NSNumber)?.int64Value ?? 0
@@ -87,7 +92,7 @@ enum DeviceWipe {
             // diskutil pozná len prípojný bod zväzku, nie ľubovoľnú cestu.
             let volume = (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeURLKey]))?.volume?.path ?? path
             guard let info = plist(["info", "-plist", volume]), let parent = info["ParentWholeDisk"] as? String else {
-                if path == "/" || path == NSHomeDirectory() { return nil }
+                if path == "/" || path == NSHomeDirectory() || path == Bundle.main.bundlePath { return nil }
                 continue
             }
             do {
@@ -103,6 +108,25 @@ enum DeviceWipe {
             }
         }
         return result
+    }
+
+    /// Sériové číslo zariadenia z registra IOKit (USB „USB Serial Number“ / „Serial Number“), hľadá sa smerom k rodičom.
+    static func hardwareSerial(_ bsdName: String) -> String {
+        guard bsdName.range(of: "^disk[0-9]+$", options: .regularExpression) != nil,
+              let matching = IOBSDNameMatching(kIOMainPortDefault, 0, bsdName) else { return "" }
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        guard service != 0 else { return "" }
+        defer { IOObjectRelease(service) }
+        for key in ["USB Serial Number", "kUSBSerialNumberString", "Serial Number", "SerialNumber"] {
+            if let value = IORegistryEntrySearchCFProperty(service, kIOServicePlane, key as CFString, kCFAllocatorDefault,
+                                                           IOOptionBits(kIORegistryIterateRecursively | kIORegistryIterateParents)) {
+                let text = (value as? String ?? (value as? Data).map { String(decoding: $0, as: UTF8.self) } ?? "")
+                    .unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }.map(String.init).joined()
+                    .trimmingCharacters(in: .whitespaces)
+                if !text.isEmpty { return text }
+            }
+        }
+        return ""
     }
 
     /// Ciele Time Machine: mená a prípojné body (`tmutil destinationinfo -X`).
@@ -165,7 +189,7 @@ enum DeviceWipe {
             }
             ok.append(Device(id: id, media: (info["MediaName"] as? String ?? "").trimmingCharacters(in: .whitespaces),
                              bus: info["BusProtocol"] as? String ?? "", size: (info["Size"] as? NSNumber)?.int64Value ?? 0,
-                             partitions: parts))
+                             partitions: parts, serial: hardwareSerial(id)))
         }
         return (ok, refused)
     }
@@ -226,13 +250,15 @@ enum DeviceWipe {
             let lower = text.lowercased()
             let admin = lower.contains("ownership") || lower.contains("permission") || lower.contains("not permitted") || lower.contains("-69877")
             return Result(ok: false, cancelled: false, overwritten: false,
-                          message: admin ? L("macOS na vymazanie tohto zariadenia vyžaduje heslo správcu.") : L("Prepisovanie zlyhalo:") + " " + firstLine(text),
+                          message: admin ? L("macOS na vymazanie tohto zariadenia vyžaduje heslo správcu.")
+                            : L("Prepisovanie zlyhalo:") + " " + firstLine(text) + "\n" + L("Zariadenie môže byť čiastočne prepísané a je odpojené – naformátujte ho znova (napr. v Diskovej utilite)."),
                           needsAdmin: admin)
         }
         // Pred formátovaním znova: je na tom mieste stále to isté zariadenie (kľúč mohol byť vytiahnutý a vložený iný)?
         let after = plist(["info", "-plist", device.id])
         let afterBase = after.map { [device.id, ($0["MediaName"] as? String ?? "").trimmingCharacters(in: .whitespaces),
-                                     $0["BusProtocol"] as? String ?? "", String(($0["Size"] as? NSNumber)?.int64Value ?? 0)].joined(separator: "\n") }
+                                     $0["BusProtocol"] as? String ?? "", String(($0["Size"] as? NSNumber)?.int64Value ?? 0),
+                                     hardwareSerial(device.id)].joined(separator: "\n") }
         guard afterBase == device.baseIdentity else {
             return Result(ok: false, cancelled: wasCancelled, overwritten: overwritten,
                           message: L("Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril."), needsAdmin: false)
@@ -377,6 +403,8 @@ enum DeviceWipe {
         expect(refusal(huge, systemDisks: []) != nil, "nad 2 TB sa odmietne")
         var locked = stick; locked["WritableMedia"] = false
         expect(refusal(locked, systemDisks: []) != nil, "zamknutá karta sa odmietne")
+        var hdd = stick; hdd["SolidState"] = false
+        expect(refusal(hdd, systemDisks: []) != nil, "točiaci sa USB disk sa odmietne")
         var fixed = stick; fixed["Removable"] = false; fixed["Ejectable"] = false; fixed["RemovableMedia"] = false
         expect(refusal(fixed, systemDisks: []) != nil, "nevysúvateľné zariadenie sa odmietne")
         expect(label("Fotky 2026", fs: .exfat) == "Fotky 2026" && label("fotky", fs: .fat32) == "FOTKY", "meno oddielu")

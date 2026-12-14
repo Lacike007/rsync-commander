@@ -43,6 +43,7 @@ LABEL_LIMIT = {"exfat": 15, "fat32": 11}
 LABEL_FORBIDDEN = set('"*/:<>?\\|+,.;=[]\'')
 UDISKS = "org.freedesktop.UDisks2"
 UDISKS_ROOT = "/org/freedesktop/UDisks2"
+LAUNCH_FAILED = 18              # povýšený príkaz sa vôbec nespustil (nič sa nezmazalo)
 WINDOWS_SPEED = 25 * 10**6      # odhad rýchlosti zápisu (B/s) pre ukazovateľ priebehu
 
 
@@ -155,6 +156,11 @@ def _text(value) -> str:
     return re.sub(r"\s+", " ", str(value or "")).strip()
 
 
+def _letter(value) -> str:
+    """Písmeno jednotky z Windowsu; „\\0“ (znak 0, PowerShell ho dáva pre oddiel bez písmena) = žiadne písmeno."""
+    return _text(value).replace("\x00", "").strip()
+
+
 def norm_id(value) -> str:
     """Sériové číslo a podobné identifikátory porovnávané rovnako na oboch stranách (aj vo Windowse): bez riadiacich
     znakov (NUL…), medzery zhustené, okraje orezané. Zrkadlí ho PowerShell vo WINDOWS_WIPE_BODY (Norm)."""
@@ -230,8 +236,8 @@ def parse_cmdline_refs(text: str, resolve: Callable[[str], str] | None = None) -
         kind, _, rest = value.partition("=")
         if value.startswith("/dev/"):
             refs.append(("path", resolve(value) if value.startswith("/dev/disk/") else value))
-        elif kind.upper() in ("UUID", "PARTUUID", "LABEL", "CDLABEL") and rest:
-            refs.append(({"UUID": "uuid", "PARTUUID": "partuuid"}.get(kind.upper(), "label"), rest))
+        elif kind.upper() in ("UUID", "PARTUUID", "PARTLABEL", "LABEL", "CDLABEL") and rest:
+            refs.append(({"UUID": "uuid", "PARTUUID": "partuuid", "PARTLABEL": "partlabel"}.get(kind.upper(), "label"), rest))
     return refs
 
 
@@ -268,11 +274,18 @@ def _busy_reason(node: dict, family: list[dict], context: dict | None, system_mo
     for back in context.get("loops", []):
         if back in paths or any(back.startswith(p + "/") for p in real_points):
             return f"backs a loop device ({back})"
+    names = {_text(n.get("name")) for n in everything} - {""}
+    for array in context.get("md", []):   # člen poľa md, ktoré je pripojené alebo slúži ako swap
+        if names & set(array.get("slaves") or []):
+            mounted = [point for majmin, point in context.get("mountinfo", []) if majmin and majmin == array.get("majmin")]
+            if mounted or "/dev/" + _text(array.get("name")) in context.get("swaps", []):
+                return f"member of the md RAID array {array.get('name')} that is mounted or used as swap"
     for kind, value in context.get("refs", []):
         for n in everything:
             same = {"path": _text(n.get("path")) == value,
                     "uuid": bool(n.get("uuid")) and _text(n.get("uuid")).lower() == value.lower(),
                     "partuuid": bool(n.get("partuuid")) and _text(n.get("partuuid")).lower() == value.lower(),
+                    "partlabel": bool(n.get("partlabel")) and _text(n.get("partlabel")) == value,
                     "label": bool(n.get("label")) and _text(n.get("label")) == value}.get(kind, False)
             if same:
                 return f"referenced by the kernel command line ({kind}={value})"
@@ -354,7 +367,7 @@ def parse_lsblk(json_text: str, system_mounts=(), sd_types: dict | None = None,
                                "label": _text(child.get("label")), "fstype": _text(child.get("fstype")),
                                "uuid": _text(child.get("uuid")), "partuuid": _text(child.get("partuuid")),
                                "mountpoint": mounts[0] if mounts else "", "mountpoints": mounts,
-                               "size": _int(child.get("size")), "type": child.get("type") or ""})
+                               "partlabel": _text(child.get("partlabel")), "size": _int(child.get("size")), "type": child.get("type") or ""})
         result.append({"id": name, "path": path, "vendor": _text(node.get("vendor")), "model": _text(node.get("model")),
                        "serial": serial, "size": size, "bus": bus, "ptuuid": _text(node.get("ptuuid")),
                        "partitions": partitions, "warnings": warnings, "big": big, "platform": "linux"})
@@ -422,18 +435,26 @@ def _system_context() -> dict:
                 loops.append(re.sub(r" \(deleted\)$", "", text))
     except OSError:
         pass
+    md = []
+    try:
+        for entry in Path("/sys/block").glob("md*"):
+            slaves = sorted(x.name for x in (entry / "slaves").iterdir()) if (entry / "slaves").is_dir() else []
+            md.append({"name": entry.name, "slaves": slaves, "majmin": _read(str(entry / "dev")).strip()})
+    except OSError:
+        pass
     return {"mountinfo": parse_mountinfo(_read("/proc/self/mountinfo")), "swaps": parse_swaps(_read("/proc/swaps")),
-            "refs": parse_cmdline_refs(_read("/proc/cmdline")), "loops": loops}
+            "refs": parse_cmdline_refs(_read("/proc/cmdline")), "loops": loops, "md": md}
 
 
-LSBLK_COLUMNS = "NAME,PATH,TYPE,RM,HOTPLUG,TRAN,SIZE,MODEL,VENDOR,SERIAL,MOUNTPOINTS,LABEL,FSTYPE,UUID,PTUUID,PARTUUID,ROTA,MAJ:MIN"
+LSBLK_COLUMNS = "NAME,PATH,TYPE,RM,HOTPLUG,TRAN,SIZE,MODEL,VENDOR,SERIAL,MOUNTPOINTS,LABEL,FSTYPE,UUID,PTUUID,PARTUUID,ROTA,MAJ:MIN,PARTLABEL"
 
 
 def _lsblk() -> str:
     full = LSBLK_COLUMNS
     old = full.replace("MOUNTPOINTS", "MOUNTPOINT")
-    for columns in (full, old, old.replace(",PTUUID", "").replace(",PARTUUID", ""),
-                    old.replace(",PTUUID", "").replace(",PARTUUID", "").replace(",MAJ:MIN", "")):
+    for columns in (full, old, old.replace(",PARTLABEL", ""),
+                    old.replace(",PTUUID", "").replace(",PARTUUID", "").replace(",PARTLABEL", ""),
+                    old.replace(",PTUUID", "").replace(",PARTUUID", "").replace(",PARTLABEL", "").replace(",MAJ:MIN", "")):
         try:
             done = subprocess.run(["lsblk", "-J", "-b", "-o", columns], capture_output=True, text=True, timeout=20)
         except (OSError, subprocess.SubprocessError):
@@ -452,7 +473,8 @@ WINDOWS_LIST_SCRIPT = (
     "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
     "$r=@(Get-Disk | ForEach-Object { $d=$_; $pok=$true; $parts=@(); "
     "try { $parts=@(Get-Partition -DiskNumber $d.Number -ErrorAction Stop | ForEach-Object { "
-    "$p=$_; $v=$p | Get-Volume; [pscustomobject]@{PartitionNumber=$p.PartitionNumber;DriveLetter=[string]$p.DriveLetter;"
+    "$p=$_; $v=$p | Get-Volume; $dl=''; if ($p.DriveLetter -and [int][char]$p.DriveLetter -ne 0) { $dl=[string]$p.DriveLetter }; "
+    "[pscustomobject]@{PartitionNumber=$p.PartitionNumber;DriveLetter=$dl;"
     "Size=$p.Size;Label=$v.FileSystemLabel;FileSystem=$v.FileSystem;Guid=[string]$p.Guid} }) } "
     "catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { $pok=$false } }; "
     "$pd=@(Get-PhysicalDisk | Where-Object { [string]$_.DeviceId -eq [string]$d.Number })[0]; "
@@ -518,7 +540,7 @@ def parse_windows(json_text: str, own_letters=(), refused: list | None = None) -
         if isinstance(raw_parts, dict):
             raw_parts = [raw_parts]
         raw_parts = [p for p in raw_parts or [] if isinstance(p, dict)]
-        if any(_text(p.get("DriveLetter")).upper() in letters for p in raw_parts if _text(p.get("DriveLetter"))):
+        if any(_letter(p.get("DriveLetter")).upper() in letters for p in raw_parts if _letter(p.get("DriveLetter"))):
             refuse("holds this application or the home folder")
             continue
         serial = norm_id(node.get("SerialNumber"))
@@ -532,7 +554,7 @@ def parse_windows(json_text: str, own_letters=(), refused: list | None = None) -
             warnings.append(T("Zariadenie nemá sériové číslo, preto sa pred zápisom dá overiť len podľa veľkosti, modelu a názvu."))
         partitions = []
         for part in raw_parts:
-            letter = _text(part.get("DriveLetter"))
+            letter = _letter(part.get("DriveLetter"))
             partitions.append({"name": f"{number}:{_int(part.get('PartitionNumber'))}", "path": "",
                                "number": _int(part.get("PartitionNumber")), "guid": _text(part.get("Guid")),
                                "label": _text(part.get("Label")), "fstype": _text(part.get("FileSystem")),
@@ -715,6 +737,35 @@ def parse_job_props(text: str) -> dict:
     return {"objects": objects, "progress": value, "operation": operation.group(1) if operation else ""}
 
 
+def gdbus_get_property_argv(object_path_: str, interface: str, prop: str) -> list[str]:
+    return ["gdbus", "call", "--system", "--dest", UDISKS, "--object-path", object_path_, "--method",
+            "org.freedesktop.DBus.Properties.Get", interface, prop]
+
+
+def parse_drive_path(text: str) -> str:
+    """Cesta objektu Drive z výstupu Properties.Get(Block, "Drive"); prázdny text = nič rozumné."""
+    match = re.search(r"objectpath '(" + re.escape(UDISKS_ROOT) + r"/drives/[A-Za-z0-9_]+)'", text or "")
+    return match.group(1) if match else ""
+
+
+def parse_string_property(text: str) -> str:
+    match = re.search(r"<'((?:[^'\\]|\\.)*)'>", text or "")
+    return match.group(1) if match else ""
+
+
+def udisks_drive_serial(name: str) -> str | None:
+    """Sériové číslo jednotky podľa UDisks2 (Block.Drive → Drive.Serial); None = nepodarilo sa zistiť."""
+    try:
+        done = _run(gdbus_get_property_argv(object_path(name), f"{UDISKS}.Block", "Drive"), 15)
+        drive = parse_drive_path(done.stdout) if done.returncode == 0 else ""
+        if not drive:
+            return None
+        done = _run(gdbus_get_property_argv(drive, f"{UDISKS}.Drive", "Serial"), 15)
+    except (OSError, subprocess.SubprocessError, WipeError):
+        return None
+    return norm_id(parse_string_property(done.stdout)) if done.returncode == 0 else None
+
+
 def udisks_available() -> bool:
     if not shutil.which("gdbus"):
         return False
@@ -736,20 +787,42 @@ def _error_text(done: subprocess.CompletedProcess) -> str:
     return text[-1][:300] if text else f"exit {done.returncode}"
 
 
+class JobUnknown(Exception):
+    """Stav úloh UDisks2 sa nepodarilo zistiť (chyba gdbus) – to nie je to isté ako „žiadna úloha“."""
+
+
 def _job_for(block: str) -> tuple[str, dict] | None:
-    """Beží úloha UDisks2 nad týmto blokovým zariadením? (cesta úlohy, vlastnosti)"""
+    """Beží úloha UDisks2 nad týmto blokovým zariadením? (cesta úlohy, vlastnosti); None = nebeží žiadna.
+    Pri chybe gdbus vyhodí JobUnknown (nikdy ju nevydáva za „žiadna úloha“)."""
     try:
         listing = _run(gdbus_jobs_argv(), 15)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    for path in parse_job_nodes(listing.stdout) if listing.returncode == 0 else []:
+    except (OSError, subprocess.SubprocessError) as problem:
+        raise JobUnknown(str(problem)) from problem
+    if listing.returncode != 0:
+        raise JobUnknown(_error_text(listing))
+    for path in parse_job_nodes(listing.stdout):
         try:
             done = _run(gdbus_job_props_argv(path), 15)
-        except (OSError, subprocess.SubprocessError, WipeError):
-            continue
-        props = parse_job_props(done.stdout) if done.returncode == 0 else {}
-        if block in props.get("objects", []):
-            return path, props
+        except (OSError, subprocess.SubprocessError, WipeError) as problem:
+            raise JobUnknown(str(problem)) from problem
+        if done.returncode != 0:
+            if re.search(r"UnknownObject|No such object|does not exist|doesn't exist", done.stderr or ""):
+                continue   # úloha medzitým skončila
+            raise JobUnknown(_error_text(done))
+        if block in parse_job_props(done.stdout).get("objects", []):
+            return path, parse_job_props(done.stdout)
+    return None
+
+
+def _job_for_retry(block: str, tries: int = 5) -> tuple[str, dict] | None:
+    """_job_for s niekoľkými pokusmi; ak stav ostane neznámy, vyhodí JobUnknown."""
+    for attempt in range(tries):
+        try:
+            return _job_for(block)
+        except JobUnknown:
+            if attempt == tries - 1:
+                raise
+            time.sleep(1.0)
     return None
 
 
@@ -769,6 +842,14 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
             raise WipeError(T("Nepodarilo sa odpojiť %s: %s") % (part_name, _error_text(done)))
     if cancelled.is_set():
         raise WipeCancelled("before")   # zatiaľ sa nič nezapísalo
+    # Tesne pred nezvratným zápisom: zariadenie aj sériové číslo jednotky podľa UDisks2 musia byť stále tie isté.
+    if not same_device(device, recheck(device)):
+        raise WipeError(T("Zariadenie sa medzitým zmenilo alebo zmizlo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo."))
+    expected_serial = norm_id(device.get("serial"))
+    if expected_serial and (udisks_drive_serial(name) or "").lower() != expected_serial.lower():
+        raise WipeError(T("Zariadenie sa medzitým zmenilo alebo zmizlo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo."))
+    if cancelled.is_set():
+        raise WipeCancelled("before")
     progress(0.0, T("Prepisujem celé zariadenie nulami…"))
     process = subprocess.Popen(gdbus_format_argv(name), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     cancel_sent = False
@@ -777,7 +858,10 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
     try:
         while process.poll() is None:
             time.sleep(1.0)
-            found = _job_for(block)
+            try:
+                found = _job_for(block)
+            except JobUnknown:
+                found = None   # zobrazenie priebehu nie je podmienka; zrušenie nižšie si stav overí samo
             if found:
                 job_seen = found[0]
                 if found[1]["progress"] is not None:
@@ -798,19 +882,29 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
     if cancel_sent or cancelled.is_set():
         # Zrušenie platí, až keď úloha UDisks2 naozaj zmizla (gdbus sa dá ukončiť, úloha v démone beží ďalej).
         waited = 0.0
-        while _job_for(block) and waited < CANCEL_WAIT:
-            time.sleep(1.0)
-            waited += 1.0
-        raise WipeCancelled("unsure" if _job_for(block) else "after")
+        try:
+            while _job_for(block) and waited < CANCEL_WAIT:
+                time.sleep(1.0)
+                waited += 1.0
+            still_running = bool(_job_for(block))
+        except JobUnknown:
+            raise WipeCancelled("unsure") from None
+        raise WipeCancelled("unsure" if still_running else "after")
     if process.returncode != 0:
         raise WipeError(T("Vymazanie zlyhalo: %s") % ((err or out or "").strip().splitlines() or [f"exit {process.returncode}"])[-1][:300])
     # Ak Format vrátil skôr než úloha skončila, počkáme na ňu.
     waited = 0
-    while waited < 600 and _job_for(block):
-        if cancelled.is_set():
-            raise WipeCancelled("after")
-        time.sleep(1.0)
-        waited += 1
+    try:
+        while waited < 600 and _job_for_retry(block):
+            if cancelled.is_set():
+                raise WipeCancelled("after")
+            time.sleep(1.0)
+            waited += 1
+        still_running = bool(_job_for_retry(block))
+    except JobUnknown:
+        raise WipeError(T("Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.")) from None
+    if still_running:
+        raise WipeError(T("Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova."))
     # Tesne pred formátovaním sa zariadenie znova overí (oddiely už nie sú, preto len základná identita).
     now = recheck(device)
     if not same_device(device, now, partitions=False):
@@ -839,8 +933,41 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
 
 WINDOWS_WIPE_BODY = r"""
 $ErrorActionPreference = 'Stop'
+$stage = 'pre'
 function Decode([string]$h) { if ($h.Length -eq 0) { return '' }; $b = New-Object byte[] ($h.Length / 2); for ($i = 0; $i -lt $b.Length; $i++) { $b[$i] = [Convert]::ToByte($h.Substring(2 * $i, 2), 16) }; return [Text.Encoding]::UTF8.GetString($b) }
 function Norm($x) { $t = [string]$x; $t = $t -replace '[\x00-\x1f\x7f]', ''; $t = $t -replace ' +', ' '; return $t.Trim(' ') }
+function Test-ZeroBlock($stream, [long]$offset, [int]$count) {
+    $stream.Seek($offset, [System.IO.SeekOrigin]::Begin) | Out-Null
+    $buf = New-Object byte[] $count
+    $got = 0
+    while ($got -lt $count) {
+        $n = $stream.Read($buf, $got, $count - $got)
+        if ($n -le 0) { return $false }
+        $got = $got + $n
+    }
+    for ($i = 0; $i -lt $count; $i = $i + 8) { if ([BitConverter]::ToInt64($buf, $i) -ne 0) { return $false } }
+    return $true
+}
+function Test-ZeroSamples([string]$path, [long]$total) {
+    $block = 1048576
+    $offsets = New-Object System.Collections.ArrayList
+    [void]$offsets.Add([long]0)
+    for ($k = 1; $k -le 8; $k++) { [void]$offsets.Add([long]([Math]::Floor($total * $k / 9 / 4096) * 4096)) }
+    [void]$offsets.Add([long]([Math]::Floor(($total - $block) / 4096) * 4096))
+    $stream = [System.IO.File]::Open($path, 'Open', 'Read', 'ReadWrite')
+    $checked = 0
+    try {
+        foreach ($off in $offsets) {
+            if ($off -lt 0) { $off = 0 }
+            $count = [int][Math]::Min([long]$block, [long]([Math]::Floor(($total - $off) / 4096) * 4096))
+            if ($count -le 0) { continue }
+            if (-not (Test-ZeroBlock $stream ([long]$off) $count)) { return $false }
+            $checked = $checked + 1
+        }
+    } finally { $stream.Close() }
+    # Poistka: overené musia byť naozaj prečítané bloky, nie prázdny zoznam.
+    return ($checked -ge 2)
+}
 try {
     $serial = Decode $SerialHex
     $model = Decode $ModelHex
@@ -860,15 +987,25 @@ try {
     $found = @(Get-Partition -DiskNumber $Number -ErrorAction SilentlyContinue | Sort-Object PartitionNumber)
     $now = (@($found | ForEach-Object { '{0}:{1}' -f $_.PartitionNumber, $_.Size })) -join ','
     if ($now -ne $PartsExpected) { exit 10 }
-    foreach ($p in $found) { $l = ([string]$p.DriveLetter).ToUpper(); if ($l -ne '' -and $OwnLetters.Contains($l)) { exit 11 } }
+    foreach ($p in $found) {
+        $l = ''
+        if ($p.DriveLetter -and [int][char]$p.DriveLetter -ne 0) { $l = ([string]$p.DriveLetter).ToUpper() }
+        if ($l -ne '' -and $OwnLetters.Contains($l)) { exit 11 }
+    }
     if (@('USB', 'SD', 'MMC') -notcontains [string]$d.BusType) { exit 11 }
     if (($d.IsBoot -ne $false) -or ($d.IsSystem -ne $false) -or ($d.IsReadOnly -ne $false)) { exit 11 }
     $pd = @(Get-PhysicalDisk | Where-Object { [string]$_.DeviceId -eq [string]$Number })[0]
     if ($pd -and ([string]$pd.MediaType -eq 'HDD')) { exit 11 }
     if ($Fs -eq 'FAT32' -and $d.Size -gt $Fat32Limit) { exit 14 }
-    "select disk $Number`r`nclean all`r`n" | diskpart | Out-Null
-    if ($LASTEXITCODE -ne 0) { exit 12 }
+    $stage = 'post'
+    $dpOutput = "select disk $Number`r`nclean all`r`n" | diskpart
+    $dpCode = $LASTEXITCODE
+    $dpText = ($dpOutput | Out-String).Trim()
+    if ($dpCode -ne 0 -or $dpText.Length -eq 0) { exit 12 }
     Update-HostStorageCache
+    $verified = $false
+    try { $verified = Test-ZeroSamples ('\\.\PhysicalDrive' + $Number) ([long]$Size) } catch { $verified = $false }
+    if (-not $verified) { exit 16 }
     $after = Get-Disk -Number $Number
     if ([string]$after.PartitionStyle -ne 'RAW') { exit 15 }
     if (@(Get-Partition -DiskNumber $Number -ErrorAction SilentlyContinue).Count -ne 0) { exit 15 }
@@ -876,7 +1013,9 @@ try {
     $p = New-Partition -DiskNumber $Number -UseMaximumSize -AssignDriveLetter
     Format-Volume -Partition $p -FileSystem $Fs -NewFileSystemLabel $label -Confirm:$false | Out-Null
     exit 0
-} catch { exit 13 }
+} catch {
+    if ($stage -eq 'pre') { exit 13 } else { exit 17 }
+}
 """
 
 def windows_exit_text(code: int) -> str:
@@ -888,11 +1027,17 @@ def windows_exit_text(code: int) -> str:
     if code == 12:
         return T("Prepísanie celého zariadenia zlyhalo (diskpart).")
     if code == 13:
-        return T("Vytvorenie oddielu alebo formátovanie zlyhalo.")
+        return T("Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.")
     if code == 14:
         return T("FAT32 sa vo Windowse dá vytvoriť len na zariadení do 32 GB. Zvoľte exFAT.")
     if code == 15:
         return T("Po prepísaní sa nepodarilo overiť, že je zariadenie prázdne (bez oddielov) – nepovažujte ho za vymazané. Naformátujte ho znova.")
+    if code == 16:
+        return T("Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.")
+    if code == 17:
+        return T("Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.")
+    if code == LAUNCH_FAILED:
+        return T("Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.")
     return T("Vymazanie zlyhalo (kód %d).") % code
 
 
@@ -952,7 +1097,7 @@ def _run_elevated(argv: list[str], tick: Callable[[], None]) -> int | None:
     info.lpParameters = subprocess.list2cmdline(argv[1:])
     info.nShow = 0
     if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(info)):
-        return None if ctypes.GetLastError() == 1223 else 1   # ERROR_CANCELLED
+        return None if ctypes.GetLastError() == 1223 else LAUNCH_FAILED   # ERROR_CANCELLED; iná chyba = nespustilo sa, nič sa nezmazalo
     deadline = time.monotonic() + 24 * 3600
     while ctypes.windll.kernel32.WaitForSingleObject(info.hProcess, 1000) == 0x102 and time.monotonic() < deadline:
         tick()

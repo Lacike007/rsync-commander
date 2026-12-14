@@ -1827,5 +1827,15 @@
  "Tento Mac": "Este Mac",
  "Nepodarilo sa zistiť, na ktorom disku je systém – z bezpečnosti sa neponúka žiadne zariadenie.": "No se pudo determinar en qué disco está el sistema; por seguridad no se ofrece ningún dispositivo.",
  "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.": "Contiene una copia de seguridad de Time Machine («%@»). Si de verdad quiere borrarlo, primero quítelo en Ajustes del Sistema → Time Machine.",
- "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Atención: el dispositivo es mayor de 128 GB; compruebe que no sea un disco externo con copias de seguridad."
+ "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Atención: el dispositivo es mayor de 128 GB; compruebe que no sea un disco externo con copias de seguridad.",
+ "Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "El dispositivo aún se está sobrescribiendo: no se creó ninguna partición. No lo desconecte; espere y vuelva a formatearlo.",
+ "Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "No se pudo saber si el dispositivo aún se está sobrescribiendo: no se creó ninguna partición. No lo desconecte; espere y vuelva a formatearlo.",
+ "Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.": "No se pudo preparar el dispositivo para el borrado (falló el script con privilegios). No se borró nada.",
+ "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "Tras la sobrescritura no se pudo verificar que el dispositivo esté a cero: no lo considere borrado ni utilizable. Vuelva a formatearlo.",
+ "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "El dispositivo se sobrescribió, pero no se pudo crear o formatear la partición: vuelva a formatearlo.",
+ "Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "No se pudo iniciar el comando con privilegios. No se borró nada.",
+ "Je to pevný disk (točiaci sa) – to nie je kľúč ani karta.": "Es un disco duro (giratorio): no es una llave ni una tarjeta.",
+ "Zariadenie môže byť čiastočne prepísané a je odpojené – naformátujte ho znova (napr. v Diskovej utilite).": "El dispositivo puede estar sobrescrito parcialmente y está desmontado: vuelva a formatearlo (p. ej. en Utilidad de Discos).",
+ "Zariadenie nehlási sériové číslo – pred zápisom sa dá overiť len podľa modelu, veľkosti a oddielov. Nevymieňajte kľúč, kým vymazávanie nezačne.": "El dispositivo no indica número de serie: antes de escribir solo se puede verificar por modelo, tamaño y particiones. No cambie la llave hasta que empiece el borrado.",
+ "Sériové číslo: %@": "Número de serie: %@"
 }

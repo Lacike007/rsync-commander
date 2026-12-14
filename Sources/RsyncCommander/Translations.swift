@@ -2714,6 +2714,14 @@ enum Translations {
             "Warning: the device is larger than 128 GB – check that it is not an external disk with backups.",
         "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.":
             "The device was disconnected or changed during the erase – the new partition was not created.",
+        "Je to pevný disk (točiaci sa) – to nie je kľúč ani karta.":
+            "It is a hard disk (spinning) – not a stick or a card.",
+        "Zariadenie môže byť čiastočne prepísané a je odpojené – naformátujte ho znova (napr. v Diskovej utilite).":
+            "The device may be partly overwritten and is unmounted – format it again (e.g. in Disk Utility).",
+        "Zariadenie nehlási sériové číslo – pred zápisom sa dá overiť len podľa modelu, veľkosti a oddielov. Nevymieňajte kľúč, kým vymazávanie nezačne.":
+            "The device reports no serial number – before writing it can only be verified by model, size and partitions. Do not swap the stick until erasing has started.",
+        "Sériové číslo: %@":
+            "Serial number: %@",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -4295,6 +4303,14 @@ enum Translations {
         "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.": "Il contient une sauvegarde Time Machine (« %@ »). Si vous voulez vraiment l’effacer, retirez-le d’abord dans Réglages Système → Time Machine.",
         "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Attention : l’appareil dépasse 128 Go – vérifiez qu’il ne s’agit pas d’un disque externe de sauvegardes.",
         "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "L’appareil a été débranché ou modifié pendant l’effacement – la nouvelle partition n’a pas été créée.",
+        "Je to pevný disk (točiaci sa) – to nie je kľúč ani karta.":
+            "C’est un disque dur (rotatif) – ni une clé ni une carte.",
+        "Zariadenie môže byť čiastočne prepísané a je odpojené – naformátujte ho znova (napr. v Diskovej utilite).":
+            "L’appareil est peut-être partiellement écrasé et démonté – formatez-le à nouveau (p. ex. dans Utilitaire de disque).",
+        "Zariadenie nehlási sériové číslo – pred zápisom sa dá overiť len podľa modelu, veľkosti a oddielov. Nevymieňajte kľúč, kým vymazávanie nezačne.":
+            "L’appareil ne signale pas de numéro de série – avant l’écriture, il ne peut être vérifié que par modèle, taille et partitions. Ne changez pas de clé avant le début de l’effacement.",
+        "Sériové číslo: %@":
+            "Numéro de série : %@",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -5876,6 +5892,14 @@ enum Translations {
         "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.": "Contiene una copia de seguridad de Time Machine («%@»). Si de verdad quiere borrarlo, primero quítelo en Ajustes del Sistema → Time Machine.",
         "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Atención: el dispositivo es mayor de 128 GB; compruebe que no sea un disco externo con copias de seguridad.",
         "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "El dispositivo se desconectó o cambió durante el borrado; no se creó la nueva partición.",
+        "Je to pevný disk (točiaci sa) – to nie je kľúč ani karta.":
+            "Es un disco duro (giratorio): no es una llave ni una tarjeta.",
+        "Zariadenie môže byť čiastočne prepísané a je odpojené – naformátujte ho znova (napr. v Diskovej utilite).":
+            "El dispositivo puede estar sobrescrito parcialmente y está desmontado: vuelva a formatearlo (p. ej. en Utilidad de Discos).",
+        "Zariadenie nehlási sériové číslo – pred zápisom sa dá overiť len podľa modelu, veľkosti a oddielov. Nevymieňajte kľúč, kým vymazávanie nezačne.":
+            "El dispositivo no indica número de serie: antes de escribir solo se puede verificar por modelo, tamaño y particiones. No cambie la llave hasta que empiece el borrado.",
+        "Sériové číslo: %@":
+            "Número de serie: %@",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -7457,6 +7481,14 @@ enum Translations {
         "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.": "Je na něm záloha Time Machine („%@“). Chcete-li ho opravdu vymazat, nejprve ho odeberte v Nastavení systému → Time Machine.",
         "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Pozor: zařízení je větší než 128 GB – zkontrolujte, zda to není externí disk se zálohami.",
         "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "Zařízení se během mazání odpojilo nebo změnilo – nový oddíl se nevytvořil.",
+        "Je to pevný disk (točiaci sa) – to nie je kľúč ani karta.":
+            "Je to pevný disk (točivý) – není to klíč ani karta.",
+        "Zariadenie môže byť čiastočne prepísané a je odpojené – naformátujte ho znova (napr. v Diskovej utilite).":
+            "Zařízení může být částečně přepsané a je odpojené – naformátujte ho znovu (např. v Diskové utilitě).",
+        "Zariadenie nehlási sériové číslo – pred zápisom sa dá overiť len podľa modelu, veľkosti a oddielov. Nevymieňajte kľúč, kým vymazávanie nezačne.":
+            "Zařízení nehlásí sériové číslo – před zápisem lze ověřit jen podle modelu, velikosti a oddílů. Nevyměňujte klíč, dokud mazání nezačne.",
+        "Sériové číslo: %@":
+            "Sériové číslo: %@",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -9038,6 +9070,14 @@ enum Translations {
         "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.": "Znajduje się na nim kopia zapasowa Time Machine („%@”). Jeśli naprawdę chcesz go wymazać, najpierw usuń go w Ustawieniach systemowych → Time Machine.",
         "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Uwaga: urządzenie jest większe niż 128 GB – sprawdź, czy to nie jest dysk zewnętrzny z kopiami zapasowymi.",
         "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "Urządzenie zostało odłączone lub zmienione podczas wymazywania – nowa partycja nie została utworzona.",
+        "Je to pevný disk (točiaci sa) – to nie je kľúč ani karta.":
+            "To dysk twardy (obrotowy) – nie pendrive ani karta.",
+        "Zariadenie môže byť čiastočne prepísané a je odpojené – naformátujte ho znova (napr. v Diskovej utilite).":
+            "Urządzenie może być częściowo nadpisane i jest odmontowane – sformatuj je ponownie (np. w Narzędziu dyskowym).",
+        "Zariadenie nehlási sériové číslo – pred zápisom sa dá overiť len podľa modelu, veľkosti a oddielov. Nevymieňajte kľúč, kým vymazávanie nezačne.":
+            "Urządzenie nie podaje numeru seryjnego – przed zapisem można je zweryfikować tylko po modelu, rozmiarze i partycjach. Nie wymieniaj pendrive’a, zanim wymazywanie się nie rozpocznie.",
+        "Sériové číslo: %@":
+            "Numer seryjny: %@",
     ]
 
     static func table(_ language: String) -> [String: String] {

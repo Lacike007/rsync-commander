@@ -1827,5 +1827,15 @@
  "Tento Mac": "Tento Mac",
  "Nepodarilo sa zistiť, na ktorom disku je systém – z bezpečnosti sa neponúka žiadne zariadenie.": "Nepodařilo se zjistit, na kterém disku je systém – z bezpečnostních důvodů se nenabízí žádné zařízení.",
  "Je na ňom záloha Time Machine („%@“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.": "Je na něm záloha Time Machine („%@“). Chcete-li ho opravdu vymazat, nejprve ho odeberte v Nastavení systému → Time Machine.",
- "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Pozor: zařízení je větší než 128 GB – zkontrolujte, zda to není externí disk se zálohami."
+ "Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami.": "Pozor: zařízení je větší než 128 GB – zkontrolujte, zda to není externí disk se zálohami.",
+ "Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Zařízení se stále přepisuje – žádný oddíl se nevytvořil. Nevytahujte ho; počkejte a naformátujte ho znovu.",
+ "Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Nepodařilo se zjistit, zda se zařízení ještě přepisuje – žádný oddíl se nevytvořil. Nevytahujte ho; počkejte a naformátujte ho znovu.",
+ "Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.": "Zařízení se nepodařilo připravit na vymazání (skript se zvýšenými oprávněními selhal). Nic se nesmazalo.",
+ "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "Po přepsání se nepodařilo ověřit, že je zařízení vynulované – nepovažujte ho za vymazané ani za použitelné. Naformátujte ho znovu.",
+ "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "Zařízení se přepsalo, ale oddíl se nepodařilo vytvořit nebo naformátovat – naformátujte ho znovu.",
+ "Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "Příkaz se zvýšenými oprávněními se nepodařilo spustit. Nic se nesmazalo.",
+ "Je to pevný disk (točiaci sa) – to nie je kľúč ani karta.": "Je to pevný disk (točivý) – není to klíč ani karta.",
+ "Zariadenie môže byť čiastočne prepísané a je odpojené – naformátujte ho znova (napr. v Diskovej utilite).": "Zařízení může být částečně přepsané a je odpojené – naformátujte ho znovu (např. v Diskové utilitě).",
+ "Zariadenie nehlási sériové číslo – pred zápisom sa dá overiť len podľa modelu, veľkosti a oddielov. Nevymieňajte kľúč, kým vymazávanie nezačne.": "Zařízení nehlásí sériové číslo – před zápisem lze ověřit jen podle modelu, velikosti a oddílů. Nevyměňujte klíč, dokud mazání nezačne.",
+ "Sériové číslo: %@": "Sériové číslo: %@"
 }
