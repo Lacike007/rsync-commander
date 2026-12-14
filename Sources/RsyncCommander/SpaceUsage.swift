@@ -294,6 +294,13 @@ final class SpaceUsageController: NSObject, NSTableViewDataSource, NSTableViewDe
             guard let self else { return }
             if offerShred, response == .alertSecondButtonReturn {
                 let paths = chosen.map { self.child($0.name) }
+                if ShredTasks.hasActive {
+                    let busy = NSAlert()
+                    busy.messageText = L("Prepisovanie ešte beží")
+                    busy.addButton(withTitle: "OK")
+                    busy.beginSheetModal(for: self.panel)
+                    return
+                }
                 DispatchQueue.main.async {
                     ShredFlow.start(paths: paths, window: self.panel,
                                     showTransfers: { NSApp.sendAction(Selector(("showTransfers")), to: nil, from: nil) }) { status in

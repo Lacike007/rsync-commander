@@ -1609,5 +1609,6 @@
  "Zrušené – jeden súbor je prepísaný len čiastočne": "Annulé – un fichier n’est que partiellement écrasé",
  "jeden súbor je prepísaný len čiastočne": "un fichier n’est que partiellement écrasé",
  "Nepodarilo sa prepísať a zmazať: %@": "Échec de l’écrasement et de la suppression : %@",
- "Zrušiť prepisovanie": "Annuler l’écrasement"
+ "Zrušiť prepisovanie": "Annuler l’écrasement",
+ "medzitým sa zmenil, nezmazaný": "modifié entre-temps, non supprimé"
 }

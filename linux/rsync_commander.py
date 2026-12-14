@@ -1398,6 +1398,7 @@ EN = {
     "Prepísané a zmazané": "Overwritten and deleted",
     "Súbor „%s“ je poškodený.": "The file “%s” is damaged.",
     "Zrušiť prepisovanie": "Cancel Overwriting",
+    "medzitým sa zmenil, nezmazaný": "changed in the meantime, not deleted",
 }
 
 
@@ -13402,6 +13403,19 @@ class DuplicatesDialog(QDialog):
         if shred is not None and box.clickedButton() is shred:
             paths = sorted(self.marked)
 
+            def unchanged(item) -> bool:
+                try:
+                    info = os.lstat(item[0])
+                except OSError:
+                    return False
+                return stat.S_ISREG(info.st_mode) and info.st_size == item[1] and int(info.st_mtime) == int(item[2])
+            for group in self.groups:
+                if any(item[0] in self.marked for item in group) and (
+                        not all(unchanged(item) for item in group if item[0] in self.marked)
+                        or not any(unchanged(item) for item in group if item[0] not in self.marked)):
+                    plain_warning(self, T("medzitým sa zmenil, nezmazaný"), "")
+                    return
+
             def reloaded() -> None:
                 gone = {path for path in paths if not os.path.lexists(path)}
                 self.trashed = self.trashed or bool(gone)
@@ -14974,6 +14988,10 @@ class ShredDialog(QDialog):
         """Plán, druh disku a Kôš sa zisťujú vo vlákne (veľký strom nezmrazí okno); potom sa ukáže dialóg."""
         if ShredDialog.planning:
             return
+        busy = getattr(window, "transfers", None)  # hlavné okno; úloha prepisovania už beží
+        if busy is not None and busy.shredding:
+            plain_warning(window, T("Prepisovanie ešte beží"), "")
+            return
         ShredDialog.planning = True
         folder = os.path.dirname(os.path.abspath(paths[0]))
         state: dict = {"result": None}
@@ -14986,7 +15004,7 @@ class ShredDialog(QDialog):
         thread = threading.Thread(target=work, daemon=True)
         QApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
         thread.start()
-        timer = QTimer(window)
+        timer = QTimer(QApplication.instance())  # nie okno: pri zmene jazyka sa okno zruší a príznak by ostal navždy
 
         def tick() -> None:
             if thread.is_alive():
@@ -15054,11 +15072,21 @@ class ShredDialog(QDialog):
             errors, damaged = feed["result"] or ([], None)
             task.errors, task.damaged = list(errors), damaged
             if damaged or task.cancel_requested:
-                task.state = "cancelled" if (damaged or not errors) else "failed"
+                left = any(os.path.lexists(item.path) for item in plan.items)
+                task.state = "cancelled" if (damaged or (not errors and left)) else ("failed" if errors else "succeeded")
             else:
                 task.state = "failed" if errors else "succeeded"
             transfers.changed.emit()
-            reload()
+            try:
+                show_warning()
+            finally:
+                try:
+                    reload()
+                except Exception:  # noqa: BLE001 – dialóg sa medzitým zatvoril
+                    pass
+
+        def show_warning() -> None:
+            errors, damaged = feed["result"] or ([], None)
             if damaged:
                 plain_warning(window, T("Prepisovanie zrušené"),
                               T("Súbor „%s“ sa stihol prepísať len čiastočne – jeho obsah je už poškodený, meno ostalo. Ostatné nezmazané položky sú nedotknuté.") % os.path.basename(damaged)
@@ -16382,7 +16410,7 @@ class MainWindow(QMainWindow):
 
     def rebuild(self) -> None:
         """Po zmene jazyka: okno sa postaví nanovo. Kým beží prenos, zmena sa prejaví až pri ďalšom spustení."""
-        if self.transfers.busy or self.transfers.queue or self.pending or self.transfers.shredding:
+        if self.transfers.busy or self.transfers.queue or self.pending or self.transfers.shredding or ShredDialog.planning:
             self.warn(T("Jazyk sa zmení pri ďalšom spustení"), T("Práve beží prenos, okno sa preto teraz nepostaví nanovo."))
             return
         if self.remote_editor.sessions:

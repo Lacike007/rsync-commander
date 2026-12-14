@@ -2476,6 +2476,7 @@ enum Translations {
         "jeden súbor je prepísaný len čiastočne": "one file is only partly overwritten",
         "Nepodarilo sa prepísať a zmazať: %@": "Could not overwrite and delete: %@",
         "Zrušiť prepisovanie": "Cancel Overwriting",
+        "medzitým sa zmenil, nezmazaný": "changed in the meantime, not deleted",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -3936,6 +3937,7 @@ enum Translations {
         "jeden súbor je prepísaný len čiastočne": "un fichier n’est que partiellement écrasé",
         "Nepodarilo sa prepísať a zmazať: %@": "Échec de l’écrasement et de la suppression : %@",
         "Zrušiť prepisovanie": "Annuler l’écrasement",
+        "medzitým sa zmenil, nezmazaný": "modifié entre-temps, non supprimé",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -5396,6 +5398,7 @@ enum Translations {
         "jeden súbor je prepísaný len čiastočne": "un archivo está sobrescrito solo en parte",
         "Nepodarilo sa prepísať a zmazať: %@": "No se pudo sobrescribir y eliminar: %@",
         "Zrušiť prepisovanie": "Cancelar la sobrescritura",
+        "medzitým sa zmenil, nezmazaný": "cambió entretanto, no eliminado",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -6856,6 +6859,7 @@ enum Translations {
         "jeden súbor je prepísaný len čiastočne": "jeden soubor je přepsaný jen částečně",
         "Nepodarilo sa prepísať a zmazať: %@": "Nepodařilo se přepsat a smazat: %@",
         "Zrušiť prepisovanie": "Zrušit přepisování",
+        "medzitým sa zmenil, nezmazaný": "mezitím se změnil, nesmazán",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -8316,6 +8320,7 @@ enum Translations {
         "jeden súbor je prepísaný len čiastočne": "jeden plik jest nadpisany tylko częściowo",
         "Nepodarilo sa prepísať a zmazať: %@": "Nie udało się nadpisać i usunąć: %@",
         "Zrušiť prepisovanie": "Anuluj nadpisywanie",
+        "medzitým sa zmenil, nezmazaný": "zmienił się w międzyczasie, nie usunięto",
     ]
 
     static func table(_ language: String) -> [String: String] {

@@ -1271,4 +1271,5 @@ EN = {
 "jeden súbor je prepísaný len čiastočne": "one file is only partly overwritten",
 "Nepodarilo sa prepísať a zmazať: %@": "Could not overwrite and delete: %@",
 "Zrušiť prepisovanie": "Cancel Overwriting",
+"medzitým sa zmenil, nezmazaný": "changed in the meantime, not deleted",
 }

@@ -328,6 +328,30 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
             guard let self else { return }
             if offerShred, response == .alertSecondButtonReturn {
                 let paths = self.marked.sorted()
+                if ShredTasks.hasActive {
+                    let busy = NSAlert()
+                    busy.messageText = L("Prepisovanie ešte beží")
+                    busy.addButton(withTitle: "OK")
+                    busy.beginSheetModal(for: self.panel)
+                    return
+                }
+                // Zoznam mohol zostarnúť: každý označený súbor musí mať stále veľkosť a čas zmeny z hľadania
+                // a z každej skupiny musí ostať existujúci neoznačený súbor.
+                func unchanged(_ file: Duplicates.File) -> Bool {
+                    guard let values = try? URL(fileURLWithPath: file.path).resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]) else { return false }
+                    return Int64(values.fileSize ?? -1) == file.size && (values.contentModificationDate ?? .distantPast) == file.modified
+                }
+                let stale = self.groups.contains { group in
+                    group.contains { self.marked.contains($0.path) && !unchanged($0) }
+                        || (group.contains { self.marked.contains($0.path) } && !group.contains { !self.marked.contains($0.path) && unchanged($0) })
+                }
+                if stale {
+                    let warn = NSAlert()
+                    warn.messageText = L("medzitým sa zmenil, nezmazaný")
+                    warn.addButton(withTitle: "OK")
+                    warn.beginSheetModal(for: self.panel)
+                    return
+                }
                 DispatchQueue.main.async {
                     ShredFlow.start(paths: paths, window: self.panel,
                                     showTransfers: { NSApp.sendAction(Selector(("showTransfers")), to: nil, from: nil) }) { status in

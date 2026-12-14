@@ -3133,15 +3133,8 @@ class Commander(App):
 
     @work(thread=True)
     def _shred_work(self, pane: Pane, plan, task: ShredTask) -> None:
-        last = [0.0]
-
-        def apply(done: int, path: str) -> None:
-            task.done, task.current = done, path
-
         def step(done: int, path: str) -> None:
-            if time.monotonic() - last[0] > 0.2:
-                last[0] = time.monotonic()
-                self.call_from_thread(apply, done, path)
+            task.done, task.current = done, path  # obyčajné atribúty, okno Prenosov ich číta samo; worker nikdy nečaká na UI
         try:
             errors, damaged = shredder().run(plan, step, lambda: task.cancelled)
         except Exception as problem:  # noqa: BLE001 – priebeh nesmie ostať visieť
@@ -3164,7 +3157,10 @@ class Commander(App):
             else:
                 self.notify(T("Prepísané a zmazané: %d") % len([i for i in plan.items if i.kind != "dir"]), markup=False)
             self._reload_after(pane, None)
-        self.call_from_thread(finished)
+        try:
+            self.call_from_thread(finished)
+        except Exception:  # noqa: BLE001 – appka sa medzitým ukončila
+            pass
 
     @work(thread=True)
     def _fs_op(self, pane: Pane, operation: str, paths: list[str], focus: str | None = None,
@@ -4114,9 +4110,13 @@ class Commander(App):
                 for task in shreds:
                     task.cancelled = True
                 deadline = time.monotonic() + 5
-                for task in shreds:  # worker sa zastaví po aktuálnom 1 MB bloku
-                    task.stopped.wait(max(0.0, deadline - time.monotonic()))
-                self.finish()
+
+                def poll() -> None:  # worker sa zastaví po aktuálnom 1 MB bloku; slučku neblokujeme
+                    if all(t.stopped.is_set() for t in shreds) or time.monotonic() >= deadline:
+                        self.finish()
+                    else:
+                        self.set_timer(0.1, poll)
+                poll()
             self.push_screen(Confirm(T("Prepisovanie ešte beží"),
                                      T("Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú."),
                                      T("Zrušiť a ukončiť"), danger=True, no=T("Počkať")), shred_answer)
