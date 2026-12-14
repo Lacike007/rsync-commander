@@ -72,6 +72,8 @@ final class RsyncJob {
     private var phases: [Phase] = []
     private var index = 0
     private var process: Process?
+    /// Riadiaci kanál skriptu na serveri A pri prenose server → server (vstup ssh).
+    private var pairControl: PairControl?
     /// Pri prenose cez SSH druhý proces (ten, ktorý dáta posiela).
     private var helper: Process?
     private var logHandle: FileHandle?
@@ -195,6 +197,8 @@ final class RsyncJob {
             return
         }
         setFrozen(false)
+        // Koniec vstupu skript na A chápe ako zrušenie (aj keby sa ssh ukončiť nepodarilo).
+        pairControl?.close()
         if let h = helper, h.isRunning { h.terminateTree() }
         if let p = process, p.isRunning { p.terminateTree() } else if helper?.isRunning != true { finish(.cancelled) }
     }
@@ -375,7 +379,8 @@ final class RsyncJob {
         let errorPipe = Pipe()
         p.standardOutput = pipe
         p.standardError = errorPipe
-        let inputPipe = input == nil ? nil : Pipe()
+        // Server → server: vstup ostáva otvorený počas celej fázy – je to riadiaci kanál skriptu na A.
+        let inputPipe = (input == nil && pairPlan == nil) ? nil : Pipe()
         p.standardInput = inputPipe ?? FileHandle.nullDevice
         p.environment = environment
 
@@ -409,8 +414,15 @@ final class RsyncJob {
         do {
             try p.run()
             process = p
-            if let inputPipe, let input {
-                // Zoznamy súborov pre skript na A; zápis mimo hlavného vlákna, rúra sa po ňom zavrie.
+            if let inputPipe, pairPlan != nil {
+                // Zoznamy súborov pre skript na A, potom riadiace príkazy; zápis mimo hlavného vlákna, v poradí.
+                #if !os(Windows)
+                signal(SIGPIPE, SIG_IGN)
+                #endif
+                let control = PairControl(inputPipe.fileHandleForWriting)
+                pairControl = control
+                if let input { control.send(input) }
+            } else if let inputPipe, let input {
                 #if !os(Windows)
                 signal(SIGPIPE, SIG_IGN)
                 #endif
@@ -623,6 +635,8 @@ final class RsyncJob {
 
     private func phaseEnded(status: Int32) {
         process = nil
+        pairControl?.close()
+        pairControl = nil
         if cancelled {
             finish(.cancelled)
             return
@@ -1032,6 +1046,11 @@ final class RsyncJob {
     /// Pozastaví (true) alebo pustí ďalej (false) rsync aj procesy, ktoré spustil (ssh).
     private func setFrozen(_ frozen: Bool) {
         guard let p = process, p.isRunning else { return }
+        if let control = pairControl {
+            // rsync beží na serveri A: zastaviť lokálne ssh by ho nezastavilo, príkaz ide cez riadiaci kanál.
+            control.send(Data((frozen ? "p\n" : "c\n").utf8))
+            return
+        }
         #if os(Windows)
         // Windows nemá SIGSTOP: zastavia sa vlákna rsyncu aj procesov, ktoré spustil (sh, ssh).
         // Púšťa sa len to, čo sme sami zastavili – vlákna, ktoré si pozastavilo MSYS2, sa nechávajú tak.
@@ -1060,5 +1079,29 @@ final class RsyncJob {
             .split(separator: "\n")
             .compactMap { Int32($0.trimmingCharacters(in: .whitespaces)) }
         return children.flatMap { descendants(of: $0, depth: depth + 1) } + children
+    }
+}
+
+/// Vstup ssh pre skript na serveri A: zoznamy súborov a potom riadiace príkazy, zapisované v poradí mimo hlavného vlákna.
+final class PairControl {
+    private let handle: FileHandle
+    private let queue = DispatchQueue(label: "rsc.pair-control")
+    private var closed = false
+
+    init(_ handle: FileHandle) { self.handle = handle }
+
+    func send(_ data: Data) {
+        queue.async { [self] in
+            guard !closed else { return }
+            if (try? handle.write(contentsOf: data)) == nil { closed = true; try? handle.close() }
+        }
+    }
+
+    func close() {
+        queue.async { [self] in
+            guard !closed else { return }
+            closed = true
+            try? handle.close()
+        }
     }
 }

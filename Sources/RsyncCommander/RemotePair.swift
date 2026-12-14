@@ -130,9 +130,16 @@ enum RemotePair {
             }
             lines.append("rsync " + arguments.map(RemotePair.scriptWord).joined(separator: " ") + " </dev/null &")
             lines.append("pid=$!")
+            // Riadenie cez vstup ssh: „p“ pozastaví, „c“ pustí ďalej; koniec vstupu (zrušenie, spadnuté spojenie)
+            // rsync ukončí. sshd bez terminálu nepošle signál, takže bez toho by rsync na A bežal ďalej.
+            // Úloha na pozadí má podľa POSIX vstup z /dev/null – preto kópia vstupu cez deskriptor 3.
+            lines.append("exec 3<&0")
+            lines.append("( while IFS= read -r c <&3; do case $c in p) kill -STOP \"$pid\" 2>/dev/null;; c) kill -CONT \"$pid\" 2>/dev/null;; esac; done; kill -CONT \"$pid\" 2>/dev/null; kill \"$pid\" 2>/dev/null ) &")
+            lines.append("w=$!")
             lines.append("wait \"$pid\"")
             lines.append("rc=$?")
             lines.append("pid=")
+            lines.append("kill \"$w\" 2>/dev/null")
             lines.append("exit \"$rc\"")
             return lines.joined(separator: "\n") + "\n"
         }

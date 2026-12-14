@@ -313,6 +313,14 @@ esac
 if [ "$host" = pU ] && [ -e "$RSC_TEST_PT/learn" ] && ! grep -q '^pu.test ' "$RSC_KNOWN_HOSTS" 2>/dev/null; then
   echo "pu.test $(cut -d' ' -f1,2 "$RSC_TEST_PT/hostkey/pu.test.pub")" >> "$RSC_KNOWN_HOSTS"
 fi
+# Ako skutočné sshd: príkaz na „serveri“ nie je potomkom ssh, zrušenie ho nezabije signálom – dozvie sa len o konci vstupu.
+if [ "$host" = pA ] && [ -e "$RSC_TEST_PT/detach" ]; then
+  d=$(mktemp -d "$RSC_TEST_PT/fifo.XXXXXX"); mkfifo "$d/in" "$d/out" "$d/err"
+  ( HOME=$home PATH="$PATHX" TMPDIR="$RSC_TEST_PT/tmp" /bin/sh -c "$*" < "$d/in" > "$d/out" 2> "$d/err" & )
+  cat < "$d/err" >&2 &
+  cat < "$d/out" &
+  exec cat > "$d/in"
+fi
 HOME=$home PATH="$PATHX" TMPDIR="$RSC_TEST_PT/tmp" exec /bin/sh -c "$*"
 SH
 chmod +x "$PT/bin/du" "$PT/bin/ssh" "$PT/ssh-outer"
@@ -374,7 +382,7 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
     cd "$ROOT"
     pairjob() { (cd "$PT/cwd" && "$BIN" --headless "$@") }
     pairjob copy "pB:$PT/b/copy" "pA:$PT/a/src" --contents --excludes '*.skip' > "$WORK/pair-out.txt" 2>&1
-    check "priamo A → B: kopírovanie (názvy s medzerou, apostrofom, $(…), novým riadkom, pomlčkou)" diff -r -x '*.skip' "$PT/a/src" "$PT/b/copy"
+    check "priamo A → B: kopírovanie (názvy s medzerou, apostrofom, \$(…), novým riadkom, pomlčkou)" diff -r -x '*.skip' "$PT/a/src" "$PT/b/copy"
     [[ ! -e "$PT/b/copy/zahodit.skip" ]] && pass "priamo A → B: vynechanie podľa vzoru" || fail "priamo A → B: vynechanie podľa vzoru"
     [[ ! -e "$PT/cwd/PWN" ]] && pass "priamo A → B: názov s \$(…) sa nevykonal" || fail "priamo A → B: názov s \$(…) sa nevykonal"
     [[ -z "$(ls "$PT/tmp")" ]] && pass "priamo A → B: na A nezostali dočasné súbory" || fail "priamo A → B: na A nezostali dočasné súbory ($(ls "$PT/tmp"))"
@@ -416,7 +424,7 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
     pairjob move "pB:$PT/b/mv" "pA:$PT/a/mv" --json > "$WORK/pair-out.txt" 2>&1
     [[ -f "$PT/b/mv/mv/sub/f.txt" && -f "$PT/b/mv/mv/g h.txt" && ! -e "$PT/a/mv" ]] \
         && pass "priamo A → B: presun (zdroj a prázdne priečinky na A zmizli)" || { fail "priamo A → B: presun"; ls -R "$PT/a" | sed 's/^/        /'; tail -3 "$WORK/pair-out.txt" | sed 's/^/        /' }
-    logfile="$(sed -n 's/.*"log":"\([^"]*\)".*/\1/p' "$WORK/pair-out.txt" | tail -1)"
+    logfile="$(sed -n 's/.*"log":"\([^"]*\)".*/\1/p' "$WORK/pair-out.txt" | tail -1 | sed 's|\\/|/|g')"
     [[ -f "$logfile" ]] && [[ "$(grep -n '^=== ' "$logfile" | sed 's/^[0-9]*://' | tr '\n' ' ')" == *"Prenos"*"Overovanie"*"Mazanie zdroja"*"Upratovanie"* ]] \
         && pass "priamo A → B: poradie presunu prenos, overenie, mazanie, upratovanie" || fail "priamo A → B: poradie presunu"
     mkdir -p "$PT/a/mv2" "$PT/b/ro"; print data > "$PT/a/mv2/f.txt"; chmod 555 "$PT/b/ro"
@@ -426,10 +434,20 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
 
     # Zrušenie: ssh sa ukončí, na A nezostane rsync ani dočasný súbor.
     mkdir -p "$PT/a/slow"; head -c 20000000 /dev/urandom > "$PT/a/slow/big.bin"
+    # Pozastavenie: rsync na A sa naozaj zastaví (stav T), po pokračovaní beží ďalej.
+    touch "$PT/detach"
+    pstate() { ps -o stat= -p "$(pgrep -f "^rsync -a.*pausemarker" | head -1)" 2> /dev/null | cut -c1 }
+    ( sleep 3; print pause; sleep 2; pstate > "$WORK/pstate1"; print pause; sleep 2; pstate > "$WORK/pstate2"; print cancel ) \
+        | pairjob copy "pB:$PT/b/pausemarker" "pA:$PT/a/slow" --bw 0.2 --control > /dev/null 2>&1
+    [[ "$(cat "$WORK/pstate1")" == T && "$(cat "$WORK/pstate2")" != T && -n "$(cat "$WORK/pstate2")" ]] \
+        && pass "pozastavenie priameho prenosu zastaví rsync na A a pokračovanie ho pustí" \
+        || fail "pozastavenie priameho prenosu (stav po pauze „$(cat "$WORK/pstate1")“, po pokračovaní „$(cat "$WORK/pstate2")“)"
+    sleep 2; pkill -f pausemarker
     ( sleep 3; print cancel ) | pairjob copy "pB:$PT/b/cancelmarker" "pA:$PT/a/slow" --bw 0.2 --control > /dev/null 2>&1
     sleep 2
     if pgrep -f cancelmarker > /dev/null; then fail "zrušenie priameho prenosu: na A ostal bežať rsync"; pkill -f cancelmarker
     else pass "zrušenie priameho prenosu: na A nezostal bežať rsync"; fi
+    rm -f "$PT/detach"; rm -rf "$PT"/fifo.*
     [[ -z "$(ls "$PT/tmp")" ]] && pass "zrušenie priameho prenosu: na A nezostali dočasné súbory" || fail "zrušenie priameho prenosu: na A nezostali dočasné súbory"
 
     # Priamy prenos po zlyhaní kontroly sa nespustí a nahlási výsledok.
