@@ -1589,6 +1589,29 @@ if (modeFlag("--shred-selftest") != nil) {
     let head = read("velky.bin")?.prefix(secret.count) ?? Data()
     check(result.damaged == path("velky.bin") && !head.isEmpty && head != secret.prefix(head.count), "zrušenie: súbor poškodený, hlásený")
 
+    // Zrušenie pred prvým blokom (hneď pri prvom volaní, aj až vnútri prepisovania): súbor nedotknutý.
+    for firstCall in 1...2 {
+        fm.createFile(atPath: path("nedotknuty.bin"), contents: big)
+        plan = Shred.plan([path("nedotknuty.bin")])
+        var counter = 0
+        result = Shred.run(plan, cancelled: { counter += 1; return counter >= firstCall })
+        check(result.damaged == nil && read("nedotknuty.bin") == big,
+              "zrušenie pred prvým blokom: súbor nedotknutý, nehlási sa ako poškodený (volanie \(firstCall))")
+        unlink(path("nedotknuty.bin"))
+    }
+
+    // Zakázané: koreň, domov, priečinok v koreni, koreň disku; bežné súbory a priečinky nie.
+    fm.createFile(atPath: path("bezny.txt"), contents: Data([120]))
+    var forbiddenList = ["/", NSHomeDirectory(), "/usr"]
+    if fm.fileExists(atPath: "/System/Volumes/Data") && Shred.mountRoot("/System/Volumes/Data") == "/System/Volumes/Data" {
+        forbiddenList.append("/System/Volumes/Data")
+    }
+    check(forbiddenList.allSatisfy { Shred.forbidden($0) } && !Shred.forbidden(path("bezny.txt")) && !Shred.forbidden(base),
+          "zakázané: koreň, domov, priečinok v koreni; dočasný súbor a priečinok nie")
+    let homePlan = Shred.plan([NSHomeDirectory()])   // iba plán, nič sa nespúšťa
+    check(homePlan.items.isEmpty && homePlan.problems.count == 1, "plán domovského priečinka: nič v položkách, jeden problém")
+    unlink(path("bezny.txt"))
+
     // Odkaz: cieľ nedotknutý; odkaz na priečinok vnútri priečinka tiež.
     fm.createFile(atPath: path("ciel.txt"), contents: secret)
     try? fm.createSymbolicLink(atPath: path("odkaz.txt"), withDestinationPath: path("ciel.txt"))

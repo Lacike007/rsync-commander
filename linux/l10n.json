@@ -1509,7 +1509,10 @@
 "F8 už neponúkne „Prepísať a zmazať“.": "F8 ne proposera plus « Écraser et supprimer ».",
 "priečinok sa medzitým zmenil – vynechané": "le dossier a changé entre-temps – ignoré",
 "na tomto disku Kôš nie je – použite --permanent": "pas de Corbeille sur ce disque – utilisez --permanent",
-"prepisovanie skončilo chybou": "l’écrasement s’est terminé par une erreur"
+"prepisovanie skončilo chybou": "l’écrasement s’est terminé par une erreur",
+"%@: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%@ : fichier en ligne uniquement ou fichier Windows spécial – ignoré",
+"%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@ : un disque entier, le dossier personnel ou un dossier système ne se supprime pas ainsi",
+"Niektoré položky sa nepodarilo zmazať": "Certains éléments n’ont pas pu être supprimés"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -3021,7 +3024,10 @@
 "F8 už neponúkne „Prepísať a zmazať“.": "F8 ya no ofrecerá «Sobrescribir y eliminar».",
 "priečinok sa medzitým zmenil – vynechané": "la carpeta cambió entretanto: se omite",
 "na tomto disku Kôš nie je – použite --permanent": "este disco no tiene Papelera: use --permanent",
-"prepisovanie skončilo chybou": "la sobrescritura terminó con un error"
+"prepisovanie skončilo chybou": "la sobrescritura terminó con un error",
+"%@: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%@: archivo solo en la nube o archivo especial de Windows: se omite",
+"%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@: un disco entero, la carpeta personal o una carpeta del sistema no se elimina así",
+"Niektoré položky sa nepodarilo zmazať": "Algunos elementos no se pudieron eliminar"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -4533,7 +4539,10 @@
 "F8 už neponúkne „Prepísať a zmazať“.": "F8 už nenabídne „Přepsat a smazat“.",
 "priečinok sa medzitým zmenil – vynechané": "složka se mezitím změnila – vynecháno",
 "na tomto disku Kôš nie je – použite --permanent": "na tomto disku není Koš – použijte --permanent",
-"prepisovanie skončilo chybou": "přepisování skončilo chybou"
+"prepisovanie skončilo chybou": "přepisování skončilo chybou",
+"%@: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%@: soubor jen v cloudu nebo zvláštní soubor Windows – vynechán",
+"%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@: celý disk, domovská složka ani systémová složka se takto nemaže",
+"Niektoré položky sa nepodarilo zmazať": "Některé položky se nepodařilo smazat"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -6045,6 +6054,9 @@
 "F8 už neponúkne „Prepísať a zmazať“.": "F8 nie zaproponuje już „Nadpisz i usuń”.",
 "priečinok sa medzitým zmenil – vynechané": "folder zmienił się w międzyczasie – pominięto",
 "na tomto disku Kôš nie je – použite --permanent": "na tym dysku nie ma Kosza – użyj --permanent",
-"prepisovanie skončilo chybou": "nadpisywanie zakończyło się błędem"
+"prepisovanie skončilo chybou": "nadpisywanie zakończyło się błędem",
+"%@: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%@: plik tylko w chmurze lub specjalny plik Windows – pominięto",
+"%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@: całego dysku, folderu domowego ani folderu systemowego nie usuwa się w ten sposób",
+"Niektoré položky sa nepodarilo zmazať": "Nie udało się usunąć niektórych elementów"
 }
 }

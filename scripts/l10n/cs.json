@@ -1593,5 +1593,7 @@
  "Pokračovať? [a/N] ": "Pokračovat? [a/N] ",
  "priečinok sa medzitým zmenil – vynechané": "složka se mezitím změnila – vynecháno",
  "na tomto disku Kôš nie je – použite --permanent": "na tomto disku není Koš – použijte --permanent",
- "prepisovanie skončilo chybou": "přepisování skončilo chybou"
+ "prepisovanie skončilo chybou": "přepisování skončilo chybou",
+ "%@: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%@: soubor jen v cloudu nebo zvláštní soubor Windows – vynechán",
+ "%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@: celý disk, domovská složka ani systémová složka se takto nemaže"
 }

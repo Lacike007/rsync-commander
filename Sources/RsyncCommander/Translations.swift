@@ -2465,6 +2465,7 @@ enum Translations {
         "Prepísať a zmazať…": "Overwrite and Delete…",
         "Ponuku „Prepísať a zmazať“ vypnete v Nastaveniach → Súbory a prenosy → Súbory.": "You can turn off the “Overwrite and Delete” option in Settings → Files & Transfers → Files.",
         "priečinok sa medzitým zmenil – vynechané": "the folder changed in the meantime – skipped",
+        "%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@: a whole disk, the home folder or a system folder is not deleted this way",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -3914,6 +3915,7 @@ enum Translations {
         "Prepísať a zmazať…": "Écraser et supprimer…",
         "Ponuku „Prepísať a zmazať“ vypnete v Nastaveniach → Súbory a prenosy → Súbory.": "Vous pouvez désactiver l’option « Écraser et supprimer » dans Réglages → Fichiers et transferts → Fichiers.",
         "priečinok sa medzitým zmenil – vynechané": "le dossier a changé entre-temps – ignoré",
+        "%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@ : un disque entier, le dossier personnel ou un dossier système ne se supprime pas ainsi",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -5363,6 +5365,7 @@ enum Translations {
         "Prepísať a zmazať…": "Sobrescribir y eliminar…",
         "Ponuku „Prepísať a zmazať“ vypnete v Nastaveniach → Súbory a prenosy → Súbory.": "Puede desactivar la opción «Sobrescribir y eliminar» en Ajustes → Archivos y transferencias → Archivos.",
         "priečinok sa medzitým zmenil – vynechané": "la carpeta cambió entretanto: se omite",
+        "%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@: un disco entero, la carpeta personal o una carpeta del sistema no se elimina así",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -6812,6 +6815,7 @@ enum Translations {
         "Prepísať a zmazať…": "Přepsat a smazat…",
         "Ponuku „Prepísať a zmazať“ vypnete v Nastaveniach → Súbory a prenosy → Súbory.": "Nabídku „Přepsat a smazat“ vypnete v Nastavení → Soubory a přenosy → Soubory.",
         "priečinok sa medzitým zmenil – vynechané": "složka se mezitím změnila – vynecháno",
+        "%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@: celý disk, domovská složka ani systémová složka se takto nemaže",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -8261,6 +8265,7 @@ enum Translations {
         "Prepísať a zmazať…": "Nadpisz i usuń…",
         "Ponuku „Prepísať a zmazať“ vypnete v Nastaveniach → Súbory a prenosy → Súbory.": "Opcję „Nadpisz i usuń” wyłączysz w Ustawieniach → Pliki i transfery → Pliki.",
         "priečinok sa medzitým zmenil – vynechané": "folder zmienił się w międzyczasie – pominięto",
+        "%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@: całego dysku, folderu domowego ani folderu systemowego nie usuwa się w ten sposób",
     ]
 
     static func table(_ language: String) -> [String: String] {

@@ -1255,4 +1255,6 @@ EN = {
 "priečinok sa medzitým zmenil – vynechané": "the folder changed in the meantime – skipped",
 "na tomto disku Kôš nie je – použite --permanent": "there is no Trash on this disk – use --permanent",
 "prepisovanie skončilo chybou": "overwriting ended with an error",
+"%@: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%@: cloud-only or special Windows file – skipped",
+"%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@: a whole disk, the home folder or a system folder is not deleted this way",
 }

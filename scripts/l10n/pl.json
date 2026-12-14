@@ -1593,5 +1593,7 @@
  "Pokračovať? [a/N] ": "Kontynuować? [t/N] ",
  "priečinok sa medzitým zmenil – vynechané": "folder zmienił się w międzyczasie – pominięto",
  "na tomto disku Kôš nie je – použite --permanent": "na tym dysku nie ma Kosza – użyj --permanent",
- "prepisovanie skončilo chybou": "nadpisywanie zakończyło się błędem"
+ "prepisovanie skončilo chybou": "nadpisywanie zakończyło się błędem",
+ "%@: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%@: plik tylko w chmurze lub specjalny plik Windows – pominięto",
+ "%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@: całego dysku, folderu domowego ani folderu systemowego nie usuwa się w ten sposób"
 }

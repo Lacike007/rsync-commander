@@ -1593,5 +1593,7 @@
  "Pokračovať? [a/N] ": "¿Continuar? [s/N] ",
  "priečinok sa medzitým zmenil – vynechané": "la carpeta cambió entretanto: se omite",
  "na tomto disku Kôš nie je – použite --permanent": "este disco no tiene Papelera: use --permanent",
- "prepisovanie skončilo chybou": "la sobrescritura terminó con un error"
+ "prepisovanie skončilo chybou": "la sobrescritura terminó con un error",
+ "%@: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%@: archivo solo en la nube o archivo especial de Windows: se omite",
+ "%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@: un disco entero, la carpeta personal o una carpeta del sistema no se elimina así"
 }

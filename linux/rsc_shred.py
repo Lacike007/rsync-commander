@@ -37,7 +37,11 @@ def T(text: str) -> str:  # noqa: N802 – nahradí ho volajúci svojím preklad
 
 
 class Cancelled(Exception):
-    """Používateľ prepisovanie zrušil."""
+    """Používateľ prepisovanie zrušil. written = koľko bajtov aktuálneho súboru sa už prepísalo."""
+
+    def __init__(self, written: int = 0) -> None:
+        super().__init__()
+        self.written = written
 
 
 class Damaged(OSError):
@@ -80,6 +84,13 @@ def _is_reparse(st: os.stat_result) -> bool:
     return bool(attributes & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
 
 
+def _other_reparse(st: os.stat_result) -> bool:
+    """Windows: iný bod opätovného analyzovania než odkaz či spojenie – napr. zástupný súbor OneDrive
+    (súbor len v cloude) alebo deduplikácia. Taký sa neprepisuje ani nemaže, len sa ohlási."""
+    tag = getattr(st, "st_reparse_tag", 0)
+    return _is_reparse(st) and tag not in (0xA000000C, 0xA0000003)   # SYMLINK, MOUNT_POINT (junction)
+
+
 def _classify(path: str, st: os.stat_result, parent: tuple[int, int]) -> Item:
     if stat.S_ISLNK(st.st_mode) or _is_reparse(st):
         return Item(path, "link", 0, st.st_dev, st.st_ino, parent)
@@ -90,6 +101,27 @@ def _classify(path: str, st: os.stat_result, parent: tuple[int, int]) -> Item:
             return Item(path, "hardlink", 0, st.st_dev, st.st_ino, parent)
         return Item(path, "file", st.st_size, st.st_dev, st.st_ino, parent)
     return Item(path, "special", 0, st.st_dev, st.st_ino, parent)
+
+
+def forbidden(path: str) -> bool:
+    """Celý disk (aj pripojený kľúč), domovský priečinok a priečinky priamo v koreni systémového disku
+    (/etc, /Users, C:\\Windows) sa ako celok nemažú – ani natrvalo, ani prepísaním. Súbory v koreni kľúča
+    (E:\\foto.jpg, /Volumes/KARTA/foto.jpg) sa mazať dajú. Spoločné pre všetky okná, rscc rm a rscc ui."""
+    real = os.path.realpath(path)
+    parent = os.path.dirname(real)
+    # macOS: dátový zväzok systému a jeho priečinky prvej úrovne (Users, Applications…) – ismount ho nevidí.
+    if parent == real or (ON_MAC and (real == "/System/Volumes/Data" or parent == "/System/Volumes/Data")):
+        return True
+    system_root = (os.environ.get("SystemDrive", "C:") + "\\") if ON_WINDOWS else "/"
+    try:
+        if os.path.ismount(real) or os.path.samefile(real, os.path.expanduser("~")):
+            return True
+        if os.path.isdir(real) and any(os.path.samefile(folder, system_root)
+                                       for folder in (parent, os.path.dirname(os.path.abspath(path)))):
+            return True
+    except OSError:
+        pass
+    return False
 
 
 def _identity(path: str) -> tuple[int, int]:
@@ -109,6 +141,9 @@ def plan(paths: list[str], include: list[str] | None = None) -> Plan:
         except OSError as error:
             result.problems.append(f"{path}: {error.strerror or error}")
             return
+        if _other_reparse(st):
+            result.problems.append(T("%s: súbor v cloude alebo zvláštny súbor Windows – vynechaný") % path)
+            return
         item = _classify(path, st, parent)
         if item.kind == "dir":
             if st.st_dev != top_dev:
@@ -120,7 +155,12 @@ def plan(paths: list[str], include: list[str] | None = None) -> Plan:
                 result.problems.append(f"{path}: {error.strerror or error}")
                 return
             for name in names:
-                walk(os.path.join(path, name), top_dev, (st.st_dev, st.st_ino))
+                child = os.path.join(path, name)
+                # Pripojený disk vnútri (aj „bind mount“ toho istého disku, ktorý má rovnaké st_dev).
+                if os.path.ismount(child):
+                    result.problems.append(T("%s: iný disk vnútri priečinka – vynechaný") % child)
+                    continue
+                walk(child, top_dev, (st.st_dev, st.st_ino))
             if keep_dir:
                 return
         if path not in seen:
@@ -129,6 +169,9 @@ def plan(paths: list[str], include: list[str] | None = None) -> Plan:
 
     for path in paths:
         path = os.path.abspath(path)
+        if forbidden(path):
+            result.problems.append(T("%s: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže") % path)
+            continue
         try:
             st = os.lstat(path)
             parent = _identity(os.path.dirname(path))
@@ -252,7 +295,7 @@ def _overwrite(parent: _Parent, item: Item, progress: Callable[[int], None], can
         try:
             while written < size:
                 if cancelled():
-                    raise Cancelled()
+                    raise Cancelled(written)
                 block = os.urandom(min(CHUNK, size - written))
                 view = memoryview(block)
                 while view:
@@ -288,10 +331,16 @@ def _remove(parent: _Parent, item: Item) -> None:
         is_dir = True   # Windows: spojenie (junction) na priečinok sa maže ako priečinok, cieľ ostane
     try:
         parent.unlink(target, is_dir)
-    except OSError:
-        # Napr. do priečinka medzitým pribudol súbor: vráti sa pôvodné meno, nech položka nezostane pod náhodným.
+    except BaseException:
+        # Napr. do priečinka medzitým pribudol súbor (alebo Ctrl+C): vráti sa pôvodné meno, nech položka nezostane
+        # pod náhodným – len ak to meno medzitým nikto nezabral (rename by ho inak potichu nahradil).
         try:
-            parent.rename(target, parent.name)
+            parent.lstat(parent.name)
+        except FileNotFoundError:
+            try:
+                parent.rename(target, parent.name)
+            except OSError:
+                pass
         except OSError:
             pass
         raise
@@ -320,8 +369,9 @@ def run(the_plan: Plan, progress: Callable[[int, str], None] | None = None,
             if item.kind == "file" and overwrite:
                 try:
                     _overwrite(parent, item, step, cancelled)
-                except Cancelled:
-                    return errors, item.path
+                except Cancelled as stop:
+                    # Zrušené pred prvým blokom: súbor je nedotknutý, nehlási sa ako poškodený.
+                    return errors, (item.path if stop.written else None)
                 except Damaged as error:
                     errors.append(f"{item.path}: {error.strerror or error}")
                     return errors, item.path

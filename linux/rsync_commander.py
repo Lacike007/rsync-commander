@@ -1386,6 +1386,9 @@ EN = {
     "Ponuku „Prepísať a zmazať“ vypnete v Nastaveniach → Súbory a prenosy → Súbory.": "You can turn off the “Overwrite and Delete” option in Settings → Files & Transfers → Files.",
     "do Koša sa nedá presunúť": "cannot be moved to the Trash",
     "priečinok sa medzitým zmenil – vynechané": "the folder changed in the meantime – skipped",
+    "%s: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%s: cloud-only or special Windows file – skipped",
+    "%s: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%s: a whole disk, the home folder or a system folder is not deleted this way",
+    "Niektoré položky sa nepodarilo zmazať": "Some items could not be deleted",
 }
 
 
@@ -14714,6 +14717,16 @@ class PreviewWindow(QDialog):
             super().keyPressEvent(event)
 
 
+def plain_warning(parent: QWidget, title: str, text: str) -> None:
+    """Upozornenie s menami súborov ako obyčajný text (QMessageBox by inak text s <…> vykreslil ako HTML)."""
+    box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", title, parent=parent)
+    box.setTextFormat(Qt.TextFormat.PlainText)
+    box.setInformativeText(text)
+    for label in box.findChildren(QLabel):
+        label.setTextFormat(Qt.TextFormat.PlainText)
+    box.exec()
+
+
 class ShredDialog(QDialog):
     """„Prepísať a zmazať“: druh disku úprimne, súhrn, Kôš na kľúči, súčet na potvrdenie (ako na macOS)."""
 
@@ -14819,7 +14832,7 @@ class ShredDialog(QDialog):
             errors = rsc_shred.remove_permanently(paths)
             reload()
             if errors:
-                QMessageBox.warning(window, "Rsync Commander", "\n".join(errors[:8]))
+                plain_warning(window, T("Niektoré položky sa nepodarilo zmazať"), "\n".join(errors[:8]))
             return
         if dialog.trash_box.isChecked():
             plan = rsc_shred.plan(paths, include=trash[0])
@@ -14861,11 +14874,11 @@ class ShredDialog(QDialog):
             errors, damaged = state["result"] or ([], None)
             reload()
             if damaged:
-                QMessageBox.warning(window, T("Prepisovanie zrušené"),
-                                    T("Súbor „%s“ sa stihol prepísať len čiastočne – jeho obsah je už poškodený, meno ostalo. Ostatné nezmazané položky sú nedotknuté.") % os.path.basename(damaged)
-                                    + ("\n\n" + "\n".join(errors[:8]) if errors else ""))
+                plain_warning(window, T("Prepisovanie zrušené"),
+                              T("Súbor „%s“ sa stihol prepísať len čiastočne – jeho obsah je už poškodený, meno ostalo. Ostatné nezmazané položky sú nedotknuté.") % os.path.basename(damaged)
+                              + ("\n\n" + "\n".join(errors[:8]) if errors else ""))
             elif errors:
-                QMessageBox.warning(window, T("Niektoré položky sa nepodarilo prepísať a zmazať"), "\n".join(errors[:8]))
+                plain_warning(window, T("Niektoré položky sa nepodarilo prepísať a zmazať"), "\n".join(errors[:8]))
         timer.timeout.connect(tick)
         timer.start(100)
 

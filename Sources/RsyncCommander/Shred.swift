@@ -80,6 +80,10 @@ enum Shred {
         let chosen = Set(paths.map { ($0 as NSString).standardizingPath })
         for raw in paths {
             let path = (raw as NSString).standardizingPath
+            if forbidden(path) {
+                result.problems.append(L("\(path): celý disk, domovský priečinok ani systémový priečinok sa takto nemaže"))
+                continue
+            }
             guard let st = lstatOf(path), let parent = identity((path as NSString).deletingLastPathComponent) else {
                 result.problems.append("\(path): \(errorText())")
                 continue
@@ -103,8 +107,26 @@ enum Shred {
         return result
     }
 
+    /// Celý disk, domovský priečinok a priečinky priamo v koreni (/Users, /System…) sa ako celok nemažú –
+    /// ani natrvalo, ani prepísaním (rovnako ako rsc_shred.forbidden).
+    static func forbidden(_ path: String) -> Bool {
+        let real = (path as NSString).resolvingSymlinksInPath
+        if real == "/" || mountRoot(real) == real || mountRoot(path) == path { return true }
+        // Dátový zväzok systému a jeho priečinky prvej úrovne (Users, Applications…).
+        let data = "/System/Volumes/Data"
+        if real == data || (real as NSString).deletingLastPathComponent == data { return true }
+        if let a = identity(real), let home = identity(NSHomeDirectory()), a == home { return true }
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: real, isDirectory: &isDir), isDir.boolValue,
+           (real as NSString).deletingLastPathComponent == "/" || (path as NSString).deletingLastPathComponent == "/" {
+            return true
+        }
+        return false
+    }
+
     struct ShredError: Error { let text: String }
-    struct Cancelled: Error {}
+    /// written = koľko bajtov aktuálneho súboru sa už prepísalo (0 = súbor je nedotknutý).
+    struct Cancelled: Error { var written: Int64 = 0 }
     /// Zápis zlyhal uprostred súboru (vytiahnutý kľúč, chyba disku) – súbor je už čiastočne prepísaný.
     struct Damaged: Error { let text: String }
 
@@ -121,8 +143,8 @@ enum Shred {
             fd = open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
             guard fd >= 0 else { throw ShredError(text: errorText()) }
             var st = stat()
+            // Pri nezhode sa popisovač zatvorí v deinit (objekt je už celý vytvorený) – nie tu, inak dvakrát.
             guard fstat(fd, &st) == 0, st.st_dev == item.parent.0, st.st_ino == item.parent.1 else {
-                close(fd)
                 throw ShredError(text: L("priečinok sa medzitým zmenil – vynechané"))
             }
         }
@@ -166,7 +188,7 @@ enum Shred {
         var block = [UInt8](repeating: 0, count: 1 << 20)
         lseek(fd, 0, SEEK_SET)
         while written < size {
-            if cancelled() { throw Cancelled() }
+            if cancelled() { throw Cancelled(written: written) }
             let count = Int(min(Int64(block.count), size - written))
             guard SecRandomCopyBytes(kSecRandomDefault, count, &block) == errSecSuccess else {
                 throw ShredError(text: L("náhodné dáta sa nepodarilo vytvoriť"))
@@ -199,8 +221,9 @@ enum Shred {
         guard renameat(parent.fd, parent.name, parent.fd, target) == 0 else { throw ShredError(text: errorText()) }
         guard unlinkat(parent.fd, target, item.kind == .dir ? AT_REMOVEDIR : 0) == 0 else {
             let problem = errorText()
-            // Napr. do priečinka medzitým pribudol súbor: vráti sa pôvodné meno, nech nezostane pod náhodným.
-            renameat(parent.fd, target, parent.fd, parent.name)
+            // Napr. do priečinka medzitým pribudol súbor: vráti sa pôvodné meno, nech nezostane pod náhodným –
+            // RENAME_EXCL: len ak to meno medzitým nikto nezabral.
+            renameatx_np(parent.fd, target, parent.fd, parent.name, UInt32(RENAME_EXCL))
             throw ShredError(text: problem)
         }
     }
@@ -221,8 +244,8 @@ enum Shred {
                             done += count
                             progress?(done, item.path)
                         }, cancelled: cancelled)
-                    } catch is Cancelled {
-                        return (errors, item.path)
+                    } catch let stop as Cancelled {
+                        return (errors, stop.written > 0 ? item.path : nil)
                     } catch let error as Damaged {
                         return (errors + ["\(item.path): \(error.text)"], item.path)
                     }

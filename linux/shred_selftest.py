@@ -87,6 +87,50 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
     check(head != SECRET[:len(head)] and SECRET[:64] not in head, "zrušenie: začiatok súboru už je prepísaný")
     big.unlink()
 
+    # 1c. Zrušenie pred prvým blokom (hneď pri prvom volaní, aj až vnútri prepisovania): súbor nedotknutý.
+    for first_call in (1, 2):
+        untouched = base / "nedotknuty.bin"
+        untouched.write_bytes(SECRET * 30)
+        plan = rsc_shred.plan([str(untouched)])
+        counter = {"n": 0}
+
+        def stop_at(limit: int = first_call, counter: dict = counter) -> bool:
+            counter["n"] += 1
+            return counter["n"] >= limit
+        errors, damaged = rsc_shred.run(plan, None, stop_at)
+        check(damaged is None and untouched.exists() and untouched.read_bytes() == SECRET * 30,
+              f"zrušenie pred prvým blokom: súbor nedotknutý, nehlási sa ako poškodený (volanie {first_call})")
+        untouched.unlink()
+
+    # 1d. Zakázané: koreň, domov, priečinok v koreni, koreň disku; bežné súbory a priečinky nie.
+    home_dir = os.path.expanduser("~")
+    probe = base / "bezny.txt"
+    probe.write_bytes(b"x")
+    forbidden_list = ["/", home_dir, "/usr"]
+    if sys.platform == "darwin" and os.path.ismount("/System/Volumes/Data"):   # koreň dátového zväzku macOS
+        forbidden_list.append("/System/Volumes/Data")
+    check(all(rsc_shred.forbidden(p) for p in forbidden_list) and not rsc_shred.forbidden(str(probe))
+          and not rsc_shred.forbidden(str(base)), "zakázané: koreň, domov, priečinok v koreni; dočasný súbor a priečinok nie")
+    home_plan = rsc_shred.plan([home_dir])   # iba plán, nič sa nespúšťa
+    check(not home_plan.items and len(home_plan.problems) == 1, "plán domovského priečinka: nič v položkách, jeden problém")
+    probe.unlink()
+
+    # 1e. Pripojený disk vnútri priečinka sa vynechá a hlási (ismount podvrhnuté – skutočné pripojenie chce root).
+    (base / "M" / "vnutri").mkdir(parents=True)
+    (base / "M" / "vnutri" / "a.txt").write_bytes(SECRET)
+    (base / "M" / "bezny.txt").write_bytes(SECRET)
+    mounted = str(base / "M" / "vnutri")
+    real_ismount = rsc_shred.os.path.ismount
+    rsc_shred.os.path.ismount = lambda p: True if str(p) == mounted else real_ismount(p)
+    try:
+        plan = rsc_shred.plan([str(base / "M")])
+    finally:
+        rsc_shred.os.path.ismount = real_ismount
+    check(all(i.path != mounted and not i.path.startswith(mounted + os.sep) for i in plan.items)
+          and any(mounted in p for p in plan.problems) and any(i.path == str(base / "M" / "bezny.txt") for i in plan.items),
+          "pripojený disk vnútri priečinka: vynechaný a hlásený")
+    check((base / "M" / "vnutri" / "a.txt").read_bytes() == SECRET, "pripojený disk vnútri: obsah nedotknutý")
+
     # 2. Odkaz (symlink): zmaže sa len odkaz, cieľ ostane nedotknutý.
     if not ON_WINDOWS:
         target = base / "ciel.txt"

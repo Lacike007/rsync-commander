@@ -381,6 +381,8 @@ EN = {
     "F8 už neponúkne „Prepísať a zmazať“.": "F8 will no longer offer “Overwrite and Delete”.",
     "Pri mazaní ponúkať aj „Prepísať a zmazať“": "When deleting, also offer “Overwrite and Delete”",
     "priečinok sa medzitým zmenil – vynechané": "the folder changed in the meantime – skipped",
+    "%s: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%s: cloud-only or special Windows file – skipped",
+    "%s: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%s: a whole disk, the home folder or a system folder is not deleted this way",
 }
 
 HELP_SK = """Rsync Commander v termináli – dva panely
@@ -3067,13 +3069,21 @@ class Commander(App):
                 return
             pane.selected.clear()
             if answer[0] == "plain":
-                self._fs_op(pane, "delete", paths)
+                self._shred_plain(pane, paths)
                 return
             full = shred.plan(paths, include=trash[0]) if answer[1] else plan
             screen = ShredProgress(full)
             self.push_screen(screen)
             self._shred_run(pane, full, screen)
         self.call_from_thread(self.push_screen, ShredScreen(paths, plan, info, trash), chosen)
+
+    @work(thread=True)
+    def _shred_plain(self, pane: Pane, paths: list[str]) -> None:
+        """„Len zmazať natrvalo“: rovnaké pravidlá ako prepisovanie (odkazy, iné disky)."""
+        errors = shredder().remove_permanently(paths)
+        if errors:
+            self.call_from_thread(self.notify, core.safe("\n".join(errors[:6])), severity="error", markup=False, timeout=15)
+        self.call_from_thread(self._reload_after, pane, None)
 
     @work(thread=True)
     def _shred_run(self, pane: Pane, plan, screen: "ShredProgress") -> None:

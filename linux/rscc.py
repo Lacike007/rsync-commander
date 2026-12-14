@@ -232,6 +232,8 @@ EN = {
     "priečinok sa medzitým zmenil – vynechané": "the folder changed in the meantime – skipped",
     "na tomto disku Kôš nie je – použite --permanent": "there is no Trash on this disk – use --permanent",
     "prepisovanie skončilo chybou": "overwriting ended with an error",
+    "%s: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%s: cloud-only or special Windows file – skipped",
+    "%s: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%s: a whole disk, the home folder or a system folder is not deleted this way",
 }
 
 LANG_CODE = "en"
@@ -1398,9 +1400,7 @@ def cmd_rm(args: list[str]) -> int:
             raise UsageError(T("rm: len súbory na tomto počítači (%s je na serveri).") % target)
         path = os.path.abspath(os.path.expanduser(resolved.rstrip("/\\" if ON_WINDOWS else "/") or resolved))
         # Koreň disku, pripojený disk ako celok, domovský priečinok a priečinky priamo v koreni (/etc, /Users…) nie.
-        real = os.path.realpath(path)
-        if os.path.dirname(real) == real or os.path.dirname(os.path.dirname(real)) == os.path.dirname(real) \
-                or real == os.path.realpath(os.path.expanduser("~")) or rsc_shred.mount_root(real) == real:
+        if rsc_shred.forbidden(path):
             raise UsageError(T("rm: „%s“ sa mazať nebude.") % path)
         if not os.path.lexists(path):
             fail(T("%s: neexistuje") % path)

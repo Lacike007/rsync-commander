@@ -1593,5 +1593,7 @@
  "Pokračovať? [a/N] ": "Continuer ? [o/N] ",
  "priečinok sa medzitým zmenil – vynechané": "le dossier a changé entre-temps – ignoré",
  "na tomto disku Kôš nie je – použite --permanent": "pas de Corbeille sur ce disque – utilisez --permanent",
- "prepisovanie skončilo chybou": "l’écrasement s’est terminé par une erreur"
+ "prepisovanie skončilo chybou": "l’écrasement s’est terminé par une erreur",
+ "%@: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%@ : fichier en ligne uniquement ou fichier Windows spécial – ignoré",
+ "%@: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%@ : un disque entier, le dossier personnel ou un dossier système ne se supprime pas ainsi"
 }
