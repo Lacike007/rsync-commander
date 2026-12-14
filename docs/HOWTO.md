@@ -662,6 +662,14 @@ file. Binary files and files over 50 MB are skipped.
 Double-click a result (or **Go to File**) to open its folder in the pane with the file
 selected. On a server the search runs `find`, and `grep` for text inside files.
 
+**List in the pane:** results can be shown in the pane as a list (**Show in the Pane**) and copied, moved or
+deleted as in a folder; `⌫` returns to the folder. The same is done by **To Panes** in the **Compare Folders**
+window (differing items: left ones on the left, right ones on the right; a side on a server is skipped) and by
+**Open File List…** (Pane menu on the Mac, File menu on Linux and Windows): pick a UTF-8 text file (at most 16 MB,
+at most 20,000 paths) with one path per line – absolute, with `~`, or relative to the folder of the list, `#`
+starts a comment – or a checksum list (`SHA256SUMS`). Only existing items on this computer are shown, and the
+status tells how many are missing.
+
 ## Change the date and attributes
 
 Right-click → **Change Date and Attributes…** (or **Tools**, `⌥⌘A`, `Ctrl+Alt+A` on Linux and Windows)
@@ -717,7 +725,9 @@ and choose **Checksums…** from the right-click menu (or **Tools → Checksums�
 You can hand files to the AI you already use. No key and no setup – the app opens the service
 in your browser and you decide what gets sent. The app itself sends nothing anywhere.
 
-1. Select files → right-click → **AI → Ask AI…** (or **Tools → Ask AI…**, `⌥⌘J`, `Ctrl+Alt+J`
+All AI features are in the **AI** menu in the menu bar (right after Tools) and, for files, in the right-click menu.
+
+1. Select files → right-click → **AI → Ask AI…** (or in the menu bar **AI → Ask AI…**, `⌥⌘J`, `Ctrl+Alt+J`
    on Linux and Windows).
 2. Pick the service (Claude, ChatGPT, Gemini, Copilot) and a **ready-made question** – summary,
    translation, proofreading, describe a picture, explain code, data into a table, better file
@@ -778,12 +788,12 @@ or LM Studio, the AI can answer right in the app. It is off by default.
 7. **Compare Folders → Summarize (AI)**: a few sentences on what differs and what to synchronize. Before
    sending, the window shows exactly what goes out – the paths of the differences (at most 300), never
    the contents of files – and sends only after **Send**.
-8. **Tools → Sort Folder (AI)…**: the AI gets only the names of the files in the folder (at most 300)
+8. **AI → Sort Folder (AI)…**: the AI gets only the names of the files in the folder (at most 300)
    and suggests subfolders (Invoices, Photos/2024 …). The table shows the suggestion; edit the target,
    uncheck what should stay, then **Move Selected**. Nothing is overwritten (a file whose name is already
    in the target stays put) and while the window is open, **Undo** moves everything back and removes the
    folders it created if they are empty.
-9. **Tools → What to Do with the Selected? (AI)…**: select up to 100 items in the pane (a folder on
+9. **AI → What to Do with the Selected? (AI)…**: select up to 100 items in the pane (a folder on
    this computer) and the AI gets only their **names, whether each is a folder or a file, and sizes** –
    never contents (the window names the server it goes to). It proposes at most 6 steps from a fixed
    list: pack into ZIP, make a PDF, convert to JPEG/PNG, recognize text, write SHA-256 checksums

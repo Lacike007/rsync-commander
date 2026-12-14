@@ -10,7 +10,7 @@ enum WindowCommand: Int {
     case multiRename, search, terminal, toggleHidden
     case pauseJob, cancelJob, scheduleJob
     case connect, preview, checksums, askAI, aiAgent, diffFiles, duplicates, tftp, serialConsole, attributes, spaceUsage
-    case tidy, forgetPair, wipeDevice, aiPlan
+    case tidy, forgetPair, wipeDevice, aiPlan, openList
 }
 
 extension NSTextField {
@@ -796,6 +796,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         switch command {
         case .filter: active.toggleFilter()
         case .connect: connectDialog()
+        case .openList: openFileList()
         case .forgetPair: forgetPairDialog()
         case .preview: active.togglePreview()
         case .folderSizes: active.computeFolderSizes()
@@ -992,6 +993,33 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         }, start: { [weak self] ready in
             if self?.onStart?(ready) == true { started?() }
         })
+    }
+
+    /// Panel → Otvoriť zoznam súborov…: cesty z textového súboru (alebo zo zoznamu kontrolných súčtov) ako virtuálny panel.
+    private func openFileList() {
+        let pane = active
+        let open = NSOpenPanel()
+        open.canChooseFiles = true
+        open.canChooseDirectories = false
+        open.allowsMultipleSelection = false
+        open.message = L("Vyberte textový súbor so zoznamom ciest (jedna na riadok) alebo zoznam kontrolných súčtov.")
+        open.beginSheetModal(for: window) { [weak self] response in
+            guard let self, response == .OK, let url = open.url else { return }
+            guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= 16 * 1024 * 1024,
+                  let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else {
+                self.warn(L("Zoznam sa nedá prečítať"), L("Čaká sa textový súbor v UTF-8 (najviac 16 MB)."))
+                return
+            }
+            let base = url.deletingLastPathComponent().path
+            let found = FileList.paths(fromText: text, base: base)
+            guard !found.paths.isEmpty else {
+                self.warn(L("V zozname nie je žiadna existujúca položka"), L("Cesty sa berú ako absolútne alebo vzhľadom na priečinok so zoznamom. Chýba: \(found.missing)"))
+                return
+            }
+            pane.showVirtual(title: url.lastPathComponent, folder: base, paths: found.paths)
+            pane.focus()
+            self.statusLabel.stringValue = L("Zo zoznamu: \(found.paths.count) položiek") + (found.missing > 0 ? " · " + L("chýba: \(found.missing)") : "")
+        }
     }
 
     /// Panel → Zrušiť prístup medzi servermi…: kľúč, ktorý appka nastavila pre prenos zo servera v aktívnom
@@ -1207,7 +1235,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Roztriedenie súborov aktívneho priečinka do podpriečinkov podľa návrhu AI (len názvy, s náhľadom).
-    /// Nástroje → Čo s označenými? (AI): AI navrhne kroky z pevného zoznamu akcií, vykonajú sa po odsúhlasení.
+    /// AI → Čo s označenými? (AI): AI navrhne kroky z pevného zoznamu akcií, vykonajú sa po odsúhlasení.
     private func aiPlan() {
         let pane = active
         guard !pane.isRemote, !pane.isArchive, !pane.isVirtual, !pane.path.isEmpty else {
@@ -1224,7 +1252,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             NotificationCenter.default.post(name: AI.showSettings, object: "api")
             return
         }
-        let other = passive.path.isEmpty || passive.isArchive || passive.isVirtual ? nil : passive.path
+        // Kopírovanie len do priečinka na tomto počítači – súbory nesmú odísť na server z návrhu AI.
+        let other = passive.path.isEmpty || passive.isArchive || passive.isVirtual || passive.isRemote ? nil : passive.path
         let controller = AIPlanController(paths: selection, otherPane: other)
         controller.onChange = { [weak self] in
             self?.left.reloadIfLocal()
@@ -1308,7 +1337,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             return
         }
         guard !files.isEmpty else {
-            warn(L("Nie sú označené žiadne súbory"), L("Označte súbory, s ktorými má AI pracovať. Priečinky sa do AI vložiť nedajú – na prácu s celým priečinkom je AI agent (Nástroje → Otvoriť AI agenta v tomto priečinku)."))
+            warn(L("Nie sú označené žiadne súbory"), L("Označte súbory, s ktorými má AI pracovať. Priečinky sa do AI vložiť nedajú – na prácu s celým priečinkom je AI agent (AI → Otvoriť AI agenta v tomto priečinku)."))
             return
         }
         let controller = AskAIController(paths: files)
@@ -1512,6 +1541,12 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         controller.onSync = { [weak self] jobs in
             // Úlohy sa spúšťajú až po zatvorení okna s porovnaním.
             DispatchQueue.main.async { self?.onStartTogether?(jobs) }
+        }
+        controller.onPanes = { [weak self] leftPaths, rightPaths in
+            guard let self else { return }
+            if !leftPaths.isEmpty { self.left.showVirtual(title: L("Rozdiely"), folder: self.left.path, paths: leftPaths) }
+            if !rightPaths.isEmpty { self.right.showVirtual(title: L("Rozdiely"), folder: self.right.path, paths: rightPaths) }
+            self.active.focus()
         }
         compare = controller
         controller.begin(on: window)

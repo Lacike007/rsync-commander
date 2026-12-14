@@ -646,6 +646,13 @@ názov prázdny a prehľadajú sa všetky súbory. Binárne súbory a súbory na
 Dvojklik na výsledok (alebo **Prejsť na súbor**) otvorí jeho priečinok
 v paneli a súbor označí. Na serveri sa na hľadanie spustí príkaz `find` a na text v súboroch `grep`.
 
+**Zoznam v paneli:** výsledky sa dajú ukázať v paneli ako zoznam (**Zobraziť v paneli**) a kopírovať, presúvať či
+mazať ako v priečinku; `⌫` sa vrátite do priečinka. To isté robí **Do panelov** v okne **Porovnať priečinky**
+(rozdielne položky: ľavé vľavo, pravé vpravo; strana na serveri sa preskočí) a **Otvoriť zoznam súborov…**
+(menu Panel na Macu, Súbor na Linuxe a Windowse): vyberiete textový súbor v UTF-8 (najviac 16 MB, najviac 20 000 ciest)
+s jednou cestou na riadok – absolútnou, s `~` alebo vzhľadom na priečinok so zoznamom, `#` začína komentár –
+alebo zoznam kontrolných súčtov (`SHA256SUMS`); ukážu sa len existujúce položky na tomto počítači a stav povie, koľko ich chýba.
+
 ## Zmeniť dátum a atribúty
 
 Pravý klik → **Zmeniť dátum a atribúty…** (alebo **Nástroje**, `⌥⌘A`, na Linuxe a Windowse `Ctrl+Alt+A`)
@@ -701,7 +708,9 @@ na Linuxe a Windowse `Ctrl+Alt+K`).
 Súbory sa dajú poslať do AI, ktorú už používate. Netreba kľúč ani nastavovanie – appka otvorí
 okno služby v prehliadači a o odoslaní rozhodnete vy. Sama nikam nič neposiela.
 
-1. Označte súbory → pravý klik → **AI → Spýtať sa AI…** (alebo **Nástroje → Spýtať sa AI…**, `⌥⌘J`,
+Všetky AI funkcie sú v hornom menu **AI** (hneď za Nástrojmi) a pri súboroch aj v menu po pravom kliku.
+
+1. Označte súbory → pravý klik → **AI → Spýtať sa AI…** (alebo v hornom menu **AI → Spýtať sa AI…**, `⌥⌘J`,
    na Linuxe a Windowse `Ctrl+Alt+J`).
 2. Vyberte službu (Claude, ChatGPT, Gemini, Copilot) a **hotovú otázku** – zhrnutie, preklad, kontrola
    chýb, popis obrázka, vysvetlenie kódu, údaje do tabuľky, návrh názvov – alebo napíšte vlastnú.
@@ -763,12 +772,12 @@ Ak máte API kľúč (Claude, OpenAI alebo Gemini) alebo vlastný server ako [Ol
 7. **Porovnať priečinky → Zhrnúť (AI)**: pár viet o tom, čo sa líši a čo synchronizovať. Pred odoslaním
    okno ukáže presne to, čo odíde – cesty rozdielov (najviac 300), nikdy obsah súborov – a odošle až po
    **Odoslať**.
-8. **Nástroje → Roztriediť priečinok (AI)…**: AI dostane len názvy súborov v priečinku (najviac 300)
+8. **AI → Roztriediť priečinok (AI)…**: AI dostane len názvy súborov v priečinku (najviac 300)
    a navrhne podpriečinky (Faktúry, Fotky/2024 …). Návrh vidíte v tabuľke; cieľ sa dá upraviť, čo má
    ostať, odznačte, potom **Presunúť označené**. Nič sa neprepíše (súbor, ktorého meno v cieli už je,
    ostane na mieste) a kým je okno otvorené, **Vrátiť späť** všetko presunie naspäť a vytvorené priečinky
    zmaže, ak sú prázdne.
-9. **Nástroje → Čo s označenými? (AI)…**: označte v paneli (priečinok na tomto počítači) najviac 100
+9. **AI → Čo s označenými? (AI)…**: označte v paneli (priečinok na tomto počítači) najviac 100
    položiek a AI dostane len ich **mená, či ide o priečinok alebo súbor, a veľkosti** – nikdy obsah (okno
    hovorí, na ktorý server to ide). Navrhne najviac 6 krokov z pevného zoznamu: zbaliť do ZIP, urobiť
    PDF, konvertovať na JPEG/PNG, rozpoznať text, zapísať kontrolné súčty SHA-256 (`SHA256SUMS.txt`),

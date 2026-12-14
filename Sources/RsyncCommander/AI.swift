@@ -653,7 +653,7 @@ final class AISettingsPane: NSObject, NSTextFieldDelegate {
         let agentStatusRow = NSStackView(views: [agentStatus, agentLink])
         agentStatusRow.orientation = .horizontal
         agentStatusRow.spacing = 8
-        let agentNote = CollapsibleNote(L("AI agent pracuje priamo so súbormi v priečinku: vie ich čítať, upravovať, premenovať či triediť – na všetko sa najprv opýta. Spustí sa v Termináli cez pravý klik → AI → Otvoriť AI agenta v tomto priečinku (alebo Nástroje → Otvoriť AI agenta v tomto priečinku). Inštaluje sa raz podľa návodu na odkaze; Claude Code vyžaduje predplatné Claude alebo účet API."))
+        let agentNote = CollapsibleNote(L("AI agent pracuje priamo so súbormi v priečinku: vie ich čítať, upravovať, premenovať či triediť – na všetko sa najprv opýta. Spustí sa v Termináli cez pravý klik → AI → Otvoriť AI agenta v tomto priečinku (alebo v hornom menu AI). Inštaluje sa raz podľa návodu na odkaze; Claude Code vyžaduje predplatné Claude alebo účet API."))
         let privacy = CollapsibleNote(L("Čo do AI vložíte, spracuje daná služba podľa svojich podmienok. Citlivé a firemné súbory posielajte len tam, kde to smiete (napr. do firemného ChatGPT)."))
 
         view.orientation = .vertical

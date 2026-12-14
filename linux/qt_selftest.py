@@ -280,6 +280,13 @@ check(tool_titles[:9] == [rc.T(t) for t in ("Porovnať priečinky…", "Porovna�
                                             "Hromadne premenovať…", "Zmeniť dátum a atribúty…", "Kontrolné súčty…",
                                             "Spočítať veľkosť priečinkov", "Čo zaberá miesto…")],
       f"ponuka Nástroje: poradie ako na macOS ({tool_titles[:9]})")
+# AI má vlastné menu za Nástrojmi a pred Úlohami; v Nástrojoch už AI položky nie sú.
+bar_titles = [a.text().replace("&", "") for a in window.menuBar().actions()]
+check(bar_titles.index("AI") == bar_titles.index(rc.T("Nástroje")) + 1 == bar_titles.index(rc.T("Úlohy")) - 1
+      and not any("AI" in t for t in tool_titles), f"menu AI medzi Nástrojmi a Úlohami ({bar_titles})")
+ai_titles = [a.text().replace("&", "").split("\t")[0] for a in window.ai_menu.actions() if a.text()]
+check(ai_titles == [rc.T(t) for t in ("Spýtať sa AI…", "Otvoriť AI agenta v tomto priečinku", "Roztriediť priečinok (AI)…",
+                                      "Čo s označenými? (AI)…", "Nastavenia AI…")], f"menu AI: položky ({ai_titles})")
 
 # Overenie a zrkadlenie
 window.set_active(window.left)
@@ -432,7 +439,7 @@ check(rc.Favorites.load() == [], "obľúbené: odobranie")
 
 # Menu má tie isté ponuky ako na macOS
 titles = [a.text() for a in window.menuBar().actions()]
-check(titles == ["Súbor", "Úpravy", "Panel", "Nástroje", "Úlohy", "Okno", "Pomocník"], f"hlavné menu {titles}")
+check(titles == ["Súbor", "Úpravy", "Panel", "Nástroje", "AI", "Úlohy", "Okno", "Pomocník"], f"hlavné menu {titles}")
 
 # Hromadné premenovanie: pravidlá (tie isté prípady ako --tools-selftest jadra) a premenovanie na disku
 R = rc.rename_rule
@@ -2230,6 +2237,13 @@ check(len(plan_steps([plan_step("zip", [0])] * 9)) == 6, "AI plán: najviac 6 kr
 check(rc.AIPlan.safe_name(".skryty") is None and rc.AIPlan.safe_name("-x") is None and rc.AIPlan.safe_name("a/b") == "a b"
       and rc.AIPlan.safe_name("\u202ecod.exe") == "cod.exe" and rc.AIPlan.safe_name("x" * 81) is None and rc.AIPlan.safe_name("NUL") is None,
       "AI plán: bezpečné mená")
+check(all(rc.AIPlan.safe_name(n) is None for n in ("con.txt", "Faktúry.", "LPT1", "COM¹", "lpt².log", "com³", "é" * 130))
+      and rc.AIPlan.safe_name("Konzola") == "Konzola", "AI plán: rezervované mená (aj s horným indexom), bodka na konci, viac ako 255 bajtov")
+check(len(plan_steps([plan_step("folder", [0], "A"), plan_step("rename", [0], "B"), plan_step("folder", [1, 0], "C"),
+                      plan_step("rename", [3], "D")])) == 2, "AI plán: položka sa presúva alebo premenúva najviac raz")
+check("1: ab (" in rc.AIPlan.prompt([rc.AIPlan.Item("x", False, 1), rc.AIPlan.Item("a\u202eb", False, 1)], "", None)
+      and "„ab“" in rc.AIPlan.describe(rc.AIPlan.Step("zip", (0,)), [rc.AIPlan.Item("a\u202eb\n", False, 1)]),
+      "AI plán: mená v prompte a v popise bez skrytých znakov a nových riadkov")
 check(rc.AIPlan.steps({"steps": "zlé"}, plan_items, None) == [] and plan_steps([plan_step("pdf", [1]), plan_step("pdf", [0, 1, 3]),
       plan_step("checksum", [0, 2]), plan_step("ocr", [3])]) == [rc.AIPlan.Step("pdf", (0, 1, 3), "", "x"), rc.AIPlan.Step("checksum", (0,), "", "x")],
       "AI plán: PDF len z vhodných súborov, súčty len zo súborov, OCR len z obrázkov a PDF")
@@ -2247,6 +2261,12 @@ perform(rc.AIPlan.Step("folder", (0, 1), "Nový"))
 check((plan_dir / "Nový" / "a.txt").read_text() == "a.txt" and (plan_dir / "Nový" / "b.txt").exists() and not (plan_dir / "a.txt").exists(),
       "AI plán: presun do nového priečinka")
 (plan_dir / "d.txt").write_text("d")
+try:
+    perform(rc.AIPlan.Step("folder", (3,), "Nový"))
+    existing = False
+except rc.AIPlan.Failure:
+    existing = True
+check(existing and (plan_dir / "d.txt").exists() and not (plan_dir / "Nový" / "d.txt").exists(), "AI plán: priečinok sa vytvára len nový, existujúci sa odmietne")
 (plan_dir / "Nový" / "c.txt").write_text("iný")
 try:
     perform(rc.AIPlan.Step("folder", (2,), "Nový"))
@@ -2308,6 +2328,74 @@ wait(lambda: not plan_window.executing, 15)
 check((plan_dir / "Hotové" / "e.txt").exists() and (plan_dir / "f.txt").exists() and plan_window.table.rowCount() == 0 and changed_count
       and not plan_window.run_button.isEnabled(), f"AI plán: vykonané a návrh vyčistený {plan_window.status.text()}")
 plan_window.done(0)
+
+# Presun bez prepísania: súbor aj priečinok, existujúci cieľ sa nedotkne
+mv_dir = base / "plan-mv"
+mv_dir.mkdir()
+(mv_dir / "s.txt").write_text("s")
+(mv_dir / "t.txt").write_text("t")
+(mv_dir / "dir").mkdir()
+(mv_dir / "dir" / "in.txt").write_text("in")
+rc.AIPlan.move_no_overwrite(str(mv_dir / "s.txt"), str(mv_dir / "n.txt"))
+check((mv_dir / "n.txt").read_text() == "s" and not (mv_dir / "s.txt").exists(), "AI plán: presun súboru bez prepísania")
+(mv_dir / "s.txt").write_text("s2")
+for source_name, target_name in (("s.txt", "t.txt"), ("dir", "t.txt")):
+    try:
+        rc.AIPlan.move_no_overwrite(str(mv_dir / source_name), str(mv_dir / target_name))
+        refused = False
+    except rc.AIPlan.Failure:
+        refused = True
+    check(refused and (mv_dir / "t.txt").read_text() == "t" and (mv_dir / source_name).exists(), f"AI plán: existujúci cieľ ({source_name}) sa neprepíše")
+rc.AIPlan.move_no_overwrite(str(mv_dir / "dir"), str(mv_dir / "dir2"))
+check((mv_dir / "dir2" / "in.txt").read_text() == "in" and not (mv_dir / "dir").exists(), "AI plán: presun priečinka")
+big = rc.AIPlanDialog(window, [str(mv_dir / f"x{i}") for i in range(rc.AIPlan.LIMIT + 5)], None)
+check(len(big.paths) == rc.AIPlan.LIMIT and big.total == rc.AIPlan.LIMIT + 5, "AI plán: najviac 100 položiek, vie sa o celkovom počte")
+big.done(0)
+
+# Otvoriť zoznam súborov…: cesty zo zoznamu (ako FileList.selfTest na macOS)
+present = {"/data/a.txt", "/data/sub/b.jpg", "/abs/c.pdf", "/data/d e.txt"}
+exists_in = lambda p: p in present  # noqa: E731
+listed, absent = rc.FileList.paths("# zoznam\na.txt\nsub/b.jpg\n\n/abs/c.pdf\nchyba.txt\na.txt\nsrv:/x\n../data/d e.txt\r\n", "/data", exists_in)
+check(listed == ["/data/a.txt", "/data/sub/b.jpg", "/abs/c.pdf", "/data/d e.txt"] and absent == 2 if not rc.ON_WINDOWS else True,
+      f"zoznam ciest: relatívne, absolútne, komentáre, opakovanie, server {listed} {absent}")
+sums_text = "a" * 64 + "  a.txt\n" + "b" * 64 + " *sub/b.jpg\n"
+check(rc.FileList.paths(sums_text, "/data", exists_in)[0] == ["/data/a.txt", "/data/sub/b.jpg"] or rc.ON_WINDOWS, "zoznam kontrolných súčtov")
+check(len(rc.FileList.paths("\n".join(f"f{i}" for i in range(rc.FileList.LIMIT + 10)), "/data", lambda p: True)[0]) == rc.FileList.LIMIT, "zoznam ciest: najviac 20000")
+list_dir = base / "listing"
+list_dir.mkdir()
+(list_dir / "one.txt").write_text("1")
+(list_dir / "paths.txt").write_text("one.txt\nchyba\n", encoding="utf-8")
+(list_dir / "bad.txt").write_bytes(b"\xff\xfe\x00")
+list_pane = window.active
+chosen_file = [str(list_dir / "paths.txt")]
+rc.QFileDialog.getOpenFileName = staticmethod(lambda *a, **k: (chosen_file[0], ""))
+window.open_file_list()
+check(list_pane.is_virtual and list_pane.virtual == ("paths.txt", [str(list_dir / "one.txt")]), f"otvorenie zoznamu: virtuálny panel {list_pane.virtual}")
+warnings = []
+original_warn = window.warn
+window.warn = lambda title, text="": warnings.append(title)
+for name, expected in (("bad.txt", "Zoznam sa nedá prečítať"), ("empty.txt", "V zozname nie je žiadna existujúca položka")):
+    (list_dir / "empty.txt").write_text("# nič\nneexistuje\n")
+    chosen_file[0] = str(list_dir / name)
+    window.open_file_list()
+    check(warnings and warnings[-1] == expected, f"otvorenie zoznamu: {name} -> {warnings}")
+window.warn = original_warn
+list_pane.navigate(str(list_dir))
+check(not list_pane.is_virtual, "otvorenie zoznamu: panel sa dá opustiť")
+
+# Porovnanie: „Do panelov“ – cesty rozdielov na strane na tomto počítači
+cmp_left, cmp_right = base / "cmpL", base / "cmpR"
+cmp_left.mkdir()
+cmp_right.mkdir()
+(cmp_left / "l.txt").write_text("l")
+(cmp_right / "r.txt").write_text("r")
+(cmp_left / "both.txt").write_text("1")
+(cmp_right / "both.txt").write_text("2")
+cmp_items = [{"path": "l.txt", "kind": "onlyLeft"}, {"path": "r.txt", "kind": "onlyRight"}, {"path": "both.txt", "kind": "differs"},
+             {"path": "gone.txt", "kind": "newerLeft"}, {"path": "amb\nx", "kind": "differs", "ambiguous": True}]
+check(rc.CompareDialog.pane_paths(cmp_items, str(cmp_left), True) == [str(cmp_left / "l.txt"), str(cmp_left / "both.txt")]
+      and rc.CompareDialog.pane_paths(cmp_items, str(cmp_right), False) == [str(cmp_right / "r.txt"), str(cmp_right / "both.txt")]
+      and rc.CompareDialog.pane_paths(cmp_items, "srv:/x", True) == [], "porovnanie: Do panelov – ľavé, pravé, server sa preskočí")
 
 settings_dialog = rc.SettingsDialog(window, "aiapi")
 check(settings_dialog.ai_tabs.currentWidget() is settings_dialog.ai_api_tab and settings_dialog.ai_api_tab.base.isVisibleTo(settings_dialog.ai_api_tab),

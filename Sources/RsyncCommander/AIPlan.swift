@@ -41,7 +41,7 @@ enum AIPlan {
 
     static func prompt(items: [Item], hint: String, otherPane: String?) -> String {
         let list = items.enumerated().map { index, item in
-            "\(index): \(item.name)" + (item.isFolder ? " (folder)" : " (\(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)))")
+            "\(index): \(AIAPI.visibleOnly(item.name))" + (item.isFolder ? " (folder)" : " (\(ByteCountFormatter.string(fromByteCount: item.size, countStyle: .file)))")
         }.joined(separator: "\n")
         let language = Lang.titles[Lang.current] ?? "English"
         return """
@@ -69,7 +69,12 @@ enum AIPlan {
     static func safeName(_ raw: String) -> String? {
         let text = AIAPI.visibleOnly(raw).components(separatedBy: CharacterSet(charactersIn: "/\\:*?\"<>|\0\n\r\t")).joined(separator: " ")
             .trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty, text.count <= 80, !text.hasPrefix("."), !text.hasPrefix("-"), text != "..", text != "." else { return nil }
+        guard !text.isEmpty, text.count <= 80, text.utf8.count <= 255, !text.hasPrefix("."), !text.hasPrefix("-"),
+              !text.hasSuffix(".") else { return nil }
+        // Rezervované mená Windows (aj s príponou) – nech sa návrh správa rovnako na všetkých systémoch.
+        let stem = text.split(separator: ".", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces).uppercased() } ?? ""
+        let reserved = ["CON", "PRN", "AUX", "NUL"] + (1...9).flatMap { ["COM\($0)", "LPT\($0)"] } + ["COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³"]
+        if reserved.contains(stem) { return nil }
         return text
     }
 
@@ -77,6 +82,7 @@ enum AIPlan {
     /// súborov, mená bez lomiek a skrytých mien, premenovanie zachová príponu. Čo nesedí, vypadne.
     static func steps(_ object: [String: Any], items: [Item], otherPane: String?) -> [Step] {
         var result: [Step] = []
+        var moved = Set<Int>()
         for raw in (object["steps"] as? [[String: Any]] ?? []).prefix(6) {
             guard let action = Action(rawValue: raw["action"] as? String ?? "") else { continue }
             var indexes: [Int] = []
@@ -120,6 +126,11 @@ enum AIPlan {
             case .copyOther:
                 guard otherPane != nil, !indexes.isEmpty else { continue }
             }
+            // Položka sa presúva alebo premenúva najviac raz – druhý krok by pracoval so starou cestou.
+            if action == .folder || action == .rename {
+                if indexes.contains(where: { moved.contains($0) }) { continue }
+                moved.formUnion(indexes)
+            }
             result.append(Step(action: action, items: indexes, name: name, why: why))
         }
         return result
@@ -127,7 +138,7 @@ enum AIPlan {
 
     /// Text kroku pre používateľa.
     static func describe(_ step: Step, items: [Item]) -> String {
-        let names = step.items.prefix(3).map { "„\(items[$0].name)“" }.joined(separator: ", ")
+        let names = step.items.prefix(3).map { "„\(AIAPI.visibleOnly(items[$0].name).replacingOccurrences(of: "\n", with: " "))“" }.joined(separator: ", ")
             + (step.items.count > 3 ? " " + L("a ďalšie (\(step.items.count - 3))") : "")
         switch step.action {
         case .zip: return L("Zbaliť do ZIP: \(names)")
@@ -175,6 +186,11 @@ enum AIPlan {
         expect(!more.contains { $0.action == .copyOther }, "kopírovanie do druhého panela len keď je k dispozícii")
         expect(Self.steps(["steps": Array(repeating: ["action": "zip", "items": [0], "name": "", "why": ""], count: 9)], items: items, otherPane: nil).count == 6,
                "najviac 6 krokov")
+        expect(safeName("con.txt") == nil && safeName("Faktúry.") == nil && safeName("LPT1") == nil && safeName("Konzola") == "Konzola",
+               "rezervované mená a bodka na konci")
+        let twice = Self.steps(["steps": [["action": "folder", "items": [0], "name": "A", "why": ""],
+                                          ["action": "rename", "items": [0], "name": "B", "why": ""]]], items: items, otherPane: nil)
+        expect(twice.count == 1, "položka sa presúva najviac raz")
         expect(safeName(".skryty") == nil && safeName("-x") == nil && safeName("a/b") == "a b" && safeName("\u{202E}cod.exe") == "cod.exe",
                "mená bez skrytých a otočených znakov")
         return failures

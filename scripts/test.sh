@@ -41,6 +41,29 @@ check "premenovanie, hľadanie, ikony (--tools-selftest)" "$BIN" --tools-selftes
 if [[ $MAC == 1 ]]; then
     check "vymazanie celého kľúča: výber zariadení (--wipe-selftest)" "$BIN" --wipe-selftest
     check "AI návrh krokov: overenie odpovede (--aiplan-selftest)" "$BIN" --aiplan-selftest
+    # Prepis reči: falošný whisper-cli (skutočný model sa v teste nesťahuje); MP3 ide cez ffmpeg na WAV 16 kHz.
+    mkdir -p "$WORK/wbin" "$WORK/wav"
+    cat > "$WORK/wbin/whisper-cli" <<'WSH'
+#!/bin/sh
+prefix=; input=; model=
+while [ $# -gt 0 ]; do case $1 in -of) prefix=$2; shift 2;; -f) input=$2; shift 2;; -m) model=$2; shift 2;; *) shift;; esac; done
+[ -f "$model" ] && [ -f "$input" ] && case $input in *.wav) ;; *) exit 3;; esac
+printf ' Dobrý deň, toto je skúška.\n' > "$prefix.txt"
+WSH
+    chmod +x "$WORK/wbin/whisper-cli"; touch "$WORK/ggml-tiny.bin"
+    print -n "RIFF" > "$WORK/wav/hlas.wav"; head -c 2000 /dev/zero >> "$WORK/wav/hlas.wav"
+    print x > "$WORK/wav/hlas.txt"
+    PATH="$WORK/wbin:$PATH" RSC_WHISPER_MODEL="$WORK/ggml-tiny.bin" "$BIN" --transcribe "$WORK/wav/hlas.wav" > "$WORK/tr.txt" 2>&1
+    [[ -f "$WORK/wav/hlas 2.txt" && "$(cat "$WORK/wav/hlas 2.txt")" == "Dobrý deň, toto je skúška." && "$(cat "$WORK/wav/hlas.txt")" == x ]] \
+        && pass "prepis reči: text vedľa súboru, existujúci .txt sa neprepíše" || { fail "prepis reči (whisper)"; sed 's/^/        /' "$WORK/tr.txt" }
+    if command -v ffmpeg > /dev/null; then
+        ffmpeg -nostdin -loglevel error -f lavfi -i anullsrc=r=44100:cl=stereo -t 1 "$WORK/wav/zvuk.mp3" 2> /dev/null
+        PATH="$WORK/wbin:$PATH" RSC_WHISPER_MODEL="$WORK/ggml-tiny.bin" "$BIN" --transcribe "$WORK/wav/zvuk.mp3" > "$WORK/tr.txt" 2>&1
+        [[ -f "$WORK/wav/zvuk.txt" ]] && pass "prepis reči: MP3 cez ffmpeg na WAV" || { fail "prepis reči: MP3 cez ffmpeg"; sed 's/^/        /' "$WORK/tr.txt" }
+    fi
+    PATH="/usr/bin:/bin" RSC_WHISPER_MODEL= "$BIN" --transcribe "$WORK/wav/hlas.wav" > "$WORK/tr.txt" 2>&1
+    grep -q '"error"' "$WORK/tr.txt" && pass "prepis reči bez whisperu povie, čo nainštalovať" \
+        || { fail "prepis reči bez whisperu"; sed 's/^/        /' "$WORK/tr.txt" }
     ram="$(diskutil image attach --noMount ram://131072 2> /dev/null | awk 'NR==1 {print $1}')"
     if [[ "$ram" == /dev/disk* ]]; then
         diskutil eraseDisk ExFAT RSCWIPE MBR "$ram" > /dev/null 2>&1

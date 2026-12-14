@@ -660,7 +660,7 @@ def parse_mac(json_text: str, refused: list | None = None) -> list[dict]:
 
 def _mac_devices(refused: list | None = None) -> list[dict]:
     try:
-        done = subprocess.run([_mac_engine(), "--wipe-list"], capture_output=True, timeout=120)
+        done = subprocess.run([_mac_engine(), "--wipe-list"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
     except (OSError, subprocess.SubprocessError, WipeError):
         return []
     return parse_mac(done.stdout.decode("utf-8", "replace"), refused) if done.returncode == 0 else []

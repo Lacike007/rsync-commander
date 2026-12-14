@@ -871,7 +871,7 @@ EN = {
     "Súbory (%d): %s%s": "Files (%d): %s%s",
     "%s nevie prevziať otázku z odkazu.": "%s cannot take a question from a link.",
     "%s nie je nainštalovaný. Návod: %s": "%s is not installed. How to install: %s",
-    "AI agent pracuje priamo so súbormi v priečinku: vie ich čítať, upravovať, premenovať či triediť – na všetko sa najprv opýta. Spustí sa v Termináli cez pravý klik → AI → Otvoriť AI agenta v tomto priečinku (alebo Nástroje → Otvoriť AI agenta v tomto priečinku). Inštaluje sa raz podľa návodu na odkaze; Claude Code vyžaduje predplatné Claude alebo účet API.": "An AI agent works with the files in the folder directly: it can read, edit, rename or sort them – and asks before doing anything. It starts in Terminal via right-click → AI → Open AI Agent in This Folder (or Tools → Open AI Agent in This Folder). Install it once following the link; Claude Code needs a Claude subscription or an API account.",
+    "AI agent pracuje priamo so súbormi v priečinku: vie ich čítať, upravovať, premenovať či triediť – na všetko sa najprv opýta. Spustí sa v Termináli cez pravý klik → AI → Otvoriť AI agenta v tomto priečinku (alebo v hornom menu AI). Inštaluje sa raz podľa návodu na odkaze; Claude Code vyžaduje predplatné Claude alebo účet API.": "An AI agent works with the files in the folder directly: it can read, edit, rename or sort them – and asks before doing anything. It starts in Terminal via right-click → AI → Open AI Agent in This Folder (or in the AI menu). Install it once following the link; Claude Code needs a Claude subscription or an API account.",
     "AI agent v Termináli": "AI Agent in Terminal",
     "AI v prehliadači": "AI in the Browser",
     "Agent:": "Agent:",
@@ -1126,7 +1126,7 @@ EN = {
     "Nenašiel sa textový editor. Vyberte ho v Nastaveniach: %s": "No text editor was found. Choose one in Settings: %s",
     "Niektorý z nových názvov už v priečinku existuje.": "One of the new names already exists in the folder.",
     "Odstrániť a spustiť novú": "Remove and Start the New One",
-    "Označte súbory, s ktorými má AI pracovať. Priečinky sa do AI vložiť nedajú – na prácu s celým priečinkom je AI agent (Nástroje → Otvoriť AI agenta v tomto priečinku).": "Select the files the AI should work with. Folders cannot be put into an AI – for a whole folder use the AI agent (Tools → Open AI Agent in This Folder).",
+    "Označte súbory, s ktorými má AI pracovať. Priečinky sa do AI vložiť nedajú – na prácu s celým priečinkom je AI agent (AI → Otvoriť AI agenta v tomto priečinku).": "Select the files the AI should work with. Folders cannot be put into an AI – for a whole folder use the AI agent (AI → Open AI Agent in This Folder).",
     "Použiť aj tak": "Use Anyway",
     "Presunúť položky (%d) do koša?": "Move the items (%d) to the Trash?",
     "Príkazový riadok (cmd)": "Command Prompt (cmd)",
@@ -1539,6 +1539,20 @@ EN = {
     "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "After overwriting, it could not be verified that the device is zeroed – do not treat it as erased or usable. Format it again.",
     "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "The device was overwritten, but the partition could not be created or formatted – format it again.",
     "Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "The elevated helper command could not be started. Nothing was erased.",
+    "Skopírovať do druhého panela: položky sa medzitým presunuli (%s).": "Copy to the other pane: the items have been moved in the meantime (%s).",
+    "(berie sa prvých %s z %s)": "(taking the first %s of %s)",
+    "Pre nový návrh otvorte okno znova.": "To get a new suggestion, open the window again.",
+    "„%s“ už existuje – zvoľte iné meno alebo položky presuňte ručne.": "“%s” already exists – choose another name or move the items manually.",
+    "Do panelov": "To Panes",
+    "Rozdielne položky sa ukážu v paneloch ako zoznam (ľavé vľavo, pravé vpravo) – dajú sa kopírovať, presúvať či mazať ako v priečinku. ⌫ sa vráti do priečinka.": "The differing items are shown in the panes as a list (left ones on the left, right ones on the right) – they can be copied, moved or deleted as in a folder. ⌫ returns to the folder.",
+    "Otvoriť zoznam súborov…": "Open File List…",
+    "Vyberte textový súbor so zoznamom ciest (jedna na riadok) alebo zoznam kontrolných súčtov.": "Choose a text file with a list of paths (one per line) or a checksum list.",
+    "Zoznam sa nedá prečítať": "The list cannot be read",
+    "Čaká sa textový súbor v UTF-8 (najviac 16 MB).": "A UTF-8 text file is expected (at most 16 MB).",
+    "V zozname nie je žiadna existujúca položka": "The list contains no existing item",
+    "Cesty sa berú ako absolútne alebo vzhľadom na priečinok so zoznamom. Chýba: %s": "Paths are taken as absolute or relative to the folder containing the list. Missing: %s",
+    "Zo zoznamu: %s položiek": "From the list: %s items",
+    "chýba: %s": "missing: %s",
 }
 
 
@@ -11351,7 +11365,7 @@ class AISettingsTab(QWidget):
         layout.addWidget(heading(T("AI agent v Termináli")))
         layout.addLayout(agent_form)
         layout.addLayout(status_row)
-        layout.addWidget(CollapsibleNote(T("AI agent pracuje priamo so súbormi v priečinku: vie ich čítať, upravovať, premenovať či triediť – na všetko sa najprv opýta. Spustí sa v Termináli cez pravý klik → AI → Otvoriť AI agenta v tomto priečinku (alebo Nástroje → Otvoriť AI agenta v tomto priečinku). Inštaluje sa raz podľa návodu na odkaze; Claude Code vyžaduje predplatné Claude alebo účet API.")))
+        layout.addWidget(CollapsibleNote(T("AI agent pracuje priamo so súbormi v priečinku: vie ich čítať, upravovať, premenovať či triediť – na všetko sa najprv opýta. Spustí sa v Termináli cez pravý klik → AI → Otvoriť AI agenta v tomto priečinku (alebo v hornom menu AI). Inštaluje sa raz podľa návodu na odkaze; Claude Code vyžaduje predplatné Claude alebo účet API.")))
         layout.addSpacing(10)
         layout.addWidget(CollapsibleNote(T("Čo do AI vložíte, spracuje daná služba podľa svojich podmienok. Citlivé a firemné súbory posielajte len tam, kde to smiete (napr. do firemného ChatGPT).")))
         layout.addStretch(1)
@@ -12669,7 +12683,8 @@ class AIPlan:
     LIMIT = 100
     ACTIONS = ("zip", "pdf", "jpeg", "png", "ocr", "checksum", "folder", "rename", "copy_other")
     # Mená, ktoré Windows berie ako zariadenia (aj s príponou); nový priečinok ani nové meno ich nemá dostať.
-    RESERVED = frozenset(["con", "prn", "aux", "nul"] + [f"com{n}" for n in range(1, 10)] + [f"lpt{n}" for n in range(1, 10)])
+    RESERVED = frozenset(["con", "prn", "aux", "nul"] + [f"com{n}" for n in range(1, 10)] + [f"lpt{n}" for n in range(1, 10)]
+                          + ["com¹", "com²", "com³", "lpt¹", "lpt²", "lpt³"])
 
     @dataclass(frozen=True)
     class Item:
@@ -12694,7 +12709,7 @@ class AIPlan:
 
     @staticmethod
     def prompt(items: list, hint: str, other_pane: str | None) -> str:
-        listing = "\n".join(f"{i}: {item.name}" + (" (folder)" if item.is_folder else f" ({human_size(item.size)})")
+        listing = "\n".join(f"{i}: {AIAPI.visible_only(item.name)}" + (" (folder)" if item.is_folder else f" ({human_size(item.size)})")
                             for i, item in enumerate(items))
         language = LANGUAGE_TITLES.get(LANG_CODE, "English")
         return ("A user selected these items in a file manager (index: name). You see only names, types and sizes, not contents.\n"
@@ -12719,7 +12734,7 @@ class AIPlan:
     def safe_name(raw: str) -> str | None:
         """Meno pre nový priečinok alebo premenovanie: jedna časť cesty, bez skrytých mien a zvláštnych znakov."""
         text = re.sub(r'[/\\:*?"<>|\0\n\r\t]', " ", AIAPI.visible_only(raw)).strip()
-        if (not text or len(text) > 80 or text.startswith((".", "-")) or text.endswith(".")
+        if (not text or len(text) > 80 or len(text.encode("utf-8", "replace")) > 255 or text.startswith((".", "-")) or text.endswith(".")
                 or text.split(".")[0].rstrip().casefold() in AIPlan.RESERVED):
             return None
         return text
@@ -12739,6 +12754,7 @@ class AIPlan:
         """Prísne overenie odpovede AI: len známe akcie, len indexy z označených položiek, akcie len na vhodné druhy
         súborov, mená bez lomiek a skrytých znakov, premenovanie zachová príponu. Čo nesedí, vypadne."""
         result: list = []
+        moved: set[int] = set()
         raw_steps = obj.get("steps") if isinstance(obj, dict) else None
         for raw in (raw_steps if isinstance(raw_steps, list) else [])[:6]:
             if not isinstance(raw, dict) or not isinstance(raw.get("action"), str) or raw["action"] not in AIPlan.ACTIONS:
@@ -12792,12 +12808,17 @@ class AIPlan:
             elif action == "copy_other":
                 if other_pane is None or not indexes:
                     continue
+            # Položka sa presúva alebo premenúva najviac raz – druhý krok by pracoval so starou cestou.
+            if action in ("folder", "rename"):
+                if any(i in moved for i in indexes):
+                    continue
+                moved.update(indexes)
             result.append(AIPlan.Step(action, tuple(indexes), name, why))
         return result
 
     @staticmethod
     def describe(step: "AIPlan.Step", items: list) -> str:
-        names = ", ".join(f"„{items[i].name}“" for i in step.items[:3])
+        names = ", ".join("„" + AIAPI.visible_only(items[i].name).replace("\n", " ") + "“" for i in step.items[:3])
         if len(step.items) > 3:
             names += " " + T("a ďalšie (%s)") % (len(step.items) - 3)
         if step.action == "folder":
@@ -12811,6 +12832,24 @@ class AIPlan:
 
     class Failure(Exception):
         pass
+
+    @staticmethod
+    def move_no_overwrite(source: str, target: str) -> None:
+        """Presun, ktorý nikdy neprepíše (ani keď sa cieľ objaví medzitým): súbor cez tvrdý odkaz + zmazanie zdroja,
+        priečinok (alebo systém bez tvrdých odkazov) cez kontrolu + premenovanie (Windows ho neprepíše tak či tak)."""
+        if not os.path.islink(source) and os.path.isfile(source):
+            try:
+                os.link(source, target)  # zlyhá, ak cieľ existuje
+            except FileExistsError:
+                raise AIPlan.Failure(T("„%s“ už existuje.") % os.path.basename(target)) from None
+            except (OSError, NotImplementedError, AttributeError):
+                pass  # súborový systém tvrdé odkazy nepozná – padne sa na premenovanie
+            else:
+                os.unlink(source)
+                return
+        if os.path.lexists(target):
+            raise AIPlan.Failure(T("„%s“ už existuje.") % os.path.basename(target))
+        os.rename(source, target)
 
     @staticmethod
     def perform(step: "AIPlan.Step", paths: list[str], folder: str) -> None:
@@ -12846,17 +12885,15 @@ class AIPlan:
             if name is None:
                 raise AIPlan.Failure(T("Neplatné meno priečinka."))
             directory = os.path.join(folder, name)
+            # Len NOVÝ priečinok (tak to krok aj hovorí); existujúci, odkaz či súbor toho mena sa nepoužije.
             if os.path.lexists(directory):
-                # Existujúci priečinok len ak je skutočný (nie odkaz, ktorý by viedol inam).
-                if os.path.islink(directory) or not stat.S_ISDIR(os.lstat(directory).st_mode):
-                    raise AIPlan.Failure(T("„%s“ už existuje a nie je to priečinok.") % name)
-            else:
-                os.mkdir(directory)
+                raise AIPlan.Failure(T("„%s“ už existuje – zvoľte iné meno alebo položky presuňte ručne.") % name)
+            os.mkdir(directory)
             for path in chosen:
                 target = os.path.join(directory, os.path.basename(path))
                 if os.path.lexists(target) or os.path.normcase(os.path.realpath(path)) == os.path.normcase(os.path.realpath(directory)):
                     raise AIPlan.Failure(T("V priečinku „%s“ už je „%s“.") % (name, os.path.basename(path)))
-                os.rename(path, target)
+                AIPlan.move_no_overwrite(path, target)
         elif step.action == "rename":
             name = AIPlan.safe_name(step.name)
             if not chosen or name is None:
@@ -12864,11 +12901,11 @@ class AIPlan:
             target = os.path.join(folder, name)
             if os.path.lexists(target):
                 raise AIPlan.Failure(T("„%s“ už existuje.") % name)
-            os.rename(chosen[0], target)
+            AIPlan.move_no_overwrite(chosen[0], target)
 
 
 class AIPlanDialog(QDialog):
-    """Nástroje → „Čo s označenými? (AI)“: AI navrhne kroky (AIPlan), používateľ ich skontroluje a odznačí; vykonajú sa až
+    """AI → „Čo s označenými? (AI)“: AI navrhne kroky (AIPlan), používateľ ich skontroluje a odznačí; vykonajú sa až
     po kliknutí, jeden po druhom, mimo hlavného vlákna. Nič sa nemaže ani neprepisuje. To isté ako AIPlanController na macOS."""
     suggested = Signal(int, bool, object)
     finished_run = Signal(list, list, list)
@@ -12877,6 +12914,7 @@ class AIPlanDialog(QDialog):
 
     def __init__(self, parent: QWidget, paths: list[str], other_pane: str | None) -> None:
         super().__init__(parent)
+        self.total = len(paths)
         self.paths = paths[:AIPlan.LIMIT]
         self.folder = os.path.dirname(self.paths[0]) if self.paths else ""
         self.other_pane = other_pane
@@ -12898,7 +12936,8 @@ class AIPlanDialog(QDialog):
         font = title.font()
         font.setBold(True)
         title.setFont(font)
-        place = QLabel(T("Označené: %s v %s") % (len(self.items), self.folder))
+        place = QLabel(T("Označené: %s v %s") % (len(self.items), self.folder)
+                       + (" " + T("(berie sa prvých %s z %s)") % (AIPlan.LIMIT, self.total) if self.total > AIPlan.LIMIT else ""))
         place.setTextFormat(Qt.TextFormat.PlainText)
         place.setStyleSheet(FILL_DIM)
         self.hint = QLineEdit()
@@ -13056,17 +13095,16 @@ class AIPlanDialog(QDialog):
 
     def _finished_run(self, done: list, failed: list, copies: list) -> None:
         self.executing = False
-        self.suggest.setEnabled(bool(self.items))
+        # Položky sa mohli presunúť či premenovať – nový návrh až po novom otvorení okna.
+        self.suggest.setEnabled(False)
         self.changed.emit()
         # Položky mohol predchádzajúci krok presunúť: kopíruje sa len to, čo na pôvodnom mieste ešte je.
         present = [p for p in copies if os.path.lexists(p)]
-        for path in copies:
-            if path not in present:
-                failed.append(T("Skopírovať do druhého panela: %s") % f"„{os.path.basename(path)}“" + " – "
-                              + T("Súbor sa nedá prečítať: %s") % os.path.basename(path))
+        if len(present) < len(copies):
+            failed.append(T("Skopírovať do druhého panela: položky sa medzitým presunuli (%s).") % (len(copies) - len(present)))
         if present:
             self.copy_requested.emit(present)
-        text = T("Hotovo: %s krokov.") % (len(done) + (1 if present else 0))
+        text = T("Hotovo: %s krokov.") % (len(done) + (1 if copies else 0)) + " " + T("Pre nový návrh otvorte okno znova.")
         if present:
             text += " " + T("Kopírovanie beží v okne Prenosy.")
         if failed:
@@ -15112,6 +15150,47 @@ class RemoteEditor(QObject):
         self._engine([target, str(session["local"]), "--extra-args", "--ignore-times"], uploaded)
 
 
+class FileList:
+    """Súbor → Otvoriť zoznam súborov…: textový súbor s cestami (jedna na riadok, aj zoznam kontrolných súčtov
+    SHA256SUMS / .md5) sa ukáže ako virtuálny panel. To isté ako FileList.swift na macOS."""
+    LIMIT = 20_000
+    MAX_BYTES = 16 * 1024 * 1024
+
+    @staticmethod
+    def paths(text: str, base: str, exists=os.path.exists) -> tuple[list[str], int]:
+        """Cesty zo zoznamu: absolútne, s ~ alebo relatívne k priečinku zoznamu; prázdne riadky a # komentáre sa vynechajú.
+        Zoznam kontrolných súčtov sa rozpozná a vezmú sa z neho mená súborov. Vráti existujúce cesty bez opakovania
+        a počet chýbajúcich."""
+        result: list[str] = []
+        seen: set[str] = set()
+        missing = 0
+        lines = [line for line in text.replace("\r\n", "\n").split("\n") if line]
+        listed = Checksum.parse_list(text, None)
+        names = [name for _, name in listed] if len(listed) >= max(1, sum(1 for line in lines if line.strip()) // 2) else lines
+        for raw in names:
+            line = raw.strip(" \t")
+            if not line or line.startswith("#") or "\0" in line:
+                continue
+            # Cesty na serveri (server:/…) zoznam nepreberá – panel ukazuje len tento počítač.
+            if is_remote(line):
+                missing += 1
+                continue
+            path = os.path.expanduser(line)
+            if not os.path.isabs(path):
+                path = os.path.join(base, path)
+            path = os.path.normpath(path)
+            if path in seen:
+                continue
+            seen.add(path)
+            if exists(path):
+                result.append(path)
+            else:
+                missing += 1
+            if len(result) >= FileList.LIMIT:
+                break
+        return result, missing
+
+
 class CompareDialog(QDialog):
     """Rozdiely medzi panelmi: pri každom súbore zaškrtávacie políčko a smer prenosu (ako na macOS)."""
 
@@ -15155,12 +15234,21 @@ class CompareDialog(QDialog):
         self.summarize.setEnabled(False)
         self.summarize.setVisible(AIAPI.ready())
         self.summarize.clicked.connect(self.summarize_ai)
+        # Rozdielne položky do panelov ako zoznam (virtuálny panel): ľavé vľavo, pravé vpravo (len strany na tomto počítači).
+        self.to_panes = QPushButton(T("Do panelov"))
+        self.to_panes.setAutoDefault(False)
+        self.to_panes.setEnabled(False)
+        self.to_panes.setToolTip(T("Rozdielne položky sa ukážu v paneloch ako zoznam (ľavé vľavo, pravé vpravo) – dajú sa kopírovať, presúvať či mazať ako v priečinku. ⌫ sa vráti do priečinka."))
+        self.to_panes.setVisible(not (is_remote(left) and is_remote(right)))
+        self.to_panes.clicked.connect(self.panes_tapped)
+        self.panes: tuple[list[str], list[str]] | None = None
         tools = QHBoxLayout()
         tools.addWidget(check_all)
         tools.addWidget(check_none)
         tools.addStretch(1)
         tools.addWidget(self.checksum)
         tools.addWidget(self.summarize)
+        tools.addWidget(self.to_panes)
         tools.addWidget(self.again)
 
         self.table = QTableWidget(0, 4)
@@ -15218,6 +15306,22 @@ class CompareDialog(QDialog):
 
     # Porovnanie
 
+    @staticmethod
+    def pane_paths(items: list, root: str, left: bool) -> list[str]:
+        """Rozdielne položky, ktoré na danej strane existujú (len strana na tomto počítači, bez nejednoznačných názvov)."""
+        if is_remote(root):
+            return []
+        skip = "onlyRight" if left else "onlyLeft"
+        found = (local_path(os.path.join(root, i["path"])) for i in items if not i.get("ambiguous") and i["kind"] != skip)
+        return [path for path in found if os.path.lexists(path)]
+
+    def panes_tapped(self) -> None:
+        left, right = self.pane_paths(self.items, self.left, True), self.pane_paths(self.items, self.right, False)
+        if not left and not right:
+            return
+        self.panes = (left, right)
+        self.accept()
+
     def summarize_ai(self) -> None:
         if not self.items:
             return
@@ -15233,6 +15337,7 @@ class CompareDialog(QDialog):
         self.compared = False
         self.items = []
         self.summarize.setEnabled(False)
+        self.to_panes.setEnabled(False)
         self.fill()
         self.status.setText(T("Porovnávam…"))
         self.again.setEnabled(False)
@@ -15275,6 +15380,7 @@ class CompareDialog(QDialog):
             answer = {"error": raw[:300] or "?"}
         self.items = [i for i in answer.get("items", []) if isinstance(i, dict) and i.get("kind") in self.STATES]
         self.summarize.setEnabled(bool(self.items))
+        self.to_panes.setEnabled(bool(self.items))
         self.fill()
         if answer.get("error"):
             self.status.setText(T("Porovnanie zlyhalo: %s") % answer["error"])
@@ -16798,6 +16904,7 @@ class MainWindow(QMainWindow):
         file_menu = bar.addMenu(T("Súbor"))
         add(file_menu, "Pripojiť sa k serveru…", self.connect_dialog, "Ctrl+K")
         add(file_menu, "Zrušiť prístup medzi servermi…", self.forget_pair)
+        add(file_menu, "Otvoriť zoznam súborov…", self.open_file_list)
         add(file_menu, "Vysypať kôš…", self.empty_trash)
         file_menu.addSeparator()
         add(file_menu, "Nastavenia…", self.open_settings, "Ctrl+,")
@@ -16840,13 +16947,18 @@ class MainWindow(QMainWindow):
         add(tools, "TFTP – zariadenie v sieti…", self.tftp)
         add(tools, "Sériová konzola…", self.serial_console)
         add(tools, "Vymazať celý USB kľúč alebo kartu…", self.wipe_device)
-        tools.addSeparator()
-        add(tools, "Spýtať sa AI…", self.ask_ai, "Ctrl+Alt+J")
-        add(tools, "Otvoriť AI agenta v tomto priečinku", self.open_ai_agent, "Ctrl+Alt+Shift+J")
-        add(tools, "Roztriediť priečinok (AI)…", self.tidy_folder)
-        add(tools, "Čo s označenými? (AI)…", self.ai_plan)
-        add(tools, "Nastavenia AI…", lambda: self.open_settings("ai"))
         self.tools_menu = tools
+
+        # AI má vlastné menu hneď za Nástrojmi (pred Úlohami) – rovnako ako na macOS.
+        ai = bar.addMenu("AI")
+        add(ai, "Spýtať sa AI…", self.ask_ai, "Ctrl+Alt+J")
+        add(ai, "Otvoriť AI agenta v tomto priečinku", self.open_ai_agent, "Ctrl+Alt+Shift+J")
+        ai.addSeparator()
+        add(ai, "Roztriediť priečinok (AI)…", self.tidy_folder)
+        add(ai, "Čo s označenými? (AI)…", self.ai_plan)
+        ai.addSeparator()
+        add(ai, "Nastavenia AI…", lambda: self.open_settings("ai"))
+        self.ai_menu = ai
 
         self.jobs_menu = bar.addMenu(T("Úlohy"))
         self.jobs_menu.setToolTipsVisible(True)
@@ -17312,7 +17424,7 @@ class MainWindow(QMainWindow):
             entry = pane.current_entry()
             files = [entry.path] if entry and not entry.is_parent and not entry.is_dir else []
         if not files:
-            self.warn(T("Nie sú označené žiadne súbory"), T("Označte súbory, s ktorými má AI pracovať. Priečinky sa do AI vložiť nedajú – na prácu s celým priečinkom je AI agent (Nástroje → Otvoriť AI agenta v tomto priečinku)."))
+            self.warn(T("Nie sú označené žiadne súbory"), T("Označte súbory, s ktorými má AI pracovať. Priečinky sa do AI vložiť nedajú – na prácu s celým priečinkom je AI agent (AI → Otvoriť AI agenta v tomto priečinku)."))
             return
         dialog = AskAIDialog(self, files)
         self.ai_dialog = dialog
@@ -17338,7 +17450,7 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def ai_plan(self) -> None:
-        """Nástroje → Čo s označenými? (AI): AI navrhne kroky z pevného zoznamu akcií, vykonajú sa po odsúhlasení."""
+        """AI → Čo s označenými? (AI): AI navrhne kroky z pevného zoznamu akcií, vykonajú sa po odsúhlasení."""
         pane = self.active
         if pane.remote or pane.archive or pane.is_virtual or not pane.path:
             self.warn(T("Návrh funguje pre položky na tomto počítači"), T("Otvorte v paneli priečinok na disku a označte súbory."))
@@ -18255,6 +18367,11 @@ class MainWindow(QMainWindow):
         # Úlohy sa spúšťajú až po zatvorení okna s porovnaním: najviac jedna doprava a jedna doľava. Patria k sebe:
         # otázka „hneď alebo do fronty“ najviac raz, obe pôjdu rovnako.
         self.transfers.add_together(dialog.jobs)
+        if dialog.panes:
+            for pane, paths in ((self.left, dialog.panes[0]), (self.right, dialog.panes[1])):
+                if paths:
+                    pane.show_virtual(T("Rozdiely"), pane.path, paths)
+            self.active.table.setFocus()
 
     def check_overwrite(self, job: Job) -> None:
         """Ako na macOS: pred kopírovaním zistí, ktoré súbory v cieli už sú a líšia sa."""
@@ -18435,6 +18552,33 @@ class MainWindow(QMainWindow):
                                     str((result or {}).get("detail") or T("Kontrola spojenia medzi servermi nevrátila výsledok.")),
                                     pair, proceed)
         run_engine_json(self, ["--pair-setup", a, b], done, 300_000)
+
+    def open_file_list(self) -> None:
+        """Súbor → Otvoriť zoznam súborov…: cesty z textového súboru (alebo zo zoznamu súčtov) ako virtuálny panel."""
+        pane = self.active
+        chosen, _ = QFileDialog.getOpenFileName(self, T("Vyberte textový súbor so zoznamom ciest (jedna na riadok) alebo zoznam kontrolných súčtov."),
+                                                pane.path if pane.plain else str(Path.home()))
+        if not chosen:
+            return
+        try:
+            if os.path.getsize(chosen) > FileList.MAX_BYTES:
+                raise ValueError
+            with open(chosen, "rb") as handle:
+                text = handle.read(FileList.MAX_BYTES + 1).decode("utf-8")
+            if len(text.encode("utf-8")) > FileList.MAX_BYTES:
+                raise ValueError
+        except (OSError, ValueError):  # UnicodeDecodeError je ValueError
+            self.warn(T("Zoznam sa nedá prečítať"), T("Čaká sa textový súbor v UTF-8 (najviac 16 MB)."))
+            return
+        base = os.path.dirname(os.path.abspath(chosen))
+        found, missing = FileList.paths(text, base)
+        if not found:
+            self.warn(T("V zozname nie je žiadna existujúca položka"),
+                      T("Cesty sa berú ako absolútne alebo vzhľadom na priečinok so zoznamom. Chýba: %s") % missing)
+            return
+        pane.show_virtual(os.path.basename(chosen), base, found)
+        pane.table.setFocus()
+        self.status(T("Zo zoznamu: %s položiek") % len(found) + (" · " + T("chýba: %s") % missing if missing else ""))
 
     def forget_pair(self) -> None:
         """Súbor → Zrušiť prístup medzi servermi…: kľúč na A a jeho riadok na B (A = aktívny panel, B = druhý)."""

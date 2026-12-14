@@ -2145,6 +2145,11 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             add(ocrSources.count > 1 ? L("Rozpoznať text (\(ocrSources.count))") : L("Rozpoznať text"),
                 #selector(quickRecognize(_:)), ocrSources, to: menu)
         }
+        let audio = files.filter(Whisper.isAudio)
+        if !audio.isEmpty {
+            add(audio.count > 1 ? L("Prepísať reč na text (\(audio.count))") : L("Prepísať reč na text"),
+                #selector(quickTranscribe(_:)), audio, to: menu)
+        }
         if !images.isEmpty {
             menu.addItem(.separator())
             add(L("Otočiť doľava"), #selector(quickRotate(_:)), (QuickActions.Rotation.left, images), to: menu)
@@ -2168,6 +2173,11 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     @objc private func quickMakePDF(_ sender: NSMenuItem) {
         guard let paths = sender.representedObject as? [String] else { return }
         runQuickAction { [try QuickActions.makePDF(paths)] }
+    }
+
+    @objc private func quickTranscribe(_ sender: NSMenuItem) {
+        guard let paths = sender.representedObject as? [String] else { return }
+        runQuickAction { try Whisper.transcribe(paths) }
     }
 
     @objc private func quickRecognize(_ sender: NSMenuItem) {

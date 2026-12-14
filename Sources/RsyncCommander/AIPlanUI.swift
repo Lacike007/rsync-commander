@@ -1,4 +1,4 @@
-// Nástroje → „Čo s označenými? (AI)“ (macOS): AI navrhne kroky (AIPlan.swift), používateľ ich skontroluje
+// AI → „Čo s označenými? (AI)“ (macOS): AI navrhne kroky (AIPlan.swift), používateľ ich skontroluje
 // a odznačí; vykonajú sa až po kliknutí, jeden po druhom, mimo hlavného vlákna. Nič sa nemaže ani neprepisuje.
 #if canImport(AppKit)
 import AppKit
@@ -9,6 +9,7 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
     private let paths: [String]
     private let items: [AIPlan.Item]
     private let otherPane: String?
+    private let total: Int
     private var steps: [AIPlan.Step] = []
     private var checked: [Bool] = []
     private let table = NSTableView()
@@ -26,6 +27,7 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
     /// `paths` = označené položky v jednom priečinku na tomto počítači (najviac `AIPlan.limit`).
     init(paths: [String], otherPane: String?) {
         self.paths = Array(paths.prefix(AIPlan.limit))
+        total = paths.count
         folder = (self.paths.first.map { ($0 as NSString).deletingLastPathComponent }) ?? ""
         self.otherPane = otherPane
         items = self.paths.map { path in
@@ -44,7 +46,8 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
         panel.minSize = NSSize(width: 560, height: 340)
         let title = NSTextField(labelWithString: L("Čo s označenými? (AI)"))
         title.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
-        let place = NSTextField(labelWithString: L("Označené: \(items.count) v \(folder)"))
+        let place = NSTextField(labelWithString: L("Označené: \(items.count) v \(folder)")
+                                + (total > AIPlan.limit ? " " + L("(berie sa prvých \(AIPlan.limit) z \(total))") : ""))
         place.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         place.textColor = .secondaryLabelColor
         place.lineBreakMode = .byTruncatingMiddle
@@ -198,11 +201,17 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
             DispatchQueue.main.async {
                 self.running = false
                 self.spinner.stopAnimation(nil)
-                self.suggest.isEnabled = true
+                // Položky sa mohli presunúť či premenovať – nový návrh až po novom otvorení okna.
+                self.suggest.isEnabled = false
                 self.onChange?()
-                if !copies.isEmpty { self.onCopy?(copies) }
+                // Kopíruje sa len to, čo po miestnych krokoch ešte existuje (presunuté položky nie).
+                let present = copies.filter { FileManager.default.fileExists(atPath: $0) }
+                if !present.isEmpty { self.onCopy?(present) }
+                if present.count < copies.count {
+                    failed.append(L("Skopírovať do druhého panela: položky sa medzitým presunuli (\(copies.count - present.count))."))
+                }
                 self.status.textColor = failed.isEmpty ? .secondaryLabelColor : .systemRed
-                self.status.stringValue = L("Hotovo: \(done.count + (copies.isEmpty ? 0 : 1)) krokov.")
+                self.status.stringValue = L("Hotovo: \(done.count + (copies.isEmpty ? 0 : 1)) krokov.") + " " + L("Pre nový návrh otvorte okno znova.")
                     + (copies.isEmpty ? "" : " " + L("Kopírovanie beží v okne Prenosy."))
                     + (failed.isEmpty ? "" : "\n" + L("Nepodarilo sa:") + "\n" + failed.prefix(4).joined(separator: "\n"))
                 // Po vykonaní sa návrh nedá spustiť znova (položky sa mohli presunúť) – nový návrh treba vypýtať.
@@ -240,16 +249,11 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
         case .folder:
             guard let name = AIPlan.safeName(step.name) else { throw Failure(message: L("Neplatné meno priečinka.")) }
             let directory = (folder as NSString).appendingPathComponent(name)
-            var isDir: ObjCBool = false
-            if fm.fileExists(atPath: directory, isDirectory: &isDir) {
-                // Existujúci priečinok len ak je skutočný (nie odkaz, ktorý by viedol inam).
-                let attributes = try fm.attributesOfItem(atPath: directory)
-                guard isDir.boolValue, attributes[.type] as? FileAttributeType == .typeDirectory else {
-                    throw Failure(message: L("„\(name)“ už existuje a nie je to priečinok."))
-                }
-            } else {
-                try fm.createDirectory(atPath: directory, withIntermediateDirectories: false)
+            // Len NOVÝ priečinok (tak to krok aj hovorí); existujúci, odkaz či súbor toho mena sa nepoužije.
+            if (try? fm.attributesOfItem(atPath: directory)) != nil {
+                throw Failure(message: L("„\(name)“ už existuje – zvoľte iné meno alebo položky presuňte ručne."))
             }
+            try fm.createDirectory(atPath: directory, withIntermediateDirectories: false)
             for path in chosen {
                 let target = (directory as NSString).appendingPathComponent((path as NSString).lastPathComponent)
                 guard !fm.fileExists(atPath: target) else { throw Failure(message: L("V priečinku „\(name)“ už je „\((path as NSString).lastPathComponent)“.")) }

@@ -1935,8 +1935,16 @@ var wipeSignalSources: [DispatchSourceSignal] = []
 //   --wipe-list                                  JSON: zariadenia, ktoré sa dajú vymazať (+ odmietnuté s dôvodom)
 //   --wipe-device <diskN> <exfat|fat32> <meno> <odtlačok>   prepíše a naformátuje; odtlačok z --wipe-list musí sedieť
 #if os(macOS)
+// Prepis reči (whisper, ak je nainštalovaný): --transcribe <súbor>…  → JSON {"made": […]} alebo {"error": "…"}
+if let flag = modeFlag("--transcribe") {
+    let files = Array(CommandLine.arguments.dropFirst(flag + 1)).filter { !$0.hasPrefix("-") }
+    var object: [String: Any] = [:]
+    do { object["made"] = try Whisper.transcribe(files) } catch { object["error"] = error.localizedDescription }
+    if let data = try? JSONSerialization.data(withJSONObject: object) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
+    exit(object["error"] == nil ? 0 : 1)
+}
 if modeFlag("--aiplan-selftest") != nil {
-    let failures = AIPlan.selfTest()
+    let failures = AIPlan.selfTest() + FileList.selfTest()
     for failure in failures { print("FAIL \(failure)") }
     print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
     exit(failures.isEmpty ? 0 : 1)

@@ -1854,8 +1854,8 @@ def cmd_wipe_device(args: list[str]) -> int:
     if expect_size and not expect_size.isdigit():
         raise UsageError(T("--expect-size: treba počet bajtov (celé číslo)."))
     out = Out()
-    devices = wipe.list_devices()
     if not positional:
+        devices = wipe.list_devices()
         if not devices:
             print(T("Nenašiel sa žiadny USB kľúč ani pamäťová karta, ktoré by sa dali vymazať."))
             return EXIT_OK
@@ -1880,7 +1880,8 @@ def cmd_wipe_device(args: list[str]) -> int:
         # Bez otázky sa musí zadať, ČO sa maže: sériové číslo, alebo veľkosť aj model (z výpisu rscc wipe-device).
         fail(T("wipe-device --yes: treba povedať, ktoré zariadenie sa maže – pridajte --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL (hodnoty vypíše rscc wipe-device)."))
         return EXIT_USAGE
-    device = wipe.find_device(devices, positional[0])
+    # Zariadenia sa zisťujú až po lacných kontrolách (terminál, --yes, odtlačok) – na macOS cez jadro appky.
+    device = wipe.find_device(wipe.list_devices(), positional[0])
     if device is None:
         fail(T("%s: také zariadenie sa nenašlo (zoznam: rscc wipe-device)") % safe(positional[0]))
         return EXIT_FAILED

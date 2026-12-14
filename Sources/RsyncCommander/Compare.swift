@@ -207,6 +207,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let syncButton = NSButton()
     private let again = NSButton()
     private let summarize = NSButton()
+    private let toPanes = NSButton()
     private var items: [CompareItem] = []
     private var run: FolderCompare.Run?
     private weak var parent: NSWindow?
@@ -217,6 +218,16 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     /// Úlohy na spustenie: najviac jedna zľava doprava a jedna sprava doľava.
     var onSync: (([JobOptions]) -> Void)?
+    /// Rozdielne položky do panelov ako zoznam (virtuálny panel): ľavé do ľavého, pravé do pravého (len na tomto počítači).
+    var onPanes: (([String], [String]) -> Void)?
+
+    /// Rozdielne položky, ktoré na danej strane existujú (len strana na tomto počítači, bez nejednoznačných názvov).
+    static func panePaths(_ items: [CompareItem], root: String, left: Bool) -> [String] {
+        guard RemoteLocation(root) == nil, !RsyncCommand.isRemote(root) else { return [] }
+        return items.filter { !$0.ambiguous && ($0.kind != (left ? .onlyRight : .onlyLeft)) }
+            .map { (root as NSString).appendingPathComponent($0.path) }
+            .filter { FileManager.default.fileExists(atPath: $0) }
+    }
 
     init(left: String, right: String, options: JobOptions) {
         self.left = left
@@ -302,7 +313,14 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         summarize.action = #selector(summarizeTapped)
         summarize.isHidden = !AIAPI.ready
         summarize.isEnabled = false
-        let tools = NSStackView(views: [all, none, spacer1, checksum, summarize, again])
+        toPanes.title = L("Do panelov")
+        toPanes.bezelStyle = .rounded
+        toPanes.target = self
+        toPanes.action = #selector(toPanesTapped)
+        toPanes.toolTip = L("Rozdielne položky sa ukážu v paneloch ako zoznam (ľavé vľavo, pravé vpravo) – dajú sa kopírovať, presúvať či mazať ako v priečinku. ⌫ sa vráti do priečinka.")
+        toPanes.isEnabled = false
+        toPanes.isHidden = RsyncCommand.isRemote(left) && RsyncCommand.isRemote(right)
+        let tools = NSStackView(views: [all, none, spacer1, checksum, summarize, toPanes, again])
         tools.orientation = .horizontal
         tools.spacing = 8
 
@@ -351,6 +369,14 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         start()
     }
 
+    @objc private func toPanesTapped() {
+        let l = Self.panePaths(items, root: left, left: true)
+        let r = Self.panePaths(items, root: right, left: false)
+        guard !l.isEmpty || !r.isEmpty else { return }
+        panel.sheetParent?.endSheet(panel)
+        onPanes?(l, r)
+    }
+
     @objc private func summarizeTapped() {
         guard !items.isEmpty else { return }
         let prompt = AIAPI.comparePrompt(left: left, right: right, items: items)
@@ -368,6 +394,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         run?.cancel()
         items = []
         summarize.isEnabled = false
+        toPanes.isEnabled = false
         table.reloadData()
         spinner.startAnimation(nil)
         status.stringValue = L("Porovnávam…")
@@ -380,6 +407,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
             self.again.isEnabled = true
             self.items = items ?? []
             self.summarize.isEnabled = !self.items.isEmpty
+            self.toPanes.isEnabled = !self.items.isEmpty
             self.table.reloadData()
             if let failure {
                 self.status.stringValue = L("Porovnanie zlyhalo: \(failure)")

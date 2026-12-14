@@ -1173,6 +1173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // Rovnaké položky má okno na Linuxe a Windowse (tam v menu Súbor a Panel).
         paneMenu.addItem(command(L("Pripojiť sa k serveru…"), .connect, "k"))
         paneMenu.addItem(command(L("Zrušiť prístup medzi servermi…"), .forgetPair, ""))
+        paneMenu.addItem(command(L("Otvoriť zoznam súborov…"), .openList, ""))
         paneMenu.addItem(command(L("Náhľad"), .preview, "y"))
         paneMenu.addItem(.separator())
         paneMenu.addItem(command(L("Filtrovať názvy"), .filter, "f"))
@@ -1205,17 +1206,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         toolsMenu.addItem(command(L("Otvoriť Terminál v tomto priečinku"), .terminal, "t", [.command, .option]))
         toolsMenu.addItem(command(L("TFTP – zariadenie v sieti…"), .tftp, ""))
         toolsMenu.addItem(command(L("Sériová konzola…"), .serialConsole, ""))
-        toolsMenu.addItem(.separator())
-        toolsMenu.addItem(command(L("Spýtať sa AI…"), .askAI, "j", [.command, .option]))
-        toolsMenu.addItem(command(L("Otvoriť AI agenta v tomto priečinku"), .aiAgent, "j", [.command, .option, .shift]))
-        toolsMenu.addItem(command(L("Roztriediť priečinok (AI)…"), .tidy, ""))
-        toolsMenu.addItem(command(L("Čo s označenými? (AI)…"), .aiPlan, ""))
+        toolsItem.submenu = toolsMenu
+
+        // AI má vlastné menu hneď za Nástrojmi (pred Úlohami).
+        let aiItem = NSMenuItem()
+        let aiMenu = NSMenu(title: "AI")
+        aiMenu.addItem(command(L("Spýtať sa AI…"), .askAI, "j", [.command, .option]))
+        aiMenu.addItem(command(L("Otvoriť AI agenta v tomto priečinku"), .aiAgent, "j", [.command, .option, .shift]))
+        aiMenu.addItem(.separator())
+        aiMenu.addItem(command(L("Roztriediť priečinok (AI)…"), .tidy, ""))
+        aiMenu.addItem(command(L("Čo s označenými? (AI)…"), .aiPlan, ""))
+        aiMenu.addItem(.separator())
         let aiSettings = NSMenuItem(title: L("Nastavenia AI…"), action: #selector(showAISettings), keyEquivalent: "")
         aiSettings.target = self
-        toolsMenu.addItem(aiSettings)
-        toolsItem.submenu = toolsMenu
+        aiMenu.addItem(aiSettings)
+        aiItem.submenu = aiMenu
         main.addItem(paneItem)
         main.addItem(toolsItem)
+        main.addItem(aiItem)
 
         let jobsItem = NSMenuItem()
         jobsMenu.title = L("Úlohy")
