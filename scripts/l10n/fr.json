@@ -1611,5 +1611,6 @@
  "Nepodarilo sa prepísať a zmazať: %@": "Échec de l’écrasement et de la suppression : %@",
  "Zrušiť prepisovanie": "Annuler l’écrasement",
  "medzitým sa zmenil, nezmazaný": "modifié entre-temps, non supprimé",
- "neúplný (prerušený prenos), Prepísať ho dokončí": "incomplet (transfert interrompu), Écraser le termine"
+ "neúplný (prerušený prenos), Prepísať ho dokončí": "incomplet (transfert interrompu), Écraser le termine",
+ "Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT, Gemini alebo Copilot. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.": "Rsync Commander peut transmettre des fichiers à l’IA que vous utilisez déjà – Claude, ChatGPT, Gemini ou Copilot. Aucune clé ni configuration nécessaire : l’app ouvre le service dans votre navigateur (ou dans l’app Claude) avec votre question et place les fichiers dans le presse-papiers ; vous les collez (⌘V) ou les faites glisser depuis le panneau. Elle n’envoie rien d’elle-même – c’est vous qui décidez dans la fenêtre de l’IA."
 }

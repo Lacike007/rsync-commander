@@ -1461,6 +1461,17 @@ check(texts[0] == "Otvoriť okno s panelmi…" and "Ukončiť Rsync Commander" i
 window.transfers.jobs.clear()
 tray.update()
 check(tray.icon.toolTip() == "Rsync Commander", "ikona v paneli úloh: bez prenosov len názov")
+shred = rc.ShredTask("zmluva.pdf", 4000)
+shred.done = 1000
+window.transfers.add_shred(shred)
+tray.update()
+tray.fill()
+check("zmluva.pdf" in tray.icon.toolTip() and "25%" in tray.icon.toolTip()
+      and any(a.text().startswith("zmluva.pdf   —") for a in tray.menu.actions()), "ikona v paneli úloh: úloha Prepísať a zmazať")
+shred.state = "succeeded"
+window.transfers.remove_shred(shred)
+tray.update()
+check(tray.icon.toolTip() == "Rsync Commander", "ikona v paneli úloh: po dokončení úlohy len názov")
 window.tray = tray
 window.close()
 check(not window.isVisible() and rc.WINDOWS[0] is window and window.left.model is not None, "s ikonou sa okno zatvorením len skryje")
@@ -1790,6 +1801,18 @@ check("bold" in dialog.hint.styleSheet() and "Ctrl+V" in dialog.hint.text() or "
 dialog.go()
 check(opened == ["https://gemini.google.com/app?q=%C4%8Co%20je%20to%3F"] and rc.Prefs.text("aiService") == "gemini",
       f"AI: Gemini s otázkou v odkaze {opened}")
+opened.clear()
+dialog = rc.AskAIDialog(window, [bin_path])
+dialog.service.setCurrentIndex(dialog.service.findData("copilot"))
+dialog.prompt.setPlainText("Čo je to?")
+check(not dialog.via_link() and rc.AI.url("copilot", "x", False) is None and not rc.AI.prefills("copilot"),
+      "AI: Copilot nemá odkaz s otázkou")
+dialog.go()
+check(opened == ["https://copilot.microsoft.com/"] and QApplication.clipboard().text() == "Čo je to?" and rc.Prefs.text("aiService") == "copilot",
+      f"AI: Copilot otvorí stránku bez otázky, otázka je v schránke {opened}")
+check("copilot" in rc.AI.SERVICES and rc.AI.SERVICES.index("copilot") == rc.AI.SERVICES.index("gemini") + 1
+      and rc.AI.AGENTS[-1] == "copilot" and rc.AI.AGENT_TITLES["copilot"] == "GitHub Copilot CLI" and "copilot" in rc.AI.AGENT_GUIDES,
+      "AI: Copilot v zozname služieb a agentov")
 opened.clear()
 dialog = rc.AskAIDialog(window, [bin_path])
 dialog.service.setCurrentIndex(dialog.service.findData("chatgpt"))

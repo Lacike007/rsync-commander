@@ -148,6 +148,23 @@ if let flag = modeFlag("--dialog-snapshots"), flag + 1 < CommandLine.arguments.c
     window(AskAIController(paths: [work.appendingPathComponent(names[2]).path]).panel, "ask-ai")
     window(FavoritesEditor().panel, "favorites")
     window(SavedJobsEditor().panel, "saved-jobs")
+    do {
+        // Okno Prenosy s bežiacou a dokončenou úlohou „Prepísať a zmazať“.
+        let running = ShredTask(title: "zmluva.pdf", total: 4_000_000_000)
+        running.done = 1_600_000_000
+        running.currentFile = work.appendingPathComponent("zmluva.pdf").path
+        let finished = ShredTask(title: "IMG_4411.jpg", total: 3_000_000)
+        finished.done = 3_000_000
+        finished.removed = 1
+        finished.state = .succeeded
+        ShredTasks.add(running)
+        ShredTasks.add(finished)
+        let transfersWindow = TransfersWindowController()
+        transfersWindow.reload()
+        window(transfersWindow.window, "transfers-shred")
+        ShredTasks.remove(running)
+        ShredTasks.remove(finished)
+    }
     window(AIAnswerController(question: "Zhrnutie porovnania", attachments: [], folder: folder, sent: "only left: a.txt",
                               note: "Odošlú sa len cesty rozdielov (1).", heading: L("Odošle sa:")).window, "ai-review")
     // „Prepísať a zmazať“: karta (dobrý prípad s Košom) a SSD (varovanie + šifrovanie).

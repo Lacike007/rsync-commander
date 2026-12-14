@@ -2,19 +2,20 @@
 import AppKit
 import UniformTypeIdentifiers
 
-/// Spolupráca s AI, ktorú už používate (Claude, ChatGPT, Gemini), bez API kľúčov: appka otvorí okno služby
+/// Spolupráca s AI, ktorú už používate (Claude, ChatGPT, Gemini, Copilot), bez API kľúčov: appka otvorí okno služby
 /// s vašou otázkou a súbory dá do schránky (vložíte ich ⌘V alebo pretiahnete z panela). Sama nič neodosiela.
-/// Druhá časť: AI agent (Claude Code, Gemini CLI, Codex) v Termináli v priečinku panela.
+/// Druhá časť: AI agent (Claude Code, Gemini CLI, Codex, GitHub Copilot CLI) v Termináli v priečinku panela.
 /// To isté robí okno pre Linux a Windows (AskAIDialog v linux/rsync_commander.py).
 enum AI {
     enum Service: String, CaseIterable {
-        case claude, chatgpt, gemini, custom
+        case claude, chatgpt, gemini, copilot, custom
 
         var title: String {
             switch self {
             case .claude: return "Claude"
             case .chatgpt: return "ChatGPT"
             case .gemini: return "Gemini"
+            case .copilot: return "Copilot"
             case .custom: return L("Vlastná adresa")
             }
         }
@@ -24,31 +25,35 @@ enum AI {
             case .claude: return "https://claude.ai"
             case .chatgpt: return "https://chatgpt.com"
             case .gemini: return "https://gemini.google.com/app"
+            case .copilot: return "https://copilot.microsoft.com/"
             case .custom: return AI.customURL
             }
         }
 
         /// Vie služba prevziať otázku z odkazu? Claude (?q=), ChatGPT (?prompt=), Gemini (?q=, Google ho nepopisuje,
-        /// preto ide otázka pri Gemini pre istotu aj do schránky).
+        /// preto ide otázka pri Gemini pre istotu aj do schránky). Copilot odkaz s otázkou nemá: otázka ide do schránky.
         var prefills: Bool {
             switch self {
             case .claude, .chatgpt, .gemini: return true
+            case .copilot: return false
             case .custom: return AI.customURL.contains("{prompt}")
             }
         }
     }
 
     enum Agent: String, CaseIterable {
-        case claude, gemini, codex
+        case claude, gemini, codex, copilot
 
         var title: String {
             switch self {
             case .claude: return "Claude Code"
             case .gemini: return "Gemini CLI"
             case .codex: return "Codex CLI"
+            case .copilot: return "GitHub Copilot CLI"
             }
         }
 
+        /// Príkaz v termináli (GitHub Copilot CLI sa spúšťa ako `copilot`).
         var command: String { rawValue }
 
         var installURL: String {
@@ -56,6 +61,7 @@ enum AI {
             case .claude: return "https://code.claude.com/docs/en/quickstart"
             case .gemini: return "https://github.com/google-gemini/gemini-cli"
             case .codex: return "https://github.com/openai/codex"
+            case .copilot: return "https://docs.github.com/en/copilot/how-tos/copilot-cli/install-copilot-cli"
             }
         }
     }
@@ -138,6 +144,8 @@ enum AI {
             text = "https://chatgpt.com/" + (prompt.isEmpty ? "" : "?prompt=" + encoded)
         case .gemini:
             text = "https://gemini.google.com/app" + (prompt.isEmpty ? "" : "?q=" + encoded)
+        case .copilot:
+            return nil   // Copilot nemá odkaz s otázkou: otvorí sa len stránka, otázka ide do schránky
         case .custom:
             guard customURL.lowercased().hasPrefix("https://") else { return nil }
             text = customURL.replacingOccurrences(of: "{prompt}", with: encoded)
@@ -579,7 +587,7 @@ final class AISettingsPane: NSObject, NSTextFieldDelegate {
             return button
         }
 
-        let intro = CollapsibleNote(L("Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT alebo Gemini. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI."))
+        let intro = CollapsibleNote(L("Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT, Gemini alebo Copilot. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI."))
         let how = CollapsibleNote(L("Ako na to: označte súbory → pravý klik → AI → Spýtať sa AI… Vyberte hotovú otázku (zhrnutie, preklad, kontrola chýb, popis obrázka …) alebo napíšte vlastnú. Prihlásiť sa treba v prehliadači, ako pri bežnom používaní služby."))
 
         showToggle.state = AI.showInMenu ? .on : .off
@@ -612,6 +620,7 @@ final class AISettingsPane: NSObject, NSTextFieldDelegate {
 
         let links = NSStackView(views: [link("claude.ai", "https://claude.ai"), link("chatgpt.com", "https://chatgpt.com"),
                                         link("gemini.google.com", "https://gemini.google.com"),
+                                        link("copilot.microsoft.com", "https://copilot.microsoft.com"),
                                         link(L("Appka Claude"), "https://claude.ai/download")])
         links.orientation = .horizontal
         links.spacing = 12

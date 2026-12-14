@@ -2478,6 +2478,7 @@ enum Translations {
         "Zrušiť prepisovanie": "Cancel Overwriting",
         "medzitým sa zmenil, nezmazaný": "changed in the meantime, not deleted",
         "neúplný (prerušený prenos), Prepísať ho dokončí": "incomplete (interrupted transfer), Overwrite finishes it",
+        "Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT, Gemini alebo Copilot. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.": "Rsync Commander can hand files to the AI you already use – Claude, ChatGPT, Gemini or Copilot. No key and no setup needed: the app opens the service in your browser (or in the Claude app) with your question and puts the files on the clipboard, so you paste them (⌘V) or drag them from the pane. It sends nothing by itself – you decide in the AI window.",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -3940,6 +3941,7 @@ enum Translations {
         "Zrušiť prepisovanie": "Annuler l’écrasement",
         "medzitým sa zmenil, nezmazaný": "modifié entre-temps, non supprimé",
         "neúplný (prerušený prenos), Prepísať ho dokončí": "incomplet (transfert interrompu), Écraser le termine",
+        "Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT, Gemini alebo Copilot. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.": "Rsync Commander peut transmettre des fichiers à l’IA que vous utilisez déjà – Claude, ChatGPT, Gemini ou Copilot. Aucune clé ni configuration nécessaire : l’app ouvre le service dans votre navigateur (ou dans l’app Claude) avec votre question et place les fichiers dans le presse-papiers ; vous les collez (⌘V) ou les faites glisser depuis le panneau. Elle n’envoie rien d’elle-même – c’est vous qui décidez dans la fenêtre de l’IA.",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -5402,6 +5404,7 @@ enum Translations {
         "Zrušiť prepisovanie": "Cancelar la sobrescritura",
         "medzitým sa zmenil, nezmazaný": "cambió entretanto, no eliminado",
         "neúplný (prerušený prenos), Prepísať ho dokončí": "incompleto (transferencia interrumpida), Sobrescribir lo completa",
+        "Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT, Gemini alebo Copilot. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.": "Rsync Commander puede pasar archivos a la IA que ya usas: Claude, ChatGPT, Gemini o Copilot. No hace falta clave ni configuración: la app abre el servicio en tu navegador (o en la app Claude) con tu pregunta y pone los archivos en el portapapeles, para que los pegues (⌘V) o los arrastres desde el panel. No envía nada por sí sola; tú decides en la ventana de la IA.",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -6864,6 +6867,7 @@ enum Translations {
         "Zrušiť prepisovanie": "Zrušit přepisování",
         "medzitým sa zmenil, nezmazaný": "mezitím se změnil, nesmazán",
         "neúplný (prerušený prenos), Prepísať ho dokončí": "neúplný (přerušený přenos), Přepsat ho dokončí",
+        "Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT, Gemini alebo Copilot. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.": "Rsync Commander umí poslat soubory do AI, kterou už používáte – Claude, ChatGPT, Gemini nebo Copilot. Není třeba žádný klíč ani nastavování: aplikace otevře okno služby v prohlížeči (nebo v aplikaci Claude) s vaším dotazem a soubory vloží do schránky, odkud je vložíte (⌘V) nebo je přetáhnete z panelu. Sama nic neodesílá – o odeslání rozhodnete vy v okně AI.",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -8326,6 +8330,7 @@ enum Translations {
         "Zrušiť prepisovanie": "Anuluj nadpisywanie",
         "medzitým sa zmenil, nezmazaný": "zmienił się w międzyczasie, nie usunięto",
         "neúplný (prerušený prenos), Prepísať ho dokončí": "niepełny (przerwany transfer), Nadpisz go dokończy",
+        "Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT, Gemini alebo Copilot. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.": "Rsync Commander może przekazać pliki do AI, którego już używasz – Claude, ChatGPT, Gemini lub Copilot. Bez klucza i bez konfiguracji: aplikacja otwiera usługę w przeglądarce (lub w aplikacji Claude) z Twoim pytaniem i umieszcza pliki w schowku, więc wklejasz je (⌘V) lub przeciągasz z panelu. Sama niczego nie wysyła – decydujesz w oknie AI.",
     ]
 
     static func table(_ language: String) -> [String: String] {

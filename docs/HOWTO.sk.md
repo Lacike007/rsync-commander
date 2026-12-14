@@ -32,7 +32,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [Čo zaberá miesto](#čo-zaberá-miesto)
 - [Zmeniť dátum a atribúty](#zmeniť-dátum-a-atribúty)
 - [Kontrolné súčty (SHA-256, MD5 …) a VirusTotal](#kontrolné-súčty-sha-256-md5--a-virustotal)
-- [AI: Claude, ChatGPT, Gemini a AI agent](#ai-claude-chatgpt-gemini-a-ai-agent)
+- [AI: Claude, ChatGPT, Gemini, Copilot a AI agent](#ai-claude-chatgpt-gemini-copilot-a-ai-agent)
   - [Rsync Commander ako nástroj pre AI (MCP)](#rsync-commander-ako-nástroj-pre-ai-mcp)
 - [Otvoriť archív ako priečinok](#otvoriť-archív-ako-priečinok)
 - [Pomocné nástroje](#pomocné-nástroje)
@@ -665,14 +665,14 @@ na Linuxe a Windowse `Ctrl+Alt+K`).
   Súbor sa nikam neodosiela – ak ho VirusTotal ešte nepozná, stránka to povie.
 - Na serveri sa súčty počítajú priamo na ňom cez SSH (`sha256sum`, `md5sum` …), nič sa nesťahuje.
 
-## AI: Claude, ChatGPT, Gemini a AI agent
+## AI: Claude, ChatGPT, Gemini, Copilot a AI agent
 
 Súbory sa dajú poslať do AI, ktorú už používate. Netreba kľúč ani nastavovanie – appka otvorí
 okno služby v prehliadači a o odoslaní rozhodnete vy. Sama nikam nič neposiela.
 
 1. Označte súbory → pravý klik → **AI → Spýtať sa AI…** (alebo **Nástroje → Spýtať sa AI…**, `⌥⌘J`,
    na Linuxe a Windowse `Ctrl+Alt+J`).
-2. Vyberte službu (Claude, ChatGPT, Gemini) a **hotovú otázku** – zhrnutie, preklad, kontrola
+2. Vyberte službu (Claude, ChatGPT, Gemini, Copilot) a **hotovú otázku** – zhrnutie, preklad, kontrola
    chýb, popis obrázka, vysvetlenie kódu, údaje do tabuľky, návrh názvov – alebo napíšte vlastnú.
 3. **Otvoriť Claude** otvorí službu s vyplnenou otázkou. Súbory sú v schránke: v okne AI ich vložte
    (`⌘V` / `Ctrl+V`) alebo ich tam pretiahnite z panela. Krátke textové súbory (spolu do 6 000 znakov)
@@ -680,12 +680,15 @@ okno služby v prehliadači a o odoslaní rozhodnete vy. Sama nikam nič neposie
 
 Gemini dostane otázku tiež v odkaze; keďže ho Google oficiálne nepopisuje, keď sú v otázke aj súbory, je celá
 otázka pre istotu aj v schránke – ak by ju Gemini nevložil, stačí `⌘V` / `Ctrl+V`.
+Copilot (copilot.microsoft.com) odkaz s otázkou nemá, preto sa otvorí len jeho stránka a otázka je v schránke – vložte ju
+(`⌘V` / `Ctrl+V`).
 Na Macu (a na Windowse) sa Claude môže otvoriť v appke Claude namiesto prehliadača.
 
-**AI agent** (Claude Code, Gemini CLI alebo Codex) pracuje priamo so súbormi v priečinku – vie ich
+**AI agent** (Claude Code, Gemini CLI, Codex alebo GitHub Copilot CLI) pracuje priamo so súbormi v priečinku – vie ich
 čítať, upravovať, premenovať či triediť a na všetko sa najprv opýta. Pravý klik → **AI → Otvoriť AI
 agenta v tomto priečinku** ho spustí v Termináli v priečinku panela. Treba ho raz nainštalovať,
-napr. [Claude Code](https://code.claude.com/docs/en/quickstart).
+napr. [Claude Code](https://code.claude.com/docs/en/quickstart) alebo
+[GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/install-copilot-cli) (príkaz `copilot`, pri prvom spustení sa treba prihlásiť).
 
 Všetko sa nastavuje v **Nastavenia → AI → Základ**: predvolená služba, vlastná adresa (napr. firemný ChatGPT),
 ktorý agent sa má spúšťať (karta ukáže, či je nainštalovaný, a dá odkaz na návod), v ktorom

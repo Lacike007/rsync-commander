@@ -32,7 +32,7 @@ Step-by-step recipes for common tasks.
 - [What takes up space](#what-takes-up-space)
 - [Change the date and attributes](#change-the-date-and-attributes)
 - [Checksums (SHA-256, MD5 …) and VirusTotal](#checksums-sha-256-md5--and-virustotal)
-- [AI: Claude, ChatGPT, Gemini and an AI agent](#ai-claude-chatgpt-gemini-and-an-ai-agent)
+- [AI: Claude, ChatGPT, Gemini, Copilot and an AI agent](#ai-claude-chatgpt-gemini-copilot-and-an-ai-agent)
   - [Rsync Commander as a tool for AI (MCP)](#rsync-commander-as-a-tool-for-ai-mcp)
 - [Open an archive like a folder](#open-an-archive-like-a-folder)
 - [Helper tools](#helper-tools)
@@ -679,14 +679,14 @@ and choose **Checksums…** from the right-click menu (or **Tools → Checksums�
   file itself is not uploaded – if VirusTotal does not know it yet, the page says so.
 - On a server the checksums are computed there over SSH (`sha256sum`, `md5sum` …); nothing is downloaded.
 
-## AI: Claude, ChatGPT, Gemini and an AI agent
+## AI: Claude, ChatGPT, Gemini, Copilot and an AI agent
 
 You can hand files to the AI you already use. No key and no setup – the app opens the service
 in your browser and you decide what gets sent. The app itself sends nothing anywhere.
 
 1. Select files → right-click → **AI → Ask AI…** (or **Tools → Ask AI…**, `⌥⌘J`, `Ctrl+Alt+J`
    on Linux and Windows).
-2. Pick the service (Claude, ChatGPT, Gemini) and a **ready-made question** – summary,
+2. Pick the service (Claude, ChatGPT, Gemini, Copilot) and a **ready-made question** – summary,
    translation, proofreading, describe a picture, explain code, data into a table, better file
    names – or write your own.
 3. **Open Claude** opens the service with the question filled in. The files are on the clipboard:
@@ -695,12 +695,14 @@ in your browser and you decide what gets sent. The app itself sends nothing anyw
 
 Gemini gets the question in the link too; Google does not document that link, so when the files
 are part of the question, the whole question is also on the clipboard – if Gemini does not fill it
-in, just paste it (`⌘V` / `Ctrl+V`). On the Mac (and Windows) Claude can open in the Claude app instead of the browser.
+in, just paste it (`⌘V` / `Ctrl+V`). Copilot (copilot.microsoft.com) has no link that carries a question, so only its page opens and
+the question is on the clipboard – paste it (`⌘V` / `Ctrl+V`). On the Mac (and Windows) Claude can open in the Claude app instead of the browser.
 
-An **AI agent** (Claude Code, Gemini CLI or Codex) works with the files in the folder directly –
+An **AI agent** (Claude Code, Gemini CLI, Codex or GitHub Copilot CLI) works with the files in the folder directly –
 it can read, edit, rename or sort them and asks before doing anything. Right-click → **AI → Open
 AI Agent in This Folder** starts it in Terminal in the pane's folder. Install it once, e.g.
-[Claude Code](https://code.claude.com/docs/en/quickstart).
+[Claude Code](https://code.claude.com/docs/en/quickstart) or
+[GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/install-copilot-cli) (command `copilot`, log in on first run).
 
 Everything is set in **Settings → AI → Basics**: the default service, a custom address (e.g. a company
 ChatGPT), which agent to start (the tab shows whether it is installed and links to its guide), which

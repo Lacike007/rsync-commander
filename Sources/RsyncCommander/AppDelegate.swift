@@ -76,6 +76,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             self?.start(options, choice: Preferences.whenBusy == .queue ? .queue : .now)
         }
         scheduler.notify = { [weak self] title, body in self?.notify(title: title, body: body) }
+        NotificationCenter.default.addObserver(forName: ShredTasks.changed, object: nil, queue: .main) { [weak self] _ in
+            self?.updateStatus()
+        }
         scheduler.changed = { [weak self] in
             self?.transfers?.reload()
             self?.updateStatus()
@@ -616,12 +619,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     private func updateStatus() {
         let active = jobs.filter { $0.state.isActive }
-        let knownPercents = active.compactMap { $0.percent }
-        NSApp.dockTile.badgeLabel = active.isEmpty ? nil
+        let shreds = ShredTasks.all.filter { $0.isActive }
+        let activeCount = active.count + shreds.count
+        let shredPercents = shreds.filter { $0.total > 0 }.map { Int(min(100, $0.done * 100 / $0.total)) }
+        let knownPercents = active.compactMap { $0.percent } + shredPercents
+        NSApp.dockTile.badgeLabel = activeCount == 0 ? nil
             : (knownPercents.isEmpty ? "…" : "\(knownPercents.reduce(0, +) / knownPercents.count)%")
         guard let button = statusItem?.button else { return }
         var text = ""
-        if active.count == 1, let job = active.first {
+        if activeCount == 1, let job = active.first {
             if job.state == .paused {
                 text = "⏸" + (job.percent.map { " \($0)%" } ?? "")
             } else if let percent = job.percent {
@@ -629,10 +635,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             } else {
                 text = job.phase == .verify ? L("overujem…") : "…"
             }
-        } else if active.count > 1 {
-            let known = active.compactMap { $0.percent }
-            let avg = known.isEmpty ? "" : " \(known.reduce(0, +) / known.count)%"
-            text = "\(active.count)×\(avg)"
+        } else if activeCount == 1 {
+            text = shredPercents.first.map { "\($0)%" } ?? "…"
+        } else if activeCount > 1 {
+            let avg = knownPercents.isEmpty ? "" : " \(knownPercents.reduce(0, +) / knownPercents.count)%"
+            text = "\(activeCount)×\(avg)"
         } else if let flashText {
             text = flashText
         } else if let next = TransferScheduler.shared.next?.nextRun {
@@ -640,7 +647,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             text = "⏰ " + TransferSchedule.timeFormatter.string(from: next)
         }
         button.title = text.isEmpty ? "" : " " + text
-        button.toolTip = active.first.map { "\($0.options.shortTitle)\n\($0.statusText)\n\($0.currentFile)" } ?? "Rsync Commander"
+        button.toolTip = active.first.map { "\($0.options.shortTitle)\n\($0.statusText)\n\($0.currentFile)" }
+            ?? shreds.first.map { "\($0.title)\n\($0.statusText)" } ?? "Rsync Commander"
     }
 
     private func flash(_ text: String) {
@@ -682,7 +690,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         menu.addItem(.separator())
 
-        if jobs.isEmpty {
+        if jobs.isEmpty && !ShredTasks.hasActive {
             let empty = NSMenuItem(title: L("Žiadne prenosy"), action: nil, keyEquivalent: "")
             empty.isEnabled = false
             menu.addItem(empty)
@@ -692,6 +700,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             entry.submenu = submenu(for: job)
             menu.addItem(entry)
             jobItems[job.id] = entry
+        }
+        for task in ShredTasks.all where task.isActive {
+            menu.addItem(item("\(task.title)   —   \(task.statusText)", #selector(showTransfers as () -> Void)))
         }
 
         menu.addItem(.separator())

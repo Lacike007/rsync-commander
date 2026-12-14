@@ -872,6 +872,7 @@ EN = {
     "Predvolená služba:": "Default service:",
     "Prelož do slovenčiny.": "Translate into English.",
     "Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT alebo Gemini. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.": "Rsync Commander can hand files to the AI you already use – Claude, ChatGPT or Gemini. No key and no setup needed: the app opens the service in your browser (or in the Claude app) with your question and puts the files on the clipboard, so you paste them (⌘V) or drag them from the pane. It sends nothing by itself – you decide in the AI window.",
+    "Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT, Gemini alebo Copilot. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.": "Rsync Commander can hand files to the AI you already use – Claude, ChatGPT, Gemini or Copilot. No key and no setup needed: the app opens the service in your browser (or in the Claude app) with your question and puts the files on the clipboard, so you paste them (⌘V) or drag them from the pane. It sends nothing by itself – you decide in the AI window.",
     "Skontroluj gramatiku a chyby a navrhni opravy.": "Check the grammar and mistakes and suggest fixes.",
     "Služba:": "Service:",
     "Spýtať sa AI": "Ask AI",
@@ -8485,31 +8486,38 @@ class Tray(QObject):
                 window.show_window()
 
     @staticmethod
-    def status_text(jobs: list) -> str:
-        """Krátky stav ako v menu lište na macOS: „45%“, „⏸ 45%“, „2× 30%“."""
+    def status_text(jobs: list, shreds: list | None = None) -> str:
+        """Krátky stav ako v menu lište na macOS: „45%“, „⏸ 45%“, „2× 30%“. Úlohy „Prepísať a zmazať“ sa rátajú ako prenosy."""
         active = [j for j in jobs if j.state in ("running", "paused")]
-        if len(active) == 1:
-            job = active[0]
-            if job.state == "paused":
-                return "⏸" + (f" {job.percent}%" if job.percent is not None else "")
-            return f"{job.percent}%" if job.percent is not None else "…"
-        if len(active) > 1:
-            known = [j.percent for j in active if j.percent is not None]
-            return f"{len(active)}×" + (f" {sum(known) // len(known)}%" if known else "")
+        shreds = [t for t in (shreds or []) if t.active]
+        count = len(active) + len(shreds)
+        if count == 1:
+            if active:
+                job = active[0]
+                if job.state == "paused":
+                    return "⏸" + (f" {job.percent}%" if job.percent is not None else "")
+                return f"{job.percent}%" if job.percent is not None else "…"
+            return f"{shreds[0].percent}%" if shreds[0].total else "…"
+        if count > 1:
+            known = [j.percent for j in active if j.percent is not None] + [t.percent for t in shreds if t.total]
+            return f"{count}×" + (f" {sum(known) // len(known)}%" if known else "")
         return ""
 
     def update(self) -> None:
-        jobs = self.window_.transfers.jobs
+        transfers = self.window_.transfers
+        jobs = transfers.jobs
         active = [j for j in jobs if j.state in ("running", "paused")]
-        text = self.status_text(jobs)
-        first = active[0] if active else None
+        shreds = [t for t in transfers.shred_tasks if t.active]
+        text = self.status_text(jobs, shreds)
+        first_title, first_text = (active[0].title, active[0].text) if active \
+            else (shreds[0].title, shreds[0].status_text()) if shreds else (None, "")
         pending = SCHEDULER.pending if SCHEDULER is not None else []
         clock = ("\n⏰ " + describe_when(datetime.datetime.fromtimestamp(pending[0]["nextRun"])) + " – " + pending[0].get("name", "")) \
             if pending else ""
-        self.icon.setToolTip(plain(f"Rsync Commander – {text}\n{first.title}\n{first.text}{clock}") if first
+        self.icon.setToolTip(plain(f"Rsync Commander – {text}\n{first_title}\n{first_text}{clock}") if first_title is not None
                              else plain("Rsync Commander" + clock))
-        known = [j.percent for j in active if j.percent is not None]
-        percent = (sum(known) // len(known) if known else 0) if active else None
+        known = [j.percent for j in active if j.percent is not None] + [t.percent for t in shreds if t.total]
+        percent = (sum(known) // len(known) if known else 0) if (active or shreds) else None
         if percent == self.shown_percent:
             return
         self.shown_percent = percent
@@ -8548,8 +8556,11 @@ class Tray(QObject):
                 sub.addAction(job.get("name") or SavedJobs.summary(job), lambda j=job: (window.show_window(), window.run_saved(j)))
         menu.addSeparator()
         jobs = window.transfers.jobs
-        if not jobs:
+        shreds = [t for t in window.transfers.shred_tasks if t.active]
+        if not jobs and not shreds:
             menu.addAction(T("Žiadne prenosy")).setEnabled(False)
+        for task in shreds:
+            menu.addAction(f"{task.title}   —   {task.status_text()}"[:120], window.show_transfers)
         for job in reversed(jobs[-15:]):
             fill_job_menu(menu.addMenu(f"{job.title}   —   {job.text}"[:120]), window.transfers, job)
         menu.addSeparator()
@@ -10629,16 +10640,18 @@ class ChecksumDialog(QDialog):
 
 
 class AI:
-    """Spolupráca s AI, ktorú už používate (Claude, ChatGPT, Gemini), bez API kľúčov: appka otvorí okno služby
-    s vašou otázkou a súbory dá do schránky. Sama nič neodosiela. Plus AI agent (Claude Code, Gemini CLI, Codex)
+    """Spolupráca s AI, ktorú už používate (Claude, ChatGPT, Gemini, Copilot), bez API kľúčov: appka otvorí okno služby
+    s vašou otázkou a súbory dá do schránky. Sama nič neodosiela. Plus AI agent (Claude Code, Gemini CLI, Codex, GitHub Copilot CLI)
     v termináli. To isté ako AI.swift na macOS; tie isté kľúče nastavení."""
-    SERVICES = ["claude", "chatgpt", "gemini", "custom"]
-    SERVICE_TITLES = {"claude": "Claude", "chatgpt": "ChatGPT", "gemini": "Gemini"}
-    HOMES = {"claude": "https://claude.ai", "chatgpt": "https://chatgpt.com", "gemini": "https://gemini.google.com/app"}
-    AGENTS = ["claude", "gemini", "codex"]
-    AGENT_TITLES = {"claude": "Claude Code", "gemini": "Gemini CLI", "codex": "Codex CLI"}
+    SERVICES = ["claude", "chatgpt", "gemini", "copilot", "custom"]
+    SERVICE_TITLES = {"claude": "Claude", "chatgpt": "ChatGPT", "gemini": "Gemini", "copilot": "Copilot"}
+    HOMES = {"claude": "https://claude.ai", "chatgpt": "https://chatgpt.com", "gemini": "https://gemini.google.com/app",
+             "copilot": "https://copilot.microsoft.com/"}
+    AGENTS = ["claude", "gemini", "codex", "copilot"]
+    AGENT_TITLES = {"claude": "Claude Code", "gemini": "Gemini CLI", "codex": "Codex CLI", "copilot": "GitHub Copilot CLI"}
     AGENT_GUIDES = {"claude": "https://code.claude.com/docs/en/quickstart", "gemini": "https://github.com/google-gemini/gemini-cli",
-                    "codex": "https://github.com/openai/codex"}
+                    "codex": "https://github.com/openai/codex",
+                    "copilot": "https://docs.github.com/en/copilot/how-tos/copilot-cli/install-copilot-cli"}
     PROMPT_LIMIT = 6000
     TEXT_FILE_LIMIT = 200_000
     PRESETS = ["Zhrň obsah v niekoľkých bodoch.", "Prelož do slovenčiny.", "Skontroluj gramatiku a chyby a navrhni opravy.",
@@ -10685,6 +10698,7 @@ class AI:
 
     @staticmethod
     def prefills(service: str) -> bool:
+        # Copilot: odkaz s otázkou nemá (otvorí sa len stránka, otázka ide do schránky).
         # Gemini: ?q= Google nepopisuje, otázka preto ide pri Gemini pre istotu aj do schránky.
         return service in ("claude", "chatgpt", "gemini") or (service == "custom" and "{prompt}" in AI.custom_url())
 
@@ -10712,6 +10726,8 @@ class AI:
             return "https://chatgpt.com/" + (f"?prompt={encoded}" if prompt else "")
         if service == "gemini":
             return "https://gemini.google.com/app" + (f"?q={encoded}" if prompt else "")
+        if service == "copilot":
+            return None   # Copilot nemá odkaz s otázkou: otvorí sa len stránka, otázka ide do schránky
         custom = AI.custom_url()
         return custom.replace("{prompt}", encoded) if custom.lower().startswith("https://") else None
 
@@ -11128,14 +11144,15 @@ class AISettingsTab(QWidget):
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(9)
         layout.addWidget(heading(T("AI v prehliadači")))
-        layout.addWidget(CollapsibleNote(T("Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT alebo Gemini. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.").replace("⌘V", paste)))
+        layout.addWidget(CollapsibleNote(T("Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT, Gemini alebo Copilot. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.").replace("⌘V", paste)))
         layout.addWidget(CollapsibleNote(T("Ako na to: označte súbory → pravý klik → AI → Spýtať sa AI… Vyberte hotovú otázku (zhrnutie, preklad, kontrola chýb, popis obrázka …) alebo napíšte vlastnú. Prihlásiť sa treba v prehliadači, ako pri bežnom používaní služby.")))
         layout.addWidget(self.show_box)
         layout.addLayout(form)
         layout.addWidget(note(T("Napríklad firemný ChatGPT alebo iná služba na vlastnej adrese (len https). {prompt} sa nahradí otázkou; bez neho sa otázka dá do schránky.")))
         layout.addWidget(self.app_box)
         layout.addWidget(links([("claude.ai", "https://claude.ai"), ("chatgpt.com", "https://chatgpt.com"),
-                                ("gemini.google.com", "https://gemini.google.com")]
+                                ("gemini.google.com", "https://gemini.google.com"),
+                                ("copilot.microsoft.com", "https://copilot.microsoft.com")]
                                + ([(T("Appka Claude"), "https://claude.ai/download")] if ON_WINDOWS else [])))
         layout.addSpacing(10)
         layout.addWidget(heading(T("AI agent v Termináli")))
@@ -15308,7 +15325,7 @@ class SettingsDialog(QDialog):
         self.files_tabs.setDocumentMode(True)
         self.files_tabs.addTab(files, T("Súbory"))
         self.files_tabs.addTab(transfers_page, T("Prenosy"))
-        # Karta AI: ako poslať súbory do Claude, ChatGPT či Gemini a AI agent v termináli, s návodom a odkazmi.
+        # Karta AI: ako poslať súbory do Claude, ChatGPT, Gemini či Copilot a AI agent v termináli, s návodom a odkazmi.
         self.ai_tabs = QTabWidget()
         self.ai_tabs.setDocumentMode(True)
         self.ai_tab = AISettingsTab()
@@ -16353,7 +16370,7 @@ class MainWindow(QMainWindow):
     # AI
 
     def ask_ai(self) -> None:
-        """Označené súbory do Claude, ChatGPT či Gemini s otázkou (okno služby v prehliadači, súbory v schránke)."""
+        """Označené súbory do Claude, ChatGPT, Gemini či Copilot s otázkou (okno služby v prehliadači, súbory v schránke)."""
         pane = self.active
         if pane.remote or pane.archive:
             self.warn(T("AI funguje so súbormi na tomto počítači"), T("Súbory zo servera alebo z archívu najprv skopírujte na disk."))
@@ -16389,7 +16406,7 @@ class MainWindow(QMainWindow):
         dialog.exec()
 
     def open_ai_agent(self) -> None:
-        """Claude Code (alebo Gemini CLI, Codex) v termináli v priečinku aktívneho panela."""
+        """Claude Code (alebo Gemini CLI, Codex, GitHub Copilot CLI) v termináli v priečinku aktívneho panela."""
         pane = self.active
         if pane.remote or pane.archive or not pane.path:
             self.warn(T("AI agent sa spúšťa v priečinku na tomto počítači"),
