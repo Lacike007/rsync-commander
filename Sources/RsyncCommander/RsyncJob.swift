@@ -646,7 +646,7 @@ final class RsyncJob {
         }
         // V okne appky mazanie veľkej kópie mimo hlavného vlákna, aby okno nezamrzlo; jadro bez okna (--headless)
         // počká, inak by skončilo skôr, než sa kópia zmaže.
-        let remove = {
+        let remove: () -> Void = {
             #if !os(Windows)
             // Server A mohol poslať priečinky bez práv (000) – bez toho by ich mazanie zlyhalo a ostali by na disku.
             let chmod = Process()

@@ -401,6 +401,66 @@ EN = {
     "Zrušiť a ukončiť": "Cancel and Quit",
     "Počkať": "Wait",
     "nie je to obyčajný súbor": "not a regular file",
+    "Všetky dáta na zariadení zmiznú nenávratne – aj skryté a už zmazané súbory. Celé zariadenie sa prepíše nulami a potom sa znova naformátuje.": "All data on the device will be gone for good – hidden and already deleted files too. The whole device is overwritten with zeros and then formatted again.",
+    "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks and cards have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
+    "Ak vymazanie uprostred zrušíte, kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the stick stays unusable until you format it again.",
+    "Zariadenie": "Device",
+    "Hotovo. Kľúč je prázdny a naformátovaný ako %s „%s“.": "Done. The stick is empty and formatted as %s “%s”.",
+    "Hotovo. Kľúč je prázdny a naformátovaný ako %s.": "Done. The stick is empty and formatted as %s.",
+    "Neznámy súborový systém „%s“ (exfat alebo fat32).": "Unknown file system “%s” (exfat or fat32).",
+    "Názov môže mať najviac %d znakov.": "The name can have at most %d characters.",
+    "Názov obsahuje nepovolený znak „%s“.": "The name contains a forbidden character “%s”.",
+    "Názov FAT32 môže mať len znaky ASCII.": "A FAT32 name can only have ASCII characters.",
+    "Toto zariadenie má %s – vyzerá skôr ako disk než kľúč alebo karta. Skontrolujte, že je to naozaj to, čo chcete vymazať.": "This device is %s – it looks more like a disk than a stick or card. Check that it is really what you want to erase.",
+    "Zariadenie nemá sériové číslo, preto sa pred zápisom dá overiť len podľa veľkosti, modelu a názvu.": "The device has no serial number, so before writing it can only be verified by size, model and name.",
+    "Nepodporovaný názov zariadenia: %s": "Unsupported device name: %s",
+    "Na vymazanie celého zariadenia treba UDisks2 (služba udisks2 a príkaz gdbus). Nainštalujte balík udisks2 a skúste znova.": "Erasing a whole device needs UDisks2 (the udisks2 service and the gdbus command). Install the udisks2 package and try again.",
+    "Odpájam oddiely…": "Unmounting partitions…",
+    "Nepodarilo sa odpojiť %s: %s": "Could not unmount %s: %s",
+    "Prepisujem celé zariadenie nulami…": "Overwriting the whole device with zeros…",
+    "Vymazanie zlyhalo: %s": "Erasing failed: %s",
+    "Vytváram oddiel a formátujem…": "Creating the partition and formatting…",
+    "Oddiel sa nepodarilo vytvoriť: %s": "Could not create the partition: %s",
+    "Zariadenie sa medzitým zmenilo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed in the meantime (another stick, serial number or size). Nothing was erased.",
+    "Zariadenie už nie je vhodné na vymazanie (systémový disk alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (a system disk, or not USB/SD). Nothing was erased.",
+    "Prepísanie celého zariadenia zlyhalo (diskpart).": "Overwriting the whole device failed (diskpart).",
+    "Vytvorenie oddielu alebo formátovanie zlyhalo.": "Creating the partition or formatting failed.",
+    "FAT32 sa vo Windowse dá vytvoriť len na zariadení do 32 GB. Zvoľte exFAT.": "On Windows FAT32 can only be created on a device up to 32 GB. Choose exFAT.",
+    "Vymazanie zlyhalo (kód %d).": "Erasing failed (code %d).",
+    "Nepodporované číslo disku.": "Unsupported disk number.",
+    "Nepodporovaná veľkosť disku.": "Unsupported disk size.",
+    "Čakám na povolenie správcu (Windows)…": "Waiting for administrator permission (Windows)…",
+    "Povolenie správcu sa neudelilo. Nič sa nezmazalo.": "Administrator permission was not granted. Nothing was erased.",
+    "Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…).": "On macOS a whole stick is erased in the app window (Tools → Erase a Whole USB Stick or Card…).",
+    "Zariadenie sa medzitým zmenilo alebo zmizlo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed or disappeared in the meantime (another stick, serial number or size). Nothing was erased.",
+    "(bez mena)": "(no name)",
+    "Použitie: rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [-y]": "Usage: rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [-y]",
+    "Nenašiel sa žiadny USB kľúč ani pamäťová karta, ktoré by sa dali vymazať.": "No USB stick or memory card that could be erased was found.",
+    "Vymazať: rscc wipe-device ZARIADENIE [--fs exfat|fat32] [--name MENO]": "Erase: rscc wipe-device DEVICE [--fs exfat|fat32] [--name NAME]",
+    "wipe-device: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes.": "wipe-device: cannot ask here. If you want that, add --yes.",
+    "%s: také zariadenie sa nenašlo (zoznam: rscc wipe-device)": "%s: no such device (list: rscc wipe-device)",
+    "Vymaže sa CELÉ zariadenie:": "The WHOLE device will be erased:",
+    "Potom: jeden oddiel %s „%s“.": "Then: one %s partition “%s”.",
+    "Vo Windowse sa už spustené vymazanie zrušiť nedá – počkajte na koniec.": "On Windows an erase that has started cannot be cancelled – wait for it to finish.",
+    "Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete.": "The erase was cancelled. The stick is unusable now until you format it again.",
+    "Vymazať celý USB kľúč alebo kartu": "Erase a Whole USB Stick or Card",
+    "Vymazať celý USB kľúč alebo kartu…": "Erase a Whole USB Stick or Card…",
+    "FAT32 namiesto exFAT (staré zariadenia, najviac 32 GB vo Windowse)": "FAT32 instead of exFAT (old devices, at most 32 GB on Windows)",
+    "Meno nového oddielu": "Name of the new partition",
+    "Meno nového oddielu:": "Name of the new partition:",
+    "Systém súborov:": "File system:",
+    "Obnoviť zoznam": "Refresh list",
+    "Vymazať celé zariadenie": "Erase the whole device",
+    "Vymaže sa celé zariadenie: %s": "The whole device will be erased: %s",
+    "Hľadám zariadenia…": "Looking for devices…",
+    "Vymazávam: %s": "Erasing: %s",
+    "Rušenie…": "Cancelling…",
+    "Zrušiť vymazanie?": "Cancel the erase?",
+    "Kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "The stick stays unusable until you format it again.",
+    "Zrušiť vymazanie": "Cancel the erase",
+    "Vo Windowse sa už spustené vymazanie zrušiť nedá.": "On Windows an erase that has started cannot be cancelled.",
+    "Počkajte, kým skončí prebiehajúci prenos.": "Wait until the running transfer finishes.",
+    "Pokračovať": "Continue",
 }
 
 HELP_SK = """Rsync Commander v termináli – dva panely
@@ -1152,6 +1212,216 @@ class ShredTask:
     def text(self) -> str:
         line = core.human_size(self.done) + " / " + core.human_size(self.total)
         return line + (" · " + core.safe(os.path.basename(self.current)) if self.current and self.active else "")
+
+
+def wiper():
+    """Spoločné jadro „Vymazať celý USB kľúč alebo kartu“ (to isté v okne appky a v rscc wipe-device), s prekladom."""
+    import rsc_wipe
+    rsc_wipe.T = T
+    return rsc_wipe
+
+
+class WipeScreen(Dialog):
+    """Vymazať celý USB kľúč alebo kartu: výber zariadenia, systém súborov, meno, poctivé upozornenie a súčet na
+    potvrdenie. Výsledok: {"device", "fs", "label"} / None. Predvolené je Zrušiť."""
+    DEFAULT_CSS = """
+    WipeScreen OptionList { height: auto; max-height: 8; }
+    WipeScreen Checkbox { height: auto; border: none; padding: 0; margin: 0; }
+    WipeScreen #details { margin-top: 1; height: auto; }
+    WipeScreen #status { height: auto; }
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.devices: list[dict] = []
+        self.listing = False
+        question, self.answer = shredder().captcha()
+        self.question = question
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(Text(T("Vymazať celý USB kľúč alebo kartu")), classes="title")
+            for text in wiper().warning_text():
+                yield Static(Text("! " + text), classes="danger")
+            yield OptionList(id="devices")
+            yield Static(Text(""), id="details")
+            yield Checkbox(T("FAT32 namiesto exFAT (staré zariadenia, najviac 32 GB vo Windowse)"), id="fat32")
+            yield Input(value="USB", placeholder=T("Meno nového oddielu"), id="label")
+            yield Static(Text(T("Na potvrdenie napíšte výsledok:") + " " + self.question))
+            yield Input(id="answer")
+            yield Static(Text(""), id="status")
+            with Horizontal(classes="buttons"):
+                yield Button(T("Zrušiť"), id="no")
+                yield Button(T("Obnoviť zoznam"), id="refresh")
+                yield Button(T("Vymazať celé zariadenie"), id="go", variant="error", disabled=True)
+
+    def on_mount(self) -> None:
+        self.query_one("#devices", OptionList).focus()
+        self.refresh_devices()
+
+    def _status(self, text: str) -> None:
+        self.query_one("#status", Static).update(Text(core.safe(text)))
+
+    @work(thread=True)
+    def refresh_devices(self) -> None:
+        self.listing = True
+        self.app.call_from_thread(self._status, T("Hľadám zariadenia…"))
+        try:
+            found = wiper().list_devices()
+        except Exception as problem:  # noqa: BLE001
+            found = []
+            self.app.call_from_thread(self._status, core.safe(str(problem)))
+        self.listing = False
+        self.app.call_from_thread(self._show, found)
+
+    def _show(self, found: list[dict]) -> None:
+        self.devices = found
+        options = self.query_one("#devices", OptionList)
+        options.clear_options()
+        for device in found:
+            options.add_option(Option(Text(core.safe(device["id"] + "  " + wiper().describe(device))), id=device["id"]))
+        if found:
+            options.highlighted = 0
+            self._status("")
+        else:
+            self._status(T("Nenašiel sa žiadny USB kľúč ani pamäťová karta, ktoré by sa dali vymazať."))
+        self._describe()
+
+    def selected(self) -> dict | None:
+        index = self.query_one("#devices", OptionList).highlighted
+        return self.devices[index] if index is not None and 0 <= index < len(self.devices) else None
+
+    def _describe(self) -> None:
+        device = self.selected()
+        lines = []
+        if device:
+            lines.append(wiper().describe(device))
+            for part in device.get("partitions", []):
+                lines.append("  · " + " ".join(x for x in (part.get("label") or T("(bez mena)"), core.human_size(part.get("size")),
+                                                          part.get("fstype") or "", part.get("mountpoint") or "") if x))
+            lines += ["! " + text for text in device["warnings"]]
+        self.query_one("#details", Static).update(Text(core.safe("\n".join(lines))))
+        self._ready()
+
+    def _ready(self) -> None:
+        typed = self.query_one("#answer", Input).value.strip() == str(self.answer)
+        self.query_one("#go", Button).disabled = not (typed and self.selected())
+
+    def on_option_list_option_highlighted(self, _event) -> None:
+        self._describe()
+
+    def on_input_changed(self, _event: Input.Changed) -> None:
+        self._ready()
+
+    def _go(self) -> None:
+        device = self.selected()
+        if not device or self.query_one("#answer", Input).value.strip() != str(self.answer):
+            return
+        module = wiper()
+        fs = "fat32" if self.query_one("#fat32", Checkbox).value else "exfat"
+        try:
+            label = module.validate_label(fs, self.query_one("#label", Input).value)
+        except module.WipeError as problem:
+            self._status("✗ " + str(problem))
+            return
+        self.dismiss({"device": device, "fs": fs, "label": label})
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id == "answer":
+            self._go()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "go":
+            self._go()
+        elif event.button.id == "refresh":
+            if not self.listing:
+                self.refresh_devices()
+        else:
+            self.dismiss(None)
+
+
+class WipeProgressScreen(Dialog):
+    """Priebeh vymazania celého zariadenia so Zrušiť (po varovaní, že kľúč ostane nepoužiteľný) a výsledkom."""
+    DEFAULT_CSS = """
+    WipeProgressScreen ProgressBar { width: 1fr; }
+    WipeProgressScreen #status { height: auto; margin-top: 1; }
+    """
+    BINDINGS = [Binding("escape", "stop", show=False)]
+
+    def __init__(self, device: dict, fs: str, label: str):
+        super().__init__()
+        self.device, self.fs, self.label = device, fs, label
+        self.cancel_event = threading.Event()
+        self.finished = False
+        self.outcome: str | None = None
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(Text(T("Vymazávam: %s") % core.safe(wiper().describe(self.device))), classes="title")
+            yield ProgressBar(total=100, show_eta=False, id="bar")
+            yield Static(Text(""), id="status")
+            with Horizontal(classes="buttons"):
+                yield Button(T("Zrušiť"), id="stop", disabled=not wiper().can_cancel())
+                yield Button(T("Zavrieť"), id="close", disabled=True)
+
+    def on_mount(self) -> None:
+        self.run_wipe()
+
+    @work(thread=True)
+    def run_wipe(self) -> None:
+        module = wiper()
+        result, failure = None, None
+        try:
+            result = module.wipe(self.device, self.fs, self.label,
+                                 lambda fraction, text: self.app.call_from_thread(self._progress, fraction, text), self.cancel_event)
+        except module.WipeCancelled:
+            failure = T("Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete.")
+        except module.WipeError as problem:
+            failure = str(problem)
+        except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
+            failure = f"{type(problem).__name__}: {problem}"
+        self.app.call_from_thread(self._done, result, failure)
+
+    def _progress(self, fraction, text: str) -> None:
+        if self.finished:
+            return
+        bar = self.query_one("#bar", ProgressBar)
+        bar.update(total=100 if fraction is not None else None, progress=int(fraction * 100) if fraction is not None else 0)
+        self.query_one("#status", Static).update(Text(core.safe(text)))
+
+    def _done(self, result: str | None, failure: str | None) -> None:
+        self.finished = True
+        self.outcome = result or failure
+        bar = self.query_one("#bar", ProgressBar)
+        if result:
+            bar.update(total=100, progress=100)
+        self.query_one("#status", Static).update(Text(("✓ " if result else "✗ ") + core.safe(self.outcome or "")))
+        self.query_one("#stop", Button).disabled = True
+        close = self.query_one("#close", Button)
+        close.disabled = False
+        close.focus()
+
+    def action_stop(self) -> None:
+        if self.finished:
+            self.dismiss(self.outcome)
+        elif wiper().can_cancel() and not self.cancel_event.is_set():
+            def confirmed(yes) -> None:
+                if yes:
+                    self.cancel_event.set()
+                    self.query_one("#stop", Button).disabled = True
+                    self.query_one("#status", Static).update(Text(T("Rušenie…")))
+            self.app.push_screen(Confirm(T("Zrušiť vymazanie?"),
+                                         T("Kľúč ostane nepoužiteľný, kým ho znova nenaformátujete."),
+                                         T("Zrušiť vymazanie"), no=T("Pokračovať"), danger=True), confirmed)
+
+    def action_cancel(self) -> None:
+        self.action_stop()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "close":
+            self.dismiss(self.outcome)
+        else:
+            self.action_stop()
 
 
 def devices():
@@ -2929,6 +3199,7 @@ class Commander(App):
                    ("multi_rename", T("Hromadné premenovanie… (Ctrl+N)")), ("search", T("Hľadať súbory… (Alt+F7)")), ("duplicates", T("Hľadať duplikáty…")),
                    ("dir_size", T("Veľkosť priečinkov")),
                    ("tftp", T("TFTP – zariadenie v sieti…")), ("serial", T("Sériová konzola…")),
+                   ("wipe_device", T("Vymazať celý USB kľúč alebo kartu…")),
                    ("checksums", T("Kontrolné súčty…")), ("sort_menu", T("Triediť…")), ("filter", T("Filter…")),
                    ("same", T("Rovnaký priečinok v druhom paneli")),
                    ("swap", T("Vymeniť panely")), ("goto", T("Ísť na cestu…")),
@@ -3614,6 +3885,22 @@ class Commander(App):
         files = [e for e in self.active.chosen() if not e["dir"]]
         file = join(folder, files[0]["name"]) if files else None
         self.push_screen(TFTPScreen(folder, file))
+
+    def action_wipe_device(self) -> None:
+        if sys.platform == "darwin":
+            self.notify(T("Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…)."),
+                        severity="warning", markup=False)
+            return
+
+        def chosen(choice) -> None:
+            if choice:
+                self.push_screen(WipeProgressScreen(choice["device"], choice["fs"], choice["label"]), finished)
+
+        def finished(message) -> None:
+            if message:
+                self.notify(core.safe(message), markup=False, timeout=15)
+            self.action_refresh()
+        self.push_screen(WipeScreen(), chosen)
 
     def action_serial(self) -> None:
         pane = self.active

@@ -15,6 +15,8 @@ final class ShredTask {
     var damaged: String?
     /// Počet úspešne prepísaných a zmazaných položiek (pre text o výsledku).
     var removed = 0
+    /// Vlastný text o výsledku a priebehu (vymazanie celého kľúča); nil = text pre „Prepísať a zmazať“.
+    var resultText: String?
 
     private let lock = NSLock()
     private var cancelRequested = false
@@ -51,8 +53,9 @@ final class ShredTask {
             let base = "\(Self.size(done)) / \(Self.size(total))"
             return name.isEmpty ? base : "\(base) · \(name)"
         case .succeeded:
-            return L("Prepísané a zmazané: \(removed)")
+            return resultText ?? L("Prepísané a zmazané: \(removed)")
         case .cancelled:
+            if let resultText { return resultText }
             return damaged != nil ? L("Zrušené – jeden súbor je prepísaný len čiastočne") : L("Zrušené")
         case .failed(let text):
             return damaged != nil ? text + " · " + L("jeden súbor je prepísaný len čiastočne") : text

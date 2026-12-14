@@ -259,6 +259,69 @@ EN = {
     "prepisovanie skončilo chybou": "overwriting ended with an error",
     "%s: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%s: cloud-only or special Windows file – skipped",
     "%s: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%s: a whole disk, the home folder or a system folder is not deleted this way",
+    "Všetky dáta na zariadení zmiznú nenávratne – aj skryté a už zmazané súbory. Celé zariadenie sa prepíše nulami a potom sa znova naformátuje.": "All data on the device will be gone for good – hidden and already deleted files too. The whole device is overwritten with zeros and then formatted again.",
+    "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks and cards have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
+    "Ak vymazanie uprostred zrušíte, kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the stick stays unusable until you format it again.",
+    "Zariadenie": "Device",
+    "Hotovo. Kľúč je prázdny a naformátovaný ako %s „%s“.": "Done. The stick is empty and formatted as %s “%s”.",
+    "Hotovo. Kľúč je prázdny a naformátovaný ako %s.": "Done. The stick is empty and formatted as %s.",
+    "Neznámy súborový systém „%s“ (exfat alebo fat32).": "Unknown file system “%s” (exfat or fat32).",
+    "Názov môže mať najviac %d znakov.": "The name can have at most %d characters.",
+    "Názov obsahuje nepovolený znak „%s“.": "The name contains a forbidden character “%s”.",
+    "Názov FAT32 môže mať len znaky ASCII.": "A FAT32 name can only have ASCII characters.",
+    "Toto zariadenie má %s – vyzerá skôr ako disk než kľúč alebo karta. Skontrolujte, že je to naozaj to, čo chcete vymazať.": "This device is %s – it looks more like a disk than a stick or card. Check that it is really what you want to erase.",
+    "Zariadenie nemá sériové číslo, preto sa pred zápisom dá overiť len podľa veľkosti, modelu a názvu.": "The device has no serial number, so before writing it can only be verified by size, model and name.",
+    "Nepodporovaný názov zariadenia: %s": "Unsupported device name: %s",
+    "Na vymazanie celého zariadenia treba UDisks2 (služba udisks2 a príkaz gdbus). Nainštalujte balík udisks2 a skúste znova.": "Erasing a whole device needs UDisks2 (the udisks2 service and the gdbus command). Install the udisks2 package and try again.",
+    "Odpájam oddiely…": "Unmounting partitions…",
+    "Nepodarilo sa odpojiť %s: %s": "Could not unmount %s: %s",
+    "Prepisujem celé zariadenie nulami…": "Overwriting the whole device with zeros…",
+    "Vymazanie zlyhalo: %s": "Erasing failed: %s",
+    "Vytváram oddiel a formátujem…": "Creating the partition and formatting…",
+    "Oddiel sa nepodarilo vytvoriť: %s": "Could not create the partition: %s",
+    "Zariadenie sa medzitým zmenilo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed in the meantime (another stick, serial number or size). Nothing was erased.",
+    "Zariadenie už nie je vhodné na vymazanie (systémový disk alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (a system disk, or not USB/SD). Nothing was erased.",
+    "Prepísanie celého zariadenia zlyhalo (diskpart).": "Overwriting the whole device failed (diskpart).",
+    "Vytvorenie oddielu alebo formátovanie zlyhalo.": "Creating the partition or formatting failed.",
+    "FAT32 sa vo Windowse dá vytvoriť len na zariadení do 32 GB. Zvoľte exFAT.": "On Windows FAT32 can only be created on a device up to 32 GB. Choose exFAT.",
+    "Vymazanie zlyhalo (kód %d).": "Erasing failed (code %d).",
+    "Nepodporované číslo disku.": "Unsupported disk number.",
+    "Nepodporovaná veľkosť disku.": "Unsupported disk size.",
+    "Čakám na povolenie správcu (Windows)…": "Waiting for administrator permission (Windows)…",
+    "Povolenie správcu sa neudelilo. Nič sa nezmazalo.": "Administrator permission was not granted. Nothing was erased.",
+    "Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…).": "On macOS a whole stick is erased in the app window (Tools → Erase a Whole USB Stick or Card…).",
+    "Zariadenie sa medzitým zmenilo alebo zmizlo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed or disappeared in the meantime (another stick, serial number or size). Nothing was erased.",
+    "Hotovo": "Done",
+    "(bez mena)": "(no name)",
+    "Použitie: rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [-y]": "Usage: rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [-y]",
+    "Nenašiel sa žiadny USB kľúč ani pamäťová karta, ktoré by sa dali vymazať.": "No USB stick or memory card that could be erased was found.",
+    "Vymazať: rscc wipe-device ZARIADENIE [--fs exfat|fat32] [--name MENO]": "Erase: rscc wipe-device DEVICE [--fs exfat|fat32] [--name NAME]",
+    "wipe-device: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes.": "wipe-device: cannot ask here. If you want that, add --yes.",
+    "%s: také zariadenie sa nenašlo (zoznam: rscc wipe-device)": "%s: no such device (list: rscc wipe-device)",
+    "Vymaže sa CELÉ zariadenie:": "The WHOLE device will be erased:",
+    "Potom: jeden oddiel %s „%s“.": "Then: one %s partition “%s”.",
+    "Vo Windowse sa už spustené vymazanie zrušiť nedá – počkajte na koniec.": "On Windows an erase that has started cannot be cancelled – wait for it to finish.",
+    "Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete.": "The erase was cancelled. The stick is unusable now until you format it again.",
+    "Vymazať celý USB kľúč alebo kartu": "Erase a Whole USB Stick or Card",
+    "Vymazať celý USB kľúč alebo kartu…": "Erase a Whole USB Stick or Card…",
+    "FAT32 namiesto exFAT (staré zariadenia, najviac 32 GB vo Windowse)": "FAT32 instead of exFAT (old devices, at most 32 GB on Windows)",
+    "Meno nového oddielu": "Name of the new partition",
+    "Meno nového oddielu:": "Name of the new partition:",
+    "Systém súborov:": "File system:",
+    "Obnoviť zoznam": "Refresh list",
+    "Vymazať celé zariadenie": "Erase the whole device",
+    "Vymaže sa celé zariadenie: %s": "The whole device will be erased: %s",
+    "Hľadám zariadenia…": "Looking for devices…",
+    "Vymazávam: %s": "Erasing: %s",
+    "Rušenie…": "Cancelling…",
+    "Zrušiť vymazanie?": "Cancel the erase?",
+    "Kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "The stick stays unusable until you format it again.",
+    "Zrušiť vymazanie": "Cancel the erase",
+    "Vo Windowse sa už spustené vymazanie zrušiť nedá.": "On Windows an erase that has started cannot be cancelled.",
+    "Počkajte, kým skončí prebiehajúci prenos.": "Wait until the running transfer finishes.",
+    "Pokračovať": "Continue",
+    "Zavrieť": "Close",
+    "Zrušiť": "Cancel",
 }
 
 LANG_CODE = "en"
@@ -1720,6 +1783,127 @@ def cmd_rm(args: list[str]) -> int:
     return EXIT_FAILED if (errors or problems) else EXIT_OK
 
 
+def wiper():
+    """Spoločné jadro „Vymazať celý USB kľúč alebo kartu“ (to isté v okne appky a v rscc ui), s prekladom rozhrania."""
+    import rsc_wipe
+    rsc_wipe.T = T
+    return rsc_wipe
+
+
+def wipe_device_lines(device: dict) -> list[str]:
+    """Čo je na zariadení – pre výpis aj pre potvrdenie."""
+    wipe = wiper()
+    lines = [f"{device['id']:<10} {safe(wipe.describe(device))}"]
+    for part in device.get("partitions", []):
+        mount = f"  {part['mountpoint']}" if part.get("mountpoint") else ""
+        lines.append("           · " + safe(" ".join(x for x in (part.get("label") or T("(bez mena)"), human_size(part.get("size")),
+                                                                   part.get("fstype") or "") if x)) + safe(mount))
+    return lines
+
+
+def cmd_wipe_device(args: list[str]) -> int:
+    """Vymazanie celého USB kľúča alebo karty: prepísanie nulami a nový oddiel. Bez argumentu zoznam zariadení."""
+    positional, options = parse("wipe-device", args, {"--yes", "-y", "--help", "-h"}, valued=("--fs", "--name"))
+    if options.get("--help") or options.get("-h"):
+        print(help_text("wipe-device"))
+        return EXIT_OK
+    wipe = wiper()
+    if len(positional) > 1:
+        raise UsageError(T("Použitie: rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [-y]"))
+    out = Out()
+    if not positional and sys.platform == "darwin":
+        fail(T("Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…)."))
+        return EXIT_FAILED
+    devices = wipe.list_devices() if positional or sys.platform != "darwin" else []
+    if not positional:
+        if not devices:
+            print(T("Nenašiel sa žiadny USB kľúč ani pamäťová karta, ktoré by sa dali vymazať."))
+            return EXIT_OK
+        for device in devices:
+            print("\n".join(wipe_device_lines(device)))
+            for text in device["warnings"]:
+                out.line("  ! " + safe(text), "warn")
+        print("\n" + T("Vymazať: rscc wipe-device ZARIADENIE [--fs exfat|fat32] [--name MENO]"))
+        return EXIT_OK
+    fs = (options.get("--fs") or ["exfat"])[-1].lower()
+    try:
+        label = wipe.validate_label(fs, (options.get("--name") or ["USB"])[-1])
+    except wipe.WipeError as problem:
+        raise UsageError(str(problem))
+    assume_yes = bool(options.get("--yes") or options.get("-y"))
+    if not assume_yes and not is_terminal(sys.stdin):
+        fail(T("wipe-device: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes."))
+        return EXIT_USAGE
+    if sys.platform == "darwin":
+        fail(T("Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…)."))
+        return EXIT_FAILED
+    device = wipe.find_device(devices, positional[0])
+    if device is None:
+        fail(T("%s: také zariadenie sa nenašlo (zoznam: rscc wipe-device)") % safe(positional[0]))
+        return EXIT_FAILED
+    print(T("Vymaže sa CELÉ zariadenie:"))
+    print("\n".join(wipe_device_lines(device)))
+    print(T("Potom: jeden oddiel %s „%s“.") % ("exFAT" if fs == "exfat" else "FAT32", safe(label)))
+    for text in device["warnings"]:
+        out.line("! " + safe(text), "warn")
+    if not assume_yes:
+        for paragraph in wipe.warning_text():
+            out.line(paragraph, "warn")
+        question, answer = rsc_shred_captcha()
+        try:
+            typed = input(T("Na potvrdenie napíšte výsledok:") + " " + question + " ")
+        except EOFError:
+            typed = ""
+        if typed.strip() != str(answer):
+            print(T("Zlý výsledok – nič sa nezmazalo."))
+            return EXIT_FAILED
+    state: dict = {"fraction": None, "text": "", "result": None, "error": None}
+    cancel = threading.Event()
+
+    def work() -> None:
+        try:
+            state["result"] = wipe.wipe(device, fs, label, lambda f, t: state.update(fraction=f, text=t), cancel)
+        except wipe.WipeCancelled:
+            state["error"] = "cancelled"
+        except wipe.WipeError as problem:
+            state["error"] = str(problem)
+        except BaseException as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
+            state["error"] = f"{type(problem).__name__}: {problem}"
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    show = is_terminal(sys.stderr)
+    noted = False
+    while worker.is_alive():
+        try:
+            worker.join(0.5)
+            if show:
+                fraction = state["fraction"]
+                percent = f"{int(fraction * 100)} % " if fraction is not None else ""
+                sys.stderr.write("\r" + safe(percent + state["text"]) + "          ")
+                sys.stderr.flush()
+        except KeyboardInterrupt:
+            if wipe.can_cancel():
+                cancel.set()
+            elif not noted:
+                noted = True
+                sys.stderr.write("\n" + T("Vo Windowse sa už spustené vymazanie zrušiť nedá – počkajte na koniec.") + "\n")
+    if show:
+        sys.stderr.write("\r" + " " * 70 + "\r")
+    if state["error"] == "cancelled" or (cancel.is_set() and state["error"]):
+        fail(T("Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete."))
+        return EXIT_INTERRUPTED
+    if state["error"]:
+        fail(safe(state["error"]))
+        return EXIT_FAILED
+    print(safe(state["result"]))
+    return EXIT_OK
+
+
+def rsc_shred_captcha() -> tuple[str, int]:
+    import rsc_shred
+    return rsc_shred.captcha()
+
+
 def cmd_compare(args: list[str]) -> int:
     positional, options = parse("compare", args, {"--checksum", "-c", "--json", "--help", "-h"}, valued=("--exclude",))
     if options.get("--help") or options.get("-h"):
@@ -2050,6 +2234,7 @@ Použitie:
   rscc sum SÚBOR…            kontrolné súčty (--sha256, --md5, --sha1, --sha512, --crc32, --check SÚBOR)
   rscc fav                   obľúbené položky z appky
   rscc rm CESTA…             zmazať: do Koša, --permanent natrvalo, --overwrite prepísať a zmazať
+  rscc wipe-device …         vymazať celý USB kľúč alebo kartu (prepísať nulami a znova naformátovať)
   rscc pair …                prístup medzi dvoma servermi (prenos server → server): check, setup, forget
   rscc mcp                   nástroje pre aplikácie s AI (Claude …): rscc mcp --help
   rscc ui [ĽAVÝ [PRAVÝ]]     dva panely ako v mc (F5 kopírovať, F6 presunúť, F10 koniec)
@@ -2100,6 +2285,18 @@ Kód 0 = zhodujú sa, 2 = našli sa rozdiely.""",
 rscc sum --check SHA256SUMS
 Vypíše kontrolné súčty (predvolene SHA-256) vo formáte sha256sum, alebo overí súbory podľa
 súboru so súčtami (formát sha256sum aj BSD). Pri nezhode vráti kód 2.""",
+        "wipe-device": """rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [-y]
+Vymaže CELÝ USB kľúč alebo pamäťovú kartu: prepíše každý sektor nulami (aj voľné miesto a staré zmazané
+súbory) a vytvorí jeden oddiel. Bez argumentu vypíše zariadenia, ktoré sa dajú vymazať (len USB kľúče
+a karty, nikdy interný disk, systémový disk ani oddiel; najviac 2 TB).
+      --fs exfat|fat32  systém súborov nového oddielu (predvolene exfat; FAT32 vo Windowse len do 32 GB)
+      --name MENO       meno oddielu (exFAT najviac 15 znakov, FAT32 11 veľkými písmenami)
+  -y, --yes             bez otázky – vtedy sa len vypíše, čo sa maže; bez terminálu je --yes nutné
+Tesne pred zápisom sa overí, že je to stále to isté zariadenie (sériové číslo, veľkosť, model). Ctrl+C zruší,
+kľúč potom ostane nepoužiteľný, kým sa znova nenaformátuje (vo Windowse sa po povolení správcu zrušiť nedá).
+Poctivo: kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva; prepísanie zabráni obnove bežnými
+nástrojmi (PhotoRec, Recuva…), nie laboratórnemu čítaniu čipov. Pre citlivé dáta šifrovaný kľúč.
+Linux: treba UDisks2 (udisks2, gdbus). Windows: potvrdenie správcu (UAC). macOS: v okne aplikácie.""",
         "rm": """rscc rm CESTA… [--permanent | --overwrite] [-y]
 Zmaže položky na tomto počítači (nie na serveri). Predvolene ich presunie do Koša.
       --permanent   zmazať natrvalo (nedá sa vrátiť)
@@ -2141,6 +2338,7 @@ Usage:
   rscc sum FILE…             checksums (--sha256, --md5, --sha1, --sha512, --crc32, --check FILE)
   rscc fav                   favorites from the app
   rscc rm PATH…              delete: to the Trash, --permanent for good, --overwrite overwrite and delete
+  rscc wipe-device …         erase a whole USB stick or card (overwrite with zeros and format again)
   rscc pair …                access between two servers (server → server transfers): check, setup, forget
   rscc mcp                   tools for AI applications (Claude …): rscc mcp --help
   rscc ui [LEFT [RIGHT]]     two panes like mc (F5 copy, F6 move, F10 quit)
@@ -2191,6 +2389,19 @@ Exit code 0 = they match, 2 = differences found.""",
 rscc sum --check SHA256SUMS
 Prints checksums (SHA-256 by default) in sha256sum format, or verifies files against a
 checksum file (sha256sum or BSD format). Returns 2 when something does not match.""",
+        "wipe-device": """rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [-y]
+Erases a WHOLE USB stick or memory card: every sector is overwritten with zeros (free space and old deleted
+files too) and one partition is created. Without an argument it lists the devices that can be erased (only
+USB sticks and cards, never an internal disk, a system disk or a partition; at most 2 TB).
+      --fs exfat|fat32  file system of the new partition (default exfat; FAT32 on Windows only up to 32 GB)
+      --name NAME       partition name (exFAT at most 15 characters, FAT32 11 capital letters)
+  -y, --yes             no question – it then only prints what is erased; without a terminal --yes is required
+Right before writing it checks that it is still the same device (serial number, size, model). Ctrl+C cancels;
+the stick then stays unusable until it is formatted again (on Windows it cannot be cancelled after the
+administrator prompt).
+Honestly: sticks and cards have their own controller that hides part of the memory; overwriting stops recovery
+with ordinary tools (PhotoRec, Recuva…), not reading the chips in a laboratory. For sensitive data use an encrypted stick.
+Linux: needs UDisks2 (udisks2, gdbus). Windows: administrator prompt (UAC). macOS: in the app window.""",
         "rm": """rscc rm PATH… [--permanent | --overwrite] [-y]
 Deletes items on this computer (not on a server). By default they go to the Trash.
       --permanent   delete for good (cannot be undone)
@@ -2609,14 +2820,14 @@ def help_text(topic: str = "main") -> str:
         many = topic in ("copy", "move")
         sources = SOURCE_WORD.get(LANG_CODE, "SOURCE") + ("…" if many else "")
         return table["transfer"].format(mode=topic, what=table[topic], sources=sources)
-    return table.get(topic, table["main"]).format(version=VERSION)
+    return (table.get(topic) or HELP["en"].get(topic) or table["main"]).format(version=VERSION)
 
 
 # MARK: - Spustenie -------------------------------------------------------------------------------
 
 COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,
             "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm,
-            "pair": cmd_pair}
+            "pair": cmd_pair, "wipe-device": cmd_wipe_device}
 
 
 PANES_JUST_ENABLED = False  # rozhranie ukáže, ako sa predvoľba vypína

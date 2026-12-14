@@ -175,6 +175,14 @@ if let flag = modeFlag("--dialog-snapshots"), flag + 1 < CommandLine.arguments.c
     let ssd = ShredFlow.previewAlert(paths: [cardPath], info: Shred.DiskInfo(kind: .ssd, fs: "apfs", encrypted: true, cow: true), trashCount: 0)
     ssd.layout()
     window(ssd.window, "shred-ssd")
+    // Vymazanie celého kľúča: dva vymyslené kľúče.
+    let host = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 400), styleMask: [.titled], backing: .buffered, defer: true)
+    let wipe = DeviceWipeFlow.previewAlert([
+        DeviceWipe.Device(id: "disk4", media: "SanDisk Ultra", bus: "USB", size: 32_008_437_760,
+                          partitions: [DeviceWipe.Partition(id: "disk4s1", name: "FOTKY", mountPoint: "/Volumes/FOTKY", size: 32_000_000_000, uuid: "1")]),
+        DeviceWipe.Device(id: "disk5", media: "SD Card Reader", bus: "Secure Digital", size: 63_864_569_856, partitions: [])], window: host)
+    wipe.layout()
+    window(wipe.window, "wipe-device")
     let schedule = ScheduleEditor()
     var options = JobOptions()
     options.sources = [work.appendingPathComponent(names[0]).path]
@@ -1909,6 +1917,70 @@ if modeFlag("--pair-selftest") != nil {
     print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
     exit(failures.isEmpty ? 0 : 1)
 }
+
+#if os(macOS)
+var wipeSignalSources: [DispatchSourceSignal] = []
+#endif
+// Vymazanie celého USB kľúča / karty (macOS; Linux a Windows to robí linux/rsc_wipe.py):
+//   --wipe-selftest                              pravidlá výberu zariadení bez skutočných zariadení
+//   --wipe-list                                  JSON: zariadenia, ktoré sa dajú vymazať (+ odmietnuté s dôvodom)
+//   --wipe-device <diskN> <exfat|fat32> <meno> <odtlačok>   prepíše a naformátuje; odtlačok z --wipe-list musí sedieť
+#if os(macOS)
+if modeFlag("--wipe-selftest") != nil {
+    let failures = DeviceWipe.selfTest()
+    for failure in failures { print("FAIL \(failure)") }
+    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
+    exit(failures.isEmpty ? 0 : 1)
+}
+if modeFlag("--wipe-list") != nil {
+    let found = DeviceWipe.devices()
+    let list: [[String: Any]] = found.ok.map { d in
+        ["id": d.id, "title": d.title, "media": d.media, "bus": d.bus, "size": d.size, "large": d.large,
+         "identity": RemotePair.sha256Hex(Data(d.identity.utf8)),
+         "partitions": d.partitions.map { ["id": $0.id, "name": $0.name, "mountPoint": $0.mountPoint, "size": $0.size] }]
+    }
+    let object: [String: Any] = ["devices": list, "refused": found.refused.map { ["name": $0.0, "reason": $0.1] }]
+    if let data = try? JSONSerialization.data(withJSONObject: object) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
+    exit(0)
+}
+if let flag = modeFlag("--wipe-device") {
+    let args = CommandLine.arguments
+    func emit(_ object: [String: Any]) {
+        if let data = try? JSONSerialization.data(withJSONObject: object) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
+    }
+    guard flag + 4 < args.count, let fs = DeviceWipe.FileSystem(rawValue: args[flag + 2]) else {
+        FileHandle.standardError.write(Data("použitie: --wipe-device <diskN> <exfat|fat32> <meno> <odtlačok>\n".utf8))
+        exit(2)
+    }
+    let id = args[flag + 1], label = args[flag + 3], identity = args[flag + 4]
+    guard let device = DeviceWipe.devices().ok.first(where: { $0.id == id }),
+          RemotePair.sha256Hex(Data(device.identity.utf8)) == identity else {
+        emit(["done": true, "ok": false, "error": L("Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova.")])
+        exit(1)
+    }
+    // Zrušenie: SIGINT/SIGTERM alebo riadok „cancel“ na vstupe.
+    let cancelFlag = ShredTask(title: id, total: device.size)
+    signal(SIGINT, SIG_IGN); signal(SIGTERM, SIG_IGN)
+    for sig in [SIGINT, SIGTERM] {
+        let source = DispatchSource.makeSignalSource(signal: sig, queue: .global())
+        source.setEventHandler { cancelFlag.cancel() }
+        source.resume()
+        wipeSignalSources.append(source)
+    }
+    DispatchQueue.global().async {
+        while let line = readLine() { if line == "cancel" { cancelFlag.cancel() } }
+    }
+    var last = Date.distantPast
+    let result = DeviceWipe.wipe(device, fs: fs, label: label, progress: { fraction in
+        guard Date().timeIntervalSince(last) > 1 || fraction >= 1 else { return }
+        last = Date()
+        emit(["progress": fraction])
+    }, cancelled: { cancelFlag.isCancelled })
+    emit(["done": true, "ok": result.ok, "cancelled": result.cancelled, "overwritten": result.overwritten,
+          "needsAdmin": result.needsAdmin, "text": result.message])
+    exit(result.ok ? 0 : (result.cancelled ? 130 : 1))
+}
+#endif
 
 // Test veľkosti priečinka na serveri rovnakým príkazom ako v paneli: --remote-size <server:/cesta>
 if let flag = modeFlag("--remote-size"), flag + 1 < CommandLine.arguments.count,

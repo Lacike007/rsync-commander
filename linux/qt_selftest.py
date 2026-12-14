@@ -3119,6 +3119,49 @@ finally:
 check(len(planned) == 1 and len(planned[0].files) == 1 and not rc.ShredDialog.planning, "prepísať: po plánovaní sa ukázal dialóg")
 check((shred_dir / "dalsie.txt").exists(), "prepísať: zamietnutý dialóg nič nezmazal")
 
+# Vymazať celý USB kľúč alebo kartu: položka v ponuke Nástroje, výber zariadenia, súčet, priebeh (nič sa nezapisuje).
+check(rc.T("Vymazať celý USB kľúč alebo kartu…") in [a.text().replace("&", "") for a in window.tools_menu.actions()],
+      "ponuka Nástroje: Vymazať celý USB kľúč alebo kartu…")
+wipe_device = {"id": "sdz", "path": "/dev/sdz", "vendor": "Test", "model": "Kluc", "serial": "S1", "size": 16 * 10**9, "bus": "USB",
+               "partitions": [{"name": "sdz1", "label": "STARE", "fstype": "vfat", "mountpoint": "", "mountpoints": [], "size": 10**9}],
+               "warnings": [], "big": False, "platform": "linux"}
+real_list, real_wipe = rc.rsc_wipe.list_devices, rc.rsc_wipe.wipe
+rc.rsc_wipe.list_devices = lambda refused=None: [wipe_device]
+wiped = []
+
+
+def fake_wipe(device, fs, label, progress_cb=None, cancel_event=None):
+    wiped.append((device["id"], fs, label))
+    progress_cb(0.5, "polovica")
+    return rc.rsc_wipe.done_text(fs, label)
+rc.rsc_wipe.wipe = fake_wipe
+try:
+    wipe_dialog = rc.WipeDeviceDialog(window)
+    wait(lambda: wipe_dialog.list.count() == 1)
+    check(wipe_dialog.selected() == wipe_device and "STARE" in wipe_dialog.details.text() and not wipe_dialog.go.isEnabled(),
+          "vymazať zariadenie: zoznam, oddiely a tlačidlo čaká na súčet")
+    check(wipe_dialog.findChildren(rc.QPushButton)[-1].isDefault() or any(b.isDefault() and b.text() == rc.T("Zrušiť")
+                                                                       for b in wipe_dialog.findChildren(rc.QPushButton)),
+          "vymazať zariadenie: predvolené tlačidlo je Zrušiť")
+    wipe_dialog.field.setText(str(wipe_dialog.answer + 1))
+    check(not wipe_dialog.go.isEnabled(), "vymazať zariadenie: zlý súčet tlačidlo nepovolí")
+    wipe_dialog.field.setText(str(wipe_dialog.answer))
+    wipe_dialog.name.setText('zle"meno')
+    wipe_dialog.go.click()
+    check(wipe_dialog.choice is None, "vymazať zariadenie: zlý názov oddielu sa odmietne")
+    wipe_dialog.name.setText("Foto")
+    wipe_dialog.fs.setCurrentIndex(1)
+    wipe_dialog.go.click()
+    check(wipe_dialog.choice == {"device": wipe_device, "fs": "fat32", "label": "FOTO"}, "vymazať zariadenie: voľba (FAT32, veľké písmená)")
+    progress_dialog = rc.WipeProgressDialog(window, **wipe_dialog.choice)
+    progress_dialog.thread.start()
+    progress_dialog.timer.start(50)
+    check(wait(lambda: progress_dialog.feed["done"] and progress_dialog.close_button.isEnabled()), "vymazať zariadenie: priebeh dobehol")
+    check(wiped == [("sdz", "fat32", "FOTO")] and "FOTO" in progress_dialog.step.text() and progress_dialog.bar.value() == 100,
+          f"vymazať zariadenie: výsledok ({progress_dialog.step.text()})")
+finally:
+    rc.rsc_wipe.list_devices, rc.rsc_wipe.wipe = real_list, real_wipe
+
 # Jedna bežiaca appka
 if WIN:
     listening = rc.single_instance()

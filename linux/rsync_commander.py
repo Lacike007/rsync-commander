@@ -50,6 +50,7 @@ from xml.etree import ElementTree
 
 import rsc_devices  # TFTP a sériová konzola, spoločné s rscc_tui (vedľa tohto súboru)
 import rsc_shred  # „Prepísať a zmazať“, spoločné s rscc a rscc_tui
+import rsc_wipe  # „Vymazať celý USB kľúč alebo kartu“, spoločné s rscc a rscc_tui
 
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
                             QModelIndex, QObject, QProcess, QProcessEnvironment, QSettings, QSize, QSocketNotifier, QStandardPaths, QStorageInfo,
@@ -1425,6 +1426,65 @@ EN = {
     "Súbor „%s“ je poškodený.": "The file “%s” is damaged.",
     "Zrušiť prepisovanie": "Cancel Overwriting",
     "medzitým sa zmenil, nezmazaný": "changed in the meantime, not deleted",
+    "Všetky dáta na zariadení zmiznú nenávratne – aj skryté a už zmazané súbory. Celé zariadenie sa prepíše nulami a potom sa znova naformátuje.": "All data on the device will be gone for good – hidden and already deleted files too. The whole device is overwritten with zeros and then formatted again.",
+    "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks and cards have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
+    "Ak vymazanie uprostred zrušíte, kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the stick stays unusable until you format it again.",
+    "Zariadenie": "Device",
+    "Hotovo. Kľúč je prázdny a naformátovaný ako %s „%s“.": "Done. The stick is empty and formatted as %s “%s”.",
+    "Hotovo. Kľúč je prázdny a naformátovaný ako %s.": "Done. The stick is empty and formatted as %s.",
+    "Neznámy súborový systém „%s“ (exfat alebo fat32).": "Unknown file system “%s” (exfat or fat32).",
+    "Názov môže mať najviac %d znakov.": "The name can have at most %d characters.",
+    "Názov obsahuje nepovolený znak „%s“.": "The name contains a forbidden character “%s”.",
+    "Názov FAT32 môže mať len znaky ASCII.": "A FAT32 name can only have ASCII characters.",
+    "Toto zariadenie má %s – vyzerá skôr ako disk než kľúč alebo karta. Skontrolujte, že je to naozaj to, čo chcete vymazať.": "This device is %s – it looks more like a disk than a stick or card. Check that it is really what you want to erase.",
+    "Zariadenie nemá sériové číslo, preto sa pred zápisom dá overiť len podľa veľkosti, modelu a názvu.": "The device has no serial number, so before writing it can only be verified by size, model and name.",
+    "Nepodporovaný názov zariadenia: %s": "Unsupported device name: %s",
+    "Na vymazanie celého zariadenia treba UDisks2 (služba udisks2 a príkaz gdbus). Nainštalujte balík udisks2 a skúste znova.": "Erasing a whole device needs UDisks2 (the udisks2 service and the gdbus command). Install the udisks2 package and try again.",
+    "Odpájam oddiely…": "Unmounting partitions…",
+    "Nepodarilo sa odpojiť %s: %s": "Could not unmount %s: %s",
+    "Prepisujem celé zariadenie nulami…": "Overwriting the whole device with zeros…",
+    "Vymazanie zlyhalo: %s": "Erasing failed: %s",
+    "Vytváram oddiel a formátujem…": "Creating the partition and formatting…",
+    "Oddiel sa nepodarilo vytvoriť: %s": "Could not create the partition: %s",
+    "Zariadenie sa medzitým zmenilo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed in the meantime (another stick, serial number or size). Nothing was erased.",
+    "Zariadenie už nie je vhodné na vymazanie (systémový disk alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (a system disk, or not USB/SD). Nothing was erased.",
+    "Prepísanie celého zariadenia zlyhalo (diskpart).": "Overwriting the whole device failed (diskpart).",
+    "Vytvorenie oddielu alebo formátovanie zlyhalo.": "Creating the partition or formatting failed.",
+    "FAT32 sa vo Windowse dá vytvoriť len na zariadení do 32 GB. Zvoľte exFAT.": "On Windows FAT32 can only be created on a device up to 32 GB. Choose exFAT.",
+    "Vymazanie zlyhalo (kód %d).": "Erasing failed (code %d).",
+    "Nepodporované číslo disku.": "Unsupported disk number.",
+    "Nepodporovaná veľkosť disku.": "Unsupported disk size.",
+    "Čakám na povolenie správcu (Windows)…": "Waiting for administrator permission (Windows)…",
+    "Povolenie správcu sa neudelilo. Nič sa nezmazalo.": "Administrator permission was not granted. Nothing was erased.",
+    "Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…).": "On macOS a whole stick is erased in the app window (Tools → Erase a Whole USB Stick or Card…).",
+    "Zariadenie sa medzitým zmenilo alebo zmizlo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed or disappeared in the meantime (another stick, serial number or size). Nothing was erased.",
+    "(bez mena)": "(no name)",
+    "Použitie: rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [-y]": "Usage: rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [-y]",
+    "Nenašiel sa žiadny USB kľúč ani pamäťová karta, ktoré by sa dali vymazať.": "No USB stick or memory card that could be erased was found.",
+    "Vymazať: rscc wipe-device ZARIADENIE [--fs exfat|fat32] [--name MENO]": "Erase: rscc wipe-device DEVICE [--fs exfat|fat32] [--name NAME]",
+    "wipe-device: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes.": "wipe-device: cannot ask here. If you want that, add --yes.",
+    "%s: také zariadenie sa nenašlo (zoznam: rscc wipe-device)": "%s: no such device (list: rscc wipe-device)",
+    "Vymaže sa CELÉ zariadenie:": "The WHOLE device will be erased:",
+    "Potom: jeden oddiel %s „%s“.": "Then: one %s partition “%s”.",
+    "Vo Windowse sa už spustené vymazanie zrušiť nedá – počkajte na koniec.": "On Windows an erase that has started cannot be cancelled – wait for it to finish.",
+    "Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete.": "The erase was cancelled. The stick is unusable now until you format it again.",
+    "Vymazať celý USB kľúč alebo kartu": "Erase a Whole USB Stick or Card",
+    "Vymazať celý USB kľúč alebo kartu…": "Erase a Whole USB Stick or Card…",
+    "FAT32 namiesto exFAT (staré zariadenia, najviac 32 GB vo Windowse)": "FAT32 instead of exFAT (old devices, at most 32 GB on Windows)",
+    "Meno nového oddielu": "Name of the new partition",
+    "Meno nového oddielu:": "Name of the new partition:",
+    "Systém súborov:": "File system:",
+    "Obnoviť zoznam": "Refresh list",
+    "Vymazať celé zariadenie": "Erase the whole device",
+    "Vymaže sa celé zariadenie: %s": "The whole device will be erased: %s",
+    "Hľadám zariadenia…": "Looking for devices…",
+    "Vymazávam: %s": "Erasing: %s",
+    "Rušenie…": "Cancelling…",
+    "Zrušiť vymazanie?": "Cancel the erase?",
+    "Kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "The stick stays unusable until you format it again.",
+    "Zrušiť vymazanie": "Cancel the erase",
+    "Vo Windowse sa už spustené vymazanie zrušiť nedá.": "On Windows an erase that has started cannot be cancelled.",
+    "Počkajte, kým skončí prebiehajúci prenos.": "Wait until the running transfer finishes.",
 }
 
 
@@ -1459,6 +1519,7 @@ def T(text: str) -> str:
 
 rsc_devices.T = T
 rsc_shred.T = T
+rsc_wipe.T = T
 
 
 # MARK: - Cesty ------------------------------------------------------------------------------------
@@ -14989,6 +15050,272 @@ def plain_warning(parent: QWidget, title: str, text: str) -> None:
     box.exec()
 
 
+class WipeDeviceDialog(QDialog):
+    """Vymazať celý USB kľúč alebo kartu: výber zariadenia, systém súborov a meno, poctivé upozornenie a súčet na
+    potvrdenie (ako „Prepísať a zmazať“). Predvolené tlačidlo je Zrušiť. Zoznam sa zisťuje vo vlákne."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(T("Vymazať celý USB kľúč alebo kartu"))
+        self.devices: list[dict] = []
+        self.choice: dict | None = None
+        self.loading = False
+        self._thread: threading.Thread | None = None
+        self._found: list[dict] | None = None
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+        title = QLabel(T("Vymazať celý USB kľúč alebo kartu"))
+        bold = title.font()
+        bold.setBold(True)
+        title.setFont(bold)
+        layout.addWidget(title)
+        for text in rsc_wipe.warning_text():
+            note = QLabel(text)
+            note.setTextFormat(Qt.TextFormat.PlainText)
+            note.setWordWrap(True)
+            note.setStyleSheet("padding: 6px 8px; border-radius: 6px; color: #1f2d1b; background: #fbe6c6; border: 1px solid #d9ad6a;")
+            layout.addWidget(note)
+        row = QHBoxLayout()
+        self.list = QListWidget()
+        self.list.setMinimumHeight(90)
+        self.refresh_button = QPushButton(T("Obnoviť zoznam"))
+        self.refresh_button.setAutoDefault(False)
+        self.refresh_button.clicked.connect(self.refresh)
+        row.addWidget(self.list, 1)
+        row.addWidget(self.refresh_button, 0, Qt.AlignmentFlag.AlignTop)
+        layout.addLayout(row)
+        self.details = QLabel("")
+        self.details.setTextFormat(Qt.TextFormat.PlainText)
+        self.details.setWordWrap(True)
+        layout.addWidget(self.details)
+        self.fs = QComboBox()
+        self.fs.addItem("exFAT", "exfat")
+        self.fs.addItem("FAT32", "fat32")
+        self.name = QLineEdit("USB")
+        form = QFormLayout()
+        form.addRow(T("Systém súborov:"), self.fs)
+        form.addRow(T("Meno nového oddielu:"), self.name)
+        layout.addLayout(form)
+        self.status = QLabel("")
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+        question, self.answer = rsc_shred.captcha()
+        prompt_row = QHBoxLayout()
+        prompt = QLabel(T("Na potvrdenie napíšte výsledok:") + " " + question)
+        prompt.setFont(bold)
+        self.field = QLineEdit()
+        self.field.setPlaceholderText("?")
+        self.field.setFixedWidth(60)
+        prompt_row.addWidget(prompt)
+        prompt_row.addWidget(self.field)
+        prompt_row.addStretch(1)
+        layout.addLayout(prompt_row)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        self.go = QPushButton(T("Vymazať celé zariadenie"))
+        self.go.setEnabled(False)
+        self.go.setAutoDefault(False)
+        self.go.clicked.connect(self._finish)
+        cancel = QPushButton(T("Zrušiť"))
+        cancel.setDefault(True)
+        cancel.clicked.connect(self.reject)
+        buttons.addWidget(self.go)
+        buttons.addWidget(cancel)
+        layout.addLayout(buttons)
+        self.list.currentRowChanged.connect(lambda _row: self._describe())
+        self.field.textChanged.connect(lambda _text: self._ready())
+        self.setMinimumWidth(520)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._poll)
+        QTimer.singleShot(0, self.refresh)
+
+    def refresh(self) -> None:
+        if self.loading:
+            return
+        self.loading = True
+        self.refresh_button.setEnabled(False)
+        self.status.setText(T("Hľadám zariadenia…"))
+        self._found = None
+
+        def work() -> None:
+            try:
+                self._found = rsc_wipe.list_devices()
+            except Exception:  # noqa: BLE001
+                self._found = []
+        self._thread = threading.Thread(target=work, daemon=True)
+        self._thread.start()
+        self.timer.start(100)
+
+    def _poll(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self.timer.stop()
+        self.loading = False
+        self.refresh_button.setEnabled(True)
+        self.show_devices(self._found or [])
+
+    def show_devices(self, found: list[dict]) -> None:
+        self.devices = found
+        self.list.clear()
+        for device in found:
+            self.list.addItem(f"{device['id']}   {rsc_wipe.describe(device)}")
+        if found:
+            self.list.setCurrentRow(0)
+            self.status.setText("")
+        else:
+            self.status.setText(T("Nenašiel sa žiadny USB kľúč ani pamäťová karta, ktoré by sa dali vymazať."))
+        self._describe()
+
+    def selected(self) -> dict | None:
+        row = self.list.currentRow()
+        return self.devices[row] if 0 <= row < len(self.devices) else None
+
+    def _describe(self) -> None:
+        device = self.selected()
+        lines = []
+        if device:
+            lines.append(T("Vymaže sa celé zariadenie: %s") % rsc_wipe.describe(device))
+            for part in device.get("partitions", []):
+                lines.append("  · " + " ".join(x for x in (part.get("label") or T("(bez mena)"), human_size(part.get("size")),
+                                                          part.get("fstype") or "", part.get("mountpoint") or "") if x))
+            lines += ["! " + text for text in device["warnings"]]
+        self.details.setText("\n".join(lines))
+        self._ready()
+
+    def _ready(self) -> None:
+        self.go.setEnabled(self.field.text().strip() == str(self.answer) and self.selected() is not None)
+
+    def _finish(self) -> None:
+        device = self.selected()
+        if device is None or self.field.text().strip() != str(self.answer):
+            return
+        fs = self.fs.currentData()
+        try:
+            label = rsc_wipe.validate_label(fs, self.name.text())
+        except rsc_wipe.WipeError as problem:
+            self.status.setText("✗ " + str(problem))
+            return
+        self.choice = {"device": device, "fs": fs, "label": label}
+        self.accept()
+
+    @staticmethod
+    def start(window: QWidget) -> None:
+        if ON_MAC_QT:
+            plain_warning(window, T("Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…)."), "")
+            return
+        dialog = WipeDeviceDialog(window)
+        window.wipe_dialog = dialog
+        if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.choice:
+            return
+        WipeProgressDialog(window, **dialog.choice).exec()
+
+
+ON_MAC_QT = sys.platform == "darwin"
+
+
+class WipeProgressDialog(QDialog):
+    """Priebeh vymazania (vo vlákne), Zrušiť po varovaní, že kľúč ostane nepoužiteľný, a výsledok."""
+
+    def __init__(self, parent: QWidget, device: dict, fs: str, label: str) -> None:
+        super().__init__(parent)
+        self.device, self.fs, self.label = device, fs, label
+        self.cancel_event = threading.Event()
+        self.feed: dict = {"fraction": None, "text": "", "result": None, "error": None, "done": False}
+        self.setWindowTitle(T("Vymazávam: %s") % rsc_wipe.describe(device))
+        layout = QVBoxLayout(self)
+        self.text = QLabel(T("Vymazávam: %s") % rsc_wipe.describe(device))
+        self.text.setTextFormat(Qt.TextFormat.PlainText)
+        self.text.setWordWrap(True)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 100)
+        self.step = QLabel("")
+        self.step.setTextFormat(Qt.TextFormat.PlainText)
+        self.step.setWordWrap(True)
+        layout.addWidget(self.text)
+        layout.addWidget(self.bar)
+        layout.addWidget(self.step)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        self.stop = QPushButton(T("Zrušiť"))
+        self.stop.setEnabled(rsc_wipe.can_cancel())
+        if not rsc_wipe.can_cancel():
+            self.stop.setToolTip(T("Vo Windowse sa už spustené vymazanie zrušiť nedá."))
+        self.stop.clicked.connect(self.ask_cancel)
+        self.close_button = QPushButton(T("Zavrieť"))
+        self.close_button.setEnabled(False)
+        self.close_button.clicked.connect(self.accept)
+        buttons.addWidget(self.stop)
+        buttons.addWidget(self.close_button)
+        layout.addLayout(buttons)
+        self.setMinimumWidth(460)
+        self.thread = threading.Thread(target=self._work, daemon=True)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._tick)
+
+    def _work(self) -> None:
+        feed = self.feed
+        try:
+            feed["result"] = rsc_wipe.wipe(self.device, self.fs, self.label,
+                                           lambda fraction, text: feed.update(fraction=fraction, text=text), self.cancel_event)
+        except rsc_wipe.WipeCancelled:
+            feed["error"] = T("Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete.")
+        except rsc_wipe.WipeError as problem:
+            feed["error"] = str(problem)
+        except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
+            feed["error"] = f"{type(problem).__name__}: {problem}"
+        feed["done"] = True
+
+    def exec(self) -> int:  # type: ignore[override]
+        self.thread.start()
+        self.timer.start(200)
+        return super().exec()
+
+    def _tick(self) -> None:
+        feed = self.feed
+        if feed["fraction"] is None:
+            self.bar.setRange(0, 0) if not feed["done"] else self.bar.setRange(0, 100)
+        else:
+            self.bar.setRange(0, 100)
+            self.bar.setValue(int(feed["fraction"] * 100))
+        self.step.setText(feed["text"])
+        if not feed["done"]:
+            return
+        self.timer.stop()
+        self.stop.setEnabled(False)
+        self.close_button.setEnabled(True)
+        self.bar.setRange(0, 100)
+        self.bar.setValue(100 if feed["result"] else self.bar.value())
+        self.step.setText(("✓ " if feed["result"] else "✗ ") + (feed["result"] or feed["error"] or ""))
+
+    def ask_cancel(self) -> None:
+        if self.feed["done"] or self.cancel_event.is_set() or not rsc_wipe.can_cancel():
+            return
+        box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", T("Zrušiť vymazanie?"), parent=self)
+        box.setInformativeText(T("Kľúč ostane nepoužiteľný, kým ho znova nenaformátujete."))
+        keep = box.addButton(T("Pokračovať"), QMessageBox.ButtonRole.RejectRole)
+        stop = box.addButton(T("Zrušiť vymazanie"), QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(keep)
+        box.exec()
+        if box.clickedButton() is stop:
+            self.cancel_event.set()
+            self.stop.setEnabled(False)
+            self.step.setText(T("Rušenie…"))
+
+    def reject(self) -> None:
+        if self.feed["done"]:
+            super().reject()
+        else:
+            self.ask_cancel()   # Esc ani krížik vymazanie nezastaví bez otázky
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if self.feed["done"]:
+            event.accept()
+        else:
+            event.ignore()
+            self.ask_cancel()
+
+
 class ShredDialog(QDialog):
     """„Prepísať a zmazať“: druh disku úprimne, súhrn, Kôš na kľúči, súčet na potvrdenie (ako na macOS)."""
 
@@ -16029,6 +16356,7 @@ class MainWindow(QMainWindow):
         add(tools, "Otvoriť Terminál v tomto priečinku", self.open_terminal, "Ctrl+Alt+T")
         add(tools, "TFTP – zariadenie v sieti…", self.tftp)
         add(tools, "Sériová konzola…", self.serial_console)
+        add(tools, "Vymazať celý USB kľúč alebo kartu…", self.wipe_device)
         tools.addSeparator()
         add(tools, "Spýtať sa AI…", self.ask_ai, "Ctrl+Alt+J")
         add(tools, "Otvoriť AI agenta v tomto priečinku", self.open_ai_agent, "Ctrl+Alt+Shift+J")
@@ -16415,6 +16743,13 @@ class MainWindow(QMainWindow):
         dialog.exec()
         if dialog.downloaded:
             pane.navigate(pane.path, {os.path.basename(dialog.downloaded)}, remember=False)
+
+    def wipe_device(self) -> None:
+        """Vymazať celý USB kľúč alebo kartu (prepísať nulami a znova naformátovať); len Linux a Windows."""
+        if self.transfers.busy or self.transfers.shredding:
+            self.warn(T("Počkajte, kým skončí prebiehajúci prenos."))
+            return
+        WipeDeviceDialog.start(self)
 
     def serial_console(self) -> None:
         """Sériová konzola switcha a pod. cez USB kábel; záznam relácie ide do lokálneho priečinka aktívneho panela."""

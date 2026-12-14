@@ -1200,6 +1200,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         toolsMenu.addItem(command(L("Kontrolné súčty…"), .checksums, "k", [.command, .option]))
         toolsMenu.addItem(command(L("Spočítať veľkosť priečinkov"), .folderSizes, "i", [.command, .option]))
         toolsMenu.addItem(command(L("Čo zaberá miesto…"), .spaceUsage, "u", [.command, .option]))
+        toolsMenu.addItem(command(L("Vymazať celý USB kľúč alebo kartu…"), .wipeDevice, ""))
         toolsMenu.addItem(.separator())
         toolsMenu.addItem(command(L("Otvoriť Terminál v tomto priečinku"), .terminal, "t", [.command, .option]))
         toolsMenu.addItem(command(L("TFTP – zariadenie v sieti…"), .tftp, ""))

@@ -646,6 +646,62 @@ async def main() -> int:
             check(not any(i["name"] == "ľavý test" for i in rscc.Favorites.load()), "Delete v obľúbených (F2) odoberie")
             await pilot.press("escape")
 
+            # Vymazať celý USB kľúč alebo kartu: položka v ponuke F9, výber zariadenia, súčet, priebeh (nič sa nezapisuje)
+            await app.run_action("menu")
+            await pilot.pause()
+            check(isinstance(app.screen, rscc_tui.Choose) and any(key == "wipe_device" for key, _label in app.screen.options),
+                  "F9 ponúka „Vymazať celý USB kľúč alebo kartu…“")
+            await pilot.press("escape")
+            module = rscc_tui.wiper()
+            fake_device = {"id": "sdz", "path": "/dev/sdz", "vendor": "Test", "model": "Kluc", "serial": "S1", "size": 16 * 10**9,
+                           "bus": "USB", "partitions": [{"name": "sdz1", "label": "STARE", "fstype": "vfat", "mountpoint": "",
+                                                          "mountpoints": [], "size": 10**9}], "warnings": [], "big": False,
+                           "platform": "linux"}
+            saved_list, saved_wipe = module.list_devices, module.wipe
+            wiped = []
+
+            def fake_wipe(device, fs, label, progress_cb=None, cancel_event=None):
+                wiped.append((device["id"], fs, label))
+                progress_cb(0.5, "polovica")
+                return module.done_text(fs, label)
+            module.list_devices = lambda refused=None: [fake_device]
+            module.wipe = fake_wipe
+            chosen = []
+            try:
+                app.push_screen(rscc_tui.WipeScreen(), chosen.append)
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.WipeScreen) and bool(app.screen.devices))
+                wipe_screen = app.screen
+                check(wipe_screen.selected() and wipe_screen.selected()["id"] == "sdz" and wipe_screen.query_one("#go", rscc_tui.Button).disabled,
+                      "vymazanie celého zariadenia: zariadenie vybrané, tlačidlo vypnuté bez súčtu")
+                wipe_screen.query_one("#answer", rscc_tui.Input).value = str(wipe_screen.answer + 1)
+                await pilot.pause()
+                check(wipe_screen.query_one("#go", rscc_tui.Button).disabled, "vymazanie celého zariadenia: zlý súčet tlačidlo nezapne")
+                wipe_screen.query_one("#label", rscc_tui.Input).value = 'zle"meno'
+                wipe_screen.query_one("#answer", rscc_tui.Input).value = str(wipe_screen.answer)
+                await pilot.pause()
+                wipe_screen.query_one("#go", rscc_tui.Button).press()
+                await pilot.pause()
+                check(isinstance(app.screen, rscc_tui.WipeScreen) and not chosen, "vymazanie celého zariadenia: zlý názov oddielu sa odmietne")
+                wipe_screen.query_one("#label", rscc_tui.Input).value = "FOTO"
+                await pilot.pause()
+                wipe_screen.query_one("#go", rscc_tui.Button).press()
+                await wait_for(pilot, lambda: bool(chosen))
+                check(chosen and chosen[0]["fs"] == "exfat" and chosen[0]["label"] == "FOTO" and chosen[0]["device"]["id"] == "sdz",
+                      "vymazanie celého zariadenia: výsledok výberu")
+                results = []
+                app.push_screen(rscc_tui.WipeProgressScreen(fake_device, "exfat", "FOTO"), results.append)
+                await wait_for(pilot, lambda: bool(wiped))
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.WipeProgressScreen) and app.screen.finished)
+                check(wiped == [("sdz", "exfat", "FOTO")] and "FOTO" in (app.screen.outcome or ""), "vymazanie celého zariadenia: priebeh a výsledok")
+                await pilot.press("escape")
+                await pilot.pause()
+                check(results and "FOTO" in (results[0] or ""), "vymazanie celého zariadenia: zavretie vráti správu")
+            finally:
+                module.list_devices, module.wipe = saved_list, saved_wipe
+                while isinstance(app.screen, (rscc_tui.WipeScreen, rscc_tui.WipeProgressScreen)):
+                    await pilot.press("escape")
+                    await pilot.pause()
+
             # téma
             before = app.theme
             await app.run_action("theme")

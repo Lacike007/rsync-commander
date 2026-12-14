@@ -1071,6 +1071,12 @@ rscc copy srvA:/data srvB:/zaloha            # zo servera na iný server (priamo
   `--overwrite` prepíše a zmaže (ukáže radu k danému disku a opýta sa na súčet, pri `-y` sa nepýta).
   Bez terminálu odmietne bežať, kým nepridáte `--yes` (kód 3). Odmietne cesty na serveri aj koreň disku.
   Ctrl+C prepisovanie zruší (kód 130). Pozri [Prepísať a zmazať](#prepísať-a-zmazať).
+- `rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [-y]` vymaže celý USB kľúč alebo kartu
+  (všetko sa prepíše nulami, potom vznikne jeden oddiel). Bez argumentu vypíše zariadenia, ktoré sa dajú vymazať
+  (len USB kľúče a karty, nikdy interný disk, systémový disk ani oddiel; najviac 2 TB). Pred zápisom znova overí
+  sériové číslo, veľkosť a model. Pýta sa na súčet; bez terminálu odmietne bežať bez `--yes` (kód 3), ale aj
+  s ním vypíše, čo maže. Ctrl+C zruší (kód 130; kľúč potom ostane nepoužiteľný, kým ho znova nenaformátujete).
+  Linux: treba UDisks2; Windows: potvrdenie správcu (UAC), zrušiť sa dá len pred ním; macOS: v okne appky.
 - Cesty: miestna, `server:/cesta` alebo `user@server:/cesta` a **`+meno`** pre obľúbenú položku z appky
   (`rscc fav` ich vypíše; funguje aj `+meno/podpriečinok`). Pridať a odobrať:
   `rscc fav add server:/srv/zalohy --name zalohy`, `rscc fav remove zalohy`, v paneloch F9 → Pridať do obľúbených

@@ -1089,6 +1089,13 @@ rscc copy srvA:/data srvB:/backup            # from one server to another (direc
   deletes for good; `--overwrite` overwrites and deletes (it shows advice for that disk and asks for the sum
   unless you pass `-y`). Without a terminal it refuses unless you pass `--yes` (exit code 3). It refuses server
   paths and the disk root. Ctrl+C cancels overwriting (exit code 130). See [Overwrite and Delete](#overwrite-and-delete).
+- `rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [-y]` erases a whole USB stick or card (everything
+  is overwritten with zeros, then one partition is created). Without an argument it lists the devices that can
+  be erased (only USB sticks and cards, never an internal disk, a system disk or a partition; at most 2 TB).
+  Before writing it checks the serial number, size and model again. It asks for the sum; without a terminal it
+  refuses unless you pass `--yes` (exit code 3), and even then it prints what it erases. Ctrl+C cancels (exit
+  code 130; the stick is then unusable until formatted again). Linux: needs UDisks2; Windows: administrator
+  prompt (UAC), cancelling is possible only before it; macOS: use the app window.
 - Paths: a local one, `server:/path` or `user@server:/path`, and **`+name`** for a favorite from the app
   (`rscc fav` lists them; `+name/subfolder` works too). Add and remove:
   `rscc fav add server:/srv/backups --name backups`, `rscc fav remove backups`, in the panes F9 → Add to favorites

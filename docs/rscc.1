@@ -52,6 +52,14 @@ rscc, rsync-commander-cli \- Rsync Commander in the terminal
 .RB [ \-y ]
 .IR PATH ...
 .br
+.B rscc wipe\-device
+.RB [ \-\-fs
+.IR exfat | fat32 ]
+.RB [ \-\-name
+.IR NAME ]
+.RB [ \-y ]
+.RI [ DEVICE ]
+.br
 .B rscc pair
 .RB { check | setup | forget }
 .I SERVER_A\fR[:\fIPATH\fR] \fISERVER_B\fR[:\fIPATH\fR]
@@ -289,6 +297,25 @@ Delete for good instead of moving to the Trash.
 .TP
 .B \-\-overwrite
 Overwrite with random data and delete. Excludes \fB\-\-permanent\fR.
+.TP
+.BR \-y ", " \-\-yes
+Do not ask (also the sum). Required when there is no terminal.
+.SS wipe\-device
+Erase a whole USB stick or memory card: every sector is overwritten with zeros (including free space and old
+deleted files) and one partition is created. Without an argument it lists the devices that can be erased: only
+USB sticks and SD/MMC cards, never an internal disk, a system, home or swap disk, a partition or a disk larger
+than 2 TB. Right before writing it checks that the device is still the same (serial number, size, model).
+Linux needs UDisks2 (\fBgdbus\fR); Windows asks for administrator rights (UAC); on macOS use the app window.
+Without a terminal it refuses unless \fB\-\-yes\fR is given (exit code 3); even then it prints what is erased.
+Ctrl+C cancels (exit code 130) and leaves the stick unusable until it is formatted again; on Windows it cannot be
+cancelled once the administrator prompt was accepted. Overwriting stops recovery with ordinary tools, not reading
+the memory chips in a laboratory.
+.TP
+.BI \-\-fs " exfat" | fat32
+File system of the new partition (default exfat; FAT32 on Windows only up to 32 GB).
+.TP
+.BI \-\-name " NAME"
+Partition name (exFAT at most 15 characters, FAT32 at most 11, upper case).
 .TP
 .BR \-y ", " \-\-yes
 Do not ask (also the sum). Required when there is no terminal.

@@ -37,6 +37,27 @@ optional() {
 check "cesty a servery (--path-selftest)" "$BIN" --path-selftest
 check "premenovanie, hľadanie, ikony (--tools-selftest)" "$BIN" --tools-selftest
 [[ $MAC == 1 ]] && check "virtuálny panel (--pane-selftest)" "$BIN" --pane-selftest
+# Vymazanie celého kľúča (macOS): pravidlá výberu a skutočné vymazanie RAM disku (obraz disku len v testovacom režime).
+if [[ $MAC == 1 ]]; then
+    check "vymazanie celého kľúča: výber zariadení (--wipe-selftest)" "$BIN" --wipe-selftest
+    ram="$(diskutil image attach --noMount ram://131072 2> /dev/null | awk 'NR==1 {print $1}')"
+    if [[ "$ram" == /dev/disk* ]]; then
+        diskutil eraseDisk ExFAT RSCWIPE MBR "$ram" > /dev/null 2>&1
+        python3 -c "open('/Volumes/RSCWIPE/x.txt','w').write('TAJNE-HESLO-RSC\n'*500)" 2> /dev/null; sync
+        "$BIN" --wipe-list | grep -q "${ram#/dev/}" && fail "vymazanie: obraz disku sa bez testovacieho režimu neponúkne" \
+            || pass "vymazanie: obraz disku sa bez testovacieho režimu neponúkne"
+        wid="$(RSC_WIPE_TEST_IMAGES=1 "$BIN" --wipe-list | python3 -c "import json,sys; print([d['identity'] for d in json.load(sys.stdin)['devices'] if d['id']=='${ram#/dev/}'][0])" 2> /dev/null)"
+        RSC_WIPE_TEST_IMAGES=1 "$BIN" --wipe-device "${ram#/dev/}" exfat RSCWIPE zlyodtlacok > /dev/null 2>&1 \
+            && fail "vymazanie: iné zariadenie (odtlačok nesedí) sa nevymaže" || pass "vymazanie: iné zariadenie (odtlačok nesedí) sa nevymaže"
+        RSC_WIPE_TEST_IMAGES=1 "$BIN" --wipe-device "${ram#/dev/}" exfat NOVY "$wid" > "$WORK/wipe.txt" 2>&1
+        diskutil unmountDisk "$ram" > /dev/null 2>&1
+        [[ "$(LC_ALL=C grep -a -c TAJNE-HESLO-RSC "$ram")" == 0 ]] && grep -q '"ok":true' "$WORK/wipe.txt" \
+            && pass "vymazanie: staré dáta sú preč a zariadenie je naformátované" || { fail "vymazanie celého zariadenia"; sed 's/^/        /' "$WORK/wipe.txt" }
+        diskutil eject "$ram" > /dev/null 2>&1
+    else
+        print -- "skip  vymazanie celého kľúča (RAM disk sa nepodarilo vytvoriť)"
+    fi
+fi
 check "čas naplánovaných prenosov (--schedule-selftest)" "$BIN" --schedule-selftest
 check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest
 check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest
@@ -428,10 +449,13 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
     [[ -f "$logfile" ]] && [[ "$(grep -n '^=== ' "$logfile" | sed 's/^[0-9]*://' | tr '\n' ' ')" == *("Prenos"|"Transfer")*("Overovanie"|"Verifying")*("Mazanie zdroja"|"Removing source")*("Upratovanie"|"Cleaning up")* ]] \
         && pass "priamo A → B: poradie presunu prenos, overenie, mazanie, upratovanie" \
         || { fail "priamo A → B: poradie presunu ($logfile)"; grep -a '^=== ' "$logfile" 2>&1 | sed 's/^/        /' }
+    # root (CI v kontajneri) práva priečinka ignoruje – tam sa zlyhanie zápisu nedá navodiť.
+    if [[ $EUID -ne 0 ]]; then
     mkdir -p "$PT/a/mv2" "$PT/b/ro"; print data > "$PT/a/mv2/f.txt"; chmod 555 "$PT/b/ro"
     pairjob move "pB:$PT/b/ro" "pA:$PT/a/mv2" > /dev/null 2>&1 && fail "priamo A → B: presun do cieľa bez práva zápisu zlyhá" || pass "priamo A → B: presun do cieľa bez práva zápisu zlyhá"
     [[ -f "$PT/a/mv2/f.txt" ]] && pass "priamo A → B: pri zlyhaní zdroj na A ostane" || fail "priamo A → B: pri zlyhaní zdroj na A ostane"
     chmod 755 "$PT/b/ro"
+    fi
 
     # Zrušenie: ssh sa ukončí, na A nezostane rsync ani dočasný súbor.
     mkdir -p "$PT/a/slow"; head -c 20000000 /dev/urandom > "$PT/a/slow/big.bin"
@@ -470,10 +494,12 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
     pairjob move "pB:$PT/b/rmv" "pA:$PT/a/rmv" --via-mac > "$WORK/pair-out.txt" 2>&1
     [[ -f "$PT/b/rmv/rmv/sub/f.txt" && ! -e "$PT/a/rmv" && -z "$(ls "$PT/relay")" ]] \
         && pass "cez Mac: presun (zdroj na A zmazaný až po B, dočasný priečinok preč)" || { fail "cez Mac: presun"; ls -R "$PT/a/rmv" 2> /dev/null | sed 's/^/        /'; sed 's/^/        /' "$WORK/pair-out.txt" | tail -5 }
+    if [[ $EUID -ne 0 ]]; then
     mkdir -p "$PT/a/rmv2" "$PT/b/ro2"; print data > "$PT/a/rmv2/f.txt"; chmod 555 "$PT/b/ro2"
     pairjob move "pB:$PT/b/ro2" "pA:$PT/a/rmv2" --via-mac > /dev/null 2>&1 && fail "cez Mac: presun do cieľa bez práva zápisu zlyhá" || pass "cez Mac: presun do cieľa bez práva zápisu zlyhá"
     [[ -f "$PT/a/rmv2/f.txt" && -z "$(ls "$PT/relay")" ]] && pass "cez Mac: pri zlyhaní zdroj ostane a dočasný priečinok sa zmaže" || fail "cez Mac: pri zlyhaní zdroj ostane a dočasný priečinok sa zmaže"
     chmod 755 "$PT/b/ro2"
+    fi
     touch "$PT/bigdu"
     pairjob copy "pB:$PT/b/big" "pA:$PT/a/src" --via-mac > "$WORK/pair-out.txt" 2>&1 && fail "cez Mac: nedostatok miesta sa odmietne" || pass "cez Mac: nedostatok miesta sa odmietne"
     [[ -z "$(ls "$PT/relay")" && ! -e "$PT/b/big" ]] && pass "cez Mac: pri nedostatku miesta nič nevznikne" || fail "cez Mac: pri nedostatku miesta nič nevznikne"
@@ -514,6 +540,11 @@ if command -v python3 > /dev/null; then
         pass "prepísať a zmazať (linux/shred_selftest.py)"
     else
         fail "prepísať a zmazať (linux/shred_selftest.py)"; grep -v "^ok" "$WORK/shred.txt" | sed 's/^/        /'
+    fi
+    if python3 "$ROOT/linux/wipe_selftest.py" > "$WORK/wipe.txt" 2>&1; then
+        pass "vymazať celý kľúč (linux/wipe_selftest.py)"
+    else
+        fail "vymazať celý kľúč (linux/wipe_selftest.py)"; grep -v "^ok" "$WORK/wipe.txt" | sed 's/^/        /'
     fi
 fi
 

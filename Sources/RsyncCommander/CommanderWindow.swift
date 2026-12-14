@@ -10,7 +10,7 @@ enum WindowCommand: Int {
     case multiRename, search, terminal, toggleHidden
     case pauseJob, cancelJob, scheduleJob
     case connect, preview, checksums, askAI, aiAgent, diffFiles, duplicates, tftp, serialConsole, attributes, spaceUsage
-    case tidy, forgetPair
+    case tidy, forgetPair, wipeDevice
 }
 
 extension NSTextField {
@@ -820,6 +820,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         case .attributes: changeAttributes()
         case .askAI: askAI()
         case .tidy: tidyFolder()
+        case .wipeDevice:
+            DeviceWipeFlow.start(window: window, showTransfers: { [weak self] in self?.onShowTransfers?() }) { [weak self] text in
+                self?.statusLabel.stringValue = text
+            }
         case .aiAgent: openAIAgent()
         case .terminal: openTerminalHere()
         case .saveJob: saveJobDialog()
