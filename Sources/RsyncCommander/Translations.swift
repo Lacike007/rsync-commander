@@ -2516,8 +2516,6 @@ enum Translations {
             "The “rsync-commander” key line is removed from ~/.ssh/authorized_keys on server %@, and on server %@ the key ~/.ssh/%@ is deleted. Other keys stay. A direct transfer will then have to be set up again.",
         "Zrušiť prístup":
             "Remove access",
-        "Nechať":
-            "Keep",
         "Ruším prístup zo servera %@ na server %@…":
             "Removing access from server %@ to server %@…",
         "Prístup zo servera %@ na server %@ je zrušený.":
@@ -4092,7 +4090,6 @@ enum Translations {
         "Zrušiť prístup zo servera %@ na server %@?": "Supprimer l’accès du serveur %@ au serveur %@ ?",
         "Zo servera %@ sa odstráni riadok kľúča „rsync-commander“ v ~/.ssh/authorized_keys a na serveri %@ sa zmaže kľúč ~/.ssh/%@. Iné kľúče ostanú. Priamy prenos potom bude znova treba nastaviť.": "La ligne de clé « rsync-commander » est retirée de ~/.ssh/authorized_keys sur le serveur %@, et sur le serveur %@ la clé ~/.ssh/%@ est supprimée. Les autres clés restent. Il faudra ensuite reconfigurer le transfert direct.",
         "Zrušiť prístup": "Supprimer l’accès",
-        "Nechať": "Garder",
         "Ruším prístup zo servera %@ na server %@…": "Suppression de l’accès du serveur %@ au serveur %@…",
         "Prístup zo servera %@ na server %@ je zrušený.": "L’accès du serveur %@ au serveur %@ a été supprimé.",
         "Prístup sa nepodarilo celkom zrušiť": "Impossible de supprimer complètement l’accès",
@@ -5621,7 +5618,6 @@ enum Translations {
         "Zrušiť prístup zo servera %@ na server %@?": "¿Revocar el acceso del servidor %@ al servidor %@?",
         "Zo servera %@ sa odstráni riadok kľúča „rsync-commander“ v ~/.ssh/authorized_keys a na serveri %@ sa zmaže kľúč ~/.ssh/%@. Iné kľúče ostanú. Priamy prenos potom bude znova treba nastaviť.": "La línea de clave «rsync-commander» se elimina de ~/.ssh/authorized_keys en el servidor %@, y en el servidor %@ se borra la clave ~/.ssh/%@. Las demás claves se conservan. Después habrá que volver a configurar la transferencia directa.",
         "Zrušiť prístup": "Revocar el acceso",
-        "Nechať": "Conservar",
         "Ruším prístup zo servera %@ na server %@…": "Revocando el acceso del servidor %@ al servidor %@…",
         "Prístup zo servera %@ na server %@ je zrušený.": "Se revocó el acceso del servidor %@ al servidor %@.",
         "Prístup sa nepodarilo celkom zrušiť": "No se pudo revocar el acceso por completo",
@@ -7150,7 +7146,6 @@ enum Translations {
         "Zrušiť prístup zo servera %@ na server %@?": "Zrušit přístup ze serveru %@ na server %@?",
         "Zo servera %@ sa odstráni riadok kľúča „rsync-commander“ v ~/.ssh/authorized_keys a na serveri %@ sa zmaže kľúč ~/.ssh/%@. Iné kľúče ostanú. Priamy prenos potom bude znova treba nastaviť.": "Ze souboru ~/.ssh/authorized_keys na serveru %@ se odstraní řádek klíče „rsync-commander“ a na serveru %@ se smaže klíč ~/.ssh/%@. Ostatní klíče zůstanou. Přímý přenos pak bude třeba nastavit znovu.",
         "Zrušiť prístup": "Zrušit přístup",
-        "Nechať": "Ponechat",
         "Ruším prístup zo servera %@ na server %@…": "Ruším přístup ze serveru %@ na server %@…",
         "Prístup zo servera %@ na server %@ je zrušený.": "Přístup ze serveru %@ na server %@ je zrušen.",
         "Prístup sa nepodarilo celkom zrušiť": "Přístup se nepodařilo zrušit úplně",
@@ -8679,7 +8674,6 @@ enum Translations {
         "Zrušiť prístup zo servera %@ na server %@?": "Cofnąć dostęp z serwera %@ do serwera %@?",
         "Zo servera %@ sa odstráni riadok kľúča „rsync-commander“ v ~/.ssh/authorized_keys a na serveri %@ sa zmaže kľúč ~/.ssh/%@. Iné kľúče ostanú. Priamy prenos potom bude znova treba nastaviť.": "Z pliku ~/.ssh/authorized_keys na serwerze %@ zostanie usunięty wiersz klucza „rsync-commander”, a na serwerze %@ zostanie usunięty klucz ~/.ssh/%@. Inne klucze pozostaną. Bezpośredni transfer trzeba będzie potem skonfigurować ponownie.",
         "Zrušiť prístup": "Cofnij dostęp",
-        "Nechať": "Zachowaj",
         "Ruším prístup zo servera %@ na server %@…": "Cofam dostęp z serwera %@ do serwera %@…",
         "Prístup zo servera %@ na server %@ je zrušený.": "Dostęp z serwera %@ do serwera %@ został cofnięty.",
         "Prístup sa nepodarilo celkom zrušiť": "Nie udało się całkowicie cofnąć dostępu",

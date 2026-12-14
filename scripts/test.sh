@@ -490,7 +490,7 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
     mkdir -p "$keep" "$stale"; touch "$keep/KEEP-only-copy"; touch -t 202001010000 "$keep" "$stale"
     pairjob copy "pB:$PT/b/locked" "pA:$PT/a/locked" --via-mac > /dev/null 2>&1
     chmod 755 "$PT/a/locked/zamknute"
-    [[ "$(ls "$PT/relay" | tr '\n' ' ')" == "0D1F2E3C-0000-4000-8000-000000000001 cudzi " ]] \
+    [[ "$(ls "$PT/relay" | LC_ALL=C sort | tr '\n' ' ')" == "0D1F2E3C-0000-4000-8000-000000000001 cudzi " ]] \
         && pass "cez Mac: priečinok bez práv sa z dočasných kópií zmaže, cudzí priečinok a jediná kópia ostanú, starý zvyšok zmizne" \
         || fail "cez Mac: dočasné kópie po priečinku bez práv ($(ls "$PT/relay" | tr '\n' ' '))"
     rm -rf "$PT/relay/cudzi"; chmod -R u+rwX "$PT/relay" 2> /dev/null; rm -rf "$PT/relay"/*(N)

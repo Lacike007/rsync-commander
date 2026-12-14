@@ -3878,7 +3878,8 @@ class Commander(App):
                 elif choice == "extra":
                     proceed(True)
             self.push_screen(Confirm(T("Server %s sa na server %s neprihlási") % (host_a, host_b),
-                                     Text(core.pair_setup_text(a, b)), T("Nastaviť prístup"), extra=T("Preniesť cez tento počítač")),
+                                     Text(core.pair_setup_text(a, b)), T("Nastaviť prístup"), danger=True,
+                                     extra=T("Preniesť cez tento počítač")),
                              answered)
         else:
             # hostKey, unreachable, proxy, noRsync: jedine cez tento počítač (overenie kľúča servera sa nikdy neobchádza).

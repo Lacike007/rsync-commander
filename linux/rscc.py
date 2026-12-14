@@ -1321,8 +1321,17 @@ def pair_preflight(sources: list[str], destination: str, via_host: bool, json_mo
     a, b = pair
     host_a, host_b = remote_host(a), remote_host(b)
     interactive = is_terminal(sys.stdin) and not json_mode
+
+    def say(text: str, **kwargs) -> None:
+        # S --json patrí na stdout len JSON: vety pre človeka idú na stderr.
+        print(text, file=sys.stderr if json_mode else sys.stdout, **kwargs)
+
+    def refused(kind: str, detail: str, code: int) -> tuple[None, int]:
+        if json_mode:
+            print(json.dumps({"done": True, "ok": False, "state": "failed", "pairResult": kind, "error": detail}, ensure_ascii=False), flush=True)
+        return None, code
     if not json_mode:
-        print(T("Kontrolujem spojenie servera %s so serverom %s…") % (host_a, host_b), flush=True)
+        say(T("Kontrolujem spojenie servera %s so serverom %s…") % (host_a, host_b), flush=True)
     result = pair_call("--pair-check", a, b)
     if result is None:
         fail(T("Kontrola spojenia medzi servermi nevrátila výsledok."))
@@ -1332,27 +1341,27 @@ def pair_preflight(sources: list[str], destination: str, via_host: bool, json_mo
         return [], 0
     if kind == "sameHost":
         fail(safe(str(result.get("detail") or "")))
-        return None, EXIT_USAGE
+        return refused("sameHost", safe(str(result.get("detail") or "")), EXIT_USAGE)
     if kind == "auth":
-        print(T("Server %s sa na server %s neprihlási.") % (host_a, host_b))
-        print(pair_setup_text(a, b))
+        say(T("Server %s sa na server %s neprihlási.") % (host_a, host_b))
+        say(pair_setup_text(a, b))
         if not interactive:
             fail(T("Prístup sa dá nastaviť príkazom: rscc pair setup %s %s") % (shlex.quote(host_a), shlex.quote(host_b)))
-            print(T("Prenos sa dá pustiť aj cez tento počítač (súbory prejdú cez neho): pridajte --via-host."))
-            return None, EXIT_CONNECTION
+            say(T("Prenos sa dá pustiť aj cez tento počítač (súbory prejdú cez neho): pridajte --via-host."))
+            return refused("auth", safe(str(result.get("detail") or "")), EXIT_CONNECTION)
         try:
             answer = input(T("Nastaviť prístup? [a/N] "))
         except EOFError:
             answer = ""
         if yes(answer):
-            print(T("Nastavujem prístup…"), flush=True)
+            say(T("Nastavujem prístup…"), flush=True)
             result = pair_call("--pair-setup", a, b, PAIR_SETUP_TIMEOUT)
             if result is not None and result.get("result") == "ok":
                 return [], 0
             fail(T("Nastavenie prístupu nevyšlo: %s") % safe(str((result or {}).get("detail") or "")))
         kind = "auth"
     else:
-        print(safe(str(result.get("detail") or kind)))
+        say(safe(str(result.get("detail") or kind)))
     # hostKey, unreachable, proxy, noRsync (a neúspešné nastavenie): jedine cez tento počítač, nikdy nie obídením overenia.
     if interactive:
         try:
@@ -1361,10 +1370,10 @@ def pair_preflight(sources: list[str], destination: str, via_host: bool, json_mo
             answer = ""
         if yes(answer):
             return ["--via-mac"], 0
-        print(T("Zrušené."))
+        say(T("Zrušené."))
         return None, EXIT_FAILED
-    print(T("Prenos sa dá pustiť aj cez tento počítač (súbory prejdú cez neho): pridajte --via-host."))
-    return None, EXIT_CONNECTION
+    say(T("Prenos sa dá pustiť aj cez tento počítač (súbory prejdú cez neho): pridajte --via-host."))
+    return refused(str(kind), safe(str(result.get("detail") or "")), EXIT_CONNECTION)
 
 
 def run_transfer(mode: str, args: list[str]) -> int:

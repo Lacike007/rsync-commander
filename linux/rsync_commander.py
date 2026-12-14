@@ -17555,8 +17555,9 @@ class MainWindow(QMainWindow):
                                    % (host_a, host_b, host_a, host_b))
             setup = box.addButton(T("Nastaviť prístup"), QMessageBox.ButtonRole.AcceptRole)
             via = box.addButton(T("Preniesť cez tento počítač"), QMessageBox.ButtonRole.ActionRole)
-            box.addButton(QMessageBox.StandardButton.Cancel)
-            box.setDefaultButton(setup)
+            cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+            # Predvolené je Zrušiť: Enter z reflexu nesmie vytvoriť kľúč a zapísať na server B.
+            box.setDefaultButton(cancel)
             box.exec()
             if box.clickedButton() is setup:
                 self.pair_setup(pair, proceed)
