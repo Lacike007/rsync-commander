@@ -52,6 +52,7 @@ fi
 if (( MAC )); then
 check "šifrovaný export obľúbených (--favorites-selftest)" "$BIN" --favorites-selftest
 check "rýchle akcie s obrázkami (--image-selftest)" "$BIN" --image-selftest
+[[ $MAC == 1 ]] && check "prepísať a zmazať (--shred-selftest)" "$BIN" --shred-selftest
 check "panel sa obnoví sám pri zmene v priečinku (--watch-selftest)" "$BIN" --watch-selftest
 optional "Kľúčenka (--keychain-selftest)" "$BIN" --keychain-selftest
 optional "vydávanie hesla (--askpass-selftest)" "$BIN" --askpass-selftest
@@ -221,6 +222,15 @@ unset RSC_SSH_TOOL
 # Číslo verzie je všade rovnaké (Info.plist, okno Qt, metainfo pre Discover a GNOME Softvér).
 if command -v python3 > /dev/null; then
     check "verzia všade rovnaká" "$ROOT/scripts/release/set-version.sh" --check
+fi
+
+# „Prepísať a zmazať“ (linux/rsc_shred.py, spoločné pre Qt, rscc a rscc ui).
+if command -v python3 > /dev/null; then
+    if python3 "$ROOT/linux/shred_selftest.py" > "$WORK/shred.txt" 2>&1; then
+        pass "prepísať a zmazať (linux/shred_selftest.py)"
+    else
+        fail "prepísať a zmazať (linux/shred_selftest.py)"; grep -v "^ok" "$WORK/shred.txt" | sed 's/^/        /'
+    fi
 fi
 
 # Príkaz rscc (terminálová verzia) nad práve zostaveným jadrom; potrebuje Python 3.

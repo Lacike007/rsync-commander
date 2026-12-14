@@ -185,6 +185,53 @@ EN = {
     "Uložené heslo server neprijal.": "The saved password was not accepted by the server.",
     "Uložiť heslo do peňaženky systému? [a/N] ": "Save the password in the system wallet? [y/N] ",
     "Dôverovať tomuto serveru? [a/N] ": "Trust this server? [y/N] ",
+    "%s: iný disk vnútri priečinka – vynechaný": "%s: another disk inside the folder – skipped",
+    "nenašlo sa voľné náhodné meno": "no free random name found",
+    "súbor sa medzitým zmenil – neprepísaný": "the file changed in the meantime – not overwritten",
+    "súbor má medzitým ďalšie meno (pevný odkaz) – neprepísaný": "the file has gained another name (hard link) in the meantime – not overwritten",
+    "Disk: sieťový disk%s. Server si môže držať staršie verzie alebo snapshoty a prepisuje sa cez sieť – nedá sa zaručiť, že sa súbor nedá obnoviť.": "Disk: network disk%s. The server may keep older versions or snapshots, and overwriting goes over the network – there is no guarantee the file cannot be recovered.",
+    "Disk: SSD%s. Tu prepísanie nezaručí, že sa súbor nedá obnoviť – SSD zapisuje nové dáta inam a pôvodné môžu ostať aj v snapshotoch a zálohách.": "Disk: SSD%s. Overwriting here does not guarantee the file cannot be recovered – an SSD writes new data elsewhere, and the original may remain in snapshots and backups.",
+    "Disk: súborový systém%s zapisuje nové dáta inam (copy-on-write) a môže mať snapshoty – prepísanie nezaručí, že sa súbor nedá obnoviť.": "Disk: the file system%s writes new data elsewhere (copy-on-write) and may have snapshots – overwriting does not guarantee the file cannot be recovered.",
+    "Disk: USB kľúč alebo pamäťová karta%s. Súbor sa prepíše náhodnými dátami a zmaže. Bežné záchranné programy ho už neobnovia; laboratórne čítanie čipov to úplne nevylúči.": "Disk: USB stick or memory card%s. The file is overwritten with random data and deleted. Ordinary recovery tools can no longer restore it; reading the chips in a lab cannot rule it out completely.",
+    "Disk: pevný disk (HDD)%s. Súbor sa prepíše náhodnými dátami a zmaže – bežné ani odborné záchranné programy ho už neobnovia.": "Disk: hard disk (HDD)%s. The file is overwritten with random data and deleted – neither ordinary nor professional recovery tools can restore it.",
+    "Druh disku sa nepodarilo zistiť%s. Na USB kľúči, karte a pevnom disku prepísanie funguje; na SSD a sieťovom disku nie je spoľahlivé.": "The disk type could not be determined%s. Overwriting works on USB sticks, cards and hard disks; on SSDs and network disks it is not reliable.",
+    "Priečinok sa synchronizuje do cloudu – služba si môže držať staršie verzie súboru.": "The folder is synced to the cloud – the service may keep older versions of the file.",
+    "Disk je šifrovaný – bežné „Zmazať natrvalo“ tu stačí.": "The disk is encrypted – the ordinary “Delete Permanently” is enough here.",
+    "Prepísať a zmazať „%s“?": "Overwrite and Delete “%s”?",
+    "Prepísať a zmazať položky (%d)?": "Overwrite and Delete items (%d)?",
+    "Prepíše sa súborov: %d (%s).": "Files to be overwritten: %d (%s).",
+    "Aj skryté súbory so značkami macOS (._meno): %d.": "Also hidden files with macOS tags (._name): %d.",
+    "Priebeh uvidíte v okne, prepisovanie sa dá zrušiť.": "You will see the progress in a window; overwriting can be cancelled.",
+    "Súbory s ďalším menom (pevný odkaz): %d – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.": "Files with another name (hard link): %d – they will not be overwritten, as they would be destroyed under the other name too; only this name is deleted.",
+    "Vynechá sa:": "Skipped:",
+    "V Koši na tomto disku je %d položiek (%s). Prepísať aj tie.": "The Trash on this disk holds %d items (%s). Overwrite those too.",
+    "Na potvrdenie napíšte výsledok:": "To confirm, type the result:",
+    "Prepísať a zmazať aj tak": "Overwrite and Delete Anyway",
+    "Prepísať a zmazať": "Overwrite and Delete",
+    "Len zmazať natrvalo": "Delete Permanently Only",
+    "Prepisujem a mažem…": "Overwriting and deleting…",
+    "Prepisovanie zrušené": "Overwriting cancelled",
+    "Prepísané a zmazané: %d": "Overwritten and deleted: %d",
+    "Niektoré položky sa nepodarilo prepísať a zmazať": "Some items could not be overwritten and deleted",
+    "Súbor „%s“ sa stihol prepísať len čiastočne – jeho obsah je už poškodený, meno ostalo. Ostatné nezmazané položky sú nedotknuté.": "The file “%s” was only partly overwritten – its content is already damaged, the name remains. The other items not yet deleted are untouched.",
+    "Prepísať a zmazať…": "Overwrite and Delete…",
+    "Použitie: rscc rm CESTA… [--permanent | --overwrite] [-y]": "Usage: rscc rm PATH… [--permanent | --overwrite] [-y]",
+    "rm: --permanent a --overwrite naraz nejde.": "rm: --permanent and --overwrite cannot be combined.",
+    "rm: len súbory na tomto počítači (%s je na serveri).": "rm: only files on this computer (%s is on a server).",
+    "rm: „%s“ sa mazať nebude.": "rm: “%s” will not be deleted.",
+    "%s: neexistuje": "%s: does not exist",
+    "rm: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes.": "rm: cannot ask here. If you want this anyway, add --yes.",
+    "Zmazať natrvalo (nedá sa vrátiť):": "Delete permanently (cannot be undone):",
+    "Presunúť do Koša:": "Move to Trash:",
+    "Prepísať a zmazať:": "Overwrite and delete:",
+    "Zlý výsledok – nič sa nezmazalo.": "Wrong result – nothing was deleted.",
+    "Prepisujem: %s / %s": "Overwriting: %s / %s",
+    "Kôš: chýba jadro appky – použite --permanent": "Trash: the app core is missing – use --permanent",
+    "do Koša sa nedá presunúť": "cannot be moved to the Trash",
+    "Kôš: chýba príkaz gio – použite --permanent": "Trash: the gio command is missing – use --permanent",
+    "priečinok sa medzitým zmenil – vynechané": "the folder changed in the meantime – skipped",
+    "na tomto disku Kôš nie je – použite --permanent": "there is no Trash on this disk – use --permanent",
+    "prepisovanie skončilo chybou": "overwriting ended with an error",
 }
 
 LANG_CODE = "en"
@@ -1332,6 +1379,114 @@ def cmd_ls(args: list[str]) -> int:
     return status
 
 
+def cmd_rm(args: list[str]) -> int:
+    """Zmazanie na tomto počítači: do Koša (predvolene), --permanent natrvalo, --overwrite prepísať a zmazať."""
+    positional, options = parse("rm", args, {"--permanent", "--overwrite", "--yes", "-y", "--help", "-h"})
+    if options.get("--help") or options.get("-h"):
+        print(help_text("rm"))
+        return EXIT_OK
+    if not positional:
+        raise UsageError(T("Použitie: rscc rm CESTA… [--permanent | --overwrite] [-y]"))
+    if options.get("--permanent") and options.get("--overwrite"):
+        raise UsageError(T("rm: --permanent a --overwrite naraz nejde."))
+    import rsc_shred
+    rsc_shred.T = T
+    paths = []
+    for target in positional:
+        resolved = Favorites.resolve(target)
+        if is_remote(resolved):
+            raise UsageError(T("rm: len súbory na tomto počítači (%s je na serveri).") % target)
+        path = os.path.abspath(os.path.expanduser(resolved.rstrip("/\\" if ON_WINDOWS else "/") or resolved))
+        # Koreň disku, pripojený disk ako celok, domovský priečinok a priečinky priamo v koreni (/etc, /Users…) nie.
+        real = os.path.realpath(path)
+        if os.path.dirname(real) == real or os.path.dirname(os.path.dirname(real)) == os.path.dirname(real) \
+                or real == os.path.realpath(os.path.expanduser("~")) or rsc_shred.mount_root(real) == real:
+            raise UsageError(T("rm: „%s“ sa mazať nebude.") % path)
+        if not os.path.lexists(path):
+            fail(T("%s: neexistuje") % path)
+            return EXIT_FAILED
+        paths.append(path)
+    assume_yes = bool(options.get("--yes") or options.get("-y"))
+    interactive = is_terminal(sys.stdin)
+    if not assume_yes and not interactive:
+        fail(T("rm: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes."))
+        return EXIT_USAGE
+    listing = "\n".join("  " + safe(p) for p in paths[:8]) + ("\n  …" if len(paths) > 8 else "")
+
+    if not options.get("--overwrite"):
+        permanent = bool(options.get("--permanent"))
+        if not assume_yes:
+            print((T("Zmazať natrvalo (nedá sa vrátiť):") if permanent else T("Presunúť do Koša:")) + "\n" + listing)
+            try:
+                answer = input(T("Pokračovať? [a/N] "))
+            except EOFError:
+                answer = ""
+            if not yes(answer):
+                print(T("Zrušené."))
+                return EXIT_FAILED
+        errors = rsc_shred.remove_permanently(paths) if permanent else rsc_shred.move_to_trash(paths, find_engine())
+        for error in errors:
+            fail(safe(error))
+        return EXIT_FAILED if errors else EXIT_OK
+
+    plan = rsc_shred.plan(paths)
+    if not assume_yes:
+        info = rsc_shred.disk_info(os.path.dirname(paths[0]))
+        warnings, good = rsc_shred.advice(info)
+        out = Out()
+        print(T("Prepísať a zmazať:") + "\n" + listing)
+        for text in warnings:
+            out.line("! " + text, "warn")
+        for text in good:
+            out.line("✓ " + text, "ok")
+        print(T("Prepíše sa súborov: %d (%s).") % (len(plan.files), human_size(plan.total)))
+        if plan.hardlinks:
+            print(T("Súbory s ďalším menom (pevný odkaz): %d – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.") % len(plan.hardlinks))
+        for problem in plan.problems[:8]:
+            fail(safe(problem))
+        question, answer = rsc_shred.captcha()
+        try:
+            typed = input(T("Na potvrdenie napíšte výsledok:") + " " + question + " ")
+        except EOFError:
+            typed = ""
+        if typed.strip() != str(answer):
+            print(T("Zlý výsledok – nič sa nezmazalo."))
+            return EXIT_FAILED
+    state = {"done": 0, "result": None, "cancel": False}
+    total = plan.total
+
+    def work() -> None:
+        try:
+            state["result"] = rsc_shred.run(plan, lambda done, _p: state.__setitem__("done", done), lambda: state["cancel"])
+        except BaseException as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
+            state["crash"] = f"{type(problem).__name__}: {problem}"
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    show = is_terminal(sys.stderr) and total > 0
+    while worker.is_alive():
+        # Ctrl+C (aj opakované) len požiada o zrušenie; čaká sa, kým vlákno dopíše blok a povie, čo stihlo.
+        try:
+            worker.join(0.2)
+            if show:
+                sys.stderr.write("\r" + T("Prepisujem: %s / %s") % (human_size(state["done"]), human_size(total)) + "   ")
+                sys.stderr.flush()
+        except KeyboardInterrupt:
+            state["cancel"] = True
+    if show:
+        sys.stderr.write("\r" + " " * 60 + "\r")
+    if state.get("crash") or state["result"] is None:
+        fail(safe(state.get("crash") or T("prepisovanie skončilo chybou")))
+        return EXIT_FAILED
+    errors, damaged = state["result"]
+    for error in errors:
+        fail(safe(error))
+    if damaged:
+        fail(T("Súbor „%s“ sa stihol prepísať len čiastočne – jeho obsah je už poškodený, meno ostalo. Ostatné nezmazané položky sú nedotknuté.") % safe(damaged))
+    if state["cancel"]:
+        return EXIT_INTERRUPTED
+    return EXIT_FAILED if errors else EXIT_OK
+
+
 def cmd_compare(args: list[str]) -> int:
     positional, options = parse("compare", args, {"--checksum", "-c", "--json", "--help", "-h"}, valued=("--exclude",))
     if options.get("--help") or options.get("-h"):
@@ -1661,6 +1816,7 @@ Použitie:
   rscc ls [CESTA…]           výpis priečinka (aj server:/cesta)
   rscc sum SÚBOR…            kontrolné súčty (--sha256, --md5, --sha1, --sha512, --crc32, --check SÚBOR)
   rscc fav                   obľúbené položky z appky
+  rscc rm CESTA…             zmazať: do Koša, --permanent natrvalo, --overwrite prepísať a zmazať
   rscc mcp                   nástroje pre aplikácie s AI (Claude …): rscc mcp --help
   rscc ui [ĽAVÝ [PRAVÝ]]     dva panely ako v mc (F5 kopírovať, F6 presunúť, F10 koniec)
   rscc policy                uložené heslá pre celý počítač (zmeniť: sudo rscc policy saved-passwords on|off)
@@ -1709,6 +1865,13 @@ Kód 0 = zhodujú sa, 2 = našli sa rozdiely.""",
 rscc sum --check SHA256SUMS
 Vypíše kontrolné súčty (predvolene SHA-256) vo formáte sha256sum, alebo overí súbory podľa
 súboru so súčtami (formát sha256sum aj BSD). Pri nezhode vráti kód 2.""",
+        "rm": """rscc rm CESTA… [--permanent | --overwrite] [-y]
+Zmaže položky na tomto počítači (nie na serveri). Predvolene ich presunie do Koša.
+      --permanent   zmazať natrvalo (nedá sa vrátiť)
+      --overwrite   prepísať náhodnými dátami a zmazať – bežné záchranné programy súbor neobnovia;
+                    spoľahlivé na USB kľúči, karte a pevnom disku, nie na SSD ani sieťovom disku.
+                    Odkazy sa nesledujú, súbor s ďalším menom (pevný odkaz) sa neprepíše. Ctrl+C zruší.
+  -y, --yes         bez otázky (inak sa pýta; pri --overwrite treba vypočítať malý súčet)""",
         "fav": """rscc fav [--json]
 rscc fav add CESTA [--name MENO]
 rscc fav remove MENO|CESTA
@@ -1742,6 +1905,7 @@ Usage:
   rscc ls [PATH…]            list a folder (also server:/path)
   rscc sum FILE…             checksums (--sha256, --md5, --sha1, --sha512, --crc32, --check FILE)
   rscc fav                   favorites from the app
+  rscc rm PATH…              delete: to the Trash, --permanent for good, --overwrite overwrite and delete
   rscc mcp                   tools for AI applications (Claude …): rscc mcp --help
   rscc ui [LEFT [RIGHT]]     two panes like mc (F5 copy, F6 move, F10 quit)
   rscc policy                saved passwords for the whole computer (change: sudo rscc policy saved-passwords on|off)
@@ -1790,6 +1954,13 @@ Exit code 0 = they match, 2 = differences found.""",
 rscc sum --check SHA256SUMS
 Prints checksums (SHA-256 by default) in sha256sum format, or verifies files against a
 checksum file (sha256sum or BSD format). Returns 2 when something does not match.""",
+        "rm": """rscc rm PATH… [--permanent | --overwrite] [-y]
+Deletes items on this computer (not on a server). By default they go to the Trash.
+      --permanent   delete for good (cannot be undone)
+      --overwrite   overwrite with random data and delete – ordinary recovery programs cannot restore the file;
+                    reliable on a USB stick, card and hard disk, not on an SSD or a network disk.
+                    Links are not followed, a file with another name (hard link) is not overwritten. Ctrl+C cancels.
+  -y, --yes         no question (otherwise it asks; --overwrite needs a small sum to be solved)""",
         "fav": """rscc fav [--json]
 rscc fav add PATH [--name NAME]
 rscc fav remove NAME|PATH
@@ -1823,6 +1994,7 @@ Utilisation :
   rscc ls [CHEMIN…]          lister un dossier (aussi server:/chemin)
   rscc sum FICHIER…          sommes de contrôle (--sha256, --md5, --sha1, --sha512, --crc32, --check FICHIER)
   rscc fav                   favoris de l’app
+  rscc rm CHEMIN…            supprimer : vers la Corbeille, --permanent définitivement, --overwrite écraser et supprimer
   rscc mcp                   outils pour les applications d’IA (Claude …) : rscc mcp --help
   rscc ui [GAUCHE [DROIT]]   deux panneaux comme dans mc (F5 copier, F6 déplacer, F10 quitter)
   rscc policy                mots de passe enregistrés pour tout l’ordinateur (modifier : sudo rscc policy saved-passwords on|off)
@@ -1871,6 +2043,13 @@ Code 0 = identiques, 2 = différences trouvées.""",
 rscc sum --check SHA256SUMS
 Affiche les sommes de contrôle (SHA-256 par défaut) au format sha256sum, ou vérifie des fichiers
 d’après un fichier de sommes (format sha256sum ou BSD). Renvoie le code 2 en cas de différence.""",
+        "rm": """rscc rm CHEMIN… [--permanent | --overwrite] [-y]
+Supprime des éléments sur cet ordinateur (pas sur un serveur). Par défaut, ils vont à la Corbeille.
+      --permanent   supprimer définitivement (irréversible)
+      --overwrite   écraser avec des données aléatoires puis supprimer – les logiciels de récupération courants
+                    ne restaurent plus le fichier ; fiable sur clé USB, carte et disque dur, pas sur SSD ni disque réseau.
+                    Les liens ne sont pas suivis, un fichier ayant un autre nom (lien physique) n’est pas écrasé. Ctrl+C annule.
+  -y, --yes         sans question (sinon elle est posée ; --overwrite demande de calculer une petite somme)""",
         "fav": """rscc fav [--json]
 rscc fav add CHEMIN [--name NOM]
 rscc fav remove NOM|CHEMIN
@@ -1906,6 +2085,7 @@ Uso:
   rscc ls [RUTA…]               listar una carpeta (también server:/ruta)
   rscc sum ARCHIVO…             sumas de comprobación (--sha256, --md5, --sha1, --sha512, --crc32, --check ARCHIVO)
   rscc fav                      favoritos de la app
+  rscc rm RUTA…                 eliminar: a la Papelera, --permanent para siempre, --overwrite sobrescribir y eliminar
   rscc mcp                      herramientas para aplicaciones de IA (Claude …): rscc mcp --help
   rscc ui [IZQUIERDO [DERECHO]] dos paneles como en mc (F5 copiar, F6 mover, F10 salir)
   rscc policy                   contraseñas guardadas para todo el equipo (cambiar: sudo rscc policy saved-passwords on|off)
@@ -1954,6 +2134,13 @@ Código 0 = coinciden, 2 = se encontraron diferencias.""",
 rscc sum --check SHA256SUMS
 Muestra las sumas de comprobación (por defecto SHA-256) en formato sha256sum, o verifica archivos
 según un archivo de sumas (formato sha256sum o BSD). Si algo no coincide, devuelve el código 2.""",
+        "rm": """rscc rm RUTA… [--permanent | --overwrite] [-y]
+Elimina elementos en este equipo (no en un servidor). Por defecto van a la Papelera.
+      --permanent   eliminar para siempre (no se puede deshacer)
+      --overwrite   sobrescribir con datos aleatorios y eliminar: los programas de recuperación habituales no restauran
+                    el archivo; fiable en memoria USB, tarjeta y disco duro, no en SSD ni en disco de red.
+                    No se siguen los enlaces; un archivo con otro nombre (enlace duro) no se sobrescribe. Ctrl+C cancela.
+  -y, --yes         sin pregunta (si no, pregunta; --overwrite pide resolver una pequeña suma)""",
         "fav": """rscc fav [--json]
 rscc fav add RUTA [--name NOMBRE]
 rscc fav remove NOMBRE|RUTA
@@ -1987,6 +2174,7 @@ Použití:
   rscc ls [CESTA…]           výpis složky (i server:/cesta)
   rscc sum SOUBOR…           kontrolní součty (--sha256, --md5, --sha1, --sha512, --crc32, --check SOUBOR)
   rscc fav                   oblíbené položky z aplikace
+  rscc rm CESTA…             smazat: do Koše, --permanent natrvalo, --overwrite přepsat a smazat
   rscc mcp                   nástroje pro aplikace s AI (Claude …): rscc mcp --help
   rscc ui [LEVÝ [PRAVÝ]]     dva panely jako v mc (F5 kopírovat, F6 přesunout, F10 konec)
   rscc policy                uložená hesla pro celý počítač (změna: sudo rscc policy saved-passwords on|off)
@@ -2035,6 +2223,13 @@ Kód 0 = shodují se, 2 = nalezeny rozdíly.""",
 rscc sum --check SHA256SUMS
 Vypíše kontrolní součty (výchozí je SHA-256) ve formátu sha256sum, nebo ověří soubory podle
 souboru se součty (formát sha256sum i BSD). Při neshodě vrátí kód 2.""",
+        "rm": """rscc rm CESTA… [--permanent | --overwrite] [-y]
+Smaže položky na tomto počítači (ne na serveru). Výchozí je přesun do Koše.
+      --permanent   smazat natrvalo (nedá se vrátit)
+      --overwrite   přepsat náhodnými daty a smazat – běžné záchranné programy soubor neobnoví;
+                    spolehlivé na USB klíči, kartě a pevném disku, ne na SSD ani síťovém disku.
+                    Odkazy se nesledují, soubor s dalším jménem (pevný odkaz) se nepřepíše. Ctrl+C zruší.
+  -y, --yes         bez dotazu (jinak se ptá; u --overwrite je třeba spočítat malý součet)""",
         "fav": """rscc fav [--json]
 rscc fav add CESTA [--name JMÉNO]
 rscc fav remove JMÉNO|CESTA
@@ -2067,6 +2262,7 @@ Użycie:
   rscc ls [ŚCIEŻKA…]         lista folderu (także server:/ścieżka)
   rscc sum PLIK…             sumy kontrolne (--sha256, --md5, --sha1, --sha512, --crc32, --check PLIK)
   rscc fav                   ulubione z aplikacji
+  rscc rm ŚCIEŻKA…           usuń: do Kosza, --permanent na stałe, --overwrite nadpisz i usuń
   rscc mcp                   narzędzia dla aplikacji AI (Claude …): rscc mcp --help
   rscc ui [LEWY [PRAWY]]     dwa panele jak w mc (F5 kopiuj, F6 przenieś, F10 koniec)
   rscc policy                zapisane hasła dla całego komputera (zmiana: sudo rscc policy saved-passwords on|off)
@@ -2115,6 +2311,13 @@ Kod 0 = są zgodne, 2 = znaleziono różnice.""",
 rscc sum --check SHA256SUMS
 Wypisuje sumy kontrolne (domyślnie SHA-256) w formacie sha256sum albo weryfikuje pliki według
 pliku z sumami (format sha256sum i BSD). Przy niezgodności zwraca kod 2.""",
+        "rm": """rscc rm ŚCIEŻKA… [--permanent | --overwrite] [-y]
+Usuwa elementy na tym komputerze (nie na serwerze). Domyślnie trafiają do Kosza.
+      --permanent   usuń na stałe (nie da się cofnąć)
+      --overwrite   nadpisz losowymi danymi i usuń – zwykłe programy do odzyskiwania nie przywrócą pliku;
+                    niezawodne na pendrivie, karcie i dysku twardym, nie na SSD ani dysku sieciowym.
+                    Dowiązania nie są śledzone, plik z inną nazwą (dowiązanie twarde) nie jest nadpisywany. Ctrl+C anuluje.
+  -y, --yes         bez pytania (inaczej pyta; przy --overwrite trzeba obliczyć małą sumę)""",
         "fav": """rscc fav [--json]
 rscc fav add ŚCIEŻKA [--name NAZWA]
 rscc fav remove NAZWA|ŚCIEŻKA
@@ -2154,7 +2357,7 @@ def help_text(topic: str = "main") -> str:
 # MARK: - Spustenie -------------------------------------------------------------------------------
 
 COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,
-            "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav}
+            "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm}
 
 
 PANES_JUST_ENABLED = False  # rozhranie ukáže, ako sa predvoľba vypína
@@ -2178,15 +2381,31 @@ def panes_by_default() -> bool:
     return panes_preference() is True
 
 
-def set_panes_by_default(enabled: bool) -> None:
+def shred_offered() -> bool:
+    """Pri mazaní ponúkať „Prepísať a zmazať“ (spoločné s appkou; predvolene áno)."""
+    try:
+        value = json.loads(tui_settings_file().read_text(encoding="utf-8-sig")).get("offerOverwriteDelete")
+    except (OSError, ValueError, AttributeError):
+        return True
+    return value if isinstance(value, bool) else True
+
+
+def set_shred_offered(enabled: bool) -> None:
+    set_panes_by_default(enabled, key="offerOverwriteDelete")
+
+
+def set_panes_by_default(enabled: bool, key: str = "default") -> None:
     try:
         data = json.loads(tui_settings_file().read_text(encoding="utf-8-sig"))
         data = data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         data = {}
-    data["default"] = enabled
+    data[key] = enabled
     tui_settings_file().parent.mkdir(parents=True, exist_ok=True)
-    tui_settings_file().write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    # Atomicky (dočasný súbor + nahradenie), aby appka nikdy neprečítala napoly zapísaný súbor.
+    temporary = tui_settings_file().with_name(tui_settings_file().name + f".{os.getpid()}.tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    os.replace(temporary, tui_settings_file())
 
 
 def use_vendored_textual() -> None:

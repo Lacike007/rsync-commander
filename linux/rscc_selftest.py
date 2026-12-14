@@ -656,5 +656,28 @@ check("mcp: chránené vzory – bežné mená ostanú, podobné písmená sa za
                                 "W\u0131ndowsPowerShell")),
       str([n for n in ("library.py", "Startup plan.docx", "Bean") if _hit(n)]))
 
+# rscc rm: bez terminálu sa nepýta (bez --yes nič), natrvalo, prepísať a zmazať, server a koreň odmietne.
+_rm = work / "rm"
+_rm.mkdir()
+for _name in ("a.txt", "b.txt"):
+    (_rm / _name).write_text("tajné\n", encoding="utf-8")
+(_rm / "priečinok").mkdir()
+(_rm / "priečinok" / "c.txt").write_text("x", encoding="utf-8")
+r = run("rm", str(_rm / "a.txt"))
+check("rm: bez terminálu a bez --yes nič nezmaže (kód 3)", r.returncode == 3 and (_rm / "a.txt").exists(), r.stdout + r.stderr)
+r = run("rm", "--permanent", "-y", str(_rm / "a.txt"))
+check("rm --permanent: zmazané", r.returncode == 0 and not (_rm / "a.txt").exists(), r.stdout + r.stderr)
+r = run("rm", "--overwrite", "-y", str(_rm / "b.txt"), str(_rm / "priečinok"))
+check("rm --overwrite: súbor aj priečinok zmazané, nič s ich menom neostalo",
+      r.returncode == 0 and list(_rm.iterdir()) == [], r.stdout + r.stderr + str(list(_rm.iterdir())))
+r = run("rm", "--overwrite", "--permanent", "-y", str(_rm))
+check("rm: --overwrite s --permanent je zlé použitie", r.returncode == 3 and _rm.exists(), r.stdout + r.stderr)
+r = run("rm", "-y", "server:/etc/passwd")
+check("rm: server odmietne", r.returncode == 3, r.stdout + r.stderr)
+r = run("rm", "--permanent", "-y", "/")
+check("rm: koreň disku odmietne", r.returncode == 3, r.stdout + r.stderr)
+r = run("rm", "--help")
+check("rm --help", r.returncode == 0 and "--overwrite" in r.stdout, r.stdout)
+
 print("Všetko prešlo." if not failed else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

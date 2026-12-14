@@ -346,6 +346,41 @@ EN = {
     "„%s“ je medzi označenými viackrát (z rôznych priečinkov). Do jedného priečinka sa naraz preniesť nedajú – jedna by prepísala druhú. Označte len jednu z nich.": "“%s” is selected more than once (from different folders). They cannot go into one folder at once – one would overwrite the other. Select only one of them.",
     "Hromadné premenovanie funguje v priečinku": "Batch rename works in a folder",
     "výsledky – ⌫ späť do priečinka": "results – ⌫ back to the folder",
+    "%s: iný disk vnútri priečinka – vynechaný": "%s: another disk inside the folder – skipped",
+    "nenašlo sa voľné náhodné meno": "no free random name found",
+    "súbor sa medzitým zmenil – neprepísaný": "the file changed in the meantime – not overwritten",
+    "súbor má medzitým ďalšie meno (pevný odkaz) – neprepísaný": "the file has gained another name (hard link) in the meantime – not overwritten",
+    "Disk: sieťový disk%s. Server si môže držať staršie verzie alebo snapshoty a prepisuje sa cez sieť – nedá sa zaručiť, že sa súbor nedá obnoviť.": "Disk: network disk%s. The server may keep older versions or snapshots, and overwriting goes over the network – there is no guarantee the file cannot be recovered.",
+    "Disk: SSD%s. Tu prepísanie nezaručí, že sa súbor nedá obnoviť – SSD zapisuje nové dáta inam a pôvodné môžu ostať aj v snapshotoch a zálohách.": "Disk: SSD%s. Overwriting here does not guarantee the file cannot be recovered – an SSD writes new data elsewhere, and the original may remain in snapshots and backups.",
+    "Disk: súborový systém%s zapisuje nové dáta inam (copy-on-write) a môže mať snapshoty – prepísanie nezaručí, že sa súbor nedá obnoviť.": "Disk: the file system%s writes new data elsewhere (copy-on-write) and may have snapshots – overwriting does not guarantee the file cannot be recovered.",
+    "Disk: USB kľúč alebo pamäťová karta%s. Súbor sa prepíše náhodnými dátami a zmaže. Bežné záchranné programy ho už neobnovia; laboratórne čítanie čipov to úplne nevylúči.": "Disk: USB stick or memory card%s. The file is overwritten with random data and deleted. Ordinary recovery tools can no longer restore it; reading the chips in a lab cannot rule it out completely.",
+    "Disk: pevný disk (HDD)%s. Súbor sa prepíše náhodnými dátami a zmaže – bežné ani odborné záchranné programy ho už neobnovia.": "Disk: hard disk (HDD)%s. The file is overwritten with random data and deleted – neither ordinary nor professional recovery tools can restore it.",
+    "Druh disku sa nepodarilo zistiť%s. Na USB kľúči, karte a pevnom disku prepísanie funguje; na SSD a sieťovom disku nie je spoľahlivé.": "The disk type could not be determined%s. Overwriting works on USB sticks, cards and hard disks; on SSDs and network disks it is not reliable.",
+    "Priečinok sa synchronizuje do cloudu – služba si môže držať staršie verzie súboru.": "The folder is synced to the cloud – the service may keep older versions of the file.",
+    "Disk je šifrovaný – bežné „Zmazať natrvalo“ tu stačí.": "The disk is encrypted – the ordinary “Delete Permanently” is enough here.",
+    "Prepísať a zmazať „%s“?": "Overwrite and Delete “%s”?",
+    "Prepísať a zmazať položky (%d)?": "Overwrite and Delete items (%d)?",
+    "Prepíše sa súborov: %d (%s).": "Files to be overwritten: %d (%s).",
+    "Aj skryté súbory so značkami macOS (._meno): %d.": "Also hidden files with macOS tags (._name): %d.",
+    "Priebeh uvidíte v okne, prepisovanie sa dá zrušiť.": "You will see the progress in a window; overwriting can be cancelled.",
+    "Súbory s ďalším menom (pevný odkaz): %d – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.": "Files with another name (hard link): %d – they will not be overwritten, as they would be destroyed under the other name too; only this name is deleted.",
+    "Vynechá sa:": "Skipped:",
+    "V Koši na tomto disku je %d položiek (%s). Prepísať aj tie.": "The Trash on this disk holds %d items (%s). Overwrite those too.",
+    "Na potvrdenie napíšte výsledok:": "To confirm, type the result:",
+    "Prepísať a zmazať aj tak": "Overwrite and Delete Anyway",
+    "Prepísať a zmazať": "Overwrite and Delete",
+    "Len zmazať natrvalo": "Delete Permanently Only",
+    "Prepisujem a mažem…": "Overwriting and deleting…",
+    "Prepisovanie zrušené": "Overwriting cancelled",
+    "Prepísané a zmazané: %d": "Overwritten and deleted: %d",
+    "Niektoré položky sa nepodarilo prepísať a zmazať": "Some items could not be overwritten and deleted",
+    "Súbor „%s“ sa stihol prepísať len čiastočne – jeho obsah je už poškodený, meno ostalo. Ostatné nezmazané položky sú nedotknuté.": "The file “%s” was only partly overwritten – its content is already damaged, the name remains. The other items not yet deleted are untouched.",
+    "Prepísať a zmazať…": "Overwrite and Delete…",
+    "do Koša sa nedá presunúť": "cannot be moved to the Trash",
+    "F8 ponúkne aj „Prepísať a zmazať“.": "F8 will also offer “Overwrite and Delete”.",
+    "F8 už neponúkne „Prepísať a zmazať“.": "F8 will no longer offer “Overwrite and Delete”.",
+    "Pri mazaní ponúkať aj „Prepísať a zmazať“": "When deleting, also offer “Overwrite and Delete”",
+    "priečinok sa medzitým zmenil – vynechané": "the folder changed in the meantime – skipped",
 }
 
 HELP_SK = """Rsync Commander v termináli – dva panely
@@ -868,9 +903,12 @@ class Dialog(ModalScreen):
 
 
 class Confirm(Dialog):
-    def __init__(self, title: str, message, yes: str, no: str | None = None, danger: bool = False):
+    """Áno / nie; s `extra` aj tretie tlačidlo – výsledok je potom "extra" (inak True / False)."""
+
+    def __init__(self, title: str, message, yes: str, no: str | None = None, danger: bool = False, extra: str | None = None):
         super().__init__()
         self.title_text, self.message, self.yes, self.no, self.danger = title, message, yes, no or T("Zrušiť"), danger
+        self.extra = extra
 
     def compose(self) -> ComposeResult:
         with Vertical():
@@ -880,12 +918,14 @@ class Confirm(Dialog):
             with Horizontal(classes="buttons"):
                 yield Button(self.no, id="no")
                 yield Button(self.yes, id="yes", variant="error" if self.danger else "primary")
+                if self.extra:
+                    yield Button(self.extra, id="extra", variant="error")
 
     def on_mount(self) -> None:
         self.query_one("#no" if self.danger else "#yes", Button).focus()
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
-        self.dismiss(event.button.id == "yes")
+        self.dismiss("extra" if event.button.id == "extra" else event.button.id == "yes")
 
 
 class Ask(Dialog):
@@ -989,6 +1029,105 @@ class FavoritesScreen(Choose):
         self.app.push_screen(Confirm(T("Odobrať z obľúbených"),
                                      Text(core.safe(core.Favorites.title(item)) + "\n" + core.safe(item["path"])),
                                      T("Odobrať")), confirmed)
+
+
+def shredder():
+    """Spoločný modul „Prepísať a zmazať“ (ten istý ako v okne appky a v rscc rm), s prekladom rozhrania."""
+    import rsc_shred
+    rsc_shred.T = T
+    return rsc_shred
+
+
+class ShredScreen(Dialog):
+    """„Prepísať a zmazať“: druh disku úprimne, súhrn, Kôš na kľúči, súčet na potvrdenie.
+    Výsledok: ("shred", s_košom) / ("plain", False) / None."""
+
+    def __init__(self, paths: list[str], plan, info, trash: tuple[list[str], int, int]):
+        super().__init__()
+        self.paths, self.plan, self.info, self.trash = paths, plan, info, trash
+        question, self.answer = shredder().captcha()
+        self.question = question
+
+    def compose(self) -> ComposeResult:
+        shred = shredder()
+        name = core.safe(os.path.basename(self.paths[0]))
+        warnings, good = shred.advice(self.info)
+        unreliable = shred.unreliable(self.info)
+        with Vertical():
+            yield Static(Text(T("Prepísať a zmazať „%s“?") % name if len(self.paths) == 1
+                              else T("Prepísať a zmazať položky (%d)?") % len(self.paths)), classes="title")
+            for text in warnings:
+                yield Static(Text("! " + text), classes="danger")
+            for text in good:
+                yield Static(Text("✓ " + text))
+            summary = T("Prepíše sa súborov: %d (%s).") % (len(self.plan.files), core.human_size(self.plan.total))
+            if self.plan.companions:
+                summary += " " + T("Aj skryté súbory so značkami macOS (._meno): %d.") % len(self.plan.companions)
+            yield Static(Text(summary))
+            if self.plan.hardlinks:
+                yield Static(Text(T("Súbory s ďalším menom (pevný odkaz): %d – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.") % len(self.plan.hardlinks)))
+            if self.plan.problems:
+                yield Static(Text(T("Vynechá sa:") + "\n" + "\n".join(core.safe(p) for p in self.plan.problems[:4])))
+            if self.trash[1]:
+                yield Checkbox(T("V Koši na tomto disku je %d položiek (%s). Prepísať aj tie.") % (self.trash[1], core.human_size(self.trash[2])), id="trash")
+            yield Static(Text(T("Na potvrdenie napíšte výsledok:") + " " + self.question))
+            yield Input(id="answer")
+            with Horizontal(classes="buttons"):
+                yield Button(T("Zrušiť"), id="no")
+                if unreliable:
+                    yield Button(T("Len zmazať natrvalo"), id="plain", variant="error")
+                yield Button(T("Prepísať a zmazať aj tak") if unreliable else T("Prepísať a zmazať"), id="go",
+                             variant="error", disabled=True)
+
+    def on_mount(self) -> None:
+        self.query_one("#answer", Input).focus()
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        self.query_one("#go", Button).disabled = event.value.strip() != str(self.answer)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.value.strip() == str(self.answer):
+            self._go()
+
+    def _go(self) -> None:
+        boxes = self.query("#trash")
+        self.dismiss(("shred", bool(boxes and boxes.first().value)))
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "go" and self.query_one("#answer", Input).value.strip() == str(self.answer):
+            self._go()
+        elif event.button.id == "plain":
+            self.dismiss(("plain", False))
+        elif event.button.id == "no":
+            self.dismiss(None)
+
+
+class ShredProgress(Dialog):
+    """Priebeh prepisovania; Zrušiť (alebo Esc) zastaví po aktuálnom bloku."""
+
+    def __init__(self, plan):
+        super().__init__()
+        self.plan = plan
+        self.cancelled = False
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(Text(T("Prepisujem a mažem…")), classes="title")
+            yield ProgressBar(total=max(self.plan.total, 1), show_eta=False, id="shredbar")
+            yield Static("", id="shredfile")
+            with Horizontal(classes="buttons"):
+                yield Button(T("Zrušiť"), id="stop")
+
+    def update(self, done: int, path: str) -> None:
+        self.query_one("#shredbar", ProgressBar).update(progress=done)
+        self.query_one("#shredfile", Static).update(Text(core.safe(os.path.basename(path)) + " – "
+                                                         + core.human_size(done) + " / " + core.human_size(self.plan.total)))
+
+    def action_cancel(self) -> None:
+        self.cancelled = True
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.cancelled = True
 
 
 def devices():
@@ -2738,6 +2877,7 @@ class Commander(App):
                    ("swap", T("Vymeniť panely")), ("goto", T("Ísť na cestu…")),
                    ("hidden", T("Skryté súbory: zobraziť / skryť")), ("theme", T("Téma…")),
                    ("default", ("✓ " if core.panes_by_default() else "  ") + T("Spúšťať panely samotným rscc")),
+                   ("shred_offer", ("✓ " if core.shred_offered() else "  ") + T("Pri mazaní ponúkať aj „Prepísať a zmazať“")),
                    ("refresh", T("Obnoviť"))]
         if self.transfer is not None:
             options.insert(0, ("cancel", T("Zrušiť prenos")))
@@ -2747,6 +2887,15 @@ class Commander(App):
                 self.other.load(self.active.path)
             elif key == "cancel":
                 self.cancel_transfer()
+            elif key == "shred_offer":
+                enabled = not core.shred_offered()
+                try:
+                    core.set_shred_offered(enabled)
+                except OSError as problem:
+                    self.notify(core.safe(str(problem)), severity="error", markup=False)
+                    return
+                self.notify(T("F8 ponúkne aj „Prepísať a zmazať“.") if enabled
+                            else T("F8 už neponúkne „Prepísať a zmazať“."), markup=False)
             elif key == "default":
                 enabled = not core.panes_by_default()
                 try:
@@ -2892,13 +3041,67 @@ class Commander(App):
         if not items:
             return
         what = core.safe(items[0]["name"]) if len(items) == 1 else T("%d položiek") % len(items)
+        paths = [join(pane.path, e["name"]) for e in items]
+        # „Prepísať a zmazať“ (USB kľúče, karty) len na tomto počítači; vypína sa v F9 alebo v Nastaveniach appky.
+        offer = not is_remote(pane.path) and core.shred_offered()
 
-        def confirmed(yes) -> None:
-            if yes:
+        def confirmed(answer) -> None:
+            if answer == "extra":
+                self._shred_prepare(pane, paths)
+            elif answer:
                 pane.selected.clear()
-                self._fs_op(pane, "delete", [join(pane.path, e["name"]) for e in items], names=[e["name"] for e in items])
-        self.push_screen(Confirm(T("Zmazať"), T("Zmazať %s? Nedá sa to vrátiť.") % what, T("Zmazať"), danger=True),
-                         confirmed)
+                self._fs_op(pane, "delete", paths, names=[e["name"] for e in items])
+        self.push_screen(Confirm(T("Zmazať"), T("Zmazať %s? Nedá sa to vrátiť.") % what, T("Zmazať"), danger=True,
+                                 extra=T("Prepísať a zmazať…") if offer else None), confirmed)
+
+    @work(thread=True)
+    def _shred_prepare(self, pane: Pane, paths: list[str]) -> None:
+        shred = shredder()
+        folder = os.path.dirname(os.path.abspath(paths[0]))
+        plan = shred.plan(paths)
+        info = shred.disk_info(folder)
+        trash = shred.trash_summary(folder)
+
+        def chosen(answer) -> None:
+            if not answer:
+                return
+            pane.selected.clear()
+            if answer[0] == "plain":
+                self._fs_op(pane, "delete", paths)
+                return
+            full = shred.plan(paths, include=trash[0]) if answer[1] else plan
+            screen = ShredProgress(full)
+            self.push_screen(screen)
+            self._shred_run(pane, full, screen)
+        self.call_from_thread(self.push_screen, ShredScreen(paths, plan, info, trash), chosen)
+
+    @work(thread=True)
+    def _shred_run(self, pane: Pane, plan, screen: "ShredProgress") -> None:
+        last = [0.0]
+
+        def step(done: int, path: str) -> None:
+            if time.monotonic() - last[0] > 0.2:
+                last[0] = time.monotonic()
+                self.call_from_thread(screen.update, done, path)
+        try:
+            errors, damaged = shredder().run(plan, step, lambda: screen.cancelled)
+        except Exception as problem:  # noqa: BLE001 – priebeh nesmie ostať visieť
+            errors, damaged = [f"{type(problem).__name__}: {problem}"], None
+
+        def finished() -> None:
+            screen.dismiss(None)
+            if damaged:
+                self.notify(T("Súbor „%s“ sa stihol prepísať len čiastočne – jeho obsah je už poškodený, meno ostalo. Ostatné nezmazané položky sú nedotknuté.") % core.safe(os.path.basename(damaged))
+                            + ("\n" + core.safe("\n".join(errors[:4])) if errors else ""),
+                            severity="warning", markup=False, timeout=15)
+            elif errors:
+                self.notify(core.safe("\n".join(errors[:6])), severity="error", markup=False, timeout=15)
+            elif screen.cancelled:
+                self.notify(T("Prepisovanie zrušené"), markup=False)
+            else:
+                self.notify(T("Prepísané a zmazané: %d") % len([i for i in plan.items if i.kind != "dir"]), markup=False)
+            self._reload_after(pane, None)
+        self.call_from_thread(finished)
 
     @work(thread=True)
     def _fs_op(self, pane: Pane, operation: str, paths: list[str], focus: str | None = None,

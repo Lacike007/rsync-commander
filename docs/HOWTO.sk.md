@@ -60,7 +60,8 @@ Postupy pre bežné úlohy, krok za krokom.
    Potvrďte ho – okno sa potom samo vráti dopredu.
 4. Keď okno zavriete, appka sa stiahne do menu lišty (ikona s dvoma panelmi a šípkou) a z Docku
    zmizne. Okno znova otvoríte z tej ikony. Ak ju v lište nechcete, pozrite
-   [Ikona v menu lište alebo v Docku](#ikona-v-menu-lište-alebo-v-docku).
+   [Ikona v menu lište alebo v Docku](#ikona-v-menu-lište-alebo-v-docku). Pri prvom spustení sa appka raz opýta,
+   či má po zatvorení okna bežať ďalej na pozadí.
 
 Okno otvoríte aj z Findera: označte súbory alebo priečinky → pravý klik → **Služby** →
 *Rsync: Kopírovať do…* Priečinok sa otvorí v ľavom paneli a položky budú už označené.
@@ -110,7 +111,7 @@ Pred kopírovaním a presunom appka najprv zistí, čo v cieli už je (skúšobn
   odpoveď sa zopakuje pre zvyšné súbory tohto prenosu. Pri ďalšom prenose sa appka pýta znova.
 
 Ak v cieli nič odlišné nie je, prenos sa spustí hneď. Otázka sa dá vypnúť v
-**Nastaveniach** (*Pred prepísaním súborov v cieli sa opýtať*) – potom sa odlišné súbory
+**Nastaveniach → Súbory a prenosy → Súbory** (*Pred prepísaním súborov v cieli sa opýtať*) – potom sa odlišné súbory
 prepíšu bez pýtania, ako to robí samotný rsync. Zrkadlenie má vlastné varovanie.
 
 **Prerušený prenos:** neúplný súbor má inú veľkosť než zdroj, takže ho appka pri ďalšom
@@ -327,7 +328,7 @@ netreba ho obnovovať ručne.
   **Pripojiť znova: server/zdieľanie** pre každý disk, ktorý appka pripojila a už nie je pripojený;
   jedným klikom sa otvorí zapamätaná adresa. Zoznam ostáva aj po reštarte appky (bez hesiel), ale
   bez vášho kliknutia sa nič nestane. Disk, ktorý vysuniete sami, z neho zmizne.
-- **Ponuka vysunutia pri odchode** (Nastavenia, predvolene vypnutá): keď panel odíde zo sieťového
+- **Ponuka vysunutia pri odchode** (Nastavenia → Súbory a prenosy → Prenosy, predvolene vypnutá): keď panel odíde zo sieťového
   disku a nepoužíva ho druhý panel ani prenos, appka sa opýta **Vysunúť** / **Nechať pripojený**;
   **Nepýtať sa** voľbu vypne.
 
@@ -380,7 +381,7 @@ v texte položky.
 V tej istej ponuke sú aj **Disky** (pripojené disky, automaticky), **Cloudové úložiská**
 (Proton Drive, iCloud Drive, Google Drive, OneDrive, Dropbox… – tie, ktoré máte v systéme prihlásené
 a vidíte ich aj vo Finderi či v Prieskumníkovi; na Linuxe sú účty pripojené cez systém medzi diskami)
-a **Naposledy použité ciele**. Koľko ich ukazovať (predvolene 5, najviac 20), sa nastaví v **Nastaveniach** v riadku
+a **Naposledy použité ciele**. Koľko ich ukazovať (predvolene 5, najviac 20), sa nastaví v **Nastaveniach → Súbory a prenosy → Súbory** v riadku
 *Naposledy použité ciele*; *Nezobrazovať* ich vypne a appka si ich ani nepamätá. Tlačidlo
 **Vymazať** vedľa zoznam vyprázdni.
 
@@ -453,7 +454,7 @@ Označte súbor a stlačte `F4` (alebo tlačidlo **Upraviť**, prípadne pravý 
   (*✓ názov nahrané na server*). Ak nahratie zlyhá, appka to oznámi a skúsi to znova pri
   ďalšom uložení. Sledovanie trvá, kým appka beží – editor preto nechajte dopísať a uložiť
   skôr, než Rsync Commander ukončíte.
-- **Ktorý editor:** menu appky → **Nastavenia…** → *Editor (F4)*. V ponuke sú nájdené editory
+- **Ktorý editor:** menu appky → **Nastavenia…** → Súbory a prenosy → Súbory → *Editor (F4)*. V ponuke sú nájdené editory
   (napr. Nextpad++, Visual Studio Code, BBEdit), TextEdit a *Iná aplikácia…*.
 
 Nahrávanie späť prepisuje súbor na serveri hneď po uložení, bez pýtania. Pri dôležitých
@@ -471,6 +472,34 @@ Všetko sa týka aktívneho panela. Tie isté akcie sú aj v menu po pravom klik
 
 Pri mazaní si vyberiete **Presunúť do Koša** (dá sa vrátiť) alebo **Zmazať natrvalo** (nedá
 sa vrátiť). Na niektorých sieťových diskoch Kôš nie je – tam funguje len mazanie natrvalo.
+
+### Prepísať a zmazať
+
+Posledná voľba v dialógu mazania je **Prepísať a zmazať…**. Hodí sa pri USB kľúči alebo pamäťovej
+karte, z ktorých sa má súbor (napríklad sken zmluvy) stratiť tak, aby ho bežné záchranné programy
+neobnovili. Druhý dialóg povie na rovinu, aký disk to je:
+
+- **USB kľúč, pamäťová karta, HDD:** prepísanie funguje. Bežné programy na obnovu súbor nevrátia;
+  čítanie čipov v laboratóriu sa pri pamäti flash úplne vylúčiť nedá.
+- **SSD, súborové systémy s kopírovaním pri zápise (APFS, btrfs, ZFS), sieťové disky a priečinky
+  synchronizované s cloudom:** appka upozorní, že prepísanie nič nezaručuje (disk môže ponechať staré
+  bloky, snímky či kópie inde). Ponúkne **Len zmazať natrvalo**.
+- **Šifrovaný disk (FileVault, LUKS, BitLocker):** stačí bežné zmazanie natrvalo, appka to povie.
+
+Dialóg ukáže počet položiek a veľkosť. Na FAT a exFAT sa prepíšu aj skryté súbory `._názov`, ktoré tam
+vytvára macOS. Voliteľné políčko prepíše aj položky v Koši samotného kľúča (`.Trashes`, `.Trash-1000`).
+Zmazanie potvrdíte tak, že napíšete výsledok malého súčtu (napr. 4 + 7). Priebeh má tlačidlo
+**Zrušiť**; ak zrušíte uprostred súboru, ten jeden je už poškodený, ale zostane pod svojím menom.
+
+Pravidlá: jeden priechod náhodných dát a vyprázdnenie vyrovnávacej pamäte na disk, skrátenie súboru, premenovanie na
+náhodný názov a zmazanie; priečinky rekurzívne. Odkazy (symlinky) sa nikdy nesledujú – zmaže sa len
+odkaz. Súbor, ktorý má ešte iné meno (pevný odkaz), sa neprepíše, odstráni sa len toto meno. Iné pripojené
+disky vnútri priečinka sa preskočia. Prepisujú sa len miestne súbory, nikdy súbory na serveri.
+
+Ponuka je predvolene zapnutá. Vypnete ju v **Nastaveniach → Súbory a prenosy → Súbory**
+(*Pri mazaní ponúkať aj „Prepísať a zmazať“*) alebo v `rscc ui` cez F9. Nastavenie je spoločné pre appku,
+`rscc` aj `rscc ui`. Z terminálu: `rscc rm --overwrite súbor`
+(pozri [Terminál a skripty](#terminál-a-skripty-rscc)).
 
 ## Porovnať dva priečinky a preniesť len rozdiely
 
@@ -653,7 +682,7 @@ Na Macu (a na Windowse) sa Claude môže otvoriť v appke Claude namiesto prehli
 agenta v tomto priečinku** ho spustí v Termináli v priečinku panela. Treba ho raz nainštalovať,
 napr. [Claude Code](https://code.claude.com/docs/en/quickstart).
 
-Všetko sa nastavuje v **Nastavenia → AI**: predvolená služba, vlastná adresa (napr. firemný ChatGPT),
+Všetko sa nastavuje v **Nastavenia → AI → Základ**: predvolená služba, vlastná adresa (napr. firemný ChatGPT),
 ktorý agent sa má spúšťať (karta ukáže, či je nainštalovaný, a dá odkaz na návod), v ktorom
 **termináli** sa otvorí – na Macu Terminál, iTerm, Ghostty, WezTerm, kitty alebo Alacritty, na Linuxe
 Konsole, GNOME Terminal, Ghostty, kitty a ďalšie, na Windowse Windows Terminal, PowerShell alebo cmd;
@@ -666,7 +695,7 @@ citlivé a firemné súbory posielajte len tam, kde to smiete.
 Ak máte API kľúč (Claude, OpenAI alebo Gemini) alebo vlastný server ako [Ollama](https://ollama.com)
 či LM Studio, AI môže odpovedať priamo v appke. Predvolene je to vypnuté.
 
-1. **Nastavenia → AI s kľúčom**: vyberte službu, vložte kľúč a **Uložiť** (kľúč ide do Kľúčenky,
+1. **Nastavenia → AI → AI s kľúčom**: vyberte službu, vložte kľúč a **Uložiť** (kľúč ide do Kľúčenky,
    na Linuxe do peňaženky systému cez `secret-tool`, na Windowse do Správcu poverení). Odkaz
    **Kde získať kľúč** otvorí stránku služby. Pri vlastnom serveri zadajte adresu
    (napr. `http://localhost:11434/v1`) – kľúč netreba.
@@ -710,7 +739,7 @@ Claude Desktop, Claude Code a ďalšie aplikácie s podporou **MCP** (Model Cont
 Commander používať ako nástroj. Napíšete AI, čo chcete, a ona si sama pozrie priečinky, porovná ich,
 spustí kopírovanie s overením kontrolnými súčtami a sleduje ho. Pred každým krokom sa vás aplikácia opýta.
 
-**Nastavenie:** **Nastavenia → AI → Rsync Commander ako nástroj pre AI (MCP)**:
+**Nastavenie:** **Nastavenia → AI → MCP**:
 - **Skopírovať príkaz pre Claude Code**: príkaz vložte raz do terminálu.
 - **Skopírovať nastavenie pre Claude Desktop**: v Claude Desktop otvorte *Nastavenia → Developer → Edit Config*,
   vložte časť „rsync-commander“ do „mcpServers“ a Claude reštartujte.
@@ -837,7 +866,7 @@ konzolový kábel bez hľadania názvu portu a rýchlosti linky:
 - **Rýchlosť: Zistiť automaticky** pošle Enter na 9600, 115200, 38400, 19200 a 57600 b/s a zvolí
   rýchlosť, pri ktorej zariadenie odpovie čitateľným textom (`Switch>`, `login:` …). Väčšina switchov
   má 9600, MikroTik a mnohé routery 115200. Rýchlosť sa dá zvoliť aj ručne.
-- **Otvoriť konzolu** ju otvorí v termináli (Nastavenia → AI → Terminál): na Macu cez `screen`, na
+- **Otvoriť konzolu** ju otvorí v termináli (Nastavenia → AI → Základ → Terminál): na Macu cez `screen`, na
   Linuxe cez `tio`, `picocom`, `screen` alebo `minicom` – ktorý je nainštalovaný; ak žiadny, appka
   ponúkne inštaláciu `tio`. Na Windowse otvorí PuTTY a ponúkne jeho inštaláciu cez winget.
 - **Uložiť záznam relácie do priečinka panela** si nechá všetko, čo konzola ukázala (napr. výpis
@@ -857,7 +886,7 @@ uložená úloha), appka sa opýta: **Do fronty** alebo **Spustiť hneď** popri
   ktoré by sa inak delili o linku.
 - **Spustiť hneď:** beží súbežne s ostatnými.
 - Zaškrtnutím **Nabudúce sa nepýtať** si appka odpoveď zapamätá. Zmeníte ju v **Nastaveniach →
-  Keď už beží iný prenos** (Opýtať sa / Zaradiť do fronty / Spustiť hneď popri ňom).
+  Súbory a prenosy → Prenosy → Keď už beží iný prenos** (Opýtať sa / Zaradiť do fronty / Spustiť hneď popri ňom).
 - V okne Prenosy cez *Ďalšie možnosti* (⋯) čakajúci prenos **spustíte hneď** alebo ho
   **posuniete vo fronte dopredu / dozadu**. Čakajúce prenosy sú jemne jantárové.
 - **Vynechať z prenosu:** pri prenose viacerých súborov naraz (napr. 8 dielov seriálu) cez ⋯ vyradíte
@@ -872,7 +901,7 @@ ktorý prenos ukazuje (aj jeho výpis rsyncu), vyberiete v zozname vedľa trojuh
 
 ## Namiesto Findera (macOS)
 
-**Nastavenia → „Ukázať vo Finderi“ otvárať v Rsync Commanderi**: keď v inej aplikácii zvolíte
+**Nastavenia → Všeobecné → „Ukázať vo Finderi“ otvárať v Rsync Commanderi**: keď v inej aplikácii zvolíte
 *Ukázať vo Finderi* (napríklad pri stiahnutom súbore v prehliadači), otvorí sa jeho priečinok
 v paneli Rsync Commandera a súbor v ňom bude označený. Priečinok pustený na ikonu appky
 v Docku sa otvorí rovno v paneli. Vo Finderi samotnom sa priečinky otvárajú ďalej vo Finderi
@@ -885,7 +914,7 @@ nedovolí; v Termináli použite `open -a "Rsync Commander" priečinok`. Vypnut�
 
 ## Témy: Norton / Volkov Commander a vlastné farby
 
-**Nastavenia → Téma okna** prefarbí okno s panelmi:
+**Nastavenia → Vzhľad → Téma okna** prefarbí okno s panelmi:
 
 - **Bežný vzhľad macOS** – predvolený.
 - **Norton / Volkov Commander** – vzhľad správcov súborov z čias DOS-u: modré panely
@@ -913,7 +942,7 @@ Pod voľbami je náhľad príkazu, ktorý sa spustí pri kopírovaní.
 
 ## Ikona v menu lište alebo v Docku
 
-Menu appky → **Nastavenia…** (`⌘,`) → **Zobrazovať ikonu v menu lište**.
+Menu appky → **Nastavenia…** (`⌘,`) → Všeobecné → **Zobrazovať ikonu v menu lište**.
 
 - **Zapnuté** (predvolené): kým je okno otvorené, appka je v Docku. Po zatvorení okna sa
   stiahne do menu lišty, kde vidno aj priebeh prenosov.
@@ -922,6 +951,12 @@ Menu appky → **Nastavenia…** (`⌘,`) → **Zobrazovať ikonu v menu lište*
   ktoré sa pri spustení prenosu otvorí samo.
 
 V oboch prípadoch prenosy po zatvorení okna bežia ďalej.
+
+Pri prvom spustení sa appka raz opýta, či má po zatvorení okna bežať ďalej na pozadí. Ikona
+v menu lište býva na Macoch s výrezom v displeji schovaná za ním, takže okno by sa nedalo znova
+otvoriť (v Docku to ide vždy). Na Windowse býva ikona v oznamovacej oblasti pod šípkou ^ a na GNOME
+chýba. Odpoveď zmeníte v Nastaveniach. Na Macu je tam aj voľba **Zatvorením okna appku ukončiť
+(nebeží na pozadí)** (Všeobecné): po zatvorení okna sa appka ukončí a prenosy sa zastavia.
 
 ## Zmeniť jazyk
 
@@ -938,7 +973,7 @@ Raz denne pri štarte sa appka spýta GitHubu, či nevyšlo novšie vydanie. Ak 
 ponúkne **Otvoriť stránku vydania**, **Neskôr** alebo **Preskočiť túto verziu**; appka sama
 nikdy nič nesťahuje ani neinštaluje. Hneď to skontrolujete cez **Skontrolovať
 aktualizácie…** v menu appky alebo v menu ikony v lište. Dennú kontrolu vypnete v
-**Nastavenia → Raz denne skontrolovať, či vyšla nová verzia**.
+**Nastavenia → Všeobecné → Raz denne skontrolovať, či vyšla nová verzia**.
 
 Na Windowse a na Linuxe nainštalovanom z apt repozitára je v okne aj **Aktualizovať teraz**.
 Windows stiahne podpísaný inštalátor a overí ho; Linux nainštaluje novú verziu cez apt (systém
@@ -960,7 +995,7 @@ Funguje aj dlhší názov `rsync-commander-cli`.
   ho nevidia); funguje v PowerShelli aj vo Windows Terminal.
 
 **Dva panely ako v mc:** `rscc ui` (alebo `rscc ui ~/Dokumenty +zaloha`). Tab prepne panel, Insert alebo Shift+↑/↓ označuje, F5 kopíruje a F6
-presúva do druhého panela (s overením kontrolnými súčtami), F7 nový priečinok, F8 zmazať, F9 ponuka (zrkadlenie,
+presúva do druhého panela (s overením kontrolnými súčtami), F7 nový priečinok, F8 zmazať (ponúkne aj Prepísať a zmazať…), F9 ponuka (zrkadlenie,
 overenie, porovnanie, téma), F10 koniec, F1 všetky klávesy. Písaním skočíte na meno, Ctrl+F3–F6 triedi, Ctrl+F filtruje,
 Ctrl+Medzera ukáže veľkosť priečinkov; F5/F6 ponúkne nanečisto, limit rýchlosti a vynechanie súborov
 a keď už prenos beží, opýta sa, či nový zaradiť do fronty, alebo spustiť hneď (Ctrl+T zoznam prenosov: N spustiť hneď,
@@ -983,8 +1018,14 @@ rscc verify ~/Foto +zaloha                   # len porovnať kontrolné súčty
 rscc compare ~/Dokumenty /Volumes/Zaloha/Dokumenty
 rscc ls -a me@nas:/srv
 rscc sum správa.pdf                          # SHA-256; --check SHA256SUMS overí
+rscc rm ~/Stiahnuté/faktúra.pdf              # do Koša; --permanent natrvalo, --overwrite prepísať a zmazať
 ```
 
+- `rscc rm CESTA… [--permanent | --overwrite] [-y]` maže miestne položky. Predvolene ich presunie do Koša
+  (macOS cez jadro appky, Linux cez `gio trash`, Windows do Koša); `--permanent` zmaže natrvalo;
+  `--overwrite` prepíše a zmaže (ukáže radu k danému disku a opýta sa na súčet, pri `-y` sa nepýta).
+  Bez terminálu odmietne bežať, kým nepridáte `--yes` (kód 3). Odmietne cesty na serveri aj koreň disku.
+  Ctrl+C prepisovanie zruší (kód 130). Pozri [Prepísať a zmazať](#prepísať-a-zmazať).
 - Cesty: miestna, `server:/cesta` alebo `user@server:/cesta` a **`+meno`** pre obľúbenú položku z appky
   (`rscc fav` ich vypíše; funguje aj `+meno/podpriečinok`). Pridať a odobrať:
   `rscc fav add server:/srv/zalohy --name zalohy`, `rscc fav remove zalohy`, v paneloch F9 → Pridať do obľúbených
@@ -1000,7 +1041,7 @@ rscc sum správa.pdf                          # SHA-256; --check SHA256SUMS over
   cez ssh a na serveri bez plochy sa heslo nečíta ani neukladá – opýta sa zakaždým a hneď sa zabudne.
   Správca môže uložené heslá zakázať pre celý počítač riadkom `saved-passwords = off` v
   `/etc/rsync-commander/policy.conf` (Windows: `C:\ProgramData\Rsync Commander\policy.conf`), jeden
-  používateľ premennou `RSCC_SAVED_PASSWORDS=off` alebo vypnutím v Nastaveniach okna. Na serveri bez okna:
+  používateľ premennou `RSCC_SAVED_PASSWORDS=off` alebo vypnutím v Nastaveniach okna (Bezpečnosť). Na serveri bez okna:
   `sudo rscc policy saved-passwords off` (zistiť stav: `rscc policy`). Platí to pre rscc aj pre okno appky. Na servery a do cronu
   patrí súbor s kľúčom (ssh kľúč), nie heslo.
 

@@ -47,6 +47,11 @@ rscc, rsync-commander-cli \- Rsync Commander in the terminal
 .B rscc sum \-\-check
 .I SHA256SUMS
 .br
+.B rscc rm
+.RB [ \-\-permanent " | " \-\-overwrite ]
+.RB [ \-y ]
+.IR PATH ...
+.br
 .B rscc fav
 .RB [ \-\-json ]
 .br
@@ -63,7 +68,7 @@ is the command line version of Rsync Commander, a two-pane rsync file manager.
 is the same program under a longer name; on Linux it is also the name of the package that contains
 only the terminal version (no Qt, meant for servers).
 .PP
-The commands that need no interface (copy, move, mirror, verify, compare, ls, sum, fav) require only
+The commands that need no interface (copy, move, mirror, verify, compare, ls, sum, rm, fav) require only
 Python 3.9 or newer and the engine of the Rsync Commander application. The two-pane interface
 (\fBrscc ui\fR) also uses the Textual library, which comes with the packages.
 Transfers are done by the same engine as in the application window, so
@@ -113,6 +118,25 @@ verify files against a file of checksums (sha256sum and BSD formats). Exit statu
 A name with invisible or control characters is written escaped (\e\e, \exNN, \euXXXX) on a line that
 starts with a backslash, as sha256sum does, and \fB\-\-check\fR reads it back exactly.
 .TP
+.BI "rm " "PATH..."
+Delete local files and folders. By default they are moved to the Trash (macOS through the engine of the
+application, Linux through \fBgio trash\fR, Windows to the Recycle Bin). With
+.B \-\-permanent
+they are deleted for good. With
+.B \-\-overwrite
+they are overwritten with random data and then deleted (one pass, a flush, truncate, rename to a random name,
+delete; folders recursively). Before overwriting, rscc shows what kind of disk it is (USB stick, memory card
+and HDD: it works; SSD, copy-on-write file systems such as APFS, btrfs and ZFS, network disks and cloud-synced
+folders: it guarantees nothing; encrypted disk: a permanent delete is enough) and asks for the result of a
+small sum, unless
+.B \-y
+is given. Symbolic links are never followed (only the link is deleted), a file with another hard link is not
+overwritten (only this name is removed), and other mounted disks inside a folder are skipped.
+Without a terminal rscc refuses unless
+.B \-\-yes
+is given (exit status 3). It refuses paths on a server and the root of a disk. Ctrl+C cancels overwriting
+(exit status 130); the file being overwritten is then already damaged but keeps its name.
+.TP
 .B fav \fR[\fBadd\fR \fIPATH\fR [\fB\-\-name\fR \fINAME\fR] | \fBremove\fR \fINAME\fR|\fIPATH\fR]
 List, add or remove favorite folders and servers \(em the same list as in the application window. They can be
 used in paths as
@@ -130,7 +154,7 @@ Passwords already saved stay in the users' wallets and are not used; each user d
 Open the two-pane interface (like Midnight Commander). Without paths the folders from the last
 session open. Keys: Tab switches the pane, Enter opens a folder, Backspace goes up, Insert or Space
 selects, Shift+Up/Down keeps selecting, Shift+click selects a range, F2 favorites, F3 view, F4 edit (\fB$EDITOR\fR), F5 copy and F6 move to the other pane (with
-checksum verification), Shift+F6 rename, F7 new folder, F8 delete, F9 menu (mirror, verify, compare,
+checksum verification), Shift+F6 rename, F7 new folder, F8 delete (also offers Overwrite and Delete), F9 menu (mirror, verify, compare,
 theme: modern dark, classic blue, green or amber terminal, hidden files), F10 quit, F1 all keys. Terminals that do not send function keys: Esc followed by a
 digit (Esc 5 = F5). Typing letters jumps to a matching name (quick search); Ctrl+F3/F4/F5/F6 sort by
 name, extension, date or size (again = reversed); Ctrl+F filters by mask; Ctrl+Space shows folder sizes;
@@ -240,6 +264,16 @@ Choose the algorithm (default SHA-256).
 .TP
 .BI \-\-check " FILE"
 Verify files against the checksums listed in FILE.
+.SS rm
+.TP
+.B \-\-permanent
+Delete for good instead of moving to the Trash.
+.TP
+.B \-\-overwrite
+Overwrite with random data and delete. Excludes \fB\-\-permanent\fR.
+.TP
+.BR \-y ", " \-\-yes
+Do not ask (also the sum). Required when there is no terminal.
 .SS fav
 .TP
 .B \-\-json
@@ -409,6 +443,15 @@ Checksums:
 .nf
 rscc sum report.pdf > SHA256SUMS
 rscc sum \-\-check SHA256SUMS
+.fi
+.RE
+.PP
+Delete to the Trash, and overwrite a file on a memory card so that it cannot be recovered:
+.PP
+.RS
+.nf
+rscc rm ~/Downloads/invoice.pdf
+rscc rm \-\-overwrite /media/karta/DCIM/zmluva.pdf
 .fi
 .RE
 .SH SECURITY

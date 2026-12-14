@@ -1630,14 +1630,31 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             + L("\n\nZ Koša sa dajú položky obnoviť, zmazanie natrvalo sa vrátiť nedá.")
         alert.addButton(withTitle: L("Presunúť do Koša"))
         alert.addButton(withTitle: L("Zmazať natrvalo"))
-        alert.addButton(withTitle: L("Zrušiť"))
         alert.buttons[1].hasDestructiveAction = true
+        // „Prepísať a zmazať“ ako posledná voľba (USB kľúče, karty); v Nastaveniach sa dá vypnúť.
+        let offerShred = Preferences.offerOverwriteDelete
+        if offerShred {
+            alert.addButton(withTitle: L("Prepísať a zmazať…")).hasDestructiveAction = true
+            alert.informativeText += "\n\n" + L("Ponuku „Prepísať a zmazať“ vypnete v Nastaveniach → Súbory a prenosy → Súbory.")
+        }
+        alert.addButton(withTitle: L("Zrušiť")).keyEquivalent = "\u{1b}"
         alert.beginKeyedSheet(for: window) { [weak self] response in
             guard let self else { return }
             let permanent: Bool
             switch response {
             case .alertFirstButtonReturn: permanent = false
             case .alertSecondButtonReturn: permanent = true
+            case .alertThirdButtonReturn where offerShred:
+                // Druhý dialóg (sheet) až po zatvorení tohto.
+                DispatchQueue.main.async {
+                    ShredFlow.start(paths: paths, window: self.window) { status in
+                        self.left.reload()
+                        self.right.reload()
+                        if !status.isEmpty { self.statusLabel.stringValue = status }
+                        pane.focus()
+                    }
+                }
+                return
             default: return
             }
             self.statusLabel.stringValue = L("Mažem \(paths.count == 1 ? names[0] : L("položky (\(paths.count))"))…")

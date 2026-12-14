@@ -47,7 +47,7 @@ four more languages. [Release notes](https://github.com/Lacike007/rsync-commande
   failed today and why?")
 - **In the terminal:** `rscc` (package `rsync-commander-cli` on Linux servers) – copy, move, mirror and verify from
   a script or cron, with the same engine, favorites and passwords as the window, e.g. `rscc copy ~/Photos +backup`;
-  `rscc ui` opens two panes like mc (queue, archives as folders, compare, batch rename, duplicates).
+  `rscc rm` deletes to the Trash, permanently or with overwriting; `rscc ui` opens two panes like mc (queue, archives as folders, compare, batch rename, duplicates).
   See [Terminal and scripts](docs/HOWTO.md#terminal-and-scripts-rscc) and `man rscc`
 
 | | |
@@ -245,9 +245,9 @@ or cancel each job, change its speed limit, or open a Terminal window with the p
 - **Find Files** (`⇧⌘F`) searches by name and, optionally, for text inside files.
 - **Languages**: Slovak, English, French, Spanish, Czech and Polish (the last four translated by AI).
 - **AI** (`⌥⌘J`): selected files to Claude, ChatGPT or Gemini with a ready-made or your own question (no key,
-  the app sends nothing by itself) and an AI agent (Claude Code, Gemini CLI, Codex) in Terminal in the folder; Settings → AI.
+  the app sends nothing by itself) and an AI agent (Claude Code, Gemini CLI, Codex) in Terminal in the folder; Settings → AI → Basics.
   With your own API key (Claude, OpenAI, Gemini) or your own server (Ollama, LM Studio) the AI answers right in the
-  app and suggests file names by content in Batch Rename; off by default, Settings → AI with Key.
+  app and suggests file names by content in Batch Rename; off by default, Settings → AI → AI with Key.
 - **TFTP** (Tools): send firmware or a configuration to a switch, router etc., or get a file from it.
 - **Serial console** (Tools): finds the USB console cable and the line speed by itself and opens the console of a switch or router in your terminal (PuTTY on Windows).
 - **Date and Attributes** (`⌥⌘A`): date modified (also from a photo's EXIF), read-only, hidden, executable – in bulk.
@@ -270,6 +270,12 @@ or cancel each job, change its speed limit, or open a Terminal window with the p
   and never interpreted as Rich/Textual markup. In the panes the ssh password is asked in a dialog: `rscc --askpass`
   connects to the panes over 127.0.0.1 with a random one-time token that only the processes started by the panes
   know; nothing goes to disk or to the terminal. Run as root, `rscc` does not read or write compiled Python files.
+- **Overwrite and Delete:** the delete dialog can overwrite a file with random data before deleting it, so
+  ordinary recovery tools cannot restore it. It works on USB sticks, memory cards and HDDs (reading the chips
+  in a lab cannot be fully excluded on flash). It guarantees nothing on SSDs, copy-on-write file systems
+  (APFS, btrfs, ZFS), snapshots, network disks and cloud-synced folders, and the app says so before it
+  starts. For such disks use disk encryption (FileVault, LUKS, BitLocker) from the start instead. Symlinks are
+  never followed and files on servers are never touched. It can be turned off in Settings; `rscc rm --overwrite` does the same in the terminal.
 - **Saved passwords on servers:** `rscc` uses the system wallet only at a computer with a desktop. Over ssh and on a
   server without a desktop a password is never read from or saved to a wallet – it is asked each time and forgotten.
   In **Settings** each user can turn saved passwords off for themselves; **for the whole computer** they can be
@@ -306,7 +312,7 @@ or cancel each job, change its speed limit, or open a Terminal window with the p
   In Settings you can also require **Touch ID or your Mac password** before every use of a
   saved password. The safest way to log in is still an SSH key instead of a password.
 - **The server's host key** is verified as with plain ssh; for an unknown server the app asks.
-- **AI API keys** (Settings → AI with Key) are stored in the Keychain (Linux: system keyring via
+- **AI API keys** (Settings → AI → AI with Key) are stored in the Keychain (Linux: system keyring via
   `secret-tool`, Windows: Credential Manager), never in the settings file. Files go to an AI service
   only after you click Send, and the window shows which files go where first. A custom AI server must
   be `https://`; plain `http://` is accepted only for this computer and private network addresses, so
@@ -493,7 +499,7 @@ The window is laid out like the macOS one:
 - favorites with colors and icons, export and import of `.rscfav` (the same file as on macOS)
 - server passwords in the system wallet (KWallet, GNOME Keyring through `secret-tool`)
 - settings: language, light and dark appearance, pane themes, editor, update check
-- a tray icon with transfer progress; the app keeps running after the window is closed
+- a tray icon with transfer progress; on first launch the app asks whether it keeps running after the window is closed (the tray icon is often hidden or missing)
 
 Compared with macOS, only confirming a stored password with a fingerprint is missing. The update
 check works as on macOS: at most once a day, one anonymous request to GitHub; it can be turned off
@@ -569,7 +575,7 @@ pdfunite, tesseract, diff tools such as VS Code, Meld, KDiff3 or WinMerge, the A
 Codex) are not part of the app and keep their own licenses; **Help → Helper Tools** lists each with its
 purpose. The AI features without a key only open the web pages of Claude, ChatGPT and Gemini, and the checksum
 window only the VirusTotal page – the app sends nothing to them by itself. The Anthropic, OpenAI and Google
-APIs are called only after you enter your own key in Settings → AI with Key, and only when you click Send;
+APIs are called only after you enter your own key in Settings → AI → AI with Key, and only when you click Send;
 the service's terms apply.
 Claude, Anthropic, ChatGPT, OpenAI, Gemini, Google, Ollama, LM Studio, VirusTotal, Total Commander, Norton Commander, FileZilla, PuTTY, macOS, Finder, Windows and other names are trademarks of their owners and are mentioned only to describe what the app works with or resembles; Rsync Commander is
 not affiliated with them.

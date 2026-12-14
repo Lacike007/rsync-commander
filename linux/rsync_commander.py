@@ -49,6 +49,7 @@ from pathlib import Path
 from xml.etree import ElementTree
 
 import rsc_devices  # TFTP a sériová konzola, spoločné s rscc_tui (vedľa tohto súboru)
+import rsc_shred  # „Prepísať a zmazať“, spoločné s rscc a rscc_tui
 
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
                             QModelIndex, QObject, QProcess, QProcessEnvironment, QSettings, QSize, QSocketNotifier, QStandardPaths, QStorageInfo,
@@ -119,17 +120,33 @@ def rscc_panes_by_default() -> bool:
         return False
 
 
-def set_rscc_panes_by_default(enabled: bool) -> None:
+def shred_offered() -> bool:
+    """Pri mazaní ponúkať „Prepísať a zmazať“ (rscc-tui.json, kľúč offerOverwriteDelete; spoločné s rscc)."""
+    try:
+        value = json.loads((data_dir() / "rscc-tui.json").read_text(encoding="utf-8")).get("offerOverwriteDelete")
+    except (OSError, ValueError, AttributeError):
+        return True
+    return value if isinstance(value, bool) else True
+
+
+def set_shred_offered(enabled: bool) -> None:
+    set_rscc_panes_by_default(enabled, key="offerOverwriteDelete")
+
+
+def set_rscc_panes_by_default(enabled: bool, key: str = "default") -> None:
     path = data_dir() / "rscc-tui.json"
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
         data = data if isinstance(data, dict) else {}
     except (OSError, ValueError):
         data = {}
-    data["default"] = enabled
+    data[key] = enabled
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        # Atomicky, aby rscc nikdy neprečítalo napoly zapísaný súbor.
+        temporary = path.with_name(path.name + f".{os.getpid()}.tmp")
+        temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary, path)
     except OSError:
         pass
 
@@ -1336,6 +1353,39 @@ EN = {
     "Základ": "Basics",
     "Pri mazaní ponúkať aj „Prepísať a zmazať“": "When deleting, also offer “Overwrite and Delete”",
     "Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.": "The file is overwritten with random data before it is deleted, so ordinary recovery programs cannot restore it. Meant for USB sticks and memory cards; on an SSD it is not reliable.",
+    "%s: iný disk vnútri priečinka – vynechaný": "%s: another disk inside the folder – skipped",
+    "nenašlo sa voľné náhodné meno": "no free random name found",
+    "súbor sa medzitým zmenil – neprepísaný": "the file changed in the meantime – not overwritten",
+    "súbor má medzitým ďalšie meno (pevný odkaz) – neprepísaný": "the file has gained another name (hard link) in the meantime – not overwritten",
+    "Disk: sieťový disk%s. Server si môže držať staršie verzie alebo snapshoty a prepisuje sa cez sieť – nedá sa zaručiť, že sa súbor nedá obnoviť.": "Disk: network disk%s. The server may keep older versions or snapshots, and overwriting goes over the network – there is no guarantee the file cannot be recovered.",
+    "Disk: SSD%s. Tu prepísanie nezaručí, že sa súbor nedá obnoviť – SSD zapisuje nové dáta inam a pôvodné môžu ostať aj v snapshotoch a zálohách.": "Disk: SSD%s. Overwriting here does not guarantee the file cannot be recovered – an SSD writes new data elsewhere, and the original may remain in snapshots and backups.",
+    "Disk: súborový systém%s zapisuje nové dáta inam (copy-on-write) a môže mať snapshoty – prepísanie nezaručí, že sa súbor nedá obnoviť.": "Disk: the file system%s writes new data elsewhere (copy-on-write) and may have snapshots – overwriting does not guarantee the file cannot be recovered.",
+    "Disk: USB kľúč alebo pamäťová karta%s. Súbor sa prepíše náhodnými dátami a zmaže. Bežné záchranné programy ho už neobnovia; laboratórne čítanie čipov to úplne nevylúči.": "Disk: USB stick or memory card%s. The file is overwritten with random data and deleted. Ordinary recovery tools can no longer restore it; reading the chips in a lab cannot rule it out completely.",
+    "Disk: pevný disk (HDD)%s. Súbor sa prepíše náhodnými dátami a zmaže – bežné ani odborné záchranné programy ho už neobnovia.": "Disk: hard disk (HDD)%s. The file is overwritten with random data and deleted – neither ordinary nor professional recovery tools can restore it.",
+    "Druh disku sa nepodarilo zistiť%s. Na USB kľúči, karte a pevnom disku prepísanie funguje; na SSD a sieťovom disku nie je spoľahlivé.": "The disk type could not be determined%s. Overwriting works on USB sticks, cards and hard disks; on SSDs and network disks it is not reliable.",
+    "Priečinok sa synchronizuje do cloudu – služba si môže držať staršie verzie súboru.": "The folder is synced to the cloud – the service may keep older versions of the file.",
+    "Disk je šifrovaný – bežné „Zmazať natrvalo“ tu stačí.": "The disk is encrypted – the ordinary “Delete Permanently” is enough here.",
+    "Prepísať a zmazať „%s“?": "Overwrite and Delete “%s”?",
+    "Prepísať a zmazať položky (%d)?": "Overwrite and Delete items (%d)?",
+    "Prepíše sa súborov: %d (%s).": "Files to be overwritten: %d (%s).",
+    "Aj skryté súbory so značkami macOS (._meno): %d.": "Also hidden files with macOS tags (._name): %d.",
+    "Priebeh uvidíte v okne, prepisovanie sa dá zrušiť.": "You will see the progress in a window; overwriting can be cancelled.",
+    "Súbory s ďalším menom (pevný odkaz): %d – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.": "Files with another name (hard link): %d – they will not be overwritten, as they would be destroyed under the other name too; only this name is deleted.",
+    "Vynechá sa:": "Skipped:",
+    "V Koši na tomto disku je %d položiek (%s). Prepísať aj tie.": "The Trash on this disk holds %d items (%s). Overwrite those too.",
+    "Na potvrdenie napíšte výsledok:": "To confirm, type the result:",
+    "Prepísať a zmazať aj tak": "Overwrite and Delete Anyway",
+    "Prepísať a zmazať": "Overwrite and Delete",
+    "Len zmazať natrvalo": "Delete Permanently Only",
+    "Prepisujem a mažem…": "Overwriting and deleting…",
+    "Prepisovanie zrušené": "Overwriting cancelled",
+    "Prepísané a zmazané: %d": "Overwritten and deleted: %d",
+    "Niektoré položky sa nepodarilo prepísať a zmazať": "Some items could not be overwritten and deleted",
+    "Súbor „%s“ sa stihol prepísať len čiastočne – jeho obsah je už poškodený, meno ostalo. Ostatné nezmazané položky sú nedotknuté.": "The file “%s” was only partly overwritten – its content is already damaged, the name remains. The other items not yet deleted are untouched.",
+    "Prepísať a zmazať…": "Overwrite and Delete…",
+    "Ponuku „Prepísať a zmazať“ vypnete v Nastaveniach → Súbory a prenosy → Súbory.": "You can turn off the “Overwrite and Delete” option in Settings → Files & Transfers → Files.",
+    "do Koša sa nedá presunúť": "cannot be moved to the Trash",
+    "priečinok sa medzitým zmenil – vynechané": "the folder changed in the meantime – skipped",
 }
 
 
@@ -1369,6 +1419,7 @@ def T(text: str) -> str:
 
 
 rsc_devices.T = T
+rsc_shred.T = T
 
 
 # MARK: - Cesty ------------------------------------------------------------------------------------
@@ -2811,7 +2862,7 @@ class ConvertDialog(QDialog):
 class Prefs:
     """Voľby z okna Nastavenia (tie isté kľúče ako na macOS)."""
     DEFAULTS = {"askBeforeOverwrite": True, "queueTransfers": False, "checkForUpdates": True, "showMenuBarIcon": True,
-                "saveServerPasswords": True, "offerOverwriteDelete": True}
+                "saveServerPasswords": True}
 
     @staticmethod
     def flag(key: str) -> bool:
@@ -6329,8 +6380,6 @@ GVFS_NETWORK_PREFIXES = ("smb-share:", "smb-server:", "afp-volume:", "afp-server
                          "dav:", "davs:", "dav+sd:", "davs+sd:", "google-drive:", "onedrive:")
 # Voľba v Nastaveniach: pri odchode panela zo sieťového disku ponúknuť jeho vysunutie (predvolene vypnutá).
 OFFER_EJECT_KEY = "offerEjectNetworkDisk"
-# Voľba v Nastaveniach: pri mazaní ponúkať aj „Prepísať a zmazať“ (predvolene zapnutá; rscc ju číta tiež).
-OFFER_SHRED_KEY = "offerOverwriteDelete"
 
 
 def unescape_mount(text: str) -> str:
@@ -14665,6 +14714,162 @@ class PreviewWindow(QDialog):
             super().keyPressEvent(event)
 
 
+class ShredDialog(QDialog):
+    """„Prepísať a zmazať“: druh disku úprimne, súhrn, Kôš na kľúči, súčet na potvrdenie (ako na macOS)."""
+
+    def __init__(self, parent: QWidget, paths: list[str], plan: "rsc_shred.Plan", info: "rsc_shred.DiskInfo",
+                 trash: tuple[list[str], int, int]) -> None:
+        super().__init__(parent)
+        self.paths = paths
+        self.plan = plan
+        self.trash = trash
+        self.choice = ""
+        self.setWindowTitle("Rsync Commander")
+        names = [os.path.basename(p.rstrip("/\\")) for p in paths]
+        title = QLabel(T("Prepísať a zmazať „%s“?") % names[0] if len(paths) == 1 else T("Prepísať a zmazať položky (%d)?") % len(paths))
+        title.setTextFormat(Qt.TextFormat.PlainText)
+        bold = title.font()
+        bold.setBold(True)
+        title.setFont(bold)
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+        layout.addWidget(title)
+        warnings, good = rsc_shred.advice(info)
+
+        def note(text: str, ok: bool) -> None:
+            label = QLabel(text)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setWordWrap(True)
+            label.setStyleSheet("padding: 6px 8px; border-radius: 6px; color: #1f2d1b; "
+                                + ("background: #e2efe0; border: 1px solid #a9c9a3;" if ok else "background: #fbe6c6; border: 1px solid #d9ad6a;"))
+            layout.addWidget(label)
+        for text in warnings:
+            note(text, False)
+        for text in good:
+            note(text, True)
+        summary = T("Prepíše sa súborov: %d (%s).") % (len(plan.files), human_size(plan.total))
+        if plan.companions:
+            summary += " " + T("Aj skryté súbory so značkami macOS (._meno): %d.") % len(plan.companions)
+        summary += " " + T("Priebeh uvidíte v okne, prepisovanie sa dá zrušiť.")
+        for text in [summary] + ([T("Súbory s ďalším menom (pevný odkaz): %d – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.") % len(plan.hardlinks)] if plan.hardlinks else []) \
+                + ([T("Vynechá sa:") + "\n" + "\n".join(plan.problems[:4])] if plan.problems else []):
+            label = QLabel(text)
+            label.setTextFormat(Qt.TextFormat.PlainText)   # mená súborov nie ako HTML
+            label.setWordWrap(True)
+            layout.addWidget(label)
+        self.trash_box = QCheckBox(T("V Koši na tomto disku je %d položiek (%s). Prepísať aj tie.") % (trash[1], human_size(trash[2])))
+        if trash[1]:
+            layout.addWidget(self.trash_box)
+        question, self.answer = rsc_shred.captcha()
+        row = QHBoxLayout()
+        prompt = QLabel(T("Na potvrdenie napíšte výsledok:") + " " + question)
+        prompt.setFont(bold)
+        self.field = QLineEdit()
+        self.field.setPlaceholderText("?")
+        self.field.setFixedWidth(60)
+        row.addWidget(prompt)
+        row.addWidget(self.field)
+        row.addStretch(1)
+        layout.addLayout(row)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        unreliable = rsc_shred.unreliable(info)
+        self.go = QPushButton(T("Prepísať a zmazať aj tak") if unreliable else T("Prepísať a zmazať"))
+        self.go.setEnabled(False)
+        self.go.setAutoDefault(False)
+        self.go.clicked.connect(lambda: self._finish("shred"))
+        if unreliable:
+            plain = QPushButton(T("Len zmazať natrvalo"))
+            plain.setAutoDefault(False)
+            plain.clicked.connect(lambda: self._finish("plain"))
+            buttons.addWidget(plain)
+        buttons.addWidget(self.go)
+        cancel = QPushButton(T("Zrušiť"))
+        cancel.setDefault(True)
+        cancel.clicked.connect(self.reject)
+        buttons.addWidget(cancel)
+        layout.addLayout(buttons)
+        self.field.textChanged.connect(self._typed)
+        self.field.setFocus()
+        self.setMinimumWidth(460)
+
+    def _typed(self, text: str) -> None:
+        self.go.setEnabled(text.strip() == str(self.answer))
+
+    def _finish(self, choice: str) -> None:
+        if choice == "shred" and self.field.text().strip() != str(self.answer):
+            return
+        self.choice = choice
+        self.accept()
+
+    @staticmethod
+    def start(window: QWidget, paths: list[str], reload) -> None:
+        folder = os.path.dirname(os.path.abspath(paths[0]))
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            plan = rsc_shred.plan(paths)
+            info = rsc_shred.disk_info(folder)
+            trash = rsc_shred.trash_summary(folder)
+        finally:
+            QApplication.restoreOverrideCursor()
+        dialog = ShredDialog(window, paths, plan, info, trash)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        if dialog.choice == "plain":
+            errors = rsc_shred.remove_permanently(paths)
+            reload()
+            if errors:
+                QMessageBox.warning(window, "Rsync Commander", "\n".join(errors[:8]))
+            return
+        if dialog.trash_box.isChecked():
+            plan = rsc_shred.plan(paths, include=trash[0])
+        ShredDialog.run(window, plan, reload)
+
+    @staticmethod
+    def run(window: QWidget, plan: "rsc_shred.Plan", reload) -> None:
+        total = plan.total
+        progress = QProgressDialog(T("Prepisujem a mažem…"), T("Zrušiť"), 0, 1000, window)
+        progress.setWindowTitle("Rsync Commander")
+        progress.setWindowModality(Qt.WindowModality.WindowModal)
+        progress.setMinimumDuration(0)
+        progress.setAutoClose(False)
+        progress.setAutoReset(False)
+        state = {"done": 0, "path": "", "result": None, "cancel": False}
+
+        def work() -> None:
+            def step(done: int, path: str) -> None:
+                state["done"], state["path"] = done, path
+            try:
+                state["result"] = rsc_shred.run(plan, step, lambda: state["cancel"])
+            except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
+                state["result"] = ([f"{type(problem).__name__}: {problem}"], None)
+        thread = threading.Thread(target=work, daemon=True)
+        progress.canceled.connect(lambda: state.__setitem__("cancel", True))
+        thread.start()
+        timer = QTimer(progress)
+
+        def tick() -> None:
+            if total:
+                progress.setValue(int(state["done"] * 1000 / total))
+            if state["path"]:
+                progress.setLabelText(T("Prepisujem a mažem…") + "\n" + os.path.basename(state["path"])
+                                      + f" – {human_size(state['done'])} / {human_size(total)}")
+            if thread.is_alive():
+                return
+            timer.stop()
+            progress.close()
+            errors, damaged = state["result"] or ([], None)
+            reload()
+            if damaged:
+                QMessageBox.warning(window, T("Prepisovanie zrušené"),
+                                    T("Súbor „%s“ sa stihol prepísať len čiastočne – jeho obsah je už poškodený, meno ostalo. Ostatné nezmazané položky sú nedotknuté.") % os.path.basename(damaged)
+                                    + ("\n\n" + "\n".join(errors[:8]) if errors else ""))
+            elif errors:
+                QMessageBox.warning(window, T("Niektoré položky sa nepodarilo prepísať a zmazať"), "\n".join(errors[:8]))
+        timer.timeout.connect(tick)
+        timer.start(100)
+
+
 class SettingsDialog(QDialog):
     """Okno Nastavenia: jazyk, vzhľad, téma panelov, editor a správanie prenosov (ako na macOS)."""
 
@@ -14822,8 +15027,9 @@ class SettingsDialog(QDialog):
         editor_form.addRow("Editor (F4):", self.editor)
         layout.addLayout(editor_form)
         layout.addWidget(self.overwrite)
-        self.offer_shred = toggle("Pri mazaní ponúkať aj „Prepísať a zmazať“", OFFER_SHRED_KEY,
-                                  "Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.")
+        self.offer_shred = QCheckBox(T("Pri mazaní ponúkať aj „Prepísať a zmazať“"))
+        self.offer_shred.setChecked(shred_offered())
+        self.offer_shred.clicked.connect(lambda on: set_shred_offered(bool(on)))
         layout.addWidget(self.offer_shred)
         shred_note = hint("Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.")
         shred_note.setContentsMargins(22, 0, 0, 0)
@@ -17137,8 +17343,18 @@ class MainWindow(QMainWindow):
                           (T("Na serveri sa zmažú natrvalo:") if pane.remote else T("Položky pôjdu do koša.")) + "\n\n" + names,
                           parent=self)
         go = box.addButton(T("Zmazať"), QMessageBox.ButtonRole.DestructiveRole)
-        box.addButton(QMessageBox.StandardButton.Cancel)
+        # „Prepísať a zmazať“ ako posledná voľba (USB kľúče, karty); v Nastaveniach sa dá vypnúť.
+        shred = None
+        if not pane.remote and shred_offered():
+            shred = box.addButton(T("Prepísať a zmazať…"), QMessageBox.ButtonRole.DestructiveRole)
+            box.setInformativeText(T("Ponuku „Prepísať a zmazať“ vypnete v Nastaveniach → Súbory a prenosy → Súbory."))
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
         box.exec()
+        if shred is not None and box.clickedButton() is shred:
+            ShredDialog.start(self, [e.path for e in entries], lambda: (self.left.reload(), self.right.reload(), self.update_trash_button()))
+            return
         if box.clickedButton() is not go:
             return
         errors = []

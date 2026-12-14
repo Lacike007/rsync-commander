@@ -150,6 +150,14 @@ if let flag = modeFlag("--dialog-snapshots"), flag + 1 < CommandLine.arguments.c
     window(SavedJobsEditor().panel, "saved-jobs")
     window(AIAnswerController(question: "Zhrnutie porovnania", attachments: [], folder: folder, sent: "only left: a.txt",
                               note: "Odošlú sa len cesty rozdielov (1).", heading: L("Odošle sa:")).window, "ai-review")
+    // „Prepísať a zmazať“: karta (dobrý prípad s Košom) a SSD (varovanie + šifrovanie).
+    let cardPath = work.appendingPathComponent(names[1]).path
+    let card = ShredFlow.previewAlert(paths: [cardPath], info: Shred.DiskInfo(kind: .flash, fs: "exfat"), trashCount: 12)
+    card.layout()
+    window(card.window, "shred-card")
+    let ssd = ShredFlow.previewAlert(paths: [cardPath], info: Shred.DiskInfo(kind: .ssd, fs: "apfs", encrypted: true, cow: true), trashCount: 0)
+    ssd.layout()
+    window(ssd.window, "shred-ssd")
     let schedule = ScheduleEditor()
     var options = JobOptions()
     options.sources = [work.appendingPathComponent(names[0]).path]
@@ -1527,6 +1535,156 @@ func imageSelfTest() -> Bool {
 }
 
 // Rýchle akcie nad obrázkami (sips, PDFKit): --image-selftest
+// Do Koša (pre rscc rm na macOS): --trash <cesta>… ; chyby po riadkoch, kód 1 pri chybe.
+#if os(macOS)
+if let flag = modeFlag("--trash"), flag + 1 < CommandLine.arguments.count {
+    var failedAny = false
+    for path in CommandLine.arguments[(flag + 1)...] {
+        do {
+            try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil)
+        } catch {
+            failedAny = true
+            print("\(path): \(error.localizedDescription)")
+        }
+    }
+    exit(failedAny ? 1 : 0)
+}
+#endif
+
+// „Prepísať a zmazať“ (Shred.swift) – to isté ako linux/shred_selftest.py.
+#if os(macOS)
+if (modeFlag("--shred-selftest") != nil) {
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent("rsc-shred-\(UUID().uuidString)").path
+    try? fm.createDirectory(atPath: base, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(atPath: base) }
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    let secret = Data(String(repeating: "TAJNE-HESLO-1234567890 ", count: 5000).utf8)
+    func path(_ name: String) -> String { (base as NSString).appendingPathComponent(name) }
+    func read(_ name: String) -> Data? { fm.contents(atPath: path(name)) }
+
+    // Prepísanie na mieste: cez otvorený popisovač je obsah preč (skrátenie na 0 až po prepísaní a F_FULLFSYNC).
+    fm.createFile(atPath: path("zmluva.pdf"), contents: secret)
+    let reader = open(path("zmluva.pdf"), O_RDONLY)
+    var plan = Shred.plan([path("zmluva.pdf")])
+    check(plan.files.count == 1 && plan.total == Int64(secret.count), "plán: jeden súbor, správna veľkosť")
+    var last: Int64 = 0
+    var result = Shred.run(plan, progress: { done, _ in last = done })
+    check(result.errors.isEmpty && result.damaged == nil && !fm.fileExists(atPath: path("zmluva.pdf")) && last == Int64(secret.count),
+          "súbor prepísaný a zmazaný, priebeh do konca")
+    check(!((try? fm.contentsOfDirectory(atPath: base)) ?? []).contains { $0.hasPrefix("zmluva") }, "meno sa nezachovalo")
+    close(reader)
+
+    // Zrušenie po prvom bloku: súbor ostane, začiatok je už prepísaný.
+    var big = Data()
+    for _ in 0..<30 { big.append(secret) }
+    fm.createFile(atPath: path("velky.bin"), contents: big)
+    plan = Shred.plan([path("velky.bin")])
+    var calls = 0
+    result = Shred.run(plan, cancelled: { calls += 1; return calls > 2 })
+    let head = read("velky.bin")?.prefix(secret.count) ?? Data()
+    check(result.damaged == path("velky.bin") && !head.isEmpty && head != secret.prefix(head.count), "zrušenie: súbor poškodený, hlásený")
+
+    // Odkaz: cieľ nedotknutý; odkaz na priečinok vnútri priečinka tiež.
+    fm.createFile(atPath: path("ciel.txt"), contents: secret)
+    try? fm.createSymbolicLink(atPath: path("odkaz.txt"), withDestinationPath: path("ciel.txt"))
+    plan = Shred.plan([path("odkaz.txt")])
+    result = Shred.run(plan)
+    check(plan.items.count == 1 && plan.items[0].kind == .link && read("ciel.txt") == secret
+          && (try? fm.destinationOfSymbolicLink(atPath: path("odkaz.txt"))) == nil, "odkaz: zmazaný len odkaz")
+    try? fm.createDirectory(atPath: path("mimo"), withIntermediateDirectories: true)
+    fm.createFile(atPath: path("mimo/dolezite.txt"), contents: secret)
+    try? fm.createDirectory(atPath: path("priecinok/pod"), withIntermediateDirectories: true)
+    fm.createFile(atPath: path("priecinok/pod/a.txt"), contents: secret)
+    try? fm.createSymbolicLink(atPath: path("priecinok/skratka"), withDestinationPath: path("mimo"))
+    plan = Shred.plan([path("priecinok")])
+    result = Shred.run(plan)
+    check(result.errors.isEmpty && !fm.fileExists(atPath: path("priecinok")) && read("mimo/dolezite.txt") == secret
+          && plan.items.last?.path == path("priecinok"), "priečinok zmazaný, cieľ odkazu nedotknutý")
+
+    // Pevný odkaz: druhé meno ostane.
+    fm.createFile(atPath: path("prve.txt"), contents: secret)
+    link(path("prve.txt"), path("druhe.txt"))
+    plan = Shred.plan([path("prve.txt")])
+    result = Shred.run(plan)
+    check(plan.hardlinks.count == 1 && !fm.fileExists(atPath: path("prve.txt")) && read("druhe.txt") == secret, "pevný odkaz: druhé meno nedotknuté")
+
+    // Podvrhnutie po pláne: odkaz na vzácny súbor sa neprepíše.
+    fm.createFile(atPath: path("planovany.txt"), contents: Data(repeating: 97, count: 100))
+    fm.createFile(atPath: path("vzacny.txt"), contents: secret)
+    plan = Shred.plan([path("planovany.txt")])
+    unlink(path("planovany.txt"))
+    try? fm.createSymbolicLink(atPath: path("planovany.txt"), withDestinationPath: path("vzacny.txt"))
+    result = Shred.run(plan)
+    check(!result.errors.isEmpty && read("vzacny.txt") == secret, "výmena za odkaz po pláne: neprepísaný")
+    unlink(path("planovany.txt"))
+
+    // Podvrhnutý nadradený priečinok po pláne: nič mimo výberu sa nedotkne.
+    try? fm.createDirectory(atPath: path("A/sub"), withIntermediateDirectories: true)
+    fm.createFile(atPath: path("A/sub/x.txt"), contents: secret)
+    try? fm.createDirectory(atPath: path("obet"), withIntermediateDirectories: true)
+    fm.createFile(atPath: path("obet/x.txt"), contents: secret)
+    plan = Shred.plan([path("A/sub/x.txt")])
+    try? fm.moveItem(atPath: path("A/sub"), toPath: path("A/sub-old"))
+    try? fm.createSymbolicLink(atPath: path("A/sub"), withDestinationPath: path("obet"))
+    result = Shred.run(plan)
+    check(!result.errors.isEmpty && read("obet/x.txt") == secret && read("A/sub-old/x.txt") == secret,
+          "podvrhnutý nadradený priečinok: nič mimo výberu")
+    try? fm.createDirectory(atPath: path("A2/sub"), withIntermediateDirectories: true)
+    try? fm.createSymbolicLink(atPath: path("A2/sub/odkaz"), withDestinationPath: path("nikde"))
+    try? fm.createDirectory(atPath: path("obet2"), withIntermediateDirectories: true)
+    fm.createFile(atPath: path("obet2/odkaz"), contents: secret)
+    plan = Shred.plan([path("A2/sub/odkaz")])
+    check(plan.items.count == 1 && plan.items[0].kind == .link, "odkaz v pláne ako odkaz")
+    try? fm.moveItem(atPath: path("A2/sub"), toPath: path("A2/sub-old"))
+    try? fm.createSymbolicLink(atPath: path("A2/sub"), withDestinationPath: path("obet2"))
+    result = Shred.run(plan)
+    check(!result.errors.isEmpty && read("obet2/odkaz") == secret, "podvrhnutý nadradený priečinok pri odkaze: nič mimo výberu")
+
+    // Priečinok s novým súborom po pláne ostane pod pôvodným menom.
+    try? fm.createDirectory(atPath: path("P"), withIntermediateDirectories: true)
+    fm.createFile(atPath: path("P/a.txt"), contents: secret)
+    plan = Shred.plan([path("P")])
+    fm.createFile(atPath: path("P/novy.txt"), contents: secret)
+    result = Shred.run(plan)
+    let hexNamed = ((try? fm.contentsOfDirectory(atPath: base)) ?? []).filter { $0.count >= 16 && $0.allSatisfy { $0.isHexDigit } }
+    check(!result.errors.isEmpty && fm.fileExists(atPath: path("P/novy.txt")) && hexNamed.isEmpty,
+          "priečinok s novým súborom ostane pod pôvodným menom")
+
+    // Zmazať natrvalo (bez prepisovania): odkaz na priečinok vnútri sa nesleduje.
+    try? fm.createDirectory(atPath: path("von"), withIntermediateDirectories: true)
+    fm.createFile(atPath: path("von/ostane.txt"), contents: secret)
+    try? fm.createDirectory(atPath: path("F"), withIntermediateDirectories: true)
+    fm.createFile(atPath: path("F/b.txt"), contents: Data([120]))
+    try? fm.createSymbolicLink(atPath: path("F/skratka"), withDestinationPath: path("von"))
+    result = Shred.run(Shred.plan([path("F")]), overwrite: false)
+    check(result.errors.isEmpty && !fm.fileExists(atPath: path("F")) && read("von/ostane.txt") == secret,
+          "zmazať natrvalo: odkaz sa nesleduje, cieľ ostane")
+
+    // ._meno sa prepíše spolu so súborom.
+    fm.createFile(atPath: path("foto.jpg"), contents: secret)
+    fm.createFile(atPath: path("._foto.jpg"), contents: Data(repeating: 1, count: 300))
+    plan = Shred.plan([path("foto.jpg")])
+    result = Shred.run(plan)
+    check(plan.companions == [path("._foto.jpg")] && !fm.fileExists(atPath: path("._foto.jpg")), "._meno zmazané spolu so súborom")
+
+    // Druh disku, rady, súčet.
+    let info = Shred.diskInfo(base)
+    let advice = Shred.advice(info)
+    check(!(advice.warnings + advice.good).isEmpty, "druh disku: \(info.kind) \(info.fs)")
+    let sum = Shred.captcha()
+    let parts = sum.question.dropLast(2).split(separator: "+").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+    check(parts.count == 2 && parts[0] + parts[1] == sum.answer, "súčet na potvrdenie")
+    check(Shred.trashFolders(base).isEmpty, "Kôš sa na systémovom disku nehľadá")
+    print(failed == 0 ? "all passed" : "failed: \(failed)")
+    exit(failed == 0 ? 0 : 1)
+}
+#endif
+
 if (modeFlag("--image-selftest") != nil) {
     let ok = imageSelfTest()
     print(ok ? "all passed" : "failed")

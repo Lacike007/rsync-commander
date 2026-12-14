@@ -3020,6 +3020,32 @@ check(not net_settings.offer_eject.isChecked() and net_settings.offer_eject.text
       "sieť: voľba v Nastaveniach, vypnutá")
 net_settings.done(0)
 
+# „Prepísať a zmazať“: dialóg so súčtom a samotné prepísanie (vlákno + priebeh).
+shred_dir = base / "prepisat"
+shred_dir.mkdir()
+(shred_dir / "tajne.txt").write_bytes(b"TAJNE " * 4000)
+shred_paths = [str(shred_dir / "tajne.txt")]
+shred_plan = rc.rsc_shred.plan(shred_paths)
+dialog = rc.ShredDialog(window, shred_paths, shred_plan, rc.rsc_shred.DiskInfo(kind="flash", fs="exfat"), ([], 0, 0))
+check(not dialog.go.isEnabled() and dialog.go.text() == rc.T("Prepísať a zmazať"), "prepísať: tlačidlo čaká na súčet")
+dialog.field.setText(str(dialog.answer + 1))
+check(not dialog.go.isEnabled(), "prepísať: zlý výsledok tlačidlo nepovolí")
+dialog.field.setText(str(dialog.answer))
+check(dialog.go.isEnabled(), "prepísať: správny výsledok tlačidlo povolí")
+dialog.go.click()
+check(dialog.choice == "shred", "prepísať: voľba potvrdená")
+ssd = rc.ShredDialog(window, shred_paths, shred_plan, rc.rsc_shred.DiskInfo(kind="ssd", fs="ext4"), ([], 0, 0))
+check(ssd.go.text() == rc.T("Prepísať a zmazať aj tak"), "prepísať na SSD: „aj tak“ a ponuka zmazať natrvalo")
+ssd.done(0)
+reloaded = []
+rc.ShredDialog.run(window, shred_plan, lambda: reloaded.append(True))
+for _ in range(100):
+    app.processEvents()
+    if reloaded:
+        break
+    time.sleep(0.05)
+check(reloaded and not (shred_dir / "tajne.txt").exists() and not any(shred_dir.iterdir()), "prepísať: súbor zmazaný aj s menom")
+
 # Jedna bežiaca appka
 if WIN:
     listening = rc.single_instance()

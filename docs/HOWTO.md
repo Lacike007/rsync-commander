@@ -61,7 +61,8 @@ Step-by-step recipes for common tasks.
    permission. Allow it – the window then comes back to the front by itself.
 4. When you close the window, the app retreats to the menu bar (an icon with two panes and an
    arrow) and leaves the Dock. Reopen the window from that icon. If you don't want it in the
-   menu bar, see [Menu bar icon or Dock](#menu-bar-icon-or-dock).
+   menu bar, see [Menu bar icon or Dock](#menu-bar-icon-or-dock). On first launch the app asks once
+   whether it should keep running in the background after the window closes.
 
 You can also open the window from Finder: select files or folders → right-click →
 **Services** → *Rsync: Copy to…* The folder opens in the left pane with the items already
@@ -114,7 +115,7 @@ run, nothing is transferred):
   is repeated for the remaining files of this transfer. The next transfer asks again.
 
 If nothing in the destination differs, the transfer starts right away. You can turn the
-question off in **Settings** (*Ask before overwriting files in the destination*) – differing
+question off in **Settings → Files & Transfers → Files** (*Ask before overwriting files in the destination*) – differing
 files are then overwritten without asking, as plain rsync does. Mirroring has its own warning.
 
 **An interrupted transfer:** an incomplete file has a different size than the source, so the
@@ -337,7 +338,7 @@ times over a few seconds, so there is no need to refresh it by hand.
   **Reconnect: server/share** for each volume the app mounted that is no longer mounted; one
   click opens the remembered address again. The list is kept across launches (without passwords),
   but nothing happens without your click. A volume you eject yourself disappears from it.
-- **Offer to eject when leaving** (Settings, off by default): when a pane leaves a network volume
+- **Offer to eject when leaving** (Settings → Files & Transfers → Transfers, off by default): when a pane leaves a network volume
   and neither the other pane nor a transfer uses it, the app asks **Eject** / **Keep mounted**;
   **Don't ask** turns the option off.
 
@@ -394,7 +395,7 @@ The same menu also has **Volumes** (mounted drives, automatic), **Cloud Storage*
 iCloud Drive, Google Drive, OneDrive, Dropbox… – those you are signed in to in the system and see
 in Finder or Explorer; on Linux, accounts connected through the system are listed with the drives)
 and **Recent destinations**.
-How many to show (5 by default, at most 20) is set in **Settings** in the *Recent destinations*
+How many to show (5 by default, at most 20) is set in **Settings → Files & Transfers → Files** in the *Recent destinations*
 row; *Don't Show* turns them off and the app stops remembering them. **Clear** next to it empties
 the list.
 
@@ -467,7 +468,7 @@ Handy for config files and scripts.
   window shows the state (*✓ name uploaded to the server*). If the upload fails, the app
   tells you and retries on the next save. Watching lasts while the app is running – so
   finish and save in the editor before you quit Rsync Commander.
-- **Which editor:** app menu → **Settings…** → *Editor (F4)*. The list has the editors found
+- **Which editor:** app menu → **Settings…** → Files & Transfers → Files → *Editor (F4)*. The list has the editors found
   (e.g. Nextpad++, Visual Studio Code, BBEdit), TextEdit and *Other Application…*.
 
 Uploading overwrites the file on the server right after you save, without asking. For
@@ -485,6 +486,34 @@ Everything applies to the active pane. The same actions are in the right-click m
 
 When deleting you choose **Move to Trash** (can be undone) or **Delete Permanently** (cannot).
 Some network volumes have no Trash – only permanent deletion works there.
+
+### Overwrite and Delete
+
+The last option in the delete dialog is **Overwrite and Delete…**. It is meant for a USB stick or a
+memory card from which a file (for example a scanned contract) should disappear so that ordinary
+recovery tools cannot bring it back. A second dialog says honestly what kind of disk it is:
+
+- **USB stick, memory card, HDD:** overwriting works. Ordinary recovery tools cannot restore the file;
+  reading the chips in a lab cannot be fully excluded on flash memory.
+- **SSD, copy-on-write file systems (APFS, btrfs, ZFS), network disks and cloud-synced folders:** the app
+  warns that overwriting guarantees nothing (the disk may keep old blocks, snapshots or copies elsewhere)
+  and offers **Delete Permanently Only**.
+- **Encrypted disk (FileVault, LUKS, BitLocker):** an ordinary permanent delete is enough, and the app says so.
+
+The dialog shows the count and size. On FAT and exFAT the hidden `._name` companion files that macOS
+creates are overwritten too. An optional checkbox also overwrites the items in the stick's own Trash
+(`.Trashes`, `.Trash-1000`). You confirm by typing the result of a small sum (e.g. 4 + 7). Progress has a
+**Cancel** button; if you cancel in the middle of a file, that one file is already damaged but keeps its name.
+
+Rules: one pass of random data plus a flush to disk, truncate, rename to a random name, delete; folders
+recursively. Links (symlinks) are never followed – only the link is deleted. A file that has another
+hard-link name is not overwritten – only this name is removed. Other mounted disks inside a folder are
+skipped. Only local files are overwritten, never files on a server.
+
+The offer is on by default. Turn it off in **Settings → Files & Transfers → Files**
+(*Offer Overwrite and Delete when deleting*) or in `rscc ui` with F9. The setting is shared by the app,
+`rscc` and `rscc ui`. From the terminal use `rscc rm --overwrite file`
+(see [Terminal and scripts](#terminal-and-scripts-rscc)).
 
 ## Compare two folders and transfer only the differences
 
@@ -668,7 +697,7 @@ it can read, edit, rename or sort them and asks before doing anything. Right-cli
 AI Agent in This Folder** starts it in Terminal in the pane's folder. Install it once, e.g.
 [Claude Code](https://code.claude.com/docs/en/quickstart).
 
-Everything is set in **Settings → AI**: the default service, a custom address (e.g. a company
+Everything is set in **Settings → AI → Basics**: the default service, a custom address (e.g. a company
 ChatGPT), which agent to start (the tab shows whether it is installed and links to its guide), which
 **terminal** opens it – on the Mac Terminal, iTerm, Ghostty, WezTerm, kitty or Alacritty, on Linux
 Konsole, GNOME Terminal, Ghostty, kitty and others, on Windows Windows Terminal, PowerShell or cmd;
@@ -680,7 +709,7 @@ service under its terms – send sensitive and company files only where you are 
 With an API key (Claude, OpenAI or Gemini) or your own server such as [Ollama](https://ollama.com)
 or LM Studio, the AI can answer right in the app. It is off by default.
 
-1. **Settings → AI with Key**: choose the service, paste the key and **Save** (the key goes to the
+1. **Settings → AI → AI with Key**: choose the service, paste the key and **Save** (the key goes to the
    Keychain; on Linux to the system keyring through `secret-tool`, on Windows to the Credential
    Manager). **Where to get a key** opens the service's page. For your own server enter its address
    (e.g. `http://localhost:11434/v1`) – no key needed.
@@ -725,7 +754,7 @@ Claude Desktop, Claude Code and other apps that support **MCP** (Model Context P
 Commander as a tool. You tell the AI what you want; it looks at folders, compares them, starts a copy
 with checksum verification and follows it. The app asks you before every step.
 
-**Setup:** **Settings → AI → Rsync Commander as a Tool for AI (MCP)**:
+**Setup:** **Settings → AI → MCP**:
 - **Copy the Command for Claude Code**: paste the command into a terminal once.
 - **Copy the Settings for Claude Desktop**: in Claude Desktop open *Settings → Developer → Edit Config*,
   paste the “rsync-commander” part into “mcpServers” and restart Claude.
@@ -855,7 +884,7 @@ console cable, without looking up the port name or the line speed:
 - **Speed: Detect automatically** sends Enter at 9600, 115200, 38400, 19200 and 57600 bps and
   takes the speed at which the device answers with readable text (`Switch>`, `login:` …). Most
   switches use 9600, MikroTik and many routers 115200. You can also pick the speed yourself.
-- **Open Console** opens it in your terminal (Settings → AI → Terminal): on the Mac with `screen`,
+- **Open Console** opens it in your terminal (Settings → AI → Basics → Terminal): on the Mac with `screen`,
   on Linux with `tio`, `picocom`, `screen` or `minicom` – whichever is installed; if none is, the app
   offers to install `tio`. On Windows it opens PuTTY and offers to install it with winget.
 - **Save a session log to the pane's folder** keeps everything the console showed (e.g. the output
@@ -874,7 +903,7 @@ When nothing is running, a transfer starts right away. When another transfer is 
   transfers ahead of it in the queue, have finished. Queued transfers run one at a time – for example
   several large copies to the same server that would otherwise share the line.
 - **Start Now:** it runs alongside the others.
-- Tick **Don’t ask next time** and the app remembers the answer. Change it in **Settings → When
+- Tick **Don’t ask next time** and the app remembers the answer. Change it in **Settings → Files & Transfers → Transfers → When
   another transfer is already running** (Ask / Add to the queue / Start now alongside it).
 - In the Transfers window, *More options* (⋯) lets you **start** a waiting transfer **right away** or
   **move it up / down in the queue**. Waiting transfers are subtly amber.
@@ -892,7 +921,7 @@ triangle.
 
 ## Instead of Finder (macOS)
 
-**Settings → Open “Show in Finder” in Rsync Commander**: when you choose *Show in Finder* in
+**Settings → General → Open “Show in Finder” in Rsync Commander**: when you choose *Show in Finder* in
 another app (for example for a downloaded file in a browser), its folder opens in a pane of
 Rsync Commander with the file selected. A folder dropped on the app's icon in the Dock opens
 right in a pane. Inside Finder itself folders still open in Finder, and `open folder` in
@@ -905,7 +934,7 @@ Terminal use `open -a "Rsync Commander" folder`. Turning it off brings Finder ba
 
 ## Themes: Norton / Volkov Commander and custom colors
 
-**Settings → Window theme** recolors the window with the panes:
+**Settings → Appearance → Window theme** recolors the window with the panes:
 
 - **Standard macOS Look** – the default.
 - **Norton / Volkov Commander** – the look of the DOS-era file managers: blue panels with a
@@ -934,7 +963,7 @@ Below the options is a preview of the command that runs when copying.
 
 ## Menu bar icon or Dock
 
-App menu → **Settings…** (`⌘,`) → **Show icon in the menu bar**.
+App menu → **Settings…** (`⌘,`) → General → **Show icon in the menu bar**.
 
 - **On** (default): while the window is open the app is in the Dock. When you close the
   window it retreats to the menu bar, which also shows transfer progress.
@@ -943,6 +972,13 @@ App menu → **Settings…** (`⌘,`) → **Show icon in the menu bar**.
   and in the **Transfers** window, which opens by itself when a transfer starts.
 
 Either way, transfers keep running after you close the window.
+
+On first launch the app asks once whether it should keep running in the background after the window
+closes. The menu bar icon is often hidden behind the notch on Macs, so the window could not be
+reopened from it (the Dock always works). On Windows the tray icon is often under the ^ arrow, and on
+GNOME it may be missing. You can change the answer in Settings. On the Mac there is also
+**Quit the app when the window is closed (no background running)** in General: closing the window
+then quits the app and stops running transfers.
 
 ## Change the language
 
@@ -959,7 +995,7 @@ Once a day at launch the app asks GitHub whether a newer release exists. If so, 
 window offers **Open Release Page**, **Later** or **Skip This Version**; the app never
 downloads or installs anything by itself. To check right away use **Check for Updates…** in
 the app menu or the menu bar icon's menu. The daily check can be turned off in
-**Settings → Check once a day whether a new version is out**.
+**Settings → General → Check once a day whether a new version is out**.
 
 On Windows and on Linux installed from the apt repository the window also has **Update Now**.
 Windows downloads the signed installer and verifies it; Linux installs the new version through apt
@@ -982,7 +1018,7 @@ app. Use it on a server without a desktop, in a script, or in a scheduled backup
   already open do not see it); it works in PowerShell and in Windows Terminal.
 
 **Two panes like mc:** `rscc ui` (or `rscc ui ~/Documents +backup`). Tab switches the pane, Insert or Shift+↑/↓ selects, F5 copies and F6
-moves to the other pane (verified with checksums), F7 new folder, F8 delete, F9 menu (mirror, verify, compare,
+moves to the other pane (verified with checksums), F7 new folder, F8 delete (also offers Overwrite and Delete…), F9 menu (mirror, verify, compare,
 theme), F10 quits, F1 lists all keys. Typing jumps to a name, Ctrl+F3–F6 sort, Ctrl+F filters, Ctrl+Space
 shows folder sizes; F5/F6 offer a dry run, speed limit and exclusions; when a transfer is already running it asks whether to queue the new one or start it now (Ctrl+T lists transfers: N start now, − / + move in the queue); F9 also has TFTP (send the selected file to a switch or router, or download into the pane's folder) and the serial console (the panes step aside while tio, picocom, minicom or screen runs in the same terminal; PuTTY on Windows); Alt+F7 (or F9 → Find Files) finds files by name masks and optionally by text inside, also on a server, and shows the results as a list in the pane – F3, F5, F6, F8 and Shift+F6 work on them as in a folder, Backspace goes back; in Find duplicates P puts all copies into the pane; Esc and a digit stand in for the F keys (Esc 5 = F5). Plain `rscc`
 prints the overview of commands (the first time it asks once whether to open the panes instead); after `rscc ui --default` (or F9 → Open the panes with plain rscc) it opens
@@ -999,8 +1035,14 @@ rscc verify ~/Photos +backup                 # only compare checksums
 rscc compare ~/Documents /Volumes/Backup/Documents
 rscc ls -a me@nas:/srv
 rscc sum report.pdf                          # SHA-256; --check SHA256SUMS verifies
+rscc rm ~/Downloads/invoice.pdf              # to the Trash; --permanent deletes, --overwrite overwrites and deletes
 ```
 
+- `rscc rm PATH… [--permanent | --overwrite] [-y]` deletes local items. By default they go to the Trash
+  (macOS through the app's engine, Linux through `gio trash`, Windows to the Recycle Bin); `--permanent`
+  deletes for good; `--overwrite` overwrites and deletes (it shows advice for that disk and asks for the sum
+  unless you pass `-y`). Without a terminal it refuses unless you pass `--yes` (exit code 3). It refuses server
+  paths and the disk root. Ctrl+C cancels overwriting (exit code 130). See [Overwrite and Delete](#overwrite-and-delete).
 - Paths: a local one, `server:/path` or `user@server:/path`, and **`+name`** for a favorite from the app
   (`rscc fav` lists them; `+name/subfolder` works too). Add and remove:
   `rscc fav add server:/srv/backups --name backups`, `rscc fav remove backups`, in the panes F9 → Add to favorites
@@ -1017,7 +1059,7 @@ rscc sum report.pdf                          # SHA-256; --check SHA256SUMS verif
   desktop:** over ssh and on a server without a desktop a password is neither read nor saved – it is asked every
   time and forgotten right away. An administrator can forbid saved passwords for the whole computer with the line
   `saved-passwords = off` in `/etc/rsync-commander/policy.conf` (Windows: `C:\ProgramData\Rsync Commander\policy.conf`),
-  a single user with `RSCC_SAVED_PASSWORDS=off` or by turning it off in the window's Settings. On a server without the
+  a single user with `RSCC_SAVED_PASSWORDS=off` or by turning it off in the window's Settings (Security). On a server without the
   window: `sudo rscc policy saved-passwords off` (state: `rscc policy`). This applies to rscc and to the app window. Servers and cron
   should use a key file (ssh key), not a password.
 

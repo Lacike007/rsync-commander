@@ -128,6 +128,9 @@ jobs:
           $env:RSC_TOOLS_DIR = (Resolve-Path build\windows\RsyncCommander\tools\usr\bin).Path
           python linux\qt_selftest.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # „Prepísať a zmazať“ (rsc_shred.py) na NTFS.
+          python linux\shred_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           # rscc v termináli: príkazy bez rozhrania aj dvojpanelové rozhranie (Textual je nainštalovaný vyššie).
           python linux\rscc_selftest.py
           if ($LASTEXITCODE -ne 0) { exit 1 }

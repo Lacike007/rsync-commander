@@ -47,7 +47,7 @@ zmena **dátumu a atribútov**, **AI** (otázky k súborom, AI agent v priečink
   dnes zlyhal a prečo?“)
 - **V termináli:** `rscc` (na Linuxových serveroch balík `rsync-commander-cli`) – kopírovanie, presun, zrkadlenie a
   overenie zo skriptu alebo z cronu, s tým istým jadrom, obľúbenými položkami a heslami ako okno, napr.
-  `rscc copy ~/Foto +zaloha`; `rscc ui` otvorí dva panely ako v mc (fronta, archívy ako priečinky, porovnanie, hromadné premenovanie, duplikáty). Pozri [Terminál a skripty](docs/HOWTO.sk.md#terminál-a-skripty-rscc) a `man rscc`
+  `rscc copy ~/Foto +zaloha`; `rscc rm` maže do Koša, natrvalo alebo s prepísaním; `rscc ui` otvorí dva panely ako v mc (fronta, archívy ako priečinky, porovnanie, hromadné premenovanie, duplikáty). Pozri [Terminál a skripty](docs/HOWTO.sk.md#terminál-a-skripty-rscc) a `man rscc`
 
 | | |
 |---|---|
@@ -238,9 +238,9 @@ pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminá
 - **Hľadať súbory** (`⇧⌘F`) hľadá podľa názvu a voliteľne aj text vnútri súborov.
 - **Jazyky**: slovenčina, angličtina, francúzština, španielčina, čeština a poľština (posledné štyri preložila AI).
 - **AI** (`⌥⌘J`): označené súbory do Claude, ChatGPT alebo Gemini s hotovou či vlastnou otázkou (bez kľúča,
-  appka nič neodosiela sama) a AI agent (Claude Code, Gemini CLI, Codex) v Termináli v priečinku; Nastavenia → AI.
+  appka nič neodosiela sama) a AI agent (Claude Code, Gemini CLI, Codex) v Termináli v priečinku; Nastavenia → AI → Základ.
   S vlastným API kľúčom (Claude, OpenAI, Gemini) alebo vlastným serverom (Ollama, LM Studio) odpovedá AI priamo
-  v appke a navrhne názvy súborov podľa obsahu v Hromadnom premenovaní; predvolene vypnuté, Nastavenia → AI s kľúčom.
+  v appke a navrhne názvy súborov podľa obsahu v Hromadnom premenovaní; predvolene vypnuté, Nastavenia → AI → AI s kľúčom.
 - **TFTP** (Nástroje): odoslať firmvér či konfiguráciu do switcha, routera a pod. alebo stiahnuť súbor z neho.
 - **Sériová konzola** (Nástroje): sama nájde USB konzolový kábel aj rýchlosť linky a otvorí konzolu switcha či routera v termináli (na Windowse v PuTTY).
 - **Dátum a atribúty** (`⌥⌘A`): dátum zmeny (aj podľa EXIF fotky), len na čítanie, skrytý, spustiteľný – hromadne.
@@ -263,6 +263,13 @@ pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminá
   nevykladajú ako formátovanie Rich/Textual. V paneloch sa heslo k ssh pýta v dialógu: `rscc --askpass` sa spojí
   s panelmi cez 127.0.0.1 s náhodným jednorazovým tokenom, ktorý poznajú len procesy spustené z panelov; nič nejde
   na disk ani do terminálu. Spustený ako root `rscc` nečíta ani nezapisuje skompilované súbory Pythonu.
+- **Prepísať a zmazať:** dialóg mazania vie súbor pred zmazaním prepísať náhodnými dátami, takže ho bežné
+  záchranné programy neobnovia. Funguje na USB kľúčoch, pamäťových kartách a HDD (čítanie čipov v laboratóriu
+  sa pri flash úplne vylúčiť nedá). Na SSD, súborových systémoch s kopírovaním pri zápise (APFS, btrfs, ZFS),
+  pri snímkach, sieťových diskoch a priečinkoch synchronizovaných s cloudom nezaručuje nič a appka to
+  povie ešte pred začiatkom. Pri takých diskoch použite radšej šifrovanie disku (FileVault, LUKS, BitLocker)
+  od začiatku. Symlinky sa nikdy nesledujú a súbory na serveroch sa nedotkne. Vypnúť sa dá v Nastaveniach;
+  v termináli to isté robí `rscc rm --overwrite`.
 - **Uložené heslá na serveroch:** `rscc` použije peňaženku systému len pri počítači s plochou. Cez ssh a na serveri
   bez plochy sa heslo z peňaženky nikdy nečíta ani sa do nej neukladá – opýta sa zakaždým a hneď sa zabudne.
   V **Nastaveniach** si ich môže každý vypnúť pre seba; **pre celý počítač** ich zakázať alebo znova povoliť ide
@@ -296,7 +303,7 @@ pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminá
   proces je jej vlastný potomok, takže kľúč odpozorovaný z iného procesu je nanič.
   V Nastaveniach sa dá navyše zapnúť **Touch ID alebo heslo k Macu** pred každým použitím
   uloženého hesla. Najbezpečnejšie prihlásenie je aj tak kľúč SSH namiesto hesla.
-- **API kľúče pre AI** (Nastavenia → AI s kľúčom) sú v Kľúčenke (Linux: peňaženka systému cez
+- **API kľúče pre AI** (Nastavenia → AI → AI s kľúčom) sú v Kľúčenke (Linux: peňaženka systému cez
   `secret-tool`, Windows: Správca poverení), nikdy v súbore nastavení. Súbory idú do služby AI až po
   kliknutí na Odoslať a okno vopred ukáže, ktoré a kam. Vlastný server AI musí byť `https://`; obyčajné
   `http://` je povolené len pre tento počítač a súkromné adresy miestnej siete, takže kľúč ani súbory
@@ -483,7 +490,7 @@ Okno je rozložené ako na macOS:
 - obľúbené s farbami a ikonami, export a import `.rscfav` (ten istý súbor ako na macOS)
 - heslá k serverom v peňaženke systému (KWallet, GNOME Keyring cez `secret-tool`)
 - nastavenia: jazyk, svetlý a tmavý vzhľad, témy panelov, editor, kontrola aktualizácií
-- ikona v oznamovacej oblasti s priebehom prenosov; po zatvorení okna appka beží ďalej
+- ikona v oznamovacej oblasti s priebehom prenosov; pri prvom spustení sa appka opýta, či po zatvorení okna beží ďalej (ikona býva skrytá alebo chýba)
 
 Oproti macOS chýba len potvrdenie uloženého hesla odtlačkom prsta. Kontrola aktualizácií je
 rovnaká ako na macOS: najviac raz denne jedna anonymná otázka na GitHub, vypína sa v Nastaveniach.
@@ -559,7 +566,7 @@ pdfunite, tesseract, nástroje na porovnávanie súborov ako VS Code, Meld, KDif
 Gemini CLI a Codex), v appke nie sú a platia pre ne ich vlastné licencie; zoznam s účelom každého je
 v **Pomocník → Pomocné nástroje**. Funkcie AI bez kľúča len otvárajú stránky služieb Claude, ChatGPT a Gemini
 a kontrola súčtov len stránku VirusTotal – appka do nich nič sama neposiela. API služieb Anthropic, OpenAI
-a Google appka volá len vtedy, keď v Nastaveniach → AI s kľúčom zadáte vlastný kľúč, a len po kliknutí na
+a Google appka volá len vtedy, keď v Nastaveniach → AI → AI s kľúčom zadáte vlastný kľúč, a len po kliknutí na
 Odoslať; platia pre to podmienky danej služby.
 Claude, Anthropic, ChatGPT, OpenAI, Gemini, Google, Ollama, LM Studio, VirusTotal, Total Commander, Norton Commander, FileZilla, PuTTY, macOS, Finder, Windows a ďalšie názvy sú ochranné známky svojich vlastníkov a spomínajú sa len na opis toho, s čím appka pracuje alebo čo pripomína; Rsync Commander
 s nimi nie je nijako spojený.

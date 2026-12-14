@@ -259,10 +259,11 @@ enum Preferences {
         set { UserDefaults.standard.set(newValue, forKey: "showMenuBarIcon") }
     }
 
-    /// Pri mazaní ponúkať aj „Prepísať a zmazať“ (predvolene zapnuté). Číta to aj rscc (cez defaults).
+    /// Pri mazaní ponúkať aj „Prepísať a zmazať“ (predvolene zapnuté). Uložené v rscc-tui.json,
+    /// aby rovnako platilo pre rscc rm a rscc ui (tam sa dá prepnúť tiež).
     static var offerOverwriteDelete: Bool {
-        get { UserDefaults.standard.object(forKey: "offerOverwriteDelete") as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: "offerOverwriteDelete") }
+        get { TerminalCommand.sharedFlag("offerOverwriteDelete", fallback: true) }
+        set { TerminalCommand.setSharedFlag("offerOverwriteDelete", newValue) }
     }
 
     /// Zatvorenie hlavného okna ukončí appku (inak beží ďalej v menu lište alebo v Docku).

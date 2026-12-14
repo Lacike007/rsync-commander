@@ -15,22 +15,27 @@ enum TerminalCommand {
     }
 
     static var panesByDefault: Bool {
-        get {
-            guard let data = try? Data(contentsOf: settingsFile),
-                  let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
-            return json["default"] as? Bool ?? false
+        get { sharedFlag("default", fallback: false) }
+        set { setSharedFlag("default", newValue) }
+    }
+
+    /// Voľba zdieľaná s rscc a rscc ui (rscc-tui.json).
+    static func sharedFlag(_ key: String, fallback: Bool) -> Bool {
+        guard let data = try? Data(contentsOf: settingsFile),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return fallback }
+        return json[key] as? Bool ?? fallback
+    }
+
+    static func setSharedFlag(_ key: String, _ value: Bool) {
+        var json: [String: Any] = [:]
+        if let data = try? Data(contentsOf: settingsFile),
+           let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            json = existing
         }
-        set {
-            var json: [String: Any] = [:]
-            if let data = try? Data(contentsOf: settingsFile),
-               let existing = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-                json = existing
-            }
-            json["default"] = newValue
-            try? FileManager.default.createDirectory(at: settingsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if let data = try? JSONSerialization.data(withJSONObject: json) {
-                try? data.write(to: settingsFile, options: .atomic)
-            }
+        json[key] = value
+        try? FileManager.default.createDirectory(at: settingsFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let data = try? JSONSerialization.data(withJSONObject: json) {
+            try? data.write(to: settingsFile, options: .atomic)
         }
     }
 

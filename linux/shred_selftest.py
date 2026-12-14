@@ -1,0 +1,283 @@
+"""Test „Prepísať a zmazať“ (rsc_shred.py) – bez obrazovky, na dočasnom priečinku. Spúšťa scripts/test.sh
+(Mac aj Linux) a scripts/windows/test.ps1.
+
+Hlavná kontrola: súbor ostane otvorený, zmaže sa, a cez otvorený popisovač sa jeho obsah prečíta – pôvodné dáta
+v ňom už nesmú byť. Na Windowse sa otvorený súbor zmazať nedá; tam sa kontroluje zmazanie a čiastočné prepísanie
+pri zrušení (to ukáže, že sa naozaj zapisuje na miesto pôvodných dát).
+"""
+from __future__ import annotations
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rsc_shred  # noqa: E402
+
+ON_WINDOWS = sys.platform == "win32"
+failed = 0
+
+
+def check(ok: bool, what: str) -> None:
+    global failed
+    if not ok:
+        failed += 1
+    print("ok  " if ok else "FAIL", what)
+
+
+SECRET = b"TAJNE-HESLO-1234567890 " * 5000   # ~115 kB, viac než jeden blok zápisu nie, ale viac stránok
+
+with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
+    base = Path(tmp)
+
+    # 1. Obyčajný súbor: prepíše sa na mieste (cez otvorený popisovač vidno, že pôvodné dáta zmizli).
+    victim = base / "zmluva.pdf"
+    victim.write_bytes(SECRET)
+    if not ON_WINDOWS:
+        reader = os.open(victim, os.O_RDONLY)
+        plan = rsc_shred.plan([str(victim)])
+        check(len(plan.files) == 1 and plan.total == len(SECRET), "plán: jeden súbor, správna veľkosť")
+        seen: list[int] = []
+        errors, damaged = rsc_shred.run(plan, lambda done, _p: seen.append(done))
+        check(not errors and damaged is None and not victim.exists(), "súbor zmazaný")
+        check(seen and seen[-1] == len(SECRET), "priebeh dobehol do konca")
+        # Súbor bol skrátený na 0 – cez popisovač nič; pred skrátením sa prepísal (fsync), takže ani bloky
+        # pôvodných dát, ktoré by skrátenie len uvoľnilo, už tajomstvo neobsahujú.
+        os.lseek(reader, 0, os.SEEK_SET)
+        rest = os.read(reader, len(SECRET))
+        check(SECRET[:64] not in rest, "cez otvorený popisovač pôvodný obsah nie je")
+        os.close(reader)
+        check(not any(p.name.startswith("zmluva") for p in base.iterdir()), "meno sa v priečinku nezachovalo")
+    else:
+        plan = rsc_shred.plan([str(victim)])
+        errors, damaged = rsc_shred.run(plan)
+        check(not errors and not victim.exists(), "súbor zmazaný (Windows)")
+
+    # 1a. Prísnejšie: bez skrátenia na 0 (dočasne vypnuté) musí byť cez otvorený popisovač na mieste pôvodných
+    # dát v celej dĺžke niečo iné – prepísanie ide na tie isté bloky, nie do nového súboru.
+    if not ON_WINDOWS:
+        victim = base / "bez-skratenia.txt"
+        victim.write_bytes(SECRET)
+        reader = os.open(victim, os.O_RDONLY)
+        real_truncate = os.ftruncate
+        os.ftruncate = lambda fd, length: None
+        try:
+            errors, _ = rsc_shred.run(rsc_shred.plan([str(victim)]))
+        finally:
+            os.ftruncate = real_truncate
+        os.lseek(reader, 0, os.SEEK_SET)
+        content = os.read(reader, len(SECRET) + 10)
+        os.close(reader)
+        check(not errors and len(content) == len(SECRET), "prepísanie v celej dĺžke")
+        check(SECRET[:23] not in content and content.count(0) < len(content) // 10, "na mieste pôvodných dát sú náhodné bajty")
+
+    # 1b. Prepísanie naozaj zapisuje náhodné dáta: zastavené zrušením po prvom bloku – súbor je poškodený.
+    big = base / "velky.bin"
+    big.write_bytes(SECRET * 30)   # ~3,4 MB = viac blokov
+    plan = rsc_shred.plan([str(big)])
+    calls = {"n": 0}
+
+    def stop_after_first() -> bool:
+        calls["n"] += 1
+        return calls["n"] > 2
+    errors, damaged = rsc_shred.run(plan, None, stop_after_first)
+    check(damaged == str(big) and big.exists(), "zrušenie: súbor ostal, hlási sa ako poškodený")
+    head = big.read_bytes()[:len(SECRET)]
+    check(head != SECRET[:len(head)] and SECRET[:64] not in head, "zrušenie: začiatok súboru už je prepísaný")
+    big.unlink()
+
+    # 2. Odkaz (symlink): zmaže sa len odkaz, cieľ ostane nedotknutý.
+    if not ON_WINDOWS:
+        target = base / "ciel.txt"
+        target.write_bytes(SECRET)
+        link = base / "odkaz.txt"
+        link.symlink_to(target)
+        plan = rsc_shred.plan([str(link)])
+        check([i.kind for i in plan.items] == ["link"] and plan.total == 0, "odkaz: v pláne len odkaz, nič sa neprepisuje")
+        errors, _ = rsc_shred.run(plan)
+        check(not errors and not link.is_symlink() and target.read_bytes() == SECRET, "odkaz: cieľ nedotknutý")
+
+        # Odkaz na priečinok vnútri vybraného priečinka: obsah cieľa ostane.
+        outside = base / "mimo"
+        outside.mkdir()
+        (outside / "dolezite.txt").write_bytes(SECRET)
+        folder = base / "na-zmazanie"
+        (folder / "pod").mkdir(parents=True)
+        (folder / "pod" / "a.txt").write_bytes(SECRET)
+        (folder / "b.txt").write_bytes(b"x" * 10)
+        (folder / "skratka").symlink_to(outside)
+        plan = rsc_shred.plan([str(folder)])
+        kinds = sorted(i.kind for i in plan.items)
+        check(kinds == ["dir", "dir", "file", "file", "link"], f"priečinok: plán {kinds}")
+        check(plan.items[-1].path == str(folder), "priečinok sa maže až po obsahu")
+        errors, _ = rsc_shred.run(plan)
+        check(not errors and not folder.exists(), "priečinok zmazaný aj s obsahom")
+        check((outside / "dolezite.txt").read_bytes() == SECRET, "odkaz na priečinok: cieľ nedotknutý")
+
+    # 3. Pevný odkaz: druhé meno by prepísanie zničilo – neprepíše sa, zmaže sa len vybrané meno.
+    if hasattr(os, "link"):
+        first = base / "prve.txt"
+        first.write_bytes(SECRET)
+        second = base / "druhe.txt"
+        try:
+            os.link(first, second)
+            linked = True
+        except OSError:
+            linked = False
+        if linked:
+            plan = rsc_shred.plan([str(first)])
+            check([i.kind for i in plan.items] == ["hardlink"] and len(plan.hardlinks) == 1, "pevný odkaz: rozpoznaný")
+            errors, _ = rsc_shred.run(plan)
+            check(not errors and not first.exists() and second.read_bytes() == SECRET, "pevný odkaz: druhé meno nedotknuté")
+            second.unlink()
+
+    # 4. Podvrhnutie medzi plánom a zápisom: súbor nahradený odkazom na iný súbor – ten sa neprepíše.
+    if not ON_WINDOWS:
+        planned = base / "planovany.txt"
+        planned.write_bytes(b"a" * 100)
+        precious = base / "vzacny.txt"
+        precious.write_bytes(SECRET)
+        plan = rsc_shred.plan([str(planned)])
+        planned.unlink()
+        planned.symlink_to(precious)
+        errors, _ = rsc_shred.run(plan)
+        check(errors and precious.read_bytes() == SECRET, "výmena za odkaz po pláne: cieľ neprepísaný, hlási chybu")
+        planned.unlink()
+        # Výmena za iný súbor s tým istým menom (iný inode).
+        planned.write_bytes(b"a" * 100)
+        plan = rsc_shred.plan([str(planned)])
+        planned.unlink()
+        planned.write_bytes(SECRET)
+        errors, _ = rsc_shred.run(plan)
+        check(errors and planned.read_bytes() == SECRET, "výmena za iný súbor po pláne: neprepísaný")
+        planned.unlink()
+
+    # 5. Skrytý „._meno“ (macOS na FAT/exFAT) sa prepíše spolu so súborom.
+    photo = base / "foto.jpg"
+    photo.write_bytes(SECRET)
+    companion = base / "._foto.jpg"
+    companion.write_bytes(b"nahlad " * 50)
+    plan = rsc_shred.plan([str(photo)])
+    check(plan.companions == [str(companion)] and len(plan.files) == 2, "._meno pridané do plánu")
+    errors, _ = rsc_shred.run(plan)
+    check(not errors and not photo.exists() and not companion.exists(), "._meno zmazané spolu so súborom")
+
+    # 6. Prázdny súbor a súbor bez práva zápisu.
+    empty = base / "prazdny"
+    empty.write_bytes(b"")
+    errors, _ = rsc_shred.run(rsc_shred.plan([str(empty)]))
+    check(not errors and not empty.exists(), "prázdny súbor zmazaný")
+    if not ON_WINDOWS and os.geteuid() != 0:
+        locked = base / "zamknuty.txt"
+        locked.write_bytes(SECRET)
+        locked.chmod(0o400)
+        errors, _ = rsc_shred.run(rsc_shred.plan([str(locked)]))
+        check(errors and locked.exists() and locked.read_bytes() == SECRET, "súbor bez práva zápisu: chyba, nič nezmazané")
+        locked.chmod(0o600)
+
+    # 7. Neexistujúca cesta: problém v pláne, nič sa nespraví.
+    plan = rsc_shred.plan([str(base / "nie-je")])
+    check(plan.problems and not plan.items, "neexistujúca cesta: hlásená v pláne")
+
+    # 7a. Podvrhnutý nadradený priečinok po pláne: nič mimo výberu sa nesmie dotknúť.
+    if not ON_WINDOWS:
+        (base / "A" / "sub").mkdir(parents=True)
+        (base / "A" / "sub" / "x.txt").write_bytes(SECRET)
+        (base / "obet").mkdir()
+        (base / "obet" / "x.txt").write_bytes(SECRET)
+        plan = rsc_shred.plan([str(base / "A" / "sub" / "x.txt")])
+        os.rename(base / "A" / "sub", base / "A" / "sub-old")
+        (base / "A" / "sub").symlink_to(base / "obet")
+        errors, _ = rsc_shred.run(plan)
+        check(bool(errors) and (base / "obet" / "x.txt").read_bytes() == SECRET
+              and (base / "A" / "sub-old" / "x.txt").read_bytes() == SECRET,
+              "podvrhnutý nadradený priečinok: nič mimo výberu")
+
+        # To isté pre odkaz ako položku.
+        (base / "A2" / "sub").mkdir(parents=True)
+        (base / "A2" / "sub" / "odkaz").symlink_to(base / "ciel.txt" if (base / "ciel.txt").exists() else base / "nikde")
+        (base / "obet2").mkdir()
+        (base / "obet2" / "odkaz").write_bytes(SECRET)
+        plan = rsc_shred.plan([str(base / "A2" / "sub" / "odkaz")])
+        check([i.kind for i in plan.items] == ["link"], "odkaz v pláne ako odkaz")
+        os.rename(base / "A2" / "sub", base / "A2" / "sub-old")
+        (base / "A2" / "sub").symlink_to(base / "obet2")
+        errors, _ = rsc_shred.run(plan)
+        check(bool(errors) and (base / "obet2" / "odkaz").read_bytes() == SECRET,
+              "podvrhnutý nadradený priečinok pri odkaze: nič mimo výberu")
+
+    # 7b. Priečinok, do ktorého pribudol súbor po pláne, sa nezmaže ani nepremenuje.
+    (base / "P").mkdir()
+    (base / "P" / "a.txt").write_bytes(SECRET)
+    plan = rsc_shred.plan([str(base / "P")])
+    (base / "P" / "novy.txt").write_bytes(SECRET)
+    errors, _ = rsc_shred.run(plan)
+    check(bool(errors) and (base / "P" / "novy.txt").exists()
+          and not any(len(p.name) >= 16 and all(c in "0123456789abcdef" for c in p.name) for p in base.iterdir()),
+          "priečinok s novým súborom ostane pod pôvodným menom")
+
+    # 7c. Zmazať natrvalo: odkaz na priečinok vnútri sa nesleduje.
+    if not ON_WINDOWS:
+        (base / "von").mkdir()
+        (base / "von" / "ostane.txt").write_bytes(SECRET)
+        (base / "F").mkdir()
+        (base / "F" / "b.txt").write_bytes(b"x")
+        (base / "F" / "skratka").symlink_to(base / "von")
+        problems = rsc_shred.remove_permanently([str(base / "F")])
+        check(problems == [] and not (base / "F").exists() and (base / "von" / "ostane.txt").read_bytes() == SECRET,
+              "zmazať natrvalo: odkaz sa nesleduje, cieľ ostane")
+
+        # 7d. Kôš: odkaz .Trash-<uid> sa ignoruje.
+        import threading
+        root = base / "disk"
+        (root / "elsewhere" / "files").mkdir(parents=True)
+        (root / "elsewhere" / "info").mkdir()
+        trash = root / f".Trash-{os.getuid()}"
+        trash.symlink_to(root / "elsewhere")
+        real_mount_root = rsc_shred.mount_root
+        home = str(Path.home())
+        rsc_shred.mount_root = lambda p: str(root) if p != home else "/"
+        try:
+            check(rsc_shred.trash_folders(str(root / "x")) == [], "Kôš: odkaz .Trash-<uid> sa ignoruje")
+            trash.unlink()
+            (trash / "files").mkdir(parents=True)
+            (trash / "info").mkdir()
+            check(sorted(rsc_shred.trash_folders(str(root / "x"))) == sorted([str(trash / "files"), str(trash / "info")]),
+                  "Kôš: skutočný .Trash-<uid> sa nájde")
+        finally:
+            rsc_shred.mount_root = real_mount_root
+
+        # 7e. Rúra podvrhnutá po pláne nesmie zablokovať.
+        if hasattr(os, "mkfifo"):
+            fifo = base / "rura.txt"
+            fifo.write_bytes(b"a" * 100)
+            plan = rsc_shred.plan([str(fifo)])
+            fifo.unlink()
+            os.mkfifo(fifo)
+            out: list = []
+            worker = threading.Thread(target=lambda: out.append(rsc_shred.run(plan)), daemon=True)
+            worker.start()
+            worker.join(timeout=5)
+            check(not worker.is_alive() and bool(out) and bool(out[0][0]), "rúra podvrhnutá po pláne: nezablokuje, hlási chybu")
+
+    # 8. Druh disku a rady: vždy aspoň jedna veta, nikdy výnimka.
+    info = rsc_shred.disk_info(str(base))
+    warnings, good = rsc_shred.advice(info)
+    check(bool(warnings or good), f"druh disku: {info.kind} {info.fs}")
+    question, answer = rsc_shred.captcha()
+    a, b = [int(x) for x in question.rstrip(" =").split(" + ")]
+    check(a + b == answer and 2 <= a <= 9 and 2 <= b <= 9, "súčet na potvrdenie")
+    # Kôš sa na systémovom disku nehľadá.
+    check(rsc_shred.trash_folders(str(base)) == [] or rsc_shred.mount_root(str(base)) != "/", "Kôš: nie na systémovom disku")
+
+    # Rady pre známe druhy diskov.
+    for kind, cow, expect_warning in (("flash", False, False), ("hdd", False, False), ("ssd", False, True),
+                                      ("network", False, True), ("flash", True, True), ("unknown", False, True)):
+        w, g = rsc_shred.advice(rsc_shred.DiskInfo(kind=kind, fs="x", cow=cow))
+        check(bool(w) == expect_warning and rsc_shred.unreliable(rsc_shred.DiskInfo(kind=kind, cow=cow)) == expect_warning,
+              f"rada pre {kind}{' cow' if cow else ''}")
+
+print()
+print("Všetko prešlo." if failed == 0 else f"Zlyhalo: {failed}")
+sys.exit(1 if failed else 0)
