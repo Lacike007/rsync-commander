@@ -10791,7 +10791,7 @@ class AI:
             # Príkaz pre cmd ide ako samostatné argumenty bez vlastných úvodzoviek: list2cmdline potom uzavrie do úvodzoviek
             # len cestu s medzerou (cmd nepozná \" ). Cesta či priečinok so znakmi & | < > ^ % " alebo novým riadkom
             # by cmd rozdelili na viac príkazov, preto sa nespustia.
-            unsafe = re.compile(r'[&|<>^%"\r\n]')
+            unsafe = re.compile(r'[&|<>^%";\r\n]')
             prefix = ["cmd.exe", "/k", "set", "NoDefaultCurrentDirectoryInExePath=1", "&&"]
             if found and not unsafe.search(found) and not unsafe.search(folder or ""):
                 return prefix + [found]
@@ -15078,7 +15078,10 @@ class ShredDialog(QDialog):
                 except Exception:  # noqa: BLE001 – okno sa medzitým zatvorilo
                     pass
                 if outcome["errors"]:
-                    plain_warning(window, T("Niektoré položky sa nepodarilo zmazať"), "\n".join(outcome["errors"][:8]))
+                    try:
+                        plain_warning(window, T("Niektoré položky sa nepodarilo zmazať"), "\n".join(outcome["errors"][:8]))
+                    except RuntimeError:
+                        pass   # okno medzitým zaniklo (zmena jazyka)
             waiter.timeout.connect(finished)
             waiter.start(50)
             return
