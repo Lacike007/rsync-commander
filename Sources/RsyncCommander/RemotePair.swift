@@ -206,9 +206,14 @@ enum RemotePair {
         // Voľby, ktoré by zmenili ssh ku B, príkaz na B alebo zoznamy súborov, sa pri prenose medzi servermi nepúšťajú.
         for arg in RsyncCommand.splitArguments(options.extraArgs) {
             let lower = arg.lowercased()
-            let shortCluster = arg.hasPrefix("-") && !arg.hasPrefix("--") && arg.dropFirst().contains("e")
-            if shortCluster || ["--rsh", "--rsync-path", "--files-from", "--exclude-from", "--include-from", "--remote-option", "-m"]
-                .contains(where: { lower == $0 || lower.hasPrefix($0 + "=") }) {
+            // Krátke voľby spolu (-avz…): „e“ = ssh, „M“ = voľba pre druhú stranu; samotné „--“ by z pripnutého -e urobilo cestu.
+            let shortCluster = arg.hasPrefix("-") && !arg.hasPrefix("--") && (arg.dropFirst().contains("e") || arg.dropFirst().contains("M"))
+            if arg == "--" || lower.contains("remote-option") || lower.hasPrefix("--daemon") || lower.hasPrefix("--config")
+                || lower.hasPrefix("--write-batch") || lower.hasPrefix("--read-batch") || lower.hasPrefix("--only-write-batch") {
+                return .invalid(L("Voľba „\(arg)“ sa pri prenose medzi servermi nedá použiť."))
+            }
+            if shortCluster || ["--rsh", "--rsync-path", "--files-from", "--exclude-from", "--include-from"]
+                .contains(where: { arg == $0 || lower.hasPrefix($0 + "=") }) {
                 return .invalid(L("Voľba „\(arg)“ sa pri prenose medzi servermi nedá použiť."))
             }
         }
@@ -279,7 +284,8 @@ enum RemotePair {
     static func remoteCommand(_ script: String) -> String {
         let encoded = Data(script.utf8).base64EncodedString()
         return "sh -c 'command -v base64 >/dev/null 2>&1 || { echo rsync-commander: base64 is missing on this server >&2; exit 98; }; "
-            + "eval \"$(printf %s \(encoded) | base64 -d 2>/dev/null || printf %s \(encoded) | base64 -D)\"'"
+            + "s=$(printf %s \(encoded) | base64 -d 2>/dev/null || printf %s \(encoded) | base64 -D 2>/dev/null); "
+            + "[ -n \"$s\" ] || { echo rsync-commander: the command could not be decoded on this server >&2; exit 98; }; eval \"$s\"'"
     }
 
     static func runOnServer(_ host: String, script: String, input: Data? = nil, timeout: TimeInterval = 180) -> Output {
@@ -644,6 +650,9 @@ enum RemotePair {
         #endif
     }
 
+    /// Súbor v dočasnom priečinku: „môže byť jediná kópia, nemazať“.
+    static let relayKeepMarker = "KEEP-only-copy"
+
     /// Veľkosť zdrojov na A v bajtoch (`du -sk`), alebo nil, keď sa nedá zistiť.
     static func remoteSize(host: String, paths: [String]) -> Int64? {
         let list = paths.map { SSH.quote(SSHCopy.remotePath($0)) }.joined(separator: " ")
@@ -676,6 +685,8 @@ enum RemotePair {
         // Bežiaci prenos obnovuje čas zmeny priečinka pri každej fáze.
         for name in (try? fm.contentsOfDirectory(atPath: root.path)) ?? [] where UUID(uuidString: name) != nil {
             let url = root.appendingPathComponent(name)
+            // Kópia, ktorá môže byť jediná (presun po zmazaní zdroja), sa sama nikdy nemaže.
+            if fm.fileExists(atPath: url.appendingPathComponent(relayKeepMarker).path) { continue }
             if let date = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
                Date().timeIntervalSince(date) > 7 * 86_400 {
                 try? fm.removeItem(at: url)
@@ -685,7 +696,8 @@ enum RemotePair {
             return .failure(L("Veľkosť zdroja na serveri \(sourceHost) sa nepodarilo zistiť, preto sa prenos cez Mac nespustil."))
         }
         let free = ((try? fm.attributesOfFileSystem(forPath: root.path))?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
-        let margin: Int64 = 100 * 1024 * 1024
+        // Rezerva: veľkosť od servera je len odhad (odkazy na priečinky, súbory pribúdajú).
+        let margin = max(Int64(1024 * 1024 * 1024), size / 10)
         let (needed, tooBig) = size.addingReportingOverflow(margin)
         guard !tooBig, free >= needed else {
             let f = ByteCountFormatter.string(fromByteCount: free, countStyle: .file)

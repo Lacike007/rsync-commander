@@ -40,6 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        RsyncJob.cleanupInBackground = true
         Preferences.applyAppearance()
         _ = RsyncTool.current // zistíme rsync hneď, skôr než sa začne čokoľvek asynchrónne
         buildMainMenu()

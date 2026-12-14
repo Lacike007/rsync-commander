@@ -52,6 +52,8 @@ final class RsyncJob {
     private enum RelayStage { case download, upload, checkSource, removeSource, finalUpload }
     /// Od mazania zdroja pri presune cez tento počítač môže byť dočasná kópia jediná – pri chybe ostane.
     private var relayKeep = false
+    /// Okno appky nastaví true: upratovanie dočasných kópií potom nebrzdí hlavné vlákno.
+    static var cleanupInBackground = false
 
     /// Práve beží (alebo je pozastavené) overovanie kontrolnými súčtami – okná ho zvýraznia,
     /// lebo rsync pri ňom nehlási priebeh a riadok by inak vyzeral ako zaseknutý prenos.
@@ -566,6 +568,9 @@ final class RsyncJob {
             o.destination = data
         case .removeSource:
             relayKeep = true
+            // Aj po páde appky musí byť jasné, že tento priečinok môže byť jediná kópia.
+            FileManager.default.createFile(atPath: folder.appendingPathComponent(RemotePair.relayKeepMarker).path,
+                                           contents: Data("Rsync Commander: this folder may hold the only copy of moved files. Check it before deleting.\n".utf8))
             relayStageTitle = L("Mazanie zdroja")
             o.mode = .move
             o.verifyAfter = false
@@ -639,16 +644,21 @@ final class RsyncJob {
             log(L("\nDočasná kópia ostala v \(folder.appendingPathComponent("data").path) – môžu v nej byť súbory, ktoré už na zdroji nie sú a na cieľ sa nedostali. Skontrolujte ju a zmažte ručne.\n"))
             return
         }
-        #if !os(Windows)
-        // Server A mohol poslať priečinky bez práv (000) – bez toho by ich mazanie zlyhalo a ostali by na disku.
-        let chmod = Process()
-        chmod.executableURL = URL(fileURLWithPath: "/bin/chmod")
-        chmod.arguments = ["-R", "u+rwX", folder.path]
-        chmod.standardOutput = FileHandle.nullDevice
-        chmod.standardError = FileHandle.nullDevice
-        if (try? chmod.run()) != nil { chmod.waitUntilExit() }
-        #endif
-        try? FileManager.default.removeItem(at: folder)
+        // V okne appky mazanie veľkej kópie mimo hlavného vlákna, aby okno nezamrzlo; jadro bez okna (--headless)
+        // počká, inak by skončilo skôr, než sa kópia zmaže.
+        let remove = {
+            #if !os(Windows)
+            // Server A mohol poslať priečinky bez práv (000) – bez toho by ich mazanie zlyhalo a ostali by na disku.
+            let chmod = Process()
+            chmod.executableURL = URL(fileURLWithPath: "/bin/chmod")
+            chmod.arguments = ["-R", "u+rwX", folder.path]
+            chmod.standardOutput = FileHandle.nullDevice
+            chmod.standardError = FileHandle.nullDevice
+            if (try? chmod.run()) != nil { chmod.waitUntilExit() }
+            #endif
+            try? FileManager.default.removeItem(at: folder)
+        }
+        if Self.cleanupInBackground { DispatchQueue.global(qos: .utility).async(execute: remove) } else { remove() }
     }
 
     private func phaseEnded(status: Int32) {
