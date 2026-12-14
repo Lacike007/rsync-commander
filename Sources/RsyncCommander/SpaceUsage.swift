@@ -284,9 +284,27 @@ final class SpaceUsageController: NSObject, NSTableViewDataSource, NSTableViewDe
             : L("Presunúť položky (\(chosen.count)) do koša?")
         alert.informativeText = L("Uvoľní sa približne \(Self.sizeFormatter.string(fromByteCount: size)), keď kôš vyprázdnite. Z koša ich ešte môžete vrátiť.")
         alert.addButton(withTitle: L("Presunúť do koša"))
-        alert.addButton(withTitle: L("Zrušiť"))
+        let offerShred = Preferences.offerOverwriteDelete
+        if offerShred {
+            alert.addButton(withTitle: L("Prepísať a zmazať…")).hasDestructiveAction = true
+            alert.informativeText += "\n\n" + L("Ponuku „Prepísať a zmazať“ vypnete v Nastaveniach → Súbory a prenosy → Súbory.")
+        }
+        alert.addButton(withTitle: L("Zrušiť")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: panel) { [weak self] response in
-            guard let self, response == .alertFirstButtonReturn else { return }
+            guard let self else { return }
+            if offerShred, response == .alertSecondButtonReturn {
+                let paths = chosen.map { self.child($0.name) }
+                DispatchQueue.main.async {
+                    ShredFlow.start(paths: paths, window: self.panel,
+                                    showTransfers: { NSApp.sendAction(Selector(("showTransfers")), to: nil, from: nil) }) { status in
+                        self.onChange?()
+                        self.notice = status.isEmpty ? nil : status
+                        self.load()
+                    }
+                }
+                return
+            }
+            guard response == .alertFirstButtonReturn else { return }
             var failed: [String] = []
             for item in chosen {
                 do { try FileManager.default.trashItem(at: URL(fileURLWithPath: self.child(item.name)), resultingItemURL: nil) }

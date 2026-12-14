@@ -93,7 +93,7 @@ enum Shred {
             let name = (path as NSString).lastPathComponent
             let companion = ((path as NSString).deletingLastPathComponent as NSString).appendingPathComponent("._" + name)
             if !name.hasPrefix("._"), !seen.contains(companion), !chosen.contains(companion),
-               let cst = lstatOf(companion), cst.st_mode & S_IFMT == S_IFREG {
+               let cst = lstatOf(companion), cst.st_mode & S_IFMT == S_IFREG, isAppleDouble(companion) {
                 walk(companion, cst.st_dev, parent)
                 result.companions.append(companion)
             }
@@ -122,6 +122,17 @@ enum Shred {
             return true
         }
         return false
+    }
+
+    /// Skrytý „._meno“ od macOS (AppleDouble) sa spozná podľa značky 00 05 16 07 na začiatku – bežný súbor,
+    /// ktorý sa len volá „._niečo“, sa k výberu nepridá.
+    static func isAppleDouble(_ path: String) -> Bool {
+        let fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var st = stat()
+        var magic = [UInt8](repeating: 0, count: 4)
+        return fstat(fd, &st) == 0 && st.st_mode & S_IFMT == S_IFREG && read(fd, &magic, 4) == 4 && magic == [0, 5, 0x16, 7]
     }
 
     struct ShredError: Error { let text: String }

@@ -231,6 +231,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Prepisovanie uprostred súboru by ho nechalo poškodený: najprv sa opýtať.
+        let shredding = ShredTasks.all.filter { $0.isActive }
+        if !shredding.isEmpty {
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.alertStyle = .critical
+            alert.messageText = L("Prepisovanie ešte beží")
+            alert.informativeText = L("Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú.")
+            alert.addButton(withTitle: L("Počkať"))
+            alert.addButton(withTitle: L("Zrušiť a ukončiť"))
+            guard alert.runKeyed() == .alertSecondButtonReturn else { return .terminateCancel }
+            shredding.forEach { $0.cancel() }
+            // Vlákno zruší po aktuálnom bloku; chvíľu naň počkáme (najviac ~2 s).
+            let deadline = Date().addingTimeInterval(2)
+            while shredding.contains(where: { $0.isActive }) && Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            }
+        }
         let active = jobs.filter { $0.state.isActive }
         let scheduled = TransferScheduler.shared.pending
         if active.isEmpty, let next = scheduled.first, let when = next.nextRun {

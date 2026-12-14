@@ -208,11 +208,18 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
     photo = base / "foto.jpg"
     photo.write_bytes(SECRET)
     companion = base / "._foto.jpg"
-    companion.write_bytes(b"nahlad " * 50)
+    companion.write_bytes(b"\x00\x05\x16\x07" + b"nahlad " * 50)   # AppleDouble od macOS
     plan = rsc_shred.plan([str(photo)])
     check(plan.companions == [str(companion)] and len(plan.files) == 2, "._meno pridané do plánu")
     errors, _ = rsc_shred.run(plan)
     check(not errors and not photo.exists() and not companion.exists(), "._meno zmazané spolu so súborom")
+    # Bežný súbor, ktorý sa len volá „._niečo“ (bez značky AppleDouble), sa k výberu nepridá.
+    photo.write_bytes(SECRET)
+    companion.write_bytes(b"moj vlastny subor")
+    plan = rsc_shred.plan([str(photo)])
+    check(not plan.companions and companion.exists(), "._meno bez značky AppleDouble sa nepridá")
+    rsc_shred.run(plan)
+    companion.unlink()
 
     # 6. Prázdny súbor a súbor bez práva zápisu.
     empty = base / "prazdny"

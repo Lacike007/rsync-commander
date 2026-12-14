@@ -1647,7 +1647,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             case .alertThirdButtonReturn where offerShred:
                 // Druhý dialóg (sheet) až po zatvorení tohto.
                 DispatchQueue.main.async {
-                    ShredFlow.start(paths: paths, window: self.window) { status in
+                    ShredFlow.start(paths: paths, window: self.window, showTransfers: { [weak self] in self?.onShowTransfers?() }) { status in
                         self.left.reload()
                         self.right.reload()
                         if !status.isEmpty { self.statusLabel.stringValue = status }

@@ -2205,6 +2205,8 @@ check(len(dialog.marked) == 2 and dialog.trash_button.isEnabled(), "duplicity: o
 answers["box"] = "Presunúť do koša"
 dialog.trash()
 answers["box"] = None
+check(any(b.text() == rc.T("Prepísať a zmazať…") for b in dialog.trash_box.buttons()) == rc.shred_offered(),
+      "duplicity: potvrdenie ponúka aj Prepísať a zmazať")
 check(not dialog.groups and dialog.trashed and sum(1 for p in (dup / "x.bin", dup / "pod" / "y.bin") if p.exists()) == 1
       and sum(1 for p in (dup / "a.txt", dup / "pod" / "b.txt") if p.exists()) == 1, "duplicity: do koša ide všetko okrem jedného")
 dialog.done(0)
@@ -3045,6 +3047,38 @@ for _ in range(100):
         break
     time.sleep(0.05)
 check(reloaded and not (shred_dir / "tajne.txt").exists() and not any(shred_dir.iterdir()), "prepísať: súbor zmazaný aj s menom")
+shred_tasks = window.transfers.shred_tasks
+check(len(shred_tasks) == 1, "prepísať: úloha sa objavila v zozname Prenosy")
+for _ in range(40):
+    app.processEvents()
+    if shred_tasks and shred_tasks[0].state != "running":
+        break
+    time.sleep(0.05)
+check(shred_tasks[0].state == "succeeded" and not shred_tasks[0].active and shred_tasks[0].percent == 100, "prepísať: úloha skončila ako úspešná")
+check(not window.transfers.shredding, "prepísať: nič už neprepisuje")
+check(window.transfers_window is not None and window.transfers_window.isVisible(), "prepísať: okno Prenosy sa otvorilo")
+check(any(isinstance(t, rc.ShredTask) for t, _p in window.transfers_window.rows)
+      and window.transfers_window.list.count() >= 1, "prepísať: okno Prenosy ukazuje úlohu")
+window.transfers.clear_finished()
+check(not window.transfers.shred_tasks and not any(isinstance(t, rc.ShredTask) for t, _p in window.transfers_window.rows),
+      "prepísať: „Vymazať dokončené“ úlohu odstráni")
+# Plán sa robí mimo hlavného vlákna a dialóg sa ukáže až potom (exec je tu nahradený zamietnutím).
+planned = []
+real_exec = rc.ShredDialog.exec
+rc.ShredDialog.exec = lambda self: planned.append(self.plan) or rc.QDialog.DialogCode.Rejected
+try:
+    (shred_dir / "dalsie.txt").write_bytes(b"x" * 100)
+    rc.ShredDialog.start(window, [str(shred_dir / "dalsie.txt")], lambda: None)
+    check(rc.ShredDialog.planning, "prepísať: plánovanie beží vo vlákne, okno ostalo voľné")
+    for _ in range(100):
+        app.processEvents()
+        if planned:
+            break
+        time.sleep(0.05)
+finally:
+    rc.ShredDialog.exec = real_exec
+check(len(planned) == 1 and len(planned[0].files) == 1 and not rc.ShredDialog.planning, "prepísať: po plánovaní sa ukázal dialóg")
+check((shred_dir / "dalsie.txt").exists(), "prepísať: zamietnutý dialóg nič nezmazal")
 
 # Jedna bežiaca appka
 if WIN:

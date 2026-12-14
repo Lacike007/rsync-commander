@@ -190,8 +190,33 @@ async def main() -> int:
             await pilot.pause()
             check(not go.disabled, "správny výsledok tlačidlo povolí")
             go.press()
-            await wait_for(pilot, lambda: not (left / "tajne.txt").exists() and not isinstance(app.screen, rscc_tui.ShredProgress), 30)
+            await wait_for(pilot, lambda: not (left / "tajne.txt").exists() and bool(app.shred_tasks)
+                           and app.shred_tasks[-1].state == "succeeded", 30)
             check(not (left / "tajne.txt").exists() and (left / "x3.txt").exists(), "Prepísať a zmazať zmaže len vybraný súbor")
+            check(app.shred_tasks[-1].state == "succeeded" and not isinstance(app.screen, rscc_tui.TransfersScreen),
+                  "Prepísať a zmazať: úloha skončila a okno Prenosy sa samo neotvorilo")
+            await pilot.press("ctrl+t")
+            await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.TransfersScreen))
+            check(isinstance(app.screen, rscc_tui.TransfersScreen)
+                  and any(str(task.id) in [k.value for k in app.screen.query_one(rscc_tui.DataTable).rows]
+                          for task in app.shred_tasks),
+                  "Prepísať a zmazať: riadok je v Prenosoch")
+            await pilot.press("x")
+            await pilot.pause()
+            check(not app.shred_tasks, "X v Prenosoch vymaže dokončené prepisovanie")
+            await pilot.press("escape")
+            await pilot.pause()
+            # ukončenie počas prepisovania sa pýta
+            fake = rscc_tui.ShredTask("skúška", 10)
+            app.shred_tasks.append(fake)
+            await app.run_action("quit")
+            await pilot.pause()
+            check(isinstance(app.screen, rscc_tui.Confirm), "ukončenie počas prepisovania sa pýta")
+            app.screen.query_one("#no", rscc_tui.Button).press()
+            await pilot.pause()
+            check(not isinstance(app.screen, rscc_tui.Confirm) and fake.active and not fake.cancelled,
+                  "Počkať nechá prepisovanie bežať")
+            app.shred_tasks.remove(fake)
             rscc.set_shred_offered(False)
             (left / "x4.txt").write_text("4", encoding="utf-8")
             await app.run_action("refresh")
@@ -501,6 +526,7 @@ async def main() -> int:
             Path(changed).write_bytes(os.urandom(5000))
             await pilot.press("delete")
             await pilot.pause()
+            check(bool(app.screen.query("#extra")) == rscc.shred_offered(), "duplikáty: Delete ponúka aj Prepísať a zmazať")
             app.screen.query_one("#yes", rscc_tui.Button).press()
             await pilot.pause(0.3)
             left_over = [p for p in (dup / "1.bin", dup / "x" / "2.bin", dup / "3.bin") if p.exists()]

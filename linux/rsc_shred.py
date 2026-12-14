@@ -103,6 +103,22 @@ def _classify(path: str, st: os.stat_result, parent: tuple[int, int]) -> Item:
     return Item(path, "special", 0, st.st_dev, st.st_ino, parent)
 
 
+APPLEDOUBLE = b"\x00\x05\x16\x07"
+
+
+def _is_appledouble(path: str) -> bool:
+    """Skrytý „._meno“ od macOS (AppleDouble: vlastnosti a náhľad k súboru na FAT/exFAT, sieťových diskoch…)
+    sa spozná podľa značky na začiatku – bežný súbor, ktorý sa len volá „._niečo“, sa k výberu nepridá."""
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    except OSError:
+        return False
+    try:
+        return stat.S_ISREG(os.fstat(fd).st_mode) and os.read(fd, 4) == APPLEDOUBLE
+    finally:
+        os.close(fd)
+
+
 def forbidden(path: str) -> bool:
     """Celý disk (aj pripojený kľúč), domovský priečinok a priečinky priamo v koreni systémového disku
     (/etc, /Users, C:\\Windows) sa ako celok nemažú – ani natrvalo, ani prepísaním. Súbory v koreni kľúča
@@ -190,7 +206,7 @@ def plan(paths: list[str], include: list[str] | None = None) -> Plan:
                 and os.path.abspath(companion) not in [os.path.abspath(p) for p in paths]:
             try:
                 cst = os.lstat(companion)
-                if stat.S_ISREG(cst.st_mode):
+                if stat.S_ISREG(cst.st_mode) and _is_appledouble(companion):
                     walk(companion, cst.st_dev, parent)
                     result.companions.append(companion)
             except OSError:

@@ -362,7 +362,7 @@ EN = {
     "Prepísať a zmazať položky (%d)?": "Overwrite and Delete items (%d)?",
     "Prepíše sa súborov: %d (%s).": "Files to be overwritten: %d (%s).",
     "Aj skryté súbory so značkami macOS (._meno): %d.": "Also hidden files with macOS tags (._name): %d.",
-    "Priebeh uvidíte v okne, prepisovanie sa dá zrušiť.": "You will see the progress in a window; overwriting can be cancelled.",
+    "Priebeh uvidíte v okne Prenosy, prepisovanie sa dá zrušiť.": "You will see the progress in the Transfers window; overwriting can be cancelled.",
     "Súbory s ďalším menom (pevný odkaz): %d – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.": "Files with another name (hard link): %d – they will not be overwritten, as they would be destroyed under the other name too; only this name is deleted.",
     "Vynechá sa:": "Skipped:",
     "V Koši na tomto disku je %d položiek (%s). Prepísať aj tie.": "The Trash on this disk holds %d items (%s). Overwrite those too.",
@@ -383,6 +383,14 @@ EN = {
     "priečinok sa medzitým zmenil – vynechané": "the folder changed in the meantime – skipped",
     "%s: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%s: cloud-only or special Windows file – skipped",
     "%s: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%s: a whole disk, the home folder or a system folder is not deleted this way",
+    "Prepísať a zmazať: „%s“": "Overwrite and Delete: “%s”",
+    "Prepísať a zmazať: položky (%d)": "Overwrite and Delete: Items (%d)",
+    "Prepisovanie beží – priebeh v Prenosoch (Ctrl+T).": "Overwriting is running – progress is in Transfers (Ctrl+T).",
+    "▶ prepisujem": "▶ overwriting",
+    "Prepisovanie ešte beží": "Overwriting Is Still Running",
+    "Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú.": "If you quit the app now, the file being overwritten will stay damaged and the other items will not be deleted.",
+    "Zrušiť a ukončiť": "Cancel and Quit",
+    "Počkať": "Wait",
 }
 
 HELP_SK = """Rsync Commander v termináli – dva panely
@@ -1104,32 +1112,31 @@ class ShredScreen(Dialog):
             self.dismiss(None)
 
 
-class ShredProgress(Dialog):
-    """Priebeh prepisovania; Zrušiť (alebo Esc) zastaví po aktuálnom bloku."""
+class ShredTask:
+    """Jedno prepisovanie na pozadí; zobrazuje sa v Prenosoch (Ctrl+T)."""
+    _counter = 0
 
-    def __init__(self, plan):
-        super().__init__()
-        self.plan = plan
+    def __init__(self, title: str, total: int):
+        ShredTask._counter += 1
+        self.id = f"shred{ShredTask._counter}"
+        self.title = title
+        self.state = "running"  # running / succeeded / failed / cancelled
+        self.done = 0
+        self.total = total
+        self.current = ""
+        self.errors: list[str] = []
+        self.damaged: str | None = None
         self.cancelled = False
+        self.stopped = threading.Event()  # nastaví worker hneď po skončení zápisu
 
-    def compose(self) -> ComposeResult:
-        with Vertical():
-            yield Static(Text(T("Prepisujem a mažem…")), classes="title")
-            yield ProgressBar(total=max(self.plan.total, 1), show_eta=False, id="shredbar")
-            yield Static("", id="shredfile")
-            with Horizontal(classes="buttons"):
-                yield Button(T("Zrušiť"), id="stop")
+    @property
+    def active(self) -> bool:
+        return self.state == "running"
 
-    def update(self, done: int, path: str) -> None:
-        self.query_one("#shredbar", ProgressBar).update(progress=done)
-        self.query_one("#shredfile", Static).update(Text(core.safe(os.path.basename(path)) + " – "
-                                                         + core.human_size(done) + " / " + core.human_size(self.plan.total)))
-
-    def action_cancel(self) -> None:
-        self.cancelled = True
-
-    def on_button_pressed(self, event: Button.Pressed) -> None:
-        self.cancelled = True
+    @property
+    def text(self) -> str:
+        line = core.human_size(self.done) + " / " + core.human_size(self.total)
+        return line + (" · " + core.safe(os.path.basename(self.current)) if self.current and self.active else "")
 
 
 def devices():
@@ -1637,6 +1644,10 @@ class TransfersScreen(ModalScreen):
         for job in self.app.jobs:  # type: ignore[attr-defined]
             state = T("⏸ pozastavené") if job.running_paused else states[job.state]
             table.add_row(Text(state), shown(job.title), shown(job.text), key=str(job.id))
+        shred_states = {"running": T("▶ prepisujem"), "succeeded": T("✓ hotovo"), "failed": T("✗ chyba"),
+                        "cancelled": T("■ zrušené")}
+        for task in self.app.shred_tasks:  # type: ignore[attr-defined]
+            table.add_row(Text(shred_states[task.state]), shown(task.title), shown(task.text), key=task.id)
         if table.row_count:
             table.move_cursor(row=min(keep, table.row_count - 1), animate=False)
 
@@ -1647,12 +1658,23 @@ class TransfersScreen(ModalScreen):
         key = table.coordinate_to_cell_key((table.cursor_row, 0)).row_key.value
         return next((j for j in self.app.jobs if str(j.id) == key), None)  # type: ignore[attr-defined]
 
+    def selected_shred(self):
+        table = self.query_one(DataTable)
+        if not table.row_count:
+            return None
+        key = table.coordinate_to_cell_key((table.cursor_row, 0)).row_key.value
+        return next((t for t in self.app.shred_tasks if t.id == key), None)  # type: ignore[attr-defined]
+
     def action_pause(self) -> None:
         job = self.selected_job()
         if job:
             self.app.toggle_pause(job)  # type: ignore[attr-defined]
 
     def action_cancel_job(self) -> None:
+        task = self.selected_shred()
+        if task:
+            task.cancelled = True
+            return
         job = self.selected_job()
         if job:
             self.app.cancel_job(job)  # type: ignore[attr-defined]
@@ -1679,6 +1701,7 @@ class TransfersScreen(ModalScreen):
 
     def action_clear(self) -> None:
         self.app.jobs[:] = [j for j in self.app.jobs if j.active]  # type: ignore[attr-defined]
+        self.app.shred_tasks[:] = [t for t in self.app.shred_tasks if t.active]  # type: ignore[attr-defined]
         self.refresh_rows()
 
     def action_close(self) -> None:
@@ -1960,7 +1983,22 @@ class DuplicatesScreen(ModalScreen):
             self.app.notify(T("V niektorej skupine sú označené všetky kópie – jedna musí ostať."), severity="error", markup=False)
             return
 
+        def verified(path: str) -> bool:
+            group = next(g for g in self.groups if any(p == path for p, _ in g))
+            keepers = [p for p, _ in group if p not in self.marked]
+            return self.unchanged(path) and any(self.unchanged(p) for p in keepers)
+
         def confirmed(yes) -> None:
+            if yes == "extra":
+                # Prepísať a zmazať: najprv tá istá kontrola ako pri mazaní; okno sa zavrie (zoznam sa potom načíta nanovo).
+                paths = sorted(self.marked)
+                if not all(verified(path) for path in paths):
+                    self.app.notify(T("medzitým sa zmenil, nezmazaný"), severity="error", markup=False)
+                    return
+                app = self.app
+                self.dismiss(None)
+                app._shred_prepare(app.active, paths)
+                return
             if not yes:
                 return
             failed = []
@@ -1984,7 +2022,8 @@ class DuplicatesScreen(ModalScreen):
             if failed:
                 self.app.notify(core.safe("\n".join(failed[:5])), severity="error", markup=False)
         self.app.push_screen(Confirm(T("Zmazať"), T("Zmazať označené duplikáty (%d)? Nedá sa to vrátiť.") % len(self.marked),
-                                     T("Zmazať"), danger=True), confirmed)
+                                     T("Zmazať"), danger=True,
+                                     extra=T("Prepísať a zmazať…") if core.shred_offered() else None), confirmed)
 
     def unchanged(self, path: str) -> bool:
         known = self.digests.get(path)
@@ -2606,6 +2645,7 @@ class Commander(App):
         self.start = (left, right)
         self.escape_at = 0.0
         self.jobs: list[Job] = []
+        self.shred_tasks: list[ShredTask] = []
         sort = self.settings.get("sort")
         self.start_sort = (sort[0], bool(sort[1])) if isinstance(sort, list) and len(sort) == 2 \
             and sort[0] in ("name", "ext", "size", "mtime") else ("name", False)
@@ -3072,9 +3112,7 @@ class Commander(App):
                 self._shred_plain(pane, paths)
                 return
             full = shred.plan(paths, include=trash[0]) if answer[1] else plan
-            screen = ShredProgress(full)
-            self.push_screen(screen)
-            self._shred_run(pane, full, screen)
+            self._shred_run(pane, full, paths)
         self.call_from_thread(self.push_screen, ShredScreen(paths, plan, info, trash), chosen)
 
     @work(thread=True)
@@ -3085,28 +3123,43 @@ class Commander(App):
             self.call_from_thread(self.notify, core.safe("\n".join(errors[:6])), severity="error", markup=False, timeout=15)
         self.call_from_thread(self._reload_after, pane, None)
 
+    def _shred_run(self, pane: Pane, plan, paths: list[str]) -> None:
+        name = core.safe(os.path.basename(paths[0])) if len(paths) == 1 else ""
+        title = T("Prepísať a zmazať: „%s“") % name if len(paths) == 1 else T("Prepísať a zmazať: položky (%d)") % len(paths)
+        task = ShredTask(title, plan.total)
+        self.shred_tasks.append(task)
+        self.notify(T("Prepisovanie beží – priebeh v Prenosoch (Ctrl+T)."), markup=False)
+        self._shred_work(pane, plan, task)
+
     @work(thread=True)
-    def _shred_run(self, pane: Pane, plan, screen: "ShredProgress") -> None:
+    def _shred_work(self, pane: Pane, plan, task: ShredTask) -> None:
         last = [0.0]
+
+        def apply(done: int, path: str) -> None:
+            task.done, task.current = done, path
 
         def step(done: int, path: str) -> None:
             if time.monotonic() - last[0] > 0.2:
                 last[0] = time.monotonic()
-                self.call_from_thread(screen.update, done, path)
+                self.call_from_thread(apply, done, path)
         try:
-            errors, damaged = shredder().run(plan, step, lambda: screen.cancelled)
+            errors, damaged = shredder().run(plan, step, lambda: task.cancelled)
         except Exception as problem:  # noqa: BLE001 – priebeh nesmie ostať visieť
             errors, damaged = [f"{type(problem).__name__}: {problem}"], None
+        task.stopped.set()
 
         def finished() -> None:
-            screen.dismiss(None)
+            task.errors, task.damaged = list(errors), damaged
+            task.state = "failed" if (damaged or errors) else ("cancelled" if task.cancelled else "succeeded")
+            if task.state == "succeeded":
+                task.done = task.total
             if damaged:
                 self.notify(T("Súbor „%s“ sa stihol prepísať len čiastočne – jeho obsah je už poškodený, meno ostalo. Ostatné nezmazané položky sú nedotknuté.") % core.safe(os.path.basename(damaged))
                             + ("\n" + core.safe("\n".join(errors[:4])) if errors else ""),
                             severity="warning", markup=False, timeout=15)
             elif errors:
                 self.notify(core.safe("\n".join(errors[:6])), severity="error", markup=False, timeout=15)
-            elif screen.cancelled:
+            elif task.cancelled:
                 self.notify(T("Prepisovanie zrušené"), markup=False)
             else:
                 self.notify(T("Prepísané a zmazané: %d") % len([i for i in plan.items if i.kind != "dir"]), markup=False)
@@ -4053,6 +4106,21 @@ class Commander(App):
         self.push_screen(Ask(T("Heslo"), label, "", "OK", password=True, save_label=save), answered)
 
     def action_quit(self) -> None:
+        shreds = [t for t in self.shred_tasks if t.active]
+        if shreds:
+            def shred_answer(yes) -> None:
+                if not yes:
+                    return
+                for task in shreds:
+                    task.cancelled = True
+                deadline = time.monotonic() + 5
+                for task in shreds:  # worker sa zastaví po aktuálnom 1 MB bloku
+                    task.stopped.wait(max(0.0, deadline - time.monotonic()))
+                self.finish()
+            self.push_screen(Confirm(T("Prepisovanie ešte beží"),
+                                     T("Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú."),
+                                     T("Zrušiť a ukončiť"), danger=True, no=T("Počkať")), shred_answer)
+            return
         active = [j for j in self.jobs if j.active]
         if not active:
             self.finish()

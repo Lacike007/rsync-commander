@@ -201,7 +201,7 @@ EN = {
     "Prepísať a zmazať položky (%d)?": "Overwrite and Delete items (%d)?",
     "Prepíše sa súborov: %d (%s).": "Files to be overwritten: %d (%s).",
     "Aj skryté súbory so značkami macOS (._meno): %d.": "Also hidden files with macOS tags (._name): %d.",
-    "Priebeh uvidíte v okne, prepisovanie sa dá zrušiť.": "You will see the progress in a window; overwriting can be cancelled.",
+    "Priebeh uvidíte v okne Prenosy, prepisovanie sa dá zrušiť.": "You will see the progress in the Transfers window; overwriting can be cancelled.",
     "Súbory s ďalším menom (pevný odkaz): %d – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.": "Files with another name (hard link): %d – they will not be overwritten, as they would be destroyed under the other name too; only this name is deleted.",
     "Vynechá sa:": "Skipped:",
     "V Koši na tomto disku je %d položiek (%s). Prepísať aj tie.": "The Trash on this disk holds %d items (%s). Overwrite those too.",

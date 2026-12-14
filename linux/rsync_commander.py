@@ -1369,7 +1369,7 @@ EN = {
     "Prepísať a zmazať položky (%d)?": "Overwrite and Delete items (%d)?",
     "Prepíše sa súborov: %d (%s).": "Files to be overwritten: %d (%s).",
     "Aj skryté súbory so značkami macOS (._meno): %d.": "Also hidden files with macOS tags (._name): %d.",
-    "Priebeh uvidíte v okne, prepisovanie sa dá zrušiť.": "You will see the progress in a window; overwriting can be cancelled.",
+    "Priebeh uvidíte v okne Prenosy, prepisovanie sa dá zrušiť.": "You will see the progress in the Transfers window; overwriting can be cancelled.",
     "Súbory s ďalším menom (pevný odkaz): %d – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.": "Files with another name (hard link): %d – they will not be overwritten, as they would be destroyed under the other name too; only this name is deleted.",
     "Vynechá sa:": "Skipped:",
     "V Koši na tomto disku je %d položiek (%s). Prepísať aj tie.": "The Trash on this disk holds %d items (%s). Overwrite those too.",
@@ -1389,6 +1389,15 @@ EN = {
     "%s: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%s: cloud-only or special Windows file – skipped",
     "%s: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%s: a whole disk, the home folder or a system folder is not deleted this way",
     "Niektoré položky sa nepodarilo zmazať": "Some items could not be deleted",
+    "Prepísať a zmazať: „%s“": "Overwrite and Delete: “%s”",
+    "Prepísať a zmazať: položky (%d)": "Overwrite and Delete: Items (%d)",
+    "Prepisovanie ešte beží": "Overwriting Is Still Running",
+    "Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú.": "If you quit the app now, the file being overwritten will stay damaged and the other items will not be deleted.",
+    "Zrušiť a ukončiť": "Cancel and Quit",
+    "Počkať": "Wait",
+    "Prepísané a zmazané": "Overwritten and deleted",
+    "Súbor „%s“ je poškodený.": "The file “%s” is damaged.",
+    "Zrušiť prepisovanie": "Cancel Overwriting",
 }
 
 
@@ -7262,6 +7271,47 @@ class Job:
             return 0.0
 
 
+class ShredTask:
+    """Úloha „Prepísať a zmazať“ v zozname Prenosy. Stav drží len hlavné vlákno; vlákno s prepisovaním ho nemení."""
+
+    def __init__(self, title: str, total: int) -> None:
+        self.title = title
+        self.total = total
+        self.state = "running"   # running, succeeded, failed, cancelled
+        self.done = 0
+        self.current = ""
+        self.errors: list[str] = []
+        self.damaged: str | None = None
+        self.cancel_requested = False
+        self.thread: threading.Thread | None = None
+
+    @property
+    def active(self) -> bool:
+        return self.state == "running"
+
+    @property
+    def percent(self) -> int:
+        return int(min(self.done, self.total) * 100 / self.total) if self.total else 0
+
+    def cancel(self) -> None:
+        self.cancel_requested = True
+
+    def status_text(self) -> str:
+        if self.state == "running":
+            text = T("Prepisujem a mažem…")
+            if self.current:
+                text += " " + os.path.basename(self.current) + f" – {human_size(self.done)} / {human_size(self.total)}"
+            return text
+        if self.state == "succeeded":
+            return T("Prepísané a zmazané")
+        text = T("zrušené") if self.state == "cancelled" else T("Niektoré položky sa nepodarilo prepísať a zmazať")
+        if self.damaged:
+            text += " – " + T("Súbor „%s“ je poškodený.") % os.path.basename(self.damaged)
+        elif self.errors:
+            text += ": " + self.errors[0]
+        return text
+
+
 class Transfers(QWidget):
     """Prenosy: jadro `--headless … --json` a jeho priebeh po riadkoch. Bežia naraz, alebo po jednom (fronta,
     podľa Nastavení). Všetky úlohy tohto behu (aj dokončené) ostávajú v zozname pre okno Prenosy."""
@@ -7272,6 +7322,7 @@ class Transfers(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.jobs: list[Job] = []
+        self.shred_tasks: list[ShredTask] = []
         self.queue: list[Job] = []
         self.active: list[Job] = []
         # Prenos, ktorého priebeh ukazuje riadok pod panelmi a výstup výpis.
@@ -7344,6 +7395,19 @@ class Transfers(QWidget):
     @property
     def busy(self) -> bool:
         return bool(self.active)
+
+    @property
+    def shredding(self) -> bool:
+        return any(t.active for t in self.shred_tasks)
+
+    def add_shred(self, task: ShredTask) -> None:
+        self.shred_tasks.append(task)
+        self.changed.emit()
+
+    def remove_shred(self, task: ShredTask) -> None:
+        if not task.active and task in self.shred_tasks:
+            self.shred_tasks.remove(task)
+            self.changed.emit()
 
     @property
     def current(self) -> Job | None:
@@ -7766,6 +7830,7 @@ class Transfers(QWidget):
 
     def clear_finished(self) -> None:
         self.jobs = [j for j in self.jobs if j.state not in ("succeeded", "failed", "cancelled")]
+        self.shred_tasks = [t for t in self.shred_tasks if t.active]
         # Aj prebehnuté naplánované (jednorazové, ktoré už nebežia).
         if SCHEDULER is not None:
             for item in SCHEDULER.items:
@@ -7815,7 +7880,7 @@ class TransfersWindow(QDialog):
         layout.addWidget(self.empty, 1)
         layout.addWidget(self.list, 1)
         layout.addLayout(buttons)
-        self.rows: list[tuple[Job, dict]] = []
+        self.rows: list[tuple[Job | ShredTask, dict]] = []
         transfers.changed.connect(self.reload)
         if SCHEDULER is not None:
             SCHEDULER.changed.connect(self.reload_scheduled)
@@ -7832,7 +7897,7 @@ class TransfersWindow(QDialog):
         for item in items:
             self.scheduled_layout.addWidget(self._scheduled_row(item))
         self.scheduled.setVisible(bool(items))
-        self.empty.setVisible(not self.transfers.jobs and not items)
+        self.empty.setVisible(not self.transfers.jobs and not self.transfers.shred_tasks and not items)
 
     def _scheduled_row(self, item: dict) -> QWidget:
         widget = QWidget()
@@ -7911,7 +7976,7 @@ class TransfersWindow(QDialog):
             SCHEDULER.remove(item_id)
 
     def reload(self) -> None:
-        jobs = list(reversed(self.transfers.jobs))
+        jobs = list(reversed(self.transfers.shred_tasks)) + list(reversed(self.transfers.jobs))
         has_scheduled = SCHEDULER is not None and bool(SCHEDULER.items)
         self.empty.setVisible(not jobs and not has_scheduled)
         self.list.setVisible(bool(jobs))
@@ -7920,13 +7985,65 @@ class TransfersWindow(QDialog):
             self.list.clear()
             self.rows = []
             for job in jobs:
-                widget, parts = self._row(job)
+                widget, parts = self._shred_row(job) if isinstance(job, ShredTask) else self._row(job)
                 item = QListWidgetItem(self.list)
                 item.setSizeHint(widget.sizeHint())
                 self.list.setItemWidget(item, widget)
                 self.rows.append((job, parts))
         for job, parts in self.rows:
-            self._update(job, parts)
+            if isinstance(job, ShredTask):
+                self._update_shred(job, parts)
+            else:
+                self._update(job, parts)
+
+    def _shred_row(self, task: ShredTask) -> tuple[QWidget, dict]:
+        widget = QWidget()
+        widget.setObjectName("transferRow")
+        widget.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        title = QLabel(task.title)
+        title.setTextFormat(Qt.TextFormat.PlainText)
+        title.setToolTip(plain(task.title))
+        font = title.font()
+        font.setWeight(font.Weight.Medium)
+        title.setFont(font)
+        title.setMinimumWidth(80)
+        stop = QToolButton()
+        stop.setAutoRaise(True)
+        stop.clicked.connect(lambda _=False, t=task: self._stop_shred(t))
+        progress = QProgressBar()
+        progress.setTextVisible(False)
+        progress.setMaximumHeight(6)
+        progress.setRange(0, 100)
+        status = QLabel()
+        status.setTextFormat(Qt.TextFormat.PlainText)
+        status.setWordWrap(True)
+        status.setStyleSheet("color: palette(placeholder-text)")
+        top = QHBoxLayout()
+        top.addWidget(title, 1)
+        top.addWidget(stop)
+        column = QVBoxLayout(widget)
+        column.setContentsMargins(12, 8, 12, 8)
+        column.setSpacing(5)
+        column.addLayout(top)
+        column.addWidget(progress)
+        column.addWidget(status)
+        return widget, {"stop": stop, "progress": progress, "status": status, "row": widget}
+
+    def _update_shred(self, task: ShredTask, parts: dict) -> None:
+        active = task.active
+        parts["stop"].setIcon(QIcon.fromTheme("process-stop" if active else "edit-delete-remove", QIcon.fromTheme("window-close")))
+        if parts["stop"].icon().isNull():
+            parts["stop"].setText("✕")
+        parts["stop"].setToolTip(T("Zrušiť prepisovanie") if active else T("Odstrániť zo zoznamu"))
+        parts["progress"].setVisible(active)
+        parts["progress"].setValue(task.percent)
+        parts["status"].setText(task.status_text())
+
+    def _stop_shred(self, task: ShredTask) -> None:
+        if task.active:
+            task.cancel()
+        else:
+            self.transfers.remove_shred(task)
 
     def _row(self, job: Job) -> tuple[QWidget, dict]:
         widget = QWidget()
@@ -13063,8 +13180,22 @@ class SpaceDialog(QDialog):
                           parent=self)
         box.setInformativeText(T("Uvoľní sa približne %s, keď kôš vyprázdnite. Z koša ich ešte môžete vrátiť.") % human_size(size))
         go = box.addButton(T("Presunúť do koša"), QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+        shred = None
+        if shred_offered():
+            shred = box.addButton(T("Prepísať a zmazať…"), QMessageBox.ButtonRole.DestructiveRole)
+            box.setInformativeText(box.informativeText() + "\n\n" + T("Ponuku „Prepísať a zmazať“ vypnete v Nastaveniach → Súbory a prenosy → Súbory."))
+        cancel = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+        box.setEscapeButton(cancel)
+        self.trash_box = box   # pre testy
         box.exec()
+        if shred is not None and box.clickedButton() is shred:
+            def reloaded() -> None:
+                self.trashed = True
+                self.load()
+                self.window_.left.reload()
+                self.window_.right.reload()
+            ShredDialog.start(self.window_, [os.path.join(self.folder, c[0]) for c in chosen], reloaded)
+            return
         if box.clickedButton() is not go:
             return
         failed = [c[0] for c in chosen if not QFile.moveToTrash(os.path.join(self.folder, c[0]))]
@@ -13260,8 +13391,29 @@ class DuplicatesDialog(QDialog):
         box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Presunúť označené súbory (%d) do koša?") % len(self.marked), parent=self)
         box.setInformativeText(T("Z koša ich ešte môžete vrátiť."))
         go = box.addButton(T("Presunúť do koša"), QMessageBox.ButtonRole.AcceptRole)
-        box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+        shred = None
+        if shred_offered():
+            shred = box.addButton(T("Prepísať a zmazať…"), QMessageBox.ButtonRole.DestructiveRole)
+            box.setInformativeText(box.informativeText() + "\n\n" + T("Ponuku „Prepísať a zmazať“ vypnete v Nastaveniach → Súbory a prenosy → Súbory."))
+        cancel = box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+        box.setEscapeButton(cancel)
+        self.trash_box = box   # pre testy
         box.exec()
+        if shred is not None and box.clickedButton() is shred:
+            paths = sorted(self.marked)
+
+            def reloaded() -> None:
+                gone = {path for path in paths if not os.path.lexists(path)}
+                self.trashed = self.trashed or bool(gone)
+                self.groups = [g for g in ([item for item in g if item[0] not in gone] for g in self.groups) if len(g) > 1]
+                self.marked -= gone
+                self.fill()
+                main = self.parent()
+                if hasattr(main, "left"):
+                    main.left.reload()
+                    main.right.reload()
+            ShredDialog.start(self.parent(), paths, reloaded)
+            return
         if box.clickedButton() is not go:
             return
         failed = {path for path in self.marked if not QFile.moveToTrash(path)}
@@ -14763,7 +14915,7 @@ class ShredDialog(QDialog):
         summary = T("Prepíše sa súborov: %d (%s).") % (len(plan.files), human_size(plan.total))
         if plan.companions:
             summary += " " + T("Aj skryté súbory so značkami macOS (._meno): %d.") % len(plan.companions)
-        summary += " " + T("Priebeh uvidíte v okne, prepisovanie sa dá zrušiť.")
+        summary += " " + T("Priebeh uvidíte v okne Prenosy, prepisovanie sa dá zrušiť.")
         for text in [summary] + ([T("Súbory s ďalším menom (pevný odkaz): %d – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.") % len(plan.hardlinks)] if plan.hardlinks else []) \
                 + ([T("Vynechá sa:") + "\n" + "\n".join(plan.problems[:4])] if plan.problems else []):
             label = QLabel(text)
@@ -14815,16 +14967,44 @@ class ShredDialog(QDialog):
         self.choice = choice
         self.accept()
 
+    planning = False
+
     @staticmethod
     def start(window: QWidget, paths: list[str], reload) -> None:
+        """Plán, druh disku a Kôš sa zisťujú vo vlákne (veľký strom nezmrazí okno); potom sa ukáže dialóg."""
+        if ShredDialog.planning:
+            return
+        ShredDialog.planning = True
         folder = os.path.dirname(os.path.abspath(paths[0]))
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            plan = rsc_shred.plan(paths)
-            info = rsc_shred.disk_info(folder)
-            trash = rsc_shred.trash_summary(folder)
-        finally:
+        state: dict = {"result": None}
+
+        def work() -> None:
+            try:
+                state["result"] = (rsc_shred.plan(paths), rsc_shred.disk_info(folder), rsc_shred.trash_summary(folder), None)
+            except Exception as problem:  # noqa: BLE001
+                state["result"] = (None, None, None, f"{type(problem).__name__}: {problem}")
+        thread = threading.Thread(target=work, daemon=True)
+        QApplication.setOverrideCursor(Qt.CursorShape.BusyCursor)
+        thread.start()
+        timer = QTimer(window)
+
+        def tick() -> None:
+            if thread.is_alive():
+                return
+            timer.stop()
+            timer.deleteLater()
             QApplication.restoreOverrideCursor()
+            ShredDialog.planning = False
+            plan, info, trash, problem = state["result"] or (None, None, None, "?")
+            if problem:
+                plain_warning(window, T("Niektoré položky sa nepodarilo prepísať a zmazať"), problem)
+                return
+            ShredDialog._ask(window, paths, plan, info, trash, reload)
+        timer.timeout.connect(tick)
+        timer.start(50)
+
+    @staticmethod
+    def _ask(window: QWidget, paths: list[str], plan, info, trash, reload) -> None:
         dialog = ShredDialog(window, paths, plan, info, trash)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
@@ -14836,42 +15016,48 @@ class ShredDialog(QDialog):
             return
         if dialog.trash_box.isChecked():
             plan = rsc_shred.plan(paths, include=trash[0])
-        ShredDialog.run(window, plan, reload)
+        ShredDialog.run(window, plan, reload, paths)
 
     @staticmethod
-    def run(window: QWidget, plan: "rsc_shred.Plan", reload) -> None:
-        total = plan.total
-        progress = QProgressDialog(T("Prepisujem a mažem…"), T("Zrušiť"), 0, 1000, window)
-        progress.setWindowTitle("Rsync Commander")
-        progress.setWindowModality(Qt.WindowModality.WindowModal)
-        progress.setMinimumDuration(0)
-        progress.setAutoClose(False)
-        progress.setAutoReset(False)
-        state = {"done": 0, "path": "", "result": None, "cancel": False}
+    def run(window: QWidget, plan: "rsc_shred.Plan", reload, paths: list[str] | None = None) -> None:
+        """Prepisovanie vo vlákne; priebeh sa ukazuje ako úloha v okne Prenosy (stav mení len časovač v hlavnom vlákne)."""
+        # Plán nenesie vybrané cesty: bez nich sa názov vezme z poslednej položky plánu (poradie: obsah pred priečinkom).
+        names = [os.path.basename(p.rstrip("/\\")) for p in paths] if paths else [os.path.basename(plan.items[-1].path.rstrip("/\\")) if plan.items else "…"]
+        title = T("Prepísať a zmazať: „%s“") % names[0] if len(names) == 1 else T("Prepísať a zmazať: položky (%d)") % len(names)
+        task = ShredTask(title, plan.total)
+        feed = {"done": 0, "path": "", "result": None}
 
         def work() -> None:
             def step(done: int, path: str) -> None:
-                state["done"], state["path"] = done, path
+                feed["done"], feed["path"] = done, path
             try:
-                state["result"] = rsc_shred.run(plan, step, lambda: state["cancel"])
+                feed["result"] = rsc_shred.run(plan, step, lambda: task.cancel_requested)
             except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
-                state["result"] = ([f"{type(problem).__name__}: {problem}"], None)
-        thread = threading.Thread(target=work, daemon=True)
-        progress.canceled.connect(lambda: state.__setitem__("cancel", True))
-        thread.start()
-        timer = QTimer(progress)
+                feed["result"] = ([f"{type(problem).__name__}: {problem}"], None)
+        task.thread = threading.Thread(target=work, daemon=True)
+        transfers = window.transfers
+        transfers.add_shred(task)
+        window.show_transfers()
+        task.thread.start()
+        timer = QTimer(window)
 
         def tick() -> None:
-            if total:
-                progress.setValue(int(state["done"] * 1000 / total))
-            if state["path"]:
-                progress.setLabelText(T("Prepisujem a mažem…") + "\n" + os.path.basename(state["path"])
-                                      + f" – {human_size(state['done'])} / {human_size(total)}")
-            if thread.is_alive():
+            alive = task.thread.is_alive()
+            if (task.done, task.current) != (feed["done"], feed["path"]):
+                task.done, task.current = feed["done"], feed["path"]
+                if alive:
+                    transfers.changed.emit()
+            if alive:
                 return
             timer.stop()
-            progress.close()
-            errors, damaged = state["result"] or ([], None)
+            timer.deleteLater()
+            errors, damaged = feed["result"] or ([], None)
+            task.errors, task.damaged = list(errors), damaged
+            if damaged or task.cancel_requested:
+                task.state = "cancelled" if (damaged or not errors) else "failed"
+            else:
+                task.state = "failed" if errors else "succeeded"
+            transfers.changed.emit()
             reload()
             if damaged:
                 plain_warning(window, T("Prepisovanie zrušené"),
@@ -16196,7 +16382,7 @@ class MainWindow(QMainWindow):
 
     def rebuild(self) -> None:
         """Po zmene jazyka: okno sa postaví nanovo. Kým beží prenos, zmena sa prejaví až pri ďalšom spustení."""
-        if self.transfers.busy or self.transfers.queue or self.pending:
+        if self.transfers.busy or self.transfers.queue or self.pending or self.transfers.shredding:
             self.warn(T("Jazyk sa zmení pri ďalšom spustení"), T("Práve beží prenos, okno sa preto teraz nepostaví nanovo."))
             return
         if self.remote_editor.sessions:
@@ -16704,6 +16890,24 @@ class MainWindow(QMainWindow):
             event.ignore()
             self.hide()
             return
+        if self.transfers.shredding and not self.rebuilding:
+            box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", T("Prepisovanie ešte beží"), parent=self)
+            box.setInformativeText(T("Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú."))
+            wait = box.addButton(T("Počkať"), QMessageBox.ButtonRole.RejectRole)
+            box.addButton(T("Zrušiť a ukončiť"), QMessageBox.ButtonRole.DestructiveRole)
+            box.setDefaultButton(wait)
+            box.setEscapeButton(wait)
+            box.exec()
+            if box.clickedButton() is wait:
+                self.quitting = False
+                event.ignore()
+                return
+            deadline = time.monotonic() + 2.0
+            for task in self.transfers.shred_tasks:
+                task.cancel()
+            for task in self.transfers.shred_tasks:
+                if task.thread is not None and task.thread.is_alive():
+                    task.thread.join(max(0.0, deadline - time.monotonic()))
         pending = SCHEDULER.pending if SCHEDULER is not None and SCHEDULER.window_ is self else []
         if pending and not self.transfers.busy:
             first = pending[0]

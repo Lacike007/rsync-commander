@@ -1,4 +1,4 @@
-// „Prepísať a zmazať“ v okne na macOS: potvrdenie so súčtom a priebeh so zrušením. Jadro je v Shred.swift.
+// „Prepísať a zmazať“ v okne na macOS: potvrdenie so súčtom; priebeh a zrušenie sú v okne Prenosy (ShredTask). Jadro je v Shred.swift.
 #if canImport(AppKit)
 import AppKit
 
@@ -9,19 +9,19 @@ final class ShredFlow: NSObject, NSTextFieldDelegate {
     private var answer = 0
     private var goButton: NSButton?
     private let field = NSTextField(string: "")
-    private var cancelled = false
-    private let lock = NSLock()
+    private let showTransfers: () -> Void
     /// Kým beží, drží sa sám (dialóg a vlákno naň len slabo odkazujú).
     private static var running: [ShredFlow] = []
 
     /// Spustí potvrdenie; `finished` dostane text do stavového riadka (aj pri chybách – tie ukáže zvlášť).
-    static func start(paths: [String], window: NSWindow, finished: @escaping (String) -> Void) {
-        let flow = ShredFlow(paths: paths, window: window, finished: finished)
+    static func start(paths: [String], window: NSWindow, showTransfers: @escaping () -> Void = {}, finished: @escaping (String) -> Void) {
+        let flow = ShredFlow(paths: paths, window: window, showTransfers: showTransfers, finished: finished)
         running.append(flow)
         flow.prepare()
     }
 
-    private init(paths: [String], window: NSWindow, finished: @escaping (String) -> Void) {
+    private init(paths: [String], window: NSWindow, showTransfers: @escaping () -> Void, finished: @escaping (String) -> Void) {
+        self.showTransfers = showTransfers
         self.paths = paths
         self.window = window
         self.finished = finished
@@ -79,7 +79,7 @@ final class ShredFlow: NSObject, NSTextFieldDelegate {
 
     /// Pre --dialog-snapshots: potvrdenie pre zadaný druh disku (bez spustenia).
     static func previewAlert(paths: [String], info: Shred.DiskInfo, trashCount: Int) -> NSAlert {
-        let flow = ShredFlow(paths: paths, window: NSWindow(), finished: { _ in })
+        let flow = ShredFlow(paths: paths, window: NSWindow(), showTransfers: {}, finished: { _ in })
         return flow.makeAlert(plan: Shred.plan(paths), info: info, trash: ([], trashCount, Int64(trashCount) * 1_300_000)).alert
     }
 
@@ -113,7 +113,7 @@ final class ShredFlow: NSObject, NSTextFieldDelegate {
         if !plan.companions.isEmpty {
             summary += " " + L("Aj skryté súbory so značkami macOS (._meno): \(plan.companions.count).")
         }
-        summary += " " + L("Priebeh uvidíte v okne, prepisovanie sa dá zrušiť.")
+        summary += " " + L("Priebeh uvidíte v okne Prenosy, prepisovanie sa dá zrušiť.")
         views.append(small(summary))
         if !plan.hardlinks.isEmpty {
             views.append(small(L("Súbory s ďalším menom (pevný odkaz): \(plan.hardlinks.count) – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.")))
@@ -183,62 +183,41 @@ final class ShredFlow: NSObject, NSTextFieldDelegate {
     }
 
     private func run(_ plan: Shred.Plan) {
-        let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 120), styleMask: [.titled], backing: .buffered, defer: false)
-        let title = NSTextField(labelWithString: L("Prepisujem a mažem…"))
-        title.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
-        let bar = NSProgressIndicator()
-        bar.isIndeterminate = plan.total == 0
-        bar.minValue = 0
-        bar.maxValue = Double(max(plan.total, 1))
-        bar.startAnimation(nil)
-        let current = NSTextField(labelWithString: "")
-        current.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
-        current.lineBreakMode = .byTruncatingMiddle
-        let stop = NSButton(title: L("Zrušiť"), target: self, action: #selector(cancelTapped))
-        stop.keyEquivalent = "\u{1b}"
-        let stack = NSStackView(views: [title, bar, current, stop])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 10
-        stack.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 16, right: 20)
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        bar.widthAnchor.constraint(equalToConstant: 380).isActive = true
-        current.widthAnchor.constraint(equalToConstant: 380).isActive = true
-        sheet.contentView = stack
-        window.beginSheet(sheet)
+        let names = paths.map { ($0 as NSString).lastPathComponent }
+        let task = ShredTask(title: paths.count == 1 ? L("Prepísať a zmazať: „\(names[0])“") : L("Prepísať a zmazať: položky (\(paths.count))"),
+                             total: plan.total)
+        ShredTasks.add(task)
+        showTransfers()
 
-        let total = plan.total
         DispatchQueue.global(qos: .userInitiated).async {
             var lastUpdate = Date.distantPast
             let result = Shred.run(plan, progress: { done, path in
                 // Najviac 10-krát za sekundu, nech hlavné vlákno nezahltíme.
-                guard Date().timeIntervalSince(lastUpdate) > 0.1 || done == total else { return }
+                guard Date().timeIntervalSince(lastUpdate) > 0.1 || done == plan.total else { return }
                 lastUpdate = Date()
                 DispatchQueue.main.async {
-                    bar.doubleValue = Double(done)
-                    current.stringValue = "\((path as NSString).lastPathComponent) – \(Self.size(done)) / \(Self.size(total))"
+                    guard task.isActive else { return }
+                    task.done = done
+                    task.currentFile = path
+                    NotificationCenter.default.post(name: ShredTasks.changed, object: task)
                 }
-            }, cancelled: { [self] in self.isCancelled })
+            }, cancelled: { task.isCancelled })
             DispatchQueue.main.async {
-                self.window.endSheet(sheet)
-                let removed = plan.items.filter { $0.kind != .dir }.count - result.errors.count
+                task.errors = result.errors
+                task.damaged = result.damaged
+                task.removed = max(0, plan.items.filter { $0.kind != .dir }.count - result.errors.count)
+                if task.isCancelled {
+                    task.state = .cancelled
+                } else if !result.errors.isEmpty {
+                    task.state = .failed(L("Nepodarilo sa prepísať a zmazať: \(result.errors.count)"))
+                } else {
+                    task.state = .succeeded
+                }
+                NotificationCenter.default.post(name: ShredTasks.changed, object: task)
                 self.report(result.errors, damaged: result.damaged,
-                            status: self.isCancelled ? L("Prepisovanie zrušené") : L("Prepísané a zmazané: \(max(0, removed))"))
+                            status: task.isCancelled ? L("Prepisovanie zrušené") : L("Prepísané a zmazané: \(task.removed)"))
             }
         }
-    }
-
-    private var isCancelled: Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return cancelled
-    }
-
-    @objc private func cancelTapped() {
-        lock.lock()
-        cancelled = true
-        lock.unlock()
     }
 
     private func report(_ errors: [String], damaged: String?, status: String) {

@@ -73,7 +73,41 @@ final class TransferRow: NSView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
+    /// Riadok úlohy „Prepísať a zmazať“: bez pozastavenia a ďalších možností.
+    func update(_ task: ShredTask) {
+        title.stringValue = task.title
+        title.toolTip = task.title
+        if task.isActive {
+            status.attributedStringValue = Self.badged(task.statusText, symbol: "trash", color: .systemRed)
+        } else {
+            status.attributedStringValue = NSAttributedString(string: task.statusText, attributes: [
+                .font: status.font as Any, .foregroundColor: task.errors.isEmpty && task.damaged == nil ? NSColor.secondaryLabelColor : NSColor.systemRed])
+        }
+        status.toolTip = task.errors.isEmpty ? (task.currentFile.isEmpty ? nil : task.currentFile) : task.errors.prefix(8).joined(separator: "\n")
+        wantsLayer = true
+        layer?.cornerRadius = 6
+        layer?.backgroundColor = nil
+        pause.isHidden = true
+        more.isHidden = true
+        stop.toolTip = task.isActive ? L("Zrušiť prepisovanie") : L("Odstrániť zo zoznamu")
+        progress.isHidden = !task.isActive
+        if task.isActive {
+            if task.total > 0 {
+                progress.isIndeterminate = false
+                progress.stopAnimation(nil)
+                progress.doubleValue = Double(task.done) / Double(task.total) * 100
+            } else {
+                progress.isIndeterminate = true
+                progress.startAnimation(nil)
+            }
+        } else {
+            progress.stopAnimation(nil)
+        }
+    }
+
     func update(_ job: RsyncJob) {
+        pause.isHidden = false
+        more.isHidden = false
         title.stringValue = job.options.shortTitle
         title.toolTip = job.options.shortTitle
         // Overovanie je zvýraznené (farba, štít): rsync pri ňom nehlási priebeh, aby nevyzeralo ako zaseknutý prenos.
@@ -243,6 +277,7 @@ final class TransfersWindowController: NSObject, NSWindowDelegate {
     private let stack = NSStackView()
     private let empty = NSTextField(labelWithString: L("Žiadne prenosy"))
     private var rows: [UUID: TransferRow] = [:]
+    private var shredObserver: NSObjectProtocol?
 
     var jobs: () -> [RsyncJob] = { [] }
     var menuFor: (RsyncJob) -> NSMenu = { _ in NSMenu() }
@@ -311,6 +346,15 @@ final class TransfersWindowController: NSObject, NSWindowDelegate {
         window.contentView = content
         window.center()
         window.setFrameAutosaveName("RsyncTransfers")
+        // Priebeh prepisovania: existujúci riadok sa len obnoví, nový (alebo odstránený) znamená prekreslenie.
+        shredObserver = NotificationCenter.default.addObserver(forName: ShredTasks.changed, object: nil, queue: .main) { [weak self] note in
+            guard let self else { return }
+            if let task = note.object as? ShredTask, let row = self.rows[task.id] {
+                row.update(task)
+            } else if self.window.isVisible {
+                self.reload()
+            }
+        }
     }
 
     /// `activate: false` okno len ukáže, ale nevezme fokus oknu s panelmi.
@@ -328,6 +372,7 @@ final class TransfersWindowController: NSObject, NSWindowDelegate {
         for job in jobs() where !job.state.isActive { onRemove(job) }
         let scheduler = TransferScheduler.shared
         for item in scheduler.items where item.nextRun == nil && !scheduler.isRunning(item.id) { scheduler.remove(item.id) }
+        ShredTasks.removeFinished()
         reload()
     }
 
@@ -341,7 +386,7 @@ final class TransfersWindowController: NSObject, NSWindowDelegate {
         // Naplánované prenosy navrchu (aj jednorazové, ktoré už prebehli – s výsledkom, kým ich používateľ neodoberie).
         let scheduler = TransferScheduler.shared
         let scheduled = scheduler.items.sorted { ($0.nextRun ?? .distantFuture) < ($1.nextRun ?? .distantFuture) }
-        empty.isHidden = !list.isEmpty || !scheduled.isEmpty
+        empty.isHidden = !list.isEmpty || !scheduled.isEmpty || !ShredTasks.all.isEmpty
         for item in scheduled {
             let row = ScheduledRow()
             let id = item.id
@@ -369,6 +414,17 @@ final class TransfersWindowController: NSObject, NSWindowDelegate {
             row.update(item, running: scheduler.isRunning(id))
             stack.addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+        }
+        for task in ShredTasks.all {
+            let row = TransferRow()
+            row.onStop = { [weak task] in
+                guard let task else { return }
+                if task.isActive { task.cancel() } else { ShredTasks.remove(task) }
+            }
+            row.update(task)
+            stack.addArrangedSubview(row)
+            row.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
+            rows[task.id] = row
         }
         for job in list {
             let row = TransferRow()

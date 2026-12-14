@@ -1690,7 +1690,7 @@ if (modeFlag("--shred-selftest") != nil) {
 
     // ._meno sa prepíše spolu so súborom.
     fm.createFile(atPath: path("foto.jpg"), contents: secret)
-    fm.createFile(atPath: path("._foto.jpg"), contents: Data(repeating: 1, count: 300))
+    fm.createFile(atPath: path("._foto.jpg"), contents: Data([0, 5, 0x16, 7]) + Data(repeating: 1, count: 300))   // AppleDouble
     plan = Shred.plan([path("foto.jpg")])
     result = Shred.run(plan)
     check(plan.companions == [path("._foto.jpg")] && !fm.fileExists(atPath: path("._foto.jpg")), "._meno zmazané spolu so súborom")

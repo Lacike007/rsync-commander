@@ -318,9 +318,31 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
         alert.messageText = L("Presunúť označené súbory (\(marked.count)) do koša?")
         alert.informativeText = L("Z koša ich ešte môžete vrátiť.")
         alert.addButton(withTitle: L("Presunúť do koša"))
-        alert.addButton(withTitle: L("Zrušiť"))
+        let offerShred = Preferences.offerOverwriteDelete
+        if offerShred {
+            alert.addButton(withTitle: L("Prepísať a zmazať…")).hasDestructiveAction = true
+            alert.informativeText += "\n\n" + L("Ponuku „Prepísať a zmazať“ vypnete v Nastaveniach → Súbory a prenosy → Súbory.")
+        }
+        alert.addButton(withTitle: L("Zrušiť")).keyEquivalent = "\u{1b}"
         alert.beginSheetModal(for: panel) { [weak self] response in
-            guard let self, response == .alertFirstButtonReturn else { return }
+            guard let self else { return }
+            if offerShred, response == .alertSecondButtonReturn {
+                let paths = self.marked.sorted()
+                DispatchQueue.main.async {
+                    ShredFlow.start(paths: paths, window: self.panel,
+                                    showTransfers: { NSApp.sendAction(Selector(("showTransfers")), to: nil, from: nil) }) { status in
+                        // Zmazané súbory už neexistujú; ostatné ostávajú označené.
+                        let gone = Set(paths.filter { !FileManager.default.fileExists(atPath: $0) })
+                        self.groups = self.groups.map { $0.filter { !gone.contains($0.path) } }.filter { $0.count > 1 }
+                        self.marked.subtract(gone)
+                        self.rebuild()
+                        self.onChange?()
+                        if !status.isEmpty { self.status.stringValue = status }
+                    }
+                }
+                return
+            }
+            guard response == .alertFirstButtonReturn else { return }
             var failed: [String] = []
             for path in self.marked {
                 do { try FileManager.default.trashItem(at: URL(fileURLWithPath: path), resultingItemURL: nil) } catch { failed.append(path) }
