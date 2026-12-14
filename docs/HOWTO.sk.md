@@ -474,10 +474,61 @@ Ako *Rýchle akcie* vo Finderi: označte súbory alebo priečinky (napríklad fo
   vedľa súboru (existujúci súbor sa nikdy neprepíše, vznikne `meno 2.txt`). Beží celé na tomto počítači a nič sa
   neodosiela. Appka whisper nepribaľuje, použije ho, len keď je nainštalovaný: buď whisper.cpp (`whisper-cli`;
   macOS: `brew install whisper-cpp`; Linux: balík distribúcie alebo https://github.com/ggml-org/whisper.cpp;
-  Windows: zostavenie z toho istého projektu) s modelom `ggml-*.bin` (napr. `ggml-small.bin` z
+  Windows: zostavenie z toho istého projektu) s modelom `ggml-*.bin` (napr. `ggml-large-v3-turbo-q5_0.bin` z
   https://huggingface.co/ggerganov/whisper.cpp do `~/.cache/whisper.cpp`, na Windowse `%LOCALAPPDATA%\whisper.cpp`;
   inú cestu určí `RSC_WHISPER_MODEL`), alebo OpenAI Whisper (`pip install openai-whisper`). Iné formáty než WAV
   whisper.cpp dostane cez `ffmpeg`. Obe nástroje majú licenciu MIT a nie sú súčasťou appky. Prepis môže trvať minúty.
+
+  **Ktorý model:** appka vezme najlepší nainštalovaný (turbo → large-v3 → medium → small → base → tiny).
+
+  | Model (súbor) | Veľkosť | Kedy |
+  |---|---|---|
+  | `ggml-large-v3-turbo-q5_0.bin` | 574 MB | **odporúčaný** – takmer presnosť large-v3, niekoľkokrát rýchlejší; na Macu s M1–M4 zvyčajne rýchlejší ako reálny čas |
+  | `ggml-large-v3-turbo.bin` | 1,6 GB | to isté bez kompresie (o chlp presnejší, viac pamäte) |
+  | `ggml-large-v3.bin` | 3,1 GB | najpresnejší, ale výrazne pomalší – na dlhé nahrávky len so silným počítačom |
+  | `ggml-small.bin` | 488 MB | slabší počítač bez grafiky; angličtina dobre, slovenčina a čeština s viditeľnými chybami |
+  | `ggml-base.bin`, `ggml-tiny.bin` | 148 / 78 MB | len na vyskúšanie |
+
+  **Podľa jazyka:**
+  - **slovenčina, čeština, poľština a ostatné jazyky okrem angličtiny:** len **viacjazyčné** modely – súbory **bez**
+    `.en` v názve. Najlepšie `large-v3-turbo` alebo `large-v3`; `small` funguje, ale s viditeľnými chybami
+    (diakritika, mená, čísla). Jazyk sa zistí sám z nahrávky.
+  - **angličtina:** stačí aj menší model; existujú aj anglické modely `*.en.bin` (napr. `ggml-small.en.bin`), ktoré
+    sú v angličtine o niečo presnejšie – **slovenčinu ani češtinu ale neprepíšu** (z nahrávky urobia anglický
+    nezmysel). Appka preto viacjazyčný model uprednostní a Pomocné nástroje upozornia, ak je k dispozícii len `.en`.
+
+  Pre slovenčinu a češtinu sa oplatí turbo alebo large-v3 – malé modely v nich robia citeľne viac chýb. Inštalácia
+  na Macu (Apple Silicon):
+
+  ```sh
+  brew install whisper-cpp ffmpeg
+  mkdir -p ~/.cache/whisper.cpp
+  curl -L -o ~/.cache/whisper.cpp/ggml-large-v3-turbo-q5_0.bin \
+    https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
+  ```
+
+  **Hardvér** (pamäť je približná, počas prepisu):
+
+  | Počítač | Čo stačí | Odporúčaný model |
+  |---|---|---|
+  | Mac s Apple Silicon (M1 a novší), 8 GB RAM a viac | whisper.cpp používa grafiku (Metal) sám | `large-v3-turbo-q5_0` (~1 GB RAM), pri 16 GB aj `large-v3` |
+  | Mac s Intel procesorom | len procesor – pomalšie | `small`, na krátke nahrávky turbo |
+  | Linux / Windows s grafikou NVIDIA | whisper.cpp zostavený s CUDA (väčšina balíkov to nemá) | `large-v3-turbo` alebo `large-v3` |
+  | Linux / Windows len s procesorom (4–8 jadier) | funguje, ale pomalšie ako reálny čas | `small`; turbo ak nevadí čakať |
+
+  Pamäť podľa modelu: tiny ~0,3 GB, base ~0,4 GB, small ~1 GB, turbo-q5_0 ~1 GB, turbo ~2 GB, large-v3 ~4 GB.
+  Prvý prepis trvá dlhšie (model sa načíta do pamäte).
+
+  **Kde sledovať, čo je aktuálne:**
+  - zoznam modelov pre whisper.cpp a ich veľkosti: https://huggingface.co/ggerganov/whisper.cpp
+  - návod a nároky whisper.cpp (sekcia Memory usage, podpora Metal/CUDA): https://github.com/ggml-org/whisper.cpp
+  - porovnanie presnosti modelov (len angličtina): https://huggingface.co/spaces/hf-audio/open_asr_leaderboard
+  - nezávislé porovnanie pre slovenčinu (Whisper, slovenské doladené modely, komerčné služby):
+    https://github.com/ltchurik/sk-asr-bench
+
+  Pokročilé: existujú aj modely doladené na slovenčinu (napr. `NaiveNeuron/whisper-large-v3-sk` na Hugging Face),
+  ktoré sú v slovenčine presnejšie; pre whisper.cpp ich treba najprv previesť do formátu ggml (skript
+  `models/convert-h5-to-ggml.py` v projekte whisper.cpp) a cestu nastaviť cez `RSC_WHISPER_MODEL`.
 
 Nové súbory sa po dokončení v paneli označia (ZIP, PDF aj skonvertované obrázky). Konvertuje systémový nástroj `sips`, nič netreba
 inštalovať.

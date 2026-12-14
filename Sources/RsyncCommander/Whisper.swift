@@ -34,7 +34,7 @@ enum Whisper {
         return nil
     }
 
-    /// Model pre whisper.cpp: RSC_WHISPER_MODEL, inak ggml-*.bin z obvyklých miest; prednosť má small, potom base, medium…
+    /// Model pre whisper.cpp: RSC_WHISPER_MODEL, inak najlepší ggml-*.bin z obvyklých miest (turbo, large-v3, medium, small…).
     static func model() -> String? {
         let fm = FileManager.default
         if let custom = ProcessInfo.processInfo.environment["RSC_WHISPER_MODEL"], fm.fileExists(atPath: custom) { return custom }
@@ -48,12 +48,27 @@ enum Whisper {
                 found.append((folder as NSString).appendingPathComponent(name))
             }
         }
-        let order = ["small", "base", "medium", "large-v3-turbo", "large-v3", "large", "tiny"]
+        // Najlepší nainštalovaný: turbo (takmer kvalita large-v3, niekoľkokrát rýchlejší), potom large-v3, medium, small…
+        let order = ["large-v3-turbo", "large-v3", "large", "medium", "small", "base", "tiny"]
+        // Viacjazyčné modely majú prednosť; anglické (.en) prepisujú len angličtinu, berú sa len keď iný nie je.
         func rank(_ path: String) -> Int {
             let name = (path as NSString).lastPathComponent
-            return order.firstIndex { name.hasPrefix("ggml-" + $0) } ?? order.count
+            let size = order.firstIndex { name.hasPrefix("ggml-" + $0) } ?? order.count
+            return (isEnglishOnly(path) ? 100 : 0) + size
         }
         return found.sorted { (rank($0), $0) < (rank($1), $1) }.first
+    }
+
+    /// Model len pre angličtinu (ggml-small.en.bin, ggml-base.en-q5_1.bin…).
+    static func isEnglishOnly(_ path: String) -> Bool {
+        let name = (path as NSString).lastPathComponent.lowercased()
+        return name.contains(".en.") || name.contains(".en-") || name.hasSuffix(".en.bin")
+    }
+
+    /// Varovanie pre Pomocné nástroje: nainštalovaný model vie len angličtinu.
+    static var modelWarning: String? {
+        guard tool("whisper-cli") ?? tool("whisper-cpp") != nil, let model = model(), isEnglishOnly(model) else { return nil }
+        return L("Model \((model as NSString).lastPathComponent) vie len angličtinu – slovenčinu, češtinu ani iné jazyky neprepíše. Stiahnite viacjazyčný model (bez .en v názve), napr. ggml-large-v3-turbo-q5_0.bin.")
     }
 
     /// Čo je k dispozícii: whisper.cpp s modelom, inak OpenAI whisper; nil + vysvetlenie, čo chýba.
@@ -61,10 +76,10 @@ enum Whisper {
         if let cli = tool("whisper-cli") ?? tool("whisper-cpp") {
             if let model = model() { return (.cpp(tool: cli, model: model), "") }
             if let openAI = tool("whisper") { return (.openAI(tool: openAI), "") }
-            return (nil, L("whisper.cpp je nainštalovaný, ale chýba model. Stiahnite napr. ggml-small.bin z https://huggingface.co/ggerganov/whisper.cpp do ~/.cache/whisper.cpp (alebo nastavte RSC_WHISPER_MODEL)."))
+            return (nil, L("whisper.cpp je nainštalovaný, ale chýba model. Stiahnite napr. ggml-large-v3-turbo-q5_0.bin z https://huggingface.co/ggerganov/whisper.cpp do ~/.cache/whisper.cpp (alebo nastavte RSC_WHISPER_MODEL)."))
         }
         if let openAI = tool("whisper") { return (.openAI(tool: openAI), "") }
-        return (nil, L("Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (macOS: brew install whisper-cpp, plus model ggml-small.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet."))
+        return (nil, L("Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (macOS: brew install whisper-cpp, plus model ggml-large-v3-turbo-q5_0.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet."))
     }
 
     /// Prepíše súbory; vráti vytvorené .txt. Beží mimo hlavného vlákna (môže trvať minúty).

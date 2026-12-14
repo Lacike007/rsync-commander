@@ -491,10 +491,62 @@ Like *Quick Actions* in Finder: select files or folders (for example HEIC photos
   this computer and nothing is uploaded. The app does not bundle whisper and uses it only when installed: either
   whisper.cpp (`whisper-cli`; macOS: `brew install whisper-cpp`; Linux: your distribution's package or
   https://github.com/ggml-org/whisper.cpp; Windows: a build of the same project) with a `ggml-*.bin` model (e.g.
-  `ggml-small.bin` from https://huggingface.co/ggerganov/whisper.cpp into `~/.cache/whisper.cpp`, on Windows
+  `ggml-large-v3-turbo-q5_0.bin` from https://huggingface.co/ggerganov/whisper.cpp into `~/.cache/whisper.cpp`, on Windows
   `%LOCALAPPDATA%\whisper.cpp`; `RSC_WHISPER_MODEL` points to another file), or OpenAI Whisper
   (`pip install openai-whisper`). Formats other than WAV are converted for whisper.cpp with `ffmpeg`. Both
   tools are MIT-licensed and not part of the app. Transcribing can take minutes.
+
+  **Which model:** the app takes the best one installed (turbo → large-v3 → medium → small → base → tiny).
+
+  | Model (file) | Size | When |
+  |---|---|---|
+  | `ggml-large-v3-turbo-q5_0.bin` | 574 MB | **recommended** – nearly large-v3 accuracy, several times faster; on an M1–M4 Mac usually faster than real time |
+  | `ggml-large-v3-turbo.bin` | 1.6 GB | the same without compression (slightly more accurate, more memory) |
+  | `ggml-large-v3.bin` | 3.1 GB | the most accurate but much slower – for long recordings only on a strong computer |
+  | `ggml-small.bin` | 488 MB | weaker computers without a GPU; fine for English, visible errors in Slovak and Czech |
+  | `ggml-base.bin`, `ggml-tiny.bin` | 148 / 78 MB | just for trying it out |
+
+  **By language:**
+  - **Slovak, Czech, Polish and every language other than English:** only **multilingual** models – files **without**
+    `.en` in the name. Best `large-v3-turbo` or `large-v3`; `small` works but with visible errors (diacritics, names,
+    numbers). The language is detected from the recording.
+  - **English:** a smaller model is enough; there are also English-only models `*.en.bin` (e.g. `ggml-small.en.bin`)
+    that are slightly more accurate in English – but they **cannot transcribe Slovak or Czech** (they turn the
+    recording into English nonsense). The app therefore prefers a multilingual model and Helper Tools warn when only
+    an `.en` model is available.
+
+  For Slovak, Czech and other smaller languages use turbo or large-v3 – small models make noticeably more mistakes.
+  Installation on a Mac (Apple Silicon):
+
+  ```sh
+  brew install whisper-cpp ffmpeg
+  mkdir -p ~/.cache/whisper.cpp
+  curl -L -o ~/.cache/whisper.cpp/ggml-large-v3-turbo-q5_0.bin \
+    https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
+  ```
+
+  **Hardware** (memory is approximate, while transcribing):
+
+  | Computer | What it takes | Recommended model |
+  |---|---|---|
+  | Mac with Apple Silicon (M1 or newer), 8 GB RAM or more | whisper.cpp uses the GPU (Metal) by itself | `large-v3-turbo-q5_0` (~1 GB RAM), with 16 GB also `large-v3` |
+  | Mac with an Intel CPU | CPU only – slower | `small`, turbo for short recordings |
+  | Linux / Windows with an NVIDIA GPU | whisper.cpp built with CUDA (most packages are not) | `large-v3-turbo` or `large-v3` |
+  | Linux / Windows CPU only (4–8 cores) | works, but slower than real time | `small`; turbo if you don't mind waiting |
+
+  Memory per model: tiny ~0.3 GB, base ~0.4 GB, small ~1 GB, turbo-q5_0 ~1 GB, turbo ~2 GB, large-v3 ~4 GB.
+  The first transcription takes longer (the model is loaded into memory).
+
+  **Where to check what is current:**
+  - whisper.cpp models and their sizes: https://huggingface.co/ggerganov/whisper.cpp
+  - whisper.cpp documentation and requirements (Memory usage, Metal/CUDA support): https://github.com/ggml-org/whisper.cpp
+  - accuracy comparison of models (English only): https://huggingface.co/spaces/hf-audio/open_asr_leaderboard
+  - an independent comparison for Slovak (Whisper, Slovak fine-tunes, commercial services):
+    https://github.com/ltchurik/sk-asr-bench
+
+  Advanced: there are models fine-tuned for Slovak (e.g. `NaiveNeuron/whisper-large-v3-sk` on Hugging Face) that are
+  more accurate in Slovak; for whisper.cpp they must first be converted to ggml (`models/convert-h5-to-ggml.py` in the
+  whisper.cpp project) and set with `RSC_WHISPER_MODEL`.
 
 The new files (ZIP, PDF or converted images) are selected in the pane when done. The conversion uses the system tool `sips`;
 nothing needs to be installed.

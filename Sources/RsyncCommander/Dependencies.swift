@@ -49,7 +49,7 @@ enum Dependencies {
                      case .openAI(let tool): return tool
                      }
                  },
-                 warning: nil, hint: "brew install whisper-cpp + ggml-small.bin → ~/.cache/whisper.cpp"),
+                 warning: Whisper.modelWarning, hint: "brew install whisper-cpp + ggml-large-v3-turbo-q5_0.bin → ~/.cache/whisper.cpp"),
             Tool(name: "ffmpeg", purpose: L("prevod zvuku a videa pre Prepísať reč na text"),
                  found: Whisper.tool("ffmpeg"), warning: nil, hint: "brew install ffmpeg"),
             Tool(name: "Homebrew", purpose: L("inštalácia chýbajúcich nástrojov príkazom brew"),

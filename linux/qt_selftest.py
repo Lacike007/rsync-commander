@@ -1761,6 +1761,24 @@ if not WIN:
                 os.environ[k] = v
         rc.whisper_tool_dirs, rc.whisper_model_dirs = saved_dirs
 
+# Výber modelu: viacjazyčný má prednosť pred anglickým .en (ten slovenčinu ani češtinu neprepíše), inak najväčší.
+_models = base / "whisper-models"
+_models.mkdir(exist_ok=True)
+for _name in ("ggml-small.en.bin", "ggml-small.bin", "ggml-base.en-q5_1.bin"):
+    (_models / _name).write_bytes(b"x")
+_saved = (rc.whisper_model_dirs, os.environ.pop("RSC_WHISPER_MODEL", None))
+rc.whisper_model_dirs = lambda: [str(_models)]
+check(os.path.basename(rc.whisper_model()) == "ggml-small.bin", "whisper: viacjazyčný model má prednosť pred .en")
+(_models / "ggml-small.bin").unlink()
+(_models / "ggml-large-v3-turbo-q5_0.bin").write_bytes(b"x")
+check(os.path.basename(rc.whisper_model()) == "ggml-large-v3-turbo-q5_0.bin", "whisper: najlepší viacjazyčný (turbo)")
+(_models / "ggml-large-v3-turbo-q5_0.bin").unlink()
+check(rc.whisper_english_only(rc.whisper_model()) and not rc.whisper_english_only("/m/ggml-large-v3.bin"),
+      "whisper: len anglický model sa rozpozná")
+rc.whisper_model_dirs = _saved[0]
+if _saved[1] is not None:
+    os.environ["RSC_WHISPER_MODEL"] = _saved[1]
+
 # Terminál pre agenta a „Otvoriť Terminál“: argumenty podľa zvoleného terminálu
 check([rc.Terminals.linux_arguments("ghostty", "/a b", ["sh", "-c", "x"]), rc.Terminals.linux_arguments("wezterm", "/a", None),
        rc.Terminals.linux_arguments("kitty", "/a", ["claude"]), rc.Terminals.linux_arguments("xterm", "/a", ["sh"]),
