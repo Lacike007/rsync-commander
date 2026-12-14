@@ -136,8 +136,9 @@ EN = {
         "The sources are on different servers. You can transfer from one server to another, not from several at once.",
     "Kontrolujem spojenie servera %s so serverom %s…": "Checking the connection of server %s to server %s…",
     "Server %s sa na server %s neprihlási.": "Server %s cannot log in to server %s.",
-    "Na serveri %s sa vytvorí kľúč ~/.ssh/rsync-commander-… (bez hesla, len pre prenosy na %s) a jeho verejná časť sa pridá na server %s do ~/.ssh/authorized_keys. Zrušiť sa to dá príkazom: rscc pair forget %s %s":
-        "A key ~/.ssh/rsync-commander-… (no passphrase, only for transfers to %s) will be created on server %s and its public part added to ~/.ssh/authorized_keys on server %s. You can undo it with: rscc pair forget %s %s",
+    "Cesta nesmie začínať pomlčkou: %s": "A path must not start with a hyphen: %s",
+    "Na serveri %s sa vytvorí kľúč ~/.ssh/rsync-commander-… bez hesla a jeho verejná časť sa pridá na server %s do ~/.ssh/authorized_keys. Pozor: kto ovládne server %s alebo získa tento kľúč, dostane sa ním aj k vášmu účtu na serveri %s. Zrušiť sa to dá príkazom: rscc pair forget %s %s":
+        "A key ~/.ssh/rsync-commander-… without a passphrase will be created on server %s and its public part added to ~/.ssh/authorized_keys on server %s. Note: anyone who takes over server %s or obtains this key can also reach your account on server %s. You can undo it with: rscc pair forget %s %s",
     "Nastaviť prístup? [a/N] ": "Set up access? [y/N] ",
     "Preniesť cez tento počítač? [a/N] ": "Transfer through this computer? [y/N] ",
     "Nastavujem prístup…": "Setting up access…",
@@ -1191,31 +1192,29 @@ PAIR_SETUP_TIMEOUT = 300
 
 
 def pair_endpoints(sources: list[str], destination: str) -> tuple[str, str] | None:
-    """Prenos z jedného servera na iný: (zdroj A, cieľ B), inak None (potom rozhoduje jadro ako doteraz).
-    Zdroje na rôznych serveroch odmietne."""
+    """Prenos medzi servermi: (zdroj A, cieľ B), inak None (jeden z koncov je tento počítač). Zdroje na rôznych
+    serveroch odmietne; ten istý server na oboch stranách vyhodnotí až kontrola jadra (sameHost)."""
     if not sources or not is_remote(destination) or not all(is_remote(s) for s in sources):
         return None
     hosts = {remote_host(s) for s in sources}
     if len(hosts) > 1:
         raise UsageError(T("Zdroje sú na rôznych serveroch. Prenášať sa dá z jedného servera na iný, nie z viacerých naraz."))
-    if remote_host(destination) in hosts:
-        return None
     return sources[0], destination
 
 
 def pair_spec(text: str) -> str:
     """Argument príkazu `rscc pair`: server:/cesta, +obľúbená, alebo len meno servera (→ „server:“)."""
+    if not text.startswith("+") and re.match(r"^(?!-)(?!@)[A-Za-z0-9._@-]+$", text) and "@-" not in text:
+        return text + ":"
     resolved = local_path(Favorites.resolve(text))
     if not is_remote(resolved):
-        if re.match(r"^(?!-)(?!@)[A-Za-z0-9._@-]+$", resolved) and "@-" not in resolved:
-            return resolved + ":"
         raise UsageError(T("Použitie: rscc pair check|setup|forget SERVER_A[:CESTA] SERVER_B[:CESTA] [--yes]"))
     if resolved.startswith("-"):
         raise UsageError(T("Cesta nesmie začínať pomlčkou: %s") % safe(resolved))
     return resolved
 
 
-def pair_call(flag: str, a: str, b: str, timeout: int = PAIR_TIMEOUT) -> dict | None:
+def pair_call(flag: str, a: str, b: str, timeout: int = PAIR_TIMEOUT, env: dict | None = None) -> dict | None:
     """Spustí --pair-check / --pair-setup / --pair-forget jadra (argumenty ako samostatné položky, nikdy cez shell)
     a vráti jeho jeden riadok JSON, alebo None, keď jadro nič použiteľné nevrátilo."""
     if a.startswith("-") or b.startswith("-"):
@@ -1226,7 +1225,7 @@ def pair_call(flag: str, a: str, b: str, timeout: int = PAIR_TIMEOUT) -> dict | 
     extra = {"creationflags": 0x08000000} if ON_WINDOWS else {}
     try:
         done = subprocess.run([engine, "-language", LANG_CODE, flag, a, b], stdin=subprocess.DEVNULL,
-                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=engine_env(), timeout=timeout, **extra)
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env or engine_env(), timeout=timeout, **extra)
     except (OSError, subprocess.SubprocessError):
         return None
     for line in reversed(done.stdout.decode("utf-8", "replace").splitlines()):
@@ -1242,8 +1241,8 @@ def pair_call(flag: str, a: str, b: str, timeout: int = PAIR_TIMEOUT) -> dict | 
 
 def pair_setup_text(a: str, b: str) -> str:
     host_a, host_b = remote_host(a), remote_host(b)
-    return T("Na serveri %s sa vytvorí kľúč ~/.ssh/rsync-commander-… (bez hesla, len pre prenosy na %s) a jeho verejná časť sa pridá na server %s do ~/.ssh/authorized_keys. Zrušiť sa to dá príkazom: rscc pair forget %s %s") \
-        % (host_a, host_b, host_b, shlex.quote(host_a), shlex.quote(host_b))
+    return T("Na serveri %s sa vytvorí kľúč ~/.ssh/rsync-commander-… bez hesla a jeho verejná časť sa pridá na server %s do ~/.ssh/authorized_keys. Pozor: kto ovládne server %s alebo získa tento kľúč, dostane sa ním aj k vášmu účtu na serveri %s. Zrušiť sa to dá príkazom: rscc pair forget %s %s") \
+        % (host_a, host_b, host_a, host_b, shlex.quote(host_a), shlex.quote(host_b))
 
 
 def cmd_pair(args: list[str]) -> int:
@@ -1519,6 +1518,8 @@ def drive_engine(engine: str, engine_args: list[str], mode: str, out: Out, json_
             out.line(text, "verified" if result.get("verified") else "ok")
         else:
             out.line(text, "error")
+            if result.get("error") and result["error"] != result.get("text"):
+                out.line(safe(result["error"]), "error")
         if differences:
             out.line(T("Rozdiely (%d):") % len(differences), "bold")
             for line in differences[:50]:
@@ -2573,16 +2574,16 @@ PAIR_HELP = {
     "sk": """rscc pair check|setup|forget SERVER_A[:CESTA] SERVER_B[:CESTA] [--yes]
 Prenos priamo medzi dvoma servermi (rscc copy srvA:/x srvB:/y): rsync beží na serveri A a posiela na B.
   check    zistí, či sa A na B prihlási a prenos pôjde priamo
-  setup    po potvrdení: na A sa vytvorí kľúč ~/.ssh/rsync-commander-… (bez hesla, len pre B) a jeho verejná
-           časť sa pridá na B do ~/.ssh/authorized_keys
+  setup    po potvrdení: na A sa vytvorí kľúč ~/.ssh/rsync-commander-… (bez hesla) a jeho verejná časť
+           sa pridá na B do ~/.ssh/authorized_keys – kto ovláda A, dostane sa ním potom aj na B
   forget   zruší to: riadok kľúča na B a kľúč na A
   -y, --yes   bez otázky (setup, forget)
 Keď priamy prenos nejde, rscc copy … --via-host prenesie súbory cez tento počítač.""",
     "en": """rscc pair check|setup|forget SERVER_A[:PATH] SERVER_B[:PATH] [--yes]
 Transfer directly between two servers (rscc copy srvA:/x srvB:/y): rsync runs on server A and sends to B.
   check    finds out whether A can log in to B so the transfer can go directly
-  setup    after confirmation: a key ~/.ssh/rsync-commander-… (no passphrase, only for B) is created on A and
-           its public part is added to ~/.ssh/authorized_keys on B
+  setup    after confirmation: a key ~/.ssh/rsync-commander-… (no passphrase) is created on A and its public
+           part is added to ~/.ssh/authorized_keys on B – whoever controls A can then use it to reach B
   forget   undoes it: the key line on B and the key on A
   -y, --yes   no question (setup, forget)
 When a direct transfer is not possible, rscc copy … --via-host moves the files through this computer.""",

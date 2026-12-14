@@ -272,9 +272,10 @@ enum RsyncCommand {
         }
         if let pair {
             // Server → server: rsync na A posiela priamo na B; ssh ku B a pripnuté kľúče hostiteľa dá `RemotePair`.
+            // Voľby navyše pred `-e`: rsync berie posledné `-e`, takže pripnuté ssh ku B nič neprepíše.
+            args += splitArguments(options.extraArgs)
             args += ["-e", pair.remoteShell]
             if tool.isModern { args.append("-s") }
-            args += splitArguments(options.extraArgs)
             args.append("--")
             args += pair.sourceArguments(options)
             args.append(pair.destinationArgument(options))

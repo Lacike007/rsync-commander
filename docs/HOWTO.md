@@ -302,6 +302,39 @@ Good to know:
 - You can also type the address straight into the path field: `user@server:/path` and `Enter`.
 - On a slow link, turn on **Compression (-z)** under *More options*.
 
+## Transfer from one server to another
+
+Open server A in one pane and server B in the other and press `F5` (copy), `F6` (move), or choose
+mirror or verify – just like a normal transfer. It also works with drag and drop, saved jobs and
+scheduled transfers.
+
+The app first checks whether server A can log in to server B:
+
+- **It can** – rsync runs directly on server A and sends to B. The data does not pass through your computer.
+- **A cannot log in to B** – the app offers *Set up access*: it creates a key `~/.ssh/rsync-commander-…`
+  on server A (no passphrase) and adds its public part to `~/.ssh/authorized_keys` on server B with the
+  `restrict` option (no terminal, no forwarding). Needed only once. Note: the key does not limit what can
+  be run on B – anyone who takes over server A or obtains this key can also reach your account on B.
+  If you do not trust A as much as B, use a transfer via this computer instead.
+- **A direct transfer is not possible** (A cannot reach B, B is only reachable through a jump host/proxy,
+  rsync is missing on A) – the app offers *Transfer via this computer*: the data is first downloaded to a
+  temporary folder, then uploaded to B, and the temporary copy is deleted (also after an error or cancel).
+  Free space is checked before it starts.
+- **Server B's host key does not match** – the direct transfer does not start (the server may be spoofed).
+  Host key checking is never turned off; a transfer via this computer is safe because your computer verifies B itself.
+
+Server B's host key is never accepted blindly on A: the app hands A the key your computer already knows.
+If you have never connected to B, connect to it normally first and confirm its key.
+
+Pause and cancel work as with a normal transfer – rsync on server A is paused or stopped.
+When moving, the source on A is deleted only after the copy on B has been verified.
+
+**Remove the access:** open both servers in the panes and choose *Pane → Remove access between servers…*
+(Linux and Windows: the *File* menu). The key line is removed from server B and the key is deleted on A;
+other keys stay.
+
+Comparing folders on two servers is not possible yet, and AI over MCP cannot start a server-to-server transfer.
+
 ## Mount a network share (SMB, AFP, NFS)
 
 1. Click the network button above a pane.

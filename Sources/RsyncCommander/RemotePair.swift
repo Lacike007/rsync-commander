@@ -80,6 +80,8 @@ enum RemotePair {
         func sourceArguments(_ options: JobOptions) -> [String] {
             options.sources.compactMap { RemoteLocation($0) }.map { source in
                 var path = SSHCopy.remotePath(source.path)
+                // Relatívna cesta s dvojbodkou by bola pre rsync na A „server:cesta“.
+                if !path.hasPrefix("/") && !path.hasPrefix("~") && path.contains(":") { path = "./" + path }
                 if options.contentsOnly { path = path.hasSuffix("/") ? path : path + "/" }
                 return path
             }
@@ -201,6 +203,15 @@ enum RemotePair {
         if paths.contains(where: { $0.hasPrefix("-") }) {
             return .invalid(L("Cesta na serveri nesmie začínať pomlčkou."))
         }
+        // Voľby, ktoré by zmenili ssh ku B, príkaz na B alebo zoznamy súborov, sa pri prenose medzi servermi nepúšťajú.
+        for arg in RsyncCommand.splitArguments(options.extraArgs) {
+            let lower = arg.lowercased()
+            let shortCluster = arg.hasPrefix("-") && !arg.hasPrefix("--") && arg.dropFirst().contains("e")
+            if shortCluster || ["--rsh", "--rsync-path", "--files-from", "--exclude-from", "--include-from", "--remote-option", "-m"]
+                .contains(where: { lower == $0 || lower.hasPrefix($0 + "=") }) {
+                return .invalid(L("Voľba „\(arg)“ sa pri prenose medzi servermi nedá použiť."))
+            }
+        }
         if everything.contains(where: { $0.contains("\u{1}") || $0.contains("\0") })
             || [options.excludes, options.extraArgs, options.backupDir ?? "", options.linkDest ?? ""]
                 .contains(where: { $0.contains("\u{1}") || $0.contains("\0") }) {
@@ -263,8 +274,15 @@ enum RemotePair {
     }
 
     /// Príkaz na serveri cez bežné spojenie appky (zdieľané spojenie, kľúč, port, heslo cez okno).
+    /// Príkaz pre prihlasovací shell servera: skript ide v base64, takže ho žiadny shell (sh, bash, fish, csh)
+    /// nevyloží inak – v príkaze nie sú spätné lomky ani úvodzovky z názvov súborov.
+    static func remoteCommand(_ script: String) -> String {
+        let encoded = Data(script.utf8).base64EncodedString()
+        return "sh -c 'eval \"$(printf %s \(encoded) | base64 -d 2>/dev/null || printf %s \(encoded) | base64 -D)\"'"
+    }
+
     static func runOnServer(_ host: String, script: String, input: Data? = nil, timeout: TimeInterval = 180) -> Output {
-        let command = "sh -c " + SSH.quote(script)
+        let command = remoteCommand(script)
         return execute(tool: SSHCopy.sshTool, arguments: SSH.options(for: host) + ["-T", "--", host, command],
                        environment: SSH.environment(host: host), input: input, timeout: timeout)
     }
@@ -632,8 +650,12 @@ enum RemotePair {
         var total: Int64 = 0
         var lines = 0
         for raw in output.out.split(separator: "\n") {
-            guard let first = raw.split(whereSeparator: { $0 == "\t" || $0 == " " }).first, let kb = Int64(first) else { continue }
-            total += kb * 1024
+            guard let first = raw.split(whereSeparator: { $0 == "\t" || $0 == " " }).first, let kb = Int64(first), kb >= 0 else { continue }
+            // Nezmyselne veľké číslo zo servera nesmie appku zhodiť – veľkosť je potom neznáma.
+            let bytes = kb.multipliedReportingOverflow(by: 1024)
+            let sum = total.addingReportingOverflow(bytes.partialValue)
+            if bytes.overflow || sum.overflow { return nil }
+            total = sum.partialValue
             lines += 1
         }
         return lines == 0 ? nil : total
@@ -649,8 +671,9 @@ enum RemotePair {
         } catch {
             return .failure(L("Dočasný priečinok sa nepodarilo vytvoriť: \(error.localizedDescription)"))
         }
-        // Zvyšky po páde appky (staršie než týždeň) sa zmažú.
-        for name in (try? fm.contentsOfDirectory(atPath: root.path)) ?? [] {
+        // Zvyšky po páde appky (staršie než týždeň) sa zmažú – len priečinky pomenované UUID, ktoré vytvorila appka.
+        // Bežiaci prenos obnovuje čas zmeny priečinka pri každej fáze.
+        for name in (try? fm.contentsOfDirectory(atPath: root.path)) ?? [] where UUID(uuidString: name) != nil {
             let url = root.appendingPathComponent(name)
             if let date = (try? fm.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date,
                Date().timeIntervalSince(date) > 7 * 86_400 {
@@ -662,9 +685,10 @@ enum RemotePair {
         }
         let free = ((try? fm.attributesOfFileSystem(forPath: root.path))?[.systemFreeSize] as? NSNumber)?.int64Value ?? 0
         let margin: Int64 = 100 * 1024 * 1024
-        guard free >= size + margin else {
+        let (needed, tooBig) = size.addingReportingOverflow(margin)
+        guard !tooBig, free >= needed else {
             let f = ByteCountFormatter.string(fromByteCount: free, countStyle: .file)
-            let n = ByteCountFormatter.string(fromByteCount: size + margin, countStyle: .file)
+            let n = ByteCountFormatter.string(fromByteCount: tooBig ? Int64.max : needed, countStyle: .file)
             return .failure(L("Na tomto počítači nie je dosť miesta pre dočasnú kópiu: treba \(n), voľných je \(f)."))
         }
         let folder = root.appendingPathComponent(UUID().uuidString, isDirectory: true)

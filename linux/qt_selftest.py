@@ -3141,6 +3141,121 @@ else:
         os.environ["XDG_RUNTIME_DIR"] = old_runtime
 
 
+# Server → server: falošné jadro zapíše argumenty do logu a odpovie podľa RSC_FAKE_PAIR / RSC_FAKE_SETUP.
+if not WIN:
+    import types
+    pair_dir = base / "pair"
+    pair_dir.mkdir()
+    pair_engine, pair_log = pair_dir / "engine.sh", pair_dir / "log"
+    pair_engine.write_text("""#!/bin/sh
+printf '%s\\n' "$*" >> "$RSC_FAKE_LOG"
+case "$*" in
+  *--pair-check*) printf '{"result":"%s","detail":"podrobnosť %s","rsyncVersion":"3.2","appKey":false}\\n' "$RSC_FAKE_PAIR" "$RSC_FAKE_PAIR" ;;
+  *--pair-setup*) printf '{"result":"%s","detail":"po nastavení","rsyncVersion":"3.2","appKey":true}\\n' "${RSC_FAKE_SETUP:-ok}" ;;
+  *--pair-forget*) printf '{"ok":true,"problems":[]}\\n' ;;
+esac
+""")
+    pair_engine.chmod(0o755)
+    real_engine, real_environment = rc.ENGINE, rc.engine_environment
+
+    def fake_environment():
+        env = real_environment()
+        env.insert("RSC_FAKE_LOG", str(pair_log))
+        env.insert("RSC_FAKE_PAIR", pair_state["pair"])
+        env.insert("RSC_FAKE_SETUP", pair_state["setup"])
+        return env
+    pair_state = {"pair": "ok", "setup": "ok"}
+    rc.ENGINE, rc.engine_environment = str(pair_engine), fake_environment
+    added, boxes = [], []
+    real_add, real_warn = window.transfers.add, window.warn
+    window.transfers.add = lambda job, how=None: added.append(job) or True
+    warned = []
+    window.warn = lambda title, text="": warned.append((title, text))
+    wrapped_exec = QMessageBox.exec
+
+    def recording_exec(self):
+        boxes.append((self.text(), self.informativeText(), [b.text() for b in self.buttons()]))
+        if answers["box"] == "!zrušiť":   # nič nestlačí (zatvorenie okna)
+            return 0
+        return wrapped_exec(self)
+    QMessageBox.exec = recording_exec
+
+    def pair_transfer(pair_result, box=None, setup="ok", flags=None, sources=("srvA:/x",), destination="srvB:/y", mode="copy"):
+        pair_log.write_text("")
+        added.clear(), boxes.clear(), warned.clear()
+        pair_state.update(pair=pair_result, setup=setup)
+        answers["box"] = box
+        window.transfer(mode, sources=list(sources), destination=destination, option_flags=flags if flags is not None else [])
+        wait(lambda: window.pending == 0 and (added or boxes or warned) and idle(window), 15)
+        return pair_log.read_text().splitlines()
+
+    log = pair_transfer("ok")
+    check(len(added) == 1 and "--via-mac" not in added[0].flags and len(log) == 1 and log[0].endswith("--pair-check srvA:/x srvB:/y"),
+          f"server→server: ok → prenos bez --via-mac {[j.flags for j in added]} {log}")
+    log = pair_transfer("auth", box="Nastaviť prístup")
+    check(len(added) == 1 and "--via-mac" not in added[0].flags and len(log) == 2 and log[1].endswith("--pair-setup srvA:/x srvB:/y")
+          and any("Nastaviť prístup" in b[2] and "Preniesť cez tento počítač" in b[2] for b in boxes)
+          and "authorized_keys" in boxes[0][1], f"server→server: auth → nastavenie → prenos priamo {log} {boxes}")
+    log = pair_transfer("auth", box="Preniesť cez tento počítač")
+    check(len(added) == 1 and "--via-mac" in added[0].flags and len(log) == 1, f"server→server: auth → cez tento počítač {log}")
+    log = pair_transfer("auth", box=None)
+    check(not added and len(log) == 1, "server→server: auth → Zrušiť = nič sa nespustí")
+    log = pair_transfer("auth", box="Nastaviť prístup", setup="auth")
+    check(not added and len(boxes) == 2 and "po nastavení" in boxes[1][1] and "Nastaviť prístup" not in boxes[1][2],
+          f"server→server: nastavenie nevyšlo → dôvod a len prenos cez počítač {boxes}")
+    log = pair_transfer("auth", box="Nastaviť prístup", setup="auth")
+    answers["box"] = None
+    for kind in ("hostKey", "unreachable", "proxy", "noRsync"):
+        log = pair_transfer(kind, box="Preniesť cez tento počítač")
+        check(len(added) == 1 and "--via-mac" in added[0].flags and f"podrobnosť {kind}" in boxes[0][1]
+              and "Nastaviť prístup" not in boxes[0][2] and not any("--pair-setup" in l for l in log),
+              f"server→server: {kind} ponúkne len prenos cez počítač (nikdy nastavenie) {boxes}")
+    log = pair_transfer("sameHost")
+    check(not added and warned and "podrobnosť sameHost" in warned[0][1], "server→server: sameHost sa odmietne s dôvodom")
+    log = pair_transfer("ok", flags=["--via-mac"])
+    check(len(added) == 1 and "--via-mac" in added[0].flags and not log, "server→server: uložené --via-mac kontrolu preskočí")
+    log = pair_transfer("ok", sources=("srvA:/x", "srvC:/z"))
+    check(not added and warned and not log, "server→server: zdroje z rôznych serverov sa odmietnu")
+    log = pair_transfer("ok", mode="move")
+    check(len(added) == 1 and added[0].mode == "move", "server→server: presun prejde rovnakou kontrolou")
+    # Uložená úloha: voľba cez tento počítač sa uloží a pri spustení sa kontrola neopakuje.
+    saved = window.save_job("s", "copy", ["srvA:/x"], "srvB:/y", False, extra_flags=["--via-mac"])
+    check("--via-mac" in saved["flags"], "server→server: uložená úloha si pamätá prenos cez tento počítač")
+    pair_log.write_text("")
+    added.clear()
+    answers["box"] = "Spustiť"
+    window.run_saved(next(j for j in rc.SavedJobs.load() if j["id"] == saved["id"]))
+    wait(lambda: added or boxes, 10)
+    check(len(added) == 1 and "--via-mac" in added[0].flags and not pair_log.read_text(), "server→server: spustenie uloženej úlohy cez počítač")
+    rc.SavedJobs.save([j for j in rc.SavedJobs.load() if j["id"] != saved["id"]])
+    # Zrušenie prístupu: potvrdenie, potom --pair-forget s oboma cestami.
+    real_panes = (window.left, window.right, window.active)
+    left_pane, right_pane = types.SimpleNamespace(path="srvA:/x"), types.SimpleNamespace(path="srvB:/y")
+    window.left, window.right, window.active = left_pane, right_pane, left_pane
+    try:
+        pair_log.write_text("")
+        boxes.clear()
+        answers["box"] = "!zrušiť"
+        window.forget_pair()
+        check(boxes and not pair_log.read_text(), "zrušenie prístupu: bez potvrdenia sa nič nezruší")
+        answers["box"] = "Zrušiť prístup"
+        window.forget_pair()
+        wait(lambda: pair_log.read_text() and window.pending == 0, 10)
+        check(pair_log.read_text().strip().endswith("--pair-forget srvA:/x srvB:/y"), f"zrušenie prístupu: argumenty jadra {pair_log.read_text()!r}")
+        warned.clear()
+        window.left = types.SimpleNamespace(path=str(src))
+        window.active = window.left
+        window.forget_pair()
+        check(warned, "zrušenie prístupu: s lokálnym panelom to vysvetlí")
+    finally:
+        window.left, window.right, window.active = real_panes
+    QMessageBox.exec = wrapped_exec
+    window.transfers.add, window.warn = real_add, real_warn
+    rc.ENGINE, rc.engine_environment = real_engine, real_environment
+    answers["box"] = None
+
+
+
 window.close()
 rc.release_clipboard()
 shutil.rmtree(base, ignore_errors=True)

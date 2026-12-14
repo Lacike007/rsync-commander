@@ -596,6 +596,31 @@ EN = {
     "Označte položky, ktoré chcete preniesť.": "Select the items you want to transfer.",
     "Medzi dvoma servermi sa prenášať nedá": "Can't transfer between two servers",
     "rsync vie prenášať len medzi týmto počítačom a serverom.": "rsync can only transfer between this computer and a server.",
+    "Zdroje sú na rôznych serveroch. Prenášať sa dá z jedného servera na iný, nie z viacerých naraz.":
+        "The sources are on different servers. You can transfer from one server to another, not from several at once.",
+    "Kontrolujem spojenie servera %s so serverom %s…": "Checking the connection of server %s to server %s…",
+    "Server %s sa na server %s neprihlási": "Server %s cannot log in to server %s",
+    "Na serveri %s sa vytvorí kľúč ~/.ssh/rsync-commander-… bez hesla a jeho verejná časť sa pridá na server %s do ~/.ssh/authorized_keys. Pozor: kto ovládne server %s alebo získa tento kľúč, dostane sa ním aj k vášmu účtu na serveri %s. Zrušiť sa to dá v menu Súbor → Zrušiť prístup medzi servermi…":
+        "A key ~/.ssh/rsync-commander-… without a passphrase will be created on server %s and its public part added to ~/.ssh/authorized_keys on server %s. Note: anyone who takes over server %s or obtains this key can also reach your account on server %s. You can undo it in the menu File → Remove access between servers…",
+    "Nastaviť prístup": "Set up access",
+    "Preniesť cez tento počítač": "Transfer through this computer",
+    "Súbory prejdú cez tento počítač: najprv zo servera %s sem a potom na server %s.":
+        "The files will pass through this computer: first from server %s to here, then to server %s.",
+    "Nastavujem prístup…": "Setting up access…",
+    "Nastavenie prístupu nevyšlo": "Setting up access failed",
+    "Spojenie medzi servermi nejde": "The connection between the servers does not work",
+    "Kontrola spojenia medzi servermi nevrátila výsledok.": "The check of the connection between the servers returned no result.",
+    "Zrušiť prístup medzi servermi…": "Remove Access Between Servers…",
+    "Zrušiť prístup medzi servermi": "Remove access between servers",
+    "V jednom paneli otvorte server A a v druhom server B – prístup sa zruší pre prenosy z aktívneho panela (A) do druhého (B).":
+        "Open server A in one pane and server B in the other – access is removed for transfers from the active pane (A) to the other (B).",
+    "Zrušiť prístup servera %s k serveru %s?": "Remove access of server %s to server %s?",
+    "Zmaže sa kľúč ~/.ssh/rsync-commander-… na serveri %s a jeho riadok v ~/.ssh/authorized_keys na serveri %s. Prenosy z %s na %s potom pôjdu len cez tento počítač, kým prístup znova nenastavíte.":
+        "The key ~/.ssh/rsync-commander-… on server %s and its line in ~/.ssh/authorized_keys on server %s will be deleted. Transfers from %s to %s will then go only through this computer until you set up access again.",
+    "Zrušiť prístup": "Remove access",
+    "Prístup sa zrušil (kľúč na serveri %s aj riadok na serveri %s).": "Access removed (the key on server %s and the line on server %s).",
+    "Prístup sa zrušil len čiastočne:": "Access was removed only partly:",
+    "Zdroj aj cieľ sú na tom istom serveri": "The source and the destination are on the same server",
     "Archív je len na čítanie": "Archives are read-only",
     "Z archívu sa dá len kopírovať von.": "Items can only be copied out of an archive.",
     "Zdroj a cieľ sú rovnaké": "Source and destination are the same",
@@ -1471,6 +1496,16 @@ def split_remote(path: str) -> tuple[str, str]:
     return host, rest
 
 
+def pair_endpoints(sources: list[str], destination: str) -> tuple[str, str] | None:
+    """Prenos server → server: (zdroj A, cieľ B), inak None (jeden z koncov je tento počítač). Zdroje z rôznych
+    serverov odmietne (ValueError s textom pre používateľa)."""
+    if not sources or not is_remote(destination) or not all(is_remote(s) for s in sources):
+        return None
+    if len({split_remote(s)[0] for s in sources}) > 1:
+        raise ValueError(T("Zdroje sú na rôznych serveroch. Prenášať sa dá z jedného servera na iný, nie z viacerých naraz."))
+    return sources[0], destination
+
+
 def valid_host(host: str) -> bool:
     return bool(HOST_RE.match(host)) and "@-" not in host
 
@@ -1707,6 +1742,43 @@ class Servers:
         if Servers.key(host):
             options += ["-i", os.path.expanduser(Servers.key(host))]
         return options
+
+
+def run_engine_json(owner: QObject, arguments: list[str], done, timeout_ms: int = 120_000) -> None:
+    """Spustí jadro na pozadí (okno nezamrzne) s týmito argumentmi (vždy samostatné položky, nikdy cez shell) a zavolá
+    `done(slovník)` s jeho posledným riadkom JSON, alebo `done(None)`, keď nič použiteľné nevrátilo."""
+    if not ENGINE:
+        QTimer.singleShot(0, lambda: done(None))
+        return
+    process = QProcess(owner)
+    process.setProcessEnvironment(engine_environment())
+    timer = QTimer(process)
+    timer.setSingleShot(True)
+    finished = [False]
+
+    def finish(*_args) -> None:
+        if finished[0]:
+            return
+        finished[0] = True
+        timer.stop()
+        result = None
+        for line in reversed(bytes(process.readAllStandardOutput()).decode("utf-8", "replace").splitlines()):
+            if line.startswith("{"):
+                try:
+                    value = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(value, dict):
+                    result = value
+                    break
+        process.deleteLater()
+        done(result)
+
+    process.finished.connect(finish)
+    process.errorOccurred.connect(lambda error: finish() if error == QProcess.ProcessError.FailedToStart else None)
+    timer.timeout.connect(process.kill)
+    timer.start(timeout_ms)
+    process.start(ENGINE, [*ENGINE_LANGUAGE, *arguments])
 
 
 def engine_environment() -> QProcessEnvironment:
@@ -9335,10 +9407,6 @@ class ScheduleDialog(QDialog):
         job = dict(self.job)
         if self.existing is None:
             job["destination"] = self.chosen_target()
-            if any(is_remote(s) for s in job.get("sources", [])) and is_remote(job["destination"]):
-                QMessageBox.warning(self, "Rsync Commander", T("Medzi dvoma servermi sa prenášať nedá") + "\n\n"
-                                    + T("Zvoľte ako cieľ priečinok na tomto počítači."))
-                return
         job["mode"] = self.mode.currentData()
         flags = [f for f in job.get("flags", []) if f not in ("--dry-run", "--update-only", "--skip-existing", "--no-verify")]
         if self.update_only.isChecked():
@@ -15919,6 +15987,7 @@ class MainWindow(QMainWindow):
 
         file_menu = bar.addMenu(T("Súbor"))
         add(file_menu, "Pripojiť sa k serveru…", self.connect_dialog, "Ctrl+K")
+        add(file_menu, "Zrušiť prístup medzi servermi…", self.forget_pair)
         add(file_menu, "Vysypať kôš…", self.empty_trash)
         file_menu.addSeparator()
         add(file_menu, "Nastavenia…", self.open_settings, "Ctrl+,")
@@ -16091,10 +16160,12 @@ class MainWindow(QMainWindow):
             return
         if not source.path or not target.path:
             return
-        if source.remote and target.remote:
-            self.warn(T("Medzi dvoma servermi sa prenášať nedá"), T("rsync vie prenášať len medzi týmto počítačom a serverom."))
-            return
         selection = [e.path for e in source.selected_entries()]
+        # Server → server: spojenie sa skontroluje už teraz; voľba „cez tento počítač“ sa uloží s úlohou.
+        self.with_pair(selection or [source.path], target.path, [],
+                       lambda more: self.save_job_dialog_open(source, target, selection, more))
+
+    def save_job_dialog_open(self, source: "Pane", target: "Pane", selection: list[str], more: list[str]) -> None:
         dialog = QDialog(self)
         dialog.setWindowTitle(T("Uložiť ako úlohu"))
         info = QLabel((T("Označené položky (%d) z %s") % (len(selection), source.path) if selection
@@ -16122,12 +16193,14 @@ class MainWindow(QMainWindow):
         name.selectAll()
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
-        self.save_job(name.text(), mode.currentData(), selection or [source.path], target.path, contents=not selection)
+        self.save_job(name.text(), mode.currentData(), selection or [source.path], target.path, contents=not selection,
+                      extra_flags=more)
 
-    def save_job(self, name: str, mode: str, sources: list[str], destination: str, contents: bool) -> dict:
+    def save_job(self, name: str, mode: str, sources: list[str], destination: str, contents: bool,
+                 extra_flags: list[str] | None = None) -> dict:
         job = {"id": uuid.uuid4().hex, "mode": mode, "sources": sources, "destination": destination, "contents": contents,
-               # Skúška nanečisto sa do úlohy neukladá.
-               "flags": [f for f in self.options.flags() if f != "--dry-run"]}
+               # Skúška nanečisto sa do úlohy neukladá; „cez tento počítač“ (--via-mac) áno.
+               "flags": [f for f in self.options.flags() if f != "--dry-run"] + list(extra_flags or [])}
         job["name"] = name.strip()[:200] or SavedJobs.summary(job)
         SavedJobs.save(SavedJobs.load() + [job])
         self.status(T("Úloha uložená – nájdete ju v menu Úlohy."))
@@ -16150,13 +16223,13 @@ class MainWindow(QMainWindow):
             return
         if not source.path or not target.path:
             return
-        if source.remote and target.remote:
-            self.warn(T("Medzi dvoma servermi sa prenášať nedá"), T("rsync vie prenášať len medzi týmto počítačom a serverom."))
-            return
         selection = [e.path for e in source.selected_entries()]
         job = {"mode": "copy", "sources": selection or [source.path], "destination": target.path, "contents": not selection,
                "flags": [f for f in self.options.flags() if f != "--dry-run"]}
-        self.schedule(job, f"{Pane.tab_title(source.path)} → {Pane.tab_title(target.path)}")
+        name = f"{Pane.tab_title(source.path)} → {Pane.tab_title(target.path)}"
+        # Server → server: spojenie sa skontroluje už teraz; voľba „cez tento počítač“ sa uloží s plánom.
+        self.with_pair(job["sources"], target.path, job["flags"],
+                       lambda more: self.schedule(dict(job, flags=job["flags"] + more), name))
 
     def schedule(self, job: dict, name: str, existing: dict | None = None) -> None:
         job = {k: job[k] for k in ("mode", "sources", "destination", "contents", "flags") if k in job}
@@ -17250,7 +17323,7 @@ class MainWindow(QMainWindow):
         if target_archive or (source_archive and mode != "copy"):
             self.warn(T("Archív je len na čítanie"), T("Z archívu sa dá len kopírovať von."))
             return
-        if source_remote and target_remote:
+        if source_remote and target_remote and not all(is_remote(s) for s in sources):
             self.warn(T("Medzi dvoma servermi sa prenášať nedá"), T("rsync vie prenášať len medzi týmto počítačom a serverom."))
             return
         if not source_remote and not target_remote:
@@ -17289,18 +17362,28 @@ class MainWindow(QMainWindow):
         title = f"{T({'copy': 'Kopírovať → F5', 'move': 'Presunúť → F6', 'mirror': 'Zrkadliť →', 'verify': 'Overiť →'}[mode]).split(' ')[0]}: " \
                 f"{', '.join(os.path.basename(s.rstrip('/')) or s for s in sources[:3])}{'…' if len(sources) > 3 else ''} → {destination}"
 
-        def start(real_sources: list[str], extra: list[str]) -> None:
+        between_servers = source_remote and target_remote
+
+        def begin(real_sources: list[str], extra: list[str]) -> None:
             job = Job(mode, destination, real_sources, flags + extra, title)
-            # Server, o ktorom už vieme, že nemá rsync: rovno ponúknuť prenos cez SSH.
-            host = next((split_remote(p)[0] for p in [destination, *real_sources]
-                         if is_remote(p) and split_remote(p)[0] in HOSTS_WITHOUT_RSYNC), None)
+            # Server, o ktorom už vieme, že nemá rsync: rovno ponúknuť prenos cez SSH (medzi servermi to nejde).
+            host = None if between_servers else next((split_remote(p)[0] for p in [destination, *real_sources]
+                                                       if is_remote(p) and split_remote(p)[0] in HOSTS_WITHOUT_RSYNC), None)
             if host:
                 self.offer_ssh(job, host)
                 return
-            if mode in ("copy", "move") and Prefs.flag("askBeforeOverwrite"):
+            # Medzi servermi sa cieľ nekontroluje vopred (jadro by sa pýtalo na oboch koncoch); prepisovanie rieši rsync.
+            if mode in ("copy", "move") and Prefs.flag("askBeforeOverwrite") and not between_servers:
                 self.check_overwrite(job)
             else:
                 self.transfers.add(job)
+
+        def start(real_sources: list[str], extra: list[str]) -> None:
+            if between_servers:
+                # Najprv kontrola spojenia servera A so serverom B (na pozadí), podľa nej prenos alebo dialóg.
+                self.with_pair(real_sources, destination, flags + extra, lambda more: begin(real_sources, extra + more))
+            else:
+                begin(real_sources, extra)
 
         if source_archive:
             self.extract(sources, lambda paths: start(paths, []))
@@ -17426,6 +17509,123 @@ class MainWindow(QMainWindow):
                 open_external(path)
         self.extract(paths, opened)
 
+    # Prenos server → server
+
+    def with_pair(self, sources: list[str], destination: str, flags: list[str], proceed) -> None:
+        """Server → server: skontroluje, či sa server A prihlási na B (jadro `--pair-check`, na pozadí), a podľa výsledku
+        buď zavolá `proceed(ďalšie voľby)` ([] = priamo, ["--via-mac"] = cez tento počítač), alebo ukáže dialóg
+        (nastavenie prístupu / prenos cez tento počítač / zrušiť). Pri prenose, ktorý nie je medzi servermi, volá
+        `proceed([])` hneď."""
+        try:
+            pair = pair_endpoints(sources, destination)
+        except ValueError as problem:
+            self.warn(T("Medzi dvoma servermi sa prenášať nedá"), str(problem))
+            return
+        if pair is None or "--via-mac" in flags:
+            proceed([])
+            return
+        bad = next((p for p in pair if p.startswith("-")), None)
+        if bad is not None:
+            self.warn(T("Cesta nesmie začínať pomlčkou: %s") % bad)
+            return
+        a, b = pair
+        self.status(T("Kontrolujem spojenie servera %s so serverom %s…") % (split_remote(a)[0], split_remote(b)[0]))
+        self.pending += 1
+
+        def checked(result: dict | None) -> None:
+            self.pending -= 1
+            self.status("")
+            self.pair_decided(pair, result, proceed)
+        run_engine_json(self, ["--pair-check", a, b], checked, 300_000)
+
+    def pair_decided(self, pair: tuple[str, str], result: "dict | None", proceed) -> None:
+        a, b = pair
+        host_a, host_b = split_remote(a)[0], split_remote(b)[0]
+        kind = (result or {}).get("result")
+        detail = str((result or {}).get("detail") or "")
+        if kind == "ok":
+            proceed([])
+        elif kind == "sameHost":
+            self.warn(T("Zdroj aj cieľ sú na tom istom serveri"), detail)
+        elif result is None or kind is None:
+            self.warn(T("Spojenie medzi servermi nejde"), T("Kontrola spojenia medzi servermi nevrátila výsledok."))
+        elif kind == "auth":
+            box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Server %s sa na server %s neprihlási") % (host_a, host_b), parent=self)
+            box.setInformativeText(T("Na serveri %s sa vytvorí kľúč ~/.ssh/rsync-commander-… bez hesla a jeho verejná časť sa pridá na server %s do ~/.ssh/authorized_keys. Pozor: kto ovládne server %s alebo získa tento kľúč, dostane sa ním aj k vášmu účtu na serveri %s. Zrušiť sa to dá v menu Súbor → Zrušiť prístup medzi servermi…")
+                                   % (host_a, host_b, host_a, host_b))
+            setup = box.addButton(T("Nastaviť prístup"), QMessageBox.ButtonRole.AcceptRole)
+            via = box.addButton(T("Preniesť cez tento počítač"), QMessageBox.ButtonRole.ActionRole)
+            box.addButton(QMessageBox.StandardButton.Cancel)
+            box.setDefaultButton(setup)
+            box.exec()
+            if box.clickedButton() is setup:
+                self.pair_setup(pair, proceed)
+            elif box.clickedButton() is via:
+                proceed(["--via-mac"])
+        else:
+            # hostKey, unreachable, proxy, noRsync: jedine cez tento počítač (overenie kľúča servera sa nikdy neobchádza).
+            self.pair_offer_via(T("Spojenie medzi servermi nejde"), detail, pair, proceed)
+
+    def pair_offer_via(self, title: str, detail: str, pair: tuple[str, str], proceed) -> None:
+        box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", title, parent=self)
+        box.setInformativeText(detail + "\n\n" + T("Súbory prejdú cez tento počítač: najprv zo servera %s sem a potom na server %s.")
+                               % (split_remote(pair[0])[0], split_remote(pair[1])[0]))
+        via = box.addButton(T("Preniesť cez tento počítač"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        if box.clickedButton() is via:
+            proceed(["--via-mac"])
+
+    def pair_setup(self, pair: tuple[str, str], proceed) -> None:
+        """Po potvrdení používateľa: kľúč na A a jeho verejná časť na B (jadro `--pair-setup`, môže trvať desiatky sekúnd)."""
+        a, b = pair
+        self.status(T("Nastavujem prístup…"))
+        self.pending += 1
+
+        def done(result: dict | None) -> None:
+            self.pending -= 1
+            self.status("")
+            if result is not None and result.get("result") == "ok":
+                proceed([])
+            else:
+                self.pair_offer_via(T("Nastavenie prístupu nevyšlo"),
+                                    str((result or {}).get("detail") or T("Kontrola spojenia medzi servermi nevrátila výsledok.")),
+                                    pair, proceed)
+        run_engine_json(self, ["--pair-setup", a, b], done, 300_000)
+
+    def forget_pair(self) -> None:
+        """Súbor → Zrušiť prístup medzi servermi…: kľúč na A a jeho riadok na B (A = aktívny panel, B = druhý)."""
+        a, b = self.active.path, self.passive.path
+        if not (is_remote(a) and is_remote(b)) or split_remote(a)[0] == split_remote(b)[0]:
+            self.warn(T("Zrušiť prístup medzi servermi"),
+                      T("V jednom paneli otvorte server A a v druhom server B – prístup sa zruší pre prenosy z aktívneho panela (A) do druhého (B)."))
+            return
+        if a.startswith("-") or b.startswith("-"):
+            self.warn(T("Cesta nesmie začínať pomlčkou: %s") % (a if a.startswith("-") else b))
+            return
+        host_a, host_b = split_remote(a)[0], split_remote(b)[0]
+        box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", T("Zrušiť prístup servera %s k serveru %s?") % (host_a, host_b), parent=self)
+        box.setInformativeText(T("Zmaže sa kľúč ~/.ssh/rsync-commander-… na serveri %s a jeho riadok v ~/.ssh/authorized_keys na serveri %s. Prenosy z %s na %s potom pôjdu len cez tento počítač, kým prístup znova nenastavíte.")
+                               % (host_a, host_b, host_a, host_b))
+        go = box.addButton(T("Zrušiť prístup"), QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        self.status(T("Pracujem…"))
+        self.pending += 1
+
+        def done(result: dict | None) -> None:
+            self.pending -= 1
+            self.status("")
+            problems = [str(p) for p in (result or {}).get("problems") or []]
+            if result is not None and result.get("ok") and not problems:
+                self.status(T("Prístup sa zrušil (kľúč na serveri %s aj riadok na serveri %s).") % (host_a, host_b))
+            else:
+                self.warn(T("Zrušiť prístup medzi servermi"), "\n".join([T("Prístup sa zrušil len čiastočne:"), *problems]) if problems
+                          else T("Kontrola spojenia medzi servermi nevrátila výsledok."))
+        run_engine_json(self, ["--pair-forget", a, b], done, 300_000)
+
     def offer_ssh(self, job: Job, host: str) -> None:
         """Server bez rsyncu: kopírovanie a presun idú aj cez SSH (tar na oboch stranách), ako na macOS."""
         box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Na serveri „%s“ nie je rsync") % host, parent=self)
@@ -17457,7 +17657,8 @@ class MainWindow(QMainWindow):
                 if not pane.remote:
                     pane.reload()
             return
-        if job is not None and result.get("missingRsync") and "--via-ssh" not in job.flags:
+        if job is not None and result.get("missingRsync") and "--via-ssh" not in job.flags \
+                and not (is_remote(job.destination) and all(is_remote(s) for s in job.sources)):
             host = next((split_remote(p)[0] for p in [job.destination, *job.sources] if is_remote(p)), None)
             if host:
                 HOSTS_WITHOUT_RSYNC.add(host)

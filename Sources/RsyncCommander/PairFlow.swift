@@ -54,7 +54,7 @@ enum PairFlow {
             let name = RemotePair.keyName(for: RemotePair.pairID(a.host, b.host))
             let alert = NSAlert()
             alert.messageText = L("Server \(a.host) sa na server \(b.host) neprihlási")
-            alert.informativeText = L("Priamy prenos potrebuje, aby sa server \(a.host) vedel prihlásiť na \(b.host).\n\nNastaviť prístup: na serveri \(a.host) sa vytvorí kľúč ~/.ssh/\(name) (bez hesla, len pre prenosy na \(b.host)) a jeho verejná časť sa pridá na server \(b.host) do ~/.ssh/authorized_keys. Zrušiť sa to dá v menu Server → Zrušiť prístup medzi servermi.\n\nPrenos cez tento Mac nič nenastavuje, ale dáta idú dvakrát cez túto sieť.")
+            alert.informativeText = L("Priamy prenos potrebuje, aby sa server \(a.host) vedel prihlásiť na \(b.host).\n\nNastaviť prístup: na serveri \(a.host) sa vytvorí kľúč ~/.ssh/\(name) bez hesla a jeho verejná časť sa pridá na server \(b.host) do ~/.ssh/authorized_keys. Pozor: kto ovládne server \(a.host) alebo získa tento kľúč, dostane sa ním aj k vášmu účtu na serveri \(b.host). Zrušiť sa to dá v menu Panel → Zrušiť prístup medzi servermi.\n\nPrenos cez tento Mac nič nenastavuje, ale dáta idú dvakrát cez túto sieť.")
                 + (check.detail.isEmpty ? "" : "\n\n" + check.detail)
             alert.addButton(withTitle: L("Nastaviť prístup"))
             alert.addButton(withTitle: L("Preniesť cez tento Mac"))

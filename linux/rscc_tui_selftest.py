@@ -695,6 +695,70 @@ async def main() -> int:
                 await pilot.pause(0.1)
             check(bad.poll() == 1 and not isinstance(app.screen, rscc_tui.Ask), "askpass so zlým tokenom nič nedostane")
 
+            # Server → server: kontrola dvojice, nastavenie prístupu, prenos cez tento počítač (jadro je nahradené).
+            pair_calls, started = [], []
+            replies = {"--pair-check": {"result": "ok", "detail": ""}, "--pair-setup": {"result": "ok", "detail": ""}}
+            real_pair_call, real_start = rscc.pair_call, app._start_transfer
+
+            def fake_pair_call(flag, a, b, timeout=120, env=None):
+                pair_calls.append((flag, a, b))
+                return replies[flag]
+            rscc.pair_call = fake_pair_call
+            app._start_transfer = lambda mode, sources, destination, contents=False, extra=None, title="", cleanup=None: \
+                started.append((mode, sources, destination, list(extra or [])))
+            try:
+                async def run_pair(**kinds):
+                    pair_calls.clear()
+                    started.clear()
+                    replies["--pair-check"] = kinds.get("check", {"result": "ok", "detail": ""})
+                    replies["--pair-setup"] = kinds.get("setup", {"result": "ok", "detail": ""})
+                    app.run_transfer("copy", ["srvA:/x"], "srvB:/y", False, ["--dry-run"], "t")
+                    await wait_for(pilot, lambda: pair_calls and isinstance(app.screen, rscc_tui.Confirm) or started, 10)
+                    await pilot.pause()
+
+                await run_pair()
+                check(started == [("copy", ["srvA:/x"], "srvB:/y", ["--dry-run"])] and pair_calls == [("--pair-check", "srvA:/x", "srvB:/y")],
+                      f"server→server: ok → prenos bez --via-mac {started} {pair_calls}")
+                await run_pair(check={"result": "auth", "detail": "x"})
+                screen = app.screen
+                check(isinstance(screen, rscc_tui.Confirm) and not started and screen.extra
+                      and "authorized_keys" in str(screen.message) and len(pair_calls) == 1,
+                      "server→server: auth ponúkne nastavenie aj prenos cez počítač, nič sa nespustí")
+                app.screen.query_one("#yes", rscc_tui.Button).press()
+                await wait_for(pilot, lambda: started, 10)
+                check(started and "--via-mac" not in started[0][3] and [c[0] for c in pair_calls] == ["--pair-check", "--pair-setup"],
+                      f"server→server: po nastavení (ok) prenos priamo {started} {pair_calls}")
+                await run_pair(check={"result": "auth", "detail": "x"}, setup={"result": "auth", "detail": "stále nejde"})
+                app.screen.query_one("#yes", rscc_tui.Button).press()
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.Confirm) and "stále nejde" in str(app.screen.message), 10)
+                check(isinstance(app.screen, rscc_tui.Confirm) and not app.screen.extra and not started,
+                      "server→server: nastavenie nevyšlo → ukáže dôvod a ponúkne len prenos cez počítač")
+                app.screen.query_one("#yes", rscc_tui.Button).press()
+                await pilot.pause()
+                check(started and started[0][3] == ["--dry-run", "--via-mac"], f"server→server: cez tento počítač pridá --via-mac {started}")
+                await run_pair(check={"result": "auth", "detail": "x"})
+                app.screen.query_one("#extra", rscc_tui.Button).press()
+                await pilot.pause()
+                check(started and started[0][3] == ["--dry-run", "--via-mac"] and len(pair_calls) == 1,
+                      "server→server: auth → cez tento počítač bez nastavenia")
+                for kind in ("hostKey", "unreachable", "proxy", "noRsync"):
+                    await run_pair(check={"result": kind, "detail": f"dôvod {kind}"})
+                    check(isinstance(app.screen, rscc_tui.Confirm) and not app.screen.extra and f"dôvod {kind}" in str(app.screen.message)
+                          and not started and len(pair_calls) == 1, f"server→server: {kind} ponúkne len prenos cez počítač (nikdy nastavenie)")
+                    await pilot.press("escape")
+                    await pilot.pause()
+                    app.pop_screen() if isinstance(app.screen, rscc_tui.Confirm) else None
+                await run_pair(check={"result": "sameHost", "detail": "ten istý server"})
+                check(not started and not isinstance(app.screen, rscc_tui.Confirm), "server→server: sameHost sa len odmietne")
+                pair_calls.clear()
+                app.run_transfer("copy", ["srvA:/x"], "srvB:/y", False, ["--via-mac"], "t")
+                check(started and started[0][3] == ["--via-mac"] and not pair_calls, "server→server: uložené --via-mac kontrolu preskočí")
+                started.clear()
+                app.run_transfer("copy", ["srvA:/x", "srvC:/z"], "srvB:/y", False, [], "t")
+                check(not started and not pair_calls, "server→server: zdroje z rôznych serverov sa odmietnu")
+            finally:
+                rscc.pair_call, app._start_transfer = real_pair_call, real_start
+
             await pilot.press("f10")
         saved = json.loads((work / "rscc-tui.json").read_text())
         check(saved["theme"] == "classic", "nastavenia sa uložia")

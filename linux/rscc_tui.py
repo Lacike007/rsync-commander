@@ -185,6 +185,15 @@ EN = {
     "Ukončiť": "Quit",
     "Archív je len na čítanie – položky z neho skopírujete von cez F5.": "Archives are read-only – copy items out with F5.",
     "Rozbaľuje sa…": "Extracting…",
+    "Kontrolujem spojenie servera %s so serverom %s…": "Checking the connection of server %s to server %s…",
+    "Server %s sa na server %s neprihlási": "Server %s cannot log in to server %s",
+    "Nastaviť prístup": "Set up access",
+    "Preniesť cez tento počítač": "Transfer through this computer",
+    "Nastavujem prístup…": "Setting up access…",
+    "Súbory prejdú cez tento počítač: najprv zo servera %s sem a potom na server %s.": "The files will pass through this computer: first from server %s to here, then to server %s.",
+    "Nastavenie prístupu nevyšlo": "Setting up access failed",
+    "Spojenie medzi servermi nejde": "The connection between the servers does not work",
+    "Kontrola spojenia medzi servermi nevrátila výsledok.": "The check of the connection between the servers returned no result.",
     "Medzi dvoma servermi sa porovnávať nedá.": "Two servers cannot be compared with each other.",
     "Porovnanie zlyhalo.": "The comparison failed.",
     "Rozdielov: %d vľavo, %d vpravo · Ctrl+D označí rozdiely v aktívnom paneli, F5 ich prenesie.":
@@ -935,7 +944,7 @@ class Confirm(Dialog):
                 yield Button(self.no, id="no")
                 yield Button(self.yes, id="yes", variant="error" if self.danger else "primary")
                 if self.extra:
-                    yield Button(self.extra, id="extra", variant="error")
+                    yield Button(self.extra, id="extra", variant="error" if self.danger else "warning")
 
     def on_mount(self) -> None:
         self.query_one("#no" if self.danger else "#yes", Button).focus()
@@ -3828,6 +3837,73 @@ class Commander(App):
         if bad is not None:
             self.notify(T("Cesta nesmie začínať pomlčkou: %s") % core.safe(bad), severity="error", markup=False)
             return
+        # Server → server: najprv kontrola spojenia (na pozadí), prípadne nastavenie prístupu alebo prenos cez tento počítač.
+        try:
+            pair = core.pair_endpoints(sources, destination)
+        except core.UsageError as problem:
+            self.notify(core.safe(str(problem)), severity="error", markup=False)
+            return
+        if pair is not None and "--via-mac" not in (extra or []):
+            def proceed(via_this_computer: bool) -> None:
+                self._start_transfer(mode, sources, destination, contents, (extra or []) + (["--via-mac"] if via_this_computer else []),
+                                     title, cleanup)
+            self._pair_check(pair, proceed)
+            return
+        self._start_transfer(mode, sources, destination, contents, extra, title, cleanup)
+
+    # --- server → server ---
+    @work(thread=True, group="pair")
+    def _pair_check(self, pair: tuple[str, str], proceed) -> None:
+        a, b = pair
+        self.call_from_thread(self.status, T("Kontrolujem spojenie servera %s so serverom %s…") % (core.safe(core.remote_host(a)), core.safe(core.remote_host(b))))
+        result = core.pair_call("--pair-check", a, b, env=self.env)
+        self.call_from_thread(self.status, "")
+        self.call_from_thread(self._pair_decide, pair, result, proceed)
+
+    def _pair_decide(self, pair: tuple[str, str], result: dict | None, proceed) -> None:
+        a, b = pair
+        host_a, host_b = core.safe(core.remote_host(a)), core.safe(core.remote_host(b))
+        kind = (result or {}).get("result")
+        detail = core.safe(str((result or {}).get("detail") or ""))
+        if result is None:
+            self.notify(T("Kontrola spojenia medzi servermi nevrátila výsledok."), severity="error", markup=False)
+        elif kind == "ok":
+            proceed(False)
+        elif kind == "sameHost":
+            self.notify(detail, severity="warning", markup=False, timeout=10)
+        elif kind == "auth":
+            def answered(choice) -> None:
+                if choice is True:
+                    self._pair_setup(pair, proceed)
+                elif choice == "extra":
+                    proceed(True)
+            self.push_screen(Confirm(T("Server %s sa na server %s neprihlási") % (host_a, host_b),
+                                     Text(core.pair_setup_text(a, b)), T("Nastaviť prístup"), extra=T("Preniesť cez tento počítač")),
+                             answered)
+        else:
+            # hostKey, unreachable, proxy, noRsync: jedine cez tento počítač (overenie kľúča servera sa nikdy neobchádza).
+            self._pair_offer_via(T("Spojenie medzi servermi nejde"), detail, host_a, host_b, proceed)
+
+    def _pair_offer_via(self, title: str, detail: str, host_a: str, host_b: str, proceed) -> None:
+        self.push_screen(Confirm(title, Text(detail + "\n\n" + T("Súbory prejdú cez tento počítač: najprv zo servera %s sem a potom na server %s.") % (host_a, host_b)),
+                                 T("Preniesť cez tento počítač")),
+                         lambda yes: yes and proceed(True))
+
+    @work(thread=True, group="pair")
+    def _pair_setup(self, pair: tuple[str, str], proceed) -> None:
+        a, b = pair
+        self.call_from_thread(self.status, T("Nastavujem prístup…"))
+        result = core.pair_call("--pair-setup", a, b, core.PAIR_SETUP_TIMEOUT, env=self.env)
+        self.call_from_thread(self.status, "")
+        if result is not None and result.get("result") == "ok":
+            self.call_from_thread(proceed, False)
+        else:
+            detail = core.safe(str((result or {}).get("detail") or T("Kontrola spojenia medzi servermi nevrátila výsledok.")))
+            self.call_from_thread(self._pair_offer_via, T("Nastavenie prístupu nevyšlo"), detail,
+                                  core.safe(core.remote_host(a)), core.safe(core.remote_host(b)), proceed)
+
+    def _start_transfer(self, mode: str, sources: list[str], destination: str, contents: bool = False,
+                        extra: list[str] | None = None, title: str = "", cleanup: list[str] | None = None) -> None:
         arguments = ["--headless", mode, destination, *sources]
         if contents:
             arguments.append("--contents")
@@ -3968,6 +4044,8 @@ class Commander(App):
         ok = bool(result.get("ok"))
         job.state = "cancelled" if cancelled else ("done" if ok else "failed")
         text = core.safe(result.get("text", ""))
+        if not ok and result.get("error") and result["error"] != result.get("text"):
+            text += "\n" + core.safe(result["error"])
         job.text = text
         differences = result.get("differences") or []
         severity = "information" if ok and not differences else ("warning" if ok else "error")

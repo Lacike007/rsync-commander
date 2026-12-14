@@ -49,7 +49,9 @@ final class RsyncJob {
     private var relayStage = 0
     private(set) var relayStageTitle = ""
 
-    private enum RelayStage { case download, upload, checkSource, removeSource }
+    private enum RelayStage { case download, upload, checkSource, removeSource, finalUpload }
+    /// Od mazania zdroja pri presune cez tento počítač môže byť dočasná kópia jediná – pri chybe ostane.
+    private var relayKeep = false
 
     /// Práve beží (alebo je pozastavené) overovanie kontrolnými súčtami – okná ho zvýraznia,
     /// lebo rsync pri ňom nehlási priebeh a riadok by inak vyzeral ako zaseknutý prenos.
@@ -364,7 +366,7 @@ final class RsyncJob {
             let script = plan.script(arguments: rsyncArguments, options: options)
             log("\n=== \(phase.title) ===\n$ ssh \(plan.sourceHost) sh -c '<skript>'\n\(script)")
             launchTool = SSHCopy.sshTool
-            args = SSH.options(for: plan.sourceHost) + ["-T", "--", plan.sourceHost, "sh -c " + SSH.quote(script)]
+            args = SSH.options(for: plan.sourceHost) + ["-T", "--", plan.sourceHost, RemotePair.remoteCommand(script)]
             environment = SSH.environment(host: plan.sourceHost)
         } else {
             args = RsyncCommand.arguments(phase: phase, options: options, tool: tool)
@@ -484,7 +486,8 @@ final class RsyncJob {
                 }
                 self.relayFolder = folder
                 self.copyRelayLists(into: folder.appendingPathComponent("lists"))
-                self.relayStages = [.download, .upload] + (self.options.mode == .move ? [.checkSource, .removeSource] : [])
+                // Pri presune: mazanie zdroja stiahne aj to, čo sa na A medzitým zmenilo – posledné nahratie to dorovná na cieľ.
+                self.relayStages = [.download, .upload] + (self.options.mode == .move ? [.checkSource, .removeSource, .finalUpload] : [])
                 self.runRelayStage(0)
             }
         }
@@ -515,6 +518,8 @@ final class RsyncJob {
             return
         }
         relayStage = index
+        // Čas zmeny priečinka = „ešte sa používa“ (staré zvyšky maže až po týždni nečinnosti).
+        try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: folder.path)
         let data = folder.appendingPathComponent("data").path
         var o = options
         o.viaMac = nil
@@ -532,8 +537,8 @@ final class RsyncJob {
             o.mode = .copy
             o.verifyAfter = options.mode == .verify ? false : options.verifyAfter
             o.destination = data
-        case .upload:
-            relayStageTitle = L("Z tohto počítača na cieľ")
+        case .upload, .finalUpload:
+            relayStageTitle = stage == .upload ? L("Z tohto počítača na cieľ") : L("Dorovnanie zmien na cieľ")
             // Presun sa pri nahrávaní správa ako kopírovanie s povinným overením; zdroj sa maže až neskôr.
             o.mode = options.mode == .move ? .copy : options.mode
             o.verifyAfter = options.mode == .move ? true : options.verifyAfter
@@ -560,6 +565,7 @@ final class RsyncJob {
             o.mode = .verify
             o.destination = data
         case .removeSource:
+            relayKeep = true
             relayStageTitle = L("Mazanie zdroja")
             o.mode = .move
             o.verifyAfter = false
@@ -626,11 +632,23 @@ final class RsyncJob {
         }
     }
 
-    private func relayCleanup() {
-        if let folder = relayFolder {
-            try? FileManager.default.removeItem(at: folder)
-            relayFolder = nil
+    private func relayCleanup(keep: Bool = false) {
+        guard let folder = relayFolder else { return }
+        relayFolder = nil
+        if keep {
+            log(L("\nDočasná kópia ostala v \(folder.appendingPathComponent("data").path) – môžu v nej byť súbory, ktoré už na zdroji nie sú a na cieľ sa nedostali. Skontrolujte ju a zmažte ručne.\n"))
+            return
         }
+        #if !os(Windows)
+        // Server A mohol poslať priečinky bez práv (000) – bez toho by ich mazanie zlyhalo a ostali by na disku.
+        let chmod = Process()
+        chmod.executableURL = URL(fileURLWithPath: "/bin/chmod")
+        chmod.arguments = ["-R", "u+rwX", folder.path]
+        chmod.standardOutput = FileHandle.nullDevice
+        chmod.standardError = FileHandle.nullDevice
+        if (try? chmod.run()) != nil { chmod.waitUntilExit() }
+        #endif
+        try? FileManager.default.removeItem(at: folder)
     }
 
     private func phaseEnded(status: Int32) {
@@ -912,7 +930,9 @@ final class RsyncJob {
     private func finish(_ newState: State) {
         guard state.isActive else { return }
         relayChild?.cancel()
-        relayCleanup()
+        var keep = relayKeep
+        if case .succeeded = newState { keep = false }
+        relayCleanup(keep: keep)
         state = newState
         finished = Date()
         log("\n=== \(statusText) ===\n")

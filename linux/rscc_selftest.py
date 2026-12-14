@@ -725,6 +725,9 @@ esac
           and not any("--pair-check" in l for l in lines), r.stdout + r.stderr + str(lines))
     r, lines = run_fake("sameHost", "copy", "srvA:/x", "srvB:/y")
     check("server→server: sameHost = zlé použitie, bez prenosu", r.returncode == 3 and not transfers_in(lines), r.stdout + r.stderr)
+    r, lines = run_fake("sameHost", "copy", "srvA:/x", "srvA:/y")
+    check("server→server: ten istý server na oboch stranách ide cez kontrolu (sameHost)",
+          r.returncode == 3 and any("--pair-check" in l for l in lines) and not transfers_in(lines), r.stdout + r.stderr)
     r, lines = run_fake("ok", "copy", "srvA:/x", "srvB:/y", "srvC:/z")
     check("server→server: zdroje na rôznych serveroch odmietne", r.returncode == 3 and not lines, r.stdout + r.stderr)
     r, lines = run_fake("ok", "copy", str(src), str(dst), "--via-host")

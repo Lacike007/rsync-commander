@@ -288,11 +288,42 @@ Dobré vedieť:
   rsyncu nejdú – nainštalujte ho na server (napr. `sudo apt install rsync`).
 - **Prístup cez SSH so shellom** je nutný. Hostingy, ktoré povoľujú *iba* SFTP alebo FTP bez
   shellu, nefungujú – na tie stále treba klienta SFTP/FTP.
-- **Medzi dvoma servermi** sa prenášať nedá, jeden panel musí byť lokálny.
+- **Medzi dvoma servermi** sa prenášať dá – pozri [Preniesť zo servera na iný server](#preniesť-zo-servera-na-iný-server).
 - Súbory na serveri sa nedajú otvoriť dvojklikom ani pozrieť v náhľade – najprv ich stiahnite.
   Upraviť sa dajú priamo cez `F4`.
 - Adresu môžete napísať aj rovno do poľa s cestou: `user@server:/cesta` a `Enter`.
 - Pri pomalej linke zapnite **Kompresia (-z)** v *Ďalších voľbách*.
+
+## Preniesť zo servera na iný server
+
+Otvorte v jednom paneli server A a v druhom server B a stlačte `F5` (kopírovať), `F6` (presunúť),
+alebo zvoľte zrkadlenie či overenie – ako pri bežnom prenose. Funguje to aj s ťahaním myšou, uloženými
+úlohami a naplánovanými prenosmi.
+
+Appka najprv skontroluje, či sa server A vie prihlásiť na server B:
+
+- **Ide to** – rsync beží priamo na serveri A a posiela na B. Dáta nejdú cez váš počítač.
+- **A sa na B neprihlási** – appka ponúkne *Nastaviť prístup*: na serveri A vytvorí kľúč
+  `~/.ssh/rsync-commander-…` (bez hesla) a jeho verejnú časť pridá na server B do `~/.ssh/authorized_keys`
+  s obmedzením `restrict` (žiadny terminál ani presmerovania). Stačí raz. Pozor: kľúč neobmedzuje, čo sa
+  na B dá spustiť – kto ovládne server A alebo získa tento kľúč, dostane sa ním aj k vášmu účtu na B.
+  Ak serveru A nedôverujete rovnako ako B, použite radšej prenos cez tento počítač.
+- **Priamo to nejde** (A nevidí B, B je dostupný len cez skok/proxy, na A chýba rsync) – appka ponúkne
+  *Preniesť cez tento počítač*: najprv sa stiahne do dočasného priečinka, potom sa nahrá na B a dočasná
+  kópia sa zmaže (aj pri chybe či zrušení). Pred začatím sa skontroluje voľné miesto.
+- **Kľúč servera B nesedí** – priamy prenos sa nespustí (server mohol byť podvrhnutý). Kontrola kľúča
+  sa nikdy nevypína; prenos cez tento počítač je bezpečný, lebo B overí váš počítač sám.
+
+Kľúč servera B sa na A nikdy neprijíma naslepo: appka mu pošle ten, ktorý pozná váš počítač. Ak ste
+sa na B ešte nepripojili, najprv sa pripojte bežne a kľúč potvrďte.
+
+Pozastavenie a zrušenie fungujú ako pri bežnom prenose – rsync na serveri A sa zastaví, resp. ukončí.
+Pri presune sa zdroj na A maže až po overení kópie na B.
+
+**Zrušiť prístup:** otvorte v paneloch oba servery a zvoľte *Panel → Zrušiť prístup medzi servermi…*
+(Linux a Windows: menu *Súbor*). Zo servera B sa odstráni riadok kľúča a na A sa zmaže kľúč; iné kľúče ostanú.
+
+Porovnať priečinky na dvoch serveroch zatiaľ nejde a AI cez MCP prenos medzi servermi spustiť nevie.
 
 ## Pripojiť sieťový disk (SMB, AFP, NFS)
 
