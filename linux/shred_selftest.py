@@ -106,9 +106,13 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
     home_dir = os.path.expanduser("~")
     probe = base / "bezny.txt"
     probe.write_bytes(b"x")
-    forbidden_list = ["/", home_dir, "/usr"]
-    if sys.platform == "darwin" and os.path.ismount("/System/Volumes/Data"):   # koreň dátového zväzku macOS
-        forbidden_list.append("/System/Volumes/Data")
+    if ON_WINDOWS:
+        drive = os.environ.get("SystemDrive", "C:") + "\\"
+        forbidden_list = [drive, home_dir, os.environ.get("SystemRoot", drive + "Windows")]
+    else:
+        forbidden_list = ["/", home_dir, "/usr"]
+    if sys.platform == "darwin":   # dátový zväzok macOS a jeho priečinky prvej úrovne
+        forbidden_list += ["/System/Volumes/Data", "/System/Volumes/Data/Users"]
     check(all(rsc_shred.forbidden(p) for p in forbidden_list) and not rsc_shred.forbidden(str(probe))
           and not rsc_shred.forbidden(str(base)), "zakázané: koreň, domov, priečinok v koreni; dočasný súbor a priečinok nie")
     home_plan = rsc_shred.plan([home_dir])   # iba plán, nič sa nespúšťa
@@ -191,8 +195,11 @@ with tempfile.TemporaryDirectory(prefix="rsc-shred-") as tmp:
         # Výmena za iný súbor s tým istým menom (iný inode).
         planned.write_bytes(b"a" * 100)
         plan = rsc_shred.plan([str(planned)])
-        planned.unlink()
-        planned.write_bytes(SECRET)
+        # Nový súbor vznikne, kým starý ešte existuje (inak by na tmpfs dostal to isté číslo inode a bol by
+        # nerozoznateľný od pôvodného), a nahradí ho.
+        replacement = base / "nahrada.txt"
+        replacement.write_bytes(SECRET)
+        os.replace(replacement, planned)
         errors, _ = rsc_shred.run(plan)
         check(errors and planned.read_bytes() == SECRET, "výmena za iný súbor po pláne: neprepísaný")
         planned.unlink()
