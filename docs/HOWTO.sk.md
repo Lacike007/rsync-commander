@@ -487,9 +487,13 @@ neobnovili. Druhý dialóg povie na rovinu, aký disk to je:
 - **Šifrovaný disk (FileVault, LUKS, BitLocker):** stačí bežné zmazanie natrvalo, appka to povie.
 
 Dialóg ukáže počet položiek a veľkosť. Na FAT a exFAT sa prepíšu aj skryté súbory `._názov`, ktoré tam
-vytvára macOS. Voliteľné políčko prepíše aj položky v Koši samotného kľúča (`.Trashes`, `.Trash-1000`).
-Zmazanie potvrdíte tak, že napíšete výsledok malého súčtu (napr. 4 + 7). Priebeh má tlačidlo
-**Zrušiť**; ak zrušíte uprostred súboru, ten jeden je už poškodený, ale zostane pod svojím menom.
+vytvára macOS, ale len tie, ktoré podľa hlavičky naozaj sú takými sprievodnými súbormi (nie každý súbor, ktorého názov začína `._`). Voliteľné políčko prepíše aj položky v Koši samotného kľúča (`.Trashes`, `.Trash-1000`).
+Zmazanie potvrdíte tak, že napíšete výsledok malého súčtu (napr. 4 + 7). Priebeh sa ukáže ako riadok v okne **Prenosy**
+s tlačidlom **Zrušiť** (v `rscc ui` na obrazovke Prenosy, `Ctrl+T`; panely zatiaľ zostanú použiteľné). Ak zrušíte uprostred súboru,
+ten jeden je už poškodený, ale zostane pod svojím menom. Ak appku ukončíte počas prepisovania, najprv sa opýta
+(**Počkať** / **Zrušiť a ukončiť**), lebo prepisovaný súbor by zostal poškodený.
+
+Tú istú voľbu nájdete aj v okne **Čo zaberá miesto** a **Hľadať duplicity** (v `rscc ui` pri duplicitách cez F8).
 
 Pravidlá: jeden priechod náhodných dát a vyprázdnenie vyrovnávacej pamäte na disk, skrátenie súboru, premenovanie na
 náhodný názov a zmazanie; priečinky rekurzívne. Odkazy (symlinky) sa nikdy nesledujú – zmaže sa len
@@ -627,7 +631,7 @@ zmení naraz všetkým označeným položkám:
 **Nástroje → Čo zaberá miesto…** (`⌥⌘U`, na Linuxe a Windowse `Ctrl+Alt+U`, alebo pravý klik v paneli)
 ukáže položky priečinka panela od najväčšej, s veľkosťou a podielom. Funguje aj na serveri (cez SSH, ako
 `du`). Dvojklik na priečinok ide dovnútra, **O úroveň vyššie** späť, **Ukázať v paneli** prejde v paneli na označenú
-položku. Na tomto počítači sa dajú položky rovno **presunúť do koša** (najprv sa opýta). Počíta sa miesto
+položku. Na tomto počítači sa dajú položky rovno **presunúť do koša** (najprv sa opýta) alebo [prepísať a zmazať](#prepísať-a-zmazať). Počíta sa miesto
 na disku a len na tom istom disku – pripojené disky vnútri priečinka sa nezarátajú.
 
 ## Hľadať duplicity
@@ -640,7 +644,8 @@ výsledok je istý. Prázdne a skryté súbory sa preskakujú.
 Výsledky sú v skupinách, najväčšie plytvanie miestom navrchu. **Označiť všetky okrem najstaršieho**
 nechá v každej skupine originál; jednotlivé súbory sa dajú označiť alebo odznačiť zaškrtnutím.
 **Presunúť označené do koša…** ich presunie do koša (dajú sa vrátiť) – appka nedovolí označiť celú
-skupinu. **Ukázať v paneli** (alebo dvojklik) otvorí priečinok súboru a súbor v ňom označí.
+skupinu. **Ukázať v paneli** (alebo dvojklik) otvorí priečinok súboru a súbor v ňom označí. Namiesto koša
+sa dá zvoliť aj [Prepísať a zmazať](#prepísať-a-zmazať) (v `rscc ui` cez F8).
 
 ## Kontrolné súčty (SHA-256, MD5 …) a VirusTotal
 

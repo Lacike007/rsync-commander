@@ -501,9 +501,13 @@ recovery tools cannot bring it back. A second dialog says honestly what kind of 
 - **Encrypted disk (FileVault, LUKS, BitLocker):** an ordinary permanent delete is enough, and the app says so.
 
 The dialog shows the count and size. On FAT and exFAT the hidden `._name` companion files that macOS
-creates are overwritten too. An optional checkbox also overwrites the items in the stick's own Trash
-(`.Trashes`, `.Trash-1000`). You confirm by typing the result of a small sum (e.g. 4 + 7). Progress has a
-**Cancel** button; if you cancel in the middle of a file, that one file is already damaged but keeps its name.
+creates are overwritten too, but only files that really are such companions (recognised by their header), not any file whose name starts with `._`. An optional checkbox also overwrites the items in the stick's own Trash
+(`.Trashes`, `.Trash-1000`). You confirm by typing the result of a small sum (e.g. 4 + 7). Progress appears as a row in the **Transfers** window
+with a **Cancel** button (in `rscc ui` on the Transfers screen, `Ctrl+T`; the panes stay usable meanwhile). If you cancel in the middle of a file,
+that one file is already damaged but keeps its name. If you quit the app while overwriting runs, it asks first
+(**Wait** / **Cancel and Quit**), because the file being overwritten would stay damaged.
+
+The same option is offered in the **What Takes Up Space** and **Find Duplicates** windows (in `rscc ui` Duplicates with F8).
 
 Rules: one pass of random data plus a flush to disk, truncate, rename to a random name, delete; folders
 recursively. Links (symlinks) are never followed – only the link is deleted. A file that has another
@@ -641,7 +645,7 @@ changes all selected items at once:
 **Tools → What Takes Up Space…** (`⌥⌘U`, `Ctrl+Alt+U` on Linux and Windows, or right-click in the pane)
 lists the items of the pane's folder from the largest, with size and share. It also works on a server
 (over SSH, like `du`). Double-click a folder to go in, **Up One Level** to go back, **Show in Pane** selects the item in
-the pane. On this computer items can be **moved to the Trash** right away (after asking). It counts space on
+the pane. On this computer items can be **moved to the Trash** right away (after asking) or [overwritten and deleted](#overwrite-and-delete). It counts space on
 disk and stays on one disk – disks mounted inside the folder are not included.
 
 ## Find duplicates
@@ -654,7 +658,8 @@ whole content, so the result is certain. Empty and hidden files are skipped.
 Results come in groups, the biggest waste of space first. **Mark All but the Oldest** keeps the
 original in every group; single files can be ticked or unticked. **Move Marked to Trash…** moves
 them to the Trash (they can be restored) – the app never lets you mark a whole group. **Show in
-Pane** (or a double-click) opens the file's folder with the file selected.
+Pane** (or a double-click) opens the file's folder with the file selected. Instead of the Trash you can also choose
+[Overwrite and Delete](#overwrite-and-delete) (in `rscc ui` with F8).
 
 ## Checksums (SHA-256, MD5 …) and VirusTotal
 
