@@ -482,8 +482,12 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
     sleep 1
     [[ -z "$(ls "$PT/relay")" ]] && pass "cez Mac: po zrušení sa dočasný priečinok zmaže" || fail "cez Mac: po zrušení sa dočasný priečinok zmaže"
     pkill -f relaycancel 2> /dev/null
-    # Upratanie pamäte dvojice.
-    pair_json --pair-forget pA:/x pB:/y > /dev/null
+    # Zrušenie prístupu: riadok na B zmizne (iné kľúče ostanú), kľúč na A tiež, dvojica je znova „auth“.
+    out="$(pair_json --pair-forget pA:/x pB:/y)"
+    [[ "$out" == *'"ok":true'* && "$(grep -c rsync-commander "$PT/home-b/.ssh/authorized_keys")" == 0 \
+        && "$(grep -c PREDCHADZAJUCI "$PT/home-b/.ssh/authorized_keys")" == 1 && -z "$(ls "$PT/home-a/.ssh" | grep rsync-commander)" ]] \
+        && pass "zrušenie prístupu: kľúč zmizol z A aj B, iné kľúče ostali" || { fail "zrušenie prístupu ($out)"; sed 's/^/        /' "$PT/home-b/.ssh/authorized_keys" }
+    expect_result "zrušenie prístupu: dvojica je znova auth" auth pA pB
 fi
 unset RSC_TEST_PT RSC_KNOWN_HOSTS RSC_SSH_TOOL RSC_RELAY_ROOT
 

@@ -1879,7 +1879,7 @@ if (modeFlag("--icon-keys") != nil) {
 // Prenos server → server (jadro pre okná, rscc a naplánované prenosy):
 //   --pair-check <A:cesta> <B:cesta>   kontrola dvojice, jeden riadok JSON {result, detail, rsyncVersion, appKey}
 //   --pair-setup <A:cesta> <B:cesta>   po potvrdení používateľa: kľúč na A, jeho verejná časť na B; vypíše novú kontrolu
-//   --pair-forget <A:cesta> <B:cesta>  zabudne kľúč dvojice (súbory na serveroch ostanú)
+//   --pair-forget <A:cesta> <B:cesta>  zruší prístup: riadok kľúča dvojice na B a kľúč na A
 //   --pair-selftest                    vlastné testy bez serverov
 for pairMode in ["--pair-check", "--pair-setup", "--pair-forget"] {
     guard let flag = modeFlag(pairMode) else { continue }
@@ -1894,8 +1894,8 @@ for pairMode in ["--pair-check", "--pair-setup", "--pair-forget"] {
         }
     }
     if pairMode == "--pair-forget" {
-        RemotePair.forget(a.host, b.host)
-        emit(["ok": true])
+        let problems = RemotePair.forget(a.host, b.host)
+        emit(["ok": problems.isEmpty, "problems": problems])
     } else {
         // Vždy nová kontrola: pamäť výsledkov platí len pre prenosy v jednom behu.
         emit((pairMode == "--pair-setup" ? RemotePair.setup(a, b) : RemotePair.check(a, b, useCache: false)).json)

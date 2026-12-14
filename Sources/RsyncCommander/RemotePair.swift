@@ -364,7 +364,6 @@ enum RemotePair {
 
     // MARK: - Pamäť dvojíc (kľúč appky)
 
-    private static let keysKey = "pairKeys"
 
     /// Deterministické číslo dvojice: prvých 8 hexa znakov SHA-256 z „A|B“ (v názve súboru nie sú mená serverov).
     static func pairID(_ a: String, _ b: String) -> String {
@@ -379,16 +378,8 @@ enum RemotePair {
         return id.count == 8 && id.unicodeScalars.allSatisfy { "0123456789abcdef".unicodeScalars.contains($0) }
     }
 
-    /// Kľúč na A, ktorý appka pre dvojicu nastavila (nil = prenos používa vlastné prihlásenie servera A).
-    static func storedKey(_ a: String, _ b: String) -> String? {
-        let map = UserDefaults.standard.dictionary(forKey: keysKey) as? [String: String] ?? [:]
-        return map[a + "|" + b].flatMap { isKeyName($0) ? $0 : nil }
-    }
-
-    static func store(key: String?, _ a: String, _ b: String) {
-        var map = UserDefaults.standard.dictionary(forKey: keysKey) as? [String: String] ?? [:]
-        map[a + "|" + b] = key
-        UserDefaults.standard.set(map, forKey: keysKey)
+    /// Zabudne výsledok kontroly dvojice (po nastavení či zrušení prístupu).
+    static func dropCache(_ a: String, _ b: String) {
         lock.lock(); okCache[a + "|" + b] = nil; lock.unlock()
     }
 
@@ -450,20 +441,28 @@ enum RemotePair {
             return fail(.hostKey, L("Server \(b) ešte nebol z tohto počítača overený, preto sa jeho kľúč nedá preniesť na server \(a). Pripojte sa k nemu najprv bežným spôsobom a potvrďte jeho kľúč."))
         }
 
-        let key = storedKey(a, b)
+        // Kľúč appky pre dvojicu má na A pevné meno (z mien A a B); či existuje, zistí kontrola na A.
+        // Nič sa nepamätá v nastaveniach – platí to rovnako pre Mac, Linux, Windows aj rscc.
+        let name = keyName(for: pairID(a, b))
         let cacheKey = a + "|" + b
-        var plan = Plan(sourceHost: a, destination: bLocation, target: targetB, hostKeyLines: keyLines, keyName: key,
+        var plan = Plan(sourceHost: a, destination: bLocation, target: targetB, hostKeyLines: keyLines, keyName: nil,
                         tool: RsyncTool(path: "rsync", version: "?", isModern: false))
         lock.lock()
         let cached = useCache ? okCache[cacheKey] : nil
         lock.unlock()
-        if let cached, Date().timeIntervalSince(cached.date) < 600, cached.check.appKey == (key != nil) {
+        if let cached, Date().timeIntervalSince(cached.date) < 600 {
             plan.tool = RsyncTool(path: "rsync", version: cached.check.rsyncVersion, isModern: cached.check.modern)
+            plan.keyName = cached.check.appKey ? name : nil
             return Prepared(check: cached.check, plan: plan)
         }
 
         // Jeden príkaz na A: rsync, jeho verzia a skúšobné spojenie na B (v tom istom tvare ako pri prenose).
-        let probe = Plan(sourceHost: a, destination: bLocation, target: targetB, hostKeyLines: keyLines, keyName: key, tool: plan.tool)
+        let plain = Plan(sourceHost: a, destination: bLocation, target: targetB, hostKeyLines: keyLines, keyName: nil, tool: plan.tool)
+        let keyed = Plan(sourceHost: a, destination: bLocation, target: targetB, hostKeyLines: keyLines, keyName: name, tool: plan.tool)
+        func probe(_ p: Plan) -> String {
+            p.remoteShell.replacingOccurrences(of: knownHostsToken, with: "$kh") + " -o LogLevel=ERROR -- "
+                + SSH.quote("\(targetB.user)@\(targetB.rsyncHost)") + " true 2>&1 </dev/null"
+        }
         let script = [
             "umask 077",
             "kh=$(mktemp \"${TMPDIR:-/tmp}/rsc-kh.XXXXXX\") || exit 97",
@@ -473,19 +472,20 @@ enum RemotePair {
             "if ! command -v rsync >/dev/null 2>&1; then echo RSC:norsync; exit 0; fi",
             "rsync --version 2>&1 | head -n 3 | while IFS= read -r l; do printf 'RSC:v:%s\\n' \"$l\"; done",
             "if ! command -v ssh >/dev/null 2>&1; then echo RSC:nossh; exit 0; fi",
-            "err=$(" + probe.remoteShell.replacingOccurrences(of: knownHostsToken, with: "$kh") + " -o LogLevel=ERROR -- "
-                + SSH.quote("\(targetB.user)@\(targetB.rsyncHost)") + " true 2>&1 </dev/null)",
+            "f=\"$HOME/.ssh/\(name)\"",
+            "if [ -f \"$f\" ] && [ ! -L \"$f\" ]; then echo RSC:key; err=$(" + probe(keyed) + "); else err=$(" + probe(plain) + "); fi",
             "rc=$?",
             "printf 'RSC:rc:%s\\n' \"$rc\"",
             "printf '%s\\n' \"$err\" | while IFS= read -r l; do printf 'RSC:err:%s\\n' \"$l\"; done",
         ].joined(separator: "\n") + "\n"
         let output = runOnServer(a, script: script)
-        var version = "", rc: Int32?, errors: [String] = [], noRsync = false, noSSH = false, sawMarker = false
+        var version = "", rc: Int32?, errors: [String] = [], noRsync = false, noSSH = false, sawMarker = false, hasKey = false
         for raw in output.out.split(separator: "\n", omittingEmptySubsequences: true) {
             let line = String(raw)
             guard line.hasPrefix("RSC:") else { continue }
             sawMarker = true
             if line == "RSC:norsync" { noRsync = true }
+            else if line == "RSC:key" { hasKey = true }
             else if line == "RSC:nossh" { noSSH = true }
             else if line.hasPrefix("RSC:v:") { version += String(line.dropFirst(6)) + "\n" }
             else if line.hasPrefix("RSC:rc:") { rc = Int32(line.dropFirst(7)) }
@@ -511,7 +511,8 @@ enum RemotePair {
                 return fail(.unreachable, L("Server \(a) sa nevie pripojiť k serveru \(b).") + (why.isEmpty ? "" : " " + why))
             }
         }
-        let check = Check(result: .ok, detail: "", rsyncVersion: parsed.version, modern: parsed.modern, appKey: key != nil)
+        let check = Check(result: .ok, detail: "", rsyncVersion: parsed.version, modern: parsed.modern, appKey: hasKey)
+        plan.keyName = hasKey ? name : nil
         lock.lock(); okCache[cacheKey] = (Date(), check); lock.unlock()
         plan.tool = RsyncTool(path: "rsync", version: parsed.version, isModern: parsed.modern)
         return Prepared(check: check, plan: plan)
@@ -571,12 +572,35 @@ enum RemotePair {
         guard added.status == 0 else {
             return fail(L("Kľúč sa nepodarilo pridať na server \(b.host).") + " " + firstLine(added.err))
         }
-        store(key: name, a.host, b.host)
+        dropCache(a.host, b.host)
         return check(a, b, useCache: false)
     }
 
-    /// Zabudne kľúč dvojice (súbory na serveroch ostanú; zrušiť ich treba ručne).
-    static func forget(_ a: String, _ b: String) { store(key: nil, a, b) }
+    /// Zruší prístup, ktorý nastavil `setup`: zmaže riadok kľúča dvojice na B a kľúč na A. Vráti chyby (prázdne = hotovo).
+    static func forget(_ a: String, _ b: String) -> [String] {
+        dropCache(a, b)
+        let id = pairID(a, b)
+        let name = keyName(for: id)
+        var problems: [String] = []
+        // Na B len riadky, ktoré pridal `setup` (presný koniec „rsync-commander <id>“); ostatné kľúče ostanú.
+        let suffix = SSH.quote(" rsync-commander \(id)")
+        let onB = [
+            "umask 077",
+            "f=\"$HOME/.ssh/authorized_keys\"",
+            "[ -f \"$f\" ] || exit 0",
+            "[ -L \"$f\" ] && exit 3",
+            "s=\(suffix)",
+            "t=$(mktemp \"$f.XXXXXX\") || exit 1",
+            "while IFS= read -r l || [ -n \"$l\" ]; do case $l in \"restrict ssh-ed25519 \"*\"$s\") ;; *) printf '%s\\n' \"$l\";; esac; done < \"$f\" > \"$t\" && cat \"$t\" > \"$f\"",
+            "rc=$?; rm -f \"$t\"; exit $rc",
+        ].joined(separator: "\n") + "\n"
+        let removed = runOnServer(b, script: onB)
+        if removed.status != 0 { problems.append(L("Na serveri \(b) sa nepodarilo odstrániť kľúč zo súboru ~/.ssh/authorized_keys.") + " " + firstLine(removed.err)) }
+        let onA = "rm -f -- \"$HOME/.ssh/\(name)\" \"$HOME/.ssh/\(name).pub\"\n"
+        let deleted = runOnServer(a, script: onA)
+        if deleted.status != 0 { problems.append(L("Na serveri \(a) sa nepodarilo zmazať kľúč ~/.ssh/\(name).") + " " + firstLine(deleted.err)) }
+        return problems
+    }
 
     // MARK: - Prenos cez Mac: dočasný priečinok
 
