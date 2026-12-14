@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 final class SettingsWindowController: NSObject, NSWindowDelegate {
     let window: NSWindow
     private let iconToggle = NSButton(checkboxWithTitle: L("Zobrazovať ikonu v menu lište"), target: nil, action: nil)
+    private let quitToggle = NSButton(checkboxWithTitle: L("Zatvorením okna appku ukončiť (nebeží na pozadí)"), target: nil, action: nil)
     private let language = NSPopUpButton()
     private let codes = ["system"] + Lang.codes
     private let editor = NSPopUpButton()
@@ -54,6 +55,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         iconToggle.target = self
         iconToggle.action = #selector(iconToggled)
         iconToggle.state = Preferences.showMenuBarIcon ? .on : .off
+        quitToggle.target = self
+        quitToggle.action = #selector(quitToggled)
+        quitToggle.state = Preferences.quitOnWindowClose ? .on : .off
+        quitToggle.toolTip = L("Naplánované prenosy sa spúšťajú, len kým appka beží.")
 
         let note = NSTextField(wrappingLabelWithString: L("Zapnuté: po zatvorení okna ostane appka v menu lište, kde vidno aj priebeh prenosov. Vypnuté: appka ostane v Docku ako bežná aplikácia a priebeh ukazuje okno Prenosy a odznak na ikone v Docku."))
         note.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -193,7 +198,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         version.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         version.textColor = .secondaryLabelColor
         version.isSelectable = true
-        let column = NSStackView(views: [iconToggle, note, languageRow, appearanceRow, themeRow, customBox, editorRow, recentRow, overwriteToggle, busyRow, folderToggle, wrappingCheckbox(ejectToggle), savePasswordsToggle, passwordsPolicyRow(), confirmToggle, updateToggle, wrappingCheckbox(panesToggle), toolsButton, version])
+        let column = NSStackView(views: [iconToggle, note, quitToggle, languageRow, appearanceRow, themeRow, customBox, editorRow, recentRow, overwriteToggle, busyRow, folderToggle, wrappingCheckbox(ejectToggle), savePasswordsToggle, passwordsPolicyRow(), confirmToggle, updateToggle, wrappingCheckbox(panesToggle), toolsButton, version])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 10
@@ -303,6 +308,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func show() {
         // „Nepýtať sa“ v otázke o vysunutí ho mohlo medzitým vypnúť.
         ejectToggle.state = Preferences.offerEjectOnLeave ? .on : .off
+        quitToggle.state = Preferences.quitOnWindowClose ? .on : .off
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
     }
@@ -310,6 +316,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     func showAI(api: Bool = false) {
         tabs.selectTabViewItem(withIdentifier: api || AIAPI.enabled ? "aiapi" : "ai")
         show()
+    }
+
+    @objc private func quitToggled() {
+        Preferences.quitOnWindowClose = quitToggle.state == .on
     }
 
     @objc private func iconToggled() {

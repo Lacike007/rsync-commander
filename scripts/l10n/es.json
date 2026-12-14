@@ -1522,5 +1522,15 @@
  "Ďalší pokus %@": "Próximo intento %@",
  "Št": "Ju",
  "Žiadny používateľ tohto počítača si heslo k serveru neuloží ani nepoužije z peňaženky – appka sa bude pýtať zakaždým. Zrušiť to môže len správca.": "Ningún usuario de este equipo guardará una contraseña de servidor ni la usará desde el monedero: la app la pedirá cada vez. Solo un administrador puede revertirlo.",
- "⏰ Naplánované (%@) – najbližší %@…": "⏰ Programadas (%@) – próxima %@…"
+ "⏰ Naplánované (%@) – najbližší %@…": "⏰ Programadas (%@) – próxima %@…",
+ "Zatvorením okna appku ukončiť (nebeží na pozadí)": "Salir de la app al cerrar la ventana (sin ejecución en segundo plano)",
+ "Naplánované prenosy sa spúšťajú, len kým appka beží.": "Las transferencias programadas solo se inician mientras la app está en ejecución.",
+ "Rsync Commander beží aj na pozadí": "Rsync Commander sigue ejecutándose en segundo plano",
+ "Po zatvorení okna appka nekončí – ostane ikona v menu lište vpravo hore, kde vidno aj priebeh prenosov. Na Macu s výrezom displeja môže byť ikona schovaná za výrezom, keď je v lište veľa ikon.": "Cerrar la ventana no cierra la app: queda un icono en la barra de menús, arriba a la derecha, que también muestra el progreso de las transferencias. En un Mac con muesca, el icono puede quedar oculto tras la muesca si la barra está llena.",
+ "Po zatvorení okna appka nekončí – ostane v Docku a priebeh prenosov ukazuje okno Prenosy.": "Cerrar la ventana no cierra la app: sigue en el Dock y la ventana Transferencias muestra el progreso.",
+ "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Las transferencias programadas solo se inician mientras la app está en ejecución. Vuelva a abrir la app para recuperar la ventana. Puede cambiarlo en cualquier momento en Ajustes → General.",
+ "Nechať bežať na pozadí": "Seguir en segundo plano",
+ "Ukončiť pri zatvorení okna": "Salir al cerrar la ventana",
+ "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.": "Cerrar la ventana no cierra la app: queda un icono en el área de notificación junto al reloj, que también muestra el progreso. Windows suele ocultarlo bajo la flecha ^ junto al reloj.",
+ "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Cerrar la ventana no cierra la app: queda un icono en la bandeja del sistema, que también muestra el progreso. Algunos escritorios lo esconden en un menú o solo lo muestran con una extensión."
 }

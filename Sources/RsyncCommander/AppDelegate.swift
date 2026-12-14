@@ -64,7 +64,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // Až keď okno stojí, aby prípadná ponuka novej verzie neprišla skôr než appka sama.
         // Prehľad nástrojov (len pri prvom spustení) je modálny; kontrola verzie začne až po ňom,
         // aby sa dve okná neukázali cez seba.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            self?.askAboutBackgroundOnce()
             Dependencies.checkAtFirstLaunch()
             UpdateCheck.checkAtLaunch()
         }
@@ -88,6 +89,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         }
         mounts.status = { [weak self] text in self?.commander?.showStatus(text) }
         mounts.begin()
+    }
+
+    // MARK: - Beh na pozadí
+
+    /// Raz (pri prvom spustení, aj po aktualizácii zo staršej verzie): appka po zatvorení okna nekončí –
+    /// ikona v menu lište býva za výrezom displeja schovaná, tak to treba povedať a nechať vybrať.
+    private func askAboutBackgroundOnce() {
+        let defaults = UserDefaults.standard
+        guard !defaults.bool(forKey: "backgroundAsked") else { return }
+        defaults.set(true, forKey: "backgroundAsked")
+        let alert = NSAlert()
+        alert.messageText = L("Rsync Commander beží aj na pozadí")
+        let place = Preferences.showMenuBarIcon
+            ? L("Po zatvorení okna appka nekončí – ostane ikona v menu lište vpravo hore, kde vidno aj priebeh prenosov. Na Macu s výrezom displeja môže byť ikona schovaná za výrezom, keď je v lište veľa ikon.")
+            : L("Po zatvorení okna appka nekončí – ostane v Docku a priebeh prenosov ukazuje okno Prenosy.")
+        alert.informativeText = place + "\n\n" + L("Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.")
+        alert.addButton(withTitle: L("Nechať bežať na pozadí"))
+        alert.addButton(withTitle: L("Ukončiť pri zatvorení okna"))
+        NSApp.activate(ignoringOtherApps: true)
+        Preferences.quitOnWindowClose = alert.runModal() == .alertSecondButtonReturn
     }
 
     // MARK: - Ikona v menu lište, Dock
@@ -275,7 +296,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             let controller = CommanderWindowController()
             controller.onStart = { [weak self] options in self?.confirmAndStart(options) ?? false }
             controller.onStartTogether = { [weak self] list in self?.startTogether(list) }
-            controller.onClose = { [weak self] in self?.refreshPolicy() }
+            controller.onClose = { [weak self] in
+                self?.refreshPolicy()
+                // Ukončenie až po zatvorení okna; pri bežiacom alebo naplánovanom prenose sa appka ešte opýta.
+                if Preferences.quitOnWindowClose { DispatchQueue.main.async { NSApp.terminate(nil) } }
+            }
             controller.onShowTransfers = { [weak self] in self?.showTransfers(activate: true) }
             controller.jobs = { [weak self] in self?.jobs ?? [] }
             commander = controller

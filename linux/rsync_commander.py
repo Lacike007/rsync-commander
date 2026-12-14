@@ -1321,6 +1321,12 @@ EN = {
     "Naplánované: „%s“ %s": "Scheduled: “%s” %s",
     "spolu %d": "%d in total",
     "Otvoriť okno Prenosy": "Open the Transfers Window",
+    "Rsync Commander beží aj na pozadí": "Rsync Commander Keeps Running in the Background",
+    "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Scheduled transfers only start while the app is running. Launch the app again to reopen the window. You can change this at any time in Settings → General.",
+    "Nechať bežať na pozadí": "Keep Running in the Background",
+    "Ukončiť pri zatvorení okna": "Quit When the Window Closes",
+    "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.": "Closing the window does not quit the app – an icon stays in the notification area next to the clock, which also shows transfer progress. Windows often hides it under the ^ arrow next to the clock.",
+    "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Closing the window does not quit the app – an icon stays in the system tray, which also shows transfer progress. Some desktops tuck the icon into a menu or show it only with an extension.",
 }
 
 
@@ -15712,6 +15718,27 @@ class MainWindow(QMainWindow):
         # Appka mohla dlho bežať v paneli úloh, kým apt nainštaloval novú verziu.
         QTimer.singleShot(400, lambda: InstalledVersion.offer(self))
 
+    def ask_about_background_once(self) -> None:
+        """Raz (pri prvom spustení, aj po aktualizácii): appka s ikonou v paneli úloh po zatvorení okna nekončí –
+        ikona býva schovaná (Windows ju dá pod šípku pri hodinách, GNOME bez doplnku ju neukáže), tak to treba povedať."""
+        settings = Favorites.settings()
+        if settings.value("backgroundAsked") is not None:
+            return
+        settings.setValue("backgroundAsked", True)
+        if not QSystemTrayIcon.isSystemTrayAvailable():
+            return  # bez oznamovacej oblasti sa appka zatvorením okna aj tak ukončí
+        box = QMessageBox(QMessageBox.Icon.Information, "Rsync Commander", T("Rsync Commander beží aj na pozadí"), parent=self)
+        place = (T("Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.")
+                 if ON_WINDOWS else
+                 T("Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec."))
+        box.setInformativeText(place + "\n\n" + T("Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné."))
+        keep = box.addButton(T("Nechať bežať na pozadí"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(T("Ukončiť pri zatvorení okna"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(keep)
+        box.exec()
+        Prefs.set("showMenuBarIcon", box.clickedButton() is keep)
+        self.apply_tray()
+
     def quit_app(self) -> None:
         self.quitting = True
         if self.close():
@@ -17560,7 +17587,12 @@ def main() -> int:
         installed_check.timeout.connect(lambda: window.isVisible() and InstalledVersion.offer(window))
         installed_check.start(15 * 60 * 1000)
         # Pri prvom spustení (raz) ukáže Pomocné nástroje, ak niečo odporúčané chýba – ako na macOS.
-        QTimer.singleShot(1500, lambda: WINDOWS and DependenciesDialog.check_at_first_launch(WINDOWS[0]))
+        # Pred ním raz otázka o behu na pozadí (dialógy idú po sebe, nie cez seba).
+        def first_launch() -> None:
+            if WINDOWS:
+                WINDOWS[0].ask_about_background_once()
+                DependenciesDialog.check_at_first_launch(WINDOWS[0])
+        QTimer.singleShot(1500, first_launch)
     # Len na kontrolu vzhľadu bez obrazovky: --screenshot <súbor.png> (napr. s QT_QPA_PLATFORM=offscreen).
     if "--screenshot" in sys.argv:
         target = sys.argv[sys.argv.index("--screenshot") + 1]

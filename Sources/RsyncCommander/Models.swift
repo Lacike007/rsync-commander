@@ -259,6 +259,12 @@ enum Preferences {
         set { UserDefaults.standard.set(newValue, forKey: "showMenuBarIcon") }
     }
 
+    /// Zatvorenie hlavného okna ukončí appku (inak beží ďalej v menu lište alebo v Docku).
+    static var quitOnWindowClose: Bool {
+        get { UserDefaults.standard.bool(forKey: "quitOnWindowClose") }
+        set { UserDefaults.standard.set(newValue, forKey: "quitOnWindowClose") }
+    }
+
     // MARK: Obľúbené miesta v ponuke panela
 
     private static let favoritesKey = "favorites"

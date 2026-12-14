@@ -1522,5 +1522,15 @@
  "Ďalší pokus %@": "Następna próba %@",
  "Št": "Cz",
  "Žiadny používateľ tohto počítača si heslo k serveru neuloží ani nepoužije z peňaženky – appka sa bude pýtať zakaždým. Zrušiť to môže len správca.": "Żaden użytkownik tego komputera nie zapisze ani nie użyje hasła do serwera z portfela – aplikacja będzie pytać za każdym razem. Cofnąć to może tylko administrator.",
- "⏰ Naplánované (%@) – najbližší %@…": "⏰ Zaplanowane (%@) – najbliższy %@…"
+ "⏰ Naplánované (%@) – najbližší %@…": "⏰ Zaplanowane (%@) – najbliższy %@…",
+ "Zatvorením okna appku ukončiť (nebeží na pozadí)": "Zamknięcie okna kończy aplikację (bez działania w tle)",
+ "Naplánované prenosy sa spúšťajú, len kým appka beží.": "Zaplanowane transfery uruchamiają się tylko, gdy aplikacja działa.",
+ "Rsync Commander beží aj na pozadí": "Rsync Commander działa także w tle",
+ "Po zatvorení okna appka nekončí – ostane ikona v menu lište vpravo hore, kde vidno aj priebeh prenosov. Na Macu s výrezom displeja môže byť ikona schovaná za výrezom, keď je v lište veľa ikon.": "Zamknięcie okna nie kończy aplikacji – zostaje ikona na pasku menu w prawym górnym rogu, która pokazuje też postęp transferów. Na Macu z wycięciem ekranu ikona może być schowana za wycięciem, gdy pasek jest pełny.",
+ "Po zatvorení okna appka nekončí – ostane v Docku a priebeh prenosov ukazuje okno Prenosy.": "Zamknięcie okna nie kończy aplikacji – zostaje w Docku, a postęp pokazuje okno Transfery.",
+ "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Zaplanowane transfery uruchamiają się tylko, gdy aplikacja działa. Okno otworzysz ponownie, uruchamiając aplikację jeszcze raz. Można to zmienić w dowolnej chwili w Ustawienia → Ogólne.",
+ "Nechať bežať na pozadí": "Pozostaw w tle",
+ "Ukončiť pri zatvorení okna": "Zakończ po zamknięciu okna",
+ "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.": "Zamknięcie okna nie kończy aplikacji – zostaje ikona w obszarze powiadomień przy zegarze, która pokazuje też postęp. Windows często chowa ją pod strzałką ^ obok zegara.",
+ "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Zamknięcie okna nie kończy aplikacji – zostaje ikona w zasobniku systemowym, która pokazuje też postęp. Niektóre środowiska chowają ją w menu lub pokazują tylko z rozszerzeniem."
 }

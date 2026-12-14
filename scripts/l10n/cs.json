@@ -1522,5 +1522,15 @@
  "Ďalší pokus %@": "Další pokus %@",
  "Št": "Čt",
  "Žiadny používateľ tohto počítača si heslo k serveru neuloží ani nepoužije z peňaženky – appka sa bude pýtať zakaždým. Zrušiť to môže len správca.": "Žádný uživatel tohoto počítače si heslo k serveru neuloží ani nepoužije z peněženky – aplikace se bude ptát pokaždé. Zrušit to může jen správce.",
- "⏰ Naplánované (%@) – najbližší %@…": "⏰ Naplánováno (%@) – nejbližší %@…"
+ "⏰ Naplánované (%@) – najbližší %@…": "⏰ Naplánováno (%@) – nejbližší %@…",
+ "Zatvorením okna appku ukončiť (nebeží na pozadí)": "Zavřením okna aplikaci ukončit (neběží na pozadí)",
+ "Naplánované prenosy sa spúšťajú, len kým appka beží.": "Naplánované přenosy se spouštějí, jen dokud aplikace běží.",
+ "Rsync Commander beží aj na pozadí": "Rsync Commander běží i na pozadí",
+ "Po zatvorení okna appka nekončí – ostane ikona v menu lište vpravo hore, kde vidno aj priebeh prenosov. Na Macu s výrezom displeja môže byť ikona schovaná za výrezom, keď je v lište veľa ikon.": "Zavřením okna aplikace nekončí – zůstane ikona v řádku nabídek vpravo nahoře, kde je vidět i průběh přenosů. Na Macu s výřezem displeje může být ikona schovaná za výřezem, když je v řádku hodně ikon.",
+ "Po zatvorení okna appka nekončí – ostane v Docku a priebeh prenosov ukazuje okno Prenosy.": "Zavřením okna aplikace nekončí – zůstane v Docku a průběh přenosů ukazuje okno Přenosy.",
+ "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Naplánované přenosy se spouštějí, jen dokud aplikace běží. Okno znovu otevřete opětovným spuštěním aplikace. Změnit to lze kdykoli v Nastavení → Obecné.",
+ "Nechať bežať na pozadí": "Nechat běžet na pozadí",
+ "Ukončiť pri zatvorení okna": "Ukončit při zavření okna",
+ "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.": "Zavřením okna aplikace nekončí – zůstane ikona v oznamovací oblasti u hodin, kde je vidět i průběh přenosů. Windows ji často schová pod šipku ^ vedle hodin.",
+ "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Zavřením okna aplikace nekončí – zůstane ikona v oznamovací oblasti (panelu úloh), kde je vidět i průběh přenosů. Některá prostředí ikonu schovají do nabídky nebo ji bez doplňku neukážou vůbec."
 }

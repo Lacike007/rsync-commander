@@ -1445,7 +1445,13 @@
 "Sieťový disk %@ je odpojený.": "Le disque réseau %@ est déconnecté.",
 "Odpojenie sieťových diskov pred uspaním": "Déconnexion des disques réseau avant la mise en veille",
 "Žiadny panel ani prenos ho už nepoužíva. Kým je pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Aucun panneau ni transfert ne l’utilise plus. Tant qu’il est connecté, le système peut se reconnecter seul au serveur, même sur un autre réseau.",
-"Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Quand un panneau quitte un disque réseau que ni l’autre panneau ni un transfert n’utilise, l’app demande s’il faut l’éjecter. Tant que le disque est connecté, le système peut se reconnecter seul au serveur, même sur un autre réseau."
+"Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Quand un panneau quitte un disque réseau que ni l’autre panneau ni un transfert n’utilise, l’app demande s’il faut l’éjecter. Tant que le disque est connecté, le système peut se reconnecter seul au serveur, même sur un autre réseau.",
+"Rsync Commander beží aj na pozadí": "Rsync Commander continue en arrière-plan",
+"Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Les transferts planifiés ne démarrent que tant que l’app est ouverte. Relancez l’app pour rouvrir la fenêtre. Modifiable à tout moment dans Réglages → Général.",
+"Nechať bežať na pozadí": "Continuer en arrière-plan",
+"Ukončiť pri zatvorení okna": "Quitter à la fermeture de la fenêtre",
+"Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.": "Fermer la fenêtre ne quitte pas l’app – une icône reste dans la zone de notification près de l’horloge, qui affiche aussi la progression. Windows la cache souvent sous la flèche ^ à côté de l’horloge.",
+"Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Fermer la fenêtre ne quitte pas l’app – une icône reste dans la zone de notification, qui affiche aussi la progression. Certains bureaux la rangent dans un menu ou ne l’affichent qu’avec une extension."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -2893,7 +2899,13 @@
 "Sieťový disk %@ je odpojený.": "El disco de red %@ está desconectado.",
 "Odpojenie sieťových diskov pred uspaním": "Desconexión de los discos de red antes del reposo",
 "Žiadny panel ani prenos ho už nepoužíva. Kým je pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Ningún panel ni transferencia lo usa ya. Mientras esté conectado, el sistema puede volver a iniciar sesión en el servidor por sí solo, incluso en otra red.",
-"Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Cuando un panel abandona un disco de red que no usa el otro panel ni ninguna transferencia, la app pregunta si expulsarlo. Mientras el disco esté conectado, el sistema puede volver a iniciar sesión en el servidor por sí solo, incluso en otra red."
+"Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Cuando un panel abandona un disco de red que no usa el otro panel ni ninguna transferencia, la app pregunta si expulsarlo. Mientras el disco esté conectado, el sistema puede volver a iniciar sesión en el servidor por sí solo, incluso en otra red.",
+"Rsync Commander beží aj na pozadí": "Rsync Commander sigue ejecutándose en segundo plano",
+"Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Las transferencias programadas solo se inician mientras la app está en ejecución. Vuelva a abrir la app para recuperar la ventana. Puede cambiarlo en cualquier momento en Ajustes → General.",
+"Nechať bežať na pozadí": "Seguir en segundo plano",
+"Ukončiť pri zatvorení okna": "Salir al cerrar la ventana",
+"Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.": "Cerrar la ventana no cierra la app: queda un icono en el área de notificación junto al reloj, que también muestra el progreso. Windows suele ocultarlo bajo la flecha ^ junto al reloj.",
+"Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Cerrar la ventana no cierra la app: queda un icono en la bandeja del sistema, que también muestra el progreso. Algunos escritorios lo esconden en un menú o solo lo muestran con una extensión."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -4341,7 +4353,13 @@
 "Sieťový disk %@ je odpojený.": "Síťový disk %@ je odpojen.",
 "Odpojenie sieťových diskov pred uspaním": "Odpojení síťových disků před uspáním",
 "Žiadny panel ani prenos ho už nepoužíva. Kým je pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Žádný panel ani přenos ho už nepoužívá. Dokud je připojen, systém se k serveru může sám znovu přihlásit, i v jiné síti.",
-"Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Když panel opustí síťový disk, který nepoužívá druhý panel ani přenos, aplikace se zeptá, zda ho vysunout. Dokud je disk připojen, systém se k serveru může sám znovu přihlásit, i v jiné síti."
+"Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Když panel opustí síťový disk, který nepoužívá druhý panel ani přenos, aplikace se zeptá, zda ho vysunout. Dokud je disk připojen, systém se k serveru může sám znovu přihlásit, i v jiné síti.",
+"Rsync Commander beží aj na pozadí": "Rsync Commander běží i na pozadí",
+"Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Naplánované přenosy se spouštějí, jen dokud aplikace běží. Okno znovu otevřete opětovným spuštěním aplikace. Změnit to lze kdykoli v Nastavení → Obecné.",
+"Nechať bežať na pozadí": "Nechat běžet na pozadí",
+"Ukončiť pri zatvorení okna": "Ukončit při zavření okna",
+"Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.": "Zavřením okna aplikace nekončí – zůstane ikona v oznamovací oblasti u hodin, kde je vidět i průběh přenosů. Windows ji často schová pod šipku ^ vedle hodin.",
+"Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Zavřením okna aplikace nekončí – zůstane ikona v oznamovací oblasti (panelu úloh), kde je vidět i průběh přenosů. Některá prostředí ikonu schovají do nabídky nebo ji bez doplňku neukážou vůbec."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -5789,6 +5807,12 @@
 "Sieťový disk %@ je odpojený.": "Dysk sieciowy %@ jest odłączony.",
 "Odpojenie sieťových diskov pred uspaním": "Odłączanie dysków sieciowych przed uśpieniem",
 "Žiadny panel ani prenos ho už nepoužíva. Kým je pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Żaden panel ani transfer już go nie używa. Dopóki jest podłączony, system może sam ponownie zalogować się do serwera, nawet w innej sieci.",
-"Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Gdy panel opuszcza dysk sieciowy, którego nie używa drugi panel ani transfer, aplikacja pyta, czy go wysunąć. Dopóki dysk jest podłączony, system może sam ponownie zalogować się do serwera, nawet w innej sieci."
+"Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.": "Gdy panel opuszcza dysk sieciowy, którego nie używa drugi panel ani transfer, aplikacja pyta, czy go wysunąć. Dopóki dysk jest podłączony, system może sam ponownie zalogować się do serwera, nawet w innej sieci.",
+"Rsync Commander beží aj na pozadí": "Rsync Commander działa także w tle",
+"Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Zaplanowane transfery uruchamiają się tylko, gdy aplikacja działa. Okno otworzysz ponownie, uruchamiając aplikację jeszcze raz. Można to zmienić w dowolnej chwili w Ustawienia → Ogólne.",
+"Nechať bežať na pozadí": "Pozostaw w tle",
+"Ukončiť pri zatvorení okna": "Zakończ po zamknięciu okna",
+"Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.": "Zamknięcie okna nie kończy aplikacji – zostaje ikona w obszarze powiadomień przy zegarze, która pokazuje też postęp. Windows często chowa ją pod strzałką ^ obok zegara.",
+"Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Zamknięcie okna nie kończy aplikacji – zostaje ikona w zasobniku systemowym, która pokazuje też postęp. Niektóre środowiska chowają ją w menu lub pokazują tylko z rozszerzeniem."
 }
 }

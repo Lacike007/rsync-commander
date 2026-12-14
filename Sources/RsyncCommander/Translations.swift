@@ -2415,6 +2415,14 @@ enum Translations {
         "Panel z neho odišiel a nepoužíva ho iný panel ani prenos.": "The pane has left it and no other pane or transfer uses it.",
         "Nechať pripojený": "Keep Connected",
         "Nepýtať sa": "Don’t Ask",
+        "Zatvorením okna appku ukončiť (nebeží na pozadí)": "Quit the app when the window is closed (no background running)",
+        "Naplánované prenosy sa spúšťajú, len kým appka beží.": "Scheduled transfers only start while the app is running.",
+        "Rsync Commander beží aj na pozadí": "Rsync Commander Keeps Running in the Background",
+        "Po zatvorení okna appka nekončí – ostane ikona v menu lište vpravo hore, kde vidno aj priebeh prenosov. Na Macu s výrezom displeja môže byť ikona schovaná za výrezom, keď je v lište veľa ikon.": "Closing the window does not quit the app – an icon stays in the menu bar at the top right, which also shows transfer progress. On a Mac with a notch the icon may be hidden behind the notch when the menu bar is full.",
+        "Po zatvorení okna appka nekončí – ostane v Docku a priebeh prenosov ukazuje okno Prenosy.": "Closing the window does not quit the app – it stays in the Dock and the Transfers window shows transfer progress.",
+        "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Scheduled transfers only start while the app is running. Launch the app again to reopen the window. You can change this at any time in Settings → General.",
+        "Nechať bežať na pozadí": "Keep Running in the Background",
+        "Ukončiť pri zatvorení okna": "Quit When the Window Closes",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -3814,6 +3822,14 @@ enum Translations {
         "Zmažú sa len heslá k serverom vo vašej peňaženke (API kľúče k AI ostanú). Ostatní používatelia tohto počítača majú vlastné peňaženky – svoje uložené heslá si musí každý zmazať sám. Nech ich zmažete alebo nie, kým je ukladanie vypnuté, appka ich nepoužije.": "Seuls les mots de passe de serveur de votre portefeuille seront supprimés (les clés API de l’IA restent). Les autres utilisateurs de cet ordinateur ont leur propre portefeuille – chacun doit supprimer lui-même ses mots de passe enregistrés. Que vous les supprimiez ou non, l’app ne les utilise pas tant que l’enregistrement est désactivé.",
         "Zmeniť pre celý počítač…": "Modifier pour tout l’ordinateur…",
         "Žiadny používateľ tohto počítača si heslo k serveru neuloží ani nepoužije z peňaženky – appka sa bude pýtať zakaždým. Zrušiť to môže len správca.": "Aucun utilisateur de cet ordinateur n’enregistrera ni n’utilisera de mot de passe de serveur depuis le portefeuille – l’app le demandera à chaque fois. Seul un administrateur peut annuler cela.",
+        "Zatvorením okna appku ukončiť (nebeží na pozadí)": "Quitter l’app à la fermeture de la fenêtre (pas d’exécution en arrière-plan)",
+        "Naplánované prenosy sa spúšťajú, len kým appka beží.": "Les transferts planifiés ne démarrent que tant que l’app est ouverte.",
+        "Rsync Commander beží aj na pozadí": "Rsync Commander continue en arrière-plan",
+        "Po zatvorení okna appka nekončí – ostane ikona v menu lište vpravo hore, kde vidno aj priebeh prenosov. Na Macu s výrezom displeja môže byť ikona schovaná za výrezom, keď je v lište veľa ikon.": "Fermer la fenêtre ne quitte pas l’app – une icône reste dans la barre des menus en haut à droite, qui affiche aussi la progression des transferts. Sur un Mac à encoche, l’icône peut être cachée derrière l’encoche si la barre est pleine.",
+        "Po zatvorení okna appka nekončí – ostane v Docku a priebeh prenosov ukazuje okno Prenosy.": "Fermer la fenêtre ne quitte pas l’app – elle reste dans le Dock et la fenêtre Transferts affiche la progression.",
+        "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Les transferts planifiés ne démarrent que tant que l’app est ouverte. Relancez l’app pour rouvrir la fenêtre. Modifiable à tout moment dans Réglages → Général.",
+        "Nechať bežať na pozadí": "Continuer en arrière-plan",
+        "Ukončiť pri zatvorení okna": "Quitter à la fermeture de la fenêtre",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -5213,6 +5229,14 @@ enum Translations {
         "Zmažú sa len heslá k serverom vo vašej peňaženke (API kľúče k AI ostanú). Ostatní používatelia tohto počítača majú vlastné peňaženky – svoje uložené heslá si musí každý zmazať sám. Nech ich zmažete alebo nie, kým je ukladanie vypnuté, appka ich nepoužije.": "Solo se eliminarán las contraseñas de servidor de su monedero (las claves API de la IA se conservan). Los demás usuarios de este equipo tienen su propio monedero: cada uno debe eliminar él mismo sus contraseñas guardadas. Las elimine o no, la app no las usará mientras el guardado esté desactivado.",
         "Zmeniť pre celý počítač…": "Cambiar para todo el equipo…",
         "Žiadny používateľ tohto počítača si heslo k serveru neuloží ani nepoužije z peňaženky – appka sa bude pýtať zakaždým. Zrušiť to môže len správca.": "Ningún usuario de este equipo guardará una contraseña de servidor ni la usará desde el monedero: la app la pedirá cada vez. Solo un administrador puede revertirlo.",
+        "Zatvorením okna appku ukončiť (nebeží na pozadí)": "Salir de la app al cerrar la ventana (sin ejecución en segundo plano)",
+        "Naplánované prenosy sa spúšťajú, len kým appka beží.": "Las transferencias programadas solo se inician mientras la app está en ejecución.",
+        "Rsync Commander beží aj na pozadí": "Rsync Commander sigue ejecutándose en segundo plano",
+        "Po zatvorení okna appka nekončí – ostane ikona v menu lište vpravo hore, kde vidno aj priebeh prenosov. Na Macu s výrezom displeja môže byť ikona schovaná za výrezom, keď je v lište veľa ikon.": "Cerrar la ventana no cierra la app: queda un icono en la barra de menús, arriba a la derecha, que también muestra el progreso de las transferencias. En un Mac con muesca, el icono puede quedar oculto tras la muesca si la barra está llena.",
+        "Po zatvorení okna appka nekončí – ostane v Docku a priebeh prenosov ukazuje okno Prenosy.": "Cerrar la ventana no cierra la app: sigue en el Dock y la ventana Transferencias muestra el progreso.",
+        "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Las transferencias programadas solo se inician mientras la app está en ejecución. Vuelva a abrir la app para recuperar la ventana. Puede cambiarlo en cualquier momento en Ajustes → General.",
+        "Nechať bežať na pozadí": "Seguir en segundo plano",
+        "Ukončiť pri zatvorení okna": "Salir al cerrar la ventana",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -6612,6 +6636,14 @@ enum Translations {
         "Zmažú sa len heslá k serverom vo vašej peňaženke (API kľúče k AI ostanú). Ostatní používatelia tohto počítača majú vlastné peňaženky – svoje uložené heslá si musí každý zmazať sám. Nech ich zmažete alebo nie, kým je ukladanie vypnuté, appka ich nepoužije.": "Smažou se jen hesla k serverům ve vaší peněžence (API klíče k AI zůstanou). Ostatní uživatelé tohoto počítače mají vlastní peněženky – každý si svá uložená hesla musí smazat sám. Ať je smažete, nebo ne, dokud je ukládání vypnuté, aplikace je nepoužije.",
         "Zmeniť pre celý počítač…": "Změnit pro celý počítač…",
         "Žiadny používateľ tohto počítača si heslo k serveru neuloží ani nepoužije z peňaženky – appka sa bude pýtať zakaždým. Zrušiť to môže len správca.": "Žádný uživatel tohoto počítače si heslo k serveru neuloží ani nepoužije z peněženky – aplikace se bude ptát pokaždé. Zrušit to může jen správce.",
+        "Zatvorením okna appku ukončiť (nebeží na pozadí)": "Zavřením okna aplikaci ukončit (neběží na pozadí)",
+        "Naplánované prenosy sa spúšťajú, len kým appka beží.": "Naplánované přenosy se spouštějí, jen dokud aplikace běží.",
+        "Rsync Commander beží aj na pozadí": "Rsync Commander běží i na pozadí",
+        "Po zatvorení okna appka nekončí – ostane ikona v menu lište vpravo hore, kde vidno aj priebeh prenosov. Na Macu s výrezom displeja môže byť ikona schovaná za výrezom, keď je v lište veľa ikon.": "Zavřením okna aplikace nekončí – zůstane ikona v řádku nabídek vpravo nahoře, kde je vidět i průběh přenosů. Na Macu s výřezem displeje může být ikona schovaná za výřezem, když je v řádku hodně ikon.",
+        "Po zatvorení okna appka nekončí – ostane v Docku a priebeh prenosov ukazuje okno Prenosy.": "Zavřením okna aplikace nekončí – zůstane v Docku a průběh přenosů ukazuje okno Přenosy.",
+        "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Naplánované přenosy se spouštějí, jen dokud aplikace běží. Okno znovu otevřete opětovným spuštěním aplikace. Změnit to lze kdykoli v Nastavení → Obecné.",
+        "Nechať bežať na pozadí": "Nechat běžet na pozadí",
+        "Ukončiť pri zatvorení okna": "Ukončit při zavření okna",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -8011,6 +8043,14 @@ enum Translations {
         "Zmažú sa len heslá k serverom vo vašej peňaženke (API kľúče k AI ostanú). Ostatní používatelia tohto počítača majú vlastné peňaženky – svoje uložené heslá si musí každý zmazať sám. Nech ich zmažete alebo nie, kým je ukladanie vypnuté, appka ich nepoužije.": "Zostaną usunięte tylko hasła do serwerów w Twoim portfelu (klucze API do AI pozostaną). Pozostali użytkownicy tego komputera mają własne portfele – każdy musi usunąć swoje zapisane hasła sam. Niezależnie od tego, czy je usuniesz, dopóki zapisywanie jest wyłączone, aplikacja ich nie użyje.",
         "Zmeniť pre celý počítač…": "Zmień dla całego komputera…",
         "Žiadny používateľ tohto počítača si heslo k serveru neuloží ani nepoužije z peňaženky – appka sa bude pýtať zakaždým. Zrušiť to môže len správca.": "Żaden użytkownik tego komputera nie zapisze ani nie użyje hasła do serwera z portfela – aplikacja będzie pytać za każdym razem. Cofnąć to może tylko administrator.",
+        "Zatvorením okna appku ukončiť (nebeží na pozadí)": "Zamknięcie okna kończy aplikację (bez działania w tle)",
+        "Naplánované prenosy sa spúšťajú, len kým appka beží.": "Zaplanowane transfery uruchamiają się tylko, gdy aplikacja działa.",
+        "Rsync Commander beží aj na pozadí": "Rsync Commander działa także w tle",
+        "Po zatvorení okna appka nekončí – ostane ikona v menu lište vpravo hore, kde vidno aj priebeh prenosov. Na Macu s výrezom displeja môže byť ikona schovaná za výrezom, keď je v lište veľa ikon.": "Zamknięcie okna nie kończy aplikacji – zostaje ikona na pasku menu w prawym górnym rogu, która pokazuje też postęp transferów. Na Macu z wycięciem ekranu ikona może być schowana za wycięciem, gdy pasek jest pełny.",
+        "Po zatvorení okna appka nekončí – ostane v Docku a priebeh prenosov ukazuje okno Prenosy.": "Zamknięcie okna nie kończy aplikacji – zostaje w Docku, a postęp pokazuje okno Transfery.",
+        "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Zaplanowane transfery uruchamiają się tylko, gdy aplikacja działa. Okno otworzysz ponownie, uruchamiając aplikację jeszcze raz. Można to zmienić w dowolnej chwili w Ustawienia → Ogólne.",
+        "Nechať bežať na pozadí": "Pozostaw w tle",
+        "Ukončiť pri zatvorení okna": "Zakończ po zamknięciu okna",
     ]
 
     static func table(_ language: String) -> [String: String] {
