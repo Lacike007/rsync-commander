@@ -10,7 +10,7 @@ enum WindowCommand: Int {
     case multiRename, search, terminal, toggleHidden
     case pauseJob, cancelJob, scheduleJob
     case connect, preview, checksums, askAI, aiAgent, diffFiles, duplicates, tftp, serialConsole, attributes, spaceUsage
-    case tidy
+    case tidy, forgetPair
 }
 
 extension NSTextField {
@@ -795,6 +795,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         switch command {
         case .filter: active.toggleFilter()
         case .connect: connectDialog()
+        case .forgetPair: forgetPairDialog()
         case .preview: active.togglePreview()
         case .folderSizes: active.computeFolderSizes()
         case .compare: compareFolders()
@@ -920,10 +921,6 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        if source.isRemote && target.isRemote {
-            warn(L("Medzi dvoma servermi sa prenášať nedá"), L("rsync vie prenášať len medzi týmto Macom a serverom. V jednom z panelov otvorte lokálny priečinok."))
-            return
-        }
         if source.isRemote && RemoteLocation(source.path) == nil {
             warn(L("Zdroj musí byť lokálny priečinok"), L("Vzdialené umiestnenie sa dá použiť iba ako cieľ. Prepnite sa do panela s lokálnymi súbormi."))
             return
@@ -972,9 +969,34 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        if onStart?(options) == true {
-            draft.options.dryRun = false
-            highlight(nil)
+        startChecked(options) { [weak self] in
+            self?.draft.options.dryRun = false
+            self?.highlight(nil)
+        }
+    }
+
+    /// Spustí prenos; zo servera na iný server najprv skontroluje dvojicu (nastavenie prístupu, prenos cez Mac).
+    private func startChecked(_ options: JobOptions, started: (() -> Void)? = nil) {
+        guard PairFlow.isPair(options) || PairFlow.refusal(options) != nil else {
+            if onStart?(options) == true { started?() }
+            return
+        }
+        PairFlow.run(options, window: window, status: { [weak self] text in
+            self?.statusLabel.stringValue = text
+        }, start: { [weak self] ready in
+            if self?.onStart?(ready) == true { started?() }
+        })
+    }
+
+    /// Panel → Zrušiť prístup medzi servermi…: kľúč, ktorý appka nastavila pre prenos zo servera v aktívnom
+    /// paneli na server v druhom paneli.
+    private func forgetPairDialog() {
+        guard let a = RemoteLocation(active.path), let b = RemoteLocation(passive.path), a.host != b.host else {
+            warn(L("Otvorte dva servery"), L("V aktívnom paneli otvorte server, z ktorého sa prenášalo, a v druhom paneli server, na ktorý sa prenášalo. Potom zvoľte tento príkaz znova."))
+            return
+        }
+        PairFlow.forget(a: a.host, b: b.host, window: window) { [weak self] text in
+            self?.statusLabel.stringValue = text
         }
     }
 
@@ -1015,10 +1037,6 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             warn(L("Položky sú z viacerých miest"), L("Naraz sa dajú prenášať položky z tohto Macu alebo z jedného servera."))
             return
         }
-        if !remote.isEmpty && RsyncCommand.isRemote(destination) {
-            warn(L("Medzi dvoma servermi sa prenášať nedá"), L("rsync vie prenášať len medzi týmto Macom a serverom. V jednom z panelov otvorte lokálny priečinok."))
-            return
-        }
         if remote.contains(where: { RemoteLocation($0) == nil }) {
             warn(L("Zdroj musí byť lokálny priečinok"), L("Vzdialené umiestnenie sa dá použiť iba ako cieľ. Prepnite sa do panela s lokálnymi súbormi."))
             return
@@ -1048,9 +1066,9 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         // Položky rozbalené zo stiahnutého archívu nesú značku karantény; tá sa prenáša len s rozšírenými
         // atribútmi. Vstavaný rsync z macOS ich prenášať spoľahlivo nevie, tam kópia značku nedostane.
         if fromArchive && RsyncTool.current.isModern { options.xattrs = true }
-        if onStart?(options) == true {
-            draft.options.dryRun = false
-            highlight(nil)
+        startChecked(options) { [weak self] in
+            self?.draft.options.dryRun = false
+            self?.highlight(nil)
         }
     }
 
@@ -1313,10 +1331,6 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let source = active
         let target = passive
         guard !source.path.isEmpty, !target.path.isEmpty else { return }
-        if source.isRemote && target.isRemote {
-            warn(L("Medzi dvoma servermi sa prenášať nedá"), L("rsync vie prenášať len medzi týmto Macom a serverom. V jednom z panelov otvorte lokálny priečinok."))
-            return
-        }
         var options = draft.options
         let selection = source.selectedPaths
         options.sources = selection.isEmpty ? [source.path] : selection
@@ -1365,10 +1379,6 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let source = active
         let target = passive
         guard !source.path.isEmpty, !target.path.isEmpty else { return }
-        if source.isRemote && target.isRemote {
-            warn(L("Medzi dvoma servermi sa prenášať nedá"), L("rsync vie prenášať len medzi týmto Macom a serverom. V jednom z panelov otvorte lokálny priečinok."))
-            return
-        }
         if source.isRemote && RemoteLocation(source.path) == nil {
             warn(L("Zdroj musí byť lokálny priečinok"), L("Vzdialené umiestnenie sa dá použiť iba ako cieľ. Prepnite sa do panela s lokálnymi súbormi."))
             return
@@ -1423,7 +1433,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             return
         }
         if options.mode == .mirror || options.mode == .move {
-            _ = onStart?(options)
+            startChecked(options)
             return
         }
         let alert = NSAlert()
@@ -1433,7 +1443,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         alert.addButton(withTitle: L("Zrušiť"))
         alert.beginKeyedSheet(for: window) { [weak self] response in
             guard response == .alertFirstButtonReturn else { return }
-            DispatchQueue.main.async { _ = self?.onStart?(options) }
+            DispatchQueue.main.async { self?.startChecked(options) }
         }
     }
 

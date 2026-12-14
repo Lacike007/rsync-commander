@@ -1171,6 +1171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let paneMenu = NSMenu(title: L("Panel"))
         // Rovnaké položky má okno na Linuxe a Windowse (tam v menu Súbor a Panel).
         paneMenu.addItem(command(L("Pripojiť sa k serveru…"), .connect, "k"))
+        paneMenu.addItem(command(L("Zrušiť prístup medzi servermi…"), .forgetPair, ""))
         paneMenu.addItem(command(L("Náhľad"), .preview, "y"))
         paneMenu.addItem(.separator())
         paneMenu.addItem(command(L("Filtrovať názvy"), .filter, "f"))

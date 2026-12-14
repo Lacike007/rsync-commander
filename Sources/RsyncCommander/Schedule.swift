@@ -748,10 +748,12 @@ final class ScheduleEditor: NSObject, NSTextFieldDelegate {
             }
             var options = options
             if existing == nil { options.destination = self.chosenTarget }
-            if options.sources.contains(where: RsyncCommand.isRemote) && RsyncCommand.isRemote(options.destination) {
+            // Zo servera na iný server: neplatné rozloženie (zdroje z viacerých serverov…) sa odmietne hneď,
+            // dvojica sa kontroluje pri každom spustení (zlyhanie ukáže okno Prenosy a upozornenie).
+            if let message = PairFlow.refusal(options) {
                 let warning = NSAlert()
-                warning.messageText = L("Medzi dvoma servermi sa prenášať nedá")
-                warning.informativeText = L("Zvoľte ako cieľ priečinok na tomto Macu.")
+                warning.messageText = L("Prenos medzi servermi sa nedá spustiť")
+                warning.informativeText = message
                 warning.runModal()
                 return
             }

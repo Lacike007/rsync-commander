@@ -123,6 +123,7 @@ EN = {
     "Zrkadlenie zmaže súbory v cieli a tu sa nedá opýtať. Ak to tak chcete, pridajte --yes.":
         "Mirroring deletes files in the destination and there is no way to ask here. If that is what you want, add --yes.",
     "Zrušené.": "Cancelled.",
+    "Zdroj aj cieľ sú na tom istom serveri (%s).": "The source and the destination are on the same server (%s).",
     "Prerušené – prenos sa ruší…": "Interrupted – cancelling the transfer…",
     "Rozdiely (%d):": "Differences (%d):",
     "… a ďalšie, celý zoznam je v logu": "… and more, the full list is in the log",
@@ -131,6 +132,29 @@ EN = {
         "The server has no rsync. Try --via-ssh (transfer over ssh and tar, without verification) or install rsync on the server.",
     "Spojenie so serverom alebo prihlásenie zlyhalo. Skontrolujte adresu, sieť a heslo alebo kľúč (heslo sa dá uložiť v appke).":
         "The connection to the server or the login failed. Check the address, the network and the password or key (the password can be saved in the app).",
+    "Zdroje sú na rôznych serveroch. Prenášať sa dá z jedného servera na iný, nie z viacerých naraz.":
+        "The sources are on different servers. You can transfer from one server to another, not from several at once.",
+    "Kontrolujem spojenie servera %s so serverom %s…": "Checking the connection of server %s to server %s…",
+    "Server %s sa na server %s neprihlási.": "Server %s cannot log in to server %s.",
+    "Na serveri %s sa vytvorí kľúč ~/.ssh/rsync-commander-… (bez hesla, len pre prenosy na %s) a jeho verejná časť sa pridá na server %s do ~/.ssh/authorized_keys. Zrušiť sa to dá príkazom: rscc pair forget %s %s":
+        "A key ~/.ssh/rsync-commander-… (no passphrase, only for transfers to %s) will be created on server %s and its public part added to ~/.ssh/authorized_keys on server %s. You can undo it with: rscc pair forget %s %s",
+    "Nastaviť prístup? [a/N] ": "Set up access? [y/N] ",
+    "Preniesť cez tento počítač? [a/N] ": "Transfer through this computer? [y/N] ",
+    "Nastavujem prístup…": "Setting up access…",
+    "Prístup je nastavený.": "Access is set up.",
+    "Nastavenie prístupu nevyšlo: %s": "Setting up access failed: %s",
+    "Prenos sa dá pustiť aj cez tento počítač (súbory prejdú cez neho): pridajte --via-host.":
+        "The transfer can also go through this computer (the files pass through it): add --via-host.",
+    "Prístup sa dá nastaviť príkazom: rscc pair setup %s %s": "Access can be set up with: rscc pair setup %s %s",
+    "Kontrola spojenia medzi servermi nevrátila výsledok.": "The check of the connection between the servers returned no result.",
+    "--via-host je len pre prenos z jedného servera na iný.": "--via-host is only for a transfer from one server to another.",
+    "Použitie: rscc pair check|setup|forget SERVER_A[:CESTA] SERVER_B[:CESTA] [--yes]": "Usage: rscc pair check|setup|forget SERVER_A[:PATH] SERVER_B[:PATH] [--yes]",
+    "Spojenie je v poriadku: server %s sa na server %s prihlási a prenos pôjde priamo.": "The connection is fine: server %s can log in to server %s and the transfer will go directly.",
+    "Prístup sa zrušil (kľúč na serveri %s aj riadok na serveri %s).": "Access removed (the key on server %s and the line on server %s).",
+    "Prístup sa zrušil len čiastočne:": "Access was removed only partly:",
+    "Zrušiť prístup servera %s k serveru %s? [a/N] ": "Remove access of server %s to server %s? [y/N] ",
+    "Prístup sa nenastavil: treba potvrdenie (--yes alebo odpoveď v termináli).": "Access was not set up: confirmation is needed (--yes or an answer in the terminal).",
+    "Prístup sa nezrušil: treba potvrdenie (--yes alebo odpoveď v termináli).": "Access was not removed: confirmation is needed (--yes or an answer in the terminal).",
     "Rovnaké": "Identical",
     "len vľavo": "only left", "len vpravo": "only right", "novší vľavo": "newer left", "novší vpravo": "newer right",
     "líši sa, rovnaký čas": "differs, same time",
@@ -1160,8 +1184,192 @@ def local_path(path: str) -> str:
     return absolute + (os.sep if trailing and not absolute.endswith(os.sep) else "")
 
 
+# MARK: - Prenos server → server -------------------------------------------------------------------
+
+PAIR_TIMEOUT = 120
+PAIR_SETUP_TIMEOUT = 300
+
+
+def pair_endpoints(sources: list[str], destination: str) -> tuple[str, str] | None:
+    """Prenos z jedného servera na iný: (zdroj A, cieľ B), inak None (potom rozhoduje jadro ako doteraz).
+    Zdroje na rôznych serveroch odmietne."""
+    if not sources or not is_remote(destination) or not all(is_remote(s) for s in sources):
+        return None
+    hosts = {remote_host(s) for s in sources}
+    if len(hosts) > 1:
+        raise UsageError(T("Zdroje sú na rôznych serveroch. Prenášať sa dá z jedného servera na iný, nie z viacerých naraz."))
+    if remote_host(destination) in hosts:
+        return None
+    return sources[0], destination
+
+
+def pair_spec(text: str) -> str:
+    """Argument príkazu `rscc pair`: server:/cesta, +obľúbená, alebo len meno servera (→ „server:“)."""
+    resolved = local_path(Favorites.resolve(text))
+    if not is_remote(resolved):
+        if re.match(r"^(?!-)(?!@)[A-Za-z0-9._@-]+$", resolved) and "@-" not in resolved:
+            return resolved + ":"
+        raise UsageError(T("Použitie: rscc pair check|setup|forget SERVER_A[:CESTA] SERVER_B[:CESTA] [--yes]"))
+    if resolved.startswith("-"):
+        raise UsageError(T("Cesta nesmie začínať pomlčkou: %s") % safe(resolved))
+    return resolved
+
+
+def pair_call(flag: str, a: str, b: str, timeout: int = PAIR_TIMEOUT) -> dict | None:
+    """Spustí --pair-check / --pair-setup / --pair-forget jadra (argumenty ako samostatné položky, nikdy cez shell)
+    a vráti jeho jeden riadok JSON, alebo None, keď jadro nič použiteľné nevrátilo."""
+    if a.startswith("-") or b.startswith("-"):
+        return None
+    engine = find_engine()
+    if not engine:
+        return None
+    extra = {"creationflags": 0x08000000} if ON_WINDOWS else {}
+    try:
+        done = subprocess.run([engine, "-language", LANG_CODE, flag, a, b], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=engine_env(), timeout=timeout, **extra)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in reversed(done.stdout.decode("utf-8", "replace").splitlines()):
+        if line.startswith("{"):
+            try:
+                value = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(value, dict):
+                return value
+    return None
+
+
+def pair_setup_text(a: str, b: str) -> str:
+    host_a, host_b = remote_host(a), remote_host(b)
+    return T("Na serveri %s sa vytvorí kľúč ~/.ssh/rsync-commander-… (bez hesla, len pre prenosy na %s) a jeho verejná časť sa pridá na server %s do ~/.ssh/authorized_keys. Zrušiť sa to dá príkazom: rscc pair forget %s %s") \
+        % (host_a, host_b, host_b, shlex.quote(host_a), shlex.quote(host_b))
+
+
+def cmd_pair(args: list[str]) -> int:
+    positional, options = parse("pair", args, {"--yes", "-y", "--help", "-h"})
+    if options.get("--help") or options.get("-h"):
+        print(help_text("pair"))
+        return EXIT_OK
+    if len(positional) != 3 or positional[0] not in ("check", "setup", "forget"):
+        raise UsageError(T("Použitie: rscc pair check|setup|forget SERVER_A[:CESTA] SERVER_B[:CESTA] [--yes]"))
+    action, a, b = positional[0], pair_spec(positional[1]), pair_spec(positional[2])
+    host_a, host_b = remote_host(a), remote_host(b)
+    if host_a == host_b:
+        fail(T("Zdroj aj cieľ sú na tom istom serveri (%s).") % safe(host_a))
+        return EXIT_USAGE
+    confirmed = bool(options.get("--yes") or options.get("-y"))
+    if action == "forget":
+        if not confirmed:
+            if not is_terminal(sys.stdin):
+                fail(T("Prístup sa nezrušil: treba potvrdenie (--yes alebo odpoveď v termináli)."))
+                return EXIT_USAGE
+            try:
+                answer = input(T("Zrušiť prístup servera %s k serveru %s? [a/N] ") % (host_a, host_b))
+            except EOFError:
+                answer = ""
+            if not yes(answer):
+                print(T("Zrušené."))
+                return EXIT_FAILED
+        result = pair_call("--pair-forget", a, b, PAIR_SETUP_TIMEOUT)
+        if result is None:
+            fail(T("Kontrola spojenia medzi servermi nevrátila výsledok."))
+            return EXIT_FAILED
+        problems = [str(p) for p in result.get("problems") or []]
+        if result.get("ok") and not problems:
+            print(T("Prístup sa zrušil (kľúč na serveri %s aj riadok na serveri %s).") % (host_a, host_b))
+            return EXIT_OK
+        print(T("Prístup sa zrušil len čiastočne:"))
+        for problem in problems:
+            print("  " + safe(problem))
+        return EXIT_FAILED
+    if action == "setup":
+        if not confirmed:
+            print(pair_setup_text(a, b))
+            if not is_terminal(sys.stdin):
+                fail(T("Prístup sa nenastavil: treba potvrdenie (--yes alebo odpoveď v termináli)."))
+                return EXIT_USAGE
+            try:
+                answer = input(T("Nastaviť prístup? [a/N] "))
+            except EOFError:
+                answer = ""
+            if not yes(answer):
+                print(T("Zrušené."))
+                return EXIT_FAILED
+        print(T("Nastavujem prístup…"), flush=True)
+    result = pair_call("--pair-setup" if action == "setup" else "--pair-check", a, b,
+                       PAIR_SETUP_TIMEOUT if action == "setup" else PAIR_TIMEOUT)
+    if result is None:
+        fail(T("Kontrola spojenia medzi servermi nevrátila výsledok."))
+        return EXIT_FAILED
+    if result.get("result") == "ok":
+        print(T("Prístup je nastavený.") if action == "setup" else
+              T("Spojenie je v poriadku: server %s sa na server %s prihlási a prenos pôjde priamo.") % (host_a, host_b))
+        return EXIT_OK
+    print(safe(str(result.get("detail") or result.get("result"))))
+    return EXIT_CONNECTION
+
+
+def pair_preflight(sources: list[str], destination: str, via_host: bool, json_mode: bool) -> tuple[list[str] | None, int]:
+    """Kontrola pred prenosom server → server. Vráti (ďalšie voľby jadra, 0) alebo (None, kód ukončenia)."""
+    pair = pair_endpoints(sources, destination)
+    if pair is None:
+        if via_host:
+            raise UsageError(T("--via-host je len pre prenos z jedného servera na iný."))
+        return [], 0
+    if via_host:
+        return ["--via-mac"], 0
+    a, b = pair
+    host_a, host_b = remote_host(a), remote_host(b)
+    interactive = is_terminal(sys.stdin) and not json_mode
+    if not json_mode:
+        print(T("Kontrolujem spojenie servera %s so serverom %s…") % (host_a, host_b), flush=True)
+    result = pair_call("--pair-check", a, b)
+    if result is None:
+        fail(T("Kontrola spojenia medzi servermi nevrátila výsledok."))
+        return None, EXIT_FAILED
+    kind = result.get("result")
+    if kind == "ok":
+        return [], 0
+    if kind == "sameHost":
+        fail(safe(str(result.get("detail") or "")))
+        return None, EXIT_USAGE
+    if kind == "auth":
+        print(T("Server %s sa na server %s neprihlási.") % (host_a, host_b))
+        print(pair_setup_text(a, b))
+        if not interactive:
+            fail(T("Prístup sa dá nastaviť príkazom: rscc pair setup %s %s") % (shlex.quote(host_a), shlex.quote(host_b)))
+            print(T("Prenos sa dá pustiť aj cez tento počítač (súbory prejdú cez neho): pridajte --via-host."))
+            return None, EXIT_CONNECTION
+        try:
+            answer = input(T("Nastaviť prístup? [a/N] "))
+        except EOFError:
+            answer = ""
+        if yes(answer):
+            print(T("Nastavujem prístup…"), flush=True)
+            result = pair_call("--pair-setup", a, b, PAIR_SETUP_TIMEOUT)
+            if result is not None and result.get("result") == "ok":
+                return [], 0
+            fail(T("Nastavenie prístupu nevyšlo: %s") % safe(str((result or {}).get("detail") or "")))
+        kind = "auth"
+    else:
+        print(safe(str(result.get("detail") or kind)))
+    # hostKey, unreachable, proxy, noRsync (a neúspešné nastavenie): jedine cez tento počítač, nikdy nie obídením overenia.
+    if interactive:
+        try:
+            answer = input(T("Preniesť cez tento počítač? [a/N] "))
+        except EOFError:
+            answer = ""
+        if yes(answer):
+            return ["--via-mac"], 0
+        print(T("Zrušené."))
+        return None, EXIT_FAILED
+    print(T("Prenos sa dá pustiť aj cez tento počítač (súbory prejdú cez neho): pridajte --via-host."))
+    return None, EXIT_CONNECTION
+
+
 def run_transfer(mode: str, args: list[str]) -> int:
-    flag_names = set(TRANSFER_FLAGS) | {"--yes", "-y", "--json", "--quiet", "-q", "--help", "-h"}
+    flag_names = set(TRANSFER_FLAGS) | {"--yes", "-y", "--json", "--quiet", "-q", "--help", "-h", "--via-host"}
     positional, options = parse(mode, args, flag_names, valued=("--bw", "--exclude", "--rsync-args"))
     if options.get("--help") or options.get("-h"):
         print(help_text(mode))
@@ -1220,7 +1428,11 @@ def run_transfer(mode: str, args: list[str]) -> int:
         if not yes(answer):
             print(T("Zrušené."))
             return EXIT_FAILED
-    return drive_engine(engine_or_exit(), engine_args, mode, out, json_mode)
+    # Server → server: kontrola spojenia (a prípadné nastavenie prístupu) pred prenosom.
+    extra, code = pair_preflight(sources, destination, bool(options.get("--via-host")), json_mode)
+    if extra is None:
+        return code
+    return drive_engine(engine_or_exit(), engine_args + extra, mode, out, json_mode)
 
 
 def drive_engine(engine: str, engine_args: list[str], mode: str, out: Out, json_mode: bool) -> int:
@@ -1828,6 +2040,7 @@ Použitie:
   rscc sum SÚBOR…            kontrolné súčty (--sha256, --md5, --sha1, --sha512, --crc32, --check SÚBOR)
   rscc fav                   obľúbené položky z appky
   rscc rm CESTA…             zmazať: do Koša, --permanent natrvalo, --overwrite prepísať a zmazať
+  rscc pair …                prístup medzi dvoma servermi (prenos server → server): check, setup, forget
   rscc mcp                   nástroje pre aplikácie s AI (Claude …): rscc mcp --help
   rscc ui [ĽAVÝ [PRAVÝ]]     dva panely ako v mc (F5 kopírovať, F6 presunúť, F10 koniec)
   rscc policy                uložené heslá pre celý počítač (zmeniť: sudo rscc policy saved-passwords on|off)
@@ -1857,6 +2070,7 @@ Voľby:
   -c, --checksum       porovnávať súbory podľa obsahu, nie podľa veľkosti a času
   -z, --compress       komprimovať pri prenose (pomalá sieť)
       --via-ssh        server bez rsyncu: prenos cez ssh a tar (bez overenia)
+      --via-host       server → server: prenos cez tento počítač (nie priamo zo servera na server)
       --rsync-args 'A' ďalšie parametre pre rsync
   -y, --yes            bez otázky (zrkadlenie v skripte alebo v cron-e)
   -q, --quiet          vypísať len chyby
@@ -1917,6 +2131,7 @@ Usage:
   rscc sum FILE…             checksums (--sha256, --md5, --sha1, --sha512, --crc32, --check FILE)
   rscc fav                   favorites from the app
   rscc rm PATH…              delete: to the Trash, --permanent for good, --overwrite overwrite and delete
+  rscc pair …                access between two servers (server → server transfers): check, setup, forget
   rscc mcp                   tools for AI applications (Claude …): rscc mcp --help
   rscc ui [LEFT [RIGHT]]     two panes like mc (F5 copy, F6 move, F10 quit)
   rscc policy                saved passwords for the whole computer (change: sudo rscc policy saved-passwords on|off)
@@ -1946,6 +2161,7 @@ Options:
   -c, --checksum       compare files by content, not by size and time
   -z, --compress       compress during the transfer (slow network)
       --via-ssh        server without rsync: transfer over ssh and tar (no verification)
+      --via-host       server → server: transfer through this computer (not directly from server to server)
       --rsync-args 'A' extra parameters for rsync
   -y, --yes            do not ask (mirroring in a script or cron)
   -q, --quiet          print only errors
@@ -2353,10 +2569,31 @@ rscc ui --no-default  samo rscc znów wypisuje przegląd poleceń""",
 }
 
 
+PAIR_HELP = {
+    "sk": """rscc pair check|setup|forget SERVER_A[:CESTA] SERVER_B[:CESTA] [--yes]
+Prenos priamo medzi dvoma servermi (rscc copy srvA:/x srvB:/y): rsync beží na serveri A a posiela na B.
+  check    zistí, či sa A na B prihlási a prenos pôjde priamo
+  setup    po potvrdení: na A sa vytvorí kľúč ~/.ssh/rsync-commander-… (bez hesla, len pre B) a jeho verejná
+           časť sa pridá na B do ~/.ssh/authorized_keys
+  forget   zruší to: riadok kľúča na B a kľúč na A
+  -y, --yes   bez otázky (setup, forget)
+Keď priamy prenos nejde, rscc copy … --via-host prenesie súbory cez tento počítač.""",
+    "en": """rscc pair check|setup|forget SERVER_A[:PATH] SERVER_B[:PATH] [--yes]
+Transfer directly between two servers (rscc copy srvA:/x srvB:/y): rsync runs on server A and sends to B.
+  check    finds out whether A can log in to B so the transfer can go directly
+  setup    after confirmation: a key ~/.ssh/rsync-commander-… (no passphrase, only for B) is created on A and
+           its public part is added to ~/.ssh/authorized_keys on B
+  forget   undoes it: the key line on B and the key on A
+  -y, --yes   no question (setup, forget)
+When a direct transfer is not possible, rscc copy … --via-host moves the files through this computer.""",
+}
+
 SOURCE_WORD = {"sk": "ZDROJ", "en": "SOURCE", "fr": "SOURCE", "es": "ORIGEN", "cs": "ZDROJ", "pl": "ŹRÓDŁO"}
 
 
 def help_text(topic: str = "main") -> str:
+    if topic == "pair":
+        return PAIR_HELP.get(LANG_CODE, PAIR_HELP["en"])
     table = HELP.get(LANG_CODE, HELP["en"])
     if topic in ("copy", "move", "mirror", "verify"):
         many = topic in ("copy", "move")
@@ -2368,7 +2605,8 @@ def help_text(topic: str = "main") -> str:
 # MARK: - Spustenie -------------------------------------------------------------------------------
 
 COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,
-            "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm}
+            "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm,
+            "pair": cmd_pair}
 
 
 PANES_JUST_ENABLED = False  # rozhranie ukáže, ako sa predvoľba vypína

@@ -682,5 +682,105 @@ check("rm: koreň disku odmietne", r.returncode == 3, r.stdout + r.stderr)
 r = run("rm", "--help")
 check("rm --help", r.returncode == 0 and "--overwrite" in r.stdout, r.stdout)
 
+# Server → server: falošné jadro (RSYNCCOMMANDER_ENGINE) zapíše argumenty do logu a vráti výsledok kontroly z RSC_FAKE_PAIR.
+if sys.platform != "win32":
+    _fake = work / "fake-engine.sh"
+    _log = work / "fake-engine.log"
+    _fake.write_text("""#!/bin/sh
+printf '%s\\n' "$*" >> "$RSC_FAKE_LOG"
+case "$*" in
+  *--pair-check*) printf '{"result":"%s","detail":"podrobnosť %s","rsyncVersion":"3.2","appKey":false}\\n' "$RSC_FAKE_PAIR" "$RSC_FAKE_PAIR" ;;
+  *--pair-setup*) printf '{"result":"%s","detail":"po nastavení","rsyncVersion":"3.2","appKey":true}\\n' "${RSC_FAKE_SETUP:-ok}" ;;
+  *--pair-forget*) printf '{"ok":true,"problems":[]}\\n' ;;
+  *--headless*) printf '{"done":true,"ok":true,"state":"succeeded","text":"hotovo"}\\n' ;;
+esac
+""", encoding="utf-8")
+    _fake.chmod(0o755)
+
+    def run_fake(pair: str, *args: str, setup: str = "ok", tty_input: str | None = None) -> tuple[subprocess.CompletedProcess, list[str]]:
+        _log.write_text("", encoding="utf-8")
+        fake_env = dict(env, RSYNCCOMMANDER_ENGINE=str(_fake), RSC_FAKE_LOG=str(_log), RSC_FAKE_PAIR=pair, RSC_FAKE_SETUP=setup)
+        result = subprocess.run([sys.executable, str(HERE / "rscc.py"), *args], capture_output=True, text=True, env=fake_env,
+                                input=tty_input if tty_input is not None else None,
+                                stdin=None if tty_input is not None else subprocess.DEVNULL, timeout=60)
+        return result, _log.read_text(encoding="utf-8").splitlines()
+
+    def transfers_in(lines):
+        return [l for l in lines if "--headless" in l]
+
+    r, lines = run_fake("ok", "copy", "srvA:/x", "srvB:/y")
+    check("server→server: ok → prenos bez --via-mac", r.returncode == 0 and len(transfers_in(lines)) == 1
+          and "--via-mac" not in transfers_in(lines)[0] and any("--pair-check srvA:/x srvB:/y" in l for l in lines), r.stdout + r.stderr + str(lines))
+    r, lines = run_fake("auth", "copy", "srvA:/x", "srvB:/y")
+    check("server→server: auth bez terminálu = kód 4, nápoveda, prenos sa nespustí",
+          r.returncode == 4 and "rscc pair setup" in r.stderr and "--via-host" in r.stdout and not transfers_in(lines)
+          and not any("--pair-setup" in l for l in lines), r.stdout + r.stderr)
+    r, lines = run_fake("unreachable", "move", "srvA:/x", "srvB:/y")
+    check("server→server: unreachable bez terminálu = kód 4, --via-host v nápovede",
+          r.returncode == 4 and "--via-host" in r.stdout and "podrobnosť unreachable" in r.stdout and not transfers_in(lines),
+          r.stdout + r.stderr)
+    r, lines = run_fake("hostKey", "copy", "srvA:/x", "srvB:/y", "--via-host")
+    check("server→server: --via-host pridá --via-mac a kontrolu preskočí",
+          r.returncode == 0 and len(transfers_in(lines)) == 1 and "--via-mac" in transfers_in(lines)[0]
+          and not any("--pair-check" in l for l in lines), r.stdout + r.stderr + str(lines))
+    r, lines = run_fake("sameHost", "copy", "srvA:/x", "srvB:/y")
+    check("server→server: sameHost = zlé použitie, bez prenosu", r.returncode == 3 and not transfers_in(lines), r.stdout + r.stderr)
+    r, lines = run_fake("ok", "copy", "srvA:/x", "srvB:/y", "srvC:/z")
+    check("server→server: zdroje na rôznych serveroch odmietne", r.returncode == 3 and not lines, r.stdout + r.stderr)
+    r, lines = run_fake("ok", "copy", str(src), str(dst), "--via-host")
+    check("--via-host mimo prenosu server → server je zlé použitie", r.returncode == 3 and not lines, r.stdout + r.stderr)
+    r, lines = run_fake("ok", "copy", "srvA:/x", str(dst))
+    check("server → tento počítač: bez kontroly dvojice", r.returncode == 0 and not any("--pair-" in l for l in lines)
+          and "--via-mac" not in "".join(lines), r.stdout + r.stderr + str(lines))
+    r, lines = run_fake("ok", "pair", "forget", "srvA", "srvB", "--yes")
+    check("pair forget: argumenty jadra", r.returncode == 0 and any("--pair-forget srvA: srvB:" in l for l in lines), r.stdout + r.stderr + str(lines))
+    r, lines = run_fake("ok", "pair", "forget", "srvA", "srvB")
+    check("pair forget bez --yes a bez terminálu: nič nezruší", r.returncode == 3 and not lines, r.stdout + r.stderr)
+    r, lines = run_fake("auth", "pair", "setup", "srvA:/x", "srvB:/y")
+    check("pair setup bez --yes a bez terminálu: nič nenastaví, vypíše čo by sa stalo",
+          r.returncode == 3 and "authorized_keys" in r.stdout and not lines, r.stdout + r.stderr)
+    r, lines = run_fake("auth", "pair", "setup", "srvA:/x", "srvB:/y", "--yes")
+    check("pair setup --yes: --pair-setup s oboma cestami", r.returncode == 0 and any("--pair-setup srvA:/x srvB:/y" in l for l in lines),
+          r.stdout + r.stderr + str(lines))
+    r, lines = run_fake("auth", "pair", "check", "srvA", "-evil")
+    check("pair: cesta s pomlčkou sa nepošle jadru", r.returncode == 3 and not lines, r.stdout + r.stderr)
+    r, lines = run_fake("unreachable", "pair", "check", "srvA", "srvB")
+    check("pair check: neúspech = kód 4 a podrobnosť", r.returncode == 4 and "podrobnosť unreachable" in r.stdout, r.stdout + r.stderr)
+    # S terminálom (cez rscc.pair_preflight priamo): auth → áno → nastavenie → ok → prenos priamo.
+    import builtins
+    _answers = iter(["a"])
+    _real_input, _real_tty = builtins.input, rscc.is_terminal
+    _saved_env = {k: os.environ.get(k) for k in ("RSYNCCOMMANDER_ENGINE", "RSC_FAKE_LOG", "RSC_FAKE_PAIR", "RSC_FAKE_SETUP")}
+    os.environ.update(RSYNCCOMMANDER_ENGINE=str(_fake), RSC_FAKE_LOG=str(_log), RSC_FAKE_PAIR="auth", RSC_FAKE_SETUP="ok")
+    _log.write_text("", encoding="utf-8")
+    builtins.input, rscc.is_terminal = (lambda prompt="": next(_answers)), (lambda stream: True)
+    try:
+        _extra, _code = rscc.pair_preflight(["srvA:/x"], "srvB:/y", False, False)
+        _seen = _log.read_text(encoding="utf-8")
+        check("server→server (terminál): auth, áno → nastavenie a priamy prenos",
+              _extra == [] and _code == 0 and "--pair-setup" in _seen, f"{_extra} {_code} {_seen}")
+        os.environ["RSC_FAKE_SETUP"] = "auth"
+        _answers = iter(["a", "n"])
+        _extra, _code = rscc.pair_preflight(["srvA:/x"], "srvB:/y", False, False)
+        check("server→server (terminál): nastavenie nevyšlo, nie cez počítač = zrušené", _extra is None and _code == 1, f"{_extra} {_code}")
+        _answers = iter(["n", "a"])
+        _extra, _code = rscc.pair_preflight(["srvA:/x"], "srvB:/y", False, False)
+        check("server→server (terminál): auth, nie → ponuka cez počítač, áno = --via-mac", _extra == ["--via-mac"] and _code == 0, f"{_extra} {_code}")
+        os.environ["RSC_FAKE_PAIR"] = "hostKey"
+        _log.write_text("", encoding="utf-8")
+        _answers = iter(["a"])
+        _extra, _code = rscc.pair_preflight(["srvA:/x"], "srvB:/y", False, False)
+        check("server→server (terminál): hostKey nikdy nenavrhne nastavenie, len cez počítač",
+              _extra == ["--via-mac"] and "--pair-setup" not in _log.read_text(encoding="utf-8"), f"{_extra}")
+    finally:
+        builtins.input, rscc.is_terminal = _real_input, _real_tty
+        for _k, _v in _saved_env.items():
+            if _v is None:
+                os.environ.pop(_k, None)
+            else:
+                os.environ[_k] = _v
+    # MCP: server → server ostáva odmietnuté.
+    check("mcp: server → server ostáva odmietnuté", _refused({"mode": "copy", "sources": ["srvA:/x"], "destination": "srvB:/y"}))
+
 print("Všetko prešlo." if not failed else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)
