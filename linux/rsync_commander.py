@@ -2804,7 +2804,11 @@ def whisper_model_dirs() -> list[str]:
 
 
 def whisper_tool(name: str) -> str | None:
-    return shutil.which(name) or shutil.which(name, path=os.pathsep.join(whisper_tool_dirs()))
+    found = shutil.which(name) or shutil.which(name, path=os.pathsep.join(whisper_tool_dirs()))
+    # Na Windowse len skutočný program: .bat/.cmd by spustil cmd.exe, ktorý si argumenty (aj mená súborov) vykladá po svojom.
+    if found and ON_WINDOWS and not found.lower().endswith(".exe"):
+        return None
+    return found
 
 
 def whisper_model() -> str | None:
@@ -2866,23 +2870,35 @@ def transcribe_audio(paths: list[str]) -> list[str]:
             continue
         name = os.path.basename(path)
         with tempfile.TemporaryDirectory(prefix="rsc-whisper-") as work:  # mkdtemp: len pre vlastníka
+            # Nástrojom ide kópia s pevným bezpečným menom (nie meno od používateľa – pomlčka, úvodzovky, & …).
+            ext = os.path.splitext(name)[1].lower()
+            safe_input = os.path.join(work, "input" + (ext if re.fullmatch(r"\.[a-z0-9]{1,5}", ext) else ".bin"))
+            for link in (os.symlink, os.link, shutil.copyfile):   # odkaz stačí (nástroje súbor len čítajú), kópia až nakoniec
+                try:
+                    link(os.path.abspath(path), safe_input)
+                    break
+                except OSError:
+                    continue
+            else:
+                raise RuntimeError(T("Súbor sa nedá prečítať: %s") % name)
+            path_for_tools = safe_input
             if engine[0] == "cpp":
                 _, cli, model = engine
-                source = path
-                if os.path.splitext(path)[1].lower() != ".wav":
+                source = path_for_tools
+                if ext != ".wav":
                     ffmpeg = whisper_tool("ffmpeg")
                     if not ffmpeg:
                         raise RuntimeError(T("Na prepis formátu „%s“ cez whisper.cpp treba ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg), alebo použite súbor WAV.")
                                            % os.path.splitext(path)[1][1:])
                     source = os.path.join(work, "audio.wav")
-                    whisper_run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path,
+                    whisper_run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path_for_tools,
                                  "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", source])
                 prefix = os.path.join(work, "out")
                 whisper_run([cli, "-m", model, "-l", "auto", "-otxt", "-of", prefix, "-np", "-f", source])
                 outputs = [prefix + ".txt"]
             else:
-                whisper_run([engine[1], path, "--output_format", "txt", "--output_dir", work, "--verbose", "False"])
-                outputs = [os.path.join(work, n) for n in sorted(os.listdir(work)) if n.endswith(".txt")][:1]
+                whisper_run([engine[1], path_for_tools, "--output_format", "txt", "--output_dir", work, "--verbose", "False"])
+                outputs = [os.path.join(work, "input.txt")]
             text = ""
             for out in outputs:
                 try:
