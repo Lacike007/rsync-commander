@@ -42,14 +42,12 @@ enum Dependencies {
                  found: Archives.sevenZipPath, warning: nil, hint: "brew install sevenzip"),
             Tool(name: "LibreOffice", purpose: L("dokumenty (docx, xlsx, pptx, odt…) v rýchlej akcii Vytvoriť PDF"),
                  found: QuickActions.officeTool(), warning: nil, hint: "brew install --cask libreoffice"),
+            // Len či je whisper nainštalovaný; modely sa spravujú v Nastavenia → AI → Prepis reči.
             Tool(name: "whisper.cpp", purpose: L("rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)"),
-                 found: Whisper.engine().engine.map { engine -> String in
-                     switch engine {
-                     case .cpp(let tool, let model): return "\(tool) · \((model as NSString).lastPathComponent)"
-                     case .openAI(let tool): return tool
-                     }
-                 },
-                 warning: Whisper.modelWarning, hint: "brew install whisper-cpp + ggml-large-v3-turbo-q5_0.bin → ~/.cache/whisper.cpp"),
+                 found: Whisper.tool("whisper-cli") ?? Whisper.tool("whisper-cpp") ?? Whisper.tool("whisper"),
+                 warning: Whisper.modelWarning ?? ((Whisper.tool("whisper-cli") ?? Whisper.tool("whisper-cpp")) != nil && Whisper.model() == nil
+                    ? L("chýba model – stiahnite ho v Nastavenia → AI → Prepis reči") : nil),
+                 hint: L("brew install whisper-cpp – modely sa spravujú v Nastavenia → AI → Prepis reči")),
             Tool(name: "ffmpeg", purpose: L("prevod zvuku a videa pre Prepísať reč na text"),
                  found: Whisper.tool("ffmpeg"), warning: nil, hint: "brew install ffmpeg"),
             Tool(name: "Homebrew", purpose: L("inštalácia chýbajúcich nástrojov príkazom brew"),

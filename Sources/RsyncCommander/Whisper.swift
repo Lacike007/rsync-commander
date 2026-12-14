@@ -8,6 +8,64 @@ enum Whisper {
     static let audioExtensions: Set<String> = ["mp3", "m4a", "wav", "ogg", "oga", "opus", "flac", "aac", "wma", "aiff", "aif",
                                                "mp4", "m4v", "mov", "mkv", "webm", "avi"]
 
+    // MARK: - Modely
+
+    /// Model z katalógu (oficiálne súbory whisper.cpp na Hugging Face, veľkosť a SHA-256 na overenie stiahnutia).
+    struct CatalogModel {
+        let file: String
+        let size: Int64
+        let sha256: String
+        let multilingual: Bool
+        let note: String
+        var url: URL { URL(string: "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/" + file)! }
+    }
+
+    static let recommended = "ggml-large-v3-turbo-q5_0.bin"
+
+    static var catalog: [CatalogModel] {
+        [CatalogModel(file: "ggml-large-v3-turbo-q5_0.bin", size: 574_041_195, sha256: "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+                      multilingual: true, note: L("odporúčaný – takmer presnosť large-v3, rýchly, ~1 GB pamäte")),
+         CatalogModel(file: "ggml-large-v3-turbo.bin", size: 1_624_555_275, sha256: "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69",
+                      multilingual: true, note: L("to isté bez kompresie, ~2 GB pamäte")),
+         CatalogModel(file: "ggml-large-v3.bin", size: 3_095_033_483, sha256: "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2",
+                      multilingual: true, note: L("najpresnejší, ale pomalší, ~4 GB pamäte")),
+         CatalogModel(file: "ggml-medium.bin", size: 1_533_763_059, sha256: "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208",
+                      multilingual: true, note: L("stredný, ~2 GB pamäte")),
+         CatalogModel(file: "ggml-small.bin", size: 487_601_967, sha256: "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b",
+                      multilingual: true, note: L("slabší počítač – slovenčina a čeština s chybami")),
+         CatalogModel(file: "ggml-small.en.bin", size: 487_614_201, sha256: "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d",
+                      multilingual: false, note: L("v angličtine o niečo presnejší, iné jazyky neprepíše")),
+         CatalogModel(file: "ggml-base.bin", size: 147_951_465, sha256: "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe",
+                      multilingual: true, note: L("len na vyskúšanie")),
+         CatalogModel(file: "ggml-tiny.bin", size: 77_691_713, sha256: "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21",
+                      multilingual: true, note: L("len na vyskúšanie"))]
+    }
+
+    /// Priečinok, do ktorého appka modely sťahuje (a z ktorého ich vie aj zmazať).
+    static var modelFolder: String { NSHomeDirectory() + "/.cache/whisper.cpp" }
+
+    /// Predvolený model z Nastavení (celá cesta); nil = vybrať najlepší nainštalovaný.
+    static var defaultModel: String? {
+        get { UserDefaults.standard.string(forKey: "whisperModel").flatMap { $0.isEmpty ? nil : $0 } }
+        set { UserDefaults.standard.set(newValue ?? "", forKey: "whisperModel") }
+    }
+
+    /// Všetky nájdené modely (cesty) zo všetkých obvyklých priečinkov.
+    static func installedModels() -> [String] {
+        let fm = FileManager.default
+        let home = NSHomeDirectory()
+        let folders = [modelFolder, home + "/.cache/whisper", home + "/Library/Application Support/whisper.cpp",
+                       home + "/models", "/opt/homebrew/share/whisper-cpp", "/usr/local/share/whisper-cpp",
+                       "/opt/homebrew/share/whisper-cpp/models", "/usr/share/whisper.cpp/models"]
+        var found: [String] = []
+        for folder in folders {
+            for name in ((try? fm.contentsOfDirectory(atPath: folder)) ?? []).sorted() where name.hasPrefix("ggml-") && name.hasSuffix(".bin") {
+                found.append((folder as NSString).appendingPathComponent(name))
+            }
+        }
+        return found
+    }
+
     static func isAudio(_ path: String) -> Bool { audioExtensions.contains((path as NSString).pathExtension.lowercased()) }
 
     enum Engine: Equatable {
@@ -38,16 +96,8 @@ enum Whisper {
     static func model() -> String? {
         let fm = FileManager.default
         if let custom = ProcessInfo.processInfo.environment["RSC_WHISPER_MODEL"], fm.fileExists(atPath: custom) { return custom }
-        let home = NSHomeDirectory()
-        let folders = [home + "/.cache/whisper.cpp", home + "/.cache/whisper", home + "/Library/Application Support/whisper.cpp",
-                       home + "/models", "/opt/homebrew/share/whisper-cpp", "/usr/local/share/whisper-cpp",
-                       "/opt/homebrew/share/whisper-cpp/models", "/usr/share/whisper.cpp/models"]
-        var found: [String] = []
-        for folder in folders {
-            for name in (try? fm.contentsOfDirectory(atPath: folder)) ?? [] where name.hasPrefix("ggml-") && name.hasSuffix(".bin") {
-                found.append((folder as NSString).appendingPathComponent(name))
-            }
-        }
+        if let chosen = defaultModel, fm.fileExists(atPath: chosen) { return chosen }
+        let found = installedModels()
         // Najlepší nainštalovaný: turbo (takmer kvalita large-v3, niekoľkokrát rýchlejší), potom large-v3, medium, small…
         let order = ["large-v3-turbo", "large-v3", "large", "medium", "small", "base", "tiny"]
         // Viacjazyčné modely majú prednosť; anglické (.en) prepisujú len angličtinu, berú sa len keď iný nie je.

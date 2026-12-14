@@ -61,7 +61,7 @@ from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFontDatabase, QFo
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QCheckBox, QColorDialog, QComboBox, QDialog,
                                QDialogButtonBox, QGridLayout,
                                QDateTimeEdit, QDoubleSpinBox, QSpinBox, QFileDialog, QFileIconProvider, QFormLayout, QHBoxLayout, QHeaderView,
-                               QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu,
+                               QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QRadioButton, QScrollArea,
                                QMessageBox, QPlainTextEdit, QProgressBar, QTextEdit, QProgressDialog, QPushButton, QSizePolicy, QSpacerItem, QSplitter, QStyle, QTableView,
                                QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTabBar, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -1565,6 +1565,49 @@ EN = {
     "Cesty sa berú ako absolútne alebo vzhľadom na priečinok so zoznamom. Chýba: %s": "Paths are taken as absolute or relative to the folder containing the list. Missing: %s",
     "Zo zoznamu: %s položiek": "From the list: %s items",
     "chýba: %s": "missing: %s",
+    "Rýchla akcia Prepísať reč na text prepíše zvuk a video do .txt priamo na tomto počítači – nič sa neposiela na internet. Potrebuje whisper.cpp (z balíka distribúcie alebo z https://github.com/ggml-org/whisper.cpp) a jeden model. Pre slovenčinu, češtinu a ostatné jazyky okrem angličtiny použite viacjazyčný model; modely „len angličtina“ (.en) iné jazyky neprepíšu. Vlastný model (ggml-*.bin) stačí vložiť do priečinka modelov – objaví sa v zozname – alebo ho vyberte tlačidlom Vybrať vlastný model.": "The Transcribe Speech to Text quick action transcribes audio and video into a .txt file right on this computer – nothing is sent to the internet. It needs whisper.cpp (from your distribution’s package or https://github.com/ggml-org/whisper.cpp) and one model. For Slovak, Czech and other languages besides English use a multilingual model; “English only” (.en) models will not transcribe other languages. A custom model (ggml-*.bin) can simply be put into the models folder – it appears in the list – or chosen with the Choose Custom Model button.",
+    "Zrušiť sťahovanie": "Cancel Download",
+    "Otvoriť priečinok modelov": "Open Models Folder",
+    "Vybrať vlastný model…": "Choose Custom Model…",
+    "Prepis reči na text (whisper)": "Speech to Text (whisper)",
+    "Modely": "Models",
+    "Krúžok = predvolený model. Keď nie je vybraný, použije sa najlepší nainštalovaný viacjazyčný.": "The circle marks the default model. When none is selected, the best installed multilingual model is used.",
+    "Priečinok modelov: %s": "Models folder: %s",
+    "whisper.cpp: %s": "whisper.cpp: %s",
+    "whisper.cpp nie je nainštalovaný – nainštalujte ho z balíka distribúcie alebo z https://github.com/ggml-org/whisper.cpp": "whisper.cpp is not installed – install it from your distribution’s package or https://github.com/ggml-org/whisper.cpp",
+    "ffmpeg: %s": "ffmpeg: %s",
+    "ffmpeg chýba – súbory okrem WAV sa neprevedú (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg)": "ffmpeg is missing – files other than WAV will not be converted (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg)",
+    "Použije sa: %s": "Will be used: %s",
+    "všetky jazyky": "all languages",
+    "len angličtina": "English only",
+    "podľa modelu": "depends on the model",
+    "vlastný – %s": "custom – %s",
+    "Predvolený model": "Default model",
+    "Súbor mimo priečinka modelov appka nemaže.": "The app does not delete files outside the models folder.",
+    "Zmazať model %s?": "Delete the model %s?",
+    "Uvoľní sa %s. Model sa dá kedykoľvek stiahnuť znova.": "This frees %s. The model can be downloaded again at any time.",
+    "Vyberte model whisper.cpp vo formáte ggml (súbor .bin).": "Choose a whisper.cpp model in ggml format (a .bin file).",
+    "Súbor nie je model whisper.cpp (ggml).": "The file is not a whisper.cpp (ggml) model.",
+    "Predvolený model: %s": "Default model: %s",
+    "Na disku nie je dosť miesta – treba %s.": "Not enough space on the disk – %s needed.",
+    "Sťahujem %s (%s)…": "Downloading %s (%s)…",
+    "Sťahovanie zrušené.": "Download cancelled.",
+    "Sťahujem %s: %s z %s": "Downloading %s: %s of %s",
+    "Overujem kontrolný súčet…": "Verifying the checksum…",
+    "Stiahnutý súbor nesedí s kontrolným súčtom – zmazal sa. Skúste to znova.": "The downloaded file does not match its checksum – it was deleted. Try again.",
+    "✓ Model %s je stiahnutý a overený.": "✓ The model %s is downloaded and verified.",
+    "Sťahovanie zlyhalo: %s": "The download failed: %s",
+    "odporúčaný – takmer presnosť large-v3, rýchly, ~1 GB pamäte": "recommended – almost the accuracy of large-v3, fast, ~1 GB of memory",
+    "to isté bez kompresie, ~2 GB pamäte": "the same without compression, ~2 GB of memory",
+    "najpresnejší, ale pomalší, ~4 GB pamäte": "the most accurate but slower, ~4 GB of memory",
+    "stredný, ~2 GB pamäte": "medium, ~2 GB of memory",
+    "slabší počítač – slovenčina a čeština s chybami": "for a weaker computer – Slovak and Czech with errors",
+    "v angličtine o niečo presnejší, iné jazyky neprepíše": "a bit more accurate in English, does not transcribe other languages",
+    "len na vyskúšanie": "for trying out only",
+    "chýba model – stiahnite ho v Nastavenia → AI → Prepis reči": "no model – download one in Settings → AI → Speech to Text",
+    "whisper.cpp z balíka distribúcie alebo https://github.com/ggml-org/whisper.cpp, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "whisper.cpp from your distribution’s package or https://github.com/ggml-org/whisper.cpp, or pip install openai-whisper – models are managed in Settings → AI → Speech to Text",
+    "https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, or pip install openai-whisper – models are managed in Settings → AI → Speech to Text",
+    "Prepis reči": "Speech to Text",
 }
 
 
@@ -2813,19 +2856,54 @@ def whisper_tool(name: str) -> str | None:
     return found
 
 
-def whisper_model() -> str | None:
-    """Model pre whisper.cpp: RSC_WHISPER_MODEL, inak najlepší ggml-*.bin z obvyklých miest; viacjazyčné majú prednosť
-    pred anglickými (.en – tie slovenčinu ani češtinu neprepíšu)."""
-    custom = os.environ.get("RSC_WHISPER_MODEL")
-    if custom and os.path.isfile(custom):
-        return custom
+def whisper_model_folder() -> str:
+    """Priečinok, do ktorého appka modely sťahuje (a z ktorého ich vie aj zmazať): ~/.cache/whisper.cpp, na Windowse %LOCALAPPDATA%\\whisper.cpp."""
+    local = os.environ.get("LOCALAPPDATA")
+    if ON_WINDOWS and local:
+        return os.path.join(local, "whisper.cpp")
+    return os.path.join(os.path.expanduser("~"), ".cache", "whisper.cpp")
+
+
+def whisper_default_model() -> str | None:
+    """Predvolený model z Nastavení (celá cesta, kľúč whisperModel); None = vybrať najlepší nainštalovaný."""
+    try:
+        value = QSettings("rsync-commander", "rsync-commander").value("whisperModel", "")
+    except Exception:
+        return None
+    return value if isinstance(value, str) and value else None
+
+
+def set_whisper_default_model(path: str | None) -> None:
+    settings = QSettings("rsync-commander", "rsync-commander")
+    settings.setValue("whisperModel", path or "")
+    settings.sync()
+
+
+def whisper_installed_models() -> list[str]:
+    """Všetky nájdené modely ggml-*.bin (cesty) zo všetkých obvyklých priečinkov."""
     found: list[str] = []
     for folder in whisper_model_dirs():
         try:
-            names = os.listdir(folder)
+            names = sorted(os.listdir(folder))
         except OSError:
             continue
-        found += [os.path.join(folder, n) for n in names if n.startswith("ggml-") and n.endswith(".bin")]
+        for name in names:
+            path = os.path.join(folder, name)
+            if name.startswith("ggml-") and name.endswith(".bin") and path not in found:
+                found.append(path)
+    return found
+
+
+def whisper_model() -> str | None:
+    """Model pre whisper.cpp: RSC_WHISPER_MODEL, potom predvolený model z Nastavení, inak najlepší ggml-*.bin z obvyklých
+    miest; viacjazyčné majú prednosť pred anglickými (.en – tie slovenčinu ani češtinu neprepíšu)."""
+    custom = os.environ.get("RSC_WHISPER_MODEL")
+    if custom and os.path.isfile(custom):
+        return custom
+    chosen = whisper_default_model()
+    if chosen and os.path.isfile(chosen):
+        return chosen
+    found = whisper_installed_models()
 
     def rank(path: str) -> tuple[int, int, str]:
         name = os.path.basename(path)
@@ -2842,10 +2920,137 @@ def whisper_english_only(path: str) -> bool:
 
 def whisper_model_warning() -> str | None:
     """Varovanie pre Pomocné nástroje: nainštalovaný model vie len angličtinu."""
-    model = whisper_model() if (whisper_tool("whisper-cli") or whisper_tool("whisper-cpp")) else None
+    installed = bool(whisper_tool("whisper-cli") or whisper_tool("whisper-cpp"))
+    model = whisper_model() if installed else None
+    if installed and not model:
+        return T("chýba model – stiahnite ho v Nastavenia → AI → Prepis reči")
     if model and whisper_english_only(model):
         return T("Model %s vie len angličtinu – slovenčinu, češtinu ani iné jazyky neprepíše. Stiahnite viacjazyčný model (bez .en v názve), napr. ggml-large-v3-turbo-q5_0.bin.") % os.path.basename(model)
     return None
+
+
+WHISPER_RECOMMENDED = "ggml-large-v3-turbo-q5_0.bin"
+WHISPER_URL_BASE = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/"
+# Katalóg ako na macOS (Whisper.swift): oficiálne súbory whisper.cpp na Hugging Face, veľkosť a SHA-256 na overenie stiahnutia.
+# (súbor, veľkosť, SHA-256, viacjazyčný, poznámka)
+WHISPER_CATALOG = [
+    ("ggml-large-v3-turbo-q5_0.bin", 574_041_195, "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2", True,
+     "odporúčaný – takmer presnosť large-v3, rýchly, ~1 GB pamäte"),
+    ("ggml-large-v3-turbo.bin", 1_624_555_275, "1fc70f774d38eb169993ac391eea357ef47c88757ef72ee5943879b7e8e2bc69", True,
+     "to isté bez kompresie, ~2 GB pamäte"),
+    ("ggml-large-v3.bin", 3_095_033_483, "64d182b440b98d5203c4f9bd541544d84c605196c4f7b845dfa11fb23594d1e2", True,
+     "najpresnejší, ale pomalší, ~4 GB pamäte"),
+    ("ggml-medium.bin", 1_533_763_059, "6c14d5adee5f86394037b4e4e8b59f1673b6cee10e3cf0b11bbdbee79c156208", True,
+     "stredný, ~2 GB pamäte"),
+    ("ggml-small.bin", 487_601_967, "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b", True,
+     "slabší počítač – slovenčina a čeština s chybami"),
+    ("ggml-small.en.bin", 487_614_201, "c6138d6d58ecc8322097e0f987c32f1be8bb0a18532a3f88f734d1bbf9c41e5d", False,
+     "v angličtine o niečo presnejší, iné jazyky neprepíše"),
+    ("ggml-base.bin", 147_951_465, "60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe", True,
+     "len na vyskúšanie"),
+    ("ggml-tiny.bin", 77_691_713, "be07e048e1e599ad46341c8d2a135645097a538221678b7acdd1b1919c6e1b21", True,
+     "len na vyskúšanie"),
+]
+
+
+def whisper_verify(path: str, size: int, sha256: str) -> bool:
+    """Veľkosť a SHA-256 súboru (po častiach, model má gigabajty)."""
+    try:
+        if os.path.getsize(path) != size:
+            return False
+        digest = hashlib.sha256()
+        with open(path, "rb") as handle:
+            for chunk in iter(lambda: handle.read(4 * 1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest() == sha256
+    except OSError:
+        return False
+
+
+def whisper_is_ggml(path: str) -> bool:
+    """Model ggml začína „magickým“ číslom 0x67676d6c („ggml“ ako little-endian) – iný súbor by whisper.cpp aj tak odmietol."""
+    try:
+        with open(path, "rb") as handle:
+            return handle.read(4) == b"lmgg"
+    except OSError:
+        return False
+
+
+def whisper_can_delete(path: str) -> bool:
+    """Zmazať sa dá len súbor priamo v priečinku modelov appky; vlastný súbor inde ostane, len sa prestane používať."""
+    return os.path.normcase(os.path.dirname(os.path.abspath(path))) == os.path.normcase(os.path.abspath(whisper_model_folder()))
+
+
+def whisper_delete(path: str) -> bool:
+    if not whisper_can_delete(path):
+        return False
+    try:
+        os.remove(path)
+    except OSError:
+        return False
+    if whisper_default_model() == path:
+        set_whisper_default_model(None)
+    return True
+
+
+class _HTTPSOnlyRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.lower().startswith("https://"):
+            raise urllib.error.URLError("presmerovanie mimo HTTPS")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def whisper_open_url(url: str):
+    return urllib.request.build_opener(_HTTPSOnlyRedirect).open(urllib.request.Request(url, headers={"User-Agent": "rsync-commander"}), timeout=30)
+
+
+def whisper_download(entry: tuple, folder: str, opener, progress, cancelled) -> tuple[str, str | None]:
+    """Stiahne model z katalógu do súboru .download-… v priečinku modelov, overí veľkosť a SHA-256 a až potom ho premenuje.
+    Vráti (stav, text): "ok" | "cancelled" | "error" (+ slovenský text chyby, bez prekladu). Adresa je vždy len súbor z katalógu."""
+    file, size, sha256 = entry[0], entry[1], entry[2]
+    staging = os.path.join(folder, f".download-{uuid.uuid4().hex}")
+    try:
+        os.makedirs(folder, exist_ok=True)
+        with opener(WHISPER_URL_BASE + file) as response, open(staging, "wb") as out:
+            done = 0
+            while True:
+                if cancelled():
+                    out.close()
+                    os.remove(staging)
+                    return "cancelled", None
+                chunk = response.read(1024 * 1024)
+                if not chunk:
+                    break
+                out.write(chunk)
+                done += len(chunk)
+                if done > size:
+                    break
+                progress(done)
+    except (OSError, ValueError) as error:
+        try:
+            os.remove(staging)
+        except OSError:
+            pass
+        return "error", str(error)
+    if cancelled():
+        os.remove(staging)
+        return "cancelled", None
+    progress(-1)  # začína overovanie
+    if not whisper_verify(staging, size, sha256):
+        try:
+            os.remove(staging)
+        except OSError:
+            pass
+        return "checksum", None
+    try:
+        os.replace(staging, os.path.join(folder, file))
+    except OSError as error:
+        try:
+            os.remove(staging)
+        except OSError:
+            pass
+        return "error", str(error)
+    return "ok", None
 
 
 def whisper_engine() -> tuple[tuple | None, str]:
@@ -11657,6 +11862,280 @@ class MCPSettingsTab(QWidget):
                          T("✓ Skopírované. V Claude Desktop: Nastavenia → Developer → Edit Config, vložte časť „rsync-commander“ do „mcpServers“ a Claude reštartujte."))
 
 
+class WhisperSettingsTab(QWidget):
+    """Karta Prepis reči v Nastaveniach (AI): stav whisper.cpp a ffmpeg, modely (katalóg aj nájdené), predvolený model,
+    stiahnutie s overením SHA-256, zmazanie a vlastný model z ľubovoľného miesta – ako na macOS (WhisperSettings.swift)."""
+
+    progress_changed = Signal(int)
+    download_finished = Signal(str, object)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.downloading: tuple | None = None
+        self.cancel_flag = threading.Event()
+        self.opener = whisper_open_url
+        self.progress_changed.connect(self._on_progress)
+        self.download_finished.connect(self._on_finished)
+
+        def heading(text: str) -> QLabel:
+            label = QLabel(text)
+            font = label.font()
+            font.setBold(True)
+            label.setFont(font)
+            return label
+
+        def small(text: str) -> QLabel:
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setStyleSheet("color: palette(placeholder-text)")
+            return label
+
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.message = QLabel()
+        self.message.setWordWrap(True)
+        self.message.setTextFormat(Qt.TextFormat.PlainText)
+        self.rows = QVBoxLayout()
+        self.rows.setSpacing(6)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 1000)
+        self.cancel_button = QPushButton(T("Zrušiť sťahovanie"))
+        self.cancel_button.clicked.connect(self.cancel_download)
+        self.progress_row = QWidget()
+        progress_layout = QHBoxLayout(self.progress_row)
+        progress_layout.setContentsMargins(0, 0, 0, 0)
+        progress_layout.addWidget(self.progress, 1)
+        progress_layout.addWidget(self.cancel_button)
+        self.progress_row.hide()
+        open_button = QPushButton(T("Otvoriť priečinok modelov"))
+        open_button.clicked.connect(self.open_folder)
+        custom_button = QPushButton(T("Vybrať vlastný model…"))
+        custom_button.clicked.connect(self.choose_custom)
+        buttons = QHBoxLayout()
+        buttons.addWidget(open_button)
+        buttons.addWidget(custom_button)
+        buttons.addStretch(1)
+
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(9)
+        layout.addWidget(heading(T("Prepis reči na text (whisper)")))
+        layout.addWidget(CollapsibleNote(T("Rýchla akcia Prepísať reč na text prepíše zvuk a video do .txt priamo na tomto počítači – nič sa neposiela na internet. Potrebuje whisper.cpp (z balíka distribúcie alebo z https://github.com/ggml-org/whisper.cpp) a jeden model. Pre slovenčinu, češtinu a ostatné jazyky okrem angličtiny použite viacjazyčný model; modely „len angličtina“ (.en) iné jazyky neprepíšu. Vlastný model (ggml-*.bin) stačí vložiť do priečinka modelov – objaví sa v zozname – alebo ho vyberte tlačidlom Vybrať vlastný model.")))
+        layout.addWidget(self.status)
+        layout.addWidget(heading(T("Modely")))
+        layout.addWidget(small(T("Krúžok = predvolený model. Keď nie je vybraný, použije sa najlepší nainštalovaný viacjazyčný.")))
+        layout.addLayout(self.rows)
+        layout.addWidget(self.progress_row)
+        layout.addWidget(self.message)
+        layout.addLayout(buttons)
+        layout.addWidget(small(T("Priečinok modelov: %s") % whisper_model_folder()))
+        layout.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(content)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
+        self.refresh()
+
+    # Zoznam -------------------------------------------------------------------------------------------------
+
+    def _say(self, text: str, error: bool = False) -> None:
+        self.message.setText(text)
+        self.message.setStyleSheet("color: #c0392b" if error else "color: palette(placeholder-text)")
+
+    def refresh(self) -> None:
+        cli = whisper_tool("whisper-cli") or whisper_tool("whisper-cpp")
+        ffmpeg = whisper_tool("ffmpeg")
+        current = whisper_model() if cli else None
+        lines = [T("whisper.cpp: %s") % cli if cli else T("whisper.cpp nie je nainštalovaný – nainštalujte ho z balíka distribúcie alebo z https://github.com/ggml-org/whisper.cpp"),
+                 T("ffmpeg: %s") % ffmpeg if ffmpeg else T("ffmpeg chýba – súbory okrem WAV sa neprevedú (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg)")]
+        if current:
+            lines.append(T("Použije sa: %s") % os.path.basename(current))
+        self.status.setText("\n".join(lines))
+        self.status.setStyleSheet("" if cli else "color: #c0392b")
+
+        while self.rows.count():
+            item = self.rows.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        installed = whisper_installed_models()
+        shown: set[str] = set()
+        for file, size, _sha, multilingual, note in WHISPER_CATALOG:
+            path = next((p for p in installed if os.path.basename(p) == file), None)
+            if path:
+                shown.add(path)
+            self.rows.addWidget(self._row(file, path, size, T("všetky jazyky") if multilingual else T("len angličtina"),
+                                          T(note), not multilingual, current))
+        others = [p for p in installed if p not in shown]
+        chosen = whisper_default_model()
+        if chosen and os.path.isfile(chosen) and chosen not in installed:
+            others.append(chosen)
+        for path in others:
+            try:
+                size = os.path.getsize(path)
+            except OSError:
+                size = 0
+            only_english = whisper_english_only(path)
+            self.rows.addWidget(self._row(os.path.basename(path), path, size, T("len angličtina") if only_english else T("podľa modelu"),
+                                          T("vlastný – %s") % os.path.dirname(path), only_english, current))
+
+    def _row(self, file: str, path: str | None, size: int, languages: str, note: str, warn: bool, current: str | None) -> QWidget:
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+        radio = QRadioButton()
+        radio.setAutoExclusive(False)
+        radio.setChecked(bool(path) and path == current)
+        radio.setEnabled(bool(path))
+        radio.setToolTip(T("Predvolený model"))
+        radio.setProperty("modelPath", path or "")
+        if path:
+            radio.clicked.connect(lambda _checked=False, p=path: self.make_default(p))
+        name = QLabel(file.replace("ggml-", "").replace(".bin", ""))
+        font = name.font()
+        font.setBold(file == WHISPER_RECOMMENDED)
+        name.setFont(font)
+        info = QLabel(f"{human_size(size)} · {languages} · {note}")
+        info.setTextFormat(Qt.TextFormat.PlainText)
+        info.setWordWrap(True)
+        info.setStyleSheet("color: #d68910" if warn else "color: palette(placeholder-text)")
+        texts = QVBoxLayout()
+        texts.setSpacing(1)
+        texts.addWidget(name)
+        texts.addWidget(info)
+        if path:
+            button = QPushButton(T("Zmazať"))
+            button.setEnabled(whisper_can_delete(path))
+            if not button.isEnabled():
+                button.setToolTip(T("Súbor mimo priečinka modelov appka nemaže."))
+            button.clicked.connect(lambda _checked=False, p=path: self.delete_model(p))
+        else:
+            button = QPushButton(T("Stiahnuť"))
+            button.setEnabled(self.downloading is None)
+            button.clicked.connect(lambda _checked=False, f=file: self.start_download(f))
+        button.setProperty("modelFile", file)
+        layout.addWidget(radio)
+        layout.addLayout(texts, 1)
+        layout.addWidget(button)
+        return row
+
+    # Akcie --------------------------------------------------------------------------------------------------
+
+    def make_default(self, path: str) -> None:
+        set_whisper_default_model(path)
+        self.refresh()
+
+    def delete_model(self, path: str, ask: bool = True) -> bool:
+        if not whisper_can_delete(path):
+            return False
+        if ask:
+            try:
+                freed = human_size(os.path.getsize(path))
+            except OSError:
+                freed = human_size(0)
+            answer = QMessageBox.question(self, T("Zmazať model %s?") % os.path.basename(path),
+                                          T("Uvoľní sa %s. Model sa dá kedykoľvek stiahnuť znova.") % freed,
+                                          QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Cancel)
+            if answer != QMessageBox.StandardButton.Yes:
+                return False
+        done = whisper_delete(path)
+        self.refresh()
+        return done
+
+    def open_folder(self) -> None:
+        folder = whisper_model_folder()
+        try:
+            os.makedirs(folder, exist_ok=True)
+        except OSError:
+            pass
+        open_external(folder)
+
+    def choose_custom(self) -> None:
+        path, _filter = QFileDialog.getOpenFileName(self, T("Vyberte model whisper.cpp vo formáte ggml (súbor .bin)."), str(Path.home()))
+        if path:
+            self.use_custom(path)
+
+    def use_custom(self, path: str) -> bool:
+        if not whisper_is_ggml(path):
+            self._say(T("Súbor nie je model whisper.cpp (ggml)."), True)
+            return False
+        set_whisper_default_model(os.path.abspath(path))
+        self._say(T("Predvolený model: %s") % os.path.abspath(path))
+        self.refresh()
+        return True
+
+    # Sťahovanie ---------------------------------------------------------------------------------------------
+
+    def start_download(self, file: str) -> bool:
+        entry = next((m for m in WHISPER_CATALOG if m[0] == file), None)
+        if self.downloading is not None or entry is None:
+            return False
+        folder = whisper_model_folder()
+        probe = folder
+        while probe and not os.path.exists(probe):
+            parent = os.path.dirname(probe)
+            if parent == probe:
+                break
+            probe = parent
+        try:
+            free = shutil.disk_usage(probe or str(Path.home())).free
+        except OSError:
+            free = 0
+        if free <= entry[1] + 200_000_000:
+            self._say(T("Na disku nie je dosť miesta – treba %s.") % human_size(entry[1]), True)
+            return False
+        self.downloading = entry
+        self.cancel_flag.clear()
+        self.progress.setValue(0)
+        self.progress_row.show()
+        self._say(T("Sťahujem %s (%s)…") % (file, human_size(entry[1])))
+        self.refresh()
+
+        def work() -> None:
+            try:
+                result = whisper_download(entry, folder, self.opener, lambda done: self.progress_changed.emit(done), self.cancel_flag.is_set)
+            except Exception as error:  # nič nesmie spadnúť mimo vlákna bez hlásenia
+                result = ("error", str(error))
+            self.download_finished.emit(*result)
+        self.thread = threading.Thread(target=work, daemon=True)
+        self.thread.start()
+        return True
+
+    def cancel_download(self) -> None:
+        self.cancel_flag.set()
+
+    def _on_progress(self, done: int) -> None:
+        entry = self.downloading
+        if not entry:
+            return
+        if done < 0:
+            self.progress.setValue(1000)
+            self._say(T("Overujem kontrolný súčet…"))
+            return
+        self.progress.setValue(int(1000 * done / max(entry[1], 1)))
+        self._say(T("Sťahujem %s: %s z %s") % (entry[0], human_size(done), human_size(entry[1])))
+
+    def _on_finished(self, state: str, detail) -> None:
+        entry, self.downloading = self.downloading, None
+        self.progress_row.hide()
+        if state == "ok" and entry:
+            chosen = whisper_default_model()
+            if not chosen or not os.path.isfile(chosen):
+                set_whisper_default_model(os.path.join(whisper_model_folder(), entry[0]))
+            self._say(T("✓ Model %s je stiahnutý a overený.") % entry[0])
+        elif state == "cancelled":
+            self._say(T("Sťahovanie zrušené."))
+        elif state == "checksum":
+            self._say(T("Stiahnutý súbor nesedí s kontrolným súčtom – zmazal sa. Skúste to znova."), True)
+        else:
+            self._say(T("Sťahovanie zlyhalo: %s") % detail, True)
+        self.refresh()
+
+
 class Terminals:
     """Terminál pre AI agenta a „Otvoriť Terminál v tomto priečinku“ (Nastavenia → AI). Kľúč terminalApp ako na macOS;
     prázdny = automaticky (prvý nainštalovaný v poradí nižšie)."""
@@ -16535,6 +17014,8 @@ class SettingsDialog(QDialog):
         self.ai_tabs.addTab(self.ai_api_tab, T("AI s kľúčom"))
         self.mcp_tab = MCPSettingsTab()
         self.ai_tabs.addTab(self.mcp_tab, "MCP")
+        self.whisper_tab = WhisperSettingsTab()
+        self.ai_tabs.addTab(self.whisper_tab, T("Prepis reči"))
 
         self.tabs = QTabWidget()
         self.tabs.addTab(general, T("Všeobecné"))
@@ -16735,7 +17216,8 @@ class DependenciesDialog(QDialog):
              "hint": "sudo apt install tesseract-ocr tesseract-ocr-slk tesseract-ocr-ces"},
             {"name": "whisper.cpp", "purpose": T("rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)"),
              "found": whisper_tool("whisper-cli") or whisper_tool("whisper-cpp") or whisper_tool("whisper"),
-             "warning": whisper_model_warning(), "hint": "whisper.cpp z distribúcie alebo https://github.com/ggml-org/whisper.cpp + model ggml-large-v3-turbo-q5_0.bin, alebo pip install openai-whisper", "bulk": False},
+             "warning": whisper_model_warning(),
+             "hint": T("whisper.cpp z balíka distribúcie alebo https://github.com/ggml-org/whisper.cpp, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči"), "bulk": False},
             {"name": "ffmpeg", "purpose": T("prevod zvuku a videa pre Prepísať reč na text"), "found": whisper_tool("ffmpeg"),
              "hint": "sudo apt install ffmpeg"},
             {"name": "udisks2", "purpose": T("Vymazať celý USB kľúč alebo kartu"), "found": found("gdbus"),
@@ -16771,7 +17253,8 @@ class DependenciesDialog(QDialog):
              "hint": reinstall},
             {"name": "whisper.cpp", "purpose": T("rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)"),
              "found": whisper_tool("whisper-cli") or whisper_tool("whisper-cpp") or whisper_tool("whisper"),
-             "warning": whisper_model_warning(), "hint": "https://github.com/ggml-org/whisper.cpp/releases + model ggml-large-v3-turbo-q5_0.bin, alebo pip install openai-whisper", "bulk": False},
+             "warning": whisper_model_warning(),
+             "hint": T("https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči"), "bulk": False},
             {"name": "ffmpeg", "purpose": T("prevod zvuku a videa pre Prepísať reč na text"), "found": whisper_tool("ffmpeg"),
              "hint": "winget install Gyan.FFmpeg"},
             DependenciesDialog.office_tool(),

@@ -1775,6 +1775,85 @@ check(os.path.basename(rc.whisper_model()) == "ggml-large-v3-turbo-q5_0.bin", "w
 (_models / "ggml-large-v3-turbo-q5_0.bin").unlink()
 check(rc.whisper_english_only(rc.whisper_model()) and not rc.whisper_english_only("/m/ggml-large-v3.bin"),
       "whisper: len anglický model sa rozpozná")
+
+# Prepis reči – správa modelov: katalóg ako na macOS, predvolený model, overenie, vlastný model, mazanie (bez siete)
+_swift = (Path(__file__).resolve().parent.parent / "Sources" / "RsyncCommander" / "Whisper.swift")
+if _swift.is_file():
+    _mac = re.findall(r'CatalogModel\(file: "([^"]+)", size: ([\d_]+), sha256: "([0-9a-f]{64})",\s*multilingual: (true|false)', _swift.read_text(encoding="utf-8"))
+    _mac_catalog = [(f, int(sz.replace("_", "")), sh, m == "true") for f, sz, sh, m in _mac]
+    check(_mac_catalog == [(f, sz, sh, ml) for f, sz, sh, ml, _n in rc.WHISPER_CATALOG] and len(_mac_catalog) == 8,
+          "whisper: katalóg modelov je rovnaký ako na macOS (súbory, veľkosti, SHA-256)")
+check(all(len(sh) == 64 and sz > 0 and ml == (not rc.whisper_english_only(f)) for f, sz, sh, ml, _n in rc.WHISPER_CATALOG)
+      and rc.WHISPER_RECOMMENDED in [m[0] for m in rc.WHISPER_CATALOG], "whisper: katalóg je zmysluplný")
+import hashlib as _hashlib
+import io as _io
+_verify = base / "verify.bin"
+_verify.write_bytes(b"ahoj")
+_real = _hashlib.sha256(b"ahoj").hexdigest()
+check(rc.whisper_verify(str(_verify), 4, _real) and not rc.whisper_verify(str(_verify), 5, _real)
+      and not rc.whisper_verify(str(_verify), 4, "0" * 64) and not rc.whisper_verify(str(base / "nie-je.bin"), 4, _real),
+      "whisper: overenie veľkosti a SHA-256")
+_folder_base = base / "whisper-folder"
+_saved_folder = rc.whisper_model_folder
+rc.whisper_model_folder = lambda: str(_folder_base)
+rc.whisper_model_dirs = lambda: [str(_folder_base), str(_models)]
+_folder_base.mkdir(exist_ok=True)
+rc.set_whisper_default_model(None)
+(_models / "ggml-large-v3.bin").write_bytes(b"x")
+check(os.path.basename(rc.whisper_model()) == "ggml-large-v3.bin", "whisper: bez predvoleného modelu najlepší nainštalovaný")
+(_models / "ggml-tiny.bin").write_bytes(b"x")
+rc.set_whisper_default_model(str(_models / "ggml-tiny.bin"))
+check(rc.whisper_model() == str(_models / "ggml-tiny.bin"), "whisper: predvolený model z Nastavení má prednosť")
+os.environ["RSC_WHISPER_MODEL"] = str(_models / "ggml-large-v3.bin")
+check(rc.whisper_model() == str(_models / "ggml-large-v3.bin"), "whisper: RSC_WHISPER_MODEL má prednosť pred predvoleným")
+del os.environ["RSC_WHISPER_MODEL"]
+(_models / "ggml-tiny.bin").unlink()
+check(os.path.basename(rc.whisper_model()) == "ggml-large-v3.bin", "whisper: predvolený model, ktorý zmizol, sa preskočí")
+# Karta: vlastný model sa overí magickým číslom ggml, zmazať sa dá len v priečinku modelov
+whisper_tab = rc.WhisperSettingsTab()
+_fake = base / "nie-ggml.bin"
+_fake.write_bytes(b"RIFFxxxx")
+_good = base / "ggml-vlastny.bin"
+_good.write_bytes(b"lmgg" + bytes(16))
+check(not whisper_tab.use_custom(str(_fake)) and rc.whisper_default_model() != str(_fake) and "nie je model" in whisper_tab.message.text(),
+      "whisper: súbor bez magického čísla ggml sa odmietne")
+check(whisper_tab.use_custom(str(_good)) and rc.whisper_default_model() == str(_good) and rc.whisper_model() == str(_good),
+      "whisper: vlastný model ggml sa nastaví ako predvolený")
+check(not whisper_tab.delete_model(str(_good), ask=False) and _good.exists() and not rc.whisper_delete(str(_good)),
+      "whisper: súbor mimo priečinka modelov sa nezmaže")
+_inside = _folder_base / "ggml-base.bin"
+_inside.write_bytes(b"lmgg")
+rc.set_whisper_default_model(str(_inside))
+check(whisper_tab.delete_model(str(_inside), ask=False) and not _inside.exists() and rc.whisper_default_model() is None,
+      "whisper: model v priečinku modelov sa zmaže a prestane byť predvolený")
+check(not rc.whisper_can_delete(str(_folder_base / ".." / "x.bin")) and not rc.whisper_can_delete(str(_folder_base / "sub" / "x.bin")),
+      "whisper: mazanie len priamo v priečinku modelov")
+# Stiahnutie bez siete: falošný zdroj s dátami; zlý súčet sa zmaže, dobrý sa premenuje, zrušenie nezanechá nič
+class _Stream(_io.BytesIO):
+    def __enter__(self):
+        return self
+    def __exit__(self, *a):
+        self.close()
+        return False
+_data = b"lmgg" + bytes(5000)
+_entry = ("ggml-test.bin", len(_data), _hashlib.sha256(_data).hexdigest(), True, "x")
+_urls: list[str] = []
+_dl = base / "whisper-dl"
+_ok = rc.whisper_download(_entry, str(_dl), lambda url: (_urls.append(url), _Stream(_data))[1], lambda d: None, lambda: False)
+check(_ok == ("ok", None) and (_dl / "ggml-test.bin").read_bytes() == _data and _urls[-1] == "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-test.bin"
+      and not any(n.startswith(".download-") for n in os.listdir(_dl)), "whisper: stiahnutie sa overí a premenuje")
+(_dl / "ggml-test.bin").unlink()
+_bad = rc.whisper_download(_entry, str(_dl), lambda url: _Stream(_data[:-1] + b"X"), lambda d: None, lambda: False)
+check(_bad == ("checksum", None) and os.listdir(_dl) == [], "whisper: nesedí SHA-256 – súbor sa zmaže")
+_short = rc.whisper_download(_entry, str(_dl), lambda url: _Stream(_data[:100]), lambda d: None, lambda: False)
+check(_short == ("checksum", None) and os.listdir(_dl) == [], "whisper: nesedí veľkosť – súbor sa zmaže")
+_stop = rc.whisper_download(_entry, str(_dl), lambda url: _Stream(_data), lambda d: None, lambda: True)
+check(_stop == ("cancelled", None) and os.listdir(_dl) == [], "whisper: zrušenie stiahnutia nezanechá nič")
+check(not whisper_tab.start_download("../../etc/passwd") and not whisper_tab.start_download("ggml-nie-je.bin"),
+      "whisper: stiahnuť sa dá len súbor z katalógu")
+whisper_tab.deleteLater()
+rc.whisper_model_folder = _saved_folder
+rc.set_whisper_default_model(None)
 rc.whisper_model_dirs = _saved[0]
 if _saved[1] is not None:
     os.environ["RSC_WHISPER_MODEL"] = _saved[1]
@@ -1933,6 +2012,9 @@ check(mcp_config["args"][-1] == "mcp" and (mcp_config["command"].lower().endswit
 settings_dialog.mcp_tab._copy_mcp_code()
 check(QApplication.clipboard().text().startswith("claude mcp add rsync-commander -- ") and QApplication.clipboard().text().endswith(" mcp"),
       "AI: príkaz MCP pre Claude Code")
+_ai_tab_names = [settings_dialog.ai_tabs.tabText(i) for i in range(settings_dialog.ai_tabs.count())]
+check(_ai_tab_names[-2:] == ["MCP", "Prepis reči"] and isinstance(settings_dialog.whisper_tab, rc.WhisperSettingsTab),
+      f"AI: karta Prepis reči je za MCP ({_ai_tab_names})")
 settings_dialog.ai_tab.show_box.click()
 check(not rc.AI.show_in_menu(), "AI: skrytie z menu")
 settings_dialog.ai_tab.show_box.click()

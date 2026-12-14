@@ -2781,6 +2781,92 @@ enum Translations {
         "rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)": "the Transcribe Speech to Text quick action (local, nothing is sent)",
         "prevod zvuku a videa pre Prepísať reč na text": "audio and video conversion for Transcribe Speech to Text",
         "Model %@ vie len angličtinu – slovenčinu, češtinu ani iné jazyky neprepíše. Stiahnite viacjazyčný model (bez .en v názve), napr. ggml-large-v3-turbo-q5_0.bin.": "The model %@ knows only English – it cannot transcribe Slovak, Czech or other languages. Download a multilingual model (without .en in the name), e.g. ggml-large-v3-turbo-q5_0.bin.",
+        "Rýchla akcia Prepísať reč na text prepíše zvuk a video do .txt priamo na tomto počítači – nič sa neposiela na internet. Potrebuje whisper.cpp (brew install whisper-cpp) a jeden model. Pre slovenčinu, češtinu a ostatné jazyky okrem angličtiny použite viacjazyčný model; modely „len angličtina“ (.en) iné jazyky neprepíšu. Vlastný model (ggml-*.bin) stačí vložiť do priečinka modelov – objaví sa v zozname – alebo ho vyberte tlačidlom Vybrať vlastný model.":
+            "The Transcribe Speech to Text quick action transcribes audio and video into a .txt file right on this computer – nothing is sent to the internet. It needs whisper.cpp (brew install whisper-cpp) and one model. For Slovak, Czech and other languages besides English use a multilingual model; “English only” (.en) models will not transcribe other languages. A custom model (ggml-*.bin) can simply be put into the models folder – it appears in the list – or chosen with the Choose Custom Model button.",
+        "Zrušiť sťahovanie":
+            "Cancel Download",
+        "Otvoriť priečinok modelov":
+            "Open Models Folder",
+        "Vybrať vlastný model…":
+            "Choose Custom Model…",
+        "Prepis reči na text (whisper)":
+            "Speech to Text (whisper)",
+        "Prepis reči":
+            "Speech to Text",
+        "Modely":
+            "Models",
+        "Krúžok = predvolený model. Keď nie je vybraný, použije sa najlepší nainštalovaný viacjazyčný.":
+            "The circle marks the default model. When none is selected, the best installed multilingual model is used.",
+        "Priečinok modelov: %@":
+            "Models folder: %@",
+        "whisper.cpp: %@":
+            "whisper.cpp: %@",
+        "whisper.cpp nie je nainštalovaný – na Macu: brew install whisper-cpp":
+            "whisper.cpp is not installed – on a Mac: brew install whisper-cpp",
+        "ffmpeg: %@":
+            "ffmpeg: %@",
+        "ffmpeg chýba – súbory okrem WAV sa neprevedú (brew install ffmpeg)":
+            "ffmpeg is missing – files other than WAV will not be converted (brew install ffmpeg)",
+        "Použije sa: %@":
+            "Will be used: %@",
+        "všetky jazyky":
+            "all languages",
+        "len angličtina":
+            "English only",
+        "podľa modelu":
+            "depends on the model",
+        "vlastný – %@":
+            "custom – %@",
+        "Predvolený model":
+            "Default model",
+        "Súbor mimo priečinka modelov appka nemaže.":
+            "The app does not delete files outside the models folder.",
+        "Zmazať model %@?":
+            "Delete the model %@?",
+        "Uvoľní sa %@. Model sa dá kedykoľvek stiahnuť znova.":
+            "This frees %@. The model can be downloaded again at any time.",
+        "Vyberte model whisper.cpp vo formáte ggml (súbor .bin).":
+            "Choose a whisper.cpp model in ggml format (a .bin file).",
+        "Súbor nie je model whisper.cpp (ggml).":
+            "The file is not a whisper.cpp (ggml) model.",
+        "Predvolený model: %@":
+            "Default model: %@",
+        "Na disku nie je dosť miesta – treba %@.":
+            "Not enough space on the disk – %@ needed.",
+        "Sťahujem %@ (%@)…":
+            "Downloading %@ (%@)…",
+        "Sťahovanie zrušené.":
+            "Download cancelled.",
+        "Sťahujem %@: %@ z %@":
+            "Downloading %@: %@ of %@",
+        "Model sa nepodarilo uložiť: %@":
+            "The model could not be saved: %@",
+        "Overujem kontrolný súčet…":
+            "Verifying the checksum…",
+        "Stiahnutý súbor nesedí s kontrolným súčtom – zmazal sa. Skúste to znova.":
+            "The downloaded file does not match its checksum – it was deleted. Try again.",
+        "✓ Model %@ je stiahnutý a overený.":
+            "✓ The model %@ is downloaded and verified.",
+        "Sťahovanie zlyhalo: %@":
+            "The download failed: %@",
+        "odporúčaný – takmer presnosť large-v3, rýchly, ~1 GB pamäte":
+            "recommended – almost the accuracy of large-v3, fast, ~1 GB of memory",
+        "to isté bez kompresie, ~2 GB pamäte":
+            "the same without compression, ~2 GB of memory",
+        "najpresnejší, ale pomalší, ~4 GB pamäte":
+            "the most accurate but slower, ~4 GB of memory",
+        "stredný, ~2 GB pamäte":
+            "medium, ~2 GB of memory",
+        "slabší počítač – slovenčina a čeština s chybami":
+            "for a weaker computer – Slovak and Czech with errors",
+        "v angličtine o niečo presnejší, iné jazyky neprepíše":
+            "a bit more accurate in English, does not transcribe other languages",
+        "len na vyskúšanie":
+            "for trying out only",
+        "chýba model – stiahnite ho v Nastavenia → AI → Prepis reči":
+            "no model – download one in Settings → AI → Speech to Text",
+        "brew install whisper-cpp – modely sa spravujú v Nastavenia → AI → Prepis reči":
+            "brew install whisper-cpp – models are managed in Settings → AI → Speech to Text",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -4429,6 +4515,49 @@ enum Translations {
         "rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)": "action rapide Transcrire la parole en texte (en local, rien n’est envoyé)",
         "prevod zvuku a videa pre Prepísať reč na text": "conversion audio et vidéo pour Transcrire la parole en texte",
         "Model %@ vie len angličtinu – slovenčinu, češtinu ani iné jazyky neprepíše. Stiahnite viacjazyčný model (bez .en v názve), napr. ggml-large-v3-turbo-q5_0.bin.": "Le modèle %@ ne connaît que l’anglais – il ne transcrit ni le slovaque, ni le tchèque, ni d’autres langues. Téléchargez un modèle multilingue (sans .en dans le nom), par ex. ggml-large-v3-turbo-q5_0.bin.",
+        "Rýchla akcia Prepísať reč na text prepíše zvuk a video do .txt priamo na tomto počítači – nič sa neposiela na internet. Potrebuje whisper.cpp (brew install whisper-cpp) a jeden model. Pre slovenčinu, češtinu a ostatné jazyky okrem angličtiny použite viacjazyčný model; modely „len angličtina“ (.en) iné jazyky neprepíšu. Vlastný model (ggml-*.bin) stačí vložiť do priečinka modelov – objaví sa v zozname – alebo ho vyberte tlačidlom Vybrať vlastný model.": "L’action rapide Transcrire la parole en texte transcrit l’audio et la vidéo en fichier .txt directement sur cet ordinateur – rien n’est envoyé sur Internet. Elle nécessite whisper.cpp (brew install whisper-cpp) et un modèle. Pour le slovaque, le tchèque et les autres langues que l’anglais, utilisez un modèle multilingue ; les modèles « anglais seulement » (.en) ne transcrivent pas les autres langues. Un modèle personnalisé (ggml-*.bin) peut simplement être placé dans le dossier des modèles – il apparaît dans la liste – ou choisi avec le bouton Choisir un modèle personnalisé.",
+        "Zrušiť sťahovanie": "Annuler le téléchargement",
+        "Otvoriť priečinok modelov": "Ouvrir le dossier des modèles",
+        "Vybrať vlastný model…": "Choisir un modèle personnalisé…",
+        "Prepis reči na text (whisper)": "Transcription de la parole en texte (whisper)",
+        "Prepis reči": "Transcription vocale",
+        "Modely": "Modèles",
+        "Krúžok = predvolený model. Keď nie je vybraný, použije sa najlepší nainštalovaný viacjazyčný.": "Le cercle marque le modèle par défaut. Si aucun n’est choisi, le meilleur modèle multilingue installé est utilisé.",
+        "Priečinok modelov: %@": "Dossier des modèles : %@",
+        "whisper.cpp: %@": "whisper.cpp : %@",
+        "whisper.cpp nie je nainštalovaný – na Macu: brew install whisper-cpp": "whisper.cpp n’est pas installé – sur Mac : brew install whisper-cpp",
+        "ffmpeg: %@": "ffmpeg : %@",
+        "ffmpeg chýba – súbory okrem WAV sa neprevedú (brew install ffmpeg)": "ffmpeg est absent – les fichiers autres que WAV ne seront pas convertis (brew install ffmpeg)",
+        "Použije sa: %@": "Sera utilisé : %@",
+        "všetky jazyky": "toutes les langues",
+        "len angličtina": "anglais seulement",
+        "podľa modelu": "selon le modèle",
+        "vlastný – %@": "personnalisé – %@",
+        "Predvolený model": "Modèle par défaut",
+        "Súbor mimo priečinka modelov appka nemaže.": "L’app ne supprime pas les fichiers hors du dossier des modèles.",
+        "Zmazať model %@?": "Supprimer le modèle %@ ?",
+        "Uvoľní sa %@. Model sa dá kedykoľvek stiahnuť znova.": "Cela libère %@. Le modèle peut être téléchargé à nouveau à tout moment.",
+        "Vyberte model whisper.cpp vo formáte ggml (súbor .bin).": "Choisissez un modèle whisper.cpp au format ggml (fichier .bin).",
+        "Súbor nie je model whisper.cpp (ggml).": "Le fichier n’est pas un modèle whisper.cpp (ggml).",
+        "Predvolený model: %@": "Modèle par défaut : %@",
+        "Na disku nie je dosť miesta – treba %@.": "Pas assez d’espace sur le disque – %@ nécessaires.",
+        "Sťahujem %@ (%@)…": "Téléchargement de %@ (%@)…",
+        "Sťahovanie zrušené.": "Téléchargement annulé.",
+        "Sťahujem %@: %@ z %@": "Téléchargement de %@ : %@ sur %@",
+        "Model sa nepodarilo uložiť: %@": "Impossible d’enregistrer le modèle : %@",
+        "Overujem kontrolný súčet…": "Vérification de la somme de contrôle…",
+        "Stiahnutý súbor nesedí s kontrolným súčtom – zmazal sa. Skúste to znova.": "Le fichier téléchargé ne correspond pas à la somme de contrôle – il a été supprimé. Réessayez.",
+        "✓ Model %@ je stiahnutý a overený.": "✓ Le modèle %@ est téléchargé et vérifié.",
+        "Sťahovanie zlyhalo: %@": "Le téléchargement a échoué : %@",
+        "odporúčaný – takmer presnosť large-v3, rýchly, ~1 GB pamäte": "recommandé – presque la précision de large-v3, rapide, ~1 Go de mémoire",
+        "to isté bez kompresie, ~2 GB pamäte": "le même sans compression, ~2 Go de mémoire",
+        "najpresnejší, ale pomalší, ~4 GB pamäte": "le plus précis mais plus lent, ~4 Go de mémoire",
+        "stredný, ~2 GB pamäte": "moyen, ~2 Go de mémoire",
+        "slabší počítač – slovenčina a čeština s chybami": "pour un ordinateur moins puissant – slovaque et tchèque avec des erreurs",
+        "v angličtine o niečo presnejší, iné jazyky neprepíše": "un peu plus précis en anglais, ne transcrit pas les autres langues",
+        "len na vyskúšanie": "pour essayer seulement",
+        "chýba model – stiahnite ho v Nastavenia → AI → Prepis reči": "aucun modèle – téléchargez-en un dans Réglages → AI → Transcription vocale",
+        "brew install whisper-cpp – modely sa spravujú v Nastavenia → AI → Prepis reči": "brew install whisper-cpp – les modèles se gèrent dans Réglages → AI → Transcription vocale",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -6077,6 +6206,49 @@ enum Translations {
         "rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)": "acción rápida Transcribir voz a texto (local, no se envía nada)",
         "prevod zvuku a videa pre Prepísať reč na text": "conversión de audio y vídeo para Transcribir voz a texto",
         "Model %@ vie len angličtinu – slovenčinu, češtinu ani iné jazyky neprepíše. Stiahnite viacjazyčný model (bez .en v názve), napr. ggml-large-v3-turbo-q5_0.bin.": "El modelo %@ solo sabe inglés: no transcribe eslovaco, checo ni otros idiomas. Descargue un modelo multilingüe (sin .en en el nombre), p. ej. ggml-large-v3-turbo-q5_0.bin.",
+        "Rýchla akcia Prepísať reč na text prepíše zvuk a video do .txt priamo na tomto počítači – nič sa neposiela na internet. Potrebuje whisper.cpp (brew install whisper-cpp) a jeden model. Pre slovenčinu, češtinu a ostatné jazyky okrem angličtiny použite viacjazyčný model; modely „len angličtina“ (.en) iné jazyky neprepíšu. Vlastný model (ggml-*.bin) stačí vložiť do priečinka modelov – objaví sa v zozname – alebo ho vyberte tlačidlom Vybrať vlastný model.": "La acción rápida Transcribir voz a texto transcribe audio y vídeo a un archivo .txt directamente en este ordenador; no se envía nada a Internet. Necesita whisper.cpp (brew install whisper-cpp) y un modelo. Para eslovaco, checo y otros idiomas distintos del inglés use un modelo multilingüe; los modelos «solo inglés» (.en) no transcriben otros idiomas. Un modelo propio (ggml-*.bin) basta con ponerlo en la carpeta de modelos (aparece en la lista) o elegirlo con el botón Elegir modelo propio.",
+        "Zrušiť sťahovanie": "Cancelar la descarga",
+        "Otvoriť priečinok modelov": "Abrir la carpeta de modelos",
+        "Vybrať vlastný model…": "Elegir modelo propio…",
+        "Prepis reči na text (whisper)": "Transcripción de voz a texto (whisper)",
+        "Prepis reči": "Transcripción de voz",
+        "Modely": "Modelos",
+        "Krúžok = predvolený model. Keď nie je vybraný, použije sa najlepší nainštalovaný viacjazyčný.": "El círculo marca el modelo predeterminado. Si no hay ninguno elegido, se usa el mejor modelo multilingüe instalado.",
+        "Priečinok modelov: %@": "Carpeta de modelos: %@",
+        "whisper.cpp: %@": "whisper.cpp: %@",
+        "whisper.cpp nie je nainštalovaný – na Macu: brew install whisper-cpp": "whisper.cpp no está instalado; en Mac: brew install whisper-cpp",
+        "ffmpeg: %@": "ffmpeg: %@",
+        "ffmpeg chýba – súbory okrem WAV sa neprevedú (brew install ffmpeg)": "Falta ffmpeg: los archivos que no sean WAV no se convertirán (brew install ffmpeg)",
+        "Použije sa: %@": "Se usará: %@",
+        "všetky jazyky": "todos los idiomas",
+        "len angličtina": "solo inglés",
+        "podľa modelu": "según el modelo",
+        "vlastný – %@": "propio – %@",
+        "Predvolený model": "Modelo predeterminado",
+        "Súbor mimo priečinka modelov appka nemaže.": "La app no elimina archivos fuera de la carpeta de modelos.",
+        "Zmazať model %@?": "¿Eliminar el modelo %@?",
+        "Uvoľní sa %@. Model sa dá kedykoľvek stiahnuť znova.": "Se liberarán %@. El modelo se puede descargar de nuevo en cualquier momento.",
+        "Vyberte model whisper.cpp vo formáte ggml (súbor .bin).": "Elija un modelo de whisper.cpp en formato ggml (archivo .bin).",
+        "Súbor nie je model whisper.cpp (ggml).": "El archivo no es un modelo de whisper.cpp (ggml).",
+        "Predvolený model: %@": "Modelo predeterminado: %@",
+        "Na disku nie je dosť miesta – treba %@.": "No hay espacio suficiente en el disco: se necesitan %@.",
+        "Sťahujem %@ (%@)…": "Descargando %@ (%@)…",
+        "Sťahovanie zrušené.": "Descarga cancelada.",
+        "Sťahujem %@: %@ z %@": "Descargando %@: %@ de %@",
+        "Model sa nepodarilo uložiť: %@": "No se pudo guardar el modelo: %@",
+        "Overujem kontrolný súčet…": "Verificando la suma de comprobación…",
+        "Stiahnutý súbor nesedí s kontrolným súčtom – zmazal sa. Skúste to znova.": "El archivo descargado no coincide con la suma de comprobación y se eliminó. Inténtelo de nuevo.",
+        "✓ Model %@ je stiahnutý a overený.": "✓ El modelo %@ está descargado y verificado.",
+        "Sťahovanie zlyhalo: %@": "La descarga falló: %@",
+        "odporúčaný – takmer presnosť large-v3, rýchly, ~1 GB pamäte": "recomendado: casi la precisión de large-v3, rápido, ~1 GB de memoria",
+        "to isté bez kompresie, ~2 GB pamäte": "lo mismo sin compresión, ~2 GB de memoria",
+        "najpresnejší, ale pomalší, ~4 GB pamäte": "el más preciso pero más lento, ~4 GB de memoria",
+        "stredný, ~2 GB pamäte": "medio, ~2 GB de memoria",
+        "slabší počítač – slovenčina a čeština s chybami": "para un ordenador menos potente: eslovaco y checo con errores",
+        "v angličtine o niečo presnejší, iné jazyky neprepíše": "algo más preciso en inglés, no transcribe otros idiomas",
+        "len na vyskúšanie": "solo para probar",
+        "chýba model – stiahnite ho v Nastavenia → AI → Prepis reči": "falta un modelo: descárguelo en Ajustes → AI → Transcripción de voz",
+        "brew install whisper-cpp – modely sa spravujú v Nastavenia → AI → Prepis reči": "brew install whisper-cpp: los modelos se gestionan en Ajustes → AI → Transcripción de voz",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -7725,6 +7897,49 @@ enum Translations {
         "rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)": "rychlá akce Přepsat řeč na text (místně, nic se neodesílá)",
         "prevod zvuku a videa pre Prepísať reč na text": "převod zvuku a videa pro Přepsat řeč na text",
         "Model %@ vie len angličtinu – slovenčinu, češtinu ani iné jazyky neprepíše. Stiahnite viacjazyčný model (bez .en v názve), napr. ggml-large-v3-turbo-q5_0.bin.": "Model %@ umí jen angličtinu – slovenštinu, češtinu ani jiné jazyky nepřepíše. Stáhněte vícejazyčný model (bez .en v názvu), např. ggml-large-v3-turbo-q5_0.bin.",
+        "Rýchla akcia Prepísať reč na text prepíše zvuk a video do .txt priamo na tomto počítači – nič sa neposiela na internet. Potrebuje whisper.cpp (brew install whisper-cpp) a jeden model. Pre slovenčinu, češtinu a ostatné jazyky okrem angličtiny použite viacjazyčný model; modely „len angličtina“ (.en) iné jazyky neprepíšu. Vlastný model (ggml-*.bin) stačí vložiť do priečinka modelov – objaví sa v zozname – alebo ho vyberte tlačidlom Vybrať vlastný model.": "Rychlá akce Přepsat řeč na text přepíše zvuk a video do souboru .txt přímo na tomto počítači – nic se neposílá na internet. Potřebuje whisper.cpp (brew install whisper-cpp) a jeden model. Pro slovenštinu, češtinu a další jazyky kromě angličtiny použijte vícejazyčný model; modely „jen angličtina“ (.en) jiné jazyky nepřepíšou. Vlastní model (ggml-*.bin) stačí vložit do složky modelů – objeví se v seznamu – nebo ho vyberte tlačítkem Vybrat vlastní model.",
+        "Zrušiť sťahovanie": "Zrušit stahování",
+        "Otvoriť priečinok modelov": "Otevřít složku modelů",
+        "Vybrať vlastný model…": "Vybrat vlastní model…",
+        "Prepis reči na text (whisper)": "Přepis řeči na text (whisper)",
+        "Prepis reči": "Přepis řeči",
+        "Modely": "Modely",
+        "Krúžok = predvolený model. Keď nie je vybraný, použije sa najlepší nainštalovaný viacjazyčný.": "Kroužek = výchozí model. Když není vybrán žádný, použije se nejlepší nainstalovaný vícejazyčný.",
+        "Priečinok modelov: %@": "Složka modelů: %@",
+        "whisper.cpp: %@": "whisper.cpp: %@",
+        "whisper.cpp nie je nainštalovaný – na Macu: brew install whisper-cpp": "whisper.cpp není nainstalován – na Macu: brew install whisper-cpp",
+        "ffmpeg: %@": "ffmpeg: %@",
+        "ffmpeg chýba – súbory okrem WAV sa neprevedú (brew install ffmpeg)": "ffmpeg chybí – soubory jiné než WAV se nepřevedou (brew install ffmpeg)",
+        "Použije sa: %@": "Použije se: %@",
+        "všetky jazyky": "všechny jazyky",
+        "len angličtina": "jen angličtina",
+        "podľa modelu": "podle modelu",
+        "vlastný – %@": "vlastní – %@",
+        "Predvolený model": "Výchozí model",
+        "Súbor mimo priečinka modelov appka nemaže.": "Aplikace nemaže soubory mimo složku modelů.",
+        "Zmazať model %@?": "Smazat model %@?",
+        "Uvoľní sa %@. Model sa dá kedykoľvek stiahnuť znova.": "Uvolní se %@. Model lze kdykoli stáhnout znovu.",
+        "Vyberte model whisper.cpp vo formáte ggml (súbor .bin).": "Vyberte model whisper.cpp ve formátu ggml (soubor .bin).",
+        "Súbor nie je model whisper.cpp (ggml).": "Soubor není model whisper.cpp (ggml).",
+        "Predvolený model: %@": "Výchozí model: %@",
+        "Na disku nie je dosť miesta – treba %@.": "Na disku není dost místa – potřeba %@.",
+        "Sťahujem %@ (%@)…": "Stahuji %@ (%@)…",
+        "Sťahovanie zrušené.": "Stahování zrušeno.",
+        "Sťahujem %@: %@ z %@": "Stahuji %@: %@ z %@",
+        "Model sa nepodarilo uložiť: %@": "Model se nepodařilo uložit: %@",
+        "Overujem kontrolný súčet…": "Ověřuji kontrolní součet…",
+        "Stiahnutý súbor nesedí s kontrolným súčtom – zmazal sa. Skúste to znova.": "Stažený soubor nesedí s kontrolním součtem – byl smazán. Zkuste to znovu.",
+        "✓ Model %@ je stiahnutý a overený.": "✓ Model %@ je stažen a ověřen.",
+        "Sťahovanie zlyhalo: %@": "Stahování selhalo: %@",
+        "odporúčaný – takmer presnosť large-v3, rýchly, ~1 GB pamäte": "doporučený – téměř přesnost large-v3, rychlý, ~1 GB paměti",
+        "to isté bez kompresie, ~2 GB pamäte": "totéž bez komprese, ~2 GB paměti",
+        "najpresnejší, ale pomalší, ~4 GB pamäte": "nejpřesnější, ale pomalejší, ~4 GB paměti",
+        "stredný, ~2 GB pamäte": "střední, ~2 GB paměti",
+        "slabší počítač – slovenčina a čeština s chybami": "slabší počítač – slovenština a čeština s chybami",
+        "v angličtine o niečo presnejší, iné jazyky neprepíše": "v angličtině o něco přesnější, jiné jazyky nepřepíše",
+        "len na vyskúšanie": "jen na vyzkoušení",
+        "chýba model – stiahnite ho v Nastavenia → AI → Prepis reči": "chybí model – stáhněte ho v Nastavení → AI → Přepis řeči",
+        "brew install whisper-cpp – modely sa spravujú v Nastavenia → AI → Prepis reči": "brew install whisper-cpp – modely se spravují v Nastavení → AI → Přepis řeči",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -9373,6 +9588,49 @@ enum Translations {
         "rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)": "szybka akcja Zamień mowę na tekst (lokalnie, nic nie jest wysyłane)",
         "prevod zvuku a videa pre Prepísať reč na text": "konwersja dźwięku i wideo dla Zamień mowę na tekst",
         "Model %@ vie len angličtinu – slovenčinu, češtinu ani iné jazyky neprepíše. Stiahnite viacjazyčný model (bez .en v názve), napr. ggml-large-v3-turbo-q5_0.bin.": "Model %@ zna tylko angielski – nie przepisze słowackiego, czeskiego ani innych języków. Pobierz model wielojęzyczny (bez .en w nazwie), np. ggml-large-v3-turbo-q5_0.bin.",
+        "Rýchla akcia Prepísať reč na text prepíše zvuk a video do .txt priamo na tomto počítači – nič sa neposiela na internet. Potrebuje whisper.cpp (brew install whisper-cpp) a jeden model. Pre slovenčinu, češtinu a ostatné jazyky okrem angličtiny použite viacjazyčný model; modely „len angličtina“ (.en) iné jazyky neprepíšu. Vlastný model (ggml-*.bin) stačí vložiť do priečinka modelov – objaví sa v zozname – alebo ho vyberte tlačidlom Vybrať vlastný model.": "Szybka akcja Zamień mowę na tekst zamienia dźwięk i wideo na plik .txt bezpośrednio na tym komputerze – nic nie jest wysyłane do internetu. Wymaga whisper.cpp (brew install whisper-cpp) i jednego modelu. Dla słowackiego, czeskiego i innych języków poza angielskim użyj modelu wielojęzycznego; modele „tylko angielski” (.en) nie przepiszą innych języków. Własny model (ggml-*.bin) wystarczy wkleić do folderu modeli – pojawi się na liście – albo wybrać przyciskiem Wybierz własny model.",
+        "Zrušiť sťahovanie": "Anuluj pobieranie",
+        "Otvoriť priečinok modelov": "Otwórz folder modeli",
+        "Vybrať vlastný model…": "Wybierz własny model…",
+        "Prepis reči na text (whisper)": "Zamiana mowy na tekst (whisper)",
+        "Prepis reči": "Transkrypcja mowy",
+        "Modely": "Modele",
+        "Krúžok = predvolený model. Keď nie je vybraný, použije sa najlepší nainštalovaný viacjazyčný.": "Kółko oznacza model domyślny. Gdy żaden nie jest wybrany, używany jest najlepszy zainstalowany model wielojęzyczny.",
+        "Priečinok modelov: %@": "Folder modeli: %@",
+        "whisper.cpp: %@": "whisper.cpp: %@",
+        "whisper.cpp nie je nainštalovaný – na Macu: brew install whisper-cpp": "whisper.cpp nie jest zainstalowany – na Macu: brew install whisper-cpp",
+        "ffmpeg: %@": "ffmpeg: %@",
+        "ffmpeg chýba – súbory okrem WAV sa neprevedú (brew install ffmpeg)": "Brak ffmpeg – pliki inne niż WAV nie zostaną przekonwertowane (brew install ffmpeg)",
+        "Použije sa: %@": "Zostanie użyty: %@",
+        "všetky jazyky": "wszystkie języki",
+        "len angličtina": "tylko angielski",
+        "podľa modelu": "zależnie od modelu",
+        "vlastný – %@": "własny – %@",
+        "Predvolený model": "Model domyślny",
+        "Súbor mimo priečinka modelov appka nemaže.": "Aplikacja nie usuwa plików spoza folderu modeli.",
+        "Zmazať model %@?": "Usunąć model %@?",
+        "Uvoľní sa %@. Model sa dá kedykoľvek stiahnuť znova.": "Zwolni to %@. Model można w każdej chwili pobrać ponownie.",
+        "Vyberte model whisper.cpp vo formáte ggml (súbor .bin).": "Wybierz model whisper.cpp w formacie ggml (plik .bin).",
+        "Súbor nie je model whisper.cpp (ggml).": "Plik nie jest modelem whisper.cpp (ggml).",
+        "Predvolený model: %@": "Model domyślny: %@",
+        "Na disku nie je dosť miesta – treba %@.": "Za mało miejsca na dysku – potrzeba %@.",
+        "Sťahujem %@ (%@)…": "Pobieranie %@ (%@)…",
+        "Sťahovanie zrušené.": "Pobieranie anulowane.",
+        "Sťahujem %@: %@ z %@": "Pobieranie %@: %@ z %@",
+        "Model sa nepodarilo uložiť: %@": "Nie udało się zapisać modelu: %@",
+        "Overujem kontrolný súčet…": "Weryfikuję sumę kontrolną…",
+        "Stiahnutý súbor nesedí s kontrolným súčtom – zmazal sa. Skúste to znova.": "Pobrany plik nie zgadza się z sumą kontrolną – został usunięty. Spróbuj ponownie.",
+        "✓ Model %@ je stiahnutý a overený.": "✓ Model %@ został pobrany i zweryfikowany.",
+        "Sťahovanie zlyhalo: %@": "Pobieranie nie powiodło się: %@",
+        "odporúčaný – takmer presnosť large-v3, rýchly, ~1 GB pamäte": "zalecany – prawie dokładność large-v3, szybki, ~1 GB pamięci",
+        "to isté bez kompresie, ~2 GB pamäte": "to samo bez kompresji, ~2 GB pamięci",
+        "najpresnejší, ale pomalší, ~4 GB pamäte": "najdokładniejszy, ale wolniejszy, ~4 GB pamięci",
+        "stredný, ~2 GB pamäte": "średni, ~2 GB pamięci",
+        "slabší počítač – slovenčina a čeština s chybami": "słabszy komputer – słowacki i czeski z błędami",
+        "v angličtine o niečo presnejší, iné jazyky neprepíše": "nieco dokładniejszy po angielsku, nie przepisze innych języków",
+        "len na vyskúšanie": "tylko do wypróbowania",
+        "chýba model – stiahnite ho v Nastavenia → AI → Prepis reči": "brak modelu – pobierz go w Ustawienia → AI → Transkrypcja mowy",
+        "brew install whisper-cpp – modely sa spravujú v Nastavenia → AI → Prepis reči": "brew install whisper-cpp – modelami zarządza się w Ustawienia → AI → Transkrypcja mowy",
     ]
 
     static func table(_ language: String) -> [String: String] {

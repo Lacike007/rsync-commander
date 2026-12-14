@@ -525,6 +525,14 @@ Like *Quick Actions* in Finder: select files or folders (for example HEIC photos
     https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
   ```
 
+  **Models in the app:** in **Settings → AI → Speech to Text** models can be downloaded with one click, chosen as the
+  default (the circle), deleted, and you can also pick a **custom model** (**Choose Custom Model…**; the app checks that
+  it is a ggml model). Downloads come only from the official whisper.cpp source on Hugging Face, show progress, can be
+  cancelled, and the finished file is **verified by size and SHA-256 checksum** before use – if it does not match it is
+  deleted. Only models inside the app's model folder (`~/.cache/whisper.cpp`, on Windows `%LOCALAPPDATA%\whisper.cpp`)
+  can be deleted. A custom `ggml-*.bin` model can also simply be **put into the model folder** (button **Open Models
+  Folder**) – it shows up in the list. With no default model chosen, the best installed multilingual one is used.
+
   **Hardware** (memory is approximate, while transcribing):
 
   | Computer | What it takes | Recommended model |

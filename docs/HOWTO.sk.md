@@ -507,6 +507,14 @@ Ako *Rýchle akcie* vo Finderi: označte súbory alebo priečinky (napríklad fo
     https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin
   ```
 
+  **Modely v appke:** v **Nastavenia → AI → Prepis reči** sa modely dajú stiahnuť jedným klikom, vybrať ako
+  predvolený (krúžok), zmazať a môžete zvoliť aj **vlastný model** (**Vybrať vlastný model…**; appka skontroluje, že ide
+  o model ggml). Stiahnutie ide len z oficiálneho zdroja whisper.cpp na Hugging Face, ukazuje priebeh, dá sa zrušiť a
+  hotový súbor sa pred použitím **overí podľa veľkosti a kontrolného súčtu SHA-256** – keď nesedí, zmaže sa. Zmazať sa
+  dajú len modely v priečinku modelov appky (`~/.cache/whisper.cpp`, na Windowse `%LOCALAPPDATA%\whisper.cpp`).
+  Vlastný model `ggml-*.bin` stačí aj **jednoducho vložiť do priečinka modelov** (tlačidlo **Otvoriť priečinok
+  modelov**) – objaví sa v zozname. Keď predvolený model nie je vybraný, použije sa najlepší nainštalovaný viacjazyčný.
+
   **Hardvér** (pamäť je približná, počas prepisu):
 
   | Počítač | Čo stačí | Odporúčaný model |

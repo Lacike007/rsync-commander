@@ -37,6 +37,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
     private let aiPane = AISettingsPane()
     private let apiPane = AIAPISettingsPane()
     private let mcpPane = MCPSettingsPane()
+    private let whisperPane = WhisperSettingsPane()
     private var tabContents: [NSView] = []
     private var innerTabs: [NSTabView] = []
     private var tabsWidth: NSLayoutConstraint?
@@ -281,7 +282,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
                      (inner([(files, "files", L("Súbory")), (transfersPage, "transfers", L("Prenosy"))]), "filesTransfers", L("Súbory a prenosy")),
                      (security, "security", L("Bezpečnosť")), (terminal, "terminal", L("Terminál")),
                      (inner([(page(aiPane.view), "ai", L("Základ")), (page(apiPane.view), "aiapi", L("AI s kľúčom")),
-                             (page(mcpPane.view), "mcp", "MCP")]), "aiTabs", "AI")]
+                             (page(mcpPane.view), "mcp", "MCP"), (page(whisperPane.view), "whisper", L("Prepis reči"))]), "aiTabs", "AI")]
         for (view, id, label) in pages {
             let item = NSTabViewItem(identifier: id)
             item.label = label

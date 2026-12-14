@@ -1944,7 +1944,7 @@ if let flag = modeFlag("--transcribe") {
     exit(object["error"] == nil ? 0 : 1)
 }
 if modeFlag("--aiplan-selftest") != nil {
-    let failures = AIPlan.selfTest() + FileList.selfTest()
+    let failures = AIPlan.selfTest() + FileList.selfTest() + WhisperSettingsPane.selfTest()
     for failure in failures { print("FAIL \(failure)") }
     print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
     exit(failures.isEmpty ? 0 : 1)
