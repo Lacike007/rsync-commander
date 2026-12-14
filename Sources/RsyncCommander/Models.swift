@@ -259,12 +259,14 @@ enum Preferences {
         set { UserDefaults.standard.set(newValue, forKey: "showMenuBarIcon") }
     }
 
+    #if canImport(AppKit)
     /// Pri mazaní ponúkať aj „Prepísať a zmazať“ (predvolene zapnuté). Uložené v rscc-tui.json,
-    /// aby rovnako platilo pre rscc rm a rscc ui (tam sa dá prepnúť tiež).
+    /// aby rovnako platilo pre rscc rm a rscc ui (tam sa dá prepnúť tiež). Len okno na macOS.
     static var offerOverwriteDelete: Bool {
         get { TerminalCommand.sharedFlag("offerOverwriteDelete", fallback: true) }
         set { TerminalCommand.setSharedFlag("offerOverwriteDelete", newValue) }
     }
+    #endif
 
     /// Zatvorenie hlavného okna ukončí appku (inak beží ďalej v menu lište alebo v Docku).
     static var quitOnWindowClose: Bool {
