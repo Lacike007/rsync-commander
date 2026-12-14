@@ -470,6 +470,14 @@ Ako *Rýchle akcie* vo Finderi: označte súbory alebo priečinky (napríklad fo
   (jazyky podľa jazykových balíkov systému), na Linuxe cez `tesseract`
   (`sudo apt install tesseract-ocr tesseract-ocr-slk`; bez neho je položka zošednutá). Strany PDF, ktoré
   už text majú, sa len prepíšu.
+- **Prepísať reč na text** prepíše zvuk a video (mp3, m4a, wav, ogg, opus, flac, mp4, mov, mkv…) do `meno.txt`
+  vedľa súboru (existujúci súbor sa nikdy neprepíše, vznikne `meno 2.txt`). Beží celé na tomto počítači a nič sa
+  neodosiela. Appka whisper nepribaľuje, použije ho, len keď je nainštalovaný: buď whisper.cpp (`whisper-cli`;
+  macOS: `brew install whisper-cpp`; Linux: balík distribúcie alebo https://github.com/ggml-org/whisper.cpp;
+  Windows: zostavenie z toho istého projektu) s modelom `ggml-*.bin` (napr. `ggml-small.bin` z
+  https://huggingface.co/ggerganov/whisper.cpp do `~/.cache/whisper.cpp`, na Windowse `%LOCALAPPDATA%\whisper.cpp`;
+  inú cestu určí `RSC_WHISPER_MODEL`), alebo OpenAI Whisper (`pip install openai-whisper`). Iné formáty než WAV
+  whisper.cpp dostane cez `ffmpeg`. Obe nástroje majú licenciu MIT a nie sú súčasťou appky. Prepis môže trvať minúty.
 
 Nové súbory sa po dokončení v paneli označia (ZIP, PDF aj skonvertované obrázky). Konvertuje systémový nástroj `sips`, nič netreba
 inštalovať.
@@ -864,8 +872,9 @@ klávesmi; riadok `..` navrchu z archívu vyjde.
 ## Pomocné nástroje
 
 **Pomocné nástroje…** v menu appky, v menu ikony v lište a v Nastaveniach vypíšu nástroje,
-na ktorých appka stojí – rsync, ssh, tar, 7-Zip, Homebrew – s tým, na čo ktorý je, či je
-nainštalovaný a akým príkazom sa doplní. Príkaz spustite v Termináli a stlačte
+na ktorých appka stojí – rsync, ssh, tar, 7-Zip, Homebrew – a voliteľné (LibreOffice, whisper.cpp a ffmpeg pre
+prepis reči; na Linuxe aj udisks2, exfatprogs a dosfstools pre vymazanie celého kľúča) s tým, na čo ktorý je, či je
+nainštalovaný a akým príkazom sa doplní. Voliteľné nástroje appka nepribaľuje – použije ich, len keď sú nainštalované. Príkaz spustite v Termináli a stlačte
 **Skontrolovať znova**. Okno sa raz, pri prvom spustení, otvorí samo, ak niečo odporúčané
 chýba.
 

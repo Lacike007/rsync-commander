@@ -1717,6 +1717,50 @@ if not WIN and shutil.which("tesseract") and not saved_tesseract:
     except RuntimeError as error:
         check(False, f"rozpoznať text skutočným tesseractom: {error}")
 
+# Prepísať reč na text: falošný whisper-cli v PATH (skutočný model sa v teste nesťahuje); MP3 ide cez ffmpeg na WAV
+if not WIN:
+    wdir = base / "whisper"
+    (wdir / "bin").mkdir(parents=True)
+    fake = wdir / "bin" / "whisper-cli"
+    fake.write_text("#!/bin/sh\nprefix=; input=; model=\n"
+                    "while [ $# -gt 0 ]; do case $1 in -of) prefix=$2; shift 2;; -f) input=$2; shift 2;; -m) model=$2; shift 2;; *) shift;; esac; done\n"
+                    "[ -f \"$model\" ] && [ -f \"$input\" ] && case $input in *.wav) ;; *) exit 3;; esac\n"
+                    "printf ' Dobrý deň, toto je skúška.\\n' > \"$prefix.txt\"\n")
+    fake.chmod(0o755)
+    (wdir / "ggml-tiny.bin").write_bytes(b"x")
+    (wdir / "hlas.wav").write_bytes(b"RIFF" + bytes(2000))
+    (wdir / "hlas.txt").write_text("x")
+    saved_env = {k: os.environ.get(k) for k in ("PATH", "RSC_WHISPER_MODEL")}
+    saved_dirs = (rc.whisper_tool_dirs, rc.whisper_model_dirs)
+    rc.whisper_tool_dirs = lambda: []
+    rc.whisper_model_dirs = lambda: []
+    try:
+        os.environ["PATH"] = f"{wdir / 'bin'}{os.pathsep}{saved_env['PATH']}"
+        os.environ["RSC_WHISPER_MODEL"] = str(wdir / "ggml-tiny.bin")
+        made = rc.transcribe_audio([str(wdir / "hlas.wav")])
+        check([Path(m).name for m in made] == ["hlas 2.txt"] and Path(made[0]).read_text(encoding="utf-8") == "Dobrý deň, toto je skúška.\n"
+              and (wdir / "hlas.txt").read_text() == "x", "prepis reči: text vedľa súboru, existujúci .txt sa neprepíše")
+        check(rc.is_audio("a.MP3") and rc.is_audio("v.mkv") and not rc.is_audio("a.txt"), "prepis reči: rozpoznanie zvuku a videa")
+        if shutil.which("ffmpeg"):
+            subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-t", "1",
+                            str(wdir / "zvuk.mp3")], check=True)
+            made = rc.transcribe_audio([str(wdir / "zvuk.mp3")])
+            check([Path(m).name for m in made] == ["zvuk.txt"], "prepis reči: MP3 cez ffmpeg na WAV")
+        os.environ["PATH"] = str(wdir / "nic")
+        os.environ["RSC_WHISPER_MODEL"] = ""
+        try:
+            rc.transcribe_audio([str(wdir / "hlas.wav")])
+            check(False, "prepis reči bez whisperu má skončiť chybou")
+        except RuntimeError as error:
+            check("whisper" in str(error) and "Nič sa neposiela na internet" in str(error), "prepis reči bez whisperu povie, čo nainštalovať")
+    finally:
+        for k, v in saved_env.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        rc.whisper_tool_dirs, rc.whisper_model_dirs = saved_dirs
+
 # Terminál pre agenta a „Otvoriť Terminál“: argumenty podľa zvoleného terminálu
 check([rc.Terminals.linux_arguments("ghostty", "/a b", ["sh", "-c", "x"]), rc.Terminals.linux_arguments("wezterm", "/a", None),
        rc.Terminals.linux_arguments("kitty", "/a", ["claude"]), rc.Terminals.linux_arguments("xterm", "/a", ["sh"]),

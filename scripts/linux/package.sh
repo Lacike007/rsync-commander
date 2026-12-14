@@ -373,6 +373,7 @@ Maintainer: Lacike007 <noreply@users.noreply.github.com>
 Installed-Size: $SIZE
 Depends: python3 (>= 3.9), rsync, openssh-client, libc6 (>= 2.38), libcurl4t64 | libcurl4, libstdc++6
 Recommends: libsecret-tools
+Suggests: udisks2, exfatprogs, dosfstools
 Replaces: rsync-commander (<< 3.0.2~), rs-commander
 Breaks: rsync-commander (<< 3.0.2~)
 Conflicts: rs-commander
@@ -423,8 +424,8 @@ Architecture: all
 Maintainer: Lacike007 <noreply@users.noreply.github.com>
 Installed-Size: $SIZE
 Depends: rsync-commander-cli (= $VERSION), python3, python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtwidgets, python3-cryptography
-Recommends: libarchive-tools, libsecret-tools, 7zip | p7zip-full, gvfs-backends, gvfs-fuse, libheif-examples, poppler-utils
-Suggests: tesseract-ocr, tesseract-ocr-slk
+Recommends: libarchive-tools, libsecret-tools, 7zip | p7zip-full, gvfs-backends, gvfs-fuse, libheif-examples, poppler-utils, udisks2, exfatprogs, dosfstools
+Suggests: tesseract-ocr, tesseract-ocr-slk, ffmpeg
 Replaces: rs-commander
 Conflicts: rs-commander
 Section: utils

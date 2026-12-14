@@ -1092,6 +1092,17 @@ EN = {
     "Vysvetliť cez AI": "Explain with AI",
     "Rozpoznať text (%s)": "Recognize Text (%s)",
     "Rozpoznať text": "Recognize Text",
+    "rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)": "the Transcribe Speech to Text quick action (local, nothing is sent)",
+    "prevod zvuku a videa pre Prepísať reč na text": "audio and video conversion for Transcribe Speech to Text",
+    "formát exFAT po vymazaní kľúča": "exFAT format after erasing the stick",
+    "formát FAT32 po vymazaní kľúča": "FAT32 format after erasing the stick",
+    "Prepísať reč na text": "Transcribe Speech to Text",
+    "Prepísať reč na text (%s)": "Transcribe Speech to Text (%s)",
+    "whisper.cpp je nainštalovaný, ale chýba model. Stiahnite napr. ggml-small.bin z https://huggingface.co/ggerganov/whisper.cpp do ~/.cache/whisper.cpp (alebo nastavte RSC_WHISPER_MODEL).": "whisper.cpp is installed but no model was found. Download e.g. ggml-small.bin from https://huggingface.co/ggerganov/whisper.cpp into ~/.cache/whisper.cpp (or set RSC_WHISPER_MODEL).",
+    "V súbore „%s“ sa nenašla žiadna reč.": "No speech was found in “%s”.",
+    "%s skončil s chybou %s": "%s failed with error %s",
+    "Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (z balíka vašej distribúcie alebo z https://github.com/ggml-org/whisper.cpp, plus model ggml-small.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet.": "Speech to text needs whisper on this computer: whisper.cpp (from your distribution or https://github.com/ggml-org/whisper.cpp, plus the ggml-small.bin model) or OpenAI Whisper (pip install openai-whisper). Nothing is sent to the internet.",
+    "Na prepis formátu „%s“ cez whisper.cpp treba ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg), alebo použite súbor WAV.": "Transcribing the “%s” format with whisper.cpp needs ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg), or use a WAV file.",
     "V súboroch sa nenašiel žiadny text: %s": "No text was found in the files: %s",
     "„%s“ sa nedá otvoriť.": "“%s” cannot be opened.",
     "Na rozpoznanie textu treba tesseract: sudo apt install tesseract-ocr tesseract-ocr-slk": "Recognizing text needs tesseract: sudo apt install tesseract-ocr tesseract-ocr-slk",
@@ -2756,6 +2767,135 @@ def recognize_text(paths: list[str]) -> list[str]:
         made.append(target)
     if not made and empty:
         raise RuntimeError(T("V súboroch sa nenašiel žiadny text: %s") % ", ".join(empty[:5]))
+    return made
+
+
+# MARK: - Prepísať reč na text (whisper na tomto počítači) ---------------------------------------------------
+# To isté ako na macOS (Whisper.swift): whisper.cpp (`whisper-cli`, MIT) s modelom ggml-*.bin, inak OpenAI Whisper
+# (`whisper`, MIT). Nič sa nepribaľuje ani nesťahuje a nič sa neposiela na internet.
+
+WHISPER_AUDIO_EXT = {"mp3", "m4a", "wav", "ogg", "oga", "opus", "flac", "aac", "wma", "aiff", "aif",
+                     "mp4", "m4v", "mov", "mkv", "webm", "avi"}
+WHISPER_MODEL_ORDER = ("small", "base", "medium", "large-v3-turbo", "large-v3", "large", "tiny")
+
+
+def is_audio(path: str) -> bool:
+    return os.path.splitext(path)[1][1:].lower() in WHISPER_AUDIO_EXT
+
+
+def whisper_tool_dirs() -> list[str]:
+    home = os.path.expanduser("~")
+    dirs = [os.path.join(home, ".local", "bin"), os.path.join(home, "bin"), "/usr/local/bin", "/usr/bin"]
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        dirs += [os.path.join(local, "whisper.cpp"), os.path.join(local, "whisper.cpp", "bin")]
+    return dirs
+
+
+def whisper_model_dirs() -> list[str]:
+    home = os.path.expanduser("~")
+    dirs = [os.path.join(home, ".cache", "whisper.cpp"), os.path.join(home, ".cache", "whisper"),
+            os.path.join(home, ".local", "share", "whisper.cpp"), os.path.join(home, "models"),
+            "/usr/share/whisper.cpp/models", "/usr/local/share/whisper-cpp", "/usr/local/share/whisper-cpp/models"]
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        dirs += [os.path.join(local, "whisper.cpp"), os.path.join(local, "whisper.cpp", "models")]
+    return dirs
+
+
+def whisper_tool(name: str) -> str | None:
+    return shutil.which(name) or shutil.which(name, path=os.pathsep.join(whisper_tool_dirs()))
+
+
+def whisper_model() -> str | None:
+    """Model pre whisper.cpp: RSC_WHISPER_MODEL, inak ggml-*.bin z obvyklých miest; prednosť má small, potom base…"""
+    custom = os.environ.get("RSC_WHISPER_MODEL")
+    if custom and os.path.isfile(custom):
+        return custom
+    found: list[str] = []
+    for folder in whisper_model_dirs():
+        try:
+            names = os.listdir(folder)
+        except OSError:
+            continue
+        found += [os.path.join(folder, n) for n in names if n.startswith("ggml-") and n.endswith(".bin")]
+
+    def rank(path: str) -> tuple[int, str]:
+        name = os.path.basename(path)
+        for index, size in enumerate(WHISPER_MODEL_ORDER):
+            if name.startswith("ggml-" + size):
+                return index, path
+        return len(WHISPER_MODEL_ORDER), path
+    return min(found, key=rank) if found else None
+
+
+def whisper_engine() -> tuple[tuple | None, str]:
+    """(("cpp", nástroj, model) | ("openai", nástroj), "") alebo (None, vysvetlenie, čo chýba)."""
+    cli = whisper_tool("whisper-cli") or whisper_tool("whisper-cpp")
+    if cli:
+        model = whisper_model()
+        if model:
+            return ("cpp", cli, model), ""
+        openai = whisper_tool("whisper")
+        if openai:
+            return ("openai", openai), ""
+        return None, T("whisper.cpp je nainštalovaný, ale chýba model. Stiahnite napr. ggml-small.bin z https://huggingface.co/ggerganov/whisper.cpp do ~/.cache/whisper.cpp (alebo nastavte RSC_WHISPER_MODEL).")
+    openai = whisper_tool("whisper")
+    if openai:
+        return ("openai", openai), ""
+    return None, T("Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (z balíka vašej distribúcie alebo z https://github.com/ggml-org/whisper.cpp, plus model ggml-small.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet.")
+
+
+def whisper_run(argv: list[str]) -> None:
+    result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if result.returncode != 0:
+        lines = result.stderr[-2000:].decode("utf-8", "replace").splitlines()
+        tail = lines[-1] if lines else ""
+        raise RuntimeError(T("%s skončil s chybou %s") % (os.path.basename(argv[0]), result.returncode) + (": " + tail if tail else ""))
+
+
+def transcribe_audio(paths: list[str]) -> list[str]:
+    """Prepíše súbory na „meno.txt“ vedľa nich (nikdy neprepíše existujúci súbor). Beží mimo hlavného vlákna."""
+    engine, missing = whisper_engine()
+    if not engine:
+        raise RuntimeError(missing)
+    made: list[str] = []
+    for path in paths:
+        if not is_audio(path):
+            continue
+        name = os.path.basename(path)
+        with tempfile.TemporaryDirectory(prefix="rsc-whisper-") as work:  # mkdtemp: len pre vlastníka
+            if engine[0] == "cpp":
+                _, cli, model = engine
+                source = path
+                if os.path.splitext(path)[1].lower() != ".wav":
+                    ffmpeg = whisper_tool("ffmpeg")
+                    if not ffmpeg:
+                        raise RuntimeError(T("Na prepis formátu „%s“ cez whisper.cpp treba ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg), alebo použite súbor WAV.")
+                                           % os.path.splitext(path)[1][1:])
+                    source = os.path.join(work, "audio.wav")
+                    whisper_run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path,
+                                 "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", source])
+                prefix = os.path.join(work, "out")
+                whisper_run([cli, "-m", model, "-l", "auto", "-otxt", "-of", prefix, "-np", "-f", source])
+                outputs = [prefix + ".txt"]
+            else:
+                whisper_run([engine[1], path, "--output_format", "txt", "--output_dir", work, "--verbose", "False"])
+                outputs = [os.path.join(work, n) for n in sorted(os.listdir(work)) if n.endswith(".txt")][:1]
+            text = ""
+            for out in outputs:
+                try:
+                    text = Path(out).read_text(encoding="utf-8", errors="replace")
+                except OSError:
+                    pass
+        text = text.strip()
+        if not text:
+            raise RuntimeError(T("V súbore „%s“ sa nenašla žiadna reč.") % name)
+        target = free_path(os.path.dirname(path), os.path.splitext(name)[0], "txt")
+        with open(target, "x", encoding="utf-8") as handle:
+            handle.write(text + "\n")
+        made.append(target)
     return made
 
 
@@ -5472,6 +5612,12 @@ class Pane(QWidget):
                 quick.addSeparator()
                 quick.addAction(T("Otočiť doľava")).triggered.connect(lambda _=False: self.quick_rotate(images, -90))
                 quick.addAction(T("Otočiť doprava")).triggered.connect(lambda _=False: self.quick_rotate(images, 90))
+        audio = [p for p in files if is_audio(p)]
+        if self.plain and rows and audio:
+            if not pdf_sources:
+                quick.addSeparator()
+            action = quick.addAction(T("Prepísať reč na text (%s)") % len(audio) if len(audio) > 1 else T("Prepísať reč na text"))
+            action.triggered.connect(lambda _=False: self.run_quick(lambda: transcribe_audio(audio)))
         if self.plain and 1 <= len(files) <= 2 and len(files) == len(rows):
             entry(T("Porovnať tieto dva súbory") if len(files) == 2 else T("Porovnať s druhým panelom"),
                   lambda: self.command.emit("diff_files"))
@@ -16556,6 +16702,16 @@ class DependenciesDialog(QDialog):
              "hint": "sudo apt install poppler-utils"},
             {"name": "tesseract", "purpose": T("rýchla akcia Rozpoznať text (OCR obrázkov a skenov PDF)"), "found": found("tesseract"),
              "hint": "sudo apt install tesseract-ocr tesseract-ocr-slk tesseract-ocr-ces"},
+            {"name": "whisper.cpp", "purpose": T("rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)"),
+             "found": whisper_tool("whisper-cli") or whisper_tool("whisper-cpp") or whisper_tool("whisper"), "hint": "whisper.cpp z distribúcie alebo https://github.com/ggml-org/whisper.cpp + model ggml-small.bin, alebo pip install openai-whisper", "bulk": False},
+            {"name": "ffmpeg", "purpose": T("prevod zvuku a videa pre Prepísať reč na text"), "found": whisper_tool("ffmpeg"),
+             "hint": "sudo apt install ffmpeg"},
+            {"name": "udisks2", "purpose": T("Vymazať celý USB kľúč alebo kartu"), "found": found("gdbus"),
+             "hint": "sudo apt install udisks2"},
+            {"name": "exfatprogs", "purpose": T("formát exFAT po vymazaní kľúča"), "found": found("mkfs.exfat") or shutil.which("mkfs.exfat", path="/usr/sbin:/sbin"),
+             "hint": "sudo apt install exfatprogs"},
+            {"name": "dosfstools", "purpose": T("formát FAT32 po vymazaní kľúča"), "found": found("mkfs.vfat") or shutil.which("mkfs.vfat", path="/usr/sbin:/sbin"),
+             "hint": "sudo apt install dosfstools"},
             DependenciesDialog.office_tool(),
         ]
 
@@ -16581,6 +16737,10 @@ class DependenciesDialog(QDialog):
              "hint": "Microsoft Store: HEIF Image Extensions, HEVC Video Extensions"},
             {"name": "PDF", "purpose": T("spájanie súborov PDF v rýchlej akcii Vytvoriť PDF"), "found": pdf_merge_tool(),
              "hint": reinstall},
+            {"name": "whisper.cpp", "purpose": T("rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)"),
+             "found": whisper_tool("whisper-cli") or whisper_tool("whisper-cpp") or whisper_tool("whisper"), "hint": "https://github.com/ggml-org/whisper.cpp/releases + model ggml-small.bin, alebo pip install openai-whisper", "bulk": False},
+            {"name": "ffmpeg", "purpose": T("prevod zvuku a videa pre Prepísať reč na text"), "found": whisper_tool("ffmpeg"),
+             "hint": "winget install Gyan.FFmpeg"},
             DependenciesDialog.office_tool(),
         ]
 

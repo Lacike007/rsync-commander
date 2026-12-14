@@ -486,6 +486,15 @@ Like *Quick Actions* in Finder: select files or folders (for example HEIC photos
   Windows through Windows OCR (languages follow the installed language packs), on Linux through
   `tesseract` (`sudo apt install tesseract-ocr tesseract-ocr-slk`; without it the item is dimmed). PDF
   pages that already contain text are just copied out.
+- **Transcribe Speech to Text** turns audio and video (mp3, m4a, wav, ogg, opus, flac, mp4, mov, mkv…) into
+  `name.txt` next to the file (an existing file is never overwritten, you get `name 2.txt`). It runs entirely on
+  this computer and nothing is uploaded. The app does not bundle whisper and uses it only when installed: either
+  whisper.cpp (`whisper-cli`; macOS: `brew install whisper-cpp`; Linux: your distribution's package or
+  https://github.com/ggml-org/whisper.cpp; Windows: a build of the same project) with a `ggml-*.bin` model (e.g.
+  `ggml-small.bin` from https://huggingface.co/ggerganov/whisper.cpp into `~/.cache/whisper.cpp`, on Windows
+  `%LOCALAPPDATA%\whisper.cpp`; `RSC_WHISPER_MODEL` points to another file), or OpenAI Whisper
+  (`pip install openai-whisper`). Formats other than WAV are converted for whisper.cpp with `ffmpeg`. Both
+  tools are MIT-licensed and not part of the app. Transcribing can take minutes.
 
 The new files (ZIP, PDF or converted images) are selected in the pane when done. The conversion uses the system tool `sips`;
 nothing needs to be installed.
@@ -882,8 +891,10 @@ the usual keys; the `..` row at the top leaves the archive.
 ## Helper tools
 
 **Helper Tools…** in the app menu, in the menu bar icon's menu and in Settings lists the
-tools the app relies on – rsync, ssh, tar, 7-Zip, Homebrew – with what each is for, whether
-it is installed, and the command that installs it. Run the command in Terminal and press
+tools the app relies on – rsync, ssh, tar, 7-Zip, Homebrew – and the optional ones (LibreOffice, whisper.cpp and
+ffmpeg for speech to text; on Linux also udisks2, exfatprogs and dosfstools for erasing a whole stick) with what each
+is for, whether it is installed, and the command that installs it. Optional tools are not bundled – the app uses them
+only when they are installed. Run the command in Terminal and press
 **Check Again**. The window opens by itself once, on first launch, if something recommended
 is missing.
 

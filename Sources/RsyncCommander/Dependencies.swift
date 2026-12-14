@@ -42,6 +42,16 @@ enum Dependencies {
                  found: Archives.sevenZipPath, warning: nil, hint: "brew install sevenzip"),
             Tool(name: "LibreOffice", purpose: L("dokumenty (docx, xlsx, pptx, odt…) v rýchlej akcii Vytvoriť PDF"),
                  found: QuickActions.officeTool(), warning: nil, hint: "brew install --cask libreoffice"),
+            Tool(name: "whisper.cpp", purpose: L("rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)"),
+                 found: Whisper.engine().engine.map { engine -> String in
+                     switch engine {
+                     case .cpp(let tool, let model): return "\(tool) · \((model as NSString).lastPathComponent)"
+                     case .openAI(let tool): return tool
+                     }
+                 },
+                 warning: nil, hint: "brew install whisper-cpp + ggml-small.bin → ~/.cache/whisper.cpp"),
+            Tool(name: "ffmpeg", purpose: L("prevod zvuku a videa pre Prepísať reč na text"),
+                 found: Whisper.tool("ffmpeg"), warning: nil, hint: "brew install ffmpeg"),
             Tool(name: "Homebrew", purpose: L("inštalácia chýbajúcich nástrojov príkazom brew"),
                  found: brew, warning: nil, hint: "https://brew.sh"),
         ]

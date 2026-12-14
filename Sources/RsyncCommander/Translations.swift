@@ -2771,6 +2771,15 @@ enum Translations {
         "Zo zoznamu: %@ položiek": "From the list: %@ items",
         "chýba: %@": "missing: %@",
         "Rozdiely": "Differences",
+        "Prepísať reč na text": "Transcribe Speech to Text",
+        "Prepísať reč na text (%@)": "Transcribe Speech to Text (%@)",
+        "whisper.cpp je nainštalovaný, ale chýba model. Stiahnite napr. ggml-small.bin z https://huggingface.co/ggerganov/whisper.cpp do ~/.cache/whisper.cpp (alebo nastavte RSC_WHISPER_MODEL).": "whisper.cpp is installed but no model was found. Download e.g. ggml-small.bin from https://huggingface.co/ggerganov/whisper.cpp into ~/.cache/whisper.cpp (or set RSC_WHISPER_MODEL).",
+        "Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (macOS: brew install whisper-cpp, plus model ggml-small.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet.": "Speech to text needs whisper on this computer: whisper.cpp (macOS: brew install whisper-cpp, plus the ggml-small.bin model) or OpenAI Whisper (pip install openai-whisper). Nothing is sent to the internet.",
+        "Na prepis formátu „%@“ cez whisper.cpp treba ffmpeg (brew install ffmpeg), alebo použite súbor WAV.": "Transcribing the “%@” format with whisper.cpp needs ffmpeg (brew install ffmpeg), or use a WAV file.",
+        "V súbore „%@“ sa nenašla žiadna reč.": "No speech was found in “%@”.",
+        "%@ skončil s chybou %@": "%@ failed with error %@",
+        "rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)": "the Transcribe Speech to Text quick action (local, nothing is sent)",
+        "prevod zvuku a videa pre Prepísať reč na text": "audio and video conversion for Transcribe Speech to Text",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -4409,6 +4418,15 @@ enum Translations {
         "Zo zoznamu: %@ položiek": "Depuis la liste : %@ éléments",
         "chýba: %@": "manquants : %@",
         "Rozdiely": "Différences",
+        "Prepísať reč na text": "Transcrire la parole en texte",
+        "Prepísať reč na text (%@)": "Transcrire la parole en texte (%@)",
+        "whisper.cpp je nainštalovaný, ale chýba model. Stiahnite napr. ggml-small.bin z https://huggingface.co/ggerganov/whisper.cpp do ~/.cache/whisper.cpp (alebo nastavte RSC_WHISPER_MODEL).": "whisper.cpp est installé, mais aucun modèle n’a été trouvé. Téléchargez par exemple ggml-small.bin depuis https://huggingface.co/ggerganov/whisper.cpp dans ~/.cache/whisper.cpp (ou définissez RSC_WHISPER_MODEL).",
+        "Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (macOS: brew install whisper-cpp, plus model ggml-small.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet.": "La transcription de la parole nécessite whisper sur cet ordinateur : whisper.cpp (macOS : brew install whisper-cpp, plus le modèle ggml-small.bin) ou OpenAI Whisper (pip install openai-whisper). Rien n’est envoyé sur Internet.",
+        "Na prepis formátu „%@“ cez whisper.cpp treba ffmpeg (brew install ffmpeg), alebo použite súbor WAV.": "Pour transcrire le format « %@ » avec whisper.cpp, ffmpeg est nécessaire (brew install ffmpeg), ou utilisez un fichier WAV.",
+        "V súbore „%@“ sa nenašla žiadna reč.": "Aucune parole n’a été trouvée dans « %@ ».",
+        "%@ skončil s chybou %@": "%@ a échoué avec l’erreur %@",
+        "rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)": "action rapide Transcrire la parole en texte (en local, rien n’est envoyé)",
+        "prevod zvuku a videa pre Prepísať reč na text": "conversion audio et vidéo pour Transcrire la parole en texte",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -6047,6 +6065,15 @@ enum Translations {
         "Zo zoznamu: %@ položiek": "De la lista: %@ elementos",
         "chýba: %@": "faltan: %@",
         "Rozdiely": "Diferencias",
+        "Prepísať reč na text": "Transcribir voz a texto",
+        "Prepísať reč na text (%@)": "Transcribir voz a texto (%@)",
+        "whisper.cpp je nainštalovaný, ale chýba model. Stiahnite napr. ggml-small.bin z https://huggingface.co/ggerganov/whisper.cpp do ~/.cache/whisper.cpp (alebo nastavte RSC_WHISPER_MODEL).": "whisper.cpp está instalado, pero falta el modelo. Descargue p. ej. ggml-small.bin desde https://huggingface.co/ggerganov/whisper.cpp a ~/.cache/whisper.cpp (o defina RSC_WHISPER_MODEL).",
+        "Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (macOS: brew install whisper-cpp, plus model ggml-small.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet.": "La transcripción de voz necesita whisper en este equipo: whisper.cpp (macOS: brew install whisper-cpp, más el modelo ggml-small.bin) u OpenAI Whisper (pip install openai-whisper). No se envía nada a Internet.",
+        "Na prepis formátu „%@“ cez whisper.cpp treba ffmpeg (brew install ffmpeg), alebo použite súbor WAV.": "Para transcribir el formato «%@» con whisper.cpp hace falta ffmpeg (brew install ffmpeg), o use un archivo WAV.",
+        "V súbore „%@“ sa nenašla žiadna reč.": "No se encontró ninguna palabra en «%@».",
+        "%@ skončil s chybou %@": "%@ ha fallado con el error %@",
+        "rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)": "acción rápida Transcribir voz a texto (local, no se envía nada)",
+        "prevod zvuku a videa pre Prepísať reč na text": "conversión de audio y vídeo para Transcribir voz a texto",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -7685,6 +7712,15 @@ enum Translations {
         "Zo zoznamu: %@ položiek": "Ze seznamu: %@ položek",
         "chýba: %@": "chybí: %@",
         "Rozdiely": "Rozdíly",
+        "Prepísať reč na text": "Přepsat řeč na text",
+        "Prepísať reč na text (%@)": "Přepsat řeč na text (%@)",
+        "whisper.cpp je nainštalovaný, ale chýba model. Stiahnite napr. ggml-small.bin z https://huggingface.co/ggerganov/whisper.cpp do ~/.cache/whisper.cpp (alebo nastavte RSC_WHISPER_MODEL).": "whisper.cpp je nainstalován, ale chybí model. Stáhněte např. ggml-small.bin z https://huggingface.co/ggerganov/whisper.cpp do ~/.cache/whisper.cpp (nebo nastavte RSC_WHISPER_MODEL).",
+        "Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (macOS: brew install whisper-cpp, plus model ggml-small.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet.": "Přepis řeči potřebuje whisper v tomto počítači: whisper.cpp (macOS: brew install whisper-cpp, plus model ggml-small.bin) nebo OpenAI Whisper (pip install openai-whisper). Nic se neodesílá na internet.",
+        "Na prepis formátu „%@“ cez whisper.cpp treba ffmpeg (brew install ffmpeg), alebo použite súbor WAV.": "K přepisu formátu „%@“ přes whisper.cpp je potřeba ffmpeg (brew install ffmpeg), nebo použijte soubor WAV.",
+        "V súbore „%@“ sa nenašla žiadna reč.": "V souboru „%@“ se nenašla žádná řeč.",
+        "%@ skončil s chybou %@": "%@ skončil s chybou %@",
+        "rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)": "rychlá akce Přepsat řeč na text (místně, nic se neodesílá)",
+        "prevod zvuku a videa pre Prepísať reč na text": "převod zvuku a videa pro Přepsat řeč na text",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -9323,6 +9359,15 @@ enum Translations {
         "Zo zoznamu: %@ položiek": "Z listy: %@ elementów",
         "chýba: %@": "brakuje: %@",
         "Rozdiely": "Różnice",
+        "Prepísať reč na text": "Zamień mowę na tekst",
+        "Prepísať reč na text (%@)": "Zamień mowę na tekst (%@)",
+        "whisper.cpp je nainštalovaný, ale chýba model. Stiahnite napr. ggml-small.bin z https://huggingface.co/ggerganov/whisper.cpp do ~/.cache/whisper.cpp (alebo nastavte RSC_WHISPER_MODEL).": "whisper.cpp jest zainstalowany, ale brakuje modelu. Pobierz np. ggml-small.bin z https://huggingface.co/ggerganov/whisper.cpp do ~/.cache/whisper.cpp (lub ustaw RSC_WHISPER_MODEL).",
+        "Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (macOS: brew install whisper-cpp, plus model ggml-small.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet.": "Zamiana mowy na tekst wymaga whisper na tym komputerze: whisper.cpp (macOS: brew install whisper-cpp, plus model ggml-small.bin) lub OpenAI Whisper (pip install openai-whisper). Nic nie jest wysyłane do internetu.",
+        "Na prepis formátu „%@“ cez whisper.cpp treba ffmpeg (brew install ffmpeg), alebo použite súbor WAV.": "Do zamiany formatu „%@” przez whisper.cpp potrzebny jest ffmpeg (brew install ffmpeg) lub użyj pliku WAV.",
+        "V súbore „%@“ sa nenašla žiadna reč.": "W pliku „%@” nie znaleziono mowy.",
+        "%@ skončil s chybou %@": "%@ zakończył się błędem %@",
+        "rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)": "szybka akcja Zamień mowę na tekst (lokalnie, nic nie jest wysyłane)",
+        "prevod zvuku a videa pre Prepísať reč na text": "konwersja dźwięku i wideo dla Zamień mowę na tekst",
     ]
 
     static func table(_ language: String) -> [String: String] {

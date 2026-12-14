@@ -33,6 +33,7 @@ zmena **dátumu a atribútov**, **AI** (otázky k súborom, AI agent v priečink
 - otváranie súborov v predvolených aplikáciách, náhľad medzerníkom (Quick Look), úprava v editore cez F4 – aj súborov na serveri
 - slovenčina, angličtina, čeština, francúzština, španielčina a poľština, prepínateľné za behu
 - servery cez SSH: prehliadanie priamo v paneli, nahrávanie aj sťahovanie, kľúčové súbory, heslá v Kľúčenke macOS, import miest z FileZilly; sieťové disky SMB/AFP/NFS
+- **zo servera na server:** v jednom paneli server A, v druhom server B, `F5` – rsync beží na A a posiela priamo na B (s pripnutým kľúčom servera B), alebo cez tento počítač, keď A na B nedosiahne. Pozri [Preniesť zo servera na iný server](docs/HOWTO.sk.md#preniesť-zo-servera-na-iný-server)
 - voliteľne bez ikony v menu lište – ako bežná appka v Docku
 - **Nástroje:** porovnanie priečinkov aj súborov, hľadanie súborov a duplicít, hromadné premenovanie, zmena
   dátumu a atribútov, kontrolné súčty (SHA-256, SHA-1, MD5, SHA-512, CRC32), veľkosť priečinkov a čo zaberá
@@ -41,8 +42,11 @@ zmena **dátumu a atribútov**, **AI** (otázky k súborom, AI agent v priečink
   jedna aktuálna kópia, staré verzie bokom alebo snímky s dátumom (pevné odkazy, posledných N); pri nedostupnom
   serveri či disku to skúsi znova, počítač nezaspí. Pozri [Naplánované prenosy](docs/HOWTO.sk.md#naplánované-prenosy-a-zálohy)
 - **Pre sieťové zariadenia:** sériová konzola cez USB kábel a TFTP na nahratie či stiahnutie (firmvér, konfigurácie)
-- **AI:** otázky k označeným súborom pre Claude, ChatGPT alebo Gemini, AI agent (Claude Code, Gemini CLI,
-  Codex) v priečinku, alebo vlastný kľúč API a odpovede priamo v appke; Claude Desktop a Claude Code môžu
+- **Vymazať celý USB kľúč alebo kartu:** prepíše sa každý sektor nulami a potom sa vytvorí nový oddiel exFAT/FAT32; ponúkajú sa len USB kľúče a karty, nikdy interné ani zálohové disky
+- **Zoznamy v paneli:** výsledky hľadania, duplicity, rozdiely z porovnania priečinkov alebo textový zoznam ciest ako panel, z ktorého sa dá kopírovať, presúvať či mazať
+- **AI** (vlastné menu v hornej lište): otázky k označeným súborom pre Claude, ChatGPT alebo Gemini, AI agent (Claude Code, Gemini CLI,
+  Codex) v priečinku, alebo vlastný kľúč API a odpovede priamo v appke – aj „čo s označenými“ (AI navrhne bezpečné
+  kroky ako ZIP, PDF, nový priečinok; nič sa nespustí, kým to neskontrolujete); prepis reči na text cez lokálne nainštalovaný whisper; Claude Desktop a Claude Code môžu
   Rsync Commander používať ako nástroj cez MCP (`rscc mcp`: „zálohuj Dokumenty na server a over to“, „ktorý prenos
   dnes zlyhal a prečo?“)
 - **V termináli:** `rscc` (na Linuxových serveroch balík `rsync-commander-cli`) – kopírovanie, presun, zrkadlenie a

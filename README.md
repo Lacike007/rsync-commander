@@ -33,6 +33,7 @@ four more languages. [Release notes](https://github.com/Lacike007/rsync-commande
 - light and dark appearance, or follow the system; a Norton / Volkov Commander theme (blue panels, yellow headers, double frame) and custom colors
 - open files in their default apps, preview with Space (Quick Look), edit in an editor with F4 – including files on a server
 - servers over SSH: browse right in a pane, upload and download, key files, passwords in the macOS Keychain, import of FileZilla sites; SMB/AFP/NFS network shares
+- **server to server:** server A in one pane, server B in the other, `F5` – rsync runs on A and sends straight to B (with B's host key pinned), or via this computer when A cannot reach B. See [Transfer from one server to another](docs/HOWTO.md#transfer-from-one-server-to-another)
 - optionally without the menu bar icon – as a regular Dock app
 - Interface in English, Slovak, Czech, French, Spanish and Polish, switchable at runtime
 - **Tools:** compare folders and files, find files and duplicates, batch rename, change date and attributes,
@@ -41,8 +42,11 @@ four more languages. [Release notes](https://github.com/Lacike007/rsync-commande
   one current copy, old versions kept aside, or dated snapshots (hard links, keep the last N); retries when the
   server or disk is not there, keeps the computer awake. See [Scheduled transfers](docs/HOWTO.md#scheduled-transfers-and-backups)
 - **For network devices:** serial console over a USB cable and TFTP upload/download (firmware, configurations)
-- **AI:** ask Claude, ChatGPT or Gemini about selected files, open an AI agent (Claude Code, Gemini CLI, Codex)
-  in the folder, or use your own API key for answers right in the app; Claude Desktop and Claude Code can use
+- **Erase a whole USB stick or memory card:** every sector overwritten with zeros, then a fresh exFAT/FAT32 partition; only USB sticks and cards are offered, never internal or backup disks
+- **Lists in a pane:** search results, duplicates, folder-comparison differences or a text list of paths shown as a pane you can copy, move or delete from
+- **AI** (own menu in the menu bar): ask Claude, ChatGPT or Gemini about selected files, open an AI agent (Claude Code, Gemini CLI, Codex)
+  in the folder, or use your own API key for answers right in the app – incl. "what to do with the selected items" (the AI proposes
+  safe steps such as ZIP, PDF, new folder; nothing runs before you review it); speech to text with a locally installed whisper; Claude Desktop and Claude Code can use
   Rsync Commander as a tool over MCP (`rscc mcp`: "back up Documents to the server and verify it", "which transfer
   failed today and why?")
 - **In the terminal:** `rscc` (package `rsync-commander-cli` on Linux servers) – copy, move, mirror and verify from

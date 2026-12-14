@@ -1886,5 +1886,18 @@
  "V zozname nie je žiadna existujúca položka": "Na liście nie ma żadnego istniejącego elementu",
  "Cesty sa berú ako absolútne alebo vzhľadom na priečinok so zoznamom. Chýba: %@": "Ścieżki są traktowane jako bezwzględne lub względne do folderu z listą. Brakuje: %@",
  "Zo zoznamu: %@ položiek": "Z listy: %@ elementów",
- "chýba: %@": "brakuje: %@"
+ "chýba: %@": "brakuje: %@",
+ "Prepísať reč na text": "Zamień mowę na tekst",
+ "Prepísať reč na text (%@)": "Zamień mowę na tekst (%@)",
+ "whisper.cpp je nainštalovaný, ale chýba model. Stiahnite napr. ggml-small.bin z https://huggingface.co/ggerganov/whisper.cpp do ~/.cache/whisper.cpp (alebo nastavte RSC_WHISPER_MODEL).": "whisper.cpp jest zainstalowany, ale brakuje modelu. Pobierz np. ggml-small.bin z https://huggingface.co/ggerganov/whisper.cpp do ~/.cache/whisper.cpp (lub ustaw RSC_WHISPER_MODEL).",
+ "Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (macOS: brew install whisper-cpp, plus model ggml-small.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet.": "Zamiana mowy na tekst wymaga whisper na tym komputerze: whisper.cpp (macOS: brew install whisper-cpp, plus model ggml-small.bin) lub OpenAI Whisper (pip install openai-whisper). Nic nie jest wysyłane do internetu.",
+ "Na prepis formátu „%@“ cez whisper.cpp treba ffmpeg (brew install ffmpeg), alebo použite súbor WAV.": "Do zamiany formatu „%@” przez whisper.cpp potrzebny jest ffmpeg (brew install ffmpeg) lub użyj pliku WAV.",
+ "V súbore „%@“ sa nenašla žiadna reč.": "W pliku „%@” nie znaleziono mowy.",
+ "%@ skončil s chybou %@": "%@ zakończył się błędem %@",
+ "Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (z balíka vašej distribúcie alebo z https://github.com/ggml-org/whisper.cpp, plus model ggml-small.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet.": "Zamiana mowy na tekst wymaga whisper na tym komputerze: whisper.cpp (z pakietu dystrybucji lub z https://github.com/ggml-org/whisper.cpp, plus model ggml-small.bin) lub OpenAI Whisper (pip install openai-whisper). Nic nie jest wysyłane do internetu.",
+ "Na prepis formátu „%@“ cez whisper.cpp treba ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg), alebo použite súbor WAV.": "Do zamiany formatu „%@” przez whisper.cpp potrzebny jest ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg) lub użyj pliku WAV.",
+ "rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)": "szybka akcja Zamień mowę na tekst (lokalnie, nic nie jest wysyłane)",
+ "prevod zvuku a videa pre Prepísať reč na text": "konwersja dźwięku i wideo dla Zamień mowę na tekst",
+ "formát exFAT po vymazaní kľúča": "format exFAT po wyczyszczeniu pendrive’a",
+ "formát FAT32 po vymazaní kľúča": "format FAT32 po wyczyszczeniu pendrive’a"
 }
