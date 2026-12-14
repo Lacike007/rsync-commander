@@ -2608,6 +2608,100 @@ enum Translations {
             "The source changed in the meantime (differences: %@) – nothing was deleted, the data is copied at the destination.",
         "\nDočasná kópia ostala v %@ – môžu v nej byť súbory, ktoré už na zdroji nie sú a na cieľ sa nedostali. Skontrolujte ju a zmažte ručne.\n":
             "\nThe temporary copy remained in %@ – it may contain files that are no longer on the source and did not reach the destination. Check it and delete it manually.\n",
+        "Vymazať celý USB kľúč alebo kartu…":
+            "Erase a Whole USB Stick or Card…",
+        "Nie je to celé zariadenie, len oddiel.":
+            "This is not a whole device, only a partition.",
+        "Je to obraz disku alebo virtuálny disk.":
+            "It is a disk image or a virtual disk.",
+        "Nie je pripojené cez USB ani čítačku kariet (%@).":
+            "It is not connected through USB or a card reader (%@).",
+        "Je to interný disk.":
+            "It is an internal disk.",
+        "Zariadenie sa nedá vysunúť – nevyzerá ako kľúč ani karta.":
+            "The device cannot be ejected – it does not look like a stick or a card.",
+        "Je na ňom systém, domovský priečinok alebo táto appka.":
+            "It holds the system, the home folder or this app.",
+        "Je to disk so systémom.":
+            "It is the system disk.",
+        "Veľkosť zariadenia sa nedá zistiť.":
+            "The size of the device cannot be determined.",
+        "Zariadenie je väčšie ako 2 TB – to nie je kľúč ani karta.":
+            "The device is larger than 2 TB – that is not a stick or a card.",
+        "Zariadenie je len na čítanie (prepínač zámku na karte?).":
+            "The device is read-only (lock switch on the card?).",
+        "Neplatné meno oddielu.":
+            "Invalid partition name.",
+        "FAT32 potrebuje zariadenie aspoň 64 MB – zvoľte exFAT.":
+            "FAT32 needs a device of at least 64 MB – choose exFAT.",
+        "Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova.":
+            "The device has changed or been disconnected in the meantime – nothing was erased. Select it again.",
+        "Zariadenie sa nedá odpojiť – zatvorte súbory a programy, ktoré ho používajú.":
+            "The device cannot be unmounted – close the files and programs that use it.",
+        "macOS na vymazanie tohto zariadenia vyžaduje heslo správcu.":
+            "macOS requires an administrator password to erase this device.",
+        "Prepisovanie zlyhalo:":
+            "Overwriting failed:",
+        "Nový oddiel sa nepodarilo vytvoriť – naformátujte zariadenie v Diskovej utilite.":
+            "Could not create the new partition – format the device in Disk Utility.",
+        "Prepisovanie zrušené – zariadenie je prepísané len čiastočne, ale naformátované ako %@ „%@“.":
+            "Overwriting cancelled – the device is only partly overwritten, but formatted as %@ “%@”.",
+        "Hotovo. Zariadenie je celé prepísané nulami a naformátované ako %@ „%@“.":
+            "Done. The whole device is overwritten with zeros and formatted as %@ “%@”.",
+        "Zrušené – nič sa nevymazalo.":
+            "Cancelled – nothing was erased.",
+        "Vymazanie zlyhalo:":
+            "Erasing failed:",
+        "diskutil sa nepodarilo spustiť.":
+            "Could not run diskutil.",
+        "Hľadám USB kľúče a karty…":
+            "Looking for USB sticks and cards…",
+        "Nenašiel sa žiadny USB kľúč ani karta":
+            "No USB stick or card found",
+        "Pripojte kľúč alebo vložte kartu a zvoľte príkaz znova. Ponúkajú sa len zariadenia pripojené cez USB alebo čítačku kariet – interné disky nikdy.":
+            "Connect a stick or insert a card and choose the command again. Only devices connected through USB or a card reader are offered – never internal disks.",
+        "Pripojené, ale nedá sa vymazať:":
+            "Connected, but cannot be erased:",
+        "Vymazať celý USB kľúč alebo kartu":
+            "Erase a Whole USB Stick or Card",
+        "Celé zariadenie sa prepíše nulami – všetky oddiely, súbory, voľné miesto aj staré zmazané súbory – a potom sa naformátuje ako jeden prázdny oddiel. Vrátiť sa to nedá.":
+            "The whole device is overwritten with zeros – all partitions, files, free space and old deleted files – and then formatted as one empty partition. This cannot be undone.",
+        "Systém súborov:":
+            "File system:",
+        "Meno:":
+            "Name:",
+        "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre veľmi citlivé dáta: šifrovaný kľúč, alebo kľúč fyzicky zničiť.":
+            "Sticks and cards have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For very sensitive data: an encrypted stick, or destroy the stick physically.",
+        "Vymazať celé zariadenie":
+            "Erase the whole device",
+        "Na zariadení nie sú žiadne oddiely.":
+            "There are no partitions on the device.",
+        "Zmizne:":
+            "Will disappear:",
+        "Pozor: zariadenie je väčšie ako 256 GB – skontrolujte, či to nie je externý disk so zálohami.":
+            "Warning: the device is larger than 256 GB – check that it is not an external disk with backups.",
+        "FAT32 na zariadení nad 32 GB nepoužije Windows na formátovanie, ale macOS ho vytvorí; súbory nad 4 GB sa naň nezmestia.":
+            "Windows does not use FAT32 to format a device over 32 GB, but macOS creates it; files over 4 GB will not fit on it.",
+        "Meno: najviac %@ znakov – písmená bez diakritiky, číslice, medzera, _ a -.":
+            "Name: at most %@ characters – letters without diacritics, digits, space, _ and -.",
+        "Vymazať celé zariadenie: %@":
+            "Erase the whole device: %@",
+        "Prepisujem celé zariadenie – priebeh je v okne Prenosy.":
+            "Overwriting the whole device – progress is in the Transfers window.",
+        "Treba heslo správcu":
+            "Administrator password needed",
+        "Po zadaní hesla sa zariadenie vymaže bez zobrazenia priebehu – môže to trvať aj desiatky minút.":
+            "After you enter the password the device is erased without a progress display – it can take tens of minutes.",
+        "Pokračovať s heslom":
+            "Continue with password",
+        "Zariadenie je vymazané":
+            "Device erased",
+        "Vymazanie zrušené":
+            "Erase cancelled",
+        "Vymazanie zlyhalo":
+            "Erasing failed",
+        "Zariadenie je vymazané.":
+            "The device has been erased.",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -4136,6 +4230,53 @@ enum Translations {
         "Kontrola zdroja": "Vérification de la source",
         "Zdroj sa medzitým zmenil (rozdielov: %@) – nič sa nezmazalo, dáta sú skopírované v cieli.": "La source a changé entre-temps (différences : %@) – rien n’a été supprimé, les données sont copiées à la destination.",
         "\nDočasná kópia ostala v %@ – môžu v nej byť súbory, ktoré už na zdroji nie sú a na cieľ sa nedostali. Skontrolujte ju a zmažte ručne.\n": "\nLa copie temporaire est restée dans %@ – elle peut contenir des fichiers qui ne sont plus sur la source et ne sont pas arrivés à la destination. Vérifiez-la et supprimez-la manuellement.\n",
+        "Vymazať celý USB kľúč alebo kartu…": "Effacer une clé USB ou une carte mémoire entière…",
+        "Nie je to celé zariadenie, len oddiel.": "Ce n’est pas un appareil entier, seulement une partition.",
+        "Je to obraz disku alebo virtuálny disk.": "C’est une image disque ou un disque virtuel.",
+        "Nie je pripojené cez USB ani čítačku kariet (%@).": "Il n’est pas branché par USB ni par un lecteur de cartes (%@).",
+        "Je to interný disk.": "C’est un disque interne.",
+        "Zariadenie sa nedá vysunúť – nevyzerá ako kľúč ani karta.": "L’appareil ne peut pas être éjecté – il ne ressemble ni à une clé ni à une carte.",
+        "Je na ňom systém, domovský priečinok alebo táto appka.": "Il contient le système, le dossier personnel ou cette app.",
+        "Je to disk so systémom.": "C’est le disque système.",
+        "Veľkosť zariadenia sa nedá zistiť.": "La taille de l’appareil n’a pas pu être déterminée.",
+        "Zariadenie je väčšie ako 2 TB – to nie je kľúč ani karta.": "L’appareil dépasse 2 To – ce n’est ni une clé ni une carte.",
+        "Zariadenie je len na čítanie (prepínač zámku na karte?).": "L’appareil est en lecture seule (interrupteur de verrouillage sur la carte ?).",
+        "Neplatné meno oddielu.": "Nom de partition non valide.",
+        "FAT32 potrebuje zariadenie aspoň 64 MB – zvoľte exFAT.": "FAT32 nécessite un appareil d’au moins 64 Mo – choisissez exFAT.",
+        "Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova.": "L’appareil a changé ou a été débranché entre-temps – rien n’a été effacé. Sélectionnez-le de nouveau.",
+        "Zariadenie sa nedá odpojiť – zatvorte súbory a programy, ktoré ho používajú.": "L’appareil ne peut pas être démonté – fermez les fichiers et les programmes qui l’utilisent.",
+        "macOS na vymazanie tohto zariadenia vyžaduje heslo správcu.": "macOS exige le mot de passe d’un administrateur pour effacer cet appareil.",
+        "Prepisovanie zlyhalo:": "L’écrasement a échoué :",
+        "Nový oddiel sa nepodarilo vytvoriť – naformátujte zariadenie v Diskovej utilite.": "La nouvelle partition n’a pas pu être créée – formatez l’appareil dans Utilitaire de disque.",
+        "Prepisovanie zrušené – zariadenie je prepísané len čiastočne, ale naformátované ako %@ „%@“.": "Écrasement annulé – l’appareil n’est écrasé que partiellement, mais il est formaté en %@ « %@ ».",
+        "Hotovo. Zariadenie je celé prepísané nulami a naformátované ako %@ „%@“.": "Terminé. L’appareil entier est écrasé avec des zéros et formaté en %@ « %@ ».",
+        "Zrušené – nič sa nevymazalo.": "Annulé – rien n’a été effacé.",
+        "Vymazanie zlyhalo:": "L’effacement a échoué :",
+        "diskutil sa nepodarilo spustiť.": "diskutil n’a pas pu être lancé.",
+        "Hľadám USB kľúče a karty…": "Recherche de clés USB et de cartes…",
+        "Nenašiel sa žiadny USB kľúč ani karta": "Aucune clé USB ni carte trouvée",
+        "Pripojte kľúč alebo vložte kartu a zvoľte príkaz znova. Ponúkajú sa len zariadenia pripojené cez USB alebo čítačku kariet – interné disky nikdy.": "Branchez une clé ou insérez une carte, puis choisissez de nouveau la commande. Seuls les appareils branchés par USB ou par un lecteur de cartes sont proposés – jamais les disques internes.",
+        "Pripojené, ale nedá sa vymazať:": "Branchés, mais impossibles à effacer :",
+        "Vymazať celý USB kľúč alebo kartu": "Effacer une clé USB ou une carte mémoire entière",
+        "Celé zariadenie sa prepíše nulami – všetky oddiely, súbory, voľné miesto aj staré zmazané súbory – a potom sa naformátuje ako jeden prázdny oddiel. Vrátiť sa to nedá.": "L’appareil entier est écrasé avec des zéros – toutes les partitions, tous les fichiers, l’espace libre et les anciens fichiers supprimés – puis formaté en une seule partition vide. Cette action est irréversible.",
+        "Systém súborov:": "Système de fichiers :",
+        "Meno:": "Nom :",
+        "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre veľmi citlivé dáta: šifrovaný kľúč, alebo kľúč fyzicky zničiť.": "Les clés et les cartes ont leur propre contrôleur, qui masque une partie de la mémoire (zone de réserve, cellules usées). Écraser tout l’appareil empêche de façon fiable la récupération avec les outils courants (PhotoRec, Recuva…), mais pas la lecture des puces en laboratoire. Pour des données très sensibles : une clé chiffrée, ou détruire physiquement la clé.",
+        "Vymazať celé zariadenie": "Effacer tout l’appareil",
+        "Na zariadení nie sú žiadne oddiely.": "Il n’y a aucune partition sur l’appareil.",
+        "Zmizne:": "Disparaîtra :",
+        "Pozor: zariadenie je väčšie ako 256 GB – skontrolujte, či to nie je externý disk so zálohami.": "Attention : l’appareil dépasse 256 Go – vérifiez qu’il ne s’agit pas d’un disque externe contenant des sauvegardes.",
+        "FAT32 na zariadení nad 32 GB nepoužije Windows na formátovanie, ale macOS ho vytvorí; súbory nad 4 GB sa naň nezmestia.": "Windows ne formate pas en FAT32 un appareil de plus de 32 Go, mais macOS le crée ; les fichiers de plus de 4 Go n’y tiennent pas.",
+        "Meno: najviac %@ znakov – písmená bez diakritiky, číslice, medzera, _ a -.": "Nom : %@ caractères au maximum – lettres sans accents, chiffres, espace, _ et -.",
+        "Vymazať celé zariadenie: %@": "Effacer tout l’appareil : %@",
+        "Prepisujem celé zariadenie – priebeh je v okne Prenosy.": "Écrasement de tout l’appareil en cours – la progression est dans la fenêtre Transferts.",
+        "Treba heslo správcu": "Mot de passe administrateur requis",
+        "Po zadaní hesla sa zariadenie vymaže bez zobrazenia priebehu – môže to trvať aj desiatky minút.": "Après la saisie du mot de passe, l’appareil est effacé sans affichage de la progression – cela peut prendre des dizaines de minutes.",
+        "Pokračovať s heslom": "Continuer avec le mot de passe",
+        "Zariadenie je vymazané": "Appareil effacé",
+        "Vymazanie zrušené": "Effacement annulé",
+        "Vymazanie zlyhalo": "L’effacement a échoué",
+        "Zariadenie je vymazané.": "L’appareil a été effacé.",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -5664,6 +5805,53 @@ enum Translations {
         "Kontrola zdroja": "Comprobación del origen",
         "Zdroj sa medzitým zmenil (rozdielov: %@) – nič sa nezmazalo, dáta sú skopírované v cieli.": "El origen cambió entretanto (diferencias: %@): no se borró nada, los datos están copiados en el destino.",
         "\nDočasná kópia ostala v %@ – môžu v nej byť súbory, ktoré už na zdroji nie sú a na cieľ sa nedostali. Skontrolujte ju a zmažte ručne.\n": "\nLa copia temporal quedó en %@: puede contener archivos que ya no están en el origen y no llegaron al destino. Revísela y bórrela manualmente.\n",
+        "Vymazať celý USB kľúč alebo kartu…": "Borrar una memoria USB o tarjeta de memoria entera…",
+        "Nie je to celé zariadenie, len oddiel.": "No es un dispositivo completo, solo una partición.",
+        "Je to obraz disku alebo virtuálny disk.": "Es una imagen de disco o un disco virtual.",
+        "Nie je pripojené cez USB ani čítačku kariet (%@).": "No está conectado por USB ni por un lector de tarjetas (%@).",
+        "Je to interný disk.": "Es un disco interno.",
+        "Zariadenie sa nedá vysunúť – nevyzerá ako kľúč ani karta.": "El dispositivo no se puede expulsar: no parece una memoria ni una tarjeta.",
+        "Je na ňom systém, domovský priečinok alebo táto appka.": "Contiene el sistema, la carpeta personal o esta app.",
+        "Je to disk so systémom.": "Es el disco del sistema.",
+        "Veľkosť zariadenia sa nedá zistiť.": "No se puede determinar el tamaño del dispositivo.",
+        "Zariadenie je väčšie ako 2 TB – to nie je kľúč ani karta.": "El dispositivo es mayor de 2 TB: no es una memoria ni una tarjeta.",
+        "Zariadenie je len na čítanie (prepínač zámku na karte?).": "El dispositivo es de solo lectura (¿interruptor de bloqueo de la tarjeta?).",
+        "Neplatné meno oddielu.": "Nombre de partición no válido.",
+        "FAT32 potrebuje zariadenie aspoň 64 MB – zvoľte exFAT.": "FAT32 necesita un dispositivo de al menos 64 MB: elija exFAT.",
+        "Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova.": "El dispositivo ha cambiado o se ha desconectado entretanto: no se ha borrado nada. Selecciónelo de nuevo.",
+        "Zariadenie sa nedá odpojiť – zatvorte súbory a programy, ktoré ho používajú.": "No se puede desmontar el dispositivo: cierre los archivos y programas que lo usan.",
+        "macOS na vymazanie tohto zariadenia vyžaduje heslo správcu.": "macOS requiere la contraseña de un administrador para borrar este dispositivo.",
+        "Prepisovanie zlyhalo:": "Falló la sobrescritura:",
+        "Nový oddiel sa nepodarilo vytvoriť – naformátujte zariadenie v Diskovej utilite.": "No se pudo crear la nueva partición: formatee el dispositivo en Utilidad de Discos.",
+        "Prepisovanie zrušené – zariadenie je prepísané len čiastočne, ale naformátované ako %@ „%@“.": "Sobrescritura cancelada: el dispositivo solo se ha sobrescrito en parte, pero está formateado como %@ “%@”.",
+        "Hotovo. Zariadenie je celé prepísané nulami a naformátované ako %@ „%@“.": "Hecho. Todo el dispositivo está sobrescrito con ceros y formateado como %@ “%@”.",
+        "Zrušené – nič sa nevymazalo.": "Cancelado: no se ha borrado nada.",
+        "Vymazanie zlyhalo:": "Falló el borrado:",
+        "diskutil sa nepodarilo spustiť.": "No se pudo ejecutar diskutil.",
+        "Hľadám USB kľúče a karty…": "Buscando memorias USB y tarjetas…",
+        "Nenašiel sa žiadny USB kľúč ani karta": "No se encontró ninguna memoria USB ni tarjeta",
+        "Pripojte kľúč alebo vložte kartu a zvoľte príkaz znova. Ponúkajú sa len zariadenia pripojené cez USB alebo čítačku kariet – interné disky nikdy.": "Conecte una memoria o inserte una tarjeta y elija de nuevo el comando. Solo se ofrecen dispositivos conectados por USB o por un lector de tarjetas, nunca discos internos.",
+        "Pripojené, ale nedá sa vymazať:": "Conectados, pero no se pueden borrar:",
+        "Vymazať celý USB kľúč alebo kartu": "Borrar una memoria USB o tarjeta de memoria entera",
+        "Celé zariadenie sa prepíše nulami – všetky oddiely, súbory, voľné miesto aj staré zmazané súbory – a potom sa naformátuje ako jeden prázdny oddiel. Vrátiť sa to nedá.": "Todo el dispositivo se sobrescribe con ceros (todas las particiones, archivos, el espacio libre y los archivos borrados antes) y después se formatea como una única partición vacía. No se puede deshacer.",
+        "Systém súborov:": "Sistema de archivos:",
+        "Meno:": "Nombre:",
+        "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre veľmi citlivé dáta: šifrovaný kľúč, alebo kľúč fyzicky zničiť.": "Las memorias y tarjetas tienen su propio controlador, que oculta parte de la memoria (zona de reserva, celdas desgastadas). Sobrescribir todo el dispositivo impide de forma fiable la recuperación con herramientas habituales (PhotoRec, Recuva…), pero no la lectura de los chips en un laboratorio. Para datos muy sensibles: una memoria cifrada, o destruir físicamente la memoria.",
+        "Vymazať celé zariadenie": "Borrar todo el dispositivo",
+        "Na zariadení nie sú žiadne oddiely.": "No hay particiones en el dispositivo.",
+        "Zmizne:": "Desaparecerá:",
+        "Pozor: zariadenie je väčšie ako 256 GB – skontrolujte, či to nie je externý disk so zálohami.": "Atención: el dispositivo es mayor de 256 GB; compruebe que no sea un disco externo con copias de seguridad.",
+        "FAT32 na zariadení nad 32 GB nepoužije Windows na formátovanie, ale macOS ho vytvorí; súbory nad 4 GB sa naň nezmestia.": "Windows no formatea con FAT32 un dispositivo de más de 32 GB, pero macOS sí lo crea; los archivos de más de 4 GB no caben.",
+        "Meno: najviac %@ znakov – písmená bez diakritiky, číslice, medzera, _ a -.": "Nombre: como máximo %@ caracteres: letras sin acentos, cifras, espacio, _ y -.",
+        "Vymazať celé zariadenie: %@": "Borrar todo el dispositivo: %@",
+        "Prepisujem celé zariadenie – priebeh je v okne Prenosy.": "Sobrescribiendo todo el dispositivo: el progreso está en la ventana Transferencias.",
+        "Treba heslo správcu": "Se necesita la contraseña de administrador",
+        "Po zadaní hesla sa zariadenie vymaže bez zobrazenia priebehu – môže to trvať aj desiatky minút.": "Tras introducir la contraseña, el dispositivo se borra sin mostrar el progreso; puede tardar decenas de minutos.",
+        "Pokračovať s heslom": "Continuar con la contraseña",
+        "Zariadenie je vymazané": "Dispositivo borrado",
+        "Vymazanie zrušené": "Borrado cancelado",
+        "Vymazanie zlyhalo": "Falló el borrado",
+        "Zariadenie je vymazané.": "El dispositivo se ha borrado.",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -7192,6 +7380,53 @@ enum Translations {
         "Kontrola zdroja": "Kontrola zdroje",
         "Zdroj sa medzitým zmenil (rozdielov: %@) – nič sa nezmazalo, dáta sú skopírované v cieli.": "Zdroj se mezitím změnil (rozdílů: %@) – nic se nesmazalo, data jsou zkopírována v cíli.",
         "\nDočasná kópia ostala v %@ – môžu v nej byť súbory, ktoré už na zdroji nie sú a na cieľ sa nedostali. Skontrolujte ju a zmažte ručne.\n": "\nDočasná kopie zůstala v %@ – mohou v ní být soubory, které už na zdroji nejsou a na cíl se nedostaly. Zkontrolujte ji a smažte ručně.\n",
+        "Vymazať celý USB kľúč alebo kartu…": "Vymazat celý USB flash disk nebo paměťovou kartu…",
+        "Nie je to celé zariadenie, len oddiel.": "Není to celé zařízení, jen oddíl.",
+        "Je to obraz disku alebo virtuálny disk.": "Je to obraz disku nebo virtuální disk.",
+        "Nie je pripojené cez USB ani čítačku kariet (%@).": "Není připojeno přes USB ani čtečku karet (%@).",
+        "Je to interný disk.": "Je to interní disk.",
+        "Zariadenie sa nedá vysunúť – nevyzerá ako kľúč ani karta.": "Zařízení nelze vysunout – nevypadá jako flash disk ani karta.",
+        "Je na ňom systém, domovský priečinok alebo táto appka.": "Je na něm systém, domovská složka nebo tato aplikace.",
+        "Je to disk so systémom.": "Je to systémový disk.",
+        "Veľkosť zariadenia sa nedá zistiť.": "Velikost zařízení se nepodařilo zjistit.",
+        "Zariadenie je väčšie ako 2 TB – to nie je kľúč ani karta.": "Zařízení je větší než 2 TB – to není flash disk ani karta.",
+        "Zariadenie je len na čítanie (prepínač zámku na karte?).": "Zařízení je jen pro čtení (přepínač zámku na kartě?).",
+        "Neplatné meno oddielu.": "Neplatný název oddílu.",
+        "FAT32 potrebuje zariadenie aspoň 64 MB – zvoľte exFAT.": "FAT32 potřebuje zařízení alespoň 64 MB – zvolte exFAT.",
+        "Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova.": "Zařízení se mezitím změnilo nebo bylo odpojeno – nic se nevymazalo. Vyberte ho znovu.",
+        "Zariadenie sa nedá odpojiť – zatvorte súbory a programy, ktoré ho používajú.": "Zařízení nelze odpojit – zavřete soubory a programy, které ho používají.",
+        "macOS na vymazanie tohto zariadenia vyžaduje heslo správcu.": "macOS vyžaduje k vymazání tohoto zařízení heslo správce.",
+        "Prepisovanie zlyhalo:": "Přepisování selhalo:",
+        "Nový oddiel sa nepodarilo vytvoriť – naformátujte zariadenie v Diskovej utilite.": "Nový oddíl se nepodařilo vytvořit – naformátujte zařízení v Diskovém nástroji.",
+        "Prepisovanie zrušené – zariadenie je prepísané len čiastočne, ale naformátované ako %@ „%@“.": "Přepisování zrušeno – zařízení je přepsáno jen částečně, ale naformátováno jako %@ „%@“.",
+        "Hotovo. Zariadenie je celé prepísané nulami a naformátované ako %@ „%@“.": "Hotovo. Celé zařízení je přepsáno nulami a naformátováno jako %@ „%@“.",
+        "Zrušené – nič sa nevymazalo.": "Zrušeno – nic se nevymazalo.",
+        "Vymazanie zlyhalo:": "Vymazání selhalo:",
+        "diskutil sa nepodarilo spustiť.": "Nepodařilo se spustit diskutil.",
+        "Hľadám USB kľúče a karty…": "Hledám USB flash disky a karty…",
+        "Nenašiel sa žiadny USB kľúč ani karta": "Nenašel se žádný USB flash disk ani karta",
+        "Pripojte kľúč alebo vložte kartu a zvoľte príkaz znova. Ponúkajú sa len zariadenia pripojené cez USB alebo čítačku kariet – interné disky nikdy.": "Připojte flash disk nebo vložte kartu a zvolte příkaz znovu. Nabízejí se jen zařízení připojená přes USB nebo čtečku karet – interní disky nikdy.",
+        "Pripojené, ale nedá sa vymazať:": "Připojeno, ale nelze vymazat:",
+        "Vymazať celý USB kľúč alebo kartu": "Vymazat celý USB flash disk nebo paměťovou kartu",
+        "Celé zariadenie sa prepíše nulami – všetky oddiely, súbory, voľné miesto aj staré zmazané súbory – a potom sa naformátuje ako jeden prázdny oddiel. Vrátiť sa to nedá.": "Celé zařízení se přepíše nulami – všechny oddíly, soubory, volné místo i staré smazané soubory – a poté se naformátuje jako jeden prázdný oddíl. Nelze to vrátit zpět.",
+        "Systém súborov:": "Souborový systém:",
+        "Meno:": "Název:",
+        "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre veľmi citlivé dáta: šifrovaný kľúč, alebo kľúč fyzicky zničiť.": "Flash disky a karty mají vlastní řadič, který část paměti skrývá (rezerva, opotřebované buňky). Přepsání celého zařízení spolehlivě zabrání obnově běžnými nástroji (PhotoRec, Recuva…), ale ne laboratornímu čtení čipů. Pro velmi citlivá data: šifrovaný flash disk, nebo ho fyzicky zničit.",
+        "Vymazať celé zariadenie": "Vymazat celé zařízení",
+        "Na zariadení nie sú žiadne oddiely.": "Na zařízení nejsou žádné oddíly.",
+        "Zmizne:": "Zmizí:",
+        "Pozor: zariadenie je väčšie ako 256 GB – skontrolujte, či to nie je externý disk so zálohami.": "Pozor: zařízení je větší než 256 GB – zkontrolujte, zda to není externí disk se zálohami.",
+        "FAT32 na zariadení nad 32 GB nepoužije Windows na formátovanie, ale macOS ho vytvorí; súbory nad 4 GB sa naň nezmestia.": "Windows FAT32 na zařízení nad 32 GB k formátování nepoužije, ale macOS ho vytvoří; soubory nad 4 GB se na něj nevejdou.",
+        "Meno: najviac %@ znakov – písmená bez diakritiky, číslice, medzera, _ a -.": "Název: nejvýše %@ znaků – písmena bez diakritiky, číslice, mezera, _ a -.",
+        "Vymazať celé zariadenie: %@": "Vymazat celé zařízení: %@",
+        "Prepisujem celé zariadenie – priebeh je v okne Prenosy.": "Přepisuji celé zařízení – průběh je v okně Přenosy.",
+        "Treba heslo správcu": "Je třeba heslo správce",
+        "Po zadaní hesla sa zariadenie vymaže bez zobrazenia priebehu – môže to trvať aj desiatky minút.": "Po zadání hesla se zařízení vymaže bez zobrazení průběhu – může to trvat i desítky minut.",
+        "Pokračovať s heslom": "Pokračovat s heslem",
+        "Zariadenie je vymazané": "Zařízení je vymazáno",
+        "Vymazanie zrušené": "Vymazání zrušeno",
+        "Vymazanie zlyhalo": "Vymazání selhalo",
+        "Zariadenie je vymazané.": "Zařízení bylo vymazáno.",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -8720,6 +8955,53 @@ enum Translations {
         "Kontrola zdroja": "Sprawdzanie źródła",
         "Zdroj sa medzitým zmenil (rozdielov: %@) – nič sa nezmazalo, dáta sú skopírované v cieli.": "Źródło w międzyczasie się zmieniło (różnic: %@) – nic nie zostało usunięte, dane są skopiowane w miejscu docelowym.",
         "\nDočasná kópia ostala v %@ – môžu v nej byť súbory, ktoré už na zdroji nie sú a na cieľ sa nedostali. Skontrolujte ju a zmažte ručne.\n": "\nKopia tymczasowa pozostała w %@ – mogą w niej być pliki, których już nie ma na źródle, a które nie dotarły do celu. Sprawdź ją i usuń ręcznie.\n",
+        "Vymazať celý USB kľúč alebo kartu…": "Wymaż cały pendrive lub kartę pamięci…",
+        "Nie je to celé zariadenie, len oddiel.": "To nie jest całe urządzenie, tylko partycja.",
+        "Je to obraz disku alebo virtuálny disk.": "To obraz dysku lub dysk wirtualny.",
+        "Nie je pripojené cez USB ani čítačku kariet (%@).": "Nie jest podłączone przez USB ani czytnik kart (%@).",
+        "Je to interný disk.": "To dysk wewnętrzny.",
+        "Zariadenie sa nedá vysunúť – nevyzerá ako kľúč ani karta.": "Urządzenia nie można wysunąć – nie wygląda na pendrive ani kartę.",
+        "Je na ňom systém, domovský priečinok alebo táto appka.": "Znajduje się na nim system, folder domowy lub ta aplikacja.",
+        "Je to disk so systémom.": "To dysk systemowy.",
+        "Veľkosť zariadenia sa nedá zistiť.": "Nie można ustalić rozmiaru urządzenia.",
+        "Zariadenie je väčšie ako 2 TB – to nie je kľúč ani karta.": "Urządzenie jest większe niż 2 TB – to nie pendrive ani karta.",
+        "Zariadenie je len na čítanie (prepínač zámku na karte?).": "Urządzenie jest tylko do odczytu (przełącznik blokady na karcie?).",
+        "Neplatné meno oddielu.": "Nieprawidłowa nazwa partycji.",
+        "FAT32 potrebuje zariadenie aspoň 64 MB – zvoľte exFAT.": "FAT32 wymaga urządzenia o pojemności co najmniej 64 MB – wybierz exFAT.",
+        "Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova.": "Urządzenie w międzyczasie się zmieniło lub zostało odłączone – nic nie zostało wymazane. Wybierz je ponownie.",
+        "Zariadenie sa nedá odpojiť – zatvorte súbory a programy, ktoré ho používajú.": "Nie można odmontować urządzenia – zamknij pliki i programy, które z niego korzystają.",
+        "macOS na vymazanie tohto zariadenia vyžaduje heslo správcu.": "macOS wymaga hasła administratora, aby wymazać to urządzenie.",
+        "Prepisovanie zlyhalo:": "Nadpisywanie nie powiodło się:",
+        "Nový oddiel sa nepodarilo vytvoriť – naformátujte zariadenie v Diskovej utilite.": "Nie udało się utworzyć nowej partycji – sformatuj urządzenie w Narzędziu dyskowym.",
+        "Prepisovanie zrušené – zariadenie je prepísané len čiastočne, ale naformátované ako %@ „%@“.": "Nadpisywanie anulowane – urządzenie zostało nadpisane tylko częściowo, ale jest sformatowane jako %@ „%@”.",
+        "Hotovo. Zariadenie je celé prepísané nulami a naformátované ako %@ „%@“.": "Gotowe. Całe urządzenie jest nadpisane zerami i sformatowane jako %@ „%@”.",
+        "Zrušené – nič sa nevymazalo.": "Anulowano – nic nie zostało wymazane.",
+        "Vymazanie zlyhalo:": "Wymazywanie nie powiodło się:",
+        "diskutil sa nepodarilo spustiť.": "Nie udało się uruchomić diskutil.",
+        "Hľadám USB kľúče a karty…": "Szukam pendrive’ów i kart…",
+        "Nenašiel sa žiadny USB kľúč ani karta": "Nie znaleziono żadnego pendrive’a ani karty",
+        "Pripojte kľúč alebo vložte kartu a zvoľte príkaz znova. Ponúkajú sa len zariadenia pripojené cez USB alebo čítačku kariet – interné disky nikdy.": "Podłącz pendrive lub włóż kartę i wybierz polecenie ponownie. Oferowane są tylko urządzenia podłączone przez USB lub czytnik kart – dyski wewnętrzne nigdy.",
+        "Pripojené, ale nedá sa vymazať:": "Podłączone, ale nie można wymazać:",
+        "Vymazať celý USB kľúč alebo kartu": "Wymaż cały pendrive lub kartę pamięci",
+        "Celé zariadenie sa prepíše nulami – všetky oddiely, súbory, voľné miesto aj staré zmazané súbory – a potom sa naformátuje ako jeden prázdny oddiel. Vrátiť sa to nedá.": "Całe urządzenie zostanie nadpisane zerami – wszystkie partycje, pliki, wolne miejsce i dawno usunięte pliki – a następnie sformatowane jako jedna pusta partycja. Nie można tego cofnąć.",
+        "Systém súborov:": "System plików:",
+        "Meno:": "Nazwa:",
+        "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre veľmi citlivé dáta: šifrovaný kľúč, alebo kľúč fyzicky zničiť.": "Pendrive’y i karty mają własny kontroler, który ukrywa część pamięci (rezerwa, zużyte komórki). Nadpisanie całego urządzenia skutecznie uniemożliwia odzyskanie danych zwykłymi narzędziami (PhotoRec, Recuva…), ale nie odczyt układów w laboratorium. Przy bardzo wrażliwych danych: zaszyfrowany pendrive albo fizyczne zniszczenie pendrive’a.",
+        "Vymazať celé zariadenie": "Wymaż całe urządzenie",
+        "Na zariadení nie sú žiadne oddiely.": "Na urządzeniu nie ma żadnych partycji.",
+        "Zmizne:": "Zniknie:",
+        "Pozor: zariadenie je väčšie ako 256 GB – skontrolujte, či to nie je externý disk so zálohami.": "Uwaga: urządzenie jest większe niż 256 GB – sprawdź, czy to nie jest dysk zewnętrzny z kopiami zapasowymi.",
+        "FAT32 na zariadení nad 32 GB nepoužije Windows na formátovanie, ale macOS ho vytvorí; súbory nad 4 GB sa naň nezmestia.": "Windows nie formatuje urządzeń powyżej 32 GB w systemie FAT32, ale macOS go utworzy; pliki powyżej 4 GB się na nim nie zmieszczą.",
+        "Meno: najviac %@ znakov – písmená bez diakritiky, číslice, medzera, _ a -.": "Nazwa: najwyżej %@ znaków – litery bez znaków diakrytycznych, cyfry, spacja, _ i -.",
+        "Vymazať celé zariadenie: %@": "Wymazać całe urządzenie: %@",
+        "Prepisujem celé zariadenie – priebeh je v okne Prenosy.": "Nadpisuję całe urządzenie – postęp jest w oknie Transfery.",
+        "Treba heslo správcu": "Wymagane hasło administratora",
+        "Po zadaní hesla sa zariadenie vymaže bez zobrazenia priebehu – môže to trvať aj desiatky minút.": "Po wpisaniu hasła urządzenie zostanie wymazane bez wyświetlania postępu – może to potrwać kilkadziesiąt minut.",
+        "Pokračovať s heslom": "Kontynuuj z hasłem",
+        "Zariadenie je vymazané": "Urządzenie wymazane",
+        "Vymazanie zrušené": "Wymazywanie anulowane",
+        "Vymazanie zlyhalo": "Wymazywanie nie powiodło się",
+        "Zariadenie je vymazané.": "Urządzenie zostało wymazane.",
     ]
 
     static func table(_ language: String) -> [String: String] {

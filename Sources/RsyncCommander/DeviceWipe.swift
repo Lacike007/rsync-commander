@@ -19,13 +19,16 @@ enum DeviceWipe {
         var size: Int64
         var partitions: [Partition]
         /// Zariadenie je veľké – skôr disk než kľúč (upozornenie, nie odmietnutie).
-        var large: Bool { size > 256 * 1_000_000_000 }
+        var large: Bool { size > 128 * 1_000_000_000 }
 
         var title: String {
             let size = ByteCountFormatter.string(fromByteCount: self.size, countStyle: .file)
             let names = partitions.map { $0.name }.filter { !$0.isEmpty }
             return "\(media.isEmpty ? id : media) · \(size) · \(bus)" + (names.isEmpty ? "" : " — " + names.joined(separator: ", "))
         }
+
+        /// Odtlačok bez oddielov – po prepísaní nulami oddiely zmiznú, zariadenie je to isté.
+        var baseIdentity: String { [id, media, bus, String(size)].joined(separator: "\n") }
 
         /// Odtlačok na overenie tesne pred zápisom: zariadenie mohlo byť medzitým vymenené za iné.
         var identity: String {
@@ -47,6 +50,10 @@ enum DeviceWipe {
     static func refusal(_ info: [String: Any], systemDisks: Set<String>, allowImages: Bool = false) -> String? {
         let id = info["DeviceIdentifier"] as? String ?? ""
         guard info["WholeDisk"] as? Bool == true, !id.isEmpty else { return L("Nie je to celé zariadenie, len oddiel.") }
+        // Syntetický disk (APFS kontajner) nie je zariadenie – vymazať sa dá len fyzický disk pod ním.
+        if info["APFSPhysicalStores"] != nil {
+            return L("Je to APFS kontajner, nie fyzické zariadenie.")
+        }
         let bus = info["BusProtocol"] as? String ?? ""
         let virtual = (info["VirtualOrPhysical"] as? String ?? "") == "Virtual" || bus == "Disk Image"
         if virtual && !allowImages { return L("Je to obraz disku alebo virtuálny disk.") }
@@ -73,10 +80,17 @@ enum DeviceWipe {
     }
 
     /// Celé disky, na ktorých je systém (/), domovský priečinok alebo táto appka.
-    static func systemDisks() -> Set<String> {
+    /// nil = systémový disk sa nepodarilo zistiť (vtedy sa nič neponúkne).
+    static func systemDisks() -> Set<String>? {
         var result = Set<String>()
         for path in ["/", "/System/Volumes/Data", NSHomeDirectory(), Bundle.main.bundlePath] {
-            if let info = plist(["info", "-plist", path]), let parent = info["ParentWholeDisk"] as? String {
+            // diskutil pozná len prípojný bod zväzku, nie ľubovoľnú cestu.
+            let volume = (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeURLKey]))?.volume?.path ?? path
+            guard let info = plist(["info", "-plist", volume]), let parent = info["ParentWholeDisk"] as? String else {
+                if path == "/" || path == NSHomeDirectory() { return nil }
+                continue
+            }
+            do {
                 result.insert(parent)
                 // APFS: zväzok leží na syntetickom disku; fyzický disk je „APFSPhysicalStores“.
                 if let stores = info["APFSPhysicalStores"] as? [[String: Any]] {
@@ -91,12 +105,28 @@ enum DeviceWipe {
         return result
     }
 
+    /// Ciele Time Machine: mená a prípojné body (`tmutil destinationinfo -X`).
+    static func timeMachine() -> (names: Set<String>, mounts: Set<String>) {
+        guard let output = run("/usr/bin/tmutil", ["destinationinfo", "-X"]), output.status == 0,
+              let object = try? PropertyListSerialization.propertyList(from: Data(output.out.utf8), format: nil) as? [String: Any] else { return ([], []) }
+        var names = Set<String>(), mounts = Set<String>()
+        for d in object["Destinations"] as? [[String: Any]] ?? [] {
+            if let name = d["Name"] as? String, !name.isEmpty { names.insert(name) }
+            if let mount = d["MountPoint"] as? String, !mount.isEmpty { mounts.insert(mount) }
+        }
+        return (names, mounts)
+    }
+
     static var allowImages: Bool { ProcessInfo.processInfo.environment["RSC_WIPE_TEST_IMAGES"] == "1" }
 
     /// Zariadenia, ktoré sa dajú vymazať, a tie ostatné s dôvodom (pre vysvetlenie, prečo tam kľúč nie je).
     static func devices() -> (ok: [Device], refused: [(String, String)]) {
         guard let list = plist(["list", "-plist"]), let whole = list["WholeDisks"] as? [String] else { return ([], []) }
-        let system = systemDisks()
+        // Bez istoty, kde je systém a domovský priečinok, sa neponúkne nič.
+        guard let system = systemDisks() else {
+            return ([], [(L("Tento Mac"), L("Nepodarilo sa zistiť, na ktorom disku je systém – z bezpečnosti sa neponúka žiadne zariadenie."))])
+        }
+        let backups = timeMachine()
         var ok: [Device] = []
         var refused: [(String, String)] = []
         let entries = list["AllDisksAndPartitions"] as? [[String: Any]] ?? []
@@ -110,10 +140,28 @@ enum DeviceWipe {
                 continue
             }
             let entry = entries.first { $0["DeviceIdentifier"] as? String == id } ?? [:]
-            let parts = (entry["Partitions"] as? [[String: Any]] ?? []).map { p in
+            var parts = (entry["Partitions"] as? [[String: Any]] ?? []).map { p in
                 Partition(id: p["DeviceIdentifier"] as? String ?? "", name: p["VolumeName"] as? String ?? "",
                           mountPoint: p["MountPoint"] as? String ?? "", size: (p["Size"] as? NSNumber)?.int64Value ?? 0,
                           uuid: p["VolumeUUID"] as? String ?? p["DiskUUID"] as? String ?? "")
+            }
+            // APFS: zväzky sú na syntetickom disku, ktorého fyzický oddiel leží na tomto zariadení.
+            let partIDs = Set(parts.map { $0.id })
+            for container in entries {
+                let stores = (container["APFSPhysicalStores"] as? [[String: Any]] ?? []).compactMap { $0["DeviceIdentifier"] as? String }
+                guard stores.contains(where: { partIDs.contains($0) }) else { continue }
+                for v in container["APFSVolumes"] as? [[String: Any]] ?? [] {
+                    parts.append(Partition(id: v["DeviceIdentifier"] as? String ?? "", name: v["VolumeName"] as? String ?? "",
+                                           mountPoint: v["MountPoint"] as? String ?? "", size: (v["Size"] as? NSNumber)?.int64Value ?? 0,
+                                           uuid: v["VolumeUUID"] as? String ?? ""))
+                }
+            }
+            // Disk so zálohami Time Machine sa nikdy neponúkne (aj keď je to „len kľúč“).
+            if let backup = parts.first(where: { p in (!p.name.isEmpty && backups.names.contains(p.name)) || (!p.mountPoint.isEmpty && backups.mounts.contains(p.mountPoint))
+                                                    || (!p.mountPoint.isEmpty && FileManager.default.fileExists(atPath: p.mountPoint + "/Backups.backupdb")) }) {
+                refused.append(((info["MediaName"] as? String ?? id),
+                                L("Je na ňom záloha Time Machine („\(backup.name)“). Ak ho naozaj chcete vymazať, najprv ho odoberte v Nastaveniach systému → Time Machine.")))
+                continue
             }
             ok.append(Device(id: id, media: (info["MediaName"] as? String ?? "").trimmingCharacters(in: .whitespaces),
                              bus: info["BusProtocol"] as? String ?? "", size: (info["Size"] as? NSNumber)?.int64Value ?? 0,
@@ -157,9 +205,10 @@ enum DeviceWipe {
             return Result(ok: false, cancelled: false, overwritten: false,
                           message: L("Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova."), needsAdmin: false)
         }
-        if let unmount = run("/usr/sbin/diskutil", ["unmountDisk", "/dev/" + device.id]), unmount.status != 0 {
+        let unmount = run("/usr/sbin/diskutil", ["unmountDisk", "/dev/" + device.id])
+        if unmount?.status != 0 {
             return Result(ok: false, cancelled: false, overwritten: false,
-                          message: L("Zariadenie sa nedá odpojiť – zatvorte súbory a programy, ktoré ho používajú.") + " " + firstLine(unmount.err + unmount.out),
+                          message: L("Zariadenie sa nedá odpojiť – zatvorte súbory a programy, ktoré ho používajú.") + " " + firstLine((unmount?.err ?? "") + (unmount?.out ?? "")),
                           needsAdmin: false)
         }
         var wasCancelled = false
@@ -180,6 +229,14 @@ enum DeviceWipe {
                           message: admin ? L("macOS na vymazanie tohto zariadenia vyžaduje heslo správcu.") : L("Prepisovanie zlyhalo:") + " " + firstLine(text),
                           needsAdmin: admin)
         }
+        // Pred formátovaním znova: je na tom mieste stále to isté zariadenie (kľúč mohol byť vytiahnutý a vložený iný)?
+        let after = plist(["info", "-plist", device.id])
+        let afterBase = after.map { [device.id, ($0["MediaName"] as? String ?? "").trimmingCharacters(in: .whitespaces),
+                                     $0["BusProtocol"] as? String ?? "", String(($0["Size"] as? NSNumber)?.int64Value ?? 0)].joined(separator: "\n") }
+        guard afterBase == device.baseIdentity else {
+            return Result(ok: false, cancelled: wasCancelled, overwritten: overwritten,
+                          message: L("Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril."), needsAdmin: false)
+        }
         // Aj po zrušení sa zariadenie naformátuje, aby ostalo použiteľné.
         let format = run("/usr/sbin/diskutil", ["eraseDisk", fs.diskutilName, label, "MBR", "/dev/" + device.id])
         guard let format, format.status == 0 else {
@@ -199,6 +256,16 @@ enum DeviceWipe {
     static func wipeAsAdmin(_ device: Device, fs: FileSystem, label: String) -> Result {
         guard let label = self.label(label, fs: fs), device.id.range(of: "^disk[0-9]+$", options: .regularExpression) != nil else {
             return Result(ok: false, cancelled: false, overwritten: false, message: L("Neplatné meno oddielu."), needsAdmin: false)
+        }
+        // Najprv len heslo (macOS si ho na pár minút zapamätá), až potom kontrola zariadenia – okno s heslom môže
+        // byť otvorené dlho a kľúč sa medzitým dá vymeniť.
+        var authError: NSDictionary?
+        _ = NSAppleScript(source: "do shell script \"/usr/bin/true\" with administrator privileges")?.executeAndReturnError(&authError)
+        if let authError {
+            let cancelled = (authError[NSAppleScript.errorNumber] as? Int) == -128
+            return Result(ok: false, cancelled: cancelled, overwritten: false,
+                          message: cancelled ? L("Zrušené – nič sa nevymazalo.") : L("Vymazanie zlyhalo:") + " " + (authError[NSAppleScript.errorMessage] as? String ?? ""),
+                          needsAdmin: false)
         }
         guard let now = devices().ok.first(where: { $0.id == device.id }), now.identity == device.identity else {
             return Result(ok: false, cancelled: false, overwritten: false,
@@ -304,6 +371,8 @@ enum DeviceWipe {
         var image = stick; image["BusProtocol"] = "Disk Image"; image["VirtualOrPhysical"] = "Virtual"
         expect(refusal(image, systemDisks: []) != nil && refusal(image, systemDisks: [], allowImages: true) == nil, "obraz disku len v teste")
         expect(refusal(stick, systemDisks: ["disk4"]) != nil, "disk so systémom/domovom/appkou sa odmietne")
+        var synthesized = image; synthesized["APFSPhysicalStores"] = [["APFSPhysicalStore": "disk4s2"]]
+        expect(refusal(synthesized, systemDisks: [], allowImages: true) != nil, "APFS kontajner sa odmietne")
         var huge = stick; huge["Size"] = NSNumber(value: 3_000_000_000_000)
         expect(refusal(huge, systemDisks: []) != nil, "nad 2 TB sa odmietne")
         var locked = stick; locked["WritableMedia"] = false

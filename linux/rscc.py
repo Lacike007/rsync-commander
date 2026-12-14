@@ -2443,6 +2443,7 @@ Utilisation :
   rscc sum FICHIER…          sommes de contrôle (--sha256, --md5, --sha1, --sha512, --crc32, --check FICHIER)
   rscc fav                   favoris de l’app
   rscc rm CHEMIN…            supprimer : vers la Corbeille, --permanent définitivement, --overwrite écraser et supprimer
+  rscc wipe-device …         effacer toute une clé USB ou carte mémoire (écraser avec des zéros et reformater)
   rscc mcp                   outils pour les applications d’IA (Claude …) : rscc mcp --help
   rscc ui [GAUCHE [DROIT]]   deux panneaux comme dans mc (F5 copier, F6 déplacer, F10 quitter)
   rscc policy                mots de passe enregistrés pour tout l’ordinateur (modifier : sudo rscc policy saved-passwords on|off)
@@ -2498,6 +2499,19 @@ Supprime des éléments sur cet ordinateur (pas sur un serveur). Par défaut, il
                     ne restaurent plus le fichier ; fiable sur clé USB, carte et disque dur, pas sur SSD ni disque réseau.
                     Les liens ne sont pas suivis, un fichier ayant un autre nom (lien physique) n’est pas écrasé. Ctrl+C annule.
   -y, --yes         sans question (sinon elle est posée ; --overwrite demande de calculer une petite somme)""",
+        "wipe-device": """rscc wipe-device [APPAREIL] [--fs exfat|fat32] [--name NOM] [-y]
+Efface TOUTE une clé USB ou carte mémoire : chaque secteur est écrasé avec des zéros (l’espace libre et les anciens
+fichiers supprimés aussi) et une seule partition est créée. Sans argument, liste les appareils qui peuvent être effacés
+(seulement des clés USB et des cartes, jamais un disque interne, un disque système ou une partition ; 2 To au maximum).
+      --fs exfat|fat32  système de fichiers de la nouvelle partition (exfat par défaut ; FAT32 sous Windows jusqu’à 32 Go seulement)
+      --name NOM        nom de la partition (exFAT 15 caractères au maximum, FAT32 11 majuscules)
+  -y, --yes             sans question – affiche alors seulement ce qui est effacé ; sans terminal, --yes est obligatoire
+Juste avant l’écriture, il est vérifié que c’est toujours le même appareil (numéro de série, taille, modèle). Ctrl+C annule ;
+la clé reste alors inutilisable jusqu’à un nouveau formatage (sous Windows, impossible d’annuler après l’autorisation de
+l’administrateur).
+En toute honnêteté : les clés et les cartes ont leur propre contrôleur qui masque une partie de la mémoire ; l’écrasement empêche
+la récupération avec les outils courants (PhotoRec, Recuva…), pas la lecture des puces en laboratoire. Pour des données sensibles, utilisez une clé chiffrée.
+Linux : UDisks2 requis (udisks2, gdbus). Windows : autorisation de l’administrateur (UAC). macOS : dans la fenêtre de l’app.""",
         "fav": """rscc fav [--json]
 rscc fav add CHEMIN [--name NOM]
 rscc fav remove NOM|CHEMIN
@@ -2534,6 +2548,7 @@ Uso:
   rscc sum ARCHIVO…             sumas de comprobación (--sha256, --md5, --sha1, --sha512, --crc32, --check ARCHIVO)
   rscc fav                      favoritos de la app
   rscc rm RUTA…                 eliminar: a la Papelera, --permanent para siempre, --overwrite sobrescribir y eliminar
+  rscc wipe-device …         borrar una memoria USB o tarjeta de memoria entera (sobrescribir con ceros y volver a formatear)
   rscc mcp                      herramientas para aplicaciones de IA (Claude …): rscc mcp --help
   rscc ui [IZQUIERDO [DERECHO]] dos paneles como en mc (F5 copiar, F6 mover, F10 salir)
   rscc policy                   contraseñas guardadas para todo el equipo (cambiar: sudo rscc policy saved-passwords on|off)
@@ -2589,6 +2604,19 @@ Elimina elementos en este equipo (no en un servidor). Por defecto van a la Papel
                     el archivo; fiable en memoria USB, tarjeta y disco duro, no en SSD ni en disco de red.
                     No se siguen los enlaces; un archivo con otro nombre (enlace duro) no se sobrescribe. Ctrl+C cancela.
   -y, --yes         sin pregunta (si no, pregunta; --overwrite pide resolver una pequeña suma)""",
+        "wipe-device": """rscc wipe-device [DISPOSITIVO] [--fs exfat|fat32] [--name NOMBRE] [-y]
+Borra TODA una memoria USB o tarjeta de memoria: cada sector se sobrescribe con ceros (también el espacio libre y los
+archivos borrados antes) y se crea una única partición. Sin argumento, lista los dispositivos que se pueden borrar
+(solo memorias USB y tarjetas, nunca un disco interno, un disco del sistema ni una partición; como máximo 2 TB).
+      --fs exfat|fat32  sistema de archivos de la nueva partición (por defecto exfat; FAT32 en Windows solo hasta 32 GB)
+      --name NOMBRE     nombre de la partición (exFAT como máximo 15 caracteres, FAT32 11 mayúsculas)
+  -y, --yes             sin pregunta: entonces solo muestra lo que se borra; sin terminal, --yes es obligatorio
+Justo antes de escribir se comprueba que sigue siendo el mismo dispositivo (número de serie, tamaño, modelo). Ctrl+C cancela;
+la memoria queda entonces inutilizable hasta que se vuelva a formatear (en Windows no se puede cancelar tras el permiso de
+administrador).
+Con honestidad: las memorias y tarjetas tienen su propio controlador, que oculta parte de la memoria; sobrescribir impide la
+recuperación con herramientas habituales (PhotoRec, Recuva…), no la lectura de los chips en un laboratorio. Para datos sensibles, use una memoria cifrada.
+Linux: hace falta UDisks2 (udisks2, gdbus). Windows: permiso de administrador (UAC). macOS: en la ventana de la aplicación.""",
         "fav": """rscc fav [--json]
 rscc fav add RUTA [--name NOMBRE]
 rscc fav remove NOMBRE|RUTA
@@ -2623,6 +2651,7 @@ Použití:
   rscc sum SOUBOR…           kontrolní součty (--sha256, --md5, --sha1, --sha512, --crc32, --check SOUBOR)
   rscc fav                   oblíbené položky z aplikace
   rscc rm CESTA…             smazat: do Koše, --permanent natrvalo, --overwrite přepsat a smazat
+  rscc wipe-device …         vymazat celý USB flash disk nebo paměťovou kartu (přepsat nulami a znovu naformátovat)
   rscc mcp                   nástroje pro aplikace s AI (Claude …): rscc mcp --help
   rscc ui [LEVÝ [PRAVÝ]]     dva panely jako v mc (F5 kopírovat, F6 přesunout, F10 konec)
   rscc policy                uložená hesla pro celý počítač (změna: sudo rscc policy saved-passwords on|off)
@@ -2678,6 +2707,18 @@ Smaže položky na tomto počítači (ne na serveru). Výchozí je přesun do Ko
                     spolehlivé na USB klíči, kartě a pevném disku, ne na SSD ani síťovém disku.
                     Odkazy se nesledují, soubor s dalším jménem (pevný odkaz) se nepřepíše. Ctrl+C zruší.
   -y, --yes         bez dotazu (jinak se ptá; u --overwrite je třeba spočítat malý součet)""",
+        "wipe-device": """rscc wipe-device [ZAŘÍZENÍ] [--fs exfat|fat32] [--name NÁZEV] [-y]
+Vymaže CELÝ USB flash disk nebo paměťovou kartu: každý sektor se přepíše nulami (i volné místo a staré smazané
+soubory) a vytvoří se jeden oddíl. Bez argumentu vypíše zařízení, která lze vymazat (jen USB flash disky
+a karty, nikdy interní disk, systémový disk ani oddíl; nejvýše 2 TB).
+      --fs exfat|fat32  souborový systém nového oddílu (výchozí exfat; FAT32 ve Windows jen do 32 GB)
+      --name NÁZEV      název oddílu (exFAT nejvýše 15 znaků, FAT32 11 velkých písmen)
+  -y, --yes             bez otázky – pak se jen vypíše, co se maže; bez terminálu je --yes nutné
+Těsně před zápisem se ověří, že je to stále stejné zařízení (sériové číslo, velikost, model). Ctrl+C zruší,
+flash disk pak zůstane nepoužitelný, dokud se znovu nenaformátuje (ve Windows nelze po potvrzení správce zrušit).
+Upřímně: flash disky a karty mají vlastní řadič, který část paměti skrývá; přepsání zabrání obnově běžnými
+nástroji (PhotoRec, Recuva…), ne laboratornímu čtení čipů. Pro citlivá data šifrovaný flash disk.
+Linux: je třeba UDisks2 (udisks2, gdbus). Windows: potvrzení správce (UAC). macOS: v okně aplikace.""",
         "fav": """rscc fav [--json]
 rscc fav add CESTA [--name JMÉNO]
 rscc fav remove JMÉNO|CESTA
@@ -2711,6 +2752,7 @@ Użycie:
   rscc sum PLIK…             sumy kontrolne (--sha256, --md5, --sha1, --sha512, --crc32, --check PLIK)
   rscc fav                   ulubione z aplikacji
   rscc rm ŚCIEŻKA…           usuń: do Kosza, --permanent na stałe, --overwrite nadpisz i usuń
+  rscc wipe-device …         wymazać cały pendrive lub kartę pamięci (nadpisać zerami i sformatować ponownie)
   rscc mcp                   narzędzia dla aplikacji AI (Claude …): rscc mcp --help
   rscc ui [LEWY [PRAWY]]     dwa panele jak w mc (F5 kopiuj, F6 przenieś, F10 koniec)
   rscc policy                zapisane hasła dla całego komputera (zmiana: sudo rscc policy saved-passwords on|off)
@@ -2766,6 +2808,18 @@ Usuwa elementy na tym komputerze (nie na serwerze). Domyślnie trafiają do Kosz
                     niezawodne na pendrivie, karcie i dysku twardym, nie na SSD ani dysku sieciowym.
                     Dowiązania nie są śledzone, plik z inną nazwą (dowiązanie twarde) nie jest nadpisywany. Ctrl+C anuluje.
   -y, --yes         bez pytania (inaczej pyta; przy --overwrite trzeba obliczyć małą sumę)""",
+        "wipe-device": """rscc wipe-device [URZĄDZENIE] [--fs exfat|fat32] [--name NAZWA] [-y]
+Wymazuje CAŁY pendrive lub kartę pamięci: każdy sektor zostaje nadpisany zerami (także wolne miejsce i dawno usunięte
+pliki) i powstaje jedna partycja. Bez argumentu wypisuje urządzenia, które można wymazać (tylko pendrive’y
+i karty, nigdy dysk wewnętrzny, dysk systemowy ani partycja; najwyżej 2 TB).
+      --fs exfat|fat32  system plików nowej partycji (domyślnie exfat; FAT32 w systemie Windows tylko do 32 GB)
+      --name NAZWA      nazwa partycji (exFAT najwyżej 15 znaków, FAT32 11 wielkich liter)
+  -y, --yes             bez pytania – wtedy tylko wypisuje, co zostanie wymazane; bez terminala --yes jest konieczne
+Tuż przed zapisem sprawdzane jest, czy to nadal to samo urządzenie (numer seryjny, rozmiar, model). Ctrl+C anuluje;
+pendrive pozostaje wtedy bezużyteczny, dopóki nie zostanie sformatowany ponownie (w systemie Windows po zgodzie administratora nie można anulować).
+Uczciwie: pendrive’y i karty mają własny kontroler, który ukrywa część pamięci; nadpisanie uniemożliwia odzyskanie
+zwykłymi narzędziami (PhotoRec, Recuva…), ale nie odczyt układów w laboratorium. Przy wrażliwych danych używaj zaszyfrowanego pendrive’a.
+Linux: potrzebny UDisks2 (udisks2, gdbus). Windows: zgoda administratora (UAC). macOS: w oknie aplikacji.""",
         "fav": """rscc fav [--json]
 rscc fav add ŚCIEŻKA [--name NAZWA]
 rscc fav remove NAZWA|ŚCIEŻKA

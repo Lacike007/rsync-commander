@@ -162,7 +162,7 @@ final class DeviceWipeFlow: NSObject, NSTextFieldDelegate {
             }
         }
         if device.large {
-            lines.append(L("Pozor: zariadenie je väčšie ako 256 GB – skontrolujte, či to nie je externý disk so zálohami."))
+            lines.append(L("Pozor: zariadenie je väčšie ako 128 GB – skontrolujte, či to nie je externý disk so zálohami."))
         }
         let fs = DeviceWipe.FileSystem.allCases[max(0, fsPopup.indexOfSelectedItem)]
         if fs == .fat32 && device.size > 32_000_000_000 {
