@@ -1532,5 +1532,13 @@
  "Nechať bežať na pozadí": "Continuer en arrière-plan",
  "Ukončiť pri zatvorení okna": "Quitter à la fermeture de la fenêtre",
  "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.": "Fermer la fenêtre ne quitte pas l’app – une icône reste dans la zone de notification près de l’horloge, qui affiche aussi la progression. Windows la cache souvent sous la flèche ^ à côté de l’horloge.",
- "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Fermer la fenêtre ne quitte pas l’app – une icône reste dans la zone de notification, qui affiche aussi la progression. Certains bureaux la rangent dans un menu ou ne l’affichent qu’avec une extension."
+ "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Fermer la fenêtre ne quitte pas l’app – une icône reste dans la zone de notification, qui affiche aussi la progression. Certains bureaux la rangent dans un menu ou ne l’affichent qu’avec une extension.",
+ "Vzhľad": "Apparence",
+ "Súbory a prenosy": "Fichiers et transferts",
+ "Súbory": "Fichiers",
+ "Bezpečnosť": "Sécurité",
+ "Terminál": "Terminal",
+ "Základ": "Essentiel",
+ "Pri mazaní ponúkať aj „Prepísať a zmazať“": "Lors de la suppression, proposer aussi « Écraser et supprimer »",
+ "Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.": "Le fichier est écrasé par des données aléatoires avant d’être supprimé, si bien que les logiciels de récupération courants ne peuvent pas le restaurer. Prévu pour les clés USB et les cartes mémoire ; sur un SSD ce n’est pas fiable."
 }

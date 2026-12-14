@@ -1802,8 +1802,12 @@ rc.open_external = real_open
 rc.Prefs.set("aiService", "claude")
 QApplication.clipboard().clear()
 settings_dialog = rc.SettingsDialog(window, "ai")
-check(settings_dialog.tabs.count() == 4 and settings_dialog.tabs.currentWidget() is settings_dialog.ai_tab, "AI: karta v Nastaveniach")
-check(settings_dialog.tabs.tabText(3) == "MCP", "MCP: samostatná karta v Nastaveniach")
+check(settings_dialog.tabs.count() == 6 and settings_dialog.tabs.currentWidget() is settings_dialog.ai_tabs
+      and settings_dialog.ai_tabs.currentWidget() is settings_dialog.ai_tab, "AI: karta v Nastaveniach")
+check(settings_dialog.ai_tabs.tabText(2) == "MCP", "MCP: vnútorná karta pod AI")
+check([settings_dialog.tabs.tabText(i) for i in range(6)] == [rc.T(t) for t in ("Všeobecné", "Vzhľad", "Súbory a prenosy", "Bezpečnosť", "Terminál")] + ["AI"]
+      and settings_dialog.files_tabs.count() == 2, "Nastavenia: šesť kariet ako na macOS, Súbory a prenosy s dvoma vnútornými")
+check(settings_dialog.offer_shred.isChecked(), "Nastavenia: ponuka „Prepísať a zmazať“ je predvolene zapnutá")
 # Dlhé poznámky: prvá veta a „Viac…“ (nie po skratke), rozbalenie ukáže celý text.
 check(rc.first_sentence("Prvá veta. Druhá veta.") == "Prvá veta." and rc.first_sentence("Ako napr. Ollama doma. Ďalej.") == "Ako napr. Ollama doma."
       and rc.first_sentence("Spýtať sa AI… Vyberte otázku.") == "Spýtať sa AI…" and rc.first_sentence("Jedna veta.") == "Jedna veta.",
@@ -2154,7 +2158,7 @@ else:
     tidy_window.done(0)
 
 settings_dialog = rc.SettingsDialog(window, "aiapi")
-check(settings_dialog.tabs.currentWidget() is settings_dialog.ai_api_tab and settings_dialog.ai_api_tab.base.isVisibleTo(settings_dialog.ai_api_tab),
+check(settings_dialog.ai_tabs.currentWidget() is settings_dialog.ai_api_tab and settings_dialog.ai_api_tab.base.isVisibleTo(settings_dialog.ai_api_tab),
       "AI API: karta AI s kľúčom")
 settings_dialog.done(0)
 fake.shutdown()

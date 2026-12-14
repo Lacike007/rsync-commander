@@ -1532,5 +1532,13 @@
  "Nechať bežať na pozadí": "Seguir en segundo plano",
  "Ukončiť pri zatvorení okna": "Salir al cerrar la ventana",
  "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.": "Cerrar la ventana no cierra la app: queda un icono en el área de notificación junto al reloj, que también muestra el progreso. Windows suele ocultarlo bajo la flecha ^ junto al reloj.",
- "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Cerrar la ventana no cierra la app: queda un icono en la bandeja del sistema, que también muestra el progreso. Algunos escritorios lo esconden en un menú o solo lo muestran con una extensión."
+ "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Cerrar la ventana no cierra la app: queda un icono en la bandeja del sistema, que también muestra el progreso. Algunos escritorios lo esconden en un menú o solo lo muestran con una extensión.",
+ "Vzhľad": "Apariencia",
+ "Súbory a prenosy": "Archivos y transferencias",
+ "Súbory": "Archivos",
+ "Bezpečnosť": "Seguridad",
+ "Terminál": "Terminal",
+ "Základ": "Básico",
+ "Pri mazaní ponúkať aj „Prepísať a zmazať“": "Al eliminar, ofrecer también «Sobrescribir y eliminar»",
+ "Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.": "El archivo se sobrescribe con datos aleatorios antes de eliminarse, así que los programas de recuperación habituales no pueden restaurarlo. Pensado para memorias USB y tarjetas de memoria; en un SSD no es fiable."
 }

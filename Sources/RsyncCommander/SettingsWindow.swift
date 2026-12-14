@@ -3,8 +3,9 @@
 import AppKit
 import UniformTypeIdentifiers
 
-final class SettingsWindowController: NSObject, NSWindowDelegate {
+final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDelegate {
     let window: NSWindow
+    private let shredToggle = NSButton(checkboxWithTitle: L("Pri mazaní ponúkať aj „Prepísať a zmazať“"), target: nil, action: nil)
     private let iconToggle = NSButton(checkboxWithTitle: L("Zobrazovať ikonu v menu lište"), target: nil, action: nil)
     private let quitToggle = NSButton(checkboxWithTitle: L("Zatvorením okna appku ukončiť (nebeží na pozadí)"), target: nil, action: nil)
     private let language = NSPopUpButton()
@@ -37,6 +38,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     private let apiPane = AIAPISettingsPane()
     private let mcpPane = MCPSettingsPane()
     private var tabContents: [NSView] = []
+    private var innerTabs: [NSTabView] = []
     private var tabsWidth: NSLayoutConstraint?
     private var tabsHeight: NSLayoutConstraint?
 
@@ -55,6 +57,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         iconToggle.target = self
         iconToggle.action = #selector(iconToggled)
         iconToggle.state = Preferences.showMenuBarIcon ? .on : .off
+        shredToggle.target = self
+        shredToggle.action = #selector(shredToggled)
+        shredToggle.state = Preferences.offerOverwriteDelete ? .on : .off
         quitToggle.target = self
         quitToggle.action = #selector(quitToggled)
         quitToggle.state = Preferences.quitOnWindowClose ? .on : .off
@@ -198,24 +203,25 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         version.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         version.textColor = .secondaryLabelColor
         version.isSelectable = true
-        let column = NSStackView(views: [iconToggle, note, quitToggle, languageRow, appearanceRow, themeRow, customBox, editorRow, recentRow, overwriteToggle, busyRow, folderToggle, wrappingCheckbox(ejectToggle), savePasswordsToggle, passwordsPolicyRow(), confirmToggle, updateToggle, wrappingCheckbox(panesToggle), toolsButton, version])
-        column.orientation = .vertical
-        column.alignment = .leading
-        column.spacing = 10
-        column.setCustomSpacing(18, after: note)
-        column.translatesAutoresizingMaskIntoConstraints = false
+        let shredNote = NSTextField(wrappingLabelWithString: L("Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé."))
+        shredNote.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        shredNote.textColor = .secondaryLabelColor
+        shredNote.preferredMaxLayoutWidth = 385
+        let terminalButton = NSButton(title: L("Terminálová verzia…"), target: self, action: #selector(terminalTapped))
+        terminalButton.bezelStyle = .rounded
 
-        let content = NSView()
-        content.addSubview(column)
-        NSLayoutConstraint.activate([
-            column.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
-            column.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -20),
-            column.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
-            column.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
-            column.widthAnchor.constraint(equalToConstant: 412),
-        ])
-
-        // Karty AI (prehliadač a agent), AI s kľúčom (odpovede cez API) a MCP (Rsync Commander ako nástroj pre AI).
+        // Stĺpec volieb jednej karty (odsadená poznámka patrí k políčku nad ňou).
+        func column(_ views: [NSView], notes: [NSView] = []) -> NSStackView {
+            let stack = NSStackView(views: views)
+            stack.orientation = .vertical
+            stack.alignment = .leading
+            stack.spacing = 10
+            for noteView in notes {
+                if let index = views.firstIndex(of: noteView), index > 0 { stack.setCustomSpacing(4, after: views[index - 1]) }
+                stack.setCustomSpacing(14, after: noteView)
+            }
+            return stack
+        }
         func page(_ column: NSView) -> NSView {
             let page = NSView()
             column.translatesAutoresizingMaskIntoConstraints = false
@@ -229,8 +235,48 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             ])
             return page
         }
-        let pages = [(content, "general", L("Všeobecné")), (page(aiPane.view), "ai", "AI"),
-                     (page(apiPane.view), "aiapi", L("AI s kľúčom")), (page(mcpPane.view), "mcp", "MCP")]
+        // Vnútorné karty (Súbory / Prenosy, Základ / AI s kľúčom / MCP): veľkosť podľa najvyššej z nich.
+        func inner(_ items: [(NSView, String, String)]) -> NSView {
+            let tabView = NSTabView()
+            tabView.controlSize = .small
+            tabView.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+            for (view, id, label) in items {
+                let item = NSTabViewItem(identifier: id)
+                item.label = label
+                item.view = view
+                tabView.addTabViewItem(item)
+            }
+            innerTabs.append(tabView)
+            tabView.delegate = self
+            let fitting = items.map { $0.0.fittingSize }
+            let holder = InnerTabsHolder(tabView: tabView, pages: items.map { $0.0 })
+            holder.addSubview(tabView)
+            tabView.translatesAutoresizingMaskIntoConstraints = false
+            let width = tabView.widthAnchor.constraint(equalToConstant: (fitting.map(\.width).max() ?? 440) + 16)
+            let height = tabView.heightAnchor.constraint(equalToConstant: (fitting.map(\.height).max() ?? 300) + 36)
+            holder.width = width
+            holder.height = height
+            NSLayoutConstraint.activate([
+                tabView.topAnchor.constraint(equalTo: holder.topAnchor, constant: 10),
+                tabView.bottomAnchor.constraint(equalTo: holder.bottomAnchor, constant: -10),
+                tabView.leadingAnchor.constraint(equalTo: holder.leadingAnchor, constant: 10),
+                tabView.trailingAnchor.constraint(equalTo: holder.trailingAnchor, constant: -10),
+                width, height,
+            ])
+            return holder
+        }
+
+        let general = page(column([iconToggle, note, quitToggle, languageRow, updateToggle, toolsButton, version], notes: [note]))
+        let looks = page(column([appearanceRow, themeRow, customBox]))
+        let files = page(column([editorRow, overwriteToggle, wrappingCheckbox(shredToggle), shredNote, folderToggle, recentRow], notes: [shredNote]))
+        let transfersPage = page(column([busyRow, wrappingCheckbox(ejectToggle)]))
+        let security = page(column([savePasswordsToggle, passwordsPolicyRow(), confirmToggle]))
+        let terminal = page(column([wrappingCheckbox(panesToggle), terminalButton]))
+        let pages = [(general, "general", L("Všeobecné")), (looks, "looks", L("Vzhľad")),
+                     (inner([(files, "files", L("Súbory")), (transfersPage, "transfers", L("Prenosy"))]), "filesTransfers", L("Súbory a prenosy")),
+                     (security, "security", L("Bezpečnosť")), (terminal, "terminal", L("Terminál")),
+                     (inner([(page(aiPane.view), "ai", L("Základ")), (page(apiPane.view), "aiapi", L("AI s kľúčom")),
+                             (page(mcpPane.view), "mcp", "MCP")]), "aiTabs", "AI")]
         for (view, id, label) in pages {
             let item = NSTabViewItem(identifier: id)
             item.label = label
@@ -238,6 +284,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             tabs.addTabViewItem(item)
         }
         tabContents = pages.map { $0.0 }
+        tabs.delegate = self
         tabs.translatesAutoresizingMaskIntoConstraints = false
         let root = NSView()
         root.addSubview(tabs)
@@ -277,16 +324,25 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Veľkosť kariet podľa najvyššej z nich (pri zmene obsahu sa okno prispôsobí, horný okraj ostane).
+    /// Šírka podľa najširšej karty (okno pri prepínaní neskáče do strán), výška podľa vybranej karty –
+    /// krátke karty tak nemajú prázdne miesto po najdlhšej (AI). Horný okraj okna ostane na mieste.
     private func fitTabs(keepTop: Bool = false) {
+        for holder in tabContents.compactMap({ $0 as? InnerTabsHolder }) { holder.fit() }
         let fitting = tabContents.map(\.fittingSize)
+        let selected = (tabs.selectedTabViewItem?.view ?? tabContents.first)?.fittingSize.height ?? 400
         tabsWidth?.constant = (fitting.map(\.width).max() ?? 460) + 16
-        tabsHeight?.constant = (fitting.map(\.height).max() ?? 400) + 40
+        tabsHeight?.constant = selected + 40
         guard keepTop, let root = window.contentView else { return }
         let top = window.frame.maxY
         root.layoutSubtreeIfNeeded()
         var frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: root.fittingSize))
         frame.origin = NSPoint(x: window.frame.minX, y: top - frame.height)
-        window.setFrame(frame, display: true, animate: false)
+        window.setFrame(frame, display: true, animate: window.isVisible)
+    }
+
+    func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+        guard !tabContents.isEmpty else { return }
+        fitTabs(keepTop: true)
     }
 
     /// Každú kartu vykreslí do <priečinok>/settings-<id>.png (ladenie rozloženia).
@@ -294,14 +350,23 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         let controller = SettingsWindowController()
         controller.window.appearance = NSAppearance(named: .aqua)
         let root = controller.window.contentView!
-        for item in controller.tabs.tabViewItems {
-            controller.tabs.selectTabViewItem(item)
+        func shoot(_ id: String) {
             root.layoutSubtreeIfNeeded()
-            guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { continue }
+            guard let rep = root.bitmapImageRepForCachingDisplay(in: root.bounds) else { return }
             root.cacheDisplay(in: root.bounds, to: rep)
-            let id = (item.identifier as? String) ?? "tab"
             try? rep.representation(using: .png, properties: [:])?
                 .write(to: URL(fileURLWithPath: folder).appendingPathComponent("settings-\(id).png"))
+        }
+        for item in controller.tabs.tabViewItems {
+            controller.tabs.selectTabViewItem(item)
+            if let holder = item.view as? InnerTabsHolder {
+                for sub in holder.tabView.tabViewItems {
+                    holder.tabView.selectTabViewItem(sub)
+                    shoot((sub.identifier as? String) ?? "tab")
+                }
+            } else {
+                shoot((item.identifier as? String) ?? "tab")
+            }
         }
     }
 
@@ -314,8 +379,20 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
     }
 
     func showAI(api: Bool = false) {
-        tabs.selectTabViewItem(withIdentifier: api || AIAPI.enabled ? "aiapi" : "ai")
+        tabs.selectTabViewItem(withIdentifier: "aiTabs")
+        for tabView in innerTabs where tabView.indexOfTabViewItem(withIdentifier: "ai") != NSNotFound {
+            tabView.selectTabViewItem(withIdentifier: api || AIAPI.enabled ? "aiapi" : "ai")
+        }
         show()
+    }
+
+    @objc private func shredToggled() {
+        Preferences.offerOverwriteDelete = shredToggle.state == .on
+    }
+
+    @objc private func terminalTapped() {
+        NSApp.activate(ignoringOtherApps: true)
+        TerminalCommand.show()
     }
 
     @objc private func quitToggled() {
@@ -558,6 +635,28 @@ enum FolderHandler {
         NSWorkspace.shared.setDefaultApplication(at: app, toOpen: .folder) { _ in
             DispatchQueue.main.async { completion(saved && isDefault == on) }
         }
+    }
+}
+/// Obal vnútorných kariet: drží veľkosť podľa najvyššej vnútornej karty (pri „Viac…“ sa prepočíta).
+final class InnerTabsHolder: NSView {
+    let tabView: NSTabView
+    let pages: [NSView]
+    var width: NSLayoutConstraint?
+    var height: NSLayoutConstraint?
+
+    init(tabView: NSTabView, pages: [NSView]) {
+        self.tabView = tabView
+        self.pages = pages
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    /// Šírka podľa najširšej vnútornej karty, výška podľa vybranej.
+    func fit() {
+        let fitting = pages.map(\.fittingSize)
+        width?.constant = (fitting.map(\.width).max() ?? 440) + 16
+        height?.constant = (tabView.selectedTabViewItem?.view?.fittingSize.height ?? fitting.first?.height ?? 300) + 36
     }
 }
 #endif

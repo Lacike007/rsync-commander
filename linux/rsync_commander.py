@@ -1327,6 +1327,15 @@ EN = {
     "Ukončiť pri zatvorení okna": "Quit When the Window Closes",
     "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.": "Closing the window does not quit the app – an icon stays in the notification area next to the clock, which also shows transfer progress. Windows often hides it under the ^ arrow next to the clock.",
     "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Closing the window does not quit the app – an icon stays in the system tray, which also shows transfer progress. Some desktops tuck the icon into a menu or show it only with an extension.",
+    "Vzhľad": "Appearance",
+    "Súbory a prenosy": "Files & Transfers",
+    "Súbory": "Files",
+    "Prenosy": "Transfers",
+    "Bezpečnosť": "Security",
+    "Terminál": "Terminal",
+    "Základ": "Basics",
+    "Pri mazaní ponúkať aj „Prepísať a zmazať“": "When deleting, also offer “Overwrite and Delete”",
+    "Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.": "The file is overwritten with random data before it is deleted, so ordinary recovery programs cannot restore it. Meant for USB sticks and memory cards; on an SSD it is not reliable.",
 }
 
 
@@ -2802,7 +2811,7 @@ class ConvertDialog(QDialog):
 class Prefs:
     """Voľby z okna Nastavenia (tie isté kľúče ako na macOS)."""
     DEFAULTS = {"askBeforeOverwrite": True, "queueTransfers": False, "checkForUpdates": True, "showMenuBarIcon": True,
-                "saveServerPasswords": True}
+                "saveServerPasswords": True, "offerOverwriteDelete": True}
 
     @staticmethod
     def flag(key: str) -> bool:
@@ -6320,6 +6329,8 @@ GVFS_NETWORK_PREFIXES = ("smb-share:", "smb-server:", "afp-volume:", "afp-server
                          "dav:", "davs:", "dav+sd:", "davs+sd:", "google-drive:", "onedrive:")
 # Voľba v Nastaveniach: pri odchode panela zo sieťového disku ponúknuť jeho vysunutie (predvolene vypnutá).
 OFFER_EJECT_KEY = "offerEjectNetworkDisk"
+# Voľba v Nastaveniach: pri mazaní ponúkať aj „Prepísať a zmazať“ (predvolene zapnutá; rscc ju číta tiež).
+OFFER_SHRED_KEY = "offerOverwriteDelete"
 
 
 def unescape_mount(text: str) -> str:
@@ -14757,38 +14768,82 @@ class SettingsDialog(QDialog):
         tray_note.setWordWrap(True)
         tray_note.setStyleSheet("color: palette(placeholder-text)")
 
-        form = QFormLayout()
-        form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        form.addRow("Jazyk / Language:", self.language)
-        form.addRow(T("Vzhľad:"), self.appearance)
-        form.addRow(T("Téma okna:"), self.theme)
-        form.addRow("", grid)
-        form.addRow("", self.monospaced)
-        form.addRow("Editor (F4):", self.editor)
-        form.addRow(T("Naposledy použité ciele:"), recent_row)
-        close = QPushButton(T("Zavrieť"))
-        close.setDefault(True)
-        close.clicked.connect(self.reject)
-        row = QHBoxLayout()
-        row.addWidget(tools)
-        row.addStretch(1)
-        row.addWidget(close)
-        general = QWidget()
-        layout = QVBoxLayout(general)
-        layout.setContentsMargins(24, 20, 24, 20)
-        layout.setSpacing(10)
+        # Šesť kariet ako na macOS: Všeobecné · Vzhľad · Súbory a prenosy (Súbory / Prenosy) · Bezpečnosť · Terminál · AI (Základ / AI s kľúčom / MCP).
+        def page() -> tuple[QWidget, QVBoxLayout]:
+            widget = QWidget()
+            box = QVBoxLayout(widget)
+            box.setContentsMargins(24, 20, 24, 20)
+            box.setSpacing(10)
+            return widget, box
+
+        def form() -> QFormLayout:
+            layout = QFormLayout()
+            layout.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            return layout
+
+        def hint(text: str) -> QLabel:
+            label = QLabel(T(text))
+            label.setWordWrap(True)
+            label.setStyleSheet("color: palette(placeholder-text)")
+            return label
+
+        general, layout = page()
         layout.addWidget(self.tray_box)
         layout.addWidget(tray_note)
-        layout.addLayout(form)
+        language_form = form()
+        language_form.addRow("Jazyk / Language:", self.language)
+        layout.addLayout(language_form)
+        layout.addWidget(self.updates)
+        tools_row = QHBoxLayout()
+        tools_row.addWidget(tools)
+        tools_row.addStretch(1)
+        layout.addLayout(tools_row)
+        layout.addStretch(1)
+        # Verzia nainštalovanej appky, malým písmom pod nastaveniami.
+        version = QLabel(f"Rsync Commander {VERSION}")
+        version.setStyleSheet("color: palette(placeholder-text)")
+        small = version.font()
+        small.setPointSizeF(small.pointSizeF() * 0.85)
+        version.setFont(small)
+        version.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(version)
+
+        looks, layout = page()
+        looks_form = form()
+        looks_form.addRow(T("Vzhľad:"), self.appearance)
+        looks_form.addRow(T("Téma okna:"), self.theme)
+        looks_form.addRow("", grid)
+        looks_form.addRow("", self.monospaced)
+        layout.addLayout(looks_form)
+        layout.addStretch(1)
+
+        files, layout = page()
+        editor_form = form()
+        editor_form.addRow("Editor (F4):", self.editor)
+        layout.addLayout(editor_form)
         layout.addWidget(self.overwrite)
+        self.offer_shred = toggle("Pri mazaní ponúkať aj „Prepísať a zmazať“", OFFER_SHRED_KEY,
+                                  "Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.")
+        layout.addWidget(self.offer_shred)
+        shred_note = hint("Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.")
+        shred_note.setContentsMargins(22, 0, 0, 0)
+        layout.addWidget(shred_note)
+        recent_form = form()
+        recent_form.addRow(T("Naposledy použité ciele:"), recent_row)
+        layout.addLayout(recent_form)
+        layout.addStretch(1)
+
+        transfers_page, layout = page()
         busy_row = QHBoxLayout()
         busy_row.addWidget(QLabel(T("Keď už beží iný prenos:")))
         busy_row.addWidget(self.busy)
         busy_row.addStretch(1)
         layout.addLayout(busy_row)
         layout.addWidget(self.offer_eject)
-        layout.addWidget(self.updates)
+        layout.addStretch(1)
+
         # Uložené heslá k serverom: osobne si ich vypne každý; pre celý počítač len správca (pkexec / UAC).
+        security, layout = page()
         self.passwords_box = QCheckBox(T("Ukladať heslá k serverom do peňaženky systému"))
         self.passwords_box.setToolTip(T("Vypnuté: heslo k serveru sa nikdy neuloží ani nepoužije z peňaženky – appka sa pýta zakaždým. Vypnúť si to môže každý sám; zapnúť len vtedy, keď to správca počítača nezakázal."))
         self.passwords_box.clicked.connect(self._passwords_toggled)
@@ -14798,43 +14853,60 @@ class SettingsDialog(QDialog):
         self.machine_button.setAutoDefault(False)
         self.machine_button.clicked.connect(self._machine_clicked)
         machine_row = QHBoxLayout()
+        machine_row.setContentsMargins(22, 0, 0, 0)
         machine_row.addWidget(self.machine_label)
         machine_row.addWidget(self.machine_button)
         machine_row.addStretch(1)
         layout.addWidget(self.passwords_box)
         layout.addLayout(machine_row)
+        layout.addStretch(1)
         self._update_passwords()
+
         # Príkaz rscc v termináli: samotné rscc otvorí dva panely (súbor rscc-tui.json, ten istý ako číta rscc).
+        terminal, layout = page()
         self.panes_box = QCheckBox(T("Terminál: samotné rscc otvorí dva panely (inak len príkazy; panely vždy cez rscc ui)"))
         self.panes_box.setToolTip(T("Platí pre príkaz rscc v Termináli. Zapnuté: samotné rscc otvorí dvojpanelové rozhranie. Vypnuté: vypíše prehľad príkazov. Príkazy ako rscc copy, skripty a cron sa správajú vždy rovnako. To isté nastavíte aj príkazom rscc ui --default / --no-default alebo v paneloch cez F9."))
         self.panes_box.setChecked(rscc_panes_by_default())
         self.panes_box.clicked.connect(lambda on: set_rscc_panes_by_default(bool(on)))
         layout.addWidget(self.panes_box)
-        layout.addLayout(row)
-        # Verzia nainštalovanej appky, malým písmom pod nastaveniami.
-        version = QLabel(f"Rsync Commander {VERSION}")
-        version.setStyleSheet("color: palette(placeholder-text)")
-        small = version.font()
-        small.setPointSizeF(small.pointSizeF() * 0.85)
-        version.setFont(small)
-        version.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        layout.addWidget(version)
+        layout.addStretch(1)
+
+        self.files_tabs = QTabWidget()
+        self.files_tabs.setDocumentMode(True)
+        self.files_tabs.addTab(files, T("Súbory"))
+        self.files_tabs.addTab(transfers_page, T("Prenosy"))
         # Karta AI: ako poslať súbory do Claude, ChatGPT či Gemini a AI agent v termináli, s návodom a odkazmi.
+        self.ai_tabs = QTabWidget()
+        self.ai_tabs.setDocumentMode(True)
+        self.ai_tab = AISettingsTab()
+        self.ai_tabs.addTab(self.ai_tab, T("Základ"))
+        self.ai_api_tab = AIAPISettingsTab()
+        self.ai_tabs.addTab(self.ai_api_tab, T("AI s kľúčom"))
+        self.mcp_tab = MCPSettingsTab()
+        self.ai_tabs.addTab(self.mcp_tab, "MCP")
+
         self.tabs = QTabWidget()
         self.tabs.addTab(general, T("Všeobecné"))
-        self.ai_tab = AISettingsTab()
-        self.tabs.addTab(self.ai_tab, "AI")
-        self.ai_api_tab = AIAPISettingsTab()
-        self.tabs.addTab(self.ai_api_tab, T("AI s kľúčom"))
-        self.mcp_tab = MCPSettingsTab()
-        self.tabs.addTab(self.mcp_tab, "MCP")
+        self.tabs.addTab(looks, T("Vzhľad"))
+        self.tabs.addTab(self.files_tabs, T("Súbory a prenosy"))
+        self.tabs.addTab(security, T("Bezpečnosť"))
+        self.tabs.addTab(terminal, T("Terminál"))
+        self.tabs.addTab(self.ai_tabs, "AI")
         if tab == "aiapi" or (tab == "ai" and AIAPI.enabled()):
-            self.tabs.setCurrentWidget(self.ai_api_tab)
+            self.tabs.setCurrentWidget(self.ai_tabs)
+            self.ai_tabs.setCurrentWidget(self.ai_api_tab)
         elif tab == "ai":
-            self.tabs.setCurrentWidget(self.ai_tab)
+            self.tabs.setCurrentWidget(self.ai_tabs)
+        close = QPushButton(T("Zavrieť"))
+        close.setDefault(True)
+        close.clicked.connect(self.reject)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(close)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(10, 10, 10, 10)
         outer.addWidget(self.tabs)
+        outer.addLayout(row)
         self._load_custom()
 
     def _update_passwords(self) -> None:

@@ -1532,5 +1532,13 @@
  "Nechať bežať na pozadí": "Pozostaw w tle",
  "Ukončiť pri zatvorení okna": "Zakończ po zamknięciu okna",
  "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.": "Zamknięcie okna nie kończy aplikacji – zostaje ikona w obszarze powiadomień przy zegarze, która pokazuje też postęp. Windows często chowa ją pod strzałką ^ obok zegara.",
- "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Zamknięcie okna nie kończy aplikacji – zostaje ikona w zasobniku systemowym, która pokazuje też postęp. Niektóre środowiska chowają ją w menu lub pokazują tylko z rozszerzeniem."
+ "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Zamknięcie okna nie kończy aplikacji – zostaje ikona w zasobniku systemowym, która pokazuje też postęp. Niektóre środowiska chowają ją w menu lub pokazują tylko z rozszerzeniem.",
+ "Vzhľad": "Wygląd",
+ "Súbory a prenosy": "Pliki i transfery",
+ "Súbory": "Pliki",
+ "Bezpečnosť": "Bezpieczeństwo",
+ "Terminál": "Terminal",
+ "Základ": "Podstawy",
+ "Pri mazaní ponúkať aj „Prepísať a zmazať“": "Przy usuwaniu proponuj też „Nadpisz i usuń”",
+ "Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.": "Plik przed usunięciem zostaje nadpisany losowymi danymi, więc zwykłe programy do odzyskiwania go nie przywrócą. Przeznaczone dla pendrive’ów i kart pamięci; na dysku SSD nie jest to niezawodne."
 }

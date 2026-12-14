@@ -1193,4 +1193,12 @@ EN = {
 "Ukončiť pri zatvorení okna": "Quit When the Window Closes",
 "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti pri hodinách, kde vidno aj priebeh prenosov. Windows ju často schová pod šípku ^ vedľa hodín.": "Closing the window does not quit the app – an icon stays in the notification area next to the clock, which also shows transfer progress. Windows often hides it under the ^ arrow next to the clock.",
 "Po zatvorení okna appka nekončí – ostane ikona v oznamovacej oblasti (paneli úloh), kde vidno aj priebeh prenosov. Niektoré plochy ikonu schovajú do ponuky alebo ju bez doplnku neukážu vôbec.": "Closing the window does not quit the app – an icon stays in the system tray, which also shows transfer progress. Some desktops tuck the icon into a menu or show it only with an extension.",
+"Vzhľad": "Appearance",
+"Súbory a prenosy": "Files & Transfers",
+"Súbory": "Files",
+"Bezpečnosť": "Security",
+"Terminál": "Terminal",
+"Základ": "Basics",
+"Pri mazaní ponúkať aj „Prepísať a zmazať“": "When deleting, also offer “Overwrite and Delete”",
+"Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.": "The file is overwritten with random data before it is deleted, so ordinary recovery programs cannot restore it. Meant for USB sticks and memory cards; on an SSD it is not reliable.",
 }

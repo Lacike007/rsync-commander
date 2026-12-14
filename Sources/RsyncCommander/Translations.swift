@@ -2423,6 +2423,14 @@ enum Translations {
         "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Scheduled transfers only start while the app is running. Launch the app again to reopen the window. You can change this at any time in Settings → General.",
         "Nechať bežať na pozadí": "Keep Running in the Background",
         "Ukončiť pri zatvorení okna": "Quit When the Window Closes",
+        "Vzhľad": "Appearance",
+        "Súbory a prenosy": "Files & Transfers",
+        "Súbory": "Files",
+        "Bezpečnosť": "Security",
+        "Terminál": "Terminal",
+        "Základ": "Basics",
+        "Pri mazaní ponúkať aj „Prepísať a zmazať“": "When deleting, also offer “Overwrite and Delete”",
+        "Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.": "The file is overwritten with random data before it is deleted, so ordinary recovery programs cannot restore it. Meant for USB sticks and memory cards; on an SSD it is not reliable.",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -3830,6 +3838,14 @@ enum Translations {
         "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Les transferts planifiés ne démarrent que tant que l’app est ouverte. Relancez l’app pour rouvrir la fenêtre. Modifiable à tout moment dans Réglages → Général.",
         "Nechať bežať na pozadí": "Continuer en arrière-plan",
         "Ukončiť pri zatvorení okna": "Quitter à la fermeture de la fenêtre",
+        "Vzhľad": "Apparence",
+        "Súbory a prenosy": "Fichiers et transferts",
+        "Súbory": "Fichiers",
+        "Bezpečnosť": "Sécurité",
+        "Terminál": "Terminal",
+        "Základ": "Essentiel",
+        "Pri mazaní ponúkať aj „Prepísať a zmazať“": "Lors de la suppression, proposer aussi « Écraser et supprimer »",
+        "Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.": "Le fichier est écrasé par des données aléatoires avant d’être supprimé, si bien que les logiciels de récupération courants ne peuvent pas le restaurer. Prévu pour les clés USB et les cartes mémoire ; sur un SSD ce n’est pas fiable.",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -5237,6 +5253,14 @@ enum Translations {
         "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Las transferencias programadas solo se inician mientras la app está en ejecución. Vuelva a abrir la app para recuperar la ventana. Puede cambiarlo en cualquier momento en Ajustes → General.",
         "Nechať bežať na pozadí": "Seguir en segundo plano",
         "Ukončiť pri zatvorení okna": "Salir al cerrar la ventana",
+        "Vzhľad": "Apariencia",
+        "Súbory a prenosy": "Archivos y transferencias",
+        "Súbory": "Archivos",
+        "Bezpečnosť": "Seguridad",
+        "Terminál": "Terminal",
+        "Základ": "Básico",
+        "Pri mazaní ponúkať aj „Prepísať a zmazať“": "Al eliminar, ofrecer también «Sobrescribir y eliminar»",
+        "Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.": "El archivo se sobrescribe con datos aleatorios antes de eliminarse, así que los programas de recuperación habituales no pueden restaurarlo. Pensado para memorias USB y tarjetas de memoria; en un SSD no es fiable.",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -6644,6 +6668,14 @@ enum Translations {
         "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Naplánované přenosy se spouštějí, jen dokud aplikace běží. Okno znovu otevřete opětovným spuštěním aplikace. Změnit to lze kdykoli v Nastavení → Obecné.",
         "Nechať bežať na pozadí": "Nechat běžet na pozadí",
         "Ukončiť pri zatvorení okna": "Ukončit při zavření okna",
+        "Vzhľad": "Vzhled",
+        "Súbory a prenosy": "Soubory a přenosy",
+        "Súbory": "Soubory",
+        "Bezpečnosť": "Zabezpečení",
+        "Terminál": "Terminál",
+        "Základ": "Základ",
+        "Pri mazaní ponúkať aj „Prepísať a zmazať“": "Při mazání nabízet i „Přepsat a smazat“",
+        "Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.": "Soubor se před smazáním přepíše náhodnými daty, takže ho běžné záchranné programy neobnoví. Určeno pro USB klíče a paměťové karty; na SSD to není spolehlivé.",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -8051,6 +8083,14 @@ enum Translations {
         "Naplánované prenosy sa spúšťajú, len kým appka beží. Okno znova otvoríte opätovným spustením appky. Zmeniť sa to dá kedykoľvek v Nastavenia → Všeobecné.": "Zaplanowane transfery uruchamiają się tylko, gdy aplikacja działa. Okno otworzysz ponownie, uruchamiając aplikację jeszcze raz. Można to zmienić w dowolnej chwili w Ustawienia → Ogólne.",
         "Nechať bežať na pozadí": "Pozostaw w tle",
         "Ukončiť pri zatvorení okna": "Zakończ po zamknięciu okna",
+        "Vzhľad": "Wygląd",
+        "Súbory a prenosy": "Pliki i transfery",
+        "Súbory": "Pliki",
+        "Bezpečnosť": "Bezpieczeństwo",
+        "Terminál": "Terminal",
+        "Základ": "Podstawy",
+        "Pri mazaní ponúkať aj „Prepísať a zmazať“": "Przy usuwaniu proponuj też „Nadpisz i usuń”",
+        "Súbor sa pred zmazaním prepíše náhodnými dátami, takže ho bežné záchranné programy neobnovia. Určené pre USB kľúče a pamäťové karty; na SSD to nie je spoľahlivé.": "Plik przed usunięciem zostaje nadpisany losowymi danymi, więc zwykłe programy do odzyskiwania go nie przywrócą. Przeznaczone dla pendrive’ów i kart pamięci; na dysku SSD nie jest to niezawodne.",
     ]
 
     static func table(_ language: String) -> [String: String] {

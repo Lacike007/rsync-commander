@@ -117,9 +117,12 @@ def schedule(kind: int, style: str | None = None):
     return dialog
 
 
-def settings(tab: str, index: int):
+def settings(tab: str, index: int, inner: int = 0):
     dialog = rc.SettingsDialog(window, tab)
     dialog.tabs.setCurrentIndex(index)
+    current = dialog.tabs.currentWidget()
+    if isinstance(current, rc.QTabWidget):
+        current.setCurrentIndex(inner)
     return dialog
 
 
@@ -153,8 +156,9 @@ def style_dark(on: bool) -> None:
 
 
 snap("main_window", lambda: window)
-for i, label in enumerate(("general", "ai", "ai_key", "mcp")):
-    snap(f"settings_{label}", lambda i=i: settings("general", i))
+for label, i, inner in (("general", 0, 0), ("looks", 1, 0), ("files", 2, 0), ("transfers", 2, 1), ("security", 3, 0),
+                        ("terminal", 4, 0), ("ai", 5, 0), ("ai_key", 5, 1), ("mcp", 5, 2)):
+    snap(f"settings_{label}", lambda i=i, inner=inner: settings("general", i, inner))
 snap("transfers", transfers_window)
 for i in range(5):
     snap(f"schedule_kind{i}", lambda i=i: schedule(i))
