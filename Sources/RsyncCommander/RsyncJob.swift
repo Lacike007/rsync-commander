@@ -17,7 +17,8 @@ final class RsyncJob {
 
     let id = UUID()
     private(set) var options: JobOptions
-    let tool: RsyncTool
+    /// Pri prenose server → server sa po kontrole nahradí rsyncom na serveri A (verzia a `isModern` podľa A).
+    private(set) var tool: RsyncTool
     let logURL: URL
     var doneURL: URL { logURL.appendingPathExtension("done") }
     private(set) var started = Date()
@@ -37,6 +38,18 @@ final class RsyncJob {
     private(set) var failedStatus: Int32?
     /// Zapamätaný sieťový disk pri spustení nebol pripojený – naplánovaný prenos to skúsi znova neskôr.
     private(set) var networkVolumeMissing = false
+    /// Prenos server → server: výsledok kontroly dvojice, keď prenos neprešiel (auth, hostKey, noRsync, unreachable, proxy…).
+    private(set) var pairResult: String?
+    /// Priamy prenos A → B: plán z kontroly dvojice; nil = bežný prenos.
+    private var pairPlan: RemotePair.Plan?
+    /// Prenos cez tento počítač: dočasný priečinok, bežiaca čiastková úloha a jej názov pre okno.
+    private var relayFolder: URL?
+    private var relayChild: RsyncJob?
+    private var relayStages: [RelayStage] = []
+    private var relayStage = 0
+    private(set) var relayStageTitle = ""
+
+    private enum RelayStage { case download, upload, checkSource, removeSource }
 
     /// Práve beží (alebo je pozastavené) overovanie kontrolnými súčtami – okná ho zvýraznia,
     /// lebo rsync pri ňom nehlási priebeh a riadok by inak vyzeral ako zaseknutý prenos.
@@ -107,7 +120,7 @@ final class RsyncJob {
         case .verify:
             phases = [.verify]
         }
-        if options.viaSSH == true { phases = [.transfer(removeSources: false)] }
+        if options.viaSSH == true || options.viaMac == true { phases = [.transfer(removeSources: false)] }
         phase = phases[0]
     }
 
@@ -138,6 +151,27 @@ final class RsyncJob {
             return
         }
 
+        // Prenos z jedného servera na druhý: priamo (rsync na A) alebo cez tento počítač.
+        switch RemotePair.layout(options) {
+        case .invalid(let message):
+            finish(.failed(message))
+            return
+        case .pair(let sources, let destination):
+            if options.viaSSH == true {
+                finish(.failed(L("Server bez rsyncu (tar cez ssh) sa medzi servermi neprenáša.")))
+            } else if options.viaMac == true {
+                startRelay(sources: sources)
+            } else {
+                startPair(source: sources[0], destination: destination)
+            }
+            return
+        case .none:
+            if options.viaMac == true {
+                finish(.failed(L("Prenos cez tento počítač je len pre prenos z jedného servera na druhý.")))
+                return
+            }
+        }
+
         // Posledná poistka pre úlohy, ktoré neprešli oknom (uložené úlohy, príkazový riadok).
         if options.viaSSH != true,
            let problem = RsyncCommand.remoteProblem(in: options.sources + [options.destination], tool: tool) {
@@ -155,12 +189,24 @@ final class RsyncJob {
     func cancel() {
         guard state.isActive else { return }
         cancelled = true
+        if options.viaMac == true {
+            // Čiastková úloha skončí a `relayStageFinished` upratá dočasný priečinok.
+            if let child = relayChild { child.cancel() } else { finish(.cancelled) }
+            return
+        }
         setFrozen(false)
         if let h = helper, h.isRunning { h.terminateTree() }
         if let p = process, p.isRunning { p.terminateTree() } else if helper?.isRunning != true { finish(.cancelled) }
     }
 
     func togglePause() {
+        if options.viaMac == true {
+            guard let child = relayChild, state.isActive else { return }
+            child.togglePause()
+            state = child.state == .paused ? .paused : .running
+            onUpdate?(self)
+            return
+        }
         guard process?.isRunning == true else { return }
         if state == .running {
             setFrozen(true)
@@ -181,6 +227,10 @@ final class RsyncJob {
         guard state.isActive, mb != options.bwlimitMB else { return }
         options.bwlimitMB = mb
         log(L("\n[zmena limitu rýchlosti: \(mb > 0 ? "\(mb) MB/s" : L("bez limitu"))]\n"))
+        if options.viaMac == true {
+            relayChild?.setSpeedLimit(mb)
+            return
+        }
         guard case .transfer = phase, let p = process, p.isRunning else { return }
         pendingRestart = true
         if state == .paused {
@@ -193,7 +243,7 @@ final class RsyncJob {
     /// Vyradí jeden zo zdrojov (prenos viacerých súborov naraz). Čakajúci prenos ho len odoberie; bežiaci sa
     /// preruší a hneď naviaže bez neho – už prenesené súbory rsync preskočí, rozrobený dokončí (--partial).
     func skip(source: String) {
-        guard state.isActive, options.sources.count > 1, options.sources.contains(source) else { return }
+        guard state.isActive, options.viaMac != true, options.sources.count > 1, options.sources.contains(source) else { return }
         options.sources.removeAll { $0 == source }
         log(L("\n[vynechané z prenosu: \((source as NSString).lastPathComponent)]\n"))
         onUpdate?(self)
@@ -208,7 +258,7 @@ final class RsyncJob {
 
     /// Dá sa ešte vyradiť? (prenos viacerých položiek, pred overením)
     var canSkipSources: Bool {
-        guard options.sources.count > 1, options.viaSSH != true else { return false }
+        guard options.sources.count > 1, options.viaSSH != true, options.viaMac != true else { return false }
         if state == .queued { return true }
         if case .transfer = phase, state.isActive { return true }
         return false
@@ -232,7 +282,7 @@ final class RsyncJob {
             if phase == .verify && state == .running {
                 return L("Overuje sa obsah kontrolnými súčtami…")
             }
-            var parts = [state == .paused ? L("Pozastavené") : phase.title]
+            var parts = [state == .paused ? L("Pozastavené") : (relayStageTitle.isEmpty ? phase.title : "\(relayStageTitle) · \(phase.title)")]
             if let percent { parts.append("\(percent) %") }
             if state == .running {
                 if !speed.isEmpty { parts.append(speed) }
@@ -293,18 +343,41 @@ final class RsyncJob {
             return
         }
 
-        let args = RsyncCommand.arguments(phase: phase, options: options, tool: tool)
-        log("\n=== \(phase.title) ===\n$ \(RsyncCommand.display(phase: phase, options: options, tool: tool))\n")
+        var launchTool = tool.path
+        var args: [String]
+        var environment: [String: String]
+        var input: Data?
+        if let plan = pairPlan {
+            // Server → server: rsync beží na A; skript ide ako jediný argument ssh, zoznamy súborov cez jeho vstup.
+            let rsyncArguments = RsyncCommand.arguments(phase: phase, options: options, tool: plan.tool, pair: plan)
+            switch plan.payload(options) {
+            case .failure(let message):
+                finish(.failed(message))
+                return
+            case .success(let data):
+                input = data.isEmpty ? nil : data
+            }
+            let script = plan.script(arguments: rsyncArguments, options: options)
+            log("\n=== \(phase.title) ===\n$ ssh \(plan.sourceHost) sh -c '<skript>'\n\(script)")
+            launchTool = SSHCopy.sshTool
+            args = SSH.options(for: plan.sourceHost) + ["-T", "--", plan.sourceHost, "sh -c " + SSH.quote(script)]
+            environment = SSH.environment(host: plan.sourceHost)
+        } else {
+            args = RsyncCommand.arguments(phase: phase, options: options, tool: tool)
+            log("\n=== \(phase.title) ===\n$ \(RsyncCommand.display(phase: phase, options: options, tool: tool))\n")
+            environment = SSH.environment(host: (options.sources + [options.destination]).compactMap { RemoteLocation($0)?.host }.first)
+        }
 
         let p = Process()
-        p.setExact(tool: tool.path, arguments: args)
+        p.setExact(tool: launchTool, arguments: args)
         let pipe = Pipe()
         // Chyby idú osobnou rúrou: riadok vo výpise názvov súborov („Permission denied …“) tak nie je chyba.
         let errorPipe = Pipe()
         p.standardOutput = pipe
         p.standardError = errorPipe
-        p.standardInput = FileHandle.nullDevice
-        p.environment = SSH.environment(host: (options.sources + [options.destination]).compactMap { RemoteLocation($0)?.host }.first)
+        let inputPipe = input == nil ? nil : Pipe()
+        p.standardInput = inputPipe ?? FileHandle.nullDevice
+        p.environment = environment
 
         let reader = pipe.fileHandleForReading
         reader.readabilityHandler = { [weak self] handle in
@@ -336,8 +409,215 @@ final class RsyncJob {
         do {
             try p.run()
             process = p
+            if let inputPipe, let input {
+                // Zoznamy súborov pre skript na A; zápis mimo hlavného vlákna, rúra sa po ňom zavrie.
+                #if !os(Windows)
+                signal(SIGPIPE, SIG_IGN)
+                #endif
+                DispatchQueue.global(qos: .userInitiated).async {
+                    try? inputPipe.fileHandleForWriting.write(contentsOf: input)
+                    try? inputPipe.fileHandleForWriting.close()
+                }
+            }
         } catch {
             finish(.failed(L("rsync sa nepodarilo spustiť: \(error.localizedDescription)")))
+        }
+    }
+
+    // MARK: - Prenos server → server (priamo)
+
+    private func startPair(source: RemoteLocation, destination: RemoteLocation) {
+        log(L("Prenos priamo zo servera \(source.host) na server \(destination.host).\n"))
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let prepared = RemotePair.prepare(a: source, b: destination)
+            DispatchQueue.main.async {
+                guard let self, self.state.isActive else { return }
+                guard prepared.check.result == .ok, let plan = prepared.plan else {
+                    self.pairResult = prepared.check.result.rawValue
+                    self.finish(.failed(prepared.check.detail))
+                    return
+                }
+                // Starý rsync na A odovzdá cestu na B shellu: názov so špeciálnymi znakmi by sa mohol vykonať.
+                if RsyncCommand.unsafeRemotePath(in: [destination.full], tool: plan.tool) != nil {
+                    self.finish(.failed(L("Rsync na serveri \(source.host) je starý a nevie bezpečne pracovať s názvami so špeciálnymi znakmi na serveri \(destination.host). Nainštalujte tam rsync 3.1 alebo novší, alebo použite prenos cez Mac.")))
+                    return
+                }
+                self.pairPlan = plan
+                self.tool = plan.tool
+                self.log("rsync na serveri \(source.host): \(plan.tool.version)\n")
+                self.runCurrentPhase()
+            }
+        }
+    }
+
+    // MARK: - Prenos cez tento počítač (A → dočasný priečinok → B)
+
+    private func startRelay(sources: [RemoteLocation]) {
+        if options.dryRun {
+            finish(.failed(L("Nanečisto sa prenos cez tento počítač nedá vyskúšať – dočasná kópia by bola prázdna.")))
+            return
+        }
+        log(L("Prenos cez tento počítač: \(sources[0].host) → dočasný priečinok → cieľ.\n"))
+        relayStageTitle = L("Príprava")
+        onUpdate?(self)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let made = RemotePair.makeRelayFolder(sourceHost: sources[0].host, sources: sources)
+            DispatchQueue.main.async {
+                guard let self, self.state.isActive, case .success(let folder) = made else {
+                    switch made {
+                    case .success(let folder): try? FileManager.default.removeItem(at: folder)
+                    case .failure(let message): self?.finish(.failed(message))
+                    }
+                    return
+                }
+                self.relayFolder = folder
+                self.copyRelayLists(into: folder.appendingPathComponent("lists"))
+                self.relayStages = [.download, .upload] + (self.options.mode == .move ? [.checkSource, .removeSource] : [])
+                self.runRelayStage(0)
+            }
+        }
+    }
+
+    /// Čiastkové úlohy zmažú zoznamy `rsc-*` po sebe; kópie v dočasnom priečinku ostanú do konca celého prenosu.
+    private var relayFilesFrom: String?
+    private var relaySkipList: String?
+
+    private func copyRelayLists(into folder: URL) {
+        let fm = FileManager.default
+        if let list = options.filesFromPath {
+            let target = folder.appendingPathComponent("files-from.txt")
+            try? fm.copyItem(atPath: list, toPath: target.path)
+            relayFilesFrom = target.path
+        }
+        if let list = options.skipListPath {
+            let target = folder.appendingPathComponent("skip-list.txt")
+            try? fm.copyItem(atPath: list, toPath: target.path)
+            relaySkipList = target.path
+        }
+    }
+
+    private func runRelayStage(_ index: Int) {
+        guard state.isActive, let folder = relayFolder else { return }
+        guard index < relayStages.count else {
+            finish(.succeeded)
+            return
+        }
+        relayStage = index
+        let data = folder.appendingPathComponent("data").path
+        var o = options
+        o.viaMac = nil
+        o.dryRun = false
+        o.networkRoots = nil
+        o.networkSources = nil
+        o.backupDir = nil
+        o.linkDest = nil
+        o.filesFromPath = relayFilesFrom
+        o.skipListPath = relaySkipList
+        let stage = relayStages[index]
+        switch stage {
+        case .download:
+            relayStageTitle = L("Zo servera na tento počítač")
+            o.mode = .copy
+            o.verifyAfter = options.mode == .verify ? false : options.verifyAfter
+            o.destination = data
+        case .upload:
+            relayStageTitle = L("Z tohto počítača na cieľ")
+            // Presun sa pri nahrávaní správa ako kopírovanie s povinným overením; zdroj sa maže až neskôr.
+            o.mode = options.mode == .move ? .copy : options.mode
+            o.verifyAfter = options.mode == .move ? true : options.verifyAfter
+            o.filesFromPath = nil
+            o.skipListPath = nil
+            o.backupDir = options.backupDir
+            o.linkDest = options.linkDest
+            o.destination = options.destination
+            if options.contentsOnly {
+                o.sources = [data]
+            } else {
+                // Každá položka zo servera A ako samostatný zdroj, aby `--delete` pri zrkadlení platil len v nej.
+                let names = ((try? FileManager.default.contentsOfDirectory(atPath: data)) ?? []).sorted()
+                if names.isEmpty {
+                    log(L("\nNič sa neprenieslo – dočasný priečinok je prázdny.\n"))
+                    runRelayStage(index + 1)
+                    return
+                }
+                o.sources = names.map { (data as NSString).appendingPathComponent($0) }
+                o.contentsOnly = false
+            }
+        case .checkSource:
+            relayStageTitle = L("Kontrola zdroja")
+            o.mode = .verify
+            o.destination = data
+        case .removeSource:
+            relayStageTitle = L("Mazanie zdroja")
+            o.mode = .move
+            o.verifyAfter = false
+            o.checksumCompare = true
+            o.destination = data
+        }
+        let child = RsyncJob(options: o, tool: .current)
+        child.onOutput = { [weak self] _, text in self?.log(text) }
+        child.onUpdate = { [weak self] job in self?.relayChildUpdated(job) }
+        child.onFinish = { [weak self] job in self?.relayStageFinished(job) }
+        relayChild = child
+        onUpdate?(self)
+        child.start()
+    }
+
+    private func relayChildUpdated(_ child: RsyncJob) {
+        guard state.isActive, child === relayChild else { return }
+        phase = child.phase
+        speed = child.speed
+        eta = child.eta
+        currentFile = child.currentFile
+        if let pct = child.percent {
+            switch relayStages[relayStage] {
+            case .download: percent = pct / 2
+            case .upload: percent = 50 + pct / 2
+            default: percent = 99
+            }
+        } else if case .transfer = child.phase {
+            percent = nil
+        }
+        if child.state == .paused { state = .paused } else if child.state == .running { state = .running }
+        onUpdate?(self)
+    }
+
+    private func relayStageFinished(_ child: RsyncJob) {
+        guard child === relayChild else { return }
+        relayChild = nil
+        errorLines = child.errorLines
+        if cancelled {
+            finish(.cancelled)
+            return
+        }
+        switch child.state {
+        case .succeeded:
+            let stage = relayStages[relayStage]
+            if stage == .upload {
+                verified = child.verified
+                differences = child.differences
+            }
+            if stage == .checkSource, !child.differences.isEmpty {
+                differences = child.differences
+                finish(.failed(L("Zdroj sa medzitým zmenil (rozdielov: \(child.differences.count)) – nič sa nezmazalo, dáta sú skopírované v cieli.")))
+                return
+            }
+            runRelayStage(relayStage + 1)
+        case .failed(let message):
+            failedStatus = child.failedStatus
+            differences = child.differences
+            finish(.failed(message))
+        case .cancelled:
+            finish(.cancelled)
+        default:
+            break
+        }
+    }
+
+    private func relayCleanup() {
+        if let folder = relayFolder {
+            try? FileManager.default.removeItem(at: folder)
+            relayFolder = nil
         }
     }
 
@@ -355,6 +635,10 @@ final class RsyncJob {
         // 24 = niektoré zdrojové súbory počas prenosu zmizli; berieme ako varovanie.
         if status != 0 && status != 24 {
             failedStatus = status
+            if pairPlan != nil {
+                let kind = RemotePair.classify(error: errorLines.joined(separator: "\n"))
+                if kind == .hostKey || kind == .auth { pairResult = kind.rawValue }
+            }
             let detail = errorDetail.map { " – \($0)" } ?? ""
             finish(.failed(L("rsync skončil s kódom \(status)\(detail)")))
             return
@@ -613,6 +897,8 @@ final class RsyncJob {
 
     private func finish(_ newState: State) {
         guard state.isActive else { return }
+        relayChild?.cancel()
+        relayCleanup()
         state = newState
         finished = Date()
         log("\n=== \(statusText) ===\n")
@@ -675,10 +961,16 @@ final class RsyncJob {
             return
         }
         if line.hasPrefix("rsync:") || line.hasPrefix("rsync error:") || line.hasPrefix("rsync warning:")
-            || line.hasPrefix("ssh:") || line.contains("Permission denied") {
+            || line.hasPrefix("ssh:") || line.contains("Permission denied") || (pairPlan != nil && RsyncJob.isPairError(line)) {
             errorLines.append(line)
             if errorLines.count > 50 { errorLines.removeFirst() }
         }
+    }
+
+    /// Chyby ssh z A ku B, ktoré rsync len prepošle.
+    private static func isPairError(_ line: String) -> Bool {
+        ["Host key verification failed", "REMOTE HOST IDENTIFICATION", "Could not resolve", "Connection timed out",
+         "Connection refused", "No route to host", "Connection closed", "host key is known"].contains { line.contains($0) }
     }
 
     private func flushBuffer() {

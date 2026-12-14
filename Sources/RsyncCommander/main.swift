@@ -1876,6 +1876,40 @@ if (modeFlag("--icon-keys") != nil) {
 }
 #endif
 
+// Prenos server → server (jadro pre okná, rscc a naplánované prenosy):
+//   --pair-check <A:cesta> <B:cesta>   kontrola dvojice, jeden riadok JSON {result, detail, rsyncVersion, appKey}
+//   --pair-setup <A:cesta> <B:cesta>   po potvrdení používateľa: kľúč na A, jeho verejná časť na B; vypíše novú kontrolu
+//   --pair-forget <A:cesta> <B:cesta>  zabudne kľúč dvojice (súbory na serveroch ostanú)
+//   --pair-selftest                    vlastné testy bez serverov
+for pairMode in ["--pair-check", "--pair-setup", "--pair-forget"] {
+    guard let flag = modeFlag(pairMode) else { continue }
+    let args = CommandLine.arguments
+    guard flag + 2 < args.count, let a = RemoteLocation(args[flag + 1]), let b = RemoteLocation(args[flag + 2]) else {
+        FileHandle.standardError.write(Data("použitie: \(pairMode) <server:cesta> <server:cesta>\n".utf8))
+        exit(2)
+    }
+    func emit(_ object: [String: Any]) {
+        if let data = try? JSONSerialization.data(withJSONObject: object) {
+            FileHandle.standardOutput.write(data + Data("\n".utf8))
+        }
+    }
+    if pairMode == "--pair-forget" {
+        RemotePair.forget(a.host, b.host)
+        emit(["ok": true])
+    } else {
+        // Vždy nová kontrola: pamäť výsledkov platí len pre prenosy v jednom behu.
+        emit((pairMode == "--pair-setup" ? RemotePair.setup(a, b) : RemotePair.check(a, b, useCache: false)).json)
+    }
+    exit(0)
+}
+
+if modeFlag("--pair-selftest") != nil {
+    let failures = RemotePair.selfTest()
+    for failure in failures { print("FAIL \(failure)") }
+    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
+    exit(failures.isEmpty ? 0 : 1)
+}
+
 // Test veľkosti priečinka na serveri rovnakým príkazom ako v paneli: --remote-size <server:/cesta>
 if let flag = modeFlag("--remote-size"), flag + 1 < CommandLine.arguments.count,
    let remote = RemoteLocation(CommandLine.arguments[flag + 1]) {
@@ -2036,6 +2070,8 @@ if let flag = modeFlag("--headless") {
     if let i = rest.firstIndex(of: "--xattrs") { options.xattrs = true; rest.remove(at: i) }
     // --via-ssh: server nemá rsync, prenos ide cez tar a ssh.
     if let i = rest.firstIndex(of: "--via-ssh") { options.viaSSH = true; rest.remove(at: i) }
+    // --via-mac: server → server cez tento počítač (A → dočasný priečinok → B) namiesto priameho prenosu.
+    if let i = rest.firstIndex(of: "--via-mac") { options.viaMac = true; rest.remove(at: i) }
     // Ďalšie voľby z okna: tie isté ako vo formulári pod panelmi na macOS.
     if let i = rest.firstIndex(of: "--no-archive") { options.archive = false; rest.remove(at: i) }
     if let i = rest.firstIndex(of: "--no-partial") { options.partial = false; rest.remove(at: i) }
@@ -2104,6 +2140,8 @@ if let flag = modeFlag("--headless") {
                 object["errorLines"] = Array(j.errorLines.suffix(30))
                 if j.errorLines.contains(RemoteLister.missingRsyncMessage) { object["missingRsync"] = true }
                 if let status = j.failedStatus { object["rsyncStatus"] = Int(status) }
+                // Prenos server → server: kontrola dvojice zlyhala (auth, hostKey, noRsync, unreachable, proxy, sameHost).
+                if let pair = j.pairResult { object["pairResult"] = pair }
             }
             line(object)
         } else {

@@ -172,7 +172,7 @@ enum SSH {
     /// Hodnota pre `rsync -e`. rsync ju delí na medzerách, cesty s medzerou preto dávame do úvodzoviek.
     static func remoteShell(for host: String) -> String {
         // Úvodzovky v hodnotách byť nemôžu: cesta ku kľúču prejde len cez `isSafeKeyPath`, ostatné sú pevné texty.
-        ([Platform.toolPath(Platform.ssh)] + options(for: host))
+        ([Platform.toolPath(SSHCopy.sshTool)] + options(for: host))
             .filter { !$0.contains("\"") }
             .map { $0.contains(" ") ? "\"\($0)\"" : $0 }
             .joined(separator: " ")
@@ -279,7 +279,7 @@ enum SSH {
         let task = Task()
         DispatchQueue.global(qos: .userInitiated).async {
             let p = Process()
-            p.setExact(tool: Platform.ssh, arguments: options(for: host) + ["--", host, command])
+            p.setExact(tool: SSHCopy.sshTool, arguments: options(for: host) + ["--", host, command])
             p.environment = environment(host: host)
             p.standardInput = FileHandle.nullDevice
             let pipe = Pipe()

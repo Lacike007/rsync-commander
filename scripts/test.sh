@@ -231,6 +231,244 @@ perms() { stat -c %a "$1" 2> /dev/null || stat -f %Lp "$1" }
     || { fail "cez SSH: práva cieľového priečinka ostanú ($(perms "$WORK/domov"))"; sed 's/^/        /' "$WORK/out.txt" }
 unset RSC_SSH_TOOL
 
+# Prenos server → server: rsync beží na „serveri A“ a posiela na „server B“. Oba servery sú tu lokálne:
+# falošné ssh spustí príkaz s vlastným domovským priečinkom (home-a, home-b) a vnorené ssh z rsync -e na A
+# (pripnutý known_hosts, kľúč appky) overí kľúč hostiteľa a authorized_keys tak, ako by to urobil sshd.
+check "prenos server → server: vlastné testy (--pair-selftest)" "$BIN" --pair-selftest
+PT="$WORK/pair"
+mkdir -p "$PT/bin" "$PT/home-a/.ssh" "$PT/home-b/.ssh" "$PT/home-x" "$PT/hostkey" "$PT/tmp" "$PT/relay" "$PT/cwd"
+RSYNC_FOR_A=""
+for candidate in /opt/homebrew/bin/rsync /usr/local/bin/rsync /usr/bin/rsync; do
+    [[ -x $candidate ]] && "$candidate" --version 2>/dev/null | grep -q "rsync  version 3\.[1-9]" && { RSYNC_FOR_A=$candidate; break }
+done
+[[ -z $RSYNC_FOR_A ]] && RSYNC_FOR_A="$(command -v rsync)"
+ln -sf "$RSYNC_FOR_A" "$PT/bin/rsync"
+cat > "$PT/bin/du" <<'SH'
+#!/bin/sh
+# Pri prenose cez Mac: „obrovský“ zdroj, aby sa overila kontrola voľného miesta.
+if [ -e "$RSC_TEST_PT/bigdu" ]; then printf '99999999999\t.\n'; exit 0; fi
+exec /usr/bin/du "$@"
+SH
+cat > "$PT/bin/ssh" <<'SH'
+#!/bin/sh
+# Vnorené ssh na „serveri A“ (z rsync -e a zo skúšky spojenia): server B je lokálny.
+echo "$*" >> "$RSC_TEST_PT/nested.log"
+kh=; key=
+while [ $# -gt 0 ]; do
+  case $1 in
+    -o) case $2 in UserKnownHostsFile=*) kh=${2#*=};; esac; shift 2;;
+    -i) key=$2; shift 2;;
+    -p|-l|-F|-b|-c|-m|-w|-E|-S|-J|-L|-R|-D|-W|-I|-O|-B) shift 2;;
+    --) shift; break;;
+    -*) shift;;
+    *) break;;
+  esac
+done
+host=${1#*@}; shift
+if [ -e "$RSC_TEST_PT/down-$host" ]; then echo "ssh: connect to host $host port 22: Connection timed out" >&2; exit 255; fi
+pub=$(cut -d' ' -f1,2 "$RSC_TEST_PT/hostkey/$host.pub" 2>/dev/null)
+type=${pub% *}; blob=${pub#* }
+if [ -z "$kh" ] || ! grep -qF "rsc-b $type $blob" "$kh" 2>/dev/null; then
+  echo "Host key verification failed." >&2; exit 255
+fi
+home=$RSC_TEST_PT/home-b
+if [ ! -e "$RSC_TEST_PT/open-$host" ]; then
+  ok=0
+  if [ -n "$key" ]; then
+    k=$(echo "$key" | sed "s|^~|$HOME|")
+    b64=$(cut -d' ' -f2 "$k.pub" 2>/dev/null)
+    [ -n "$b64" ] && grep -qF "$b64" "$home/.ssh/authorized_keys" 2>/dev/null && ok=1
+  fi
+  if [ $ok = 0 ]; then echo "tester@$host: Permission denied (publickey)." >&2; exit 255; fi
+fi
+HOME=$home exec /bin/sh -c "$*"
+SH
+cat > "$PT/ssh-outer" <<'SH'
+#!/bin/sh
+# Ssh z appky: -G (údaje o serveri) alebo príkaz na „serveri“ (aj z rsync -e bez „--“).
+g=0
+while [ $# -gt 0 ]; do
+  case $1 in
+    -G) g=1; shift;;
+    -p|-o|-i|-l|-F|-S) shift 2;;
+    --) shift; break;;
+    -*) shift;;
+    *) break;;
+  esac
+done
+host=${1#*@}; shift
+if [ $g = 1 ]; then
+  name=$(echo "$host" | tr 'A-Z' 'a-z')
+  hn=$name.test; [ "$name" = pb2 ] && hn=pb.test
+  printf 'hostname %s\nuser tester\nport 22\n' "$hn"
+  [ "$host" = pP ] && echo "proxyjump jump.test"
+  exit 0
+fi
+case $host in
+  pA) home=$RSC_TEST_PT/home-a; PATHX="$RSC_TEST_PT/bin:$PATH"; [ -e "$RSC_TEST_PT/norsync" ] && PATHX="$RSC_TEST_PT/minbin";;
+  pB|pB2|pU|pW|pD) home=$RSC_TEST_PT/home-b; PATHX="$RSC_TEST_PT/bin:$PATH";;
+  *) home=$RSC_TEST_PT/home-x; PATHX="$RSC_TEST_PT/bin:$PATH";;
+esac
+# Prvé pripojenie k novému serveru: ssh by si kľúč zapamätalo do known_hosts (ako po potvrdení otázky).
+if [ "$host" = pU ] && [ -e "$RSC_TEST_PT/learn" ] && ! grep -q '^pu.test ' "$RSC_KNOWN_HOSTS" 2>/dev/null; then
+  echo "pu.test $(cut -d' ' -f1,2 "$RSC_TEST_PT/hostkey/pu.test.pub")" >> "$RSC_KNOWN_HOSTS"
+fi
+HOME=$home PATH="$PATHX" TMPDIR="$RSC_TEST_PT/tmp" exec /bin/sh -c "$*"
+SH
+chmod +x "$PT/bin/du" "$PT/bin/ssh" "$PT/ssh-outer"
+mkdir -p "$PT/minbin"
+for tool in sh mktemp head tail wc grep rm cat du sed tr mkdir touch cut kill; do ln -sf "$(command -v $tool)" "$PT/minbin/$tool"; done
+ln -sf "$PT/bin/ssh" "$PT/minbin/ssh"
+# Kľúče hostiteľov: pb.test sedí s known_hosts, pw.test má v known_hosts iný kľúč, pu.test v known_hosts nie je.
+for h in pb pw pu pd; do ssh-keygen -q -t ed25519 -N '' -C "host $h" -f "$PT/hostkey/$h.test" > /dev/null; done
+ssh-keygen -q -t ed25519 -N '' -C other -f "$PT/other" > /dev/null
+{ print "pb.test $(cut -d' ' -f1,2 "$PT/hostkey/pb.test.pub")"
+  print "pw.test $(cut -d' ' -f1,2 "$PT/other.pub")"
+  print "pd.test $(cut -d' ' -f1,2 "$PT/hostkey/pd.test.pub")"; } > "$PT/known_hosts"
+export RSC_TEST_PT="$PT" RSC_KNOWN_HOSTS="$PT/known_hosts" RSC_SSH_TOOL="$PT/ssh-outer" RSC_RELAY_ROOT="$PT/relay"
+pair_json() { "$BIN" "$@" 2> /dev/null }
+pair_result() { pair_json --pair-check "$1:/x" "$2:/y" | python3 -c 'import json,sys; print(json.loads(sys.stdin.readline())["result"])' 2> /dev/null }
+expect_result() {
+    local name="$1" want="$2" got; shift 2
+    got="$(pair_result "$@")"
+    [[ "$got" == "$want" ]] && pass "$name" || fail "$name (dostal som „$got“, čakal „$want“)"
+}
+if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
+    touch "$PT/open-pb.test" "$PT/open-pw.test" "$PT/open-pu.test" "$PT/open-pd.test"
+    rm -f "$PT/open-pb.test"
+    expect_result "dvojica: B bez kľúča od A → auth" auth pA pB
+    expect_result "dvojica: zlý kľúč hostiteľa → hostKey" hostKey pA pW
+    expect_result "dvojica: B ešte nepoznáme (nič sa neprijme naslepo) → hostKey" hostKey pA pU
+    touch "$PT/learn"
+    expect_result "dvojica: B sa najprv overí z Macu, potom ide" ok pA pU
+    rm -f "$PT/learn"
+    touch "$PT/down-pd.test"
+    expect_result "dvojica: A sa k B nedostane → unreachable" unreachable pA pD
+    rm -f "$PT/down-pd.test"
+    expect_result "dvojica: B cez skok → proxy" proxy pA pP
+    expect_result "dvojica: ten istý server → sameHost" sameHost pB pB2
+    expect_result "dvojica: rovnaký názov → sameHost" sameHost pA pA
+    touch "$PT/norsync"
+    expect_result "dvojica: na A chýba rsync → noRsync" noRsync pA pU
+    rm -f "$PT/norsync"
+
+    # Nastavenie prístupu: kľúč na A, riadok raz na B (aj keď authorized_keys nekončí novým riadkom).
+    printf 'ssh-rsa PREDCHADZAJUCI-KLUC' > "$PT/home-b/.ssh/authorized_keys"
+    out1="$(pair_json --pair-setup pA:/x pB:/y)"
+    out2="$(pair_json --pair-setup pA:/x pB:/y)"
+    id="$("$BIN" --pair-selftest > /dev/null; ls "$PT/home-a/.ssh" | grep -o 'rsync-commander-[0-9a-f]*' | head -1)"
+    [[ "$out1" == *'"result":"ok"'* && "$out2" == *'"result":"ok"'* && "$out1" == *'"appKey":true'* ]] \
+        && pass "nastavenie prístupu: po ňom je dvojica ok" || fail "nastavenie prístupu: po ňom je dvojica ok ($out1 | $out2)"
+    [[ -n "$id" && -f "$PT/home-a/.ssh/$id" && -f "$PT/home-a/.ssh/$id.pub" ]] \
+        && pass "nastavenie prístupu: kľúč vznikol na A" || fail "nastavenie prístupu: kľúč vznikol na A"
+    [[ "$(grep -c rsync-commander "$PT/home-b/.ssh/authorized_keys")" == 1 && "$(grep -c PREDCHADZAJUCI "$PT/home-b/.ssh/authorized_keys")" == 1 \
+        && "$(grep -c '^restrict ssh-ed25519 ' "$PT/home-b/.ssh/authorized_keys")" == 1 ]] \
+        && pass "nastavenie prístupu: riadok na B je raz (po dvoch spusteniach) a starý kľúč ostal" \
+        || { fail "nastavenie prístupu: riadok na B je raz"; sed 's/^/        /' "$PT/home-b/.ssh/authorized_keys" }
+
+    # Priamy prenos A → B.
+    rm -rf "$PT/a" "$PT/b"; mkdir -p "$PT/a/src/dir with space" "$PT/b"
+    cd "$PT/a/src"
+    print one > "a b.txt"; print two > "q'uote.txt"; print three > '$(touch PWN).txt'; print four > $'new\nline.txt'
+    print five > "-dash.txt"; print six > "dir with space/f.txt"; print skip > "zahodit.skip"; head -c 300000 /dev/urandom > big.bin
+    cd "$ROOT"
+    pairjob() { (cd "$PT/cwd" && "$BIN" --headless "$@") }
+    pairjob copy "pB:$PT/b/copy" "pA:$PT/a/src" --contents --excludes '*.skip' > "$WORK/pair-out.txt" 2>&1
+    check "priamo A → B: kopírovanie (názvy s medzerou, apostrofom, $(…), novým riadkom, pomlčkou)" diff -r -x '*.skip' "$PT/a/src" "$PT/b/copy"
+    [[ ! -e "$PT/b/copy/zahodit.skip" ]] && pass "priamo A → B: vynechanie podľa vzoru" || fail "priamo A → B: vynechanie podľa vzoru"
+    [[ ! -e "$PT/cwd/PWN" ]] && pass "priamo A → B: názov s \$(…) sa nevykonal" || fail "priamo A → B: názov s \$(…) sa nevykonal"
+    [[ -z "$(ls "$PT/tmp")" ]] && pass "priamo A → B: na A nezostali dočasné súbory" || fail "priamo A → B: na A nezostali dočasné súbory ($(ls "$PT/tmp"))"
+    grep -q "StrictHostKeyChecking=yes" "$PT/nested.log" && ! grep -qE "StrictHostKeyChecking=no|accept-new" "$PT/nested.log" \
+        && pass "priamo A → B: kontrola kľúča hostiteľa je vždy zapnutá" || fail "priamo A → B: kontrola kľúča hostiteľa je vždy zapnutá"
+    grep -q "rsync-commander-" "$PT/nested.log" && pass "priamo A → B: použije sa kľúč appky" || fail "priamo A → B: použije sa kľúč appky"
+    pairjob copy "pB:$PT/b/dir" "pA:$PT/a/src/dir with space" "pA:$PT/a/src/-dash.txt" > "$WORK/pair-out.txt" 2>&1
+    [[ -f "$PT/b/dir/dir with space/f.txt" && -f "$PT/b/dir/-dash.txt" ]] && pass "priamo A → B: dva zdroje, priečinok aj súbor s pomlčkou" \
+        || { fail "priamo A → B: dva zdroje"; sed 's/^/        /' "$WORK/pair-out.txt" }
+    pairjob copy "pB:$PT/b/x" "pA:-x" > /dev/null 2>&1 && fail "priamo A → B: cesta s pomlčkou na začiatku sa odmietne" || pass "priamo A → B: cesta s pomlčkou na začiatku sa odmietne"
+    pairjob copy "pA:$PT/b/x" "pA:$PT/a/src" > /dev/null 2>&1 && fail "priamo A → B: ten istý server sa odmietne" || pass "priamo A → B: ten istý server sa odmietne"
+    pairjob copy "pB:$PT/b/dry" "pA:$PT/a/src" --contents --dry-run > /dev/null 2>&1
+    [[ ! -e "$PT/b/dry/big.bin" ]] && pass "priamo A → B: nanečisto nič nezapíše" || fail "priamo A → B: nanečisto nič nezapíše"
+    pairjob copy "pB:$PT/b/bw" "pA:$PT/a/src/big.bin" --bw 50 > /dev/null 2>&1
+    cmp -s "$PT/a/src/big.bin" "$PT/b/bw/big.bin" && pass "priamo A → B: limit rýchlosti" || fail "priamo A → B: limit rýchlosti"
+    # Zoznam súborov a zoznam vynechaných idú na A cez vstup ssh.
+    printf 'a b.txt\ndir with space/f.txt\n' > "$WORK/pair-files.txt"
+    pairjob copy "pB:$PT/b/ff" "pA:$PT/a/src" --contents --files-from "$WORK/pair-files.txt" > "$WORK/pair-out.txt" 2>&1
+    [[ -f "$PT/b/ff/a b.txt" && -f "$PT/b/ff/dir with space/f.txt" && ! -e "$PT/b/ff/big.bin" ]] \
+        && pass "priamo A → B: zoznam súborov (--files-from) cez vstup" || { fail "priamo A → B: zoznam súborov"; sed 's/^/        /' "$WORK/pair-out.txt" }
+    printf '/big.bin\n/q'"'"'uote.txt\n' > "$WORK/pair-skip.txt"
+    pairjob copy "pB:$PT/b/sk" "pA:$PT/a/src" --contents --skip-list "$WORK/pair-skip.txt" > "$WORK/pair-out.txt" 2>&1
+    [[ -f "$PT/b/sk/a b.txt" && ! -e "$PT/b/sk/big.bin" && ! -e "$PT/b/sk/q'uote.txt" ]] \
+        && pass "priamo A → B: zoznam vynechaných (--skip-list) cez vstup" || { fail "priamo A → B: zoznam vynechaných"; sed 's/^/        /' "$WORK/pair-out.txt" }
+    [[ -z "$(ls "$PT/tmp")" ]] && pass "priamo A → B: zoznamy na A sa zmazali" || fail "priamo A → B: zoznamy na A sa zmazali"
+
+    # Zrkadlenie: v cieli navyše nič nezostane. Overenie: rozdiel v obsahu sa nahlási.
+    mkdir -p "$PT/b/mir"; print extra > "$PT/b/mir/navyse.txt"
+    pairjob mirror "pB:$PT/b/mir" "pA:$PT/a/src" --contents --excludes '*.skip' > /dev/null 2>&1
+    [[ ! -e "$PT/b/mir/navyse.txt" && -f "$PT/b/mir/a b.txt" ]] && pass "priamo A → B: zrkadlenie zmaže navyše" || fail "priamo A → B: zrkadlenie zmaže navyše"
+    pairjob verify "pB:$PT/b/mir" "pA:$PT/a/src" --contents --excludes '*.skip' --json > "$WORK/pair-out.txt" 2>&1
+    grep -q '"differences":\[\]' "$WORK/pair-out.txt" && pass "priamo A → B: overenie bez rozdielu" || { fail "priamo A → B: overenie bez rozdielu"; sed 's/^/        /' "$WORK/pair-out.txt" | tail -3 }
+    print AAAA > "$PT/b/mir/a b.txt"
+    pairjob verify "pB:$PT/b/mir" "pA:$PT/a/src" --contents --excludes '*.skip' --json > "$WORK/pair-out.txt" 2>&1
+    grep -q '"differences":\["' "$WORK/pair-out.txt" && pass "priamo A → B: overenie s rozdielom ho nahlási" || { fail "priamo A → B: overenie s rozdielom"; sed 's/^/        /' "$WORK/pair-out.txt" | tail -3 }
+
+    # Presun: zdroj na A zmizne až po overení na B; pri zlyhaní ostane.
+    rm -rf "$PT/a/mv" "$PT/b/mv"; mkdir -p "$PT/a/mv/sub/prazdny" "$PT/b"; print data > "$PT/a/mv/sub/f.txt"; print d2 > "$PT/a/mv/g h.txt"
+    pairjob move "pB:$PT/b/mv" "pA:$PT/a/mv" --json > "$WORK/pair-out.txt" 2>&1
+    [[ -f "$PT/b/mv/mv/sub/f.txt" && -f "$PT/b/mv/mv/g h.txt" && ! -e "$PT/a/mv" ]] \
+        && pass "priamo A → B: presun (zdroj a prázdne priečinky na A zmizli)" || { fail "priamo A → B: presun"; ls -R "$PT/a" | sed 's/^/        /'; tail -3 "$WORK/pair-out.txt" | sed 's/^/        /' }
+    logfile="$(sed -n 's/.*"log":"\([^"]*\)".*/\1/p' "$WORK/pair-out.txt" | tail -1)"
+    [[ -f "$logfile" ]] && [[ "$(grep -n '^=== ' "$logfile" | sed 's/^[0-9]*://' | tr '\n' ' ')" == *"Prenos"*"Overovanie"*"Mazanie zdroja"*"Upratovanie"* ]] \
+        && pass "priamo A → B: poradie presunu prenos, overenie, mazanie, upratovanie" || fail "priamo A → B: poradie presunu"
+    mkdir -p "$PT/a/mv2" "$PT/b/ro"; print data > "$PT/a/mv2/f.txt"; chmod 555 "$PT/b/ro"
+    pairjob move "pB:$PT/b/ro" "pA:$PT/a/mv2" > /dev/null 2>&1 && fail "priamo A → B: presun do cieľa bez práva zápisu zlyhá" || pass "priamo A → B: presun do cieľa bez práva zápisu zlyhá"
+    [[ -f "$PT/a/mv2/f.txt" ]] && pass "priamo A → B: pri zlyhaní zdroj na A ostane" || fail "priamo A → B: pri zlyhaní zdroj na A ostane"
+    chmod 755 "$PT/b/ro"
+
+    # Zrušenie: ssh sa ukončí, na A nezostane rsync ani dočasný súbor.
+    mkdir -p "$PT/a/slow"; head -c 20000000 /dev/urandom > "$PT/a/slow/big.bin"
+    ( sleep 3; print cancel ) | pairjob copy "pB:$PT/b/cancelmarker" "pA:$PT/a/slow" --bw 0.2 --control > /dev/null 2>&1
+    sleep 2
+    if pgrep -f cancelmarker > /dev/null; then fail "zrušenie priameho prenosu: na A ostal bežať rsync"; pkill -f cancelmarker
+    else pass "zrušenie priameho prenosu: na A nezostal bežať rsync"; fi
+    [[ -z "$(ls "$PT/tmp")" ]] && pass "zrušenie priameho prenosu: na A nezostali dočasné súbory" || fail "zrušenie priameho prenosu: na A nezostali dočasné súbory"
+
+    # Priamy prenos po zlyhaní kontroly sa nespustí a nahlási výsledok.
+    pairjob copy "pW:$PT/b/zly" "pA:$PT/a/src" --json > "$WORK/pair-out.txt" 2>&1
+    grep -q '"pairResult":"hostKey"' "$WORK/pair-out.txt" && [[ ! -e "$PT/b/zly" ]] \
+        && pass "priamy prenos sa pri zlom kľúči hostiteľa nespustí (pairResult)" || fail "priamy prenos sa pri zlom kľúči hostiteľa nespustí"
+
+    # Prenos cez Mac: A → dočasný priečinok na Macu → B.
+    rm -rf "$PT/b/rl"; mkdir -p "$PT/b/rl"
+    pairjob copy "pB:$PT/b/rl" "pA:$PT/a/src" --via-mac --contents --excludes '*.skip' > "$WORK/pair-out.txt" 2>&1
+    check "cez Mac: kopírovanie" diff -r -x '*.skip' "$PT/a/src" "$PT/b/rl"
+    [[ -z "$(ls "$PT/relay")" ]] && pass "cez Mac: dočasný priečinok sa zmazal" || fail "cez Mac: dočasný priečinok sa zmazal ($(ls "$PT/relay"))"
+    [[ "$(stat -c %a "$PT/relay" 2>/dev/null || stat -f %Lp "$PT/relay")" == 700 ]] && pass "cez Mac: koreň dočasných kópií má práva 0700" || fail "cez Mac: koreň dočasných kópií má práva 0700"
+    mkdir -p "$PT/b/rl2/src" ; print extra > "$PT/b/rl2/src/navyse.txt"; print iny > "$PT/b/rl2/iny.txt"
+    pairjob mirror "pB:$PT/b/rl2" "pA:$PT/a/src" --via-mac --excludes '*.skip' > "$WORK/pair-out.txt" 2>&1
+    [[ ! -e "$PT/b/rl2/src/navyse.txt" && -f "$PT/b/rl2/iny.txt" && -f "$PT/b/rl2/src/a b.txt" ]] \
+        && pass "cez Mac: zrkadlenie maže len v prenesenom priečinku" || { fail "cez Mac: zrkadlenie"; sed 's/^/        /' "$WORK/pair-out.txt" | tail -5 }
+    rm -rf "$PT/a/rmv" "$PT/b/rmv"; mkdir -p "$PT/a/rmv/sub" "$PT/b/rmv"; print data > "$PT/a/rmv/sub/f.txt"
+    pairjob move "pB:$PT/b/rmv" "pA:$PT/a/rmv" --via-mac > "$WORK/pair-out.txt" 2>&1
+    [[ -f "$PT/b/rmv/rmv/sub/f.txt" && ! -e "$PT/a/rmv" && -z "$(ls "$PT/relay")" ]] \
+        && pass "cez Mac: presun (zdroj na A zmazaný až po B, dočasný priečinok preč)" || { fail "cez Mac: presun"; ls -R "$PT/a/rmv" 2> /dev/null | sed 's/^/        /'; sed 's/^/        /' "$WORK/pair-out.txt" | tail -5 }
+    mkdir -p "$PT/a/rmv2" "$PT/b/ro2"; print data > "$PT/a/rmv2/f.txt"; chmod 555 "$PT/b/ro2"
+    pairjob move "pB:$PT/b/ro2" "pA:$PT/a/rmv2" --via-mac > /dev/null 2>&1 && fail "cez Mac: presun do cieľa bez práva zápisu zlyhá" || pass "cez Mac: presun do cieľa bez práva zápisu zlyhá"
+    [[ -f "$PT/a/rmv2/f.txt" && -z "$(ls "$PT/relay")" ]] && pass "cez Mac: pri zlyhaní zdroj ostane a dočasný priečinok sa zmaže" || fail "cez Mac: pri zlyhaní zdroj ostane a dočasný priečinok sa zmaže"
+    chmod 755 "$PT/b/ro2"
+    touch "$PT/bigdu"
+    pairjob copy "pB:$PT/b/big" "pA:$PT/a/src" --via-mac > "$WORK/pair-out.txt" 2>&1 && fail "cez Mac: nedostatok miesta sa odmietne" || pass "cez Mac: nedostatok miesta sa odmietne"
+    [[ -z "$(ls "$PT/relay")" && ! -e "$PT/b/big" ]] && pass "cez Mac: pri nedostatku miesta nič nevznikne" || fail "cez Mac: pri nedostatku miesta nič nevznikne"
+    rm -f "$PT/bigdu"
+    mkdir -p "$PT/a/slow2"; head -c 20000000 /dev/urandom > "$PT/a/slow2/big.bin"
+    ( sleep 3; print cancel ) | pairjob copy "pB:$PT/b/relaycancel" "pA:$PT/a/slow2" --via-mac --bw 0.2 --control > /dev/null 2>&1
+    sleep 1
+    [[ -z "$(ls "$PT/relay")" ]] && pass "cez Mac: po zrušení sa dočasný priečinok zmaže" || fail "cez Mac: po zrušení sa dočasný priečinok zmaže"
+    pkill -f relaycancel 2> /dev/null
+    # Upratanie pamäte dvojice.
+    pair_json --pair-forget pA:/x pB:/y > /dev/null
+fi
+unset RSC_TEST_PT RSC_KNOWN_HOSTS RSC_SSH_TOOL RSC_RELAY_ROOT
+
 # Číslo verzie je všade rovnaké (Info.plist, okno Qt, metainfo pre Discover a GNOME Softvér).
 if command -v python3 > /dev/null; then
     check "verzia všade rovnaká" "$ROOT/scripts/release/set-version.sh" --check

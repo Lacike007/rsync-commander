@@ -52,7 +52,12 @@ struct RsyncTool {
         // iný kód, ktorý môže siahnuť na RsyncTool.current uprostred jeho inicializácie.
         while p.isRunning { Thread.sleep(forTimeInterval: 0.002) }
         let out = String(decoding: data, as: UTF8.self)
+        let parsed = parseVersion(out)
+        return RsyncTool(path: path, version: parsed.version, isModern: parsed.modern)
+    }
 
+    /// Verzia a „moderný“ príznak z výpisu `rsync --version` (aj zo servera, kde rsync nespúšťa tento program).
+    static func parseVersion(_ out: String) -> (version: String, modern: Bool) {
         var version = "?"
         var modern = false
         if let re = try? NSRegularExpression(pattern: #"rsync\s+version\s+(\d+)\.(\d+)(\.\d+)?"#),
@@ -65,7 +70,7 @@ struct RsyncTool {
             modern = (major > 3 || (major == 3 && minor >= 1)) && !out.contains("openrsync")
         }
         if out.contains("openrsync") { version = "openrsync (\(version))" }
-        return RsyncTool(path: path, version: version, isModern: modern)
+        return (version, modern)
     }
 }
 
@@ -214,7 +219,8 @@ enum RsyncCommand {
         }
     }
 
-    static func arguments(phase: Phase, options: JobOptions, tool: RsyncTool) -> [String] {
+    /// `pair`: prenos server → server, rsync beží na serveri A (cesty, `-e` a zoznamy riešia `RemotePair`).
+    static func arguments(phase: Phase, options: JobOptions, tool: RsyncTool, pair: RemotePair.Plan? = nil) -> [String] {
         // Bez odkazov: -a bez -l (funguje aj starý openrsync, ktorý --no-links nepozná) a bez -D (FIFO zo servera
         // by neskoršie čítanie zaseklo).
         var args: [String] = options.noLinks == true ? [options.archive ? "-rptgo" : "-rt"] : [options.archive ? "-a" : "-rlt"]
@@ -252,14 +258,28 @@ enum RsyncCommand {
         // Platí aj pre overenie: preskočené súbory sa nesmú hlásiť ako rozdiel.
         if options.ignoreExisting == true { args.append("--ignore-existing") }
         if options.updateOnly == true { args.append("--update") }
-        if let list = options.skipListPath { args.append("--exclude-from=\(Platform.toolPath(list))") }
+        if let list = options.skipListPath {
+            args.append("--exclude-from=" + (pair != nil ? RemotePair.skipListToken : Platform.toolPath(list)))
+        }
         if options.mode == .mirror { args.append("--delete") }
         // Priečinok verzií leží v cieli: zrkadlenie ho nesmie zmazať a overenie ho nesmie hlásiť ako rozdiel.
         if let dir = options.backupDir, JobOptions.isSafeBackupDir(dir), let top = dir.split(separator: "/").first {
             args.append("--exclude=/\(top)/")
         }
         for pattern in options.excludePatterns { args.append("--exclude=\(pattern)") }
-        if let list = options.filesFromPath { args.append("--files-from=\(Platform.toolPath(list))") }
+        if let list = options.filesFromPath {
+            args.append("--files-from=" + (pair != nil ? RemotePair.filesFromToken : Platform.toolPath(list)))
+        }
+        if let pair {
+            // Server → server: rsync na A posiela priamo na B; ssh ku B a pripnuté kľúče hostiteľa dá `RemotePair`.
+            args += ["-e", pair.remoteShell]
+            if tool.isModern { args.append("-s") }
+            args += splitArguments(options.extraArgs)
+            args.append("--")
+            args += pair.sourceArguments(options)
+            args.append(pair.destinationArgument(options))
+            return args
+        }
         // SSH so zdieľaným spojením, aby sa heslo pýtalo raz a nie pri každej fáze.
         if let host = (options.sources + [options.destination]).compactMap({ RemoteLocation($0)?.host }).first {
             args += SSH.shellArguments(for: host)

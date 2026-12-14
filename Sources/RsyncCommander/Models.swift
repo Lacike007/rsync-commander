@@ -131,6 +131,8 @@ struct JobOptions: Codable, Equatable {
     var skipListPath: String?
     /// Server nemá rsync: prenos cez tar a ssh (bez overenia, súbory v cieli sa prepíšu).
     var viaSSH: Bool?
+    /// Server → server cez tento počítač (A → dočasný priečinok → B) namiesto priameho prenosu z A na B.
+    var viaMac: Bool?
     /// Zálohy so starými verziami: prepísané a zmazané súbory sa presunú do tohto priečinka v cieli
     /// (relatívna cesta, napr. „_verzie/2026-12-12_1500“; rsync --backup --backup-dir).
     var backupDir: String?
@@ -231,6 +233,7 @@ enum Preferences {
         opts.ignoreExisting = nil
         opts.updateOnly = nil
         opts.skipListPath = nil
+        opts.viaMac = nil
         opts.networkRoots = nil
         opts.networkSources = nil
         return opts
