@@ -94,8 +94,9 @@ enum Whisper {
     }
 
     private static func isRegularFile(_ path: String) -> Bool {
-        var isDir: ObjCBool = false
-        return path.hasPrefix("/") && FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && !isDir.boolValue
+        guard path.hasPrefix("/") else { return false }
+        let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+        return (try? FileManager.default.attributesOfItem(atPath: real))?[.type] as? FileAttributeType == .typeRegular
     }
 
     /// Model pre whisper.cpp: RSC_WHISPER_MODEL, inak najlepší ggml-*.bin z obvyklých miest (turbo, large-v3, medium, small…).

@@ -1665,6 +1665,8 @@
  "Kľúč sa nepodarilo pridať na server %@.": "Klíč se nepodařilo přidat na server %@.",
  "Na serveri %@ sa nepodarilo odstrániť kľúč zo súboru ~/.ssh/authorized_keys.": "Na serveru %@ se nepodařilo odstranit klíč ze souboru ~/.ssh/authorized_keys.",
  "Na serveri %@ sa nepodarilo zmazať kľúč ~/.ssh/%@.": "Na serveru %@ se nepodařilo smazat klíč ~/.ssh/%@.",
+ "Kľúč na serveri %@ sa nezmazal, skúste to znova.": "Klíč na serveru %@ se nesmazal, zkuste to znovu.",
+ "Na serveri %@ sa nenašiel žiadny riadok kľúča v ~/.ssh/authorized_keys, nič sa tam neodstránilo. Kľúč na serveri %@ sa zmazal.": "Na serveru %@ se v ~/.ssh/authorized_keys nenašel žádný řádek klíče, nic se tam neodstranilo. Klíč na serveru %@ se smazal.",
  "Dočasný priečinok sa nepodarilo vytvoriť: %@": "Dočasnou složku se nepodařilo vytvořit: %@",
  "Veľkosť zdroja na serveri %@ sa nepodarilo zistiť, preto sa prenos cez Mac nespustil.": "Velikost zdroje na serveru %@ se nepodařilo zjistit, proto se přenos přes Mac nespustil.",
  "Na tomto počítači nie je dosť miesta pre dočasnú kópiu: treba %@, voľných je %@.": "Na tomto počítači není dost místa pro dočasnou kopii: potřeba %@, volných je %@.",

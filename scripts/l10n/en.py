@@ -1327,6 +1327,8 @@ EN = {
 "Kľúč sa nepodarilo pridať na server %@.": "The key could not be added to server %@.",
 "Na serveri %@ sa nepodarilo odstrániť kľúč zo súboru ~/.ssh/authorized_keys.": "The key could not be removed from ~/.ssh/authorized_keys on server %@.",
 "Na serveri %@ sa nepodarilo zmazať kľúč ~/.ssh/%@.": "On server %@ the key ~/.ssh/%@ could not be deleted.",
+"Kľúč na serveri %@ sa nezmazal, skúste to znova.": "The key on server %@ was not deleted, please try again.",
+"Na serveri %@ sa nenašiel žiadny riadok kľúča v ~/.ssh/authorized_keys, nič sa tam neodstránilo. Kľúč na serveri %@ sa zmazal.": "No key line was found on server %@ in ~/.ssh/authorized_keys, nothing was removed there. The key on server %@ was deleted.",
 "Dočasný priečinok sa nepodarilo vytvoriť: %@": "The temporary folder could not be created: %@",
 "Veľkosť zdroja na serveri %@ sa nepodarilo zistiť, preto sa prenos cez Mac nespustil.": "The size of the source on server %@ could not be determined, so the transfer through the Mac did not start.",
 "Na tomto počítači nie je dosť miesta pre dočasnú kópiu: treba %@, voľných je %@.": "There is not enough space on this computer for the temporary copy: %@ needed, %@ free.",

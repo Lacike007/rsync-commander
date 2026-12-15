@@ -2580,6 +2580,10 @@ enum Translations {
             "The key could not be removed from ~/.ssh/authorized_keys on server %@.",
         "Na serveri %@ sa nepodarilo zmazať kľúč ~/.ssh/%@.":
             "On server %@ the key ~/.ssh/%@ could not be deleted.",
+        "Kľúč na serveri %@ sa nezmazal, skúste to znova.":
+            "The key on server %@ was not deleted, please try again.",
+        "Na serveri %@ sa nenašiel žiadny riadok kľúča v ~/.ssh/authorized_keys, nič sa tam neodstránilo. Kľúč na serveri %@ sa zmazal.":
+            "No key line was found on server %@ in ~/.ssh/authorized_keys, nothing was removed there. The key on server %@ was deleted.",
         "Dočasný priečinok sa nepodarilo vytvoriť: %@":
             "The temporary folder could not be created: %@",
         "Veľkosť zdroja na serveri %@ sa nepodarilo zistiť, preto sa prenos cez Mac nespustil.":
@@ -4387,6 +4391,8 @@ enum Translations {
         "Kľúč sa nepodarilo pridať na server %@.": "Impossible d’ajouter la clé au serveur %@.",
         "Na serveri %@ sa nepodarilo odstrániť kľúč zo súboru ~/.ssh/authorized_keys.": "Impossible de retirer la clé de ~/.ssh/authorized_keys sur le serveur %@.",
         "Na serveri %@ sa nepodarilo zmazať kľúč ~/.ssh/%@.": "Sur le serveur %@, impossible de supprimer la clé ~/.ssh/%@.",
+        "Kľúč na serveri %@ sa nezmazal, skúste to znova.": "La clé du serveur %@ n’a pas été supprimée, réessayez.",
+        "Na serveri %@ sa nenašiel žiadny riadok kľúča v ~/.ssh/authorized_keys, nič sa tam neodstránilo. Kľúč na serveri %@ sa zmazal.": "Aucune ligne de clé trouvée sur le serveur %@ dans ~/.ssh/authorized_keys, rien n’y a été retiré. La clé du serveur %@ a été supprimée.",
         "Dočasný priečinok sa nepodarilo vytvoriť: %@": "Impossible de créer le dossier temporaire : %@",
         "Veľkosť zdroja na serveri %@ sa nepodarilo zistiť, preto sa prenos cez Mac nespustil.": "Impossible de déterminer la taille de la source sur le serveur %@, le transfert via le Mac n’a donc pas démarré.",
         "Na tomto počítači nie je dosť miesta pre dočasnú kópiu: treba %@, voľných je %@.": "Il n’y a pas assez d’espace sur cet ordinateur pour la copie temporaire : %@ nécessaires, %@ libres.",
@@ -6081,6 +6087,8 @@ enum Translations {
         "Kľúč sa nepodarilo pridať na server %@.": "No se pudo añadir la clave al servidor %@.",
         "Na serveri %@ sa nepodarilo odstrániť kľúč zo súboru ~/.ssh/authorized_keys.": "No se pudo quitar la clave de ~/.ssh/authorized_keys en el servidor %@.",
         "Na serveri %@ sa nepodarilo zmazať kľúč ~/.ssh/%@.": "En el servidor %@ no se pudo borrar la clave ~/.ssh/%@.",
+        "Kľúč na serveri %@ sa nezmazal, skúste to znova.": "La clave del servidor %@ no se borró, inténtelo de nuevo.",
+        "Na serveri %@ sa nenašiel žiadny riadok kľúča v ~/.ssh/authorized_keys, nič sa tam neodstránilo. Kľúč na serveri %@ sa zmazal.": "No se encontró ninguna línea de clave en ~/.ssh/authorized_keys del servidor %@, no se quitó nada allí. La clave del servidor %@ se borró.",
         "Dočasný priečinok sa nepodarilo vytvoriť: %@": "No se pudo crear la carpeta temporal: %@",
         "Veľkosť zdroja na serveri %@ sa nepodarilo zistiť, preto sa prenos cez Mac nespustil.": "No se pudo determinar el tamaño del origen en el servidor %@, por lo que la transferencia a través del Mac no se inició.",
         "Na tomto počítači nie je dosť miesta pre dočasnú kópiu: treba %@, voľných je %@.": "No hay espacio suficiente en este ordenador para la copia temporal: se necesitan %@, hay %@ libres.",
@@ -7775,6 +7783,8 @@ enum Translations {
         "Kľúč sa nepodarilo pridať na server %@.": "Klíč se nepodařilo přidat na server %@.",
         "Na serveri %@ sa nepodarilo odstrániť kľúč zo súboru ~/.ssh/authorized_keys.": "Na serveru %@ se nepodařilo odstranit klíč ze souboru ~/.ssh/authorized_keys.",
         "Na serveri %@ sa nepodarilo zmazať kľúč ~/.ssh/%@.": "Na serveru %@ se nepodařilo smazat klíč ~/.ssh/%@.",
+        "Kľúč na serveri %@ sa nezmazal, skúste to znova.": "Klíč na serveru %@ se nesmazal, zkuste to znovu.",
+        "Na serveri %@ sa nenašiel žiadny riadok kľúča v ~/.ssh/authorized_keys, nič sa tam neodstránilo. Kľúč na serveri %@ sa zmazal.": "Na serveru %@ se v ~/.ssh/authorized_keys nenašel žádný řádek klíče, nic se tam neodstranilo. Klíč na serveru %@ se smazal.",
         "Dočasný priečinok sa nepodarilo vytvoriť: %@": "Dočasnou složku se nepodařilo vytvořit: %@",
         "Veľkosť zdroja na serveri %@ sa nepodarilo zistiť, preto sa prenos cez Mac nespustil.": "Velikost zdroje na serveru %@ se nepodařilo zjistit, proto se přenos přes Mac nespustil.",
         "Na tomto počítači nie je dosť miesta pre dočasnú kópiu: treba %@, voľných je %@.": "Na tomto počítači není dost místa pro dočasnou kopii: potřeba %@, volných je %@.",
@@ -9469,6 +9479,8 @@ enum Translations {
         "Kľúč sa nepodarilo pridať na server %@.": "Nie udało się dodać klucza na serwer %@.",
         "Na serveri %@ sa nepodarilo odstrániť kľúč zo súboru ~/.ssh/authorized_keys.": "Nie udało się usunąć klucza z pliku ~/.ssh/authorized_keys na serwerze %@.",
         "Na serveri %@ sa nepodarilo zmazať kľúč ~/.ssh/%@.": "Na serwerze %@ nie udało się usunąć klucza ~/.ssh/%@.",
+        "Kľúč na serveri %@ sa nezmazal, skúste to znova.": "Klucz na serwerze %@ nie został usunięty, spróbuj ponownie.",
+        "Na serveri %@ sa nenašiel žiadny riadok kľúča v ~/.ssh/authorized_keys, nič sa tam neodstránilo. Kľúč na serveri %@ sa zmazal.": "Na serwerze %@ nie znaleziono w ~/.ssh/authorized_keys żadnej linii klucza, nic tam nie usunięto. Klucz na serwerze %@ został usunięty.",
         "Dočasný priečinok sa nepodarilo vytvoriť: %@": "Nie udało się utworzyć folderu tymczasowego: %@",
         "Veľkosť zdroja na serveri %@ sa nepodarilo zistiť, preto sa prenos cez Mac nespustil.": "Nie udało się ustalić rozmiaru źródła na serwerze %@, dlatego transfer przez Maca nie został uruchomiony.",
         "Na tomto počítači nie je dosť miesta pre dočasnú kópiu: treba %@, voľných je %@.": "Na tym komputerze nie ma dość miejsca na kopię tymczasową: potrzeba %@, wolnych jest %@.",

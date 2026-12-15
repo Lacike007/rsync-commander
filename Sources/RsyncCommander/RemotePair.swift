@@ -688,7 +688,10 @@ enum RemotePair {
         ].joined(separator: "\n") + "\n"
         let removed = runOnServer(b, script: onB)
         if removed.status != 0 {
-            result.problems.append(L("Na serveri \(b) sa nepodarilo odstrániť kľúč zo súboru ~/.ssh/authorized_keys.") + " " + firstLine(removed.err))
+            // Kľúč na A sa nemaže: pri ďalšom pokuse sa riadok na B znova nájde podľa jeho tela.
+            result.problems.append(L("Na serveri \(b) sa nepodarilo odstrániť kľúč zo súboru ~/.ssh/authorized_keys.") + " " + firstLine(removed.err)
+                                   + " " + L("Kľúč na serveri \(a) sa nezmazal, skúste to znova."))
+            return result
         } else if let line = removed.out.split(separator: "\n").first(where: { $0.hasPrefix("RSC:removed:") }),
                   let count = Int(line.dropFirst(12)) {
             result.removedOnB = max(0, count)
@@ -704,6 +707,9 @@ enum RemotePair {
             result.problems.append(L("Na serveri \(a) sa nepodarilo zmazať kľúč ~/.ssh/\(name).") + " " + firstLine(deleted.err))
         } else {
             result.removedOnA = deleted.out.contains("RSC:removed:1")
+            if result.removedOnA && result.removedOnB == 0 {
+                result.problems.append(L("Na serveri \(b) sa nenašiel žiadny riadok kľúča v ~/.ssh/authorized_keys, nič sa tam neodstránilo. Kľúč na serveri \(a) sa zmazal."))
+            }
         }
         return result
     }

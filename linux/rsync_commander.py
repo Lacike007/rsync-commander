@@ -2855,6 +2855,14 @@ def whisper_model_dirs() -> list[str]:
     return dirs
 
 
+def is_regular_file(path: str) -> bool:
+    """Skutočný bežný súbor (po vyriešení odkazov); FIFO, zariadenie ani priečinok nie."""
+    try:
+        return stat.S_ISREG(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
 def whisper_tool(name: str) -> str | None:
     if ON_WINDOWS:
         # Na Windowse shutil.which hľadá najprv v aktuálnom priečinku – podhodený whisper-cli.exe/ffmpeg.exe by sa spustil.
@@ -2865,7 +2873,7 @@ def whisper_tool(name: str) -> str | None:
         # Vlastné hľadanie namiesto shutil.which: to na Windowse aktuálny priečinok pridáva aj pri zadanom path=.
         found = None
         for entry in entries:
-            base = entry.strip().strip('"')
+            base = os.path.expandvars(entry.strip().strip('"'))
             if not os.path.isabs(base):
                 continue
             candidate = os.path.join(base, name if name.lower().endswith(".exe") else name + ".exe")
@@ -2895,7 +2903,7 @@ def whisper_default_model() -> str | None:
     except Exception:
         return None
     # Len celá cesta k existujúcemu bežnému súboru, inak sa hodnota ignoruje.
-    return value if isinstance(value, str) and os.path.isabs(value) and os.path.isfile(value) else None
+    return value if isinstance(value, str) and os.path.isabs(value) and is_regular_file(value) else None
 
 
 def set_whisper_default_model(path: str | None) -> None:
@@ -2923,10 +2931,10 @@ def whisper_model() -> str | None:
     """Model pre whisper.cpp: RSC_WHISPER_MODEL, potom predvolený model z Nastavení, inak najlepší ggml-*.bin z obvyklých
     miest; viacjazyčné majú prednosť pred anglickými (.en – tie slovenčinu ani češtinu neprepíšu)."""
     custom = os.environ.get("RSC_WHISPER_MODEL")
-    if custom and os.path.isabs(custom) and os.path.isfile(custom):
+    if custom and os.path.isabs(custom) and is_regular_file(custom):
         return custom
     chosen = whisper_default_model()
-    if chosen and os.path.isfile(chosen):
+    if chosen and is_regular_file(chosen):
         return chosen
     found = whisper_installed_models()
 
@@ -3037,7 +3045,10 @@ def whisper_download(entry: tuple, folder: str, opener, progress, cancelled) -> 
     try:   # zvyšky po prerušených sťahovaniach: len bežné súbory, symlinky sa nenasledujú
         for stale in os.listdir(folder):
             stale_path = os.path.join(folder, stale)
-            if stale.startswith(".download-") and os.path.isfile(stale_path) and not os.path.islink(stale_path):
+            if not stale.startswith(".download-"):
+                continue
+            info = os.lstat(stale_path)   # lstat: symlinky sa nenasledujú; mladšie než hodina môže sťahovať iné okno
+            if stat.S_ISREG(info.st_mode) and time.time() - info.st_mtime > 3600:
                 os.remove(stale_path)
     except OSError:
         pass

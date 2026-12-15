@@ -47,6 +47,7 @@ enum OverwriteCheck {
             args += SSH.shellArguments(for: host) + RsyncCommand.protectionArguments(tool: tool)
         }
         args += RsyncCommand.splitArguments(options.extraArgs)
+        if options.safeLinks == true { args.append("--safe-links") }
         return args + ["--"] + RsyncCommand.sourceArguments(options) + [RsyncCommand.destinationArgument(options.destination)]
     }
 

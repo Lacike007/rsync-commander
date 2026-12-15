@@ -1665,6 +1665,8 @@
  "Kľúč sa nepodarilo pridať na server %@.": "Impossible d’ajouter la clé au serveur %@.",
  "Na serveri %@ sa nepodarilo odstrániť kľúč zo súboru ~/.ssh/authorized_keys.": "Impossible de retirer la clé de ~/.ssh/authorized_keys sur le serveur %@.",
  "Na serveri %@ sa nepodarilo zmazať kľúč ~/.ssh/%@.": "Sur le serveur %@, impossible de supprimer la clé ~/.ssh/%@.",
+ "Kľúč na serveri %@ sa nezmazal, skúste to znova.": "La clé du serveur %@ n’a pas été supprimée, réessayez.",
+ "Na serveri %@ sa nenašiel žiadny riadok kľúča v ~/.ssh/authorized_keys, nič sa tam neodstránilo. Kľúč na serveri %@ sa zmazal.": "Aucune ligne de clé trouvée sur le serveur %@ dans ~/.ssh/authorized_keys, rien n’y a été retiré. La clé du serveur %@ a été supprimée.",
  "Dočasný priečinok sa nepodarilo vytvoriť: %@": "Impossible de créer le dossier temporaire : %@",
  "Veľkosť zdroja na serveri %@ sa nepodarilo zistiť, preto sa prenos cez Mac nespustil.": "Impossible de déterminer la taille de la source sur le serveur %@, le transfert via le Mac n’a donc pas démarré.",
  "Na tomto počítači nie je dosť miesta pre dočasnú kópiu: treba %@, voľných je %@.": "Il n’y a pas assez d’espace sur cet ordinateur pour la copie temporaire : %@ nécessaires, %@ libres.",

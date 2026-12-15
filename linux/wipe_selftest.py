@@ -333,7 +333,8 @@ check("Win32_DiskDrive" in rsc_wipe.WINDOWS_LIST_SCRIPT and "removable media" in
 # Povýšený skript: bezpečná cesta modulov, diskpart s plnou cestou a overenie vybraného disku pred clean all
 body = rsc_wipe.WINDOWS_WIPE_BODY
 check(body.index("$env:PSModulePath") < body.index("Get-Disk") and body.index("$env:PSModulePath") < 200 and "System32\\WindowsPowerShell\\v1.0\\Modules" in body, "Windows: PSModulePath sa nastaví hneď na začiatku")
-check("| diskpart" not in body and body.count('"$env:SystemRoot\\System32\\diskpart.exe"') == 1 and body.count("& $diskpart") == 2, "Windows: diskpart sa volá plnou cestou")
+check("| diskpart" not in body and body.count('"$WinDir\\System32\\diskpart.exe"') == 1 and "$env:SystemRoot" not in body and body.count("& $diskpart") == 2, "Windows: diskpart sa volá plnou cestou")
+check("(?im)^[^\\r\\n]*:\\s*\\{?" in body and "Disk ID" not in body, "Windows: ID disku z diskpartu sa hľadá na konci riadku s dvojbodkou")
 check(body.index("detail disk") < body.index("clean all") and "exit 19" in body, "Windows: pred clean all sa overí disk vybraný v diskparte (kód 19)")
 check("Nič sa nezmazalo" in rsc_wipe.windows_exit_text(19) and "čiastočne" in rsc_wipe.windows_exit_text(12) and "naformátujte" in rsc_wipe.windows_exit_text(12).lower(),
       "Windows: texty kódov 12 a 19")
@@ -448,10 +449,12 @@ check(rsc_wipe.parse_job_props("({'Progress': <0.9>, 'ProgressValid': <false>},)
 dev = wfound["1"]
 script = rsc_wipe.windows_script(dev, "exfat", "Foto", own_letters={"C", "D:"})
 header = script.split("$ErrorActionPreference")[0]
+real_win_hdr = not isinstance(ctypes.windll, FakeWindll)
 check(re.fullmatch(r"\$Number = 1\n\$Size = 16000000000\n\$SerialHex = '[0-9a-f]*'\n\$ModelHex = '[0-9a-f]*'\n\$FriendlyHex = '[0-9a-f]*'\n"
                    r"\$GuidHex = '[0-9a-f]*'\n\$SignatureHex = '[0-9a-f]*'\n\$UniqueIdHex = '[0-9a-f]*'\n\$PartsExpected = '[0-9:,]*'\n"
-                   r"\$OwnLetters = '[A-Z]*'\n\$LabelHex = '[0-9a-f]*'\n\$Fs = '(exFAT|FAT32)'\n\$Fat32Limit = \d+\n\n?", header)
+                   r"\$OwnLetters = '[A-Z]*'\n\$LabelHex = '[0-9a-f]*'\n\$Fs = '(exFAT|FAT32)'\n\$Fat32Limit = \d+\n\$WinDir = '[A-Za-z]:\\[A-Za-z0-9:\\ _.()-]*'\n\n?", header)
       is not None, f"Windows: hlavička skriptu má len číslo, veľkosť, hex, čísla oddielov, písmená a pevné slovo ({header!r})")
+check("$WinDir = 'C:\\RealWin'" in header or real_win_hdr, "Windows: $WinDir v hlavičke")
 check("$OwnLetters = 'CD'" in header and "$PartsExpected = '1:16000000000'" in header, "Windows: písmená aplikácie a oddiely v hlavičke")
 check(bytes.fromhex(re.search(r"ModelHex = '([0-9a-f]*)'", script).group(1)).decode() == "DataTraveler 3.0"
       and bytes.fromhex(re.search(r"FriendlyHex = '([0-9a-f]*)'", script).group(1)).decode() == "Kingston DataTraveler"

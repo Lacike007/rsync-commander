@@ -1075,7 +1075,7 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
 
 WINDOWS_WIPE_BODY = r"""
 $ErrorActionPreference = 'Stop'
-$env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
+$env:PSModulePath = "$WinDir\System32\WindowsPowerShell\v1.0\Modules"
 $stage = 'pre'
 function Decode([string]$h) { if ($h.Length -eq 0) { return '' }; $b = New-Object byte[] ($h.Length / 2); for ($i = 0; $i -lt $b.Length; $i++) { $b[$i] = [Convert]::ToByte($h.Substring(2 * $i, 2), 16) }; return [Text.Encoding]::UTF8.GetString($b) }
 function Norm($x) { $t = [string]$x; $t = $t -replace '[\x00-\x1f\x7f]', ''; $t = $t -replace ' +', ' '; return $t.Trim(' ') }
@@ -1145,12 +1145,13 @@ try {
     if ($pd -and ([string]$pd.MediaType -eq 'HDD')) { exit 11 }
     if ($Fs -eq 'FAT32' -and $d.Size -gt $Fat32Limit) { exit 14 }
     # Tesne pred zápisom: disk, ktorý vybral diskpart, musí byť ten istý (ID disku a názov v jeho výpise).
-    $diskpart = "$env:SystemRoot\System32\diskpart.exe"
+    $diskpart = "$WinDir\System32\diskpart.exe"
     $expectId = ''
     if ([string]$d.PartitionStyle -eq 'GPT') { $expectId = ([string]$d.Guid).Trim('{', '}') } else { $expectId = '{0:X8}' -f [uint32]$d.Signature }
     $dpDetail = ("select disk $Number`r`ndetail disk`r`n" | & $diskpart | Out-String)
     if ($LASTEXITCODE -ne 0 -or $expectId.Length -eq 0) { exit 19 }
-    if ($dpDetail -notmatch ('(?i)(?<![0-9A-Fa-f-])' + [regex]::Escape($expectId) + '(?![0-9A-Fa-f-])')) { exit 19 }
+    # Riadok „…: ID“ (aj v zátvorkách) – názov riadku sa nespolieha na jazyk; názov zväzku ani cesta inde ho nesplnia.
+    if ($dpDetail -notmatch ('(?im)^[^\r\n]*:\s*\{?' + [regex]::Escape($expectId) + '\}?\s*$')) { exit 19 }
     # Meno sa neporovnáva: Get-Disk a diskpart ho píšu rôzne (Msft Virtual Disk / Microsoft Virtual Disk).
     $stage = 'post'
     $dpOutput = "select disk $Number`r`nclean all`r`n" | & $diskpart
@@ -1220,12 +1221,16 @@ def windows_script(device: dict, fs: str, label: str, own_letters=None) -> str:
         return norm_id(value).encode("utf-8").hex()
     numbered = sorted((_int(p.get("number")), _int(p.get("size"))) for p in device.get("partitions") or [])
     parts = ",".join(f"{n}:{z}" for n, z in numbered)
+    win_dir = _windows_directory()
+    if not re.fullmatch(r"[A-Za-z]:\\[A-Za-z0-9:\\ _.()-]*", win_dir) or ".." in win_dir:
+        raise WipeError(T("Nepodarilo sa zistiť adresár Windows."))
     header = (f"$Number = {number}\n$Size = {size}\n$SerialHex = '{hexed(device.get('serial'))}'\n"
               f"$ModelHex = '{hexed(device.get('model_raw'))}'\n$FriendlyHex = '{hexed(device.get('friendly'))}'\n"
               f"$GuidHex = '{hexed(device.get('guid'))}'\n$SignatureHex = '{hexed(device.get('signature'))}'\n"
               f"$UniqueIdHex = '{hexed(device.get('unique_id'))}'\n$PartsExpected = '{parts}'\n$OwnLetters = '{''.join(clean)}'\n"
               f"$LabelHex = '{label.encode('utf-8').hex()}'\n"
-              f"$Fs = '{'exFAT' if fs == 'exfat' else 'FAT32'}'\n$Fat32Limit = {FAT32_WINDOWS_LIMIT}\n")
+              f"$Fs = '{'exFAT' if fs == 'exfat' else 'FAT32'}'\n$Fat32Limit = {FAT32_WINDOWS_LIMIT}\n"
+              f"$WinDir = '{win_dir}'\n")
     return header + WINDOWS_WIPE_BODY
 
 

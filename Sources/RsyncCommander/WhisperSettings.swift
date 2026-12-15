@@ -205,11 +205,12 @@ final class WhisperSettingsPane: NSObject, URLSessionDownloadDelegate {
             message.textColor = .systemRed
             return
         }
-        // Zvyšky po prerušených sťahovaniach: len bežné súbory, symlinky sa nenasledujú.
+        // Zvyšky po prerušených sťahovaniach: len bežné súbory staršie než hodina (iné okno môže práve sťahovať), symlinky sa nenasledujú.
         if let names = try? FileManager.default.contentsOfDirectory(atPath: Whisper.modelFolder) {
             for name in names where name.hasPrefix(".download-") {
                 let path = Whisper.modelFolder + "/" + name
-                if let type = (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType, type == .typeRegular {
+                if let attrs = try? FileManager.default.attributesOfItem(atPath: path), attrs[.type] as? FileAttributeType == .typeRegular,
+                   let modified = attrs[.modificationDate] as? Date, Date().timeIntervalSince(modified) > 3600 {
                     try? FileManager.default.removeItem(atPath: path)
                 }
             }

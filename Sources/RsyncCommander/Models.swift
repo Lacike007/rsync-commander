@@ -127,6 +127,8 @@ struct JobOptions: Codable, Equatable {
     var noLinks: Bool?
     /// Odpoveď na otázku pred prepísaním: neprepisovať súbory, ktoré sú v cieli novšie (--update).
     var updateOnly: Bool?
+    /// Odkazy mimo prenášaného stromu sa nepreberú (--safe-links); pridáva sa až za rozdelené voľby navyše.
+    var safeLinks: Bool?
     /// Súbor so vzormi (--exclude-from) pre položky, ktoré používateľ pri otázke o prepísaní preskočil.
     var skipListPath: String?
     /// Server nemá rsync: prenos cez tar a ssh (bez overenia, súbory v cieli sa prepíšu).
