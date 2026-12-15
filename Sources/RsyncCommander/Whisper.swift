@@ -46,7 +46,8 @@ enum Whisper {
 
     /// Predvolený model z Nastavení (celá cesta); nil = vybrať najlepší nainštalovaný.
     static var defaultModel: String? {
-        get { UserDefaults.standard.string(forKey: "whisperModel").flatMap { $0.isEmpty ? nil : $0 } }
+        // Len celá cesta k existujúcemu bežnému súboru, inak sa hodnota ignoruje.
+        get { UserDefaults.standard.string(forKey: "whisperModel").flatMap { isRegularFile($0) ? $0 : nil } }
         set { UserDefaults.standard.set(newValue ?? "", forKey: "whisperModel") }
     }
 
@@ -92,10 +93,15 @@ enum Whisper {
         return nil
     }
 
+    private static func isRegularFile(_ path: String) -> Bool {
+        var isDir: ObjCBool = false
+        return path.hasPrefix("/") && FileManager.default.fileExists(atPath: path, isDirectory: &isDir) && !isDir.boolValue
+    }
+
     /// Model pre whisper.cpp: RSC_WHISPER_MODEL, inak najlepší ggml-*.bin z obvyklých miest (turbo, large-v3, medium, small…).
     static func model() -> String? {
         let fm = FileManager.default
-        if let custom = ProcessInfo.processInfo.environment["RSC_WHISPER_MODEL"], fm.fileExists(atPath: custom) { return custom }
+        if let custom = ProcessInfo.processInfo.environment["RSC_WHISPER_MODEL"], isRegularFile(custom) { return custom }
         if let chosen = defaultModel, fm.fileExists(atPath: chosen) { return chosen }
         let found = installedModels()
         // Najlepší nainštalovaný: turbo (takmer kvalita large-v3, niekoľkokrát rýchlejší), potom large-v3, medium, small…
@@ -137,7 +143,9 @@ enum Whisper {
         let found = engine()
         guard let engine = found.engine else { throw Failure(message: found.missing) }
         var made: [String] = []
-        for path in paths where isAudio(path) {
+        for rawPath in paths where isAudio(rawPath) {
+            // Celá (štandardizovaná) cesta – nástroje nikdy nedostanú meno, ktoré by si vyložili ako URL či prepínač.
+            let path = URL(fileURLWithPath: rawPath).standardizedFileURL.path
             let folder = (path as NSString).deletingLastPathComponent
             let base = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
             let work = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-whisper-\(UUID().uuidString)")
@@ -153,7 +161,7 @@ enum Whisper {
                         throw Failure(message: L("Na prepis formátu „\((path as NSString).pathExtension)“ cez whisper.cpp treba ffmpeg (brew install ffmpeg), alebo použite súbor WAV."))
                     }
                     input = work.appendingPathComponent("audio.wav").path
-                    try run(ffmpeg, ["-nostdin", "-hide_banner", "-loglevel", "error", "-i", path, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", input])
+                    try run(ffmpeg, ["-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-i", "file:" + path, "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", input])
                 }
                 let prefix = work.appendingPathComponent("out").path
                 try run(cli, ["-m", model, "-l", "auto", "-otxt", "-of", prefix, "-np", "-f", input])

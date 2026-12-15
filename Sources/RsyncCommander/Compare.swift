@@ -224,7 +224,13 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     /// Rozdielne položky, ktoré na danej strane existujú (len strana na tomto počítači, bez nejednoznačných názvov).
     static func panePaths(_ items: [CompareItem], root: String, left: Bool) -> [String] {
         guard RemoteLocation(root) == nil, !RsyncCommand.isRemote(root) else { return [] }
+        // Cesty prichádzajú z výstupu rsync (možno nepriateľský server): absolútne, s „..“ či mimo koreňa vypadnú.
+        let base = (root as NSString).standardizingPath
         return items.filter { !$0.ambiguous && ($0.kind != (left ? .onlyRight : .onlyLeft)) }
+            .filter { item in
+                !item.path.hasPrefix("/") && !item.path.components(separatedBy: "/").contains("..")
+                    && ((root as NSString).appendingPathComponent(item.path) as NSString).standardizingPath.hasPrefix(base == "/" ? "/" : base + "/")
+            }
             .map { (root as NSString).appendingPathComponent($0.path) }
             .filter { FileManager.default.fileExists(atPath: $0) }
     }

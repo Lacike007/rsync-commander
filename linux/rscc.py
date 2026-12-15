@@ -153,6 +153,9 @@ EN = {
     "Spojenie je v poriadku: server %s sa na server %s prihlási a prenos pôjde priamo.": "The connection is fine: server %s can log in to server %s and the transfer will go directly.",
     "Prístup sa zrušil (kľúč na serveri %s aj riadok na serveri %s).": "Access removed (the key on server %s and the line on server %s).",
     "Prístup sa zrušil len čiastočne:": "Access was removed only partly:",
+    "Nič sa nenašlo": "Nothing found",
+    "Pre dvojicu %s → %s sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ).":
+        "No key and no line in authorized_keys was found for the pair %s → %s, nothing was removed. Check that the servers are written the same way as when the access was set up (A is the source, B the destination).",
     "Zrušiť prístup servera %s k serveru %s? [a/N] ": "Remove access of server %s to server %s? [y/N] ",
     "Prístup sa nenastavil: treba potvrdenie (--yes alebo odpoveď v termináli).": "Access was not set up: confirmation is needed (--yes or an answer in the terminal).",
     "Prístup sa nezrušil: treba potvrdenie (--yes alebo odpoveď v termináli).": "Access was not removed: confirmation is needed (--yes or an answer in the terminal).",
@@ -1358,6 +1361,9 @@ def cmd_pair(args: list[str]) -> int:
             fail(T("Kontrola spojenia medzi servermi nevrátila výsledok."))
             return EXIT_FAILED
         problems = [str(p) for p in result.get("problems") or []]
+        if result.get("nothing") and not problems:
+            fail(T("Nič sa nenašlo") + ": " + T("Pre dvojicu %s → %s sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ).") % (host_a, host_b))
+            return EXIT_FAILED
         if result.get("ok") and not problems:
             print(T("Prístup sa zrušil (kľúč na serveri %s aj riadok na serveri %s).") % (host_a, host_b))
             return EXIT_OK
@@ -1851,7 +1857,7 @@ def cmd_wipe_device(args: list[str]) -> int:
     expect_serial = (options.get("--serial") or [""])[-1].strip()
     expect_model = (options.get("--expect-model") or [""])[-1].strip()
     expect_size = (options.get("--expect-size") or [""])[-1].strip()
-    if expect_size and not expect_size.isdigit():
+    if expect_size and not re.fullmatch(r"[0-9]+", expect_size):
         raise UsageError(T("--expect-size: treba počet bajtov (celé číslo)."))
     out = Out()
     if not positional:
@@ -1881,10 +1887,15 @@ def cmd_wipe_device(args: list[str]) -> int:
         fail(T("wipe-device --yes: treba povedať, ktoré zariadenie sa maže – pridajte --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL (hodnoty vypíše rscc wipe-device)."))
         return EXIT_USAGE
     # Zariadenia sa zisťujú až po lacných kontrolách (terminál, --yes, odtlačok) – na macOS cez jadro appky.
-    device = wipe.find_device(wipe.list_devices(), positional[0])
+    listed = wipe.list_devices()
+    device = wipe.find_device(listed, positional[0])
     if device is None:
         fail(T("%s: také zariadenie sa nenašlo (zoznam: rscc wipe-device)") % safe(positional[0]))
         return EXIT_FAILED
+    if assume_yes and not expect_serial and sum(1 for other in listed if not wipe_expectation_mismatch(other, "", expect_size, expect_model)) > 1:
+        # Bez sériového čísla by veľkosť a model nerozlíšili dva rovnaké kľúče – bez otázky sa nesmie hádať.
+        fail(T("wipe-device --yes: viac zariadení má rovnakú veľkosť a model – použite --serial SÉRIOVÉ_ČÍSLO alebo to spustite bez --yes."))
+        return EXIT_USAGE
     mismatch = wipe_expectation_mismatch(device, expect_serial, expect_size, expect_model)
     if mismatch:
         fail(T("Zariadenie %s nezodpovedá zadanému %s (%s) – nič sa nezmazalo.") % (safe(device["path"]), mismatch[0], safe(mismatch[1])))
@@ -2343,7 +2354,7 @@ Vymaže CELÝ USB kľúč alebo pamäťovú kartu: prepíše každý sektor nula
 súbory) a vytvorí jeden oddiel. Bez argumentu vypíše zariadenia, ktoré sa dajú vymazať (len USB kľúče
 a karty, nikdy interný disk, systémový disk ani oddiel; najviac 2 TB).
       --fs exfat|fat32  systém súborov nového oddielu (predvolene exfat; FAT32 vo Windowse len do 32 GB)
-      --name MENO       meno oddielu (exFAT najviac 15 znakov, FAT32 11 veľkými písmenami)
+      --name MENO       meno oddielu (exFAT najviac 15 znakov, vo Windowse 11; FAT32 11 veľkými písmenami)
   -y, --yes             bez otázky – vtedy sa len vypíše, čo sa maže; bez terminálu je --yes nutné
       --serial SN       pri -y: sériové číslo zariadenia (vypíše ho rscc wipe-device)
       --expect-size B   pri -y namiesto --serial: veľkosť v bajtoch (spolu s --expect-model)

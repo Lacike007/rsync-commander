@@ -200,11 +200,11 @@ check(rsc_wipe.identity_note(base) == "" and "sériové" in rsc_wipe.identity_no
 check(all(x in rsc_wipe.detail_line(base) for x in ("/dev/sdq1", "SER", "16.0 GB", "Cruzer", "oddiely: 1")), f"detail_line: {rsc_wipe.detail_line(base)}")
 
 # Windows
-def wdisk(number, bus, size, boot=False, system=False, serial="WX12", partitions=None, ro=False, ok=True, media="Unspecified"):
+def wdisk(number, bus, size, boot=False, system=False, serial="WX12", partitions=None, ro=False, ok=True, media="Unspecified", removable="Removable Media"):
     return {"Number": number, "FriendlyName": "Kingston DataTraveler", "Model": "DataTraveler 3.0", "Manufacturer": "Kingston",
             "SerialNumber": serial, "Size": size, "BusType": bus, "IsBoot": boot, "IsSystem": system, "IsReadOnly": ro,
             "PartitionStyle": "MBR", "Guid": "", "Signature": "1234567", "UniqueId": "USBSTOR\\" + str(number), "MediaType": media,
-            "PartitionsOk": ok, "Partitions": partitions}
+            "DiskMediaType": removable, "PartitionsOk": ok, "Partitions": partitions}
 
 
 WIN = json.dumps([
@@ -282,7 +282,9 @@ check(not rsc_wipe.same_device(a, dict(b, size=a["size"] + 1)) and not rsc_wipe.
 check(not rsc_wipe.same_device(a, None) and not rsc_wipe.same_device(None, a), "same_device: zmiznuté zariadenie")
 check(not rsc_wipe.same_device(found["sdc"], dict(found["sdc"], serial="NOVE")), "same_device: kľúč bez sériového čísla vs. s číslom")
 
-# Názov oddielu
+# Názov oddielu (pravidlá pre macOS a limit Windowsu sa skúšajú nižšie zvlášť)
+saved_platform = (rsc_wipe.ON_MAC, rsc_wipe.ON_WINDOWS)
+rsc_wipe.ON_MAC = rsc_wipe.ON_WINDOWS = False
 ok_label = rsc_wipe.validate_label
 check(ok_label("exfat", " Foto ") == "Foto" and ok_label("fat32", "foto") == "FOTO" and ok_label("exfat", "") == "", "názov: orezanie, FAT32 veľkými, prázdny môže byť")
 check(ok_label("exfat", "a" * 15) and ok_label("fat32", "A" * 11), "názov: hranice dĺžky")
@@ -298,9 +300,120 @@ for fs, text, what in (("exfat", "a" * 16, "16 znakov exFAT"), ("fat32", "A" * 1
         check(True, f"názov odmietnutý: {what}")
 check(ok_label("exfat", "Fotky ľščť") == "Fotky ľščť", "názov: exFAT môže mať diakritiku")
 
+# Windows: Format-Volume pri exFAT s viac než 11 znakmi ticho vytvorí PRÁZDNY názov
+rsc_wipe.ON_WINDOWS = True
+check(ok_label("exfat", "a" * 11) == "a" * 11 and ok_label("fat32", "A" * 11) == "A" * 11, "názov (Windows): 11 znakov prejde")
+for count in (12, 15):
+    try:
+        ok_label("exfat", "a" * count)
+        check(False, f"názov (Windows): exFAT {count} znakov sa odmietne")
+    except rsc_wipe.WipeError:
+        check(True, f"názov (Windows): exFAT {count} znakov sa odmietne")
+rsc_wipe.ON_WINDOWS = False
+check(ok_label("exfat", "a" * 15) == "a" * 15, "názov (Linux): exFAT stále 15 znakov")
+
+# macOS: rovnaké pravidlo ako DeviceWipe.label (Swift) – neprázdne, bez diakritiky a bodiek, nezačína „-“
+rsc_wipe.ON_MAC = True
+check(ok_label("exfat", " Foto_1-a ") == "Foto_1-a" and ok_label("fat32", "foto 1") == "FOTO 1", "názov (macOS): povolené znaky prejdú")
+for text, what in (("", "prázdny"), ("-Foto", "začína pomlčkou"), ("Fotky ľščť", "diakritika"), ("a.b", "bodka"), ("a'b", "apostrof"), ("a$b", "dolár")):
+    try:
+        ok_label("exfat", text)
+        check(False, f"názov (macOS) odmietnutý: {what}")
+    except rsc_wipe.WipeError:
+        check(True, f"názov (macOS) odmietnutý: {what}")
+rsc_wipe.ON_MAC = rsc_wipe.ON_WINDOWS = False   # zvyšok testu skúša Linux a Windows (macOS ho nepoužíva)
+
+# SD / MMC musí byť vymeniteľné médium (eMMC hlási typ MMC, ale je pevná)
+sdr: list = []
+sd_found = {d["id"] for d in rsc_wipe.parse_windows(json.dumps([wdisk(50, "SD", 8 * GB), wdisk(51, "MMC", 8 * GB, removable="Fixed hard disk media"),
+                                                                wdisk(52, "MMC", 8 * GB, removable=""), wdisk(53, "USB", 8 * GB, removable="")]), refused=sdr)}
+check(sd_found == {"50", "53"} and len(sdr) == 2, f"Windows: MMC/SD len ako vymeniteľné médium ({sorted(sd_found)})")
+check("Win32_DiskDrive" in rsc_wipe.WINDOWS_LIST_SCRIPT and "removable media" in rsc_wipe.WINDOWS_WIPE_BODY, "Windows: výpis aj povýšený skript pýtajú MediaType Win32_DiskDrive")
+
+# Povýšený skript: bezpečná cesta modulov, diskpart s plnou cestou a overenie vybraného disku pred clean all
+body = rsc_wipe.WINDOWS_WIPE_BODY
+check(body.index("$env:PSModulePath") < body.index("Get-Disk") and body.index("$env:PSModulePath") < 200 and "System32\\WindowsPowerShell\\v1.0\\Modules" in body, "Windows: PSModulePath sa nastaví hneď na začiatku")
+check("| diskpart" not in body and body.count('"$env:SystemRoot\\System32\\diskpart.exe"') == 1 and body.count("& $diskpart") == 2, "Windows: diskpart sa volá plnou cestou")
+check(body.index("detail disk") < body.index("clean all") and "exit 19" in body, "Windows: pred clean all sa overí disk vybraný v diskparte (kód 19)")
+check("Nič sa nezmazalo" in rsc_wipe.windows_exit_text(19) and "čiastočne" in rsc_wipe.windows_exit_text(12) and "naformátujte" in rsc_wipe.windows_exit_text(12).lower(),
+      "Windows: texty kódov 12 a 19")
+check("nevyťahujte" in rsc_wipe.windows_exit_text(rsc_wipe.STATE_UNKNOWN), "Windows: neznámy stav behu = zariadenie nevyťahovať")
+
+# Linux: ak sa nedá prečítať /proc, nič sa nenaponúka
+LSB = json.dumps({"blockdevices": [{"name": "sdk", "path": "/dev/sdk", "type": "disk", "rm": True, "hotplug": True, "tran": "usb",
+                                    "size": 16 * GB, "model": "Cruzer", "serial": "S1", "rota": False, "children": []}]})
+check(len(rsc_wipe.parse_lsblk(LSB, context={"unreadable": []})) == 1, "Linux: čitateľné /proc = zariadenie sa ponúkne")
+unread_why: list = []
+check(rsc_wipe.parse_lsblk(LSB, refused=unread_why, context={"unreadable": ["/proc/self/mountinfo"]}) == [] and "mountinfo" in unread_why[0][1],
+      f"Linux: nečitateľné mountinfo = nič sa nenaponúka ({unread_why})")
+for name in ("/proc/swaps", "/proc/cmdline"):
+    check(rsc_wipe.parse_lsblk(LSB, context={"unreadable": [name]}) == [], f"Linux: nečitateľné {name} = nič sa nenaponúka")
+real_read = Path.read_text
+
+
+def unreadable_read(self, *a, **kw):
+    if str(self) in ("/proc/swaps", "/proc/cmdline", "/proc/self/mountinfo"):
+        raise OSError("denied")
+    return real_read(self, *a, **kw)
+
+
+Path.read_text = unreadable_read
+try:
+    ctx = rsc_wipe._system_context()
+finally:
+    Path.read_text = real_read
+check(sorted(ctx["unreadable"]) == ["/proc/cmdline", "/proc/self/mountinfo", "/proc/swaps"], f"Linux: _system_context hlási nečitateľné súbory ({ctx['unreadable']})")
+
+# rscc wipe-device --yes: rovnaká veľkosť a model bez sériového čísla = odmietnuť (kód 3)
+import io  # noqa: E402
+import rscc  # noqa: E402
+twins = [dict(id=f"sd{x}", path=f"/dev/sd{x}", platform="linux", vendor="SanDisk", model="Cruzer", serial="", size=16 * GB, bus="USB",
+              partitions=[], warnings=[]) for x in "bc"]
+class FakeWipe:
+    WipeError = rsc_wipe.WipeError
+    validate_label = staticmethod(rsc_wipe.validate_label)
+    norm_id = staticmethod(rsc_wipe.norm_id)
+    find_device = staticmethod(rsc_wipe.find_device)
+    describe = staticmethod(rsc_wipe.describe)
+    detail_line = staticmethod(rsc_wipe.detail_line)
+    identity_note = staticmethod(rsc_wipe.identity_note)
+    warning_text = staticmethod(rsc_wipe.warning_text)
+    can_cancel = staticmethod(lambda: False)
+    wiped = False
+    def __init__(self, devices):
+        self.devices = devices
+    def list_devices(self):
+        return self.devices
+    def wipe(self, *a, **kw):
+        FakeWipe.wiped = True
+        return "ok"
+saved_wiper, saved_stderr, saved_stdout = rscc.wiper, sys.stderr, sys.stdout
+try:
+    rscc.wiper = lambda: FakeWipe(twins)
+    sys.stdout = io.StringIO()
+    sys.stderr = io.StringIO()
+    code_twins = rscc.cmd_wipe_device(["sdb", "--yes", "--expect-size", str(16 * GB), "--expect-model", "Cruzer"])
+    twins_err = sys.stderr.getvalue()
+    twins_wiped = FakeWipe.wiped
+    rscc.wiper = lambda: FakeWipe(twins[:1])
+    sys.stderr = io.StringIO()
+    code_one = rscc.cmd_wipe_device(["sdb", "--yes", "--expect-size", str(16 * GB), "--expect-model", "Cruzer"])
+    sys.stderr = io.StringIO()
+    code_digit = None
+    try:
+        rscc.cmd_wipe_device(["sdb", "--yes", "--expect-size", "\u0663"])
+        code_digit = 0
+    except rscc.UsageError:
+        code_digit = "usage"
+finally:
+    rscc.wiper, sys.stderr, sys.stdout = saved_wiper, saved_stderr, saved_stdout
+check(code_twins == rscc.EXIT_USAGE and not twins_wiped, f"rscc: dva rovnaké zariadenia bez sériového čísla s --yes = odmietnuté (kód {code_twins}, {twins_err.strip()[:60]})")
+check(code_one == rscc.EXIT_OK and FakeWipe.wiped, f"rscc: jediné zariadenie s rovnakou veľkosťou a modelom sa vymaže (kód {code_one})")
+check(code_digit == "usage", "rscc: --expect-size prijíma len ASCII číslice (arabská číslica sa odmietne)")
+
 # gdbus príkazy
 check(rsc_wipe.gdbus_format_argv("sdb") == ["gdbus", "call", "--system", "--dest", "org.freedesktop.UDisks2", "--object-path",
-      "/org/freedesktop/UDisks2/block_devices/sdb", "--method", "org.freedesktop.UDisks2.Block.Format", "--timeout", "86400",
+      "/org/freedesktop/UDisks2/block_devices/sdb", "--method", "org.freedesktop.UDisks2.Block.Format", "--timeout", "604800",
       "dos", "{'erase': <'zero'>}"], "gdbus: Block.Format('dos', erase zero)")
 create = rsc_wipe.gdbus_create_argv("sdb", "exfat", "Foto")
 check(create[create.index("uint64 0") + 1:] == ["0x07", "", "{}", "exfat", "{'label': <'Foto'>}"], f"gdbus: exFAT typ 0x07, označenie ({create[-5:]})")

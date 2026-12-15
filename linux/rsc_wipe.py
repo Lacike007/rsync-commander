@@ -43,6 +43,7 @@ LABEL_LIMIT = {"exfat": 15, "fat32": 11}
 LABEL_FORBIDDEN = set('"*/:<>?\\|+,.;=[]\'')
 UDISKS = "org.freedesktop.UDisks2"
 UDISKS_ROOT = "/org/freedesktop/UDisks2"
+STATE_UNKNOWN = 20              # povýšený príkaz: stav sa nepodarilo zistiť, môže ešte bežať (zariadenie nevyťahovať)
 LAUNCH_FAILED = 18              # povýšený príkaz sa vôbec nespustil (nič sa nezmazalo)
 WINDOWS_SPEED = 25 * 10**6      # odhad rýchlosti zápisu (B/s) pre ukazovateľ priebehu
 
@@ -116,6 +117,13 @@ def done_text(fs: str, label: str) -> str:
 
 # MARK: - Názov oddielu -----------------------------------------------------------------------------
 
+def label_limit(fs: str) -> int:
+    """Najdlhší názov: exFAT 15 znakov, no Format-Volume vo Windowse pri viac než 11 znakoch ticho vytvorí PRÁZDNY názov."""
+    if fs == "exfat" and ON_WINDOWS:
+        return 11
+    return LABEL_LIMIT[fs]
+
+
 def validate_label(fs: str, label: str) -> str:
     """Overený názov nového oddielu (FAT32 veľkými písmenami, ASCII). Pri chybe WipeError. Nič iné než to, čo
     prejde týmto, sa do príkazov nevkladá."""
@@ -124,7 +132,7 @@ def validate_label(fs: str, label: str) -> str:
     text = (label or "").strip()
     if fs == "fat32":
         text = text.upper()
-    limit = LABEL_LIMIT[fs]
+    limit = label_limit(fs)
     if len(text) > limit:
         raise WipeError(T("Názov môže mať najviac %d znakov.") % limit)
     for char in text:
@@ -132,7 +140,19 @@ def validate_label(fs: str, label: str) -> str:
             raise WipeError(T("Názov obsahuje nepovolený znak „%s“.") % (char if char.isprintable() else "?"))
         if fs == "fat32" and ord(char) > 126:
             raise WipeError(T("Názov FAT32 môže mať len znaky ASCII."))
+    if ON_MAC:
+        mac_label_check(text)
     return text
+
+
+MAC_LABEL_ALLOWED = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 _-")
+
+
+def mac_label_check(text: str) -> None:
+    """Rovnaké pravidlo ako DeviceWipe.label (Swift): neprázdne, len písmená bez diakritiky, číslice, medzera, „_“ a „-“,
+    nezačína „-“. Pri chybe WipeError (aby sa to ukázalo ešte pred potvrdením, nie až v jadre appky)."""
+    if not text or text.startswith("-") or any(char not in MAC_LABEL_ALLOWED for char in text):
+        raise WipeError(T("Neplatné meno oddielu."))
 
 
 # MARK: - Výber zariadení: Linux --------------------------------------------------------------------
@@ -310,6 +330,7 @@ def parse_lsblk(json_text: str, system_mounts=(), sd_types: dict | None = None,
         return []
     nodes = data.get("blockdevices") if isinstance(data, dict) else None
     result = []
+    unreadable = (context or {}).get("unreadable") or []
     for node in nodes if isinstance(nodes, list) else []:
         if not isinstance(node, dict):
             continue
@@ -319,6 +340,9 @@ def parse_lsblk(json_text: str, system_mounts=(), sd_types: dict | None = None,
         def refuse(reason: str) -> None:
             if refused is not None:
                 refused.append((path, reason))
+        if unreadable:
+            refuse("cannot tell what the system uses (%s is unreadable), so no device is offered" % ", ".join(unreadable))
+            continue
         if node.get("type") != "disk":
             refuse("not a whole disk")
             continue
@@ -446,8 +470,19 @@ def _system_context() -> dict:
             md.append({"name": entry.name, "slaves": slaves, "majmin": _read(str(entry / "dev")).strip()})
     except OSError:
         pass
-    return {"mountinfo": parse_mountinfo(_read("/proc/self/mountinfo")), "swaps": parse_swaps(_read("/proc/swaps")),
-            "refs": parse_cmdline_refs(_read("/proc/cmdline")), "loops": loops, "md": md}
+    # Čo sa nedá prečítať, nie je „nič nepoužíva“ – vtedy sa neponúka nijaké zariadenie (fail closed).
+    unreadable = []
+    raw = {}
+    for key, path in (("mountinfo", "/proc/self/mountinfo"), ("swaps", "/proc/swaps"), ("cmdline", "/proc/cmdline")):
+        try:
+            raw[key] = Path(path).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            raw[key] = ""
+            unreadable.append(path)
+    if not raw["mountinfo"].strip() and "/proc/self/mountinfo" not in unreadable:
+        unreadable.append("/proc/self/mountinfo")
+    return {"mountinfo": parse_mountinfo(raw["mountinfo"]), "swaps": parse_swaps(raw["swaps"]),
+            "refs": parse_cmdline_refs(raw["cmdline"]), "loops": loops, "md": md, "unreadable": unreadable}
 
 
 LSBLK_COLUMNS = "NAME,PATH,TYPE,RM,HOTPLUG,TRAN,SIZE,MODEL,VENDOR,SERIAL,MOUNTPOINTS,LABEL,FSTYPE,UUID,PTUUID,PARTUUID,ROTA,MAJ:MIN,PARTLABEL"
@@ -485,7 +520,9 @@ WINDOWS_LIST_SCRIPT = (
     "[pscustomobject]@{Number=$d.Number;FriendlyName=$d.FriendlyName;Model=$d.Model;Manufacturer=$d.Manufacturer;"
     "SerialNumber=$d.SerialNumber;Size=$d.Size;BusType=[string]$d.BusType;IsBoot=$d.IsBoot;IsSystem=$d.IsSystem;"
     "IsReadOnly=$d.IsReadOnly;PartitionStyle=[string]$d.PartitionStyle;Guid=[string]$d.Guid;Signature=[string]$d.Signature;"
-    "UniqueId=[string]$d.UniqueId;MediaType=[string]$pd.MediaType;PartitionsOk=$pok;Partitions=$parts} });"
+    "UniqueId=[string]$d.UniqueId;MediaType=[string]$pd.MediaType;"
+    "DiskMediaType=[string]@(Get-CimInstance Win32_DiskDrive | Where-Object { [int]$_.Index -eq [int]$d.Number })[0].MediaType;"
+    "PartitionsOk=$pok;Partitions=$parts} });"
     "ConvertTo-Json -InputObject $r -Depth 4 -Compress"
 )
 
@@ -516,6 +553,9 @@ def parse_windows(json_text: str, own_letters=(), refused: list | None = None) -
         bus = WINDOWS_BUS.get(bus_raw if isinstance(bus_raw, int) else str(bus_raw or "").upper())
         if not bus:
             refuse("not USB / SD / MMC")
+            continue
+        if bus in ("SD", "MMC") and _text(node.get("DiskMediaType")).lower() != "removable media":
+            refuse("SD / MMC that is not removable media (internal eMMC or unknown)")
             continue
         # Chýbajúci alebo nelogický údaj = neznámy stav = odmietnuť (nikdy „asi je to v poriadku“).
         if node.get("IsBoot") is True or node.get("IsSystem") is True:
@@ -782,7 +822,7 @@ def gdbus_unmount_argv(partition_name: str) -> list[str]:
 
 def gdbus_format_argv(name: str) -> list[str]:
     """Block.Format: nová tabuľka oddielov MBR („dos“), pred tým celé zariadenie vynulované (erase=zero)."""
-    return _gdbus(object_path(name), f"{UDISKS}.Block.Format", "dos", "{'erase': <'zero'>}", timeout=86400)
+    return _gdbus(object_path(name), f"{UDISKS}.Block.Format", "dos", "{'erase': <'zero'>}", timeout=604800)
 
 
 def gdbus_create_argv(name: str, fs: str, label: str) -> list[str]:
@@ -987,6 +1027,13 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
             raise WipeCancelled("unsure") from None
         raise WipeCancelled("unsure" if still_running else "after")
     if process.returncode != 0:
+        # gdbus mohol skončiť (časový limit, zrušené spojenie), no úloha v UDisks2 môže bežať ďalej.
+        try:
+            running = bool(_job_for_retry(block))
+        except JobUnknown:
+            raise WipeError(T("Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.")) from None
+        if running:
+            raise WipeError(T("Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova."))
         raise WipeError(T("Vymazanie zlyhalo: %s") % ((err or out or "").strip().splitlines() or [f"exit {process.returncode}"])[-1][:300])
     # Ak Format vrátil skôr než úloha skončila, počkáme na ňu.
     waited = 0
@@ -1029,6 +1076,7 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
 
 WINDOWS_WIPE_BODY = r"""
 $ErrorActionPreference = 'Stop'
+$env:PSModulePath = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\Modules"
 $stage = 'pre'
 function Decode([string]$h) { if ($h.Length -eq 0) { return '' }; $b = New-Object byte[] ($h.Length / 2); for ($i = 0; $i -lt $b.Length; $i++) { $b[$i] = [Convert]::ToByte($h.Substring(2 * $i, 2), 16) }; return [Text.Encoding]::UTF8.GetString($b) }
 function Norm($x) { $t = [string]$x; $t = $t -replace '[\x00-\x1f\x7f]', ''; $t = $t -replace ' +', ' '; return $t.Trim(' ') }
@@ -1089,12 +1137,24 @@ try {
         if ($l -ne '' -and $OwnLetters.Contains($l)) { exit 11 }
     }
     if (@('USB', 'SD', 'MMC') -notcontains [string]$d.BusType) { exit 11 }
+    if (@('SD', 'MMC') -contains [string]$d.BusType) {
+        $wd = @(Get-CimInstance Win32_DiskDrive | Where-Object { [int]$_.Index -eq [int]$Number })[0]
+        if (-not $wd -or ([string]$wd.MediaType).ToLower() -ne 'removable media') { exit 11 }
+    }
     if (($d.IsBoot -ne $false) -or ($d.IsSystem -ne $false) -or ($d.IsReadOnly -ne $false)) { exit 11 }
     $pd = @(Get-PhysicalDisk | Where-Object { [string]$_.DeviceId -eq [string]$Number })[0]
     if ($pd -and ([string]$pd.MediaType -eq 'HDD')) { exit 11 }
     if ($Fs -eq 'FAT32' -and $d.Size -gt $Fat32Limit) { exit 14 }
+    # Tesne pred zápisom: disk, ktorý vybral diskpart, musí byť ten istý (ID disku a názov v jeho výpise).
+    $diskpart = "$env:SystemRoot\System32\diskpart.exe"
+    $expectId = ''
+    if ([string]$d.PartitionStyle -eq 'GPT') { $expectId = ([string]$d.Guid).Trim('{', '}') } else { $expectId = '{0:X8}' -f [uint32]$d.Signature }
+    $dpDetail = ("select disk $Number`r`ndetail disk`r`n" | & $diskpart | Out-String)
+    if ($LASTEXITCODE -ne 0 -or $expectId.Length -eq 0) { exit 19 }
+    if ($dpDetail -notmatch ('(?i)(?<![0-9A-Fa-f-])' + [regex]::Escape($expectId) + '(?![0-9A-Fa-f-])')) { exit 19 }
+    # Meno sa neporovnáva: Get-Disk a diskpart ho píšu rôzne (Msft Virtual Disk / Microsoft Virtual Disk).
     $stage = 'post'
-    $dpOutput = "select disk $Number`r`nclean all`r`n" | diskpart
+    $dpOutput = "select disk $Number`r`nclean all`r`n" | & $diskpart
     $dpCode = $LASTEXITCODE
     $dpText = ($dpOutput | Out-String).Trim()
     if ($dpCode -ne 0 -or $dpText.Length -eq 0) { exit 12 }
@@ -1121,7 +1181,7 @@ def windows_exit_text(code: int) -> str:
     if code == 11:
         return T("Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.")
     if code == 12:
-        return T("Prepísanie celého zariadenia zlyhalo (diskpart).")
+        return T("Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané – nepovažujte ho za použiteľné. Naformátujte ho znova.")
     if code == 13:
         return T("Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.")
     if code == 14:
@@ -1132,6 +1192,10 @@ def windows_exit_text(code: int) -> str:
         return T("Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.")
     if code == 17:
         return T("Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.")
+    if code == 19:
+        return T("Disk vybraný v diskparte nesedí s overeným zariadením. Nič sa nezmazalo.")
+    if code == STATE_UNKNOWN:
+        return T("Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte a potom ho naformátujte znova.")
     if code == LAUNCH_FAILED:
         return T("Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.")
     return T("Vymazanie zlyhalo (kód %d).") % code
@@ -1194,12 +1258,17 @@ def _run_elevated(argv: list[str], tick: Callable[[], None]) -> int | None:
     info.nShow = 0
     if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(info)):
         return None if ctypes.GetLastError() == 1223 else LAUNCH_FAILED   # ERROR_CANCELLED; iná chyba = nespustilo sa, nič sa nezmazalo
-    deadline = time.monotonic() + 24 * 3600
-    while ctypes.windll.kernel32.WaitForSingleObject(info.hProcess, 1000) == 0x102 and time.monotonic() < deadline:
+    # Bez časového limitu: čaká sa, kým povýšený proces skončí (prepis veľkého média môže trvať hodiny).
+    while True:
+        waited = ctypes.windll.kernel32.WaitForSingleObject(info.hProcess, 1000)
+        if waited != 0x102:   # WAIT_TIMEOUT
+            break
         tick()
     code = wintypes.DWORD()
-    ctypes.windll.kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
+    got = ctypes.windll.kernel32.GetExitCodeProcess(info.hProcess, ctypes.byref(code))
     ctypes.windll.kernel32.CloseHandle(info.hProcess)
+    if waited != 0 or not got or code.value == 259:   # WAIT_FAILED alebo STILL_ACTIVE: stav neznámy
+        return STATE_UNKNOWN
     return code.value
 
 

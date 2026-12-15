@@ -1911,8 +1911,9 @@ for pairMode in ["--pair-check", "--pair-setup", "--pair-forget"] {
         }
     }
     if pairMode == "--pair-forget" {
-        let problems = RemotePair.forget(a.host, b.host)
-        emit(["ok": problems.isEmpty, "problems": problems])
+        let result = RemotePair.forget(a.host, b.host)
+        emit(["ok": result.problems.isEmpty && !result.nothingFound, "problems": result.problems,
+              "nothing": result.nothingFound && result.problems.isEmpty, "removedOnB": result.removedOnB, "removedOnA": result.removedOnA])
     } else {
         // Vždy nová kontrola: pamäť výsledkov platí len pre prenosy v jednom behu.
         emit((pairMode == "--pair-setup" ? RemotePair.setup(a, b) : RemotePair.check(a, b, useCache: false)).json)

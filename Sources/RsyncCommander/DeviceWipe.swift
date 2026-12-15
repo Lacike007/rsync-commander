@@ -1,6 +1,7 @@
 // „Vymazať celý USB kľúč alebo kartu“ na macOS: výber zariadení (diskutil), overenie, že je to stále to isté
 // zariadenie, prepísanie nulami (diskutil secureErase 0) a nový oddiel (diskutil eraseDisk). Okno je v DeviceWipeUI.swift.
 #if os(macOS)
+import CryptoKit
 import Foundation
 import IOKit
 
@@ -194,6 +195,15 @@ enum DeviceWipe {
         return (ok, refused)
     }
 
+    /// Odtlačok zariadenia bez oddielov podľa `diskutil info` a sériového čísla z IOKit (rovnaký tvar ako `baseIdentity`);
+    /// nil = zariadenie sa nedá prečítať.
+    static func currentBaseIdentity(_ id: String) -> String? {
+        guard id.range(of: "^disk[0-9]+$", options: .regularExpression) != nil, let info = plist(["info", "-plist", id]) else { return nil }
+        return [id, (info["MediaName"] as? String ?? "").trimmingCharacters(in: .whitespaces),
+                info["BusProtocol"] as? String ?? "", String((info["Size"] as? NSNumber)?.int64Value ?? 0),
+                hardwareSerial(id)].joined(separator: "\n")
+    }
+
     /// Meno nového oddielu: len písmená bez diakritiky, číslice, medzera, „_“ a „-“; FAT32 veľkými písmenami.
     static func label(_ raw: String, fs: FileSystem) -> String? {
         let text = raw.trimmingCharacters(in: .whitespaces)
@@ -234,6 +244,11 @@ enum DeviceWipe {
             return Result(ok: false, cancelled: false, overwritten: false,
                           message: L("Zariadenie sa nedá odpojiť – zatvorte súbory a programy, ktoré ho používajú.") + " " + firstLine((unmount?.err ?? "") + (unmount?.out ?? "")),
                           needsAdmin: false)
+        }
+        // Po odpojení, tesne pred zápisom: na tom mieste musí byť stále to isté zariadenie (kľúč mohol byť vymenený).
+        guard currentBaseIdentity(device.id) == device.baseIdentity else {
+            return Result(ok: false, cancelled: false, overwritten: false,
+                          message: L("Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova."), needsAdmin: false)
         }
         var wasCancelled = false
         let erase = runStreaming("/usr/sbin/diskutil", ["secureErase", "0", "/dev/" + device.id], line: { text in
@@ -298,7 +313,13 @@ enum DeviceWipe {
                           message: L("Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova."), needsAdmin: false)
         }
         // Meno oddielu obsahuje len písmená, číslice, medzeru, _ a - (overené vyššie) – v úvodzovkách je bezpečné.
-        let command = "/usr/sbin/diskutil unmountDisk /dev/\(device.id) && /usr/sbin/diskutil secureErase 0 /dev/\(device.id) && /usr/sbin/diskutil eraseDisk \(fs.diskutilName) '\(label)' MBR /dev/\(device.id)"
+        // Tesne pred prepísaním ten istý príkaz znova overí veľkosť a názov média (hash názvu, aby sa do príkazu nedostal voľný text);
+        // pri nezhode sa reťaz zastaví a nič sa nezapíše. Sériové číslo sa overilo tesne vyššie.
+        let mediaHash = SHA256.hash(data: Data((device.media + "\n").utf8)).map { String(format: "%02x", $0) }.joined()
+        let info = "/usr/sbin/diskutil info -plist /dev/\(device.id)"
+        let guardSize = "[ $(\(info) | /usr/bin/plutil -extract Size raw -o - -) = \(device.size) ]"
+        let guardMedia = "[ $(\(info) | /usr/bin/plutil -extract MediaName raw -o - - | /usr/bin/sed 's/ *$//' | /usr/bin/shasum -a 256 | /usr/bin/cut -d' ' -f1) = \(mediaHash) ]"
+        let command = "/usr/sbin/diskutil unmountDisk /dev/\(device.id) && \(guardSize) && \(guardMedia) && /usr/sbin/diskutil secureErase 0 /dev/\(device.id) && /usr/sbin/diskutil eraseDisk \(fs.diskutilName) '\(label)' MBR /dev/\(device.id)"
         var error: NSDictionary?
         let script = NSAppleScript(source: "do shell script \"\(command)\" with administrator privileges")
         _ = script?.executeAndReturnError(&error)

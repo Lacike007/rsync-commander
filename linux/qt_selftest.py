@@ -2377,6 +2377,10 @@ check([st.name for st in more if st.action == "rename"] == ["Faktúra marec.pdf"
 check(not any(st.name == "zmluva.DOCX" for st in more), "AI plán: premenovanie na meno, ktoré už má označená položka, vypadne")
 check(not any(st.action == "copy_other" for st in more) and plan_steps([plan_step("copy_other", [0])], "/x")[0].action == "copy_other",
       "AI plán: kopírovanie do druhého panela len keď je k dispozícii")
+bare_items = [rc.AIPlan.Item("README", False, 1), rc.AIPlan.Item("Zlozka", True, 0)]
+check(not rc.AIPlan.steps({"steps": [plan_step("rename", [0], "x.command"), plan_step("rename", [1], "Foo.app"), plan_step("folder", [0], "zlozka")]}, bare_items, None)
+      and len(rc.AIPlan.steps({"steps": [plan_step("rename", [0], "Citaj")]}, bare_items, None)) == 1,
+      "AI plán: premenovanie bez prípony (alebo priečinka) na meno s príponou vypadne, priečinok s menom označenej položky vypadne")
 check(len(plan_steps([plan_step("zip", [0])] * 9)) == 6, "AI plán: najviac 6 krokov")
 check(rc.AIPlan.safe_name(".skryty") is None and rc.AIPlan.safe_name("-x") is None and rc.AIPlan.safe_name("a/b") == "a b"
       and rc.AIPlan.safe_name("\u202ecod.exe") == "cod.exe" and rc.AIPlan.safe_name("x" * 81) is None and rc.AIPlan.safe_name("NUL") is None,
@@ -2537,6 +2541,8 @@ cmp_right.mkdir()
 (cmp_right / "both.txt").write_text("2")
 cmp_items = [{"path": "l.txt", "kind": "onlyLeft"}, {"path": "r.txt", "kind": "onlyRight"}, {"path": "both.txt", "kind": "differs"},
              {"path": "gone.txt", "kind": "newerLeft"}, {"path": "amb\nx", "kind": "differs", "ambiguous": True}]
+check(rc.CompareDialog.pane_paths([{"path": p, "kind": "differ"} for p in ("/etc/passwd", "../x", "a/../../x", "a/../b")], str(cmp_left), True) == [],
+      "porovnanie: Do panelov – absolútne cesty a „..“ zo servera vypadnú")
 check(rc.CompareDialog.pane_paths(cmp_items, str(cmp_left), True) == [str(cmp_left / "l.txt"), str(cmp_left / "both.txt")]
       and rc.CompareDialog.pane_paths(cmp_items, str(cmp_right), False) == [str(cmp_right / "r.txt"), str(cmp_right / "both.txt")]
       and rc.CompareDialog.pane_paths(cmp_items, "srv:/x", True) == [], "porovnanie: Do panelov – ľavé, pravé, server sa preskočí")
@@ -3548,7 +3554,7 @@ printf '%s\\n' "$*" >> "$RSC_FAKE_LOG"
 case "$*" in
   *--pair-check*) printf '{"result":"%s","detail":"podrobnosť %s","rsyncVersion":"3.2","appKey":false}\\n' "$RSC_FAKE_PAIR" "$RSC_FAKE_PAIR" ;;
   *--pair-setup*) printf '{"result":"%s","detail":"po nastavení","rsyncVersion":"3.2","appKey":true}\\n' "${RSC_FAKE_SETUP:-ok}" ;;
-  *--pair-forget*) printf '{"ok":true,"problems":[]}\\n' ;;
+  *--pair-forget*) if [ "$RSC_FAKE_PAIR" = nothing ]; then printf '{"ok":false,"problems":[],"nothing":true}\\n'; else printf '{"ok":true,"problems":[]}\\n'; fi ;;
 esac
 """)
     pair_engine.chmod(0o755)
@@ -3638,6 +3644,12 @@ esac
         window.forget_pair()
         wait(lambda: pair_log.read_text() and window.pending == 0, 10)
         check(pair_log.read_text().strip().endswith("--pair-forget srvA:/x srvB:/y"), f"zrušenie prístupu: argumenty jadra {pair_log.read_text()!r}")
+        warned.clear()
+        pair_state["pair"] = "nothing"
+        window.forget_pair()
+        wait(lambda: warned and window.pending == 0, 10)
+        check(warned and warned[0][0] == "Nič sa nenašlo" or (warned and "found" in warned[0][0].lower()), f"zrušenie prístupu: nič sa nenašlo sa ohlási {warned!r}")
+        pair_state["pair"] = "ok"
         warned.clear()
         window.left = types.SimpleNamespace(path=str(src))
         window.active = window.left

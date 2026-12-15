@@ -1636,6 +1636,9 @@
  "Ruším prístup zo servera %@ na server %@…": "Suppression de l’accès du serveur %@ au serveur %@…",
  "Prístup zo servera %@ na server %@ je zrušený.": "L’accès du serveur %@ au serveur %@ a été supprimé.",
  "Prístup sa nepodarilo celkom zrušiť": "Impossible de supprimer complètement l’accès",
+ "Nič sa nenašlo": "Rien trouvé",
+ "Pre dvojicu %@ → %@ sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ).": "Aucune clé ni ligne dans authorized_keys n’a été trouvée pour la paire %@ → %@, rien n’a été supprimé. Vérifiez que les serveurs sont indiqués comme lors de la configuration de l’accès (A est la source, B la destination).",
+ "Servery %@ a %@ sa nepodarilo vyhodnotiť cez ssh, preto sa nedá určiť, ktorý kľúč zrušiť.": "Les serveurs %@ et %@ n’ont pas pu être résolus via ssh ; impossible de déterminer quelle clé supprimer.",
  "Zoznam súborov sa nepodarilo prečítať: %@": "Impossible de lire la liste de fichiers : %@",
  "Pri prenose medzi servermi musia byť všetky zdroje na jednom serveri.": "Lors d’un transfert entre serveurs, toutes les sources doivent se trouver sur un même serveur.",
  "Zdroj aj cieľ sú na tom istom serveri (%@) – prenos medzi servermi sa nepoužije.": "La source et la destination sont sur le même serveur (%@) – le transfert entre serveurs n’est pas utilisé.",
@@ -1948,5 +1951,9 @@
  "chýba model – stiahnite ho v Nastavenia → AI → Prepis reči": "aucun modèle – téléchargez-en un dans Réglages → AI → Transcription vocale",
  "brew install whisper-cpp – modely sa spravujú v Nastavenia → AI → Prepis reči": "brew install whisper-cpp – les modèles se gèrent dans Réglages → AI → Transcription vocale",
  "whisper.cpp z balíka distribúcie alebo https://github.com/ggml-org/whisper.cpp, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "whisper.cpp depuis le paquet de votre distribution ou https://github.com/ggml-org/whisper.cpp, ou pip install openai-whisper – les modèles se gèrent dans Réglages → AI → Transcription vocale",
- "https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, ou pip install openai-whisper – les modèles se gèrent dans Réglages → AI → Transcription vocale"
+ "https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, ou pip install openai-whisper – les modèles se gèrent dans Réglages → AI → Transcription vocale",
+ "Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané – nepovažujte ho za použiteľné. Naformátujte ho znova.": "L’écrasement de tout l’appareil a échoué (diskpart). L’appareil peut être partiellement effacé – ne le considérez pas comme utilisable. Formatez-le à nouveau.",
+ "Disk vybraný v diskparte nesedí s overeným zariadením. Nič sa nezmazalo.": "Le disque sélectionné dans diskpart ne correspond pas à l’appareil vérifié. Rien n’a été effacé.",
+ "Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte a potom ho naformátujte znova.": "Impossible de savoir si l’effacement est encore en cours – il peut encore tourner. Ne débranchez pas l’appareil ; attendez, puis formatez-le à nouveau.",
+ "wipe-device --yes: viac zariadení má rovnakú veľkosť a model – použite --serial SÉRIOVÉ_ČÍSLO alebo to spustite bez --yes.": "wipe-device --yes : plusieurs appareils ont la même taille et le même modèle – utilisez --serial NUMÉRO_DE_SÉRIE ou lancez sans --yes."
 }

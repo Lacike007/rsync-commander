@@ -1744,7 +1744,12 @@
 "len na vyskúšanie": "pour essayer seulement",
 "chýba model – stiahnite ho v Nastavenia → AI → Prepis reči": "aucun modèle – téléchargez-en un dans Réglages → AI → Transcription vocale",
 "whisper.cpp z balíka distribúcie alebo https://github.com/ggml-org/whisper.cpp, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "whisper.cpp depuis le paquet de votre distribution ou https://github.com/ggml-org/whisper.cpp, ou pip install openai-whisper – les modèles se gèrent dans Réglages → AI → Transcription vocale",
-"https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, ou pip install openai-whisper – les modèles se gèrent dans Réglages → AI → Transcription vocale"
+"https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, ou pip install openai-whisper – les modèles se gèrent dans Réglages → AI → Transcription vocale",
+"Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané – nepovažujte ho za použiteľné. Naformátujte ho znova.": "L’écrasement de tout l’appareil a échoué (diskpart). L’appareil peut être partiellement effacé – ne le considérez pas comme utilisable. Formatez-le à nouveau.",
+"Disk vybraný v diskparte nesedí s overeným zariadením. Nič sa nezmazalo.": "Le disque sélectionné dans diskpart ne correspond pas à l’appareil vérifié. Rien n’a été effacé.",
+"Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte a potom ho naformátujte znova.": "Impossible de savoir si l’effacement est encore en cours – il peut encore tourner. Ne débranchez pas l’appareil ; attendez, puis formatez-le à nouveau.",
+"wipe-device --yes: viac zariadení má rovnakú veľkosť a model – použite --serial SÉRIOVÉ_ČÍSLO alebo to spustite bez --yes.": "wipe-device --yes : plusieurs appareils ont la même taille et le même modèle – utilisez --serial NUMÉRO_DE_SÉRIE ou lancez sans --yes.",
+"Neplatné meno oddielu.": "Nom de partition non valide."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -3491,7 +3496,12 @@
 "len na vyskúšanie": "solo para probar",
 "chýba model – stiahnite ho v Nastavenia → AI → Prepis reči": "falta un modelo: descárguelo en Ajustes → AI → Transcripción de voz",
 "whisper.cpp z balíka distribúcie alebo https://github.com/ggml-org/whisper.cpp, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "whisper.cpp del paquete de su distribución o de https://github.com/ggml-org/whisper.cpp, o pip install openai-whisper: los modelos se gestionan en Ajustes → AI → Transcripción de voz",
-"https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, o pip install openai-whisper: los modelos se gestionan en Ajustes → AI → Transcripción de voz"
+"https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, o pip install openai-whisper: los modelos se gestionan en Ajustes → AI → Transcripción de voz",
+"Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané – nepovažujte ho za použiteľné. Naformátujte ho znova.": "Falló la sobrescritura de todo el dispositivo (diskpart). El dispositivo puede estar borrado parcialmente – no lo considere utilizable. Formatéelo de nuevo.",
+"Disk vybraný v diskparte nesedí s overeným zariadením. Nič sa nezmazalo.": "El disco seleccionado en diskpart no coincide con el dispositivo verificado. No se borró nada.",
+"Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte a potom ho naformátujte znova.": "No se pudo saber si el borrado sigue en curso – puede que siga ejecutándose. No desconecte el dispositivo; espere y luego formatéelo de nuevo.",
+"wipe-device --yes: viac zariadení má rovnakú veľkosť a model – použite --serial SÉRIOVÉ_ČÍSLO alebo to spustite bez --yes.": "wipe-device --yes: varios dispositivos tienen el mismo tamaño y modelo – use --serial NÚMERO_DE_SERIE o ejecute sin --yes.",
+"Neplatné meno oddielu.": "Nombre de partición no válido."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -5238,7 +5248,12 @@
 "len na vyskúšanie": "jen na vyzkoušení",
 "chýba model – stiahnite ho v Nastavenia → AI → Prepis reči": "chybí model – stáhněte ho v Nastavení → AI → Přepis řeči",
 "whisper.cpp z balíka distribúcie alebo https://github.com/ggml-org/whisper.cpp, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "whisper.cpp z balíčku distribuce nebo https://github.com/ggml-org/whisper.cpp, nebo pip install openai-whisper – modely se spravují v Nastavení → AI → Přepis řeči",
-"https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, nebo pip install openai-whisper – modely se spravují v Nastavení → AI → Přepis řeči"
+"https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, nebo pip install openai-whisper – modely se spravují v Nastavení → AI → Přepis řeči",
+"Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané – nepovažujte ho za použiteľné. Naformátujte ho znova.": "Přepsání celého zařízení selhalo (diskpart). Zařízení může být částečně vymazané – nepovažujte ho za použitelné. Naformátujte ho znovu.",
+"Disk vybraný v diskparte nesedí s overeným zariadením. Nič sa nezmazalo.": "Disk vybraný v diskpartu neodpovídá ověřenému zařízení. Nic se nesmazalo.",
+"Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte a potom ho naformátujte znova.": "Nepodařilo se zjistit, zda mazání ještě běží – může stále běžet. Zařízení nevytahujte; počkejte a pak ho naformátujte znovu.",
+"wipe-device --yes: viac zariadení má rovnakú veľkosť a model – použite --serial SÉRIOVÉ_ČÍSLO alebo to spustite bez --yes.": "wipe-device --yes: více zařízení má stejnou velikost a model – použijte --serial SÉRIOVÉ_ČÍSLO nebo spusťte bez --yes.",
+"Neplatné meno oddielu.": "Neplatný název oddílu."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -6985,6 +7000,11 @@
 "len na vyskúšanie": "tylko do wypróbowania",
 "chýba model – stiahnite ho v Nastavenia → AI → Prepis reči": "brak modelu – pobierz go w Ustawienia → AI → Transkrypcja mowy",
 "whisper.cpp z balíka distribúcie alebo https://github.com/ggml-org/whisper.cpp, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "whisper.cpp z pakietu dystrybucji lub https://github.com/ggml-org/whisper.cpp, albo pip install openai-whisper – modelami zarządza się w Ustawienia → AI → Transkrypcja mowy",
-"https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, albo pip install openai-whisper – modelami zarządza się w Ustawienia → AI → Transkrypcja mowy"
+"https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, albo pip install openai-whisper – modelami zarządza się w Ustawienia → AI → Transkrypcja mowy",
+"Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané – nepovažujte ho za použiteľné. Naformátujte ho znova.": "Nadpisanie całego urządzenia nie powiodło się (diskpart). Urządzenie może być częściowo wymazane – nie uznawaj go za nadające się do użytku. Sformatuj je ponownie.",
+"Disk vybraný v diskparte nesedí s overeným zariadením. Nič sa nezmazalo.": "Dysk wybrany w diskpart nie zgadza się ze zweryfikowanym urządzeniem. Nic nie wymazano.",
+"Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte a potom ho naformátujte znova.": "Nie udało się ustalić, czy wymazywanie jeszcze trwa – może nadal działać. Nie wyjmuj urządzenia; poczekaj, a potem sformatuj je ponownie.",
+"wipe-device --yes: viac zariadení má rovnakú veľkosť a model – použite --serial SÉRIOVÉ_ČÍSLO alebo to spustite bez --yes.": "wipe-device --yes: więcej urządzeń ma ten sam rozmiar i model – użyj --serial NUMER_SERYJNY lub uruchom bez --yes.",
+"Neplatné meno oddielu.": "Nieprawidłowa nazwa partycji."
 }
 }

@@ -621,6 +621,9 @@ EN = {
     "Zrušiť prístup": "Remove access",
     "Prístup sa zrušil (kľúč na serveri %s aj riadok na serveri %s).": "Access removed (the key on server %s and the line on server %s).",
     "Prístup sa zrušil len čiastočne:": "Access was removed only partly:",
+    "Nič sa nenašlo": "Nothing found",
+    "Pre dvojicu %s → %s sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ).":
+        "No key and no line in authorized_keys was found for the pair %s → %s, nothing was removed. Check that the servers are written the same way as when the access was set up (A is the source, B the destination).",
     "Zdroj aj cieľ sú na tom istom serveri": "The source and the destination are on the same server",
     "Archív je len na čítanie": "Archives are read-only",
     "Z archívu sa dá len kopírovať von.": "Items can only be copied out of an archive.",
@@ -1506,7 +1509,11 @@ EN = {
     "Oddiel sa nepodarilo vytvoriť: %s": "Could not create the partition: %s",
     "Zariadenie sa medzitým zmenilo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed in the meantime (another stick, serial number or size). Nothing was erased.",
     "Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (system disk, disk holding this application, spinning disk, or not USB/SD). Nothing was erased.",
-    "Prepísanie celého zariadenia zlyhalo (diskpart).": "Overwriting the whole device failed (diskpart).",
+    "Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané – nepovažujte ho za použiteľné. Naformátujte ho znova.": "Overwriting the whole device failed (diskpart). The device may be partly erased – do not treat it as usable. Format it again.",
+    "Disk vybraný v diskparte nesedí s overeným zariadením. Nič sa nezmazalo.": "The disk selected in diskpart does not match the verified device. Nothing was erased.",
+    "Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte a potom ho naformátujte znova.": "Could not tell whether the erasing is still running – it may still be running. Do not unplug the device; wait and then format it again.",
+    "Neplatné meno oddielu.": "Invalid partition name.",
+    "wipe-device --yes: viac zariadení má rovnakú veľkosť a model – použite --serial SÉRIOVÉ_ČÍSLO alebo to spustite bez --yes.": "wipe-device --yes: more than one device has the same size and model – use --serial SERIAL_NUMBER or run without --yes.",
     "Vytvorenie oddielu alebo formátovanie zlyhalo.": "Creating the partition or formatting failed.",
     "FAT32 sa vo Windowse dá vytvoriť len na zariadení do 32 GB. Zvoľte exFAT.": "On Windows FAT32 can only be created on a device up to 32 GB. Choose exFAT.",
     "Vymazanie zlyhalo (kód %d).": "Erasing failed (code %d).",
@@ -2849,7 +2856,15 @@ def whisper_model_dirs() -> list[str]:
 
 
 def whisper_tool(name: str) -> str | None:
-    found = shutil.which(name) or shutil.which(name, path=os.pathsep.join(whisper_tool_dirs()))
+    if ON_WINDOWS:
+        # Na Windowse shutil.which hľadá najprv v aktuálnom priečinku – podhodený whisper-cli.exe/ffmpeg.exe by sa spustil.
+        # Hľadáme preto len v PATH a v známych priečinkoch, bez prázdnych položiek, "." a aktuálneho priečinka.
+        cwd = os.path.normcase(os.path.realpath(os.getcwd()))
+        entries = [e for e in os.environ.get("PATH", "").split(os.pathsep) + whisper_tool_dirs()
+                   if e.strip() and e.strip() != "." and os.path.normcase(os.path.realpath(e.strip('"'))) != cwd]
+        found = shutil.which(name, path=os.pathsep.join(entries))
+    else:
+        found = shutil.which(name) or shutil.which(name, path=os.pathsep.join(whisper_tool_dirs()))
     # Na Windowse len skutočný program: .bat/.cmd by spustil cmd.exe, ktorý si argumenty (aj mená súborov) vykladá po svojom.
     if found and ON_WINDOWS and not found.lower().endswith(".exe"):
         return None
@@ -2870,7 +2885,8 @@ def whisper_default_model() -> str | None:
         value = QSettings("rsync-commander", "rsync-commander").value("whisperModel", "")
     except Exception:
         return None
-    return value if isinstance(value, str) and value else None
+    # Len celá cesta k existujúcemu bežnému súboru, inak sa hodnota ignoruje.
+    return value if isinstance(value, str) and os.path.isabs(value) and os.path.isfile(value) else None
 
 
 def set_whisper_default_model(path: str | None) -> None:
@@ -2898,7 +2914,7 @@ def whisper_model() -> str | None:
     """Model pre whisper.cpp: RSC_WHISPER_MODEL, potom predvolený model z Nastavení, inak najlepší ggml-*.bin z obvyklých
     miest; viacjazyčné majú prednosť pred anglickými (.en – tie slovenčinu ani češtinu neprepíšu)."""
     custom = os.environ.get("RSC_WHISPER_MODEL")
-    if custom and os.path.isfile(custom):
+    if custom and os.path.isabs(custom) and os.path.isfile(custom):
         return custom
     chosen = whisper_default_model()
     if chosen and os.path.isfile(chosen):
@@ -3009,6 +3025,13 @@ def whisper_download(entry: tuple, folder: str, opener, progress, cancelled) -> 
     Vráti (stav, text): "ok" | "cancelled" | "error" (+ slovenský text chyby, bez prekladu). Adresa je vždy len súbor z katalógu."""
     file, size, sha256 = entry[0], entry[1], entry[2]
     staging = os.path.join(folder, f".download-{uuid.uuid4().hex}")
+    try:   # zvyšky po prerušených sťahovaniach: len bežné súbory, symlinky sa nenasledujú
+        for stale in os.listdir(folder):
+            stale_path = os.path.join(folder, stale)
+            if stale.startswith(".download-") and os.path.isfile(stale_path) and not os.path.islink(stale_path):
+                os.remove(stale_path)
+    except OSError:
+        pass
     try:
         os.makedirs(folder, exist_ok=True)
         with opener(WHISPER_URL_BASE + file) as response, open(staging, "wb") as out:
@@ -3026,14 +3049,17 @@ def whisper_download(entry: tuple, folder: str, opener, progress, cancelled) -> 
                 if done > size:
                     break
                 progress(done)
-    except (OSError, ValueError) as error:
+    except Exception as error:   # aj http.client.IncompleteRead a pod.: pracovný súbor sa nikdy nenechá ležať
         try:
             os.remove(staging)
         except OSError:
             pass
         return "error", str(error)
     if cancelled():
-        os.remove(staging)
+        try:
+            os.remove(staging)
+        except OSError:
+            pass
         return "cancelled", None
     progress(-1)  # začína overovanie
     if not whisper_verify(staging, size, sha256):
@@ -3111,7 +3137,7 @@ def transcribe_audio(paths: list[str]) -> list[str]:
                         raise RuntimeError(T("Na prepis formátu „%s“ cez whisper.cpp treba ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg), alebo použite súbor WAV.")
                                            % os.path.splitext(path)[1][1:])
                     source = os.path.join(work, "audio.wav")
-                    whisper_run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-i", path_for_tools,
+                    whisper_run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-i", path_for_tools,
                                  "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", source])
                 prefix = os.path.join(work, "out")
                 whisper_run([cli, "-m", model, "-l", "auto", "-otxt", "-of", prefix, "-np", "-f", source])
@@ -13447,7 +13473,8 @@ class AIPlan:
             elif action == "folder":
                 safe = AIPlan.safe_name(raw_name)
                 # Nie do priečinka, ktorý je sám medzi presúvanými položkami.
-                if not indexes or safe is None or any(items[i].name.casefold() == safe.casefold() for i in indexes):
+                # Aj do mena ktorejkoľvek označenej položky (rovnako ako pri premenovaní).
+                if not indexes or safe is None or any(item.name.casefold() == safe.casefold() for item in items):
                     continue
                 name = safe
             elif action == "rename":
@@ -13458,7 +13485,11 @@ class AIPlan:
                 extension = os.path.splitext(old)[1][1:]
                 if not items[indexes[0]].is_folder and extension and os.path.splitext(safe)[1][1:].lower() != extension.lower():
                     safe += "." + extension
-                if safe == old or any(item.name.casefold() == safe.casefold() for item in items) or len(safe) > 255:
+                # Položka bez prípony (alebo priečinok) nesmie dostať žiadnu novú príponu (.command, .sh, .app …);
+                # po pridaní prípony znova dĺžka v bajtoch.
+                if ((items[indexes[0]].is_folder or not extension) and os.path.splitext(safe)[1]) or len(safe.encode("utf-8", "replace")) > 255:
+                    continue
+                if safe == old or any(item.name.casefold() == safe.casefold() for item in items):
                     continue
                 name = safe
             elif action == "copy_other":
@@ -15968,7 +15999,15 @@ class CompareDialog(QDialog):
         if is_remote(root):
             return []
         skip = "onlyRight" if left else "onlyLeft"
-        found = (local_path(os.path.join(root, i["path"])) for i in items if not i.get("ambiguous") and i["kind"] != skip)
+        # Cesty prichádzajú z výstupu rsync (možno nepriateľský server): absolútne, s „..“ či mimo koreňa vypadnú.
+        base = os.path.normpath(root)
+
+        def inside(rel: str) -> bool:
+            if not isinstance(rel, str) or os.path.isabs(rel) or rel.startswith(("/", "\\")) or ".." in rel.replace("\\", "/").split("/"):
+                return False
+            return os.path.normpath(os.path.join(base, rel)).startswith(base.rstrip("/\\") + os.sep)
+
+        found = (local_path(os.path.join(root, i["path"])) for i in items if not i.get("ambiguous") and i["kind"] != skip and inside(i["path"]))
         return [path for path in found if os.path.lexists(path)]
 
     def panes_tapped(self) -> None:
@@ -19282,7 +19321,9 @@ class MainWindow(QMainWindow):
             self.pending -= 1
             self.status("")
             problems = [str(p) for p in (result or {}).get("problems") or []]
-            if result is not None and result.get("ok") and not problems:
+            if result is not None and result.get("nothing") and not problems:
+                self.warn(T("Nič sa nenašlo"), T("Pre dvojicu %s → %s sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ).") % (host_a, host_b))
+            elif result is not None and result.get("ok") and not problems:
                 self.status(T("Prístup sa zrušil (kľúč na serveri %s aj riadok na serveri %s).") % (host_a, host_b))
             else:
                 self.warn(T("Zrušiť prístup medzi servermi"), "\n".join([T("Prístup sa zrušil len čiastočne:"), *problems]) if problems

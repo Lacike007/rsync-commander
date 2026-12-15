@@ -2522,6 +2522,12 @@ enum Translations {
             "Access from server %@ to server %@ has been removed.",
         "Prístup sa nepodarilo celkom zrušiť":
             "Access could not be removed completely",
+        "Nič sa nenašlo":
+            "Nothing found",
+        "Pre dvojicu %@ → %@ sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ).":
+            "No key and no line in authorized_keys was found for the pair %@ → %@, nothing was removed. Check that the servers are written the same way as when the access was set up (A is the source, B the destination).",
+        "Servery %@ a %@ sa nepodarilo vyhodnotiť cez ssh, preto sa nedá určiť, ktorý kľúč zrušiť.":
+            "Servers %@ and %@ could not be resolved through ssh, so it is not possible to tell which key to remove.",
         "Zoznam súborov sa nepodarilo prečítať: %@":
             "The file list could not be read: %@",
         "Pri prenose medzi servermi musia byť všetky zdroje na jednom serveri.":
@@ -4352,6 +4358,9 @@ enum Translations {
         "Ruším prístup zo servera %@ na server %@…": "Suppression de l’accès du serveur %@ au serveur %@…",
         "Prístup zo servera %@ na server %@ je zrušený.": "L’accès du serveur %@ au serveur %@ a été supprimé.",
         "Prístup sa nepodarilo celkom zrušiť": "Impossible de supprimer complètement l’accès",
+        "Nič sa nenašlo": "Rien trouvé",
+        "Pre dvojicu %@ → %@ sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ).": "Aucune clé ni ligne dans authorized_keys n’a été trouvée pour la paire %@ → %@, rien n’a été supprimé. Vérifiez que les serveurs sont indiqués comme lors de la configuration de l’accès (A est la source, B la destination).",
+        "Servery %@ a %@ sa nepodarilo vyhodnotiť cez ssh, preto sa nedá určiť, ktorý kľúč zrušiť.": "Les serveurs %@ et %@ n’ont pas pu être résolus via ssh ; impossible de déterminer quelle clé supprimer.",
         "Zoznam súborov sa nepodarilo prečítať: %@": "Impossible de lire la liste de fichiers : %@",
         "Pri prenose medzi servermi musia byť všetky zdroje na jednom serveri.": "Lors d’un transfert entre serveurs, toutes les sources doivent se trouver sur un même serveur.",
         "Zdroj aj cieľ sú na tom istom serveri (%@) – prenos medzi servermi sa nepoužije.": "La source et la destination sont sur le même serveur (%@) – le transfert entre serveurs n’est pas utilisé.",
@@ -6043,6 +6052,9 @@ enum Translations {
         "Ruším prístup zo servera %@ na server %@…": "Revocando el acceso del servidor %@ al servidor %@…",
         "Prístup zo servera %@ na server %@ je zrušený.": "Se revocó el acceso del servidor %@ al servidor %@.",
         "Prístup sa nepodarilo celkom zrušiť": "No se pudo revocar el acceso por completo",
+        "Nič sa nenašlo": "No se encontró nada",
+        "Pre dvojicu %@ → %@ sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ).": "No se encontró ninguna clave ni línea en authorized_keys para el par %@ → %@; no se eliminó nada. Compruebe que los servidores se indican igual que al configurar el acceso (A es el origen, B el destino).",
+        "Servery %@ a %@ sa nepodarilo vyhodnotiť cez ssh, preto sa nedá určiť, ktorý kľúč zrušiť.": "No se pudieron resolver los servidores %@ y %@ mediante ssh, por lo que no se puede determinar qué clave eliminar.",
         "Zoznam súborov sa nepodarilo prečítať: %@": "No se pudo leer la lista de archivos: %@",
         "Pri prenose medzi servermi musia byť všetky zdroje na jednom serveri.": "En una transferencia entre servidores, todos los orígenes deben estar en un mismo servidor.",
         "Zdroj aj cieľ sú na tom istom serveri (%@) – prenos medzi servermi sa nepoužije.": "El origen y el destino están en el mismo servidor (%@): no se usa la transferencia entre servidores.",
@@ -7734,6 +7746,9 @@ enum Translations {
         "Ruším prístup zo servera %@ na server %@…": "Ruším přístup ze serveru %@ na server %@…",
         "Prístup zo servera %@ na server %@ je zrušený.": "Přístup ze serveru %@ na server %@ je zrušen.",
         "Prístup sa nepodarilo celkom zrušiť": "Přístup se nepodařilo zrušit úplně",
+        "Nič sa nenašlo": "Nic se nenašlo",
+        "Pre dvojicu %@ → %@ sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ).": "Pro dvojici %@ → %@ se nenašel žádný klíč ani řádek v authorized_keys, nic se neodstranilo. Zkontrolujte, zda jsou servery zadané stejně jako při nastavení přístupu (A je zdroj, B cíl).",
+        "Servery %@ a %@ sa nepodarilo vyhodnotiť cez ssh, preto sa nedá určiť, ktorý kľúč zrušiť.": "Servery %@ a %@ se nepodařilo vyhodnotit přes ssh, proto nelze určit, který klíč zrušit.",
         "Zoznam súborov sa nepodarilo prečítať: %@": "Seznam souborů se nepodařilo přečíst: %@",
         "Pri prenose medzi servermi musia byť všetky zdroje na jednom serveri.": "Při přenosu mezi servery musí být všechny zdroje na jednom serveru.",
         "Zdroj aj cieľ sú na tom istom serveri (%@) – prenos medzi servermi sa nepoužije.": "Zdroj i cíl jsou na stejném serveru (%@) – přenos mezi servery se nepoužije.",
@@ -9425,6 +9440,9 @@ enum Translations {
         "Ruším prístup zo servera %@ na server %@…": "Cofam dostęp z serwera %@ do serwera %@…",
         "Prístup zo servera %@ na server %@ je zrušený.": "Dostęp z serwera %@ do serwera %@ został cofnięty.",
         "Prístup sa nepodarilo celkom zrušiť": "Nie udało się całkowicie cofnąć dostępu",
+        "Nič sa nenašlo": "Nic nie znaleziono",
+        "Pre dvojicu %@ → %@ sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ).": "Dla pary %@ → %@ nie znaleziono żadnego klucza ani wiersza w authorized_keys, nic nie usunięto. Sprawdź, czy serwery są podane tak samo jak przy konfiguracji dostępu (A to źródło, B cel).",
+        "Servery %@ a %@ sa nepodarilo vyhodnotiť cez ssh, preto sa nedá určiť, ktorý kľúč zrušiť.": "Nie udało się rozpoznać serwerów %@ i %@ przez ssh, więc nie można ustalić, który klucz usunąć.",
         "Zoznam súborov sa nepodarilo prečítať: %@": "Nie udało się odczytać listy plików: %@",
         "Pri prenose medzi servermi musia byť všetky zdroje na jednom serveri.": "Przy transferze między serwerami wszystkie źródła muszą być na jednym serwerze.",
         "Zdroj aj cieľ sú na tom istom serveri (%@) – prenos medzi servermi sa nepoužije.": "Źródło i cel są na tym samym serwerze (%@) – transfer między serwerami nie zostanie użyty.",

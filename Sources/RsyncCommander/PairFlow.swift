@@ -51,7 +51,7 @@ enum PairFlow {
         case .sameHost:
             warn(window, L("Prenos medzi servermi sa nedá spustiť"), check.detail)
         case .auth:
-            let name = RemotePair.keyName(for: RemotePair.pairID(a.host, b.host))
+            let name = RemotePair.displayKeyName(a.host, b.host)
             let alert = NSAlert()
             alert.messageText = L("Server \(a.host) sa na server \(b.host) neprihlási")
             alert.informativeText = L("Priamy prenos potrebuje, aby sa server \(a.host) vedel prihlásiť na \(b.host).\n\nNastaviť prístup: na serveri \(a.host) sa vytvorí kľúč ~/.ssh/\(name) bez hesla a jeho verejná časť sa pridá na server \(b.host) do ~/.ssh/authorized_keys. Pozor: kto ovládne server \(a.host) alebo získa tento kľúč, dostane sa ním aj k vášmu účtu na serveri \(b.host). Zrušiť sa to dá v menu Panel → Zrušiť prístup medzi servermi.\n\nPrenos cez tento Mac nič nenastavuje, ale dáta idú dvakrát cez túto sieť.")
@@ -99,7 +99,7 @@ enum PairFlow {
 
     /// Server → Zrušiť prístup medzi servermi: odstráni kľúč, ktorý nastavil prenos zo servera A na server B.
     static func forget(a: String, b: String, window: NSWindow, status: @escaping (String) -> Void) {
-        let name = RemotePair.keyName(for: RemotePair.pairID(a, b))
+        let name = RemotePair.displayKeyName(a, b)
         let alert = NSAlert()
         alert.messageText = L("Zrušiť prístup zo servera \(a) na server \(b)?")
         alert.informativeText = L("Zo servera \(b) sa odstráni riadok kľúča „rsync-commander“ v ~/.ssh/authorized_keys a na serveri \(a) sa zmaže kľúč ~/.ssh/\(name). Iné kľúče ostanú. Priamy prenos potom bude znova treba nastaviť.")
@@ -109,10 +109,15 @@ enum PairFlow {
             guard response == .alertFirstButtonReturn else { return }
             status(L("Ruším prístup zo servera \(a) na server \(b)…"))
             DispatchQueue.global(qos: .userInitiated).async {
-                let problems = RemotePair.forget(a, b)
+                let result = RemotePair.forget(a, b)
+                let problems = result.problems
                 DispatchQueue.main.async {
-                    status(problems.isEmpty ? L("Prístup zo servera \(a) na server \(b) je zrušený.") : "")
-                    if !problems.isEmpty { warn(window, L("Prístup sa nepodarilo celkom zrušiť"), problems.joined(separator: "\n\n")) }
+                    status(problems.isEmpty && !result.nothingFound ? L("Prístup zo servera \(a) na server \(b) je zrušený.") : "")
+                    if !problems.isEmpty {
+                        warn(window, L("Prístup sa nepodarilo celkom zrušiť"), problems.joined(separator: "\n\n"))
+                    } else if result.nothingFound {
+                        warn(window, L("Nič sa nenašlo"), L("Pre dvojicu \(a) → \(b) sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ)."))
+                    }
                 }
             }
         }

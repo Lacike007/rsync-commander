@@ -576,6 +576,23 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
         && "$(grep -c PREDCHADZAJUCI "$PT/home-b/.ssh/authorized_keys")" == 1 && -z "$(ls "$PT/home-a/.ssh" | grep rsync-commander)" ]] \
         && pass "zrušenie prístupu: kľúč zmizol z A aj B, iné kľúče ostali" || { fail "zrušenie prístupu ($out)"; sed 's/^/        /' "$PT/home-b/.ssh/authorized_keys" }
     expect_result "zrušenie prístupu: dvojica je znova auth" auth pA pB
+    # Druhé zrušenie nenájde nič: nie je to úspech. Riadok bez komentára sa nájde podľa tela kľúča z A.
+    out="$(pair_json --pair-forget pA:/x pB:/y)"
+    [[ "$out" == *'"ok":false'* && "$out" == *'"nothing":true'* ]] \
+        && pass "zrušenie prístupu: keď nie je čo zrušiť, ohlási sa to (nie je to úspech)" || fail "zrušenie prístupu: nič sa nenašlo ($out)"
+    pair_json --pair-setup pA:/x pB:/y > /dev/null
+    python3 - "$PT/home-b/.ssh/authorized_keys" <<'PY'
+import re, sys
+p = sys.argv[1]
+text = open(p).read()
+open(p, "w").write(re.sub(r" rsync-commander [0-9a-f]+$", "", text, flags=re.M))
+PY
+    [[ "$(grep -c '^restrict ssh-ed25519 ' "$PT/home-b/.ssh/authorized_keys")" == 1 && "$(grep -c rsync-commander "$PT/home-b/.ssh/authorized_keys")" == 0 ]] \
+        || fail "zrušenie prístupu: príprava (riadok bez komentára)"
+    out="$(pair_json --pair-forget pA:/x pB:/y)"
+    [[ "$out" == *'"ok":true'* && "$out" == *'"removedOnB":1'* && "$(grep -c '^restrict ssh-ed25519 ' "$PT/home-b/.ssh/authorized_keys")" == 0 \
+        && "$(grep -c PREDCHADZAJUCI "$PT/home-b/.ssh/authorized_keys")" == 1 ]] \
+        && pass "zrušenie prístupu: riadok bez komentára sa odstráni podľa tela kľúča" || { fail "zrušenie prístupu: podľa tela kľúča ($out)"; sed 's/^/        /' "$PT/home-b/.ssh/authorized_keys" }
 fi
 unset RSC_TEST_PT RSC_KNOWN_HOSTS RSC_SSH_TOOL RSC_RELAY_ROOT
 

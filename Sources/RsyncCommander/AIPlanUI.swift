@@ -256,13 +256,13 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
             try fm.createDirectory(atPath: directory, withIntermediateDirectories: false)
             for path in chosen {
                 let target = (directory as NSString).appendingPathComponent((path as NSString).lastPathComponent)
-                guard !fm.fileExists(atPath: target) else { throw Failure(message: L("V priečinku „\(name)“ už je „\((path as NSString).lastPathComponent)“.")) }
+                guard (try? fm.attributesOfItem(atPath: target)) == nil else { throw Failure(message: L("V priečinku „\(name)“ už je „\((path as NSString).lastPathComponent)“.")) }
                 try fm.moveItem(atPath: path, toPath: target)
             }
         case .rename:
             guard let source = chosen.first, let name = AIPlan.safeName(step.name) else { throw Failure(message: L("Neplatné meno.")) }
             let target = (folder as NSString).appendingPathComponent(name)
-            guard !fm.fileExists(atPath: target) else { throw Failure(message: L("„\(name)“ už existuje.")) }
+            guard (try? fm.attributesOfItem(atPath: target)) == nil else { throw Failure(message: L("„\(name)“ už existuje.")) }
             try fm.moveItem(atPath: source, toPath: target)
         case .copyOther:
             break

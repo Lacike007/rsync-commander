@@ -112,7 +112,8 @@ enum AIPlan {
             case .folder:
                 guard !indexes.isEmpty, let safe = safeName(raw["name"] as? String ?? "") else { continue }
                 // Nie do priečinka, ktorý je sám medzi presúvanými položkami.
-                if indexes.contains(where: { items[$0].name.caseInsensitiveCompare(safe) == .orderedSame }) { continue }
+                // Aj do mena ktorejkoľvek označenej položky (rovnako ako pri premenovaní).
+                if items.contains(where: { $0.name.caseInsensitiveCompare(safe) == .orderedSame }) { continue }
                 name = safe
             case .rename:
                 guard indexes.count == 1, var safe = safeName(raw["name"] as? String ?? "") else { continue }
@@ -121,6 +122,10 @@ enum AIPlan {
                 if !items[indexes[0]].isFolder, !ext.isEmpty, (safe as NSString).pathExtension.lowercased() != ext.lowercased() {
                     safe += "." + ext
                 }
+                // Položka bez prípony (alebo priečinok) nesmie dostať žiadnu novú príponu (.command, .sh, .app …).
+                if (items[indexes[0]].isFolder || ext.isEmpty), !(safe as NSString).pathExtension.isEmpty { continue }
+                // Po pridaní prípony znova dĺžka v bajtoch.
+                guard safe.utf8.count <= 255 else { continue }
                 guard safe != old, items.allSatisfy({ $0.name.caseInsensitiveCompare(safe) != .orderedSame }) else { continue }
                 name = safe
             case .copyOther:
@@ -183,6 +188,13 @@ enum AIPlan {
             ["action": "copy_other", "items": [0], "name": "", "why": "x"]]], items: items, otherPane: nil)
         expect(more.contains { $0.action == .rename && $0.name == "Faktúra marec.pdf" } && more.filter { $0.action == .rename }.count == 1,
                "premenovanie zachová príponu, len jedna položka")
+        let bare = [Item(name: "README", isFolder: false, size: 1), Item(name: "Zlozka", isFolder: true, size: 0)]
+        let noExt = Self.steps(["steps": [["action": "rename", "items": [0], "name": "x.command", "why": ""],
+                                          ["action": "rename", "items": [1], "name": "Foo.app", "why": ""],
+                                          ["action": "folder", "items": [0], "name": "zlozka", "why": ""]]], items: bare, otherPane: nil)
+        expect(noExt.isEmpty, "premenovanie bez prípony na meno s príponou a priečinok s menom označenej položky vypadnú")
+        expect(Self.steps(["steps": [["action": "rename", "items": [0], "name": "Citaj", "why": ""]]], items: bare, otherPane: nil).count == 1,
+               "premenovanie bez prípony na meno bez prípony prejde")
         expect(!more.contains { $0.action == .copyOther }, "kopírovanie do druhého panela len keď je k dispozícii")
         expect(Self.steps(["steps": Array(repeating: ["action": "zip", "items": [0], "name": "", "why": ""], count: 9)], items: items, otherPane: nil).count == 6,
                "najviac 6 krokov")

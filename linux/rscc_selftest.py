@@ -796,7 +796,7 @@ printf '%s\\n' "$*" >> "$RSC_FAKE_LOG"
 case "$*" in
   *--pair-check*) printf '{"result":"%s","detail":"podrobnosť %s","rsyncVersion":"3.2","appKey":false}\\n' "$RSC_FAKE_PAIR" "$RSC_FAKE_PAIR" ;;
   *--pair-setup*) printf '{"result":"%s","detail":"po nastavení","rsyncVersion":"3.2","appKey":true}\\n' "${RSC_FAKE_SETUP:-ok}" ;;
-  *--pair-forget*) printf '{"ok":true,"problems":[]}\\n' ;;
+  *--pair-forget*) if [ "$RSC_FAKE_PAIR" = nothing ]; then printf '{"ok":false,"problems":[],"nothing":true}\\n'; else printf '{"ok":true,"problems":[]}\\n'; fi ;;
   *--headless*) printf '{"done":true,"ok":true,"state":"succeeded","text":"hotovo"}\\n' ;;
 esac
 """, encoding="utf-8")
@@ -842,6 +842,9 @@ esac
           and "--via-mac" not in "".join(lines), r.stdout + r.stderr + str(lines))
     r, lines = run_fake("ok", "pair", "forget", "srvA", "srvB", "--yes")
     check("pair forget: argumenty jadra", r.returncode == 0 and any("--pair-forget srvA: srvB:" in l for l in lines), r.stdout + r.stderr + str(lines))
+    r, lines = run_fake("nothing", "pair", "forget", "srvA", "srvB", "--yes")
+    check("pair forget: nič sa nenašlo → nie je úspech", r.returncode != 0 and "Nič sa nenašlo" in r.stderr + r.stdout
+          and "Prístup sa zrušil" not in r.stdout, r.stdout + r.stderr)
     r, lines = run_fake("ok", "pair", "forget", "srvA", "srvB")
     check("pair forget bez --yes a bez terminálu: nič nezruší", r.returncode == 3 and not lines, r.stdout + r.stderr)
     r, lines = run_fake("auth", "pair", "setup", "srvA:/x", "srvB:/y")

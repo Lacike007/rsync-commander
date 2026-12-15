@@ -381,6 +381,11 @@ enum RemotePair {
         } && text.unicodeScalars.allSatisfy { $0.isASCII }
     }
 
+    /// Telo verejného kľúča ed25519: 68 znakov base64 začínajúcich hlavičkou „ssh-ed25519“ + dĺžka 32.
+    static func isEd25519Body(_ text: String) -> Bool {
+        text.count == 68 && text.hasPrefix("AAAAC3NzaC1lZDI1NTE5AAAAI") && isBase64(text)
+    }
+
     static func isBase64(_ text: String) -> Bool {
         !text.isEmpty && text.unicodeScalars.allSatisfy {
             $0.isASCII && (CharacterSet.alphanumerics.contains($0) || "+/=".unicodeScalars.contains($0))
@@ -390,9 +395,23 @@ enum RemotePair {
     // MARK: - Pamäť dvojíc (kľúč appky)
 
 
-    /// Deterministické číslo dvojice: prvých 8 hexa znakov SHA-256 z „A|B“ (v názve súboru nie sú mená serverov).
-    static func pairID(_ a: String, _ b: String) -> String {
-        String(sha256Hex(Data((a + "|" + b).utf8)).prefix(8))
+    /// Deterministické číslo dvojice: prvých 16 hexa znakov SHA-256 z kanonických hodnôt `ssh -G` oboch serverov
+    /// (užívateľ, adresa, port) – zápis „user@srv“, „srv“ aj alias z ~/.ssh/config tak dajú to isté číslo
+    /// (v názve súboru nie sú mená serverov).
+    static func pairID(_ a: Target, _ b: Target) -> String {
+        func canonical(_ t: Target) -> String { "\(t.user)@\(t.hostname.lowercased()):\(t.port)" }
+        return String(sha256Hex(Data((canonical(a) + "|" + canonical(b)).utf8)).prefix(16))
+    }
+
+    /// Číslo dvojice zo zápisov serverov, ako ich zadal používateľ (nil, keď sa niektorý nedá vyhodnotiť cez `ssh -G`).
+    static func pairID(_ a: String, _ b: String) -> String? {
+        guard case .success(let ta) = resolve(a), case .success(let tb) = resolve(b) else { return nil }
+        return pairID(ta, tb)
+    }
+
+    /// Meno súboru kľúča dvojice pre zobrazenie v oknách („rsync-commander-…“, keď sa servery nedajú vyhodnotiť).
+    static func displayKeyName(_ a: String, _ b: String) -> String {
+        pairID(a, b).map { keyName(for: $0) } ?? "rsync-commander-…"
     }
 
     static func keyName(for id: String) -> String { "rsync-commander-" + id }
@@ -400,7 +419,7 @@ enum RemotePair {
     static func isKeyName(_ name: String) -> Bool {
         guard name.hasPrefix("rsync-commander-") else { return false }
         let id = name.dropFirst(16)
-        return id.count == 8 && id.unicodeScalars.allSatisfy { "0123456789abcdef".unicodeScalars.contains($0) }
+        return id.count == 16 && id.unicodeScalars.allSatisfy { "0123456789abcdef".unicodeScalars.contains($0) }
     }
 
     /// Zabudne výsledok kontroly dvojice (po nastavení či zrušení prístupu).
@@ -448,8 +467,12 @@ enum RemotePair {
         case .failure(let message): return fail(.unreachable, L("Server \(b): \(message)"))
         case .success(let value): targetB = value
         }
-        if case .success(let targetA) = resolve(a),
-           targetA.hostname.lowercased() == targetB.hostname.lowercased(), targetA.port == targetB.port {
+        let targetA: Target
+        switch resolve(a) {
+        case .failure(let message): return fail(.unreachable, L("Server \(a): \(message)"))
+        case .success(let value): targetA = value
+        }
+        if targetA.hostname.lowercased() == targetB.hostname.lowercased(), targetA.port == targetB.port {
             return fail(.sameHost, L("Servery \(a) a \(b) sú ten istý server (\(targetB.hostname)) – prenos medzi nimi sa nepoužije."))
         }
         if targetB.proxy {
@@ -468,7 +491,7 @@ enum RemotePair {
 
         // Kľúč appky pre dvojicu má na A pevné meno (z mien A a B); či existuje, zistí kontrola na A.
         // Nič sa nepamätá v nastaveniach – platí to rovnako pre Mac, Linux, Windows aj rscc.
-        let name = keyName(for: pairID(a, b))
+        let name = keyName(for: pairID(targetA, targetB))
         let cacheKey = a + "|" + b
         var plan = Plan(sourceHost: a, destination: bLocation, target: targetB, hostKeyLines: keyLines, keyName: nil,
                         tool: RsyncTool(path: "rsync", version: "?", isModern: false))
@@ -554,7 +577,16 @@ enum RemotePair {
     static func setup(_ a: RemoteLocation, _ b: RemoteLocation) -> Check {
         func fail(_ detail: String) -> Check { Check(result: .auth, detail: detail) }
         guard a.host != b.host else { return Check(result: .sameHost, detail: L("Zdroj aj cieľ sú na tom istom serveri (\(a.host)).")) }
-        let id = pairID(a.host, b.host)
+        let targetA: Target, targetB: Target
+        switch resolve(a.host) {
+        case .failure(let message): return Check(result: .unreachable, detail: L("Server \(a.host): \(message)"))
+        case .success(let value): targetA = value
+        }
+        switch resolve(b.host) {
+        case .failure(let message): return Check(result: .unreachable, detail: L("Server \(b.host): \(message)"))
+        case .success(let value): targetB = value
+        }
+        let id = pairID(targetA, targetB)
         let name = keyName(for: id)
         let onA = [
             "umask 077",
@@ -572,12 +604,13 @@ enum RemotePair {
         if created.out.contains("RSC:symlink") || created.out.contains("RSC:keygen") || !created.out.contains("RSC:pub:") {
             return fail(L("Na serveri \(a.host) sa nepodarilo vytvoriť kľúč (chýba ssh-keygen alebo je súbor kľúča odkaz)."))
         }
-        // Verejný kľúč musí byť jeden riadok „ssh-ed25519 <base64> …“; do authorized_keys ide len typ a kľúč
-        // s vlastným komentárom, takže nič z riadku od A nemôže pridať voľby ani ďalšie kľúče.
+        // Verejný kľúč musí byť presne „ssh-ed25519 <68 znakov base64 s hlavičkou ed25519>“ (kľúč, ktorý práve vytvoril
+        // ssh-keygen); do authorized_keys ide len typ a kľúč s vlastným komentárom, takže nič z riadku od A nemôže
+        // pridať voľby ani ďalšie kľúče. Berie sa PRVÝ riadok „RSC:pub:“.
         var base64: String?
-        for line in created.out.split(separator: "\n") where line.hasPrefix("RSC:pub:") {
+        if let line = created.out.split(separator: "\n").first(where: { $0.hasPrefix("RSC:pub:") }) {
             let fields = line.dropFirst(8).split(separator: " ", omittingEmptySubsequences: true)
-            if fields.count >= 2, fields[0] == "ssh-ed25519", isBase64(String(fields[1])), fields[1].count >= 20 {
+            if fields.count >= 2, fields[0] == "ssh-ed25519", isEd25519Body(String(fields[1])) {
                 base64 = String(fields[1])
             }
         }
@@ -601,30 +634,77 @@ enum RemotePair {
         return check(a, b, useCache: false)
     }
 
-    /// Zruší prístup, ktorý nastavil `setup`: zmaže riadok kľúča dvojice na B a kľúč na A. Vráti chyby (prázdne = hotovo).
-    static func forget(_ a: String, _ b: String) -> [String] {
-        dropCache(a, b)
-        let id = pairID(a, b)
-        let name = keyName(for: id)
+    /// Výsledok zrušenia prístupu: chyby (prázdne = bez chýb) a čo sa naozaj odstránilo.
+    struct ForgetResult {
         var problems: [String] = []
-        // Na B len riadky, ktoré pridal `setup` (presný koniec „rsync-commander <id>“); ostatné kľúče ostanú.
+        var removedOnB = 0
+        var removedOnA = false
+        /// Nič sa nenašlo ani na B, ani na A (napr. dvojica sa zadala inak, než sa nastavila).
+        var nothingFound: Bool { removedOnB == 0 && !removedOnA }
+    }
+
+    /// Zruší prístup, ktorý nastavil `setup`: zmaže riadok kľúča dvojice na B (podľa komentára aj podľa tela kľúča
+    /// z A) a kľúč na A. Vráti chyby a to, čo sa odstránilo.
+    static func forget(_ a: String, _ b: String) -> ForgetResult {
+        dropCache(a, b)
+        var result = ForgetResult()
+        guard let id = pairID(a, b) else {
+            result.problems.append(L("Servery \(a) a \(b) sa nepodarilo vyhodnotiť cez ssh, preto sa nedá určiť, ktorý kľúč zrušiť."))
+            return result
+        }
+        let name = keyName(for: id)
+        // 1. Telo verejného kľúča z A (ak kľúč ešte existuje) – podľa neho sa riadok na B nájde aj bez komentára.
+        let readA = [
+            "d=\"$HOME/.ssh\"; f=\"$d/\(name)\"",
+            "if [ -L \"$f\" ] || [ -L \"$f.pub\" ]; then exit 0; fi",
+            "if [ -f \"$f.pub\" ]; then k=$(cat \"$f.pub\")",
+            "elif [ -f \"$f\" ]; then k=$(ssh-keygen -y -f \"$f\" </dev/null 2>/dev/null)",
+            "else exit 0; fi",
+            "printf 'RSC:pub:%s\\n' \"$k\"",
+        ].joined(separator: "\n") + "\n"
+        let read = runOnServer(a, script: readA)
+        var body: String?
+        if read.status == 0, let line = read.out.split(separator: "\n").first(where: { $0.hasPrefix("RSC:pub:") }) {
+            let fields = line.dropFirst(8).split(separator: " ", omittingEmptySubsequences: true)
+            if fields.count >= 2, fields[0] == "ssh-ed25519", isEd25519Body(String(fields[1])) { body = String(fields[1]) }
+        }
+        // 2. Na B len riadky, ktoré pridal `setup` (presný koniec „rsync-commander <id>“) alebo majú to isté telo kľúča;
+        //    ostatné kľúče ostanú.
         let suffix = SSH.quote(" rsync-commander \(id)")
+        let bodyQuoted = SSH.quote(body ?? "")
         let onB = [
             "umask 077",
             "f=\"$HOME/.ssh/authorized_keys\"",
-            "[ -f \"$f\" ] || exit 0",
+            "[ -f \"$f\" ] || { echo RSC:removed:0; exit 0; }",
             "[ -L \"$f\" ] && exit 3",
-            "s=\(suffix)",
+            "s=\(suffix); b=\(bodyQuoted); n=0",
             "t=$(mktemp \"$f.XXXXXX\") || exit 1",
-            "while IFS= read -r l || [ -n \"$l\" ]; do case $l in \"restrict ssh-ed25519 \"*\"$s\") ;; *) printf '%s\\n' \"$l\";; esac; done < \"$f\" > \"$t\" && cat \"$t\" > \"$f\"",
-            "rc=$?; rm -f \"$t\"; exit $rc",
+            "while IFS= read -r l || [ -n \"$l\" ]; do",
+            "  if [ -n \"$b\" ]; then case $l in \"ssh-ed25519 $b\"|\"ssh-ed25519 $b \"*|*\" ssh-ed25519 $b\"|*\" ssh-ed25519 $b \"*) n=$((n+1)); continue;; esac; fi",
+            "  case $l in \"restrict ssh-ed25519 \"*\"$s\") n=$((n+1));; *) printf '%s\\n' \"$l\";; esac",
+            "done < \"$f\" > \"$t\" && { [ \"$n\" -eq 0 ] || cat \"$t\" > \"$f\"; }",
+            "rc=$?; rm -f \"$t\"; [ $rc -eq 0 ] && echo RSC:removed:$n; exit $rc",
         ].joined(separator: "\n") + "\n"
         let removed = runOnServer(b, script: onB)
-        if removed.status != 0 { problems.append(L("Na serveri \(b) sa nepodarilo odstrániť kľúč zo súboru ~/.ssh/authorized_keys.") + " " + firstLine(removed.err)) }
-        let onA = "rm -f -- \"$HOME/.ssh/\(name)\" \"$HOME/.ssh/\(name).pub\"\n"
+        if removed.status != 0 {
+            result.problems.append(L("Na serveri \(b) sa nepodarilo odstrániť kľúč zo súboru ~/.ssh/authorized_keys.") + " " + firstLine(removed.err))
+        } else if let line = removed.out.split(separator: "\n").first(where: { $0.hasPrefix("RSC:removed:") }),
+                  let count = Int(line.dropFirst(12)) {
+            result.removedOnB = max(0, count)
+        }
+        // 3. Kľúč na A.
+        let onA = [
+            "d=\"$HOME/.ssh\"; n=0",
+            "for x in \"$d/\(name)\" \"$d/\(name).pub\"; do if [ -e \"$x\" ] || [ -L \"$x\" ]; then rm -f -- \"$x\" || exit 1; n=1; fi; done",
+            "echo RSC:removed:$n",
+        ].joined(separator: "\n") + "\n"
         let deleted = runOnServer(a, script: onA)
-        if deleted.status != 0 { problems.append(L("Na serveri \(a) sa nepodarilo zmazať kľúč ~/.ssh/\(name).") + " " + firstLine(deleted.err)) }
-        return problems
+        if deleted.status != 0 {
+            result.problems.append(L("Na serveri \(a) sa nepodarilo zmazať kľúč ~/.ssh/\(name).") + " " + firstLine(deleted.err))
+        } else {
+            result.removedOnA = deleted.out.contains("RSC:removed:1")
+        }
+        return result
     }
 
     // MARK: - Prenos cez Mac: dočasný priečinok
@@ -774,8 +854,16 @@ extension RemotePair {
 
         expect(sha256Hex(Data("abc".utf8)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256 abc")
         expect(sha256Hex(Data()) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "sha256 prázdny")
-        expect(pairID("a", "b").count == 8 && pairID("a", "b") == pairID("a", "b") && pairID("a", "b") != pairID("b", "a"), "pairID")
-        expect(isKeyName(keyName(for: pairID("a", "b"))) && !isKeyName("rsync-commander-../x"), "meno kľúča")
+        let ta = Target(spec: "a", user: "u", hostname: "A.example", port: 22, alias: nil, knownHosts: [], proxy: false)
+        var tb = ta
+        tb.hostname = "b.example"
+        var taAlias = ta
+        taAlias.spec = "u@a.example"
+        expect(pairID(ta, tb).count == 16 && pairID(ta, tb) == pairID(taAlias, tb) && pairID(ta, tb) != pairID(tb, ta), "pairID")
+        expect(isKeyName(keyName(for: pairID(ta, tb))) && !isKeyName("rsync-commander-../x") && !isKeyName("rsync-commander-0123abcd"), "meno kľúča")
+        let goodKey = "AAAAC3NzaC1lZDI1NTE5AAAAI" + String(repeating: "A", count: 43)
+        expect(isEd25519Body(goodKey) && !isEd25519Body(goodKey + "A") && !isEd25519Body("AAAAB3NzaC1yc2E" + String(repeating: "A", count: 53))
+               && !isEd25519Body(String(goodKey.dropLast()) + "!"), "telo kľúča ed25519")
 
         expect(scriptWord("a'b $(x) `y`") == "'a'\\''b $(x) `y`'", "quotovanie apostrofu a $()")
         expect(scriptWord("") == "''", "prázdny argument")
@@ -806,11 +894,11 @@ extension RemotePair {
 
         let target = Target(spec: "b", user: "u", hostname: "b.example", port: 2222, alias: nil, knownHosts: [], proxy: false)
         var plan = Plan(sourceHost: "a", destination: RemoteLocation("b:/d")!, target: target,
-                        hostKeyLines: ["rsc-b ssh-ed25519 AAAAC3Nza"], keyName: keyName(for: "0123abcd"),
+                        hostKeyLines: ["rsc-b ssh-ed25519 AAAAC3Nza"], keyName: keyName(for: "0123456789abcdef"),
                         tool: RsyncTool(path: "rsync", version: "3.2.7", isModern: true))
         let shell = plan.remoteShell
         expect(shell.contains("StrictHostKeyChecking=yes") && shell.contains("BatchMode=yes") && shell.contains("HostKeyAlias=rsc-b")
-               && shell.contains("-p 2222") && shell.contains("-i ~/.ssh/rsync-commander-0123abcd") && shell.contains("IdentitiesOnly=yes"), "ssh ku B")
+               && shell.contains("-p 2222") && shell.contains("-i ~/.ssh/rsync-commander-0123456789abcdef") && shell.contains("IdentitiesOnly=yes"), "ssh ku B")
         expect(!shell.contains("StrictHostKeyChecking=no") && !shell.contains("accept-new"), "ssh ku B bez obídenia kontroly")
         expect(plan.destinationArgument(JobOptions()) == "u@b.example:/d/", "cieľ pre rsync")
         plan.target.hostname = "fe80::1"

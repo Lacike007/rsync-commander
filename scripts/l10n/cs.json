@@ -1636,6 +1636,9 @@
  "Ruším prístup zo servera %@ na server %@…": "Ruším přístup ze serveru %@ na server %@…",
  "Prístup zo servera %@ na server %@ je zrušený.": "Přístup ze serveru %@ na server %@ je zrušen.",
  "Prístup sa nepodarilo celkom zrušiť": "Přístup se nepodařilo zrušit úplně",
+ "Nič sa nenašlo": "Nic se nenašlo",
+ "Pre dvojicu %@ → %@ sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ).": "Pro dvojici %@ → %@ se nenašel žádný klíč ani řádek v authorized_keys, nic se neodstranilo. Zkontrolujte, zda jsou servery zadané stejně jako při nastavení přístupu (A je zdroj, B cíl).",
+ "Servery %@ a %@ sa nepodarilo vyhodnotiť cez ssh, preto sa nedá určiť, ktorý kľúč zrušiť.": "Servery %@ a %@ se nepodařilo vyhodnotit přes ssh, proto nelze určit, který klíč zrušit.",
  "Zoznam súborov sa nepodarilo prečítať: %@": "Seznam souborů se nepodařilo přečíst: %@",
  "Pri prenose medzi servermi musia byť všetky zdroje na jednom serveri.": "Při přenosu mezi servery musí být všechny zdroje na jednom serveru.",
  "Zdroj aj cieľ sú na tom istom serveri (%@) – prenos medzi servermi sa nepoužije.": "Zdroj i cíl jsou na stejném serveru (%@) – přenos mezi servery se nepoužije.",
@@ -1948,5 +1951,9 @@
  "chýba model – stiahnite ho v Nastavenia → AI → Prepis reči": "chybí model – stáhněte ho v Nastavení → AI → Přepis řeči",
  "brew install whisper-cpp – modely sa spravujú v Nastavenia → AI → Prepis reči": "brew install whisper-cpp – modely se spravují v Nastavení → AI → Přepis řeči",
  "whisper.cpp z balíka distribúcie alebo https://github.com/ggml-org/whisper.cpp, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "whisper.cpp z balíčku distribuce nebo https://github.com/ggml-org/whisper.cpp, nebo pip install openai-whisper – modely se spravují v Nastavení → AI → Přepis řeči",
- "https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, nebo pip install openai-whisper – modely se spravují v Nastavení → AI → Přepis řeči"
+ "https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, nebo pip install openai-whisper – modely se spravují v Nastavení → AI → Přepis řeči",
+ "Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané – nepovažujte ho za použiteľné. Naformátujte ho znova.": "Přepsání celého zařízení selhalo (diskpart). Zařízení může být částečně vymazané – nepovažujte ho za použitelné. Naformátujte ho znovu.",
+ "Disk vybraný v diskparte nesedí s overeným zariadením. Nič sa nezmazalo.": "Disk vybraný v diskpartu neodpovídá ověřenému zařízení. Nic se nesmazalo.",
+ "Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte a potom ho naformátujte znova.": "Nepodařilo se zjistit, zda mazání ještě běží – může stále běžet. Zařízení nevytahujte; počkejte a pak ho naformátujte znovu.",
+ "wipe-device --yes: viac zariadení má rovnakú veľkosť a model – použite --serial SÉRIOVÉ_ČÍSLO alebo to spustite bez --yes.": "wipe-device --yes: více zařízení má stejnou velikost a model – použijte --serial SÉRIOVÉ_ČÍSLO nebo spusťte bez --yes."
 }

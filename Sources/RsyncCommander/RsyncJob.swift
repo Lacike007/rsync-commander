@@ -539,6 +539,9 @@ final class RsyncJob {
             o.mode = .copy
             o.verifyAfter = options.mode == .verify ? false : options.verifyAfter
             o.destination = data
+            // Sťahovanie zo servera A do súkromného priečinka: odkazy mimo skopírovaného stromu sa nepreberú
+            // (inak by odkaz na A mohol ukázať na súbor mimo stromu). Platí len pre sťahovanie, nie pre nahrávanie na B.
+            o.extraArgs = options.extraArgs.isEmpty ? "--safe-links" : options.extraArgs + " --safe-links"
         case .upload, .finalUpload:
             relayStageTitle = stage == .upload ? L("Z tohto počítača na cieľ") : L("Dorovnanie zmien na cieľ")
             // Presun sa pri nahrávaní správa ako kopírovanie s povinným overením; zdroj sa maže až neskôr.

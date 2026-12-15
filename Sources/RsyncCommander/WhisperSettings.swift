@@ -205,6 +205,15 @@ final class WhisperSettingsPane: NSObject, URLSessionDownloadDelegate {
             message.textColor = .systemRed
             return
         }
+        // Zvyšky po prerušených sťahovaniach: len bežné súbory, symlinky sa nenasledujú.
+        if let names = try? FileManager.default.contentsOfDirectory(atPath: Whisper.modelFolder) {
+            for name in names where name.hasPrefix(".download-") {
+                let path = Whisper.modelFolder + "/" + name
+                if let type = (try? FileManager.default.attributesOfItem(atPath: path))?[.type] as? FileAttributeType, type == .typeRegular {
+                    try? FileManager.default.removeItem(atPath: path)
+                }
+            }
+        }
         downloading = model
         let session = URLSession(configuration: .default, delegate: self, delegateQueue: .main)
         self.session = session
@@ -235,12 +244,22 @@ final class WhisperSettingsPane: NSObject, URLSessionDownloadDelegate {
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
                     totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         guard let model = downloading else { return }
+        if totalBytesWritten > model.size {   // viac než v katalógu – súbor je iný, sťahovanie sa zruší
+            downloadTask.cancel()
+            session.invalidateAndCancel()
+            finishDownload(L("Stiahnutý súbor je väčší, než sa čakalo – sťahovanie sa zrušilo."), error: true)
+            return
+        }
         progress.doubleValue = Double(totalBytesWritten) / Double(max(model.size, 1))
         message.stringValue = L("Sťahujem \(model.file): \(Self.size(totalBytesWritten)) z \(Self.size(model.size))")
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let model = downloading else { return }
+        guard (downloadTask.response as? HTTPURLResponse)?.statusCode == 200 else {
+            finishDownload(L("Server nevrátil model (chybný stav odpovede)."), error: true)
+            return
+        }
         // Overenie mimo hlavného vlákna by bolo krajšie, ale súbor treba presunúť ešte v tomto volaní – presunie sa,
         // overí na pozadí a až potom dostane konečné meno.
         let staging = URL(fileURLWithPath: Whisper.modelFolder).appendingPathComponent(".download-\(UUID().uuidString)")
@@ -257,8 +276,8 @@ final class WhisperSettingsPane: NSObject, URLSessionDownloadDelegate {
             var problem: String?
             if ok {
                 let target = URL(fileURLWithPath: Whisper.modelFolder).appendingPathComponent(model.file)
-                if FileManager.default.fileExists(atPath: target.path) { try? FileManager.default.removeItem(at: target) }
-                do { try FileManager.default.moveItem(at: staging, to: target) } catch { problem = error.localizedDescription }
+                // Atómicky: existujúci model nikdy nechýba (rename(2) nahradí cieľ naraz).
+                if rename(staging.path, target.path) != 0 { problem = String(cString: strerror(errno)); try? FileManager.default.removeItem(at: staging) }
             } else {
                 try? FileManager.default.removeItem(at: staging)
                 problem = L("Stiahnutý súbor nesedí s kontrolným súčtom – zmazal sa. Skúste to znova.")
@@ -271,6 +290,12 @@ final class WhisperSettingsPane: NSObject, URLSessionDownloadDelegate {
                 self.finishDownload(L("✓ Model \(model.file) je stiahnutý a overený."), error: false)
             }
         }
+    }
+
+    /// Presmerovanie len na https (ako v Qt okne).
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(request.url?.scheme?.lowercased() == "https" ? request : nil)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
