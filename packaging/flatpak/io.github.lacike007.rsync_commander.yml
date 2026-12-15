@@ -103,6 +103,7 @@ modules:
       - install -Dm644 linux/rsync_commander.py /app/lib/rsync-commander/rsync_commander.py
       - install -Dm644 linux/rsc_devices.py /app/lib/rsync-commander/rsc_devices.py
       - install -Dm644 linux/rsc_shred.py /app/lib/rsync-commander/rsc_shred.py
+      - install -Dm644 linux/rsc_wipe.py /app/lib/rsync-commander/rsc_wipe.py
       - install -Dm644 linux/l10n.json /app/lib/rsync-commander/l10n.json
       - install -d /app/lib/rsync-commander/emoji
       - install -m644 Resources/Emoji/*.png Resources/Emoji/LICENSE /app/lib/rsync-commander/emoji/

@@ -34,6 +34,24 @@ optional() {
     else fail "$name"; sed 's/^/        /' "$WORK/out.txt"; fi
 }
 
+# Každý zdieľaný modul linux/rsc*.py musí ísť do všetkých balíkov (v zdrojákoch testy prejdú aj bez toho).
+packaged_modules() {
+    local m f bad=0
+    for m in linux/rsc_*.py linux/rscc_*.py; do
+        [[ $m == *selftest* ]] && continue
+        m="${m:t}"
+        # install.sh a Flatpak nesú len okno (rsc_*), rscc_* patrí len k rscc.
+        local files=(scripts/build.sh)
+        [[ $m == rscc_* ]] || files+=(scripts/linux/install.sh packaging/flatpak/io.github.lacike007.rsync_commander.yml)
+        for f in $files; do
+            grep -q "$m" "$f" || { print "$m chýba v $f"; bad=1 }
+        done
+        [[ $(grep -c "$m" scripts/linux/package.sh) -ge 2 ]] || { print "$m chýba v scripts/linux/package.sh"; bad=1 }
+        grep -q "\"${m%.py}\"" packaging/windows/rsync-commander.spec || { print "${m%.py} chýba v hiddenimports"; bad=1 }
+    done
+    return $bad
+}
+check "moduly vo všetkých balíkoch" packaged_modules
 check "cesty a servery (--path-selftest)" "$BIN" --path-selftest
 check "premenovanie, hľadanie, ikony (--tools-selftest)" "$BIN" --tools-selftest
 [[ $MAC == 1 ]] && check "virtuálny panel (--pane-selftest)" "$BIN" --pane-selftest
