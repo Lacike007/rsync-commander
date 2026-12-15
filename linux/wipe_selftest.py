@@ -866,6 +866,8 @@ check("Set-Content" not in body and "Out-File" not in body and "/s " not in body
 check(body.count("Test-Path -LiteralPath $StopFile") == 2 and "$proc.Kill()" in body and "exit 21" in body and "exit 22" in body
       and body.index("exit 22") < body.index("$stage = 'post'") < body.index("exit 21") and body.index("exit 22") < body.index("[System.Diagnostics.Process]::Start"),
       "Windows cancel: zastavovací súbor sa kontroluje pred aj počas clean all (22 pred zápisom, 21 po ňom)")
+check("if (-not $proc.HasExited) { exit 20 }" in body and body.index("WaitForExit(10000)") < body.index("exit 20") < body.index("exit 21"),
+      "Windows cancel: ak diskpart po zabití ešte beží, skončí 20 (stav neznámy), nie 21")
 stop_path = "C:\\Users\\Ján Novák\\AppData\\Local\\Temp\\rscwipe'ab$(c)\\stop"   # diakritika aj ' a $ – ide v hex
 hdr = rsc_wipe.windows_script(dev, "exfat", "x", own_letters=set(), stop_file=stop_path)
 check(f"$StopFileHex = '{stop_path.encode().hex()}'\n" in hdr.split("$ErrorActionPreference")[0] and "$StopFile = Decode $StopFileHex" in hdr,

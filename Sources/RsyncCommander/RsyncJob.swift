@@ -99,6 +99,8 @@ final class RsyncJob {
     private static let itemizeRegex = try! NSRegularExpression(
         pattern: #"^(?:[<>ch][fdLDS][^ ]{7,14}|\*deleting) +(.+)$"#, options: .dotMatchesLineSeparators)   // U+2028/U+0085 v názve
 
+    deinit { KeepAwake.release(for: self) }
+
     init(options: JobOptions, tool: RsyncTool) {
         var options = options
         // Sieťové disky, na ktorých prenos leží: pred spustením sa overí, že sú stále pripojené.

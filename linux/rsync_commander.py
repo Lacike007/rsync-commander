@@ -9356,8 +9356,10 @@ class SleepGuard:
             try:
                 self.process = subprocess.Popen(  # console-ok: not on Windows (systemd-inhibit)
                     ["systemd-inhibit", "--what=idle:sleep", "--who=Rsync Commander", "--mode=block",
-                     "--why=Rsync Commander: transfer/erase in progress", "sleep", "infinity"],
-                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                     "--why=Rsync Commander: transfer/erase in progress",
+                     "tail", "--pid=" + str(os.getpid()), "-f", "/dev/null"],   # skončí aj pri páde okna
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                    start_new_session=True)
                 time.sleep(0.3)
                 if self.process.poll() is not None:   # „Access denied“ – zámok nedostal
                     self.process, self.failed = None, True

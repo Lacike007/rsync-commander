@@ -30,6 +30,9 @@ import unicodedata
 import zlib
 from pathlib import Path
 
+# Claude Desktop spúšťa „rscc mcp“ bez konzoly – konzolové jadro by si vo Windowse inak otvorilo vlastné okno.
+NO_WINDOW: dict = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+
 core = None  # modul rscc (nastaví serve)
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -249,7 +252,7 @@ class Server:
 
     def run_json(self, arguments: list[str], key: str) -> dict:
         done = subprocess.run([self.engine(), "-language", "en", *arguments], capture_output=True, text=True,
-                              env=mcp_env(), stdin=subprocess.DEVNULL, timeout=600)
+                              env=mcp_env(), stdin=subprocess.DEVNULL, timeout=600, **NO_WINDOW)
         try:
             # Len podľa \n: splitlines() delí aj na U+0085 a U+2028, ktoré môžu byť v názve súboru.
             data = json.loads(done.stdout.strip().split("\n")[-1]) if done.stdout.strip() else {}
@@ -482,7 +485,7 @@ class Server:
             env["RSC_HOST"] = host
         try:
             transfer.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                                stderr=subprocess.DEVNULL, env=env, bufsize=0)
+                                                stderr=subprocess.DEVNULL, env=env, bufsize=0, **NO_WINDOW)
         except OSError as problem:
             transfer.state, transfer.text = "failed", str(problem)
             if skip_list:

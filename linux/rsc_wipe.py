@@ -1177,6 +1177,7 @@ try {
             try { $proc.Kill() } catch { }
             try { & "$WinDir\System32\taskkill.exe" /T /F /PID $proc.Id | Out-Null } catch { }
             [void]$proc.WaitForExit(10000)
+            if (-not $proc.HasExited) { exit 20 }   # diskpart možno ešte beží – nevyťahovať
             exit 21
         }
     }

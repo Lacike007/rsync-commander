@@ -3344,7 +3344,7 @@ class Commander(App):
             self.notify(T("Chýba editor – nastavte premennú EDITOR (napr. nano)."), severity="warning", markup=False)
             return
         with self.suspend():
-            subprocess.call([*shlex.split(editor, posix=not core.ON_WINDOWS), join(self.active.path, entry["name"])])
+            subprocess.call([*shlex.split(editor, posix=not core.ON_WINDOWS), join(self.active.path, entry["name"])])  # console-ok: deliberately visible, runs in the terminal
         self.active.load(focus_name=entry["name"])
 
     def action_mkdir(self) -> None:
@@ -3886,7 +3886,7 @@ class Commander(App):
         with self.suspend():
             print(T("Príkazový riadok v %s – späť do panelov: exit") % core.safe(display_path(folder)), flush=True)
             try:
-                subprocess.call(command, cwd=cwd)
+                subprocess.call(command, cwd=cwd)  # console-ok: deliberately visible, runs in the terminal
             except OSError as problem:
                 print(core.safe(str(problem)))
         self.action_refresh()
@@ -3938,7 +3938,7 @@ class Commander(App):
             console.write_minirc()
         if core.ON_WINDOWS:
             try:
-                subprocess.Popen(command, cwd=str(Path.home()))  # noqa: S603 – PuTTY je samostatné okno
+                subprocess.Popen(command, cwd=str(Path.home()))  # noqa: S603 – PuTTY je samostatné okno  # console-ok: deliberately visible window (PuTTY)
             except OSError as problem:
                 self.notify(core.safe(str(problem)), severity="error", markup=False)
             return
@@ -3948,7 +3948,7 @@ class Commander(App):
             if log:
                 print(T("Záznam: %s") % core.safe(log), flush=True)
             try:
-                subprocess.call(command)
+                subprocess.call(command)  # console-ok: deliberately visible, runs in the terminal
             except OSError as problem:
                 print(core.safe(str(problem)))
         self.action_refresh()

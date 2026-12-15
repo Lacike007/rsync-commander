@@ -71,7 +71,7 @@ def _system_language() -> str:
             pass
     if ON_MAC:
         try:
-            out = subprocess.run(["defaults", "read", "-g", "AppleLanguages"], capture_output=True, text=True,
+            out = subprocess.run(["defaults", "read", "-g", "AppleLanguages"], capture_output=True, text=True,  # console-ok: console app, subprocesses share its console
                                  timeout=5).stdout
             match = re.search(r'"?([a-z]{2})[-_"\n,]', out)
             if match:
@@ -533,7 +533,7 @@ class Settings:
         values: dict = {}
         if ON_MAC:
             try:
-                done = subprocess.run(["defaults", "export", MAC_DOMAIN, "-"], capture_output=True, timeout=10)
+                done = subprocess.run(["defaults", "export", MAC_DOMAIN, "-"], capture_output=True, timeout=10)  # console-ok: console app, subprocesses share its console
                 if done.returncode == 0:
                     values = plistlib.loads(done.stdout)
             except (OSError, subprocess.TimeoutExpired, plistlib.InvalidFileException, ValueError):
@@ -657,7 +657,7 @@ class Favorites:
             names = {i["path"]: i["name"] for i in items if i.get("name")}
             for key, value in (("favorites", paths), ("favoriteNames", names)):
                 xml = plistlib.dumps(value, fmt=plistlib.FMT_XML).decode("utf-8")
-                subprocess.run(["defaults", "write", MAC_DOMAIN, key, xml], check=True, capture_output=True, timeout=10)
+                subprocess.run(["defaults", "write", MAC_DOMAIN, key, xml], check=True, capture_output=True, timeout=10)  # console-ok: console app, subprocesses share its console
         elif ON_WINDOWS:
             import winreg
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, WIN_SETTINGS_KEY) as key:
@@ -826,7 +826,7 @@ class Secrets:
         if ON_WINDOWS:
             return WindowsCredentials.get(account)
         try:
-            done = subprocess.run(["secret-tool", "lookup", "service", Secrets.SERVICE, "account", account],
+            done = subprocess.run(["secret-tool", "lookup", "service", Secrets.SERVICE, "account", account],  # console-ok: console app, subprocesses share its console
                                   capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.TimeoutExpired):
             return None
@@ -840,7 +840,7 @@ class Secrets:
         if ON_WINDOWS:
             return WindowsCredentials.set(account, password)
         try:
-            return subprocess.run(["secret-tool", "store", f"--label=Rsync Commander: {account}", "service",
+            return subprocess.run(["secret-tool", "store", f"--label=Rsync Commander: {account}", "service",  # console-ok: console app, subprocesses share its console
                                    Secrets.SERVICE, "account", account], input=password, text=True,
                                   capture_output=True, timeout=30).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
@@ -1546,12 +1546,14 @@ def keep_awake() -> None:
             ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
         elif ON_MAC and shutil.which("caffeinate"):
             subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())],  # console-ok: not on Windows
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)   # Ctrl+C v termináli ho nezabije počas rušenia
         elif shutil.which("systemd-inhibit") and shutil.which("tail"):
             subprocess.Popen(["systemd-inhibit", "--what=idle:sleep", "--who=Rsync Commander", "--mode=block",  # console-ok: not on Windows
                               "--why=Rsync Commander: transfer/erase in progress",
                               "tail", "--pid=" + str(os.getpid()), "-f", "/dev/null"],
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
     except (OSError, AttributeError):
         pass
 
@@ -1559,7 +1561,7 @@ def keep_awake() -> None:
 def drive_engine(engine: str, engine_args: list[str], mode: str, out: Out, json_mode: bool) -> int:
     command = [engine, "-language", LANG_CODE, *engine_args, "--json", "--control"]
     try:
-        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=engine_env(),
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=engine_env(),  # console-ok: console app, subprocesses share its console
                                    bufsize=0)
     except OSError as error:
         fail(str(error))
@@ -1691,7 +1693,7 @@ def cmd_ls(args: list[str]) -> int:
         command = [engine_or_exit(), "-language", LANG_CODE, "--list-json", path]
         if options.get("--all") or options.get("-a"):
             command.append("--hidden")
-        done = subprocess.run(command, capture_output=True, text=True, env=engine_env(),
+        done = subprocess.run(command, capture_output=True, text=True, env=engine_env(),  # console-ok: console app, subprocesses share its console
                               stdin=None if is_terminal(sys.stdin) else subprocess.DEVNULL)
         try:
             data = json.loads(done.stdout.strip().split("\n")[-1]) if done.stdout.strip() else {}
@@ -2003,7 +2005,7 @@ def cmd_compare(args: list[str]) -> int:
         command.append("--checksum")
     if "--exclude" in options:
         command += ["--excludes", "\n".join(options["--exclude"])]
-    done = subprocess.run(command, capture_output=True, text=True, env=engine_env(),
+    done = subprocess.run(command, capture_output=True, text=True, env=engine_env(),  # console-ok: console app, subprocesses share its console
                           stdin=None if is_terminal(sys.stdin) else subprocess.DEVNULL)
     try:
         data = json.loads(done.stdout.strip().split("\n")[-1]) if done.stdout.strip() else {}

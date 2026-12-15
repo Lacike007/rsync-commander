@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static guard: no subprocess call in the GUI-side modules may flash a console window on Windows.
+"""Static guard: no subprocess call in linux/*.py (except self-tests) may flash a console window on Windows.
 
 A call passes when it has a creationflags= argument or a **kwargs (e.g. **NO_WINDOW), or when
 a comment `# console-ok: <reason>` stands on one of the lines of the call."""
@@ -9,7 +9,6 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2] / "linux"
-FILES = ["rsync_commander.py", "rsc_wipe.py", "rsc_shred.py", "rsc_devices.py"]
 CALLS = {"run", "Popen", "check_output", "check_call", "call", "getoutput", "getstatusoutput"}
 ALLOW = re.compile(r"#\s*console-ok:\s*\S")
 
@@ -17,20 +16,27 @@ ALLOW = re.compile(r"#\s*console-ok:\s*\S")
 def main() -> int:
     bad = 0
     total = 0
-    for name in FILES:
-        path = ROOT / name
-        if not path.exists():
+    for path in sorted(ROOT.glob("*.py")):
+        name = path.name
+        if "selftest" in name:
             continue
         source = path.read_text(encoding="utf-8")
         lines = source.splitlines()
-        for node in ast.walk(ast.parse(source)):
+        tree = ast.parse(source)
+        # from subprocess import run as r  ->  r(...)
+        aliases = {(a.asname or a.name): a.name for n in ast.walk(tree) if isinstance(n, ast.ImportFrom) and n.module == "subprocess"
+                   for a in n.names if a.name in CALLS}
+        for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             func = node.func
-            if not (isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name)):
-                continue
-            owner, attr = func.value.id, func.attr
-            if not ((owner == "subprocess" and attr in CALLS) or (owner == "os" and attr == "system")):
+            if isinstance(func, ast.Name) and func.id in aliases:
+                owner, attr = "subprocess", aliases[func.id]
+            elif isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+                owner, attr = func.value.id, func.attr
+                if not ((owner == "subprocess" and attr in CALLS) or (owner == "os" and attr == "system")):
+                    continue
+            else:
                 continue
             total += 1
             if any(k.arg is None or k.arg == "creationflags" for k in node.keywords):
