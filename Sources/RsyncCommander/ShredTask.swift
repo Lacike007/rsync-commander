@@ -102,17 +102,22 @@ enum KeepAwake {
         lock.lock()
         defer { lock.unlock() }
         holders.insert(ObjectIdentifier(owner))
+        #if os(macOS)
         if activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled],
                                                              reason: "Rsync Commander: transfer/erase in progress")
         }
+        #endif   // na Linuxe a Windowse drží počítač hore okno Qt alebo rscc, nie jadro
     }
 
     static func release(for owner: AnyObject) {
         lock.lock()
         defer { lock.unlock() }
         guard holders.remove(ObjectIdentifier(owner)) != nil, holders.isEmpty, let current = activity else { return }
+        #if os(macOS)
         ProcessInfo.processInfo.endActivity(current)
+        #endif
+        _ = current
         activity = nil
     }
 }
