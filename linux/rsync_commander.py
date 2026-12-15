@@ -2856,7 +2856,10 @@ def is_audio(path: str) -> bool:
 
 def whisper_tool_dirs() -> list[str]:
     home = os.path.expanduser("~")
-    dirs = [os.path.join(home, ".local", "bin"), os.path.join(home, "bin"), "/usr/local/bin", "/usr/bin"]
+    dirs = [os.path.join(home, ".local", "bin"), os.path.join(home, "bin")]
+    if not ON_WINDOWS:
+        # Na Windowse by "/usr/bin" znamenalo C:\usr\bin – koreň disku môže zakladať ktokoľvek a podhodiť tam program.
+        dirs += ["/usr/local/bin", "/usr/bin"]
     local = os.environ.get("LOCALAPPDATA")
     if local:
         dirs += [os.path.join(local, "whisper.cpp"), os.path.join(local, "whisper.cpp", "bin"),
@@ -2890,8 +2893,9 @@ def windows_registry_path() -> list[str]:
 def whisper_model_dirs() -> list[str]:
     home = os.path.expanduser("~")
     dirs = [os.path.join(home, ".cache", "whisper.cpp"), os.path.join(home, ".cache", "whisper"),
-            os.path.join(home, ".local", "share", "whisper.cpp"), os.path.join(home, "models"),
-            "/usr/share/whisper.cpp/models", "/usr/local/share/whisper-cpp", "/usr/local/share/whisper-cpp/models"]
+            os.path.join(home, ".local", "share", "whisper.cpp"), os.path.join(home, "models")]
+    if not ON_WINDOWS:   # na Windowse by to bol C:\usr\…, ktorý môže založiť ktokoľvek
+        dirs += ["/usr/share/whisper.cpp/models", "/usr/local/share/whisper-cpp", "/usr/local/share/whisper-cpp/models"]
     local = os.environ.get("LOCALAPPDATA")
     if local:
         dirs += [os.path.join(local, "whisper.cpp"), os.path.join(local, "whisper.cpp", "models")]
@@ -2918,7 +2922,8 @@ def whisper_tool(name: str) -> str | None:
         found = None
         for entry in entries:
             base = os.path.expandvars(entry.strip().strip('"'))
-            if not os.path.isabs(base):
+            # Len plná cesta s písmenom disku alebo \\server\share – "\usr\bin" bez disku by bol koreň aktuálneho disku.
+            if not os.path.isabs(base) or not os.path.splitdrive(base)[0]:
                 continue
             candidate = os.path.join(base, name if name.lower().endswith(".exe") else name + ".exe")
             if os.path.isfile(candidate):
@@ -2926,6 +2931,7 @@ def whisper_tool(name: str) -> str | None:
                 break
     else:
         found = shutil.which(name) or shutil.which(name, path=os.pathsep.join(whisper_tool_dirs()))
+        found = os.path.abspath(found) if found else None   # relatívna položka PATH: nástroj beží v inom priečinku
     # Na Windowse len skutočný program: .bat/.cmd by spustil cmd.exe, ktorý si argumenty (aj mená súborov) vykladá po svojom.
     if found and ON_WINDOWS and not found.lower().endswith(".exe"):
         return None
@@ -3292,7 +3298,8 @@ def ffmpeg_install_launch() -> subprocess.Popen | None:
     command = ffmpeg_install_command()
     if command is None:
         return None
-    return subprocess.Popen(command, creationflags=0x00000010)  # noqa: S603 – CREATE_NEW_CONSOLE
+    return subprocess.Popen(command, creationflags=0x00000010,
+                            cwd=os.path.dirname(command[0]) or None)  # noqa: S603 – CREATE_NEW_CONSOLE
 
 
 def whisper_engine() -> tuple[tuple | None, str]:
@@ -3301,7 +3308,7 @@ def whisper_engine() -> tuple[tuple | None, str]:
     if cli:
         model = whisper_model()
         if model:
-            return ("cpp", cli, model), ""
+            return ("cpp", cli, os.path.abspath(model)), ""   # plná cesta: nástroj na Windowse beží v inom priečinku
         openai = whisper_tool("whisper")
         if openai:
             return ("openai", openai), ""
@@ -3314,9 +3321,11 @@ def whisper_engine() -> tuple[tuple | None, str]:
     return None, T("Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (z balíka vašej distribúcie alebo z https://github.com/ggml-org/whisper.cpp, plus model ggml-large-v3-turbo-q5_0.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet.")
 
 
-def whisper_run(argv: list[str]) -> None:
+def whisper_run(argv: list[str], cwd: str) -> None:
+    # Program beží v súkromnom pracovnom priečinku (mkdtemp): na Windowse sa chýbajúce DLL hľadajú aj v aktuálnom
+    # priečinku, a ten appky môže byť hocijaký stiahnutý priečinok. Priečinok programu sa tým ani nezamkne.
     result = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), cwd=cwd)
     if result.returncode != 0:
         lines = result.stderr[-2000:].decode("utf-8", "replace").splitlines()
         tail = lines[-1] if lines else ""
@@ -3356,12 +3365,12 @@ def transcribe_audio(paths: list[str]) -> list[str]:
                                            % os.path.splitext(path)[1][1:])
                     source = os.path.join(work, "audio.wav")
                     whisper_run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-i", path_for_tools,
-                                 "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", source])
+                                 "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", source], work)
                 prefix = os.path.join(work, "out")
-                whisper_run([cli, "-m", model, "-l", "auto", "-otxt", "-of", prefix, "-np", "-f", source])
+                whisper_run([cli, "-m", model, "-l", "auto", "-otxt", "-of", prefix, "-np", "-f", source], work)
                 outputs = [prefix + ".txt"]
             else:
-                whisper_run([engine[1], path_for_tools, "--output_format", "txt", "--output_dir", work, "--verbose", "False"])
+                whisper_run([engine[1], path_for_tools, "--output_format", "txt", "--output_dir", work, "--verbose", "False"], work)
                 outputs = [os.path.join(work, "input.txt")]
             text = ""
             for out in outputs:
@@ -12151,6 +12160,7 @@ class WhisperSettingsTab(QWidget):
         def small(text: str) -> QLabel:
             label = QLabel(text)
             label.setWordWrap(True)
+            label.setTextFormat(Qt.TextFormat.PlainText)   # môže niesť text chyby (mená zo zip, výnimky)
             label.setStyleSheet("color: palette(placeholder-text)")
             return label
 
