@@ -56,7 +56,7 @@ Step-by-step recipes for common tasks.
    like any other.
 2. If the app offers to install a newer rsync, we recommend accepting – with the rsync built
    into macOS, progress is only approximate. Details are in the
-   [README](../README.md#installing-rsync).
+   [Installation](INSTALL.md#installing-rsync).
 3. The first time you open Documents, Desktop or an external drive, macOS asks for
    permission. Allow it – the window then comes back to the front by itself.
 4. When you close the window, the app retreats to the menu bar (an icon with two panes and an

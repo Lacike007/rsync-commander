@@ -1,0 +1,142 @@
+# Features and usage
+
+English · **[Slovensky](FEATURES.sk.md)** · [back to README](../README.md)
+
+- copy, move, mirror (`--delete`) and checksum verification
+- asks before overwriting: lists the files that already exist in the destination and differ, with sizes on both sides
+- a speed limit you can change while a transfer is running
+- pause, cancel, and resume of interrupted transfers
+- progress in the window (status line and a collapsible rsync output pane), in a Transfers window, in the menu bar, on the Dock icon and optionally in Terminal
+- create, rename and delete folders right in the panes; editable favorites
+- **Overwrite and Delete** (`F8`): files are overwritten before they are removed – reliable on USB sticks, memory cards and hard disks; on SSDs, copy-on-write file systems, network disks and cloud folders the app says honestly that it guarantees nothing. See [Overwrite and Delete](HOWTO.md#overwrite-and-delete)
+- folder comparison with a preview: for each file you choose whether and in which direction it is transferred
+- saved jobs (e.g. a regular backup in one click), an optional transfer queue
+- clipboard like in Finder (`⌘C`, `⌘V`, `⌥⌘V`), drag and drop between panes and from/to Finder
+- tabs in panes, back/forward history, quick filter, folder sizes, file search, batch rename, Terminal or SSH in the open folder
+- interface in English, Slovak, Czech, French, Spanish and Polish, switchable at runtime
+- light and dark appearance, or follow the system; a Norton / Volkov Commander theme (blue panels, yellow headers, double frame) and custom colors
+- open files in their default apps, preview with Space (Quick Look), edit in an editor with F4 – including files on a server
+- servers over SSH: browse right in a pane, upload and download, key files, passwords in the macOS Keychain, import of FileZilla sites; SMB/AFP/NFS network shares
+- **server to server:** server A in one pane, server B in the other, `F5` – rsync runs on A and sends straight to B (with B's host key pinned), or via this computer when A cannot reach B. See [Transfer from one server to another](HOWTO.md#transfer-from-one-server-to-another)
+- optionally without the menu bar icon – as a regular Dock app
+- **Tools:** compare folders and files, find files and duplicates, batch rename, change date and attributes,
+  checksums (SHA-256, SHA-1, MD5, SHA-512, CRC32), folder sizes and what takes up space – also on servers over SSH
+- **Scheduled transfers and backups:** in 10 minutes, at a time, daily, on chosen weekdays or every N hours;
+  one current copy, old versions kept aside, or dated snapshots (hard links, keep the last N); retries when the
+  server or disk is not there, keeps the computer awake. See [Scheduled transfers](HOWTO.md#scheduled-transfers-and-backups)
+- **For network devices:** serial console over a USB cable and TFTP upload/download (firmware, configurations)
+- **Erase a whole USB stick or memory card:** every sector overwritten with zeros, then a fresh exFAT/FAT32 partition; only USB sticks and cards are offered, never internal or backup disks (Tools menu; `rscc wipe-device`)
+- **Lists in a pane:** search results, duplicates, folder-comparison differences or a text list of paths (menu Pane on macOS, File on Linux and Windows → *Open File List…*) shown as a pane you can copy, move or delete from
+- **AI** (own menu in the menu bar): ask Claude, ChatGPT or Gemini about selected files, open an AI agent (Claude Code, Gemini CLI, Codex)
+  in the folder, or use your own API key for answers right in the app – incl. "what to do with the selected items" (the AI proposes
+  safe steps such as ZIP, PDF, new folder; nothing runs before you review it); speech to text with a locally installed whisper (models are downloaded and managed in Settings → AI → Speech to Text); Claude Desktop and Claude Code can use
+  Rsync Commander as a tool over MCP (`rscc mcp`: "back up Documents to the server and verify it", "which transfer
+  failed today and why?")
+- **In the terminal:** `rscc` (package `rsync-commander-cli` on Linux servers) – copy, move, mirror and verify from
+  a script or cron, with the same engine, favorites and passwords as the window, e.g. `rscc copy ~/Photos +backup`;
+  `rscc rm` deletes to the Trash, permanently or with overwriting; `rscc ui` opens two panes like mc (queue, archives as folders, compare, batch rename, duplicates).
+  See [Terminal and scripts](HOWTO.md#terminal-and-scripts-rscc) and `man rscc`
+
+## Usage
+
+The window opens as soon as you launch the app; after closing it, reopen it from the menu bar icon. Or from Finder: select files or folders → right-click
+→ **Services** → *Rsync: Copy to… / Move to… / Mirror to… / Verify against…*. The folder with
+the selected items opens in the left pane.
+
+The **active pane** (the one you clicked last; its path is bold) is the source, the **other pane** is the destination. The
+arrow on the buttons shows the direction.
+
+| Action | What it does |
+| --- | --- |
+| Copy | copies the selected items to the other pane; deletes nothing in the destination |
+| Move | copies, then deletes from the source (with verification on, only after it succeeds) |
+| Mirror | makes the destination an exact copy of the source – **deletes** extra files there |
+| Verify | copies nothing; compares checksums and lists the differences |
+| New Folder | creates a folder in the active pane (`a/b/c` creates nested folders) |
+| Rename | renames the selected item in the active pane |
+| Delete | moves the selected items to the Trash or deletes them permanently, folders included |
+
+Without a selection, Mirror and Verify work on whole folders: the contents of the active pane
+against the contents of the other one. With a selection, only on the selected items.
+
+| Key | |
+| --- | --- |
+| `Tab` | switch pane |
+| `Enter`, double-click, `⌘O` | open folder; open a file in its default app |
+| `Space` or `⌘Y` | Quick Look preview, as in Finder |
+| `⌫`, or `Enter` on the `..` row | one level up |
+| `⌘[` / `⌘]` | previous / next folder (history) |
+| `⌘C`, `⌘V`, `⌥⌘V` | copy to the clipboard, paste, move here |
+| `⌘F` | filter names in the pane (`Esc` clears the filter) |
+| `⌥⌘I` | calculate folder sizes |
+| `⇧⌘.` | show or hide hidden files (also the *Hidden files* checkbox) |
+| `⌘T`, `⌘W`, `⌃Tab` | new tab, close tab, next tab |
+| `⌘D` | compare the folders in the panes |
+| `⇧⌘F` | find files |
+| `⇧⌘R` | batch rename the selection |
+| `⌥⌘T` | Terminal (SSH on a server) in the open folder |
+| `⌘S` | save the transfer as a job |
+| `F5` / `F6` | copy / move |
+| `F4` | edit the file in an editor (also directly on a server) |
+| `F2` or `⇧F6` | rename |
+| `F7` or `⇧⌘N` | new folder |
+| `F8` or `⌘⌫` | delete |
+| `⌘R` | refresh |
+| typing | jump to a name |
+
+A pane refreshes by itself when another app saves, renames or deletes something in the folder it
+shows (for example a finished download); the selection and the scroll position stay. This works
+for local folders; panes showing a server or an archive are refreshed with `⌘R`.
+
+**Favorites:** right-click a folder → *Add to Favorites* or *Remove from Favorites*; if the
+folder is already there, the menu says so. Right-clicking empty space applies to the folder
+currently open in the pane. The folder button to the left of the path opens the list of
+favorites, mounted volumes and recent destinations; you can also restore the default list
+there and, under *Edit Favorites…*, change an item's name, path and, for a server, its
+address, user, port and key file. The context menu also has Rename, Delete and New Folder.
+
+**Language:** the interface is available in English, Slovak, Czech, French, Spanish and Polish. It follows the system
+language by default; switch it in the menu bar icon's menu or in the app menu →
+*Jazyk / Language*.
+
+Below the panes are the rsync options: verify after transfer, dry run, speed limit, archive
+mode, compression, exclude patterns, custom arguments, and a preview of the command.
+
+During a transfer the menu bar icon shows the percentage and speed. Its menu lets you pause
+or cancel each job, change its speed limit, or open a Terminal window with the progress.
+
+### Good to know
+
+- **Changing the speed limit during a transfer** interrupts it and resumes right away with the
+  new limit (rsync cannot do it otherwise). Thanks to `--partial` it continues the file in
+  progress.
+- **The Terminal window is only a log preview.** Closing it does not stop the transfer.
+- **Verification** reports what is missing or different in the destination. Files that are
+  extra in the destination are only shown when mirroring.
+- **Servers:** the network button above a pane connects to a server over SSH (or mounts an
+  SMB/AFP/NFS share). You can browse the server, upload to it, download from it and keep it
+  in Favorites. It must have rsync installed and allow SSH access – hosting with only
+  SFTP/FTP and no shell does not work. Steps are in the
+  [guide](HOWTO.md#connect-to-a-server-ssh--sftp).
+- **Archives** open like folders (Enter or double-click on a zip, tar.gz, 7z, rar …). They are
+  read-only: browse, open files, and copy items out with F5, drag and drop or ⌘C/⌘V. See the
+  [guide](HOWTO.md#open-an-archive-like-a-folder).
+- **Find Files** (`⇧⌘F`) searches by name and, optionally, for text inside files.
+- **Languages**: Slovak, English, French, Spanish, Czech and Polish (the last four translated by AI).
+- **AI** (`⌥⌘J`): selected files to Claude, ChatGPT or Gemini with a ready-made or your own question (no key,
+  the app sends nothing by itself) and an AI agent (Claude Code, Gemini CLI, Codex) in Terminal in the folder; Settings → AI → Basics.
+  With your own API key (Claude, OpenAI, Gemini) or your own server (Ollama, LM Studio) the AI answers right in the
+  app and suggests file names by content in Batch Rename; off by default, Settings → AI → AI with Key.
+- **TFTP** (Tools): send firmware or a configuration to a switch, router etc., or get a file from it.
+- **Serial console** (Tools): finds the USB console cable and the line speed by itself and opens the console of a switch or router in your terminal (PuTTY on Windows).
+- **Date and Attributes** (`⌥⌘A`): date modified (also from a photo's EXIF), read-only, hidden, executable – in bulk.
+- **What Takes Up Space** (`⌥⌘U`): the largest items of a folder, also on a server; go deeper, show in the pane, move to the Trash.
+- **Find Duplicates** (`⌥⇧⌘F`): files with identical content (SHA-256), mark the copies and move them to the Trash.
+- **Compare Files** (`⌥⌘D`): two text files line by line in colour, binary files byte by byte.
+- **Checksums** (`⌥⌘K`): SHA-256, SHA-1, MD5, SHA-512, CRC32, comparison with a checksum on the clipboard,
+  verification from `SHA256SUMS`, on servers too; look a file up on VirusTotal by its checksum (the file is not uploaded).
+- **Move** also deletes `.DS_Store` files in the source (when excluding them is on), so no
+  seemingly empty folders are left behind.
+- If the items don't show up in Finder's menu: System Settings → Keyboard → Keyboard
+  Shortcuts → Services → Files and Folders, or run `killall Finder`.
+- Logs are in `~/Library/Logs/RsyncCommander/`.

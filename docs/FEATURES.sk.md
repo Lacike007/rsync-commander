@@ -1,0 +1,138 @@
+# Funkcie a použitie
+
+**[English](FEATURES.md)** · Slovensky · [späť na README](../README.sk.md)
+
+- kopírovanie, presun, zrkadlenie (`--delete`) a overenie kontrolnými súčtami
+- pred prepísaním sa opýta: ukáže súbory, ktoré v cieli už sú a líšia sa, s veľkosťami na oboch stranách
+- limit rýchlosti, ktorý sa dá meniť aj počas prenosu
+- pozastavenie, zrušenie a naviazanie na prerušený prenos
+- priebeh v okne (stavový riadok a rozbaliteľný výpis rsyncu), v okne Prenosy, v menu lište, na ikone v Docku a voliteľne v Termináli
+- vytváranie, premenovanie a mazanie priečinkov priamo v paneloch, upraviteľné obľúbené priečinky
+- **Prepísať a zmazať** (`F8`): súbory sa pred odstránením prepíšu – spoľahlivé na USB kľúčoch, pamäťových kartách a pevných diskoch; na SSD, súborových systémoch s kopírovaním pri zápise, sieťových diskoch a cloudových priečinkoch appka úprimne povie, že nezaručuje nič. Pozri [Prepísať a zmazať](HOWTO.sk.md#prepísať-a-zmazať)
+- porovnanie priečinkov s náhľadom: pri každom súbore si zvolíte, či a ktorým smerom sa prenesie
+- uložené úlohy (napr. pravidelná záloha na jeden klik), voliteľná fronta prenosov
+- schránka ako vo Finderi (`⌘C`, `⌘V`, `⌥⌘V`), ťahanie myšou medzi panelmi aj z/do Findera
+- karty v paneloch, história späť/vpred, rýchly filter, veľkosť priečinkov, hľadanie súborov, hromadné premenovanie, Terminál alebo SSH v otvorenom priečinku
+- rozhranie v slovenčine, angličtine, češtine, francúzštine, španielčine a poľštine, prepínateľné za behu
+- svetlý a tmavý vzhľad, alebo podľa systému; téma Norton / Volkov Commander (modré panely, žlté hlavičky, dvojitý rámik) a vlastné farby
+- otváranie súborov v predvolených aplikáciách, náhľad medzerníkom (Quick Look), úprava v editore cez F4 – aj súborov na serveri
+- servery cez SSH: prehliadanie priamo v paneli, nahrávanie aj sťahovanie, kľúčové súbory, heslá v Kľúčenke macOS, import miest z FileZilly; sieťové disky SMB/AFP/NFS
+- **zo servera na server:** v jednom paneli server A, v druhom server B, `F5` – rsync beží na A a posiela priamo na B (s pripnutým kľúčom servera B), alebo cez tento počítač, keď A na B nedosiahne. Pozri [Preniesť zo servera na iný server](HOWTO.sk.md#preniesť-zo-servera-na-iný-server)
+- voliteľne bez ikony v menu lište – ako bežná appka v Docku
+- **Nástroje:** porovnanie priečinkov aj súborov, hľadanie súborov a duplicít, hromadné premenovanie, zmena
+  dátumu a atribútov, kontrolné súčty (SHA-256, SHA-1, MD5, SHA-512, CRC32), veľkosť priečinkov a čo zaberá
+  miesto – aj na serveroch cez SSH
+- **Naplánované prenosy a zálohy:** o 10 minút, v čase, každý deň, vo vybrané dni alebo každých N hodín;
+  jedna aktuálna kópia, staré verzie bokom alebo snímky s dátumom (pevné odkazy, posledných N); pri nedostupnom
+  serveri či disku to skúsi znova, počítač nezaspí. Pozri [Naplánované prenosy](HOWTO.sk.md#naplánované-prenosy-a-zálohy)
+- **Pre sieťové zariadenia:** sériová konzola cez USB kábel a TFTP na nahratie či stiahnutie (firmvér, konfigurácie)
+- **Vymazať celý USB kľúč alebo kartu:** prepíše sa každý sektor nulami a potom sa vytvorí nový oddiel exFAT/FAT32; ponúkajú sa len USB kľúče a karty, nikdy interné ani zálohové disky (menu Nástroje; `rscc wipe-device`)
+- **Zoznamy v paneli:** výsledky hľadania, duplicity, rozdiely z porovnania priečinkov alebo textový zoznam ciest (menu Panel na macOS, Súbor na Linuxe a Windowse → *Otvoriť zoznam súborov…*) ako panel, z ktorého sa dá kopírovať, presúvať či mazať
+- **AI** (vlastné menu v hornej lište): otázky k označeným súborom pre Claude, ChatGPT alebo Gemini, AI agent (Claude Code, Gemini CLI,
+  Codex) v priečinku, alebo vlastný kľúč API a odpovede priamo v appke – aj „čo s označenými“ (AI navrhne bezpečné
+  kroky ako ZIP, PDF, nový priečinok; nič sa nespustí, kým to neskontrolujete); prepis reči na text cez lokálne nainštalovaný whisper (modely sa sťahujú a spravujú v Nastaveniach → AI → Prepis reči); Claude Desktop a Claude Code môžu
+  Rsync Commander používať ako nástroj cez MCP (`rscc mcp`: „zálohuj Dokumenty na server a over to“, „ktorý prenos
+  dnes zlyhal a prečo?“)
+- **V termináli:** `rscc` (na Linuxových serveroch balík `rsync-commander-cli`) – kopírovanie, presun, zrkadlenie a
+  overenie zo skriptu alebo z cronu, s tým istým jadrom, obľúbenými položkami a heslami ako okno, napr.
+  `rscc copy ~/Foto +zaloha`; `rscc rm` maže do Koša, natrvalo alebo s prepísaním; `rscc ui` otvorí dva panely ako v mc (fronta, archívy ako priečinky, porovnanie, hromadné premenovanie, duplikáty). Pozri [Terminál a skripty](HOWTO.sk.md#terminál-a-skripty-rscc) a `man rscc`
+
+## Použitie
+
+Okno sa otvorí hneď pri spustení appky; po zatvorení ho otvoríte z ikony v menu lište. Alebo z Findera: označte súbory či priečinky → pravý klik
+→ **Služby** → *Rsync: Kopírovať do… / Presunúť do… / Zrkadliť do… / Overiť voči…*. Priečinok
+s označenými položkami sa otvorí v ľavom paneli.
+
+**Aktívny panel** (ten, v ktorom ste naposledy klikli; jeho cesta je tučná) je zdroj, **druhý panel** je cieľ. Šípka na tlačidlách ukazuje smer.
+
+| Akcia | Čo robí |
+| --- | --- |
+| Kopírovať | označené položky skopíruje do druhého panela; v cieli nič nemaže |
+| Presunúť | skopíruje a potom zmaže zo zdroja (pri zapnutom overení až po ňom) |
+| Zrkadliť | cieľ bude presná kópia zdroja – súbory navyše v cieli **zmaže** |
+| Overiť | nič nekopíruje, porovná kontrolné súčty a vypíše rozdiely |
+| Nový priečinok | vytvorí priečinok v aktívnom paneli (`a/b/c` vytvorí vnorené) |
+| Premenovať | premenuje označenú položku v aktívnom paneli |
+| Zmazať | označené položky presunie do Koša alebo zmaže natrvalo, priečinky aj s obsahom |
+
+Zrkadliť a Overiť bez označenia pracujú s celými priečinkami: obsah aktívneho panela proti
+obsahu druhého. S označením len s označenými položkami.
+
+| Kláves | |
+| --- | --- |
+| `Tab` | prepnúť panel |
+| `Enter`, dvojklik, `⌘O` | otvoriť priečinok; súbor v predvolenej aplikácii |
+| `medzerník` alebo `⌘Y` | náhľad (Quick Look) ako vo Finderi |
+| `⌫`, alebo `Enter` na riadku `..` | o úroveň vyššie |
+| `⌘[` / `⌘]` | predošlý / nasledujúci priečinok (história) |
+| `⌘C`, `⌘V`, `⌥⌘V` | kopírovať do schránky, vložiť, presunúť sem |
+| `⌘F` | filtrovať názvy v paneli (`Esc` filter zruší) |
+| `⌥⌘I` | spočítať veľkosť priečinkov |
+| `⇧⌘.` | zobraziť alebo skryť skryté súbory (aj zaškrtávacie políčko *Skryté súbory*) |
+| `⌘T`, `⌘W`, `⌃Tab` | nová karta, zavrieť kartu, ďalšia karta |
+| `⌘D` | porovnať priečinky v paneloch |
+| `⇧⌘F` | hľadať súbory |
+| `⇧⌘R` | hromadne premenovať označené |
+| `⌥⌘T` | Terminál (na serveri SSH) v otvorenom priečinku |
+| `⌘S` | uložiť prenos ako úlohu |
+| `F5` / `F6` | kopírovať / presunúť |
+| `F4` | upraviť súbor v editore (aj priamo na serveri) |
+| `F2` alebo `⇧F6` | premenovať |
+| `F7` alebo `⇧⌘N` | nový priečinok |
+| `F8` alebo `⌘⌫` | zmazať |
+| `⌘R` | obnoviť |
+| písanie | skok na názov |
+
+Panel sa obnoví sám, keď iná aplikácia v zobrazenom priečinku niečo uloží, premenuje alebo zmaže
+(napríklad dokončené sťahovanie); označenie aj posun zoznamu ostanú. Platí to pre lokálne
+priečinky; panel so serverom alebo archívom sa obnovuje cez `⌘R`.
+
+**Obľúbené:** pravý klik na priečinok → *Pridať do obľúbených* alebo *Odobrať z obľúbených*;
+ak tam priečinok už je, menu to ukáže. Pravý klik do prázdneho miesta sa týka priečinka,
+ktorý je v paneli práve otvorený. Tlačidlo s priečinkom vľavo od cesty otvára zoznam
+obľúbených, pripojených diskov a naposledy použitých cieľov; dá sa tam aj obnoviť predvolený
+zoznam a cez *Upraviť obľúbené…* zmeniť názov, cestu, a pri serveri aj adresu, používateľa,
+port a kľúčový súbor. V kontextovom menu je aj Premenovať, Zmazať a Nový priečinok.
+
+**Jazyk:** rozhranie je po slovensky, anglicky, česky, francúzsky, španielsky a poľsky. Predvolene sa riadi jazykom systému;
+prepnete ho v menu ikony v lište alebo v menu appky → *Jazyk / Language*.
+
+Pod panelmi sú voľby rsyncu: overenie po prenose, skúška nanečisto, limit rýchlosti, archívny
+režim, kompresia, vynechané vzory, vlastné parametre a náhľad príkazu.
+
+Počas prenosu vidno percentá a rýchlosť pri ikone v menu lište. V jej menu sa dá každá úloha
+pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminálu s priebehom.
+
+### Dobré vedieť
+
+- **Zmena limitu rýchlosti počas prenosu** prenos preruší a hneď naviaže s novým limitom
+  (rsync to inak nevie). Vďaka `--partial` pokračuje v rozpracovanom súbore.
+- **Okno Terminálu je len náhľad logu.** Jeho zatvorenie prenos nepreruší.
+- **Overenie** hlási, čo v cieli chýba alebo sa líši. Súbory, ktoré sú v cieli navyše, ukáže
+  len pri zrkadlení.
+- **Servery:** tlačidlo s ikonou siete nad panelom pripojí server cez SSH (alebo sieťový disk
+  SMB/AFP/NFS). Server sa dá prehliadať, nahrávať naň aj sťahovať z neho a uložiť do
+  obľúbených. Musí mať nainštalovaný rsync a prístup cez SSH – hostingy len s SFTP/FTP bez
+  shellu nefungujú. Postup je v [návode](HOWTO.sk.md#pripojiť-sa-k-serveru-ssh--sftp).
+- **Archívy** sa otvárajú ako priečinky (Enter alebo dvojklik na zip, tar.gz, 7z, rar …). Sú
+  len na čítanie: dá sa v nich prechádzať, otvárať súbory a kopírovať položky von cez F5,
+  ťahaním myšou alebo ⌘C/⌘V. Pozri [návod](HOWTO.sk.md#otvoriť-archív-ako-priečinok).
+- **Hľadať súbory** (`⇧⌘F`) hľadá podľa názvu a voliteľne aj text vnútri súborov.
+- **Jazyky**: slovenčina, angličtina, francúzština, španielčina, čeština a poľština (posledné štyri preložila AI).
+- **AI** (`⌥⌘J`): označené súbory do Claude, ChatGPT alebo Gemini s hotovou či vlastnou otázkou (bez kľúča,
+  appka nič neodosiela sama) a AI agent (Claude Code, Gemini CLI, Codex) v Termináli v priečinku; Nastavenia → AI → Základ.
+  S vlastným API kľúčom (Claude, OpenAI, Gemini) alebo vlastným serverom (Ollama, LM Studio) odpovedá AI priamo
+  v appke a navrhne názvy súborov podľa obsahu v Hromadnom premenovaní; predvolene vypnuté, Nastavenia → AI → AI s kľúčom.
+- **TFTP** (Nástroje): odoslať firmvér či konfiguráciu do switcha, routera a pod. alebo stiahnuť súbor z neho.
+- **Sériová konzola** (Nástroje): sama nájde USB konzolový kábel aj rýchlosť linky a otvorí konzolu switcha či routera v termináli (na Windowse v PuTTY).
+- **Dátum a atribúty** (`⌥⌘A`): dátum zmeny (aj podľa EXIF fotky), len na čítanie, skrytý, spustiteľný – hromadne.
+- **Čo zaberá miesto** (`⌥⌘U`): najväčšie položky priečinka, aj na serveri; dovnútra, ukázať v paneli, do koša.
+- **Hľadať duplicity** (`⌥⇧⌘F`): súbory s rovnakým obsahom (SHA-256), označenie kópií a presun do koša.
+- **Porovnať súbory** (`⌥⌘D`): dva textové súbory riadok po riadku farebne, binárne bajt po bajte.
+- **Kontrolné súčty** (`⌥⌘K`): SHA-256, SHA-1, MD5, SHA-512, CRC32, porovnanie so súčtom zo schránky,
+  overenie podľa `SHA256SUMS`, aj na serveri; vyhľadanie súboru na VirusTotal podľa súčtu (súbor sa neodosiela).
+- **Presun** zmaže v zdroji aj súbory `.DS_Store` (ak je zapnuté ich vynechávanie), aby
+  po ňom neostávali zdanlivo prázdne priečinky.
+- Ak položky v menu Findera nevidno: Nastavenia systému → Klávesnica → Klávesové skratky →
+  Služby → Súbory a priečinky, prípadne `killall Finder`.
+- Logy sú v `~/Library/Logs/RsyncCommander/`.

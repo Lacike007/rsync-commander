@@ -55,7 +55,7 @@ Postupy pre bežné úlohy, krok za krokom.
 1. Spustite `Rsync Commander.app`. Hneď sa otvorí okno s dvoma panelmi a appka je v Docku ako
    každá iná.
 2. Ak appka ponúkne inštaláciu novšieho rsyncu, odporúčame ju potvrdiť – s rsyncom vstavaným
-   v macOS je priebeh len orientačný. Podrobnosti sú v [README](../README.sk.md#inštalácia-rsyncu).
+   v macOS je priebeh len orientačný. Podrobnosti sú v [Inštalácia](INSTALL.sk.md#inštalácia-rsyncu).
 3. Keď prvýkrát otvoríte Dokumenty, Plochu alebo externý disk, macOS sa opýta na povolenie.
    Potvrďte ho – okno sa potom samo vráti dopredu.
 4. Keď okno zavriete, appka sa stiahne do menu lišty (ikona s dvoma panelmi a šípkou) a z Docku

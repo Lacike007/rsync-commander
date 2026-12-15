@@ -1,0 +1,219 @@
+# Installation
+
+English · **[Slovensky](INSTALL.sk.md)** · [back to README](../README.md)
+
+## Requirements
+
+| What | Needed | Note |
+|---|---|---|
+| macOS | 13 or later, Apple Silicon or Intel | |
+| rsync on your Mac | **nothing to install** – the app runs with the `openrsync` built into macOS | limited: progress is only an estimate, and server paths with spaces or special characters are refused |
+| rsync 3.1 or newer | **recommended** (`brew install rsync`) | the app offers to install it on first launch, see [Installing rsync](#installing-rsync) |
+| Homebrew | only to install the newer rsync | the *Install* button sets it up too if it is missing |
+| Archives | **nothing to install** – the `tar` built into macOS reads zip, tar (gz, bz2, xz, zst), 7z, rar, cab, lha, cpio, xar, deb, rpm | `arj`, and the 7z / rar files tar cannot read, need 7-Zip (`brew install sevenzip`) |
+| Optional tools | whisper.cpp and ffmpeg (speech to text), LibreOffice (documents to PDF), 7-Zip | used only when installed; **Helper Tools…** lists them with the install command |
+| For servers | SSH access to the server and `rsync` installed **on the server** | folder sizes, search and batch rename also use the server's standard `du`, `find`, `mv` and `stat` |
+| To build from source | Command Line Tools (`xcode-select --install`) | full Xcode is not required |
+
+Nothing else is needed – the app installs nothing by itself. **Helper Tools…** in the app menu
+(and in Settings) shows which of these tools are installed and how to add the missing ones; it
+opens by itself on first launch if something recommended is missing.
+
+## Installation
+
+### One command (macOS and Linux)
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh
+```
+
+On the Mac it downloads the app from the latest release, verifies its SHA-256 and puts it into
+Applications (fetched by curl it carries no quarantine flag, so it opens without being blocked). On
+Linux with apt (Ubuntu, Debian, KDE neon, Mint) it adds the signed repository and installs the package
+– later versions come with system updates. On Fedora, RHEL (dnf/yum), openSUSE (zypper) and Arch Linux
+(pacman) it installs the dependencies with the package manager and the app from the tar.gz into
+`~/.local` (run it as a normal user; sudo asks for the password). Downloads are checked against the
+release's signed manifest (Ed25519; the public key is inside the script, not in the release). This needs
+OpenSSL 3 (on the Mac `brew install openssl@3`) or python3; if neither is found the installer stops
+instead of continuing silently – re-run it with `RSC_GET_UNVERIFIED=1` to accept the SHA-256 from the
+release alone. Read the script first if you like:
+[`scripts/get.sh`](../scripts/get.sh).
+
+### Prebuilt app
+
+1. Download `RsyncCommander.zip` from the [latest release](https://github.com/Lacike007/rsync-commander/releases/latest)
+   and unzip it. The app runs on Apple Silicon and Intel, macOS 13 or later.
+   From version 2.4 on, each release lists the SHA-256 checksum of the zip in its notes
+   (and as `RsyncCommander.zip.sha256`); compare it with `shasum -a 256 RsyncCommander.zip`.
+2. Move `Rsync Commander.app` to your Applications folder. Some earlier versions were
+   installed under a different app name; delete that older copy when upgrading.
+   Settings, favorites, logs and saved passwords are taken over on first launch.
+3. The app is not signed with an Apple certificate, so macOS blocks it on first launch.
+   Allow it in System Settings → Privacy & Security → *Open Anyway*, or run:
+   ```sh
+   xattr -dr com.apple.quarantine "/Applications/Rsync Commander.app"
+   ```
+4. Launch it. The Finder context-menu items register themselves (possibly only after
+   `killall Finder`).
+
+### From source
+
+You need macOS 13 or later and the Command Line Tools (`xcode-select --install`). Full Xcode
+is not required.
+
+```sh
+git clone https://github.com/Lacike007/rsync-commander.git
+cd rsync-commander
+./scripts/build.sh install
+```
+
+The script builds the app, installs it to `~/Applications/Rsync Commander.app`, registers the
+Finder context-menu items and launches it. macOS asks for permission the first time the app
+touches protected folders (Documents, external drives).
+
+## Installing rsync
+
+macOS only ships `openrsync`, which cannot report overall progress (`--info=progress2`). The
+app works with it, but the percentage is only an estimate based on file count and there is no
+time remaining. rsync 3.1 or newer is recommended.
+
+**One click:** if the app does not find a modern rsync, it offers an *Install* button when the
+window opens. The same is in the menu bar icon's menu (*Install a Newer rsync…*). A Terminal
+window opens and runs the installation – if Homebrew is missing too, it is installed first
+(it asks for your Mac password).
+
+**Manually:**
+
+1. Install [Homebrew](https://brew.sh) if you don't have it:
+   ```sh
+   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+   ```
+2. Install rsync:
+   ```sh
+   brew install rsync
+   ```
+3. Go back to the app – it finds the new rsync by itself (it looks in `/opt/homebrew/bin` and
+   `/usr/local/bin`).
+
+To use an rsync in a custom location:
+
+```sh
+defaults write local.rsynccommander rsyncPath /path/to/rsync
+```
+
+## Linux (KDE and other desktops)
+
+On Linux Rsync Commander is a **Qt window** (`linux/rsync_commander.py`, PySide6) over the same
+engine as on macOS: the Swift sources build there without a window and do the listing,
+archives, transfers and the overwrite check; the window drives them. Tested on KDE neon
+24.04 (Plasma).
+
+### Install from the apt repository (Ubuntu, Debian, KDE neon, Mint)
+
+The easiest way is to add the Rsync Commander repository
+[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander) – four commands in a terminal:
+
+```sh
+sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
+sudo curl -fsSLo /etc/apt/sources.list.d/rsync-commander.sources https://lacike007.github.io/rsync-commander/rsync-commander.sources
+sudo apt update
+sudo apt install rsync-commander
+```
+
+The first two commands download the public key the packages are signed with and add the source to
+`/etc/apt/sources.list.d`. Rsync Commander then appears in the application menu and in Discover, and new
+versions arrive with the regular system updates (Discover, `sudo apt upgrade`). When the app finds a new
+version (Help → Check for Updates), **Update Now** installs it through apt right from the window (the system
+asks for the password; only Rsync Commander is updated) and restarts the app. With the tar.gz install the
+app only opens the release page.
+The recommended tools come along (archives, passwords in the wallet, network shares, HEIC photos –
+`libheif-examples`, combining PDFs – `poppler-utils`). If one is missing, the app offers to install
+it the first time it is needed (the system asks for the password), and Help → Helper Tools… has an
+**Install Missing** button.
+Key fingerprint: `7F31 5B66 7CEB C34F 2885  D116 7FFC 8235 A573 62CD`.
+
+**Without a terminal:** download `rsync-commander-cli_<version>_amd64.deb` and `rsync-commander_<version>_all.deb`
+from the [releases page](https://github.com/Lacike007/rsync-commander/releases/latest) and open them in this order
+(Discover, or both at once: `sudo apt install ./rsync-commander*.deb`). The first one is the engine with the
+terminal command `rscc`, the second the window. The packages add the same repository by themselves
+(as Chrome does), so later updates come through Discover.
+
+**Uninstall:** `sudo apt remove rsync-commander rsync-commander-cli`; remove the repository with
+`sudo rm /etc/apt/sources.list.d/rsync-commander.sources /usr/share/keyrings/rsync-commander.gpg`.
+
+It needs glibc 2.38 or newer (Ubuntu 24.04+, Debian 13+, Mint 22+) and an x86_64 CPU.
+For other distributions (Fedora, Arch…) the releases page has `rsync-commander-<version>-linux-x86_64.tar.gz`:
+unpack it and run `./install.sh` (no sudo; `./install.sh --venv` if the distribution has no PySide6).
+
+### Building from source
+
+```sh
+git clone https://github.com/Lacike007/rsync-commander.git && cd rsync-commander
+./scripts/linux/install-deps.sh --all     # apt packages for running, the window and building (asks first)
+./scripts/linux/install-swift.sh          # Swift into your home folder, no sudo
+./scripts/linux/build.sh                  # builds build/linux/rsynccommander
+./scripts/linux/install.sh                # ~/.local/bin/rsync-commander + an entry in the application menu
+./scripts/test.sh                         # the tests, including a click-through of the window
+```
+
+`./scripts/linux/install-deps.sh --check` only lists what is missing,
+`./scripts/linux/build.sh --docker` builds without Swift on the host, and
+`./scripts/linux/install.sh --uninstall` removes it again. Every test run on GitHub Actions
+also uploads the built engine as the `rsynccommander-linux` artifact.
+
+The window is laid out like the macOS one:
+
+- two panes with tabs, history, favorites, servers, disks and a filter; quick look with Space
+- copy, move, mirror, verify and folder compare, the overwrite question, transfer options with a
+  preview of the rsync command
+- transfers in parallel or queued, the Transfers window with a per-job speed limit, saved jobs
+- archives as folders, dragging between panes and to Dolphin, the clipboard, the trash with emptying
+- editing files on a server, file search, batch rename, folder sizes
+- quick actions: compress to ZIP, 7z or tar.gz, convert images with quality and size, PDF, rotate, recognize text (OCR, on this computer), transfers over SSH to a server without rsync
+- the connect dialog (SSH with port and key; SMB, AFP and NFS through `gio`), import from FileZilla
+- server to server transfer, lists in a pane, the AI menu and speech to text (whisper.cpp)
+- favorites with colors and icons, export and import of `.rscfav` (the same file as on macOS)
+- server passwords in the system wallet (KWallet, GNOME Keyring through `secret-tool`)
+- settings: language, light and dark appearance, pane themes, editor, update check
+- a tray icon with transfer progress; on first launch the app asks whether it keeps running after the window is closed (the tray icon is often hidden or missing)
+
+Erasing a whole stick needs `udisks2`, `exfatprogs` and `dosfstools` (the deb recommends them; the app offers to install them when missing), speech to text needs `whisper.cpp` and `ffmpeg` (optional, not bundled).
+
+Compared with macOS, only confirming a stored password with a fingerprint is missing. The update
+check works as on macOS: at most once a day, one anonymous request to GitHub; it can be turned off
+in Settings. Settings are in `~/.config/rsync-commander`, logs in `~/.local/state/rsynccommander/logs`.
+
+**For the maintainer:** `./scripts/linux/package.sh` builds the `.deb` and `.tar.gz` into `dist/`
+(GitHub Actions also uploads them as the `rsync-commander-linux-packages` artifact), and
+`./scripts/linux/apt-repo.sh --publish` builds and publishes the apt repository (the signing key is in
+`~/.config/rsync-commander-release/gnupg`).
+
+## Windows
+
+On Windows Rsync Commander is the same Qt window as on Linux, over the same engine. rsync, ssh
+and bsdtar are bundled (from [MSYS2](https://www.msys2.org); their licenses are installed in
+`engine\tools\share\licenses`), so nothing else has to be installed. Windows 10 or 11, 64-bit.
+
+**Install:** download `rsync-commander-<version>-windows-x64-setup.exe` from the
+[releases page](https://github.com/Lacike007/rsync-commander/releases/latest) and run it. It installs
+for the current user, without administrator rights, and adds Rsync Commander to the Start menu.
+Uninstall it in Settings → Apps.
+
+The installer is not code-signed, so Windows SmartScreen shows *"Windows protected your PC"*
+the first time: click **More info → Run anyway**. You can compare the file with the SHA-256
+checksum in the release notes first (`certutil -hashfile <file> SHA256`).
+
+Good to know on Windows:
+
+- Server passwords are kept in Windows Credential Manager.
+- Every command on a server opens its own SSH connection (the bundled ssh cannot share one).
+  With a password that is not stored, it is asked for each time – storing it or using a key avoids that.
+- Cancelling a transfer may leave a temporary file (`.name.XXXXXX`) in the destination folder.
+- HEIC photos are read by Windows itself, with **HEIF Image Extensions** (free) and **HEVC Video
+  Extensions** (may be paid) from the Microsoft Store; the installer offers them on its last page when
+  they are missing. Converting HEIC to JPEG, PNG or PDF works; Windows cannot save HEIC, so rotating
+  a HEIC photo or saving as HEIC is not available there.
+- Erasing a whole USB stick or card asks for administrator rights (UAC) once, before writing starts.
+- Speech to text and `ffmpeg` are optional and not bundled; **Help → Helper Tools…** shows how to add them.
+- Updates: **Help → Check for Updates… → Update Now** downloads the new installer, checks its signature, installs it and
+  restarts the app (from version 2.7.2 on; earlier versions are updated by running the new installer by hand).
