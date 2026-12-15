@@ -312,7 +312,7 @@ With \fB\-\-yes\fR you must also say which device is meant: \fB\-\-serial\fR, or
 prints the whole device line (path, serial number, size, model, partitions). Live media, spinning disks, swap and
 loop devices are never offered.
 Ctrl+C cancels (exit code 130); once writing has started it leaves the stick unusable until it is formatted again
-(before that nothing is erased); on Windows it cannot be cancelled once the administrator prompt was accepted. Overwriting stops recovery with ordinary tools, not reading
+(before that nothing is erased); on Windows cancelling also works after the administrator prompt was accepted (the running erase is stopped). Overwriting stops recovery with ordinary tools, not reading
 the memory chips in a laboratory.
 .TP
 .BI \-\-fs " exfat" | fat32

@@ -670,8 +670,9 @@ beží (stačí ikona v menu lište alebo v oznamovacej oblasti; netreba cron, l
    ikony v oznamovacej oblasti).
 
 Čo appka robí okolo toho:
-- Kým je niečo naplánované, počítač pri nečinnosti nezaspí (obrazovka zhasnúť môže; zatvorenie veka notebooku
-  ho uspí aj tak).
+- Kým je niečo naplánované a kým beží prenos, vymazanie celého kľúča alebo „Prepísať a zmazať“, počítač pri
+  nečinnosti nezaspí (obrazovka zhasnúť môže; zatvorenie veka notebooku ho uspí aj tak). To isté robí `rscc`
+  pri prenose, `rm --overwrite` a `wipe-device`.
 - Dve minúty pred štartom a po skončení príde oznámenie. V tom čase sa na nič nepýta – zrkadlenie potvrdíte
   už pri plánovaní.
 - Keď server nie je dostupný alebo disk nie je pripojený, skúsi to znova 3-krát po 5 minútach.
@@ -1166,7 +1167,7 @@ rscc copy srvA:/data srvB:/zaloha            # zo servera na iný server (priamo
   (hodnoty vypíše `rscc wipe-device`), inak odmietne (kód 3). Živé médium, točivé disky, odkladací priestor
   a loop zariadenia sa nikdy neponúkajú. Ctrl+C zruší (kód 130); po začatí zápisu ostane kľúč nepoužiteľný, kým
   ho znova nenaformátujete, pred ním sa nič nezmaže.
-  Linux: treba UDisks2; Windows: potvrdenie správcu (UAC), zrušiť sa dá len pred ním; macOS: v okne appky.
+  Linux: treba UDisks2; Windows: potvrdenie správcu (UAC), zrušiť sa dá aj po ňom (bežiace vymazanie sa zastaví, kľúč je potom čiastočne vymazaný); macOS: v okne appky.
 - Cesty: miestna, `server:/cesta` alebo `user@server:/cesta` a **`+meno`** pre obľúbenú položku z appky
   (`rscc fav` ich vypíše; funguje aj `+meno/podpriečinok`). Pridať a odobrať:
   `rscc fav add server:/srv/zalohy --name zalohy`, `rscc fav remove zalohy`, v paneloch F9 → Pridať do obľúbených

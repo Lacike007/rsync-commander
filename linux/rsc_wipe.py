@@ -21,11 +21,13 @@ from __future__ import annotations
 
 import base64
 import json
+import ntpath
 import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -624,7 +626,6 @@ def _windows_directory() -> str:
 
 
 def _windows_powershell() -> str:
-    import ntpath
     return ntpath.join(_windows_directory(), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 
 
@@ -1079,6 +1080,7 @@ $ErrorActionPreference = 'Stop'
 $env:PSModulePath = "$WinDir\System32\WindowsPowerShell\v1.0\Modules"
 $stage = 'pre'
 function Decode([string]$h) { if ($h.Length -eq 0) { return '' }; $b = New-Object byte[] ($h.Length / 2); for ($i = 0; $i -lt $b.Length; $i++) { $b[$i] = [Convert]::ToByte($h.Substring(2 * $i, 2), 16) }; return [Text.Encoding]::UTF8.GetString($b) }
+$StopFile = Decode $StopFileHex   # cesta môže mať diakritiku (meno používateľa) – preto hex
 function Norm($x) { $t = [string]$x; $t = $t -replace '[\x00-\x1f\x7f]', ''; $t = $t -replace ' +', ' '; return $t.Trim(' ') }
 function Test-ZeroBlock($stream, [long]$offset, [int]$count) {
     $stream.Seek($offset, [System.IO.SeekOrigin]::Begin) | Out-Null
@@ -1154,10 +1156,32 @@ try {
     # Riadok „…: ID“ (aj v zátvorkách) – názov riadku sa nespolieha na jazyk; názov zväzku ani cesta inde ho nesplnia.
     if ($dpDetail -notmatch ('(?im)^[^\r\n]*[:\uFF1A]\s*\{?' + [regex]::Escape($expectId) + '\}?\s*$')) { exit 19 }
     # Meno sa neporovnáva: Get-Disk a diskpart ho píšu rôzne (Msft Virtual Disk / Microsoft Virtual Disk).
+    # Zastavovací súbor vie len ZASTAVIŤ: skript nikdy nečíta jeho obsah, pýta sa len, či existuje.
+    if (Test-Path -LiteralPath $StopFile) { exit 22 }
     $stage = 'post'
-    $dpOutput = "select disk $Number`r`nclean all`r`n" | & $diskpart
-    $dpCode = $LASTEXITCODE
-    $dpText = ($dpOutput | Out-String).Trim()
+    # Príkazy idú diskpartu cez štandardný vstup (žiadny súbor so skriptom, ktorý by mohol používateľský proces zmeniť).
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $diskpart
+    $psi.UseShellExecute = $false
+    $psi.RedirectStandardInput = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.CreateNoWindow = $true
+    $proc = [System.Diagnostics.Process]::Start($psi)
+    $outTask = $proc.StandardOutput.ReadToEndAsync()
+    $proc.StandardInput.WriteLine("select disk $Number")
+    $proc.StandardInput.WriteLine('clean all')
+    $proc.StandardInput.WriteLine('exit')
+    $proc.StandardInput.Close()
+    while (-not $proc.WaitForExit(1000)) {
+        if (Test-Path -LiteralPath $StopFile) {
+            try { $proc.Kill() } catch { }
+            try { & "$WinDir\System32\taskkill.exe" /T /F /PID $proc.Id | Out-Null } catch { }
+            [void]$proc.WaitForExit(10000)
+            exit 21
+        }
+    }
+    $dpCode = $proc.ExitCode
+    $dpText = ([string]$outTask.Result).Trim()
     if ($dpCode -ne 0 -or $dpText.Length -eq 0) { exit 12 }
     Update-HostStorageCache
     $verified = $false
@@ -1193,6 +1217,10 @@ def windows_exit_text(code: int) -> str:
         return T("Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.")
     if code == 17:
         return T("Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.")
+    if code == 21:
+        return cancelled_text(WipeCancelled("after"))
+    if code == 22:
+        return cancelled_text(WipeCancelled("before"))
     if code == 19:
         return T("Disk vybraný v diskparte nesedí s overeným zariadením. Nič sa nezmazalo.")
     if code == STATE_UNKNOWN:
@@ -1202,7 +1230,10 @@ def windows_exit_text(code: int) -> str:
     return T("Vymazanie zlyhalo (kód %d).") % code
 
 
-def windows_script(device: dict, fs: str, label: str, own_letters=None) -> str:
+STOP_FILE_PLACEHOLDER = "C:\\Windows\\Temp\\rsc-wipe-stop\\stop"   # len pre testy, ktoré skript len skladajú
+
+
+def windows_script(device: dict, fs: str, label: str, own_letters=None, stop_file: str | None = None) -> str:
     """Celý text povýšeného skriptu: hlavička z overených hodnôt (celé číslo, číslo, hex, písmená A-Z, dvojica
     pevných slov) + pevné telo. Žiadny voľný text sa sem nedostane. Povýšený skript znova overí celý odtlačok
     disku (veľkosť, sériové číslo, model, GUID/Signature, oddiely) a odmietne disk s písmenom tejto aplikácie
@@ -1225,13 +1256,17 @@ def windows_script(device: dict, fs: str, label: str, own_letters=None) -> str:
     win_dir = _windows_directory()
     if not re.fullmatch(r"[A-Za-z]:\\[A-Za-z0-9:\\ _.()-]*", win_dir) or ".." in win_dir:
         raise WipeError(T("Nepodarilo sa zistiť adresár Windows."))
+    stop_file = STOP_FILE_PLACEHOLDER if stop_file is None else stop_file
+    # Ide v hex ako ostatné hodnoty, takže môže mať aj diakritiku; musí byť absolútna a bez „..“.
+    if not re.match(r"[A-Za-z]:\\", stop_file) or ".." in stop_file or any(ord(c) < 32 for c in stop_file):
+        raise WipeError(T("Nepodarilo sa pripraviť dočasnú zložku pre zrušenie."))
     header = (f"$Number = {number}\n$Size = {size}\n$SerialHex = '{hexed(device.get('serial'))}'\n"
               f"$ModelHex = '{hexed(device.get('model_raw'))}'\n$FriendlyHex = '{hexed(device.get('friendly'))}'\n"
               f"$GuidHex = '{hexed(device.get('guid'))}'\n$SignatureHex = '{hexed(device.get('signature'))}'\n"
               f"$UniqueIdHex = '{hexed(device.get('unique_id'))}'\n$PartsExpected = '{parts}'\n$OwnLetters = '{''.join(clean)}'\n"
               f"$LabelHex = '{label.encode('utf-8').hex()}'\n"
               f"$Fs = '{'exFAT' if fs == 'exfat' else 'FAT32'}'\n$Fat32Limit = {FAT32_WINDOWS_LIMIT}\n"
-              f"$WinDir = '{win_dir}'\n")
+              f"$WinDir = '{win_dir}'\n$StopFileHex = '{stop_file.encode('utf-8').hex()}'\n")
     return header + WINDOWS_WIPE_BODY
 
 
@@ -1278,28 +1313,45 @@ def _run_elevated(argv: list[str], tick: Callable[[], None]) -> int | None:
 
 
 def can_cancel() -> bool:
-    """Povýšený Windows beh sa z neprávnickej aplikácie zastaviť nedá – zrušiť sa dá len pred začiatkom."""
-    return not ON_WINDOWS
+    """Zrušiť sa dá všade; vo Windowse cez zastavovací súbor, ktorý povýšený skript sleduje."""
+    return True
 
 
 def _wipe_windows(device: dict, fs: str, label: str, progress: Callable, cancelled: threading.Event) -> None:
     if fs == "fat32" and device["size"] > FAT32_WINDOWS_LIMIT:
         raise WipeError(T("FAT32 sa vo Windowse dá vytvoriť len na zariadení do 32 GB. Zvoľte exFAT."))
-    script = windows_script(device, fs, label)
-    argv = windows_argv(script)
-    started = time.monotonic()
-    expected = max(30.0, device["size"] / WINDOWS_SPEED)
-    progress(None, T("Čakám na povolenie Windowsu – v jeho okne kliknite Áno („Windows PowerShell“ je krok Rsync Commandera)."))
-    if cancelled.is_set():
-        raise WipeCancelled("before")
+    folder = tempfile.mkdtemp(prefix="rscwipe")   # súkromná zložka (len pre tohto používateľa)
+    stop_file = ntpath.join(folder, "stop")
+    try:
+        script = windows_script(device, fs, label, stop_file=stop_file)
+        argv = windows_argv(script)
+        started = time.monotonic()
+        expected = max(30.0, device["size"] / WINDOWS_SPEED)
+        progress(None, T("Čakám na povolenie Windowsu – v jeho okne kliknite Áno („Windows PowerShell“ je krok Rsync Commandera)."))
+        if cancelled.is_set():
+            raise WipeCancelled("before")
 
-    def tick() -> None:
-        progress(min(0.95, (time.monotonic() - started) / expected), T("Prepisujem celé zariadenie nulami…"))
-    code = _run_elevated(argv, tick)
-    if code is None:
-        raise WipeError(T("Povolenie správcu sa neudelilo. Nič sa nezmazalo."))
-    if code != 0:
-        raise WipeError(windows_exit_text(code))
+        def stop() -> None:
+            if cancelled.is_set() and not os.path.exists(stop_file):
+                try:
+                    open(stop_file, "x").close()
+                except OSError:
+                    pass
+
+        def tick() -> None:
+            stop()
+            progress(min(0.95, (time.monotonic() - started) / expected), T("Prepisujem celé zariadenie nulami…"))
+        code = _run_elevated(argv, tick)
+        if code is None:
+            raise WipeError(T("Povolenie správcu sa neudelilo. Nič sa nezmazalo."))
+        if code in (21, 22):
+            raise WipeCancelled("after" if code == 21 else "before")
+        if code != 0:
+            if cancelled.is_set() and code == STATE_UNKNOWN:
+                raise WipeCancelled("unsure")
+            raise WipeError(windows_exit_text(code))
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 # MARK: - Vymazanie ---------------------------------------------------------------------------------

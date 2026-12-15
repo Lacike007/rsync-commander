@@ -689,8 +689,9 @@ as long as it is running (the menu bar or tray icon is enough; no cron, launchd 
    tooltip on Linux and Windows).
 
 What the app does around it:
-- While anything is scheduled, the computer does not go to sleep when idle (the screen may turn off; closing
-  a laptop lid still puts it to sleep).
+- While anything is scheduled, and while any transfer, erase of a whole stick or "Overwrite and Delete" is running,
+  the computer does not go to sleep when idle (the screen may turn off; closing a laptop lid still puts it to sleep).
+  `rscc` does the same during a transfer, `rm --overwrite` and `wipe-device`.
 - Two minutes before the start and after the end you get a notification. Nothing asks questions at that
   time – a scheduled mirror is confirmed when you schedule it.
 - If the server cannot be reached or the disk is not connected, it tries again 3 times after 5 minutes.
@@ -1188,7 +1189,7 @@ rscc copy srvA:/data srvB:/backup            # from one server to another (direc
   `--expect-size BYTES` together with `--expect-model MODEL` (`rscc wipe-device` prints the values), otherwise
   it refuses (exit code 3). Live media, spinning disks, swap and loop devices are never offered. Ctrl+C cancels
   (exit code 130); once writing has started the stick is unusable until formatted again, before that nothing is erased. Linux: needs UDisks2; Windows: administrator
-  prompt (UAC), cancelling is possible only before it; macOS: use the app window.
+  prompt (UAC), cancelling also works afterwards (the running erase is stopped, the stick is then partly erased); macOS: use the app window.
 - Paths: a local one, `server:/path` or `user@server:/path`, and **`+name`** for a favorite from the app
   (`rscc fav` lists them; `+name/subfolder` works too). Add and remove:
   `rscc fav add server:/srv/backups --name backups`, `rscc fav remove backups`, in the panes F9 → Add to favorites

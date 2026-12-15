@@ -24,7 +24,7 @@
   miesto – aj na serveroch cez SSH
 - **Naplánované prenosy a zálohy:** o 10 minút, v čase, každý deň, vo vybrané dni alebo každých N hodín;
   jedna aktuálna kópia, staré verzie bokom alebo snímky s dátumom (pevné odkazy, posledných N); pri nedostupnom
-  serveri či disku to skúsi znova, počítač nezaspí. Pozri [Naplánované prenosy](HOWTO.sk.md#naplánované-prenosy-a-zálohy)
+  serveri či disku to skúsi znova; počítač nezaspí (ani pri bežiacom prenose či vymazaní). Pozri [Naplánované prenosy](HOWTO.sk.md#naplánované-prenosy-a-zálohy)
 - **Pre sieťové zariadenia:** sériová konzola cez USB kábel a TFTP na nahratie či stiahnutie (firmvér, konfigurácie)
 - **Vymazať celý USB kľúč alebo kartu:** prepíše sa každý sektor nulami a potom sa vytvorí nový oddiel exFAT/FAT32; ponúkajú sa len USB kľúče a karty, nikdy interné ani zálohové disky (menu Nástroje; `rscc wipe-device`)
 - **Zoznamy v paneli:** výsledky hľadania, duplicity, rozdiely z porovnania priečinkov alebo textový zoznam ciest (menu Panel na macOS, Súbor na Linuxe a Windowse → *Otvoriť zoznam súborov…*) ako panel, z ktorého sa dá kopírovať, presúvať či mazať

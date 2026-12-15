@@ -24,7 +24,11 @@ final class RsyncJob {
     private(set) var started = Date()
     private(set) var finished: Date?
 
-    private(set) var state: State = .running
+    private(set) var state: State = .running {
+        didSet {
+            if state == .running { KeepAwake.acquire(for: self) } else { KeepAwake.release(for: self) }
+        }
+    }
     private(set) var phase: Phase = .transfer(removeSources: false)
     private(set) var percent: Int?
     private(set) var speed = ""
@@ -947,6 +951,7 @@ final class RsyncJob {
         if case .succeeded = newState { keep = false }
         relayCleanup(keep: keep)
         state = newState
+        KeepAwake.release(for: self)
         finished = Date()
         log("\n=== \(statusText) ===\n")
         try? logHandle?.close()

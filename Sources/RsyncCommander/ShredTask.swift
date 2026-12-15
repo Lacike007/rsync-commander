@@ -7,7 +7,9 @@ final class ShredTask {
     let id = UUID()
     let title: String
     let started = Date()
-    var state: State = .running
+    var state: State = .running {
+        didSet { if isActive { KeepAwake.acquire(for: self) } else { KeepAwake.release(for: self) } }
+    }
     var done: Int64 = 0
     var total: Int64 = 0
     var currentFile = ""
@@ -24,7 +26,10 @@ final class ShredTask {
     init(title: String, total: Int64) {
         self.title = title
         self.total = total
+        KeepAwake.acquire(for: self)
     }
+
+    deinit { KeepAwake.release(for: self) }
 
     var isActive: Bool {
         if case .running = state { return true }
@@ -84,4 +89,30 @@ enum ShredTasks {
     }
 
     static var hasActive: Bool { all.contains { $0.isActive } }
+}
+
+/// Kým beží prenos, vymazanie kľúča alebo „Prepísať a zmazať“ (aj naplánovaný prenos), macOS neuspí počítač pri
+/// nečinnosti. Obrazovka zhasnúť môže; zatvorené veko ho uspí aj tak. Počíta držiteľov, takže viac úloh naraz je v poriadku.
+enum KeepAwake {
+    private static var holders = Set<ObjectIdentifier>()
+    private static var activity: NSObjectProtocol?
+    private static let lock = NSLock()
+
+    static func acquire(for owner: AnyObject) {
+        lock.lock()
+        defer { lock.unlock() }
+        holders.insert(ObjectIdentifier(owner))
+        if activity == nil {
+            activity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled],
+                                                             reason: "Rsync Commander: transfer/erase in progress")
+        }
+    }
+
+    static func release(for owner: AnyObject) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard holders.remove(ObjectIdentifier(owner)) != nil, holders.isEmpty, let current = activity else { return }
+        ProcessInfo.processInfo.endActivity(current)
+        activity = nil
+    }
 }

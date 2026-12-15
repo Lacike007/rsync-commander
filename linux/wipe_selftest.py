@@ -333,7 +333,7 @@ check("Win32_DiskDrive" in rsc_wipe.WINDOWS_LIST_SCRIPT and "removable media" in
 # Povýšený skript: bezpečná cesta modulov, diskpart s plnou cestou a overenie vybraného disku pred clean all
 body = rsc_wipe.WINDOWS_WIPE_BODY
 check(body.index("$env:PSModulePath") < body.index("Get-Disk") and body.index("$env:PSModulePath") < 200 and "System32\\WindowsPowerShell\\v1.0\\Modules" in body, "Windows: PSModulePath sa nastaví hneď na začiatku")
-check("| diskpart" not in body and body.count('"$WinDir\\System32\\diskpart.exe"') == 1 and "$env:SystemRoot" not in body and body.count("& $diskpart") == 2, "Windows: diskpart sa volá plnou cestou")
+check("| diskpart" not in body and body.count('"$WinDir\\System32\\diskpart.exe"') == 1 and "$env:SystemRoot" not in body and body.count("& $diskpart") == 1 and "$psi.FileName = $diskpart" in body, "Windows: diskpart sa volá plnou cestou")
 check("(?im)^[^\\r\\n]*[:\\uFF1A]\\s*\\{?" in body and "Disk ID" not in body, "Windows: ID disku z diskpartu sa hľadá na konci riadku s dvojbodkou")
 check(body.index("detail disk") < body.index("clean all") and "exit 19" in body, "Windows: pred clean all sa overí disk vybraný v diskparte (kód 19)")
 check("Nič sa nezmazalo" in rsc_wipe.windows_exit_text(19) and "čiastočne" in rsc_wipe.windows_exit_text(12) and "naformátujte" in rsc_wipe.windows_exit_text(12).lower(),
@@ -452,7 +452,7 @@ header = script.split("$ErrorActionPreference")[0]
 real_win_hdr = not isinstance(ctypes.windll, FakeWindll)
 check(re.fullmatch(r"\$Number = 1\n\$Size = 16000000000\n\$SerialHex = '[0-9a-f]*'\n\$ModelHex = '[0-9a-f]*'\n\$FriendlyHex = '[0-9a-f]*'\n"
                    r"\$GuidHex = '[0-9a-f]*'\n\$SignatureHex = '[0-9a-f]*'\n\$UniqueIdHex = '[0-9a-f]*'\n\$PartsExpected = '[0-9:,]*'\n"
-                   r"\$OwnLetters = '[A-Z]*'\n\$LabelHex = '[0-9a-f]*'\n\$Fs = '(exFAT|FAT32)'\n\$Fat32Limit = \d+\n\$WinDir = '[A-Za-z]:\\[A-Za-z0-9:\\ _.()-]*'\n\n?", header)
+                   r"\$OwnLetters = '[A-Z]*'\n\$LabelHex = '[0-9a-f]*'\n\$Fs = '(exFAT|FAT32)'\n\$Fat32Limit = \d+\n\$WinDir = '[A-Za-z]:\\[A-Za-z0-9:\\ _.()-]*'\n\$StopFileHex = '[0-9a-f]*'\n\n?", header)
       is not None, f"Windows: hlavička skriptu má len číslo, veľkosť, hex, čísla oddielov, písmená a pevné slovo ({header!r})")
 check("$WinDir = 'C:\\RealWin'" in header or real_win_hdr, "Windows: $WinDir v hlavičke")
 check("$OwnLetters = 'CD'" in header and "$PartsExpected = '1:16000000000'" in header, "Windows: písmená aplikácie a oddiely v hlavičke")
@@ -764,6 +764,13 @@ try:
     rsc_wipe.recheck = lambda d: dict(d)
     elevated: list = []
     saved_elevated = rsc_wipe._run_elevated
+    made_files: list = []
+    saved_mk, saved_open, saved_exists, saved_rm = rsc_wipe.tempfile.mkdtemp, getattr(rsc_wipe, "open", None), rsc_wipe.os.path.exists, rsc_wipe.shutil.rmtree
+    removed: list = []
+    rsc_wipe.tempfile.mkdtemp = lambda prefix="": "C:\\Users\\Anna\\AppData\\Local\\Temp\\" + prefix + "abc"
+    rsc_wipe.open = lambda path, mode="r": made_files.append((path, mode)) or io.StringIO()
+    rsc_wipe.os.path.exists = lambda path: path in [m[0] for m in made_files]
+    rsc_wipe.shutil.rmtree = lambda path, ignore_errors=False: removed.append(path)
     rsc_wipe._run_elevated = lambda argv, tick: elevated.append(argv) or 0
     try:
         try:
@@ -772,7 +779,7 @@ try:
         except rsc_wipe.WipeError as problem:
             check("32 GB" in str(problem) and not elevated, "wipe Windows: FAT32 nad 32 GB odmietnutý bez povýšenia")
         message = rsc_wipe.wipe(wfound["1"], "exfat", "Foto")
-        check(len(elevated) == 1 and base64.b64decode(elevated[0][-1]).decode("utf-16-le") == rsc_wipe.windows_script(wfound["1"], "exfat", "Foto"),
+        check(len(elevated) == 1 and base64.b64decode(elevated[0][-1]).decode("utf-16-le") == rsc_wipe.windows_script(wfound["1"], "exfat", "Foto", stop_file="C:\\Users\\Anna\\AppData\\Local\\Temp\\rscwipeabc\\stop"),
               "wipe Windows: jedno povýšenie s pevným skriptom")
         rsc_wipe._run_elevated = lambda argv, tick: None
         try:
@@ -802,8 +809,37 @@ try:
         except rsc_wipe.WipeCancelled as problem:
             check(len(elevated) == before and problem.stage == "before" and "Nič sa nezmazalo" in rsc_wipe.cancelled_text(problem),
                   "wipe Windows: zrušenie pred UAC nič nespustí a hlási, že sa nič nezmazalo")
+        # zrušenie počas behu: tick vytvorí zastavovací súbor (open "x"), kód 21 = po začiatku zápisu, 22 = pred ním
+        for exit_code, stage in ((21, "after"), (22, "before")):
+            made_files.clear()
+            removed.clear()
+            event = threading.Event()
+            def fake_elevated(argv, tick, exit_code=exit_code, event=event):
+                event.set()
+                tick()
+                tick()
+                return exit_code
+            rsc_wipe._run_elevated = fake_elevated
+            try:
+                rsc_wipe.wipe(wfound["1"], "exfat", "Foto", None, event)
+                check(False, f"wipe Windows: kód {exit_code} = zrušené")
+            except rsc_wipe.WipeCancelled as problem:
+                check(problem.stage == stage, f"wipe Windows: kód {exit_code} sa mapuje na zrušenie ({stage})")
+            check(len(made_files) == 1 and made_files[0][1] == "x" and made_files[0][0].endswith("\\stop"),
+                  "wipe Windows: zrušenie vytvorí zastavovací súbor práve raz (režim x)")
+            check(len(removed) == 1 and removed[0].endswith("abc"), "wipe Windows: dočasná zložka sa na konci zmaže")
+        made_files.clear()
+        rsc_wipe._run_elevated = lambda argv, tick: (tick(), 0)[1]
+        rsc_wipe.wipe(wfound["1"], "exfat", "Foto")
+        check(not made_files, "wipe Windows: bez zrušenia sa zastavovací súbor nevytvorí")
+        check(rsc_wipe.can_cancel() is True, "Windows: zrušiť sa dá aj po povolení správcu")
     finally:
         rsc_wipe._run_elevated = saved_elevated
+        rsc_wipe.tempfile.mkdtemp, rsc_wipe.os.path.exists, rsc_wipe.shutil.rmtree = saved_mk, saved_exists, saved_rm
+        if saved_open is None:
+            del rsc_wipe.open
+        else:
+            rsc_wipe.open = saved_open
 finally:
     rsc_wipe.recheck, rsc_wipe.ON_WINDOWS, rsc_wipe.ON_MAC, rsc_wipe.sys.platform = saved
 
@@ -823,10 +859,28 @@ check("-DeviceId" not in rsc_wipe.WINDOWS_LIST_SCRIPT and "-DeviceId" not in rsc
 
 # M2 / M3 / L1: povýšený skript
 body = rsc_wipe.WINDOWS_WIPE_BODY
+check("System.Diagnostics.ProcessStartInfo" in body and "RedirectStandardInput = $true" in body and "$proc.StandardInput.WriteLine('clean all')" in body
+      and "UseShellExecute = $false" in body and "CreateNoWindow = $true" in body, "Windows cancel: diskpart beží ako Process s príkazmi cez štandardný vstup")
+check("Set-Content" not in body and "Out-File" not in body and "/s " not in body and ".txt" not in body and "Get-Content" not in body and "ReadAllText" not in body,
+      "Windows cancel: žiadny súbor so skriptom pre diskpart a obsah zastavovacieho súboru sa nečíta")
+check(body.count("Test-Path -LiteralPath $StopFile") == 2 and "$proc.Kill()" in body and "exit 21" in body and "exit 22" in body
+      and body.index("exit 22") < body.index("$stage = 'post'") < body.index("exit 21") and body.index("exit 22") < body.index("[System.Diagnostics.Process]::Start"),
+      "Windows cancel: zastavovací súbor sa kontroluje pred aj počas clean all (22 pred zápisom, 21 po ňom)")
+stop_path = "C:\\Users\\Ján Novák\\AppData\\Local\\Temp\\rscwipe'ab$(c)\\stop"   # diakritika aj ' a $ – ide v hex
+hdr = rsc_wipe.windows_script(dev, "exfat", "x", own_letters=set(), stop_file=stop_path)
+check(f"$StopFileHex = '{stop_path.encode().hex()}'\n" in hdr.split("$ErrorActionPreference")[0] and "$StopFile = Decode $StopFileHex" in hdr,
+      "Windows cancel: hlavička nesie cestu v hex (aj s diakritikou a ' či $), telo ju dekóduje")
+for bad_stop in ("/tmp/stop", "C:\\x\\..\\stop", "stop", "C:\\x\\a\nb", "\\\\server\\share\\stop"):
+    try:
+        rsc_wipe.windows_script(dev, "exfat", "x", own_letters=set(), stop_file=bad_stop)
+        check(False, f"Windows cancel: nebezpečná cesta {bad_stop!r} odmietnutá")
+    except rsc_wipe.WipeError:
+        check(True, f"Windows cancel: nebezpečná cesta {bad_stop!r} odmietnutá")
+check("Vymazanie sa zrušilo" in rsc_wipe.windows_exit_text(21) and "Nič sa nezmazalo" in rsc_wipe.windows_exit_text(22), "Windows cancel: texty kódov 21 a 22")
 check("$stage = 'pre'" in body and "$stage = 'post'" in body and body.index("$stage = 'post'") < body.index("clean all")
       and body.index("$stage = 'post'") > body.index("$Fs -eq 'FAT32'"), "Windows M3: fáza „pre“ trvá do tesne pred diskpartom, potom „post“")
 check("if ($stage -eq 'pre') { exit 13 } else { exit 17 }" in body, "Windows M3: výnimka = kód 13 pred zápisom, kód 17 po ňom")
-check("$dpOutput = " in body and "Out-String" in body and "$dpCode = $LASTEXITCODE" in body, "Windows M2: výstup diskpartu sa zachytí do premennej")
+check("$dpText = " in body and "$outTask.Result" in body and "$dpCode = $proc.ExitCode" in body, "Windows M2: výstup diskpartu sa zachytí do premennej")
 check("PhysicalDrive" in body and "[System.IO.File]::Open" in body and "'Open', 'Read', 'ReadWrite'" in body and "Test-ZeroSamples" in body
       and "exit 16" in body and body.index("exit 16") < body.index("Initialize-Disk") and body.index("clean all") < body.index("Test-ZeroSamples ("),
       "Windows M2: po clean all a pred Initialize-Disk sa vzorky z \\\\.\\PhysicalDrive čítajú a overujú")

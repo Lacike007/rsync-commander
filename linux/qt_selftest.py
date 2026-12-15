@@ -2876,6 +2876,21 @@ check((sched_dst / "Photos" / "a.jpg").read_bytes() == (sched_src / "Photos" / "
       "plán: prenos prebehol v naplánovanom čase")
 check(not answers["shown"], f"plán: žiadne okno s otázkou ({answers['shown'][:2]})")
 check(not scheduler.guard.held, "plán: po poslednom prenose sa počítač môže uspať")
+# Aj bežiaci prenos, „Prepísať a zmazať“ a vymazanie kľúča držia počítač hore (bez naplánovaného prenosu).
+fake_task = rc.ShredTask("skúška", 1)
+scheduler.window_.transfers.add_shred(fake_task)
+check(scheduler.awake_wanted() and scheduler.guard.held, "bdelosť: bežiaca úloha Prepísať a zmazať drží počítač hore")
+fake_task.state = "succeeded"
+scheduler.window_.transfers.changed.emit()
+check(not scheduler.awake_wanted() and not scheduler.guard.held, "bdelosť: po skončení úlohy sa počítač môže uspať")
+fake_wipe = object()
+rc.ACTIVE_WIPES.add(fake_wipe)
+scheduler.update_awake()
+check(scheduler.guard.held, "bdelosť: bežiace vymazanie kľúča drží počítač hore")
+rc.ACTIVE_WIPES.discard(fake_wipe)
+scheduler.update_awake()
+check(not scheduler.guard.held, "bdelosť: po vymazaní kľúča sa počítač môže uspať")
+scheduler.window_.transfers.remove_shred(fake_task)
 check(not window.transfers.schedule_button.isVisibleTo(window), "budík sa skryje, keď nič naplánované nie je")
 # Staré úspešné jednorazové (z predošlej verzie) sa pri štarte upracú; Vymazať dokončené zmaže aj zlyhané prebehnuté.
 scheduler.add(dict(item, id="stary-hotovy", nextRun=None, lastSucceeded=True, lastResult="✓ Hotovo"))

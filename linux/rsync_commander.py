@@ -1511,6 +1511,7 @@ EN = {
     "Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (system disk, disk holding this application, spinning disk, or not USB/SD). Nothing was erased.",
     "Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané – nepovažujte ho za použiteľné. Naformátujte ho znova.": "Overwriting the whole device failed (diskpart). The device may be partly erased – do not treat it as usable. Format it again.",
     "Disk vybraný v diskparte nesedí s overeným zariadením. Nič sa nezmazalo.": "The disk selected in diskpart does not match the verified device. Nothing was erased.",
+    "Nepodarilo sa pripraviť dočasnú zložku pre zrušenie.": "Could not prepare the temporary folder for cancelling.",
     "Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte a potom ho naformátujte znova.": "Could not tell whether the erasing is still running – it may still be running. Do not unplug the device; wait and then format it again.",
     "Neplatné meno oddielu.": "Invalid partition name.",
     "wipe-device --yes: viac zariadení má rovnakú veľkosť a model – použite --serial SÉRIOVÉ_ČÍSLO alebo to spustite bez --yes.": "wipe-device --yes: more than one device has the same size and model – use --serial SERIAL_NUMBER or run without --yes.",
@@ -1535,7 +1536,6 @@ EN = {
     "%s: také zariadenie sa nenašlo (zoznam: rscc wipe-device)": "%s: no such device (list: rscc wipe-device)",
     "Vymaže sa CELÉ zariadenie:": "The WHOLE device will be erased:",
     "Potom: jeden oddiel %s „%s“.": "Then: one %s partition “%s”.",
-    "Vo Windowse sa už spustené vymazanie zrušiť nedá – počkajte na koniec.": "On Windows an erase that has started cannot be cancelled – wait for it to finish.",
     "Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete.": "The erase was cancelled. The stick is unusable now until you format it again.",
     "Vymazať celý USB kľúč alebo kartu": "Erase a Whole USB Stick or Card",
     "Vymazať celý USB kľúč alebo kartu…": "Erase a Whole USB Stick or Card…",
@@ -1552,7 +1552,6 @@ EN = {
     "Zrušiť vymazanie?": "Cancel the erase?",
     "Kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "The stick stays unusable until you format it again.",
     "Zrušiť vymazanie": "Cancel the erase",
-    "Vo Windowse sa už spustené vymazanie zrušiť nedá.": "On Windows an erase that has started cannot be cancelled.",
     "Počkajte, kým skončí prebiehajúci prenos.": "Wait until the running transfer finishes.",
     "Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "The device is still being overwritten – no partition was created. Do not unplug it; wait, then format it again.",
     "Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Could not tell whether the device is still being overwritten – no partition was created. Do not unplug it; wait, then format it again.",
@@ -9331,8 +9330,9 @@ class ScheduledTransfers:
 
 
 class SleepGuard:
-    """Kým je niečo naplánované, počítač nezaspí pri nečinnosti: na Linuxe zámok logind (systemd-inhibit), vo Windowse
-    SetThreadExecutionState. Obrazovka zhasnúť môže; zatvorenie veka notebooku ho uspí aj tak."""
+    """Kým je niečo naplánované alebo beží prenos, vymazanie kľúča či „Prepísať a zmazať“, počítač nezaspí pri
+    nečinnosti: na Linuxe zámok logind (systemd-inhibit), vo Windowse SetThreadExecutionState (platí pre vlákno, ktoré
+    ho volá – preto sa volá vždy len z hlavného vlákna). Obrazovka zhasnúť môže; zatvorenie veka notebooku ho uspí aj tak."""
 
     def __init__(self) -> None:
         self.process: subprocess.Popen | None = None
@@ -9356,7 +9356,7 @@ class SleepGuard:
             try:
                 self.process = subprocess.Popen(  # console-ok: not on Windows (systemd-inhibit)
                     ["systemd-inhibit", "--what=idle:sleep", "--who=Rsync Commander", "--mode=block",
-                     "--why=" + T("Naplánovaný prenos"), "sleep", "infinity"],
+                     "--why=Rsync Commander: transfer/erase in progress", "sleep", "infinity"],
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 time.sleep(0.3)
                 if self.process.poll() is not None:   # „Access denied“ – zámok nedostal
@@ -9372,6 +9372,9 @@ class SleepGuard:
             self.process = None
 
 
+ACTIVE_WIPES: set = set()   # bežiace vymazania kľúča (okná s priebehom) – počítač pri nich nesmie zaspať
+
+
 class Scheduler(QObject):
     """Spúšťa naplánované prenosy, kým appka beží (žiadny cron ani Plánovač úloh). Bez otázok – pri počítači nemusí
     nikto byť; výsledok oznámi a pri zlyhaní spojenia to skúsi znova."""
@@ -9385,6 +9388,7 @@ class Scheduler(QObject):
         self.jobs: dict[int, Job] = {}
         self.announced: set[str] = set()
         self.guard = SleepGuard()
+        window.transfers.changed.connect(self.update_awake)
         self.timer = QTimer(self)
         self.timer.setInterval(15000)
         self.timer.timeout.connect(self.tick)
@@ -9431,6 +9435,7 @@ class Scheduler(QObject):
         return when.timestamp() if when else None
 
     def tick(self) -> None:
+        self.update_awake()
         now = time.time()
         for item in self.items:
             when = item.get("nextRun")
@@ -9449,8 +9454,15 @@ class Scheduler(QObject):
             tray.icon.showMessage(title, plain(body), QSystemTrayIcon.MessageIcon.Information, 10000)
         self.window_.status(f"{title} – {body}")
 
+    def awake_wanted(self) -> bool:
+        transfers = self.window_.transfers
+        return bool(self.pending) or bool(self.running) or transfers.busy or transfers.shredding or bool(ACTIVE_WIPES)
+
+    def update_awake(self) -> None:
+        self.guard.hold(self.awake_wanted())
+
     def refresh(self) -> None:
-        self.guard.hold(bool(self.pending) or bool(self.running))
+        self.update_awake()
         if self.guard.failed and self.guard.held and not getattr(self, "warned_sleep", False):
             self.warned_sleep = True
             self.window_.status(T("Systém nedovolil zabrániť uspaniu – počítač môže zaspať skôr, než sa naplánovaný prenos spustí."))
@@ -16553,8 +16565,6 @@ class WipeProgressDialog(QDialog):
         buttons.addStretch(1)
         self.stop = QPushButton(T("Zrušiť"))
         self.stop.setEnabled(rsc_wipe.can_cancel())
-        if not rsc_wipe.can_cancel():
-            self.stop.setToolTip(T("Vo Windowse sa už spustené vymazanie zrušiť nedá."))
         self.stop.clicked.connect(self.ask_cancel)
         self.close_button = QPushButton(T("Zavrieť"))
         self.close_button.setEnabled(False)
@@ -16581,9 +16591,17 @@ class WipeProgressDialog(QDialog):
         feed["done"] = True
 
     def exec(self) -> int:  # type: ignore[override]
+        ACTIVE_WIPES.add(self)
+        if SCHEDULER is not None:
+            SCHEDULER.update_awake()
         self.thread.start()
         self.timer.start(200)
-        return super().exec()
+        try:
+            return super().exec()
+        finally:
+            ACTIVE_WIPES.discard(self)
+            if SCHEDULER is not None:
+                SCHEDULER.update_awake()
 
     def _tick(self) -> None:
         feed = self.feed
@@ -16596,6 +16614,9 @@ class WipeProgressDialog(QDialog):
         if not feed["done"]:
             return
         self.timer.stop()
+        ACTIVE_WIPES.discard(self)
+        if SCHEDULER is not None:
+            SCHEDULER.update_awake()
         self.stop.setEnabled(False)
         self.close_button.setEnabled(True)
         self.bar.setRange(0, 100)

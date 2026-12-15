@@ -318,7 +318,6 @@ EN = {
     "%s: také zariadenie sa nenašlo (zoznam: rscc wipe-device)": "%s: no such device (list: rscc wipe-device)",
     "Vymaže sa CELÉ zariadenie:": "The WHOLE device will be erased:",
     "Potom: jeden oddiel %s „%s“.": "Then: one %s partition “%s”.",
-    "Vo Windowse sa už spustené vymazanie zrušiť nedá – počkajte na koniec.": "On Windows an erase that has started cannot be cancelled – wait for it to finish.",
     "Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete.": "The erase was cancelled. The stick is unusable now until you format it again.",
     "Vymazať celý USB kľúč alebo kartu": "Erase a Whole USB Stick or Card",
     "Vymazať celý USB kľúč alebo kartu…": "Erase a Whole USB Stick or Card…",
@@ -335,7 +334,6 @@ EN = {
     "Zrušiť vymazanie?": "Cancel the erase?",
     "Kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "The stick stays unusable until you format it again.",
     "Zrušiť vymazanie": "Cancel the erase",
-    "Vo Windowse sa už spustené vymazanie zrušiť nedá.": "On Windows an erase that has started cannot be cancelled.",
     "Počkajte, kým skončí prebiehajúci prenos.": "Wait until the running transfer finishes.",
     "Pokračovať": "Continue",
     "Zavrieť": "Close",
@@ -1533,6 +1531,31 @@ def run_transfer(mode: str, args: list[str]) -> int:
     return drive_engine(engine_or_exit(), engine_args + extra, mode, out, json_mode)
 
 
+_KEEP_AWAKE: list = []
+
+
+def keep_awake() -> None:
+    """Kým rscc beží (dlhý prenos, vymazanie kľúča), počítač nezaspí pri nečinnosti. Obrazovka zhasnúť môže, zatvorené
+    veko notebooku ho uspí aj tak. Pomocný proces sám skončí s rscc; keď sa nedá, nič sa nestane."""
+    if _KEEP_AWAKE:
+        return
+    _KEEP_AWAKE.append(True)
+    try:
+        if ON_WINDOWS:
+            import ctypes   # platí pre vlákno, ktoré volá – hlavné vlákno žije do konca rscc
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
+        elif ON_MAC and shutil.which("caffeinate"):
+            subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())],  # console-ok: not on Windows
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        elif shutil.which("systemd-inhibit") and shutil.which("tail"):
+            subprocess.Popen(["systemd-inhibit", "--what=idle:sleep", "--who=Rsync Commander", "--mode=block",  # console-ok: not on Windows
+                              "--why=Rsync Commander: transfer/erase in progress",
+                              "tail", "--pid=" + str(os.getpid()), "-f", "/dev/null"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, AttributeError):
+        pass
+
+
 def drive_engine(engine: str, engine_args: list[str], mode: str, out: Out, json_mode: bool) -> int:
     command = [engine, "-language", LANG_CODE, *engine_args, "--json", "--control"]
     try:
@@ -1541,6 +1564,7 @@ def drive_engine(engine: str, engine_args: list[str], mode: str, out: Out, json_
     except OSError as error:
         fail(str(error))
         return EXIT_FAILED
+    keep_awake()
 
     interrupted = threading.Event()
 
@@ -1744,6 +1768,7 @@ def cmd_rm(args: list[str]) -> int:
             fail(safe(error))
         return EXIT_FAILED if errors else EXIT_OK
 
+    keep_awake()
     plan = rsc_shred.plan(paths)
     problems = list(plan.problems)
     if not assume_yes:
@@ -1921,6 +1946,7 @@ def cmd_wipe_device(args: list[str]) -> int:
         if typed.strip() != str(answer):
             print(T("Zlý výsledok – nič sa nezmazalo."))
             return EXIT_FAILED
+    keep_awake()
     state: dict = {"fraction": None, "text": "", "result": None, "error": None}
     cancel = threading.Event()
 
@@ -1937,7 +1963,6 @@ def cmd_wipe_device(args: list[str]) -> int:
     worker = threading.Thread(target=work, daemon=True)
     worker.start()
     show = is_terminal(sys.stderr)
-    noted = False
     while worker.is_alive():
         try:
             worker.join(0.5)
@@ -1947,11 +1972,7 @@ def cmd_wipe_device(args: list[str]) -> int:
                 sys.stderr.write("\r" + safe(percent + state["text"]) + "          ")
                 sys.stderr.flush()
         except KeyboardInterrupt:
-            if wipe.can_cancel():
-                cancel.set()
-            elif not noted:
-                noted = True
-                sys.stderr.write("\n" + T("Vo Windowse sa už spustené vymazanie zrušiť nedá – počkajte na koniec.") + "\n")
+            cancel.set()
     if show:
         sys.stderr.write("\r" + " " * 70 + "\r")
     if state["error"] == "cancelled":   # len skutočné zrušenie; iná chyba sa po Ctrl-C nesmie schovať za „zrušené“
@@ -2361,7 +2382,7 @@ a karty, nikdy interný disk, systémový disk ani oddiel; najviac 2 TB).
       --expect-size B   pri -y namiesto --serial: veľkosť v bajtoch (spolu s --expect-model)
       --expect-model M  pri -y namiesto --serial: model zariadenia (spolu s --expect-size)
 Tesne pred zápisom sa overí, že je to stále to isté zariadenie (sériové číslo, veľkosť, model). Ctrl+C zruší,
-kľúč potom ostane nepoužiteľný, kým sa znova nenaformátuje (vo Windowse sa po povolení správcu zrušiť nedá).
+kľúč potom ostane nepoužiteľný, kým sa znova nenaformátuje.
 Bez otázky (-y) treba povedať, ČO sa maže: --serial, alebo --expect-size a --expect-model; inak odmietne (kód 3).
 Pred otázkou vypíše celý riadok o zariadení (cesta, sériové číslo, veľkosť, model, oddiely). Ctrl+C pred začiatkom zápisu nič nezmaže.
 Poctivo: kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva; prepísanie zabráni obnove bežnými
@@ -2470,8 +2491,7 @@ USB sticks and cards, never an internal disk, a system disk or a partition; at m
       --expect-size B   with -y instead of --serial: size in bytes (together with --expect-model)
       --expect-model M  with -y instead of --serial: model of the device (together with --expect-size)
 Right before writing it checks that it is still the same device (serial number, size, model). Ctrl+C cancels;
-the stick then stays unusable until it is formatted again (on Windows it cannot be cancelled after the
-administrator prompt).
+the stick then stays unusable until it is formatted again.
 Without a question (-y) you must say WHAT is erased: --serial, or --expect-size and --expect-model; otherwise it refuses (exit code 3).
 Before asking it prints the whole device line (path, serial number, size, model, partitions). Ctrl+C before writing has started erases nothing.
 Honestly: sticks and cards have their own controller that hides part of the memory; overwriting stops recovery
@@ -2585,8 +2605,7 @@ fichiers supprimés aussi) et une seule partition est créée. Sans argument, li
       --expect-size B   avec -y à la place de --serial : taille en octets (avec --expect-model)
       --expect-model M  avec -y à la place de --serial : modèle de l’appareil (avec --expect-size)
 Juste avant l’écriture, il est vérifié que c’est toujours le même appareil (numéro de série, taille, modèle). Ctrl+C annule ;
-la clé reste alors inutilisable jusqu’à un nouveau formatage (sous Windows, impossible d’annuler après l’autorisation de
-l’administrateur).
+la clé reste alors inutilisable jusqu’à un nouveau formatage.
 Sans question (-y), il faut dire CE QUI est effacé : --serial, ou --expect-size et --expect-model ; sinon refus (code 3).
 Avant de demander, la ligne complète de l’appareil est affichée (chemin, numéro de série, taille, modèle, partitions). Ctrl+C avant le début de l’écriture n’efface rien.
 En toute honnêteté : les clés et les cartes ont leur propre contrôleur qui masque une partie de la mémoire ; l’écrasement empêche
@@ -2695,8 +2714,7 @@ archivos borrados antes) y se crea una única partición. Sin argumento, lista l
       --expect-size B   con -y en lugar de --serial: tamaño en bytes (junto con --expect-model)
       --expect-model M  con -y en lugar de --serial: modelo del dispositivo (junto con --expect-size)
 Justo antes de escribir se comprueba que sigue siendo el mismo dispositivo (número de serie, tamaño, modelo). Ctrl+C cancela;
-la memoria queda entonces inutilizable hasta que se vuelva a formatear (en Windows no se puede cancelar tras el permiso de
-administrador).
+la memoria queda entonces inutilizable hasta que se vuelva a formatear.
 Sin pregunta (-y) hay que indicar QUÉ se borra: --serial, o --expect-size y --expect-model; si no, se rechaza (código 3).
 Antes de preguntar muestra la línea completa del dispositivo (ruta, número de serie, tamaño, modelo, particiones). Ctrl+C antes de empezar a escribir no borra nada.
 Con honestidad: las memorias y tarjetas tienen su propio controlador, que oculta parte de la memoria; sobrescribir impide la
@@ -2803,7 +2821,7 @@ a karty, nikdy interní disk, systémový disk ani oddíl; nejvýše 2 TB).
       --expect-size B   při -y místo --serial: velikost v bajtech (spolu s --expect-model)
       --expect-model M  při -y místo --serial: model zařízení (spolu s --expect-size)
 Těsně před zápisem se ověří, že je to stále stejné zařízení (sériové číslo, velikost, model). Ctrl+C zruší,
-flash disk pak zůstane nepoužitelný, dokud se znovu nenaformátuje (ve Windows nelze po potvrzení správce zrušit).
+flash disk pak zůstane nepoužitelný, dokud se znovu nenaformátuje.
 Bez otázky (-y) je třeba říct, CO se maže: --serial, nebo --expect-size a --expect-model; jinak odmítne (kód 3).
 Před otázkou vypíše celý řádek o zařízení (cesta, sériové číslo, velikost, model, oddíly). Ctrl+C před začátkem zápisu nic nesmaže.
 Upřímně: flash disky a karty mají vlastní řadič, který část paměti skrývá; přepsání zabrání obnově běžnými
@@ -2909,7 +2927,7 @@ i karty, nigdy dysk wewnętrzny, dysk systemowy ani partycja; najwyżej 2 TB).
       --expect-size B   przy -y zamiast --serial: rozmiar w bajtach (razem z --expect-model)
       --expect-model M  przy -y zamiast --serial: model urządzenia (razem z --expect-size)
 Tuż przed zapisem sprawdzane jest, czy to nadal to samo urządzenie (numer seryjny, rozmiar, model). Ctrl+C anuluje;
-pendrive pozostaje wtedy bezużyteczny, dopóki nie zostanie sformatowany ponownie (w systemie Windows po zgodzie administratora nie można anulować).
+pendrive pozostaje wtedy bezużyteczny, dopóki nie zostanie sformatowany ponownie.
 Bez pytania (-y) trzeba podać, CO jest wymazywane: --serial albo --expect-size i --expect-model; inaczej odmówi (kod 3).
 Przed pytaniem wypisuje pełny wiersz urządzenia (ścieżka, numer seryjny, rozmiar, model, partycje). Ctrl+C przed rozpoczęciem zapisu niczego nie kasuje.
 Uczciwie: pendrive’y i karty mają własny kontroler, który ukrywa część pamięci; nadpisanie uniemożliwia odzyskanie

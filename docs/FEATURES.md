@@ -23,7 +23,7 @@ English · **[Slovensky](FEATURES.sk.md)** · [back to README](../README.md)
   checksums (SHA-256, SHA-1, MD5, SHA-512, CRC32), folder sizes and what takes up space – also on servers over SSH
 - **Scheduled transfers and backups:** in 10 minutes, at a time, daily, on chosen weekdays or every N hours;
   one current copy, old versions kept aside, or dated snapshots (hard links, keep the last N); retries when the
-  server or disk is not there, keeps the computer awake. See [Scheduled transfers](HOWTO.md#scheduled-transfers-and-backups)
+  server or disk is not there, keeps the computer awake (also during any running transfer or erase). See [Scheduled transfers](HOWTO.md#scheduled-transfers-and-backups)
 - **For network devices:** serial console over a USB cable and TFTP upload/download (firmware, configurations)
 - **Erase a whole USB stick or memory card:** every sector overwritten with zeros, then a fresh exFAT/FAT32 partition; only USB sticks and cards are offered, never internal or backup disks (Tools menu; `rscc wipe-device`)
 - **Lists in a pane:** search results, duplicates, folder-comparison differences or a text list of paths (menu Pane on macOS, File on Linux and Windows → *Open File List…*) shown as a pane you can copy, move or delete from
