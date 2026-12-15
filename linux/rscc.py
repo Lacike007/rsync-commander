@@ -3097,6 +3097,9 @@ def use_windows_trust_store() -> bool:
     only for CryptoAPI users), so a fresh system fails with CERTIFICATE_VERIFY_FAILED. truststore asks Windows itself."""
     if sys.platform != "win32":
         return False
+    # Programy (rsync, ssh, soffice, winget …) sa nikdy nehľadajú v aktuálnom priečinku – podhodený .exe by sa spustil.
+    # Platí pre shutil.which (Python 3.12+) aj pre spúšťanie podprocesov Windowsom.
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     try:
         import truststore
     except ImportError:

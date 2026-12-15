@@ -3275,7 +3275,13 @@ def whisper_install_cpp(entry: tuple, root: str, opener, progress, cancelled, ur
 
 def ffmpeg_install_command() -> list[str] | None:
     """Windows: príkaz winget na ffmpeg (Gyan.FFmpeg), alebo None, keď winget nie je."""
-    winget = shutil.which("winget") if ON_WINDOWS else None
+    if not ON_WINDOWS:
+        return None
+    # Nie shutil.which: na Windowse hľadá najprv v aktuálnom priečinku (podhodený winget.exe). Najprv alias
+    # z Microsoft Store v profile používateľa, inak rovnaké bezpečné hľadanie ako pri whisper.cpp.
+    local = os.environ.get("LOCALAPPDATA", "")
+    alias = os.path.join(local, "Microsoft", "WindowsApps", "winget.exe") if os.path.isabs(local) else ""
+    winget = alias if alias and os.path.isfile(alias) else whisper_tool("winget")
     if not winget:
         return None
     return [winget, "install", "--id", "Gyan.FFmpeg", "-e", "--accept-package-agreements", "--accept-source-agreements"]
@@ -20389,6 +20395,9 @@ def use_windows_trust_store() -> bool:
     only for CryptoAPI users), so a fresh system fails with CERTIFICATE_VERIFY_FAILED. truststore asks Windows itself."""
     if sys.platform != "win32":
         return False
+    # Programy (rsync, ssh, soffice, winget …) sa nikdy nehľadajú v aktuálnom priečinku – podhodený .exe by sa spustil.
+    # Platí pre shutil.which (Python 3.12+) aj pre spúšťanie podprocesov Windowsom.
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
     try:
         import truststore
     except ImportError:
