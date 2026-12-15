@@ -2601,6 +2601,56 @@ check(not dialog.groups and dialog.trashed and sum(1 for p in (dup / "x.bin", du
       and sum(1 for p in (dup / "a.txt", dup / "pod" / "b.txt") if p.exists()) == 1, "duplicity: do koša ide všetko okrem jedného")
 dialog.done(0)
 
+# Duplicity a Čo zaberá miesto: ponuka Prepísať a zmazať ide do ShredDialog.start s presne označenými cestami; vypnutá ponuka ju nemá
+_real_offered, _real_start = rc.shred_offered, rc.ShredDialog.start
+_started: list = []
+rc.ShredDialog.start = staticmethod(lambda parent, paths, done=None: _started.append(list(paths)))
+try:
+    dup2 = base / "duplicity-prepisat"
+    (dup2 / "pod").mkdir(parents=True)
+    for name in ("a.txt", "pod/b.txt", "pod/c.txt"):
+        (dup2 / name).write_bytes("rovnaké dva".encode())
+    for offered in (True, False):
+        rc.shred_offered = lambda offered=offered: offered
+        _started.clear()
+        answers["box"] = None
+        dialog = rc.DuplicatesDialog(window, str(dup2))
+        wait(lambda: not dialog.searching, 10)
+        dialog.mark_all()
+        expected = sorted(dialog.marked)
+        check(len(expected) == 2 and dialog.trash_button.isEnabled(), f"duplicity/prepísať ({offered}): označené dva")
+        dialog.trash()
+        has_shred = any(b.text() == rc.T("Prepísať a zmazať…") for b in dialog.trash_box.buttons())
+        check(has_shred == offered, f"duplicity/prepísať: ponuka {'je' if offered else 'nie je'} v otázke")
+        if offered:
+            check(_started == [expected] and all(os.path.exists(p) for p in expected),
+                  f"duplicity/prepísať: ShredDialog.start dostal presne označené cesty {_started}")
+        else:
+            check(_started == [] and all(os.path.exists(p) for p in expected), "duplicity/prepísať: vypnutá ponuka nič neprepisuje")
+        dialog.done(0)
+
+    for offered in (True, False):
+        rc.shred_offered = lambda offered=offered: offered
+        _started.clear()
+        space = rc.SpaceDialog(window, str(space_dir))
+        wait(lambda: space.table.rowCount() == 2, 15)
+        space.table.selectAll()
+        chosen = [c for c in space.selected() if rc.SpaceUsage.plain_name(c[0])]
+        expected = [os.path.join(space.folder, c[0]) for c in chosen]
+        check(len(expected) >= 1, "čo zaberá miesto/prepísať: je čo vybrať")
+        space.trash()
+        has_shred = any(b.text() == rc.T("Prepísať a zmazať…") for b in space.trash_box.buttons())
+        check(has_shred == offered, f"čo zaberá miesto/prepísať: ponuka {'je' if offered else 'nie je'} v otázke")
+        if offered:
+            check(_started == [expected] and all(os.path.exists(p) for p in expected),
+                  f"čo zaberá miesto/prepísať: ShredDialog.start dostal plné cesty {_started}")
+        else:
+            check(_started == [] and all(os.path.exists(p) for p in expected), "čo zaberá miesto/prepísať: vypnutá ponuka nič neprepisuje")
+        space.done(0)
+finally:
+    rc.shred_offered, rc.ShredDialog.start = _real_offered, _real_start
+    answers["box"] = None
+
 # TFTP proti malému skúšobnému serveru na 127.0.0.1 (ak je skript pri zdrojákoch)
 tftp_script = Path(__file__).resolve().parent.parent / "scripts" / "testing" / "tftp_server.py"
 if tftp_script.is_file():
