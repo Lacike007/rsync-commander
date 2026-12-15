@@ -2,9 +2,9 @@
 
 # Rsync Commander
 
-Dvojpanelový správca súborov (v štýle Total Commandera) **s AI**, postavený nad `rsync`, pre **macOS**, **Linux** a **Windows**.
-AI, ktorá navrhne, čo so súbormi, a odpovie na otázky o nich, prenosy s overením, servery cez SSH, naplánované zálohy
-a bezpečné mazanie – v okne aj v termináli. Web: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/sk/)**
+Dvojpanelový správca súborov (v štýle Total Commandera) postavený nad `rsync`, pre **macOS**, **Linux** a **Windows**, **s AI na požiadanie**.
+Prenosy s overením, servery cez SSH, naplánované zálohy a bezpečné mazanie – v okne aj v termináli.
+AI je voliteľná a predvolene vypnutá; keď ju zapnete, navrhne, čo s označenými súbormi, a odpovie na otázky o nich. Web: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/sk/)**
 
 **[English](README.md)** · Slovensky · **[Čeština](README.cs.md)** · **[Français](README.fr.md)** · **[Español](README.es.md)** · **[Polski](README.pl.md)**
 
@@ -13,9 +13,10 @@ a bezpečné mazanie – v okne aj v termináli. Web: **[lacike007.github.io/rsy
 ![Rsync Commander: dva panely, päť fotiek označených na zálohu](docs/screenshots/sk/main.png)
 <sub>Linux (KDE), tmavý vzhľad; okno na macOS a Windowse má rovnaké rozloženie.</sub>
 
-## AI, ktorá pracuje so súbormi
+## AI na požiadanie, za vašich podmienok
 
-AI je súčasťou toho, čo so súbormi aj tak robíte, nie chatovacie okno nabok – a nikdy nekoná sama.
+Na používanie Rsync Commandera AI nepotrebujete: predvolene je vypnutá a appka bez nej funguje naplno. Keď ju zapnete,
+pomáha s tým, čo so súbormi aj tak robíte – a nikdy nekoná sama.
 
 - **Čo s označenými?** Napíšte, čo chcete („poslať tie najlepšie mame e-mailom“), a AI navrhne kroky z pevného
   zoznamu toho, čo appka vie – nový priečinok, ZIP, PDF, prevod obrázkov, rozpoznanie textu, kontrolné súčty, kópia do

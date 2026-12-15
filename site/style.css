@@ -76,6 +76,7 @@ code { background: var(--code-bg); padding: .05em .3em; border-radius: 3px; }
   text-wrap: balance;
 }
 .hero p.lede { font-size: 1.15rem; color: #dfe8ff; margin: 0 0 1.8rem; max-width: 34em; }
+.hero p.lede:has(+ p.lede) { margin-bottom: .8rem; }
 .hero .cta { display: flex; flex-wrap: wrap; gap: .8rem 1.2rem; align-items: center; }
 .button {
   display: inline-block;

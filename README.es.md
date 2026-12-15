@@ -2,9 +2,9 @@
 
 # Rsync Commander
 
-Un gestor de archivos de dos paneles (al estilo de Total Commander) **con IA**, construido sobre `rsync`, para **macOS**, **Linux** y **Windows**.
-Una IA que sugiere qué hacer con tus archivos y responde preguntas sobre ellos, transferencias con verificación, servidores por SSH,
-copias de seguridad programadas y borrado seguro – en una ventana y en el terminal. Sitio web: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
+Un gestor de archivos de dos paneles (al estilo de Total Commander) construido sobre `rsync`, para **macOS**, **Linux** y **Windows**, **con IA cuando tú quieras**.
+Transferencias con verificación, servidores por SSH, copias de seguridad programadas y borrado seguro – en una ventana y en el terminal.
+La IA es opcional y viene desactivada por defecto; si la activas, sugiere qué hacer con los archivos seleccionados y responde preguntas sobre ellos. Sitio web: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
 
 **[English](README.md)** · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · **[Français](README.fr.md)** · Español · **[Polski](README.pl.md)**
 
@@ -13,9 +13,10 @@ copias de seguridad programadas y borrado seguro – en una ventana y en el term
 ![Rsync Commander: dos paneles, cinco fotos seleccionadas para la copia de seguridad](docs/screenshots/en/main.png)
 <sub>Linux (KDE), apariencia oscura; las ventanas de macOS y Windows tienen la misma disposición.</sub>
 
-## IA que trabaja con tus archivos
+## IA opcional, en tus condiciones
 
-La IA forma parte de lo que ya haces con tus archivos, no es una ventana de chat aparte – y nunca actúa por su cuenta.
+No necesitas la IA para usar Rsync Commander: viene desactivada por defecto y la aplicación funciona por completo sin ella. Si la activas,
+te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 
 - **¿Qué hacer con los elementos seleccionados?** Di lo que quieres («envía las mejores a mi madre por correo») y la IA
   propone pasos de un conjunto fijo que la app sabe hacer – carpeta nueva, ZIP, PDF, convertir imágenes, reconocer

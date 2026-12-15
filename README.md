@@ -2,9 +2,9 @@
 
 # Rsync Commander
 
-A two-pane (Total Commander style) file manager **with AI**, built on top of `rsync`, for **macOS**, **Linux** and **Windows**.
-AI that suggests what to do with your files and answers questions about them, transfers with verification, servers over SSH,
-scheduled backups and secure delete – in a window and in the terminal. Website: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
+A two-pane (Total Commander style) file manager built on top of `rsync`, for **macOS**, **Linux** and **Windows**, **with AI when you want it**.
+Transfers with verification, servers over SSH, scheduled backups and secure delete – in a window and in the terminal.
+AI is optional and off by default; if you turn it on, it suggests what to do with the selected files and answers questions about them. Website: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
 
 English · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · **[Français](README.fr.md)** · **[Español](README.es.md)** · **[Polski](README.pl.md)**
 
@@ -13,9 +13,10 @@ English · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · **[
 ![Rsync Commander: two panes, five photos selected for backup](docs/screenshots/en/main.png)
 <sub>Linux (KDE), dark appearance; the macOS and Windows windows have the same layout.</sub>
 
-## AI that works with your files
+## Optional AI, on your terms
 
-AI is part of what you already do with files, not a chat window on the side – and it never acts on its own.
+You don't need AI to use Rsync Commander: it is off by default and the app works fully without it. If you turn it on,
+it helps with what you already do with files – and it never acts on its own.
 
 - **What to do with the selected?** Say what you want ("send the best ones to my mother by e-mail") and the AI proposes
   steps from a fixed set the app can do – new folder, ZIP, PDF, convert images, recognise text, checksums, copy to the

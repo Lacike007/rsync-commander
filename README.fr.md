@@ -2,9 +2,9 @@
 
 # Rsync Commander
 
-Un gestionnaire de fichiers à deux panneaux (dans l’esprit de Total Commander) **avec IA**, construit sur `rsync`, pour **macOS**, **Linux** et **Windows**.
-Une IA qui propose quoi faire de vos fichiers et répond à des questions à leur sujet, transferts avec vérification, serveurs via SSH,
-sauvegardes planifiées et suppression sécurisée – dans une fenêtre et dans le terminal. Site web : **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
+Un gestionnaire de fichiers à deux panneaux (dans l’esprit de Total Commander) construit sur `rsync`, pour **macOS**, **Linux** et **Windows**, **avec l’IA quand vous le voulez**.
+Transferts avec vérification, serveurs via SSH, sauvegardes planifiées et suppression sécurisée – dans une fenêtre et dans le terminal.
+L’IA est facultative et désactivée par défaut ; si vous l’activez, elle propose quoi faire des fichiers sélectionnés et répond à des questions à leur sujet. Site web : **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
 
 **[English](README.md)** · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · Français · **[Español](README.es.md)** · **[Polski](README.pl.md)**
 
@@ -13,9 +13,10 @@ sauvegardes planifiées et suppression sécurisée – dans une fenêtre et dans
 ![Rsync Commander : deux panneaux, cinq photos sélectionnées pour la sauvegarde](docs/screenshots/en/main.png)
 <sub>Linux (KDE), apparence sombre ; les fenêtres macOS et Windows ont la même disposition.</sub>
 
-## Une IA qui travaille avec vos fichiers
+## Une IA facultative, selon vos conditions
 
-L’IA fait partie de ce que vous faites déjà avec vos fichiers, ce n’est pas une fenêtre de discussion à côté – et elle n’agit jamais seule.
+Vous n’avez pas besoin de l’IA pour utiliser Rsync Commander : elle est désactivée par défaut et l’application fonctionne pleinement sans elle. Si vous l’activez,
+elle vous aide dans ce que vous faites déjà avec vos fichiers – et elle n’agit jamais seule.
 
 - **Que faire des éléments sélectionnés ?** Dites ce que vous voulez (« envoie les meilleures à ma mère par e-mail ») et l’IA
   propose des étapes parmi un ensemble fixe que l’app sait faire – nouveau dossier, ZIP, PDF, conversion d’images,

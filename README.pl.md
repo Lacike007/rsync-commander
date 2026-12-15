@@ -2,9 +2,9 @@
 
 # Rsync Commander
 
-Dwupanelowy menedżer plików (w stylu Total Commandera) **z AI**, zbudowany na `rsync`, dla **macOS**, **Linuxa** i **Windows**.
-AI, które podpowiada, co zrobić z plikami, i odpowiada na pytania o nie, transfery z weryfikacją, serwery przez SSH,
-zaplanowane kopie zapasowe i bezpieczne usuwanie – w oknie i w terminalu. Strona: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
+Dwupanelowy menedżer plików (w stylu Total Commandera) zbudowany na `rsync`, dla **macOS**, **Linuxa** i **Windows**, **z AI, gdy tego chcesz**.
+Transfery z weryfikacją, serwery przez SSH, zaplanowane kopie zapasowe i bezpieczne usuwanie – w oknie i w terminalu.
+AI jest opcjonalne i domyślnie wyłączone; jeśli je włączysz, podpowiada, co zrobić z zaznaczonymi plikami, i odpowiada na pytania o nie. Strona: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
 
 **[English](README.md)** · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · **[Français](README.fr.md)** · **[Español](README.es.md)** · Polski
 
@@ -13,9 +13,10 @@ zaplanowane kopie zapasowe i bezpieczne usuwanie – w oknie i w terminalu. Stro
 ![Rsync Commander: dwa panele, pięć zdjęć zaznaczonych do kopii zapasowej](docs/screenshots/en/main.png)
 <sub>Linux (KDE), ciemny motyw; okna na macOS i Windows mają taki sam układ.</sub>
 
-## AI, które pracuje z Twoimi plikami
+## Opcjonalne AI, na Twoich zasadach
 
-AI jest częścią tego, co już robisz z plikami, a nie oknem czatu z boku – i nigdy nie działa na własną rękę.
+Aby korzystać z Rsync Commandera, AI nie jest potrzebne: jest domyślnie wyłączone, a aplikacja działa w pełni bez niego. Jeśli je włączysz,
+pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną rękę.
 
 - **Co zrobić z zaznaczonymi?** Powiedz, czego chcesz („wyślij najlepsze mamie e-mailem”), a AI zaproponuje kroki
   z ustalonego zestawu, który aplikacja potrafi wykonać – nowy folder, ZIP, PDF, konwersja obrazów, rozpoznawanie
