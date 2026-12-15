@@ -65,7 +65,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QChe
                                QMessageBox, QPlainTextEdit, QProgressBar, QTextEdit, QProgressDialog, QPushButton, QSizePolicy, QSpacerItem, QSplitter, QStyle, QTableView,
                                QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTabBar, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
-VERSION = "3.1.0"
+VERSION = "3.2.0"
 ON_WINDOWS = sys.platform == "win32"
 # Balík Flatpak (Flathub): aktualizácie robí Flathub, nie appka.
 IN_FLATPAK = os.path.exists("/.flatpak-info")

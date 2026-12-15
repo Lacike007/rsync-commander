@@ -27,14 +27,10 @@ Prenosy s overením, servery cez SSH, naplánované zálohy, bezpečné mazanie 
 
 Všetko podrobne: **[Všetky funkcie](docs/FEATURES.sk.md)**.
 
-**Novinky v 3.1:** **Prepísať a zmazať** (s úprimnou radou podľa druhu disku), úplná dvojpanelová verzia v termináli
-(`rscc ui`), **naplánované prenosy a zálohy**, **ochrana sieťových diskov** (nič sa neuloží na lokálny disk, keď
-zdieľanie zmizne), viac **AI** (Copilot, usporiadanie priečinka, MCP) a Nastavenia v šiestich kartách.
-[Poznámky k vydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
-
-**Pripravované v ďalšej verzii:** prenos **zo servera na server**, **vymazanie celého USB kľúča alebo karty**,
+**Novinky v 3.2:** prenos **zo servera na server**, **vymazanie celého USB kľúča alebo karty** (vo Windows sa dá zrušiť),
 **ponuka AI** s „čo s označenými“, **prepis reči na text** cez lokálny whisper (správca modelov v Nastaveniach → AI)
-a **zoznamy v paneli** (Otvoriť zoznam súborov).
+a **zoznamy v paneli** (Otvoriť zoznam súborov). Počítač navyše zostane hore, kým beží prenos alebo mazanie.
+[Poznámky k vydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |
 |---|---|

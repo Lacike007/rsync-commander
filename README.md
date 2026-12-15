@@ -27,14 +27,10 @@ English · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · **[
 
 Every feature in detail: **[All features](docs/FEATURES.md)**.
 
-**New in 3.1:** **Overwrite and Delete** (with honest advice per disk), a full two-pane terminal version
-(`rscc ui`), **scheduled transfers and backups**, **network-disk safety** (nothing lands on the local disk when a
-share disappears), more **AI** (Copilot, sort a folder, MCP) and Settings in six tabs.
-[Release notes](https://github.com/Lacike007/rsync-commander/releases/latest)
-
-**Coming in the next version:** **server to server** transfer, **erasing a whole USB stick or memory card**, an
+**New in 3.2:** **server to server** transfer, **erasing a whole USB stick or memory card** (on Windows it can be cancelled), an
 **AI menu** with "what to do with the selected items", **speech to text** with a local whisper (model manager in
-Settings → AI) and **lists in a pane** (Open File List).
+Settings → AI) and **lists in a pane** (Open File List). The computer also stays awake while a transfer or erase runs.
+[Release notes](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |
 |---|---|

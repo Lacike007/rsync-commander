@@ -27,14 +27,10 @@ Transfery z weryfikacją, serwery przez SSH, zaplanowane kopie zapasowe, bezpiec
 
 Wszystko szczegółowo: **[Wszystkie funkcje](docs/FEATURES.md)**.
 
-**Nowości w 3.1:** **Nadpisz i usuń** (z uczciwą radą zależnie od rodzaju dysku), pełna dwupanelowa wersja w terminalu
-(`rscc ui`), **zaplanowane transfery i kopie zapasowe**, **ochrona dysków sieciowych** (nic nie trafia na dysk lokalny, gdy
-udział zniknie), więcej **AI** (Copilot, porządkowanie folderu, MCP) i Ustawienia w sześciu kartach.
-[Informacje o wydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
-
-**W następnej wersji:** transfer **z serwera na serwer**, **wymazanie całego pendrive'a lub karty pamięci**,
+**Nowości w 3.2:** transfer **z serwera na serwer**, **wymazanie całego pendrive'a lub karty pamięci** (w Windows można anulować),
 **menu AI** z opcją „co zrobić z zaznaczonymi”, **zamiana mowy na tekst** przez lokalny whisper (menedżer modeli w
-Ustawieniach → AI) oraz **listy w panelu** (Otwórz listę plików).
+Ustawieniach → AI) oraz **listy w panelu** (Otwórz listę plików). Komputer dodatkowo nie zasypia, dopóki trwa transfer lub wymazywanie.
+[Informacje o wydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |
 |---|---|

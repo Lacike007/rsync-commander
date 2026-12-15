@@ -27,14 +27,10 @@ Transferencias con verificación, servidores por SSH, copias de seguridad progra
 
 Todas las funciones en detalle: **[Todas las funciones](docs/FEATURES.md)**.
 
-**Novedades de la 3.1:** **Sobrescribir y eliminar** (con un aviso honesto según el tipo de disco), una versión de terminal completa de dos paneles
-(`rscc ui`), **transferencias y copias de seguridad programadas**, **seguridad de los discos de red** (nada se escribe en el disco local cuando un
-recurso compartido desaparece), más **IA** (Copilot, ordenar una carpeta, MCP) y Ajustes en seis pestañas.
-[Notas de la versión](https://github.com/Lacike007/rsync-commander/releases/latest)
-
-**Próximamente:** transferencia **de servidor a servidor**, **borrado de un lápiz USB o una tarjeta de memoria completos**, un
+**Novedades de la 3.2:** transferencia **de servidor a servidor**, **borrado de un lápiz USB o una tarjeta de memoria completos** (en Windows se puede cancelar), un
 **menú de IA** con «qué hacer con los elementos seleccionados», **voz a texto** con un whisper local (gestor de modelos en
-Ajustes → IA) y **listas en un panel** (Abrir lista de archivos).
+Ajustes → IA) y **listas en un panel** (Abrir lista de archivos). Además, el ordenador se mantiene despierto mientras dura una transferencia o un borrado.
+[Notas de la versión](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |
 |---|---|

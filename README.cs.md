@@ -27,14 +27,10 @@ Přenosy s ověřením, servery přes SSH, plánované zálohy, bezpečné mazá
 
 Vše podrobně: **[Všechny funkce](docs/FEATURES.md)**.
 
-**Novinky ve verzi 3.1:** **Přepsat a smazat** (s upřímnou radou podle druhu disku), plná dvoupanelová verze v terminálu
-(`rscc ui`), **plánované přenosy a zálohy**, **ochrana síťových disků** (nic se neuloží na místní disk, když
-sdílení zmizí), více **AI** (Copilot, uspořádání složky, MCP) a Nastavení v šesti kartách.
-[Poznámky k vydání](https://github.com/Lacike007/rsync-commander/releases/latest)
-
-**Připravujeme do příští verze:** přenos **ze serveru na server**, **vymazání celého USB flash disku nebo karty**,
+**Novinky ve verzi 3.2:** přenos **ze serveru na server**, **vymazání celého USB flash disku nebo karty** (ve Windows lze zrušit),
 **nabídka AI** s „co s označenými“, **převod řeči na text** přes místní whisper (správce modelů v Nastavení → AI)
-a **seznamy v panelu** (Otevřít seznam souborů).
+a **seznamy v panelu** (Otevřít seznam souborů). Počítač navíc zůstane vzhůru, dokud běží přenos nebo mazání.
+[Poznámky k vydání](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |
 |---|---|

@@ -27,15 +27,11 @@ Transferts avec vérification, serveurs via SSH, sauvegardes planifiées, suppre
 
 Chaque fonctionnalité en détail : **[Toutes les fonctionnalités](docs/FEATURES.md)**.
 
-**Nouveautés de la 3.1 :** **Écraser et supprimer** (avec des conseils honnêtes selon le disque), une version
-terminal complète à deux panneaux (`rscc ui`), **transferts et sauvegardes planifiés**, **sécurité des disques réseau**
-(rien n’est écrit sur le disque local quand un partage disparaît), plus d’**IA** (Copilot, tri d’un dossier, MCP) et des
-Réglages en six onglets.
+**Nouveautés de la 3.2 :** transfert **de serveur à serveur**, **effacement d’une clé USB ou d’une carte mémoire
+entière** (annulable sous Windows), un **menu IA** avec « que faire des éléments sélectionnés », la **transcription vocale**
+avec un whisper local (gestionnaire de modèles dans Réglages → IA) et des **listes dans un panneau** (Ouvrir une liste de
+fichiers). L’ordinateur reste aussi éveillé pendant un transfert ou un effacement.
 [Notes de version](https://github.com/Lacike007/rsync-commander/releases/latest)
-
-**Dans la prochaine version :** transfert **de serveur à serveur**, **effacement d’une clé USB ou d’une carte mémoire
-entière**, un **menu IA** avec « que faire des éléments sélectionnés », la **transcription vocale** avec un whisper local
-(gestionnaire de modèles dans Réglages → IA) et des **listes dans un panneau** (Ouvrir une liste de fichiers).
 
 | | |
 |---|---|
