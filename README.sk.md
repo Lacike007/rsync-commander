@@ -5,7 +5,7 @@
 Dvojpanelový správca súborov postavený nad `rsync`, pre **macOS** (s napojením na kontextové
 menu Findera a priebehom v menu lište), **[Linux](#linux-kde-a-iné-prostredia)** a **[Windows](#windows)**.
 
-**[English](README.md)** · Slovensky
+**[English](README.md)** · Slovensky · **[Čeština](README.cs.md)** · **[Français](README.fr.md)** · **[Español](README.es.md)** · **[Polski](README.pl.md)**
 
 **❓ [Návod](docs/HOWTO.sk.md)** – postupy krok za krokom: kopírovanie na externý disk,
 bezpečný presun, záloha zrkadlením, overenie, SSH, obľúbené, riešenie problémov. Ten istý
@@ -14,10 +14,14 @@ návod otvára tlačidlo **?** v okne appky.
 ![Rsync Commander: dva panely, päť fotiek označených na zálohu](docs/screenshots/sk/main.png)
 <sub>Linux (KDE), tmavý vzhľad; okno na macOS a Windowse má rovnaké rozloženie.</sub>
 
-**Novinky v 3.0:** **sériová konzola** pre switche a routery (nájde USB kábel, sama zistí rýchlosť linky),
-**TFTP**, **kontrolné súčty**, **hľadanie duplicít**, **čo zaberá miesto**, **porovnanie súborov**, hromadná
-zmena **dátumu a atribútov**, **AI** (otázky k súborom, AI agent v priečinku, vlastný kľúč API),
-**naposledy použité ciele** a štyri ďalšie jazyky. [Poznámky k vydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
+**Novinky v 3.1:** **Prepísať a zmazať** (s úprimnou radou podľa druhu disku), úplná dvojpanelová verzia v termináli
+(`rscc ui`), **naplánované prenosy a zálohy**, **ochrana sieťových diskov** (nič sa neuloží na lokálny disk, keď
+zdieľanie zmizne), viac **AI** (Copilot, usporiadanie priečinka, MCP) a Nastavenia v šiestich kartách.
+[Poznámky k vydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
+
+**Pripravované v ďalšej verzii:** prenos **zo servera na server**, **vymazanie celého USB kľúča alebo karty**,
+**ponuka AI** s „čo s označenými“, **prepis reči na text** cez lokálny whisper (správca modelov v Nastaveniach → AI)
+a **zoznamy v paneli** (Otvoriť zoznam súborov).
 
 - kopírovanie, presun, zrkadlenie (`--delete`) a overenie kontrolnými súčtami
 - pred prepísaním sa opýta: ukáže súbory, ktoré v cieli už sú a líšia sa, s veľkosťami na oboch stranách
@@ -25,13 +29,14 @@ zmena **dátumu a atribútov**, **AI** (otázky k súborom, AI agent v priečink
 - pozastavenie, zrušenie a naviazanie na prerušený prenos
 - priebeh v okne (stavový riadok a rozbaliteľný výpis rsyncu), v okne Prenosy, v menu lište, na ikone v Docku a voliteľne v Termináli
 - vytváranie, premenovanie a mazanie priečinkov priamo v paneloch, upraviteľné obľúbené priečinky
+- **Prepísať a zmazať** (`F8`): súbory sa pred odstránením prepíšu – spoľahlivé na USB kľúčoch, pamäťových kartách a pevných diskoch; na SSD, súborových systémoch s kopírovaním pri zápise, sieťových diskoch a cloudových priečinkoch appka úprimne povie, že nezaručuje nič. Pozri [Prepísať a zmazať](docs/HOWTO.sk.md#prepísať-a-zmazať)
 - porovnanie priečinkov s náhľadom: pri každom súbore si zvolíte, či a ktorým smerom sa prenesie
 - uložené úlohy (napr. pravidelná záloha na jeden klik), voliteľná fronta prenosov
 - schránka ako vo Finderi (`⌘C`, `⌘V`, `⌥⌘V`), ťahanie myšou medzi panelmi aj z/do Findera
 - karty v paneloch, história späť/vpred, rýchly filter, veľkosť priečinkov, hľadanie súborov, hromadné premenovanie, Terminál alebo SSH v otvorenom priečinku
+- rozhranie v slovenčine, angličtine, češtine, francúzštine, španielčine a poľštine, prepínateľné za behu
 - svetlý a tmavý vzhľad, alebo podľa systému; téma Norton / Volkov Commander (modré panely, žlté hlavičky, dvojitý rámik) a vlastné farby
 - otváranie súborov v predvolených aplikáciách, náhľad medzerníkom (Quick Look), úprava v editore cez F4 – aj súborov na serveri
-- slovenčina, angličtina, čeština, francúzština, španielčina a poľština, prepínateľné za behu
 - servery cez SSH: prehliadanie priamo v paneli, nahrávanie aj sťahovanie, kľúčové súbory, heslá v Kľúčenke macOS, import miest z FileZilly; sieťové disky SMB/AFP/NFS
 - **zo servera na server:** v jednom paneli server A, v druhom server B, `F5` – rsync beží na A a posiela priamo na B (s pripnutým kľúčom servera B), alebo cez tento počítač, keď A na B nedosiahne. Pozri [Preniesť zo servera na iný server](docs/HOWTO.sk.md#preniesť-zo-servera-na-iný-server)
 - voliteľne bez ikony v menu lište – ako bežná appka v Docku
@@ -42,11 +47,11 @@ zmena **dátumu a atribútov**, **AI** (otázky k súborom, AI agent v priečink
   jedna aktuálna kópia, staré verzie bokom alebo snímky s dátumom (pevné odkazy, posledných N); pri nedostupnom
   serveri či disku to skúsi znova, počítač nezaspí. Pozri [Naplánované prenosy](docs/HOWTO.sk.md#naplánované-prenosy-a-zálohy)
 - **Pre sieťové zariadenia:** sériová konzola cez USB kábel a TFTP na nahratie či stiahnutie (firmvér, konfigurácie)
-- **Vymazať celý USB kľúč alebo kartu:** prepíše sa každý sektor nulami a potom sa vytvorí nový oddiel exFAT/FAT32; ponúkajú sa len USB kľúče a karty, nikdy interné ani zálohové disky
-- **Zoznamy v paneli:** výsledky hľadania, duplicity, rozdiely z porovnania priečinkov alebo textový zoznam ciest ako panel, z ktorého sa dá kopírovať, presúvať či mazať
+- **Vymazať celý USB kľúč alebo kartu:** prepíše sa každý sektor nulami a potom sa vytvorí nový oddiel exFAT/FAT32; ponúkajú sa len USB kľúče a karty, nikdy interné ani zálohové disky (menu Nástroje; `rscc wipe-device`)
+- **Zoznamy v paneli:** výsledky hľadania, duplicity, rozdiely z porovnania priečinkov alebo textový zoznam ciest (menu Panel na macOS, Súbor na Linuxe a Windowse → *Otvoriť zoznam súborov…*) ako panel, z ktorého sa dá kopírovať, presúvať či mazať
 - **AI** (vlastné menu v hornej lište): otázky k označeným súborom pre Claude, ChatGPT alebo Gemini, AI agent (Claude Code, Gemini CLI,
   Codex) v priečinku, alebo vlastný kľúč API a odpovede priamo v appke – aj „čo s označenými“ (AI navrhne bezpečné
-  kroky ako ZIP, PDF, nový priečinok; nič sa nespustí, kým to neskontrolujete); prepis reči na text cez lokálne nainštalovaný whisper; Claude Desktop a Claude Code môžu
+  kroky ako ZIP, PDF, nový priečinok; nič sa nespustí, kým to neskontrolujete); prepis reči na text cez lokálne nainštalovaný whisper (modely sa sťahujú a spravujú v Nastaveniach → AI → Prepis reči); Claude Desktop a Claude Code môžu
   Rsync Commander používať ako nástroj cez MCP (`rscc mcp`: „zálohuj Dokumenty na server a over to“, „ktorý prenos
   dnes zlyhal a prečo?“)
 - **V termináli:** `rscc` (na Linuxových serveroch balík `rsync-commander-cli`) – kopírovanie, presun, zrkadlenie a
@@ -73,6 +78,7 @@ zmena **dátumu a atribútov**, **AI** (otázky k súborom, AI agent v priečink
 | rsync 3.1 alebo novší | **odporúčaný** (`brew install rsync`) | appka jeho inštaláciu ponúkne pri prvom spustení, pozri [Inštalácia rsyncu](#inštalácia-rsyncu) |
 | Homebrew | len na inštaláciu novšieho rsyncu | tlačidlo *Nainštalovať* ho doinštaluje, ak chýba |
 | Archívy | **netreba nič inštalovať** – `tar` vstavaný v macOS číta zip, tar (gz, bz2, xz, zst), 7z, rar, cab, lha, cpio, xar, deb, rpm | `arj` a tie 7z / rar, ktoré tar neprečíta, potrebujú 7-Zip (`brew install sevenzip`) |
+| Voliteľné nástroje | whisper.cpp a ffmpeg (prepis reči), LibreOffice (dokumenty do PDF), 7-Zip | používajú sa len ak sú nainštalované; **Pomocné nástroje…** ich vypíše s príkazom na inštaláciu |
 | Pre servery | prístup na server cez SSH a `rsync` nainštalovaný **na serveri** | veľkosť priečinkov, hľadanie a hromadné premenovanie používajú aj bežné `du`, `find`, `mv` a `stat` na serveri |
 | Na zostavenie zo zdrojákov | Command Line Tools (`xcode-select --install`) | plný Xcode netreba |
 
@@ -274,6 +280,16 @@ pozastaviť, zrušiť, zmeniť jej limit rýchlosti alebo otvoriť okno Terminá
   povie ešte pred začiatkom. Pri takých diskoch použite radšej šifrovanie disku (FileVault, LUKS, BitLocker)
   od začiatku. Symlinky sa nikdy nesledujú a súbory na serveroch sa nedotkne. Vypnúť sa dá v Nastaveniach;
   v termináli to isté robí `rscc rm --overwrite`.
+- **Vymazanie celého USB kľúča alebo karty:** ponúkajú sa len externé USB kľúče a pamäťové karty do 2 TB – nikdy
+  interný, systémový ani zálohový disk, oddiel, live médium či točiaci sa disk. Tesne pred zápisom appka zariadenie
+  skontroluje znova (sériové číslo, veľkosť, model, oddiely); potvrdzujete malým súčtom po tom, čo uvidíte celý
+  riadok zariadenia, a príkazový riadok (`--yes`) musí presne pomenovať, ktoré zariadenie sa maže.
+- **Zo servera na server:** keď sa server A na B prihlásiť nevie, appka na A vytvorí kľúč a jeho verejnú časť pridá do
+  `authorized_keys` na B s voľbou `restrict` (bez terminálu a presmerovaní). Neobmedzuje, čo sa na B dá spustiť, preto
+  ho použite len ak A veríte ako B – inak prenášajte cez tento počítač. Kľúč servera B sa nikdy neprijme naslepo (A
+  dostane kľúč, ktorý už pozná váš počítač) a *Zrušiť prístup medzi servermi…* kľúč odstráni.
+- **Prepis reči na text:** zvuk neopúšťa počítač. Modely sa sťahujú len z oficiálneho zdroja whisper.cpp a pred
+  použitím sa overujú podľa veľkosti a SHA-256; zmazať sa dajú len modely v priečinku appky.
 - **Uložené heslá na serveroch:** `rscc` použije peňaženku systému len pri počítači s plochou. Cez ssh a na serveri
   bez plochy sa heslo z peňaženky nikdy nečíta ani sa do nej neukladá – opýta sa zakaždým a hneď sa zabudne.
   V **Nastaveniach** si ich môže každý vypnúť pre seba; **pre celý počítač** ich zakázať alebo znova povoliť ide
@@ -491,10 +507,13 @@ Okno je rozložené ako na macOS:
 - úprava súborov na serveri, hľadanie súborov, hromadné premenovanie, veľkosti priečinkov
 - rýchle akcie: zbaliť do ZIP, 7z alebo tar.gz, konverzia obrázkov s voľbou kvality a veľkosti, PDF, otočenie, rozpoznanie textu (OCR, na tomto počítači), prenos cez SSH na server bez rsyncu
 - dialóg Pripojiť (SSH s portom a kľúčom; SMB, AFP a NFS cez `gio`), import z FileZilly
+- prenos zo servera na server, zoznamy v paneli, ponuka AI a prepis reči (whisper.cpp)
 - obľúbené s farbami a ikonami, export a import `.rscfav` (ten istý súbor ako na macOS)
 - heslá k serverom v peňaženke systému (KWallet, GNOME Keyring cez `secret-tool`)
 - nastavenia: jazyk, svetlý a tmavý vzhľad, témy panelov, editor, kontrola aktualizácií
 - ikona v oznamovacej oblasti s priebehom prenosov; pri prvom spustení sa appka opýta, či po zatvorení okna beží ďalej (ikona býva skrytá alebo chýba)
+
+Vymazanie celého kľúča vyžaduje `udisks2`, `exfatprogs` a `dosfstools` (deb ich odporúča, appka ponúkne inštaláciu, ak chýbajú), prepis reči `whisper.cpp` a `ffmpeg` (voliteľné, nie sú pribalené).
 
 Oproti macOS chýba len potvrdenie uloženého hesla odtlačkom prsta. Kontrola aktualizácií je
 rovnaká ako na macOS: najviac raz denne jedna anonymná otázka na GitHub, vypína sa v Nastaveniach.
@@ -531,6 +550,8 @@ Súbor si predtým môžete porovnať s kontrolným súčtom SHA-256 z poznámok
   Extensions** (môže byť platené) z Microsoft Store; inštalátor ich na poslednej strane ponúkne, ak
   chýbajú. Prevod HEIC do JPEG, PNG či PDF funguje; uložiť HEIC Windows nevie, takže otočenie fotky
   HEIC a uloženie do HEIC tam nie sú.
+- Vymazanie celého USB kľúča alebo karty si raz, pred začiatkom zápisu, vypýta práva správcu (UAC).
+- Prepis reči a `ffmpeg` sú voliteľné a nie sú pribalené; **Pomocník → Pomocné nástroje…** ukáže, ako ich doplniť.
 - Aktualizácie: **Pomocník → Skontrolovať aktualizácie… → Aktualizovať teraz** stiahne nový inštalátor, overí jeho podpis,
   nainštaluje ho a appku znova spustí (od verzie 2.7.2; staršie verzie aktualizujete ručným spustením nového inštalátora).
 

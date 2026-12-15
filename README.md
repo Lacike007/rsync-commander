@@ -6,7 +6,7 @@ A two-pane (Total Commander style) file manager built on top of `rsync`, for **m
 (with Finder context-menu integration and progress in the menu bar), **[Linux](#linux-kde-and-other-desktops)**
 and **[Windows](#windows)**.
 
-English · **[Slovensky](README.sk.md)**
+English · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · **[Français](README.fr.md)** · **[Español](README.es.md)** · **[Polski](README.pl.md)**
 
 **❓ [How-to guide](docs/HOWTO.md)** – step-by-step recipes: copying to an external drive,
 safe moves, mirror backups, verification, SSH, favorites, troubleshooting. The same guide
@@ -15,10 +15,14 @@ opens from the **?** button in the app window.
 ![Rsync Commander: two panes, five photos selected for backup](docs/screenshots/en/main.png)
 <sub>Linux (KDE), dark appearance; the macOS and Windows windows have the same layout.</sub>
 
-**New in 3.0:** a **serial console** for switches and routers (finds the USB cable, detects the line speed),
-**TFTP**, **checksums**, **duplicate finder**, **what takes up space**, **compare files**, bulk **date and
-attributes**, **AI** (ask about files, AI agent in the folder, your own API key), **recent destinations** and
-four more languages. [Release notes](https://github.com/Lacike007/rsync-commander/releases/latest)
+**New in 3.1:** **Overwrite and Delete** (with honest advice per disk), a full two-pane terminal version
+(`rscc ui`), **scheduled transfers and backups**, **network-disk safety** (nothing lands on the local disk when a
+share disappears), more **AI** (Copilot, sort a folder, MCP) and Settings in six tabs.
+[Release notes](https://github.com/Lacike007/rsync-commander/releases/latest)
+
+**Coming in the next version:** **server to server** transfer, **erasing a whole USB stick or memory card**, an
+**AI menu** with "what to do with the selected items", **speech to text** with a local whisper (model manager in
+Settings → AI) and **lists in a pane** (Open File List).
 
 - copy, move, mirror (`--delete`) and checksum verification
 - asks before overwriting: lists the files that already exist in the destination and differ, with sizes on both sides
@@ -26,27 +30,28 @@ four more languages. [Release notes](https://github.com/Lacike007/rsync-commande
 - pause, cancel, and resume of interrupted transfers
 - progress in the window (status line and a collapsible rsync output pane), in a Transfers window, in the menu bar, on the Dock icon and optionally in Terminal
 - create, rename and delete folders right in the panes; editable favorites
+- **Overwrite and Delete** (`F8`): files are overwritten before they are removed – reliable on USB sticks, memory cards and hard disks; on SSDs, copy-on-write file systems, network disks and cloud folders the app says honestly that it guarantees nothing. See [Overwrite and Delete](docs/HOWTO.md#overwrite-and-delete)
 - folder comparison with a preview: for each file you choose whether and in which direction it is transferred
 - saved jobs (e.g. a regular backup in one click), an optional transfer queue
 - clipboard like in Finder (`⌘C`, `⌘V`, `⌥⌘V`), drag and drop between panes and from/to Finder
 - tabs in panes, back/forward history, quick filter, folder sizes, file search, batch rename, Terminal or SSH in the open folder
+- interface in English, Slovak, Czech, French, Spanish and Polish, switchable at runtime
 - light and dark appearance, or follow the system; a Norton / Volkov Commander theme (blue panels, yellow headers, double frame) and custom colors
 - open files in their default apps, preview with Space (Quick Look), edit in an editor with F4 – including files on a server
 - servers over SSH: browse right in a pane, upload and download, key files, passwords in the macOS Keychain, import of FileZilla sites; SMB/AFP/NFS network shares
 - **server to server:** server A in one pane, server B in the other, `F5` – rsync runs on A and sends straight to B (with B's host key pinned), or via this computer when A cannot reach B. See [Transfer from one server to another](docs/HOWTO.md#transfer-from-one-server-to-another)
 - optionally without the menu bar icon – as a regular Dock app
-- Interface in English, Slovak, Czech, French, Spanish and Polish, switchable at runtime
 - **Tools:** compare folders and files, find files and duplicates, batch rename, change date and attributes,
   checksums (SHA-256, SHA-1, MD5, SHA-512, CRC32), folder sizes and what takes up space – also on servers over SSH
 - **Scheduled transfers and backups:** in 10 minutes, at a time, daily, on chosen weekdays or every N hours;
   one current copy, old versions kept aside, or dated snapshots (hard links, keep the last N); retries when the
   server or disk is not there, keeps the computer awake. See [Scheduled transfers](docs/HOWTO.md#scheduled-transfers-and-backups)
 - **For network devices:** serial console over a USB cable and TFTP upload/download (firmware, configurations)
-- **Erase a whole USB stick or memory card:** every sector overwritten with zeros, then a fresh exFAT/FAT32 partition; only USB sticks and cards are offered, never internal or backup disks
-- **Lists in a pane:** search results, duplicates, folder-comparison differences or a text list of paths shown as a pane you can copy, move or delete from
+- **Erase a whole USB stick or memory card:** every sector overwritten with zeros, then a fresh exFAT/FAT32 partition; only USB sticks and cards are offered, never internal or backup disks (Tools menu; `rscc wipe-device`)
+- **Lists in a pane:** search results, duplicates, folder-comparison differences or a text list of paths (menu Pane on macOS, File on Linux and Windows → *Open File List…*) shown as a pane you can copy, move or delete from
 - **AI** (own menu in the menu bar): ask Claude, ChatGPT or Gemini about selected files, open an AI agent (Claude Code, Gemini CLI, Codex)
   in the folder, or use your own API key for answers right in the app – incl. "what to do with the selected items" (the AI proposes
-  safe steps such as ZIP, PDF, new folder; nothing runs before you review it); speech to text with a locally installed whisper; Claude Desktop and Claude Code can use
+  safe steps such as ZIP, PDF, new folder; nothing runs before you review it); speech to text with a locally installed whisper (models are downloaded and managed in Settings → AI → Speech to Text); Claude Desktop and Claude Code can use
   Rsync Commander as a tool over MCP (`rscc mcp`: "back up Documents to the server and verify it", "which transfer
   failed today and why?")
 - **In the terminal:** `rscc` (package `rsync-commander-cli` on Linux servers) – copy, move, mirror and verify from
@@ -74,6 +79,7 @@ four more languages. [Release notes](https://github.com/Lacike007/rsync-commande
 | rsync 3.1 or newer | **recommended** (`brew install rsync`) | the app offers to install it on first launch, see [Installing rsync](#installing-rsync) |
 | Homebrew | only to install the newer rsync | the *Install* button sets it up too if it is missing |
 | Archives | **nothing to install** – the `tar` built into macOS reads zip, tar (gz, bz2, xz, zst), 7z, rar, cab, lha, cpio, xar, deb, rpm | `arj`, and the 7z / rar files tar cannot read, need 7-Zip (`brew install sevenzip`) |
+| Optional tools | whisper.cpp and ffmpeg (speech to text), LibreOffice (documents to PDF), 7-Zip | used only when installed; **Helper Tools…** lists them with the install command |
 | For servers | SSH access to the server and `rsync` installed **on the server** | folder sizes, search and batch rename also use the server's standard `du`, `find`, `mv` and `stat` |
 | To build from source | Command Line Tools (`xcode-select --install`) | full Xcode is not required |
 
@@ -281,6 +287,16 @@ or cancel each job, change its speed limit, or open a Terminal window with the p
   (APFS, btrfs, ZFS), snapshots, network disks and cloud-synced folders, and the app says so before it
   starts. For such disks use disk encryption (FileVault, LUKS, BitLocker) from the start instead. Symlinks are
   never followed and files on servers are never touched. It can be turned off in Settings; `rscc rm --overwrite` does the same in the terminal.
+- **Erasing a whole USB stick or card:** only external USB sticks and memory cards up to 2 TB are offered – never an
+  internal, system or backup disk, a partition, live media or a spinning disk. Right before writing the app checks
+  the device again (serial number, size, model, partitions); you confirm with a small sum after seeing the whole
+  device line, and the command line (`--yes`) must name exactly which device is erased.
+- **Server to server:** when server A cannot log in to B, the app creates a key on A and adds its public part to
+  B's `authorized_keys` with the `restrict` option (no terminal, no forwarding). It does not limit what can be run on
+  B, so use it only when you trust A as much as B – otherwise transfer via this computer. B's host key is never
+  accepted blindly (A gets the key your computer already knows) and *Remove access between servers…* removes the key.
+- **Speech to text:** audio never leaves the computer. Model downloads come only from the official whisper.cpp
+  source and are verified by size and SHA-256 before use; only models in the app's own folder can be deleted.
 - **Saved passwords on servers:** `rscc` uses the system wallet only at a computer with a desktop. Over ssh and on a
   server without a desktop a password is never read from or saved to a wallet – it is asked each time and forgotten.
   In **Settings** each user can turn saved passwords off for themselves; **for the whole computer** they can be
@@ -501,10 +517,13 @@ The window is laid out like the macOS one:
 - editing files on a server, file search, batch rename, folder sizes
 - quick actions: compress to ZIP, 7z or tar.gz, convert images with quality and size, PDF, rotate, recognize text (OCR, on this computer), transfers over SSH to a server without rsync
 - the connect dialog (SSH with port and key; SMB, AFP and NFS through `gio`), import from FileZilla
+- server to server transfer, lists in a pane, the AI menu and speech to text (whisper.cpp)
 - favorites with colors and icons, export and import of `.rscfav` (the same file as on macOS)
 - server passwords in the system wallet (KWallet, GNOME Keyring through `secret-tool`)
 - settings: language, light and dark appearance, pane themes, editor, update check
 - a tray icon with transfer progress; on first launch the app asks whether it keeps running after the window is closed (the tray icon is often hidden or missing)
+
+Erasing a whole stick needs `udisks2`, `exfatprogs` and `dosfstools` (the deb recommends them; the app offers to install them when missing), speech to text needs `whisper.cpp` and `ffmpeg` (optional, not bundled).
 
 Compared with macOS, only confirming a stored password with a fingerprint is missing. The update
 check works as on macOS: at most once a day, one anonymous request to GitHub; it can be turned off
@@ -540,6 +559,8 @@ Good to know on Windows:
   Extensions** (may be paid) from the Microsoft Store; the installer offers them on its last page when
   they are missing. Converting HEIC to JPEG, PNG or PDF works; Windows cannot save HEIC, so rotating
   a HEIC photo or saving as HEIC is not available there.
+- Erasing a whole USB stick or card asks for administrator rights (UAC) once, before writing starts.
+- Speech to text and `ffmpeg` are optional and not bundled; **Help → Helper Tools…** shows how to add them.
 - Updates: **Help → Check for Updates… → Update Now** downloads the new installer, checks its signature, installs it and
   restarts the app (from version 2.7.2 on; earlier versions are updated by running the new installer by hand).
 
