@@ -585,14 +585,17 @@ if command -v python3 > /dev/null && command -v ssh-keygen > /dev/null; then
 import re, sys
 p = sys.argv[1]
 text = open(p).read()
-open(p, "w").write(re.sub(r" rsync-commander [0-9a-f]+$", "", text, flags=re.M))
+text = re.sub(r" rsync-commander [0-9a-f]+$", "", text, flags=re.M)
+# Ten istý kľúč aj bez „restrict“ (ako vlastný kľúč používateľa): podľa tela z A sa zmazať nesmie.
+body = re.search(r"^restrict ssh-ed25519 (\S+)", text, flags=re.M).group(1)
+open(p, "w").write(text + "ssh-ed25519 " + body + " VLASTNY\n")
 PY
     [[ "$(grep -c '^restrict ssh-ed25519 ' "$PT/home-b/.ssh/authorized_keys")" == 1 && "$(grep -c rsync-commander "$PT/home-b/.ssh/authorized_keys")" == 0 ]] \
         || fail "zrušenie prístupu: príprava (riadok bez komentára)"
     out="$(pair_json --pair-forget pA:/x pB:/y)"
     [[ "$out" == *'"ok":true'* && "$out" == *'"removedOnB":1'* && "$(grep -c '^restrict ssh-ed25519 ' "$PT/home-b/.ssh/authorized_keys")" == 0 \
-        && "$(grep -c PREDCHADZAJUCI "$PT/home-b/.ssh/authorized_keys")" == 1 ]] \
-        && pass "zrušenie prístupu: riadok bez komentára sa odstráni podľa tela kľúča" || { fail "zrušenie prístupu: podľa tela kľúča ($out)"; sed 's/^/        /' "$PT/home-b/.ssh/authorized_keys" }
+        && "$(grep -c PREDCHADZAJUCI "$PT/home-b/.ssh/authorized_keys")" == 1 && "$(grep -c VLASTNY "$PT/home-b/.ssh/authorized_keys")" == 1 ]] \
+        && pass "zrušenie prístupu: riadok bez komentára sa odstráni podľa tela kľúča, riadok bez restrict ostane" || { fail "zrušenie prístupu: podľa tela kľúča ($out)"; sed 's/^/        /' "$PT/home-b/.ssh/authorized_keys" }
 fi
 unset RSC_TEST_PT RSC_KNOWN_HOSTS RSC_SSH_TOOL RSC_RELAY_ROOT
 

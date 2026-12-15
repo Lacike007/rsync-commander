@@ -668,8 +668,9 @@ enum RemotePair {
             let fields = line.dropFirst(8).split(separator: " ", omittingEmptySubsequences: true)
             if fields.count >= 2, fields[0] == "ssh-ed25519", isEd25519Body(String(fields[1])) { body = String(fields[1]) }
         }
-        // 2. Na B len riadky, ktoré pridal `setup` (presný koniec „rsync-commander <id>“) alebo majú to isté telo kľúča;
-        //    ostatné kľúče ostanú.
+        // 2. Na B len riadky v tvare, aký píše `setup` („restrict ssh-ed25519 …“): s presným koncom „rsync-commander <id>“,
+        //    alebo s telom kľúča z A. Telo pochádza z A – preto nikdy nie riadky bez „restrict“ (napr. vlastný kľúč
+        //    používateľa), ktoré by nepriateľský A inak mohol nechať zmazať.
         let suffix = SSH.quote(" rsync-commander \(id)")
         let bodyQuoted = SSH.quote(body ?? "")
         let onB = [
@@ -680,7 +681,7 @@ enum RemotePair {
             "s=\(suffix); b=\(bodyQuoted); n=0",
             "t=$(mktemp \"$f.XXXXXX\") || exit 1",
             "while IFS= read -r l || [ -n \"$l\" ]; do",
-            "  if [ -n \"$b\" ]; then case $l in \"ssh-ed25519 $b\"|\"ssh-ed25519 $b \"*|*\" ssh-ed25519 $b\"|*\" ssh-ed25519 $b \"*) n=$((n+1)); continue;; esac; fi",
+            "  if [ -n \"$b\" ]; then case $l in \"restrict ssh-ed25519 $b\"|\"restrict ssh-ed25519 $b \"*) n=$((n+1)); continue;; esac; fi",
             "  case $l in \"restrict ssh-ed25519 \"*\"$s\") n=$((n+1));; *) printf '%s\\n' \"$l\";; esac",
             "done < \"$f\" > \"$t\" && { [ \"$n\" -eq 0 ] || cat \"$t\" > \"$f\"; }",
             "rc=$?; rm -f \"$t\"; [ $rc -eq 0 ] && echo RSC:removed:$n; exit $rc",

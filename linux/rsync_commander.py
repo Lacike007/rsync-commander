@@ -2862,7 +2862,16 @@ def whisper_tool(name: str) -> str | None:
         cwd = os.path.normcase(os.path.realpath(os.getcwd()))
         entries = [e for e in os.environ.get("PATH", "").split(os.pathsep) + whisper_tool_dirs()
                    if e.strip() and e.strip() != "." and os.path.normcase(os.path.realpath(e.strip('"'))) != cwd]
-        found = shutil.which(name, path=os.pathsep.join(entries))
+        # Vlastné hľadanie namiesto shutil.which: to na Windowse aktuálny priečinok pridáva aj pri zadanom path=.
+        found = None
+        for entry in entries:
+            base = entry.strip().strip('"')
+            if not os.path.isabs(base):
+                continue
+            candidate = os.path.join(base, name if name.lower().endswith(".exe") else name + ".exe")
+            if os.path.isfile(candidate):
+                found = os.path.abspath(candidate)
+                break
     else:
         found = shutil.which(name) or shutil.which(name, path=os.pathsep.join(whisper_tool_dirs()))
     # Na Windowse len skutočný program: .bat/.cmd by spustil cmd.exe, ktorý si argumenty (aj mená súborov) vykladá po svojom.
