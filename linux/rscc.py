@@ -533,7 +533,7 @@ class Settings:
         values: dict = {}
         if ON_MAC:
             try:
-                done = subprocess.run(["defaults", "export", MAC_DOMAIN, "-"], capture_output=True, timeout=10)  # console-ok: console app, subprocesses share its console
+                done = subprocess.run(["defaults", "export", MAC_DOMAIN, "-"], capture_output=True, timeout=10)  # console-ok: not on Windows
                 if done.returncode == 0:
                     values = plistlib.loads(done.stdout)
             except (OSError, subprocess.TimeoutExpired, plistlib.InvalidFileException, ValueError):
@@ -657,7 +657,7 @@ class Favorites:
             names = {i["path"]: i["name"] for i in items if i.get("name")}
             for key, value in (("favorites", paths), ("favoriteNames", names)):
                 xml = plistlib.dumps(value, fmt=plistlib.FMT_XML).decode("utf-8")
-                subprocess.run(["defaults", "write", MAC_DOMAIN, key, xml], check=True, capture_output=True, timeout=10)  # console-ok: console app, subprocesses share its console
+                subprocess.run(["defaults", "write", MAC_DOMAIN, key, xml], check=True, capture_output=True, timeout=10)  # console-ok: not on Windows
         elif ON_WINDOWS:
             import winreg
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, WIN_SETTINGS_KEY) as key:
@@ -826,7 +826,7 @@ class Secrets:
         if ON_WINDOWS:
             return WindowsCredentials.get(account)
         try:
-            done = subprocess.run(["secret-tool", "lookup", "service", Secrets.SERVICE, "account", account],  # console-ok: console app, subprocesses share its console
+            done = subprocess.run(["secret-tool", "lookup", "service", Secrets.SERVICE, "account", account],  # console-ok: not on Windows
                                   capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.TimeoutExpired):
             return None
@@ -840,7 +840,7 @@ class Secrets:
         if ON_WINDOWS:
             return WindowsCredentials.set(account, password)
         try:
-            return subprocess.run(["secret-tool", "store", f"--label=Rsync Commander: {account}", "service",  # console-ok: console app, subprocesses share its console
+            return subprocess.run(["secret-tool", "store", f"--label=Rsync Commander: {account}", "service",  # console-ok: not on Windows
                                    Secrets.SERVICE, "account", account], input=password, text=True,
                                   capture_output=True, timeout=30).returncode == 0
         except (OSError, subprocess.TimeoutExpired):
