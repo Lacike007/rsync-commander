@@ -112,41 +112,11 @@ gpg --batch --yes --local-user "$KEY" --armor --detach-sign -o "$SITE/$DISTS/Rel
 gpgv --keyring "$ROOT/linux/apt/rsync-commander.gpg" "$SITE/$DISTS/InRelease" 2> /dev/null || {
     echo "Podpis repozitára sa nedá overiť verejným kľúčom." >&2; exit 1; }
 
-# Kľúč, zdroj a stránka s návodom
+# Kľúč, zdroj a stránka projektu
 cp "$ROOT/linux/apt/rsync-commander.gpg" "$ROOT/linux/apt/rsync-commander.asc" "$ROOT/linux/apt/rsync-commander.sources" "$SITE/"
 touch "$SITE/.nojekyll"
-cat > "$SITE/index.html" <<HTML
-<!DOCTYPE html>
-<html lang="sk">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rsync Commander – apt repozitár</title>
-<style>
-body { font: 16px/1.5 system-ui, sans-serif; max-width: 46rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
-pre { background: #f3f3f3; padding: .8rem 1rem; overflow-x: auto; border-radius: 6px; }
-h1 { display: flex; align-items: center; gap: .6rem; }
-h1 img { width: 48px; height: 48px; }
-@media (prefers-color-scheme: dark) { body { background: #1d1d1f; color: #e8e8e8; } pre { background: #2a2a2d; } a { color: #8ab4f8; } }
-</style>
-</head>
-<body>
-<h1><img src="media/icons/128x128/rsync-commander.png" alt="">Rsync Commander $VERSION</h1>
-<p>Dvojpanelový správca súborov nad rsyncom pre Linux (Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22+; x86_64).
-<br>Two-pane file manager over rsync for Linux (Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22+; x86_64).</p>
-<h2>Inštalácia / Install</h2>
-<pre>sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg $SITE_URL/rsync-commander.gpg
-sudo curl -fsSLo /etc/apt/sources.list.d/rsync-commander.sources $SITE_URL/rsync-commander.sources
-sudo apt update
-sudo apt install rsync-commander</pre>
-<p>Potom sú aktualizácie súčasťou bežných aktualizácií systému (Discover, <code>apt upgrade</code>).
-<br>Updates then come with the regular system updates (Discover, <code>apt upgrade</code>).</p>
-<p>Odtlačok kľúča / Key fingerprint: <code>$KEY</code></p>
-<p>Iné distribúcie a zdrojové kódy / Other distributions and source code:
-<a href="https://github.com/$REPO">github.com/$REPO</a></p>
-</body>
-</html>
-HTML
+# Stránka projektu (site/) je koreň gh-pages: verzia a odtlačok kľúča sa doplnia pri každom vydaní.
+"$ROOT/scripts/site/build.sh" "$SITE" "$VERSION" "$KEY"
 # gpg-agent, ktorý gpg pri podpise spustil, by inak ostal bežať a držal otvorené spojenie, z ktorého sa skript spustil (ssh).
 gpgconf --kill gpg-agent 2> /dev/null || true
 echo "Repozitár je v build/apt-site ($(du -sh "$SITE" | cut -f1))."
