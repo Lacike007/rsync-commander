@@ -44,7 +44,7 @@ enum DeviceWipe {
         case exfat, fat32
         var title: String { self == .exfat ? "exFAT" : "FAT32" }
         var diskutilName: String { self == .exfat ? "ExFAT" : "FAT32" }
-        var maxLabel: Int { self == .exfat ? 15 : 11 }
+        var maxLabel: Int { 11 }   // exFAT aj FAT32: diskutil dlhší názov exFAT odmietne (overené)
     }
 
     // MARK: - Výber zariadení

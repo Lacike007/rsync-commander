@@ -39,7 +39,7 @@ BIG_SIZE = 128 * 10**9         # nad tým výrazné upozornenie
 CANCEL_WAIT = 30               # koľko sekúnd čakať, kým po zrušení zmizne úloha UDisks2
 FS_CHOICES = ("exfat", "fat32")
 FAT32_WINDOWS_LIMIT = 32 * 10**9 + 10**9   # Format-Volume: FAT32 len do 32 GB (marketingové GB, malá rezerva)
-LABEL_LIMIT = {"exfat": 15, "fat32": 11}
+LABEL_LIMIT = {"exfat": 11, "fat32": 11}
 LABEL_FORBIDDEN = set('"*/:<>?\\|+,.;=[]\'')
 UDISKS = "org.freedesktop.UDisks2"
 UDISKS_ROOT = "/org/freedesktop/UDisks2"
@@ -118,9 +118,8 @@ def done_text(fs: str, label: str) -> str:
 # MARK: - Názov oddielu -----------------------------------------------------------------------------
 
 def label_limit(fs: str) -> int:
-    """Najdlhší názov: exFAT 15 znakov, no Format-Volume vo Windowse pri viac než 11 znakoch ticho vytvorí PRÁZDNY názov."""
-    if fs == "exfat" and ON_WINDOWS:
-        return 11
+    """Najdlhší názov: exFAT aj FAT32 11 znakov (exFAT ukladá názov do 11 znakov; diskutil dlhší odmietne až po
+    prepísaní, Format-Volume vo Windowse vtedy ticho vytvorí PRÁZDNY názov – obe overené na skutočnom kľúči)."""
     return LABEL_LIMIT[fs]
 
 

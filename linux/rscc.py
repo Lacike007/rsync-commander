@@ -2354,7 +2354,7 @@ Vymaže CELÝ USB kľúč alebo pamäťovú kartu: prepíše každý sektor nula
 súbory) a vytvorí jeden oddiel. Bez argumentu vypíše zariadenia, ktoré sa dajú vymazať (len USB kľúče
 a karty, nikdy interný disk, systémový disk ani oddiel; najviac 2 TB).
       --fs exfat|fat32  systém súborov nového oddielu (predvolene exfat; FAT32 vo Windowse len do 32 GB)
-      --name MENO       meno oddielu (exFAT najviac 15 znakov, vo Windowse 11; FAT32 11 veľkými písmenami)
+      --name MENO       meno oddielu (exFAT najviac 11 znakov, FAT32 11 veľkými písmenami)
   -y, --yes             bez otázky – vtedy sa len vypíše, čo sa maže; bez terminálu je --yes nutné
       --serial SN       pri -y: sériové číslo zariadenia (vypíše ho rscc wipe-device)
       --expect-size B   pri -y namiesto --serial: veľkosť v bajtoch (spolu s --expect-model)
@@ -2463,7 +2463,7 @@ Erases a WHOLE USB stick or memory card: every sector is overwritten with zeros 
 files too) and one partition is created. Without an argument it lists the devices that can be erased (only
 USB sticks and cards, never an internal disk, a system disk or a partition; at most 2 TB).
       --fs exfat|fat32  file system of the new partition (default exfat; FAT32 on Windows only up to 32 GB)
-      --name NAME       partition name (exFAT at most 15 characters, FAT32 11 capital letters)
+      --name NAME       partition name (exFAT at most 11 characters, FAT32 11 capital letters)
   -y, --yes             no question – it then only prints what is erased; without a terminal --yes is required
       --serial SN       with -y: serial number of the device (rscc wipe-device prints it)
       --expect-size B   with -y instead of --serial: size in bytes (together with --expect-model)
@@ -2578,7 +2578,7 @@ Efface TOUTE une clé USB ou carte mémoire : chaque secteur est écrasé avec d
 fichiers supprimés aussi) et une seule partition est créée. Sans argument, liste les appareils qui peuvent être effacés
 (seulement des clés USB et des cartes, jamais un disque interne, un disque système ou une partition ; 2 To au maximum).
       --fs exfat|fat32  système de fichiers de la nouvelle partition (exfat par défaut ; FAT32 sous Windows jusqu’à 32 Go seulement)
-      --name NOM        nom de la partition (exFAT 15 caractères au maximum, FAT32 11 majuscules)
+      --name NOM        nom de la partition (exFAT 11 caractères au maximum, FAT32 11 majuscules)
   -y, --yes             sans question – affiche alors seulement ce qui est effacé ; sans terminal, --yes est obligatoire
       --serial SN       avec -y : numéro de série de l’appareil (affiché par rscc wipe-device)
       --expect-size B   avec -y à la place de --serial : taille en octets (avec --expect-model)
@@ -2688,7 +2688,7 @@ Borra TODA una memoria USB o tarjeta de memoria: cada sector se sobrescribe con 
 archivos borrados antes) y se crea una única partición. Sin argumento, lista los dispositivos que se pueden borrar
 (solo memorias USB y tarjetas, nunca un disco interno, un disco del sistema ni una partición; como máximo 2 TB).
       --fs exfat|fat32  sistema de archivos de la nueva partición (por defecto exfat; FAT32 en Windows solo hasta 32 GB)
-      --name NOMBRE     nombre de la partición (exFAT como máximo 15 caracteres, FAT32 11 mayúsculas)
+      --name NOMBRE     nombre de la partición (exFAT como máximo 11 caracteres, FAT32 11 mayúsculas)
   -y, --yes             sin pregunta: entonces solo muestra lo que se borra; sin terminal, --yes es obligatorio
       --serial SN       con -y: número de serie del dispositivo (lo muestra rscc wipe-device)
       --expect-size B   con -y en lugar de --serial: tamaño en bytes (junto con --expect-model)
@@ -2796,7 +2796,7 @@ Vymaže CELÝ USB flash disk nebo paměťovou kartu: každý sektor se přepíš
 soubory) a vytvoří se jeden oddíl. Bez argumentu vypíše zařízení, která lze vymazat (jen USB flash disky
 a karty, nikdy interní disk, systémový disk ani oddíl; nejvýše 2 TB).
       --fs exfat|fat32  souborový systém nového oddílu (výchozí exfat; FAT32 ve Windows jen do 32 GB)
-      --name NÁZEV      název oddílu (exFAT nejvýše 15 znaků, FAT32 11 velkých písmen)
+      --name NÁZEV      název oddílu (exFAT nejvýše 11 znaků, FAT32 11 velkých písmen)
   -y, --yes             bez otázky – pak se jen vypíše, co se maže; bez terminálu je --yes nutné
       --serial SN       při -y: sériové číslo zařízení (vypíše ho rscc wipe-device)
       --expect-size B   při -y místo --serial: velikost v bajtech (spolu s --expect-model)
@@ -2902,7 +2902,7 @@ Wymazuje CAŁY pendrive lub kartę pamięci: każdy sektor zostaje nadpisany zer
 pliki) i powstaje jedna partycja. Bez argumentu wypisuje urządzenia, które można wymazać (tylko pendrive’y
 i karty, nigdy dysk wewnętrzny, dysk systemowy ani partycja; najwyżej 2 TB).
       --fs exfat|fat32  system plików nowej partycji (domyślnie exfat; FAT32 w systemie Windows tylko do 32 GB)
-      --name NAZWA      nazwa partycji (exFAT najwyżej 15 znaków, FAT32 11 wielkich liter)
+      --name NAZWA      nazwa partycji (exFAT najwyżej 11 znaków, FAT32 11 wielkich liter)
   -y, --yes             bez pytania – wtedy tylko wypisuje, co zostanie wymazane; bez terminala --yes jest konieczne
       --serial SN       przy -y: numer seryjny urządzenia (wypisuje go rscc wipe-device)
       --expect-size B   przy -y zamiast --serial: rozmiar w bajtach (razem z --expect-model)

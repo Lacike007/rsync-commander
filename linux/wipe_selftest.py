@@ -287,8 +287,8 @@ saved_platform = (rsc_wipe.ON_MAC, rsc_wipe.ON_WINDOWS)
 rsc_wipe.ON_MAC = rsc_wipe.ON_WINDOWS = False
 ok_label = rsc_wipe.validate_label
 check(ok_label("exfat", " Foto ") == "Foto" and ok_label("fat32", "foto") == "FOTO" and ok_label("exfat", "") == "", "názov: orezanie, FAT32 veľkými, prázdny môže byť")
-check(ok_label("exfat", "a" * 15) and ok_label("fat32", "A" * 11), "názov: hranice dĺžky")
-for fs, text, what in (("exfat", "a" * 16, "16 znakov exFAT"), ("fat32", "A" * 12, "12 znakov FAT32"), ("exfat", 'a"b', "úvodzovka"),
+check(ok_label("exfat", "a" * 11) and ok_label("fat32", "A" * 11), "názov: hranice dĺžky")
+for fs, text, what in (("exfat", "a" * 12, "12 znakov exFAT (mkfs.exfat, diskutil aj Format-Volume viac neberú)"), ("fat32", "A" * 12, "12 znakov FAT32"), ("exfat", 'a"b', "úvodzovka"),
                        ("exfat", "a/b", "lomka"), ("exfat", "a\\b", "opačná lomka"), ("exfat", "a:b", "dvojbodka"),
                        ("exfat", "a.b", "bodka"), ("exfat", "a'b", "apostrof"), ("exfat", "a\nb", "nový riadok"),
                        ("exfat", "a;b", "bodkočiarka"), ("fat32", "ČAS", "FAT32 nie ASCII"), ("ntfs", "a", "neznámy systém súborov"),
@@ -310,7 +310,7 @@ for count in (12, 15):
     except rsc_wipe.WipeError:
         check(True, f"názov (Windows): exFAT {count} znakov sa odmietne")
 rsc_wipe.ON_WINDOWS = False
-check(ok_label("exfat", "a" * 15) == "a" * 15, "názov (Linux): exFAT stále 15 znakov")
+check(ok_label("exfat", "a" * 11) == "a" * 11, "názov (Linux): exFAT 11 znakov prejde")
 
 # macOS: rovnaké pravidlo ako DeviceWipe.label (Swift) – neprázdne, bez diakritiky a bodiek, nezačína „-“
 rsc_wipe.ON_MAC = True
