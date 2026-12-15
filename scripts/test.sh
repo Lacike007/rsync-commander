@@ -52,6 +52,7 @@ packaged_modules() {
     return $bad
 }
 check "moduly vo všetkých balíkoch" packaged_modules
+check "žiadne blikajúce konzolové okno vo Windowse (check_no_window.py)" python3 scripts/testing/check_no_window.py
 check "cesty a servery (--path-selftest)" "$BIN" --path-selftest
 check "premenovanie, hľadanie, ikony (--tools-selftest)" "$BIN" --tools-selftest
 [[ $MAC == 1 ]] && check "virtuálny panel (--pane-selftest)" "$BIN" --pane-selftest

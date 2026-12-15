@@ -439,6 +439,7 @@ EN = {
     "Nepodporované číslo disku.": "Unsupported disk number.",
     "Nepodporovaná veľkosť disku.": "Unsupported disk size.",
     "Čakám na povolenie správcu (Windows)…": "Waiting for administrator permission (Windows)…",
+    "Čakám na povolenie Windowsu – v jeho okne kliknite Áno („Windows PowerShell“ je krok Rsync Commandera).": "Waiting for Windows permission – click Yes in its window (“Windows PowerShell” is a step of Rsync Commander).",
     "Povolenie správcu sa neudelilo. Nič sa nezmazalo.": "Administrator permission was not granted. Nothing was erased.",
     "Na tomto Macu to treba spustiť z okna aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…), kde sa dá zadať heslo správcu.": "On this Mac run it from the app window (Tools → Erase a Whole USB Stick or Card…), where the administrator password can be entered.",
     "Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…).": "On macOS a whole stick is erased in the app window (Tools → Erase a Whole USB Stick or Card…).",

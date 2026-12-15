@@ -1520,6 +1520,8 @@ EN = {
     "Nepodporované číslo disku.": "Unsupported disk number.",
     "Nepodporovaná veľkosť disku.": "Unsupported disk size.",
     "Čakám na povolenie správcu (Windows)…": "Waiting for administrator permission (Windows)…",
+    "Čakám na povolenie Windowsu – v jeho okne kliknite Áno („Windows PowerShell“ je krok Rsync Commandera).": "Waiting for Windows permission – click Yes in its window (“Windows PowerShell” is a step of Rsync Commander).",
+    "Windows sa teraz opýta na povolenie pre „Windows PowerShell“ (overený vydavateľ Microsoft Windows). Je to krok Rsync Commandera – vymazanie zariadenia %s. Kliknite Áno.": "Windows will now ask for permission for “Windows PowerShell” (verified publisher Microsoft Windows). This is a step of Rsync Commander – erasing the device %s. Click Yes.",
     "Povolenie správcu sa neudelilo. Nič sa nezmazalo.": "Administrator permission was not granted. Nothing was erased.",
     "Na tomto Macu to treba spustiť z okna aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…), kde sa dá zadať heslo správcu.": "On this Mac run it from the app window (Tools → Erase a Whole USB Stick or Card…), where the administrator password can be entered.",
     "Model %s vie len angličtinu – slovenčinu, češtinu ani iné jazyky neprepíše. Stiahnite viacjazyčný model (bez .en v názve), napr. ggml-large-v3-turbo-q5_0.bin.": "The model %s knows only English – it cannot transcribe Slovak, Czech or other languages. Download a multilingual model (without .en in the name), e.g. ggml-large-v3-turbo-q5_0.bin.",
@@ -2072,7 +2074,7 @@ def flatpak_apps() -> set[str]:
         return set()
     try:
         result = subprocess.run(["flatpak", "list", "--app", "--columns=application"], capture_output=True, text=True,
-                                timeout=20, stdin=subprocess.DEVNULL)
+                                timeout=20, stdin=subprocess.DEVNULL, **NO_WINDOW)
     except (OSError, subprocess.TimeoutExpired):
         return set()
     return set(result.stdout.split())
@@ -2532,7 +2534,7 @@ def read_image(path: str):
     if image.isNull() and os.path.splitext(path)[1].lower() in (".heic", ".heif", ".avif") and shutil.which("heif-convert"):
         with tempfile.TemporaryDirectory(prefix="rsc-heif-") as folder:
             out = os.path.join(folder, "a.png")
-            subprocess.run(["heif-convert", path, out], capture_output=True)
+            subprocess.run(["heif-convert", path, out], capture_output=True, **NO_WINDOW)
             image = QImage(out) if os.path.exists(out) else QImage()
             image = image.copy()
     if image.isNull() and is_heic(path) and ON_WINDOWS:
@@ -2571,7 +2573,7 @@ def write_image(image, target: str, key: str, quality: int) -> None:
         with tempfile.TemporaryDirectory(prefix="rsc-heif-") as folder:
             png = os.path.join(folder, "a.png")
             image.save(png, "PNG")
-            result = subprocess.run(["heif-enc", "-q", str(quality or 50), "-o", target, png], capture_output=True, text=True)
+            result = subprocess.run(["heif-enc", "-q", str(quality or 50), "-o", target, png], capture_output=True, text=True, **NO_WINDOW)
             if result.returncode == 0 and os.path.exists(target):
                 return
     if os.path.exists(target):
@@ -2771,7 +2773,7 @@ def ocr_pdf_pages(path: str, folder: str) -> list[tuple[str | None, str | None]]
         return pages
     if not shutil.which("pdftoppm"):
         raise RuntimeError(T("Na čítanie PDF treba poppler-utils: sudo apt install poppler-utils"))
-    text = subprocess.run(["pdftotext", "-layout", "--", path, "-"], capture_output=True, timeout=300).stdout.decode("utf-8", "replace") \
+    text = subprocess.run(["pdftotext", "-layout", "--", path, "-"], capture_output=True, timeout=300, **NO_WINDOW).stdout.decode("utf-8", "replace") \
         if shutil.which("pdftotext") else ""
     # Po stranách (pdftotext ich delí znakom \f), ako na macOS a Windowse: v zmiešanom PDF sa naskenované
     # strany rozpoznajú a strany s textom sa len prevezmú.
@@ -2780,7 +2782,7 @@ def ocr_pdf_pages(path: str, folder: str) -> list[tuple[str | None, str | None]]
         texts.pop()
     if texts and all(len(t.strip()) > 20 for t in texts):
         return [(t, None) for t in texts]
-    done = subprocess.run(["pdftoppm", "-r", "200", "-png", "--", path, os.path.join(folder, "page")], capture_output=True, timeout=600, check=False)
+    done = subprocess.run(["pdftoppm", "-r", "200", "-png", "--", path, os.path.join(folder, "page")], capture_output=True, timeout=600, check=False, **NO_WINDOW)
     rendered = {int(m.group(1)): os.path.join(folder, name) for name in os.listdir(folder) if (m := re.fullmatch(r"page-0*(\d+)\.png", name))}
     if done.returncode != 0 and not rendered:
         raise RuntimeError(T("„%s“ sa nedá otvoriť.") % os.path.basename(path))
@@ -3404,7 +3406,7 @@ def make_pdf(paths: list[str]) -> str:
                 raise RuntimeError(T("PDF sa nepodarilo zapísať do „%s“.") % os.path.dirname(target) + f" {error}"[:200]) from error
             return target
         command = [tool, *parts, target] if tool.endswith("pdfunite") else [tool, "--empty", "--pages", *parts, "--", target]
-        result = subprocess.run(command, capture_output=True, text=True)
+        result = subprocess.run(command, capture_output=True, text=True, **NO_WINDOW)
         if result.returncode != 0 or not os.path.exists(target):
             raise RuntimeError(T("PDF sa nepodarilo zapísať do „%s“.") % os.path.dirname(target) + " " + result.stderr.strip()[:200])
     return target
@@ -3966,7 +3968,7 @@ def set_machine_passwords(allowed: bool) -> str | None:
         command = (f"mkdir -p /etc/rsync-commander && printf '# Rsync Commander\\nsaved-passwords = {value}\\n' "
                    "> /etc/rsync-commander/policy.conf && chmod 644 /etc/rsync-commander/policy.conf")
         try:
-            done = subprocess.run(["pkexec", "/bin/sh", "-c", command], capture_output=True, text=True, timeout=300)
+            done = subprocess.run(["pkexec", "/bin/sh", "-c", command], capture_output=True, text=True, timeout=300)  # console-ok: not on Windows (pkexec)
         except (OSError, subprocess.SubprocessError) as error:
             return str(error)
         if done.returncode in (126, 127) and not done.stderr.strip():
@@ -3992,7 +3994,7 @@ class Secrets:
     def _run(arguments: list[str], text: str | None = None) -> tuple[int, str]:
         try:
             done = subprocess.run([Secrets.TOOL, *arguments], input=text, capture_output=True, text=True, timeout=30,
-                                  stdin=None if text is not None else subprocess.DEVNULL)
+                                  stdin=None if text is not None else subprocess.DEVNULL, **NO_WINDOW)
         except (OSError, subprocess.TimeoutExpired):
             return 1, ""
         return done.returncode, done.stdout
@@ -4246,7 +4248,7 @@ class AptUpdate:
     def installed_version() -> str | None:
         """Verzia balíka podľa dpkg; None = balík nie je nainštalovaný."""
         try:
-            done = subprocess.run(["dpkg-query", "-W", "-f=${Status}\t${Version}", AptUpdate.PACKAGE],
+            done = subprocess.run(["dpkg-query", "-W", "-f=${Status}\t${Version}", AptUpdate.PACKAGE],  # console-ok: not on Windows (dpkg)
                                   capture_output=True, text=True, timeout=10)
         except (OSError, subprocess.SubprocessError):
             return None
@@ -5800,7 +5802,7 @@ class Pane(QWidget):
         self.footer.setText(T("Vysúvam…"))
         QApplication.processEvents()
         try:
-            done = subprocess.run(["gio", "mount", "-e", root], capture_output=True, text=True, timeout=60,
+            done = subprocess.run(["gio", "mount", "-e", root], capture_output=True, text=True, timeout=60,  # console-ok: not on Windows (gio)
                                   encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
             failure = "" if done.returncode == 0 else (done.stderr or done.stdout).strip() or str(done.returncode)
         except (OSError, subprocess.TimeoutExpired) as error:
@@ -5977,7 +5979,7 @@ def open_in_editor(paths: list[str]) -> str | None:
     Vráti správu, keď sa niečo otvoriť nedalo."""
     chosen = editor_command(Prefs.text("editor", ""))
     if chosen:
-        subprocess.Popen([*chosen, *paths], start_new_session=True)
+        subprocess.Popen([*chosen, *paths], start_new_session=True)  # console-ok: not on Windows (editor launch)
         return None
     editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
     for candidate in ([editor] if editor else []) + ["kate", "kwrite", "gedit", "gnome-text-editor"]:
@@ -5989,12 +5991,12 @@ def open_in_editor(paths: list[str]) -> str | None:
         if not words or name in TERMINAL_EDITORS or (name == "emacs" and ("-nw" in words or "--no-window-system" in words)):
             continue
         if shutil.which(words[0]):
-            subprocess.Popen([*words, *paths], start_new_session=True)
+            subprocess.Popen([*words, *paths], start_new_session=True)  # console-ok: not on Windows (branch returns before)
             return None
     if ON_WINDOWS:
         notepad = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "notepad.exe")
         for path in paths:
-            subprocess.Popen([notepad, path])
+            subprocess.Popen([notepad, path])  # console-ok: GUI program (notepad)
         return None
     refused = [os.path.basename(path) for path in paths if risky_to_open(path)]
     for path in paths:
@@ -6088,7 +6090,7 @@ def open_external(target: str) -> None:
         for tool in (["xdg-open"], ["gio", "open"]):
             if shutil.which(tool[0]):
                 try:
-                    subprocess.Popen([*tool, target], start_new_session=True, stdin=subprocess.DEVNULL,
+                    subprocess.Popen([*tool, target], start_new_session=True, stdin=subprocess.DEVNULL,  # console-ok: not on Windows (Linux tool launcher)
                                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     return
                 except OSError:
@@ -6136,7 +6138,7 @@ def open_with_apps(paths: list[str]) -> tuple[list[dict], str]:
     for path in paths:
         mime = QMimeDatabase().mimeTypeForFile(path).name()
         try:
-            text = subprocess.run(["gio", "mime", mime], capture_output=True, text=True, timeout=5).stdout
+            text = subprocess.run(["gio", "mime", mime], capture_output=True, text=True, timeout=5).stdout  # console-ok: not on Windows (gio)
         except (OSError, subprocess.TimeoutExpired):
             return [], ""
         names, collecting = [], False
@@ -6149,7 +6151,7 @@ def open_with_apps(paths: list[str]) -> tuple[list[dict], str]:
                 names.append(line.strip())
         if not default:
             try:
-                default = subprocess.run(["xdg-mime", "query", "default", mime], capture_output=True, text=True,
+                default = subprocess.run(["xdg-mime", "query", "default", mime], capture_output=True, text=True,  # console-ok: not on Windows (xdg-mime)
                                          timeout=5).stdout.strip() if shutil.which("xdg-mime") else ""
             except (OSError, subprocess.TimeoutExpired):
                 default = ""
@@ -6168,7 +6170,7 @@ def open_with_apps(paths: list[str]) -> tuple[list[dict], str]:
 def open_with(app: dict | str, paths: list[str]) -> None:
     """Otvorí súbory vybranou aplikáciou: .desktop cez gio launch, inak priamo spustiteľný súbor."""
     if isinstance(app, dict):
-        subprocess.Popen(["gio", "launch", app["path"], *paths], start_new_session=True, stdin=subprocess.DEVNULL,
+        subprocess.Popen(["gio", "launch", app["path"], *paths], start_new_session=True, stdin=subprocess.DEVNULL,  # console-ok: not on Windows (gio launch)
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     else:
         subprocess.Popen([app, *paths], start_new_session=True, stdin=subprocess.DEVNULL,
@@ -6177,7 +6179,7 @@ def open_with(app: dict | str, paths: list[str]) -> None:
 
 def windows_open_as(path: str) -> None:
     """Okno Windowsu „Otvoriť pomocou“ so zoznamom aplikácií."""
-    subprocess.Popen(["rundll32.exe", "shell32.dll,OpenAs_RunDLL", path])
+    subprocess.Popen(["rundll32.exe", "shell32.dll,OpenAs_RunDLL", path])  # console-ok: GUI dialog (rundll32)
 
 
 def windows_recycle_bin_count() -> int:
@@ -6214,13 +6216,13 @@ def reveal_in_file_manager(paths: list[str]) -> None:
     if ON_WINDOWS:
         # Prieskumník vie označiť jednu položku; pri viacerých otvorí ich priečinok.
         if len(paths) == 1:
-            subprocess.Popen(["explorer", "/select,", os.path.normpath(paths[0])])  # noqa: S603, S607
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(paths[0])])  # noqa: S603, S607  # console-ok: GUI program (explorer)
         else:
             open_external(os.path.dirname(paths[0]))
         return
     urls = [QUrl.fromLocalFile(p).toString() for p in paths]
     try:
-        done = subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1",
+        done = subprocess.run(["gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1",  # console-ok: not on Windows (gdbus)
                                "--object-path", "/org/freedesktop/FileManager1",
                                "--method", "org.freedesktop.FileManager1.ShowItems",
                                "[" + ",".join("'" + u.replace("'", "%27") + "'" for u in urls) + "]", ""],
@@ -7633,7 +7635,7 @@ class NetworkMounts(QObject):
             except (OSError, AttributeError) as error:
                 return str(error)
         try:
-            done = subprocess.run(["gio", "mount", "-u", root], capture_output=True, text=True, timeout=10,
+            done = subprocess.run(["gio", "mount", "-u", root], capture_output=True, text=True, timeout=10,  # console-ok: not on Windows (gio)
                                   encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
             return "" if done.returncode == 0 else (done.stderr or done.stdout).strip() or str(done.returncode)
         except (OSError, subprocess.TimeoutExpired) as error:
@@ -7740,7 +7742,7 @@ class NetworkMounts(QObject):
         if ON_WINDOWS or self.delay_lock is not None or not self.mounted() or not shutil.which("systemd-inhibit"):
             return
         try:
-            self.delay_lock = subprocess.Popen(
+            self.delay_lock = subprocess.Popen(  # console-ok: not on Windows (systemd-inhibit)
                 ["systemd-inhibit", "--what=sleep", "--who=Rsync Commander", "--mode=delay",
                  "--why=" + T("Odpojenie sieťových diskov pred uspaním"), "cat"],
                 # Zámok drží, kým je otvorený vstup: keď appka zomrie, rúra sa zatvorí a „cat“ (aj zámok) skončí.
@@ -8880,7 +8882,7 @@ class DuplicateInstall:
             except OSError:
                 pass
         if shutil.which("update-desktop-database"):
-            subprocess.run(["update-desktop-database", "-q", str(Path.home() / ".local/share/applications")], check=False)
+            subprocess.run(["update-desktop-database", "-q", str(Path.home() / ".local/share/applications")], check=False)  # console-ok: not on Windows (desktop database)
 
     @staticmethod
     def offer(window: QWidget) -> None:
@@ -9352,7 +9354,7 @@ class SleepGuard:
             return
         if wanted and shutil.which("systemd-inhibit"):
             try:
-                self.process = subprocess.Popen(
+                self.process = subprocess.Popen(  # console-ok: not on Windows (systemd-inhibit)
                     ["systemd-inhibit", "--what=idle:sleep", "--who=Rsync Commander", "--mode=block",
                      "--why=" + T("Naplánovaný prenos"), "sleep", "infinity"],
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -11457,7 +11459,7 @@ class AI:
             return AI.windows_agent(agent)
         try:
             done = subprocess.run([os.environ.get("SHELL") or "/bin/sh", "-l", "-c", f"command -v {agent}"],
-                                  capture_output=True, text=True, timeout=8, stdin=subprocess.DEVNULL)
+                                  capture_output=True, text=True, timeout=8, stdin=subprocess.DEVNULL, **NO_WINDOW)
         except (OSError, subprocess.SubprocessError):
             return None
         line = (done.stdout.strip().splitlines() or [""])[-1]
@@ -12233,7 +12235,7 @@ class Terminals:
             new_console = 0x00000010  # CREATE_NEW_CONSOLE
             cwd = folder or str(Path.home())
             if terminal == "wt":
-                subprocess.Popen([AI.windows_agent("wt") or "wt", "-d", "."] + (command or []), cwd=cwd)  # noqa: S603
+                subprocess.Popen([AI.windows_agent("wt") or "wt", "-d", "."] + (command or []), cwd=cwd)  # noqa: S603  # console-ok: Windows Terminal is a window of its own
             elif command:
                 subprocess.Popen(command, cwd=cwd, creationflags=new_console)  # noqa: S603
             elif terminal == "powershell":
@@ -12242,7 +12244,7 @@ class Terminals:
                 subprocess.Popen([os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "cmd.exe")], cwd=cwd,
                                  creationflags=new_console)  # noqa: S603
             return True
-        subprocess.Popen(Terminals.linux_arguments(terminal, folder, command), cwd=folder or str(Path.home()), start_new_session=True)
+        subprocess.Popen(Terminals.linux_arguments(terminal, folder, command), cwd=folder or str(Path.home()), start_new_session=True)  # console-ok: not on Windows (Linux terminal)
         return True
 
 
@@ -14193,7 +14195,7 @@ class FileDiffDialog(QDialog):
     def open_in(self, command: list[str]) -> None:
         if ON_WINDOWS and command[0].lower().endswith((".cmd", ".bat")):
             return
-        subprocess.Popen(command + [self.left, self.right], start_new_session=not ON_WINDOWS)  # noqa: S603
+        subprocess.Popen(command + [self.left, self.right], start_new_session=not ON_WINDOWS)  # noqa: S603  # console-ok: GUI compare tool
 
 
 class Duplicates:
@@ -14359,7 +14361,7 @@ class SpaceUsage:
     def local(folder: str, cancelled=lambda: False) -> tuple[int, list[tuple[str, int, bool]]]:
         if not ON_WINDOWS:
             # Vlastná skupina procesov: po zatvorení okna či prechode inam sa zastaví sh aj bežiace du.
-            process = subprocess.Popen(["/bin/sh", "-c", SpaceUsage.command(folder)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            process = subprocess.Popen(["/bin/sh", "-c", SpaceUsage.command(folder)], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,  # console-ok: not on Windows (/bin/sh du)
                                        stdin=subprocess.DEVNULL, start_new_session=True)
             chunks: list[bytes] = []
             reader = threading.Thread(target=lambda: chunks.append(process.stdout.read()), daemon=True)
@@ -14979,7 +14981,7 @@ class SerialConsole(rsc_devices.SerialConsole):
         if SerialConsole.tool_name(tool) == "minicom":
             SerialConsole.write_minirc()
         if ON_WINDOWS:
-            subprocess.Popen(command, cwd=str(Path.home()))  # noqa: S603 – PuTTY je okno, nie konzola
+            subprocess.Popen(command, cwd=str(Path.home()))  # noqa: S603 – PuTTY je okno, nie konzola  # console-ok: PuTTY is a window, not a console
             return True
         wrapped = ["/bin/sh", "-c", 'printf "%s\\n" "$1"; sleep 2; shift; exec "$@"', "sh", SerialConsole.hint(tool)] + command
         return Terminals.open(None, wrapped)
@@ -15521,7 +15523,7 @@ class Discovery:
             found = []
             for service in Discovery.TYPES:
                 try:
-                    done = subprocess.run([avahi, "-rpkt", service[:-len(".local")]], capture_output=True, text=True,
+                    done = subprocess.run([avahi, "-rpkt", service[:-len(".local")]], capture_output=True, text=True,  # console-ok: not on Windows (avahi)
                                           timeout=seconds + 3, errors="replace")
                     found += Discovery.parse_avahi(done.stdout)
                 except (OSError, subprocess.SubprocessError):
@@ -16400,6 +16402,12 @@ class WipeDeviceDialog(QDialog):
         self.no_serial.setStyleSheet("padding: 6px 8px; border-radius: 6px; font-weight: bold; color: #4a1010; background: #f8d0d0; border: 1px solid #c05050;")
         self.no_serial.setVisible(False)
         layout.addWidget(self.no_serial)
+        # Windows: okno povolenia ukáže len „Windows PowerShell“, preto appka vopred povie, čo to je.
+        self.uac_note = QLabel("")
+        self.uac_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.uac_note.setWordWrap(True)
+        self.uac_note.setVisible(False)
+        layout.addWidget(self.uac_note)
         question, self.answer = rsc_shred.captcha()
         prompt_row = QHBoxLayout()
         prompt = QLabel(T("Na potvrdenie napíšte výsledok:") + " " + question)
@@ -16485,6 +16493,8 @@ class WipeDeviceDialog(QDialog):
         note = rsc_wipe.identity_note(device) if device else ""
         self.no_serial.setText(note)
         self.no_serial.setVisible(bool(note))
+        self.uac_note.setText(T("Windows sa teraz opýta na povolenie pre „Windows PowerShell“ (overený vydavateľ Microsoft Windows). Je to krok Rsync Commandera – vymazanie zariadenia %s. Kliknite Áno.") % rsc_wipe.describe(device) if device and ON_WINDOWS else "")
+        self.uac_note.setVisible(bool(device) and ON_WINDOWS)
         self._ready()
 
     def _ready(self) -> None:
@@ -17243,7 +17253,7 @@ class DependenciesDialog(QDialog):
         rsync, warning = found("rsync"), None
         if rsync:
             try:
-                line = subprocess.run([rsync, "--version"], capture_output=True, text=True, timeout=10).stdout.splitlines()[0]
+                line = subprocess.run([rsync, "--version"], capture_output=True, text=True, timeout=10, **NO_WINDOW).stdout.splitlines()[0]
             except (OSError, IndexError, subprocess.TimeoutExpired):
                 line = ""
             match = re.search(r"version\s+(\d+)\.(\d+)[.\d]*", line)
@@ -19667,7 +19677,7 @@ class MainWindow(QMainWindow):
         for tool in TRASH_TOOLS:
             if shutil.which(tool[0]):
                 try:
-                    subprocess.run(tool, capture_output=True, timeout=300, check=False)
+                    subprocess.run(tool, capture_output=True, timeout=300, check=False)  # console-ok: not on Windows (Linux trash tools)
                 except (OSError, subprocess.TimeoutExpired) as error:
                     errors.append(str(error))
                 break

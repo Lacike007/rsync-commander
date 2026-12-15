@@ -422,7 +422,7 @@ def move_to_trash(paths: list[str], engine: str | None = None) -> list[str]:
     if ON_MAC:
         if not engine:
             return [T("Kôš: chýba jadro appky – použite --permanent")]
-        done = subprocess.run([engine, "--trash", *paths], capture_output=True, text=True)
+        done = subprocess.run([engine, "--trash", *paths], capture_output=True, text=True)  # console-ok: not on Windows (macOS engine)
         return [line for line in done.stdout.splitlines() if line.strip()] or ([done.stderr.strip()] if done.returncode else [])
     if ON_WINDOWS:
         import ctypes
@@ -450,7 +450,7 @@ def move_to_trash(paths: list[str], engine: str | None = None) -> list[str]:
     if not gio:
         return [T("Kôš: chýba príkaz gio – použite --permanent")]
     for path in paths:
-        done = subprocess.run([gio, "trash", "--", path], capture_output=True, text=True)
+        done = subprocess.run([gio, "trash", "--", path], capture_output=True, text=True)  # console-ok: not on Windows (gio)
         if done.returncode:
             errors.append(f"{path}: {done.stderr.strip() or T('do Koša sa nedá presunúť')}")
     return errors
@@ -603,7 +603,7 @@ def _linux_block(device: str) -> dict:
 def _mac_info(path: str) -> dict:
     import plistlib
     try:
-        out = subprocess.run(["diskutil", "info", "-plist", mount_root(path)], capture_output=True, timeout=10).stdout
+        out = subprocess.run(["diskutil", "info", "-plist", mount_root(path)], capture_output=True, timeout=10).stdout  # console-ok: not on Windows (diskutil)
         return plistlib.loads(out) if out else {}
     except (OSError, subprocess.SubprocessError, ValueError):
         return {}
@@ -611,7 +611,7 @@ def _mac_info(path: str) -> dict:
 
 def _mac_mount_type(point: str) -> str:
     try:
-        out = subprocess.run(["mount"], capture_output=True, text=True, timeout=10).stdout
+        out = subprocess.run(["mount"], capture_output=True, text=True, timeout=10).stdout  # console-ok: not on Windows (mount)
     except (OSError, subprocess.SubprocessError):
         return ""
     for line in out.splitlines():

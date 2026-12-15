@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Callable
 
 ON_WINDOWS = sys.platform == "win32"
+NO_WINDOW: dict = {"creationflags": 0x08000000} if ON_WINDOWS else {}   # CREATE_NO_WINDOW: no flashing console for background tools
 ON_MAC = sys.platform == "darwin"
 
 MAX_SIZE = 2 * 10**12          # viac ako 2 TB sa neponúkne
@@ -450,7 +451,7 @@ def _system_context() -> dict:
     z /proc/cmdline (živý systém)."""
     loops: list[str] = []
     try:
-        done = subprocess.run(["losetup", "-J", "-l"], capture_output=True, text=True, timeout=15)
+        done = subprocess.run(["losetup", "-J", "-l"], capture_output=True, text=True, timeout=15)  # console-ok: not on Windows (losetup)
         if done.returncode == 0:
             loops += parse_losetup(done.stdout)
     except (OSError, subprocess.SubprocessError):
@@ -494,7 +495,7 @@ def _lsblk() -> str:
                     old.replace(",PTUUID", "").replace(",PARTUUID", "").replace(",PARTLABEL", ""),
                     old.replace(",PTUUID", "").replace(",PARTUUID", "").replace(",PARTLABEL", "").replace(",MAJ:MIN", "")):
         try:
-            done = subprocess.run(["lsblk", "-J", "-b", "-o", columns], capture_output=True, text=True, timeout=20)
+            done = subprocess.run(["lsblk", "-J", "-b", "-o", columns], capture_output=True, text=True, timeout=20)  # console-ok: not on Windows (lsblk)
         except (OSError, subprocess.SubprocessError):
             return ""
         if done.returncode == 0 and done.stdout.strip():
@@ -643,7 +644,7 @@ def list_devices(refused: list | None = None) -> list[dict]:
     if ON_WINDOWS:
         try:
             done = subprocess.run([_windows_powershell(), "-NoProfile", "-NonInteractive", "-Command", WINDOWS_LIST_SCRIPT],
-                                  capture_output=True, timeout=60)
+                                  capture_output=True, timeout=60, **NO_WINDOW)
         except (OSError, subprocess.SubprocessError):
             return []
         text = done.stdout.decode("utf-8", "replace")
@@ -699,7 +700,7 @@ def parse_mac(json_text: str, refused: list | None = None) -> list[dict]:
 
 def _mac_devices(refused: list | None = None) -> list[dict]:
     try:
-        done = subprocess.run([_mac_engine(), "--wipe-list"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+        done = subprocess.run([_mac_engine(), "--wipe-list"], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)  # console-ok: not on Windows (macOS engine)
     except (OSError, subprocess.SubprocessError, WipeError):
         return []
     return parse_mac(done.stdout.decode("utf-8", "replace"), refused) if done.returncode == 0 else []
@@ -709,7 +710,7 @@ def _wipe_mac(device: dict, fs: str, label: str, progress, cancelled: threading.
     token = _text(device.get("engine_identity"))
     if not re.fullmatch(r"disk[0-9]+", _text(device.get("id"))) or not re.fullmatch(r"[0-9a-f]{64}", token):
         raise WipeError(T("Nepodporovaný názov zariadenia: %s") % _text(device.get("id")))
-    process = subprocess.Popen([_mac_engine(), "--wipe-device", device["id"], fs, label, token],
+    process = subprocess.Popen([_mac_engine(), "--wipe-device", device["id"], fs, label, token],  # console-ok: not on Windows (macOS engine)
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     final: dict = {}
     sent = False
@@ -905,7 +906,7 @@ def udisks_available() -> bool:
     if not shutil.which("gdbus"):
         return False
     try:
-        done = subprocess.run(["gdbus", "call", "--system", "--dest", UDISKS, "--object-path", UDISKS_ROOT + "/Manager",
+        done = subprocess.run(["gdbus", "call", "--system", "--dest", UDISKS, "--object-path", UDISKS_ROOT + "/Manager",  # console-ok: not on Windows (gdbus)
                                "--method", "org.freedesktop.DBus.Properties.Get", f"{UDISKS}.Manager", "Version"],
                               capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.SubprocessError):
@@ -914,7 +915,7 @@ def udisks_available() -> bool:
 
 
 def _run(argv: list[str], timeout: int = 120) -> subprocess.CompletedProcess:
-    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)  # console-ok: not on Windows (Linux udisks helper)
 
 
 def _error_text(done: subprocess.CompletedProcess) -> str:
@@ -986,7 +987,7 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
     if cancelled.is_set():
         raise WipeCancelled("before")
     progress(0.0, T("Prepisujem celé zariadenie nulami…"))
-    process = subprocess.Popen(gdbus_format_argv(name), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    process = subprocess.Popen(gdbus_format_argv(name), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)  # console-ok: not on Windows (gdbus)
     cancel_sent = False
     last = 0.0
     job_seen = None
@@ -1288,7 +1289,7 @@ def _wipe_windows(device: dict, fs: str, label: str, progress: Callable, cancell
     argv = windows_argv(script)
     started = time.monotonic()
     expected = max(30.0, device["size"] / WINDOWS_SPEED)
-    progress(None, T("Čakám na povolenie správcu (Windows)…"))
+    progress(None, T("Čakám na povolenie Windowsu – v jeho okne kliknite Áno („Windows PowerShell“ je krok Rsync Commandera)."))
     if cancelled.is_set():
         raise WipeCancelled("before")
 
