@@ -108,6 +108,9 @@ windows_engine() {
 windows_python() {   # windows_python <skript v tui\linux>
     win "$WIN_ENV; cd '$RSC_TEST_WINDOWS_DIR\\tui'; & '$RSC_TEST_WINDOWS_PYTHON' linux\\$1 2>&1 | ForEach-Object { \"\$_\" }; exit \$LASTEXITCODE"
 }
+windows_wipe_shred() {   # skutočné Windows API (GetSystemWindowsDirectoryW, ShellExecute…) – mimo Windowsu sa len predstierajú
+    windows_python wipe_selftest.py && windows_python shred_selftest.py
+}
 windows_qt() {
     local dir="$RSC_TEST_WINDOWS_DIR"
     win "Remove-Item '$dir\\it-done.txt' -ErrorAction SilentlyContinue; schtasks /run /tn '$RSC_TEST_WINDOWS_TASK' | Out-Null
@@ -148,6 +151,7 @@ for round in {1..$REPEAT}; do
             record "windows/jadro (samotesty)" "$LOGS/$round-windows-engine.log" windows_engine
             record "windows/rscc" "$LOGS/$round-windows-rscc.log" windows_python rscc_selftest.py
             record "windows/panely (rscc ui)" "$LOGS/$round-windows-tui.log" windows_python rscc_tui_selftest.py
+            record "windows/vymazanie kľúča, prepísanie" "$LOGS/$round-windows-wipe.log" windows_wipe_shred
             (( QUICK )) || record "windows/Qt okno" "$LOGS/$round-windows-qt.log" windows_qt
         else
             print "  skip  windows (RSC_TEST_WINDOWS nie je nastavené)"

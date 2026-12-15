@@ -476,12 +476,19 @@ rsc_wipe._windows_own_letters = lambda: {"K"}
 check("$OwnLetters = 'K'" in rsc_wipe.windows_script(dev, "exfat", "x"), "Windows: písmená aplikácie sa bez zadania zistia samy")
 rsc_wipe._windows_own_letters = saved_letters
 # cesta k PowerShellu zo systémového adresára Windows, nie z premennej prostredia
+# (Na skutočnom Windowse vráti skutočný adresár – podstatné je, že nie D:\\Evil; premenná sa potom vráti.)
+real_windows = not isinstance(ctypes.windll, FakeWindll)
+saved_root = os.environ.get("SystemRoot")
 os.environ["SystemRoot"] = "D:\\Evil"
 try:
     ps = rsc_wipe._windows_powershell()
 finally:
-    os.environ.pop("SystemRoot", None)
-check(ps == "C:\\RealWin\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", f"Windows: PowerShell z GetSystemWindowsDirectoryW, nie z SystemRoot ({ps})")
+    if saved_root is None:
+        os.environ.pop("SystemRoot", None)
+    else:
+        os.environ["SystemRoot"] = saved_root
+expected_ps = ((saved_root or "C:\\Windows") if real_windows else "C:\\RealWin") + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe"
+check(ps.lower() == expected_ps.lower() and "evil" not in ps.lower(), f"Windows: PowerShell z GetSystemWindowsDirectoryW, nie z SystemRoot ({ps} / {expected_ps})")
 check(all("kód" not in rsc_wipe.windows_exit_text(c) for c in (10, 11, 12, 13, 14, 15)) and "kód 99" in rsc_wipe.windows_exit_text(99), "Windows: každý návratový kód 10–15 má vlastný text")
 check(bytes.fromhex(re.search(r"SerialHex = '([0-9a-f]*)'", script).group(1)).decode() == "WX12"
       and bytes.fromhex(re.search(r"LabelHex = '([0-9a-f]*)'", script).group(1)).decode() == "Foto", "Windows: sériové číslo a názov idú ako hex")
