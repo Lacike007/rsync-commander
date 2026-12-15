@@ -3092,8 +3092,22 @@ def start_interface(paths: list[str]) -> int:
     return rscc_tui.run(paths, sys.modules[__name__])
 
 
+def use_windows_trust_store() -> bool:
+    """Windows: Python's ssl sees only roots already in the Windows store (Windows fetches missing ones on demand
+    only for CryptoAPI users), so a fresh system fails with CERTIFICATE_VERIFY_FAILED. truststore asks Windows itself."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import truststore
+    except ImportError:
+        return False
+    truststore.inject_into_ssl()
+    return True
+
+
 def main(argv: list[str]) -> int:
     global LANG_CODE
+    use_windows_trust_store()
     # Presmerovaný výstup vo Windowse (skript, Plánovač úloh) má kódovanie cp1250/cp852: znak ako ✓ z jadra by inak
     # zhodil rscc s UnicodeEncodeError. Čo sa v kódovaní nedá zapísať, nahradí „?“.
     for stream in (sys.stdout, sys.stderr):

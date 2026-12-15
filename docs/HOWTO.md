@@ -496,6 +496,12 @@ Like *Quick Actions* in Finder: select files or folders (for example HEIC photos
   (`pip install openai-whisper`). Formats other than WAV are converted for whisper.cpp with `ffmpeg`. Both
   tools are MIT-licensed and not part of the app. Transcribing can take minutes.
 
+  **Windows, two buttons:** in **Settings → AI → Speech to Text** the button **Install whisper.cpp** downloads a pinned
+  whisper.cpp build (release b5907 from GitHub, 22 MB on x64, 4 MB on ARM64; picked by the processor), checks its size
+  and SHA-256, unpacks it safely and puts `whisper-cli.exe` with its DLLs into `%LOCALAPPDATA%\whisper.cpp\rsync-commander` (a folder owned by the app; your own `bin` next to it is never touched and wins if it has a `whisper-cli.exe`).
+  **Install ffmpeg** (also in **Help → Helper Tools**) runs `winget install Gyan.FFmpeg` in a console window; when it
+  ends, the app finds ffmpeg without a restart. pip is not needed on Windows.
+
   **Which model:** the app takes the best one installed (turbo → large-v3 → medium → small → base → tiny).
 
   | Model (file) | Size | When |

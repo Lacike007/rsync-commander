@@ -1828,6 +1828,107 @@ check(whisper_tab.delete_model(str(_inside), ask=False) and not _inside.exists()
       "whisper: model v priečinku modelov sa zmaže a prestane byť predvolený")
 check(not rc.whisper_can_delete(str(_folder_base / ".." / "x.bin")) and not rc.whisper_can_delete(str(_folder_base / "sub" / "x.bin")),
       "whisper: mazanie len priamo v priečinku modelov")
+
+# Windows: pripnuté zostavy whisper.cpp – výber podľa procesora, bezpečné rozbalenie, vyrovnanie Release/, SHA-256 (bez siete)
+import hashlib  # noqa: E402
+import io  # noqa: E402
+_x64, _arm = rc.WHISPER_WINDOWS_BUILDS["x64"], rc.WHISPER_WINDOWS_BUILDS["arm64"]
+check(rc.whisper_windows_build("AMD64") == _x64 and rc.whisper_windows_build("x86_64") == _x64
+      and rc.whisper_windows_build("ARM64") == _arm and rc.whisper_windows_build("aarch64") == _arm
+      and rc.whisper_windows_build("x86") is None and rc.whisper_windows_build("armv7l") is None,
+      "whisper Windows: zostava sa vyberie podľa procesora, iný procesor nemá tlačidlo")
+check(_x64[0] == "whisper-blas-bin-x64.zip" and _x64[1] == 21955392 and _x64[2].startswith("98a4691e")
+      and _arm[0] == "whisper-bin-win-cpu-arm64.zip" and _arm[1] == 4379517 and _arm[2].startswith("4e522946")
+      and rc.WHISPER_WINDOWS_URL == "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/",
+      "whisper Windows: pripnuté súbory, veľkosti a SHA-256")
+
+
+def _make_zip(entries: dict, symlinks: tuple = ()) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+        for name in symlinks:
+            info = zipfile.ZipInfo(name)
+            info.create_system = 3
+            info.external_attr = 0o120777 << 16
+            archive.writestr(info, "target")
+    return buffer.getvalue()
+
+
+_zbase = base / "whisper-zip"
+_zbase.mkdir(exist_ok=True)
+_bad_cases = {"..": {"../x": b"1"}, "podpriečinok ..": {"a/../../x": b"1"}, "absolútna cesta": {"/abs.exe": b"1"},
+              "písmeno jednotky": {"C:/x.exe": b"1"}, "jednotka s opačnou lomkou": {"C:\\x.exe": b"1"},
+              "UNC": {"\\\\server\\share\\x.exe": b"1"}, "alternatívny prúd": {"Release/a.exe:evil": b"1"}}
+for _label, _entries in _bad_cases.items():
+    _zip = _zbase / "bad.zip"
+    _zip.write_bytes(_make_zip(_entries))
+    _out = _zbase / "out-bad"
+    shutil.rmtree(_out, ignore_errors=True)
+    try:
+        rc.whisper_zip_extract(str(_zip), str(_out))
+        check(False, f"whisper zip: {_label} sa má odmietnuť")
+    except ValueError:
+        check(not (_zbase / "x").exists() and not (base / "x").exists() and not list(_out.rglob("*")) if _out.exists() else True,
+              f"whisper zip: {_label} sa odmietne a nič sa nezapíše")
+_zip = _zbase / "link.zip"
+_zip.write_bytes(_make_zip({"Release/whisper-cli.exe": b"MZ"}, symlinks=("Release/odkaz.dll",)))
+try:
+    rc.whisper_zip_extract(str(_zip), str(_zbase / "out-link"))
+    check(False, "whisper zip: symlink sa má odmietnuť")
+except ValueError:
+    check(True, "whisper zip: symlink sa odmietne")
+_good_zip = _make_zip({"Release/whisper-cli.exe": b"MZcli", "Release/ggml.dll": b"MZdll", "Release/whisper.dll": b"MZw"})
+_flat_zip = _make_zip({"whisper-cli.exe": b"MZcli", "whisper.dll": b"MZw"})
+
+
+def _opener_for(data: bytes):
+    return lambda _url: io.BytesIO(data)
+
+
+def _entry_for(data: bytes, name: str = "fake.zip", sha: str | None = None) -> tuple:
+    return (name, len(data), sha or hashlib.sha256(data).hexdigest())
+
+
+_progress_log: list = []
+_root = _zbase / "root"
+(_root / "rsync-commander").mkdir(parents=True)
+(_root / "rsync-commander" / "stary.txt").write_text("stará zostava")
+(_root / "rsync-commander" / rc.WHISPER_MARKER).write_text("stara\n")
+(_root / "bin").mkdir()
+(_root / "bin" / "moj-whisper-cli.exe").write_text("používateľov")
+_state = rc.whisper_install_cpp(_entry_for(_good_zip), str(_root), _opener_for(_good_zip), _progress_log.append, lambda: False, "https://example.invalid/fake.zip")
+check(_state == ("ok", None) and (_root / "rsync-commander" / "whisper-cli.exe").read_bytes() == b"MZcli" and (_root / "rsync-commander" / "ggml.dll").exists()
+      and not (_root / "rsync-commander" / "Release").exists() and not (_root / "rsync-commander" / "stary.txt").exists()
+      and not [n for n in os.listdir(_root) if n.startswith((".install-", ".old-", ".download-"))] and -1 in _progress_log and -2 in _progress_log,
+      "whisper Windows: zostava s Release/ sa vyrovná priamo do priečinka appky, ten so značkou sa vymení, nič nezostane")
+check((_root / "bin" / "moj-whisper-cli.exe").read_text() == "používateľov" and (_root / "rsync-commander" / rc.WHISPER_MARKER).read_text().startswith("fake.zip\n"),
+      "whisper Windows: vlastná bin používateľa ostane nedotknutá, značka nesie názov a SHA-256")
+_state = rc.whisper_install_cpp(_entry_for(_flat_zip), str(_root), _opener_for(_flat_zip), lambda _d: None, lambda: False, "https://example.invalid/fake.zip")
+check(_state == ("ok", None) and not (_root / "rsync-commander" / "ggml.dll").exists() and (_root / "rsync-commander" / "whisper.dll").is_file()
+      and (_root / "bin" / "moj-whisper-cli.exe").exists(), "whisper Windows: druhá inštalácia vymení len priečinok so značkou")
+(_root / "rsync-commander" / rc.WHISPER_MARKER).unlink()
+_state = rc.whisper_install_cpp(_entry_for(_good_zip), str(_root), _opener_for(_good_zip), lambda _d: None, lambda: False, "https://example.invalid/fake.zip")
+check(_state[0] == "error" and (_root / "rsync-commander" / "whisper.dll").exists(), "whisper Windows: priečinok bez značky appky sa nevymení")
+shutil.rmtree(_root / "rsync-commander")
+_state = rc.whisper_install_cpp(_entry_for(_flat_zip), str(_root), _opener_for(_flat_zip), lambda _d: None, lambda: False, "https://example.invalid/fake.zip")
+check(_state == ("ok", None) and (_root / "rsync-commander" / "whisper-cli.exe").is_file() and (_root / "rsync-commander" / "whisper.dll").is_file(),
+      "whisper Windows: zostava bez podpriečinka funguje tiež")
+(_root / "rsync-commander" / "stary.txt").write_text("ostane")
+_state = rc.whisper_install_cpp(_entry_for(_good_zip, sha="0" * 64), str(_root), _opener_for(_good_zip), lambda _d: None, lambda: False, "https://example.invalid/fake.zip")
+check(_state[0] == "checksum" and (_root / "rsync-commander" / "stary.txt").exists() and not (_root / "rsync-commander" / "ggml.dll").exists()
+      and not [n for n in os.listdir(_root) if n.startswith((".install-", ".old-", ".download-"))],
+      "whisper Windows: nesedí SHA-256 – nič sa nenainštaluje, pôvodná bin ostane")
+_evil = _make_zip({"Release/whisper-cli.exe": b"MZ", "../../utek.exe": b"x"})
+_state = rc.whisper_install_cpp(_entry_for(_evil), str(_root), _opener_for(_evil), lambda _d: None, lambda: False, "https://example.invalid/fake.zip")
+check(_state[0] == "error" and (_root / "rsync-commander" / "stary.txt").exists() and not (_zbase / "utek.exe").exists() and not (base / "utek.exe").exists(),
+      "whisper Windows: archív s ../ sa odmietne a bin ostane nedotknutá")
+_nocli = _make_zip({"Release/ggml.dll": b"MZ"})
+_state = rc.whisper_install_cpp(_entry_for(_nocli), str(_root), _opener_for(_nocli), lambda _d: None, lambda: False, "https://example.invalid/fake.zip")
+check(_state[0] == "error" and (_root / "rsync-commander" / "stary.txt").exists(), "whisper Windows: archív bez whisper-cli.exe sa odmietne")
+_state = rc.whisper_install_cpp(_entry_for(_good_zip), str(_root), _opener_for(_good_zip), lambda _d: None, lambda: True, "https://example.invalid/fake.zip")
+check(_state[0] == "cancelled" and (_root / "rsync-commander" / "stary.txt").exists(), "whisper Windows: zrušenie nechá bin nedotknutú")
 # Stiahnutie bez siete: falošný zdroj s dátami; zlý súčet sa zmaže, dobrý sa premenuje, zrušenie nezanechá nič
 class _Stream(_io.BytesIO):
     def __enter__(self):

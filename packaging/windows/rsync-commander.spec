@@ -19,7 +19,7 @@ a = Analysis(
     ],
     # Spájanie PDF (pypdf): na Windowse nie je pdfunite. HEIC číta systém Windowsu (rozšírenia
     # z Microsoft Store) – vlastný kodek HEVC sa nepribaľuje (patenty, GPL kodéru x265).
-    hiddenimports=["pypdf"],
+    hiddenimports=["pypdf", "truststore"],
     excludes=["tkinter", "pytest", "PyInstaller", "PIL", "pillow_heif"],
     noarchive=False,
 )
@@ -32,7 +32,7 @@ b = Analysis(
     [str(ROOT / "linux" / "rscc.py")],
     pathex=[str(ROOT / "linux")],
     datas=[(str(ROOT / "linux" / "l10n.json"), ".")] + collect_data_files("textual"),
-    hiddenimports=["rscc_tui", "rsc_devices", "rsc_shred", "rsc_wipe", "rscc_mcp"] + collect_submodules("textual") + collect_submodules("rich")
+    hiddenimports=["rscc_tui", "rsc_devices", "rsc_shred", "rsc_wipe", "rscc_mcp", "truststore"] + collect_submodules("textual") + collect_submodules("rich")
     + collect_submodules("pygments"),
     excludes=["tkinter", "pytest", "PyInstaller", "PIL", "pillow_heif", "PySide6", "shiboken6", "cryptography", "pypdf"],
     noarchive=False,

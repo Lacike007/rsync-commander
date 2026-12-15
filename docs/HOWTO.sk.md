@@ -479,6 +479,12 @@ Ako *Rýchle akcie* vo Finderi: označte súbory alebo priečinky (napríklad fo
   inú cestu určí `RSC_WHISPER_MODEL`), alebo OpenAI Whisper (`pip install openai-whisper`). Iné formáty než WAV
   whisper.cpp dostane cez `ffmpeg`. Obe nástroje majú licenciu MIT a nie sú súčasťou appky. Prepis môže trvať minúty.
 
+  **Windows, dve tlačidlá:** v **Nastavenia → AI → Prepis reči** tlačidlo **Nainštalovať whisper.cpp** stiahne
+  pripnuté zostavenie whisper.cpp (vydanie b5907 z GitHubu, 22 MB pre x64, 4 MB pre ARM64; vyberie sa podľa
+  procesora), overí veľkosť a SHA-256, bezpečne ho rozbalí a `whisper-cli.exe` s knižnicami DLL uloží do
+  `%LOCALAPPDATA%\whisper.cpp\rsync-commander` (priečinok patrí appke; vaša vlastná `bin` vedľa sa nikdy nemení a vyhráva, ak má `whisper-cli.exe`). **Nainštalovať ffmpeg** (aj v **Pomocník → Pomocné nástroje**) spustí
+  `winget install Gyan.FFmpeg` v okne konzoly; po skončení ho appka nájde bez reštartu. pip na Windowse netreba.
+
   **Ktorý model:** appka vezme najlepší nainštalovaný (turbo → large-v3 → medium → small → base → tiny).
 
   | Model (súbor) | Veľkosť | Kedy |

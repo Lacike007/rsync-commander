@@ -46,7 +46,7 @@ Jadro pre Linux (deb aj tar.gz) má v sebe zabudovanú knižnicu Swiftu, Foundat
 (`/usr/share/doc/rsync-commander`, v tar.gz priečinok `licenses`).
 
 Inštalátor pre Windows obsahuje aj samostatné programy a knižnice s vlastnými licenciami: Python (PSF),
-Qt, PySide6 a Shiboken6 (LGPL-3.0), cryptography s OpenSSL (Apache-2.0), pypdf (BSD), zavádzač
+Qt, PySide6 a Shiboken6 (LGPL-3.0), cryptography s OpenSSL (Apache-2.0), pypdf (BSD), truststore (MIT), zavádzač
 PyInstalleru (GPL-2.0 s výnimkou pre zavádzač), runtime Swiftu a Foundation (Apache-2.0) s ICU (Unicode
 License v3), libxml2 (MIT), libcurl (licencia curl) a zlib, runtime Microsoft Visual C++ a z
 [MSYS2](https://www.msys2.org) rsync, OpenSSH (ssh, ssh-keygen), bsdtar, bash (`sh.exe`), coreutils
@@ -65,7 +65,7 @@ založí issue. Oprava sa k používateľom Windowsu dostane s ďalším vydaní
 
 Nástroje, ktoré appka len spúšťa, ak sú nainštalované (Homebrew rsync, 7-Zip, LibreOffice, heif-convert,
 pdfunite, tesseract, nástroje na porovnávanie súborov ako VS Code, Meld, KDiff3 či WinMerge, AI agenti Claude Code,
-Gemini CLI a Codex), v appke nie sú a platia pre ne ich vlastné licencie; zoznam s účelom každého je
+Gemini CLI a Codex), v appke nie sú a platia pre ne ich vlastné licencie (na Windowse appka na požiadanie po kliknutí stiahne whisper.cpp, MIT, a v zostave x64 BLAS aj OpenBLAS, BSD-3-Clause, z pripnutého vydania b5907 na GitHube a overí SHA-256; nikdy nie je pribalený, a ffmpeg z wingetu je vlastná inštalácia používateľa); zoznam s účelom každého je
 v **Pomocník → Pomocné nástroje**. Funkcie AI bez kľúča len otvárajú stránky služieb Claude, ChatGPT a Gemini
 a kontrola súčtov len stránku VirusTotal – appka do nich nič sama neposiela. API služieb Anthropic, OpenAI
 a Google appka volá len vtedy, keď v Nastaveniach → AI → AI s kľúčom zadáte vlastný kľúč, a len po kliknutí na

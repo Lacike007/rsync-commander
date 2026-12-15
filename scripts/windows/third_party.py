@@ -20,6 +20,7 @@ PYTHON_PACKAGES = [
     ("cffi", "cffi", "MIT-0", "https://github.com/python-cffi/cffi"),
     ("pycparser", "pycparser", "BSD-3-Clause", "https://github.com/eliben/pycparser"),
     ("pypdf", "pypdf (spájanie PDF)", "BSD-3-Clause", "https://github.com/py-pdf/pypdf"),
+    ("truststore", "truststore (koreňové certifikáty Windowsu pre https)", "MIT", "https://github.com/sethmlarson/truststore"),
     # Dvojpanelové rozhranie rscc v termináli (rscc.exe)
     ("textual", "Textual (rozhranie rscc v termináli)", "MIT", "https://github.com/Textualize/textual"),
     ("rich", "Rich", "MIT", "https://github.com/Textualize/rich"),

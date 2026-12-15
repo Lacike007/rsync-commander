@@ -2,7 +2,7 @@
 #   powershell -File scripts\windows\package.ps1 -Engine build\windows\RsyncCommander
 # Vstup: priečinok s jadrom (RsyncCommander.exe, knižnice Swiftu, tools\) – v CI ho skladá krok pred týmto.
 # Výstup: build\windows\app\Rsync Commander\ (spustiteľné bez inštalácie) a dist\rsync-commander-<verzia>-windows-x64-setup.exe.
-# Treba: Python s balíkmi z packaging/windows/requirements.txt (pip install --require-hashes -r …: PySide6-Essentials, cryptography, pyinstaller, pillow len na ikonu, pypdf); Inno Setup 6 (ISCC).
+# Treba: Python s balíkmi z packaging/windows/requirements.txt (pip install --require-hashes -r …: PySide6-Essentials, cryptography, pyinstaller, pillow len na ikonu, pypdf, truststore); Inno Setup 6 (ISCC).
 param([string]$Engine = "build\windows\RsyncCommander")
 $ErrorActionPreference = "Stop"
 $root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path

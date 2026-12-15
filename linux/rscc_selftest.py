@@ -893,5 +893,26 @@ esac
     # MCP: server → server ostáva odmietnuté.
     check("mcp: server → server ostáva odmietnuté", _refused({"mode": "copy", "sources": ["srvA:/x"], "destination": "srvB:/y"}))
 
+# Windows: koreňové certifikáty zo systému cez truststore (ssl v Pythone ich inak nenájde na čerstvom Windowse)
+import types  # noqa: E402
+_calls = []
+_fake = types.ModuleType("truststore")
+_fake.inject_into_ssl = lambda: _calls.append(1)
+_real_platform, _real_mod = sys.platform, sys.modules.get("truststore")
+try:
+    sys.modules["truststore"] = _fake
+    sys.platform = "linux"
+    check("truststore: mimo Windowsu sa nevolá", rscc.use_windows_trust_store() is False and not _calls)
+    sys.platform = "win32"
+    check("truststore: na Windowse sa volá", rscc.use_windows_trust_store() is True and _calls == [1])
+    sys.modules["truststore"] = None  # import zlyhá → ostáva staré správanie
+    check("truststore: bez balíka bez chyby", rscc.use_windows_trust_store() is False)
+finally:
+    sys.platform = _real_platform
+    if _real_mod is None:
+        sys.modules.pop("truststore", None)
+    else:
+        sys.modules["truststore"] = _real_mod
+
 print("Všetko prešlo." if not failed else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

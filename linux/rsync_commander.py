@@ -21,6 +21,7 @@ import math
 import html
 import json
 import os
+import platform
 import posixpath
 import re
 import secrets
@@ -1105,7 +1106,7 @@ EN = {
     "V súbore „%s“ sa nenašla žiadna reč.": "No speech was found in “%s”.",
     "%s skončil s chybou %s": "%s failed with error %s",
     "Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (z balíka vašej distribúcie alebo z https://github.com/ggml-org/whisper.cpp, plus model ggml-large-v3-turbo-q5_0.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet.": "Speech to text needs whisper on this computer: whisper.cpp (from your distribution or https://github.com/ggml-org/whisper.cpp, plus the ggml-large-v3-turbo-q5_0.bin model) or OpenAI Whisper (pip install openai-whisper). Nothing is sent to the internet.",
-    "Na prepis formátu „%s“ cez whisper.cpp treba ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg), alebo použite súbor WAV.": "Transcribing the “%s” format with whisper.cpp needs ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg), or use a WAV file.",
+    "Na prepis formátu „%s“ cez whisper.cpp treba ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install Gyan.FFmpeg), alebo použite súbor WAV.": "Transcribing the “%s” format with whisper.cpp needs ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install Gyan.FFmpeg), or use a WAV file.",
     "V súboroch sa nenašiel žiadny text: %s": "No text was found in the files: %s",
     "„%s“ sa nedá otvoriť.": "“%s” cannot be opened.",
     "Na rozpoznanie textu treba tesseract: sudo apt install tesseract-ocr tesseract-ocr-slk": "Recognizing text needs tesseract: sudo apt install tesseract-ocr tesseract-ocr-slk",
@@ -1584,7 +1585,7 @@ EN = {
     "whisper.cpp: %s": "whisper.cpp: %s",
     "whisper.cpp nie je nainštalovaný – nainštalujte ho z balíka distribúcie alebo z https://github.com/ggml-org/whisper.cpp": "whisper.cpp is not installed – install it from your distribution’s package or https://github.com/ggml-org/whisper.cpp",
     "ffmpeg: %s": "ffmpeg: %s",
-    "ffmpeg chýba – súbory okrem WAV sa neprevedú (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg)": "ffmpeg is missing – files other than WAV will not be converted (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg)",
+    "ffmpeg chýba – súbory okrem WAV sa neprevedú (Linux: sudo apt install ffmpeg, Windows: winget install Gyan.FFmpeg)": "ffmpeg is missing – files other than WAV will not be converted (Linux: sudo apt install ffmpeg, Windows: winget install Gyan.FFmpeg)",
     "Použije sa: %s": "Will be used: %s",
     "všetky jazyky": "all languages",
     "len angličtina": "English only",
@@ -1616,6 +1617,23 @@ EN = {
     "whisper.cpp z balíka distribúcie alebo https://github.com/ggml-org/whisper.cpp, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "whisper.cpp from your distribution’s package or https://github.com/ggml-org/whisper.cpp, or pip install openai-whisper – models are managed in Settings → AI → Speech to Text",
     "https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči": "https://github.com/ggml-org/whisper.cpp/releases, or pip install openai-whisper – models are managed in Settings → AI → Speech to Text",
     "Prepis reči": "Speech to Text",
+    "Nainštalovať whisper.cpp": "Install whisper.cpp",
+    "Nainštalovať ffmpeg": "Install ffmpeg",
+    "whisper.cpp nie je nainštalovaný – nainštalujte ho tlačidlom nižšie": "whisper.cpp is not installed – install it with the button below",
+    "whisper.cpp (licencia MIT) sa stiahne z https://github.com/ggml-org/whisper.cpp (%s) do priečinka %s a pred použitím sa overí kontrolný súčet.": "whisper.cpp (MIT licence) is downloaded from https://github.com/ggml-org/whisper.cpp (%s) into the folder %s and its checksum is verified before use.",
+    "Pre tento procesor nie je hotový balík whisper.cpp – stiahnite ho z https://github.com/ggml-org/whisper.cpp/releases": "There is no ready-made whisper.cpp build for this processor – download it from https://github.com/ggml-org/whisper.cpp/releases",
+    "ffmpeg sa nainštaluje cez winget (Gyan.FFmpeg) v samostatnom okne konzoly.": "ffmpeg is installed with winget (Gyan.FFmpeg) in a separate console window.",
+    "winget nie je k dispozícii – nainštalujte ffmpeg ručne (winget install Gyan.FFmpeg)": "winget is not available – install ffmpeg manually (winget install Gyan.FFmpeg)",
+    "Inštalácia ffmpeg zlyhala: %s": "ffmpeg installation failed: %s",
+    "Inštalácia ffmpeg beží v okne konzoly. Keď skončí, stav sa obnoví sám.": "The ffmpeg installation is running in a console window. When it finishes, the status refreshes by itself.",
+    "✓ ffmpeg je nainštalovaný.": "✓ ffmpeg is installed.",
+    "ffmpeg sa zatiaľ nenašiel – po dokončení inštalácie kliknite na Skontrolovať znova.": "ffmpeg was not found yet – click Check Again when the installation is done.",
+    "Sťahujem whisper.cpp (%s)…": "Downloading whisper.cpp (%s)…",
+    "Rozbaľujem whisper.cpp…": "Unpacking whisper.cpp…",
+    "✓ whisper.cpp je nainštalovaný: %s": "✓ whisper.cpp is installed: %s",
+    "Inštalácia whisper.cpp zlyhala: %s": "whisper.cpp installation failed: %s",
+    "Prepis reči potrebuje whisper.cpp a model: nainštalujte ich v Nastavenia → AI → Prepis reči (tlačidlo Nainštalovať whisper.cpp). Nič sa neposiela na internet.": "Speech to text needs whisper.cpp and a model: install them in Settings → AI → Speech to Text (Install whisper.cpp button). Nothing is sent to the internet.",
+    "Nastavenia → AI → Prepis reči → Nainštalovať whisper.cpp (modely sa spravujú tam)": "Settings → AI → Speech to Text → Install whisper.cpp (models are managed there)",
 }
 
 
@@ -2841,8 +2859,32 @@ def whisper_tool_dirs() -> list[str]:
     dirs = [os.path.join(home, ".local", "bin"), os.path.join(home, "bin"), "/usr/local/bin", "/usr/bin"]
     local = os.environ.get("LOCALAPPDATA")
     if local:
-        dirs += [os.path.join(local, "whisper.cpp"), os.path.join(local, "whisper.cpp", "bin")]
+        dirs += [os.path.join(local, "whisper.cpp"), os.path.join(local, "whisper.cpp", "bin"),
+                 os.path.join(local, "whisper.cpp", WHISPER_APP_FOLDER),   # po vlastnej bin používateľa: jeho whisper-cli vyhráva
+                 os.path.join(local, "Microsoft", "WinGet", "Links")]   # tam winget dáva odkazy na prenosné programy (ffmpeg)
     return dirs
+
+
+def windows_registry_path() -> list[str]:
+    """Windows: PATH používateľa a počítača priamo z registra (rozbalené %PREMENNÉ%), aby sa program nainštalovaný
+    počas behu (winget install Gyan.FFmpeg) našiel bez reštartu appky. Inde prázdny zoznam."""
+    if not ON_WINDOWS:
+        return []
+    try:
+        import winreg
+    except ImportError:
+        return []
+    found: list[str] = []
+    for hive, sub in ((winreg.HKEY_CURRENT_USER, "Environment"),
+                      (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+        try:
+            with winreg.OpenKey(hive, sub) as key:
+                value, _kind = winreg.QueryValueEx(key, "Path")
+        except OSError:
+            continue
+        if isinstance(value, str):
+            found += [os.path.expandvars(part) for part in value.split(os.pathsep)]
+    return found
 
 
 def whisper_model_dirs() -> list[str]:
@@ -2869,8 +2911,9 @@ def whisper_tool(name: str) -> str | None:
         # Na Windowse shutil.which hľadá najprv v aktuálnom priečinku – podhodený whisper-cli.exe/ffmpeg.exe by sa spustil.
         # Hľadáme preto len v PATH a v známych priečinkoch, bez prázdnych položiek, "." a aktuálneho priečinka.
         cwd = os.path.normcase(os.path.realpath(os.getcwd()))
-        entries = [e for e in os.environ.get("PATH", "").split(os.pathsep) + whisper_tool_dirs()
-                   if e.strip() and e.strip() != "." and os.path.normcase(os.path.realpath(e.strip('"'))) != cwd]
+        raw = [os.path.expandvars(e.strip().strip('"')) for e in
+               os.environ.get("PATH", "").split(os.pathsep) + windows_registry_path() + whisper_tool_dirs()]
+        entries = [e for e in raw if e and e != "." and os.path.normcase(os.path.realpath(e)) != cwd]
         # Vlastné hľadanie namiesto shutil.which: to na Windowse aktuálny priečinok pridáva aj pri zadanom path=.
         found = None
         for entry in entries:
@@ -3038,9 +3081,9 @@ def whisper_open_url(url: str):
     return urllib.request.build_opener(_HTTPSOnlyRedirect).open(urllib.request.Request(url, headers={"User-Agent": "rsync-commander"}), timeout=30)
 
 
-def whisper_download(entry: tuple, folder: str, opener, progress, cancelled) -> tuple[str, str | None]:
+def whisper_download(entry: tuple, folder: str, opener, progress, cancelled, url: str | None = None) -> tuple[str, str | None]:
     """Stiahne model z katalógu do súboru .download-… v priečinku modelov, overí veľkosť a SHA-256 a až potom ho premenuje.
-    Vráti (stav, text): "ok" | "cancelled" | "error" (+ slovenský text chyby, bez prekladu). Adresa je vždy len súbor z katalógu."""
+    Vráti (stav, text): "ok" | "cancelled" | "error" (+ slovenský text chyby, bez prekladu). Adresa je vždy len súbor z katalógu (alebo pripnutá adresa balíka whisper.cpp pre Windows, parameter url)."""
     file, size, sha256 = entry[0], entry[1], entry[2]
     staging = os.path.join(folder, f".download-{uuid.uuid4().hex}")
     try:   # zvyšky po prerušených sťahovaniach: len bežné súbory, symlinky sa nenasledujú
@@ -3055,7 +3098,7 @@ def whisper_download(entry: tuple, folder: str, opener, progress, cancelled) -> 
         pass
     try:
         os.makedirs(folder, exist_ok=True)
-        with opener(WHISPER_URL_BASE + file) as response, open(staging, "wb") as out:
+        with opener(url or WHISPER_URL_BASE + file) as response, open(staging, "wb") as out:
             done = 0
             while True:
                 if cancelled():
@@ -3100,6 +3143,152 @@ def whisper_download(entry: tuple, folder: str, opener, progress, cancelled) -> 
     return "ok", None
 
 
+# Windows: pripnuté zostavy whisper.cpp z vydania b5907 (ggml-org/whisper.cpp, licencia MIT; x64 zostava BLAS obsahuje aj
+# OpenBLAS, BSD-3-Clause). Sťahujú sa na požiadanie z GitHubu, nie sú súčasťou appky. (súbor, veľkosť, SHA-256)
+WHISPER_WINDOWS_URL = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/"
+WHISPER_WINDOWS_BUILDS = {
+    "x64": ("whisper-blas-bin-x64.zip", 21_955_392, "98a4691eb23a3a2afe91b0773bea5b2b4bcd5e7432a49e588724e84268711f11"),
+    "arm64": ("whisper-bin-win-cpu-arm64.zip", 4_379_517, "4e522946827dcbc517d3cd7ee8d6cfe760e8143076924ac8513622694aa3ccfd"),
+}
+WHISPER_APP_FOLDER = "rsync-commander"   # priečinok vlastnený appkou v %LOCALAPPDATA%\\whisper.cpp; vlastná bin používateľa sa nikdy nemení
+WHISPER_MARKER = ".installed-by-rsync-commander"
+WHISPER_ZIP_MAX_FILES = 1000
+WHISPER_ZIP_MAX_BYTES = 600_000_000
+
+
+def whisper_windows_build(machine: str | None = None) -> tuple | None:
+    """Zostava whisper.cpp pre tento procesor (ARM64 → arm64, AMD64 / x86_64 → x64) alebo None."""
+    arch = (machine if machine is not None else platform.machine()).upper()
+    if arch in ("ARM64", "AARCH64"):
+        return WHISPER_WINDOWS_BUILDS["arm64"]
+    if arch in ("AMD64", "X86_64"):
+        return WHISPER_WINDOWS_BUILDS["x64"]
+    return None
+
+
+def whisper_zip_extract(zip_path: str, dest: str) -> int:
+    """Bezpečné rozbalenie do prázdneho priečinka dest: odmietne absolútne názvy, písmená jednotiek, „..“, alternatívne
+    prúdy (:), symlinky a reparse body, príliš veľa súborov alebo bajtov; súbory sa vytvárajú výhradne novo (mode xb).
+    Chyba = ValueError (alebo zipfile.BadZipFile / OSError). Vráti počet rozbalených súborov."""
+    os.makedirs(dest, exist_ok=True)
+    base = os.path.realpath(dest)
+    count = total = 0
+    with zipfile.ZipFile(zip_path) as archive:
+        infos = archive.infolist()
+        if len(infos) > WHISPER_ZIP_MAX_FILES:
+            raise ValueError("archív má príliš veľa položiek")
+        if sum(i.file_size for i in infos) > WHISPER_ZIP_MAX_BYTES:
+            raise ValueError("archív je po rozbalení príliš veľký")
+        plan = []
+        for info in infos:
+            name = info.filename.replace("\\", "/")
+            parts = [p for p in name.split("/") if p not in ("", ".")]
+            if (not name or name.startswith("/") or "\0" in name or re.match(r"^[A-Za-z]:", name)
+                    or ".." in parts or any(":" in p for p in parts)):
+                raise ValueError("nebezpečný názov v archíve: %r" % info.filename)
+            mode = info.external_attr >> 16
+            if stat.S_ISLNK(mode) or (info.external_attr & 0x400):
+                raise ValueError("archív obsahuje odkaz (symlink): %r" % info.filename)
+            target = os.path.join(base, *parts) if parts else base
+            if os.path.commonpath([base, os.path.realpath(target)]) != base:
+                raise ValueError("názov mimo cieľového priečinka: %r" % info.filename)
+            plan.append((info, target, name.endswith("/") or info.is_dir()))
+        for info, target, is_dir in plan:
+            if is_dir:
+                os.makedirs(target, exist_ok=True)
+                continue
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            written = 0
+            with archive.open(info) as source, open(target, "xb") as out:
+                while True:
+                    chunk = source.read(1024 * 1024)
+                    if not chunk:
+                        break
+                    written += len(chunk)
+                    total += len(chunk)
+                    if written > info.file_size or total > WHISPER_ZIP_MAX_BYTES:
+                        raise ValueError("súbor v archíve je väčší, než udáva hlavička")
+                    out.write(chunk)
+            count += 1
+    return count
+
+
+def whisper_cli_folder(extracted: str) -> str | None:
+    """Priečinok s whisper-cli.exe: priamo v rozbalenom priečinku, alebo v jeho podpriečinku (zostavy majú Release/)."""
+    for candidate in [extracted] + sorted(os.path.join(extracted, d) for d in os.listdir(extracted)):
+        if os.path.isdir(candidate) and not os.path.islink(candidate) and os.path.isfile(os.path.join(candidate, "whisper-cli.exe")):
+            return candidate
+    return None
+
+
+def whisper_install_cpp(entry: tuple, root: str, opener, progress, cancelled, url: str | None = None) -> tuple[str, str | None]:
+    """Stiahne zostavu whisper.cpp (overí veľkosť a SHA-256), bezpečne ju rozbalí do čerstvého priečinka v root, vyrovná
+    (whisper-cli.exe a DLL priamo do root\\rsync-commander) a vymení len root\\rsync-commander (so značkou); root\\bin sa nikdy nemení. Vráti ako whisper_download: "ok" | "cancelled" |
+    "checksum" | "error" (+ text). progress(-1) = overovanie, progress(-2) = rozbaľovanie."""
+    try:
+        os.makedirs(root, exist_ok=True)
+        for stale in os.listdir(root):   # zvyšky po prerušenej inštalácii (staršie než hodina; mladšie môže robiť iné okno)
+            path = os.path.join(root, stale)
+            if stale.startswith((".install-", ".old-")) and not os.path.islink(path) and os.path.isdir(path) \
+                    and time.time() - os.lstat(path).st_mtime > 3600:
+                shutil.rmtree(path, ignore_errors=True)
+    except OSError:
+        pass
+    work = os.path.join(root, f".install-{uuid.uuid4().hex}")
+    try:
+        os.makedirs(work)
+        state, detail = whisper_download(entry, work, opener, progress, cancelled, url or WHISPER_WINDOWS_URL + entry[0])
+        if state != "ok":
+            return state, detail
+        progress(-2)
+        extracted = os.path.join(work, "extracted")
+        whisper_zip_extract(os.path.join(work, entry[0]), extracted)
+        source = whisper_cli_folder(extracted)
+        if source is None:
+            return "error", "v archíve chýba whisper-cli.exe"
+        target = os.path.join(root, WHISPER_APP_FOLDER)
+        old = None
+        if os.path.lexists(target):
+            # Vymeniť a zmazať sa smie len priečinok s našou značkou; cudzí priečinok s týmto menom ostane nedotknutý.
+            if os.path.islink(target) or not os.path.isfile(os.path.join(target, WHISPER_MARKER)):
+                return "error", f"priečinok {target} nevytvorila appka – nemením ho"
+            old = os.path.join(root, f".old-{uuid.uuid4().hex}")
+            os.replace(target, old)   # zlyhá, ak whisper-cli práve beží – vtedy sa nič nezmení
+        with open(os.path.join(source, WHISPER_MARKER), "w", encoding="utf-8") as marker:
+            marker.write(f"{entry[0]}\n{entry[2]}\n")
+        try:
+            os.replace(source, target)
+        except OSError:
+            if old:
+                os.replace(old, target)
+            raise
+        if old:
+            shutil.rmtree(old, ignore_errors=True)
+        if not os.path.isfile(os.path.join(target, "whisper-cli.exe")):
+            return "error", "po inštalácii chýba whisper-cli.exe"
+        return "ok", None
+    except (ValueError, zipfile.BadZipFile, OSError) as error:
+        return "error", str(error)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def ffmpeg_install_command() -> list[str] | None:
+    """Windows: príkaz winget na ffmpeg (Gyan.FFmpeg), alebo None, keď winget nie je."""
+    winget = shutil.which("winget") if ON_WINDOWS else None
+    if not winget:
+        return None
+    return [winget, "install", "--id", "Gyan.FFmpeg", "-e", "--accept-package-agreements", "--accept-source-agreements"]
+
+
+def ffmpeg_install_launch() -> subprocess.Popen | None:
+    """Spustí inštaláciu ffmpeg vo viditeľnej konzole (používateľ vidí priebeh). None = winget nie je."""
+    command = ffmpeg_install_command()
+    if command is None:
+        return None
+    return subprocess.Popen(command, creationflags=0x00000010)  # noqa: S603 – CREATE_NEW_CONSOLE
+
+
 def whisper_engine() -> tuple[tuple | None, str]:
     """(("cpp", nástroj, model) | ("openai", nástroj), "") alebo (None, vysvetlenie, čo chýba)."""
     cli = whisper_tool("whisper-cli") or whisper_tool("whisper-cpp")
@@ -3114,6 +3303,8 @@ def whisper_engine() -> tuple[tuple | None, str]:
     openai = whisper_tool("whisper")
     if openai:
         return ("openai", openai), ""
+    if ON_WINDOWS:
+        return None, T("Prepis reči potrebuje whisper.cpp a model: nainštalujte ich v Nastavenia → AI → Prepis reči (tlačidlo Nainštalovať whisper.cpp). Nič sa neposiela na internet.")
     return None, T("Prepis reči potrebuje whisper na tomto počítači: whisper.cpp (z balíka vašej distribúcie alebo z https://github.com/ggml-org/whisper.cpp, plus model ggml-large-v3-turbo-q5_0.bin) alebo OpenAI Whisper (pip install openai-whisper). Nič sa neposiela na internet.")
 
 
@@ -3155,7 +3346,7 @@ def transcribe_audio(paths: list[str]) -> list[str]:
                 if ext != ".wav":
                     ffmpeg = whisper_tool("ffmpeg")
                     if not ffmpeg:
-                        raise RuntimeError(T("Na prepis formátu „%s“ cez whisper.cpp treba ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg), alebo použite súbor WAV.")
+                        raise RuntimeError(T("Na prepis formátu „%s“ cez whisper.cpp treba ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install Gyan.FFmpeg), alebo použite súbor WAV.")
                                            % os.path.splitext(path)[1][1:])
                     source = os.path.join(work, "audio.wav")
                     whisper_run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-i", path_for_tools,
@@ -11934,6 +12125,11 @@ class WhisperSettingsTab(QWidget):
     def __init__(self) -> None:
         super().__init__()
         self.downloading: tuple | None = None
+        self.installing_cpp = False
+        self.ffmpeg_process: subprocess.Popen | None = None
+        self.ffmpeg_timer = QTimer(self)
+        self.ffmpeg_timer.setInterval(2000)
+        self.ffmpeg_timer.timeout.connect(self._ffmpeg_poll)
         self.cancel_flag = threading.Event()
         self.opener = whisper_open_url
         self.progress_changed.connect(self._on_progress)
@@ -11978,6 +12174,25 @@ class WhisperSettingsTab(QWidget):
         buttons.addWidget(open_button)
         buttons.addWidget(custom_button)
         buttons.addStretch(1)
+        # Windows: jedným klikom nainštalovať whisper.cpp (pripnutá zostava z GitHubu) a ffmpeg (winget).
+        self.install_cpp_button = QPushButton(T("Nainštalovať whisper.cpp"))
+        self.install_cpp_button.clicked.connect(self.start_install_cpp)
+        self.install_ffmpeg_button = QPushButton(T("Nainštalovať ffmpeg"))
+        self.install_ffmpeg_button.clicked.connect(self.install_ffmpeg)
+        self.recheck_button = QPushButton(T("Skontrolovať znova"))
+        self.recheck_button.clicked.connect(self.refresh)
+        self.install_note = small("")
+        self.install_box = QWidget()
+        install_layout = QVBoxLayout(self.install_box)
+        install_layout.setContentsMargins(0, 0, 0, 0)
+        install_buttons = QHBoxLayout()
+        install_buttons.addWidget(self.install_cpp_button)
+        install_buttons.addWidget(self.install_ffmpeg_button)
+        install_buttons.addWidget(self.recheck_button)
+        install_buttons.addStretch(1)
+        install_layout.addLayout(install_buttons)
+        install_layout.addWidget(self.install_note)
+        self.install_box.setVisible(ON_WINDOWS)
 
         content = QWidget()
         layout = QVBoxLayout(content)
@@ -11986,6 +12201,7 @@ class WhisperSettingsTab(QWidget):
         layout.addWidget(heading(T("Prepis reči na text (whisper)")))
         layout.addWidget(CollapsibleNote(T("Rýchla akcia Prepísať reč na text prepíše zvuk a video do .txt priamo na tomto počítači – nič sa neposiela na internet. Potrebuje whisper.cpp (z balíka distribúcie alebo z https://github.com/ggml-org/whisper.cpp) a jeden model. Pre slovenčinu, češtinu a ostatné jazyky okrem angličtiny použite viacjazyčný model; modely „len angličtina“ (.en) iné jazyky neprepíšu. Vlastný model (ggml-*.bin) stačí vložiť do priečinka modelov – objaví sa v zozname – alebo ho vyberte tlačidlom Vybrať vlastný model.")))
         layout.addWidget(self.status)
+        layout.addWidget(self.install_box)
         layout.addWidget(heading(T("Modely")))
         layout.addWidget(small(T("Krúžok = predvolený model. Keď nie je vybraný, použije sa najlepší nainštalovaný viacjazyčný.")))
         layout.addLayout(self.rows)
@@ -12013,12 +12229,30 @@ class WhisperSettingsTab(QWidget):
         cli = whisper_tool("whisper-cli") or whisper_tool("whisper-cpp")
         ffmpeg = whisper_tool("ffmpeg")
         current = whisper_model() if cli else None
-        lines = [T("whisper.cpp: %s") % cli if cli else T("whisper.cpp nie je nainštalovaný – nainštalujte ho z balíka distribúcie alebo z https://github.com/ggml-org/whisper.cpp"),
-                 T("ffmpeg: %s") % ffmpeg if ffmpeg else T("ffmpeg chýba – súbory okrem WAV sa neprevedú (Linux: sudo apt install ffmpeg, Windows: winget install ffmpeg)")]
+        missing_text = (T("whisper.cpp nie je nainštalovaný – nainštalujte ho tlačidlom nižšie") if ON_WINDOWS else
+                        T("whisper.cpp nie je nainštalovaný – nainštalujte ho z balíka distribúcie alebo z https://github.com/ggml-org/whisper.cpp"))
+        lines = [T("whisper.cpp: %s") % cli if cli else missing_text,
+                 T("ffmpeg: %s") % ffmpeg if ffmpeg else T("ffmpeg chýba – súbory okrem WAV sa neprevedú (Linux: sudo apt install ffmpeg, Windows: winget install Gyan.FFmpeg)")]
         if current:
             lines.append(T("Použije sa: %s") % os.path.basename(current))
         self.status.setText("\n".join(lines))
         self.status.setStyleSheet("" if cli else "color: #c0392b")
+        if ON_WINDOWS:
+            build = whisper_windows_build()
+            self.install_cpp_button.setVisible(not cli)
+            self.install_cpp_button.setEnabled(build is not None and self.downloading is None)
+            self.install_ffmpeg_button.setVisible(not ffmpeg)
+            self.install_ffmpeg_button.setEnabled(self.ffmpeg_process is None and ffmpeg_install_command() is not None)
+            notes = []
+            if not cli:
+                notes.append(T("whisper.cpp (licencia MIT) sa stiahne z https://github.com/ggml-org/whisper.cpp (%s) do priečinka %s a pred použitím sa overí kontrolný súčet.")
+                             % (human_size(build[1]), os.path.join(whisper_model_folder(), WHISPER_APP_FOLDER)) if build else
+                             T("Pre tento procesor nie je hotový balík whisper.cpp – stiahnite ho z https://github.com/ggml-org/whisper.cpp/releases"))
+            if not ffmpeg:
+                notes.append(T("ffmpeg sa nainštaluje cez winget (Gyan.FFmpeg) v samostatnom okne konzoly.") if ffmpeg_install_command() else
+                             T("winget nie je k dispozícii – nainštalujte ffmpeg ručne (winget install Gyan.FFmpeg)"))
+            self.install_note.setText("\n".join(notes))
+            self.install_note.setVisible(bool(notes))
 
         while self.rows.count():
             item = self.rows.takeAt(0)
@@ -12167,6 +12401,68 @@ class WhisperSettingsTab(QWidget):
         self.thread.start()
         return True
 
+    def start_install_cpp(self) -> bool:
+        build = whisper_windows_build()
+        if self.downloading is not None or build is None:
+            return False
+        root = whisper_model_folder()
+        probe = root
+        while probe and not os.path.exists(probe):
+            parent = os.path.dirname(probe)
+            if parent == probe:
+                break
+            probe = parent
+        try:
+            free = shutil.disk_usage(probe or str(Path.home())).free
+        except OSError:
+            free = 0
+        if free <= build[1] + 500_000_000:
+            self._say(T("Na disku nie je dosť miesta – treba %s.") % human_size(build[1] + 500_000_000), True)
+            return False
+        self.downloading = build
+        self.installing_cpp = True
+        self.cancel_flag.clear()
+        self.progress.setValue(0)
+        self.progress_row.show()
+        self._say(T("Sťahujem whisper.cpp (%s)…") % human_size(build[1]))
+        self.refresh()
+
+        def work() -> None:
+            try:
+                result = whisper_install_cpp(build, root, self.opener, lambda done: self.progress_changed.emit(done), self.cancel_flag.is_set)
+            except Exception as error:  # nič nesmie spadnúť mimo vlákna bez hlásenia
+                result = ("error", str(error))
+            self.download_finished.emit(*result)
+        self.thread = threading.Thread(target=work, daemon=True)
+        self.thread.start()
+        return True
+
+    def install_ffmpeg(self) -> bool:
+        if self.ffmpeg_process is not None:
+            return False
+        try:
+            process = ffmpeg_install_launch()
+        except OSError as error:
+            self._say(T("Inštalácia ffmpeg zlyhala: %s") % error, True)
+            return False
+        if process is None:
+            self._say(T("winget nie je k dispozícii – nainštalujte ffmpeg ručne (winget install Gyan.FFmpeg)"), True)
+            return False
+        self.ffmpeg_process = process
+        self.ffmpeg_timer.start()
+        self._say(T("Inštalácia ffmpeg beží v okne konzoly. Keď skončí, stav sa obnoví sám."))
+        self.refresh()
+        return True
+
+    def _ffmpeg_poll(self) -> None:
+        if self.ffmpeg_process is not None and self.ffmpeg_process.poll() is None:
+            return
+        self.ffmpeg_timer.stop()
+        self.ffmpeg_process = None
+        self.refresh()
+        self._say(T("✓ ffmpeg je nainštalovaný.") if whisper_tool("ffmpeg") else
+                  T("ffmpeg sa zatiaľ nenašiel – po dokončení inštalácie kliknite na Skontrolovať znova."))
+
     def cancel_download(self) -> None:
         self.cancel_flag.set()
 
@@ -12176,15 +12472,20 @@ class WhisperSettingsTab(QWidget):
             return
         if done < 0:
             self.progress.setValue(1000)
-            self._say(T("Overujem kontrolný súčet…"))
+            self._say(T("Overujem kontrolný súčet…") if done == -1 else T("Rozbaľujem whisper.cpp…"))
             return
         self.progress.setValue(int(1000 * done / max(entry[1], 1)))
         self._say(T("Sťahujem %s: %s z %s") % (entry[0], human_size(done), human_size(entry[1])))
 
     def _on_finished(self, state: str, detail) -> None:
         entry, self.downloading = self.downloading, None
+        cpp, self.installing_cpp = self.installing_cpp, False
         self.progress_row.hide()
-        if state == "ok" and entry:
+        if cpp and state == "ok":
+            self._say(T("✓ whisper.cpp je nainštalovaný: %s") % (whisper_tool("whisper-cli") or ""))
+        elif cpp and state == "error":
+            self._say(T("Inštalácia whisper.cpp zlyhala: %s") % detail, True)
+        elif state == "ok" and entry:
             chosen = whisper_default_model()
             if not chosen or not os.path.isfile(chosen):
                 set_whisper_default_model(os.path.join(whisper_model_folder(), entry[0]))
@@ -17346,7 +17647,7 @@ class DependenciesDialog(QDialog):
             {"name": "whisper.cpp", "purpose": T("rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)"),
              "found": whisper_tool("whisper-cli") or whisper_tool("whisper-cpp") or whisper_tool("whisper"),
              "warning": whisper_model_warning(),
-             "hint": T("https://github.com/ggml-org/whisper.cpp/releases, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči"), "bulk": False},
+             "hint": T("Nastavenia → AI → Prepis reči → Nainštalovať whisper.cpp (modely sa spravujú tam)"), "bulk": False},
             {"name": "ffmpeg", "purpose": T("prevod zvuku a videa pre Prepísať reč na text"), "found": whisper_tool("ffmpeg"),
              "hint": "winget install Gyan.FFmpeg"},
             DependenciesDialog.office_tool(),
@@ -17376,6 +17677,13 @@ class DependenciesDialog(QDialog):
         self.install = buttons.addButton(T("Nainštalovať chýbajúce"), QDialogButtonBox.ButtonRole.ActionRole)
         self.install.setAutoDefault(False)
         self.install.clicked.connect(self.install_missing)
+        self.ffmpeg_button = buttons.addButton(T("Nainštalovať ffmpeg"), QDialogButtonBox.ButtonRole.ActionRole)
+        self.ffmpeg_button.setAutoDefault(False)
+        self.ffmpeg_button.clicked.connect(self.install_ffmpeg)
+        self.ffmpeg_process: subprocess.Popen | None = None
+        self.ffmpeg_timer = QTimer(self)
+        self.ffmpeg_timer.setInterval(2000)
+        self.ffmpeg_timer.timeout.connect(self._ffmpeg_poll)
         buttons.accepted.connect(self.accept)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
@@ -17405,6 +17713,23 @@ class DependenciesDialog(QDialog):
     def install_missing(self) -> None:
         offer_packages(self, self.missing, T("všetky funkcie appky"), self.fill)
 
+    def install_ffmpeg(self) -> None:
+        """Windows: winget install Gyan.FFmpeg vo viditeľnej konzole; po skončení sa zoznam obnoví sám (bez reštartu appky)."""
+        try:
+            self.ffmpeg_process = ffmpeg_install_launch()
+        except OSError:
+            self.ffmpeg_process = None
+        if self.ffmpeg_process is not None:
+            self.ffmpeg_button.setEnabled(False)
+            self.ffmpeg_timer.start()
+
+    def _ffmpeg_poll(self) -> None:
+        if self.ffmpeg_process is not None and self.ffmpeg_process.poll() is None:
+            return
+        self.ffmpeg_timer.stop()
+        self.ffmpeg_process = None
+        self.fill()
+
     def fill(self) -> None:
         while self.body.count():
             item = self.body.takeAt(0)
@@ -17413,6 +17738,8 @@ class DependenciesDialog(QDialog):
         tools = self.tools()
         self.missing = self.missing_packages(tools)
         self.install.setVisible(bool(self.missing) and apt_installer() is not None)
+        self.ffmpeg_button.setVisible(ON_WINDOWS and not whisper_tool("ffmpeg") and ffmpeg_install_command() is not None)
+        self.ffmpeg_button.setEnabled(self.ffmpeg_process is None)
         fine = all(t["found"] and not t.get("warning") for t in tools)
         intro = QLabel(T("Všetko, čo appka vie využiť, je nainštalované.") if fine else
                        T("Appka funguje aj bez označených nástrojov, len niektoré funkcie budú obmedzené. Príkazy spustite v Termináli a potom dajte Skontrolovať znova."))
@@ -20057,7 +20384,21 @@ def scrub_agent_session(env) -> None:
         env.pop(key, None)
 
 
+def use_windows_trust_store() -> bool:
+    """Windows: Python's ssl sees only roots already in the Windows store (Windows fetches missing ones on demand
+    only for CryptoAPI users), so a fresh system fails with CERTIFICATE_VERIFY_FAILED. truststore asks Windows itself."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import truststore
+    except ImportError:
+        return False
+    truststore.inject_into_ssl()
+    return True
+
+
 def main() -> int:
+    use_windows_trust_store()
     if "--version" in sys.argv:
         print(f"Rsync Commander {VERSION} (Qt)")
         return 0
