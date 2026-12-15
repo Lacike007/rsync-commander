@@ -2,8 +2,9 @@
 
 # Rsync Commander
 
-Dvoupanelový správce souborů (ve stylu Total Commanderu) postavený nad `rsync`, pro **macOS**, **Linux** a **Windows**.
-Přenosy s ověřením, servery přes SSH, plánované zálohy, bezpečné mazání a volitelná pomoc AI – v okně i v terminálu.
+Dvoupanelový správce souborů (ve stylu Total Commanderu) **s AI**, postavený nad `rsync`, pro **macOS**, **Linux** a **Windows**.
+AI, která navrhne, co s vašimi soubory, a odpovídá na otázky o nich, přenosy s ověřením, servery přes SSH,
+plánované zálohy a bezpečné mazání – v okně i v terminálu. Web: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
 
 **[English](README.md)** · **[Slovensky](README.sk.md)** · Čeština · **[Français](README.fr.md)** · **[Español](README.es.md)** · **[Polski](README.pl.md)**
 
@@ -12,6 +13,27 @@ Přenosy s ověřením, servery přes SSH, plánované zálohy, bezpečné mazá
 ![Rsync Commander: dva panely, pět fotek označených k záloze](docs/screenshots/en/main.png)
 <sub>Linux (KDE), tmavý vzhled; okno na macOS a Windows má stejné rozložení.</sub>
 
+## AI, která pracuje s vašimi soubory
+
+AI je součástí toho, co se soubory už děláte, ne chatovací okno stranou – a nikdy nejedná sama.
+
+- **Co s označenými?** Řekněte, co chcete („pošli ty nejlepší mamince e-mailem“), a AI navrhne kroky z pevné sady, které
+  aplikace umí – nová složka, ZIP, PDF, převod obrázků, rozpoznání textu, kontrolní součty, kopie do druhého panelu.
+  Zkontrolujete je a odškrtnete; nic se nemaže ani nepřepisuje. Odesílají se jen názvy, druhy a velikosti.
+- **Odpovědi přímo v aplikaci:** shrnutí, překlad, popis fotek, názvy podle obsahu v Hromadném přejmenování, třídění
+  nepořádku ve složce (s vrácením zpět), shrnutí porovnání složek, vysvětlení neúspěšného přenosu; popište hledání,
+  vyloučení nebo plán slovy a AI vyplní formulář.
+- **Váš klíč, vaše volba:** Claude, OpenAI nebo Gemini s vlastním klíčem API, nebo místní model (Ollama, LM Studio),
+  aby nic neopustilo počítač. Bez klíče: Claude, ChatGPT nebo Gemini v prohlížeči, případně Claude Code, Gemini CLI,
+  Codex ve složce. Vypnuto, dokud to nezapnete; soubory se odešlou jen po kliknutí na Odeslat.
+- **Claude může používat aplikaci** přes MCP (`rscc mcp`): zálohovat, kopírovat, ověřovat, „který přenos dnes selhal a proč?“
+- **Převod řeči na text** přes místní whisper – žádné audio se nenahrává.
+
+| | |
+|---|---|
+| ![Co s označenými? (AI)](docs/screenshots/en/ai-plan.png) | ![Odpověď AI v aplikaci](docs/screenshots/en/ai-answer.png) |
+| **Co s označenými?** – navržené kroky, spustí se až po vaší kontrole | **Odpovědi přímo v aplikaci** s vlastním klíčem |
+
 ## Co umí
 
 - **Přenosy:** kopírování, přesun, zrcadlení (`--delete`), ověření kontrolními součty, pozastavení, zrušení a navázání, limit rychlosti měnitelný za běhu
@@ -19,7 +41,7 @@ Přenosy s ověřením, servery přes SSH, plánované zálohy, bezpečné mazá
 - **Nástroje:** porovnání složek a souborů, hledání souborů a duplicit, kontrolní součty, co zabírá místo, hromadné přejmenování
 - **Plánované zálohy:** v daný čas, každý den nebo ve vybrané dny, se starými verzemi stranou nebo snímky s datem
 - **Přepsat a smazat** (`F8`) a **vymazání celého USB flash disku nebo paměťové karty**
-- **AI:** vlastní nabídka, vlastní API klíč, MCP pro Claude Desktop a Claude Code, převod řeči na text přes místní whisper
+- **AI:** vlastní nabídka, vlastní API klíč nebo místní model, MCP pro Claude Desktop a Claude Code, převod řeči na text (viz výše)
 - **Terminál:** `rscc` do skriptů a cronu a `rscc ui` – dva panely jako v mc
 - **Síťová zařízení:** sériová konzole a TFTP nahrávání/stahování
 - Karty, oblíbené, schránka jako ve Finderu, přetahování myší, náhled a úprava souborů
@@ -34,6 +56,8 @@ a **seznamy v panelu** (Otevřít seznam souborů). Počítač navíc zůstane v
 
 | | |
 |---|---|
+| ![Nabídka AI](docs/screenshots/en/ai-menu.png) | ![Nastavení – AI s klíčem](docs/screenshots/en/settings-ai.png) |
+| **Nabídka AI** vedle Nástrojů | **Nastavení → AI** – Claude, OpenAI, Gemini nebo místní model |
 | ![Nabídka Nástroje](docs/screenshots/en/tools.png) | ![Porovnání složek](docs/screenshots/en/compare.png) |
 | **Nabídka Nástroje** | **Porovnání složek** – směr u každého souboru |
 | ![Co zabírá místo](docs/screenshots/en/space.png) | ![Hledání duplicit](docs/screenshots/en/duplicates.png) |

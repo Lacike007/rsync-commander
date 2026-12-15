@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rsync Commander – two-pane file manager built on rsync</title>
-<meta name="description" content="A two-pane file manager built on rsync for macOS, Linux and Windows: verified transfers, servers over SSH, scheduled backups, secure delete. Free and open source (MIT).">
+<title>Rsync Commander – two-pane file manager with AI, built on rsync</title>
+<meta name="description" content="A two-pane file manager with AI, built on rsync, for macOS, Linux and Windows: AI that suggests what to do with your files, verified transfers, servers over SSH, scheduled backups, secure delete. Free and open source (MIT).">
 <meta property="og:title" content="Rsync Commander">
 <meta property="og:description" content="Two-pane file manager built on rsync for macOS, Linux and Windows.">
 <meta property="og:image" content="https://lacike007.github.io/rsync-commander/assets/social-preview.png">
@@ -35,9 +35,10 @@
 <div class="hero">
   <div class="wrap">
     <div class="hero-text">
-      <h1>A two-pane file manager built on rsync</h1>
+      <h1>A two-pane file manager with AI, built on rsync</h1>
       <p class="lede">Copy, move and back up files between your computer, disks and servers, and check that every file
-        arrived intact. In a window on macOS, Linux and Windows, and in the terminal.</p>
+        arrived intact. AI suggests what to do with the selected files, answers questions about them and tidies up
+        folders, with your own key or a model on your own computer. For macOS, Linux and Windows, and in the terminal.</p>
       <p class="cta">
         <a class="button" id="hero-download" href="#download"
            data-macos="Download for macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/RsyncCommander.zip"
@@ -53,6 +54,60 @@
     </figure>
   </div>
 </div>
+
+<section id="ai" class="ai">
+  <div class="wrap">
+    <h2>AI that works with your files</h2>
+    <p class="intro">AI is part of the things you already do with files, not a chat window on the side. It never acts on
+      its own: you see every step before it runs, and what will be sent before anything leaves your computer.</p>
+    <div class="ai-rows">
+      <div class="ai-row">
+        <div class="ai-text">
+          <h3>What to do with the selected?</h3>
+          <p>Select files and say what you want, for example “send the best ones to my mother by e-mail”. The AI
+            proposes steps from a fixed set the app can do: a new folder, ZIP, PDF, converting images, recognising text,
+            checksums, a copy to the other pane. Untick what you don't want and run the rest.</p>
+          <p class="privacy">Only names, kinds and sizes are sent, never the contents. Nothing is deleted or overwritten.</p>
+        </div>
+        <figure><img src="assets/screenshots/en/ai-plan.png" width="820" height="460" loading="lazy"
+             alt="What to Do with the Selected? (AI): four suggested steps for five photos"></figure>
+      </div>
+      <div class="ai-row">
+        <div class="ai-text">
+          <h3>Answers right in the app</h3>
+          <p>Ask about the selected files: summarise, translate, describe photos, or let Batch Rename suggest names by
+            content. The AI also sorts a messy folder (with undo), sums up a folder comparison and explains why a
+            transfer failed. Describe a search, exclusions or a schedule in plain words and it fills in the form.</p>
+        </div>
+        <figure><img src="assets/screenshots/en/ai-answer.png" width="660" height="540" loading="lazy"
+             alt="AI answer in the app about five selected photos"></figure>
+      </div>
+      <div class="ai-row">
+        <div class="ai-text">
+          <h3>Your key, your choice</h3>
+          <p>Claude, OpenAI or Gemini with your own API key, or a model on your own computer through Ollama or
+            LM Studio, so nothing leaves it at all. Without a key, the AI menu sends the selected files to Claude,
+            ChatGPT or Gemini in the browser, or opens Claude Code, Gemini CLI or Codex in the folder.</p>
+          <p class="privacy">AI is off until you turn it on, and files are sent only when you click Send.</p>
+        </div>
+        <figure><img src="assets/screenshots/en/settings-ai.png" width="864" height="680" loading="lazy"
+             alt="Settings, AI with Key: service, key and model"></figure>
+      </div>
+    </div>
+    <div class="ai-more">
+      <div>
+        <h3>Claude can use the app</h3>
+        <p>Over MCP (<code>rscc mcp</code>), Claude Desktop and Claude Code can back up, copy and verify, and check
+          which transfer failed today and why, only in folders they are allowed to use.</p>
+      </div>
+      <div>
+        <h3>Speech to text, locally</h3>
+        <p>Recordings and videos become text files with whisper on your own computer. The models are downloaded and
+          managed in Settings; no audio is uploaded.</p>
+      </div>
+    </div>
+  </div>
+</section>
 
 <section id="features">
   <div class="wrap">
@@ -78,8 +133,6 @@
         <dl>
           <dt>Overwrite and delete</dt>
           <dd>Delete files so they are hard to recover (<code>F8</code>), or erase a whole USB stick or memory card.</dd>
-          <dt>AI when you want it</dt>
-          <dd>Your own API key, MCP for Claude Desktop and Claude Code, and speech to text with a local whisper. Nothing is sent anywhere unless you ask.</dd>
           <dt>Terminal</dt>
           <dd><code>rscc</code> for scripts and cron, and <code>rscc ui</code> with two panes like mc, also over ssh.</dd>
           <dt>Network devices</dt>
@@ -105,6 +158,10 @@
     <h2>Screenshots</h2>
     <p class="intro">Linux (KDE) in the dark appearance. The macOS and Windows windows have the same layout.</p>
     <div class="shots">
+      <figure><img src="assets/screenshots/en/ai-menu.png" alt="AI menu" loading="lazy">
+        <figcaption><strong>AI menu</strong> next to Tools</figcaption></figure>
+      <figure><img src="assets/screenshots/en/settings-mcp.png" alt="Settings, MCP" loading="lazy">
+        <figcaption><strong>MCP</strong> for Claude Desktop and Claude Code</figcaption></figure>
       <figure><img src="assets/screenshots/en/tools.png" alt="Tools menu" loading="lazy">
         <figcaption><strong>Tools menu</strong></figcaption></figure>
       <figure><img src="assets/screenshots/en/compare.png" alt="Folder comparison" loading="lazy">
@@ -216,13 +273,14 @@ sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
 </footer>
 
 <nav class="keybar" aria-label="Sections">
-  <a href="#features"><b>1</b><span>Features</span></a>
-  <a href="#screens"><b>2</b><span>Screens</span></a>
-  <a href="#download"><b>3</b><span>Download</span></a>
-  <a href="#install"><b>4</b><span>Install</span></a>
-  <a href="#docs"><b>5</b><span>Help</span></a>
-  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>6</b><span>Releases</span></a>
-  <a href="sk/" lang="sk" hreflang="sk"><b>7</b><span>Slovensky</span></a>
+  <a href="#ai"><b>1</b><span>AI</span></a>
+  <a href="#features"><b>2</b><span>Features</span></a>
+  <a href="#screens"><b>3</b><span>Screens</span></a>
+  <a href="#download"><b>4</b><span>Download</span></a>
+  <a href="#install"><b>5</b><span>Install</span></a>
+  <a href="#docs"><b>6</b><span>Help</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>7</b><span>Releases</span></a>
+  <a href="sk/" lang="sk" hreflang="sk"><b>8</b><span>Slovensky</span></a>
   <a href="https://github.com/Lacike007/rsync-commander"><b>10</b><span>GitHub</span></a>
 </nav>
 

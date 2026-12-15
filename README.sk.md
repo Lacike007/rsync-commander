@@ -2,8 +2,9 @@
 
 # Rsync Commander
 
-Dvojpanelový správca súborov (v štýle Total Commandera) postavený nad `rsync`, pre **macOS**, **Linux** a **Windows**.
-Prenosy s overením, servery cez SSH, naplánované zálohy, bezpečné mazanie a voliteľná pomoc AI – v okne aj v termináli.
+Dvojpanelový správca súborov (v štýle Total Commandera) **s AI**, postavený nad `rsync`, pre **macOS**, **Linux** a **Windows**.
+AI, ktorá navrhne, čo so súbormi, a odpovie na otázky o nich, prenosy s overením, servery cez SSH, naplánované zálohy
+a bezpečné mazanie – v okne aj v termináli. Web: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/sk/)**
 
 **[English](README.md)** · Slovensky · **[Čeština](README.cs.md)** · **[Français](README.fr.md)** · **[Español](README.es.md)** · **[Polski](README.pl.md)**
 
@@ -12,6 +13,27 @@ Prenosy s overením, servery cez SSH, naplánované zálohy, bezpečné mazanie 
 ![Rsync Commander: dva panely, päť fotiek označených na zálohu](docs/screenshots/sk/main.png)
 <sub>Linux (KDE), tmavý vzhľad; okno na macOS a Windowse má rovnaké rozloženie.</sub>
 
+## AI, ktorá pracuje so súbormi
+
+AI je súčasťou toho, čo so súbormi aj tak robíte, nie chatovacie okno nabok – a nikdy nekoná sama.
+
+- **Čo s označenými?** Napíšte, čo chcete („poslať tie najlepšie mame e-mailom“), a AI navrhne kroky z pevného
+  zoznamu toho, čo appka vie – nový priečinok, ZIP, PDF, prevod obrázkov, rozpoznanie textu, kontrolné súčty, kópia do
+  druhého panela. Skontrolujete a odznačíte; nič sa nemaže ani neprepisuje. Posielajú sa len mená, druhy a veľkosti.
+- **Odpovede priamo v appke:** zhrnúť, preložiť, popísať fotky, mená podľa obsahu v Hromadnom premenovaní, roztriediť
+  neporiadok v priečinku (s možnosťou vrátiť), zhrnúť porovnanie priečinkov, vysvetliť zlyhaný prenos; hľadanie,
+  vylúčenia či plán zálohy stačí opísať slovami a AI vyplní formulár.
+- **Váš kľúč, vaša voľba:** Claude, OpenAI alebo Gemini s vlastným API kľúčom, alebo lokálny model (Ollama, LM Studio),
+  a potom počítač neopustí nič. Bez kľúča: Claude, ChatGPT alebo Gemini v prehliadači, alebo Claude Code, Gemini CLI,
+  Codex v priečinku. Vypnutá, kým ju nezapnete; súbory sa pošlú až po kliknutí na Odoslať.
+- **Claude môže appku používať** cez MCP (`rscc mcp`): zálohovať, kopírovať, overiť, „ktorý prenos dnes zlyhal a prečo?“
+- **Prepis reči na text** cez lokálny whisper – zvuk sa nikam neposiela.
+
+| | |
+|---|---|
+| ![Čo s označenými? (AI)](docs/screenshots/sk/ai-plan.png) | ![Odpoveď AI v appke](docs/screenshots/sk/ai-answer.png) |
+| **Čo s označenými?** – navrhnuté kroky, vykonajú sa až po kontrole | **Odpovede priamo v appke** s vlastným kľúčom |
+
 ## Čo vie
 
 - **Prenosy:** kopírovanie, presun, zrkadlenie (`--delete`), overenie kontrolnými súčtami, pozastavenie, zrušenie a naviazanie, limit rýchlosti meniteľný za behu
@@ -19,7 +41,7 @@ Prenosy s overením, servery cez SSH, naplánované zálohy, bezpečné mazanie 
 - **Nástroje:** porovnanie priečinkov a súborov, hľadanie súborov a duplicít, kontrolné súčty, čo zaberá miesto, hromadné premenovanie
 - **Naplánované zálohy:** v čase, každý deň alebo vo vybrané dni, so starými verziami bokom alebo snímkami s dátumom
 - **Prepísať a zmazať** (`F8`) a **vymazanie celého USB kľúča alebo pamäťovej karty**
-- **AI:** vlastná ponuka, vlastný API kľúč, MCP pre Claude Desktop a Claude Code, prepis reči na text cez lokálny whisper
+- **AI:** vlastná ponuka, vlastný API kľúč alebo lokálny model, MCP pre Claude Desktop a Claude Code, prepis reči na text (pozri vyššie)
 - **Terminál:** `rscc` do skriptov a cronu a `rscc ui` – dva panely ako v mc
 - **Sieťové zariadenia:** sériová konzola a TFTP nahrávanie/sťahovanie
 - Karty, obľúbené, schránka ako vo Finderi, ťahanie myšou, náhľad a úprava súborov
@@ -34,6 +56,8 @@ a **zoznamy v paneli** (Otvoriť zoznam súborov). Počítač navyše zostane ho
 
 | | |
 |---|---|
+| ![Ponuka AI](docs/screenshots/sk/ai-menu.png) | ![Nastavenia – AI s kľúčom](docs/screenshots/sk/settings-ai.png) |
+| **Ponuka AI** vedľa Nástrojov | **Nastavenia → AI** – Claude, OpenAI, Gemini alebo lokálny model |
 | ![Ponuka Nástroje](docs/screenshots/sk/tools.png) | ![Porovnanie priečinkov](docs/screenshots/sk/compare.png) |
 | **Ponuka Nástroje** | **Porovnanie priečinkov** – smer pri každom súbore |
 | ![Čo zaberá miesto](docs/screenshots/sk/space.png) | ![Hľadanie duplicít](docs/screenshots/sk/duplicates.png) |

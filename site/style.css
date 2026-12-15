@@ -229,3 +229,26 @@ footer p { max-width: var(--measure); margin: 0 0 .7rem; }
   .top nav .wide-only { display: none; }
 }
 @media print { .keybar, .cmd button { display: none; } body { padding: 0; } }
+
+/* ---------- AI: the band right under the hero, what sets the app apart ---------- */
+section.ai { background: var(--nc-deep); color: #e6ecff; border-top: 0; }
+section.ai h2 { color: #fff; }
+section.ai .intro { color: #b9c9f2; }
+section.ai a { color: #9cc3ff; }
+section.ai code { background: rgba(255,255,255,.1); color: #fff; }
+.ai-rows { display: grid; gap: clamp(2.5rem, 5vw, 4rem); }
+.ai-row { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(1.5rem, 4vw, 3rem); align-items: center; }
+.ai-row:nth-child(even) .ai-text { order: 2; }
+.ai-row h3 { color: #fff; font-size: 1.3rem; margin-bottom: .6rem; }
+.ai-row p { margin: 0 0 .8rem; max-width: 46ch; }
+.ai-row figure { margin: 0; }
+.ai-row img { border-radius: 8px; box-shadow: 0 20px 50px rgba(0,0,0,.4); }
+.ai-row .privacy { color: var(--nc-yellow); font-size: .95rem; }
+.ai-more { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem 3rem; margin-top: clamp(2.5rem, 5vw, 3.5rem);
+           padding-top: 2rem; border-top: 1px solid rgba(255,255,255,.18); }
+.ai-more h3 { color: #fff; }
+.ai-more p { margin: 0; color: #c9d6f5; max-width: 46ch; }
+@media (max-width: 860px) {
+  .ai-row, .ai-more { grid-template-columns: 1fr; }
+  .ai-row:nth-child(even) .ai-text { order: 0; }
+}

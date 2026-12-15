@@ -17429,7 +17429,7 @@ class SettingsDialog(QDialog):
         self.tabs = QTabWidget()
         self.tabs.addTab(general, T("Všeobecné"))
         self.tabs.addTab(looks, T("Vzhľad"))
-        self.tabs.addTab(self.files_tabs, T("Súbory a prenosy"))
+        self.tabs.addTab(self.files_tabs, T("Súbory a prenosy").replace("&", "&&"))   # „Files & Transfers“: & nie je skratka
         self.tabs.addTab(security, T("Bezpečnosť"))
         self.tabs.addTab(terminal, T("Terminál"))
         self.tabs.addTab(self.ai_tabs, "AI")

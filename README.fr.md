@@ -2,8 +2,9 @@
 
 # Rsync Commander
 
-Un gestionnaire de fichiers à deux panneaux (dans l’esprit de Total Commander) construit sur `rsync`, pour **macOS**, **Linux** et **Windows**.
-Transferts avec vérification, serveurs via SSH, sauvegardes planifiées, suppression sécurisée et aide IA facultative – dans une fenêtre et dans le terminal.
+Un gestionnaire de fichiers à deux panneaux (dans l’esprit de Total Commander) **avec IA**, construit sur `rsync`, pour **macOS**, **Linux** et **Windows**.
+Une IA qui propose quoi faire de vos fichiers et répond à des questions à leur sujet, transferts avec vérification, serveurs via SSH,
+sauvegardes planifiées et suppression sécurisée – dans une fenêtre et dans le terminal. Site web : **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
 
 **[English](README.md)** · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · Français · **[Español](README.es.md)** · **[Polski](README.pl.md)**
 
@@ -12,6 +13,28 @@ Transferts avec vérification, serveurs via SSH, sauvegardes planifiées, suppre
 ![Rsync Commander : deux panneaux, cinq photos sélectionnées pour la sauvegarde](docs/screenshots/en/main.png)
 <sub>Linux (KDE), apparence sombre ; les fenêtres macOS et Windows ont la même disposition.</sub>
 
+## Une IA qui travaille avec vos fichiers
+
+L’IA fait partie de ce que vous faites déjà avec vos fichiers, ce n’est pas une fenêtre de discussion à côté – et elle n’agit jamais seule.
+
+- **Que faire des éléments sélectionnés ?** Dites ce que vous voulez (« envoie les meilleures à ma mère par e-mail ») et l’IA
+  propose des étapes parmi un ensemble fixe que l’app sait faire – nouveau dossier, ZIP, PDF, conversion d’images,
+  reconnaissance de texte, sommes de contrôle, copie vers l’autre panneau. Vous les vérifiez et décochez ce que vous
+  voulez ; rien n’est supprimé ni écrasé. Seuls les noms, les types et les tailles sont envoyés.
+- **Des réponses directement dans l’app :** résumer, traduire, décrire des photos, noms d’après le contenu dans le
+  renommage par lot, trier un dossier en désordre (avec annulation), résumer une comparaison de dossiers, expliquer un
+  transfert échoué ; décrivez une recherche, des exclusions ou une planification avec des mots et l’IA remplit le formulaire.
+- **Votre clé, votre choix :** Claude, OpenAI ou Gemini avec votre propre clé API, ou un modèle local (Ollama, LM Studio)
+  pour que rien ne quitte l’ordinateur. Sans clé : Claude, ChatGPT ou Gemini dans le navigateur, ou Claude Code,
+  Gemini CLI, Codex dans le dossier. Désactivée tant que vous ne l’activez pas ; les fichiers ne partent qu’au clic sur Envoyer.
+- **Claude peut utiliser l’app** via MCP (`rscc mcp`) : sauvegarder, copier, vérifier, « quel transfert a échoué aujourd’hui et pourquoi ? »
+- **Transcription vocale** avec un whisper local – aucun audio n’est envoyé.
+
+| | |
+|---|---|
+| ![Que faire des éléments sélectionnés ? (IA)](docs/screenshots/en/ai-plan.png) | ![Réponse de l’IA dans l’app](docs/screenshots/en/ai-answer.png) |
+| **Que faire des éléments sélectionnés ?** – étapes proposées, exécutées seulement après votre vérification | **Des réponses directement dans l’app** avec votre propre clé |
+
 ## Fonctionnalités
 
 - **Transferts :** copier, déplacer, miroir (`--delete`), vérification par somme de contrôle, pause, annulation et reprise, limite de débit modifiable à la volée
@@ -19,7 +42,7 @@ Transferts avec vérification, serveurs via SSH, sauvegardes planifiées, suppre
 - **Outils :** comparer des dossiers et des fichiers, rechercher des fichiers et des doublons, sommes de contrôle, espace utilisé, renommage par lot
 - **Sauvegardes planifiées :** à une heure donnée, chaque jour ou certains jours de la semaine, avec conservation des anciennes versions ou instantanés datés
 - **Écraser et supprimer** (`F8`) et **effacement d’une clé USB ou d’une carte mémoire entière**
-- **IA :** menu dédié, votre propre clé API, MCP pour Claude Desktop et Claude Code, transcription vocale avec un whisper local
+- **IA :** menu dédié, votre propre clé API ou un modèle local, MCP pour Claude Desktop et Claude Code, transcription vocale (voir ci-dessus)
 - **Terminal :** `rscc` pour les scripts et cron, et `rscc ui` – deux panneaux comme mc
 - **Équipements réseau :** console série et envoi/téléchargement TFTP
 - Onglets, favoris, presse-papiers à la façon du Finder, glisser-déposer, aperçu et édition
@@ -35,6 +58,8 @@ fichiers). L’ordinateur reste aussi éveillé pendant un transfert ou un effac
 
 | | |
 |---|---|
+| ![Menu IA](docs/screenshots/en/ai-menu.png) | ![Réglages – IA avec clé](docs/screenshots/en/settings-ai.png) |
+| **Menu IA** à côté d’Outils | **Réglages → IA** – Claude, OpenAI, Gemini ou un modèle local |
 | ![Menu Outils](docs/screenshots/en/tools.png) | ![Comparaison de dossiers](docs/screenshots/en/compare.png) |
 | **Menu Outils** | **Comparaison de dossiers** – choisissez le sens pour chaque fichier |
 | ![Ce qui prend de la place](docs/screenshots/en/space.png) | ![Recherche de doublons](docs/screenshots/en/duplicates.png) |

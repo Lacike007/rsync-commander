@@ -2,8 +2,9 @@
 
 # Rsync Commander
 
-Dwupanelowy menedżer plików (w stylu Total Commandera) zbudowany na `rsync`, dla **macOS**, **Linuxa** i **Windows**.
-Transfery z weryfikacją, serwery przez SSH, zaplanowane kopie zapasowe, bezpieczne usuwanie i opcjonalna pomoc AI – w oknie i w terminalu.
+Dwupanelowy menedżer plików (w stylu Total Commandera) **z AI**, zbudowany na `rsync`, dla **macOS**, **Linuxa** i **Windows**.
+AI, które podpowiada, co zrobić z plikami, i odpowiada na pytania o nie, transfery z weryfikacją, serwery przez SSH,
+zaplanowane kopie zapasowe i bezpieczne usuwanie – w oknie i w terminalu. Strona: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
 
 **[English](README.md)** · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · **[Français](README.fr.md)** · **[Español](README.es.md)** · Polski
 
@@ -12,6 +13,28 @@ Transfery z weryfikacją, serwery przez SSH, zaplanowane kopie zapasowe, bezpiec
 ![Rsync Commander: dwa panele, pięć zdjęć zaznaczonych do kopii zapasowej](docs/screenshots/en/main.png)
 <sub>Linux (KDE), ciemny motyw; okna na macOS i Windows mają taki sam układ.</sub>
 
+## AI, które pracuje z Twoimi plikami
+
+AI jest częścią tego, co już robisz z plikami, a nie oknem czatu z boku – i nigdy nie działa na własną rękę.
+
+- **Co zrobić z zaznaczonymi?** Powiedz, czego chcesz („wyślij najlepsze mamie e-mailem”), a AI zaproponuje kroki
+  z ustalonego zestawu, który aplikacja potrafi wykonać – nowy folder, ZIP, PDF, konwersja obrazów, rozpoznawanie
+  tekstu, sumy kontrolne, kopia do drugiego panelu. Sprawdzasz je i odznaczasz; nic nie jest usuwane ani nadpisywane.
+  Wysyłane są tylko nazwy, rodzaje i rozmiary.
+- **Odpowiedzi w samej aplikacji:** streszczanie, tłumaczenie, opisy zdjęć, nazwy według zawartości w zbiorczej
+  zmianie nazw, porządkowanie bałaganu w folderze (z cofnięciem), podsumowanie porównania folderów, wyjaśnienie
+  nieudanego transferu; opisz słowami wyszukiwanie, wykluczenia lub harmonogram, a AI wypełni formularz.
+- **Twój klucz, Twój wybór:** Claude, OpenAI lub Gemini z własnym kluczem API albo model lokalny (Ollama, LM Studio),
+  żeby nic nie opuszczało komputera. Bez klucza: Claude, ChatGPT lub Gemini w przeglądarce albo Claude Code,
+  Gemini CLI, Codex w folderze. Wyłączone, dopóki tego nie włączysz; pliki wychodzą tylko po kliknięciu Wyślij.
+- **Claude może korzystać z aplikacji** przez MCP (`rscc mcp`): tworzyć kopie, kopiować, weryfikować, „który transfer dziś się nie udał i dlaczego?”
+- **Zamiana mowy na tekst** przez lokalny whisper – żadne nagranie nie jest wysyłane.
+
+| | |
+|---|---|
+| ![Co zrobić z zaznaczonymi? (AI)](docs/screenshots/en/ai-plan.png) | ![Odpowiedź AI w aplikacji](docs/screenshots/en/ai-answer.png) |
+| **Co zrobić z zaznaczonymi?** – proponowane kroki, uruchamiane dopiero po Twoim sprawdzeniu | **Odpowiedzi w samej aplikacji** z własnym kluczem |
+
 ## Co potrafi
 
 - **Transfery:** kopiowanie, przenoszenie, kopia lustrzana (`--delete`), weryfikacja sumami kontrolnymi, wstrzymywanie, anulowanie i wznawianie, limit prędkości zmieniany w locie
@@ -19,7 +42,7 @@ Transfery z weryfikacją, serwery przez SSH, zaplanowane kopie zapasowe, bezpiec
 - **Narzędzia:** porównywanie folderów i plików, wyszukiwanie plików i duplikatów, sumy kontrolne, co zajmuje miejsce, zbiorcza zmiana nazw
 - **Zaplanowane kopie zapasowe:** o wybranej godzinie, codziennie lub w wybrane dni tygodnia, ze starymi wersjami na boku albo migawkami z datą
 - **Nadpisz i usuń** (`F8`) oraz **wymazanie całego pendrive'a lub karty pamięci**
-- **AI:** własne menu, własny klucz API, MCP dla Claude Desktop i Claude Code, zamiana mowy na tekst przez lokalny whisper
+- **AI:** własne menu, własny klucz API lub model lokalny, MCP dla Claude Desktop i Claude Code, zamiana mowy na tekst (patrz wyżej)
 - **Terminal:** `rscc` do skryptów i crona oraz `rscc ui` – dwa panele jak w mc
 - **Urządzenia sieciowe:** konsola szeregowa oraz wysyłanie/pobieranie przez TFTP
 - Karty, ulubione, schowek jak w Finderze, przeciąganie myszą, podgląd i edycja plików
@@ -34,6 +57,8 @@ Ustawieniach → AI) oraz **listy w panelu** (Otwórz listę plików). Komputer 
 
 | | |
 |---|---|
+| ![Menu AI](docs/screenshots/en/ai-menu.png) | ![Ustawienia – AI z kluczem](docs/screenshots/en/settings-ai.png) |
+| **Menu AI** obok Narzędzi | **Ustawienia → AI** – Claude, OpenAI, Gemini lub model lokalny |
 | ![Menu Narzędzia](docs/screenshots/en/tools.png) | ![Porównanie folderów](docs/screenshots/en/compare.png) |
 | **Menu Narzędzia** | **Porównanie folderów** – kierunek przy każdym pliku |
 | ![Co zajmuje miejsce](docs/screenshots/en/space.png) | ![Wyszukiwanie duplikatów](docs/screenshots/en/duplicates.png) |

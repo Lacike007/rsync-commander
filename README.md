@@ -2,8 +2,9 @@
 
 # Rsync Commander
 
-A two-pane (Total Commander style) file manager built on top of `rsync`, for **macOS**, **Linux** and **Windows**.
-Transfers with verification, servers over SSH, scheduled backups, secure delete and optional AI help – in a window and in the terminal.
+A two-pane (Total Commander style) file manager **with AI**, built on top of `rsync`, for **macOS**, **Linux** and **Windows**.
+AI that suggests what to do with your files and answers questions about them, transfers with verification, servers over SSH,
+scheduled backups and secure delete – in a window and in the terminal. Website: **[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander/)**
 
 English · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · **[Français](README.fr.md)** · **[Español](README.es.md)** · **[Polski](README.pl.md)**
 
@@ -12,6 +13,27 @@ English · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · **[
 ![Rsync Commander: two panes, five photos selected for backup](docs/screenshots/en/main.png)
 <sub>Linux (KDE), dark appearance; the macOS and Windows windows have the same layout.</sub>
 
+## AI that works with your files
+
+AI is part of what you already do with files, not a chat window on the side – and it never acts on its own.
+
+- **What to do with the selected?** Say what you want ("send the best ones to my mother by e-mail") and the AI proposes
+  steps from a fixed set the app can do – new folder, ZIP, PDF, convert images, recognise text, checksums, copy to the
+  other pane. You review and untick; nothing is deleted or overwritten. Only names, kinds and sizes are sent.
+- **Answers right in the app:** summarise, translate, describe photos, names by content in Batch Rename, sort a messy
+  folder (with undo), sum up a folder comparison, explain a failed transfer; describe a search, exclusions or a
+  schedule in words and the AI fills in the form.
+- **Your key, your choice:** Claude, OpenAI or Gemini with your own API key, or a local model (Ollama, LM Studio) so
+  nothing leaves the computer. Without a key: Claude, ChatGPT or Gemini in the browser, or Claude Code, Gemini CLI,
+  Codex in the folder. Off until you turn it on; files go out only when you click Send.
+- **Claude can use the app** over MCP (`rscc mcp`): back up, copy, verify, "which transfer failed today and why?"
+- **Speech to text** with a local whisper – no audio is uploaded.
+
+| | |
+|---|---|
+| ![What to Do with the Selected? (AI)](docs/screenshots/en/ai-plan.png) | ![AI answer in the app](docs/screenshots/en/ai-answer.png) |
+| **What to do with the selected?** – suggested steps, run only after you check them | **Answers right in the app** with your own key |
+
 ## What it does
 
 - **Transfers:** copy, move, mirror (`--delete`), checksum verification, pause, cancel and resume, a speed limit you can change on the fly
@@ -19,7 +41,7 @@ English · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · **[
 - **Tools:** compare folders and files, find files and duplicates, checksums, space usage, batch rename
 - **Scheduled backups:** at a time, daily or on chosen weekdays, with old versions kept or dated snapshots
 - **Overwrite and Delete** (`F8`) and **erasing a whole USB stick or memory card**
-- **AI:** own menu, your own API key, MCP for Claude Desktop and Claude Code, speech to text with a local whisper
+- **AI:** own menu, your own API key or a local model, MCP for Claude Desktop and Claude Code, speech to text (see above)
 - **Terminal:** `rscc` for scripts and cron, and `rscc ui` – two panes like mc
 - **Network devices:** serial console and TFTP upload/download
 - Tabs, favorites, Finder-style clipboard, drag and drop, preview and editing
@@ -34,6 +56,8 @@ Settings → AI) and **lists in a pane** (Open File List). The computer also sta
 
 | | |
 |---|---|
+| ![AI menu](docs/screenshots/en/ai-menu.png) | ![Settings – AI with Key](docs/screenshots/en/settings-ai.png) |
+| **AI menu** next to Tools | **Settings → AI** – Claude, OpenAI, Gemini or a local model |
 | ![Tools menu](docs/screenshots/en/tools.png) | ![Folder comparison](docs/screenshots/en/compare.png) |
 | **Tools menu** | **Folder comparison** – choose the direction for each file |
 | ![What takes up space](docs/screenshots/en/space.png) | ![Find duplicates](docs/screenshots/en/duplicates.png) |

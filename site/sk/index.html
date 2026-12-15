@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Rsync Commander – dvojpanelový správca súborov nad rsyncom</title>
-<meta name="description" content="Dvojpanelový správca súborov nad rsyncom pre macOS, Linux a Windows: prenosy s overením, servery cez SSH, naplánované zálohy, bezpečné mazanie. Zadarmo a s otvoreným kódom (MIT).">
+<title>Rsync Commander – dvojpanelový správca súborov s AI, postavený na rsyncu</title>
+<meta name="description" content="Dvojpanelový správca súborov s AI, postavený na rsyncu, pre macOS, Linux a Windows: AI navrhne, čo so súbormi, prenosy s overením, servery cez SSH, naplánované zálohy, bezpečné mazanie. Zadarmo a s otvoreným kódom (MIT).">
 <meta property="og:title" content="Rsync Commander">
 <meta property="og:description" content="Dvojpanelový správca súborov nad rsyncom pre macOS, Linux a Windows.">
 <meta property="og:image" content="https://lacike007.github.io/rsync-commander/assets/social-preview.png">
@@ -35,9 +35,10 @@
 <div class="hero">
   <div class="wrap">
     <div class="hero-text">
-      <h1>Dvojpanelový správca súborov nad rsyncom</h1>
+      <h1>Dvojpanelový správca súborov s AI, postavený na rsyncu</h1>
       <p class="lede">Kopírujte, presúvajte a zálohujte súbory medzi počítačom, diskami a servermi a majte istotu, že každý
-        súbor dorazil celý. V okne na macOS, Linuxe a Windowse aj v termináli.</p>
+        súbor dorazil celý. AI navrhne, čo s označenými súbormi, odpovie na otázky o nich a uprace priečinky, s vlastným
+        kľúčom alebo s modelom na vašom počítači. Pre macOS, Linux a Windows aj v termináli.</p>
       <p class="cta">
         <a class="button" id="hero-download" href="#download"
            data-macos="Stiahnuť pre macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/RsyncCommander.zip"
@@ -53,6 +54,61 @@
     </figure>
   </div>
 </div>
+
+<section id="ai" class="ai">
+  <div class="wrap">
+    <h2>AI, ktorá pracuje so súbormi</h2>
+    <p class="intro">AI je súčasťou toho, čo so súbormi aj tak robíte, nie chatovacie okno nabok. Nikdy nekoná sama:
+      každý krok vidíte skôr, než sa vykoná, a čo sa odošle, skôr, než to opustí váš počítač.</p>
+    <div class="ai-rows">
+      <div class="ai-row">
+        <div class="ai-text">
+          <h3>Čo s označenými?</h3>
+          <p>Označte súbory a napíšte, čo chcete, napríklad „poslať tie najlepšie mame e-mailom“. AI navrhne kroky
+            z pevného zoznamu toho, čo appka vie: nový priečinok, ZIP, PDF, prevod obrázkov, rozpoznanie textu,
+            kontrolné súčty, kópia do druhého panela. Čo nechcete, odznačíte, a zvyšok spustíte.</p>
+          <p class="privacy">Odosielajú sa len mená, druhy a veľkosti, nikdy obsah. Nič sa nemaže ani neprepisuje.</p>
+        </div>
+        <figure><img src="../assets/screenshots/sk/ai-plan.png" width="820" height="460" loading="lazy"
+             alt="Čo s označenými? (AI): štyri navrhnuté kroky pre päť fotiek"></figure>
+      </div>
+      <div class="ai-row">
+        <div class="ai-text">
+          <h3>Odpovede priamo v appke</h3>
+          <p>Pýtajte sa na označené súbory: zhrnúť, preložiť, popísať fotky, alebo nech Hromadné premenovanie navrhne
+            mená podľa obsahu. AI tiež roztriedi neporiadok v priečinku (s možnosťou vrátiť), zhrnie porovnanie
+            priečinkov a vysvetlí, prečo prenos zlyhal. Hľadanie, vylúčenia či plán zálohy stačí opísať slovami
+            a AI vyplní formulár.</p>
+        </div>
+        <figure><img src="../assets/screenshots/sk/ai-answer.png" width="660" height="540" loading="lazy"
+             alt="Odpoveď AI v appke o piatich označených fotkách"></figure>
+      </div>
+      <div class="ai-row">
+        <div class="ai-text">
+          <h3>Váš kľúč, vaša voľba</h3>
+          <p>Claude, OpenAI alebo Gemini s vlastným API kľúčom, alebo model na vlastnom počítači cez Ollama či
+            LM Studio, a potom ho neopustí nič. Bez kľúča pošle ponuka AI označené súbory do Claude, ChatGPT alebo
+            Gemini v prehliadači, alebo otvorí Claude Code, Gemini CLI či Codex v priečinku.</p>
+          <p class="privacy">AI je vypnutá, kým ju nezapnete, a súbory sa pošlú až po kliknutí na Odoslať.</p>
+        </div>
+        <figure><img src="../assets/screenshots/sk/settings-ai.png" width="864" height="680" loading="lazy"
+             alt="Nastavenia, AI s kľúčom: služba, kľúč a model"></figure>
+      </div>
+    </div>
+    <div class="ai-more">
+      <div>
+        <h3>Claude môže appku používať</h3>
+        <p>Cez MCP (<code>rscc mcp</code>) vie Claude Desktop a Claude Code zálohovať, kopírovať a overovať a zistiť,
+          ktorý prenos dnes zlyhal a prečo, a to len v priečinkoch, ktoré smie používať.</p>
+      </div>
+      <div>
+        <h3>Prepis reči na text, lokálne</h3>
+        <p>Nahrávky a videá sa zmenia na textové súbory cez whisper na vašom počítači. Modely sa sťahujú a spravujú
+          v Nastaveniach; zvuk sa nikam neposiela.</p>
+      </div>
+    </div>
+  </div>
+</section>
 
 <section id="features">
   <div class="wrap">
@@ -78,8 +134,6 @@
         <dl>
           <dt>Prepísať a zmazať</dt>
           <dd>Zmazanie súborov tak, aby sa ťažko obnovovali (<code>F8</code>), alebo vymazanie celého USB kľúča či pamäťovej karty.</dd>
-          <dt>AI, keď ju chcete</dt>
-          <dd>Vlastný API kľúč, MCP pre Claude Desktop a Claude Code a prepis reči na text cez lokálny whisper. Nič sa nikam neposiela, kým o to nepožiadate.</dd>
           <dt>Terminál</dt>
           <dd><code>rscc</code> do skriptov a cronu a <code>rscc ui</code> s dvoma panelmi ako v mc, aj cez ssh.</dd>
           <dt>Sieťové zariadenia</dt>
@@ -105,6 +159,10 @@
     <h2>Ukážky</h2>
     <p class="intro">Linux (KDE) v tmavom vzhľade. Okno na macOS a Windowse má rovnaké rozloženie.</p>
     <div class="shots">
+      <figure><img src="../assets/screenshots/sk/ai-menu.png" alt="Ponuka AI" loading="lazy">
+        <figcaption><strong>Ponuka AI</strong> vedľa Nástrojov</figcaption></figure>
+      <figure><img src="../assets/screenshots/sk/settings-mcp.png" alt="Nastavenia, MCP" loading="lazy">
+        <figcaption><strong>MCP</strong> pre Claude Desktop a Claude Code</figcaption></figure>
       <figure><img src="../assets/screenshots/sk/tools.png" alt="Ponuka Nástroje" loading="lazy">
         <figcaption><strong>Ponuka Nástroje</strong></figcaption></figure>
       <figure><img src="../assets/screenshots/sk/compare.png" alt="Porovnanie priečinkov" loading="lazy">
@@ -216,13 +274,14 @@ sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
 </footer>
 
 <nav class="keybar" aria-label="Časti stránky">
-  <a href="#features"><b>1</b><span>Funkcie</span></a>
-  <a href="#screens"><b>2</b><span>Ukážky</span></a>
-  <a href="#download"><b>3</b><span>Stiahnuť</span></a>
-  <a href="#install"><b>4</b><span>Inštalácia</span></a>
-  <a href="#docs"><b>5</b><span>Pomoc</span></a>
-  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>6</b><span>Vydania</span></a>
-  <a href="../" lang="en" hreflang="en"><b>7</b><span>English</span></a>
+  <a href="#ai"><b>1</b><span>AI</span></a>
+  <a href="#features"><b>2</b><span>Funkcie</span></a>
+  <a href="#screens"><b>3</b><span>Ukážky</span></a>
+  <a href="#download"><b>4</b><span>Stiahnuť</span></a>
+  <a href="#install"><b>5</b><span>Inštalácia</span></a>
+  <a href="#docs"><b>6</b><span>Pomoc</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>7</b><span>Vydania</span></a>
+  <a href="../" lang="en" hreflang="en"><b>8</b><span>English</span></a>
   <a href="https://github.com/Lacike007/rsync-commander"><b>10</b><span>GitHub</span></a>
 </nav>
 
