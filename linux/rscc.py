@@ -31,7 +31,7 @@ import time
 import zlib
 from pathlib import Path, PureWindowsPath
 
-VERSION = "3.2.0"
+VERSION = "3.2.1"
 ON_WINDOWS = sys.platform == "win32"
 ON_MAC = sys.platform == "darwin"
 HERE = Path(__file__).resolve().parent
