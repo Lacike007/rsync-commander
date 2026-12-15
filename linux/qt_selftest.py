@@ -3215,6 +3215,15 @@ if not WIN:
 net_gone = "\\\\nikto-rscc-nas\\nic" if WIN else "/mnt/nikto-rscc-nas"
 # Cieľ leží na zapamätanom disku (tak to býva naozaj) – zapamätaný koreň, pod ktorým nič neleží, sa zahodí.
 gone_dst = Path(net_gone) / "zaloha"
+
+
+def path_there(path: Path) -> bool:
+    """exists() bez pádu: neexistujúca UNC cesta vo Windowse niekedy vyhodí WinError 64 namiesto False."""
+    try:
+        return path.exists()
+    except OSError:
+        return False
+
 guard_dst = base / "siet-ciel"
 guard_dst.mkdir(exist_ok=True)
 (net_local / "g.txt").write_text("x\n")
@@ -3223,7 +3232,7 @@ guarded.network_roots = [net_gone]
 window.transfers.add(guarded, "now")
 wait(lambda: idle(window))
 check(guarded.state == "failed" and guarded.process is None and "nie je pripojený" in guarded.text
-      and not (guard_dst / "g.txt").exists() and not gone_dst.exists(), f"sieť: stráž odmietne prenos na nepripojený disk ({guarded.state})")
+      and not (guard_dst / "g.txt").exists() and not path_there(gone_dst), f"sieť: stráž odmietne prenos na nepripojený disk ({guarded.state})")
 allowed = rc.Job("copy", str(guard_dst), [str(net_local / "g.txt")], [], "lokálny prenos")
 window.transfers.add(allowed, "now")
 wait(lambda: idle(window), 60)
