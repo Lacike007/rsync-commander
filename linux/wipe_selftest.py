@@ -334,7 +334,7 @@ check("Win32_DiskDrive" in rsc_wipe.WINDOWS_LIST_SCRIPT and "removable media" in
 body = rsc_wipe.WINDOWS_WIPE_BODY
 check(body.index("$env:PSModulePath") < body.index("Get-Disk") and body.index("$env:PSModulePath") < 200 and "System32\\WindowsPowerShell\\v1.0\\Modules" in body, "Windows: PSModulePath sa nastaví hneď na začiatku")
 check("| diskpart" not in body and body.count('"$WinDir\\System32\\diskpart.exe"') == 1 and "$env:SystemRoot" not in body and body.count("& $diskpart") == 2, "Windows: diskpart sa volá plnou cestou")
-check("(?im)^[^\\r\\n]*:\\s*\\{?" in body and "Disk ID" not in body, "Windows: ID disku z diskpartu sa hľadá na konci riadku s dvojbodkou")
+check("(?im)^[^\\r\\n]*[:\\uFF1A]\\s*\\{?" in body and "Disk ID" not in body, "Windows: ID disku z diskpartu sa hľadá na konci riadku s dvojbodkou")
 check(body.index("detail disk") < body.index("clean all") and "exit 19" in body, "Windows: pred clean all sa overí disk vybraný v diskparte (kód 19)")
 check("Nič sa nezmazalo" in rsc_wipe.windows_exit_text(19) and "čiastočne" in rsc_wipe.windows_exit_text(12) and "naformátujte" in rsc_wipe.windows_exit_text(12).lower(),
       "Windows: texty kódov 12 a 19")

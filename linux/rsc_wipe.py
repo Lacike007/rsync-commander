@@ -1151,7 +1151,7 @@ try {
     $dpDetail = ("select disk $Number`r`ndetail disk`r`n" | & $diskpart | Out-String)
     if ($LASTEXITCODE -ne 0 -or $expectId.Length -eq 0) { exit 19 }
     # Riadok „…: ID“ (aj v zátvorkách) – názov riadku sa nespolieha na jazyk; názov zväzku ani cesta inde ho nesplnia.
-    if ($dpDetail -notmatch ('(?im)^[^\r\n]*:\s*\{?' + [regex]::Escape($expectId) + '\}?\s*$')) { exit 19 }
+    if ($dpDetail -notmatch ('(?im)^[^\r\n]*[:\uFF1A]\s*\{?' + [regex]::Escape($expectId) + '\}?\s*$')) { exit 19 }
     # Meno sa neporovnáva: Get-Disk a diskpart ho píšu rôzne (Msft Virtual Disk / Microsoft Virtual Disk).
     $stage = 'post'
     $dpOutput = "select disk $Number`r`nclean all`r`n" | & $diskpart
