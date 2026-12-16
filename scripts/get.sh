@@ -3,16 +3,22 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh
 #
-# Linux s apt (Ubuntu, Debian, KDE neon, Mint): pridá podpísaný repozitár a nainštaluje balík – ďalšie verzie
-#   prídu s aktualizáciami systému.
+# Linux s apt (Debian 13+, Ubuntu 25.04+, KDE neon…): pridá podpísaný repozitár a nainštaluje balík – ďalšie
+#   verzie prídu s aktualizáciami systému.
+# Linux s apt, ale bez balíkov PySide6 (Ubuntu 24.04, Mint 22): appka z tar.gz s vlastným prostredím Pythonu
+#   (install.sh --venv v ~/.local), potrebné balíky distribúcie sa doinštalujú cez apt; aktualizuje ju appka sama.
 # Linux s dnf/yum (Fedora, RHEL…), zypper (openSUSE) alebo pacman (Arch): doinštaluje závislosti týmto správcom
 #   a appku z tar.gz do ~/.local (balík pre tieto systémy zatiaľ nie je).
 # macOS: stiahne appku z posledného vydania, overí SHA-256, uloží ju do /Applications (alebo ~/Applications)
 #   a ponúkne novší rsync cez Homebrew.
-# Sťahuje len z github.com a lacike007.github.io; súbory overuje podpísaným manifestom vydania (Ed25519, kľúč je
+# Sťahuje z github.com a lacike007.github.io; cesta s vlastným prostredím Pythonu (install.sh --venv) dopĺňa Qt
+# pre Python cez pip z PyPI (pypi.org, files.pythonhosted.org; pripnuté verzie s kontrolnými súčtami); súbory overuje podpísaným manifestom vydania (Ed25519, kľúč je
 # v tomto skripte; treba OpenSSL 3 alebo python3; bez nich sa skript zastaví, ak nie je RSC_GET_UNVERIFIED=1).
 # Na skúšky: RSC_APP_DIR=<priečinok> (macOS, inam než do Applications, bežiaca appka sa nezatvára),
-#            RSC_METHOD=tarball (Linux bez apt repozitára), RSC_SKIP_DEPS=1 (bez inštalácie závislostí).
+#            RSC_METHOD=tarball (Linux bez apt repozitára), RSC_SKIP_DEPS=1 (bez inštalácie závislostí; ak nie sú
+#            stiahnuté zoznamy balíkov apt, nespúšťa sa kvôli skúške apt-get update, ale ide sa cestou tar.gz do ~/.local).
+# Linux: kým sa niečo zmení, skontroluje sa architektúra (x86_64), glibc (2.38+, ako balík libc6 >= 2.38 v balíku)
+#   a sudo; keď inštalácia nemôže uspieť, skript sa zastaví a nič nezmení.
 set -eu
 
 REPO="Lacike007/rsync-commander"
@@ -26,9 +32,11 @@ have() { command -v "$1" > /dev/null 2>&1; }
 WORK="$(mktemp -d)"
 # Prerušenie (Ctrl+C) skript naozaj ukončí; inak by pokračoval ďalším krokom (napr. zmazal appku bez náhrady).
 trap 'rm -rf "$WORK"' EXIT
-trap 'exit 130' INT TERM
+# APT_PENDING je nastavené, kým je v systéme rozpísaná zmena apt (kľúč + zdroj): prerušenie ju vráti späť.
+APT_PENDING="" APT_NO_PYSIDE=""
+trap 'if [ -n "$APT_PENDING" ]; then APT_PENDING=""; rollback_apt || true; fi; exit 130' INT TERM HUP
 
-SUDO=""
+SUDO="" SUDO_CHECKED=""
 if [ "$(id -u)" -ne 0 ]; then
     have sudo || SUDO_MISSING=1
     SUDO="sudo"
@@ -243,25 +251,107 @@ install_mac() {
 
 # --- Linux ---------------------------------------------------------------------------------------------
 
+# Linux: čo sa dá zistiť vopred, sa zistí pred akoukoľvek zmenou systému (balíky, kľúč, zdroj apt).
+check_platform() {
+    [ "$(uname -m)" = "x86_64" ] || fail "tento systém nie je podporovaný (procesor $(uname -m)); zatiaľ len Linux x86_64 – nič sa nezmenilo / this system is not supported (CPU $(uname -m)); for now only Linux x86_64 – nothing was changed"
+    glibc=""
+    if have getconf; then glibc="$(getconf GNU_LIBC_VERSION 2> /dev/null | sed -n 's/^glibc //p')" || glibc=""; fi
+    if [ -z "$glibc" ] && have ldd; then
+        first="$(ldd --version 2>&1 | head -n 1)" || first=""
+        case "$first" in *GLIBC* | *glibc* | *"GNU libc"*) glibc="${first##* }" ;; esac
+    fi
+    # Pravidlo ako balík (libc6 >= 2.38 v scripts/linux/package.sh). Keď sa verzia nezistí (napr. musl), rozhodne install.sh.
+    major="${glibc%%.*}" rest="${glibc#*.}"
+    minor="${rest%%[!0-9]*}"
+    case "$major$minor" in "" | *[!0-9]*) return 0 ;; esac
+    if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "${minor:-0}" -lt 38 ]; }; then
+        fail "knižnica glibc $glibc je príliš stará, treba 2.38+ (Debian 13, Ubuntu 24.04, Mint 22, aktuálna Fedora) – nič sa nezmenilo / the C library glibc $glibc is too old, 2.38+ is needed (Debian 13, Ubuntu 24.04, Mint 22, current Fedora) – nothing was changed"
+    fi
+}
+
+# Správca balíkov a zápis do systému chcú root: overí sa hneď (raz), nie až po neúspešnom apt-get update.
+ensure_sudo() {
+    [ "$(id -u)" -ne 0 ] || return 0
+    [ -z "$SUDO_CHECKED" ] || return 0
+    SUDO_CHECKED=1
+    alt="Bez správcu systému: RSC_METHOD=tarball RSC_SKIP_DEPS=1 (appka sa nainštaluje do ~/.local, python3, rsync a ssh musia byť v systéme, pre vlastné prostredie Pythonu aj modul venv) / Without administrator rights: RSC_METHOD=tarball RSC_SKIP_DEPS=1 installs into ~/.local (python3, rsync and ssh must already be present, and the venv module for the own Python environment)."
+    [ -z "${SUDO_MISSING:-}" ] || fail "treba sudo na inštaláciu systémových balíkov, ale nie je nainštalované / sudo is needed to install system packages but is not installed. $alt"
+    sudo -n true > /dev/null 2>&1 && return 0
+    # Pri „curl … | sh“ je stdin skript; sudo si heslo pýta na terminále (/dev/tty), preto sa overuje on.
+    if ( : < /dev/tty ) 2> /dev/null; then
+        sudo -v && return 0
+    fi
+    fail "treba správcovské práva cez sudo na inštaláciu systémových balíkov (používateľ nemá sudo alebo nie je terminál na heslo) – nič sa nezmenilo / administrator rights via sudo are needed to install system packages (no sudo rights for this user, or no terminal to ask for the password) – nothing was changed. $alt"
+}
+
+apt_lists_present() {
+    for list in /var/lib/apt/lists/*Packages*; do
+        [ ! -s "$list" ] || return 0
+    done
+    return 1
+}
+
+# Vie tento systém splniť závislosť balíka na Qt (python3-pyside6.*)? Ubuntu 24.04 a Mint 22 ich nemajú.
+# Bez zoznamov balíkov (čerstvý kontajner, VM) sa raz spustí apt-get update; ak po ňom zoznamy stále chýbajú
+# (bez siete skončí aj s 0), skript sa zastaví, lebo „nie je PySide6“ by bol len odhad. S RSC_SKIP_DEPS=1 sa kvôli
+# skúške apt-get nespúšťa: bez zoznamov sa ide cestou tar.gz (bez sudo, PySide6 podľa systémového Pythonu).
+apt_has_pyside() {
+    if ! apt_lists_present; then
+        [ -z "${RSC_SKIP_DEPS:-}" ] || return 1
+        ensure_sudo
+        $SUDO apt-get update > /dev/null || true
+        apt_lists_present || fail "zoznamy balíkov apt sa nepodarilo načítať (sieť, proxy alebo zdroje apt?) – nič sa nezmenilo / could not load the apt package lists (network, proxy or apt sources?) – nothing was changed"
+    fi
+    for part in qtcore qtgui qtwidgets; do
+        candidate="$(apt-cache policy "python3-pyside6.$part" 2> /dev/null | sed -n 's/^ *Candidate: //p')"
+        case "$candidate" in "" | "(none)") return 1 ;; esac
+    done
+    return 0
+}
+
 install_apt() {
     [ "$(dpkg --print-architecture)" = "amd64" ] || return 1
-    [ -z "${SUDO_MISSING:-}" ] || fail "treba sudo / sudo is needed"
+    if ! apt_has_pyside; then
+        APT_NO_PYSIDE=1
+        return 1
+    fi
+    ensure_sudo
     say "Repozitár apt / apt repository: $PAGES"
     download "$PAGES/rsync-commander.gpg" "$WORK/rsync-commander.gpg"
-    download "$PAGES/rsync-commander.sources" "$WORK/rsync-commander.sources"
     # Pripnutý SHA-256 súboru s podpisovým kľúčom repozitára (linux/apt/rsync-commander.gpg); iný kľúč sa nenainštaluje.
     [ "$(sha256_of "$WORK/rsync-commander.gpg")" = "830eee5f2795b8cb4965393737724d2c8d96824c90126be1de285b415bad2304" ] \
         || fail "kľúč repozitára nesedí s pripnutým / the repository key does not match the pinned one"
-    grep -q "^Signed-By: /usr/share/keyrings/rsync-commander.gpg" "$WORK/rsync-commander.sources" \
-        || fail "neočakávaný súbor repozitára / unexpected repository file"
+    # Súbor repozitára sa nesťahuje (kompromitovaný web by mohol pridať ďalšie sekcie alebo „Trusted: yes“):
+    # zapisuje sa tu, rovnaký obsah ako linux/apt/rsync-commander.sources.
+    cat > "$WORK/rsync-commander.sources" << 'EOF'
+Types: deb
+URIs: https://lacike007.github.io/rsync-commander
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/rsync-commander.gpg
+EOF
+    key_dest=/usr/share/keyrings/rsync-commander.gpg
+    src_dest=/etc/apt/sources.list.d/rsync-commander.sources
+    # Čo tu už bolo pred behom (vráti sa pri neúspechu); čo vzniklo až teraz, sa pri neúspechu zmaže.
+    had_key="" had_src=""
+    [ ! -e "$key_dest" ] || { had_key=1; cp "$key_dest" "$WORK/prev.gpg" || fail "kopírovanie zlyhalo / copy failed"; }
+    [ ! -e "$src_dest" ] || { had_src=1; cp "$src_dest" "$WORK/prev.sources" || fail "kopírovanie zlyhalo / copy failed"; }
     # Každý krok sa kontroluje (funkcia beží v „install_apt && …“, kde set -e neplatí). Keď balík nejde
     # nainštalovať (napr. starší systém), repozitár sa zase odstráni a skript to povie.
-    $SUDO install -m 644 "$WORK/rsync-commander.gpg" /usr/share/keyrings/rsync-commander.gpg || fail "sudo zlyhalo / sudo failed"
-    $SUDO install -m 644 "$WORK/rsync-commander.sources" /etc/apt/sources.list.d/rsync-commander.sources || fail "sudo zlyhalo / sudo failed"
+    rollback_apt() {
+        if [ -n "$had_key" ]; then $SUDO install -m 644 "$WORK/prev.gpg" "$key_dest"; else $SUDO rm -f "$key_dest"; fi
+        if [ -n "$had_src" ]; then $SUDO install -m 644 "$WORK/prev.sources" "$src_dest"; else $SUDO rm -f "$src_dest"; fi
+    }
+    APT_PENDING=1
+    $SUDO install -m 644 "$WORK/rsync-commander.gpg" "$key_dest" || { rollback_apt; fail "sudo zlyhalo / sudo failed"; }
+    $SUDO install -m 644 "$WORK/rsync-commander.sources" "$src_dest" || { rollback_apt; fail "sudo zlyhalo / sudo failed"; }
     if ! $SUDO apt-get update || ! $SUDO apt-get install -y rsync-commander; then
-        $SUDO rm -f /etc/apt/sources.list.d/rsync-commander.sources /usr/share/keyrings/rsync-commander.gpg
+        APT_PENDING=""
+        rollback_apt
         fail "balík sa nepodarilo nainštalovať / the package could not be installed (skúste / try: RSC_METHOD=tarball)"
     fi
+    APT_PENDING=""
     say "Nainštalované / Installed: rsync-commander (aktualizácie s aktualizáciami systému / updates come with system updates)"
 }
 
@@ -292,10 +382,15 @@ install_tarball() {
 import sys, tarfile
 with tarfile.open(sys.argv[1]) as archive:
     archive.extractall(sys.argv[2], filter="data")' "$WORK/$name.tar.gz" "$WORK" || fail "archív sa nedá rozbaliť / cannot unpack the archive"
-    RSC_NO_TOOLS=1 sh "$WORK/$name/install.sh"
+    # Bez PySide6 v systéme si appka stiahne vlastné (install.sh --venv: pip, pripnuté verzie s kontrolnými súčtami).
+    venv_flag=""
+    ( cd / && python3 -c "import PySide6.QtWidgets" ) 2> /dev/null || venv_flag="--venv"
+    # shellcheck disable=SC2086
+    RSC_NO_TOOLS=1 sh "$WORK/$name/install.sh" $venv_flag
 }
 
 install_linux() {
+    check_platform
     if [ "${RSC_METHOD:-}" != tarball ] && have apt-get && have dpkg; then
         install_apt && return
     fi
@@ -303,8 +398,26 @@ install_linux() {
         install_tarball
         return
     fi
-    [ -z "${SUDO_MISSING:-}" ] || fail "treba sudo / sudo is needed"
-    if have dnf || have yum; then
+    # Root sa odmietne hneď, ešte pred inštaláciou závislostí (install_tarball by ho odmietol až potom).
+    if [ -n "$APT_NO_PYSIDE" ] && [ "$(id -u)" -eq 0 ]; then
+        fail "tento systém nemá balíky PySide6, appka sa inštaluje z tar.gz do ~/.local: spustite skript ako bežný používateľ so sudo, nie ako root / this system has no PySide6 packages, so the app is installed from the tar.gz into ~/.local: run the script as a normal user with sudo, not as root"
+    fi
+    [ "$(id -u)" -ne 0 ] || fail "spustite ako bežný používateľ, nie root – appka sa inštaluje do ~/.local / run as a normal user, not root"
+    ensure_sudo
+    if [ -n "$APT_NO_PYSIDE" ]; then
+        say "Tento systém nemá balíky PySide6 – appka sa nainštaluje z tar.gz s vlastným prostredím Pythonu (~/.local) / This system has no PySide6 packages – the app is installed from the tar.gz with its own Python environment (~/.local)"
+    fi
+    if have apt-get && have dpkg; then
+        $SUDO apt-get update || fail "apt-get update zlyhal / apt-get update failed"
+        if [ -n "$APT_NO_PYSIDE" ] || ! apt_has_pyside; then
+            # Qt pre Python prinesie install.sh --venv cez pip; z distribúcie treba Python s venv a knižnice pre Qt.
+            install_packages "python3 python3-venv rsync openssh-client ca-certificates libglib2.0-0 libgl1 libegl1 libfontconfig1 libdbus-1-3 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render0 libxcb-render-util0 libxcb-shape0 libxcb-util1 libxcb-xkb1" \
+                "libarchive-tools libsecret-tools 7zip libheif-examples poppler-utils gvfs-fuse tesseract-ocr" "apt-get install -y"
+        else
+            install_packages "python3 python3-pyside6.qtcore python3-pyside6.qtgui python3-pyside6.qtwidgets python3-cryptography rsync openssh-client" \
+                "libarchive-tools libsecret-tools 7zip libheif-examples poppler-utils gvfs-fuse tesseract-ocr" "apt-get install -y"
+        fi
+    elif have dnf || have yum; then
         manager="$(have dnf && echo dnf || echo yum) install -y"
         install_packages "python3 python3-pyside6 python3-cryptography rsync openssh-clients" \
             "bsdtar libsecret p7zip-plugins libheif-tools poppler-utils gvfs-fuse tesseract" "$manager"

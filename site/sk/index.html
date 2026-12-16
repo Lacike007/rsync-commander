@@ -209,7 +209,7 @@
       </div>
       <div class="system" id="dl-linux">
         <h3 data-mine="váš systém">Linux</h3>
-        <p>Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22+ (x86_64). Najlepšie cez apt repozitár, pozrite <a href="#install">Inštalácia</a>.</p>
+        <p>Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22 (rovnaký základ ako Ubuntu 24.04), x86_64. Jednoriadkový príkaz v časti <a href="#install">Inštalácia</a> funguje na všetkých.</p>
         <ul>
           <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-linux-x86_64.tar.gz">Iné distribúcie (tar.gz)</a>
             <span class="file">vnútri ./install.sh</span></li>
@@ -229,17 +229,18 @@
     <div class="steps">
       <div>
         <h3>macOS a Linux jedným príkazom</h3>
-        <p>Stiahne najnovšiu verziu, overí jej kontrolný súčet a nainštaluje ju pre vášho používateľa.</p>
+        <p>Stiahne najnovšiu verziu, overí jej kontrolný súčet a nainštaluje ju pre vášho používateľa. Na Ubuntu 24.04 a Mint 22 (tam nie sú balíky PySide6) ju nainštaluje z tar.gz s vlastným prostredím Pythonu; nové verzie potom oznámi appka a otvorí stránku vydania, alebo príkaz spustite znova (aktualizácie cez apt tam nie sú).</p>
         <div class="cmd"><button type="button" data-copied="Skopírované">Kopírovať</button><pre>curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh</pre></div>
       </div>
       <div>
-        <h3>Ubuntu, Debian, KDE neon, Mint: apt repozitár</h3>
-        <p>Aktualizácie potom prichádzajú s bežnými aktualizáciami systému (Discover, <code>apt upgrade</code>).</p>
+        <h3>Debian 13+, Ubuntu 25.04+, KDE neon: apt repozitár</h3>
+        <p>Ručné kroky, len pre systémy s balíkmi PySide6 (nie Ubuntu 24.04 ani Mint 22: použite jednoriadkový príkaz vyššie). Aktualizácie potom prichádzajú s bežnými aktualizáciami systému (Discover, <code>apt upgrade</code>).</p>
         <div class="cmd"><button type="button" data-copied="Skopírované">Kopírovať</button><pre>sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
+gpg --show-keys /usr/share/keyrings/rsync-commander.gpg
 sudo curl -fsSLo /etc/apt/sources.list.d/rsync-commander.sources https://lacike007.github.io/rsync-commander/rsync-commander.sources
 sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
         <p class="note">Len terminálová verzia (<code>rscc</code>, pre servery bez plochy): <code>sudo apt install rsync-commander-cli</code>.
-          Odtlačok kľúča repozitára: <code>@KEY@</code></p>
+          Odtlačok kľúča repozitára: <code>@KEY@</code>. <code>gpg --show-keys</code> ho vypíše v skupinách po štyri: porovnajte ho bez medzier, na prvom riadku (hlavný kľúč, <code>pub</code>). Ak sa líši, zmažte stiahnutý kľúč (<code>sudo rm /usr/share/keyrings/rsync-commander.gpg</code>) a nepokračujte. Rovnaký odtlačok je zverejnený aj v repozitári, v <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.sk.md">docs/INSTALL.sk.md</a>.</p>
       </div>
     </div>
     <p class="more"><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.sk.md">Podrobnosti o inštalácii</a>: požiadavky, verzie rsyncu, zostavenie zo zdrojákov.</p>
@@ -262,6 +263,8 @@ sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
         <span>Cez GitHub Issues.</span></li>
       <li><a href="https://github.com/Lacike007/rsync-commander/discussions">Opýtať sa</a>
         <span>Cez GitHub Discussions.</span></li>
+      <li><a href="mailto:rsynccommander.relapse181@passmail.net">Napísať e-mail</a>
+        <span>Netreba účet na GitHube: rsynccommander.relapse181@passmail.net</span></li>
     </ul>
   </div>
 </section>

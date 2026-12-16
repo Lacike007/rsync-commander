@@ -28,9 +28,12 @@ curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scri
 ```
 
 Na Macu stiahne appku z posledného vydania, overí jej SHA-256 a uloží ju do Aplikácií (spustená
-cez curl nemá značku karantény, takže sa otvorí bez blokovania). Na Linuxe s apt (Ubuntu, Debian,
-KDE neon, Mint) pridá podpísaný repozitár a nainštaluje balík – ďalšie verzie prídu s aktualizáciami
-systému. Na Fedore, RHEL (dnf/yum), openSUSE (zypper) a Arch Linuxe (pacman) doinštaluje závislosti
+cez curl nemá značku karantény, takže sa otvorí bez blokovania). Na Linuxe s apt v systéme, ktorý má PySide6 (Debian 13+, Ubuntu 25.04+,
+KDE neon), pridá podpísaný repozitár a nainštaluje balík – ďalšie verzie prídu s aktualizáciami
+systému. Na Ubuntu 24.04 a Linux Mint 22 (rovnaký základ ako Ubuntu 24.04) balíky PySide6 nie sú, preto cez apt doinštaluje
+len potrebné (python3, python3-venv, knižnice pre Qt) a appku z podpísaného tar.gz do `~/.local` s vlastným prostredím Pythonu
+(`./install.sh --venv`; spúšťajte ako bežný používateľ, nie root); nové verzie tam apt nedoručuje: appka ich oznámi a otvorí
+stránku vydania, alebo príkaz spustite znova. Na Fedore, RHEL (dnf/yum), openSUSE (zypper) a Arch Linuxe (pacman) doinštaluje závislosti
 správcom balíkov a appku z tar.gz do `~/.local` (spúšťajte ako bežný používateľ, heslo sa pýta cez sudo).
 Stiahnuté súbory overí podpísaným manifestom vydania (Ed25519; verejný kľúč je v skripte, nie vo vydaní).
 Treba OpenSSL 3 (na Macu `brew install openssl@3`) alebo python3; ak nie je ani jedno, inštalátor sa
@@ -105,19 +108,25 @@ jadrom ako na macOS: zdrojáky vo Swifte sa tam zostavia bez okna a robia výpis
 archívy, prenosy aj kontrolu pred prepísaním; okno ich len ovláda. Vyskúšané na KDE neon
 24.04 (Plasma).
 
-### Inštalácia z apt repozitára (Ubuntu, Debian, KDE neon, Mint)
+### Inštalácia z apt repozitára (Debian 13+, Ubuntu 25.04+, KDE neon)
 
-Najjednoduchšie je pridať repozitár Rsync Commandera
-[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander) – štyri príkazy v termináli:
+Tieto ručné kroky sú pre systémy, ktoré majú balíky PySide6 (overené: Debian 13 a Ubuntu 25.04, 25.10 a 26.04 ich majú;
+Ubuntu 24.04 nie a Linux Mint 22 má rovnaký základ – tam použite jednoriadkový príkaz vyššie, ktorý namiesto toho
+inštaluje z tar.gz). Môžete pridať repozitár Rsync Commandera
+[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander) – päť príkazov v termináli:
 
 ```sh
 sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
+gpg --show-keys /usr/share/keyrings/rsync-commander.gpg
 sudo curl -fsSLo /etc/apt/sources.list.d/rsync-commander.sources https://lacike007.github.io/rsync-commander/rsync-commander.sources
 sudo apt update
 sudo apt install rsync-commander
 ```
 
-Prvé dva príkazy stiahnu verejný kľúč, ktorým sú balíky podpísané, a pridajú zdroj do
+Prvý príkaz stiahne verejný kľúč, ktorým sú balíky podpísané, druhý vypíše jeho odtlačok
+(`gpg` ho vypíše v skupinách po štyri: porovnajte ho s odtlačkom nižšie bez medzier, na prvom riadku, hlavný kľúč `pub`;
+je aj na [webe projektu](https://lacike007.github.io/rsync-commander). Ak sa líši, zmažte stiahnutý súbor cez
+`sudo rm /usr/share/keyrings/rsync-commander.gpg` a nepokračujte) a tretí pridá zdroj do
 `/etc/apt/sources.list.d`. Potom je Rsync Commander v menu aplikácií aj v Discoveri a nové verzie
 prichádzajú s bežnými aktualizáciami systému (Discover, `sudo apt upgrade`). Keď appka nájde novú verziu
 (Pomocník → Skontrolovať aktualizácie), tlačidlo **Aktualizovať teraz** ju nainštaluje cez apt priamo z okna
@@ -127,9 +136,9 @@ Spolu s ním sa nainštalujú aj odporúčané nástroje (archívy, heslá v pe�
 fotky HEIC – `libheif-examples`, spájanie PDF – `poppler-utils`). Ak niektorý chýba, appka ho
 ponúkne doinštalovať, keď ho prvýkrát treba (systém si vypýta heslo), a v menu Pomocník →
 Pomocné nástroje… je tlačidlo **Nainštalovať chýbajúce**.
-Odtlačok kľúča: `7F31 5B66 7CEB C34F 2885  D116 7FFC 8235 A573 62CD`.
+Odtlačok kľúča (zverejnený aj tu v repozitári, ako druhé miesto nezávislé od webu): `7F31 5B66 7CEB C34F 2885  D116 7FFC 8235 A573 62CD`.
 
-**Bez terminálu:** stiahnite `rsync-commander-cli_<verzia>_amd64.deb` a `rsync-commander_<verzia>_all.deb` zo
+**Bez terminálu** (platí rovnaké obmedzenie: balíky potrebujú PySide6 zo systému, teda nie na Ubuntu 24.04 ani Mint 22): stiahnite `rsync-commander-cli_<verzia>_amd64.deb` a `rsync-commander_<verzia>_all.deb` zo
 [stránky vydaní](https://github.com/Lacike007/rsync-commander/releases/latest) a otvorte ich v tomto poradí
 (Discover, alebo oba naraz `sudo apt install ./rsync-commander*.deb`). Prvý je jadro s príkazom `rscc`
 do terminálu, druhý okno. Balíky pridajú ten istý repozitár samy (ako Chrome),
@@ -138,7 +147,7 @@ takže ďalšie aktualizácie už prídu cez Discover.
 **Odinštalovanie:** `sudo apt remove rsync-commander rsync-commander-cli`, repozitár odstráni
 `sudo rm /etc/apt/sources.list.d/rsync-commander.sources /usr/share/keyrings/rsync-commander.gpg`.
 
-Treba glibc 2.38 alebo novší (Ubuntu 24.04+, Debian 13+, Mint 22+) a procesor x86_64.
+Treba glibc 2.38 alebo novší (Ubuntu 24.04+, Debian 13+, Mint 22) a procesor x86_64.
 Pre iné distribúcie (Fedora, Arch…) je na stránke vydaní `rsync-commander-<verzia>-linux-x86_64.tar.gz`:
 rozbaliť a spustiť `./install.sh` (bez sudo; `./install.sh --venv`, ak distribúcia nemá PySide6).
 Ak chýbajú odporúčané pomocné nástroje (archívy, heslá v peňaženke, HEIC, PDF), `install.sh` ich ponúkne

@@ -76,9 +76,11 @@ Settings → AI) and **lists in a pane** (Open File List). The computer also sta
 curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh
 ```
 
+On Ubuntu 24.04 and Linux Mint 22 (same base) the one command works too: those systems have no PySide6 packages, so it installs from the tar.gz with its own Python environment. New versions then do not come through apt: the app tells you about them and opens the release page, or run the command again.
+
 On the Mac you can also download `RsyncCommander.zip` from the [latest release](https://github.com/Lacike007/rsync-commander/releases/latest).
 
-**Linux** (Ubuntu, Debian, KDE neon, Mint), apt repository:
+**Linux** (Debian 13+, Ubuntu 25.04+, KDE neon – systems that ship PySide6), apt repository, manual steps:
 
 ```sh
 sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
@@ -115,3 +117,4 @@ Have an idea or found a problem?
 
 - [Suggestion or bug](https://github.com/Lacike007/rsync-commander/issues/new/choose) – via Issues
 - [Question or comment](https://github.com/Lacike007/rsync-commander/discussions) – via Discussions
+- E-mail (no GitHub account needed): <rsynccommander.relapse181@passmail.net>

@@ -208,7 +208,7 @@
       </div>
       <div class="system" id="dl-linux">
         <h3 data-mine="your system">Linux</h3>
-        <p>Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22+ (x86_64). Best through the apt repository, see <a href="#install">Install</a>.</p>
+        <p>Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22 (same base as Ubuntu 24.04), x86_64. The one-line command in <a href="#install">Install</a> works on all of them.</p>
         <ul>
           <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-linux-x86_64.tar.gz">Other distributions (tar.gz)</a>
             <span class="file">./install.sh inside</span></li>
@@ -228,17 +228,18 @@
     <div class="steps">
       <div>
         <h3>macOS and Linux, one command</h3>
-        <p>Downloads the latest version, checks its checksum and installs it for your user.</p>
+        <p>Downloads the latest version, checks its checksum and installs it for your user. On Ubuntu 24.04 and Mint 22 (no PySide6 packages there) it installs from the tar.gz with its own Python environment; the app then announces new versions and opens the release page, or run the command again to update (no apt updates).</p>
         <div class="cmd"><button type="button" data-copied="Copied">Copy</button><pre>curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh</pre></div>
       </div>
       <div>
-        <h3>Ubuntu, Debian, KDE neon, Mint: apt repository</h3>
-        <p>Updates then come with the regular system updates (Discover, <code>apt upgrade</code>).</p>
+        <h3>Debian 13+, Ubuntu 25.04+, KDE neon: apt repository</h3>
+        <p>Manual steps, only for systems that ship PySide6 packages (not Ubuntu 24.04 or Mint 22: use the one command above). Updates then come with the regular system updates (Discover, <code>apt upgrade</code>).</p>
         <div class="cmd"><button type="button" data-copied="Copied">Copy</button><pre>sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
+gpg --show-keys /usr/share/keyrings/rsync-commander.gpg
 sudo curl -fsSLo /etc/apt/sources.list.d/rsync-commander.sources https://lacike007.github.io/rsync-commander/rsync-commander.sources
 sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
         <p class="note">Only the terminal version (<code>rscc</code>, for servers without a desktop): <code>sudo apt install rsync-commander-cli</code>.
-          Repository key fingerprint: <code>@KEY@</code></p>
+          Repository key fingerprint: <code>@KEY@</code>. <code>gpg --show-keys</code> prints it in groups of four: compare it ignoring spaces, on the first line (the primary key, <code>pub</code>). If it differs, delete the downloaded key (<code>sudo rm /usr/share/keyrings/rsync-commander.gpg</code>) and do not continue. The same fingerprint is also published in the repository, in <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.md">docs/INSTALL.md</a>.</p>
       </div>
     </div>
     <p class="more"><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.md">Installation details</a>: requirements, rsync versions, building from source.</p>
@@ -261,6 +262,8 @@ sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
         <span>Through GitHub Issues.</span></li>
       <li><a href="https://github.com/Lacike007/rsync-commander/discussions">Ask a question</a>
         <span>Through GitHub Discussions.</span></li>
+      <li><a href="mailto:rsynccommander.relapse181@passmail.net">Write an e-mail</a>
+        <span>No GitHub account needed: rsynccommander.relapse181@passmail.net</span></li>
     </ul>
   </div>
 </section>

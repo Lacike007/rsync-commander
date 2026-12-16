@@ -76,9 +76,11 @@ a **zoznamy v paneli** (Otvoriť zoznam súborov). Počítač navyše zostane ho
 curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh
 ```
 
+Na Ubuntu 24.04 a Linux Mint 22 (rovnaký základ) funguje jednoriadkový príkaz tiež: tieto systémy nemajú balíky PySide6, preto sa appka nainštaluje z tar.gz s vlastným prostredím Pythonu. Nové verzie tam neprichádzajú cez apt: appka ich oznámi a otvorí stránku vydania, alebo príkaz spustite znova.
+
 Na Macu si môžete stiahnuť aj `RsyncCommander.zip` z [posledného vydania](https://github.com/Lacike007/rsync-commander/releases/latest).
 
-**Linux** (Ubuntu, Debian, KDE neon, Mint), apt repozitár:
+**Linux** (Debian 13+, Ubuntu 25.04+, KDE neon – systémy s balíkmi PySide6), apt repozitár, ručné kroky:
 
 ```sh
 sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
@@ -115,3 +117,4 @@ Máte nápad, čo vylepšiť, alebo niečo nefunguje?
 
 - [Návrh alebo chyba](https://github.com/Lacike007/rsync-commander/issues/new/choose) – cez Issues
 - [Otázka alebo pripomienka](https://github.com/Lacike007/rsync-commander/discussions) – cez Discussions
+- E-mail (netreba účet na GitHube): <rsynccommander.relapse181@passmail.net>

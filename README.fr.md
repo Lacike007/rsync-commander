@@ -78,9 +78,11 @@ fichiers). L’ordinateur reste aussi éveillé pendant un transfert ou un effac
 curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh
 ```
 
+Sur Ubuntu 24.04 et Linux Mint 22 (même base), la commande unique fonctionne aussi : ces systèmes n'ont pas de paquets PySide6, l'application est donc installée depuis le tar.gz avec son propre environnement Python. Les nouvelles versions n'arrivent alors pas par apt : l'application les signale et ouvre la page de la version, ou relancez la commande.
+
 Sur Mac, vous pouvez aussi télécharger `RsyncCommander.zip` depuis la [dernière version](https://github.com/Lacike007/rsync-commander/releases/latest).
 
-**Linux** (Ubuntu, Debian, KDE neon, Mint), dépôt apt :
+**Linux** (Debian 13+, Ubuntu 25.04+, KDE neon – systèmes qui fournissent PySide6), dépôt apt, étapes manuelles :
 
 ```sh
 sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
@@ -119,3 +121,4 @@ Une idée ou un problème ?
 
 - [Suggestion ou bug](https://github.com/Lacike007/rsync-commander/issues/new/choose) – via Issues
 - [Question ou commentaire](https://github.com/Lacike007/rsync-commander/discussions) – via Discussions
+- E-mail (sans compte GitHub): <rsynccommander.relapse181@passmail.net>

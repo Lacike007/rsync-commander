@@ -29,8 +29,12 @@ curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scri
 
 On the Mac it downloads the app from the latest release, verifies its SHA-256 and puts it into
 Applications (fetched by curl it carries no quarantine flag, so it opens without being blocked). On
-Linux with apt (Ubuntu, Debian, KDE neon, Mint) it adds the signed repository and installs the package
-– later versions come with system updates. On Fedora, RHEL (dnf/yum), openSUSE (zypper) and Arch Linux
+Linux with apt on a system that ships PySide6 (Debian 13+, Ubuntu 25.04+, KDE neon) it adds the signed repository and installs the package
+– later versions come with system updates. On Ubuntu 24.04 and Linux Mint 22 (same base as Ubuntu 24.04) there are no PySide6
+packages, so it installs the few packages it needs with apt (python3, python3-venv, libraries for Qt) and the app from the
+signed tar.gz into `~/.local` with its own Python environment (`./install.sh --venv`; run it as a normal user, not root);
+there new versions are not delivered by apt: the app tells you about them and opens the release page, or run the command
+again. On Fedora, RHEL (dnf/yum), openSUSE (zypper) and Arch Linux
 (pacman) it installs the dependencies with the package manager and the app from the tar.gz into
 `~/.local` (run it as a normal user; sudo asks for the password). Downloads are checked against the
 release's signed manifest (Ed25519; the public key is inside the script, not in the release). This needs
@@ -108,20 +112,26 @@ engine as on macOS: the Swift sources build there without a window and do the li
 archives, transfers and the overwrite check; the window drives them. Tested on KDE neon
 24.04 (Plasma).
 
-### Install from the apt repository (Ubuntu, Debian, KDE neon, Mint)
+### Install from the apt repository (Debian 13+, Ubuntu 25.04+, KDE neon)
 
-The easiest way is to add the Rsync Commander repository
-[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander) – four commands in a terminal:
+These manual steps are for systems that ship the PySide6 packages (checked: Debian 13 and Ubuntu 25.04, 25.10 and 26.04
+have them; Ubuntu 24.04 does not, and Linux Mint 22 has the same base – there use the one-line command above,
+which installs from the tar.gz instead). You can also add the Rsync Commander repository
+[lacike007.github.io/rsync-commander](https://lacike007.github.io/rsync-commander) – five commands in a terminal:
 
 ```sh
 sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
+gpg --show-keys /usr/share/keyrings/rsync-commander.gpg
 sudo curl -fsSLo /etc/apt/sources.list.d/rsync-commander.sources https://lacike007.github.io/rsync-commander/rsync-commander.sources
 sudo apt update
 sudo apt install rsync-commander
 ```
 
-The first two commands download the public key the packages are signed with and add the source to
-`/etc/apt/sources.list.d`. Rsync Commander then appears in the application menu and in Discover, and new
+The first command downloads the public key the packages are signed with, the second prints its fingerprint
+(`gpg` prints it in groups of four: compare it with the fingerprint below ignoring spaces, on the first line, the primary
+key `pub`; it is also on the [project website](https://lacike007.github.io/rsync-commander). If it differs, delete the
+downloaded file with `sudo rm /usr/share/keyrings/rsync-commander.gpg` and do not continue)
+and the third adds the source to `/etc/apt/sources.list.d`. Rsync Commander then appears in the application menu and in Discover, and new
 versions arrive with the regular system updates (Discover, `sudo apt upgrade`). When the app finds a new
 version (Help → Check for Updates), **Update Now** installs it through apt right from the window (the system
 asks for the password; only Rsync Commander is updated) and restarts the app. With the tar.gz install the
@@ -130,9 +140,9 @@ The recommended tools come along (archives, passwords in the wallet, network sha
 `libheif-examples`, combining PDFs – `poppler-utils`). If one is missing, the app offers to install
 it the first time it is needed (the system asks for the password), and Help → Helper Tools… has an
 **Install Missing** button.
-Key fingerprint: `7F31 5B66 7CEB C34F 2885  D116 7FFC 8235 A573 62CD`.
+Key fingerprint (published here in the repository as a second place, independent of the website): `7F31 5B66 7CEB C34F 2885  D116 7FFC 8235 A573 62CD`.
 
-**Without a terminal:** download `rsync-commander-cli_<version>_amd64.deb` and `rsync-commander_<version>_all.deb`
+**Without a terminal** (the same limit applies: the packages need PySide6 from the system, so not on Ubuntu 24.04 or Mint 22): download `rsync-commander-cli_<version>_amd64.deb` and `rsync-commander_<version>_all.deb`
 from the [releases page](https://github.com/Lacike007/rsync-commander/releases/latest) and open them in this order
 (Discover, or both at once: `sudo apt install ./rsync-commander*.deb`). The first one is the engine with the
 terminal command `rscc`, the second the window. The packages add the same repository by themselves
@@ -141,7 +151,7 @@ terminal command `rscc`, the second the window. The packages add the same reposi
 **Uninstall:** `sudo apt remove rsync-commander rsync-commander-cli`; remove the repository with
 `sudo rm /etc/apt/sources.list.d/rsync-commander.sources /usr/share/keyrings/rsync-commander.gpg`.
 
-It needs glibc 2.38 or newer (Ubuntu 24.04+, Debian 13+, Mint 22+) and an x86_64 CPU.
+It needs glibc 2.38 or newer (Ubuntu 24.04+, Debian 13+, Mint 22) and an x86_64 CPU.
 For other distributions (Fedora, Arch…) the releases page has `rsync-commander-<version>-linux-x86_64.tar.gz`:
 unpack it and run `./install.sh` (no sudo; `./install.sh --venv` if the distribution has no PySide6).
 
