@@ -8837,6 +8837,9 @@ class Transfers(QWidget):
         self.cancel_button.clicked.connect(lambda: self.cancel_clicked())
         self.window_button = QPushButton(T("Prenosy…"))
         self.window_button.setToolTip(T("Okno so zoznamom prenosov"))
+        # Farebné, kým niečo beží (prenos, mazanie, vymazanie zariadenia) – vidno to aj pri zavretom okne Prenosy.
+        self._window_button_busy = False
+        self.changed.connect(self.mark_window_button)
         for button in (self.pause_button, self.cancel_button, self.window_button):
             button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         # Trojuholník ako na macOS: otvorí a zavrie výpis rsyncu.
@@ -8899,9 +8902,17 @@ class Transfers(QWidget):
             return self.shown
         return self.active[0] if self.active else None
 
+    def mark_window_button(self) -> None:
+        busy = self.busy or self.shredding
+        if busy != self._window_button_busy:
+            self._window_button_busy = busy
+            self.window_button.setStyleSheet(BUSY_BUTTON_STYLE if busy else "")
+            self.window_button.setText(("● " if busy else "") + T("Prenosy…"))
+
     def update_buttons(self) -> None:
         job = self.current
         self.pause_button.setVisible(self.busy)
+        self.mark_window_button()
         self.cancel_button.setVisible(self.busy)
         # Pri viacerých prenosoch tlačidlo otvára zoznam – šípka napovie, že sa vyberá.
         self.cancel_button.setText(T("Zrušiť prenos") + (" ▾" if len(self.cancellable()) > 1 else ""))
@@ -9624,6 +9635,9 @@ class TransfersWindow(QDialog):
 SPEED_PRESETS = (0, 1, 5, 10, 25, 50, 100)
 # Riadok prenosu pri overovaní kontrolnými súčtami a po úspešnom overení (čitateľné vo svetlom aj tmavom vzhľade).
 VERIFY_STYLE = "color: palette(link); font-weight: 600"
+# Tlačidlo Prenosy… v hlavnom okne, kým niečo beží.
+# Len farba a hrúbka textu (ako na macOS, s bodkou pred názvom): natívny vzhľad a rozmery tlačidla ostávajú.
+BUSY_BUTTON_STYLE = "QPushButton { color: palette(link); font-weight: 600; }"
 VERIFIED_STYLE = "color: #2e9d55; font-weight: 600"
 QUEUED_STYLE = "color: #c77700"
 QUEUED_ROW_STYLE = "#transferRow { background: rgba(255, 149, 0, 0.08); border-radius: 6px; }"

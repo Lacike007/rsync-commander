@@ -1141,6 +1141,20 @@ enum DeviceWipe {
             quit.request(at: t0)
             quit.request(at: t0.addingTimeInterval(5), escalating: false)
             expect(!quit.stopWaiting, "zrušenie z dialógu o ukončení nie je druhá žiadosť")
+            // Po zrušenom prepisovaní: riadok hovorí, že zariadenie je zamknuté, potom že je voľné; „Vymazať dokončené“ ho dovtedy nechá.
+            let settle = ShredTask(title: "s", total: 0)
+            settle.resultText = "zrušené"
+            settle.state = .cancelled
+            expect(settle.statusText == "zrušené" && !ShredTasks.hasSettling, "bez čakania na macOS ostáva text výsledku")
+            ShredTasks.add(settle)
+            settle.settling = .writing
+            expect(settle.statusText == ShredTask.settlingText && ShredTasks.hasSettling, "kým macOS dopisuje, riadok hovorí, že zariadenie je zamknuté")
+            ShredTasks.removeFinished()
+            expect(ShredTasks.all.contains { $0 === settle }, "riadok zamknutého zariadenia sa nedá odstrániť medzi dokončenými")
+            settle.settling = .released
+            expect(settle.statusText == ShredTask.releasedText && !ShredTasks.hasSettling, "po dopísaní riadok hovorí, že zariadenie je voľné")
+            ShredTasks.removeFinished()
+            expect(!ShredTasks.all.contains { $0 === settle }, "po uvoľnení sa riadok dá odstrániť")
             let task = ShredTask(title: "x", total: 0)
             task.note = "Poznámka / s lomkou"
             expect(task.statusText == "Poznámka / s lomkou", "poznámka sa ukáže namiesto veľkostí (aj s lomkou)")

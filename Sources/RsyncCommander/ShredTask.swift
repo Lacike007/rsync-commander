@@ -25,6 +25,12 @@ final class ShredTask {
     var waitingForDevice = false
     /// Vymazanie celého zariadenia (vlastný text pri ukončení appky, rušení a v Prenosoch).
     var isDeviceWipe = false
+    /// Po zrušenom alebo zlyhanom prepisovaní: `writing` = démon macOS ešte dopisuje a disk je zamknutý (riadok to
+    /// ukazuje a tlačidlo Prenosy svieti), `released` = zápisy ustali a disk je odomknutý.
+    enum Settling { case none, writing, released }
+    var settling: Settling = .none
+    static var settlingText: String { L("Zariadenie je zamknuté: macOS naň ešte dopisuje zrušené prepisovanie (môže to trvať niekoľko minút). Tento riadok oznámi, keď bude voľné.") }
+    static var releasedText: String { L("macOS dopísal, zariadenie je odomknuté. Ostalo nenaformátované – naformátujte ho: Nástroje → Vymazať USB kľúč, kartu alebo externý disk… → Len naformátovať (rýchle).") }
 
     private let lock = NSLock()
     private var cancelRequested = false
@@ -83,6 +89,13 @@ final class ShredTask {
     private static func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 
     var statusText: String {
+        if !isActive {
+            switch settling {
+            case .writing: return Self.settlingText
+            case .released: return Self.releasedText
+            case .none: break
+            }
+        }
         switch state {
         case .running:
             if total == 0, !note.isEmpty { return note }
@@ -133,11 +146,13 @@ enum ShredTasks {
     }
 
     static func removeFinished() {
-        all.removeAll { !$0.isActive }
+        all.removeAll { !$0.isActive && $0.settling != .writing }
         NotificationCenter.default.post(name: changed, object: nil)
     }
 
     static var hasActive: Bool { all.contains { $0.isActive } }
+    /// Zariadenie po zrušenom prepisovaní ešte dopisuje macOS (zamknuté) – aj to je „niečo sa deje“.
+    static var hasSettling: Bool { all.contains { !$0.isActive && $0.settling == .writing } }
 }
 
 /// Kým beží prenos, vymazanie kľúča alebo „Prepísať a zmazať“ (aj naplánovaný prenos), macOS neuspí počítač pri

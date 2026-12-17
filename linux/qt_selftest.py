@@ -1477,11 +1477,13 @@ shred.done = 1000
 window.transfers.add_shred(shred)
 tray.update()
 tray.fill()
+check(window.transfers.window_button.styleSheet() == rc.BUSY_BUTTON_STYLE and window.transfers.window_button.text().startswith("● "), "tlačidlo Prenosy… je farebné a s bodkou, kým niečo beží")
 check("zmluva.pdf" in tray.icon.toolTip() and "25%" in tray.icon.toolTip()
       and any(a.text().startswith("zmluva.pdf   —") for a in tray.menu.actions()), "ikona v paneli úloh: úloha Prepísať a zmazať")
 shred.state = "succeeded"
 window.transfers.remove_shred(shred)
 tray.update()
+check(window.transfers.window_button.styleSheet() == "" and not window.transfers.window_button.text().startswith("●"), "tlačidlo Prenosy… po dokončení zhasne")
 check(tray.icon.toolTip() == "Rsync Commander", "ikona v paneli úloh: po dokončení úlohy len názov")
 window.tray = tray
 window.close()

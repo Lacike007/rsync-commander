@@ -89,8 +89,13 @@ final class TransferRow: NSView {
     func update(_ task: ShredTask) {
         title.stringValue = task.title
         title.toolTip = task.title
+        let settling = !task.isActive && task.settling == .writing
         if task.isActive {
             status.attributedStringValue = Self.badged(task.statusText, symbol: "trash", color: .systemRed)
+        } else if settling {
+            status.attributedStringValue = Self.badged(task.statusText, symbol: "lock.fill", color: .systemOrange)
+        } else if task.settling == .released {
+            status.attributedStringValue = Self.badged(task.statusText, symbol: "lock.open.fill", color: .systemGreen)
         } else {
             status.attributedStringValue = NSAttributedString(string: task.statusText, attributes: [
                 .font: status.font as Any, .foregroundColor: task.errors.isEmpty && task.damaged == nil ? NSColor.secondaryLabelColor : NSColor.systemRed])
@@ -102,15 +107,19 @@ final class TransferRow: NSView {
         pause.isHidden = true
         more.isHidden = true
         stop.toolTip = task.isActive ? (task.waitingForDevice && task.isCancelled ? L("Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať") : L("Zrušiť prepisovanie")) : L("Odstrániť zo zoznamu")
-        stop.isEnabled = !(task.isActive && AdminWipeTasks.ids.contains(task.id))
+        stop.isEnabled = !(task.isActive && AdminWipeTasks.ids.contains(task.id)) && !settling
+        if settling { stop.toolTip = ShredTask.settlingText }
         // Čakanie po zrušení: druhá žiadosť „prestať čakať“ má vlastné tlačidlo s textom (rovnaký text ako v okne na Linuxe).
         let offerStopWait = task.isActive && task.isDeviceWipe && task.waitingForDevice && task.isCancelled && stop.isEnabled
         stopWait.title = L("Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať")
         stopWait.toolTip = stopWait.title
         stopWait.isHidden = !offerStopWait
         stopWait.isEnabled = !task.isStopWaitRequested
-        progress.isHidden = !task.isActive
-        if task.isActive {
+        progress.isHidden = !task.isActive && !settling
+        if settling {
+            progress.isIndeterminate = true
+            progress.startAnimation(nil)
+        } else if task.isActive {
             if task.total > 0 {
                 progress.isIndeterminate = false
                 progress.stopAnimation(nil)

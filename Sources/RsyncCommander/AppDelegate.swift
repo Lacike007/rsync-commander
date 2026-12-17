@@ -347,6 +347,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             controller.onShowTransfers = { [weak self] in self?.showTransfers(activate: true) }
             controller.jobs = { [weak self] in self?.jobs ?? [] }
             commander = controller
+            updateStatus()   // nové okno (napr. po zmene jazyka) hneď ukáže, či niečo beží
             if let job = jobs.first(where: { $0.state.isActive }) ?? jobs.first {
                 controller.follow(job)
             }
@@ -643,6 +644,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let active = jobs.filter { $0.state.isActive }
         let shreds = ShredTasks.all.filter { $0.isActive }
         let activeCount = active.count + shreds.count
+        commander?.showTransfersBusy(activeCount > 0 || ShredTasks.hasSettling, waitingForDevice: activeCount == 0 && ShredTasks.hasSettling)
         let shredPercents = shreds.filter { $0.total > 0 }.map { Int(min(100, $0.done * 100 / $0.total)) }
         let knownPercents = active.compactMap { $0.percent } + shredPercents
         NSApp.dockTile.badgeLabel = activeCount == 0 ? nil

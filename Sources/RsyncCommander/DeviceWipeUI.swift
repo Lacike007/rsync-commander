@@ -75,13 +75,21 @@ final class DeviceWipeFlow: NSObject, NSTextFieldDelegate {
 
     /// Uvoľní zámok disku. Po „Prestať čakať“ môže macOS (storagekitd) na disk ešte zapisovať – vtedy sa zámok drží,
     /// kým zápisy neustanú (najviac 30 minút).
-    private func releaseDisk(waitForIdle: Bool) {
+    private func releaseDisk(waitForIdle: Bool, task: ShredTask? = nil) {
         guard let disk = lockedDisk else { return }
         lockedDisk = nil
         guard waitForIdle else { DeviceBusy.unlock(disk); return }
+        // Používateľ má vidieť, že zariadenie je ešte zamknuté, a potom, že je voľné (riadok v Prenosoch, tlačidlo Prenosy).
+        task?.settling = .writing
+        if let task { NotificationCenter.default.post(name: ShredTasks.changed, object: task) }
         DispatchQueue.global(qos: .utility).async {
-            DeviceWipe.waitUntilQuiet(disk)   // 5 tichých odberov po sebe (~30 s bez zápisu), najviac 30 minút
-            DispatchQueue.main.async { DeviceBusy.unlock(disk) }
+            let quiet = DeviceWipe.waitUntilQuiet(disk)   // 5 tichých odberov po sebe (~30 s bez zápisu), najviac 30 minút
+            DispatchQueue.main.async {
+                DeviceBusy.unlock(disk)
+                // Po limite bez ticha sa zámok uvoľní, ale „macOS dopísal“ by nebola pravda: ostane pôvodný text výsledku.
+                task?.settling = quiet ? .released : .none
+                if let task { NotificationCenter.default.post(name: ShredTasks.changed, object: task) }
+            }
         }
     }
 
@@ -373,7 +381,7 @@ final class DeviceWipeFlow: NSObject, NSTextFieldDelegate {
         NotificationCenter.default.post(name: ShredTasks.changed, object: task)
         // Po „Prestať čakať“ môže zariadenie ešte dopisovať démon macOS: disk ostane zamknutý, kým zápisy neustanú.
         // Formátovanie, ktoré zlyhalo, po sebe zápisy nenecháva: čaká sa len po prepisovaní (alebo po „Prestať čakať“).
-        releaseDisk(waitForIdle: !result.ok && (method == .overwrite || task.isStopWaitRequested))
+        releaseDisk(waitForIdle: !result.ok && (method == .overwrite || task.isStopWaitRequested), task: task)
         let alert = NSAlert()
         alert.messageText = result.ok ? (method == .overwrite ? L("Zariadenie je vymazané") : L("Zariadenie je naformátované")) : (result.cancelled ? L("Vymazanie zrušené") : L("Vymazanie zlyhalo"))
         alert.informativeText = result.message

@@ -50,6 +50,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private var logJobID: UUID?
     /// Pri viacerých bežiacich prenosoch výber, ktorého výpis a priebeh sa ukazuje.
     private let jobPicker = NSPopUpButton()
+    private let transfersButton = NSButton()
     private var pickerJobIDs: [UUID] = []
     private var collapsedBottom: NSLayoutConstraint!
     private var logHeight: NSLayoutConstraint!
@@ -195,7 +196,9 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         logToggle.toolTip = L("Zobraziť alebo skryť výpis rsyncu")
         logToggle.state = UserDefaults.standard.bool(forKey: "logPaneOpen") ? .on : .off
 
-        let transfersButton = NSButton(title: L("Prenosy…"), target: self, action: #selector(showTransfers))
+        transfersButton.title = L("Prenosy…")
+        transfersButton.target = self
+        transfersButton.action = #selector(showTransfers)
         transfersButton.bezelStyle = .rounded
         transfersButton.controlSize = .small
         transfersButton.toolTip = L("Okno so zoznamom prenosov")
@@ -688,6 +691,21 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             logPane.isHidden = true
             collapsedBottom.isActive = true
         }
+    }
+
+    /// Tlačidlo Prenosy… je farebné, kým niečo beží (prenos, mazanie, vymazanie zariadenia) alebo kým macOS po zrušenom
+    /// prepisovaní ešte zapisuje na zamknuté zariadenie – aby bolo vidno, že sa niečo deje, aj keď je okno Prenosy zavreté.
+    func showTransfersBusy(_ busy: Bool, waitingForDevice: Bool) {
+        // Farebný text s bodkou (farba orámovania sa v neaktívnom okne nekreslí): modrá = beží, oranžová = čaká sa na macOS.
+        if busy {
+            transfersButton.attributedTitle = NSAttributedString(string: "● " + L("Prenosy…"), attributes: [
+                .foregroundColor: waitingForDevice ? NSColor.systemOrange : NSColor.controlAccentColor,
+                .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize, weight: .semibold)])
+        } else {
+            transfersButton.attributedTitle = NSAttributedString(string: L("Prenosy…"), attributes: [
+                .foregroundColor: NSColor.controlTextColor, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)])
+        }
+        transfersButton.toolTip = waitingForDevice ? ShredTask.settlingText : L("Okno so zoznamom prenosov")
     }
 
     /// Výpis začne sledovať túto úlohu; ak už beží, doplní sa doterajší výstup z logu.
