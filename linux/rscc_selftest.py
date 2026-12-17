@@ -2649,7 +2649,9 @@ try:
     rscc_mcp._scan_links([str(_big)], {"plan": _plan, "inodes": _inodes or None, "destination": str(_hh), "write": True, "contents": True}, _st)
     _checked = time.perf_counter() - _t0
     check("mcp: prehliadka 20 000 súborov s kontrolou cieľa (strom chránených miest + inody) je v rovnakom rádovom čase ako len počítanie odkazov a prejde úplná",
-          _plan is not None and _st["tree_ok"] and _st["complete"] and not _st["hits"] and _checked < _plain * 1.5 + 0.3,
+          _plan is not None and _st["tree_ok"] and _st["complete"] and not _st["hits"]
+          # Dolná hranica 1 s: na Windowse je samotné počítanie odkazov od 3.3 veľmi rýchle (0,03 s), pomer by bol krehký.
+          and _checked < max(_plain * 1.5 + 0.3, 1.0),
           f"plain={_plain:.2f}s checked={_checked:.2f}s")
 
     # 3. Pevné odkazy na súbory s prihlasovacími údajmi
