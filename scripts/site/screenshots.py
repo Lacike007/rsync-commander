@@ -155,10 +155,10 @@ with_menu(window.ai_menu, "ai-menu")
 # Čo s označenými? (AI) – návrh krokov, ako by ho vrátila AI (ukážka, nič sa neodoslalo).
 paths = [str(PICS / name) for name in sorted(SELECTED)]
 plan = rc.AIPlanDialog(window, paths, str(BACKUP))
-plan.hint.setText("Send the best ones to my mother by e-mail" if EN else "Poslať tie najlepšie mame e-mailom")
+plan.hint.setText("Get these ready to send to a customer" if EN else "Priprav to na odoslanie zákazníkovi")
 Step = rc.AIPlan.Step
 plan.show_steps([
-    Step("folder", (0, 1, 2, 3, 4), "For mom" if EN else "Pre mamu",
+    Step("folder", (0, 1, 2, 3, 4), "For the customer" if EN else "Pre zákazníka",
          "Keeps the chosen photos together" if EN else "Vybrané fotky budú spolu"),
     Step("jpeg", (0, 1, 2, 3, 4), "", "Smaller copies that fit in an e-mail" if EN else "Menšie kópie, ktoré sa zmestia do e-mailu"),
     Step("zip", (0, 1, 2, 3, 4), "", "One attachment instead of five" if EN else "Jedna príloha namiesto piatich"),

@@ -18,7 +18,7 @@ AI jest opcjonalne i domyślnie wyłączone; jeśli je włączysz, podpowiada, c
 Aby korzystać z Rsync Commandera, AI nie jest potrzebne: jest domyślnie wyłączone, a aplikacja działa w pełni bez niego. Jeśli je włączysz,
 pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną rękę.
 
-- **Co zrobić z zaznaczonymi?** Powiedz, czego chcesz („wyślij najlepsze mamie e-mailem”), a AI zaproponuje kroki
+- **Co zrobić z zaznaczonymi?** Powiedz, czego chcesz („przygotuj to do wysłania klientowi”), a AI zaproponuje kroki
   z ustalonego zestawu, który aplikacja potrafi wykonać – nowy folder, ZIP, PDF, konwersja obrazów, rozpoznawanie
   tekstu, sumy kontrolne, kopia do drugiego panelu. Sprawdzasz je i odznaczasz; nic nie jest usuwane ani nadpisywane.
   Wysyłane są tylko nazwy, rodzaje i rozmiary.
@@ -42,7 +42,7 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
 - **Serwery przez SSH:** przeglądanie, wysyłanie i pobieranie bezpośrednio w panelu, transfer **z serwera na serwer**, udziały sieciowe SMB/AFP/NFS
 - **Narzędzia:** porównywanie folderów i plików, wyszukiwanie plików i duplikatów, sumy kontrolne, co zajmuje miejsce, zbiorcza zmiana nazw
 - **Zaplanowane kopie zapasowe:** o wybranej godzinie, codziennie lub w wybrane dni tygodnia, ze starymi wersjami na boku albo migawkami z datą
-- **Nadpisz i usuń** (`F8`) oraz **wymazanie całego pendrive'a lub karty pamięci**
+- **Nadpisz i usuń** (`F8`) oraz **wymazanie lub zmiana nazwy całego pendrive'a, karty pamięci lub dysku zewnętrznego**
 - **AI:** własne menu, własny klucz API lub model lokalny, MCP dla Claude Desktop i Claude Code, zamiana mowy na tekst (patrz wyżej)
 - **Terminal:** `rscc` do skryptów i crona oraz `rscc ui` – dwa panele jak w mc
 - **Urządzenia sieciowe:** konsola szeregowa oraz wysyłanie/pobieranie przez TFTP
@@ -51,9 +51,10 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
 
 Wszystko szczegółowo: **[Wszystkie funkcje](docs/FEATURES.md)**.
 
-**Nowości w 3.2:** transfer **z serwera na serwer**, **wymazanie całego pendrive'a lub karty pamięci** (w Windows można anulować),
-**menu AI** z opcją „co zrobić z zaznaczonymi”, **zamiana mowy na tekst** przez lokalny whisper (menedżer modeli w
-Ustawieniach → AI) oraz **listy w panelu** (Otwórz listę plików). Komputer dodatkowo nie zasypia, dopóki trwa transfer lub wymazywanie.
+**Nowości w 3.3:** **zmiana nazwy pendrive'a, karty lub dysku zewnętrznego** (tylko nazwa, pliki zostają), **wybór metody
+przy wymazywaniu całego urządzenia** (tylko sformatować albo najpierw nadpisać; także zewnętrzne dyski twarde i SSD na USB),
+**domyślne foldery** obu paneli, **pozostały czas** przy każdym transferze oraz dokładniejsza ochrona kluczy, haseł
+i folderów systemowych, gdy z plikami pracuje asystent AI.
 [Informacje o wydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

@@ -18,7 +18,7 @@ AI je voliteľná a predvolene vypnutá; keď ju zapnete, navrhne, čo s označe
 Na používanie Rsync Commandera AI nepotrebujete: predvolene je vypnutá a appka bez nej funguje naplno. Keď ju zapnete,
 pomáha s tým, čo so súbormi aj tak robíte – a nikdy nekoná sama.
 
-- **Čo s označenými?** Napíšte, čo chcete („poslať tie najlepšie mame e-mailom“), a AI navrhne kroky z pevného
+- **Čo s označenými?** Napíšte, čo chcete („priprav to na odoslanie zákazníkovi“), a AI navrhne kroky z pevného
   zoznamu toho, čo appka vie – nový priečinok, ZIP, PDF, prevod obrázkov, rozpoznanie textu, kontrolné súčty, kópia do
   druhého panela. Skontrolujete a odznačíte; nič sa nemaže ani neprepisuje. Posielajú sa len mená, druhy a veľkosti.
 - **Odpovede priamo v appke:** zhrnúť, preložiť, popísať fotky, mená podľa obsahu v Hromadnom premenovaní, roztriediť
@@ -41,7 +41,7 @@ pomáha s tým, čo so súbormi aj tak robíte – a nikdy nekoná sama.
 - **Servery cez SSH:** prehliadanie, nahrávanie a sťahovanie priamo v paneli, prenos **zo servera na server**, sieťové zdieľania SMB/AFP/NFS
 - **Nástroje:** porovnanie priečinkov a súborov, hľadanie súborov a duplicít, kontrolné súčty, čo zaberá miesto, hromadné premenovanie
 - **Naplánované zálohy:** v čase, každý deň alebo vo vybrané dni, so starými verziami bokom alebo snímkami s dátumom
-- **Prepísať a zmazať** (`F8`) a **vymazanie celého USB kľúča alebo pamäťovej karty**
+- **Prepísať a zmazať** (`F8`) a **vymazanie či premenovanie celého USB kľúča, pamäťovej karty alebo externého disku**
 - **AI:** vlastná ponuka, vlastný API kľúč alebo lokálny model, MCP pre Claude Desktop a Claude Code, prepis reči na text (pozri vyššie)
 - **Terminál:** `rscc` do skriptov a cronu a `rscc ui` – dva panely ako v mc
 - **Sieťové zariadenia:** sériová konzola a TFTP nahrávanie/sťahovanie
@@ -50,9 +50,10 @@ pomáha s tým, čo so súbormi aj tak robíte – a nikdy nekoná sama.
 
 Všetko podrobne: **[Všetky funkcie](docs/FEATURES.sk.md)**.
 
-**Novinky v 3.2:** prenos **zo servera na server**, **vymazanie celého USB kľúča alebo karty** (vo Windows sa dá zrušiť),
-**ponuka AI** s „čo s označenými“, **prepis reči na text** cez lokálny whisper (správca modelov v Nastaveniach → AI)
-a **zoznamy v paneli** (Otvoriť zoznam súborov). Počítač navyše zostane hore, kým beží prenos alebo mazanie.
+**Novinky v 3.3:** **premenovanie USB kľúča, karty alebo externého disku** (len názov, súbory ostanú), **voľba spôsobu
+pri vymazaní celého zariadenia** (len naformátovať, alebo najprv prepísať; aj externé USB pevné disky a SSD), **predvolené
+priečinky** oboch panelov, **zostávajúci čas** pri každom prenose a dôkladnejšia ochrana kľúčov, hesiel a systémových
+priečinkov, keď s vašimi súbormi pracuje asistent AI.
 [Poznámky k vydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

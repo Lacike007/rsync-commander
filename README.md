@@ -18,7 +18,7 @@ English · **[Slovensky](README.sk.md)** · **[Čeština](README.cs.md)** · **[
 You don't need AI to use Rsync Commander: it is off by default and the app works fully without it. If you turn it on,
 it helps with what you already do with files – and it never acts on its own.
 
-- **What to do with the selected?** Say what you want ("send the best ones to my mother by e-mail") and the AI proposes
+- **What to do with the selected?** Say what you want ("get these ready to send to a customer") and the AI proposes
   steps from a fixed set the app can do – new folder, ZIP, PDF, convert images, recognise text, checksums, copy to the
   other pane. You review and untick; nothing is deleted or overwritten. Only names, kinds and sizes are sent.
 - **Answers right in the app:** summarise, translate, describe photos, names by content in Batch Rename, sort a messy
@@ -41,7 +41,7 @@ it helps with what you already do with files – and it never acts on its own.
 - **Servers over SSH:** browse, upload and download right in a pane, **server to server** transfer, SMB/AFP/NFS network shares
 - **Tools:** compare folders and files, find files and duplicates, checksums, space usage, batch rename
 - **Scheduled backups:** at a time, daily or on chosen weekdays, with old versions kept or dated snapshots
-- **Overwrite and Delete** (`F8`) and **erasing a whole USB stick or memory card**
+- **Overwrite and Delete** (`F8`) and **erasing or renaming a whole USB stick, memory card or external disk**
 - **AI:** own menu, your own API key or a local model, MCP for Claude Desktop and Claude Code, speech to text (see above)
 - **Terminal:** `rscc` for scripts and cron, and `rscc ui` – two panes like mc
 - **Network devices:** serial console and TFTP upload/download
@@ -50,9 +50,10 @@ it helps with what you already do with files – and it never acts on its own.
 
 Every feature in detail: **[All features](docs/FEATURES.md)**.
 
-**New in 3.2:** **server to server** transfer, **erasing a whole USB stick or memory card** (on Windows it can be cancelled), an
-**AI menu** with "what to do with the selected items", **speech to text** with a local whisper (model manager in
-Settings → AI) and **lists in a pane** (Open File List). The computer also stays awake while a transfer or erase runs.
+**New in 3.3:** **rename a USB stick, card or external disk** (only the name, files stay), a **choice of method when
+erasing a whole device** (format only, or overwrite first; external USB hard disks and SSDs too), **default start folders**
+for the two panes, the **time left** for every transfer and more thorough protection of keys, passwords and system folders
+when an AI assistant works with your files.
 [Release notes](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

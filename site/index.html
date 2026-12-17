@@ -66,7 +66,7 @@
       <div class="ai-row">
         <div class="ai-text">
           <h3>What to do with the selected?</h3>
-          <p>Select files and say what you want, for example “send the best ones to my mother by e-mail”. The AI
+          <p>Select files and say what you want, for example “get these ready to send to a customer”. The AI
             proposes steps from a fixed set the app can do: a new folder, ZIP, PDF, converting images, recognising text,
             checksums, a copy to the other pane. Untick what you don't want and run the rest.</p>
           <p class="privacy">Only names, kinds and sizes are sent, never the contents. Nothing is deleted or overwritten.</p>
@@ -134,7 +134,7 @@
         <div class="pane-title">~/everything-else</div>
         <dl>
           <dt>Overwrite and delete</dt>
-          <dd>Delete files so they are hard to recover (<code>F8</code>), or erase a whole USB stick or memory card.</dd>
+          <dd>Delete files so they are hard to recover (<code>F8</code>), erase a whole USB stick, memory card or external disk (format only, or overwrite first), or rename it.</dd>
           <dt>Terminal</dt>
           <dd><code>rscc</code> for scripts and cron, and <code>rscc ui</code> with two panes like mc, also over ssh.</dd>
           <dt>Network devices</dt>
@@ -147,10 +147,11 @@
     <p class="more"><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/FEATURES.md">All features in detail</a></p>
 
     <div class="news">
-      <h3>New in 3.2</h3>
-      <p>Server to server transfer, erasing a whole USB stick or memory card, an AI menu with “what to do with the
-        selected items”, speech to text with a local whisper, and lists in a pane. In 3.2.1, whisper.cpp and ffmpeg
-        install in one click on Windows. <a href="https://github.com/Lacike007/rsync-commander/releases/latest">Release notes</a></p>
+      <h3>New in 3.3</h3>
+      <p>Rename a USB stick, card or external disk (only the name, files stay), choose how a whole device is erased
+        (format only, or overwrite first; external USB hard disks and SSDs too), default start folders for the two panes,
+        the time left for every transfer, and more thorough protection of keys, passwords and system folders when an AI
+        assistant works with your files. <a href="https://github.com/Lacike007/rsync-commander/releases/latest">Release notes</a></p>
     </div>
   </div>
 </section>
@@ -196,6 +197,7 @@
             <span class="file">RsyncCommander.zip</span></li>
         </ul>
         <p>Or with one command, see <a href="#install">Install</a>.</p>
+        <p class="first-run"><b>First start:</b> the app is not yet signed with an Apple certificate, so macOS blocks it at first. Allow it in System Settings → Privacy &amp; Security → <b>Open Anyway</b>. <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.md#prebuilt-app">Step by step</a></p>
       </div>
       <div class="system" id="dl-windows">
         <h3 data-mine="your system">Windows</h3>
@@ -205,6 +207,7 @@
             <span class="file">rsync-commander-@VERSION@-windows-x64-setup.exe</span></li>
         </ul>
         <p>Later updates: Help → Check for Updates… → Update Now.</p>
+        <p class="first-run"><b>First start:</b> the installer is not yet code-signed, so Windows shows “Windows protected your PC”. Click <b>More info → Run anyway</b>. <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.md#windows">Step by step</a></p>
       </div>
       <div class="system" id="dl-linux">
         <h3 data-mine="your system">Linux</h3>

@@ -152,6 +152,8 @@ h3 { font-size: 1.1rem; margin: 0 0 .3rem; }
 }
 .system p { margin: .3rem 0 .9rem; color: var(--muted); }
 .system ul { list-style: none; padding: 0; margin: 0 0 .9rem; }
+.system .first-run { font-size: .92rem; border-left: 3px solid var(--line); padding-left: .7rem; }
+.system .first-run b { color: var(--ink); }
 .system li { margin: .35rem 0; }
 .system .file { font-family: var(--mono); font-size: .85rem; color: var(--muted); display: block; overflow-wrap: anywhere; }
 .checks { margin-top: 1.6rem; color: var(--muted); max-width: var(--measure); font-size: .95rem; }

@@ -18,7 +18,7 @@ La IA es opcional y viene desactivada por defecto; si la activas, sugiere qué h
 No necesitas la IA para usar Rsync Commander: viene desactivada por defecto y la aplicación funciona por completo sin ella. Si la activas,
 te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 
-- **¿Qué hacer con los elementos seleccionados?** Di lo que quieres («envía las mejores a mi madre por correo») y la IA
+- **¿Qué hacer con los elementos seleccionados?** Di lo que quieres («prepara esto para enviarlo a un cliente») y la IA
   propone pasos de un conjunto fijo que la app sabe hacer – carpeta nueva, ZIP, PDF, convertir imágenes, reconocer
   texto, sumas de comprobación, copiar al otro panel. Tú los revisas y desmarcas; no se elimina ni se sobrescribe nada.
   Solo se envían nombres, tipos y tamaños.
@@ -42,7 +42,7 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 - **Servidores por SSH:** explorar, subir y descargar directamente en un panel, transferencia **de servidor a servidor**, recursos compartidos de red SMB/AFP/NFS
 - **Herramientas:** comparar carpetas y archivos, buscar archivos y duplicados, sumas de comprobación, uso del espacio, renombrado por lotes
 - **Copias de seguridad programadas:** a una hora, a diario o en los días de la semana elegidos, conservando las versiones antiguas o con instantáneas fechadas
-- **Sobrescribir y eliminar** (`F8`) y **borrado de un lápiz USB o una tarjeta de memoria completos**
+- **Sobrescribir y eliminar** (`F8`) y **borrado o cambio de nombre de un lápiz USB, una tarjeta de memoria o un disco externo completos**
 - **IA:** menú propio, tu propia clave de API o un modelo local, MCP para Claude Desktop y Claude Code, voz a texto (ver arriba)
 - **Terminal:** `rscc` para scripts y cron, y `rscc ui` – dos paneles como en mc
 - **Dispositivos de red:** consola serie y subida/descarga por TFTP
@@ -51,9 +51,11 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 
 Todas las funciones en detalle: **[Todas las funciones](docs/FEATURES.md)**.
 
-**Novedades de la 3.2:** transferencia **de servidor a servidor**, **borrado de un lápiz USB o una tarjeta de memoria completos** (en Windows se puede cancelar), un
-**menú de IA** con «qué hacer con los elementos seleccionados», **voz a texto** con un whisper local (gestor de modelos en
-Ajustes → IA) y **listas en un panel** (Abrir lista de archivos). Además, el ordenador se mantiene despierto mientras dura una transferencia o un borrado.
+**Novedades de la 3.3:** **cambiar el nombre de un lápiz USB, una tarjeta o un disco externo** (solo el nombre, los
+archivos se quedan), **elección del método al borrar un dispositivo entero** (solo formatear, o sobrescribir antes; también
+discos duros y SSD USB externos), **carpetas predeterminadas** para los dos paneles, el **tiempo restante** de cada
+transferencia y una protección más completa de claves, contraseñas y carpetas del sistema cuando un asistente de IA
+trabaja con sus archivos.
 [Notas de la versión](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |
