@@ -51,7 +51,7 @@ ORDER=()
 # Keepalive: bez neho ssh po prerušení siete (napr. spánok Macu) visí donekonečna.
 SSH_OPTS=(-o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=6)
 # Počas testov Mac nesmie zaspať (pri dlhom behu bez obsluhy by sa spojenia na Linux a Windows prerušili).
-[[ "$(uname)" == Darwin ]] && command -v caffeinate > /dev/null && caffeinate -i -s -w $$ &
+[[ "$(uname)" == Darwin ]] && command -v caffeinate > /dev/null && caffeinate -i -s -w $$ &!
 
 wants() { [[ ",$ONLY," == *",$1,"* ]] }
 
@@ -188,11 +188,13 @@ for round in {1..$REPEAT}; do
         done
     else
         print "\nKolo $round/$REPEAT (systémy súbežne)"
+        pids=()
         for system in mac linux windows; do
             wants $system || continue
             ( RESULTS="$LOGS/$round-$system.results"; : > "$RESULTS"; ${system}_round $round ) < /dev/null &
+            pids+=($!)
         done
-        wait
+        wait $pids   # len kolá systémov (nie caffeinate, ktorý čaká na tento skript)
         for system in mac linux windows; do
             collect "$LOGS/$round-$system.results"
         done
