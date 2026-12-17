@@ -34,6 +34,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
     private let recentClear = NSButton(title: L("Vymazať"), target: nil, action: nil)
     private var editorChoices: [URL] = []
     private let tabs = NSTabView()
+    private var startPopups: [String: NSPopUpButton] = [:]
     private let aiPane = AISettingsPane()
     private let apiPane = AIAPISettingsPane()
     private let mcpPane = MCPSettingsPane()
@@ -269,7 +270,28 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
 
         let general = page(column([iconToggle, note, quitToggle, languageRow, updateToggle, toolsButton, version], notes: [note]))
         let looks = page(column([appearanceRow, themeRow, customBox]))
-        let files = page(column([editorRow, overwriteToggle, wrappingCheckbox(shredToggle), shredNote, folderToggle, recentRow], notes: [shredNote]))
+        let startNote = NSTextField(wrappingLabelWithString: L("Použije sa pri spustení a keď disk s otvoreným priečinkom zmizne (napr. po vytiahnutí USB kľúča)."))
+        startNote.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        startNote.textColor = .secondaryLabelColor
+        startNote.preferredMaxLayoutWidth = 385
+        let startTitle = NSTextField(labelWithString: L("Východzie priečinky panelov"))
+        startTitle.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+        var startViews: [NSView] = [startTitle]
+        for (side, label) in [("left", L("Ľavý panel:")), ("right", L("Pravý panel:"))] {
+            let popup = NSPopUpButton()
+            popup.target = self
+            popup.action = #selector(startFolderChosen(_:))
+            popup.identifier = NSUserInterfaceItemIdentifier(side)
+            startPopups[side] = popup
+            refreshStartPopup(side)
+            let row = NSStackView(views: [NSTextField(labelWithString: label), popup])
+            row.orientation = .horizontal
+            row.spacing = 8
+            startViews.append(row)
+        }
+        startViews.append(startNote)
+        let files = page(column([editorRow, overwriteToggle, wrappingCheckbox(shredToggle), shredNote, folderToggle, recentRow]
+                                + startViews, notes: [shredNote, startNote]))
         let transfersPage = page(column([busyRow, wrappingCheckbox(ejectToggle)]))
         // Voľba platí len pre heslá – pri prihlásení SSH kľúčom sa heslo nepoužije, a teda ani Touch ID.
         let confirmNote = NSTextField(wrappingLabelWithString: L("Platí pre servery s heslom. Prihlásenie SSH kľúčom sa na Touch ID nepýta a otvorené spojenie so serverom appka ešte 10 minút znova použije."))
@@ -491,6 +513,41 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
     @objc private func recentClearTapped() {
         Preferences.clearRecentDestinations()
         recentClear.isEnabled = false
+    }
+
+    /// Výber východzieho priečinka panela: „Naposledy otvorený“ / „Vždy tento priečinok: ~/cesta“ / „Vybrať…“.
+    private func refreshStartPopup(_ side: String) {
+        guard let popup = startPopups[side] else { return }
+        popup.removeAllItems()
+        popup.addItem(withTitle: L("Naposledy otvorený priečinok"))
+        if let start = PaneHome.startFolder(side) {
+            popup.addItem(withTitle: L("Vždy tento priečinok:") + " " + (start as NSString).abbreviatingWithTildeInPath)
+            popup.item(at: 1)?.toolTip = start
+            popup.selectItem(at: 1)
+        }
+        popup.menu?.addItem(.separator())
+        popup.addItem(withTitle: L("Vybrať…"))
+        if PaneHome.startFolder(side) == nil { popup.selectItem(at: 0) }
+    }
+
+    @objc private func startFolderChosen(_ sender: NSPopUpButton) {
+        let side = sender.identifier?.rawValue ?? "left"
+        let index = sender.indexOfSelectedItem
+        if index == 0 {
+            PaneHome.setStartFolder(side, nil)
+        } else if sender.titleOfSelectedItem == L("Vybrať…") {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.canCreateDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.prompt = L("Vybrať")
+            if let start = PaneHome.startFolder(side) { panel.directoryURL = URL(fileURLWithPath: (start as NSString).expandingTildeInPath) }
+            if panel.runModal() == .OK, let url = panel.url, url.isFileURL {
+                PaneHome.setStartFolder(side, url.path)
+            }
+        }
+        refreshStartPopup(side)
     }
 
     @objc private func ejectToggled() {

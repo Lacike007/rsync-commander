@@ -59,6 +59,7 @@ check "premenovanie, hľadanie, ikony (--tools-selftest)" "$BIN" --tools-selftes
 # Vymazanie celého kľúča (macOS): pravidlá výberu a skutočné vymazanie RAM disku (obraz disku len v testovacom režime).
 if [[ $MAC == 1 ]]; then
     check "vymazanie celého kľúča: výber zariadení (--wipe-selftest)" "$BIN" --wipe-selftest
+    check "premenovanie kľúča: pravidlá mena a overenie (--label-selftest)" "$BIN" --label-selftest
     check "AI návrh krokov: overenie odpovede (--aiplan-selftest)" "$BIN" --aiplan-selftest
     # Prepis reči: falošný whisper-cli (skutočný model sa v teste nesťahuje); MP3 ide cez ffmpeg na WAV 16 kHz.
     mkdir -p "$WORK/wbin" "$WORK/wav"
@@ -108,9 +109,35 @@ WSH
     else
         print -- "skip  vymazanie celého kľúča (RAM disk sa nepodarilo vytvoriť)"
     fi
+    # Premenovanie zväzku (len meno): RAM disk, súbor ostane, zlý odtlačok / meno s „-“ / neplatné meno nič nezmenia.
+    ram="$(diskutil image attach --noMount ram://131072 2> /dev/null | awk 'NR==1 {print $1}')"
+    if [[ "$ram" == /dev/disk* ]] && diskutil info "$ram" 2> /dev/null | grep -q "Disk Image"; then
+        diskutil eraseDisk ExFAT RSCWIPE MBR "$ram" > /dev/null 2>&1
+        printf 'OBSAH-PREMENOVANIE\n' > /Volumes/RSCWIPE/znacka.txt 2> /dev/null; sync
+        part="${ram#/dev/}s1"
+        lid="$(RSC_WIPE_TEST_IMAGES=1 "$BIN" --label-list | python3 -c "import json,sys; print([v['identity'] for v in json.load(sys.stdin)['volumes'] if v['id']=='$part'][0])" 2> /dev/null)"
+        "$BIN" --label-list | grep -q "\"$part\"" && fail "premenovanie: obraz disku sa bez testovacieho režimu neponúkne" \
+            || pass "premenovanie: obraz disku sa bez testovacieho režimu neponúkne"
+        RSC_WIPE_TEST_IMAGES=1 "$BIN" --label-device "$part" NOVEMENO zlyodtlacok > /dev/null 2>&1
+        RSC_WIPE_TEST_IMAGES=1 "$BIN" --label-device "$part" -NOVE "$lid" > /dev/null 2>&1
+        RSC_WIPE_TEST_IMAGES=1 "$BIN" --label-device "$part" 'A/B' "$lid" > /dev/null 2>&1
+        [[ "$(diskutil info "$part" | awk -F': *' '/Volume Name/ {print $2}')" == RSCWIPE ]] \
+            && pass "premenovanie: zlý odtlačok, meno s „-“ a neplatné meno nič nezmenia" || fail "premenovanie: zlý odtlačok / „-“ / neplatné meno zmenili meno"
+        RSC_WIPE_TEST_IMAGES=1 "$BIN" --label-device "$part" NOVEMENO "$lid" > "$WORK/label.txt" 2>&1
+        [[ "$(diskutil info "$part" | awk -F': *' '/Volume Name/ {print $2}')" == NOVEMENO ]] && grep -q '"ok":true' "$WORK/label.txt" \
+            && [[ "$(cat /Volumes/NOVEMENO/znacka.txt 2> /dev/null)" == OBSAH-PREMENOVANIE ]] \
+            && pass "premenovanie: nové meno a súbory ostali nedotknuté" || { fail "premenovanie kľúča (RAM disk)"; sed 's/^/        /' "$WORK/label.txt" }
+        diskutil eject "$ram" > /dev/null 2>&1
+    else
+        [[ "$ram" == /dev/disk* ]] && diskutil eject "$ram" > /dev/null 2>&1
+        print -- "skip  premenovanie kľúča (RAM disk sa nepodarilo vytvoriť)"
+    fi
 fi
 check "čas naplánovaných prenosov (--schedule-selftest)" "$BIN" --schedule-selftest
 check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest
+check "odhad zostávajúceho času (--eta-selftest)" "$BIN" --eta-selftest
+check "panel po zmiznutí disku, východzie priečinky (--panehome-selftest)" "$BIN" --panehome-selftest
+check "poistky proti strate dát: cieľ je zdroj, prázdny zdroj, presun cez ssh, zoznam z porovnania (--guard-selftest)" "$BIN" --guard-selftest
 check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest
 check "výpis servera bez rsyncu (--shell-list-selftest)" "$BIN" --shell-list-selftest
 if (( MAC )); then
@@ -616,6 +643,11 @@ if command -v python3 > /dev/null; then
         pass "vymazať celý kľúč (linux/wipe_selftest.py)"
     else
         fail "vymazať celý kľúč (linux/wipe_selftest.py)"; grep -v "^ok" "$WORK/wipe.txt" | sed 's/^/        /'
+    fi
+    if python3 "$ROOT/linux/label_selftest.py" > "$WORK/label.txt" 2>&1; then
+        pass "premenovať zväzok kľúča (linux/label_selftest.py)"
+    else
+        fail "premenovať zväzok kľúča (linux/label_selftest.py)"; grep -v "^ok" "$WORK/label.txt" | sed 's/^/        /'
     fi
 fi
 

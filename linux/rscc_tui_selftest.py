@@ -77,6 +77,31 @@ async def main() -> int:
             check(names(lp)[:1] == [".."] and "Photos" in names(lp) and "notes.txt" in names(lp), "ľavý panel vypísaný")
             check(cell_text(lp, "[bold red]x[link=x]y") == "[bold red]x[link=x]y", "názov s markupom sa zobrazí doslova")
             check(app.active is lp, "aktívny je ľavý panel")
+            # Priebeh prenosu: percent null = neznáme (neurčitý pruh), nová fáza zruší zobrazené percento.
+            probe = rscc_tui.Job("copy", [], "", [], "probe")
+            probe.state = "running"
+            app.jobs.append(probe)
+            bar = app.query_one("#bar", rscc_tui.ProgressBar)
+            app._transfer_progress(probe, {"state": "running", "text": "x", "phase": "transfer", "percent": 42.0})
+            known = probe.percent == 42.0 and bar.total == 100 and bar.progress == 42
+            app._transfer_progress(probe, {"state": "running", "text": "x", "phase": "transfer", "percent": None})
+            unknown = probe.percent is None and bar.total is None
+            app._transfer_progress(probe, {"state": "running", "text": "x", "phase": "transfer", "percent": 30})
+            app._transfer_progress(probe, {"state": "running", "text": "v", "phase": "verify"})
+            reset = probe.percent is None and bar.total is None
+            app.jobs.remove(probe)
+            app.show_progress()
+            check(known and unknown and reset, "priebeh: percent null je neznáme, nová fáza zruší percento")
+            # Nezmyselné percentá z jadra: orezanie na 0–100, NaN, inf, bool a texty sú neznáme (nikdy výnimka).
+            probe.state = "running"
+            app.jobs.append(probe)
+            seen = []
+            for value in (150, -4, 3.9, float("nan"), float("inf"), float("-inf"), True, "70", [5], 100, 0):
+                app._transfer_progress(probe, {"state": "running", "text": "x", "phase": "transfer", "percent": value})
+                seen.append(probe.percent)
+            app.jobs.remove(probe)
+            app.show_progress()
+            check(seen == [100.0, 0.0, 3.9, None, None, None, None, None, None, 100.0, 0.0], f"priebeh: percento sa orezáva a nezmysly sú neznáme {seen}")
             await pilot.press("tab")
             check(app.active is rp, "Tab prepne panel")
             await pilot.press("tab")
@@ -646,11 +671,11 @@ async def main() -> int:
             check(not any(i["name"] == "ľavý test" for i in rscc.Favorites.load()), "Delete v obľúbených (F2) odoberie")
             await pilot.press("escape")
 
-            # Vymazať celý USB kľúč alebo kartu: položka v ponuke F9, výber zariadenia, súčet, priebeh (nič sa nezapisuje)
+            # Vymazať USB kľúč, kartu alebo externý disk: položka v ponuke F9, výber zariadenia, súčet, priebeh (nič sa nezapisuje)
             await app.run_action("menu")
             await pilot.pause()
             check(isinstance(app.screen, rscc_tui.Choose) and any(key == "wipe_device" for key, _label in app.screen.options),
-                  "F9 ponúka „Vymazať celý USB kľúč alebo kartu…“")
+                  "F9 ponúka „Vymazať USB kľúč, kartu alebo externý disk…“")
             await pilot.press("escape")
             module = rscc_tui.wiper()
             fake_device = {"id": "sdz", "path": "/dev/sdz", "vendor": "Test", "model": "Kluc", "serial": "S1", "size": 16 * 10**9,
@@ -660,10 +685,10 @@ async def main() -> int:
             saved_list, saved_wipe = module.list_devices, module.wipe
             wiped = []
 
-            def fake_wipe(device, fs, label, progress_cb=None, cancel_event=None):
-                wiped.append((device["id"], fs, label))
+            def fake_wipe(device, fs, label, progress_cb=None, cancel_event=None, method="overwrite", stop_wait_event=None, wait_cb=None, hint_mode=None):
+                wiped.append((device["id"], fs, label, method))
                 progress_cb(0.5, "polovica")
-                return module.done_text(fs, label)
+                return module.done_text(fs, label, method)
             module.list_devices = lambda refused=None: [fake_device]
             module.wipe = fake_wipe
             chosen = []
@@ -697,19 +722,265 @@ async def main() -> int:
                 await pilot.pause()
                 wipe_screen.query_one("#go", rscc_tui.Button).press()
                 await wait_for(pilot, lambda: bool(chosen))
-                check(chosen and chosen[0]["fs"] == "exfat" and chosen[0]["label"] == "FOTO" and chosen[0]["device"]["id"] == "sdz",
-                      "vymazanie celého zariadenia: výsledok výberu")
+                check(chosen and chosen[0]["fs"] == "exfat" and chosen[0]["label"] == "FOTO" and chosen[0]["device"]["id"] == "sdz"
+                      and chosen[0]["method"] == "overwrite", "vymazanie celého zariadenia: výsledok výberu (spôsob predvolene prepísať)")
+                # Spôsob: predvolene prepísať; „len naformátovať“ vymení texty a pošle method=format (nová obrazovka, predošlá sa zavrela).
+                chosen.clear()
+                app.push_screen(rscc_tui.WipeScreen(), chosen.append)
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.WipeScreen) and bool(app.screen.devices))
+                wipe_screen = app.screen
+                shown = lambda screen: " ".join(str(screen.query_one(f"#note{n}", rscc_tui.Static).render()) for n in range(3))
+                check(wipe_screen.chosen_method() == "overwrite" and "radič" in shown(wipe_screen), "vymazanie celého zariadenia: spôsob je predvolene prepísať")
+                wipe_screen.query_one("#m_format", rscc_tui.RadioButton).value = True
+                await pilot.pause()
+                check(wipe_screen.chosen_method() == "format" and "radič" not in shown(wipe_screen) and "získať späť" in shown(wipe_screen),
+                      "vymazanie celého zariadenia: pri formátovaní texty hovoria o obnoviteľných dátach")
+                wipe_screen.query_one("#answer", rscc_tui.Input).value = str(wipe_screen.answer)
+                await pilot.pause()
+                wipe_screen.query_one("#go", rscc_tui.Button).press()
+                await wait_for(pilot, lambda: bool(chosen))
+                check(chosen and chosen[0]["method"] == "format", "vymazanie celého zariadenia: voľba nesie method=format")
+                wiped.clear()
+                app.push_screen(rscc_tui.WipeProgressScreen(fake_device, "exfat", "FOTO", "format"), lambda _r: None)
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.WipeProgressScreen) and app.screen.finished)
+                check(wiped == [("sdz", "exfat", "FOTO", "format")] and "naformátované" in (app.screen.outcome or "")
+                      and "prepís" not in (app.screen.outcome or ""), "vymazanie celého zariadenia (format): method=format a výsledok „naformátované“")
+                await pilot.press("escape")
+                await pilot.pause()
+                wiped.clear()
                 results = []
                 app.push_screen(rscc_tui.WipeProgressScreen(fake_device, "exfat", "FOTO"), results.append)
                 await wait_for(pilot, lambda: bool(wiped))
                 await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.WipeProgressScreen) and app.screen.finished)
-                check(wiped == [("sdz", "exfat", "FOTO")] and "FOTO" in (app.screen.outcome or ""), "vymazanie celého zariadenia: priebeh a výsledok")
+                check(wiped == [("sdz", "exfat", "FOTO", "overwrite")] and "FOTO" in (app.screen.outcome or ""), "vymazanie celého zariadenia: priebeh a výsledok")
                 await pilot.press("escape")
                 await pilot.pause()
                 check(results and "FOTO" in (results[0] or ""), "vymazanie celého zariadenia: zavretie vráti správu")
+                # macOS: po zrušení jadro čaká na uvoľnenie zariadenia; druhé Zrušiť (Esc) čakanie ukončí (zariadenie sa nenaformátuje)
+                def fake_mac_wait(device, fs, label, progress_cb=None, cancel_event=None, method="overwrite", stop_wait_event=None, wait_cb=None, hint_mode=None):
+                    progress_cb(0.5, "polovica")
+                    cancel_event.wait(20)
+                    progress_cb(None, "Prepisovanie zrušené, macOS ešte dopisuje.")
+                    if module.ON_MAC:
+                        wait_cb(True)   # jadro oznámi čakanie PO zrušení (mimo macOS sa nevolá)
+                    stopped = stop_wait_event.wait(20)
+                    raise module.WipeCancelled("after", f"stopped={stopped}")
+                module.wipe = fake_mac_wait
+                saved_mac = module.ON_MAC
+                module.ON_MAC = True
+                try:
+                    results = []
+                    app.push_screen(rscc_tui.WipeProgressScreen(fake_device, "exfat", "FOTO"), results.append)
+                    await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.WipeProgressScreen) and bool(app.screen.query("#status")) and "polovica" in str(app.screen.query_one("#status", rscc_tui.Static).render()))
+                    progress_screen = app.screen
+                    await pilot.press("escape")
+                    await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.Confirm))
+                    confirm_text = str(app.screen.query_one(".danger", rscc_tui.Static).render())
+                    check("Ponuka (F9) → Vymazať USB kľúč, kartu alebo externý disk… → Len naformátovať (rýchle)" in confirm_text,
+                          "vymazanie celého zariadenia (TUI): otázka o zrušení hovorí, AKO zariadenie znova naformátovať: " + confirm_text)
+                    app.screen.query_one("#yes", rscc_tui.Button).press()
+                    await wait_for(pilot, lambda: progress_screen.wait_offered and not progress_screen.query_one("#stop", rscc_tui.Button).disabled)
+                    check("Prestať čakať" in str(progress_screen.query_one("#stop", rscc_tui.Button).label) and not progress_screen.stop_wait_event.is_set(),
+                          "vymazanie celého zariadenia (TUI, macOS): po oznámení čakania sa ponúkne „Prestať čakať“")
+                    await pilot.press("escape")
+                    await wait_for(pilot, lambda: progress_screen.finished)
+                    check(progress_screen.stop_wait_event.is_set() and "stopped=True" in (progress_screen.outcome or "")
+                          and progress_screen.query_one("#stop", rscc_tui.Button).disabled,
+                          "vymazanie celého zariadenia (TUI, macOS): Esc počas čakania nastaví stop_wait_event")
+                    await pilot.press("escape")
+                    await pilot.pause()
+                    module.ON_MAC = False
+                    results = []
+                    app.push_screen(rscc_tui.WipeProgressScreen(fake_device, "exfat", "FOTO"), results.append)
+                    await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.WipeProgressScreen) and bool(app.screen.query("#status")) and "polovica" in str(app.screen.query_one("#status", rscc_tui.Static).render()))
+                    other_screen = app.screen
+                    await pilot.press("escape")
+                    await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.Confirm))
+                    app.screen.query_one("#yes", rscc_tui.Button).press()
+                    await wait_for(pilot, lambda: other_screen.cancel_event.is_set())
+                    await pilot.pause(0.5)
+                    check(not other_screen.wait_offered and other_screen.query_one("#stop", rscc_tui.Button).disabled and not other_screen.stop_wait_event.is_set(),
+                          "vymazanie celého zariadenia (TUI): mimo macOS sa „Prestať čakať“ neponúka")
+                    other_screen.stop_wait_event.set()   # uvoľní predstierané vlákno
+                    await wait_for(pilot, lambda: other_screen.finished)
+                    await pilot.press("escape")
+                    await pilot.pause()
+                finally:
+                    module.ON_MAC = saved_mac
+                # L12: text z opakovania pred zrušením nie je signál na „Prestať čakať“; ponuka až po wait_cb(True) PO zrušení; wait_cb(False) ju skryje
+                import threading
+                release, release_end, release_done = threading.Event(), threading.Event(), threading.Event()
+
+                def fake_busy(device, fs, label, progress_cb=None, cancel_event=None, method="overwrite", stop_wait_event=None, wait_cb=None, hint_mode=None):
+                    progress_cb(0.5, "Zariadenie je zaneprázdnené, skúšam znova…")
+                    cancel_event.wait(20)
+                    release.wait(20)
+                    wait_cb(True)
+                    progress_cb(None, "Prepisovanie zrušené, macOS ešte dopisuje.")
+                    release_end.wait(20)
+                    wait_cb(False)
+                    progress_cb(None, "Hotovo")
+                    release_done.wait(20)
+                    raise module.WipeCancelled("after", "koniec")
+                module.wipe = fake_busy
+                module.ON_MAC = True
+                try:
+                    app.push_screen(rscc_tui.WipeProgressScreen(fake_device, "exfat", "FOTO"), lambda _r: None)
+                    await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.WipeProgressScreen) and bool(app.screen.query("#status")) and "zaneprázdnené" in str(app.screen.query_one("#status", rscc_tui.Static).render()))
+                    busy_screen = app.screen
+                    await pilot.press("escape")
+                    await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.Confirm))
+                    app.screen.query_one("#yes", rscc_tui.Button).press()
+                    await wait_for(pilot, lambda: busy_screen.cancel_event.is_set())
+                    await pilot.pause(0.5)
+                    check(not busy_screen.wait_offered and busy_screen.query_one("#stop", rscc_tui.Button).disabled,
+                          "vymazanie celého zariadenia (TUI, L12): text z opakovania bez wait_cb „Prestať čakať“ neponúka")
+                    release.set()
+                    await wait_for(pilot, lambda: busy_screen.wait_offered and not busy_screen.query_one("#stop", rscc_tui.Button).disabled)
+                    check(busy_screen.wait_offered, "vymazanie celého zariadenia (TUI, L12): po wait_cb(True) PO zrušení sa ponúkne „Prestať čakať“")
+                    release_end.set()
+                    await wait_for(pilot, lambda: not busy_screen.wait_offered)
+                    check(busy_screen.query_one("#stop", rscc_tui.Button).disabled, "vymazanie celého zariadenia (TUI, L12): wait_cb(False) ponuku skryje")
+                    release_done.set()
+                    await wait_for(pilot, lambda: busy_screen.finished)
+                    await pilot.press("escape")
+                    await pilot.pause()
+                finally:
+                    module.ON_MAC = saved_mac
+                # L8: vymazanie skončí, kým je otázka „Zrušiť vymazanie?“ otvorená: potvrdenie nič neprepíše
+                finish = threading.Event()
+
+                def fake_slow(device, fs, label, progress_cb=None, cancel_event=None, method="overwrite", stop_wait_event=None, wait_cb=None, hint_mode=None):
+                    progress_cb(0.5, "polovica")
+                    finish.wait(20)
+                    return module.done_text(fs, label, method)
+                module.wipe = fake_slow
+                saved_can = module.can_cancel
+                module.can_cancel = lambda: True
+                try:
+                    app.push_screen(rscc_tui.WipeProgressScreen(fake_device, "exfat", "FOTO"), lambda _r: None)
+                    await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.WipeProgressScreen) and bool(app.screen.query("#status")) and "polovica" in str(app.screen.query_one("#status", rscc_tui.Static).render()))
+                    slow_screen = app.screen
+                    await pilot.press("escape")
+                    await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.Confirm))
+                    finish.set()   # vymazanie skončí, kým je otázka otvorená
+                    await wait_for(pilot, lambda: slow_screen.finished)
+                    app.screen.query_one("#yes", rscc_tui.Button).press()
+                    await pilot.pause(0.3)
+                    check(slow_screen.finished and not slow_screen.cancel_event.is_set() and "Rušenie" not in str(slow_screen.query_one("#status", rscc_tui.Static).render())
+                          and str(slow_screen.query_one("#status", rscc_tui.Static).render()).startswith("✓"),
+                          "vymazanie celého zariadenia (TUI, L8): potvrdenie po skončení vymazania neprepíše výsledok textom „Rušenie…“")
+                    await pilot.press("escape")
+                    await pilot.pause()
+                finally:
+                    module.can_cancel = saved_can
+                    finish.set()
+                check("Ponuka (F9)" in module.cancelled_text(module.WipeCancelled("after"), "overwrite", rscc_tui.HINT_MODE) and module.FORMAT_HINT_MODE == "menu",
+                      "vymazanie celého zariadenia (TUI, L11): režim „tui“ ide výslovne a FORMAT_HINT_MODE sa nemení")
             finally:
                 module.list_devices, module.wipe = saved_list, saved_wipe
                 while isinstance(app.screen, (rscc_tui.WipeScreen, rscc_tui.WipeProgressScreen)):
+                    await pilot.press("escape")
+                    await pilot.pause()
+
+            # Premenovať USB kľúč, kartu alebo externý disk: položka v ponuke F9, výber zväzku, kontrola mena naživo, premenovanie (nič sa nezapisuje)
+            await app.run_action("menu")
+            await pilot.pause()
+            check(isinstance(app.screen, rscc_tui.Choose) and any(key == "label_device" for key, _label in app.screen.options),
+                  "F9 ponúka „Premenovať USB kľúč, kartu alebo externý disk…“")
+            keys = [key for key, _label in app.screen.options]
+            check(keys.index("label_device") == keys.index("wipe_device") + 1, "premenovanie zväzku: položka je hneď za vymazaním zariadenia")
+            await pilot.press("escape")
+            label_module = rscc_tui.labeler()
+            fake_volume = {"platform": "linux", "id": "sdz1", "path": "/dev/sdz1", "device": "sdz", "media": "Kluc", "name": "STARE", "fs": "exfat",
+                           "fsTitle": "exFAT", "size": 10**9, "mountPoint": "/media/u/STARE", "mountPoints": ["/media/u/STARE"], "uuid": "U",
+                           "identity": "i" * 64, "shown": "/dev/sdz1", "title": "STARE · exFAT · 1.0 GB · Kluc · /dev/sdz1"}
+            saved_label = (label_module.list_volumes, label_module.rename)
+            renamed = []
+
+            def fake_rename(volume, name, hooks=None):
+                renamed.append((volume["id"], name))
+                return {"ok": True, "name": name, "oldMount": "/media/u/STARE", "newMount": "/media/u/" + name, "note": ""}
+            label_module.list_volumes = lambda: ([fake_volume], [{"id": "sdq1", "name": "ISO", "reason": "dôvod"}])
+            label_module.rename = fake_rename
+            label_done = []
+            try:
+                app.push_screen(rscc_tui.LabelScreen(), label_done.append)
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.LabelScreen) and bool(app.screen.volumes))
+                label_screen = app.screen
+                name_input = label_screen.query_one("#name", rscc_tui.Input)
+                go_button = label_screen.query_one("#go", rscc_tui.Button)
+                check(name_input.value == "STARE" and go_button.disabled, "premenovanie zväzku: meno predvyplnené, tlačidlo vypnuté pre nezmenené meno")
+                name_input.value = "a/b"
+                await pilot.pause()
+                check(go_button.disabled and "Meno:" in str(label_screen.query_one("#status", rscc_tui.Static).render()),
+                      "premenovanie zväzku: zlé meno ukáže dôvod a tlačidlo ostane vypnuté")
+                name_input.value = "-fs"
+                await pilot.pause()
+                check(go_button.disabled and "pomlčkou" in str(label_screen.query_one("#status", rscc_tui.Static).render()), "premenovanie zväzku: meno s „-“ sa odmietne")
+                name_input.value = "x" * 16
+                await pilot.pause()
+                check(go_button.disabled, "premenovanie zväzku: príliš dlhé meno (exFAT 15)")
+                name_input.value = ""
+                await pilot.pause()
+                check(go_button.disabled and not str(label_screen.query_one("#status", rscc_tui.Static).render()).strip(), "premenovanie zväzku: prázdne pole nehlási chybu, len vypne tlačidlo")
+                name_input.value = "Dovolenka"
+                await pilot.pause()
+                check(not go_button.disabled and not renamed, "premenovanie zväzku: platné meno zapne tlačidlo, zatiaľ sa nič nevolá")
+                go_button.press()
+                await wait_for(pilot, lambda: bool(label_done))
+                check(renamed == [("sdz1", "Dovolenka")] and label_done[0]["text"] == "Premenované na „Dovolenka“."
+                      and label_done[0]["result"]["newMount"] == "/media/u/Dovolenka", f"premenovanie zväzku: výsledok ({renamed}, {label_done})")
+                # L1: počas premenovania sa obrazovka nedá zavrieť (Esc ani Zrušiť): výsledok a poznámka by sa stratili
+                import threading as _th
+                hold = _th.Event()
+
+                def slow_rename(volume, name, hooks=None):
+                    hold.wait(20)
+                    return {"ok": True, "name": name, "oldMount": "/media/u/STARE", "newMount": "", "note": "Pripojte ho ručne."}
+                label_module.rename = slow_rename
+                label_done.clear()
+                app.push_screen(rscc_tui.LabelScreen(), label_done.append)
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.LabelScreen) and bool(app.screen.volumes))
+                busy_label = app.screen
+                busy_label.query_one("#name", rscc_tui.Input).value = "Nove"
+                await pilot.pause()
+                busy_label.query_one("#go", rscc_tui.Button).press()
+                await wait_for(pilot, lambda: busy_label.busy)
+                await pilot.press("escape")
+                busy_label.query_one("#no", rscc_tui.Button).press()
+                await pilot.pause(0.3)
+                check(app.screen is busy_label and not label_done, "premenovanie zväzku (L1): počas práce Esc ani Zrušiť obrazovku nezavrú")
+                hold.set()
+                await wait_for(pilot, lambda: bool(label_done))
+                check(label_done and label_done[0] and "Premenované" in label_done[0]["text"], "premenovanie zväzku (L1): po dokončení sa výsledok doručí")
+                label_module.rename = fake_rename
+                # chyba: obrazovka ostane a povie dôvod
+                def failing(volume, name, hooks=None):
+                    raise label_module.LabelError("Zväzok sa nepodarilo odpojiť (busy) – zatvorte súbory a programy, ktoré ho používajú, a skúste znova. Nič sa nezmenilo.")
+                label_module.rename = failing
+                label_done.clear()
+                app.push_screen(rscc_tui.LabelScreen(), label_done.append)
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.LabelScreen) and bool(app.screen.volumes))
+                label_screen = app.screen
+                label_screen.query_one("#name", rscc_tui.Input).value = "Nove"
+                await pilot.pause()
+                label_screen.query_one("#go", rscc_tui.Button).press()
+                await wait_for(pilot, lambda: "zatvorte súbory" in str(label_screen.query_one("#status", rscc_tui.Static).render()))
+                check(isinstance(app.screen, rscc_tui.LabelScreen) and not label_done, "premenovanie zväzku: pri chybe obrazovka ostane a povie dôvod")
+                await pilot.press("escape")
+                await pilot.pause()
+                check(label_done == [None], "premenovanie zväzku: Esc zavrie bez výsledku")
+                # žiadny zväzok: povie, čo urobiť, aj čo sa nedá
+                label_module.list_volumes = lambda: ([], [{"id": "sdq1", "name": "ISO", "reason": "dôvod odmietnutia"}])
+                app.push_screen(rscc_tui.LabelScreen(), lambda _r: None)
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.LabelScreen) and bool(app.screen.query("#status")) and "dôvod odmietnutia" in str(app.screen.query_one("#status", rscc_tui.Static).render()))
+                check(app.screen.query_one("#go", rscc_tui.Button).disabled, "premenovanie zväzku: bez zväzku je tlačidlo vypnuté a stav ukazuje odmietnuté s dôvodom")
+                await pilot.press("escape")
+                await pilot.pause()
+            finally:
+                label_module.list_volumes, label_module.rename = saved_label
+                while isinstance(app.screen, rscc_tui.LabelScreen):
                     await pilot.press("escape")
                     await pilot.pause()
 

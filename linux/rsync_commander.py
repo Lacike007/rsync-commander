@@ -19,6 +19,7 @@ import hashlib
 import http.client
 import math
 import html
+import ntpath
 import json
 import os
 import platform
@@ -51,7 +52,8 @@ from xml.etree import ElementTree
 
 import rsc_devices  # TFTP a sériová konzola, spoločné s rscc_tui (vedľa tohto súboru)
 import rsc_shred  # „Prepísať a zmazať“, spoločné s rscc a rscc_tui
-import rsc_wipe  # „Vymazať celý USB kľúč alebo kartu“, spoločné s rscc a rscc_tui
+import rsc_wipe  # „Vymazať USB kľúč, kartu alebo externý disk“, spoločné s rscc a rscc_tui
+import rsc_label  # „Premenovať USB kľúč, kartu alebo externý disk“ (len meno zväzku), spoločné s rscc a rscc_tui
 
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
                             QModelIndex, QObject, QProcess, QProcessEnvironment, QSettings, QSize, QSocketNotifier, QStandardPaths, QStorageInfo,
@@ -61,7 +63,7 @@ from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFontDatabase, QFo
                            QPixmap, QShortcut)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QCheckBox, QColorDialog, QComboBox, QDialog,
                                QDialogButtonBox, QGridLayout,
-                               QDateTimeEdit, QDoubleSpinBox, QSpinBox, QFileDialog, QFileIconProvider, QFormLayout, QHBoxLayout, QHeaderView,
+                               QDateTimeEdit, QDoubleSpinBox, QGroupBox, QButtonGroup, QSpinBox, QFileDialog, QFileIconProvider, QFormLayout, QHBoxLayout, QHeaderView,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QRadioButton, QScrollArea,
                                QMessageBox, QPlainTextEdit, QProgressBar, QTextEdit, QProgressDialog, QPushButton, QSizePolicy, QSpacerItem, QSplitter, QStyle, QTableView,
                                QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTabBar, QTabWidget, QToolButton, QVBoxLayout, QWidget)
@@ -189,9 +191,72 @@ def migrate_old_name() -> None:
         pass
 
 
+def private_folder(folder: Path) -> bool:
+    """Priečinok vlastnený týmto používateľom, nie odkaz a bez prístupu pre iných (opraví sa na 0700). Len pre Linux a macOS."""
+    try:
+        info = folder.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+            return False
+        if info.st_mode & 0o077:
+            folder.chmod(0o700)
+        return True
+    except OSError:
+        return False
+
+
 def runtime_dir() -> Path:
-    """Krátkodobé súbory len pre tohto používateľa."""
-    return Path(tempfile.gettempdir() if ON_WINDOWS else os.environ.get("XDG_RUNTIME_DIR") or tempfile.gettempdir())
+    """Krátkodobé súbory len pre tohto používateľa. Bez XDG_RUNTIME_DIR súkromný priečinok ~/.cache/rsync-commander/run
+    (0700, vlastnený používateľom, nie odkaz), nikdy predvídateľné meno v spoločnom /tmp."""
+    if ON_WINDOWS:
+        return Path(tempfile.gettempdir())
+    given = os.environ.get("XDG_RUNTIME_DIR")
+    if given and os.path.isabs(given) and private_folder(Path(given)):
+        return Path(given)
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or "") if os.path.isabs(os.environ.get("XDG_CACHE_HOME") or "") else Path.home() / ".cache"
+    folder = cache / "rsync-commander" / "run"
+    try:
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except OSError:
+        pass
+    if private_folder(folder):
+        return folder
+    return Path("/nonexistent/rsync-commander-run")   # nič sa tam zapísať nedá: značky sa jednoducho nevytvoria
+
+
+def touch_private(path: Path) -> None:
+    """Vytvorí (alebo obnoví čas) súbor značky bez nasledovania odkazu; OSError, keď tam odkaz či iný než bežný súbor je."""
+    def not_a_link() -> None:
+        # Windows: bez O_NOFOLLOW; odkaz aj spojenie (reparse point) sa odmietne ešte pred otvorením či zápisom času.
+        info = os.lstat(path)
+        if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:   # FILE_ATTRIBUTE_REPARSE_POINT
+            raise OSError("not a regular file")
+
+    if not hasattr(os, "O_NOFOLLOW"):
+        try:
+            not_a_link()
+        except FileNotFoundError:
+            pass
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags, 0o600)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError("not a regular file")
+        try:
+            os.utime(fd) if os.utime in os.supports_fd else os.utime(path, follow_symlinks=False)
+        except (NotImplementedError, TypeError, ValueError):
+            # Windows: utime nezná ani deskriptor, ani follow_symlinks=False. Odkaz sa vylúčil vyššie, tu sa len obnoví čas.
+            not_a_link()
+            os.utime(path)
+    finally:
+        os.close(fd)
+
+
+def touch_private_quietly(path: Path) -> None:
+    """Obnovenie značky nesmie nikdy zabrániť tomu, aby sa heslo vypísalo: akákoľvek chyba sa ignoruje."""
+    try:
+        touch_private(path)
+    except Exception:
+        pass
 
 
 def user_tag() -> str:
@@ -1477,8 +1542,10 @@ EN = {
     "medzitým sa zmenil, nezmazaný": "changed in the meantime, not deleted",
     "Všetky dáta na zariadení zmiznú nenávratne – aj skryté a už zmazané súbory. Celé zariadenie sa prepíše nulami a potom sa znova naformátuje.": "All data on the device will be gone for good – hidden and already deleted files too. The whole device is overwritten with zeros and then formatted again.",
     "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks and cards have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
+    "Kľúče, karty a SSD disky majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks, cards and SSD drives have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
     "Ak vymazanie uprostred zrušíte, kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the stick stays unusable until you format it again.",
     "Vymazanie sa zrušilo skôr, než sa čokoľvek zapísalo. Nič sa nezmazalo.": "The erase was cancelled before anything was written. Nothing was erased.",
+    "Oddiely zariadenia sú odpojené – vytiahnite ho a znova zasuňte, alebo ich pripojte znova.": "The partitions of the device are unmounted – unplug it and plug it in again, or mount them again.",
     "Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte; kým ho znova nenaformátujete, je nepoužiteľné.": "The cancellation could not be confirmed – the device may still be being overwritten. Do not unplug it; it is unusable until you format it again.",
     "Pozor: zariadenie nemá sériové číslo, takže sa pred zápisom nedá jednoznačne overiť – skontrolujte, že je pripojený len tento jeden kľúč.": "Warning: the device has no serial number, so it cannot be verified unambiguously before writing – make sure only this one stick is connected.",
     "Cesta: %s · sériové číslo: %s · veľkosť: %s (%d B) · model: %s · oddiely: %d": "Path: %s · serial number: %s · size: %s (%d B) · model: %s · partitions: %d",
@@ -1634,6 +1701,123 @@ EN = {
     "Inštalácia whisper.cpp zlyhala: %s": "whisper.cpp installation failed: %s",
     "Prepis reči potrebuje whisper.cpp a model: nainštalujte ich v Nastavenia → AI → Prepis reči (tlačidlo Nainštalovať whisper.cpp). Nič sa neposiela na internet.": "Speech to text needs whisper.cpp and a model: install them in Settings → AI → Speech to Text (Install whisper.cpp button). Nothing is sent to the internet.",
     "Nastavenia → AI → Prepis reči → Nainštalovať whisper.cpp (modely sa spravujú tam)": "Settings → AI → Speech to Text → Install whisper.cpp (models are managed there)",
+    "Dávkový súbor (.cmd, .bat) sa ako editor nedá použiť: cmd.exe by názvy súborov rozobral po svojom.": "A batch file (.cmd, .bat) cannot be used as an editor: cmd.exe would interpret file names in its own way.",
+    "Priečinok „%s“ už nie je dostupný – panel sa presunul.": "Folder “%s” is no longer available – the pane was moved.",
+    "Východzie priečinky panelov": "Default folders of the panes",
+    "Ľavý panel:": "Left pane:",
+    "Pravý panel:": "Right pane:",
+    "Naposledy otvorený priečinok": "Last opened folder",
+    "Vždy tento priečinok:": "Always this folder:",
+    "Použije sa pri spustení a keď disk s otvoreným priečinkom zmizne (napr. po vytiahnutí USB kľúča).": "Used at startup and when the disk with the open folder disappears (e.g. after the USB stick is removed).",
+    "Vymazanie sa zrušilo. Zariadenie je teraz nepoužiteľné, kým ho znova nenaformátujete.": "The erase was cancelled. The device is unusable now until you format it again.",
+    "Zariadenie je naformátované.": "The device is formatted.",
+    "Pozor: zariadenie nemá sériové číslo, takže sa pred zápisom nedá jednoznačne overiť – skontrolujte, že je pripojené len toto jedno zariadenie.": "Warning: the device has no serial number, so it cannot be verified unambiguously before writing – make sure only this one device is connected.",
+    "Zrušenie sa nepodarilo potvrdiť – formátovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte; kým ho znova nenaformátujete, je nepoužiteľné.": "The cancellation could not be confirmed – formatting the device may still be running. Do not unplug the device; it is unusable until you format it again.",
+    "Ak vymazanie uprostred zrušíte, zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the device stays unusable until you format it again.",
+    "Hotovo. Zariadenie je prázdne a naformátované ako %s.": "Done. The device is empty and formatted as %s.",
+    "Zariadenie sa medzitým zmenilo (iné zariadenie, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed in the meantime (another device, serial number or size). Nothing was erased.",
+    "Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, chránený proti zápisu alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (system disk, disk holding this application, write-protected, or not USB/SD). Nothing was erased.",
+    "Vymazanie tabuľky oddielov zlyhalo (diskpart). Zariadenie môže byť v nedokončenom stave – nepovažujte ho za použiteľné. Naformátujte ho znova.": "Erasing the partition table failed (diskpart). The device may be in an unfinished state – do not consider it usable. Format it again.",
+    "Po vymazaní tabuľky oddielov sa nepodarilo overiť, že je zariadenie bez oddielov – nepovažujte ho za vymazané. Naformátujte ho znova.": "After erasing the partition table, it could not be verified that the device has no partitions – do not consider it erased. Format it again.",
+    "Tabuľka oddielov sa vymazala, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte zariadenie znova.": "The partition table was erased, but the partition could not be created or formatted – format the device again.",
+    "Len naformátovať (rýchle)": "Format only (quick)",
+    "Prepísať celé zariadenie a naformátovať (pomalé)": "Overwrite the whole device and format (slow)",
+    "Všetky oddiely a súbory na zariadení zmiznú – vytvorí sa nová tabuľka oddielov s jedným prázdnym oddielom.": "All partitions and files on the device will disappear – a new partition table with one empty partition will be created.",
+    "Vytvorí sa nový prázdny súborový systém. Pôvodné dáta sa obnovovacími nástrojmi dajú získať späť.": "A new empty file system will be created. The original data can be recovered with recovery tools.",
+    "Ak formátovanie uprostred zrušíte, zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete.": "If you cancel the formatting in the middle, the device stays unusable until you format it again.",
+    "Hotovo. Zariadenie je prázdne a naformátované ako %s „%s“.": "Done. The device is empty and formatted as %s “%s”.",
+    "Na tomto Macu to treba spustiť z okna aplikácie (Nástroje → Vymazať USB kľúč, kartu alebo externý disk…), kde sa dá zadať heslo správcu.": "On this Mac run it from the app window (Tools → Erase a USB Stick, Card or External Disk…), where the administrator password can be entered.",
+    "Zariadenie sa medzitým zmenilo alebo zmizlo (iné zariadenie, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed or disappeared in the meantime (another device, serial number or size). Nothing was erased.",
+    "Celé zariadenie sa na macOS maže v okne aplikácie (Nástroje → Vymazať USB kľúč, kartu alebo externý disk…).": "On macOS the whole device is erased in the app window (Tools → Erase a USB Stick, Card or External Disk…).",
+    "Neznámy spôsob vymazania „%s“ (overwrite alebo format).": "Unknown erase method “%s” (overwrite or format).",
+    "Nepodarilo sa zistiť, kde je stránkovací súbor Windowsu.": "Could not find out where the Windows page file is.",
+    "Formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "The device is still being formatted – no partition was created. Do not unplug it; wait, then format it again.",
+    "Toto je veľké zariadenie (%s) – skontrolujte, že je to naozaj to, čo chcete vymazať.": "This is a large device (%s) – check that it is really what you want to erase.",
+    "Formátovanie zlyhalo: %s": "Formatting failed: %s",
+    "Nepodarilo sa zistiť, či formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Could not tell whether the device is still being formatted – no partition was created. Do not unplug it; wait, then format it again.",
+    "Vymazať USB kľúč, kartu alebo externý disk": "Erase a USB Stick, Card or External Disk",
+    "Spôsob:": "Method:",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete.": "The device stays unusable until you format it again.",
+    "Nenašiel sa žiadny USB kľúč, karta ani externý disk, ktoré by sa dali vymazať.": "No USB stick, card or external disk that could be erased was found.",
+    "formát exFAT po vymazaní zariadenia": "exFAT format after erasing the device",
+    "formát FAT32 po vymazaní zariadenia": "FAT32 format after erasing the device",
+    "Vymazať alebo premenovať USB kľúč, kartu alebo externý disk": "Erase or rename a USB stick, card or external disk",
+    "formát exFAT po vymazaní zariadenia a premenovanie zväzkov exFAT": "exFAT format after erasing the device and renaming exFAT volumes",
+    "formát FAT32 po vymazaní zariadenia a premenovanie zväzkov FAT": "FAT32 format after erasing the device and renaming FAT volumes",
+    "premenovanie zväzkov NTFS": "renaming NTFS volumes",
+    "Použitie: rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [--method format|overwrite] [-y]": "Usage: rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [--method format|overwrite] [-y]",
+    "--method: treba format alebo overwrite.": "--method: needs format or overwrite.",
+    "Vymazať: rscc wipe-device ZARIADENIE [--fs exfat|fat32] [--name MENO] [--method format|overwrite]": "Erase: rscc wipe-device DEVICE [--fs exfat|fat32] [--name NAME] [--method format|overwrite]",
+    "Vymazať USB kľúč, kartu alebo externý disk…": "Erase a USB Stick, Card or External Disk…",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: Nástroje → %s → %s.": "The device stays unusable until you format it again: Tools → %s → %s.",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: Ponuka (F9) → %s → %s.": "The device stays unusable until you format it again: Menu (F9) → %s → %s.",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: rscc wipe-device ZARIADENIE --method format.": "The device stays unusable until you format it again: rscc wipe-device DEVICE --method format.",
+    "Zrušenie sa nepodarilo potvrdiť – formátovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte.": "The cancellation could not be confirmed – formatting the device may still be running. Do not unplug the device.",
+    "Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte.": "The cancellation could not be confirmed – the device may still be being overwritten. Do not unplug it.",
+    "Vymazanie sa zrušilo.": "The erase was cancelled.",
+    "Ak formátovanie uprostred zrušíte, zariadenie ostane bez použiteľného oddielu.": "If you cancel the formatting in the middle, the device is left without a usable partition.",
+    "Ak vymazanie uprostred zrušíte, zariadenie ostane čiastočne prepísané a bez použiteľného oddielu.": "If you cancel the erase in the middle, the device is left partly overwritten and without a usable partition.",
+    "Nepodarilo sa zistiť, či formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "Could not tell whether the device is still being formatted – no partition was created. Do not unplug it; wait.",
+    "Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "Could not tell whether the device is still being overwritten – no partition was created. Do not unplug it; wait.",
+    "Formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "The device is still being formatted – no partition was created. Do not unplug it; wait.",
+    "Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "The device is still being overwritten – no partition was created. Do not unplug it; wait.",
+    "Vymazanie tabuľky oddielov zlyhalo (diskpart). Zariadenie môže byť v nedokončenom stave.": "Erasing the partition table failed (diskpart). The device may be in an unfinished state.",
+    "Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané.": "Overwriting the whole device failed (diskpart). The device may be partly erased.",
+    "Po vymazaní tabuľky oddielov sa nepodarilo overiť, že je zariadenie bez oddielov – nepovažujte ho za vymazané.": "After erasing the partition table, it could not be verified that the device has no partitions – do not consider it erased.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie prázdne (bez oddielov) – nepovažujte ho za vymazané.": "After overwriting, it could not be verified that the device is empty (no partitions) – do not consider it erased.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané.": "After overwriting, it could not be verified that the device is zeroed – do not consider it erased.",
+    "Tabuľka oddielov sa vymazala, ale oddiel sa nepodarilo vytvoriť alebo naformátovať.": "The partition table was erased, but the partition could not be created or formatted.",
+    "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať.": "The device was overwritten, but the partition could not be created or formatted.",
+    "Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte.": "Could not tell whether the erasing is still running – it may still be running. Do not unplug the device; wait.",
+    "Čaká sa na macOS; ďalšie Ctrl+C čakanie ukončí – zariadenie potom ostane nenaformátované.": "Waiting for macOS; another Ctrl+C ends the wait – the device then stays unformatted.",
+    "Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať": "Stop waiting – the device will stay unformatted and you will have to format it again",
+    "Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nezmenilo. Vyberte ho znova.": "The device has changed or was disconnected in the meantime – nothing was changed. Select it again.",
+    "Meno nesmie byť prázdne.": "The name must not be empty.",
+    "Meno nesmie začínať pomlčkou.": "The name must not start with a hyphen.",
+    "Meno: najviac %d znakov – písmená bez diakritiky, číslice, medzera, _ a -.": "Name: at most %d characters – letters without diacritics, digits, space, _ and -.",
+    "Meno: najviac 11 bajtov (písmeno s diakritikou má 2), bez lomítok, dvojbodky, úvodzoviek a znakov * ? < > |.": "Name: at most 11 bytes (a letter with a diacritic takes 2), no slashes, colons, quotation marks or the characters * ? < > |.",
+    "Meno: najviac %d znakov, bez lomítok, dvojbodky, úvodzoviek a znakov * ? < > |.": "Name: at most %d characters, no slashes, colons, quotation marks or the characters * ? < > |.",
+    "Meno: najviac %d bajtov (písmeno s diakritikou má 2), bez lomítka.": "Name: at most %d bytes (a letter with a diacritic takes 2), no slash.",
+    "Meno: najviac 12 bajtov, bez medzier a lomítok.": "Name: at most 12 bytes, no spaces or slashes.",
+    "Meno: najviac 255 bajtov, bez „/“ a „:“, nesmie začínať bodkou.": "Name: at most 255 bytes, no “/” or “:”, must not start with a dot.",
+    "Súborový systém sa tu premenovať nedá.": "This file system cannot be renamed here.",
+    "Zväzok je zamknutý (šifrovaný) – najprv ho odomknite.": "The volume is locked (encrypted) – unlock it first.",
+    "Súborový systém „%s“ sa tu premenovať nedá.": "A “%s” file system cannot be renamed here.",
+    "Zariadenie je len na čítanie (prepínač zámku na karte?).": "The device is read-only (lock switch on the card?).",
+    "Zväzok nie je pripojený – pripojte ho a skúste znova.": "The volume is not mounted – mount it and try again.",
+    "Jadro Rsync Commandera sa nenašlo.": "The Rsync Commander engine was not found.",
+    "Na premenovanie súborového systému %s chýba nástroj. Nainštalujte balík %s a skúste znova.": "A tool for renaming the %s file system is missing. Install the package %s and try again.",
+    "Systém nepovolil premenovanie tohto zväzku (chýba oprávnenie).": "The system did not allow renaming this volume (permission missing).",
+    "Premenovanie sa nepodarilo.": "Renaming failed.",
+    "Na premenovanie treba UDisks2 (služba udisks2 a príkaz gdbus). Nainštalujte balík udisks2 a skúste znova.": "Renaming needs UDisks2 (the udisks2 service and the gdbus command). Install the udisks2 package and try again.",
+    "Zväzok sa nepodarilo odpojiť (%s) – zatvorte súbory a programy, ktoré ho používajú, a skúste znova. Nič sa nezmenilo.": "The volume could not be unmounted (%s) – close the files and programs that are using it and try again. Nothing was changed.",
+    "Premenovanie sa nepodarilo: %s": "Renaming failed: %s",
+    "Zväzok je znova pripojený.": "The volume is mounted again.",
+    "Zväzok sa nepodarilo znova pripojiť (%s) – pripojte ho ručne.": "The volume could not be mounted again (%s) – mount it manually.",
+    "Premenované na „%s“, ale zväzok sa znova nepripojil (%s). Pripojte ho ručne.": "Renamed to “%s”, but the volume was not mounted again (%s). Mount it manually.",
+    "Windows nepovolil premenovanie tohto zväzku (chýbajú práva správcu). Spustite Rsync Commander ako správca a skúste znova.": "Windows did not allow renaming this volume (administrator rights are missing). Run Rsync Commander as administrator and try again.",
+    "kód chyby Windowsu %d": "Windows error code %d",
+    "Premenované na „%s“.": "Renamed to “%s”.",
+    "Použitie: rscc label-device [ZVÄZOK] [MENO]": "Usage: rscc label-device [VOLUME] [NAME]",
+    "Nenašiel sa žiadny zväzok na premenovanie": "No volume to rename was found",
+    "Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.": "Connect a USB stick, card or external disk and choose the command again.",
+    "Pripojené, ale nedá sa premenovať:": "Connected, but cannot be renamed:",
+    "Premenovať: rscc label-device ZVÄZOK MENO": "Rename: rscc label-device VOLUME NAME",
+    "%s: taký zväzok sa nenašiel (zoznam: rscc label-device)": "%s: no such volume (list: rscc label-device)",
+    "Prípojný bod: %s": "Mount point: %s",
+    "Systémový oddiel (EFI/obnova) – nepremenúva sa.": "System partition (EFI/recovery) – not renamed.",
+    "časový limit": "time limit",
+    "Meno zväzku ostalo „%s“.": "The volume name stayed “%s”.",
+    "Stav zariadenia sa po odpojení nepodarilo overiť – meno sa nezmenilo.": "The state of the device could not be verified after unmounting – the name was not changed.",
+    "Meno zväzku sa nepodarilo overiť.": "The volume name could not be verified.",
+    "Premenovať USB kľúč, kartu alebo externý disk": "Rename USB Stick, Card or External Disk",
+    "Mení sa len meno. Súbory ostanú nedotknuté.": "Only the name changes. Your files stay untouched.",
+    "Zväzok:": "Volume:",
+    "Meno:": "Name:",
+    "Zrušiť": "Cancel",
+    "Hľadám USB kľúče, karty a externé disky…": "Looking for USB sticks, cards and external disks…",
+    "Premenovávam…": "Renaming…",
+    "Premenovať USB kľúč, kartu alebo externý disk…": "Rename USB Stick, Card or External Disk…",
 }
 
 
@@ -1651,24 +1835,62 @@ def _translations() -> dict:
     return _TRANSLATIONS
 
 
+class _Reordered(str):
+    """Preložený text s pozičnými zástupnými znakmi (%2$@ pred %1$@): `text % (a, b)` dosadí argumenty v poradí prekladu."""
+    order: tuple = ()
+
+    def __mod__(self, args):
+        if isinstance(args, tuple) and len(args) > 0 and max(self.order, default=-1) < len(args):
+            args = tuple(args[i] for i in self.order)
+        return str.__mod__(self, args)
+
+
+def _positional_template(template: str, specifiers: list):
+    """Preklad s %n$@ → text pre %-formátovanie s poradím argumentov; None, keď je šablóna zmiešaná (%@ aj %n$@) alebo
+    ukazuje na neexistujúci argument (vtedy sa použije zdrojový text)."""
+    parts = re.split(r"(%\d+\$@)", template)
+    order, out = [], []
+    for part in parts:
+        match = re.fullmatch(r"%(\d+)\$@", part)
+        if match:
+            index = int(match.group(1)) - 1
+            if not 0 <= index < len(specifiers):
+                return None
+            order.append(index)
+            out.append(specifiers[index])
+        else:
+            if "%@" in part:
+                return None
+            out.append(part.replace("%", "%%"))
+    result = _Reordered("".join(out))
+    result.order = tuple(order)
+    return result
+
+
 def T(text: str) -> str:
     if SLOVAK:
         return text
     if LANG_CODE != "en":
         template = _translations().get(LANG_CODE, {}).get(re.sub(r"%[sd]", "%@", text))
-        if template and not re.search(r"%\d\$@", template):
+        if template:
             specifiers = re.findall(r"%[sd]", text)
-            if not specifiers:
+            if re.search(r"%\d+\$@", template):
+                fixed = _positional_template(template, specifiers)
+                if fixed is not None:
+                    return fixed
+            elif not specifiers:
                 return template
-            # Text sa ďalej formátuje cez %: iné % v preklade sa zdvoja, zástupné znaky sa vrátia v pôvodnom poradí.
-            chosen = iter(specifiers)
-            return re.sub(r"%@", lambda _m: next(chosen, "%s"), template.replace("%", "%%").replace("%%@", "%@"))
+            else:
+                # Text sa ďalej formátuje cez %: iné % v preklade sa zdvoja, zástupné znaky sa vrátia v pôvodnom poradí.
+                chosen = iter(specifiers)
+                return re.sub(r"%@", lambda _m: next(chosen, "%s"), template.replace("%", "%%").replace("%%@", "%@"))
     return EN.get(text, text)
 
 
 rsc_devices.T = T
 rsc_shred.T = T
 rsc_wipe.T = T
+rsc_label.T = T
 
 
 # MARK: - Cesty ------------------------------------------------------------------------------------
@@ -1814,6 +2036,63 @@ def human_size(size: int) -> str:
     return QLocale().formattedDataSize(size, 1, QLocale.DataSizeFormat.DataSizeSIFormat)
 
 
+def is_batch_file(path: str | None) -> bool:
+    """Windows: je to dávkový súbor (.cmd, .bat)? Koncové bodky a medzery sa zahodia, lebo ich Windows pri mene ignoruje
+    (code.cmd. sa spustí ako code.cmd)."""
+    return bool(path) and ntpath.basename(path).rstrip(". ").lower().endswith((".cmd", ".bat"))
+
+
+def which_safe(name: str, path: str | None = None, batch: bool = False) -> str | None:
+    """Ako shutil.which, ale na Windowse hľadá len v položkách PATH s plnou cestou (písmeno disku alebo \\\\server\\share): bez aktuálneho
+    priečinka, bez „.“ a bez relatívnych položiek, takže podhodený program v otvorenom priečinku sa nespustí. Inde je to shutil.which.
+    Na Windowse sa dávkové súbory (.cmd, .bat) vynechajú, ak volajúci výslovne nechce batch=True (cmd.exe by argumenty, teda aj
+    mená súborov, rozobral po svojom); taký volajúci si dávkový súbor sám nahradí skutočným programom alebo ho odmietne."""
+    if not ON_WINDOWS:
+        return shutil.which(name, path=path)
+    if not name or (not batch and is_batch_file(name)):
+        return None
+    def full(entry: str) -> bool:
+        return bool(entry) and os.path.isabs(entry) and bool(os.path.splitdrive(entry)[0])
+    known = (".exe", ".com", ".cmd", ".bat") if batch else (".exe", ".com")
+    suffixes = ("",) if name.lower().endswith((".exe", ".com", ".cmd", ".bat")) else known
+    if os.path.dirname(name) or os.path.isabs(name):
+        # Meno s priečinkom: ako shutil.which skúsi aj prípony (C:\\x\\kate → kate.exe); meno s príponou aj samo.
+        if not full(name):
+            return None
+        for candidate in ([name] if os.path.splitext(name)[1] else []) + [name + suffix for suffix in suffixes if suffix]:
+            if os.path.isfile(candidate) and (batch or not is_batch_file(candidate)):
+                return os.path.abspath(candidate)
+        return None
+    for entry in (os.environ.get("PATH", "") if path is None else path).split(os.pathsep):
+        entry = os.path.expandvars(entry.strip().strip('"'))
+        if not full(entry):
+            continue
+        for suffix in suffixes:
+            candidate = os.path.join(entry, name + suffix)
+            if os.path.isfile(candidate) and (batch or not is_batch_file(candidate)):
+                return os.path.abspath(candidate)
+    return None
+
+
+def windows_real_program(path: str | None) -> str | None:
+    """Windows: dávkový spúšťač (.cmd, .bat) sa nahradí skutočným programom, ktorý spúšťa (…\\bin\\code.cmd → …\\Code.exe;
+    inak <meno>.exe vedľa spúšťača alebo o úroveň vyššie, ak je spúšťač v priečinku bin). Dávkový súbor sa nikdy
+    nespúšťa: cmd.exe by názvy súborov rozobral po svojom. Bez skutočného programu None; iné cesty ostanú ako sú."""
+    if not path or not is_batch_file(path):
+        return path
+    stem = ntpath.splitext(ntpath.basename(path).rstrip(". "))[0].lower()
+    folder = ntpath.dirname(path)
+    names = {"code": ["Code.exe"], "code-insiders": ["Code - Insiders.exe"], "codium": ["VSCodium.exe"]}.get(stem, [])
+    names += [stem + ".exe", stem.capitalize() + ".exe"]
+    bases = [folder] + ([ntpath.dirname(folder)] if ntpath.basename(folder).lower() == "bin" else [])
+    for base in reversed(bases):   # najprv o úroveň vyššie (Code.exe), až potom vedľa spúšťača
+        for name in names:
+            candidate = ntpath.join(base, name)
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
 def find_engine() -> str | None:
     candidates = [os.environ.get("RSYNCCOMMANDER_ENGINE", "")]
     if ON_WINDOWS:
@@ -1822,7 +2101,7 @@ def find_engine() -> str | None:
                        str(HERE / "engine" / "RsyncCommander.exe"), str(HERE.parent / "RsyncCommander.exe")]
     candidates += [str(HERE.parent / "build" / "linux" / "rsynccommander"),
                    str(Path.home() / ".local" / "lib" / "rsync-commander" / "rsynccommander"),
-                   shutil.which("rsynccommander") or ""]
+                   which_safe("rsynccommander") or ""]
     for candidate in candidates:
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
@@ -1830,6 +2109,7 @@ def find_engine() -> str | None:
 
 
 ENGINE = find_engine()
+rsc_label.ENGINE = ENGINE   # macOS: premenovanie zväzku robí jadro (--label-device)
 # Na Windowse subprocess nesmie otvárať čierne okno konzoly.
 NO_WINDOW: dict = {"creationflags": 0x08000000} if ON_WINDOWS else {}
 
@@ -2131,7 +2411,7 @@ def unix_office_suites() -> list[OfficeSuite]:
         # /snap/bin/libreoffice je odkaz na /usr/bin/snap – spúšťa sa inak, s vlastným pracovným priečinkom.
         return path.startswith("/snap/") or os.path.basename(os.path.realpath(path)) == "snap"
 
-    candidates = [shutil.which("soffice"), shutil.which("libreoffice"),
+    candidates = [which_safe("soffice"), which_safe("libreoffice"),
                   *(str(p) for p in sorted(Path("/opt").glob("libreoffice*/program/soffice"), reverse=True)),
                   "/usr/lib/libreoffice/program/soffice", "/usr/lib64/libreoffice/program/soffice",
                   "/Applications/LibreOffice.app/Contents/MacOS/soffice"]
@@ -2156,7 +2436,7 @@ def unix_office_suites() -> list[OfficeSuite]:
                ("/usr/share/freeoffice2024", "/usr/share/freeoffice2021", "/usr/share/officeplus")),
               ("Calligra", ("calligrawords",), "", ()))
     for name, commands, flatpak, folders in others:
-        if (any(shutil.which(c) or os.path.exists(f"/snap/bin/{c}") for c in commands) or (flatpak and flatpak in flatpaks)
+        if (any(which_safe(c) or os.path.exists(f"/snap/bin/{c}") for c in commands) or (flatpak and flatpak in flatpaks)
                 or any(os.path.isdir(f) for f in folders)):
             suites.append(OfficeSuite(name))
     return suites
@@ -2179,7 +2459,7 @@ def windows_office_suites() -> list[OfficeSuite]:
         apps = ", ".join(app for kind, app in MS_OFFICE_APP.items() if kind in kinds)
         suites.append(OfficeSuite(f"Microsoft Office ({apps})", "msoffice", kinds=kinds))
     program_files = [os.environ.get(v, "") for v in ("ProgramFiles", "ProgramFiles(x86)", "ProgramW6432")]
-    soffice = shutil.which("soffice") or next(
+    soffice = which_safe("soffice") or next(
         (p for p in (os.path.join(f, "LibreOffice", "program", "soffice.exe") for f in program_files if f) if os.path.isfile(p)), None)
     if soffice:
         suites.append(OfficeSuite("LibreOffice", "soffice", (soffice,)))
@@ -2357,8 +2637,9 @@ def office_to_pdf(path: str, folder: str) -> str:
         profile = Path(folder) / "profile"
         try:
             lock_down_office(profile)
-        except OSError:
-            pass
+        except OSError as error:
+            # Bez zamknutého profilu by dokument mohol načítať veci zo siete alebo spustiť makrá: prevod sa nespustí.
+            raise RuntimeError(T("„%s“ sa nepodarilo previesť do PDF (%s).") % (base, suite.name) + f"\n{error}"[:200]) from error
         command = [*suite.command, f"-env:UserInstallation={profile.as_uri()}", "--headless", "--norestore", "--nologo",
                    "--convert-to", "pdf", "--outdir", str(job), str(source)]
         env = None
@@ -2483,12 +2764,12 @@ def heic_writable() -> bool:
     """Uložiť do HEIC: doplnok Qt alebo heif-enc (Linux). Systémový kodér Windowsu sa z appky použiť nedá."""
     from PySide6.QtGui import QImageWriter
     formats = {bytes(f).lower() for f in QImageWriter.supportedImageFormats()}
-    return b"heif" in formats or b"heic" in formats or shutil.which("heif-enc") is not None
+    return b"heif" in formats or b"heic" in formats or which_safe("heif-enc") is not None
 
 
 def heic_readable() -> bool:
     formats = {bytes(f).lower() for f in QImageReader.supportedImageFormats()}
-    return (b"heif" in formats or b"heic" in formats or shutil.which("heif-convert") is not None
+    return (b"heif" in formats or b"heic" in formats or which_safe("heif-convert") is not None
             or (ON_WINDOWS and windows_heic()))
 
 
@@ -2497,7 +2778,7 @@ def is_heic(path: str) -> bool:
 
 
 def pdf_merge_tool() -> str | None:
-    return shutil.which("pdfunite") or shutil.which("qpdf") or ("pypdf" if pdf_library() else None)
+    return which_safe("pdfunite") or which_safe("qpdf") or ("pypdf" if pdf_library() else None)
 
 
 def apt_installer() -> list[str] | None:
@@ -2548,10 +2829,10 @@ def read_image(path: str):
     reader = QImageReader(path)
     reader.setAutoTransform(True)
     image = reader.read()
-    if image.isNull() and os.path.splitext(path)[1].lower() in (".heic", ".heif", ".avif") and shutil.which("heif-convert"):
+    if image.isNull() and os.path.splitext(path)[1].lower() in (".heic", ".heif", ".avif") and which_safe("heif-convert"):
         with tempfile.TemporaryDirectory(prefix="rsc-heif-") as folder:
             out = os.path.join(folder, "a.png")
-            subprocess.run(["heif-convert", path, out], capture_output=True, **NO_WINDOW)
+            subprocess.run([which_safe("heif-convert") or "heif-convert", path, out], capture_output=True, **NO_WINDOW)
             image = QImage(out) if os.path.exists(out) else QImage()
             image = image.copy()
     if image.isNull() and is_heic(path) and ON_WINDOWS:
@@ -2586,11 +2867,11 @@ def write_image(image, target: str, key: str, quality: int) -> None:
         writer.setQuality(quality)
     if writer.canWrite() and writer.write(image):
         return
-    if key == "heic" and shutil.which("heif-enc"):
+    if key == "heic" and which_safe("heif-enc"):
         with tempfile.TemporaryDirectory(prefix="rsc-heif-") as folder:
             png = os.path.join(folder, "a.png")
             image.save(png, "PNG")
-            result = subprocess.run(["heif-enc", "-q", str(quality or 50), "-o", target, png], capture_output=True, text=True, **NO_WINDOW)
+            result = subprocess.run([which_safe("heif-enc") or "heif-enc", "-q", str(quality or 50), "-o", target, png], capture_output=True, text=True, **NO_WINDOW)
             if result.returncode == 0 and os.path.exists(target):
                 return
     if os.path.exists(target):
@@ -2629,9 +2910,17 @@ def convert_images(paths: list[str], key: str, quality: int, max_side: int) -> l
         if max_side and max(image.width(), image.height()) > max_side:
             image = image.scaled(max_side, max_side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
         base = os.path.splitext(os.path.basename(path))[0]
-        target = free_path(os.path.dirname(path), base, ext)
-        write_image(image, target, key, quality)
-        made.append(target)
+        folder = os.path.dirname(path)
+        # Zápis do vlastného skrytého priečinka a až hotový súbor na voľné meno (place_free): meno vybrané vopred by mohol
+        # medzitým podstrčiť odkaz v zdieľanom priečinku a zápis by ho nasledoval.
+        sweep_stale_work(folder)
+        work = tempfile.mkdtemp(prefix=".rsc-pack-", dir=folder)
+        try:
+            built = os.path.join(work, "image." + ext)
+            write_image(image, built, key, quality)
+            made.append(place_free(built, folder, base, ext))
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
     return made
 
 
@@ -3565,27 +3854,37 @@ def make_archive(paths: list[str], kind: str = "zip") -> str:
 
 def make_pdf(paths: list[str]) -> str:
     """Spojí obrázky, PDF a dokumenty do jedného súboru pomenovaného po prvom (PDF cez pdfunite alebo qpdf,
-    dokumenty cez LibreOffice alebo Microsoft Office)."""
+    dokumenty cez LibreOffice alebo Microsoft Office). Súbor vzniká v skrytom priečinku vedľa a hotový dostane
+    voľné meno cez place_free (podstrčený odkaz s rovnakým menom sa nenasleduje)."""
     first = paths[0]
-    target = free_path(os.path.dirname(first), os.path.splitext(os.path.basename(first))[0], "pdf")
+    folder = os.path.dirname(first)
+    sweep_stale_work(folder)
+    work = tempfile.mkdtemp(prefix=".rsc-pack-", dir=folder)
+    try:
+        built = os.path.join(work, "merged.pdf")
+        pdf_into(paths, built)
+        return place_free(built, folder, os.path.splitext(os.path.basename(first))[0], "pdf")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def pdf_into(paths: list[str], target: str) -> None:
+    """Vlastná práca make_pdf: zapíše výsledné PDF na `target` (v súkromnom pracovnom priečinku)."""
     if any(is_office(p) for p in paths):
         folder = office_work_dir(paths)
         try:
             converted = [office_to_pdf(p, folder) if is_office(p) else p for p in paths]
             if len(converted) == 1:
                 shutil.copyfile(converted[0], target)
-                return target
-            # Výsledok sa skladá pod pôvodným menom (prvého súboru), dočasné PDF len vstupujú.
-            merged = make_pdf(converted)
-            if merged != target:
-                shutil.move(merged, target)  # nie os.replace: cieľ môže byť na inom disku než pracovný priečinok
-            return target
+                return
+            pdf_into(converted, target)
+            return
         finally:
             shutil.rmtree(folder, ignore_errors=True)
     if not any(is_pdf(p) for p in paths):
         images_to_pdf((read_image(p) for p in paths), target)  # po jednom: sto fotiek naraz by zabralo gigabajty
-        return target
-    tool = shutil.which("pdfunite") or shutil.which("qpdf")
+        return
+    tool = which_safe("pdfunite") or which_safe("qpdf")
     if not tool and not pdf_library():
         raise RuntimeError(T("Na spájanie PDF treba pdfunite (balík poppler-utils) alebo qpdf."))
     with tempfile.TemporaryDirectory(prefix="rsc-pdf-") as folder:
@@ -3609,12 +3908,11 @@ def make_pdf(paths: list[str]) -> str:
                 if os.path.exists(target):
                     os.remove(target)
                 raise RuntimeError(T("PDF sa nepodarilo zapísať do „%s“.") % os.path.dirname(target) + f" {error}"[:200]) from error
-            return target
-        command = [tool, *parts, target] if tool.endswith("pdfunite") else [tool, "--empty", "--pages", *parts, "--", target]
+            return
+        command = [tool, *parts, target] if os.path.basename(tool).lower().startswith("pdfunite") else [tool, "--empty", "--pages", *parts, "--", target]
         result = subprocess.run(command, capture_output=True, text=True, **NO_WINDOW)
         if result.returncode != 0 or not os.path.exists(target):
             raise RuntimeError(T("PDF sa nepodarilo zapísať do „%s“.") % os.path.dirname(target) + " " + result.stderr.strip()[:200])
-    return target
 
 
 class ConvertDialog(QDialog):
@@ -3907,14 +4205,27 @@ EDITORS = (("Kate", "kate"), ("KWrite", "kwrite"), ("GNOME Text Editor", "gnome-
            ("Mousepad", "mousepad"), ("Pluma", "pluma"), ("Xed", "xed"))
 
 
+def quote_command(path: str) -> str:
+    """Cesta k programu uložená v nastaveniach tak, aby ju editor_command vedel prečítať: na Windowse v úvodzovkách, inde shlex.quote."""
+    return '"%s"' % path if ON_WINDOWS else shlex.quote(path)
+
+
 def editor_command(command: str) -> list[str] | None:
-    """Príkaz editora rozdelený na časti, ak taký program v systéme je."""
+    """Príkaz editora rozdelený na časti (program s plnou cestou), ak taký program v systéme je. Na Windowse nie .cmd/.bat:
+    cmd.exe by názvy súborov zo servera rozobral po svojom (BatBadBut), takže sa taký editor nepoužije."""
     try:
         # Na Windowse je v cestách spätná lomka – tú delenie po unixovom spôsobe berie ako únikový znak.
         parts = [part.strip('"') for part in shlex.split(command, posix=False)] if ON_WINDOWS else shlex.split(command)
     except ValueError:
         return None
-    return parts if parts and shutil.which(parts[0]) else None
+    if ON_WINDOWS and parts and len(parts[0]) > 2 and parts[0][0] == parts[0][-1] == "'":
+        parts[0] = parts[0][1:-1]   # jednoduché úvodzovky z nastavení uložených inak
+    found = which_safe(parts[0], batch=True) if parts else None
+    if found and ON_WINDOWS:
+        found = windows_real_program(found)   # code.cmd → Code.exe; bez skutočného programu sa editor nepoužije
+    if not found:
+        return None
+    return [found, *parts[1:]]
 
 
 # MARK: - Heslá k serverom ---------------------------------------------------------------------------
@@ -4340,14 +4651,11 @@ def askpass_main(prompt: str) -> int:
     if can_store:
         stored = Secrets.get(account)
         try:
-            recent = time.time() - marker.stat().st_mtime < 120
+            recent = time.time() - marker.lstat().st_mtime < 120
         except OSError:
             recent = False
         if stored is not None and not recent:
-            try:
-                marker.touch(mode=0o600)
-            except OSError:
-                pass
+            touch_private_quietly(marker)
             print(stored)
             return 0
         rejected = stored is not None
@@ -4388,10 +4696,7 @@ def askpass_main(prompt: str) -> int:
     password = field.text()
     if can_store and save.isChecked():
         Secrets.set(account, password)
-        try:
-            marker.touch(mode=0o600)
-        except OSError:
-            pass
+        touch_private_quietly(marker)
     print(password)
     return 0
 
@@ -4636,6 +4941,7 @@ class SelfUpdate:
 
 class FileZilla:
     """Prenos uložených miest z FileZilly (Site Manager) do obľúbených."""
+    MAX_BYTES = 5 << 20
 
     @staticmethod
     def site_manager() -> Path:
@@ -4683,7 +4989,11 @@ class FileZilla:
     @staticmethod
     def load(path: Path) -> list[dict]:
         sites = []
-        for element in ElementTree.parse(path).getroot().iter("Server"):
+        with open(path, "rb") as handle:
+            data = handle.read(FileZilla.MAX_BYTES + 1)   # obrovský súbor by XML rozbor nafúkol do pamäte
+        if len(data) > FileZilla.MAX_BYTES:
+            raise OSError(f"{os.path.basename(str(path))}: file too large (max {FileZilla.MAX_BYTES >> 20} MB)")
+        for element in ElementTree.fromstring(data).iter("Server"):
             def text(name: str) -> str:
                 return (element.findtext(name) or "").strip()
             password = None
@@ -5166,6 +5476,20 @@ class Pane(QWidget):
         self.watch_cost = 0.0          # koľko ms trvalo posledné tiché obnovenie – veľký priečinok sa obnovuje redšie
         self.quiet: tuple | None = None  # (priečinok, meno pod kurzorom, riadok kurzora, posun zoznamu) pri tichom obnovení
         self.load_started = 0.0
+        # Zmiznutý priečinok alebo disk (vytiahnutý USB kľúč): kde ležal zobrazený priečinok, kedy sa naposledy načítal
+        # a či sa panel práve presúva. Pozor v _check_gone: sieťové disky sa nikdy neposudzujú ako vytiahnuté.
+        self.mount_seen = ""
+        self.loaded_path = ""
+        self.jumping = False
+        self.gone_timer = QTimer(self)
+        self.gone_timer.setInterval(2000)
+        self.gone_timer.timeout.connect(self._check_gone)
+        self.gone_timer.start()
+        self.gone_since = 0.0          # kedy sa prvýkrát videlo, že zobrazený priečinok chýba (disk je na mieste)
+        self.gone_path = ""
+        self.gone_retry = QTimer(self)  # po čase odkladu sa znova posúdi (priečinok sa mohol vrátiť)
+        self.gone_retry.setSingleShot(True)
+        self.gone_retry.timeout.connect(self._check_gone)
 
         layout.addLayout(top)
         layout.addWidget(self.tab_bar)
@@ -5284,7 +5608,9 @@ class Pane(QWidget):
     def navigate(self, raw: str, select: set[str] | None = None, remember: bool = True) -> None:
         self.virtual = None
         # Priečinok, ktorého názov sa končí medzerou, sa musí dať otvoriť: orezáva sa len to, čo ako priečinok neexistuje.
-        target = raw.lstrip() if is_remote(raw.lstrip()) or os.path.isdir(os.path.expanduser(raw)) else raw.strip()
+        # Na sieťovú cestu (UNC, NFS…) sa kvôli tomu nesiaha: nedostupný server by zavesil okno; tá sa len orezáva.
+        target = raw.lstrip() if is_remote(raw.lstrip()) or (not touch_unsafe(os.path.expanduser(raw), None if ON_WINDOWS else system_mounts())
+                                                              and os.path.isdir(os.path.expanduser(raw))) else raw.strip()
         if not is_remote(target):
             target = os.path.normpath(os.path.expanduser(target)) if target else str(Path.home())
         tab = self.tabs[self.tab_index]
@@ -5302,6 +5628,7 @@ class Pane(QWidget):
             self.filter_field.clear()
         self.path = target
         self.path_field.setText(target)
+        self.mount_seen = self._mount_now(target)
         self.pending_select = select or set()
         self.refresh_tabs()
         self.update_watch()
@@ -5310,12 +5637,19 @@ class Pane(QWidget):
 
     # Sledovanie priečinka
 
-    def update_watch(self) -> None:
-        """Sleduje práve zobrazený lokálny priečinok (iný predtým pustí). Volá sa aj po každom načítaní: keď
-        sledovaný priečinok niekto zmaže, Qt ho sledovať prestane – po jeho návrate sa sledovanie obnoví."""
+    def update_watch(self, listed: bool = False) -> None:
+        """Sleduje práve zobrazený lokálny priečinok (iný predtým pustí). Volá sa aj po každom načítaní (`listed`: výpis
+        práve uspel): keď sledovaný priečinok niekto zmaže, Qt ho sledovať prestane – po jeho návrate sa sledovanie obnoví."""
         if self.watched and self.watched not in self.watcher.directories():
             self.watched = ""
-        target = self.path if self.plain and os.path.isdir(self.path) else ""
+        # Na sieťový disk sa z okna nesiaha (nedostupný server by ho zavesil): sleduje sa až po úspešnom výpise (ten bežal
+        # mimo okna, takže cesta žije) a bez kontroly isdir; po chybnom výpise a pred ním sa nesleduje.
+        target = ""
+        if self.plain and self.path:
+            if touch_unsafe(self.path, None if ON_WINDOWS else system_mounts()):
+                target = self.path if listed and not self.error else ""
+            elif os.path.isdir(self.path):
+                target = self.path
         if target == self.watched:
             return
         if self.watched:
@@ -5328,8 +5662,91 @@ class Pane(QWidget):
         if not self.watch_timer.isActive():
             self.watch_timer.start(int(min(5000, max(400, self.watch_cost * 4))))
 
+    def _mount_now(self, path: str) -> str:
+        """Prípojný bod (vo Windowse koreň disku), na ktorom leží lokálna cesta alebo archív."""
+        if is_remote(path):
+            return ""
+        return pane_mount_of(archive_root(path) or path, None if ON_WINDOWS else system_mounts())
+
+    def _check_gone(self, io_error: bool = False) -> bool:
+        """Zobrazený lokálny priečinok (alebo archív) zmizol: panel sa presunie na východzí priečinok, domov alebo na
+        najbližší existujúci nadradený (pane_fallback) a povie to. Sieťové disky sa nechávajú tak, ako sú: spiaci
+        server nie je zmiznutý disk – presunie sa len panel na sieťovom disku, ktorý už naozaj nie je pripojený.
+        Vracia True, keď sa panel presunul."""
+        if self.jumping or self.virtual is not None or self.remote or not self.path or self.loaded_path != self.path:
+            return False
+        subject = self.archive or self.path
+        mounts = None if ON_WINDOWS else system_mounts()
+        force = False
+        # Sieťový disk a autofs / x-systemd.automount sa z časovača nikdy nepýtajú na disk (stat by ho pripojil a zobudil server).
+        # Odkazy sa rozbaľujú po jednom a bez dotyku siete (link_resolved): realpath by na odkaze `nas -> /mnt/mrtvy-nfs`
+        # nechal okno visieť (lstat každej časti) každé dve sekundy.
+        if touch_unsafe(subject, mounts):
+            return False
+        if not ON_WINDOWS and NETWORK_MOUNTS is not None:
+            for item in NETWORK_MOUNTS.items:
+                root = item.get("root")
+                if item.get("state") == "mounted" and isinstance(root, str) and root and path_under(subject, root) \
+                        and resolve_root(root, mounts)[0] is False:
+                    force = True
+        seen = self.mount_seen
+        # Archív, ktorý ešte je, je ako existujúci priečinok (jeho priečinok); chýbajúci sa hľadá ako chýbajúci priečinok.
+        probe = os.path.dirname(subject) if self.archive and os.path.isfile(subject) else subject
+        if not force and not io_error and seen and mounts is not None and any(m[0] == seen for m in mounts) \
+                and not os.path.exists(subject):
+            # Disk ešte v tabuľke je, ale siahnuť naňho nejde (vytiahnutý bez odpojenia): I/O chyba znamená „disk preč“.
+            try:
+                if _on_network_or_auto(seen, mounts):
+                    raise FileNotFoundError   # na sieťový ani spiaci disk sa nesiaha
+                os.stat(seen)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                io_error = error.errno in (errno.EIO, errno.ENOTCONN, errno.ENODEV, errno.ESHUTDOWN)
+        safe_isdir = lambda p: not touch_unsafe(p, mounts) and os.path.isdir(p)  # noqa: E731
+        if not pane_disk_gone(seen, mounts, safe_isdir, io_error=io_error, force_gone=force) and safe_isdir(probe):
+            target = None   # nič sa nestalo: nastavenie východzieho priečinka (QSettings) sa pri každom tiknutí nečíta
+        else:
+            start = pane_start_folder(self.name)
+            target = pane_fallback(probe, seen, mounts, os.path.expanduser(start) if start else "", str(Path.home()),
+                                   safe_isdir, io_error=io_error, force_gone=force)
+        if target is None:
+            if self.gone_since:
+                # Priečinok sa medzitým vrátil (zmazaný a hneď vytvorený znova): načíta sa a sleduje ďalej ako predtým.
+                # Ak sa používateľ medzitým presunul inam, len sa stav zruší.
+                again = self.gone_path == subject
+                self.gone_since = 0.0
+                if again:
+                    QTimer.singleShot(0, self._reload_if_idle)
+            return False
+        if not pane_disk_gone(seen, mounts, safe_isdir, io_error=io_error, force_gone=force):
+            # Zmizol len priečinok, disk je na mieste: chvíľu sa počká, či sa nevytvorí znova (zmazanie a nové vytvorenie).
+            now = time.monotonic()
+            if not self.gone_since or self.gone_path != subject:
+                self.gone_since, self.gone_path = now, subject
+                self.gone_retry.start(int(GONE_GRACE * 1000))
+                return False
+            if now - self.gone_since < GONE_GRACE - 0.1:
+                return False
+        self.gone_since = 0.0
+        name = os.path.basename(self.path.rstrip("/\\")) or self.path
+        self.jumping = True
+        try:
+            self.quiet = None
+            self.navigate(target, remember=False)
+        finally:
+            self.jumping = False
+        self.window_ref.status(T("Priečinok „%s“ už nie je dostupný – panel sa presunul.") % plain(name))
+        return True
+
+    def _reload_if_idle(self) -> None:
+        if not self.loading and self.process is None and self.virtual is None and not self.remote and self.path:
+            self.reload()
+
     def _auto_refresh(self) -> None:
         """Tiché obnovenie po zmene v priečinku: označenie, kurzor aj posun zoznamu ostanú, kde boli."""
+        if self._check_gone():
+            return
         if not self.plain or self.path != self.watched:
             return
         busy = (self.loading or self.process is not None or QApplication.mouseButtons() != Qt.MouseButton.NoButton
@@ -5399,6 +5816,11 @@ class Pane(QWidget):
             self.navigate(previous, remember=False)
             self.connectFailed.emit(failed, message)
             return
+        if (self.plain or self.archive) and self._check_gone(io_error=listing_io_error(self.error)):
+            return
+        if not self.error and not self.remote and self.virtual is None:
+            self.loaded_path = self.path
+            self.mount_seen = self._mount_now(self.path)
         quiet, self.quiet = self.quiet, None
         self.model.set_entries(entries, parent_of(self.path), self.plain)
         self.table.sortByColumn(self.model.sort_column, self.model.sort_order)
@@ -5408,7 +5830,7 @@ class Pane(QWidget):
         else:
             self._select(keep)
         self.pending_select = set()
-        self.update_watch()
+        self.update_watch(listed=True)
         self.update_footer()
         self.loadFinished.emit()
         # Sieťový disk (SMB, NFS cez gio) pri prvom otvorení často vráti prázdny výpis, kým sa spojenie
@@ -5547,6 +5969,14 @@ class Pane(QWidget):
             return
         self.tab_index = index
         self.navigate(self.tabs[index]["path"], remember=False)
+        # Priečinok karty medzitým zmizol: rovnako ako pri aktívnom paneli (východzí priečinok, najbližší existujúci, domov
+        # + hlásenie), nie chyba výpisu. Sieťová cesta sa neoveruje (nedostupný server) – ostane ako je.
+        if self.plain and self.path and not touch_unsafe(self.path, None if ON_WINDOWS else system_mounts()) \
+                and not os.path.isdir(self.path):
+            before, self.loaded_path = self.loaded_path, self.path
+            self.gone_since, self.gone_path = time.monotonic() - GONE_GRACE, self.archive or self.path   # bez čakania na návrat
+            if not self._check_gone():
+                self.gone_since, self.loaded_path = 0.0, before
         self.table.setFocus()
 
     def _tab_clicked(self, index: int) -> None:
@@ -6163,16 +6593,35 @@ TERMINAL_EDITORS = {"vi", "vim", "nvim", "nano", "pico", "micro", "hx", "helix",
 # Čo by Windows po „otvoriť“ spustil, nie zobrazil.
 WINDOWS_RUNNABLE = {"exe", "com", "bat", "cmd", "scr", "pif", "cpl", "msi", "msp", "msc", "lnk", "url", "hta", "js", "jse", "vbs", "vbe",
                     "wsf", "wsh", "ps1", "psm1", "reg", "jar", "appref-ms", "application", "gadget", "inf", "scf", "chm", "hlp",
-                    "appx", "msix", "appinstaller", "library-ms", "search-ms", "settingcontent-ms", "website", "py", "pyw"}
+                    "appx", "msix", "appinstaller", "library-ms", "search-ms", "settingcontent-ms", "website", "py", "pyw",
+                    "rdp", "xll", "docm", "xlsm", "pptm", "dotm", "xltm", "xlam", "ppam", "potm", "ppsm", "sldm", "iso", "img",
+                    "vhd", "vhdx", "sct", "wsc", "ws", "ps1xml", "psc1", "psc2", "msh", "msh1", "msh2", "mshxml", "msh1xml",
+                    "msh2xml", "diagcab", "diagpkg", "theme", "themepack", "vsto", "xbap", "jnlp", "mdb", "accdb", "accde", "mde",
+                    "ade", "adp", "searchconnector-ms", "sh"}
+# To isté pre Linux (podľa prípony; podľa typu súboru ďalej v risky_to_open).
+LINUX_RUNNABLE = {"desktop", "appimage", "run", "jar", "deb", "rpm", "flatpakref", "flatpakrepo", "snap", "jnlp", "sh", "bash", "csh",
+                  "ksh", "zsh", "command"}
 
 
 def risky_to_open(path: str) -> bool:
     """Súbor, ktorý by predvolená aplikácia systému spustila: taký sa zo servera ani z archívu sám neotvára."""
-    ext = os.path.splitext(path)[1][1:].lower()
+    name = os.path.basename(str(path).replace("\\", "/")) if ON_WINDOWS else os.path.basename(str(path))
     if ON_WINDOWS:
+        # Windows pri mene „x.exe.“ alebo „x.exe “ koncové bodky a medzery zahodí, takže ide o to isté ako „x.exe“.
+        name = name.rstrip(". \t\r\n")
+        ext = os.path.splitext(name)[1][1:].lower()
         return ext in WINDOWS_RUNNABLE
-    if ext in ("desktop", "appimage", "run", "jar"):
+    ext = os.path.splitext(name)[1][1:].lower()
+    if ext in LINUX_RUNNABLE:
         return True
+    try:
+        if os.path.isfile(path) and not os.path.islink(path) and os.stat(path).st_mode & 0o111:
+            with open(path, "rb") as handle:   # súbor s právom na spustenie, ktorý je skript (#!) alebo program (ELF)
+                head = handle.read(4)
+            if head[:2] == b"#!" or head == b"\x7fELF":
+                return True
+    except OSError:
+        pass
     return QMimeDatabase().mimeTypeForFile(path).name() in ("application/x-desktop", "application/x-executable",
                                                              "application/x-sharedlib", "application/x-pie-executable",
                                                              "application/vnd.appimage")
@@ -6182,22 +6631,36 @@ def open_in_editor(paths: list[str]) -> str | None:
     """Textový editor pre „Upraviť“ (F4): zvolený editor, $VISUAL / $EDITOR (okrem editorov do terminálu), Kate a spol.
     Súbor sa nikdy nespúšťa: na Windowse je poslednou možnosťou Poznámkový blok, inde predvolená aplikácia len pre text.
     Vráti správu, keď sa niečo otvoriť nedalo."""
+    def terminal_only(words: list[str]) -> bool:
+        name = os.path.basename(words[0]).lower() if words else ""
+        return name in TERMINAL_EDITORS or (name == "emacs" and ("-nw" in words or "--no-window-system" in words))
     chosen = editor_command(Prefs.text("editor", ""))
+    if chosen and not ON_WINDOWS and terminal_only(chosen):
+        chosen = None   # editor do terminálu bez terminálu by visel neviditeľne (rovnako ako pri $VISUAL / $EDITOR nižšie)
     if chosen:
-        subprocess.Popen([*chosen, *paths], start_new_session=True)  # console-ok: not on Windows (editor launch)
-        return None
+        try:
+            # Bez NO_WINDOW: editor do konzoly (vim.exe, nano.exe…) potrebuje svoje okno konzoly, grafický žiadne nevytvorí.
+            subprocess.Popen([*chosen, *paths], start_new_session=not ON_WINDOWS)  # console-ok: terminálový editor zvolený používateľom potrebuje okno konzoly
+            return None
+        except OSError:
+            return T("Nenašiel sa textový editor. Vyberte ho v Nastaveniach: %s") % ", ".join(os.path.basename(p) for p in paths[:5])
     editor = os.environ.get("VISUAL") or os.environ.get("EDITOR")
     for candidate in ([editor] if editor else []) + ["kate", "kwrite", "gedit", "gnome-text-editor"]:
         try:
             words = shlex.split(candidate)
         except ValueError:
             continue
-        name = os.path.basename(words[0]).lower() if words else ""
-        if not words or name in TERMINAL_EDITORS or (name == "emacs" and ("-nw" in words or "--no-window-system" in words)):
+        if not words or terminal_only(words):
             continue
-        if shutil.which(words[0]):
-            subprocess.Popen([*words, *paths], start_new_session=True)  # console-ok: not on Windows (branch returns before)
-            return None
+        program = which_safe(words[0], batch=True)
+        if program and ON_WINDOWS:
+            program = windows_real_program(program)
+        if program:
+            try:
+                subprocess.Popen([program, *words[1:], *paths], start_new_session=not ON_WINDOWS, **NO_WINDOW)
+                return None
+            except OSError:
+                continue
     if ON_WINDOWS:
         notepad = os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "notepad.exe")
         for path in paths:
@@ -7493,11 +7956,31 @@ def network_roots_for(paths: list, mounts: list | None = None) -> list[str]:
     return roots
 
 
+def _path_is_remote_mount(path: str, mounts: list | None) -> bool:
+    """Leží cesta (podľa reťazca, bez prístupu na disk) na sieťovom disku alebo autofs? Windows: UNC cesta."""
+    if mounts is None:
+        return path.startswith(("\\\\", "//"))
+    return _on_network_or_auto(os.path.normpath(os.path.abspath(path)), mounts)
+
+
+TOUCH_UNSAFE_FUSE = ("fuse.mtp", "fuse.jmtpfs", "fuse.simple-mtpfs", "fuse.go-mtpfs", "fuse.gphotofs", "fuse.ifuse",
+                     "fuse.google-drive", "fuse.onedriver", "fuse.gdfs",
+                     "fuse.gvfsd-fuse")   # /run/user/N/gvfs: MTP, SMB, SFTP… cez gvfs
+
+
 def _on_network_or_auto(path: str, mounts: list) -> bool:
     """Leží cesta podľa reťazca na sieťovom disku (alebo na autofs, ktorého stat by disk pripojil)? Bez prístupu na disk."""
     if _network_root_of(path, mounts) is not None:
         return True
-    return any(m[1] == "autofs" and path_under(path, m[0]) for m in mounts)
+    if any(m[1] == "autofs" and path_under(path, m[0]) for m in mounts):
+        return True
+    # Zariadenia a cloudové disky cez FUSE (telefón MTP, fotoaparát, iPhone, Google Drive, OneDrive): odpojené či spiace
+    # zariadenie nechá stat visieť rovnako ako server. Platí aj pre link_resolved a lies_under (len sa na ne nesiaha).
+    best = None
+    for mount in mounts:
+        if path_under(path, mount[0]) and (best is None or len(mount[0]) >= len(best[0])):
+            best = mount
+    return best is not None and best[1].startswith(TOUCH_UNSAFE_FUSE)
 
 
 def link_resolved(path: str, mounts: list, hops: int = 0) -> str:
@@ -7528,6 +8011,18 @@ def link_resolved(path: str, mounts: list, hops: int = 0) -> str:
             return link_resolved(base + ("/" + rest if rest else ""), mounts, hops + 1)
         current = nxt
     return current or "/"
+
+
+def touch_unsafe(path: str, mounts: list | None = None) -> bool:
+    """Visí stat tejto lokálnej cesty, ak je server či zariadenie preč (sieťový disk, autofs, MTP…)? Rozhoduje len reťazec,
+    tabuľka diskov a odkazy po jednom (link_resolved) – na samotnú cestu sa nesiaha, preto sa smie volať z vlákna okna.
+    Windows (mounts None): UNC cesta alebo sieťové písmeno disku (GetDriveTypeW)."""
+    if not isinstance(path, str) or not path or is_remote(path):
+        return False
+    if mounts is None:
+        return _path_is_remote_mount(path, None) or network_root(path, None) is not None
+    absolute = os.path.normpath(os.path.abspath(os.path.expanduser(path)))
+    return _on_network_or_auto(absolute, mounts) or _on_network_or_auto(link_resolved(absolute, mounts), mounts)
 
 
 def lies_under(path: str, root: str, mounts: list | None = None) -> bool:
@@ -8059,7 +8554,158 @@ class NetworkMounts(QObject):
 NETWORK_MOUNTS: NetworkMounts | None = None
 
 
+# MARK: - Zmiznutý priečinok alebo disk panela ------------------------------------------------------
+
+GONE_GRACE = 1.5   # s: koľko sa čaká, kým sa panel presunie zo zmiznutého priečinka (disk je na mieste)
+
+# Priečinky, v ktorých systém pripája vymeniteľné disky: panel v nich samom nemá zmysel (je to len kontajner).
+MOUNT_CONTAINERS = ("/media", "/run/media", "/mnt", "/Volumes")
+
+
+def is_mount_container(path: str) -> bool:
+    """Koreň súborového systému (alebo disku vo Windowse), prípojný kontajner (/media, /mnt, /Volumes…) alebo
+    /media/<užívateľ>, /run/media/<užívateľ>."""
+    if not path:
+        return True
+    if ON_WINDOWS or (len(path) >= 2 and path[1] == ":"):
+        drive, rest = os.path.splitdrive(path)
+        return rest.strip("\\/") == ""
+    clean = posixpath.normpath(path)
+    if clean in ("/", "//") or clean in MOUNT_CONTAINERS:
+        return True
+    return any(posixpath.dirname(clean) == base for base in ("/media", "/run/media"))
+
+
+def pane_mount_of(path: str, mounts: list | None) -> str:
+    """Prípojný bod, na ktorom cesta leží (najdlhší okrem koreňa); vo Windowse (mounts None) koreň disku „E:\\“.
+    "" = cesta leží na systémovom disku."""
+    if not path or is_remote(path):
+        return ""
+    if mounts is None:
+        drive = os.path.splitdrive(path)[0]
+        return drive + "\\" if drive and not drive.startswith("\\\\") and not drive.startswith("//") else ""
+    best = ""
+    for mount in mounts:
+        point = mount[0]
+        if point and point != "/" and len(point) > len(best) and path_under(path, point):
+            best = point
+    return best
+
+
+def listing_io_error(text) -> bool:
+    """Chyba výpisu, ktorú dáva vytiahnutý disk: Input/output error, Transport endpoint is not connected, No such device."""
+    if not isinstance(text, str) or not text:
+        return False
+    low = text.lower()
+    names = [os.strerror(code).lower() for code in (errno.EIO, errno.ENOTCONN, errno.ENODEV, errno.ESHUTDOWN)]
+    return (any(n in low for n in names) or "input/output error" in low or "i/o error" in low
+            or "transport endpoint is not connected" in low or "no such device" in low)
+
+
+def pane_disk_gone(mount_seen: str, mounts: list | None, isdir=os.path.isdir, io_error: bool = False,
+                   force_gone: bool = False, stat=None) -> bool:
+    """Zmizol celý disk panela (vytiahnutý USB kľúč, odpojený prípojný bod, zmiznuté písmeno disku)?
+    Chyba I/O pri výpise sama nestačí (poškodený kľúč, ktorý sa zachraňuje, ostáva pripojený a chybu treba ukázať):
+    platí len spolu s tým, že siahnuť na prípojný bod (koreň disku) tiež nejde."""
+    if force_gone:
+        return True
+    if not mount_seen:
+        return False
+    if mounts is None:
+        if not isdir(mount_seen):
+            return True
+    elif not any(m[0] == mount_seen for m in mounts):
+        return True
+    if io_error:
+        try:
+            (stat or os.stat)(mount_seen)
+        except OSError:
+            return True
+    return False
+
+
+def pane_fallback(path: str, mount_seen: str, mounts: list | None, start: str, home: str, isdir=os.path.isdir,
+                  io_error: bool = False, force_gone: bool = False, stat=None) -> str | None:
+    """Kam má ísť panel, ktorému zmizol zobrazený priečinok; None = nič sa nedeje.
+    path       zobrazená cesta (pri archíve súbor archívu), mount_seen prípojný bod (disk), na ktorom ležala pri načítaní,
+    mounts     tabuľka diskov (Linux) alebo None (Windows: disk je preč, keď jeho koreň nie je priečinok),
+    start      nastavený východzí priečinok panela ("" = žiadny), home domovský priečinok.
+    Disk preč (vytiahnutý USB kľúč) → východzí priečinok, ak existuje a neleží na zmiznutom disku, inak domov.
+    Zmizol len priečinok → najbližší existujúci nadradený; ak by to bol len kontajner (/media/<užívateľ>, /mnt…) alebo
+    koreň, tak ako pri zmiznutom disku."""
+    if not path:
+        return None
+    gone = pane_disk_gone(mount_seen, mounts, isdir, io_error, force_gone, stat)
+    if not gone and isdir(path):
+        return None
+
+    def fallback() -> str | None:
+        for candidate in (start, home):
+            if candidate and isdir(candidate) and candidate != path and not (gone and mount_seen and path_under(candidate, mount_seen)):
+                return candidate
+        return None
+
+    if gone:
+        return fallback()
+    parent = path
+    while True:
+        up = os.path.dirname(parent.rstrip("/\\")) if parent.rstrip("/\\") else parent
+        if not up or up == parent:
+            return fallback()
+        parent = up
+        if isdir(parent):
+            break
+    if mount_seen and parent.rstrip("/\\").casefold() == mount_seen.rstrip("/\\").casefold():
+        # Disk je na mieste, zmizli len priečinky na ňom: najbližší existujúci nadradený je koreň disku / prípojný bod.
+        return parent
+    if is_mount_container(parent):
+        return fallback()
+    return parent
+
+
+def startup_folder(start: str, last: str, last_ok: bool, home: str, isdir=os.path.isdir) -> tuple[str, bool]:
+    """Kde sa panel otvorí pri spustení: nastavený východzí priečinok, ak existuje; inak naposledy otvorený (ak je
+    použiteľný); inak domov. Druhá hodnota: True = bol to nastavený priečinok."""
+    if isinstance(start, str) and start and not is_remote(start):
+        expanded = os.path.expanduser(start)
+        if isdir(expanded):
+            return expanded, True
+    return (last if last and last_ok else home), False
+
+
+def launch_plan(start: str, fixed: bool, current: str, tabs: list) -> tuple[bool, int, str]:
+    """Spustenie panela: (obnoviť karty?, index aktívnej karty, kam ísť). Nastavený východzí priečinok ostane len pre
+    aktívnu kartu, ostatné uložené karty sa zachovajú (ako na macOS)."""
+    if len(tabs) > 1:
+        return True, (tabs.index(current) if current in tabs else 0), (start if fixed else "")
+    return False, 0, start
+
+
+def pane_start_folder(name: str) -> str:
+    """Východzí priečinok panela z Nastavení ("" = naposledy otvorený). Kľúče leftStart / rightStart ako leftPath."""
+    value = Favorites.settings().value(name + "Start", "")
+    return value if isinstance(value, str) and value and not is_remote(value) else ""
+
+
+def set_pane_start_folder(name: str, path: str) -> None:
+    if path:
+        Favorites.settings().setValue(name + "Start", path)
+    else:
+        Favorites.settings().remove(name + "Start")
+
+
+
 # MARK: - Prenosy ------------------------------------------------------------------------------------
+
+def percent_from_event(value) -> int | None:
+    """Percentá z udalosti jadra: číslo 0–100, alebo None (null = zatiaľ neznáme, ukazuje sa neurčitý pruh)."""
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        return max(0, min(100, int(value)))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
 
 @dataclass(eq=False)
 class Job:
@@ -8533,8 +9179,10 @@ class Transfers(QWidget):
                 if problem:
                     job.guard_problem = problem
                     self.cancel(job)
+            if "phase" in event and job.phase != before_phase:
+                job.percent = None   # nová fáza začína bez percent (starý jadro ich po zmene fázy neresetuje)
             if "percent" in event:
-                job.percent = int(event["percent"])
+                job.percent = percent_from_event(event["percent"])
             if event.get("state") in ("running", "paused"):
                 job.state = event["state"]
             if event.get("done"):
@@ -11498,7 +12146,7 @@ class AI:
     AGENT_TITLES = {"claude": "Claude Code", "gemini": "Gemini CLI", "codex": "Codex CLI", "copilot": "GitHub Copilot CLI"}
     AGENT_GUIDES = {"claude": "https://code.claude.com/docs/en/quickstart", "gemini": "https://github.com/google-gemini/gemini-cli",
                     "codex": "https://github.com/openai/codex",
-                    "copilot": "https://docs.github.com/en/copilot/how-tos/copilot-cli/install-copilot-cli"}
+                    "copilot": "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli"}
     PROMPT_LIMIT = 6000
     TEXT_FILE_LIMIT = 200_000
     PRESETS = ["Zhrň obsah v niekoľkých bodoch.", "Prelož do slovenčiny.", "Skontroluj gramatiku a chyby a navrhni opravy.",
@@ -12096,8 +12744,8 @@ class MCPSettingsTab(QWidget):
         if ON_WINDOWS and getattr(sys, "frozen", False):
             exe = Path(sys.executable).with_name("rscc.exe")
             return [str(exe), "mcp"] if exe.is_file() else None
-        found = shutil.which("rscc")
-        if found:
+        found = which_safe("rscc", batch=True)
+        if found and not (ON_WINDOWS and is_batch_file(found)):
             return [found, "mcp"]
         script = Path(__file__).resolve().with_name("rscc.py")
         return [sys.executable, str(script), "mcp"] if script.is_file() else None
@@ -12584,6 +13232,7 @@ class AIAPI:
     napr. Ollama či LM Studio). Predvolene vypnuté; kľúč je v peňaženke systému (secret-tool) alebo v Správcovi
     poverení Windowsu. Pred odoslaním appka vždy ukáže, čo a kam pôjde. To isté ako AIAPI.swift na macOS."""
     PROVIDERS = ["anthropic", "openai", "gemini", "custom"]
+    MAX_RESPONSE = 8 * 1024 * 1024
     TITLES = {"anthropic": "Claude (Anthropic)", "openai": "OpenAI", "gemini": "Gemini (Google)"}
     SHORT = {"anthropic": "Claude", "openai": "OpenAI", "gemini": "Gemini"}
     DEFAULT_MODELS = {"anthropic": "claude-opus-5-5"}
@@ -12892,7 +13541,10 @@ class AIAPI:
         opener = urllib.request.build_opener(AIAPI._NoRedirects)
         try:
             with opener.open(request, timeout=timeout) as response:  # noqa: S310 – adresa overená (https alebo miestna sieť)
-                return response.status, response.read(50 * 1024 * 1024)
+                data = response.read(AIAPI.MAX_RESPONSE + 1)   # obrovská odpoveď by zaplnila pamäť; skrátený JSON by aj tak nebol platný
+                if len(data) > AIAPI.MAX_RESPONSE:
+                    raise AIAPI.Failure(T("Odpoveď servera sa nedá prečítať."))
+                return response.status, data
         except urllib.error.HTTPError as error:
             return error.code, error.read(1024 * 1024)
         except (OSError, ValueError, http.client.HTTPException) as error:
@@ -14432,11 +15084,10 @@ class FileDiff:
         candidates = [("Meld", "meld", []), ("KDiff3", "kdiff3", []), ("Kompare", "kompare", []),
                       ("Visual Studio Code", "code", ["--diff"])]
         for name, command, extra in candidates:
-            path = shutil.which(command)
-            if path and ON_WINDOWS and path.lower().endswith((".cmd", ".bat")):
+            path = which_safe(command, batch=True)
+            if path and ON_WINDOWS:
                 # Dávkový súbor by názvy súborov rozobral cez cmd (napr. „x&calc“) – VS Code sa spustí priamo cez Code.exe.
-                exe = os.path.join(os.path.dirname(os.path.dirname(path)), "Code.exe") if command == "code" else ""
-                path = exe if exe and os.path.isfile(exe) else None
+                path = windows_real_program(path)
             if path:
                 found.append((name, [path] + extra))
         if ON_WINDOWS:
@@ -14524,7 +15175,7 @@ class FileDiffDialog(QDialog):
             self.status.setStyleSheet("color: #d0342c")
 
     def open_in(self, command: list[str]) -> None:
-        if ON_WINDOWS and command[0].lower().endswith((".cmd", ".bat")):
+        if ON_WINDOWS and is_batch_file(command[0]):
             return
         subprocess.Popen(command + [self.left, self.right], start_new_session=not ON_WINDOWS)  # noqa: S603  # console-ok: GUI compare tool
 
@@ -15480,7 +16131,7 @@ class SerialConsoleDialog(QDialog):
 
     def _offer_putty(self) -> None:
         box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Na sériovú konzolu treba PuTTY"), parent=self)
-        winget = shutil.which("winget")
+        winget = which_safe("winget")
         if winget:
             box.setInformativeText(T("Nainštalovať ho teraz cez winget? Potom znova kliknite na „Otvoriť konzolu“."))
             go = box.addButton(T("Nainštalovať"), QMessageBox.ButtonRole.AcceptRole)
@@ -16676,13 +17327,290 @@ def plain_warning(parent: QWidget, title: str, text: str) -> None:
     box.exec()
 
 
+def follow_volume_panes(window, old_mount):
+    """Pred premenovaním zväzku: panely (aj ich karty), ktoré sú v ňom, sa nesmú presunúť domov ako „zmizlý priečinok“
+    (zväzok sa na chvíľu odpojí a jeho prípojný bod sa podľa nového mena zmení). old_mount = prípojný bod alebo zoznam
+    VŠETKÝCH prípojných bodov zväzku (panel pod ktorýmkoľvek z nich ho nasleduje). Vráti funkciu, ktorá po premenovaní dostane
+    nový prípojný bod („“ = nepodarilo sa) a presunie ich na tú istú podcestu pod ním (ak neexistuje, na prípojný bod).
+    Príznak `jumping` sa vždy vráti (aj pri chybe pri jednom paneli), nikdy nezostane zapnutý."""
+    mounts = [m for m in ([old_mount] if isinstance(old_mount, str) else list(old_mount or [])) if isinstance(m, str) and m]
+    affected: list = []
+    try:
+        for pane in (window.left, window.right):
+            if pane.remote or not mounts:
+                continue
+            inside = []
+            for index, tab in enumerate(pane.tabs):
+                mount = next((m for m in mounts if rsc_label.follow_path(tab["path"], m, "/") is not None), None)
+                if mount is not None:
+                    inside.append((index, tab["path"], mount))
+            if inside:
+                pane.jumping = True   # počas premenovania panel nehľadá „zmizlý priečinok“
+                affected.append((pane, inside))
+    except BaseException:
+        for pane, _inside in affected:
+            pane.jumping = False
+        raise
+
+    def restore(new_mount: str) -> None:
+        for pane, inside in affected:
+            try:
+                pane.jumping = False
+                if not new_mount:
+                    continue
+                for index, path, mount in inside:
+                    try:
+                        target = rsc_label.follow_path(path, mount, new_mount) or new_mount
+                        if not os.path.isdir(target):
+                            target = new_mount
+                        if index == pane.tab_index:
+                            pane.navigate(target, remember=False)
+                        else:
+                            pane.tabs[index]["path"] = target
+                            pane.refresh_tabs()
+                    except Exception:  # noqa: BLE001 – chyba pri jednej karte nesmie zablokovať ostatné panely
+                        continue
+            finally:
+                pane.jumping = False
+    return restore
+
+
+def device_work_running(window) -> bool:
+    """Beží v hlavnom okne prenos alebo „Prepísať a zmazať“? Stráž vymazania a premenovania zariadenia – kontroluje sa pri
+    otvorení dialógu aj znova tesne pred spustením (medzitým sa mohol rozbehnúť prenos, napr. z plánovača)."""
+    transfers = getattr(window, "transfers", None)
+    return bool(transfers is not None and (transfers.busy or transfers.shredding))
+
+
+class RenameVolumeDialog(QDialog):
+    """Premenovať USB kľúč, kartu alebo externý disk: výber zväzku, nové meno s kontrolou naživo podľa súborového systému,
+    Premenovať / Zrušiť (bez captchy – mení sa len meno, súbory ostanú). Zoznam aj premenovanie bežia vo vlákne. Panely vo
+    zväzku po premenovaní nasledujú jeho nový prípojný bod (follow_volume_panes)."""
+
+    def __init__(self, parent: QWidget, before=None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(T("Premenovať USB kľúč, kartu alebo externý disk"))
+        self.before = before            # old_mount -> restore(new_mount); pozri follow_volume_panes
+        self.volumes: list[dict] = []
+        self.refused: list[dict] = []
+        self.result: dict | None = None
+        self.error = ""
+        self.loading = False
+        self.working = False
+        self._thread: threading.Thread | None = None
+        self._found: tuple[list, list] | None = None
+        self._restore = None
+        self._outcome: dict = {}
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+        title = QLabel(T("Premenovať USB kľúč, kartu alebo externý disk"))
+        bold = title.font()
+        bold.setBold(True)
+        title.setFont(bold)
+        layout.addWidget(title)
+        note = QLabel(T("Mení sa len meno. Súbory ostanú nedotknuté."))
+        note.setTextFormat(Qt.TextFormat.PlainText)
+        note.setWordWrap(True)
+        layout.addWidget(note)
+        self.volume = QComboBox()
+        self.volume.setMinimumWidth(420)
+        self.name = QLineEdit()
+        form = QFormLayout()
+        form.addRow(T("Zväzok:"), self.volume)
+        form.addRow(T("Meno:"), self.name)
+        layout.addLayout(form)
+        self.problem = QLabel("")
+        self.problem.setTextFormat(Qt.TextFormat.PlainText)
+        self.problem.setWordWrap(True)
+        self.problem.setStyleSheet("color: #b00020;")
+        layout.addWidget(self.problem)
+        self.status = QLabel("")
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        self.go = QPushButton(T("Premenovať"))
+        self.go.setEnabled(False)
+        self.go.setDefault(True)
+        self.go.clicked.connect(self._run)
+        self.cancel = QPushButton(T("Zrušiť"))
+        self.cancel.setAutoDefault(False)
+        self.cancel.clicked.connect(self.reject)
+        buttons.addWidget(self.go)
+        buttons.addWidget(self.cancel)
+        layout.addLayout(buttons)
+        self.volume.currentIndexChanged.connect(lambda _i: self._chosen())
+        self.name.textChanged.connect(lambda _t: self._validate())
+        self.name.returnPressed.connect(self._run)
+        self.setMinimumWidth(520)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._poll)
+        QTimer.singleShot(0, self.refresh)
+
+    # Počas premenovania sa dialóg nedá zavrieť (Esc, krížik ani programovo): výsledok a poznámka („pripojte ručne“) by sa stratili.
+    def reject(self) -> None:
+        if not self.working:
+            super().reject()
+
+    def done(self, code: int) -> None:  # noqa: D401
+        if not self.working:
+            super().done(code)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if self.working:
+            event.ignore()
+        else:
+            super().closeEvent(event)
+
+    def refresh(self) -> None:
+        if self.loading:
+            return
+        self.loading = True
+        self.status.setText(T("Hľadám USB kľúče, karty a externé disky…"))
+        self._found = None
+
+        def work() -> None:
+            try:
+                self._found = rsc_label.list_volumes()
+            except Exception:  # noqa: BLE001
+                self._found = ([], [])
+        self._thread = threading.Thread(target=work, daemon=True)
+        self._thread.start()
+        self.timer.start(100)
+
+    def _poll(self) -> None:
+        if self.working:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            self.timer.stop()
+            self._finished()
+            return
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self.timer.stop()
+        self.loading = False
+        self.show_volumes(*(self._found or ([], [])))
+
+    def show_volumes(self, found: list[dict], refused: list[dict]) -> None:
+        self.volumes, self.refused = found, refused
+        self.volume.blockSignals(True)
+        self.volume.clear()
+        for volume in found:
+            self.volume.addItem(volume["title"])
+        self.volume.blockSignals(False)
+        if found:
+            self.status.setText("")
+        else:
+            text = T("Nenašiel sa žiadny zväzok na premenovanie") + "\n" + T("Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.")
+            if refused:
+                text += "\n\n" + T("Pripojené, ale nedá sa premenovať:") + "\n" + "\n".join(
+                    "• " + ((item["name"] + ": ") if item["name"] else "") + item["reason"] for item in refused[:6])
+            self.status.setText(text)
+        self._chosen()
+
+    def selected(self) -> dict | None:
+        index = self.volume.currentIndex()
+        return self.volumes[index] if 0 <= index < len(self.volumes) else None
+
+    def _chosen(self) -> None:
+        volume = self.selected()
+        self.name.setText(volume["name"] if volume else "")
+        self._validate()
+
+    def _validate(self) -> None:
+        """Kontrola mena naživo: prázdne pole ani nezmenené meno nehlásia chybu, tlačidlo je len vypnuté."""
+        volume = self.selected()
+        if volume is None or self.working:
+            self.go.setEnabled(False)
+            self.problem.setText("")
+            return
+        name, problem = rsc_label.check_name(self.name.text(), volume["fs"], volume["platform"])
+        self.problem.setText("" if not self.name.text().strip() else (problem or ""))
+        self.go.setEnabled(name is not None and name != volume["name"])
+
+    def _run(self) -> None:
+        volume = self.selected()
+        if volume is None or self.working or not self.go.isEnabled():
+            return
+        name, _problem = rsc_label.check_name(self.name.text(), volume["fs"], volume["platform"])
+        if name is None:
+            return
+        if device_work_running(self.parentWidget()):
+            self.status.setText(T("Počkajte, kým skončí prebiehajúci prenos."))
+            return
+        try:   # najprv panely (chyba tu nesmie nechať dialóg „pracovať“ so zakázanými poľami)
+            restore = self.before(list(volume.get("mountPoints") or ([volume["mountPoint"]] if volume["mountPoint"] else []))) if self.before else None
+        except Exception as problem:  # noqa: BLE001
+            self.status.setText(T("Premenovanie sa nepodarilo.") + " " + f"{type(problem).__name__}: {problem}")
+            return
+        self._restore = restore
+        self.working = True
+        for widget in (self.volume, self.name, self.go, self.cancel):
+            widget.setEnabled(False)
+        self.status.setText(T("Premenovávam…"))
+        self._outcome = {}
+
+        def work() -> None:
+            try:
+                self._outcome["result"] = rsc_label.rename(volume, name)
+            except rsc_label.LabelError as problem:
+                self._outcome["error"] = str(problem)
+            except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
+                self._outcome["error"] = f"{type(problem).__name__}: {problem}"
+        self._thread = threading.Thread(target=work, daemon=True)
+        try:
+            self._thread.start()
+        except Exception as problem:  # noqa: BLE001 – vlákno sa nepodarilo spustiť: nič sa nespustilo, všetko sa vráti
+            self._outcome = {"error": f"{type(problem).__name__}: {problem}"}
+            self._finished()
+            return
+        self.timer.start(100)
+
+    def _finished(self) -> None:
+        result = self._outcome.get("result")
+        restore, self._restore = self._restore, None
+        try:
+            if restore:
+                restore(result["newMount"] if result else "")
+        except Exception:  # noqa: BLE001 – presun panelov nesmie skryť výsledok
+            pass
+        finally:
+            self.working = False
+            for widget in (self.volume, self.name, self.cancel):
+                widget.setEnabled(True)
+        if result:
+            self.result = result
+            self.accept()
+            return
+        self.error = self._outcome.get("error") or T("Premenovanie sa nepodarilo.")
+        plain_warning(self if self.isVisible() else self.parentWidget(), T("Premenovanie sa nepodarilo."), self.error)
+        self.reject()
+
+    @staticmethod
+    def start(window: QWidget) -> None:
+        running = getattr(window, "volume_rename_dialog", None)   # nie „rename_dialog“: pod tým je dialóg hromadného premenovania (F2)
+        if running is not None and getattr(running, "working", False):   # druhý dialóg vedľa bežiaceho premenovania sa neotvorí
+            running.raise_()
+            running.activateWindow()
+            return
+        dialog = RenameVolumeDialog(window, before=lambda mounts: follow_volume_panes(window, mounts))
+        window.volume_rename_dialog = dialog
+        dialog.exec()
+        if dialog.result:   # výsledok a poznámka sa ukážu vždy, keď premenovanie naozaj prebehlo, nech sa dialóg skončil akokoľvek
+            window.status(rsc_label.done_text(dialog.result))   # poznámka (napr. „pripojte ho ručne“) je v texte výsledku
+            if dialog.result.get("note"):
+                plain_warning(window, dialog.result["note"], "")
+
+
 class WipeDeviceDialog(QDialog):
-    """Vymazať celý USB kľúč alebo kartu: výber zariadenia, systém súborov a meno, poctivé upozornenie a súčet na
-    potvrdenie (ako „Prepísať a zmazať“). Predvolené tlačidlo je Zrušiť. Zoznam sa zisťuje vo vlákne."""
+    """Vymazať USB kľúč, kartu alebo externý disk: výber zariadenia, spôsobu (prepísať a naformátovať / len naformátovať),
+    systému súborov a mena, poctivé upozornenie a súčet na potvrdenie (ako „Prepísať a zmazať“). Spôsob je pri každom
+    otvorení predvolene „prepísať“ (nič sa nepamätá). Predvolené tlačidlo je Zrušiť. Zoznam sa zisťuje vo vlákne."""
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
-        self.setWindowTitle(T("Vymazať celý USB kľúč alebo kartu"))
+        self.setWindowTitle(T("Vymazať USB kľúč, kartu alebo externý disk"))
         self.devices: list[dict] = []
         self.choice: dict | None = None
         self.loading = False
@@ -16690,17 +17618,19 @@ class WipeDeviceDialog(QDialog):
         self._found: list[dict] | None = None
         layout = QVBoxLayout(self)
         layout.setSpacing(10)
-        title = QLabel(T("Vymazať celý USB kľúč alebo kartu"))
+        title = QLabel(T("Vymazať USB kľúč, kartu alebo externý disk"))
         bold = title.font()
         bold.setBold(True)
         title.setFont(bold)
         layout.addWidget(title)
-        for text in rsc_wipe.warning_text():
+        self.notes: list[QLabel] = []
+        for text in rsc_wipe.warning_text(rsc_wipe.METHOD_OVERWRITE, HINT_MODE):
             note = QLabel(text)
             note.setTextFormat(Qt.TextFormat.PlainText)
             note.setWordWrap(True)
             note.setStyleSheet("padding: 6px 8px; border-radius: 6px; color: #1f2d1b; background: #fbe6c6; border: 1px solid #d9ad6a;")
             layout.addWidget(note)
+            self.notes.append(note)
         row = QHBoxLayout()
         self.list = QListWidget()
         self.list.setMinimumHeight(90)
@@ -16718,7 +17648,14 @@ class WipeDeviceDialog(QDialog):
         self.fs.addItem("exFAT", "exfat")
         self.fs.addItem("FAT32", "fat32")
         self.name = QLineEdit("USB")
+        # Spôsob: pri každom otvorení dialógu predvolene prepísať (nič sa nepamätá).
+        self.method = QComboBox()
+        for value, text in rsc_wipe.method_choices():
+            self.method.addItem(text, value)
+        self.method.setCurrentIndex(max(0, self.method.findData(rsc_wipe.METHOD_OVERWRITE)))
+        self.method.currentIndexChanged.connect(lambda _i: self._method_changed())
         form = QFormLayout()
+        form.addRow(T("Spôsob:"), self.method)
         form.addRow(T("Systém súborov:"), self.fs)
         form.addRow(T("Meno nového oddielu:"), self.name)
         layout.addLayout(form)
@@ -16769,6 +17706,14 @@ class WipeDeviceDialog(QDialog):
         self.timer.timeout.connect(self._poll)
         QTimer.singleShot(0, self.refresh)
 
+    def chosen_method(self) -> str:
+        return str(self.method.currentData() or rsc_wipe.METHOD_OVERWRITE)
+
+    def _method_changed(self) -> None:
+        """Texty upozornenia podľa spôsobu: odsek o pamäti kľúčov a kariet je len pri prepisovaní."""
+        for note, text in zip(self.notes, rsc_wipe.warning_text(self.chosen_method(), HINT_MODE)):
+            note.setText(text)
+
     def refresh(self) -> None:
         if self.loading:
             return
@@ -16803,7 +17748,7 @@ class WipeDeviceDialog(QDialog):
             self.list.setCurrentRow(0)
             self.status.setText("")
         else:
-            self.status.setText(T("Nenašiel sa žiadny USB kľúč ani pamäťová karta, ktoré by sa dali vymazať."))
+            self.status.setText(T("Nenašiel sa žiadny USB kľúč, karta ani externý disk, ktoré by sa dali vymazať."))
         self._describe()
 
     def selected(self) -> dict | None:
@@ -16841,32 +17786,39 @@ class WipeDeviceDialog(QDialog):
         except rsc_wipe.WipeError as problem:
             self.status.setText("✗ " + str(problem))
             return
-        self.choice = {"device": device, "fs": fs, "label": label}
+        self.choice = {"device": device, "fs": fs, "label": label, "method": self.chosen_method()}
         self.accept()
 
     @staticmethod
     def start(window: QWidget) -> None:
         if ON_MAC_QT:
-            plain_warning(window, T("Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…)."), "")
+            plain_warning(window, T("Celé zariadenie sa na macOS maže v okne aplikácie (Nástroje → Vymazať USB kľúč, kartu alebo externý disk…)."), "")
             return
         dialog = WipeDeviceDialog(window)
         window.wipe_dialog = dialog
         if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.choice:
             return
+        if device_work_running(window):   # kým sa dialóg potvrdzoval, mohol sa rozbehnúť prenos
+            plain_warning(window, T("Počkajte, kým skončí prebiehajúci prenos."), "")
+            return
         WipeProgressDialog(window, **dialog.choice).exec()
 
 
 ON_MAC_QT = sys.platform == "darwin"
+HINT_MODE = "menu"   # texty o znovunaformátovaní zariadenia menujú menu Nástroje tohto okna (rsc_wipe.how_to_format_again)
 
 
 class WipeProgressDialog(QDialog):
-    """Priebeh vymazania (vo vlákne), Zrušiť po varovaní, že kľúč ostane nepoužiteľný, a výsledok."""
+    """Priebeh vymazania (vo vlákne), Zrušiť po varovaní, že zariadenie ostane nepoužiteľné, a výsledok. Pri spôsobe
+    „format“ je priebeh neurčitý (bez percent) a výsledok hovorí „naformátované“, nikdy „prepísané“."""
 
-    def __init__(self, parent: QWidget, device: dict, fs: str, label: str) -> None:
+    def __init__(self, parent: QWidget, device: dict, fs: str, label: str, method: str = rsc_wipe.METHOD_OVERWRITE) -> None:
         super().__init__(parent)
-        self.device, self.fs, self.label = device, fs, label
+        self.device, self.fs, self.label, self.method = device, fs, label, method
         self.cancel_event = threading.Event()
-        self.feed: dict = {"fraction": None, "text": "", "result": None, "error": None, "done": False}
+        self.wait_offered = False
+        self.stop_wait_event = threading.Event()   # macOS: druhé, výslovné „Prestať čakať“ po zrušení (zariadenie sa nenaformátuje)
+        self.feed: dict = {"fraction": None, "text": "", "result": None, "error": None, "done": False, "waiting": False}
         self.setWindowTitle(T("Vymazávam: %s") % rsc_wipe.describe(device))
         layout = QVBoxLayout(self)
         self.text = QLabel(T("Vymazávam: %s") % rsc_wipe.describe(device))
@@ -16884,7 +17836,7 @@ class WipeProgressDialog(QDialog):
         buttons.addStretch(1)
         self.stop = QPushButton(T("Zrušiť"))
         self.stop.setEnabled(rsc_wipe.can_cancel())
-        self.stop.clicked.connect(self.ask_cancel)
+        self.stop.clicked.connect(self.on_stop_clicked)
         self.close_button = QPushButton(T("Zavrieť"))
         self.close_button.setEnabled(False)
         self.close_button.clicked.connect(self.accept)
@@ -16900,9 +17852,11 @@ class WipeProgressDialog(QDialog):
         feed = self.feed
         try:
             feed["result"] = rsc_wipe.wipe(self.device, self.fs, self.label,
-                                           lambda fraction, text: feed.update(fraction=fraction, text=text), self.cancel_event)
+                                           lambda fraction, text: feed.update(fraction=fraction, text=text), self.cancel_event,
+                                           self.method, self.stop_wait_event, lambda waiting: feed.update(waiting=bool(waiting)),
+                                           HINT_MODE)
         except rsc_wipe.WipeCancelled as problem:
-            feed["error"] = rsc_wipe.cancelled_text(problem)
+            feed["error"] = rsc_wipe.cancelled_text(problem, self.method, HINT_MODE)
         except rsc_wipe.WipeError as problem:
             feed["error"] = str(problem)
         except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
@@ -16924,13 +17878,23 @@ class WipeProgressDialog(QDialog):
 
     def _tick(self) -> None:
         feed = self.feed
-        if feed["fraction"] is None:
+        if feed["fraction"] is None or self.method == rsc_wipe.METHOD_FORMAT:   # formátovanie nemá percentá
             self.bar.setRange(0, 0) if not feed["done"] else self.bar.setRange(0, 100)
         else:
             self.bar.setRange(0, 100)
             self.bar.setValue(int(feed["fraction"] * 100))
         self.step.setText(feed["text"])
         if not feed["done"]:
+            if (self.cancel_event.is_set() and not self.stop_wait_event.is_set() and not self.stop.isEnabled()
+                    and feed["waiting"]):   # jadro oznámilo čakanie PO zrušení (nie len nejaký text priebehu)
+                # macOS: jadro po zrušení čaká na uvoľnenie zariadenia (až 15 minút) – dá sa ho výslovne prestať čakať
+                self.stop.setText(T("Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať"))
+                self.stop.setToolTip(self.stop.text())
+                self.stop.setEnabled(True)
+                self.wait_offered = True
+            elif self.wait_offered and not feed["waiting"]:
+                self.wait_offered = False   # čakanie skončilo (jadro formátuje) – nie je už na čo čakať
+                self.stop.setEnabled(False)
             return
         self.timer.stop()
         ACTIVE_WIPES.discard(self)
@@ -16942,15 +17906,30 @@ class WipeProgressDialog(QDialog):
         self.bar.setValue(100 if feed["result"] else self.bar.value())
         self.step.setText(("✓ " if feed["result"] else "✗ ") + (feed["result"] or feed["error"] or ""))
 
+    def on_stop_clicked(self) -> None:
+        if self.cancel_event.is_set():
+            self.stop_waiting()
+        else:
+            self.ask_cancel()
+
+    def stop_waiting(self) -> None:
+        """Druhé kliknutie (len macOS, len keď bolo oznámené čakanie): prestať čakať, zariadenie sa nenaformátuje."""
+        if self.feed["done"] or self.stop_wait_event.is_set() or not self.feed["waiting"]:
+            return
+        self.stop_wait_event.set()
+        self.stop.setEnabled(False)
+
     def ask_cancel(self) -> None:
         if self.feed["done"] or self.cancel_event.is_set() or not rsc_wipe.can_cancel():
             return
         box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", T("Zrušiť vymazanie?"), parent=self)
-        box.setInformativeText(T("Kľúč ostane nepoužiteľný, kým ho znova nenaformátujete."))
+        box.setInformativeText(rsc_wipe.how_to_format_again(HINT_MODE))
         keep = box.addButton(T("Pokračovať"), QMessageBox.ButtonRole.RejectRole)
         stop = box.addButton(T("Zrušiť vymazanie"), QMessageBox.ButtonRole.DestructiveRole)
         box.setDefaultButton(keep)
         box.exec()
+        if self.feed["done"]:   # vymazanie skončilo, kým bola otázka otvorená: výsledok sa neprepisuje textom „Rušenie…“
+            return
         if box.clickedButton() is stop:
             self.cancel_event.set()
             self.stop.setEnabled(False)
@@ -17370,6 +18349,39 @@ class SettingsDialog(QDialog):
         recent_form = form()
         recent_form.addRow(T("Naposledy použité ciele:"), recent_row)
         layout.addLayout(recent_form)
+
+        # Východzie priečinky panelov: naposledy otvorený (predvolené) alebo vždy ten istý; použijú sa pri štarte
+        # a keď disk s otvoreným priečinkom zmizne.
+        self.start_rows: dict[str, dict] = {}
+        start_box = QGroupBox(T("Východzie priečinky panelov"))
+        start_form = form()
+        for pane_name, title in (("left", T("Ľavý panel:")), ("right", T("Pravý panel:"))):
+            last = QRadioButton(T("Naposledy otvorený priečinok"))
+            fixed = QRadioButton(T("Vždy tento priečinok:"))
+            where = QLabel()
+            where.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            choose = QPushButton(T("Vybrať…"))
+            choose.setAutoDefault(False)
+            group = QButtonGroup(self)
+            group.addButton(last)
+            group.addButton(fixed)
+            fixed_row = QHBoxLayout()
+            fixed_row.addWidget(fixed)
+            fixed_row.addWidget(where, 1)
+            fixed_row.addWidget(choose)
+            column = QVBoxLayout()
+            column.addWidget(last)
+            column.addLayout(fixed_row)
+            start_form.addRow(title, column)
+            self.start_rows[pane_name] = {"last": last, "fixed": fixed, "label": where, "button": choose, "group": group}
+            self._show_start(pane_name)
+            last.clicked.connect(lambda _=False, n=pane_name: self._start_last(n))
+            fixed.clicked.connect(lambda _=False, n=pane_name: self._start_fixed(n))
+            choose.clicked.connect(lambda _=False, n=pane_name: self._start_choose(n))
+        start_layout = QVBoxLayout(start_box)
+        start_layout.addLayout(start_form)
+        start_layout.addWidget(hint("Použije sa pri spustení a keď disk s otvoreným priečinkom zmizne (napr. po vytiahnutí USB kľúča)."))
+        layout.addWidget(start_box)
         layout.addStretch(1)
 
         transfers_page, layout = page()
@@ -17457,6 +18469,35 @@ class SettingsDialog(QDialog):
         self.machine_label.setText(T("Pre všetkých používateľov tohto počítača: povolené") if machine
                                    else T("Pre všetkých používateľov tohto počítača: zakázané správcom"))
 
+    def _show_start(self, name: str) -> None:
+        """Ukáže uložený východzí priečinok panela (so skrátením domovského na ~) a zvolenú možnosť."""
+        row, path = self.start_rows[name], pane_start_folder(name)
+        home = str(Path.home())
+        shown = "~" + path[len(home):] if path == home or path.startswith(home + os.sep) else path
+        row["label"].setText(shown)
+        row["label"].setToolTip(path)
+        (row["fixed"] if path else row["last"]).setChecked(True)
+        row["button"].setEnabled(True)
+
+    def _start_last(self, name: str) -> None:
+        set_pane_start_folder(name, "")
+        self._show_start(name)
+
+    def _start_choose(self, name: str) -> None:
+        current = pane_start_folder(name)
+        begin = current if current and os.path.isdir(os.path.expanduser(current)) else str(Path.home())
+        chosen = QFileDialog.getExistingDirectory(self, T("Vybrať priečinok…"), begin)
+        if chosen and not is_remote(chosen):
+            set_pane_start_folder(name, os.path.normpath(chosen))
+        self._show_start(name)
+
+    def _start_fixed(self, name: str) -> None:
+        """Voľba „Vždy tento priečinok“ bez zvoleného priečinka sa hneď pýta na priečinok; bez výberu ostane „naposledy“."""
+        if not pane_start_folder(name):
+            self._start_choose(name)
+        else:
+            self._show_start(name)
+
     def _passwords_toggled(self, on: bool) -> None:
         Prefs.set("saveServerPasswords", bool(on))
         self._update_passwords()
@@ -17538,7 +18579,7 @@ class SettingsDialog(QDialog):
     def _fill_editors(self) -> None:
         """Zoznam nájdených editorov, zvolený (aj vlastný) a možnosť vybrať inú aplikáciu."""
         current = Prefs.text("editor", "")
-        choices = [("", T("Automaticky ($VISUAL, $EDITOR, Kate…)"))] + [(c, t) for t, c in EDITORS if shutil.which(c)]
+        choices = [("", T("Automaticky ($VISUAL, $EDITOR, Kate…)"))] + [(c, t) for t, c in EDITORS if editor_command(c)]
         if current and current not in [c for c, _t in choices]:
             choices.insert(1, (current, current))
         self.editor.clear()
@@ -17554,7 +18595,10 @@ class SettingsDialog(QDialog):
             return
         path, _ = QFileDialog.getOpenFileName(self, T("Vyberte aplikáciu, v ktorej sa majú súbory upravovať"), "/usr/bin")
         if path and os.access(path, os.X_OK):
-            Prefs.set("editor", shlex.quote(path))
+            if ON_WINDOWS and windows_real_program(path) is None:
+                QMessageBox.warning(self, "Rsync Commander", T("Dávkový súbor (.cmd, .bat) sa ako editor nedá použiť: cmd.exe by názvy súborov rozobral po svojom."))
+            else:
+                Prefs.set("editor", quote_command(windows_real_program(path) if ON_WINDOWS else path))
         self._fill_editors()
 
     # Jazyk a vzhľad
@@ -17587,7 +18631,7 @@ class DependenciesDialog(QDialog):
                     bundled = os.path.join(folder, name + ".exe")
                     if folder and os.path.isfile(bundled):
                         return bundled
-            return next((shutil.which(n) for n in names if shutil.which(n)), None)
+            return next((which_safe(n) for n in names if which_safe(n)), None)
         if ON_WINDOWS:
             return DependenciesDialog.windows_tools(found)
         rsync, warning = found("rsync"), None
@@ -17629,12 +18673,14 @@ class DependenciesDialog(QDialog):
              "hint": T("whisper.cpp z balíka distribúcie alebo https://github.com/ggml-org/whisper.cpp, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči"), "bulk": False},
             {"name": "ffmpeg", "purpose": T("prevod zvuku a videa pre Prepísať reč na text"), "found": whisper_tool("ffmpeg"),
              "hint": "sudo apt install ffmpeg"},
-            {"name": "udisks2", "purpose": T("Vymazať celý USB kľúč alebo kartu"), "found": found("gdbus"),
+            {"name": "udisks2", "purpose": T("Vymazať alebo premenovať USB kľúč, kartu alebo externý disk"), "found": found("gdbus"),
              "hint": "sudo apt install udisks2"},
-            {"name": "exfatprogs", "purpose": T("formát exFAT po vymazaní kľúča"), "found": found("mkfs.exfat") or shutil.which("mkfs.exfat", path="/usr/sbin:/sbin"),
+            {"name": "exfatprogs", "purpose": T("formát exFAT po vymazaní zariadenia a premenovanie zväzkov exFAT"), "found": found("mkfs.exfat") or shutil.which("mkfs.exfat", path="/usr/sbin:/sbin"),
              "hint": "sudo apt install exfatprogs"},
-            {"name": "dosfstools", "purpose": T("formát FAT32 po vymazaní kľúča"), "found": found("mkfs.vfat") or shutil.which("mkfs.vfat", path="/usr/sbin:/sbin"),
+            {"name": "dosfstools", "purpose": T("formát FAT32 po vymazaní zariadenia a premenovanie zväzkov FAT"), "found": found("mkfs.vfat") or shutil.which("mkfs.vfat", path="/usr/sbin:/sbin"),
              "hint": "sudo apt install dosfstools"},
+            {"name": "ntfs-3g", "purpose": T("premenovanie zväzkov NTFS"), "found": found("ntfslabel") or shutil.which("ntfslabel", path="/usr/sbin:/sbin"),
+             "hint": "sudo apt install ntfs-3g"},
             DependenciesDialog.office_tool(),
         ]
 
@@ -17765,11 +18811,12 @@ class DependenciesDialog(QDialog):
             ok = bool(tool["found"]) and not tool.get("warning")
             mark, color = ("✓", "#2e9e4f") if ok else (("✗", "#e5484d") if not tool["found"] else ("!", "#e0a030"))
             if tool["found"]:
-                state = tool["found"] + (f"<br>{tool['warning']}<br><code>{tool['hint']}</code>" if tool.get("warning") else "")
+                state = html.escape(str(tool["found"])) + (
+                    f"<br>{html.escape(str(tool['warning']))}<br><code>{html.escape(str(tool['hint']))}</code>" if tool.get("warning") else "")
             else:
-                state = f"{T('chýba')} – <code>{tool['hint']}</code>"
+                state = f"{T('chýba')} – <code>{html.escape(str(tool['hint']))}</code>"
             label = QLabel(f"<table><tr><td style='color:{color}; font-size:16pt; padding-right:10px'>{mark}</td>"
-                           f"<td><b>{tool['name']}</b><br><span style='color:gray'>{tool['purpose']}</span><br>{state}</td></tr></table>")
+                           f"<td><b>{html.escape(str(tool['name']))}</b><br><span style='color:gray'>{html.escape(str(tool['purpose']))}</span><br>{state}</td></tr></table>")
             label.setTextFormat(Qt.TextFormat.RichText)
             label.setWordWrap(True)
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -18057,7 +19104,8 @@ class MainWindow(QMainWindow):
         add(tools, "Otvoriť Terminál v tomto priečinku", self.open_terminal, "Ctrl+Alt+T")
         add(tools, "TFTP – zariadenie v sieti…", self.tftp)
         add(tools, "Sériová konzola…", self.serial_console)
-        add(tools, "Vymazať celý USB kľúč alebo kartu…", self.wipe_device)
+        add(tools, "Vymazať USB kľúč, kartu alebo externý disk…", self.wipe_device)
+        add(tools, "Premenovať USB kľúč, kartu alebo externý disk…", self.rename_volume)
         self.tools_menu = tools
 
         # AI má vlastné menu hneď za Nástrojmi (pred Úlohami) – rovnako ako na macOS.
@@ -18452,11 +19500,18 @@ class MainWindow(QMainWindow):
             pane.navigate(pane.path, {os.path.basename(dialog.downloaded)}, remember=False)
 
     def wipe_device(self) -> None:
-        """Vymazať celý USB kľúč alebo kartu (prepísať nulami a znova naformátovať); len Linux a Windows."""
-        if self.transfers.busy or self.transfers.shredding:
+        """Vymazať USB kľúč, kartu alebo externý disk (prepísať nulami a naformátovať, alebo len naformátovať); len Linux a Windows."""
+        if device_work_running(self):
             self.warn(T("Počkajte, kým skončí prebiehajúci prenos."))
             return
         WipeDeviceDialog.start(self)
+
+    def rename_volume(self) -> None:
+        """Premenovať zväzok USB kľúča, karty alebo externého disku (len meno, súbory ostanú); Linux, Windows aj macOS (cez jadro)."""
+        if device_work_running(self):
+            self.warn(T("Počkajte, kým skončí prebiehajúci prenos."))
+            return
+        RenameVolumeDialog.start(self)
 
     def serial_console(self) -> None:
         """Sériová konzola switcha a pod. cez USB kábel; záznam relácie ide do lokálneho priečinka aktívneho panela."""
@@ -19078,9 +20133,24 @@ class MainWindow(QMainWindow):
         hidden = self.settings.value("hidden", False, type=bool)
         self.hidden_box.setChecked(hidden)
         # Obe cesty sa prečítajú vopred: navigácia prvého panela hneď ukladá stav oboch.
+        start_mounts = None if ON_WINDOWS else system_mounts()
+        known: dict = {}
+
         def usable(path: str) -> bool:
-            # Server pri štarte neotvárame – hneď by sa pýtal na heslo.
-            return bool(path) and not is_remote(path) and os.path.exists(archive_root(path) or path)
+            # Server pri štarte neotvárame – hneď by sa pýtal na heslo. Na sieťovú cestu (UNC, NFS, autofs, MTP…) sa pri
+            # štarte nesiaha (nedostupný server by zdržal okno o celý časový limit siete): berie sa ako použiteľná
+            # a výpis (mimo vlákna okna) ohlási chybu. Každá cesta sa overuje najviac raz.
+            if path not in known:
+                if not path or is_remote(path):
+                    known[path] = False
+                elif touch_unsafe(path, start_mounts):
+                    known[path] = True
+                else:
+                    known[path] = os.path.exists(archive_root(path) or path)
+            return known[path]
+
+        def start_isdir(path: str) -> bool:
+            return True if touch_unsafe(path, start_mounts) else os.path.isdir(path)
 
         saved = {}
         for pane in (self.left, self.right):
@@ -19093,11 +20163,13 @@ class MainWindow(QMainWindow):
         for pane in (self.left, self.right):
             pane.show_hidden = hidden
             path, tabs = saved[pane.name]
-            start = path if usable(path) else str(Path.home())
-            if len(tabs) > 1:
-                pane.restore_tabs(tabs, tabs.index(start) if start in tabs else 0)
-            else:
-                pane.navigate(start, remember=False)
+            # Východzí priečinok z Nastavení (ak existuje) predbehne naposledy otvorený; inak ako doteraz.
+            start, fixed = startup_folder(pane_start_folder(pane.name), path, usable(path), str(Path.home()), start_isdir)
+            restore, index, goto = launch_plan(start, fixed, path if usable(path) else str(Path.home()), tabs)
+            if restore:
+                pane.restore_tabs(tabs, index)
+            if goto:
+                pane.navigate(goto, remember=False)
         self.set_active(self.left)
 
     def save_state(self) -> None:

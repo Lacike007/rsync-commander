@@ -19,9 +19,16 @@ final class ShredTask {
     var removed = 0
     /// Vlastný text o výsledku a priebehu (vymazanie celého kľúča); nil = text pre „Prepísať a zmazať“.
     var resultText: String?
+    /// Stavový text namiesto veľkostí, kým `total` je 0 (neurčitý priebeh, napr. „Prepisujem celé zariadenie…“); prázdny = nič.
+    var note = ""
+    /// Úloha čaká na uvoľnenie zariadenia po zrušení: druhé stlačenie Zastaviť ukončí čakanie (len z hlavného vlákna).
+    var waitingForDevice = false
+    /// Vymazanie celého zariadenia (vlastný text pri ukončení appky, rušení a v Prenosoch).
+    var isDeviceWipe = false
 
     private let lock = NSLock()
     private var cancelRequested = false
+    private var escalation = CancelEscalation()
 
     init(title: String, total: Int64) {
         self.title = title
@@ -37,10 +44,26 @@ final class ShredTask {
     }
 
     /// Dá sa volať z ľubovoľného vlákna.
-    func cancel() {
+    /// `escalating: false` (dialóg o ukončení appky) nikdy nepočíta ako druhá žiadosť „prestať čakať“.
+    func cancel(escalating: Bool = true) {
         lock.lock()
         cancelRequested = true
+        escalation.request(at: Date(), escalating: escalating)
         lock.unlock()
+    }
+
+    /// Jadro oznámilo čakanie po zrušení: až odteraz môže druhé stlačenie Zastaviť znamenať „prestať čakať“.
+    func armStopWait() {
+        lock.lock()
+        escalation.arm()
+        lock.unlock()
+    }
+
+    /// Druhá, výslovná žiadosť „prestať čakať“ (aspoň 2 s po prvom zrušení; dvojklik sa nepočíta).
+    var isStopWaitRequested: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return escalation.stopWaiting
     }
 
     var isCancelled: Bool {
@@ -54,6 +77,7 @@ final class ShredTask {
     var statusText: String {
         switch state {
         case .running:
+            if total == 0, !note.isEmpty { return note }
             let name = (currentFile as NSString).lastPathComponent
             let base = "\(Self.size(done)) / \(Self.size(total))"
             return name.isEmpty ? base : "\(base) · \(name)"
@@ -65,6 +89,21 @@ final class ShredTask {
         case .failed(let text):
             return damaged != nil ? text + " · " + L("jeden súbor je prepísaný len čiastočne") : text
         }
+    }
+}
+
+/// Prvé zrušenie je idempotentné; druhá žiadosť po `minGap` sekundách znamená „prestať čakať“ – ale až keď bolo oznámené
+/// čakanie po zrušení (`arm`); skôr by ukončila prepisovanie bez formátovania. Čas sa dá dodať (test).
+struct CancelEscalation {
+    private(set) var first: Date?
+    private(set) var stopWaiting = false
+    private(set) var armed = false
+
+    mutating func arm() { armed = true }
+
+    mutating func request(at now: Date, minGap: TimeInterval = 2, escalating: Bool = true) {
+        guard let first else { self.first = now; return }
+        if escalating, armed, now.timeIntervalSince(first) >= minGap { stopWaiting = true }
     }
 }
 

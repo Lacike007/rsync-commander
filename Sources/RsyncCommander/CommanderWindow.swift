@@ -10,7 +10,7 @@ enum WindowCommand: Int {
     case multiRename, search, terminal, toggleHidden
     case pauseJob, cancelJob, scheduleJob
     case connect, preview, checksums, askAI, aiAgent, diffFiles, duplicates, tftp, serialConsole, attributes, spaceUsage
-    case tidy, forgetPair, wipeDevice, aiPlan, openList
+    case tidy, forgetPair, wipeDevice, aiPlan, openList, renameDevice
 }
 
 extension NSTextField {
@@ -62,6 +62,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private var discoveryFields: (kind: NSPopUpButton, server: NSTextField, port: NSTextField, button: NSButton)?
     private var discovery: Discovery?
     private var compare: CompareController?
+    /// Počet rozbaľovaní z archívu, ktoré práve bežia (stráž vymazania a premenovania zariadenia).
+    private var extracting = 0
     private var jobsEditor: SavedJobsEditor?
     private var scheduleEditor: ScheduleEditor?
     private var renamer: MultiRenameController?
@@ -320,14 +322,33 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
         let defaults = UserDefaults.standard
         let home = FileManager.default.homeDirectoryForCurrentUser.path
+        // Uložené cesty sa prečítajú vopred: prvé presunutie ľavého panela by prepísalo uloženú cestu pravého.
+        let lastPaths = ["left": defaults.string(forKey: "leftPath"), "right": defaults.string(forKey: "rightPath")]
+        let lastTabs = ["left": defaults.stringArray(forKey: "leftTabs"), "right": defaults.stringArray(forKey: "rightTabs")]
         for (pane, key) in [(left, "left"), (right, "right")] {
+            pane.side = key
             // Karty so servermi pri štarte neobnovujeme, rovnako ako uložený server v paneli.
-            let saved = (defaults.stringArray(forKey: key + "Tabs") ?? []).filter { RsyncCommand.isDirectory($0) }
-            let current = validPath(defaults.string(forKey: key + "Path")) ?? home
+            // Cesty na sieťových diskoch sa pri štarte nekontrolujú na hlavnom vlákne (nedostupný server by zavesil štart):
+            // panel sa otvorí inde a do sieťového priečinka sa presunie, až keď sa na pozadí ukáže dosiahnuteľný.
+            let kind = PaneHome.systemAvailability()
+            let savedAll = (lastTabs[key].flatMap { $0 } ?? []).filter { kind($0) != .absent }
+            let saved = savedAll.contains { kind($0) == .present } ? savedAll : []
+            let lastRaw = lastPaths[key].flatMap { $0 }.flatMap { $0.isEmpty ? nil : $0 }
+            let last = lastRaw.flatMap { kind($0) == .present ? $0 : nil }
+            let lastNetwork = lastRaw.flatMap { kind($0) == .network ? $0 : nil }
+            let current = last ?? home
+            // Východzí priečinok z nastavení; ak chýba (USB kľúč nie je zasunutý), platí naposledy otvorený.
+            let start = PaneHome.existingStart(key, availability: kind)
+            let startNetwork = PaneHome.networkStart(key, availability: kind)
             if saved.count > 1 {
-                pane.restoreTabs(saved, index: saved.firstIndex(of: current) ?? 0)
+                let index = saved.firstIndex(of: current) ?? saved.firstIndex { kind($0) == .present } ?? 0
+                pane.restoreTabs(saved, index: index)
+                if let start { pane.navigate(to: start) }
             } else {
-                pane.navigate(to: current)
+                pane.navigate(to: PaneHome.launchPath(start: start, last: last, home: home))
+            }
+            if start == nil, let deferred = startNetwork ?? (last == nil ? lastNetwork : nil) {
+                pane.navigateWhenReachable(deferred)
             }
         }
         setActive(left: true)
@@ -380,7 +401,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private func validPath(_ path: String?) -> String? {
         guard let path, !path.isEmpty else { return nil }
         // Uložený server pri štarte neotvárame – hneď by sa pýtal na spojenie alebo heslo.
-        return RsyncCommand.isDirectory(path) ? path : nil
+        return PaneHome.systemAvailability()(path) == .present ? path : nil
     }
 
     // MARK: - Zobrazenie
@@ -824,7 +845,29 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         case .tidy: tidyFolder()
         case .aiPlan: aiPlan()
         case .wipeDevice:
-            DeviceWipeFlow.start(window: window, showTransfers: { [weak self] in self?.onShowTransfers?() }) { [weak self] text in
+            // Ako v okne na Linuxe: kým beží prenos, nevymazáva sa; pri potvrdení sa to kontroluje znova podľa konkrétneho zariadenia.
+            if deviceWorkActivity().any { DeviceWipeFlow.showBusyAlert(on: window); return }
+            DeviceWipeFlow.start(window: window, showTransfers: { [weak self] in self?.onShowTransfers?() },
+                                 isBusy: { [weak self] mounts in self?.deviceIsBusy(mountPoints: mounts) ?? false }) { [weak self] text in
+                self?.statusLabel.stringValue = text
+            }
+        case .renameDevice:
+            if deviceWorkActivity().any { DeviceWipeFlow.showBusyAlert(on: window); return }
+            DeviceLabelFlow.start(window: window, beforeRename: { [weak self] oldMount in
+                // Panely vo zväzku sa po premenovaní presunú do jeho nového prípojného bodu (inak by ostali na zmiznutej ceste).
+                let inside = [self?.left, self?.right].compactMap { $0 }.filter { !$0.isRemote && !oldMount.isEmpty && ($0.path == oldMount || $0.path.hasPrefix(oldMount + "/")) }
+                let suffixes = inside.map { String($0.path.dropFirst(oldMount.count)) }
+                let panes = [self?.left, self?.right].compactMap { $0 }.filter { !$0.isRemote }
+                return { newMount in
+                    guard !newMount.isEmpty else { return }
+                    // Karty v pozadí len dostanú novú uloženú cestu; aktívna karta sa presunie nižšie. Pri zlyhaní (prázdny newMount) sa nič nemení.
+                    if !oldMount.isEmpty && newMount != oldMount { panes.forEach { $0.retargetInactiveTabs(from: oldMount, to: newMount) } }
+                    for (pane, suffix) in zip(inside, suffixes) {
+                        let target = newMount + suffix
+                        pane.navigate(to: RsyncCommand.isDirectory(target) ? target : newMount)
+                    }
+                }
+            }, isBusy: { [weak self] mounts in self?.deviceIsBusy(mountPoints: mounts) ?? false }) { [weak self] text in
                 self?.statusLabel.stringValue = text
             }
         case .aiAgent: openAIAgent()
@@ -833,6 +876,24 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         case .manageJobs: manageJobs()
         case .scheduleJob: scheduleDialog()
         }
+    }
+
+    /// Rozbehnutá práca, ktorá by mohla siahať na zariadenie: lokálne cesty prenosov (aj čakajúcich, pozastavených, ssh+tar
+    /// a spustených plánovačom – všetky sú `RsyncJob`) a príznak „nezistiteľné“ pre prácu bez známych ciest: úloha
+    /// Prepísať a zmazať (okrem vymazaní zariadení, tie stráži zámok disku), otvorené porovnanie priečinkov, rozbaľovanie z archívu.
+    private func deviceWorkActivity() -> (paths: [String], unknown: Bool, any: Bool) {
+        let active = (jobs?() ?? []).filter { $0.state.isActive }
+        var paths: [String] = []
+        for job in active { paths += job.options.sources + [job.options.destination] }
+        let shredding = ShredTasks.all.contains { $0.isActive && !$0.isDeviceWipe }
+        let comparing = compare?.isComparing == true
+        let unknown = shredding || comparing || extracting > 0
+        return (paths, unknown, !active.isEmpty || unknown)
+    }
+
+    private func deviceIsBusy(mountPoints: [String]) -> Bool {
+        let work = deviceWorkActivity()
+        return DeviceBusy.conflict(mountPoints: mountPoints, activePaths: work.paths, unknown: work.unknown)
     }
 
     @objc private func copyAction() { run(.copy) }
@@ -886,8 +947,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             return
         }
         statusLabel.stringValue = L("Rozbaľujem z archívu…")
+        extracting += 1
         ArchiveReader.extract(sources) { [weak self] extracted, failure in
             guard let self else { return }
+            self.extracting -= 1
             self.statusLabel.stringValue = ""
             guard let extracted else {
                 self.warn(L("Z archívu sa nepodarilo rozbaliť"), failure ?? "")

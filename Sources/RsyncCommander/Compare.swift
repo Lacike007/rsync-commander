@@ -182,8 +182,16 @@ enum FolderCompare {
         return run
     }
 
-    /// Zoznam súborov pre `rsync --files-from`.
+    /// Cesta z výstupu rsyncu (možno nepriateľský server) smie byť len relatívna a bez „..“.
+    static func isSafeRelative(_ path: String) -> Bool {
+        !path.isEmpty && !path.hasPrefix("/") && !path.contains("\n") && !path.contains("\0")
+            && !path.components(separatedBy: "/").contains("..")
+    }
+
+    /// Zoznam súborov pre `rsync --files-from`; nebezpečné cesty (absolútne, s „..“) vynechá.
     static func writeList(_ paths: [String]) -> String? {
+        let paths = paths.filter(isSafeRelative)
+        guard !paths.isEmpty else { return nil }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-files-\(UUID().uuidString).txt")
         // Len pre vlastníka: na Linuxe je dočasný priečinok spoločné /tmp.
         // Každý záznam s "./": rsync inak berie riadky začínajúce # alebo ; za komentár.
@@ -210,6 +218,8 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
     private let toPanes = NSButton()
     private var items: [CompareItem] = []
     private var run: FolderCompare.Run?
+    /// Práve beží porovnávanie (číta oba priečinky). Otvorené okno s hotovým výsledkom sa nepočíta.
+    private(set) var isComparing = false
     private weak var parent: NSWindow?
 
     private let left: String
@@ -228,7 +238,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         let base = (root as NSString).standardizingPath
         return items.filter { !$0.ambiguous && ($0.kind != (left ? .onlyRight : .onlyLeft)) }
             .filter { item in
-                !item.path.hasPrefix("/") && !item.path.components(separatedBy: "/").contains("..")
+                FolderCompare.isSafeRelative(item.path)
                     && ((root as NSString).appendingPathComponent(item.path) as NSString).standardizingPath.hasPrefix(base == "/" ? "/" : base + "/")
             }
             .map { (root as NSString).appendingPathComponent($0.path) }
@@ -398,6 +408,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     private func start() {
         run?.cancel()
+        isComparing = true
         items = []
         summarize.isEnabled = false
         toPanes.isEnabled = false
@@ -409,6 +420,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         run = FolderCompare.compare(left: left, right: right, options: options,
                                     checksum: checksum.state == .on) { [weak self] items, failure in
             guard let self else { return }
+            self.isComparing = false
             self.spinner.stopAnimation(nil)
             self.again.isEnabled = true
             self.items = items ?? []
@@ -473,6 +485,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
 
     @objc private func closeTapped() {
         run?.cancel()
+        isComparing = false     // po zrušení sa dokončenie nezavolá
         parent?.endSheet(panel)
     }
 
@@ -482,7 +495,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
         guard !checked.isEmpty else { return }
         var jobs: [JobOptions] = []
         for (toRight, source, target) in [(true, left, right), (false, right, left)] {
-            let paths = checked.filter { $0.toRight == toRight }.map { $0.path }
+            let paths = checked.filter { $0.toRight == toRight }.map { $0.path }.filter(FolderCompare.isSafeRelative)
             guard !paths.isEmpty, let list = FolderCompare.writeList(paths) else { continue }
             var job = options
             job.mode = .copy
@@ -494,6 +507,7 @@ final class CompareController: NSObject, NSTableViewDataSource, NSTableViewDeleg
             jobs.append(job)
         }
         run?.cancel()
+        isComparing = false     // po zrušení sa dokončenie nezavolá
         parent?.endSheet(panel)
         onSync?(jobs)
     }

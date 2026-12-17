@@ -84,6 +84,8 @@ linux_package() {
         && dpkg-deb -c dist/rsync-commander-cli_\${V}_*.deb | grep -q usr/bin/rscc \
         && dpkg-deb -c dist/rsync-commander_\${V}_all.deb | grep -q usr/lib/rsync-commander/rsync_commander.py \
         && dpkg-deb -c dist/rsync-commander-cli_\${V}_*.deb | grep -q usr/lib/rsync-commander/rsc_wipe.py \
+        && dpkg-deb -c dist/rsync-commander-cli_\${V}_*.deb | grep -q usr/lib/rsync-commander/rsc_label.py \
+        && dpkg-deb -c dist/rsync-commander-cli_\${V}_*.deb | grep -q usr/lib/rsync-commander/rscc_mcp.py \
         && dpkg-deb -f dist/rsync-commander_\${V}_all.deb Depends | grep -q \"rsync-commander-cli (= \$V)\" \
         && echo 'balíky v poriadku'"
 }
@@ -110,7 +112,7 @@ windows_python() {   # windows_python <skript v tui\linux>
     win "$WIN_ENV; cd '$RSC_TEST_WINDOWS_DIR\\tui'; & '$RSC_TEST_WINDOWS_PYTHON' linux\\$1 2>&1 | ForEach-Object { \"\$_\" }; exit \$LASTEXITCODE"
 }
 windows_wipe_shred() {   # skutočné Windows API (GetSystemWindowsDirectoryW, ShellExecute…) – mimo Windowsu sa len predstierajú
-    windows_python wipe_selftest.py && windows_python shred_selftest.py
+    windows_python wipe_selftest.py && windows_python label_selftest.py && windows_python shred_selftest.py
 }
 windows_qt() {
     local dir="$RSC_TEST_WINDOWS_DIR"

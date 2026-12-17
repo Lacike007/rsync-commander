@@ -98,12 +98,18 @@ func modeFlag(_ flag: String) -> Int? {
 }
 
 #if canImport(AppKit)
+if let flag = modeFlag("--status-icon-preview"), flag + 1 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --status-icon-preview chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
 if let flag = modeFlag("--status-icon-preview"), flag + 1 < CommandLine.arguments.count {
     Icons.writeStatusPreview(to: CommandLine.arguments[flag + 1])
     exit(0)
 }
 
 // Všetky dialógy do PNG (kontrola rozloženia bez obrazovky): --dialog-snapshots <priečinok>
+if let flag = modeFlag("--dialog-snapshots"), flag + 1 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --dialog-snapshots chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
 if let flag = modeFlag("--dialog-snapshots"), flag + 1 < CommandLine.arguments.count {
     _ = NSApplication.shared
     let out = URL(fileURLWithPath: CommandLine.arguments[flag + 1])
@@ -211,6 +217,9 @@ if let flag = modeFlag("--dialog-snapshots"), flag + 1 < CommandLine.arguments.c
 }
 
 // Karty Nastavení do PNG (kontrola rozloženia bez obrazovky): --settings-snapshot <priečinok>
+if let flag = modeFlag("--settings-snapshot"), flag + 1 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --settings-snapshot chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
 if let flag = modeFlag("--settings-snapshot"), flag + 1 < CommandLine.arguments.count {
     _ = NSApplication.shared
     SettingsWindowController.writeSnapshots(to: CommandLine.arguments[flag + 1])
@@ -402,6 +411,9 @@ if (modeFlag("--keychain-selftest") != nil) {
 
 // Výpis priečinka pre okno na Linuxe, v JSON: --list-json <cesta | server:/cesta | /archív.zip/vnútri> [--hidden]
 // Odpoveď je jeden objekt: {"entries":[{"name","path","dir","size","mtime"}]} alebo {"error":"…"}.
+if let flag = modeFlag("--list-json"), flag + 1 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --list-json chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
 if let flag = modeFlag("--list-json"), flag + 1 < CommandLine.arguments.count {
     let target = CommandLine.arguments[flag + 1]
     let hidden = CommandLine.arguments.contains("--hidden")
@@ -459,6 +471,9 @@ if let flag = modeFlag("--list-json"), flag + 1 < CommandLine.arguments.count {
 }
 
 // Test výpisu priečinka: --list <cesta alebo server:/cesta>
+if let flag = modeFlag("--list"), flag + 1 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --list chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
 if let flag = modeFlag("--list"), flag + 1 < CommandLine.arguments.count {
     let target = CommandLine.arguments[flag + 1]
     let done: ([FileEntry]?, String?) -> Void = { entries, failure in
@@ -1281,6 +1296,9 @@ if (modeFlag("--shell-list-selftest") != nil) {
 
 // AI cez API proti skúšobnému serveru (scripts/testing/fake_ai_server.py): --ai-api-selftest <adresa>
 #if canImport(AppKit)
+if let flag = modeFlag("--ai-api-selftest"), flag + 1 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --ai-api-selftest chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
 if let flag = modeFlag("--ai-api-selftest"), flag + 1 < CommandLine.arguments.count {
     let base = CommandLine.arguments[flag + 1]
     // Skutočné nastavenia AI sa po teste vrátia (test beží aj na počítači, kde ich niekto používa).
@@ -1407,6 +1425,9 @@ if (modeFlag("--update-check") != nil) {
 }
 
 // Výpis priečinka vnútri archívu: --archive-list </cesta/archív.zip[/vnútri]>
+if let flag = modeFlag("--archive-list"), flag + 1 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --archive-list chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
 if let flag = modeFlag("--archive-list"), flag + 1 < CommandLine.arguments.count {
     guard let location = Archives.split(CommandLine.arguments[flag + 1]) else { print("chyba: nie je archív"); exit(1) }
     let (tree, failure) = ArchiveReader.read(location.archive)
@@ -1418,6 +1439,9 @@ if let flag = modeFlag("--archive-list"), flag + 1 < CommandLine.arguments.count
 }
 
 // Rozbalenie položiek z archívu do dočasného priečinka, vypíše cesty: --archive-extract </cesta/archív.zip/položka>...
+if let flag = modeFlag("--archive-extract"), flag + 1 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --archive-extract chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
 if let flag = modeFlag("--archive-extract"), flag + 1 < CommandLine.arguments.count {
     ArchiveReader.extract(Array(CommandLine.arguments[(flag + 1)...])) { paths, failure in
         guard let paths else { print("chyba: \(failure ?? "")"); exit(1) }
@@ -1574,6 +1598,9 @@ func imageSelfTest() -> Bool {
 // Rýchle akcie nad obrázkami (sips, PDFKit): --image-selftest
 // Do Koša (pre rscc rm na macOS): --trash <cesta>… ; chyby po riadkoch, kód 1 pri chybe.
 #if os(macOS)
+if let flag = modeFlag("--trash"), flag + 1 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --trash chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
 if let flag = modeFlag("--trash"), flag + 1 < CommandLine.arguments.count {
     var failedAny = false
     var handled = 0
@@ -1921,6 +1948,276 @@ for pairMode in ["--pair-check", "--pair-setup", "--pair-forget"] {
     exit(0)
 }
 
+// Odhad zostávajúceho času prenosu: --eta-selftest
+if modeFlag("--eta-selftest") != nil {
+    let failures = TransferEstimate.selfTest()
+    for failure in failures { print("FAIL \(failure)") }
+    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
+    exit(failures.isEmpty ? 0 : 1)
+}
+
+// Kam sa panel presunie, keď jeho priečinok alebo disk zmizne, a východzie priečinky panelov: --panehome-selftest
+if modeFlag("--panehome-selftest") != nil {
+    let failures = PaneHome.selfTest()
+    for failure in failures { print("FAIL \(failure)") }
+    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
+    exit(failures.isEmpty ? 0 : 1)
+}
+
+// Poistky proti strate dát: cieľ je zdroj, zrkadlenie z prázdneho zdroja, presun cez ssh+tar, zoznam z porovnania: --guard-selftest
+if modeFlag("--guard-selftest") != nil {
+    var failures: [String] = []
+    func check(_ ok: Bool, _ what: String) { if !ok { failures.append(what) } }
+    let fm = FileManager.default
+    let base = (NSTemporaryDirectory() as NSString).appendingPathComponent("rsc-guard-" + UUID().uuidString)
+    try? fm.createDirectory(atPath: base, withIntermediateDirectories: true)
+    // realpath(3), nie Foundation (tá z „/private/var“ spraví „/var“)
+    let root: String = {
+        guard let p = realpath(base, nil) else { return URL(fileURLWithPath: base).resolvingSymlinksInPath().path }
+        defer { free(p) }
+        return String(cString: p)
+    }()
+    func put(_ path: String, _ text: String = "x") {
+        try? fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        fm.createFile(atPath: path, contents: Data(text.utf8))
+    }
+    func job(_ mode: JobMode, _ sources: [String], _ destination: String, contents: Bool = false) -> JobOptions {
+        var o = JobOptions(sources: sources, destination: destination)
+        o.mode = mode
+        o.contentsOnly = contents
+        return o
+    }
+    put(root + "/a/f")
+    try? fm.createDirectory(atPath: root + "/b", withIntermediateDirectories: true)
+    try? fm.createDirectory(atPath: root + "/prazdny", withIntermediateDirectories: true)
+    #if !os(Windows)
+    try? fm.createSymbolicLink(atPath: root + "/link", withDestinationPath: root + "/a")
+    check(TransferGuard.selfProblem(job(.move, [root + "/a/f"], root + "/link")) != nil, "presun súboru do toho istého priečinka cez odkaz")
+    check(TransferGuard.selfProblem(job(.move, [root + "/a/f"], root + "/link/")) != nil, "presun súboru do toho istého priečinka (lomka)")
+    check(TransferGuard.selfProblem(job(.move, [root + "/link"], root + "/a", contents: true)) != nil, "presun obsahu cez odkaz do seba")
+    check(TransferGuard.selfProblem(job(.copy, [root + "/a/f"], root + "/link")) != nil, "kopírovanie súboru na seba cez odkaz")
+    check(TransferGuard.selfProblem(job(.mirror, [root + "/link"], root + "/a", contents: true)) != nil, "zrkadlenie priečinka do seba cez odkaz")
+    #endif
+    check(TransferGuard.selfProblem(job(.move, [root + "/a/f"], root + "/a")) != nil, "presun súboru do jeho priečinka")
+    check(TransferGuard.selfProblem(job(.move, [root + "/a"], root + "/a/x/y")) != nil, "presun priečinka do seba")
+    check(TransferGuard.selfProblem(job(.mirror, [root + "/a"], root + "/a/x", contents: true)) != nil, "zrkadlenie obsahu do podpriečinka")
+    check(TransferGuard.selfProblem(job(.mirror, [root + "/a"], root)) != nil, "zrkadlenie priečinka do jeho rodiča (cieľ = zdroj)")
+    // Case-insensitive disk (macOS): ten istý priečinok pod iným zápisom.
+    if fm.fileExists(atPath: root + "/A") {
+        check(TransferGuard.selfProblem(job(.move, [root + "/a/f"], root + "/A")) != nil, "iná veľkosť písmen je ten istý priečinok")
+    }
+    // Bežné prípady ostanú povolené.
+    check(TransferGuard.selfProblem(job(.copy, [root + "/a/f"], root + "/b")) == nil, "kopírovanie súboru do súrodenca")
+    check(TransferGuard.selfProblem(job(.move, [root + "/a/f"], root + "/b")) == nil, "presun súboru do súrodenca")
+    check(TransferGuard.selfProblem(job(.mirror, [root + "/a"], root + "/b", contents: true)) == nil, "zrkadlenie A → B na tom istom disku")
+    check(TransferGuard.selfProblem(job(.mirror, [root + "/a"], root + "/b")) == nil, "zrkadlenie priečinka do B")
+    check(TransferGuard.selfProblem(job(.move, [root + "/a"], root + "/novy/priecinok")) == nil, "presun do ešte neexistujúceho cieľa")
+    check(TransferGuard.selfProblem(job(.copy, [root + "/a"], root + "/a/x", contents: true)) == nil, "kopírovanie obsahu do podpriečinka sa nemaže")
+    check(TransferGuard.selfProblem(job(.move, [root + "/a/f"], "srv:/x")) == nil, "server sa nekontroluje")
+    // Zrkadlenie z prázdneho zdroja.
+    check(TransferGuard.emptySourceProblem(job(.mirror, [root + "/prazdny"], root + "/b", contents: true)) != nil, "zrkadlenie z prázdneho priečinka")
+    check(TransferGuard.emptySourceProblem(job(.mirror, [root + "/prazdny"], root + "/b")) != nil, "zrkadlenie prázdneho priečinka")
+    check(TransferGuard.emptySourceProblem(job(.mirror, [root + "/a"], root + "/b", contents: true)) == nil, "neprázdny zdroj")
+    check(TransferGuard.emptySourceProblem(job(.copy, [root + "/prazdny"], root + "/b")) == nil, "kopírovanie prázdneho priečinka je v poriadku")
+    put(root + "/skryty/.x")
+    check(TransferGuard.emptySourceProblem(job(.mirror, [root + "/skryty"], root + "/b", contents: true)) == nil, "priečinok len so skrytým súborom nie je prázdny")
+    // „..“ za odkazom sa rozkladá fyzicky (nie lexikálne): w/lnk -> w/deep/x, súbor w/deep/a/f.
+    #if !os(Windows)
+    put(root + "/w/deep/a/f")
+    try? fm.createDirectory(atPath: root + "/w/deep/x", withIntermediateDirectories: true)
+    try? fm.createDirectory(atPath: root + "/w/a", withIntermediateDirectories: true)
+    try? fm.createSymbolicLink(atPath: root + "/w/lnk", withDestinationPath: root + "/w/deep/x")
+    check(TransferGuard.physical(root + "/w/lnk/../a").path == root + "/w/deep/a", "physical: .. za odkazom ide do rodiča cieľa \(TransferGuard.physical(root + "/w/lnk/../a"))")
+    check(TransferGuard.selfProblem(job(.move, [root + "/w/deep/a/f"], root + "/w/lnk/../a")) != nil, "presun do priečinka zdroja cez ../ za odkazom")
+    check(TransferGuard.selfProblem(job(.move, [root + "/w/lnk/../a/f"], root + "/w/deep/a")) != nil, "zdroj cez ../ za odkazom, cieľ je jeho skutočný priečinok")
+    check(TransferGuard.selfProblem(job(.move, [root + "/w/lnk/../a/f"], root + "/w/a")) == nil, "zdroj cez ../ za odkazom, cieľ je lexikálny sused: iný priečinok")
+    check(TransferGuard.selfProblem(job(.move, [root + "/w/deep/a/f"], root + "/w/a")) == nil, "lexikálne rovnaké meno, ale iný priečinok: povolené")
+    check(TransferGuard.selfProblem(job(.mirror, [root + "/w/lnk/../a"], root + "/w/deep/a", contents: true)) != nil, "zrkadlenie cez ../ za odkazom do seba")
+    // Visiaci odkaz ako cieľ sa rozloží cez svoj cieľ (priečinok zdroja, ešte neexistuje podpriečinok).
+    try? fm.createSymbolicLink(atPath: root + "/w/dang", withDestinationPath: root + "/w/deep/a/novy")
+    check(TransferGuard.selfProblem(job(.move, [root + "/w/deep/a"], root + "/w/dang")) != nil, "visiaci odkaz ako cieľ vnútri zdroja")
+    check(TransferGuard.selfProblem(job(.move, [root + "/b"], root + "/w/dang")) == nil, "visiaci odkaz ako cieľ mimo zdroja")
+    #endif
+    // Zrkadlenie zo zdroja, ktorý rsync vidí ako prázdny (.DS_Store, vzory vylúčenia, zoznam preskočených).
+    put(root + "/dsonly/.DS_Store")
+    check(TransferGuard.emptySourceProblem(job(.mirror, [root + "/dsonly"], root + "/b", contents: true)) != nil, "len .DS_Store je prázdny zdroj")
+    do {
+        var keep = job(.mirror, [root + "/dsonly"], root + "/b", contents: true); keep.excludeDSStore = false
+        check(TransferGuard.emptySourceProblem(keep) == nil, "s .DS_Store ponechaným nie je prázdny")
+        put(root + "/pat/a.tmp"); put(root + "/pat/b.tmp"); put(root + "/pat/cache/x")
+        var pat = job(.mirror, [root + "/pat"], root + "/b", contents: true)
+        pat.excludes = "*.tmp, cache/"
+        check(TransferGuard.emptySourceProblem(pat) != nil, "všetko padne pod vzory vylúčenia")
+        pat.excludes = "*.tmp"
+        check(TransferGuard.emptySourceProblem(pat) == nil, "priečinok cache prežije")
+        pat.excludes = "[ab].tmp, cache/"
+        check(TransferGuard.emptySourceProblem(pat) != nil, "vzor s [..] pokryje všetko (rsync ho vyhodnotí sám)")
+        pat.excludes = "[ab].tmp"
+        check(TransferGuard.emptySourceProblem(pat) == nil, "vzor s [..]: priečinok cache prežije")
+        pat.excludes = "?.tmp, /cache"
+        check(TransferGuard.emptySourceProblem(pat) != nil, "? a ukotvený vzor")
+        let list = root + "/skiplist.txt"
+        put(list, "a.tmp\nb.tmp\ncache\n")
+        var sk = job(.mirror, [root + "/pat"], root + "/b", contents: true); sk.skipListPath = list
+        check(TransferGuard.emptySourceProblem(sk) != nil, "zoznam preskočených pokrýva všetko")
+        put(list, "a.tmp\n")
+        check(TransferGuard.emptySourceProblem(sk) == nil, "zoznam preskočených pokrýva len časť")
+        put(root + "/hid/.hidden")
+        check(TransferGuard.emptySourceProblem(job(.mirror, [root + "/hid"], root + "/b", contents: true)) == nil, "iný skrytý súbor ako .DS_Store nie je prázdny")
+        check(TransferGuard.emptySourceProblem(job(.mirror, [root + "/w/lnk/../a"], root + "/b", contents: true)) == nil, "zdroj cez ../ za odkazom sa číta fyzicky")
+    }
+    check(RsyncCommand.isToleratedSkipDifference(">f.st...... a b") && !RsyncCommand.isToleratedSkipDifference(">f+++++++++ a")
+          && !RsyncCommand.isToleratedSkipDifference("*deleting   a") && !RsyncCommand.isToleratedSkipDifference("cd..t...... d/")
+          && RsyncCommand.isToleratedSkipDifference("cLc........ a/lnk -> f1") && !RsyncCommand.isToleratedSkipDifference("cL+++++++++ l"),
+          "preskočené rozdiely: zmenený existujúci súbor alebo odkaz, nie chýbajúca položka")
+    // Zacyklené odkazy: jeden rozpočet na celé rozloženie (exponenciálny rozbeh visel).
+    #if !os(Windows)
+    do {
+        try? fm.createDirectory(atPath: root + "/lp/d1", withIntermediateDirectories: true)
+        put(root + "/lp/s/f")
+        try? fm.createSymbolicLink(atPath: root + "/lp/x", withDestinationPath: "d1/../x/../x")
+        let t0 = Date()
+        check(TransferGuard.physicalLimited(root + "/lp/x/y") == nil, "zacyklený odkaz sa nedá rozložiť")
+        check(TransferGuard.selfProblem(job(.move, [root + "/lp/s"], root + "/lp/x/y")) == TransferGuard.unresolvableMessage, "presun na zacyklený cieľ sa odmietne")
+        check(TransferGuard.selfProblem(job(.copy, [root + "/lp/s"], root + "/lp/x/y")) == nil, "kopírovanie na zacyklený cieľ nechá rsync zlyhať")
+        check(TransferGuard.emptySourceProblem(job(.mirror, [root + "/lp/x"], root + "/b", contents: true)) == TransferGuard.unresolvableMessage, "zrkadlenie zo zacykleného zdroja sa odmietne")
+        check(Date().timeIntervalSince(t0) < 1.0, "zacyklené odkazy: rýchlo")
+    }
+    // Vzory, ktoré vlastné porovnanie nevie vyhodnotiť, rozhoduje rsync sám.
+    do {
+        put(root + "/ex/ab/f")
+        var ex = job(.mirror, [root + "/ex"], root + "/b", contents: true)
+        ex.excludes = "a[a-z]"
+        check(TransferGuard.emptySourceProblem(ex) != nil, "a[a-z] pokryje jedinú položku")
+        ex.excludes = "x[a-z]"
+        check(TransferGuard.emptySourceProblem(ex) == nil, "x[a-z] nepokryje nič")
+        ex.excludes = ""
+        ex.extraArgs = "--exclude=a?"
+        check(TransferGuard.emptySourceProblem(ex) != nil, "voľba navyše s filtrom sa uplatní")
+        ex.extraArgs = "--exclude a[a-z] --remove-source-files"
+        check(RsyncCommand.filterArguments(fromExtra: ex.extraArgs) == ["--exclude", "a[a-z]"], "z voľby navyše len filtre")
+        let list = root + "/exskip.txt"
+        put(list, "- ab\n")
+        var sk = job(.mirror, [root + "/ex"], root + "/b", contents: true); sk.skipListPath = list
+        check(TransferGuard.emptySourceProblem(sk) != nil, "zoznam s pravidlom „- “ pokryje položku")
+        put(list, "- cache\n")
+        check(TransferGuard.emptySourceProblem(sk) == nil, "zoznam s pravidlom „- “ nepokryje položku")
+        // Výpis zlyhá (neexistujúci rsync): nevyhodnotiteľný vzor sa berie ako pokrývajúci.
+        var ex2 = job(.mirror, [root + "/ex"], root + "/b", contents: true); ex2.excludes = "a[a-z]"
+        check(TransferGuard.survivingTopLevelCount(ex2, directory: root + "/ex", tool: RsyncTool(path: "/nonexistent/rsync", version: "?", isModern: false)) == nil, "výpis bez rsyncu vráti nil")
+    }
+    #endif
+    // Dlhý riadok sa reže podľa jednotiek UTF-16, nie podľa grafémov.
+    do {
+        let long = "e" + String(repeating: "\u{301}", count: 1_000_000)
+        let cut = String(decoding: Array(long.utf16.prefix(RsyncJob.maxLineLength)), as: UTF16.self)
+        check(cut.utf16.count <= RsyncJob.maxLineLength, "rezanie dlhého riadku podľa UTF-16")
+    }
+    check(TransferGuard.matchesSimpleExclude("*.tmp", name: "x.tmp", isDir: false, anchoredOK: false)
+          && !TransferGuard.matchesSimpleExclude("cache/", name: "cache", isDir: false, anchoredOK: false)
+          && !TransferGuard.matchesSimpleExclude("a/b", name: "a", isDir: true, anchoredOK: true), "vzory vylúčenia")
+    // Úloha sa nespustí a nič sa nezmení (celá cesta cez RsyncJob.start).
+    #if !os(Windows)
+    for (mode, src, dst, contents) in [(JobMode.move, root + "/a/f", root + "/link", false), (JobMode.mirror, root + "/prazdny", root + "/b", true)] {
+        put(root + "/b/zostane")
+        let j = RsyncJob(options: job(mode, [src], dst, contents: contents), tool: RsyncTool.current)
+        j.start()
+        var refused = false
+        if case .failed = j.state { refused = true }
+        check(refused && fm.fileExists(atPath: root + "/a/f") && fm.fileExists(atPath: root + "/b/zostane"), "RsyncJob odmietne \(mode)")
+        try? fm.removeItem(at: j.logURL)
+        try? fm.removeItem(at: j.doneURL)
+    }
+    #endif
+
+    // Presun cez ssh+tar maže len to, čo sa archivovalo a nezmenilo.
+    do {
+        let top = root + "/top"
+        put(top + "/a", "aaaaa"); put(top + "/b", "bbbbb"); put(top + "/s", String(repeating: "s", count: 2000))
+        put(top + "/n/x", "xx")
+        try? fm.createDirectory(atPath: top + "/sub", withIntermediateDirectories: true)
+        #if !os(Windows)
+        mkfifo(top + "/fifo", 0o600)
+        #endif
+        let log = ArchiveLog()
+        var shrunk = false
+        let writer = TarWriter(excludes: [], write: { data in
+            // Hlavička súboru „s“: skrátiť ho skôr, než sa začne čítať (veľkosť v hlavičke už platí).
+            if data.count == 512, !shrunk, String(decoding: data.prefix(5), as: UTF8.self) == "top/s" {
+                shrunk = true
+                try? Data("kratky".utf8).write(to: URL(fileURLWithPath: top + "/s"))
+            }
+        }, log: log)
+        try? writer.archive(TarWriter.roots([top], contentsOnly: false))
+        check(shrunk && log.entries.contains { $0.path == top + "/s" && !$0.stable }, "súbor skrátený počas čítania je nestabilný")
+        // Po archivovaní: b narástol, vznikol nový súbor.
+        if let h = FileHandle(forWritingAtPath: top + "/b") { h.seekToEndOfFile(); h.write(Data("viac".utf8)); try? h.close() }
+        put(top + "/novy.txt")
+        let message = SSHCopy.removeLocal([top], contentsOnly: false, log: log, dropJunk: false)
+        check(message != nil, "presun s kýmsi zmeneným skončí chybou")
+        check(!fm.fileExists(atPath: top + "/a"), "nezmenený súbor sa zmazal")
+        check(!fm.fileExists(atPath: top + "/n") && !fm.fileExists(atPath: top + "/sub"), "prázdne priečinky po zmazaní zmizli")
+        check(fm.fileExists(atPath: top + "/b"), "zmenený súbor ostal")
+        check(fm.fileExists(atPath: top + "/s"), "súbor, ktorý sa menil počas čítania, ostal")
+        check(fm.fileExists(atPath: top + "/novy.txt"), "nový súbor ostal")
+        #if !os(Windows)
+        check(fm.fileExists(atPath: top + "/fifo"), "rúra sa neprenášala, ostala")
+        #endif
+        check(fm.fileExists(atPath: top), "priečinok s ponechanými súbormi ostal")
+        // Nič sa nemenilo: zmizne všetko, aj koreň.
+        let clean = root + "/clean"
+        put(clean + "/p/q.txt", "q"); put(clean + "/r.txt", "r")
+        let log2 = ArchiveLog()
+        try? TarWriter(excludes: [], write: { _ in }, log: log2).archive(TarWriter.roots([clean], contentsOnly: false))
+        check(SSHCopy.removeLocal([clean], contentsOnly: false, log: log2, dropJunk: false) == nil && !fm.fileExists(atPath: clean), "nezmenený strom sa zmazal celý")
+        // Len obsah priečinka: koreň ostane.
+        put(root + "/obsah/m.txt", "m")
+        let log3 = ArchiveLog()
+        try? TarWriter(excludes: [], write: { _ in }, log: log3).archive(TarWriter.roots([root + "/obsah"], contentsOnly: true))
+        check(SSHCopy.removeLocal([root + "/obsah"], contentsOnly: true, log: log3, dropJunk: false) == nil
+              && fm.fileExists(atPath: root + "/obsah") && !fm.fileExists(atPath: root + "/obsah/m.txt"), "obsah priečinka sa zmazal, priečinok ostal")
+    }
+    check(SSHCopy.isUnsafeRemoteRoot("") && SSHCopy.isUnsafeRemoteRoot("/") && SSHCopy.isUnsafeRemoteRoot(".")
+          && SSHCopy.isUnsafeRemoteRoot("~") && SSHCopy.isUnsafeRemoteRoot("..") && SSHCopy.isUnsafeRemoteRoot("a/../..")
+          && SSHCopy.isUnsafeRemoteRoot("//") && SSHCopy.isUnsafeRemoteRoot("x/."), "nebezpečné koreňové cesty na serveri")
+    check(!SSHCopy.isUnsafeRemoteRoot("/srv/data") && !SSHCopy.isUnsafeRemoteRoot("data/") && !SSHCopy.isUnsafeRemoteRoot("~/x") && !SSHCopy.isUnsafeRemoteRoot("a..b"),
+          "bežné cesty na serveri")
+    var ssh = job(.move, ["srv:"], root + "/dl"); ssh.viaSSH = true
+    if case .failure = SSHCopy.plan(ssh) {} else { check(false, "presun z koreňa domovského priečinka servera sa odmietne") }
+    ssh.sources = ["srv:/"]
+    if case .failure = SSHCopy.plan(ssh) {} else { check(false, "presun z koreňa servera sa odmietne") }
+    ssh.sources = ["srv:/srv/data"]
+    if case .success = SSHCopy.plan(ssh) {} else { check(false, "bežný presun zo servera sa pripraví") }
+
+    // Zoznam z porovnania neprepustí nepriateľské cesty.
+    check(FolderCompare.writeList(["/etc/passwd", "../x", "a/../../b", ""]) == nil, "zoznam: len nebezpečné cesty")
+    if let list = FolderCompare.writeList(["/etc/passwd", "ok/f.txt", "..", "d/z"]) {
+        let text = (try? String(contentsOfFile: list, encoding: .utf8)) ?? ""
+        check(text == "./ok/f.txt\n./d/z\n", "zoznam: bezpečné cesty ostanú, ostatné vypadnú")
+        try? fm.removeItem(atPath: list)
+    } else { check(false, "zoznam sa nezapísal") }
+
+    // Označenie „overené“ len pri úplnom overení.
+    var plain = job(.copy, ["/a"], "/b")
+    check(RsyncCommand.verifyCoversEverything(plain), "overenie bez preskakovania je úplné")
+    plain.ignoreExisting = true
+    check(!RsyncCommand.verifyCoversEverything(plain), "--ignore-existing: overenie nie je úplné")
+    plain.ignoreExisting = nil; plain.updateOnly = true
+    check(!RsyncCommand.verifyCoversEverything(plain), "--update: overenie nie je úplné")
+    plain.updateOnly = nil; plain.skipListPath = "/x"
+    check(RsyncCommand.verifyCoversEverything(plain), "zoznam preskočených: overenie je úplné (tie súbory sa neprenášali)")
+    check(RsyncCommand.isMissingInDestination(">f+++++++++ a b") && !RsyncCommand.isMissingInDestination(">fc........ a+++b"),
+          "overenie: chýbajúci súbor sa odlíši od zmeneného")
+    plain.skipListPath = nil; plain.ignoreExisting = true
+    check(!RsyncCommand.arguments(phase: .verify, options: plain, tool: RsyncTool.current).contains("--ignore-existing"),
+          "overenie nedostane --ignore-existing")
+
+    try? fm.removeItem(atPath: base)
+    for failure in failures { print("FAIL \(failure)") }
+    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
+    exit(failures.isEmpty ? 0 : 1)
+}
+
 if modeFlag("--pair-selftest") != nil {
     let failures = RemotePair.selfTest()
     for failure in failures { print("FAIL \(failure)") }
@@ -1931,10 +2228,12 @@ if modeFlag("--pair-selftest") != nil {
 #if os(macOS)
 var wipeSignalSources: [DispatchSourceSignal] = []
 #endif
-// Vymazanie celého USB kľúča / karty (macOS; Linux a Windows to robí linux/rsc_wipe.py):
+// Vymazanie celého USB kľúča / karty / externého disku (macOS; Linux a Windows to robí linux/rsc_wipe.py):
 //   --wipe-selftest                              pravidlá výberu zariadení bez skutočných zariadení
 //   --wipe-list                                  JSON: zariadenia, ktoré sa dajú vymazať (+ odmietnuté s dôvodom)
-//   --wipe-device <diskN> <exfat|fat32> <meno> <odtlačok>   prepíše a naformátuje; odtlačok z --wipe-list musí sedieť
+//   --wipe-device <diskN> <exfat|fat32> <meno> <odtlačok> [--method format|overwrite]
+//                                                prepíše (overwrite, predvolené) a naformátuje, alebo len naformátuje (format);
+//                                                odtlačok z --wipe-list musí sedieť
 #if os(macOS)
 // Prepis reči (whisper, ak je nainštalovaný): --transcribe <súbor>…  → JSON {"made": […]} alebo {"error": "…"}
 if let flag = modeFlag("--transcribe") {
@@ -1967,14 +2266,59 @@ if modeFlag("--wipe-list") != nil {
     if let data = try? JSONSerialization.data(withJSONObject: object) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
     exit(0)
 }
+// Skúška cesty „s heslom správcu“ BEZ hesla a bez zápisu: --wipe-admin-dryrun <diskN> <exfat|fat32> <meno> <odtlačok> [--method …]
+// Len s RSC_WIPE_TEST_IMAGES=1 a len pre obraz disku. `wipe` sa odpojí naozaj (obraz), prepisovanie/formát predstiera chybu
+// oprávnení, potom `wipeAsAdmin` prejde všetkými kontrolami a príkaz s heslom sa len vypíše (nespustí).
+if let flag = modeFlag("--wipe-admin-dryrun") {
+    let args = CommandLine.arguments
+    func emit(_ object: [String: Any]) {
+        if let data = try? JSONSerialization.data(withJSONObject: object) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
+    }
+    guard DeviceWipe.allowImages, flag + 4 < args.count, let fs = DeviceWipe.FileSystem(rawValue: args[flag + 2]),
+          let device = DeviceWipe.devices().ok.first(where: { $0.id == args[flag + 1] }), device.bus == "Disk Image",
+          RemotePair.sha256Hex(Data(device.identity.utf8)) == args[flag + 4] else {
+        emit(["ok": false, "error": "len pre obraz disku s RSC_WIPE_TEST_IMAGES=1 a správnym odtlačkom"]); exit(2)
+    }
+    let method: DeviceWipe.Method = args.contains("format") ? .format : .overwrite
+    let label = args[flag + 3]
+    let denied = DeviceWipe.Output(status: 1, out: "", err: "Error: ownership of the device is required")
+    var h = DeviceWipe.Hooks()
+    h.runStreaming = { _, _, _, _ in denied }
+    let realRun = h.run
+    h.run = { tool, a, c in a.first == "eraseDisk" ? denied : realRun(tool, a, c) }
+    let first = DeviceWipe.wipe(device, fs: fs, label: label, method: method, progress: { _ in }, cancelled: { false }, hooks: h)
+    emit(["step": "wipe", "needsAdmin": first.needsAdmin, "identityChangedByUnmount": first.reference.map { $0.identity != device.identity } ?? false,
+          "text": first.message])
+    var commands: [String] = []
+    var admin = DeviceWipe.Hooks()
+    admin.admin = { commands.append($0); return nil }
+    let good = DeviceWipe.wipeAsAdmin(device, fs: fs, label: label, method: method, reference: first.reference, hooks: admin)
+    emit(["step": "admin-check", "ok": good.ok, "text": good.message, "commands": commands])
+    var changed = first.reference
+    if var r = changed { r.partitions = r.partitions.map { var p = $0; p.uuid = "ZAMENENE"; return p }; changed = r }
+    let other = changed
+    commands = []
+    admin.listDevice = { _ in other }
+    let swapped = DeviceWipe.wipeAsAdmin(device, fs: fs, label: label, method: method, reference: first.reference, hooks: admin)
+    emit(["step": "swapped", "ok": swapped.ok, "text": swapped.message, "commands": commands])
+    exit(first.needsAdmin && good.ok && !swapped.ok && commands.count == 1 ? 0 : 1)
+}
 if let flag = modeFlag("--wipe-device") {
     let args = CommandLine.arguments
     func emit(_ object: [String: Any]) {
         if let data = try? JSONSerialization.data(withJSONObject: object) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
     }
     guard flag + 4 < args.count, let fs = DeviceWipe.FileSystem(rawValue: args[flag + 2]) else {
-        FileHandle.standardError.write(Data("použitie: --wipe-device <diskN> <exfat|fat32> <meno> <odtlačok>\n".utf8))
+        FileHandle.standardError.write(Data("použitie: --wipe-device <diskN> <exfat|fat32> <meno> <odtlačok> [--method format|overwrite]\n".utf8))
         exit(2)
+    }
+    var method = DeviceWipe.Method.overwrite
+    if let m = args.firstIndex(of: "--method") {
+        guard m + 1 < args.count, let parsed = DeviceWipe.Method(rawValue: args[m + 1]) else {
+            FileHandle.standardError.write(Data("použitie: --method format|overwrite\n".utf8))
+            exit(2)
+        }
+        method = parsed
     }
     let id = args[flag + 1], label = args[flag + 3], identity = args[flag + 4]
     guard let device = DeviceWipe.devices().ok.first(where: { $0.id == id }),
@@ -1982,7 +2326,8 @@ if let flag = modeFlag("--wipe-device") {
         emit(["done": true, "ok": false, "error": L("Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova.")])
         exit(1)
     }
-    // Zrušenie: SIGINT/SIGTERM alebo riadok „cancel“ na vstupe.
+    // Zrušenie: SIGINT/SIGTERM alebo riadok „cancel“ na vstupe. Druhé zrušenie aspoň 2 s po prvom (druhý signál alebo druhý
+    // riadok „cancel“) ukončí čakanie na zariadenie po zrušení prepisovania – zariadenie sa potom nenaformátuje.
     let cancelFlag = ShredTask(title: id, total: device.size)
     signal(SIGINT, SIG_IGN); signal(SIGTERM, SIG_IGN)
     for sig in [SIGINT, SIGTERM] {
@@ -1995,18 +2340,60 @@ if let flag = modeFlag("--wipe-device") {
         while let line = readLine() { if line == "cancel" { cancelFlag.cancel() } }
     }
     var last = Date.distantPast
-    let result = DeviceWipe.wipe(device, fs: fs, label: label, progress: { fraction in
+    let result = DeviceWipe.wipe(device, fs: fs, label: label, method: method, progress: { fraction in
         guard Date().timeIntervalSince(last) > 1 || fraction >= 1 else { return }
         last = Date()
         emit(["progress": fraction])
-    }, cancelled: { cancelFlag.isCancelled })
+    }, cancelled: { cancelFlag.isCancelled }, waiting: { text in
+        // Čaká sa na uvoľnenie zariadenia (po zrušení prepisovania macOS ešte dopisuje); prázdny text = čakanie skončilo.
+        if text.isEmpty { emit(["waiting": false]) } else {
+            if cancelFlag.isCancelled { cancelFlag.armStopWait() }   // druhý „cancel“ ≥ 2 s po prvom až po oznámení čakania
+            emit(["waiting": true, "text": text])
+        }
+    }, stopWaiting: { cancelFlag.isStopWaitRequested })
     emit(["done": true, "ok": result.ok, "cancelled": result.cancelled, "overwritten": result.overwritten,
           "needsAdmin": result.needsAdmin, "text": result.message])
     exit(result.ok ? 0 : (result.cancelled ? 130 : 1))
 }
+// Premenovanie zväzku USB kľúča / karty / externého disku (len meno; macOS; Linux a Windows to robí linux/rsc_label.py):
+//   --label-selftest                       pravidlá mena a overenia bez skutočných zariadení
+//   --label-list                           JSON: zväzky, ktoré sa dajú premenovať (+ odmietnuté s dôvodom)
+//   --label-device <diskNsM> <meno> <odtlačok>
+//                                          JSON {"ok":true,"name":…} alebo {"ok":false,"error":…}; odtlačok z --label-list musí sedieť
+if modeFlag("--label-selftest") != nil {
+    let failures = DeviceLabel.selfTest()
+    for failure in failures { print("FAIL \(failure)") }
+    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
+    exit(failures.isEmpty ? 0 : 1)
+}
+if modeFlag("--label-list") != nil {
+    let found = DeviceLabel.volumes()
+    let list: [[String: Any]] = found.ok.map { v in
+        ["id": v.id, "device": v.deviceID, "media": v.media, "name": v.name, "fs": v.fsType, "fsTitle": v.fsTitle, "size": v.size,
+         "mountPoint": v.mountPoint, "title": v.title, "identity": v.identity]
+    }
+    let object: [String: Any] = ["volumes": list, "refused": found.refused.map { ["id": $0.id, "name": $0.name, "reason": $0.reason] }]
+    if let data = try? JSONSerialization.data(withJSONObject: object) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
+    exit(0)
+}
+if let flag = modeFlag("--label-device") {
+    let args = CommandLine.arguments
+    guard flag + 3 < args.count, args[flag + 1].range(of: "^disk[0-9]+(s[0-9]+)?$", options: .regularExpression) != nil else {
+        FileHandle.standardError.write(Data("použitie: --label-device <diskNsM> <meno> <odtlačok>\n".utf8))
+        exit(2)
+    }
+    let result = DeviceLabel.rename(args[flag + 1], to: args[flag + 2], identity: args[flag + 3])
+    let object: [String: Any] = result.ok ? ["ok": true, "name": result.name, "mountPoint": result.newMount]
+                                          : ["ok": false, "error": result.message, "needsAdmin": result.needsAdmin]
+    if let data = try? JSONSerialization.data(withJSONObject: object) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
+    exit(result.ok ? 0 : 1)
+}
 #endif
 
 // Test veľkosti priečinka na serveri rovnakým príkazom ako v paneli: --remote-size <server:/cesta>
+if let flag = modeFlag("--remote-size"), flag + 1 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --remote-size chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
 if let flag = modeFlag("--remote-size"), flag + 1 < CommandLine.arguments.count,
    let remote = RemoteLocation(CommandLine.arguments[flag + 1]) {
     SSH.run(host: remote.host, command: "du -sk -- " + SSH.quote(remote.path)) { status, output in
@@ -2025,6 +2412,9 @@ if let flag = modeFlag("--exclude-patterns") {
 // Kontrola pred prepísaním (okno na Linuxe a Windowse): --overwrite-check [voľby prenosu] <cieľ> <zdroj>...
 // Voľby musia byť tie isté ako pri prenose (--contents, --excludes …) – inak by kontrola porovnávala iné
 // cesty než prenos a ten by prepisoval bez opýtania.
+if let flag = modeFlag("--overwrite-check"), flag + 2 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --overwrite-check chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
 if let flag = modeFlag("--overwrite-check"), flag + 2 < CommandLine.arguments.count {
     var options = JobOptions()
     var rest = Array(CommandLine.arguments[(flag + 1)...])
@@ -2056,6 +2446,9 @@ if let flag = modeFlag("--overwrite-check"), flag + 2 < CommandLine.arguments.co
 
 // Porovnanie priečinkov: --compare <vľavo> <vpravo> [--checksum] [--json] [--no-archive] [--keep-ds-store] [--excludes vzory]
 // S --json jeden riadok pre okno na Linuxe: {"items":[{"path","kind","toRight","checked"}]} alebo {"error":"…"}.
+if let flag = modeFlag("--compare"), flag + 2 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --compare chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
 if let flag = modeFlag("--compare"), flag + 2 < CommandLine.arguments.count {
     var rest = Array(CommandLine.arguments[(flag + 3)...])
     var options = JobOptions()
@@ -2218,7 +2611,8 @@ if let flag = modeFlag("--headless") {
         if json {
             var object: [String: Any] = ["text": text, "state": stateName(j.state), "file": j.currentFile,
                                          "phase": j.phaseKey]
-            if let percent = j.percent { object["percent"] = percent }
+            // Bez percent explicitne null: okno tak zahodí starú hodnotu pri zmene fázy (overenie, etapy prenosu).
+            object["percent"] = j.percent.map { $0 as Any } ?? NSNull()
             if text != last || !j.currentFile.isEmpty { line(object) }
         } else if text != last {
             print(text)

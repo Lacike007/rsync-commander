@@ -237,20 +237,60 @@ enum AIAPI {
 
     static func base64(_ data: Data) -> String { data.base64EncodedString() }
 
-    /// Presmerovania sa nenasledujú: kľúč v hlavičke by inak mohol odísť na inú adresu.
-    private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    /// Najväčšia prijatá odpoveď (najdlhšia legitímna je rádovo stovky kB); väčšia sa preruší.
+    static let maxResponseBytes = 4 * 1024 * 1024
+
+    /// Zbiera telo odpovede s horným limitom a bez presmerovaní.
+    private final class Collector: NSObject, URLSessionDataDelegate {
+        private var buffer = Data()
+        private var response: URLResponse?
+        private var tooBig = false
+        private let completion: (Data?, URLResponse?, Error?) -> Void
+        init(completion: @escaping (Data?, URLResponse?, Error?) -> Void) { self.completion = completion }
+
         func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
                         newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
             completionHandler(nil)
         }
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            self.response = response
+            if response.expectedContentLength > Int64(AIAPI.maxResponseBytes) {
+                tooBig = true
+                completionHandler(.cancel)
+            } else {
+                completionHandler(.allow)
+            }
+        }
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+            guard !tooBig else { return }
+            buffer.append(data)
+            if buffer.count > AIAPI.maxResponseBytes {
+                tooBig = true
+                buffer = Data()
+                dataTask.cancel()
+            }
+        }
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            session.finishTasksAndInvalidate()
+            if tooBig {
+                completion(nil, response, Failure(message: L("Odpoveď servera je príliš veľká.")))
+            } else {
+                completion(buffer, response ?? task.response, error)
+            }
+        }
     }
 
-    static let session: URLSession = {
+    /// Odošle požiadavku s vlastnou reláciou (limit veľkosti odpovede, bez presmerovaní). Úlohu sa dá zrušiť.
+    private static func fetch(_ request: URLRequest, completion: @escaping (Data?, URLResponse?, Error?) -> Void) -> URLSessionDataTask {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 600
         configuration.timeoutIntervalForResource = 900
-        return URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
-    }()
+        let session = URLSession(configuration: configuration, delegate: Collector(completion: completion), delegateQueue: nil)
+        let task = session.dataTask(with: request)
+        task.resume()
+        return task
+    }
 
     /// Telo a adresa požiadavky (bez odosielania – kvôli testom). `schema` = odpoveď ako JSON podľa schémy.
     static func request(provider: Provider, model: String, key: String?, system: String, prompt: String,
@@ -399,7 +439,7 @@ enum AIAPI {
             completion(.failure(error))
             return nil
         }
-        let task = session.dataTask(with: request) { data, response, error in
+        let task = fetch(request) { data, response, error in
             let result: Result<String, Error>
             if let error {
                 result = (error as NSError).code == NSURLErrorCancelled ? .failure(CancellationError()) : .failure(error)
@@ -408,7 +448,6 @@ enum AIAPI {
             }
             DispatchQueue.main.async { completion(result) }
         }
-        task.resume()
         return task
     }
 
@@ -433,7 +472,7 @@ enum AIAPI {
             request.setValue(key(provider) ?? "", forHTTPHeaderField: "x-goog-api-key")
         }
         request.timeoutInterval = 30
-        session.dataTask(with: request) { data, response, error in
+        _ = fetch(request) { data, response, error in
             let result: Result<[String], Error> = Result {
                 if let error { throw error }
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -441,7 +480,7 @@ enum AIAPI {
                 return modelNames(provider: provider, data: data ?? Data())
             }
             DispatchQueue.main.async { completion(result) }
-        }.resume()
+        }
     }
 
     static func modelNames(provider: Provider, data: Data) -> [String] {

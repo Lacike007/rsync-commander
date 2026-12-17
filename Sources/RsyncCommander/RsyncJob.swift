@@ -27,14 +27,32 @@ final class RsyncJob {
     private(set) var state: State = .running {
         didSet {
             if state == .running { KeepAwake.acquire(for: self) } else { KeepAwake.release(for: self) }
+            // Čas pozastavenia sa nepočíta ani do trvania, ani do rýchlosti a odhadu.
+            if state == .paused {
+                if pausedSince == nil { pausedSince = Date() }
+            } else if let since = pausedSince {
+                pausedTotal += Date().timeIntervalSince(since)
+                pausedSince = nil
+                sshWindow.reset()
+            }
         }
     }
+    private var pausedSince: Date?
+    private var pausedTotal: TimeInterval = 0
+    private var phasePausedBase: TimeInterval = 0
+    private var sshWindow = RateWindow()
     private(set) var phase: Phase = .transfer(removeSources: false)
     private(set) var percent: Int?
     private(set) var speed = ""
     private(set) var eta = ""
     private(set) var currentFile = ""
+    /// Prvých `maxDifferences` riadkov rozdielov; skutočný počet je v `differenceCount` (nepriateľský server by ich inak
+    /// vedel posielať bez konca).
     private(set) var differences: [String] = []
+    private(set) var differenceCount = 0
+    static let maxDifferences = 10_000
+    /// Dlhší riadok nie je riadok priebehu ani názov súboru, ktorému veríme; uchová sa len jeho začiatok.
+    static let maxLineLength = 500
     private(set) var errorLines: [String] = []
     /// Fáza overenia kontrolnými súčtami prebehla a zdroj s cieľom sa zhodujú.
     private(set) var verified = false
@@ -92,10 +110,17 @@ final class RsyncJob {
     private var pendingRestart = false
     private var legacyDone = 0
     private var legacyTotal = 0
+    /// Odhad zostávajúceho času z bajtov a percent (čas z riadku rsyncu nie je spoľahlivý, pozri TransferEstimate).
+    private var estimate = TransferEstimate()
+    private var phaseStarted = Date()
+
+    /// Riadky, ktoré rsync píše okrem názvov súborov (súhrn --stats, hlásenia, chyby) – nie sú „práve prenášaný súbor“.
+    private static let noiseRegex = try! NSRegularExpression(
+        pattern: #"^(?:Number of |Total |File list |Literal data|Matched data|sent |total size|Transfer starting|sending incremental|building file list|created directory|rsync[:(]|rsync error|rsync warning|ssh:|WARNING:|IO error|skipping |cannot |delta-transmission)"#)
 
     private static let progressRegex = try! NSRegularExpression(
-        pattern: #"^\s*([\d.,]+\w*)\s+(\d{1,3})%\s+(\S+/s)\s+(\d+:\d{2}:\d{2})"#)
-    private static let toCheckRegex = try! NSRegularExpression(pattern: #"to-ch(?:ec)?k=(\d+)/(\d+)"#)
+        pattern: #"^\s*([0-9.,]+[A-Za-z]*)\s+([0-9]{1,3})%\s+(\S+/s)\s+([0-9?]+:[0-9?]{2}:[0-9?]{2})"#)   // len ASCII číslice: `\d` pozná aj iné písma
+    private static let toCheckRegex = try! NSRegularExpression(pattern: #"to-ch(?:ec)?k=([0-9]+)/([0-9]+)"#)
     private static let itemizeRegex = try! NSRegularExpression(
         pattern: #"^(?:[<>ch][fdLDS][^ ]{7,14}|\*deleting) +(.+)$"#, options: .dotMatchesLineSeparators)   // U+2028/U+0085 v názve
 
@@ -147,6 +172,8 @@ final class RsyncJob {
     func start() {
         state = .running
         started = Date()
+        pausedTotal = 0
+        pausedSince = nil
         FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
         logHandle = try? FileHandle(forWritingTo: logURL)
         log("Rsync Commander – \(options.shortTitle)\nrsync \(tool.version) (\(tool.path))\n")
@@ -191,6 +218,12 @@ final class RsyncJob {
             return
         }
 
+        // Cieľ, ktorý je zároveň zdrojom, a zrkadlenie z prázdneho priečinka: nič sa nespustí ani nezmaže.
+        if let problem = TransferGuard.selfProblem(options) ?? TransferGuard.emptySourceProblem(options) {
+            finish(.failed(problem))
+            return
+        }
+
         if !RsyncCommand.isRemote(options.destination) && !options.dryRun && options.mode != .verify {
             let dest = RsyncCommand.normalizedDestination(options.destination)
             try? FileManager.default.createDirectory(atPath: dest, withIntermediateDirectories: true)
@@ -229,6 +262,7 @@ final class RsyncJob {
         } else if state == .paused {
             setFrozen(false)
             state = .running
+            estimate.resetSamples()   // pauza by zriedila rýchlosť
             log(L("\n[pokračujem]\n"))
         }
         onUpdate?(self)
@@ -305,7 +339,7 @@ final class RsyncJob {
             return parts.joined(separator: " · ")
         case .succeeded:
             if options.mode == .verify {
-                return differences.isEmpty ? L("✓ Zhoduje sa") : L("⚠︎ Rozdielov: \(differences.count)")
+                return differenceCount == 0 ? L("✓ Zhoduje sa") : L("⚠︎ Rozdielov: \(differenceCount)")
             }
             return L("✓ Hotovo") + (options.dryRun ? L(" (nanečisto)") : "") + (verified ? L(" · overené") : "")
                 + " · \(durationText)"
@@ -317,7 +351,8 @@ final class RsyncJob {
     }
 
     var durationText: String {
-        let secs = Int((finished ?? Date()).timeIntervalSince(started))
+        let paused = pausedTotal + (pausedSince.map { Date().timeIntervalSince($0) } ?? 0)
+        let secs = max(0, Int((finished ?? Date()).timeIntervalSince(started) - paused))
         if secs >= 3600 { return L("\(secs / 3600) h \(secs % 3600 / 60) min") }
         if secs >= 60 { return L("\(secs / 60) min \(secs % 60) s") }
         return "\(secs) s"
@@ -330,6 +365,10 @@ final class RsyncJob {
         percent = nil
         speed = ""
         eta = ""
+        estimate.reset()
+        phaseStarted = Date()
+        phasePausedBase = pausedTotal
+        sshWindow.reset()
         currentFile = ""
         legacyDone = 0
         legacyTotal = 0
@@ -363,7 +402,7 @@ final class RsyncJob {
         var input: Data?
         if let plan = pairPlan {
             // Server → server: rsync beží na A; skript ide ako jediný argument ssh, zoznamy súborov cez jeho vstup.
-            let rsyncArguments = RsyncCommand.arguments(phase: phase, options: options, tool: plan.tool, pair: plan)
+            let rsyncArguments = RsyncCommand.arguments(phase: phase, options: phaseOptions, tool: plan.tool, pair: plan)
             switch plan.payload(options) {
             case .failure(let message):
                 finish(.failed(message))
@@ -377,8 +416,8 @@ final class RsyncJob {
             args = SSH.options(for: plan.sourceHost) + ["-T", "--", plan.sourceHost, RemotePair.remoteCommand(script)]
             environment = SSH.environment(host: plan.sourceHost)
         } else {
-            args = RsyncCommand.arguments(phase: phase, options: options, tool: tool)
-            log("\n=== \(phase.title) ===\n$ \(RsyncCommand.display(phase: phase, options: options, tool: tool))\n")
+            args = RsyncCommand.arguments(phase: phase, options: phaseOptions, tool: tool)
+            log("\n=== \(phase.title) ===\n$ \(RsyncCommand.display(phase: phase, options: phaseOptions, tool: tool))\n")
             environment = SSH.environment(host: (options.sources + [options.destination]).compactMap { RemoteLocation($0)?.host }.first)
         }
 
@@ -628,16 +667,19 @@ final class RsyncJob {
             if stage == .upload {
                 verified = child.verified
                 differences = child.differences
+                differenceCount = child.differenceCount
             }
-            if stage == .checkSource, !child.differences.isEmpty {
+            if stage == .checkSource, child.differenceCount > 0 {
                 differences = child.differences
-                finish(.failed(L("Zdroj sa medzitým zmenil (rozdielov: \(child.differences.count)) – nič sa nezmazalo, dáta sú skopírované v cieli.")))
+                differenceCount = child.differenceCount
+                finish(.failed(L("Zdroj sa medzitým zmenil (rozdielov: \(child.differenceCount)) – nič sa nezmazalo, dáta sú skopírované v cieli.")))
                 return
             }
             runRelayStage(relayStage + 1)
         case .failed(let message):
             failedStatus = child.failedStatus
             differences = child.differences
+            differenceCount = child.differenceCount
             finish(.failed(message))
         case .cancelled:
             finish(.cancelled)
@@ -695,14 +737,23 @@ final class RsyncJob {
             return
         }
         if phase == .verify {
-            if differences.isEmpty {
+            if differenceCount == 0 {
                 verified = true
                 log(L("\nOverenie: zdroj a cieľ sa zhodujú.\n"))
+            } else if options.mode != .verify, !RsyncCommand.verifyCoversEverything(options),
+                      differences.allSatisfy(RsyncCommand.isToleratedSkipDifference), differenceCount == differences.count {
+                // Preskakovanie existujúcich: odlišné súbory v cieli sa zámerne nechali – nie je to chyba, ale ani „overené“.
+                log(L("\nOverenie: \(differenceCount) súborov v cieli sa líši od zdroja – existovali už pred prenosom a preskočili sa.\n"))
+                if options.mode == .move {
+                    // Mazací prechod by s preskakovaním nezmazal nič a bez neho by odlišné súbory v cieli prepísal.
+                    finish(.failed(L("Skopírované, ale zdroj ostal nedotknutý: \(differenceCount) súborov v cieli sa líši od zdroja (existovali už pred prenosom)")))
+                    return
+                }
             } else {
-                log(L("\nOverenie – rozdielov: \(differences.count).\n"))
+                log(L("\nOverenie – rozdielov: \(differenceCount).\n"))
                 if options.mode != .verify {
                     let tail = options.mode == .move ? L(" – zdroj ostal nedotknutý") : ""
-                    finish(.failed(L("Overenie našlo rozdiely (\(differences.count))\(tail)")))
+                    finish(.failed(L("Overenie našlo rozdiely (\(differenceCount))\(tail)")))
                     return
                 }
             }
@@ -713,6 +764,17 @@ final class RsyncJob {
         } else {
             finish(.succeeded)
         }
+    }
+
+    /// Voľby pre práve bežiacu fázu. Mazací prechod presunu po úspešnom overení ide bez preskakovania existujúcich:
+    /// s ním by rsync všetky (už skopírované) súbory vynechal a zo zdroja by nezmazal nič. Overenie práve potvrdilo,
+    /// že zdroj a cieľ sa zhodujú, takže sa pri tom nič neprepíše.
+    private var phaseOptions: JobOptions {
+        guard case .transfer(removeSources: true) = phase, verified else { return options }
+        var o = options
+        o.ignoreExisting = nil
+        o.updateOnly = nil
+        return o
     }
 
     // MARK: - Prenos cez SSH (server bez rsyncu)
@@ -785,6 +847,7 @@ final class RsyncJob {
         let complete = plan.complete
         let roots = plan.tarRoots
         let excludes = plan.excludes
+        let archiveLog = plan.archiveLog
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let writer = feed.fileHandleForWriting
             var sent: Int64 = 0
@@ -803,7 +866,7 @@ final class RsyncJob {
             }
             if producer == nil {
                 do {
-                    try TarWriter(excludes: excludes, write: forward).archive(roots)
+                    try TarWriter(excludes: excludes, write: forward, log: archiveLog).archive(roots)
                 } catch {
                     if consumer.isRunning { archiveError = error.localizedDescription }
                 }
@@ -856,12 +919,16 @@ final class RsyncJob {
 
     private func sshProgress(sent: Int64, total: Int64?, elapsed: Double) {
         guard state.isActive else { return }
-        if let total, total > 0 { percent = min(99, Int(sent * 100 / total)) }
-        let rate = Int64(Double(sent) / elapsed)
-        speed = ByteCountFormatter.string(fromByteCount: rate, countStyle: .file) + "/s"
-        if let total, total > sent, rate > 0 {
-            let left = Int((total - sent) / rate)
-            eta = String(format: "%d:%02d:%02d", left / 3600, left / 60 % 60, left % 60)
+        if let total, total > 0 { percent = min(99, max(0, Int(min(99, Double(sent) * 100 / Double(total))))) }
+        // Rýchlosť z posledných sekúnd (bez pozastavenia), nie priemer od začiatku.
+        let rate = sshWindow.add(bytes: Double(sent), now: TransferEstimate.clock())
+        if let rate, rate > 0, rate < 1e18 {
+            speed = ByteCountFormatter.string(fromByteCount: Int64(rate), countStyle: .file) + "/s"
+        }
+        if let total, total > sent, let rate, rate > 0 {
+            eta = TransferEstimate.format(TransferEstimate.clampSeconds(Double(total - sent) / rate))
+        } else {
+            eta = ""
         }
         currentFile = ByteCountFormatter.string(fromByteCount: sent, countStyle: .file)
         onUpdate?(self)
@@ -1036,12 +1103,16 @@ final class RsyncJob {
 
     /// Vracia true, ak sa zmenilo niečo, čo treba prekresliť.
     private func handleLine(_ raw: String) -> Bool {
-        let line = raw.trimmingCharacters(in: .whitespaces)
+        var line = raw.trimmingCharacters(in: .whitespaces)
         guard !line.isEmpty else { return false }
+        // Veľmi dlhý riadok (nepriateľský server) nie je riadok priebehu: nič sa na ňom nehľadá regulárnym výrazom
+        // a ďalej sa nenesie celý.
+        let long = line.utf16.count > Self.maxLineLength
+        if long { line = String(decoding: Array(line.utf16.prefix(Self.maxLineLength)), as: UTF16.self) }
         let ns = line as NSString
         let range = NSRange(location: 0, length: ns.length)
 
-        if let m = Self.progressRegex.firstMatch(in: line, range: range) {
+        if !long, let m = Self.progressRegex.firstMatch(in: line, range: range) {
             var pct = Int(ns.substring(with: m.range(at: 2))) ?? 0
             if !tool.isModern {
                 // Starý rsync hlási percentá len za súbor – celkový stav odhadneme z počtu súborov.
@@ -1051,14 +1122,31 @@ final class RsyncJob {
                     legacyTotal = total
                     // openrsync počíta spracované položky nahor, GNU rsync 2.x zostávajúce nadol.
                     legacyDone = tool.version.contains("openrsync") ? a : total - a
-                    if total > 0 { pct = legacyDone * 100 / total }
+                    if total > 0 {
+                        let (product, overflow) = legacyDone.multipliedReportingOverflow(by: 100)
+                        pct = overflow ? 100 : max(0, min(100, product / total))
+                    }
                 } else if legacyTotal > 0 {
                     pct = Int((Double(legacyDone) + Double(pct) / 100) * 100 / Double(legacyTotal))
                 }
             }
             percent = min(100, max(percent ?? 0, pct))
             speed = ns.substring(with: m.range(at: 3))
-            eta = ns.substring(with: m.range(at: 4))
+            if !tool.isModern {
+                // Čas v riadku je za súbor: z uplynutého času a percent počtu súborov.
+                let secs = TransferEstimate.legacy(elapsed: Date().timeIntervalSince(phaseStarted) - (pausedTotal - phasePausedBase), percent: percent ?? 0)
+                eta = secs.map(TransferEstimate.format) ?? ""
+            } else {
+                // Čas v riadku je na konci súboru uplynulý (nie zostávajúci), v strede súboru skáče: rátame sami.
+                let endOfFile = line.contains("xfr#") || line.contains("to-chk") || line.contains("ir-chk")
+                let bytes = TransferEstimate.parseBytes(ns.substring(with: m.range(at: 1)))
+                if let bytes, let secs = estimate.update(bytes: bytes, percent: Int(ns.substring(with: m.range(at: 2))) ?? 0,
+                                                         now: TransferEstimate.clock()) {
+                    eta = TransferEstimate.format(secs)
+                } else if !endOfFile, !ns.substring(with: m.range(at: 4)).contains("?") {
+                    eta = ns.substring(with: m.range(at: 4))
+                }
+            }
             return true
         }
 
@@ -1070,12 +1158,13 @@ final class RsyncJob {
 
         if phase == .verify {
             if Self.itemizeRegex.firstMatch(in: line, range: range) != nil {
-                differences.append(line)
-                return differences.count % 50 == 1
+                differenceCount += 1
+                if differences.count < Self.maxDifferences { differences.append(line) }
+                return differenceCount % 50 == 1
             }
         }
 
-        if case .transfer = phase {
+        if case .transfer = phase, Self.noiseRegex.firstMatch(in: line, range: range) == nil {
             currentFile = line
         }
         return false

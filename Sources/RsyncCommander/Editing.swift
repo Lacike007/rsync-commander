@@ -40,10 +40,8 @@ enum Editors {
     }
 
     static func open(_ files: [URL]) {
-        guard let editor = current else {
-            files.forEach { NSWorkspace.shared.open($0) }
-            return
-        }
+        // Stiahnutý súbor sa nikdy nepodáva predvolenému programu (mohol by ho spustiť): bez editora TextEdit.
+        let editor = current ?? URL(fileURLWithPath: "/System/Applications/TextEdit.app")
         NSWorkspace.shared.open(files, withApplicationAt: editor, configuration: NSWorkspace.OpenConfiguration())
     }
 }

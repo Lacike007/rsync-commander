@@ -237,7 +237,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // Prepisovanie uprostred súboru by ho nechalo poškodený: najprv sa opýtať.
-        let shredding = ShredTasks.all.filter { $0.isActive }
+        let wipes = ShredTasks.all.filter { $0.isActive && $0.isDeviceWipe }
+        let shredding = ShredTasks.all.filter { $0.isActive && !$0.isDeviceWipe }
+        if !wipes.isEmpty {
+            // Vymazanie celého zariadenia: nejde o súbor; po ukončení by ostalo zariadenie prepísané a bez oddielov.
+            NSApp.activate(ignoringOtherApps: true)
+            let cancellable = wipes.filter { !AdminWipeTasks.ids.contains($0.id) }
+            let alert = NSAlert()
+            alert.alertStyle = .critical
+            alert.messageText = L("Vymazávanie zariadenia ešte beží")
+            alert.informativeText = L("Ak appku ukončíte teraz, vymazávanie zariadenia sa preruší a zariadenie môže ostať prepísané a bez oddielov. Odporúčame počkať.") + " " + DeviceWipe.howToFormatAgain
+            alert.addButton(withTitle: L("Počkať"))
+            // Zrušiť sa dá len prepisovanie bez hesla správcu; formátovanie a príkaz s heslom sa zastaviť nedajú.
+            alert.addButton(withTitle: cancellable.count == wipes.count ? L("Zrušiť a ukončiť") : L("Ukončiť aj tak"))
+            guard alert.runKeyed() == .alertSecondButtonReturn else { return .terminateCancel }
+            // Zrušenie z tohto dialógu nikdy nepočíta ako druhá žiadosť „prestať čakať“.
+            cancellable.forEach { $0.cancel(escalating: false) }
+            let deadline = Date().addingTimeInterval(2)
+            while cancellable.contains(where: { $0.isActive }) && Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            }
+        }
         if !shredding.isEmpty {
             NSApp.activate(ignoringOtherApps: true)
             let alert = NSAlert()
@@ -247,7 +267,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             alert.addButton(withTitle: L("Počkať"))
             alert.addButton(withTitle: L("Zrušiť a ukončiť"))
             guard alert.runKeyed() == .alertSecondButtonReturn else { return .terminateCancel }
-            shredding.forEach { $0.cancel() }
+            shredding.forEach { $0.cancel(escalating: false) }
             // Vlákno zruší po aktuálnom bloku; chvíľu naň počkáme (najviac ~2 s).
             let deadline = Date().addingTimeInterval(2)
             while shredding.contains(where: { $0.isActive }) && Date() < deadline {
@@ -1201,7 +1221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         toolsMenu.addItem(command(L("Kontrolné súčty…"), .checksums, "k", [.command, .option]))
         toolsMenu.addItem(command(L("Spočítať veľkosť priečinkov"), .folderSizes, "i", [.command, .option]))
         toolsMenu.addItem(command(L("Čo zaberá miesto…"), .spaceUsage, "u", [.command, .option]))
-        toolsMenu.addItem(command(L("Vymazať celý USB kľúč alebo kartu…"), .wipeDevice, ""))
+        toolsMenu.addItem(command(L("Vymazať USB kľúč, kartu alebo externý disk…"), .wipeDevice, ""))
+        toolsMenu.addItem(command(L("Premenovať USB kľúč, kartu alebo externý disk…"), .renameDevice, ""))
         toolsMenu.addItem(.separator())
         toolsMenu.addItem(command(L("Otvoriť Terminál v tomto priečinku"), .terminal, "t", [.command, .option]))
         toolsMenu.addItem(command(L("TFTP – zariadenie v sieti…"), .tftp, ""))

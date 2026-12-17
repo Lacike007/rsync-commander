@@ -28,6 +28,7 @@ import sys
 import tempfile
 import threading
 import time
+import unicodedata
 import zlib
 from pathlib import Path, PureWindowsPath
 
@@ -264,6 +265,7 @@ EN = {
     "%s: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%s: a whole disk, the home folder or a system folder is not deleted this way",
     "Všetky dáta na zariadení zmiznú nenávratne – aj skryté a už zmazané súbory. Celé zariadenie sa prepíše nulami a potom sa znova naformátuje.": "All data on the device will be gone for good – hidden and already deleted files too. The whole device is overwritten with zeros and then formatted again.",
     "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks and cards have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
+    "Kľúče, karty a SSD disky majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks, cards and SSD drives have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
     "Ak vymazanie uprostred zrušíte, kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the stick stays unusable until you format it again.",
     "Vymazanie sa zrušilo skôr, než sa čokoľvek zapísalo. Nič sa nezmazalo.": "The erase was cancelled before anything was written. Nothing was erased.",
     "Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte; kým ho znova nenaformátujete, je nepoužiteľné.": "The cancellation could not be confirmed – the device may still be being overwritten. Do not unplug it; it is unusable until you format it again.",
@@ -344,9 +346,146 @@ EN = {
     "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "After overwriting, it could not be verified that the device is zeroed – do not treat it as erased or usable. Format it again.",
     "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "The device was overwritten, but the partition could not be created or formatted – format it again.",
     "Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "The elevated helper command could not be started. Nothing was erased.",
+    "Vymazanie sa zrušilo. Zariadenie je teraz nepoužiteľné, kým ho znova nenaformátujete.": "The erase was cancelled. The device is unusable now until you format it again.",
+    "Zariadenie je naformátované.": "The device is formatted.",
+    "Pozor: zariadenie nemá sériové číslo, takže sa pred zápisom nedá jednoznačne overiť – skontrolujte, že je pripojené len toto jedno zariadenie.": "Warning: the device has no serial number, so it cannot be verified unambiguously before writing – make sure only this one device is connected.",
+    "Zrušenie sa nepodarilo potvrdiť – formátovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte; kým ho znova nenaformátujete, je nepoužiteľné.": "The cancellation could not be confirmed – formatting the device may still be running. Do not unplug the device; it is unusable until you format it again.",
+    "Ak vymazanie uprostred zrušíte, zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the device stays unusable until you format it again.",
+    "Hotovo. Zariadenie je prázdne a naformátované ako %s.": "Done. The device is empty and formatted as %s.",
+    "Zariadenie sa medzitým zmenilo (iné zariadenie, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed in the meantime (another device, serial number or size). Nothing was erased.",
+    "Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, chránený proti zápisu alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (system disk, disk holding this application, write-protected, or not USB/SD). Nothing was erased.",
+    "Vymazanie tabuľky oddielov zlyhalo (diskpart). Zariadenie môže byť v nedokončenom stave – nepovažujte ho za použiteľné. Naformátujte ho znova.": "Erasing the partition table failed (diskpart). The device may be in an unfinished state – do not consider it usable. Format it again.",
+    "Po vymazaní tabuľky oddielov sa nepodarilo overiť, že je zariadenie bez oddielov – nepovažujte ho za vymazané. Naformátujte ho znova.": "After erasing the partition table, it could not be verified that the device has no partitions – do not consider it erased. Format it again.",
+    "Tabuľka oddielov sa vymazala, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte zariadenie znova.": "The partition table was erased, but the partition could not be created or formatted – format the device again.",
+    "Len naformátovať (rýchle)": "Format only (quick)",
+    "Prepísať celé zariadenie a naformátovať (pomalé)": "Overwrite the whole device and format (slow)",
+    "Všetky oddiely a súbory na zariadení zmiznú – vytvorí sa nová tabuľka oddielov s jedným prázdnym oddielom.": "All partitions and files on the device will disappear – a new partition table with one empty partition will be created.",
+    "Vytvorí sa nový prázdny súborový systém. Pôvodné dáta sa obnovovacími nástrojmi dajú získať späť.": "A new empty file system will be created. The original data can be recovered with recovery tools.",
+    "Ak formátovanie uprostred zrušíte, zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete.": "If you cancel the formatting in the middle, the device stays unusable until you format it again.",
+    "Hotovo. Zariadenie je prázdne a naformátované ako %s „%s“.": "Done. The device is empty and formatted as %s “%s”.",
+    "Na tomto Macu to treba spustiť z okna aplikácie (Nástroje → Vymazať USB kľúč, kartu alebo externý disk…), kde sa dá zadať heslo správcu.": "On this Mac run it from the app window (Tools → Erase a USB Stick, Card or External Disk…), where the administrator password can be entered.",
+    "Zariadenie sa medzitým zmenilo alebo zmizlo (iné zariadenie, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed or disappeared in the meantime (another device, serial number or size). Nothing was erased.",
+    "Celé zariadenie sa na macOS maže v okne aplikácie (Nástroje → Vymazať USB kľúč, kartu alebo externý disk…).": "On macOS the whole device is erased in the app window (Tools → Erase a USB Stick, Card or External Disk…).",
+    "Neznámy spôsob vymazania „%s“ (overwrite alebo format).": "Unknown erase method “%s” (overwrite or format).",
+    "Nepodarilo sa zistiť, kde je stránkovací súbor Windowsu.": "Could not find out where the Windows page file is.",
+    "Formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "The device is still being formatted – no partition was created. Do not unplug it; wait, then format it again.",
+    "Toto je veľké zariadenie (%s) – skontrolujte, že je to naozaj to, čo chcete vymazať.": "This is a large device (%s) – check that it is really what you want to erase.",
+    "Formátovanie zlyhalo: %s": "Formatting failed: %s",
+    "Nepodarilo sa zistiť, či formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Could not tell whether the device is still being formatted – no partition was created. Do not unplug it; wait, then format it again.",
+    "Vymazať USB kľúč, kartu alebo externý disk": "Erase a USB Stick, Card or External Disk",
+    "Spôsob:": "Method:",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete.": "The device stays unusable until you format it again.",
+    "Nenašiel sa žiadny USB kľúč, karta ani externý disk, ktoré by sa dali vymazať.": "No USB stick, card or external disk that could be erased was found.",
+    "formát exFAT po vymazaní zariadenia": "exFAT format after erasing the device",
+    "formát FAT32 po vymazaní zariadenia": "FAT32 format after erasing the device",
+    "Použitie: rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [--method format|overwrite] [-y]": "Usage: rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [--method format|overwrite] [-y]",
+    "--method: treba format alebo overwrite.": "--method: needs format or overwrite.",
+    "Vymazať: rscc wipe-device ZARIADENIE [--fs exfat|fat32] [--name MENO] [--method format|overwrite]": "Erase: rscc wipe-device DEVICE [--fs exfat|fat32] [--name NAME] [--method format|overwrite]",
+    "Vymazať USB kľúč, kartu alebo externý disk…": "Erase a USB Stick, Card or External Disk…",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: Nástroje → %s → %s.": "The device stays unusable until you format it again: Tools → %s → %s.",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: Ponuka (F9) → %s → %s.": "The device stays unusable until you format it again: Menu (F9) → %s → %s.",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: rscc wipe-device ZARIADENIE --method format.": "The device stays unusable until you format it again: rscc wipe-device DEVICE --method format.",
+    "Zrušenie sa nepodarilo potvrdiť – formátovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte.": "The cancellation could not be confirmed – formatting the device may still be running. Do not unplug the device.",
+    "Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte.": "The cancellation could not be confirmed – the device may still be being overwritten. Do not unplug it.",
+    "Vymazanie sa zrušilo.": "The erase was cancelled.",
+    "Ak formátovanie uprostred zrušíte, zariadenie ostane bez použiteľného oddielu.": "If you cancel the formatting in the middle, the device is left without a usable partition.",
+    "Ak vymazanie uprostred zrušíte, zariadenie ostane čiastočne prepísané a bez použiteľného oddielu.": "If you cancel the erase in the middle, the device is left partly overwritten and without a usable partition.",
+    "Nepodarilo sa zistiť, či formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "Could not tell whether the device is still being formatted – no partition was created. Do not unplug it; wait.",
+    "Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "Could not tell whether the device is still being overwritten – no partition was created. Do not unplug it; wait.",
+    "Formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "The device is still being formatted – no partition was created. Do not unplug it; wait.",
+    "Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "The device is still being overwritten – no partition was created. Do not unplug it; wait.",
+    "Vymazanie tabuľky oddielov zlyhalo (diskpart). Zariadenie môže byť v nedokončenom stave.": "Erasing the partition table failed (diskpart). The device may be in an unfinished state.",
+    "Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané.": "Overwriting the whole device failed (diskpart). The device may be partly erased.",
+    "Po vymazaní tabuľky oddielov sa nepodarilo overiť, že je zariadenie bez oddielov – nepovažujte ho za vymazané.": "After erasing the partition table, it could not be verified that the device has no partitions – do not consider it erased.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie prázdne (bez oddielov) – nepovažujte ho za vymazané.": "After overwriting, it could not be verified that the device is empty (no partitions) – do not consider it erased.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané.": "After overwriting, it could not be verified that the device is zeroed – do not consider it erased.",
+    "Tabuľka oddielov sa vymazala, ale oddiel sa nepodarilo vytvoriť alebo naformátovať.": "The partition table was erased, but the partition could not be created or formatted.",
+    "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať.": "The device was overwritten, but the partition could not be created or formatted.",
+    "Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte.": "Could not tell whether the erasing is still running – it may still be running. Do not unplug the device; wait.",
+    "Čaká sa na macOS; ďalšie Ctrl+C čakanie ukončí – zariadenie potom ostane nenaformátované.": "Waiting for macOS; another Ctrl+C ends the wait – the device then stays unformatted.",
+    "Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať": "Stop waiting – the device will stay unformatted and you will have to format it again",
+    "Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nezmenilo. Vyberte ho znova.": "The device has changed or was disconnected in the meantime – nothing was changed. Select it again.",
+    "Meno nesmie byť prázdne.": "The name must not be empty.",
+    "Meno nesmie začínať pomlčkou.": "The name must not start with a hyphen.",
+    "Meno: najviac %d znakov – písmená bez diakritiky, číslice, medzera, _ a -.": "Name: at most %d characters – letters without diacritics, digits, space, _ and -.",
+    "Meno: najviac 11 bajtov (písmeno s diakritikou má 2), bez lomítok, dvojbodky, úvodzoviek a znakov * ? < > |.": "Name: at most 11 bytes (a letter with a diacritic takes 2), no slashes, colons, quotation marks or the characters * ? < > |.",
+    "Meno: najviac %d znakov, bez lomítok, dvojbodky, úvodzoviek a znakov * ? < > |.": "Name: at most %d characters, no slashes, colons, quotation marks or the characters * ? < > |.",
+    "Meno: najviac %d bajtov (písmeno s diakritikou má 2), bez lomítka.": "Name: at most %d bytes (a letter with a diacritic takes 2), no slash.",
+    "Meno: najviac 12 bajtov, bez medzier a lomítok.": "Name: at most 12 bytes, no spaces or slashes.",
+    "Meno: najviac 255 bajtov, bez „/“ a „:“, nesmie začínať bodkou.": "Name: at most 255 bytes, no “/” or “:”, must not start with a dot.",
+    "Súborový systém sa tu premenovať nedá.": "This file system cannot be renamed here.",
+    "Zväzok je zamknutý (šifrovaný) – najprv ho odomknite.": "The volume is locked (encrypted) – unlock it first.",
+    "Súborový systém „%s“ sa tu premenovať nedá.": "A “%s” file system cannot be renamed here.",
+    "Zariadenie je len na čítanie (prepínač zámku na karte?).": "The device is read-only (lock switch on the card?).",
+    "Zväzok nie je pripojený – pripojte ho a skúste znova.": "The volume is not mounted – mount it and try again.",
+    "Na premenovanie súborového systému %s chýba nástroj. Nainštalujte balík %s a skúste znova.": "A tool for renaming the %s file system is missing. Install the package %s and try again.",
+    "Systém nepovolil premenovanie tohto zväzku (chýba oprávnenie).": "The system did not allow renaming this volume (permission missing).",
+    "Premenovanie sa nepodarilo.": "Renaming failed.",
+    "Na premenovanie treba UDisks2 (služba udisks2 a príkaz gdbus). Nainštalujte balík udisks2 a skúste znova.": "Renaming needs UDisks2 (the udisks2 service and the gdbus command). Install the udisks2 package and try again.",
+    "Zväzok sa nepodarilo odpojiť (%s) – zatvorte súbory a programy, ktoré ho používajú, a skúste znova. Nič sa nezmenilo.": "The volume could not be unmounted (%s) – close the files and programs that are using it and try again. Nothing was changed.",
+    "Premenovanie sa nepodarilo: %s": "Renaming failed: %s",
+    "Zväzok je znova pripojený.": "The volume is mounted again.",
+    "Zväzok sa nepodarilo znova pripojiť (%s) – pripojte ho ručne.": "The volume could not be mounted again (%s) – mount it manually.",
+    "Premenované na „%s“, ale zväzok sa znova nepripojil (%s). Pripojte ho ručne.": "Renamed to “%s”, but the volume was not mounted again (%s). Mount it manually.",
+    "Windows nepovolil premenovanie tohto zväzku (chýbajú práva správcu). Spustite Rsync Commander ako správca a skúste znova.": "Windows did not allow renaming this volume (administrator rights are missing). Run Rsync Commander as administrator and try again.",
+    "kód chyby Windowsu %d": "Windows error code %d",
+    "Premenované na „%s“.": "Renamed to “%s”.",
+    "Použitie: rscc label-device [ZVÄZOK] [MENO]": "Usage: rscc label-device [VOLUME] [NAME]",
+    "Nenašiel sa žiadny zväzok na premenovanie": "No volume to rename was found",
+    "Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.": "Connect a USB stick, card or external disk and choose the command again.",
+    "Pripojené, ale nedá sa premenovať:": "Connected, but cannot be renamed:",
+    "Premenovať: rscc label-device ZVÄZOK MENO": "Rename: rscc label-device VOLUME NAME",
+    "%s: taký zväzok sa nenašiel (zoznam: rscc label-device)": "%s: no such volume (list: rscc label-device)",
+    "Prípojný bod: %s": "Mount point: %s",
+    "Systémový oddiel (EFI/obnova) – nepremenúva sa.": "System partition (EFI/recovery) – not renamed.",
+    "časový limit": "time limit",
+    "Meno zväzku ostalo „%s“.": "The volume name stayed “%s”.",
+    "Stav zariadenia sa po odpojení nepodarilo overiť – meno sa nezmenilo.": "The state of the device could not be verified after unmounting – the name was not changed.",
+    "Meno zväzku sa nepodarilo overiť.": "The volume name could not be verified.",
+    "Ctrl+C: premenovanie sa nechalo dokončiť, aby zväzok nezostal odpojený.": "Ctrl+C: the rename was left to finish so that the volume is not left unmounted.",
+    "Premenovať USB kľúč, kartu alebo externý disk": "Rename USB Stick, Card or External Disk",
+    "Mení sa len meno. Súbory ostanú nedotknuté.": "Only the name changes. Your files stay untouched.",
+    "Zväzok:": "Volume:",
+    "Meno:": "Name:",
+    "Premenovať": "Rename",
+    "Hľadám USB kľúče, karty a externé disky…": "Looking for USB sticks, cards and external disks…",
+    "Premenovávam…": "Renaming…",
+    "Premenovať USB kľúč, kartu alebo externý disk…": "Rename USB Stick, Card or External Disk…",
 }
 
 LANG_CODE = "en"
+
+
+class _Reordered(str):
+    """Preložený text s pozičnými zástupnými znakmi (%2$@ pred %1$@): `text % (a, b)` dosadí argumenty v poradí prekladu."""
+    order: tuple = ()
+
+    def __mod__(self, args):
+        if isinstance(args, tuple) and len(args) > 0 and max(self.order, default=-1) < len(args):
+            args = tuple(args[i] for i in self.order)
+        return str.__mod__(self, args)
+
+
+def _positional_template(template: str, specifiers: list):
+    """Preklad s %n$@ → text pre %-formátovanie s poradím argumentov; None, keď je šablóna zmiešaná (%@ aj %n$@) alebo
+    ukazuje na neexistujúci argument (vtedy sa použije zdrojový text)."""
+    parts = re.split(r"(%\d+\$@)", template)
+    order, out = [], []
+    for part in parts:
+        match = re.fullmatch(r"%(\d+)\$@", part)
+        if match:
+            index = int(match.group(1)) - 1
+            if not 0 <= index < len(specifiers):
+                return None
+            order.append(index)
+            out.append(specifiers[index])
+        else:
+            if "%@" in part:
+                return None
+            out.append(part.replace("%", "%%"))
+    result = _Reordered("".join(out))
+    result.order = tuple(order)
+    return result
 
 
 def T(text: str) -> str:
@@ -355,12 +494,18 @@ def T(text: str) -> str:
     if LANG_CODE != "en":
         # Preklady fr/es/cs/pl zdieľa l10n.json s oknom appky: kľúče majú %@ namiesto %s/%d (ako T() v okne).
         template = _OTHER.get(re.sub(r"%[sd]", "%@", text))
-        if template and not re.search(r"%\d\$@", template):
+        if template:
             specifiers = re.findall(r"%[sd]", text)
-            if not specifiers:
+            if re.search(r"%\d+\$@", template):
+                fixed = _positional_template(template, specifiers)
+                if fixed is not None:
+                    return fixed
+            elif not specifiers:
                 return template
-            chosen = iter(specifiers)
-            return re.sub(r"%@", lambda _m: next(chosen, "%s"), template.replace("%", "%%").replace("%%@", "%@"))
+            else:
+                # Text sa ďalej formátuje cez %: iné % v preklade sa zdvoja, zástupné znaky sa vrátia v pôvodnom poradí.
+                chosen = iter(specifiers)
+                return re.sub(r"%@", lambda _m: next(chosen, "%s"), template.replace("%", "%%").replace("%%@", "%@"))
     return EN.get(text, text)
 
 
@@ -775,11 +920,14 @@ def policy_file() -> Path:
 
 
 def policy_value(key: str) -> str | None:
-    """Riadok „kľúč = hodnota“ z policy.conf (# komentár)."""
+    """Riadok „kľúč = hodnota“ z policy.conf (# komentár). Chýbajúci súbor = žiadne pravidlo (None); súbor, ktorý
+    existuje, ale nedá sa prečítať (práva, poškodený text), znamená zákaz – „off“ (nesmie zlyhať otvorene)."""
     try:
         lines = policy_file().read_text(encoding="utf-8-sig").splitlines()
-    except (OSError, ValueError):
+    except (FileNotFoundError, NotADirectoryError):
         return None
+    except (OSError, ValueError):
+        return "off"
     for line in lines:
         name, sep, value = line.split("#", 1)[0].partition("=")
         if sep and name.strip().lower() == key:
@@ -1181,9 +1329,162 @@ def enable_windows_ansi() -> None:
         pass
 
 
-# Riadiace znaky a znaky, ktoré menia smer textu (U+202A–202E, U+2066–2069, U+200E/F): „faktúra\u202Efdp.exe“
-# by sa inak ukázala ako „faktúraexe.pdf“.
-_CONTROL = re.compile(r"[\x00-\x1f\x7f-\x9f\u200b\u200e\u200f\u2028-\u202e\u2060-\u2069\ufeff]")   # bez U+200C/D (perzština, emoji)
+# Riadiace znaky a znaky, ktoré menia smer textu alebo skrývajú text („faktúra‮fdp.exe“ by sa ukázalo ako
+# „faktúraexe.pdf“): kategórie Unicode Cc, Cf, Cs, Zl, Zp (rozsahy napevno – kontrola vo vlastnom teste proti
+# unicodedata), selektory variantov, „tag“ znaky U+E0000–E007F a neviditeľné náhrady medzery (prázdne Hangul
+# výplne, braillska prázdna bunka, spojovač grafémov, kmérske neviditeľné samohlásky).
+_UNSAFE_RANGES = (
+    (0x0, 0x1f), (0x7f, 0x9f), (0xad, 0xad), (0x600, 0x605), (0x61c, 0x61c), (0x6dd, 0x6dd), (0x70f, 0x70f),
+    (0x890, 0x891), (0x8e2, 0x8e2), (0x180b, 0x180f), (0x200b, 0x200f), (0x2028, 0x202e), (0x2060, 0x206f),
+    (0xfff0, 0xfff8), (0xfffc, 0xfffc), (0xd800, 0xdfff), (0xfeff, 0xfeff), (0xfff9, 0xfffb), (0x110bd, 0x110bd), (0x110cd, 0x110cd),
+    (0x13430, 0x1343f), (0x1bca0, 0x1bca3), (0x1d173, 0x1d17a), (0xe0000, 0xe007f),
+    (0xfe00, 0xfe0f), (0xe0100, 0xe01ef),
+    # Nepridelené, no „default ignorable“ (nezobrazia sa, ale môžu niesť skrytý text): U+E0080–E00FF, U+E01F0–E0FFF.
+    (0xe0080, 0xe00ff), (0xe01f0, 0xe0fff),
+    (0x115f, 0x1160), (0x034f, 0x034f), (0x17b4, 0x17b5), (0x2800, 0x2800), (0x3164, 0x3164), (0xffa0, 0xffa0))
+_UNSAFE = re.compile("[" + "".join(re.escape(chr(a)) + ("-" + re.escape(chr(b)) if b != a else "") for a, b in _UNSAFE_RANGES) + "]")
+_VARIATION = "︎️"
+_TAGS = range(0xE0020, 0xE0080)
+_FLAG_TAGS = {"".join(chr(0xE0000 + ord(c)) for c in name) + "\U000E007F" for name in ("gbeng", "gbsct", "gbwls")}
+_EMOJI_PUNCT = "\u203c\u2049\u3030\u303d"
+
+
+def _unsafe_char(char: str) -> bool:
+    return bool(_UNSAFE.fullmatch(char))
+
+
+def _emoji_kept(text: str, index: int, char: str) -> int:
+    """Terminál: znaky, ktoré patria k emoji a smú ostať: selektor variantov U+FE0E/FE0F za viditeľným znakom mimo
+    ASCII (❤️) alebo za číslicou, # či * pred U+20E3 (1️⃣); vlajková sekvencia z „tagov“ U+E0020–E007E za U+1F3F4
+    zakončená U+E007F (🏴󠁧󠁢󠁥󠁮󠁧󠁿). Vráti počet znakov, ktoré ostanú (0 = nič)."""
+    if char in _VARIATION:
+        before = text[index - 1] if index else ""
+        if not before or _UNSAFE.match(before):
+            return 0
+        if before in "0123456789#*":
+            return 1 if text[index + 1:index + 2] == "⃣" else 0
+        # Presentation selector len za znakom, ktorý ho naozaj berie (symboly, piktogramy), nie za písmenom
+        if ord(before) > 127 and (unicodedata.category(before) in ("So", "Sk", "Sm") or before in _EMOJI_PUNCT):
+            return 1
+        return 0
+    if ord(char) in _TAGS and index and text[index - 1] == "\U0001F3F4":
+        end = index
+        while end < len(text) and ord(text[end]) in _TAGS and end - index < 8:
+            end += 1
+        run = text[index:end]
+        # Len tri skutočné vlajky podoblastí (Anglicko, Škótsko, Wales); iný „tag“ text je skrytý text
+        if run in _FLAG_TAGS:
+            return len(run)
+    return 0
+
+
+# Písma, v ktorých U+200C/U+200D nesú význam (arabské, perzské, indické, sýrske, thaana, barmské, kmérske, mongolské).
+_JOINER_SCRIPTS = ((0x600, 0x6FF), (0x700, 0x77F), (0x780, 0x7BF), (0x8A0, 0x8FF), (0x900, 0xDFF), (0x1000, 0x109F),
+                   (0x1780, 0x17FF), (0x1800, 0x18AF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFE))
+
+
+def _joiner_letter(char: str) -> bool:
+    """Písmeno alebo značka písma, v ktorom sa spojovače používajú (nie latinka, azbuka ani gréčtina)."""
+    code = ord(char)
+    return (any(a <= code <= b for a, b in _JOINER_SCRIPTS) and unicodedata.category(char)[0] in "LM")
+
+
+def _pictograph(char: str, before: str = "") -> bool:
+    """Piktogram emoji (So), modifikátor odtieňa pleti, alebo selektor U+FE0F hneď za piktogramom (`before`)."""
+    code = ord(char)
+    if 0x1F3FB <= code <= 0x1F3FF:
+        return True
+    if char == "\ufe0f":
+        return bool(before) and code != ord(before) and unicodedata.category(before) == "So" and ord(before) > 127
+    return code > 127 and unicodedata.category(char) == "So"
+
+
+def _joiner_kept(text: str, index: int, char: str) -> bool:
+    """Terminál: U+200D len medzi dvoma piktogramami emoji (👩‍💻, aj s FE0F či odtieňom pred ním) a U+200C/U+200D len
+    medzi písmenami písma, ktoré ich potrebuje; všade inde sa escapujú. Okolie je vždy písmeno alebo piktogram, takže
+    dva spojovače za sebou neprejdú."""
+    before = text[index - 1] if index else ""
+    after = text[index + 1] if index + 1 < len(text) else ""
+    if not before or not after:
+        return False
+    if _joiner_letter(before) and _joiner_letter(after):
+        return True
+    if char == "\u200d" and _pictograph(after):
+        return _pictograph(before, text[index - 2] if index > 1 else "")
+    return False
+
+
+MAX_MARKS = 8   # najviac tolko kombinačných značiek (Mn, Me) za jedným základným znakom; zvyšok („zalgo“) sa escapuje
+
+
+def _cap_marks(text: str, json_style: bool) -> str:
+    """Za jedným znakom ostane najviac MAX_MARKS kombinačných značiek (Mn, Me), ďalšie sa zapíšu ako \\uXXXX (\\UXXXXXXXX,
+    v JSON štýle pár náhradných znakov). Vietnamčina, thajčina, devanagari, hebrejčina s bodkovaním či arabské harakat
+    majú značiek pár; „zalgo“ ich skladá desiatky a zaplní alebo prekryje riadky terminálu."""
+    out, run, changed = [], 0, False
+    for char in text:
+        if ord(char) > 127 and unicodedata.category(char) in ("Mn", "Me"):
+            run += 1
+            if run > MAX_MARKS:
+                code, changed = ord(char), True
+                if code > 0xFFFF and json_style:
+                    code -= 0x10000
+                    out.append(f"\\u{0xD800 + (code >> 10):04x}\\u{0xDC00 + (code & 0x3FF):04x}")
+                elif code > 0xFFFF:
+                    out.append(f"\\U{code:08x}")
+                else:
+                    out.append(f"\\u{code:04x}")
+                continue
+        else:
+            run = 0
+        out.append(char)
+    return "".join(out) if changed else text
+
+
+def escape_unsafe(text, keep: str = "", json_style: bool = False, joiners: bool = False) -> str:
+    """Pozri _escape_unsafe_core; navyše sa obmedzí počet kombinačných značiek za jedným znakom (MAX_MARKS)."""
+    text = str(text)
+    if not text.isascii():
+        text = _cap_marks(text, json_style)
+    return _escape_unsafe_core(text, keep, json_style, joiners)
+
+
+def _escape_unsafe_core(text, keep: str = "", json_style: bool = False, joiners: bool = False) -> str:
+    """Spoločná očista textov z názvov súborov, servera a jadra: nebezpečné znaky (pozri vyššie) sa nahradia viditeľným
+    zápisom. Terminál: \\xNN, \\uXXXX, \\UXXXXXXXX; json_style (výstup MCP, platná escape sekvencia v JSON-e): vždy
+    \\uXXXX, mimo BMP ako pár náhradných znakov. `keep`: znaky, ktoré ostanú (zalomenie, tabulátor);
+    `joiners` (terminál): nulová šírka U+200C/D ostane len medzi dvoma emoji alebo medzi písmenami písma, ktoré ju potrebuje (perzština, indické písma). Len v termináli (nie json_style) ostanú aj
+    emoji sekvencie so selektorom variantov a vlajky z „tagov“; výstup MCP je prísny."""
+    text = str(text)
+    if text.isascii() and text.isprintable():
+        return text
+    found = _UNSAFE.search(text)
+    if found is None:
+        return text
+    out, position, skip = [], 0, -1
+    for match in _UNSAFE.finditer(text, found.start()):
+        index, char = match.start(), match.group()
+        if index < skip or char in keep or (joiners and char in "‌‍" and _joiner_kept(text, index, char)):
+            continue
+        if not json_style:
+            kept = _emoji_kept(text, index, char)
+            if kept:
+                skip = index + kept
+                continue
+        out.append(text[position:index])
+        position = index + 1
+        code = ord(char)
+        if code > 0xFFFF and json_style:
+            code -= 0x10000
+            out.append(f"\\u{0xD800 + (code >> 10):04x}\\u{0xDC00 + (code & 0x3FF):04x}")
+        elif code > 0xFFFF:
+            out.append(f"\\U{code:08x}")
+        elif code < 0x100 and not json_style:
+            out.append(f"\\x{code:02x}")
+        else:
+            out.append(f"\\u{code:04x}")
+    out.append(text[position:])
+    return "".join(out)
 
 
 def is_terminal(stream) -> bool:
@@ -1206,10 +1507,9 @@ def is_terminal(stream) -> bool:
 
 
 def safe(text) -> str:
-    """Názvy a texty zo servera alebo z jadra do terminálu: riadiace znaky (ESC a ďalšie) ako viditeľné \\xNN,
-    aby podvrhnutý názov súboru nemohol ovládať terminál (meniť farby, nadpis okna, prepisovať výstup)."""
-    return _CONTROL.sub(lambda m: f"\\x{ord(m.group()):02x}" if ord(m.group()) < 0x100 else f"\\u{ord(m.group()):04x}",
-                        str(text))
+    """Názvy a texty zo servera alebo z jadra do terminálu: riadiace a neviditeľné znaky (ESC a ďalšie) ako viditeľné
+    \\xNN, aby podvrhnutý názov súboru nemohol ovládať terminál (meniť farby, nadpis okna, prepisovať výstup)."""
+    return escape_unsafe(text, joiners=True)
 
 
 def fail(message: str) -> None:
@@ -1837,8 +2137,65 @@ def cmd_rm(args: list[str]) -> int:
     return EXIT_FAILED if (errors or problems) else EXIT_OK
 
 
+HINT_MODE = "cli"   # texty o nepoužiteľnom zariadení menujú príkaz, nie menu (posiela sa výslovne, nič sa nenastavuje globálne)
+SIGINT_CLOCK = None   # hodiny pre SigintRecorder (v teste sa nahrádzajú predstieranými); None = time.monotonic
+STOP_WAIT_GAP = 2.0   # druhé Ctrl+C ukončí čakanie na macOS najskôr tolik sekúnd po prvom (jadro to inak nepočíta)
+
+
+def wipe_sigint_action(cancel_at: float | None, waiting: bool, stop_wait_set: bool, now: float) -> str:
+    """Čo urobí jedno Ctrl+C pri wipe-device (čistá funkcia): „cancel“ = prvé Ctrl+C zruší vymazanie; „stop_wait“ = ďalšie,
+    aspoň STOP_WAIT_GAP s po prvom, KEĎ jadro oznámilo čakanie po zrušení, ukončí čakanie (zariadenie sa nenaformátuje);
+    „ignore“ = nič (príliš skoro, nečaká sa, alebo už ukončené)."""
+    if cancel_at is None:
+        return "cancel"
+    if waiting and not stop_wait_set and now - cancel_at >= STOP_WAIT_GAP:
+        return "stop_wait"
+    return "ignore"
+
+
+class SigintRecorder:
+    """Obsluha SIGINT, ktorá len zapíše čas (a počet): žiadna výnimka KeyboardInterrupt nepadne do náhodného miesta, takže
+    prebiehajúce vymazanie alebo premenovanie sa nikdy neopustí „napoly“. Pôvodná obsluha sa vráti pri odchode z `with`.
+    Mimo hlavného vlákna sa nenainštaluje (signal.signal to nedovolí) a nič nezaznamená."""
+
+    def __init__(self, clock=None) -> None:
+        self.clock = clock or SIGINT_CLOCK or time.monotonic
+        self.pending: list[float] = []
+        self.total = 0
+        self.installed = False
+        self.previous = None
+
+    def _handler(self, _signum, _frame) -> None:
+        self.pending.append(self.clock())
+        self.total += 1
+
+    def take(self) -> list[float]:
+        """Časy Ctrl+C zaznamenané od posledného volania (v poradí)."""
+        items: list[float] = []
+        while self.pending:
+            items.append(self.pending.pop(0))
+        return items
+
+    def __enter__(self) -> "SigintRecorder":
+        try:
+            self.previous = signal.signal(signal.SIGINT, self._handler)
+            self.installed = True
+        except (ValueError, OSError):
+            self.installed = False
+        return self
+
+    def __exit__(self, *_exc) -> bool:
+        if self.installed:
+            try:
+                signal.signal(signal.SIGINT, self.previous if self.previous is not None else signal.SIG_DFL)
+            except (ValueError, OSError):
+                pass
+            self.installed = False
+        return False
+
+
 def wiper():
-    """Spoločné jadro „Vymazať celý USB kľúč alebo kartu“ (to isté v okne appky a v rscc ui), s prekladom rozhrania."""
+    """Spoločné jadro „Vymazať USB kľúč, kartu alebo externý disk“ (to isté v okne appky a v rscc ui), s prekladom rozhrania."""
     import rsc_wipe
     rsc_wipe.T = T
     if ON_MAC:
@@ -1873,32 +2230,36 @@ def wipe_expectation_mismatch(device: dict, serial: str, size: str, model: str) 
 
 
 def cmd_wipe_device(args: list[str]) -> int:
-    """Vymazanie celého USB kľúča alebo karty: prepísanie nulami a nový oddiel. Bez argumentu zoznam zariadení."""
+    """Vymazanie celého USB kľúča, karty alebo externého disku: prepísanie nulami (predvolene) alebo len formátovanie
+    (--method format) a nový oddiel. Bez argumentu zoznam zariadení."""
     positional, options = parse("wipe-device", args, {"--yes", "-y", "--help", "-h"},
-                                valued=("--fs", "--name", "--serial", "--expect-size", "--expect-model"))
+                                valued=("--fs", "--name", "--serial", "--expect-size", "--expect-model", "--method"))
     if options.get("--help") or options.get("-h"):
         print(help_text("wipe-device"))
         return EXIT_OK
     wipe = wiper()
     if len(positional) > 1:
-        raise UsageError(T("Použitie: rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [-y]"))
+        raise UsageError(T("Použitie: rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [--method format|overwrite] [-y]"))
     expect_serial = (options.get("--serial") or [""])[-1].strip()
     expect_model = (options.get("--expect-model") or [""])[-1].strip()
     expect_size = (options.get("--expect-size") or [""])[-1].strip()
     if expect_size and not re.fullmatch(r"[0-9]+", expect_size):
         raise UsageError(T("--expect-size: treba počet bajtov (celé číslo)."))
+    method = (options.get("--method") or [wipe.METHOD_OVERWRITE])[-1]
+    if method not in wipe.METHODS:   # presne „format“ alebo „overwrite“ (žiadne orezanie ani zmena veľkosti písmen)
+        raise UsageError(T("--method: treba format alebo overwrite."))
     out = Out()
     if not positional:
         devices = wipe.list_devices()
         if not devices:
-            print(T("Nenašiel sa žiadny USB kľúč ani pamäťová karta, ktoré by sa dali vymazať."))
+            print(T("Nenašiel sa žiadny USB kľúč, karta ani externý disk, ktoré by sa dali vymazať."))
             return EXIT_OK
         for device in devices:
             print("\n".join(wipe_device_lines(device)))
             print("           " + safe(wipe.detail_line(device)))
             for text in device["warnings"]:
                 out.line("  ! " + safe(text), "warn")
-        print("\n" + T("Vymazať: rscc wipe-device ZARIADENIE [--fs exfat|fat32] [--name MENO]"))
+        print("\n" + T("Vymazať: rscc wipe-device ZARIADENIE [--fs exfat|fat32] [--name MENO] [--method format|overwrite]"))
         print(T("Bez otázky (--yes) treba aj --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL."))
         return EXIT_OK
     fs = (options.get("--fs") or ["exfat"])[-1].lower()
@@ -1938,7 +2299,7 @@ def cmd_wipe_device(args: list[str]) -> int:
     for text in device["warnings"]:
         out.line("! " + safe(text), "warn")
     if not assume_yes:
-        for paragraph in wipe.warning_text():
+        for paragraph in wipe.warning_text(method, HINT_MODE):
             out.line(paragraph, "warn")
         question, answer = rsc_shred_captcha()
         try:
@@ -1949,42 +2310,138 @@ def cmd_wipe_device(args: list[str]) -> int:
             print(T("Zlý výsledok – nič sa nezmazalo."))
             return EXIT_FAILED
     keep_awake()
-    state: dict = {"fraction": None, "text": "", "result": None, "error": None}
+    state: dict = {"fraction": None, "text": "", "result": None, "error": None, "waiting": False}
     cancel = threading.Event()
+    stop_wait = threading.Event()   # macOS: druhé Ctrl+C (aspoň 2 s po prvom), keď jadro čaká – zariadenie sa nenaformátuje
 
     def work() -> None:
         try:
-            state["result"] = wipe.wipe(device, fs, label, lambda f, t: state.update(fraction=f, text=t), cancel)
+            state["result"] = wipe.wipe(device, fs, label, lambda f, t: state.update(fraction=f, text=t), cancel, method, stop_wait,
+                                        lambda waiting: state.update(waiting=bool(waiting)), HINT_MODE)
         except wipe.WipeCancelled as problem:
             state["error"] = "cancelled"
-            state["cancel_text"] = wipe.cancelled_text(problem)
+            state["cancel_text"] = wipe.cancelled_text(problem, method, HINT_MODE)
         except wipe.WipeError as problem:
             state["error"] = str(problem)
         except BaseException as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
             state["error"] = f"{type(problem).__name__}: {problem}"
     worker = threading.Thread(target=work, daemon=True)
-    worker.start()
+    # Ctrl+C len zapíše čas: o tom, čo urobí, rozhoduje cyklus nižšie (wipe_sigint_action); výnimka nikdy nepadne do tela cyklu
+    # ani do posledného výpisu, takže proces neskončí, kým motor / UDisks ešte prepisuje zariadenie bez dohľadu.
+    with SigintRecorder() as recorder:
+        worker.start()
+        return supervise_wipe(wipe, state, cancel, stop_wait, worker, recorder, method)
+
+
+def supervise_wipe(wipe, state: dict, cancel: threading.Event, stop_wait: threading.Event, worker: threading.Thread,
+                   recorder: SigintRecorder, method: str) -> int:
     show = is_terminal(sys.stderr)
+    first_cancel_at = None
+    hinted = False
     while worker.is_alive():
+        worker.join(0.2)
+        for at in recorder.take():
+            action = wipe_sigint_action(first_cancel_at, bool(state.get("waiting")), stop_wait.is_set(), at)
+            if action == "cancel":
+                cancel.set()
+                first_cancel_at = at
+            elif action == "stop_wait":
+                stop_wait.set()   # len keď sa čaká a od prvého Ctrl+C prešli aspoň 2 s (engine to inak nepočíta)
         try:
-            worker.join(0.5)
+            if cancel.is_set() and not hinted and not stop_wait.is_set() and state.get("waiting"):
+                hinted = True   # jednorazová rada hneď, ako jadro oznámi čakanie na macOS
+                sys.stderr.write("\r" + " " * 70 + "\r" + safe(T("Čaká sa na macOS; ďalšie Ctrl+C čakanie ukončí – zariadenie potom ostane nenaformátované.")) + "\n")
+                sys.stderr.flush()
             if show:
                 fraction = state["fraction"]
-                percent = f"{int(fraction * 100)} % " if fraction is not None else ""
+                percent = f"{int(fraction * 100)} % " if fraction is not None and method == wipe.METHOD_OVERWRITE else ""
                 sys.stderr.write("\r" + safe(percent + state["text"]) + "          ")
                 sys.stderr.flush()
-        except KeyboardInterrupt:
-            cancel.set()
+        except (OSError, ValueError):   # zavretý výstup nesmie opustiť cyklus, kým beží vymazanie
+            show = False
     if show:
-        sys.stderr.write("\r" + " " * 70 + "\r")
+        try:
+            sys.stderr.write("\r" + " " * 70 + "\r")
+        except (OSError, ValueError):
+            pass
     if state["error"] == "cancelled":   # len skutočné zrušenie; iná chyba sa po Ctrl-C nesmie schovať za „zrušené“
-        fail(safe(state.get("cancel_text") or wipe.cancelled_text(None)))
+        fail(safe(state.get("cancel_text") or wipe.cancelled_text(None, method, HINT_MODE)))
         return EXIT_INTERRUPTED
     if state["error"]:
         fail(safe(state["error"]))
         return EXIT_FAILED
     print(safe(state["result"]))
     return EXIT_OK
+
+
+def labeler():
+    """Spoločné jadro „Premenovať USB kľúč, kartu alebo externý disk“ (to isté v okne appky a v rscc ui), s prekladom rozhrania."""
+    import rsc_label
+    import rsc_wipe
+    rsc_wipe.T = T
+    rsc_label.T = T
+    if ON_MAC:
+        rsc_label.ENGINE = find_engine()
+    return rsc_label
+
+
+def cmd_label_device(args: list[str]) -> int:
+    """Premenovanie zväzku USB kľúča, karty alebo externého disku (len meno, súbory ostanú). Bez argumentu zoznam zväzkov
+    (aj tých, ktoré sa nedajú premenovať, s dôvodom). Bez potvrdzovania; kód 0 hotovo, 1 zlyhalo, 3 zlé použitie."""
+    positional, options = parse("label-device", args, {"--help", "-h"}, valued=("--name",))
+    if options.get("--help") or options.get("-h"):
+        print(help_text("label-device"))
+        return EXIT_OK
+    label = labeler()
+    named = (options.get("--name") or [None])[-1]
+    if len(positional) > 2 or (len(positional) == 2 and named is not None) or (len(positional) == 1 and named is None):
+        raise UsageError(T("Použitie: rscc label-device [ZVÄZOK] [MENO]"))
+    found, refused = label.list_volumes()
+    if not positional:
+        if not found:
+            print(T("Nenašiel sa žiadny zväzok na premenovanie"))
+            print(T("Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova."))
+        for volume in found:
+            mount = f"  {volume['mountPoint']}" if volume.get("mountPoint") else ""
+            print(f"{volume['id']:<10} {safe(volume['title'])}{safe(mount)}")
+        if refused:
+            print("\n" + T("Pripojené, ale nedá sa premenovať:"))
+            for item in refused:
+                print("  • " + safe(((item["name"] + ": ") if item["name"] else "") + item["reason"]))
+        if found:
+            print("\n" + T("Premenovať: rscc label-device ZVÄZOK MENO"))
+        return EXIT_OK
+    wanted = positional[0]
+    volume = label.find_volume(found, wanted)
+    if volume is None:
+        blocked = next((item for item in refused if item["id"] and item["id"].lower() == wanted.strip().lower()), None)
+        fail(safe(blocked["reason"]) if blocked else T("%s: taký zväzok sa nenašiel (zoznam: rscc label-device)") % safe(wanted))
+        return EXIT_FAILED
+    raw = named if named is not None else positional[1]
+    name, problem = label.check_name(raw, volume["fs"], volume["platform"])
+    if name is None:
+        raise UsageError(safe(problem or ""))
+    # Ctrl+C len zapíše značku: premenovanie sa dokončí (a zväzok sa znova pripojí), až potom sa skončí s kódom 130.
+    with SigintRecorder() as recorder:
+        try:
+            result = label.rename(volume, name)
+            failure = ""
+        except label.LabelError as problem:
+            result, failure = None, str(problem)
+    interrupted = bool(recorder.total)
+    if result is None:
+        fail(safe(failure))
+    else:
+        print(safe(T("Premenované na „%s“.") % result["name"]))
+        if result.get("newMount") and result["newMount"] != result.get("oldMount"):
+            print(T("Prípojný bod: %s") % safe(result["newMount"]))
+        if result.get("note"):
+            out = Out()
+            out.line("! " + safe(result["note"]), "warn")
+    if interrupted:
+        print(T("Ctrl+C: premenovanie sa nechalo dokončiť, aby zväzok nezostal odpojený."))
+        return EXIT_INTERRUPTED
+    return EXIT_OK if result is not None else EXIT_FAILED
 
 
 def rsc_shred_captcha() -> tuple[str, int]:
@@ -2188,6 +2645,16 @@ def _windows_owner_sid(path) -> str | None:
         kernel32.LocalFree(descriptor)
 
 
+def windows_directory() -> str:
+    """Adresár Windows z GetSystemWindowsDirectoryW (nie z premennej prostredia, ktorú môže niekto prepísať)."""
+    import ctypes
+    buffer = ctypes.create_unicode_buffer(520)
+    length = ctypes.windll.kernel32.GetSystemWindowsDirectoryW(buffer, 520)
+    if not 0 < length < 520 or not buffer.value:
+        raise OSError("the Windows directory was not found")
+    return buffer.value
+
+
 def write_windows_policy(path, value: str) -> None:
     """Zapíše policy.conf s právami správcu tak, aby ho bežný používateľ nemohol vopred podstrčiť ani neskôr zmeniť.
     Do ProgramData môžu zakladať priečinky všetci: priečinok, ktorý je odkazom (junction) alebo nepatrí správcom,
@@ -2207,8 +2674,9 @@ def write_windows_policy(path, value: str) -> None:
     if info is None:
         os.mkdir(folder)   # bez exist_ok: keby ho medzitým niekto založil, zlyhá
     flags = {"creationflags": 0x08000000}   # CREATE_NO_WINDOW
-    subprocess.run(["icacls", str(folder), "/setowner", "*S-1-5-32-544", "/L"], capture_output=True, check=True, **flags)
-    subprocess.run(["icacls", str(folder), "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F",
+    icacls = os.path.join(windows_directory(), "System32", "icacls.exe")   # celá cesta, nie meno z PATH (beží zvýšene)
+    subprocess.run([icacls, str(folder), "/setowner", "*S-1-5-32-544", "/L"], capture_output=True, check=True, **flags)
+    subprocess.run([icacls, str(folder), "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F",
                     "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/L"], capture_output=True, check=True, **flags)
     if os.path.lexists(path):
         os.remove(path)
@@ -2242,7 +2710,8 @@ def cmd_policy(args: list[str]) -> int:
             # ProgramData: priečinok, ktorý si vopred založil bežný používateľ (alebo odkaz inam), sa nepoužije.
             write_windows_policy(path, positional[1])
         else:
-            path.parent.mkdir(parents=True, exist_ok=True)
+            path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            os.chmod(path.parent, 0o755)   # bez ohľadu na umask: bežný používateľ ho musí vedieť čítať (inak by sa zákaz bral ako chyba)
             path.write_text(f"# Rsync Commander\nsaved-passwords = {positional[1]}\n", encoding="ascii")
             os.chmod(path, 0o644)
     except (OSError, subprocess.SubprocessError) as problem:
@@ -2322,7 +2791,8 @@ Použitie:
   rscc sum SÚBOR…            kontrolné súčty (--sha256, --md5, --sha1, --sha512, --crc32, --check SÚBOR)
   rscc fav                   obľúbené položky z appky
   rscc rm CESTA…             zmazať: do Koša, --permanent natrvalo, --overwrite prepísať a zmazať
-  rscc wipe-device …         vymazať celý USB kľúč alebo kartu (prepísať nulami a znova naformátovať)
+  rscc wipe-device …         vymazať USB kľúč, kartu alebo externý disk (prepísať nulami a naformátovať, alebo len naformátovať)
+  rscc label-device …        premenovať USB kľúč, kartu alebo externý disk (len meno, súbory ostanú)
   rscc pair …                prístup medzi dvoma servermi (prenos server → server): check, setup, forget
   rscc mcp                   nástroje pre aplikácie s AI (Claude …): rscc mcp --help
   rscc ui [ĽAVÝ [PRAVÝ]]     dva panely ako v mc (F5 kopírovať, F6 presunúť, F10 koniec)
@@ -2373,10 +2843,12 @@ Kód 0 = zhodujú sa, 2 = našli sa rozdiely.""",
 rscc sum --check SHA256SUMS
 Vypíše kontrolné súčty (predvolene SHA-256) vo formáte sha256sum, alebo overí súbory podľa
 súboru so súčtami (formát sha256sum aj BSD). Pri nezhode vráti kód 2.""",
-        "wipe-device": """rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [-y]
-Vymaže CELÝ USB kľúč alebo pamäťovú kartu: prepíše každý sektor nulami (aj voľné miesto a staré zmazané
-súbory) a vytvorí jeden oddiel. Bez argumentu vypíše zariadenia, ktoré sa dajú vymazať (len USB kľúče
-a karty, nikdy interný disk, systémový disk ani oddiel; najviac 2 TB).
+        "wipe-device": """rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [--method format|overwrite] [-y]
+Vymaže CELÝ USB kľúč, pamäťovú kartu alebo externý disk: predvolene prepíše každý sektor nulami (aj voľné miesto
+a staré zmazané súbory) a vytvorí jeden oddiel. Bez argumentu vypíše zariadenia, ktoré sa dajú vymazať (USB kľúče,
+karty a externé USB disky, nikdy interný disk, systémový disk ani oddiel; na Linuxe a vo Windowse najviac 2 TiB).
+      --method M        overwrite (predvolené): prepísať celé zariadenie nulami a naformátovať (pomalé);
+                        format: len naformátovať (rýchle; staré dáta sa obnovovacími nástrojmi dajú získať späť)
       --fs exfat|fat32  systém súborov nového oddielu (predvolene exfat; FAT32 vo Windowse len do 32 GB)
       --name MENO       meno oddielu (exFAT najviac 11 znakov, FAT32 11 veľkými písmenami)
   -y, --yes             bez otázky – vtedy sa len vypíše, čo sa maže; bez terminálu je --yes nutné
@@ -2384,12 +2856,25 @@ a karty, nikdy interný disk, systémový disk ani oddiel; najviac 2 TB).
       --expect-size B   pri -y namiesto --serial: veľkosť v bajtoch (spolu s --expect-model)
       --expect-model M  pri -y namiesto --serial: model zariadenia (spolu s --expect-size)
 Tesne pred zápisom sa overí, že je to stále to isté zariadenie (sériové číslo, veľkosť, model). Ctrl+C zruší,
-kľúč potom ostane nepoužiteľný, kým sa znova nenaformátuje.
+zariadenie potom ostane nepoužiteľné, kým sa znova nenaformátuje (rscc wipe-device ZARIADENIE --method format).
+Na macOS, keď po zrušení čaká na systém, druhé Ctrl+C (o aspoň 2 s neskôr) čakanie ukončí; zariadenie potom ostane nenaformátované.
 Bez otázky (-y) treba povedať, ČO sa maže: --serial, alebo --expect-size a --expect-model; inak odmietne (kód 3).
 Pred otázkou vypíše celý riadok o zariadení (cesta, sériové číslo, veľkosť, model, oddiely). Ctrl+C pred začiatkom zápisu nič nezmaže.
-Poctivo: kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva; prepísanie zabráni obnove bežnými
+Poctivo (overwrite): kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva; prepísanie zabráni obnove bežnými
 nástrojmi (PhotoRec, Recuva…), nie laboratórnemu čítaniu čipov. Pre citlivé dáta šifrovaný kľúč.
 Linux: treba UDisks2 (udisks2, gdbus). Windows: potvrdenie správcu (UAC). macOS: v okne aplikácie.""",
+        "label-device": """rscc label-device [ZVÄZOK] [MENO]
+Premenuje zväzok USB kľúča, pamäťovej karty alebo externého USB disku. Mení sa LEN meno: žiadne formátovanie, žiadne zmeny
+oddielov, súbory ostanú nedotknuté. Bez argumentu vypíše zväzky, ktoré sa dajú premenovať (rovnaké zariadenia ako pri
+vymazaní: USB, SD a externé disky, nikdy interný ani systémový disk), a tie, ktoré sa nedajú, s dôvodom.
+      --name MENO       nové meno (namiesto druhého argumentu)
+ZVÄZOK je id (sdb1, E:, disk4s1), cesta (/dev/sdb1), písmeno jednotky alebo meno zväzku, ak je jednoznačné.
+Pravidlá mena: FAT najviac 11 znakov bez diakritiky, veľkými písmenami; exFAT 11 znakov (na macOS 11 bajtov); NTFS 32;
+ext2/3/4 16 bajtov; btrfs 255 bajtov; XFS 12 bajtov bez medzier. Meno nikdy nezačína „-“ a nemá lomítka ani riadiace znaky.
+Na Linuxe sa zväzok FAT, exFAT, NTFS a XFS na chvíľu odpojí a znova pripojí (prípojný bod sa podľa nového mena zmení);
+ak ho niečo používa, premenovanie sa odmietne a nič sa nezmení. Chýbajúci nástroj (dosfstools, exfatprogs, ntfs-3g) sa vypíše.
+Vo Windowse sa písmeno jednotky nemení; ak Windows žiada práva správcu, spustite program ako správca.
+Tesne pred zápisom sa overí, že je to stále ten istý zväzok. Bez potvrdzovania. Kód 0 = hotovo, 1 = zlyhalo, 3 = zlé použitie, 130 = prerušené (Ctrl+C: premenovanie sa nechá dokončiť, aby zväzok nezostal odpojený).""",
         "rm": """rscc rm CESTA… [--permanent | --overwrite] [-y]
 Zmaže položky na tomto počítači (nie na serveri). Predvolene ich presunie do Koša.
       --permanent   zmazať natrvalo (nedá sa vrátiť)
@@ -2431,7 +2916,8 @@ Usage:
   rscc sum FILE…             checksums (--sha256, --md5, --sha1, --sha512, --crc32, --check FILE)
   rscc fav                   favorites from the app
   rscc rm PATH…              delete: to the Trash, --permanent for good, --overwrite overwrite and delete
-  rscc wipe-device …         erase a whole USB stick or card (overwrite with zeros and format again)
+  rscc wipe-device …         erase a USB stick, card or external disk (overwrite with zeros and format, or just format)
+  rscc label-device …        rename a USB stick, card or external disk (name only, files stay)
   rscc pair …                access between two servers (server → server transfers): check, setup, forget
   rscc mcp                   tools for AI applications (Claude …): rscc mcp --help
   rscc ui [LEFT [RIGHT]]     two panes like mc (F5 copy, F6 move, F10 quit)
@@ -2482,10 +2968,13 @@ Exit code 0 = they match, 2 = differences found.""",
 rscc sum --check SHA256SUMS
 Prints checksums (SHA-256 by default) in sha256sum format, or verifies files against a
 checksum file (sha256sum or BSD format). Returns 2 when something does not match.""",
-        "wipe-device": """rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [-y]
-Erases a WHOLE USB stick or memory card: every sector is overwritten with zeros (free space and old deleted
-files too) and one partition is created. Without an argument it lists the devices that can be erased (only
-USB sticks and cards, never an internal disk, a system disk or a partition; at most 2 TB).
+        "wipe-device": """rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [--method format|overwrite] [-y]
+Erases a WHOLE USB stick, memory card or external disk: by default every sector is overwritten with zeros (free
+space and old deleted files too) and one partition is created. Without an argument it lists the devices that can
+be erased (USB sticks, cards and external USB disks, never an internal disk, a system disk or a partition; on Linux
+and Windows at most 2 TiB).
+      --method M        overwrite (default): overwrite the whole device with zeros and format (slow);
+                        format: only format (fast; old data can be recovered with recovery tools)
       --fs exfat|fat32  file system of the new partition (default exfat; FAT32 on Windows only up to 32 GB)
       --name NAME       partition name (exFAT at most 11 characters, FAT32 11 capital letters)
   -y, --yes             no question – it then only prints what is erased; without a terminal --yes is required
@@ -2493,12 +2982,25 @@ USB sticks and cards, never an internal disk, a system disk or a partition; at m
       --expect-size B   with -y instead of --serial: size in bytes (together with --expect-model)
       --expect-model M  with -y instead of --serial: model of the device (together with --expect-size)
 Right before writing it checks that it is still the same device (serial number, size, model). Ctrl+C cancels;
-the stick then stays unusable until it is formatted again.
+the device then stays unusable until it is formatted again (rscc wipe-device DEVICE --method format).
+On macOS, while it waits for the system after a cancel, a second Ctrl+C (at least 2 s later) stops the waiting; the device then stays unformatted.
 Without a question (-y) you must say WHAT is erased: --serial, or --expect-size and --expect-model; otherwise it refuses (exit code 3).
 Before asking it prints the whole device line (path, serial number, size, model, partitions). Ctrl+C before writing has started erases nothing.
 Honestly: sticks and cards have their own controller that hides part of the memory; overwriting stops recovery
 with ordinary tools (PhotoRec, Recuva…), not reading the chips in a laboratory. For sensitive data use an encrypted stick.
 Linux: needs UDisks2 (udisks2, gdbus). Windows: administrator prompt (UAC). macOS: in the app window.""",
+        "label-device": """rscc label-device [VOLUME] [NAME]
+Renames the volume of a USB stick, memory card or external USB disk. Only the NAME changes: no formatting, no partition
+changes, the files stay untouched. Without an argument it lists the volumes that can be renamed (the same devices as for
+erasing: USB, SD and external disks, never an internal or system disk) and the ones that cannot, with the reason.
+      --name NAME       the new name (instead of the second argument)
+VOLUME is an id (sdb1, E:, disk4s1), a path (/dev/sdb1), a drive letter or the name of the volume if it is unambiguous.
+Name rules: FAT at most 11 characters without accents, upper case; exFAT 11 characters (11 bytes on macOS); NTFS 32;
+ext2/3/4 16 bytes; btrfs 255 bytes; XFS 12 bytes without spaces. A name never starts with "-" and has no slashes or control characters.
+On Linux a FAT, exFAT, NTFS or XFS volume is unmounted for a moment and mounted again (the mount point follows the new name);
+if something is using it the rename is refused and nothing changes. A missing tool (dosfstools, exfatprogs, ntfs-3g) is named.
+On Windows the drive letter stays; if Windows asks for administrator rights, run the program as administrator.
+Right before writing it checks that it is still the same volume. No confirmation. Code 0 = done, 1 = failed, 3 = bad usage, 130 = interrupted (Ctrl+C: the rename is allowed to finish so the volume is not left unmounted).""",
         "rm": """rscc rm PATH… [--permanent | --overwrite] [-y]
 Deletes items on this computer (not on a server). By default they go to the Trash.
       --permanent   delete for good (cannot be undone)
@@ -2540,7 +3042,8 @@ Utilisation :
   rscc sum FICHIER…          sommes de contrôle (--sha256, --md5, --sha1, --sha512, --crc32, --check FICHIER)
   rscc fav                   favoris de l’app
   rscc rm CHEMIN…            supprimer : vers la Corbeille, --permanent définitivement, --overwrite écraser et supprimer
-  rscc wipe-device …         effacer toute une clé USB ou carte mémoire (écraser avec des zéros et reformater)
+  rscc wipe-device …         effacer une clé USB, carte mémoire ou un disque externe (écraser avec des zéros et formater, ou seulement formater)
+  rscc label-device …        renommer une clé USB, carte mémoire ou un disque externe (seulement le nom, les fichiers restent)
   rscc mcp                   outils pour les applications d’IA (Claude …) : rscc mcp --help
   rscc ui [GAUCHE [DROIT]]   deux panneaux comme dans mc (F5 copier, F6 déplacer, F10 quitter)
   rscc policy                mots de passe enregistrés pour tout l’ordinateur (modifier : sudo rscc policy saved-passwords on|off)
@@ -2596,10 +3099,13 @@ Supprime des éléments sur cet ordinateur (pas sur un serveur). Par défaut, il
                     ne restaurent plus le fichier ; fiable sur clé USB, carte et disque dur, pas sur SSD ni disque réseau.
                     Les liens ne sont pas suivis, un fichier ayant un autre nom (lien physique) n’est pas écrasé. Ctrl+C annule.
   -y, --yes         sans question (sinon elle est posée ; --overwrite demande de calculer une petite somme)""",
-        "wipe-device": """rscc wipe-device [APPAREIL] [--fs exfat|fat32] [--name NOM] [-y]
-Efface TOUTE une clé USB ou carte mémoire : chaque secteur est écrasé avec des zéros (l’espace libre et les anciens
-fichiers supprimés aussi) et une seule partition est créée. Sans argument, liste les appareils qui peuvent être effacés
-(seulement des clés USB et des cartes, jamais un disque interne, un disque système ou une partition ; 2 To au maximum).
+        "wipe-device": """rscc wipe-device [APPAREIL] [--fs exfat|fat32] [--name NOM] [--method format|overwrite] [-y]
+Efface TOUTE une clé USB, une carte mémoire ou un disque externe : par défaut chaque secteur est écrasé avec des zéros
+(l’espace libre et les anciens fichiers supprimés aussi) et une seule partition est créée. Sans argument, liste les
+appareils qui peuvent être effacés (clés USB, cartes et disques USB externes, jamais un disque interne, un disque
+système ou une partition ; sous Linux et Windows 2 Tio au maximum).
+      --method M        overwrite (par défaut) : écraser tout l’appareil avec des zéros et formater (lent) ;
+                        format : seulement formater (rapide ; les anciennes données restent récupérables avec des outils de récupération)
       --fs exfat|fat32  système de fichiers de la nouvelle partition (exfat par défaut ; FAT32 sous Windows jusqu’à 32 Go seulement)
       --name NOM        nom de la partition (exFAT 11 caractères au maximum, FAT32 11 majuscules)
   -y, --yes             sans question – affiche alors seulement ce qui est effacé ; sans terminal, --yes est obligatoire
@@ -2607,12 +3113,25 @@ fichiers supprimés aussi) et une seule partition est créée. Sans argument, li
       --expect-size B   avec -y à la place de --serial : taille en octets (avec --expect-model)
       --expect-model M  avec -y à la place de --serial : modèle de l’appareil (avec --expect-size)
 Juste avant l’écriture, il est vérifié que c’est toujours le même appareil (numéro de série, taille, modèle). Ctrl+C annule ;
-la clé reste alors inutilisable jusqu’à un nouveau formatage.
+l’appareil reste alors inutilisable jusqu’à un nouveau formatage (rscc wipe-device APPAREIL --method format).
+Sous macOS, pendant l’attente du système après une annulation, un second Ctrl+C (au moins 2 s plus tard) arrête l’attente ; l’appareil reste alors non formaté.
 Sans question (-y), il faut dire CE QUI est effacé : --serial, ou --expect-size et --expect-model ; sinon refus (code 3).
 Avant de demander, la ligne complète de l’appareil est affichée (chemin, numéro de série, taille, modèle, partitions). Ctrl+C avant le début de l’écriture n’efface rien.
 En toute honnêteté : les clés et les cartes ont leur propre contrôleur qui masque une partie de la mémoire ; l’écrasement empêche
 la récupération avec les outils courants (PhotoRec, Recuva…), pas la lecture des puces en laboratoire. Pour des données sensibles, utilisez une clé chiffrée.
 Linux : UDisks2 requis (udisks2, gdbus). Windows : autorisation de l’administrateur (UAC). macOS : dans la fenêtre de l’app.""",
+        "label-device": """rscc label-device [VOLUME] [NOM]
+Renomme le volume d’une clé USB, d’une carte mémoire ou d’un disque USB externe. Seul le NOM change : pas de formatage, pas de
+changement de partitions, les fichiers restent intacts. Sans argument, liste les volumes qui peuvent être renommés (les mêmes
+appareils que pour l’effacement : USB, SD et disques externes, jamais un disque interne ou système) et ceux qui ne le peuvent pas, avec la raison.
+      --name NOM        le nouveau nom (au lieu du deuxième argument)
+VOLUME est un identifiant (sdb1, E:, disk4s1), un chemin (/dev/sdb1), une lettre de lecteur ou le nom du volume s’il est unique.
+Règles : FAT 11 caractères au maximum sans accents, en majuscules ; exFAT 11 caractères (11 octets sur macOS) ; NTFS 32 ;
+ext2/3/4 16 octets ; btrfs 255 octets ; XFS 12 octets sans espaces. Un nom ne commence jamais par « - » et n’a ni barre oblique ni caractère de contrôle.
+Sous Linux, un volume FAT, exFAT, NTFS ou XFS est démonté un instant puis remonté (le point de montage suit le nouveau nom) ;
+s’il est utilisé, le renommage est refusé et rien ne change. Un outil manquant (dosfstools, exfatprogs, ntfs-3g) est nommé.
+Sous Windows la lettre de lecteur reste ; si Windows demande les droits d’administrateur, lancez le programme en administrateur.
+Juste avant l’écriture, il vérifie que c’est toujours le même volume. Sans confirmation. Code 0 = fait, 1 = échec, 3 = mauvais usage, 130 = interrompu (Ctrl+C : le renommage est mené à terme pour que le volume ne reste pas démonté).""",
         "fav": """rscc fav [--json]
 rscc fav add CHEMIN [--name NOM]
 rscc fav remove NOM|CHEMIN
@@ -2649,7 +3168,8 @@ Uso:
   rscc sum ARCHIVO…             sumas de comprobación (--sha256, --md5, --sha1, --sha512, --crc32, --check ARCHIVO)
   rscc fav                      favoritos de la app
   rscc rm RUTA…                 eliminar: a la Papelera, --permanent para siempre, --overwrite sobrescribir y eliminar
-  rscc wipe-device …         borrar una memoria USB o tarjeta de memoria entera (sobrescribir con ceros y volver a formatear)
+  rscc wipe-device …         borrar una memoria USB, tarjeta o disco externo (sobrescribir con ceros y formatear, o solo formatear)
+  rscc label-device …        renombrar una memoria USB, tarjeta o disco externo (solo el nombre, los archivos se quedan)
   rscc mcp                      herramientas para aplicaciones de IA (Claude …): rscc mcp --help
   rscc ui [IZQUIERDO [DERECHO]] dos paneles como en mc (F5 copiar, F6 mover, F10 salir)
   rscc policy                   contraseñas guardadas para todo el equipo (cambiar: sudo rscc policy saved-passwords on|off)
@@ -2705,10 +3225,13 @@ Elimina elementos en este equipo (no en un servidor). Por defecto van a la Papel
                     el archivo; fiable en memoria USB, tarjeta y disco duro, no en SSD ni en disco de red.
                     No se siguen los enlaces; un archivo con otro nombre (enlace duro) no se sobrescribe. Ctrl+C cancela.
   -y, --yes         sin pregunta (si no, pregunta; --overwrite pide resolver una pequeña suma)""",
-        "wipe-device": """rscc wipe-device [DISPOSITIVO] [--fs exfat|fat32] [--name NOMBRE] [-y]
-Borra TODA una memoria USB o tarjeta de memoria: cada sector se sobrescribe con ceros (también el espacio libre y los
-archivos borrados antes) y se crea una única partición. Sin argumento, lista los dispositivos que se pueden borrar
-(solo memorias USB y tarjetas, nunca un disco interno, un disco del sistema ni una partición; como máximo 2 TB).
+        "wipe-device": """rscc wipe-device [DISPOSITIVO] [--fs exfat|fat32] [--name NOMBRE] [--method format|overwrite] [-y]
+Borra TODA una memoria USB, tarjeta de memoria o disco externo: por defecto cada sector se sobrescribe con ceros
+(también el espacio libre y los archivos borrados antes) y se crea una única partición. Sin argumento, lista los
+dispositivos que se pueden borrar (memorias USB, tarjetas y discos USB externos, nunca un disco interno, un disco del
+sistema ni una partición; en Linux y Windows como máximo 2 TiB).
+      --method M        overwrite (por defecto): sobrescribir todo el dispositivo con ceros y formatear (lento);
+                        format: solo formatear (rápido; los datos antiguos se pueden recuperar con herramientas de recuperación)
       --fs exfat|fat32  sistema de archivos de la nueva partición (por defecto exfat; FAT32 en Windows solo hasta 32 GB)
       --name NOMBRE     nombre de la partición (exFAT como máximo 11 caracteres, FAT32 11 mayúsculas)
   -y, --yes             sin pregunta: entonces solo muestra lo que se borra; sin terminal, --yes es obligatorio
@@ -2716,12 +3239,25 @@ archivos borrados antes) y se crea una única partición. Sin argumento, lista l
       --expect-size B   con -y en lugar de --serial: tamaño en bytes (junto con --expect-model)
       --expect-model M  con -y en lugar de --serial: modelo del dispositivo (junto con --expect-size)
 Justo antes de escribir se comprueba que sigue siendo el mismo dispositivo (número de serie, tamaño, modelo). Ctrl+C cancela;
-la memoria queda entonces inutilizable hasta que se vuelva a formatear.
+el dispositivo queda entonces inutilizable hasta que se vuelva a formatear (rscc wipe-device DISPOSITIVO --method format).
+En macOS, mientras espera al sistema tras cancelar, un segundo Ctrl+C (al menos 2 s después) detiene la espera; el dispositivo queda entonces sin formatear.
 Sin pregunta (-y) hay que indicar QUÉ se borra: --serial, o --expect-size y --expect-model; si no, se rechaza (código 3).
 Antes de preguntar muestra la línea completa del dispositivo (ruta, número de serie, tamaño, modelo, particiones). Ctrl+C antes de empezar a escribir no borra nada.
 Con honestidad: las memorias y tarjetas tienen su propio controlador, que oculta parte de la memoria; sobrescribir impide la
 recuperación con herramientas habituales (PhotoRec, Recuva…), no la lectura de los chips en un laboratorio. Para datos sensibles, use una memoria cifrada.
 Linux: hace falta UDisks2 (udisks2, gdbus). Windows: permiso de administrador (UAC). macOS: en la ventana de la aplicación.""",
+        "label-device": """rscc label-device [VOLUMEN] [NOMBRE]
+Renombra el volumen de una memoria USB, tarjeta de memoria o disco USB externo. Solo cambia el NOMBRE: sin formatear, sin
+cambios en las particiones, los archivos quedan intactos. Sin argumento lista los volúmenes que se pueden renombrar (los mismos
+dispositivos que para borrar: USB, SD y discos externos, nunca un disco interno o del sistema) y los que no, con el motivo.
+      --name NOMBRE    el nuevo nombre (en lugar del segundo argumento)
+VOLUMEN es un id (sdb1, E:, disk4s1), una ruta (/dev/sdb1), una letra de unidad o el nombre del volumen si es único.
+Reglas: FAT 11 caracteres como máximo sin acentos, en mayúsculas; exFAT 11 caracteres (11 bytes en macOS); NTFS 32;
+ext2/3/4 16 bytes; btrfs 255 bytes; XFS 12 bytes sin espacios. Un nombre nunca empieza por «-» y no tiene barras ni caracteres de control.
+En Linux un volumen FAT, exFAT, NTFS o XFS se desmonta un momento y se vuelve a montar (el punto de montaje sigue al nuevo nombre);
+si algo lo usa, se rechaza el cambio y no cambia nada. Si falta una herramienta (dosfstools, exfatprogs, ntfs-3g) se nombra.
+En Windows la letra de unidad no cambia; si Windows pide derechos de administrador, ejecute el programa como administrador.
+Justo antes de escribir comprueba que sigue siendo el mismo volumen. Sin confirmación. Código 0 = hecho, 1 = falló, 3 = uso incorrecto, 130 = interrumpido (Ctrl+C: el cambio se deja terminar para que el volumen no quede desmontado).""",
         "fav": """rscc fav [--json]
 rscc fav add RUTA [--name NOMBRE]
 rscc fav remove NOMBRE|RUTA
@@ -2756,7 +3292,8 @@ Použití:
   rscc sum SOUBOR…           kontrolní součty (--sha256, --md5, --sha1, --sha512, --crc32, --check SOUBOR)
   rscc fav                   oblíbené položky z aplikace
   rscc rm CESTA…             smazat: do Koše, --permanent natrvalo, --overwrite přepsat a smazat
-  rscc wipe-device …         vymazat celý USB flash disk nebo paměťovou kartu (přepsat nulami a znovu naformátovat)
+  rscc wipe-device …         vymazat USB flash disk, paměťovou kartu nebo externí disk (přepsat nulami a naformátovat, nebo jen naformátovat)
+  rscc label-device …        přejmenovat USB flash disk, paměťovou kartu nebo externí disk (jen název, soubory zůstanou)
   rscc mcp                   nástroje pro aplikace s AI (Claude …): rscc mcp --help
   rscc ui [LEVÝ [PRAVÝ]]     dva panely jako v mc (F5 kopírovat, F6 přesunout, F10 konec)
   rscc policy                uložená hesla pro celý počítač (změna: sudo rscc policy saved-passwords on|off)
@@ -2812,10 +3349,12 @@ Smaže položky na tomto počítači (ne na serveru). Výchozí je přesun do Ko
                     spolehlivé na USB klíči, kartě a pevném disku, ne na SSD ani síťovém disku.
                     Odkazy se nesledují, soubor s dalším jménem (pevný odkaz) se nepřepíše. Ctrl+C zruší.
   -y, --yes         bez dotazu (jinak se ptá; u --overwrite je třeba spočítat malý součet)""",
-        "wipe-device": """rscc wipe-device [ZAŘÍZENÍ] [--fs exfat|fat32] [--name NÁZEV] [-y]
-Vymaže CELÝ USB flash disk nebo paměťovou kartu: každý sektor se přepíše nulami (i volné místo a staré smazané
-soubory) a vytvoří se jeden oddíl. Bez argumentu vypíše zařízení, která lze vymazat (jen USB flash disky
-a karty, nikdy interní disk, systémový disk ani oddíl; nejvýše 2 TB).
+        "wipe-device": """rscc wipe-device [ZAŘÍZENÍ] [--fs exfat|fat32] [--name NÁZEV] [--method format|overwrite] [-y]
+Vymaže CELÝ USB flash disk, paměťovou kartu nebo externí disk: ve výchozím režimu se každý sektor přepíše nulami (i volné místo
+a staré smazané soubory) a vytvoří se jeden oddíl. Bez argumentu vypíše zařízení, která lze vymazat (USB flash disky,
+karty a externí USB disky, nikdy interní disk, systémový disk ani oddíl; v Linuxu a Windows nejvýše 2 TiB).
+      --method M        overwrite (výchozí): přepsat celé zařízení nulami a naformátovat (pomalé);
+                        format: jen naformátovat (rychlé; stará data lze obnovit nástroji pro obnovu)
       --fs exfat|fat32  souborový systém nového oddílu (výchozí exfat; FAT32 ve Windows jen do 32 GB)
       --name NÁZEV      název oddílu (exFAT nejvýše 11 znaků, FAT32 11 velkých písmen)
   -y, --yes             bez otázky – pak se jen vypíše, co se maže; bez terminálu je --yes nutné
@@ -2823,12 +3362,25 @@ a karty, nikdy interní disk, systémový disk ani oddíl; nejvýše 2 TB).
       --expect-size B   při -y místo --serial: velikost v bajtech (spolu s --expect-model)
       --expect-model M  při -y místo --serial: model zařízení (spolu s --expect-size)
 Těsně před zápisem se ověří, že je to stále stejné zařízení (sériové číslo, velikost, model). Ctrl+C zruší,
-flash disk pak zůstane nepoužitelný, dokud se znovu nenaformátuje.
+zařízení pak zůstane nepoužitelné, dokud se znovu nenaformátuje (rscc wipe-device ZAŘÍZENÍ --method format).
+V macOS, když po zrušení čeká na systém, druhé Ctrl+C (nejméně o 2 s později) čekání ukončí; zařízení pak zůstane nenaformátované.
 Bez otázky (-y) je třeba říct, CO se maže: --serial, nebo --expect-size a --expect-model; jinak odmítne (kód 3).
 Před otázkou vypíše celý řádek o zařízení (cesta, sériové číslo, velikost, model, oddíly). Ctrl+C před začátkem zápisu nic nesmaže.
 Upřímně: flash disky a karty mají vlastní řadič, který část paměti skrývá; přepsání zabrání obnově běžnými
 nástroji (PhotoRec, Recuva…), ne laboratornímu čtení čipů. Pro citlivá data šifrovaný flash disk.
 Linux: je třeba UDisks2 (udisks2, gdbus). Windows: potvrzení správce (UAC). macOS: v okně aplikace.""",
+        "label-device": """rscc label-device [SVAZEK] [NÁZEV]
+Přejmenuje svazek USB flash disku, paměťové karty nebo externího USB disku. Mění se POUZE název: žádné formátování, žádné změny
+oddílů, soubory zůstanou nedotčené. Bez argumentu vypíše svazky, které lze přejmenovat (stejná zařízení jako při mazání:
+USB, SD a externí disky, nikdy interní ani systémový disk), a ty, které nelze, s důvodem.
+      --name NÁZEV     nový název (místo druhého argumentu)
+SVAZEK je id (sdb1, E:, disk4s1), cesta (/dev/sdb1), písmeno jednotky nebo název svazku, pokud je jednoznačný.
+Pravidla: FAT nejvýše 11 znaků bez diakritiky, velkými písmeny; exFAT 11 znaků (na macOS 11 bajtů); NTFS 32;
+ext2/3/4 16 bajtů; btrfs 255 bajtů; XFS 12 bajtů bez mezer. Název nikdy nezačíná „-“ a nemá lomítka ani řídicí znaky.
+Na Linuxu se svazek FAT, exFAT, NTFS a XFS na okamžik odpojí a znovu připojí (přípojný bod se změní podle nového názvu);
+pokud ho něco používá, přejmenování se odmítne a nic se nezmění. Chybějící nástroj (dosfstools, exfatprogs, ntfs-3g) se vypíše.
+Ve Windows písmeno jednotky zůstane; pokud Windows žádá práva správce, spusťte program jako správce.
+Těsně před zápisem se ověří, že jde stále o tentýž svazek. Bez potvrzování. Kód 0 = hotovo, 1 = selhalo, 3 = špatné použití, 130 = přerušeno (Ctrl+C: přejmenování se nechá dokončit, aby svazek nezůstal odpojený).""",
         "fav": """rscc fav [--json]
 rscc fav add CESTA [--name JMÉNO]
 rscc fav remove JMÉNO|CESTA
@@ -2862,7 +3414,8 @@ Użycie:
   rscc sum PLIK…             sumy kontrolne (--sha256, --md5, --sha1, --sha512, --crc32, --check PLIK)
   rscc fav                   ulubione z aplikacji
   rscc rm ŚCIEŻKA…           usuń: do Kosza, --permanent na stałe, --overwrite nadpisz i usuń
-  rscc wipe-device …         wymazać cały pendrive lub kartę pamięci (nadpisać zerami i sformatować ponownie)
+  rscc wipe-device …         wymazać pendrive, kartę pamięci lub dysk zewnętrzny (nadpisać zerami i sformatować, albo tylko sformatować)
+  rscc label-device …        zmienić nazwę pendrive'a, karty pamięci lub dysku zewnętrznego (tylko nazwa, pliki zostają)
   rscc mcp                   narzędzia dla aplikacji AI (Claude …): rscc mcp --help
   rscc ui [LEWY [PRAWY]]     dwa panele jak w mc (F5 kopiuj, F6 przenieś, F10 koniec)
   rscc policy                zapisane hasła dla całego komputera (zmiana: sudo rscc policy saved-passwords on|off)
@@ -2918,10 +3471,13 @@ Usuwa elementy na tym komputerze (nie na serwerze). Domyślnie trafiają do Kosz
                     niezawodne na pendrivie, karcie i dysku twardym, nie na SSD ani dysku sieciowym.
                     Dowiązania nie są śledzone, plik z inną nazwą (dowiązanie twarde) nie jest nadpisywany. Ctrl+C anuluje.
   -y, --yes         bez pytania (inaczej pyta; przy --overwrite trzeba obliczyć małą sumę)""",
-        "wipe-device": """rscc wipe-device [URZĄDZENIE] [--fs exfat|fat32] [--name NAZWA] [-y]
-Wymazuje CAŁY pendrive lub kartę pamięci: każdy sektor zostaje nadpisany zerami (także wolne miejsce i dawno usunięte
-pliki) i powstaje jedna partycja. Bez argumentu wypisuje urządzenia, które można wymazać (tylko pendrive’y
-i karty, nigdy dysk wewnętrzny, dysk systemowy ani partycja; najwyżej 2 TB).
+        "wipe-device": """rscc wipe-device [URZĄDZENIE] [--fs exfat|fat32] [--name NAZWA] [--method format|overwrite] [-y]
+Wymazuje CAŁY pendrive, kartę pamięci lub dysk zewnętrzny: domyślnie każdy sektor zostaje nadpisany zerami (także
+wolne miejsce i dawno usunięte pliki) i powstaje jedna partycja. Bez argumentu wypisuje urządzenia, które można
+wymazać (pendrive’y, karty i zewnętrzne dyski USB, nigdy dysk wewnętrzny, dysk systemowy ani partycja; w systemach
+Linux i Windows najwyżej 2 TiB).
+      --method M        overwrite (domyślnie): nadpisać całe urządzenie zerami i sformatować (wolno);
+                        format: tylko sformatować (szybko; stare dane można odzyskać narzędziami do odzyskiwania)
       --fs exfat|fat32  system plików nowej partycji (domyślnie exfat; FAT32 w systemie Windows tylko do 32 GB)
       --name NAZWA      nazwa partycji (exFAT najwyżej 11 znaków, FAT32 11 wielkich liter)
   -y, --yes             bez pytania – wtedy tylko wypisuje, co zostanie wymazane; bez terminala --yes jest konieczne
@@ -2929,12 +3485,25 @@ i karty, nigdy dysk wewnętrzny, dysk systemowy ani partycja; najwyżej 2 TB).
       --expect-size B   przy -y zamiast --serial: rozmiar w bajtach (razem z --expect-model)
       --expect-model M  przy -y zamiast --serial: model urządzenia (razem z --expect-size)
 Tuż przed zapisem sprawdzane jest, czy to nadal to samo urządzenie (numer seryjny, rozmiar, model). Ctrl+C anuluje;
-pendrive pozostaje wtedy bezużyteczny, dopóki nie zostanie sformatowany ponownie.
+urządzenie pozostaje wtedy bezużyteczne, dopóki nie zostanie sformatowane ponownie (rscc wipe-device URZĄDZENIE --method format).
+W macOS, gdy po anulowaniu czeka na system, drugie Ctrl+C (co najmniej 2 s później) kończy oczekiwanie; urządzenie pozostaje wtedy niesformatowane.
 Bez pytania (-y) trzeba podać, CO jest wymazywane: --serial albo --expect-size i --expect-model; inaczej odmówi (kod 3).
 Przed pytaniem wypisuje pełny wiersz urządzenia (ścieżka, numer seryjny, rozmiar, model, partycje). Ctrl+C przed rozpoczęciem zapisu niczego nie kasuje.
 Uczciwie: pendrive’y i karty mają własny kontroler, który ukrywa część pamięci; nadpisanie uniemożliwia odzyskanie
 zwykłymi narzędziami (PhotoRec, Recuva…), ale nie odczyt układów w laboratorium. Przy wrażliwych danych używaj zaszyfrowanego pendrive’a.
 Linux: potrzebny UDisks2 (udisks2, gdbus). Windows: zgoda administratora (UAC). macOS: w oknie aplikacji.""",
+        "label-device": """rscc label-device [WOLUMIN] [NAZWA]
+Zmienia nazwę woluminu pendrive'a, karty pamięci lub zewnętrznego dysku USB. Zmienia się TYLKO nazwa: bez formatowania, bez
+zmian partycji, pliki zostają nietknięte. Bez argumentu wypisuje woluminy, których nazwę można zmienić (te same urządzenia
+co przy wymazywaniu: USB, SD i dyski zewnętrzne, nigdy dysk wewnętrzny ani systemowy), oraz te, których nie można, z powodem.
+      --name NAZWA     nowa nazwa (zamiast drugiego argumentu)
+WOLUMIN to id (sdb1, E:, disk4s1), ścieżka (/dev/sdb1), litera dysku lub nazwa woluminu, jeśli jest jednoznaczna.
+Zasady: FAT najwyżej 11 znaków bez znaków diakrytycznych, wielkimi literami; exFAT 11 znaków (na macOS 11 bajtów); NTFS 32;
+ext2/3/4 16 bajtów; btrfs 255 bajtów; XFS 12 bajtów bez spacji. Nazwa nigdy nie zaczyna się od „-” i nie ma ukośników ani znaków sterujących.
+W Linuksie wolumin FAT, exFAT, NTFS lub XFS jest na chwilę odmontowywany i montowany ponownie (punkt montowania zmienia się wraz z nazwą);
+jeśli coś go używa, zmiana nazwy zostaje odrzucona i nic się nie zmienia. Brakujące narzędzie (dosfstools, exfatprogs, ntfs-3g) zostaje wskazane.
+W Windows litera dysku zostaje; jeśli Windows żąda praw administratora, uruchom program jako administrator.
+Tuż przed zapisem sprawdza, czy to nadal ten sam wolumin. Bez potwierdzania. Kod 0 = gotowe, 1 = niepowodzenie, 3 = złe użycie, 130 = przerwano (Ctrl+C: zmiana nazwy zostaje dokończona, by wolumin nie został odmontowany).""",
         "fav": """rscc fav [--json]
 rscc fav add ŚCIEŻKA [--name NAZWA]
 rscc fav remove NAZWA|ŚCIEŻKA
@@ -2996,7 +3565,7 @@ def help_text(topic: str = "main") -> str:
 
 COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,
             "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm,
-            "pair": cmd_pair, "wipe-device": cmd_wipe_device}
+            "pair": cmd_pair, "wipe-device": cmd_wipe_device, "label-device": cmd_label_device}
 
 
 PANES_JUST_ENABLED = False  # rozhranie ukáže, ako sa predvoľba vypína

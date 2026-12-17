@@ -83,13 +83,14 @@ final class TransferRow: NSView {
             status.attributedStringValue = NSAttributedString(string: task.statusText, attributes: [
                 .font: status.font as Any, .foregroundColor: task.errors.isEmpty && task.damaged == nil ? NSColor.secondaryLabelColor : NSColor.systemRed])
         }
-        status.toolTip = task.errors.isEmpty ? (task.currentFile.isEmpty ? nil : task.currentFile) : task.errors.prefix(8).joined(separator: "\n")
+        status.toolTip = task.errors.isEmpty ? (!task.note.isEmpty ? task.note : (task.currentFile.isEmpty ? nil : task.currentFile)) : task.errors.prefix(8).joined(separator: "\n")
         wantsLayer = true
         layer?.cornerRadius = 6
         layer?.backgroundColor = nil
         pause.isHidden = true
         more.isHidden = true
-        stop.toolTip = task.isActive ? L("Zrušiť prepisovanie") : L("Odstrániť zo zoznamu")
+        stop.toolTip = task.isActive ? (task.waitingForDevice && task.isCancelled ? L("Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať") : L("Zrušiť prepisovanie")) : L("Odstrániť zo zoznamu")
+        stop.isEnabled = !(task.isActive && AdminWipeTasks.ids.contains(task.id))
         progress.isHidden = !task.isActive
         if task.isActive {
             if task.total > 0 {
@@ -419,7 +420,15 @@ final class TransfersWindowController: NSObject, NSWindowDelegate {
             let row = TransferRow()
             row.onStop = { [weak task] in
                 guard let task else { return }
-                if task.isActive { task.cancel() } else { ShredTasks.remove(task) }
+                if task.isActive {
+                    task.cancel()
+                    // Okamžitá odpoveď na prvé stlačenie (zrušenie prepisovania zariadenia môže trvať aj minúty).
+                    if task.isDeviceWipe && !task.waitingForDevice {
+                        task.total = 0
+                        task.note = L("Ruším…")
+                        NotificationCenter.default.post(name: ShredTasks.changed, object: task)
+                    }
+                } else { ShredTasks.remove(task) }
             }
             row.update(task)
             stack.addArrangedSubview(row)

@@ -43,6 +43,7 @@ payload_cli() {
     install -m 644 "$ROOT/linux/rsc_devices.py" "$1/rsc_devices.py"
     install -m 644 "$ROOT/linux/rsc_shred.py" "$1/rsc_shred.py"
     install -m 644 "$ROOT/linux/rsc_wipe.py" "$1/rsc_wipe.py"
+    install -m 644 "$ROOT/linux/rsc_label.py" "$1/rsc_label.py"
     install -m 644 "$ROOT/linux/rscc_mcp.py" "$1/rscc_mcp.py"
     install -m 644 "$ROOT/linux/l10n.json" "$1/l10n.json"
     mkdir -p "$1/vendor"
@@ -147,6 +148,7 @@ install_cli() {
     install -m 644 "$HERE/lib/rsc_devices.py" "$LIB/rsc_devices.py"
     install -m 644 "$HERE/lib/rsc_shred.py" "$LIB/rsc_shred.py"
     install -m 644 "$HERE/lib/rsc_wipe.py" "$LIB/rsc_wipe.py"
+    install -m 644 "$HERE/lib/rsc_label.py" "$LIB/rsc_label.py"
     install -m 644 "$HERE/lib/rscc_mcp.py" "$LIB/rscc_mcp.py"
     install -m 644 "$HERE/lib/l10n.json" "$LIB/l10n.json"
     rm -rf "$LIB/vendor"
@@ -375,7 +377,7 @@ Maintainer: Lacike007 <noreply@users.noreply.github.com>
 Installed-Size: $SIZE
 Depends: python3 (>= 3.9), rsync, openssh-client, libc6 (>= 2.38), libcurl4t64 | libcurl4, libstdc++6
 Recommends: libsecret-tools
-Suggests: udisks2, exfatprogs, dosfstools
+Suggests: udisks2, exfatprogs, dosfstools, ntfs-3g, btrfs-progs, xfsprogs
 Replaces: rsync-commander (<< 3.0.2~), rs-commander
 Breaks: rsync-commander (<< 3.0.2~)
 Conflicts: rs-commander
@@ -426,8 +428,8 @@ Architecture: all
 Maintainer: Lacike007 <noreply@users.noreply.github.com>
 Installed-Size: $SIZE
 Depends: rsync-commander-cli (= $VERSION), python3, python3-pyside6.qtcore, python3-pyside6.qtgui, python3-pyside6.qtwidgets, python3-cryptography
-Recommends: libarchive-tools, libsecret-tools, 7zip | p7zip-full, gvfs-backends, gvfs-fuse, libheif-examples, poppler-utils, udisks2, exfatprogs, dosfstools
-Suggests: tesseract-ocr, tesseract-ocr-slk, ffmpeg
+Recommends: libarchive-tools, libsecret-tools, 7zip | p7zip-full, gvfs-backends, gvfs-fuse, libheif-examples, poppler-utils, udisks2, exfatprogs, dosfstools, ntfs-3g
+Suggests: tesseract-ocr, tesseract-ocr-slk, ffmpeg, btrfs-progs, xfsprogs
 Replaces: rs-commander
 Conflicts: rs-commander
 Section: utils

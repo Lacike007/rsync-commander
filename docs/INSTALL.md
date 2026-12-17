@@ -78,8 +78,8 @@ touches protected folders (Documents, external drives).
 ## Installing rsync
 
 macOS only ships `openrsync`, which cannot report overall progress (`--info=progress2`). The
-app works with it, but the percentage is only an estimate based on file count and there is no
-time remaining. rsync 3.1 or newer is recommended.
+app works with it, but the percentage is only an estimate based on file count and the time
+remaining is only a rough guess from the elapsed time (shown from 2 %). rsync 3.1 or newer is recommended.
 
 **One click:** if the app does not find a modern rsync, it offers an *Install* button when the
 window opens. The same is in the menu bar icon's menu (*Install a Newer rsync…*). A Terminal
@@ -187,7 +187,7 @@ The window is laid out like the macOS one:
 - settings: language, light and dark appearance, pane themes, editor, update check
 - a tray icon with transfer progress; on first launch the app asks whether it keeps running after the window is closed (the tray icon is often hidden or missing)
 
-Erasing a whole stick needs `udisks2`, `exfatprogs` and `dosfstools` (the deb recommends them; the app offers to install them when missing), speech to text needs `whisper.cpp` and `ffmpeg` (optional, not bundled).
+Erasing or renaming a stick, card or external disk needs `udisks2`, `exfatprogs` and `dosfstools` (plus `ntfs-3g` to rename NTFS volumes, `btrfs-progs` and `xfsprogs` for btrfs and XFS names; the deb recommends them; the app offers to install them when missing), speech to text needs `whisper.cpp` and `ffmpeg` (optional, not bundled).
 
 Compared with macOS, only confirming a stored password with a fingerprint is missing. The update
 check works as on macOS: at most once a day, one anonymous request to GitHub; it can be turned off

@@ -75,7 +75,7 @@ na povolenie.
 ## Inštalácia rsyncu
 
 macOS má vstavaný len `openrsync`, ktorý nevie hlásiť celkový priebeh (`--info=progress2`).
-Appka s ním funguje, ale percentá sú len odhad podľa počtu súborov a zostávajúci čas chýba.
+Appka s ním funguje, ale percentá sú len odhad podľa počtu súborov a zostávajúci čas je len hrubý odhad z uplynutého času (od 2 %).
 Odporúčaný je rsync 3.1 alebo novší.
 
 **Na kliknutie:** ak appka moderný rsync nenájde, pri otvorení okna ponúkne tlačidlo
@@ -186,7 +186,7 @@ Okno je rozložené ako na macOS:
 - nastavenia: jazyk, svetlý a tmavý vzhľad, témy panelov, editor, kontrola aktualizácií
 - ikona v oznamovacej oblasti s priebehom prenosov; pri prvom spustení sa appka opýta, či po zatvorení okna beží ďalej (ikona býva skrytá alebo chýba)
 
-Vymazanie celého kľúča vyžaduje `udisks2`, `exfatprogs` a `dosfstools` (deb ich odporúča, appka ponúkne inštaláciu, ak chýbajú), prepis reči `whisper.cpp` a `ffmpeg` (voliteľné, nie sú pribalené).
+Vymazanie alebo premenovanie kľúča, karty či externého disku vyžaduje `udisks2`, `exfatprogs` a `dosfstools` (a `ntfs-3g` na premenovanie zväzkov NTFS, `btrfs-progs` a `xfsprogs` na názvy btrfs a XFS; deb ich odporúča, appka ponúkne inštaláciu, ak chýbajú), prepis reči `whisper.cpp` a `ffmpeg` (voliteľné, nie sú pribalené).
 
 Oproti macOS chýba len potvrdenie uloženého hesla odtlačkom prsta. Kontrola aktualizácií je
 rovnaká ako na macOS: najviac raz denne jedna anonymná otázka na GitHub, vypína sa v Nastaveniach.

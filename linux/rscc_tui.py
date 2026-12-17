@@ -34,7 +34,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.screen import ModalScreen
 from textual.theme import Theme
-from textual.widgets import Button, Checkbox, DataTable, Input, OptionList, ProgressBar, Static, TextArea
+from textual.widgets import Button, Checkbox, DataTable, Input, OptionList, ProgressBar, RadioButton, RadioSet, Static, TextArea
 from textual.widgets.option_list import Option
 
 core = None  # modul rscc (nastaví run)
@@ -403,6 +403,7 @@ EN = {
     "nie je to obyčajný súbor": "not a regular file",
     "Všetky dáta na zariadení zmiznú nenávratne – aj skryté a už zmazané súbory. Celé zariadenie sa prepíše nulami a potom sa znova naformátuje.": "All data on the device will be gone for good – hidden and already deleted files too. The whole device is overwritten with zeros and then formatted again.",
     "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks and cards have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
+    "Kľúče, karty a SSD disky majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks, cards and SSD drives have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
     "Ak vymazanie uprostred zrušíte, kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the stick stays unusable until you format it again.",
     "Vymazanie sa zrušilo skôr, než sa čokoľvek zapísalo. Nič sa nezmazalo.": "The erase was cancelled before anything was written. Nothing was erased.",
     "Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte; kým ho znova nenaformátujete, je nepoužiteľné.": "The cancellation could not be confirmed – the device may still be being overwritten. Do not unplug it; it is unusable until you format it again.",
@@ -476,6 +477,110 @@ EN = {
     "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "After overwriting, it could not be verified that the device is zeroed – do not treat it as erased or usable. Format it again.",
     "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "The device was overwritten, but the partition could not be created or formatted – format it again.",
     "Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "The elevated helper command could not be started. Nothing was erased.",
+    "Vymazanie sa zrušilo. Zariadenie je teraz nepoužiteľné, kým ho znova nenaformátujete.": "The erase was cancelled. The device is unusable now until you format it again.",
+    "Zariadenie je naformátované.": "The device is formatted.",
+    "Pozor: zariadenie nemá sériové číslo, takže sa pred zápisom nedá jednoznačne overiť – skontrolujte, že je pripojené len toto jedno zariadenie.": "Warning: the device has no serial number, so it cannot be verified unambiguously before writing – make sure only this one device is connected.",
+    "Zrušenie sa nepodarilo potvrdiť – formátovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte; kým ho znova nenaformátujete, je nepoužiteľné.": "The cancellation could not be confirmed – formatting the device may still be running. Do not unplug the device; it is unusable until you format it again.",
+    "Ak vymazanie uprostred zrušíte, zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the device stays unusable until you format it again.",
+    "Hotovo. Zariadenie je prázdne a naformátované ako %s.": "Done. The device is empty and formatted as %s.",
+    "Zariadenie sa medzitým zmenilo (iné zariadenie, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed in the meantime (another device, serial number or size). Nothing was erased.",
+    "Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, chránený proti zápisu alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (system disk, disk holding this application, write-protected, or not USB/SD). Nothing was erased.",
+    "Vymazanie tabuľky oddielov zlyhalo (diskpart). Zariadenie môže byť v nedokončenom stave – nepovažujte ho za použiteľné. Naformátujte ho znova.": "Erasing the partition table failed (diskpart). The device may be in an unfinished state – do not consider it usable. Format it again.",
+    "Po vymazaní tabuľky oddielov sa nepodarilo overiť, že je zariadenie bez oddielov – nepovažujte ho za vymazané. Naformátujte ho znova.": "After erasing the partition table, it could not be verified that the device has no partitions – do not consider it erased. Format it again.",
+    "Tabuľka oddielov sa vymazala, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte zariadenie znova.": "The partition table was erased, but the partition could not be created or formatted – format the device again.",
+    "Len naformátovať (rýchle)": "Format only (quick)",
+    "Prepísať celé zariadenie a naformátovať (pomalé)": "Overwrite the whole device and format (slow)",
+    "Všetky oddiely a súbory na zariadení zmiznú – vytvorí sa nová tabuľka oddielov s jedným prázdnym oddielom.": "All partitions and files on the device will disappear – a new partition table with one empty partition will be created.",
+    "Vytvorí sa nový prázdny súborový systém. Pôvodné dáta sa obnovovacími nástrojmi dajú získať späť.": "A new empty file system will be created. The original data can be recovered with recovery tools.",
+    "Ak formátovanie uprostred zrušíte, zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete.": "If you cancel the formatting in the middle, the device stays unusable until you format it again.",
+    "Hotovo. Zariadenie je prázdne a naformátované ako %s „%s“.": "Done. The device is empty and formatted as %s “%s”.",
+    "Na tomto Macu to treba spustiť z okna aplikácie (Nástroje → Vymazať USB kľúč, kartu alebo externý disk…), kde sa dá zadať heslo správcu.": "On this Mac run it from the app window (Tools → Erase a USB Stick, Card or External Disk…), where the administrator password can be entered.",
+    "Zariadenie sa medzitým zmenilo alebo zmizlo (iné zariadenie, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed or disappeared in the meantime (another device, serial number or size). Nothing was erased.",
+    "Celé zariadenie sa na macOS maže v okne aplikácie (Nástroje → Vymazať USB kľúč, kartu alebo externý disk…).": "On macOS the whole device is erased in the app window (Tools → Erase a USB Stick, Card or External Disk…).",
+    "Neznámy spôsob vymazania „%s“ (overwrite alebo format).": "Unknown erase method “%s” (overwrite or format).",
+    "Nepodarilo sa zistiť, kde je stránkovací súbor Windowsu.": "Could not find out where the Windows page file is.",
+    "Formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "The device is still being formatted – no partition was created. Do not unplug it; wait, then format it again.",
+    "Toto je veľké zariadenie (%s) – skontrolujte, že je to naozaj to, čo chcete vymazať.": "This is a large device (%s) – check that it is really what you want to erase.",
+    "Formátovanie zlyhalo: %s": "Formatting failed: %s",
+    "Nepodarilo sa zistiť, či formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Could not tell whether the device is still being formatted – no partition was created. Do not unplug it; wait, then format it again.",
+    "Vymazať USB kľúč, kartu alebo externý disk": "Erase a USB Stick, Card or External Disk",
+    "Spôsob:": "Method:",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete.": "The device stays unusable until you format it again.",
+    "Nenašiel sa žiadny USB kľúč, karta ani externý disk, ktoré by sa dali vymazať.": "No USB stick, card or external disk that could be erased was found.",
+    "formát exFAT po vymazaní zariadenia": "exFAT format after erasing the device",
+    "formát FAT32 po vymazaní zariadenia": "FAT32 format after erasing the device",
+    "Použitie: rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [--method format|overwrite] [-y]": "Usage: rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [--method format|overwrite] [-y]",
+    "--method: treba format alebo overwrite.": "--method: needs format or overwrite.",
+    "Vymazať: rscc wipe-device ZARIADENIE [--fs exfat|fat32] [--name MENO] [--method format|overwrite]": "Erase: rscc wipe-device DEVICE [--fs exfat|fat32] [--name NAME] [--method format|overwrite]",
+    "Vymazať USB kľúč, kartu alebo externý disk…": "Erase a USB Stick, Card or External Disk…",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: Nástroje → %s → %s.": "The device stays unusable until you format it again: Tools → %s → %s.",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: Ponuka (F9) → %s → %s.": "The device stays unusable until you format it again: Menu (F9) → %s → %s.",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: rscc wipe-device ZARIADENIE --method format.": "The device stays unusable until you format it again: rscc wipe-device DEVICE --method format.",
+    "Zrušenie sa nepodarilo potvrdiť – formátovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte.": "The cancellation could not be confirmed – formatting the device may still be running. Do not unplug the device.",
+    "Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte.": "The cancellation could not be confirmed – the device may still be being overwritten. Do not unplug it.",
+    "Vymazanie sa zrušilo.": "The erase was cancelled.",
+    "Ak formátovanie uprostred zrušíte, zariadenie ostane bez použiteľného oddielu.": "If you cancel the formatting in the middle, the device is left without a usable partition.",
+    "Ak vymazanie uprostred zrušíte, zariadenie ostane čiastočne prepísané a bez použiteľného oddielu.": "If you cancel the erase in the middle, the device is left partly overwritten and without a usable partition.",
+    "Nepodarilo sa zistiť, či formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "Could not tell whether the device is still being formatted – no partition was created. Do not unplug it; wait.",
+    "Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "Could not tell whether the device is still being overwritten – no partition was created. Do not unplug it; wait.",
+    "Formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "The device is still being formatted – no partition was created. Do not unplug it; wait.",
+    "Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "The device is still being overwritten – no partition was created. Do not unplug it; wait.",
+    "Vymazanie tabuľky oddielov zlyhalo (diskpart). Zariadenie môže byť v nedokončenom stave.": "Erasing the partition table failed (diskpart). The device may be in an unfinished state.",
+    "Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané.": "Overwriting the whole device failed (diskpart). The device may be partly erased.",
+    "Po vymazaní tabuľky oddielov sa nepodarilo overiť, že je zariadenie bez oddielov – nepovažujte ho za vymazané.": "After erasing the partition table, it could not be verified that the device has no partitions – do not consider it erased.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie prázdne (bez oddielov) – nepovažujte ho za vymazané.": "After overwriting, it could not be verified that the device is empty (no partitions) – do not consider it erased.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané.": "After overwriting, it could not be verified that the device is zeroed – do not consider it erased.",
+    "Tabuľka oddielov sa vymazala, ale oddiel sa nepodarilo vytvoriť alebo naformátovať.": "The partition table was erased, but the partition could not be created or formatted.",
+    "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať.": "The device was overwritten, but the partition could not be created or formatted.",
+    "Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte.": "Could not tell whether the erasing is still running – it may still be running. Do not unplug the device; wait.",
+    "Čaká sa na macOS; ďalšie Ctrl+C čakanie ukončí – zariadenie potom ostane nenaformátované.": "Waiting for macOS; another Ctrl+C ends the wait – the device then stays unformatted.",
+    "Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať": "Stop waiting – the device will stay unformatted and you will have to format it again",
+    "Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nezmenilo. Vyberte ho znova.": "The device has changed or was disconnected in the meantime – nothing was changed. Select it again.",
+    "Meno nesmie byť prázdne.": "The name must not be empty.",
+    "Meno nesmie začínať pomlčkou.": "The name must not start with a hyphen.",
+    "Meno: najviac %d znakov – písmená bez diakritiky, číslice, medzera, _ a -.": "Name: at most %d characters – letters without diacritics, digits, space, _ and -.",
+    "Meno: najviac 11 bajtov (písmeno s diakritikou má 2), bez lomítok, dvojbodky, úvodzoviek a znakov * ? < > |.": "Name: at most 11 bytes (a letter with a diacritic takes 2), no slashes, colons, quotation marks or the characters * ? < > |.",
+    "Meno: najviac %d znakov, bez lomítok, dvojbodky, úvodzoviek a znakov * ? < > |.": "Name: at most %d characters, no slashes, colons, quotation marks or the characters * ? < > |.",
+    "Meno: najviac %d bajtov (písmeno s diakritikou má 2), bez lomítka.": "Name: at most %d bytes (a letter with a diacritic takes 2), no slash.",
+    "Meno: najviac 12 bajtov, bez medzier a lomítok.": "Name: at most 12 bytes, no spaces or slashes.",
+    "Meno: najviac 255 bajtov, bez „/“ a „:“, nesmie začínať bodkou.": "Name: at most 255 bytes, no “/” or “:”, must not start with a dot.",
+    "Súborový systém sa tu premenovať nedá.": "This file system cannot be renamed here.",
+    "Zväzok je zamknutý (šifrovaný) – najprv ho odomknite.": "The volume is locked (encrypted) – unlock it first.",
+    "Súborový systém „%s“ sa tu premenovať nedá.": "A “%s” file system cannot be renamed here.",
+    "Zariadenie je len na čítanie (prepínač zámku na karte?).": "The device is read-only (lock switch on the card?).",
+    "Zväzok nie je pripojený – pripojte ho a skúste znova.": "The volume is not mounted – mount it and try again.",
+    "Jadro Rsync Commandera sa nenašlo.": "The Rsync Commander engine was not found.",
+    "Na premenovanie súborového systému %s chýba nástroj. Nainštalujte balík %s a skúste znova.": "A tool for renaming the %s file system is missing. Install the package %s and try again.",
+    "Systém nepovolil premenovanie tohto zväzku (chýba oprávnenie).": "The system did not allow renaming this volume (permission missing).",
+    "Premenovanie sa nepodarilo.": "Renaming failed.",
+    "Na premenovanie treba UDisks2 (služba udisks2 a príkaz gdbus). Nainštalujte balík udisks2 a skúste znova.": "Renaming needs UDisks2 (the udisks2 service and the gdbus command). Install the udisks2 package and try again.",
+    "Zväzok sa nepodarilo odpojiť (%s) – zatvorte súbory a programy, ktoré ho používajú, a skúste znova. Nič sa nezmenilo.": "The volume could not be unmounted (%s) – close the files and programs that are using it and try again. Nothing was changed.",
+    "Premenovanie sa nepodarilo: %s": "Renaming failed: %s",
+    "Zväzok je znova pripojený.": "The volume is mounted again.",
+    "Zväzok sa nepodarilo znova pripojiť (%s) – pripojte ho ručne.": "The volume could not be mounted again (%s) – mount it manually.",
+    "Premenované na „%s“, ale zväzok sa znova nepripojil (%s). Pripojte ho ručne.": "Renamed to “%s”, but the volume was not mounted again (%s). Mount it manually.",
+    "Windows nepovolil premenovanie tohto zväzku (chýbajú práva správcu). Spustite Rsync Commander ako správca a skúste znova.": "Windows did not allow renaming this volume (administrator rights are missing). Run Rsync Commander as administrator and try again.",
+    "kód chyby Windowsu %d": "Windows error code %d",
+    "Premenované na „%s“.": "Renamed to “%s”.",
+    "Použitie: rscc label-device [ZVÄZOK] [MENO]": "Usage: rscc label-device [VOLUME] [NAME]",
+    "Nenašiel sa žiadny zväzok na premenovanie": "No volume to rename was found",
+    "Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.": "Connect a USB stick, card or external disk and choose the command again.",
+    "Pripojené, ale nedá sa premenovať:": "Connected, but cannot be renamed:",
+    "Premenovať: rscc label-device ZVÄZOK MENO": "Rename: rscc label-device VOLUME NAME",
+    "%s: taký zväzok sa nenašiel (zoznam: rscc label-device)": "%s: no such volume (list: rscc label-device)",
+    "Prípojný bod: %s": "Mount point: %s",
+    "Systémový oddiel (EFI/obnova) – nepremenúva sa.": "System partition (EFI/recovery) – not renamed.",
+    "časový limit": "time limit",
+    "Meno zväzku ostalo „%s“.": "The volume name stayed “%s”.",
+    "Stav zariadenia sa po odpojení nepodarilo overiť – meno sa nezmenilo.": "The state of the device could not be verified after unmounting – the name was not changed.",
+    "Meno zväzku sa nepodarilo overiť.": "The volume name could not be verified.",
+    "Premenovať USB kľúč, kartu alebo externý disk": "Rename USB Stick, Card or External Disk",
+    "Mení sa len meno. Súbory ostanú nedotknuté.": "Only the name changes. Your files stay untouched.",
+    "Zväzok:": "Volume:",
+    "Meno:": "Name:",
+    "Hľadám USB kľúče, karty a externé disky…": "Looking for USB sticks, cards and external disks…",
+    "Premenovávam…": "Renaming…",
+    "Premenovať USB kľúč, kartu alebo externý disk…": "Rename USB Stick, Card or External Disk…",
 }
 
 HELP_SK = """Rsync Commander v termináli – dva panely
@@ -660,12 +765,18 @@ def T(text: str) -> str:
     if core.LANG_CODE != "en":
         # Preklady fr/es/cs/pl zdieľa l10n.json s oknom appky: kľúče majú %@ namiesto %s/%d (ako T() v okne).
         template = core._OTHER.get(core.re.sub(r"%[sd]", "%@", text))
-        if template and not core.re.search(r"%\d\$@", template):
+        if template:
             specifiers = core.re.findall(r"%[sd]", text)
-            if not specifiers:
+            if core.re.search(r"%\d+\$@", template):
+                fixed = core._positional_template(template, specifiers)
+                if fixed is not None:
+                    return fixed
+            elif not specifiers:
                 return template
-            chosen = iter(specifiers)
-            return core.re.sub(r"%@", lambda _m: next(chosen, "%s"), template.replace("%", "%%").replace("%%@", "%@"))
+            else:
+                # Text sa ďalej formátuje cez %: iné % v preklade sa zdvoja, zástupné znaky sa vrátia v pôvodnom poradí.
+                chosen = iter(specifiers)
+                return core.re.sub(r"%@", lambda _m: next(chosen, "%s"), template.replace("%", "%%").replace("%%@", "%@"))
     return EN.get(text, text)
 
 
@@ -1229,8 +1340,11 @@ class ShredTask:
         return line + (" · " + core.safe(os.path.basename(self.current)) if self.current and self.active else "")
 
 
+HINT_MODE = "tui"   # texty o nepoužiteľnom zariadení menujú Ponuku (F9) v tomto rozhraní (posiela sa výslovne, nič sa nenastavuje globálne)
+
+
 def wiper():
-    """Spoločné jadro „Vymazať celý USB kľúč alebo kartu“ (to isté v okne appky a v rscc wipe-device), s prekladom."""
+    """Spoločné jadro „Vymazať USB kľúč, kartu alebo externý disk“ (to isté v okne appky a v rscc wipe-device), s prekladom."""
     import rsc_wipe
     rsc_wipe.T = T
     if sys.platform == "darwin":
@@ -1239,8 +1353,9 @@ def wiper():
 
 
 class WipeScreen(Dialog):
-    """Vymazať celý USB kľúč alebo kartu: výber zariadenia, systém súborov, meno, poctivé upozornenie a súčet na
-    potvrdenie. Výsledok: {"device", "fs", "label"} / None. Predvolené je Zrušiť."""
+    """Vymazať USB kľúč, kartu alebo externý disk: výber zariadenia, spôsobu (predvolene prepísať, nič sa nepamätá),
+    systému súborov, mena, poctivé upozornenie a súčet na potvrdenie. Výsledok: {"device", "fs", "label", "method"} / None.
+    Predvolené je Zrušiť."""
     DEFAULT_CSS = """
     WipeScreen OptionList { height: auto; max-height: 8; }
     WipeScreen Checkbox { height: auto; border: none; padding: 0; margin: 0; }
@@ -1257,10 +1372,13 @@ class WipeScreen(Dialog):
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Static(Text(T("Vymazať celý USB kľúč alebo kartu")), classes="title")
-            for text in wiper().warning_text():
-                yield Static(Text("! " + text), classes="danger")
+            yield Static(Text(T("Vymazať USB kľúč, kartu alebo externý disk")), classes="title")
+            for number, text in enumerate(wiper().warning_text(wiper().METHOD_OVERWRITE, HINT_MODE)):
+                yield Static(Text("! " + text), id=f"note{number}", classes="danger")
             yield OptionList(id="devices")
+            with RadioSet(id="method"):
+                for value, text in wiper().method_choices():
+                    yield RadioButton(text, value=value == wiper().METHOD_OVERWRITE, id="m_" + value)
             yield Static(Text(""), id="details")
             yield Static(Text(""), id="noserial", classes="danger")
             yield Checkbox(T("FAT32 namiesto exFAT (staré zariadenia, najviac 32 GB vo Windowse)"), id="fat32")
@@ -1302,7 +1420,7 @@ class WipeScreen(Dialog):
             options.highlighted = 0
             self._status("")
         else:
-            self._status(T("Nenašiel sa žiadny USB kľúč ani pamäťová karta, ktoré by sa dali vymazať."))
+            self._status(T("Nenašiel sa žiadny USB kľúč, karta ani externý disk, ktoré by sa dali vymazať."))
         self._describe()
 
     def selected(self) -> dict | None:
@@ -1332,6 +1450,15 @@ class WipeScreen(Dialog):
     def on_option_list_option_highlighted(self, _event) -> None:
         self._describe()
 
+    def chosen_method(self) -> str:
+        module = wiper()
+        return module.METHOD_FORMAT if self.query_one("#m_" + module.METHOD_FORMAT, RadioButton).value else module.METHOD_OVERWRITE
+
+    def on_radio_set_changed(self, _event) -> None:
+        """Texty upozornenia podľa spôsobu: odsek o pamäti kľúčov a kariet je len pri prepisovaní."""
+        for number, text in enumerate(wiper().warning_text(self.chosen_method(), HINT_MODE)):
+            self.query_one(f"#note{number}", Static).update(Text("! " + text))
+
     def on_input_changed(self, _event: Input.Changed) -> None:
         self._ready()
 
@@ -1346,7 +1473,7 @@ class WipeScreen(Dialog):
         except module.WipeError as problem:
             self._status("✗ " + str(problem))
             return
-        self.dismiss({"device": device, "fs": fs, "label": label})
+        self.dismiss({"device": device, "fs": fs, "label": label, "method": self.chosen_method()})
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id == "answer":
@@ -1363,17 +1490,21 @@ class WipeScreen(Dialog):
 
 
 class WipeProgressScreen(Dialog):
-    """Priebeh vymazania celého zariadenia so Zrušiť (po varovaní, že kľúč ostane nepoužiteľný) a výsledkom."""
+    """Priebeh vymazania celého zariadenia so Zrušiť (po varovaní, že zariadenie ostane nepoužiteľné) a výsledkom;
+    pri spôsobe „format“ je priebeh neurčitý."""
     DEFAULT_CSS = """
     WipeProgressScreen ProgressBar { width: 1fr; }
     WipeProgressScreen #status { height: auto; margin-top: 1; }
     """
     BINDINGS = [Binding("escape", "stop", show=False)]
 
-    def __init__(self, device: dict, fs: str, label: str):
+    def __init__(self, device: dict, fs: str, label: str, method: str = "overwrite"):
         super().__init__()
-        self.device, self.fs, self.label = device, fs, label
+        self.device, self.fs, self.label, self.method = device, fs, label, method
         self.cancel_event = threading.Event()
+        self.stop_wait_event = threading.Event()   # macOS: druhé Zrušiť (Esc), keď jadro čaká – zariadenie sa nenaformátuje
+        self.wait_offered = False
+        self.waiting = False   # jadro oznámilo čakanie PO zrušení (wait_cb), nie len nejaký text priebehu
         self.finished = False
         self.outcome: str | None = None
 
@@ -1395,9 +1526,11 @@ class WipeProgressScreen(Dialog):
         result, failure = None, None
         try:
             result = module.wipe(self.device, self.fs, self.label,
-                                 lambda fraction, text: self.app.call_from_thread(self._progress, fraction, text), self.cancel_event)
+                                 lambda fraction, text: self.app.call_from_thread(self._progress, fraction, text), self.cancel_event,
+                                 self.method, self.stop_wait_event,
+                                 lambda waiting: self.app.call_from_thread(self._waiting, waiting), HINT_MODE)
         except module.WipeCancelled as problem:
-            failure = module.cancelled_text(problem)
+            failure = module.cancelled_text(problem, self.method, HINT_MODE)
         except module.WipeError as problem:
             failure = str(problem)
         except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
@@ -1408,8 +1541,26 @@ class WipeProgressScreen(Dialog):
         if self.finished:
             return
         bar = self.query_one("#bar", ProgressBar)
-        bar.update(total=100 if fraction is not None else None, progress=int(fraction * 100) if fraction is not None else 0)
+        indeterminate = fraction is None or self.method == "format"   # formátovanie nemá percentá
+        bar.update(total=None if indeterminate else 100, progress=0 if indeterminate else int(fraction * 100))
         self.query_one("#status", Static).update(Text(core.safe(text)))
+        self._offer_wait()
+
+    def _waiting(self, waiting: bool) -> None:
+        self.waiting = bool(waiting)
+        if not self.finished:
+            self._offer_wait()
+
+    def _offer_wait(self) -> None:
+        if self.cancel_event.is_set() and not self.stop_wait_event.is_set() and self.waiting and not self.wait_offered:
+            # macOS: jadro po zrušení čaká na uvoľnenie zariadenia (až 15 minút) – dá sa výslovne prestať čakať
+            stop = self.query_one("#stop", Button)
+            stop.label = T("Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať")
+            stop.disabled = False
+            self.wait_offered = True
+        elif self.wait_offered and not self.waiting:
+            self.wait_offered = False   # čakanie skončilo (jadro formátuje) – nie je už na čo čakať
+            self.query_one("#stop", Button).disabled = True
 
     def _done(self, result: str | None, failure: str | None) -> None:
         self.finished = True
@@ -1426,14 +1577,19 @@ class WipeProgressScreen(Dialog):
     def action_stop(self) -> None:
         if self.finished:
             self.dismiss(self.outcome)
-        elif wiper().can_cancel() and not self.cancel_event.is_set():
+        elif self.cancel_event.is_set():
+            # druhé Zrušiť / Esc: len keď bolo oznámené čakanie (macOS); jadro si samo stráži odstup 2 s od prvého zrušenia
+            if self.wait_offered and not self.stop_wait_event.is_set():
+                self.stop_wait_event.set()
+                self.query_one("#stop", Button).disabled = True
+        elif wiper().can_cancel():
             def confirmed(yes) -> None:
-                if yes:
+                if yes and not self.finished:   # vymazanie skončilo, kým bola otázka otvorená: výsledok sa neprepisuje
                     self.cancel_event.set()
                     self.query_one("#stop", Button).disabled = True
                     self.query_one("#status", Static).update(Text(T("Rušenie…")))
             self.app.push_screen(Confirm(T("Zrušiť vymazanie?"),
-                                         T("Kľúč ostane nepoužiteľný, kým ho znova nenaformátujete."),
+                                         wiper().how_to_format_again(HINT_MODE),
                                          T("Zrušiť vymazanie"), no=T("Pokračovať"), danger=True), confirmed)
 
     def action_cancel(self) -> None:
@@ -1444,6 +1600,151 @@ class WipeProgressScreen(Dialog):
             self.dismiss(self.outcome)
         else:
             self.action_stop()
+
+
+def labeler():
+    """Spoločné jadro „Premenovať USB kľúč, kartu alebo externý disk“ (to isté v okne appky a v rscc label-device), s prekladom."""
+    import rsc_label
+    import rsc_wipe
+    rsc_wipe.T = T
+    rsc_label.T = T
+    if sys.platform == "darwin":
+        rsc_label.ENGINE = core.find_engine()
+    return rsc_label
+
+
+class LabelScreen(Dialog):
+    """Premenovať USB kľúč, kartu alebo externý disk: výber zväzku, nové meno s kontrolou naživo, premenovanie bez
+    potvrdzovania (mení sa len meno). Výsledok: {"text", "result"} po úspechu, inak None."""
+    DEFAULT_CSS = """
+    LabelScreen OptionList { height: auto; max-height: 8; }
+    LabelScreen #status { height: auto; }
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.volumes: list[dict] = []
+        self.refused: list[dict] = []
+        self.busy = False
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(Text(T("Premenovať USB kľúč, kartu alebo externý disk")), classes="title")
+            yield Static(Text(T("Mení sa len meno. Súbory ostanú nedotknuté.")))
+            yield Static(Text(T("Zväzok:")))
+            yield OptionList(id="volumes")
+            yield Static(Text(T("Meno:")))
+            yield Input(id="name")
+            yield Static(Text(""), id="status")
+            with Horizontal(classes="buttons"):
+                yield Button(T("Zrušiť"), id="no")
+                yield Button(T("Premenovať"), id="go", variant="primary", disabled=True)
+
+    def on_mount(self) -> None:
+        self.query_one("#volumes", OptionList).focus()
+        self.refresh_volumes()
+
+    def _status(self, text: str, error: bool = False) -> None:
+        self.query_one("#status", Static).update(Text(("✗ " if error and text else "") + core.safe(text)))
+
+    @work(thread=True)
+    def refresh_volumes(self) -> None:
+        self.app.call_from_thread(self._status, T("Hľadám USB kľúče, karty a externé disky…"))
+        try:
+            found, refused = labeler().list_volumes()
+        except Exception as problem:  # noqa: BLE001
+            found, refused = [], []
+            self.app.call_from_thread(self._status, str(problem), True)
+        self.app.call_from_thread(self._show, found, refused)
+
+    def _show(self, found: list[dict], refused: list[dict]) -> None:
+        self.volumes, self.refused = found, refused
+        options = self.query_one("#volumes", OptionList)
+        options.clear_options()
+        for volume in found:
+            options.add_option(Option(Text(core.safe(volume["title"])), id=volume["id"]))
+        if found:
+            options.highlighted = 0
+            self._status("")
+        else:
+            text = T("Nenašiel sa žiadny zväzok na premenovanie") + ". " + T("Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.")
+            if refused:
+                text += "\n" + T("Pripojené, ale nedá sa premenovať:") + "\n" + "\n".join(
+                    "• " + ((item["name"] + ": ") if item["name"] else "") + item["reason"] for item in refused[:6])
+            self._status(text)
+        self._chosen()
+
+    def selected(self) -> dict | None:
+        index = self.query_one("#volumes", OptionList).highlighted
+        return self.volumes[index] if index is not None and 0 <= index < len(self.volumes) else None
+
+    def _chosen(self) -> None:
+        volume = self.selected()
+        self.query_one("#name", Input).value = volume["name"] if volume else ""
+        self._check()
+
+    def _check(self) -> None:
+        """Kontrola mena naživo: tlačidlo je zapnuté len pre platné meno, ktoré sa líši od terajšieho."""
+        volume = self.selected()
+        raw = self.query_one("#name", Input).value
+        go = self.query_one("#go", Button)
+        if volume is None or self.busy:
+            go.disabled = True
+            return
+        name, problem = labeler().check_name(raw, volume["fs"], volume["platform"])
+        blank = not raw.strip()
+        self._status("" if blank or name else (problem or ""), bool(problem) and not blank)
+        go.disabled = name is None or name == volume["name"]
+
+    def on_option_list_option_highlighted(self, _event) -> None:
+        self._chosen()
+
+    def on_input_changed(self, _event: Input.Changed) -> None:
+        self._check()
+
+    def on_input_submitted(self, _event: Input.Submitted) -> None:
+        self._go()
+
+    @work(thread=True)
+    def _rename(self, volume: dict, name: str) -> None:
+        module = labeler()
+        try:
+            result = module.rename(volume, name)
+        except module.LabelError as problem:
+            self.app.call_from_thread(self._failed, str(problem))
+            return
+        except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
+            self.app.call_from_thread(self._failed, f"{type(problem).__name__}: {problem}")
+            return
+        self.app.call_from_thread(self.dismiss, {"text": module.done_text(result), "result": result})
+
+    def _failed(self, text: str) -> None:
+        self.busy = False
+        self._status(text, True)
+        self.query_one("#go", Button).disabled = False
+
+    def _go(self) -> None:
+        volume = self.selected()
+        go = self.query_one("#go", Button)
+        if volume is None or self.busy or go.disabled:
+            return
+        name, _problem = labeler().check_name(self.query_one("#name", Input).value, volume["fs"], volume["platform"])
+        if name is None:
+            return
+        self.busy = True
+        go.disabled = True
+        self._status(T("Premenovávam…"))
+        self._rename(volume, name)
+
+    def action_cancel(self) -> None:
+        if not self.busy:   # počas premenovania sa nedá zavrieť: výsledok a poznámka („pripojte ručne“) by sa stratili
+            self.dismiss(None)
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "go":
+            self._go()
+        else:
+            self.action_cancel()
 
 
 def devices():
@@ -1894,7 +2195,7 @@ class Job:
         self.state = "queued"      # queued, running, done, failed, cancelled
         self.paused = False
         self.text = ""
-        self.percent = 0.0
+        self.percent: float | None = 0.0   # None = neznáme (neurčitý pruh)
         self.process: subprocess.Popen | None = None
         self.result: dict = {}
         self.cleanup: list[str] = []   # dočasné priečinky (rozbalené z archívu), zmažú sa po prenose
@@ -3173,7 +3474,7 @@ class Commander(App):
             try:
                 target = core.Favorites.resolve(value.strip())
             except core.UsageError as problem:
-                self.notify(str(problem), severity="error", markup=False)
+                self.notify(core.safe(str(problem)), severity="error", markup=False)
                 return
             if not is_remote(target):
                 target = os.path.abspath(os.path.expanduser(target))
@@ -3221,7 +3522,8 @@ class Commander(App):
                    ("multi_rename", T("Hromadné premenovanie… (Ctrl+N)")), ("search", T("Hľadať súbory… (Alt+F7)")), ("duplicates", T("Hľadať duplikáty…")),
                    ("dir_size", T("Veľkosť priečinkov")),
                    ("tftp", T("TFTP – zariadenie v sieti…")), ("serial", T("Sériová konzola…")),
-                   ("wipe_device", T("Vymazať celý USB kľúč alebo kartu…")),
+                   ("wipe_device", T("Vymazať USB kľúč, kartu alebo externý disk…")),
+                   ("label_device", T("Premenovať USB kľúč, kartu alebo externý disk…")),
                    ("checksums", T("Kontrolné súčty…")), ("sort_menu", T("Triediť…")), ("filter", T("Filter…")),
                    ("same", T("Rovnaký priečinok v druhom paneli")),
                    ("swap", T("Vymeniť panely")), ("goto", T("Ísť na cestu…")),
@@ -3584,7 +3886,7 @@ class Commander(App):
             try:
                 destination = core.Favorites.resolve(answer["destination"])
             except core.UsageError as problem:
-                self.notify(str(problem), severity="error", markup=False)
+                self.notify(core.safe(str(problem)), severity="error", markup=False)
                 return
             if source.archive:
                 inner_paths = [source.archive + "/" + (posixpath.join(source.inner, e["name"]) if source.inner else e["name"])
@@ -3911,13 +4213,35 @@ class Commander(App):
     def action_wipe_device(self) -> None:
         def chosen(choice) -> None:
             if choice:
-                self.push_screen(WipeProgressScreen(choice["device"], choice["fs"], choice["label"]), finished)
+                self.push_screen(WipeProgressScreen(choice["device"], choice["fs"], choice["label"], choice.get("method", "overwrite")), finished)
 
         def finished(message) -> None:
             if message:
                 self.notify(core.safe(message), markup=False, timeout=15)
             self.action_refresh()
         self.push_screen(WipeScreen(), chosen)
+
+    def action_label_device(self) -> None:
+        """Premenovať zväzok USB kľúča, karty alebo externého disku; panely, ktoré boli v ňom, sa presunú pod nový prípojný bod."""
+        if self.transfer is not None:
+            self.notify(T("Počkajte, kým skončí prebiehajúci prenos."), severity="warning", markup=False)
+            return
+        panes = [(pane, pane.path) for pane in self.query(Pane)]
+
+        def finished(done) -> None:
+            if not done:
+                return
+            result = done["result"]
+            module = labeler()
+            for pane, before in panes:
+                if pane.archive or is_remote(before):
+                    continue
+                target = module.follow_path(before, result.get("oldMount", ""), result.get("newMount", ""))
+                if target and os.path.isdir(target):
+                    pane.load(target)
+            self.notify(core.safe(done["text"]), markup=False, timeout=15)
+            self.action_refresh()
+        self.push_screen(LabelScreen(), finished)
 
     def action_serial(self) -> None:
         pane = self.active
@@ -4238,7 +4562,7 @@ class Commander(App):
     def _launch(self, job: Job) -> None:
         job.state = "running"
         job.text = T("Prenos")
-        self.query_one("#bar", ProgressBar).update(progress=0)
+        self.query_one("#bar", ProgressBar).update(total=100, progress=0)
         self._transfer(job)
 
     def pump(self) -> None:
@@ -4293,7 +4617,11 @@ class Commander(App):
         if waiting:
             text += "  · " + T("vo fronte: %d") % waiting
         self.query_one("#progress-text", Static).update(Text(text, style="bold cyan" if job.result.get("phase") == "verify" else ""))
-        self.query_one("#bar", ProgressBar).update(progress=job.percent)
+        bar = self.query_one("#bar", ProgressBar)
+        if job.percent is None:
+            bar.update(total=None)   # percento sa nedá určiť: neurčitý pruh
+        else:
+            bar.update(total=100, progress=job.percent)
 
     @work(thread=True, group="transfer")
     def _transfer(self, job: Job) -> None:
@@ -4333,9 +4661,16 @@ class Commander(App):
             text += "  " + file
         job.text = text
         job.paused = event.get("state") == "paused"
-        job.result["phase"] = event.get("phase")
-        if isinstance(event.get("percent"), (int, float)):
-            job.percent = float(event["percent"])
+        phase = event.get("phase")
+        if phase != job.result.get("phase"):
+            job.percent = None   # nová fáza: percento z predchádzajúcej sa nezobrazuje
+        job.result["phase"] = phase
+        if "percent" in event:
+            # null (alebo neplatná hodnota) = neznáme: neurčitý pruh, nie stará hodnota
+            value = event["percent"]
+            ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+            number = float(value) if ok and value == value and abs(value) != float("inf") else None   # NaN a ±inf sú neznáme
+            job.percent = None if number is None else min(100.0, max(0.0, number))
         self.show_progress()
 
     def _transfer_done(self, job: Job, result: dict) -> None:

@@ -131,6 +131,11 @@ jobs:
           # „Prepísať a zmazať“ (rsc_shred.py) na NTFS.
           python linux\shred_selftest.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # „Vymazať“ a „Premenovať“ USB kľúč (rsc_wipe.py, rsc_label.py): čisté testy s predstieranými zariadeniami, nič sa nezapisuje.
+          python linux\wipe_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python linux\label_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           # rscc v termináli: príkazy bez rozhrania aj dvojpanelové rozhranie (Textual je nainštalovaný vyššie).
           python linux\rscc_selftest.py
           if ($LASTEXITCODE -ne 0) { exit 1 }

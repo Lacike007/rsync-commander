@@ -61,7 +61,7 @@ enum AI {
             case .claude: return "https://code.claude.com/docs/en/quickstart"
             case .gemini: return "https://github.com/google-gemini/gemini-cli"
             case .codex: return "https://github.com/openai/codex"
-            case .copilot: return "https://docs.github.com/en/copilot/how-tos/copilot-cli/install-copilot-cli"
+            case .copilot: return "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli"
             }
         }
     }

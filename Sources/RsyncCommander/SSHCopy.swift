@@ -29,6 +29,8 @@ enum SSHCopy {
         var prepare: (() -> String?)?
         /// Po skončení tar-u (true = prešiel); vráti chybu alebo nil. Volá sa vždy, aj po chybe a zrušení.
         var complete: ((Bool) -> String?)?
+        /// Čo `TarWriter` skutočne zapísal do archívu (pre mazanie zdroja po presune).
+        var archiveLog: ArchiveLog?
     }
 
     static func q(_ text: String) -> String { SSH.quote(text) }
@@ -90,18 +92,26 @@ enum SSHCopy {
             let sources = options.sources
             let contentsOnly = options.contentsOnly
             let roots = TarWriter.roots(sources, contentsOnly: contentsOnly)
+            let archiveLog = ArchiveLog()
+            let dropJunk = options.excludeDSStore
             return .success(Plan(
                 producer: nil, tarRoots: roots, excludes: options.excludeDSStore ? [".DS_Store"] : [],
                 consumer: consumer, total: localSize(roots.map { $0.path }),
                 display: "(archív tar: " + roots.map { q($0.name) }.joined(separator: " ") + ") | ssh \(destination.host) "
                     + q(consumer.arguments.last ?? ""),
-                removal: options.mode == .move ? { removeLocal(sources, contentsOnly: contentsOnly) } : nil))
+                removal: options.mode == .move
+                    ? { removeLocal(sources, contentsOnly: contentsOnly, log: archiveLog, dropJunk: dropJunk) } : nil,
+                archiveLog: archiveLog))
         }
 
         if destination == nil, !remoteSources.isEmpty, remoteSources.count == options.sources.count {
             // Sťahovanie: tar na serveri → ssh → lokálny tar.
             let host = remoteSources[0].host
             guard remoteSources.allSatisfy({ $0.host == host }) else { return .failure(.mixedHosts) }
+            // Presun zmaže zdroj na serveri: koreň, domovský priečinok ani prázdna cesta sa tak nikdy nesmú zmazať.
+            if options.mode == .move, remoteSources.contains(where: { isUnsafeRemoteRoot($0.path) }) {
+                return .failure(.unsafeRemoteRoot)
+            }
             var parts: [String] = []
             var names: [String] = []
             for source in remoteSources {
@@ -138,30 +148,92 @@ enum SSHCopy {
         return .failure(.unsupported)
     }
 
-    /// Zmaže zdroj po presune; vráti chybu alebo nil.
-    private static func removeLocal(_ paths: [String], contentsOnly: Bool) -> String? {
+    /// Cesta na serveri, ktorú pri presune nikdy nezmažeme: prázdna, `.`, `..`, `/`, `~` alebo s „..“.
+    static func isUnsafeRemoteRoot(_ raw: String) -> Bool {
+        let parts = raw.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        guard let last = parts.last else { return true }
+        return last == "." || last == ".." || last == "~" || parts.contains("..")
+    }
+
+    /// Zmaže po presune len to, čo sa naozaj dostalo do archívu a odvtedy sa nezmenilo (veľkosť, čas zmeny).
+    /// Súbor, ktorý sa menil počas čítania, nové súbory, vylúčené položky, rúry a zariadenia ostanú.
+    /// Priečinok sa zmaže len vtedy, keď je po tom prázdny. Vráti chybu (aj keď niečo ostalo) alebo nil.
+    static func removeLocal(_ paths: [String], contentsOnly: Bool, log: ArchiveLog, dropJunk: Bool) -> String? {
         let fm = FileManager.default
-        do {
-            for path in paths {
-                if contentsOnly, RsyncCommand.isDirectory(path) {
-                    for name in try fm.contentsOfDirectory(atPath: path) {
-                        try fm.removeItem(atPath: (path as NSString).appendingPathComponent(name))
-                    }
+        var kept: [String] = []
+        // Každý nadradený priečinok ponechanej položky: „ostal v ňom súbor?“ je potom jedno hľadanie v množine.
+        var keptAncestors = Set<String>()
+        var errors: [String] = []
+        func keep(_ path: String) {
+            kept.append(path)
+            var parent = (path as NSString).deletingLastPathComponent
+            while !parent.isEmpty, parent != "/", keptAncestors.insert(parent).inserted {
+                parent = (parent as NSString).deletingLastPathComponent
+            }
+        }
+        func isKept(under dir: String) -> Bool { keptAncestors.contains(dir) }
+        func dropDSStore(in dir: String) {
+            guard dropJunk else { return }
+            let junk = (dir as NSString).appendingPathComponent(".DS_Store")
+            if (try? fm.attributesOfItem(atPath: junk))?[.type] as? FileAttributeType == .typeRegular { try? fm.removeItem(atPath: junk) }
+        }
+        for e in log.entries {
+            let attrs = try? fm.attributesOfItem(atPath: e.path)
+            guard let attrs else { continue }   // zmizlo samo
+            let type = attrs[.type] as? FileAttributeType
+            switch e.kind {
+            case .file:
+                let same = e.stable && type == .typeRegular
+                    && (attrs[.size] as? NSNumber)?.int64Value == e.size
+                    && (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 == e.mtime
+                if same {
+                    do { try fm.removeItem(atPath: e.path) } catch { keep(e.path); errors.append(error.localizedDescription) }
                 } else {
-                    try fm.removeItem(atPath: path)
+                    keep(e.path)
+                }
+            case .link:
+                if type == .typeSymbolicLink, (try? fm.destinationOfSymbolicLink(atPath: e.path)) == e.link {
+                    do { try fm.removeItem(atPath: e.path) } catch { keep(e.path); errors.append(error.localizedDescription) }
+                } else {
+                    keep(e.path)
+                }
+            case .directory:
+                guard type == .typeDirectory else { keep(e.path); continue }
+                dropDSStore(in: e.path)
+                if !isKept(under: e.path) {
+                    if ((try? fm.contentsOfDirectory(atPath: e.path)) ?? ["?"]).isEmpty, removeEmptyDirectory(e.path) { continue }
+                    keep(e.path)
                 }
             }
-        } catch {
-            return error.localizedDescription
         }
-        return nil
+        if contentsOnly {
+            for path in paths where RsyncCommand.isDirectory(path) { dropDSStore(in: path) }
+        }
+        guard !kept.isEmpty else { return nil }
+        let sample = kept.prefix(3).map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
+        return L("Zdroj sa nezmazal celý – ostalo \(kept.count) položiek, ktoré sa počas prenosu zmenili alebo sa neprenášali (napr. \(sample)). Skopírujte ich znova.")
+            + (errors.first.map { " " + $0 } ?? "")
+    }
+
+    /// Zmaže prázdny priečinok; nikdy nie priečinok s obsahom.
+    private static func removeEmptyDirectory(_ path: String) -> Bool {
+        #if os(Windows)
+        return WindowsFiles.removeEmptyDirectory(path)
+        #else
+        return rmdir(path) == 0
+        #endif
     }
 
     private static func removeRemote(host: String, _ paths: [String], contentsOnly: Bool) -> String? {
+        let refused = q(L("Zdroj je domovský priečinok alebo koreň servera – nezmazané."))
         let command = paths.map { path in
-            contentsOnly
-                ? "(cd -- \(q(path)) && for f in * .[!.]* ..?*; do if [ -e \"$f\" ] || [ -L \"$f\" ]; then rm -rf -- \"$f\"; fi; done)"
+            // Poistka aj na serveri: cesta, ktorá sa preloží na domovský priečinok alebo „/“, sa nemaže (ani cez odkaz).
+            let guardCheck = "r=$(cd -P -- \(q(path)) 2>/dev/null && pwd -P); h=$(cd 2>/dev/null && pwd -P); "
+                + "if [ \"$r\" = / ] || { [ -n \"$r\" ] && [ \"$r\" = \"$h\" ]; }; then echo \(refused) >&2; exit 1; fi; "
+            let remove = contentsOnly
+                ? "cd -- \(q(path)) && for f in * .[!.]* ..?*; do if [ -e \"$f\" ] || [ -L \"$f\" ]; then rm -rf -- \"$f\"; fi; done"
                 : "rm -rf -- \(q(path))"
+            return "(" + guardCheck + remove + ")"
         }.joined(separator: " && ")
         let c = ssh(host, command)
         let p = Process()
@@ -179,21 +251,38 @@ enum SSHCopy {
 }
 
 enum SSHCopyError: Error {
-    case mixedHosts, unsupported
+    case mixedHosts, unsupported, unsafeRemoteRoot
 
     var message: String {
         switch self {
         case .mixedHosts: return L("Cez SSH sa dá naraz kopírovať len z jedného servera.")
         case .unsupported: return L("Cez SSH sa dá kopírovať len medzi týmto počítačom a serverom.")
+        case .unsafeRemoteRoot: return L("Presun zo servera: cesta zdroja je prázdna, domovský priečinok alebo koreň – nič sa neprenieslo ani nezmazalo.")
         }
     }
 }
 
 /// Vlastný zápis archívu tar (ustar, dlhé mená cez pax). Systémový tar v macOS ukladá názvy
 /// s diakritikou rozložené (NFD) a na Linuxe by vznikli súbory s inými menami; tu idú vždy v NFC.
+/// Záznam o tom, čo `TarWriter` zapísal do archívu: po presune sa zmaže len toto a len ak je to stále nezmenené.
+final class ArchiveLog {
+    enum Kind { case file, link, directory }
+    struct Entry {
+        var path: String
+        var kind: Kind
+        var size: Int64 = 0
+        var mtime: Double = 0
+        var link = ""
+        /// Súbor sa počas čítania nezmenil (veľkosť ani čas) a do archívu prišiel celý.
+        var stable = true
+    }
+    var entries: [Entry] = []
+}
+
 struct TarWriter {
     let excludes: [String]
     let write: (Data) throws -> Void
+    var log: ArchiveLog?
 
     /// Koreň archívu: lokálna cesta a meno, pod ktorým sa uloží.
     static func roots(_ sources: [String], contentsOnly: Bool) -> [(path: String, name: String)] {
@@ -225,7 +314,8 @@ struct TarWriter {
         let attrs = try fm.attributesOfItem(atPath: path)
         let type = attrs[.type] as? FileAttributeType
         let mode = (attrs[.posixPermissions] as? Int) ?? 0o644
-        let mtime = Int((attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)
+        let mtimeExact = (attrs[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let mtime = Int(mtimeExact)
         switch type {
         case .typeDirectory?:
             try header(name + "/", type: "5", mode: mode, size: 0, mtime: mtime)
@@ -233,9 +323,11 @@ struct TarWriter {
                 try add((path as NSString).appendingPathComponent(child),
                         as: name + "/" + child.precomposedStringWithCanonicalMapping)
             }
+            log?.entries.append(.init(path: path, kind: .directory))
         case .typeSymbolicLink?:
             let target = try fm.destinationOfSymbolicLink(atPath: path)
             try header(name, type: "2", mode: mode, size: 0, mtime: mtime, link: target.precomposedStringWithCanonicalMapping)
+            log?.entries.append(.init(path: path, kind: .link, link: target))
         case .typeRegular?:
             let size = (attrs[.size] as? NSNumber)?.int64Value ?? 0
             try header(name, type: "0", mode: mode, size: size, mtime: mtime)
@@ -251,6 +343,11 @@ struct TarWriter {
             if written < size { try write(Data(count: Int(size - written))) }
             let pad = Int((512 - size % 512) % 512)
             if pad > 0 { try write(Data(count: pad)) }
+            // Zmenil sa počas čítania (narástol, skrátil sa, prepísal)? Potom ho po presune nemažeme.
+            let after = try? fm.attributesOfItem(atPath: path)
+            let stable = written == size && (after?[.size] as? NSNumber)?.int64Value == size
+                && (after?[.modificationDate] as? Date)?.timeIntervalSince1970 == mtimeExact
+            log?.entries.append(.init(path: path, kind: .file, size: size, mtime: mtimeExact, stable: stable))
         default:
             return // zariadenia, rúry a sokety sa neprenášajú
         }

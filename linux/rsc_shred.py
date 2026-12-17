@@ -32,6 +32,18 @@ ON_MAC = sys.platform == "darwin"
 CHUNK = 1024 * 1024
 
 
+def _sync(fd: int) -> None:
+    """Zápis až na médium: na macOS os.fsync vyprázdni len vyrovnávaciu pamäť systému, nie cache disku – tam F_FULLFSYNC."""
+    if sys.platform == "darwin":
+        try:
+            import fcntl
+            fcntl.fcntl(fd, fcntl.F_FULLFSYNC)
+            return
+        except (OSError, ImportError, AttributeError):
+            pass   # súborový systém to nevie (SMB, FAT...): aspoň bežný fsync
+    os.fsync(fd)
+
+
 def T(text: str) -> str:  # noqa: N802 – nahradí ho volajúci svojím prekladom
     return text
 
@@ -329,9 +341,9 @@ def _overwrite(parent: _Parent, item: Item, progress: Callable[[int], None], can
                     view = view[count:]
                     written += count
                     progress(count)
-            os.fsync(fd)
+            _sync(fd)
             os.ftruncate(fd, 0)
-            os.fsync(fd)
+            _sync(fd)
         except OSError as error:
             if written:
                 raise Damaged(error.errno, error.strerror or str(error)) from error

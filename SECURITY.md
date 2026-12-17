@@ -19,10 +19,12 @@ The report stays private until a fix is released.
   (APFS, btrfs, ZFS), snapshots, network disks and cloud-synced folders, and the app says so before it
   starts. For such disks use disk encryption (FileVault, LUKS, BitLocker) from the start instead. Symlinks are
   never followed and files on servers are never touched. It can be turned off in Settings; `rscc rm --overwrite` does the same in the terminal.
-- **Erasing a whole USB stick or card:** only external USB sticks and memory cards up to 2 TB are offered – never an
-  internal, system or backup disk, a partition, live media or a spinning disk. Right before writing the app checks
-  the device again (serial number, size, model, partitions); you confirm with a small sum after seeing the whole
-  device line, and the command line (`--yes`) must name exactly which device is erased.
+- **Erasing a whole USB stick, card or external disk:** only USB sticks, memory cards and external USB disks up to
+  2 TiB are offered – never an internal or system disk, a partition or live media. You choose between a quick format
+  (old data can still be recovered) and overwriting everything. The device identity (serial number, size, model,
+  partitions) is re-checked right before every destructive step; you confirm with a small sum after seeing the whole
+  device line, and the command line (`--yes`) must name exactly which device is erased. Renaming a volume
+  (`rscc label-device`) changes only the label, never the data, and offers exactly the same devices.
 - **Server to server:** when server A cannot log in to B, the app creates a key on A and adds its public part to
   B's `authorized_keys` with the `restrict` option (no terminal, no forwarding). It does not limit what can be run on
   B, so use it only when you trust A as much as B – otherwise transfer via this computer. B's host key is never

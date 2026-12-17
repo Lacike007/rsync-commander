@@ -55,6 +55,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
 
     private(set) var path = ""
+    /// „left“ / „right“ – podľa toho sa berie východzí priečinok z nastavení (PaneHome).
+    var side = ""
     /// Zobrazené položky (po filtri).
     private(set) var entries: [FileEntry] = []
     /// Všetky načítané položky priečinka.
@@ -128,6 +130,17 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }()
 
     var isRemote: Bool { RsyncCommand.isRemote(path) }
+    /// Presunie uložené cesty kariet v pozadí (aj ich históriu) z `old` do `new` (po premenovaní zväzku); aktívna karta sa nemení.
+    func retargetInactiveTabs(from old: String, to new: String) {
+        guard !old.isEmpty, !new.isEmpty, old != new else { return }
+        func move(_ p: String) -> String { p == old ? new : (p.hasPrefix(old + "/") ? new + p.dropFirst(old.count) : p) }
+        for i in tabs.indices where i != tabIndex {
+            tabs[i].path = move(tabs[i].path)
+            tabs[i].back = tabs[i].back.map(move)
+            tabs[i].forward = tabs[i].forward.map(move)
+        }
+    }
+
     /// Cesty všetkých kariet panela (aj tých v pozadí).
     var tabPaths: [String] { tabs.enumerated().map { $0.offset == tabIndex ? path : $0.element.path } }
 
@@ -252,6 +265,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         NotificationCenter.default.addObserver(self, selector: #selector(applyTheme), name: Themes.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(volumeEjecting(_:)),
                                                name: FilePane.volumeEjecting, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(volumesChanged),
+                                                          name: NSWorkspace.didUnmountNotification, object: nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(volumeRenamed(_:)),
+                                                          name: NSWorkspace.didRenameVolumeNotification, object: nil)
 
         let context = NSMenu()
         context.delegate = self
@@ -528,6 +545,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             self.watchPending = false
             guard self.isPlainFolder, self.path == self.watchedPath || self.path == self.watchLost else { return }
             self.watchLost = ""
+            if self.leaveIfGone() { return }
             // Počas ťahania alebo označovania myšou sa zoznam pod rukou nemení – skúsi sa o chvíľu.
             if NSEvent.pressedMouseButtons != 0 {
                 self.folderChanged()
@@ -613,6 +631,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         historyMove = true
         navigate(to: tabs[index].path)
         historyMove = false
+        // Cesta karty v pozadí mohla medzitým zmiznúť: rovnaké pravidlo ako pri aktívnej karte (najbližší existujúci, oznámenie).
+        _ = leaveIfGone(force: true)
         focus()
     }
 
@@ -664,7 +684,127 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     /// Obnoví len lokálny priečinok – vzdialený by znamenal zbytočné spojenie pri každej aktivácii okna.
     func reloadIfLocal() {
+        if leaveIfGone() { return }
         if isPlainFolder || isVirtual { reload() }
+    }
+
+    /// Pripojenie / odpojenie zväzku: ak zmizol disk panela, presunie sa hneď (cieľ nie je predok cesty); ak zmizol
+    /// len priečinok (aj pri cudzom odpojení), platí čakací čas – priečinok sa môže hneď vrátiť.
+    @objc private func volumesChanged() { _ = leaveIfGone() }
+
+    /// Zväzok premenovaný vo Finderi: stará cesta zmizla, ale nejde o stratu disku. Panel (aj karty v pozadí a história)
+    /// ukazujúci dovnútra sa presunie na rovnakú podcestu pod novým menom, bez oznámenia a bez čakacieho času.
+    @objc private func volumeRenamed(_ note: Notification) {
+        func clean(_ url: URL?) -> String? {
+            guard let p = url?.path, p.count > 1 else { return nil }
+            return p.hasSuffix("/") ? String(p.dropLast()) : p
+        }
+        guard let old = clean(note.userInfo?[NSWorkspace.oldVolumeURLUserInfoKey] as? URL),
+              let new = clean(note.userInfo?[NSWorkspace.volumeURLUserInfoKey] as? URL), old != new else {
+            _ = leaveIfGone(); return
+        }
+        func moved(_ p: String) -> String { p == old ? new : (p.hasPrefix(old + "/") ? new + p.dropFirst(old.count) : p) }
+        retargetInactiveTabs(from: old, to: new)
+        tabs[tabIndex].back = tabs[tabIndex].back.map(moved)
+        tabs[tabIndex].forward = tabs[tabIndex].forward.map(moved)
+        if !isRemote, !isVirtual, !path.isEmpty {
+            let current = archiveLocation?.archive ?? path
+            if current == old || current.hasPrefix(old + "/") {
+                cancelGone()
+                let target = moved(path)
+                if target != path {
+                    let keep = selectedEntries.map { $0.name }
+                    historyMove = true
+                    navigate(to: target, select: Set(keep))
+                    historyMove = false
+                    onSelectionChange?()
+                }
+            }
+        }
+        _ = leaveIfGone()
+    }
+
+    /// Po štarte: otvorí `target` (priečinok na sieťovom disku), ak je dosiahnuteľný (kontrola na pozadí, pár sekúnd),
+    /// a len ak sa panel medzitým nepresunul inam. Hlavné vlákno sa na sieť nikdy nečaká.
+    func navigateWhenReachable(_ target: String, within seconds: TimeInterval = 5) {
+        let expected = path
+        let began = Date()
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let reachable = RsyncCommand.isDirectory(target)
+            DispatchQueue.main.async {
+                guard reachable, Date().timeIntervalSince(began) <= seconds, let self,
+                      self.path == expected, !self.isVirtual, !self.isRemote else { return }
+                self.navigate(to: target)
+            }
+        }
+    }
+
+    /// Čakací čas, kým sa panel presunie, keď zmizol len priečinok (disk je pripojený): priečinok sa často maže
+    /// a hneď vytvára znova (build, synchronizácia) a panel v ňom má ostať a sledovať ho ďalej.
+    private static let goneGrace: TimeInterval = 1.5
+    private var goneItem: DispatchWorkItem?
+    private var gonePath = ""
+
+    /// Priečinok panela (alebo archív, v ktorom je) zmizol – zmizol disk (USB kľúč vytiahnutý, obraz odpojený) alebo
+    /// len priečinok. Panel sa presunie (PaneHome.destination) a krátko to oznámi. Servery, virtuálne panely a
+    /// sieťové disky (spiaci SMB zdieľaný disk ostáva pripojený) sa nemenia. Vráti true, ak sa panel presunul.
+    @discardableResult
+    func leaveIfGone(force: Bool = false) -> Bool {
+        guard !isRemote, !isVirtual, !path.isEmpty else { cancelGone(); return false }
+        // /Volumes/Macintosh HD je odkaz na /, nie disk: cesta sa posudzuje podľa skutočného umiestnenia.
+        let local = PaneHome.realLocation(archiveLocation?.archive ?? path)
+        let mounts = NetworkVolumes.mounts()
+        // Rozhodnutie o sieti sa robí nad cestou s rozbalenými odkazmi (~/share -> spiaci SMB disk), čítajú sa len odkazy:
+        // inak by sa textová cesta mimo /Volumes dostala cez isDirectory na hlavnom vlákne k sieti. Cieľ panela sa nemení.
+        let networkRoot: (String) -> String? = { NetworkVolumes.networkRoot(of: $0, mounts: mounts, followLinks: false) }
+        let unlinked = PaneHome.resolveWithoutTouchingNetwork(local, hops: 8, networkRoot: networkRoot,
+                           readLink: { try? FileManager.default.destinationOfSymbolicLink(atPath: $0) })
+        if networkRoot(local) != nil || networkRoot(unlinked) != nil { return false }
+        let points = Set(mounts.map { $0.point })
+        let start = PaneHome.existingStart(side)
+        let inArchive = archiveLocation != nil
+        guard let target = PaneHome.destination(path: local,
+                                                isDirectory: { RsyncCommand.isDirectory($0) || (inArchive && $0 == local && FileManager.default.fileExists(atPath: $0)) },
+                                                isMountPoint: { points.contains($0) }, start: start,
+                                                home: FileManager.default.homeDirectoryForCurrentUser.path) else { cancelGone(); return false }
+        // Zmizol len priečinok (cieľ je jeho nadradený priečinok), alebo disk pod /Volumes (mohol sa len premenovať:
+        // oznámenie o premenovaní môže prísť o chvíľu): chvíľu sa počká, či sa nevráti / nepresmeruje.
+        var volumeGone = false
+        if local.hasPrefix("/Volumes/") {
+            let name = local.dropFirst("/Volumes/".count).prefix(while: { $0 != "/" })
+            volumeGone = !name.isEmpty && !points.contains("/Volumes/" + name)
+        }
+        if !force, volumeGone || target == local || local.hasPrefix(target + "/") {
+            if goneItem == nil || gonePath != path {
+                goneItem?.cancel()
+                gonePath = path
+                let item = DispatchWorkItem { [weak self] in
+                    guard let self else { return }
+                    self.goneItem = nil
+                    guard self.path == self.gonePath else { return }
+                    if !self.leaveIfGone(force: true), self.isPlainFolder, self.watchedPath != self.path,
+                       RsyncCommand.isDirectory(self.path) {
+                        self.reload()   // priečinok je späť, ale starý popisovač už nič neohlási: sleduje sa nanovo
+                    }
+                }
+                goneItem = item
+                DispatchQueue.main.asyncAfter(deadline: .now() + FilePane.goneGrace, execute: item)
+            }
+            return false
+        }
+        cancelGone()
+        let name = (path as NSString).lastPathComponent
+        historyMove = true
+        navigate(to: target)
+        historyMove = false
+        onSelectionChange?()
+        flashFooter(L("Priečinok „\(name)“ už nie je dostupný – panel sa presunul."))
+        return true
+    }
+
+    private func cancelGone() {
+        goneItem?.cancel()
+        goneItem = nil
     }
 
     // MARK: - Virtuálny panel
@@ -1931,7 +2071,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     @objc private func volumeEjecting(_ notification: Notification) {
         guard let volumePath = notification.object as? String, !isRemote else { return }
         if path == volumePath || path.hasPrefix(volumePath + "/") {
-            navigate(to: FileManager.default.homeDirectoryForCurrentUser.path)
+            let home = FileManager.default.homeDirectoryForCurrentUser.path
+            let start = PaneHome.existingStart(side).flatMap { $0 == volumePath || $0.hasPrefix(volumePath + "/") ? nil : $0 }
+            navigate(to: start ?? home)
         }
     }
 

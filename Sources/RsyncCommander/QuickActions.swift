@@ -109,7 +109,13 @@ enum QuickActions {
         let source = (job as NSString).appendingPathComponent("document." + (path as NSString).pathExtension.lowercased())
         try fm.copyItem(atPath: path, toPath: source)
         let profileFolder = (folder as NSString).appendingPathComponent("profile")
-        try? lockDownOffice(profile: profileFolder)
+        do {
+            try lockDownOffice(profile: profileFolder)
+        } catch {
+            // Bez zapísaného zámku (makrá vypnuté, bez aktualizácie odkazov) sa cudzí dokument nekonvertuje.
+            try? fm.removeItem(atPath: job)
+            throw Failure(message: L("„\(name)“ sa nepodarilo previesť do PDF (LibreOffice).") + " " + error.localizedDescription)
+        }
         let profile = URL(fileURLWithPath: profileFolder).absoluteString
         let p = Process()
         p.setExact(tool: tool, arguments: ["-env:UserInstallation=" + profile, "--headless", "--norestore", "--nologo",

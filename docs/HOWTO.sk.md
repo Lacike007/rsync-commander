@@ -77,6 +77,12 @@ Okno otvoríte aj z Findera: označte súbory alebo priečinky → pravý klik �
 - Viac položiek označíte s `⌘` alebo `⇧`, ako vo Finderi.
 - **Dialógy sa dajú ovládať klávesnicou:** šípky alebo `Tab` presúvajú zvýraznené tlačidlo, `Enter` ho stlačí, `Esc` dialóg zruší.
 - Spodný riadok okna ukazuje stav poslednej úlohy. Šípka na jeho začiatku rozbalí výpis rsyncu.
+- **Východzie priečinky:** v **Nastaveniach → Súbory a prenosy → Súbory → Východzie priečinky panelov** zvoľte pre ľavý
+  a pravý panel zvlášť buď *Naposledy otvorený priečinok* (predvolené), alebo *Vždy tento priečinok* (tlačidlo *Vybrať…*).
+  Panel sa tam otvorí pri štarte. Rovnaký priečinok sa použije, keď disk otvoreného panela zmizne: po vytiahnutí
+  USB kľúča sa panel o chvíľu presunie do svojho východzieho priečinka (alebo do domovského, ak nie je nastavený či je
+  na zmiznutom disku) a spodný riadok oznámi, že priečinok už nie je dostupný. Ak zmizol len priečinok a disk je na
+  mieste, panel sa presunie do najbližšieho existujúceho nadradeného priečinka. Servery a sieťové disky sa nikdy neposúvajú.
 
 ## Skopírovať priečinok na externý disk
 
@@ -199,7 +205,11 @@ skrytý; stiahnutie úplne nadol ho skryje. Výška sa pamätá.
 
 Priebeh vidno na viacerých miestach:
 
-- **Spodný riadok okna:** fáza, percentá, rýchlosť a zostávajúci čas.
+- **Spodný riadok okna:** fáza, percentá, rýchlosť a zostávajúci čas. Zostávajúci čas si Rsync Commander počíta
+  sám z prenesených bajtov a rýchlosti posledných sekúnd (čas, ktorý píše rsync, sa nepoužíva: skáče a na konci
+  súboru ukazuje už uplynulý čas). Objaví sa po pár sekundách a od približne 1 %. **Známa hranica:** keď časť cieľa
+  už existuje (napr. po prerušenom behu), je odhad spočiatku pesimistický a počas prenosu sa spresňuje. Rovnaký text
+  ukazuje okno Prenosy (aj na Linuxe a vo Windowse) a na Macu menu ikony v lište.
 - **Výpis v okne:** šípka ▸ na začiatku spodného riadka rozbalí nízky výpis (asi 4 riadky),
   kde sa naživo vypisuje výstup rsyncu – každý prenášaný súbor a riadok s priebehom. Dá sa
   v ňom skrolovať späť a text označiť a skopírovať. Šípkou ho zase zbalíte; appka si pamätá,
@@ -802,7 +812,7 @@ Na Macu (a na Windowse) sa Claude môže otvoriť v appke Claude namiesto prehli
 čítať, upravovať, premenovať či triediť a na všetko sa najprv opýta. Pravý klik → **AI → Otvoriť AI
 agenta v tomto priečinku** ho spustí v Termináli v priečinku panela. Treba ho raz nainštalovať,
 napr. [Claude Code](https://code.claude.com/docs/en/quickstart) alebo
-[GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/install-copilot-cli) (príkaz `copilot`, pri prvom spustení sa treba prihlásiť).
+[GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) (príkaz `copilot`, pri prvom spustení sa treba prihlásiť).
 
 Všetko sa nastavuje v **Nastavenia → AI → Základ**: predvolená služba, vlastná adresa (napr. firemný ChatGPT),
 ktorý agent sa má spúšťať (karta ukáže, či je nainštalovaný, a dá odkaz na návod), v ktorom
@@ -913,6 +923,15 @@ Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`b
   nedajú – odkaz v obyčajnom priečinku môže viesť inam. Preto prenosy, ktoré spustí AI, symbolické odkazy nikdy
   neprenášajú a kopírovanie sa odmietne, keď je v cieli odkaz tam, kam by prišiel priečinok (súbory by sa zapísali
   cezeň). Kontrolné súčty spracujú najviac 20 GB naraz.
+- **Model ochrany (oba režimy):** miesta s prihlasovacími údajmi (kľúče SSH a GPG, tokeny služieb a nástrojov,
+  profily prehliadačov, správcovia hesiel, história príkazov …) AI nikdy nemôže čítať ani kopírovať a miesta, ktoré
+  sa spúšťajú pri prihlásení či štarte (štartovacie súbory shellu, autostart, LaunchAgents, profily PowerShellu,
+  priečinky s programami), nikdy nemôže zapisovať – s `--allow-changes` aj bez neho. Rozpoznávajú sa podľa miesta
+  **aj** podľa identity súboru, takže iný zápis cesty, symbolický odkaz, pevný odkaz ani cieľ odkazu to neobídu.
+  Predvolený režim navyše skrýva skryté súbory a systémové priečinky. **Hranice, otvorene:** zoznam je podľa mena
+  a miesta a nemôže byť úplný; súbory `.env` a kľúče uložené inde (napr. `*.pem` v Dokumentoch) sa **nerozpoznajú**;
+  kópia domovského priečinka na inom disku (záloha, klon) sa **nerozpozná**. Skutočné tajomstvá preto nechovajte
+  tam, kam smie AI čítať.
 - **Heslá k serverom** sa berú len z peňaženky systému (Kľúčenka, KWallet/GNOME Keyring, Správca
   poverení) alebo zo SSH kľúča. Nikdy ich nevidí AI.
 - Názvy súborov a výpisy, ktoré AI dostane, sú len dáta. Rsync Commander jej to výslovne hovorí, ale
@@ -939,7 +958,7 @@ klávesmi; riadok `..` navrchu z archívu vyjde.
 
 **Pomocné nástroje…** v menu appky, v menu ikony v lište a v Nastaveniach vypíšu nástroje,
 na ktorých appka stojí – rsync, ssh, tar, 7-Zip, Homebrew – a voliteľné (LibreOffice, whisper.cpp a ffmpeg pre
-prepis reči; na Linuxe aj udisks2, exfatprogs a dosfstools pre vymazanie celého kľúča) s tým, na čo ktorý je, či je
+prepis reči; na Linuxe aj udisks2, exfatprogs, dosfstools a ntfs-3g pre vymazanie alebo premenovanie kľúča, karty či externého disku) s tým, na čo ktorý je, či je
 nainštalovaný a akým príkazom sa doplní. Voliteľné nástroje appka nepribaľuje – použije ich, len keď sú nainštalované. Príkaz spustite v Termináli a stlačte
 **Skontrolovať znova**. Okno sa raz, pri prvom spustení, otvorí samo, ak niečo odporúčané
 chýba.
@@ -1164,16 +1183,21 @@ rscc copy srvA:/data srvB:/zaloha            # zo servera na iný server (priamo
   `--overwrite` prepíše a zmaže (ukáže radu k danému disku a opýta sa na súčet, pri `-y` sa nepýta).
   Bez terminálu odmietne bežať, kým nepridáte `--yes` (kód 3). Odmietne cesty na serveri aj koreň disku.
   Ctrl+C prepisovanie zruší (kód 130). Pozri [Prepísať a zmazať](#prepísať-a-zmazať).
-- `rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [-y]` vymaže celý USB kľúč alebo kartu
-  (všetko sa prepíše nulami, potom vznikne jeden oddiel). Bez argumentu vypíše zariadenia, ktoré sa dajú vymazať
-  (len USB kľúče a karty, nikdy interný disk, systémový disk ani oddiel; najviac 2 TB). Pred zápisom znova overí
+- `rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [--method format|overwrite] [-y]` vymaže celý USB kľúč,
+  kartu alebo externý USB disk (v appke menu **Nástroje → Vymazať USB kľúč, kartu alebo externý disk…**). `--method format` je rýchle: vytvorí sa len nový prázdny súborový systém a pôvodné dáta
+  sa obnovovacími nástrojmi dajú získať späť. `--method overwrite` (predvolené, pomalé) najprv všetko prepíše nulami,
+  čím obnovu čo najviac sťaží; pri flash pamäti sa úplné zmazanie zaručiť nedá. V appke je to isté v dialógu
+  (**Spôsob**, predvolene prepísanie). V oboch prípadoch vznikne jeden oddiel. Bez argumentu vypíše zariadenia, ktoré sa dajú vymazať:
+  USB kľúče, pamäťové karty (SD) a externé USB disky (aj pevné disky a SSD), nikdy interný disk, systémový disk ani
+  oddiel. Na Linuxe, macOS aj vo Windowse sa zariadenie ponúkne len do 2 TiB (tabuľka oddielov MBR nezvládne viac). Pred zápisom znova overí
   sériové číslo, veľkosť, model a oddiely. Pýta sa na súčet a pred ním vypíše celý riadok o zariadení (cesta,
   sériové číslo, veľkosť, model, oddiely); bez terminálu odmietne bežať bez `--yes` (kód 3). S `--yes` treba
   povedať aj ČO sa maže: `--serial SÉRIOVÉ_ČÍSLO`, alebo `--expect-size BAJTY` spolu s `--expect-model MODEL`
-  (hodnoty vypíše `rscc wipe-device`), inak odmietne (kód 3). Živé médium, točivé disky, odkladací priestor
-  a loop zariadenia sa nikdy neponúkajú. Ctrl+C zruší (kód 130); po začatí zápisu ostane kľúč nepoužiteľný, kým
+  (hodnoty vypíše `rscc wipe-device`), inak odmietne (kód 3). Živé médium, disky so systémom, domovským priečinkom, odkladacím priestorom alebo touto appkou
+  a loop zariadenia sa nikdy neponúkajú. Ctrl+C zruší (kód 130); po začatí zápisu ostane zariadenie nepoužiteľné, kým
   ho znova nenaformátujete, pred ním sa nič nezmaže.
-  Linux: treba UDisks2; Windows: potvrdenie správcu (UAC), zrušiť sa dá aj po ňom (bežiace vymazanie sa zastaví, kľúč je potom čiastočne vymazaný); macOS: v okne appky.
+  Linux: treba UDisks2; Windows: potvrdenie správcu (UAC), zrušiť sa dá aj po ňom (bežiace vymazanie sa zastaví, zariadenie je potom čiastočne vymazané); macOS: v okne appky.
+- `rscc label-device [ZVÄZOK MENO]` (alebo `ZVÄZOK --name MENO`) premenuje zväzok USB kľúča, pamäťovej karty alebo externého USB disku (v appke menu **Nástroje → Premenovať USB kľúč, kartu alebo externý disk…**). Mení sa len meno: žiadne formátovanie, žiadne zmeny oddielov, súbory ostanú nedotknuté. Bez argumentu vypíše zväzky, ktoré sa dajú premenovať (rovnaké zariadenia ako pri vymazaní: USB, SD, externé disky; nikdy interné ani systémové); zväzky len na čítanie, zamknuté, so súborovým systémom, ktorý sa tu premenovať nedá (napríklad NTFS na macOS), alebo nepripojené na macOS vypíše s dôvodom. `ZVÄZOK` je id (`sdb1`, `E:`, `disk4s1`), cesta (`/dev/sdb1`), písmeno jednotky alebo meno zväzku, ak je jednoznačné. Pravidlá mena: FAT ho zmení na veľké písmená a dovolí najviac 11 znakov bez diakritiky; exFAT 11 znakov (na macOS 11 bajtov); NTFS 32; ext2/3/4 16 bajtov; btrfs 255 bajtov; XFS 12 bajtov bez medzier; APFS a macOS Extended do 255 bajtov bez `/`, `:` a bodky na začiatku; meno nikdy nezačína znakom `-`. Pred premenovaním znova overí, že zariadenie a zväzok sú tie isté ako v zozname. Linux: cez UDisks2 (bez sudo); zväzky FAT, exFAT, NTFS a XFS sa pripojené premenovať nedajú, preto sa zväzok na chvíľu odpojí a znova pripojí (prípojný bod sa zmení podľa nového mena, napr. `/media/vy/STARE` na `/media/vy/NOVE`, a panely v ňom ho nasledujú); ak zväzok niečo používa, premenovanie sa odmietne a nič sa nezmení; ext2/3/4 a btrfs sa premenúvajú pripojené. Ak chýba nástroj, vypíše balík (`dosfstools`, `exfatprogs`, `ntfs-3g`). Windows: písmeno jednotky ostáva; ak Windows žiada práva správcu, spustite program ako správca. Ak macOS pre zväzok žiada práva správcu, premenujte ho v Diskovej utilite.
 - Cesty: miestna, `server:/cesta` alebo `user@server:/cesta` a **`+meno`** pre obľúbenú položku z appky
   (`rscc fav` ich vypíše; funguje aj `+meno/podpriečinok`). Pridať a odobrať:
   `rscc fav add server:/srv/zalohy --name zalohy`, `rscc fav remove zalohy`, v paneloch F9 → Pridať do obľúbených
@@ -1265,7 +1289,7 @@ Rsync Commander.
 **Systém sa na povolenia pýta znova a znova.** Stáva sa to po každom novom zostavení zo
 zdrojového kódu – appka nie je podpísaná, takže ju macOS berie ako novú.
 
-**Percentá sú nepresné alebo chýba zostávajúci čas.** Používa sa rsync vstavaný v macOS.
+**Percentá sú nepresné alebo je zostávajúci čas len hrubý odhad.** Používa sa rsync vstavaný v macOS: percentá idú podľa počtu súborov a zostávajúci čas sa dopočíta z uplynutého času (ukáže sa od 2 % a pri pár obrovských súboroch môže byť dosť mimo).
 Nainštalujte novší: ikona → **Nainštalovať novší rsync…**
 
 **„rsync skončil s kódom 23".** Niektoré súbory sa nepodarilo preniesť, najčastejšie pre
@@ -1286,5 +1310,5 @@ systému, nie appke. Pohodlnejšie je prihlásenie kľúčom: `ssh-copy-id user@
 
 **Kde sú logy?** Ikona → **Otvoriť priečinok s logmi**, alebo `~/Library/Logs/RsyncCommander/`.
 
-Nenašli ste odpoveď? Napíšte do [Discussions](https://github.com/Lacike007/rsync-commander/discussions)
+Nenašli ste odpoveď? Napíšte do [Discussions](https://github.com/Lacike007/rsync-commander/discussions) alebo na <rsynccommander.relapse181@passmail.net>
 alebo založte [issue](https://github.com/Lacike007/rsync-commander/issues/new/choose).

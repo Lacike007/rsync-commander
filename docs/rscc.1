@@ -57,8 +57,14 @@ rscc, rsync-commander-cli \- Rsync Commander in the terminal
 .IR exfat | fat32 ]
 .RB [ \-\-name
 .IR NAME ]
+.RB [ \-\-method
+.IR format | overwrite ]
 .RB [ \-y ]
 .RI [ DEVICE ]
+.br
+.B rscc label\-device
+.RI [ VOLUME
+.IR NAME ]
 .br
 .B rscc pair
 .RB { check | setup | forget }
@@ -301,19 +307,24 @@ Overwrite with random data and delete. Excludes \fB\-\-permanent\fR.
 .BR \-y ", " \-\-yes
 Do not ask (also the sum). Required when there is no terminal.
 .SS wipe\-device
-Erase a whole USB stick or memory card: every sector is overwritten with zeros (including free space and old
-deleted files) and one partition is created. Without an argument it lists the devices that can be erased: only
-USB sticks and SD/MMC cards, never an internal disk, a system, home or swap disk, a partition or a disk larger
-than 2 TB. Right before writing it checks that the device is still the same (serial number, size, model).
+Erase a whole USB stick, memory card or external USB disk. By default (\fB\-\-method overwrite\fR) every sector is
+overwritten with zeros (including free space and old deleted files) and one partition is created. Without an argument
+it lists the devices that can be erased: only USB sticks, SD/MMC cards and external USB disks, never an internal disk,
+a system, home or swap disk, a partition or a device larger than 2 TiB. Right before writing it checks that the device
+is still the same (serial number, size, model).
 Linux needs UDisks2 (\fBgdbus\fR); Windows asks for administrator rights (UAC); on macOS use the app window.
 Without a terminal it refuses unless \fB\-\-yes\fR is given (exit code 3); even then it prints what is erased.
 With \fB\-\-yes\fR you must also say which device is meant: \fB\-\-serial\fR, or \fB\-\-expect\-size\fR together with
 \fB\-\-expect\-model\fR (\fBrscc wipe\-device\fR prints the values); otherwise it refuses (exit code 3). Before it asks it
-prints the whole device line (path, serial number, size, model, partitions). Live media, spinning disks, swap and
+prints the whole device line (path, serial number, size, model, partitions). Live media, swap and
 loop devices are never offered.
-Ctrl+C cancels (exit code 130); once writing has started it leaves the stick unusable until it is formatted again
-(before that nothing is erased); on Windows cancelling also works after the administrator prompt was accepted (the running erase is stopped). Overwriting stops recovery with ordinary tools, not reading
+Ctrl+C cancels (exit code 130); once writing has started it leaves the device unusable until it is formatted again:
+\fBrscc wipe\-device\fR \fIDEVICE\fR \fB\-\-method format\fR (before that nothing is erased); on Windows cancelling also works after the administrator prompt was accepted (the running erase is stopped). Overwriting stops recovery with ordinary tools, not reading
 the memory chips in a laboratory.
+.TP
+.BI \-\-method " format" | overwrite
+\fBoverwrite\fR (default): overwrite the whole device with zeros and format (slow). \fBformat\fR: only format (quick;
+the old data can still be recovered with recovery tools).
 .TP
 .BI \-\-fs " exfat" | fat32
 File system of the new partition (default exfat; FAT32 on Windows only up to 32 GB).
@@ -332,6 +343,19 @@ Size in bytes the device must have (together with \fB\-\-expect\-model\fR).
 .TP
 .BI \-\-expect\-model " MODEL"
 Model the device must have, with or without the vendor (together with \fB\-\-expect\-size\fR).
+.SS label\-device
+Rename the volume of a USB stick, memory card or external USB disk. Only the name changes: no formatting, no
+partition changes, the files stay untouched. Without an argument it lists the volumes that can be renamed (the
+same devices as for \fBwipe\-device\fR; never an internal or system disk) and the ones that cannot, with the reason.
+\fIVOLUME\fR is an id (sdb1, E:, disk4s1), a path (/dev/sdb1), a drive letter or the volume name if it is unambiguous.
+The name is checked against the file system: FAT at most 11 characters without accents, upper case; exFAT 11 characters
+(11 bytes on macOS); NTFS 32; ext2/3/4 16 bytes; btrfs 255 bytes; XFS 12 bytes without spaces; a name never starts with
+a hyphen. Right before writing it checks that it is still the same volume. On Linux (UDisks2) a FAT, exFAT, NTFS or XFS
+volume is unmounted for a moment and mounted again; if something uses it the rename is refused. There is no confirmation.
+Exit code 0 = done, 1 = failed, 3 = bad usage, 130 = interrupted (Ctrl+C: the rename is allowed to finish so the volume is not left unmounted).
+.TP
+.BI \-\-name " NAME"
+The new name (instead of the second argument).
 .SS fav
 .TP
 .B \-\-json

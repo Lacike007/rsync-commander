@@ -6,6 +6,7 @@
 - pred prepísaním sa opýta: ukáže súbory, ktoré v cieli už sú a líšia sa, s veľkosťami na oboch stranách
 - limit rýchlosti, ktorý sa dá meniť aj počas prenosu
 - pozastavenie, zrušenie a naviazanie na prerušený prenos
+- zostávajúci čas si appka počíta sama (spočiatku pesimisticky, ak časť cieľa už existuje); východzie priečinky ľavého a pravého panela a panel, ktorému zmizne disk (vytiahnutý kľúč), sa presunie do svojho východzieho priečinka s oznámením
 - priebeh v okne (stavový riadok a rozbaliteľný výpis rsyncu), v okne Prenosy, v menu lište, na ikone v Docku a voliteľne v Termináli
 - vytváranie, premenovanie a mazanie priečinkov priamo v paneloch, upraviteľné obľúbené priečinky
 - **Prepísať a zmazať** (`F8`): súbory sa pred odstránením prepíšu – spoľahlivé na USB kľúčoch, pamäťových kartách a pevných diskoch; na SSD, súborových systémoch s kopírovaním pri zápise, sieťových diskoch a cloudových priečinkoch appka úprimne povie, že nezaručuje nič. Pozri [Prepísať a zmazať](HOWTO.sk.md#prepísať-a-zmazať)
@@ -26,7 +27,8 @@
   jedna aktuálna kópia, staré verzie bokom alebo snímky s dátumom (pevné odkazy, posledných N); pri nedostupnom
   serveri či disku to skúsi znova; počítač nezaspí (ani pri bežiacom prenose či vymazaní). Pozri [Naplánované prenosy](HOWTO.sk.md#naplánované-prenosy-a-zálohy)
 - **Pre sieťové zariadenia:** sériová konzola cez USB kábel a TFTP na nahratie či stiahnutie (firmvér, konfigurácie)
-- **Vymazať celý USB kľúč alebo kartu:** prepíše sa každý sektor nulami a potom sa vytvorí nový oddiel exFAT/FAT32; ponúkajú sa len USB kľúče a karty, nikdy interné ani zálohové disky (menu Nástroje; `rscc wipe-device`)
+- **Vymazať celý USB kľúč, kartu alebo externý USB disk:** vyberiete spôsob. *Len naformátovať (rýchle)* vytvorí nový prázdny súborový systém exFAT/FAT32; pôvodné dáta sa obnovovacími nástrojmi dajú získať späť. *Prepísať celé zariadenie a naformátovať (pomalé, predvolené)* najprv prepíše každý sektor nulami; obnova dát sa tým čo najviac sťaží, ale pri flash pamäti sa úplné zmazanie zaručiť nedá. Ponúkajú sa externé USB zariadenia a karty (USB kľúče, karty, externé pevné disky a SSD), nikdy interné, systémové ani zálohové disky; na všetkých troch systémoch do 2 TiB (menu Nástroje; `rscc wipe-device`)
+- **Premenovať USB kľúč, kartu alebo externý USB disk:** zmení sa len meno zväzku, nič iné – žiadne formátovanie, súbory ostanú. Vyberiete zväzok, napíšete nové meno (okno ho kontroluje podľa pravidiel súborového systému: FAT ho zmení na veľké písmená, najviac 11 znakov) a hotovo. Funguje na pripojenom zväzku (na Linuxe sa FAT, exFAT, NTFS a XFS na chvíľu odpoja a znova pripoja); panel, ktorý ho ukazuje, ho nasleduje pod novým menom. Zväzok len na čítanie (chránený proti zápisu), zamknutý (šifrovaný) alebo systémový oddiel sa odmietne s dôvodom, na macOS aj NTFS (na Linuxe a vo Windowse sa NTFS premenovať dá) (menu Nástroje; `rscc label-device`)
 - **Zoznamy v paneli:** výsledky hľadania, duplicity, rozdiely z porovnania priečinkov alebo textový zoznam ciest (menu Panel na macOS, Súbor na Linuxe a Windowse → *Otvoriť zoznam súborov…*) ako panel, z ktorého sa dá kopírovať, presúvať či mazať
 - **AI** (vlastné menu v hornej lište): otázky k označeným súborom pre Claude, ChatGPT alebo Gemini, AI agent (Claude Code, Gemini CLI,
   Codex) v priečinku, alebo vlastný kľúč API a odpovede priamo v appke – aj „čo s označenými“ (AI navrhne bezpečné

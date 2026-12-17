@@ -6,6 +6,9 @@
 Kopírovanie, kopírovanie z archívu, nový priečinok, premenovanie, mazanie do koša, preskočenie
 existujúcich súborov. Dialógy sa odklikávajú samy (ako by ich odklikol používateľ).
 """
+import contextlib
+import io
+import json
 import os
 import re
 import shlex
@@ -13,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -2792,7 +2796,7 @@ rc._TRANSLATIONS.update({"fr": {"Zatvoriť": "Fermer", "Skupín: %@, navyše zab
                                 "Pomer %@ k %@": "Rapport %2$@ / %1$@"}})
 rc.LANG_CODE, rc.SLOVAK = "fr", False
 check(rc.T("Zatvoriť") == "Fermer" and rc.T("Skupín: %d, navyše zaberajú %s") % (3, "1 MB") == "Groupes : 3, 100 % perdu : 1 MB"
-      and rc.T("Vymazať") == rc.EN["Vymazať"] and rc.T("Pomer %s k %s") == "Pomer %s k %s", "jazyky: francúzština s angličtinou namiesto chýbajúcich")
+      and rc.T("Vymazať") == rc.EN["Vymazať"] and rc.T("Pomer %s k %s") % ("A", "B") == "Rapport B / A", "jazyky: francúzština s angličtinou namiesto chýbajúcich")
 check(rc.language_code("cs_CZ.UTF-8") == "cs" and rc.language_code("de_DE") == "en" and rc.language_code(None) == "en", "jazyky: kód z prostredia")
 rc.LANG_CODE, rc.SLOVAK = saved[0], saved[1]
 rc._TRANSLATIONS.clear()
@@ -3645,9 +3649,9 @@ finally:
 check(len(planned) == 1 and len(planned[0].files) == 1 and not rc.ShredDialog.planning, "prepísať: po plánovaní sa ukázal dialóg")
 check((shred_dir / "dalsie.txt").exists(), "prepísať: zamietnutý dialóg nič nezmazal")
 
-# Vymazať celý USB kľúč alebo kartu: položka v ponuke Nástroje, výber zariadenia, súčet, priebeh (nič sa nezapisuje).
-check(rc.T("Vymazať celý USB kľúč alebo kartu…") in [a.text().replace("&", "") for a in window.tools_menu.actions()],
-      "ponuka Nástroje: Vymazať celý USB kľúč alebo kartu…")
+# Vymazať USB kľúč, kartu alebo externý disk: položka v ponuke Nástroje, výber zariadenia, súčet, priebeh (nič sa nezapisuje).
+check(rc.T("Vymazať USB kľúč, kartu alebo externý disk…") in [a.text().replace("&", "") for a in window.tools_menu.actions()],
+      "ponuka Nástroje: Vymazať USB kľúč, kartu alebo externý disk…")
 wipe_device = {"id": "sdz", "path": "/dev/sdz", "vendor": "Test", "model": "Kluc", "serial": "S1", "size": 16 * 10**9, "bus": "USB",
                "partitions": [{"name": "sdz1", "label": "STARE", "fstype": "vfat", "mountpoint": "", "mountpoints": [], "size": 10**9}],
                "warnings": [], "big": False, "platform": "linux"}
@@ -3656,10 +3660,10 @@ rc.rsc_wipe.list_devices = lambda refused=None: [wipe_device]
 wiped = []
 
 
-def fake_wipe(device, fs, label, progress_cb=None, cancel_event=None):
-    wiped.append((device["id"], fs, label))
+def fake_wipe(device, fs, label, progress_cb=None, cancel_event=None, method="overwrite", stop_wait_event=None, wait_cb=None, hint_mode=None):
+    wiped.append((device["id"], fs, label, method))
     progress_cb(0.5, "polovica")
-    return rc.rsc_wipe.done_text(fs, label)
+    return rc.rsc_wipe.done_text(fs, label, method)
 rc.rsc_wipe.wipe = fake_wipe
 try:
     wipe_dialog = rc.WipeDeviceDialog(window)
@@ -3686,15 +3690,417 @@ try:
     wipe_dialog.name.setText("Foto")
     wipe_dialog.fs.setCurrentIndex(1)
     wipe_dialog.go.click()
-    check(wipe_dialog.choice == {"device": wipe_device, "fs": "fat32", "label": "FOTO"}, "vymazať zariadenie: voľba (FAT32, veľké písmená)")
+    check(wipe_dialog.choice == {"device": wipe_device, "fs": "fat32", "label": "FOTO", "method": "overwrite"},
+          "vymazať zariadenie: voľba (FAT32, veľké písmená, spôsob predvolene prepísať)")
     progress_dialog = rc.WipeProgressDialog(window, **wipe_dialog.choice)
     progress_dialog.thread.start()
     progress_dialog.timer.start(50)
     check(wait(lambda: progress_dialog.feed["done"] and progress_dialog.close_button.isEnabled()), "vymazať zariadenie: priebeh dobehol")
-    check(wiped == [("sdz", "fat32", "FOTO")] and "FOTO" in progress_dialog.step.text() and progress_dialog.bar.value() == 100,
+    check(wiped == [("sdz", "fat32", "FOTO", "overwrite")] and "FOTO" in progress_dialog.step.text() and progress_dialog.bar.value() == 100,
           f"vymazať zariadenie: výsledok ({progress_dialog.step.text()})")
+    # Spôsob: predvolene prepísať, voľba textov, „len naformátovať“ posiela method="format" a výsledok nehovorí o prepísaní.
+    texts = [wipe_dialog.method.itemText(i) for i in range(wipe_dialog.method.count())]
+    check(wipe_dialog.chosen_method() == "overwrite" and rc.T("Len naformátovať (rýchle)") in texts
+          and rc.T("Prepísať celé zariadenie a naformátovať (pomalé)") in texts, f"vymazať zariadenie: spôsob je predvolene prepísať ({texts})")
+    check(any("radič" in n.text() for n in wipe_dialog.notes), "vymazať zariadenie: pri prepisovaní je odsek o pamäti kľúčov a kariet")
+    fresh_dialog = rc.WipeDeviceDialog(window)
+    check(fresh_dialog.chosen_method() == "overwrite", "vymazať zariadenie: nový dialóg je znova predvolene prepísať (nič sa nepamätá)")
+    wipe_dialog.method.setCurrentIndex(wipe_dialog.method.findData("format"))
+    shown = " ".join(n.text() for n in wipe_dialog.notes)
+    check(wipe_dialog.chosen_method() == "format" and "radič" not in shown and "prepíše" not in shown
+          and rc.T("Vytvorí sa nový prázdny súborový systém. Pôvodné dáta sa obnovovacími nástrojmi dajú získať späť.") in shown,
+          f"vymazať zariadenie: pri formátovaní texty hovoria o obnoviteľných dátach, nie o prepisovaní ({shown[:80]})")
+    wipe_dialog.choice = None
+    wipe_dialog.field.setText(str(wipe_dialog.answer))
+    wipe_dialog.go.click()
+    check(wipe_dialog.choice and wipe_dialog.choice["method"] == "format", "vymazať zariadenie: voľba nesie method=format")
+    wiped.clear()
+    quick_dialog = rc.WipeProgressDialog(window, **wipe_dialog.choice)
+    quick_dialog.thread.start()
+    quick_dialog.timer.start(50)
+    check(wait(lambda: quick_dialog.feed["done"] and quick_dialog.close_button.isEnabled()), "vymazať zariadenie (format): priebeh dobehol")
+    check(wiped == [("sdz", "fat32", "FOTO", "format")] and quick_dialog.step.text() == "✓ " + rc.T("Zariadenie je naformátované.")
+          and "prepís" not in quick_dialog.step.text().lower(), f"vymazať zariadenie (format): method=format a výsledok „naformátované“ ({quick_dialog.step.text()})")
+    quick_dialog.timer.stop()
+    quick_dialog.feed.update(done=False, fraction=1.0)
+    quick_dialog._tick()
+    check(quick_dialog.bar.maximum() == 0, "vymazať zariadenie (format): priebeh je neurčitý, bez percent")
+    # AKO naformátovať znova: texty (Qt = menu Nástroje) a „Prestať čakať“ len na macOS po oznámení čakania
+    check("Nástroje → " + rc.T("Vymazať USB kľúč, kartu alebo externý disk…") + " → " + rc.T("Len naformátovať (rýchle)") in rc.rsc_wipe.how_to_format_again()
+          and rc.rsc_wipe.cancelled_text(rc.rsc_wipe.WipeCancelled("after")).endswith(rc.rsc_wipe.how_to_format_again()),
+          "vymazať zariadenie: texty o nepoužiteľnom zariadení hovoria, AKO ho znova naformátovať (Nástroje → … → Len naformátovať)")
+
+    def fake_wait(device, fs, label, progress_cb=None, cancel_event=None, method="overwrite", stop_wait_event=None, wait_cb=None, hint_mode=None):
+        progress_cb(0.5, "polovica")
+        cancel_event.wait(20)
+        progress_cb(None, "Prepisovanie zrušené, macOS ešte dopisuje.")
+        if rc.rsc_wipe.ON_MAC:
+            wait_cb(True)   # jadro oznámi čakanie PO zrušení (rsc_wipe._wipe_mac; mimo macOS sa nevolá)
+        stopped = stop_wait_event.wait(20)
+        raise rc.rsc_wipe.WipeCancelled("after", f"stopped={stopped}")
+    rc.rsc_wipe.wipe = fake_wait
+    real_mac = rc.rsc_wipe.ON_MAC
+    try:
+        for on_mac in (True, False):
+            rc.rsc_wipe.ON_MAC = on_mac
+            waiting = rc.WipeProgressDialog(window, wipe_device, "exfat", "FOTO", "overwrite")
+            waiting.thread.start()
+            waiting.timer.start(50)
+            check(wait(lambda: "polovica" in waiting.step.text()), f"vymazať zariadenie (čakanie, macOS={on_mac}): priebeh beží")
+            waiting.cancel_event.set()   # ako po potvrdení „Zrušiť vymazanie“
+            waiting.stop.setEnabled(False)
+            check(wait(lambda: "dopisuje" in waiting.step.text()), "vymazať zariadenie (čakanie): jadro oznámilo čakanie")
+            if on_mac:
+                check(wait(lambda: waiting.stop.isEnabled()) and "Prestať čakať" in waiting.stop.text() and waiting.stop.toolTip() == waiting.stop.text()
+                      and not waiting.stop_wait_event.is_set(), "vymazať zariadenie (macOS): po oznámení čakania sa tlačidlo zapne ako „Prestať čakať“")
+                waiting.stop.click()
+                check(waiting.stop_wait_event.is_set() and not waiting.stop.isEnabled(), "vymazať zariadenie (macOS): kliknutie nastaví stop_wait_event")
+            else:
+                wait(lambda: False, 0.4)
+                check(not waiting.stop.isEnabled() and not waiting.stop_wait_event.is_set(), "vymazať zariadenie (mimo macOS): „Prestať čakať“ sa neponúka")
+                waiting.stop_wait_event.set()   # uvoľní predstierané vlákno
+            check(wait(lambda: waiting.feed["done"] and waiting.close_button.isEnabled()), "vymazať zariadenie (čakanie): dobehlo")
+            waiting.timer.stop()
+    finally:
+        rc.rsc_wipe.ON_MAC = real_mac
+    real_mac = rc.rsc_wipe.ON_MAC
+    try:
+        # L12: text priebehu sám nie je signál: „Prestať čakať“ až po oznámení čakania PO zrušení (wait_cb), nie po texte z opakovania
+        rc.rsc_wipe.ON_MAC = True
+
+        def fake_busy(device, fs, label, progress_cb=None, cancel_event=None, method="overwrite", stop_wait_event=None, wait_cb=None, hint_mode=None):
+            progress_cb(0.5, "Zariadenie je zaneprázdnené, skúšam znova…")   # text z opakovania PRED zrušením
+            cancel_event.wait(20)
+            time.sleep(0.5)   # po zrušení ešte nič neoznámilo čakanie
+            feed_release.wait(20)
+            wait_cb(True)
+            progress_cb(None, "Prepisovanie zrušené, macOS ešte dopisuje.")
+            feed_end.wait(20)
+            wait_cb(False)
+            progress_cb(None, "Hotovo")
+            feed_done.wait(20)
+            raise rc.rsc_wipe.WipeCancelled("after", "koniec")
+        feed_release, feed_end, feed_done = threading.Event(), threading.Event(), threading.Event()
+        rc.rsc_wipe.wipe = fake_busy
+        busy = rc.WipeProgressDialog(window, wipe_device, "exfat", "FOTO", "overwrite")
+        busy.thread.start()
+        busy.timer.start(50)
+        check(wait(lambda: "zaneprázdnené" in busy.step.text()), "L12: text z opakovania pred zrušením je zobrazený")
+        busy.cancel_event.set()
+        busy.stop.setEnabled(False)
+        wait(lambda: False, 0.8)
+        check(not busy.stop.isEnabled() and not busy.wait_offered, "L12: text z opakovania (bez wait_cb) „Prestať čakať“ neponúka")
+        feed_release.set()
+        check(wait(lambda: busy.stop.isEnabled() and busy.wait_offered and "Prestať čakať" in busy.stop.text()), "L12: po wait_cb(True) PO zrušení sa ponúkne „Prestať čakať“")
+        feed_end.set()
+        check(wait(lambda: not busy.stop.isEnabled() and not busy.wait_offered), "L12: wait_cb(False) ponuku skryje")
+        feed_done.set()
+        check(wait(lambda: busy.feed["done"] and busy.close_button.isEnabled()), "L12: dobehlo")
+        busy.timer.stop()
+    finally:
+        rc.rsc_wipe.ON_MAC = real_mac
+    # L8: vymazanie skončí, kým je otázka „Zrušiť vymazanie?“ otvorená: výsledok sa neprepíše textom „Rušenie…“
+    release_end = threading.Event()
+
+    def fake_slow(device, fs, label, progress_cb=None, cancel_event=None, method="overwrite", stop_wait_event=None, wait_cb=None, hint_mode=None):
+        progress_cb(0.5, "polovica")
+        release_end.wait(20)
+        return rc.rsc_wipe.done_text(fs, label, method)
+    rc.rsc_wipe.wipe = fake_slow
+    real_can = rc.rsc_wipe.can_cancel
+    rc.rsc_wipe.can_cancel = lambda: True
+    real_box_class = rc.QMessageBox   # podtrieda v názvovom priestore okna; trieda Qt sa nemení (iné testy ju menia samy)
+    slow = rc.WipeProgressDialog(window, wipe_device, "exfat", "FOTO", "overwrite")
+    try:
+        slow.thread.start()
+        slow.timer.start(50)
+        check(wait(lambda: "polovica" in slow.step.text()), "L8: vymazanie beží")
+        boxes = []
+
+        class FakeBox(real_box_class):
+            def exec(box):  # noqa: N805
+                boxes.append(box)
+                release_end.set()   # vymazanie skončí, kým je otázka otvorená
+                wait(lambda: slow.feed["done"] and slow.close_button.isEnabled())
+                return 0
+
+            def clickedButton(box):  # noqa: N805
+                return next(b for b in box.buttons() if b.text() == rc.T("Zrušiť vymazanie"))   # používateľ potvrdí
+        rc.QMessageBox = FakeBox
+        slow.ask_cancel()
+        check(boxes and slow.feed["done"] and not slow.cancel_event.is_set() and "Rušenie" not in slow.step.text() and slow.step.text().startswith("✓ "),
+              f"L8: potvrdenie po skončení vymazania neprepíše výsledok textom „Rušenie…“ ({slow.step.text()})")
+    finally:
+        rc.QMessageBox = real_box_class
+        rc.rsc_wipe.can_cancel = real_can
+        release_end.set()
+        slow.timer.stop()
+    # L11: texty o znovunaformátovaní idú s výslovným režimom, žiadny globál
+    check("Nástroje →" in rc.rsc_wipe.cancelled_text(rc.rsc_wipe.WipeCancelled("after"), "overwrite", rc.HINT_MODE)
+          and rc.rsc_wipe.FORMAT_HINT_MODE == "menu", "L11: Qt posiela režim „menu“ výslovne a FORMAT_HINT_MODE nemení")
 finally:
     rc.rsc_wipe.list_devices, rc.rsc_wipe.wipe = real_list, real_wipe
+
+# Premenovať USB kľúč, kartu alebo externý disk: položka hneď za vymazaním, dialóg s kontrolou mena, panely nasledujú nový prípojný bod
+# (zástupné zväzky a premenovanie; nič sa nezapisuje).
+tool_actions = [a.text().replace("&", "") for a in window.tools_menu.actions()]
+wipe_text, rename_text = rc.T("Vymazať USB kľúč, kartu alebo externý disk…"), rc.T("Premenovať USB kľúč, kartu alebo externý disk…")
+check(rename_text in tool_actions and tool_actions.index(rename_text) == tool_actions.index(wipe_text) + 1,
+      "ponuka Nástroje: Premenovať USB kľúč, kartu alebo externý disk… hneď za Vymazať")
+label_old, label_new = base / "media" / "FOTKY", base / "media" / "DOVOLENKA"
+for folder in (label_old / "a" / "b", label_old / "c", label_new / "a" / "b"):
+    folder.mkdir(parents=True)
+label_volume = {"platform": "linux", "id": "sdz1", "path": "/dev/sdz1", "device": "sdz", "media": "Kluc", "name": "FOTKY", "fs": "exfat", "fsTitle": "exFAT",
+                "size": 31 * 10**9, "mountPoint": str(label_old), "mountPoints": [str(label_old)], "uuid": "U", "identity": "i" * 64, "shown": "/dev/sdz1",
+                "title": "FOTKY · exFAT · 31.0 GB · Kluc · /dev/sdz1"}
+label_refused = [{"id": "sdy1", "name": "ISO", "reason": "Súborový systém „iso9660“ sa tu premenovať nedá."}]
+real_label = (rc.rsc_label.list_volumes, rc.rsc_label.rename, rc.plain_warning)
+label_calls, label_warnings = [], []
+
+
+def fake_label_rename(volume, name, hooks=None):
+    label_calls.append((volume["id"], name))
+    if name == "BOOM":
+        raise rc.rsc_label.LabelError("Zväzok sa nepodarilo odpojiť (busy) – zatvorte súbory a programy, ktoré ho používajú, a skúste znova. Nič sa nezmenilo.")
+    return {"ok": True, "name": name, "oldMount": str(label_old), "newMount": str(label_new), "note": ""}
+rc.rsc_label.list_volumes = lambda: ([dict(label_volume)], list(label_refused))
+rc.rsc_label.rename = fake_label_rename
+rc.plain_warning = lambda parent, title, text="": label_warnings.append((title, text))
+try:
+    window.left.navigate(str(label_old / "a" / "b"))
+    window.right.restore_tabs([str(label_old / "c"), str(base)], 1)
+    wait(lambda: idle(window))
+    follow = rc.follow_volume_panes(window, str(label_old))
+    check(window.left.jumping and window.right.jumping, "panely vo zväzku počas premenovania nehľadajú zmizlý priečinok")
+    follow("")
+    check(not window.left.jumping and not window.right.jumping and window.left.path == str(label_old / "a" / "b"), "po neúspechu ostanú panely, kde boli")
+    label_dialog = rc.RenameVolumeDialog(window, before=lambda old: rc.follow_volume_panes(window, old))
+    check(wait(lambda: label_dialog.volume.count() == 1), "premenovať: zoznam zväzkov")
+    check(label_dialog.name.text() == "FOTKY" and not label_dialog.go.isEnabled() and not label_dialog.problem.text()
+          and label_dialog.volume.itemText(0).startswith("FOTKY · exFAT"), "premenovať: meno predvyplnené, tlačidlo vypnuté pre nezmenené meno")
+    label_dialog.name.setText("a/b")
+    check(not label_dialog.go.isEnabled() and "Meno:" in label_dialog.problem.text(), "premenovať: zlé meno ukáže dôvod a vypne tlačidlo")
+    label_dialog.name.setText("-fs")
+    check(not label_dialog.go.isEnabled() and "pomlčkou" in label_dialog.problem.text(), "premenovať: meno s „-“ sa odmietne")
+    label_dialog.name.setText("x" * 12)
+    check(not label_dialog.go.isEnabled() and "11" in label_dialog.problem.text(), "premenovať: exFAT najviac 11 znakov")
+    label_dialog.name.setText("  ")
+    check(not label_dialog.go.isEnabled() and not label_dialog.problem.text(), "premenovať: prázdne pole nehlási chybu, len vypne tlačidlo")
+    check(not any(b.text() == rc.T("Prepísať") or "captcha" in b.text().lower() for b in label_dialog.findChildren(rc.QPushButton))
+          and not label_dialog.findChildren(rc.QLineEdit)[1:], "premenovať: žiadne potvrdenie súčtom (captcha)")
+    label_dialog.name.setText("DOVOLENKA")
+    check(label_dialog.go.isEnabled() and label_dialog.go.isDefault() and not label_calls, "premenovať: platné meno zapne tlačidlo, nič sa zatiaľ nevolá")
+    label_dialog.go.click()
+    check(wait(lambda: label_dialog.result is not None), "premenovať: dobehlo")
+    check(label_calls == [("sdz1", "DOVOLENKA")] and label_dialog.result["newMount"] == str(label_new), f"premenovať: volanie ({label_calls})")
+    check(wait(lambda: window.left.path == str(label_new / "a" / "b")), f"premenovať: ľavý panel nasleduje tú istú podcestu pod novým prípojným bodom ({window.left.path})")
+    check(window.right.tabs[0]["path"] == str(label_new) and window.right.tab_index == 1 and window.right.path == str(base)
+          and not window.left.jumping and not window.right.jumping,
+          f"premenovať: nezobrazená karta sa presunie na nový prípojný bod (neexistujúca podcesta), aktívna karta ostane ({window.right.tabs})")
+    check(rc.rsc_label.done_text(label_dialog.result) == "Premenované na „DOVOLENKA“.", "premenovať: text výsledku")
+    # zlyhanie: panely ostanú, dôvod sa povie, dialóg sa zavrie
+    window.left.navigate(str(label_old / "a"))
+    wait(lambda: idle(window))
+    failing = rc.RenameVolumeDialog(window, before=lambda old: rc.follow_volume_panes(window, old))
+    wait(lambda: failing.volume.count() == 1)
+    failing.name.setText("BOOM")
+    failing.go.click()
+    check(wait(lambda: bool(label_warnings)) and "zatvorte súbory" in label_warnings[0][1] and failing.result is None and not window.left.jumping
+          and window.left.path == str(label_old / "a"), f"premenovať: zlyhanie povie dôvod a panel ostane ({label_warnings})")
+    # M1: počas premenovania sa dialóg nedá zavrieť (Esc, krížik, programovo); výsledok a poznámka sa neztratia
+    gate = threading.Event()
+    NOTE = "Premenované na „NOVE“, ale zväzok sa znova nepripojil (x). Pripojte ho ručne."
+
+    def slow_rename(volume, name, hooks=None):
+        label_calls.append((volume["id"], name))
+        gate.wait(30)
+        return {"ok": True, "name": name, "oldMount": str(label_old), "newMount": "", "note": NOTE}
+    rc.rsc_label.rename = slow_rename
+    label_calls.clear()
+    rc.rsc_label.list_volumes = lambda: ([dict(label_volume)], list(label_refused))
+    slow_dialog = rc.RenameVolumeDialog(window, before=lambda mounts: rc.follow_volume_panes(window, mounts))
+    wait(lambda: slow_dialog.volume.count() == 1)
+    slow_dialog.name.setText("NOVE")
+    slow_dialog.go.click()
+    check(slow_dialog.working and not slow_dialog.cancel.isEnabled(), "M1: premenovanie beží, Zrušiť je vypnuté")
+    slow_dialog.reject()
+    closed = slow_dialog.close()
+    slow_dialog.accept()
+    slow_dialog.done(0)
+    check(slow_dialog.working and closed is False and slow_dialog.result is None, "M1: reject, close, accept ani done počas premenovania dialóg nezavrú")
+    gate.set()
+    check(wait(lambda: slow_dialog.result is not None and not slow_dialog.working), "M1: po dobehnutí je výsledok v dialógu a dialóg sa dá zavrieť")
+    check(slow_dialog.result["note"] == NOTE and not window.left.jumping and not window.right.jumping, "M1: poznámka je vo výsledku a panely nezostali „skáčuce“")
+    # start(): výsledok a poznámka sa ukážu aj keď exec() skončí ako „Rejected“; druhý dialóg sa počas práce neotvorí
+    shown, warned = [], []
+    real_exec, real_status = rc.RenameVolumeDialog.exec, window.status
+    window.status = lambda text, *a, **k: shown.append(text)
+    rc.plain_warning = lambda parent, title, text="": warned.append(title)
+    gate.clear()
+
+    def driving_exec(dialog):
+        wait(lambda: dialog.volume.count() == 1)
+        dialog.name.setText("NOVE")
+        dialog.go.click()
+        gate.set()
+        wait(lambda: dialog.result is not None and not dialog.working)
+        return rc.QDialog.DialogCode.Rejected   # dialóg skončil „inak“ než Accepted
+    rc.RenameVolumeDialog.exec = driving_exec
+    try:
+        # N1: po F2 (hromadné premenovanie) je v window.rename_dialog dialóg BEZ `working`; premenovanie zväzku tým nesmie padnúť
+        multi_before = getattr(window, "rename_dialog", None)
+        volume_before = getattr(window, "volume_rename_dialog", None)
+        class _MultiRenameLike:   # ako MultiRenameDialog: nemá `working`
+            pass
+        multi_like = _MultiRenameLike()
+        window.rename_dialog = multi_like
+        window.volume_rename_dialog = None
+        rc.RenameVolumeDialog.start(window)
+        check(shown == [rc.rsc_label.done_text({"name": "NOVE", "note": NOTE})] and warned == [NOTE] and window.rename_dialog is multi_like,
+              f"N1/M1: start() po F2 funguje, ukáže výsledok aj poznámku a nechá dialóg F2 na pokoji ({shown}, {warned})")
+        check(isinstance(window.volume_rename_dialog, rc.RenameVolumeDialog), "N1: dialóg zväzku je v window.volume_rename_dialog")
+        running = rc.RenameVolumeDialog(window)
+        running.working = True
+        window.volume_rename_dialog = running
+        rc.RenameVolumeDialog.exec = lambda dialog: (_ for _ in ()).throw(AssertionError("druhý dialóg sa nemal otvoriť"))
+        rc.RenameVolumeDialog.start(window)
+        check(window.volume_rename_dialog is running, "M1: počas bežiaceho premenovania sa druhý dialóg neotvorí a prvý ostáva v window.volume_rename_dialog")
+        running.working = False
+        running.deleteLater()
+    finally:
+        rc.RenameVolumeDialog.exec, window.status = real_exec, real_status
+        window.rename_dialog, window.volume_rename_dialog = multi_before, volume_before
+        rc.plain_warning = lambda parent, title, text="": label_warnings.append((title, text))
+    # L6: chyby pri presune panelov nenechajú „skáčuce“ panely ani zakázaný dialóg
+    alt = base / "media" / "ALT"
+    (alt / "a").mkdir(parents=True, exist_ok=True)
+    window.left.navigate(str(label_old / "a" / "b"))
+    window.right.restore_tabs([str(alt / "a"), str(base)], 1)
+    wait(lambda: idle(window))
+    follow = rc.follow_volume_panes(window, [str(label_old), str(alt)])
+    check(window.left.jumping and window.right.jumping, "L6: panel pod ktorýmkoľvek z prípojných bodov zväzku (aj druhým) sa sleduje")
+    real_navigate = window.left.navigate
+    window.left.navigate = lambda *a, **k: (_ for _ in ()).throw(RuntimeError("navigate zlyhalo"))
+    try:
+        follow(str(label_new))
+    finally:
+        window.left.navigate = real_navigate
+    check(not window.left.jumping and not window.right.jumping and window.right.tabs[0]["path"] == str(label_new / "a"),
+          f"L6: navigate zlyhalo pri jednom paneli – `jumping` sa vrátilo u oboch a druhý panel sa presunul ({window.right.tabs[0]['path']})")
+
+    class _Pane:
+        def __init__(self, tabs, broken=False):
+            self.remote, self.jumping, self._tabs, self.broken = False, False, tabs, broken
+
+        @property
+        def tabs(self):
+            if self.broken:
+                raise RuntimeError("tabs")
+            return self._tabs
+    stub_left, stub_right = _Pane([{"path": str(label_old / "a")}]), _Pane([], broken=True)
+    try:
+        rc.follow_volume_panes(type("W", (), {"left": stub_left, "right": stub_right})(), str(label_old))
+        check(False, "L6: chyba pri zbieraní panelov mala ísť ďalej")
+    except RuntimeError:
+        check(not stub_left.jumping, "L6: chyba pri zbieraní panelov vráti `jumping` aj panelom, ktoré už boli označené")
+    # before() zlyhá: dialóg nezostane zakázaný a „pracujúci“, rename sa nezavolá
+    label_calls.clear()
+    broken = rc.RenameVolumeDialog(window, before=lambda mounts: (_ for _ in ()).throw(RuntimeError("panely")))
+    wait(lambda: broken.volume.count() == 1)
+    broken.name.setText("NOVE")
+    broken.go.click()
+    check(not broken.working and broken.volume.isEnabled() and broken.name.isEnabled() and broken.cancel.isEnabled() and not label_calls and "panely" in broken.status.text(),
+          "L6: zlyhanie before() – dialóg nie je „pracujúci“, polia sú zapnuté, nič sa nepremenovalo")
+    rc.rsc_label.rename = fake_label_rename
+    # žiadny zväzok
+    rc.rsc_label.list_volumes = lambda: ([], list(label_refused))
+    empty = rc.RenameVolumeDialog(window)
+    check(wait(lambda: "Nenašiel sa žiadny zväzok" in empty.status.text()) and "iso9660" in empty.status.text() and not empty.go.isEnabled(),
+          "premenovať: bez zväzku dialóg povie, čo urobiť, a vypíše odmietnuté s dôvodom")
+    # počas prenosu sa nespúšťa
+    started = []
+    real_start = rc.RenameVolumeDialog.start
+    rc.RenameVolumeDialog.start = staticmethod(lambda w: started.append(1))
+    real_busy = type(window.transfers).busy
+    type(window.transfers).busy = property(lambda self: True)
+    window_warned = []
+    real_window_warn = window.warn
+    window.warn = lambda title, text="": window_warned.append(title)
+    try:
+        window.rename_volume()
+    finally:
+        type(window.transfers).busy = real_busy
+        window.warn = real_window_warn
+    check(not started and window_warned, "premenovať: počas prenosu tejto appky sa odmietne")
+    window.rename_volume()
+    check(started == [1], "premenovať: bez prenosu sa dialóg otvorí")
+    rc.RenameVolumeDialog.start = real_start
+    # Stráž sa opakuje tesne pred spustením: prenos, ktorý sa rozbehol po otvorení dialógu (napr. z plánovača), premenovanie zastaví
+    rc.rsc_label.list_volumes = lambda: ([dict(label_volume)], list(label_refused))
+    guard_dialog = rc.RenameVolumeDialog(window)
+    check(wait(lambda: guard_dialog.volume.count() == 1), "stráž premenovania: zoznam zväzkov")
+    guard_dialog.name.setText("NOVE")
+    app.processEvents()
+    renames_before = list(label_calls)
+    type(window.transfers).busy = property(lambda self: True)
+    try:
+        guard_dialog._run()
+    finally:
+        type(window.transfers).busy = real_busy
+    check(not guard_dialog.working and guard_dialog.status.text() == "Počkajte, kým skončí prebiehajúci prenos." and label_calls == renames_before
+          and guard_dialog.go.isEnabled(), "stráž premenovania: prenos spustený po otvorení dialógu premenovanie zastaví a dialóg ostane použiteľný")
+    real_shredding = type(window.transfers).shredding
+    type(window.transfers).shredding = property(lambda self: True)
+    try:
+        guard_dialog._run()
+    finally:
+        type(window.transfers).shredding = real_shredding
+    check(not guard_dialog.working and label_calls == renames_before, "stráž premenovania: aj „Prepísať a zmazať“ ho zastaví")
+    guard_dialog.reject()
+    # Vymazanie: dialóg potvrdený, ale medzitým beží prenos – priebeh sa nespustí
+    class FakeWipeDialog:
+        choice = {"device": {"id": "sdz"}, "fs": "exfat", "label": "FOTO", "method": "overwrite"}
+
+        def __init__(self, _window): pass
+
+        def exec(self): return rc.QDialog.DialogCode.Accepted
+    progress_started = []
+
+    class FakeProgress:
+        def __init__(self, _window, **kw): progress_started.append(kw)
+
+        def exec(self): return 0
+    saved_wipe_classes = (rc.WipeDeviceDialog.__init__, rc.WipeDeviceDialog.exec, rc.WipeProgressDialog, rc.plain_warning, rc.ON_MAC_QT)
+    guard_warned = []
+    rc.ON_MAC_QT = False
+    rc.WipeProgressDialog = FakeProgress
+    rc.plain_warning = lambda parent, title, text="": guard_warned.append(title)
+    real_dialog_cls = rc.WipeDeviceDialog
+    rc.WipeDeviceDialog = FakeWipeDialog
+    try:
+        type(window.transfers).busy = property(lambda self: True)
+        try:
+            real_dialog_cls.start(window)
+        finally:
+            type(window.transfers).busy = real_busy
+        check(not progress_started and guard_warned == ["Počkajte, kým skončí prebiehajúci prenos."],
+              "stráž vymazania: prenos spustený po potvrdení dialógu vymazanie nespustí")
+        real_dialog_cls.start(window)
+        check(len(progress_started) == 1, "stráž vymazania: bez prenosu sa vymazanie spustí")
+    finally:
+        rc.WipeDeviceDialog = real_dialog_cls
+        rc.WipeProgressDialog = saved_wipe_classes[2]
+        rc.plain_warning, rc.ON_MAC_QT = saved_wipe_classes[3], saved_wipe_classes[4]
+finally:
+    rc.rsc_label.list_volumes, rc.rsc_label.rename, rc.plain_warning = real_label
+    # Úplný návrat stavu okna: panely a karty späť v `base`, nič nečaká na načítanie; až potom sa zmažú zástupné prípojné body
+    for pane in (window.left, window.right):
+        pane.jumping = False
+        pane.restore_tabs([str(base)], 0)
+    wait(lambda: idle(window))
+    app.processEvents()
+    wait(lambda: idle(window))
+    shutil.rmtree(base / "media", ignore_errors=True)
 
 # Jedna bežiaca appka
 if WIN:
@@ -3837,6 +4243,854 @@ esac
     rc.ENGINE, rc.engine_environment = real_engine, real_environment
     answers["box"] = None
 
+
+
+# MARK: - Opravy z kontroly: risky_to_open, editor, make_pdf, which_safe, percent -----------------------------
+import types as _types  # noqa: E402
+
+_real_win = rc.ON_WINDOWS
+rc.ON_WINDOWS = True
+try:
+    check(all(rc.risky_to_open(f"C:\\x\\a.{e}") for e in ("rdp", "xll", "docm", "xlsm", "iso", "vhdx", "ps1xml", "msh2xml", "diagcab", "theme",
+                                                          "jnlp", "accdb", "library-ms", "searchConnector-ms", "website", "url", "sh", "appref-ms")),
+          "risky_to_open (Windows): rozšírený zoznam spustiteľných typov")
+    check(all(rc.risky_to_open(n) for n in ("x.exe.", "x.exe ", "x.EXE", "C:\\d\\x.Bat...", "x.exe. . ", "dir/x.scr")),
+          "risky_to_open (Windows): koncové bodky, medzery a veľkosť písmen")
+    check(not any(rc.risky_to_open(n) for n in ("a.txt", "a.pdf", "a.docx", "exe", "a.exe.txt", "a.jpg.")),
+          "risky_to_open (Windows): bežné dokumenty sa otvárajú")
+finally:
+    rc.ON_WINDOWS = _real_win
+if not WIN:
+    with tempfile.TemporaryDirectory() as _t:
+        _d = Path(_t)
+        for _n in ("a.deb", "a.rpm", "a.flatpakref", "a.flatpakrepo", "a.snap", "a.jnlp", "a.sh", "a.bash", "a.desktop", "a.AppImage"):
+            (_d / _n).write_text("x")
+        check(all(rc.risky_to_open(str(_d / n)) for n in os.listdir(_d)), "risky_to_open (Linux): balíky, skripty a spúšťače")
+        (_d / "tool").write_text("#!/bin/sh\necho hi\n")
+        (_d / "tool").chmod(0o755)
+        (_d / "data.bin").write_text("just data")
+        (_d / "data.bin").chmod(0o755)
+        (_d / "tool2").write_text("#!/bin/sh\n")
+        check(rc.risky_to_open(str(_d / "tool")), "risky_to_open (Linux): skript s právom na spustenie")
+        check(not rc.risky_to_open(str(_d / "data.bin")) and not rc.risky_to_open(str(_d / "tool2")),
+              "risky_to_open (Linux): dáta s právom na spustenie bez #! a skript bez práva sa neblokujú")
+
+# Editor: Windows odmietne .cmd/.bat a ukladá cestu v úvodzovkách; Linux ostáva pri shlex (staré nastavenia fungujú).
+_real_which, _real_win = rc.which_safe, rc.ON_WINDOWS
+try:
+    rc.ON_WINDOWS = True
+    rc.which_safe = lambda name, path=None, batch=False: {"code": r"C:\Users\u\AppData\Local\Programs\Microsoft VS Code\bin\code.cmd",
+                                                 r"C:\Program Files\Notepad++\notepad++.exe": r"C:\Program Files\Notepad++\notepad++.exe",
+                                                 "subl": r"C:\Sublime\subl.exe"}.get(name)
+    check(rc.editor_command("code") is None, "editor (Windows): code.cmd bez skutočného Code.exe sa odmietne")
+    # code.cmd → Code.exe vedľa priečinka bin; .cmd bez skutočného programu ostane odmietnutý.
+    import ntpath as _nt
+    _vs = r"C:\Users\u\AppData\Local\Programs\Microsoft VS Code"
+    _present = {_vs + r"\Code.exe"}
+    _real_isfile = os.path.isfile
+    try:
+        os.path.isfile = lambda p: p in _present or _real_isfile(p)
+        check(rc.windows_real_program(_vs + r"\bin\code.cmd") == _vs + r"\Code.exe", "windows_real_program: bin\\code.cmd → Code.exe")
+        check(rc.editor_command("code -n") == [_vs + r"\Code.exe", "-n"], "editor (Windows): VS Code sa použije cez Code.exe, nie code.cmd")
+        check(rc.windows_real_program(r"C:\x\tool.bat") is None and rc.windows_real_program(r"C:\x\tool.exe") == r"C:\x\tool.exe",
+              "windows_real_program: .bat bez programu None, .exe ostane")
+        # Koncové bodky a medzery v mene: Windows ich zahodí a súbor spustí ako dávkový
+        check(all(rc.is_batch_file(n) for n in (r"C:\x\code.cmd.", r"C:\x\code.CMD ", r"C:\x\a.bat. .", r"C:\x\a.Bat"))
+              and not any(rc.is_batch_file(n) for n in (r"C:\x\code.exe", r"C:\x\code.exe.", r"C:\x\cmd", "", None)),
+              "is_batch_file: aj s koncovými bodkami a medzerami")
+        check(rc.windows_real_program(_vs + r"\bin\code.cmd.") == _vs + r"\Code.exe" and rc.windows_real_program(r"C:\x\tool.bat ") is None,
+              "windows_real_program: code.cmd. (koncová bodka) sa tiež nahradí alebo odmietne")
+    finally:
+        os.path.isfile = _real_isfile
+    check(rc.editor_command(rc.quote_command(r"C:\Program Files\Notepad++\notepad++.exe")) == [r"C:\Program Files\Notepad++\notepad++.exe"],
+          "editor (Windows): uložená cesta s medzerou sa prečíta späť")
+    check(rc.editor_command("subl -w") == [r"C:\Sublime\subl.exe", "-w"], "editor (Windows): program sa spúšťa s plnou cestou")
+    rc.ON_WINDOWS = False
+    rc.which_safe = lambda name, path=None, batch=False: {"/opt/my editor/ed": "/opt/my editor/ed", "kate": "/usr/bin/kate"}.get(name)
+    check(rc.editor_command(rc.quote_command("/opt/my editor/ed")) == ["/opt/my editor/ed"], "editor (Linux): shlex.quote sa prečíta späť")
+    check(rc.editor_command("'/opt/my editor/ed' --new") == ["/opt/my editor/ed", "--new"], "editor (Linux): staré uložené nastavenie funguje")
+    check(rc.editor_command("kate") == ["/usr/bin/kate"] and rc.editor_command("nope") is None, "editor (Linux): hľadanie programu")
+finally:
+    rc.which_safe, rc.ON_WINDOWS = _real_which, _real_win
+
+# Spustenie editora: chýbajúci program (OSError) nespadne, vráti hlásenie.
+_real_popen, _real_prefs_text = subprocess.Popen, rc.Prefs.text
+try:
+    def _boom(*a, **k):
+        raise FileNotFoundError("gone")
+    subprocess.Popen = _boom
+    rc.Prefs.text = staticmethod(lambda key, default="": "/bin/sh" if key == "editor" else default)
+    if not WIN:
+        _msg = rc.open_in_editor(["/tmp/a.txt"])
+        check(isinstance(_msg, str) and "a.txt" in _msg, "open_in_editor: OSError pri spustení sa ohlási, nie výnimka")
+finally:
+    subprocess.Popen, rc.Prefs.text = _real_popen, _real_prefs_text
+
+# Zvolený editor: na Windowse bez CREATE_NO_WINDOW (konzolový editor potrebuje okno), na Linuxe editor do terminálu sa nespúšťa naslepo.
+_real_popen, _real_prefs_text, _real_ecmd, _real_win_e = subprocess.Popen, rc.Prefs.text, rc.editor_command, rc.ON_WINDOWS
+_popen_calls = []
+try:
+    subprocess.Popen = lambda *a, **k: _popen_calls.append((a, k))
+    rc.Prefs.text = staticmethod(lambda key, default="": "vimx" if key == "editor" else default)
+    rc.editor_command = lambda command: ["vim.exe"] if rc.ON_WINDOWS else ["/usr/bin/vim"]
+    rc.ON_WINDOWS = True
+    _flags_before = rc.NO_WINDOW
+    rc.NO_WINDOW = {"creationflags": 0x08000000}
+    _r = rc.open_in_editor(["a.txt"])
+    check(_r is None and len(_popen_calls) == 1 and "creationflags" not in _popen_calls[0][1],
+          f"open_in_editor: zvolený (konzolový) editor na Windowse sa nespúšťa s CREATE_NO_WINDOW {_popen_calls}")
+    rc.ON_WINDOWS = False
+    rc.NO_WINDOW = {}
+    _popen_calls.clear()
+    rc.which_safe, _ws = (lambda *a, **k: None), rc.which_safe
+    try:
+        os.environ.pop("VISUAL", None), os.environ.pop("EDITOR", None)
+        _r = rc.open_in_editor(["a.txt"])
+    finally:
+        rc.which_safe = _ws
+    check(not any(c[0][0][0].endswith("vim") for c in _popen_calls),
+          f"open_in_editor (Linux): editor do terminálu zvolený v Nastaveniach sa nespustí bez terminálu {_popen_calls}")
+    # Rovnaký predikát ako pri $VISUAL / $EDITOR: aj „emacs -nw“ zvolený v Nastaveniach je editor do terminálu; grafický emacs nie.
+    for _emacs, _terminal in ((["/usr/bin/emacs", "-nw"], True), (["/usr/bin/emacs", "--no-window-system"], True), (["/usr/bin/emacs"], False)):
+        _popen_calls.clear()
+        rc.editor_command = lambda command, _e=_emacs: _e
+        rc.which_safe, _ws = (lambda *a, **k: None), rc.which_safe
+        try:
+            rc.open_in_editor(["a.txt"])
+        finally:
+            rc.which_safe = _ws
+        check(any(c[0][0][:1] == ["/usr/bin/emacs"] for c in _popen_calls) is not _terminal,
+              f"open_in_editor (Linux): zvolený {' '.join(_emacs)} sa {'nespúšťa' if _terminal else 'spúšťa'} {_popen_calls}")
+finally:
+    subprocess.Popen, rc.Prefs.text, rc.editor_command, rc.ON_WINDOWS = _real_popen, _real_prefs_text, _real_ecmd, _real_win_e
+    rc.NO_WINDOW = _flags_before
+
+# which_safe: na Linuxe/macOS ako shutil.which; na Windowse len plné cesty (bez ".", relatívnych položiek a aktuálneho priečinka).
+if not WIN:
+    check(rc.which_safe("sh") == shutil.which("sh"), "which_safe: mimo Windowsu ako shutil.which")
+else:
+    with tempfile.TemporaryDirectory() as _t:
+        _d = Path(_t)
+        (_d / "rsc-fake-tool.exe").write_bytes(b"MZ")
+        _cwd = os.getcwd()
+        try:
+            os.chdir(_d)
+            check(rc.which_safe("rsc-fake-tool", path=os.pathsep.join([".", "", str(_d.name), "rel\\dir"])) is None,
+                  "which_safe (Windows): aktuálny priečinok ani relatívne položky PATH sa nehľadajú")
+            check(rc.which_safe("rsc-fake-tool", path=os.pathsep.join([".", str(_d)])) == os.path.abspath(_d / "rsc-fake-tool.exe"),
+                  "which_safe (Windows): položka s plnou cestou sa nájde")
+            check(rc.which_safe(str(_d / "rsc-fake-tool")) == os.path.abspath(_d / "rsc-fake-tool.exe"),
+                  "which_safe (Windows): meno s priečinkom bez prípony skúsi .exe, .com, .cmd, .bat ako shutil.which")
+            (_d / "rsc-batch-tool.cmd").write_text("@echo off")
+            (_d / "rsc-batch-tool2.bat").write_text("@echo off")
+            check(rc.which_safe("rsc-batch-tool", path=str(_d)) is None and rc.which_safe("rsc-batch-tool2", path=str(_d)) is None
+                  and rc.which_safe("rsc-batch-tool.cmd", path=str(_d)) is None and rc.which_safe(str(_d / "rsc-batch-tool.cmd")) is None
+                  and rc.which_safe(str(_d / "rsc-batch-tool.cmd.")) is None and rc.which_safe(str(_d / "rsc-batch-tool")) is None,
+                  "which_safe (Windows): dávkový súbor (.cmd, .bat, aj s bodkou na konci) sa bez batch=True nevráti")
+            check(rc.which_safe("rsc-batch-tool", path=str(_d), batch=True) == os.path.abspath(_d / "rsc-batch-tool.cmd")
+                  and rc.which_safe("rsc-batch-tool2", path=str(_d), batch=True) == os.path.abspath(_d / "rsc-batch-tool2.bat"),
+                  "which_safe (Windows): s batch=True sa dávkový súbor nájde")
+            check(rc.which_safe("\\\\nonexistent-server\\share\\x.exe") is None and rc.which_safe("rsc-fake-tool.exe", path="\\usr\\bin") is None,
+                  "which_safe (Windows): cesta bez disku sa odmietne")
+        finally:
+            os.chdir(_cwd)
+
+# make_pdf a konverzia obrázkov: výsledok vzniká v súkromnom priečinku a na voľné meno ide cez place_free;
+# odkaz podstrčený na cieľové meno počas práce sa nenasleduje.
+if not WIN:
+    with tempfile.TemporaryDirectory() as _t:
+        _d = Path(_t)
+        _victim = _d / "victim.txt"
+        _victim.write_text("PRECIOUS")
+        (_d / "a.png").write_bytes(b"x")
+        _real = (rc.read_image, rc.images_to_pdf, rc.write_image)
+        try:
+            rc.read_image = lambda path: _types.SimpleNamespace(width=lambda: 10, height=lambda: 10)
+            _seen = {}
+
+            def _fake_pdf(images, target):
+                list(images)
+                _seen["target"] = target
+                (_d / "a.pdf").symlink_to(_victim)   # podstrčené počas práce, na meno, ktoré by sa inak vybralo vopred
+                Path(target).write_bytes(b"%PDF-fake")
+            rc.images_to_pdf = _fake_pdf
+            _out = rc.make_pdf([str(_d / "a.png")])
+            check(_victim.read_text() == "PRECIOUS" and Path(_out).read_bytes() == b"%PDF-fake" and _out != str(_d / "a.pdf"),
+                  "make_pdf: odkaz podstrčený počas práce sa nenasleduje")
+            check(os.path.dirname(_seen["target"]) != str(_d) and "rsc-pack" in _seen["target"], "make_pdf: výstup vzniká v súkromnom pracovnom priečinku")
+            check(not [n for n in os.listdir(_d) if n.startswith(".rsc-pack-")], "make_pdf: pracovný priečinok sa po práci zmaže")
+
+            (_d / "a.pdf").unlink()
+            _seen.clear()
+
+            def _fake_write(image, target, key, quality):
+                _seen["target"] = target
+                (_d / "a.jpg").symlink_to(_victim)
+                Path(target).write_bytes(b"JPEGDATA")
+            rc.write_image = _fake_write
+            _made = rc.convert_images([str(_d / "a.png")], "jpeg", 80, 0)
+            check(_victim.read_text() == "PRECIOUS" and Path(_made[0]).read_bytes() == b"JPEGDATA" and _made[0] != str(_d / "a.jpg"),
+                  "convert_images: odkaz podstrčený počas práce sa nenasleduje")
+            check("rsc-pack" in _seen["target"] and not [n for n in os.listdir(_d) if n.startswith(".rsc-pack-")],
+                  "convert_images: súkromný pracovný priečinok, po práci zmazaný")
+        finally:
+            rc.read_image, rc.images_to_pdf, rc.write_image = _real
+
+# Askpass: bez XDG_RUNTIME_DIR súkromný priečinok v ~/.cache, nie /tmp; značka sa nevytvorí cez odkaz.
+if not WIN:
+    with tempfile.TemporaryDirectory() as _t:
+        _env = dict(os.environ)
+        try:
+            os.environ.pop("XDG_RUNTIME_DIR", None)
+            os.environ["HOME"], os.environ["XDG_CACHE_HOME"] = _t, ""
+            _run = rc.runtime_dir()
+            check(str(_run).startswith(_t) and (_run.stat().st_mode & 0o777) == 0o700 and not _run.is_symlink(),
+                  f"runtime_dir: bez XDG_RUNTIME_DIR súkromný priečinok {_run}")
+            _mark = _run / "rsc-askpass-test"
+            rc.touch_private(_mark)
+            check(_mark.is_file() and (_mark.stat().st_mode & 0o777) == 0o600, "touch_private: značka vznikne s právami 0600")
+            _target = Path(_t) / "elsewhere"
+            _target.write_text("keep")
+            (_run / "linked").symlink_to(_target)
+            try:
+                rc.touch_private(_run / "linked")
+                _followed = True
+            except OSError:
+                _followed = False
+            check(not _followed and _target.read_text() == "keep", "touch_private: odkaz sa nenasleduje")
+            # Cudzí alebo voľne dostupný priečinok sa neprijme: odkaz na cudzí priečinok namiesto run
+            shutil.rmtree(_run)
+            _run.symlink_to(Path(_t) / "elsewhere-dir")
+            (Path(_t) / "elsewhere-dir").mkdir()
+            check(str(rc.runtime_dir()).startswith("/nonexistent"), "runtime_dir: odkaz namiesto priečinka sa neprijme")
+            os.environ["XDG_RUNTIME_DIR"] = str(Path(_t) / "elsewhere-dir")
+            check(rc.runtime_dir() == Path(_t) / "elsewhere-dir", "runtime_dir: platný XDG_RUNTIME_DIR sa použije")
+        finally:
+            os.environ.clear()
+            os.environ.update(_env)
+
+# touch_private a askpass_main na každom systéme; Windows (utime nezná fd ani follow_symlinks=False) sa nasimuluje.
+with tempfile.TemporaryDirectory() as _t:
+    _real_utime, _real_fd, _real_nofollow = os.utime, os.supports_fd, getattr(os, "O_NOFOLLOW", None)
+    _calls = []
+
+    def _windows_utime(target, *args, **kwargs):
+        _calls.append(target)
+        if kwargs.get("follow_symlinks") is False:
+            raise NotImplementedError("follow_symlinks unavailable on this platform")
+        if isinstance(target, int):
+            raise TypeError("utime: path should be string, bytes or os.PathLike, not int")
+        return _real_utime(target, *args, **kwargs)
+    try:
+        os.utime, os.supports_fd = _windows_utime, set()
+        _mark = Path(_t) / "marker-win"
+        rc.touch_private(_mark)
+        check(_mark.is_file() and any(isinstance(c, (str, Path)) for c in _calls), "touch_private: simulovaný Windows (utime bez fd a bez follow_symlinks) nepadne")
+        os.utime(_mark, (1000, 1000))
+        rc.touch_private(_mark)
+        check(_mark.stat().st_mtime > 100000, "touch_private: simulovaný Windows obnoví čas")
+        if hasattr(os, "symlink") and not WIN:
+            _victim = Path(_t) / "victim"
+            _victim.write_text("keep")
+            (Path(_t) / "link-win").symlink_to(_victim)
+            if hasattr(os, "O_NOFOLLOW"):
+                delattr(os, "O_NOFOLLOW")   # Windows nemá O_NOFOLLOW: odkaz musí vylúčiť lstat
+            try:
+                rc.touch_private(Path(_t) / "link-win")
+                _followed = True
+            except OSError:
+                _followed = False
+            check(not _followed and _victim.read_text() == "keep", "touch_private: simulovaný Windows odkaz nenasleduje")
+    finally:
+        os.utime, os.supports_fd = _real_utime, _real_fd
+        if _real_nofollow is not None:
+            os.O_NOFOLLOW = _real_nofollow
+
+    # askpass_main s uloženým heslom: heslo sa vypíše aj keď zápis značky zlyhá
+    class _FakeApp:
+        def __init__(self, *_a):
+            pass
+
+        def setApplicationName(self, *_a):
+            pass
+
+        def setDesktopFileName(self, *_a):
+            pass
+    _saved = (rc.QApplication, rc.apply_language, rc.askpass_account, rc.Secrets.available, rc.Secrets.get, rc.runtime_dir,
+              rc.touch_private, os.environ.get("RSC_HOST"))
+    _out = io.StringIO()
+    try:
+        rc.QApplication, rc.apply_language = _FakeApp, lambda: None
+        rc.askpass_account = lambda host, prompt: "user@host"
+        rc.Secrets.available, rc.Secrets.get = staticmethod(lambda: True), staticmethod(lambda account: "s3cret")
+        rc.runtime_dir = lambda: Path(_t)
+        os.environ["RSC_HOST"] = "host"
+        for _label, _toucher in (("so skutočným touch_private", _saved[6]),
+                                 ("keď touch_private padne na NotImplementedError", lambda _p: (_ for _ in ()).throw(NotImplementedError("x"))),
+                                 ("keď touch_private padne na TypeError", lambda _p: (_ for _ in ()).throw(TypeError("x")))):
+            rc.touch_private = _toucher
+            for _old in Path(_t).glob("rsc-askpass-*"):
+                _old.unlink()
+            _out = io.StringIO()
+            with contextlib.redirect_stdout(_out):
+                _code = rc.askpass_main("user@host's password: ")
+            check(_code == 0 and _out.getvalue().strip() == "s3cret", f"askpass_main: uložené heslo sa vypíše {_label}")
+    finally:
+        (rc.QApplication, rc.apply_language, rc.askpass_account, rc.Secrets.available, rc.Secrets.get, rc.runtime_dir,
+         rc.touch_private, _host) = _saved
+        if _host is None:
+            os.environ.pop("RSC_HOST", None)
+        else:
+            os.environ["RSC_HOST"] = _host
+
+# l10n.json: žiadny kľúč so %s/%d (T() ich pred hľadaním mení na %@), každý text okna je preložený do všetkých jazykov
+# a zástupné znaky v preklade sú %@ (iné by T() vypísalo doslova).
+_l10n = json.loads((Path(rc.__file__).resolve().parent / "l10n.json").read_text(encoding="utf-8"))
+_qt_keys = {re.sub(r"%[sd]", "%@", k) for k in rc.EN}
+for _lang, _table in _l10n.items():
+    check(not [k for k in _table if re.search(r"%[sd]", k)], f"l10n.json {_lang}: kľúče bez %s/%d")
+    check(not [k for k, v in _table.items() if re.search(r"%[sd]", v)], f"l10n.json {_lang}: preklady používajú %@")
+    check(not (_qt_keys - set(_table)), f"l10n.json {_lang}: chýbajúce preklady {sorted(_qt_keys - set(_table))[:3]}")
+
+# T(): pozičné zástupné znaky (%2$@ pred %1$@) a poškodené šablóny
+_saved_lang, _saved_tr, _saved_slovak = rc.LANG_CODE, rc._TRANSLATIONS, rc.SLOVAK
+try:
+    rc.SLOVAK = False
+    _k1 = "Odošlú sa len cesty rozdielov (%s), nie obsah súborov, do %s."
+    _k2 = "Navrhnúť odošle len názvy týchto súborov (%s) do %s, nie ich obsah."
+    for _lang, _w1, _w2 in (("es", "a B las rutas de las diferencias (A)", "a B solo los nombres"),
+                            ("pl", "Do B zostaną wysłane tylko ścieżki różnic (A)", "do B tylko nazwy")):
+        rc.LANG_CODE = _lang
+        rc._TRANSLATIONS = _l10n
+        check(_w1 in rc.T(_k1) % ("A", "B") and _w2 in rc.T(_k2) % ("A", "B") and rc.T(_k1) % ("A", "B") != _k1 % ("A", "B"),
+              f"T(): pozičné zástupné znaky sa v {_lang} preložia so správnym poradím argumentov")
+    rc.LANG_CODE = "es"
+    rc._TRANSLATIONS = {"es": {"x %@ y %@": "%1$@ a %@", "p %@": "%2$@ %1$@", "q %@ %@": "%1$@ 100%% %3$@",
+                               "r %@ %@": "%2$@ %1$@ %2$@", "s": "%1$@", "t %@": "100% %1$@ %z"}}
+    _bad = [rc.T("x %s y %s"), rc.T("p %s"), rc.T("q %s %s"), rc.T("s")]
+    check(_bad == ["x %s y %s", "p %s", "q %s %s", "s"], f"T(): zmiešaná šablóna alebo index mimo rozsahu sa vráti ako zdrojový text {_bad}")
+    check(rc.T("r %s %s") % ("1", "2") == "2 1 2" and rc.T("t %s") % "v" == "100% v %z", "T(): opakovaný index a iné % v preklade")
+finally:
+    rc.LANG_CODE, rc._TRANSLATIONS, rc.SLOVAK = _saved_lang, _saved_tr, _saved_slovak
+# l10n.json: multimnožina zástupných znakov každého prekladu (po rozlíšení pozícií) je rovnaká ako v kľúči
+for _lang, _table in _l10n.items():
+    _wrong = []
+    for _k, _v in _table.items():
+        _want = _k.count("%@")
+        _pos = sorted(int(n) for n in re.findall(r"%(\d+)\$@", _v))
+        _got = len(_pos) + len(re.findall(r"(?<!\$)%@", _v))
+        if _want != _got or (_pos and (_pos != list(range(1, _want + 1)) or "%@" in _v)):
+            _wrong.append(_k)
+    check(not _wrong, f"l10n.json {_lang}: počet zástupných znakov v preklade zodpovedá kľúču {_wrong[:3]}")
+
+# Percentá z udalosti jadra: null = neznáme (neurčitý pruh), nová fáza percentá zahodí.
+check([rc.percent_from_event(v) for v in (None, 0, 55, "70", 150, -4, "x", True, 3.9)] == [None, 0, 55, 70, 100, 0, None, None, 3],
+      "percent_from_event: null a nezmysly sú None, rozsah 0–100")
+if window is not None:
+    _job = rc.Job("copy", "/d", ["/s"], [], "t")
+
+    def _feed(*events):
+        import json as _j
+        data = b"".join(_j.dumps(e).encode() + b"\n" for e in events)
+        _job.process = _types.SimpleNamespace(readAllStandardOutput=lambda: data)
+        window.transfers._read(_job)
+    _feed({"phase": "transfer", "percent": 40, "text": "a"})
+    check(_job.percent == 40, "percento z udalosti sa prevezme")
+    _feed({"phase": "verify", "text": "b"})
+    check(_job.percent is None, "nová fáza (aj bez percent v udalosti) vynuluje percento")
+    _feed({"phase": "verify", "percent": 30})
+    _feed({"phase": "verify", "percent": None, "text": "c"})
+    check(_job.percent is None, "percent null v udalosti = neurčitý pruh")
+    _feed({"percent": 12})
+    check(_job.percent == 12, "percento bez fázy v udalosti sa prevezme")
+    _job.process = None
+
+# Okno závislostí: dynamické časti idú do RichText zalomené html.escape (kontrola zdroja).
+_src = Path(rc.__file__).read_text(encoding="utf-8")
+check("html.escape(str(tool['warning']))" in _src and "html.escape(str(tool['hint']))" in _src, "závislosti: found, warning a hint sa escapujú")
+
+# FileZilla: príliš veľký súbor sa neparsuje.
+with tempfile.TemporaryDirectory() as _t:
+    _big = Path(_t) / "sitemanager.xml"
+    with open(_big, "wb") as _h:
+        _h.write(b"<FileZilla3><Servers>")
+        _h.write(b" " * (rc.FileZilla.MAX_BYTES + 10))
+        _h.write(b"</Servers></FileZilla3>")
+    try:
+        rc.FileZilla.load(_big)
+        _ok = False
+    except OSError:
+        _ok = True
+    check(_ok, "FileZilla.load: súbor nad 5 MB sa odmietne")
+    _small = Path(_t) / "small.xml"
+    _small.write_text('<FileZilla3><Servers><Server><Host>h.example</Host><Port>22</Port><Protocol>1</Protocol></Server></Servers></FileZilla3>')
+    check([s["host"] for s in rc.FileZilla.load(_small)] == ["h.example"], "FileZilla.load: malý súbor sa načíta")
+
+# AI: príliš veľká odpoveď sa odmietne (limit v MB, nie 50 MB); LibreOffice bez zamknutého profilu sa nespustí.
+check(rc.AIAPI.MAX_RESPONSE <= 16 * 1024 * 1024, "AIAPI: limit odpovede je niekoľko MB")
+_real_lock, _real_suite = rc.lock_down_office, rc.office_suite_for
+try:
+    def _nolock(profile):
+        raise PermissionError("read-only")
+    rc.lock_down_office = _nolock
+    rc.office_suite_for = lambda path: rc.OfficeSuite("LibreOffice", "soffice", ("soffice-should-not-run",))
+    with tempfile.TemporaryDirectory() as _t:
+        (Path(_t) / "a.docx").write_bytes(b"PK")
+        try:
+            rc.office_to_pdf(str(Path(_t) / "a.docx"), _t)
+            _ok = False
+        except RuntimeError:
+            _ok = True
+        check(_ok, "office_to_pdf: zlyhanie zamknutia profilu LibreOffice zastaví prevod")
+finally:
+    rc.lock_down_office, rc.office_suite_for = _real_lock, _real_suite
+
+
+# MARK: - Zmiznutý priečinok alebo disk panela, východzie priečinky panelov ------------------------------
+_isdirs = {"/home/u", "/media/u", "/media/u/S", "/media/u/S/a", "/data", "/data/x", "/x", "/x/y", "/mnt"}
+_isd = lambda p: p in _isdirs  # noqa: E731
+_m_root = [("/", "ext4", "/dev/sda1")]
+_m_stick = _m_root + [("/media/u/S", "vfat", "/dev/sdb1")]
+if not WIN:
+    check(all(rc.is_mount_container(p) for p in ("/", "/media", "/media/u", "/run/media", "/run/media/u", "/mnt", "/Volumes")),
+          "pane_fallback: kontajnery pripájania a koreň sa rozpoznajú")
+    check(not any(rc.is_mount_container(p) for p in ("/media/u/S", "/mnt/disk", "/home/u", "/x/y", "/Volumes/Disk")),
+          "pane_fallback: bežné priečinky nie sú kontajnery")
+else:
+    check(all(rc.is_mount_container(p) for p in ("C:\\", "E:\\", "E:", "d:/")),
+          "pane_fallback (Windows): koreň disku sa rozpozná ako kontajner")
+    check(not any(rc.is_mount_container(p) for p in ("E:\\x", "C:\\Users\\u", "E:\\x\\y")),
+          "pane_fallback (Windows): bežné priečinky nie sú kontajnery")
+check(rc.pane_mount_of("/media/u/S/a/b", _m_stick) == "/media/u/S" and rc.pane_mount_of("/x/y", _m_stick) == ""
+      and rc.pane_mount_of("/media/u/S", _m_stick) == "/media/u/S" and rc.pane_mount_of("/media/u/SS", _m_stick) == "",
+      "pane_mount_of: najdlhší prípojný bod, koreň sa nepočíta")
+check(rc.pane_fallback("/x/y", "", _m_root, "", "/home/u", _isd) is None, "pane_fallback: existujúci priečinok – nič")
+check(rc.pane_fallback("/media/u/S/a", "/media/u/S", _m_stick, "", "/home/u", _isd) is None,
+      "pane_fallback: disk v tabuľke a priečinok je – nič")
+check(rc.pane_fallback("/media/u/S/a/b", "/media/u/S", _m_stick, "", "/home/u", _isd) == "/media/u/S/a",
+      "pane_fallback: zmizol len priečinok → najbližší existujúci nadradený")
+check(rc.pane_fallback("/x/y/z/w", "", _m_root, "/data", "/home/u", _isd) == "/x/y",
+      "pane_fallback: viac úrovní naraz zmizlo → prvý existujúci nadradený")
+check(rc.pane_fallback("/media/u/S/a/b", "/media/u/S", _m_root, "", "/home/u", _isd) == "/home/u",
+      "pane_fallback: disk preč, bez východzieho priečinka → domov")
+check(rc.pane_fallback("/media/u/S/a/b", "/media/u/S", _m_root, "/data", "/home/u", _isd) == "/data",
+      "pane_fallback: disk preč → východzí priečinok")
+check(rc.pane_fallback("/media/u/S/a/b", "/media/u/S", _m_root, "/nie/je", "/home/u", _isd) == "/home/u",
+      "pane_fallback: disk preč, východzí priečinok neexistuje → domov")
+check(rc.pane_fallback("/media/u/S/a", "/media/u/S", _m_root, "/media/u/S/a", "/home/u", lambda p: True) == "/home/u",
+      "pane_fallback: východzí priečinok na zmiznutom disku sa nepoužije")
+_isdirs.difference_update({"/media/u/S", "/media/u/S/a"})
+if not WIN:
+    check(rc.pane_fallback("/media/u/S/a/b", "/media/u/S", _m_stick, "", "/home/u", _isd) == "/home/u",
+          "pane_fallback: nadradený je len /media/<užívateľ> → domov")
+    check(rc.pane_fallback("/media/u/S/a/b", "/media/u/S", _m_stick, "/data", "/home/u", _isd) == "/data",
+          "pane_fallback: nadradený je len /media/<užívateľ> → východzí priečinok")
+else:
+    # Windows: z disku ostal len koreň E:\ (priečinky na ňom zmizli) → koreň disku, pri zmiznutom disku domov
+    _wd = lambda p: p in ("E:\\", "C:\\Users\\u", "C:\\data")  # noqa: E731
+    check(rc.pane_fallback("E:\\x\\y", "E:\\", None, "", "C:\\Users\\u", _wd) == "E:\\",
+          "pane_fallback (Windows): disk je na mieste, zmizli priečinky → koreň disku")
+    check(rc.pane_fallback("E:\\x\\y", "E:\\", None, "", "C:\\Users\\u", lambda p: p in ("E:\\", "E:\\x", "C:\\Users\\u")) == "E:\\x",
+          "pane_fallback (Windows): zmizol len priečinok → najbližší existujúci nadradený")
+    check(rc.pane_fallback("E:\\x\\y", "E:\\", None, "C:\\data", "C:\\Users\\u", lambda p: p in ("C:\\data", "C:\\Users\\u")) == "C:\\data",
+          "pane_fallback (Windows): koreň disku E:\\ zmizol → východzí priečinok")
+def _stat_bad(p):
+    raise OSError(5, "Input/output error")
+check(rc.pane_disk_gone("/m", [("/", "e", "x")]) is True and rc.pane_disk_gone("", [("/", "e", "x")]) is False
+      and rc.pane_disk_gone("/m", [("/m", "e", "x")]) is False
+      and rc.pane_disk_gone("/m", [("/m", "e", "x")], io_error=True, stat=lambda p: None) is False
+      and rc.pane_disk_gone("/m", [("/m", "e", "x")], io_error=True, stat=_stat_bad) is True
+      and rc.pane_disk_gone("", [("/", "e", "x")], io_error=True, stat=_stat_bad) is False
+      and rc.pane_disk_gone("/m", [("/m", "e", "x")], force_gone=True) is True
+      and rc.pane_disk_gone("E:\\", None, isdir=lambda p: False) is True and rc.pane_disk_gone("E:\\", None, isdir=lambda p: True) is False
+      and rc.pane_disk_gone("E:\\", None, isdir=lambda p: True, io_error=True, stat=lambda p: None) is False
+      and rc.pane_disk_gone("E:\\", None, isdir=lambda p: True, io_error=True, stat=_stat_bad) is True,
+      "pane_disk_gone: disk preč keď chýba v tabuľke, koreň nie je priečinok, vynútenie; chyba I/O len keď aj prípojný bod zlyhá")
+check(rc.pane_fallback("/nič/tu", "", _m_root, "", "/home/u", _isd) == "/home/u",
+      "pane_fallback: nadradený je koreň → domov")
+check(rc.pane_fallback("/media/u/S/a", "/media/u/S", _m_stick, "", "/home/u", lambda p: p in ("/home/u", "/media/u/S", "/media/u/S/a"),
+                       io_error=True, stat=_stat_bad) == "/home/u",
+      "pane_fallback: chyba I/O pri výpise a nedostupný prípojný bod = disk preč, aj keď je ešte v tabuľke")
+check(rc.pane_fallback("/media/u/S/a", "/media/u/S", _m_stick, "", "/home/u", lambda p: p in ("/home/u", "/media/u/S", "/media/u/S/a"),
+                       io_error=True, stat=lambda p: None) is None,
+      "pane_fallback: chyba I/O pri výpise, ale prípojný bod odpovedá = panel ostane (chyba sa ukáže)")
+# Priamy prípojný bod /media/<x> (disk je na mieste, zmizol len priečinok na ňom) = najbližší nadradený je on sám, nie domov
+_m_direct = _m_root + [("/media/x", "vfat", "/dev/sdb1")]
+check(rc.pane_fallback("/media/x/a/b", "/media/x", _m_direct, "", "/home/u", lambda p: p in ("/home/u", "/media/x", "/media")) == "/media/x"
+      and rc.pane_fallback("/media/x/a/b", "/media/x", _m_root, "", "/home/u", lambda p: p in ("/home/u", "/media", "/media/x")) == "/home/u",
+      "pane_fallback: priamy prípojný bod /media/<x> s diskom na mieste → jeho koreň; bez disku → domov")
+# Windows: koreň disku E:\ ako kontajner, ale disk je na mieste → E:\ (ntpath, bez Windowsu)
+_real_path_mod, _real_win = os.path, rc.ON_WINDOWS
+try:
+    import ntpath
+    os.path, rc.ON_WINDOWS = ntpath, True
+    _wd1 = lambda p: p in ("E:\\", "C:\\Users\\u", "C:\\data")  # noqa: E731
+    check(rc.pane_fallback("E:\\x\\y", "E:\\", None, "", "C:\\Users\\u", _wd1) == "E:\\"
+          and rc.pane_fallback("E:\\x\\y", "E:\\", None, "", "C:\\Users\\u", lambda p: p in ("C:\\Users\\u",)) == "C:\\Users\\u",
+          "pane_fallback (ntpath): zmizol E:\\x, disk je na mieste → E:\\; disk preč → domov")
+finally:
+    os.path, rc.ON_WINDOWS = _real_path_mod, _real_win
+check(rc.launch_plan("/data", True, "/last", ["/a", "/b", "/last"]) == (True, 2, "/data")
+      and rc.launch_plan("/data", True, "/zmizlo", ["/a", "/b"]) == (True, 0, "/data")
+      and rc.launch_plan("/last", False, "/last", ["/a", "/last"]) == (True, 1, "")
+      and rc.launch_plan("/data", True, "/last", ["/a"]) == (False, 0, "/data")
+      and rc.launch_plan("/home/u", False, "/home/u", []) == (False, 0, "/home/u"),
+      "launch_plan: s viacerými kartami sa obnovia a východzí priečinok ide len do aktívnej; inak ako doteraz")
+check((rc.ON_WINDOWS   # zoznam prípojných bodov je POSIX; na Windowse sa pozná len UNC podľa reťazca (mounts = None)
+       or (rc._path_is_remote_mount("/mnt/nas/x", [("/", "ext4", "d"), ("/mnt/nas", "autofs", "systemd-1")])
+           and rc._path_is_remote_mount("/srv/s/x", [("/", "ext4", "d"), ("/srv/s", "cifs", "//h/s")])
+           and not rc._path_is_remote_mount("/home/u", [("/", "ext4", "d"), ("/mnt/nas", "autofs", "systemd-1")])))
+      and rc._path_is_remote_mount("\\\\srv\\share\\x", None) and not rc._path_is_remote_mount("E:\\x", None),
+      "_path_is_remote_mount: autofs a sieťový disk (aj UNC) sa poznajú bez prístupu na disk")
+check(rc.pane_fallback("E:\\x\\y", "E:\\", None, "", "C:\\Users\\u", lambda p: p in ("C:\\Users\\u",)) == "C:\\Users\\u",
+      "pane_fallback: písmeno disku zmizlo → domov")
+check(rc.listing_io_error("rsync: Input/output error (5)") and rc.listing_io_error("Transport endpoint is not connected")
+      and not rc.listing_io_error("No such file or directory") and not rc.listing_io_error(None),
+      "listing_io_error: I/O a odpojený koncový bod áno, chýbajúci súbor nie")
+check(rc.startup_folder("", "/last", True, "/home/u", _isd) == ("/last", False)
+      and rc.startup_folder("", "/last", False, "/home/u", _isd) == ("/home/u", False)
+      and rc.startup_folder("/data", "/last", True, "/home/u", _isd) == ("/data", True)
+      and rc.startup_folder("/chýba", "/last", True, "/home/u", _isd) == ("/last", False)
+      and rc.startup_folder("/chýba", "/last", False, "/home/u", _isd) == ("/home/u", False)
+      and rc.startup_folder("srv:/x", "/last", True, "/home/u", lambda p: True) == ("/last", False),
+      "startup_folder: nastavený, inak naposledy otvorený, inak domov; server sa nepoužije")
+
+# Východzie priečinky v Nastaveniach: voľba → uložené → obnovené v novom okne Nastavení
+with tempfile.TemporaryDirectory() as _t:
+    _base = Path(_t).resolve()
+    (_base / "start_l").mkdir()
+    (_base / "start_r").mkdir()
+    _real_dir_dialog = rc.QFileDialog.getExistingDirectory
+    try:
+        rc.set_pane_start_folder("left", "")
+        rc.set_pane_start_folder("right", "")
+        check(rc.pane_start_folder("left") == "" and rc.pane_start_folder("right") == "", "východzie priečinky: predvolene žiadny")
+        _picked = {"path": str(_base / "start_l")}
+        rc.QFileDialog.getExistingDirectory = staticmethod(lambda *a, **k: _picked["path"])
+        _sd = rc.SettingsDialog(window)
+        _rows = _sd.start_rows
+        check(_rows["left"]["last"].isChecked() and _rows["right"]["last"].isChecked(), "východzie priečinky: predvolená voľba je naposledy otvorený")
+        _rows["left"]["button"].click()
+        check(rc.pane_start_folder("left") == str(_base / "start_l") and _rows["left"]["fixed"].isChecked()
+              and _rows["left"]["label"].toolTip() == str(_base / "start_l") and _rows["right"]["last"].isChecked()
+              and rc.pane_start_folder("right") == "", "východzie priečinky: výber tlačidlom sa uloží len pre ľavý panel")
+        _sd.close()
+        _sd = rc.SettingsDialog(window)
+        check(_sd.start_rows["left"]["fixed"].isChecked() and _sd.start_rows["left"]["label"].toolTip() == str(_base / "start_l"),
+              "východzie priečinky: po otvorení Nastavení znova sa obnoví")
+        _picked["path"] = ""
+        _sd.start_rows["right"]["last"].setChecked(True)
+        _sd.start_rows["right"]["fixed"].click()
+        check(rc.pane_start_folder("right") == "" and _sd.start_rows["right"]["last"].isChecked(),
+              "východzie priečinky: zrušený výber ostáva pri „naposledy otvorený“")
+        _picked["path"] = str(_base / "start_r")
+        _sd.start_rows["right"]["fixed"].click()
+        check(rc.pane_start_folder("right") == str(_base / "start_r") and _sd.start_rows["right"]["fixed"].isChecked(),
+              "východzie priečinky: „Vždy tento priečinok“ bez zvoleného sa hneď pýta a uloží")
+        _sd.start_rows["left"]["last"].click()
+        check(rc.pane_start_folder("left") == "" and _sd.start_rows["left"]["last"].isChecked() and rc.pane_start_folder("right") != "",
+              "východzie priečinky: návrat na „naposledy otvorený“ zmaže uložené")
+        _sd.close()
+        # Pri spustení: nastavený existujúci → tam; nastavený chýbajúci → naposledy otvorený, inak domov
+        _kept = rc.pane_start_folder("right")
+        check(rc.startup_folder(_kept, str(_base), True, str(Path.home())) == (_kept, True), "východzie priečinky: pri štarte sa panel otvorí v nastavenom")
+        shutil.rmtree(_base / "start_r")
+        check(rc.startup_folder(_kept, str(_base), True, str(Path.home())) == (str(_base), False)
+              and rc.startup_folder(_kept, "", False, str(Path.home())) == (str(Path.home()), False),
+              "východzie priečinky: nastavený chýba (kľúč nie je v počítači) → naposledy otvorený, inak domov")
+    finally:
+        rc.QFileDialog.getExistingDirectory = _real_dir_dialog
+        rc.set_pane_start_folder("left", "")
+        rc.set_pane_start_folder("right", "")
+
+# Okno: panel na priečinku niekoľko úrovní hlboko; priečinok sa zmaže → najbližší existujúci nadradený
+with tempfile.TemporaryDirectory() as _t:
+    _base = Path(_t).resolve()
+    _deep = _base / "a" / "b" / "c"
+    _deep.mkdir(parents=True)
+    (_deep / "f.txt").write_text("x")
+    (_base / "start").mkdir()
+    window.left.navigate(str(_deep))
+    window.right.navigate(str(src))
+    wait(lambda: idle(window))
+    check(window.left.loaded_path == str(_deep), "zmiznutý priečinok: panel načítal hlboký priečinok")
+    _right_before = window.right.path
+    shutil.rmtree(_base / "a" / "b")
+    window.left.reload()
+    wait(lambda: window.left.path == str(_base / "a") and idle(window), 15)
+    check(window.left.path == str(_base / "a") and window.left.model.rows,
+          f"zmiznutý priečinok: panel na najbližšom nadradenom {window.left.path}")
+    check(window.right.path == _right_before, "zmiznutý priečinok: druhý panel ostal")
+    check("c" in window.transfers.label.text() and rc.T("Priečinok „%s“ už nie je dostupný – panel sa presunul.") % "c" == window.transfers.label.text(),
+          f"zmiznutý priečinok: ukáže sa oznam {window.transfers.label.text()!r}")
+    # Odklad: zmizol len priečinok (disk je na mieste) → panel chvíľu ostane a sleduje; ak sa priečinok vráti, ostane v ňom
+    _grace = _base / "a" / "g"
+    _grace.mkdir()
+    window.left.navigate(str(_grace))
+    wait(lambda: idle(window) and window.left.loaded_path == str(_grace))
+    shutil.rmtree(_grace)
+    window.left.reload()
+    wait(lambda: not window.left.loading, 5)
+    wait(lambda: False, 0.4)
+    check(window.left.path == str(_grace) and window.left.gone_since > 0,
+          "zmiznutý priečinok: hneď po zmiznutí panel ostane (odklad)")
+    _grace.mkdir()
+    (_grace / "vrátil sa.txt").write_text("x")
+    wait(lambda: False, rc.GONE_GRACE + 1.0)
+    check(window.left.path == str(_grace) and window.left.gone_since == 0
+          and wait(lambda: any(e.name == "vrátil sa.txt" for e in window.left.model.entries), 10),
+          "zmiznutý priečinok: znova vytvorený v odklade sa načíta a panel v ňom ostane")
+    shutil.rmtree(_grace)
+    window.left.reload()
+    wait(lambda: window.left.path == str(_base / "a") and idle(window), 15)
+    check(window.left.path == str(_base / "a"), "zmiznutý priečinok: po uplynutí odkladu sa panel presunie")
+    # Celý strom preč a východzí priečinok nastavený: panel nesmie ostať prázdny (nadradený nie je kontajner → ten)
+    window.left.navigate(str(_base / "a"))
+    wait(lambda: idle(window))
+    shutil.rmtree(_base / "a")
+    window.left._auto_refresh()
+    wait(lambda: window.left.path != str(_base / "a") and idle(window), 15)
+    check(os.path.isdir(window.left.path) and window.left.path == str(_base), f"zmiznutý priečinok: o úroveň vyššie {window.left.path}")
+    check(bool(window.left.model.rows), "zmiznutý priečinok: panel nie je prázdny")
+    # Priečinok, ktorý sa nikdy nenačítal (zadaný ručne), sa nepresúva
+    window.left.navigate(str(_base / "neexistuje"))
+    wait(lambda: idle(window))
+    check(window.left._check_gone() is False and window.left.path == str(_base / "neexistuje"),
+          "zmiznutý priečinok: ručne zadaná neexistujúca cesta sa nepresúva")
+    window.left.navigate(str(_base))
+    wait(lambda: idle(window))
+
+    # Stav odkladu a presun inam: zostatok stavu starého priečinka nesmie spustiť obnovu iného, zdravého priečinka
+    _reloads = []
+    _real_reload = window.left._reload_if_idle
+    window.left._reload_if_idle = lambda: _reloads.append(1)
+    try:
+        window.left.gone_since, window.left.gone_path = 1.0, str(_base / "iný-priečinok")
+        window.left._check_gone()
+        wait(lambda: False, 0.3)
+        check(window.left.gone_since == 0 and not _reloads, "zmiznutý priečinok: po presune inam sa stav len zruší, bez obnovy")
+        window.left.gone_since, window.left.gone_path = 1.0, window.left.path
+        window.left._check_gone()
+        wait(lambda: bool(_reloads), 2)
+        check(window.left.gone_since == 0 and _reloads, "zmiznutý priečinok: vrátený tá istá cesta sa obnoví")
+    finally:
+        del window.left._reload_if_idle
+    # Názov so značkami sa v oznámení nikdy nevykreslí ako HTML (stavový riadok môže byť v režime RichText)
+    # Windows nepozná „<“ v mene → tam sa vyskúša druhá vetva plain(): „&lt;“ zapísané v samotnom názve
+    _odd = _base / ("x&lt;b&gt;q&lt;img src=x&gt;" if WIN else "<b>q<img src=x>")
+    (_odd / "in").mkdir(parents=True)
+    window.left.navigate(str(_odd))
+    wait(lambda: idle(window) and window.left.loaded_path == str(_odd))
+    shutil.rmtree(_odd)
+    window.left.reload()
+    wait(lambda: window.left.path == str(_base) and idle(window), 15)
+    _txt = window.transfers.label.text()
+    if WIN:
+        check("&lt;b" not in _txt and "&lt;img" not in _txt and "&\u200blt;b" in _txt, f"zmiznutý priečinok: názov v oznámení je inertný {_txt!r}")
+    else:
+        check("<b>" not in _txt and "<img" not in _txt and "<\u200bb>" in _txt, f"zmiznutý priečinok: názov v oznámení je inertný {_txt!r}")
+    window.left.navigate(str(_base))
+    wait(lambda: idle(window))
+
+    # Mŕtvy sieťový disk: odkaz na NFS, ktorého server neodpovedá, nesmie zavesiť okno – na jeho cestu sa nesiaha (stat by visel)
+    if not WIN:
+        _dead = "/mnt/rsc-dead-nfs-test"
+        _touched = []
+        _guards = {}
+
+        def _guard(name, real):
+            def wrapper(path, *args, **kwargs):
+                try:
+                    text = os.fsdecode(path)
+                except TypeError:
+                    text = ""   # deskriptor
+                if text == _dead or text.startswith(_dead + "/"):
+                    _touched.append((name, text))
+                return real(path, *args, **kwargs)
+            return wrapper
+        _link = _base / "nas"
+        _link.symlink_to(_dead)
+        _mounts_dead = [("/", "ext4", "/dev/sda1"), (_dead, "nfs4", "server:/export"), ("/mnt/phone", "fuse.jmtpfs", "jmtpfs"),
+                        ("/mnt/auto", "autofs", "systemd-1")]
+        _real_mounts, _real_start = rc.system_mounts, rc.pane_start_folder
+        _starts = []
+        try:
+            for _name, _owner in (("lstat", os), ("stat", os), ("readlink", os), ("realpath", os.path), ("isdir", os.path),
+                                  ("exists", os.path), ("isfile", os.path)):
+                _guards[(_name, _owner)] = getattr(_owner, _name)
+                setattr(_owner, _name, _guard(_name, _guards[(_name, _owner)]))
+            rc.system_mounts = lambda: _mounts_dead
+            rc.pane_start_folder = lambda name: (_starts.append(name), _real_start(name))[1]
+            check(rc.touch_unsafe(str(_link / "dir" / "sub"), _mounts_dead) and rc.touch_unsafe(_dead + "/x", _mounts_dead)
+                  and rc.touch_unsafe("/mnt/phone/DCIM", _mounts_dead) and rc.touch_unsafe("/mnt/auto/share", _mounts_dead)
+                  and not rc.touch_unsafe(str(_base), _mounts_dead) and not rc.touch_unsafe("srv:/x", _mounts_dead),
+                  f"touch_unsafe: odkaz na sieťový disk, NFS, MTP a autofs sa rozpoznajú bez dotyku {_touched}")
+            _pane = window.left
+            _was = (_pane.path, _pane.loaded_path, _pane.mount_seen)
+            _pane.path = _pane.loaded_path = str(_link / "dir")
+            check(_pane._check_gone() is False and not _touched, f"_check_gone: cesta cez odkaz na mŕtvy NFS sa nepýta na disk {_touched}")
+            _pane.path = _pane.loaded_path = "/mnt/phone/DCIM"
+            check(_pane._check_gone() is False and not _touched, "_check_gone: telefón cez FUSE (MTP) sa nepýta na disk")
+            _pane.path = _pane.loaded_path = str(_base)
+            _pane.mount_seen = ""
+            _starts.clear()
+            for _ in range(5):
+                _pane._check_gone()
+            check(not _starts, f"_check_gone: nastavenie východzieho priečinka sa pri zdravom paneli nečíta ({len(_starts)}x)")
+            _gvfs_mounts = _mounts_dead + [("/run/user/1000/gvfs", "fuse.gvfsd-fuse", "gvfsd-fuse")]
+            check(rc.touch_unsafe("/run/user/1000/gvfs/mtp:host=x/Phone", _gvfs_mounts)
+                  and not rc.lies_under("/run/user/1000/gvfs/mtp:host=x/Phone", "/mnt/elsewhere", _gvfs_mounts),
+                  "touch_unsafe: gvfs (MTP, SMB, SFTP) sa nepýta na disk")
+            # Sledovanie sieťového panela: až po úspešnom výpise, bez dotyku disku (isdir je zakázané)
+            rc.system_mounts = lambda: _mounts_dead + [(str(_base), "nfs4", "server:/watch")]
+            _pane.path, _pane.error = str(_base), None
+            _pane.update_watch()
+            _before_listed = _pane.watched
+            _pane.update_watch(listed=True)
+            _after_listed = _pane.watched
+            _pane.error = "chyba"
+            _pane.update_watch(listed=True)
+            _after_error = _pane.watched
+            check(_before_listed == "" and _after_listed == str(_base) and _after_error == "" and not _touched,
+                  f"update_watch: sieťový panel sa sleduje po úspešnom výpise, nie pred ním ani po chybe {_touched} {(_before_listed, _after_listed, _after_error)}")
+            _pane.error = None
+            rc.system_mounts = lambda: _mounts_dead
+        finally:
+            for (_name, _owner), _real in _guards.items():
+                setattr(_owner, _name, _real)
+            rc.system_mounts, rc.pane_start_folder = _real_mounts, _real_start
+            _link.unlink()
+            _pane.path, _pane.loaded_path, _pane.mount_seen = _was
+    # Karta, ktorej priečinok zmizol, sa správa ako aktívny panel: presun a hlásenie, nie chyba výpisu
+    _tabgone = _base / "tabgone"
+    _tabgone.mkdir()
+    window.left.navigate(str(_tabgone))
+    wait(lambda: idle(window) and window.left.loaded_path == str(_tabgone))
+    window.left.new_tab()
+    window.left.navigate(str(_base))
+    wait(lambda: idle(window))
+    shutil.rmtree(_tabgone)
+    window.left.select_tab(0)
+    wait(lambda: idle(window) and window.left.path != str(_tabgone), 15)
+    check(window.left.path == str(_base) and window.left.tabs[0]["path"] == str(_base) and not window.left.error,
+          f"karta so zmiznutým priečinkom: panel sa presunie na najbližší existujúci {window.left.path} {window.left.error}")
+    while len(window.left.tabs) > 1:
+        window.left.close_tab()
+    window.left.navigate(str(_base))
+    wait(lambda: idle(window))
+
+    # Disk preč (vytiahnutý USB kľúč): simulované tabuľkou diskov
+    if not WIN:
+        _real_mounts = rc.system_mounts
+        _stick = _base / "stick"
+        (_stick / "p" / "q").mkdir(parents=True)
+        try:
+            rc.system_mounts = lambda: [("/", "ext4", "/dev/sda1"), (str(_stick), "vfat", "/dev/sdb1")]
+            for _name, _other in (("left", window.right), ("right", window.left)):
+                _pane = getattr(window, _name)
+                _pane.navigate(str(_stick / "p" / "q"))
+                _other.navigate(str(_stick / "p"))      # druhý panel na tom istom disku
+                wait(lambda: idle(window))
+                check(_pane.mount_seen == str(_stick) and _pane.loaded_path == str(_stick / "p" / "q"),
+                      f"disk preč ({_name}): panel pozná svoj disk")
+                rc.set_pane_start_folder(_name, str(_base / "start"))
+                shutil.rmtree(_stick)
+                rc.system_mounts = lambda: [("/", "ext4", "/dev/sda1")]
+                _pane._check_gone()      # to isté volá časovač a tiché obnovenie
+                wait(lambda: _pane.path == str(_base / "start") and idle(window), 15)
+                check(_pane.path == str(_base / "start") and _pane.model.rows, f"disk preč ({_name}): panel ide na východzí priečinok {_pane.path}")
+                _other._check_gone()
+                wait(lambda: _other.path == str(_base / "start") or _other.path == str(Path.home()), 15)
+                check(os.path.isdir(_other.path), f"disk preč: aj druhý panel na tom istom disku odišiel {_other.path}")
+                rc.set_pane_start_folder(_name, "")
+                (_stick / "p" / "q").mkdir(parents=True)
+                rc.system_mounts = lambda: [("/", "ext4", "/dev/sda1"), (str(_stick), "vfat", "/dev/sdb1")]
+            # Bez východzieho priečinka → domov
+            window.left.navigate(str(_stick / "p" / "q"))
+            wait(lambda: idle(window))
+            shutil.rmtree(_stick)
+            rc.system_mounts = lambda: [("/", "ext4", "/dev/sda1")]
+            window.left._check_gone()
+            wait(lambda: window.left.path == str(Path.home()) and idle(window), 15)
+            check(window.left.path == str(Path.home()), f"disk preč: bez východzieho priečinka domov {window.left.path}")
+            # Chyba I/O pri výpise, ale disk je v tabuľke a odpovedá: panel ostane (chyba sa ukáže), neskáče
+            _stick = _base / "stick"
+            (_stick / "p" / "q").mkdir(parents=True)
+            rc.system_mounts = lambda: [("/", "ext4", "/dev/sda1"), (str(_stick), "vfat", "/dev/sdb1")]
+            window.left.navigate(str(_stick / "p" / "q"))
+            wait(lambda: idle(window) and window.left.mount_seen == str(_stick))
+            check(window.left._check_gone(io_error=True) is False and window.left.path == str(_stick / "p" / "q"),
+                  "chyba I/O: disk v tabuľke a odpovedá → panel ostane")
+            # Tá istá chyba a prípojný bod už neodpovedá (EIO) → disk preč
+            _real_stat = os.stat
+            def _eio_stat(path, *a, **k):
+                if str(path) == str(_stick):
+                    raise OSError(5, "Input/output error")
+                return _real_stat(path, *a, **k)
+            os.stat = _eio_stat
+            try:
+                window.left._check_gone(io_error=True)
+            finally:
+                os.stat = _real_stat
+            wait(lambda: window.left.path == str(Path.home()) and idle(window), 15)
+            check(window.left.path == str(Path.home()), f"chyba I/O: aj prípojný bod zlyhal → disk preč, domov {window.left.path}")
+            shutil.rmtree(_stick)
+            # autofs / automount: z časovača sa na cestu nesiaha (stat by ju pripojil a zobudil server)
+            _auto = _base / "auto"
+            (_auto / "d").mkdir(parents=True)
+            rc.system_mounts = lambda: [("/", "ext4", "/dev/sda1"), (str(_auto), "autofs", "systemd-1")]
+            window.left.navigate(str(_auto / "d"))
+            wait(lambda: idle(window) and window.left.loaded_path == str(_auto / "d"))
+            rc.set_pane_start_folder("left", str(_auto / "d"))
+            _touched = []
+            _real_lstat = os.lstat
+            def _spy(real):
+                def inner(path, *a, **k):
+                    if str(path).startswith(str(_auto)):
+                        _touched.append(str(path))
+                    return real(path, *a, **k)
+                return inner
+            os.stat, os.lstat = _spy(_real_stat), _spy(_real_lstat)
+            try:
+                _res = window.left._check_gone(), window.left._check_gone(io_error=True)
+                window.left.mount_seen = str(_stick)       # aj s „zmiznutým diskom“ sa nesiaha na autofs
+                _res2 = window.left._check_gone()
+            finally:
+                os.stat, os.lstat = _real_stat, _real_lstat
+                window.left.mount_seen = ""
+            check(_res == (False, False) and _res2 is False and not _touched and window.left.path == str(_auto / "d"),
+                  f"autofs: _check_gone nesiaha na súborový systém {_touched[:3]}")
+            # Východzí priečinok na autofs sa pri presune nesonduje (ostáva domov)
+            _seen_start = []
+            _real_isdir = os.path.isdir
+            window.left.mount_seen = str(_stick)
+            rc.system_mounts = lambda: [("/", "ext4", "/dev/sda1"), (str(_auto), "autofs", "systemd-1")]
+            _tgt = rc.pane_fallback(str(_base / "nič" / "tu"), "", rc.system_mounts(), str(_auto / "d"), str(Path.home()),
+                                    lambda p: not rc._path_is_remote_mount(p, rc.system_mounts()) and _real_isdir(p))
+            window.left.mount_seen = ""
+            check(_tgt == str(_base) or _tgt == str(Path.home()) or _tgt is not None and not _tgt.startswith(str(_auto)),
+                  "autofs: východzí priečinok na autofs sa nepoužije")
+            rc.set_pane_start_folder("left", "")
+            window.left.navigate(str(_base))
+            wait(lambda: idle(window))
+            # Sieťový disk (spiaci server): zostáva, kým je v tabuľke; panel sa nehýbe
+            _share = _base / "share"
+            (_share / "d").mkdir(parents=True)
+            rc.system_mounts = lambda: [("/", "ext4", "/dev/sda1"), (str(_share), "cifs", "//srv/share")]
+            window.left.navigate(str(_share / "d"))
+            wait(lambda: idle(window))
+            shutil.rmtree(_share / "d")
+            check(window.left._check_gone() is False and window.left.path == str(_share / "d"),
+                  "sieťový disk: priečinok na pripojenom sieťovom disku sa nepresúva")
+            window.left.navigate(str(_base))
+            wait(lambda: idle(window))
+        finally:
+            rc.system_mounts = _real_mounts
+            rc.set_pane_start_folder("left", "")
+            rc.set_pane_start_folder("right", "")
+    window.left.navigate(str(src))
+    window.right.navigate(str(dst))
+    wait(lambda: idle(window))
 
 
 window.close()

@@ -20,10 +20,12 @@ Hlásenie zostane súkromné, kým nevyjde oprava.
   povie ešte pred začiatkom. Pri takých diskoch použite radšej šifrovanie disku (FileVault, LUKS, BitLocker)
   od začiatku. Symlinky sa nikdy nesledujú a súbory na serveroch sa nedotkne. Vypnúť sa dá v Nastaveniach;
   v termináli to isté robí `rscc rm --overwrite`.
-- **Vymazanie celého USB kľúča alebo karty:** ponúkajú sa len externé USB kľúče a pamäťové karty do 2 TB – nikdy
-  interný, systémový ani zálohový disk, oddiel, live médium či točiaci sa disk. Tesne pred zápisom appka zariadenie
-  skontroluje znova (sériové číslo, veľkosť, model, oddiely); potvrdzujete malým súčtom po tom, čo uvidíte celý
-  riadok zariadenia, a príkazový riadok (`--yes`) musí presne pomenovať, ktoré zariadenie sa maže.
+- **Vymazanie celého USB kľúča, karty alebo externého disku:** ponúkajú sa len USB kľúče, pamäťové karty a externé
+  USB disky do 2 TiB – nikdy interný ani systémový disk, oddiel či live médium. Vyberáte medzi rýchlym formátovaním
+  (staré dáta sa dajú ešte obnoviť) a prepísaním všetkého. Identita zariadenia (sériové číslo, veľkosť, model, oddiely)
+  sa znova overí tesne pred každým deštruktívnym krokom; potvrdzujete malým súčtom po tom, čo uvidíte celý riadok
+  zariadenia, a príkazový riadok (`--yes`) musí presne pomenovať, ktoré zariadenie sa maže. Premenovanie zväzku
+  (`rscc label-device`) mení len názov, nikdy dáta, a ponúka presne tie isté zariadenia.
 - **Zo servera na server:** keď sa server A na B prihlásiť nevie, appka na A vytvorí kľúč a jeho verejnú časť pridá do
   `authorized_keys` na B s voľbou `restrict` (bez terminálu a presmerovaní). Neobmedzuje, čo sa na B dá spustiť, preto
   ho použite len ak A veríte ako B – inak prenášajte cez tento počítač. Kľúč servera B sa nikdy neprijme naslepo (A

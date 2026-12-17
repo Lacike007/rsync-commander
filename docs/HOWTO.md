@@ -80,6 +80,12 @@ selected.
 - Select several items with `⌘` or `⇧`, as in Finder.
 - **Dialogs work from the keyboard:** the arrow keys or `Tab` move the highlighted button, `Enter` presses it, `Esc` cancels the dialog.
 - The bottom line of the window shows the state of the latest job. The arrow at its start expands the rsync output.
+- **Default start folders:** in **Settings → Files & Transfers → Files → Default folders of the panes** choose for the left
+  and the right pane separately either *Last opened folder* (the default) or *Always this folder* (button *Choose…*).
+  The pane opens there at start. The same folder is used when the disk of an open pane disappears: after you pull a
+  USB stick, a moment later the pane goes to its default folder (or to your home folder when none is set or it is on the
+  missing disk) and the bottom line says that the folder is no longer available. When only a folder is gone but the
+  disk is still there, the pane goes to the nearest existing parent folder. Servers and network disks are never moved.
 
 ## Copy a folder to an external drive
 
@@ -206,7 +212,12 @@ it is hidden; dragging it all the way down hides it. The height is remembered.
 
 Progress is shown in several places:
 
-- **Bottom line of the window:** phase, percentage, speed and time left.
+- **Bottom line of the window:** phase, percentage, speed and time left. The time left is calculated by Rsync
+  Commander itself from the bytes transferred and the speed of the last seconds (the time rsync prints is not used: it
+  jumps and at the end of a file it shows the time already elapsed). It appears after a few seconds and from about
+  1 %. **Known limit:** when part of the destination already exists (for example after an interrupted run), the
+  estimate is pessimistic at first and gets better as the transfer goes on. The same text is shown in the Transfers
+  window (on Linux and Windows too) and, on the Mac, in the menu of the menu bar icon.
 - **Output in the window:** the ▸ arrow at the start of the bottom line expands a low output
   pane (about 4 lines) where rsync's output appears live – every file as it is transferred
   and the progress line. You can scroll back in it and select and copy the text. The arrow
@@ -821,7 +832,7 @@ An **AI agent** (Claude Code, Gemini CLI, Codex or GitHub Copilot CLI) works wit
 it can read, edit, rename or sort them and asks before doing anything. Right-click → **AI → Open
 AI Agent in This Folder** starts it in Terminal in the pane's folder. Install it once, e.g.
 [Claude Code](https://code.claude.com/docs/en/quickstart) or
-[GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/install-copilot-cli) (command `copilot`, log in on first run).
+[GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli) (command `copilot`, log in on first run).
 
 Everything is set in **Settings → AI → Basics**: the default service, a custom address (e.g. a company
 ChatGPT), which agent to start (the tab shows whether it is installed and links to its guide), which
@@ -933,6 +944,15 @@ On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`bre
   why transfers started by the AI never copy symbolic links, and a copy is refused when the destination already
   has a link where a folder would go (files would be written through it).
   Checksums handle at most 20 GB per call.
+- **Protection model (both modes):** credential places (SSH and GPG keys, cloud and tool tokens, browser
+  profiles, password stores, shell history …) are never readable or copyable by the AI, and login and startup
+  places (shell startup files, autostart, LaunchAgents, PowerShell profiles, program folders) are never writable –
+  with or without `--allow-changes`. They are recognised by place **and** by the file's identity, so another
+  spelling of the path, a symbolic link, a hard link or a link target does not get around it. The default mode
+  additionally hides hidden files and system folders. **The limits, plainly:** the list is by name and place and
+  cannot be complete; `.env` files and key files kept elsewhere (for example a `*.pem` in Documents) are **not**
+  recognised; a copy of the home folder on another disk (a backup, a clone) is **not** recognised. So do not keep
+  real secrets where the AI may read.
 - **Server passwords** come only from the system wallet (Keychain, KWallet/GNOME Keyring, Credential
   Manager) or an SSH key. The AI never sees them.
 - File names and listings the AI receives are data only. Rsync Commander tells it so, but keep an eye
@@ -959,7 +979,7 @@ the usual keys; the `..` row at the top leaves the archive.
 
 **Helper Tools…** in the app menu, in the menu bar icon's menu and in Settings lists the
 tools the app relies on – rsync, ssh, tar, 7-Zip, Homebrew – and the optional ones (LibreOffice, whisper.cpp and
-ffmpeg for speech to text; on Linux also udisks2, exfatprogs and dosfstools for erasing a whole stick) with what each
+ffmpeg for speech to text; on Linux also udisks2, exfatprogs, dosfstools and ntfs-3g for erasing or renaming a stick, card or external disk) with what each
 is for, whether it is installed, and the command that installs it. Optional tools are not bundled – the app uses them
 only when they are installed. Run the command in Terminal and press
 **Check Again**. The window opens by itself once, on first launch, if something recommended
@@ -1186,16 +1206,22 @@ rscc copy srvA:/data srvB:/backup            # from one server to another (direc
   deletes for good; `--overwrite` overwrites and deletes (it shows advice for that disk and asks for the sum
   unless you pass `-y`). Without a terminal it refuses unless you pass `--yes` (exit code 3). It refuses server
   paths and the disk root. Ctrl+C cancels overwriting (exit code 130). See [Overwrite and Delete](#overwrite-and-delete).
-- `rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [-y]` erases a whole USB stick or card (everything
-  is overwritten with zeros, then one partition is created). Without an argument it lists the devices that can
-  be erased (only USB sticks and cards, never an internal disk, a system disk or a partition; at most 2 TB).
+- `rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [--method format|overwrite] [-y]` erases a whole USB stick,
+  card or external USB disk (menu **Tools → Erase USB Stick, Card or External Disk…** in the app). `--method format` is quick: only a new empty file system is created, and the old data can
+  still be recovered with recovery tools. `--method overwrite` (the default, slow) first overwrites everything with
+  zeros, which makes recovery as hard as possible; on flash memory a complete erase cannot be guaranteed. In the app the
+  same choice is in the dialog (**Method**, preset to overwrite). Either way one partition is created. Without an argument it lists the devices that can
+  be erased: USB sticks, memory cards (SD) and external USB disks (hard disks and SSDs too), never an internal disk, the
+  system disk or a partition. On Linux, macOS and Windows a device is offered only up to 2 TiB (the MBR partition table cannot
+  address more).
   Before writing it checks the serial number, size, model and partitions again. It asks for the sum and prints
   the whole device line first (path, serial number, size, model, partitions); without a terminal it refuses
   unless you pass `--yes` (exit code 3). With `--yes` you must also say WHAT is erased: `--serial SERIAL`, or
   `--expect-size BYTES` together with `--expect-model MODEL` (`rscc wipe-device` prints the values), otherwise
-  it refuses (exit code 3). Live media, spinning disks, swap and loop devices are never offered. Ctrl+C cancels
-  (exit code 130); once writing has started the stick is unusable until formatted again, before that nothing is erased. Linux: needs UDisks2; Windows: administrator
-  prompt (UAC), cancelling also works afterwards (the running erase is stopped, the stick is then partly erased); macOS: use the app window.
+  it refuses (exit code 3). Live media, disks that hold the system, your home folder, swap or this app, and loop devices are never offered. Ctrl+C cancels
+  (exit code 130); once writing has started the device is unusable until formatted again, before that nothing is erased. Linux: needs UDisks2; Windows: administrator
+  prompt (UAC), cancelling also works afterwards (the running erase is stopped, the device is then partly erased); macOS: use the app window.
+- `rscc label-device [VOLUME NAME]` (or `VOLUME --name NAME`) renames the volume of a USB stick, memory card or external USB disk (menu **Tools → Rename USB Stick, Card or External Disk…** in the app). Only the name changes: no formatting, no partition changes, the files stay untouched. Without an argument it lists the volumes that can be renamed (the same devices as for erasing: USB, SD, external disks; never internal or system disks); volumes that are read-only, locked, of a file system that cannot be renamed here (NTFS on macOS, for example) or not mounted on macOS are listed with the reason. `VOLUME` is the id (`sdb1`, `E:`, `disk4s1`), the path (`/dev/sdb1`), the drive letter or the volume name if it is unambiguous. Name rules: FAT upper-cases it and allows at most 11 characters without accents; exFAT 11 characters (11 bytes on macOS); NTFS 32; ext2/3/4 16 bytes; btrfs 255 bytes; XFS 12 bytes without spaces; APFS and macOS Extended up to 255 bytes without `/`, `:` and a leading dot; a name never starts with `-`. Before renaming it checks again that the device and volume are the same as in the list. Linux: through UDisks2 (no sudo); FAT, exFAT, NTFS and XFS volumes cannot be renamed while mounted, so the volume is unmounted for a moment and mounted again (the mount point follows the new name, e.g. `/media/you/OLD` becomes `/media/you/NEW`, and the panes inside it follow); if something is using the volume, the rename is refused and nothing changes; ext2/3/4 and btrfs are renamed while mounted. If a tool is missing it names the package (`dosfstools`, `exfatprogs`, `ntfs-3g`). Windows: the drive letter stays; if Windows asks for administrator rights, run the program as administrator. If macOS asks for administrator rights for the volume, rename it in Disk Utility.
 - Paths: a local one, `server:/path` or `user@server:/path`, and **`+name`** for a favorite from the app
   (`rscc fav` lists them; `+name/subfolder` works too). Add and remove:
   `rscc fav add server:/srv/backups --name backups`, `rscc fav remove backups`, in the panes F9 → Add to favorites
@@ -1287,7 +1313,7 @@ Settings → Privacy & Security → Files and Folders (or Full Disk Access) → 
 **The system keeps asking for permissions.** This happens after every rebuild from source –
 the app is unsigned, so macOS treats each build as a new app.
 
-**The percentage is off or there is no time left.** The rsync built into macOS is being used.
+**The percentage is off or the time left is only a rough guess.** The rsync built into macOS is being used: the percentage follows the file count, and the time left is extrapolated from the elapsed time (it shows from 2 %, and with a few huge files it can be far off).
 Install a newer one: icon → **Install a Newer rsync…**
 
 **“rsync exited with code 23”.** Some files could not be transferred, usually because of
@@ -1308,5 +1334,5 @@ belongs to the system, not the app. Key login is more convenient: `ssh-copy-id u
 
 **Where are the logs?** Icon → **Open Logs Folder**, or `~/Library/Logs/RsyncCommander/`.
 
-Didn't find an answer? Ask in [Discussions](https://github.com/Lacike007/rsync-commander/discussions)
+Didn't find an answer? Ask in [Discussions](https://github.com/Lacike007/rsync-commander/discussions) or write to <rsynccommander.relapse181@passmail.net>
 or open an [issue](https://github.com/Lacike007/rsync-commander/issues/new/choose).

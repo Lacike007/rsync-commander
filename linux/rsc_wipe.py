@@ -1,12 +1,15 @@
-"""„Vymazať celý USB kľúč alebo kartu“: celé zariadenie sa prepíše nulami a potom sa vytvorí tabuľka oddielov
-(MBR) s jedným oddielom exFAT alebo FAT32. Spoločné pre okno Qt (rsync_commander.py), rscc (rscc wipe-device) a
+"""„Vymazať celý USB kľúč, kartu alebo externý disk“: celé zariadenie sa prepíše nulami (spôsob „overwrite“, predvolený)
+alebo sa len rýchlo naformátuje (spôsob „format“: nová tabuľka oddielov, bez prepisovania; staré dáta ostanú
+obnoviteľné) a potom sa vytvorí tabuľka oddielov (MBR) s jedným oddielom exFAT alebo FAT32. Spoločné pre okno Qt (rsync_commander.py), rscc (rscc wipe-device) a
 rscc ui – čistý Python bez Qt. Na macOS to robí okno aplikácie v Swifte (Nástroje menu); toto jadro tam nič
 nenájde.
 
 Zásady (bezpečnosť):
-- ponúkne sa len CELÉ fyzické zariadenie pripojené cez USB alebo čítačku kariet (SD/MMC), nikdy interný disk,
-  disk so systémom, domovským priečinkom, odkladacím priestorom alebo s touto aplikáciou, nikdy oddiel,
-  obraz disku či virtuálne zariadenie; veľkosť najviac 2 TB (od 128 GB výrazné upozornenie); točivé disky (zálohy) sa neponúkajú;
+- ponúkne sa len CELÉ fyzické zariadenie pripojené cez USB (kľúč aj externý disk) alebo čítačku kariet (SD/MMC), nikdy
+  interný disk, disk so systémom, domovským priečinkom, odkladacím priestorom, stránkovacím súborom, aktívnym LVM/RAID/
+  viaczariadeniovým btrfs alebo s touto aplikáciou, nikdy oddiel, obraz disku či virtuálne zariadenie; veľkosť najviac
+  2 TiB (limit tabuľky MBR; od 128 GB výrazné upozornenie);
+- oba spôsoby (overwrite aj format) idú cez tú istú reťaz kontrol; líši sa len krok prepísania celého zariadenia;
 - tesne pred zápisom sa zariadenie znova zistí a porovná s tým, čo používateľ videl (sériové číslo, veľkosť, model,
   názov) – kľúč mohol byť medzitým vymenený;
 - žiadny shell: príkazy sú zoznamy argumentov (gdbus, powershell); nič, čo nebolo overené, sa nikam nevkladá;
@@ -36,11 +39,18 @@ from typing import Callable
 ON_WINDOWS = sys.platform == "win32"
 NO_WINDOW: dict = {"creationflags": 0x08000000} if ON_WINDOWS else {}   # CREATE_NO_WINDOW: no flashing console for background tools
 ON_MAC = sys.platform == "darwin"
+# POSIX: podprocesy gdbus idú vlastnou reláciou, takže Ctrl+C v termináli zasiahne len rscc (ten úlohu UDisks poriadne
+# zruší alebo zväzok znova pripojí) a nie klienta gdbus uprostred volania. Zabitý rscc (SIGKILL) takéhoto potomka
+# nezabije: gdbus dobehne sám (časový limit volania) a UDisks úlohu dokončí aj bez neho.
+NEW_SESSION: dict = {"start_new_session": True} if os.name == "posix" else {}
 
-MAX_SIZE = 2 * 10**12          # viac ako 2 TB sa neponúkne
+MAX_SIZE = 2 * 2**40           # viac ako 2 TiB sa neponúkne: tabuľka MBR (dos) nezvládne viac (skutočný „2 TB“ disk má 2,0004·10^12 B)
 BIG_SIZE = 128 * 10**9         # nad tým výrazné upozornenie
 CANCEL_WAIT = 30               # koľko sekúnd čakať, kým po zrušení zmizne úloha UDisks2
 FS_CHOICES = ("exfat", "fat32")
+METHOD_OVERWRITE = "overwrite"   # celé zariadenie prepísať nulami a naformátovať (predvolené, pomalé)
+METHOD_FORMAT = "format"         # len nová tabuľka oddielov + súborový systém (rýchle, staré dáta ostanú obnoviteľné)
+METHODS = (METHOD_OVERWRITE, METHOD_FORMAT)
 FAT32_WINDOWS_LIMIT = 32 * 10**9 + 10**9   # Format-Volume: FAT32 len do 32 GB (marketingové GB, malá rezerva)
 LABEL_LIMIT = {"exfat": 11, "fat32": 11}
 LABEL_FORBIDDEN = set('"*/:<>?\\|+,.;=[]\'')
@@ -71,26 +81,95 @@ class WipeCancelled(Exception):
         self.text = text
 
 
-def cancelled_text(problem: BaseException | None = None) -> str:
-    """Text o zrušení podľa toho, či sa už niečo zapísalo."""
+def cancelled_text(problem: BaseException | None = None, method: str = METHOD_OVERWRITE, mode: str | None = None) -> str:
+    """Text o zrušení podľa toho, či sa už niečo zapísalo (a podľa spôsobu: pri „format“ sa nič neprepisuje).
+    mode = ako sa znova naformátovať („menu“ / „tui“ / „cli“, pozri how_to_format_again)."""
     stage = getattr(problem, "stage", "after")
     if getattr(problem, "text", None):
         return problem.text
     if stage == "before":
         return T("Vymazanie sa zrušilo skôr, než sa čokoľvek zapísalo. Nič sa nezmazalo.")
+    if stage == "unsure" and method == METHOD_FORMAT:
+        return T("Zrušenie sa nepodarilo potvrdiť – formátovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte.") + " " + how_to_format_again(mode)
     if stage == "unsure":
-        return T("Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte; kým ho znova nenaformátujete, je nepoužiteľné.")
-    return T("Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete.")
+        return T("Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte.") + " " + how_to_format_again(mode)
+    return T("Vymazanie sa zrušilo.") + " " + how_to_format_again(mode)
+
+
+def validate_method(method) -> str:
+    """Spôsob vymazania: presne "overwrite" alebo "format" (žiadne orezanie ani zmena veľkosti písmen).
+    Čokoľvek iné = WipeError ešte pred akoukoľvek činnosťou."""
+    if not isinstance(method, str) or method not in METHODS:
+        raise WipeError(T("Neznámy spôsob vymazania „%s“ (overwrite alebo format).") % (method if isinstance(method, str) and method.isprintable() else "?"))
+    return method
+
+
+def method_choices() -> list[tuple[str, str]]:
+    """(hodnota, text) pre výber v dialógu; predvolený spôsob v API je ale „overwrite“."""
+    return [(METHOD_FORMAT, T("Len naformátovať (rýchle)")),
+            (METHOD_OVERWRITE, T("Prepísať celé zariadenie a naformátovať (pomalé)"))]
+
+
+def formatted_text() -> str:
+    """Výsledok spôsobu „format“ (nič sa neprepisovalo)."""
+    return T("Zariadenie je naformátované.")
+
+
+# Kde sa používateľ znova naformátuje: "menu" = okno appky (Nástroje), "tui" = rscc ui (Ponuka), "cli" = rscc wipe-device.
+# FORMAT_HINT_MODE je len predvolená hodnota (nikto ju už nemení za chodu): volajúci posielajú režim výslovne
+# (`mode=` pri textoch, `hint_mode=` pri wipe(), ktorý ho platí pre texty chýb vzniknuté vo svojom vlákne).
+FORMAT_HINT_MODE = "menu"
+HINT_MODES = ("menu", "tui", "cli")
+_HINT = threading.local()
+
+
+def how_to_format_again(mode: str | None = None) -> str:
+    """JEDNA spoločná veta za každým textom „zariadenie je / ostane nepoužiteľné“: povie, AKO ho znova naformátovať
+    (vlastný režim „Len naformátovať“ tejto appky); názvy sú tie, ktoré používateľ vidí vo svojom rozhraní.
+    Poradie: výslovný `mode`, režim práve bežiaceho wipe() v tomto vlákne, predvolený FORMAT_HINT_MODE."""
+    mode = mode or getattr(_HINT, "mode", None) or FORMAT_HINT_MODE
+    if mode == "cli":
+        return T("Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: rscc wipe-device ZARIADENIE --method format.")
+    if mode == "tui":
+        return T("Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: Ponuka (F9) → %s → %s.") % (
+            T("Vymazať USB kľúč, kartu alebo externý disk…"), T("Len naformátovať (rýchle)"))
+    return T("Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: Nástroje → %s → %s.") % (
+        T("Vymazať USB kľúč, kartu alebo externý disk…"), T("Len naformátovať (rýchle)"))
+
+
+def still_running_text(quick: bool, unsure: bool, mode: str | None = None) -> str:
+    """Linux: gdbus skončil / stav úlohy sa nedá zistiť, no formátovanie alebo prepisovanie ešte môže bežať."""
+    if unsure:
+        first = (T("Nepodarilo sa zistiť, či formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.") if quick
+                 else T("Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte."))
+    else:
+        first = (T("Formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.") if quick
+                 else T("Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte."))
+    return first + " " + how_to_format_again(mode)
+
+
+def is_wait_text(text: str) -> bool:
+    """macOS: je tento text z priebehu oznámením, že jadro po zrušení čaká, kým macOS zariadenie uvoľní? (Iné texty
+    priebehu sú len „Prepisujem…“ / „Vytváram oddiel…“ / „Hotovo“ / „Rušenie…“.) Len vtedy sa ponúka „Prestať čakať“."""
+    if not ON_MAC or not isinstance(text, str) or not text.strip():
+        return False
+    return text not in (T("Vytváram oddiel a formátujem…"), T("Prepisujem celé zariadenie nulami…"), T("Hotovo"), T("Rušenie…"))
 
 
 # MARK: - Texty -------------------------------------------------------------------------------------
 
-def warning_text() -> list[str]:
-    """Poctivé upozornenie do dialógu (po odsekoch)."""
+def warning_text(method: str = METHOD_OVERWRITE, mode: str | None = None) -> list[str]:
+    """Poctivé upozornenie do dialógu (po odsekoch); pri „format“ bez textov o prepisovaní a pamäti zariadenia."""
+    if validate_method(method) == METHOD_FORMAT:
+        return [
+            T("Všetky oddiely a súbory na zariadení zmiznú – vytvorí sa nová tabuľka oddielov s jedným prázdnym oddielom."),
+            T("Vytvorí sa nový prázdny súborový systém. Pôvodné dáta sa obnovovacími nástrojmi dajú získať späť."),
+            T("Ak formátovanie uprostred zrušíte, zariadenie ostane bez použiteľného oddielu.") + " " + how_to_format_again(mode),
+        ]
     return [
         T("Všetky dáta na zariadení zmiznú nenávratne – aj skryté a už zmazané súbory. Celé zariadenie sa prepíše nulami a potom sa znova naformátuje."),
-        T("Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte."),
-        T("Ak vymazanie uprostred zrušíte, kľúč ostane nepoužiteľný, kým ho znova nenaformátujete."),
+        T("Kľúče, karty a SSD disky majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte."),
+        T("Ak vymazanie uprostred zrušíte, zariadenie ostane čiastočne prepísané a bez použiteľného oddielu.") + " " + how_to_format_again(mode),
     ]
 
 
@@ -111,11 +190,13 @@ def human_size(size: int | float | None) -> str:
     return str(size)
 
 
-def done_text(fs: str, label: str) -> str:
+def done_text(fs: str, label: str, method: str = "overwrite") -> str:
+    if method == "format":
+        return T("Zariadenie je naformátované.")
     kind = "exFAT" if fs == "exfat" else "FAT32"
     if label:
-        return T("Hotovo. Kľúč je prázdny a naformátovaný ako %s „%s“.") % (kind, label)
-    return T("Hotovo. Kľúč je prázdny a naformátovaný ako %s.") % kind
+        return T("Hotovo. Zariadenie je prázdne a naformátované ako %s „%s“.") % (kind, label)
+    return T("Hotovo. Zariadenie je prázdne a naformátované ako %s.") % kind
 
 
 # MARK: - Názov oddielu -----------------------------------------------------------------------------
@@ -135,7 +216,8 @@ def validate_label(fs: str, label: str) -> str:
     if fs == "fat32":
         text = text.upper()
     limit = label_limit(fs)
-    if len(text) > limit:
+    # exFAT ukladá názov v UTF-16 (11 jednotiek, emoji = 2); FAT32 je tu len ASCII, teda 11 znakov = 11 bajtov.
+    if len(text.encode("utf-16-le", "surrogatepass")) // 2 > limit:
         raise WipeError(T("Názov môže mať najviac %d znakov.") % limit)
     for char in text:
         if char in LABEL_FORBIDDEN or ord(char) < 32 or ord(char) == 127 or not char.isprintable():
@@ -164,7 +246,8 @@ LINUX_SYSTEM_MOUNTS = {"/", "/boot", "/boot/efi", "/efi", "/home", "/usr", "/var
 LIVE_MOUNTS = ("/run/live/medium", "/cdrom", "/run/archiso/bootmnt", "/rofs", "/lib/live/mount", "/run/initramfs")
 INTERNAL_TRAN = {"sata", "ata", "nvme", "sas", "scsi", "virtio", "pcie", "spi", "fc", "iscsi", "ide"}
 CMDLINE_KEYS = ("root", "live-media", "resume", "archisodevice", "archisolabel")
-ROTA_REFUSE_FROM = BIG_SIZE    # točivý disk od tejto veľkosti = záložný disk, nie kľúč (malé kľúče často hlásia ROTA=1)
+ACTIVE_STACK_TYPES = ("lvm", "raid", "md", "dm", "multipath", "crypt")   # aktívna vrstva nad diskom = disk sa používa
+MULTI_FS = {"btrfs", "zfs_member", "linux_raid_member", "lvm2_member", "bcache"}
 
 
 def _flag(value) -> bool:
@@ -281,6 +364,26 @@ def parse_losetup(text: str) -> list[str]:
     return result
 
 
+def _multi_device_reason(node: dict, family: list[dict], shared_fs: set) -> str:
+    """Disk je členom aktívneho LVM / RAID zväzku alebo viaczariadeniového súborového systému (btrfs…) – vymazanie
+    jednej jeho časti by rozbilo zväzok, ktorý sa používa. Prázdny text = nič nenašlo."""
+    for child in family:
+        kind = _text(child.get("type")).lower()
+        if kind.startswith("raid") or kind in ACTIVE_STACK_TYPES:
+            if kind == "crypt":   # otvorené mapovanie LUKS (pripojené alebo nie); zamknutý oddiel bez potomka sa ponúka
+                return f"holds an open encrypted (LUKS / dm-crypt) mapping ({_text(child.get('name'))})"
+            return f"member of an active LVM / RAID / device-mapper volume ({_text(child.get('name'))})"
+    for child in [node] + family:
+        # ZFS nemá prípojný bod v lsblk, takže sa nedá poznať, či je zväzok (pool) pripojený: člen ZFS sa neponúka nikdy.
+        if _text(child.get("fstype")).lower() == "zfs_member":
+            return f"carries a ZFS pool member ({_text(child.get('name'))}); an imported pool cannot be told from lsblk"
+    for child in family:
+        uuid = _text(child.get("uuid")).lower()
+        if uuid and _text(child.get("fstype")).lower() in MULTI_FS and uuid in shared_fs:
+            return f"member of a multi-device file system ({_text(child.get('fstype'))} {uuid})"
+    return ""
+
+
 def _busy_reason(node: dict, family: list[dict], context: dict | None, system_mounts) -> str:
     """Prečo sa zariadenie nesmie vymazať, hoci vyzerá ako kľúč: systém, domov, živé médium, odkladací priestor,
     loop zariadenie, odkaz z /proc/cmdline. Prázdny text = nič nenašlo."""
@@ -333,6 +436,15 @@ def parse_lsblk(json_text: str, system_mounts=(), sd_types: dict | None = None,
     nodes = data.get("blockdevices") if isinstance(data, dict) else None
     result = []
     unreadable = (context or {}).get("unreadable") or []
+    # UUID systémov súborov, ktoré sa objavia na viac než jednom disku (btrfs RAID, ZFS…): tie sú členmi spoločného zväzku.
+    seen_fs: dict[str, set] = {}
+    for top in nodes if isinstance(nodes, list) else []:
+        if isinstance(top, dict):
+            for item in [top] + _descendants(top):
+                uuid = _text(item.get("uuid")).lower()
+                if uuid and _text(item.get("fstype")).lower() in MULTI_FS:
+                    seen_fs.setdefault(uuid, set()).add(_text(top.get("name")))
+    shared_fs = {uuid for uuid, owners in seen_fs.items() if len(owners) > 1}
     for node in nodes if isinstance(nodes, list) else []:
         if not isinstance(node, dict):
             continue
@@ -371,13 +483,11 @@ def parse_lsblk(json_text: str, system_mounts=(), sd_types: dict | None = None,
             refuse("no medium")
             continue
         if size > MAX_SIZE:
-            refuse("larger than 2 TB")
+            refuse("larger than 2 TiB (MBR limit)")
             continue
-        if _flag(node.get("rota")) and size >= ROTA_REFUSE_FROM:
-            refuse("spinning disk (a backup disk, not a stick)")
-            continue
+        # Točivý externý USB disk (ROTA=1) je povolený: zbernica USB + všetky ochrany systému nižšie stačia.
         family = _descendants(node)
-        busy = _busy_reason(node, family, context, system_mounts)
+        busy = _busy_reason(node, family, context, system_mounts) or _multi_device_reason(node, family, shared_fs)
         if busy:
             refuse(busy)
             continue
@@ -385,7 +495,7 @@ def parse_lsblk(json_text: str, system_mounts=(), sd_types: dict | None = None,
         serial = norm_id(node.get("serial"))
         big = size > BIG_SIZE
         if big:
-            warnings.append(T("Toto zariadenie má %s – vyzerá skôr ako disk než kľúč alebo karta. Skontrolujte, že je to naozaj to, čo chcete vymazať.") % human_size(size))
+            warnings.append(T("Toto je veľké zariadenie (%s) – skontrolujte, že je to naozaj to, čo chcete vymazať.") % human_size(size))
         if not serial:
             warnings.append(T("Zariadenie nemá sériové číslo, preto sa pred zápisom dá overiť len podľa veľkosti, modelu a názvu."))
         partitions = []
@@ -509,6 +619,10 @@ def _lsblk() -> str:
 
 WINDOWS_BUS = {7: "USB", 12: "SD", 13: "MMC", "USB": "USB", "SD": "SD", "MMC": "MMC"}
 
+# Typy oddielov dynamických diskov (LDM) a Storage Spaces: taký disk nie je obyčajný disk s oddielmi, nevymazáva sa.
+WINDOWS_POOLED_GPT_TYPES = {"5808c8aa-7e8f-42e0-85d2-e1e90434cfb3", "af9b60a0-1431-4f62-bc68-3311714a69ad",   # LDM metadata, LDM data
+                            "e75caf8f-f680-4cee-afa3-b001e56efc2d"}                                           # Microsoft Storage Spaces
+
 WINDOWS_LIST_SCRIPT = (
     "$ErrorActionPreference='SilentlyContinue';"
     "[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
@@ -516,12 +630,13 @@ WINDOWS_LIST_SCRIPT = (
     "try { $parts=@(Get-Partition -DiskNumber $d.Number -ErrorAction Stop | ForEach-Object { "
     "$p=$_; $v=$p | Get-Volume; $dl=''; if ($p.DriveLetter -and [int][char]$p.DriveLetter -ne 0) { $dl=[string]$p.DriveLetter }; "
     "[pscustomobject]@{PartitionNumber=$p.PartitionNumber;DriveLetter=$dl;"
-    "Size=$p.Size;Label=$v.FileSystemLabel;FileSystem=$v.FileSystem;Guid=[string]$p.Guid} }) } "
+    "Size=$p.Size;Label=$v.FileSystemLabel;FileSystem=$v.FileSystem;Guid=[string]$p.Guid;"
+    "Type=[string]$p.Type;GptType=[string]$p.GptType;MbrType=[string]$p.MbrType} }) } "
     "catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { $pok=$false } }; "
     "$pd=@(Get-PhysicalDisk | Where-Object { [string]$_.DeviceId -eq [string]$d.Number })[0]; "
     "[pscustomobject]@{Number=$d.Number;FriendlyName=$d.FriendlyName;Model=$d.Model;Manufacturer=$d.Manufacturer;"
     "SerialNumber=$d.SerialNumber;Size=$d.Size;BusType=[string]$d.BusType;IsBoot=$d.IsBoot;IsSystem=$d.IsSystem;"
-    "IsReadOnly=$d.IsReadOnly;PartitionStyle=[string]$d.PartitionStyle;Guid=[string]$d.Guid;Signature=[string]$d.Signature;"
+    "IsReadOnly=$d.IsReadOnly;IsOffline=$d.IsOffline;PartitionStyle=[string]$d.PartitionStyle;Guid=[string]$d.Guid;Signature=[string]$d.Signature;"
     "UniqueId=[string]$d.UniqueId;MediaType=[string]$pd.MediaType;"
     "DiskMediaType=[string]@(Get-CimInstance Win32_DiskDrive | Where-Object { [int]$_.Index -eq [int]$d.Number })[0].MediaType;"
     "PartitionsOk=$pok;Partitions=$parts} });"
@@ -569,25 +684,30 @@ def parse_windows(json_text: str, own_letters=(), refused: list | None = None) -
         if node.get("IsBoot") is not False or node.get("IsSystem") is not False or node.get("IsReadOnly") is not False:
             refuse("boot / system / read-only state unknown")
             continue
+        if node.get("IsOffline") is not False:
+            refuse("offline, or its online state is unknown")
+            continue
         if node.get("PartitionsOk") is not True:
             refuse("the partitions could not be listed")
             continue
-        if _text(node.get("MediaType")).upper() in ("HDD", "3"):
-            refuse("spinning disk (a backup disk, not a stick)")
-            continue
+        # MediaType HDD sa už neodmieta: externý USB disk (točivý) je povolený; zbernica a ochrany systému rozhodujú.
         size = _int(node.get("Size"))
         if size <= 0:
             refuse("no medium")
             continue
         if size > MAX_SIZE:
-            refuse("larger than 2 TB")
+            refuse("larger than 2 TiB (MBR limit)")
             continue
         raw_parts = node.get("Partitions")
         if isinstance(raw_parts, dict):
             raw_parts = [raw_parts]
         raw_parts = [p for p in raw_parts or [] if isinstance(p, dict)]
+        if any(_text(p.get("GptType")).strip("{} ").lower() in WINDOWS_POOLED_GPT_TYPES or _text(p.get("MbrType")).lower() in ("66", "ldm")
+               or "ldm" in _text(p.get("Type")).lower() or "storage space" in _text(p.get("Type")).lower() for p in raw_parts):
+            refuse("dynamic disk (LDM) or Storage Spaces member")
+            continue
         if any(_letter(p.get("DriveLetter")).upper() in letters for p in raw_parts if _letter(p.get("DriveLetter"))):
-            refuse("holds this application or the home folder")
+            refuse("holds this application, the home folder or the page file")
             continue
         serial = norm_id(node.get("SerialNumber"))
         model = _text(node.get("Model")) or _text(node.get("FriendlyName"))
@@ -595,7 +715,7 @@ def parse_windows(json_text: str, own_letters=(), refused: list | None = None) -
         warnings: list[str] = []
         big = size > BIG_SIZE
         if big:
-            warnings.append(T("Toto zariadenie má %s – vyzerá skôr ako disk než kľúč alebo karta. Skontrolujte, že je to naozaj to, čo chcete vymazať.") % human_size(size))
+            warnings.append(T("Toto je veľké zariadenie (%s) – skontrolujte, že je to naozaj to, čo chcete vymazať.") % human_size(size))
         if not serial:
             warnings.append(T("Zariadenie nemá sériové číslo, preto sa pred zápisom dá overiť len podľa veľkosti, modelu a názvu."))
         partitions = []
@@ -629,8 +749,38 @@ def _windows_powershell() -> str:
     return ntpath.join(_windows_directory(), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
 
 
-def _windows_own_letters() -> set[str]:
+def parse_pagefile_letters(values) -> set[str]:
+    """Písmená jednotiek so stránkovacím súborom z hodnoty PagingFiles („D:\\pagefile.sys 0 0“; „?:\\…“ = systémový disk)."""
     letters = set()
+    for value in values or []:
+        if not str(value).strip():
+            continue
+        match = re.match(r"\s*([A-Za-z?]):[\\/]", str(value))
+        if not match:   # napr. \\?\Volume{…}\pagefile.sys: kde súbor leží, sa nedá poznať, nevypisuje sa nič
+            raise WipeError(T("Nepodarilo sa zistiť, kde je stránkovací súbor Windowsu."))
+        if match.group(1) != "?":
+            letters.add(match.group(1).upper())
+    return letters
+
+
+def _windows_pagefile_letters() -> set[str]:
+    """Jednotky, na ktorých leží stránkovací súbor (register). Hodnota chýba = žiadny; nečitateľné = WipeError (fail closed)."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Memory Management") as key:
+            try:
+                value, _kind = winreg.QueryValueEx(key, "PagingFiles")
+            except FileNotFoundError:
+                return set()
+    except FileNotFoundError:
+        return set()
+    except (OSError, ImportError):
+        raise WipeError(T("Nepodarilo sa zistiť, kde je stránkovací súbor Windowsu.")) from None
+    return parse_pagefile_letters(value if isinstance(value, (list, tuple)) else [value])
+
+
+def _windows_own_letters() -> set[str]:
+    letters = set(_windows_pagefile_letters())
     for place in (os.path.expanduser("~"), str(Path(__file__).resolve().parent), sys.executable, os.getcwd()):
         drive = os.path.splitdrive(os.path.abspath(place))[0]
         if drive:
@@ -649,7 +799,11 @@ def list_devices(refused: list | None = None) -> list[dict]:
         except (OSError, subprocess.SubprocessError):
             return []
         text = done.stdout.decode("utf-8", "replace")
-        return parse_windows(text, _windows_own_letters(), refused) if done.returncode == 0 and text.strip() else []
+        try:
+            letters = _windows_own_letters()
+        except WipeError:
+            return []   # kde je stránkovací súbor, sa nepodarilo zistiť = nič sa neponúka (fail closed)
+        return parse_windows(text, letters, refused) if done.returncode == 0 and text.strip() else []
     if ON_MAC:
         return _mac_devices(refused)
     text = _lsblk()
@@ -688,7 +842,7 @@ def parse_mac(json_text: str, refused: list | None = None) -> list[dict]:
                   "size": _int(p.get("size"))} for p in raw.get("partitions") or [] if isinstance(p, dict)]
         warnings = []
         if size > BIG_SIZE:
-            warnings.append(T("Toto zariadenie má %s – vyzerá skôr ako disk než kľúč alebo karta. Skontrolujte, že je to naozaj to, čo chcete vymazať.") % human_size(size))
+            warnings.append(T("Toto je veľké zariadenie (%s) – skontrolujte, že je to naozaj to, čo chcete vymazať.") % human_size(size))
         result.append({"platform": "mac", "id": ident, "path": "/dev/" + ident, "vendor": "", "model": _text(raw.get("media")),
                        "serial": _text(raw.get("serial")), "size": size, "bus": _text(raw.get("bus")), "partitions": parts,
                        "warnings": warnings, "engine_identity": token})
@@ -707,34 +861,73 @@ def _mac_devices(refused: list | None = None) -> list[dict]:
     return parse_mac(done.stdout.decode("utf-8", "replace"), refused) if done.returncode == 0 else []
 
 
-def _wipe_mac(device: dict, fs: str, label: str, progress, cancelled: threading.Event) -> None:
+def mac_wipe_argv(engine: str, device: dict, fs: str, label: str, token: str, method: str = METHOD_OVERWRITE) -> list[str]:
+    """Príkaz jadra appky. „overwrite“ = presne ako doteraz (prepínač sa vynechá); „format“ pridá na koniec
+    `--method format` (len rýchle formátovanie bez prepisovania)."""
+    argv = [engine, "--wipe-device", device["id"], fs, label, token]
+    return argv + ["--method", "format"] if validate_method(method) == METHOD_FORMAT else argv
+
+
+ENGINE_STOP_WAIT_GAP = 2.1   # the engine counts a second "cancel" only when it comes >= 2 s after the first one
+
+
+def _watch_engine(process, cancelled: threading.Event, stop_wait: threading.Event | None, tick: float = 0.2,
+                  sleep=time.sleep, now=time.monotonic, stats: dict | None = None) -> None:
+    """Forwards cancel requests to the macOS engine's stdin while it runs: the first "cancel" line when `cancelled` is set,
+    one more "cancel" line (= "stop waiting for the device", the device is then not formatted) when `stop_wait` is set
+    at least ENGINE_STOP_WAIT_GAP seconds after the first. Sleeps between checks (no busy loop after the cancel)."""
+    first_at = None
+    second_sent = False
+
+    def send() -> None:
+        try:
+            if process.stdin:
+                process.stdin.write(b"cancel\n")
+                process.stdin.flush()
+        except (OSError, ValueError):
+            pass
+    while process.poll() is None:
+        if stats is not None:
+            stats["ticks"] = stats.get("ticks", 0) + 1
+        if first_at is None:
+            if cancelled.wait(tick):
+                first_at = now()
+                send()
+        else:
+            if not second_sent and stop_wait is not None and stop_wait.is_set() and now() - first_at >= ENGINE_STOP_WAIT_GAP:
+                second_sent = True
+                send()
+            sleep(tick)
+
+
+def _wipe_mac(device: dict, fs: str, label: str, progress, cancelled: threading.Event, method: str = METHOD_OVERWRITE,
+              stop_wait: threading.Event | None = None, wait_cb: Callable[[bool], None] | None = None) -> None:
+    method = validate_method(method)
+    quick = method == METHOD_FORMAT
+    working = T("Vytváram oddiel a formátujem…") if quick else T("Prepisujem celé zariadenie nulami…")
     token = _text(device.get("engine_identity"))
     if not re.fullmatch(r"disk[0-9]+", _text(device.get("id"))) or not re.fullmatch(r"[0-9a-f]{64}", token):
         raise WipeError(T("Nepodporovaný názov zariadenia: %s") % _text(device.get("id")))
-    process = subprocess.Popen([_mac_engine(), "--wipe-device", device["id"], fs, label, token],  # console-ok: not on Windows (macOS engine)
+    process = subprocess.Popen(mac_wipe_argv(_mac_engine(), device, fs, label, token, method),  # console-ok: not on Windows (macOS engine)
                                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
     final: dict = {}
-    sent = False
-
-    def watch() -> None:
-        nonlocal sent
-        while process.poll() is None:
-            if cancelled.wait(0.3) and not sent and process.stdin:
-                sent = True
-                try:
-                    process.stdin.write(b"cancel\n")
-                    process.stdin.flush()
-                except OSError:
-                    pass
-    threading.Thread(target=watch, daemon=True).start()
-    progress(None, T("Prepisujem celé zariadenie nulami…"))
+    threading.Thread(target=_watch_engine, args=(process, cancelled, stop_wait), daemon=True).start()
+    progress(None, working)
     for line in process.stdout:
         try:
             item = json.loads(line)
         except ValueError:
             continue
         if isinstance(item, dict) and isinstance(item.get("progress"), (int, float)):
-            progress(max(0.0, min(1.0, float(item["progress"]))), T("Prepisujem celé zariadenie nulami…"))
+            progress(None if quick else max(0.0, min(1.0, float(item["progress"]))), working)
+        elif isinstance(item, dict) and item.get("waiting") is True and _text(item.get("text")):
+            progress(None, _text(item.get("text")))   # engine: waiting for macOS to release the device after a cancel
+            if wait_cb is not None and cancelled.is_set():
+                wait_cb(True)   # only a wait announced AFTER the user's cancel can be stopped (an earlier busy-retry text cannot)
+        elif isinstance(item, dict) and item.get("waiting") is False:
+            progress(None, working)   # engine: the wait is over, back to the normal text (the percentages follow)
+            if wait_cb is not None:
+                wait_cb(False)
         elif isinstance(item, dict) and item.get("done"):
             final = item
     process.wait()
@@ -744,7 +937,7 @@ def _wipe_mac(device: dict, fs: str, label: str, progress, cancelled: threading.
     if final.get("cancelled"):
         raise WipeCancelled("after", text)
     if final.get("needsAdmin"):
-        text += " " + T("Na tomto Macu to treba spustiť z okna aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…), kde sa dá zadať heslo správcu.")
+        text += " " + T("Na tomto Macu to treba spustiť z okna aplikácie (Nástroje → Vymazať USB kľúč, kartu alebo externý disk…), kde sa dá zadať heslo správcu.")
     raise WipeError(text)
 
 
@@ -785,7 +978,7 @@ def identity_note(device: dict) -> str:
     """Zreteľný riadok do potvrdenia, keď zariadenie nemá sériové číslo (inak prázdny)."""
     if norm_id(device.get("serial")):
         return ""
-    return T("Pozor: zariadenie nemá sériové číslo, takže sa pred zápisom nedá jednoznačne overiť – skontrolujte, že je pripojený len tento jeden kľúč.")
+    return T("Pozor: zariadenie nemá sériové číslo, takže sa pred zápisom nedá jednoznačne overiť – skontrolujte, že je pripojené len toto jedno zariadenie.")
 
 
 def detail_line(device: dict) -> str:
@@ -817,12 +1010,15 @@ def _gdbus(object_path_: str, method: str, *params: str, timeout: int | None = N
     return argv + list(params)
 
 
-def gdbus_unmount_argv(partition_name: str) -> list[str]:
-    return _gdbus(object_path(partition_name), f"{UDISKS}.Filesystem.Unmount", "{}")
+def gdbus_unmount_argv(partition_name: str, timeout: int | None = None) -> list[str]:
+    return _gdbus(object_path(partition_name), f"{UDISKS}.Filesystem.Unmount", "{}", timeout=timeout)
 
 
-def gdbus_format_argv(name: str) -> list[str]:
-    """Block.Format: nová tabuľka oddielov MBR („dos“), pred tým celé zariadenie vynulované (erase=zero)."""
+def gdbus_format_argv(name: str, method: str = METHOD_OVERWRITE) -> list[str]:
+    """Block.Format: nová tabuľka oddielov MBR („dos“); pri „overwrite“ pred tým celé zariadenie vynulované
+    (erase=zero), pri „format“ bez prepisovania (prázdne voľby, krátky časový limit)."""
+    if validate_method(method) == METHOD_FORMAT:
+        return _gdbus(object_path(name), f"{UDISKS}.Block.Format", "dos", "{}", timeout=600)
     return _gdbus(object_path(name), f"{UDISKS}.Block.Format", "dos", "{'erase': <'zero'>}", timeout=604800)
 
 
@@ -835,8 +1031,8 @@ def gdbus_create_argv(name: str, fs: str, label: str) -> list[str]:
                   "uint64 1048576", "uint64 0", kind, "", "{}", fs_type, options, timeout=600)
 
 
-def gdbus_mount_argv(partition_name: str) -> list[str]:
-    return _gdbus(object_path(partition_name), f"{UDISKS}.Filesystem.Mount", "{}")
+def gdbus_mount_argv(partition_name: str, timeout: int | None = None) -> list[str]:
+    return _gdbus(object_path(partition_name), f"{UDISKS}.Filesystem.Mount", "{}", timeout=timeout)
 
 
 def gdbus_jobs_argv() -> list[str]:
@@ -909,14 +1105,14 @@ def udisks_available() -> bool:
     try:
         done = subprocess.run(["gdbus", "call", "--system", "--dest", UDISKS, "--object-path", UDISKS_ROOT + "/Manager",  # console-ok: not on Windows (gdbus)
                                "--method", "org.freedesktop.DBus.Properties.Get", f"{UDISKS}.Manager", "Version"],
-                              capture_output=True, text=True, timeout=20)
+                              capture_output=True, text=True, timeout=20, **NEW_SESSION)
     except (OSError, subprocess.SubprocessError):
         return False
     return done.returncode == 0
 
 
 def _run(argv: list[str], timeout: int = 120) -> subprocess.CompletedProcess:
-    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout)  # console-ok: not on Windows (Linux udisks helper)
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, **NEW_SESSION)  # console-ok: not on Windows (Linux udisks helper)
 
 
 def _error_text(done: subprocess.CompletedProcess) -> str:
@@ -963,7 +1159,10 @@ def _job_for_retry(block: str, tries: int = 5) -> tuple[str, dict] | None:
     return None
 
 
-def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled: threading.Event) -> None:
+def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled: threading.Event,
+                method: str = METHOD_OVERWRITE) -> None:
+    method = validate_method(method)
+    quick = method == METHOD_FORMAT
     if not udisks_available():
         raise WipeError(T("Na vymazanie celého zariadenia treba UDisks2 (služba udisks2 a príkaz gdbus). Nainštalujte balík udisks2 a skúste znova."))
     name = device["id"]
@@ -972,23 +1171,40 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
         raise WipeCancelled("before")
     progress(None, T("Odpájam oddiely…"))
     mounted = [p for p in device.get("partitions", []) if p.get("mountpoints")]
+    unmounted_any = False
+
+    def nothing_erased(text: str) -> str:
+        # Nič sa nezapísalo, ale oddiely sú už odpojené: pravdivo to povedať (zariadenie sa samo nepripojí).
+        return text + " " + T("Oddiely zariadenia sú odpojené – vytiahnite ho a znova zasuňte, alebo ich pripojte znova.") if unmounted_any else text
+
+    def cancelled_before() -> WipeCancelled:
+        return WipeCancelled("before", nothing_erased(T("Vymazanie sa zrušilo skôr, než sa čokoľvek zapísalo. Nič sa nezmazalo.")) if unmounted_any else None)
+
     for part in mounted:
         part_name = os.path.basename(part.get("path") or part.get("name") or "")
         done = _run(gdbus_unmount_argv(part_name), 60)
         if done.returncode != 0:
-            raise WipeError(T("Nepodarilo sa odpojiť %s: %s") % (part_name, _error_text(done)))
+            # Aj po neúspešnom odpojení ďalšieho oddielu: ak sa niektorý predtým odpojil, pravdivo to povedať (čiastočný stav).
+            raise WipeError(nothing_erased(T("Nepodarilo sa odpojiť %s: %s") % (part_name, _error_text(done))))
+        unmounted_any = True
+        if cancelled.is_set():
+            raise cancelled_before()
     if cancelled.is_set():
-        raise WipeCancelled("before")   # zatiaľ sa nič nezapísalo
+        raise cancelled_before()   # zatiaľ sa nič nezapísalo
     # Tesne pred nezvratným zápisom: zariadenie aj sériové číslo jednotky podľa UDisks2 musia byť stále tie isté.
+    changed_text = T("Zariadenie sa medzitým zmenilo alebo zmizlo (iné zariadenie, sériové číslo alebo veľkosť). Nič sa nezmazalo.")
     if not same_device(device, recheck(device)):
-        raise WipeError(T("Zariadenie sa medzitým zmenilo alebo zmizlo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo."))
+        raise WipeError(nothing_erased(changed_text))
     expected_serial = norm_id(device.get("serial"))
     if expected_serial and (udisks_drive_serial(name) or "").lower() != expected_serial.lower():
-        raise WipeError(T("Zariadenie sa medzitým zmenilo alebo zmizlo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo."))
+        raise WipeError(nothing_erased(changed_text))
     if cancelled.is_set():
-        raise WipeCancelled("before")
-    progress(0.0, T("Prepisujem celé zariadenie nulami…"))
-    process = subprocess.Popen(gdbus_format_argv(name), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)  # console-ok: not on Windows (gdbus)
+        raise cancelled_before()
+    if quick:
+        progress(None, T("Vytváram oddiel a formátujem…"))
+    else:
+        progress(0.0, T("Prepisujem celé zariadenie nulami…"))
+    process = subprocess.Popen(gdbus_format_argv(name, method), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **NEW_SESSION)  # console-ok: not on Windows (gdbus)
     cancel_sent = False
     last = 0.0
     job_seen = None
@@ -1001,7 +1217,7 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
                 found = None   # zobrazenie priebehu nie je podmienka; zrušenie nižšie si stav overí samo
             if found:
                 job_seen = found[0]
-                if found[1]["progress"] is not None:
+                if found[1]["progress"] is not None and not quick:
                     last = found[1]["progress"]
                     progress(last, T("Prepisujem celé zariadenie nulami…"))
             if cancelled.is_set() and not cancel_sent:
@@ -1032,10 +1248,10 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
         try:
             running = bool(_job_for_retry(block))
         except JobUnknown:
-            raise WipeError(T("Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.")) from None
+            raise WipeError(still_running_text(quick, True)) from None
         if running:
-            raise WipeError(T("Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova."))
-        raise WipeError(T("Vymazanie zlyhalo: %s") % ((err or out or "").strip().splitlines() or [f"exit {process.returncode}"])[-1][:300])
+            raise WipeError(still_running_text(quick, False))
+        raise WipeError((T("Formátovanie zlyhalo: %s") if quick else T("Vymazanie zlyhalo: %s")) % ((err or out or "").strip().splitlines() or [f"exit {process.returncode}"])[-1][:300])
     # Ak Format vrátil skôr než úloha skončila, počkáme na ňu.
     waited = 0
     try:
@@ -1046,9 +1262,9 @@ def _wipe_linux(device: dict, fs: str, label: str, progress: Callable, cancelled
             waited += 1
         still_running = bool(_job_for_retry(block))
     except JobUnknown:
-        raise WipeError(T("Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.")) from None
+        raise WipeError(still_running_text(quick, True)) from None
     if still_running:
-        raise WipeError(T("Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova."))
+        raise WipeError(still_running_text(quick, False))
     # Tesne pred formátovaním sa zariadenie znova overí (oddiely už nie sú, preto len základná identita).
     now = recheck(device)
     if not same_device(device, now, partitions=False):
@@ -1144,8 +1360,7 @@ try {
         if (-not $wd -or ([string]$wd.MediaType).ToLower() -ne 'removable media') { exit 11 }
     }
     if (($d.IsBoot -ne $false) -or ($d.IsSystem -ne $false) -or ($d.IsReadOnly -ne $false)) { exit 11 }
-    $pd = @(Get-PhysicalDisk | Where-Object { [string]$_.DeviceId -eq [string]$Number })[0]
-    if ($pd -and ([string]$pd.MediaType -eq 'HDD')) { exit 11 }
+    # Externý točivý USB disk je povolený (zbernica USB/SD/MMC a ochrany systému vyššie rozhodujú).
     if ($Fs -eq 'FAT32' -and $d.Size -gt $Fat32Limit) { exit 14 }
     # Tesne pred zápisom: disk, ktorý vybral diskpart, musí byť ten istý (ID disku a názov v jeho výpise).
     $diskpart = "$WinDir\System32\diskpart.exe"
@@ -1158,6 +1373,15 @@ try {
     # Meno sa neporovnáva: Get-Disk a diskpart ho píšu rôzne (Msft Virtual Disk / Microsoft Virtual Disk).
     # Zastavovací súbor vie len ZASTAVIŤ: skript nikdy nečíta jeho obsah, pýta sa len, či existuje.
     if (Test-Path -LiteralPath $StopFile) { exit 22 }
+    # Znova tesne pred druhým diskpartom (mazanie): ten istý disk ako na začiatku, inak sa nič nezmaže.
+    $d2 = Get-Disk -Number $Number
+    if ($d2.Size -ne $Size) { exit 10 }
+    if ((Norm $d2.SerialNumber) -ne $serial) { exit 10 }
+    if ((Norm $d2.Model) -ne $model) { exit 10 }
+    if ((Norm $d2.FriendlyName) -ne $friendly) { exit 10 }
+    if ((Norm $d2.Guid) -ne $guid) { exit 10 }
+    if ((Norm $d2.Signature) -ne $signature) { exit 10 }
+    if ((Norm $d2.UniqueId) -ne $uniqueId) { exit 10 }
     $stage = 'post'
     # Príkazy idú diskpartu cez štandardný vstup (žiadny súbor so skriptom, ktorý by mohol používateľský proces zmeniť).
     $psi = New-Object System.Diagnostics.ProcessStartInfo
@@ -1200,32 +1424,58 @@ try {
 }
 """
 
-def windows_exit_text(code: int) -> str:
+# Spôsob „format“: ten istý skript, len diskpart robí „clean“ (zmaže tabuľku oddielov, nič neprepisuje) a vynechá sa
+# overenie nulových vzoriek (po „clean“ nie sú nuly). Všetky kontroly identity, diskpart Disk ID aj opätovná kontrola
+# tesne pred druhým diskpartom, zastavovací súbor aj kontrola RAW a prázdnych oddielov ostávajú.
+def _derive_format_body(body: str) -> str:
+    swaps = (("$proc.StandardInput.WriteLine('clean all')", "$proc.StandardInput.WriteLine('clean')"),
+             ("""    $verified = $false
+    try { $verified = Test-ZeroSamples ('\\\\.\\PhysicalDrive' + $Number) ([long]$Size) } catch { $verified = $false }
+    if (-not $verified) { exit 16 }
+""", "    # Spôsob format: nič sa neprepisovalo, nuly sa neoverujú; nižšie sa overí RAW a žiadne oddiely.\n"))
+    for old, new in swaps:
+        if body.count(old) != 1:
+            raise RuntimeError("WINDOWS_WIPE_BODY sa zmenilo, odvodenie spôsobu format treba upraviť")
+        body = body.replace(old, new)
+    return body
+
+
+WINDOWS_WIPE_BODY_FORMAT = _derive_format_body(WINDOWS_WIPE_BODY)
+
+
+def windows_exit_text(code: int, method: str = METHOD_OVERWRITE, mode: str | None = None) -> str:
     """Text chyby podľa návratového kódu povýšeného skriptu."""
     if code == 10:
-        return T("Zariadenie sa medzitým zmenilo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.")
+        return T("Zariadenie sa medzitým zmenilo (iné zariadenie, sériové číslo alebo veľkosť). Nič sa nezmazalo.")
     if code == 11:
-        return T("Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.")
+        return T("Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, chránený proti zápisu alebo nie je USB/SD). Nič sa nezmazalo.")
+    quick = method == METHOD_FORMAT
+    if code == 12 and quick:
+        return T("Vymazanie tabuľky oddielov zlyhalo (diskpart). Zariadenie môže byť v nedokončenom stave.") + " " + how_to_format_again(mode)
     if code == 12:
-        return T("Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané – nepovažujte ho za použiteľné. Naformátujte ho znova.")
+        return T("Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané.") + " " + how_to_format_again(mode)
     if code == 13:
         return T("Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.")
     if code == 14:
         return T("FAT32 sa vo Windowse dá vytvoriť len na zariadení do 32 GB. Zvoľte exFAT.")
+    if code == 15 and quick:
+        return T("Po vymazaní tabuľky oddielov sa nepodarilo overiť, že je zariadenie bez oddielov – nepovažujte ho za vymazané.") + " " + how_to_format_again(mode)
     if code == 15:
-        return T("Po prepísaní sa nepodarilo overiť, že je zariadenie prázdne (bez oddielov) – nepovažujte ho za vymazané. Naformátujte ho znova.")
+        return T("Po prepísaní sa nepodarilo overiť, že je zariadenie prázdne (bez oddielov) – nepovažujte ho za vymazané.") + " " + how_to_format_again(mode)
     if code == 16:
-        return T("Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.")
+        return T("Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané.") + " " + how_to_format_again(mode)
+    if code == 17 and quick:
+        return T("Tabuľka oddielov sa vymazala, ale oddiel sa nepodarilo vytvoriť alebo naformátovať.") + " " + how_to_format_again(mode)
     if code == 17:
-        return T("Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.")
+        return T("Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať.") + " " + how_to_format_again(mode)
     if code == 21:
-        return cancelled_text(WipeCancelled("after"))
+        return cancelled_text(WipeCancelled("after"), method, mode)
     if code == 22:
-        return cancelled_text(WipeCancelled("before"))
+        return cancelled_text(WipeCancelled("before"), METHOD_OVERWRITE, mode)
     if code == 19:
         return T("Disk vybraný v diskparte nesedí s overeným zariadením. Nič sa nezmazalo.")
     if code == STATE_UNKNOWN:
-        return T("Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte a potom ho naformátujte znova.")
+        return T("Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte.") + " " + how_to_format_again(mode)
     if code == LAUNCH_FAILED:
         return T("Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.")
     return T("Vymazanie zlyhalo (kód %d).") % code
@@ -1234,11 +1484,13 @@ def windows_exit_text(code: int) -> str:
 STOP_FILE_PLACEHOLDER = "C:\\Windows\\Temp\\rsc-wipe-stop\\stop"   # len pre testy, ktoré skript len skladajú
 
 
-def windows_script(device: dict, fs: str, label: str, own_letters=None, stop_file: str | None = None) -> str:
+def windows_script(device: dict, fs: str, label: str, own_letters=None, stop_file: str | None = None,
+                   method: str = METHOD_OVERWRITE) -> str:
     """Celý text povýšeného skriptu: hlavička z overených hodnôt (celé číslo, číslo, hex, písmená A-Z, dvojica
     pevných slov) + pevné telo. Žiadny voľný text sa sem nedostane. Povýšený skript znova overí celý odtlačok
     disku (veľkosť, sériové číslo, model, GUID/Signature, oddiely) a odmietne disk s písmenom tejto aplikácie
-    alebo domova (own_letters; predvolene sa zistia teraz)."""
+    alebo domova (own_letters; predvolene sa zistia teraz). method: "overwrite" (clean all) alebo "format" (clean)."""
+    method = validate_method(method)
     label = validate_label(fs, label)
     number, size = device.get("number"), device.get("size")
     if isinstance(number, bool) or not isinstance(number, int) or number < 0 or number > 4096:
@@ -1268,7 +1520,7 @@ def windows_script(device: dict, fs: str, label: str, own_letters=None, stop_fil
               f"$LabelHex = '{label.encode('utf-8').hex()}'\n"
               f"$Fs = '{'exFAT' if fs == 'exfat' else 'FAT32'}'\n$Fat32Limit = {FAT32_WINDOWS_LIMIT}\n"
               f"$WinDir = '{win_dir}'\n$StopFileHex = '{stop_file.encode('utf-8').hex()}'\n")
-    return header + WINDOWS_WIPE_BODY
+    return header + (WINDOWS_WIPE_BODY if method == METHOD_OVERWRITE else WINDOWS_WIPE_BODY_FORMAT)
 
 
 def windows_argv(script: str) -> list[str]:
@@ -1296,6 +1548,7 @@ def _run_elevated(argv: list[str], tick: Callable[[], None]) -> int | None:
     info.lpVerb = "runas"
     info.lpFile = argv[0]
     info.lpParameters = subprocess.list2cmdline(argv[1:])
+    info.lpDirectory = ntpath.join(_windows_directory(), "System32")   # nie priečinok, v ktorom je používateľ
     info.nShow = 0
     if not ctypes.windll.shell32.ShellExecuteExW(ctypes.byref(info)):
         return None if ctypes.GetLastError() == 1223 else LAUNCH_FAILED   # ERROR_CANCELLED; iná chyba = nespustilo sa, nič sa nezmazalo
@@ -1318,13 +1571,15 @@ def can_cancel() -> bool:
     return True
 
 
-def _wipe_windows(device: dict, fs: str, label: str, progress: Callable, cancelled: threading.Event) -> None:
+def _wipe_windows(device: dict, fs: str, label: str, progress: Callable, cancelled: threading.Event,
+                  method: str = METHOD_OVERWRITE) -> None:
+    method = validate_method(method)
     if fs == "fat32" and device["size"] > FAT32_WINDOWS_LIMIT:
         raise WipeError(T("FAT32 sa vo Windowse dá vytvoriť len na zariadení do 32 GB. Zvoľte exFAT."))
     folder = tempfile.mkdtemp(prefix="rscwipe")   # súkromná zložka (len pre tohto používateľa)
     stop_file = ntpath.join(folder, "stop")
     try:
-        script = windows_script(device, fs, label, stop_file=stop_file)
+        script = windows_script(device, fs, label, stop_file=stop_file, method=method)
         argv = windows_argv(script)
         started = time.monotonic()
         expected = max(30.0, device["size"] / WINDOWS_SPEED)
@@ -1341,7 +1596,10 @@ def _wipe_windows(device: dict, fs: str, label: str, progress: Callable, cancell
 
         def tick() -> None:
             stop()
-            progress(min(0.95, (time.monotonic() - started) / expected), T("Prepisujem celé zariadenie nulami…"))
+            if method == METHOD_FORMAT:   # trvá sekundy: žiadny odhad priebehu
+                progress(None, T("Vytváram oddiel a formátujem…"))
+            else:
+                progress(min(0.95, (time.monotonic() - started) / expected), T("Prepisujem celé zariadenie nulami…"))
         code = _run_elevated(argv, tick)
         if code is None:
             raise WipeError(T("Povolenie správcu sa neudelilo. Nič sa nezmazalo."))
@@ -1350,7 +1608,7 @@ def _wipe_windows(device: dict, fs: str, label: str, progress: Callable, cancell
         if code != 0:
             if cancelled.is_set() and code == STATE_UNKNOWN:
                 raise WipeCancelled("unsure")
-            raise WipeError(windows_exit_text(code))
+            raise WipeError(windows_exit_text(code, method))
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -1358,10 +1616,33 @@ def _wipe_windows(device: dict, fs: str, label: str, progress: Callable, cancell
 # MARK: - Vymazanie ---------------------------------------------------------------------------------
 
 def wipe(device: dict, fs: str, label: str, progress_cb: Callable[[float | None, str], None] | None = None,
-         cancel_event: threading.Event | None = None) -> str:
-    """Prepíše celé zariadenie nulami a vytvorí MBR s jedným oddielom (exFAT / FAT32). Beží v pracovnom vlákne;
-    progress_cb(podiel 0..1 alebo None, text). Pri zlyhaní WipeError, pri zrušení WipeCancelled.
-    Vráti text „Hotovo…“. Nikdy nespúšťa shell; zariadenie sa tesne pred zápisom znova overí."""
+         cancel_event: threading.Event | None = None, method: str = METHOD_OVERWRITE,
+         stop_wait_event: threading.Event | None = None, wait_cb: Callable[[bool], None] | None = None,
+         hint_mode: str | None = None) -> str:
+    """method "overwrite" (predvolené): prepíše celé zariadenie nulami a vytvorí MBR s jedným oddielom (exFAT / FAT32).
+    method "format": bez prepisovania – len nová tabuľka oddielov a súborový systém (rýchle, staré dáta ostanú
+    obnoviteľné); rovnaké kontroly identity. Beží v pracovnom vlákne; progress_cb(podiel 0..1 alebo None, text).
+    Pri zlyhaní WipeError, pri zrušení WipeCancelled. Vráti text výsledku: „Hotovo. Kľúč je prázdny…“ (overwrite)
+    alebo „Zariadenie je naformátované.“ (format). Nikdy nespúšťa shell; zariadenie sa tesne pred zápisom znova overí.
+    Neplatný spôsob = WipeError pred akoukoľvek činnosťou.
+    stop_wait_event (optional, macOS only): a second, explicit request "stop waiting" after a cancel. The macOS engine,
+    after a cancelled overwrite, waits up to 15 minutes for macOS to release the device and then formats it; when this
+    event is set (callers: set it on the user's SECOND Stop, only after a progress text announced the wait) the wait is
+    ended and the device is NOT formatted. Ignored on Linux / Windows and when cancel_event is not set.
+    wait_cb (optional, macOS only): wait_cb(True) when the engine announced ({"waiting": true}) that it waits for macOS
+    AFTER the user's cancel; wait_cb(False) when that wait is over. Only then may a UI offer "stop waiting" (a progress
+    text alone is not a signal). hint_mode ("menu" / "tui" / "cli"): how texts built inside this call tell the user to
+    format the device again; valid for this thread during the call only (no process-wide state)."""
+    previous_mode = getattr(_HINT, "mode", None)
+    _HINT.mode = hint_mode if hint_mode in HINT_MODES else previous_mode
+    try:
+        return _wipe(device, fs, label, progress_cb, cancel_event, method, stop_wait_event, wait_cb)
+    finally:
+        _HINT.mode = previous_mode
+
+
+def _wipe(device: dict, fs: str, label: str, progress_cb, cancel_event, method: str, stop_wait_event, wait_cb) -> str:
+    method = validate_method(method)
     cancelled = cancel_event or threading.Event()
 
     def progress(fraction, text: str) -> None:
@@ -1372,17 +1653,17 @@ def wipe(device: dict, fs: str, label: str, progress_cb: Callable[[float | None,
     label = validate_label(fs, label)
     if ON_MAC:
         # Na macOS maže jadro appky (diskutil): samo znova overí zariadenie podľa odtlačku z výpisu.
-        _wipe_mac(device, fs, label, progress, cancelled)
+        _wipe_mac(device, fs, label, progress, cancelled, method, stop_wait_event, wait_cb)
         progress(1.0, T("Hotovo"))
-        return done_text(fs, label)
+        return done_text(fs, label, method)
     if sys.platform not in ("linux", "win32"):
-        raise WipeError(T("Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…)."))
+        raise WipeError(T("Celé zariadenie sa na macOS maže v okne aplikácie (Nástroje → Vymazať USB kľúč, kartu alebo externý disk…)."))
     fresh = recheck(device)
     if not same_device(device, fresh):
-        raise WipeError(T("Zariadenie sa medzitým zmenilo alebo zmizlo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo."))
+        raise WipeError(T("Zariadenie sa medzitým zmenilo alebo zmizlo (iné zariadenie, sériové číslo alebo veľkosť). Nič sa nezmazalo."))
     if ON_WINDOWS:
-        _wipe_windows(fresh, fs, label, progress, cancelled)
+        _wipe_windows(fresh, fs, label, progress, cancelled, method)
     else:
-        _wipe_linux(fresh, fs, label, progress, cancelled)
+        _wipe_linux(fresh, fs, label, progress, cancelled, method)
     progress(1.0, T("Hotovo"))
-    return done_text(fs, label)
+    return done_text(fs, label, method)
