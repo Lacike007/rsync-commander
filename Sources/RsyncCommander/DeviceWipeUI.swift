@@ -75,8 +75,7 @@ final class DeviceWipeFlow: NSObject, NSTextFieldDelegate {
         lockedDisk = nil
         guard waitForIdle else { DeviceBusy.unlock(disk); return }
         DispatchQueue.global(qos: .utility).async {
-            let deadline = DeviceWipe.monotonic() + 1800
-            while DeviceWipe.monotonic() < deadline && DeviceWipe.deviceIsBeingWritten(disk) {}
+            DeviceWipe.waitUntilQuiet(disk)   // 5 tichých odberov po sebe (~30 s bez zápisu), najviac 30 minút
             DispatchQueue.main.async { DeviceBusy.unlock(disk) }
         }
     }
@@ -368,7 +367,7 @@ final class DeviceWipeFlow: NSObject, NSTextFieldDelegate {
         task.state = result.ok ? .succeeded : (result.cancelled ? .cancelled : .failed(result.message))
         NotificationCenter.default.post(name: ShredTasks.changed, object: task)
         // Po „Prestať čakať“ môže zariadenie ešte dopisovať démon macOS: disk ostane zamknutý, kým zápisy neustanú.
-        releaseDisk(waitForIdle: !result.ok && task.isStopWaitRequested)
+        releaseDisk(waitForIdle: !result.ok)
         let alert = NSAlert()
         alert.messageText = result.ok ? (method == .overwrite ? L("Zariadenie je vymazané") : L("Zariadenie je naformátované")) : (result.cancelled ? L("Vymazanie zrušené") : L("Vymazanie zlyhalo"))
         alert.informativeText = result.message

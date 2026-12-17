@@ -14,6 +14,8 @@ final class TransferRow: NSView {
     private let pause = NSButton()
     private let more = NSButton()
     private let stop = NSButton()
+    /// Viditeľné tlačidlo s textom, kým vymazanie po zrušení čaká na macOS (krížik s bublinou si nikto nevšimne).
+    private let stopWait = NSButton(title: "", target: nil, action: nil)
 
     var onPause: (() -> Void)?
     var onMore: ((NSButton) -> Void)?
@@ -47,13 +49,21 @@ final class TransferRow: NSView {
         configure(more, "ellipsis.circle", #selector(moreTapped))
         configure(stop, "xmark.circle.fill", #selector(stopTapped))
         more.toolTip = L("Ďalšie možnosti")
+        stopWait.bezelStyle = .rounded
+        stopWait.controlSize = .small
+        stopWait.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        stopWait.target = self
+        stopWait.action = #selector(stopTapped)
+        stopWait.isHidden = true
+        stopWait.lineBreakMode = .byTruncatingTail
+        stopWait.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
         let top = NSStackView(views: [title, pause, more, stop])
         top.orientation = .horizontal
         top.spacing = 8
         let separator = NSBox()
         separator.boxType = .separator
-        let column = NSStackView(views: [top, progress, status, separator])
+        let column = NSStackView(views: [top, progress, status, stopWait, separator])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 5
@@ -91,6 +101,11 @@ final class TransferRow: NSView {
         more.isHidden = true
         stop.toolTip = task.isActive ? (task.waitingForDevice && task.isCancelled ? L("Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať") : L("Zrušiť prepisovanie")) : L("Odstrániť zo zoznamu")
         stop.isEnabled = !(task.isActive && AdminWipeTasks.ids.contains(task.id))
+        // Čakanie po zrušení: druhá žiadosť „prestať čakať“ má vlastné tlačidlo s textom (rovnaký text ako v okne na Linuxe).
+        let offerStopWait = task.isActive && task.isDeviceWipe && task.waitingForDevice && task.isCancelled && stop.isEnabled
+        stopWait.title = L("Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať")
+        stopWait.isHidden = !offerStopWait
+        stopWait.isEnabled = !task.isStopWaitRequested
         progress.isHidden = !task.isActive
         if task.isActive {
             if task.total > 0 {

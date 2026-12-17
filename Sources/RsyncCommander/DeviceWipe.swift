@@ -195,6 +195,20 @@ enum DeviceWipe {
         return second > first
     }
 
+    /// Čaká, kým na zariadenie nikto nezapisuje `quiet` odberov po sebe (jeden tichý odber nestačí: pomalý kľúč medzi
+    /// dávkami zápisov démona macOS aj niekoľko sekúnd mlčí), najviac `limit` sekúnd. Vráti true, keď sa ticha dočkal.
+    @discardableResult
+    static func waitUntilQuiet(_ bsdName: String, quiet: Int = 5, limit: TimeInterval = 1800,
+                               writing: (String) -> Bool = { deviceIsBeingWritten($0) }, now: () -> TimeInterval = { monotonic() }) -> Bool {
+        let deadline = now() + limit
+        var calm = 0
+        while calm < quiet {
+            if now() >= deadline { return false }
+            calm = writing(bsdName) ? 0 : calm + 1
+        }
+        return true
+    }
+
     /// Podiel zapísaného z veľkosti zariadenia (0…0,99), alebo nil, keď údaje nie sú. Pred dokončením sa nikdy neukáže 100 %.
     static func writtenFraction(baseline: Int64?, now: Int64?, size: Int64) -> Double? {
         guard let baseline, let now, size > 0, now >= baseline else { return nil }
@@ -998,6 +1012,14 @@ enum DeviceWipe {
         DeviceBusy.unlock("disk4")
         expect(DeviceBusy.lock("disk4"), "zámok disku: po uvoľnení sa dá znova")
         DeviceBusy.disks = []
+        do {
+            var answers = [true, false, false, true, false, false, false], asked = 0, t: TimeInterval = 0
+            let ok = waitUntilQuiet("disk4", quiet: 3, limit: 100, writing: { _ in asked += 1; t += 6; return answers.isEmpty ? false : answers.removeFirst() }, now: { t })
+            expect(ok && asked == 7, "zámok po „Prestať čakať“: ticho sa počíta až po odberoch bez zápisu idúcich po sebe (\(asked))")
+            asked = 0; t = 0
+            let never = waitUntilQuiet("disk4", quiet: 3, limit: 60, writing: { _ in asked += 1; t += 6; return true }, now: { t })
+            expect(!never && asked == 10, "zámok po „Prestať čakať“: pri stálom zápise skončí až na limite (\(asked))")
+        }
         expect(label("Fotky 2026", fs: .exfat) == "Fotky 2026" && label("fotky", fs: .fat32) == "FOTKY", "meno oddielu")
         expect(label("a'b", fs: .exfat) == nil && label("x;rm", fs: .exfat) == nil && label("-x", fs: .exfat) == nil
                && label("Príliš dlhé meno oddielu", fs: .exfat) == nil && label("TWELVECHARSX", fs: .fat32) == nil && label("Čaj", fs: .exfat) == nil,
