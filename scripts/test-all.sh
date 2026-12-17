@@ -1,9 +1,12 @@
 #!/bin/zsh
-# Všetky testy na všetkých systémoch naraz, aj viackrát za sebou (občasné chyby):
+# Všetky testy na všetkých systémoch, aj viackrát za sebou (občasné chyby). Systémy bežia SÚBEŽNE (tri nezávislé stroje:
+# celý beh trvá toľko, koľko najpomalší z nich); testy jedného systému idú za sebou:
 #   ./scripts/test-all.sh                    Mac + Linux + Windows, raz
 #   ./scripts/test-all.sh --repeat 3         trikrát za sebou; súhrn ukáže, čo aspoň raz zlyhalo
 #   ./scripts/test-all.sh --only mac,linux   len vybrané systémy
 #   ./scripts/test-all.sh --quick            bez pomalých častí (Qt okno na Windowse, balíky .deb)
+#   ./scripts/test-all.sh --serial           systémy za sebou ako kedysi (keď súbeh robí falošné zlyhania: VM s Windowsom
+#                                            beží na tomto Macu a delí sa s jeho testami o procesor)
 #
 # Mac:     ./scripts/test.sh (jadro, plánovač, rscc, panely; Qt okno, ak je PySide6).
 # Linux:   pracovný strom (aj necommitnutý) sa skopíruje cez rsync na stroj s Linuxom do ~/rsc-test-all,
@@ -27,12 +30,14 @@ CONFIG="$HOME/.config/rsync-commander-dev/test-all.env"
 REPEAT=1
 ONLY="mac,linux,windows"
 QUICK=0
+SERIAL=0
 while (( $# )); do
     case "$1" in
         --repeat) REPEAT="$2"; shift ;;
         --only) ONLY="$2"; shift ;;
         --quick) QUICK=1 ;;
-        -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+        --serial) SERIAL=1 ;;
+        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
         *) print -u2 "Neznáma voľba: $1"; exit 3 ;;
     esac
     shift
@@ -43,7 +48,10 @@ LOGS="$ROOT/build/test-logs/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$LOGS"
 typeset -A PASSED FAILED
 ORDER=()
-SSH_OPTS=(-o ConnectTimeout=10 -o BatchMode=yes)
+# Keepalive: bez neho ssh po prerušení siete (napr. spánok Macu) visí donekonečna.
+SSH_OPTS=(-o ConnectTimeout=10 -o BatchMode=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=6)
+# Počas testov Mac nesmie zaspať (pri dlhom behu bez obsluhy by sa spojenia na Linux a Windows prerušili).
+[[ "$(uname)" == Darwin ]] && command -v caffeinate > /dev/null && caffeinate -i -s -w $$ &
 
 wants() { [[ ",$ONLY," == *",$1,"* ]] }
 
@@ -55,12 +63,26 @@ record() {
     local start=$SECONDS
     if "$@" > "$log" 2>&1; then
         PASSED[$name]=$(( ${PASSED[$name]:-0} + 1 ))
+        [[ -n "$RESULTS" ]] && print -r -- "ok	$name" >> "$RESULTS"
         printf "  ok    %-38s %4ds\n" "$name" $(( SECONDS - start ))
     else
         FAILED[$name]=$(( ${FAILED[$name]:-0} + 1 ))
-        printf "  FAIL  %-38s %4ds  → %s\n" "$name" $(( SECONDS - start )) "${log#$ROOT/}"
-        grep -E "^(FAIL|Zlyhalo|Traceback)|error:" "$log" | head -5 | sed 's/^/          /'
+        [[ -n "$RESULTS" ]] && print -r -- "FAIL	$name" >> "$RESULTS"
+        # jeden zápis, aby sa riadky súbežných systémov nepomiešali
+        print -r -- "$(printf "  FAIL  %-38s %4ds  → %s" "$name" $(( SECONDS - start )) "${log#$ROOT/}"
+                      grep -E "^(FAIL|Zlyhalo|Traceback)|error:" "$log" | head -5 | sed 's/^/          /')"
     fi
+}
+
+# Súbežný beh: každý systém beží vo vlastnom podprocese (jeho PASSED/FAILED by sa stratili), preto výsledky zapisuje
+# do súboru RESULTS a hlavný proces ich po skončení zráta. Poradie v súhrne je pevné (mac, linux, windows).
+collect() {   # collect <súbor s výsledkami>
+    local state name
+    [[ -f "$1" ]] || return 0
+    while IFS=$'\t' read -r state name; do
+        (( ${ORDER[(Ie)$name]} )) || ORDER+=("$name")
+        if [[ "$state" == ok ]]; then PASSED[$name]=$(( ${PASSED[$name]:-0} + 1 )); else FAILED[$name]=$(( ${FAILED[$name]:-0} + 1 )); fi
+    done < "$1"
 }
 
 # --- Mac -------------------------------------------------------------------------------------------
@@ -132,33 +154,48 @@ fi
 if wants windows && [[ -n "$RSC_TEST_WINDOWS" ]]; then
     record "windows/prenos zdrojákov" "$LOGS/windows-sync.log" windows_sync
 fi
+mac_round() {   # <kolo>
+    if [[ "$(uname)" == Darwin ]]; then
+        record "mac/test.sh" "$LOGS/$1-mac.log" mac_tests
+    else
+        print "  skip  mac (nebeží na Macu)"
+    fi
+}
+linux_round() {
+    if [[ -n "$RSC_TEST_LINUX" ]]; then
+        record "linux/test.sh (aj Qt okno)" "$LOGS/$1-linux.log" linux_tests
+        (( QUICK || $1 > 1 )) || record "linux/balíky .deb" "$LOGS/$1-linux-package.log" linux_package
+    else
+        print "  skip  linux (RSC_TEST_LINUX nie je nastavené)"
+    fi
+}
+windows_round() {
+    if [[ -n "$RSC_TEST_WINDOWS" ]]; then
+        record "windows/jadro (samotesty)" "$LOGS/$1-windows-engine.log" windows_engine
+        record "windows/rscc" "$LOGS/$1-windows-rscc.log" windows_python rscc_selftest.py
+        record "windows/panely (rscc ui)" "$LOGS/$1-windows-tui.log" windows_python rscc_tui_selftest.py
+        record "windows/vymazanie kľúča, prepísanie" "$LOGS/$1-windows-wipe.log" windows_wipe_shred
+        (( QUICK )) || record "windows/Qt okno" "$LOGS/$1-windows-qt.log" windows_qt
+    else
+        print "  skip  windows (RSC_TEST_WINDOWS nie je nastavené)"
+    fi
+}
 for round in {1..$REPEAT}; do
-    print "\nKolo $round/$REPEAT"
-    if wants mac; then
-        if [[ "$(uname)" == Darwin ]]; then
-            record "mac/test.sh" "$LOGS/$round-mac.log" mac_tests
-        else
-            print "  skip  mac (nebeží na Macu)"
-        fi
-    fi
-    if wants linux; then
-        if [[ -n "$RSC_TEST_LINUX" ]]; then
-            record "linux/test.sh (aj Qt okno)" "$LOGS/$round-linux.log" linux_tests
-            (( QUICK || round > 1 )) || record "linux/balíky .deb" "$LOGS/$round-linux-package.log" linux_package
-        else
-            print "  skip  linux (RSC_TEST_LINUX nie je nastavené)"
-        fi
-    fi
-    if wants windows; then
-        if [[ -n "$RSC_TEST_WINDOWS" ]]; then
-            record "windows/jadro (samotesty)" "$LOGS/$round-windows-engine.log" windows_engine
-            record "windows/rscc" "$LOGS/$round-windows-rscc.log" windows_python rscc_selftest.py
-            record "windows/panely (rscc ui)" "$LOGS/$round-windows-tui.log" windows_python rscc_tui_selftest.py
-            record "windows/vymazanie kľúča, prepísanie" "$LOGS/$round-windows-wipe.log" windows_wipe_shred
-            (( QUICK )) || record "windows/Qt okno" "$LOGS/$round-windows-qt.log" windows_qt
-        else
-            print "  skip  windows (RSC_TEST_WINDOWS nie je nastavené)"
-        fi
+    if (( SERIAL )); then
+        print "\nKolo $round/$REPEAT (systémy za sebou)"
+        for system in mac linux windows; do
+            wants $system && ${system}_round $round
+        done
+    else
+        print "\nKolo $round/$REPEAT (systémy súbežne)"
+        for system in mac linux windows; do
+            wants $system || continue
+            ( RESULTS="$LOGS/$round-$system.results"; : > "$RESULTS"; ${system}_round $round ) < /dev/null &
+        done
+        wait
+        for system in mac linux windows; do
+            collect "$LOGS/$round-$system.results"
+        done
     fi
 done
 
