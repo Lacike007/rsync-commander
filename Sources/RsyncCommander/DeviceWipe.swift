@@ -195,11 +195,18 @@ enum DeviceWipe {
         return second > first
     }
 
+    /// Odber pre `waitUntilQuiet`: keď sa štatistika zápisov nedá prečítať (zariadenie vytiahnuté, alebo sa len na chvíľu
+    /// stratilo), počká sa rovnako dlho ako pri bežnom odbere – ticho bez čakania by zámok uvoľnilo okamžite.
+    static func writtenOrUnknown(_ bsdName: String, gap: TimeInterval = 6) -> Bool {
+        guard bytesWritten(bsdName) != nil else { Thread.sleep(forTimeInterval: gap); return false }
+        return deviceIsBeingWritten(bsdName, gap: gap)
+    }
+
     /// Čaká, kým na zariadenie nikto nezapisuje `quiet` odberov po sebe (jeden tichý odber nestačí: pomalý kľúč medzi
     /// dávkami zápisov démona macOS aj niekoľko sekúnd mlčí), najviac `limit` sekúnd. Vráti true, keď sa ticha dočkal.
     @discardableResult
     static func waitUntilQuiet(_ bsdName: String, quiet: Int = 5, limit: TimeInterval = 1800,
-                               writing: (String) -> Bool = { deviceIsBeingWritten($0) }, now: () -> TimeInterval = { monotonic() }) -> Bool {
+                               writing: (String) -> Bool = { writtenOrUnknown($0) }, now: () -> TimeInterval = { monotonic() }) -> Bool {
         let deadline = now() + limit
         var calm = 0
         while calm < quiet {

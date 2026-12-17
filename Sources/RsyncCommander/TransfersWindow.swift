@@ -20,6 +20,7 @@ final class TransferRow: NSView {
     var onPause: (() -> Void)?
     var onMore: ((NSButton) -> Void)?
     var onStop: (() -> Void)?
+    var onStopWait: (() -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -53,7 +54,7 @@ final class TransferRow: NSView {
         stopWait.controlSize = .small
         stopWait.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         stopWait.target = self
-        stopWait.action = #selector(stopTapped)
+        stopWait.action = #selector(stopWaitTapped)
         stopWait.isHidden = true
         stopWait.lineBreakMode = .byTruncatingTail
         stopWait.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -77,6 +78,7 @@ final class TransferRow: NSView {
             top.widthAnchor.constraint(equalTo: column.widthAnchor),
             progress.widthAnchor.constraint(equalTo: column.widthAnchor),
             status.widthAnchor.constraint(equalTo: column.widthAnchor),
+            stopWait.widthAnchor.constraint(lessThanOrEqualTo: column.widthAnchor),
             separator.widthAnchor.constraint(equalTo: column.widthAnchor),
         ])
     }
@@ -104,6 +106,7 @@ final class TransferRow: NSView {
         // Čakanie po zrušení: druhá žiadosť „prestať čakať“ má vlastné tlačidlo s textom (rovnaký text ako v okne na Linuxe).
         let offerStopWait = task.isActive && task.isDeviceWipe && task.waitingForDevice && task.isCancelled && stop.isEnabled
         stopWait.title = L("Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať")
+        stopWait.toolTip = stopWait.title
         stopWait.isHidden = !offerStopWait
         stopWait.isEnabled = !task.isStopWaitRequested
         progress.isHidden = !task.isActive
@@ -192,6 +195,7 @@ final class TransferRow: NSView {
     @objc private func pauseTapped() { onPause?() }
     @objc private func moreTapped() { onMore?(more) }
     @objc private func stopTapped() { onStop?() }
+    @objc private func stopWaitTapped() { onStopWait?() }
 }
 
 /// Riadok naplánovaného prenosu: „⏰ Naplánované na 12:00“ s tlačidlami Spustiť teraz, Zmeniť čas, Zrušiť.
@@ -441,9 +445,14 @@ final class TransfersWindowController: NSObject, NSWindowDelegate {
                     if task.isDeviceWipe && !task.waitingForDevice {
                         task.total = 0
                         task.note = L("Ruším…")
-                        NotificationCenter.default.post(name: ShredTasks.changed, object: task)
                     }
+                    NotificationCenter.default.post(name: ShredTasks.changed, object: task)
                 } else { ShredTasks.remove(task) }
+            }
+            row.onStopWait = { [weak task] in
+                guard let task, task.isActive else { return }
+                task.stopWaitingNow()
+                NotificationCenter.default.post(name: ShredTasks.changed, object: task)
             }
             row.update(task)
             stack.addArrangedSubview(row)

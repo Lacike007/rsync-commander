@@ -2991,6 +2991,13 @@ def _is_junction(path: str) -> bool:
     return bool(getattr(os.path, "isjunction", lambda _p: False)(path))
 
 
+def _entry_is_junction(entry: os.DirEntry) -> bool:
+    """To isté pre položku zo scandir: DirEntry.is_junction (Python 3.12+) číta údaj z výpisu priečinka, bez ďalšieho
+    volania systému – os.path.isjunction by každú položku štatoval zvlášť (tisíce volaní v profile prehliadača)."""
+    probe = getattr(entry, "is_junction", None) if core.ON_WINDOWS else None   # inde je os.path.isjunction bez volania systému
+    return bool(probe()) if probe else _is_junction(entry.path)
+
+
 def _is_link(path: str) -> bool:
     return os.path.islink(path) or _is_junction(path)
 
@@ -3274,7 +3281,7 @@ def _collect_link_targets() -> tuple[set[tuple[int, int]], list[str], bool]:
                             if seen > max_entries:
                                 capped = True
                                 break
-                            if entry.is_symlink() or _is_junction(entry.path):   # spojenie (Windows) je odkaz: nikdy sa nevstúpi doň
+                            if entry.is_symlink() or _entry_is_junction(entry):   # spojenie (Windows) je odkaz: nikdy sa nevstúpi doň
                                 if depth == 0 and allow and _allowed_name(entry.name, allow):
                                     continue    # čitateľné mená (verejné kľúče, known_hosts, config …) ostávajú čitateľné aj ako odkaz
                                 take(entry.path, False, keys)
@@ -3454,7 +3461,6 @@ def _scan_links_work(sources: list[str], state: dict, job: dict | None = None) -
     contents = bool(job and job.get("contents"))
     started = time.monotonic()
     link_deadline, tree_deadline = started + LINK_SCAN_SECONDS, started + TREE_SCAN_SECONDS
-    junction = getattr(os.path, "isjunction", None)
     seen = tree_seen = 0
     counting = True                                  # počítanie odkazov je ešte v limite (LINK_SCAN_*)
     hl_on = bool(inodes)                             # hľadanie pevných odkazov je ešte v limite (TREE_SCAN_*; len keď je čo hľadať)
@@ -3528,7 +3534,7 @@ def _scan_links_work(sources: list[str], state: dict, job: dict | None = None) -
                 seen += 1
                 tree_seen += tree_phase
                 try:
-                    if entry.is_symlink() or bool(junction and junction(entry.path)):
+                    if entry.is_symlink() or _entry_is_junction(entry):
                         if counting:
                             state["count"] += 1
                             if state["collect"]:

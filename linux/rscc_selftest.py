@@ -5083,10 +5083,13 @@ try:
         _before23 = {os.path.basename(f) for f in rscc_mcp._collect_link_targets()[1]}
         os.symlink(_h23j / "Other", _h23j / ".ssh" / "keys" / "deep")   # odkaz hlbšie v „spojení“: bez nasledovania spojenia sa nenájde
         os.path.isjunction = lambda p: os.path.normpath(p) == os.path.normpath(_h23j / ".ssh" / "keys")
+        _saved_entry23 = rscc_mcp._entry_is_junction   # vo Windowse číta údaj z výpisu priečinka: simulácia ide cez predikát
+        rscc_mcp._entry_is_junction = lambda e: os.path.isjunction(e.path)
         try:
             _after23 = {os.path.basename(os.path.realpath(f)) for f in rscc_mcp._collect_link_targets()[1]}
             _is23 = rscc_mcp._is_link(str(_h23j / ".ssh" / "keys"))
         finally:
+            rscc_mcp._entry_is_junction = _saved_entry23
             if _saved_junction23 is None:
                 del os.path.isjunction
             else:

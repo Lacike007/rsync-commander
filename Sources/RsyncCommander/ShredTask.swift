@@ -52,6 +52,14 @@ final class ShredTask {
         lock.unlock()
     }
 
+    /// Výslovné tlačidlo „Prestať čakať“: platí hneď (bez 2 s odstupu, ten chráni len pred dvojklikom na krížik),
+    /// ale tiež až po oznámení čakania.
+    func stopWaitingNow() {
+        lock.lock()
+        escalation.force()
+        lock.unlock()
+    }
+
     /// Jadro oznámilo čakanie po zrušení: až odteraz môže druhé stlačenie Zastaviť znamenať „prestať čakať“.
     func armStopWait() {
         lock.lock()
@@ -100,6 +108,8 @@ struct CancelEscalation {
     private(set) var armed = false
 
     mutating func arm() { armed = true }
+
+    mutating func force() { if armed, first != nil { stopWaiting = true } }
 
     mutating func request(at now: Date, minGap: TimeInterval = 2, escalating: Bool = true) {
         guard let first else { self.first = now; return }

@@ -46,9 +46,9 @@ final class DeviceWipeFlow: NSObject, NSTextFieldDelegate {
     }
 
     /// Spoločné hlásenie „zariadenie je zaneprázdnené“ pre vymazanie aj premenovanie (rovnaké slová ako v okne na Linuxe).
-    static func showBusyAlert(on window: NSWindow) {
+    static func showBusyAlert(on window: NSWindow, text: String? = nil) {
         let alert = NSAlert()
-        alert.messageText = L("Počkajte, kým skončí prebiehajúci prenos.")
+        alert.messageText = text ?? L("Počkajte, kým skončí prebiehajúci prenos.")
         alert.addButton(withTitle: "OK")
         if window.isVisible && !window.isMiniaturized {
             alert.beginKeyedSheet(for: window)
@@ -60,8 +60,13 @@ final class DeviceWipeFlow: NSObject, NSTextFieldDelegate {
 
     /// Pri potvrdení: na zariadení nebeží iná práca a jeho disk nepoužíva iné vymazanie či premenovanie; potom ho zamkne.
     private func acquire(_ device: DeviceWipe.Device) -> Bool {
-        if isBusy(device.partitions.map { $0.mountPoint }) || !DeviceBusy.lock(device.id) {
+        if isBusy(device.partitions.map { $0.mountPoint }) {
             Self.showBusyAlert(on: window)
+            return false
+        }
+        if !DeviceBusy.lock(device.id) {
+            // Disk drží iné vymazanie či premenovanie, alebo macOS ešte dopisuje po zrušenom prepisovaní.
+            Self.showBusyAlert(on: window, text: L("macOS ešte zapisuje na zariadenie (asi dopisuje skoršie prepisovanie), preto sa nenaformátovalo. Počkajte, kým jeho činnosť ustane, a skúste to znova."))
             return false
         }
         lockedDisk = device.id
@@ -367,7 +372,8 @@ final class DeviceWipeFlow: NSObject, NSTextFieldDelegate {
         task.state = result.ok ? .succeeded : (result.cancelled ? .cancelled : .failed(result.message))
         NotificationCenter.default.post(name: ShredTasks.changed, object: task)
         // Po „Prestať čakať“ môže zariadenie ešte dopisovať démon macOS: disk ostane zamknutý, kým zápisy neustanú.
-        releaseDisk(waitForIdle: !result.ok)
+        // Formátovanie, ktoré zlyhalo, po sebe zápisy nenecháva: čaká sa len po prepisovaní (alebo po „Prestať čakať“).
+        releaseDisk(waitForIdle: !result.ok && (method == .overwrite || task.isStopWaitRequested))
         let alert = NSAlert()
         alert.messageText = result.ok ? (method == .overwrite ? L("Zariadenie je vymazané") : L("Zariadenie je naformátované")) : (result.cancelled ? L("Vymazanie zrušené") : L("Vymazanie zlyhalo"))
         alert.informativeText = result.message
