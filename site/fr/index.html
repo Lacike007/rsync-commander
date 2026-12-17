@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rsync Commander – un gestionnaire de fichiers à deux panneaux construit sur rsync, avec l’IA quand vous le voulez</title>
+<meta name="description" content="Un gestionnaire de fichiers à deux panneaux construit sur rsync, pour macOS, Linux et Windows&nbsp;: transferts avec vérification, IA facultative (désactivée par défaut), serveurs via SSH, sauvegardes planifiées, suppression sécurisée. Gratuit et open source (MIT).">
+<meta property="og:title" content="Rsync Commander">
+<meta property="og:description" content="Un gestionnaire de fichiers à deux panneaux construit sur rsync, pour macOS, Linux et Windows.">
+<meta property="og:image" content="https://lacike007.github.io/rsync-commander/assets/social-preview.png">
+<meta property="og:url" content="https://lacike007.github.io/rsync-commander/fr/">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="../assets/icon.png">
+<link rel="canonical" href="https://lacike007.github.io/rsync-commander/fr/">
+<link rel="alternate" hreflang="en" href="https://lacike007.github.io/rsync-commander/">
+<link rel="alternate" hreflang="sk" href="https://lacike007.github.io/rsync-commander/sk/">
+<link rel="alternate" hreflang="cs" href="https://lacike007.github.io/rsync-commander/cs/">
+<link rel="alternate" hreflang="fr" href="https://lacike007.github.io/rsync-commander/fr/">
+<link rel="alternate" hreflang="es" href="https://lacike007.github.io/rsync-commander/es/">
+<link rel="alternate" hreflang="pl" href="https://lacike007.github.io/rsync-commander/pl/">
+<link rel="alternate" hreflang="x-default" href="https://lacike007.github.io/rsync-commander/">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="../assets/icon.png" alt="" width="28" height="28">Rsync Commander</a>
+    <nav aria-label="Langue et projet" id="lang">
+      <a href="https://github.com/Lacike007/rsync-commander" class="wide-only">GitHub</a>
+      <a class="flag" href="../" lang="en" hreflang="en" title="English"><img src="../assets/flags/en.svg" alt="English" width="24" height="16"></a>
+      <a class="flag" href="../sk/" lang="sk" hreflang="sk" title="Slovensky"><img src="../assets/flags/sk.svg" alt="Slovensky" width="24" height="16"></a>
+      <a class="flag" href="../cs/" lang="cs" hreflang="cs" title="Česky"><img src="../assets/flags/cs.svg" alt="Česky" width="24" height="16"></a>
+      <a class="flag" href="./" aria-current="page" lang="fr" title="Français"><img src="../assets/flags/fr.svg" alt="Français" width="24" height="16"></a>
+      <a class="flag" href="../es/" lang="es" hreflang="es" title="Español"><img src="../assets/flags/es.svg" alt="Español" width="24" height="16"></a>
+      <a class="flag" href="../pl/" lang="pl" hreflang="pl" title="Polski"><img src="../assets/flags/pl.svg" alt="Polski" width="24" height="16"></a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <div class="hero-text">
+      <h1>Un gestionnaire de fichiers à deux panneaux construit sur rsync, avec l’IA quand vous le voulez</h1>
+      <p class="lede">Copiez, déplacez et sauvegardez des fichiers entre votre ordinateur, vos disques et vos serveurs, avec la certitude
+        que chaque fichier est arrivé en entier. Pour macOS, Linux et Windows, et aussi dans le terminal.</p>
+      <p class="lede">L’IA est facultative et désactivée par défaut. Si vous l’activez, elle propose quoi faire des fichiers sélectionnés et répond
+        à des questions à leur sujet, avec votre propre clé ou avec un modèle local sur votre ordinateur.</p>
+      <p class="cta">
+        <a class="button" id="hero-download" href="#download"
+           data-macos="Télécharger pour macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/RsyncCommander.zip"
+           data-windows="Télécharger pour Windows" data-windows-href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-x64-setup.exe"
+           data-linux="Installer sur Linux" data-linux-href="#install">Télécharger</a>
+        <a class="other" href="#download">Autres systèmes</a>
+        <span class="version">Version @VERSION@, gratuit et open source (MIT)</span>
+      </p>
+    </div>
+    <figure class="hero-shot">
+      <img src="../assets/screenshots/fr/main.png" width="1200" height="820"
+           alt="Fenêtre de Rsync Commander&nbsp;: deux panneaux, cinq photos sélectionnées pour la sauvegarde">
+    </figure>
+  </div>
+</div>
+
+<section id="ai" class="ai">
+  <div class="wrap">
+    <h2>Une IA facultative, selon vos conditions</h2>
+    <p class="intro">Vous n’avez pas besoin de l’IA pour utiliser Rsync Commander&nbsp;: elle est désactivée par défaut et rien n’est envoyé nulle part. Si vous
+      l’activez, elle vous aide dans ce que vous faites déjà avec vos fichiers et n’agit jamais seule. Vous voyez chaque étape
+      avant son exécution, et ce qui est envoyé avant que cela ne quitte votre ordinateur.</p>
+    <div class="ai-rows">
+      <div class="ai-row">
+        <div class="ai-text">
+          <h3>Que faire des éléments sélectionnés&nbsp;?</h3>
+          <p>Sélectionnez des fichiers et dites ce que vous voulez, par exemple «&nbsp;prépare ça pour l’envoyer à un client&nbsp;». L’IA propose des étapes
+            parmi un ensemble fixe de ce que l’app sait faire&nbsp;: nouveau dossier, ZIP, PDF, conversion d’images, reconnaissance de texte,
+            sommes de contrôle, copie vers l’autre panneau. Vous décochez ce dont vous ne voulez pas, puis vous lancez le reste.</p>
+          <p class="privacy">Seuls les noms, les types et les tailles sont envoyés, jamais le contenu. Rien n’est supprimé ni écrasé.</p>
+        </div>
+        <figure><img src="../assets/screenshots/fr/ai-plan.png" width="820" height="460" loading="lazy"
+             alt="Que faire des éléments sélectionnés&nbsp;? (IA)&nbsp;: quatre étapes proposées pour cinq photos"></figure>
+      </div>
+      <div class="ai-row">
+        <div class="ai-text">
+          <h3>Des réponses directement dans l’app</h3>
+          <p>Posez vos questions sur les fichiers sélectionnés&nbsp;: résumer, traduire, décrire des photos, ou laisser le renommage par lot proposer
+            des noms d’après le contenu. L’IA trie aussi un dossier en désordre (avec annulation possible), résume une comparaison
+            de dossiers et explique pourquoi un transfert a échoué. Une recherche, des exclusions ou une planification de sauvegarde
+            se décrivent avec des mots, et l’IA remplit le formulaire.</p>
+        </div>
+        <figure><img src="../assets/screenshots/fr/ai-answer.png" width="660" height="540" loading="lazy"
+             alt="Réponse de l’IA dans l’app à propos de cinq photos sélectionnées"></figure>
+      </div>
+      <div class="ai-row">
+        <div class="ai-text">
+          <h3>Votre clé, votre choix</h3>
+          <p>Claude, OpenAI ou Gemini avec votre propre clé API, ou un modèle sur votre propre ordinateur via Ollama ou
+            LM Studio, et alors rien ne le quitte. Sans clé, le menu IA envoie les fichiers sélectionnés à Claude, ChatGPT ou
+            Gemini dans le navigateur, ou ouvre Claude Code, Gemini CLI ou Codex dans le dossier.</p>
+          <p class="privacy">L’IA est désactivée tant que vous ne l’activez pas, et les fichiers ne partent qu’au clic sur Envoyer.</p>
+        </div>
+        <figure><img src="../assets/screenshots/fr/settings-ai.png" width="864" height="680" loading="lazy"
+             alt="Réglages, IA avec clé&nbsp;: service, clé et modèle"></figure>
+      </div>
+    </div>
+    <div class="ai-more">
+      <div>
+        <h3>Claude peut utiliser l’app</h3>
+        <p>Via MCP (<code>rscc mcp</code>), Claude Desktop et Claude Code peuvent sauvegarder, copier et vérifier, et savoir
+          quel transfert a échoué aujourd’hui et pourquoi, uniquement dans les dossiers qu’ils sont autorisés à utiliser.</p>
+      </div>
+      <div>
+        <h3>Transcription vocale, en local</h3>
+        <p>Les enregistrements et les vidéos sont transformés en fichiers texte par whisper sur votre ordinateur. Les modèles se téléchargent et se gèrent
+          dans les Réglages&nbsp;; aucun audio n’est envoyé.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Fonctionnalités</h2>
+    <p class="intro">Tout ce que vous attendez d’un commander, et la copie est assurée par rsync&nbsp;: un transfert reprend là où il s’est arrêté,
+      et la comparaison des sommes de contrôle confirme que la copie est bien identique.</p>
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">~/fichiers</div>
+        <dl>
+          <dt>Des transferts fiables</dt>
+          <dd>Copie, déplacement et miroir avec vérification par somme de contrôle. Pause, annulation et reprise, limite de débit modifiable à la volée.</dd>
+          <dt>Serveurs via SSH</dt>
+          <dd>Parcourir, envoyer et télécharger directement dans un panneau, transfert de serveur à serveur et partages réseau SMB, AFP et NFS.</dd>
+          <dt>Outils</dt>
+          <dd>Comparaison de dossiers et de fichiers, recherche de fichiers et de doublons, sommes de contrôle, espace utilisé, renommage par lot.</dd>
+          <dt>Sauvegardes planifiées</dt>
+          <dd>À une heure donnée, chaque jour ou certains jours de la semaine, avec conservation des anciennes versions à part ou instantanés datés.</dd>
+        </dl>
+      </div>
+      <div class="pane">
+        <div class="pane-title">~/tout-le-reste</div>
+        <dl>
+          <dt>Écraser et supprimer</dt>
+          <dd>Suppression de fichiers rendant leur récupération difficile (<code>F8</code>), effacement d’une clé USB, d’une carte mémoire ou d’un disque externe entier (formater seulement, ou écraser d’abord), ou son renommage.</dd>
+          <dt>Terminal</dt>
+          <dd><code>rscc</code> pour les scripts et cron, et <code>rscc ui</code> avec deux panneaux comme mc, aussi via ssh.</dd>
+          <dt>Équipements réseau</dt>
+          <dd>Console série et envoi/téléchargement TFTP pour routeurs et switchs.</dd>
+          <dt>Comme à la maison</dt>
+          <dd>Onglets, favoris, glisser-déposer, aperçu et édition des fichiers&nbsp;; six langues, apparence claire et sombre, et un thème Norton / Volkov Commander.</dd>
+        </dl>
+      </div>
+    </div>
+    <p class="more"><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/FEATURES.md">Toutes les fonctionnalités en détail (en anglais)</a></p>
+
+    <div class="news">
+      <h3>Nouveautés de la 3.3</h3>
+      <p>Renommer une clé USB, une carte ou un disque externe (seul le nom change, les fichiers restent), choix de la méthode
+        pour effacer un périphérique entier (formater seulement, ou écraser d’abord&nbsp;; aussi les disques durs et SSD USB externes), dossiers par défaut
+        pour les deux panneaux, temps restant pour chaque transfert et protection plus poussée des clés, des mots de passe et des dossiers système
+        lorsqu’un assistant IA travaille avec vos fichiers. <a href="https://github.com/Lacike007/rsync-commander/releases/latest">Notes de version</a></p>
+    </div>
+  </div>
+</section>
+
+<section id="screens">
+  <div class="wrap">
+    <h2>Captures d’écran</h2>
+    <p class="intro">Linux (KDE), apparence sombre. Les fenêtres macOS et Windows ont la même disposition.</p>
+    <div class="shots">
+      <figure><img src="../assets/screenshots/fr/ai-menu.png" alt="Menu IA" loading="lazy">
+        <figcaption><strong>Menu IA</strong> à côté d’Outils</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/settings-mcp.png" alt="Réglages, MCP" loading="lazy">
+        <figcaption><strong>MCP</strong> pour Claude Desktop et Claude Code</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/tools.png" alt="Menu Outils" loading="lazy">
+        <figcaption><strong>Menu Outils</strong></figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/compare.png" alt="Comparaison de dossiers" loading="lazy">
+        <figcaption><strong>Comparaison de dossiers</strong>, le sens à choisir pour chaque fichier</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/space.png" alt="Ce qui occupe de l’espace" loading="lazy">
+        <figcaption><strong>Ce qui occupe de l’espace</strong></figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/duplicates.png" alt="Recherche de doublons" loading="lazy">
+        <figcaption><strong>Recherche de doublons</strong> par contenu</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/terminal-panes.png" alt="rscc ui, deux panneaux dans le terminal" loading="lazy">
+        <figcaption><strong><code>rscc ui</code></strong>, deux panneaux dans le terminal, aussi via ssh</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/terminal-commands.png" alt="commandes rscc dans le terminal" loading="lazy">
+        <figcaption><strong><code>rscc</code></strong> dans les scripts et cron, copie et vérification par sommes de contrôle</figcaption></figure>
+      <figure><img src="../assets/screenshots/fr/serial.png" alt="Console série" loading="lazy">
+        <figcaption><strong>Console série</strong> pour les équipements réseau</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="download">
+  <div class="wrap">
+    <h2>Télécharger</h2>
+    <p class="intro">Version @VERSION@. Les mises à jour arrivent comme il est d’usage sur chaque système&nbsp;: sous Windows
+      en un clic, sous Linux avec les mises à jour du système, sur Mac par un nouveau zip.</p>
+    <div class="systems">
+      <div class="system" id="dl-macos">
+        <h3 data-mine="votre système">macOS</h3>
+        <p>macOS 13 ou plus récent, Apple silicon et Intel.</p>
+        <ul>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/RsyncCommander.zip">Télécharger l’app (zip)</a>
+            <span class="file">RsyncCommander.zip</span></li>
+        </ul>
+        <p>Ou avec une seule commande, voir <a href="#install">Installation</a>.</p>
+        <p class="first-run"><b>Premier lancement&nbsp;:</b> l’app n’est pas encore signée avec un certificat Apple, macOS la bloque donc d’abord. Autorisez-la dans Réglages Système → Confidentialité et sécurité → <b>Ouvrir quand même</b>. <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.md#prebuilt-app">Pas à pas (en anglais)</a></p>
+      </div>
+      <div class="system" id="dl-windows">
+        <h3 data-mine="votre système">Windows</h3>
+        <p>Windows 10 ou 11, 64 bits. Aucun droit administrateur requis.</p>
+        <ul>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-x64-setup.exe">Télécharger l’installateur</a>
+            <span class="file">rsync-commander-@VERSION@-windows-x64-setup.exe</span></li>
+        </ul>
+        <p>Mises à jour suivantes&nbsp;: Aide → Rechercher les mises à jour… → Mettre à jour maintenant.</p>
+        <p class="first-run"><b>Premier lancement&nbsp;:</b> l’installateur n’est pas encore signé numériquement, Windows affiche donc la fenêtre «&nbsp;Windows a protégé votre ordinateur&nbsp;». Cliquez sur <b>Informations complémentaires → Exécuter quand même</b>. <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.md#windows">Pas à pas (en anglais)</a></p>
+      </div>
+      <div class="system" id="dl-linux">
+        <h3 data-mine="votre système">Linux</h3>
+        <p>Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22 (même base qu’Ubuntu 24.04), x86_64. La commande en une ligne de la section <a href="#install">Installation</a> fonctionne sur tous.</p>
+        <ul>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-linux-x86_64.tar.gz">Autres distributions (tar.gz)</a>
+            <span class="file">./install.sh à l’intérieur</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/tag/v@VERSION@">Paquets .deb</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="checks">Les sommes de contrôle SHA-256 de tous les fichiers figurent dans les <a href="https://github.com/Lacike007/rsync-commander/releases/tag/v@VERSION@">notes de version</a>.
+      L’installateur Windows inclut rsync, OpenSSH et d’autres programmes GPL issus de MSYS2&nbsp;; leur code source se trouve dans
+      <a href="https://github.com/Lacike007/rsync-commander-sources/releases/tag/v@VERSION@">rsync-commander-sources</a>.</p>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Installation depuis le terminal</h2>
+    <div class="steps">
+      <div>
+        <h3>macOS et Linux en une seule commande</h3>
+        <p>Télécharge la dernière version, vérifie sa somme de contrôle et l’installe pour votre utilisateur. Sur Ubuntu 24.04 et Mint 22 (où il n’y a pas de paquets PySide6), elle est installée depuis le tar.gz avec son propre environnement Python&nbsp;; l’app signale ensuite les nouvelles versions et ouvre la page de la version, ou relancez la commande (il n’y a pas de mises à jour via apt sur ces systèmes).</p>
+        <div class="cmd"><button type="button" data-copied="Copié">Copier</button><pre>curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh</pre></div>
+      </div>
+      <div>
+        <h3>Debian 13+, Ubuntu 25.04+, KDE neon&nbsp;: dépôt apt</h3>
+        <p>Étapes manuelles, seulement pour les systèmes qui fournissent PySide6 (pas Ubuntu 24.04 ni Mint 22&nbsp;: utilisez la commande en une ligne ci-dessus). Les mises à jour arrivent ensuite avec les mises à jour habituelles du système (Discover, <code>apt upgrade</code>).</p>
+        <div class="cmd"><button type="button" data-copied="Copié">Copier</button><pre>sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
+gpg --show-keys /usr/share/keyrings/rsync-commander.gpg
+sudo curl -fsSLo /etc/apt/sources.list.d/rsync-commander.sources https://lacike007.github.io/rsync-commander/rsync-commander.sources
+sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
+        <p class="note">Version terminal seulement (<code>rscc</code>, pour les serveurs sans bureau)&nbsp;: <code>sudo apt install rsync-commander-cli</code>.
+          Empreinte de la clé du dépôt&nbsp;: <code>@KEY@</code>. <code>gpg --show-keys</code> l’affiche par groupes de quatre&nbsp;: comparez-la sans les espaces, sur la première ligne (clé principale, <code>pub</code>). Si elle diffère, supprimez la clé téléchargée (<code>sudo rm /usr/share/keyrings/rsync-commander.gpg</code>) et n’allez pas plus loin. La même empreinte est publiée aussi dans le dépôt, dans <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.md">docs/INSTALL.md</a> (en anglais).</p>
+      </div>
+    </div>
+    <p class="more"><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.md">Détails de l’installation (en anglais)</a>&nbsp;: prérequis, versions de rsync, compilation depuis les sources.</p>
+  </div>
+</section>
+
+<section id="docs">
+  <div class="wrap">
+    <h2>Aide et documentation</h2>
+    <ul class="links">
+      <li><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/HOWTO.md">Guide pratique (en anglais)</a>
+        <span>Des recettes pas à pas&nbsp;; le même guide s’ouvre avec le bouton&nbsp;? dans l’app.</span></li>
+      <li><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/FEATURES.md">Toutes les fonctionnalités (en anglais)</a>
+        <span>Ce que fait chaque chose et ce qu’il est bon de savoir.</span></li>
+      <li><a href="https://github.com/Lacike007/rsync-commander/blob/main/SECURITY.md">Sécurité (en anglais)</a>
+        <span>Comment l’app protège vos données et comment signaler une vulnérabilité.</span></li>
+      <li><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/DEVELOPMENT.md">Développement (en anglais)</a>
+        <span>Compilation, tests, licences des composants inclus.</span></li>
+      <li><a href="https://github.com/Lacike007/rsync-commander/issues/new/choose">Signaler un bug ou proposer une idée</a>
+        <span>Via GitHub Issues.</span></li>
+      <li><a href="https://github.com/Lacike007/rsync-commander/discussions">Poser une question</a>
+        <span>Via GitHub Discussions.</span></li>
+      <li><a href="mailto:rsynccommander.relapse181@passmail.net">Écrire un e-mail</a>
+        <span>Aucun compte GitHub requis&nbsp;: rsynccommander.relapse181@passmail.net</span></li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Rsync Commander est un logiciel libre sous <a href="https://github.com/Lacike007/rsync-commander/blob/main/LICENSE">licence MIT</a>.
+      C’est un projet indépendant, sans lien avec les auteurs de rsync, de Total Commander ni de Norton Commander.</p>
+    <p><a href="https://github.com/Lacike007/rsync-commander">Code source sur GitHub</a></p>
+  </div>
+</footer>
+
+<nav class="keybar" aria-label="Sections de la page">
+  <a href="#ai"><b>1</b><span>IA</span></a>
+  <a href="#features"><b>2</b><span>Fonctions</span></a>
+  <a href="#screens"><b>3</b><span>Captures</span></a>
+  <a href="#download"><b>4</b><span>Télécharger</span></a>
+  <a href="#install"><b>5</b><span>Installer</span></a>
+  <a href="#docs"><b>6</b><span>Aide</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>7</b><span>Versions</span></a>
+  <a href="#lang"><b>8</b><span>Langue</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander"><b>10</b><span>GitHub</span></a>
+</nav>
+
+</body>
+</html>

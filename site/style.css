@@ -57,6 +57,10 @@ code { background: var(--code-bg); padding: .05em .3em; border-radius: 3px; }
 .top nav a { color: #dfe8ff; text-decoration: none; }
 .top nav a:hover { text-decoration: underline; }
 .top nav a[aria-current] { color: var(--nc-yellow); }
+.top nav a.flag { display: inline-flex; align-items: center; line-height: 0; }
+.top nav a.flag img { display: block; width: 24px; height: 16px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(255, 255, 255, .35); opacity: .75; }
+.top nav a.flag:hover img, .top nav a.flag:focus-visible img { opacity: 1; }
+.top nav a.flag[aria-current] img { opacity: 1; box-shadow: 0 0 0 2px var(--nc-yellow); }
 
 /* ---------- hero: the blue panel ---------- */
 .hero {
