@@ -1397,9 +1397,15 @@ try:
         (_mir_src / "innocent").symlink_to(_fh / ".ssh" / "work_key")
         (_mir_dst / "old link").symlink_to(_mir_src / "a.txt")
         _t = _run_transfer(_on, mode="mirror", sources=[str(_mir_src)], destination=str(_mir_dst))
-        check("mcp --allow-changes: zrkadlenie neprenesie zdrojový odkaz a zmaže cudzí odkaz v cieli",
+        # openrsync (systémový rsync v macOS, keď nie je nový z brew) bez -l odkazy v cieli „preskakuje“ a nezmaže ich
+        # (varovanie „skipping symlink“): odkaz navyše v cieli tam ostane (nič sa nestratí, len zrkadlo nie je presné).
+        _open_rs = sys.platform == "darwin" and any(
+            "openrsync" in subprocess.run([r, "--version"], capture_output=True, text=True, errors="replace").stdout
+            for r in next(([d + "/rsync"] for d in ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin")
+                           if os.path.exists(d + "/rsync")), []))
+        check("mcp --allow-changes: zrkadlenie neprenesie zdrojový odkaz a zmaže cudzí odkaz v cieli (openrsync ho nechá)",
               _t.state == "succeeded" and (_mir_dst / "a.txt").exists() and not os.path.lexists(_mir_dst / "innocent")
-              and not os.path.lexists(_mir_dst / "old link"), str(_t.summary()))
+              and (_open_rs or not os.path.lexists(_mir_dst / "old link")), str(_t.summary()))
     # move zdroja, ktorý obsahuje dno alebo je domovom
     _moves = {t: _transfer_error(_on, mode="move", sources=[str(_fh / t) if t else str(_fh)], destination=str(work / "mv"), dry_run=True)
               for t in ("", ".config", ".local", ".local/share", "Library", ".config/fish")}
@@ -1625,17 +1631,34 @@ try:
             _timed_out = False
         except subprocess.TimeoutExpired:
             _timed_out = True
-        _alive = True
-        _grandchild = int(_pid_file.read_text()) if _pid_file.exists() else 0
-        for _ in range(50):
+        # Vnuk po zabití môže ostať ako zombie (v kontajneri CI je PID 1 proces, ktorý siroty neodpratúva): kill(pid, 0)
+        # pri zombie uspeje, preto sa stav číta zvlášť; zombie je mŕtvy. Chýbajúci súbor s PID = test zlyhá (nie kill(0, 0)).
+        def _pid_alive(pid):
+            if pid <= 0:
+                return False
             try:
-                os.kill(_grandchild, 0)
-                time.sleep(0.1)
+                os.kill(pid, 0)
             except OSError:
+                return False
+            try:
+                with open(f"/proc/{pid}/stat", "rb") as _f:
+                    return _f.read().rsplit(b")", 1)[1].split()[0] != b"Z"
+            except (OSError, IndexError):
+                pass
+            try:
+                _st = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, timeout=10).stdout.strip()
+                return bool(_st) and not _st.startswith("Z")
+            except (OSError, subprocess.SubprocessError):
+                return True
+        _grandchild = int(_pid_file.read_text() or 0) if _pid_file.exists() else 0
+        _alive = True
+        for _ in range(100):
+            if not _pid_alive(_grandchild):
                 _alive = False
                 break
+            time.sleep(0.1)
         check("mcp: po vypršaní limitu sa zruší celá skupina procesov (vnuk nezostane)",
-              _timed_out and not _alive and time.monotonic() - _began < 15, f"{_timed_out} {_alive}")
+              _timed_out and _grandchild > 0 and not _alive and time.monotonic() - _began < 30, f"{_timed_out} {_alive} {_grandchild}")
 
     # Jedna očista pre terminál aj MCP: kategórie Cc, Cf, Cs, Zl, Zp, selektory variantov a „tag“ znaky.
     _nasty = "a\x1bb\u202ec\u2028d\ufe0fe\U000e0041f\U000e0100g\x85h\ud800i\u00adj"
@@ -1912,6 +1935,74 @@ try:
             check("mcp: move s odkazmi povie, že odkazy ostali v zdroji (a naozaj ostali)",
                   _s.get("skipped_links") == 2 and "remain in the source" in _s.get("links_note", "") and os.path.lexists(_lk / "l1")
                   and not (_lk / "a.txt").exists(), str(_s))
+            # Presun nesmie zmazať odkazy zo zdroja ani s openrsync (maže odkazy, ktoré neprenáša): odkazy idú medzi vzory vynechania.
+            _saved_eng_mv = os.environ.get("RSYNCCOMMANDER_ENGINE")
+            try:
+                for _label_mv, _eng_mv in _engines:
+                    os.environ["RSYNCCOMMANDER_ENGINE"] = _eng_mv
+                    _slug = "".join(c for c in _label_mv if c.isascii() and c.isalnum())
+                    for _contents_mv in (False, True):
+                        _mvs = work / f"mvl src {_slug}{int(_contents_mv)}"
+                        _mk4(_mvs, {"a.txt": "a", "sub/b.txt": "b", "sub/deep/c.txt": "c", "keep dir/d.txt": "d"})
+                        _weird = "we[ir]d*?\\ link "
+                        _links_mv = {"flink": "a.txt", "dlink": "sub", "dangling": "does-not-exist", "sp ace link": "a.txt", **({} if rscc.ON_WINDOWS else {_weird: "a.txt", "back\\slash": "a.txt", "br]acket": "a.txt", "sub/back\\x": "b.txt"}),
+                                     "sub/deep/nested": "../b.txt", "keep dir/up": "../sub"}
+                        for _n, _tg in _links_mv.items():
+                            os.symlink(_tg, _mvs / _n)
+                        _dst_mv = work / f"mvl dst {_slug}{int(_contents_mv)}"
+                        _t = _run_transfer(_on4, mode="move", sources=[str(_mvs)], destination=str(_dst_mv), contents=_contents_mv)
+                        _base = _dst_mv if _contents_mv else _dst_mv / _mvs.name
+                        _links_left = all(os.path.islink(_mvs / _n) and os.readlink(_mvs / _n) == _tg for _n, _tg in _links_mv.items())
+                        _links_copied = any(os.path.lexists(_base / _n) for _n in _links_mv)
+                        check(f"mcp move ({_label_mv}, contents={_contents_mv}): odkazy (súbor, priečinok, visiaci, medzera, [*?\\, vnorené) ostanú v zdroji, v cieli nie sú, súbory sa presunú",
+                              _t.state == "succeeded" and _links_left and not _links_copied
+                              and all((_base / f).read_text() == v for f, v in (("a.txt", "a"), ("sub/b.txt", "b"), ("sub/deep/c.txt", "c"), ("keep dir/d.txt", "d")))
+                              and not any((_mvs / f).exists() and not os.path.islink(_mvs / f) and (_mvs / f).is_file() for f in ("a.txt", "sub/b.txt", "sub/deep/c.txt", "keep dir/d.txt")),
+                              f"{_t.summary()} left={_links_left} copied={_links_copied} {sorted(os.listdir(_mvs)) if _mvs.exists() else None}")
+                        _sm = _t.summary()
+                        check(f"mcp move ({_label_mv}): links_note a skipped_links zodpovedajú ({len(_links_mv)} odkazov)",
+                              _sm.get("skipped_links") == len(_links_mv) and "remain in the source" in _sm.get("links_note", ""), str(_sm))
+                    # kopírovanie a zrkadlenie sa nemenia: odkazy sa neprenesú, zdroj ostane celý
+                    _cps = work / f"mvl cp {_slug}"
+                    _mk4(_cps, {"a.txt": "a"})
+                    os.symlink("a.txt", _cps / "l1")
+                    _t = _run_transfer(_on4, mode="copy", sources=[str(_cps)], destination=str(work / f"mvl cpd {_slug}"))
+                    _t2 = _run_transfer(_on4, mode="mirror", sources=[str(_cps)], destination=str(work / f"mvl mir {_slug}"))
+                    check(f"mcp ({_label_mv}): copy a mirror s odkazmi: súbor prenesený, odkaz nie, zdroj nedotknutý",
+                          _t.state == "succeeded" and _t2.state == "succeeded" and (work / f"mvl cpd {_slug}" / _cps.name / "a.txt").exists()
+                          and not os.path.lexists(work / f"mvl cpd {_slug}" / _cps.name / "l1") and os.path.islink(_cps / "l1")
+                          and (_cps / "a.txt").exists(), f"{_t.summary()} {_t2.summary()}")
+                    # priveľa odkazov: presun sa odmietne a nič sa nepohne
+                    _saved_cap = rscc_mcp.MOVE_LINKS_LIMIT
+                    rscc_mcp.MOVE_LINKS_LIMIT = 2
+                    try:
+                        _many = work / f"mvl many {_slug}"
+                        _mk4(_many, {"a.txt": "a"})
+                        for _i in range(3):
+                            os.symlink("a.txt", _many / f"l{_i}")
+                        _refusal = _transfer_error(_on4, mode="move", sources=[str(_many)], destination=str(work / f"mvl manyd {_slug}"))
+                    finally:
+                        rscc_mcp.MOVE_LINKS_LIMIT = _saved_cap
+                    check(f"mcp move ({_label_mv}): priveľa odkazov v zdroji = presun sa odmietne, nič sa nepohne",
+                          bool(_refusal) and "too many symbolic links" in _refusal and (_many / "a.txt").exists()
+                          and all(os.path.islink(_many / f"l{_i}") for _i in range(3)) and not (work / f"mvl manyd {_slug}").exists(), str(_refusal))
+                    # prehliadka na limite = presun sa odmietne (nevieme, koľko odkazov v zdroji je)
+                    _saved_scan = rscc_mcp.LINK_SCAN_ENTRIES
+                    rscc_mcp.LINK_SCAN_ENTRIES = 3
+                    try:
+                        _big_mv = work / f"mvl big {_slug}"
+                        _mk4(_big_mv, {f"f{_i}": "x" for _i in range(10)})
+                        os.symlink("f0", _big_mv / "zz")
+                        _refusal2 = _transfer_error(_on4, mode="move", sources=[str(_big_mv)], destination=str(work / f"mvl bigd {_slug}"))
+                    finally:
+                        rscc_mcp.LINK_SCAN_ENTRIES = _saved_scan
+                    check(f"mcp move ({_label_mv}): prehliadka zdroja na limite = presun sa odmietne",
+                          bool(_refusal2) and "too large" in _refusal2 and "symbolic links" in _refusal2 and (_big_mv / "f0").exists(), str(_refusal2))
+            finally:
+                if _saved_eng_mv is None:
+                    os.environ.pop("RSYNCCOMMANDER_ENGINE", None)
+                else:
+                    os.environ["RSYNCCOMMANDER_ENGINE"] = _saved_eng_mv
             _saved_limit = rscc_mcp.LINK_SCAN_ENTRIES
             rscc_mcp.LINK_SCAN_ENTRIES = 3
             try:
@@ -2881,8 +2972,10 @@ def _capture8(server, args, via_call=False):
 def _rsync_names8(source_arg, dest, listing):
     exf = _r8 / "ex.txt"
     exf.write_text(listing, encoding="utf-8")
+    # openrsync (macOS bez brew rsync) píše mená s iným ako UTF-8 bajtami („\\#237“, zlé bajty): dekódovať tolerantne;
+    # kontroly nižšie sa pozerajú len na ASCII konce mien a na .ssh/.aws.
     out = subprocess.run([_rsyncs[0], "-rn", "--out-format=%n", "--exclude-from=" + str(exf), "--", source_arg, str(dest) + "/"],
-                         capture_output=True, text=True).stdout
+                         capture_output=True, text=True, errors="replace").stdout
     return [line for line in out.split("\n") if line and not line.endswith("/")]
 
 
@@ -3219,17 +3312,17 @@ try:
     _cpu8 = time.process_time() - _cpu0
     # Medze podľa systému = namerané + ~5 % (každý systém má iné miesta s údajmi, preto iný počet vzorov). Meria sa cez
     # Server.call (ako ide skutočná prevádzka: rozsah vyrovnávacej pamäte _IDENT.scope), nie cez tool_start_transfer priamo:
-    #   macOS   2026-12: 6685 vzorov, 663 804 B, 17 407 volaní (priamym volaním bez rozsahu bolo 52 361) → 7020 / 700 000 / 18 300
+    #   macOS   2026-12: 6685 vzorov, 663 804 B, 18 758 volaní v CELOM behu (samostatné meranie dalo 17 407; v celom behu sú v procese ďalšie pamäte a cache; priamym volaním bez rozsahu bolo 52 361) → 7020 / 700 000 / 19 700
     #   Windows: vzory a bajty z merania 2026-12 (5862 vzorov, 544 581 B) → 6160 / 572 000; volania cez Server.call NEMERANÉ
-    #            (priamym volaním 8 238), preto zatiaľ medza macOS 18 300; po prvom behu na Windowse ju zúžiť
-    #   Linux: NEMERANÉ → medze macOS (7020 / 700 000 / 18 300); po prvom behu na Linuxe ich zúžiť
+    #            (priamym volaním 8 238), preto zatiaľ medza macOS 19 700; po prvom behu na Windowse ju zúžiť
+    #   Linux: NEMERANÉ → medze macOS (7020 / 700 000 / 19 700); po prvom behu na Linuxe ich zúžiť
     if rscc_mcp.core.ON_WINDOWS:
-        _bound8 = (6160, 572_000, 18300)
+        _bound8 = (6160, 572_000, 19700)
     else:
-        _bound8 = (7020, 700_000, 18300)
+        _bound8 = (7020, 700_000, 19700)
     WIDE_FS_CALLS_MAX = _bound8[2]
     check("mcp --allow-changes: kopírovanie do domova – počet vzorov ≤ %d, súbor ≤ %d B, príprava ≤ %d volaní stat/scandir (a poistka < 10 s CPU); "
-          "namerané (cez Server.call): macOS 6685 / 663 804 B / 17 407, Windows 5862 / 544 581 B / volania nemerané (Linux nemerané)" % _bound8,
+          "namerané (cez Server.call): macOS 6685 / 663 804 B / 18 758 (celý beh), Windows 5862 / 544 581 B / volania nemerané (Linux nemerané)" % _bound8,
           isinstance(_res, tuple) and len(_res[1].split("\n")) <= _bound8[0] and len(_res[1].encode()) <= _bound8[1]
           and _fs_calls["n"] <= WIDE_FS_CALLS_MAX and _cpu8 < 10,
           f"{len(_res[1].split(chr(10))) if isinstance(_res, tuple) else _res} fs-volaní={_fs_calls['n']} cpu={_cpu8:.2f}s")

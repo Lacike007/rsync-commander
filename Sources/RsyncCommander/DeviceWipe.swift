@@ -1205,7 +1205,7 @@ enum DeviceWipe {
             let f = Fake(list: { f in f.listCalls == 1 ? dev : (f.eraseCalls >= 1 ? swapped : unmounted) },
                          erase: { _, _, _ in busy }, format: { _ in ok })
             let r = run(f)
-            expect(!r.ok && f.eraseCalls == 1 && f.formatCalls == 0 && r.message.contains(L("nič sa nevymazalo")) && !r.overwritten,
+            expect(!r.ok && f.eraseCalls == 1 && f.formatCalls == 0 && r.message.contains(L("Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova.")) && !r.overwritten,
                    "wipe: zmena zariadenia medzi pokusmi zastaví ďalšie prepisovanie")
             var otherSerial = unmounted; otherSerial.serial = "S2"
             let g = Fake(list: { f in f.listCalls == 1 ? dev : (f.listCalls == 2 ? unmounted : otherSerial) }, erase: { _, _, _ in busy }, format: { _ in ok })
@@ -1217,7 +1217,7 @@ enum DeviceWipe {
             let f = Fake(list: normalList, erase: { _, _, _ in busy }, format: { _ in ok })
             f.written = true
             let r = run(f)
-            expect(!r.ok && !r.needsAdmin && !r.cancelled && r.message.hasPrefix(L("macOS ešte zapisuje na zariadenie (asi dopisuje skoršie prepisovanie), preto sa nenaformátovalo.").prefix(30))
+            expect(!r.ok && !r.needsAdmin && !r.cancelled && r.message.hasPrefix(L("macOS ešte zapisuje na zariadenie (asi dopisuje skoršie prepisovanie), preto sa nenaformátovalo. Počkajte, kým jeho činnosť ustane, a skúste to znova."))
                    && f.t >= 900 && f.formatCalls == 0, "wipe: busy so zápismi = dopisovanie, nie heslo správcu (\(r.message))")
             expect(f.waits == [busyText, "", longWait, ""], "wipe: oznámenia čakania (\(f.waits))")
             let g = Fake(list: normalList, erase: { _, _, _ in busy }, format: { _ in ok })
@@ -1228,7 +1228,7 @@ enum DeviceWipe {
         do {
             let f = Fake(list: normalList, erase: { _, _, _ in ok }, format: { _ in busy })
             let r = run(f, cancelled: { f.formatCalls >= 1 })
-            expect(!r.ok && r.cancelled && r.overwritten && f.formatCalls == 1 && r.message.contains(L("naformátovalo")),
+            expect(!r.ok && r.cancelled && r.overwritten && f.formatCalls == 1 && r.message.contains(L("Prepisovanie dobehlo, ale po zrušení sa zariadenie nenaformátovalo. Je prepísané nulami a bez oddielov.")),
                    "wipe: prepisovanie dobehlo + zrušenie pred formátom = prepísané, nenaformátované (\(r.message))")
         }
         // Zrušené počas prepisovania; druhá žiadosť ukončí čakanie a ďalší pokus o formát sa už nespustí.
@@ -1247,7 +1247,7 @@ enum DeviceWipe {
             let f = Fake(list: { f in f.listCalls <= 2 ? (f.listCalls == 1 ? dev : unmounted) : swapped },
                          erase: { _, _, _ in ok }, format: { _ in busy })
             let r = run(f, method: .format)
-            expect(!r.ok && f.formatCalls == 0 && r.message.contains(L("nič sa nevymazalo")), "wipe format: zmena pred prvým eraseDisk")
+            expect(!r.ok && f.formatCalls == 0 && r.message.contains(L("Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova.")), "wipe format: zmena pred prvým eraseDisk")
         }
         // Priebeh: neklesá, škála sa neberie, najviac 0,99 do dokončenia formátu.
         do {
@@ -1281,7 +1281,7 @@ enum DeviceWipe {
             h.baseIdentity = { _ in infoCalls += 1; return infoCalls == 1 || infoCalls == 3 ? nil : dev.baseIdentity }
             let r = wipe(dev, fs: .exfat, label: "Foto", method: .overwrite, progress: { _ in }, cancelled: { f.cancelFlag },
                          waiting: { _ in }, stopWaiting: { false }, hooks: h)
-            expect(r.cancelled && f.formatCalls == 3 && r.message.contains(L("naformátované")), "wipe: ojedinelé zlyhanie info nekončí čakanie (\(f.formatCalls), \(r.message))")
+            expect(r.cancelled && f.formatCalls == 3 && r.message.contains(L("Prepisovanie zrušené – zariadenie je prepísané len čiastočne, ale naformátované ako \(FileSystem.exfat.title) „\("Foto")“.")), "wipe: ojedinelé zlyhanie info nekončí čakanie (\(f.formatCalls), \(r.message))")
             let g = Fake(list: normalList, erase: { f, _, c in f.cancelFlag = true; _ = c(); return Output(status: 15, out: "", err: "") }, format: { _ in busy })
             var h2 = hooks(g, base: dev.baseIdentity)
             h2.baseIdentity = { _ in nil }
@@ -1297,14 +1297,14 @@ enum DeviceWipe {
             expect(r.ok && f.formatCalls == 2, "wipe format: po spustenom eraseDisk sa ďalší pokus porovná len podľa základu (\(f.formatCalls), \(r.message))")
             let g = Fake(list: { f in f.listCalls == 1 ? dev : (f.listCalls == 2 ? unmounted : swapped) }, erase: { _, _, _ in ok }, format: { _ in busy })
             let lost = run(g, method: .format)
-            expect(!lost.ok && g.formatCalls == 0 && lost.message.contains(L("nič sa nevymazalo")), "wipe format: zmena pred eraseDisk = nič sa nevymazalo")
+            expect(!lost.ok && g.formatCalls == 0 && lost.message.contains(L("Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova.")), "wipe format: zmena pred eraseDisk = nič sa nevymazalo")
             let h = Fake(list: normalList, erase: { _, _, _ in ok }, format: { f in f.formatCalls >= 1 ? ok : ok })
             var hh = hooks(h, base: dev.baseIdentity)
             var baseCalls = 0
             hh.baseIdentity = { _ in baseCalls += 1; return "iný odtlačok" }
             hh.run = { _, args, _ in if args.first == "eraseDisk" { h.formatCalls += 1; return busy }; return ok }
             let m = wipe(dev, fs: .exfat, label: "Foto", method: .format, progress: { _ in }, cancelled: { false }, hooks: hh)
-            expect(!m.ok && h.formatCalls == 1 && !m.message.contains(L("nič sa nevymazalo")) && m.message.contains(L("nový oddiel sa nevytvoril")),
+            expect(!m.ok && h.formatCalls == 1 && !m.message.contains(L("Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova.")) && m.message.contains(L("Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.")),
                    "wipe format: zmena po spustenom eraseDisk nehlási „nič sa nevymazalo“ (\(m.message))")
         }
         // Prepisovanie dobehlo celé, formát je potom dlho zaneprázdnený: výsledok drží `overwritten` a pravdivý text.
@@ -1344,7 +1344,7 @@ enum DeviceWipe {
             expect(again.ok && !again.overwritten && ran.count == 2, "admin: zariadenie ešte pripojené (rovnaký odtlačok) prejde")
             ran = []
             let swap = wipeAsAdmin(dev, fs: .exfat, label: "Foto", method: .overwrite, reference: first.reference, hooks: adminHooks(swapped))
-            expect(!swap.ok && ran == ["/usr/bin/true"] && swap.message.contains(L("nič sa nevymazalo")), "admin: vymenený kľúč sa odmietne a príkaz sa nespustí")
+            expect(!swap.ok && ran == ["/usr/bin/true"] && swap.message.contains(L("Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nevymazalo. Vyberte ho znova.")), "admin: vymenený kľúč sa odmietne a príkaz sa nespustí")
             ran = []
             var otherSerial = unmounted; otherSerial.serial = "S2"
             let serial = wipeAsAdmin(dev, fs: .exfat, label: "Foto", method: .overwrite, reference: first.reference, hooks: adminHooks(otherSerial))

@@ -1972,11 +1972,15 @@ if modeFlag("--guard-selftest") != nil {
     let base = (NSTemporaryDirectory() as NSString).appendingPathComponent("rsc-guard-" + UUID().uuidString)
     try? fm.createDirectory(atPath: base, withIntermediateDirectories: true)
     // realpath(3), nie Foundation (tá z „/private/var“ spraví „/var“)
+    #if os(Windows)
+    let root = URL(fileURLWithPath: base).resolvingSymlinksInPath().path   // Windows nemá realpath; „/private/var“ je len vec macOS
+    #else
     let root: String = {
         guard let p = realpath(base, nil) else { return URL(fileURLWithPath: base).resolvingSymlinksInPath().path }
         defer { free(p) }
         return String(cString: p)
     }()
+    #endif
     func put(_ path: String, _ text: String = "x") {
         try? fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
         fm.createFile(atPath: path, contents: Data(text.utf8))

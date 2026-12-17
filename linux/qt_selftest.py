@@ -4224,7 +4224,8 @@ esac
         answers["box"] = "Zrušiť prístup"
         window.forget_pair()
         wait(lambda: pair_log.read_text() and window.pending == 0, 10)
-        check(pair_log.read_text().strip().endswith("--pair-forget srvA:/x srvB:/y"), f"zrušenie prístupu: argumenty jadra {pair_log.read_text()!r}")
+        # Do toho istého záznamu môže medzitým zapísať aj automatické obnovenie panela (--list-json): hľadá sa riadok, nie koniec.
+        check(any(line.endswith("--pair-forget srvA:/x srvB:/y") for line in pair_log.read_text().splitlines()), f"zrušenie prístupu: argumenty jadra {pair_log.read_text()!r}")
         warned.clear()
         pair_state["pair"] = "nothing"
         window.forget_pair()

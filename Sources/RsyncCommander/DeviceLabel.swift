@@ -388,7 +388,7 @@ enum DeviceLabel {
         let p = Fake(vol("exfat"))
         p.output = DeviceWipe.Output(status: 1, out: "", err: "Error: -69842: Couldn't rename: ownership of the volume is required\n")
         r = rename("disk4s1", to: "NOVE", identity: p.volume.identity, hooks: hooks(p))
-        expect(!r.ok && r.needsAdmin && r.message.contains("správcu"), "oprávnenia: text o správcovi a Diskovej utilite")
+        expect(!r.ok && r.needsAdmin && r.message.contains(L("Tento zväzok vyžaduje práva správcu – premenujte ho v Diskovej utilite.")), "oprávnenia: text o správcovi a Diskovej utilite")
         let q = Fake(vol("exfat"))
         q.output = DeviceWipe.Output(status: 1, out: "Started rename\n", err: "\nError: -69847: Couldn't rename the volume\nVeľa ďalšieho\n")
         r = rename("disk4s1", to: "NOVE", identity: q.volume.identity, hooks: hooks(q))

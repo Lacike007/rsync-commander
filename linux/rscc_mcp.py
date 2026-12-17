@@ -102,6 +102,7 @@ class Transfer:
         self.skip_list: str | None = None   # súbor s chránenými vzormi; zmaže sa po prenose
         self.skipped_links = 0              # symbolické odkazy v miestnom zdroji (neprenášajú sa)
         self.links_complete = True          # False: spočítanie sa zastavilo na limite, odkazov je aspoň toľko
+        self.move_remote = False            # presun má zdroj na serveri: odkazy tam sa neprehliadajú (maže ich cudzí rsync, ak vôbec)
         self.skipped_protected = 0          # mená zo zdroja vynechané presným vzorom: v cieli by padli do chráneného miesta
         self.skipped_hardlinks = 0          # súbory zo zdroja vynechané: pevný odkaz na súbor s prihlasovacími údajmi
         self.hardlinks_complete = True      # False: kontrola pevných odkazov je neúplná (inody údajov alebo prehliadka zdroja sa zastavili na limite)
@@ -135,7 +136,12 @@ class Transfer:
             count = f"{'at least ' if not self.links_complete else ''}{self.skipped_links}"
             info["links_note"] = (f"{count} symbolic link(s) in the source were skipped on purpose: links are never copied, "
                                   f"so they are neither in the destination nor part of the verification."
-                                  + (" The links were NOT moved: they remain in the source folder." if self.mode == "move" else ""))
+                                  + (" The links were NOT moved: they were left out of the move, so they remain in the source folder."
+                                     if self.mode == "move" else ""))
+        if self.mode == "move" and self.move_remote:
+            info["links_note"] = (info.get("links_note", "") + (" " if info.get("links_note") else "")
+                                  + "Symbolic links in a source on a server were not checked: links are never copied, and the "
+                                    "server's own rsync decides whether it leaves them in the source (some versions delete them).")
         if self.floor_left_out:
             info["credentials_note"] = FLOOR_NOTE
         if self.skipped_protected:
@@ -763,7 +769,20 @@ class Server:
             job = {"plan": plan, "inodes": inodes or None, "destination": destination, "write": mode != "verify",
                    "contents": contents, "allow": self.allow_changes,
                    "widened": _widened_matchers(sources, destination, contents, mode, self.allow_changes)}
-        skipped_links, links_complete = _scan_links(sources, job, scan_state)
+        skipped_links, links_complete = _scan_links(sources, job, scan_state, collect=mode == "move")
+        move_links: list[tuple[str, ...]] = []
+        if mode == "move" and any(not core.is_remote(s) for s in sources):
+            # Presun: rsync s --remove-source-files maže zo zdroja aj odkazy, ktoré neprenáša (openrsync v macOS to robí), takže
+            # každý odkaz v zdroji ide do súboru so vzormi: vynechaná položka sa nekopíruje ani nemaže. Bez úplného zoznamu
+            # (prehliadka na limite, príliš veľa odkazov, meno, ktoré sa vzorom zapísať nedá) sa presun odmietne.
+            move_links = list(scan_state["links"])
+            if not links_complete and not scan_state["links_over"]:
+                raise ToolError("the source is too large (or too slow to read) to check it for symbolic links before moving: links "
+                                "are never moved, and a move could delete them. Copy instead, or move its subfolders one by one")
+            if (scan_state["links_over"]
+                    or any("," in part or "\n" in part or "\r" in part or "\0" in part for rel in move_links for part in rel)):
+                raise ToolError("the source contains too many symbolic links to move it safely (or they could not all be listed): "
+                                "links are never moved, and a move could delete them. Copy instead, or move a smaller part")
         # Kontrola pevných odkazov je úplná, keď sa pozbierali inody všetkých miest s údajmi (inodes_complete) a prehliadka
         # zdroja prešla všetko v limite pre túto kontrolu (hl_complete; bez súborov s viac menami v miestach s údajmi sa
         # nehľadá nič, takže nie je čo zmeškať).
@@ -871,6 +890,9 @@ class Server:
             for rel in pre_hits + hard_hits:
                 floor += _exact_excludes(rel)
             excludes = list(dict.fromkeys(floor))
+        for rel in move_links:
+            excludes += _exact_excludes(rel)
+        excludes = list(dict.fromkeys(excludes))
         if pre_hits or hard_hits:
             skipped_names = (len(pre_hits), len(hard_hits))
         else:
@@ -901,9 +923,12 @@ class Server:
             # Riadok s # alebo ; na začiatku by bol komentár – taká maska sa zapíše ako [#]… Jadro súbor „rsc-…“ po
             # prenose zmaže samo; inak ho zmaže tento server.
             # Masky AI idú s predponou „- “: nikdy to nie je pravidlo rsyncu (ani „!“, ktoré vymaže zoznam, ani „+ x“),
-            # vždy obyčajný vzor vynechania; vzory servera (chránené miesta) idú prvé a nič ich nezruší.
-            lines = [("[" + e[0] + "]" + e[1:]) if e[:1] in "#;" and e else e for e in excludes]
-            lines += ["- " + m for m in dict.fromkeys(masks)]
+            # vždy obyčajný vzor vynechania (vynechanie nikdy nič neodkryje, takže poradie chránené miesta neoslabí).
+            # Masky AI idú PRED vzory servera: openrsync (systémový rsync v macOS) berie „- !“ ako vymazanie zoznamu pravidiel
+            # a zmazal by všetko, čo je napísané skôr – pri zrkadlení by --delete zmazal chránené miesta v cieli. Vymazanie
+            # tak zasiahne najviac masky samotné; vynechávacie pravidlá spredu chránené miesta nijako neodkryjú.
+            lines = ["- " + m for m in dict.fromkeys(masks)]
+            lines += [("[" + e[0] + "]" + e[1:]) if e[:1] in "#;" and e else e for e in excludes]
             handle, skip_list = tempfile.mkstemp(prefix="rsc-mcp-", suffix=".txt")
             SKIP_LISTS.add(skip_list)
             try:
@@ -938,6 +963,7 @@ class Server:
                 transfer.allow = self.allow_changes
                 transfer.floor_left_out = floor_touched
                 transfer.skipped_links, transfer.links_complete = skipped_links, links_complete
+                transfer.move_remote = mode == "move" and any(core.is_remote(s) for s in sources)
                 transfer.skipped_protected, transfer.skipped_hardlinks = skipped_names
                 if job and scan_state.get("lookalike"):
                     transfer.lookalike = scan_state["lookalike"]["count"]
@@ -2974,6 +3000,7 @@ def _is_link(path: str) -> bool:
 # súborový systém) sa vynechajú PRESNÝM vzorom; a pevné odkazy na súbory s prihlasovacími údajmi.
 TREE_SCAN_ENTRIES = 2_000_000    # položiek v priečinkoch na ceste k chráneným miestam (ostatné priečinky len v rámci LINK_SCAN_*)
 TREE_SCAN_SECONDS = 30.0
+MOVE_LINKS_LIMIT = 2000          # odkazov v zdroji presunu, ktoré sa vynechajú vzormi; viac = presun sa odmietne
 TREE_HITS_LIMIT = 2000           # viac vynechaných mien = prenos sa odmietne
 HARDLINK_FILES_LIMIT = 2000      # súborov v JEDNOM mieste s prihlasovacími údajmi, ktorých inody sa zbierajú
 HARDLINK_BROWSER_LIMIT = 20000   # to isté pre profil prehliadača (tisíce súborov, ale v nich je málo čo skrývať)
@@ -3380,7 +3407,7 @@ def _collect_credential_inodes() -> tuple[set[tuple[int, int]], bool]:
     return found, complete
 
 
-def _scan_links(sources: list[str], job: dict | None = None, state: dict | None = None) -> tuple[int, bool]:
+def _scan_links(sources: list[str], job: dict | None = None, state: dict | None = None, collect: bool = False) -> tuple[int, bool]:
     """Koľko symbolických odkazov (a spojení vo Windowse) je v miestnych zdrojoch: prenos ich preskakuje (--no-links), takže
     ich „úspešný“ stav inak nespomenie. Odkazy sa nikdy nenasledujú (len scandir bez štatovania cieľa); najviac
     LINK_SCAN_ENTRIES položiek a LINK_SCAN_SECONDS sekúnd. Prehliadka beží vo vlastnom vlákne: jeden zaseknutý scandir
@@ -3389,7 +3416,7 @@ def _scan_links(sources: list[str], job: dict | None = None, state: dict | None 
     _scan_links_work); výsledky idú do `state`. Vráti (počet, úplné)."""
     state = state if state is not None else {}
     checking = bool(job and job.get("plan"))
-    state.update({"lookalike": {"count": 0, "names": []}, "count": 0, "complete": False, "hl_complete": False, "tree_ok": not checking, "hits": [], "hits_over": False, "nlink": [],
+    state.update({"lookalike": {"count": 0, "names": []}, "count": 0, "links": [], "links_over": False, "collect": collect, "complete": False, "hl_complete": False, "tree_ok": not checking, "hits": [], "hits_over": False, "nlink": [],
                   "tree_error": None, "tree_done": threading.Event(), "done": threading.Event()})
     started = time.monotonic()
     table = _ident_table() if job and IDENT_FLOOR else None   # prehliadka beží vo vlastnom vlákne: dostane tabuľku tohto volania
@@ -3492,6 +3519,8 @@ def _scan_links_work(sources: list[str], state: dict, job: dict | None = None) -
         except OSError as problem:
             if problem.errno not in _SKIPPABLE:
                 state["tree_error"] = problem
+                if state["collect"]:
+                    state["links_over"] = True   # presun: priečinok, ktorý sa nedal prečítať, môže skrývať odkazy → odmietnuť
                 return not tree_phase
             return True
         with listing:
@@ -3502,6 +3531,11 @@ def _scan_links_work(sources: list[str], state: dict, job: dict | None = None) -
                     if entry.is_symlink() or bool(junction and junction(entry.path)):
                         if counting:
                             state["count"] += 1
+                            if state["collect"]:
+                                if len(state["links"]) >= MOVE_LINKS_LIMIT:
+                                    state["links_over"] = True
+                                else:
+                                    state["links"].append((*rel, entry.name))
                         continue
                     name = entry.name
                     is_dir = entry.is_dir(follow_symlinks=False)
@@ -3648,8 +3682,14 @@ def _exact_excludes(parts: tuple[str, ...]) -> list[str]:
     out = []
     for form in dict.fromkeys(("NFC", "NFD", None)):
         converted = [unicodedata.normalize(form, c) if form else c for c in parts]
-        escaped = [re.sub(r"([*?\[\]\\])", r"\\\1", c) for c in converted]
-        escaped = [c[:len(c.rstrip(" "))] + "[ ]" * (len(c) - len(c.rstrip(" "))) for c in escaped]
+        # rsync berie vzor ako vzor so zástupnými znakmi, len keď je v ňom *, ? alebo [; inak ho porovná doslova a spätná
+        # lomka (aj „]“) je obyčajný znak – „a\\b“ by sa na meno „a\b“ nezhodlo. Preto sa znaky zneplatnia iba vtedy,
+        # keď vzor zástupným naozaj bude (aj pre [ ] za medzeru na konci).
+        if any(ch in c for c in converted for ch in "*?[") or any(c != c.rstrip(" ") for c in converted):
+            escaped = [re.sub(r"([*?\[\]\\])", r"\\\1", c) for c in converted]
+            escaped = [c[:len(c.rstrip(" "))] + "[ ]" * (len(c) - len(c.rstrip(" "))) for c in escaped]
+        else:
+            escaped = converted
         out.append("/" + "/".join(escaped))
     return list(dict.fromkeys(out))
 
