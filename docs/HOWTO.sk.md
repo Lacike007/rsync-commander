@@ -20,6 +20,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [Obľúbené priečinky](#obľúbené-priečinky)
 - [Otvoriť súbor alebo si pozrieť náhľad](#otvoriť-súbor-alebo-si-pozrieť-náhľad)
 - [Pozrieť si údaje o videu alebo veľkosť priečinka](#pozrieť-si-údaje-o-videu-alebo-veľkosť-priečinka)
+- [Odstrániť z filmu zvukové stopy či titulky, alebo uložiť titulky zvlášť](#odstrániť-z-filmu-zvukové-stopy-či-titulky-alebo-uložiť-titulky-zvlášť)
 - [Upraviť súbor v editore](#upraviť-súbor-v-editore)
 - [Nový priečinok, premenovanie, mazanie](#nový-priečinok-premenovanie-mazanie)
 - [Porovnať dva priečinky a preniesť len rozdiely](#porovnať-dva-priečinky-a-preniesť-len-rozdiely)
@@ -469,6 +470,27 @@ atribúty), kam ukazuje odkaz a disk s voľným miestom.
 Na Macu okno počas otvorenia sleduje výber: pohybujte sa šípkami a ukáže ďalšiu položku. Ukáže ho aj `medzerník`
 namiesto Quick Look pri položkách, ktoré Quick Look nezobrazí (priečinky, súbory MKV, súbory neznámeho typu). Na
 Linuxe a Windowse ukáže náhľad takých položiek tie isté riadky.
+
+## Odstrániť z filmu zvukové stopy či titulky, alebo uložiť titulky zvlášť
+
+Film stiahnutý ako MKV často nesie päť dabingov a dvadsať jazykov titulkov. Označte film (jeden súbor; MKV, MKA,
+MKS alebo WebM) → pravé tlačidlo → **Rýchle akcie → Zvukové stopy a titulky…**.
+
+1. Okno vypíše všetky stopy: typ, jazyk, kodek, názov a príznaky *predvolená* a *vynútená*. Video ostáva vždy.
+2. Odškrtnite dabingy a titulky, ktoré nechcete. V stĺpci *Predvolená* vyberte zvuk a titulky, s ktorými má
+   prehrávač začať (titulky môžu byť aj bez predvolených).
+3. **Uložiť upravený súbor** vytvorí vedľa filmu nový súbor „názov (upravené).mkv“. Originál sa nikdy nezmení ani
+   neprepíše; ak je meno obsadené, nový súbor je „(upravené 2)“ a tak ďalej. Stopy sa kopírujú, neprekódujú, takže je to
+   rýchle a nič sa nestratí. Počas práce ukazuje priebeh pruh (na Macu aj **Prenosy…**) a **Zrušiť** ju zastaví a
+   nedokončený súbor zmaže.
+4. **Uložiť titulky zvlášť** namiesto toho vytiahne zaškrtnuté titulky do súborov vedľa filmu – „názov.cs.srt“,
+   „názov.en.srt“, „názov.cs.forced.srt“; obrázkové titulky sú „.sup“, štýlované „.ass“. Existujúci súbor sa nikdy
+   neprepíše („názov.cs.2.srt“).
+
+Prácu robí **MKVToolNix** (GPL, zadarmo; appka ho len volá a nepribaľuje). Ak chýba, položka menu to povie a
+ponúkne inštaláciu: macOS `brew install mkvtoolnix` (tlačidlo otvorí Terminál), Linux `sudo apt install mkvtoolnix`,
+Windows `winget install -e --id MoritzBunkus.MKVToolNix` (appka hľadá aj v `%ProgramFiles%\MKVToolNix`). **Pomocník →
+Pomocné nástroje…** ukáže, či je nainštalovaný. Viac filmov naraz zatiaľ nejde.
 
 ## Zbaliť do ZIP / 7z / tar.gz, konvertovať obrázok, otočiť ho alebo vytvoriť PDF
 
@@ -978,7 +1000,7 @@ klávesmi; riadok `..` navrchu z archívu vyjde.
 ## Pomocné nástroje
 
 **Pomocné nástroje…** v menu appky, v menu ikony v lište a v Nastaveniach vypíšu nástroje,
-na ktorých appka stojí – rsync, ssh, tar, 7-Zip, Homebrew – a voliteľné (LibreOffice, whisper.cpp a ffmpeg pre
+na ktorých appka stojí – rsync, ssh, tar, 7-Zip, Homebrew – a voliteľné (LibreOffice, MKVToolNix pre zvukové stopy a titulky v MKV, whisper.cpp a ffmpeg pre
 prepis reči; na Linuxe aj udisks2, exfatprogs, dosfstools a ntfs-3g pre vymazanie alebo premenovanie kľúča, karty či externého disku) s tým, na čo ktorý je, či je
 nainštalovaný a akým príkazom sa doplní. Voliteľné nástroje appka nepribaľuje – použije ich, len keď sú nainštalované. Príkaz spustite v Termináli a stlačte
 **Skontrolovať znova**. Okno sa raz, pri prvom spustení, otvorí samo, ak niečo odporúčané

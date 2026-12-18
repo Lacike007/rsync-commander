@@ -20,6 +20,7 @@ Step-by-step recipes for common tasks.
 - [Favorite folders](#favorite-folders)
 - [Open a file or preview it](#open-a-file-or-preview-it)
 - [See details of a video or the size of a folder](#see-details-of-a-video-or-the-size-of-a-folder)
+- [Remove audio tracks or subtitles from a film, or save the subtitles separately](#remove-audio-tracks-or-subtitles-from-a-film-or-save-the-subtitles-separately)
 - [Edit a file in an editor](#edit-a-file-in-an-editor)
 - [New folder, rename, delete](#new-folder-rename-delete)
 - [Compare two folders and transfer only the differences](#compare-two-folders-and-transfer-only-the-differences)
@@ -485,6 +486,28 @@ owner (on Windows the attributes), where a link points, and the disk with its fr
 On the Mac the window follows the selection while it is open: move with the arrow keys and it shows the next
 item. `Space` shows it too, instead of Quick Look, for items Quick Look cannot show (folders, MKV files, files of an
 unknown type). On Linux and Windows the preview of such items shows the same rows.
+
+## Remove audio tracks or subtitles from a film, or save the subtitles separately
+
+A film downloaded as MKV often carries five dubs and twenty subtitle languages. Select the film (one file; MKV, MKA,
+MKS or WebM) → right-click → **Quick Actions → Audio Tracks and Subtitles…**.
+
+1. The window lists every track: type, language, codec, name and the flags *default* and *forced*. Video always stays.
+2. Untick the dubs and subtitles you do not want. In the *Default* column pick the audio and the subtitle track a
+   player should start with (for subtitles you can also pick none).
+3. **Save Edited File** writes a new file "name (upravené).mkv" next to the film. The original is never changed or
+   overwritten; if the name is taken, the new file is "(upravené 2)" and so on. The tracks are copied, not
+   re-encoded, so it is fast and loses nothing. While it works, the bar shows the progress (also in **Transfers…**
+   on the Mac) and **Cancel** stops it and deletes the unfinished file.
+4. **Save Subtitles Separately** instead extracts the ticked subtitle tracks into files next to the film –
+   "name.cs.srt", "name.en.srt", "name.cs.forced.srt"; image subtitles become ".sup", styled ones ".ass". An existing
+   file is never overwritten ("name.cs.2.srt").
+
+The work is done by **MKVToolNix** (GPL, free; the app only calls it and does not bundle it). If it is missing, the
+menu entry says so and offers the install: macOS `brew install mkvtoolnix` (the button opens Terminal), Linux
+`sudo apt install mkvtoolnix`, Windows `winget install -e --id MoritzBunkus.MKVToolNix` (the app also looks in
+`%ProgramFiles%\MKVToolNix`). **Help → Helper Tools…** shows whether it is installed. Several films at once are not
+supported yet.
 
 ## Compress to ZIP / 7z / tar.gz, convert an image, rotate it or create a PDF
 
@@ -999,7 +1022,7 @@ the usual keys; the `..` row at the top leaves the archive.
 ## Helper tools
 
 **Helper Tools…** in the app menu, in the menu bar icon's menu and in Settings lists the
-tools the app relies on – rsync, ssh, tar, 7-Zip, Homebrew – and the optional ones (LibreOffice, whisper.cpp and
+tools the app relies on – rsync, ssh, tar, 7-Zip, Homebrew – and the optional ones (LibreOffice, MKVToolNix for audio tracks and subtitles in MKV, whisper.cpp and
 ffmpeg for speech to text and for video details in the info window; on Linux also udisks2, exfatprogs, dosfstools and ntfs-3g for erasing or renaming a stick, card or external disk) with what each
 is for, whether it is installed, and the command that installs it. Optional tools are not bundled – the app uses them
 only when they are installed. Run the command in Terminal and press
