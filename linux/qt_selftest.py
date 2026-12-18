@@ -1358,6 +1358,194 @@ check(rc.SelfUpdate.public_key() == rc.SelfUpdate.PUBLIC_KEY and not rc.SelfUpda
       "aktualizácia: bez skúšobného režimu len skutočný kľúč a https")
 server.shutdown()
 
+# Nástroje PDF (rozdeliť, vybrať strany, otočiť, zamknúť, odomknúť, zmenšiť) – rovnaké ako PDFTools.swift na macOS.
+# Raz cez pypdf v procese, raz cez qpdf (ak je); overuje sa vždy cez pypdf.
+try:
+    import pypdf as verify_pdf
+except ImportError:
+    verify_pdf = None
+
+
+def pdf_tools_suite(label: str, work: Path) -> None:
+    from PySide6.QtGui import QImage
+    work.mkdir()
+    source = work / "zmluva.pdf"
+    rc.images_to_pdf([QImage(101 + i, 50, QImage.Format.Format_RGB32) for i in range(5)], str(source))
+    original = source.read_bytes()
+
+    def widths(path) -> list[int]:
+        return [round(float(page.mediabox.width)) for page in verify_pdf.PdfReader(str(path)).pages]
+
+    def names() -> list[str]:
+        return sorted(p.name for p in work.iterdir())
+    leftovers = lambda: [n for n in names() if n.startswith(".rsc-pack-")]   # noqa: E731
+
+    def fails(what: str, part: str, function, *args) -> None:
+        try:
+            function(*args)
+        except Exception as error:  # noqa: BLE001
+            check(part in str(error), f"{label}: {what}: {str(error)[:90]}")
+        else:
+            check(False, f"{label}: {what} má zlyhať")
+    # Rozsahy strán: prísne.
+    check(rc.pdf_parse_pages("1-3,7", 9) == [0, 1, 2, 6] and rc.pdf_parse_pages(" 2 , 4-5,2", 5) == [1, 3, 4], f"{label}: rozsah strán")
+    for bad in ["", "  ", "0", "6", "3-2", "a", "1-", "-3", "1--3", "1,,2", "1-2-3", "1.5", "+1", "99999999999999999999", "١"]:
+        fails(f"zlý rozsah „{bad}“", "", rc.pdf_parse_pages, bad, 5)
+    # Rozdeliť
+    made = rc.pdf_split([str(source)])
+    inside = sorted(p.name for p in Path(made[0]).iterdir())
+    check(Path(made[0]).name == "zmluva – strany" and inside == [f"zmluva 0{i}.pdf" for i in range(1, 6)], f"{label}: rozdelenie na strany {inside}")
+    check(widths(Path(made[0]) / "zmluva 03.pdf") == [103], f"{label}: tretí súbor je tretia strana")
+    again = rc.pdf_split([str(source)])
+    check(Path(again[0]).name == "zmluva – strany 2" and (Path(made[0]) / "zmluva 01.pdf").exists(), f"{label}: existujúci priečinok sa nepoužije")
+    for n in names():
+        if n.startswith("zmluva – "):
+            shutil.rmtree(work / n)
+    # Vybrať strany
+    made = rc.pdf_extract([str(source)], "1-2, 5")
+    check(Path(made[0]).name == "zmluva (strany 1-2,5).pdf" and widths(made[0]) == [101, 102, 105], f"{label}: vybrať strany {widths(made[0])}")
+    again = rc.pdf_extract([str(source)], "1-2,5")
+    check(Path(again[0]).name == "zmluva (strany 1-2,5) 2.pdf", f"{label}: vybrať strany: meno sa neprepíše")
+    fails("vybrať strany: strana mimo", "6", rc.pdf_extract, [str(source)], "2,6")
+    fails("vybrať strany: opačný rozsah", "opačne", rc.pdf_extract, [str(source)], "4-2")
+    check(not any("2,6" in n for n in names()) and not leftovers(), f"{label}: po chybe nič nezostalo")
+    # Otočiť
+    rotated = rc.pdf_rotate([str(source)], 90)
+    rotation = lambda path: [int(page.get("/Rotate", 0) or 0) % 360 for page in verify_pdf.PdfReader(str(path)).pages]   # noqa: E731
+    check(Path(rotated[0]).name == "zmluva (otočené).pdf" and rotation(rotated[0]) == [90] * 5 and widths(rotated[0]) == [101, 102, 103, 104, 105],
+          f"{label}: otočenie všetkých strán o 90 °")
+    part = rc.pdf_rotate([str(source)], 270, "2,4")
+    check(rotation(part[0]) == [0, 270, 0, 270, 0] and Path(part[0]).name.endswith(" 2.pdf"), f"{label}: otočenie len strán 2 a 4 o 270 °")
+    twice = rc.pdf_rotate(rotated, 180, "1")
+    check(rotation(twice[0])[0] == 270, f"{label}: otočenie sa pripočíta k pôvodnému")
+    fails("otočenie: zlý uhol", "90", rc.pdf_rotate, [str(source)], 45)
+    fails("otočenie: zlé strany", "9", rc.pdf_rotate, [str(source)], 90, "9")
+    # Zamknúť a odomknúť (heslo s medzerou, mriežkou a diakritikou)
+    secret = "# tajné heslo á "
+    fails("zamknutie: prázdne heslo", "prázdne", rc.pdf_lock, [str(source)], "")
+    for bad_password in ("a\nb", "a\rb", "a\0b"):
+        fails("zamknutie: heslo s riadkom alebo NUL", "nový riadok", rc.pdf_lock, [str(source)], bad_password)
+        fails("odomknutie: heslo s riadkom alebo NUL", "nový riadok", rc.pdf_unlock, [str(source)], bad_password)
+    # Cesta s novým riadkom nesmie vložiť argumenty qpdf (a ostáva obyčajným súborom).
+    if not WIN:
+        odd = work / "zl\nvec --password=x.pdf"
+        shutil.copyfile(source, odd)
+        oddly = rc.pdf_lock([str(odd)], "tajne")
+        check(len(oddly) == 1 and verify_pdf.PdfReader(oddly[0]).is_encrypted and rc.pdf_unlock(oddly, "tajne") and len(rc.pdf_extract([str(odd)], "1")) == 1,
+              f"{label}: cesta s novým riadkom sa spracuje ako obyčajný súbor")
+    locked = rc.pdf_lock([str(source)], secret)
+    reader = verify_pdf.PdfReader(locked[0])
+    check(Path(locked[0]).name == "zmluva (zamknuté).pdf" and reader.is_encrypted and not reader.decrypt("zle") and bool(reader.decrypt(secret))
+          and len(reader.pages) == 5, f"{label}: zamknutie: súbor chce heslo")
+    fails("zamknutie: už zamknuté", "zamknut", rc.pdf_lock, locked, "x")
+    fails("rozdelenie zamknutého", "odomknite", rc.pdf_split, locked)
+    fails("vybrať strany zo zamknutého", "odomknite", rc.pdf_extract, locked, "1")
+    fails("odomknutie: zlé heslo", "heslo nesedí", rc.pdf_unlock, locked, "zle")
+    fails("odomknutie: nezamknuté PDF", "nie je zamknuté", rc.pdf_unlock, [str(source)], "x")
+    opened = rc.pdf_unlock(locked, secret)
+    check(Path(opened[0]).name == "zmluva (zamknuté) (odomknuté).pdf" and not verify_pdf.PdfReader(opened[0]).is_encrypted
+          and widths(opened[0]) == [101, 102, 103, 104, 105], f"{label}: odomknutie: PDF bez hesla s rovnakými stranami")
+    check(not leftovers() and not [p for p in Path(tempfile.gettempdir()).glob("rsc-pw-*")], f"{label}: po práci s heslom nezostal pracovný ani súbor s heslom")
+    check(source.read_bytes() == original, f"{label}: originál ostal nezmenený")
+    junk = work / "zly.pdf"
+    junk.write_text("toto nie je pdf")
+    fails("súbor, čo nie je PDF", "nedá otvoriť", rc.pdf_split, [str(junk)])
+
+
+def pdf_password_not_in_command_line() -> None:
+    """Heslo sa nesmie objaviť v argumentoch žiadneho spusteného programu (v ps by bolo vidno)."""
+    if not rc.which_safe("qpdf"):
+        return
+    seen: list[list[str]] = []
+    real_run = rc.subprocess.run
+
+    def spy(command, *a, **k):
+        seen.append(list(command))
+        return real_run(command, *a, **k)
+    rc.subprocess.run = spy
+    try:
+        locked = rc.pdf_lock([str(base / "pdf-qpdf" / "zmluva.pdf")], "tajneHesloXYZ")
+        rc.pdf_unlock(locked, "tajneHesloXYZ")
+        odd = base / "pdf-qpdf" / "a\nb.pdf"
+        shutil.copyfile(base / "pdf-qpdf" / "zmluva.pdf", odd)
+        rc.pdf_lock([str(odd)], "tajneHesloXYZ")
+    finally:
+        rc.subprocess.run = real_run
+    check(seen and not any("tajneHesloXYZ" in part for command in seen for part in command), "PDF: qpdf dostane heslo len zo súboru, nie z príkazového riadku")
+
+
+if verify_pdf is None or not rc.pdf_tool_available():
+    print("      (nástroje PDF: chýba pypdf alebo qpdf, preskočené)")
+else:
+    pdf_tools_suite("PDF cez " + ("pypdf" if rc.pdf_library() else "qpdf"), base / "pdf-main")
+    if rc.pdf_library() and rc.which_safe("qpdf"):
+        real_library = rc.pdf_library
+        rc.pdf_library = lambda: None
+        try:
+            pdf_tools_suite("PDF cez qpdf", base / "pdf-qpdf")
+            pdf_password_not_in_command_line()
+        finally:
+            rc.pdf_library = real_library
+    else:
+        print("      (PDF cez qpdf: qpdf alebo pypdf tu nie je, preskočené)")
+    # Zmenšiť: skutočný Ghostscript, ak je; náhradný na kontrolu prepínačov, chýb a väčšieho výsledku.
+    from PySide6.QtGui import QImage
+    shrink = base / "pdf-gs"
+    shrink.mkdir()
+    # Fotka 1500 × 1500 px na strane 400 × 400 bodov (270 dpi): Ghostscript ju zmenší na 72 dpi.
+    from PySide6.QtCore import QRectF, QSizeF, QMarginsF
+    from PySide6.QtGui import QPageLayout, QPageSize, QPainter, QPdfWriter
+    noisy = QImage(os.urandom(1500 * 1500 * 4), 1500, 1500, QImage.Format.Format_RGB32).copy()
+    big = shrink / "foto.pdf"
+    pdf_writer = QPdfWriter(str(big))
+    pdf_writer.setResolution(72)
+    pdf_writer.setPageLayout(QPageLayout(QPageSize(QSizeF(400, 400), QPageSize.Unit.Point, "", QPageSize.SizeMatchPolicy.ExactMatch),
+                                         QPageLayout.Orientation.Portrait, QMarginsF(0, 0, 0, 0)))
+    pdf_painter = QPainter(pdf_writer)
+    pdf_painter.drawImage(QRectF(0, 0, 400, 400), noisy)
+    pdf_painter.end()
+    real_gs = rc.ghostscript_tool()
+    if real_gs:
+        small = rc.pdf_compress([str(big)], "small")
+        check(Path(small[0]).name == "foto (zmenšené).pdf" and 0 < Path(small[0]).stat().st_size < big.stat().st_size and len(verify_pdf.PdfReader(small[0]).pages) == 1,
+              f"PDF: zmenšenie cez {real_gs}: {big.stat().st_size} → {Path(small[0]).stat().st_size}")
+        check(Path(rc.pdf_compress([str(big)], "small")[0]).name == "foto (zmenšené) 2.pdf", "PDF: zmenšenie: meno sa neprepíše")
+    else:
+        print("      (Ghostscript tu nie je: skutočné zmenšenie sa preskočilo)")
+    if not WIN:
+        fake = shrink / "gs"
+        fake.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + str(shrink) + "/gsargs.txt'\nfor a; do case \"$a\" in -sOutputFile=*) out=\"${a#-sOutputFile=}\";; esac; done\n"
+                        "case \"$*\" in *fail.pdf*) echo 'Error: boom' >&2; exit 1;; esac\ndd if=/dev/zero of=\"$out\" bs=1k count=900 2>/dev/null\n")
+        fake.chmod(0o755)
+        os.environ["RSC_GS"] = str(fake)
+        try:
+            tiny = shrink / "mala.pdf"
+            rc.images_to_pdf([QImage(50, 50, QImage.Format.Format_RGB32)], str(tiny))
+            for quality, setting in (("medium", "/ebook"), ("print", "/printer"), ("small", "/screen")):
+                try:
+                    rc.pdf_compress([str(tiny)], quality)
+                    check(False, "PDF: väčší výsledok sa nezapíše")
+                except RuntimeError as error:
+                    arguments = (shrink / "gsargs.txt").read_text()
+                    check("nezmenšilo" in str(error) and f"-dPDFSETTINGS={setting}" in arguments and "-dSAFER" in arguments and "-sDEVICE=pdfwrite" in arguments,
+                          f"PDF: zmenšenie {quality}: prepínače gs a väčší výsledok sa nezapíše")
+            shutil.copy(big, shrink / "fail.pdf")
+            try:
+                rc.pdf_compress([str(shrink / "fail.pdf")], "print")
+                check(False, "PDF: chyba gs má zlyhať")
+            except RuntimeError as error:
+                check("boom" in str(error), "PDF: chyba gs sa ukáže")
+            check(sorted(p.name for p in shrink.iterdir() if p.suffix == ".pdf" and "zmenšené" not in p.name) == ["fail.pdf", "foto.pdf", "mala.pdf"]
+                  and not [p for p in shrink.iterdir() if p.name.startswith(".rsc-pack-")], "PDF: po chybe zmenšenia nič nezostalo")
+            os.environ["RSC_GS"] = str(shrink / "neexistuje")
+            try:
+                rc.pdf_compress([str(big)], "small")
+                check(False, "PDF: bez Ghostscriptu má zlyhať")
+            except RuntimeError as error:
+                check("Ghostscript" in str(error) and rc.ghostscript_tool() is None, "PDF: bez Ghostscriptu zrozumiteľná chyba")
+        finally:
+            os.environ.pop("RSC_GS", None)
+
 # HEIC cez systém Windowsu (rozšírenia z Microsoft Store) a spájanie PDF cez pribalené pypdf
 if (WIN and rc.windows_heic()) or rc.pdf_library():
     from PySide6.QtGui import QImage

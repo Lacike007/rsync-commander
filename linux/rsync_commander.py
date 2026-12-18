@@ -16,6 +16,7 @@ import base64
 import contextlib
 import errno
 import fnmatch
+import glob
 import hashlib
 import http.client
 import math
@@ -1921,6 +1922,137 @@ EN = {
         "Only files from this computer can be sent to a TV or projector – copy them to a local folder first.",
     "Nie je čo poslať – označte video, hudbu, obrázky alebo prezentáciu (PDF, PPTX, ODP).":
         "Nothing to send – select a video, music, pictures or a presentation (PDF, PPTX, ODP).",
+    "Malé (najmenší súbor)":
+        "Small (smallest file)",
+    "Stredné (do e-mailu)":
+        "Medium (for e-mail)",
+    "Na tlač":
+        "For printing",
+    "Zadajte strany, napríklad 1-3,7.":
+        "Enter the pages, for example 1-3,7.",
+    "„%s“ nie je číslo strany ani rozsah (napríklad 1-3,7).":
+        "“%s” is not a page number or a range (for example 1-3,7).",
+    "Strana %d v dokumente nie je – dokument má strán: %d.":
+        "Page %d is not in the document – the document has %d pages.",
+    "Rozsah „%s“ je opačne – píšte od menšej strany k väčšej.":
+        "The range “%s” is reversed – write it from the smaller page to the larger.",
+    "„%s“ sa nedá otvoriť ako PDF.":
+        "“%s” cannot be opened as a PDF.",
+    "„%s“ je zamknuté heslom. Najprv ho odomknite (PDF → Odomknúť…).":
+        "“%s” is locked with a password. Unlock it first (PDF → Unlock…).",
+    "„%s“ nemá žiadne strany.":
+        "“%s” has no pages.",
+    "Priečinok sa nepodarilo vytvoriť.":
+        "The folder could not be created.",
+    "strany":
+        "pages",
+    "otočené":
+        "rotated",
+    "zamknuté":
+        "locked",
+    "odomknuté":
+        "unlocked",
+    "zmenšené":
+        "reduced",
+    "Uhol môže byť 90, 180 alebo 270 °.":
+        "The angle can be 90, 180 or 270 °.",
+    "Heslo nesmie byť prázdne.":
+        "The password must not be empty.",
+    "„%s“ je už zamknuté heslom.":
+        "“%s” is already locked with a password.",
+    "„%s“ nie je zamknuté heslom.":
+        "“%s” is not locked with a password.",
+    "„%s“: heslo nesedí.":
+        "“%s”: the password is wrong.",
+    "„%s“ sa nepodarilo zmenšiť (Ghostscript).":
+        "“%s” could not be reduced (Ghostscript).",
+    "„%s“ sa nezmenšilo (%d → %d bajtov), PDF je už optimalizované. Skúste menšiu kvalitu.":
+        "“%s” did not get smaller (%d → %d bytes), the PDF is already optimized. Try a lower quality.",
+    "Vybrať strany z PDF (%d)":
+        "Extract Pages from PDF (%d)",
+    "Vybrať strany z PDF":
+        "Extract Pages from PDF",
+    "Napíšte strany, napríklad 1-3,7. Nové PDF vznikne vedľa originálu, originál ostane.":
+        "Type the pages, for example 1-3,7. The new PDF is created next to the original, which stays.",
+    "Vybrať":
+        "Extract",
+    "Otočiť strany PDF (%d)":
+        "Rotate PDF Pages (%d)",
+    "Otočiť strany PDF":
+        "Rotate PDF Pages",
+    "Nové PDF vznikne vedľa originálu, originál ostane. Prázdne pole znamená všetky strany.":
+        "The new PDF is created next to the original, which stays. An empty field means all pages.",
+    "Otočiť":
+        "Rotate",
+    "o 90 ° doprava":
+        "by 90 ° clockwise",
+    "o 180 °":
+        "by 180 °",
+    "o 90 ° doľava":
+        "by 90 ° counterclockwise",
+    "všetky, alebo napríklad 2,4-6":
+        "all, or for example 2,4-6",
+    "Otočiť:":
+        "Rotate:",
+    "Strany:":
+        "Pages:",
+    "Zamknúť PDF heslom (%d)":
+        "Lock PDF with a Password (%d)",
+    "Zamknúť PDF heslom":
+        "Lock PDF with a Password",
+    "Heslo sa bude pýtať pri otvorení. Keď ho zabudnete, PDF sa nedá otvoriť. Nové PDF vznikne vedľa originálu.":
+        "The password will be asked when opening. If you forget it, the PDF cannot be opened. The new PDF is created next to the original.",
+    "Zamknúť":
+        "Lock",
+    "Odomknúť PDF (%d)":
+        "Unlock PDF (%d)",
+    "Odomknúť PDF":
+        "Unlock PDF",
+    "Zadajte aktuálne heslo. Nové PDF bez hesla vznikne vedľa originálu.":
+        "Enter the current password. A new PDF without a password is created next to the original.",
+    "Odomknúť":
+        "Unlock",
+    "Heslo:":
+        "Password:",
+    "Znova:":
+        "Again:",
+    "Heslá sa nezhodujú alebo sú prázdne.":
+        "The passwords do not match or are empty.",
+    "Rozdeliť na strany":
+        "Split into Pages",
+    "Vybrať strany…":
+        "Extract Pages…",
+    "Otočiť strany…":
+        "Rotate Pages…",
+    "Zmenšiť: %s":
+        "Reduce: %s",
+    "Zamknúť heslom…":
+        "Lock with Password…",
+    "Odomknúť…":
+        "Unlock…",
+    "zmenšenie PDF v rýchlej akcii PDF (licencia AGPL; appka ho len volá, nepribaľuje)":
+        "reducing PDFs in the PDF quick action (AGPL licence; the app only calls it, it is not bundled)",
+    "Na zmenšenie PDF treba Ghostscript. Nainštalujete ho príkazom:\n\n%s":
+        "Reducing a PDF needs Ghostscript. Install it with this command:\n\n%s",
+    "(treba Ghostscript)":
+        "(needs Ghostscript)",
+    "Heslo nesmie obsahovať nový riadok.":
+        "The password must not contain a line break.",
+    "Na úpravy PDF treba knižnicu pypdf alebo program qpdf (balík qpdf).":
+        "Editing PDFs needs the pypdf library or the qpdf program (the qpdf package).",
+    "Na zamykanie a odomykanie PDF treba knižnicu cryptography (pre pypdf) alebo program qpdf (balík qpdf).":
+        "Locking and unlocking PDFs needs the cryptography library (for pypdf) or the qpdf program (the qpdf package).",
+    "Trvalo to viac ako 30 minút.":
+        "It took more than 30 minutes.",
+    "Neznáma kvalita zmenšenia.":
+        "Unknown reduction quality.",
+    "úpravy PDF":
+        "editing PDFs",
+    "zmenšenie PDF":
+        "reducing PDFs",
+    "rýchla akcia PDF: strany, otočenie, heslo (stačí aj knižnica pypdf)":
+        "PDF quick action: pages, rotation, password (the pypdf library is enough too)",
+    "Vybrať strany": "Extract Pages",
 }
 
 
@@ -4078,6 +4210,466 @@ def pdf_into(paths: list[str], target: str) -> None:
         result = subprocess.run(command, capture_output=True, text=True, **NO_WINDOW)
         if result.returncode != 0 or not os.path.exists(target):
             raise RuntimeError(T("PDF sa nepodarilo zapísať do „%s“.") % os.path.dirname(target) + " " + result.stderr.strip()[:200])
+
+
+# ---------------------------------------------------------------- PDF: strany, otočenie, heslo, zmenšenie
+# Rovnaké správanie ako PDFTools.swift na macOS. Originál sa nikdy neprepíše: výsledok vzniká vedľa neho s príponou
+# v mene („zmluva (strany 1-3).pdf“) a pri obsadenom mene dostane číslo. Prednosť má pypdf (v procese), inak qpdf.
+# Heslo nikdy nejde na príkazový riadok (bolo by vidno v ps): pypdf ho berie v procese, qpdf zo súboru s právami 0600.
+PDF_QUALITY = {"small": "/screen", "medium": "/ebook", "print": "/printer"}
+
+
+def pdf_parse_pages(text: str, count: int) -> list[int]:
+    """„1-3,7“ → indexy od nuly v zadanom poradí (opakovanie sa vynechá). Prísne: žiadne nuly, strany za koncom
+    dokumentu, opačné rozsahy ani nečíselné texty."""
+    if not text.strip():
+        raise RuntimeError(T("Zadajte strany, napríklad 1-3,7."))
+
+    def number(part: str, token: str) -> int:
+        digits = part.strip()
+        if not digits or len(digits) > 9 or not all(c in "0123456789" for c in digits):
+            raise RuntimeError(T("„%s“ nie je číslo strany ani rozsah (napríklad 1-3,7).") % token)
+        n = int(digits)
+        if n < 1 or n > count:
+            raise RuntimeError(T("Strana %d v dokumente nie je – dokument má strán: %d.") % (n, count))
+        return n
+    result: list[int] = []
+    seen: set[int] = set()
+    for raw in text.strip().split(","):
+        token = raw.strip()
+        ends = token.split("-")
+        if len(ends) > 2:
+            raise RuntimeError(T("„%s“ nie je číslo strany ani rozsah (napríklad 1-3,7).") % token)
+        first = number(ends[0], token)
+        last = number(ends[1], token) if len(ends) == 2 else first
+        if first > last:
+            raise RuntimeError(T("Rozsah „%s“ je opačne – píšte od menšej strany k väčšej.") % token)
+        for n in range(first, last + 1):
+            if n not in seen:
+                seen.add(n)
+                result.append(n - 1)
+    return result
+
+
+def pdf_pages_label(text: str) -> str:
+    """Strany do mena súboru: „1-3,7“ (bez medzier)."""
+    return "".join(text.split())
+
+
+def ghostscript_tool() -> str | None:
+    """gs (Linux), gswin64c/gswin32c (Windows, aj z Program Files\\gs). RSC_GS ho prebije (testy)."""
+    forced = os.environ.get("RSC_GS")
+    if forced is not None:
+        return forced if os.path.isfile(forced) and os.access(forced, os.X_OK) else None
+    if not ON_WINDOWS:
+        return which_safe("gs")
+    found = which_safe("gswin64c") or which_safe("gswin32c")
+    if found:
+        return found
+    for variable in ("ProgramFiles", "ProgramFiles(x86)"):
+        root = os.path.join(os.environ.get(variable, ""), "gs")
+        for version in sorted(glob.glob(os.path.join(root, "gs*")), reverse=True) if os.environ.get(variable) else []:
+            for name in ("gswin64c.exe", "gswin32c.exe"):
+                candidate = os.path.join(version, "bin", name)
+                if os.path.isfile(candidate):
+                    return candidate
+    return None
+
+
+def pdf_tool_available() -> bool:
+    return bool(pdf_library() or which_safe("qpdf"))
+
+
+def _pdf_error_text(path: str, locked: bool = False) -> str:
+    name = os.path.basename(path)
+    return T("„%s“ je zamknuté heslom. Najprv ho odomknite (PDF → Odomknúť…).") % name if locked else T("„%s“ sa nedá otvoriť ako PDF.") % name
+
+
+def _pdf_check_password(password: str) -> None:
+    """Nový riadok alebo NUL v hesle by sa v súbore s argumentmi pre qpdf zmenil na ďalšie argumenty; odmietne sa vždy (rovnako ako na macOS)."""
+    if any(c in password for c in "\n\r\0"):
+        raise RuntimeError(T("Heslo nesmie obsahovať nový riadok."))
+
+
+def _qpdf_run(arguments: list[str], password: str = "") -> subprocess.CompletedProcess:
+    """qpdf; heslo ide cez súbor s právami 0600, ktorý sa po behu zmaže. Kód 3 (varovania) je v poriadku."""
+    qpdf = which_safe("qpdf")
+    if not qpdf:
+        raise RuntimeError(T("Na úpravy PDF treba knižnicu pypdf alebo program qpdf (balík qpdf)."))
+    secret = None
+    command = [qpdf]
+    try:
+        if password:
+            _pdf_check_password(password)
+            handle, secret = tempfile.mkstemp(prefix="rsc-pw-")   # mkstemp: práva 0600
+            with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+                stream.write(password + "\n")
+            command.append("--password-file=" + secret)
+        command += arguments
+        return subprocess.run(command, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, **NO_WINDOW)
+    finally:
+        if secret:
+            with contextlib.suppress(OSError):
+                os.remove(secret)
+
+
+def _qpdf_check(result: subprocess.CompletedProcess, path: str) -> None:
+    if result.returncode not in (0, 3):
+        message = (result.stderr or result.stdout).strip()
+        if "invalid password" in message:
+            raise RuntimeError(_pdf_error_text(path, locked=True))
+        raise RuntimeError(T("„%s“ sa nedá otvoriť ako PDF.") % os.path.basename(path) + "\n\n" + message[-400:])
+
+
+def _pypdf_reader(path: str, password: str | None = None):
+    """pypdf čítač; zamknutý bez hesla (alebo so zlým) sa odmietne."""
+    pypdf = pdf_library()
+    try:
+        reader = pypdf.PdfReader(path)
+        if reader.is_encrypted and not reader.decrypt(password or ""):
+            raise RuntimeError(_pdf_error_text(path, locked=True) if password is None else T("„%s“: heslo nesedí.") % os.path.basename(path))
+        len(reader.pages)
+    except RuntimeError:
+        raise
+    except Exception as error:  # noqa: BLE001 – poškodený alebo nepodporovaný súbor, chýbajúca knižnica na AES
+        if type(error).__name__ == "DependencyError":
+            raise
+        raise RuntimeError(_pdf_error_text(path)) from error
+    return reader
+
+
+def pdf_page_count(path: str) -> int:
+    """Počet strán; zamknuté PDF sa odmietne s radou."""
+    if pdf_library():
+        try:
+            return len(_pypdf_reader(path).pages)
+        except Exception as error:  # noqa: BLE001
+            if type(error).__name__ != "DependencyError":
+                raise
+    result = _qpdf_run(["--show-npages", path])
+    _qpdf_check(result, path)
+    try:
+        return int(result.stdout.strip())
+    except ValueError as error:
+        raise RuntimeError(_pdf_error_text(path)) from error
+
+
+def _pdf_write(writer, target: str) -> None:
+    with open(target, "wb") as stream:
+        writer.write(stream)
+
+
+def _pdf_pages_into(path: str, target: str, indexes: list[int], rotate: dict[int, int] | None = None) -> None:
+    """Zapíše vybrané strany (v poradí `indexes`) do `target`; `rotate` je index → stupne v smere hodín."""
+    if pdf_library():
+        try:
+            reader = _pypdf_reader(path)
+            writer = pdf_library().PdfWriter()
+            for index in indexes:
+                writer.add_page(reader.pages[index])
+            for position, index in enumerate(indexes):
+                if rotate and index in rotate:
+                    writer.pages[position].rotate(rotate[index])
+            _pdf_write(writer, target)
+            return
+        except Exception as error:  # noqa: BLE001
+            if type(error).__name__ != "DependencyError":
+                with contextlib.suppress(OSError):
+                    os.remove(target)
+                if isinstance(error, RuntimeError):
+                    raise
+                raise RuntimeError(T("PDF sa nepodarilo zapísať do „%s“.") % os.path.dirname(target) + f" {error}"[:200]) from error
+    if rotate:
+        # qpdf otáča strany vo výsledku: najprv sa vyberú, potom sa otočia podľa ich nového poradia.
+        middle = target + ".tmp"
+        try:
+            _pdf_pages_into_qpdf(path, middle, indexes)
+            arguments = [middle]
+            for degrees in sorted(set(rotate.values())):
+                chosen = [str(position + 1) for position, index in enumerate(indexes) if rotate.get(index) == degrees]
+                arguments.append(f"--rotate=+{degrees}:" + ",".join(chosen))
+            _qpdf_check(_qpdf_run(arguments + [target]), path)
+        finally:
+            with contextlib.suppress(OSError):
+                os.remove(middle)
+        return
+    _pdf_pages_into_qpdf(path, target, indexes)
+
+
+def _pdf_pages_into_qpdf(path: str, target: str, indexes: list[int]) -> None:
+    _qpdf_check(_qpdf_run([path, "--pages", ".", ",".join(str(i + 1) for i in indexes), "--", target]), path)
+    if not os.path.exists(target):
+        raise RuntimeError(T("PDF sa nepodarilo zapísať do „%s“.") % os.path.dirname(target))
+
+
+def _pdf_work(folder: str) -> str:
+    sweep_stale_work(folder)
+    return tempfile.mkdtemp(prefix=".rsc-pack-", dir=folder)
+
+
+def _pdf_names(path: str) -> tuple[str, str]:
+    return os.path.dirname(path), os.path.splitext(os.path.basename(path))[0]
+
+
+def pdf_split(paths: list[str]) -> list[str]:
+    """Každá strana do súboru „zmluva 01.pdf“ v novom priečinku „zmluva – strany“ (pri obsadenom mene „… 2“)."""
+    made = []
+    for path in paths:
+        count = pdf_page_count(path)
+        if count < 1:
+            raise RuntimeError(T("„%s“ nemá žiadne strany.") % os.path.basename(path))
+        folder, name = _pdf_names(path)
+        target = ""
+        for n in range(1, 1001):
+            candidate = os.path.join(folder, name + " – " + T("strany") + ("" if n == 1 else f" {n}"))
+            try:
+                os.mkdir(candidate)   # nikdy nepoužije existujúci priečinok (ani podstrčený odkaz)
+            except FileExistsError:
+                continue
+            except OSError as error:
+                raise RuntimeError(T("Priečinok sa nepodarilo vytvoriť.") + "\n\n" + str(error)) from error
+            target = candidate
+            break
+        if not target:
+            raise RuntimeError(T("Priečinok sa nepodarilo vytvoriť."))
+        work = _pdf_work(folder)
+        width = max(2, len(str(count)))
+        try:
+            for index in range(count):
+                built = os.path.join(work, "page.pdf")
+                _pdf_pages_into(path, built, [index])
+                place_free(built, target, f"{name} {index + 1:0{width}d}", "pdf")
+        except BaseException:
+            shutil.rmtree(target, ignore_errors=True)   # polovičný priečinok sa nenechá
+            raise
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+        made.append(target)
+    return made
+
+
+def _pdf_single(path: str, suffix: str, build) -> str:
+    folder, name = _pdf_names(path)
+    work = _pdf_work(folder)
+    try:
+        built = os.path.join(work, "result.pdf")
+        build(built)
+        return place_free(built, folder, f"{name} ({suffix})", "pdf")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def pdf_extract(paths: list[str], pages: str) -> list[str]:
+    """Vybrané strany do nového PDF „zmluva (strany 1-3).pdf“. Rozsahy sa overia pre všetky súbory skôr, než sa čokoľvek zapíše."""
+    jobs = []
+    for path in paths:
+        try:
+            jobs.append((path, pdf_parse_pages(pages, pdf_page_count(path))))
+        except RuntimeError as error:
+            raise RuntimeError(f"„{os.path.basename(path)}“: {error}") from error
+    label = pdf_pages_label(pages)
+    return [_pdf_single(path, T("strany") + " " + label, lambda built, p=path, i=indexes: _pdf_pages_into(p, built, i)) for path, indexes in jobs]
+
+
+def pdf_rotate(paths: list[str], degrees: int, pages: str = "") -> list[str]:
+    """Otočí všetky strany (text prázdny) alebo vybrané o 90, 180 alebo 270 ° v smere hodín → „zmluva (otočené).pdf“."""
+    if degrees not in (90, 180, 270):
+        raise RuntimeError(T("Uhol môže byť 90, 180 alebo 270 °."))
+    jobs = []
+    for path in paths:
+        count = pdf_page_count(path)
+        if not pages.strip():
+            chosen = list(range(count))
+        else:
+            try:
+                chosen = pdf_parse_pages(pages, count)
+            except RuntimeError as error:
+                raise RuntimeError(f"„{os.path.basename(path)}“: {error}") from error
+        jobs.append((path, count, chosen))
+    return [_pdf_single(path, T("otočené"), lambda built, p=path, c=count, ch=chosen: _pdf_pages_into(p, built, list(range(c)), {i: degrees for i in ch}))
+            for path, count, chosen in jobs]
+
+
+def _pdf_is_encrypted(path: str) -> bool:
+    if pdf_library():
+        try:
+            return bool(pdf_library().PdfReader(path).is_encrypted)
+        except Exception as error:  # noqa: BLE001
+            raise RuntimeError(_pdf_error_text(path)) from error
+    result = _qpdf_run(["--is-encrypted", path])
+    if result.returncode == 0:
+        return True
+    # Iný kód: nezamknuté, alebo chyba (verzie qpdf ich rozlišujú rôzne) – rozhodne až skutočné otvorenie.
+    opened = _qpdf_run(["--show-npages", path])
+    if opened.returncode in (0, 3):
+        return False
+    if "invalid password" in opened.stderr + opened.stdout:
+        return True
+    raise RuntimeError(_pdf_error_text(path))
+
+
+def _pdf_crypto_missing() -> RuntimeError:
+    return RuntimeError(T("Na zamykanie a odomykanie PDF treba knižnicu cryptography (pre pypdf) alebo program qpdf (balík qpdf)."))
+
+
+def pdf_lock(paths: list[str], password: str) -> list[str]:
+    """Nastaví heslo na otvorenie (AES-256) → „zmluva (zamknuté).pdf“."""
+    if not password:
+        raise RuntimeError(T("Heslo nesmie byť prázdne."))
+    _pdf_check_password(password)
+    for path in paths:
+        if _pdf_is_encrypted(path):
+            raise RuntimeError(T("„%s“ je už zamknuté heslom.") % os.path.basename(path))
+
+    def build(path: str, built: str) -> None:
+        if pdf_library():
+            try:
+                writer = pdf_library().PdfWriter(clone_from=pdf_library().PdfReader(path))
+                writer.encrypt(user_password=password, owner_password=password, algorithm="AES-256")
+                _pdf_write(writer, built)
+                return
+            except Exception as error:  # noqa: BLE001
+                with contextlib.suppress(OSError):
+                    os.remove(built)
+                if type(error).__name__ != "DependencyError":
+                    raise RuntimeError(_pdf_error_text(path)) from error
+        if not which_safe("qpdf"):
+            raise _pdf_crypto_missing()
+        # Heslo ide v súbore s argumentmi (@súbor) s právami 0600; v ňom je len heslo, cesty idú ako obyčajné argumenty.
+        handle, arguments = tempfile.mkstemp(prefix="rsc-pw-")
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
+                stream.write("\n".join(["--encrypt", password, password, "256", "--"]) + "\n")
+            result = subprocess.run([which_safe("qpdf"), "@" + arguments, path, built], capture_output=True, text=True, errors="replace",
+                                    stdin=subprocess.DEVNULL, **NO_WINDOW)
+        finally:
+            with contextlib.suppress(OSError):
+                os.remove(arguments)
+        _qpdf_check(result, path)
+    return [_pdf_single(path, T("zamknuté"), lambda built, p=path: build(p, built)) for path in paths]
+
+
+def pdf_unlock(paths: list[str], password: str) -> list[str]:
+    """Odomknutie známym heslom → „zmluva (odomknuté).pdf“ bez hesla."""
+    _pdf_check_password(password)
+    for path in paths:
+        if not _pdf_is_encrypted(path):
+            raise RuntimeError(T("„%s“ nie je zamknuté heslom.") % os.path.basename(path))
+
+    def build(path: str, built: str) -> None:
+        if pdf_library():
+            try:
+                reader = _pypdf_reader(path, password)
+                writer = pdf_library().PdfWriter(clone_from=reader)
+                _pdf_write(writer, built)
+                return
+            except Exception as error:  # noqa: BLE001
+                with contextlib.suppress(OSError):
+                    os.remove(built)
+                if type(error).__name__ != "DependencyError":
+                    raise
+        if not which_safe("qpdf"):
+            raise _pdf_crypto_missing()
+        result = _qpdf_run(["--decrypt", path, built], password)
+        if result.returncode not in (0, 3) and "invalid password" in (result.stderr + result.stdout):
+            raise RuntimeError(T("„%s“: heslo nesedí.") % os.path.basename(path))
+        _qpdf_check(result, path)
+    return [_pdf_single(path, T("odomknuté"), lambda built, p=path: build(p, built)) for path in paths]
+
+
+def pdf_compress(paths: list[str], quality: str) -> list[str]:
+    """Zmenší PDF cez Ghostscript → „zmluva (zmenšené).pdf“. Keď výsledok nie je menší, nevznikne nič a ohlási sa to."""
+    tool = ghostscript_tool()
+    if not tool:
+        raise RuntimeError(T("Na zmenšenie PDF treba Ghostscript. Nainštalujete ho príkazom:\n\n%s")
+                           % ("winget install ArtifexSoftware.GhostScript" if ON_WINDOWS else "sudo apt install ghostscript"))
+    if quality not in PDF_QUALITY:
+        raise RuntimeError(T("Neznáma kvalita zmenšenia."))
+    made = []
+    for path in paths:
+        name = os.path.basename(path)
+        pdf_page_count(path)   # zamknuté alebo pokazené PDF sa odmietne s jasnou správou
+        folder, base = _pdf_names(path)
+        work = _pdf_work(folder)
+        try:
+            built = os.path.join(work, "result.pdf")
+            source = path
+            if ON_WINDOWS:
+                # gswin64c číta argumenty v systémovej kódovej stránke: s mením mimo nej by zlyhal. Pracuje sa s krátkymi menami.
+                source = os.path.join(work, "source.pdf")
+                shutil.copyfile(path, source)
+            command = [tool, "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.5",
+                       "-dPDFSETTINGS=" + PDF_QUALITY[quality], "-dDetectDuplicateImages=true", "-sOutputFile=" + built, "-f", source]
+            try:
+                done = subprocess.run(command, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL,
+                                      timeout=1800, **NO_WINDOW)
+            except subprocess.TimeoutExpired as error:
+                raise RuntimeError(T("„%s“ sa nepodarilo zmenšiť (Ghostscript).") % name + "\n\n" + T("Trvalo to viac ako 30 minút.")) from error
+            after = os.path.getsize(built) if os.path.isfile(built) else 0
+            if done.returncode != 0 or after <= 0:
+                detail = (done.stderr or done.stdout).strip()[:400]
+                raise RuntimeError(T("„%s“ sa nepodarilo zmenšiť (Ghostscript).") % name + ("\n\n" + detail if detail else ""))
+            before = os.path.getsize(path)
+            if after >= before:
+                raise RuntimeError(T("„%s“ sa nezmenšilo (%d → %d bajtov), PDF je už optimalizované. Skúste menšiu kvalitu.") % (name, before, after))
+            made.append(place_free(built, folder, f"{base} ({T('zmenšené')})", "pdf"))
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    return made
+
+
+class PdfOptionsDialog(QDialog):
+    """Okno s voľbami pre PDF: strany (Vybrať), uhol a strany (Otočiť), heslo (Zamknúť – dvakrát, Odomknúť – raz).
+    Polia s heslom sú maskované."""
+
+    def __init__(self, parent, mode: str, count: int):
+        super().__init__(parent)
+        self.mode = mode
+        layout = QVBoxLayout(self)
+        titles = {"extract": (T("Vybrať strany z PDF (%d)"), T("Vybrať strany z PDF"), T("Vybrať strany"),
+                              T("Napíšte strany, napríklad 1-3,7. Nové PDF vznikne vedľa originálu, originál ostane.")),
+                  "rotate": (T("Otočiť strany PDF (%d)"), T("Otočiť strany PDF"), T("Otočiť"),
+                             T("Nové PDF vznikne vedľa originálu, originál ostane. Prázdne pole znamená všetky strany.")),
+                  "lock": (T("Zamknúť PDF heslom (%d)"), T("Zamknúť PDF heslom"), T("Zamknúť"),
+                           T("Heslo sa bude pýtať pri otvorení. Keď ho zabudnete, PDF sa nedá otvoriť. Nové PDF vznikne vedľa originálu.")),
+                  "unlock": (T("Odomknúť PDF (%d)"), T("Odomknúť PDF"), T("Odomknúť"),
+                             T("Zadajte aktuálne heslo. Nové PDF bez hesla vznikne vedľa originálu."))}[mode]
+        self.setWindowTitle(titles[0] % count if count > 1 else titles[1])
+        info = QLabel(titles[3])
+        info.setWordWrap(True)
+        layout.addWidget(info)
+        form = QFormLayout()
+        self.angle = QComboBox()
+        for title, degrees in ((T("o 90 ° doprava"), 90), (T("o 180 °"), 180), (T("o 90 ° doľava"), 270)):
+            self.angle.addItem(title, degrees)
+        self.pages = QLineEdit()
+        self.pages.setPlaceholderText("1-3,7" if mode == "extract" else T("všetky, alebo napríklad 2,4-6"))
+        self.first = QLineEdit()
+        self.second = QLineEdit()
+        for field in (self.first, self.second):
+            field.setEchoMode(QLineEdit.EchoMode.Password)
+        if mode == "rotate":
+            form.addRow(T("Otočiť:"), self.angle)
+        if mode in ("extract", "rotate"):
+            form.addRow(T("Strany:"), self.pages)
+        if mode in ("lock", "unlock"):
+            form.addRow(T("Heslo:"), self.first)
+        if mode == "lock":
+            form.addRow(T("Znova:"), self.second)
+        layout.addLayout(form)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(titles[2])
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(T("Zrušiť"))
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.setMinimumWidth(380)
+
+    def accept(self) -> None:
+        if self.mode == "lock" and (self.first.text() != self.second.text() or not self.first.text()):
+            QMessageBox.warning(self, "Rsync Commander", T("Heslá sa nezhodujú alebo sú prázdne."))
+            return
+        super().accept()
 
 
 class ConvertDialog(QDialog):
@@ -6320,6 +6912,50 @@ class Pane(QWidget):
             return
         self.run_quick(lambda: [make_pdf(sources)])
 
+    def _pdf_ready(self, paths: list[str], retry) -> bool:
+        """Na úpravy PDF treba pypdf alebo qpdf; na Linuxe sa ponúkne doinštalovanie qpdf."""
+        if pdf_tool_available():
+            return True
+        if ON_WINDOWS:
+            QMessageBox.information(self, "Rsync Commander", T("Na úpravy PDF treba knižnicu pypdf alebo program qpdf (balík qpdf)."))
+        else:
+            offer_packages(self, ["qpdf"], T("úpravy PDF"), retry)
+        return False
+
+    def quick_pdf_split(self, paths: list[str]) -> None:
+        if self._pdf_ready(paths, lambda: self.quick_pdf_split(paths)):
+            self.run_quick(lambda: pdf_split(paths))
+
+    def quick_pdf_dialog(self, mode: str, paths: list[str]) -> None:
+        if not self._pdf_ready(paths, lambda: self.quick_pdf_dialog(mode, paths)):
+            return
+        dialog = PdfOptionsDialog(self, mode, len(paths))
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        if mode == "extract":
+            pages = dialog.pages.text()
+            self.run_quick(lambda: pdf_extract(paths, pages))
+        elif mode == "rotate":
+            degrees, pages = dialog.angle.currentData(), dialog.pages.text()
+            self.run_quick(lambda: pdf_rotate(paths, degrees, pages))
+        elif mode == "lock":
+            password = dialog.first.text()
+            self.run_quick(lambda: pdf_lock(paths, password))
+        else:
+            password = dialog.first.text()
+            self.run_quick(lambda: pdf_unlock(paths, password))
+
+    def quick_pdf_compress(self, paths: list[str], quality: str) -> None:
+        if not ghostscript_tool():
+            if ON_WINDOWS:
+                QMessageBox.information(self, "Rsync Commander",
+                                        T("Na zmenšenie PDF treba Ghostscript. Nainštalujete ho príkazom:\n\n%s") % "winget install ArtifexSoftware.GhostScript")
+            else:
+                offer_packages(self, ["ghostscript"], T("zmenšenie PDF"), lambda: self.quick_pdf_compress(paths, quality))
+            return
+        if self._pdf_ready(paths, lambda: self.quick_pdf_compress(paths, quality)):
+            self.run_quick(lambda: pdf_compress(paths, quality))
+
     def quick_pack(self, paths: list[str], kind: str) -> None:
         if kind == "7z" and not seven_zip_writer() and not ON_WINDOWS:
             offer_packages(self, ["7zip"], T("balenie do 7z"), lambda: self.quick_pack(paths, kind))
@@ -6719,6 +7355,20 @@ class Pane(QWidget):
                                      + (" " + note if note else ""))
             action.setEnabled(not note and not (len(pdf_sources) == 1 and is_pdf(pdf_sources[0])))
             action.triggered.connect(lambda _=False: self.quick_pdf(pdf_sources))
+            pdfs = [p for p in files if is_pdf(p)]
+            if pdfs:
+                sub = quick.addMenu("PDF")
+                suffix = f" ({len(pdfs)})" if len(pdfs) > 1 else ""
+                sub.addAction(T("Rozdeliť na strany") + suffix).triggered.connect(lambda _=False: self.quick_pdf_split(pdfs))
+                sub.addAction(T("Vybrať strany…") + suffix).triggered.connect(lambda _=False: self.quick_pdf_dialog("extract", pdfs))
+                sub.addAction(T("Otočiť strany…") + suffix).triggered.connect(lambda _=False: self.quick_pdf_dialog("rotate", pdfs))
+                for key, title in (("small", T("Malé (najmenší súbor)")), ("medium", T("Stredné (do e-mailu)")), ("print", T("Na tlač"))):
+                    missing = not ghostscript_tool()
+                    action = sub.addAction(T("Zmenšiť: %s") % title + suffix + (" " + T("(treba Ghostscript)") if missing else ""))
+                    action.triggered.connect(lambda _=False, key=key: self.quick_pdf_compress(pdfs, key))
+                sub.addSeparator()
+                sub.addAction(T("Zamknúť heslom…") + suffix).triggered.connect(lambda _=False: self.quick_pdf_dialog("lock", pdfs))
+                sub.addAction(T("Odomknúť…") + suffix).triggered.connect(lambda _=False: self.quick_pdf_dialog("unlock", pdfs))
             ocr_sources = [p for p in files if is_image(p) or is_pdf(p)]
             if ocr_sources:
                 missing = not ocr_tool()
@@ -20058,6 +20708,10 @@ class DependenciesDialog(QDialog):
              "hint": "sudo apt install libheif-examples"},
             {"name": "pdfunite", "purpose": T("spájanie súborov PDF v rýchlej akcii Vytvoriť PDF"), "found": pdf_merge_tool(),
              "hint": "sudo apt install poppler-utils"},
+            {"name": "qpdf", "purpose": T("rýchla akcia PDF: strany, otočenie, heslo (stačí aj knižnica pypdf)"),
+             "found": which_safe("qpdf") or ("pypdf" if pdf_library() else None), "hint": "sudo apt install qpdf"},
+            {"name": "Ghostscript", "purpose": T("zmenšenie PDF v rýchlej akcii PDF (licencia AGPL; appka ho len volá, nepribaľuje)"),
+             "found": ghostscript_tool(), "hint": "sudo apt install ghostscript"},
             {"name": "tesseract", "purpose": T("rýchla akcia Rozpoznať text (OCR obrázkov a skenov PDF)"), "found": found("tesseract"),
              "hint": "sudo apt install tesseract-ocr tesseract-ocr-slk tesseract-ocr-ces"},
             {"name": "whisper.cpp", "purpose": T("rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)"),
@@ -20101,6 +20755,8 @@ class DependenciesDialog(QDialog):
              "hint": "Microsoft Store: HEIF Image Extensions, HEVC Video Extensions"},
             {"name": "PDF", "purpose": T("spájanie súborov PDF v rýchlej akcii Vytvoriť PDF"), "found": pdf_merge_tool(),
              "hint": reinstall},
+            {"name": "Ghostscript", "purpose": T("zmenšenie PDF v rýchlej akcii PDF (licencia AGPL; appka ho len volá, nepribaľuje)"),
+             "found": ghostscript_tool(), "hint": "winget install ArtifexSoftware.GhostScript"},
             {"name": "whisper.cpp", "purpose": T("rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)"),
              "found": whisper_tool("whisper-cli") or whisper_tool("whisper-cpp") or whisper_tool("whisper"),
              "warning": whisper_model_warning(),

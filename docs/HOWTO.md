@@ -535,6 +535,29 @@ Like *Quick Actions* in Finder: select files or folders (for example HEIC photos
   with Microsoft Word, Excel and PowerPoint or with LibreOffice. Without one of them the item is
   greyed out and says what is needed; *Helper Tools* shows the install command. WPS Office and
   ONLYOFFICE cannot convert without a window, so they are not used.
+- <a id="pdf-tools"></a>**PDF** (submenu, only when a PDF is selected; several PDFs are processed one after another) – the
+  results are always new files next to the original, nothing is overwritten (an existing name gets a
+  number: `contract (pages 1-3) 2.pdf`). Long jobs run in the background like the other quick actions.
+  - **Split into Pages** makes the folder `contract – pages` with `contract 01.pdf`, `contract 02.pdf`…
+  - **Extract Pages…** asks for pages such as `1-3,7` and saves `contract (pages 1-3,7).pdf`. The list is
+    checked strictly: no zero, nothing past the last page, no reversed range (`5-2`), nothing but digits,
+    commas and dashes; for several PDFs all are checked before anything is written.
+  - **Rotate Pages…** turns all pages (leave the field empty) or the chosen ones by 90 ° clockwise, 180 ° or
+    90 ° counterclockwise → `contract (rotated).pdf`.
+  - **Reduce: Small / Medium / For printing** → `contract (reduced).pdf` through Ghostscript (`-dPDFSETTINGS`
+    `/screen`, `/ebook`, `/printer`). Ghostscript (AGPL) is optional and not bundled; the app only calls it
+    when you installed it (`brew install ghostscript`, `sudo apt install ghostscript`,
+    `winget install ArtifexSoftware.GhostScript`), otherwise the items are dimmed and say so. When the
+    result would not be smaller, nothing is created and the app tells you.
+  - **Lock with Password…** (the password is asked twice, fields are masked) → `contract (locked).pdf`;
+    **Unlock…** asks for the current password → `contract (unlocked).pdf` without a password. A forgotten
+    password cannot be recovered. Passwords with a line break are refused. Split, extract, rotate and
+    reduce refuse a locked PDF and tell you to unlock it first.
+  - How it is done: on the Mac with PDFKit (no extra tool); on Linux and Windows with the pypdf library
+    (bundled on Windows), otherwise with `qpdf` (`sudo apt install qpdf`; the app offers to install it).
+    Passwords are never passed on a command line: pypdf takes them inside the app, qpdf from a temporary
+    file readable only by you that is deleted right after. Locking uses AES-256 on Linux and Windows
+    (on the Mac the system's PDFKit chooses the strength).
 - **Rotate Left / Right** rotates the images in place (as in Finder).
 - **Recognize Text** reads the text from images and scanned PDFs (OCR) and saves it next to them as
   `name.txt`. It runs on this computer only, nothing is sent: on the Mac through the system (Vision), on
@@ -1022,7 +1045,7 @@ the usual keys; the `..` row at the top leaves the archive.
 ## Helper tools
 
 **Helper Tools…** in the app menu, in the menu bar icon's menu and in Settings lists the
-tools the app relies on – rsync, ssh, tar, 7-Zip, Homebrew – and the optional ones (LibreOffice, MKVToolNix for audio tracks and subtitles in MKV, whisper.cpp and
+tools the app relies on – rsync, ssh, tar, 7-Zip, Homebrew – and the optional ones (LibreOffice, MKVToolNix for audio tracks and subtitles in MKV, Ghostscript for reducing PDFs, qpdf on Linux, whisper.cpp and
 ffmpeg for speech to text and for video details in the info window; on Linux also udisks2, exfatprogs, dosfstools and ntfs-3g for erasing or renaming a stick, card or external disk) with what each
 is for, whether it is installed, and the command that installs it. Optional tools are not bundled – the app uses them
 only when they are installed. Run the command in Terminal and press

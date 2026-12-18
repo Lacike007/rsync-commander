@@ -2109,6 +2109,157 @@ func imageSelfTest() -> Bool {
     return failed == 0
 }
 
+// Rýchle akcie nad PDF (PDFKit, Ghostscript): --pdf-selftest
+func pdfToolsSelfTest() -> Bool {
+    let fm = FileManager.default
+    let folder = fm.temporaryDirectory.appendingPathComponent("rsc-pdftools-\(UUID().uuidString)").path
+    try? fm.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(atPath: folder) }
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    func fails(_ what: String, containing part: String = "", _ work: () throws -> Any) {
+        do { _ = try work(); check(false, what + " má zlyhať") } catch { check(part.isEmpty || error.localizedDescription.contains(part), what + ": \(error.localizedDescription)") }
+    }
+    func names() -> [String] { ((try? fm.contentsOfDirectory(atPath: folder)) ?? []).sorted() }
+    func widths(_ path: String) -> [Int] {
+        guard let d = PDFDocument(url: URL(fileURLWithPath: path)) else { return [] }
+        return (0..<d.pageCount).compactMap { d.page(at: $0).map { Int($0.bounds(for: .mediaBox).width.rounded()) } }
+    }
+    // Päť strán; šírka strany 101…105 ju prezradí.
+    let source = folder + "/zmluva.pdf"
+    let original = PDFDocument()
+    for i in 0..<5 {
+        let image = NSImage(size: NSSize(width: 101 + i, height: 50))
+        image.lockFocus(); NSColor.white.setFill(); NSRect(x: 0, y: 0, width: 101 + i, height: 50).fill(); image.unlockFocus()
+        if let page = PDFPage(image: image) { original.insert(page, at: i) }
+    }
+    original.write(toFile: source)
+    let before = try? Data(contentsOf: URL(fileURLWithPath: source))
+    func lastName(_ p: String) -> String { (p as NSString).lastPathComponent }
+    let sk = L("strany")
+
+    // Rozsahy strán: prísne.
+    check((try? PDFTools.parsePages("1-3,7", count: 9)) == [0, 1, 2, 6], "rozsah 1-3,7")
+    check((try? PDFTools.parsePages(" 2 , 4-5,2", count: 5)) == [1, 3, 4], "rozsah s medzerami a opakovaním")
+    for bad in ["", "  ", "0", "6", "3-2", "a", "1-", "-3", "1--3", "1,,2", "1-2-3", "1.5", "+1", "99999999999999999999"] {
+        fails("zlý rozsah „\(bad)“") { try PDFTools.parsePages(bad, count: 5) }
+    }
+
+    // Rozdeliť na strany: priečinok „zmluva – strany“ so súbormi „zmluva 01.pdf“.
+    do {
+        let made = try PDFTools.split([source])
+        let inside = ((try? fm.contentsOfDirectory(atPath: made[0])) ?? []).sorted()
+        check(lastName(made[0]) == "zmluva – \(sk)" && inside == (1...5).map { "zmluva 0\($0).pdf" }, "rozdelenie: priečinok a súbory \(inside)")
+        check(widths(made[0] + "/zmluva 03.pdf") == [103], "rozdelenie: tretí súbor je tretia strana")
+        let again = try PDFTools.split([source])
+        check(lastName(again[0]) == "zmluva – \(sk) 2" && fm.fileExists(atPath: made[0] + "/zmluva 01.pdf"), "rozdelenie: existujúci priečinok sa nepoužije")
+    } catch { check(false, "rozdelenie: \(error.localizedDescription)") }
+    for n in names() where n.hasPrefix("zmluva – ") { try? fm.removeItem(atPath: folder + "/" + n) }
+
+    // Vybrať strany.
+    do {
+        let made = try PDFTools.extract([source], pages: "1-2, 5")
+        check(lastName(made[0]) == "zmluva (\(sk) 1-2,5).pdf" && widths(made[0]) == [101, 102, 105], "vybrať strany: \(widths(made[0]))")
+        let again = try PDFTools.extract([source], pages: "1-2,5")
+        check(lastName(again[0]) == "zmluva (\(sk) 1-2,5) 2.pdf", "vybrať strany: meno sa neprepíše")
+        fails("vybrať strany: strana mimo", containing: "6") { try PDFTools.extract([source], pages: "2,6") }
+        fails("vybrať strany: opačný rozsah") { try PDFTools.extract([source], pages: "4-2") }
+        check(!names().contains { $0.contains("2,6") && $0.hasSuffix(".pdf") } && names().filter { $0.hasPrefix(".rsc-pack-") }.isEmpty, "vybrať strany: po chybe nič nezostalo")
+    } catch { check(false, "vybrať strany: \(error.localizedDescription)") }
+
+    // Otočiť.
+    do {
+        let all = try PDFTools.rotate([source], degrees: 90, pages: "")
+        let doc = PDFDocument(url: URL(fileURLWithPath: all[0]))
+        check(lastName(all[0]) == "zmluva (\(L("otočené"))).pdf" && doc?.pageCount == 5
+              && (0..<5).allSatisfy { doc?.page(at: $0)?.rotation == 90 }, "otočenie všetkých strán o 90 °")
+        let some = try PDFTools.rotate([source], degrees: 270, pages: "2,4")
+        let part = PDFDocument(url: URL(fileURLWithPath: some[0]))
+        check((0..<5).map { part?.page(at: $0)?.rotation ?? -1 } == [0, 270, 0, 270, 0] && lastName(some[0]).hasSuffix(" 2.pdf"), "otočenie len strán 2 a 4 o 270 °")
+        let twice = try PDFTools.rotate(all, degrees: 180, pages: "1")
+        check(PDFDocument(url: URL(fileURLWithPath: twice[0]))?.page(at: 0)?.rotation == 270, "otočenie sa pripočíta k pôvodnému")
+        fails("otočenie: zlý uhol") { try PDFTools.rotate([source], degrees: 45, pages: "") }
+        fails("otočenie: zlé strany") { try PDFTools.rotate([source], degrees: 90, pages: "9") }
+    } catch { check(false, "otočenie: \(error.localizedDescription)") }
+
+    // Zamknúť a odomknúť.
+    do {
+        fails("zamknutie: prázdne heslo") { try PDFTools.lock([source], password: "") }
+        for bad in ["a\nb", "a\rb", "a\0b"] {
+            fails("zamknutie: heslo s riadkom alebo NUL", containing: "nový riadok") { try PDFTools.lock([source], password: bad) }
+            fails("odomknutie: heslo s riadkom alebo NUL", containing: "nový riadok") { try PDFTools.unlock([source], password: bad) }
+        }
+        let odd = folder + "/zl\nvec --password=x.pdf"
+        try fm.copyItem(atPath: source, toPath: odd)
+        let oddLocked = try PDFTools.lock([odd], password: "tajne")
+        check(PDFDocument(url: URL(fileURLWithPath: oddLocked[0]))?.isLocked == true, "zamknutie: cesta s novým riadkom je obyčajný súbor")
+        let locked = try PDFTools.lock([source], password: "tajne heslo")
+        let doc = PDFDocument(url: URL(fileURLWithPath: locked[0]))
+        check(lastName(locked[0]) == "zmluva (\(L("zamknuté"))).pdf" && doc?.isLocked == true, "zamknutie: súbor chce heslo")
+        check(doc?.unlock(withPassword: "zle") == false && doc?.unlock(withPassword: "tajne heslo") == true, "zamknutie: správne heslo otvorí, zlé nie")
+        fails("zamknutie: už zamknuté", containing: "zamknut") { try PDFTools.lock(locked, password: "x") }
+        fails("rozdelenie zamknutého", containing: "odomknite") { try PDFTools.split(locked) }
+        fails("odomknutie: zlé heslo", containing: "heslo") { try PDFTools.unlock(locked, password: "zle") }
+        fails("odomknutie: nezamknuté PDF", containing: "nie je zamknuté") { try PDFTools.unlock([source], password: "x") }
+        let open = try PDFTools.unlock(locked, password: "tajne heslo")
+        let free = PDFDocument(url: URL(fileURLWithPath: open[0]))
+        check(lastName(open[0]) == "zmluva (\(L("zamknuté"))) (\(L("odomknuté"))).pdf" && free?.isEncrypted == false && free?.pageCount == 5 && widths(open[0]) == [101, 102, 103, 104, 105],
+              "odomknutie: PDF bez hesla s rovnakými stranami")
+    } catch { check(false, "zámok: \(error.localizedDescription)") }
+
+    // Zmenšiť: skutočný Ghostscript, ak je; inak náhradný. Výsledok väčší ako originál sa nezapíše.
+    let big = folder + "/foto.pdf"
+    let photo = NSImage(size: NSSize(width: 1600, height: 1600))
+    photo.lockFocus()
+    for i in 0..<400 {
+        NSColor(calibratedHue: CGFloat(i % 100) / 100, saturation: 0.8, brightness: CGFloat(i % 7) / 7 + 0.2, alpha: 1).setFill()
+        NSRect(x: CGFloat((i * 37) % 1500), y: CGFloat((i * 91) % 1500), width: 160, height: 160).fill()
+    }
+    photo.unlockFocus()
+    let doc = PDFDocument()
+    if let page = PDFPage(image: photo) { doc.insert(page, at: 0) }
+    doc.write(toFile: big)
+    if let gs = PDFTools.ghostscript() {
+        do {
+            let small = try PDFTools.compress([big], quality: .small)
+            let a = (try? fm.attributesOfItem(atPath: big)[.size] as? Int) ?? 0, b = (try? fm.attributesOfItem(atPath: small[0])[.size] as? Int) ?? 0
+            check(lastName(small[0]) == "foto (\(L("zmenšené"))).pdf" && b > 0 && b < a && PDFDocument(url: URL(fileURLWithPath: small[0]))?.pageCount == 1,
+                  "zmenšenie cez \(gs): \(a) → \(b) bajtov")
+            let second = try PDFTools.compress([big], quality: .small)
+            check(lastName(second[0]).hasSuffix(" 2.pdf"), "zmenšenie: meno sa neprepíše")
+        } catch { check(false, "zmenšenie: \(error.localizedDescription)") }
+    } else {
+        print("      (Ghostscript tu nie je: skutočné zmenšenie sa preskočilo)")
+    }
+    // Náhradný gs: kontrola prepínačov, výsledok väčší než originál, chyba gs, chýbajúci gs.
+    let fake = folder + "/gs"
+    do {
+        try "#!/bin/sh\nprintf '%s\\n' \"$@\" > '\(folder)/gsargs.txt'\nfor a; do case \"$a\" in -sOutputFile=*) out=\"${a#-sOutputFile=}\";; esac; done\ncase \"$*\" in *fail.pdf*) echo 'Error: boom' >&2; exit 1;; esac\ndd if=/dev/zero of=\"$out\" bs=1k count=900 2>/dev/null\n"
+            .write(toFile: fake, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake)
+        setenv("RSYNCCOMMANDER_GS", fake, 1)
+        fails("zmenšenie: väčší výsledok sa nezapíše", containing: "nezmenšilo") { try PDFTools.compress([source], quality: .medium) }
+        let args = (try? String(contentsOfFile: folder + "/gsargs.txt", encoding: .utf8)) ?? ""
+        check(args.contains("-dPDFSETTINGS=/ebook") && args.contains("-dSAFER") && args.contains("-sDEVICE=pdfwrite"), "zmenšenie: prepínače gs (stredná kvalita)")
+        try? fm.copyItem(atPath: source, toPath: folder + "/fail.pdf")
+        fails("zmenšenie: chyba gs", containing: "boom") { try PDFTools.compress([folder + "/fail.pdf"], quality: .print) }
+        check(!names().contains { $0.contains("zmenšené") && $0.hasPrefix("zmluva") } && names().filter { $0.hasPrefix(".rsc-pack-") }.isEmpty, "zmenšenie: po chybe nič nezostalo")
+        setenv("RSYNCCOMMANDER_GS", folder + "/neexistuje", 1)
+        fails("zmenšenie bez Ghostscriptu", containing: "Ghostscript") { try PDFTools.compress([source], quality: .small) }
+    } catch { check(false, "náhradný gs: \(error.localizedDescription)") }
+    unsetenv("RSYNCCOMMANDER_GS")
+
+    check((try? Data(contentsOf: URL(fileURLWithPath: source))) == before, "originál ostal nezmenený")
+    fails("nie je PDF", containing: "nedá otvoriť") {
+        try "x".write(toFile: folder + "/zly.pdf", atomically: true, encoding: .utf8)
+        return try PDFTools.split([folder + "/zly.pdf"])
+    }
+    return failed == 0
+}
+
 // Rýchle akcie nad obrázkami (sips, PDFKit): --image-selftest
 // Do Koša (pre rscc rm na macOS): --trash <cesta>… ; chyby po riadkoch, kód 1 pri chybe.
 #if os(macOS)
@@ -2305,6 +2456,12 @@ if modeFlag("--mkv-selftest") != nil {
     for failure in failures { print("FAIL \(failure)") }
     print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
     exit(failures.isEmpty ? 0 : 1)
+}
+
+if (modeFlag("--pdf-selftest") != nil) {
+    let ok = pdfToolsSelfTest()
+    print(ok ? "all passed" : "failed")
+    exit(ok ? 0 : 1)
 }
 
 if (modeFlag("--image-selftest") != nil) {

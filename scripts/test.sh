@@ -168,6 +168,7 @@ if (( MAC )); then
 check "šifrovaný export obľúbených (--favorites-selftest)" "$BIN" --favorites-selftest
 check "rýchle akcie s obrázkami (--image-selftest)" "$BIN" --image-selftest
 check "zvukové stopy a titulky v MKV: parsovanie, príkazy, mená, zrušenie (--mkv-selftest)" "$BIN" --mkv-selftest
+check "rýchle akcie s PDF: strany, otočenie, heslo, zmenšenie (--pdf-selftest)" "$BIN" --pdf-selftest
 [[ $MAC == 1 ]] && check "prepísať a zmazať (--shred-selftest)" "$BIN" --shred-selftest
 # --trash musí odmietnuť prázdnu, relatívnu a zakázanú cestu (domovský priečinok) – nikdy nič nepresunie.
 refuses() { local name="$1"; shift; if "$@" > "$WORK/out.txt" 2>&1; then fail "$name"; else pass "$name"; fi }

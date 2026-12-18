@@ -2348,6 +2348,26 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 #selector(quickMakePDF(_:)), pdfSources,
                 enabled: !needsOffice && !(pdfSources.count == 1 && QuickActions.isPDF(pdfSources[0])), to: menu)
         }
+        let pdfs = files.filter(QuickActions.isPDF)
+        if !pdfs.isEmpty {
+            let sub = NSMenu()
+            sub.autoenablesItems = false
+            let n = pdfs.count > 1 ? " (\(pdfs.count))" : ""
+            add(L("Rozdeliť na strany") + n, #selector(quickPDFSplit(_:)), pdfs, to: sub)
+            add(L("Vybrať strany…") + n, #selector(quickPDFExtract(_:)), pdfs, to: sub)
+            add(L("Otočiť strany…") + n, #selector(quickPDFRotate(_:)), pdfs, to: sub)
+            let gsMissing = PDFTools.ghostscript() == nil
+            for quality in PDFTools.Quality.allCases {
+                add(L("Zmenšiť: \(quality.title)") + n + (gsMissing ? " " + L("(treba Ghostscript: brew install ghostscript)") : ""),
+                    #selector(quickPDFCompress(_:)), (quality, pdfs), enabled: !gsMissing, to: sub)
+            }
+            sub.addItem(.separator())
+            add(L("Zamknúť heslom…") + n, #selector(quickPDFLock(_:)), pdfs, to: sub)
+            add(L("Odomknúť…") + n, #selector(quickPDFUnlock(_:)), pdfs, to: sub)
+            let item = NSMenuItem(title: "PDF", action: nil, keyEquivalent: "")
+            item.submenu = sub
+            menu.addItem(item)
+        }
         let ocrSources = files.filter { QuickActions.isImage($0) || QuickActions.isPDF($0) }
         if !ocrSources.isEmpty {
             add(ocrSources.count > 1 ? L("Rozpoznať text (\(ocrSources.count))") : L("Rozpoznať text"),
@@ -2384,6 +2404,44 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     @objc private func quickMakePDF(_ sender: NSMenuItem) {
         guard let paths = sender.representedObject as? [String] else { return }
         runQuickAction { [try QuickActions.makePDF(paths)] }
+    }
+
+    @objc private func quickPDFSplit(_ sender: NSMenuItem) {
+        guard let paths = sender.representedObject as? [String] else { return }
+        runQuickAction { try PDFTools.split(paths) }
+    }
+
+    @objc private func quickPDFExtract(_ sender: NSMenuItem) {
+        guard let paths = sender.representedObject as? [String] else { return }
+        PDFTools.askPages(count: paths.count, window: window) { [weak self] pages in
+            self?.runQuickAction { try PDFTools.extract(paths, pages: pages) }
+        }
+    }
+
+    @objc private func quickPDFRotate(_ sender: NSMenuItem) {
+        guard let paths = sender.representedObject as? [String] else { return }
+        PDFTools.askRotate(count: paths.count, window: window) { [weak self] degrees, pages in
+            self?.runQuickAction { try PDFTools.rotate(paths, degrees: degrees, pages: pages) }
+        }
+    }
+
+    @objc private func quickPDFCompress(_ sender: NSMenuItem) {
+        guard let (quality, paths) = sender.representedObject as? (PDFTools.Quality, [String]) else { return }
+        runQuickAction { try PDFTools.compress(paths, quality: quality) }
+    }
+
+    @objc private func quickPDFLock(_ sender: NSMenuItem) {
+        guard let paths = sender.representedObject as? [String] else { return }
+        PDFTools.askPassword(count: paths.count, confirm: true, window: window) { [weak self] password in
+            self?.runQuickAction { try PDFTools.lock(paths, password: password) }
+        }
+    }
+
+    @objc private func quickPDFUnlock(_ sender: NSMenuItem) {
+        guard let paths = sender.representedObject as? [String] else { return }
+        PDFTools.askPassword(count: paths.count, confirm: false, window: window) { [weak self] password in
+            self?.runQuickAction { try PDFTools.unlock(paths, password: password) }
+        }
     }
 
     @objc private func quickTranscribe(_ sender: NSMenuItem) {
