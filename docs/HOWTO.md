@@ -41,6 +41,7 @@ Step-by-step recipes for common tasks.
 - [Terminal in the open folder](#terminal-in-the-open-folder)
 - [TFTP: firmware to a switch or router](#tftp-firmware-to-a-switch-or-router)
 - [Serial console of a switch or router](#serial-console-of-a-switch-or-router)
+- [Present on a TV or projector without a cable](#present-on-a-tv-or-projector-without-a-cable)
 - [Transfer queue](#transfer-queue)
 - [Light and dark appearance](#light-and-dark-appearance)
 - [Themes: Norton / Volkov Commander and custom colors](#themes-norton--volkov-commander-and-custom-colors)
@@ -1070,6 +1071,36 @@ console cable, without looking up the port name or the line speed:
 How to quit and send a Break (password recovery) is shown in the window and in the terminal:
 in `screen` Ctrl-A then K, Break Ctrl-A then B. On Linux, if you have no access to the port, the
 app tells you which group to join (usually `dialout`).
+
+## Present on a TV or projector without a cable
+
+Works with TVs and projectors that understand DLNA/UPnP and with Chromecast (also TVs and soundbars with Chromecast built in). Typical uses: holiday photos on the living-room TV, a lecture recording, slides in a meeting room.
+
+1. Connect the computer to the **same network** as the TV or projector (the same Wi-Fi or the same cable network).
+2. Select the files (or a folder; a PDF or presentation also works). PPTX/ODP need LibreOffice; on the Mac save a Keynote file as PDF first.
+3. **Panel → Send to a TV or projector…** (macOS) or **Tools → Send to a TV or projector…** / right-click (Linux, Windows). In `rscc ui` press F9 → *Send to TV…*, in the terminal `rscc cast FILE...`.
+4. Pick the device from the list (found automatically in a few seconds) and press **Send**.
+5. Control the playback in the window: pause/play, ±10 s, ±1 min, jump to a time, previous/next, volume, mute, Stop. Keys: Space, ←/→, ↓/↑, +/-, m, n/p, Esc.
+6. Press **Stop** when you are done. Until then the computer serves the files and stays awake; after Stop nothing listens any more.
+
+The operating system may ask to allow incoming connections (Mac: for Python; Windows: for the app). Allow it, otherwise the TV cannot fetch the file. On the Mac, casting needs Python 3 (`brew install python` or `xcode-select --install`).
+
+### Projector without a network
+
+- **(a) The projector's own Wi-Fi or Wi-Fi Direct hotspot:** connect the computer to it. The computer may lose its internet connection unless it is also on a cable.
+- **(b) A phone hotspot:** switch it on and join the computer and the projector to it.
+- **(c) A network cable straight from the computer to the projector:** both choose 169.254.x.x addresses by themselves and DLNA works.
+
+### The projector only does Miracast
+
+Use **Mirror the screen…** (Windows: the Cast pane, Win+K; Mac: AirPlay in Control Center; Linux: GNOME Network Displays). Then the file opens full screen in its default app.
+
+### The TV does not start playing
+
+- The computer and the TV must be on the **same network** (not a guest Wi-Fi, not a separate router behind another).
+- The **firewall** may block incoming connections: allow it when the system asks, or in its settings.
+- A **VPN** on the computer often hides the local network: switch it off for the time.
+- Tick **Convert for TV**: ffmpeg then converts the file into a form every device plays (it needs ffmpeg installed).
 
 ## Transfer queue
 

@@ -45,6 +45,7 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
 - **Nadpisz i usuń** (`F8`) oraz **wymazanie lub zmiana nazwy całego pendrive'a, karty pamięci lub dysku zewnętrznego**
 - **AI:** własne menu, własny klucz API lub model lokalny, MCP dla Claude Desktop i Claude Code, zamiana mowy na tekst (patrz wyżej)
 - **Terminal:** `rscc` do skryptów i crona oraz `rscc ui` – dwa panele jak w mc
+- **Wysyłanie na telewizor lub projektor:** filmy, muzyka, zdjęcia i prezentacje bez kabla (DLNA i Chromecast), sterowane z komputera
 - **Urządzenia sieciowe:** konsola szeregowa oraz wysyłanie/pobieranie przez TFTP
 - Karty, ulubione, schowek jak w Finderze, przeciąganie myszą, podgląd, informacje o pliku i edycja plików
 - Sześć języków interfejsu (angielski, słowacki, czeski, francuski, hiszpański, polski), jasny i ciemny motyw, motyw Norton / Volkov Commander

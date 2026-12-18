@@ -45,6 +45,7 @@ elle vous aide dans ce que vous faites déjà avec vos fichiers – et elle n’
 - **Écraser et supprimer** (`F8`) et **effacement ou renommage d’une clé USB, d’une carte mémoire ou d’un disque externe entier**
 - **IA :** menu dédié, votre propre clé API ou un modèle local, MCP pour Claude Desktop et Claude Code, transcription vocale (voir ci-dessus)
 - **Terminal :** `rscc` pour les scripts et cron, et `rscc ui` – deux panneaux comme mc
+- **Envoyer vers une TV ou un projecteur :** vidéos, musique, photos et diaporamas sans câble (DLNA et Chromecast), commandés depuis l’ordinateur
 - **Équipements réseau :** console série et envoi/téléchargement TFTP
 - Onglets, favoris, presse-papiers à la façon du Finder, glisser-déposer, aperçu, informations sur un fichier et édition
 - Six langues d’interface (anglais, slovaque, tchèque, français, espagnol, polonais), thèmes clair et sombre, un thème Norton / Volkov Commander

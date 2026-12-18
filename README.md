@@ -44,6 +44,7 @@ it helps with what you already do with files – and it never acts on its own.
 - **Overwrite and Delete** (`F8`) and **erasing or renaming a whole USB stick, memory card or external disk**
 - **AI:** own menu, your own API key or a local model, MCP for Claude Desktop and Claude Code, speech to text (see above)
 - **Terminal:** `rscc` for scripts and cron, and `rscc ui` – two panes like mc
+- **Send to a TV or projector:** videos, music, photos and slides without a cable (DLNA and Chromecast), controlled from the computer
 - **Network devices:** serial console and TFTP upload/download
 - Tabs, favorites, Finder-style clipboard, drag and drop, preview, file information (Get Info) and editing
 - Six interface languages (English, Slovak, Czech, French, Spanish, Polish), light and dark themes, a Norton / Volkov Commander theme

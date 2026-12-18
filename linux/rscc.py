@@ -3141,6 +3141,7 @@ Utilisation :
   rscc rm CHEMIN…            supprimer : vers la Corbeille, --permanent définitivement, --overwrite écraser et supprimer
   rscc wipe-device …         effacer une clé USB, carte mémoire ou un disque externe (écraser avec des zéros et formater, ou seulement formater)
   rscc label-device …        renommer une clé USB, carte mémoire ou un disque externe (seulement le nom, les fichiers restent)
+  rscc cast [--to X] FICHIER…  envoyer une vidéo, des photos ou une présentation vers une TV ou un projecteur (DLNA, Chromecast) : rscc cast --help
   rscc mcp                   outils pour les applications d’IA (Claude …) : rscc mcp --help
   rscc ui [GAUCHE [DROIT]]   deux panneaux comme dans mc (F5 copier, F6 déplacer, F10 quitter)
   rscc policy                mots de passe enregistrés pour tout l’ordinateur (modifier : sudo rscc policy saved-passwords on|off)
@@ -3235,6 +3236,19 @@ rscc fav remove NOM|CHEMIN
 Dossiers et serveurs favoris – la même liste que dans la fenêtre de l’app. Dans les commandes, on les utilise avec +nom.
 Sur un serveur sans fenêtre, la liste est enregistrée là où la fenêtre la trouvera si elle est installée plus tard. Les mots
 de passe ne sont jamais enregistrés dans les favoris.""",
+        "cast": """rscc cast [--to NOM|IP] [--transcode] FICHIER…
+rscc cast --list
+Envoie une vidéo, de la musique, des photos ou une présentation (PDF ; PPTX, ODP via LibreOffice) vers un téléviseur ou un
+projecteur du même réseau (DLNA et Chromecast), sans câble. Un dossier est remplacé par ses fichiers multimédias (un seul
+niveau, triés par nom).
+Touches : espace pause · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- volume · m muet · n/p suivant/précédent · g aller à un instant · s ou q arrêt.
+      --list        affiche seulement les appareils trouvés (nom, type, modèle, adresse)
+      --to X        l’appareil d’après une partie de son nom ou son adresse (sinon le seul trouvé, ou une question est posée)
+      --transcode   convertir pour la TV (ffmpeg) quand elle ne peut pas lire le fichier ; sinon c’est tenté une fois si elle le refuse
+L’ordinateur reste éveillé pendant l’envoi ; le serveur se ferme à la fin. Le pare-feu peut demander d’autoriser les connexions entrantes.
+Code 0 = fait, 1 = aucun appareil trouvé ou échec, 3 = mauvais usage, 130 = interrompu (Ctrl+C).""",
+        "cast-serve": """rscc cast-serve
+Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Mots de passe de serveur enregistrés pour tout l’ordinateur. Seul root ou un administrateur peut le modifier (sudo, sous
@@ -3267,6 +3281,7 @@ Uso:
   rscc rm RUTA…                 eliminar: a la Papelera, --permanent para siempre, --overwrite sobrescribir y eliminar
   rscc wipe-device …         borrar una memoria USB, tarjeta o disco externo (sobrescribir con ceros y formatear, o solo formatear)
   rscc label-device …        renombrar una memoria USB, tarjeta o disco externo (solo el nombre, los archivos se quedan)
+  rscc cast [--to X] ARCHIVO…  enviar un vídeo, fotos o una presentación a una TV o un proyector (DLNA, Chromecast): rscc cast --help
   rscc mcp                      herramientas para aplicaciones de IA (Claude …): rscc mcp --help
   rscc ui [IZQUIERDO [DERECHO]] dos paneles como en mc (F5 copiar, F6 mover, F10 salir)
   rscc policy                   contraseñas guardadas para todo el equipo (cambiar: sudo rscc policy saved-passwords on|off)
@@ -3361,6 +3376,18 @@ rscc fav remove NOMBRE|RUTA
 Carpetas y servidores favoritos – la misma lista que en la ventana de la app. En los comandos se usan como +nombre.
 En un servidor sin ventana la lista se guarda donde la ventana la encuentre si se instala más tarde. Las contraseñas
 nunca se guardan en favoritos.""",
+        "cast": """rscc cast [--to NOMBRE|IP] [--transcode] ARCHIVO…
+rscc cast --list
+Envía un vídeo, música, fotos o una presentación (PDF; PPTX, ODP mediante LibreOffice) a un televisor o proyector de la
+misma red (DLNA y Chromecast), sin cable. Una carpeta se sustituye por sus archivos multimedia (un solo nivel, por nombre).
+Teclas: espacio pausa · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- volumen · m silenciar · n/p siguiente/anterior · g ir a un momento · s o q salir.
+      --list        solo muestra los dispositivos encontrados (nombre, tipo, modelo, dirección)
+      --to X        el dispositivo según parte de su nombre o su dirección (si no, el único encontrado, o se pregunta)
+      --transcode   convertir para la TV (ffmpeg) cuando no puede reproducir el archivo; si no, se intenta una vez si lo rechaza
+El ordenador permanece activo mientras se envía; el servidor se cierra al final. El cortafuegos puede pedir permitir las conexiones entrantes.
+Código 0 = hecho, 1 = no se encontró dispositivo o falló, 3 = mal uso, 130 = interrumpido (Ctrl+C).""",
+        "cast-serve": """rscc cast-serve
+Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Contraseñas de servidor guardadas para todo el equipo. Solo root o un administrador puede cambiarlo (sudo, en Windows un
@@ -3391,6 +3418,7 @@ Použití:
   rscc rm CESTA…             smazat: do Koše, --permanent natrvalo, --overwrite přepsat a smazat
   rscc wipe-device …         vymazat USB flash disk, paměťovou kartu nebo externí disk (přepsat nulami a naformátovat, nebo jen naformátovat)
   rscc label-device …        přejmenovat USB flash disk, paměťovou kartu nebo externí disk (jen název, soubory zůstanou)
+  rscc cast [--to X] SOUBOR…  poslat video, fotky nebo prezentaci na TV či projektor (DLNA, Chromecast): rscc cast --help
   rscc mcp                   nástroje pro aplikace s AI (Claude …): rscc mcp --help
   rscc ui [LEVÝ [PRAVÝ]]     dva panely jako v mc (F5 kopírovat, F6 přesunout, F10 konec)
   rscc policy                uložená hesla pro celý počítač (změna: sudo rscc policy saved-passwords on|off)
@@ -3484,6 +3512,18 @@ rscc fav remove JMÉNO|CESTA
 Oblíbené složky a servery – stejný seznam jako v okně aplikace. V příkazech je lze použít jako +jméno.
 Na serveru bez okna se seznam uloží tam, kde ho okno najde, až ho někdo doinstaluje. Hesla se do oblíbených
 nikdy neukládají.""",
+        "cast": """rscc cast [--to NÁZEV|IP] [--transcode] SOUBOR…
+rscc cast --list
+Pošle video, hudbu, fotky nebo prezentaci (PDF; PPTX, ODP přes LibreOffice) na televizi nebo projektor ve stejné síti
+(DLNA i Chromecast), bez kabelu. Složka se rozbalí na své soubory s médii (jedna úroveň, podle jména).
+Ovládání z klávesnice: mezerník pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- hlasitost · m ztlumit · n/p další/předchozí · g skok na čas · s nebo q konec.
+      --list        jen vypíše nalezená zařízení (jméno, druh, model, adresa)
+      --to X        zařízení podle části jména nebo adresy (jinak se vybere jediné nalezené, nebo se zeptá)
+      --transcode   převést pro TV (ffmpeg), když televize soubor neumí přehrát; jinak se to zkusí samo, pokud ho odmítne
+Počítač zůstane vzhůru, dokud se vysílá; po skončení se server zavře. Firewall se může zeptat na povolení příchozích spojení.
+Kód 0 = hotovo, 1 = zařízení se nenašlo nebo selhalo, 3 = špatné použití, 130 = přerušeno (Ctrl+C).""",
+        "cast-serve": """rscc cast-serve
+Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Uložená hesla k serverům pro celý počítač. Změnit je může jen root nebo správce (sudo, ve Windows terminál „jako
@@ -3513,6 +3553,7 @@ Użycie:
   rscc rm ŚCIEŻKA…           usuń: do Kosza, --permanent na stałe, --overwrite nadpisz i usuń
   rscc wipe-device …         wymazać pendrive, kartę pamięci lub dysk zewnętrzny (nadpisać zerami i sformatować, albo tylko sformatować)
   rscc label-device …        zmienić nazwę pendrive'a, karty pamięci lub dysku zewnętrznego (tylko nazwa, pliki zostają)
+  rscc cast [--to X] PLIK…    wysłać wideo, zdjęcia lub prezentację na telewizor lub projektor (DLNA, Chromecast): rscc cast --help
   rscc mcp                   narzędzia dla aplikacji AI (Claude …): rscc mcp --help
   rscc ui [LEWY [PRAWY]]     dwa panele jak w mc (F5 kopiuj, F6 przenieś, F10 koniec)
   rscc policy                zapisane hasła dla całego komputera (zmiana: sudo rscc policy saved-passwords on|off)
@@ -3607,6 +3648,18 @@ rscc fav remove NAZWA|ŚCIEŻKA
 Ulubione foldery i serwery – ta sama lista co w oknie aplikacji. W poleceniach można ich używać jako +nazwa.
 Na serwerze bez okna lista zapisuje się tam, gdzie okno ją znajdzie, jeśli ktoś je później doinstaluje. Hasła
 nigdy nie są zapisywane w ulubionych.""",
+        "cast": """rscc cast [--to NAZWA|IP] [--transcode] PLIK…
+rscc cast --list
+Wysyła wideo, muzykę, zdjęcia lub prezentację (PDF; PPTX, ODP przez LibreOffice) na telewizor lub projektor w tej samej
+sieci (DLNA i Chromecast), bez kabla. Folder zostaje zastąpiony swoimi plikami multimedialnymi (jeden poziom, wg nazwy).
+Sterowanie z klawiatury: spacja pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- głośność · m wycisz · n/p następny/poprzedni · g skok do czasu · s lub q koniec.
+      --list        tylko wypisuje znalezione urządzenia (nazwa, rodzaj, model, adres)
+      --to X        urządzenie wg części nazwy lub adresu (inaczej wybierane jest jedyne znalezione albo program pyta)
+      --transcode   konwertuj dla telewizora (ffmpeg), gdy nie umie odtworzyć pliku; inaczej próbuje tego sam, jeśli go odrzuci
+Komputer pozostaje aktywny podczas wysyłania; po zakończeniu serwer się zamyka. Zapora może zapytać o zgodę na połączenia przychodzące.
+Kod 0 = gotowe, 1 = nie znaleziono urządzenia lub niepowodzenie, 3 = złe użycie, 130 = przerwano (Ctrl+C).""",
+        "cast-serve": """rscc cast-serve
+Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Zapisane hasła do serwerów dla całego komputera. Zmienić je może tylko root lub administrator (sudo, w Windows terminal

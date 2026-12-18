@@ -41,6 +41,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [Terminál v otvorenom priečinku](#terminál-v-otvorenom-priečinku)
 - [TFTP: firmvér do switcha či routera](#tftp-firmvér-do-switcha-či-routera)
 - [Sériová konzola switcha či routera](#sériová-konzola-switcha-či-routera)
+- [Prezentovať na TV alebo projektore bez kábla](#prezentovať-na-tv-alebo-projektore-bez-kábla)
 - [Fronta prenosov](#fronta-prenosov)
 - [Svetlý a tmavý vzhľad](#svetlý-a-tmavý-vzhľad)
 - [Témy: Norton / Volkov Commander a vlastné farby](#témy-norton--volkov-commander-a-vlastné-farby)
@@ -1046,6 +1047,36 @@ konzolový kábel bez hľadania názvu portu a rýchlosti linky:
 Ako konzolu ukončiť a poslať Break (obnova hesla) appka ukáže v okne aj v termináli: v `screen`
 Ctrl-A, potom K, Break Ctrl-A, potom B. Keď na Linuxe nemáte k portu prístup, appka povie, do
 ktorej skupiny sa pridať (zvyčajne `dialout`).
+
+## Prezentovať na TV alebo projektore bez kábla
+
+Funguje s televízormi a projektormi, ktoré rozumejú DLNA/UPnP, a s Chromecastom (aj televízory a soundbary s vstavaným Chromecastom). Typicky: fotky z dovolenky na televízore v obývačke, nahrávka prednášky, prezentácia v zasadačke.
+
+1. Pripojte počítač do **tej istej siete** ako TV alebo projektor (rovnaká Wi-Fi alebo rovnaká káblová sieť).
+2. Vyberte súbory (alebo priečinok; funguje aj PDF a prezentácia). PPTX/ODP vyžadujú LibreOffice; na Macu súbor z Keynote najprv uložte ako PDF.
+3. **Panel → Poslať do TV alebo projektora…** (macOS) alebo **Nástroje → Poslať do TV alebo projektora…** / pravé tlačidlo (Linux, Windows). V `rscc ui` stlačte F9 → *Poslať do TV…*, v termináli `rscc cast SÚBOR...`.
+4. Vyberte zariadenie zo zoznamu (nájde sa za pár sekúnd samo) a stlačte **Poslať**.
+5. Prehrávanie ovládate v okne: pozastaviť/prehrať, ±10 s, ±1 min, skok na čas, predchádzajúca/ďalšia položka, hlasitosť, stlmenie, Stop. Klávesy: medzerník, ←/→, ↓/↑, +/-, m, n/p, Esc.
+6. Keď skončíte, stlačte **Stop**. Dovtedy počítač súbory podáva a ostáva zobudený; po Stop už nič nepočúva.
+
+Systém sa môže opýtať na povolenie prichádzajúcich spojení (Mac: pre Python; Windows: pre aplikáciu). Povoľte ho, inak si TV súbor nevie vziať. Na Macu si posielanie vyžaduje Python 3 (`brew install python` alebo `xcode-select --install`).
+
+### Projektor bez siete
+
+- **(a) Vlastná Wi-Fi alebo hotspot Wi-Fi Direct projektora:** pripojte k nemu počítač. Počítač môže stratiť internet, ak nie je zároveň na kábli.
+- **(b) Hotspot z telefónu:** zapnite ho a pripojte k nemu počítač aj projektor.
+- **(c) Sieťový kábel priamo z počítača do projektora:** obaja si sami zvolia adresy 169.254.x.x a DLNA funguje.
+
+### Projektor vie len Miracast
+
+Použite **Zrkadliť obrazovku…** (Windows: Win+K; Mac: AirPlay v Ovládacom centre; Linux: GNOME Network Displays). Súbor sa potom otvorí na celú obrazovku vo svojej predvolenej aplikácii.
+
+### TV sa nezačne prehrávať
+
+- Počítač a TV musia byť v **tej istej sieti** (nie hosťovská Wi-Fi, nie osobitný router za iným).
+- **Firewall** môže prichádzajúce spojenia blokovať: povoľte ich, keď sa systém opýta, alebo v jeho nastaveniach.
+- **VPN** na počítači často schová lokálnu sieť: na ten čas ju vypnite.
+- Zaškrtnite **Previesť pre TV**: ffmpeg súbor prevedie do tvaru, ktorý prehrá každé zariadenie (vyžaduje nainštalovaný ffmpeg).
 
 ## Fronta prenosov
 

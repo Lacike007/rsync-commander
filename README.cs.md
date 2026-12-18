@@ -44,6 +44,7 @@ pomáhá s tím, co se soubory už děláte – a nikdy nejedná sama.
 - **Přepsat a smazat** (`F8`) a **vymazání či přejmenování celého USB flash disku, paměťové karty nebo externího disku**
 - **AI:** vlastní nabídka, vlastní API klíč nebo místní model, MCP pro Claude Desktop a Claude Code, převod řeči na text (viz výše)
 - **Terminál:** `rscc` do skriptů a cronu a `rscc ui` – dva panely jako v mc
+- **Poslat do TV nebo projektoru:** videa, hudba, fotky a prezentace bez kabelu (DLNA a Chromecast), ovládání z počítače
 - **Síťová zařízení:** sériová konzole a TFTP nahrávání/stahování
 - Karty, oblíbené, schránka jako ve Finderu, přetahování myší, náhled, informace o souboru a úprava souborů
 - Šest jazyků rozhraní (angličtina, slovenština, čeština, francouzština, španělština, polština), světlý a tmavý vzhled, motiv Norton / Volkov Commander
