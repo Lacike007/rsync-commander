@@ -1311,6 +1311,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         }
         if let location = archiveLocation {
             // Výpis archívu beží na pozadí ako pri serveri; druhýkrát príde hneď z pamäte.
+            refreshFreeSpace(path, measure: (location.archive as NSString).deletingLastPathComponent)
             loading = true
             let token = loadToken
             let base = path
@@ -1413,8 +1414,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     /// Najbližšie načítanie priečinka na serveri zistí voľné miesto znova (obnovenie, po prenose), nie z pamäte.
     private var forceFree = false
 
-    private func refreshFreeSpace(_ folder: String, forceRemote: Bool = false) {
+    private func refreshFreeSpace(_ folder: String, measure: String? = nil, forceRemote: Bool = false) {
         if freeSpace.path != folder { freeSpace = (folder, nil) }
+        if isVirtual { return }
         if let location = RemoteLocation(folder), isRemote {
             // Server: `df` cez ssh na pozadí, hodnota sa 30 s pamätá; po obnovení (aj po prenose) sa zistí znova.
             RemoteFree.fetch(location, force: forceRemote) { [weak self] bytes in
@@ -1426,8 +1428,13 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             return
         }
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let bytes = (try? URL(fileURLWithPath: folder).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-                .volumeAvailableCapacityForImportantUsage
+            let place = measure ?? folder
+            let values = try? URL(fileURLWithPath: place).resourceValues(forKeys: [
+                .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+            var info = statfs()
+            let raw: Int64? = statfs(place, &info) == 0 ? Int64(info.f_bavail) * Int64(info.f_bsize) : nil
+            let bytes = RemoteFree.pickLocal(important: values?.volumeAvailableCapacityForImportantUsage,
+                                             available: values?.volumeAvailableCapacity.map(Int64.init), statfs: raw)
             DispatchQueue.main.async {
                 guard let self, self.path == folder else { return }
                 let changed = self.freeSpace.bytes != bytes
@@ -1721,7 +1728,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             if bytes > 0 { text += " (\(Self.sizeFormatter.string(fromByteCount: bytes)))" }
             parts.append(text)
         }
-        if (isPlainFolder || isRemote), freeSpace.path == path, let free = freeSpace.bytes, free > 0 {
+        if freeSpace.path == path, let free = freeSpace.bytes, !isVirtual, (isPlainFolder || isRemote || isArchive), free > 0 || !isRemote {
             parts.append(L("voľné \(Self.sizeFormatter.string(fromByteCount: free))"))
         }
         if isArchive { parts.append(L("archív – len na čítanie")) }

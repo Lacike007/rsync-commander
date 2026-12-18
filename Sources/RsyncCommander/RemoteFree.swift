@@ -36,6 +36,14 @@ enum RemoteFree {
         return needed > free
     }
 
+    /// Voľné miesto lokálneho zväzku z viacerých zdrojov: „dôležité použitie“ vracia na externých a sieťových
+    /// zväzkoch (exFAT, FAT, SMB, AFP) často nil alebo 0, preto sa berie prvá kladná hodnota v poradí
+    /// important → available → statfs. 0 sa ukáže len keď ho potvrdí statfs (zväzok je naozaj plný); inak nil.
+    static func pickLocal(important: Int64?, available: Int64?, statfs: Int64?) -> Int64? {
+        for value in [important, available, statfs] { if let value, value > 0 { return value } }
+        return statfs == 0 ? 0 : nil
+    }
+
     // MARK: - Zisťovanie (hlavné vlákno)
 
     private static var cache: [String: (when: Date, bytes: Int64?)] = [:]

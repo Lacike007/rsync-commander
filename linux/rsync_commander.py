@@ -2329,6 +2329,26 @@ def parse_df_available(output: str) -> int | None:
     return None
 
 
+def choose_free(usage: int | None, statvfs: int | None) -> int | None:
+    """Voľné bajty lokálneho zväzku z viacerých zdrojov (shutil.disk_usage, statvfs): prvá kladná hodnota. 0 sa ukáže len
+    keď ho potvrdia oba zdroje (zväzok je naozaj plný); sieťové a gvfs pripojenia často hlásia 0 omylom."""
+    for value in (usage, statvfs):
+        if value is not None and value > 0:
+            return value
+    return 0 if usage == 0 and statvfs == 0 else None
+
+
+def local_free_bytes(path: str) -> int | None:
+    usage = vfs = None
+    with contextlib.suppress(OSError, ValueError):
+        usage = shutil.disk_usage(path).free
+    if hasattr(os, "statvfs"):
+        with contextlib.suppress(OSError, ValueError):
+            info = os.statvfs(path)
+            vfs = info.f_bavail * (info.f_frsize or info.f_bsize)
+    return choose_free(usage, vfs)
+
+
 def free_space_short(needed: int, free: int | None) -> bool:
     """Upozornenie pred nahrávaním: len keď je voľné miesto známe a prenášané položky sú väčšie (df je približné)."""
     return free is not None and needed > 0 and needed > free
@@ -6425,7 +6445,7 @@ class Pane(QWidget):
     sendRequested = Signal(list, str)
     loadFinished = Signal()
     connectFailed = Signal(str, str)
-    freeReady = Signal(str, int)   # cesta, voľné bajty (-1 = neznáme); príde z vlákna, ktoré sa pýtalo servera
+    freeReady = Signal(str, object)   # cesta, voľné bajty (-1 = neznáme); príde z vlákna, ktoré sa pýtalo servera
 
     def __init__(self, window: "MainWindow", name: str) -> None:
         super().__init__()
@@ -6930,6 +6950,8 @@ class Pane(QWidget):
         self.loadFinished.emit()
         if self.remote and not self.error:
             self._refresh_remote_free()
+        elif (self.plain or self.archive) and not self.error and self.virtual is None:
+            self._refresh_local_free()
         # Sieťový disk (SMB, NFS cez gio) pri prvom otvorení často vráti prázdny výpis, kým sa spojenie
         # nedokončí. Prázdny alebo chybný výpis sa preto ešte niekoľkokrát zopakuje – kým sa nepohnete inam.
         delays = [400, 1000, 2000, 4000]
@@ -6988,8 +7010,21 @@ class Pane(QWidget):
                 self.freeReady.emit(path, -1 if free is None else free)
         threading.Thread(target=work, daemon=True).start()
 
+    def _refresh_local_free(self) -> None:
+        """Voľné miesto zväzku (pri archíve disku, na ktorom leží) na pozadí: zaseknutý sieťový disk okno nezamrazí."""
+        path = self.path
+        measured = os.path.dirname(archive_root(path) or path) if self.archive else path
+        if self.free_remote[0] != path:
+            self.free_remote = (path, -1)
+
+        def work() -> None:
+            free = local_free_bytes(measured)
+            with contextlib.suppress(RuntimeError):
+                self.freeReady.emit(path, -1 if free is None else free)
+        threading.Thread(target=work, daemon=True).start()
+
     def _free_ready(self, path: str, free: int) -> None:
-        if path != self.path or not self.remote:
+        if path != self.path or self.virtual is not None:
             return
         changed = self.free_remote != (path, free)
         self.free_remote = (path, free)
@@ -7536,12 +7571,8 @@ class Pane(QWidget):
         else:
             text = T("položiek: %d") % count
         parts = [text]
-        if self.plain:
-            try:
-                parts.append(T("voľné %s") % human_size(shutil.disk_usage(self.path).free))
-            except OSError:
-                pass
-        elif self.remote and self.free_remote[0] == self.path and self.free_remote[1] > 0:
+        if self.virtual is None and self.free_remote[0] == self.path and (
+                self.free_remote[1] > 0 or (self.free_remote[1] == 0 and not self.remote and "gvfs" not in self.path)):
             parts.append(T("voľné %s") % human_size(self.free_remote[1]))
         if self.archive:
             parts.append(T("archív – len na čítanie"))

@@ -3371,6 +3371,10 @@ if modeFlag("--remotefree-selftest") != nil {
     options.sources = ["/tmp/a"]; options.destination = "/tmp/x"
     check(RemoteFree.uploadTarget(options) == nil, "upozornenie: lokálny cieľ nie")
     check(RemoteFree.localSize(["/nonexistent-rsc"]) == 0, "veľkosť: neexistujúca položka = 0")
+    let pick = RemoteFree.pickLocal
+    check(pick(5, 9, 7) == 5 && pick(nil, 9, 7) == 9 && pick(0, 0, 7) == 7 && pick(0, nil, 7) == 7, "lokálne voľné: poradie important → available → statfs")
+    check(pick(0, 0, 0) == 0 && pick(nil, nil, 0) == 0 && pick(0, 0, nil) == nil && pick(nil, nil, nil) == nil && pick(0, nil, nil) == nil,
+          "lokálne voľné: 0 len keď ho potvrdí statfs")
     print(failed == 0 ? "OK" : "FAILED: \(failed)")
     exit(failed == 0 ? 0 : 1)
 }

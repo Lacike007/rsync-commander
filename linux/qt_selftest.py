@@ -684,6 +684,9 @@ check(rc.remote_free_bytes(fake_run, "srv", "/d") == 41234567 * 1024 and rc.remo
 check(rc.remote_free_bytes(fake_run, "srv", "/d", force=True) is not None and len(calls) == 2, "df: po obnovení sa pýta znova")
 check(rc.remote_free_bytes(lambda h, c: (1, "df: command not found"), "srv", "/e") is None
       and rc.remote_free_bytes(lambda h, c: (_ for _ in ()).throw(OSError("x")), "srv", "/f") is None, "df: chyba servera → nič")
+check(rc.choose_free(5, 9) == 5 and rc.choose_free(0, 9) == 9 and rc.choose_free(None, 9) == 9 and rc.choose_free(0, 0) == 0
+      and rc.choose_free(0, None) is None and rc.choose_free(None, None) is None, "lokálne voľné: poradie zdrojov, 0 len keď ho potvrdia oba")
+check((rc.local_free_bytes(os.getcwd()) or 0) > 0 and rc.local_free_bytes("/nonexistent-rsc-x") is None, "lokálne voľné: skutočný priečinok a neexistujúci")
 check(rc.local_total_size(["/nonexistent-rsc"]) == 0, "veľkosť: neexistujúca položka = 0")
 if not WIN:
     # Skutočné spustenie cez falošné ssh (spustí príkaz lokálne), vrátane cesty s úvodzovkou, $() a novým riadkom.
