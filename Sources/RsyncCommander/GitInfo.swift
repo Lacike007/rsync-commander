@@ -109,9 +109,18 @@ enum GitInfo {
 
     /// True, keď účinná konfigurácia (výstup `git config --get-regexp`) definuje filter s clean/process alebo core.fsmonitor
     /// s iným než logickým obsahom (príkaz).
-    static func configUnsafe(_ text: String) -> Bool {
+    /// Pri `scoped` (výstup s `--show-scope`: „rozsah<TAB>kľúč hodnota“) sa berú len rozsahy, ktoré ovláda repozitár (všetko okrem
+    /// global a system): vlastné filtre používateľa (git-lfs) sú povolené; include z .git/config hlási git tiež ako local.
+    static func configUnsafe(_ text: String, scoped: Bool = false) -> Bool {
         let logical: Set<String> = ["true", "false", "yes", "no", "on", "off", "0", "1", ""]
-        for line in text.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
+        for rawLine in text.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
+            var line = rawLine
+            if scoped {
+                guard let tab = rawLine.firstIndex(of: "\t") else { return true }
+                let scope = rawLine[rawLine.startIndex..<tab].trimmingCharacters(in: .whitespaces)
+                if scope == "global" || scope == "system" { continue }
+                line = rawLine[rawLine.index(after: tab)...]
+            }
             let parts = line.split(maxSplits: 1, whereSeparator: { $0 == " " || $0 == "\t" })
             guard let first = parts.first else { continue }
             let key = first.lowercased()
@@ -184,11 +193,19 @@ enum GitInfo {
             }
         }
         if cancel.isCancelled { return nil }
-        guard let config = go(["config", "--get-regexp", "^(filter\\.|core\\.fsmonitor)"]), config.code == 0 || config.code == 1 else {
+        let pattern = "^(filter\\.|core\\.fsmonitor)"
+        var scoped = true
+        var configRun = go(["config", "--show-scope", "--get-regexp", pattern])
+        if let c = configRun, c.code != 0 && c.code != 1 {
+            // starý git bez --show-scope: bez rozlíšenia rozsahov, každý filter sa berie ako nebezpečný
+            scoped = false
+            configRun = go(["config", "--get-regexp", pattern])
+        }
+        guard let config = configRun, config.code == 0 || config.code == 1 else {
             result.status = .timeout
             return result
         }
-        if configUnsafe(config.out) {
+        if configUnsafe(config.out, scoped: scoped) {
             result.status = .skipped
             return result
         }

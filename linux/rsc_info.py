@@ -830,10 +830,16 @@ def run_git(git: str, folder: str, args: list[str], cancel: threading.Event | No
     return proc.returncode, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
 
 
-def git_config_unsafe(config_text: str) -> bool:
+def git_config_unsafe(config_text: str, scoped: bool = False) -> bool:
     """True, keď účinná konfigurácia (výstup `git config --get-regexp`) definuje filter s clean/process alebo core.fsmonitor
-    s iným než logickým obsahom (príkaz)."""
+    s iným než logickým obsahom (príkaz). Pri `scoped` (výstup s `--show-scope`: „rozsah<TAB>kľúč hodnota“) sa berú len
+    rozsahy, ktoré ovláda repozitár (všetko okrem global a system): vlastné filtre používateľa (git-lfs) sú povolené;
+    include z .git/config hlási git tiež ako local."""
     for line in config_text.splitlines():
+        if scoped:
+            scope, _, line = line.partition("\t")
+            if scope.strip() in ("global", "system"):
+                continue
         parts = line.strip().split(None, 1)
         if not parts:
             continue
@@ -915,13 +921,19 @@ def git_info(path: str, git: str, cancel: threading.Event | None = None,
                     out["ahead"], out["behind"] = int(parts[0]), int(parts[1])
     if cancel is not None and cancel.is_set():
         return None
-    config = run(["config", "--get-regexp", r"^(filter\.|core\.fsmonitor)"])
+    pattern = r"^(filter\.|core\.fsmonitor)"
+    scoped = True
+    config = run(["config", "--show-scope", "--get-regexp", pattern])
     if config is not None and config[0] not in (0, 1):
-        config = None
+        # starý git bez --show-scope: bez rozlíšenia rozsahov, každý filter sa berie ako nebezpečný
+        scoped = False
+        config = run(["config", "--get-regexp", pattern])
+        if config is not None and config[0] not in (0, 1):
+            config = None
     if config is None:
         out["status"] = "timeout"
         return out
-    if git_config_unsafe(config[1]):
+    if git_config_unsafe(config[1], scoped):
         out["status"] = "skipped"
         return out
     if emit is not None:

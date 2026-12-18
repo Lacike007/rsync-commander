@@ -1042,6 +1042,28 @@ if (modeFlag("--info-selftest") != nil) {
         g(evil, "config", "core.fsmonitor", hook)
         check(gather(evil)?.status == .skipped && !fm.fileExists(atPath: fsm) && !fm.fileExists(atPath: marker), "git: core.fsmonitor so skriptom → status sa nespustí, marker nevznikol")
         g(evil, "config", "--unset", "core.fsmonitor")
+        // include z .git/config sa hlási ako local → status sa nespustí
+        write(evil + "/.git/evil.inc", "[filter \"evil\"]\n\tclean = \(script)\n")
+        g(evil, "config", "include.path", "evil.inc")
+        try? fm.removeItem(atPath: marker)
+        check(gather(evil)?.status == .skipped && !fm.fileExists(atPath: marker), "git: filter z include v .git/config → status sa nespustí")
+        g(evil, "config", "--unset", "include.path")
+        // filter v globálnej konfigurácii používateľa (git-lfs) je jeho vlastný: status beží
+        let home = root + "/home"
+        try? fm.createDirectory(atPath: home, withIntermediateDirectories: true)
+        write(home + "/.gitconfig", "[filter \"lfs\"]\n\tclean = cat\n\tprocess = cat\n")
+        let savedHome = getenv("HOME").map { String(cString: $0) }
+        setenv("HOME", home, 1); setenv("XDG_CONFIG_HOME", home + "/xdg", 1)
+        if case .counts? = gather(evil)?.status { check(true, "git: filter z globálnej konfigurácie → status beží") } else { check(false, "git: filter z globálnej konfigurácie → status beží") }
+        g(evil, "config", "filter.evil.clean", script)
+        check(gather(evil)?.status == .skipped, "git: lokálny filter popri globálnom → status sa nespustí")
+        g(evil, "config", "--unset", "filter.evil.clean")
+        unsetenv("XDG_CONFIG_HOME")
+        if let savedHome { setenv("HOME", savedHome, 1) }
+        try? fm.removeItem(atPath: marker)
+        check(!GitInfo.configUnsafe("global\tfilter.lfs.clean x\nsystem\tfilter.a.process y", scoped: true)
+              && GitInfo.configUnsafe("global\tfilter.lfs.clean x\nlocal\tfilter.e.clean y", scoped: true)
+              && GitInfo.configUnsafe("worktree\tcore.fsmonitor /x", scoped: true), "git: rozbor konfigurácie s rozsahmi")
         if case .counts? = gather(evil)?.status { check(!fm.fileExists(atPath: fsm) && !fm.fileExists(atPath: marker), "git: bez filtrov status beží") } else { check(false, "git: bez filtrov status beží") }
         let hooks = repo + "/.git/hooks", hmark = root + "/MARKER-HOOK"
         try? fm.createDirectory(atPath: hooks, withIntermediateDirectories: true)

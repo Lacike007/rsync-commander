@@ -461,6 +461,29 @@ if GIT and POSIX:
         info = rsc_info.git_info(str(evil), GIT)
         check(info["status"] == "skipped" and not fsm.exists() and not marker.exists(), "git: core.fsmonitor so skriptom → status sa nespustí, marker nevznikol")
         g(evil, "config", "--unset", "core.fsmonitor")
+        # include z .git/config sa hlási ako local → status sa nespustí
+        (evil / ".git" / "evil.inc").write_text(f"[filter \"evil\"]\n\tclean = {script}\n")
+        g(evil, "config", "include.path", "evil.inc")
+        marker.unlink(missing_ok=True)
+        info = rsc_info.git_info(str(evil), GIT)
+        check(info["status"] == "skipped" and not marker.exists(), "git: filter z include v .git/config → status sa nespustí")
+        g(evil, "config", "--unset", "include.path")
+        # filter v globálnej konfigurácii používateľa (git-lfs) je jeho vlastný: status beží
+        home = base / "home"; home.mkdir()
+        (home / ".gitconfig").write_text("[filter \"lfs\"]\n\tclean = cat\n\tprocess = cat\n")
+        saved = {k: os.environ.get(k) for k in ("HOME", "XDG_CONFIG_HOME")}
+        os.environ["HOME"] = str(home); os.environ["XDG_CONFIG_HOME"] = str(home / "xdg")
+        try:
+            info = rsc_info.git_info(str(evil), GIT)
+            check(isinstance(info["status"], dict), f"git: filter z globálnej konfigurácie → status beží ({info['status']})")
+            g(evil, "config", "filter.evil.clean", str(script))
+            check(rsc_info.git_info(str(evil), GIT)["status"] == "skipped", "git: lokálny filter popri globálnom → status sa nespustí")
+            g(evil, "config", "--unset", "filter.evil.clean")
+        finally:
+            for k, v in saved.items():
+                if v is None: os.environ.pop(k, None)
+                else: os.environ[k] = v
+        marker.unlink(missing_ok=True)
         # po odstránení nebezpečnej konfigurácie status beží
         info = rsc_info.git_info(str(evil), GIT)
         check(isinstance(info["status"], dict) and not marker.exists() and not fsm.exists(), "git: bez filtrov status beží")
@@ -490,6 +513,9 @@ if GIT and POSIX:
             check(rsc_info.git_info(str(repo), GIT)["branch"] == "main" and "GIT_DIR" not in rsc_info.git_env(), "git: GIT_* z okolia sa neprenáša")
         finally:
             del os.environ["GIT_DIR"]
+        check(not rsc_info.git_config_unsafe("global\tfilter.lfs.clean x\nsystem\tfilter.a.process y", True) and
+              rsc_info.git_config_unsafe("global\tfilter.lfs.clean x\nlocal\tfilter.e.clean y", True) and
+              rsc_info.git_config_unsafe("worktree\tcore.fsmonitor /x", True), "git: rozbor konfigurácie s rozsahmi")
         check(rsc_info.git_config_unsafe("filter.lfs.clean git-lfs clean -- %f\nfilter.lfs.smudge x") and
               rsc_info.git_config_unsafe("filter.lfs.process git-lfs filter-process") and
               not rsc_info.git_config_unsafe("filter.lfs.smudge x\ncore.fsmonitor false\ncore.fsmonitor true") and
