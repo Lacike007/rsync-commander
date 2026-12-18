@@ -42,6 +42,8 @@ enum Dependencies {
                  found: Archives.sevenZipPath, warning: nil, hint: "brew install sevenzip"),
             Tool(name: "LibreOffice", purpose: L("dokumenty (docx, xlsx, pptx, odt…) v rýchlej akcii Vytvoriť PDF"),
                  found: QuickActions.officeTool(), warning: nil, hint: "brew install --cask libreoffice"),
+            Tool(name: "Ghostscript", purpose: L("zmenšenie PDF v rýchlej akcii PDF (licencia AGPL; appka ho len volá, nepribaľuje)"),
+                 found: PDFTools.ghostscript(), warning: nil, hint: "brew install ghostscript"),
             // Len či je whisper nainštalovaný; modely sa spravujú v Nastavenia → AI → Prepis reči.
             Tool(name: "whisper.cpp", purpose: L("rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)"),
                  found: Whisper.tool("whisper-cli") ?? Whisper.tool("whisper-cpp") ?? Whisper.tool("whisper"),
