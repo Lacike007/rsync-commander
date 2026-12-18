@@ -648,6 +648,62 @@ check([rc.local_home_path(p, H) for p in ("/Users/ja/Documents", "/home/ty/Proje
           [os.path.normpath(H + r) for r in ("/Documents", "/Projekty/a b", "/Desktop", "", "")] + ["/srv/data", "/Userss/x", "D:\\Data"]),
       "import obľúbených: cesty z macOS, Linuxu aj Windowsu")
 
+# Voľné miesto na serveri: výstup df (GNU, BusyBox, macOS), príkaz s nebezpečnou cestou, upozornenie, pamäť na 30 s
+GNU = "Filesystem     1024-blocks      Used Available Capacity Mounted on\n/dev/sda1        102400000  50000000  41234567      55% /\n"
+check(rc.parse_df_available(GNU) == 41234567 * 1024, "df GNU")
+check(rc.parse_df_available("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/root 1000000 400000 600000 40% /\n") == 600000 * 1024, "df BusyBox")
+check(rc.parse_df_available("Filesystem 1024-blocks Used Available Capacity  Mounted on\n/dev/disk3s5 488245288 300000000 150000000 67% /System/Volumes/Data\n") == 150000000 * 1024, "df macOS/BSD")
+check(rc.parse_df_available("Filesystem 1024-blocks Used Available Capacity Mounted on\n//srv/my share 1000 400 600 40% /mnt/my disk 2\n") == 600 * 1024,
+      "df: názov zariadenia aj pripojný bod s medzerami")
+check(rc.parse_df_available("Vitajte\n" + GNU) == 41234567 * 1024 and rc.parse_df_available("/dev/sda1 100 50 50 50% /\r\n") == 50 * 1024, "df: úvodný text a CRLF")
+check(all(rc.parse_df_available(g) is None for g in ["", "\n", "df: command not found", "Filesystem 1024-blocks Used Available Capacity Mounted on\n",
+                                                  "/dev/x a b c d /", "1 2 3", "\x00\x01", "x 1 2 99999999999999999999999 5% /", "x 1 2 9223372036854775807 5% /"]),
+      "df: nezmysel → None")
+check(rc.df_command("/srv/data") == "df -Pk -- /srv/data 2>/dev/null" and rc.df_command("") == "df -Pk -- . 2>/dev/null"
+      and rc.df_command("~/x y") == "df -Pk -- 'x y' 2>/dev/null", "df príkaz: bežné cesty")
+nasty = "/a b/it's $(touch pwn) `id`;\n\"x\" -oProxyCommand=y"
+check(rc.df_command(nasty) == "df -Pk -- " + shlex.quote(nasty) + " 2>/dev/null"
+      and shlex.split(rc.df_command(nasty)) == ["df", "-Pk", "--", nasty, "2>/dev/null"],
+      "df príkaz: nebezpečná cesta ostane jeden argument")
+check(rc.free_space_short(101, 100) and not rc.free_space_short(100, 100) and not rc.free_space_short(100, None)
+      and not rc.free_space_short(0, 0), "upozornenie: len keď je voľné známe a menšie")
+check(rc.upload_space_target("copy", ["/tmp/a"], "srv:/data", []) == ("srv", "/data")
+      and rc.upload_space_target("move", ["/tmp/a"], "srv:", []) == ("srv", "")
+      and rc.upload_space_target("copy", ["/tmp/a"], "srv:/data", ["--dry-run"]) is None
+      and rc.upload_space_target("mirror", ["/tmp/a"], "srv:/data", []) is None
+      and rc.upload_space_target("copy", ["srv:/data/a"], "/tmp/x", []) is None
+      and rc.upload_space_target("copy", ["/tmp/a"], "/tmp/x", []) is None
+      and rc.upload_space_target("copy", ["/tmp/a"], "srv::modul", []) is None, "upozornenie: kedy sa kontroluje")
+calls = []
+def fake_run(host, command):
+    calls.append((host, command))
+    return 0, GNU
+rc._remote_free_cache.clear()
+check(rc.remote_free_bytes(fake_run, "srv", "/d") == 41234567 * 1024 and rc.remote_free_bytes(fake_run, "srv", "/d") == 41234567 * 1024
+      and len(calls) == 1, "df: druhé zistenie ide z pamäte")
+check(rc.remote_free_bytes(fake_run, "srv", "/d", force=True) is not None and len(calls) == 2, "df: po obnovení sa pýta znova")
+check(rc.remote_free_bytes(lambda h, c: (1, "df: command not found"), "srv", "/e") is None
+      and rc.remote_free_bytes(lambda h, c: (_ for _ in ()).throw(OSError("x")), "srv", "/f") is None, "df: chyba servera → nič")
+check(rc.local_total_size(["/nonexistent-rsc"]) == 0, "veľkosť: neexistujúca položka = 0")
+if not WIN:
+    # Skutočné spustenie cez falošné ssh (spustí príkaz lokálne), vrátane cesty s úvodzovkou, $() a novým riadkom.
+    with tempfile.TemporaryDirectory() as fake:
+        script = Path(fake) / "ssh"
+        script.write_text('#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done\nshift; shift\nexec sh -c "$1"\n')
+        script.chmod(0o755)
+        folder = "d's $(touch pwn)\nx"   # relatívna cesta: falošné ssh ju spustí v aktuálnom priečinku
+        (Path(fake) / folder).mkdir()
+        old_path, old_cwd = os.environ["PATH"], os.getcwd()
+        os.environ["PATH"] = fake + os.pathsep + old_path
+        os.chdir(fake)
+        try:
+            rc._remote_free_cache.clear()
+            free = rc.remote_free_bytes(lambda h, c: window._ssh(h, c, want_output=True, timeout=5), "srv", folder)
+        finally:
+            os.chdir(old_cwd)
+            os.environ["PATH"] = old_path
+        check(free is not None and free > 0 and not (Path(fake) / "pwn").exists(), f"df cez ssh: skutočné voľné miesto {free}")
+
 # Vlastné volania ssh z okna: argumenty musia k programu doraziť presne (na Windowse cez skript pre pribalený sh)
 tricky = ["cd -- 'a b' && echo \"x\"", "foto[1].jpg", "ž *", "it's", "C:\\cesta s medzerou\\kľúč"]
 plain, folder = rc.exact_command(["ssh", "--", "server", tricky[0]])

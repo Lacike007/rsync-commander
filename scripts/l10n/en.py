@@ -1802,4 +1802,7 @@ EN = {
 "Heslo nesmie začínať pomlčkou: táto verzia qpdf to nevie. Zvoľte iné heslo alebo aktualizujte qpdf (treba 11.7).": "The password must not start with a hyphen: this qpdf version cannot handle it. Choose another password or update qpdf (11.7 needed).",
 "Bez programu qpdf sa PDF zamkne slabším šifrovaním (RC4 128-bit). Silné šifrovanie AES-256 dostanete po inštalácii qpdf: brew install qpdf": "Without qpdf the PDF is locked with weaker encryption (RC4 128-bit). Install qpdf for strong AES-256 encryption: brew install qpdf",
 "zamknutie PDF silným šifrovaním AES-256 (bez neho sa použije slabšie RC4 128-bit)": "locking PDFs with strong AES-256 encryption (without it the weaker RC4 128-bit is used)",
+"Na serveri nemusí byť dosť miesta": "There may not be enough space on the server",
+"Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "The items to transfer are %@; df reports %@ free on the server. The figure is approximate (quotas, files being overwritten), so you can still start the transfer.",
+"Pokračovať aj tak": "Continue anyway",
 }

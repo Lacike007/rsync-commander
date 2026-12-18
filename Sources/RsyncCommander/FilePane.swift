@@ -675,6 +675,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     /// Znovu načíta obsah a zachová označenie.
     func reload() {
+        forceFree = true
         let keep = Set(table.selectedRowIndexes.compactMap { $0 < entries.count ? entries[$0].name : nil })
         pendingSelection = keep
         loadEntries()
@@ -1291,6 +1292,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             guard let location = RemoteLocation(path) else { return }
             loading = true
             let token = loadToken
+            refreshFreeSpace(path, forceRemote: forceFree)
+            forceFree = false
             RemoteLister.list(location, showHidden: showHidden) { [weak self] list, failure in
                 guard let self, self.loadToken == token else { return }
                 self.loading = false
@@ -1407,9 +1410,21 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     /// Voľné miesto na disku priečinka, zistené na pozadí (na zaseknutom sieťovom disku by otázka zamrazila okno).
     private var freeSpace: (path: String, bytes: Int64?) = ("", nil)
+    /// Najbližšie načítanie priečinka na serveri zistí voľné miesto znova (obnovenie, po prenose), nie z pamäte.
+    private var forceFree = false
 
-    private func refreshFreeSpace(_ folder: String) {
+    private func refreshFreeSpace(_ folder: String, forceRemote: Bool = false) {
         if freeSpace.path != folder { freeSpace = (folder, nil) }
+        if let location = RemoteLocation(folder), isRemote {
+            // Server: `df` cez ssh na pozadí, hodnota sa 30 s pamätá; po obnovení (aj po prenose) sa zistí znova.
+            RemoteFree.fetch(location, force: forceRemote) { [weak self] bytes in
+                guard let self, self.path == folder else { return }
+                let changed = self.freeSpace.bytes != bytes
+                self.freeSpace = (folder, bytes)
+                if changed { self.updateFooter() }
+            }
+            return
+        }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let bytes = (try? URL(fileURLWithPath: folder).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
                 .volumeAvailableCapacityForImportantUsage
@@ -1706,7 +1721,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             if bytes > 0 { text += " (\(Self.sizeFormatter.string(fromByteCount: bytes)))" }
             parts.append(text)
         }
-        if isPlainFolder, freeSpace.path == path, let free = freeSpace.bytes, free > 0 {
+        if (isPlainFolder || isRemote), freeSpace.path == path, let free = freeSpace.bytes, free > 0 {
             parts.append(L("voľné \(Self.sizeFormatter.string(fromByteCount: free))"))
         }
         if isArchive { parts.append(L("archív – len na čítanie")) }

@@ -2438,5 +2438,8 @@
  "nekontrolované (pracovný strom je inde)": "nie sprawdzono (drzewo robocze jest gdzie indziej)",
  "zamknutie PDF silným šifrovaním AES-256 (bez neho sa použije slabšie RC4 128-bit)": "blokowanie PDF silnym szyfrowaniem AES-256 (bez niego używane jest słabsze RC4 128-bit)",
  "„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "„%@” ma %@ stron. Podział utworzy tyle plików.",
- "Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "Użyto systemowego Ghostscripta %@. Zalecamy nowszy (10.03.1 lub wyższy) – jest bezpieczniejszy."
+ "Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "Użyto systemowego Ghostscripta %@. Zalecamy nowszy (10.03.1 lub wyższy) – jest bezpieczniejszy.",
+ "Na serveri nemusí byť dosť miesta": "Na serwerze może brakować miejsca",
+ "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Przesyłane elementy mają %@, a na serwerze według df jest wolne %@. Wartość jest przybliżona (limity, nadpisywane pliki), więc nadal można rozpocząć transfer.",
+ "Pokračovať aj tak": "Kontynuuj mimo to"
 }

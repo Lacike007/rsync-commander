@@ -3457,6 +3457,12 @@ enum Translations {
             "Without qpdf the PDF is locked with weaker encryption (RC4 128-bit). Install qpdf for strong AES-256 encryption: brew install qpdf",
         "zamknutie PDF silným šifrovaním AES-256 (bez neho sa použije slabšie RC4 128-bit)":
             "locking PDFs with strong AES-256 encryption (without it the weaker RC4 128-bit is used)",
+        "Na serveri nemusí byť dosť miesta":
+            "There may not be enough space on the server",
+        "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.":
+            "The items to transfer are %@; df reports %@ free on the server. The figure is approximate (quotas, files being overwritten), so you can still start the transfer.",
+        "Pokračovať aj tak":
+            "Continue anyway",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -5431,6 +5437,9 @@ enum Translations {
         "nekontrolované (pracovný strom je inde)": "non vérifié (l’arbre de travail est ailleurs)",
         "zamknutie PDF silným šifrovaním AES-256 (bez neho sa použije slabšie RC4 128-bit)": "verrouillage des PDF avec le chiffrement fort AES-256 (sans lui, le RC4 128 bits plus faible est utilisé)",
         "„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "« %@ » compte %@ pages. La division créera autant de fichiers.",
+        "Na serveri nemusí byť dosť miesta": "Il n’y a peut-être pas assez d’espace sur le serveur",
+        "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Les éléments à transférer font %@ ; df indique %@ libres sur le serveur. Cette valeur est approximative (quotas, fichiers écrasés), vous pouvez quand même lancer le transfert.",
+        "Pokračovať aj tak": "Continuer quand même",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -7405,6 +7414,9 @@ enum Translations {
         "nekontrolované (pracovný strom je inde)": "sin comprobar (el árbol de trabajo está en otro sitio)",
         "zamknutie PDF silným šifrovaním AES-256 (bez neho sa použije slabšie RC4 128-bit)": "bloqueo de PDF con el cifrado fuerte AES-256 (sin él se usa el RC4 de 128 bits, más débil)",
         "„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "“%@” tiene %@ páginas. Al dividirlo se crearán tantos archivos.",
+        "Na serveri nemusí byť dosť miesta": "Puede que no haya suficiente espacio en el servidor",
+        "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Los elementos a transferir ocupan %@; df indica %@ libres en el servidor. El dato es aproximado (cuotas, archivos que se sobrescriben), así que puede iniciar la transferencia de todos modos.",
+        "Pokračovať aj tak": "Continuar de todos modos",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -9379,6 +9391,9 @@ enum Translations {
         "nekontrolované (pracovný strom je inde)": "nekontrolováno (pracovní strom je jinde)",
         "zamknutie PDF silným šifrovaním AES-256 (bez neho sa použije slabšie RC4 128-bit)": "zamknutí PDF silným šifrováním AES-256 (bez něj se použije slabší RC4 128bitové)",
         "„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "„%@“ má %@ stran. Rozdělením vznikne tolik souborů.",
+        "Na serveri nemusí byť dosť miesta": "Na serveru nemusí být dost místa",
+        "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Přenášené položky mají %@, na serveru je podle df volných %@. Údaj je přibližný (kvóty, přepisované soubory), přenos lze přesto spustit.",
+        "Pokračovať aj tak": "Přesto pokračovat",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -11353,6 +11368,9 @@ enum Translations {
         "nekontrolované (pracovný strom je inde)": "nie sprawdzono (drzewo robocze jest gdzie indziej)",
         "zamknutie PDF silným šifrovaním AES-256 (bez neho sa použije slabšie RC4 128-bit)": "blokowanie PDF silnym szyfrowaniem AES-256 (bez niego używane jest słabsze RC4 128-bit)",
         "„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "„%@” ma %@ stron. Podział utworzy tyle plików.",
+        "Na serveri nemusí byť dosť miesta": "Na serwerze może brakować miejsca",
+        "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Przesyłane elementy mają %@, a na serwerze według df jest wolne %@. Wartość jest przybliżona (limity, nadpisywane pliki), więc nadal można rozpocząć transfer.",
+        "Pokračovať aj tak": "Kontynuuj mimo to",
     ]
 
     static func table(_ language: String) -> [String: String] {

@@ -1072,6 +1072,25 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// Spustí prenos; zo servera na iný server najprv skontroluje dvojicu (nastavenie prístupu, prenos cez Mac).
     private func startChecked(_ options: JobOptions, started: (() -> Void)? = nil) {
+        // Nahrávanie na server: ak sa položky podľa `df` nezmestia, najprv sa opýta (df je približné, preto sa neodmieta).
+        RemoteFree.checkUpload(options, short: { [weak self] needed, free in
+            guard let self else { return }
+            let fmt = { (bytes: Int64) in ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+            let alert = NSAlert()
+            alert.alertStyle = .warning
+            alert.messageText = L("Na serveri nemusí byť dosť miesta")
+            alert.informativeText = L("Prenášané položky majú \(fmt(needed)), na serveri je podľa df voľných \(fmt(free)). Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.")
+            alert.addButton(withTitle: L("Pokračovať aj tak"))
+            alert.addButton(withTitle: L("Zrušiť"))
+            alert.beginKeyedSheet(for: self.window) { response in
+                if response == .alertFirstButtonReturn { self.startCheckedNow(options, started: started) }
+            }
+        }, otherwise: { [weak self] in
+            self?.startCheckedNow(options, started: started)
+        })
+    }
+
+    private func startCheckedNow(_ options: JobOptions, started: (() -> Void)? = nil) {
         guard PairFlow.isPair(options) || PairFlow.refusal(options) != nil else {
             if onStart?(options) == true { started?() }
             return
