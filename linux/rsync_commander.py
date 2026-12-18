@@ -1852,6 +1852,13 @@ EN = {
     "Nenašiel sa žiadny televízor ani projektor. Počítač aj zariadenie musia byť v tej istej sieti a firewall nesmie blokovať prichádzajúce spojenia. Podporované sú zariadenia s DLNA a Chromecast.":
         "No TV or projector was found. The computer and the device must be on the same network and the firewall must not block incoming connections. Devices with DLNA and Chromecast are supported.",
     "Previesť pre TV (ak súbor nejde prehrať)": "Convert for TV (if the file does not play)",
+    "Zrkadliť obrazovku…": "Mirror Screen…",
+    "Projektor alebo TV s Miracastom (Windows) alebo AirPlay (Mac) – zrkadlí sa celá obrazovka": "Projector or TV with Miracast (Windows) or AirPlay (Mac) – the whole screen is mirrored",
+    "Na zrkadlenie cez Miracast nainštalujte GNOME Network Displays (sudo apt install gnome-network-displays alebo Flathub org.gnome.NetworkDisplays).":
+        "To mirror via Miracast, install GNOME Network Displays (sudo apt install gnome-network-displays or Flathub org.gnome.NetworkDisplays).",
+    "Zrkadlenie obrazovky": "Screen Mirroring",
+    "Keď je obrazovka na projektore, kliknite na Otvoriť – súbor sa otvorí na celú obrazovku.": "When the screen is on the projector, click Open – the file opens full screen.",
+    "Otvoriť": "Open", "Zavrieť": "Close",
     "Hľadať znova": "Search Again", "Poslať": "Send",
     "Na TV: %s": "On TV: %s", "Pripravujem…": "Preparing…", "Pripájam sa k zariadeniu…": "Connecting to the device…",
     "Predošlá položka": "Previous item", "Ďalšia položka": "Next item", "O minútu späť": "Back one minute",
@@ -17632,6 +17639,81 @@ def cast_prepare(items: list[tuple[str, str]], folder: str) -> tuple[list[str], 
     return paths, labels
 
 
+def cast_mirror_command() -> list[str] | None:
+    """Linux: príkaz na GNOME Network Displays (program v PATH s absolútnou cestou, inak flatpak), inak None."""
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if entry and os.path.isabs(entry):
+            candidate = os.path.join(entry, "gnome-network-displays")
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return [candidate]
+    flatpak = shutil.which("flatpak")
+    if flatpak and os.path.isabs(flatpak):
+        try:
+            if subprocess.run([flatpak, "info", "org.gnome.NetworkDisplays"], capture_output=True, timeout=15, check=False,
+                              stdin=subprocess.DEVNULL).returncode == 0:
+                return [flatpak, "run", "org.gnome.NetworkDisplays"]
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return None
+
+
+def cast_mirror_launch() -> str:
+    """Otvorí zrkadlenie obrazovky v systéme (Miracast/AirPlay riadi systém, nie appka). Vráti text správy pre používateľa,
+    alebo prázdny reťazec, keď sa systémové okno otvorilo."""
+    if ON_WINDOWS:
+        try:
+            import ctypes
+            user32 = ctypes.windll.user32
+            keys = ((0x5B, 0), (0x4B, 0), (0x4B, 2), (0x5B, 2))   # Win dole, K dole, K hore, Win hore (Win+K = panel Prenášať)
+            for code, flags in keys:
+                user32.keybd_event(code, 0, flags, 0)
+        except Exception:  # noqa: BLE001 – záloha: nastavenia displeja
+            try:
+                os.startfile("ms-settings:display")  # type: ignore[attr-defined]
+            except OSError as problem:
+                return str(problem)
+        return ""
+    if sys.platform == "darwin":
+        QDesktopServices.openUrl(QUrl("x-apple.systempreferences:com.apple.Displays-Settings.extension"))
+        return ""
+    command = cast_mirror_command()
+    if command is None:
+        return T("Na zrkadlenie cez Miracast nainštalujte GNOME Network Displays (sudo apt install gnome-network-displays alebo Flathub org.gnome.NetworkDisplays).")
+    try:
+        subprocess.Popen(command, start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,  # console-ok: not on Windows
+                         stderr=subprocess.DEVNULL)
+    except OSError as problem:
+        return str(problem)
+    return ""
+
+
+class CastMirrorWindow(QDialog):
+    """Malé nemodálne okno: keď je obrazovka na projektore, Otvoriť otvorí prvý súbor v jeho predvolenej aplikácii."""
+
+    def __init__(self, parent: QWidget, path: str) -> None:
+        super().__init__(parent)
+        self.path = path
+        self.setWindowTitle(T("Zrkadlenie obrazovky"))
+        self.setModal(False)
+        layout = QVBoxLayout(self)
+        label = QLabel(T("Keď je obrazovka na projektore, kliknite na Otvoriť – súbor sa otvorí na celú obrazovku."))
+        label.setWordWrap(True)
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(label)
+        buttons = QDialogButtonBox()
+        self.open_button = buttons.addButton(T("Otvoriť"), QDialogButtonBox.ButtonRole.ActionRole)
+        self.close_button = buttons.addButton(T("Zavrieť"), QDialogButtonBox.ButtonRole.RejectRole)
+        self.open_button.setEnabled(bool(path))
+        self.open_button.clicked.connect(lambda _=False: cast_open_file(self.path))
+        buttons.rejected.connect(self.close)
+        layout.addWidget(buttons)
+
+
+def cast_open_file(path: str) -> None:
+    if path and os.path.isfile(path):
+        open_external(path)
+
+
 def cast_clock(seconds) -> str:
     try:
         total = max(0, int(seconds or 0))
@@ -17646,9 +17728,11 @@ class CastDeviceDialog(QDialog):
     found = Signal(int, object)
     searched = Signal(int)
 
-    def __init__(self, parent: QWidget, settings: QSettings) -> None:
+    def __init__(self, parent: QWidget, settings: QSettings, items: "list[tuple[str, str]] | None" = None) -> None:
         super().__init__(parent)
         self.settings = settings
+        self.items = list(items or [])
+        self.mirror_window: "CastMirrorWindow | None" = None
         self.setWindowTitle(T("Poslať do TV alebo projektora"))
         self.resize(480, 360)
         self.gen = 0
@@ -17671,6 +17755,9 @@ class CastDeviceDialog(QDialog):
         self.refresh_button = buttons.addButton(T("Hľadať znova"), QDialogButtonBox.ButtonRole.ActionRole)
         self.send_button = buttons.addButton(T("Poslať"), QDialogButtonBox.ButtonRole.AcceptRole)
         buttons.addButton(T("Zrušiť"), QDialogButtonBox.ButtonRole.RejectRole)
+        self.mirror_button = buttons.addButton(T("Zrkadliť obrazovku…"), QDialogButtonBox.ButtonRole.ActionRole)
+        self.mirror_button.setToolTip(T("Projektor alebo TV s Miracastom (Windows) alebo AirPlay (Mac) – zrkadlí sa celá obrazovka"))
+        self.mirror_button.clicked.connect(lambda _=False: self.mirror())
         self.refresh_button.clicked.connect(self.search)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -17734,6 +17821,19 @@ class CastDeviceDialog(QDialog):
 
     def _enable(self) -> None:
         self.send_button.setEnabled(0 <= self.list.currentRow() < len(self.devices))
+
+    def mirror(self) -> None:
+        """Zrkadlenie celej obrazovky (Miracast/AirPlay) riadi systém: otvorí sa jeho okno a potom malé okno s tlačidlom Otvoriť."""
+        message = cast_mirror_launch()
+        if message:
+            QMessageBox.information(self, "Rsync Commander", message)
+            return
+        first = next((path for path, _kind in self.items if os.path.isfile(path)), "")
+        if self.mirror_window is not None:
+            self.mirror_window.close()
+        self.mirror_window = CastMirrorWindow(self, first)
+        self.mirror_window.show()
+        self.mirror_window.raise_()
 
     def accept(self) -> None:
         row = self.list.currentRow()
@@ -20582,7 +20682,7 @@ class MainWindow(QMainWindow):
         if not items:
             QMessageBox.information(self, "Rsync Commander", T("Nie je čo poslať – označte video, hudbu, obrázky alebo prezentáciu (PDF, PPTX, ODP)."))
             return
-        dialog = CastDeviceDialog(self, self.settings)
+        dialog = CastDeviceDialog(self, self.settings, items)
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.choice is None:
             return
         if self.cast_window is not None:

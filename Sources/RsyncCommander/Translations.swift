@@ -11,6 +11,18 @@ enum Translations {
             "Slide %@/%@",
         "Previesť pre TV (ak súbor nejde prehrať)":
             "Convert for TV (if the file will not play)",
+        "Zrkadliť obrazovku…":
+            "Mirror Screen…",
+        "Projektor alebo TV s Miracastom (Windows) alebo AirPlay (Mac) – zrkadlí sa celá obrazovka":
+            "Projector or TV with Miracast (Windows) or AirPlay (Mac) – the whole screen is mirrored",
+        "Zrkadlenie obrazovky":
+            "Screen Mirroring",
+        "Kliknite v lište na Ovládacie centrum → Zrkadlenie obrazovky a vyberte televízor alebo projektor (AirPlay).":
+            "In the menu bar click Control Centre → Screen Mirroring and choose the TV or projector (AirPlay).",
+        "Otvoriť nastavenia displejov":
+            "Open Displays Settings",
+        "Keď je obrazovka na projektore, kliknite na Otvoriť – súbor sa otvorí na celú obrazovku.":
+            "When the screen is on the projector, click Open – the file opens full screen.",
         "Poslať":
             "Send",
         "Stlmiť":

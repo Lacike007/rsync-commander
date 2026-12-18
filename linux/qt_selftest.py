@@ -5400,6 +5400,44 @@ check("firewall" in cw3.status_line.text(), "TV: nápoveda o firewalle")
 check(cw3 in rc.ACTIVE_CASTS, "TV: pred koncom relácie okno drží počítač hore")
 _sessions[-1].on_status({"state": "stopped", "final": True})
 check(wait(lambda: cw3 not in rc.ACTIVE_CASTS, 10) and cw3.isVisible(), "TV: po final stave sa uvoľní zámok spánku a okno ostane otvorené")
+# Zrkadlenie obrazovky: tlačidlo v dialógu zariadení, spúšťač systému je nahradený (nič sa naozaj neotvára)
+_mirror_calls: list = []
+_real_launch, _real_open_file, _real_open_external, _real_cmd = rc.cast_mirror_launch, rc.cast_open_file, rc.open_external, rc.cast_mirror_command
+_mdlg = rc.CastDeviceDialog(window, window.settings, [(str(_tv / "b.mp4"), "video")])
+_mdlg.show()
+check(_mdlg.mirror_button.text() == "Zrkadliť obrazovku…" and "Miracast" in _mdlg.mirror_button.toolTip() and "AirPlay" in _mdlg.mirror_button.toolTip(),
+      "TV: v dialógu je tlačidlo Zrkadliť obrazovku… s popisom")
+check(wait(lambda: _mdlg.refresh_button.isEnabled(), 10), "TV: hľadanie skončilo")
+rc.cast_mirror_launch = lambda: (_mirror_calls.append("launch"), "")[1]
+rc.cast_open_file = lambda path: _mirror_calls.append(("open", path))
+_mdlg.mirror_button.click()
+check(_mirror_calls == ["launch"] and _mdlg.mirror_window is not None and _mdlg.mirror_window.isVisible()
+      and _mdlg.mirror_window.windowTitle() == "Zrkadlenie obrazovky", "TV: tlačidlo zavolá spúšťač systému a otvorí malé okno")
+_mdlg.mirror_window.open_button.click()
+check(_mirror_calls[-1] == ("open", str(_tv / "b.mp4")), "TV: Otvoriť otvorí prvý súbor")
+_mdlg.mirror_window.close_button.click()
+check(not _mdlg.mirror_window.isVisible(), "TV: Zavrieť zavrie malé okno")
+# Linux bez GNOME Network Displays: ukáže sa správa a okno sa neotvorí
+rc.cast_mirror_launch = _real_launch
+_infos.clear()
+_mirror_calls.clear()
+if not rc.ON_WINDOWS and sys.platform != "darwin":
+    rc.cast_mirror_command = lambda: None
+    _mdlg.mirror_window = None
+    _mdlg.mirror_button.click()
+    check(len(_infos) == 1 and "GNOME Network Displays" in _infos[0] and _mdlg.mirror_window is None, "TV: bez GNOME Network Displays sa ukáže návod na inštaláciu")
+    _started: list = []
+    _real_popen = rc.subprocess.Popen
+    rc.cast_mirror_command = lambda: ["/usr/bin/true"]
+    rc.subprocess.Popen = lambda cmd, **kw: _started.append((cmd, kw))
+    check(rc.cast_mirror_launch() == "" and _started and _started[0][0] == ["/usr/bin/true"] and _started[0][1].get("start_new_session")
+          and _started[0][1].get("stdin") == rc.subprocess.DEVNULL, "TV: GNOME Network Displays sa spustí oddelene")
+    rc.subprocess.Popen = _real_popen
+rc.cast_mirror_command = _real_cmd
+rc.cast_mirror_launch, rc.cast_open_file, rc.open_external = _real_launch, _real_open_file, _real_open_external
+_mdlg.close()
+_mdlg.deleteLater()
+
 rc.rsc_cast.discover, rc.rsc_cast.CastSession, rc.rsc_cast.classify = _real_cast
 rc.CastDeviceDialog.exec = _real_dialog_exec
 QMessageBox.information = _real_info

@@ -173,6 +173,20 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
     private let sendButton = NSButton(title: L("Poslať"), target: nil, action: nil)
     private let refreshButton = NSButton(title: L("Obnoviť"), target: nil, action: nil)
     private var discovering = false
+    private let mirrorButton = NSButton(title: L("Zrkadliť obrazovku…"), target: nil, action: nil)
+
+    // Zrkadlenie obrazovky (AirPlay riadi macOS): vymeniteľné v teste, aby sa nič naozaj neotváralo
+    private var mirrorWindow: NSWindow?
+    private(set) var mirrorFile: String?
+    var openSettings: () -> Void = {
+        let url = URL(string: "x-apple.systempreferences:com.apple.Displays-Settings.extension")!
+        if !NSWorkspace.shared.open(url) {
+            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/System/Applications/System Settings.app"), configuration: NSWorkspace.OpenConfiguration())
+        }
+    }
+    var openFile: (String) -> Void = { NSWorkspace.shared.open(URL(fileURLWithPath: $0)) }
+    var runInstructionSheet: (NSAlert) -> NSApplication.ModalResponse = { $0.runModal() }
+    private(set) var mirrorInstructionText = ""
 
     // Ovládacie okno
     private var controlWindow: CastKeyWindow?
@@ -202,6 +216,11 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
     }
     func selftestAdd(_ device: CastDevice) { addDevice(device); deviceTable.selectRowIndexes([0], byExtendingSelection: false); updateDeviceButtons() }
     func selftestSend() { sendClicked() }
+    func selftestMirror() { mirrorClicked() }
+    func selftestMirrorOpen() { mirrorOpenClicked() }
+    var selftestMirrorState: (hasButton: Bool, buttonTip: String, windowOpen: Bool, text: String) {
+        (mirrorButton.superview != nil, mirrorButton.toolTip ?? "", mirrorWindow != nil, mirrorInstructionText)
+    }
     var selftestState: (generation: Int, awake: Bool, hasControl: Bool, deviceColumns: Int, playlistColumns: Int, sendEnabled: Bool, temp: String?) {
         (generation, activity != nil, controlWindow != nil, deviceTable.tableColumns.count, playlistTable.tableColumns.count, sendButton.isEnabled, tempFolder)
     }
@@ -289,7 +308,9 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         sendButton.target = self; sendButton.action = #selector(sendClicked); sendButton.keyEquivalent = "\r"
         refreshButton.target = self; refreshButton.action = #selector(refreshClicked)
         let cancel = NSButton(title: L("Zrušiť"), target: self, action: #selector(cancelDevices)); cancel.keyEquivalent = "\u{1b}"
-        let buttons = NSStackView(views: [refreshButton, NSView(), cancel, sendButton])
+        mirrorButton.target = self; mirrorButton.action = #selector(mirrorClicked)
+        mirrorButton.toolTip = L("Projektor alebo TV s Miracastom (Windows) alebo AirPlay (Mac) – zrkadlí sa celá obrazovka")
+        let buttons = NSStackView(views: [refreshButton, mirrorButton, NSView(), cancel, sendButton])
         buttons.orientation = .horizontal
         let stack = NSStackView(views: [summary, scroll, transcodeBox, deviceNote, buttons])
         stack.orientation = .vertical
@@ -348,6 +369,40 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
     }
 
     @objc private func refreshClicked() { startDiscovery() }
+
+    /// macOS nemá Miracast: ukáže sa návod na AirPlay v Ovládacom centre, tlačidlo otvorí nastavenia displejov; potom malé okno s Otvoriť.
+    @objc private func mirrorClicked() {
+        let a = NSAlert()
+        a.messageText = L("Zrkadlenie obrazovky")
+        mirrorInstructionText = L("Kliknite v lište na Ovládacie centrum → Zrkadlenie obrazovky a vyberte televízor alebo projektor (AirPlay).")
+        a.informativeText = mirrorInstructionText
+        a.addButton(withTitle: L("Otvoriť nastavenia displejov"))
+        a.addButton(withTitle: L("Zavrieť"))
+        if runInstructionSheet(a) == .alertFirstButtonReturn { openSettings() }
+        mirrorFile = sources.first { FileManager.default.fileExists(atPath: $0) }
+        mirrorWindow?.close()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 130), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.title = L("Zrkadlenie obrazovky")
+        window.isReleasedWhenClosed = false
+        window.level = .floating
+        let text = NSTextField(wrappingLabelWithString: L("Keď je obrazovka na projektore, kliknite na Otvoriť – súbor sa otvorí na celú obrazovku."))
+        let open = NSButton(title: L("Otvoriť"), target: self, action: #selector(mirrorOpenClicked)); open.keyEquivalent = "\r"
+        open.isEnabled = mirrorFile != nil
+        let close = NSButton(title: L("Zavrieť"), target: self, action: #selector(mirrorCloseClicked))
+        let row = NSStackView(views: [NSView(), close, open])
+        let stack = NSStackView(views: [text, row])
+        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 14
+        stack.edgeInsets = NSEdgeInsets(top: 16, left: 16, bottom: 16, right: 16)
+        for view in [text, row] { view.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -32).isActive = true }
+        window.contentView = stack
+        window.setContentSize(NSSize(width: 380, height: 130))
+        mirrorWindow = window
+        window.center()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func mirrorOpenClicked() { if let file = mirrorFile { openFile(file) } }
+    @objc private func mirrorCloseClicked() { mirrorWindow?.close(); mirrorWindow = nil }
 
     @objc private func cancelDevices() { deviceWindow?.close() }
 
@@ -601,6 +656,7 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         controlWindow = nil
         d?.delegate = nil; w?.delegate = nil
         d?.close(); w?.close()
+        mirrorWindow?.close(); mirrorWindow = nil
         removeTemp()
         items = []
     }

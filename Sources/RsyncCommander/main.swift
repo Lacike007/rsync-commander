@@ -1168,6 +1168,21 @@ if (modeFlag("--cast-selftest") != nil) {
         let st3 = controller.selftestState
         check(st3.deviceColumns == 3 && st3.playlistColumns == 1 && st3.awake, "druhé zobrazenie: stĺpce sa nezdvojili \(st3.deviceColumns)/\(st3.playlistColumns)")
         controller.shutdown()
+        // Zrkadlenie obrazovky: tlačidlo je v okne zariadení, návod sa ukáže, nič sa naozaj neotvára.
+        _ = openOnce()
+        var sheetShown = false, settingsOpened = false, openedFiles: [String] = []
+        controller.runInstructionSheet = { _ in sheetShown = true; return .alertFirstButtonReturn }
+        controller.openSettings = { settingsOpened = true }
+        controller.openFile = { openedFiles.append($0) }
+        let mb = controller.selftestMirrorState
+        check(mb.hasButton && mb.buttonTip == L("Projektor alebo TV s Miracastom (Windows) alebo AirPlay (Mac) – zrkadlí sa celá obrazovka"), "zrkadlenie: tlačidlo je v okne zariadení s popisom")
+        controller.selftestMirror()
+        let ma = controller.selftestMirrorState
+        check(sheetShown && settingsOpened && ma.windowOpen && ma.text.contains("Ovládacie centrum") && ma.text.contains("AirPlay"), "zrkadlenie: návod na AirPlay, otvoria sa nastavenia displejov a malé okno")
+        controller.selftestMirrorOpen()
+        check(openedFiles == [media + "/c.jpg"], "zrkadlenie: Otvoriť otvorí prvý súbor \(openedFiles)")
+        controller.shutdown()
+        check(!controller.selftestMirrorState.windowOpen, "zrkadlenie: zatvorenie zavrie aj malé okno")
         check(!controller.selftestState.awake && tempDirs() == before, "zatvorenie uvoľní uspávanie a zmaže dočasné priečinky")
         if let v = savedID { defaults.set(v, forKey: "castLastDeviceID") } else { defaults.removeObject(forKey: "castLastDeviceID") }
         if let v = savedName { defaults.set(v, forKey: "castLastDeviceName") } else { defaults.removeObject(forKey: "castLastDeviceName") }
