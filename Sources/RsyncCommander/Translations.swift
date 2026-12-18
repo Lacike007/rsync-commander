@@ -111,6 +111,32 @@ enum Translations {
             "Subtitles",
         "počítam…":
             "counting…",
+        "%@ (bez commitov)":
+            "%@ (no commits yet)",
+        "odpojený HEAD (%@)":
+            "detached HEAD (%@)",
+        "Upstream":
+            "Upstream",
+        "žiadny":
+            "none",
+        "podľa posledného fetch":
+            "as of the last fetch",
+        "zhodné":
+            "up to date",
+        "nenájdený":
+            "not found",
+        "Zmeny":
+            "Changes",
+        "nekontrolované (repozitár má vlastné filtre)":
+            "not checked (the repository has its own filters)",
+        "nezistené (trvá príliš dlho)":
+            "unknown (takes too long)",
+        "čisté":
+            "clean",
+        "Posledný commit":
+            "Last commit",
+        "%@ zmenených, %@ pripravených, %@ nesledovaných":
+            "%@ modified, %@ staged, %@ untracked",
         "priečinky":
             "folders",
         "Nič nie je označené":

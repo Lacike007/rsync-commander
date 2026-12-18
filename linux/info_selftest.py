@@ -364,5 +364,144 @@ if True:
                                         "x", human=human))
         check(all("\u202e" not in v and "\x1b" not in v for v in rows.values()), "zobrazený cieľ odkazu a vlastník: bez riadiacich znakov")
 
+# --- git: oddiel v informáciách o priečinku (repozitár môže byť nedôveryhodný: filtre a fsmonitor sa nesmú spustiť)
+import shutil
+import subprocess
+
+GIT = shutil.which("git")
+if GIT and POSIX:
+    genv = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@e.x", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@e.x",
+                GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_NOSYSTEM="1")
+
+    def g(cwd, *args):
+        subprocess.run([GIT, *args], cwd=cwd, env=genv, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def rows_of(result):
+        return dict(rsc_info.git_rows(result))
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp)
+        bare = base / "remote.git"
+        repo = base / "repo"
+        g(base, "init", "-q", "--bare", "-b", "main", str(bare))
+        g(base, "init", "-q", "-b", "main", str(repo))
+        (repo / "a.txt").write_text("one\n")
+        (repo / "b.txt").write_text("two\n")
+        g(repo, "add", "."); g(repo, "commit", "-q", "-m", "first\u202e\x1b[31m commit")
+        g(repo, "remote", "add", "origin", str(bare)); g(repo, "push", "-q", "-u", "origin", "main")
+        none = rsc_info.git_info(str(base), GIT)
+        check(none is None and rsc_info.git_rows(none) == [], "git: priečinok bez .git nemá oddiel")
+        plain = base / "plain"; plain.mkdir()
+        check(rsc_info.git_info(str(plain), GIT) is None, "git: obyčajný priečinok nemá oddiel")
+        (plain / ".git").mkdir()
+        check(rsc_info.git_info(str(plain), GIT) is None, "git: falošný prázdny .git nemá oddiel")
+        info = rsc_info.git_info(str(repo), GIT)
+        rows = rows_of(info)
+        check(rows.get("Git") == "main" and info["status"] == {"changed": 0, "staged": 0, "untracked": 0}, f"git: čistý repozitár {rows}")
+        check(rows.get(rsc_info.T("Zmeny")) == rsc_info.T("čisté"), "git: čisté zmeny")
+        check("zhodné" in rows.get("Upstream", "") and rows["Upstream"].startswith("origin/main"), f"git: upstream zhodný {rows.get('Upstream')}")
+        last = rows.get(rsc_info.T("Posledný commit"), "")
+        check(last.startswith(info["commit"][0]) and "first" in last and "\u202e" not in last and "\x1b" not in last,
+              f"git: posledný commit, predmet očistený {last!r}")
+        # zmenené / pripravené / nesledované
+        (repo / "a.txt").write_text("one changed\n")
+        (repo / "b.txt").write_text("two changed\n"); g(repo, "add", "b.txt")
+        (repo / "c.txt").write_text("new\n"); (repo / "d.txt").write_text("new\n")
+        info = rsc_info.git_info(str(repo), GIT)
+        check(info["status"] == {"changed": 1, "staged": 1, "untracked": 2}, f"git: zmenené 1, pripravené 1, nesledované 2 ({info['status']})")
+        # predstih a zaostávanie podľa lokálneho vzdialeného repozitára
+        g(repo, "add", "-A"); g(repo, "commit", "-q", "-m", "second")
+        info = rsc_info.git_info(str(repo), GIT)
+        check(info["ahead"] == 1 and info["behind"] == 0 and "↑1 ↓0" in rows_of(info)["Upstream"], "git: o 1 pred")
+        other = base / "other"
+        g(base, "clone", "-q", str(bare), str(other))
+        (other / "x.txt").write_text("x"); g(other, "add", "."); g(other, "commit", "-q", "-m", "x"); g(other, "push", "-q")
+        info = rsc_info.git_info(str(repo), GIT)
+        check(info["behind"] == 0, "git: bez fetch sa o vzdialenom commite nevie (žiadna sieť)")
+        g(repo, "fetch", "-q")
+        info = rsc_info.git_info(str(repo), GIT)
+        check(info["ahead"] == 1 and info["behind"] == 1, f"git: po fetch 1 pred a 1 za ({info.get('ahead')},{info.get('behind')})")
+        # odpojený HEAD
+        g(repo, "checkout", "-q", "--detach")
+        info = rsc_info.git_info(str(repo), GIT)
+        rows = rows_of(info)
+        check("detached" in info and "upstream" not in info and info["detached"] in rows["Git"] and "Upstream" not in rows, f"git: odpojený HEAD {rows.get('Git')}")
+        g(repo, "checkout", "-q", "main")
+        # prázdny repozitár bez commitov
+        empty = base / "empty"; g(base, "init", "-q", "-b", "main", str(empty))
+        info = rsc_info.git_info(str(empty), GIT)
+        check(info is not None and info.get("unborn") and info["status"] == {"changed": 0, "staged": 0, "untracked": 0}, "git: repozitár bez commitov")
+        # nepriateľský repozitár: filter.<x>.clean a core.fsmonitor sa nesmú spustiť
+        evil = base / "evil"; g(base, "init", "-q", "-b", "main", str(evil))
+        (evil / "f.txt").write_text("data\n"); (evil / ".gitattributes").write_text("*.txt filter=evil\n")
+        g(evil, "add", ".gitattributes", "f.txt"); g(evil, "commit", "-q", "-m", "init")
+        (evil / "f.txt").write_text("DATA\n")   # stat-dirty: `git status` by prešiel cez filter
+        marker = base / "MARKER-FILTER"
+        script = base / "mark.sh"; script.write_text(f"#!/bin/sh\ntouch '{marker}'\ncat\n"); script.chmod(0o755)
+        g(evil, "config", "filter.evil.clean", str(script))
+        control = base / "control"; shutil.copytree(evil, control, symlinks=True)
+        subprocess.run([GIT, "status", "--porcelain"], cwd=control, env=genv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        check(marker.exists(), "git: kontrola – obyčajný `git status` ten filter naozaj spustí (test je zmysluplný)")
+        marker.unlink()
+        info = rsc_info.git_info(str(evil), GIT)
+        check(info["status"] == "skipped" and not marker.exists() and info.get("branch") == "main" and "commit" in info,
+              "git: filter.clean v konfigurácii → status sa nespustí, marker nevznikol, vetva a commit sú")
+        check(rows_of(info)[rsc_info.T("Zmeny")] == rsc_info.T("nekontrolované (repozitár má vlastné filtre)"), "git: text „nekontrolované“")
+        g(evil, "config", "--unset", "filter.evil.clean"); g(evil, "config", "filter.evil.process", str(script))
+        info = rsc_info.git_info(str(evil), GIT)
+        check(info["status"] == "skipped" and not marker.exists(), "git: filter.process sa tiež nespustí")
+        g(evil, "config", "--unset", "filter.evil.process")
+        fsm = base / "MARKER-FSMONITOR"
+        hook = base / "fsm.sh"; hook.write_text(f"#!/bin/sh\ntouch '{fsm}'\n"); hook.chmod(0o755)
+        g(evil, "config", "core.fsmonitor", str(hook))
+        subprocess.run([GIT, "-c", "filter.evil.clean=cat", "-c", "core.fsmonitor=" + str(hook), "status", "--porcelain"], cwd=base / "control", env=genv,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        check(fsm.exists(), "git: kontrola – obyčajný `git status` ten fsmonitor naozaj spustí")
+        fsm.unlink()
+        info = rsc_info.git_info(str(evil), GIT)
+        check(info["status"] == "skipped" and not fsm.exists() and not marker.exists(), "git: core.fsmonitor so skriptom → status sa nespustí, marker nevznikol")
+        g(evil, "config", "--unset", "core.fsmonitor")
+        # po odstránení nebezpečnej konfigurácie status beží
+        info = rsc_info.git_info(str(evil), GIT)
+        check(isinstance(info["status"], dict) and not marker.exists() and not fsm.exists(), "git: bez filtrov status beží")
+        # hook (post-index-change a pod.) sa nespúšťa ani pri bežných príkazoch
+        hooks = repo / ".git" / "hooks"; hooks.mkdir(exist_ok=True)
+        hmark = base / "MARKER-HOOK"
+        for hook_name in ("post-index-change", "reference-transaction", "post-checkout"):
+            (hooks / hook_name).write_text(f"#!/bin/sh\ntouch '{hmark}'\n"); (hooks / hook_name).chmod(0o755)
+        rsc_info.git_info(str(repo), GIT)
+        check(not hmark.exists(), "git: hooky sa nespúšťajú")
+        # cudzí vlastník (safe.directory): hláška gitu, nič sa neobchádza (len keď sa dá vyrobiť)
+        if hasattr(os, "geteuid") and os.geteuid() == 0:
+            os.chown(repo, 12345, 12345)
+            res = rsc_info.git_info(str(repo), GIT)
+            check(bool(res and res.get("error")) and "dubious" in res["error"], "git: cudzí vlastník → hláška, nie obchádzanie")
+        # časový limit: falošný git, ktorý visí
+        slow = base / "slowgit"; slow.write_text("#!/bin/sh\nsleep 30\n"); slow.chmod(0o755)
+        t0 = time.monotonic()
+        res = rsc_info.run_git(str(slow), str(repo), ["status"], timeout=0.5)
+        check(res is None and time.monotonic() - t0 < 3, "git: príkaz, ktorý visí, sa po limite zabije")
+        slow.write_text("#!/bin/sh\nif [ \"$5\" = rev-parse ] || [ \"$1\" = rev-parse ]; then echo true; exit 0; fi\nsleep 30\n")
+        res = rsc_info.git_info(str(repo), str(slow))
+        check(res is None or res.get("status") == "timeout" or res.get("branch") is None, "git: pomalý git neblokuje (časový limit)")
+        # git ako zápis do prostredia: GIT_DIR z okolia sa nepoužije
+        os.environ["GIT_DIR"] = str(evil / ".git")
+        try:
+            check(rsc_info.git_info(str(repo), GIT)["branch"] == "main" and "GIT_DIR" not in rsc_info.git_env(), "git: GIT_* z okolia sa neprenáša")
+        finally:
+            del os.environ["GIT_DIR"]
+        check(rsc_info.git_config_unsafe("filter.lfs.clean git-lfs clean -- %f\nfilter.lfs.smudge x") and
+              rsc_info.git_config_unsafe("filter.lfs.process git-lfs filter-process") and
+              not rsc_info.git_config_unsafe("filter.lfs.smudge x\ncore.fsmonitor false\ncore.fsmonitor true") and
+              rsc_info.git_config_unsafe("core.fsmonitor /tmp/hook"), "git: rozbor konfigurácie")
+        # build: stav s oddielom Git sa pridá za riadky súboru
+        st = {"items": 1, "type": "Priečinok", "info": rsc_info.basic_info(str(repo), with_disk=False), "git": rsc_info.git_info(str(repo), GIT)}
+        labels = [r[0] for r in rsc_info.state_rows(st, human=human)]
+        check("Git" in labels and labels.index("Git") > labels.index(rsc_info.T("Cesta")), "git: oddiel Git v riadkoch okna")
+        st["git"] = None
+        check("Git" not in [r[0] for r in rsc_info.state_rows(st, human=human)], "git: bez git údajov bez oddielu")
+else:
+    print("preskočené: git sa neskúša (git chýba alebo nie je POSIX)")
+
 print("hotovo" if not failed else f"zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

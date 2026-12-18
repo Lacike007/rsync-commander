@@ -949,6 +949,119 @@ if (modeFlag("--info-selftest") != nil) {
               "ffprobe na pokazenom súbore nič nevymyslí")
         try? fm.removeItem(atPath: fake)
     }
+    // Oddiel Git: čisté funkcie
+    check(GitInfo.configUnsafe("filter.lfs.clean git-lfs clean -- %f\nfilter.lfs.smudge x") && GitInfo.configUnsafe("filter.lfs.process git-lfs filter-process")
+          && !GitInfo.configUnsafe("filter.lfs.smudge x\ncore.fsmonitor false\ncore.fsmonitor true") && GitInfo.configUnsafe("core.fsmonitor /tmp/hook")
+          && !GitInfo.configUnsafe(""), "git: rozbor konfigurácie (filter clean/process, fsmonitor s príkazom)")
+    let parsed = GitInfo.parseStatus(" M a.txt\0M  b.txt\0?? c.txt\0?? d.txt\0!! e\0MM f.txt\0")
+    check(parsed.changed == 2 && parsed.staged == 2 && parsed.untracked == 2, "git: počty zo status --porcelain -z \(parsed)")
+    check(GitInfo.rows(nil).isEmpty, "git: bez údajov bez oddielu")
+    if let git = GitInfo.findGit() {
+        let root = fm.temporaryDirectory.appendingPathComponent("rsc-git-\(Platform.pid)").path
+        try? fm.removeItem(atPath: root)
+        try? fm.createDirectory(atPath: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: root) }
+        var genv = ProcessInfo.processInfo.environment
+        genv["GIT_AUTHOR_NAME"] = "t"; genv["GIT_AUTHOR_EMAIL"] = "t@e.x"; genv["GIT_COMMITTER_NAME"] = "t"; genv["GIT_COMMITTER_EMAIL"] = "t@e.x"
+        genv["GIT_CONFIG_GLOBAL"] = "/dev/null"; genv["GIT_CONFIG_NOSYSTEM"] = "1"
+        @discardableResult func g(_ dir: String, _ args: String...) -> Int32 {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: git)
+            p.arguments = args
+            p.currentDirectoryURL = URL(fileURLWithPath: dir)
+            p.environment = genv
+            p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice; p.standardInput = FileHandle.nullDevice
+            do { try p.run() } catch { return -1 }
+            p.waitUntilExit()
+            return p.terminationStatus
+        }
+        func write(_ path: String, _ text: String) { try? text.write(toFile: path, atomically: false, encoding: .utf8) }
+        func gather(_ path: String) -> GitInfo.Result? { GitInfo.gather(path: path, git: git, cancel: SizeRun()) }
+        func rowMap(_ r: GitInfo.Result?) -> [String: String] { Dictionary(GitInfo.rows(r).map { ($0.label, $0.value) }, uniquingKeysWith: { a, _ in a }) }
+        let bare = root + "/remote.git", repo = root + "/repo", plain = root + "/plain"
+        g(root, "init", "-q", "--bare", "-b", "main", bare)
+        g(root, "init", "-q", "-b", "main", repo)
+        write(repo + "/a.txt", "one\n"); write(repo + "/b.txt", "two\n")
+        g(repo, "add", "."); g(repo, "commit", "-q", "-m", "first\u{202E}\u{1B}[31m commit")
+        g(repo, "remote", "add", "origin", bare); g(repo, "push", "-q", "-u", "origin", "main")
+        try? fm.createDirectory(atPath: plain, withIntermediateDirectories: true)
+        check(gather(root) == nil && gather(plain) == nil, "git: priečinok bez .git nemá oddiel")
+        try? fm.createDirectory(atPath: plain + "/.git", withIntermediateDirectories: true)
+        check(gather(plain) == nil, "git: falošný prázdny .git nemá oddiel")
+        var info = gather(repo)
+        var rows = rowMap(info)
+        check(rows["Git"] == "main" && info?.status == .counts(changed: 0, staged: 0, untracked: 0) && rows["Zmeny"] == "čisté"
+              && rows["Upstream"]?.hasPrefix("origin/main") == true, "git: čistý repozitár \(rows)")
+        let last = rows["Posledný commit"] ?? ""
+        check(last.contains("first") && !last.unicodeScalars.contains { $0.value < 32 || $0.value == 0x202E }, "git: posledný commit, predmet očistený \(last)")
+        write(repo + "/a.txt", "one changed\n"); write(repo + "/b.txt", "two changed\n"); g(repo, "add", "b.txt")
+        write(repo + "/c.txt", "new\n"); write(repo + "/d.txt", "new\n")
+        check(gather(repo)?.status == .counts(changed: 1, staged: 1, untracked: 2), "git: zmenené 1, pripravené 1, nesledované 2")
+        g(repo, "add", "-A"); g(repo, "commit", "-q", "-m", "second")
+        info = gather(repo)
+        check(info?.ahead == 1 && info?.behind == 0 && rowMap(info)["Upstream"]?.contains("↑1 ↓0") == true, "git: o 1 pred")
+        let other = root + "/other"
+        g(root, "clone", "-q", bare, other)
+        write(other + "/x.txt", "x"); g(other, "add", "."); g(other, "commit", "-q", "-m", "x"); g(other, "push", "-q")
+        check(gather(repo)?.behind == 0, "git: bez fetch sa o vzdialenom commite nevie (žiadna sieť)")
+        g(repo, "fetch", "-q")
+        info = gather(repo)
+        check(info?.ahead == 1 && info?.behind == 1, "git: po fetch 1 pred a 1 za")
+        g(repo, "checkout", "-q", "--detach")
+        info = gather(repo)
+        rows = rowMap(info)
+        check(info?.detached != nil && info?.upstream == nil && rows["Upstream"] == nil && rows["Git"]?.contains(info?.detached ?? "?") == true, "git: odpojený HEAD \(rows["Git"] ?? "")")
+        g(repo, "checkout", "-q", "main")
+        let empty = root + "/empty"
+        g(root, "init", "-q", "-b", "main", empty)
+        check(gather(empty)?.unborn == true && gather(empty)?.status == .counts(changed: 0, staged: 0, untracked: 0), "git: repozitár bez commitov")
+        // Nepriateľský repozitár: filter.<x>.clean a core.fsmonitor sa nesmú spustiť.
+        let evil = root + "/evil", marker = root + "/MARKER-FILTER", fsm = root + "/MARKER-FSMONITOR"
+        g(root, "init", "-q", "-b", "main", evil)
+        write(evil + "/f.txt", "data\n"); write(evil + "/.gitattributes", "*.txt filter=evil\n")
+        g(evil, "add", ".gitattributes", "f.txt"); g(evil, "commit", "-q", "-m", "init")
+        write(evil + "/f.txt", "DATA\n")
+        let script = root + "/mark.sh", hook = root + "/fsm.sh"
+        write(script, "#!/bin/sh\ntouch '\(marker)'\ncat\n"); write(hook, "#!/bin/sh\ntouch '\(fsm)'\n")
+        chmod(script, 0o755); chmod(hook, 0o755)
+        g(evil, "config", "filter.evil.clean", script)
+        let control = root + "/control"
+        try? fm.copyItem(atPath: evil, toPath: control)
+        g(control, "status", "--porcelain")
+        check(fm.fileExists(atPath: marker), "git: kontrola – obyčajný `git status` ten filter naozaj spustí (test je zmysluplný)")
+        try? fm.removeItem(atPath: marker)
+        info = gather(evil)
+        check(info?.status == .skipped && !fm.fileExists(atPath: marker) && info?.branch == "main" && info?.commit != nil
+              && rowMap(info)["Zmeny"] == "nekontrolované (repozitár má vlastné filtre)", "git: filter.clean → status sa nespustí, marker nevznikol")
+        g(evil, "config", "--unset", "filter.evil.clean"); g(evil, "config", "filter.evil.process", script)
+        check(gather(evil)?.status == .skipped && !fm.fileExists(atPath: marker), "git: filter.process sa tiež nespustí")
+        g(evil, "config", "--unset", "filter.evil.process")
+        g(control, "-c", "filter.evil.clean=cat", "-c", "core.fsmonitor=" + hook, "status", "--porcelain")
+        check(fm.fileExists(atPath: fsm), "git: kontrola – obyčajný `git status` ten fsmonitor naozaj spustí")
+        try? fm.removeItem(atPath: fsm)
+        g(evil, "config", "core.fsmonitor", hook)
+        check(gather(evil)?.status == .skipped && !fm.fileExists(atPath: fsm) && !fm.fileExists(atPath: marker), "git: core.fsmonitor so skriptom → status sa nespustí, marker nevznikol")
+        g(evil, "config", "--unset", "core.fsmonitor")
+        if case .counts? = gather(evil)?.status { check(!fm.fileExists(atPath: fsm) && !fm.fileExists(atPath: marker), "git: bez filtrov status beží") } else { check(false, "git: bez filtrov status beží") }
+        let hooks = repo + "/.git/hooks", hmark = root + "/MARKER-HOOK"
+        try? fm.createDirectory(atPath: hooks, withIntermediateDirectories: true)
+        for name in ["post-index-change", "reference-transaction", "post-checkout"] {
+            write(hooks + "/" + name, "#!/bin/sh\ntouch '\(hmark)'\n"); chmod(hooks + "/" + name, 0o755)
+        }
+        _ = gather(repo)
+        check(!fm.fileExists(atPath: hmark), "git: hooky sa nespúšťajú")
+        setenv("GIT_DIR", evil + "/.git", 1)
+        check(gather(repo)?.branch == "main" && GitInfo.environment()["GIT_DIR"] == nil, "git: GIT_* z okolia sa neprenáša")
+        unsetenv("GIT_DIR")
+        write(root + "/slow.sh", "#!/bin/sh\nsleep 30\n"); chmod(root + "/slow.sh", 0o755)
+        let started = Date()
+        check(GitInfo.run(git: root + "/slow.sh", folder: repo, args: ["status"], cancel: SizeRun(), limit: 0.5) == nil && Date().timeIntervalSince(started) < 3,
+              "git: príkaz, ktorý visí, sa po limite zabije")
+        let cancelledRun = SizeRun(); cancelledRun.cancel()
+        check(GitInfo.gather(path: repo, git: git, cancel: cancelledRun) == nil, "git: zrušené zbieranie nevráti nič")
+    } else {
+        print("preskočené: git sa neskúša (nie je k dispozícii)")
+    }
     exit(failed == 0 ? 0 : 1)
 }
 
