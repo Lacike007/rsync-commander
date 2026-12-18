@@ -165,7 +165,7 @@ preflight() {
     local bad=0
     if wants mac && [[ "$(uname)" == Darwin ]]; then
         # Zabudnutý RAM disk z prerušeného behu zhodí testy vymazania a premenovania kľúča (17. 12. 2026).
-        local ram=$(hdiutil info 2> /dev/null | awk '/^image-path/ && /ram:\/\// {f=1} /^\/dev\/disk/ && f {print $1; f=0}' | sort -u)
+        local ram=$(hdiutil info 2> /dev/null | awk '/^image-path/ {f = /ram:\/\//} /^\/dev\/disk/ && f {print $1; f=0}' | sort -u)
         if [[ -n "$ram" ]]; then
             print -u2 "  ✗ mac: pripojený RAM disk z prerušeného behu: ${(f)ram} – odpojiť: hdiutil detach <disk>"
             bad=1
@@ -220,6 +220,12 @@ windows_round() {
         print "  skip  windows (RSC_TEST_WINDOWS nie je nastavené)"
     fi
 }
+# Bez aktuálnych zdrojákov na stroji by sa testovala stará verzia (a súhrn by o tom nevedel).
+if (( ${#FAILED} )); then
+    print "\nPrenos zdrojákov zlyhal – testy sa nespustili (logy v ${LOGS#$ROOT/})."
+    exit 1
+fi
+
 # --- Rýchle kolo -----------------------------------------------------------------------------------
 mac_smoke() { "$ROOT/scripts/test.sh" --smoke }
 linux_smoke() { ssh "${SSH_OPTS[@]}" "$RSC_TEST_LINUX" "cd $LINUX_DIR && ./scripts/test.sh --smoke" }
@@ -255,8 +261,11 @@ if (( SMOKE || SMOKE_ONLY )); then
         print "\nRýchle kolo prešlo."
         exit 0
     fi
-    # Výsledky rýchleho kola sa do súhrnu celého behu nepočítajú.
-    PASSED=() FAILED=() ORDER=()
+    # Výsledky rýchleho kola sa do súhrnu celého behu nepočítajú (prenos zdrojákov áno).
+    for name in ${(k)PASSED}; do
+        [[ "$name" == */prenos\ zdrojákov ]] || unset "PASSED[$name]"
+    done
+    ORDER=(${(M)ORDER:#*/prenos zdrojákov})
 fi
 
 for round in {1..$REPEAT}; do
