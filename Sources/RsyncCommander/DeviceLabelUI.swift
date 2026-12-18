@@ -52,10 +52,19 @@ final class DeviceLabelFlow: NSObject, NSTextFieldDelegate {
         volumes = found
         let alert = NSAlert()
         guard !found.isEmpty else {
-            alert.messageText = L("Nenašiel sa žiadny zväzok na premenovanie")
-            var text = L("Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.")
-            if !refused.isEmpty {
-                text += "\n\n" + L("Pripojené, ale nedá sa premenovať:") + "\n" + refused.prefix(6).map { "• \($0.name): \($0.reason)" }.joined(separator: "\n")
+            let unformatted = refused.filter { $0.unformatted }
+            let others = refused.filter { !$0.unformatted }
+            var text: String
+            if unformatted.isEmpty {
+                alert.messageText = L("Nenašiel sa žiadny zväzok na premenovanie")
+                text = L("Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.")
+            } else {
+                alert.messageText = L("Zariadenie nie je naformátované")
+                text = unformatted.prefix(6).map { "• \($0.name)" }.joined(separator: "\n") + "\n\n"
+                    + L("Nemá žiadny zväzok, ktorý by sa dal premenovať. Naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.")
+            }
+            if !others.isEmpty {
+                text += "\n\n" + L("Pripojené, ale nedá sa premenovať:") + "\n" + others.prefix(6).map { "• \($0.name): \($0.reason)" }.joined(separator: "\n")
             }
             alert.informativeText = text
             alert.addButton(withTitle: "OK")

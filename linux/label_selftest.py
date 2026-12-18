@@ -582,7 +582,7 @@ MAC_LIST = json.dumps({"volumes": [{"id": "disk4s1", "device": "disk4", "media":
                        "refused": [{"id": "disk4s2", "name": "N", "reason": "NTFS macOS vie len čítať – zväzok sa tu premenovať nedá."}]})
 mok, mref = rsc_label.parse_mac(MAC_LIST)
 check(len(mok) == 1 and mok[0]["platform"] == "mac" and mok[0]["id"] == "disk4s1" and mok[0]["identity"] == TOKEN and mok[0]["mountPoint"] == "/Volumes/FOTKY"
-      and mref == [{"id": "disk4s2", "name": "N", "reason": "NTFS macOS vie len čítať – zväzok sa tu premenovať nedá."}], "macOS: --label-list sa prečíta (neplatné záznamy sa zahodia)")
+      and mref == [{"id": "disk4s2", "name": "N", "reason": "NTFS macOS vie len čítať – zväzok sa tu premenovať nedá.", "unformatted": False}], "macOS: --label-list sa prečíta (neplatné záznamy sa zahodia)")
 check(rsc_label.parse_mac("nie json") == ([], []) and rsc_label.parse_mac("[]") == ([], []), "macOS: zlý výstup jadra = prázdny zoznam")
 engine_calls: list = []
 
@@ -819,6 +819,19 @@ check(rsc_label.follow_path("/media/u/FOTKY/a/b", "/media/u/FOTKY", "/media/u/NO
       and rsc_label.follow_path("/media/u/FOTKY/a", "/media/u/FOTKY", "") is None, "follow_path: panely idú pod nový prípojný bod")
 check(rsc_label.find_volume(ok, "sdb1")["id"] == "sdb1" and rsc_label.find_volume(ok, "/dev/sdb1")["id"] == "sdb1" and rsc_label.find_volume(ok, "FOTKY")["id"] == "sdb1"
       and rsc_label.find_volume(ok, "/media/u/STARY")["id"] == "sdc" and rsc_label.find_volume(ok, "nic") is None and rsc_label.find_volume(ok, "") is None, "find_volume: id, cesta, meno, prípojný bod")
+
+# Zariadenie bez zväzku: „nie je naformátované“ len keď žiadny oddiel nemá súborový systém.
+_t = json.dumps({"blockdevices": [disk("sdf", 8 * GB, model="Prazdny", children=[]),
+                                  disk("sdg", 8 * GB, model="BezFS", children=[part("sdg1", 8 * GB, [], None, None)]),
+                                  disk("sdh", 8 * GB, model="Swap", children=[part("sdh1", 8 * GB, [], None, "swap")])]})
+_ok, _ref, _gone = build(_t)
+_un = sorted(r["name"] for r in _ref if r.get("unformatted"))
+check(not _ok and _un == ["BezFS", "Prazdny"], "Linux: prázdne zariadenie a oddiel bez súborového systému = nenaformátované, swap nie (%s)" % _un)
+_wok, _wref = wbuild(json.dumps([wdisk(2, [wpart(1, "", "", "")]), wdisk(3, [])]))
+check(not _wok and sum(1 for r in _wref if r.get("unformatted")) == 2, "Windows: zariadenie bez zväzku a so surovým oddielom = nenaformátované")
+_mok, _mref = rsc_label.parse_mac(json.dumps({"volumes": [], "refused": [{"id": "", "name": "X", "reason": "r", "unformatted": True},
+                                                                          {"id": "", "name": "Y", "reason": "r", "unformatted": "yes"}]}))
+check([r["unformatted"] for r in _mref] == [True, False], "macOS: príznak unformatted len pri true")
 
 print("Zlyhalo: %d" % failed if failed else "Všetko prešlo.")
 sys.exit(1 if failed else 0)

@@ -2376,7 +2376,7 @@ if modeFlag("--label-list") != nil {
         ["id": v.id, "device": v.deviceID, "media": v.media, "name": v.name, "fs": v.fsType, "fsTitle": v.fsTitle, "size": v.size,
          "mountPoint": v.mountPoint, "title": v.title, "identity": v.identity]
     }
-    let object: [String: Any] = ["volumes": list, "refused": found.refused.map { ["id": $0.id, "name": $0.name, "reason": $0.reason] }]
+    let object: [String: Any] = ["volumes": list, "refused": found.refused.map { ["id": $0.id, "name": $0.name, "reason": $0.reason, "unformatted": $0.unformatted] }]
     if let data = try? JSONSerialization.data(withJSONObject: object) { FileHandle.standardOutput.write(data + Data("\n".utf8)) }
     exit(0)
 }

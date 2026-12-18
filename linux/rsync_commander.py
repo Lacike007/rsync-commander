@@ -1807,6 +1807,9 @@ EN = {
     "kód chyby Windowsu %d": "Windows error code %d",
     "Premenované na „%s“.": "Renamed to “%s”.",
     "Použitie: rscc label-device [ZVÄZOK] [MENO]": "Usage: rscc label-device [VOLUME] [NAME]",
+    "Zariadenie nie je naformátované": "The device is not formatted",
+    "Nemá žiadny zväzok, ktorý by sa dal premenovať. Naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.": "It has no volume that could be renamed. Format it with Erase a USB Stick, Card or External Disk… and choose the command again.",
+    "Nie je naformátované.": "Not formatted.",
     "Nenašiel sa žiadny zväzok na premenovanie": "No volume to rename was found",
     "Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.": "Connect a USB stick, card or external disk and choose the command again.",
     "Pripojené, ale nedá sa premenovať:": "Connected, but cannot be renamed:",
@@ -17592,7 +17595,13 @@ class RenameVolumeDialog(QDialog):
         if found:
             self.status.setText("")
         else:
-            text = T("Nenašiel sa žiadny zväzok na premenovanie") + "\n" + T("Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.")
+            blank = [item for item in refused if item.get("unformatted")]
+            refused = [item for item in refused if not item.get("unformatted")]
+            if blank:   # zariadenie je, ale nemá žiadny zväzok
+                text = T("Zariadenie nie je naformátované") + "\n" + "\n".join("• " + item["name"] for item in blank[:6]) \
+                    + "\n\n" + T("Nemá žiadny zväzok, ktorý by sa dal premenovať. Naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.")
+            else:
+                text = T("Nenašiel sa žiadny zväzok na premenovanie") + "\n" + T("Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.")
             if refused:
                 text += "\n\n" + T("Pripojené, ale nedá sa premenovať:") + "\n" + "\n".join(
                     "• " + ((item["name"] + ": ") if item["name"] else "") + item["reason"] for item in refused[:6])

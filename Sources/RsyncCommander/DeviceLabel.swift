@@ -74,7 +74,7 @@ enum DeviceLabel {
         return map
     }
 
-    struct Refused { var id: String; var name: String; var reason: String }
+    struct Refused { var id: String; var name: String; var reason: String; var unformatted = false }
 
     static func kind(_ fsType: String) -> Kind {
         switch fsType.lowercased() {
@@ -171,6 +171,13 @@ enum DeviceLabel {
         for device in found.ok {
             // Zariadenie bez tabuľky oddielov má súborový systém na celom disku.
             let ids = device.partitions.isEmpty ? [device.id] : device.partitions.map { $0.id }
+            let before = ok.count + refused.count
+            defer {
+                // Zariadenie je, ale nemá žiadny zväzok (bez oddielov alebo bez súborového systému): nie je naformátované.
+                if ok.count + refused.count == before {
+                    refused.append(Refused(id: "", name: device.media.isEmpty ? device.id : device.media, reason: L("Nie je naformátované."), unformatted: true))
+                }
+            }
             for id in ids where !id.isEmpty {
                 guard let data = info(id), var volume = volume(from: data, id: id, device: device) else { continue }
                 if volume.fsType == "apfs" && !volume.system {

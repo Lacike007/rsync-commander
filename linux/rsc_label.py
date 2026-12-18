@@ -238,6 +238,11 @@ def _finish(volumes_ok: list, volumes_refused: list, volume: dict, device: dict)
         volumes_ok.append(volume)
 
 
+def unformatted_entry(device: dict) -> dict:
+    """Zariadenie je pripojené, ale nemá žiadny zväzok (bez oddielov alebo bez súborového systému): nie je naformátované."""
+    return {"id": "", "name": device.get("model") or device.get("id") or "", "reason": T("Nie je naformátované."), "unformatted": True}
+
+
 def device_refusals(refused: list) -> list[dict]:
     """Odmietnuté zariadenia z rsc_wipe (cesta, dôvod) bez šumu (interné disky, loop…)."""
     return [{"id": "", "name": path, "reason": reason} for path, reason in refused if reason not in NOISE_REASONS]
@@ -295,6 +300,7 @@ def linux_volumes(devices: list[dict], lsblk_text: str = "", parttypes: dict | N
                       "uuid": _text(node.get("uuid")), "partuuid": "", "mountpoint": mounts[0] if mounts else "", "mountpoints": mounts,
                       "size": device["size"], "type": "disk"}]
         snapshot = dict(device, partitions=parts)
+        before = len(ok) + len(refused)
         for part in parts:
             fstype = _text(part.get("fstype"))
             if part.get("type") not in ("part", "disk", "") or not fstype or fstype.lower() in NOT_VOLUMES:
@@ -309,6 +315,9 @@ def linux_volumes(devices: list[dict], lsblk_text: str = "", parttypes: dict | N
                       "mountPoints": mounts, "uuid": _text(part.get("uuid")), "locked": fstype.lower() in LOCKED_FS,
                       "shown": _text(part.get("path")) or "/dev/" + name, "partType": parttypes.get(name, "")}
             _finish(ok, refused, volume, snapshot)
+        # Len keď žiadny oddiel nemá súborový systém (swap či člen LVM sú naformátované, len to nie sú zväzky na premenovanie).
+        if len(ok) + len(refused) == before and not any(_text(part.get("fstype")) for part in parts):
+            refused.append(unformatted_entry(device))
     return ok, refused
 
 
@@ -350,6 +359,7 @@ def windows_volumes(devices: list[dict], extras: dict | None = None) -> tuple[li
     ok: list = []
     refused: list = []
     for device in devices:
+        before = len(ok) + len(refused)
         for part in device.get("partitions") or []:
             fs = _text(part.get("fstype"))
             if not fs or fs.lower() == "raw":
@@ -367,6 +377,8 @@ def windows_volumes(devices: list[dict], extras: dict | None = None) -> tuple[li
                 refused.append({"id": shown, "name": volume["name"] or shown, "reason": T("Zväzok nie je pripojený – pripojte ho a skúste znova.")})
                 continue
             _finish(ok, refused, volume, device)
+        if len(ok) + len(refused) == before:
+            refused.append(unformatted_entry(device))
     return ok, refused
 
 
@@ -436,7 +448,8 @@ def parse_mac(json_text: str) -> tuple[list[dict], list[dict]]:
                    "size": rsc_wipe._int(raw.get("size")), "mountPoint": _text(raw.get("mountPoint")),
                    "mountPoints": [_text(raw.get("mountPoint"))] if _text(raw.get("mountPoint")) else [],
                    "title": _text(raw.get("title")) or ident, "identity": token, "shown": ident})
-    refused = [{"id": _text(r.get("id")), "name": _text(r.get("name")), "reason": _text(r.get("reason"))}
+    refused = [{"id": _text(r.get("id")), "name": _text(r.get("name")), "reason": _text(r.get("reason")),
+                "unformatted": r.get("unformatted") is True}
                for r in data.get("refused") or [] if isinstance(r, dict)]
     return ok, refused
 
