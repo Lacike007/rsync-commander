@@ -91,7 +91,8 @@ final class TransferRow: NSView {
         title.toolTip = task.title
         let settling = !task.isActive && task.settling == .writing
         if task.isActive {
-            status.attributedStringValue = Self.badged(task.statusText, symbol: "trash", color: .systemRed)
+            status.attributedStringValue = task.isMedia ? Self.badged(task.statusText, symbol: "film", color: .systemBlue)
+                : Self.badged(task.statusText, symbol: "trash", color: .systemRed)
         } else if settling {
             status.attributedStringValue = Self.badged(task.statusText, symbol: "lock.fill", color: .systemOrange)
         } else if task.settling == .released {
@@ -106,7 +107,7 @@ final class TransferRow: NSView {
         layer?.backgroundColor = nil
         pause.isHidden = true
         more.isHidden = true
-        stop.toolTip = task.isActive ? (task.waitingForDevice && task.isCancelled ? L("Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať") : L("Zrušiť prepisovanie")) : L("Odstrániť zo zoznamu")
+        stop.toolTip = task.isActive ? (task.waitingForDevice && task.isCancelled ? L("Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať") : (task.isMedia ? L("Zrušiť") : L("Zrušiť prepisovanie"))) : L("Odstrániť zo zoznamu")
         stop.isEnabled = !(task.isActive && AdminWipeTasks.ids.contains(task.id)) && !settling
         if settling { stop.toolTip = ShredTask.settlingText }
         // Čakanie po zrušení: druhá žiadosť „prestať čakať“ má vlastné tlačidlo s textom (rovnaký text ako v okne na Linuxe).

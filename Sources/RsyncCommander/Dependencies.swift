@@ -50,6 +50,8 @@ enum Dependencies {
                  hint: L("brew install whisper-cpp – modely sa spravujú v Nastavenia → AI → Prepis reči")),
             Tool(name: "ffmpeg", purpose: L("prevod zvuku a videa pre Prepísať reč na text"),
                  found: Whisper.tool("ffmpeg"), warning: nil, hint: "brew install ffmpeg"),
+            Tool(name: "MKVToolNix", purpose: L("rýchla akcia Zvukové stopy a titulky… (GPL, appka ho nepribaľuje, iba volá)"),
+                 found: MKV.tool("mkvmerge").flatMap { _ in MKV.tool("mkvextract") }, warning: nil, hint: "brew install mkvtoolnix"),
             Tool(name: "Homebrew", purpose: L("inštalácia chýbajúcich nástrojov príkazom brew"),
                  found: brew, warning: nil, hint: "https://brew.sh"),
         ]

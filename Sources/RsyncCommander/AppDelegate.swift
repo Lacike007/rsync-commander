@@ -239,7 +239,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         // Prepisovanie uprostred súboru by ho nechalo poškodený: najprv sa opýtať.
         let wipes = ShredTasks.all.filter { $0.isActive && $0.isDeviceWipe }
-        let shredding = ShredTasks.all.filter { $0.isActive && !$0.isDeviceWipe }
+        let shredding = ShredTasks.all.filter { $0.isActive && !$0.isDeviceWipe && !$0.isMedia }
+        let media = ShredTasks.all.filter { $0.isActive && $0.isMedia }
         if !wipes.isEmpty {
             // Vymazanie celého zariadenia: nejde o súbor; po ukončení by ostalo zariadenie prepísané a bez oddielov.
             NSApp.activate(ignoringOtherApps: true)
@@ -256,6 +257,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             cancellable.forEach { $0.cancel(escalating: false) }
             let deadline = Date().addingTimeInterval(2)
             while cancellable.contains(where: { $0.isActive }) && Date() < deadline {
+                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            }
+        }
+        if !media.isEmpty {
+            // Nedokončený súbor sa pri zrušení zmaže; originál sa nikdy nemení.
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = L("Ukladanie stôp a titulkov ešte beží")
+            alert.informativeText = L("Ak appku ukončíte teraz, nedokončený súbor sa zmaže. Originál ostane bez zmeny.")
+            alert.addButton(withTitle: L("Počkať"))
+            alert.addButton(withTitle: L("Zrušiť a ukončiť"))
+            guard alert.runKeyed() == .alertSecondButtonReturn else { return .terminateCancel }
+            media.forEach { $0.cancel(escalating: false) }
+            let deadline = Date().addingTimeInterval(5)
+            while media.contains(where: { $0.isActive }) && Date() < deadline {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.05))
             }
         }

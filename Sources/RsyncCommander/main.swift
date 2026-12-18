@@ -2096,6 +2096,14 @@ if (modeFlag("--shred-selftest") != nil) {
 }
 #endif
 
+// Zvukové stopy a titulky v MKV (parsovanie, príkazy, mená, zrušenie, skutočný beh ak je mkvmerge): --mkv-selftest
+if modeFlag("--mkv-selftest") != nil {
+    let failures = MKV.selfTest()
+    for failure in failures { print("FAIL \(failure)") }
+    print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
+    exit(failures.isEmpty ? 0 : 1)
+}
+
 if (modeFlag("--image-selftest") != nil) {
     let ok = imageSelfTest()
     print(ok ? "all passed" : "failed")

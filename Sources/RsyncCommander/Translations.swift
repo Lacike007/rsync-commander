@@ -3,6 +3,90 @@
 // Súbor generuje scripts/l10n/wrap.py z scripts/l10n/en.py – needitovať ručne.
 enum Translations {
     static let en: [String: String] = [
+        "mkvmerge nevrátil čitateľný zoznam stôp.":
+            "mkvmerge did not return a readable list of tracks.",
+        "Súbor nie je video ani zvuk vo formáte, ktorý mkvmerge pozná.":
+            "The file is not a video or audio in a format mkvmerge knows.",
+        "V súbore sa nenašla žiadna stopa.":
+            "No track was found in the file.",
+        "mkvmerge nevie prečítať súbor.":
+            "mkvmerge cannot read the file.",
+        "Hotový súbor sa nepodarilo uložiť: %@":
+            "The finished file could not be saved: %@",
+        "Hotový súbor sa nepodarilo uložiť.":
+            "The finished file could not be saved.",
+        "Nie sú vybrané žiadne titulky.":
+            "No subtitles are selected.",
+        "Zrušené – nedokončený súbor sa zmazal":
+            "Cancelled – the unfinished file was deleted",
+        "Ukladanie stôp a titulkov ešte beží":
+            "Saving tracks and subtitles is still running",
+        "Ak appku ukončíte teraz, nedokončený súbor sa zmaže. Originál ostane bez zmeny.":
+            "If you quit now, the unfinished file is deleted. The original stays unchanged.",
+        "Treba MKVToolNix":
+            "MKVToolNix is needed",
+        "Zvukové stopy a titulky v MKV upravuje voľný program MKVToolNix (licencia GPL). Appka ho nepribaľuje – iba ho zavolá, keď je nainštalovaný.":
+            "Audio tracks and subtitles in MKV are edited by the free program MKVToolNix (GPL licence). The app does not bundle it – it only calls it when it is installed.",
+        "Tlačidlo Nainštalovať otvorí Terminál a spustí „brew install mkvtoolnix“.":
+            "The Install button opens Terminal and runs “brew install mkvtoolnix”.",
+        "Nainštalujte ho z https://mkvtoolnix.download alebo cez Homebrew (https://brew.sh): brew install mkvtoolnix":
+            "Install it from https://mkvtoolnix.download or with Homebrew (https://brew.sh): brew install mkvtoolnix",
+        "Zobraziť stránku programu":
+            "Show the program’s website",
+        "Rsync Commander – inštalácia MKVToolNix":
+            "Rsync Commander – installing MKVToolNix",
+        "Hotovo. Vráťte sa do Rsync Commandera a skúste to znova.":
+            "Done. Go back to Rsync Commander and try again.",
+        "Inštalácia zlyhala. Návod: https://mkvtoolnix.download":
+            "Installation failed. Guide: https://mkvtoolnix.download",
+        "video":
+            "video",
+        "zvuk":
+            "audio",
+        "titulky":
+            "subtitles",
+        "iné":
+            "other",
+        "Ponechať":
+            "Keep",
+        "Jazyk":
+            "Language",
+        "Kodek":
+            "Codec",
+        "Príznaky":
+            "Flags",
+        "Predvolená":
+            "Default",
+        "predvolená":
+            "default",
+        "vynútená":
+            "forced",
+        "neurčený":
+            "undetermined",
+        "Zvukové stopy a titulky":
+            "Audio Tracks and Subtitles",
+        "Zvukové stopy a titulky…":
+            "Audio Tracks and Subtitles…",
+        "Zaškrtnuté stopy ostanú v novom súbore „(upravené)“ vedľa originálu; originál sa nemení. „Uložiť titulky zvlášť“ vytiahne zaškrtnuté titulky do súborov vedľa filmu (film.cs.srt).":
+            "Ticked tracks stay in a new “(upravené)” file next to the original; the original is not changed. “Save Subtitles Separately” extracts the ticked subtitles into files next to the film (film.cs.srt).",
+        "Uložiť upravený súbor":
+            "Save Edited File",
+        "Uložiť titulky zvlášť":
+            "Save Subtitles Separately",
+        "Ukladám upravený súbor: „%@“":
+            "Saving edited file: “%@”",
+        "Ukladám titulky zvlášť: „%@“":
+            "Saving subtitles separately: “%@”",
+        "Hotovo: %@":
+            "Done: %@",
+        "varovania: %@":
+            "warnings: %@",
+        "Pripravujem…":
+            "Preparing…",
+        "Ukladám… %@ %":
+            "Saving… %@ %",
+        "rýchla akcia Zvukové stopy a titulky… (GPL, appka ho nepribaľuje, iba volá)":
+            "quick action Audio Tracks and Subtitles… (GPL, not bundled with the app, only called)",
         "„%@“ je zamknuté heslom.":
             "“%@” is locked with a password.",
         "Prezentáciu z Keynote uložte ako PDF a pošlite PDF.":

@@ -25,6 +25,8 @@ final class ShredTask {
     var waitingForDevice = false
     /// Vymazanie celého zariadenia (vlastný text pri ukončení appky, rušení a v Prenosoch).
     var isDeviceWipe = false
+    /// Úloha „Zvukové stopy a titulky“ (MKV): priebeh v percentách (`done` z `total` = 100), text v `note`, výsledok v `resultText`.
+    var isMedia = false
     /// Po zrušenom alebo zlyhanom prepisovaní: `writing` = démon macOS ešte dopisuje a disk je zamknutý (riadok to
     /// ukazuje a tlačidlo Prenosy svieti), `released` = zápisy ustali a disk je odomknutý.
     enum Settling { case none, writing, released }
@@ -98,6 +100,7 @@ final class ShredTask {
         }
         switch state {
         case .running:
+            if isMedia { return note }
             if total == 0, !note.isEmpty { return note }
             let name = (currentFile as NSString).lastPathComponent
             let base = "\(Self.size(done)) / \(Self.size(total))"
@@ -106,6 +109,7 @@ final class ShredTask {
             return resultText ?? L("Prepísané a zmazané: \(removed)")
         case .cancelled:
             if let resultText { return resultText }
+            if isMedia { return L("Zrušené – nedokončený súbor sa zmazal") }
             return damaged != nil ? L("Zrušené – jeden súbor je prepísaný len čiastočne") : L("Zrušené")
         case .failed(let text):
             return damaged != nil ? text + " · " + L("jeden súbor je prepísaný len čiastočne") : text
@@ -151,6 +155,8 @@ enum ShredTasks {
     }
 
     static var hasActive: Bool { all.contains { $0.isActive } }
+    /// Prepisovanie súborov (nie vymazanie zariadenia ani MKV): len to bráni ďalšiemu „Prepísať a zmazať“.
+    static var hasActiveShred: Bool { all.contains { $0.isActive && !$0.isMedia } }
     /// Zariadenie po zrušenom prepisovaní ešte dopisuje macOS (zamknuté) – aj to je „niečo sa deje“.
     static var hasSettling: Bool { all.contains { !$0.isActive && $0.settling == .writing } }
 }
