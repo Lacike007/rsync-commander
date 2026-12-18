@@ -59,9 +59,9 @@ final class DeviceLabelFlow: NSObject, NSTextFieldDelegate {
                 alert.messageText = L("Nenašiel sa žiadny zväzok na premenovanie")
                 text = L("Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.")
             } else {
-                alert.messageText = L("Zariadenie nie je naformátované")
+                alert.messageText = L("Na zariadení sa nenašiel žiadny zväzok")
                 text = unformatted.prefix(6).map { "• \($0.name)" }.joined(separator: "\n") + "\n\n"
-                    + L("Nemá žiadny zväzok, ktorý by sa dal premenovať. Naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.")
+                    + L("Zariadenie môže byť prázdne, zašifrované alebo v tvare, ktorý tento systém nevie prečítať. Ak je prázdne, naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.")
             }
             if !others.isEmpty {
                 text += "\n\n" + L("Pripojené, ale nedá sa premenovať:") + "\n" + others.prefix(6).map { "• \($0.name): \($0.reason)" }.joined(separator: "\n")

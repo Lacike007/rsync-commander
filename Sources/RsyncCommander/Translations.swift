@@ -3013,12 +3013,12 @@ enum Translations {
             "This volume requires administrator rights – rename it in Disk Utility.",
         "Nenašiel sa žiadny zväzok na premenovanie":
             "No volume to rename was found",
-        "Zariadenie nie je naformátované":
-            "The device is not formatted",
-        "Nemá žiadny zväzok, ktorý by sa dal premenovať. Naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.":
-            "It has no volume that could be renamed. Format it with Erase a USB Stick, Card or External Disk… and choose the command again.",
-        "Nie je naformátované.":
-            "Not formatted.",
+        "Na zariadení sa nenašiel žiadny zväzok":
+            "No volume found on the device",
+        "Zariadenie môže byť prázdne, zašifrované alebo v tvare, ktorý tento systém nevie prečítať. Ak je prázdne, naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.":
+            "The device may be empty, encrypted or in a format this system cannot read. If it is empty, format it with Erase a USB Stick, Card or External Disk… and choose the command again.",
+        "Žiadny zväzok (prázdne, zašifrované alebo nečitateľné).":
+            "No volume (empty, encrypted or unreadable).",
         "Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.":
             "Connect a USB stick, card or external disk and choose the command again.",
         "Pripojené, ale nedá sa premenovať:":
@@ -4804,9 +4804,9 @@ enum Translations {
         "Premenovanie sa nepodarilo.": "Le renommage a échoué.",
         "Tento zväzok vyžaduje práva správcu – premenujte ho v Diskovej utilite.": "Ce volume nécessite les droits d’administrateur – renommez-le dans Utilitaire de disque.",
         "Nenašiel sa žiadny zväzok na premenovanie": "Aucun volume à renommer n’a été trouvé",
-        "Zariadenie nie je naformátované": "Le périphérique n’est pas formaté",
-        "Nemá žiadny zväzok, ktorý by sa dal premenovať. Naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.": "Il n’a aucun volume à renommer. Formatez-le avec Effacer une clé USB, une carte mémoire ou un disque externe… puis relancez la commande.",
-        "Nie je naformátované.": "Non formaté.",
+        "Na zariadení sa nenašiel žiadny zväzok": "Aucun volume trouvé sur le périphérique",
+        "Zariadenie môže byť prázdne, zašifrované alebo v tvare, ktorý tento systém nevie prečítať. Ak je prázdne, naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.": "Le périphérique est peut-être vide, chiffré ou dans un format que ce système ne sait pas lire. S’il est vide, formatez-le avec Effacer une clé USB, une carte mémoire ou un disque externe… puis relancez la commande.",
+        "Žiadny zväzok (prázdne, zašifrované alebo nečitateľné).": "Aucun volume (vide, chiffré ou illisible).",
         "Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.": "Branchez une clé USB, une carte ou un disque externe et relancez la commande.",
         "Pripojené, ale nedá sa premenovať:": "Connecté, mais ne peut pas être renommé :",
         "Premenovať USB kľúč, kartu alebo externý disk": "Renommer une clé USB, une carte ou un disque externe",
@@ -6582,9 +6582,9 @@ enum Translations {
         "Premenovanie sa nepodarilo.": "No se pudo renombrar.",
         "Tento zväzok vyžaduje práva správcu – premenujte ho v Diskovej utilite.": "Este volumen requiere permisos de administrador: renómbrelo en Utilidad de Discos.",
         "Nenašiel sa žiadny zväzok na premenovanie": "No se encontró ningún volumen para renombrar",
-        "Zariadenie nie je naformátované": "El dispositivo no está formateado",
-        "Nemá žiadny zväzok, ktorý by sa dal premenovať. Naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.": "No tiene ningún volumen que se pueda renombrar. Formatéelo con Borrar una memoria USB, tarjeta o disco externo… y elija el comando de nuevo.",
-        "Nie je naformátované.": "Sin formatear.",
+        "Na zariadení sa nenašiel žiadny zväzok": "No se encontró ningún volumen en el dispositivo",
+        "Zariadenie môže byť prázdne, zašifrované alebo v tvare, ktorý tento systém nevie prečítať. Ak je prázdne, naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.": "El dispositivo puede estar vacío, cifrado o en un formato que este sistema no sabe leer. Si está vacío, formatéelo con Borrar una memoria USB, tarjeta o disco externo… y elija el comando de nuevo.",
+        "Žiadny zväzok (prázdne, zašifrované alebo nečitateľné).": "Sin volumen (vacío, cifrado o ilegible).",
         "Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.": "Conecte una memoria USB, una tarjeta o un disco externo y elija el comando de nuevo.",
         "Pripojené, ale nedá sa premenovať:": "Conectado, pero no se puede renombrar:",
         "Premenovať USB kľúč, kartu alebo externý disk": "Renombrar memoria USB, tarjeta o disco externo",
@@ -8360,9 +8360,9 @@ enum Translations {
         "Premenovanie sa nepodarilo.": "Přejmenování se nepodařilo.",
         "Tento zväzok vyžaduje práva správcu – premenujte ho v Diskovej utilite.": "Tento svazek vyžaduje práva správce – přejmenujte ho v Diskové utilitě.",
         "Nenašiel sa žiadny zväzok na premenovanie": "Nenašel se žádný svazek k přejmenování",
-        "Zariadenie nie je naformátované": "Zařízení není naformátované",
-        "Nemá žiadny zväzok, ktorý by sa dal premenovať. Naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.": "Nemá žádný svazek, který by šlo přejmenovat. Naformátujte ho příkazem Vymazat USB flash disk, paměťovou kartu nebo externí disk… a zvolte příkaz znovu.",
-        "Nie je naformátované.": "Nenaformátováno.",
+        "Na zariadení sa nenašiel žiadny zväzok": "Na zařízení nebyl nalezen žádný svazek",
+        "Zariadenie môže byť prázdne, zašifrované alebo v tvare, ktorý tento systém nevie prečítať. Ak je prázdne, naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.": "Zařízení může být prázdné, zašifrované nebo ve formátu, který tento systém neumí přečíst. Pokud je prázdné, naformátujte ho příkazem Vymazat USB flash disk, paměťovou kartu nebo externí disk… a zvolte příkaz znovu.",
+        "Žiadny zväzok (prázdne, zašifrované alebo nečitateľné).": "Žádný svazek (prázdné, zašifrované nebo nečitelné).",
         "Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.": "Připojte USB flash disk, kartu nebo externí disk a zvolte příkaz znovu.",
         "Pripojené, ale nedá sa premenovať:": "Připojeno, ale nelze přejmenovat:",
         "Premenovať USB kľúč, kartu alebo externý disk": "Přejmenovat USB flash disk, kartu nebo externí disk",
@@ -10138,9 +10138,9 @@ enum Translations {
         "Premenovanie sa nepodarilo.": "Nie udało się zmienić nazwy.",
         "Tento zväzok vyžaduje práva správcu – premenujte ho v Diskovej utilite.": "Ten wolumin wymaga uprawnień administratora – zmień jego nazwę w Narzędziu dyskowym.",
         "Nenašiel sa žiadny zväzok na premenovanie": "Nie znaleziono żadnego woluminu do zmiany nazwy",
-        "Zariadenie nie je naformátované": "Urządzenie nie jest sformatowane",
-        "Nemá žiadny zväzok, ktorý by sa dal premenovať. Naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.": "Nie ma żadnego woluminu, którego nazwę można zmienić. Sformatuj je poleceniem Wymaż pendrive, kartę pamięci lub dysk zewnętrzny… i wybierz polecenie ponownie.",
-        "Nie je naformátované.": "Niesformatowane.",
+        "Na zariadení sa nenašiel žiadny zväzok": "Na urządzeniu nie znaleziono żadnego woluminu",
+        "Zariadenie môže byť prázdne, zašifrované alebo v tvare, ktorý tento systém nevie prečítať. Ak je prázdne, naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.": "Urządzenie może być puste, zaszyfrowane lub w formacie, którego ten system nie potrafi odczytać. Jeśli jest puste, sformatuj je poleceniem Wymaż pendrive, kartę pamięci lub dysk zewnętrzny… i wybierz polecenie ponownie.",
+        "Žiadny zväzok (prázdne, zašifrované alebo nečitateľné).": "Brak woluminu (puste, zaszyfrowane lub nieczytelne).",
         "Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.": "Podłącz pamięć USB, kartę lub dysk zewnętrzny i wybierz polecenie ponownie.",
         "Pripojené, ale nedá sa premenovať:": "Podłączone, ale nie można zmienić nazwy:",
         "Premenovať USB kľúč, kartu alebo externý disk": "Zmień nazwę pamięci USB, karty lub dysku zewnętrznego",

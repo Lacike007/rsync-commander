@@ -240,7 +240,7 @@ def _finish(volumes_ok: list, volumes_refused: list, volume: dict, device: dict)
 
 def unformatted_entry(device: dict) -> dict:
     """Zariadenie je pripojené, ale nemá žiadny zväzok (bez oddielov alebo bez súborového systému): nie je naformátované."""
-    return {"id": "", "name": device.get("model") or device.get("id") or "", "reason": T("Nie je naformátované."), "unformatted": True}
+    return {"id": "", "name": device.get("model") or device.get("id") or "", "reason": T("Žiadny zväzok (prázdne, zašifrované alebo nečitateľné)."), "unformatted": True}
 
 
 def device_refusals(refused: list) -> list[dict]:

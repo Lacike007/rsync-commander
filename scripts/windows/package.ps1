@@ -32,6 +32,10 @@ Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $internal "
     (Join-Path $internal "libssl-3-x64.dll"), (Join-Path $internal "libcrypto-3-x64.dll"),
     (Join-Path $internal "PySide6\plugins\platforms\qdirect2d.dll"), (Join-Path $internal "PySide6\plugins\platforms\qminimal.dll"),
     (Join-Path $internal "PySide6\plugins\generic")
+# https v appke ide cez Python (_ssl, _hashlib s vlastným OpenSSL bez prípony -x64): tie musia ostať.
+foreach ($needed in "_ssl.pyd", "_hashlib.pyd", "libssl-3.dll", "libcrypto-3.dll") {
+    if (-not (Test-Path (Join-Path $internal $needed))) { Write-Error "Chýba $needed – https by v appke nefungovalo."; exit 1 }
+}
 # Licencie cudzích súčastí (THIRD-PARTY-NOTICES.txt + priečinok licenses).
 python scripts\windows\third_party.py $app
 if ($LASTEXITCODE -ne 0) { exit 1 }

@@ -175,7 +175,7 @@ enum DeviceLabel {
             defer {
                 // Zariadenie je, ale nemá žiadny zväzok (bez oddielov alebo bez súborového systému): nie je naformátované.
                 if ok.count + refused.count == before {
-                    refused.append(Refused(id: "", name: device.media.isEmpty ? device.id : device.media, reason: L("Nie je naformátované."), unformatted: true))
+                    refused.append(Refused(id: "", name: device.media.isEmpty ? device.id : device.media, reason: L("Žiadny zväzok (prázdne, zašifrované alebo nečitateľné)."), unformatted: true))
                 }
             }
             for id in ids where !id.isEmpty {

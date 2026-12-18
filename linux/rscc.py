@@ -435,9 +435,9 @@ EN = {
     "kód chyby Windowsu %d": "Windows error code %d",
     "Premenované na „%s“.": "Renamed to “%s”.",
     "Použitie: rscc label-device [ZVÄZOK] [MENO]": "Usage: rscc label-device [VOLUME] [NAME]",
-    "Zariadenie nie je naformátované": "The device is not formatted",
-    "Nemá žiadny zväzok, ktorý by sa dal premenovať. Naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.": "It has no volume that could be renamed. Format it with Erase a USB Stick, Card or External Disk… and choose the command again.",
-    "Nie je naformátované.": "Not formatted.",
+    "Na zariadení sa nenašiel žiadny zväzok": "No volume found on the device",
+    "Zariadenie môže byť prázdne, zašifrované alebo v tvare, ktorý tento systém nevie prečítať. Ak je prázdne, naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.": "The device may be empty, encrypted or in a format this system cannot read. If it is empty, format it with Erase a USB Stick, Card or External Disk… and choose the command again.",
+    "Žiadny zväzok (prázdne, zašifrované alebo nečitateľné).": "No volume (empty, encrypted or unreadable).",
     "Nenašiel sa žiadny zväzok na premenovanie": "No volume to rename was found",
     "Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.": "Connect a USB stick, card or external disk and choose the command again.",
     "Pripojené, ale nedá sa premenovať:": "Connected, but cannot be renamed:",
@@ -2424,10 +2424,10 @@ def cmd_label_device(args: list[str]) -> int:
         blank = [item for item in refused if item.get("unformatted")]
         refused = [item for item in refused if not item.get("unformatted")]
         if not found and blank:   # zariadenie je, ale nemá žiadny zväzok
-            print(T("Zariadenie nie je naformátované"))
+            print(T("Na zariadení sa nenašiel žiadny zväzok"))
             for item in blank:
                 print("  • " + safe(item["name"]))
-            print(T("Nemá žiadny zväzok, ktorý by sa dal premenovať. Naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova."))
+            print(T("Zariadenie môže byť prázdne, zašifrované alebo v tvare, ktorý tento systém nevie prečítať. Ak je prázdne, naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova."))
         elif not found:
             print(T("Nenašiel sa žiadny zväzok na premenovanie"))
             print(T("Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova."))

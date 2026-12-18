@@ -342,16 +342,20 @@ TEXT
     # Skúška: rscc z prenosného priečinka zapíše obľúbené do ./data/config, skopíruje súbor cez jadro (log v ./data/logs)
     # a v domove (~/.config, ~/.cache …) nenechá nič.
     CHECK_HOME="$(mktemp -d)"
+    # Ako v prihlásenej relácii: pomocný skript pre heslá ssh ide do súkromného priečinka behu ($XDG_RUNTIME_DIR). Bez relácie
+    # (ssh, CI) by išiel do ~/.local/share/rsync-commander/run – to opisuje portable.txt.
+    CHECK_RUN="$(mktemp -d)"
+    chmod 700 "$CHECK_RUN"
     cp -a "$PTREE" "$CHECK_HOME/app"
-    if ! HOME="$CHECK_HOME" XDG_CONFIG_HOME= XDG_DATA_HOME= XDG_CACHE_HOME= XDG_STATE_HOME= "$CHECK_HOME/app/rscc" fav add "$CHECK_HOME/app" --name "package check" > /dev/null \
-       || ! HOME="$CHECK_HOME" XDG_CONFIG_HOME= XDG_DATA_HOME= XDG_CACHE_HOME= XDG_STATE_HOME= RSYNCCOMMANDER_ENGINE= "$CHECK_HOME/app/rscc" copy "$CHECK_HOME/app/LICENSE" "$CHECK_HOME/app/data/copy-check" > /dev/null \
+    if ! HOME="$CHECK_HOME" XDG_RUNTIME_DIR="$CHECK_RUN" XDG_CONFIG_HOME= XDG_DATA_HOME= XDG_CACHE_HOME= XDG_STATE_HOME= "$CHECK_HOME/app/rscc" fav add "$CHECK_HOME/app" --name "package check" > /dev/null \
+       || ! HOME="$CHECK_HOME" XDG_RUNTIME_DIR="$CHECK_RUN" XDG_CONFIG_HOME= XDG_DATA_HOME= XDG_CACHE_HOME= XDG_STATE_HOME= RSYNCCOMMANDER_ENGINE= "$CHECK_HOME/app/rscc" copy "$CHECK_HOME/app/LICENSE" "$CHECK_HOME/app/data/copy-check" > /dev/null \
        || [ ! -f "$CHECK_HOME/app/data/config/rsync-commander.ini" ] || [ -z "$(ls "$CHECK_HOME/app/data/logs" 2> /dev/null)" ] \
        || [ -n "$(find "$CHECK_HOME" -mindepth 1 -maxdepth 1 ! -name app)" ]; then
         echo "Prenosná verzia ($2) nezapísala nastavenia a logy do ./data, nekopírovala alebo zapísala do domova." >&2
-        rm -rf "$CHECK_HOME"
+        rm -rf "$CHECK_HOME" "$CHECK_RUN"
         exit 1
     fi
-    rm -rf "$CHECK_HOME"
+    rm -rf "$CHECK_HOME" "$CHECK_RUN"
     tar -C "$WORK" -czf "$DIST/$PNAME.tar.gz" --owner=0 --group=0 "$PNAME"
     echo "Vytvorené: dist/$PNAME.tar.gz"
 }

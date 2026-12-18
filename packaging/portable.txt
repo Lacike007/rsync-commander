@@ -1,12 +1,16 @@
 Rsync Commander – portable version
 
 This file switches Rsync Commander to portable mode. As long as it lies next to the program, the app keeps
-everything in the "data" folder next to it and leaves nothing in the user profile of the computer:
+everything in the "data" folder next to it and leaves nothing else in the user profile of the computer:
 
   data/config   settings, favorites, your own rename recipes
   data/logs     transfer logs
   data/cache    temporary copies while editing files
   data/models   speech-to-text models
+
+Only a tiny helper for SSH passwords (and, on a FAT32 stick, a copy of the engine) goes to the private temporary
+folder of your session ($XDG_RUNTIME_DIR on Linux, %TEMP% on Windows); without a desktop session (e.g. over ssh)
+to ~/.local/share/rsync-commander/run or ~/.cache/rsync-commander/run.
 
 Saved server passwords are off by default: the app does not put anything into the password wallet of the computer
 it runs on. You can turn them on in Settings, but then the password stays on that computer.
@@ -26,12 +30,16 @@ Delete this file and the app behaves like a normal installation again.
 Rsync Commander – prenosná verzia
 
 Tento súbor prepína Rsync Commander do prenosného režimu. Kým leží vedľa programu, appka všetko drží v priečinku
-„data“ vedľa neho a v profile používateľa na počítači nič nenechá:
+„data“ vedľa neho a v profile používateľa na počítači nič iné nenechá:
 
   data/config   nastavenia, obľúbené, vlastné príklady premenovania
   data/logs     logy prenosov
   data/cache    dočasné kópie pri úprave súborov
   data/models   modely na prepis reči
+
+Len malý pomocník pre heslá SSH (a na kľúči s FAT32 kópia jadra) ide do súkromného dočasného priečinka relácie
+($XDG_RUNTIME_DIR v Linuxe, %TEMP% vo Windowse); bez prihlásenej relácie (napr. cez ssh) do
+~/.local/share/rsync-commander/run alebo ~/.cache/rsync-commander/run.
 
 Uložené heslá k serverom sú predvolene vypnuté: appka nič neukladá do peňaženky hesiel počítača, na ktorom beží.
 V Nastaveniach ich môžete zapnúť, heslo však potom ostane na tom počítači.

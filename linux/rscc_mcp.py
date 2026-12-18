@@ -2282,6 +2282,11 @@ class call_scope:
     rozsah nič nemení."""
 
     def __enter__(self):
+        if not getattr(_IDENT, "scope", 0):
+            # Nový vonkajší rozsah: nič z predošlého (ani z ručne nastaveného rozsahu v testoch) sa neprenesie.
+            _IDENT.table = None
+            for key in ("canon", "inodes", "targets", "memo"):
+                _IDENT.__dict__.pop(key, None)
         _IDENT.scope = getattr(_IDENT, "scope", 0) + 1
         return self
 
