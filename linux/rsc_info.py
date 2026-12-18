@@ -917,7 +917,7 @@ def git_config_unsafe(config_text: str, scoped: bool = False) -> bool:
             return True
         if key == "core.fsmonitor" and value not in _DOTGIT_BOOL:
             return True
-        if key == "core.worktree" or key.startswith("hook."):   # pracovný strom inde / hooky z konfigurácie repozitára
+        if key.startswith("hook."):   # hooky z konfigurácie repozitára (core.worktree rieši kontrola --show-toplevel)
             return True
     return False
 
@@ -999,7 +999,7 @@ def git_info(path: str, git: str, cancel: threading.Event | None = None,
                     out["ahead"], out["behind"] = int(parts[0]), int(parts[1])
     if cancel is not None and cancel.is_set():
         return None
-    pattern = r"^(filter\.|core\.fsmonitor|core\.worktree|hook\.)"
+    pattern = r"^(filter\.|core\.fsmonitor|hook\.)"
     scoped = True
     config = run(["config", "-z", "--show-scope", "--get-regexp", pattern])
     if config is not None and config[0] not in (0, 1):

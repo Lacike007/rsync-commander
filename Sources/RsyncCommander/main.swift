@@ -1210,7 +1210,7 @@ if (modeFlag("--info-selftest") != nil) {
         write(wt + "/f.txt", "x\n"); g(wt, "add", "."); g(wt, "commit", "-q", "-m", "c")
         g(wt, "config", "core.worktree", "/")
         let evilTree = gather(wt)
-        check(evilTree?.branch == "main" && evilTree?.commit != nil && (evilTree?.status == .skipped || evilTree?.status == .elsewhere),
+        check(evilTree?.branch == "main" && evilTree?.commit != nil && evilTree?.status == .elsewhere,
               "git: core.worktree=/ → status sa nespustí, vetva a commit sú")
         g(wt, "config", "--unset", "core.worktree")
         // toplevel inde (obálka okrem --show-toplevel prepošle všetko gitu): status sa nespustí
@@ -1224,9 +1224,16 @@ if (modeFlag("--info-selftest") != nil) {
         symlink(wt, root + "/wtlink")
         check(GitInfo.sameFolder(wt, wt + "/") && !GitInfo.sameFolder(wt, "/") && GitInfo.sameFolder(wt, wt.uppercased())
               && GitInfo.sameFolder(root + "/wtlink", wt), "git: porovnanie priečinkov (veľkosť písmen, odkaz)")
-        check(u("local\0hook.x.command\nrm\0", true) && u("local\0core.worktree\n/\0", true)
+        let subSrc = root + "/subsrc"
+        g(root, "init", "-q", "-b", "main", subSrc)
+        write(subSrc + "/s.txt", "s\n"); g(subSrc, "add", "."); g(subSrc, "commit", "-q", "-m", "s")
+        g(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", subSrc, "sm")
+        write(repo + "/sm/new.txt", "n\n")
+        if case let .counts(_, _, untracked)? = gather(repo + "/sm")?.status { check(untracked == 1, "git: submodul → status beží a ukáže počty") }
+        else { check(false, "git: submodul → status beží a ukáže počty") }
+        check(u("local\0hook.x.command\nrm\0", true) && !u("local\0core.worktree\n/\0", true)
               && !u("global\0hook.x.command\nrm\0global\0core.worktree\n/x\0", true) && u("hook.pre.command\nx\0", false),
-              "git: hook.* a core.worktree z repozitára sú nebezpečné, z global nie")
+              "git: hook.* z repozitára je nebezpečné, core.worktree samo nie")
         g(wt, "config", "hook.x.command", "touch " + smark); g(wt, "config", "hook.x.event", "post-index-change")
         check(gather(wt)?.status == .skipped && !fm.fileExists(atPath: smark), "git: hook.* v repozitári → status sa nespustí")
         // limit výstupu a visiaci vnuk

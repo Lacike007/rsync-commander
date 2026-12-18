@@ -538,7 +538,7 @@ if GIT and POSIX:
         (wt / "f.txt").write_text("x\n"); g(wt, "add", "."); g(wt, "commit", "-q", "-m", "c")
         g(wt, "config", "core.worktree", "/")
         info = rsc_info.git_info(str(wt), GIT)
-        check(info is not None and info["status"] in ("skipped", "elsewhere") and info.get("branch") == "main" and info.get("commit"),
+        check(info is not None and info["status"] == "elsewhere" and info.get("branch") == "main" and info.get("commit"),
               f"git: core.worktree=/ → status sa nespustí, vetva a commit sú ({info and info.get('status')})")
         g(wt, "config", "--unset", "core.worktree")
         # priečinok nie je koreň stromu, ktorý git hlási (obálka vráti iný --show-toplevel): status sa nespustí
@@ -554,10 +554,17 @@ if GIT and POSIX:
               and (sys.platform not in ("darwin", "win32") or rsc_info.same_folder(str(wt), str(wt).upper())), "git: porovnanie priečinkov")
         link = base / "wtlink"; os.symlink(wt, link)
         check(rsc_info.same_folder(str(link), str(wt)), "git: symbolický odkaz je ten istý priečinok")
+        # submodul (core.worktree v lokálnej konfigurácii): status beží a ukáže počty
+        sub_src = base / "subsrc"; g(base, "init", "-q", "-b", "main", str(sub_src))
+        (sub_src / "s.txt").write_text("s\n"); g(sub_src, "add", "."); g(sub_src, "commit", "-q", "-m", "s")
+        g(repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(sub_src), "sm")
+        (repo / "sm" / "new.txt").write_text("n\n")
+        info = rsc_info.git_info(str(repo / "sm"), GIT)
+        check(info is not None and isinstance(info["status"], dict) and info["status"]["untracked"] == 1, f"git: submodul → status beží a ukáže počty ({info and info.get('status')})")
         # hook.* z lokálnej konfigurácie je nebezpečný, z global nie
-        check(unsafe("local\0hook.x.command\nrm\0", True) and unsafe("local\0core.worktree\n/\0", True)
+        check(unsafe("local\0hook.x.command\nrm\0", True) and not unsafe("local\0core.worktree\n/\0", True)
               and not unsafe("global\0hook.x.command\nrm\0global\0core.worktree\n/x\0", True) and unsafe("hook.pre.command\nx\0"),
-              "git: hook.* a core.worktree z repozitára sú nebezpečné, z global nie")
+              "git: hook.* z repozitára je nebezpečné, core.worktree samo nie")
         g(wt, "config", "hook.x.command", "touch " + str(smark)); g(wt, "config", "hook.x.event", "post-index-change")
         info = rsc_info.git_info(str(wt), GIT)
         check(info["status"] == "skipped" and not smark.exists(), "git: hook.* v repozitári → status sa nespustí")

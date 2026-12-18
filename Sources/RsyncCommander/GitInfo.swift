@@ -130,7 +130,7 @@ enum GitInfo {
             let lowValue = value.trimmingCharacters(in: .whitespaces).lowercased()
             if lowKey.hasPrefix("filter."), let last = lowKey.split(separator: ".").last, last == "clean" || last == "process" { return true }
             if lowKey == "core.fsmonitor", !logical.contains(lowValue) { return true }
-            if lowKey == "core.worktree" || lowKey.hasPrefix("hook.") { return true }   // strom inde / hooky z konfigurácie repozitára
+            if lowKey.hasPrefix("hook.") { return true }   // hooky z konfigurácie repozitára (core.worktree rieši kontrola --show-toplevel)
         }
         return false
     }
@@ -197,7 +197,7 @@ enum GitInfo {
             }
         }
         if cancel.isCancelled { return nil }
-        let pattern = "^(filter\\.|core\\.fsmonitor|core\\.worktree|hook\\.)"
+        let pattern = "^(filter\\.|core\\.fsmonitor|hook\\.)"
         var scoped = true
         var configRun = go(["config", "-z", "--show-scope", "--get-regexp", pattern])
         if let c = configRun, c.code != 0 && c.code != 1 {
