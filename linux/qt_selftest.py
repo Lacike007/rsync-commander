@@ -1545,10 +1545,10 @@ else:
     pdf_painter.drawImage(QRectF(0, 0, 400, 400), noisy)
     pdf_painter.end()
     real_gs = rc.ghostscript_tool()
-    if real_gs and rc.ghostscript_version(real_gs) < rc.GS_MINIMUM:
+    if real_gs and rc.ghostscript_version(real_gs) < rc.ghostscript_minimum(real_gs):
         # Napr. Ubuntu 24.04 (10.02.1): starý gs sa odmietne, skutočné zmenšenie sa tu nedá vyskúšať.
         fails(f"PDF: starý Ghostscript {real_gs} sa odmietne", "príliš starý", rc.pdf_compress, [str(big)], "small")
-        print("      (Ghostscript tu je starší než 10.03.1: skutočné zmenšenie sa preskočilo)")
+        print("      (Ghostscript tu je starší než povolené minimum: skutočné zmenšenie sa preskočilo)")
     elif real_gs:
         small = rc.pdf_compress([str(big)], "small")
         check(Path(small[0]).name == "foto (zmenšené).pdf" and 0 < Path(small[0]).stat().st_size < big.stat().st_size and len(verify_pdf.PdfReader(small[0]).pages) == 1,
@@ -1627,6 +1627,30 @@ else:
             fails("PDF: starý Ghostscript 9.56", "9.56", rc.pdf_compress, [str(tiny)], "small")
             check(rc._version_tuple("10.03.1") == (10, 3, 1) and rc._version_tuple("9.56.1") < rc.GS_MINIMUM <= rc._version_tuple("10.03.1")
                   and rc._version_tuple("10.04.0") > rc.GS_MINIMUM and rc._version_tuple("6.0.0rc1") == (6, 0, 0), "PDF: porovnanie verzií")
+            # Linux: gs z balíka distribúcie (/usr/bin/gs) stačí od 9.55; inde ostáva 10.03.1.
+            check(rc.ghostscript_minimum("/usr/bin/gs", linux=True) == (9, 55) and rc.ghostscript_minimum("/usr/bin/gs", linux=False) == rc.GS_MINIMUM
+                  and rc.ghostscript_minimum("/usr/local/bin/gs", linux=True) == rc.GS_MINIMUM and rc.ghostscript_minimum("/opt/homebrew/bin/gs", linux=True) == rc.GS_MINIMUM,
+                  "PDF: minimum gs podľa cesty")
+            distro_gs = shrink / "gs-distro"
+            distro_gs.write_text("#!/bin/sh\ncase \"$1\" in --version) echo 9.56.1; exit 0;; esac\necho 'Error: distro-ran' >&2; exit 1\n")
+            distro_gs.chmod(0o755)
+            low_gs = shrink / "gs-low"
+            low_gs.write_text("#!/bin/sh\ncase \"$1\" in --version) echo 9.50; exit 0;; esac\necho 'Error: distro-ran' >&2; exit 1\n")
+            low_gs.chmod(0o755)
+            real_distro = rc.GS_DISTRO_PATHS
+            rc.GS_DISTRO_PATHS = (str(distro_gs), str(low_gs))
+            if rc.sys.platform.startswith("linux"):
+                os.environ["RSC_GS"] = str(distro_gs)
+                try:
+                    rc.pdf_compress([str(tiny)], "small")
+                except RuntimeError as error:
+                    check("distro-ran" in str(error), "PDF: gs 9.56 z balíka distribúcie (Linux) sa prijme a spustí")
+                os.environ["RSC_GS"] = str(low_gs)
+                fails("PDF: gs 9.50 z balíka distribúcie sa odmietne", "9.55", rc.pdf_compress, [str(tiny)], "small")
+            else:
+                os.environ["RSC_GS"] = str(distro_gs)
+                fails("PDF: mimo Linuxu sa gs 9.56 odmietne aj na ceste balíka", "10.03.1", rc.pdf_compress, [str(tiny)], "small")
+            rc.GS_DISTRO_PATHS = real_distro
             os.environ["RSC_GS"] = str(shrink / "neexistuje")
             try:
                 rc.pdf_compress([str(big)], "small")
@@ -1644,12 +1668,28 @@ if verify_pdf is not None and rc.pdf_tool_available():
     one = guard / "a.pdf"
     rc.images_to_pdf([QImage(60, 50, QImage.Format.Format_RGB32)], str(one))
     real_count = rc.pdf_page_count
+    real_usage = rc.shutil.disk_usage
+    size = one.stat().st_size
+    huge = lambda folder: type("U", (), {"free": 10**12, "total": 1, "used": 0})()   # noqa: E731
     try:
-        for pages, expect in ((200, []), (201, [("a.pdf", 201)]), (1, [])):
+        rc.shutil.disk_usage = huge
+        for pages, expect in ((200, 0), (201, 1), (1, 0)):
             rc.pdf_page_count = lambda path, n=pages: n
-            check(rc.pdf_split_large([str(one)]) == expect, f"PDF: potvrdenie rozdelenia pri {pages} stranách")
+            lines = rc.pdf_split_warnings([str(one)])
+            check(len(lines) == expect and all(("201" in line) for line in lines), f"PDF: potvrdenie rozdelenia pri {pages} stranách")
+        # Miesto: pod dvojnásobkom originálu sa odmietne, medzi tým a počet × veľkosť sa len upozorní.
+        check([rc.pdf_split_space_state(100, 300, 199), rc.pdf_split_space_state(100, 300, 200), rc.pdf_split_space_state(100, 300, 29999),
+               rc.pdf_split_space_state(100, 300, 30000), rc.pdf_split_space_state(100, 2, 200)] == ["refuse", "warn", "warn", "ok", "ok"],
+              "PDF: rozdelenie: stav miesta (odmietnuť / upozorniť / v poriadku)")
+        rc.pdf_page_count = lambda path: 3
+        rc.shutil.disk_usage = lambda folder: type("U", (), {"free": size * 2 + 1, "total": 1, "used": 0})()
+        lines = rc.pdf_split_warnings([str(one)])
+        check(len(lines) == 1 and "~" in lines[0] and "Rozdelenie môže zabrať" in lines[0], f"PDF: tesné miesto: upozornenie aj pod 200 stranami {lines}")
+        rc.shutil.disk_usage = huge
+        check(rc.pdf_split_warnings([str(one)]) == [], "PDF: dosť miesta a málo strán: bez potvrdenia")
     finally:
         rc.pdf_page_count = real_count
+        rc.shutil.disk_usage = real_usage
     real_usage = rc.shutil.disk_usage
     rc.shutil.disk_usage = lambda folder: type("U", (), {"free": one.stat().st_size - 1, "total": 1, "used": 0})()
     try:

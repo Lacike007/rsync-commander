@@ -2254,6 +2254,15 @@ func pdfToolsSelfTest() -> Bool {
     // Rozdelenie: potvrdenie nad 200 strán, kontrola voľného miesta.
     do {
         check(!PDFTools.needsSplitConfirm(count: 200) && PDFTools.needsSplitConfirm(count: 201) && !PDFTools.needsSplitConfirm(count: 1), "rozdelenie: potvrdenie až nad 200 strán")
+        check([PDFTools.splitSpaceState(size: 100, count: 300, free: 199), .refuse].count == 2 && PDFTools.splitSpaceState(size: 100, count: 300, free: 199) == .refuse
+              && PDFTools.splitSpaceState(size: 100, count: 300, free: 200) == .warn && PDFTools.splitSpaceState(size: 100, count: 300, free: 30000) == .ok
+              && PDFTools.splitSpaceState(size: 100, count: 2, free: 200) == .ok, "rozdelenie: stav miesta (odmietnuť / upozorniť / v poriadku)")
+        let fileSize = ((try? fm.attributesOfItem(atPath: source)[.size]) as? NSNumber)?.int64Value ?? 0
+        PDFTools.freeSpace = { _ in fileSize * 2 + 1 }
+        let tight = PDFTools.splitWarnings([source])
+        check(tight.count == 1 && tight[0].contains("~"), "rozdelenie: tesné miesto: upozornenie aj pod 200 stranami \(tight)")
+        PDFTools.freeSpace = { _ in 1 << 40 }
+        check(PDFTools.splitWarnings([source]).isEmpty, "rozdelenie: dosť miesta a málo strán: bez potvrdenia")
         PDFTools.freeSpace = { _ in 10 }
         defer { PDFTools.freeSpace = { folder in ((try? FileManager.default.attributesOfFileSystem(forPath: folder)[.systemFreeSize]) as? NSNumber)?.int64Value } }
         let beforeNames = names()

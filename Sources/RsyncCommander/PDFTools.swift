@@ -201,12 +201,13 @@ enum PDFTools {
     static let splitConfirmPages = 200
     static func needsSplitConfirm(count: Int) -> Bool { count > splitConfirmPages }
 
-    /// Súbory, ktoré by sa rozdelili na viac než `splitConfirmPages` súborov: (meno, počet strán).
-    static func splitLarge(_ paths: [String]) -> [(name: String, count: Int)] {
-        paths.compactMap { path in
-            let count = PDFDocument(url: URL(fileURLWithPath: path))?.pageCount ?? 0
-            return needsSplitConfirm(count: count) ? ((path as NSString).lastPathComponent, count) : nil
-        }
+    enum SpaceState { case ok, warn, refuse }
+
+    /// refuse: voľného miesta je menej než dvojnásobok originálu (pevná poistka); warn: v najhoršom prípade (počet strán ×
+    /// veľkosť originálu, lebo spoločné zdroje sa kopírujú do každej strany) by miesta nebolo, ale zvyčajne stačí.
+    static func splitSpaceState(size: Int64, count: Int, free: Int64) -> SpaceState {
+        if free < 2 * size { return .refuse }
+        return Int64(count) * size > free ? .warn : .ok
     }
 
     /// Voľné miesto na disku (test ho môže nahradiť).
@@ -214,15 +215,32 @@ enum PDFTools {
         ((try? FileManager.default.attributesOfFileSystem(forPath: folder)[.systemFreeSize]) as? NSNumber)?.int64Value
     }
 
-    /// Najhorší prípad rozdelenia: počet strán × veľkosť originálu (spoločné zdroje sa kopírujú do každej strany).
+    private static func fmt(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+    private static func fileSize(_ path: String) -> Int64 {
+        ((try? FileManager.default.attributesOfItem(atPath: path)[.size]) as? NSNumber)?.int64Value ?? 0
+    }
+
     static func checkSplitSpace(_ path: String, count: Int, folder: String) throws {
-        let size = ((try? FileManager.default.attributesOfItem(atPath: path)[.size]) as? NSNumber)?.int64Value ?? 0
+        let size = fileSize(path)
         guard let free = freeSpace(folder) else { return }
-        let need = Int64(count) * size
-        if free < need {
-            let fmt = { (n: Int64) in ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
-            throw Failure(message: L("Na disku nie je dosť voľného miesta na rozdelenie „\((path as NSString).lastPathComponent)“ (treba až \(fmt(need)), voľné je \(fmt(free)))."))
+        if splitSpaceState(size: size, count: count, free: free) == .refuse {
+            throw Failure(message: L("Na disku nie je dosť voľného miesta na rozdelenie „\((path as NSString).lastPathComponent)“ (treba aspoň \(fmt(2 * size)), voľné je \(fmt(free)))."))
         }
+    }
+
+    /// Riadky pre potvrdenie rozdelenia: veľa strán, alebo v najhoršom prípade nedostatok miesta (rozdelenie sa tým nezakáže).
+    static func splitWarnings(_ paths: [String]) -> [String] {
+        var lines: [String] = []
+        for path in paths {
+            let count = PDFDocument(url: URL(fileURLWithPath: path))?.pageCount ?? 0
+            if needsSplitConfirm(count: count) {
+                lines.append(L("„\((path as NSString).lastPathComponent)“ má \(count) strán. Rozdelením vznikne toľko súborov."))
+            }
+            if let free = freeSpace(folder(of: path)), splitSpaceState(size: fileSize(path), count: count, free: free) == .warn {
+                lines.append(L("Rozdelenie môže zabrať až ~\(fmt(Int64(count) * fileSize(path))), voľných je \(fmt(free))."))
+            }
+        }
+        return lines
     }
 
     /// Každá strana do súboru „zmluva 01.pdf“ v novom priečinku „zmluva – strany“ (pri obsadenom mene „… 2“).
@@ -496,10 +514,10 @@ enum PDFTools {
     }
 
     /// Pred rozdelením veľkého PDF sa používateľ pýta (vznikne veľa súborov).
-    static func askSplit(large: [(name: String, count: Int)], window: NSWindow?, completion: @escaping () -> Void) {
+    static func askSplit(lines: [String], window: NSWindow?, completion: @escaping () -> Void) {
         let alert = NSAlert()
         alert.messageText = L("Rozdeliť na strany")
-        alert.informativeText = large.map { L("„\($0.name)“ má \($0.count) strán. Rozdelením vznikne toľko súborov.") }.joined(separator: "\n") + "\n\n" + L("Pokračovať?")
+        alert.informativeText = lines.joined(separator: "\n") + "\n\n" + L("Pokračovať?")
         alert.addButton(withTitle: L("Rozdeliť na strany"))
         alert.addButton(withTitle: L("Zrušiť"))
         present(alert, window: window, focus: nil) { response in

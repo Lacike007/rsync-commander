@@ -2050,14 +2050,16 @@ EN = {
         "It took more than 10 minutes.",
     "Súbor nie je PDF.":
         "The file is not a PDF.",
-    "Ghostscript %s je príliš starý (treba 10.03.1 alebo novší). Aktualizujte ho.":
-        "Ghostscript %s is too old (10.03.1 or newer is required). Please update it.",
+    "Ghostscript %s je príliš starý (treba %s alebo novší). Aktualizujte ho.":
+        "Ghostscript %s is too old (%s or newer is required). Please update it.",
+    "Rozdelenie môže zabrať až ~%s, voľných je %s.":
+        "Splitting may take up to ~%s, %s free.",
     "„%s“ má %d strán. Rozdelením vznikne toľko súborov.":
         "“%s” has %d pages. Splitting creates that many files.",
     "Pokračovať?":
         "Continue?",
-    "Na disku nie je dosť voľného miesta na rozdelenie „%s“ (treba až %s, voľné je %s).":
-        "Not enough free space on the disk to split “%s” (up to %s needed, %s free).",
+    "Na disku nie je dosť voľného miesta na rozdelenie „%s“ (treba aspoň %s, voľné je %s).":
+        "Not enough free space on the disk to split “%s” (at least %s needed, %s free).",
     "Knižnica pypdf je príliš stará (treba 5.0 alebo novšiu). Aktualizujte ju príkazom pip install -U pypdf alebo nainštalujte qpdf.":
         "The pypdf library is too old (5.0 or newer is required). Update it with pip install -U pypdf or install qpdf.",
     "Heslo nesmie začínať pomlčkou: táto verzia qpdf to nevie. Zvoľte iné heslo alebo aktualizujte qpdf (treba 11.7).":
@@ -4505,31 +4507,40 @@ def _pdf_match_mode(original: str, result: str, directory: bool = False) -> None
 PDF_SPLIT_CONFIRM_PAGES = 200
 
 
-def pdf_split_large(paths: list[str]) -> list[tuple[str, int]]:
-    """Súbory, ktoré by sa rozdelili na viac než PDF_SPLIT_CONFIRM_PAGES súborov (meno, počet strán); pred rozdelením sa
-    používateľ pýta. Súbor, ktorý sa nedá prečítať, sa preskočí – chybu ohlási až samo rozdelenie."""
-    large = []
-    for path in paths:
-        try:
-            count = pdf_page_count(path)
-        except Exception:  # noqa: BLE001
-            continue
-        if count > PDF_SPLIT_CONFIRM_PAGES:
-            large.append((os.path.basename(path), count))
-    return large
+def pdf_split_space_state(size: int, count: int, free: int) -> str:
+    """„refuse“: voľného miesta je menej než dvojnásobok originálu (pevná poistka); „warn“: v najhoršom prípade (počet strán ×
+    veľkosť originálu, lebo spoločné zdroje sa kopírujú do každej strany) by miesta nebolo, ale zvyčajne stačí; inak „ok“."""
+    if free < 2 * size:
+        return "refuse"
+    return "warn" if count * size > free else "ok"
 
 
 def pdf_split_space_check(path: str, count: int, folder: str) -> None:
-    """Rozdelenie môže v najhoršom prípade zapísať počet strán × veľkosť originálu (spoločné zdroje sa kopírujú do každej
-    strany); keď miesta nie je ani na to, nezačne sa."""
     try:
-        need = count * os.path.getsize(path)
-        free = shutil.disk_usage(folder).free
+        size, free = os.path.getsize(path), shutil.disk_usage(folder).free
     except OSError:
         return
-    if free < need:
-        raise RuntimeError(T("Na disku nie je dosť voľného miesta na rozdelenie „%s“ (treba až %s, voľné je %s).")
-                           % (os.path.basename(path), human_size(need), human_size(free)))
+    if pdf_split_space_state(size, count, free) == "refuse":
+        raise RuntimeError(T("Na disku nie je dosť voľného miesta na rozdelenie „%s“ (treba aspoň %s, voľné je %s).")
+                           % (os.path.basename(path), human_size(2 * size), human_size(free)))
+
+
+def pdf_split_warnings(paths: list[str]) -> list[str]:
+    """Riadky pre potvrdenie rozdelenia: veľa strán, alebo v najhoršom prípade nedostatok miesta (rozdelenie sa tým nezakáže).
+    Súbor, ktorý sa nedá prečítať, sa preskočí – chybu ohlási až samo rozdelenie."""
+    lines = []
+    for path in paths:
+        try:
+            count = pdf_page_count(path)
+            size, free = os.path.getsize(path), shutil.disk_usage(os.path.dirname(path) or ".").free
+        except Exception:  # noqa: BLE001
+            continue
+        name = os.path.basename(path)
+        if count > PDF_SPLIT_CONFIRM_PAGES:
+            lines.append(T("„%s“ má %d strán. Rozdelením vznikne toľko súborov.") % (name, count))
+        if pdf_split_space_state(size, count, free) == "warn":
+            lines.append(T("Rozdelenie môže zabrať až ~%s, voľných je %s.") % (human_size(count * size), human_size(free)))
+    return lines
 
 
 def _pdf_work(folder: str) -> str:
@@ -4720,6 +4731,16 @@ def pdf_unlock(paths: list[str], password: str) -> list[str]:
 
 
 GS_MINIMUM = (10, 3, 1)
+GS_DISTRO_MINIMUM = (9, 55)
+GS_DISTRO_PATHS = ("/usr/bin/gs",)   # balík distribúcie na Linuxe: opravy sa tam spätne portujú, preto stačí staršie číslo
+
+
+def ghostscript_minimum(tool: str, linux: bool | None = None) -> tuple[int, ...]:
+    """Linux: gs z balíka distribúcie (/usr/bin/gs) od 9.55 (LTS distribúcie opravy preberajú); inde (Homebrew, MacPorts,
+    Windows, /usr/local, domovský priečinok) od 10.03.1."""
+    if linux is None:
+        linux = sys.platform.startswith("linux")
+    return GS_DISTRO_MINIMUM if linux and tool in GS_DISTRO_PATHS else GS_MINIMUM
 _GS_VERSIONS: dict[tuple, tuple[int, ...]] = {}
 
 
@@ -4746,11 +4767,12 @@ def ghostscript_version(tool: str) -> tuple[int, ...]:
 
 
 def ghostscript_check_version(tool: str) -> None:
-    """Staré Ghostscripty majú známe diery v -dSAFER (spustenie príkazov z PDF); pod 10.03.1 sa nepracuje."""
+    """Staré Ghostscripty majú známe diery v -dSAFER (spustenie príkazov z PDF); pod minimom sa nepracuje."""
     version = ghostscript_version(tool)
-    if version < GS_MINIMUM:
-        raise RuntimeError(T("Ghostscript %s je príliš starý (treba 10.03.1 alebo novší). Aktualizujte ho.")
-                           % (".".join(str(n) for n in version) if version else "?"))
+    minimum = ghostscript_minimum(tool)
+    if version < minimum:
+        raise RuntimeError(T("Ghostscript %s je príliš starý (treba %s alebo novší). Aktualizujte ho.")
+                           % (".".join(str(n) for n in version) if version else "?", "10.03.1" if minimum == GS_MINIMUM else "9.55"))
 
 
 def pdf_check_header(path: str) -> None:
@@ -7120,9 +7142,9 @@ class Pane(QWidget):
     def quick_pdf_split(self, paths: list[str]) -> None:
         if not self._pdf_ready(paths, lambda: self.quick_pdf_split(paths)):
             return
-        large = pdf_split_large(paths)
-        if large:
-            text = "\n".join(T("„%s“ má %d strán. Rozdelením vznikne toľko súborov.") % item for item in large) + "\n\n" + T("Pokračovať?")
+        warnings = pdf_split_warnings(paths)
+        if warnings:
+            text = "\n".join(warnings) + "\n\n" + T("Pokračovať?")
             if QMessageBox.question(self, "Rsync Commander", text) != QMessageBox.StandardButton.Yes:
                 return
         self.run_quick(lambda: pdf_split(paths))
