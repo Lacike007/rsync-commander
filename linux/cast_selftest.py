@@ -1182,7 +1182,9 @@ with tempfile.TemporaryDirectory() as tmp_name:
         check(wait_for(lambda: colc.last().get("index") == 2 and any(p.get("type") == "LOAD" and p["media"]["contentType"] == "image/jpeg" for _, p, _ in fake_cast.messages)),
               "Chromecast: obrázok image/jpeg")
         cs.stop(wait=True)
-        check("STOP" in fake_cast.kinds(rsc_cast.NS_MEDIA) and "STOP" in fake_cast.kinds(rsc_cast.NS_RECEIVER) and port_closed(cport) and colc.last().get("final"),
+        # Zariadenie číta správy vo vlastnom vlákne: na pomalom bežci (Windows CI) STOP dorazí až chvíľu po návrate stop().
+        check(wait_for(lambda: "STOP" in fake_cast.kinds(rsc_cast.NS_MEDIA) and "STOP" in fake_cast.kinds(rsc_cast.NS_RECEIVER) and port_closed(cport)
+                       and colc.last().get("final")),
               "Chromecast: stop zastaví médium aj prehrávač a zavrie server")
     else:
         print("ok   (openssl chýba – skúšky TLS s predstieraným Chromecastom sa preskočili; rámce boli overené na socketpair)")
