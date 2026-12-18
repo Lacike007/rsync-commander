@@ -109,6 +109,7 @@ modules:
       - install -Dm644 linux/rsc_label.py /app/lib/rsync-commander/rsc_label.py
       - install -Dm644 linux/rsc_paths.py /app/lib/rsync-commander/rsc_paths.py
       - install -Dm644 linux/rsc_info.py /app/lib/rsync-commander/rsc_info.py
+      - install -Dm644 linux/rsc_cast.py /app/lib/rsync-commander/rsc_cast.py
       - install -Dm644 linux/l10n.json /app/lib/rsync-commander/l10n.json
       - install -d /app/lib/rsync-commander/emoji
       - install -m644 Resources/Emoji/*.png Resources/Emoji/LICENSE /app/lib/rsync-commander/emoji/

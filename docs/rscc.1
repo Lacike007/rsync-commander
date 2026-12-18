@@ -1,4 +1,4 @@
-.TH RSCC 1 "2026-12-17" "rscc 3.3.0" "Rsync Commander"
+.TH RSCC 1 "2026-12-18" "rscc 3.3.0" "Rsync Commander"
 .SH NAME
 rscc, rsync-commander-cli \- Rsync Commander in the terminal
 .SH SYNOPSIS
@@ -70,6 +70,14 @@ rscc, rsync-commander-cli \- Rsync Commander in the terminal
 .RB { check | setup | forget }
 .I SERVER_A\fR[:\fIPATH\fR] \fISERVER_B\fR[:\fIPATH\fR]
 .RB [ \-y ]
+.br
+.B rscc cast
+.RB [ \-\-to
+.IR NAME | IP ]
+.RB [ \-\-transcode ]
+.IR FILE ...
+.br
+.B rscc cast \-\-list
 .br
 .B rscc fav
 .RB [ \-\-json ]
@@ -171,6 +179,26 @@ used in paths as
 .BR +name .
 On a server without the window the list is stored where the window finds it if it is installed later.
 Passwords are never stored in favorites. In the panes: F9 \(-> "Add this folder to favorites", Delete in the F2 list.
+.TP
+.B cast \fR[\fB\-\-to\fR \fINAME\fR|\fIIP\fR] [\fB\-\-transcode\fR] \fIFILE\fR...
+Send videos, music, photos or a presentation (PDF; PPTX and ODP through LibreOffice when it is installed) to a TV or
+projector on the same network, without a cable: DLNA/UPnP MediaRenderer devices and Chromecast. One device at a time.
+A folder expands to its media files (one level, sorted by name); unsupported files are skipped with a note.
+The computer serves the files over HTTP to the device (random address token, only the chosen files, only to
+private network addresses) and controls the playback itself, so it stays awake while sending. Keys: Space pause,
+Left/Right \-/+10 s, Down/Up \-/+1 minute, + and \- volume, m mute, n and p next and previous item, g jump to a time,
+s or q stop. Where single keys cannot be read the same commands are typed as lines (pause, ff, rw, next, prev,
+mute, stop, g TIME). A file the device cannot play is converted with \fBffmpeg\fR when it is installed
+(streamed, nothing is written to disk); \fB\-\-transcode\fR does it from the start. The operating system
+firewall may ask to allow incoming connections.
+.TP
+.B cast \-\-list
+Print the devices found (name, kind, model, address, tab separated) and exit.
+.TP
+.B cast\-serve
+Used by the macOS application, not by hand: JSON lines on standard input (requests: discover, start, toggle,
+seek_by, seek_to, next, previous, jump, volume_by, set_volume, mute, stop, quit) and standard output
+(events: device, discover_done, status, error). Closing standard input stops the playback and the server.
 .TP
 .B policy \fR[\fBsaved\-passwords on\fR|\fBoff\fR]
 Show or change whether saved server passwords are allowed on this computer. Changing it requires root or an
@@ -360,6 +388,19 @@ The new name (instead of the second argument).
 .TP
 .B \-\-json
 Output in JSON.
+.SS cast
+.TP
+.B \-\-list
+Only list the devices found.
+.TP
+.BI \-\-to " NAME|IP"
+The device by a part of its name (case-insensitive) or by its address. Without it the only device found is used,
+or a number is asked for (in a terminal).
+.TP
+.B \-\-transcode
+Convert the files with ffmpeg for the device from the start (H.264 video is copied, the sound becomes AAC stereo).
+Without it a conversion is tried once automatically when the device refuses a file (and always for formats the
+Chromecast cannot play).
 .SS General
 .TP
 .BR \-V ", " \-\-version
@@ -435,8 +476,14 @@ Wrong usage (unknown command or option, missing source or destination, missing s
 The server is unreachable or the login failed.
 .TP
 .B 130
-Interrupted (Ctrl+C). A running transfer is cancelled cleanly.
+Interrupted (Ctrl+C). A running transfer is cancelled cleanly; \fBcast\fR stops the playback and closes its server.
+.PP
+\fBcast\fR: 0 when stopped by the user or everything has been played, 1 when no device was found or the device failed,
+3 for wrong usage (no files, unknown option, several devices without \fB\-\-to\fR outside a terminal).
 .SH ENVIRONMENT
+.TP
+.BR RSCC_CAST_SSDP ", " RSCC_CAST_MDNS
+For tests of \fBcast\-serve\fR only: \fIaddress:port\fR to ask instead of the multicast groups.
 .TP
 .B RSYNCCOMMANDER_ENGINE
 Path to the engine (the executable that does the transfers). Without it, rscc looks next to itself, in the

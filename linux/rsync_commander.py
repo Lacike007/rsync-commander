@@ -25,6 +25,7 @@ import json
 import os
 import platform
 import posixpath
+import queue
 import re
 import secrets
 import shlex
@@ -56,6 +57,7 @@ import rsc_shred  # „Prepísať a zmazať“, spoločné s rscc a rscc_tui
 import rsc_wipe  # „Vymazať USB kľúč, kartu alebo externý disk“, spoločné s rscc a rscc_tui
 import rsc_label  # „Premenovať USB kľúč, kartu alebo externý disk“ (len meno zväzku), spoločné s rscc a rscc_tui
 import rsc_info  # „Informácie“ o súbore (Alt+Enter): údaje, počítanie priečinka, ffprobe, EXIF, spoločné s rscc_tui
+import rsc_cast  # „Poslať do TV alebo projektora“ (DLNA, Chromecast), spoločné s rscc a rscc_tui
 import rsc_paths  # prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, spoločné s rscc
 
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
@@ -67,7 +69,7 @@ from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFontDatabase, QFo
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QCheckBox, QColorDialog, QComboBox, QDialog,
                                QDialogButtonBox, QGridLayout,
                                QDateTimeEdit, QDoubleSpinBox, QGroupBox, QButtonGroup, QSpinBox, QFileDialog, QFileIconProvider, QFormLayout, QHBoxLayout, QHeaderView,
-                               QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QRadioButton, QScrollArea,
+                               QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QRadioButton, QScrollArea, QSlider,
                                QMessageBox, QPlainTextEdit, QProgressBar, QTextEdit, QProgressDialog, QPushButton, QSizePolicy, QSpacerItem, QSplitter, QStyle, QTableView,
                                QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTabBar, QTabWidget, QToolButton, QVBoxLayout, QWidget)
 
@@ -1843,6 +1845,31 @@ EN = {
     "Nastavenia, obľúbené a logy sú v %s, nie na tomto počítači.": "Settings, favorites and logs are in %s, not on this computer.",
     "Pri zatvorení appky zmazať logy dokončených prenosov": "Delete the logs of finished transfers when the app closes",
     "Logy obsahujú názvy súborov a serverov. Keď kľúč stratíte, nikto ich z neho neprečíta.": "Logs contain file and server names. If you lose the stick, nobody can read them from it.",
+    "Poslať do TV alebo projektora…": "Send to TV or Projector…",
+    "Poslať do TV alebo projektora": "Send to TV or Projector",
+    "Hľadám televízory a projektory v sieti…": "Looking for TVs and projectors on the network…",
+    "Nájdené: %d": "Found: %d",
+    "Nenašiel sa žiadny televízor ani projektor. Počítač aj zariadenie musia byť v tej istej sieti a firewall nesmie blokovať prichádzajúce spojenia. Podporované sú zariadenia s DLNA a Chromecast.":
+        "No TV or projector was found. The computer and the device must be on the same network and the firewall must not block incoming connections. Devices with DLNA and Chromecast are supported.",
+    "Previesť pre TV (ak súbor nejde prehrať)": "Convert for TV (if the file does not play)",
+    "Hľadať znova": "Search Again", "Poslať": "Send",
+    "Na TV: %s": "On TV: %s", "Pripravujem…": "Preparing…", "Pripájam sa k zariadeniu…": "Connecting to the device…",
+    "Predošlá položka": "Previous item", "Ďalšia položka": "Next item", "O minútu späť": "Back one minute",
+    "O 10 sekúnd späť": "Back 10 seconds", "O 10 sekúnd dopredu": "Forward 10 seconds", "O minútu dopredu": "Forward one minute",
+    "Pauza alebo prehrávanie": "Pause or play", "Zastaviť a zavrieť": "Stop and close", "Ticho": "Mute", "Hlasitosť": "Volume",
+    "Preskočené súbory, ktoré sa nedajú poslať: %d": "Skipped files that cannot be sent: %d",
+    "Prehráva sa": "Playing", "Pozastavené": "Paused", "Načítava sa…": "Loading…", "Zastavené": "Stopped", "Chyba: %s": "Error: %s",
+    "TV sa nevie pripojiť k tomuto počítaču – povoľte prichádzajúce spojenia vo firewalle (počítač aj TV musia byť v tej istej sieti).":
+        "The TV cannot reach this computer – allow incoming connections in the firewall (the computer and the TV must be on the same network).",
+    "Snímka %d/%d": "Slide %d/%d",
+    "Na posielanie PDF a prezentácií treba pdftoppm (poppler-utils): sudo apt install poppler-utils":
+        "Sending PDFs and presentations needs pdftoppm (poppler-utils): sudo apt install poppler-utils",
+    "Na posielanie PDF a prezentácií treba pdftoppm (poppler): winget install oschwartz10612.Poppler":
+        "Sending PDFs and presentations needs pdftoppm (poppler): winget install oschwartz10612.Poppler",
+    "Do TV alebo projektora sa dajú poslať len súbory z tohto počítača – skopírujte ich najprv do lokálneho priečinka.":
+        "Only files from this computer can be sent to a TV or projector – copy them to a local folder first.",
+    "Nie je čo poslať – označte video, hudbu, obrázky alebo prezentáciu (PDF, PPTX, ODP).":
+        "Nothing to send – select a video, music, pictures or a presentation (PDF, PPTX, ODP).",
 }
 
 
@@ -6601,6 +6628,7 @@ class Pane(QWidget):
         entry(T("Náhľad"), lambda: self.command.emit("preview"), enabled=not self.remote)
         entry(T("Informácie"), lambda: self.command.emit("info"))
         entry(T("Ukázať v správcovi súborov"), lambda: reveal_in_file_manager([e.path for e in rows]), enabled=not self.remote)
+        entry(T("Poslať do TV alebo projektora…"), lambda: self.command.emit("cast"))
         entry(T("Spočítať veľkosť priečinka"), self.compute_sizes, enabled=any(e.is_dir for e in rows))
         entry(T("Čo zaberá miesto…"), lambda: self.command.emit("space_usage"))
         files = [e.path for e in rows if not e.is_dir]
@@ -10434,7 +10462,7 @@ class Scheduler(QObject):
 
     def awake_wanted(self) -> bool:
         transfers = self.window_.transfers
-        return bool(self.pending) or bool(self.running) or transfers.busy or transfers.shredding or bool(ACTIVE_WIPES)
+        return bool(self.pending) or bool(self.running) or transfers.busy or transfers.shredding or bool(ACTIVE_WIPES) or bool(ACTIVE_CASTS)
 
     def update_awake(self) -> None:
         self.guard.hold(self.awake_wanted())
@@ -17520,6 +17548,454 @@ class InfoWindow(QDialog):
             super().keyPressEvent(event)
 
 
+# ---- Poslať do TV alebo projektora (rsc_cast.py: DLNA a Chromecast, spoločné s rscc) ----
+
+ACTIVE_CASTS: set = set()   # bežiace posielania na TV – počítač pri nich nesmie zaspať (SleepGuard cez Scheduler.awake_wanted)
+rsc_cast.T = T                    # hlásenia engine sa ukážu v jazyku okna
+EN.update(rsc_cast.EN_TEXTS)
+CAST_SLIDE_PAGES = 300      # najviac strán jednej prezentácie
+
+
+def cast_is_slides(path: str) -> bool:
+    """PDF a prezentácie (PPT, PPTX, ODP) sa posielajú ako obrázky strán."""
+    return is_pdf(path) or office_kind(path) == "impress"
+
+
+def cast_collect(entries: list) -> tuple[list[tuple[str, str]], int]:
+    """Označené položky → [(cesta, druh)], druh „video“/„audio“/„image“/„slides“. Priečinok sa rozbalí o jednu úroveň
+    (súbory podľa názvu, bez skrytých); čo sa poslať nedá, sa preskočí a spočíta."""
+    found: list[tuple[str, str]] = []
+    skipped = 0
+
+    def add(path: str) -> None:
+        nonlocal skipped
+        if not is_regular_file(path):
+            skipped += 1
+            return
+        kind = "slides" if cast_is_slides(path) else rsc_cast.classify(path)
+        if kind:
+            found.append((path, kind))
+        else:
+            skipped += 1
+
+    for entry in entries:
+        if getattr(entry, "is_parent", False):
+            continue
+        if entry.is_dir:
+            try:
+                names = sorted((n for n in os.listdir(entry.path) if not n.startswith(".")), key=lambda n: (n.casefold(), n))
+            except OSError:
+                skipped += 1
+                continue
+            for name in names:
+                path = os.path.join(entry.path, name)
+                if os.path.isdir(path) and not os.path.islink(path):
+                    continue   # len o jednu úroveň
+                add(path)
+        else:
+            add(entry.path)
+    return found, skipped
+
+
+def cast_render_pdf(pdf: str, folder: str) -> list[str]:
+    """Strany PDF → JPEG široké 1920 px (pdftoppm, nájdený rovnako bezpečne ako ffmpeg). Vráti cesty v poradí strán."""
+    tool = whisper_tool("pdftoppm")
+    if not tool:
+        raise RuntimeError(T("Na posielanie PDF a prezentácií treba pdftoppm (poppler-utils): sudo apt install poppler-utils")
+                           if not ON_WINDOWS else T("Na posielanie PDF a prezentácií treba pdftoppm (poppler): winget install oschwartz10612.Poppler"))
+    out = tempfile.mkdtemp(prefix="slides-", dir=folder)
+    try:
+        subprocess.run([tool, "-jpeg", "-scale-to-x", "1920", "-scale-to-y", "-1", "-l", str(CAST_SLIDE_PAGES), "--", pdf,
+                        os.path.join(out, "s")], capture_output=True, timeout=600, check=False, stdin=subprocess.DEVNULL, **NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    pages = sorted((int(m.group(1)), os.path.join(out, n)) for n in os.listdir(out) if (m := re.fullmatch(r"s-0*(\d+)\.jpg", n)))
+    if not pages:
+        raise RuntimeError(T("„%s“ sa nedá otvoriť.") % os.path.basename(pdf))
+    return [p for _n, p in pages]
+
+
+def cast_prepare(items: list[tuple[str, str]], folder: str) -> tuple[list[str], list[str]]:
+    """Cesty pre engine a ich popisy v zozname. Prezentácia → strany (PPTX/ODP najprv cez LibreOffice do PDF)."""
+    paths: list[str] = []
+    labels: list[str] = []
+    for path, kind in items:
+        if kind != "slides":
+            paths.append(path)
+            labels.append(os.path.basename(path))
+            continue
+        pdf = path if is_pdf(path) else office_to_pdf(path, folder)
+        pages = cast_render_pdf(pdf, folder)
+        for number, page in enumerate(pages, 1):
+            paths.append(page)
+            labels.append(T("Snímka %d/%d") % (number, len(pages)))
+    return paths, labels
+
+
+def cast_clock(seconds) -> str:
+    try:
+        total = max(0, int(seconds or 0))
+    except (TypeError, ValueError):
+        total = 0
+    hours, rest = divmod(total, 3600)
+    return f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours else f"{rest // 60}:{rest % 60:02d}"
+
+
+class CastDeviceDialog(QDialog):
+    """Krok 1: zoznam televízorov a projektorov, ktorý sa plní naživo (hľadanie beží vo vlákne, nálezy prídu signálom)."""
+    found = Signal(int, object)
+    searched = Signal(int)
+
+    def __init__(self, parent: QWidget, settings: QSettings) -> None:
+        super().__init__(parent)
+        self.settings = settings
+        self.setWindowTitle(T("Poslať do TV alebo projektora"))
+        self.resize(480, 360)
+        self.gen = 0
+        self.devices: list[dict] = []
+        self.choice: dict | None = None
+        self.transcode = False
+        layout = QVBoxLayout(self)
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.status)
+        self.list = QListWidget()
+        self.list.itemDoubleClicked.connect(lambda _item: self.accept())
+        self.list.currentRowChanged.connect(lambda _row: self._enable())
+        layout.addWidget(self.list, 1)
+        self.convert = QCheckBox(T("Previesť pre TV (ak súbor nejde prehrať)"))
+        self.convert.setChecked(str(settings.value("castTranscode", "false")).lower() == "true")
+        layout.addWidget(self.convert)
+        buttons = QDialogButtonBox()
+        self.refresh_button = buttons.addButton(T("Hľadať znova"), QDialogButtonBox.ButtonRole.ActionRole)
+        self.send_button = buttons.addButton(T("Poslať"), QDialogButtonBox.ButtonRole.AcceptRole)
+        buttons.addButton(T("Zrušiť"), QDialogButtonBox.ButtonRole.RejectRole)
+        self.refresh_button.clicked.connect(self.search)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+        self.found.connect(self._found)
+        self.searched.connect(self._searched)
+        self.search()
+
+    def _last(self) -> dict:
+        try:
+            value = json.loads(str(self.settings.value("castDevice", "") or "{}"))
+        except ValueError:
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    def search(self) -> None:
+        self.gen += 1
+        gen = self.gen
+        self.devices.clear()
+        self.list.clear()
+        self.refresh_button.setEnabled(False)
+        self.status.setText(T("Hľadám televízory a projektory v sieti…"))
+        self._enable()
+
+        def work() -> None:
+            def emit(signal, *args) -> None:
+                try:
+                    signal.emit(gen, *args)
+                except RuntimeError:   # dialóg už neexistuje
+                    pass
+            try:
+                rsc_cast.discover(on_device=lambda device: emit(self.found, device))
+            except Exception:  # noqa: BLE001 – chyba hľadania sa ukáže ako prázdny zoznam
+                pass
+            emit(self.searched)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _found(self, gen: int, device) -> None:
+        if gen != self.gen or not isinstance(device, dict) or any(d.get("id") == device.get("id") for d in self.devices):
+            return
+        self.devices.append(device)
+        kind = "Chromecast" if device.get("kind") == "chromecast" else "DLNA"
+        name = str(device.get("name") or device.get("host") or "?")
+        model = str(device.get("model") or "")
+        item = QListWidgetItem(themed("video-display" if kind == "DLNA" else "video-television", themed("video-display")),
+                               f"{name}" + (f" – {model}" if model and model != name else "") + f"   ({kind})")
+        self.list.addItem(item)
+        last = self._last()
+        if self.list.currentRow() < 0 or (last.get("id") and last.get("id") == device.get("id")):
+            self.list.setCurrentRow(self.list.count() - 1)
+        self.status.setText(T("Nájdené: %d") % len(self.devices))
+        self._enable()
+
+    def _searched(self, gen: int) -> None:
+        if gen != self.gen:
+            return
+        self.refresh_button.setEnabled(True)
+        if not self.devices:
+            self.status.setText(T("Nenašiel sa žiadny televízor ani projektor. Počítač aj zariadenie musia byť v tej istej sieti a firewall nesmie blokovať prichádzajúce spojenia. Podporované sú zariadenia s DLNA a Chromecast."))
+        self._enable()
+
+    def _enable(self) -> None:
+        self.send_button.setEnabled(0 <= self.list.currentRow() < len(self.devices))
+
+    def accept(self) -> None:
+        row = self.list.currentRow()
+        if not 0 <= row < len(self.devices):
+            return
+        self.gen += 1   # oneskorené nálezy sa zahodia
+        self.choice = self.devices[row]
+        self.transcode = self.convert.isChecked()
+        self.settings.setValue("castDevice", json.dumps({"id": self.choice.get("id", ""), "name": str(self.choice.get("name", ""))}))
+        self.settings.setValue("castTranscode", "true" if self.transcode else "false")
+        super().accept()
+
+    def done(self, result: int) -> None:
+        self.gen += 1
+        super().done(result)
+
+
+class CastWindow(QDialog):
+    """Krok 2: malé nemodálne okno na ovládanie prehrávania. Všetky volania engine idú cez jedno vlákno-frontu (poradie sa
+    zachová, sieť UI nezdržiava); stavy z engine prídu signálom. Zatvorenie okna posielanie zastaví."""
+    status_in = Signal(object)
+    prepared = Signal(object)
+
+    def __init__(self, window: "MainWindow", device: dict, items: list[tuple[str, str]], transcode: bool, skipped: int = 0) -> None:
+        super().__init__(window)
+        self.window_ = window
+        self.device = device
+        self.name = str(device.get("name") or device.get("host") or "?")
+        self.session = None
+        self.labels: list[str] = []
+        self.folder = tempfile.mkdtemp(prefix="rsc-cast-")   # súkromný priečinok (0700) pre strany prezentácií
+        self.queue: "queue.Queue" = queue.Queue()
+        self.worker: threading.Thread | None = None
+        self.closing = False
+        self.playing_seen = False
+        self.duration = 0
+        self.index = -1
+        self.setWindowTitle(T("Na TV: %s") % self.name)
+        self.setModal(False)
+        self.resize(520, 480)
+        layout = QVBoxLayout(self)
+        self.title = QLabel(T("Pripravujem…"))
+        self.title.setTextFormat(Qt.TextFormat.PlainText)
+        font = self.title.font()
+        font.setBold(True)
+        self.title.setFont(font)
+        layout.addWidget(self.title)
+        row = QHBoxLayout()
+        self.position = QSlider(Qt.Orientation.Horizontal)
+        self.position.setRange(0, 0)
+        self.position.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.position.sliderReleased.connect(self._seek_released)
+        self.position.actionTriggered.connect(lambda _a: self.position.isSliderDown() or QTimer.singleShot(0, self._seek_released))
+        self.clock = QLabel("0:00 / 0:00")
+        row.addWidget(self.position, 1)
+        row.addWidget(self.clock)
+        layout.addLayout(row)
+        buttons = QHBoxLayout()
+        self.buttons: dict[str, QPushButton] = {}
+        for key, text, tip, action in (
+                ("previous", "⏮", T("Predošlá položka"), lambda: self.send("previous")),
+                ("back1m", "−1 min", T("O minútu späť"), lambda: self.send("seek_by", -60)),
+                ("back10s", "−10 s", T("O 10 sekúnd späť"), lambda: self.send("seek_by", -10)),
+                ("toggle", "⏯", T("Pauza alebo prehrávanie"), lambda: self.send("toggle")),
+                ("fwd10s", "+10 s", T("O 10 sekúnd dopredu"), lambda: self.send("seek_by", 10)),
+                ("fwd1m", "+1 min", T("O minútu dopredu"), lambda: self.send("seek_by", 60)),
+                ("next", "⏭", T("Ďalšia položka"), lambda: self.send("next")),
+                ("stop", "■", T("Zastaviť a zavrieť"), self.stop_and_close)):
+            button = QPushButton(text)
+            button.setToolTip(tip)
+            button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            button.setAutoDefault(False)
+            button.clicked.connect(lambda _=False, action=action: action())
+            buttons.addWidget(button)
+            self.buttons[key] = button
+        layout.addLayout(buttons)
+        volume = QHBoxLayout()
+        self.mute = QPushButton("🔇")
+        self.mute.setCheckable(True)
+        self.mute.setToolTip(T("Ticho"))
+        self.mute.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.mute.setAutoDefault(False)
+        self.mute.clicked.connect(lambda _=False: self.send("mute", self.mute.isChecked()))
+        self.volume = QSlider(Qt.Orientation.Horizontal)
+        self.volume.setRange(0, 100)
+        self.volume.setToolTip(T("Hlasitosť"))
+        self.volume.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.volume.sliderReleased.connect(self._volume_released)
+        self.volume.actionTriggered.connect(lambda _a: self.volume.isSliderDown() or QTimer.singleShot(0, self._volume_released))
+        volume.addWidget(self.mute)
+        volume.addWidget(self.volume, 1)
+        layout.addLayout(volume)
+        self.playlist = QListWidget()
+        self.playlist.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.playlist.itemDoubleClicked.connect(lambda _item: self.send("jump", self.playlist.currentRow()))
+        layout.addWidget(self.playlist, 1)
+        self.note = QLabel(T("Preskočené súbory, ktoré sa nedajú poslať: %d") % skipped if skipped else "")
+        self.note.setWordWrap(True)
+        self.note.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.note)
+        self.status_line = QLabel(T("Pripájam sa k zariadeniu…"))
+        self.status_line.setWordWrap(True)
+        self.status_line.setTextFormat(Qt.TextFormat.PlainText)
+        layout.addWidget(self.status_line)
+        self.status_in.connect(self._status)
+        self.prepared.connect(self._prepared)
+        self.hint_timer = QTimer(self)
+        self.hint_timer.setSingleShot(True)
+        self.hint_timer.setInterval(10000)
+        self.hint_timer.timeout.connect(self._firewall_hint)
+        ACTIVE_CASTS.add(self)
+        if SCHEDULER is not None:
+            SCHEDULER.update_awake()
+        self.worker = threading.Thread(target=self._work, args=(list(items), bool(transcode)), daemon=True)
+        self.worker.start()
+        self.hint_timer.start()
+
+    # Vlákno s frontou: príprava strán, spustenie relácie, potom volania z ovládania v poradí
+
+    def _emit(self, signal, value) -> None:
+        try:
+            signal.emit(value)
+        except RuntimeError:   # okno už neexistuje
+            pass
+
+    def _work(self, items: list[tuple[str, str]], transcode: bool) -> None:
+        try:
+            paths, labels = cast_prepare(items, self.folder)
+            if self.closing:
+                return
+            self.session = rsc_cast.CastSession(self.device, paths, ffmpeg=whisper_tool("ffmpeg"), ffprobe=whisper_tool("ffprobe"),
+                                                on_status=lambda status: self._emit(self.status_in, status), transcode=transcode)
+            self._emit(self.prepared, labels)
+            self.session.start()
+        except Exception as problem:  # noqa: BLE001 – chyba sa ukáže v stavovom riadku, okno ostane na zatvorenie
+            self._emit(self.status_in, {"state": "error", "error": str(problem)})
+        while True:
+            job = self.queue.get()
+            if job is None:
+                break
+            name, args = job
+            try:
+                if self.session is not None:
+                    getattr(self.session, name)(*args)
+            except Exception as problem:  # noqa: BLE001
+                if name != "stop":
+                    self._emit(self.status_in, {"state": "error", "error": str(problem)})
+            if name == "stop":
+                break
+
+    def send(self, name: str, *args) -> None:
+        if not self.closing:
+            self.queue.put((name, args))
+
+    def _prepared(self, labels) -> None:
+        self.labels = [str(label) for label in labels]
+        self.playlist.clear()
+        for label in self.labels:
+            self.playlist.addItem(label)
+
+    # Stav z engine
+
+    def _status(self, status) -> None:
+        if not isinstance(status, dict) or self.closing:
+            return
+        state = str(status.get("state") or "")
+        index = status.get("index")
+        count = status.get("count") or len(self.labels)
+        if isinstance(index, int) and 0 <= index < max(count, 1):
+            self.index = index
+            if index < self.playlist.count():
+                self.playlist.setCurrentRow(index)
+        label = self.labels[self.index] if 0 <= self.index < len(self.labels) else ""
+        title = str(status.get("title") or label or self.name)
+        self.title.setText(title + (f"   ({self.index + 1}/{count})" if self.index >= 0 and count > 1 else ""))
+        try:
+            duration = max(0, int(status.get("duration") or 0))
+            position = max(0, int(status.get("position") or 0))
+        except (TypeError, ValueError):
+            duration = position = 0
+        self.duration = duration
+        if not self.position.isSliderDown():
+            self.position.setRange(0, duration)
+            self.position.setValue(min(position, duration) if duration else 0)
+        self.position.setEnabled(duration > 0)
+        self.clock.setText(f"{cast_clock(position)} / {cast_clock(duration)}")
+        volume = status.get("volume")
+        if isinstance(volume, (int, float)) and not self.volume.isSliderDown():
+            self.volume.setValue(max(0, min(100, int(volume))))
+        if status.get("muted") is not None:
+            self.mute.setChecked(bool(status.get("muted")))
+        if state in ("playing", "paused"):
+            self.playing_seen = True
+            self.hint_timer.stop()
+        text = {"playing": T("Prehráva sa"), "paused": T("Pozastavené"), "buffering": T("Načítava sa…"), "stopped": T("Zastavené")}.get(state, "")
+        if state == "error" or status.get("error"):
+            text = T("Chyba: %s") % str(status.get("error") or "")
+        if status.get("hint"):
+            text += ("\n" if text else "") + str(status["hint"])
+        self.status_line.setText(text)
+
+    def _firewall_hint(self) -> None:
+        if not self.playing_seen and not self.closing:
+            self.status_line.setText((self.status_line.text() + "\n" if self.status_line.text() else "") + T("TV sa nevie pripojiť k tomuto počítaču – povoľte prichádzajúce spojenia vo firewalle (počítač aj TV musia byť v tej istej sieti)."))
+
+    def _seek_released(self) -> None:
+        if self.duration > 0:
+            self.send("seek_to", self.position.value())
+
+    def _volume_released(self) -> None:
+        self.send("set_volume", self.volume.value())
+
+    # Klávesy: medzerník, šípky ±10 s / ±1 min, +/- hlasitosť, m, n/p, Esc
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        key = event.key()
+        text = event.text()
+        actions = {Qt.Key.Key_Space: ("toggle",), Qt.Key.Key_Left: ("seek_by", -10), Qt.Key.Key_Right: ("seek_by", 10),
+                   Qt.Key.Key_Down: ("seek_by", -60), Qt.Key.Key_Up: ("seek_by", 60),
+                   Qt.Key.Key_Plus: ("volume_by", 5), Qt.Key.Key_Equal: ("volume_by", 5), Qt.Key.Key_Minus: ("volume_by", -5),
+                   Qt.Key.Key_N: ("next",), Qt.Key.Key_P: ("previous",)}
+        if key == Qt.Key.Key_Escape:
+            self.stop_and_close()
+        elif key == Qt.Key.Key_M:
+            self.mute.setChecked(not self.mute.isChecked())
+            self.send("mute", self.mute.isChecked())
+        elif key in actions:
+            self.send(*actions[key])
+        else:
+            super().keyPressEvent(event)
+
+    # Koniec
+
+    def stop_and_close(self) -> None:
+        self.close()
+
+    def shutdown(self, wait: bool = False) -> None:
+        """Zastaví TV, zruší prácu na pozadí, zmaže strany prezentácií a uvoľní zámok spánku. Dá sa volať opakovane."""
+        if not self.closing:
+            self.closing = True
+            self.hint_timer.stop()
+            self.queue.put(("stop", ()))
+            ACTIVE_CASTS.discard(self)
+            if SCHEDULER is not None:
+                SCHEDULER.update_awake()
+        worker = self.worker
+        if wait and worker is not None and worker.is_alive():
+            worker.join(3.0)
+        if worker is None or not worker.is_alive():
+            shutil.rmtree(self.folder, ignore_errors=True)
+        else:
+            threading.Thread(target=lambda: (worker.join(), shutil.rmtree(self.folder, ignore_errors=True)), daemon=True).start()
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self.shutdown()
+        super().closeEvent(event)
+
+    def done(self, result: int) -> None:
+        self.shutdown()
+        super().done(result)
+
+
 class PreviewWindow(QDialog):
     """Rýchly náhľad označenej položky (medzerník): obrázok, začiatok textového súboru, inak ikona a údaje."""
     TEXT_LIMIT = 256 * 1024
@@ -19203,6 +19679,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.preview_window: PreviewWindow | None = None
         self.info_window: InfoWindow | None = None
+        self.cast_window: CastWindow | None = None
         self.rebuilding = False
         self.quitting = False
         self.tray: Tray | None = None
@@ -19467,6 +19944,7 @@ class MainWindow(QMainWindow):
         add(tools, "Kontrolné súčty…", self.checksums, "Ctrl+Alt+K")
         add(tools, "Spočítať veľkosť priečinkov", lambda: self.active.compute_sizes(), "Ctrl+Alt+I")
         add(tools, "Čo zaberá miesto…", self.space_usage, "Ctrl+Alt+U")
+        add(tools, "Poslať do TV alebo projektora…", self.send_to_tv)
         tools.addSeparator()
         add(tools, "Otvoriť Terminál v tomto priečinku", self.open_terminal, "Ctrl+Alt+T")
         add(tools, "TFTP – zariadenie v sieti…", self.tftp)
@@ -20080,6 +20558,31 @@ class MainWindow(QMainWindow):
         self.info_window.raise_()
         self.info_window.activateWindow()
 
+    def send_to_tv(self) -> None:
+        """Označené súbory aktívneho (lokálneho) panela → výber zariadenia → okno na ovládanie prehrávania."""
+        pane = self.active
+        if not pane.plain:
+            QMessageBox.information(self, "Rsync Commander", T("Do TV alebo projektora sa dajú poslať len súbory z tohto počítača – skopírujte ich najprv do lokálneho priečinka."))
+            return
+        chosen = pane.selected_entries()
+        if not chosen:
+            current = pane.current_entry()
+            chosen = [current] if current is not None and not current.is_parent else []
+        items, skipped = cast_collect(chosen)
+        if not items:
+            QMessageBox.information(self, "Rsync Commander", T("Nie je čo poslať – označte video, hudbu, obrázky alebo prezentáciu (PDF, PPTX, ODP)."))
+            return
+        dialog = CastDeviceDialog(self, self.settings)
+        if dialog.exec() != QDialog.DialogCode.Accepted or dialog.choice is None:
+            return
+        if self.cast_window is not None:
+            self.cast_window.shutdown()
+            self.cast_window.close()
+        self.cast_window = CastWindow(self, dialog.choice, items, dialog.transcode, skipped)
+        self.cast_window.show()
+        self.cast_window.raise_()
+        self.cast_window.activateWindow()
+
     def refresh_preview(self) -> None:
         # Pri listovaní medzi viacerými označenými položkami sa náhľad nemení podľa kurzora.
         if self.preview_window and self.preview_window.isVisible() and len(self.preview_window.entries) < 2:
@@ -20622,6 +21125,9 @@ class MainWindow(QMainWindow):
             self.preview_window.close()
         if self.info_window:
             self.info_window.close()
+        if self.cast_window:
+            self.cast_window.shutdown(wait=True)   # TV sa zastaví, kým appka končí
+            self.cast_window.close()
         # Rozbehnuté načítania a počítania už nemá kto prijať.
         self.preview_timer.stop()
         if self.preview_process:
@@ -20805,7 +21311,7 @@ class MainWindow(QMainWindow):
                     "mirror": lambda: self.transfer("mirror"), "verify": lambda: self.transfer("verify"),
                     "mkdir": self.new_folder, "delete": self.delete, "rename": self.rename, "edit": self.edit,
                     "connect": self.connect_dialog, "compare": self.compare_folders, "preview": self.toggle_preview, "info": self.show_info,
-                    "checksums": self.checksums, "diff_files": self.diff_files, "attributes": self.change_attributes, "ask_ai": self.ask_ai, "space_usage": self.space_usage, "ai_agent": self.open_ai_agent,
+                    "checksums": self.checksums, "diff_files": self.diff_files, "attributes": self.change_attributes, "ask_ai": self.ask_ai, "space_usage": self.space_usage, "ai_agent": self.open_ai_agent, "cast": self.send_to_tv,
                     "ai_settings": lambda: self.open_settings("ai")}
         handlers[name]()
 

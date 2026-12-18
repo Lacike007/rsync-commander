@@ -1140,6 +1140,18 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         FileInfoWindow.shared.show(entries: items, plainLocal: isPlainFolder)
     }
 
+    /// Poslať označené súbory do televízora alebo projektora (len súbory na disku tohto počítača).
+    @objc func sendToTV() {
+        guard isPlainFolder else {
+            let a = NSAlert()
+            a.messageText = L("Poslať do TV alebo projektora")
+            a.informativeText = L("Do televízora sa dajú poslať len súbory z disku tohto počítača. Server, archív alebo výsledky hľadania najprv skopírujte do priečinka.")
+            a.runModal()
+            return
+        }
+        CastController.shared.begin(paths: selectedEntries.map { $0.path })
+    }
+
     /// Otvorené okno Informácie ide za výberom v aktívnom paneli.
     private var infoRefreshWork: DispatchWorkItem?
 
@@ -2231,6 +2243,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         entry(L("Spočítať veľkosť priečinka"), #selector(computeFolderSizes),
               enabled: rows.contains { entries[$0].isDirectory })
         entry(L("Čo zaberá miesto…"), #selector(contextSpaceUsage))
+        entry(L("Poslať do TV alebo projektora…"), #selector(sendToTV), enabled: !rows.isEmpty)
         if isPlainFolder, let quick = quickActionsMenu(rows.map { entries[$0] }) {
             let item = NSMenuItem(title: L("Rýchle akcie"), action: nil, keyEquivalent: "")
             item.submenu = quick

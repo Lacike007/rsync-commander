@@ -10,7 +10,7 @@ enum WindowCommand: Int {
     case multiRename, search, terminal, toggleHidden
     case pauseJob, cancelJob, scheduleJob
     case connect, preview, checksums, askAI, aiAgent, diffFiles, duplicates, tftp, serialConsole, attributes, spaceUsage
-    case tidy, forgetPair, wipeDevice, aiPlan, openList, renameDevice, info
+    case tidy, forgetPair, wipeDevice, aiPlan, openList, renameDevice, info, sendToTV
 }
 
 extension NSTextField {
@@ -839,6 +839,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         case .forgetPair: forgetPairDialog()
         case .preview: active.togglePreview()
         case .info: active.toggleInfo()
+        case .sendToTV: active.sendToTV()
         case .folderSizes: active.computeFolderSizes()
         case .compare: compareFolders()
         case .back: active.goBack()

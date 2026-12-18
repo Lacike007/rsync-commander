@@ -3,6 +3,86 @@
 // Súbor generuje scripts/l10n/wrap.py z scripts/l10n/en.py – needitovať ručne.
 enum Translations {
     static let en: [String: String] = [
+        "„%@“ je zamknuté heslom.":
+            "“%@” is locked with a password.",
+        "Prezentáciu z Keynote uložte ako PDF a pošlite PDF.":
+            "Save the Keynote presentation as PDF and send the PDF.",
+        "Snímka %@/%@":
+            "Slide %@/%@",
+        "Previesť pre TV (ak súbor nejde prehrať)":
+            "Convert for TV (if the file will not play)",
+        "Poslať":
+            "Send",
+        "Stlmiť":
+            "Mute",
+        "Nič z označeného sa nedá poslať do televízora. Vyberte videá, hudbu, obrázky, PDF alebo prezentáciu.":
+            "Nothing selected can be sent to a TV. Choose videos, music, pictures, PDFs or a presentation.",
+        "Chýba súčasť aplikácie (rscc.py).":
+            "A part of the app is missing (rscc.py).",
+        "Motor na posielanie do TV sa nepodarilo spustiť: ":
+            "The sending engine could not be started: ",
+        "Spojenie s motorom na posielanie do TV sa skončilo.":
+            "The connection to the sending engine has ended.",
+        "Poslať do TV alebo projektora":
+            "Send to TV or Projector",
+        "Poslať do TV alebo projektora…":
+            "Send to TV or Projector…",
+        "Zariadenie":
+            "Device",
+        "Model":
+            "Model",
+        "Na televízor alebo projektor v tej istej sieti sa pošle %@ súborov.":
+            "%@ files will be sent to a TV or projector on the same network.",
+        "Nepodporované súbory (%@) sa preskočili.":
+            "Unsupported files (%@) were skipped.",
+        "Hľadám zariadenia…":
+            "Looking for devices…",
+        "Nenašlo sa nič. Počítač a televízor musia byť v tej istej sieti a firewall musí povoliť prichádzajúce spojenia. Podporované sú televízory a projektory s DLNA a Chromecast; AirPlay nájdete v Ovládacom centre macOS.":
+            "Nothing found. The computer and the TV must be on the same network and the firewall must allow incoming connections. TVs and projectors with DLNA and Chromecast are supported; AirPlay is in macOS Control Center.",
+        "Nájdené zariadenia: %@. Ak televízor nevidíte, skontrolujte, či je v tej istej sieti.":
+            "Devices found: %@. If you do not see your TV, check that it is on the same network.",
+        "Pripravujem snímky a súbory…":
+            "Preparing slides and files…",
+        "Na TV: %@":
+            "On TV: %@",
+        "Pripájam sa k zariadeniu…":
+            "Connecting to the device…",
+        "Predošlá položka (p)":
+            "Previous item (p)",
+        "O minútu späť (↓)":
+            "Back one minute (↓)",
+        "O 10 sekúnd späť (←)":
+            "Back 10 seconds (←)",
+        "Prehrať alebo pozastaviť (medzerník)":
+            "Play or pause (space)",
+        "O 10 sekúnd vpred (→)":
+            "Forward 10 seconds (→)",
+        "O minútu vpred (↑)":
+            "Forward one minute (↑)",
+        "Ďalšia položka (n)":
+            "Next item (n)",
+        "Zastaviť a zavrieť (Esc)":
+            "Stop and close (Esc)",
+        "Hlasitosť":
+            "Volume",
+        "Zoznam":
+            "List",
+        "Televízor sa k tomuto počítaču nedostane – povoľte prichádzajúce spojenia pre Python (macOS sa môže opýtať) vo firewalle a skontrolujte, či sú oba v tej istej sieti.":
+            "The TV cannot reach this computer – allow incoming connections for Python in the firewall (macOS may ask) and check that both are on the same network.",
+        "Prehráva sa":
+            "Playing",
+        "Načítava sa…":
+            "Loading…",
+        "Zastavené":
+            "Stopped",
+        "Chyba":
+            "Error",
+        "Pripravené":
+            "Ready",
+        "Bez názvu":
+            "Untitled",
+        "Do televízora sa dajú poslať len súbory z disku tohto počítača. Server, archív alebo výsledky hľadania najprv skopírujte do priečinka.":
+            "Only files from this computer’s disk can be sent to a TV. Copy files from a server, an archive or search results into a folder first.",
         "bajtov":
             "bytes",
         "%@ súborov, %@ priečinkov":

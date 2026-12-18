@@ -41,6 +41,22 @@ core = None  # modul rscc (nastaví run)
 import rsc_paths  # noqa: E402  prenosná verzia (leží vedľa; rscc ho importuje skôr, sys.path ho už má)
 
 EN = {
+    "Poslať do TV…": "Send to TV…",
+    "Poslať do TV alebo projektora": "Send to TV or Projector",
+    "Hľadám televízory a projektory v sieti…": "Looking for TVs and projectors on the network…",
+    "Nájdené: %d": "Found: %d",
+    "Nenašiel sa žiadny televízor ani projektor. Počítač aj zariadenie musia byť v tej istej sieti a firewall nesmie blokovať prichádzajúce spojenia. Podporované sú zariadenia s DLNA a Chromecast.":
+        "No TV or projector was found. The computer and the device must be on the same network and the firewall must not block incoming connections. Devices with DLNA and Chromecast are supported.",
+    "Previesť pre TV (ak súbor nejde prehrať)": "Convert for TV (if the file does not play)",
+    "Hľadať znova (R)": "Search again (R)", "Poslať": "Send",
+    "Na TV: %s": "On TV: %s", "Pripájam sa k zariadeniu…": "Connecting to the device…",
+    "Skok na čas (mm:ss alebo h:mm:ss, Enter): ": "Jump to time (mm:ss or h:mm:ss, Enter): ",
+    "Medzerník pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- hlasitosť · m stlmiť · n/p ďalšie/predošlé · g skok na čas · s alebo q koniec":
+        "Space pause · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- volume · m mute · n/p next/previous · g jump to time · s or q stop",
+    "Do TV alebo projektora sa dajú poslať len súbory z tohto počítača – skopírujte ich najprv do lokálneho priečinka.":
+        "Only files from this computer can be sent to a TV or projector – copy them to a local folder first.",
+    "Nie je čo poslať – označte video, hudbu, obrázky alebo prezentáciu (PDF, PPTX, ODP).":
+        "Nothing to send – select a video, music, pictures or a presentation (PDF, PPTX, ODP).",
     "Spustiť hneď popri ňom": "Start now alongside it",
     "Prenos zrušený – nič sa nezmenilo.": "Transfer cancelled – nothing changed.",
     "P pozastaviť / pokračovať · N spustiť hneď · - + posunúť vo fronte · Delete zrušiť · X vymazať dokončené · Esc": "P pause / resume · N start now · - + move in the queue · Delete cancel · X clear finished · Esc",
@@ -621,6 +637,7 @@ HELP_SK = """Rsync Commander v termináli – dva panely
   Alt+F7         hľadať súbory (aj na serveri) – výsledky v paneli ako zoznam: F3 F5 F6 F8, ⌫ späť;
                  v duplikátoch P = všetky do panela
   Alt+Enter      informácie o súbore alebo priečinku (aj F9 → Informácie)
+  F9 → Poslať do TV…  video, fotky alebo prezentácia na TV či projektor (DLNA, Chromecast); medzerník pauza, ←→ ∓10 s, ↑↓ ∓1 min
   Esc a číslica  namiesto F1–F10 (Esc 5 = F5), keď terminál F-klávesy neposiela
 
 Kopíruje a presúva sa do priečinka v druhom paneli; obsah sa po prenose overí kontrolnými súčtami.
@@ -651,6 +668,7 @@ HELP_EN = """Rsync Commander in the terminal – two panes
   Alt+F7         find files (also on a server) – results as a list in the pane: F3 F5 F6 F8, ⌫ back;
                  in duplicates P = all to the pane
   Alt+Enter      information about a file or folder (also F9 → Information)
+  F9 → Send to TV…  a video, photos or a presentation to a TV or projector (DLNA, Chromecast); space pauses, ←→ ∓10 s, ↑↓ ∓1 min
   Esc and a digit  instead of F1–F10 (Esc 5 = F5) when the terminal does not send F keys
 
 Copy and move go to the folder in the other pane; the contents are verified with checksums afterwards.
@@ -2902,6 +2920,266 @@ class InfoScreen(Dialog):
         self.dismiss(None)
 
 
+# MARK: - Poslať do TV alebo projektora (rsc_cast.py) ------------------------------------------------
+
+class CastDevicesScreen(Dialog):
+    """Výber televízora alebo projektora: zoznam sa plní naživo, hľadanie beží v démonovom vlákne (call_from_thread);
+    zastaralé nálezy (iné číslo hľadania) sa zahodia. Názvy zo siete idú vždy ako čistý text (core.safe + Text)."""
+    DEFAULT_CSS = """
+    CastDevicesScreen > Vertical { width: 80; }
+    CastDevicesScreen OptionList { height: auto; min-height: 3; max-height: 12; }
+    CastDevicesScreen #status { margin-bottom: 1; }
+    """
+    BINDINGS = [Binding("r", "search", show=False)]
+
+    def __init__(self, engine, last: dict, transcode: bool = False):
+        super().__init__()
+        self.engine, self.last, self.transcode = engine, last, transcode
+        self.devices: list[dict] = []
+        self.gen = 0
+        self.searching = False
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(Text(T("Poslať do TV alebo projektora")), classes="title")
+            yield Static(Text(""), id="status")
+            yield OptionList(id="devices")
+            yield Checkbox(T("Previesť pre TV (ak súbor nejde prehrať)"), self.transcode, id="transcode")
+            with Horizontal(classes="buttons"):
+                yield Button(T("Hľadať znova (R)"), id="again")
+                yield Button(T("Poslať"), id="send", variant="primary", disabled=True)
+                yield Button(T("Zrušiť"), id="no")
+
+    def on_mount(self) -> None:
+        self.query_one(OptionList).focus()
+        self.action_search()
+
+    def action_search(self) -> None:
+        if self.searching:
+            return
+        self.gen += 1
+        gen, app = self.gen, self.app
+        self.searching = True
+        self.devices.clear()
+        self.query_one(OptionList).clear_options()
+        self.query_one("#send", Button).disabled = True
+        self.query_one("#again", Button).disabled = True
+        self.query_one("#status", Static).update(Text(T("Hľadám televízory a projektory v sieti…")))
+
+        def work() -> None:
+            def deliver(function, *args) -> None:
+                try:
+                    app.call_from_thread(function, gen, *args)
+                except Exception:  # noqa: BLE001 – aplikácia už končí
+                    pass
+            try:
+                self.engine.discover(on_device=lambda device: deliver(self.found, device))
+            except Exception:  # noqa: BLE001 – chyba hľadania = prázdny zoznam
+                pass
+            deliver(self.searched)
+        threading.Thread(target=work, daemon=True).start()
+
+    def found(self, gen: int, device) -> None:
+        if gen != self.gen or not isinstance(device, dict) or any(d.get("id") == device.get("id") for d in self.devices):
+            return
+        self.devices.append(device)
+        kind = "Chromecast" if device.get("kind") == "chromecast" else "DLNA"
+        model = core.safe(str(device.get("model") or ""))
+        name = core.safe(str(device.get("name") or device.get("host") or "?"))
+        label = Text.assemble(name, ("  " + (model + " · " if model and model != name else "") + kind, "dim"))
+        options = self.query_one(OptionList)
+        options.add_option(Option(label, id=str(len(self.devices) - 1)))
+        if options.highlighted is None or (self.last.get("id") and self.last.get("id") == device.get("id")):
+            options.highlighted = len(self.devices) - 1
+        self.query_one("#send", Button).disabled = False
+        self.query_one("#status", Static).update(Text(T("Nájdené: %d") % len(self.devices)))
+
+    def searched(self, gen: int) -> None:
+        if gen != self.gen:
+            return
+        self.searching = False
+        self.query_one("#again", Button).disabled = False
+        if not self.devices:
+            self.query_one("#status", Static).update(Text(T(
+                "Nenašiel sa žiadny televízor ani projektor. Počítač aj zariadenie musia byť v tej istej sieti a firewall nesmie blokovať prichádzajúce spojenia. Podporované sú zariadenia s DLNA a Chromecast.")))
+
+    def choose(self) -> None:
+        index = self.query_one(OptionList).highlighted
+        if index is None or not 0 <= index < len(self.devices):
+            return
+        self.gen += 1   # oneskorené nálezy sa zahodia
+        self.dismiss({"device": self.devices[index], "transcode": bool(self.query_one("#transcode", Checkbox).value)})
+
+    def on_option_list_option_selected(self, _event) -> None:
+        self.choose()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "send":
+            self.choose()
+        elif event.button.id == "again":
+            self.action_search()
+        else:
+            self.action_cancel()
+
+    def action_cancel(self) -> None:
+        self.gen += 1
+        self.dismiss(None)
+
+
+class CastControlScreen(Dialog):
+    """Ovládanie prehrávania na TV (klávesy ako pri `rscc cast`). Relácia (rsc_cast.CastSession) beží vo vlastnom démonovom
+    vlákne a jej stavy sem chodia cez call_from_thread; zatvorenie okna a koniec rscc ju zastavia."""
+    DEFAULT_CSS = """
+    CastControlScreen > Vertical { width: 90; }
+    CastControlScreen #now { text-style: bold; }
+    CastControlScreen #msg { color: $warning; }
+    CastControlScreen #items { margin-top: 1; height: auto; max-height: 12; }
+    CastControlScreen #keys { color: $text-muted; margin-top: 1; }
+    CastControlScreen Input { display: none; }
+    CastControlScreen Input.shown { display: block; }
+    """
+    BINDINGS = [Binding("space", "toggle", show=False), Binding("left", "seek(-10)", show=False),
+                Binding("right", "seek(10)", show=False), Binding("down", "seek(-60)", show=False),
+                Binding("up", "seek(60)", show=False), Binding("plus,equals_sign", "volume(5)", show=False),
+                Binding("minus", "volume(-5)", show=False), Binding("m", "mute", show=False),
+                Binding("n", "next", show=False), Binding("p", "previous", show=False), Binding("g", "jump", show=False),
+                Binding("s,q,escape", "stop", show=False)]
+
+    def __init__(self, engine, device: dict, paths: list[str], transcode: bool, notes: list[str] | None = None):
+        super().__init__()
+        self.engine, self.device, self.paths, self.transcode = engine, device, paths, transcode
+        self.notes = notes or []
+        self.latest: dict = {}
+        self.titles: list[str] = []
+        self.session = None
+        self.closing = False
+        self.stopped = False
+
+    def compose(self) -> ComposeResult:
+        name = core.safe(str(self.device.get("name") or self.device.get("host") or "?"))
+        with Vertical():
+            yield Static(Text(T("Na TV: %s") % name), classes="title")
+            yield Static(Text(T("Pripájam sa k zariadeniu…")), id="now")
+            yield Static(Text(""), id="bar")
+            yield Static(Text("\n".join(core.safe(n) for n in self.notes)), id="notes")
+            yield Static(Text(""), id="msg")
+            yield Static(Text(""), id="items")
+            yield Input(placeholder=T("Skok na čas (mm:ss alebo h:mm:ss, Enter): "), id="jump", disabled=True)   # kým sa nezadáva, nechytá klávesy
+            yield Static(Text(T("Medzerník pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- hlasitosť · m stlmiť · n/p ďalšie/predošlé · g skok na čas · s alebo q koniec")), id="keys")
+
+    def on_mount(self) -> None:
+        engine, app = self.engine, self.app
+
+        def on_status(status: dict) -> None:   # z vlákna relácie
+            if self.closing:
+                return
+            try:
+                app.call_from_thread(self.show_status, status)
+            except Exception:  # noqa: BLE001 – aplikácia už končí
+                pass
+        try:
+            self.session = engine.CastSession(self.device, self.paths, ffmpeg=engine.find_tool("ffmpeg"), ffprobe=engine.find_tool("ffprobe"),
+                                              on_status=on_status, transcode=self.transcode)
+            core.keep_awake()
+            self.app.cast_screens.add(self)
+            self.session.start()
+        except Exception as problem:  # noqa: BLE001 – chyba sa ukáže v okne, zatvorí sa klávesom q
+            self.query_one("#msg", Static).update(Text(T("Chyba: %s") % core.safe(str(problem))))
+
+    def show_status(self, status) -> None:
+        if self.closing or not isinstance(status, dict):
+            return
+        self.latest.update(status)
+        if isinstance(status.get("items"), list):
+            self.titles = [str(i.get("title", "")) for i in status["items"] if isinstance(i, dict)]
+        state = self.latest
+        self.query_one("#now", Static).update(Text(core.cast_line(state)))
+        try:
+            position, duration = float(state.get("position") or 0), float(state.get("duration") or 0)
+        except (TypeError, ValueError):
+            position = duration = 0.0
+        width = 50
+        filled = max(0, min(width, int(width * position / duration))) if duration > 0 else 0
+        self.query_one("#bar", Static).update(Text(f"{core.clock(position)} {'█' * filled}{'░' * (width - filled)} {core.clock(duration or None)}"))
+        message = T("Chyba: %s") % core.safe(str(state["error"])) if state.get("error") else ""
+        if state.get("hint"):
+            message += ("\n" if message else "") + core.safe(str(state["hint"]))
+        self.query_one("#msg", Static).update(Text(message))
+        index = state.get("index") if isinstance(state.get("index"), int) else -1
+        if len(self.titles) > 1:
+            first = max(0, min(index - 4, len(self.titles) - 10))
+            rows = [("▶ " if n == index else "  ") + core.safe(title) for n, title in enumerate(self.titles) if first <= n < first + 10]
+            self.query_one("#items", Static).update(Text("\n".join(rows)))
+
+    def _call(self, name: str, *args) -> None:
+        if self.session is not None and not self.closing:
+            try:
+                getattr(self.session, name)(*args)
+            except Exception as problem:  # noqa: BLE001
+                self.query_one("#msg", Static).update(Text(T("Chyba: %s") % core.safe(str(problem))))
+
+    def action_toggle(self) -> None:
+        self._call("toggle")
+
+    def action_seek(self, seconds: int) -> None:
+        self._call("seek_by", seconds)
+
+    def action_volume(self, delta: int) -> None:
+        self._call("volume_by", delta)
+
+    def action_mute(self) -> None:
+        self._call("mute", not self.latest.get("muted"))
+
+    def action_next(self) -> None:
+        self._call("next")
+
+    def action_previous(self) -> None:
+        self._call("previous")
+
+    def action_jump(self) -> None:
+        field = self.query_one("#jump", Input)
+        field.value = ""
+        field.disabled = False
+        field.add_class("shown")
+        field.focus()
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        target = core.parse_clock(event.value)
+        self.hide_jump()
+        if target is not None:
+            self._call("seek_to", target)
+
+    def hide_jump(self) -> None:
+        field = self.query_one("#jump", Input)
+        field.remove_class("shown")
+        field.disabled = True
+        self.set_focus(None)
+
+    def action_stop(self) -> None:
+        if self.query_one("#jump", Input).has_class("shown"):
+            self.hide_jump()   # Esc pri zadávaní času len zruší zadávanie
+            return
+        self.shutdown()
+        self.dismiss(None)
+
+    def action_cancel(self) -> None:
+        self.action_stop()
+
+    def shutdown(self, wait: bool = False) -> None:
+        """Zastaví TV, zavrie server a zmaže dočasné súbory; opakované volanie nič nerobí. S wait počká krátko (koniec rscc)."""
+        session, self.closing = self.session, True
+        self.app.cast_screens.discard(self)
+        if session is not None and not self.stopped:
+            self.stopped = True
+            try:
+                session.stop(wait=wait, timeout=3.0) if wait else session.stop()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def on_unmount(self) -> None:
+        self.shutdown()
+
+
 class HelpScreen(Viewer):
     def __init__(self):
         text = {"sk": HELP_SK, "fr": HELP_FR, "es": HELP_ES, "cs": HELP_CS, "pl": HELP_PL}.get(core.LANG_CODE, HELP_EN)
@@ -3418,6 +3696,7 @@ class Commander(App):
         self.theme_key = self.settings.get("theme") if self.settings.get("theme") in THEMES else "modern"
         self.start = (left, right)
         self.escape_at = 0.0
+        self.cast_screens: set = set()   # bežiace ovládania TV (stop pri konci)
         self.jobs: list[Job] = []
         self.shred_tasks: list[ShredTask] = []
         sort = self.settings.get("sort")
@@ -3451,6 +3730,8 @@ class Commander(App):
         left, right = self.query_one("#left", Pane), self.query_one("#right", Pane)
         data = {"theme": self.theme_key, "hidden": self.show_hidden, "left": left.path, "right": right.path,
                 "sort": [self.active.sort_key, self.active.sort_reverse]}
+        if isinstance(self.settings.get("castDevice"), dict):
+            data["castDevice"] = self.settings["castDevice"]
         # Predvoľbu „samotné rscc otvorí panely“ rozhranie nevymýšľa: kým sa používateľ nerozhodol (otázka pri
         # prvom samotnom rscc), kľúč v súbore nie je.
         preference = core.panes_preference()
@@ -3687,6 +3968,7 @@ class Commander(App):
                    ("pack", T("Zbaliť do ZIP…")), ("shell", T("Príkazový riadok tu (Ctrl+O)")),
                    ("multi_rename", T("Hromadné premenovanie… (Ctrl+N)")), ("search", T("Hľadať súbory… (Alt+F7)")), ("duplicates", T("Hľadať duplikáty…")),
                    ("dir_size", T("Veľkosť priečinkov")), ("info", T("Informácie (Alt+Enter)")),
+                   ("cast", T("Poslať do TV…")),
                    ("tftp", T("TFTP – zariadenie v sieti…")), ("serial", T("Sériová konzola…")),
                    ("wipe_device", T("Vymazať USB kľúč, kartu alebo externý disk…")),
                    ("label_device", T("Premenovať USB kľúč, kartu alebo externý disk…")),
@@ -4938,6 +5220,34 @@ class Commander(App):
             title = T("Označené položky")
         self.push_screen(InfoScreen(title, state, job))
 
+    def action_cast(self) -> None:
+        """F9 → Poslať do TV…: vybrané súbory lokálneho panela (priečinok sa rozbalí o jednu úroveň) → výber zariadenia → ovládanie."""
+        pane = self.active
+        if pane.archive is not None or pane.virtual is not None or is_remote(pane.path):
+            self.notify(T("Do TV alebo projektora sa dajú poslať len súbory z tohto počítača – skopírujte ich najprv do lokálneho priečinka."),
+                        severity="warning", markup=False)
+            return
+        chosen = [e for e in pane.chosen() if e["name"] != ".."]
+        engine = core.cast_engine()
+        try:
+            paths, notes = core.cast_expand([join(pane.path, e["name"]) for e in chosen], engine)
+        except core.UsageError as problem:
+            self.notify(core.safe(str(problem)), severity="error", markup=False)
+            return
+        if not paths:
+            self.notify(T("Nie je čo poslať – označte video, hudbu, obrázky alebo prezentáciu (PDF, PPTX, ODP)."), severity="warning", markup=False)
+            return
+        last = self.settings.get("castDevice") if isinstance(self.settings.get("castDevice"), dict) else {}
+
+        def picked(choice) -> None:
+            if not choice:
+                return
+            device = choice["device"]
+            self.settings["castDevice"] = {"id": str(device.get("id", "")), "name": core.safe(str(device.get("name", "")))}
+            self.save_settings()
+            self.push_screen(CastControlScreen(engine, device, paths, choice["transcode"], notes))
+        self.push_screen(CastDevicesScreen(engine, last), picked)
+
     def action_dir_size(self) -> None:
         pane = self.active
         if pane.archive:
@@ -5086,6 +5396,8 @@ class Commander(App):
                                  T("Ukončiť"), danger=True), answered)
 
     def finish(self) -> None:
+        for screen in list(self.cast_screens):
+            screen.shutdown(wait=True)   # TV sa zastaví a server zavrie, kým rscc končí
         self.save_settings()
         self.askpass.close()
         self.exit()

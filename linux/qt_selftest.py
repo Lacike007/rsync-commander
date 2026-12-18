@@ -767,7 +767,8 @@ _binary.write_bytes(b"\0\1\2\3" * 300)
 _entry = rc.Entry("údaje.bin", str(_binary), False, 1200, int(_binary.stat().st_mtime))
 window.toggle_preview()
 pw.show_entry(window.left, _entry)
-check(wait(lambda: "Práva" in dict(pw.panel.rows) or "Atribúty" in dict(pw.panel.rows), 10)
+# Posledný riadok je Disk; na Windowse bežný súbor bez atribútov riadok Atribúty nemá.
+check(wait(lambda: "Disk" in dict(pw.panel.rows) and (WIN or "Práva" in dict(pw.panel.rows)), 10)
       and "1\u00a0200 bajtov" in dict(pw.panel.rows)["Veľkosť"], f"náhľad: binárny súbor ukáže presnú veľkosť ({pw.panel.rows})")
 window.toggle_preview()
 check(pw.panel.gen > 0 and not pw.isVisible(), "náhľad: zatvorenie zastaví prácu na pozadí")
@@ -781,7 +782,7 @@ window.show_info()
 iw = window.info_window
 _size = (look / "text.txt").stat().st_size
 check(iw.isVisible() and iw.windowTitle() == "text.txt", "informácie: okno sa otvorí s názvom súboru")
-check(wait(lambda: "Práva" in dict(iw.panel.rows) or "Atribúty" in dict(iw.panel.rows), 10), f"informácie: súbor má práva ({iw.panel.rows})")
+check(wait(lambda: "Disk" in dict(iw.panel.rows) and (WIN or "Práva" in dict(iw.panel.rows)), 10), f"informácie: súbor má práva ({iw.panel.rows})")
 _rows = dict(iw.panel.rows)
 check(_group(_size) + " bajtov" in _rows["Veľkosť"] and _rows["Cesta"] == str(look / "text.txt") and "Disk" in _rows,
       f"informácie: súbor má presnú veľkosť, cestu a disk ({_rows})")
@@ -5202,7 +5203,199 @@ finally:
     rc.rsc_paths._forget()
 check(not rc.rsc_paths.portable(), "po skúške prenosnej verzie je appka zase bežná inštalácia")
 
+# Poslať do TV alebo projektora: engine je nahradený záznamníkom, nič sa nehľadá ani neposiela po sieti
+from PySide6.QtCore import Qt, QEvent  # noqa: E402,F811
+from PySide6.QtGui import QKeyEvent  # noqa: E402,F811
+from PySide6.QtWidgets import QDialog  # noqa: E402
+_tv = base / "tv"
+(_tv / "albumy" / "hlbšie").mkdir(parents=True)
+for _name in ("b.mp4", "a.jpg", "poznámky.txt", "pieseň.mp3", "prednáška.pdf"):
+    (_tv / _name).write_bytes(b"x" * 10)
+for _name in ("2.jpg", "1.jpg", ".skryty.jpg"):
+    (_tv / "albumy" / _name).write_bytes(b"x")
+(_tv / "albumy" / "hlbšie" / "3.jpg").write_bytes(b"x")
+_DEVICES = [{"id": "uuid:a", "kind": "dlna", "name": "Obývačka", "model": "Model A", "host": "192.168.1.5", "port": 80},
+            {"id": "cc:b", "kind": "chromecast", "name": "Zasadačka", "model": "Chromecast", "host": "192.168.1.6", "port": 8009}]
+_cast_log: list = []
+_sessions: list = []
+
+
+class _FakeSession:
+    def __init__(self, device, items, *, ffmpeg=None, ffprobe=None, on_status=None, transcode=False, start_index=0):
+        self.device, self.items, self.ffmpeg, self.ffprobe, self.transcode = device, list(items), ffmpeg, ffprobe, transcode
+        self.on_status = on_status
+        _sessions.append(self)
+
+    def start(self):
+        _cast_log.append(("start",))
+
+
+def _recorder(name):
+    return lambda self, *args: _cast_log.append((name, *args))
+
+
+for _method in ("play", "pause", "toggle", "seek_to", "seek_by", "next", "previous", "jump", "set_volume", "volume_by", "mute", "stop"):
+    setattr(_FakeSession, _method, _recorder(_method))
+
+
+def _fake_discover(timeout=3.0, on_device=None):
+    for device in _DEVICES:
+        if on_device:
+            on_device(dict(device))
+    return [dict(d) for d in _DEVICES]
+
+
+_real_cast = (rc.rsc_cast.discover, rc.rsc_cast.CastSession, rc.rsc_cast.classify)
+rc.rsc_cast.discover, rc.rsc_cast.CastSession = _fake_discover, _FakeSession
+rc.rsc_cast.classify = lambda path: {"mp4": "video", "mp3": "audio", "jpg": "image"}.get(path.rsplit(".", 1)[-1].lower())
+_dialog_rows: list = []
+_dialog_state: dict = {}
+
+
+def _fake_exec(self):
+    wait(lambda: self.list.count() == 2 and self.refresh_button.isEnabled(), 10)
+    _dialog_rows[:] = [self.list.item(i).text() for i in range(self.list.count())]
+    _dialog_state.update(row=self.list.currentRow(), convert=self.convert.isChecked(), send=self.send_button.isEnabled())
+    if _dialog_state.get("pick") is not None:
+        self.list.setCurrentRow(_dialog_state["pick"])
+    self.convert.setChecked(bool(_dialog_state.get("want_convert")))
+    self.accept()
+    return QDialog.DialogCode.Accepted
+
+
+_real_dialog_exec = rc.CastDeviceDialog.exec
+rc.CastDeviceDialog.exec = _fake_exec
+_infos: list = []
+_real_info = QMessageBox.information
+QMessageBox.information = staticmethod(lambda parent, title, text="", *a, **k: _infos.append(text))
+
+window.left.navigate(str(_tv))
+wait(lambda: idle(window))
+select(window.left, ["b.mp4", "albumy", "poznámky.txt", "pieseň.mp3"])
+_dialog_state.update(pick=1, want_convert=True)
+window.send_to_tv()
+cw = window.cast_window
+check(cw is not None and cw.isVisible() and cw.windowTitle() == "Na TV: Zasadačka", "TV: po Poslať sa otvorí ovládacie okno s názvom zariadenia")
+check(len(_dialog_rows) == 2 and "Obývačka" in _dialog_rows[0] and "DLNA" in _dialog_rows[0] and "Chromecast" in _dialog_rows[1]
+      and "Model A" in _dialog_rows[0] and _dialog_state["send"], f"TV: dialóg sa naplní zo zistených zariadení ({_dialog_rows})")
+check(wait(lambda: _sessions and ("start",) in _cast_log, 10), "TV: vznikne relácia a spustí sa")
+_s = _sessions[-1]
+check(_s.device["id"] == "cc:b" and _s.transcode is True, "TV: relácia dostane vybrané zariadenie a voľbu Previesť")
+check(_s.items == [str(_tv / "b.mp4"), str(_tv / "albumy" / "1.jpg"), str(_tv / "albumy" / "2.jpg"), str(_tv / "pieseň.mp3")],
+      f"TV: položky = označené súbory, priečinok rozbalený o jednu úroveň podľa názvu, text a skryté preskočené ({_s.items})")
+check("1" in cw.note.text(), f"TV: poznámka o preskočených súboroch ({cw.note.text()})")
+check(_s.ffmpeg == rc.whisper_tool("ffmpeg") and _s.ffprobe == rc.whisper_tool("ffprobe"), "TV: ffmpeg a ffprobe sa hľadajú bezpečným vyhľadávaním appky")
+check(rc.SCHEDULER is not None and rc.SCHEDULER.guard.held and cw in rc.ACTIVE_CASTS, "TV: kým sa posiela, počítač nezaspí (SleepGuard)")
+_s.on_status({"state": "playing", "index": 1, "count": 4, "title": "Fotky z dovolenky", "position": 65, "duration": 600,
+              "volume": 30, "muted": True, "device": "Zasadačka", "error": None, "hint": None})
+check(wait(lambda: cw.clock.text() == "1:05 / 10:00", 10), f"TV: čas a dĺžka zo stavu ({cw.clock.text()})")
+check("Fotky z dovolenky" in cw.title.text() and "(2/4)" in cw.title.text() and cw.volume.value() == 30 and cw.mute.isChecked()
+      and cw.position.maximum() == 600 and cw.position.value() == 65, "TV: názov, n/m, hlasitosť, ticho a poloha podľa stavu")
+check(cw.playlist.count() == 4 and cw.playlist.currentRow() == 1, "TV: zoznam položiek ukazuje aktuálnu")
+check(cw.status_line.text() == "Prehráva sa", f"TV: stavový riadok ({cw.status_line.text()})")
+
+
+def _calls(expected, what):
+    ok = wait(lambda: len(_cast_log) >= len(expected) and _cast_log[-len(expected):] == expected, 10)
+    check(ok, f"TV: {what} ({_cast_log[-len(expected):]})")
+
+
+def _key(key, text=""):
+    cw.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, key, Qt.KeyboardModifier.NoModifier, text))
+
+
+_cast_log.clear()
+for _button in ("toggle", "back10s", "fwd10s", "back1m", "fwd1m", "next", "previous"):
+    cw.buttons[_button].click()
+_calls([("toggle",), ("seek_by", -10), ("seek_by", 10), ("seek_by", -60), ("seek_by", 60), ("next",), ("previous",)],
+       "tlačidlá volajú správne metódy v poradí")
+_cast_log.clear()
+for _k, _t in ((Qt.Key.Key_Space, " "), (Qt.Key.Key_Left, ""), (Qt.Key.Key_Right, ""), (Qt.Key.Key_Down, ""), (Qt.Key.Key_Up, ""),
+               (Qt.Key.Key_Plus, "+"), (Qt.Key.Key_Minus, "-"), (Qt.Key.Key_N, "n"), (Qt.Key.Key_P, "p")):
+    _key(_k, _t)
+_calls([("toggle",), ("seek_by", -10), ("seek_by", 10), ("seek_by", -60), ("seek_by", 60), ("volume_by", 5), ("volume_by", -5),
+        ("next",), ("previous",)], "klávesy: medzerník, šípky, +/-, n/p")
+_cast_log.clear()
+_key(Qt.Key.Key_M, "m")
+_calls([("mute", False)], "klávesa m prepne ticho")
+cw.mute.click()
+_calls([("mute", True)], "tlačidlo ticha")
+cw.position.setValue(42)
+cw._seek_released()
+cw.volume.setValue(55)
+cw._volume_released()
+cw.playlist.setCurrentRow(2)
+cw.playlist.itemDoubleClicked.emit(cw.playlist.item(2))
+_calls([("seek_to", 42), ("set_volume", 55), ("jump", 2)], "posuvníky a dvojklik v zozname")
+_cast_log.clear()
+_key(Qt.Key.Key_Escape)
+check(wait(lambda: ("stop",) in _cast_log, 10) and not cw.isVisible(), "TV: Esc zastaví TV a zatvorí okno")
+check(not rc.ACTIVE_CASTS and not rc.SCHEDULER.guard.held, "TV: po zastavení sa zámok spánku uvoľní")
+check(wait(lambda: not Path(cw.folder).exists(), 10), "TV: súkromný priečinok je zmazaný")
+
+# Druhé posielanie: pamätá si zariadenie; prezentácia sa pošle ako strany
+_slide_pages = [str(base / f"strana-{n}.jpg") for n in (1, 2, 3)]
+for _p in _slide_pages:
+    Path(_p).write_bytes(b"x")
+_real_render = rc.cast_render_pdf
+rc.cast_render_pdf = lambda pdf, folder: list(_slide_pages)
+_sessions.clear()
+_cast_log.clear()
+select(window.left, ["prednáška.pdf", "b.mp4"])
+_dialog_state.update(pick=None, want_convert=False)
+window.send_to_tv()
+cw2 = window.cast_window
+check(cw2 is not cw and wait(lambda: _sessions and ("start",) in _cast_log, 10), "TV: druhé posielanie otvorí nové okno")
+check(_dialog_state["row"] == 1 and _dialog_state["convert"] is True, f"TV: dialóg si pamätá posledné zariadenie a voľbu ({_dialog_state})")
+check(_sessions[-1].items == _slide_pages + [str(_tv / "b.mp4")] and _sessions[-1].transcode is False,
+      f"TV: prezentácia sa pošle ako strany, potom video ({_sessions[-1].items})")
+check(wait(lambda: cw2.playlist.count() == 4, 10) and [cw2.playlist.item(i).text() for i in range(3)] == ["Snímka 1/3", "Snímka 2/3", "Snímka 3/3"],
+      "TV: strany sú v zozname ako Snímka n/m")
+cw2.close()
+check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zatvorenie okna zastaví TV")
+check(json.loads(str(window.settings.value("castDevice")))["id"] == "cc:b", "TV: posledné zariadenie je v nastaveniach")
+
+# Chyby: bez pdftoppm, nič na poslanie, vzdialený panel, chyba v relácii, nápoveda o firewalle
+rc.cast_render_pdf = _real_render
+_real_tool = rc.whisper_tool
+rc.whisper_tool = lambda name: None
+try:
+    rc.cast_render_pdf(str(_tv / "prednáška.pdf"), str(base))
+    check(False, "TV: bez pdftoppm treba hlásenie")
+except RuntimeError as problem:
+    check("pdftoppm" in str(problem), f"TV: bez pdftoppm jasné hlásenie ({problem})")
+finally:
+    rc.whisper_tool = _real_tool
+_infos.clear()
+select(window.left, ["poznámky.txt"])
+window.send_to_tv()
+check(len(_infos) == 1 and "Nie je čo poslať" in _infos[0], f"TV: súbor, ktorý sa nedá poslať, dá hlásenie ({_infos})")
+_plain_prop = rc.Pane.plain
+rc.Pane.plain = property(lambda self: False)
+_infos.clear()
+window.send_to_tv()
+rc.Pane.plain = _plain_prop
+check(len(_infos) == 1 and "len súbory z tohto počítača" in _infos[0], f"TV: vzdialený panel dá hlásenie ({_infos})")
+_sessions.clear()
+_cast_log.clear()
+_dialog_state.update(pick=0)
+select(window.left, ["b.mp4"])
+window.send_to_tv()
+cw3 = window.cast_window
+check(wait(lambda: _sessions and ("start",) in _cast_log, 10), "TV: tretie okno")
+_sessions[-1].on_status({"state": "error", "error": "TV odmietla súbor"})
+check(wait(lambda: "TV odmietla súbor" in cw3.status_line.text(), 10), f"TV: chyba z engine sa ukáže v stavovom riadku ({cw3.status_line.text()})")
+cw3.hint_timer.stop()
+cw3._firewall_hint()
+check("firewall" in cw3.status_line.text(), "TV: nápoveda o firewalle")
+rc.rsc_cast.discover, rc.rsc_cast.CastSession, rc.rsc_cast.classify = _real_cast
+rc.CastDeviceDialog.exec = _real_dialog_exec
+QMessageBox.information = _real_info
+_cast_log.clear()   # cw3 ostáva otvorené: zatvorenie hlavného okna ho musí zastaviť
+
+
 window.close()
+check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zatvorenie hlavného okna zastaví TV")
 rc.release_clipboard()
 shutil.rmtree(base, ignore_errors=True)
 QSettings("rsync-commander", "rsync-commander-selftest").clear()

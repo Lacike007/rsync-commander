@@ -174,6 +174,7 @@ refuses() { local name="$1"; shift; if "$@" > "$WORK/out.txt" 2>&1; then fail "$
 [[ $MAC == 1 ]] && refuses "--trash odmietne domovský priečinok" "$BIN" --trash "$HOME"
 check "panel sa obnoví sám pri zmene v priečinku (--watch-selftest)" "$BIN" --watch-selftest
 check "informácie o súbore: práva, Quick Look, ffprobe, počítanie priečinka (--info-selftest)" "$BIN" --info-selftest
+check "posielanie do TV: klient JSON riadkov proti falošnému motoru, nepriateľské riadky, zabitie podprocesu, výber a snímky (--cast-selftest)" "$BIN" --cast-selftest
 optional "Kľúčenka (--keychain-selftest)" "$BIN" --keychain-selftest
 optional "vydávanie hesla (--askpass-selftest)" "$BIN" --askpass-selftest
 
@@ -669,6 +670,11 @@ if command -v python3 > /dev/null; then
         pass "informácie o súbore (linux/info_selftest.py)"
     else
         fail "informácie o súbore (linux/info_selftest.py)"; grep -v "^ok" "$WORK/info.txt" | sed \'s/^/        /\'
+    fi
+    if python3 "$ROOT/linux/cast_selftest.py" > "$WORK/cast.txt" 2>&1; then
+        pass "poslať do TV (linux/cast_selftest.py)"
+    else
+        fail "poslať do TV (linux/cast_selftest.py)"; grep -v "^ok" "$WORK/cast.txt" | sed 's/^/        /'
     fi
 fi
 

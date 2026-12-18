@@ -181,6 +181,9 @@ jobs:
           # Informácie o súbore (rsc_info.py): EXIF, ffprobe, počítanie priečinka.
           python linux\info_selftest.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Poslať do TV (rsc_cast.py): predstieraný DLNA prehrávač a Chromecast na 127.0.0.1, nič nejde do siete.
+          python linux\cast_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           # rscc v termináli: príkazy bez rozhrania aj dvojpanelové rozhranie (Textual je nainštalovaný vyššie).
           python linux\rscc_selftest.py
           if ($LASTEXITCODE -ne 0) { exit 1 }

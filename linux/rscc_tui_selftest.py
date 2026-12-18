@@ -430,9 +430,10 @@ async def main() -> int:
             lp.table.move_cursor(row=names(lp).index("x3.txt"))
             await app.run_action("info")
             await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.InfoScreen))
-            await wait_for(pilot, lambda: "Práva" in dict(app.screen.rows_shown) or "Atribúty" in dict(app.screen.rows_shown))
+            # Na Windowse bežný súbor bez atribútov riadok Atribúty nemá (prázdne údaje sa vynechávajú); posledný je Disk.
+            await wait_for(pilot, lambda: "Disk" in dict(app.screen.rows_shown))
             shown = dict(app.screen.rows_shown)
-            check("1 bajtov" in shown.get("Veľkosť", "") and shown.get("Typ") == "TXT" and ("Práva" in shown or "Atribúty" in shown),
+            check("1 bajtov" in shown.get("Veľkosť", "") and shown.get("Typ") == "TXT" and (os.name == "nt" or "Práva" in shown),
                   f"informácie: súbor (F9 → Informácie) ({shown})")
             await pilot.press("escape")
             await pilot.pause()
@@ -450,6 +451,124 @@ async def main() -> int:
             check(isinstance(app.screen, rscc_tui.Choose) and "info" in [o.id for o in app.screen.query_one(rscc_tui.OptionList).options],
                   "informácie: položka v ponuke F9")
             await pilot.press("escape")
+
+            # Poslať do TV (F9): engine je nahradený záznamníkom, nič sa nehľadá ani neposiela po sieti
+            import threading as _threading
+            cast_log: list = []
+            cast_sessions: list = []
+
+            class FakeSession:
+                def __init__(self, device, items, **kwargs):
+                    self.device, self.items, self.kwargs = device, list(items), kwargs
+                    cast_sessions.append(self)
+
+                def start(self):
+                    cast_log.append(("start",))
+
+                def stop(self, wait=False, timeout=10.0):
+                    cast_log.append(("stop", wait))
+
+            for _name in ("toggle", "seek_to", "seek_by", "next", "previous", "jump", "set_volume", "volume_by", "mute"):
+                setattr(FakeSession, _name, (lambda name: lambda self, *args: cast_log.append((name, *args)))(_name))
+
+            class FakeEngine:
+                CastSession = FakeSession
+
+                @staticmethod
+                def classify(path):
+                    return "image" if path.endswith(".jpg") else None
+
+                @staticmethod
+                def find_tool(name):
+                    return None
+
+                @staticmethod
+                def discover(timeout=3.0, on_device=None):
+                    for device in ({"id": "uuid:a", "kind": "dlna", "name": "[bold red]Obývačka[/]", "model": "Model A", "host": "192.168.1.5"},
+                                   {"id": "cc:b", "kind": "chromecast", "name": "Zasadačka", "model": "Chromecast", "host": "192.168.1.6"}):
+                        on_device(dict(device))
+                    return []
+
+            real_engine, real_awake = rscc.cast_engine, rscc.keep_awake
+            rscc.cast_engine = lambda: FakeEngine
+            rscc.keep_awake = lambda: cast_log.append(("awake",))
+            try:
+                lp.selected = {"Photos", "x3.txt"}
+                await app.run_action("cast")
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.CastDevicesScreen) and len(app.screen.devices) == 2)
+                check(isinstance(app.screen, rscc_tui.CastDevicesScreen) and len(app.screen.devices) == 2, "TV: zoznam zariadení sa naplní naživo")
+                devices_list = app.screen.query_one(rscc_tui.OptionList)
+                labels = [str(devices_list.get_option_at_index(i).prompt) for i in range(2)]
+                check("[bold red]Obývačka[/]" in labels[0] and "DLNA" in labels[0] and "Chromecast" in labels[1],
+                      f"TV: názov zo siete sa zobrazí doslova ({labels})")
+                app.screen.query_one("#transcode", rscc_tui.Checkbox).value = True
+                devices_list.highlighted = 1
+                await pilot.press("enter")
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.CastControlScreen) and cast_sessions)
+                control = app.screen
+                check(isinstance(control, rscc_tui.CastControlScreen) and cast_sessions[-1].device["id"] == "cc:b"
+                      and cast_sessions[-1].kwargs.get("transcode") is True, "TV: Poslať otvorí ovládanie s vybraným zariadením a voľbou Previesť")
+                check(cast_sessions[-1].items == [str(left / "Photos" / "a.jpg")] and ("start",) in cast_log and ("awake",) in cast_log,
+                      f"TV: položky = označené súbory (priečinok rozbalený, ostatné preskočené), relácia sa spustila ({cast_sessions[-1].items})")
+                check(app.settings.get("castDevice", {}).get("id") == "cc:b", "TV: posledné zariadenie sa zapamätá")
+                _threading.Thread(target=lambda: cast_sessions[-1].kwargs["on_status"]({
+                    "state": "playing", "index": 0, "count": 1, "title": "[b]Fotky[/b]", "position": 65, "duration": 130,
+                    "volume": 30, "muted": False, "error": "", "hint": "Povoľte firewall"}), daemon=True).start()
+                await wait_for(pilot, lambda: "65" not in str(control.query_one("#now").render()) and "1:05" in str(control.query_one("#bar").render()))
+                now_text, bar_text = str(control.query_one("#now").render()), str(control.query_one("#bar").render())
+                check("[b]Fotky[/b]" in now_text and "1:05" in bar_text and "2:10" in bar_text and "█" in bar_text
+                      and "Povoľte firewall" in str(control.query_one("#msg").render()), f"TV: stav sa zobrazí ({now_text!r} {bar_text!r})")
+                cast_log.clear()
+                for key in ("space", "left", "right", "down", "up", "plus", "minus", "m", "n", "p"):
+                    await pilot.press(key)
+                check(cast_log == [("toggle",), ("seek_by", -10), ("seek_by", 10), ("seek_by", -60), ("seek_by", 60), ("volume_by", 5),
+                                   ("volume_by", -5), ("mute", True), ("next",), ("previous",)], f"TV: klávesy volajú správne metódy ({cast_log})")
+                cast_log.clear()
+                await pilot.press("g")
+                await pilot.press("1", "colon", "3", "0", "enter")
+                await pilot.pause()
+                check(cast_log == [("seek_to", 90.0)], f"TV: g a čas skočí na 1:30 ({cast_log})")
+                cast_log.clear()
+                await pilot.press("g")
+                await pilot.press("escape")
+                await pilot.pause()
+                check(isinstance(app.screen, rscc_tui.CastControlScreen) and not cast_log, "TV: Esc pri zadávaní času len zruší zadávanie")
+                await pilot.press("q")
+                await pilot.pause()
+                check(not isinstance(app.screen, rscc_tui.CastControlScreen) and ("stop", False) in cast_log and not app.cast_screens,
+                      f"TV: q zastaví TV a zavrie ovládanie ({cast_log})")
+                # znova: zariadenie je predvolené; koniec rscc zastaví TV (s čakaním)
+                cast_log.clear()
+                await app.run_action("cast")
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.CastDevicesScreen) and len(app.screen.devices) == 2)
+                check(app.screen.query_one(rscc_tui.OptionList).highlighted == 1, "TV: posledné zariadenie je predvybrané")
+                await pilot.press("enter")
+                await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.CastControlScreen) and app.cast_screens)
+                real_exit, app.exit = app.exit, lambda *a, **k: None
+                real_close, app.askpass.close = app.askpass.close, lambda: None   # finish() by zavrelo askpass, ktorý ešte treba
+                try:
+                    app.finish()
+                finally:
+                    app.exit, app.askpass.close = real_exit, real_close
+                check(("stop", True) in cast_log, f"TV: koniec rscc zastaví TV a počká ({cast_log})")
+                await pilot.press("escape")
+                await pilot.pause()
+                # nič na poslanie a vzdialený panel
+                notices = []
+                real_notify = app.notify
+                app.notify = lambda message, **kwargs: notices.append(str(message))
+                lp.selected = {"x3.txt"}
+                await app.run_action("cast")
+                check(any("Nie je čo poslať" in n for n in notices), f"TV: súbor, ktorý sa nedá poslať, dá hlásenie ({notices})")
+                notices.clear()
+                real_path, lp.path = lp.path, "srv:/x"
+                await app.run_action("cast")
+                lp.path = real_path
+                check(any("len súbory z tohto počítača" in n for n in notices), f"TV: vzdialený panel dá hlásenie ({notices})")
+                app.notify = real_notify
+            finally:
+                rscc.cast_engine, rscc.keep_awake = real_engine, real_awake
+                lp.selected.clear()
 
             # archív ako priečinok: Enter, náhľad, F5 von (dočasné sa zmaže), len na čítanie, rozbaliť, zbaliť
             import zipfile

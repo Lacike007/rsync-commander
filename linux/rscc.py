@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import plistlib
+import queue
 import re
 import secrets
 import shlex
@@ -458,6 +459,33 @@ EN = {
     "Hľadám USB kľúče, karty a externé disky…": "Looking for USB sticks, cards and external disks…",
     "Premenovávam…": "Renaming…",
     "Premenovať USB kľúč, kartu alebo externý disk…": "Rename USB Stick, Card or External Disk…",
+    "Hľadám televízory a projektory v sieti…": "Looking for TVs and projectors on the network…",
+    "Medzerník pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- hlasitosť · m stlmiť · n/p ďalšie/predošlé · g skok na čas · s alebo q koniec":
+        "Space pause · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- volume · m mute · n/p next/previous · g jump to a time · s or q stop",
+    "Na ktoré? (číslo): ": "Which one? (number): ",
+    "Nenašiel som zariadenie (je zapnuté a v tej istej sieti? Firewall? VPN?).":
+        "I did not find the device (is it on and on the same network? Firewall? VPN?).",
+    "Nenašiel som žiadne zariadenie (je zapnuté a v tej istej sieti? Firewall? VPN?).":
+        "I did not find any device (is it on and on the same network? Firewall? VPN?).",
+    "Neplatná cesta k nástroju %s.": "Invalid path to the tool %s.",
+    "Neplatná hodnota: %s": "Invalid value: %s",
+    "Neplatný JSON.": "Invalid JSON.",
+    "Neznáme zariadenie (najprv discover).": "Unknown device (run discover first).",
+    "Neznámy príkaz: %s": "Unknown command: %s",
+    "Nič sa neposiela.": "Nothing is being sent.",
+    "Nájdených je viac zariadení – vyberte jedno cez --to NÁZOV alebo IP (zoznam: rscc cast --list).":
+        "Several devices were found – choose one with --to NAME or IP (list: rscc cast --list).",
+    "Použitie: rscc cast --list": "Usage: rscc cast --list",
+    "Použitie: rscc cast [--to NÁZOV|IP] [--transcode] SÚBOR…": "Usage: rscc cast [--to NAME|IP] [--transcode] FILE…",
+    "Použitie: rscc cast-serve": "Usage: rscc cast-serve",
+    "Požiadavka nemá príkaz.": "The request has no command.",
+    "Preskočené (nepodporovaný druh): %s": "Skipped (unsupported kind): %s",
+    "Priečinok sa nedá prečítať: %s": "The folder cannot be read: %s",
+    "Príkaz zlyhal: %s": "The command failed: %s",
+    "Riadok je príliš dlhý.": "The line is too long.",
+    "Skok na čas (mm:ss alebo h:mm:ss, Enter): ": "Jump to time (mm:ss or h:mm:ss, Enter): ",
+    "Súbor neexistuje: %s": "The file does not exist: %s",
+    "Zoznam súborov je neplatný.": "The file list is invalid.",
 }
 
 LANG_CODE = "en"
@@ -2835,6 +2863,7 @@ Použitie:
   rscc rm CESTA…             zmazať: do Koša, --permanent natrvalo, --overwrite prepísať a zmazať
   rscc wipe-device …         vymazať USB kľúč, kartu alebo externý disk (prepísať nulami a naformátovať, alebo len naformátovať)
   rscc label-device …        premenovať USB kľúč, kartu alebo externý disk (len meno, súbory ostanú)
+  rscc cast [--to X] SÚBOR…  poslať video, fotky alebo prezentáciu na TV či projektor (DLNA, Chromecast): rscc cast --help
   rscc pair …                prístup medzi dvoma servermi (prenos server → server): check, setup, forget
   rscc mcp                   nástroje pre aplikácie s AI (Claude …): rscc mcp --help
   rscc ui [ĽAVÝ [PRAVÝ]]     dva panely ako v mc (F5 kopírovať, F6 presunúť, F10 koniec)
@@ -2930,6 +2959,19 @@ rscc fav remove MENO|CESTA
 Obľúbené priečinky a servery – ten istý zoznam ako v okne appky. V príkazoch sa dajú použiť ako +meno.
 Na serveri bez okna sa zoznam uloží tam, kde ho okno nájde, keď ho niekto doinštaluje. Heslá sa do obľúbených
 nikdy neukladajú.""",
+        "cast": """rscc cast [--to NÁZOV|IP] [--transcode] SÚBOR…
+rscc cast --list
+Pošle video, hudbu, fotky alebo prezentáciu (PDF; PPTX, ODP cez LibreOffice) na televízor alebo projektor v tej istej sieti
+(DLNA aj Chromecast), bez kábla. Priečinok sa rozbalí na svoje súbory s médiami (jedna úroveň, podľa mena).
+Ovládanie z klávesnice: medzerník pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- hlasitosť · m stlmiť · n/p ďalšie/predošlé
+· g skok na čas · s alebo q koniec.
+      --list        len vypíše nájdené zariadenia (meno, druh, model, adresa)
+      --to X        zariadenie podľa časti mena alebo adresy (inak sa vyberie jediné nájdené, alebo sa opýta)
+      --transcode   previesť pre TV (ffmpeg), keď televízor súbor nevie prehrať; inak sa to skúsi samo, ak ho odmietne
+Počítač ostane hore, kým sa vysiela; po konci sa server zavrie. Firewall môže pýtať povolenie prichádzajúcich spojení.
+Kód 0 = hotovo, 1 = zariadenie sa nenašlo alebo zlyhalo, 3 = zlé použitie, 130 = prerušené (Ctrl+C).""",
+        "cast-serve": """rscc cast-serve
+Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Uložené heslá k serverom pre celý počítač. Zmeniť môže len root alebo správca (sudo, vo Windowse terminál
@@ -2960,6 +3002,7 @@ Usage:
   rscc rm PATH…              delete: to the Trash, --permanent for good, --overwrite overwrite and delete
   rscc wipe-device …         erase a USB stick, card or external disk (overwrite with zeros and format, or just format)
   rscc label-device …        rename a USB stick, card or external disk (name only, files stay)
+  rscc cast [--to X] FILE…   send a video, photos or a presentation to a TV or projector (DLNA, Chromecast): rscc cast --help
   rscc pair …                access between two servers (server → server transfers): check, setup, forget
   rscc mcp                   tools for AI applications (Claude …): rscc mcp --help
   rscc ui [LEFT [RIGHT]]     two panes like mc (F5 copy, F6 move, F10 quit)
@@ -3056,6 +3099,18 @@ rscc fav remove NAME|PATH
 Favorite folders and servers – the same list as in the app window. Use them in commands as +name.
 On a server without the window the list is stored where the window finds it if it is installed later.
 Passwords are never stored in favorites.""",
+        "cast": """rscc cast [--to NAME|IP] [--transcode] FILE…
+rscc cast --list
+Sends a video, music, photos or a presentation (PDF; PPTX, ODP through LibreOffice) to a TV or projector on the same
+network (DLNA and Chromecast), without a cable. A folder expands to its media files (one level, sorted by name).
+Keys: space pause · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- volume · m mute · n/p next/previous · g jump to a time · s or q stop.
+      --list        only list the devices found (name, kind, model, address)
+      --to X        the device by part of its name or its address (otherwise the only one found, or it asks)
+      --transcode   convert for the TV (ffmpeg) when it cannot play the file; otherwise this is tried once if it refuses it
+The computer stays awake while sending; the server closes at the end. The firewall may ask to allow incoming connections.
+Code 0 = done, 1 = no device found or it failed, 3 = bad usage, 130 = interrupted (Ctrl+C).""",
+        "cast-serve": """rscc cast-serve
+For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Saved server passwords for the whole computer. Only root or an administrator can change it (sudo, on Windows a
@@ -3605,9 +3660,543 @@ def help_text(topic: str = "main") -> str:
 
 # MARK: - Spustenie -------------------------------------------------------------------------------
 
+# MARK: - Poslať do TV alebo projektora (rsc_cast.py) ---------------------------------------------
+
+def cast_engine():
+    import rsc_cast
+    rsc_cast.T = T
+    EN.update(rsc_cast.EN_TEXTS)
+    return rsc_cast
+
+
+def cast_expand(paths: list[str], engine) -> tuple[list[str], list[str]]:
+    """Súbory z príkazu: priečinok sa rozbalí na svoje súbory s médiami (jedna úroveň, podľa mena), nepodporované sa
+    preskočia s poznámkou. -> (absolútne cesty, poznámky)"""
+    out: list[str] = []
+    notes: list[str] = []
+    for raw in paths:
+        full = os.path.abspath(raw)
+        if os.path.isdir(full) and not os.path.islink(full):
+            try:
+                names = sorted(os.listdir(full), key=str.lower)
+            except OSError:
+                notes.append(T("Priečinok sa nedá prečítať: %s") % safe(raw))
+                continue
+            for name in names:
+                child = os.path.join(full, name)
+                if not name.startswith(".") and engine.classify(child) and os.path.isfile(child) and not os.path.islink(child):
+                    out.append(child)
+            continue
+        if not os.path.isfile(full):
+            raise UsageError(T("Súbor neexistuje: %s") % safe(raw))
+        if engine.classify(full) is None:
+            notes.append(T("Preskočené (nepodporovaný druh): %s") % safe(raw))
+            continue
+        out.append(os.path.realpath(full))   # súbor vybral používateľ sám; server odkazy nenasleduje, preto skutočná cesta
+    return out, notes
+
+
+def cast_pick(devices: list[dict], want: str | None, tty: bool) -> dict | None:
+    """Zariadenie podľa --to (adresa alebo časť mena); bez --to jediné nájdené, inak sa pýta (v termináli)."""
+    if want:
+        needle = want.lower()
+        hits = [d for d in devices if d["host"] == want or needle in d["name"].lower()]
+        return hits[0] if hits else None
+    if len(devices) == 1:
+        return devices[0]
+    if not devices:
+        return None
+    if not tty:
+        raise UsageError(T("Nájdených je viac zariadení – vyberte jedno cez --to NÁZOV alebo IP (zoznam: rscc cast --list)."))
+    for number, device in enumerate(devices, 1):
+        print(f" {number:>2}  {safe(device['name'])}  ({device['kind']}, {safe(device['host'])})")
+    try:
+        answer = input(T("Na ktoré? (číslo): ")).strip()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return None
+    return devices[int(answer) - 1] if answer.isdigit() and 1 <= int(answer) <= len(devices) else None
+
+
+class CastKeys:
+    """Klávesy bez Enter z terminálu (POSIX: termios, Windows: msvcrt); inak riadkové príkazy. Šípky = left/right/up/down."""
+
+    def __init__(self):
+        self.queue: queue.Queue = queue.Queue()
+        self.mode = ""
+        self._fd = None
+        self._old = None
+        self._stop = threading.Event()
+
+    def start(self) -> bool:
+        if not (is_terminal(sys.stdin) and is_terminal(sys.stdout)):
+            return False
+        if ON_WINDOWS:
+            try:
+                import msvcrt
+            except ImportError:
+                return False
+            self.mode = "keys"
+            threading.Thread(target=self._windows, args=(msvcrt,), daemon=True).start()
+            return True
+        try:
+            import termios
+            import tty
+            self._fd = sys.stdin.fileno()
+            self._old = termios.tcgetattr(self._fd)
+            tty.setcbreak(self._fd)
+        except (ImportError, OSError, ValueError, AttributeError):
+            self.mode = "lines"
+            threading.Thread(target=self._lines, daemon=True).start()
+            return True
+        self.mode = "keys"
+        threading.Thread(target=self._posix, daemon=True).start()
+        return True
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._old is not None:
+            try:
+                import termios
+                termios.tcsetattr(self._fd, termios.TCSADRAIN, self._old)
+            except (ImportError, OSError, ValueError):
+                pass
+            self._old = None
+
+    def _posix(self) -> None:
+        import select as selector
+        while not self._stop.is_set():
+            try:
+                if not selector.select([self._fd], [], [], 0.2)[0]:
+                    continue
+                char = os.read(self._fd, 1).decode("utf-8", "ignore")
+            except (OSError, ValueError):
+                return
+            if char == "\x1b":
+                char = self._escape(selector)
+            if char:
+                self.queue.put(char)
+
+    def _escape(self, selector) -> str:
+        def nxt() -> str:
+            try:
+                return os.read(self._fd, 1).decode("utf-8", "ignore") if selector.select([self._fd], [], [], 0.05)[0] else ""
+            except (OSError, ValueError):
+                return ""
+        first = nxt()
+        if first not in ("[", "O"):
+            return "esc"
+        second = nxt()
+        params = ""
+        while second and (second.isdigit() or second == ";"):
+            params += second
+            second = nxt()
+        return {"A": "up", "B": "down", "C": "right", "D": "left"}.get(second, "") if not params else ""
+
+    def _windows(self, msvcrt) -> None:
+        while not self._stop.is_set():
+            if not msvcrt.kbhit():
+                time.sleep(0.05)
+                continue
+            char = msvcrt.getwch()
+            if char in ("\x00", "\xe0"):
+                char = {"H": "up", "P": "down", "K": "left", "M": "right"}.get(msvcrt.getwch(), "")
+            if char:
+                self.queue.put("esc" if char == "\x1b" else char)
+
+    def _lines(self) -> None:
+        words = {"pause": " ", "play": " ", "ff": "right", "rw": "left", "up": "up", "down": "down", "stop": "q",
+                 "next": "n", "prev": "p", "previous": "p", "mute": "m"}
+        while not self._stop.is_set():
+            try:
+                line = sys.stdin.readline()
+            except (OSError, ValueError):
+                return
+            if not line:
+                return
+            word = line.strip().lower()
+            if word.startswith("g ") or word.startswith("jump "):
+                self.queue.put(("goto", word.split(None, 1)[1]))
+            elif word in words:
+                self.queue.put(words[word])
+            elif word in ("+", "-", "m", "n", "p", "q", "s"):
+                self.queue.put(word)
+
+
+def parse_clock(text: str) -> float | None:
+    """„90“, „1:30“, „1:02:03“ → sekundy."""
+    parts = text.strip().split(":")
+    if not 1 <= len(parts) <= 3 or not all(p.isdigit() and len(p) <= 6 for p in parts):
+        return None
+    total = 0
+    for part in parts:
+        total = total * 60 + int(part)
+    return float(total)
+
+
+def clock(seconds) -> str:
+    if seconds is None:
+        return "--:--"
+    total = max(0, int(seconds))
+    return f"{total // 3600}:{total % 3600 // 60:02d}:{total % 60:02d}" if total >= 3600 else f"{total // 60}:{total % 60:02d}"
+
+
+def cast_line(status: dict) -> str:
+    state = {"playing": "▶", "paused": "⏸", "buffering": "…", "stopped": "■", "error": "!"}.get(status.get("state"), "?")
+    volume = status.get("volume")
+    text = (f"{state} {safe(status.get('title', ''))} [{status.get('index', 0) + 1}/{status.get('count', 1)}] "
+            f"{clock(status.get('position'))} / {clock(status.get('duration'))}")
+    if volume is not None:
+        text += f"  {'🔇' if status.get('muted') else '🔊'} {volume} %"
+    return text
+
+
+def cmd_cast(args: list[str]) -> int:
+    positional, options = parse("cast", args, {"--list", "--transcode", "--help", "-h"}, valued=("--to",))
+    if options.get("--help") or options.get("-h"):
+        print(help_text("cast"))
+        return EXIT_OK
+    engine = cast_engine()
+    listing = bool(options.get("--list"))
+    if listing and positional:
+        raise UsageError(T("Použitie: rscc cast --list"))
+    if not listing and not positional:
+        raise UsageError(T("Použitie: rscc cast [--to NÁZOV|IP] [--transcode] SÚBOR…"))
+    paths: list[str] = []
+    if not listing:
+        paths, notes = cast_expand(positional, engine)
+        for note in notes:
+            print(note, file=sys.stderr)
+        if not paths:
+            raise UsageError(T("Nie je čo poslať."))
+    tty = is_terminal(sys.stdout)
+    print(T("Hľadám televízory a projektory v sieti…"), file=sys.stderr)
+    try:
+        devices = engine.discover(3.0)
+        want = (options.get("--to") or [None])[-1]
+        if want and not any(d["host"] == want or want.lower() in d["name"].lower() for d in devices):
+            probed = engine.probe_host(want)
+            devices = devices + ([probed] if probed else [])
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    if listing:
+        if not devices:
+            fail(T("Nenašiel som žiadne zariadenie (je zapnuté a v tej istej sieti? Firewall? VPN?)."))
+            return EXIT_FAILED
+        for device in devices:
+            print(f"{safe(device['name'])}\t{'Chromecast' if device['kind'] == 'chromecast' else 'DLNA'}\t"
+                  f"{safe(device['model'])}\t{safe(device['host'])}")
+        return EXIT_OK
+    device = cast_pick(devices, (options.get("--to") or [None])[-1], tty and is_terminal(sys.stdin))
+    if device is None:
+        fail(T("Nenašiel som zariadenie (je zapnuté a v tej istej sieti? Firewall? VPN?)."))
+        return EXIT_FAILED
+    return cast_play(engine, device, paths, bool(options.get("--transcode")), tty)
+
+
+def cast_play(engine, device: dict, paths: list[str], transcode: bool, tty: bool) -> int:
+    keep_awake()
+    latest: dict = {}
+    changed = threading.Event()
+
+    def on_status(status: dict) -> None:
+        latest.update(status)
+        changed.set()
+
+    session = engine.CastSession(device, paths, ffmpeg=engine.find_tool("ffmpeg"), ffprobe=engine.find_tool("ffprobe"),
+                                 on_status=on_status, transcode=transcode)
+    keys = CastKeys()
+    interactive = keys.start()
+    if interactive:
+        print(T("Medzerník pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- hlasitosť · m stlmiť · n/p ďalšie/predošlé · g skok na čas · s alebo q koniec"),
+              file=sys.stderr)
+    typing: str | None = None
+    last_text = ""
+    last_draw = 0.0
+    result = EXIT_OK
+    try:
+        session.start()
+        while not session.done.is_set():
+            try:
+                key = keys.queue.get(timeout=0.25)
+            except queue.Empty:
+                key = None
+            if key is not None:
+                if typing is not None:
+                    if key in ("\r", "\n"):
+                        target = parse_clock(typing)
+                        if target is not None:
+                            session.seek_to(target)
+                        typing = None
+                    elif key == "esc":
+                        typing = None
+                    elif key in ("\x7f", "\b"):
+                        typing = typing[:-1]
+                    elif isinstance(key, str) and len(key) == 1 and (key.isdigit() or key == ":") and len(typing) < 10:
+                        typing += key
+                elif isinstance(key, tuple):
+                    target = parse_clock(key[1])
+                    if target is not None:
+                        session.seek_to(target)
+                elif key == " ":
+                    session.toggle()
+                elif key == "left":
+                    session.seek_by(-10)
+                elif key == "right":
+                    session.seek_by(10)
+                elif key == "down":
+                    session.seek_by(-60)
+                elif key == "up":
+                    session.seek_by(60)
+                elif key in ("+", "="):
+                    session.volume_by(5)
+                elif key == "-":
+                    session.volume_by(-5)
+                elif key == "m":
+                    session.mute(not latest.get("muted"))
+                elif key == "n":
+                    session.next()
+                elif key == "p":
+                    session.previous()
+                elif key == "g":
+                    typing = ""
+                elif key in ("s", "q", "esc"):
+                    break
+            status = dict(latest)
+            if not status:
+                continue
+            text = cast_line(status)
+            if typing is not None:
+                text = T("Skok na čas (mm:ss alebo h:mm:ss, Enter): ") + typing
+            elif status.get("hint"):
+                text += "  – " + safe(status["hint"])
+            if tty and interactive:
+                if time.monotonic() - last_draw > 0.3 or text != last_text:
+                    width = shutil.get_terminal_size((100, 20)).columns - 1
+                    sys.stdout.write("\r\x1b[K" + text[:max(20, width)])
+                    sys.stdout.flush()
+                    last_draw, last_text = time.monotonic(), text
+            elif changed.is_set() and (status.get("state"), status.get("index"), status.get("hint")) != last_text:
+                last_text = (status.get("state"), status.get("index"), status.get("hint"))
+                print(text, flush=True)
+            changed.clear()
+    except KeyboardInterrupt:
+        result = EXIT_INTERRUPTED
+    finally:
+        keys.stop()
+        session.stop(wait=True)
+        if tty:
+            sys.stdout.write("\r\x1b[K")
+            sys.stdout.flush()
+    if latest.get("error"):
+        fail(str(latest["error"]))
+        return EXIT_FAILED
+    return result
+
+
+class CastServe:
+    """`rscc cast-serve`: jadro pre appku na macOS. JSON riadky: požiadavky na stdin, udalosti na stdout."""
+
+    MAX_LINE = 1 << 20
+
+    def __init__(self, stdin, stdout, engine):
+        self.stdin, self.stdout, self.engine = stdin, stdout, engine
+        self.lock = threading.Lock()
+        self.devices: dict[str, dict] = {}
+        self.session = None
+        self.dead = False
+
+    def emit(self, event: dict) -> None:
+        line = json.dumps(event, ensure_ascii=True, separators=(",", ":"), default=str)
+        with self.lock:
+            try:
+                self.stdout.write(line + "\n")
+                self.stdout.flush()
+            except (OSError, ValueError):
+                self.dead = True
+
+    def error(self, message: str) -> None:
+        self.emit({"event": "error", "message": str(message)[:300]})
+
+    def read_line(self) -> bytes | None:
+        """Jeden riadok (bez konca riadku); None = koniec vstupu; b"\\0" = riadok nad 1 MiB (zahodený)."""
+        line = self.stdin.readline(self.MAX_LINE + 1)
+        if not line:
+            return None
+        if len(line) > self.MAX_LINE and not line.endswith(b"\n"):
+            while True:
+                rest = self.stdin.readline(self.MAX_LINE)
+                if not rest or rest.endswith(b"\n"):
+                    break
+            return b"\0"
+        return line.rstrip(b"\r\n")
+
+    def run(self) -> int:
+        try:
+            while not self.dead:
+                line = self.read_line()
+                if line is None:
+                    break
+                if line == b"\0":
+                    self.error(T("Riadok je príliš dlhý."))
+                    continue
+                if not line.strip():
+                    continue
+                try:
+                    request = json.loads(line.decode("utf-8"))
+                except (ValueError, RecursionError):
+                    self.error(T("Neplatný JSON."))
+                    continue
+                if not isinstance(request, dict) or not isinstance(request.get("cmd"), str):
+                    self.error(T("Požiadavka nemá príkaz."))
+                    continue
+                try:
+                    if self.handle(request["cmd"], request):
+                        break
+                except Exception as problem:   # noqa: BLE001 – zlá požiadavka nesmie zhodiť jadro
+                    self.error(T("Príkaz zlyhal: %s") % problem)
+        finally:
+            self.shutdown()
+        return EXIT_OK
+
+    def shutdown(self) -> None:
+        session, self.session = self.session, None
+        if session is not None:
+            session.stop(wait=True)
+
+    def number(self, request: dict, key: str, low: float, high: float):
+        value = request.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high or value != value:
+            self.error(T("Neplatná hodnota: %s") % key)
+            return None
+        return value
+
+    def handle(self, cmd: str, request: dict) -> bool:
+        """True = koniec (quit)."""
+        if cmd == "quit":
+            return True
+        if cmd == "discover":
+            threading.Thread(target=self.discover, daemon=True).start()
+            return False
+        if cmd == "start":
+            self.start(request)
+            return False
+        if cmd == "stop":
+            self.shutdown()
+            return False
+        session = self.session
+        simple = {"toggle": session and session.toggle, "next": session and session.next,
+                  "previous": session and session.previous}
+        if cmd in simple:
+            if session is None:
+                self.error(T("Nič sa neposiela."))
+            else:
+                simple[cmd]()
+            return False
+        if cmd in ("seek_by", "seek_to", "jump", "volume_by", "set_volume", "mute"):
+            if session is None:
+                self.error(T("Nič sa neposiela."))
+                return False
+            if cmd in ("seek_by", "seek_to"):
+                value = self.number(request, "seconds", -1e7, 1e7)
+                if value is not None:
+                    (session.seek_by if cmd == "seek_by" else session.seek_to)(value)
+            elif cmd == "jump":
+                value = self.number(request, "index", 0, 1e6)
+                if value is not None:
+                    session.jump(int(value))
+            elif cmd == "volume_by":
+                value = self.number(request, "delta", -100, 100)
+                if value is not None:
+                    session.volume_by(value)
+            elif cmd == "set_volume":
+                value = self.number(request, "value", 0, 100)
+                if value is not None:
+                    session.set_volume(int(value))
+            elif isinstance(request.get("on"), bool):
+                session.mute(request["on"])
+            else:
+                self.error(T("Neplatná hodnota: %s") % "on")
+            return False
+        self.error(T("Neznámy príkaz: %s") % cmd[:40])
+        return False
+
+    def discover(self) -> None:
+        def on_device(device: dict) -> None:
+            self.devices[device["id"]] = device
+            self.emit(dict(self.engine.public_device(device), event="device"))
+        kwargs = {}
+        for variable, key in (("RSCC_CAST_SSDP", "ssdp_target"), ("RSCC_CAST_MDNS", "mdns_target")):
+            value = os.environ.get(variable)   # len pre testy: adresa:port namiesto multicastu
+            if value and ":" in value:
+                host, _, port = value.rpartition(":")
+                if port.isdigit():
+                    kwargs[key] = (host, int(port))
+        try:
+            self.engine.discover(3.0, on_device, **kwargs)
+        finally:
+            self.emit({"event": "discover_done"})
+
+    def tool(self, value, name: str):
+        """Cesta k ffmpeg/ffprobe od appky: absolútny spustiteľný bežný súbor, alebo null = vlastné hľadanie."""
+        if value is None:
+            return self.engine.find_tool(name)
+        if not isinstance(value, str) or not os.path.isabs(value) or "\0" in value or not os.path.isfile(value) \
+                or not os.access(value, os.X_OK):
+            raise ValueError(T("Neplatná cesta k nástroju %s.") % name)
+        return value
+
+    def start(self, request: dict) -> None:
+        device = self.devices.get(request.get("device")) if isinstance(request.get("device"), str) else None
+        if device is None:
+            return self.error(T("Neznáme zariadenie (najprv discover)."))
+        items = request.get("items")
+        if not isinstance(items, list) or not 1 <= len(items) <= self.engine.MAX_ITEMS:
+            return self.error(T("Zoznam súborov je neplatný."))
+        for item in items:
+            if not isinstance(item, str) or not os.path.isabs(item) or "\0" in item or len(item) > 4096:
+                return self.error(T("Cesta musí byť absolútna."))
+            if os.path.isdir(item) and not os.path.islink(item):
+                if not self.engine.valid_slides_dir(item):
+                    return self.error(T("Tento priečinok sa nedá poslať."))
+                continue
+            try:
+                regular = stat.S_ISREG(os.lstat(item).st_mode)
+            except OSError:
+                regular = False
+            if not regular:
+                return self.error(T("Súbor sa nedá otvoriť: %s") % os.path.basename(item)[:60])
+            if self.engine.classify(item) is None:
+                return self.error(T("Tento druh súboru sa nedá poslať: %s") % os.path.basename(item)[:60])
+        transcode = request.get("transcode", False)
+        start_index = request.get("start_index", 0)
+        if not isinstance(transcode, bool) or isinstance(start_index, bool) or not isinstance(start_index, int):
+            return self.error(T("Neplatná hodnota: %s") % "transcode")
+        try:
+            ffmpeg, ffprobe = self.tool(request.get("ffmpeg"), "ffmpeg"), self.tool(request.get("ffprobe"), "ffprobe")
+        except ValueError as problem:
+            return self.error(str(problem))
+        self.shutdown()
+        self.session = self.engine.CastSession(
+            device, items, ffmpeg=ffmpeg, ffprobe=ffprobe, transcode=transcode, start_index=start_index,
+            on_status=lambda status: self.emit(dict(status, event="status")))
+        self.session.start()
+
+
+def cmd_cast_serve(args: list[str]) -> int:
+    positional, options = parse("cast-serve", args, {"--help", "-h"})
+    if options.get("--help") or options.get("-h"):
+        print(help_text("cast-serve"))
+        return EXIT_OK
+    if positional:
+        raise UsageError(T("Použitie: rscc cast-serve"))
+    return CastServe(sys.stdin.buffer, sys.stdout, cast_engine()).run()
+
+
 COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,
             "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm,
-            "pair": cmd_pair, "wipe-device": cmd_wipe_device, "label-device": cmd_label_device}
+            "pair": cmd_pair, "wipe-device": cmd_wipe_device, "label-device": cmd_label_device,
+            "cast": cmd_cast, "cast-serve": cmd_cast_serve}
 
 
 PANES_JUST_ENABLED = False  # rozhranie ukáže, ako sa predvoľba vypína

@@ -951,6 +951,185 @@ if (modeFlag("--info-selftest") != nil) {
     }
     exit(failed == 0 ? 0 : 1)
 }
+
+// Posielanie do TV: klient protokolu JSON riadkov proti falošnému podprocesu, výber a príprava položiek: --cast-selftest
+if (modeFlag("--cast-selftest") != nil) {
+    _ = NSApplication.shared
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    func spin(_ seconds: Double, until: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !until() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    }
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent("rsc-cast-test-\(Platform.pid)").path
+    try? fm.createDirectory(atPath: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    defer { try? fm.removeItem(atPath: base) }
+
+    // Rozdeľovač riadkov: obrovský riadok sa zahodí aj s pokračovaním, ďalšie riadky prejdú.
+    var splitter = CastLineSplitter()
+    var got = splitter.feed(Data("{\"a\":1}\n{\"b\"".utf8))
+    got += splitter.feed(Data(":2}\n".utf8))
+    let huge = Data(repeating: 0x41, count: CastLineSplitter.maxLine + 10)
+    got += splitter.feed(huge)
+    got += splitter.feed(Data(repeating: 0x42, count: 100) + Data("\nok\n\n".utf8))
+    check(got.map { String(decoding: $0, as: UTF8.self) } == ["{\"a\":1}", "{\"b\":2}", "ok"] && splitter.dropped == 1,
+          "riadky: spojenie častí, obrovský riadok sa zahodí, prázdne sa preskočia")
+    check(CastClient.parse(Data("not json".utf8)) == nil && CastClient.parse(Data("[1]".utf8)) == nil
+          && CastClient.parse(Data("{\"x\":1}".utf8)) == nil && CastClient.parse(Data("{\"event\":5}".utf8)) == nil
+          && CastClient.parse(Data("{\"event\":\"status\"}".utf8))?.name == "status", "zlý JSON, pole a udalosť bez mena sa ignorujú")
+    let hostileDevice = CastDevice.from(["id": "x", "kind": "evil", "name": "TV\u{202E}\u{07}\u{1B}[31m" + String(repeating: "Z", count: 500), "model": ["a"]])
+    check(hostileDevice.map { $0.name.count < 100 && !$0.name.unicodeScalars.contains { $0.value < 32 || $0.value == 0x202E } && $0.kind == "dlna" && $0.model.isEmpty } == true
+          && CastDevice.from(["name": "bez id"]) == nil && CastDevice.from(["id": ""]) == nil, "zariadenie: riadiace znaky a dlhý názov sa vyčistia, bez id sa zahodí")
+    let st = CastStatus.from(["state": "hack", "index": "x", "position": 1e99, "duration": -3, "volume": 500, "muted": 1, "title": "a\u{0}b", "error": ["x"]])
+    check(st.state == "idle" && st.index == 0 && st.position == 0 && st.duration == 0 && st.volume == -1 && !st.muted && st.title == "ab" && st.error.isEmpty,
+          "stav: zlé typy a rozsahy sa nahradia bezpečnými hodnotami")
+    check(CastStatus.from(["state": "playing", "index": 2, "count": 5, "position": 12.5, "duration": 100, "volume": 40, "muted": true]).volume == 40
+          && CastMedia.timeText(3725) == "1:02:05" && CastMedia.timeText(65) == "1:05" && CastMedia.timeText(-1) == "0:00", "stav a čas v poriadku")
+
+    // Falošný motor: rozpráva protokolom, vypisuje aj nepriateľské riadky, príkazy zapisuje do súboru.
+    let log = base + "/commands.log"
+    let script = base + "/fake_engine.py"
+    let fake = """
+    import sys, json, signal, time
+    stubborn = len(sys.argv) > 2 and sys.argv[2] == "stubborn"
+    if stubborn:
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    def out(o):
+        sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+    log = open(sys.argv[1], "a")
+    for line in sys.stdin:
+        log.write(line); log.flush()
+        try:
+            req = json.loads(line)
+        except Exception:
+            out({"event": "error", "message": "bad json"}); continue
+        cmd = req.get("cmd")
+        if cmd == "discover":
+            out({"event": "device", "id": "dlna-1", "kind": "dlna", "name": "Obývačka \\u202e\\u0007TV", "model": "Model X"})
+            sys.stdout.write("this is not json\\n")
+            sys.stdout.write("A" * (2 * 1024 * 1024) + "\\n"); sys.stdout.flush()
+            out({"event": "mystery", "x": 1})
+            out({"event": "device", "id": "cc-1", "kind": "chromecast", "name": "Projektor", "model": "Chromecast"})
+            out({"event": "device", "name": "bez id"})
+            out({"event": "discover_done"})
+        elif cmd == "start":
+            out({"event": "status", "state": "playing", "index": 0, "count": len(req.get("items", [])), "title": "Prednáška",
+                 "position": 5.5, "duration": 60, "volume": 30, "muted": False})
+        elif cmd == "quit":
+            if not stubborn:
+                break
+        elif cmd == "stop":
+            out({"event": "status", "state": "stopped"})
+    if stubborn:
+        time.sleep(60)
+    """
+    try? fake.write(toFile: script, atomically: true, encoding: .utf8)
+    if let python = TerminalCommand.python() {
+        let c = CastClient(executable: python, arguments: ["-I", script, log])
+        var devices: [CastDevice] = [], done = false, statuses: [CastStatus] = [], errors: [String] = [], exited = false
+        c.onDevice = { devices.append($0) }
+        c.onDiscoverDone = { done = true }
+        c.onStatus = { statuses.append($0) }
+        c.onError = { errors.append($0) }
+        c.onExit = { exited = true }
+        do { try c.launch() } catch { check(false, "falošný motor sa nespustil \(error)") }
+        c.discover()
+        spin(10) { done }
+        check(done && devices.map { $0.id } == ["dlna-1", "cc-1"] && devices.map { $0.kind } == ["dlna", "chromecast"]
+              && devices[0].name == "Obývačka TV" && errors.isEmpty, "objavovanie: dve zariadenia, nepriateľské riadky a neznáma udalosť sa preskočili \(devices.map { $0.name })")
+        c.send(["cmd": "start", "device": "dlna-1", "items": ["/tmp/a b.mp4", "/tmp/č.jpg"], "transcode": true,
+                "ffmpeg": NSNull(), "ffprobe": "/opt/homebrew/bin/ffprobe"])
+        c.send(["cmd": "seek_by", "seconds": -60])
+        c.send(["cmd": "mute", "on": true])
+        c.send(["cmd": "set_volume", "value": 40])
+        c.send(["cmd": "jump", "index": 1])
+        spin(10) { !statuses.isEmpty }
+        check(statuses.first.map { $0.state == "playing" && $0.count == 2 && $0.title == "Prednáška" && $0.position == 5.5 && $0.duration == 60 && $0.volume == 30 } == true,
+              "stav z motora sa prečíta")
+        let pid = c.processID
+        c.stop()
+        spin(5) { !c.isRunning }
+        check(!c.isRunning, "motor skončil po stop + quit")
+        check(CastClient.encode(["cmd": "x", "bad": Double.nan]) == nil && CastClient.encode(["cmd": "a/b"]).map { String(decoding: $0, as: UTF8.self) == "{\"cmd\":\"a/b\"}\n" } == true,
+              "kódovanie príkazu: jeden riadok, neplatná hodnota sa nepošle")
+        let lines = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap {
+            try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any]
+        }
+        let cmds = lines.compactMap { $0["cmd"] as? String }
+        check(cmds == ["discover", "start", "seek_by", "mute", "set_volume", "jump", "stop", "quit"], "príkazy prišli v poradí \(cmds)")
+        if let start = lines.first(where: { ($0["cmd"] as? String) == "start" }) {
+            check((start["items"] as? [String]) == ["/tmp/a b.mp4", "/tmp/č.jpg"] && start["transcode"] as? Bool == true && start["ffmpeg"] is NSNull
+                  && start["ffprobe"] as? String == "/opt/homebrew/bin/ffprobe" && start["device"] as? String == "dlna-1", "príkaz start má všetky polia")
+        } else { check(false, "príkaz start sa nenašiel") }
+        check(lines.contains { ($0["seconds"] as? Int) == -60 } && lines.contains { ($0["on"] as? Bool) == true }, "čísla a logické hodnoty ostali správne")
+        _ = pid
+
+        // Zaseknutý motor ignoruje quit aj SIGTERM: killNow ho aj tak zastaví.
+        let s = CastClient(executable: python, arguments: ["-I", script, base + "/stubborn.log", "stubborn"])
+        try? s.launch()
+        s.send(["cmd": "quit"])
+        spin(0.5) { false }
+        check(s.isRunning, "zaseknutý motor po quit ešte beží (príprava skúšky)")
+        s.killNow()
+        spin(3) { !s.isRunning }
+        check(!s.isRunning, "killNow zabije aj motor, ktorý ignoruje SIGTERM")
+        let s2 = CastClient(executable: python, arguments: ["-I", script, base + "/stubborn2.log", "stubborn"])
+        try? s2.launch()
+        s2.stop()
+        spin(5) { !s2.isRunning }
+        check(!s2.isRunning, "stop zabije motor, ktorý nereaguje na quit")
+        // Koniec vstupu (aplikácia zomrela) zastaví motor sám.
+        let eof = CastClient(executable: python, arguments: ["-I", script, base + "/eof.log"])
+        var eofExit = false
+        eof.onExit = { eofExit = true }
+        try? eof.launch()
+        eof.killNow()
+        spin(3) { eofExit || !eof.isRunning }
+        check(!eof.isRunning, "uzavretý vstup ukončí motor")
+    } else {
+        print("skip  Python 3 nie je, skúška klienta proti falošnému motoru sa preskočila")
+    }
+
+    // Výber položiek: priečinok o jednu úroveň, nepodporované a odkazy preskočené.
+    let media = base + "/media"
+    try? fm.createDirectory(atPath: media + "/sub", withIntermediateDirectories: true)
+    for name in ["b.mp4", "a.MKV", "x.txt", ".skryty.mp4", "sub/deep.mp4", "c.jpg", "d.pdf", "e.key", "f.pptx"] {
+        fm.createFile(atPath: media + "/" + name, contents: Data("x".utf8))
+    }
+    try? fm.createSymbolicLink(atPath: media + "/link.mp4", withDestinationPath: media + "/b.mp4")
+    let gathered = CastMedia.gather([media, base + "/nic.mp4"])
+    check(gathered.paths.map { ($0 as NSString).lastPathComponent } == ["a.MKV", "b.mp4", "c.jpg", "d.pdf", "e.key", "f.pptx"] && gathered.skipped >= 2,
+          "výber: priečinok o jednu úroveň, skryté, odkazy a neznáme preskočené \(gathered.paths.map { ($0 as NSString).lastPathComponent }) \(gathered.skipped)")
+    check(CastMedia.kind("a.MP3") == .audio && CastMedia.kind("a.docx") == nil && CastMedia.kind("a.key") == .keynote, "druhy súborov podľa prípony")
+
+    // Snímky: PDF → JPEG 1920 px do súkromného priečinka.
+    let pdf = PDFDocument()
+    for i in 0..<3 {
+        let image = NSImage(size: NSSize(width: 400, height: 300), flipped: false) { rect in
+            NSColor(calibratedHue: CGFloat(i) / 3, saturation: 1, brightness: 1, alpha: 1).setFill()
+            rect.fill()
+            return true
+        }
+        if let page = PDFPage(image: image) { pdf.insert(page, at: i) }
+    }
+    let pdfPath = base + "/slides.pdf"
+    pdf.write(toFile: pdfPath)
+    let work = base + "/work"
+    try? fm.createDirectory(atPath: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
+    let rendered = (try? CastPrepare.items(from: [pdfPath, media + "/c.jpg"], folder: work, cancelled: { false })) ?? []
+    let widths = rendered.prefix(3).compactMap { item in NSImage(contentsOfFile: item.path)?.representations.first.map { $0.pixelsWide } }
+    check(rendered.count == 4 && rendered.prefix(3).allSatisfy { $0.slide && $0.path.hasPrefix(work + "/") } && widths == [1920, 1920, 1920]
+          && rendered[0].label == L("Snímka 1/3") && rendered[3].label == "c.jpg" && !rendered[3].slide, "PDF sa vykreslí na 3 JPEG po 1920 px \(widths) \(rendered.map { $0.label })")
+    check(((try? fm.attributesOfItem(atPath: work))?[.posixPermissions] as? Int) == 0o700, "priečinok so snímkami je súkromný (0700)")
+    check((try? CastPrepare.items(from: [media + "/e.key"], folder: work, cancelled: { false })) == nil, "Keynote sa neprevádza, ponúkne sa PDF")
+    check((try? CastPrepare.items(from: [pdfPath], folder: work, cancelled: { true })) == nil, "príprava snímok sa dá zrušiť")
+    check((try? CastPrepare.renderSlides(pdf: media + "/x.txt", into: work, prefix: "z", cancelled: { false })) == nil, "pokazené PDF dá chybu")
+    exit(failed == 0 ? 0 : 1)
+}
 #endif
 
 // Test pravidiel hromadného premenovania a masky hľadania: --tools-selftest

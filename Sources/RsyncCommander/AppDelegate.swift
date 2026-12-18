@@ -209,6 +209,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         SSH.closeConnections()
         ArchiveReader.cleanUp()
         RemoteEditor.shared.cleanUpOnQuit()
+        CastController.shared.shutdownForQuit()
     }
 
     /// Zmaže zvyšky po minulých behoch v dočasnom priečinku: skripty pre Terminál, zoznamy pre rsync
@@ -1198,6 +1199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         paneMenu.addItem(command(L("Otvoriť zoznam súborov…"), .openList, ""))
         paneMenu.addItem(command(L("Náhľad"), .preview, "y"))
         paneMenu.addItem(command(L("Informácie"), .info, "i"))
+        paneMenu.addItem(command(L("Poslať do TV alebo projektora…"), .sendToTV, ""))
         paneMenu.addItem(.separator())
         paneMenu.addItem(command(L("Filtrovať názvy"), .filter, "f"))
         paneMenu.addItem(command(L("Zobraziť skryté súbory"), .toggleHidden, ".", [.command, .shift]))
