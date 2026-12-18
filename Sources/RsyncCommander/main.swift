@@ -1985,6 +1985,14 @@ func pdfToolsSelfTest() -> Bool {
     // Zamknúť a odomknúť.
     do {
         fails("zamknutie: prázdne heslo") { try PDFTools.lock([source], password: "") }
+        for bad in ["a\nb", "a\rb", "a\0b"] {
+            fails("zamknutie: heslo s riadkom alebo NUL", containing: "nový riadok") { try PDFTools.lock([source], password: bad) }
+            fails("odomknutie: heslo s riadkom alebo NUL", containing: "nový riadok") { try PDFTools.unlock([source], password: bad) }
+        }
+        let odd = folder + "/zl\nvec --password=x.pdf"
+        try fm.copyItem(atPath: source, toPath: odd)
+        let oddLocked = try PDFTools.lock([odd], password: "tajne")
+        check(PDFDocument(url: URL(fileURLWithPath: oddLocked[0]))?.isLocked == true, "zamknutie: cesta s novým riadkom je obyčajný súbor")
         let locked = try PDFTools.lock([source], password: "tajne heslo")
         let doc = PDFDocument(url: URL(fileURLWithPath: locked[0]))
         check(lastName(locked[0]) == "zmluva (\(L("zamknuté"))).pdf" && doc?.isLocked == true, "zamknutie: súbor chce heslo")

@@ -1741,4 +1741,5 @@ EN = {
 "Na zmenšenie PDF treba Ghostscript. Nainštalujete ho príkazom:\n\nbrew install ghostscript": "Reducing a PDF needs Ghostscript. Install it with this command:\n\nbrew install ghostscript",
 "(treba Ghostscript: brew install ghostscript)": "(needs Ghostscript: brew install ghostscript)",
 "Vybrať strany": "Extract Pages",
+"Heslo nesmie obsahovať nový riadok.": "The password must not contain a line break.",
 }

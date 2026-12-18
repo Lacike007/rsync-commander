@@ -4237,6 +4237,12 @@ def _pdf_error_text(path: str, locked: bool = False) -> str:
     return T("„%s“ je zamknuté heslom. Najprv ho odomknite (PDF → Odomknúť…).") % name if locked else T("„%s“ sa nedá otvoriť ako PDF.") % name
 
 
+def _pdf_check_password(password: str) -> None:
+    """Nový riadok alebo NUL v hesle by sa v súbore s argumentmi pre qpdf zmenil na ďalšie argumenty; odmietne sa vždy (rovnako ako na macOS)."""
+    if any(c in password for c in "\n\r\0"):
+        raise RuntimeError(T("Heslo nesmie obsahovať nový riadok."))
+
+
 def _qpdf_run(arguments: list[str], password: str = "") -> subprocess.CompletedProcess:
     """qpdf; heslo ide cez súbor s právami 0600, ktorý sa po behu zmaže. Kód 3 (varovania) je v poriadku."""
     qpdf = which_safe("qpdf")
@@ -4246,8 +4252,7 @@ def _qpdf_run(arguments: list[str], password: str = "") -> subprocess.CompletedP
     command = [qpdf]
     try:
         if password:
-            if "\n" in password or "\r" in password:
-                raise RuntimeError(T("Heslo nesmie obsahovať nový riadok."))
+            _pdf_check_password(password)
             handle, secret = tempfile.mkstemp(prefix="rsc-pw-")   # mkstemp: práva 0600
             with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
                 stream.write(password + "\n")
@@ -4463,6 +4468,7 @@ def pdf_lock(paths: list[str], password: str) -> list[str]:
     """Nastaví heslo na otvorenie (AES-256) → „zmluva (zamknuté).pdf“."""
     if not password:
         raise RuntimeError(T("Heslo nesmie byť prázdne."))
+    _pdf_check_password(password)
     for path in paths:
         if _pdf_is_encrypted(path):
             raise RuntimeError(T("„%s“ je už zamknuté heslom.") % os.path.basename(path))
@@ -4481,14 +4487,12 @@ def pdf_lock(paths: list[str], password: str) -> list[str]:
                     raise RuntimeError(_pdf_error_text(path)) from error
         if not which_safe("qpdf"):
             raise _pdf_crypto_missing()
-        # qpdf nemá heslo na zašifrovanie vo vlastnom prepínači: ide v súbore s argumentmi (@súbor) s právami 0600.
+        # Heslo ide v súbore s argumentmi (@súbor) s právami 0600; v ňom je len heslo, cesty idú ako obyčajné argumenty.
         handle, arguments = tempfile.mkstemp(prefix="rsc-pw-")
         try:
             with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
-                if "\n" in password or "\r" in password:
-                    raise RuntimeError(T("Heslo nesmie obsahovať nový riadok."))
-                stream.write("\n".join(["--encrypt", password, password, "256", "--", path, built]) + "\n")
-            result = subprocess.run([which_safe("qpdf"), "@" + arguments], capture_output=True, text=True, errors="replace",
+                stream.write("\n".join(["--encrypt", password, password, "256", "--"]) + "\n")
+            result = subprocess.run([which_safe("qpdf"), "@" + arguments, path, built], capture_output=True, text=True, errors="replace",
                                     stdin=subprocess.DEVNULL, **NO_WINDOW)
         finally:
             with contextlib.suppress(OSError):
@@ -4499,6 +4503,7 @@ def pdf_lock(paths: list[str], password: str) -> list[str]:
 
 def pdf_unlock(paths: list[str], password: str) -> list[str]:
     """Odomknutie známym heslom → „zmluva (odomknuté).pdf“ bez hesla."""
+    _pdf_check_password(password)
     for path in paths:
         if not _pdf_is_encrypted(path):
             raise RuntimeError(T("„%s“ nie je zamknuté heslom.") % os.path.basename(path))

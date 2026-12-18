@@ -1422,6 +1422,16 @@ def pdf_tools_suite(label: str, work: Path) -> None:
     # Zamknúť a odomknúť (heslo s medzerou, mriežkou a diakritikou)
     secret = "# tajné heslo á "
     fails("zamknutie: prázdne heslo", "prázdne", rc.pdf_lock, [str(source)], "")
+    for bad_password in ("a\nb", "a\rb", "a\0b"):
+        fails("zamknutie: heslo s riadkom alebo NUL", "nový riadok", rc.pdf_lock, [str(source)], bad_password)
+        fails("odomknutie: heslo s riadkom alebo NUL", "nový riadok", rc.pdf_unlock, [str(source)], bad_password)
+    # Cesta s novým riadkom nesmie vložiť argumenty qpdf (a ostáva obyčajným súborom).
+    if not WIN:
+        odd = work / "zl\nvec --password=x.pdf"
+        shutil.copyfile(source, odd)
+        oddly = rc.pdf_lock([str(odd)], "tajne")
+        check(len(oddly) == 1 and verify_pdf.PdfReader(oddly[0]).is_encrypted and rc.pdf_unlock(oddly, "tajne") and len(rc.pdf_extract([str(odd)], "1")) == 1,
+              f"{label}: cesta s novým riadkom sa spracuje ako obyčajný súbor")
     locked = rc.pdf_lock([str(source)], secret)
     reader = verify_pdf.PdfReader(locked[0])
     check(Path(locked[0]).name == "zmluva (zamknuté).pdf" and reader.is_encrypted and not reader.decrypt("zle") and bool(reader.decrypt(secret))
@@ -1455,6 +1465,9 @@ def pdf_password_not_in_command_line() -> None:
     try:
         locked = rc.pdf_lock([str(base / "pdf-qpdf" / "zmluva.pdf")], "tajneHesloXYZ")
         rc.pdf_unlock(locked, "tajneHesloXYZ")
+        odd = base / "pdf-qpdf" / "a\nb.pdf"
+        shutil.copyfile(base / "pdf-qpdf" / "zmluva.pdf", odd)
+        rc.pdf_lock([str(odd)], "tajneHesloXYZ")
     finally:
         rc.subprocess.run = real_run
     check(seen and not any("tajneHesloXYZ" in part for command in seen for part in command), "PDF: qpdf dostane heslo len zo súboru, nie z príkazového riadku")

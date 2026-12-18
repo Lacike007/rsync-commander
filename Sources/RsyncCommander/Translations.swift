@@ -3301,6 +3301,8 @@ enum Translations {
             "(needs Ghostscript: brew install ghostscript)",
         "Vybrať strany":
             "Extract Pages",
+        "Heslo nesmie obsahovať nový riadok.":
+            "The password must not contain a line break.",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",

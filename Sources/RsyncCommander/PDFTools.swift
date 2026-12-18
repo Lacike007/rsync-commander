@@ -196,8 +196,17 @@ enum PDFTools {
 
     // MARK: Zamknúť a odomknúť
 
+    /// Nový riadok alebo NUL v hesle sa odmietne (rovnako ako v okne pre Linux a Windows, kde by sa v súbore
+    /// s argumentmi pre qpdf zmenil na ďalšie argumenty).
+    static func checkPassword(_ password: String) throws {
+        if password.contains(where: { $0 == "\n" || $0 == "\r" || $0 == "\0" }) {
+            throw Failure(message: L("Heslo nesmie obsahovať nový riadok."))
+        }
+    }
+
     static func lock(_ paths: [String], password: String) throws -> [String] {
         guard !password.isEmpty else { throw Failure(message: L("Heslo nesmie byť prázdne.")) }
+        try checkPassword(password)
         var jobs: [(String, PDFDocument)] = []
         for path in paths {
             let document = try open(path)
@@ -214,6 +223,7 @@ enum PDFTools {
 
     /// Odomknutie známym heslom → „zmluva (odomknuté).pdf“ bez hesla.
     static func unlock(_ paths: [String], password: String) throws -> [String] {
+        try checkPassword(password)
         var jobs: [(String, PDFDocument)] = []
         for path in paths {
             let document = try open(path)
