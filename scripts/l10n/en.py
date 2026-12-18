@@ -1693,7 +1693,7 @@ EN = {
 "Súbor nie je Matroska ani WebM.": "The file is not Matroska or WebM.",
 "Súbor má priveľa stôp.": "The file has too many tracks.",
 "Hotový súbor sa nepodarilo uložiť: %@. Ostal ako „%@“.": "The finished file could not be saved: %@. It was kept as “%@”.",
-"Hotový súbor sa nepodarilo uložiť: %@. Ostal v dočasnom priečinku „%@“.": "The finished file could not be saved: %@. It was left in the temporary folder “%@”.",
+"Hotový súbor sa nepodarilo uložiť: %@. Ostal v priečinku „%@“.": "The finished file could not be saved: %@. It was left in the folder “%@”.",
 "Hotový súbor sa nepodarilo uložiť.": "The finished file could not be saved.",
 "Nie sú vybrané žiadne titulky.": "No subtitles are selected.",
 "Zrušené – nedokončený súbor sa zmazal": "Cancelled – the unfinished file was deleted",

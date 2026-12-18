@@ -318,23 +318,37 @@ try:
                 check(False, "renameat2 neprepíše")
             except FileExistsError:
                 check(b.read_text() == "2", "renameat2(RENAME_NOREPLACE) neprepíše existujúci súbor")
-        # zabudnuté pracovné priečinky: starý preč; nový, odkaz, súbor a cudzí vlastník nie
+        # zabudnuté pracovné priečinky: starý označený preč; nový, bez značky, s .keep, s cudzím súborom, vnorený, odkaz, súbor nie
         sweep = tmp / "sweep"
         sweep.mkdir()
-        old, fresh, victim = sweep / ".rsc-mkv-old", sweep / ".rsc-mkv-new", tmp / "victim"
-        for d in (old, fresh, victim):
-            d.mkdir()
-        (old / "out.mkv").write_text("x")
+        victim = tmp / "victim"
+        victim.mkdir()
         (victim / "keep.txt").write_text("x")
+        week = time.time() - 7 * 86400
+        def marked(name, files=("out.mkv",), marker=True, age=True):
+            d = sweep / (".rsc-mkv-" + name)
+            d.mkdir()
+            if marker:
+                (d / ".rsc-mkv-work").write_text("rsc-mkv TOKEN\n")
+            for f in files:
+                (d / f).write_text("x")
+            if age:
+                os.utime(d, (week, week))
+            return d
+        old, fresh, no_marker = marked("old"), marked("new", age=False), marked("nom", marker=False)
+        keep = marked("keep")
+        (keep / ".keep").write_text("")
+        os.utime(keep, (week, week))
+        extra, inside, nested = marked("extra", ("out.mkv", "notes.txt")), marked("lnk", ()), marked("nes", ())
+        os.symlink(str(victim / "keep.txt"), str(inside / "out.mkv"))
+        (nested / "sub").mkdir()
         os.symlink(str(victim), str(sweep / ".rsc-mkv-link"))
         (sweep / ".rsc-mkv-file").write_text("x")
-        week = time.time() - 7 * 86400
-        for p in (old, victim, sweep / ".rsc-mkv-file"):
-            os.utime(p, (week, week))
-        os.utime(sweep / ".rsc-mkv-link", (week, week), follow_symlinks=False)
         removed = mkv.sweep_stale(str(sweep))
-        check(removed == [str(old)] and not old.exists() and fresh.exists() and (sweep / ".rsc-mkv-link").is_symlink()
-              and (victim / "keep.txt").exists() and (sweep / ".rsc-mkv-file").exists(), f"čistenie: starý priečinok preč, nový, odkaz a súbor ostali ({removed})")
+        check(removed == [str(old)] and not old.exists(), f"čistenie: starý označený priečinok preč ({removed})")
+        check(all(p.exists() or p.is_symlink() for p in (fresh, no_marker, keep, extra, inside, nested, sweep / ".rsc-mkv-link", sweep / ".rsc-mkv-file")),
+              "čistenie: nový, bez značky, s .keep, s cudzím súborom, vnorený, odkaz aj súbor ostali")
+        check((victim / "keep.txt").read_text() == "x" and os.path.islink(inside / "out.mkv"), "čistenie: odkaz vnútri sa nenasledoval")
         real_getuid = os.getuid
         os.utime(fresh, (week, week))
         os.getuid = lambda: real_getuid() + 1   # „cudzí“ vlastník
@@ -394,9 +408,13 @@ try:
             res = mkv.remux(okmerge, str(film), TRACKS, {0, 1}, {1}, None, None)
         finally:
             mkv._link_new = real_pub
-        kept_dirs = [p for p in tmp.iterdir() if p.name.startswith(".rsc-mkv-")]
+        kept_dirs = [p for p in tmp.iterdir() if p.is_dir() and (p / ".keep").exists()]
         check(not res["ok"] and len(kept_dirs) == 1 and (kept_dirs[0] / "out.mkv").read_text() == "hotovy\n" and str(kept_dirs[0]) in res["error"],
               "remux: ak nejde ani záchrana, ostane pracovný priečinok a ohlási sa jeho cesta")
+        check(not (kept_dirs[0] / ".rsc-mkv-work").exists(), "ponechaný priečinok nemá značku, čistenie ho nezmaže")
+        os.utime(kept_dirs[0], (time.time() - 9 * 86400,) * 2)
+        mkv.sweep_stale(str(tmp), now=time.time() + 9 * 86400)
+        check((kept_dirs[0] / "out.mkv").read_text() == "hotovy\n", "čistenie: ponechaný priečinok s hotovým súborom prežije")
         shutil.rmtree(kept_dirs[0])
         exfake = fake("ok-extract2", 'shift 3\nfor spec in "$@"; do echo sub > "${spec#*:}"; done\n')
         two_subs = [{"id": 30, "type": "subtitles", "lang": "q1", "codec_id": "S_TEXT/UTF8", "forced": False},
@@ -412,7 +430,7 @@ try:
             res = mkv.extract(exfake, str(film), two_subs, {30, 31}, None, None)
         finally:
             mkv._link_new = real_pub
-        kept_dirs = [p for p in tmp.iterdir() if p.name.startswith(".rsc-mkv-")]
+        kept_dirs = [p for p in tmp.iterdir() if p.is_dir() and (p / ".keep").exists()]
         check(not res["ok"] and len(res["paths"]) == 1 and Path(res["paths"][0]).exists() and len(kept_dirs) == 1 and (kept_dirs[0] / (film.stem + ".q2.srt")).exists(),
               "extract: zverejnené súbory aj pracovný priečinok ostali")
         for p in res["paths"]:

@@ -308,7 +308,7 @@ SLOVAK = LANG_CODE == "sk"
 EN = {
     "Zvukové stopy a titulky…": "Audio Tracks and Subtitles…",
     "Hotový súbor sa nepodarilo uložiť: %s. Ostal ako „%s“.": "The finished file could not be saved: %s. It was kept as “%s”.",
-    "Hotový súbor sa nepodarilo uložiť: %s. Ostal v dočasnom priečinku „%s“.": "The finished file could not be saved: %s. It was left in the temporary folder “%s”.",
+    "Hotový súbor sa nepodarilo uložiť: %s. Ostal v priečinku „%s“.": "The finished file could not be saved: %s. It was left in the folder “%s”.",
     "Súbor nie je Matroska ani WebM.": "The file is not Matroska or WebM.",
     "Súbor má priveľa stôp.": "The file has too many tracks.",
     "MKVToolNix (licencia GPL) appka nepribaľuje, len ho spúšťa.": "The app does not bundle MKVToolNix (GPL licence), it only runs it.",

@@ -257,7 +257,37 @@ enum MKV {
         guard mkdtemp(&template) != nil else {
             throw Failure(message: L("Nepodarilo sa vytvoriť dočasný priečinok: \(String(cString: strerror(errno)))"))
         }
-        return String(cString: template)
+        let dir = String(cString: template)
+        // Značka „toto je pracovný priečinok appky“: čistenie zmaže len priečinky, ktoré ju majú (súborový systém bez
+        // vlastníkov – FAT, exFAT, SMB – kontrolu vlastníka nahradiť nevie).
+        let fd = open(dir + "/" + workMarker, O_CREAT | O_EXCL | O_WRONLY | O_NOFOLLOW, 0o600)
+        if fd >= 0 {
+            let text = Array("rsc-mkv \(UUID().uuidString)\n".utf8)
+            _ = text.withUnsafeBufferPointer { write(fd, $0.baseAddress, $0.count) }
+            close(fd)
+        }
+        return dir
+    }
+
+    static let workMarker = ".rsc-mkv-work"
+    static let workKeep = ".keep"
+    /// Čo v pracovnom priečinku nástroje vytvárajú (výstup, súbory titulkov); čokoľvek iné čistenie nechá na pokoji.
+    static let workFileExtensions: Set<String> = ["mkv", "mka", "mks", "webm", "srt", "ass", "ssa", "vtt", "sup", "idx", "sub", "textst"]
+
+    /// Pracovný priečinok s cudzím obsahom (hotový film) sa už nikdy nezmaže automaticky: značka preč, `.keep` dnu a, ak sa
+    /// dá, priečinok dostane viditeľné meno vedľa filmu (bez prepísania). Vráti jeho výslednú cestu.
+    static func keepWorkDir(_ work: String, source: String) -> String {
+        unlink(work + "/" + workMarker)
+        let fd = open(work + "/" + workKeep, O_CREAT | O_WRONLY | O_NOFOLLOW, 0o600)
+        if fd >= 0 { close(fd) }
+        let folder = (source as NSString).deletingLastPathComponent
+        let stem = ((source as NSString).lastPathComponent as NSString).deletingPathExtension
+        for n in 1..<100 {
+            let candidate = (folder as NSString).appendingPathComponent("\(stem) – nedokončené uloženie (rsc)" + (n == 1 ? "" : " \(n)"))
+            if renamex_np(work, candidate, UInt32(RENAME_EXCL)) == 0 { return candidate }
+            if errno != EEXIST { break }
+        }
+        return work
     }
 
     /// Skúšobný zásah: nahradí `renamex_np(RENAME_EXCL)` (vráti 0 alebo errno), aby sa dal vyskúšať postup pre súborové
@@ -296,8 +326,10 @@ enum MKV {
         return true
     }
 
-    /// Zabudnuté pracovné priečinky `.rsc-mkv-*` (po páde appky) v `folder`: zmaže len skutočné priečinky (nie odkazy),
-    /// ktoré patria tomuto používateľovi a sú staršie ako `maxAge`. Nič iné sa nehľadá ani nemaže. Vráti zmazané cesty.
+    /// Zabudnuté pracovné priečinky `.rsc-mkv-*` (po páde appky) v `folder`. Zmaže len skutočný priečinok (lstat, nie odkaz),
+    /// ktorý má našu značku, nemá `.keep`, je starší ako `maxAge` a obsahuje len súbory, aké vytvárajú naše nástroje
+    /// (obyčajné súbory so známou príponou). Čokoľvek iné sa nechá. Maže sa súbor po súbore (unlink, rmdir) bez
+    /// nasledovania odkazov, nikdy rekurzívne. Vráti zmazané cesty.
     @discardableResult
     static func sweepStale(in folder: String, maxAge: TimeInterval = 86_400, now: Date = Date()) -> [String] {
         var removed: [String] = []
@@ -306,7 +338,20 @@ enum MKV {
             var st = stat()
             guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR, st.st_uid == getuid(),
                   now.timeIntervalSince(Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec))) >= maxAge else { continue }
-            try? FileManager.default.removeItem(atPath: path)
+            guard let entries = try? FileManager.default.contentsOfDirectory(atPath: path), entries.contains(workMarker), !entries.contains(workKeep) else { continue }
+            var ours = true
+            for entry in entries {
+                var es = stat()
+                let full = path + "/" + entry
+                guard lstat(full, &es) == 0, (es.st_mode & S_IFMT) == S_IFREG else { ours = false; break }
+                if entry == workMarker {
+                    guard let text = try? String(contentsOfFile: full, encoding: .utf8), text.hasPrefix("rsc-mkv ") else { ours = false; break }
+                } else if !workFileExtensions.contains((entry as NSString).pathExtension.lowercased()) { ours = false; break }
+            }
+            guard ours else { continue }
+            for entry in entries where entry != workMarker { unlink(path + "/" + entry) }
+            unlink(path + "/" + workMarker)
+            rmdir(path)
             if !entryExists(path) { removed.append(path) }
         }
         return removed
@@ -506,8 +551,8 @@ enum MKV {
             }
             break
         }
-        let work = (partial as NSString).deletingLastPathComponent
-        return (L("Hotový súbor sa nepodarilo uložiť: \(reason). Ostal v dočasnom priečinku „\(work)“."), true)
+        let work = keepWorkDir((partial as NSString).deletingLastPathComponent, source: source)
+        return (L("Hotový súbor sa nepodarilo uložiť: \(reason). Ostal v priečinku „\(work)“."), true)
     }
 
     /// Uloží nový súbor bez nevybraných stôp vedľa originálu. Pri zrušení či chybe zmaže nedokončený súbor; hotový súbor,
@@ -571,7 +616,8 @@ enum MKV {
         } catch {
             // Iná chyba než obsadené meno: nič sa nemaže, hotové súbory ostanú tam, kde sú, a zvyšok v pracovnom priečinku.
             keepWork = true
-            throw Failure(message: L("Hotový súbor sa nepodarilo uložiť: \(error.localizedDescription). Ostal v dočasnom priečinku „\(work)“."))
+            let kept = keepWorkDir(work, source: source)
+            throw Failure(message: L("Hotový súbor sa nepodarilo uložiť: \(error.localizedDescription). Ostal v priečinku „\(kept)“."))
         }
         return Made(paths: published, warnings: r.warnings)
     }
@@ -796,9 +842,17 @@ extension MKV {
         for stale in try! fm.contentsOfDirectory(atPath: work) where stale.hasPrefix("zdroj (upravené") { try? fm.removeItem(atPath: work + "/" + stale) }
         exclusiveRename = { _, _ in EIO }
         do { _ = try remux(source: source, tracks: t, selection: initialSelection(t), mkvmerge: okMerge, isCancelled: { false }, progress: { _ in }); failures.append("zlyhanie uloženia sa musí ohlásiť") }
-        catch { expect(error.localizedDescription.contains("dočasnom priečinku"), "zlyhanie uloženia: ohlási cestu (\(error.localizedDescription))") }
-        let kept = leftoverWork()
-        expect(kept.count == 1 && fm.contents(atPath: work + "/" + kept[0] + "/out.mkv") == Data("hotovy".utf8), "zlyhanie uloženia: hotový súbor ostal v pracovnom priečinku (\(kept))")
+        catch { expect(error.localizedDescription.contains("nedokončené uloženie (rsc)"), "zlyhanie uloženia: ohlási cestu (\(error.localizedDescription))") }
+        let kept = ((try? fm.contentsOfDirectory(atPath: work)) ?? []).filter { $0.contains("nedokončené uloženie (rsc)") }
+        expect(kept.count == 1 && leftoverWork().isEmpty && fm.contents(atPath: work + "/" + kept[0] + "/out.mkv") == Data("hotovy".utf8)
+               && !entryExists(work + "/" + kept[0] + "/" + workMarker) && entryExists(work + "/" + kept[0] + "/" + workKeep),
+               "zlyhanie uloženia: hotový súbor ostal vo viditeľnom priečinku bez značky (\(kept))")
+        // takýto priečinok čistenie nikdy nezmaže, ani keď je starý
+        if let k = kept.first {
+            try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(-9 * 86_400)], ofItemAtPath: work + "/" + k)
+            sweepStale(in: work, now: Date().addingTimeInterval(9 * 86_400))
+            expect(fm.contents(atPath: work + "/" + k + "/out.mkv") == Data("hotovy".utf8), "čistenie: ponechaný priečinok s hotovým súborom prežije")
+        }
         for k in kept { try? fm.removeItem(atPath: work + "/" + k) }
         var calls = 0
         exclusiveRename = { from, to in calls += 1; return calls == 1 ? EIO : (renamex_np(from, to, UInt32(RENAME_EXCL)) == 0 ? 0 : errno) }
@@ -809,23 +863,35 @@ extension MKV {
                    "zlyhanie uloženia: hotový súbor dostal viditeľné meno (\(saved))")
         }
         exclusiveRename = nil
-        // Zabudnuté pracovné priečinky: starý sa zmaže; nový, odkaz a obyčajný súbor nie
+        // Zabudnuté pracovné priečinky: starý označený sa zmaže; nový, bez značky, s `.keep`, s cudzím súborom, odkaz aj súbor nie
         let sweepDir = work + "/sweep"
         try? fm.createDirectory(atPath: sweepDir, withIntermediateDirectories: true)
-        let old = sweepDir + "/.rsc-mkv-OLD111", fresh = sweepDir + "/.rsc-mkv-NEW222", link = sweepDir + "/.rsc-mkv-LNK333", plain = sweepDir + "/.rsc-mkv-FIL444"
         let victim = work + "/victim"
         try? fm.createDirectory(atPath: victim, withIntermediateDirectories: true)
         fm.createFile(atPath: victim + "/keep.txt", contents: Data("x".utf8))
-        for d in [old, fresh] { try? fm.createDirectory(atPath: d, withIntermediateDirectories: true) }
-        fm.createFile(atPath: old + "/out.mkv", contents: Data("x".utf8))
-        try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(-3 * 86_400)], ofItemAtPath: old)
+        func marked(_ name: String, files: [String] = ["out.mkv"], marker: Bool = true, age: Double = 3) -> String {
+            let d = sweepDir + "/.rsc-mkv-" + name
+            try? fm.createDirectory(atPath: d, withIntermediateDirectories: true)
+            if marker { fm.createFile(atPath: d + "/" + workMarker, contents: Data("rsc-mkv TOKEN\n".utf8)) }
+            for f in files { fm.createFile(atPath: d + "/" + f, contents: Data("x".utf8)) }
+            try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(-age * 86_400)], ofItemAtPath: d)
+            return d
+        }
+        let old = marked("OLD111"), fresh = marked("NEW222", age: 0), noMarker = marked("NOM333", marker: false)
+        let keepDir = marked("KEP444"); fm.createFile(atPath: keepDir + "/" + workKeep, contents: Data())
+        let extra = marked("EXT555", files: ["out.mkv", "poznamky.txt"])
+        let linkInside = marked("LNK666", files: [])
+        try? fm.createSymbolicLink(atPath: linkInside + "/out.mkv", withDestinationPath: victim + "/keep.txt")
+        let nested = marked("NES777", files: [])
+        try? fm.createDirectory(atPath: nested + "/sub", withIntermediateDirectories: true)
+        let link = sweepDir + "/.rsc-mkv-LNK888", plain = sweepDir + "/.rsc-mkv-FIL999"
         try? fm.createSymbolicLink(atPath: link, withDestinationPath: victim)
         fm.createFile(atPath: plain, contents: Data())
-        try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(-3 * 86_400)], ofItemAtPath: plain)
         try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(-3 * 86_400)], ofItemAtPath: victim)
         let swept = sweepStale(in: sweepDir)
-        expect(swept == [old] && !entryExists(old) && entryExists(fresh) && entryExists(link) && entryExists(plain) && fm.fileExists(atPath: victim + "/keep.txt"),
-               "čistenie: starý priečinok preč, nový, odkaz aj súbor ostali (\(swept))")
+        expect(swept == [old] && !entryExists(old), "čistenie: starý označený priečinok preč (\(swept))")
+        expect([fresh, noMarker, keepDir, extra, linkInside, nested, link, plain].allSatisfy { entryExists($0) }, "čistenie: nový, bez značky, s .keep, s cudzím súborom, vnorený, odkaz aj súbor ostali")
+        expect(fm.contents(atPath: victim + "/keep.txt") == Data("x".utf8) && entryExists(linkInside + "/out.mkv"), "čistenie: odkaz vnútri sa nenasledoval")
         // Zrušenie zabije aj podproces nástroja (vlastná skupina procesov)
         let pidFile = work + "/child.pid"
         let spawner = fake("spawner.sh", "sleep 60 &\necho $! > '\(pidFile)'\necho '#GUI#progress 1%'\nwait")

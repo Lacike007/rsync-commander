@@ -38,6 +38,10 @@ KILL_AFTER = 3.0
 MAX_TRACKS = 500
 MAX_LINE = 1 << 20
 STALE_AFTER = 86400.0
+WORK_MARKER = ".rsc-mkv-work"
+WORK_KEEP = ".keep"
+# čo v pracovnom priečinku vytvárajú naše nástroje (výstup, súbory titulkov); čokoľvek iné čistenie nechá na pokoji
+WORK_EXTENSIONS = {".mkv", ".mka", ".mks", ".webm", ".srt", ".ass", ".ssa", ".vtt", ".sup", ".idx", ".sub", ".textst"}
 CONTAINERS = ("Matroska", "WebM")
 TYPES = ("video", "audio", "subtitles")
 # kodek titulkov (codec_id) → prípona súboru; S_VOBSUB sa ukladá ako dvojica .idx + .sub
@@ -194,8 +198,10 @@ def _kill_group(process: subprocess.Popen, sig: int | None = None) -> None:
 
 
 def sweep_stale(folder: str, max_age: float = STALE_AFTER, now: float | None = None) -> list[str]:
-    """Zmaže v `folder` zabudnuté pracovné priečinky `.rsc-mkv-*` (po páde appky): len skutočné priečinky (nie odkazy),
-    ktoré patria tomuto používateľovi a sú staršie ako `max_age`. Nič iné sa nehľadá ani nemaže. Vráti zmazané cesty."""
+    """Zmaže v `folder` zabudnuté pracovné priečinky `.rsc-mkv-*` (po páde appky). Len skutočný priečinok (nie odkaz), ktorý
+    má našu značku, nemá `.keep`, je starší ako `max_age` a obsahuje len súbory, aké vytvárajú naše nástroje (obyčajné
+    súbory so známou príponou; vnorený priečinok, odkaz či iný súbor = nechať). Maže sa súbor po súbore bez nasledovania
+    odkazov, nikdy rekurzívne. Vráti zmazané cesty."""
     removed: list[str] = []
     now = time.time() if now is None else now
     try:
@@ -208,13 +214,30 @@ def sweep_stale(folder: str, max_age: float = STALE_AFTER, now: float | None = N
         path = os.path.join(folder, name)
         try:
             info = os.lstat(path)
+            if not stat.S_ISDIR(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()) or now - info.st_mtime < max_age:
+                continue
+            entries = []
+            with os.scandir(path) as scan:
+                for entry in scan:
+                    if not entry.is_file(follow_symlinks=False):
+                        entries = None
+                        break
+                    entries.append(entry.name)
+            if not entries or WORK_MARKER not in entries or WORK_KEEP in entries:
+                continue
+            if any(n != WORK_MARKER and os.path.splitext(n)[1].lower() not in WORK_EXTENSIONS for n in entries):
+                continue
+            with open(os.path.join(path, WORK_MARKER), "rb") as marker:
+                if not marker.read(64).startswith(b"rsc-mkv "):
+                    continue
+            for n in entries:
+                if n != WORK_MARKER:
+                    os.unlink(os.path.join(path, n))
+            os.unlink(os.path.join(path, WORK_MARKER))
+            os.rmdir(path)
+            removed.append(path)
         except OSError:
             continue
-        if not stat.S_ISDIR(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()) or now - info.st_mtime < max_age:
-            continue
-        shutil.rmtree(path, ignore_errors=True)
-        if not os.path.lexists(path):
-            removed.append(path)
     return removed
 
 
@@ -378,7 +401,14 @@ def _remove(*paths: str) -> None:
 def _make_workdir(folder: str) -> str:
     """Súkromný (0700) pracovný priečinok v cieľovom priečinku (ten istý zväzok). Nástroje píšu len do neho – nikdy
     priamo na odhadnuteľné meno v priečinku, kde môže ležať cudzí (aj symbolický) odkaz."""
-    return tempfile.mkdtemp(prefix=".rsc-mkv-", dir=folder)
+    path = tempfile.mkdtemp(prefix=".rsc-mkv-", dir=folder)
+    try:   # značka „pracovný priečinok appky“: čistenie zmaže len priečinky s ňou (uid na FAT/exFAT/SMB nepovie nič)
+        fd = os.open(os.path.join(path, WORK_MARKER), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        with os.fdopen(fd, "w") as marker:
+            marker.write("rsc-mkv " + os.urandom(8).hex() + "\n")
+    except OSError:
+        pass
+    return path
 
 
 def _remove_workdir(path: str) -> None:
@@ -474,6 +504,28 @@ def _publish_numbered(tmp: str, path: str) -> str:
     raise MkvError(T("Nepodarilo sa nájsť voľné meno súboru."))
 
 
+def _keep_workdir(work: str, src: str) -> str:
+    """Pracovný priečinok s hotovým súborom sa už nikdy nezmaže automaticky: značka preč, `.keep` dnu a, ak sa dá
+    (Linux, renameat2 bez prepísania), viditeľné meno „<film> – nedokončené uloženie (rsc)“. Vráti výslednú cestu."""
+    _remove(os.path.join(work, WORK_MARKER))
+    try:
+        open(os.path.join(work, WORK_KEEP), "a").close()
+    except OSError:
+        pass
+    stem = os.path.splitext(os.path.abspath(src))[0]
+    for n in range(1, 100):
+        target = f"{stem} – nedokončené uloženie (rsc)" + ("" if n == 1 else f" {n}")
+        try:
+            if not _renameat2_noreplace(work, target):
+                break
+        except FileExistsError:
+            continue
+        except OSError:
+            break
+        return target
+    return work
+
+
 def _rescue_finished(part: str, src: str, reason: str) -> tuple[str, bool]:
     """Hotový súbor sa nepodarilo uložiť z iného dôvodu než „meno je obsadené“: nikdy sa nezmaže. Pokúsi sa ho dať na
     viditeľné meno „<názov> (upravené – nedokončené uloženie).<prípona>“ vedľa filmu; inak ostane pracovný priečinok.
@@ -488,7 +540,7 @@ def _rescue_finished(part: str, src: str, reason: str) -> tuple[str, bool]:
         except OSError:
             break
         return T("Hotový súbor sa nepodarilo uložiť: %s. Ostal ako „%s“.") % (reason, target), False
-    return T("Hotový súbor sa nepodarilo uložiť: %s. Ostal v dočasnom priečinku „%s“.") % (reason, os.path.dirname(part)), True
+    return T("Hotový súbor sa nepodarilo uložiť: %s. Ostal v priečinku „%s“.") % (reason, _keep_workdir(os.path.dirname(part), src)), True
 
 
 def remux(mkvmerge: str, src: str, tracks: list[dict], keep_ids, default_ids,
@@ -582,7 +634,7 @@ def extract(mkvextract: str, src: str, tracks: list[dict], ids, progress: Callab
         except OSError as error:   # iná chyba: nič sa nemaže, hotové súbory ostanú a zvyšok v pracovnom priečinku
             keep_work = True
             result["paths"] = published
-            result["error"] = T("Hotový súbor sa nepodarilo uložiť: %s. Ostal v dočasnom priečinku „%s“.") % (error, work)
+            result["error"] = T("Hotový súbor sa nepodarilo uložiť: %s. Ostal v priečinku „%s“.") % (error, _keep_workdir(work, src))
             return result
         result.update(ok=True, paths=published)
         return result
