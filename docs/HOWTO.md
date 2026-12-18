@@ -548,7 +548,7 @@ Like *Quick Actions* in Finder: select files or folders (for example HEIC photos
     `/screen`, `/ebook`, `/printer`). Ghostscript (AGPL) is optional and not bundled; the app only calls it
     when you installed it (`brew install ghostscript`, `sudo apt install ghostscript`,
     `winget install ArtifexSoftware.GhostScript`), otherwise the items are dimmed and say so. When the
-    result would not be smaller, nothing is created and the app tells you.
+    result would not be smaller, nothing is created and the app tells you. On Linux the distribution's Ghostscript (`/usr/bin/gs`) is accepted from 9.55; a newer one (10.03.1 or later) is recommended, and the app says so after reducing with an older one.
   - **Lock with Password…** (the password is asked twice, fields are masked) → `contract (locked).pdf`;
     **Unlock…** asks for the current password → `contract (unlocked).pdf` without a password. A forgotten
     password cannot be recovered. Passwords with a line break are refused. Split, extract, rotate and

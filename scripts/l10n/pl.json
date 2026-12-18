@@ -2270,5 +2270,6 @@
  "Chyba": "Błąd",
  "Bez názvu": "Bez nazwy",
  "Do televízora sa dajú poslať len súbory z disku tohto počítača. Server, archív alebo výsledky hľadania najprv skopírujte do priečinka.": "Na telewizor można wysyłać tylko pliki z dysku tego komputera. Pliki z serwera, archiwum lub wyników wyszukiwania najpierw skopiuj do folderu.",
- "Zariadenie sa pripája z inej adresy (%@) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).": "Urządzenie łączy się z innego adresu (%@) niż ten, pod którym zostało znalezione – jeśli nie odtwarza, połącz je tylko przez jedno połączenie sieciowe (Wi-Fi lub kabel)."
+ "Zariadenie sa pripája z inej adresy (%@) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).": "Urządzenie łączy się z innego adresu (%@) niż ten, pod którym zostało znalezione – jeśli nie odtwarza, połącz je tylko przez jedno połączenie sieciowe (Wi-Fi lub kabel).",
+ "Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "Użyto systemowego Ghostscripta %@. Zalecamy nowszy (10.03.1 lub wyższy) – jest bezpieczniejszy."
 }

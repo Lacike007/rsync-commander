@@ -2050,6 +2050,8 @@ EN = {
         "It took more than 10 minutes.",
     "Súbor nie je PDF.":
         "The file is not a PDF.",
+    "Použil sa systémový Ghostscript %s. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.":
+        "The system Ghostscript %s was used. A newer one (10.03.1 or later) is recommended – it is safer.",
     "Ghostscript %s je príliš starý (treba %s alebo novší). Aktualizujte ho.":
         "Ghostscript %s is too old (%s or newer is required). Please update it.",
     "Rozdelenie môže zabrať až ~%s, voľných je %s.":
@@ -4775,6 +4777,14 @@ def ghostscript_check_version(tool: str) -> None:
                            % (".".join(str(n) for n in version) if version else "?", "10.03.1" if minimum == GS_MINIMUM else "9.55"))
 
 
+def ghostscript_note(tool: str) -> str:
+    """Info po zmenšení, keď gs prešiel len pravidlom distribúcie (nižšie ako GS_MINIMUM); inak prázdny text."""
+    version = ghostscript_version(tool)
+    if version and version < GS_MINIMUM and version >= ghostscript_minimum(tool):
+        return T("Použil sa systémový Ghostscript %s. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.") % ".".join(str(n) for n in version)
+    return ""
+
+
 def pdf_check_header(path: str) -> None:
     """Do Ghostscriptu ide len súbor, ktorý je naozaj PDF: `%PDF-` hneď na začiatku. Súbor začínajúci `%!` je PostScript
     (alebo polyglot PostScript + PDF), ktorý by gs vykonal ako program."""
@@ -7177,7 +7187,13 @@ class Pane(QWidget):
                 offer_packages(self, ["ghostscript"], T("zmenšenie PDF"), lambda: self.quick_pdf_compress(paths, quality))
             return
         if self._pdf_ready(paths, lambda: self.quick_pdf_compress(paths, quality)):
-            self.run_quick(lambda: pdf_compress(paths, quality))
+            self.quick_note = ""
+
+            def work() -> list[str]:
+                made = pdf_compress(paths, quality)
+                self.quick_note = ghostscript_note(ghostscript_tool() or "")
+                return made
+            self.run_quick(work)
 
     def quick_pack(self, paths: list[str], kind: str) -> None:
         if kind == "7z" and not seven_zip_writer() and not ON_WINDOWS:
@@ -7212,6 +7228,7 @@ class Pane(QWidget):
         threading.Thread(target=run, daemon=True).start()
 
     quick_running = False
+    quick_note = ""
 
     def _quick_done(self, folder: str, made: list, error: str) -> None:
         self.quick_running = False
@@ -7220,6 +7237,10 @@ class Pane(QWidget):
             self.load()
         if error:
             QMessageBox.warning(self, T("Rýchla akcia sa nepodarila"), error)
+        elif self.quick_note and self.path == folder:
+            self.footer.setText(self.quick_note)   # nezablokuje; zmizne po niekoľkých sekundách
+            self.flash_timer.start(12000)
+        self.quick_note = ""
 
     def compute_sizes(self) -> None:
         """Spočíta veľkosť označených priečinkov; bez označenia všetkých v paneli."""

@@ -2018,7 +2018,8 @@
 "Poslať do TV…": "Envoyer vers une TV…",
 "Hľadať znova (R)": "Rechercher à nouveau (R)",
 "Zariadenie sa pripája z inej adresy (%@) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).": "L’appareil se connecte depuis une autre adresse (%@) que celle où il a été trouvé – s’il ne lit rien, connectez-le par une seule connexion réseau (Wi-Fi ou câble).",
-"Pozastavené": "En pause"
+"Pozastavené": "En pause",
+"Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "Le Ghostscript du système a été utilisé (%@). Une version plus récente (10.03.1 ou supérieure) est recommandée – elle est plus sûre."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4039,7 +4040,8 @@
 "Poslať do TV…": "Enviar a TV…",
 "Hľadať znova (R)": "Buscar de nuevo (R)",
 "Zariadenie sa pripája z inej adresy (%@) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).": "El dispositivo se conecta desde otra dirección (%@) distinta de aquella en la que se encontró; si no reproduce, conéctelo solo mediante una conexión de red (Wi-Fi o cable).",
-"Pozastavené": "En pausa"
+"Pozastavené": "En pausa",
+"Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "Se usó el Ghostscript del sistema (%@). Se recomienda uno más reciente (10.03.1 o posterior): es más seguro."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -6060,7 +6062,8 @@
 "Poslať do TV…": "Poslat do TV…",
 "Hľadať znova (R)": "Hledat znovu (R)",
 "Zariadenie sa pripája z inej adresy (%@) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).": "Zařízení se připojuje z jiné adresy (%@) než té, na které se našlo – pokud nepřehrává, připojte ho jen přes jedno síťové připojení (Wi-Fi nebo kabel).",
-"Pozastavené": "Pozastaveno"
+"Pozastavené": "Pozastaveno",
+"Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "Použil se systémový Ghostscript %@. Doporučujeme novější (10.03.1 nebo vyšší) – je bezpečnější."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -8081,6 +8084,7 @@
 "Poslať do TV…": "Wyślij na telewizor…",
 "Hľadať znova (R)": "Szukaj ponownie (R)",
 "Zariadenie sa pripája z inej adresy (%@) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).": "Urządzenie łączy się z innego adresu (%@) niż ten, pod którym zostało znalezione – jeśli nie odtwarza, połącz je tylko przez jedno połączenie sieciowe (Wi-Fi lub kabel).",
-"Pozastavené": "Wstrzymano"
+"Pozastavené": "Wstrzymano",
+"Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "Użyto systemowego Ghostscripta %@. Zalecamy nowszy (10.03.1 lub wyższy) – jest bezpieczniejszy."
 }
 }

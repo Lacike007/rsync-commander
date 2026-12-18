@@ -2270,5 +2270,6 @@
  "Chyba": "Chyba",
  "Bez názvu": "Bez názvu",
  "Do televízora sa dajú poslať len súbory z disku tohto počítača. Server, archív alebo výsledky hľadania najprv skopírujte do priečinka.": "Do televize lze poslat jen soubory z disku tohoto počítače. Soubory ze serveru, archivu nebo výsledků hledání nejdřív zkopírujte do složky.",
- "Zariadenie sa pripája z inej adresy (%@) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).": "Zařízení se připojuje z jiné adresy (%@) než té, na které se našlo – pokud nepřehrává, připojte ho jen přes jedno síťové připojení (Wi-Fi nebo kabel)."
+ "Zariadenie sa pripája z inej adresy (%@) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).": "Zařízení se připojuje z jiné adresy (%@) než té, na které se našlo – pokud nepřehrává, připojte ho jen přes jedno síťové připojení (Wi-Fi nebo kabel).",
+ "Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "Použil se systémový Ghostscript %@. Doporučujeme novější (10.03.1 nebo vyšší) – je bezpečnější."
 }
