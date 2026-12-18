@@ -2958,20 +2958,32 @@ check(rc.schedule_summary({"kind": "weekdays", "date": "2020-01-01T07:30", "week
 if not WIN:
     check(rc.Scheduler.missing_mount({"destination": "/media/nikto-rscc/ZiadnyDisk/zaloha", "sources": []})
           == "/media/nikto-rscc/ZiadnyDisk", "plán: nepripojený disk sa rozpozná")
+# Kontrola vytiahnutého disku nebudí appku, keď nie je v popredí; po návrate sa rozbehne znova.
+_left_gone_was = window.left.gone_timer.isActive()
+window.left._app_state_changed(Qt.ApplicationState.ApplicationInactive)
+_gone_paused = not window.left.gone_timer.isActive()
+window.left._app_state_changed(Qt.ApplicationState.ApplicationActive)
+check(_gone_paused and window.left.gone_timer.isActive(),
+      "kontrola vytiahnutého disku: v pozadí stojí, po návrate do popredia beží")
+if not _left_gone_was:
+    window.left.gone_timer.stop()
 scheduler = rc.SCHEDULER
-check(scheduler is not None and scheduler.timer.isActive(), "plánovač beží")
+check(scheduler is not None and scheduler.begun, "plánovač beží")
 sched_src = base / "plan-zdroj"
 sched_dst = base / "plan-ciel"
 (sched_src / "Photos").mkdir(parents=True)
 sched_dst.mkdir()
 (sched_src / "Photos" / "a.jpg").write_bytes(os.urandom(120_000))
 rc.ScheduledTransfers.save([])
+scheduler.refresh()
+check(not scheduler.timer.isActive(), "plánovač: bez naplánovaných prenosov časovač nebeží (appku nebudí)")
 item = {"id": "test-plan", "name": "Skúška plánovača", "job": {"mode": "copy", "sources": [str(sched_src / "Photos")],
         "destination": str(sched_dst), "contents": False, "flags": []},
         "schedule": {"kind": "once", "date": "2026-01-01T00:00"}, "nextRun": time.time() - 1, "attempt": 0}
 answers["shown"] = []
 scheduler.add(item)
 check(scheduler.guard.held, "plánovač drží počítač hore, kým je niečo naplánované")
+check(scheduler.timer.isActive(), "plánovač: s naplánovaným prenosom časovač beží")
 check(window.transfers.schedule_button.isVisibleTo(window) and window.transfers.schedule_button.menu() is not None
       and any("Skúška plánovača" in a.text() for a in window.transfers.schedule_button.menu().actions()),
       "budík vedľa Prenosov: ukáže sa s naplánovaným prenosom")
@@ -2983,6 +2995,7 @@ check((sched_dst / "Photos" / "a.jpg").read_bytes() == (sched_src / "Photos" / "
       "plán: prenos prebehol v naplánovanom čase")
 check(not answers["shown"], f"plán: žiadne okno s otázkou ({answers['shown'][:2]})")
 check(not scheduler.guard.held, "plán: po poslednom prenose sa počítač môže uspať")
+check(not scheduler.timer.isActive(), "plán: po poslednom prenose sa časovač zastaví")
 # Aj bežiaci prenos, „Prepísať a zmazať“ a vymazanie kľúča držia počítač hore (bez naplánovaného prenosu).
 fake_task = rc.ShredTask("skúška", 1)
 scheduler.window_.transfers.add_shred(fake_task)

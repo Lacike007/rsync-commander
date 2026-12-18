@@ -225,6 +225,8 @@ final class TransferScheduler {
     var changed: (() -> Void)?
 
     private var timer: Timer?
+    /// Pravidelná kontrola beží až po begin() a len vtedy, keď je niečo naplánované (inak appku zbytočne budí).
+    private var begun = false
     private var activity: NSObjectProtocol?
     /// Bežiaca úloha → naplánovaný prenos, ktorý ju spustil.
     private var running: [UUID: UUID] = [:]
@@ -265,7 +267,7 @@ final class TransferScheduler {
                 update(item.id) { $0.nextRun = $0.schedule.next(after: Date()) }
             }
         }
-        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.tick() }
+        begun = true
         updateActivity()
     }
 
@@ -440,6 +442,13 @@ final class TransferScheduler {
         } else if !needed, let current = activity {
             ProcessInfo.processInfo.endActivity(current)
             activity = nil
+        }
+        // Časovač každých 15 s len vtedy, keď je čo spustiť; prázdny zoznam appku nebudí.
+        if begun && !pending.isEmpty && timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in self?.tick() }
+        } else if pending.isEmpty, let current = timer {
+            current.invalidate()
+            timer = nil
         }
     }
 }

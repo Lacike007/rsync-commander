@@ -5561,7 +5561,13 @@ class Pane(QWidget):
         self.gone_timer = QTimer(self)
         self.gone_timer.setInterval(2000)
         self.gone_timer.timeout.connect(self._check_gone)
-        self.gone_timer.start()
+        # Kým okno nie je v popredí (skryté do lišty, minimalizované, práca v inej appke), časovač appku nebudí;
+        # po návrate sa disk skontroluje hneď a časovač sa znova rozbehne.
+        app = QApplication.instance()
+        if app is not None:
+            app.applicationStateChanged.connect(self._app_state_changed)
+        if app is None or app.applicationState() == Qt.ApplicationState.ApplicationActive:
+            self.gone_timer.start()
         self.gone_since = 0.0          # kedy sa prvýkrát videlo, že zobrazený priečinok chýba (disk je na mieste)
         self.gone_path = ""
         self.gone_retry = QTimer(self)  # po čase odkladu sa znova posúdi (priečinok sa mohol vrátiť)
@@ -5744,6 +5750,14 @@ class Pane(QWidget):
         if is_remote(path):
             return ""
         return pane_mount_of(archive_root(path) or path, None if ON_WINDOWS else system_mounts())
+
+    def _app_state_changed(self, state: Qt.ApplicationState) -> None:
+        if state == Qt.ApplicationState.ApplicationActive:
+            if not self.gone_timer.isActive():
+                self.gone_timer.start()
+                QTimer.singleShot(0, self._check_gone)
+        else:
+            self.gone_timer.stop()
 
     def _check_gone(self, io_error: bool = False) -> bool:
         """Zobrazený lokálny priečinok (alebo archív) zmizol: panel sa presunie na východzí priečinok, domov alebo na
@@ -10341,6 +10355,7 @@ class Scheduler(QObject):
         self.timer = QTimer(self)
         self.timer.setInterval(15000)
         self.timer.timeout.connect(self.tick)
+        self.begun = False   # kontrola každých 15 s až po begin() a len keď je niečo naplánované
 
     @property
     def items(self) -> list[dict]:
@@ -10354,7 +10369,8 @@ class Scheduler(QObject):
         return item_id in self.running.values()
 
     def begin(self) -> None:
-        """Pri štarte: zmeškané prenosy (appka vtedy nebežala) sa opýta, potom kontrola každých 15 s."""
+        """Pri štarte: zmeškané prenosy (appka vtedy nebežala) sa opýta, potom kontrola každých 15 s, kým je niečo
+        naplánované (prázdny zoznam appku nebudí)."""
         # Jednorazové prenosy, ktoré prebehli úspešne ešte pred touto verziou, už nie sú naplánované.
         stale = [i["id"] for i in self.items if not i.get("nextRun") and i.get("lastSucceeded") is True]
         for item_id in stale:
@@ -10375,7 +10391,7 @@ class Scheduler(QObject):
                 self.run(item["id"])
             else:
                 self.update(item["id"], lambda i: i.update(nextRun=self.next_epoch(i)))
-        self.timer.start()
+        self.begun = True
         self.refresh()
 
     @staticmethod
@@ -10412,6 +10428,11 @@ class Scheduler(QObject):
 
     def refresh(self) -> None:
         self.update_awake()
+        wanted = self.begun and bool(self.pending)
+        if wanted and not self.timer.isActive():
+            self.timer.start()
+        elif not wanted and self.timer.isActive():
+            self.timer.stop()
         if self.guard.failed and self.guard.held and not getattr(self, "warned_sleep", False):
             self.warned_sleep = True
             self.window_.status(T("Systém nedovolil zabrániť uspaniu – počítač môže zaspať skôr, než sa naplánovaný prenos spustí."))

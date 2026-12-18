@@ -72,6 +72,9 @@ final class RemoteEditor {
     var onFailure: ((String, String) -> Void)?
 
     private var sessions: [Session] = []
+    /// Sledovanie priečinka s kópiami (FSEvents): appka sa zobudí len vtedy, keď editor niečo uloží.
+    private var stream: FSEventStreamRef?
+    /// Náhradný časovač, keby sa FSEvents nedali zapnúť.
     private var timer: Timer?
     private let root: URL
 
@@ -136,8 +139,27 @@ final class RemoteEditor {
     }
 
     private func startWatching() {
-        guard timer == nil else { return }
-        // Časovač namiesto sledovania súboru: editory často ukladajú tak, že súbor nahradia novým.
+        guard stream == nil, timer == nil else { return }
+        // Sleduje sa celý priečinok s kópiami po jednotlivých súboroch, nie jeden otvorený súbor: editory často
+        // ukladajú tak, že súbor nahradia novým. Pri každej udalosti sa porovná čas a veľkosť všetkých kópií (check).
+        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
+                                           retain: nil, release: nil, copyDescription: nil)
+        let callback: FSEventStreamCallback = { _, info, _, _, _, _ in
+            guard let info else { return }
+            // RemoteEditor.shared žije počas celého behu appky, preto stačí nezadržaný odkaz.
+            Unmanaged<RemoteEditor>.fromOpaque(info).takeUnretainedValue().check()
+        }
+        let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagNoDefer)
+        if let stream = FSEventStreamCreate(nil, callback, &context, [root.path] as CFArray,
+                                            FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.3, flags) {
+            FSEventStreamSetDispatchQueue(stream, .main)
+            if FSEventStreamStart(stream) {
+                self.stream = stream
+                return
+            }
+            FSEventStreamInvalidate(stream)
+            FSEventStreamRelease(stream)
+        }
         let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in self?.check() }
         RunLoop.main.add(timer, forMode: .common)
         self.timer = timer
@@ -173,6 +195,8 @@ final class RemoteEditor {
                 self.onFailure?(L("Zmeny sa nepodarilo nahrať na server"),
                                 L("\(session.remote.full)\n\n\(output.isEmpty ? "rsync \(status)" : output)\n\nSúbor ostáva otvorený v editore – po ďalšom uložení sa nahrávanie skúsi znova."))
             }
+            // Uloženie počas nahrávania sa preskočilo a ďalšia udalosť už nemusí prísť: hneď sa porovná znova.
+            self.check()
         }
     }
 }
