@@ -232,6 +232,228 @@ try:
         res = mkv.remux(fail, str(film), TRACKS, {0, 1}, {1}, None, None)
         check(not res["ok"] and temps() == [], "remux: po chybe pracovný priečinok zmizol")
 
+    # ---- opravy po bezpečnostnej kontrole
+    check(len(mkv.clean("a" + "\u0301" * 10000, 200)) == 200 and mkv.clean("a\u061Cb\ue000c\u200ed") == "abcd", "clean: 10 000 spojovacích znakov sa skráti, U+061C a súkromné znaky preč")
+    many = canned([{"id": i, "type": "audio", "codec": "AAC", "properties": {}} for i in range(501)])
+    try:
+        mkv.parse_tracks(many)
+        check(False, "501 stôp sa odmietne")
+    except mkv.MkvError as error:
+        check(True, f"501 stôp sa odmietne ({error})")
+    check(len(mkv.parse_tracks(canned([{"id": i, "type": "audio", "codec": "AAC", "properties": {}} for i in range(500)]))) == 500, "500 stôp prejde")
+    for kind in ("AVI", "MPEG-4", "Ogg/OGM", None):
+        try:
+            mkv.parse_tracks(json.dumps({"container": {"recognized": True, "type": kind}, "tracks": [{"id": 0, "type": "audio"}]}))
+            check(False, f"kontajner {kind} sa odmietne")
+        except mkv.MkvError:
+            check(True, f"kontajner {kind} sa odmietne")
+    check(len(mkv.parse_tracks(json.dumps({"container": {"recognized": True, "type": "WebM"}, "tracks": [{"id": 0, "type": "audio"}]}))) == 1, "WebM prejde")
+    # VobSub + DVB v tom istom jazyku: rôzne mená vrátane .sub
+    pair = [{"id": 10, "type": "subtitles", "lang": "de", "codec_id": "S_VOBSUB", "forced": False},
+            {"id": 11, "type": "subtitles", "lang": "de", "codec_id": "S_DVBSUB", "forced": False}]
+    for order in (pair, pair[::-1]):
+        got = [p for _, p in mkv.subtitle_targets(str(tmp / "v.mkv"), order, {10, 11}, lambda p: False)]
+        every = got + [p[:-3] + "sub" for p in got if p.endswith(".idx")]
+        check(len(got) == 2 and len({p.lower() for p in every}) == len(every), f"VobSub + DVB: rôzne mená vrátane .sub ({[os.path.basename(p) for p in every]})")
+    if POSIX:
+        import errno as _errno
+        real_link = os.link
+        # tvrdý odkaz nejde (SMB/FAT): zabratie mena prázdnym súborom a premenovanie naň
+        os.link = lambda a, b, **k: (_ for _ in ()).throw(OSError(_errno.ENOTSUP, "no links"))
+        try:
+            src_a = tmp / "fb-src-a"
+            src_a.write_text("hotovo")
+            mkv._link_new(str(src_a), str(tmp / "fb-out-a"))
+            check((tmp / "fb-out-a").read_text() == "hotovo" and not src_a.exists(), "bez tvrdých odkazov: súbor sa dostal na cieľ, zdroj preč")
+            src_b = tmp / "fb-src-b"
+            src_b.write_text("druhy")
+            (tmp / "fb-taken").write_text("cudzi")
+            try:
+                mkv._link_new(str(src_b), str(tmp / "fb-taken"))
+                check(False, "obsadené meno sa nesmie prepísať")
+            except FileExistsError:
+                check((tmp / "fb-taken").read_text() == "cudzi" and src_b.exists(), "bez tvrdých odkazov: obsadené meno sa neprepíše")
+            os.symlink(str(tmp / "fb-nowhere" / "x"), str(tmp / "fb-dangling"))
+            try:
+                mkv._link_new(str(src_b), str(tmp / "fb-dangling"))
+                check(False, "visiaci odkaz je obsadené meno")
+            except FileExistsError:
+                check(not (tmp / "fb-nowhere").exists(), "bez tvrdých odkazov: visiaci odkaz je obsadené meno")
+            # meno vznikne tesne pred zabratím (po zlyhaní renameat2): neprepíše sa
+            real_noreplace = mkv._renameat2_noreplace
+            def appears(src, target):
+                Path(target).write_text("vznikol medzitym")
+                return False
+            mkv._renameat2_noreplace = appears
+            try:
+                mkv._link_new(str(src_b), str(tmp / "fb-race"))
+                check(False, "súbor, ktorý vznikol medzitým, sa nesmie prepísať")
+            except FileExistsError:
+                check((tmp / "fb-race").read_text() == "vznikol medzitym" and src_b.exists(), "súbor, ktorý vznikol medzitým, sa neprepíše")
+            finally:
+                mkv._renameat2_noreplace = real_noreplace
+            # premenovanie zlyhá: zabrané meno sa uvoľní
+            real_replace = os.replace
+            os.replace = lambda *a, **k: (_ for _ in ()).throw(OSError(_errno.EIO, "io"))
+            try:
+                mkv._reserve_and_replace(str(src_b), str(tmp / "fb-fail"))
+            except OSError:
+                pass
+            finally:
+                os.replace = real_replace
+            check(not (tmp / "fb-fail").exists() and src_b.exists(), "zlyhané premenovanie uvoľní zabrané meno")
+            # a publikovanie ako celok funguje bez tvrdých odkazov
+            src_c = tmp / "fb-src-c.mkv"
+            src_c.write_text("film")
+            target = mkv._publish(str(src_c), str(tmp / "fb final.mkv"))
+            check(Path(target).read_text() == "film" and not src_c.exists(), "publikovanie bez tvrdých odkazov")
+        finally:
+            os.link = real_link
+        if sys.platform.startswith("linux"):
+            a, b = tmp / "r2-a", tmp / "r2-b"
+            a.write_text("1")
+            b.write_text("2")
+            try:
+                mkv._renameat2_noreplace(str(a), str(b))
+                check(False, "renameat2 neprepíše")
+            except FileExistsError:
+                check(b.read_text() == "2", "renameat2(RENAME_NOREPLACE) neprepíše existujúci súbor")
+        # zabudnuté pracovné priečinky: starý označený preč; nový, bez značky, s .keep, s cudzím súborom, vnorený, odkaz, súbor nie
+        sweep = tmp / "sweep"
+        sweep.mkdir()
+        victim = tmp / "victim"
+        victim.mkdir()
+        (victim / "keep.txt").write_text("x")
+        week = time.time() - 7 * 86400
+        def marked(name, files=("out.mkv",), marker=True, age=True):
+            d = sweep / (".rsc-mkv-" + name)
+            d.mkdir()
+            if marker:
+                (d / ".rsc-mkv-work").write_text("rsc-mkv TOKEN\n")
+            for f in files:
+                (d / f).write_text("x")
+            if age:
+                os.utime(d, (week, week))
+            return d
+        old, fresh, no_marker = marked("old"), marked("new", age=False), marked("nom", marker=False)
+        keep = marked("keep")
+        (keep / ".keep").write_text("")
+        os.utime(keep, (week, week))
+        extra, inside, nested = marked("extra", ("out.mkv", "notes.txt")), marked("lnk", ()), marked("nes", ())
+        os.symlink(str(victim / "keep.txt"), str(inside / "out.mkv"))
+        (nested / "sub").mkdir()
+        os.symlink(str(victim), str(sweep / ".rsc-mkv-link"))
+        (sweep / ".rsc-mkv-file").write_text("x")
+        removed = mkv.sweep_stale(str(sweep))
+        check(removed == [str(old)] and not old.exists(), f"čistenie: starý označený priečinok preč ({removed})")
+        check(all(p.exists() or p.is_symlink() for p in (fresh, no_marker, keep, extra, inside, nested, sweep / ".rsc-mkv-link", sweep / ".rsc-mkv-file")),
+              "čistenie: nový, bez značky, s .keep, s cudzím súborom, vnorený, odkaz aj súbor ostali")
+        check((victim / "keep.txt").read_text() == "x" and os.path.islink(inside / "out.mkv"), "čistenie: odkaz vnútri sa nenasledoval")
+        real_getuid = os.getuid
+        os.utime(fresh, (week, week))
+        os.getuid = lambda: real_getuid() + 1   # „cudzí“ vlastník
+        try:
+            removed = mkv.sweep_stale(str(sweep))
+        finally:
+            os.getuid = real_getuid
+        check(removed == [] and fresh.exists(), "čistenie: priečinok iného vlastníka sa nezmaže")
+        # zrušenie zabije aj podproces nástroja; dlhý riadok sa nenačíta celý; cancel tesne po skončení zahodí výsledok
+        pidfile = tmp / "child.pid"
+        spawner = fake("spawner", f'sleep 60 &\necho $! > "{pidfile}"\necho "#GUI#progress 1%"\nwait\n')
+        stop = threading.Event()
+        res = mkv.run_gui([spawner], lambda v: stop.set(), stop)
+        time.sleep(0.3)
+        child = int(pidfile.read_text().strip())
+        try:
+            os.kill(child, 0)
+            alive = True
+        except OSError:
+            alive = False
+        check(res[3] and not alive, f"zrušenie zabilo aj podproces (pid {child})")
+        if alive:
+            os.kill(child, 9)
+        flood = fake("flood", 'head -c 3000000 /dev/zero | tr "\\0" "a"\necho\necho "#GUI#progress 77%"\n')
+        got: list[int] = []
+        res = mkv.run_gui([flood], got.append, None)
+        check(res[0] == 0 and got == [77], f"run_gui: obrovský riadok sa zahodí, ďalší sa prečíta ({got})")
+        late = threading.Event()
+        quick = fake("quick", 'echo "#GUI#progress 100%"\n')
+        res = mkv.run_gui([quick], lambda v: late.set(), late)
+        check(res[3], "run_gui: zrušenie tesne pred skončením sa neprehliadne")
+        res2 = mkv.remux(quick, str(film), TRACKS, {0, 1}, {1}, lambda v: late.set(), late)
+        check(res2["cancelled"] and not res2["ok"] and not any(p.name.startswith(".rsc-mkv-") for p in tmp.iterdir()), "remux: výsledok po zrušení sa zahodí")
+        # uloženie zlyhá z iného dôvodu než obsadené meno: hotový súbor sa nezmaže
+        import errno as _e2
+        okmerge = fake("ok-merge2", 'echo hotovy > "$3"\n')
+        for f in tmp.glob(film.stem + " (upravené*"):
+            f.unlink()
+        real_pub = mkv._link_new
+        calls = {"n": 0}
+        def flaky(a, b):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise OSError(_e2.EIO, "io")
+            return real_pub(a, b)
+        mkv._link_new = flaky
+        try:
+            res = mkv.remux(okmerge, str(film), TRACKS, {0, 1}, {1}, None, None)
+        finally:
+            mkv._link_new = real_pub
+        rescued = list(tmp.glob(film.stem + " (upravené – nedokončené uloženie*"))
+        check(not res["ok"] and len(rescued) == 1 and rescued[0].read_text() == "hotovy\n" and "nedokončené uloženie" in res["error"]
+              and not any(p.name.startswith(".rsc-mkv-") for p in tmp.iterdir()), f"remux: hotový súbor dostal viditeľné meno ({res['error']})")
+        rescued[0].unlink()
+        mkv._link_new = lambda a, b: (_ for _ in ()).throw(OSError(_e2.EIO, "io"))
+        try:
+            res = mkv.remux(okmerge, str(film), TRACKS, {0, 1}, {1}, None, None)
+        finally:
+            mkv._link_new = real_pub
+        kept_dirs = [p for p in tmp.iterdir() if p.is_dir() and (p / ".keep").exists()]
+        check(not res["ok"] and len(kept_dirs) == 1 and (kept_dirs[0] / "out.mkv").read_text() == "hotovy\n" and str(kept_dirs[0]) in res["error"],
+              "remux: ak nejde ani záchrana, ostane pracovný priečinok a ohlási sa jeho cesta")
+        check(not (kept_dirs[0] / ".rsc-mkv-work").exists(), "ponechaný priečinok nemá značku, čistenie ho nezmaže")
+        os.utime(kept_dirs[0], (time.time() - 9 * 86400,) * 2)
+        mkv.sweep_stale(str(tmp), now=time.time() + 9 * 86400)
+        check((kept_dirs[0] / "out.mkv").read_text() == "hotovy\n", "čistenie: ponechaný priečinok s hotovým súborom prežije")
+        shutil.rmtree(kept_dirs[0])
+        exfake = fake("ok-extract2", 'shift 3\nfor spec in "$@"; do echo sub > "${spec#*:}"; done\n')
+        two_subs = [{"id": 30, "type": "subtitles", "lang": "q1", "codec_id": "S_TEXT/UTF8", "forced": False},
+                    {"id": 31, "type": "subtitles", "lang": "q2", "codec_id": "S_TEXT/UTF8", "forced": False}]
+        calls["n"] = 0
+        def flaky2(a, b):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise OSError(_e2.EIO, "io")
+            return real_pub(a, b)
+        mkv._link_new = flaky2
+        try:
+            res = mkv.extract(exfake, str(film), two_subs, {30, 31}, None, None)
+        finally:
+            mkv._link_new = real_pub
+        kept_dirs = [p for p in tmp.iterdir() if p.is_dir() and (p / ".keep").exists()]
+        check(not res["ok"] and len(res["paths"]) == 1 and Path(res["paths"][0]).exists() and len(kept_dirs) == 1 and (kept_dirs[0] / (film.stem + ".q2.srt")).exists(),
+              "extract: zverejnené súbory aj pracovný priečinok ostali")
+        for p in res["paths"]:
+            os.remove(p)
+        shutil.rmtree(kept_dirs[0])
+        # `mkvmerge -J`: príliš dlhý výstup sa zabije hneď; zrušenie funguje
+        big = fake("big-j", 'head -c 40000000 /dev/zero\nsleep 30\n')
+        t0 = time.time()
+        try:
+            mkv.load_tracks(big, str(film))
+            check(False, "-J: obrovský výstup sa odmietne")
+        except mkv.MkvError:
+            check(time.time() - t0 < 10, f"-J: obrovský výstup sa zabije hneď ({time.time() - t0:.1f} s)")
+        hang = fake("hang-j", 'sleep 30\n')
+        stop2 = threading.Event()
+        threading.Timer(0.5, stop2.set).start()
+        t0 = time.time()
+        try:
+            mkv.load_tracks(hang, str(film), stop2)
+            check(False, "-J: zrušenie")
+        except mkv.MkvError:
+            check(time.time() - t0 < 10, f"-J: zrušenie ukončí čakanie ({time.time() - t0:.1f} s)")
+
     # skutočný beh
     merge, extract_tool, ffmpeg = shutil.which("mkvmerge"), shutil.which("mkvextract"), shutil.which("ffmpeg")
     if merge and extract_tool and ffmpeg:

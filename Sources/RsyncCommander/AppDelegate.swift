@@ -237,57 +237,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // Prepisovanie uprostred súboru by ho nechalo poškodený: najprv sa opýtať.
+        // Prepisovanie uprostred súboru by ho nechalo poškodený: najprv sa opýtať. Spýtame sa na všetko (vymazanie zariadenia,
+        // ukladanie stôp, prepisovanie) a až keď je každá odpoveď „ukončiť“, zruší sa čokoľvek. „Počkať“ v ktoromkoľvek
+        // dialógu nezruší nič.
         let wipes = ShredTasks.all.filter { $0.isActive && $0.isDeviceWipe }
         let shredding = ShredTasks.all.filter { $0.isActive && !$0.isDeviceWipe && !$0.isMedia }
         let media = ShredTasks.all.filter { $0.isActive && $0.isMedia }
+        // Zrušiť sa dá len prepisovanie bez hesla správcu; formátovanie a príkaz s heslom sa zastaviť nedajú.
+        let cancellable = wipes.filter { !AdminWipeTasks.ids.contains($0.id) }
+        var questions: [() -> Bool] = []
         if !wipes.isEmpty {
             // Vymazanie celého zariadenia: nejde o súbor; po ukončení by ostalo zariadenie prepísané a bez oddielov.
-            NSApp.activate(ignoringOtherApps: true)
-            let cancellable = wipes.filter { !AdminWipeTasks.ids.contains($0.id) }
-            let alert = NSAlert()
-            alert.alertStyle = .critical
-            alert.messageText = L("Vymazávanie zariadenia ešte beží")
-            alert.informativeText = L("Ak appku ukončíte teraz, vymazávanie zariadenia sa preruší a zariadenie môže ostať prepísané a bez oddielov. Odporúčame počkať.") + " " + DeviceWipe.howToFormatAgain
-            alert.addButton(withTitle: L("Počkať"))
-            // Zrušiť sa dá len prepisovanie bez hesla správcu; formátovanie a príkaz s heslom sa zastaviť nedajú.
-            alert.addButton(withTitle: cancellable.count == wipes.count ? L("Zrušiť a ukončiť") : L("Ukončiť aj tak"))
-            guard alert.runKeyed() == .alertSecondButtonReturn else { return .terminateCancel }
-            // Zrušenie z tohto dialógu nikdy nepočíta ako druhá žiadosť „prestať čakať“.
-            cancellable.forEach { $0.cancel(escalating: false) }
-            let deadline = Date().addingTimeInterval(2)
-            while cancellable.contains(where: { $0.isActive }) && Date() < deadline {
-                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            questions.append {
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.alertStyle = .critical
+                alert.messageText = L("Vymazávanie zariadenia ešte beží")
+                alert.informativeText = L("Ak appku ukončíte teraz, vymazávanie zariadenia sa preruší a zariadenie môže ostať prepísané a bez oddielov. Odporúčame počkať.") + " " + DeviceWipe.howToFormatAgain
+                alert.addButton(withTitle: L("Počkať"))
+                alert.addButton(withTitle: cancellable.count == wipes.count ? L("Zrušiť a ukončiť") : L("Ukončiť aj tak"))
+                return alert.runKeyed() == .alertSecondButtonReturn
             }
         }
         if !media.isEmpty {
             // Nedokončený súbor sa pri zrušení zmaže; originál sa nikdy nemení.
-            NSApp.activate(ignoringOtherApps: true)
-            let alert = NSAlert()
-            alert.messageText = L("Ukladanie stôp a titulkov ešte beží")
-            alert.informativeText = L("Ak appku ukončíte teraz, nedokončený súbor sa zmaže. Originál ostane bez zmeny.")
-            alert.addButton(withTitle: L("Počkať"))
-            alert.addButton(withTitle: L("Zrušiť a ukončiť"))
-            guard alert.runKeyed() == .alertSecondButtonReturn else { return .terminateCancel }
-            media.forEach { $0.cancel(escalating: false) }
-            let deadline = Date().addingTimeInterval(5)
-            while media.contains(where: { $0.isActive }) && Date() < deadline {
-                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            questions.append {
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = L("Ukladanie stôp a titulkov ešte beží")
+                alert.informativeText = L("Ak appku ukončíte teraz, nedokončený súbor sa zmaže. Originál ostane bez zmeny.")
+                alert.addButton(withTitle: L("Počkať"))
+                alert.addButton(withTitle: L("Zrušiť a ukončiť"))
+                return alert.runKeyed() == .alertSecondButtonReturn
             }
         }
         if !shredding.isEmpty {
-            NSApp.activate(ignoringOtherApps: true)
-            let alert = NSAlert()
-            alert.alertStyle = .critical
-            alert.messageText = L("Prepisovanie ešte beží")
-            alert.informativeText = L("Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú.")
-            alert.addButton(withTitle: L("Počkať"))
-            alert.addButton(withTitle: L("Zrušiť a ukončiť"))
-            guard alert.runKeyed() == .alertSecondButtonReturn else { return .terminateCancel }
+            questions.append {
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.alertStyle = .critical
+                alert.messageText = L("Prepisovanie ešte beží")
+                alert.informativeText = L("Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú.")
+                alert.addButton(withTitle: L("Počkať"))
+                alert.addButton(withTitle: L("Zrušiť a ukončiť"))
+                return alert.runKeyed() == .alertSecondButtonReturn
+            }
+        }
+        guard QuitFlow.confirmAll(questions) else { return .terminateCancel }
+        if !questions.isEmpty {
+            // Zrušenie z dialógu nikdy nepočíta ako druhá žiadosť „prestať čakať“.
+            cancellable.forEach { $0.cancel(escalating: false) }
+            media.forEach { $0.cancel(escalating: false) }
             shredding.forEach { $0.cancel(escalating: false) }
-            // Vlákno zruší po aktuálnom bloku; chvíľu naň počkáme (najviac ~2 s).
-            let deadline = Date().addingTimeInterval(2)
-            while shredding.contains(where: { $0.isActive }) && Date() < deadline {
+            // Vlákna zrušia po aktuálnom bloku; chvíľu na ne počkáme (najviac ~5 s).
+            let all = cancellable + media + shredding
+            let deadline = Date().addingTimeInterval(media.isEmpty ? 2 : 5)
+            while all.contains(where: { $0.isActive }) && Date() < deadline {
                 RunLoop.current.run(until: Date().addingTimeInterval(0.05))
             }
         }
@@ -1340,6 +1345,15 @@ enum SSHFallback {
         ssh.viaSSH = true
         ssh.verifyAfter = false
         start(ssh)
+        return true
+    }
+}
+
+/// Poradie otázok pri ukončení appky (čistá funkcia, aby sa dala vyskúšať): pýta sa postupne a skončí pri prvom „počkať“;
+/// true len keď každá odpoveď bola „ukončiť“.
+enum QuitFlow {
+    static func confirmAll(_ questions: [() -> Bool]) -> Bool {
+        for ask in questions where !ask() { return false }
         return true
     }
 }

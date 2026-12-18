@@ -307,6 +307,10 @@ SLOVAK = LANG_CODE == "sk"
 
 EN = {
     "Zvukové stopy a titulky…": "Audio Tracks and Subtitles…",
+    "Hotový súbor sa nepodarilo uložiť: %s. Ostal ako „%s“.": "The finished file could not be saved: %s. It was kept as “%s”.",
+    "Hotový súbor sa nepodarilo uložiť: %s. Ostal v priečinku „%s“.": "The finished file could not be saved: %s. It was left in the folder “%s”.",
+    "Súbor nie je Matroska ani WebM.": "The file is not Matroska or WebM.",
+    "Súbor má priveľa stôp.": "The file has too many tracks.",
     "MKVToolNix (licencia GPL) appka nepribaľuje, len ho spúšťa.": "The app does not bundle MKVToolNix (GPL licence), it only runs it.",
     "úpravu zvukových stôp a titulkov v súboroch MKV": "editing audio tracks and subtitles in MKV files",
     "Na úpravu zvukových stôp a titulkov v súboroch MKV treba MKVToolNix.": "Editing audio tracks and subtitles in MKV files needs MKVToolNix.",
@@ -3111,8 +3115,9 @@ def pdf_merge_tool() -> str | None:
 def apt_installer() -> list[str] | None:
     """Príkaz na inštaláciu balíkov s grafickým oknom na heslo (pkexec), ak je systém s apt."""
     apt = "/usr/bin/apt-get"
-    if shutil.which("pkexec") and os.path.exists(apt):
-        return ["pkexec", apt, "install", "-y"]
+    pkexec = "/usr/bin/pkexec"   # plná cesta: appka nespúšťa „pkexec“ z PATH (podhodený program s právami správcu)
+    if os.path.isfile(pkexec) and os.access(pkexec, os.X_OK) and os.path.exists(apt):
+        return [pkexec, apt, "install", "-y"]
     return None
 
 
@@ -3549,8 +3554,11 @@ def whisper_tool(name: str) -> str | None:
                 found = os.path.abspath(candidate)
                 break
     else:
-        found = shutil.which(name) or shutil.which(name, path=os.pathsep.join(whisper_tool_dirs()))
-        found = os.path.abspath(found) if found else None   # relatívna položka PATH: nástroj beží v inom priečinku
+        # Bez prázdnych, "." a relatívnych položiek PATH (rovnako ako vo Windows vetve): také by hľadali v aktuálnom priečinku.
+        path_dirs = [e for e in os.environ.get("PATH", "").split(os.pathsep) if e and e != "." and os.path.isabs(e)]
+        found = shutil.which(name, path=os.pathsep.join(path_dirs)) if path_dirs else None
+        found = found or shutil.which(name, path=os.pathsep.join(whisper_tool_dirs()))
+        found = os.path.abspath(found) if found else None
     # Na Windowse len skutočný program: .bat/.cmd by spustil cmd.exe, ktorý si argumenty (aj mená súborov) vykladá po svojom.
     if found and ON_WINDOWS and not found.lower().endswith(".exe"):
         return None
@@ -3922,7 +3930,7 @@ def ffmpeg_install_command(package: str = "Gyan.FFmpeg") -> list[str] | None:
     winget = alias if alias and os.path.isfile(alias) else whisper_tool("winget")
     if not winget:
         return None
-    return [winget, "install", "--id", package, "-e", "--accept-package-agreements", "--accept-source-agreements"]
+    return [winget, "install", "--id", package, "-e", "--source", "winget", "--accept-package-agreements", "--accept-source-agreements"]
 
 
 def ffmpeg_install_launch(package: str = "Gyan.FFmpeg") -> subprocess.Popen | None:
