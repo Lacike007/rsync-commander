@@ -66,7 +66,7 @@ OpenSSH from MSYS2, and a weekly check on GitHub looks up new CVEs for the versi
 release and opens an issue when one applies; a fix reaches Windows users with the next release
 through the one-click update.
 
-Tools the app only starts when they are installed (Homebrew rsync, 7-Zip, LibreOffice, heif-convert,
+Tools the app only starts when they are installed (Homebrew rsync, 7-Zip, LibreOffice, Ghostscript (AGPL; only called for reducing PDFs, never bundled), qpdf, heif-convert,
 pdfunite, tesseract, diff tools such as VS Code, Meld, KDiff3 or WinMerge, the AI agents Claude Code, Gemini CLI and
 Codex) are not part of the app and keep their own licenses (on Windows the app can download whisper.cpp, MIT, and in the x64 BLAS build also OpenBLAS, BSD-3-Clause, from the pinned GitHub release b5907 on demand after a click and checks the SHA-256; it is never bundled, and ffmpeg from winget is the user's own installation); **Help → Helper Tools** lists each with its
 purpose. The AI features without a key only open the web pages of Claude, ChatGPT and Gemini, and the checksum

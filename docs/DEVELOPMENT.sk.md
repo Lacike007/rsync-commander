@@ -63,7 +63,7 @@ HEIC číta Windows vlastnými rozšíreniami. Každé zostavenie berie najnovš
 a týždenná kontrola na GitHube hľadá nové CVE pre verzie v poslednom vydaní; keď sa niektoré týka,
 založí issue. Oprava sa k používateľom Windowsu dostane s ďalším vydaním cez aktualizáciu jedným klikom.
 
-Nástroje, ktoré appka len spúšťa, ak sú nainštalované (Homebrew rsync, 7-Zip, LibreOffice, heif-convert,
+Nástroje, ktoré appka len spúšťa, ak sú nainštalované (Homebrew rsync, 7-Zip, LibreOffice, Ghostscript (AGPL; len sa volá na zmenšenie PDF, nikdy nie je pribalený), qpdf, heif-convert,
 pdfunite, tesseract, nástroje na porovnávanie súborov ako VS Code, Meld, KDiff3 či WinMerge, AI agenti Claude Code,
 Gemini CLI a Codex), v appke nie sú a platia pre ne ich vlastné licencie (na Windowse appka na požiadanie po kliknutí stiahne whisper.cpp, MIT, a v zostave x64 BLAS aj OpenBLAS, BSD-3-Clause, z pripnutého vydania b5907 na GitHube a overí SHA-256; nikdy nie je pribalený, a ffmpeg z wingetu je vlastná inštalácia používateľa); zoznam s účelom každého je
 v **Pomocník → Pomocné nástroje**. Funkcie AI bez kľúča len otvárajú stránky služieb Claude, ChatGPT a Gemini

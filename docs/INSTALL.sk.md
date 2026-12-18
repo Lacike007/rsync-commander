@@ -11,7 +11,7 @@
 | rsync 3.1 alebo novší | **odporúčaný** (`brew install rsync`) | appka jeho inštaláciu ponúkne pri prvom spustení, pozri [Inštalácia rsyncu](#inštalácia-rsyncu) |
 | Homebrew | len na inštaláciu novšieho rsyncu | tlačidlo *Nainštalovať* ho doinštaluje, ak chýba |
 | Archívy | **netreba nič inštalovať** – `tar` vstavaný v macOS číta zip, tar (gz, bz2, xz, zst), 7z, rar, cab, lha, cpio, xar, deb, rpm | `arj` a tie 7z / rar, ktoré tar neprečíta, potrebujú 7-Zip (`brew install sevenzip`) |
-| Voliteľné nástroje | whisper.cpp a ffmpeg (prepis reči; jeho `ffprobe` ukáže aj údaje o videu a zvuku v okne informácií; ffmpeg tiež prevádza videá, ktoré TV alebo projektor neprehrá), LibreOffice (dokumenty do PDF), 7-Zip | používajú sa len ak sú nainštalované; **Pomocné nástroje…** ich vypíše s príkazom na inštaláciu |
+| Voliteľné nástroje | whisper.cpp a ffmpeg (prepis reči; jeho `ffprobe` ukáže aj údaje o videu a zvuku v okne informácií; ffmpeg tiež prevádza videá, ktoré TV alebo projektor neprehrá), LibreOffice (dokumenty do PDF), Ghostscript (zmenšenie PDF; AGPL, len sa volá, nie je pribalený), qpdf (nástroje PDF na Linuxe, keď chýba pypdf), 7-Zip | používajú sa len ak sú nainštalované; **Pomocné nástroje…** ich vypíše s príkazom na inštaláciu |
 | Python 3 | len pre *Poslať do TV alebo projektora* a funkciu MCP | `brew install python` alebo `xcode-select --install` |
 | Pre servery | prístup na server cez SSH a `rsync` nainštalovaný **na serveri** | veľkosť priečinkov, hľadanie a hromadné premenovanie používajú aj bežné `du`, `find`, `mv` a `stat` na serveri |
 | Na zostavenie zo zdrojákov | Command Line Tools (`xcode-select --install`) | plný Xcode netreba |

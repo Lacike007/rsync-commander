@@ -495,6 +495,29 @@ Ako *Rýchle akcie* vo Finderi: označte súbory alebo priečinky (napríklad fo
   Microsoft Word, Excel a PowerPoint alebo cez LibreOffice. Keď nič z toho nie je nainštalované,
   položka je zošednutá a hovorí, čo treba; príkaz na inštaláciu je v *Pomocných nástrojoch*.
   WPS Office a ONLYOFFICE bez okna prevádzať nevedia, preto sa nepoužívajú.
+- <a id="nastroje-pdf"></a>**PDF** (podmenu, len keď je označené PDF; viac PDF sa spracuje postupne) – výsledok je vždy nový
+  súbor vedľa originálu, nič sa neprepíše (obsadené meno dostane číslo: `zmluva (strany 1-3) 2.pdf`).
+  Dlhá práca beží na pozadí ako ostatné rýchle akcie.
+  - **Rozdeliť na strany** vytvorí priečinok `zmluva – strany` so súbormi `zmluva 01.pdf`, `zmluva 02.pdf`…
+  - **Vybrať strany…** sa opýta na strany ako `1-3,7` a uloží `zmluva (strany 1-3,7).pdf`. Zoznam sa kontroluje
+    prísne: nula, strana za koncom, opačný rozsah (`5-2`) ani nič iné než číslice, čiarky a pomlčky neprejde;
+    pri viacerých PDF sa overia všetky skôr, než sa čokoľvek zapíše.
+  - **Otočiť strany…** otočí všetky strany (prázdne pole) alebo vybrané o 90 ° doprava, 180 ° alebo 90 °
+    doľava → `zmluva (otočené).pdf`.
+  - **Zmenšiť: Malé / Stredné / Na tlač** → `zmluva (zmenšené).pdf` cez Ghostscript (`-dPDFSETTINGS`
+    `/screen`, `/ebook`, `/printer`). Ghostscript (AGPL) je voliteľný a nie je pribalený; appka ho len volá,
+    ak ste ho nainštalovali (`brew install ghostscript`, `sudo apt install ghostscript`,
+    `winget install ArtifexSoftware.GhostScript`), inak sú položky zošednuté a povedia to. Keď by výsledok
+    nebol menší, nevznikne nič a appka to ohlási.
+  - **Zamknúť heslom…** (heslo sa pýta dvakrát, polia sú maskované) → `zmluva (zamknuté).pdf`;
+    **Odomknúť…** sa opýta na aktuálne heslo → `zmluva (odomknuté).pdf` bez hesla. Zabudnuté heslo sa
+    obnoviť nedá. Heslo s koncom riadka appka odmietne. Rozdelenie, výber strán, otočenie a zmenšenie
+    zamknuté PDF odmietnu a povedia, že ho treba najprv odomknúť.
+  - Ako sa to robí: na Macu cez PDFKit (žiadny ďalší nástroj); na Linuxe a Windowse cez knižnicu pypdf
+    (na Windowse pribalená), inak cez `qpdf` (`sudo apt install qpdf`; appka ponúkne doinštalovanie).
+    Heslo nikdy nejde cez príkazový riadok: pypdf ho berie priamo v appke, qpdf zo dočasného súboru
+    čitateľného len vami, ktorý sa hneď zmaže. Zamknutie používa na Linuxe a Windowse AES-256
+    (na Macu silu šifry určí systémový PDFKit).
 - **Otočiť doľava / doprava** otočí obrázky priamo (ako vo Finderi).
 - **Rozpoznať text** prečíta text z obrázkov a skenov PDF (OCR) a uloží ho vedľa ako `meno.txt`.
   Beží len na tomto počítači, nič sa neodosiela: na Macu cez systém (Vision), na Windowse cez OCR Windowsu
@@ -978,7 +1001,7 @@ klávesmi; riadok `..` navrchu z archívu vyjde.
 ## Pomocné nástroje
 
 **Pomocné nástroje…** v menu appky, v menu ikony v lište a v Nastaveniach vypíšu nástroje,
-na ktorých appka stojí – rsync, ssh, tar, 7-Zip, Homebrew – a voliteľné (LibreOffice, whisper.cpp a ffmpeg pre
+na ktorých appka stojí – rsync, ssh, tar, 7-Zip, Homebrew – a voliteľné (LibreOffice, Ghostscript na zmenšenie PDF, qpdf na Linuxe, whisper.cpp a ffmpeg pre
 prepis reči; na Linuxe aj udisks2, exfatprogs, dosfstools a ntfs-3g pre vymazanie alebo premenovanie kľúča, karty či externého disku) s tým, na čo ktorý je, či je
 nainštalovaný a akým príkazom sa doplní. Voliteľné nástroje appka nepribaľuje – použije ich, len keď sú nainštalované. Príkaz spustite v Termináli a stlačte
 **Skontrolovať znova**. Okno sa raz, pri prvom spustení, otvorí samo, ak niečo odporúčané
