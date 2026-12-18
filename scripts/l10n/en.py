@@ -1784,4 +1784,6 @@ EN = {
 "(treba Ghostscript: brew install ghostscript)": "(needs Ghostscript: brew install ghostscript)",
 "Vybrať strany": "Extract Pages",
 "Heslo nesmie obsahovať nový riadok.": "The password must not contain a line break.",
+"Nepodarilo sa vytvoriť dočasný priečinok: %@": "Could not create a temporary folder: %@",
+"mkvextract nevytvoril súbor titulkov.": "mkvextract did not create the subtitle file.",
 }
