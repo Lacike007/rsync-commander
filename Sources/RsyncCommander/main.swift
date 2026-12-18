@@ -559,6 +559,62 @@ if (modeFlag("--schedule-selftest") != nil) {
     exit(failed == 0 ? 0 : 1)
 }
 
+// Overenie, či server odpovedá na porte SSH: --ping-selftest
+#if canImport(AppKit)
+if modeFlag("--ping-selftest") != nil {
+    var failed = 0
+    func expect(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    // Lokálny socket, ktorý počúva, a zatvorený port (po zatvorení počúvajúceho).
+    func listener() -> (fd: Int32, port: Int) {
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = UInt32(0x7f000001).bigEndian
+        address.sin_port = 0
+        withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { _ = bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        listen(fd, 64)
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { _ = getsockname(fd, $0, &length) } }
+        return (fd, Int(UInt16(bigEndian: address.sin_port)))
+    }
+    let open = listener()
+    let closed = listener()
+    close(closed.fd)
+    expect(ServerPing.probe(host: "127.0.0.1", port: open.port), "port, na ktorom niečo počúva, odpovedá")
+    expect(!ServerPing.probe(host: "127.0.0.1", port: closed.port), "zatvorený port neodpovedá")
+    expect(ServerPing.check("127.0.0.1", port: open.port) == .answers, "check: odpovedá")
+    expect(ServerPing.check("127.0.0.1", port: closed.port) == .silent, "check: neodpovedá")
+    // Časový limit: adresa, ktorá neodpovedá, sa nečaká dlhšie než zadaný čas.
+    let started = Date()
+    _ = ServerPing.probe(host: "10.255.255.1", port: 22, timeout: 0.5)
+    expect(Date().timeIntervalSince(started) < 2.5, "časový limit sa dodrží (\(String(format: "%.1f", Date().timeIntervalSince(started))) s)")
+    // Neplatné mená sa odmietnu bez spustenia ssh.
+    for bad in ["-oProxyCommand=touch /tmp/x", "-G", "a b", "a\tb", "a\nb", "", "x\u{7}y"] {
+        expect(!ServerPing.isValidAlias(bad), "neplatné meno sa odmietne: \(bad.debugDescription)")
+        expect(ServerPing.check(bad) == .silent, "neplatné meno sa neskúša: \(bad.debugDescription)")
+    }
+    expect(ServerPing.isValidAlias("mini") && ServerPing.isValidAlias("ja@server.example.com"), "bežné mená sa prijmú")
+    // Výstup `ssh -G`: skutočné hodnoty, ProxyJump a ProxyCommand sa neskúšajú.
+    let plain = ServerPing.parseConfig("user ja\nhostname 192.0.2.7\nport 2222\nproxyjump none\n", fallbackHost: "mini")
+    expect(plain == ServerPing.Target(host: "192.0.2.7", port: 2222, viaProxy: false), "hostname a port z ssh -G")
+    expect(ServerPing.parseConfig("hostname h\nport 22\nproxyjump bastion\n", fallbackHost: "x").viaProxy, "ProxyJump sa nesníma")
+    expect(ServerPing.parseConfig("hostname h\nport 22\nproxycommand nc %h %p\n", fallbackHost: "x").viaProxy, "ProxyCommand sa nesníma")
+    expect(ServerPing.parseConfig("", fallbackHost: "mini") == ServerPing.Target(host: "mini", port: 22, viaProxy: false), "bez výstupu: meno a port 22")
+    // Viac serverov naraz, výsledky prídu všetky a nezablokujú sa.
+    let lock = NSLock()
+    var results: [Int: ServerPing.Status] = [:]
+    ServerPing.checkAll((0..<12).map { ("127.0.0.1", $0 % 2 == 0 ? open.port : closed.port) }) { index, status in
+        lock.lock(); results[index] = status; lock.unlock()
+    }
+    expect(results.count == 12 && (0..<12).allSatisfy { results[$0] == ($0 % 2 == 0 ? .answers : .silent) }, "viac serverov naraz")
+    close(open.fd)
+    exit(failed == 0 ? 0 : 1)
+}
+#endif
+
 // Sieťové disky: rozpoznanie, poistka pred spustením, „používa ho panel/prenos“, ponuka Pripojiť znova: --netvolume-selftest
 if (modeFlag("--netvolume-selftest") != nil) {
     var failed = 0

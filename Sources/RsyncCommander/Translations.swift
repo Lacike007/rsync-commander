@@ -963,6 +963,18 @@ enum Translations {
             "\n\nThere is no Trash on the server – deleting cannot be undone.",
         "Pripojiť sa k serveru":
             "Connect to Server",
+        "Overiť znova":
+            "Check again",
+        "overuje sa…":
+            "checking…",
+        "odpovedá":
+            "answers",
+        "neodpovedá":
+            "does not answer",
+        "cez ProxyJump/ProxyCommand – neoverené":
+            "via ProxyJump/ProxyCommand – not checked",
+        "Skúsi obyčajné TCP spojenie na port SSH servera; neprihlasuje sa a nič neposiela":
+            "Tries a plain TCP connection to the server's SSH port; it does not log in and sends nothing",
         "SSH / SFTP: prehliadanie a prenos cez rsync. Použite tie isté údaje ako pre SFTP; server musí mať nainštalovaný rsync. SMB, AFP a NFS pripojí Finder ako disk a nájdete ho potom v ponuke Disky.":
             "SSH / SFTP: browsing and transfer through rsync. Use the same login details as for SFTP; the server must have rsync installed. SMB, AFP and NFS are mounted by Finder as a volume, which you then find under Volumes.",
         "SMB (Windows, NAS)":

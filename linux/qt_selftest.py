@@ -13,6 +13,7 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -2926,6 +2927,43 @@ avahi_out = ("+;wlp3s0;IPv4;MacBook\\032Air\\032u\\197\\190\\195\\173vate\\196\\
              "=;enp1s0;IPv4;NAS;_smb._tcp;local;nas.local;192.168.0.5;445;\n=;x;IPv4;zlé;_ssh._tcp;local;a b;c d;22;\n")
 check(rc.Discovery.parse_avahi(avahi_out) == [("MacBook Air užívateľa", "MacBook-Air.local", 22, "ssh"), ("NAS", "nas.local", 445, "smb")],
       f"v sieti: výpis avahi-browse {rc.Discovery.parse_avahi(avahi_out)}")
+
+# Overenie, či server odpovedá na porte SSH (ServerPing): skutočný socket, zatvorený port, ProxyJump, zlé mená, časový limit
+SP = rc.ServerPing
+_open = socket.socket()
+_open.bind(("127.0.0.1", 0))
+_open.listen(64)
+_closed = socket.socket()
+_closed.bind(("127.0.0.1", 0))
+_open_port, _closed_port = _open.getsockname()[1], _closed.getsockname()[1]
+_closed.close()
+check(SP.probe("127.0.0.1", _open_port) and SP.check("127.0.0.1", _open_port) == "answers", "ping: port, na ktorom niečo počúva, odpovedá")
+check(not SP.probe("127.0.0.1", _closed_port) and SP.check("127.0.0.1", _closed_port) == "silent", "ping: zatvorený port neodpovedá")
+for _bad in ["-oProxyCommand=touch /tmp/x", "-G", "a b", "a\tb", "a\nb", "", "x\x07y"]:
+    check(not SP.valid_alias(_bad) and SP.check(_bad) == "silent", f"ping: neplatné meno sa odmietne a neskúša {_bad!r}")
+check(SP.valid_alias("mini") and SP.valid_alias("ja@server.example.com"), "ping: bežné mená sa prijmú")
+check(SP.parse_config("user ja\nhostname 192.0.2.7\nport 2222\nproxyjump none\n", "mini") == ("192.0.2.7", 2222, False), "ping: hostname a port z ssh -G")
+check(SP.parse_config("hostname h\nport 22\nproxyjump bastion\n", "x")[2], "ping: ProxyJump sa nesníma")
+check(SP.parse_config("hostname h\nport 22\nproxycommand nc %h %p\n", "x")[2], "ping: ProxyCommand sa nesníma")
+check(SP.parse_config("", "mini") == ("mini", 22, False), "ping: bez výstupu meno a port 22")
+# ProxyJump v skutočnej konfigurácii ssh: žiadne spojenie (alias sa nikde neprekladá, takže by sa inak nepodarilo)
+_cfg = os.path.join(base, "ping_ssh_config")
+with open(_cfg, "w") as _f:
+    _f.write(f"Host prekladac\n  HostName 127.0.0.1\n  Port {_open_port}\n  ProxyJump bastion.invalid\nHost priamy\n  HostName 127.0.0.1\n  Port {_open_port}\n")
+_orig_run = rc.subprocess.run
+rc.subprocess.run = lambda cmd, *a, **k: _orig_run([cmd[0], "-F", _cfg, *cmd[1:]], *a, **k)
+try:
+    check(SP.check("prekladac") == "proxy", "ping: server za ProxyJump sa neskúša")
+    check(SP.check("priamy") == "answers", "ping: alias sa preloží cez ssh -G na skutočný hostname a port")
+finally:
+    rc.subprocess.run = _orig_run
+_t = time.monotonic()
+SP.probe("10.255.255.1", 22, timeout=0.5)
+check(time.monotonic() - _t < 2.5, f"ping: časový limit sa dodrží ({time.monotonic() - _t:.1f} s)")
+_res: dict = {}
+SP.check_all([("127.0.0.1", _open_port if i % 2 == 0 else _closed_port) for i in range(12)], lambda i, st: _res.__setitem__(i, st))
+check(len(_res) == 12 and all(_res[i] == ("answers" if i % 2 == 0 else "silent") for i in range(12)), "ping: viac serverov naraz")
+_open.close()
 
 # Sériová konzola: káble zo /sys, rýchlosť podľa čitateľnosti odpovede, príkazy programov, skutočný port cez pty
 SC = rc.SerialConsole

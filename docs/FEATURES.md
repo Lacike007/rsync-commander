@@ -18,6 +18,7 @@ English · **[Slovensky](FEATURES.sk.md)** · [back to README](../README.md)
 - light and dark appearance, or follow the system; a Norton / Volkov Commander theme (blue panels, yellow headers, double frame) and custom colors
 - open files in their default apps, preview with Space (Quick Look), information about a file or folder with `⌘I`, edit in an editor with F4 – including files on a server
 - servers over SSH: browse right in a pane, upload and download, key files, passwords in the macOS Keychain, import of FileZilla sites; SMB/AFP/NFS network shares
+- **Does the server answer?** *Connect to Server* shows a coloured dot next to the server (answers / does not answer / checking…) – a plain TCP connection to its SSH port (2 s, no login, nothing sent), run in the background when the dialog opens, when you change the server or port, and with *Check again*. The address and port are the ones ssh would use (`ssh -G`, so aliases from `~/.ssh/config` work); servers behind ProxyJump/ProxyCommand are not probed
 - **server to server:** server A in one pane, server B in the other, `F5` – rsync runs on A and sends straight to B (with B's host key pinned), or via this computer when A cannot reach B. See [Transfer from one server to another](HOWTO.md#transfer-from-one-server-to-another)
 - optionally without the menu bar icon – as a regular Dock app
 - **Tools:** compare folders and files, find files and duplicates, batch rename, change date and attributes,
