@@ -5280,6 +5280,8 @@ QMessageBox.information = staticmethod(lambda parent, title, text="", *a, **k: _
 
 window.left.navigate(str(_tv))
 wait(lambda: idle(window))
+window.left.table.sortByColumn(0, Qt.SortOrder.AscendingOrder)   # poradie položiek = poradie v paneli, preto ho test nastaví výslovne
+wait(lambda: idle(window))
 select(window.left, ["b.mp4", "albumy", "poznámky.txt", "pieseň.mp3"])
 _dialog_state.update(pick=1, want_convert=True)
 window.send_to_tv()
@@ -5290,8 +5292,8 @@ check(len(_dialog_rows) == 2 and "Obývačka" in _dialog_rows[0] and "DLNA" in _
 check(wait(lambda: _sessions and ("start",) in _cast_log, 10), "TV: vznikne relácia a spustí sa")
 _s = _sessions[-1]
 check(_s.device["id"] == "cc:b" and _s.transcode is True, "TV: relácia dostane vybrané zariadenie a voľbu Previesť")
-check(_s.items == [str(_tv / "b.mp4"), str(_tv / "albumy" / "1.jpg"), str(_tv / "albumy" / "2.jpg"), str(_tv / "pieseň.mp3")],
-      f"TV: položky = označené súbory, priečinok rozbalený o jednu úroveň podľa názvu, text a skryté preskočené ({_s.items})")
+check(_s.items == [str(_tv / "albumy" / "1.jpg"), str(_tv / "albumy" / "2.jpg"), str(_tv / "b.mp4"), str(_tv / "pieseň.mp3")],
+      f"TV: položky = označené súbory v poradí panela, priečinok rozbalený na mieste o jednu úroveň podľa názvu, text a skryté preskočené ({_s.items})")
 check("1" in cw.note.text(), f"TV: poznámka o preskočených súboroch ({cw.note.text()})")
 check(_s.ffmpeg == rc.whisper_tool("ffmpeg") and _s.ffprobe == rc.whisper_tool("ffprobe"), "TV: ffmpeg a ffprobe sa hľadajú bezpečným vyhľadávaním appky")
 check(rc.SCHEDULER is not None and rc.SCHEDULER.guard.held and cw in rc.ACTIVE_CASTS, "TV: kým sa posiela, počítač nezaspí (SleepGuard)")
@@ -5356,9 +5358,9 @@ window.send_to_tv()
 cw2 = window.cast_window
 check(cw2 is not cw and wait(lambda: _sessions and ("start",) in _cast_log, 10), "TV: druhé posielanie otvorí nové okno")
 check(_dialog_state["row"] == 1 and _dialog_state["convert"] is True, f"TV: dialóg si pamätá posledné zariadenie a voľbu ({_dialog_state})")
-check(_sessions[-1].items == _slide_pages + [str(_tv / "b.mp4")] and _sessions[-1].transcode is False,
+check(_sessions[-1].items == [str(_tv / "b.mp4")] + _slide_pages and _sessions[-1].transcode is False,
       f"TV: prezentácia sa pošle ako strany, potom video ({_sessions[-1].items})")
-check(wait(lambda: cw2.playlist.count() == 4, 10) and [cw2.playlist.item(i).text() for i in range(3)] == ["Snímka 1/3", "Snímka 2/3", "Snímka 3/3"],
+check(wait(lambda: cw2.playlist.count() == 4, 10) and [cw2.playlist.item(i).text() for i in range(1, 4)] == ["Snímka 1/3", "Snímka 2/3", "Snímka 3/3"],
       "TV: strany sú v zozname ako Snímka n/m")
 cw2.close()
 check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zatvorenie okna zastaví TV")

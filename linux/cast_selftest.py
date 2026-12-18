@@ -938,6 +938,8 @@ with tempfile.TemporaryDirectory() as tmp_name:
     rsc_cast.DlnaBackend.poll = saved_poll
 
     # --- priečinok s obrázkami prezentácie od appky
+    if POSIX:
+        os.chmod(media, 0o755)   # nezávisle od umask (na Linuxe býva 002 = zapisovateľné pre skupinu)
     check(rsc_cast.valid_slides_dir(str(media)) and not rsc_cast.valid_slides_dir(str(HERE)) and not rsc_cast.valid_slides_dir("rel")
           and not rsc_cast.valid_slides_dir(str(media / "missing")), "slides: priečinok len v dočasnom priečinku a s obrázkami")
     if POSIX:

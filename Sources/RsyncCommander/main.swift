@@ -1123,7 +1123,7 @@ if (modeFlag("--cast-selftest") != nil) {
     let rendered = (try? CastPrepare.items(from: [pdfPath, media + "/c.jpg"], folder: work, cancelled: { false })) ?? []
     let widths = rendered.prefix(3).compactMap { item in NSImage(contentsOfFile: item.path)?.representations.first.map { $0.pixelsWide } }
     check(rendered.count == 4 && rendered.prefix(3).allSatisfy { $0.slide && $0.path.hasPrefix(work + "/") } && widths == [1920, 1920, 1920]
-          && rendered[0].label == L("Snímka 1/3") && rendered[3].label == "c.jpg" && !rendered[3].slide, "PDF sa vykreslí na 3 JPEG po 1920 px \(widths) \(rendered.map { $0.label })")
+          && rendered[0].label == L("Snímka \(1)/\(3)") && rendered[3].label == "c.jpg" && !rendered[3].slide, "PDF sa vykreslí na 3 JPEG po 1920 px \(widths) \(rendered.map { $0.label })")
     check(((try? fm.attributesOfItem(atPath: work))?[.posixPermissions] as? Int) == 0o700, "priečinok so snímkami je súkromný (0700)")
     check((try? CastPrepare.items(from: [media + "/e.key"], folder: work, cancelled: { false })) == nil, "Keynote sa neprevádza, ponúkne sa PDF")
     check((try? CastPrepare.items(from: [pdfPath], folder: work, cancelled: { true })) == nil, "príprava snímok sa dá zrušiť")
@@ -1178,7 +1178,7 @@ if (modeFlag("--cast-selftest") != nil) {
         check(mb.hasButton && mb.buttonTip == L("Projektor alebo TV s Miracastom (Windows) alebo AirPlay (Mac) – zrkadlí sa celá obrazovka"), "zrkadlenie: tlačidlo je v okne zariadení s popisom")
         controller.selftestMirror()
         let ma = controller.selftestMirrorState
-        check(sheetShown && settingsOpened && ma.windowOpen && ma.text.contains("Ovládacie centrum") && ma.text.contains("AirPlay"), "zrkadlenie: návod na AirPlay, otvoria sa nastavenia displejov a malé okno")
+        check(sheetShown && settingsOpened && ma.windowOpen && ma.text == L("Kliknite v lište na Ovládacie centrum → Zrkadlenie obrazovky a vyberte televízor alebo projektor (AirPlay)."), "zrkadlenie: návod na AirPlay, otvoria sa nastavenia displejov a malé okno")
         controller.selftestMirrorOpen()
         check(openedFiles == [media + "/c.jpg"], "zrkadlenie: Otvoriť otvorí prvý súbor \(openedFiles)")
         check(CastMedia.openable(media + "/c.jpg") && !CastMedia.openable(media + "/run.sh") && !CastMedia.openable(media + "/run.command")
