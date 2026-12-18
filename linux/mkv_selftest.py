@@ -258,6 +258,18 @@ try:
     if POSIX:
         import errno as _errno
         real_link = os.link
+        # tvrdý odkaz vznikol, ale zdroj sa nedá zmazať: uverejnenie sa nepovažuje za zlyhané
+        rm_src, rm_dst = tmp / "rm-src", tmp / "rm-dst"
+        rm_src.write_text("hotovo")
+        real_remove = os.remove
+        os.remove = lambda *a, **k: (_ for _ in ()).throw(PermissionError(_errno.EACCES, "no"))
+        try:
+            mkv._link_new(str(rm_src), str(rm_dst))
+            check(rm_dst.read_text() == "hotovo", "uverejnenie: zlyhanie zmazania zdroja nie je zlyhanie")
+        except OSError:
+            check(False, "uverejnenie: zlyhanie zmazania zdroja nie je zlyhanie")
+        finally:
+            os.remove = real_remove
         # tvrdý odkaz nejde (SMB/FAT): zabratie mena prázdnym súborom a premenovanie naň
         os.link = lambda a, b, **k: (_ for _ in ()).throw(OSError(_errno.ENOTSUP, "no links"))
         try:
@@ -349,6 +361,26 @@ try:
         check(all(p.exists() or p.is_symlink() for p in (fresh, no_marker, keep, extra, inside, nested, sweep / ".rsc-mkv-link", sweep / ".rsc-mkv-file")),
               "čistenie: nový, bez značky, s .keep, s cudzím súborom, vnorený, odkaz aj súbor ostali")
         check((victim / "keep.txt").read_text() == "x" and os.path.islink(inside / "out.mkv"), "čistenie: odkaz vnútri sa nenasledoval")
+        # výmena priečinka za odkaz tesne pred čistením: cez deskriptory sa odkaz neotvorí (O_NOFOLLOW), cieľ ostane
+        if mkv.os.unlink in mkv.os.supports_dir_fd:
+            swap = marked("swap")
+            shutil.rmtree(swap)
+            os.symlink(str(victim), str(swap))
+            pfd = os.open(str(sweep), os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                try:
+                    done = mkv._sweep_one_fd(pfd, swap.name, 0, time.time() + 9)
+                except OSError:
+                    done = False
+            finally:
+                os.close(pfd)
+            check(not done and (victim / "keep.txt").read_text() == "x" and swap.is_symlink(), "čistenie: priečinok vymenený za odkaz sa nedotkne cieľa")
+            # značka ako FIFO nezavesí čistenie (O_NONBLOCK + fstat) a priečinok ostane
+            fifo = marked("fifo", ("out.mkv",), marker=False)
+            os.mkfifo(str(fifo / ".rsc-mkv-work"))
+            t0 = time.monotonic()
+            removed = mkv.sweep_stale(str(sweep))
+            check(time.monotonic() - t0 < 5 and fifo.exists() and str(fifo) not in removed, "čistenie: značka FIFO nezavesí a nič sa nezmaže")
         real_getuid = os.getuid
         os.utime(fresh, (week, week))
         os.getuid = lambda: real_getuid() + 1   # „cudzí“ vlastník

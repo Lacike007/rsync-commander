@@ -333,28 +333,50 @@ enum MKV {
     @discardableResult
     static func sweepStale(in folder: String, maxAge: TimeInterval = 86_400, now: Date = Date()) -> [String] {
         var removed: [String] = []
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] where name.hasPrefix(".rsc-mkv-") {
-            let path = (folder as NSString).appendingPathComponent(name)
-            var st = stat()
-            guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR, st.st_uid == getuid(),
-                  now.timeIntervalSince(Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec))) >= maxAge else { continue }
-            guard let entries = try? FileManager.default.contentsOfDirectory(atPath: path), entries.contains(workMarker), !entries.contains(workKeep) else { continue }
-            var ours = true
-            for entry in entries {
-                var es = stat()
-                let full = path + "/" + entry
-                guard lstat(full, &es) == 0, (es.st_mode & S_IFMT) == S_IFREG else { ours = false; break }
-                if entry == workMarker {
-                    guard let text = try? String(contentsOfFile: full, encoding: .utf8), text.hasPrefix("rsc-mkv ") else { ours = false; break }
-                } else if !workFileExtensions.contains((entry as NSString).pathExtension.lowercased()) { ours = false; break }
-            }
-            guard ours else { continue }
-            for entry in entries where entry != workMarker { unlink(path + "/" + entry) }
-            unlink(path + "/" + workMarker)
-            rmdir(path)
-            if !entryExists(path) { removed.append(path) }
+        let pfd = open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard pfd >= 0 else { return removed }
+        defer { close(pfd) }
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] where name.hasPrefix(".rsc-mkv-") && !name.contains("/") {
+            if sweepOne(parent: pfd, name: name, maxAge: maxAge, now: now) { removed.append((folder as NSString).appendingPathComponent(name)) }
         }
         return removed
+    }
+
+    /// Jeden kandidát, všetko cez deskriptory (openat s O_NOFOLLOW), takže výmena priečinka za odkaz po kontrole nič nezmení.
+    static func sweepOne(parent pfd: Int32, name: String, maxAge: TimeInterval, now: Date) -> Bool {
+        let dfd = openat(pfd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dfd >= 0 else { return false }
+        defer { close(dfd) }
+        var st = stat()
+        guard fstat(dfd, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR, st.st_uid == getuid(),
+              now.timeIntervalSince(Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec))) >= maxAge else { return false }
+        let dupFd = dup(dfd)
+        guard dupFd >= 0, let dir = fdopendir(dupFd) else { if dupFd >= 0 { close(dupFd) }; return false }
+        var entries: [String] = []
+        while let ent = readdir(dir) {
+            let n = withUnsafePointer(to: &ent.pointee.d_name) { $0.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) { String(cString: $0) } }
+            if n == "." || n == ".." { continue }
+            entries.append(n)
+        }
+        closedir(dir)
+        guard entries.contains(workMarker), !entries.contains(workKeep) else { return false }
+        for entry in entries {
+            var es = stat()
+            guard fstatat(dfd, entry, &es, AT_SYMLINK_NOFOLLOW) == 0, (es.st_mode & S_IFMT) == S_IFREG else { return false }
+            if entry == workMarker {
+                let mfd = openat(dfd, entry, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+                guard mfd >= 0 else { return false }
+                defer { close(mfd) }
+                var ms = stat()
+                guard fstat(mfd, &ms) == 0, (ms.st_mode & S_IFMT) == S_IFREG else { return false }
+                var head = [UInt8](repeating: 0, count: 64)
+                let n = read(mfd, &head, 64)
+                guard n > 0, String(decoding: head[0..<n], as: UTF8.self).hasPrefix("rsc-mkv ") else { return false }
+            } else if !workFileExtensions.contains((entry as NSString).pathExtension.lowercased()) { return false }
+        }
+        for entry in entries where entry != workMarker { unlinkat(dfd, entry, 0) }
+        unlinkat(dfd, workMarker, 0)
+        return unlinkat(pfd, name, AT_REMOVEDIR) == 0
     }
 
     /// Súbor z pracovného priečinka na konečné meno; obsadené meno → „názov.2.prípona“, 3, … Vráti výslednú cestu.
@@ -443,7 +465,11 @@ enum MKV {
         else { posix_spawn_file_actions_adddup2(&actions, fds[1], 2) }
         var attr: posix_spawnattr_t? = nil
         posix_spawnattr_init(&attr)
-        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF))
+        var emptyMask = sigset_t(), allSignals = sigset_t()
+        sigemptyset(&emptyMask); sigfillset(&allSignals)
+        posix_spawnattr_setsigmask(&attr, &emptyMask)
+        posix_spawnattr_setsigdefault(&attr, &allSignals)
         defer { posix_spawn_file_actions_destroy(&actions); posix_spawnattr_destroy(&attr) }
         var argv: [UnsafeMutablePointer<CChar>?] = ([tool] + arguments).map { strdup($0) } + [nil]
         defer { argv.forEach { free($0) } }
@@ -481,7 +507,7 @@ enum MKV {
                 Thread.sleep(forTimeInterval: 0.1)
             }
         }
-        let reader = FileHandle(fileDescriptor: fds[0], closeOnDealloc: true)
+        _ = fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL) | O_NONBLOCK)
         var buffer = Data()
         func handle(_ line: String) {
             if capture { return }
@@ -491,25 +517,47 @@ enum MKV {
             else if line.hasPrefix("Error:") { result.errors.append(clean(line)) }
         }
         var captured = Data()
-        while true {
-            let chunk = reader.availableData
-            if chunk.isEmpty { break }
-            if capture {
-                if captured.count < 64_000_000 { captured.append(chunk) }
-                continue
+        var chunk = [UInt8](repeating: 0, count: 65536)
+        var exitedAt: Date?
+        var groupKilled = false
+        readLoop: while true {
+            // Skončenie vedúceho procesu sa zistí bez zberu (zombie drží pid), aby kill(-pid) nezasiahol cudziu skupinu.
+            if exitedAt == nil {
+                var info = siginfo_t()
+                if waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT | WNOHANG) == 0, info.si_pid == pid {
+                    exitedAt = Date()
+                    kill(-pid, SIGKILL); groupKilled = true   // zvyšky skupiny držiace rúru
+                }
             }
-            buffer.append(chunk)
-            while let index = buffer.firstIndex(where: { $0 == 10 || $0 == 13 }) {
-                handle(String(decoding: buffer[buffer.startIndex..<index], as: UTF8.self))
-                buffer.removeSubrange(buffer.startIndex...index)
+            if let exitedAt, Date().timeIntervalSince(exitedAt) > 2 { break }   // krátka lehota na dočítanie, nie večné čakanie na EOF
+            var pfd = pollfd(fd: fds[0], events: Int16(POLLIN), revents: 0)
+            if poll(&pfd, 1, 50) <= 0 { continue }
+            while true {
+                let n = read(fds[0], &chunk, chunk.count)
+                if n > 0 {
+                    if capture {
+                        if captured.count < 64_000_000 { captured.append(contentsOf: chunk[0..<n]) }
+                        continue
+                    }
+                    buffer.append(contentsOf: chunk[0..<n])
+                    while let index = buffer.firstIndex(where: { $0 == 10 || $0 == 13 }) {
+                        handle(String(decoding: buffer[buffer.startIndex..<index], as: UTF8.self))
+                        buffer.removeSubrange(buffer.startIndex...index)
+                    }
+                    if buffer.count > 1_000_000 { buffer.removeAll() }
+                } else if n == 0 { break readLoop }
+                else if errno == EINTR { continue }
+                else if errno == EAGAIN { break }
+                else { break readLoop }
             }
-            if buffer.count > 1_000_000 { buffer.removeAll() }
         }
+        close(fds[0])
         if !buffer.isEmpty { handle(String(decoding: buffer, as: UTF8.self)) }
         var raw: Int32 = 0
+        // Skupina sa zabije PRED zberom vedúceho (kým zombie drží pid); potom sa už s pid nepracuje.
+        lock.lock(); if !groupKilled { kill(-pid, SIGKILL) }; exited = true; lock.unlock()
         while waitpid(pid, &raw, 0) < 0 && errno == EINTR {}
-        // Zvyšky skupiny (podprocesy, ktoré nástroj nechal bežať) sa zabijú; potom sa už s pid nepracuje.
-        lock.lock(); kill(-pid, SIGKILL); exited = true; let killed = killedByUs; lock.unlock()
+        lock.lock(); let killed = killedByUs; lock.unlock()
         let signalNumber = raw & 0x7f
         result.status = signalNumber == 0 ? (raw >> 8) & 0xff : 128 + signalNumber
         result.cancelled = killed && isCancelled()
@@ -892,6 +940,18 @@ extension MKV {
         expect(swept == [old] && !entryExists(old), "čistenie: starý označený priečinok preč (\(swept))")
         expect([fresh, noMarker, keepDir, extra, linkInside, nested, link, plain].allSatisfy { entryExists($0) }, "čistenie: nový, bez značky, s .keep, s cudzím súborom, vnorený, odkaz aj súbor ostali")
         expect(fm.contents(atPath: victim + "/keep.txt") == Data("x".utf8) && entryExists(linkInside + "/out.mkv"), "čistenie: odkaz vnútri sa nenasledoval")
+        // Priečinok vymenený za odkaz: cez deskriptory sa neotvorí a cieľ ostane; značka FIFO nezavesí čistenie
+        let swapDir = sweepDir + "/.rsc-mkv-SWP000"
+        try? fm.createSymbolicLink(atPath: swapDir, withDestinationPath: victim)
+        let pfdTest = open(sweepDir, O_RDONLY | O_DIRECTORY)
+        let swapDone = sweepOne(parent: pfdTest, name: ".rsc-mkv-SWP000", maxAge: 0, now: Date().addingTimeInterval(9 * 86_400))
+        close(pfdTest)
+        expect(!swapDone && fm.contents(atPath: victim + "/keep.txt") == Data("x".utf8), "čistenie: odkaz namiesto priečinka sa nedotkne cieľa")
+        let fifoDir = marked("FIF000", marker: false)
+        mkfifo(fifoDir + "/" + workMarker, 0o600)
+        let fifoStart = Date()
+        let fifoSwept = sweepStale(in: sweepDir)
+        expect(Date().timeIntervalSince(fifoStart) < 5 && entryExists(fifoDir) && !fifoSwept.contains(fifoDir), "čistenie: značka FIFO nezavesí a nič sa nezmaže")
         // Zrušenie zabije aj podproces nástroja (vlastná skupina procesov)
         let pidFile = work + "/child.pid"
         let spawner = fake("spawner.sh", "sleep 60 &\necho $! > '\(pidFile)'\necho '#GUI#progress 1%'\nwait")

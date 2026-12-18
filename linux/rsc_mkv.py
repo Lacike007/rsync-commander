@@ -167,6 +167,7 @@ def load_tracks(mkvmerge: str, path: str, cancel: threading.Event | None = None)
             if size > IDENTIFY_MAX_OUTPUT:
                 _kill_group(process)   # nečakať na časovač
                 break
+        _kill_group(process)   # najprv skupina (kým zombie drží pid), až potom zber
         process.wait()
     finally:
         done.set()
@@ -186,9 +187,32 @@ def _flags() -> dict:
     return {"start_new_session": True}
 
 
+def _wait_exit(process: subprocess.Popen, timeout: float) -> bool:
+    """Čaká do `timeout`, kým vedúci proces skončí, BEZ zberu (POSIX waitid WNOWAIT): zombie drží pid, takže následné
+    `killpg` nezasiahne cudziu skupinu. True = skončil."""
+    if sys.platform == "win32" or not hasattr(os, "waitid"):
+        try:
+            process.wait(timeout)
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            if os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is not None:
+                return True
+        except ChildProcessError:
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.02)
+
+
 def _kill_group(process: subprocess.Popen, sig: int | None = None) -> None:
     """Zabije proces (POSIX: celú jeho skupinu, ktorú `_flags` založil). Tichý, ak už skončil."""
     try:
+        if process.returncode is not None:
+            return   # už zobraný: pid mohol dostať iný proces
         if sys.platform == "win32":
             (process.terminate if sig == signal.SIGTERM else process.kill)()
         else:
@@ -197,48 +221,103 @@ def _kill_group(process: subprocess.Popen, sig: int | None = None) -> None:
         pass
 
 
+def _sweep_one_fd(pfd: int, name: str, max_age: float, now: float) -> bool:
+    """Jeden kandidát cez deskriptory (POSIX): otvorenie s O_NOFOLLOW voči otvorenému rodičovi, takže výmena priečinka za
+    odkaz po kontrole nič nezmení. True = zmazaný."""
+    dfd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), dir_fd=pfd)
+    try:
+        info = os.fstat(dfd)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or now - info.st_mtime < max_age:
+            return False
+        entries = []
+        with os.scandir(dfd) as scan:
+            for entry in scan:
+                if not entry.is_file(follow_symlinks=False):
+                    return False
+                entries.append(entry.name)
+        if not entries or WORK_MARKER not in entries or WORK_KEEP in entries:
+            return False
+        if any(n != WORK_MARKER and os.path.splitext(n)[1].lower() not in WORK_EXTENSIONS for n in entries):
+            return False
+        mfd = os.open(WORK_MARKER, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0), dir_fd=dfd)
+        try:
+            if not stat.S_ISREG(os.fstat(mfd).st_mode) or not os.read(mfd, 64).startswith(b"rsc-mkv "):
+                return False
+        finally:
+            os.close(mfd)
+        for n in entries:
+            if n != WORK_MARKER:
+                os.unlink(n, dir_fd=dfd)
+        os.unlink(WORK_MARKER, dir_fd=dfd)
+    finally:
+        os.close(dfd)
+    os.rmdir(name, dir_fd=pfd)
+    return True
+
+
 def sweep_stale(folder: str, max_age: float = STALE_AFTER, now: float | None = None) -> list[str]:
     """Zmaže v `folder` zabudnuté pracovné priečinky `.rsc-mkv-*` (po páde appky). Len skutočný priečinok (nie odkaz), ktorý
     má našu značku, nemá `.keep`, je starší ako `max_age` a obsahuje len súbory, aké vytvárajú naše nástroje (obyčajné
     súbory so známou príponou; vnorený priečinok, odkaz či iný súbor = nechať). Maže sa súbor po súbore bez nasledovania
-    odkazov, nikdy rekurzívne. Vráti zmazané cesty."""
+    odkazov, nikdy rekurzívne. POSIX: všetko cez deskriptory (openat/unlinkat), takže výmena priečinka za odkaz medzi
+    kontrolou a zmazaním nič nezasiahne. Vráti zmazané cesty."""
     removed: list[str] = []
     now = time.time() if now is None else now
     try:
         names = os.listdir(folder)
     except OSError:
         return removed
-    for name in names:
-        if not name.startswith(".rsc-mkv-"):
-            continue
-        path = os.path.join(folder, name)
+    names = [n for n in names if n.startswith(".rsc-mkv-")]
+    if not names:
+        return removed
+    use_fd = os.unlink in os.supports_dir_fd and os.rmdir in os.supports_dir_fd and os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")
+    pfd = -1
+    if use_fd:
         try:
-            info = os.lstat(path)
-            if not stat.S_ISDIR(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()) or now - info.st_mtime < max_age:
-                continue
-            entries = []
-            with os.scandir(path) as scan:
-                for entry in scan:
-                    if not entry.is_file(follow_symlinks=False):
-                        entries = None
-                        break
-                    entries.append(entry.name)
-            if not entries or WORK_MARKER not in entries or WORK_KEEP in entries:
-                continue
-            if any(n != WORK_MARKER and os.path.splitext(n)[1].lower() not in WORK_EXTENSIONS for n in entries):
-                continue
-            with open(os.path.join(path, WORK_MARKER), "rb") as marker:
-                if not marker.read(64).startswith(b"rsc-mkv "):
-                    continue
-            for n in entries:
-                if n != WORK_MARKER:
-                    os.unlink(os.path.join(path, n))
-            os.unlink(os.path.join(path, WORK_MARKER))
-            os.rmdir(path)
-            removed.append(path)
+            pfd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0))
         except OSError:
-            continue
+            return removed
+    try:
+        for name in names:
+            path = os.path.join(folder, name)
+            try:
+                if use_fd:
+                    if _sweep_one_fd(pfd, name, max_age, now):
+                        removed.append(path)
+                elif _sweep_one_path(path, max_age, now):
+                    removed.append(path)
+            except OSError:
+                continue
+    finally:
+        if pfd >= 0:
+            os.close(pfd)
     return removed
+
+
+def _sweep_one_path(path: str, max_age: float, now: float) -> bool:
+    """Náhrada bez deskriptorov (Windows): ako `_sweep_one_fd`, ale podľa ciest."""
+    info = os.lstat(path)
+    if not stat.S_ISDIR(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()) or now - info.st_mtime < max_age:
+        return False
+    entries = []
+    with os.scandir(path) as scan:
+        for entry in scan:
+            if not entry.is_file(follow_symlinks=False):
+                return False
+            entries.append(entry.name)
+    if not entries or WORK_MARKER not in entries or WORK_KEEP in entries:
+        return False
+    if any(n != WORK_MARKER and os.path.splitext(n)[1].lower() not in WORK_EXTENSIONS for n in entries):
+        return False
+    with open(os.path.join(path, WORK_MARKER), "rb") as marker:
+        if not marker.read(64).startswith(b"rsc-mkv "):
+            return False
+    for n in entries:
+        if n != WORK_MARKER:
+            os.unlink(os.path.join(path, n))
+    os.unlink(os.path.join(path, WORK_MARKER))
+    os.rmdir(path)
+    return True
 
 
 # ------------------------------------------------------------------------------------------ mená súborov
@@ -369,20 +448,16 @@ def run_gui(args: list[str], progress: Callable[[int], None] | None = None,
     reader.start()
     cancelled = False
     while True:
-        try:
-            process.wait(0.1)
+        if _wait_exit(process, 0.1):
             break
-        except subprocess.TimeoutExpired:
-            if cancel is not None and cancel.is_set():
-                cancelled = True
-                _kill_group(process, signal.SIGTERM)
-                try:
-                    process.wait(KILL_AFTER)
-                except subprocess.TimeoutExpired:
-                    _kill_group(process)
-                    process.wait()
-                break
-    _kill_group(process)   # zvyšky skupiny (podprocesy), ak nejaké ostali
+        if cancel is not None and cancel.is_set():
+            cancelled = True
+            _kill_group(process, signal.SIGTERM)
+            if not _wait_exit(process, KILL_AFTER):
+                _kill_group(process)
+            break
+    _kill_group(process)   # zvyšky skupiny (podprocesy) – PRED zberom vedúceho
+    process.wait()
     reader.join(5)
     process.stdout.close()
     if cancel is not None and cancel.is_set():
@@ -473,7 +548,10 @@ def _link_new(src: str, target: str) -> None:
             return
         _reserve_and_replace(src, target)
         return
-    os.remove(src)
+    try:
+        os.remove(src)   # tvrdý odkaz už existuje: zlyhanie odstránenia zdroja nie je zlyhaním uverejnenia
+    except OSError:
+        pass
 
 
 def _publish(part: str, out: str, exists: Callable[[str], bool] = _exists) -> str:

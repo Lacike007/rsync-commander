@@ -17535,7 +17535,7 @@ class ServerPing:
     LOOK = {"checking": ("#888888", "overuje sa…"), "answers": ("#2e9e44", "odpovedá"),
             "silent": ("#d33a3a", "neodpovedá"), "proxy": ("#e0902a", "cez ProxyJump/ProxyCommand – neoverené")}
 
-    ALIAS_RE = re.compile(r"^(?!-)(?!@)[A-Za-z0-9._@:\[\]-]+$")
+    ALIAS_RE = re.compile(r"(?!-)(?!@)[A-Za-z0-9._@:\[\]-]+")
     # Najviac toľko kontrol (ssh + spojenie) naraz v celej aplikácii.
     GATE = threading.BoundedSemaphore(CONCURRENCY)
     TYPING_DEBOUNCE_MS = 1000   # pri ručnom písaní sa čaká, kým úprava neskončí
@@ -17545,7 +17545,7 @@ class ServerPing:
         """Meno z konfigurácie ssh (alebo `používateľ@server`): prísny zoznam znakov – písmená, číslice a `._-@` (ako
         valid_host) plus `:` `[` `]` pre IPv6 a `server:port`; nikdy nie pomlčka na začiatku (ssh by ho vzal ako voľbu).
         `ssh -G` vyhodnocuje `Match exec` z konfigurácie používateľa, preto sa cudzie reťazce (`$(…)`, `;`, `*`) nepúšťajú ďalej."""
-        return bool(alias) and len(alias) <= 255 and bool(ServerPing.ALIAS_RE.match(alias)) and "@-" not in alias
+        return bool(alias) and len(alias) <= 255 and bool(ServerPing.ALIAS_RE.fullmatch(alias)) and "@-" not in alias
 
     @staticmethod
     def check_key(alias: str, port: int | None) -> str:
@@ -17586,11 +17586,20 @@ class ServerPing:
     @staticmethod
     def probe(host: str, port: int, timeout: float = TIMEOUT) -> bool:
         """Obyčajné TCP spojenie s časovým limitom; hneď sa zatvorí."""
-        try:
-            with socket.create_connection((host, port), timeout=timeout):
-                return True
-        except (OSError, ValueError):
-            return False
+        # getaddrinfo (v create_connection) nemá časový limit: spojenie beží vo vlákne a čaká sa najviac do termínu,
+        # takže zaseknutý preklad mena nedrží globálnu bránu. Zaseknuté vlákno je démon a skončí samo.
+        result = [False]
+
+        def attempt() -> None:
+            try:
+                with socket.create_connection((host, port), timeout=timeout):
+                    result[0] = True
+            except (OSError, ValueError, UnicodeError):
+                pass
+        worker = threading.Thread(target=attempt, daemon=True)
+        worker.start()
+        worker.join(timeout + 0.5)
+        return result[0] if not worker.is_alive() else False
 
     @staticmethod
     def check(alias: str, port: int | None = None, cancel: threading.Event | None = None) -> str:

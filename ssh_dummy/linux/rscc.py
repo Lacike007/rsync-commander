@@ -1,0 +1,4512 @@
+#!/usr/bin/env python3
+"""rscc – Rsync Commander v termináli (Linux, macOS, Windows).
+
+Príkazy bez rozhrania (copy, move, mirror, verify, compare, ls, sum, fav) potrebujú len Python 3.9+ a jadro
+appky (rsynccommander na Linuxe, Rsync Commander.app na macOS, engine\\RsyncCommander.exe vo Windowse).
+Prenosy robí to isté jadro ako okno appky (`--headless … --json --control`), obľúbené, porty a kľúče k serverom
+a heslá sa berú z tých istých miest ako v okne. Celé použitie: `rscc --help`, `man rscc`, docs/HOWTO.md.
+
+Návratové kódy: 0 hotovo, 1 prenos zlyhal, 2 overenie alebo kontrolné súčty našli rozdiely, 3 zlé použitie,
+4 server nedostupný alebo prihlásenie zlyhalo, 130 prerušené (Ctrl+C).
+"""
+from __future__ import annotations
+
+import binascii
+import getpass
+import hashlib
+import json
+import os
+import plistlib
+import queue
+import re
+import secrets
+import shlex
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unicodedata
+import zlib
+from pathlib import Path, PureWindowsPath
+
+VERSION = "3.3.0"
+ON_WINDOWS = sys.platform == "win32"
+ON_MAC = sys.platform == "darwin"
+HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import rsc_paths  # noqa: E402  prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data
+# Skompilovaný Python (__pycache__) do cache používateľa, nikdy vedľa rscc: v appke na macOS by porušil jej podpis,
+# v /usr/lib sa tam aj tak zapisovať nedá. Pod rootom (sudo -E s HOME používateľa) sa cache nečíta ani nepíše:
+# podvrhnutý .pyc v cudzom priečinku by inak bežal ako root.
+if hasattr(os, "geteuid") and os.geteuid() == 0:
+    sys.dont_write_bytecode = True
+elif not os.environ.get("PYTHONPYCACHEPREFIX") and not getattr(sys, "frozen", False):
+    sys.pycache_prefix = str(
+        rsc_paths.folder("cache") / "pycache" if rsc_paths.portable() else
+        (Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Rsync Commander" / "pycache")
+        if ON_WINDOWS else Path.home() / "Library" / "Caches" / "RsyncCommander" / "pycache" if ON_MAC
+        else Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "rsync-commander" / "pycache")
+
+EXIT_OK, EXIT_FAILED, EXIT_DIFFERENCES, EXIT_USAGE, EXIT_CONNECTION, EXIT_INTERRUPTED = 0, 1, 2, 3, 4, 130
+# Kódy rsyncu, ktoré znamenajú problém so spojením alebo prihlásením: 255 ssh, 12 prerušený prenos dát,
+# 5 chyba pri štarte protokolu, 10 chyba soketu, 35 vypršal čas pri spojení.
+CONNECTION_STATUSES = {255, 12, 5, 10, 35}
+# Nastavenia okna appky (na Linuxe súbor v XDG_CONFIG_HOME). RSCC_SETTINGS_DOMAIN / RSCC_SETTINGS_KEY ich presmerujú
+# inam – používajú to testy, aby nesiahli na nastavenia používateľa.
+MAC_DOMAIN = os.environ.get("RSCC_SETTINGS_DOMAIN") or "local.rsynccommander"
+WIN_SETTINGS_KEY = os.environ.get("RSCC_SETTINGS_KEY") or r"Software\rsync-commander\rsync-commander"
+
+
+# MARK: - Jazyk -----------------------------------------------------------------------------------
+
+LANGUAGES = ("sk", "en", "fr", "es", "cs", "pl")
+
+
+def _system_language() -> str:
+    if ON_WINDOWS:
+        try:
+            import ctypes
+            primary = ctypes.windll.kernel32.GetUserDefaultUILanguage() & 0x3FF
+            return {0x1B: "sk", 0x05: "cs", 0x0C: "fr", 0x0A: "es", 0x15: "pl"}.get(primary, "en")
+        except (OSError, AttributeError):
+            pass
+    if ON_MAC:
+        try:
+            out = subprocess.run(["defaults", "read", "-g", "AppleLanguages"], capture_output=True, text=True,  # console-ok: console app, subprocesses share its console
+                                 timeout=5).stdout
+            match = re.search(r'"?([a-z]{2})[-_"\n,]', out)
+            if match:
+                return match.group(1)
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    return "en"
+
+
+def language_code(value: str | None) -> str:
+    code = (value or "").lower()[:2]
+    return code if code in LANGUAGES else "en"
+
+
+def choose_language() -> str:
+    """RSYNCCOMMANDER_LANG, potom jazyk nastavený v appke, potom prostredie a systém (ako okno appky)."""
+    forced = os.environ.get("RSYNCCOMMANDER_LANG")
+    if forced:
+        return language_code(forced)
+    chosen = Settings.value("language")
+    if isinstance(chosen, str) and chosen in LANGUAGES:
+        return chosen
+    for name in ("LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"):
+        value = os.environ.get(name)
+        if value and value not in ("C", "POSIX") and not value.startswith("C."):
+            return language_code(value)
+    return language_code(_system_language())
+
+
+EN = {
+    "použitie": "usage",
+    "Neznámy príkaz „%s“. Zoznam príkazov: rscc --help": "Unknown command “%s”. List of commands: rscc --help",
+    "Neznáma voľba „%s“ pri príkaze %s. Pomoc: rscc %s --help": "Unknown option “%s” for %s. Help: rscc %s --help",
+    "Voľba %s potrebuje hodnotu.": "Option %s needs a value.",
+    "Chýba zdroj alebo cieľ. Pomoc: rscc %s --help": "Source or destination missing. Help: rscc %s --help",
+    "Overiť sa dá len jeden zdroj voči jednému cieľu.": "Verify takes exactly one source and one destination.",
+    "Zrkadliť sa dá len jeden zdroj.": "Only one source can be mirrored.",
+    "%s: --bw potrebuje číslo v MB/s.": "%s: --bw needs a number in MB/s.",
+    "Jadro Rsync Commandera sa nenašlo.": "The Rsync Commander engine was not found.",
+    "Nainštalujte appku (https://github.com/Lacike007/rsync-commander) alebo nastavte RSYNCCOMMANDER_ENGINE na cestu k jadru.":
+        "Install the app (https://github.com/Lacike007/rsync-commander) or set RSYNCCOMMANDER_ENGINE to the engine path.",
+    "Obľúbená položka „%s“ neexistuje. Zoznam: rscc fav": "There is no favorite “%s”. List: rscc fav",
+    "Názov „%s“ má viac obľúbených položiek: %s": "The name “%s” matches several favorites: %s",
+    "Zdroj neexistuje: %s": "The source does not exist: %s",
+    "Zrkadliť „%s“ do „%s“?": "Mirror “%s” to “%s”?",
+    "Cieľ bude presnou kópiou zdroja: čo v cieli je a v zdroji nie, sa ZMAŽE. Najprv to môžete skúsiť s --dry-run.":
+        "The destination will be an exact copy of the source: whatever is in the destination but not in the source is DELETED. You can try it first with --dry-run.",
+    "Pokračovať? [a/N] ": "Continue? [y/N] ",
+    "Zrkadlenie zmaže súbory v cieli a tu sa nedá opýtať. Ak to tak chcete, pridajte --yes.":
+        "Mirroring deletes files in the destination and there is no way to ask here. If that is what you want, add --yes.",
+    "Zrušené.": "Cancelled.",
+    "Zdroj aj cieľ sú na tom istom serveri (%s).": "The source and the destination are on the same server (%s).",
+    "Prerušené – prenos sa ruší…": "Interrupted – cancelling the transfer…",
+    "Rozdiely (%d):": "Differences (%d):",
+    "… a ďalšie, celý zoznam je v logu": "… and more, the full list is in the log",
+    "Log: %s": "Log: %s",
+    "Server nemá rsync. Skúste --via-ssh (prenos cez ssh a tar, bez overenia) alebo nainštalujte rsync na server.":
+        "The server has no rsync. Try --via-ssh (transfer over ssh and tar, without verification) or install rsync on the server.",
+    "Spojenie so serverom alebo prihlásenie zlyhalo. Skontrolujte adresu, sieť a heslo alebo kľúč (heslo sa dá uložiť v appke).":
+        "The connection to the server or the login failed. Check the address, the network and the password or key (the password can be saved in the app).",
+    "Zdroje sú na rôznych serveroch. Prenášať sa dá z jedného servera na iný, nie z viacerých naraz.":
+        "The sources are on different servers. You can transfer from one server to another, not from several at once.",
+    "Kontrolujem spojenie servera %s so serverom %s…": "Checking the connection of server %s to server %s…",
+    "Server %s sa na server %s neprihlási.": "Server %s cannot log in to server %s.",
+    "Cesta nesmie začínať pomlčkou: %s": "A path must not start with a hyphen: %s",
+    "Na serveri %s sa vytvorí kľúč ~/.ssh/rsync-commander-… bez hesla a jeho verejná časť sa pridá na server %s do ~/.ssh/authorized_keys. Pozor: kto ovládne server %s alebo získa tento kľúč, dostane sa ním aj k vášmu účtu na serveri %s. Zrušiť sa to dá príkazom: rscc pair forget %s %s":
+        "A key ~/.ssh/rsync-commander-… without a passphrase will be created on server %s and its public part added to ~/.ssh/authorized_keys on server %s. Note: anyone who takes over server %s or obtains this key can also reach your account on server %s. You can undo it with: rscc pair forget %s %s",
+    "Nastaviť prístup? [a/N] ": "Set up access? [y/N] ",
+    "Preniesť cez tento počítač? [a/N] ": "Transfer through this computer? [y/N] ",
+    "Nastavujem prístup…": "Setting up access…",
+    "Prístup je nastavený.": "Access is set up.",
+    "Nastavenie prístupu nevyšlo: %s": "Setting up access failed: %s",
+    "Prenos sa dá pustiť aj cez tento počítač (súbory prejdú cez neho): pridajte --via-host.":
+        "The transfer can also go through this computer (the files pass through it): add --via-host.",
+    "Prístup sa dá nastaviť príkazom: rscc pair setup %s %s": "Access can be set up with: rscc pair setup %s %s",
+    "Kontrola spojenia medzi servermi nevrátila výsledok.": "The check of the connection between the servers returned no result.",
+    "--via-host je len pre prenos z jedného servera na iný.": "--via-host is only for a transfer from one server to another.",
+    "Použitie: rscc pair check|setup|forget SERVER_A[:CESTA] SERVER_B[:CESTA] [--yes]": "Usage: rscc pair check|setup|forget SERVER_A[:PATH] SERVER_B[:PATH] [--yes]",
+    "Spojenie je v poriadku: server %s sa na server %s prihlási a prenos pôjde priamo.": "The connection is fine: server %s can log in to server %s and the transfer will go directly.",
+    "Prístup sa zrušil (kľúč na serveri %s aj riadok na serveri %s).": "Access removed (the key on server %s and the line on server %s).",
+    "Prístup sa zrušil len čiastočne:": "Access was removed only partly:",
+    "Nič sa nenašlo": "Nothing found",
+    "Pre dvojicu %s → %s sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ).":
+        "No key and no line in authorized_keys was found for the pair %s → %s, nothing was removed. Check that the servers are written the same way as when the access was set up (A is the source, B the destination).",
+    "Zrušiť prístup servera %s k serveru %s? [a/N] ": "Remove access of server %s to server %s? [y/N] ",
+    "Prístup sa nenastavil: treba potvrdenie (--yes alebo odpoveď v termináli).": "Access was not set up: confirmation is needed (--yes or an answer in the terminal).",
+    "Prístup sa nezrušil: treba potvrdenie (--yes alebo odpoveď v termináli).": "Access was not removed: confirmation is needed (--yes or an answer in the terminal).",
+    "Rovnaké": "Identical",
+    "len vľavo": "only left", "len vpravo": "only right", "novší vľavo": "newer left", "novší vpravo": "newer right",
+    "líši sa, rovnaký čas": "differs, same time",
+    "Priečinky sa zhodujú.": "The folders match.",
+    "Rozdielov: %d": "Differences: %d",
+    "Obľúbené": "Favorites", "Žiadne obľúbené položky.": "No favorites.",
+    "Súbor neexistuje: %s": "File not found: %s",
+    "Súčty sa dajú počítať len zo súborov na tomto počítači: %s": "Checksums can only be computed for files on this computer: %s",
+    "%s: v poriadku": "%s: OK", "%s: LÍŠI SA": "%s: DIFFERS", "%s: chýba": "%s: missing", "nie je obyčajný súbor": "not a regular file",
+    "V súbore %s sa nenašiel žiadny súčet.": "No checksum was found in %s.",
+    "Zhoduje sa %d z %d.": "%d of %d match.",
+    "Nedá sa prečítať %s: %s": "Cannot read %s: %s",
+    "Terminálové rozhranie (dva panely) potrebuje knižnicu Textual.": "The terminal interface (two panes) needs the Textual library.",
+    "Dvojpanelové rozhranie potrebuje terminál. Príkazy bez rozhrania: rscc --help":
+        "The two-pane interface needs a terminal. Commands without the interface: rscc --help",
+    "Chyba: %s": "Error: %s",
+    "Uložené heslá k serverom pre celý počítač: %s (%s)": "Saved server passwords for the whole computer: %s (%s)",
+    "povolené": "allowed",
+    "zakázané": "forbidden",
+    "Teraz sa nepoužijú: %s": "Not used now: %s",
+    "vypnuté v Nastaveniach okna": "turned off in the window's Settings",
+    "prihlásenie cez ssh": "logged in over ssh",
+    "bez plochy": "no desktop",
+    "Použitie: rscc policy saved-passwords on|off": "Usage: rscc policy saved-passwords on|off",
+    "Nastavenie pre celý počítač môže zmeniť len správca: sudo rscc policy saved-passwords %s":
+        "Only an administrator can change the setting for the whole computer: sudo rscc policy saved-passwords %s",
+    "Už uložené heslá ostali v peňaženkách používateľov (nepoužijú sa); zmazať si ich musí každý sám.":
+        "Passwords already saved stay in the users' wallets (they are not used); each user has to delete them.",
+    "Použitie: rscc fav add CESTA [--name MENO]": "Usage: rscc fav add PATH [--name NAME]",
+    "Použitie: rscc fav remove MENO|CESTA": "Usage: rscc fav remove NAME|PATH",
+    "Priečinok neexistuje: %s": "The folder does not exist: %s",
+    "Obľúbené sa nepodarilo uložiť: %s": "The favorites could not be saved: %s",
+    "Pridané: +%s → %s": "Added: +%s → %s",
+    "Už je medzi obľúbenými: +%s → %s": "Already a favorite: +%s → %s",
+    "Obľúbená položka „%s“ neexistuje alebo názov nie je jednoznačný. Zoznam: rscc fav":
+        "The favorite “%s” does not exist or the name is ambiguous. List: rscc fav",
+    "Odobraté: %s": "Removed: %s",
+    "Heslo sa nepodarilo uložiť (peňaženka je zamknutá alebo nedostupná) – nabudúce sa opýta znova.":
+        "The password could not be saved (the wallet is locked or unavailable) – it will be asked again next time.",
+    "Použitie: rscc ui [ĽAVÝ [PRAVÝ]]": "Usage: rscc ui [LEFT [RIGHT]]",
+    "Dva panely: rscc ui · aby sa spúšťali samotným rscc: rscc ui --default":
+        "Two panes: rscc ui · to open them with plain rscc: rscc ui --default",
+    "Samotné rscc teraz otvorí dva panely.": "Plain rscc now opens the two panes.",
+    "Má samotné rscc odteraz otvárať dva panely (ako mc)? [a/N] ":
+        "Should plain rscc open the two panes (like mc) from now on? [y/N] ",
+    "Dobre. Dva panely kedykoľvek: rscc ui · zapnúť neskôr: rscc ui --default":
+        "OK. Two panes any time: rscc ui · turn it on later: rscc ui --default",
+    "Samotné rscc teraz vypíše prehľad príkazov.": "Plain rscc now prints the overview of commands.",
+    "Textual je súčasťou balíkov Rsync Commandera; pri vlastnej inštalácii: python3 -m pip install textual":
+        "Textual comes with the Rsync Commander packages; for your own setup: python3 -m pip install textual",
+    "Heslo pre %s: ": "Password for %s: ",
+    "Uložené heslo server neprijal.": "The saved password was not accepted by the server.",
+    "Uložiť heslo do peňaženky systému? [a/N] ": "Save the password in the system wallet? [y/N] ",
+    "Dôverovať tomuto serveru? [a/N] ": "Trust this server? [y/N] ",
+    "%s: iný disk vnútri priečinka – vynechaný": "%s: another disk inside the folder – skipped",
+    "nenašlo sa voľné náhodné meno": "no free random name found",
+    "súbor sa medzitým zmenil – neprepísaný": "the file changed in the meantime – not overwritten",
+    "súbor má medzitým ďalšie meno (pevný odkaz) – neprepísaný": "the file has gained another name (hard link) in the meantime – not overwritten",
+    "Disk: sieťový disk%s. Server si môže držať staršie verzie alebo snapshoty a prepisuje sa cez sieť – nedá sa zaručiť, že sa súbor nedá obnoviť.": "Disk: network disk%s. The server may keep older versions or snapshots, and overwriting goes over the network – there is no guarantee the file cannot be recovered.",
+    "Disk: SSD%s. Tu prepísanie nezaručí, že sa súbor nedá obnoviť – SSD zapisuje nové dáta inam a pôvodné môžu ostať aj v snapshotoch a zálohách.": "Disk: SSD%s. Overwriting here does not guarantee the file cannot be recovered – an SSD writes new data elsewhere, and the original may remain in snapshots and backups.",
+    "Disk: súborový systém%s zapisuje nové dáta inam (copy-on-write) a môže mať snapshoty – prepísanie nezaručí, že sa súbor nedá obnoviť.": "Disk: the file system%s writes new data elsewhere (copy-on-write) and may have snapshots – overwriting does not guarantee the file cannot be recovered.",
+    "Disk: USB kľúč alebo pamäťová karta%s. Súbor sa prepíše náhodnými dátami a zmaže. Bežné záchranné programy ho už neobnovia; laboratórne čítanie čipov to úplne nevylúči.": "Disk: USB stick or memory card%s. The file is overwritten with random data and deleted. Ordinary recovery tools can no longer restore it; reading the chips in a lab cannot rule it out completely.",
+    "Disk: pevný disk (HDD)%s. Súbor sa prepíše náhodnými dátami a zmaže – bežné ani odborné záchranné programy ho už neobnovia.": "Disk: hard disk (HDD)%s. The file is overwritten with random data and deleted – neither ordinary nor professional recovery tools can restore it.",
+    "Druh disku sa nepodarilo zistiť%s. Na USB kľúči, karte a pevnom disku prepísanie funguje; na SSD a sieťovom disku nie je spoľahlivé.": "The disk type could not be determined%s. Overwriting works on USB sticks, cards and hard disks; on SSDs and network disks it is not reliable.",
+    "Priečinok sa synchronizuje do cloudu – služba si môže držať staršie verzie súboru.": "The folder is synced to the cloud – the service may keep older versions of the file.",
+    "Disk je šifrovaný – bežné „Zmazať natrvalo“ tu stačí.": "The disk is encrypted – the ordinary “Delete Permanently” is enough here.",
+    "Prepísať a zmazať „%s“?": "Overwrite and Delete “%s”?",
+    "Prepísať a zmazať položky (%d)?": "Overwrite and Delete items (%d)?",
+    "Prepíše sa súborov: %d (%s).": "Files to be overwritten: %d (%s).",
+    "Aj skryté súbory so značkami macOS (._meno): %d.": "Also hidden files with macOS tags (._name): %d.",
+    "Priebeh uvidíte v okne Prenosy, prepisovanie sa dá zrušiť.": "You will see the progress in the Transfers window; overwriting can be cancelled.",
+    "Súbory s ďalším menom (pevný odkaz): %d – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.": "Files with another name (hard link): %d – they will not be overwritten, as they would be destroyed under the other name too; only this name is deleted.",
+    "Vynechá sa:": "Skipped:",
+    "V Koši na tomto disku je %d položiek (%s). Prepísať aj tie.": "The Trash on this disk holds %d items (%s). Overwrite those too.",
+    "Na potvrdenie napíšte výsledok:": "To confirm, type the result:",
+    "Prepísať a zmazať aj tak": "Overwrite and Delete Anyway",
+    "Prepísať a zmazať": "Overwrite and Delete",
+    "Len zmazať natrvalo": "Delete Permanently Only",
+    "Prepisujem a mažem…": "Overwriting and deleting…",
+    "Prepisovanie zrušené": "Overwriting cancelled",
+    "Prepísané a zmazané: %d": "Overwritten and deleted: %d",
+    "Niektoré položky sa nepodarilo prepísať a zmazať": "Some items could not be overwritten and deleted",
+    "Súbor „%s“ sa stihol prepísať len čiastočne – jeho obsah je už poškodený, meno ostalo. Ostatné nezmazané položky sú nedotknuté.": "The file “%s” was only partly overwritten – its content is already damaged, the name remains. The other items not yet deleted are untouched.",
+    "Prepísať a zmazať…": "Overwrite and Delete…",
+    "Použitie: rscc rm CESTA… [--permanent | --overwrite] [-y]": "Usage: rscc rm PATH… [--permanent | --overwrite] [-y]",
+    "rm: --permanent a --overwrite naraz nejde.": "rm: --permanent and --overwrite cannot be combined.",
+    "rm: len súbory na tomto počítači (%s je na serveri).": "rm: only files on this computer (%s is on a server).",
+    "rm: „%s“ sa mazať nebude.": "rm: “%s” will not be deleted.",
+    "%s: neexistuje": "%s: does not exist",
+    "rm: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes.": "rm: cannot ask here. If you want this anyway, add --yes.",
+    "Zmazať natrvalo (nedá sa vrátiť):": "Delete permanently (cannot be undone):",
+    "Presunúť do Koša:": "Move to Trash:",
+    "Prepísať a zmazať:": "Overwrite and delete:",
+    "Zlý výsledok – nič sa nezmazalo.": "Wrong result – nothing was deleted.",
+    "Prepisujem: %s / %s": "Overwriting: %s / %s",
+    "Kôš: chýba jadro appky – použite --permanent": "Trash: the app core is missing – use --permanent",
+    "do Koša sa nedá presunúť": "cannot be moved to the Trash",
+    "Kôš: chýba príkaz gio – použite --permanent": "Trash: the gio command is missing – use --permanent",
+    "priečinok sa medzitým zmenil – vynechané": "the folder changed in the meantime – skipped",
+    "na tomto disku Kôš nie je – použite --permanent": "there is no Trash on this disk – use --permanent",
+    "prepisovanie skončilo chybou": "overwriting ended with an error",
+    "%s: súbor v cloude alebo zvláštny súbor Windows – vynechaný": "%s: cloud-only or special Windows file – skipped",
+    "%s: celý disk, domovský priečinok ani systémový priečinok sa takto nemaže": "%s: a whole disk, the home folder or a system folder is not deleted this way",
+    "Všetky dáta na zariadení zmiznú nenávratne – aj skryté a už zmazané súbory. Celé zariadenie sa prepíše nulami a potom sa znova naformátuje.": "All data on the device will be gone for good – hidden and already deleted files too. The whole device is overwritten with zeros and then formatted again.",
+    "Kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks and cards have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
+    "Kľúče, karty a SSD disky majú vlastný radič, ktorý časť pamäte skrýva (rezerva, opotrebované bunky). Prepísanie celého zariadenia spoľahlivo zabráni obnove bežnými nástrojmi (PhotoRec, Recuva…), ale nie laboratórnemu čítaniu čipov. Pre citlivé dáta používajte šifrovaný kľúč, alebo kľúč fyzicky zničte.": "Sticks, cards and SSD drives have their own controller that hides part of the memory (spare area, worn cells). Overwriting the whole device reliably stops recovery with ordinary tools (PhotoRec, Recuva…), but not reading the chips in a laboratory. For sensitive data use an encrypted stick, or destroy the stick physically.",
+    "Ak vymazanie uprostred zrušíte, kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the stick stays unusable until you format it again.",
+    "Vymazanie sa zrušilo skôr, než sa čokoľvek zapísalo. Nič sa nezmazalo.": "The erase was cancelled before anything was written. Nothing was erased.",
+    "Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte; kým ho znova nenaformátujete, je nepoužiteľné.": "The cancellation could not be confirmed – the device may still be being overwritten. Do not unplug it; it is unusable until you format it again.",
+    "Pozor: zariadenie nemá sériové číslo, takže sa pred zápisom nedá jednoznačne overiť – skontrolujte, že je pripojený len tento jeden kľúč.": "Warning: the device has no serial number, so it cannot be verified unambiguously before writing – make sure only this one stick is connected.",
+    "Cesta: %s · sériové číslo: %s · veľkosť: %s (%d B) · model: %s · oddiely: %d": "Path: %s · serial number: %s · size: %s (%d B) · model: %s · partitions: %d",
+    "(žiadne)": "(none)",
+    "Nepodarilo sa zistiť adresár Windows.": "Could not determine the Windows directory.",
+    "Nepodporované písmeno disku.": "Unsupported drive letter.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie prázdne (bez oddielov) – nepovažujte ho za vymazané. Naformátujte ho znova.": "After overwriting, it could not be verified that the device is empty (no partitions) – do not consider it erased. Format it again.",
+    "Zariadenie sa počas vymazávania odpojilo alebo zmenilo – nový oddiel sa nevytvoril.": "The device was disconnected or changed during the erase – the new partition was not created.",
+    "--expect-size: treba počet bajtov (celé číslo).": "--expect-size: a number of bytes (an integer) is needed.",
+    "wipe-device --yes: treba povedať, ktoré zariadenie sa maže – pridajte --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL (hodnoty vypíše rscc wipe-device).": "wipe-device --yes: say which device is erased – add --serial SERIAL, or --expect-size BYTES and --expect-model MODEL (rscc wipe-device prints the values).",
+    "Zariadenie %s nezodpovedá zadanému %s (%s) – nič sa nezmazalo.": "Device %s does not match the given %s (%s) – nothing was erased.",
+    "Bez otázky (--yes) treba aj --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL.": "Without a question (--yes) you also need --serial SERIAL, or --expect-size BYTES and --expect-model MODEL.",
+    "Zariadenie": "Device",
+    "Hotovo. Kľúč je prázdny a naformátovaný ako %s „%s“.": "Done. The stick is empty and formatted as %s “%s”.",
+    "Hotovo. Kľúč je prázdny a naformátovaný ako %s.": "Done. The stick is empty and formatted as %s.",
+    "Neznámy súborový systém „%s“ (exfat alebo fat32).": "Unknown file system “%s” (exfat or fat32).",
+    "Názov môže mať najviac %d znakov.": "The name can have at most %d characters.",
+    "Názov obsahuje nepovolený znak „%s“.": "The name contains a forbidden character “%s”.",
+    "Názov FAT32 môže mať len znaky ASCII.": "A FAT32 name can only have ASCII characters.",
+    "Toto zariadenie má %s – vyzerá skôr ako disk než kľúč alebo karta. Skontrolujte, že je to naozaj to, čo chcete vymazať.": "This device is %s – it looks more like a disk than a stick or card. Check that it is really what you want to erase.",
+    "Zariadenie nemá sériové číslo, preto sa pred zápisom dá overiť len podľa veľkosti, modelu a názvu.": "The device has no serial number, so before writing it can only be verified by size, model and name.",
+    "Nepodporovaný názov zariadenia: %s": "Unsupported device name: %s",
+    "Na vymazanie celého zariadenia treba UDisks2 (služba udisks2 a príkaz gdbus). Nainštalujte balík udisks2 a skúste znova.": "Erasing a whole device needs UDisks2 (the udisks2 service and the gdbus command). Install the udisks2 package and try again.",
+    "Odpájam oddiely…": "Unmounting partitions…",
+    "Nepodarilo sa odpojiť %s: %s": "Could not unmount %s: %s",
+    "Prepisujem celé zariadenie nulami…": "Overwriting the whole device with zeros…",
+    "Vymazanie zlyhalo: %s": "Erasing failed: %s",
+    "Vytváram oddiel a formátujem…": "Creating the partition and formatting…",
+    "Oddiel sa nepodarilo vytvoriť: %s": "Could not create the partition: %s",
+    "Zariadenie sa medzitým zmenilo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed in the meantime (another stick, serial number or size). Nothing was erased.",
+    "Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, točivý disk alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (system disk, disk holding this application, spinning disk, or not USB/SD). Nothing was erased.",
+    "Prepísanie celého zariadenia zlyhalo (diskpart).": "Overwriting the whole device failed (diskpart).",
+    "Vytvorenie oddielu alebo formátovanie zlyhalo.": "Creating the partition or formatting failed.",
+    "FAT32 sa vo Windowse dá vytvoriť len na zariadení do 32 GB. Zvoľte exFAT.": "On Windows FAT32 can only be created on a device up to 32 GB. Choose exFAT.",
+    "Vymazanie zlyhalo (kód %d).": "Erasing failed (code %d).",
+    "Nepodporované číslo disku.": "Unsupported disk number.",
+    "Nepodporovaná veľkosť disku.": "Unsupported disk size.",
+    "Čakám na povolenie správcu (Windows)…": "Waiting for administrator permission (Windows)…",
+    "Čakám na povolenie Windowsu – v jeho okne kliknite Áno („Windows PowerShell“ je krok Rsync Commandera).": "Waiting for Windows permission – click Yes in its window (“Windows PowerShell” is a step of Rsync Commander).",
+    "Povolenie správcu sa neudelilo. Nič sa nezmazalo.": "Administrator permission was not granted. Nothing was erased.",
+    "Na tomto Macu to treba spustiť z okna aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…), kde sa dá zadať heslo správcu.": "On this Mac run it from the app window (Tools → Erase a Whole USB Stick or Card…), where the administrator password can be entered.",
+    "Celý kľúč sa na macOS maže v okne aplikácie (Nástroje → Vymazať celý USB kľúč alebo kartu…).": "On macOS a whole stick is erased in the app window (Tools → Erase a Whole USB Stick or Card…).",
+    "Zariadenie sa medzitým zmenilo alebo zmizlo (iný kľúč, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed or disappeared in the meantime (another stick, serial number or size). Nothing was erased.",
+    "Hotovo": "Done",
+    "(bez mena)": "(no name)",
+    "Použitie: rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [-y]": "Usage: rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [-y]",
+    "Nenašiel sa žiadny USB kľúč ani pamäťová karta, ktoré by sa dali vymazať.": "No USB stick or memory card that could be erased was found.",
+    "Vymazať: rscc wipe-device ZARIADENIE [--fs exfat|fat32] [--name MENO]": "Erase: rscc wipe-device DEVICE [--fs exfat|fat32] [--name NAME]",
+    "wipe-device: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes.": "wipe-device: cannot ask here. If you want that, add --yes.",
+    "%s: také zariadenie sa nenašlo (zoznam: rscc wipe-device)": "%s: no such device (list: rscc wipe-device)",
+    "Vymaže sa CELÉ zariadenie:": "The WHOLE device will be erased:",
+    "Potom: jeden oddiel %s „%s“.": "Then: one %s partition “%s”.",
+    "Vymazanie sa zrušilo. Kľúč je teraz nepoužiteľný, kým ho znova nenaformátujete.": "The erase was cancelled. The stick is unusable now until you format it again.",
+    "Vymazať celý USB kľúč alebo kartu": "Erase a Whole USB Stick or Card",
+    "Vymazať celý USB kľúč alebo kartu…": "Erase a Whole USB Stick or Card…",
+    "FAT32 namiesto exFAT (staré zariadenia, najviac 32 GB vo Windowse)": "FAT32 instead of exFAT (old devices, at most 32 GB on Windows)",
+    "Meno nového oddielu": "Name of the new partition",
+    "Meno nového oddielu:": "Name of the new partition:",
+    "Systém súborov:": "File system:",
+    "Obnoviť zoznam": "Refresh list",
+    "Vymazať celé zariadenie": "Erase the whole device",
+    "Vymaže sa celé zariadenie: %s": "The whole device will be erased: %s",
+    "Hľadám zariadenia…": "Looking for devices…",
+    "Vymazávam: %s": "Erasing: %s",
+    "Rušenie…": "Cancelling…",
+    "Zrušiť vymazanie?": "Cancel the erase?",
+    "Kľúč ostane nepoužiteľný, kým ho znova nenaformátujete.": "The stick stays unusable until you format it again.",
+    "Zrušiť vymazanie": "Cancel the erase",
+    "Počkajte, kým skončí prebiehajúci prenos.": "Wait until the running transfer finishes.",
+    "Pokračovať": "Continue",
+    "Zavrieť": "Close",
+    "Zrušiť": "Cancel",
+    "Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "The device is still being overwritten – no partition was created. Do not unplug it; wait, then format it again.",
+    "Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Could not tell whether the device is still being overwritten – no partition was created. Do not unplug it; wait, then format it again.",
+    "Zariadenie sa nepodarilo pripraviť na vymazanie (povýšený skript zlyhal). Nič sa nezmazalo.": "The device could not be prepared for erasing (the elevated script failed). Nothing was erased.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané ani za použiteľné. Naformátujte ho znova.": "After overwriting, it could not be verified that the device is zeroed – do not treat it as erased or usable. Format it again.",
+    "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte ho znova.": "The device was overwritten, but the partition could not be created or formatted – format it again.",
+    "Pomocný povýšený príkaz sa nepodarilo spustiť. Nič sa nezmazalo.": "The elevated helper command could not be started. Nothing was erased.",
+    "Vymazanie sa zrušilo. Zariadenie je teraz nepoužiteľné, kým ho znova nenaformátujete.": "The erase was cancelled. The device is unusable now until you format it again.",
+    "Zariadenie je naformátované.": "The device is formatted.",
+    "Pozor: zariadenie nemá sériové číslo, takže sa pred zápisom nedá jednoznačne overiť – skontrolujte, že je pripojené len toto jedno zariadenie.": "Warning: the device has no serial number, so it cannot be verified unambiguously before writing – make sure only this one device is connected.",
+    "Zrušenie sa nepodarilo potvrdiť – formátovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte; kým ho znova nenaformátujete, je nepoužiteľné.": "The cancellation could not be confirmed – formatting the device may still be running. Do not unplug the device; it is unusable until you format it again.",
+    "Ak vymazanie uprostred zrušíte, zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete.": "If you cancel in the middle of the erase, the device stays unusable until you format it again.",
+    "Hotovo. Zariadenie je prázdne a naformátované ako %s.": "Done. The device is empty and formatted as %s.",
+    "Zariadenie sa medzitým zmenilo (iné zariadenie, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed in the meantime (another device, serial number or size). Nothing was erased.",
+    "Zariadenie už nie je vhodné na vymazanie (systémový disk, disk s touto aplikáciou, chránený proti zápisu alebo nie je USB/SD). Nič sa nezmazalo.": "The device is no longer suitable for erasing (system disk, disk holding this application, write-protected, or not USB/SD). Nothing was erased.",
+    "Vymazanie tabuľky oddielov zlyhalo (diskpart). Zariadenie môže byť v nedokončenom stave – nepovažujte ho za použiteľné. Naformátujte ho znova.": "Erasing the partition table failed (diskpart). The device may be in an unfinished state – do not consider it usable. Format it again.",
+    "Po vymazaní tabuľky oddielov sa nepodarilo overiť, že je zariadenie bez oddielov – nepovažujte ho za vymazané. Naformátujte ho znova.": "After erasing the partition table, it could not be verified that the device has no partitions – do not consider it erased. Format it again.",
+    "Tabuľka oddielov sa vymazala, ale oddiel sa nepodarilo vytvoriť alebo naformátovať – naformátujte zariadenie znova.": "The partition table was erased, but the partition could not be created or formatted – format the device again.",
+    "Len naformátovať (rýchle)": "Format only (quick)",
+    "Prepísať celé zariadenie a naformátovať (pomalé)": "Overwrite the whole device and format (slow)",
+    "Všetky oddiely a súbory na zariadení zmiznú – vytvorí sa nová tabuľka oddielov s jedným prázdnym oddielom.": "All partitions and files on the device will disappear – a new partition table with one empty partition will be created.",
+    "Vytvorí sa nový prázdny súborový systém. Pôvodné dáta sa obnovovacími nástrojmi dajú získať späť.": "A new empty file system will be created. The original data can be recovered with recovery tools.",
+    "Ak formátovanie uprostred zrušíte, zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete.": "If you cancel the formatting in the middle, the device stays unusable until you format it again.",
+    "Hotovo. Zariadenie je prázdne a naformátované ako %s „%s“.": "Done. The device is empty and formatted as %s “%s”.",
+    "Na tomto Macu to treba spustiť z okna aplikácie (Nástroje → Vymazať USB kľúč, kartu alebo externý disk…), kde sa dá zadať heslo správcu.": "On this Mac run it from the app window (Tools → Erase a USB Stick, Card or External Disk…), where the administrator password can be entered.",
+    "Zariadenie sa medzitým zmenilo alebo zmizlo (iné zariadenie, sériové číslo alebo veľkosť). Nič sa nezmazalo.": "The device has changed or disappeared in the meantime (another device, serial number or size). Nothing was erased.",
+    "Celé zariadenie sa na macOS maže v okne aplikácie (Nástroje → Vymazať USB kľúč, kartu alebo externý disk…).": "On macOS the whole device is erased in the app window (Tools → Erase a USB Stick, Card or External Disk…).",
+    "Neznámy spôsob vymazania „%s“ (overwrite alebo format).": "Unknown erase method “%s” (overwrite or format).",
+    "Nepodarilo sa zistiť, kde je stránkovací súbor Windowsu.": "Could not find out where the Windows page file is.",
+    "Formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "The device is still being formatted – no partition was created. Do not unplug it; wait, then format it again.",
+    "Toto je veľké zariadenie (%s) – skontrolujte, že je to naozaj to, čo chcete vymazať.": "This is a large device (%s) – check that it is really what you want to erase.",
+    "Formátovanie zlyhalo: %s": "Formatting failed: %s",
+    "Nepodarilo sa zistiť, či formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte a naformátujte ho znova.": "Could not tell whether the device is still being formatted – no partition was created. Do not unplug it; wait, then format it again.",
+    "Vymazať USB kľúč, kartu alebo externý disk": "Erase a USB Stick, Card or External Disk",
+    "Spôsob:": "Method:",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete.": "The device stays unusable until you format it again.",
+    "Nenašiel sa žiadny USB kľúč, karta ani externý disk, ktoré by sa dali vymazať.": "No USB stick, card or external disk that could be erased was found.",
+    "formát exFAT po vymazaní zariadenia": "exFAT format after erasing the device",
+    "formát FAT32 po vymazaní zariadenia": "FAT32 format after erasing the device",
+    "Použitie: rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [--method format|overwrite] [-y]": "Usage: rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [--method format|overwrite] [-y]",
+    "--method: treba format alebo overwrite.": "--method: needs format or overwrite.",
+    "Vymazať: rscc wipe-device ZARIADENIE [--fs exfat|fat32] [--name MENO] [--method format|overwrite]": "Erase: rscc wipe-device DEVICE [--fs exfat|fat32] [--name NAME] [--method format|overwrite]",
+    "Vymazať USB kľúč, kartu alebo externý disk…": "Erase a USB Stick, Card or External Disk…",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: Nástroje → %s → %s.": "The device stays unusable until you format it again: Tools → %s → %s.",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: Ponuka (F9) → %s → %s.": "The device stays unusable until you format it again: Menu (F9) → %s → %s.",
+    "Zariadenie ostane nepoužiteľné, kým ho znova nenaformátujete: rscc wipe-device ZARIADENIE --method format.": "The device stays unusable until you format it again: rscc wipe-device DEVICE --method format.",
+    "Zrušenie sa nepodarilo potvrdiť – formátovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte.": "The cancellation could not be confirmed – formatting the device may still be running. Do not unplug the device.",
+    "Zrušenie sa nepodarilo potvrdiť – prepisovanie zariadenia ešte môže bežať. Zariadenie nevyťahujte.": "The cancellation could not be confirmed – the device may still be being overwritten. Do not unplug it.",
+    "Vymazanie sa zrušilo.": "The erase was cancelled.",
+    "Ak formátovanie uprostred zrušíte, zariadenie ostane bez použiteľného oddielu.": "If you cancel the formatting in the middle, the device is left without a usable partition.",
+    "Ak vymazanie uprostred zrušíte, zariadenie ostane čiastočne prepísané a bez použiteľného oddielu.": "If you cancel the erase in the middle, the device is left partly overwritten and without a usable partition.",
+    "Nepodarilo sa zistiť, či formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "Could not tell whether the device is still being formatted – no partition was created. Do not unplug it; wait.",
+    "Nepodarilo sa zistiť, či prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "Could not tell whether the device is still being overwritten – no partition was created. Do not unplug it; wait.",
+    "Formátovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "The device is still being formatted – no partition was created. Do not unplug it; wait.",
+    "Prepisovanie zariadenia ešte beží – oddiel sa nevytvoril. Zariadenie nevyťahujte; počkajte.": "The device is still being overwritten – no partition was created. Do not unplug it; wait.",
+    "Vymazanie tabuľky oddielov zlyhalo (diskpart). Zariadenie môže byť v nedokončenom stave.": "Erasing the partition table failed (diskpart). The device may be in an unfinished state.",
+    "Prepísanie celého zariadenia zlyhalo (diskpart). Zariadenie môže byť čiastočne vymazané.": "Overwriting the whole device failed (diskpart). The device may be partly erased.",
+    "Po vymazaní tabuľky oddielov sa nepodarilo overiť, že je zariadenie bez oddielov – nepovažujte ho za vymazané.": "After erasing the partition table, it could not be verified that the device has no partitions – do not consider it erased.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie prázdne (bez oddielov) – nepovažujte ho za vymazané.": "After overwriting, it could not be verified that the device is empty (no partitions) – do not consider it erased.",
+    "Po prepísaní sa nepodarilo overiť, že je zariadenie vynulované – nepovažujte ho za vymazané.": "After overwriting, it could not be verified that the device is zeroed – do not consider it erased.",
+    "Tabuľka oddielov sa vymazala, ale oddiel sa nepodarilo vytvoriť alebo naformátovať.": "The partition table was erased, but the partition could not be created or formatted.",
+    "Zariadenie sa prepísalo, ale oddiel sa nepodarilo vytvoriť alebo naformátovať.": "The device was overwritten, but the partition could not be created or formatted.",
+    "Nepodarilo sa zistiť, či vymazávanie ešte beží – môže stále bežať. Zariadenie nevyťahujte; počkajte.": "Could not tell whether the erasing is still running – it may still be running. Do not unplug the device; wait.",
+    "Čaká sa na macOS; ďalšie Ctrl+C čakanie ukončí – zariadenie potom ostane nenaformátované.": "Waiting for macOS; another Ctrl+C ends the wait – the device then stays unformatted.",
+    "Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať": "Stop waiting – the device will stay unformatted and you will have to format it again",
+    "Zariadenie sa medzičasom zmenilo alebo odpojilo – nič sa nezmenilo. Vyberte ho znova.": "The device has changed or was disconnected in the meantime – nothing was changed. Select it again.",
+    "Meno nesmie byť prázdne.": "The name must not be empty.",
+    "Meno nesmie začínať pomlčkou.": "The name must not start with a hyphen.",
+    "Meno: najviac %d znakov – písmená bez diakritiky, číslice, medzera, _ a -.": "Name: at most %d characters – letters without diacritics, digits, space, _ and -.",
+    "Meno: najviac 11 bajtov (písmeno s diakritikou má 2), bez lomítok, dvojbodky, úvodzoviek a znakov * ? < > |.": "Name: at most 11 bytes (a letter with a diacritic takes 2), no slashes, colons, quotation marks or the characters * ? < > |.",
+    "Meno: najviac %d znakov, bez lomítok, dvojbodky, úvodzoviek a znakov * ? < > |.": "Name: at most %d characters, no slashes, colons, quotation marks or the characters * ? < > |.",
+    "Meno: najviac %d bajtov (písmeno s diakritikou má 2), bez lomítka.": "Name: at most %d bytes (a letter with a diacritic takes 2), no slash.",
+    "Meno: najviac 12 bajtov, bez medzier a lomítok.": "Name: at most 12 bytes, no spaces or slashes.",
+    "Meno: najviac 255 bajtov, bez „/“ a „:“, nesmie začínať bodkou.": "Name: at most 255 bytes, no “/” or “:”, must not start with a dot.",
+    "Súborový systém sa tu premenovať nedá.": "This file system cannot be renamed here.",
+    "Zväzok je zamknutý (šifrovaný) – najprv ho odomknite.": "The volume is locked (encrypted) – unlock it first.",
+    "Súborový systém „%s“ sa tu premenovať nedá.": "A “%s” file system cannot be renamed here.",
+    "Zariadenie je len na čítanie (prepínač zámku na karte?).": "The device is read-only (lock switch on the card?).",
+    "Zväzok nie je pripojený – pripojte ho a skúste znova.": "The volume is not mounted – mount it and try again.",
+    "Na premenovanie súborového systému %s chýba nástroj. Nainštalujte balík %s a skúste znova.": "A tool for renaming the %s file system is missing. Install the package %s and try again.",
+    "Systém nepovolil premenovanie tohto zväzku (chýba oprávnenie).": "The system did not allow renaming this volume (permission missing).",
+    "Premenovanie sa nepodarilo.": "Renaming failed.",
+    "Na premenovanie treba UDisks2 (služba udisks2 a príkaz gdbus). Nainštalujte balík udisks2 a skúste znova.": "Renaming needs UDisks2 (the udisks2 service and the gdbus command). Install the udisks2 package and try again.",
+    "Zväzok sa nepodarilo odpojiť (%s) – zatvorte súbory a programy, ktoré ho používajú, a skúste znova. Nič sa nezmenilo.": "The volume could not be unmounted (%s) – close the files and programs that are using it and try again. Nothing was changed.",
+    "Premenovanie sa nepodarilo: %s": "Renaming failed: %s",
+    "Zväzok je znova pripojený.": "The volume is mounted again.",
+    "Zväzok sa nepodarilo znova pripojiť (%s) – pripojte ho ručne.": "The volume could not be mounted again (%s) – mount it manually.",
+    "Premenované na „%s“, ale zväzok sa znova nepripojil (%s). Pripojte ho ručne.": "Renamed to “%s”, but the volume was not mounted again (%s). Mount it manually.",
+    "Windows nepovolil premenovanie tohto zväzku (chýbajú práva správcu). Spustite Rsync Commander ako správca a skúste znova.": "Windows did not allow renaming this volume (administrator rights are missing). Run Rsync Commander as administrator and try again.",
+    "kód chyby Windowsu %d": "Windows error code %d",
+    "Premenované na „%s“.": "Renamed to “%s”.",
+    "Použitie: rscc label-device [ZVÄZOK] [MENO]": "Usage: rscc label-device [VOLUME] [NAME]",
+    "Na zariadení sa nenašiel žiadny zväzok": "No volume found on the device",
+    "Zariadenie môže byť prázdne, zašifrované alebo v tvare, ktorý tento systém nevie prečítať. Ak je prázdne, naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova.": "The device may be empty, encrypted or in a format this system cannot read. If it is empty, format it with Erase a USB Stick, Card or External Disk… and choose the command again.",
+    "Žiadny zväzok (prázdne, zašifrované alebo nečitateľné).": "No volume (empty, encrypted or unreadable).",
+    "Nenašiel sa žiadny zväzok na premenovanie": "No volume to rename was found",
+    "Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova.": "Connect a USB stick, card or external disk and choose the command again.",
+    "Pripojené, ale nedá sa premenovať:": "Connected, but cannot be renamed:",
+    "Premenovať: rscc label-device ZVÄZOK MENO": "Rename: rscc label-device VOLUME NAME",
+    "%s: taký zväzok sa nenašiel (zoznam: rscc label-device)": "%s: no such volume (list: rscc label-device)",
+    "Prípojný bod: %s": "Mount point: %s",
+    "Systémový oddiel (EFI/obnova) – nepremenúva sa.": "System partition (EFI/recovery) – not renamed.",
+    "časový limit": "time limit",
+    "Meno zväzku ostalo „%s“.": "The volume name stayed “%s”.",
+    "Stav zariadenia sa po odpojení nepodarilo overiť – meno sa nezmenilo.": "The state of the device could not be verified after unmounting – the name was not changed.",
+    "Meno zväzku sa nepodarilo overiť.": "The volume name could not be verified.",
+    "Ctrl+C: premenovanie sa nechalo dokončiť, aby zväzok nezostal odpojený.": "Ctrl+C: the rename was left to finish so that the volume is not left unmounted.",
+    "Premenovať USB kľúč, kartu alebo externý disk": "Rename USB Stick, Card or External Disk",
+    "Mení sa len meno. Súbory ostanú nedotknuté.": "Only the name changes. Your files stay untouched.",
+    "Zväzok:": "Volume:",
+    "Meno:": "Name:",
+    "Premenovať": "Rename",
+    "Hľadám USB kľúče, karty a externé disky…": "Looking for USB sticks, cards and external disks…",
+    "Premenovávam…": "Renaming…",
+    "Premenovať USB kľúč, kartu alebo externý disk…": "Rename USB Stick, Card or External Disk…",
+    "Hľadám televízory a projektory v sieti…": "Looking for TVs and projectors on the network…",
+    "Medzerník pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- hlasitosť · m stlmiť · n/p ďalšie/predošlé · g skok na čas · s alebo q koniec":
+        "Space pause · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- volume · m mute · n/p next/previous · g jump to a time · s or q stop",
+    "Na ktoré? (číslo): ": "Which one? (number): ",
+    "Nenašiel som zariadenie (je zapnuté a v tej istej sieti? Firewall? VPN?).":
+        "I did not find the device (is it on and on the same network? Firewall? VPN?).",
+    "Nenašiel som žiadne zariadenie (je zapnuté a v tej istej sieti? Firewall? VPN?).":
+        "I did not find any device (is it on and on the same network? Firewall? VPN?).",
+    "Neplatná cesta k nástroju %s.": "Invalid path to the tool %s.",
+    "Neplatná hodnota: %s": "Invalid value: %s",
+    "Neplatný JSON.": "Invalid JSON.",
+    "Neznáme zariadenie (najprv discover).": "Unknown device (run discover first).",
+    "Neznámy príkaz: %s": "Unknown command: %s",
+    "Nič sa neposiela.": "Nothing is being sent.",
+    "Nájdených je viac zariadení – vyberte jedno cez --to NÁZOV alebo IP (zoznam: rscc cast --list).":
+        "Several devices were found – choose one with --to NAME or IP (list: rscc cast --list).",
+    "Použitie: rscc cast --list": "Usage: rscc cast --list",
+    "Použitie: rscc cast [--to NÁZOV|IP] [--transcode] SÚBOR…": "Usage: rscc cast [--to NAME|IP] [--transcode] FILE…",
+    "Použitie: rscc cast-serve": "Usage: rscc cast-serve",
+    "Požiadavka nemá príkaz.": "The request has no command.",
+    "Preskočené (nepodporovaný druh): %s": "Skipped (unsupported kind): %s",
+    "Priečinok sa nedá prečítať: %s": "The folder cannot be read: %s",
+    "Príkaz zlyhal: %s": "The command failed: %s",
+    "Riadok je príliš dlhý.": "The line is too long.",
+    "Skok na čas (mm:ss alebo h:mm:ss, Enter): ": "Jump to time (mm:ss or h:mm:ss, Enter): ",
+    "Súbor neexistuje: %s": "The file does not exist: %s",
+    "Zoznam súborov je neplatný.": "The file list is invalid.",
+}
+
+LANG_CODE = "en"
+
+
+class _Reordered(str):
+    """Preložený text s pozičnými zástupnými znakmi (%2$@ pred %1$@): `text % (a, b)` dosadí argumenty v poradí prekladu."""
+    order: tuple = ()
+
+    def __mod__(self, args):
+        if isinstance(args, tuple) and len(args) > 0 and max(self.order, default=-1) < len(args):
+            args = tuple(args[i] for i in self.order)
+        return str.__mod__(self, args)
+
+
+def _positional_template(template: str, specifiers: list):
+    """Preklad s %n$@ → text pre %-formátovanie s poradím argumentov; None, keď je šablóna zmiešaná (%@ aj %n$@) alebo
+    ukazuje na neexistujúci argument (vtedy sa použije zdrojový text)."""
+    parts = re.split(r"(%\d+\$@)", template)
+    order, out = [], []
+    for part in parts:
+        match = re.fullmatch(r"%(\d+)\$@", part)
+        if match:
+            index = int(match.group(1)) - 1
+            if not 0 <= index < len(specifiers):
+                return None
+            order.append(index)
+            out.append(specifiers[index])
+        else:
+            if "%@" in part:
+                return None
+            out.append(part.replace("%", "%%"))
+    result = _Reordered("".join(out))
+    result.order = tuple(order)
+    return result
+
+
+def T(text: str) -> str:
+    if LANG_CODE == "sk":
+        return text
+    if LANG_CODE != "en":
+        # Preklady fr/es/cs/pl zdieľa l10n.json s oknom appky: kľúče majú %@ namiesto %s/%d (ako T() v okne).
+        template = _OTHER.get(re.sub(r"%[sd]", "%@", text))
+        if template:
+            specifiers = re.findall(r"%[sd]", text)
+            if re.search(r"%\d+\$@", template):
+                fixed = _positional_template(template, specifiers)
+                if fixed is not None:
+                    return fixed
+            elif not specifiers:
+                return template
+            else:
+                # Text sa ďalej formátuje cez %: iné % v preklade sa zdvoja, zástupné znaky sa vrátia v pôvodnom poradí.
+                chosen = iter(specifiers)
+                return re.sub(r"%@", lambda _m: next(chosen, "%s"), template.replace("%", "%%").replace("%%@", "%@"))
+    return EN.get(text, text)
+
+
+_OTHER: dict = {}
+
+
+def load_translations() -> None:
+    """Preklady fr/es/cs/pl zo spoločného súboru l10n.json (ten istý ako pre okno), ak leží vedľa."""
+    global _OTHER
+    for folder in (HERE, HERE / "linux"):
+        path = folder / "l10n.json"
+        if path.is_file():
+            try:
+                _OTHER = json.loads(path.read_text(encoding="utf-8")).get(LANG_CODE, {})
+            except (OSError, ValueError):
+                _OTHER = {}
+            return
+
+
+def yes(answer: str) -> bool:
+    return answer.strip().lower() in ("a", "ano", "áno", "y", "yes", "o", "oui", "s", "si", "sí", "t", "tak")
+
+
+# MARK: - Nastavenia appky (len čítanie) -----------------------------------------------------------
+
+def data_dir(portable_too: bool = True) -> Path:
+    """Dáta appky; prenosná verzia <priečinok appky>/data/config (rovnako ako okno). portable_too=False: bežné miesto
+    v profile aj v prenosnej verzii (rscc mcp chráni obe)."""
+    portable = rsc_paths.folder("config") if portable_too else None
+    if portable:
+        return portable
+    if ON_WINDOWS:
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Rsync Commander"
+    if ON_MAC:
+        return Path.home() / "Library" / "Application Support" / "RsyncCommander"
+    return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "rsync-commander"
+
+
+def _private_folder(path: str) -> bool:
+    """Priečinok (nie odkaz) len pre tohto používateľa: vlastník som ja a nikto iný doň nesmie (ako okno)."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077
+
+
+def runtime_dir() -> Path:
+    """Priečinok len pre tohto používateľa: XDG_RUNTIME_DIR, inak vlastný priečinok s právami 0700 (nie spoločné /tmp,
+    kde by iný používateľ mohol vopred vytvoriť súbor s rovnakým menom alebo odkaz)."""
+    if ON_WINDOWS and rsc_paths.portable():
+        return Path(tempfile.gettempdir())    # ako okno: prenosná verzia nič nenecháva v %LOCALAPPDATA%
+    given = os.environ.get("XDG_RUNTIME_DIR", "")
+    if not ON_WINDOWS and os.path.isabs(given) and _private_folder(given):
+        return Path(given)
+    # Nie na kľúči prenosnej verzie: na FAT/exFAT nejdú práva 0700 ani spustenie (askpass).
+    folder = data_dir(False) / "run"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        if not ON_WINDOWS:
+            folder.chmod(0o700)
+    except OSError:
+        pass
+    return folder
+
+
+def touch_private(path: Path) -> None:
+    """Prázdna značka bez nasledovania odkazu (O_NOFOLLOW), len pre vlastníka."""
+    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    try:
+        os.close(os.open(path, flags, 0o600))   # odkaz na mieste značky = chyba (O_NOFOLLOW), nič sa nevytvorí inde
+        os.utime(path)
+    except OSError:
+        pass
+
+
+def user_tag() -> str:
+    return str(os.getuid()) if hasattr(os, "getuid") else re.sub(r"[^A-Za-z0-9]", "_", os.environ.get("USERNAME", "user"))
+
+
+def qt_ini_path(portable_too: bool = True) -> Path:
+    portable = rsc_paths.folder("config") if portable_too else None   # prenosná verzia: súbor INI okna (app_settings)
+    if portable:
+        return portable / "rsync-commander.ini"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "rsync-commander" / "rsync-commander.conf"
+
+
+def qt_ini_quote(value: str) -> str:
+    """Hodnota pre súbor QSettings: v úvodzovkách, \\ a \" (Qt 6 číta UTF-8; nový riadok ako \\n)."""
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r") + '"'
+
+
+def write_qt_ini_value(path: Path, key: str, value: str) -> None:
+    """Prepíše jeden kľúč v sekcii [General]; zvyšok súboru ostane na bajt rovnaký. Zapisuje sa cez dočasný
+    súbor a premenovanie (okno, ktoré práve číta, nikdy neuvidí polovičný súbor)."""
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except FileNotFoundError:
+        lines = []
+    entry = f"{key}={qt_ini_quote(value)}"
+    section, general_end, replaced = "", None, False
+    for index, line in enumerate(lines):
+        stripped = line.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            if section == "General" and general_end is None:
+                general_end = index
+            section = stripped[1:-1]
+            continue
+        if section == "General" and line.split("=", 1)[0].strip() == key and not replaced:
+            lines[index] = entry
+            replaced = True
+    if not replaced:
+        if "[General]" in (l.strip() for l in lines):
+            if general_end is None:
+                general_end = len(lines)
+            while general_end > 0 and not lines[general_end - 1].strip():
+                general_end -= 1
+            lines.insert(general_end, entry)
+        else:
+            lines = ["[General]", entry, ""] + lines
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + f".rscc-{os.getpid()}")
+    temporary.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
+    try:
+        os.chmod(temporary, path.stat().st_mode & 0o777)
+    except OSError:
+        os.chmod(temporary, 0o600)
+    os.replace(temporary, path)
+
+
+def qt_ini_unescape(raw: str) -> str:
+    """Hodnota z INI súboru QSettings (Linux): úvodzovky, \\\\, \\", \\n, \\t, \\xHHHH; ako QSettings v Qt 6."""
+    raw = raw.strip()
+    out: list[str] = []
+    quoted = False
+    i = 0
+    while i < len(raw):
+        c = raw[i]
+        if c == '"':
+            quoted = not quoted
+            i += 1
+            continue
+        if c == "\\" and i + 1 < len(raw):
+            n = raw[i + 1]
+            if n == "x":
+                j = i + 2
+                while j < len(raw) and j - (i + 2) < 4 and raw[j] in "0123456789abcdefABCDEF":
+                    j += 1
+                if j > i + 2:
+                    out.append(chr(int(raw[i + 2:j], 16)))
+                    i = j
+                    continue
+            mapping = {"a": "\a", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t", "v": "\v",
+                       "\\": "\\", '"': '"', "'": "'", "?": "?", ";": ";", ",": ",", "=": "="}
+            if n in mapping:
+                out.append(mapping[n])
+                i += 2
+                continue
+            if n == "\n":
+                i += 2
+                continue
+            if n in "01234567":
+                j = i + 1
+                while j < len(raw) and j - (i + 1) < 3 and raw[j] in "01234567":
+                    j += 1
+                out.append(chr(int(raw[i + 1:j], 8)))
+                i = j
+                continue
+            out.append(n)
+            i += 2
+            continue
+        if not quoted and c == ";":
+            break
+        out.append(c)
+        i += 1
+    text = "".join(out)
+    if text.startswith("@@"):
+        return text[1:]
+    return text
+
+
+class Settings:
+    """Nastavenia okna appky: na Linuxe ~/.config/rsync-commander/rsync-commander.conf (QSettings), vo Windowse
+    register HKCU\\Software\\rsync-commander\\rsync-commander, na macOS doména local.rsynccommander."""
+    _cache: dict | None = None
+
+    @staticmethod
+    def _load() -> dict:
+        if Settings._cache is not None:
+            return Settings._cache
+        values: dict = {}
+        if ON_MAC:
+            try:
+                done = subprocess.run(["defaults", "export", MAC_DOMAIN, "-"], capture_output=True, timeout=10)  # console-ok: not on Windows
+                if done.returncode == 0:
+                    values = plistlib.loads(done.stdout)
+            except (OSError, subprocess.TimeoutExpired, plistlib.InvalidFileException, ValueError):
+                values = {}
+        elif ON_WINDOWS and not rsc_paths.portable():   # prenosná verzia: súbor INI ako na Linuxe
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_SETTINGS_KEY) as key:
+                    index = 0
+                    while True:
+                        try:
+                            name, value, _kind = winreg.EnumValue(key, index)
+                        except OSError:
+                            break
+                        values[name] = value
+                        index += 1
+            except OSError:
+                values = {}
+        else:
+            path = qt_ini_path()
+            try:
+                section = ""
+                for line in path.read_text(encoding="utf-8").splitlines():
+                    stripped = line.strip()
+                    if stripped.startswith("[") and stripped.endswith("]"):
+                        section = stripped[1:-1]
+                        continue
+                    if "=" not in line or stripped.startswith(";"):
+                        continue
+                    key, _, raw = line.partition("=")
+                    key = key.strip()
+                    if section and section != "General":
+                        key = f"{section}/{key}"
+                    values[key] = qt_ini_unescape(raw)
+            except OSError:
+                values = {}
+        Settings._cache = values
+        return values
+
+    @staticmethod
+    def value(key: str):
+        return Settings._load().get(key)
+
+    @staticmethod
+    def json_value(key: str, default):
+        raw = Settings.value(key)
+        if isinstance(raw, str):
+            try:
+                parsed = json.loads(raw)
+            except ValueError:
+                return default
+            return parsed if isinstance(parsed, type(default)) else default
+        return raw if isinstance(raw, type(default)) else default
+
+
+def is_remote(path: str) -> bool:
+    """„server:/cesta“ alebo „user@server:cesta“; „C:\\…“ vo Windowse a cesty s lomkou pred dvojbodkou nie sú server."""
+    if ON_WINDOWS and re.match(r"^[A-Za-z]:([\\/]|$)", path):
+        return False
+    colon = path.find(":")
+    if colon <= 0:
+        return False
+    head = path[:colon]
+    return "/" not in head and "\\" not in head
+
+
+def remote_host(path: str) -> str:
+    return path[:path.find(":")]
+
+
+class Favorites:
+    """Obľúbené: ten istý zoznam ako v okne appky (rscc ho číta aj mení – rscc fav add/remove, F9 v paneloch).
+    Na serveri bez okna sa uloží na to isté miesto, kde by ho hľadalo okno, keď ho niekto doinštaluje."""
+
+    @staticmethod
+    def defaults() -> list[dict]:
+        """Čo okno ukazuje, kým zoznam nikto nezmenil: domov, Plocha, Dokumenty, Stiahnuté (ak existujú)."""
+        home = Path.home()
+        places = [home / "Desktop", home / "Documents", home / "Downloads"]
+        if not ON_MAC and not ON_WINDOWS:
+            # Priečinky podľa nastavenia systému (v slovenskom prostredí napr. ~/Plocha).
+            try:
+                dirs = (Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "user-dirs.dirs").read_text(encoding="utf-8")
+                found = dict(re.findall(r'^XDG_(DESKTOP|DOCUMENTS|DOWNLOAD)_DIR="([^"]*)"', dirs, re.M))
+                places = [Path(found[k].replace("$HOME", str(home))) if k in found else default
+                          for k, default in zip(("DESKTOP", "DOCUMENTS", "DOWNLOAD"), places)]
+            except OSError:
+                pass
+        result = [str(home)] + [str(p) for p in places if p.is_dir() and p != home]
+        return [{"path": p, "name": ""} for index, p in enumerate(result) if p not in result[:index]]
+
+    @staticmethod
+    def raw() -> list[dict] | None:
+        """Uložený zoznam so všetkými poľami okna (farba, ikona …); None = zoznam ešte nikto nezmenil."""
+        if ON_MAC:
+            paths = Settings.value("favorites")
+            if not isinstance(paths, list):
+                return None
+            names = Settings.value("favoriteNames") or {}
+            return [{"path": p, "name": names.get(p, "") if isinstance(names, dict) else ""}
+                    for p in paths if isinstance(p, str)]
+        if Settings.value("favorites") is None:
+            return None
+        items = Settings.json_value("favorites", [])
+        # Prenosná verzia: <portable>/… = disk, na ktorom appka práve leží (rsc_paths.expand).
+        return [dict(i, path=rsc_paths.expand(i["path"])) for i in items if isinstance(i, dict) and isinstance(i.get("path"), str)]
+
+    @staticmethod
+    def load() -> list[dict]:
+        """[{path, name}] v poradí ako v appke."""
+        items = Favorites.raw()
+        if items is None:
+            items = Favorites.defaults()
+        return [{"path": i["path"], "name": i.get("name") if isinstance(i.get("name"), str) else ""} for i in items]
+
+    @staticmethod
+    def save(items: list[dict]) -> None:
+        """Zapíše zoznam tam, odkiaľ ho číta okno appky (macOS: nastavenia appky, Linux: súbor QSettings,
+        Windows: register). Ostatné nastavenia ostanú nedotknuté."""
+        if ON_MAC:
+            paths = [i["path"] for i in items]
+            names = {i["path"]: i["name"] for i in items if i.get("name")}
+            for key, value in (("favorites", paths), ("favoriteNames", names)):
+                xml = plistlib.dumps(value, fmt=plistlib.FMT_XML).decode("utf-8")
+                subprocess.run(["defaults", "write", MAC_DOMAIN, key, xml], check=True, capture_output=True, timeout=10)  # console-ok: not on Windows
+        elif ON_WINDOWS and not rsc_paths.portable():
+            import winreg
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, WIN_SETTINGS_KEY) as key:
+                winreg.SetValueEx(key, "favorites", 0, winreg.REG_SZ, json.dumps(items, ensure_ascii=False))
+        else:
+            # Prenosná verzia: cesty na jej disku s <portable>/… (rsc_paths.contract), mimo nej sa nemenia.
+            stored = [dict(i, path=rsc_paths.contract(i["path"])) for i in items]
+            write_qt_ini_value(qt_ini_path(), "favorites", json.dumps(stored, ensure_ascii=False))
+        Settings._cache = None
+
+    @staticmethod
+    def add(path: str, name: str = "") -> bool:
+        items = Favorites.raw()
+        items = [dict(i) for i in (items if items is not None else Favorites.defaults())]
+        if any(i["path"] == path for i in items):
+            return False
+        items.append({"path": path, "name": name})
+        Favorites.save(items)
+        return True
+
+    @staticmethod
+    def remove(argument: str) -> str | None:
+        """Odoberie podľa mena (ako +meno) alebo presnej cesty; vráti odobranú cestu."""
+        items = Favorites.raw()
+        items = [dict(i) for i in (items if items is not None else Favorites.defaults())]
+        wanted = argument.lstrip("+")
+        match = [i for i in items if i["path"] == argument] or \
+                [i for i in items if wanted.lower() in {Favorites.title(i).lower(), (i.get("name") or "").lower()} - {""}]
+        if len(match) != 1:
+            return None
+        items = [i for i in items if i is not match[0]]
+        Favorites.save(items)
+        return match[0]["path"]
+
+    @staticmethod
+    def title(item: dict) -> str:
+        if item["name"]:
+            return item["name"]
+        path = item["path"].rstrip("/\\")
+        if is_remote(path):
+            # Server bez vlastného názvu: meno posledného priečinka, pri koreni meno servera.
+            inner = path[path.find(":") + 1:].rstrip("/")
+            return os.path.basename(inner) or remote_host(path).split("@")[-1]
+        return os.path.basename(path) or path
+
+    @staticmethod
+    def resolve(argument: str) -> str:
+        """„+meno“ alebo „+meno/podpriečinok“ → cesta obľúbenej položky. Meno sa porovnáva bez ohľadu na veľkosť
+        písmen; najprv vlastný názov, potom názov priečinka. Iné argumenty sa vracajú bez zmeny."""
+        if not argument.startswith("+") or len(argument) < 2:
+            return argument
+        body = argument[1:]
+        items = Favorites.load()
+        # Najdlhšia zhoda mena: názov môže obsahovať aj lomku.
+        best: tuple[int, list[dict], str] | None = None
+        for item in items:
+            for name in {Favorites.title(item), item["name"]} - {""}:
+                low = name.lower()
+                if body.lower() == low or body.lower().startswith(low + "/"):
+                    rest = body[len(name):].lstrip("/")
+                    if best is None or len(name) > best[0]:
+                        best = (len(name), [item], rest)
+                    elif len(name) == best[0] and item not in best[1]:
+                        best[1].append(item)
+        if best is None:
+            raise UsageError(T("Obľúbená položka „%s“ neexistuje. Zoznam: rscc fav") % body.split("/")[0])
+        if len(best[1]) > 1:
+            raise UsageError(T("Názov „%s“ má viac obľúbených položiek: %s")
+                             % (body.split("/")[0], ", ".join(i["path"] for i in best[1])))
+        base = best[1][0]["path"]
+        if not best[2]:
+            return base
+        separator = "" if base.endswith(("/", "\\", ":")) else "/"
+        return base + separator + best[2]
+
+
+class Servers:
+    """Porty a kľúče k serverom z appky – jadro ich na Linuxe a vo Windowse dostáva v prostredí (na macOS si ich
+    číta samo)."""
+
+    @staticmethod
+    def environment() -> dict:
+        if ON_MAC:
+            return {}
+        ports = {h: p for h, p in Settings.json_value("sshPorts", {}).items() if isinstance(p, int) and 1 <= p <= 65535}
+        keys = {h: k for h, k in Settings.json_value("sshKeys", {}).items() if isinstance(k, str)}
+        return {"RSC_SSH_PORTS": json.dumps(ports), "RSC_SSH_KEYS": json.dumps(keys)}
+
+
+# MARK: - Heslá -----------------------------------------------------------------------------------
+
+def windows_program_data() -> Path:
+    """%ProgramData% priamo od Windowsu (SHGetKnownFolderPath), nie z premennej prostredia – tú si môže bežný
+    používateľ nastaviť sám a obísť tak zákaz správcu alebo podstrčiť cestu do príkazu so správcovskými právami."""
+    try:
+        import ctypes
+        import uuid as _uuid
+        from ctypes import wintypes
+        folder_id = (ctypes.c_byte * 16).from_buffer_copy(_uuid.UUID("62AB5D82-FDC1-4DC3-A9DD-070D1D495D97").bytes_le)
+        path = ctypes.c_wchar_p()
+        shell32 = ctypes.WinDLL("shell32")
+        shell32.SHGetKnownFolderPath.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.HANDLE, ctypes.POINTER(ctypes.c_wchar_p)]
+        if shell32.SHGetKnownFolderPath(ctypes.byref(folder_id), 0, None, ctypes.byref(path)) == 0 and path.value:
+            result = Path(path.value)
+            ctypes.windll.ole32.CoTaskMemFree(path)
+            return result
+    except (OSError, AttributeError, ValueError):
+        pass
+    return Path(r"C:\ProgramData")
+
+
+def policy_file() -> Path:
+    """Nastavenie správcu pre celý počítač (patrí rootovi / správcovi, bežný používateľ ho nezmení)."""
+    if ON_WINDOWS:
+        return windows_program_data() / "Rsync Commander" / "policy.conf"
+    return Path("/etc/rsync-commander/policy.conf")
+
+
+def policy_value(key: str) -> str | None:
+    """Riadok „kľúč = hodnota“ z policy.conf (# komentár). Chýbajúci súbor = žiadne pravidlo (None); súbor, ktorý
+    existuje, ale nedá sa prečítať (práva, poškodený text), znamená zákaz – „off“ (nesmie zlyhať otvorene)."""
+    try:
+        lines = policy_file().read_text(encoding="utf-8-sig").splitlines()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    except (OSError, ValueError):
+        return "off"
+    for line in lines:
+        name, sep, value = line.split("#", 1)[0].partition("=")
+        if sep and name.strip().lower() == key:
+            return value.strip().lower()
+    return None
+
+
+OFF_VALUES = ("off", "no", "false", "0", "never")
+
+
+class Secrets:
+    """Heslá k serverom: Linux peňaženka systému cez secret-tool, Windows Správca poverení – tie isté položky ako
+    v okne appky. Na macOS heslá z Kľúčenky vydáva jadro appky samo.
+
+    Peňaženka sa použije len pri počítači s plochou. Cez ssh, na serveri bez plochy, so zákazom správcu
+    (policy.conf: saved-passwords = off) alebo s RSCC_SAVED_PASSWORDS=off sa heslo uložené nečíta ani neukladá –
+    opýta sa zakaždým a hneď sa zabudne."""
+    SERVICE = "Rsync Commander"
+
+    @staticmethod
+    def blocked() -> str | None:
+        """Prečo sa peňaženka nepoužije (None = môže sa)."""
+        if (policy_value("saved-passwords") or "") in OFF_VALUES:
+            return "policy"
+        if os.environ.get("RSCC_SAVED_PASSWORDS", "").strip().lower() in OFF_VALUES:
+            return "env"
+        personal = Settings.value("saveServerPasswords")   # Nastavenia okna: „Ukladať heslá k serverom“
+        if personal is None and rsc_paths.portable():
+            return "user"   # prenosná verzia: predvolene vypnuté (ako v okne)
+        if personal is False or (isinstance(personal, str) and personal.strip().lower() in OFF_VALUES):
+            return "user"
+        if os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_CLIENT") or os.environ.get("SSH_TTY"):
+            return "ssh"
+        if not ON_WINDOWS and not ON_MAC and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            return "desktop"
+        return None
+
+    @staticmethod
+    def available() -> bool:
+        if Secrets.blocked():
+            return False
+        return ON_WINDOWS or (not ON_MAC and shutil.which("secret-tool") is not None)
+
+    @staticmethod
+    def get(account: str) -> str | None:
+        if ON_WINDOWS:
+            return WindowsCredentials.get(account)
+        try:
+            done = subprocess.run(["secret-tool", "lookup", "service", Secrets.SERVICE, "account", account],  # console-ok: not on Windows
+                                  capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        output = done.stdout[:-1] if done.stdout.endswith("\n") else done.stdout
+        return output if done.returncode == 0 and output else None
+
+    @staticmethod
+    def set(account: str, password: str) -> bool:
+        if not password or "\n" in password:
+            return False
+        if ON_WINDOWS:
+            return WindowsCredentials.set(account, password)
+        try:
+            return subprocess.run(["secret-tool", "store", f"--label=Rsync Commander: {account}", "service",  # console-ok: not on Windows
+                                   Secrets.SERVICE, "account", account], input=password, text=True,
+                                  capture_output=True, timeout=30).returncode == 0
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+
+class WindowsCredentials:
+    """Správca poverení Windowsu, položka „Rsync Commander: user@server“ (ako v okne appky)."""
+
+    @staticmethod
+    def _api():
+        import ctypes
+        from ctypes import wintypes
+
+        class CREDENTIAL(ctypes.Structure):
+            _fields_ = [("Flags", wintypes.DWORD), ("Type", wintypes.DWORD), ("TargetName", wintypes.LPWSTR),
+                        ("Comment", wintypes.LPWSTR), ("LastWritten", wintypes.FILETIME),
+                        ("CredentialBlobSize", wintypes.DWORD), ("CredentialBlob", ctypes.POINTER(ctypes.c_ubyte)),
+                        ("Persist", wintypes.DWORD), ("AttributeCount", wintypes.DWORD), ("Attributes", ctypes.c_void_p),
+                        ("TargetAlias", wintypes.LPWSTR), ("UserName", wintypes.LPWSTR)]
+        advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+        advapi.CredReadW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(ctypes.POINTER(CREDENTIAL))]
+        advapi.CredReadW.restype = wintypes.BOOL
+        advapi.CredWriteW.argtypes = [ctypes.POINTER(CREDENTIAL), wintypes.DWORD]
+        advapi.CredWriteW.restype = wintypes.BOOL
+        advapi.CredFree.argtypes = [ctypes.c_void_p]
+        return ctypes, CREDENTIAL, advapi
+
+    @staticmethod
+    def get(account: str) -> str | None:
+        try:
+            ctypes, CREDENTIAL, advapi = WindowsCredentials._api()
+            pointer = ctypes.POINTER(CREDENTIAL)()
+            if not advapi.CredReadW(f"Rsync Commander: {account}", 1, 0, ctypes.byref(pointer)):
+                return None
+            try:
+                blob = ctypes.string_at(pointer.contents.CredentialBlob, pointer.contents.CredentialBlobSize)
+                return blob.decode("utf-16-le") or None
+            finally:
+                advapi.CredFree(pointer)
+        except (OSError, AttributeError, UnicodeDecodeError):
+            return None
+
+    @staticmethod
+    def set(account: str, password: str) -> bool:
+        try:
+            ctypes, CREDENTIAL, advapi = WindowsCredentials._api()
+            data = password.encode("utf-16-le")
+            buffer = (ctypes.c_ubyte * len(data)).from_buffer_copy(data)
+            credential = CREDENTIAL()
+            credential.Type = 1
+            credential.TargetName = f"Rsync Commander: {account}"
+            credential.CredentialBlobSize = len(data)
+            credential.CredentialBlob = ctypes.cast(buffer, ctypes.POINTER(ctypes.c_ubyte))
+            credential.Persist = 2
+            credential.UserName = account
+            return bool(advapi.CredWriteW(ctypes.byref(credential), 0))
+        except (OSError, AttributeError):
+            return False
+
+
+def askpass_account(host: str, prompt: str) -> str | None:
+    """Uložené heslo sa vydá len na presnú výzvu, ktorú ssh skladá pre tento server („user@server's password:“)."""
+    trimmed = prompt.strip()
+    if not host:
+        return None
+    if "@" in host:
+        return host if trimmed == f"{host}'s password:" else None
+    expected = f"@{host}'s password:"
+    return host if trimmed.endswith(expected) and " " not in trimmed[:-len(expected)] else None
+
+
+def _tty_streams():
+    """Terminál priamo (nie štandardný vstup a výstup – tie patria ssh): /dev/tty, vo Windowse CONIN$ a CONOUT$."""
+    if ON_WINDOWS:
+        return open("CONIN$", "r", encoding="utf-8", errors="replace"), open("CONOUT$", "w", encoding="utf-8", errors="replace")
+    stream = open("/dev/tty", "r+", encoding="utf-8", errors="replace")
+    return stream, stream
+
+
+def askpass_main(prompt: str) -> int:
+    """ssh volá rscc ako SSH_ASKPASS: uložené heslo z peňaženky, inak otázka priamo v termináli."""
+    host = os.environ.get("RSC_HOST", "")
+    account = askpass_account(host, prompt)
+    if os.environ.get("RSCC_TUI_ASKPASS"):
+        return askpass_via_interface(prompt, host, account)
+    marker = runtime_dir() / f"rscc-askpass-{user_tag()}-{os.getppid()}-{hashlib.sha256((account or '').encode()).hexdigest()[:16]}"
+    rejected = False
+    if account and Secrets.available():
+        stored = Secrets.get(account)
+        try:
+            recent = time.time() - marker.stat().st_mtime < 120
+        except OSError:
+            recent = False
+        if stored is not None and not recent:
+            touch_private(marker)
+            print(stored)
+            return 0
+        rejected = stored is not None
+    if os.environ.get("RSCC_NO_PROMPT"):
+        return 1  # rscc mcp: terminál patrí aplikácii s AI – heslo len z peňaženky, nič sa nepýta
+    try:
+        reader, writer = _tty_streams()
+    except OSError:
+        return 1  # bez terminálu (cron): heslo nie je uložené, prihlásenie zlyhá a rscc to vysvetlí
+    try:
+        writer.write("\r\033[K" if not ON_WINDOWS else "\n")
+        if rejected:
+            writer.write(T("Uložené heslo server neprijal.") + "\n")
+        if "(yes/no" in prompt:
+            writer.write(safe(prompt.rstrip()) + "\n" + T("Dôverovať tomuto serveru? [a/N] "))
+            writer.flush()
+            print("yes" if yes(reader.readline()) else "no")
+            return 0
+        if account:
+            writer.write(T("Heslo pre %s: ") % host)
+        else:
+            writer.write(safe(prompt.rstrip()) + " ")
+        writer.flush()
+        password = _read_hidden(reader, writer)
+        if account and password and Secrets.available():
+            writer.write(T("Uložiť heslo do peňaženky systému? [a/N] "))
+            writer.flush()
+            if yes(reader.readline()) and not Secrets.set(account, password):
+                writer.write(T("Heslo sa nepodarilo uložiť (peňaženka je zamknutá alebo nedostupná) – nabudúce sa opýta znova.") + "\n")
+                writer.flush()
+        print(password)
+        return 0 if password else 1
+    finally:
+        reader.close()
+        if writer is not reader:
+            writer.close()
+
+
+def askpass_via_interface(prompt: str, host: str, account: str | None) -> int:
+    """Beží dvojpanelové rozhranie: terminál patrí jemu, preto sa heslo pýta v jeho dialógu (spojenie na 127.0.0.1
+    s tokenom, ktorý pozná len proces spustený z rozhrania). Uložené heslo z peňaženky sa vydá ako inokedy."""
+    port, _, token = os.environ.get("RSCC_TUI_ASKPASS", "").partition(":")
+    marker = runtime_dir() / f"rscc-askpass-{user_tag()}-{os.getppid()}-{hashlib.sha256((account or '').encode()).hexdigest()[:16]}"
+    rejected = False
+    if account and Secrets.available() and "(yes/no" not in prompt:
+        stored = Secrets.get(account)
+        try:
+            recent = time.time() - marker.stat().st_mtime < 120
+        except OSError:
+            recent = False
+        if stored is not None and not recent:
+            touch_private(marker)
+            print(stored)
+            return 0
+        rejected = stored is not None
+    request = {"token": token, "prompt": prompt, "host": host, "rejected": rejected,
+               "kind": "hostkey" if "(yes/no" in prompt else "password",
+               "can_save": bool(account and Secrets.available())}
+    try:
+        import socket
+        with socket.create_connection(("127.0.0.1", int(port)), timeout=10) as connection:
+            connection.settimeout(660)
+            connection.sendall((json.dumps(request) + "\n").encode("utf-8"))
+            raw = b""
+            while not raw.endswith(b"\n"):
+                chunk = connection.recv(4096)
+                if not chunk:
+                    break
+                raw += chunk
+        reply = json.loads(raw.decode("utf-8")) if raw else {}
+    except (OSError, ValueError):
+        return 1
+    answer = reply.get("answer") if isinstance(reply, dict) else None
+    if not isinstance(answer, str) or not answer:
+        return 1
+    if reply.get("save") and account and request["kind"] == "password":
+        Secrets.set(account, answer)
+    print(answer)
+    return 0
+
+
+def _read_hidden(reader, writer) -> str:
+    if ON_WINDOWS:
+        import msvcrt
+        chars: list[str] = []
+        while True:
+            c = msvcrt.getwch()
+            if c in ("\r", "\n"):
+                break
+            if c == "\x03":
+                raise KeyboardInterrupt
+            if c == "\b":
+                if chars:
+                    chars.pop()
+                continue
+            chars.append(c)
+        writer.write("\n")
+        return "".join(chars)
+    import termios
+    fd = reader.fileno()
+    old = termios.tcgetattr(fd)
+    new = termios.tcgetattr(fd)
+    new[3] &= ~termios.ECHO
+    try:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, new)
+        line = reader.readline()
+    finally:
+        termios.tcsetattr(fd, termios.TCSAFLUSH, old)
+        writer.write("\n")
+        writer.flush()
+    return line.rstrip("\r\n")
+
+
+def askpass_script() -> str | None:
+    """Malý skript pre SSH_ASKPASS, ktorý spustí rscc v režime --askpass. Prenosná verzia: v súkromnom priečinku behu
+    (na kľúči s exFAT by sa nedal spustiť)."""
+    folder = runtime_dir() if rsc_paths.portable() else data_dir()
+    path = folder / (f"rscc-askpass-portable-{rsc_paths.tag()}.sh" if rsc_paths.portable() else "rscc-askpass.sh")
+    program = [sys.executable, str(Path(__file__).resolve())]
+    if ON_WINDOWS:
+        program = [part.replace("\\", "/") for part in program]
+    script = f"#!/bin/sh\nexec {' '.join(shlex.quote(part) for part in program)} --askpass \"$1\"\n"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        if not path.exists() or path.read_text(encoding="utf-8") != script:
+            path.write_text(script, encoding="utf-8")
+        path.chmod(0o700)
+    except OSError:
+        return None
+    return str(path).replace("\\", "/") if ON_WINDOWS else str(path)
+
+
+# MARK: - Jadro -----------------------------------------------------------------------------------
+
+def find_engine() -> str | None:
+    candidates = [os.environ.get("RSYNCCOMMANDER_ENGINE", "")]
+    if ON_WINDOWS:
+        candidates += [str(HERE / "engine" / "RsyncCommander.exe"), str(HERE.parent / "engine" / "RsyncCommander.exe"),
+                       str(Path(sys.executable).parent / "engine" / "RsyncCommander.exe")]
+    elif ON_MAC:
+        # rscc v balíku appky (Contents/Resources) alebo appka v Aplikáciách.
+        candidates += [str(HERE.parent / "MacOS" / "RsyncCommander")]
+        for apps in (Path.home() / "Applications", Path("/Applications")):
+            candidates.append(str(apps / "Rsync Commander.app" / "Contents" / "MacOS" / "RsyncCommander"))
+    else:
+        candidates += [str(HERE / "rsynccommander"), str(HERE.parent / "build" / "linux" / "rsynccommander"),
+                       str(Path.home() / ".local" / "lib" / "rsync-commander" / "rsynccommander"),
+                       "/usr/lib/rsync-commander/rsynccommander", shutil.which("rsynccommander") or ""]
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    # Prenosná verzia na kľúči, z ktorého sa programy nespúšťajú (FAT32, noexec): kópia jadra v súkromnom priečinku behu.
+    return rsc_paths.engine_copy(HERE / "rsynccommander") or None
+
+
+def engine_or_exit() -> str:
+    engine = find_engine()
+    if not engine:
+        fail(T("Jadro Rsync Commandera sa nenašlo.") + "\n" +
+             T("Nainštalujte appku (https://github.com/Lacike007/rsync-commander) alebo nastavte RSYNCCOMMANDER_ENGINE na cestu k jadru."))
+        sys.exit(EXIT_FAILED)
+    return engine
+
+
+def engine_env() -> dict:
+    env = rsc_paths.child_environment(dict(os.environ))   # prenosná verzia: jadro píše logy do <appka>/data/logs
+    env.update(Servers.environment())
+    # Rozhodnutie o peňaženke padne tu (nižšie sa pre askpass doplní DISPLAY, ktorý by ho zmiatol) a dostanú ho aj
+    # jadro a rscc --askpass. Na macOS sa pri zákaze heslo pýta cez rscc (v termináli), nie cez okno jadra s Kľúčenkou.
+    if Secrets.blocked():
+        env["RSCC_SAVED_PASSWORDS"] = "off"
+        if ON_MAC:
+            own = askpass_script()
+            if own:
+                env["RSCC_ASKPASS"] = own
+    if ON_WINDOWS:
+        env.setdefault("HOME", str(Path.home()))
+        env["MSYS"] = "noglob"
+    if not ON_MAC:
+        own = askpass_script()
+        if own:
+            env["SSH_ASKPASS"] = own
+            env["SSH_ASKPASS_REQUIRE"] = "force"
+            env.setdefault("DISPLAY", ":0")
+    return env
+
+
+# MARK: - Výstup ----------------------------------------------------------------------------------
+
+class Out:
+    """Farby a prepisovaný riadok len v termináli; v cron-e a v presmerovaní obyčajné riadky."""
+
+    def __init__(self, quiet: bool = False):
+        self.tty = is_terminal(sys.stdout)
+        self.quiet = quiet
+        self.color = self.tty and not os.environ.get("NO_COLOR") and os.environ.get("TERM") != "dumb"
+        self.live = False
+        if self.color and ON_WINDOWS:
+            enable_windows_ansi()
+        encoding = (getattr(sys.stdout, "encoding", "") or "").lower()
+        self.unicode = "utf" in encoding
+
+    def paint(self, text: str, style: str) -> str:
+        if not self.color:
+            return text
+        codes = {"verify": "1;36", "ok": "1;32", "verified": "1;32", "error": "1;31", "dim": "2", "bold": "1", "warn": "1;33"}
+        return f"\033[{codes.get(style, '0')}m{text}\033[0m"
+
+    def status(self, text: str, style: str = "") -> None:
+        """Riadok s priebehom: v termináli sa prepisuje na mieste."""
+        if self.quiet:
+            return
+        if self.tty:
+            width = shutil.get_terminal_size((80, 20)).columns - 1
+            shown = text if len(text) <= width else text[:max(1, width - 1)] + "…"
+            sys.stdout.write("\r\033[K" + self.paint(shown, style))
+            self.live = True
+        else:
+            sys.stdout.write(text + "\n")
+        sys.stdout.flush()
+
+    def line(self, text: str = "", style: str = "") -> None:
+        self.end_live()
+        if not self.quiet:
+            print(self.paint(text, style), flush=True)
+
+    def end_live(self) -> None:
+        """Riadok s priebehom zmizne a na jeho miesto príde výsledok."""
+        if self.live:
+            sys.stdout.write("\r\033[K")
+            sys.stdout.flush()
+            self.live = False
+
+
+def enable_windows_ansi() -> None:
+    try:
+        import ctypes
+        kernel = ctypes.windll.kernel32
+        handle = kernel.GetStdHandle(-11)
+        mode = ctypes.c_uint32()
+        if kernel.GetConsoleMode(handle, ctypes.byref(mode)):
+            kernel.SetConsoleMode(handle, mode.value | 0x0004)
+    except (OSError, AttributeError):
+        pass
+
+
+# Riadiace znaky a znaky, ktoré menia smer textu alebo skrývajú text („faktúra‮fdp.exe“ by sa ukázalo ako
+# „faktúraexe.pdf“): kategórie Unicode Cc, Cf, Cs, Zl, Zp (rozsahy napevno – kontrola vo vlastnom teste proti
+# unicodedata), selektory variantov, „tag“ znaky U+E0000–E007F a neviditeľné náhrady medzery (prázdne Hangul
+# výplne, braillska prázdna bunka, spojovač grafémov, kmérske neviditeľné samohlásky).
+_UNSAFE_RANGES = (
+    (0x0, 0x1f), (0x7f, 0x9f), (0xad, 0xad), (0x600, 0x605), (0x61c, 0x61c), (0x6dd, 0x6dd), (0x70f, 0x70f),
+    (0x890, 0x891), (0x8e2, 0x8e2), (0x180b, 0x180f), (0x200b, 0x200f), (0x2028, 0x202e), (0x2060, 0x206f),
+    (0xfff0, 0xfff8), (0xfffc, 0xfffc), (0xd800, 0xdfff), (0xfeff, 0xfeff), (0xfff9, 0xfffb), (0x110bd, 0x110bd), (0x110cd, 0x110cd),
+    (0x13430, 0x1343f), (0x1bca0, 0x1bca3), (0x1d173, 0x1d17a), (0xe0000, 0xe007f),
+    (0xfe00, 0xfe0f), (0xe0100, 0xe01ef),
+    # Nepridelené, no „default ignorable“ (nezobrazia sa, ale môžu niesť skrytý text): U+E0080–E00FF, U+E01F0–E0FFF.
+    (0xe0080, 0xe00ff), (0xe01f0, 0xe0fff),
+    (0x115f, 0x1160), (0x034f, 0x034f), (0x17b4, 0x17b5), (0x2800, 0x2800), (0x3164, 0x3164), (0xffa0, 0xffa0))
+_UNSAFE = re.compile("[" + "".join(re.escape(chr(a)) + ("-" + re.escape(chr(b)) if b != a else "") for a, b in _UNSAFE_RANGES) + "]")
+_VARIATION = "︎️"
+_TAGS = range(0xE0020, 0xE0080)
+_FLAG_TAGS = {"".join(chr(0xE0000 + ord(c)) for c in name) + "\U000E007F" for name in ("gbeng", "gbsct", "gbwls")}
+_EMOJI_PUNCT = "\u203c\u2049\u3030\u303d"
+
+
+def _unsafe_char(char: str) -> bool:
+    return bool(_UNSAFE.fullmatch(char))
+
+
+def _emoji_kept(text: str, index: int, char: str) -> int:
+    """Terminál: znaky, ktoré patria k emoji a smú ostať: selektor variantov U+FE0E/FE0F za viditeľným znakom mimo
+    ASCII (❤️) alebo za číslicou, # či * pred U+20E3 (1️⃣); vlajková sekvencia z „tagov“ U+E0020–E007E za U+1F3F4
+    zakončená U+E007F (🏴󠁧󠁢󠁥󠁮󠁧󠁿). Vráti počet znakov, ktoré ostanú (0 = nič)."""
+    if char in _VARIATION:
+        before = text[index - 1] if index else ""
+        if not before or _UNSAFE.match(before):
+            return 0
+        if before in "0123456789#*":
+            return 1 if text[index + 1:index + 2] == "⃣" else 0
+        # Presentation selector len za znakom, ktorý ho naozaj berie (symboly, piktogramy), nie za písmenom
+        if ord(before) > 127 and (unicodedata.category(before) in ("So", "Sk", "Sm") or before in _EMOJI_PUNCT):
+            return 1
+        return 0
+    if ord(char) in _TAGS and index and text[index - 1] == "\U0001F3F4":
+        end = index
+        while end < len(text) and ord(text[end]) in _TAGS and end - index < 8:
+            end += 1
+        run = text[index:end]
+        # Len tri skutočné vlajky podoblastí (Anglicko, Škótsko, Wales); iný „tag“ text je skrytý text
+        if run in _FLAG_TAGS:
+            return len(run)
+    return 0
+
+
+# Písma, v ktorých U+200C/U+200D nesú význam (arabské, perzské, indické, sýrske, thaana, barmské, kmérske, mongolské).
+_JOINER_SCRIPTS = ((0x600, 0x6FF), (0x700, 0x77F), (0x780, 0x7BF), (0x8A0, 0x8FF), (0x900, 0xDFF), (0x1000, 0x109F),
+                   (0x1780, 0x17FF), (0x1800, 0x18AF), (0xFB50, 0xFDFF), (0xFE70, 0xFEFE))
+
+
+def _joiner_letter(char: str) -> bool:
+    """Písmeno alebo značka písma, v ktorom sa spojovače používajú (nie latinka, azbuka ani gréčtina)."""
+    code = ord(char)
+    return (any(a <= code <= b for a, b in _JOINER_SCRIPTS) and unicodedata.category(char)[0] in "LM")
+
+
+def _pictograph(char: str, before: str = "") -> bool:
+    """Piktogram emoji (So), modifikátor odtieňa pleti, alebo selektor U+FE0F hneď za piktogramom (`before`)."""
+    code = ord(char)
+    if 0x1F3FB <= code <= 0x1F3FF:
+        return True
+    if char == "\ufe0f":
+        return bool(before) and code != ord(before) and unicodedata.category(before) == "So" and ord(before) > 127
+    return code > 127 and unicodedata.category(char) == "So"
+
+
+def _joiner_kept(text: str, index: int, char: str) -> bool:
+    """Terminál: U+200D len medzi dvoma piktogramami emoji (👩‍💻, aj s FE0F či odtieňom pred ním) a U+200C/U+200D len
+    medzi písmenami písma, ktoré ich potrebuje; všade inde sa escapujú. Okolie je vždy písmeno alebo piktogram, takže
+    dva spojovače za sebou neprejdú."""
+    before = text[index - 1] if index else ""
+    after = text[index + 1] if index + 1 < len(text) else ""
+    if not before or not after:
+        return False
+    if _joiner_letter(before) and _joiner_letter(after):
+        return True
+    if char == "\u200d" and _pictograph(after):
+        return _pictograph(before, text[index - 2] if index > 1 else "")
+    return False
+
+
+MAX_MARKS = 8   # najviac tolko kombinačných značiek (Mn, Me) za jedným základným znakom; zvyšok („zalgo“) sa escapuje
+
+
+def _cap_marks(text: str, json_style: bool) -> str:
+    """Za jedným znakom ostane najviac MAX_MARKS kombinačných značiek (Mn, Me), ďalšie sa zapíšu ako \\uXXXX (\\UXXXXXXXX,
+    v JSON štýle pár náhradných znakov). Vietnamčina, thajčina, devanagari, hebrejčina s bodkovaním či arabské harakat
+    majú značiek pár; „zalgo“ ich skladá desiatky a zaplní alebo prekryje riadky terminálu."""
+    out, run, changed = [], 0, False
+    for char in text:
+        if ord(char) > 127 and unicodedata.category(char) in ("Mn", "Me"):
+            run += 1
+            if run > MAX_MARKS:
+                code, changed = ord(char), True
+                if code > 0xFFFF and json_style:
+                    code -= 0x10000
+                    out.append(f"\\u{0xD800 + (code >> 10):04x}\\u{0xDC00 + (code & 0x3FF):04x}")
+                elif code > 0xFFFF:
+                    out.append(f"\\U{code:08x}")
+                else:
+                    out.append(f"\\u{code:04x}")
+                continue
+        else:
+            run = 0
+        out.append(char)
+    return "".join(out) if changed else text
+
+
+def escape_unsafe(text, keep: str = "", json_style: bool = False, joiners: bool = False) -> str:
+    """Pozri _escape_unsafe_core; navyše sa obmedzí počet kombinačných značiek za jedným znakom (MAX_MARKS)."""
+    text = str(text)
+    if not text.isascii():
+        text = _cap_marks(text, json_style)
+    return _escape_unsafe_core(text, keep, json_style, joiners)
+
+
+def _escape_unsafe_core(text, keep: str = "", json_style: bool = False, joiners: bool = False) -> str:
+    """Spoločná očista textov z názvov súborov, servera a jadra: nebezpečné znaky (pozri vyššie) sa nahradia viditeľným
+    zápisom. Terminál: \\xNN, \\uXXXX, \\UXXXXXXXX; json_style (výstup MCP, platná escape sekvencia v JSON-e): vždy
+    \\uXXXX, mimo BMP ako pár náhradných znakov. `keep`: znaky, ktoré ostanú (zalomenie, tabulátor);
+    `joiners` (terminál): nulová šírka U+200C/D ostane len medzi dvoma emoji alebo medzi písmenami písma, ktoré ju potrebuje (perzština, indické písma). Len v termináli (nie json_style) ostanú aj
+    emoji sekvencie so selektorom variantov a vlajky z „tagov“; výstup MCP je prísny."""
+    text = str(text)
+    if text.isascii() and text.isprintable():
+        return text
+    found = _UNSAFE.search(text)
+    if found is None:
+        return text
+    out, position, skip = [], 0, -1
+    for match in _UNSAFE.finditer(text, found.start()):
+        index, char = match.start(), match.group()
+        if index < skip or char in keep or (joiners and char in "‌‍" and _joiner_kept(text, index, char)):
+            continue
+        if not json_style:
+            kept = _emoji_kept(text, index, char)
+            if kept:
+                skip = index + kept
+                continue
+        out.append(text[position:index])
+        position = index + 1
+        code = ord(char)
+        if code > 0xFFFF and json_style:
+            code -= 0x10000
+            out.append(f"\\u{0xD800 + (code >> 10):04x}\\u{0xDC00 + (code & 0x3FF):04x}")
+        elif code > 0xFFFF:
+            out.append(f"\\U{code:08x}")
+        elif code < 0x100 and not json_style:
+            out.append(f"\\x{code:02x}")
+        else:
+            out.append(f"\\u{code:04x}")
+    out.append(text[position:])
+    return "".join(out)
+
+
+def is_terminal(stream) -> bool:
+    """Naozaj terminál? Vo Windowse je aj zariadenie NUL „isatty“ (napr. stdin v Plánovači úloh či presmerovaný
+    vstup) – rozhodne až GetConsoleMode na konzole."""
+    try:
+        if not stream.isatty():
+            return False
+    except (AttributeError, ValueError):
+        return False
+    if not ON_WINDOWS:
+        return True
+    try:
+        import ctypes
+        import msvcrt
+        mode = ctypes.c_ulong()
+        return bool(ctypes.windll.kernel32.GetConsoleMode(msvcrt.get_osfhandle(stream.fileno()), ctypes.byref(mode)))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def safe(text) -> str:
+    """Názvy a texty zo servera alebo z jadra do terminálu: riadiace a neviditeľné znaky (ESC a ďalšie) ako viditeľné
+    \\xNN, aby podvrhnutý názov súboru nemohol ovládať terminál (meniť farby, nadpis okna, prepisovať výstup)."""
+    return escape_unsafe(text, joiners=True)
+
+
+def fail(message: str) -> None:
+    sys.stdout.flush()
+    sys.stderr.write("rscc: " + safe(message) + "\n")
+    sys.stderr.flush()
+
+
+class UsageError(Exception):
+    pass
+
+
+# MARK: - Príkazy ---------------------------------------------------------------------------------
+
+TRANSFER_FLAGS = {
+    # voľba rscc → prepínač jadra
+    "--dry-run": "--dry-run", "-n": "--dry-run", "--no-verify": "--no-verify", "--contents": "--contents",
+    "--compress": "--compress", "-z": "--compress", "--checksum": "--checksum-compare", "-c": "--checksum-compare",
+    "--skip-existing": "--skip-existing", "--update": "--update-only", "-u": "--update-only",
+    "--via-ssh": "--via-ssh", "--xattrs": "--xattrs", "--no-partial": "--no-partial",
+}
+
+
+def parse(command: str, args: list[str], flags: dict, valued: tuple = ()) -> tuple[list[str], dict]:
+    """Jednoduché delenie: voľby kdekoľvek, `--` ukončí voľby. Vracia (pozičné argumenty, voľby)."""
+    positional: list[str] = []
+    options: dict = {}
+    i = 0
+    only_positional = False
+    while i < len(args):
+        arg = args[i]
+        if only_positional or not arg.startswith("-") or arg == "-":
+            positional.append(arg)
+        elif arg == "--":
+            only_positional = True
+        elif "=" in arg and arg.split("=", 1)[0] in valued:
+            name, value = arg.split("=", 1)
+            options.setdefault(name, []).append(value)
+        elif arg in valued:
+            if i + 1 >= len(args):
+                raise UsageError(T("Voľba %s potrebuje hodnotu.") % arg)
+            options.setdefault(arg, []).append(args[i + 1])
+            i += 1
+        elif arg in flags:
+            options[arg] = True
+        else:
+            raise UsageError(T("Neznáma voľba „%s“ pri príkaze %s. Pomoc: rscc %s --help") % (arg, command, command))
+        i += 1
+    return positional, options
+
+
+def local_path(path: str) -> str:
+    """Miestna cesta na absolútnu (lomka na konci ostane – pre rsync znamená „obsah priečinka“)."""
+    if is_remote(path):
+        return path
+    trailing = path.endswith(("/", "\\")) and len(path) > 1
+    absolute = os.path.abspath(os.path.expanduser(path))
+    return absolute + (os.sep if trailing and not absolute.endswith(os.sep) else "")
+
+
+# MARK: - Prenos server → server -------------------------------------------------------------------
+
+PAIR_TIMEOUT = 120
+PAIR_SETUP_TIMEOUT = 300
+
+
+def pair_endpoints(sources: list[str], destination: str) -> tuple[str, str] | None:
+    """Prenos medzi servermi: (zdroj A, cieľ B), inak None (jeden z koncov je tento počítač). Zdroje na rôznych
+    serveroch odmietne; ten istý server na oboch stranách vyhodnotí až kontrola jadra (sameHost)."""
+    if not sources or not is_remote(destination) or not all(is_remote(s) for s in sources):
+        return None
+    hosts = {remote_host(s) for s in sources}
+    if len(hosts) > 1:
+        raise UsageError(T("Zdroje sú na rôznych serveroch. Prenášať sa dá z jedného servera na iný, nie z viacerých naraz."))
+    return sources[0], destination
+
+
+def pair_spec(text: str) -> str:
+    """Argument príkazu `rscc pair`: server:/cesta, +obľúbená, alebo len meno servera (→ „server:“)."""
+    if not text.startswith("+") and re.fullmatch(r"(?!-)(?!@)[A-Za-z0-9._@-]+", text) and "@-" not in text:
+        return text + ":"
+    resolved = local_path(Favorites.resolve(text))
+    if not is_remote(resolved):
+        raise UsageError(T("Použitie: rscc pair check|setup|forget SERVER_A[:CESTA] SERVER_B[:CESTA] [--yes]"))
+    if resolved.startswith("-"):
+        raise UsageError(T("Cesta nesmie začínať pomlčkou: %s") % safe(resolved))
+    return resolved
+
+
+def pair_call(flag: str, a: str, b: str, timeout: int = PAIR_TIMEOUT, env: dict | None = None) -> dict | None:
+    """Spustí --pair-check / --pair-setup / --pair-forget jadra (argumenty ako samostatné položky, nikdy cez shell)
+    a vráti jeho jeden riadok JSON, alebo None, keď jadro nič použiteľné nevrátilo."""
+    if a.startswith("-") or b.startswith("-"):
+        return None
+    engine = find_engine()
+    if not engine:
+        return None
+    extra = {"creationflags": 0x08000000} if ON_WINDOWS else {}
+    try:
+        done = subprocess.run([engine, "-language", LANG_CODE, flag, a, b], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env or engine_env(), timeout=timeout, **extra)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in reversed(done.stdout.decode("utf-8", "replace").splitlines()):
+        if line.startswith("{"):
+            try:
+                value = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(value, dict):
+                return value
+    return None
+
+
+def pair_setup_text(a: str, b: str) -> str:
+    host_a, host_b = remote_host(a), remote_host(b)
+    return T("Na serveri %s sa vytvorí kľúč ~/.ssh/rsync-commander-… bez hesla a jeho verejná časť sa pridá na server %s do ~/.ssh/authorized_keys. Pozor: kto ovládne server %s alebo získa tento kľúč, dostane sa ním aj k vášmu účtu na serveri %s. Zrušiť sa to dá príkazom: rscc pair forget %s %s") \
+        % (host_a, host_b, host_a, host_b, shlex.quote(host_a), shlex.quote(host_b))
+
+
+def cmd_pair(args: list[str]) -> int:
+    positional, options = parse("pair", args, {"--yes", "-y", "--help", "-h"})
+    if options.get("--help") or options.get("-h"):
+        print(help_text("pair"))
+        return EXIT_OK
+    if len(positional) != 3 or positional[0] not in ("check", "setup", "forget"):
+        raise UsageError(T("Použitie: rscc pair check|setup|forget SERVER_A[:CESTA] SERVER_B[:CESTA] [--yes]"))
+    action, a, b = positional[0], pair_spec(positional[1]), pair_spec(positional[2])
+    host_a, host_b = remote_host(a), remote_host(b)
+    if host_a == host_b:
+        fail(T("Zdroj aj cieľ sú na tom istom serveri (%s).") % safe(host_a))
+        return EXIT_USAGE
+    confirmed = bool(options.get("--yes") or options.get("-y"))
+    if action == "forget":
+        if not confirmed:
+            if not is_terminal(sys.stdin):
+                fail(T("Prístup sa nezrušil: treba potvrdenie (--yes alebo odpoveď v termináli)."))
+                return EXIT_USAGE
+            try:
+                answer = input(T("Zrušiť prístup servera %s k serveru %s? [a/N] ") % (host_a, host_b))
+            except EOFError:
+                answer = ""
+            if not yes(answer):
+                print(T("Zrušené."))
+                return EXIT_FAILED
+        result = pair_call("--pair-forget", a, b, PAIR_SETUP_TIMEOUT)
+        if result is None:
+            fail(T("Kontrola spojenia medzi servermi nevrátila výsledok."))
+            return EXIT_FAILED
+        problems = [str(p) for p in result.get("problems") or []]
+        if result.get("nothing") and not problems:
+            fail(T("Nič sa nenašlo") + ": " + T("Pre dvojicu %s → %s sa nenašiel žiadny kľúč ani riadok v authorized_keys, nič sa neodstránilo. Skontrolujte, či sú servery zadané rovnako ako pri nastavení prístupu (A je zdroj, B cieľ).") % (host_a, host_b))
+            return EXIT_FAILED
+        if result.get("ok") and not problems:
+            print(T("Prístup sa zrušil (kľúč na serveri %s aj riadok na serveri %s).") % (host_a, host_b))
+            return EXIT_OK
+        print(T("Prístup sa zrušil len čiastočne:"))
+        for problem in problems:
+            print("  " + safe(problem))
+        return EXIT_FAILED
+    if action == "setup":
+        if not confirmed:
+            print(pair_setup_text(a, b))
+            if not is_terminal(sys.stdin):
+                fail(T("Prístup sa nenastavil: treba potvrdenie (--yes alebo odpoveď v termináli)."))
+                return EXIT_USAGE
+            try:
+                answer = input(T("Nastaviť prístup? [a/N] "))
+            except EOFError:
+                answer = ""
+            if not yes(answer):
+                print(T("Zrušené."))
+                return EXIT_FAILED
+        print(T("Nastavujem prístup…"), flush=True)
+    result = pair_call("--pair-setup" if action == "setup" else "--pair-check", a, b,
+                       PAIR_SETUP_TIMEOUT if action == "setup" else PAIR_TIMEOUT)
+    if result is None:
+        fail(T("Kontrola spojenia medzi servermi nevrátila výsledok."))
+        return EXIT_FAILED
+    if result.get("result") == "ok":
+        print(T("Prístup je nastavený.") if action == "setup" else
+              T("Spojenie je v poriadku: server %s sa na server %s prihlási a prenos pôjde priamo.") % (host_a, host_b))
+        return EXIT_OK
+    print(safe(str(result.get("detail") or result.get("result"))))
+    return EXIT_CONNECTION
+
+
+def pair_preflight(sources: list[str], destination: str, via_host: bool, json_mode: bool) -> tuple[list[str] | None, int]:
+    """Kontrola pred prenosom server → server. Vráti (ďalšie voľby jadra, 0) alebo (None, kód ukončenia)."""
+    pair = pair_endpoints(sources, destination)
+    if pair is None:
+        if via_host:
+            raise UsageError(T("--via-host je len pre prenos z jedného servera na iný."))
+        return [], 0
+    if via_host:
+        return ["--via-mac"], 0
+    a, b = pair
+    host_a, host_b = remote_host(a), remote_host(b)
+    interactive = is_terminal(sys.stdin) and not json_mode
+
+    def say(text: str, **kwargs) -> None:
+        # S --json patrí na stdout len JSON: vety pre človeka idú na stderr.
+        print(text, file=sys.stderr if json_mode else sys.stdout, **kwargs)
+
+    def refused(kind: str, detail: str, code: int) -> tuple[None, int]:
+        if json_mode:
+            print(json.dumps({"done": True, "ok": False, "state": "failed", "pairResult": kind, "error": detail}, ensure_ascii=False), flush=True)
+        return None, code
+    if not json_mode:
+        say(T("Kontrolujem spojenie servera %s so serverom %s…") % (host_a, host_b), flush=True)
+    result = pair_call("--pair-check", a, b)
+    if result is None:
+        fail(T("Kontrola spojenia medzi servermi nevrátila výsledok."))
+        return None, EXIT_FAILED
+    kind = result.get("result")
+    if kind == "ok":
+        return [], 0
+    if kind == "sameHost":
+        fail(safe(str(result.get("detail") or "")))
+        return refused("sameHost", safe(str(result.get("detail") or "")), EXIT_USAGE)
+    if kind == "auth":
+        say(T("Server %s sa na server %s neprihlási.") % (host_a, host_b))
+        say(pair_setup_text(a, b))
+        if not interactive:
+            fail(T("Prístup sa dá nastaviť príkazom: rscc pair setup %s %s") % (shlex.quote(host_a), shlex.quote(host_b)))
+            say(T("Prenos sa dá pustiť aj cez tento počítač (súbory prejdú cez neho): pridajte --via-host."))
+            return refused("auth", safe(str(result.get("detail") or "")), EXIT_CONNECTION)
+        try:
+            answer = input(T("Nastaviť prístup? [a/N] "))
+        except EOFError:
+            answer = ""
+        if yes(answer):
+            say(T("Nastavujem prístup…"), flush=True)
+            result = pair_call("--pair-setup", a, b, PAIR_SETUP_TIMEOUT)
+            if result is not None and result.get("result") == "ok":
+                return [], 0
+            fail(T("Nastavenie prístupu nevyšlo: %s") % safe(str((result or {}).get("detail") or "")))
+        kind = "auth"
+    else:
+        say(safe(str(result.get("detail") or kind)))
+    # hostKey, unreachable, proxy, noRsync (a neúspešné nastavenie): jedine cez tento počítač, nikdy nie obídením overenia.
+    if interactive:
+        try:
+            answer = input(T("Preniesť cez tento počítač? [a/N] "))
+        except EOFError:
+            answer = ""
+        if yes(answer):
+            return ["--via-mac"], 0
+        say(T("Zrušené."))
+        return None, EXIT_FAILED
+    say(T("Prenos sa dá pustiť aj cez tento počítač (súbory prejdú cez neho): pridajte --via-host."))
+    return refused(str(kind), safe(str(result.get("detail") or "")), EXIT_CONNECTION)
+
+
+def run_transfer(mode: str, args: list[str]) -> int:
+    flag_names = set(TRANSFER_FLAGS) | {"--yes", "-y", "--json", "--quiet", "-q", "--help", "-h", "--via-host"}
+    positional, options = parse(mode, args, flag_names, valued=("--bw", "--exclude", "--rsync-args"))
+    if options.get("--help") or options.get("-h"):
+        print(help_text(mode))
+        return EXIT_OK
+    if len(positional) < 2:
+        raise UsageError(T("Chýba zdroj alebo cieľ. Pomoc: rscc %s --help") % mode)
+    resolved = [local_path(Favorites.resolve(p)) for p in positional]
+    # Cesta, ktorá začína pomlčkou (napr. z upraveného súboru s úlohami či obľúbenými), by jadro vzalo ako voľbu.
+    if any(p.startswith("-") for p in resolved):
+        raise UsageError(T("Cesta nesmie začínať pomlčkou: %s") % safe(next(p for p in resolved if p.startswith("-"))))
+    sources, destination = resolved[:-1], resolved[-1]
+    if mode in ("mirror", "verify") and len(sources) != 1:
+        raise UsageError(T("Zrkadliť sa dá len jeden zdroj.") if mode == "mirror" else
+                         T("Overiť sa dá len jeden zdroj voči jednému cieľu."))
+    for source in sources:
+        if not is_remote(source) and not os.path.lexists(source.rstrip("/\\") or source):
+            raise UsageError(T("Zdroj neexistuje: %s") % source)
+
+    engine_args = ["--headless", mode, destination]
+    contents = bool(options.get("--contents"))
+    if len(sources) == 1 and sources[0].endswith(("/", "\\")) and len(sources[0]) > 1:
+        contents = True
+    engine_args += [s.rstrip("/\\") if contents and not is_remote(s) and len(s) > 1 else s for s in sources]
+    for name, value in options.items():
+        if name in TRANSFER_FLAGS and value is True:
+            engine_args.append(TRANSFER_FLAGS[name])
+    if contents and "--contents" not in engine_args:
+        engine_args.append("--contents")
+    if "--bw" in options:
+        try:
+            limit = float(options["--bw"][-1].replace(",", "."))
+            if limit < 0:
+                raise ValueError
+        except ValueError:
+            raise UsageError(T("%s: --bw potrebuje číslo v MB/s.") % mode) from None
+        engine_args += ["--bw", f"{limit:g}"]
+    if "--exclude" in options:
+        engine_args += ["--excludes", "\n".join(options["--exclude"])]
+    if "--rsync-args" in options:
+        engine_args += ["--extra-args", " ".join(options["--rsync-args"])]
+
+    json_mode = bool(options.get("--json"))
+    out = Out(quiet=bool(options.get("--quiet") or options.get("-q")) or json_mode)
+
+    if mode == "mirror" and not options.get("--dry-run") and not options.get("-n") \
+            and not (options.get("--yes") or options.get("-y")):
+        if not is_terminal(sys.stdin):
+            fail(T("Zrkadlenie zmaže súbory v cieli a tu sa nedá opýtať. Ak to tak chcete, pridajte --yes."))
+            return EXIT_USAGE
+        print(T("Zrkadliť „%s“ do „%s“?") % (sources[0], destination))
+        print(T("Cieľ bude presnou kópiou zdroja: čo v cieli je a v zdroji nie, sa ZMAŽE. Najprv to môžete skúsiť s --dry-run."))
+        try:
+            answer = input(T("Pokračovať? [a/N] "))
+        except EOFError:
+            answer = ""
+        if not yes(answer):
+            print(T("Zrušené."))
+            return EXIT_FAILED
+    # Server → server: kontrola spojenia (a prípadné nastavenie prístupu) pred prenosom.
+    extra, code = pair_preflight(sources, destination, bool(options.get("--via-host")), json_mode)
+    if extra is None:
+        return code
+    return drive_engine(engine_or_exit(), engine_args + extra, mode, out, json_mode)
+
+
+_KEEP_AWAKE: list = []
+
+
+def keep_awake() -> None:
+    """Kým rscc beží (dlhý prenos, vymazanie kľúča), počítač nezaspí pri nečinnosti. Obrazovka zhasnúť môže, zatvorené
+    veko notebooku ho uspí aj tak. Pomocný proces sám skončí s rscc; keď sa nedá, nič sa nestane."""
+    if _KEEP_AWAKE:
+        return
+    _KEEP_AWAKE.append(True)
+    try:
+        if ON_WINDOWS:
+            import ctypes   # platí pre vlákno, ktoré volá – hlavné vlákno žije do konca rscc
+            ctypes.windll.kernel32.SetThreadExecutionState(0x80000000 | 0x00000001)
+        elif ON_MAC and shutil.which("caffeinate"):
+            subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())],  # console-ok: not on Windows
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)   # Ctrl+C v termináli ho nezabije počas rušenia
+        elif shutil.which("systemd-inhibit") and shutil.which("tail"):
+            subprocess.Popen(["systemd-inhibit", "--what=idle:sleep", "--who=Rsync Commander", "--mode=block",  # console-ok: not on Windows
+                              "--why=Rsync Commander: transfer/erase in progress",
+                              "tail", "--pid=" + str(os.getpid()), "-f", "/dev/null"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+    except (OSError, AttributeError):
+        pass
+
+
+def drive_engine(engine: str, engine_args: list[str], mode: str, out: Out, json_mode: bool) -> int:
+    command = [engine, "-language", LANG_CODE, *engine_args, "--json", "--control"]
+    try:
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=engine_env(),  # console-ok: console app, subprocesses share its console
+                                   bufsize=0)
+    except OSError as error:
+        fail(str(error))
+        return EXIT_FAILED
+    keep_awake()
+
+    interrupted = threading.Event()
+
+    def cancel(*_):
+        if interrupted.is_set():
+            return
+        interrupted.set()
+        out.line(T("Prerušené – prenos sa ruší…"), "warn")
+        try:
+            process.stdin.write(b"cancel\n")
+            process.stdin.flush()
+        except (OSError, ValueError):
+            pass
+
+    previous = signal.signal(signal.SIGINT, cancel)
+    if hasattr(signal, "SIGTERM"):
+        signal.signal(signal.SIGTERM, cancel)
+    result: dict = {}
+    last_phase_line = ""
+    verify_mark = "🛡 " if out.unicode else ""
+    try:
+        for raw in process.stdout:
+            try:
+                event = json.loads(raw)
+            except ValueError:
+                continue
+            if json_mode:
+                if "output" not in event:
+                    print(json.dumps(event, ensure_ascii=False), flush=True)
+                if event.get("done"):
+                    result = event
+                continue
+            if "output" in event:
+                continue
+            if event.get("done"):
+                result = event
+                continue
+            text = event.get("text", "")
+            phase = event.get("phase", "")
+            if event.get("state") not in ("running", "paused"):
+                continue  # koniec príde v poslednej správe s výsledkom
+            if out.tty:
+                file = event.get("file") or ""
+                if STATS_LINE.match(file):
+                    file = ""
+                shown = safe(text) + (f"  {safe(file)}" if file and phase == "transfer" else "")
+                if phase == "verify" and event.get("state") == "running":
+                    out.status(verify_mark + shown, "verify")
+                else:
+                    out.status(shown)
+            else:
+                # Do logu (cron) len začiatok každej fázy, nie každé percento.
+                head = phase or text
+                if head != last_phase_line and event.get("state") == "running":
+                    out.status(safe(text.split(" · ")[0]))
+                    last_phase_line = head
+        process.wait()
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+    if interrupted.is_set():
+        out.line(T("Zrušené."), "warn")
+        return EXIT_INTERRUPTED
+    if not result:
+        out.line(f"rscc: exit {process.returncode}", "error")
+        return EXIT_FAILED
+    differences = result.get("differences") or []
+    ok = bool(result.get("ok"))
+    if not json_mode:
+        text = safe(result.get("text", ""))
+        if ok and mode == "verify" and differences:
+            out.line(text, "warn")
+        elif ok:
+            out.line(text, "verified" if result.get("verified") else "ok")
+        else:
+            out.line(text, "error")
+            if result.get("error") and result["error"] != result.get("text"):
+                out.line(safe(result["error"]), "error")
+        if differences:
+            out.line(T("Rozdiely (%d):") % len(differences), "bold")
+            for line in differences[:50]:
+                out.line("  " + safe(line))
+            if len(differences) > 50:
+                out.line("  " + T("… a ďalšie, celý zoznam je v logu"), "dim")
+        if result.get("missingRsync"):
+            out.line(T("Server nemá rsync. Skúste --via-ssh (prenos cez ssh a tar, bez overenia) alebo nainštalujte rsync na server."), "warn")
+        elif result.get("rsyncStatus") in CONNECTION_STATUSES:
+            out.line(T("Spojenie so serverom alebo prihlásenie zlyhalo. Skontrolujte adresu, sieť a heslo alebo kľúč (heslo sa dá uložiť v appke)."), "warn")
+        if result.get("log") and (not ok or differences or not out.tty):
+            out.line(T("Log: %s") % safe(result["log"]), "dim")
+    if ok:
+        return EXIT_DIFFERENCES if mode == "verify" and differences else EXIT_OK
+    if differences:
+        return EXIT_DIFFERENCES
+    if result.get("missingRsync") or result.get("rsyncStatus") in CONNECTION_STATUSES:
+        return EXIT_CONNECTION
+    return EXIT_FAILED
+
+
+# Riadky so štatistikou rsyncu na konci prenosu – nie sú to názvy súborov.
+STATS_LINE = re.compile(r"^(Number of |Total |File list |Literal data|Matched data|sent |total size|Transfer starting)")
+
+
+def human_size(size: int | None) -> str:
+    if size is None:
+        return ""
+    value = float(size)
+    for unit in ("B", "kB", "MB", "GB", "TB"):
+        if value < 1000 or unit == "TB":
+            return f"{value:.0f} {unit}" if unit == "B" else f"{value:.1f} {unit}"
+        value /= 1000
+    return str(size)
+
+
+def cmd_ls(args: list[str]) -> int:
+    positional, options = parse("ls", args, {"--all", "-a", "--json", "--help", "-h"})
+    if options.get("--help") or options.get("-h"):
+        print(help_text("ls"))
+        return EXIT_OK
+    targets = positional or ["."]
+    status = EXIT_OK
+    for target in targets:
+        path = local_path(Favorites.resolve(target))
+        command = [engine_or_exit(), "-language", LANG_CODE, "--list-json", path]
+        if options.get("--all") or options.get("-a"):
+            command.append("--hidden")
+        done = subprocess.run(command, capture_output=True, text=True, env=engine_env(),  # console-ok: console app, subprocesses share its console
+                              stdin=None if is_terminal(sys.stdin) else subprocess.DEVNULL)
+        try:
+            data = json.loads(done.stdout.strip().split("\n")[-1]) if done.stdout.strip() else {}
+        except ValueError:
+            data = {}
+        if options.get("--json"):
+            print(json.dumps(data, ensure_ascii=False))
+        if "entries" not in data:
+            fail(f"{path}: {data.get('error') or done.stderr.strip() or 'exit %d' % done.returncode}")
+            status = EXIT_CONNECTION if is_remote(path) else EXIT_FAILED
+            continue
+        if options.get("--json"):
+            continue
+        out = Out()
+        if len(targets) > 1:
+            out.line(safe(path) + ":", "bold")
+        entries = sorted(data["entries"], key=lambda e: (not e.get("dir"), e.get("name", "").lower()))
+        for entry in entries:
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(entry["mtime"])) if entry.get("mtime") else " " * 16
+            name = safe(entry.get("name", "")) + ("/" if entry.get("dir") else "")
+            size = "" if entry.get("dir") else human_size(entry.get("size"))
+            print(f"{size:>10}  {when}  {out.paint(name, 'bold') if entry.get('dir') else name}")
+    return status
+
+
+def cmd_rm(args: list[str]) -> int:
+    """Zmazanie na tomto počítači: do Koša (predvolene), --permanent natrvalo, --overwrite prepísať a zmazať."""
+    positional, options = parse("rm", args, {"--permanent", "--overwrite", "--yes", "-y", "--help", "-h"})
+    if options.get("--help") or options.get("-h"):
+        print(help_text("rm"))
+        return EXIT_OK
+    if not positional:
+        raise UsageError(T("Použitie: rscc rm CESTA… [--permanent | --overwrite] [-y]"))
+    if options.get("--permanent") and options.get("--overwrite"):
+        raise UsageError(T("rm: --permanent a --overwrite naraz nejde."))
+    import rsc_shred
+    rsc_shred.T = T
+    paths = []
+    for target in positional:
+        resolved = Favorites.resolve(target)
+        if is_remote(resolved):
+            raise UsageError(T("rm: len súbory na tomto počítači (%s je na serveri).") % target)
+        # „C:\“ by sa po odrezaní lomítka zmenilo na „C:“ (= aktuálny priečinok na tom disku)
+        if ON_WINDOWS and re.fullmatch(r"[A-Za-z]:[\\/]*", resolved):
+            raise UsageError(T("rm: „%s“ sa mazať nebude.") % resolved)
+        path = os.path.abspath(os.path.expanduser(resolved.rstrip("/\\" if ON_WINDOWS else "/") or resolved))
+        # Koreň disku, pripojený disk ako celok, domovský priečinok a priečinky priamo v koreni (/etc, /Users…) nie.
+        if rsc_shred.forbidden(path):
+            raise UsageError(T("rm: „%s“ sa mazať nebude.") % path)
+        if not os.path.lexists(path):
+            fail(T("%s: neexistuje") % path)
+            return EXIT_FAILED
+        paths.append(path)
+    assume_yes = bool(options.get("--yes") or options.get("-y"))
+    interactive = is_terminal(sys.stdin)
+    if not assume_yes and not interactive:
+        fail(T("rm: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes."))
+        return EXIT_USAGE
+    listing = "\n".join("  " + safe(p) for p in paths[:8]) + ("\n  …" if len(paths) > 8 else "")
+
+    if not options.get("--overwrite"):
+        permanent = bool(options.get("--permanent"))
+        if not assume_yes:
+            print((T("Zmazať natrvalo (nedá sa vrátiť):") if permanent else T("Presunúť do Koša:")) + "\n" + listing)
+            try:
+                answer = input(T("Pokračovať? [a/N] "))
+            except EOFError:
+                answer = ""
+            if not yes(answer):
+                print(T("Zrušené."))
+                return EXIT_FAILED
+        errors = rsc_shred.remove_permanently(paths) if permanent else rsc_shred.move_to_trash(paths, find_engine())
+        for error in errors:
+            fail(safe(error))
+        return EXIT_FAILED if errors else EXIT_OK
+
+    keep_awake()
+    plan = rsc_shred.plan(paths)
+    problems = list(plan.problems)
+    if not assume_yes:
+        out = Out()
+        print(T("Prepísať a zmazať:") + "\n" + listing)
+        roots = list(dict.fromkeys(rsc_shred.mount_root(os.path.dirname(p)) for p in paths))
+        for root in roots:
+            warnings, good = rsc_shred.advice(rsc_shred.disk_info(root))
+            prefix = safe(root) + ": " if len(roots) > 1 else ""
+            for text in warnings:
+                out.line("! " + prefix + text, "warn")
+            for text in good:
+                out.line("✓ " + prefix + text, "ok")
+        print(T("Prepíše sa súborov: %d (%s).") % (len(plan.files), human_size(plan.total)))
+        if plan.hardlinks:
+            print(T("Súbory s ďalším menom (pevný odkaz): %d – neprepíšu sa, lebo by sa zničili aj pod druhým menom; zmaže sa len toto meno.") % len(plan.hardlinks))
+        if plan.companions:
+            print(T("Aj skryté súbory so značkami macOS (._meno): %d.") % len(plan.companions))
+        for problem in plan.problems[:8]:
+            fail(safe(problem))
+        question, answer = rsc_shred.captcha()
+        try:
+            typed = input(T("Na potvrdenie napíšte výsledok:") + " " + question + " ")
+        except EOFError:
+            typed = ""
+        if typed.strip() != str(answer):
+            print(T("Zlý výsledok – nič sa nezmazalo."))
+            return EXIT_FAILED
+    if assume_yes:
+        for problem in problems[:8]:
+            fail(safe(problem))
+    state = {"done": 0, "result": None, "cancel": False}
+    total = plan.total
+
+    def work() -> None:
+        try:
+            state["result"] = rsc_shred.run(plan, lambda done, _p: state.__setitem__("done", done), lambda: state["cancel"])
+        except BaseException as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
+            state["crash"] = f"{type(problem).__name__}: {problem}"
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    show = is_terminal(sys.stderr) and total > 0
+    while worker.is_alive():
+        # Ctrl+C (aj opakované) len požiada o zrušenie; čaká sa, kým vlákno dopíše blok a povie, čo stihlo.
+        try:
+            worker.join(0.2)
+            if show:
+                sys.stderr.write("\r" + T("Prepisujem: %s / %s") % (human_size(state["done"]), human_size(total)) + "   ")
+                sys.stderr.flush()
+        except KeyboardInterrupt:
+            state["cancel"] = True
+    if show:
+        sys.stderr.write("\r" + " " * 60 + "\r")
+    if state.get("crash") or state["result"] is None:
+        fail(safe(state.get("crash") or T("prepisovanie skončilo chybou")))
+        return EXIT_FAILED
+    errors, damaged = state["result"]
+    for error in errors:
+        fail(safe(error))
+    if damaged:
+        fail(T("Súbor „%s“ sa stihol prepísať len čiastočne – jeho obsah je už poškodený, meno ostalo. Ostatné nezmazané položky sú nedotknuté.") % safe(damaged))
+    if state["cancel"]:
+        return EXIT_INTERRUPTED
+    return EXIT_FAILED if (errors or problems) else EXIT_OK
+
+
+HINT_MODE = "cli"   # texty o nepoužiteľnom zariadení menujú príkaz, nie menu (posiela sa výslovne, nič sa nenastavuje globálne)
+SIGINT_CLOCK = None   # hodiny pre SigintRecorder (v teste sa nahrádzajú predstieranými); None = time.monotonic
+STOP_WAIT_GAP = 2.0   # druhé Ctrl+C ukončí čakanie na macOS najskôr tolik sekúnd po prvom (jadro to inak nepočíta)
+
+
+def wipe_sigint_action(cancel_at: float | None, waiting: bool, stop_wait_set: bool, now: float) -> str:
+    """Čo urobí jedno Ctrl+C pri wipe-device (čistá funkcia): „cancel“ = prvé Ctrl+C zruší vymazanie; „stop_wait“ = ďalšie,
+    aspoň STOP_WAIT_GAP s po prvom, KEĎ jadro oznámilo čakanie po zrušení, ukončí čakanie (zariadenie sa nenaformátuje);
+    „ignore“ = nič (príliš skoro, nečaká sa, alebo už ukončené)."""
+    if cancel_at is None:
+        return "cancel"
+    if waiting and not stop_wait_set and now - cancel_at >= STOP_WAIT_GAP:
+        return "stop_wait"
+    return "ignore"
+
+
+class SigintRecorder:
+    """Obsluha SIGINT, ktorá len zapíše čas (a počet): žiadna výnimka KeyboardInterrupt nepadne do náhodného miesta, takže
+    prebiehajúce vymazanie alebo premenovanie sa nikdy neopustí „napoly“. Pôvodná obsluha sa vráti pri odchode z `with`.
+    Mimo hlavného vlákna sa nenainštaluje (signal.signal to nedovolí) a nič nezaznamená."""
+
+    def __init__(self, clock=None) -> None:
+        self.clock = clock or SIGINT_CLOCK or time.monotonic
+        self.pending: list[float] = []
+        self.total = 0
+        self.installed = False
+        self.previous = None
+
+    def _handler(self, _signum, _frame) -> None:
+        self.pending.append(self.clock())
+        self.total += 1
+
+    def take(self) -> list[float]:
+        """Časy Ctrl+C zaznamenané od posledného volania (v poradí)."""
+        items: list[float] = []
+        while self.pending:
+            items.append(self.pending.pop(0))
+        return items
+
+    def __enter__(self) -> "SigintRecorder":
+        try:
+            self.previous = signal.signal(signal.SIGINT, self._handler)
+            self.installed = True
+        except (ValueError, OSError):
+            self.installed = False
+        return self
+
+    def __exit__(self, *_exc) -> bool:
+        if self.installed:
+            try:
+                signal.signal(signal.SIGINT, self.previous if self.previous is not None else signal.SIG_DFL)
+            except (ValueError, OSError):
+                pass
+            self.installed = False
+        return False
+
+
+def wiper():
+    """Spoločné jadro „Vymazať USB kľúč, kartu alebo externý disk“ (to isté v okne appky a v rscc ui), s prekladom rozhrania."""
+    import rsc_wipe
+    rsc_wipe.T = T
+    if ON_MAC:
+        rsc_wipe.ENGINE = find_engine()
+    return rsc_wipe
+
+
+def wipe_device_lines(device: dict) -> list[str]:
+    """Čo je na zariadení – pre výpis aj pre potvrdenie."""
+    wipe = wiper()
+    lines = [f"{device['id']:<10} {safe(wipe.describe(device))}"]
+    for part in device.get("partitions", []):
+        mount = f"  {part['mountpoint']}" if part.get("mountpoint") else ""
+        lines.append("           · " + safe(" ".join(x for x in (part.get("label") or T("(bez mena)"), human_size(part.get("size")),
+                                                                   part.get("fstype") or "") if x)) + safe(mount))
+    return lines
+
+
+def wipe_expectation_mismatch(device: dict, serial: str, size: str, model: str) -> tuple[str, str] | None:
+    """Čo používateľ pri --serial / --expect-size / --expect-model očakával a zariadenie nespĺňa: (voľba, hodnota)."""
+    wipe = wiper()
+    if serial and (not wipe.norm_id(device.get("serial")) or wipe.norm_id(serial).lower() != wipe.norm_id(device.get("serial")).lower()):
+        return ("--serial", serial)
+    if size and int(size) != int(device.get("size") or 0):
+        return ("--expect-size", size)
+    if model:
+        names = {wipe.norm_id(device.get("model")).lower(),
+                 wipe.norm_id(" ".join(x for x in (device.get("vendor", ""), device.get("model", "")) if x)).lower()}
+        if wipe.norm_id(model).lower() not in names:
+            return ("--expect-model", model)
+    return None
+
+
+def cmd_wipe_device(args: list[str]) -> int:
+    """Vymazanie celého USB kľúča, karty alebo externého disku: prepísanie nulami (predvolene) alebo len formátovanie
+    (--method format) a nový oddiel. Bez argumentu zoznam zariadení."""
+    positional, options = parse("wipe-device", args, {"--yes", "-y", "--help", "-h"},
+                                valued=("--fs", "--name", "--serial", "--expect-size", "--expect-model", "--method"))
+    if options.get("--help") or options.get("-h"):
+        print(help_text("wipe-device"))
+        return EXIT_OK
+    wipe = wiper()
+    if len(positional) > 1:
+        raise UsageError(T("Použitie: rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [--method format|overwrite] [-y]"))
+    expect_serial = (options.get("--serial") or [""])[-1].strip()
+    expect_model = (options.get("--expect-model") or [""])[-1].strip()
+    expect_size = (options.get("--expect-size") or [""])[-1].strip()
+    if expect_size and not re.fullmatch(r"[0-9]+", expect_size):
+        raise UsageError(T("--expect-size: treba počet bajtov (celé číslo)."))
+    method = (options.get("--method") or [wipe.METHOD_OVERWRITE])[-1]
+    if method not in wipe.METHODS:   # presne „format“ alebo „overwrite“ (žiadne orezanie ani zmena veľkosti písmen)
+        raise UsageError(T("--method: treba format alebo overwrite."))
+    out = Out()
+    if not positional:
+        devices = wipe.list_devices()
+        if not devices:
+            print(T("Nenašiel sa žiadny USB kľúč, karta ani externý disk, ktoré by sa dali vymazať."))
+            return EXIT_OK
+        for device in devices:
+            print("\n".join(wipe_device_lines(device)))
+            print("           " + safe(wipe.detail_line(device)))
+            for text in device["warnings"]:
+                out.line("  ! " + safe(text), "warn")
+        print("\n" + T("Vymazať: rscc wipe-device ZARIADENIE [--fs exfat|fat32] [--name MENO] [--method format|overwrite]"))
+        print(T("Bez otázky (--yes) treba aj --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL."))
+        return EXIT_OK
+    fs = (options.get("--fs") or ["exfat"])[-1].lower()
+    try:
+        label = wipe.validate_label(fs, (options.get("--name") or ["USB"])[-1])
+    except wipe.WipeError as problem:
+        raise UsageError(str(problem))
+    assume_yes = bool(options.get("--yes") or options.get("-y"))
+    if not assume_yes and not is_terminal(sys.stdin):
+        fail(T("wipe-device: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes."))
+        return EXIT_USAGE
+    if assume_yes and not (expect_serial or (expect_size and expect_model)):
+        # Bez otázky sa musí zadať, ČO sa maže: sériové číslo, alebo veľkosť aj model (z výpisu rscc wipe-device).
+        fail(T("wipe-device --yes: treba povedať, ktoré zariadenie sa maže – pridajte --serial SÉRIOVÉ_ČÍSLO, alebo --expect-size BAJTY a --expect-model MODEL (hodnoty vypíše rscc wipe-device)."))
+        return EXIT_USAGE
+    # Zariadenia sa zisťujú až po lacných kontrolách (terminál, --yes, odtlačok) – na macOS cez jadro appky.
+    listed = wipe.list_devices()
+    device = wipe.find_device(listed, positional[0])
+    if device is None:
+        fail(T("%s: také zariadenie sa nenašlo (zoznam: rscc wipe-device)") % safe(positional[0]))
+        return EXIT_FAILED
+    if assume_yes and not expect_serial and sum(1 for other in listed if not wipe_expectation_mismatch(other, "", expect_size, expect_model)) > 1:
+        # Bez sériového čísla by veľkosť a model nerozlíšili dva rovnaké kľúče – bez otázky sa nesmie hádať.
+        fail(T("wipe-device --yes: viac zariadení má rovnakú veľkosť a model – použite --serial SÉRIOVÉ_ČÍSLO alebo to spustite bez --yes."))
+        return EXIT_USAGE
+    mismatch = wipe_expectation_mismatch(device, expect_serial, expect_size, expect_model)
+    if mismatch:
+        fail(T("Zariadenie %s nezodpovedá zadanému %s (%s) – nič sa nezmazalo.") % (safe(device["path"]), mismatch[0], safe(mismatch[1])))
+        return EXIT_USAGE
+    print(T("Vymaže sa CELÉ zariadenie:"))
+    print("\n".join(wipe_device_lines(device)))
+    print(safe(wipe.detail_line(device)))
+    note = wipe.identity_note(device)
+    if note:
+        out.line("! " + safe(note), "warn")
+    print(T("Potom: jeden oddiel %s „%s“.") % ("exFAT" if fs == "exfat" else "FAT32", safe(label)))
+    for text in device["warnings"]:
+        out.line("! " + safe(text), "warn")
+    if not assume_yes:
+        for paragraph in wipe.warning_text(method, HINT_MODE):
+            out.line(paragraph, "warn")
+        question, answer = rsc_shred_captcha()
+        try:
+            typed = input(T("Na potvrdenie napíšte výsledok:") + " " + question + " ")
+        except EOFError:
+            typed = ""
+        if typed.strip() != str(answer):
+            print(T("Zlý výsledok – nič sa nezmazalo."))
+            return EXIT_FAILED
+    keep_awake()
+    state: dict = {"fraction": None, "text": "", "result": None, "error": None, "waiting": False}
+    cancel = threading.Event()
+    stop_wait = threading.Event()   # macOS: druhé Ctrl+C (aspoň 2 s po prvom), keď jadro čaká – zariadenie sa nenaformátuje
+
+    def work() -> None:
+        try:
+            state["result"] = wipe.wipe(device, fs, label, lambda f, t: state.update(fraction=f, text=t), cancel, method, stop_wait,
+                                        lambda waiting: state.update(waiting=bool(waiting)), HINT_MODE)
+        except wipe.WipeCancelled as problem:
+            state["error"] = "cancelled"
+            state["cancel_text"] = wipe.cancelled_text(problem, method, HINT_MODE)
+        except wipe.WipeError as problem:
+            state["error"] = str(problem)
+        except BaseException as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
+            state["error"] = f"{type(problem).__name__}: {problem}"
+    worker = threading.Thread(target=work, daemon=True)
+    # Ctrl+C len zapíše čas: o tom, čo urobí, rozhoduje cyklus nižšie (wipe_sigint_action); výnimka nikdy nepadne do tela cyklu
+    # ani do posledného výpisu, takže proces neskončí, kým motor / UDisks ešte prepisuje zariadenie bez dohľadu.
+    with SigintRecorder() as recorder:
+        worker.start()
+        return supervise_wipe(wipe, state, cancel, stop_wait, worker, recorder, method)
+
+
+def supervise_wipe(wipe, state: dict, cancel: threading.Event, stop_wait: threading.Event, worker: threading.Thread,
+                   recorder: SigintRecorder, method: str) -> int:
+    show = is_terminal(sys.stderr)
+    first_cancel_at = None
+    hinted = False
+    while worker.is_alive():
+        worker.join(0.2)
+        for at in recorder.take():
+            action = wipe_sigint_action(first_cancel_at, bool(state.get("waiting")), stop_wait.is_set(), at)
+            if action == "cancel":
+                cancel.set()
+                first_cancel_at = at
+            elif action == "stop_wait":
+                stop_wait.set()   # len keď sa čaká a od prvého Ctrl+C prešli aspoň 2 s (engine to inak nepočíta)
+        try:
+            if cancel.is_set() and not hinted and not stop_wait.is_set() and state.get("waiting"):
+                hinted = True   # jednorazová rada hneď, ako jadro oznámi čakanie na macOS
+                sys.stderr.write("\r" + " " * 70 + "\r" + safe(T("Čaká sa na macOS; ďalšie Ctrl+C čakanie ukončí – zariadenie potom ostane nenaformátované.")) + "\n")
+                sys.stderr.flush()
+            if show:
+                fraction = state["fraction"]
+                percent = f"{int(fraction * 100)} % " if fraction is not None and method == wipe.METHOD_OVERWRITE else ""
+                sys.stderr.write("\r" + safe(percent + state["text"]) + "          ")
+                sys.stderr.flush()
+        except (OSError, ValueError):   # zavretý výstup nesmie opustiť cyklus, kým beží vymazanie
+            show = False
+    if show:
+        try:
+            sys.stderr.write("\r" + " " * 70 + "\r")
+        except (OSError, ValueError):
+            pass
+    if state["error"] == "cancelled":   # len skutočné zrušenie; iná chyba sa po Ctrl-C nesmie schovať za „zrušené“
+        fail(safe(state.get("cancel_text") or wipe.cancelled_text(None, method, HINT_MODE)))
+        return EXIT_INTERRUPTED
+    if state["error"]:
+        fail(safe(state["error"]))
+        return EXIT_FAILED
+    print(safe(state["result"]))
+    return EXIT_OK
+
+
+def labeler():
+    """Spoločné jadro „Premenovať USB kľúč, kartu alebo externý disk“ (to isté v okne appky a v rscc ui), s prekladom rozhrania."""
+    import rsc_label
+    import rsc_wipe
+    rsc_wipe.T = T
+    rsc_label.T = T
+    if ON_MAC:
+        rsc_label.ENGINE = find_engine()
+    return rsc_label
+
+
+def cmd_label_device(args: list[str]) -> int:
+    """Premenovanie zväzku USB kľúča, karty alebo externého disku (len meno, súbory ostanú). Bez argumentu zoznam zväzkov
+    (aj tých, ktoré sa nedajú premenovať, s dôvodom). Bez potvrdzovania; kód 0 hotovo, 1 zlyhalo, 3 zlé použitie."""
+    positional, options = parse("label-device", args, {"--help", "-h"}, valued=("--name",))
+    if options.get("--help") or options.get("-h"):
+        print(help_text("label-device"))
+        return EXIT_OK
+    label = labeler()
+    named = (options.get("--name") or [None])[-1]
+    if len(positional) > 2 or (len(positional) == 2 and named is not None) or (len(positional) == 1 and named is None):
+        raise UsageError(T("Použitie: rscc label-device [ZVÄZOK] [MENO]"))
+    found, refused = label.list_volumes()
+    if not positional:
+        blank = [item for item in refused if item.get("unformatted")]
+        refused = [item for item in refused if not item.get("unformatted")]
+        if not found and blank:   # zariadenie je, ale nemá žiadny zväzok
+            print(T("Na zariadení sa nenašiel žiadny zväzok"))
+            for item in blank:
+                print("  • " + safe(item["name"]))
+            print(T("Zariadenie môže byť prázdne, zašifrované alebo v tvare, ktorý tento systém nevie prečítať. Ak je prázdne, naformátujte ho príkazom Vymazať USB kľúč, kartu alebo externý disk… a zvoľte príkaz znova."))
+        elif not found:
+            print(T("Nenašiel sa žiadny zväzok na premenovanie"))
+            print(T("Pripojte USB kľúč, kartu alebo externý disk a zvoľte príkaz znova."))
+        for volume in found:
+            mount = f"  {volume['mountPoint']}" if volume.get("mountPoint") else ""
+            print(f"{volume['id']:<10} {safe(volume['title'])}{safe(mount)}")
+        if refused:
+            print("\n" + T("Pripojené, ale nedá sa premenovať:"))
+            for item in refused:
+                print("  • " + safe(((item["name"] + ": ") if item["name"] else "") + item["reason"]))
+        if found:
+            print("\n" + T("Premenovať: rscc label-device ZVÄZOK MENO"))
+        return EXIT_OK
+    wanted = positional[0]
+    volume = label.find_volume(found, wanted)
+    if volume is None:
+        blocked = next((item for item in refused if item["id"] and item["id"].lower() == wanted.strip().lower()), None)
+        fail(safe(blocked["reason"]) if blocked else T("%s: taký zväzok sa nenašiel (zoznam: rscc label-device)") % safe(wanted))
+        return EXIT_FAILED
+    raw = named if named is not None else positional[1]
+    name, problem = label.check_name(raw, volume["fs"], volume["platform"])
+    if name is None:
+        raise UsageError(safe(problem or ""))
+    # Ctrl+C len zapíše značku: premenovanie sa dokončí (a zväzok sa znova pripojí), až potom sa skončí s kódom 130.
+    with SigintRecorder() as recorder:
+        try:
+            result = label.rename(volume, name)
+            failure = ""
+        except label.LabelError as problem:
+            result, failure = None, str(problem)
+    interrupted = bool(recorder.total)
+    if result is None:
+        fail(safe(failure))
+    else:
+        print(safe(T("Premenované na „%s“.") % result["name"]))
+        if result.get("newMount") and result["newMount"] != result.get("oldMount"):
+            print(T("Prípojný bod: %s") % safe(result["newMount"]))
+        if result.get("note"):
+            out = Out()
+            out.line("! " + safe(result["note"]), "warn")
+    if interrupted:
+        print(T("Ctrl+C: premenovanie sa nechalo dokončiť, aby zväzok nezostal odpojený."))
+        return EXIT_INTERRUPTED
+    return EXIT_OK if result is not None else EXIT_FAILED
+
+
+def rsc_shred_captcha() -> tuple[str, int]:
+    import rsc_shred
+    return rsc_shred.captcha()
+
+
+def cmd_compare(args: list[str]) -> int:
+    positional, options = parse("compare", args, {"--checksum", "-c", "--json", "--help", "-h"}, valued=("--exclude",))
+    if options.get("--help") or options.get("-h"):
+        print(help_text("compare"))
+        return EXIT_OK
+    if len(positional) != 2:
+        raise UsageError(T("Chýba zdroj alebo cieľ. Pomoc: rscc %s --help") % "compare")
+    left, right = (local_path(Favorites.resolve(p)) for p in positional)
+    command = [engine_or_exit(), "-language", LANG_CODE, "--compare", left, right, "--json"]
+    if options.get("--checksum") or options.get("-c"):
+        command.append("--checksum")
+    if "--exclude" in options:
+        command += ["--excludes", "\n".join(options["--exclude"])]
+    done = subprocess.run(command, capture_output=True, text=True, env=engine_env(),  # console-ok: console app, subprocesses share its console
+                          stdin=None if is_terminal(sys.stdin) else subprocess.DEVNULL)
+    try:
+        data = json.loads(done.stdout.strip().split("\n")[-1]) if done.stdout.strip() else {}
+    except ValueError:
+        data = {}
+    if options.get("--json"):
+        print(json.dumps(data, ensure_ascii=False))
+    if "items" not in data:
+        fail(data.get("error") or done.stderr.strip() or f"exit {done.returncode}")
+        return EXIT_CONNECTION if is_remote(left) or is_remote(right) else EXIT_FAILED
+    items = data["items"]
+    if not options.get("--json"):
+        out = Out()
+        kinds = {"onlyLeft": ("len vľavo", "←"), "onlyRight": ("len vpravo", "→"), "newerLeft": ("novší vľavo", "←"),
+                 "newerRight": ("novší vpravo", "→"), "differs": ("líši sa, rovnaký čas", "≠")}
+        if not items:
+            out.line(T("Priečinky sa zhodujú."), "ok")
+        for item in items:
+            label, arrow = kinds.get(item.get("kind", ""), (safe(item.get("kind", "")), "?"))
+            if not out.unicode:
+                arrow = {"←": "<", "→": ">", "≠": "!"}.get(arrow, arrow)
+            print(f"{arrow}  {T(label):<22}  {safe(item.get('path', ''))}")
+        if items:
+            out.line(T("Rozdielov: %d") % len(items), "warn")
+    return EXIT_DIFFERENCES if items else EXIT_OK
+
+
+HASHES = ("md5", "sha1", "sha256", "sha512", "crc32")
+
+
+def _open_regular(path: str):
+    """Otvorí len obyčajný súbor: FIFO, zariadenie (/dev/zero) či priečinok by čítanie zasekli alebo nikdy neskončili."""
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+        os.close(descriptor)
+        raise OSError(T("nie je obyčajný súbor"))
+    return os.fdopen(descriptor, "rb")
+
+
+def file_digest(path: str, algorithm: str) -> str:
+    if algorithm == "crc32":
+        value = 0
+        with _open_regular(path) as handle:
+            for block in iter(lambda: handle.read(1 << 20), b""):
+                value = zlib.crc32(block, value)
+        return f"{value & 0xFFFFFFFF:08x}"
+    digest = hashlib.new(algorithm)
+    with _open_regular(path) as handle:
+        for block in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def cmd_sum(args: list[str]) -> int:
+    flags = {f"--{h}" for h in HASHES} | {"--help", "-h"}
+    positional, options = parse("sum", args, flags, valued=("--check",))
+    if options.get("--help") or options.get("-h"):
+        print(help_text("sum"))
+        return EXIT_OK
+    algorithm = next((h for h in HASHES if options.get(f"--{h}")), "sha256")
+    out = Out()
+    if "--check" in options:
+        return check_sums(options["--check"][-1], algorithm if any(options.get(f"--{h}") for h in HASHES) else None, out)
+    if not positional:
+        raise UsageError(T("Chýba zdroj alebo cieľ. Pomoc: rscc %s --help") % "sum")
+    status = EXIT_OK
+    for argument in positional:
+        path = Favorites.resolve(argument)
+        if is_remote(path):
+            fail(T("Súčty sa dajú počítať len zo súborov na tomto počítači: %s") % path)
+            status = EXIT_USAGE
+            continue
+        try:
+            digest = file_digest(path, algorithm)
+            shown = argument.replace("\\", "/") if os.name == "nt" else argument   # Windows rozumie aj „/“
+            if safe(shown) == shown and "\\" not in shown:
+                print(f"{digest}  {shown}")
+            else:
+                # Ako sha256sum: riadok s „\“ na začiatku má v názve únikové sekvencie (\\, \xNN, \uXXXX),
+                # takže --check vie názov s neviditeľnými znakmi presne obnoviť.
+                print(f"\\{digest}  {safe(shown.replace(chr(92), chr(92) * 2))}")
+        except OSError as error:
+            fail(T("Nedá sa prečítať %s: %s") % (argument, error.strerror or error))
+            status = EXIT_FAILED
+    return status
+
+
+def unescape_name(text: str) -> str:
+    """Opak únikových sekvencií z `sum`: \\\\ → \\, \\n → nový riadok, \\xNN a \\uXXXX → znak."""
+    def one(match: re.Match) -> str:
+        body = match.group(1)
+        if body == "\\":
+            return "\\"
+        if body == "n":
+            return "\n"
+        return chr(int(body[1:], 16))
+    return re.sub(r"\\(\\|n|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4})", one, text)
+
+
+def check_sums(listing: str, forced: str | None, out: Out) -> int:
+    """Súbor so súčtami vo formáte sha256sum („súčet  názov“, „súčet *názov“) alebo BSD („SHA256 (názov) = súčet“)."""
+    try:
+        # Len \n: splitlines() by delil aj na U+2028/U+0085 v názve súboru.
+        lines = Path(listing).read_text(encoding="utf-8", errors="replace").split("\n")
+    except OSError as error:
+        fail(T("Nedá sa prečítať %s: %s") % (listing, error.strerror or error))
+        return EXIT_FAILED
+    base = os.path.dirname(os.path.abspath(listing))
+    by_length = {32: "md5", 40: "sha1", 64: "sha256", 128: "sha512", 8: "crc32"}
+    checked = matched = 0
+    for line in lines:
+        line = line.rstrip("\r").lstrip()   # medzera na konci patrí k názvu súboru
+        bsd = re.match(r"^(MD5|SHA1|SHA256|SHA512|CRC32) \((.+)\) = ([0-9a-fA-F]+)$", line)
+        escaped = line.startswith("\\")
+        gnu = re.match(r"^\\?([0-9a-fA-F]{8,128}) [ *](.+)$", line)
+        if bsd:
+            algorithm, name, expected = bsd.group(1).lower(), bsd.group(2), bsd.group(3).lower()
+        elif gnu:
+            expected, name = gnu.group(1).lower(), gnu.group(2)
+            if escaped:
+                name = unescape_name(name)
+            algorithm = forced or by_length.get(len(expected))
+        else:
+            continue
+        if not algorithm:
+            continue
+        # Len súbory v priečinku so súčtami alebo pod ním – nič mimo neho (ani „C:tajné“ či „\\server“ vo Windowse).
+        windows = PureWindowsPath(name)
+        if (os.path.isabs(name) or ".." in Path(name).parts or ".." in windows.parts or windows.drive
+                or windows.root or "\0" in name):
+            continue
+        checked += 1
+        path = os.path.join(base, name)
+        try:
+            actual = file_digest(path, algorithm)
+        except (OSError, ValueError):
+            out.line(T("%s: chýba") % safe(name), "error")
+            continue
+        if actual == expected:
+            matched += 1
+            out.line(T("%s: v poriadku") % safe(name), "ok")
+        else:
+            out.line(T("%s: LÍŠI SA") % safe(name), "error")
+    if not checked:
+        fail(T("V súbore %s sa nenašiel žiadny súčet.") % listing)
+        return EXIT_FAILED
+    out.line(T("Zhoduje sa %d z %d.") % (matched, checked), "ok" if matched == checked else "warn")
+    return EXIT_OK if matched == checked else EXIT_DIFFERENCES
+
+
+def is_admin() -> bool:
+    if ON_WINDOWS:
+        try:
+            import ctypes
+            return bool(ctypes.windll.shell32.IsUserAnAdmin())
+        except (OSError, AttributeError):
+            return False
+    return hasattr(os, "geteuid") and os.geteuid() == 0
+
+
+def _windows_owner_sid(path) -> str | None:
+    """Vlastník súboru alebo priečinka ako SID (S-1-5-32-544 = Administrators) – None, keď sa nedá zistiť."""
+    import ctypes
+    from ctypes import wintypes
+    advapi32 = ctypes.WinDLL("advapi32")
+    kernel32 = ctypes.WinDLL("kernel32")
+    owner, descriptor = ctypes.c_void_p(), ctypes.c_void_p()
+    advapi32.GetNamedSecurityInfoW.argtypes = [wintypes.LPCWSTR, ctypes.c_int, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p),
+                                               ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+    if advapi32.GetNamedSecurityInfoW(str(path), 1, 1, ctypes.byref(owner), None, None, None, ctypes.byref(descriptor)) != 0:
+        return None
+    text = wintypes.LPWSTR()
+    try:
+        if not advapi32.ConvertSidToStringSidW(owner, ctypes.byref(text)):
+            return None
+        value = text.value
+        kernel32.LocalFree(text)
+        return value
+    finally:
+        kernel32.LocalFree(descriptor)
+
+
+def windows_directory() -> str:
+    """Adresár Windows z GetSystemWindowsDirectoryW (nie z premennej prostredia, ktorú môže niekto prepísať)."""
+    import ctypes
+    buffer = ctypes.create_unicode_buffer(520)
+    length = ctypes.windll.kernel32.GetSystemWindowsDirectoryW(buffer, 520)
+    if not 0 < length < 520 or not buffer.value:
+        raise OSError("the Windows directory was not found")
+    return buffer.value
+
+
+def write_windows_policy(path, value: str) -> None:
+    """Zapíše policy.conf s právami správcu tak, aby ho bežný používateľ nemohol vopred podstrčiť ani neskôr zmeniť.
+    Do ProgramData môžu zakladať priečinky všetci: priečinok, ktorý je odkazom (junction) alebo nepatrí správcom,
+    sa odsunie bokom (premenuje sa len samotný odkaz, jeho cieľ ostane nedotknutý) a založí sa nový. Priečinok
+    dostane vlastníka Administrators a práva len pre správcov a SYSTEM (čítať môžu všetci); súbor sa zapíše nanovo,
+    aj keby tam niekto medzitým nejaký vložil. SID namiesto mien skupín – fungujú v každom jazyku Windowsu."""
+    folder = path.parent
+    try:
+        info = os.lstat(folder)
+    except FileNotFoundError:
+        info = None
+    if info is not None:
+        reparse = getattr(info, "st_file_attributes", 0) & 0x400   # FILE_ATTRIBUTE_REPARSE_POINT (junction, odkaz)
+        if reparse or not stat.S_ISDIR(info.st_mode) or _windows_owner_sid(folder) not in ("S-1-5-32-544", "S-1-5-18"):
+            os.rename(folder, folder.with_name(folder.name + ".untrusted-" + secrets.token_hex(4)))
+            info = None
+    if info is None:
+        os.mkdir(folder)   # bez exist_ok: keby ho medzitým niekto založil, zlyhá
+    flags = {"creationflags": 0x08000000}   # CREATE_NO_WINDOW
+    icacls = os.path.join(windows_directory(), "System32", "icacls.exe")   # celá cesta, nie meno z PATH (beží zvýšene)
+    subprocess.run([icacls, str(folder), "/setowner", "*S-1-5-32-544", "/L"], capture_output=True, check=True, **flags)
+    subprocess.run([icacls, str(folder), "/inheritance:r", "/grant:r", "*S-1-5-32-544:(OI)(CI)F",
+                    "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/L"], capture_output=True, check=True, **flags)
+    if os.path.lexists(path):
+        os.remove(path)
+    with open(path, "x", encoding="ascii", newline="\n") as handle:
+        handle.write(f"# Rsync Commander\nsaved-passwords = {value}\n")
+
+
+def cmd_policy(args: list[str]) -> int:
+    """rscc policy [saved-passwords on|off]: zákaz uložených hesiel pre celý počítač (len root / správca)."""
+    positional, options = parse("policy", args, {"--help", "-h"})
+    if options.get("--help") or options.get("-h"):
+        print(help_text("policy"))
+        return EXIT_OK
+    if not positional:
+        allowed = (policy_value("saved-passwords") or "") not in OFF_VALUES
+        print(T("Uložené heslá k serverom pre celý počítač: %s (%s)")
+              % (T("povolené") if allowed else T("zakázané"), safe(policy_file())))
+        reason = Secrets.blocked()
+        if reason and reason != "policy":
+            print(T("Teraz sa nepoužijú: %s") % {"env": "RSCC_SAVED_PASSWORDS=off", "user": T("vypnuté v Nastaveniach okna"),
+                                                "ssh": T("prihlásenie cez ssh"), "desktop": T("bez plochy")}[reason])
+        return EXIT_OK
+    if len(positional) != 2 or positional[0] != "saved-passwords" or positional[1] not in ("on", "off"):
+        raise UsageError(T("Použitie: rscc policy saved-passwords on|off"))
+    if not is_admin():
+        fail(T("Nastavenie pre celý počítač môže zmeniť len správca: sudo rscc policy saved-passwords %s") % positional[1])
+        return EXIT_FAILED
+    path = policy_file()
+    try:
+        if ON_WINDOWS:
+            # ProgramData: priečinok, ktorý si vopred založil bežný používateľ (alebo odkaz inam), sa nepoužije.
+            write_windows_policy(path, positional[1])
+        else:
+            path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+            os.chmod(path.parent, 0o755)   # bez ohľadu na umask: bežný používateľ ho musí vedieť čítať (inak by sa zákaz bral ako chyba)
+            path.write_text(f"# Rsync Commander\nsaved-passwords = {positional[1]}\n", encoding="ascii")
+            os.chmod(path, 0o644)
+    except (OSError, subprocess.SubprocessError) as problem:
+        fail(str(problem))
+        return EXIT_FAILED
+    print(T("Uložené heslá k serverom pre celý počítač: %s (%s)")
+          % (T("povolené") if positional[1] == "on" else T("zakázané"), safe(path)))
+    if positional[1] == "off":
+        print(T("Už uložené heslá ostali v peňaženkách používateľov (nepoužijú sa); zmazať si ich musí každý sám."))
+    return EXIT_OK
+
+
+def cmd_fav(args: list[str]) -> int:
+    positional, options = parse("fav", args, {"--json", "--help", "-h"}, valued=("--name",))
+    if options.get("--help") or options.get("-h"):
+        print(help_text("fav"))
+        return EXIT_OK
+    if positional[:1] == ["add"]:
+        if len(positional) != 2:
+            raise UsageError(T("Použitie: rscc fav add CESTA [--name MENO]"))
+        path = positional[1]
+        if not is_remote(path):
+            path = str(Path(path).expanduser().resolve())
+            if not os.path.isdir(path):
+                raise UsageError(T("Priečinok neexistuje: %s") % safe(path))
+        name = (options.get("--name") or [""])[-1].strip()
+        try:
+            added = Favorites.add(path, name)
+        except (OSError, subprocess.SubprocessError) as problem:
+            fail(T("Obľúbené sa nepodarilo uložiť: %s") % safe(problem))
+            return EXIT_FAILED
+        print((T("Pridané: +%s → %s") if added else T("Už je medzi obľúbenými: +%s → %s"))
+              % (safe(Favorites.title({"path": path, "name": name})), safe(path)))
+        return EXIT_OK
+    if positional[:1] in (["remove"], ["rm"]):
+        if len(positional) != 2:
+            raise UsageError(T("Použitie: rscc fav remove MENO|CESTA"))
+        try:
+            removed = Favorites.remove(positional[1])
+        except (OSError, subprocess.SubprocessError) as problem:
+            fail(T("Obľúbené sa nepodarilo uložiť: %s") % safe(problem))
+            return EXIT_FAILED
+        if removed is None:
+            raise UsageError(T("Obľúbená položka „%s“ neexistuje alebo názov nie je jednoznačný. Zoznam: rscc fav")
+                             % safe(positional[1]))
+        print(T("Odobraté: %s") % safe(removed))
+        return EXIT_OK
+    if positional:
+        raise UsageError(T("Neznámy príkaz „%s“. Zoznam príkazov: rscc --help") % safe(positional[0]))
+    items = Favorites.load()
+    if options.get("--json"):
+        print(json.dumps([{"name": Favorites.title(i), "path": i["path"]} for i in items], ensure_ascii=False))
+        return EXIT_OK
+    if not items:
+        print(T("Žiadne obľúbené položky."))
+        return EXIT_OK
+    width = min(30, max(len(Favorites.title(i)) for i in items) + 1)
+    out = Out()
+    for item in items:
+        print(f"{out.paint(('+' + safe(Favorites.title(item))).ljust(width + 1), 'bold')}  {safe(item['path'])}")
+    return EXIT_OK
+
+
+# MARK: - Pomoc -----------------------------------------------------------------------------------
+
+HELP = {
+    "sk": {
+        "main": """rscc {version} – Rsync Commander v termináli
+
+Použitie:
+  rscc copy   ZDROJ… CIEĽ    kopírovať; po prenose overí obsah kontrolnými súčtami
+  rscc move   ZDROJ… CIEĽ    presunúť; zdroj sa zmaže až po úspešnom overení
+  rscc mirror ZDROJ CIEĽ     zrkadliť: cieľ bude presnou kópiou (čo v zdroji nie je, sa v cieli zmaže)
+  rscc verify ZDROJ CIEĽ     len porovnať kontrolnými súčtami, nič nemení
+  rscc compare A B           rozdiely medzi dvoma priečinkami
+  rscc ls [CESTA…]           výpis priečinka (aj server:/cesta)
+  rscc sum SÚBOR…            kontrolné súčty (--sha256, --md5, --sha1, --sha512, --crc32, --check SÚBOR)
+  rscc fav                   obľúbené položky z appky
+  rscc rm CESTA…             zmazať: do Koša, --permanent natrvalo, --overwrite prepísať a zmazať
+  rscc wipe-device …         vymazať USB kľúč, kartu alebo externý disk (prepísať nulami a naformátovať, alebo len naformátovať)
+  rscc label-device …        premenovať USB kľúč, kartu alebo externý disk (len meno, súbory ostanú)
+  rscc cast [--to X] SÚBOR…  poslať video, fotky alebo prezentáciu na TV či projektor (DLNA, Chromecast): rscc cast --help
+  rscc pair …                prístup medzi dvoma servermi (prenos server → server): check, setup, forget
+  rscc mcp                   nástroje pre aplikácie s AI (Claude …): rscc mcp --help
+  rscc ui [ĽAVÝ [PRAVÝ]]     dva panely ako v mc (F5 kopírovať, F6 presunúť, F10 koniec)
+  rscc policy                uložené heslá pre celý počítač (zmeniť: sudo rscc policy saved-passwords on|off)
+
+Cesty:
+  /miestna/cesta  ~/Foto  C:\\Data      súbory na tomto počítači
+  server:/cesta  user@server:/cesta    server cez ssh (port a kľúč sa berú z appky)
+  +meno  +meno/podpriečinok             obľúbená položka podľa mena (zoznam: rscc fav)
+  ZDROJ s lomkou na konci (Foto/)       prenesie sa obsah priečinka, nie priečinok
+
+Kopíruje sa DO cieľa: rscc copy ~/Foto +zaloha  →  zaloha/Foto
+
+Návratové kódy: 0 hotovo, 1 chyba, 2 našli sa rozdiely, 3 zlé použitie, 4 server nedostupný
+alebo prihlásenie zlyhalo, 130 prerušené.
+Pomoc k príkazu: rscc PRÍKAZ --help · návod: man rscc""",
+        "transfer": """rscc {mode} {sources} CIEĽ [voľby]
+{what}
+
+Voľby:
+  -n, --dry-run        nanečisto: ukáže, čo by sa stalo, nič nemení
+      --no-verify      bez overenia kontrolnými súčtami po prenose
+      --contents       preniesť obsah priečinka (ako lomka na konci zdroja)
+      --bw MB          limit rýchlosti v MB/s (napr. --bw 10)
+      --exclude VZOR   vynechať súbory podľa vzoru (dá sa opakovať), napr. --exclude '*.tmp'
+  -u, --update         prepísať v cieli len staršie súbory
+      --skip-existing  súbory, ktoré v cieli už sú, nechať tak
+  -c, --checksum       porovnávať súbory podľa obsahu, nie podľa veľkosti a času
+  -z, --compress       komprimovať pri prenose (pomalá sieť)
+      --via-ssh        server bez rsyncu: prenos cez ssh a tar (bez overenia)
+      --via-host       server → server: prenos cez tento počítač (nie priamo zo servera na server)
+      --rsync-args 'A' ďalšie parametre pre rsync
+  -y, --yes            bez otázky (zrkadlenie v skripte alebo v cron-e)
+  -q, --quiet          vypísať len chyby
+      --json           priebeh po riadkoch v JSON (pre skripty)""",
+        "copy": "Skopíruje ZDROJ do priečinka CIEĽ. Zmenené súbory sa prenesú znova, rovnaké sa preskočia.",
+        "move": "Presunie ZDROJ do priečinka CIEĽ. Zdroj sa zmaže až po prenose a úspešnom overení.",
+        "mirror": "CIEĽ/meno-zdroja bude presnou kópiou ZDROJA: čo tam navyše, sa zmaže. Pýta sa na potvrdenie (v skripte --yes).",
+        "verify": "Porovná ZDROJ s CIEĽ/meno-zdroja kontrolnými súčtami. Nič nemení; pri rozdieloch vráti kód 2.",
+        "ls": """rscc ls [CESTA…] [-a] [--json]
+Vypíše priečinok na tomto počítači alebo na serveri (server:/cesta, +obľúbená).
+  -a, --all   aj skryté súbory      --json   výstup v JSON""",
+        "compare": """rscc compare A B [-c] [--exclude VZOR] [--json]
+Porovná dva priečinky (aj na serveri) a vypíše, čo je len na jednej strane alebo novšie.
+  -c, --checksum   porovnať aj obsah rovnako veľkých súborov
+Kód 0 = zhodujú sa, 2 = našli sa rozdiely.""",
+        "sum": """rscc sum SÚBOR… [--sha256 | --md5 | --sha1 | --sha512 | --crc32]
+rscc sum --check SHA256SUMS
+Vypíše kontrolné súčty (predvolene SHA-256) vo formáte sha256sum, alebo overí súbory podľa
+súboru so súčtami (formát sha256sum aj BSD). Pri nezhode vráti kód 2.""",
+        "wipe-device": """rscc wipe-device [ZARIADENIE] [--fs exfat|fat32] [--name MENO] [--method format|overwrite] [-y]
+Vymaže CELÝ USB kľúč, pamäťovú kartu alebo externý disk: predvolene prepíše každý sektor nulami (aj voľné miesto
+a staré zmazané súbory) a vytvorí jeden oddiel. Bez argumentu vypíše zariadenia, ktoré sa dajú vymazať (USB kľúče,
+karty a externé USB disky, nikdy interný disk, systémový disk ani oddiel; na Linuxe a vo Windowse najviac 2 TiB).
+      --method M        overwrite (predvolené): prepísať celé zariadenie nulami a naformátovať (pomalé);
+                        format: len naformátovať (rýchle; staré dáta sa obnovovacími nástrojmi dajú získať späť)
+      --fs exfat|fat32  systém súborov nového oddielu (predvolene exfat; FAT32 vo Windowse len do 32 GB)
+      --name MENO       meno oddielu (exFAT najviac 11 znakov, FAT32 11 veľkými písmenami)
+  -y, --yes             bez otázky – vtedy sa len vypíše, čo sa maže; bez terminálu je --yes nutné
+      --serial SN       pri -y: sériové číslo zariadenia (vypíše ho rscc wipe-device)
+      --expect-size B   pri -y namiesto --serial: veľkosť v bajtoch (spolu s --expect-model)
+      --expect-model M  pri -y namiesto --serial: model zariadenia (spolu s --expect-size)
+Tesne pred zápisom sa overí, že je to stále to isté zariadenie (sériové číslo, veľkosť, model). Ctrl+C zruší,
+zariadenie potom ostane nepoužiteľné, kým sa znova nenaformátuje (rscc wipe-device ZARIADENIE --method format).
+Na macOS, keď po zrušení čaká na systém, druhé Ctrl+C (o aspoň 2 s neskôr) čakanie ukončí; zariadenie potom ostane nenaformátované.
+Bez otázky (-y) treba povedať, ČO sa maže: --serial, alebo --expect-size a --expect-model; inak odmietne (kód 3).
+Pred otázkou vypíše celý riadok o zariadení (cesta, sériové číslo, veľkosť, model, oddiely). Ctrl+C pred začiatkom zápisu nič nezmaže.
+Poctivo (overwrite): kľúče a karty majú vlastný radič, ktorý časť pamäte skrýva; prepísanie zabráni obnove bežnými
+nástrojmi (PhotoRec, Recuva…), nie laboratórnemu čítaniu čipov. Pre citlivé dáta šifrovaný kľúč.
+Linux: treba UDisks2 (udisks2, gdbus). Windows: potvrdenie správcu (UAC). macOS: v okne aplikácie.""",
+        "label-device": """rscc label-device [ZVÄZOK] [MENO]
+Premenuje zväzok USB kľúča, pamäťovej karty alebo externého USB disku. Mení sa LEN meno: žiadne formátovanie, žiadne zmeny
+oddielov, súbory ostanú nedotknuté. Bez argumentu vypíše zväzky, ktoré sa dajú premenovať (rovnaké zariadenia ako pri
+vymazaní: USB, SD a externé disky, nikdy interný ani systémový disk), a tie, ktoré sa nedajú, s dôvodom.
+      --name MENO       nové meno (namiesto druhého argumentu)
+ZVÄZOK je id (sdb1, E:, disk4s1), cesta (/dev/sdb1), písmeno jednotky alebo meno zväzku, ak je jednoznačné.
+Pravidlá mena: FAT najviac 11 znakov bez diakritiky, veľkými písmenami; exFAT 11 znakov (na macOS 11 bajtov); NTFS 32;
+ext2/3/4 16 bajtov; btrfs 255 bajtov; XFS 12 bajtov bez medzier. Meno nikdy nezačína „-“ a nemá lomítka ani riadiace znaky.
+Na Linuxe sa zväzok FAT, exFAT, NTFS a XFS na chvíľu odpojí a znova pripojí (prípojný bod sa podľa nového mena zmení);
+ak ho niečo používa, premenovanie sa odmietne a nič sa nezmení. Chýbajúci nástroj (dosfstools, exfatprogs, ntfs-3g) sa vypíše.
+Vo Windowse sa písmeno jednotky nemení; ak Windows žiada práva správcu, spustite program ako správca.
+Tesne pred zápisom sa overí, že je to stále ten istý zväzok. Bez potvrdzovania. Kód 0 = hotovo, 1 = zlyhalo, 3 = zlé použitie, 130 = prerušené (Ctrl+C: premenovanie sa nechá dokončiť, aby zväzok nezostal odpojený).""",
+        "rm": """rscc rm CESTA… [--permanent | --overwrite] [-y]
+Zmaže položky na tomto počítači (nie na serveri). Predvolene ich presunie do Koša.
+      --permanent   zmazať natrvalo (nedá sa vrátiť)
+      --overwrite   prepísať náhodnými dátami a zmazať – bežné záchranné programy súbor neobnovia;
+                    spoľahlivé na USB kľúči, karte a pevnom disku, nie na SSD ani sieťovom disku.
+                    Odkazy sa nesledujú, súbor s ďalším menom (pevný odkaz) sa neprepíše. Ctrl+C zruší.
+  -y, --yes         bez otázky (inak sa pýta; pri --overwrite treba vypočítať malý súčet)""",
+        "fav": """rscc fav [--json]
+rscc fav add CESTA [--name MENO]
+rscc fav remove MENO|CESTA
+Obľúbené priečinky a servery – ten istý zoznam ako v okne appky. V príkazoch sa dajú použiť ako +meno.
+Na serveri bez okna sa zoznam uloží tam, kde ho okno nájde, keď ho niekto doinštaluje. Heslá sa do obľúbených
+nikdy neukladajú.""",
+        "cast": """rscc cast [--to NÁZOV|IP] [--transcode] SÚBOR…
+rscc cast --list
+Pošle video, hudbu, fotky alebo prezentáciu (PDF; PPTX, ODP cez LibreOffice) na televízor alebo projektor v tej istej sieti
+(DLNA aj Chromecast), bez kábla. Priečinok sa rozbalí na svoje súbory s médiami (jedna úroveň, podľa mena).
+Ovládanie z klávesnice: medzerník pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- hlasitosť · m stlmiť · n/p ďalšie/predošlé
+· g skok na čas · s alebo q koniec.
+      --list        len vypíše nájdené zariadenia (meno, druh, model, adresa)
+      --to X        zariadenie podľa časti mena alebo adresy (inak sa vyberie jediné nájdené, alebo sa opýta)
+      --transcode   previesť pre TV (ffmpeg), keď televízor súbor nevie prehrať; inak sa to skúsi samo, ak ho odmietne
+Počítač ostane hore, kým sa vysiela; po konci sa server zavrie. Firewall môže pýtať povolenie prichádzajúcich spojení.
+Kód 0 = hotovo, 1 = zariadenie sa nenašlo alebo zlyhalo, 3 = zlé použitie, 130 = prerušené (Ctrl+C).""",
+        "cast-serve": """rscc cast-serve
+Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
+        "policy": """rscc policy
+rscc policy saved-passwords on|off
+Uložené heslá k serverom pre celý počítač. Zmeniť môže len root alebo správca (sudo, vo Windowse terminál
+„ako správca“); zapíše sa do /etc/rsync-commander/policy.conf (Windows: %ProgramData%\\Rsync Commander\\policy.conf).
+Zakázané: žiadny používateľ si heslo neuloží ani ho nepoužije z peňaženky – pýta sa zakaždým. Už uložené heslá
+ostanú v peňaženkách používateľov (nepoužijú sa); zmazať si ich musí každý sám. Cez ssh a bez plochy sa peňaženka
+nepoužije nikdy.""",
+        "ui": """rscc ui [ĽAVÝ [PRAVÝ]]
+Dva panely ako v mc. Bez ciest sa otvoria priečinky z minula. Cesty: miestne, server:/cesta, +meno.
+Tab panel, Enter otvoriť, F5 kopírovať, F6 presunúť, F7 nový priečinok, F8 zmazať, F9 ponuka,
+F10 koniec, F1 všetky klávesy. Keď terminál F-klávesy neposiela: Esc a číslica (Esc 5 = F5).
+rscc ui --default     samotné rscc odteraz otvorí dva panely (v skriptoch a v crone nie;
+                      prvé samotné rscc v termináli sa na to raz opýta)
+rscc ui --no-default  samotné rscc znova vypíše prehľad príkazov""",
+    },
+    "en": {
+        "main": """rscc {version} – Rsync Commander in the terminal
+
+Usage:
+  rscc copy   SOURCE… DEST   copy; verifies the contents with checksums after the transfer
+  rscc move   SOURCE… DEST   move; the source is deleted only after a successful verification
+  rscc mirror SOURCE DEST    mirror: the destination becomes an exact copy (extra files are deleted)
+  rscc verify SOURCE DEST    only compare with checksums, changes nothing
+  rscc compare A B           differences between two folders
+  rscc ls [PATH…]            list a folder (also server:/path)
+  rscc sum FILE…             checksums (--sha256, --md5, --sha1, --sha512, --crc32, --check FILE)
+  rscc fav                   favorites from the app
+  rscc rm PATH…              delete: to the Trash, --permanent for good, --overwrite overwrite and delete
+  rscc wipe-device …         erase a USB stick, card or external disk (overwrite with zeros and format, or just format)
+  rscc label-device …        rename a USB stick, card or external disk (name only, files stay)
+  rscc cast [--to X] FILE…   send a video, photos or a presentation to a TV or projector (DLNA, Chromecast): rscc cast --help
+  rscc pair …                access between two servers (server → server transfers): check, setup, forget
+  rscc mcp                   tools for AI applications (Claude …): rscc mcp --help
+  rscc ui [LEFT [RIGHT]]     two panes like mc (F5 copy, F6 move, F10 quit)
+  rscc policy                saved passwords for the whole computer (change: sudo rscc policy saved-passwords on|off)
+
+Paths:
+  /local/path  ~/Photos  C:\\Data         files on this computer
+  server:/path  user@server:/path      a server over ssh (port and key come from the app)
+  +name  +name/subfolder                a favorite by name (list: rscc fav)
+  SOURCE with a trailing slash (Photos/) transfers the folder's contents, not the folder
+
+Copies INTO the destination: rscc copy ~/Photos +backup  →  backup/Photos
+
+Exit codes: 0 done, 1 error, 2 differences found, 3 wrong usage, 4 server unreachable or
+login failed, 130 interrupted.
+Help for a command: rscc COMMAND --help · manual: man rscc""",
+        "transfer": """rscc {mode} {sources} DEST [options]
+{what}
+
+Options:
+  -n, --dry-run        dry run: shows what would happen, changes nothing
+      --no-verify      no checksum verification after the transfer
+      --contents       transfer the folder's contents (like a trailing slash on the source)
+      --bw MB          speed limit in MB/s (e.g. --bw 10)
+      --exclude PATTERN skip files matching the pattern (repeatable), e.g. --exclude '*.tmp'
+  -u, --update         overwrite only older files in the destination
+      --skip-existing  leave files that already exist in the destination alone
+  -c, --checksum       compare files by content, not by size and time
+  -z, --compress       compress during the transfer (slow network)
+      --via-ssh        server without rsync: transfer over ssh and tar (no verification)
+      --via-host       server → server: transfer through this computer (not directly from server to server)
+      --rsync-args 'A' extra parameters for rsync
+  -y, --yes            do not ask (mirroring in a script or cron)
+  -q, --quiet          print only errors
+      --json           progress as JSON lines (for scripts)""",
+        "copy": "Copies SOURCE into the folder DEST. Changed files are transferred again, identical ones are skipped.",
+        "move": "Moves SOURCE into the folder DEST. The source is deleted only after the transfer and a successful verification.",
+        "mirror": "DEST/source-name becomes an exact copy of SOURCE: anything extra there is deleted. Asks for confirmation (--yes in scripts).",
+        "verify": "Compares SOURCE with DEST/source-name using checksums. Changes nothing; returns 2 when there are differences.",
+        "ls": """rscc ls [PATH…] [-a] [--json]
+Lists a folder on this computer or on a server (server:/path, +favorite).
+  -a, --all   include hidden files      --json   JSON output""",
+        "compare": """rscc compare A B [-c] [--exclude PATTERN] [--json]
+Compares two folders (also on a server) and lists what is only on one side or newer.
+  -c, --checksum   also compare the contents of files with the same size
+Exit code 0 = they match, 2 = differences found.""",
+        "sum": """rscc sum FILE… [--sha256 | --md5 | --sha1 | --sha512 | --crc32]
+rscc sum --check SHA256SUMS
+Prints checksums (SHA-256 by default) in sha256sum format, or verifies files against a
+checksum file (sha256sum or BSD format). Returns 2 when something does not match.""",
+        "wipe-device": """rscc wipe-device [DEVICE] [--fs exfat|fat32] [--name NAME] [--method format|overwrite] [-y]
+Erases a WHOLE USB stick, memory card or external disk: by default every sector is overwritten with zeros (free
+space and old deleted files too) and one partition is created. Without an argument it lists the devices that can
+be erased (USB sticks, cards and external USB disks, never an internal disk, a system disk or a partition; on Linux
+and Windows at most 2 TiB).
+      --method M        overwrite (default): overwrite the whole device with zeros and format (slow);
+                        format: only format (fast; old data can be recovered with recovery tools)
+      --fs exfat|fat32  file system of the new partition (default exfat; FAT32 on Windows only up to 32 GB)
+      --name NAME       partition name (exFAT at most 11 characters, FAT32 11 capital letters)
+  -y, --yes             no question – it then only prints what is erased; without a terminal --yes is required
+      --serial SN       with -y: serial number of the device (rscc wipe-device prints it)
+      --expect-size B   with -y instead of --serial: size in bytes (together with --expect-model)
+      --expect-model M  with -y instead of --serial: model of the device (together with --expect-size)
+Right before writing it checks that it is still the same device (serial number, size, model). Ctrl+C cancels;
+the device then stays unusable until it is formatted again (rscc wipe-device DEVICE --method format).
+On macOS, while it waits for the system after a cancel, a second Ctrl+C (at least 2 s later) stops the waiting; the device then stays unformatted.
+Without a question (-y) you must say WHAT is erased: --serial, or --expect-size and --expect-model; otherwise it refuses (exit code 3).
+Before asking it prints the whole device line (path, serial number, size, model, partitions). Ctrl+C before writing has started erases nothing.
+Honestly: sticks and cards have their own controller that hides part of the memory; overwriting stops recovery
+with ordinary tools (PhotoRec, Recuva…), not reading the chips in a laboratory. For sensitive data use an encrypted stick.
+Linux: needs UDisks2 (udisks2, gdbus). Windows: administrator prompt (UAC). macOS: in the app window.""",
+        "label-device": """rscc label-device [VOLUME] [NAME]
+Renames the volume of a USB stick, memory card or external USB disk. Only the NAME changes: no formatting, no partition
+changes, the files stay untouched. Without an argument it lists the volumes that can be renamed (the same devices as for
+erasing: USB, SD and external disks, never an internal or system disk) and the ones that cannot, with the reason.
+      --name NAME       the new name (instead of the second argument)
+VOLUME is an id (sdb1, E:, disk4s1), a path (/dev/sdb1), a drive letter or the name of the volume if it is unambiguous.
+Name rules: FAT at most 11 characters without accents, upper case; exFAT 11 characters (11 bytes on macOS); NTFS 32;
+ext2/3/4 16 bytes; btrfs 255 bytes; XFS 12 bytes without spaces. A name never starts with "-" and has no slashes or control characters.
+On Linux a FAT, exFAT, NTFS or XFS volume is unmounted for a moment and mounted again (the mount point follows the new name);
+if something is using it the rename is refused and nothing changes. A missing tool (dosfstools, exfatprogs, ntfs-3g) is named.
+On Windows the drive letter stays; if Windows asks for administrator rights, run the program as administrator.
+Right before writing it checks that it is still the same volume. No confirmation. Code 0 = done, 1 = failed, 3 = bad usage, 130 = interrupted (Ctrl+C: the rename is allowed to finish so the volume is not left unmounted).""",
+        "rm": """rscc rm PATH… [--permanent | --overwrite] [-y]
+Deletes items on this computer (not on a server). By default they go to the Trash.
+      --permanent   delete for good (cannot be undone)
+      --overwrite   overwrite with random data and delete – ordinary recovery programs cannot restore the file;
+                    reliable on a USB stick, card and hard disk, not on an SSD or a network disk.
+                    Links are not followed, a file with another name (hard link) is not overwritten. Ctrl+C cancels.
+  -y, --yes         no question (otherwise it asks; --overwrite needs a small sum to be solved)""",
+        "fav": """rscc fav [--json]
+rscc fav add PATH [--name NAME]
+rscc fav remove NAME|PATH
+Favorite folders and servers – the same list as in the app window. Use them in commands as +name.
+On a server without the window the list is stored where the window finds it if it is installed later.
+Passwords are never stored in favorites.""",
+        "cast": """rscc cast [--to NAME|IP] [--transcode] FILE…
+rscc cast --list
+Sends a video, music, photos or a presentation (PDF; PPTX, ODP through LibreOffice) to a TV or projector on the same
+network (DLNA and Chromecast), without a cable. A folder expands to its media files (one level, sorted by name).
+Keys: space pause · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- volume · m mute · n/p next/previous · g jump to a time · s or q stop.
+      --list        only list the devices found (name, kind, model, address)
+      --to X        the device by part of its name or its address (otherwise the only one found, or it asks)
+      --transcode   convert for the TV (ffmpeg) when it cannot play the file; otherwise this is tried once if it refuses it
+The computer stays awake while sending; the server closes at the end. The firewall may ask to allow incoming connections.
+Code 0 = done, 1 = no device found or it failed, 3 = bad usage, 130 = interrupted (Ctrl+C).""",
+        "cast-serve": """rscc cast-serve
+For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
+        "policy": """rscc policy
+rscc policy saved-passwords on|off
+Saved server passwords for the whole computer. Only root or an administrator can change it (sudo, on Windows a
+terminal "as administrator"); it is written to /etc/rsync-commander/policy.conf (Windows: %ProgramData%\\Rsync
+Commander\\policy.conf). Forbidden: no user saves a password or uses one from a wallet – it is asked every time.
+Passwords already saved stay in the users' wallets (not used); each user has to delete them. Over ssh and
+without a desktop the wallet is never used.""",
+        "ui": """rscc ui [LEFT [RIGHT]]
+Two panes like mc. Without paths the folders from last time open. Paths: local, server:/path, +name.
+Tab pane, Enter open, F5 copy, F6 move, F7 new folder, F8 delete, F9 menu, F10 quit, F1 all keys.
+When the terminal does not send F keys: Esc and a digit (Esc 5 = F5).
+rscc ui --default     plain rscc opens the two panes from now on (not in scripts or cron;
+                      the first plain rscc in a terminal asks once)
+rscc ui --no-default  plain rscc prints the overview of commands again""",
+    },
+    "fr": {
+        "main": """rscc {version} – Rsync Commander dans le terminal
+
+Utilisation :
+  rscc copy   SOURCE… DEST   copier ; vérifie le contenu par sommes de contrôle après le transfert
+  rscc move   SOURCE… DEST   déplacer ; la source n’est supprimée qu’après une vérification réussie
+  rscc mirror SOURCE DEST    miroir : la destination devient une copie exacte (le surplus est supprimé)
+  rscc verify SOURCE DEST    comparer seulement par sommes de contrôle, ne modifie rien
+  rscc compare A B           différences entre deux dossiers
+  rscc ls [CHEMIN…]          lister un dossier (aussi server:/chemin)
+  rscc sum FICHIER…          sommes de contrôle (--sha256, --md5, --sha1, --sha512, --crc32, --check FICHIER)
+  rscc fav                   favoris de l’app
+  rscc rm CHEMIN…            supprimer : vers la Corbeille, --permanent définitivement, --overwrite écraser et supprimer
+  rscc wipe-device …         effacer une clé USB, carte mémoire ou un disque externe (écraser avec des zéros et formater, ou seulement formater)
+  rscc label-device …        renommer une clé USB, carte mémoire ou un disque externe (seulement le nom, les fichiers restent)
+  rscc cast [--to X] FICHIER…  envoyer une vidéo, des photos ou une présentation vers une TV ou un projecteur (DLNA, Chromecast) : rscc cast --help
+  rscc mcp                   outils pour les applications d’IA (Claude …) : rscc mcp --help
+  rscc ui [GAUCHE [DROIT]]   deux panneaux comme dans mc (F5 copier, F6 déplacer, F10 quitter)
+  rscc policy                mots de passe enregistrés pour tout l’ordinateur (modifier : sudo rscc policy saved-passwords on|off)
+
+Chemins :
+  /chemin/local  ~/Photos  C:\\Data      fichiers de cet ordinateur
+  server:/chemin  user@server:/chemin  un serveur via ssh (port et clé viennent de l’app)
+  +nom  +nom/sous-dossier              un favori par son nom (liste : rscc fav)
+  SOURCE avec une barre finale (Photos/) transfère le contenu du dossier, pas le dossier
+
+La copie se fait DANS la destination : rscc copy ~/Photos +zaloha  →  zaloha/Photos
+
+Codes de retour : 0 terminé, 1 erreur, 2 différences trouvées, 3 mauvaise utilisation, 4 serveur
+inaccessible ou authentification échouée, 130 interrompu.
+Aide d’une commande : rscc COMMANDE --help · manuel : man rscc""",
+        "transfer": """rscc {mode} {sources} DEST [options]
+{what}
+
+Options :
+  -n, --dry-run        essai : montre ce qui se passerait, ne modifie rien
+      --no-verify      sans vérification par sommes de contrôle après le transfert
+      --contents       transférer le contenu du dossier (comme une barre finale sur la source)
+      --bw MB          limite de vitesse en Mo/s (p. ex. --bw 10)
+      --exclude MOTIF  ignorer les fichiers selon un motif (répétable), p. ex. --exclude '*.tmp'
+  -u, --update         écraser dans la destination seulement les fichiers plus anciens
+      --skip-existing  laisser tels quels les fichiers déjà présents dans la destination
+  -c, --checksum       comparer les fichiers par contenu, pas par taille et date
+  -z, --compress       compresser pendant le transfert (réseau lent)
+      --via-ssh        serveur sans rsync : transfert via ssh et tar (sans vérification)
+      --rsync-args 'A' paramètres supplémentaires pour rsync
+  -y, --yes            sans question (miroir dans un script ou cron)
+  -q, --quiet          n’afficher que les erreurs
+      --json           progression en lignes JSON (pour les scripts)""",
+        "copy": "Copie SOURCE dans le dossier DEST. Les fichiers modifiés sont transférés à nouveau, les identiques ignorés.",
+        "move": "Déplace SOURCE dans le dossier DEST. La source n’est supprimée qu’après le transfert et une vérification réussie.",
+        "mirror": "DEST/nom-de-la-source devient une copie exacte de SOURCE : tout surplus y est supprimé. Demande confirmation (--yes dans un script).",
+        "verify": "Compare SOURCE avec DEST/nom-de-la-source par sommes de contrôle. Ne modifie rien ; renvoie le code 2 en cas de différences.",
+        "ls": """rscc ls [CHEMIN…] [-a] [--json]
+Liste un dossier de cet ordinateur ou d’un serveur (server:/chemin, +favori).
+  -a, --all   y compris les fichiers masqués      --json   sortie JSON""",
+        "compare": """rscc compare A B [-c] [--exclude MOTIF] [--json]
+Compare deux dossiers (aussi sur un serveur) et liste ce qui n’est que d’un côté ou plus récent.
+  -c, --checksum   comparer aussi le contenu des fichiers de même taille
+Code 0 = identiques, 2 = différences trouvées.""",
+        "sum": """rscc sum FICHIER… [--sha256 | --md5 | --sha1 | --sha512 | --crc32]
+rscc sum --check SHA256SUMS
+Affiche les sommes de contrôle (SHA-256 par défaut) au format sha256sum, ou vérifie des fichiers
+d’après un fichier de sommes (format sha256sum ou BSD). Renvoie le code 2 en cas de différence.""",
+        "rm": """rscc rm CHEMIN… [--permanent | --overwrite] [-y]
+Supprime des éléments sur cet ordinateur (pas sur un serveur). Par défaut, ils vont à la Corbeille.
+      --permanent   supprimer définitivement (irréversible)
+      --overwrite   écraser avec des données aléatoires puis supprimer – les logiciels de récupération courants
+                    ne restaurent plus le fichier ; fiable sur clé USB, carte et disque dur, pas sur SSD ni disque réseau.
+                    Les liens ne sont pas suivis, un fichier ayant un autre nom (lien physique) n’est pas écrasé. Ctrl+C annule.
+  -y, --yes         sans question (sinon elle est posée ; --overwrite demande de calculer une petite somme)""",
+        "wipe-device": """rscc wipe-device [APPAREIL] [--fs exfat|fat32] [--name NOM] [--method format|overwrite] [-y]
+Efface TOUTE une clé USB, une carte mémoire ou un disque externe : par défaut chaque secteur est écrasé avec des zéros
+(l’espace libre et les anciens fichiers supprimés aussi) et une seule partition est créée. Sans argument, liste les
+appareils qui peuvent être effacés (clés USB, cartes et disques USB externes, jamais un disque interne, un disque
+système ou une partition ; sous Linux et Windows 2 Tio au maximum).
+      --method M        overwrite (par défaut) : écraser tout l’appareil avec des zéros et formater (lent) ;
+                        format : seulement formater (rapide ; les anciennes données restent récupérables avec des outils de récupération)
+      --fs exfat|fat32  système de fichiers de la nouvelle partition (exfat par défaut ; FAT32 sous Windows jusqu’à 32 Go seulement)
+      --name NOM        nom de la partition (exFAT 11 caractères au maximum, FAT32 11 majuscules)
+  -y, --yes             sans question – affiche alors seulement ce qui est effacé ; sans terminal, --yes est obligatoire
+      --serial SN       avec -y : numéro de série de l’appareil (affiché par rscc wipe-device)
+      --expect-size B   avec -y à la place de --serial : taille en octets (avec --expect-model)
+      --expect-model M  avec -y à la place de --serial : modèle de l’appareil (avec --expect-size)
+Juste avant l’écriture, il est vérifié que c’est toujours le même appareil (numéro de série, taille, modèle). Ctrl+C annule ;
+l’appareil reste alors inutilisable jusqu’à un nouveau formatage (rscc wipe-device APPAREIL --method format).
+Sous macOS, pendant l’attente du système après une annulation, un second Ctrl+C (au moins 2 s plus tard) arrête l’attente ; l’appareil reste alors non formaté.
+Sans question (-y), il faut dire CE QUI est effacé : --serial, ou --expect-size et --expect-model ; sinon refus (code 3).
+Avant de demander, la ligne complète de l’appareil est affichée (chemin, numéro de série, taille, modèle, partitions). Ctrl+C avant le début de l’écriture n’efface rien.
+En toute honnêteté : les clés et les cartes ont leur propre contrôleur qui masque une partie de la mémoire ; l’écrasement empêche
+la récupération avec les outils courants (PhotoRec, Recuva…), pas la lecture des puces en laboratoire. Pour des données sensibles, utilisez une clé chiffrée.
+Linux : UDisks2 requis (udisks2, gdbus). Windows : autorisation de l’administrateur (UAC). macOS : dans la fenêtre de l’app.""",
+        "label-device": """rscc label-device [VOLUME] [NOM]
+Renomme le volume d’une clé USB, d’une carte mémoire ou d’un disque USB externe. Seul le NOM change : pas de formatage, pas de
+changement de partitions, les fichiers restent intacts. Sans argument, liste les volumes qui peuvent être renommés (les mêmes
+appareils que pour l’effacement : USB, SD et disques externes, jamais un disque interne ou système) et ceux qui ne le peuvent pas, avec la raison.
+      --name NOM        le nouveau nom (au lieu du deuxième argument)
+VOLUME est un identifiant (sdb1, E:, disk4s1), un chemin (/dev/sdb1), une lettre de lecteur ou le nom du volume s’il est unique.
+Règles : FAT 11 caractères au maximum sans accents, en majuscules ; exFAT 11 caractères (11 octets sur macOS) ; NTFS 32 ;
+ext2/3/4 16 octets ; btrfs 255 octets ; XFS 12 octets sans espaces. Un nom ne commence jamais par « - » et n’a ni barre oblique ni caractère de contrôle.
+Sous Linux, un volume FAT, exFAT, NTFS ou XFS est démonté un instant puis remonté (le point de montage suit le nouveau nom) ;
+s’il est utilisé, le renommage est refusé et rien ne change. Un outil manquant (dosfstools, exfatprogs, ntfs-3g) est nommé.
+Sous Windows la lettre de lecteur reste ; si Windows demande les droits d’administrateur, lancez le programme en administrateur.
+Juste avant l’écriture, il vérifie que c’est toujours le même volume. Sans confirmation. Code 0 = fait, 1 = échec, 3 = mauvais usage, 130 = interrompu (Ctrl+C : le renommage est mené à terme pour que le volume ne reste pas démonté).""",
+        "fav": """rscc fav [--json]
+rscc fav add CHEMIN [--name NOM]
+rscc fav remove NOM|CHEMIN
+Dossiers et serveurs favoris – la même liste que dans la fenêtre de l’app. Dans les commandes, on les utilise avec +nom.
+Sur un serveur sans fenêtre, la liste est enregistrée là où la fenêtre la trouvera si elle est installée plus tard. Les mots
+de passe ne sont jamais enregistrés dans les favoris.""",
+        "cast": """rscc cast [--to NOM|IP] [--transcode] FICHIER…
+rscc cast --list
+Envoie une vidéo, de la musique, des photos ou une présentation (PDF ; PPTX, ODP via LibreOffice) vers un téléviseur ou un
+projecteur du même réseau (DLNA et Chromecast), sans câble. Un dossier est remplacé par ses fichiers multimédias (un seul
+niveau, triés par nom).
+Touches : espace pause · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- volume · m muet · n/p suivant/précédent · g aller à un instant · s ou q arrêt.
+      --list        affiche seulement les appareils trouvés (nom, type, modèle, adresse)
+      --to X        l’appareil d’après une partie de son nom ou son adresse (sinon le seul trouvé, ou une question est posée)
+      --transcode   convertir pour la TV (ffmpeg) quand elle ne peut pas lire le fichier ; sinon c’est tenté une fois si elle le refuse
+L’ordinateur reste éveillé pendant l’envoi ; le serveur se ferme à la fin. Le pare-feu peut demander d’autoriser les connexions entrantes.
+Code 0 = fait, 1 = aucun appareil trouvé ou échec, 3 = mauvais usage, 130 = interrompu (Ctrl+C).""",
+        "cast-serve": """rscc cast-serve
+Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
+        "policy": """rscc policy
+rscc policy saved-passwords on|off
+Mots de passe de serveur enregistrés pour tout l’ordinateur. Seul root ou un administrateur peut le modifier (sudo, sous
+Windows un terminal « en tant qu’administrateur ») ; c’est écrit dans /etc/rsync-commander/policy.conf (Windows :
+%ProgramData%\\Rsync Commander\\policy.conf). Interdit : aucun utilisateur n’enregistre de mot de passe ni n’en utilise un
+depuis un portefeuille – il est demandé à chaque fois. Les mots de passe déjà enregistrés restent dans les portefeuilles
+des utilisateurs (non utilisés) ; chacun doit les supprimer lui-même. Via ssh et sans bureau, le portefeuille n’est jamais
+utilisé.""",
+        "ui": """rscc ui [GAUCHE [DROIT]]
+Deux panneaux comme dans mc. Sans chemins, les dossiers de la dernière fois s’ouvrent.
+Chemins : local, server:/chemin, +nom.
+Tab panneau, Enter ouvrir, F5 copier, F6 déplacer, F7 nouveau dossier, F8 supprimer, F9 menu,
+F10 quitter, F1 toutes les touches. Si le terminal n’envoie pas les touches F : Esc et un chiffre (Esc 5 = F5).
+rscc ui --default     rscc seul ouvre désormais les deux panneaux (pas dans les scripts ni cron ;
+                      le premier rscc seul dans un terminal pose la question une fois)
+rscc ui --no-default  rscc seul affiche de nouveau la liste des commandes""",
+    },
+    "es": {
+        "main": """rscc {version} – Rsync Commander en el terminal
+
+Uso:
+  rscc copy   ORIGEN… DESTINO   copiar; verifica el contenido con sumas de comprobación tras la transferencia
+  rscc move   ORIGEN… DESTINO   mover; el origen se elimina solo tras una verificación correcta
+  rscc mirror ORIGEN DESTINO    reflejar: el destino pasa a ser una copia exacta (lo que sobra se elimina)
+  rscc verify ORIGEN DESTINO    solo comparar con sumas de comprobación, no cambia nada
+  rscc compare A B              diferencias entre dos carpetas
+  rscc ls [RUTA…]               listar una carpeta (también server:/ruta)
+  rscc sum ARCHIVO…             sumas de comprobación (--sha256, --md5, --sha1, --sha512, --crc32, --check ARCHIVO)
+  rscc fav                      favoritos de la app
+  rscc rm RUTA…                 eliminar: a la Papelera, --permanent para siempre, --overwrite sobrescribir y eliminar
+  rscc wipe-device …         borrar una memoria USB, tarjeta o disco externo (sobrescribir con ceros y formatear, o solo formatear)
+  rscc label-device …        renombrar una memoria USB, tarjeta o disco externo (solo el nombre, los archivos se quedan)
+  rscc cast [--to X] ARCHIVO…  enviar un vídeo, fotos o una presentación a una TV o un proyector (DLNA, Chromecast): rscc cast --help
+  rscc mcp                      herramientas para aplicaciones de IA (Claude …): rscc mcp --help
+  rscc ui [IZQUIERDO [DERECHO]] dos paneles como en mc (F5 copiar, F6 mover, F10 salir)
+  rscc policy                   contraseñas guardadas para todo el equipo (cambiar: sudo rscc policy saved-passwords on|off)
+
+Rutas:
+  /ruta/local  ~/Fotos  C:\\Data         archivos de este equipo
+  server:/ruta  user@server:/ruta      un servidor por ssh (el puerto y la clave vienen de la app)
+  +nombre  +nombre/subcarpeta          un favorito por nombre (lista: rscc fav)
+  ORIGEN con barra final (Fotos/)      se transfiere el contenido de la carpeta, no la carpeta
+
+Se copia DENTRO del destino: rscc copy ~/Fotos +zaloha  →  zaloha/Fotos
+
+Códigos de salida: 0 hecho, 1 error, 2 se encontraron diferencias, 3 uso incorrecto, 4 servidor
+inaccesible o fallo de inicio de sesión, 130 interrumpido.
+Ayuda de un comando: rscc COMANDO --help · manual: man rscc""",
+        "transfer": """rscc {mode} {sources} DESTINO [opciones]
+{what}
+
+Opciones:
+  -n, --dry-run        en seco: muestra lo que pasaría, no cambia nada
+      --no-verify      sin verificación con sumas de comprobación tras la transferencia
+      --contents       transferir el contenido de la carpeta (como una barra final en el origen)
+      --bw MB          límite de velocidad en MB/s (p. ej. --bw 10)
+      --exclude PATRÓN omitir los archivos que coincidan con el patrón (repetible), p. ej. --exclude '*.tmp'
+  -u, --update         sobrescribir en el destino solo los archivos más antiguos
+      --skip-existing  dejar tal cual los archivos que ya están en el destino
+  -c, --checksum       comparar los archivos por contenido, no por tamaño y fecha
+  -z, --compress       comprimir durante la transferencia (red lenta)
+      --via-ssh        servidor sin rsync: transferencia por ssh y tar (sin verificación)
+      --rsync-args 'A' parámetros adicionales para rsync
+  -y, --yes            sin preguntar (reflejar en un script o cron)
+  -q, --quiet          mostrar solo los errores
+      --json           progreso en líneas JSON (para scripts)""",
+        "copy": "Copia ORIGEN en la carpeta DESTINO. Los archivos modificados se transfieren de nuevo; los idénticos se omiten.",
+        "move": "Mueve ORIGEN a la carpeta DESTINO. El origen se elimina solo tras la transferencia y una verificación correcta.",
+        "mirror": "DESTINO/nombre-del-origen pasa a ser una copia exacta de ORIGEN: lo que sobre allí se elimina. Pide confirmación (--yes en scripts).",
+        "verify": "Compara ORIGEN con DESTINO/nombre-del-origen mediante sumas de comprobación. No cambia nada; devuelve el código 2 si hay diferencias.",
+        "ls": """rscc ls [RUTA…] [-a] [--json]
+Lista una carpeta de este equipo o de un servidor (server:/ruta, +favorito).
+  -a, --all   incluir archivos ocultos      --json   salida JSON""",
+        "compare": """rscc compare A B [-c] [--exclude PATRÓN] [--json]
+Compara dos carpetas (también en un servidor) y lista lo que solo está en un lado o es más reciente.
+  -c, --checksum   comparar también el contenido de los archivos del mismo tamaño
+Código 0 = coinciden, 2 = se encontraron diferencias.""",
+        "sum": """rscc sum ARCHIVO… [--sha256 | --md5 | --sha1 | --sha512 | --crc32]
+rscc sum --check SHA256SUMS
+Muestra las sumas de comprobación (por defecto SHA-256) en formato sha256sum, o verifica archivos
+según un archivo de sumas (formato sha256sum o BSD). Si algo no coincide, devuelve el código 2.""",
+        "rm": """rscc rm RUTA… [--permanent | --overwrite] [-y]
+Elimina elementos en este equipo (no en un servidor). Por defecto van a la Papelera.
+      --permanent   eliminar para siempre (no se puede deshacer)
+      --overwrite   sobrescribir con datos aleatorios y eliminar: los programas de recuperación habituales no restauran
+                    el archivo; fiable en memoria USB, tarjeta y disco duro, no en SSD ni en disco de red.
+                    No se siguen los enlaces; un archivo con otro nombre (enlace duro) no se sobrescribe. Ctrl+C cancela.
+  -y, --yes         sin pregunta (si no, pregunta; --overwrite pide resolver una pequeña suma)""",
+        "wipe-device": """rscc wipe-device [DISPOSITIVO] [--fs exfat|fat32] [--name NOMBRE] [--method format|overwrite] [-y]
+Borra TODA una memoria USB, tarjeta de memoria o disco externo: por defecto cada sector se sobrescribe con ceros
+(también el espacio libre y los archivos borrados antes) y se crea una única partición. Sin argumento, lista los
+dispositivos que se pueden borrar (memorias USB, tarjetas y discos USB externos, nunca un disco interno, un disco del
+sistema ni una partición; en Linux y Windows como máximo 2 TiB).
+      --method M        overwrite (por defecto): sobrescribir todo el dispositivo con ceros y formatear (lento);
+                        format: solo formatear (rápido; los datos antiguos se pueden recuperar con herramientas de recuperación)
+      --fs exfat|fat32  sistema de archivos de la nueva partición (por defecto exfat; FAT32 en Windows solo hasta 32 GB)
+      --name NOMBRE     nombre de la partición (exFAT como máximo 11 caracteres, FAT32 11 mayúsculas)
+  -y, --yes             sin pregunta: entonces solo muestra lo que se borra; sin terminal, --yes es obligatorio
+      --serial SN       con -y: número de serie del dispositivo (lo muestra rscc wipe-device)
+      --expect-size B   con -y en lugar de --serial: tamaño en bytes (junto con --expect-model)
+      --expect-model M  con -y en lugar de --serial: modelo del dispositivo (junto con --expect-size)
+Justo antes de escribir se comprueba que sigue siendo el mismo dispositivo (número de serie, tamaño, modelo). Ctrl+C cancela;
+el dispositivo queda entonces inutilizable hasta que se vuelva a formatear (rscc wipe-device DISPOSITIVO --method format).
+En macOS, mientras espera al sistema tras cancelar, un segundo Ctrl+C (al menos 2 s después) detiene la espera; el dispositivo queda entonces sin formatear.
+Sin pregunta (-y) hay que indicar QUÉ se borra: --serial, o --expect-size y --expect-model; si no, se rechaza (código 3).
+Antes de preguntar muestra la línea completa del dispositivo (ruta, número de serie, tamaño, modelo, particiones). Ctrl+C antes de empezar a escribir no borra nada.
+Con honestidad: las memorias y tarjetas tienen su propio controlador, que oculta parte de la memoria; sobrescribir impide la
+recuperación con herramientas habituales (PhotoRec, Recuva…), no la lectura de los chips en un laboratorio. Para datos sensibles, use una memoria cifrada.
+Linux: hace falta UDisks2 (udisks2, gdbus). Windows: permiso de administrador (UAC). macOS: en la ventana de la aplicación.""",
+        "label-device": """rscc label-device [VOLUMEN] [NOMBRE]
+Renombra el volumen de una memoria USB, tarjeta de memoria o disco USB externo. Solo cambia el NOMBRE: sin formatear, sin
+cambios en las particiones, los archivos quedan intactos. Sin argumento lista los volúmenes que se pueden renombrar (los mismos
+dispositivos que para borrar: USB, SD y discos externos, nunca un disco interno o del sistema) y los que no, con el motivo.
+      --name NOMBRE    el nuevo nombre (en lugar del segundo argumento)
+VOLUMEN es un id (sdb1, E:, disk4s1), una ruta (/dev/sdb1), una letra de unidad o el nombre del volumen si es único.
+Reglas: FAT 11 caracteres como máximo sin acentos, en mayúsculas; exFAT 11 caracteres (11 bytes en macOS); NTFS 32;
+ext2/3/4 16 bytes; btrfs 255 bytes; XFS 12 bytes sin espacios. Un nombre nunca empieza por «-» y no tiene barras ni caracteres de control.
+En Linux un volumen FAT, exFAT, NTFS o XFS se desmonta un momento y se vuelve a montar (el punto de montaje sigue al nuevo nombre);
+si algo lo usa, se rechaza el cambio y no cambia nada. Si falta una herramienta (dosfstools, exfatprogs, ntfs-3g) se nombra.
+En Windows la letra de unidad no cambia; si Windows pide derechos de administrador, ejecute el programa como administrador.
+Justo antes de escribir comprueba que sigue siendo el mismo volumen. Sin confirmación. Código 0 = hecho, 1 = falló, 3 = uso incorrecto, 130 = interrumpido (Ctrl+C: el cambio se deja terminar para que el volumen no quede desmontado).""",
+        "fav": """rscc fav [--json]
+rscc fav add RUTA [--name NOMBRE]
+rscc fav remove NOMBRE|RUTA
+Carpetas y servidores favoritos – la misma lista que en la ventana de la app. En los comandos se usan como +nombre.
+En un servidor sin ventana la lista se guarda donde la ventana la encuentre si se instala más tarde. Las contraseñas
+nunca se guardan en favoritos.""",
+        "cast": """rscc cast [--to NOMBRE|IP] [--transcode] ARCHIVO…
+rscc cast --list
+Envía un vídeo, música, fotos o una presentación (PDF; PPTX, ODP mediante LibreOffice) a un televisor o proyector de la
+misma red (DLNA y Chromecast), sin cable. Una carpeta se sustituye por sus archivos multimedia (un solo nivel, por nombre).
+Teclas: espacio pausa · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- volumen · m silenciar · n/p siguiente/anterior · g ir a un momento · s o q salir.
+      --list        solo muestra los dispositivos encontrados (nombre, tipo, modelo, dirección)
+      --to X        el dispositivo según parte de su nombre o su dirección (si no, el único encontrado, o se pregunta)
+      --transcode   convertir para la TV (ffmpeg) cuando no puede reproducir el archivo; si no, se intenta una vez si lo rechaza
+El ordenador permanece activo mientras se envía; el servidor se cierra al final. El cortafuegos puede pedir permitir las conexiones entrantes.
+Código 0 = hecho, 1 = no se encontró dispositivo o falló, 3 = mal uso, 130 = interrumpido (Ctrl+C).""",
+        "cast-serve": """rscc cast-serve
+Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
+        "policy": """rscc policy
+rscc policy saved-passwords on|off
+Contraseñas de servidor guardadas para todo el equipo. Solo root o un administrador puede cambiarlo (sudo, en Windows un
+terminal «como administrador»); se escribe en /etc/rsync-commander/policy.conf (Windows: %ProgramData%\\Rsync
+Commander\\policy.conf). Prohibido: ningún usuario guarda una contraseña ni usa una desde un monedero: se pide cada vez.
+Las contraseñas ya guardadas permanecen en los monederos de los usuarios (no se usan); cada uno debe eliminarlas él
+mismo. Por ssh y sin escritorio, el monedero no se usa nunca.""",
+        "ui": """rscc ui [IZQUIERDO [DERECHO]]
+Dos paneles como en mc. Sin rutas se abren las carpetas de la vez anterior. Rutas: locales, server:/ruta, +nombre.
+Tab panel, Enter abrir, F5 copiar, F6 mover, F7 nueva carpeta, F8 eliminar, F9 menú,
+F10 salir, F1 todas las teclas. Si el terminal no envía las teclas F: Esc y un dígito (Esc 5 = F5).
+rscc ui --default     rscc solo abre a partir de ahora los dos paneles (no en scripts ni en cron;
+                      el primer rscc solo en un terminal lo pregunta una vez)
+rscc ui --no-default  rscc solo vuelve a mostrar el resumen de comandos""",
+    },
+    "cs": {
+        "main": """rscc {version} – Rsync Commander v terminálu
+
+Použití:
+  rscc copy   ZDROJ… CÍL     kopírovat; po přenosu ověří obsah kontrolními součty
+  rscc move   ZDROJ… CÍL     přesunout; zdroj se smaže až po úspěšném ověření
+  rscc mirror ZDROJ CÍL      zrcadlit: cíl bude přesnou kopií (co ve zdroji není, se v cíli smaže)
+  rscc verify ZDROJ CÍL      jen porovnat kontrolními součty, nic nemění
+  rscc compare A B           rozdíly mezi dvěma složkami
+  rscc ls [CESTA…]           výpis složky (i server:/cesta)
+  rscc sum SOUBOR…           kontrolní součty (--sha256, --md5, --sha1, --sha512, --crc32, --check SOUBOR)
+  rscc fav                   oblíbené položky z aplikace
+  rscc rm CESTA…             smazat: do Koše, --permanent natrvalo, --overwrite přepsat a smazat
+  rscc wipe-device …         vymazat USB flash disk, paměťovou kartu nebo externí disk (přepsat nulami a naformátovat, nebo jen naformátovat)
+  rscc label-device …        přejmenovat USB flash disk, paměťovou kartu nebo externí disk (jen název, soubory zůstanou)
+  rscc cast [--to X] SOUBOR…  poslat video, fotky nebo prezentaci na TV či projektor (DLNA, Chromecast): rscc cast --help
+  rscc mcp                   nástroje pro aplikace s AI (Claude …): rscc mcp --help
+  rscc ui [LEVÝ [PRAVÝ]]     dva panely jako v mc (F5 kopírovat, F6 přesunout, F10 konec)
+  rscc policy                uložená hesla pro celý počítač (změna: sudo rscc policy saved-passwords on|off)
+
+Cesty:
+  /místní/cesta  ~/Foto  C:\\Data        soubory na tomto počítači
+  server:/cesta  user@server:/cesta    server přes ssh (port a klíč se berou z aplikace)
+  +jméno  +jméno/podsložka             oblíbená položka podle jména (seznam: rscc fav)
+  ZDROJ s lomítkem na konci (Foto/)    přenese se obsah složky, ne složka
+
+Kopíruje se DO cíle: rscc copy ~/Foto +zaloha  →  zaloha/Foto
+
+Návratové kódy: 0 hotovo, 1 chyba, 2 nalezeny rozdíly, 3 špatné použití, 4 server nedostupný
+nebo přihlášení selhalo, 130 přerušeno.
+Nápověda k příkazu: rscc PŘÍKAZ --help · návod: man rscc""",
+        "transfer": """rscc {mode} {sources} CÍL [volby]
+{what}
+
+Volby:
+  -n, --dry-run        nanečisto: ukáže, co by se stalo, nic nemění
+      --no-verify      bez ověření kontrolními součty po přenosu
+      --contents       přenést obsah složky (jako lomítko na konci zdroje)
+      --bw MB          limit rychlosti v MB/s (např. --bw 10)
+      --exclude VZOR   vynechat soubory podle vzoru (lze opakovat), např. --exclude '*.tmp'
+  -u, --update         v cíli přepsat jen starší soubory
+      --skip-existing  soubory, které v cíli už jsou, nechat být
+  -c, --checksum       porovnávat soubory podle obsahu, ne podle velikosti a času
+  -z, --compress       komprimovat při přenosu (pomalá síť)
+      --via-ssh        server bez rsyncu: přenos přes ssh a tar (bez ověření)
+      --rsync-args 'A' další parametry pro rsync
+  -y, --yes            bez dotazu (zrcadlení ve skriptu nebo v cronu)
+  -q, --quiet          vypsat jen chyby
+      --json           průběh po řádcích v JSON (pro skripty)""",
+        "copy": "Zkopíruje ZDROJ do složky CÍL. Změněné soubory se přenesou znovu, stejné se přeskočí.",
+        "move": "Přesune ZDROJ do složky CÍL. Zdroj se smaže až po přenosu a úspěšném ověření.",
+        "mirror": "CÍL/jméno-zdroje bude přesnou kopií ZDROJE: co tam navíc je, se smaže. Ptá se na potvrzení (ve skriptu --yes).",
+        "verify": "Porovná ZDROJ s CÍL/jméno-zdroje kontrolními součty. Nic nemění; při rozdílech vrátí kód 2.",
+        "ls": """rscc ls [CESTA…] [-a] [--json]
+Vypíše složku na tomto počítači nebo na serveru (server:/cesta, +oblíbená).
+  -a, --all   i skryté soubory      --json   výstup v JSON""",
+        "compare": """rscc compare A B [-c] [--exclude VZOR] [--json]
+Porovná dvě složky (i na serveru) a vypíše, co je jen na jedné straně nebo novější.
+  -c, --checksum   porovnat i obsah stejně velkých souborů
+Kód 0 = shodují se, 2 = nalezeny rozdíly.""",
+        "sum": """rscc sum SOUBOR… [--sha256 | --md5 | --sha1 | --sha512 | --crc32]
+rscc sum --check SHA256SUMS
+Vypíše kontrolní součty (výchozí je SHA-256) ve formátu sha256sum, nebo ověří soubory podle
+souboru se součty (formát sha256sum i BSD). Při neshodě vrátí kód 2.""",
+        "rm": """rscc rm CESTA… [--permanent | --overwrite] [-y]
+Smaže položky na tomto počítači (ne na serveru). Výchozí je přesun do Koše.
+      --permanent   smazat natrvalo (nedá se vrátit)
+      --overwrite   přepsat náhodnými daty a smazat – běžné záchranné programy soubor neobnoví;
+                    spolehlivé na USB klíči, kartě a pevném disku, ne na SSD ani síťovém disku.
+                    Odkazy se nesledují, soubor s dalším jménem (pevný odkaz) se nepřepíše. Ctrl+C zruší.
+  -y, --yes         bez dotazu (jinak se ptá; u --overwrite je třeba spočítat malý součet)""",
+        "wipe-device": """rscc wipe-device [ZAŘÍZENÍ] [--fs exfat|fat32] [--name NÁZEV] [--method format|overwrite] [-y]
+Vymaže CELÝ USB flash disk, paměťovou kartu nebo externí disk: ve výchozím režimu se každý sektor přepíše nulami (i volné místo
+a staré smazané soubory) a vytvoří se jeden oddíl. Bez argumentu vypíše zařízení, která lze vymazat (USB flash disky,
+karty a externí USB disky, nikdy interní disk, systémový disk ani oddíl; v Linuxu a Windows nejvýše 2 TiB).
+      --method M        overwrite (výchozí): přepsat celé zařízení nulami a naformátovat (pomalé);
+                        format: jen naformátovat (rychlé; stará data lze obnovit nástroji pro obnovu)
+      --fs exfat|fat32  souborový systém nového oddílu (výchozí exfat; FAT32 ve Windows jen do 32 GB)
+      --name NÁZEV      název oddílu (exFAT nejvýše 11 znaků, FAT32 11 velkých písmen)
+  -y, --yes             bez otázky – pak se jen vypíše, co se maže; bez terminálu je --yes nutné
+      --serial SN       při -y: sériové číslo zařízení (vypíše ho rscc wipe-device)
+      --expect-size B   při -y místo --serial: velikost v bajtech (spolu s --expect-model)
+      --expect-model M  při -y místo --serial: model zařízení (spolu s --expect-size)
+Těsně před zápisem se ověří, že je to stále stejné zařízení (sériové číslo, velikost, model). Ctrl+C zruší,
+zařízení pak zůstane nepoužitelné, dokud se znovu nenaformátuje (rscc wipe-device ZAŘÍZENÍ --method format).
+V macOS, když po zrušení čeká na systém, druhé Ctrl+C (nejméně o 2 s později) čekání ukončí; zařízení pak zůstane nenaformátované.
+Bez otázky (-y) je třeba říct, CO se maže: --serial, nebo --expect-size a --expect-model; jinak odmítne (kód 3).
+Před otázkou vypíše celý řádek o zařízení (cesta, sériové číslo, velikost, model, oddíly). Ctrl+C před začátkem zápisu nic nesmaže.
+Upřímně: flash disky a karty mají vlastní řadič, který část paměti skrývá; přepsání zabrání obnově běžnými
+nástroji (PhotoRec, Recuva…), ne laboratornímu čtení čipů. Pro citlivá data šifrovaný flash disk.
+Linux: je třeba UDisks2 (udisks2, gdbus). Windows: potvrzení správce (UAC). macOS: v okně aplikace.""",
+        "label-device": """rscc label-device [SVAZEK] [NÁZEV]
+Přejmenuje svazek USB flash disku, paměťové karty nebo externího USB disku. Mění se POUZE název: žádné formátování, žádné změny
+oddílů, soubory zůstanou nedotčené. Bez argumentu vypíše svazky, které lze přejmenovat (stejná zařízení jako při mazání:
+USB, SD a externí disky, nikdy interní ani systémový disk), a ty, které nelze, s důvodem.
+      --name NÁZEV     nový název (místo druhého argumentu)
+SVAZEK je id (sdb1, E:, disk4s1), cesta (/dev/sdb1), písmeno jednotky nebo název svazku, pokud je jednoznačný.
+Pravidla: FAT nejvýše 11 znaků bez diakritiky, velkými písmeny; exFAT 11 znaků (na macOS 11 bajtů); NTFS 32;
+ext2/3/4 16 bajtů; btrfs 255 bajtů; XFS 12 bajtů bez mezer. Název nikdy nezačíná „-“ a nemá lomítka ani řídicí znaky.
+Na Linuxu se svazek FAT, exFAT, NTFS a XFS na okamžik odpojí a znovu připojí (přípojný bod se změní podle nového názvu);
+pokud ho něco používá, přejmenování se odmítne a nic se nezmění. Chybějící nástroj (dosfstools, exfatprogs, ntfs-3g) se vypíše.
+Ve Windows písmeno jednotky zůstane; pokud Windows žádá práva správce, spusťte program jako správce.
+Těsně před zápisem se ověří, že jde stále o tentýž svazek. Bez potvrzování. Kód 0 = hotovo, 1 = selhalo, 3 = špatné použití, 130 = přerušeno (Ctrl+C: přejmenování se nechá dokončit, aby svazek nezůstal odpojený).""",
+        "fav": """rscc fav [--json]
+rscc fav add CESTA [--name JMÉNO]
+rscc fav remove JMÉNO|CESTA
+Oblíbené složky a servery – stejný seznam jako v okně aplikace. V příkazech je lze použít jako +jméno.
+Na serveru bez okna se seznam uloží tam, kde ho okno najde, až ho někdo doinstaluje. Hesla se do oblíbených
+nikdy neukládají.""",
+        "cast": """rscc cast [--to NÁZEV|IP] [--transcode] SOUBOR…
+rscc cast --list
+Pošle video, hudbu, fotky nebo prezentaci (PDF; PPTX, ODP přes LibreOffice) na televizi nebo projektor ve stejné síti
+(DLNA i Chromecast), bez kabelu. Složka se rozbalí na své soubory s médii (jedna úroveň, podle jména).
+Ovládání z klávesnice: mezerník pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- hlasitost · m ztlumit · n/p další/předchozí · g skok na čas · s nebo q konec.
+      --list        jen vypíše nalezená zařízení (jméno, druh, model, adresa)
+      --to X        zařízení podle části jména nebo adresy (jinak se vybere jediné nalezené, nebo se zeptá)
+      --transcode   převést pro TV (ffmpeg), když televize soubor neumí přehrát; jinak se to zkusí samo, pokud ho odmítne
+Počítač zůstane vzhůru, dokud se vysílá; po skončení se server zavře. Firewall se může zeptat na povolení příchozích spojení.
+Kód 0 = hotovo, 1 = zařízení se nenašlo nebo selhalo, 3 = špatné použití, 130 = přerušeno (Ctrl+C).""",
+        "cast-serve": """rscc cast-serve
+Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
+        "policy": """rscc policy
+rscc policy saved-passwords on|off
+Uložená hesla k serverům pro celý počítač. Změnit je může jen root nebo správce (sudo, ve Windows terminál „jako
+správce“); zapíše se do /etc/rsync-commander/policy.conf (Windows: %ProgramData%\\Rsync Commander\\policy.conf).
+Zakázáno: žádný uživatel si heslo neuloží ani ho nepoužije z peněženky – ptá se pokaždé. Už uložená hesla zůstanou
+v peněženkách uživatelů (nepoužijí se); smazat si je musí každý sám. Přes ssh a bez plochy se peněženka nepoužije nikdy.""",
+        "ui": """rscc ui [LEVÝ [PRAVÝ]]
+Dva panely jako v mc. Bez cest se otevřou složky z minula. Cesty: místní, server:/cesta, +jméno.
+Tab panel, Enter otevřít, F5 kopírovat, F6 přesunout, F7 nová složka, F8 smazat, F9 nabídka,
+F10 konec, F1 všechny klávesy. Když terminál F-klávesy neposílá: Esc a číslice (Esc 5 = F5).
+rscc ui --default     samotné rscc od nynějška otevře dva panely (ve skriptech a v cronu ne;
+                      první samotné rscc v terminálu se na to jednou zeptá)
+rscc ui --no-default  samotné rscc znovu vypíše přehled příkazů""",
+    },
+    "pl": {
+        "main": """rscc {version} – Rsync Commander w terminalu
+
+Użycie:
+  rscc copy   ŹRÓDŁO… CEL    kopiuj; po transferze weryfikuje zawartość sumami kontrolnymi
+  rscc move   ŹRÓDŁO… CEL    przenieś; źródło jest usuwane dopiero po udanej weryfikacji
+  rscc mirror ŹRÓDŁO CEL     lustro: cel stanie się dokładną kopią (czego nie ma w źródle, to w celu się usuwa)
+  rscc verify ŹRÓDŁO CEL     tylko porównaj sumami kontrolnymi, niczego nie zmienia
+  rscc compare A B           różnice między dwoma folderami
+  rscc ls [ŚCIEŻKA…]         lista folderu (także server:/ścieżka)
+  rscc sum PLIK…             sumy kontrolne (--sha256, --md5, --sha1, --sha512, --crc32, --check PLIK)
+  rscc fav                   ulubione z aplikacji
+  rscc rm ŚCIEŻKA…           usuń: do Kosza, --permanent na stałe, --overwrite nadpisz i usuń
+  rscc wipe-device …         wymazać pendrive, kartę pamięci lub dysk zewnętrzny (nadpisać zerami i sformatować, albo tylko sformatować)
+  rscc label-device …        zmienić nazwę pendrive'a, karty pamięci lub dysku zewnętrznego (tylko nazwa, pliki zostają)
+  rscc cast [--to X] PLIK…    wysłać wideo, zdjęcia lub prezentację na telewizor lub projektor (DLNA, Chromecast): rscc cast --help
+  rscc mcp                   narzędzia dla aplikacji AI (Claude …): rscc mcp --help
+  rscc ui [LEWY [PRAWY]]     dwa panele jak w mc (F5 kopiuj, F6 przenieś, F10 koniec)
+  rscc policy                zapisane hasła dla całego komputera (zmiana: sudo rscc policy saved-passwords on|off)
+
+Ścieżki:
+  /lokalna/ścieżka  ~/Zdjęcia  C:\\Data   pliki na tym komputerze
+  server:/ścieżka  user@server:/ścieżka  serwer przez ssh (port i klucz pochodzą z aplikacji)
+  +nazwa  +nazwa/podfolder               ulubiona pozycja według nazwy (lista: rscc fav)
+  ŹRÓDŁO z ukośnikiem na końcu (Zdjęcia/)  przesyłana jest zawartość folderu, nie folder
+
+Kopiuje się DO celu: rscc copy ~/Zdjęcia +zaloha  →  zaloha/Zdjęcia
+
+Kody wyjścia: 0 gotowe, 1 błąd, 2 znaleziono różnice, 3 błędne użycie, 4 serwer niedostępny
+lub logowanie nie powiodło się, 130 przerwano.
+Pomoc do polecenia: rscc POLECENIE --help · instrukcja: man rscc""",
+        "transfer": """rscc {mode} {sources} CEL [opcje]
+{what}
+
+Opcje:
+  -n, --dry-run        próba: pokazuje, co by się stało, niczego nie zmienia
+      --no-verify      bez weryfikacji sumami kontrolnymi po transferze
+      --contents       prześlij zawartość folderu (jak ukośnik na końcu źródła)
+      --bw MB          limit prędkości w MB/s (np. --bw 10)
+      --exclude WZORZEC pomiń pliki pasujące do wzorca (można powtarzać), np. --exclude '*.tmp'
+  -u, --update         w celu nadpisz tylko starsze pliki
+      --skip-existing  pliki, które już są w celu, zostaw w spokoju
+  -c, --checksum       porównuj pliki według zawartości, nie według rozmiaru i czasu
+  -z, --compress       kompresuj podczas transferu (wolna sieć)
+      --via-ssh        serwer bez rsync: transfer przez ssh i tar (bez weryfikacji)
+      --rsync-args 'A' dodatkowe parametry dla rsync
+  -y, --yes            bez pytania (lustro w skrypcie lub cronie)
+  -q, --quiet          wypisz tylko błędy
+      --json           postęp w wierszach JSON (dla skryptów)""",
+        "copy": "Kopiuje ŹRÓDŁO do folderu CEL. Zmienione pliki są przesyłane ponownie, takie same są pomijane.",
+        "move": "Przenosi ŹRÓDŁO do folderu CEL. Źródło jest usuwane dopiero po transferze i udanej weryfikacji.",
+        "mirror": "CEL/nazwa-źródła stanie się dokładną kopią ŹRÓDŁA: wszystko, co tam jest nadmiarowe, zostanie usunięte. Pyta o potwierdzenie (w skrypcie --yes).",
+        "verify": "Porównuje ŹRÓDŁO z CEL/nazwa-źródła sumami kontrolnymi. Niczego nie zmienia; przy różnicach zwraca kod 2.",
+        "ls": """rscc ls [ŚCIEŻKA…] [-a] [--json]
+Wypisuje folder na tym komputerze lub na serwerze (server:/ścieżka, +ulubiona).
+  -a, --all   także ukryte pliki      --json   wyjście JSON""",
+        "compare": """rscc compare A B [-c] [--exclude WZORZEC] [--json]
+Porównuje dwa foldery (także na serwerze) i wypisuje, co jest tylko po jednej stronie lub nowsze.
+  -c, --checksum   porównaj także zawartość plików o tym samym rozmiarze
+Kod 0 = są zgodne, 2 = znaleziono różnice.""",
+        "sum": """rscc sum PLIK… [--sha256 | --md5 | --sha1 | --sha512 | --crc32]
+rscc sum --check SHA256SUMS
+Wypisuje sumy kontrolne (domyślnie SHA-256) w formacie sha256sum albo weryfikuje pliki według
+pliku z sumami (format sha256sum i BSD). Przy niezgodności zwraca kod 2.""",
+        "rm": """rscc rm ŚCIEŻKA… [--permanent | --overwrite] [-y]
+Usuwa elementy na tym komputerze (nie na serwerze). Domyślnie trafiają do Kosza.
+      --permanent   usuń na stałe (nie da się cofnąć)
+      --overwrite   nadpisz losowymi danymi i usuń – zwykłe programy do odzyskiwania nie przywrócą pliku;
+                    niezawodne na pendrivie, karcie i dysku twardym, nie na SSD ani dysku sieciowym.
+                    Dowiązania nie są śledzone, plik z inną nazwą (dowiązanie twarde) nie jest nadpisywany. Ctrl+C anuluje.
+  -y, --yes         bez pytania (inaczej pyta; przy --overwrite trzeba obliczyć małą sumę)""",
+        "wipe-device": """rscc wipe-device [URZĄDZENIE] [--fs exfat|fat32] [--name NAZWA] [--method format|overwrite] [-y]
+Wymazuje CAŁY pendrive, kartę pamięci lub dysk zewnętrzny: domyślnie każdy sektor zostaje nadpisany zerami (także
+wolne miejsce i dawno usunięte pliki) i powstaje jedna partycja. Bez argumentu wypisuje urządzenia, które można
+wymazać (pendrive’y, karty i zewnętrzne dyski USB, nigdy dysk wewnętrzny, dysk systemowy ani partycja; w systemach
+Linux i Windows najwyżej 2 TiB).
+      --method M        overwrite (domyślnie): nadpisać całe urządzenie zerami i sformatować (wolno);
+                        format: tylko sformatować (szybko; stare dane można odzyskać narzędziami do odzyskiwania)
+      --fs exfat|fat32  system plików nowej partycji (domyślnie exfat; FAT32 w systemie Windows tylko do 32 GB)
+      --name NAZWA      nazwa partycji (exFAT najwyżej 11 znaków, FAT32 11 wielkich liter)
+  -y, --yes             bez pytania – wtedy tylko wypisuje, co zostanie wymazane; bez terminala --yes jest konieczne
+      --serial SN       przy -y: numer seryjny urządzenia (wypisuje go rscc wipe-device)
+      --expect-size B   przy -y zamiast --serial: rozmiar w bajtach (razem z --expect-model)
+      --expect-model M  przy -y zamiast --serial: model urządzenia (razem z --expect-size)
+Tuż przed zapisem sprawdzane jest, czy to nadal to samo urządzenie (numer seryjny, rozmiar, model). Ctrl+C anuluje;
+urządzenie pozostaje wtedy bezużyteczne, dopóki nie zostanie sformatowane ponownie (rscc wipe-device URZĄDZENIE --method format).
+W macOS, gdy po anulowaniu czeka na system, drugie Ctrl+C (co najmniej 2 s później) kończy oczekiwanie; urządzenie pozostaje wtedy niesformatowane.
+Bez pytania (-y) trzeba podać, CO jest wymazywane: --serial albo --expect-size i --expect-model; inaczej odmówi (kod 3).
+Przed pytaniem wypisuje pełny wiersz urządzenia (ścieżka, numer seryjny, rozmiar, model, partycje). Ctrl+C przed rozpoczęciem zapisu niczego nie kasuje.
+Uczciwie: pendrive’y i karty mają własny kontroler, który ukrywa część pamięci; nadpisanie uniemożliwia odzyskanie
+zwykłymi narzędziami (PhotoRec, Recuva…), ale nie odczyt układów w laboratorium. Przy wrażliwych danych używaj zaszyfrowanego pendrive’a.
+Linux: potrzebny UDisks2 (udisks2, gdbus). Windows: zgoda administratora (UAC). macOS: w oknie aplikacji.""",
+        "label-device": """rscc label-device [WOLUMIN] [NAZWA]
+Zmienia nazwę woluminu pendrive'a, karty pamięci lub zewnętrznego dysku USB. Zmienia się TYLKO nazwa: bez formatowania, bez
+zmian partycji, pliki zostają nietknięte. Bez argumentu wypisuje woluminy, których nazwę można zmienić (te same urządzenia
+co przy wymazywaniu: USB, SD i dyski zewnętrzne, nigdy dysk wewnętrzny ani systemowy), oraz te, których nie można, z powodem.
+      --name NAZWA     nowa nazwa (zamiast drugiego argumentu)
+WOLUMIN to id (sdb1, E:, disk4s1), ścieżka (/dev/sdb1), litera dysku lub nazwa woluminu, jeśli jest jednoznaczna.
+Zasady: FAT najwyżej 11 znaków bez znaków diakrytycznych, wielkimi literami; exFAT 11 znaków (na macOS 11 bajtów); NTFS 32;
+ext2/3/4 16 bajtów; btrfs 255 bajtów; XFS 12 bajtów bez spacji. Nazwa nigdy nie zaczyna się od „-” i nie ma ukośników ani znaków sterujących.
+W Linuksie wolumin FAT, exFAT, NTFS lub XFS jest na chwilę odmontowywany i montowany ponownie (punkt montowania zmienia się wraz z nazwą);
+jeśli coś go używa, zmiana nazwy zostaje odrzucona i nic się nie zmienia. Brakujące narzędzie (dosfstools, exfatprogs, ntfs-3g) zostaje wskazane.
+W Windows litera dysku zostaje; jeśli Windows żąda praw administratora, uruchom program jako administrator.
+Tuż przed zapisem sprawdza, czy to nadal ten sam wolumin. Bez potwierdzania. Kod 0 = gotowe, 1 = niepowodzenie, 3 = złe użycie, 130 = przerwano (Ctrl+C: zmiana nazwy zostaje dokończona, by wolumin nie został odmontowany).""",
+        "fav": """rscc fav [--json]
+rscc fav add ŚCIEŻKA [--name NAZWA]
+rscc fav remove NAZWA|ŚCIEŻKA
+Ulubione foldery i serwery – ta sama lista co w oknie aplikacji. W poleceniach można ich używać jako +nazwa.
+Na serwerze bez okna lista zapisuje się tam, gdzie okno ją znajdzie, jeśli ktoś je później doinstaluje. Hasła
+nigdy nie są zapisywane w ulubionych.""",
+        "cast": """rscc cast [--to NAZWA|IP] [--transcode] PLIK…
+rscc cast --list
+Wysyła wideo, muzykę, zdjęcia lub prezentację (PDF; PPTX, ODP przez LibreOffice) na telewizor lub projektor w tej samej
+sieci (DLNA i Chromecast), bez kabla. Folder zostaje zastąpiony swoimi plikami multimedialnymi (jeden poziom, wg nazwy).
+Sterowanie z klawiatury: spacja pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- głośność · m wycisz · n/p następny/poprzedni · g skok do czasu · s lub q koniec.
+      --list        tylko wypisuje znalezione urządzenia (nazwa, rodzaj, model, adres)
+      --to X        urządzenie wg części nazwy lub adresu (inaczej wybierane jest jedyne znalezione albo program pyta)
+      --transcode   konwertuj dla telewizora (ffmpeg), gdy nie umie odtworzyć pliku; inaczej próbuje tego sam, jeśli go odrzuci
+Komputer pozostaje aktywny podczas wysyłania; po zakończeniu serwer się zamyka. Zapora może zapytać o zgodę na połączenia przychodzące.
+Kod 0 = gotowe, 1 = nie znaleziono urządzenia lub niepowodzenie, 3 = złe użycie, 130 = przerwano (Ctrl+C).""",
+        "cast-serve": """rscc cast-serve
+Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
+        "policy": """rscc policy
+rscc policy saved-passwords on|off
+Zapisane hasła do serwerów dla całego komputera. Zmienić je może tylko root lub administrator (sudo, w Windows terminal
+„jako administrator”); zapisuje się w /etc/rsync-commander/policy.conf (Windows: %ProgramData%\\Rsync Commander\\policy.conf).
+Zabronione: żaden użytkownik nie zapisuje hasła ani nie używa go z portfela – pytanie za każdym razem. Już zapisane
+hasła pozostają w portfelach użytkowników (nie są używane); każdy musi je usunąć sam. Przez ssh i bez pulpitu portfel
+nie jest nigdy używany.""",
+        "ui": """rscc ui [LEWY [PRAWY]]
+Dwa panele jak w mc. Bez ścieżek otwierają się foldery z ostatniego razu. Ścieżki: lokalne, server:/ścieżka, +nazwa.
+Tab panel, Enter otwórz, F5 kopiuj, F6 przenieś, F7 nowy folder, F8 usuń, F9 menu,
+F10 koniec, F1 wszystkie klawisze. Gdy terminal nie wysyła klawiszy F: Esc i cyfra (Esc 5 = F5).
+rscc ui --default     samo rscc odtąd otwiera dwa panele (nie w skryptach ani w cronie;
+                      pierwsze samo rscc w terminalu zapyta o to raz)
+rscc ui --no-default  samo rscc znów wypisuje przegląd poleceń""",
+    },
+}
+
+
+PAIR_HELP = {
+    "sk": """rscc pair check|setup|forget SERVER_A[:CESTA] SERVER_B[:CESTA] [--yes]
+Prenos priamo medzi dvoma servermi (rscc copy srvA:/x srvB:/y): rsync beží na serveri A a posiela na B.
+  check    zistí, či sa A na B prihlási a prenos pôjde priamo
+  setup    po potvrdení: na A sa vytvorí kľúč ~/.ssh/rsync-commander-… (bez hesla) a jeho verejná časť
+           sa pridá na B do ~/.ssh/authorized_keys – kto ovláda A, dostane sa ním potom aj na B
+  forget   zruší to: riadok kľúča na B a kľúč na A
+  -y, --yes   bez otázky (setup, forget)
+Keď priamy prenos nejde, rscc copy … --via-host prenesie súbory cez tento počítač.""",
+    "en": """rscc pair check|setup|forget SERVER_A[:PATH] SERVER_B[:PATH] [--yes]
+Transfer directly between two servers (rscc copy srvA:/x srvB:/y): rsync runs on server A and sends to B.
+  check    finds out whether A can log in to B so the transfer can go directly
+  setup    after confirmation: a key ~/.ssh/rsync-commander-… (no passphrase) is created on A and its public
+           part is added to ~/.ssh/authorized_keys on B – whoever controls A can then use it to reach B
+  forget   undoes it: the key line on B and the key on A
+  -y, --yes   no question (setup, forget)
+When a direct transfer is not possible, rscc copy … --via-host moves the files through this computer.""",
+}
+
+SOURCE_WORD = {"sk": "ZDROJ", "en": "SOURCE", "fr": "SOURCE", "es": "ORIGEN", "cs": "ZDROJ", "pl": "ŹRÓDŁO"}
+
+
+def help_text(topic: str = "main") -> str:
+    if topic == "pair":
+        return PAIR_HELP.get(LANG_CODE, PAIR_HELP["en"])
+    table = HELP.get(LANG_CODE, HELP["en"])
+    if topic in ("copy", "move", "mirror", "verify"):
+        many = topic in ("copy", "move")
+        sources = SOURCE_WORD.get(LANG_CODE, "SOURCE") + ("…" if many else "")
+        return table["transfer"].format(mode=topic, what=table[topic], sources=sources)
+    return (table.get(topic) or HELP["en"].get(topic) or table["main"]).format(version=VERSION)
+
+
+# MARK: - Spustenie -------------------------------------------------------------------------------
+
+# MARK: - Poslať do TV alebo projektora (rsc_cast.py) ---------------------------------------------
+
+def cast_engine():
+    import rsc_cast
+    rsc_cast.T = T
+    EN.update(rsc_cast.EN_TEXTS)
+    return rsc_cast
+
+
+def cast_expand(paths: list[str], engine) -> tuple[list[str], list[str]]:
+    """Súbory z príkazu: priečinok sa rozbalí na svoje súbory s médiami (jedna úroveň, podľa mena), nepodporované sa
+    preskočia s poznámkou. -> (absolútne cesty, poznámky)"""
+    out: list[str] = []
+    notes: list[str] = []
+    for raw in paths:
+        full = os.path.abspath(raw)
+        if os.path.isdir(full) and not os.path.islink(full):
+            try:
+                names = sorted(os.listdir(full), key=str.lower)
+            except OSError:
+                notes.append(T("Priečinok sa nedá prečítať: %s") % safe(raw))
+                continue
+            for name in names:
+                child = os.path.join(full, name)
+                if not name.startswith(".") and engine.classify(child) and os.path.isfile(child) and not os.path.islink(child):
+                    out.append(child)
+            continue
+        if not os.path.isfile(full):
+            raise UsageError(T("Súbor neexistuje: %s") % safe(raw))
+        if engine.classify(full) is None:
+            notes.append(T("Preskočené (nepodporovaný druh): %s") % safe(raw))
+            continue
+        out.append(os.path.realpath(full))   # súbor vybral používateľ sám; server odkazy nenasleduje, preto skutočná cesta
+    return out, notes
+
+
+def cast_pick(devices: list[dict], want: str | None, tty: bool) -> dict | None:
+    """Zariadenie podľa --to (adresa alebo časť mena); bez --to jediné nájdené, inak sa pýta (v termináli)."""
+    if want:
+        needle = want.lower()
+        hits = [d for d in devices if d["host"] == want or needle in d["name"].lower()]
+        return hits[0] if hits else None
+    if len(devices) == 1:
+        return devices[0]
+    if not devices:
+        return None
+    if not tty:
+        raise UsageError(T("Nájdených je viac zariadení – vyberte jedno cez --to NÁZOV alebo IP (zoznam: rscc cast --list)."))
+    for number, device in enumerate(devices, 1):
+        print(f" {number:>2}  {safe(device['name'])}  ({device['kind']}, {safe(device['host'])})")
+    try:
+        answer = input(T("Na ktoré? (číslo): ")).strip()
+    except EOFError:
+        print()
+        return None
+    except KeyboardInterrupt:
+        print()
+        raise   # volajúci vráti 130
+    return devices[int(answer) - 1] if re.fullmatch(r"[0-9]{1,6}", answer) and 1 <= int(answer) <= len(devices) else None
+
+
+class CastKeys:
+    """Klávesy bez Enter z terminálu (POSIX: termios, Windows: msvcrt); inak riadkové príkazy. Šípky = left/right/up/down."""
+
+    def __init__(self):
+        self.queue: queue.Queue = queue.Queue()
+        self.mode = ""
+        self._fd = None
+        self._old = None
+        self._stop = threading.Event()
+
+    def start(self) -> bool:
+        if not (is_terminal(sys.stdin) and is_terminal(sys.stdout)):
+            return False
+        if ON_WINDOWS:
+            try:
+                import msvcrt
+            except ImportError:
+                return False
+            self.mode = "keys"
+            threading.Thread(target=self._windows, args=(msvcrt,), daemon=True).start()
+            return True
+        try:
+            import termios
+            import tty
+            self._fd = sys.stdin.fileno()
+            self._old = termios.tcgetattr(self._fd)
+            tty.setcbreak(self._fd)
+        except (ImportError, OSError, ValueError, AttributeError):
+            self.mode = "lines"
+            threading.Thread(target=self._lines, daemon=True).start()
+            return True
+        self.mode = "keys"
+        threading.Thread(target=self._posix, daemon=True).start()
+        return True
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._old is not None:
+            try:
+                import termios
+                termios.tcsetattr(self._fd, termios.TCSADRAIN, self._old)
+            except (ImportError, OSError, ValueError):
+                pass
+            self._old = None
+
+    def _posix(self) -> None:
+        import select as selector
+        while not self._stop.is_set():
+            try:
+                if not selector.select([self._fd], [], [], 0.2)[0]:
+                    continue
+                char = os.read(self._fd, 1).decode("utf-8", "ignore")
+            except (OSError, ValueError):
+                return
+            if char == "\x1b":
+                char = self._escape(selector)
+            if char:
+                self.queue.put(char)
+
+    def _escape(self, selector) -> str:
+        def nxt() -> str:
+            try:
+                return os.read(self._fd, 1).decode("utf-8", "ignore") if selector.select([self._fd], [], [], 0.05)[0] else ""
+            except (OSError, ValueError):
+                return ""
+        first = nxt()
+        if first not in ("[", "O"):
+            return "esc"
+        second = nxt()
+        params = ""
+        while second and (second.isdigit() or second == ";"):
+            params += second
+            second = nxt()
+        return {"A": "up", "B": "down", "C": "right", "D": "left"}.get(second, "") if not params else ""
+
+    def _windows(self, msvcrt) -> None:
+        while not self._stop.is_set():
+            if not msvcrt.kbhit():
+                time.sleep(0.05)
+                continue
+            char = msvcrt.getwch()
+            if char in ("\x00", "\xe0"):
+                char = {"H": "up", "P": "down", "K": "left", "M": "right"}.get(msvcrt.getwch(), "")
+            if char:
+                self.queue.put("esc" if char == "\x1b" else char)
+
+    def _lines(self) -> None:
+        words = {"pause": " ", "play": " ", "ff": "right", "rw": "left", "up": "up", "down": "down", "stop": "q",
+                 "next": "n", "prev": "p", "previous": "p", "mute": "m"}
+        while not self._stop.is_set():
+            try:
+                line = sys.stdin.readline()
+            except (OSError, ValueError):
+                return
+            if not line:
+                return
+            word = line.strip().lower()
+            if word.startswith("g ") or word.startswith("jump "):
+                self.queue.put(("goto", word.split(None, 1)[1]))
+            elif word in words:
+                self.queue.put(words[word])
+            elif word in ("+", "-", "m", "n", "p", "q", "s"):
+                self.queue.put(word)
+
+
+def parse_clock(text: str) -> float | None:
+    """„90“, „1:30“, „1:02:03“ → sekundy."""
+    parts = text.strip().split(":")
+    if not 1 <= len(parts) <= 3 or not all(re.fullmatch(r"[0-9]{1,6}", p) for p in parts):
+        return None
+    total = 0
+    for part in parts:
+        total = total * 60 + int(part)
+    return float(total)
+
+
+def clock(seconds) -> str:
+    if seconds is None:
+        return "--:--"
+    total = max(0, int(seconds))
+    return f"{total // 3600}:{total % 3600 // 60:02d}:{total % 60:02d}" if total >= 3600 else f"{total // 60}:{total % 60:02d}"
+
+
+def cast_line(status: dict) -> str:
+    state = {"playing": "▶", "paused": "⏸", "buffering": "…", "stopped": "■", "error": "!"}.get(status.get("state"), "?")
+    volume = status.get("volume")
+    text = (f"{state} {safe(status.get('title', ''))} [{status.get('index', 0) + 1}/{status.get('count', 1)}] "
+            f"{clock(status.get('position'))} / {clock(status.get('duration'))}")
+    if volume is not None:
+        text += f"  {'🔇' if status.get('muted') else '🔊'} {volume} %"
+    return text
+
+
+def terminate_as_interrupt():
+    """SIGTERM a SIGHUP (zatvorenie terminálu, ukončenie z appky) sa správajú ako Ctrl+C: vyjadrí ich výnimka, takže
+    bloky finally zastavia zariadenie, zavrú server, zmažú dočasné priečinky a vrátia terminál. Vráti staré obsluhy."""
+    old = {}
+
+    def handler(_signum, _frame):
+        raise KeyboardInterrupt
+
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        if number is None:
+            continue
+        try:
+            old[number] = signal.signal(number, handler)
+        except (ValueError, OSError):   # nie je hlavné vlákno
+            pass
+    return old
+
+
+def restore_signals(old: dict) -> None:
+    for number, handler in old.items():
+        try:
+            signal.signal(number, handler if handler is not None else signal.SIG_DFL)
+        except (ValueError, OSError):
+            pass
+
+
+def cmd_cast(args: list[str]) -> int:
+    old = terminate_as_interrupt()
+    try:
+        return cmd_cast_main(args)
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    finally:
+        restore_signals(old)
+
+
+def cmd_cast_main(args: list[str]) -> int:
+    positional, options = parse("cast", args, {"--list", "--transcode", "--help", "-h"}, valued=("--to",))
+    if options.get("--help") or options.get("-h"):
+        print(help_text("cast"))
+        return EXIT_OK
+    engine = cast_engine()
+    listing = bool(options.get("--list"))
+    if listing and positional:
+        raise UsageError(T("Použitie: rscc cast --list"))
+    if not listing and not positional:
+        raise UsageError(T("Použitie: rscc cast [--to NÁZOV|IP] [--transcode] SÚBOR…"))
+    paths: list[str] = []
+    if not listing:
+        paths, notes = cast_expand(positional, engine)
+        for note in notes:
+            print(note, file=sys.stderr)
+        if not paths:
+            raise UsageError(T("Nie je čo poslať."))
+    tty = is_terminal(sys.stdout)
+    print(T("Hľadám televízory a projektory v sieti…"), file=sys.stderr)
+    try:
+        devices = engine.discover(3.0)
+        want = (options.get("--to") or [None])[-1]
+        if want and not any(d["host"] == want or want.lower() in d["name"].lower() for d in devices):
+            probed = engine.probe_host(want)
+            devices = devices + ([probed] if probed else [])
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    if listing:
+        if not devices:
+            fail(T("Nenašiel som žiadne zariadenie (je zapnuté a v tej istej sieti? Firewall? VPN?)."))
+            return EXIT_FAILED
+        for device in devices:
+            print(f"{safe(device['name'])}\t{'Chromecast' if device['kind'] == 'chromecast' else 'DLNA'}\t"
+                  f"{safe(device['model'])}\t{safe(device['host'])}")
+        return EXIT_OK
+    try:
+        device = cast_pick(devices, (options.get("--to") or [None])[-1], tty and is_terminal(sys.stdin))
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    if device is None:
+        fail(T("Nenašiel som zariadenie (je zapnuté a v tej istej sieti? Firewall? VPN?)."))
+        return EXIT_FAILED
+    return cast_play(engine, device, paths, bool(options.get("--transcode")), tty)
+
+
+def cast_play(engine, device: dict, paths: list[str], transcode: bool, tty: bool) -> int:
+    keep_awake()
+    latest: dict = {}
+    changed = threading.Event()
+
+    def on_status(status: dict) -> None:
+        latest.update(status)
+        changed.set()
+
+    session = engine.CastSession(device, paths, ffmpeg=engine.find_tool("ffmpeg"), ffprobe=engine.find_tool("ffprobe"),
+                                 on_status=on_status, transcode=transcode)
+    keys = CastKeys()
+    interactive = False
+    typing: str | None = None
+    last_text = ""
+    last_draw = 0.0
+    result = EXIT_OK
+    try:
+        interactive = keys.start()
+        if interactive:
+            print(T("Medzerník pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- hlasitosť · m stlmiť · n/p ďalšie/predošlé · g skok na čas · s alebo q koniec"),
+                  file=sys.stderr)
+        session.start()
+        while not session.done.is_set():
+            try:
+                key = keys.queue.get(timeout=0.25)
+            except queue.Empty:
+                key = None
+            if key is not None:
+                if typing is not None:
+                    if key in ("\r", "\n"):
+                        target = parse_clock(typing)
+                        if target is not None:
+                            session.seek_to(target)
+                        typing = None
+                    elif key == "esc":
+                        typing = None
+                    elif key in ("\x7f", "\b"):
+                        typing = typing[:-1]
+                    elif isinstance(key, str) and len(key) == 1 and (key in "0123456789:") and len(typing) < 10:
+                        typing += key
+                elif isinstance(key, tuple):
+                    target = parse_clock(key[1])
+                    if target is not None:
+                        session.seek_to(target)
+                elif key == " ":
+                    session.toggle()
+                elif key == "left":
+                    session.seek_by(-10)
+                elif key == "right":
+                    session.seek_by(10)
+                elif key == "down":
+                    session.seek_by(-60)
+                elif key == "up":
+                    session.seek_by(60)
+                elif key in ("+", "="):
+                    session.volume_by(5)
+                elif key == "-":
+                    session.volume_by(-5)
+                elif key == "m":
+                    session.mute(not latest.get("muted"))
+                elif key == "n":
+                    session.next()
+                elif key == "p":
+                    session.previous()
+                elif key == "g":
+                    typing = ""
+                elif key in ("s", "q", "esc"):
+                    break
+            status = dict(latest)
+            if not status:
+                continue
+            text = cast_line(status)
+            if typing is not None:
+                text = T("Skok na čas (mm:ss alebo h:mm:ss, Enter): ") + typing
+            elif status.get("hint"):
+                text += "  – " + safe(status["hint"])
+            if tty and interactive:
+                if time.monotonic() - last_draw > 0.3 or text != last_text:
+                    width = shutil.get_terminal_size((100, 20)).columns - 1
+                    sys.stdout.write("\r\x1b[K" + text[:max(20, width)])
+                    sys.stdout.flush()
+                    last_draw, last_text = time.monotonic(), text
+            elif changed.is_set() and (status.get("state"), status.get("index"), status.get("hint")) != last_text:
+                last_text = (status.get("state"), status.get("index"), status.get("hint"))
+                print(text, flush=True)
+            changed.clear()
+    except KeyboardInterrupt:
+        result = EXIT_INTERRUPTED
+    finally:
+        keys.stop()
+        session.stop(wait=True)
+        if tty:
+            sys.stdout.write("\r\x1b[K")
+            sys.stdout.flush()
+    if latest.get("error"):
+        fail(str(latest["error"]))
+        return EXIT_FAILED
+    return result
+
+
+class CastServe:
+    """`rscc cast-serve`: jadro pre appku na macOS. JSON riadky: požiadavky na stdin, udalosti na stdout."""
+
+    MAX_LINE = 1 << 20
+
+    def __init__(self, stdin, stdout, engine):
+        self.stdin, self.stdout, self.engine = stdin, stdout, engine
+        self.lock = threading.Lock()
+        self.devices: dict[str, dict] = {}
+        self.session = None
+        self.dead = False
+        self.discovering = False
+
+    def emit(self, event: dict) -> None:
+        line = json.dumps(event, ensure_ascii=True, separators=(",", ":"), default=str)
+        with self.lock:
+            try:
+                self.stdout.write(line + "\n")
+                self.stdout.flush()
+            except (OSError, ValueError):
+                self.dead = True
+
+    def error(self, message: str) -> None:
+        self.emit({"event": "error", "message": str(message)[:300]})
+
+    def read_line(self) -> bytes | None:
+        """Jeden riadok (bez konca riadku); None = koniec vstupu; b"\\0" = riadok nad 1 MiB (zahodený)."""
+        line = self.stdin.readline(self.MAX_LINE + 1)
+        if not line:
+            return None
+        if len(line) > self.MAX_LINE and not line.endswith(b"\n"):
+            while True:
+                rest = self.stdin.readline(self.MAX_LINE)
+                if not rest or rest.endswith(b"\n"):
+                    break
+            return b"\0"
+        return line.rstrip(b"\r\n")
+
+    def run(self) -> int:
+        try:
+            while not self.dead:
+                line = self.read_line()
+                if line is None:
+                    break
+                if line == b"\0":
+                    self.error(T("Riadok je príliš dlhý."))
+                    continue
+                if not line.strip():
+                    continue
+                try:
+                    request = json.loads(line.decode("utf-8"))
+                except (ValueError, RecursionError):
+                    self.error(T("Neplatný JSON."))
+                    continue
+                if not isinstance(request, dict) or not isinstance(request.get("cmd"), str):
+                    self.error(T("Požiadavka nemá príkaz."))
+                    continue
+                try:
+                    if self.handle(request["cmd"], request):
+                        break
+                except Exception as problem:   # noqa: BLE001 – zlá požiadavka nesmie zhodiť jadro
+                    self.error(T("Príkaz zlyhal: %s") % problem)
+        finally:
+            self.shutdown()
+        return EXIT_OK
+
+    def shutdown(self) -> None:
+        session, self.session = self.session, None
+        if session is not None:
+            session.stop(wait=True)
+
+    def number(self, request: dict, key: str, low: float, high: float):
+        value = request.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high or value != value:
+            self.error(T("Neplatná hodnota: %s") % key)
+            return None
+        return value
+
+    def handle(self, cmd: str, request: dict) -> bool:
+        """True = koniec (quit)."""
+        if cmd == "quit":
+            return True
+        if cmd == "discover":
+            with self.lock:
+                busy, self.discovering = self.discovering, True
+            if busy:   # najviac jedno hľadanie naraz: druhá žiadosť sa ignoruje (appka dostane discover_done z prvej)
+                return False
+            threading.Thread(target=self.discover, daemon=True).start()
+            return False
+        if cmd == "start":
+            self.start(request)
+            return False
+        if cmd == "stop":
+            self.shutdown()
+            return False
+        session = self.session
+        simple = {"toggle": session and session.toggle, "next": session and session.next,
+                  "previous": session and session.previous}
+        if cmd in simple:
+            if session is None:
+                self.error(T("Nič sa neposiela."))
+            else:
+                simple[cmd]()
+            return False
+        if cmd in ("seek_by", "seek_to", "jump", "volume_by", "set_volume", "mute"):
+            if session is None:
+                self.error(T("Nič sa neposiela."))
+                return False
+            if cmd in ("seek_by", "seek_to"):
+                value = self.number(request, "seconds", -1e7, 1e7)
+                if value is not None:
+                    (session.seek_by if cmd == "seek_by" else session.seek_to)(value)
+            elif cmd == "jump":
+                value = self.number(request, "index", 0, 1e6)
+                if value is not None:
+                    session.jump(int(value))
+            elif cmd == "volume_by":
+                value = self.number(request, "delta", -100, 100)
+                if value is not None:
+                    session.volume_by(value)
+            elif cmd == "set_volume":
+                value = self.number(request, "value", 0, 100)
+                if value is not None:
+                    session.set_volume(int(value))
+            elif isinstance(request.get("on"), bool):
+                session.mute(request["on"])
+            else:
+                self.error(T("Neplatná hodnota: %s") % "on")
+            return False
+        self.error(T("Neznámy príkaz: %s") % cmd[:40])
+        return False
+
+    def discover(self) -> None:
+        def on_device(device: dict) -> None:
+            self.devices[device["id"]] = device
+            self.emit(dict(self.engine.public_device(device), event="device"))
+        kwargs = {}
+        for variable, key in (("RSCC_CAST_SSDP", "ssdp_target"), ("RSCC_CAST_MDNS", "mdns_target")):
+            value = os.environ.get(variable)   # len pre testy: adresa:port namiesto multicastu
+            if value and ":" in value:
+                host, _, port = value.rpartition(":")
+                if re.fullmatch(r"[0-9]{1,5}", port):
+                    kwargs[key] = (host, int(port))
+        try:
+            self.engine.discover(3.0, on_device, **kwargs)
+        finally:
+            with self.lock:
+                self.discovering = False
+            self.emit({"event": "discover_done"})
+
+    def tool(self, value, name: str):
+        """Cesta k ffmpeg/ffprobe od appky: absolútny spustiteľný bežný súbor, alebo null = vlastné hľadanie."""
+        if value is None:
+            return self.engine.find_tool(name)
+        if not isinstance(value, str) or not os.path.isabs(value) or "\0" in value or not os.path.isfile(value) \
+                or not os.access(value, os.X_OK):
+            raise ValueError(T("Neplatná cesta k nástroju %s.") % name)
+        return value
+
+    def start(self, request: dict) -> None:
+        device = self.devices.get(request.get("device")) if isinstance(request.get("device"), str) else None
+        if device is None:
+            return self.error(T("Neznáme zariadenie (najprv discover)."))
+        items = request.get("items")
+        if not isinstance(items, list) or not 1 <= len(items) <= self.engine.MAX_ITEMS:
+            return self.error(T("Zoznam súborov je neplatný."))
+        for item in items:
+            if not isinstance(item, str) or not os.path.isabs(item) or "\0" in item or len(item) > 4096:
+                return self.error(T("Cesta musí byť absolútna."))
+            if os.path.isdir(item) and not os.path.islink(item):
+                if not self.engine.valid_slides_dir(item):
+                    return self.error(T("Tento priečinok sa nedá poslať."))
+                continue
+            try:
+                regular = stat.S_ISREG(os.lstat(item).st_mode)
+            except OSError:
+                regular = False
+            if not regular:
+                return self.error(T("Súbor sa nedá otvoriť: %s") % os.path.basename(item)[:60])
+            if self.engine.classify(item) is None:
+                return self.error(T("Tento druh súboru sa nedá poslať: %s") % os.path.basename(item)[:60])
+        transcode = request.get("transcode", False)
+        start_index = request.get("start_index", 0)
+        if not isinstance(transcode, bool) or isinstance(start_index, bool) or not isinstance(start_index, int):
+            return self.error(T("Neplatná hodnota: %s") % "transcode")
+        try:
+            ffmpeg, ffprobe = self.tool(request.get("ffmpeg"), "ffmpeg"), self.tool(request.get("ffprobe"), "ffprobe")
+        except ValueError as problem:
+            return self.error(str(problem))
+        self.shutdown()
+        self.session = self.engine.CastSession(
+            device, items, ffmpeg=ffmpeg, ffprobe=ffprobe, transcode=transcode, start_index=start_index,
+            on_status=lambda status: self.emit(dict(status, event="status")))
+        self.session.start()
+
+
+def cmd_cast_serve(args: list[str]) -> int:
+    positional, options = parse("cast-serve", args, {"--help", "-h"})
+    if options.get("--help") or options.get("-h"):
+        print(help_text("cast-serve"))
+        return EXIT_OK
+    if positional:
+        raise UsageError(T("Použitie: rscc cast-serve"))
+    old = terminate_as_interrupt()   # appka na macOS ukončuje potomka cez SIGTERM
+    try:
+        return CastServe(sys.stdin.buffer, sys.stdout, cast_engine()).run()
+    except KeyboardInterrupt:
+        return EXIT_OK   # upratanie už urobil blok finally v run()
+    finally:
+        restore_signals(old)
+
+
+COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,
+            "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm,
+            "pair": cmd_pair, "wipe-device": cmd_wipe_device, "label-device": cmd_label_device,
+            "cast": cmd_cast, "cast-serve": cmd_cast_serve}
+
+
+PANES_JUST_ENABLED = False  # rozhranie ukáže, ako sa predvoľba vypína
+
+
+def tui_settings_file() -> Path:
+    return data_dir() / "rscc-tui.json"
+
+
+def panes_preference() -> bool | None:
+    """Či samotné rscc otvorí dva panely (rscc ui --default, F9 v paneloch, otázka pri prvom spustení).
+    None = ešte sa nerozhodol."""
+    try:
+        value = json.loads(tui_settings_file().read_text(encoding="utf-8-sig")).get("default")
+    except (OSError, ValueError, AttributeError):
+        return None
+    return value if isinstance(value, bool) else None
+
+
+def panes_by_default() -> bool:
+    return panes_preference() is True
+
+
+def shred_offered() -> bool:
+    """Pri mazaní ponúkať „Prepísať a zmazať“ (spoločné s appkou; predvolene áno)."""
+    try:
+        value = json.loads(tui_settings_file().read_text(encoding="utf-8-sig")).get("offerOverwriteDelete")
+    except (OSError, ValueError, AttributeError):
+        return True
+    return value if isinstance(value, bool) else True
+
+
+def set_shred_offered(enabled: bool) -> None:
+    set_panes_by_default(enabled, key="offerOverwriteDelete")
+
+
+def set_panes_by_default(enabled: bool, key: str = "default") -> None:
+    try:
+        data = json.loads(tui_settings_file().read_text(encoding="utf-8-sig"))
+        data = data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        data = {}
+    data[key] = enabled
+    tui_settings_file().parent.mkdir(parents=True, exist_ok=True)
+    # Atomicky (dočasný súbor + nahradenie), aby appka nikdy neprečítala napoly zapísaný súbor.
+    temporary = tui_settings_file().with_name(tui_settings_file().name + f".{os.getpid()}.tmp")
+    try:
+        temporary.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(temporary, tui_settings_file())
+    except BaseException:
+        try:
+            temporary.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def use_vendored_textual() -> None:
+    """Textual je pribalený vedľa rscc.py (vendor/, scripts/tui-vendor.sh); pri behu z repozitára build/tui-vendor."""
+    for folder in (HERE / "vendor", HERE.parent / "build" / "tui-vendor"):
+        if (folder / "textual").is_dir():
+            sys.path.insert(0, str(folder))
+            return
+
+
+def tui_selfcheck() -> int:
+    """Skúška balíka (scripts/windows/package.ps1): rozhranie a Textual sa dajú načítať."""
+    use_vendored_textual()
+    try:
+        import rscc_tui  # noqa: F401
+        import textual
+    except ImportError as problem:
+        fail(str(problem))
+        return EXIT_FAILED
+    print(f"textual {textual.__version__}")
+    return EXIT_OK
+
+
+def start_interface(paths: list[str]) -> int:
+    use_vendored_textual()
+    if not is_terminal(sys.stdin) or not is_terminal(sys.stdout):
+        fail(T("Dvojpanelové rozhranie potrebuje terminál. Príkazy bez rozhrania: rscc --help"))
+        return EXIT_USAGE
+    try:
+        import rscc_tui  # terminálové rozhranie (Textual)
+    except ImportError as problem:
+        print(T("Terminálové rozhranie (dva panely) potrebuje knižnicu Textual."))
+        print(T("Chyba: %s") % safe(problem))
+        print(T("Textual je súčasťou balíkov Rsync Commandera; pri vlastnej inštalácii: python3 -m pip install textual"))
+        print()
+        print(help_text())
+        return EXIT_USAGE if paths else EXIT_FAILED
+    return rscc_tui.run(paths, sys.modules[__name__])
+
+
+def use_windows_trust_store() -> bool:
+    """Windows: Python's ssl sees only roots already in the Windows store (Windows fetches missing ones on demand
+    only for CryptoAPI users), so a fresh system fails with CERTIFICATE_VERIFY_FAILED. truststore asks Windows itself."""
+    if sys.platform != "win32":
+        return False
+    # Programy (rsync, ssh, soffice, winget …) sa nikdy nehľadajú v aktuálnom priečinku – podhodený .exe by sa spustil.
+    # Platí pre shutil.which (Python 3.12+) aj pre spúšťanie podprocesov Windowsom.
+    os.environ["NoDefaultCurrentDirectoryInExePath"] = "1"
+    try:
+        import truststore
+    except ImportError:
+        return False
+    truststore.inject_into_ssl()
+    return True
+
+
+def main(argv: list[str]) -> int:
+    global LANG_CODE
+    use_windows_trust_store()
+    # Presmerovaný výstup vo Windowse (skript, Plánovač úloh) má kódovanie cp1250/cp852: znak ako ✓ z jadra by inak
+    # zhodil rscc s UnicodeEncodeError. Čo sa v kódovaní nedá zapísať, nahradí „?“.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
+    if argv[:1] == ["--askpass"]:
+        LANG_CODE = choose_language()
+        load_translations()
+        return askpass_main(argv[1] if len(argv) > 1 else "")
+    LANG_CODE = choose_language()
+    load_translations()
+    if argv[:1] == ["--tui-selfcheck"]:
+        return tui_selfcheck()
+    if argv[:1] in (["--version"], ["-V"]):
+        print(f"rscc {VERSION}")
+        return EXIT_OK
+    if argv[:1] in (["--help"], ["-h"], ["help"]):
+        print(help_text(argv[1] if len(argv) > 1 and argv[0] == "help" else "main"))
+        return EXIT_OK
+    try:
+        if not argv or argv[0] not in COMMANDS:
+            if argv and argv[0].startswith("-"):
+                raise UsageError(T("Neznámy príkaz „%s“. Zoznam príkazov: rscc --help") % argv[0])
+            if argv:
+                raise UsageError(T("Neznámy príkaz „%s“. Zoznam príkazov: rscc --help") % argv[0])
+            # Samotné rscc: prehľad príkazov, alebo dva panely, ak si to používateľ zapol (len v termináli –
+            # skript či cron dostane vždy prehľad).
+            interactive = is_terminal(sys.stdin) and is_terminal(sys.stdout)
+            preference = panes_preference()
+            if preference is True and interactive:
+                return start_interface([])
+            print(help_text())
+            print()
+            if preference is None and interactive:
+                # Prvé samotné rscc v termináli: raz sa opýtať, odpoveď si zapamätať.
+                try:
+                    answer = input(T("Má samotné rscc odteraz otvárať dva panely (ako mc)? [a/N] "))
+                except (EOFError, KeyboardInterrupt):
+                    print()
+                    answer = ""
+                chosen = yes(answer)
+                try:
+                    set_panes_by_default(chosen)
+                except OSError:
+                    pass
+                if chosen:
+                    global PANES_JUST_ENABLED
+                    PANES_JUST_ENABLED = True
+                    return start_interface([])
+                print(T("Dobre. Dva panely kedykoľvek: rscc ui · zapnúť neskôr: rscc ui --default"))
+                return EXIT_OK
+            print(T("Dva panely: rscc ui · aby sa spúšťali samotným rscc: rscc ui --default"))
+            return EXIT_OK
+        if argv[0] == "ui":
+            rest = argv[1:]
+            if rest[:1] in (["--help"], ["-h"]):
+                print(help_text("ui"))
+                return EXIT_OK
+            if rest in (["--default"], ["--no-default"]):
+                set_panes_by_default(rest[0] == "--default")
+                print(T("Samotné rscc teraz otvorí dva panely.") if rest[0] == "--default"
+                      else T("Samotné rscc teraz vypíše prehľad príkazov."))
+                return EXIT_OK
+            if len(rest) > 2 or any(a.startswith("-") for a in rest):
+                raise UsageError(T("Použitie: rscc ui [ĽAVÝ [PRAVÝ]]"))
+            return start_interface(rest)
+        if argv[0] == "mcp":
+            # Pre aplikácie s AI (Model Context Protocol): stdin/stdout patria protokolu.
+            import rscc_mcp
+            return rscc_mcp.serve(sys.modules[__name__], argv[1:])
+        command, rest = argv[0], argv[1:]
+        handler = COMMANDS[command]
+        if command == "policy":
+            return cmd_policy(rest)
+        return run_transfer(command, rest) if handler is None else handler(rest)
+    except UsageError as error:
+        fail(str(error))
+        return EXIT_USAGE
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(EXIT_INTERRUPTED)
+    except BrokenPipeError:
+        sys.exit(EXIT_OK)

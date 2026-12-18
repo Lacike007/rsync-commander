@@ -1,0 +1,530 @@
+"""Test „Zvukové stopy a titulky“ (rsc_mkv.py): rozbor `mkvmerge -J` (aj nepriateľský JSON), príkazy mkvmerge a mkvextract,
+mená výstupov bez prepísania, priebeh z --gui-mode, zrušenie a zmazanie čiastočných súborov (falošný mkvmerge), a ak je
+nainštalovaný mkvmerge a ffmpeg, aj skutočný beh na malom súbore MKV. Len dočasné súbory. Spúšťa scripts/test.sh."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rsc_mkv as mkv  # noqa: E402
+
+failed = 0
+POSIX = os.name == "posix"
+
+
+def check(ok: bool, what: str) -> None:
+    global failed
+    if not ok:
+        failed += 1
+    print("ok  " if ok else "FAIL", what)
+
+
+def track(tid, kind, codec="X", codec_id="", lang="und", name=None, default=False, forced=False, **props):
+    p = {"codec_id": codec_id, "language": lang, "default_track": default, "forced_track": forced, **props}
+    if name is not None:
+        p["track_name"] = name
+    return {"id": tid, "type": kind, "codec": codec, "properties": p}
+
+
+def canned(tracks, recognized=True) -> str:
+    return json.dumps({"container": {"recognized": recognized, "type": "Matroska"}, "tracks": tracks, "errors": []})
+
+
+CANNED = canned([
+    track(0, "video", "AVC/H.264/MPEG-4p10", "V_MPEG4/ISO/AVC", pixel_dimensions="1920x1080"),
+    track(1, "audio", "AAC", "A_AAC", "slo", "Dabing", True, audio_channels=6),
+    track(2, "audio", "AC-3", "A_AC3", "eng", None, False, audio_channels=2),
+    track(3, "subtitles", "SubRip/SRT", "S_TEXT/UTF8", "cze", None, False, True),
+    track(4, "subtitles", "HDMV PGS", "S_HDMV/PGS", "eng"),
+    track(5, "subtitles", "VobSub", "S_VOBSUB", "ger"),
+    track(6, "buttons", "x", "", "und"),
+])
+TRACKS = mkv.parse_tracks(CANNED)
+by_id = {t["id"]: t for t in TRACKS}
+
+# ---- rozbor
+check([t["id"] for t in TRACKS] == [0, 1, 2, 3, 4, 5], "rozbor: stopy video, zvuk, titulky; tlačidlá sa vynechajú")
+check(by_id[1]["lang"] == "sk" and by_id[2]["lang"] == "en" and by_id[3]["lang"] == "cs" and by_id[0]["lang"] == "und", "rozbor: 3-písmenové jazyky na 2-písmenové")
+check(by_id[1]["detail"] == "5.1" and by_id[2]["detail"] == "stereo" and by_id[0]["detail"] == "1920×1080", "rozbor: podrobnosti (kanály, rozlíšenie)")
+check(by_id[1]["default"] and by_id[1]["name"] == "Dabing" and by_id[3]["forced"] and not by_id[2]["default"], "rozbor: predvolená a vynútená")
+ietf = mkv.parse_tracks(canned([{"id": 0, "type": "audio", "codec": "AAC", "properties": {"language": "eng", "language_ietf": "cs-CZ"}}]))
+check(ietf[0]["lang"] == "cs", "rozbor: language_ietf má prednosť pred language")
+hostile = mkv.parse_tracks(canned([
+    track(0, "audio", "AAC\u202e\x1b[31m", "A_AAC", "en\x00g/../x", "<b>Film</b>\n\r\t\u202eevil" + "x" * 500),
+    {"id": "1", "type": "audio"}, {"id": True, "type": "audio"}, {"id": -3, "type": "audio"}, {"id": 0, "type": "audio"},
+    [], "x", None, {"id": 9, "type": "subtitles", "properties": "zle", "codec": 5},
+    {"id": 10, "type": "subtitles", "properties": {"language": ["x"], "track_name": {"a": 1}, "audio_channels": "9", "default_track": "true"}},
+]))
+check([t["id"] for t in hostile] == [0, 9, 10], "nepriateľský JSON: zlé id, duplicity a nie-objekty sa preskočia")
+check("\x1b" not in hostile[0]["codec"] and "\u202e" not in hostile[0]["codec"] and "\u202e" not in hostile[0]["name"]
+      and "\n" not in hostile[0]["name"] and len(hostile[0]["name"]) <= 200 and hostile[0]["name"].startswith("<b>Film</b>"),
+      "nepriateľský JSON: riadiace a bidi znaky preč, názov skrátený (HTML ostáva obyčajný text)")
+check(hostile[0]["lang"] == "und" and hostile[1]["codec"] == "?" and hostile[2]["name"] == "" and not hostile[2]["default"], "nepriateľský JSON: zlé typy polí dajú predvolené hodnoty")
+for bad, what in (("", "prázdny"), ("{", "rozbitý"), ("[]", "pole"), ("null", "null"), ("{}", "bez container"),
+                  (canned([], True), "bez stôp"), (canned([track(0, "video")], False), "nerozpoznaný"), ("[" * 100000, "hlboké vnorenie"),
+                  (json.dumps({"container": {"recognized": True}, "tracks": "x"}), "tracks nie je pole")):
+    try:
+        mkv.parse_tracks(bad)
+        check(False, f"rozbor: {what} má dať chybu")
+    except mkv.MkvError:
+        check(True, f"rozbor: {what} dá čitateľnú chybu")
+check(mkv.is_mkv("/a/B.MKV") and mkv.is_mkv("x.webm") and mkv.is_mkv("x.mka") and mkv.is_mkv("x.mks") and not mkv.is_mkv("x.mp4") and not mkv.is_mkv("mkv"), "prípony: mkv, mka, mks, webm (aj veľké)")
+
+# ---- príkazy
+SRC = os.path.abspath("/tmp/film.mkv")
+a = mkv.remux_args("mkvmerge", SRC, "/tmp/o.mkv", TRACKS, {0, 1, 2, 3, 4, 5}, {1})
+check(a[:4] == ["mkvmerge", "--gui-mode", "-o", "/tmp/o.mkv"] and a[-1] == SRC, "remux: začiatok a film na konci")
+check(a[4:] == ["--video-tracks", "0", "--audio-tracks", "1,2", "--subtitle-tracks", "3,4,5",
+                "--default-track-flag", "1:1", "--default-track-flag", "2:0",
+                "--default-track-flag", "3:0", "--default-track-flag", "4:0", "--default-track-flag", "5:0", SRC], "remux: všetko ponechané, predvolený zvuk 1")
+a = mkv.remux_args("mkvmerge", SRC, "/o", TRACKS, {0, 2, 4}, {4})
+check("--audio-tracks" in a and a[a.index("--audio-tracks") + 1] == "2" and "--subtitle-tracks" in a and a[a.index("--subtitle-tracks") + 1] == "4"
+      and "2:1" in a and "4:1" in a and "1:0" not in a and "3:0" not in a, "remux: zmazaný zvuk 1 a titulky 3 a 5; prvý ponechaný zvuk je predvolený, titulky podľa výberu")
+a = mkv.remux_args("mkvmerge", SRC, "/o", TRACKS, {0, 1, 2}, {2})
+check("--no-subtitles" in a and "--subtitle-tracks" not in a, "remux: bez titulkov → --no-subtitles")
+check("1:0" in a and "2:1" in a, "remux: zmena predvoleného zvuku")
+a = mkv.remux_args("mkvmerge", SRC, "/o", TRACKS, {0, 3}, set())
+check("--no-audio" in a and "--audio-tracks" not in a and "3:0" in a and not any(x.startswith(("1:", "2:")) for x in a), "remux: bez zvuku → --no-audio; titulky bez predvolenej majú 0")
+a = mkv.remux_args("mkvmerge", SRC, "/o", TRACKS, {1}, {1})
+check("--no-video" in a and "--no-subtitles" in a, "remux: video sa dá vynechať (--no-video)")
+audio_only = mkv.parse_tracks(canned([track(0, "audio", "AAC", "A_AAC", "eng")]))
+a = mkv.remux_args("mkvmerge", SRC, "/o", audio_only, {0}, set())
+check("--video-tracks" not in a and "--no-video" not in a and "0:1" in a, "remux: druh, ktorý film nemá, sa nespomenie")
+a = mkv.remux_args("mkvmerge", "-film.mkv", "/o", TRACKS, {0}, set())
+check(a[-1] == os.path.abspath("-film.mkv") and not a[-1].startswith("-"), "cesta k filmu je vždy absolútna, nezačne pomlčkou")
+ex = mkv.extract_args("mkvextract", SRC, [(3, "/t/f.cs.srt"), (4, "/t/f.en.sup")])
+check(ex == ["mkvextract", "--gui-mode", "tracks", SRC, "3:/t/f.cs.srt", "4:/t/f.en.sup"], "extract: príkaz")
+
+# ---- mená
+tmp = Path(tempfile.mkdtemp(prefix="rsc-mkv-test-"))
+try:
+    film = tmp / "Film (2020).MKV"
+    film.write_bytes(b"x")
+    out1 = mkv.free_output(str(film))
+    check(os.path.basename(out1) == "Film (2020) (upravené).mkv" and os.path.dirname(out1) == str(tmp), "meno: „<názov> (upravené).mkv“ vedľa originálu, prípona malými")
+    Path(out1).write_bytes(b"1")
+    out2 = mkv.free_output(str(film))
+    Path(out2).write_bytes(b"2")
+    out3 = mkv.free_output(str(film))
+    check([os.path.basename(p) for p in (out2, out3)] == ["Film (2020) (upravené 2).mkv", "Film (2020) (upravené 3).mkv"], "meno: ďalšie voľné (upravené 2), 3")
+    check(Path(out1).read_bytes() == b"1" and film.read_bytes() == b"x", "meno: nič sa neprepísalo")
+    check(mkv.free_output("/x/a.mkv", exists=lambda p: p == "/x/a (upravené).mkv") == "/x/a (upravené 2).mkv", "meno: kontrola existencie sa dá podhodiť")
+    # publikovanie: cudzí súbor na cieľovom mene sa neprepíše
+    part = tmp / "p.part.mkv"
+    part.write_bytes(b"new")
+    target = tmp / "Film (2020) (upravené 4).mkv"
+    target.write_bytes(b"stranger")
+    final = mkv._publish(str(part), str(target))
+    check(final != str(target) and target.read_bytes() == b"stranger" and Path(final).read_bytes() == b"new" and not part.exists(), "publikovanie: obsadené meno sa neprepíše, nájde sa ďalšie")
+
+    # titulky
+    srcs = tmp / "m.mkv"
+    srcs.write_bytes(b"x")
+    two = mkv.parse_tracks(canned([track(1, "subtitles", "SRT", "S_TEXT/UTF8", "eng"), track(2, "subtitles", "SRT", "S_TEXT/UTF8", "eng"),
+                                    track(3, "subtitles", "SRT", "S_TEXT/UTF8", "eng", None, False, True), track(4, "subtitles", "ASS", "S_TEXT/ASS", "cze"),
+                                    track(5, "subtitles", "PGS", "S_HDMV/PGS", "ger"), track(6, "subtitles", "Vob", "S_VOBSUB", "fre"),
+                                    track(7, "subtitles", "?", "S_NEZNAMY", "und"), track(8, "subtitles", "SRT", "S_TEXT/WEBVTT", "ru/../x"),
+                                    track(9, "audio", "AAC", "A_AAC", "eng")]))
+    names = [os.path.basename(p) for _, p in mkv.subtitle_targets(str(srcs), two, {1, 2, 3, 4, 5, 6, 7, 8, 9})]
+    check(names == ["m.en.srt", "m.en.2.srt", "m.en.forced.srt", "m.cs.ass", "m.de.sup", "m.fr.idx", "m.und.sub", "m.und.vtt"],
+          f"titulky: mená podľa jazyka a kodeku, kolízie v dávke majú .2, zvuk sa nezoberie ({names})")
+    (tmp / "m.en.srt").write_text("old")
+    (tmp / "m.fr.sub").write_text("old")
+    names = [os.path.basename(p) for _, p in mkv.subtitle_targets(str(srcs), two, {1, 2, 6})]
+    check(names == ["m.en.2.srt", "m.en.3.srt", "m.fr.2.idx"], f"titulky: existujúci súbor (aj sprievodný .sub) sa nikdy neprepíše ({names})")
+    check(mkv.subtitle_targets(str(srcs), two, set()) == [] and mkv.subtitle_targets(str(srcs), two, {9}) == [], "titulky: bez výberu nič")
+
+    # priebeh
+    check(mkv.parse_gui_line("#GUI#progress 42%") == ("progress", 42) and mkv.parse_gui_line("#GUI#progress 100%") == ("progress", 100)
+          and mkv.parse_gui_line("#GUI#progress 900%") == ("progress", 100) and mkv.parse_gui_line("#GUI#progress abc%") is None
+          and mkv.parse_gui_line("#GUI#warning Pozor\x1b[1m") == ("warning", "Pozor[1m") and mkv.parse_gui_line("#GUI#error Zle") == ("error", "Zle")
+          and mkv.parse_gui_line("Using the demultiplexer") is None, "priebeh: riadky #GUI#progress, warning, error")
+
+    # falošné mkvmerge / mkvextract (POSIX shell skripty)
+    if POSIX:
+        def fake(name: str, body: str) -> str:
+            path = tmp / name
+            path.write_text("#!/bin/sh\n" + body)
+            path.chmod(path.stat().st_mode | stat.S_IXUSR)
+            return str(path)
+        # -o je tretí argument (po --gui-mode); výstup sa zapíše hneď a potom sa „pracuje“
+        slow = fake("slow-mkvmerge", 'out="$3"\necho partial > "$out"\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo "#GUI#progress $((i*5))%"; sleep 0.25; done\n')
+        seen: list[int] = []
+        cancel = threading.Event()
+        threading.Timer(0.8, cancel.set).start()
+        t0 = time.time()
+        res = mkv.remux(slow, str(film), TRACKS, {0, 1}, {1}, seen.append, cancel)
+        check(res["cancelled"] and not res["ok"] and time.time() - t0 < 4 and seen and seen == sorted(seen), "zrušenie: beh sa ukončí rýchlo a priebeh rastie")
+        left = sorted(p.name for p in tmp.iterdir() if ".part" in p.name or p.name.startswith(".rsc-mkv-"))
+        check(left == [], f"zrušenie: čiastočný súbor sa zmazal ({left})")
+        fail = fake("fail-mkvmerge", 'echo partial > "$3"\necho "#GUI#error Disk je plný"\necho "#GUI#warning Varovanie 1"\nexit 2\n')
+        before = sorted(p.name for p in tmp.iterdir())
+        res = mkv.remux(fail, str(film), TRACKS, {0, 1}, {1}, None, None)
+        check(not res["ok"] and "Disk je plný" in res["error"] and res["warnings"] == ["Varovanie 1"] and sorted(p.name for p in tmp.iterdir()) == before,
+              "chyba: text z mkvmerge sa ukáže a čiastočný súbor sa zmazal")
+        warn = fake("warn-mkvmerge", 'echo data > "$3"\necho "#GUI#progress 100%"\necho "#GUI#warning Pozor"\nexit 1\n')
+        res = mkv.remux(warn, str(film), TRACKS, {0, 1}, {1}, None, None)
+        check(res["ok"] and res["warnings"] == ["Pozor"] and len(res["paths"]) == 1 and Path(res["paths"][0]).read_bytes() == b"data\n"
+              and os.path.basename(res["paths"][0]) == "Film (2020) (upravené 5).mkv" and not any(".part" in p.name or p.name.startswith(".rsc-mkv-") for p in tmp.iterdir()),
+              "kód 1 (varovanie) je úspech: nový súbor má voľné meno a čiastočný zmizol")
+        check(film.read_bytes() == b"x", "originál ostal nedotknutý")
+        res = mkv.remux(warn, str(film), TRACKS, set(), set(), None, None)
+        check(not res["ok"] and res["error"], "remux bez ponechanej stopy sa nespustí")
+        missing = mkv.remux(str(tmp / "neexistuje"), str(film), TRACKS, {0}, set(), None, None)
+        check(not missing["ok"] and missing["error"] and not any(".part" in p.name or p.name.startswith(".rsc-mkv-") for p in tmp.iterdir()), "chýbajúci program: chyba, nič nezostane")
+        # mkvextract: zapíše súbory, potom sa zruší
+        exfake = fake("slow-mkvextract", 'shift 3\nfor spec in "$@"; do echo sub > "${spec#*:}"; done\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "#GUI#progress $((i*8))%"; sleep 0.25; done\n')
+        cancel = threading.Event()
+        threading.Timer(0.7, cancel.set).start()
+        res = mkv.extract(exfake, str(srcs), two, {1, 4}, None, cancel)
+        mine = sorted(p.name for p in tmp.iterdir() if p.name.startswith("m.") and p.name not in ("m.en.srt", "m.fr.sub", "m.mkv"))
+        check(res["cancelled"] and mine == [] and (tmp / "m.en.srt").read_text() == "old", f"extract: zrušenie zmaže len súbory tohto behu ({mine})")
+        okfake = fake("ok-mkvextract", 'shift 3\nfor spec in "$@"; do echo sub > "${spec#*:}"; done\necho "#GUI#progress 100%"\n')
+        res = mkv.extract(okfake, str(srcs), two, {1, 4}, None, None)
+        check(res["ok"] and [os.path.basename(p) for p in res["paths"]] == ["m.en.2.srt", "m.cs.ass"], f"extract: hotové súbory ({res['paths']})")
+        badfake = fake("bad-mkvextract", 'shift 3\necho x > "${1#*:}"\necho "#GUI#error Nejde to"\nexit 2\n')
+        res = mkv.extract(badfake, str(srcs), two, {5}, None, None)
+        check(not res["ok"] and "Nejde to" in res["error"] and not (tmp / "m.de.sup").exists(), "extract: chyba zmaže čiastočný súbor")
+        res = mkv.extract(okfake, str(srcs), two, set(), None, None)
+        check(not res["ok"] and res["error"], "extract bez výberu sa nespustí")
+        # symbolické odkazy na cieľových menách: nič sa nezapíše cez odkaz, výsledok dostane ďalšie meno
+        def temps() -> list[str]:
+            return sorted(p.name for p in tmp.iterdir() if p.name.startswith(".rsc-mkv-"))
+        check(temps() == [], f"pracovný priečinok po úspechu, chybe aj zrušení zmizol ({temps()})")
+        outside = tmp / "outside.txt"
+        outside.write_text("precious")
+        gone = tmp / "does-not-exist" / "x.srt"
+        for stale in ("m.de.sup", "m.cs.ass"):
+            (tmp / stale).unlink(missing_ok=True)
+        os.symlink(str(gone), str(tmp / "m.de.sup"))            # visiaci odkaz
+        os.symlink(str(outside), str(tmp / "m.cs.ass"))         # odkaz na existujúci cudzí súbor
+        names = [os.path.basename(p) for _, p in mkv.subtitle_targets(str(srcs), two, {4, 5})]
+        check("m.de.sup" not in names and "m.cs.ass" not in names, f"odkaz (aj visiaci) sa počíta za obsadené meno ({names})")
+        res = mkv.extract(okfake, str(srcs), two, {4, 5}, None, None)
+        check(res["ok"] and not gone.parent.exists() and outside.read_text() == "precious" and os.path.islink(tmp / "m.de.sup") and os.path.islink(tmp / "m.cs.ass")
+              and all(not os.path.islink(p) and Path(p).read_text() == "sub\n" for p in res["paths"]) and temps() == [],
+              f"extract: nič sa nezapísalo cez odkaz, výsledok má ďalšie meno ({res['paths']})")
+        # odkaz, ktorý vznikne až počas behu (po výbere mien): publikovanie ho neprepíše
+        racefake = fake("race-mkvextract", 'shift 3\nfor spec in "$@"; do echo sub > "${spec#*:}"; done\nln -s "$RACE_OUT" "$RACE_LINK"\n')
+        os.environ["RACE_OUT"], os.environ["RACE_LINK"] = str(outside), str(tmp / "m.zz.srt")
+        zz = [dict(t) for t in two]
+        res = mkv.extract(racefake, str(srcs), [{"id": 20, "type": "subtitles", "lang": "zz", "codec_id": "S_TEXT/UTF8", "forced": False}], {20}, None, None)
+        check(res["ok"] and outside.read_text() == "precious" and os.path.islink(tmp / "m.zz.srt") and os.path.basename(res["paths"][0]) == "m.zz.2.srt" and temps() == [],
+              f"extract: odkaz vzniknutý počas behu sa neprepíše ({res['paths']})")
+        # remux: odkazy na meste výstupu
+        film_out = mkv.free_output(str(film))
+        os.symlink(str(outside), film_out)
+        res = mkv.remux(warn, str(film), TRACKS, {0, 1}, {1}, None, None)
+        check(res["ok"] and outside.read_text() == "precious" and res["paths"][0] != film_out and temps() == [], "remux: odkaz na mieste výstupu sa neprepíše")
+        racemerge = fake("race-mkvmerge", 'echo data > "$3"\nln -s "$RACE_OUT" "$RACE_LINK"\n')
+        os.environ["RACE_LINK"] = mkv.free_output(str(film))
+        res = mkv.remux(racemerge, str(film), TRACKS, {0, 1}, {1}, None, None)
+        check(res["ok"] and outside.read_text() == "precious" and res["paths"][0] != os.environ["RACE_LINK"] and temps() == [], "remux: odkaz vzniknutý počas behu sa neprepíše")
+        res = mkv.remux(fail, str(film), TRACKS, {0, 1}, {1}, None, None)
+        check(not res["ok"] and temps() == [], "remux: po chybe pracovný priečinok zmizol")
+
+    # ---- opravy po bezpečnostnej kontrole
+    check(len(mkv.clean("a" + "\u0301" * 10000, 200)) == 200 and mkv.clean("a\u061Cb\ue000c\u200ed") == "abcd", "clean: 10 000 spojovacích znakov sa skráti, U+061C a súkromné znaky preč")
+    many = canned([{"id": i, "type": "audio", "codec": "AAC", "properties": {}} for i in range(501)])
+    try:
+        mkv.parse_tracks(many)
+        check(False, "501 stôp sa odmietne")
+    except mkv.MkvError as error:
+        check(True, f"501 stôp sa odmietne ({error})")
+    check(len(mkv.parse_tracks(canned([{"id": i, "type": "audio", "codec": "AAC", "properties": {}} for i in range(500)]))) == 500, "500 stôp prejde")
+    for kind in ("AVI", "MPEG-4", "Ogg/OGM", None):
+        try:
+            mkv.parse_tracks(json.dumps({"container": {"recognized": True, "type": kind}, "tracks": [{"id": 0, "type": "audio"}]}))
+            check(False, f"kontajner {kind} sa odmietne")
+        except mkv.MkvError:
+            check(True, f"kontajner {kind} sa odmietne")
+    check(len(mkv.parse_tracks(json.dumps({"container": {"recognized": True, "type": "WebM"}, "tracks": [{"id": 0, "type": "audio"}]}))) == 1, "WebM prejde")
+    # VobSub + DVB v tom istom jazyku: rôzne mená vrátane .sub
+    pair = [{"id": 10, "type": "subtitles", "lang": "de", "codec_id": "S_VOBSUB", "forced": False},
+            {"id": 11, "type": "subtitles", "lang": "de", "codec_id": "S_DVBSUB", "forced": False}]
+    for order in (pair, pair[::-1]):
+        got = [p for _, p in mkv.subtitle_targets(str(tmp / "v.mkv"), order, {10, 11}, lambda p: False)]
+        every = got + [p[:-3] + "sub" for p in got if p.endswith(".idx")]
+        check(len(got) == 2 and len({p.lower() for p in every}) == len(every), f"VobSub + DVB: rôzne mená vrátane .sub ({[os.path.basename(p) for p in every]})")
+    if POSIX:
+        import errno as _errno
+        real_link = os.link
+        # tvrdý odkaz vznikol, ale zdroj sa nedá zmazať: uverejnenie sa nepovažuje za zlyhané
+        rm_src, rm_dst = tmp / "rm-src", tmp / "rm-dst"
+        rm_src.write_text("hotovo")
+        real_remove = os.remove
+        os.remove = lambda *a, **k: (_ for _ in ()).throw(PermissionError(_errno.EACCES, "no"))
+        try:
+            mkv._link_new(str(rm_src), str(rm_dst))
+            check(rm_dst.read_text() == "hotovo", "uverejnenie: zlyhanie zmazania zdroja nie je zlyhanie")
+        except OSError:
+            check(False, "uverejnenie: zlyhanie zmazania zdroja nie je zlyhanie")
+        finally:
+            os.remove = real_remove
+        # tvrdý odkaz nejde (SMB/FAT): zabratie mena prázdnym súborom a premenovanie naň
+        os.link = lambda a, b, **k: (_ for _ in ()).throw(OSError(_errno.ENOTSUP, "no links"))
+        try:
+            src_a = tmp / "fb-src-a"
+            src_a.write_text("hotovo")
+            mkv._link_new(str(src_a), str(tmp / "fb-out-a"))
+            check((tmp / "fb-out-a").read_text() == "hotovo" and not src_a.exists(), "bez tvrdých odkazov: súbor sa dostal na cieľ, zdroj preč")
+            src_b = tmp / "fb-src-b"
+            src_b.write_text("druhy")
+            (tmp / "fb-taken").write_text("cudzi")
+            try:
+                mkv._link_new(str(src_b), str(tmp / "fb-taken"))
+                check(False, "obsadené meno sa nesmie prepísať")
+            except FileExistsError:
+                check((tmp / "fb-taken").read_text() == "cudzi" and src_b.exists(), "bez tvrdých odkazov: obsadené meno sa neprepíše")
+            os.symlink(str(tmp / "fb-nowhere" / "x"), str(tmp / "fb-dangling"))
+            try:
+                mkv._link_new(str(src_b), str(tmp / "fb-dangling"))
+                check(False, "visiaci odkaz je obsadené meno")
+            except FileExistsError:
+                check(not (tmp / "fb-nowhere").exists(), "bez tvrdých odkazov: visiaci odkaz je obsadené meno")
+            # meno vznikne tesne pred zabratím (po zlyhaní renameat2): neprepíše sa
+            real_noreplace = mkv._renameat2_noreplace
+            def appears(src, target):
+                Path(target).write_text("vznikol medzitym")
+                return False
+            mkv._renameat2_noreplace = appears
+            try:
+                mkv._link_new(str(src_b), str(tmp / "fb-race"))
+                check(False, "súbor, ktorý vznikol medzitým, sa nesmie prepísať")
+            except FileExistsError:
+                check((tmp / "fb-race").read_text() == "vznikol medzitym" and src_b.exists(), "súbor, ktorý vznikol medzitým, sa neprepíše")
+            finally:
+                mkv._renameat2_noreplace = real_noreplace
+            # premenovanie zlyhá: zabrané meno sa uvoľní
+            real_replace = os.replace
+            os.replace = lambda *a, **k: (_ for _ in ()).throw(OSError(_errno.EIO, "io"))
+            try:
+                mkv._reserve_and_replace(str(src_b), str(tmp / "fb-fail"))
+            except OSError:
+                pass
+            finally:
+                os.replace = real_replace
+            check(not (tmp / "fb-fail").exists() and src_b.exists(), "zlyhané premenovanie uvoľní zabrané meno")
+            # a publikovanie ako celok funguje bez tvrdých odkazov
+            src_c = tmp / "fb-src-c.mkv"
+            src_c.write_text("film")
+            target = mkv._publish(str(src_c), str(tmp / "fb final.mkv"))
+            check(Path(target).read_text() == "film" and not src_c.exists(), "publikovanie bez tvrdých odkazov")
+        finally:
+            os.link = real_link
+        if sys.platform.startswith("linux"):
+            a, b = tmp / "r2-a", tmp / "r2-b"
+            a.write_text("1")
+            b.write_text("2")
+            try:
+                mkv._renameat2_noreplace(str(a), str(b))
+                check(False, "renameat2 neprepíše")
+            except FileExistsError:
+                check(b.read_text() == "2", "renameat2(RENAME_NOREPLACE) neprepíše existujúci súbor")
+        # zabudnuté pracovné priečinky: starý označený preč; nový, bez značky, s .keep, s cudzím súborom, vnorený, odkaz, súbor nie
+        sweep = tmp / "sweep"
+        sweep.mkdir()
+        victim = tmp / "victim"
+        victim.mkdir()
+        (victim / "keep.txt").write_text("x")
+        week = time.time() - 7 * 86400
+        def marked(name, files=("out.mkv",), marker=True, age=True):
+            d = sweep / (".rsc-mkv-" + name)
+            d.mkdir()
+            if marker:
+                (d / ".rsc-mkv-work").write_text("rsc-mkv TOKEN\n")
+            for f in files:
+                (d / f).write_text("x")
+            if age:
+                os.utime(d, (week, week))
+            return d
+        old, fresh, no_marker = marked("old"), marked("new", age=False), marked("nom", marker=False)
+        keep = marked("keep")
+        (keep / ".keep").write_text("")
+        os.utime(keep, (week, week))
+        extra, inside, nested = marked("extra", ("out.mkv", "notes.txt")), marked("lnk", ()), marked("nes", ())
+        os.symlink(str(victim / "keep.txt"), str(inside / "out.mkv"))
+        (nested / "sub").mkdir()
+        os.symlink(str(victim), str(sweep / ".rsc-mkv-link"))
+        (sweep / ".rsc-mkv-file").write_text("x")
+        removed = mkv.sweep_stale(str(sweep))
+        check(removed == [str(old)] and not old.exists(), f"čistenie: starý označený priečinok preč ({removed})")
+        check(all(p.exists() or p.is_symlink() for p in (fresh, no_marker, keep, extra, inside, nested, sweep / ".rsc-mkv-link", sweep / ".rsc-mkv-file")),
+              "čistenie: nový, bez značky, s .keep, s cudzím súborom, vnorený, odkaz aj súbor ostali")
+        check((victim / "keep.txt").read_text() == "x" and os.path.islink(inside / "out.mkv"), "čistenie: odkaz vnútri sa nenasledoval")
+        # výmena priečinka za odkaz tesne pred čistením: cez deskriptory sa odkaz neotvorí (O_NOFOLLOW), cieľ ostane
+        if mkv.os.unlink in mkv.os.supports_dir_fd:
+            swap = marked("swap")
+            shutil.rmtree(swap)
+            os.symlink(str(victim), str(swap))
+            pfd = os.open(str(sweep), os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                try:
+                    done = mkv._sweep_one_fd(pfd, swap.name, 0, time.time() + 9)
+                except OSError:
+                    done = False
+            finally:
+                os.close(pfd)
+            check(not done and (victim / "keep.txt").read_text() == "x" and swap.is_symlink(), "čistenie: priečinok vymenený za odkaz sa nedotkne cieľa")
+            # značka ako FIFO nezavesí čistenie (O_NONBLOCK + fstat) a priečinok ostane
+            fifo = marked("fifo", ("out.mkv",), marker=False)
+            os.mkfifo(str(fifo / ".rsc-mkv-work"))
+            t0 = time.monotonic()
+            removed = mkv.sweep_stale(str(sweep))
+            check(time.monotonic() - t0 < 5 and fifo.exists() and str(fifo) not in removed, "čistenie: značka FIFO nezavesí a nič sa nezmaže")
+        real_getuid = os.getuid
+        os.utime(fresh, (week, week))
+        os.getuid = lambda: real_getuid() + 1   # „cudzí“ vlastník
+        try:
+            removed = mkv.sweep_stale(str(sweep))
+        finally:
+            os.getuid = real_getuid
+        check(removed == [] and fresh.exists(), "čistenie: priečinok iného vlastníka sa nezmaže")
+        # zrušenie zabije aj podproces nástroja; dlhý riadok sa nenačíta celý; cancel tesne po skončení zahodí výsledok
+        pidfile = tmp / "child.pid"
+        spawner = fake("spawner", f'sleep 60 &\necho $! > "{pidfile}"\necho "#GUI#progress 1%"\nwait\n')
+        stop = threading.Event()
+        res = mkv.run_gui([spawner], lambda v: stop.set(), stop)
+        time.sleep(0.3)
+        child = int(pidfile.read_text().strip())
+        try:
+            os.kill(child, 0)
+            alive = True
+        except OSError:
+            alive = False
+        check(res[3] and not alive, f"zrušenie zabilo aj podproces (pid {child})")
+        if alive:
+            os.kill(child, 9)
+        flood = fake("flood", 'head -c 3000000 /dev/zero | tr "\\0" "a"\necho\necho "#GUI#progress 77%"\n')
+        got: list[int] = []
+        res = mkv.run_gui([flood], got.append, None)
+        check(res[0] == 0 and got == [77], f"run_gui: obrovský riadok sa zahodí, ďalší sa prečíta ({got})")
+        late = threading.Event()
+        quick = fake("quick", 'echo "#GUI#progress 100%"\n')
+        res = mkv.run_gui([quick], lambda v: late.set(), late)
+        check(res[3], "run_gui: zrušenie tesne pred skončením sa neprehliadne")
+        res2 = mkv.remux(quick, str(film), TRACKS, {0, 1}, {1}, lambda v: late.set(), late)
+        check(res2["cancelled"] and not res2["ok"] and not any(p.name.startswith(".rsc-mkv-") for p in tmp.iterdir()), "remux: výsledok po zrušení sa zahodí")
+        # uloženie zlyhá z iného dôvodu než obsadené meno: hotový súbor sa nezmaže
+        import errno as _e2
+        okmerge = fake("ok-merge2", 'echo hotovy > "$3"\n')
+        for f in tmp.glob(film.stem + " (upravené*"):
+            f.unlink()
+        real_pub = mkv._link_new
+        calls = {"n": 0}
+        def flaky(a, b):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise OSError(_e2.EIO, "io")
+            return real_pub(a, b)
+        mkv._link_new = flaky
+        try:
+            res = mkv.remux(okmerge, str(film), TRACKS, {0, 1}, {1}, None, None)
+        finally:
+            mkv._link_new = real_pub
+        rescued = list(tmp.glob(film.stem + " (upravené – nedokončené uloženie*"))
+        check(not res["ok"] and len(rescued) == 1 and rescued[0].read_text() == "hotovy\n" and "nedokončené uloženie" in res["error"]
+              and not any(p.name.startswith(".rsc-mkv-") for p in tmp.iterdir()), f"remux: hotový súbor dostal viditeľné meno ({res['error']})")
+        rescued[0].unlink()
+        mkv._link_new = lambda a, b: (_ for _ in ()).throw(OSError(_e2.EIO, "io"))
+        try:
+            res = mkv.remux(okmerge, str(film), TRACKS, {0, 1}, {1}, None, None)
+        finally:
+            mkv._link_new = real_pub
+        kept_dirs = [p for p in tmp.iterdir() if p.is_dir() and (p / ".keep").exists()]
+        check(not res["ok"] and len(kept_dirs) == 1 and (kept_dirs[0] / "out.mkv").read_text() == "hotovy\n" and str(kept_dirs[0]) in res["error"],
+              "remux: ak nejde ani záchrana, ostane pracovný priečinok a ohlási sa jeho cesta")
+        check(not (kept_dirs[0] / ".rsc-mkv-work").exists(), "ponechaný priečinok nemá značku, čistenie ho nezmaže")
+        os.utime(kept_dirs[0], (time.time() - 9 * 86400,) * 2)
+        mkv.sweep_stale(str(tmp), now=time.time() + 9 * 86400)
+        check((kept_dirs[0] / "out.mkv").read_text() == "hotovy\n", "čistenie: ponechaný priečinok s hotovým súborom prežije")
+        shutil.rmtree(kept_dirs[0])
+        exfake = fake("ok-extract2", 'shift 3\nfor spec in "$@"; do echo sub > "${spec#*:}"; done\n')
+        two_subs = [{"id": 30, "type": "subtitles", "lang": "q1", "codec_id": "S_TEXT/UTF8", "forced": False},
+                    {"id": 31, "type": "subtitles", "lang": "q2", "codec_id": "S_TEXT/UTF8", "forced": False}]
+        calls["n"] = 0
+        def flaky2(a, b):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise OSError(_e2.EIO, "io")
+            return real_pub(a, b)
+        mkv._link_new = flaky2
+        try:
+            res = mkv.extract(exfake, str(film), two_subs, {30, 31}, None, None)
+        finally:
+            mkv._link_new = real_pub
+        kept_dirs = [p for p in tmp.iterdir() if p.is_dir() and (p / ".keep").exists()]
+        check(not res["ok"] and len(res["paths"]) == 1 and Path(res["paths"][0]).exists() and len(kept_dirs) == 1 and (kept_dirs[0] / (film.stem + ".q2.srt")).exists(),
+              "extract: zverejnené súbory aj pracovný priečinok ostali")
+        for p in res["paths"]:
+            os.remove(p)
+        shutil.rmtree(kept_dirs[0])
+        # `mkvmerge -J`: príliš dlhý výstup sa zabije hneď; zrušenie funguje
+        big = fake("big-j", 'head -c 40000000 /dev/zero\nsleep 30\n')
+        t0 = time.time()
+        try:
+            mkv.load_tracks(big, str(film))
+            check(False, "-J: obrovský výstup sa odmietne")
+        except mkv.MkvError:
+            check(time.time() - t0 < 10, f"-J: obrovský výstup sa zabije hneď ({time.time() - t0:.1f} s)")
+        hang = fake("hang-j", 'sleep 30\n')
+        stop2 = threading.Event()
+        threading.Timer(0.5, stop2.set).start()
+        t0 = time.time()
+        try:
+            mkv.load_tracks(hang, str(film), stop2)
+            check(False, "-J: zrušenie")
+        except mkv.MkvError:
+            check(time.time() - t0 < 10, f"-J: zrušenie ukončí čakanie ({time.time() - t0:.1f} s)")
+
+    # skutočný beh
+    merge, extract_tool, ffmpeg = shutil.which("mkvmerge"), shutil.which("mkvextract"), shutil.which("ffmpeg")
+    if merge and extract_tool and ffmpeg:
+        (tmp / "a.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nAhoj\n\n")
+        (tmp / "b.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nHello\n\n")
+        real = tmp / "real.mkv"
+        made = subprocess.run([ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=2:s=64x48:r=10", "-f", "lavfi", "-i", "sine=d=2",
+                               "-f", "lavfi", "-i", "sine=f=300:d=2", "-i", str(tmp / "a.srt"), "-i", str(tmp / "b.srt"),
+                               "-map", "0", "-map", "1", "-map", "2", "-map", "3", "-map", "4", "-c:v", "mpeg4", "-c:a", "aac", "-c:s", "srt",
+                               "-metadata:s:a:0", "language=slk", "-metadata:s:a:1", "language=eng", "-metadata:s:s:0", "language=slo",
+                               "-metadata:s:s:1", "language=eng", str(real)], capture_output=True)
+        if made.returncode != 0:
+            check(False, "skutočný beh: ffmpeg nevyrobil skúšobný MKV: " + made.stderr.decode()[-200:])
+        else:
+            tracks = mkv.load_tracks(merge, str(real))
+            check([t["type"] for t in tracks] == ["video", "audio", "audio", "subtitles", "subtitles"] and tracks[1]["lang"] == "sk", "skutočný beh: mkvmerge -J prečítaný")
+            seen = []
+            res = mkv.remux(merge, str(real), tracks, {0, 2, 3}, {2}, seen.append, None)
+            check(res["ok"] and os.path.basename(res["paths"][0]) == "real (upravené).mkv" and seen and seen[-1] == 100, f"skutočný beh: remux ({res['error']})")
+            after = mkv.load_tracks(merge, res["paths"][0])
+            check([(t["type"], t["lang"]) for t in after] == [("video", "und"), ("audio", "en"), ("subtitles", "sk")] and after[1]["default"] and not after[2]["default"],
+                  f"skutočný beh: výsledok má len ponechané stopy a predvolený zvuk ({[(t['type'], t['lang'], t['default']) for t in after]})")
+            res = mkv.remux(merge, str(real), tracks, {0, 1}, set(), None, None)
+            check(os.path.basename(res["paths"][0]) == "real (upravené 2).mkv" and (tmp / "real (upravené).mkv").exists(), "skutočný beh: druhý beh nepremaže prvý")
+            res = mkv.extract(extract_tool, str(real), tracks, {3, 4}, None, None)
+            check(res["ok"] and [os.path.basename(p) for p in res["paths"]] == ["real.sk.srt", "real.en.srt"] and "Ahoj" in (tmp / "real.sk.srt").read_text(),
+                  f"skutočný beh: titulky zvlášť ({res['paths']} {res['error']})")
+            res = mkv.extract(extract_tool, str(real), tracks, {3}, None, None)
+            check(res["ok"] and os.path.basename(res["paths"][0]) == "real.sk.2.srt", "skutočný beh: druhé uloženie neprepíše prvé")
+            (tmp / "junk.mkv").write_bytes(os.urandom(2000))
+            try:
+                mkv.load_tracks(merge, str(tmp / "junk.mkv"))
+                check(False, "skutočný beh: textový súbor nie je video")
+            except mkv.MkvError:
+                check(True, "skutočný beh: súbor, ktorý nie je video, dá čitateľnú chybu")
+    else:
+        print("skip  skutočný beh: chýba mkvmerge/mkvextract alebo ffmpeg")
+finally:
+    shutil.rmtree(tmp, ignore_errors=True)
+
+print("Všetko prešlo." if failed == 0 else f"Zlyhalo: {failed}")
+sys.exit(1 if failed else 0)

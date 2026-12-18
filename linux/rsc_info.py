@@ -535,7 +535,7 @@ def media_info(path: str, ffprobe: str, timeout: float = FFPROBE_TIMEOUT, cancel
         try:
             if ON_WINDOWS:
                 proc.kill()
-            else:
+            elif proc.returncode is None:   # po zbere (wait) by pid mohol patriť inému procesu
                 os.killpg(proc.pid, 9)
         except (OSError, ProcessLookupError):
             pass
@@ -791,6 +791,20 @@ def git_env() -> dict:
 OUTPUT_CAP = 8 * 1024 * 1024   # najviac toľko bajtov z jedného prúdu (stdout, stderr); prekročenie = ako časový limit
 
 
+def _exited_nowait(proc: subprocess.Popen) -> bool:
+    """Skončil proces? Bez zberu (POSIX waitid WNOWAIT): zombie drží pid, takže `killpg` po tom nezasiahne cudzí proces."""
+    if ON_WINDOWS or not hasattr(os, "waitid"):
+        return proc.poll() is not None
+    if proc.returncode is not None:
+        return True
+    try:
+        return os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is not None
+    except ChildProcessError:
+        return proc.poll() is not None
+    except OSError:
+        return False
+
+
 def run_bounded(command: list[str], timeout: float, cancel: threading.Event | None = None, env: dict | None = None,
                 want_stderr: bool = True, cap: int = OUTPUT_CAP) -> tuple[int, bytes, bytes] | None:
     """Spustí cudzí program (git, ssh) bez shellu s limitom času a výstupu: (kód, stdout, stderr) alebo None pri časovom
@@ -834,7 +848,7 @@ def run_bounded(command: list[str], timeout: float, cancel: threading.Event | No
         try:
             if ON_WINDOWS:
                 proc.kill()
-            else:
+            elif proc.returncode is None:   # po zbere (wait) by pid mohol patriť inému procesu
                 os.killpg(proc.pid, 9)
         except (OSError, ProcessLookupError):
             pass
@@ -854,7 +868,7 @@ def run_bounded(command: list[str], timeout: float, cancel: threading.Event | No
         if overflow.is_set() or (cancel is not None and cancel.is_set()) or time.monotonic() > deadline:
             failed = True
             break
-        if exited_at is None and proc.poll() is not None:
+        if exited_at is None and _exited_nowait(proc):
             exited_at = time.monotonic()
         if exited_at is not None:
             if not any(r.is_alive() for r in readers):
@@ -873,6 +887,11 @@ def run_bounded(command: list[str], timeout: float, cancel: threading.Event | No
             reader.join(0.5)
         close_all()
         return None
+    kill()   # zvyšky skupiny PRED zberom vedúceho (kým zombie drží pid)
+    try:
+        proc.wait(timeout=5)
+    except (subprocess.SubprocessError, OSError):
+        pass
     close_all()
     return proc.returncode, bytes(buffers["out"]), bytes(buffers["err"])
 

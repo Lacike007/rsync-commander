@@ -77,12 +77,27 @@ enum ServerPing {
 
     /// Obyčajné TCP spojenie s časovým limitom; hneď sa zatvorí.
     static func probe(host: String, port: Int, timeout: TimeInterval = ServerPing.timeout) -> Bool {
-        var hints = addrinfo(ai_flags: 0, ai_family: AF_UNSPEC, ai_socktype: SOCK_STREAM, ai_protocol: 0,
-                             ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)
-        var list: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, String(port), &hints, &list) == 0, let first = list else { return false }
-        defer { freeaddrinfo(list) }
         let deadline = Date().addingTimeInterval(timeout)
+        // getaddrinfo nemá časový limit: beží na oddelenom vlákne a čaká sa najviac do termínu; zaseknuté vlákno si výsledok uvoľní samo.
+        final class Box { var list: UnsafeMutablePointer<addrinfo>?; var ok = false; var abandoned = false; let lock = NSLock() }
+        let box = Box()
+        let done = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            var hints = addrinfo(ai_flags: 0, ai_family: AF_UNSPEC, ai_socktype: SOCK_STREAM, ai_protocol: 0,
+                                 ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)
+            var list: UnsafeMutablePointer<addrinfo>?
+            let ok = getaddrinfo(host, String(port), &hints, &list) == 0
+            box.lock.lock()
+            if box.abandoned { if ok { freeaddrinfo(list) } } else { box.list = list; box.ok = ok }
+            box.lock.unlock()
+            done.signal()
+        }
+        if done.wait(timeout: .now() + max(0.05, deadline.timeIntervalSinceNow)) == .timedOut {
+            box.lock.lock(); box.abandoned = true; box.lock.unlock()
+            return false
+        }
+        guard box.ok, let first = box.list else { return false }
+        defer { freeaddrinfo(first) }
         var entry: UnsafeMutablePointer<addrinfo>? = first
         while let info = entry {
             entry = info.pointee.ai_next

@@ -1023,7 +1023,7 @@ def remote_arg(path: str) -> str:
 
 
 def run_ssh(host: str, command: str, env: dict, timeout: int = 120, want_output: bool = False) -> tuple[int, str]:
-    if not core.re.match(r"^(?!-)(?!@)[A-Za-z0-9._@-]+$", host) or "@-" in host:
+    if not core.re.fullmatch(r"(?!-)(?!@)[A-Za-z0-9._@-]+", host) or "@-" in host:
         return 1, T("Neplatný názov servera")
     shared = [] if core.ON_WINDOWS else ["-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/rsc-%C",
                                          "-o", "ControlPersist=600"]

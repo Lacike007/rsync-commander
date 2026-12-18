@@ -3358,7 +3358,7 @@ _res: dict = {}
 SP.check_all([("127.0.0.1", _open_port if i % 2 == 0 else _closed_port) for i in range(12)], lambda i, st: _res.__setitem__(i, st))
 check(len(_res) == 12 and all(_res[i] == ("answers" if i % 2 == 0 else "silent") for i in range(12)), "ping: viac serverov naraz")
 # Prísny zoznam znakov, ručné písanie (zmena hodnoty), kontrola na pozadí, zabitie skupiny procesov, globálny strop
-for _bad in ["u$(x)@h", "a;b", "*", "a|b", "a`b`", "a&b", "a'b", 'a"b', "a\\b", "a/b", "@h", "u@-h", "a b", "h%h", "~"]:
+for _bad in ["u$(x)@h", "a;b", "*", "a|b", "a`b`", "a&b", "a'b", 'a"b', "a\\b", "a/b", "@h", "u@-h", "a b", "h%h", "~", "host\n", "host\x00", "a\nb"]:
     check(not SP.valid_alias(_bad) and SP.check(_bad) == "silent", f"ping: alias odmietnutý {_bad!r}")
 for _good in ["mini", "ja@server.example.com", "[::1]", "host:22", "fe80::1", "my-host_1.lan"]:
     check(SP.valid_alias(_good), f"ping: alias prijatý {_good!r}")

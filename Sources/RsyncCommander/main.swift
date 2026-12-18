@@ -618,7 +618,7 @@ if modeFlag("--ping-selftest") != nil {
     }
     expect(results.count == 12 && (0..<12).allSatisfy { results[$0] == ($0 % 2 == 0 ? .answers : .silent) }, "viac serverov naraz")
     // Prísny zoznam znakov: nič, čo by `ssh -G` (Match exec) alebo shell mohol vyhodnotiť
-    for bad in ["u$(x)@h", "a;b", "*", "a|b", "a`b`", "a&b", "a'b", "a\"b", "a\\b", "a/b", "@h", "u@-h", "a b", "h%h", "~"] {
+    for bad in ["u$(x)@h", "a;b", "*", "a|b", "a`b`", "a&b", "a'b", "a\"b", "a\\b", "a/b", "@h", "u@-h", "a b", "h%h", "~", "host\n"] {
         expect(!ServerPing.isValidAlias(bad), "alias: odmietnuté \(bad.debugDescription)")
     }
     for good in ["mini", "ja@server.example.com", "[::1]", "host:22", "fe80::1", "my-host_1.lan"] {
@@ -664,6 +664,14 @@ if modeFlag("--ping-selftest") != nil {
     let t2 = Date()
     expect(BoundedProcess.run(path: tmp + "/flood", arguments: [], timeout: 10, cap: 1 << 20) == nil && Date().timeIntervalSince(t2) < 5, "výstup nad limit = ako časový limit")
     expect(BoundedProcess.run(path: "/bin/echo", arguments: ["ahoj"], timeout: 5)?.out == Data("ahoj\n".utf8), "bežný príkaz vráti výstup")
+    // Dieťa vidí len deskriptory 0-2: otvorený deskriptor appky (bez FD_CLOEXEC) sa doň nedostane
+    let leakFd = Darwin.open("/dev/null", O_RDONLY)
+    var cleared = fcntl(leakFd, F_GETFD); cleared &= ~FD_CLOEXEC; _ = fcntl(leakFd, F_SETFD, cleared)
+    if let seen = BoundedProcess.run(path: "/bin/sh", arguments: ["-c", "for f in /dev/fd/*; do echo ${f##*/}; done"], timeout: 5) {
+        let numbers = String(decoding: seen.out, as: UTF8.self).split(separator: "\n").compactMap { Int32($0) }
+        expect(!numbers.contains(leakFd) && numbers.allSatisfy { $0 <= 3 }, "dieťa BoundedProcess nevidí cudzie deskriptory (\(numbers), cudzí \(leakFd))")
+    } else { expect(false, "fd test: spustenie") }
+    close(leakFd)
     // Globálny strop: viac súbežných kontrol než `concurrency` sa nepredbehne
     var gateTaken = 0
     for _ in 0..<ServerPing.concurrency where ServerPing.gate.wait(timeout: .now()) == .success { gateTaken += 1 }
