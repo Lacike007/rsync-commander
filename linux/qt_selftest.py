@@ -7,6 +7,7 @@ Kopírovanie, kopírovanie z archívu, nový priečinok, premenovanie, mazanie d
 existujúcich súborov. Dialógy sa odklikávajú samy (ako by ich odklikol používateľ).
 """
 import contextlib
+import errno
 import io
 import json
 import os
@@ -1450,6 +1451,35 @@ def pdf_tools_suite(label: str, work: Path) -> None:
     junk = work / "zly.pdf"
     junk.write_text("toto nie je pdf")
     fails("súbor, čo nie je PDF", "nedá otvoriť", rc.pdf_split, [str(junk)])
+    # Heslo začínajúce „-“ a s medzerami na okraji (qpdf od 11.7 cez pomenované voľby, staršie ho odmietnu).
+    if rc.pdf_library() is None and rc.which_safe("qpdf") and rc.qpdf_version() < (11, 7):
+        fails("zamknutie: heslo začínajúce pomlčkou so starým qpdf", "pomlčkou", rc.pdf_lock, [str(source)], "-tajne")
+    else:
+        odd_password = " -tajne heslo "
+        dashed = rc.pdf_lock([str(source)], odd_password)
+        check(bool(verify_pdf.PdfReader(dashed[0]).decrypt(odd_password)) and not leftovers(), f"{label}: heslo začínajúce pomlčkou a s medzerami")
+        check(rc.pdf_unlock(dashed, odd_password) and True, f"{label}: odomknutie hesla začínajúceho pomlčkou")
+    # Práva: výsledok z privátneho originálu nie je otvorenejší (inak ako originál 0644 a priečinok 0755).
+    if not WIN:
+        os.chmod(source, 0o600)
+        modes = [rc.pdf_extract([str(source)], "3")[0], rc.pdf_rotate([str(source)], 90, "1")[0], rc.pdf_lock([str(source)], "x")[0]]
+        split_dir = rc.pdf_split([str(source)])[0]
+        modes += [str(p) for p in Path(split_dir).iterdir()]
+        check(all(os.stat(m).st_mode & 0o777 == 0o600 for m in modes) and os.stat(split_dir).st_mode & 0o777 == 0o700,
+              f"{label}: výsledky z originálu 0600 sú 0600 (priečinok 0700): {[oct(os.stat(m).st_mode & 0o777) for m in modes[:3]]}")
+        os.chmod(source, 0o644)
+        pub = rc.pdf_extract([str(source)], "4")[0]
+        pub_dir = rc.pdf_split([str(source)])[0]
+        check(os.stat(pub).st_mode & 0o777 == 0o644 and os.stat(pub_dir).st_mode & 0o777 == 0o755, f"{label}: z originálu 0644 vzniká 0644 (priečinok 0755)")
+
+
+def fails(what: str, part: str, function, *args) -> None:
+    try:
+        function(*args)
+    except Exception as error:  # noqa: BLE001
+        check(part in str(error), f"{what}: {str(error)[:90]}")
+    else:
+        check(False, f"{what} má zlyhať")
 
 
 def pdf_password_not_in_command_line() -> None:
@@ -1463,6 +1493,14 @@ def pdf_password_not_in_command_line() -> None:
         seen.append(list(command))
         return real_run(command, *a, **k)
     rc.subprocess.run = spy
+    dirs: list = []
+    real_mkstemp = rc.tempfile.mkstemp
+
+    def spy_mkstemp(*a, **k):
+        if k.get("prefix") == "rsc-pw-":
+            dirs.append(k.get("dir"))
+        return real_mkstemp(*a, **k)
+    rc.tempfile.mkstemp = spy_mkstemp
     try:
         locked = rc.pdf_lock([str(base / "pdf-qpdf" / "zmluva.pdf")], "tajneHesloXYZ")
         rc.pdf_unlock(locked, "tajneHesloXYZ")
@@ -1471,6 +1509,8 @@ def pdf_password_not_in_command_line() -> None:
         rc.pdf_lock([str(odd)], "tajneHesloXYZ")
     finally:
         rc.subprocess.run = real_run
+        rc.tempfile.mkstemp = real_mkstemp
+    check(len(dirs) >= 3 and all(d and Path(d).name.startswith(".rsc-pack-") for d in dirs), f"PDF: súbor s heslom vzniká v súkromnom pracovnom priečinku {dirs[:1]}")
     check(seen and not any("tajneHesloXYZ" in part for command in seen for part in command), "PDF: qpdf dostane heslo len zo súboru, nie z príkazového riadku")
 
 
@@ -1505,17 +1545,31 @@ else:
     pdf_painter.drawImage(QRectF(0, 0, 400, 400), noisy)
     pdf_painter.end()
     real_gs = rc.ghostscript_tool()
-    if real_gs:
+    if real_gs and rc.ghostscript_version(real_gs) < rc.GS_MINIMUM:
+        # Napr. Ubuntu 24.04 (10.02.1): starý gs sa odmietne, skutočné zmenšenie sa tu nedá vyskúšať.
+        fails(f"PDF: starý Ghostscript {real_gs} sa odmietne", "príliš starý", rc.pdf_compress, [str(big)], "small")
+        print("      (Ghostscript tu je starší než 10.03.1: skutočné zmenšenie sa preskočilo)")
+    elif real_gs:
         small = rc.pdf_compress([str(big)], "small")
         check(Path(small[0]).name == "foto (zmenšené).pdf" and 0 < Path(small[0]).stat().st_size < big.stat().st_size and len(verify_pdf.PdfReader(small[0]).pages) == 1,
               f"PDF: zmenšenie cez {real_gs}: {big.stat().st_size} → {Path(small[0]).stat().st_size}")
         check(Path(rc.pdf_compress([str(big)], "small")[0]).name == "foto (zmenšené) 2.pdf", "PDF: zmenšenie: meno sa neprepíše")
+        if not WIN:
+            # „%d“ v mene priečinka sa nesmie vziať za formát výstupu gs; práva výsledku ako originál.
+            percent = shrink / "faktúry %d a %s"
+            percent.mkdir()
+            shutil.copy(big, percent / "foto %d.pdf")
+            os.chmod(percent / "foto %d.pdf", 0o600)
+            made_percent = rc.pdf_compress([str(percent / "foto %d.pdf")], "small")
+            check(Path(made_percent[0]).parent == percent and Path(made_percent[0]).name == "foto %d (zmenšené).pdf"
+                  and os.stat(made_percent[0]).st_mode & 0o777 == 0o600 and len(verify_pdf.PdfReader(made_percent[0]).pages) == 1,
+                  f"PDF: „%d“ v mene priečinka funguje so skutočným gs, výsledok 0600 {made_percent}")
     else:
         print("      (Ghostscript tu nie je: skutočné zmenšenie sa preskočilo)")
     if not WIN:
         fake = shrink / "gs"
-        fake.write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + str(shrink) + "/gsargs.txt'\nfor a; do case \"$a\" in -sOutputFile=*) out=\"${a#-sOutputFile=}\";; esac; done\n"
-                        "case \"$*\" in *fail.pdf*) echo 'Error: boom' >&2; exit 1;; esac\ndd if=/dev/zero of=\"$out\" bs=1k count=900 2>/dev/null\n")
+        fake.write_text("#!/bin/sh\ncase \"$1\" in --version) echo 10.04.0; exit 0;; esac\nprintf '%s\\n' \"$@\" > '" + str(shrink) + "/gsargs.txt'\npwd > '" + str(shrink) + "/gspwd.txt'\nenv > '" + str(shrink) + "/gsenv.txt'\nfor a; do case \"$a\" in -sOutputFile=*) out=\"${a#-sOutputFile=}\";; esac; done\n"
+                        "case \"$RSC_FAKE_FAIL\" in 1) echo 'Error: boom' >&2; exit 1;; esac\ndd if=/dev/zero of=\"$out\" bs=1k count=900 2>/dev/null\n")
         fake.chmod(0o755)
         os.environ["RSC_GS"] = str(fake)
         try:
@@ -1530,13 +1584,49 @@ else:
                     check("nezmenšilo" in str(error) and f"-dPDFSETTINGS={setting}" in arguments and "-dSAFER" in arguments and "-sDEVICE=pdfwrite" in arguments,
                           f"PDF: zmenšenie {quality}: prepínače gs a väčší výsledok sa nezapíše")
             shutil.copy(big, shrink / "fail.pdf")
+            os.environ["RSC_FAKE_FAIL"] = "1"
             try:
                 rc.pdf_compress([str(shrink / "fail.pdf")], "print")
                 check(False, "PDF: chyba gs má zlyhať")
             except RuntimeError as error:
                 check("boom" in str(error), "PDF: chyba gs sa ukáže")
+            finally:
+                os.environ.pop("RSC_FAKE_FAIL", None)
             check(sorted(p.name for p in shrink.iterdir() if p.suffix == ".pdf" and "zmenšené" not in p.name) == ["fail.pdf", "foto.pdf", "mala.pdf"]
                   and not [p for p in shrink.iterdir() if p.name.startswith(".rsc-pack-")], "PDF: po chybe zmenšenia nič nezostalo")
+            # gs beží v pracovnom priečinku s krátkymi menami; GS_* z prostredia sa mu nedá.
+            os.environ["GS_OPTIONS"] = "-dNOSAFER"
+            os.environ["GS_LIB"] = "/tmp/evil"
+            os.environ["gs_device"] = "x"
+            try:
+                rc.pdf_compress([str(tiny)], "small")
+            except RuntimeError:
+                pass
+            finally:
+                for name in ("GS_OPTIONS", "GS_LIB", "gs_device"):
+                    os.environ.pop(name, None)
+            gs_env = (shrink / "gsenv.txt").read_text()
+            gs_args = (shrink / "gsargs.txt").read_text().splitlines()
+            check("GS_" not in gs_env.upper() and "PATH=" in gs_env, "PDF: gs nedostane žiadne GS_* z prostredia")
+            check("-sOutputFile=result.pdf" in gs_args and gs_args[-2:] == ["-f", "source.pdf"] and gs_args.index("-dSAFER") < gs_args.index("-f")
+                  and Path((shrink / "gspwd.txt").read_text().strip()).name.startswith(".rsc-pack-"), f"PDF: gs beží v pracovnom priečinku s relatívnymi menami {gs_args[-3:]}")
+            # PostScript a polyglot %!PS…%PDF- sa odmietnu skôr, než sa gs vôbec spustí.
+            (shrink / "gsargs.txt").unlink()
+            poly = shrink / "poly.pdf"
+            poly.write_bytes(b"%!PS-Adobe-3.0\n(x) pop\n" + tiny.read_bytes())
+            late = shrink / "late.pdf"
+            late.write_bytes(b"\n" + tiny.read_bytes())
+            for bad in (poly, late):
+                fails(f"PDF: {bad.name} sa nezmenšuje", "nie je PDF", rc.pdf_compress, [str(bad)], "small")
+            check(not (shrink / "gsargs.txt").exists(), "PDF: pre PostScript a polyglot sa gs nespustil")
+            # Verzia: pod 10.03.1 sa nepracuje.
+            old_gs = shrink / "gs-old"
+            old_gs.write_text("#!/bin/sh\necho 9.56.1\ntouch '" + str(shrink) + "/oldcalled.txt'\n")
+            old_gs.chmod(0o755)
+            os.environ["RSC_GS"] = str(old_gs)
+            fails("PDF: starý Ghostscript 9.56", "9.56", rc.pdf_compress, [str(tiny)], "small")
+            check(rc._version_tuple("10.03.1") == (10, 3, 1) and rc._version_tuple("9.56.1") < rc.GS_MINIMUM <= rc._version_tuple("10.03.1")
+                  and rc._version_tuple("10.04.0") > rc.GS_MINIMUM and rc._version_tuple("6.0.0rc1") == (6, 0, 0), "PDF: porovnanie verzií")
             os.environ["RSC_GS"] = str(shrink / "neexistuje")
             try:
                 rc.pdf_compress([str(big)], "small")
@@ -1545,6 +1635,70 @@ else:
                 check("Ghostscript" in str(error) and rc.ghostscript_tool() is None, "PDF: bez Ghostscriptu zrozumiteľná chyba")
         finally:
             os.environ.pop("RSC_GS", None)
+
+# Rozdelenie: potvrdenie nad 200 strán a kontrola voľného miesta; verzia pypdf; place_free bez pevných odkazov.
+if verify_pdf is not None and rc.pdf_tool_available():
+    from PySide6.QtGui import QImage
+    guard = base / "pdf-guard"
+    guard.mkdir()
+    one = guard / "a.pdf"
+    rc.images_to_pdf([QImage(60, 50, QImage.Format.Format_RGB32)], str(one))
+    real_count = rc.pdf_page_count
+    try:
+        for pages, expect in ((200, []), (201, [("a.pdf", 201)]), (1, [])):
+            rc.pdf_page_count = lambda path, n=pages: n
+            check(rc.pdf_split_large([str(one)]) == expect, f"PDF: potvrdenie rozdelenia pri {pages} stranách")
+    finally:
+        rc.pdf_page_count = real_count
+    real_usage = rc.shutil.disk_usage
+    rc.shutil.disk_usage = lambda folder: type("U", (), {"free": one.stat().st_size - 1, "total": 1, "used": 0})()
+    try:
+        rc.pdf_page_count = lambda path: 3
+        fails("PDF: rozdelenie bez miesta na disku", "voľného miesta", rc.pdf_split, [str(one)])
+    finally:
+        rc.shutil.disk_usage = real_usage
+        rc.pdf_page_count = real_count
+    check(sorted(p.name for p in guard.iterdir()) == ["a.pdf"], "PDF: po odmietnutí rozdelenia nič nezostalo")
+    # pypdf starší ako 5.0 sa nepoužije
+    if rc.pdf_library():
+        real_version = verify_pdf.__version__
+        verify_pdf.__version__ = "4.3.1"
+        try:
+            check(rc.pdf_library() is None and rc.pypdf_too_old(), "PDF: pypdf 4.3.1 sa nepoužije")
+        finally:
+            verify_pdf.__version__ = real_version
+        check(rc.pdf_library() is not None and not rc.pypdf_too_old(), f"PDF: pypdf {real_version} stačí")
+    if not WIN:
+        # Disk bez pevných odkazov: meno sa zaistí O_EXCL a súbor sa naň presunie; nič sa neprepíše.
+        real_link, real_replace = rc.os.link, rc.os.replace
+
+        def no_link(*a, **k):
+            raise OSError(errno.EPERM, "no hard links")
+        rc.os.link = no_link
+        try:
+            (guard / "x.bin").write_bytes(b"1")
+            (guard / "x.bin").chmod(0o600)
+            (guard / "c.pdf").write_bytes(b"old")
+            placed = rc.place_free(str(guard / "x.bin"), str(guard), "c", "pdf")
+            check(Path(placed).name == "c 2.pdf" and Path(placed).read_bytes() == b"1" and (guard / "c.pdf").read_bytes() == b"old"
+                  and not (guard / "x.bin").exists() and os.stat(placed).st_mode & 0o777 == 0o600, "place_free bez pevných odkazov: voľné meno, nič neprepíše")
+            (guard / "y.bin").write_bytes(b"2")
+            os.symlink(str(guard / "c.pdf"), guard / "d.pdf")
+            placed = rc.place_free(str(guard / "y.bin"), str(guard), "d", "pdf")
+            check(Path(placed).name == "d 2.pdf" and (guard / "c.pdf").read_bytes() == b"old", "place_free bez pevných odkazov: podstrčený odkaz sa nenasleduje")
+
+            def broken_replace(*a, **k):
+                raise OSError(errno.EIO, "disk")
+            rc.os.replace = broken_replace
+            (guard / "z.bin").write_bytes(b"3")
+            before = sorted(p.name for p in guard.iterdir())
+            try:
+                rc.place_free(str(guard / "z.bin"), str(guard), "e", "pdf")
+                check(False, "place_free: chyba presunu má zlyhať")
+            except OSError:
+                check(sorted(p.name for p in guard.iterdir()) == before, "place_free bez pevných odkazov: po chybe sa rezervácia zmaže")
+        finally:
+            rc.os.link, rc.os.replace = real_link, real_replace
 
 # HEIC cez systém Windowsu (rozšírenia z Microsoft Store) a spájanie PDF cez pribalené pypdf
 if (WIN and rc.windows_heic()) or rc.pdf_library():

@@ -44,6 +44,8 @@ enum Dependencies {
                  found: QuickActions.officeTool(), warning: nil, hint: "brew install --cask libreoffice"),
             Tool(name: "Ghostscript", purpose: L("zmenšenie PDF v rýchlej akcii PDF (licencia AGPL; appka ho len volá, nepribaľuje)"),
                  found: PDFTools.ghostscript(), warning: nil, hint: "brew install ghostscript"),
+            Tool(name: "qpdf", purpose: L("zamknutie PDF silným šifrovaním AES-256 (bez neho sa použije slabšie RC4 128-bit)"),
+                 found: PDFTools.qpdf(), warning: nil, hint: "brew install qpdf"),
             // Len či je whisper nainštalovaný; modely sa spravujú v Nastavenia → AI → Prepis reči.
             Tool(name: "whisper.cpp", purpose: L("rýchla akcia Prepísať reč na text (lokálne, nič sa neposiela)"),
                  found: Whisper.tool("whisper-cli") ?? Whisper.tool("whisper-cpp") ?? Whisper.tool("whisper"),

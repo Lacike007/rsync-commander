@@ -3425,6 +3425,22 @@ enum Translations {
             "Extract Pages",
         "Heslo nesmie obsahovať nový riadok.":
             "The password must not contain a line break.",
+        "Súbor nie je PDF.":
+            "The file is not a PDF.",
+        "Ghostscript %@ je príliš starý (treba 10.03.1 alebo novší). Aktualizujte ho.":
+            "Ghostscript %@ is too old (10.03.1 or newer is required). Please update it.",
+        "Na disku nie je dosť voľného miesta na rozdelenie „%@“ (treba až %@, voľné je %@).":
+            "Not enough free space on the disk to split “%@” (up to %@ needed, %@ free).",
+        "„%@“ má %@ strán. Rozdelením vznikne toľko súborov.":
+            "“%@” has %@ pages. Splitting creates that many files.",
+        "Pokračovať?":
+            "Continue?",
+        "Heslo nesmie začínať pomlčkou: táto verzia qpdf to nevie. Zvoľte iné heslo alebo aktualizujte qpdf (treba 11.7).":
+            "The password must not start with a hyphen: this qpdf version cannot handle it. Choose another password or update qpdf (11.7 needed).",
+        "Bez programu qpdf sa PDF zamkne slabším šifrovaním (RC4 128-bit). Silné šifrovanie AES-256 dostanete po inštalácii qpdf: brew install qpdf":
+            "Without qpdf the PDF is locked with weaker encryption (RC4 128-bit). Install qpdf for strong AES-256 encryption: brew install qpdf",
+        "zamknutie PDF silným šifrovaním AES-256 (bez neho sa použije slabšie RC4 128-bit)":
+            "locking PDFs with strong AES-256 encryption (without it the weaker RC4 128-bit is used)",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",

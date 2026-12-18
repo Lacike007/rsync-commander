@@ -5,7 +5,8 @@ import PDFKit
 /// Rýchle akcie nad PDF (podmenu PDF): rozdeliť na strany, vybrať strany, otočiť, zmenšiť, zamknúť, odomknúť.
 /// Všetko okrem zmenšenia robí PDFKit (žiadny externý program); zmenšenie volá Ghostscript, ak ho používateľ
 /// nainštaloval (appka ho nepribaľuje). Originál sa nikdy neprepíše: výsledok vzniká vedľa neho s príponou
-/// v mene („zmluva (strany 1-3).pdf“) a pri obsadenom mene dostane číslo. Hesla idú len cez PDFKit, nikdy cez príkazový riadok.
+/// v mene („zmluva (strany 1-3).pdf“) a pri obsadenom mene dostane číslo. Zamykanie robí qpdf (AES-256), ak je; inak PDFKit (RC4 128-bit,
+/// o čom dialóg píše). Hesla nikdy nejdú cez príkazový riadok: PDFKit ich berie v procese, qpdf zo súboru s právami 0600.
 enum PDFTools {
     typealias Failure = QuickActions.Failure
 
@@ -89,15 +90,101 @@ enum PDFTools {
     static func folder(of path: String) -> String { (path as NSString).deletingLastPathComponent }
     static func base(of path: String) -> String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
 
-    /// Zapíše dokument do skrytého súboru vedľa a hotový ho presunie na voľné meno (nič neprepíše).
-    static func save(_ document: PDFDocument, folder: String, base: String,
+    /// Súkromný pracovný priečinok (0700, vytvorí ho mkdtemp) v cieľovom priečinku; volajúci ho vždy zmaže (defer).
+    static func makeWork(in folder: String) throws -> String {
+        var template = Array(((folder as NSString).appendingPathComponent(".rsc-pack-XXXXXX")).utf8CString)
+        guard mkdtemp(&template) != nil else {
+            throw Failure(message: L("Priečinok sa nepodarilo vytvoriť.") + "\n\n" + String(cString: strerror(errno)))
+        }
+        return String(cString: template)
+    }
+
+    /// Výsledok dostane práva originálu (len čítanie a zápis), aby z privátneho súboru nevznikla otvorenejšia kópia;
+    /// priečinok so stranami k tomu dostane x tam, kde je r.
+    static func matchMode(of original: String, to result: String, directory: Bool = false) {
+        var info = stat()
+        guard stat(original, &info) == 0 else { return }
+        var mode = info.st_mode & 0o666
+        if directory { mode = (mode | ((mode & 0o444) >> 2)) & 0o777 }
+        chmod(result, mode)
+    }
+
+    /// Zapíše dokument do súkromného priečinka vedľa a hotový ho presunie na voľné meno (nič neprepíše).
+    /// `original` je súbor, od ktorého výsledok preberie práva.
+    static func save(_ document: PDFDocument, folder: String, base: String, like original: String,
                      options: [PDFDocumentWriteOption: Any]? = nil) throws -> String {
-        let temp = (folder as NSString).appendingPathComponent(".rsc-pack-" + UUID().uuidString.prefix(8) + ".pdf")
-        defer { try? FileManager.default.removeItem(atPath: temp) }
+        let work = try makeWork(in: folder)
+        defer { try? FileManager.default.removeItem(atPath: work) }
+        let temp = (work as NSString).appendingPathComponent("result.pdf")
         guard document.write(to: URL(fileURLWithPath: temp), withOptions: options) else {
             throw Failure(message: L("PDF sa nepodarilo zapísať do „\(folder)“."))
         }
+        matchMode(of: original, to: temp)
         return try QuickActions.placeFree(temp, folder: folder, base: base, ext: "pdf")
+    }
+
+    // MARK: Spúšťanie programov
+
+    /// Spustí program a vráti kód a spojený výstup; po `timeout` sekundách ho ukončí.
+    static func run(_ tool: String, _ arguments: [String], cwd: String? = nil, environment: [String: String]? = nil,
+                    timeout: TimeInterval = 600) throws -> (status: Int32, output: String) {
+        let p = Process()
+        p.setExact(tool: tool, arguments: arguments)
+        if let cwd { p.currentDirectoryURL = URL(fileURLWithPath: cwd) }
+        if let environment { p.environment = environment }
+        let output = Pipe()
+        p.standardOutput = output
+        p.standardError = output
+        p.standardInput = FileHandle.nullDevice
+        try p.run()
+        let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        killer.cancel()
+        return (p.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+
+    /// „10.03.1“ → [10, 3, 1]; text za číslami sa zahodí.
+    static func versionNumbers(_ text: String) -> [Int] {
+        var numbers: [Int] = []
+        for part in text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: ".", omittingEmptySubsequences: false) {
+            let digits = part.prefix { $0.isNumber }
+            guard let n = Int(digits) else { break }
+            numbers.append(n)
+            if digits.count != part.count { break }
+        }
+        return numbers
+    }
+
+    /// Je verzia `a` nižšia ako `b`? (chýbajúce čísla sa berú ako nuly; prázdna = neznáma = nižšia)
+    static func versionLess(_ a: [Int], _ b: [Int]) -> Bool {
+        if a.isEmpty { return true }
+        for i in 0..<max(a.count, b.count) {
+            let x = i < a.count ? a[i] : 0, y = i < b.count ? b[i] : 0
+            if x != y { return x < y }
+        }
+        return false
+    }
+
+    private static let versionLock = NSLock()
+    private static var versionCache: [String: [Int]] = [:]
+
+    /// Verzia programu z `--version`, raz za beh (podľa cesty); [] keď sa nedá zistiť.
+    static func toolVersion(_ tool: String, environment: [String: String]? = nil) -> [Int] {
+        versionLock.lock(); defer { versionLock.unlock() }
+        let mtime = ((try? FileManager.default.attributesOfItem(atPath: tool)[.modificationDate]) as? Date)?.timeIntervalSince1970 ?? 0
+        let key = tool + "|\(mtime)"
+        if let known = versionCache[key] { return known }
+        var found: [Int] = []
+        if let result = try? run(tool, ["--version"], environment: environment, timeout: 60) {
+            let line = result.output.split(separator: "\n").first.map(String.init) ?? ""
+            // qpdf: „qpdf version 11.9.0“, gs: „10.04.0“.
+            let token = line.split(separator: " ").last(where: { $0.first?.isNumber == true }).map(String.init) ?? line
+            found = versionNumbers(token)
+        }
+        versionCache[key] = found
+        return found
     }
 
     static func newDocument(pages: [PDFPage]) -> PDFDocument {
@@ -110,6 +197,34 @@ enum PDFTools {
 
     // MARK: Rozdeliť na strany
 
+    /// Nad toľko strán sa pred rozdelením pýta (vznikne toľko súborov).
+    static let splitConfirmPages = 200
+    static func needsSplitConfirm(count: Int) -> Bool { count > splitConfirmPages }
+
+    /// Súbory, ktoré by sa rozdelili na viac než `splitConfirmPages` súborov: (meno, počet strán).
+    static func splitLarge(_ paths: [String]) -> [(name: String, count: Int)] {
+        paths.compactMap { path in
+            let count = PDFDocument(url: URL(fileURLWithPath: path))?.pageCount ?? 0
+            return needsSplitConfirm(count: count) ? ((path as NSString).lastPathComponent, count) : nil
+        }
+    }
+
+    /// Voľné miesto na disku (test ho môže nahradiť).
+    static var freeSpace: (String) -> Int64? = { folder in
+        ((try? FileManager.default.attributesOfFileSystem(forPath: folder)[.systemFreeSize]) as? NSNumber)?.int64Value
+    }
+
+    /// Najhorší prípad rozdelenia: počet strán × veľkosť originálu (spoločné zdroje sa kopírujú do každej strany).
+    static func checkSplitSpace(_ path: String, count: Int, folder: String) throws {
+        let size = ((try? FileManager.default.attributesOfItem(atPath: path)[.size]) as? NSNumber)?.int64Value ?? 0
+        guard let free = freeSpace(folder) else { return }
+        let need = Int64(count) * size
+        if free < need {
+            let fmt = { (n: Int64) in ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+            throw Failure(message: L("Na disku nie je dosť voľného miesta na rozdelenie „\((path as NSString).lastPathComponent)“ (treba až \(fmt(need)), voľné je \(fmt(free)))."))
+        }
+    }
+
     /// Každá strana do súboru „zmluva 01.pdf“ v novom priečinku „zmluva – strany“ (pri obsadenom mene „… 2“).
     /// Vráti vytvorené priečinky.
     static func split(_ paths: [String]) throws -> [String] {
@@ -120,11 +235,12 @@ enum PDFTools {
             let count = document.pageCount
             guard count > 0 else { throw Failure(message: L("„\((path as NSString).lastPathComponent)“ nemá žiadne strany.")) }
             let parent = folder(of: path), name = base(of: path)
-            // Priečinok vznikne cez mkdir, ktoré nikdy nepoužije existujúci (ani podstrčený odkaz).
+            try checkSplitSpace(path, count: count, folder: parent)
+            // Priečinok vznikne cez mkdir, ktoré nikdy nepoužije existujúci (ani podstrčený odkaz); práva dostane na konci.
             var target = ""
             for n in 1...1000 {
                 let candidate = (parent as NSString).appendingPathComponent(n == 1 ? name + " – " + L("strany") : name + " – " + L("strany") + " \(n)")
-                if mkdir(candidate, 0o755) == 0 { target = candidate; break }
+                if mkdir(candidate, 0o700) == 0 { target = candidate; break }
                 if errno != EEXIST { throw Failure(message: L("Priečinok sa nepodarilo vytvoriť.") + "\n\n" + String(cString: strerror(errno))) }
             }
             guard !target.isEmpty else { throw Failure(message: L("Priečinok sa nepodarilo vytvoriť.")) }
@@ -133,8 +249,9 @@ enum PDFTools {
                 for index in 0..<count {
                     guard let page = document.page(at: index) else { continue }
                     let number = String(repeating: "0", count: width - String(index + 1).count) + String(index + 1)
-                    _ = try save(newDocument(pages: [page]), folder: target, base: name + " " + number)
+                    _ = try save(newDocument(pages: [page]), folder: target, base: name + " " + number, like: path)
                 }
+                matchMode(of: path, to: target, directory: true)
             } catch {
                 try? fm.removeItem(atPath: target)   // polovičný priečinok sa nenechá
                 throw error
@@ -161,7 +278,7 @@ enum PDFTools {
         let label = pagesLabel(text)
         return try jobs.map { path, document, indexes in
             let chosen = indexes.compactMap { document.page(at: $0) }
-            return try save(newDocument(pages: chosen), folder: folder(of: path), base: base(of: path) + " (" + L("strany") + " \(label))")
+            return try save(newDocument(pages: chosen), folder: folder(of: path), base: base(of: path) + " (" + L("strany") + " \(label))", like: path)
         }
     }
 
@@ -190,7 +307,7 @@ enum PDFTools {
             for index in chosen {
                 if let page = copy.page(at: index) { page.rotation = (page.rotation + degrees) % 360 }
             }
-            return try save(copy, folder: folder(of: path), base: base(of: path) + " (" + L("otočené") + ")")
+            return try save(copy, folder: folder(of: path), base: base(of: path) + " (" + L("otočené") + ")", like: path)
         }
     }
 
@@ -204,9 +321,29 @@ enum PDFTools {
         }
     }
 
+    /// qpdf z Homebrew, MacPorts alebo /usr/local. RSYNCCOMMANDER_QPDF ho prebije (testy).
+    static func qpdf() -> String? {
+        let fm = FileManager.default
+        if let forced = ProcessInfo.processInfo.environment["RSYNCCOMMANDER_QPDF"] {
+            return fm.isExecutableFile(atPath: forced) ? forced : nil
+        }
+        return ["/opt/homebrew/bin/qpdf", "/usr/local/bin/qpdf", "/opt/local/bin/qpdf"].first { fm.isExecutableFile(atPath: $0) }
+    }
+
+    /// Poznámka do okna zamknutia, keď qpdf chýba: PDFKit vie len RC4 128-bit.
+    static var weakEncryptionNote: String? {
+        qpdf() == nil ? L("Bez programu qpdf sa PDF zamkne slabším šifrovaním (RC4 128-bit). Silné šifrovanie AES-256 dostanete po inštalácii qpdf: brew install qpdf") : nil
+    }
+
     static func lock(_ paths: [String], password: String) throws -> [String] {
         guard !password.isEmpty else { throw Failure(message: L("Heslo nesmie byť prázdne.")) }
         try checkPassword(password)
+        let tool = qpdf()
+        // Od qpdf 11.7 sú heslá pomenované voľby (smú začínať „-“); staršie ich berú ako pozície, tam také heslo nejde.
+        let named = tool.map { !versionLess(toolVersion($0), [11, 7]) } ?? false
+        if tool != nil, !named, password.hasPrefix("-") {
+            throw Failure(message: L("Heslo nesmie začínať pomlčkou: táto verzia qpdf to nevie. Zvoľte iné heslo alebo aktualizujte qpdf (treba 11.7)."))
+        }
         var jobs: [(String, PDFDocument)] = []
         for path in paths {
             let document = try open(path)
@@ -216,8 +353,30 @@ enum PDFTools {
             jobs.append((path, document))
         }
         return try jobs.map { path, document in
-            try save(document, folder: folder(of: path), base: base(of: path) + " (" + L("zamknuté") + ")",
-                     options: [.userPasswordOption: password, .ownerPasswordOption: password])
+            let label = base(of: path) + " (" + L("zamknuté") + ")"
+            guard let tool else {
+                return try save(document, folder: folder(of: path), base: label, like: path,
+                                options: [.userPasswordOption: password, .ownerPasswordOption: password])
+            }
+            let parent = folder(of: path)
+            let work = try makeWork(in: parent)
+            defer { try? FileManager.default.removeItem(atPath: work) }
+            // Heslo ide len v súbore s argumentmi (0600) v súkromnom priečinku; cesty idú ako obyčajné argumenty.
+            let lines = named ? ["--encrypt", "--user-password=" + password, "--owner-password=" + password, "--bits=256", "--"]
+                              : ["--encrypt", password, password, "256", "--"]
+            let argfile = (work as NSString).appendingPathComponent("args.txt")
+            guard FileManager.default.createFile(atPath: argfile, contents: Data((lines.joined(separator: "\n") + "\n").utf8),
+                                                 attributes: [.posixPermissions: 0o600]) else {
+                throw Failure(message: L("PDF sa nepodarilo zapísať do „\(parent)“."))
+            }
+            let result = (work as NSString).appendingPathComponent("result.pdf")
+            let done = try run(tool, ["@" + argfile, path, result], cwd: work, timeout: 600)
+            guard done.status == 0 || done.status == 3, FileManager.default.fileExists(atPath: result) else {
+                let detail = done.output.replacingOccurrences(of: password, with: "***").trimmingCharacters(in: .whitespacesAndNewlines)
+                throw Failure(message: L("PDF sa nepodarilo zapísať do „\(parent)“.") + (detail.isEmpty ? "" : "\n\n" + String(detail.suffix(400))))
+            }
+            matchMode(of: path, to: result)
+            return try QuickActions.placeFree(result, folder: parent, base: label, ext: "pdf")
         }
     }
 
@@ -237,7 +396,7 @@ enum PDFTools {
         return try jobs.map { path, document in
             // PDFKit by dokument s heslom zapísal znova zamknutý: strany sa preto prenesú do nového dokumentu.
             let fresh = newDocument(pages: (0..<document.pageCount).compactMap { document.page(at: $0) })
-            return try save(fresh, folder: folder(of: path), base: base(of: path) + " (" + L("odomknuté") + ")")
+            return try save(fresh, folder: folder(of: path), base: base(of: path) + " (" + L("odomknuté") + ")", like: path)
         }
     }
 
@@ -254,43 +413,70 @@ enum PDFTools {
 
     static let ghostscriptMissing = L("Na zmenšenie PDF treba Ghostscript. Nainštalujete ho príkazom:\n\nbrew install ghostscript")
 
+    /// Prostredie pre gs bez všetkých GS_* (GS_OPTIONS, GS_LIB, GS_DEVICE, GS_FONTPATH… by zmenili jeho správanie).
+    static func ghostscriptEnvironment() -> [String: String] {
+        ProcessInfo.processInfo.environment.filter { !$0.key.uppercased().hasPrefix("GS_") }
+    }
+
+    /// Staré Ghostscripty majú známe diery v -dSAFER; pod 10.03.1 sa nepracuje.
+    static let ghostscriptMinimum = [10, 3, 1]
+    static func checkGhostscriptVersion(_ tool: String) throws {
+        let version = toolVersion(tool, environment: ghostscriptEnvironment())
+        if versionLess(version, ghostscriptMinimum) {
+            let shown = version.isEmpty ? "?" : version.map(String.init).joined(separator: ".")
+            throw Failure(message: L("Ghostscript \(shown) je príliš starý (treba 10.03.1 alebo novší). Aktualizujte ho."))
+        }
+    }
+
+    /// Do Ghostscriptu ide len súbor, ktorý je naozaj PDF: `%PDF-` hneď na začiatku. Súbor začínajúci `%!` je PostScript
+    /// (alebo polyglot PostScript + PDF), ktorý by gs vykonal ako program.
+    static func checkHeader(_ path: String) throws {
+        let name = (path as NSString).lastPathComponent
+        guard let handle = FileHandle(forReadingAtPath: path) else {
+            throw Failure(message: L("„\(name)“ sa nedá otvoriť ako PDF."))
+        }
+        defer { try? handle.close() }
+        let head = (try? handle.read(upToCount: 1024)) ?? Data()
+        if head.starts(with: Array("%!".utf8)) || !head.starts(with: Array("%PDF-".utf8)) {
+            throw Failure(message: "„\(name)“: " + L("Súbor nie je PDF."))
+        }
+    }
+
     /// Zmenší PDF → „zmluva (zmenšené).pdf“. Keď výsledok nie je menší, nevznikne nič a ohlási sa to.
+    /// gs beží v súkromnom pracovnom priečinku a s krátkymi menami (source.pdf → result.pdf): meno priečinka s „%“
+    /// sa tak nevezme za formát výstupu.
     static func compress(_ paths: [String], quality: Quality) throws -> [String] {
         guard let tool = ghostscript() else { throw Failure(message: ghostscriptMissing) }
+        try checkGhostscriptVersion(tool)
         let fm = FileManager.default
         var made: [String] = []
         for path in paths {
             let name = (path as NSString).lastPathComponent
+            try checkHeader(path)
             _ = try openReadable(path)
             let parent = folder(of: path)
-            let temp = (parent as NSString).appendingPathComponent(".rsc-pack-" + UUID().uuidString.prefix(8) + ".pdf")
-            defer { try? fm.removeItem(atPath: temp) }
-            let p = Process()
-            // Cesta je vždy absolútna (začína „/“), takže ju gs nevezme za prepínač.
-            p.setExact(tool: tool, arguments: ["-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite",
-                                               "-dCompatibilityLevel=1.5", "-dPDFSETTINGS=" + quality.setting,
-                                               "-dDetectDuplicateImages=true", "-sOutputFile=" + temp, "-f", path])
-            let output = Pipe()
-            p.standardOutput = output
-            p.standardError = output
-            p.standardInput = FileHandle.nullDevice
-            try p.run()
-            // Zaseknutý gs sa po pol hodine ukončí.
-            let timeout = DispatchWorkItem { if p.isRunning { p.terminate() } }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 1800, execute: timeout)
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            p.waitUntilExit()
-            timeout.cancel()
-            let after = (try? fm.attributesOfItem(atPath: temp)[.size] as? Int) ?? 0
-            guard p.terminationStatus == 0, after > 0 else {
-                let detail = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            let work = try makeWork(in: parent)
+            defer { try? fm.removeItem(atPath: work) }
+            let source = (work as NSString).appendingPathComponent("source.pdf")
+            let result = (work as NSString).appendingPathComponent("result.pdf")
+            do { try fm.copyItem(atPath: path, toPath: source) } catch {
+                throw Failure(message: L("PDF sa nepodarilo zapísať do „\(parent)“.") + "\n\n" + error.localizedDescription)
+            }
+            try checkHeader(source)
+            let done = try run(tool, ["-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.5",
+                                      "-dPDFSETTINGS=" + quality.setting, "-dDetectDuplicateImages=true", "-sOutputFile=result.pdf", "-f", "source.pdf"],
+                               cwd: work, environment: ghostscriptEnvironment(), timeout: 600)   // zaseknutý gs sa po 10 minútach ukončí
+            let after = (try? fm.attributesOfItem(atPath: result)[.size] as? Int) ?? 0
+            guard done.status == 0, after > 0 else {
+                let detail = done.output.trimmingCharacters(in: .whitespacesAndNewlines)
                 throw Failure(message: L("„\(name)“ sa nepodarilo zmenšiť (Ghostscript).") + (detail.isEmpty ? "" : "\n\n" + String(detail.prefix(400))))
             }
             let before = (try? fm.attributesOfItem(atPath: path)[.size] as? Int) ?? 0
             guard after < before else {
                 throw Failure(message: L("„\(name)“ sa nezmenšilo (\(before) → \(after) bajtov), PDF je už optimalizované. Skúste menšiu kvalitu."))
             }
-            made.append(try QuickActions.placeFree(temp, folder: parent, base: base(of: path) + " (" + L("zmenšené") + ")", ext: "pdf"))
+            matchMode(of: path, to: result)
+            made.append(try QuickActions.placeFree(result, folder: parent, base: base(of: path) + " (" + L("zmenšené") + ")", ext: "pdf"))
         }
         return made
     }
@@ -307,6 +493,18 @@ enum PDFTools {
         alert.layout()
         alert.window.initialFirstResponder = focus
         if let window { alert.beginKeyedSheet(for: window, completionHandler: done) } else { done(alert.runKeyed()) }
+    }
+
+    /// Pred rozdelením veľkého PDF sa používateľ pýta (vznikne veľa súborov).
+    static func askSplit(large: [(name: String, count: Int)], window: NSWindow?, completion: @escaping () -> Void) {
+        let alert = NSAlert()
+        alert.messageText = L("Rozdeliť na strany")
+        alert.informativeText = large.map { L("„\($0.name)“ má \($0.count) strán. Rozdelením vznikne toľko súborov.") }.joined(separator: "\n") + "\n\n" + L("Pokračovať?")
+        alert.addButton(withTitle: L("Rozdeliť na strany"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        present(alert, window: window, focus: nil) { response in
+            if response == .alertFirstButtonReturn { completion() }
+        }
     }
 
     /// Okno „Vybrať strany“: čo zadá používateľ, sa overí až pri práci (chyba sa ukáže v bežnom okne).
@@ -352,6 +550,7 @@ enum PDFTools {
         if confirm {
             alert.messageText = count > 1 ? L("Zamknúť PDF heslom (\(count))") : L("Zamknúť PDF heslom")
             alert.informativeText = L("Heslo sa bude pýtať pri otvorení. Keď ho zabudnete, PDF sa nedá otvoriť. Nové PDF vznikne vedľa originálu.")
+                + (weakEncryptionNote.map { "\n\n" + $0 } ?? "")
         } else {
             alert.messageText = count > 1 ? L("Odomknúť PDF (\(count))") : L("Odomknúť PDF")
             alert.informativeText = L("Zadajte aktuálne heslo. Nové PDF bez hesla vznikne vedľa originálu.")
