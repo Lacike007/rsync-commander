@@ -71,6 +71,8 @@ def clean_text(value, cap: int | None = TEXT_CAP) -> str:
     `cap` znakov (None = bez obmedzenia, pre cesty)."""
     if not isinstance(value, str):
         return ""
+    if cap is not None:
+        value = value[:4096]   # z 8 MB výstupu repozitára sa nepracuje s celým
     out = "".join(ch for ch in value if unicodedata.category(ch)[0] != "C" and unicodedata.category(ch) not in ("Zl", "Zp"))
     return out.strip() if cap is None else out.strip()[:cap]
 
@@ -786,13 +788,18 @@ def git_env() -> dict:
     return env
 
 
-def run_git(git: str, folder: str, args: list[str], cancel: threading.Event | None = None,
-            timeout: float = GIT_TIMEOUT) -> tuple[int, str, str] | None:
-    """(kód, stdout, stderr) alebo None pri časovom limite, zrušení či chybe spustenia."""
-    hooks = "NUL" if ON_WINDOWS else "/dev/null"
-    command = [git, "--no-optional-locks", "-C", folder, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + hooks,
-               "-c", "core.pager=cat", "-c", "status.submoduleSummary=false"] + args
-    kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": git_env()}
+OUTPUT_CAP = 8 * 1024 * 1024   # najviac toľko bajtov z jedného prúdu (stdout, stderr); prekročenie = ako časový limit
+
+
+def run_bounded(command: list[str], timeout: float, cancel: threading.Event | None = None, env: dict | None = None,
+                want_stderr: bool = True, cap: int = OUTPUT_CAP) -> tuple[int, bytes, bytes] | None:
+    """Spustí cudzí program (git, ssh) bez shellu s limitom času a výstupu: (kód, stdout, stderr) alebo None pri časovom
+    limite, prekročení `cap`, zrušení či chybe spustenia. Na POSIX beží vo vlastnej skupine procesov a pri neúspechu sa
+    zabije celá (aj vnuci, ktorí by držali rúru otvorenú), na Windows sa zabije proces. Nikdy nečaká bez limitu."""
+    kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE,
+                    "stderr": subprocess.PIPE if want_stderr else subprocess.DEVNULL}
+    if env is not None:
+        kwargs["env"] = env
     if ON_WINDOWS:
         kwargs["creationflags"] = 0x08000000   # CREATE_NO_WINDOW
     else:
@@ -801,6 +808,27 @@ def run_git(git: str, folder: str, args: list[str], cancel: threading.Event | No
         proc = subprocess.Popen(command, **kwargs)
     except (OSError, ValueError, subprocess.SubprocessError):
         return None
+    buffers: dict[str, bytearray] = {"out": bytearray(), "err": bytearray()}
+    overflow = threading.Event()
+
+    def pump(stream, name: str) -> None:
+        try:
+            while True:
+                chunk = os.read(stream.fileno(), 65536)
+                if not chunk:
+                    return
+                buffers[name].extend(chunk)
+                if len(buffers[name]) > cap:
+                    overflow.set()
+                    return
+        except (OSError, ValueError):
+            return
+
+    readers = [threading.Thread(target=pump, args=(proc.stdout, "out"), daemon=True)]
+    if want_stderr:
+        readers.append(threading.Thread(target=pump, args=(proc.stderr, "err"), daemon=True))
+    for reader in readers:
+        reader.start()
 
     def kill() -> None:
         try:
@@ -811,23 +839,54 @@ def run_git(git: str, folder: str, args: list[str], cancel: threading.Event | No
         except (OSError, ProcessLookupError):
             pass
 
+    def close_all() -> None:
+        for stream in (proc.stdout, proc.stderr):
+            try:
+                if stream:
+                    stream.close()
+            except (OSError, ValueError):
+                pass
+
     deadline = time.monotonic() + timeout
+    exited_at = None
+    failed = False
     while True:
-        try:
-            out, err = proc.communicate(timeout=0.1)
+        if overflow.is_set() or (cancel is not None and cancel.is_set()) or time.monotonic() > deadline:
+            failed = True
             break
-        except subprocess.TimeoutExpired:
-            if (cancel is not None and cancel.is_set()) or time.monotonic() > deadline:
-                kill()
-                try:
-                    proc.communicate(timeout=2)
-                except (subprocess.SubprocessError, OSError, ValueError):
-                    pass
-                return None
-        except (OSError, ValueError):
-            kill()
-            return None
-    return proc.returncode, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
+        if exited_at is None and proc.poll() is not None:
+            exited_at = time.monotonic()
+        if exited_at is not None:
+            if not any(r.is_alive() for r in readers):
+                break
+            if time.monotonic() - exited_at > 2:   # vnuk drží rúru: vzdať sa
+                failed = True
+                break
+        time.sleep(0.01)
+    if failed:
+        kill()
+        try:
+            proc.wait(timeout=2)
+        except (subprocess.SubprocessError, OSError):
+            pass
+        for reader in readers:
+            reader.join(0.5)
+        close_all()
+        return None
+    close_all()
+    return proc.returncode, bytes(buffers["out"]), bytes(buffers["err"])
+
+
+def run_git(git: str, folder: str, args: list[str], cancel: threading.Event | None = None,
+            timeout: float = GIT_TIMEOUT) -> tuple[int, str, str] | None:
+    """(kód, stdout, stderr) alebo None pri časovom limite, prekročení výstupu, zrušení či chybe spustenia."""
+    hooks = "NUL" if ON_WINDOWS else "/dev/null"
+    command = [git, "--no-optional-locks", "-C", folder, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + hooks,
+               "-c", "core.pager=cat", "-c", "status.submoduleSummary=false"] + args
+    got = run_bounded(command, timeout, cancel, git_env())
+    if got is None:
+        return None
+    return got[0], got[1].decode("utf-8", errors="replace"), got[2].decode("utf-8", errors="replace")
 
 
 def git_config_unsafe(config_text: str, scoped: bool = False) -> bool:
@@ -858,7 +917,17 @@ def git_config_unsafe(config_text: str, scoped: bool = False) -> bool:
             return True
         if key == "core.fsmonitor" and value not in _DOTGIT_BOOL:
             return True
+        if key.startswith("hook."):   # hooky z konfigurácie repozitára (core.worktree rieši kontrola --show-toplevel)
+            return True
     return False
+
+
+def same_folder(a: str, b: str) -> bool:
+    """Ide o ten istý priečinok? (skutočné cesty; na macOS a Windows bez ohľadu na veľkosť písmen, lomky podľa systému)"""
+    def norm(value: str) -> str:
+        value = os.path.normcase(os.path.realpath(value))
+        return value.casefold() if sys.platform in ("darwin", "win32") else value
+    return norm(a) == norm(b)
 
 
 def parse_status(text: str) -> dict:
@@ -884,7 +953,7 @@ def git_info(path: str, git: str, cancel: threading.Event | None = None,
              emit: Callable[[dict], None] | None = None) -> dict | None:
     """Údaje o git pracovnom strome v `path` alebo None (nie je repozitár, git chýba, chyba). Beží vo vlákne na pozadí.
     Výsledok: {"branch"|"detached", "unborn", "upstream", "ahead", "behind", "commit": (hash, dátum, predmet), "status":
-    {"changed","staged","untracked"} | "skipped" | "timeout" | "pending", "error": hláška gitu pri cudzom vlastníkovi}.
+    {"changed","staged","untracked"} | "skipped" | "elsewhere" | "timeout" | "pending", "error": hláška gitu pri cudzom vlastníkovi}.
     `emit` dostane čiastočný výsledok so status "pending" skôr, než sa spustí pomalý `status`."""
     try:
         if not os.path.lexists(os.path.join(path, ".git")):
@@ -930,7 +999,7 @@ def git_info(path: str, git: str, cancel: threading.Event | None = None,
                     out["ahead"], out["behind"] = int(parts[0]), int(parts[1])
     if cancel is not None and cancel.is_set():
         return None
-    pattern = r"^(filter\.|core\.fsmonitor)"
+    pattern = r"^(filter\.|core\.fsmonitor|hook\.)"
     scoped = True
     config = run(["config", "-z", "--show-scope", "--get-regexp", pattern])
     if config is not None and config[0] not in (0, 1):
@@ -944,6 +1013,15 @@ def git_info(path: str, git: str, cancel: threading.Event | None = None,
         return out
     if git_config_unsafe(config[1], scoped):
         out["status"] = "skipped"
+        return out
+    # core.worktree v konfigurácii (aj z include, ktorý git hlási ako global) môže nasmerovať `status` na iný strom (/ či ~):
+    # koreň pracovného stromu musí byť presne tento priečinok.
+    top = run(["rev-parse", "--show-toplevel"])
+    if top is None:
+        out["status"] = "timeout"
+        return out
+    if top[0] != 0 or not same_folder(top[1].rstrip("\r\n"), path):
+        out["status"] = "elsewhere"
         return out
     if emit is not None:
         emit(dict(out))
@@ -986,6 +1064,8 @@ def git_rows(git: dict | None) -> list[tuple[str, str]]:
         rows.append((T("Zmeny"), T("počítam…")))
     elif status == "skipped":
         rows.append((T("Zmeny"), T("nekontrolované (repozitár má vlastné filtre)")))
+    elif status == "elsewhere":
+        rows.append((T("Zmeny"), T("nekontrolované (pracovný strom je inde)")))
     elif status == "timeout":
         rows.append((T("Zmeny"), T("nezistené (trvá príliš dlho)")))
     elif isinstance(status, dict):

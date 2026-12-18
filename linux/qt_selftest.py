@@ -3332,19 +3332,58 @@ check(SP.parse_config("", "mini") == ("mini", 22, False), "ping: bez výstupu me
 _cfg = os.path.join(base, "ping_ssh_config")
 with open(_cfg, "w") as _f:
     _f.write(f"Host prekladac\n  HostName 127.0.0.1\n  Port {_open_port}\n  ProxyJump bastion.invalid\nHost priamy\n  HostName 127.0.0.1\n  Port {_open_port}\n")
-_orig_run = rc.subprocess.run
-rc.subprocess.run = lambda cmd, *a, **k: _orig_run([cmd[0], "-F", _cfg, *cmd[1:]], *a, **k)
+_orig_run = rc.rsc_info.run_bounded
+rc.rsc_info.run_bounded = lambda cmd, *a, **k: _orig_run([cmd[0], "-F", _cfg, *cmd[1:]], *a, **k)
 try:
     check(SP.check("prekladac") == "proxy", "ping: server za ProxyJump sa neskúša")
     check(SP.check("priamy") == "answers", "ping: alias sa preloží cez ssh -G na skutočný hostname a port")
 finally:
-    rc.subprocess.run = _orig_run
+    rc.rsc_info.run_bounded = _orig_run
 _t = time.monotonic()
 SP.probe("10.255.255.1", 22, timeout=0.5)
 check(time.monotonic() - _t < 2.5, f"ping: časový limit sa dodrží ({time.monotonic() - _t:.1f} s)")
 _res: dict = {}
 SP.check_all([("127.0.0.1", _open_port if i % 2 == 0 else _closed_port) for i in range(12)], lambda i, st: _res.__setitem__(i, st))
 check(len(_res) == 12 and all(_res[i] == ("answers" if i % 2 == 0 else "silent") for i in range(12)), "ping: viac serverov naraz")
+# Prísny zoznam znakov, ručné písanie (zmena hodnoty), kontrola na pozadí, zabitie skupiny procesov, globálny strop
+for _bad in ["u$(x)@h", "a;b", "*", "a|b", "a`b`", "a&b", "a'b", 'a"b', "a\\b", "a/b", "@h", "u@-h", "a b", "h%h", "~"]:
+    check(not SP.valid_alias(_bad) and SP.check(_bad) == "silent", f"ping: alias odmietnutý {_bad!r}")
+for _good in ["mini", "ja@server.example.com", "[::1]", "host:22", "fe80::1", "my-host_1.lan"]:
+    check(SP.valid_alias(_good), f"ping: alias prijatý {_good!r}")
+_k1 = SP.check_key("mini", None)
+check(not SP.needs_check(_k1, _k1) and SP.needs_check(_k1, None) and SP.needs_check(SP.check_key("mini", 2222), _k1)
+      and SP.needs_check(SP.check_key("mini2", None), _k1) and SP.TYPING_DEBOUNCE_MS == 1000, "ping: kontrola pri písaní len keď sa hodnota zmenila (debounce 1 s)")
+_got: list = []
+_t = time.monotonic()
+_th = threading.Thread(target=lambda: SP.check_all([("127.0.0.1", _open_port)], lambda i, st: _got.append(st)), daemon=True)
+_th.start()
+check(time.monotonic() - _t < 0.2, "ping: spustenie kontroly na pozadí sa vráti hneď")
+_th.join(10)
+check(_got == ["answers"], "ping: výsledok z vlákna na pozadí príde neskôr")
+if not WIN:
+    _fake = os.path.join(base, "fake_ssh"); _pid = os.path.join(base, "fake_ssh.pid")
+    with open(_fake, "w") as _f:
+        _f.write(f"#!/bin/sh\nsleep 30 &\necho $! > '{_pid}'\nsleep 30\n")
+    os.chmod(_fake, 0o755)
+    _t = time.monotonic()
+    check(SP.resolve("mini", ssh=_fake, limit=0.5) == ("mini", 22, False) and time.monotonic() - _t < 3, f"ping: falošné ssh s vnukom sa po limite zabije ({time.monotonic() - _t:.1f} s)")
+    time.sleep(0.4)
+    try:
+        os.kill(int(open(_pid).read()), 0); _alive = True
+    except OSError:
+        _alive = False
+    check(not _alive, "ping: zabil sa aj vnuk falošného ssh")
+    _ev = threading.Event(); threading.Timer(0.3, _ev.set).start(); _t = time.monotonic()
+    SP.resolve("mini", _ev, ssh=_fake, limit=20)
+    check(time.monotonic() - _t < 3, "ping: zrušená kontrola sa skončí hneď")
+    with open(_fake, "w") as _f:
+        _f.write("#!/bin/sh\nhead -c 20000000 /dev/zero\n")
+    _t = time.monotonic()
+    check(rc.rsc_info.run_bounded([_fake], 10, cap=1 << 20) is None and time.monotonic() - _t < 5, "ping: výstup nad limit = ako časový limit")
+_taken = [SP.GATE.acquire(blocking=False) for _ in range(SP.CONCURRENCY + 2)]
+check(_taken.count(True) == SP.CONCURRENCY, f"ping: globálny strop najviac {SP.CONCURRENCY} kontrol naraz")
+for _ in range(_taken.count(True)):
+    SP.GATE.release()
 _open.close()
 
 # Sériová konzola: káble zo /sys, rýchlosť podľa čitateľnosti odpovede, príkazy programov, skutočný port cez pty

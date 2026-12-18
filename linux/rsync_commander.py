@@ -459,6 +459,7 @@ EN = {
     "%s (bez commitov)": "%s (no commits yet)", "odpojený HEAD (%s)": "detached HEAD (%s)", "Upstream": "Upstream", "žiadny": "none",
     "podľa posledného fetch": "as of the last fetch", "zhodné": "up to date", "nenájdený": "not found", "Zmeny": "Changes",
     "nekontrolované (repozitár má vlastné filtre)": "not checked (the repository has its own filters)",
+    "nekontrolované (pracovný strom je inde)": "not checked (the working tree is elsewhere)",
     "nezistené (trvá príliš dlho)": "unknown (takes too long)", "čisté": "clean", "Posledný commit": "Last commit",
     "%s zmenených, %s pripravených, %s nesledovaných": "%s modified, %s staged, %s untracked", "%s bajtov": "%s bytes", "počítam…": "counting…",
     "%s súborov, %s priečinkov": "%s files, %s folders", "%s neprečítaných": "%s unreadable", "mono": "mono", "stereo": "stereo",
@@ -776,7 +777,7 @@ EN = {
     "Pripojiť sa k serveru": "Connect to Server",
     "Overiť znova": "Check again", "overuje sa…": "checking…", "odpovedá": "answers", "neodpovedá": "does not answer",
     "cez ProxyJump/ProxyCommand – neoverené": "via ProxyJump/ProxyCommand – not checked",
-    "Skúsi obyčajné TCP spojenie na port SSH servera; neprihlasuje sa a nič neposiela": "Tries a plain TCP connection to the server's SSH port; it does not log in and sends nothing", "Server:": "Server:", "Používateľ:": "User:", "Priečinok:": "Folder:",
+    "Skúsi obyčajné TCP spojenie na port SSH servera: preloží meno (DNS dotaz) a krátko sa pripojí; neprihlasuje sa a nič neposiela": "Tries a plain TCP connection to the server's SSH port: it resolves the name (a DNS query) and connects briefly; it does not log in and sends nothing", "Server:": "Server:", "Používateľ:": "User:", "Priečinok:": "Folder:",
     "Neplatný názov servera": "Invalid server name",
     "Prenos beží": "A transfer is running", "Naozaj skončiť? Prenos sa zruší.": "Quit anyway? The transfer will be cancelled.",
     "Rozdiely": "Differences", "Prenos": "Transfer", "Čaká vo fronte: %d": "Queued: %d",
@@ -17505,12 +17506,27 @@ class ServerPing:
     LOOK = {"checking": ("#888888", "overuje sa…"), "answers": ("#2e9e44", "odpovedá"),
             "silent": ("#d33a3a", "neodpovedá"), "proxy": ("#e0902a", "cez ProxyJump/ProxyCommand – neoverené")}
 
+    ALIAS_RE = re.compile(r"^(?!-)(?!@)[A-Za-z0-9._@:\[\]-]+$")
+    # Najviac toľko kontrol (ssh + spojenie) naraz v celej aplikácii.
+    GATE = threading.BoundedSemaphore(CONCURRENCY)
+    TYPING_DEBOUNCE_MS = 1000   # pri ručnom písaní sa čaká, kým úprava neskončí
+
     @staticmethod
     def valid_alias(alias: str) -> bool:
-        """Meno z konfigurácie ssh (alebo `používateľ@server`): nie pomlčka na začiatku (ssh by ho vzal ako voľbu),
-        žiadne medzery ani riadiace znaky."""
-        return bool(alias) and len(alias.encode("utf-8", "replace")) <= 255 and not alias.startswith("-") \
-            and not any(c.isspace() or unicodedata.category(c) == "Cc" for c in alias)
+        """Meno z konfigurácie ssh (alebo `používateľ@server`): prísny zoznam znakov – písmená, číslice a `._-@` (ako
+        valid_host) plus `:` `[` `]` pre IPv6 a `server:port`; nikdy nie pomlčka na začiatku (ssh by ho vzal ako voľbu).
+        `ssh -G` vyhodnocuje `Match exec` z konfigurácie používateľa, preto sa cudzie reťazce (`$(…)`, `;`, `*`) nepúšťajú ďalej."""
+        return bool(alias) and len(alias) <= 255 and bool(ServerPing.ALIAS_RE.match(alias)) and "@-" not in alias
+
+    @staticmethod
+    def check_key(alias: str, port: int | None) -> str:
+        """Kľúč kontroly (meno + port)."""
+        return f"{alias}|{'' if port is None else port}"
+
+    @staticmethod
+    def needs_check(key: str, last: str | None) -> bool:
+        """Pri ručnom písaní sa kontrola spustí len vtedy, keď sa hodnota od poslednej kontroly zmenila."""
+        return key != last
 
     @staticmethod
     def parse_config(output: str, fallback_host: str) -> tuple[str, int, bool]:
@@ -17526,19 +17542,17 @@ class ServerPing:
         return options.get("hostname") or fallback_host, number, proxy
 
     @staticmethod
-    def resolve(alias: str) -> tuple[str, int, bool]:
-        """Kam by sa ssh pripojilo. Keď `ssh -G` zlyhá, ostane meno a port 22."""
+    def resolve(alias: str, cancel: threading.Event | None = None, ssh: str | None = None,
+                limit: float = 5.0) -> tuple[str, int, bool]:
+        """Kam by sa ssh pripojilo. Keď `ssh -G` zlyhá, ostane meno a port 22. Pri časovom limite sa zabije celá skupina
+        procesov (ProxyCommand a pod.), výstup je obmedzený."""
         plain = alias.rpartition("@")[2]
         if not ServerPing.valid_alias(alias):
             return plain, 22, False
-        try:
-            result = subprocess.run([ssh_tool(), "-G", "--", alias], capture_output=True, text=True, timeout=5,
-                                    stdin=subprocess.DEVNULL, **({"creationflags": 0x08000000} if ON_WINDOWS else {}))
-        except (OSError, subprocess.SubprocessError):
+        got = rsc_info.run_bounded([ssh or ssh_tool(), "-G", "--", alias], limit, cancel, want_stderr=False, cap=1 << 20)
+        if got is None or got[0] != 0:
             return plain, 22, False
-        if result.returncode != 0:
-            return plain, 22, False
-        return ServerPing.parse_config(result.stdout, plain)
+        return ServerPing.parse_config(got[1].decode("utf-8", "replace"), plain)
 
     @staticmethod
     def probe(host: str, port: int, timeout: float = TIMEOUT) -> bool:
@@ -17550,11 +17564,13 @@ class ServerPing:
             return False
 
     @staticmethod
-    def check(alias: str, port: int | None = None) -> str:
+    def check(alias: str, port: int | None = None, cancel: threading.Event | None = None) -> str:
         """Stav jedného servera: "answers", "silent" alebo "proxy" (blokuje; volať mimo hlavného vlákna)."""
         if not ServerPing.valid_alias(alias):
             return "silent"
-        host, number, proxy = ServerPing.resolve(alias)
+        host, number, proxy = ServerPing.resolve(alias, cancel)
+        if cancel is not None and cancel.is_set():
+            return "silent"
         if proxy:
             return "proxy"
         if port and 1 <= port <= 65535:
@@ -17562,12 +17578,11 @@ class ServerPing:
         return "answers" if ServerPing.probe(host, number) else "silent"
 
     @staticmethod
-    def check_all(items: list, each) -> None:
-        """Skontroluje viac serverov naraz (najviac CONCURRENCY súčasne, celé najviac TOTAL_LIMIT sekúnd).
+    def check_all(items: list, each, cancel: threading.Event | None = None) -> None:
+        """Skontroluje viac serverov naraz (v celej aplikácii najviac CONCURRENCY súčasne, celé najviac TOTAL_LIMIT sekúnd).
         `each(index, status)` sa volá z pracovného vlákna; čo nestihne, je „neodpovedá“. Blokuje."""
         lock = threading.Lock()
         finished: set[int] = set()
-        gate = threading.Semaphore(ServerPing.CONCURRENCY)
         threads = []
 
         def report(index: int, status: str) -> None:
@@ -17579,18 +17594,25 @@ class ServerPing:
 
         def work(index: int, alias: str, port) -> None:
             try:
-                report(index, ServerPing.check(alias, port))
+                report(index, ServerPing.check(alias, port, cancel))
             finally:
-                gate.release()
+                ServerPing.GATE.release()
         deadline = time.monotonic() + ServerPing.TOTAL_LIMIT
         for index, (alias, port) in enumerate(items):
-            if not gate.acquire(timeout=max(0.0, deadline - time.monotonic())):
+            got = False
+            while time.monotonic() < deadline and not (cancel is not None and cancel.is_set()):
+                if ServerPing.GATE.acquire(timeout=0.05):
+                    got = True
+                    break
+            if not got:
                 break
             thread = threading.Thread(target=work, args=(index, alias, port), daemon=True)
             thread.start()
             threads.append(thread)
         for thread in threads:
             thread.join(max(0.0, deadline - time.monotonic()))
+        if cancel is not None and any(t.is_alive() for t in threads):
+            cancel.set()   # čo nestihlo, sa zabije (ssh -G)
         for index in range(len(items)):
             report(index, "silent")
 
@@ -23547,7 +23569,7 @@ class MainWindow(QMainWindow):
                 pass
         threading.Thread(target=work, daemon=True).start()
 
-    def _nearby_found(self, button, menu: QMenu, found: list, kind: QComboBox, server: QLineEdit, port: QLineEdit) -> None:
+    def _nearby_found(self, button, menu: QMenu, found: list, kind: QComboBox, server: QLineEdit, port: QLineEdit, after=None) -> None:
         try:
             menu.clear()
         except RuntimeError:  # okno sa medzitým zavrelo
@@ -23561,7 +23583,8 @@ class MainWindow(QMainWindow):
                 server.setText(host)
                 kind.setCurrentIndex(1 if service == "smb" else 0)
                 port.setText(str(number) if service == "ssh" and number != 22 else "")
-                port.editingFinished.emit()   # overí sa, či server odpovedá
+                if after is not None:
+                    after()   # overí sa hneď, či server odpovedá
             menu.addAction(title).triggered.connect(choose)
         if menu.isVisible():
             menu.adjustSize()
@@ -23632,7 +23655,7 @@ class MainWindow(QMainWindow):
         nearby_menu = QMenu(nearby)
         nearby.setMenu(nearby_menu)
         finder = NearbySearch(dialog)
-        finder.found.connect(lambda found: self._nearby_found(nearby, nearby_menu, found, kind, server, port))
+        finder.found.connect(lambda found: self._nearby_found(nearby, nearby_menu, found, kind, server, port, lambda: recheck(True)))
         nearby_menu.aboutToShow.connect(lambda: self._nearby_search(nearby_menu, finder))
         server_row = QHBoxLayout()
         server_row.setContentsMargins(0, 0, 0, 0)
@@ -23644,35 +23667,51 @@ class MainWindow(QMainWindow):
         ping_label.setTextFormat(Qt.TextFormat.RichText)
         ping_button = QPushButton(T("Overiť znova"))
         ping_button.setAutoDefault(False)
-        ping_button.setToolTip(T("Skúsi obyčajné TCP spojenie na port SSH servera; neprihlasuje sa a nič neposiela"))
+        ping_button.setToolTip(T("Skúsi obyčajné TCP spojenie na port SSH servera: preloží meno (DNS dotaz) a krátko sa pripojí; neprihlasuje sa a nič neposiela"))
         ping_row = QHBoxLayout()
         ping_row.setContentsMargins(0, 0, 0, 0)
         ping_row.addWidget(ping_label, 1)
         ping_row.addWidget(ping_button)
         form.addRow("", ping_row)
         pinger = PingResult(dialog)
-        ping_state = {"generation": 0, "open": True}
+        ping_state = {"generation": 0, "open": True, "last": None, "cancel": None}
 
         def ping_show(status: str) -> None:
             colour, text = ServerPing.LOOK[status]
             ping_label.setText(f'<span style="color:{colour}">●</span> {html.escape(T(text))}')
 
-        def recheck() -> None:
-            ping_state["generation"] += 1
-            generation = ping_state["generation"]
+        # Kontrola beží `ssh -G` (vyhodnocuje aj `Match exec` z konfigurácie), preto sa nespúšťa pri každom opustení poľa:
+        # pri otvorení okna, po výbere z „V sieti…“ a na „Overiť znova“ hneď; pri ručnom písaní až 1 s po skončení úprav
+        # a len keď sa hodnota od poslednej kontroly zmenila.
+        def recheck(manual: bool = True) -> None:
+            debounce.stop()
             host, login = server.text().strip(), user.text().strip()
             if kind.currentIndex() != 0 or not host or not ServerPing.valid_alias(host):
+                ping_state["generation"] += 1
+                if ping_state["cancel"] is not None:
+                    ping_state["cancel"].set()
+                ping_state["last"] = None
                 ping_label.clear()
                 ping_button.setEnabled(kind.currentIndex() == 0)
                 return
             if login and "@" not in host and valid_host(f"{login}@{host}"):
                 host = f"{login}@{host}"
             number = int(port.text().strip()) if port.text().strip().isdigit() else None
+            key = ServerPing.check_key(host, number)
+            if not manual and not ServerPing.needs_check(key, ping_state["last"]):
+                return
+            ping_state["last"] = key
+            ping_state["generation"] += 1
+            generation = ping_state["generation"]
+            if ping_state["cancel"] is not None:
+                ping_state["cancel"].set()   # predchádzajúca kontrola sa zruší (jej ssh sa zabije, výsledok sa zahodí)
+            cancel = threading.Event()
+            ping_state["cancel"] = cancel
             ping_show("checking")
             ping_button.setEnabled(False)
 
             def work() -> None:
-                ServerPing.check_all([(host, number)], lambda _i, status: emit(generation, status))
+                ServerPing.check_all([(host, number)], lambda _i, status: emit(generation, status), cancel)
 
             def emit(gen: int, status: str) -> None:
                 try:
@@ -23686,11 +23725,15 @@ class MainWindow(QMainWindow):
                 ping_show(status)
                 ping_button.setEnabled(True)
         pinger.done.connect(ping_done)
-        ping_button.clicked.connect(recheck)
-        server.editingFinished.connect(recheck)
-        user.editingFinished.connect(recheck)
-        port.editingFinished.connect(recheck)
-        kind.currentIndexChanged.connect(lambda _i: recheck())
+        debounce = QTimer(dialog)
+        debounce.setSingleShot(True)
+        debounce.setInterval(ServerPing.TYPING_DEBOUNCE_MS)
+        debounce.timeout.connect(lambda: recheck(False))
+        ping_button.clicked.connect(lambda: recheck(True))
+        server.editingFinished.connect(debounce.start)
+        user.editingFinished.connect(debounce.start)
+        port.editingFinished.connect(debounce.start)
+        kind.currentIndexChanged.connect(lambda _i: recheck(True))
         form.addRow(T("Používateľ:"), user)
         form.addRow(T("Port:"), port)
         form.addRow(T("Kľúčový súbor:"), key_row)
@@ -23716,6 +23759,9 @@ class MainWindow(QMainWindow):
         recheck()
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
         ping_state["open"] = False   # neskoré výsledky kontroly sa zahodia
+        debounce.stop()
+        if ping_state["cancel"] is not None:
+            ping_state["cancel"].set()
         if from_filezilla["chosen"]:
             self.import_filezilla()
             return

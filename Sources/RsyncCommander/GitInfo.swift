@@ -10,7 +10,7 @@ import Foundation
 /// safe.directory sa rešpektuje (git cudzieho vlastníka odmietne a ukáže sa jeho hláška); každý príkaz má limit 3 s.
 enum GitInfo {
     enum Status: Equatable {
-        case pending, skipped, timeout
+        case pending, skipped, elsewhere, timeout
         case counts(changed: Int, staged: Int, untracked: Int)
     }
 
@@ -63,48 +63,42 @@ enum GitInfo {
         return env
     }
 
-    /// (kód, stdout, stderr) alebo nil pri časovom limite, zrušení či chybe spustenia.
+    /// (kód, stdout, stderr) alebo nil pri časovom limite, prekročení výstupu (8 MB na prúd), zrušení či chybe spustenia.
+    /// Git beží vo vlastnej skupine procesov, pri neúspechu sa zabije celá (aj fsmonitor a iní vnuci).
     static func run(git: String, folder: String, args: [String], cancel: SizeRun, limit: TimeInterval = timeout) -> (code: Int32, out: String, err: String)? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: git)
-        process.arguments = ["--no-optional-locks", "-C", folder, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
-                             "-c", "core.pager=cat", "-c", "status.submoduleSummary=false"] + args
-        process.environment = environment()
-        let out = Pipe(), err = Pipe()
-        process.standardOutput = out
-        process.standardError = err
-        process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
-        // Výstup sa číta súbežne (plná rúra by git zablokovala).
-        let group = DispatchGroup()
-        var outData = Data(), errData = Data()
-        group.enter()
-        DispatchQueue.global().async { outData = out.fileHandleForReading.readDataToEndOfFile(); group.leave() }
-        group.enter()
-        DispatchQueue.global().async { errData = err.fileHandleForReading.readDataToEndOfFile(); group.leave() }
-        let deadline = Date().addingTimeInterval(limit)
-        var killed = false
-        while process.isRunning {
-            if cancel.isCancelled || Date() > deadline {
-                kill(process.processIdentifier, SIGKILL)
-                killed = true
-                break
-            }
-            Thread.sleep(forTimeInterval: 0.02)
-        }
-        process.waitUntilExit()
-        // Vnuk (napr. fsmonitor) by mohol držať rúru otvorenú: čakanie na výstup je tiež obmedzené.
-        if group.wait(timeout: .now() + 2) == .timedOut { return nil }
-        if killed { return nil }
-        return (process.terminationStatus, String(decoding: outData, as: UTF8.self), String(decoding: errData, as: UTF8.self))
+        let arguments = ["--no-optional-locks", "-C", folder, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+                         "-c", "core.pager=cat", "-c", "status.submoduleSummary=false"] + args
+        guard let got = BoundedProcess.run(path: git, arguments: arguments, environment: environment(), timeout: limit,
+                                           cancelled: { cancel.isCancelled }) else { return nil }
+        return (got.code, String(decoding: got.out, as: UTF8.self), String(decoding: got.err, as: UTF8.self))
     }
 
     // MARK: Čisté funkcie
 
-    /// Texty z repozitára (vetva, predmet commitu) sú nedôveryhodné: bez riadiacich a obojsmerných znakov, najviac `limit`.
-    static func clean(_ text: String, limit: Int = 80) -> String {
-        let visible = AIAPI.visibleOnly(text).trimmingCharacters(in: .whitespaces)
+    /// Texty z repozitára (vetva, predmet commitu) sú nedôveryhodné: bez všetkých znakov kategórie C* (riadiace, formátovacie
+    /// vrátane ZWJ/ZWNJ, súkromné, nepriradené) a oddeľovačov riadkov (ako clean_text v rsc_info.py), najviac `scalars`
+    /// znakov Unicode a z nich `limit` viditeľných znakov.
+    static func clean(_ text: String, limit: Int = 80, scalars: Int = 200) -> String {
+        var kept = String.UnicodeScalarView()
+        for scalar in text.unicodeScalars.prefix(4096) {
+            switch scalar.properties.generalCategory {
+            case .control, .format, .surrogate, .privateUse, .unassigned, .lineSeparator, .paragraphSeparator: continue
+            default: kept.append(scalar)
+            }
+            if kept.count >= scalars { break }
+        }
+        let visible = String(kept).trimmingCharacters(in: .whitespaces)
         return visible.count > limit ? String(visible.prefix(limit)) + "…" : visible
+    }
+
+    /// Ide o ten istý priečinok? (skutočné cesty, bez ohľadu na veľkosť písmen ako na bežnom macOS)
+    static func sameFolder(_ a: String, _ b: String) -> Bool {
+        func norm(_ path: String) -> String {
+            var buffer = [CChar](repeating: 0, count: Int(PATH_MAX) + 1)
+            let resolved = realpath(path, &buffer) != nil ? String(cString: buffer) : path
+            return resolved.precomposedStringWithCanonicalMapping.lowercased()
+        }
+        return norm(a) == norm(b)
     }
 
     /// True, keď účinná konfigurácia definuje filter s clean/process alebo core.fsmonitor s iným než logickým obsahom (príkaz).
@@ -136,6 +130,7 @@ enum GitInfo {
             let lowValue = value.trimmingCharacters(in: .whitespaces).lowercased()
             if lowKey.hasPrefix("filter."), let last = lowKey.split(separator: ".").last, last == "clean" || last == "process" { return true }
             if lowKey == "core.fsmonitor", !logical.contains(lowValue) { return true }
+            if lowKey.hasPrefix("hook.") { return true }   // hooky z konfigurácie repozitára (core.worktree rieši kontrola --show-toplevel)
         }
         return false
     }
@@ -202,7 +197,7 @@ enum GitInfo {
             }
         }
         if cancel.isCancelled { return nil }
-        let pattern = "^(filter\\.|core\\.fsmonitor)"
+        let pattern = "^(filter\\.|core\\.fsmonitor|hook\\.)"
         var scoped = true
         var configRun = go(["config", "-z", "--show-scope", "--get-regexp", pattern])
         if let c = configRun, c.code != 0 && c.code != 1 {
@@ -216,6 +211,13 @@ enum GitInfo {
         }
         if configUnsafe(config.out, scoped: scoped) {
             result.status = .skipped
+            return result
+        }
+        // core.worktree (aj z include, ktorý git hlási ako global) môže nasmerovať `status` na iný strom: koreň musí byť tento priečinok.
+        guard let top = go(["rev-parse", "--show-toplevel"]) else { result.status = .timeout; return result }
+        let toplevel = top.out.trimmingCharacters(in: CharacterSet(charactersIn: "\r\n"))
+        if top.code != 0 || !sameFolder(toplevel, path) {
+            result.status = .elsewhere
             return result
         }
         partial?(result)
@@ -260,6 +262,7 @@ enum GitInfo {
         switch r.status {
         case .pending: add(L("Zmeny"), L("počítam…"))
         case .skipped: add(L("Zmeny"), L("nekontrolované (repozitár má vlastné filtre)"))
+        case .elsewhere: add(L("Zmeny"), L("nekontrolované (pracovný strom je inde)"))
         case .timeout: add(L("Zmeny"), L("nezistené (trvá príliš dlho)"))
         case let .counts(changed, staged, untracked):
             if changed == 0 && staged == 0 && untracked == 0 {
