@@ -1,6 +1,8 @@
 // Zvukové stopy a titulky v MKV: zoznam stôp (`mkvmerge -J`), nový súbor bez vybraných stôp (`mkvmerge`) a titulky
 // zvlášť (`mkvextract`). MKVToolNix (GPL) appka nepribaľuje – len ho volá, keď je nainštalovaný. Tento súbor je jadro bez okien:
 // parsovanie, zostavenie príkazov, pomenovanie a spustenie s priebehom. Rovnaké správanie má linux/rsync_commander.py.
+// Len macOS: v Linuxe a vo Windowse robí to isté linux/rsc_mkv.py (renamex_np je len v Darwine).
+#if canImport(AppKit)
 import Foundation
 
 enum MKV {
@@ -644,3 +646,4 @@ extension MKV {
         return failures
     }
 }
+#endif

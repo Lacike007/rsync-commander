@@ -2450,6 +2450,7 @@ if (modeFlag("--shred-selftest") != nil) {
 }
 #endif
 
+#if canImport(AppKit)   // MKV a PDF nástroje sú len v macOS appke (Linux/Windows: rsc_mkv.py, rsync_commander.py)
 // Zvukové stopy a titulky v MKV (parsovanie, príkazy, mená, zrušenie, skutočný beh ak je mkvmerge): --mkv-selftest
 if modeFlag("--mkv-selftest") != nil {
     let failures = MKV.selfTest()
@@ -2463,6 +2464,7 @@ if (modeFlag("--pdf-selftest") != nil) {
     print(ok ? "all passed" : "failed")
     exit(ok ? 0 : 1)
 }
+#endif
 
 if (modeFlag("--image-selftest") != nil) {
     let ok = imageSelfTest()
