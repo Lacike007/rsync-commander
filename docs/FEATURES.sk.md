@@ -68,7 +68,7 @@ obsahu druhého. S označením len s označenými položkami.
 | `Tab` | prepnúť panel |
 | `Enter`, dvojklik, `⌘O` | otvoriť priečinok; súbor v predvolenej aplikácii |
 | `medzerník` alebo `⌘Y` | náhľad (Quick Look) ako vo Finderi (pri priečinkoch, MKV a súboroch, ktoré Quick Look nezobrazí, sa otvorí okno informácií) |
-| `⌘I` | informácie o označenom súbore alebo priečinku: veľkosť, dátumy, oprávnenia, disk; veľkosť a počty v priečinku, dĺžka a stopy videa (s ffmpeg), rozmery obrázka. Na Linuxe a Windowse `Alt+Enter` |
+| `⌘I` | informácie o označenom súbore alebo priečinku: veľkosť, dátumy, oprávnenia, disk; veľkosť a počty v priečinku, dĺžka a stopy videa (s ffmpeg), rozmery obrázka; pri priečinku, ktorý je git pracovný strom, oddiel Git (vetva, upstream a predstih/zaostávanie podľa posledného fetch, počty zmenených/pripravených/nesledovaných súborov, posledný commit – nikdy nerobí fetch, nespúšťa vlastné filtre ani hooky repozitára, len miestne priečinky). Na Linuxe a Windowse `Alt+Enter` |
 | `⌫`, alebo `Enter` na riadku `..` | o úroveň vyššie |
 | `⌘[` / `⌘]` | predošlý / nasledujúci priečinok (história) |
 | `⌘C`, `⌘V`, `⌥⌘V` | kopírovať do schránky, vložiť, presunúť sem |

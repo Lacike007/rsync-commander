@@ -69,7 +69,7 @@ against the contents of the other one. With a selection, only on the selected it
 | `Tab` | switch pane |
 | `Enter`, double-click, `⌘O` | open folder; open a file in its default app |
 | `Space` or `⌘Y` | Quick Look preview, as in Finder (for folders, MKV and files Quick Look cannot show, the info window opens instead) |
-| `⌘I` | information about the selected file or folder: size, dates, permissions, disk; folder size and counts, video length and tracks (with ffmpeg), image dimensions. On Linux and Windows `Alt+Enter` |
+| `⌘I` | information about the selected file or folder: size, dates, permissions, disk; folder size and counts, video length and tracks (with ffmpeg), image dimensions; for a folder that is a git work tree, a Git section (branch, upstream ahead/behind as of the last fetch, changed/staged/untracked counts, last commit – it never fetches, never runs a repository's own filters or hooks, local folders only). On Linux and Windows `Alt+Enter` |
 | `⌫`, or `Enter` on the `..` row | one level up |
 | `⌘[` / `⌘]` | previous / next folder (history) |
 | `⌘C`, `⌘V`, `⌥⌘V` | copy to the clipboard, paste, move here |

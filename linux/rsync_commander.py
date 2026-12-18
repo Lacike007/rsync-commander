@@ -454,7 +454,12 @@ EN = {
     "Heslo alebo kód musí mať aspoň %d znakov.": "The password or code must have at least %d characters.",
     "Export sa nepodaril": "The export failed", "Obľúbené sú uložené v súbore %s": "Favorites are saved in the file %s",
     "Náhľad": "Preview", "Priečinok": "Folder",
-    "Informácie": "Information", "Označené položky": "Selected items", "%s bajtov": "%s bytes", "počítam…": "counting…",
+    "Informácie": "Information", "Označené položky": "Selected items",
+    "%s (bez commitov)": "%s (no commits yet)", "odpojený HEAD (%s)": "detached HEAD (%s)", "Upstream": "Upstream", "žiadny": "none",
+    "podľa posledného fetch": "as of the last fetch", "zhodné": "up to date", "nenájdený": "not found", "Zmeny": "Changes",
+    "nekontrolované (repozitár má vlastné filtre)": "not checked (the repository has its own filters)",
+    "nezistené (trvá príliš dlho)": "unknown (takes too long)", "čisté": "clean", "Posledný commit": "Last commit",
+    "%s zmenených, %s pripravených, %s nesledovaných": "%s modified, %s staged, %s untracked", "%s bajtov": "%s bytes", "počítam…": "counting…",
     "%s súborov, %s priečinkov": "%s files, %s folders", "%s neprečítaných": "%s unreadable", "mono": "mono", "stereo": "stereo",
     "Odkaz → %s": "Link → %s", "Odkaz": "Link", "Cesta": "Path", "Typ": "Kind", "Vytvorené": "Created",
     "Naposledy otvorené": "Last opened", "Práva": "Permissions", "Vlastník": "Owner",
@@ -17642,7 +17647,8 @@ class InfoPanel(QWidget):
 
     @staticmethod
     def _job_single(emit, cancel: threading.Event, entries: list) -> None:
-        rsc_info.job_single(entries[0].path, entries[0].name, lambda: whisper_tool("ffprobe"), cancel, emit)
+        rsc_info.job_single(entries[0].path, entries[0].name, lambda: whisper_tool("ffprobe"), cancel, emit,
+                            find_git=lambda: rsc_info.find_git(whisper_tool))
 
     @staticmethod
     def _job_multi(emit, cancel: threading.Event, entries: list) -> None:

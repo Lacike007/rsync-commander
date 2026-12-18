@@ -470,6 +470,18 @@ final class FileInfoWindow: NSObject, NSWindowDelegate {
                 self.rebuild()
             }
             if found.isDirectory {
+                // Git: vlastná fronta úloh, pomalý git nezdržuje počítanie priečinka (a naopak). Len miestne priečinky (sem sa
+                // vzdialené panely nedostanú).
+                if let git = GitInfo.findGit() {
+                    self?.queue.async {
+                        guard let result = GitInfo.gather(path: path, git: git, cancel: run, partial: { part in
+                            let shown = GitInfo.rows(part)
+                            DispatchQueue.main.async { self?.setGit(shown, mine: mine) }
+                        }), !run.isCancelled else { return }
+                        let shown = GitInfo.rows(result)
+                        DispatchQueue.main.async { self?.setGit(shown, mine: mine) }
+                    }
+                }
                 if let done = FileInfo.countFolder(path, run: run, progress: { part in
                     DispatchQueue.main.async { self?.update(key: "size", value: FileInfo.tallyText(part, counting: true), mine: mine) }
                 }) {
@@ -599,6 +611,14 @@ final class FileInfoWindow: NSObject, NSWindowDelegate {
     private func update(key: String, value: String, mine: Int) {
         guard generation == mine, let index = rows.firstIndex(where: { $0.key == key }), rows[index].value != value else { return }
         rows[index].value = value
+        rebuild()
+    }
+
+    /// Oddiel Git: nahradí predošlé riadky so `key == "git"` (pri čiastkovom a konečnom výsledku).
+    private func setGit(_ gitRows: [InfoRow], mine: Int) {
+        guard generation == mine else { return }
+        rows.removeAll { $0.key == "git" }
+        rows += gitRows
         rebuild()
     }
 

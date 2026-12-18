@@ -748,16 +748,277 @@ def file_extras(path: str, ffprobe: str | None, cancel: threading.Event | None =
     return out
 
 
+# ---------------------------------------------------------------- git (priečinok, ktorý je koreň pracovného stromu)
+# Priečinok môže byť z USB kľúča či zo stiahnutého archívu, takže repozitár je nedôveryhodný: jeho .git/config môže
+# definovať core.fsmonitor či filtre (filter.<x>.clean / .process), ktoré `git status` SPUSTÍ. Preto:
+# - git beží bez shellu, so zoznamom argumentov, `-C priečinok`, bez hookov, s core.fsmonitor=false, bez zámkov, bez siete
+#   (nikdy fetch: predstih/zaostávanie je podľa posledného fetch) a bez výziev na heslo;
+# - pred `status` sa prečíta účinná konfigurácia (čítanie nič nespúšťa); ak definuje filter s clean/process alebo
+#   core.fsmonitor s príkazom, `status` sa nespustí (vetva, upstream a posledný commit idú cez príkazy bez filtrov);
+# - safe.directory sa rešpektuje: keď git odmietne cudzieho vlastníka, ukáže sa jeho hláška a nič sa neobchádza;
+# - každý príkaz má časový limit, výstup z repozitária sa zobrazuje očistený.
+GIT_TIMEOUT = 3.0
+_DOTGIT_BOOL = {"true", "false", "yes", "no", "on", "off", "0", "1", ""}
+_git_lookup_cache: dict = {}
+
+
+def find_git(finder: Callable[[str], str | None]) -> str | None:
+    """Cesta ku gitu (`finder("git")` je obvyklé hľadanie programov volajúceho) alebo None. Na macOS je /usr/bin/git len
+    zástupca, ktorý bez Command Line Tools vyskakuje s ponukou inštalácie – tam sa použije len keď `xcode-select -p` uspeje."""
+    found = finder("git")
+    if found and sys.platform == "darwin" and found == "/usr/bin/git":
+        try:
+            ok = subprocess.run(["/usr/bin/xcode-select", "-p"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, timeout=3).returncode == 0  # console-ok: macOS only
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        if not ok:
+            for candidate in ("/opt/homebrew/bin/git", "/usr/local/bin/git"):
+                if os.access(candidate, os.X_OK):
+                    return candidate
+            return None
+    return found
+
+
+def git_env() -> dict:
+    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env.update({"GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1", "LC_ALL": "C"})
+    return env
+
+
+def run_git(git: str, folder: str, args: list[str], cancel: threading.Event | None = None,
+            timeout: float = GIT_TIMEOUT) -> tuple[int, str, str] | None:
+    """(kód, stdout, stderr) alebo None pri časovom limite, zrušení či chybe spustenia."""
+    hooks = "NUL" if ON_WINDOWS else "/dev/null"
+    command = [git, "--no-optional-locks", "-C", folder, "-c", "core.fsmonitor=false", "-c", "core.hooksPath=" + hooks,
+               "-c", "core.pager=cat", "-c", "status.submoduleSummary=false"] + args
+    kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "env": git_env()}
+    if ON_WINDOWS:
+        kwargs["creationflags"] = 0x08000000   # CREATE_NO_WINDOW
+    else:
+        kwargs["start_new_session"] = True
+    try:
+        proc = subprocess.Popen(command, **kwargs)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+    def kill() -> None:
+        try:
+            if ON_WINDOWS:
+                proc.kill()
+            else:
+                os.killpg(proc.pid, 9)
+        except (OSError, ProcessLookupError):
+            pass
+
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            out, err = proc.communicate(timeout=0.1)
+            break
+        except subprocess.TimeoutExpired:
+            if (cancel is not None and cancel.is_set()) or time.monotonic() > deadline:
+                kill()
+                try:
+                    proc.communicate(timeout=2)
+                except (subprocess.SubprocessError, OSError, ValueError):
+                    pass
+                return None
+        except (OSError, ValueError):
+            kill()
+            return None
+    return proc.returncode, out.decode("utf-8", errors="replace"), err.decode("utf-8", errors="replace")
+
+
+def git_config_unsafe(config_text: str, scoped: bool = False) -> bool:
+    """True, keď účinná konfigurácia definuje filter s clean/process alebo core.fsmonitor s iným než logickým obsahom
+    (príkaz). Vstup je výstup `git config -z --get-regexp` (záznamy „kľúč\nhodnota“ oddelené NUL), pri `scoped` s
+    `--show-scope` (každému záznamu predchádza „rozsah“ + NUL). Berú sa len rozsahy, ktoré ovláda repozitár (všetko okrem
+    global a system): vlastné filtre používateľa (git-lfs) sú povolené; include z .git/config hlási git tiež ako local.
+    Zlyháva bezpečne: nerozoznateľný záznam či hodnota s novým riadkom (dá sa v nej sfalšovať iný záznam) = nebezpečné."""
+    tokens = config_text.split("\0")
+    if tokens and tokens[-1] == "":
+        tokens.pop()
+    step = 2 if scoped else 1
+    if len(tokens) % step:
+        return True
+    for i in range(0, len(tokens), step):
+        scope = tokens[i].strip() if scoped else ""
+        record = tokens[i + step - 1]
+        key, sep, value = record.partition("\n")
+        if "\n" in value or "\r" in value or "\n" in key:
+            if scope not in ("global", "system"):
+                return True
+            continue
+        if scope in ("global", "system"):
+            continue
+        key = key.strip().lower()
+        value = value.strip().lower()
+        if key.startswith("filter.") and key.rsplit(".", 1)[-1] in ("clean", "process"):
+            return True
+        if key == "core.fsmonitor" and value not in _DOTGIT_BOOL:
+            return True
+    return False
+
+
+def parse_status(text: str) -> dict:
+    """Počty z `status --porcelain=v1 -z --no-renames`: zmenené (v pracovnom strome), pripravené (staged), nesledované."""
+    changed = staged = untracked = 0
+    for entry in text.split("\0"):
+        if len(entry) < 4:
+            continue
+        x, y = entry[0], entry[1]
+        if x == "?" and y == "?":
+            untracked += 1
+        elif x == "!" and y == "!":
+            continue
+        else:
+            if x not in " ?!":
+                staged += 1
+            if y not in " ?!":
+                changed += 1
+    return {"changed": changed, "staged": staged, "untracked": untracked}
+
+
+def git_info(path: str, git: str, cancel: threading.Event | None = None,
+             emit: Callable[[dict], None] | None = None) -> dict | None:
+    """Údaje o git pracovnom strome v `path` alebo None (nie je repozitár, git chýba, chyba). Beží vo vlákne na pozadí.
+    Výsledok: {"branch"|"detached", "unborn", "upstream", "ahead", "behind", "commit": (hash, dátum, predmet), "status":
+    {"changed","staged","untracked"} | "skipped" | "timeout" | "pending", "error": hláška gitu pri cudzom vlastníkovi}.
+    `emit` dostane čiastočný výsledok so status "pending" skôr, než sa spustí pomalý `status`."""
+    try:
+        if not os.path.lexists(os.path.join(path, ".git")):
+            return None
+    except OSError:
+        return None
+
+    def run(args: list[str]) -> tuple[int, str, str] | None:
+        return run_git(git, path, args, cancel)
+
+    got = run(["rev-parse", "--is-inside-work-tree"])
+    if got is None:
+        return {"status": "timeout"} if not (cancel and cancel.is_set()) else None
+    if got[0] != 0:
+        if "dubious ownership" in got[2]:
+            first = next((line for line in got[2].splitlines() if "dubious ownership" in line), "")
+            return {"error": clean_text(first, 200)}
+        return None
+    if got[1].strip() != "true":
+        return None
+    out: dict = {"status": "pending"}
+    head = run(["symbolic-ref", "-q", "--short", "HEAD"])
+    if head and head[0] == 0 and head[1].strip():
+        out["branch"] = head[1].strip()
+    else:
+        short = run(["rev-parse", "--short", "HEAD"])
+        if short and short[0] == 0:
+            out["detached"] = short[1].strip()
+    log = run(["log", "-1", "--no-show-signature", "--no-ext-diff", "--format=%h%x00%ci%x00%s"])
+    if log and log[0] == 0 and log[1].count("\0") >= 2:
+        h, d, subject = log[1].rstrip("\n").split("\0", 2)
+        out["commit"] = (h, d[:16], subject.split("\n", 1)[0])
+    elif "branch" in out:
+        out["unborn"] = True
+    if "branch" in out:
+        up = run(["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])
+        if up and up[0] == 0 and up[1].strip():
+            out["upstream"] = up[1].strip()
+            counts = run(["rev-list", "--left-right", "--count", "HEAD...@{upstream}"])
+            if counts and counts[0] == 0:
+                parts = counts[1].split()
+                if len(parts) == 2 and all(p.isdigit() for p in parts):
+                    out["ahead"], out["behind"] = int(parts[0]), int(parts[1])
+    if cancel is not None and cancel.is_set():
+        return None
+    pattern = r"^(filter\.|core\.fsmonitor)"
+    scoped = True
+    config = run(["config", "-z", "--show-scope", "--get-regexp", pattern])
+    if config is not None and config[0] not in (0, 1):
+        # starý git bez --show-scope: bez rozlíšenia rozsahov, každý filter sa berie ako nebezpečný
+        scoped = False
+        config = run(["config", "-z", "--get-regexp", pattern])
+        if config is not None and config[0] not in (0, 1):
+            config = None
+    if config is None:
+        out["status"] = "timeout"
+        return out
+    if git_config_unsafe(config[1], scoped):
+        out["status"] = "skipped"
+        return out
+    if emit is not None:
+        emit(dict(out))
+    status = run(["status", "--porcelain=v1", "-z", "--no-renames", "--untracked-files=normal", "--ignore-submodules=all"])
+    if status is None or status[0] != 0:
+        out["status"] = "timeout"
+    else:
+        out["status"] = parse_status(status[1])
+    return out
+
+
+def git_rows(git: dict | None) -> list[tuple[str, str]]:
+    """Riadky oddielu Git z výsledku git_info (prázdny zoznam, keď sa nič nezistilo)."""
+    if not git:
+        return []
+    shown = lambda v: clean_text(v)   # noqa: E731 – texty z repozitára: bez riadiacich znakov
+    if git.get("error"):
+        return [("Git", git["error"])]
+    rows: list[tuple[str, str]] = []
+    if "branch" in git:
+        branch = shown(git["branch"])
+        rows.append(("Git", T("%s (bez commitov)") % branch if git.get("unborn") else branch))
+    elif "detached" in git:
+        rows.append(("Git", T("odpojený HEAD (%s)") % shown(git["detached"])))
+    elif git.get("status") == "timeout":
+        rows.append(("Git", T("nezistené (trvá príliš dlho)")))
+    if "branch" in git:
+        if "upstream" not in git:
+            rows.append((T("Upstream"), T("žiadny")))
+        elif "ahead" in git:
+            note = T("podľa posledného fetch")
+            if git["ahead"] or git["behind"]:
+                rows.append((T("Upstream"), f"{shown(git['upstream'])}{ASCII_SEP}↑{git['ahead']} ↓{git['behind']} ({note})"))
+            else:
+                rows.append((T("Upstream"), f"{shown(git['upstream'])}{ASCII_SEP}{T('zhodné')} ({note})"))
+        else:
+            rows.append((T("Upstream"), f"{shown(git['upstream'])}{ASCII_SEP}{T('nenájdený')}"))
+    status = git.get("status")
+    if status == "pending":
+        rows.append((T("Zmeny"), T("počítam…")))
+    elif status == "skipped":
+        rows.append((T("Zmeny"), T("nekontrolované (repozitár má vlastné filtre)")))
+    elif status == "timeout":
+        rows.append((T("Zmeny"), T("nezistené (trvá príliš dlho)")))
+    elif isinstance(status, dict):
+        if not (status["changed"] or status["staged"] or status["untracked"]):
+            rows.append((T("Zmeny"), T("čisté")))
+        else:
+            rows.append((T("Zmeny"), T("%s zmenených, %s pripravených, %s nesledovaných")
+                         % (group_digits(status["changed"]), group_digits(status["staged"]), group_digits(status["untracked"]))))
+    if git.get("commit"):
+        h, d, subject = git["commit"]
+        rows.append((T("Posledný commit"), ASCII_SEP.join(filter(None, (shown(h), shown(d), shown(subject))))))
+    return rows
+
+
 # ---------------------------------------------------------------- spoločná práca pre okná (vlákno na pozadí + stav)
 
 def job_single(path: str, kind_hint: str, find_ffprobe: Callable[[], str | None], cancel: threading.Event,
-               emit: Callable[[str, dict], None]) -> None:
+               emit: Callable[[str, dict], None], find_git: Callable[[], str | None] | None = None) -> None:
     """Práca vlákna pre jednu položku: emit("basic"|"disk"|"count"|"extras", slovník). `find_ffprobe` volajúci dodá (hľadanie
     programu sa robí tu, vo vlákne, nie v okne). OSError z lstat sa nechytá – volajúci si ponechá riadky z výpisu."""
     info = basic_info(path, with_disk=False)
     emit("basic", info)
     emit("disk", disk_info(path))
     if info["kind"] == "dir":
+        if find_git is not None:
+            # Vlastné vlákno: pomalý git nezdržuje počítanie priečinka (a naopak).
+            def run_git_part() -> None:
+                git = find_git()
+                if git:
+                    result = git_info(path, git, cancel, lambda partial: emit("git", partial))
+                    if result and not cancel.is_set():
+                        emit("git", result)
+            threading.Thread(target=run_git_part, daemon=True).start()
         part = count_folder(path, cancel, lambda partial: emit("count", dict(partial, done=False)))
         if part is not None:
             emit("count", dict(part, done=True))
@@ -792,7 +1053,7 @@ def apply_stage(state: dict, stage: str, data) -> None:
         return
     if stage == "basic":
         state["info"] = dict(state.get("info", {}), **data)
-    elif stage in ("disk", "count", "extras"):
+    elif stage in ("disk", "count", "extras", "git"):
         state[stage] = data
 
 
@@ -808,5 +1069,5 @@ def state_rows(state: dict, *, human: Callable[[int], str], fmt_time: Callable[[
         extras = state.get("extras") or {}
         return build_rows(dict(state.get("info", {}), **(state.get("disk") or {})), state.get("type", ""), state.get("count"),
                           extras.get("media"), bool(extras.get("media_missing")), extras.get("image"),
-                          human=human, fmt_time=fmt_time, dec=dec)
+                          human=human, fmt_time=fmt_time, dec=dec) + git_rows(state.get("git"))
     return []
