@@ -64,7 +64,7 @@ if (( SMOKE )); then
     check "Python sa dá preložiť (py_compile)" python3 -m py_compile linux/*.py scripts/testing/*.py
     check "verzia všade rovnaká" "$ROOT/scripts/release/set-version.sh" --check
     check "poistky proti strate dát (--guard-selftest)" "$BIN" --guard-selftest
-    for t in shred wipe label mkv; do
+    for t in shred wipe label mkv pdf; do
         check "linux/${t}_selftest.py" python3 "$ROOT/linux/${t}_selftest.py"
     done
     print
@@ -673,6 +673,11 @@ if command -v python3 > /dev/null; then
         pass "zvukové stopy a titulky v MKV (linux/mkv_selftest.py)"
     else
         fail "zvukové stopy a titulky v MKV (linux/mkv_selftest.py)"; grep -v "^ok" "$WORK/mkv.txt" | sed 's/^/        /'
+    fi
+    if python3 "$ROOT/linux/pdf_selftest.py" > "$WORK/pdf.txt" 2>&1; then
+        pass "nástroje PDF bez Qt (linux/pdf_selftest.py)"
+    else
+        fail "nástroje PDF bez Qt (linux/pdf_selftest.py)"; grep -v "^ok" "$WORK/pdf.txt" | sed 's/^/        /'
     fi
     if python3 "$ROOT/linux/info_selftest.py" > "$WORK/info.txt" 2>&1; then
         pass "informácie o súbore (linux/info_selftest.py)"
