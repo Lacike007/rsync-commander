@@ -33,6 +33,17 @@ rsc_cast.END_GRACE = 0.6
 rsc_cast.FALLBACK_WAIT = 1.0
 
 
+
+def recv_exact(sock, n: int) -> bytes:
+    """Presne n bajtov (MSG_WAITALL na Windowse pre socketpair nejde)."""
+    data = b""
+    while len(data) < n:
+        chunk = sock.recv(n - len(data))
+        if not chunk:
+            break
+        data += chunk
+    return data
+
 def check(ok: bool, what: str) -> None:
     global failed
     if not ok:
@@ -481,7 +492,7 @@ with tempfile.TemporaryDirectory() as tmp_name:
           "Chromecast: obrázok a zvuk")
     command = rsc_cast.build_ffmpeg_command("/x/ffmpeg", "/a b/c.mkv", {"mode": "video", "vcopy": False}, 95.5)
     check(command[0] == "/x/ffmpeg" and "-nostdin" in command and command[command.index("-protocol_whitelist") + 1] == "file"
-          and "-format_whitelist" in command and command[command.index("-i") + 1] == "file:/a b/c.mkv" and command[-1] == "pipe:1"
+          and "-format_whitelist" in command and command[command.index("-i") + 1] == "file:" + os.path.abspath("/a b/c.mkv") and command[-1] == "pipe:1"
           and command[command.index("-ss") + 1] == "95.500" and command.index("-ss") < command.index("-i")
           and "frag_keyframe+empty_moov" in command and "libx264" in command and all(isinstance(c, str) for c in command),
           "ffmpeg: argumenty (file:, whitelist, -ss pred -i, fragmentované MP4)")
@@ -497,7 +508,7 @@ with tempfile.TemporaryDirectory() as tmp_name:
           "protobuf: UTF-8")
     a_sock, b_sock = socket.socketpair()
     a_sock.sendall(rsc_cast.frame_cast_message(message) * 2)
-    reader = lambda n: (lambda buf: buf)(b_sock.recv(n, socket.MSG_WAITALL))  # noqa: E731
+    reader = lambda n: recv_exact(b_sock, n)  # noqa: E731
     first, second = rsc_cast.read_cast_frame(reader), rsc_cast.read_cast_frame(reader)
     check(first == message and second == message, "rámce: 4-bajtová dĺžka, dve správy za sebou")
     a_sock.sendall(struct.pack(">I", 1 << 24))
@@ -546,7 +557,7 @@ with tempfile.TemporaryDirectory() as tmp_name:
     peer.settimeout(3)
 
     def peer_read() -> dict | None:
-        return rsc_cast.decode_cast_message(rsc_cast.read_cast_frame(lambda n: peer.recv(n, socket.MSG_WAITALL)))
+        return rsc_cast.decode_cast_message(rsc_cast.read_cast_frame(lambda n: recv_exact(peer, n)))
     first = peer_read()
     check(first and json.loads(first["payload"]) == {"type": "CONNECT"} and first["dest"] == "receiver-0", "kanál: prvá správa je CONNECT")
     peer.sendall(rsc_cast.frame_cast_message(b"\xff\xff\xff"))   # nerozoberateľné

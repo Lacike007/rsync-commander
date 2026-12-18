@@ -17655,7 +17655,7 @@ def cast_mirror_command() -> list[str] | None:
                 break
     if flatpak:
         try:
-            if subprocess.run([flatpak, "info", "org.gnome.NetworkDisplays"], capture_output=True, timeout=3, check=False,
+            if subprocess.run([flatpak, "info", "org.gnome.NetworkDisplays"], capture_output=True, timeout=3, check=False,  # console-ok: not on Windows (flatpak)
                               stdin=subprocess.DEVNULL).returncode == 0:
                 return [flatpak, "run", "org.gnome.NetworkDisplays"]
         except (OSError, subprocess.TimeoutExpired):
