@@ -50,6 +50,177 @@ def cell_text(pane, key: str) -> str:
     return str(pane.table.get_row(key)[0])
 
 
+def rsc_pdf_ready() -> bool:
+    return not rscc.pdf_engine().pdf_tools_problem()
+
+
+def make_pdf(path: Path, widths: list[int]) -> None:
+    parts = [b"<< /Type /Catalog /Pages 2 0 R >>",
+             b"<< /Type /Pages /Count %d /Kids [%s] >>" % (len(widths), b" ".join(b"%d 0 R" % (3 + i) for i in range(len(widths))))]
+    parts += [b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d 50] >>" % w for w in widths]
+    data, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(parts, 1):
+        offsets.append(len(data))
+        data += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(data)
+    data += b"xref\n0 %d\n0000000000 65535 f \n" % (len(parts) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    data += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(parts) + 1, xref)
+    path.write_bytes(data)
+
+
+async def pdf_mkv_checks(work: Path) -> None:
+    """F9 → PDF… (rozdeliť, vybrať strany, zamknúť/odomknúť s maskovaným heslom) a F9 → Zvukové stopy a titulky… (falošný mkvmerge)."""
+    import rsc_pdf
+    folder, other = work / "tui-pdf", work / "tui-pdf-druhy"
+    folder.mkdir()
+    other.mkdir()
+    make_pdf(folder / "a.pdf", [101, 102, 103])
+    (folder / "poznámky.txt").write_text("x", encoding="utf-8")
+    (folder / "film.mkv").write_bytes(b"fake mkv")
+    if os.name == "posix":
+        tools = work / "tui-mkv-bin"
+        tools.mkdir()
+        (tools / "tracks.json").write_text(json.dumps({"container": {"recognized": True, "type": "Matroska"}, "errors": [], "tracks": [
+            {"id": 0, "type": "video", "codec": "AVC", "properties": {"codec_id": "V_MPEG4/ISO/AVC", "language": "und"}},
+            {"id": 1, "type": "audio", "codec": "AAC", "properties": {"codec_id": "A_AAC", "language": "slo", "default_track": True}},
+            {"id": 2, "type": "audio", "codec": "AC-3", "properties": {"codec_id": "A_AC3", "language": "eng"}},
+            {"id": 3, "type": "subtitles", "codec": "SubRip", "properties": {"codec_id": "S_TEXT/UTF8", "language": "cze"}},
+            {"id": 4, "type": "subtitles", "codec": "SubRip", "properties": {"codec_id": "S_TEXT/UTF8", "language": "eng"}}]}))
+        (tools / "mkvmerge").write_text("#!/bin/sh\n[ \"$1\" = -J ] && { cat '" + str(tools) + "/tracks.json'; exit 0; }\nprintf '%s\\n' \"$@\" > '" + str(tools)
+                                        + "/merge-args.txt'\nwhile [ $# -gt 1 ]; do [ \"$1\" = -o ] && out=\"$2\"; shift; done\nprintf 'remuxed' > \"$out\"\necho '#GUI#progress 100%'\nexit 0\n")
+        (tools / "mkvextract").write_text("#!/bin/sh\nshift 3\nfor t; do printf 'sub' > \"${t#*:}\"; done\necho '#GUI#progress 100%'\nexit 0\n")
+        for name in ("mkvmerge", "mkvextract"):
+            (tools / name).chmod(0o755)
+        os.environ["RSC_MKVTOOLNIX"] = str(tools)
+    app = rscc_tui.Commander(str(folder), str(other))
+    async with app.run_test(size=(120, 36)) as pilot:
+        lp = app.query_one("#left", rscc_tui.Pane)
+        await wait_for(pilot, lambda: not lp.loading)
+
+        async def open_screen(kind) -> bool:
+            found = await wait_for(pilot, lambda: isinstance(app.screen, kind), 10)
+            await pilot.pause(0.2)   # nech sa okno stihne poskladať, kým ho test zavrie
+            return found
+
+        async def pick(name: str) -> None:
+            await wait_for(pilot, lambda: name in names(lp), 10)
+            lp.table.move_cursor(row=names(lp).index(name))
+            lp.selected.clear()
+
+        await app.run_action("menu")
+        await open_screen(rscc_tui.Choose)
+        keys = [o.id for o in app.screen.query_one(rscc_tui.OptionList).options]
+        check("pdf" in keys and "mkv" in keys, "F9: ponuka obsahuje PDF… aj Zvukové stopy a titulky…")
+        await pilot.press("escape")
+        await pilot.pause()
+        # nič vhodné pod kurzorom: ponuka sa neotvorí
+        await pick("poznámky.txt")
+        await app.run_action("pdf")
+        await pilot.pause()
+        check(not isinstance(app.screen, rscc_tui.Choose), "PDF…: súbor, čo nie je PDF, ponuku neotvorí")
+        # vybrať strany
+        await pick("a.pdf")
+        await app.run_action("pdf")
+        check(await open_screen(rscc_tui.Choose) and [o.id for o in app.screen.query_one(rscc_tui.OptionList).options]
+              == ["split", "extract", "rotate", "compress", "lock", "unlock"], "PDF…: ponuka akcií")
+        app.screen.dismiss("extract")
+        check(await open_screen(rscc_tui.Ask), "PDF… → Vybrať strany: otázka na strany")
+        app.screen.query_one(rscc_tui.Input).value = "1-2"
+        await pilot.press("enter")
+        appeared = await wait_for(pilot, lambda: (folder / "a (strany 1-2).pdf").is_file(), 20)
+        check(appeared and rsc_pdf.pdf_page_count(str(folder / "a (strany 1-2).pdf")) == 2, "PDF… → Vybrať strany: nový súbor vedľa originálu")
+        # zlý rozsah: chyba, nič nevznikne
+        before = sorted(p.name for p in folder.iterdir())
+        await pick("a.pdf")
+        await app.run_action("pdf")
+        await open_screen(rscc_tui.Choose)
+        app.screen.dismiss("extract")
+        await open_screen(rscc_tui.Ask)
+        app.screen.query_one(rscc_tui.Input).value = "9"
+        await pilot.press("enter")
+        await pilot.pause(0.5)
+        check(sorted(p.name for p in folder.iterdir()) == before, "PDF… → Vybrať strany: strana mimo dokumentu nič nevytvorí")
+        # rozdeliť
+        await pick("a.pdf")
+        await app.run_action("pdf")
+        await open_screen(rscc_tui.Choose)
+        app.screen.dismiss("split")
+        check(await wait_for(pilot, lambda: (folder / "a – strany" / "a 03.pdf").is_file(), 20), "PDF… → Rozdeliť na strany")
+        # zamknúť: heslo sa píše maskované, dvakrát
+        await pick("a.pdf")
+        await app.run_action("pdf")
+        await open_screen(rscc_tui.Choose)
+        app.screen.dismiss("lock")
+        await open_screen(rscc_tui.Ask)
+        check(app.screen.query_one(rscc_tui.Input).password is True, "PDF… → Zamknúť: heslo sa píše maskované")
+        app.screen.query_one(rscc_tui.Input).value = "tajné heslo"
+        await pilot.press("enter")
+        await pilot.pause()
+        check(isinstance(app.screen, rscc_tui.Ask) and app.screen.query_one(rscc_tui.Input).password is True, "PDF… → Zamknúť: druhé heslo tiež maskované")
+        app.screen.query_one(rscc_tui.Input).value = "iné heslo"
+        await pilot.press("enter")
+        await pilot.pause(0.5)
+        check(not (folder / "a (zamknuté).pdf").exists(), "PDF… → Zamknúť: rôzne heslá nič nevytvoria")
+        await pick("a.pdf")
+        await app.run_action("pdf")
+        await open_screen(rscc_tui.Choose)
+        app.screen.dismiss("lock")
+        await open_screen(rscc_tui.Ask)
+        app.screen.query_one(rscc_tui.Input).value = "tajné heslo"
+        await pilot.press("enter")
+        await pilot.pause()
+        app.screen.query_one(rscc_tui.Input).value = "tajné heslo"
+        await pilot.press("enter")
+        check(await wait_for(pilot, lambda: (folder / "a (zamknuté).pdf").is_file(), 20), "PDF… → Zamknúť: vznikne zamknuté PDF")
+        check(rsc_pdf._pdf_is_encrypted(str(folder / "a (zamknuté).pdf")), "PDF… → Zamknúť: súbor chce heslo")
+        # odomknúť
+        await pick("a (zamknuté).pdf")
+        await app.run_action("pdf")
+        await open_screen(rscc_tui.Choose)
+        app.screen.dismiss("unlock")
+        await open_screen(rscc_tui.Ask)
+        check(app.screen.query_one(rscc_tui.Input).password is True, "PDF… → Odomknúť: heslo sa píše maskované")
+        app.screen.query_one(rscc_tui.Input).value = "tajné heslo"
+        await pilot.press("enter")
+        check(await wait_for(pilot, lambda: (folder / "a (zamknuté) (odomknuté).pdf").is_file(), 20)
+              and not rsc_pdf._pdf_is_encrypted(str(folder / "a (zamknuté) (odomknuté).pdf")), "PDF… → Odomknúť: PDF bez hesla")
+        check(not [p for p in folder.iterdir() if p.name.startswith(".rsc-pack-")], "PDF…: žiadny pracovný priečinok nezostal")
+        # MKV
+        if os.name == "posix":
+            await pick("film.mkv")
+            await app.run_action("mkv")
+            check(await open_screen(rscc_tui.MkvScreen) and len(app.screen.query(rscc_tui.Checkbox)) == 5, "MKV…: zoznam piatich stôp so zaškrtávaním")
+            app.screen.query_one("#track2", rscc_tui.Checkbox).value = False
+            app.screen.query_one("#track4", rscc_tui.Checkbox).value = False
+            app.screen.query_one("#keep", rscc_tui.Button).press()
+            check(await wait_for(pilot, lambda: (folder / "film (upravené).mkv").is_file(), 20)
+                  and (folder / "film (upravené).mkv").read_bytes() == b"remuxed" and (folder / "film.mkv").read_bytes() == b"fake mkv", "MKV…: nový súbor vedľa originálu")
+            margs = (work / "tui-mkv-bin" / "merge-args.txt").read_text().split("\n")
+            check(margs[margs.index("--audio-tracks") + 1] == "1" and margs[margs.index("--subtitle-tracks") + 1] == "3", f"MKV…: ponechané len zaškrtnuté stopy {margs}")
+            await pick("film.mkv")
+            await app.run_action("mkv")
+            await open_screen(rscc_tui.MkvScreen)
+            app.screen.query_one("#subs", rscc_tui.Button).press()
+            check(await wait_for(pilot, lambda: len(list(folder.glob("film*.srt"))) == 2, 20), "MKV…: titulky zvlášť")
+            await pick("film.mkv")
+            await app.run_action("mkv")
+            await open_screen(rscc_tui.MkvScreen)
+            for t in (0, 1, 2, 3, 4):
+                app.screen.query_one(f"#track{t}", rscc_tui.Checkbox).value = False
+            app.screen.query_one("#keep", rscc_tui.Button).press()
+            await pilot.pause()
+            check(isinstance(app.screen, rscc_tui.MkvScreen), "MKV…: bez zaškrtnutej stopy sa nič neuloží")
+            app.screen.query_one("#no", rscc_tui.Button).press()
+            await pilot.pause()
+            os.environ["RSC_MKVTOOLNIX"] = str(work / "prazdny")
+            await pick("film.mkv")
+            await app.run_action("mkv")
+            await pilot.pause()
+            check(not isinstance(app.screen, rscc_tui.MkvScreen), "MKV…: bez MKVToolNix sa okno neotvorí")
+            os.environ.pop("RSC_MKVTOOLNIX", None)
+        await pilot.press("f10")
+
+
 async def main() -> int:
     rscc.LANG_CODE = "sk"
     rscc_tui.core = rscc
@@ -1258,6 +1429,10 @@ async def main() -> int:
         saved = json.loads((work / "rscc-tui.json").read_text())
         check(saved["theme"] == "classic", "nastavenia sa uložia")
         check("default" not in saved, "panely nevymyslia predvoľbu „samotné rscc otvorí panely“ (otázka ostane)")
+        if rsc_pdf_ready():
+            await pdf_mkv_checks(work)
+        else:
+            print("      (rscc ui: PDF a MKV – chýba pypdf aj qpdf, skúšky sa preskočili)")
     finally:
         shutil.rmtree(work, ignore_errors=True)
         if rscc.ON_MAC:

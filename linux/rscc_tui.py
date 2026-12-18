@@ -610,6 +610,56 @@ EN = {
     "Hľadám USB kľúče, karty a externé disky…": "Looking for USB sticks, cards and external disks…",
     "Premenovávam…": "Renaming…",
     "Premenovať USB kľúč, kartu alebo externý disk…": "Rename USB Stick, Card or External Disk…",
+    "Ponechajte aspoň jednu stopu.": "Keep at least one track.",
+    "Zaškrtnite aspoň jedny titulky.": "Tick at least one subtitle track.",
+    "Uložiť titulky zvlášť": "Save Subtitles Separately",
+    "Uložiť upravený súbor": "Save Edited File",
+    "Zvukové stopy a titulky…": "Audio Tracks and Subtitles…",
+    "Predvolená": "Default",
+    "vynútená": "forced",
+    "Pracujem…": "Working…",
+    "Rozdeliť na strany": "Split into Pages",
+    "Vybrať strany…": "Extract Pages…",
+    "Otočiť strany…": "Rotate Pages…",
+    "Zamknúť heslom…": "Lock with Password…",
+    "Odomknúť…": "Unlock…",
+    "Hotovo: %s": "Done: %s",
+    "Vybrať strany z PDF": "Extract Pages from PDF",
+    "Napíšte strany, napríklad 1-3,7. Nové PDF vznikne vedľa originálu, originál ostane.": "Type the pages, for example 1-3,7. The new PDF is created next to the original, which stays.",
+    "Vybrať strany": "Extract Pages",
+    "Pokračovať?": "Continue?",
+    "o 90 ° doprava": "by 90 ° clockwise",
+    "o 180 °": "by 180 °",
+    "o 90 ° doľava": "by 90 ° counterclockwise",
+    "Otočiť:": "Rotate:",
+    "zlyhalo": "failed",
+    "Otočiť strany PDF": "Rotate PDF Pages",
+    "Otočiť": "Rotate",
+    "Malé (najmenší súbor)": "Small (smallest file)",
+    "Stredné (do e-mailu)": "Medium (for e-mail)",
+    "Na tlač": "For printing",
+    "Strany:": "Pages:",
+    "Zamknúť PDF heslom": "Lock PDF with a Password",
+    "Zamknúť": "Lock",
+    "Nové PDF vznikne vedľa originálu, originál ostane. Prázdne pole znamená všetky strany.": "The new PDF is created next to the original, which stays. An empty field means all pages.",
+    "Heslo nesmie byť prázdne.": "The password must not be empty.",
+    "Znova:": "Again:",
+    "Heslo:": "Password:",
+    "Odomknúť PDF": "Unlock PDF",
+    "Odomknúť": "Unlock",
+    "Heslá sa nezhodujú alebo sú prázdne.": "The passwords do not match or are empty.",
+    "Heslo sa bude pýtať pri otvorení. Keď ho zabudnete, PDF sa nedá otvoriť. Nové PDF vznikne vedľa originálu.": "The password will be asked when opening. If you forget it, the PDF cannot be opened. The new PDF is created next to the original.",
+    "Zadajte aktuálne heslo. Nové PDF bez hesla vznikne vedľa originálu.": "Enter the current password. A new PDF without a password is created next to the original.",
+    "Označte súbory PDF.": "Select PDF files.",
+    "Označte jeden súbor MKV.": "Select one MKV file.",
+    "PDF…": "PDF…",
+    "PDF a videá MKV sa dajú upraviť len na tomto počítači.": "PDFs and MKV videos can only be edited on this computer.",
+    "Zrušiť úpravu MKV": "Cancel the MKV edit",
+    "Zmenšiť…": "Reduce…",
+    "Rozdeliť": "Split",
+    "Úprava MKV ešte beží": "An MKV edit is still running",
+    "Ak appku ukončíte teraz, úprava sa zruší a čiastočný súbor sa zmaže.": "If you quit the app now, the edit is cancelled and the partial file is deleted.",
+    "Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "The ticked tracks are kept in a new file next to the original; the original stays.",
 }
 
 HELP_SK = """Rsync Commander v termináli – dva panely
@@ -638,6 +688,8 @@ HELP_SK = """Rsync Commander v termináli – dva panely
                  v duplikátoch P = všetky do panela
   Alt+Enter      informácie o súbore alebo priečinku (aj F9 → Informácie)
   F9 → Poslať do TV…  video, fotky alebo prezentácia na TV či projektor (DLNA, Chromecast); medzerník pauza, ←→ ∓10 s, ↑↓ ∓1 min
+  F9 → PDF…       označené PDF: rozdeliť na strany, vybrať strany, otočiť, zmenšiť, zamknúť či odomknúť heslom (nové súbory vedľa originálu)
+  F9 → Zvukové stopy a titulky…  film MKV: ponechať vybrané stopy alebo uložiť titulky zvlášť
   Esc a číslica  namiesto F1–F10 (Esc 5 = F5), keď terminál F-klávesy neposiela
 
 Kopíruje a presúva sa do priečinka v druhom paneli; obsah sa po prenose overí kontrolnými súčtami.
@@ -669,6 +721,8 @@ HELP_EN = """Rsync Commander in the terminal – two panes
                  in duplicates P = all to the pane
   Alt+Enter      information about a file or folder (also F9 → Information)
   F9 → Send to TV…  a video, photos or a presentation to a TV or projector (DLNA, Chromecast); space pauses, ←→ ∓10 s, ↑↓ ∓1 min
+  F9 → PDF…       selected PDFs: split into pages, extract pages, rotate, shrink, lock or unlock with a password (new files next to the original)
+  F9 → Audio tracks and subtitles…  an MKV film: keep the chosen tracks or save the subtitles separately
   Esc and a digit  instead of F1–F10 (Esc 5 = F5) when the terminal does not send F keys
 
 Copy and move go to the folder in the other pane; the contents are verified with checksums afterwards.
@@ -701,6 +755,8 @@ HELP_FR = """Rsync Commander dans le terminal – deux panneaux
                      F3 F5 F6 F8, ⌫ retour ; dans les doublons P = tout dans le panneau
   Alt+Enter          informations sur un fichier ou un dossier (aussi F9 → Informations)
   F9 → Envoyer vers une TV…  une vidéo, des photos ou une présentation vers une TV ou un projecteur (DLNA, Chromecast) ; espace pause, ←→ ∓10 s, ↑↓ ∓1 min
+  F9 → PDF…       PDF sélectionnés : diviser, extraire des pages, pivoter, réduire, verrouiller ou déverrouiller (nouveaux fichiers à côté de l’original)
+  F9 → Pistes audio et sous-titres…  un film MKV : garder les pistes choisies ou enregistrer les sous-titres à part
   Esc et un chiffre  au lieu de F1–F10 (Esc 5 = F5) si le terminal n’envoie pas les touches F
 
 La copie et le déplacement vont vers le dossier de l’autre panneau ; le contenu est ensuite vérifié par sommes de contrôle.
@@ -732,6 +788,8 @@ HELP_ES = """Rsync Commander en el terminal – dos paneles
                      F3 F5 F6 F8, ⌫ volver; en duplicados P = todo al panel
   Alt+Enter          información sobre un archivo o una carpeta (también F9 → Información)
   F9 → Enviar a TV…  un vídeo, fotos o una presentación a una TV o un proyector (DLNA, Chromecast); espacio pausa, ←→ ∓10 s, ↑↓ ∓1 min
+  F9 → PDF…       PDF seleccionados: dividir, extraer páginas, girar, reducir, proteger o desbloquear (archivos nuevos junto al original)
+  F9 → Pistas de audio y subtítulos…  una película MKV: conservar las pistas elegidas o guardar los subtítulos aparte
   Esc y un dígito    en lugar de F1–F10 (Esc 5 = F5) si el terminal no envía las teclas F
 
 Copiar y mover van a la carpeta del otro panel; después se verifica el contenido con sumas de comprobación.
@@ -763,6 +821,8 @@ HELP_CS = """Rsync Commander v terminálu – dva panely
                      v duplikátech P = vše do panelu
   Alt+Enter          informace o souboru nebo složce (také F9 → Informace)
   F9 → Poslat do TV…  video, fotky nebo prezentace na TV či projektor (DLNA, Chromecast); mezerník pauza, ←→ ∓10 s, ↑↓ ∓1 min
+  F9 → PDF…       vybraná PDF: rozdělit, vybrat strany, otočit, zmenšit, zamknout či odemknout heslem (nové soubory vedle originálu)
+  F9 → Zvukové stopy a titulky…  film MKV: ponechat vybrané stopy nebo uložit titulky zvlášť
   Esc a číslice      místo F1–F10 (Esc 5 = F5), když terminál F-klávesy neposílá
 
 Kopíruje a přesouvá se do složky v druhém panelu; obsah se po přenosu ověří kontrolními součty.
@@ -794,6 +854,8 @@ HELP_PL = """Rsync Commander w terminalu – dwa panele
                      w duplikatach P = wszystko do panelu
   Alt+Enter          informacje o pliku lub folderze (także F9 → Informacje)
   F9 → Wyślij na telewizor…  wideo, zdjęcia lub prezentacja na telewizor lub projektor (DLNA, Chromecast); spacja pauza, ←→ ∓10 s, ↑↓ ∓1 min
+  F9 → PDF…       zaznaczone PDF-y: podział, wybór stron, obrót, zmniejszanie, blokada lub odblokowanie hasłem (nowe pliki obok oryginału)
+  F9 → Ścieżki dźwiękowe i napisy…  film MKV: zachować wybrane ścieżki lub zapisać napisy osobno
   Esc i cyfra        zamiast F1–F10 (Esc 5 = F5), gdy terminal nie wysyła klawiszy F
 
 Kopiowanie i przenoszenie idzie do folderu w drugim panelu; zawartość jest potem weryfikowana sumami kontrolnymi.
@@ -1799,6 +1861,51 @@ def devices():
     import rsc_devices
     rsc_devices.T = T
     return rsc_devices
+
+
+class MkvScreen(Dialog):
+    """Stopy filmu MKV so zaškrtávaním (to isté ako okno „Zvukové stopy a titulky…“ v appke): uloží upravený súbor vedľa
+    originálu, alebo len titulky zvlášť. Výsledok: {"mode": "keep" | "subs", "ids": [čísla stôp]} alebo None."""
+    DEFAULT_CSS = """
+    MkvScreen VerticalScroll { height: auto; max-height: 16; }
+    """
+
+    def __init__(self, name: str, tracks: list[dict]):
+        super().__init__()
+        self.film, self.tracks = name, tracks
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(Text(T("Zvukové stopy a titulky…") + " – " + core.safe(self.film)), classes="title")
+            yield Static(Text(T("Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.")))
+            with VerticalScroll():
+                for track in self.tracks:
+                    kind = {"video": T("Video"), "audio": T("Zvuk"), "subtitles": T("Titulky")}.get(track["type"], track["type"])
+                    label = " · ".join(x for x in (kind, track["lang"], track["codec"], track["detail"], track["name"],
+                                                   T("Predvolená") if track["default"] else "", T("vynútená") if track["forced"] else "") if x)
+                    yield Checkbox(Text(core.safe(label)), True, id=f"track{track['id']}")
+            with Horizontal(classes="buttons"):
+                yield Button(T("Zrušiť"), id="no")
+                yield Button(T("Uložiť titulky zvlášť"), id="subs")
+                yield Button(T("Uložiť upravený súbor"), id="keep", variant="primary")
+
+    def on_mount(self) -> None:
+        boxes = self.query(Checkbox)
+        if boxes:
+            boxes.first().focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        if event.button.id == "no":
+            self.dismiss(None)
+            return
+        mode = event.button.id
+        ids = [t["id"] for t in self.tracks if self.query_one(f"#track{t['id']}", Checkbox).value
+               and (mode == "keep" or t["type"] == "subtitles")]
+        if not ids:
+            self.notify(T("Ponechajte aspoň jednu stopu.") if mode == "keep" else T("Zaškrtnite aspoň jedny titulky."),
+                        severity="warning", markup=False)
+            return
+        self.dismiss({"mode": mode, "ids": ids})
 
 
 class TFTPScreen(Dialog):
@@ -3704,6 +3811,7 @@ class Commander(App):
         self.cast_screens: set = set()   # bežiace ovládania TV (stop pri konci)
         self.jobs: list[Job] = []
         self.shred_tasks: list[ShredTask] = []
+        self.mkv_cancel: threading.Event | None = None   # beží úprava MKV (Event ju zruší)
         sort = self.settings.get("sort")
         self.start_sort = (sort[0], bool(sort[1])) if isinstance(sort, list) and len(sort) == 2 \
             and sort[0] in ("name", "ext", "size", "mtime") else ("name", False)
@@ -3973,6 +4081,7 @@ class Commander(App):
                    ("pack", T("Zbaliť do ZIP…")), ("shell", T("Príkazový riadok tu (Ctrl+O)")),
                    ("multi_rename", T("Hromadné premenovanie… (Ctrl+N)")), ("search", T("Hľadať súbory… (Alt+F7)")), ("duplicates", T("Hľadať duplikáty…")),
                    ("dir_size", T("Veľkosť priečinkov")), ("info", T("Informácie (Alt+Enter)")),
+                   ("pdf", T("PDF…")), ("mkv", T("Zvukové stopy a titulky…")),
                    ("cast", T("Poslať do TV…")),
                    ("tftp", T("TFTP – zariadenie v sieti…")), ("serial", T("Sériová konzola…")),
                    ("wipe_device", T("Vymazať USB kľúč, kartu alebo externý disk…")),
@@ -3986,12 +4095,17 @@ class Commander(App):
                    ("refresh", T("Obnoviť"))]
         if self.transfer is not None:
             options.insert(0, ("cancel", T("Zrušiť prenos")))
+        if self.mkv_cancel is not None:
+            options.insert(0, ("mkv_cancel", T("Zrušiť úpravu MKV")))
 
         def picked(key) -> None:
             if key == "same":
                 self.other.load(self.active.path)
             elif key == "cancel":
                 self.cancel_transfer()
+            elif key == "mkv_cancel":
+                if self.mkv_cancel is not None:
+                    self.mkv_cancel.set()
             elif key == "shred_offer":
                 enabled = not core.shred_offered()
                 try:
@@ -4910,6 +5024,196 @@ class Commander(App):
             self.call_from_thread(self.notify, T("Zbalené: %s") % core.safe(display_path(archive)), markup=False)
         self.call_from_thread(self.action_refresh)
 
+    # --- PDF a MKV (rsc_pdf.py, rsc_mkv.py: to isté ako rscc pdf a rscc mkv a ako v okne appky) ---
+    def _local_files(self, wanted, empty: str) -> list[str] | None:
+        """Vybrané súbory tohto počítača, ktoré vyhovujú `wanted(názov)`; inak upozornenie a None."""
+        pane = self.active
+        if self.read_only(pane) or self.in_results(pane):
+            return None
+        if is_remote(pane.path):
+            self.notify(T("PDF a videá MKV sa dajú upraviť len na tomto počítači."), severity="warning", markup=False)
+            return None
+        paths = [join(pane.path, e["name"]) for e in pane.chosen() if not e["dir"] and wanted(e["name"])]
+        if not paths:
+            self.notify(empty, severity="warning", markup=False)
+            return None
+        return paths
+
+    def action_pdf(self) -> None:
+        paths = self._local_files(lambda name: name.lower().endswith(".pdf"), T("Označte súbory PDF."))
+        if paths is None:
+            return
+        problem = core.pdf_engine().pdf_tools_problem()
+        if problem:
+            self.notify(core.safe(problem), severity="error", markup=False)
+            return
+        suffix = f" ({len(paths)})" if len(paths) > 1 else ""
+        options = [("split", T("Rozdeliť na strany") + suffix), ("extract", T("Vybrať strany…") + suffix),
+                   ("rotate", T("Otočiť strany…") + suffix),
+                   ("compress", T("Zmenšiť…") + suffix),
+                   ("lock", T("Zamknúť heslom…") + suffix), ("unlock", T("Odomknúť…") + suffix)]
+
+        def picked(key) -> None:
+            if key:
+                self.call_later(self._pdf_dialog, key, paths)
+        self.push_screen(Choose("PDF", options), picked)
+
+    def _pdf_dialog(self, key: str, paths: list[str]) -> None:
+        if key == "split":
+            self._pdf_split_check(paths)
+        elif key == "extract":
+            self.push_screen(Ask(T("Vybrať strany z PDF"), T("Napíšte strany, napríklad 1-3,7. Nové PDF vznikne vedľa originálu, originál ostane."),
+                                 "", T("Vybrať strany")),
+                             lambda pages: self._pdf_work("extract", paths, pages=pages) if pages and pages.strip() else None)
+        elif key == "rotate":
+            angles = [("90", T("o 90 ° doprava")), ("180", T("o 180 °")), ("270", T("o 90 ° doľava"))]
+
+            def angle_picked(angle) -> None:
+                if not angle:
+                    return
+                self.push_screen(Ask(T("Otočiť strany PDF"), T("Nové PDF vznikne vedľa originálu, originál ostane. Prázdne pole znamená všetky strany.")
+                                     + "\n" + T("Strany:"), "", T("Otočiť")),
+                                 lambda pages: self._pdf_work("rotate", paths, pages=(pages or "").strip(), angle=int(angle))
+                                 if pages is not None else None)
+            self.push_screen(Choose(T("Otočiť:"), angles), angle_picked)
+        elif key == "compress":
+            qualities = [("small", T("Malé (najmenší súbor)")), ("medium", T("Stredné (do e-mailu)")), ("print", T("Na tlač"))]
+            self.push_screen(Choose(T("Zmenšiť…"), qualities),
+                             lambda quality: self._pdf_work("compress", paths, quality=quality) if quality else None)
+        elif key == "lock":
+            def first(password) -> None:
+                if password is None:
+                    return
+                if not password:
+                    self.notify(T("Heslo nesmie byť prázdne."), severity="warning", markup=False)
+                    return
+
+                def again(second) -> None:
+                    if second is None:
+                        return
+                    if second != password:
+                        self.notify(T("Heslá sa nezhodujú alebo sú prázdne."), severity="error", markup=False)
+                        return
+                    self._pdf_work("lock", paths, password=password)
+                self.push_screen(Ask(T("Zamknúť PDF heslom"), T("Znova:"), "", T("Zamknúť"), password=True), again)
+            self.push_screen(Ask(T("Zamknúť PDF heslom"), T("Heslo sa bude pýtať pri otvorení. Keď ho zabudnete, PDF sa nedá otvoriť. Nové PDF vznikne vedľa originálu.")
+                                 + "\n" + T("Heslo:"), "", T("Zamknúť"), password=True), first)
+        elif key == "unlock":
+            self.push_screen(Ask(T("Odomknúť PDF"), T("Zadajte aktuálne heslo. Nové PDF bez hesla vznikne vedľa originálu.") + "\n" + T("Heslo:"),
+                                 "", T("Odomknúť"), password=True),
+                             lambda password: self._pdf_work("unlock", paths, password=password) if password else None)
+
+    @work(thread=True, group="pdf")
+    def _pdf_split_check(self, paths: list[str]) -> None:
+        """Počet strán a voľné miesto sa zisťujú v pracovnom vlákne; pýta sa až v hlavnom."""
+        self.call_from_thread(self.status, T("Pracujem…"))
+        lines = core.pdf_engine().pdf_split_warnings(paths)
+        self.call_from_thread(self.status, "")
+
+        def ask() -> None:
+            if not lines:
+                self._pdf_work("split", paths)
+                return
+            self.push_screen(Confirm(T("Rozdeliť na strany"), "\n".join(lines) + "\n\n" + T("Pokračovať?"), T("Rozdeliť")),
+                             lambda yes: self._pdf_work("split", paths) if yes else None)
+        self.call_from_thread(ask)
+
+    @work(thread=True, group="pdf")
+    def _pdf_work(self, action: str, paths: list[str], pages: str = "", angle: int = 0, quality: str = "medium", password: str = "") -> None:
+        engine = core.pdf_engine()
+        self.call_from_thread(self.status, T("Pracujem…"))
+        made: list[str] = []
+        errors: list[str] = []
+        for path in paths:
+            try:
+                if action == "split":
+                    made += engine.pdf_split([path])
+                elif action == "extract":
+                    made += engine.pdf_extract([path], pages)
+                elif action == "rotate":
+                    made += engine.pdf_rotate([path], angle, pages)
+                elif action == "compress":
+                    made += engine.pdf_compress([path], quality)
+                elif action == "lock":
+                    made += engine.pdf_lock([path], password)
+                else:
+                    made += engine.pdf_unlock([path], password)
+            except (RuntimeError, OSError) as problem:
+                errors.append(str(problem))
+        self.call_from_thread(self.status, "")
+        for text in errors:
+            self.call_from_thread(self.notify, core.safe(text), severity="error", markup=False, timeout=12)
+        if made:
+            names = ", ".join(os.path.basename(p) for p in made[:3]) + (" …" if len(made) > 3 else "")
+            self.call_from_thread(self.notify, T("Hotovo: %s") % core.safe(names), markup=False)
+        if action == "compress" and made and engine.ghostscript_tool():
+            note = engine.ghostscript_note(engine.ghostscript_tool())
+            if note:
+                self.call_from_thread(self.notify, core.safe(note), severity="warning", markup=False, timeout=12)
+        self.call_from_thread(self.action_refresh)
+
+    def action_mkv(self) -> None:
+        paths = self._local_files(lambda name: name.lower().endswith((".mkv", ".mka", ".mks", ".webm")), T("Označte jeden súbor MKV."))
+        if paths is None:
+            return
+        if len(paths) != 1:
+            self.notify(T("Označte jeden súbor MKV."), severity="warning", markup=False)
+            return
+        if self.mkv_cancel is not None:
+            self.notify(T("Pracujem…"), severity="warning", markup=False)
+            return
+        if not core.mkv_tool("mkvmerge") or not core.mkv_tool("mkvextract"):
+            self.notify(core.mkv_missing(), severity="error", markup=False, timeout=12)
+            return
+        self._mkv_load(paths[0])
+
+    @work(thread=True, group="mkv")
+    def _mkv_load(self, path: str) -> None:
+        mkv = core.mkv_engine()
+        self.call_from_thread(self.status, T("Pracujem…"))
+        try:
+            tracks = mkv.load_tracks(core.mkv_tool("mkvmerge"), path)
+        except (mkv.MkvError, OSError) as problem:
+            self.call_from_thread(self.status, "")
+            self.call_from_thread(self.notify, core.safe(str(problem)), severity="error", markup=False)
+            return
+        self.call_from_thread(self.status, "")
+
+        def picked(answer) -> None:
+            if answer:
+                self._mkv_work(path, tracks, answer["mode"], answer["ids"])
+        self.call_from_thread(self.push_screen, MkvScreen(os.path.basename(path), tracks), picked)
+
+    @work(thread=True, group="mkv")
+    def _mkv_work(self, path: str, tracks: list[dict], mode: str, ids: list[int]) -> None:
+        mkv = core.mkv_engine()
+        cancel = threading.Event()
+        self.mkv_cancel = cancel
+
+        def progress(percent: int) -> None:
+            self.call_from_thread(self.status, f"{T('Pracujem…')} {percent} %")
+        try:
+            if mode == "keep":
+                defaults = {t["id"] for t in tracks if t["default"] and t["id"] in ids}
+                done = mkv.remux(core.mkv_tool("mkvmerge"), path, tracks, set(ids), defaults, progress, cancel)
+            else:
+                done = mkv.extract(core.mkv_tool("mkvextract"), path, tracks, set(ids), progress, cancel)
+        except (mkv.MkvError, OSError) as problem:
+            done = {"ok": False, "error": str(problem), "paths": [], "warnings": [], "cancelled": False}
+        finally:
+            self.mkv_cancel = None
+        self.call_from_thread(self.status, "")
+        if done.get("cancelled"):
+            self.call_from_thread(self.notify, T("Zrušené."), markup=False)
+        elif done.get("ok"):
+            names = ", ".join(os.path.basename(p) for p in done.get("paths", [])[:3])
+            self.call_from_thread(self.notify, T("Hotovo: %s") % core.safe(names), markup=False)
+            for warning in done.get("warnings", [])[:3]:
+                self.call_from_thread(self.notify, core.safe(warning), severity="warning", markup=False)
+        else:
+            self.call_from_thread(self.notify, core.safe(done.get("error") or T("zlyhalo")), severity="error", markup=False, timeout=12)
+        self.call_from_thread(self.action_refresh)
+
     def run_transfer(self, mode: str, sources: list[str], destination: str, contents: bool = False,
                      extra: list[str] | None = None, title: str = "", cleanup: list[str] | None = None) -> None:
         """Prenos; keď už iný beží, otázka: spustiť hneď popri ňom, alebo do fronty (prenosy vo fronte idú po jednom)."""
@@ -5368,6 +5672,23 @@ class Commander(App):
         self.push_screen(Ask(T("Heslo"), label, "", "OK", password=True, save_label=save), answered)
 
     def action_quit(self) -> None:
+        if self.mkv_cancel is not None:
+            def mkv_answer(yes) -> None:
+                if not yes:
+                    return
+                if self.mkv_cancel is not None:
+                    self.mkv_cancel.set()
+                deadline = time.monotonic() + 15
+
+                def poll() -> None:  # mkvmerge sa zruší a čiastočné súbory sa zmažú; slučku neblokujeme
+                    if self.mkv_cancel is None or time.monotonic() >= deadline:
+                        self.finish()
+                    else:
+                        self.set_timer(0.1, poll)
+                poll()
+            self.push_screen(Confirm(T("Úprava MKV ešte beží"), T("Ak appku ukončíte teraz, úprava sa zruší a čiastočný súbor sa zmaže."),
+                                     T("Zrušiť a ukončiť"), danger=True, no=T("Počkať")), mkv_answer)
+            return
         shreds = [t for t in self.shred_tasks if t.active]
         if shreds:
             def shred_answer(yes) -> None:
