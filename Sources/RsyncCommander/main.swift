@@ -610,6 +610,58 @@ if modeFlag("--ping-selftest") != nil {
         lock.lock(); results[index] = status; lock.unlock()
     }
     expect(results.count == 12 && (0..<12).allSatisfy { results[$0] == ($0 % 2 == 0 ? .answers : .silent) }, "viac serverov naraz")
+    // Prísny zoznam znakov: nič, čo by `ssh -G` (Match exec) alebo shell mohol vyhodnotiť
+    for bad in ["u$(x)@h", "a;b", "*", "a|b", "a`b`", "a&b", "a'b", "a\"b", "a\\b", "a/b", "@h", "u@-h", "a b", "h%h", "~"] {
+        expect(!ServerPing.isValidAlias(bad), "alias: odmietnuté \(bad.debugDescription)")
+    }
+    for good in ["mini", "ja@server.example.com", "[::1]", "host:22", "fe80::1", "my-host_1.lan"] {
+        expect(ServerPing.isValidAlias(good), "alias: prijaté \(good)")
+    }
+    // Ručné písanie: kontrola len pri zmene hodnoty
+    let k1 = ServerPing.checkKey(alias: "mini", port: nil)
+    expect(!ServerPing.needsCheck(key: k1, last: k1) && ServerPing.needsCheck(key: k1, last: nil)
+           && ServerPing.needsCheck(key: ServerPing.checkKey(alias: "mini", port: 2222), last: k1)
+           && ServerPing.needsCheck(key: ServerPing.checkKey(alias: "mini2", port: nil), last: k1), "debounce: kontrola len keď sa hodnota zmenila")
+    expect(ServerPing.typingDebounce == 1, "debounce: 1 s")
+    // Kontrola na pozadí neblokuje volajúceho: výsledok príde neskôr
+    let bgStarted = Date()
+    let arrived = DispatchSemaphore(value: 0)
+    var bgStatus: ServerPing.Status?
+    DispatchQueue.global().async {
+        ServerPing.checkAll([("127.0.0.1", open.port)]) { _, status in bgStatus = status; arrived.signal() }
+    }
+    expect(Date().timeIntervalSince(bgStarted) < 0.2, "pozadie: spustenie kontroly sa vráti hneď (výsledok príde z pracovného vlákna)")
+    expect(arrived.wait(timeout: .now() + 10) == .success && bgStatus == .answers, "pozadie: výsledok príde neskôr")
+    // Falošné ssh: vnuk drží stdout; po limite sa zabije celá skupina (aj vnuk)
+    let tmp = NSTemporaryDirectory() + "rsc-ping-\(Platform.pid)"
+    try? FileManager.default.createDirectory(atPath: tmp, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(atPath: tmp) }
+    let pidFile = tmp + "/gc.pid"
+    try? "#!/bin/sh\nsleep 30 &\necho $! > '\(pidFile)'\nsleep 30\n".write(toFile: tmp + "/ssh", atomically: false, encoding: .utf8)
+    chmod(tmp + "/ssh", 0o755)
+    let t0 = Date()
+    let slow = ServerPing.resolve("mini", sshPath: tmp + "/ssh", limit: 0.5)
+    expect(slow == ServerPing.Target(host: "mini", port: 22, viaProxy: false) && Date().timeIntervalSince(t0) < 3, "falošné ssh s vnukom: po limite sa vráti náhrada (\(String(format: "%.1f", Date().timeIntervalSince(t0))) s)")
+    Thread.sleep(forTimeInterval: 0.4)
+    let gcPid = (try? String(contentsOfFile: pidFile, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    expect(gcPid != nil && kill(gcPid!, 0) != 0, "falošné ssh: zabil sa aj vnuk")
+    // Zrušenie: nová kontrola zruší rozbehnutú (ssh sa zabije skôr než limit)
+    let cancel = ServerPing.Cancel()
+    DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { cancel.cancel() }
+    let t1 = Date()
+    _ = ServerPing.resolve("mini", sshPath: tmp + "/ssh", limit: 20, cancel: cancel)
+    expect(Date().timeIntervalSince(t1) < 3, "zrušená kontrola sa skončí hneď")
+    // Výstup sa obmedzí
+    try? "#!/bin/sh\nhead -c 20000000 /dev/zero\n".write(toFile: tmp + "/flood", atomically: false, encoding: .utf8)
+    chmod(tmp + "/flood", 0o755)
+    let t2 = Date()
+    expect(BoundedProcess.run(path: tmp + "/flood", arguments: [], timeout: 10, cap: 1 << 20) == nil && Date().timeIntervalSince(t2) < 5, "výstup nad limit = ako časový limit")
+    expect(BoundedProcess.run(path: "/bin/echo", arguments: ["ahoj"], timeout: 5)?.out == Data("ahoj\n".utf8), "bežný príkaz vráti výstup")
+    // Globálny strop: viac súbežných kontrol než `concurrency` sa nepredbehne
+    var gateTaken = 0
+    for _ in 0..<ServerPing.concurrency where ServerPing.gate.wait(timeout: .now()) == .success { gateTaken += 1 }
+    expect(gateTaken == ServerPing.concurrency && ServerPing.gate.wait(timeout: .now()) == .timedOut, "globálny strop: najviac \(ServerPing.concurrency) kontrol naraz")
+    for _ in 0..<gateTaken { ServerPing.gate.signal() }
     close(open.fd)
     exit(failed == 0 ? 0 : 1)
 }
@@ -1012,6 +1064,9 @@ if (modeFlag("--info-selftest") != nil) {
     let parsed = GitInfo.parseStatus(" M a.txt\0M  b.txt\0?? c.txt\0?? d.txt\0!! e\0MM f.txt\0")
     check(parsed.changed == 2 && parsed.staged == 2 && parsed.untracked == 2, "git: počty zo status --porcelain -z \(parsed)")
     check(GitInfo.rows(nil).isEmpty, "git: bez údajov bez oddielu")
+    check(GitInfo.clean("a\u{200D}b\u{200C}c\u{E000}d\u{202E}e\u{7}f") == "abcdef"
+          && GitInfo.clean(String(repeating: "x", count: 100_000)).count <= 81
+          && GitInfo.clean(String(repeating: "x", count: 100_000), limit: 1000).count <= 200, "git: clean odstráni C* (ZWJ, súkromné) a obmedzí počet znakov")
     if let git = GitInfo.findGit() {
         let root = fm.temporaryDirectory.appendingPathComponent("rsc-git-\(Platform.pid)").path
         try? fm.removeItem(atPath: root)
@@ -1149,6 +1204,50 @@ if (modeFlag("--info-selftest") != nil) {
               "git: príkaz, ktorý visí, sa po limite zabije")
         let cancelledRun = SizeRun(); cancelledRun.cancel()
         check(GitInfo.gather(path: repo, git: git, cancel: cancelledRun) == nil, "git: zrušené zbieranie nevráti nič")
+        // core.worktree na iný strom: status sa nespustí, vetva a commit ostanú
+        let wt = root + "/wt"
+        g(root, "init", "-q", "-b", "main", wt)
+        write(wt + "/f.txt", "x\n"); g(wt, "add", "."); g(wt, "commit", "-q", "-m", "c")
+        g(wt, "config", "core.worktree", "/")
+        let evilTree = gather(wt)
+        check(evilTree?.branch == "main" && evilTree?.commit != nil && (evilTree?.status == .skipped || evilTree?.status == .elsewhere),
+              "git: core.worktree=/ → status sa nespustí, vetva a commit sú")
+        g(wt, "config", "--unset", "core.worktree")
+        // toplevel inde (obálka okrem --show-toplevel prepošle všetko gitu): status sa nespustí
+        let smark = root + "/MARKER-STATUS"
+        write(root + "/wrap.sh", "#!/bin/sh\nfor a in \"$@\"; do\n  [ \"$a\" = --show-toplevel ] && { echo /tmp; exit 0; }\n  [ \"$a\" = status ] && touch \"\(smark)\"\ndone\nexec \"\(git)\" \"$@\"\n")
+        chmod(root + "/wrap.sh", 0o755)
+        let wrapped = GitInfo.gather(path: wt, git: root + "/wrap.sh", cancel: SizeRun())
+        check(wrapped?.status == .elsewhere && !fm.fileExists(atPath: smark) && wrapped?.branch == "main"
+              && rowMap(wrapped)["Zmeny"] == "nekontrolované (pracovný strom je inde)", "git: toplevel inde → status sa nespustí (elsewhere)")
+        check(gather(wt)?.status != .elsewhere && gather(wt)?.status != .skipped, "git: zhodný toplevel → status beží")
+        symlink(wt, root + "/wtlink")
+        check(GitInfo.sameFolder(wt, wt + "/") && !GitInfo.sameFolder(wt, "/") && GitInfo.sameFolder(wt, wt.uppercased())
+              && GitInfo.sameFolder(root + "/wtlink", wt), "git: porovnanie priečinkov (veľkosť písmen, odkaz)")
+        check(u("local\0hook.x.command\nrm\0", true) && u("local\0core.worktree\n/\0", true)
+              && !u("global\0hook.x.command\nrm\0global\0core.worktree\n/x\0", true) && u("hook.pre.command\nx\0", false),
+              "git: hook.* a core.worktree z repozitára sú nebezpečné, z global nie")
+        g(wt, "config", "hook.x.command", "touch " + smark); g(wt, "config", "hook.x.event", "post-index-change")
+        check(gather(wt)?.status == .skipped && !fm.fileExists(atPath: smark), "git: hook.* v repozitári → status sa nespustí")
+        // limit výstupu a visiaci vnuk
+        write(root + "/flood.sh", "#!/bin/sh\nhead -c 20000000 /dev/zero\n"); chmod(root + "/flood.sh", 0o755)
+        let t1 = Date()
+        check(GitInfo.run(git: root + "/flood.sh", folder: repo, args: ["status"], cancel: SizeRun(), limit: 10) == nil && Date().timeIntervalSince(t1) < 5,
+              "git: výstup nad 8 MB = ako časový limit")
+        let pidFile = root + "/gc.pid"
+        func alive(_ file: String) -> Bool { (try? String(contentsOfFile: file, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }.map { kill($0, 0) == 0 } ?? true }
+        write(root + "/gc.sh", "#!/bin/sh\nsleep 30 &\necho $! > '\(pidFile)'\nsleep 30\n"); chmod(root + "/gc.sh", 0o755)
+        let t2 = Date()
+        check(GitInfo.run(git: root + "/gc.sh", folder: repo, args: [], cancel: SizeRun(), limit: 0.5) == nil && Date().timeIntervalSince(t2) < 4,
+              "git: visiaci proces s vnukom sa po limite zabije")
+        Thread.sleep(forTimeInterval: 0.4)
+        check(!alive(pidFile), "git: zabil sa aj vnuk")
+        write(root + "/gc.sh", "#!/bin/sh\nsleep 30 &\necho $! > '\(pidFile)'\nexit 0\n")
+        let t3 = Date()
+        check(GitInfo.run(git: root + "/gc.sh", folder: repo, args: [], cancel: SizeRun(), limit: 20) == nil && Date().timeIntervalSince(t3) < 6,
+              "git: vnuk drží rúru po skončení rodiča → po krátkej lehote sa vzdá")
+        Thread.sleep(forTimeInterval: 0.4)
+        check(!alive(pidFile), "git: zabil sa aj vnuk po skončení rodiča")
     } else {
         print("preskočené: git sa neskúša (nie je k dispozícii)")
     }

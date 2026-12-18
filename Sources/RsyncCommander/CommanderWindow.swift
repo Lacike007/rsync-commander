@@ -64,6 +64,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private var discovery: Discovery?
     /// Číslo kontroly dostupnosti servera v okne „Pripojiť sa k serveru“; zavretie okna ho zvýši, takže neskorý výsledok sa zahodí.
     private var pingGeneration = 0
+    private var pingCancel: ServerPing.Cancel?
     private var pingRecheck: (() -> Void)?
     private var pingObservers: [NSObjectProtocol] = []
     private var compare: CompareController?
@@ -1936,23 +1937,38 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let pingButton = NSButton(title: L("Overiť znova"), target: self, action: #selector(recheckPing))
         pingButton.bezelStyle = .rounded
         pingButton.controlSize = .small
-        pingButton.toolTip = L("Skúsi obyčajné TCP spojenie na port SSH servera; neprihlasuje sa a nič neposiela")
+        pingButton.toolTip = L("Skúsi obyčajné TCP spojenie na port SSH servera: preloží meno (DNS dotaz) a krátko sa pripojí; neprihlasuje sa a nič neposiela")
         let pingRow = NSStackView(views: [pingLabel, pingButton])
         pingRow.orientation = .horizontal
         pingRow.spacing = 8
         pingGeneration += 1
-        func recheck() {
-            pingGeneration += 1
-            let generation = pingGeneration
+        // Kontrola beží `ssh -G` (vyhodnocuje aj `Match exec` z konfigurácie), preto sa nespúšťa pri každom opustení poľa:
+        // pri otvorení okna, po výbere z „V sieti…“ a na „Overiť znova“ hneď; pri ručnom písaní až 1 s po skončení úprav
+        // a len keď sa hodnota od poslednej kontroly zmenila.
+        var lastKey: String?
+        var debounce: DispatchWorkItem?
+        func recheck(manual: Bool = true) {
+            debounce?.cancel()
             var host = server.stringValue.trimmingCharacters(in: .whitespaces)
             let login = user.stringValue.trimmingCharacters(in: .whitespaces)
             if kind.indexOfSelectedItem != 0 || host.isEmpty || !ServerPing.isValidAlias(host) {
+                pingGeneration += 1
+                pingCancel?.cancel()
+                lastKey = nil
                 pingLabel.stringValue = ""
                 pingButton.isEnabled = kind.indexOfSelectedItem == 0
                 return
             }
             if !login.isEmpty && !host.contains("@") && SSH.isValidHost("\(login)@\(host)") { host = "\(login)@\(host)" }
             let number = Int(port.stringValue.trimmingCharacters(in: .whitespaces))
+            let key = ServerPing.checkKey(alias: host, port: number)
+            if !manual && !ServerPing.needsCheck(key: key, last: lastKey) { return }
+            lastKey = key
+            pingGeneration += 1
+            pingCancel?.cancel()
+            let cancel = ServerPing.Cancel()
+            pingCancel = cancel
+            let generation = pingGeneration
             func show(_ status: ServerPing.Status) {
                 let look = ServerPing.description(status)
                 let text = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: look.color])
@@ -1961,19 +1977,28 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             }
             show(.checking)
             pingButton.isEnabled = false
-            ServerPing.checkAll([(host, number)]) { [weak self] _, status in
-                DispatchQueue.main.async {
-                    guard let self, self.pingGeneration == generation, self.discoveryFields != nil else { return }
-                    show(status)
-                    pingButton.isEnabled = true
+            // Mimo hlavného vlákna (preklad mena a spojenie trvajú až 8 s); výsledok sa vráti na hlavné vlákno.
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                ServerPing.checkAll([(host, number)], cancel: cancel) { _, status in
+                    DispatchQueue.main.async {
+                        guard let self, self.pingGeneration == generation, self.discoveryFields != nil else { return }
+                        show(status)
+                        pingButton.isEnabled = true
+                    }
                 }
             }
         }
-        pingRecheck = recheck
-        // Po úprave servera alebo portu sa overí znova (Enter v poli ostáva na „Pripojiť“).
+        pingRecheck = { recheck(manual: true) }
+        // Po úprave servera, portu či používateľa sa overí znova po 1 s (Enter v poli ostáva na „Pripojiť“).
         for field in [server, port, user] {
-            pingObservers.append(NotificationCenter.default.addObserver(forName: NSControl.textDidEndEditingNotification, object: field, queue: .main) { [weak self] _ in
-                self?.pingRecheck?()
+            pingObservers.append(NotificationCenter.default.addObserver(forName: NSControl.textDidEndEditingNotification, object: field, queue: .main) { _ in
+                debounce?.cancel()
+                let item = DispatchWorkItem { [weak self] in
+                    guard let self, self.pingRecheck != nil, self.discoveryFields != nil else { return }
+                    recheck(manual: false)
+                }
+                debounce = item
+                DispatchQueue.main.asyncAfter(deadline: .now() + ServerPing.typingDebounce, execute: item)
             })
         }
         kind.target = self
@@ -2028,6 +2053,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             self.discoveryFields = nil
             self.discovery = nil
             self.pingGeneration += 1
+            self.pingCancel?.cancel()
+            self.pingCancel = nil
             self.pingRecheck = nil
             self.pingObservers.forEach { NotificationCenter.default.removeObserver($0) }
             self.pingObservers = []

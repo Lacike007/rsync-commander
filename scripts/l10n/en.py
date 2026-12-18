@@ -1,4 +1,6 @@
 EN = {
+"Skúsi obyčajné TCP spojenie na port SSH servera: preloží meno (DNS dotaz) a krátko sa pripojí; neprihlasuje sa a nič neposiela": "Tries a plain TCP connection to the server's SSH port: it resolves the name (a DNS query) and connects briefly; it does not log in and sends nothing",
+"nekontrolované (pracovný strom je inde)": "not checked (the working tree is elsewhere)",
 "V sieti…": "Nearby…",
 "Nájde počítače v miestnej sieti, ktoré ohlasujú SSH alebo zdieľanie súborov (Bonjour / mDNS)": "Finds computers on the local network that announce SSH or file sharing (Bonjour / mDNS)",
 "V sieti sa nič nenašlo (SSH, SMB)": "Nothing found on the network (SSH, SMB)",

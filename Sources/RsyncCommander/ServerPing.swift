@@ -20,12 +20,34 @@ enum ServerPing {
     /// Najdlhšie, čo čaká celá kontrola (preklad mena + spojenie); potom sa server berie ako neodpovedajúci.
     static let totalLimit: TimeInterval = 8
 
-    /// Meno z konfigurácie ssh (alebo `používateľ@server`): nesmie začínať pomlčkou (ssh by ho vzal ako voľbu),
-    /// nesmie obsahovať medzery ani riadiace znaky.
+    /// Meno z konfigurácie ssh (alebo `používateľ@server`): prísny zoznam povolených znakov – písmená, číslice a `._-@`
+    /// (ako SSH.isValidHost) plus `:` `[` `]` pre IPv6 a `server:port`; nikdy nie pomlčka na začiatku (ssh by ho vzal ako voľbu).
+    /// `ssh -G` vyhodnocuje `Match exec` z konfigurácie používateľa, preto sa cudzie reťazce (`$(…)`, `;`, `*`) nepúšťajú ďalej.
     static func isValidAlias(_ alias: String) -> Bool {
-        guard !alias.isEmpty, alias.utf8.count <= 255, !alias.hasPrefix("-") else { return false }
-        return alias.unicodeScalars.allSatisfy { !CharacterSet.whitespacesAndNewlines.contains($0) && !CharacterSet.controlCharacters.contains($0) }
+        guard !alias.isEmpty, alias.utf8.count <= 255, !alias.hasPrefix("-"), !alias.hasPrefix("@"), !alias.contains("@-") else { return false }
+        let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "._-@:[]"))
+        return alias.unicodeScalars.allSatisfy { allowed.contains($0) }
     }
+
+    /// Kľúč kontroly (meno + port): vyhodnotenie, či sa má pri ručnom písaní kontrola spustiť znova.
+    static func checkKey(alias: String, port: Int?) -> String { "\(alias)|\(port.map(String.init) ?? "")" }
+
+    /// Pri ručnom písaní sa kontrola spustí len vtedy, keď sa hodnota od poslednej kontroly zmenila.
+    static func needsCheck(key: String, last: String?) -> Bool { key != last }
+
+    /// Pri ručnom písaní sa čaká, kým úprava neskončí.
+    static let typingDebounce: TimeInterval = 1
+
+    /// Zrušenie rozbehnutej kontroly (nová kontrola ju nahradí; výsledok zrušenej sa ignoruje, ssh sa zabije).
+    final class Cancel {
+        private let lock = NSLock()
+        private var flag = false
+        var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return flag }
+        func cancel() { lock.lock(); flag = true; lock.unlock() }
+    }
+
+    /// Najviac toľko kontrol (ssh + spojenie) naraz v celej aplikácii.
+    static let gate = DispatchSemaphore(value: concurrency)
 
     /// Výstup `ssh -G`: skutočný hostname a port, a či je nastavený ProxyJump / ProxyCommand.
     static func parseConfig(_ output: String, fallbackHost: String) -> Target {
@@ -42,31 +64,14 @@ enum ServerPing {
         return Target(host: host, port: port, viaProxy: jump || command)
     }
 
-    /// Kam by sa ssh pripojilo. Keď `ssh -G` zlyhá, ostane meno a port 22.
-    static func resolve(_ alias: String) -> Target {
+    /// Kam by sa ssh pripojilo. Keď `ssh -G` zlyhá, ostane meno a port 22. Pri časovom limite sa zabije celá skupina procesov.
+    static func resolve(_ alias: String, sshPath: String = "/usr/bin/ssh", limit: TimeInterval = 5, cancel: Cancel? = nil) -> Target {
         let plain = alias.split(separator: "@", omittingEmptySubsequences: false).last.map(String.init) ?? alias
         let fallback = Target(host: plain, port: 22, viaProxy: false)
         guard isValidAlias(alias) else { return fallback }
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
-        process.arguments = ["-G", "--", alias]
-        let out = Pipe()
-        process.standardOutput = out
-        process.standardError = FileHandle.nullDevice
-        process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { return fallback }
-        let done = DispatchSemaphore(value: 0)
-        var data = Data()
-        DispatchQueue.global().async {
-            data = out.fileHandleForReading.readDataToEndOfFile()
-            done.signal()
-        }
-        if done.wait(timeout: .now() + 5) == .timedOut {
-            process.terminate()
-            return fallback
-        }
-        process.waitUntilExit()
-        guard process.terminationStatus == 0, let text = String(data: data, encoding: .utf8) else { return fallback }
+        guard let result = BoundedProcess.run(path: sshPath, arguments: ["-G", "--", alias], timeout: limit, wantStderr: false,
+                                              cap: 1 << 20, cancelled: { cancel?.isCancelled ?? false }),
+              result.code == 0, let text = String(data: result.out, encoding: .utf8) else { return fallback }
         return parseConfig(text, fallbackHost: plain)
     }
 
@@ -105,36 +110,40 @@ enum ServerPing {
     }
 
     /// Zistí stav jedného servera (blokuje; volať mimo hlavného vlákna). Port z okna má prednosť pred konfiguráciou.
-    static func check(_ alias: String, port: Int? = nil) -> Status {
+    static func check(_ alias: String, port: Int? = nil, cancel: Cancel? = nil) -> Status {
         guard isValidAlias(alias) else { return .silent }
-        var target = resolve(alias)
+        var target = resolve(alias, cancel: cancel)
+        if cancel?.isCancelled == true { return .silent }
         if target.viaProxy { return .viaProxy }
         if let port, (1...65535).contains(port) { target.port = port }
         return probe(host: target.host, port: target.port) ? .answers : .silent
     }
 
-    /// Skontroluje viac serverov naraz (najviac `concurrency` súčasne, celé najviac `totalLimit` sekúnd).
-    /// `each` sa zavolá z pracovného vlákna pre každý hotový server; čo nestihne, je „neodpovedá“.
-    static func checkAll(_ items: [(alias: String, port: Int?)], each: @escaping (Int, Status) -> Void) {
-        let gate = DispatchSemaphore(value: concurrency)
+    /// Skontroluje viac serverov naraz (v celej aplikácii najviac `concurrency` súčasne, celé najviac `totalLimit` sekúnd).
+    /// Blokuje – volať mimo hlavného vlákna. `each` sa zavolá z pracovného vlákna pre každý server; čo nestihne, je „neodpovedá“.
+    static func checkAll(_ items: [(alias: String, port: Int?)], cancel: Cancel? = nil, each: @escaping (Int, Status) -> Void) {
         let group = DispatchGroup()
         let lock = NSLock()
         var finished = Set<Int>()
+        let deadline = Date().addingTimeInterval(totalLimit)
         for (index, item) in items.enumerated() {
-            gate.wait()
+            var got = false
+            while Date() < deadline && cancel?.isCancelled != true {
+                if gate.wait(timeout: .now() + 0.05) == .success { got = true; break }
+            }
+            if !got { break }
             group.enter()
             DispatchQueue.global().async {
-                let status = check(item.alias, port: item.port)
+                let status = check(item.alias, port: item.port, cancel: cancel)
                 lock.lock(); let first = finished.insert(index).inserted; lock.unlock()
                 if first { each(index, status) }
                 gate.signal()
                 group.leave()
             }
         }
-        if group.wait(timeout: .now() + totalLimit) == .timedOut {
-            lock.lock(); let late = (0..<items.count).filter { !finished.contains($0) }; finished.formUnion(late); lock.unlock()
-            late.forEach { each($0, .silent) }
-        }
+        if group.wait(timeout: .now() + max(0.1, deadline.timeIntervalSinceNow)) == .timedOut { cancel?.cancel() }
+        lock.lock(); let late = (0..<items.count).filter { !finished.contains($0) }; finished.formUnion(late); lock.unlock()
+        late.forEach { each($0, .silent) }
     }
 
     /// Text a farba bodky pre okno.
