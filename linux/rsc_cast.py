@@ -2002,7 +2002,8 @@ class CastSession:
             self._hint = ""
             self._ended_polls = 0
         hits = self.server.hits.get(self.index, 0)
-        if not self._played and elapsed >= FIREWALL_WAIT and hits == 0 and not self._hinted:
+        if not self._played and elapsed >= FIREWALL_WAIT and hits == 0 and not self._hinted \
+                and not getattr(self.server, "_foreign_told", False):   # zariadenie z inej adresy: vlastná rada, nie firewall
             self._hinted = True
             self._hint = T("Zariadenie sa k tomuto počítaču nedostane – povoľte v bráne firewall prichádzajúce spojenia "
                            "a skontrolujte, že sú obe zariadenia v tej istej sieti.")
