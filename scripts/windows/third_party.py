@@ -106,7 +106,7 @@ def main(app: Path) -> None:
         "  libxml2 – MIT (licenses/libxml2-Copyright.txt) – https://gitlab.gnome.org/GNOME/libxml2",
         "  libcurl – curl license (licenses/curl-COPYING.txt) – https://curl.se",
         "  zlib – zlib license (licenses/zlib-LICENSE.txt) – https://zlib.net",
-        "Microsoft Visual C++ runtime (msvcp140*.dll, vcruntime140*.dll, concrt140.dll, vccorlib140.dll) and",
+        "Microsoft Visual C++ runtime (msvcp140*.dll, vcruntime140*.dll) and",
         "  Universal C Runtime (ucrtbase.dll, api-ms-win-*.dll) – redistributable under the Microsoft Visual",
         "  Studio / Windows SDK license terms",
         "OpenSSL (libcrypto-3*.dll, libssl-3*.dll), shipped with Python and inside cryptography – Apache-2.0",

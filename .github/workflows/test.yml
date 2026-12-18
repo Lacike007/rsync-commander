@@ -109,6 +109,15 @@ jobs:
           # Knižnice Swiftu, ktoré jadro potrebuje (swiftCore, Foundation, dispatch…), ležia vedľa swiftCore.dll.
           $runtime = Split-Path (Get-Command swiftCore.dll).Source
           Copy-Item "$runtime\*.dll" $out
+          # Knižnice runtime, ktoré jadro nenačíta (rozbor importov PE; testy nižšie bežia s týmto orezaným balíkom):
+          # ladenie a nástroje Swiftu, XML, Distributed, RegexBuilder, Differentiation, časti VC++ pre iné jazykové prvky.
+          foreach ($unused in "swiftRemoteMirror.dll", "swift_Differentiation.dll", "swiftSwiftOnoneSupport.dll",
+                              "swiftDistributed.dll", "swiftRegexBuilder.dll", "swift_Builtin_float.dll", "swift_Volatile.dll",
+                              "FoundationXML.dll", "swiftRuntime.dll", "msvcp140_1.dll", "msvcp140_2.dll",
+                              "msvcp140_atomic_wait.dll", "msvcp140_codecvt_ids.dll", "vcruntime140_threads.dll",
+                              "concrt140.dll", "vccorlib140.dll") {
+            Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $out $unused)
+          }
           Copy-Item -Recurse build\windows\tools $out
           Copy-Item scripts\windows\test.ps1 $out
           # Skúška mimo prostredia so Swiftom: balík musí bežať sám.

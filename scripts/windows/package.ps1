@@ -25,6 +25,13 @@ Copy-Item LICENSE $app
 # Softvérové OpenGL (Mesa llvmpipe, ~20 MB) PyInstaller priberá k Qt; okno z QtWidgets ho nepoužíva a jeho
 # licencie by bolo treba vypisovať zvlášť – do balíka nejde.
 Get-ChildItem $app -Recurse -Filter "opengl32sw.dll" | Remove-Item -Force
+# Ďalej nepotrebné (nič ich neimportuje, Qt ich načíta len pre funkcie, ktoré okno nepoužíva): šifrovanie v Qt (https ide
+# cez Python) aj s druhou kópiou OpenSSL, vykresľovanie Direct2D, prázdna platforma a dotyková sieť TUIO. ~10 MB.
+$internal = Join-Path $app "_internal"
+Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $internal "PySide6\plugins\tls"),
+    (Join-Path $internal "libssl-3-x64.dll"), (Join-Path $internal "libcrypto-3-x64.dll"),
+    (Join-Path $internal "PySide6\plugins\platforms\qdirect2d.dll"), (Join-Path $internal "PySide6\plugins\platforms\qminimal.dll"),
+    (Join-Path $internal "PySide6\plugins\generic")
 # Licencie cudzích súčastí (THIRD-PARTY-NOTICES.txt + priečinok licenses).
 python scripts\windows\third_party.py $app
 if ($LASTEXITCODE -ne 0) { exit 1 }
