@@ -681,6 +681,7 @@ HELP_FR = """Rsync Commander dans le terminal – deux panneaux
   Ctrl+N             renommer par lot avec exemples et aperçu
   Alt+F7             rechercher des fichiers (aussi sur un serveur) – résultats en liste dans le panneau :
                      F3 F5 F6 F8, ⌫ retour ; dans les doublons P = tout dans le panneau
+  Alt+Enter          informations sur un fichier ou un dossier (aussi F9 → Informations)
   Esc et un chiffre  au lieu de F1–F10 (Esc 5 = F5) si le terminal n’envoie pas les touches F
 
 La copie et le déplacement vont vers le dossier de l’autre panneau ; le contenu est ensuite vérifié par sommes de contrôle.
@@ -710,6 +711,7 @@ HELP_ES = """Rsync Commander en el terminal – dos paneles
   Ctrl+N             renombrado por lotes con ejemplos y vista previa
   Alt+F7             buscar archivos (también en un servidor) – resultados como lista en el panel:
                      F3 F5 F6 F8, ⌫ volver; en duplicados P = todo al panel
+  Alt+Enter          información sobre un archivo o una carpeta (también F9 → Información)
   Esc y un dígito    en lugar de F1–F10 (Esc 5 = F5) si el terminal no envía las teclas F
 
 Copiar y mover van a la carpeta del otro panel; después se verifica el contenido con sumas de comprobación.
@@ -739,6 +741,7 @@ HELP_CS = """Rsync Commander v terminálu – dva panely
   Ctrl+N             hromadné přejmenování s příklady a náhledem
   Alt+F7             hledat soubory (i na serveru) – výsledky v panelu jako seznam: F3 F5 F6 F8, ⌫ zpět;
                      v duplikátech P = vše do panelu
+  Alt+Enter          informace o souboru nebo složce (také F9 → Informace)
   Esc a číslice      místo F1–F10 (Esc 5 = F5), když terminál F-klávesy neposílá
 
 Kopíruje a přesouvá se do složky v druhém panelu; obsah se po přenosu ověří kontrolními součty.
@@ -768,6 +771,7 @@ HELP_PL = """Rsync Commander w terminalu – dwa panele
   Ctrl+N             zmiana nazw grupowo z przykładami i podglądem
   Alt+F7             szukaj plików (także na serwerze) – wyniki jako lista w panelu: F3 F5 F6 F8, ⌫ wstecz;
                      w duplikatach P = wszystko do panelu
+  Alt+Enter          informacje o pliku lub folderze (także F9 → Informacje)
   Esc i cyfra        zamiast F1–F10 (Esc 5 = F5), gdy terminal nie wysyła klawiszy F
 
 Kopiowanie i przenoszenie idzie do folderu w drugim panelu; zawartość jest potem weryfikowana sumami kontrolnymi.
@@ -2789,8 +2793,10 @@ def find_ffprobe() -> str | None:
     priečinku, takže podhodený ffprobe.exe by sa spustil), len položky PATH a známe priečinky s plnou cestou a len .exe."""
     if not core.ON_WINDOWS:
         home = os.path.expanduser("~")
-        found = shutil.which("ffprobe") or shutil.which("ffprobe", path=os.pathsep.join(
-            [os.path.join(home, ".local", "bin"), os.path.join(home, "bin"), "/usr/local/bin", "/usr/bin"]))
+        # Len položky PATH s plnou cestou: prázdna či „.“ by ffprobe hľadala v aktuálnom priečinku.
+        entries = [e for e in os.environ.get("PATH", "").split(os.pathsep) if os.path.isabs(e)]
+        found = shutil.which("ffprobe", path=os.pathsep.join(entries + [
+            os.path.join(home, ".local", "bin"), os.path.join(home, "bin"), "/usr/local/bin", "/usr/bin"]))
         return os.path.abspath(found) if found else None
     home = os.path.expanduser("~")
     folders = [os.path.expandvars(e.strip().strip('"')) for e in os.environ.get("PATH", "").split(os.pathsep)]

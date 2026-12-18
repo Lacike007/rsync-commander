@@ -299,6 +299,8 @@ final class FileInfoWindow: NSObject, NSWindowDelegate {
     /// Disk môže visieť (mŕtvy sieťový disk), preto má vlastnú frontu a nezdržiava ostatné.
     private static let maxDiskJobs = 2
     private var diskJobs = 0   // len z hlavného vlákna
+    /// Výber ukázaný len zo zoznamu pre plné diskové miesta: ukáže sa znova, keď sa miesto uvoľní.
+    private var retry: (() -> Void)?
 
     private let queue = DispatchQueue(label: "rsc.info", qos: .userInitiated, attributes: .concurrent)
 
@@ -357,6 +359,14 @@ final class FileInfoWindow: NSObject, NSWindowDelegate {
 
     /// Ukáže informácie o označených položiach (alebo o priečinku, keď nie je nič označené). `plainLocal`: panel je obyčajný
     /// priečinok na disku; inak (server, archív, virtuálny panel) sa ukáže len to, čo vie zoznam – žiadny prístup k disku ani sieti.
+    private func releaseDiskJob() {
+        diskJobs -= 1
+        if let again = retry, panel.isVisible, diskJobs < Self.maxDiskJobs {
+            retry = nil
+            again()
+        }
+    }
+
     func show(entries: [FileEntry], plainLocal: Bool) {
         generation += 1
         let mine = generation
@@ -365,6 +375,8 @@ final class FileInfoWindow: NSObject, NSWindowDelegate {
         let myRun = run
         if !panel.isVisible { panel.orderFront(nil) }
         // Najviac 2 diskové úlohy naraz (zaseknutý stat sa nedá zrušiť); bez voľného miesta len údaje zo zoznamu.
+        retry = plainLocal && diskJobs >= Self.maxDiskJobs
+            ? { [weak self] in self?.show(entries: entries, plainLocal: true) } : nil
         let plainLocal = plainLocal && diskJobs < Self.maxDiskJobs
         switch entries.count {
         case 0:
@@ -416,7 +428,7 @@ final class FileInfoWindow: NSObject, NSWindowDelegate {
         let paths = folders.map { $0.path }
         diskJobs += 1
         queue.async { [weak self] in
-            defer { DispatchQueue.main.async { self?.diskJobs -= 1 } }
+            defer { DispatchQueue.main.async { self?.releaseDiskJob() } }
             var total = FileInfo.Tally(bytes: known, files: files.count)
             for path in paths {
                 var st = stat()
@@ -449,7 +461,7 @@ final class FileInfoWindow: NSObject, NSWindowDelegate {
                    rows: [InfoRow(label: L("Cesta"), value: FileInfo.clean(path, limit: 4096))])
         diskJobs += 1
         queue.async { [weak self] in
-            defer { DispatchQueue.main.async { self?.diskJobs -= 1 } }
+            defer { DispatchQueue.main.async { self?.releaseDiskJob() } }
             let found = Self.gather(path: path, name: name)
             DispatchQueue.main.async {
                 guard let self, self.generation == mine else { return }

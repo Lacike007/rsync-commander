@@ -406,7 +406,8 @@ def count_folder(path: str, cancel: threading.Event | None = None,
                     continue
                 if stat_mod.S_ISDIR(st.st_mode) and not (getattr(st, "st_file_attributes", 0) & 0x400):
                     total["folders"] += 1
-                    if st.st_dev == root_dev:   # iný disk (pripojenie) sa počíta ako priečinok, ale nevstupuje sa don
+                    # Na Windowse DirEntry.stat() dáva st_dev 0 (nezistené): vtedy sa vstupuje (pripojenia majú príznak reparse).
+                    if not st.st_dev or st.st_dev == root_dev:   # iný disk (pripojenie) sa počíta ako priečinok, ale nevstupuje sa don
                         stack.append(entry.path)
                 else:
                     total["files"] += 1
@@ -589,6 +590,9 @@ def _read_head(path: str, limit: int = EXIF_READ) -> bytes:
     flags = (os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
              | getattr(os, "O_CLOEXEC", 0))
     try:
+        # Odkaz, FIFO ani zariadenie sa vôbec neotvárajú (na Windowse O_NOFOLLOW nie je); fstat nižšie kryje podmenenie.
+        if not stat_mod.S_ISREG(os.lstat(path).st_mode):
+            return b""
         fd = os.open(path, flags)   # O_NONBLOCK: súbor podmenený za FIFO sa neotvorí nadlho
     except (OSError, ValueError):
         return b""
