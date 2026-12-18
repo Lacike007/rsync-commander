@@ -1878,6 +1878,137 @@ EN = {
         "Only files from this computer can be sent to a TV or projector – copy them to a local folder first.",
     "Nie je čo poslať – označte video, hudbu, obrázky alebo prezentáciu (PDF, PPTX, ODP).":
         "Nothing to send – select a video, music, pictures or a presentation (PDF, PPTX, ODP).",
+    "Malé (najmenší súbor)":
+        "Small (smallest file)",
+    "Stredné (do e-mailu)":
+        "Medium (for e-mail)",
+    "Na tlač":
+        "For printing",
+    "Zadajte strany, napríklad 1-3,7.":
+        "Enter the pages, for example 1-3,7.",
+    "„%s“ nie je číslo strany ani rozsah (napríklad 1-3,7).":
+        "“%s” is not a page number or a range (for example 1-3,7).",
+    "Strana %d v dokumente nie je – dokument má strán: %d.":
+        "Page %d is not in the document – the document has %d pages.",
+    "Rozsah „%s“ je opačne – píšte od menšej strany k väčšej.":
+        "The range “%s” is reversed – write it from the smaller page to the larger.",
+    "„%s“ sa nedá otvoriť ako PDF.":
+        "“%s” cannot be opened as a PDF.",
+    "„%s“ je zamknuté heslom. Najprv ho odomknite (PDF → Odomknúť…).":
+        "“%s” is locked with a password. Unlock it first (PDF → Unlock…).",
+    "„%s“ nemá žiadne strany.":
+        "“%s” has no pages.",
+    "Priečinok sa nepodarilo vytvoriť.":
+        "The folder could not be created.",
+    "strany":
+        "pages",
+    "otočené":
+        "rotated",
+    "zamknuté":
+        "locked",
+    "odomknuté":
+        "unlocked",
+    "zmenšené":
+        "reduced",
+    "Uhol môže byť 90, 180 alebo 270 °.":
+        "The angle can be 90, 180 or 270 °.",
+    "Heslo nesmie byť prázdne.":
+        "The password must not be empty.",
+    "„%s“ je už zamknuté heslom.":
+        "“%s” is already locked with a password.",
+    "„%s“ nie je zamknuté heslom.":
+        "“%s” is not locked with a password.",
+    "„%s“: heslo nesedí.":
+        "“%s”: the password is wrong.",
+    "„%s“ sa nepodarilo zmenšiť (Ghostscript).":
+        "“%s” could not be reduced (Ghostscript).",
+    "„%s“ sa nezmenšilo (%d → %d bajtov), PDF je už optimalizované. Skúste menšiu kvalitu.":
+        "“%s” did not get smaller (%d → %d bytes), the PDF is already optimized. Try a lower quality.",
+    "Vybrať strany z PDF (%d)":
+        "Extract Pages from PDF (%d)",
+    "Vybrať strany z PDF":
+        "Extract Pages from PDF",
+    "Napíšte strany, napríklad 1-3,7. Nové PDF vznikne vedľa originálu, originál ostane.":
+        "Type the pages, for example 1-3,7. The new PDF is created next to the original, which stays.",
+    "Vybrať":
+        "Extract",
+    "Otočiť strany PDF (%d)":
+        "Rotate PDF Pages (%d)",
+    "Otočiť strany PDF":
+        "Rotate PDF Pages",
+    "Nové PDF vznikne vedľa originálu, originál ostane. Prázdne pole znamená všetky strany.":
+        "The new PDF is created next to the original, which stays. An empty field means all pages.",
+    "Otočiť":
+        "Rotate",
+    "o 90 ° doprava":
+        "by 90 ° clockwise",
+    "o 180 °":
+        "by 180 °",
+    "o 90 ° doľava":
+        "by 90 ° counterclockwise",
+    "všetky, alebo napríklad 2,4-6":
+        "all, or for example 2,4-6",
+    "Otočiť:":
+        "Rotate:",
+    "Strany:":
+        "Pages:",
+    "Zamknúť PDF heslom (%d)":
+        "Lock PDF with a Password (%d)",
+    "Zamknúť PDF heslom":
+        "Lock PDF with a Password",
+    "Heslo sa bude pýtať pri otvorení. Keď ho zabudnete, PDF sa nedá otvoriť. Nové PDF vznikne vedľa originálu.":
+        "The password will be asked when opening. If you forget it, the PDF cannot be opened. The new PDF is created next to the original.",
+    "Zamknúť":
+        "Lock",
+    "Odomknúť PDF (%d)":
+        "Unlock PDF (%d)",
+    "Odomknúť PDF":
+        "Unlock PDF",
+    "Zadajte aktuálne heslo. Nové PDF bez hesla vznikne vedľa originálu.":
+        "Enter the current password. A new PDF without a password is created next to the original.",
+    "Odomknúť":
+        "Unlock",
+    "Heslo:":
+        "Password:",
+    "Znova:":
+        "Again:",
+    "Heslá sa nezhodujú alebo sú prázdne.":
+        "The passwords do not match or are empty.",
+    "Rozdeliť na strany":
+        "Split into Pages",
+    "Vybrať strany…":
+        "Extract Pages…",
+    "Otočiť strany…":
+        "Rotate Pages…",
+    "Zmenšiť: %s":
+        "Reduce: %s",
+    "Zamknúť heslom…":
+        "Lock with Password…",
+    "Odomknúť…":
+        "Unlock…",
+    "zmenšenie PDF v rýchlej akcii PDF (licencia AGPL; appka ho len volá, nepribaľuje)":
+        "reducing PDFs in the PDF quick action (AGPL licence; the app only calls it, it is not bundled)",
+    "Na zmenšenie PDF treba Ghostscript. Nainštalujete ho príkazom:\n\n%s":
+        "Reducing a PDF needs Ghostscript. Install it with this command:\n\n%s",
+    "(treba Ghostscript)":
+        "(needs Ghostscript)",
+    "Heslo nesmie obsahovať nový riadok.":
+        "The password must not contain a line break.",
+    "Na úpravy PDF treba knižnicu pypdf alebo program qpdf (balík qpdf).":
+        "Editing PDFs needs the pypdf library or the qpdf program (the qpdf package).",
+    "Na zamykanie a odomykanie PDF treba knižnicu cryptography (pre pypdf) alebo program qpdf (balík qpdf).":
+        "Locking and unlocking PDFs needs the cryptography library (for pypdf) or the qpdf program (the qpdf package).",
+    "Trvalo to viac ako 30 minút.":
+        "It took more than 30 minutes.",
+    "Neznáma kvalita zmenšenia.":
+        "Unknown reduction quality.",
+    "úpravy PDF":
+        "editing PDFs",
+    "zmenšenie PDF":
+        "reducing PDFs",
+    "rýchla akcia PDF: strany, otočenie, heslo (stačí aj knižnica pypdf)":
+        "PDF quick action: pages, rotation, password (the pypdf library is enough too)",
+    "Vybrať strany": "Extract Pages",
 }
 
 
@@ -4442,7 +4573,7 @@ class PdfOptionsDialog(QDialog):
         super().__init__(parent)
         self.mode = mode
         layout = QVBoxLayout(self)
-        titles = {"extract": (T("Vybrať strany z PDF (%d)"), T("Vybrať strany z PDF"), T("Vybrať"),
+        titles = {"extract": (T("Vybrať strany z PDF (%d)"), T("Vybrať strany z PDF"), T("Vybrať strany"),
                               T("Napíšte strany, napríklad 1-3,7. Nové PDF vznikne vedľa originálu, originál ostane.")),
                   "rotate": (T("Otočiť strany PDF (%d)"), T("Otočiť strany PDF"), T("Otočiť"),
                              T("Nové PDF vznikne vedľa originálu, originál ostane. Prázdne pole znamená všetky strany.")),

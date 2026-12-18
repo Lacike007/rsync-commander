@@ -304,7 +304,7 @@ enum PDFTools {
         let alert = NSAlert()
         alert.messageText = count > 1 ? L("Vybrať strany z PDF (\(count))") : L("Vybrať strany z PDF")
         alert.informativeText = L("Napíšte strany, napríklad 1-3,7. Nové PDF vznikne vedľa originálu, originál ostane.")
-        alert.addButton(withTitle: L("Vybrať"))
+        alert.addButton(withTitle: L("Vybrať strany"))
         alert.addButton(withTitle: L("Zrušiť"))
         let pages = field(secure: false)
         pages.placeholderString = "1-3,7"
