@@ -1834,6 +1834,11 @@ def remote_home_root(path: str) -> bool:
 
 
 def floor_locations() -> list[tuple[str, str]]:
+    """Zoznam _floor_locations, počas volania nástroja zistený raz (kópia: volajúci ho smie meniť)."""
+    return list(_scoped("floor", _floor_locations))
+
+
+def _floor_locations() -> list[tuple[str, str]]:
     """Miesta, kam sa ani s --allow-changes nezapisuje: (cesta, popis) – kľúče a prihlasovacie údaje, súbory a priečinky
     spúšťané pri prihlásení alebo štarte (shell, autostart, LaunchAgents, systemd, Startup, profily PowerShellu),
     priečinky s programami (~/bin, PATH) a vlastné nastavenia a peňaženka appky."""
@@ -1995,6 +2000,11 @@ EXTRA_CONFIG_CREDENTIALS = (
 
 
 def credential_locations() -> list[tuple[Path, str, tuple[str, ...] | None, bool]]:
+    """Zoznam _credential_locations, počas volania nástroja zistený raz (kópia: volajúci ho smie meniť)."""
+    return list(_scoped("credentials", _credential_locations))
+
+
+def _credential_locations() -> list[tuple[Path, str, tuple[str, ...] | None, bool]]:
     """Miesta s prihlasovacími údajmi (_base_credential_locations) a priečinky, na ktoré ukazuje symbolický odkaz ležiaci v niektorom
     z nich (`~/.aws/sub -> ~/dotfiles/aws`; zber _link_targets, pre jedno volanie nástroja raz): aj tie sa nečítajú ani nezapisujú."""
     items = _base_credential_locations()
@@ -2125,7 +2135,7 @@ def plain_places(write: bool) -> list[str]:
 
 def _has_glob(path: str) -> bool:
     """Položka zoznamu miest so zástupnými znakmi (* ?) mimo domovského priečinka (ten sa nepočíta)."""
-    for home in (_fold(str(Path.home())), _fold(_rp(Path.home()))):
+    for home in _home_forms():
         if path.startswith(home):
             path = path[len(home):]
             break
@@ -2135,7 +2145,7 @@ def _has_glob(path: str) -> bool:
 def _home_parts(base: str) -> int:
     """Počet zložiek na začiatku `base` (v tvare _fold), ktoré tvoria domovský priečinok: porovnávajú sa doslovne, nie
     ako vzor (domov „h[1]“ či „h*“ nie je vzor)."""
-    for home in sorted({_fold(str(Path.home())), _fold(_rp(Path.home()))}, key=len, reverse=True):
+    for home in sorted(set(_home_forms()), key=len, reverse=True):
         if home == "/":
             return 1
         if base == home or base.startswith(home + "/"):
@@ -2282,7 +2292,24 @@ class call_scope:
             _IDENT.__dict__.pop("canon", None)
             _IDENT.__dict__.pop("inodes", None)
             _IDENT.__dict__.pop("targets", None)
+            _IDENT.__dict__.pop("memo", None)
         return False
+
+
+def _scoped(key: str, build):
+    """Výsledok `build()` zapamätaný na jedno volanie nástroja (call_scope; na konci sa zabudne). Mimo volania sa vždy počíta
+    nanovo. Len pre hodnoty, ktoré počas jedného volania nemôžu zmeniť (domov, zoznamy chránených miest)."""
+    if not getattr(_IDENT, "scope", 0):
+        return build()
+    memo = _IDENT.__dict__.setdefault("memo", {})
+    if key not in memo:
+        memo[key] = build()
+    return memo[key]
+
+
+def _home_forms() -> tuple[str, str]:
+    """Domovský priečinok v tvare _fold: ako je napísaný a skutočná cesta."""
+    return _scoped("home", lambda: (_fold(str(Path.home())), _fold(_rp(Path.home()))))
 
 
 def _ident_table() -> _IdentTable:
@@ -2444,8 +2471,10 @@ def _floor_text(path: str, write: bool, tree: bool) -> str | None:
     literal = os.path.abspath(path)
     real_raw = _rp(literal)
     pairs = [(literal, _fold(literal)), (real_raw, _fold(real_raw))]
-    for location, label, allow, folder in credential_locations():
-        for base in {_fold(str(location)), _fold(_rp(location))}:
+    for bases, label, allow, folder in _scoped("credential-bases", lambda: [
+            ({_fold(str(location)), _fold(_rp(location))}, label, allow, folder)
+            for location, label, allow, folder in credential_locations()]):
+        for base in bases:
             for raw, form in pairs:
                 tail = _match_base(form, base)
                 if tail is None:
@@ -2459,8 +2488,9 @@ def _floor_text(path: str, write: bool, tree: bool) -> str | None:
     if not write:
         return None
     forms = {form for _raw, form in pairs}
-    for folder, label in floor_locations():
-        for base in {_fold(folder), _fold(_rp(folder))}:
+    for bases, label in _scoped("floor-bases", lambda: [({_fold(folder), _fold(_rp(folder))}, label)
+                                                         for folder, label in floor_locations()]):
+        for base in bases:
             if any(_match_base(form, base) is not None for form in forms):
                 return label
     return None
@@ -2981,16 +3011,18 @@ def _drop_excluded(items: list, patterns: list[str]) -> list:
     anchored, floating = [], []
     for pattern in patterns:
         text = pattern.rstrip("/")
-        (anchored if text.startswith("/") else floating).append(_rsync_regex(text.lstrip("/")))
+        (anchored if text.startswith("/") else floating).append(_rsync_regex(text.lstrip("/")).pattern)
+    # Jeden regex pre všetky vzory (namiesto vzor × predpona): zakotvený sa zhoduje s celými zložkami od začiatku,
+    # nezakotvený s celými zložkami od začiatku ktorejkoľvek zložky; koniec zhody musí byť na hranici zložky.
+    rx_anchored = re.compile(r"(?:%s)(?=/|\Z)" % "|".join(anchored), re.DOTALL) if anchored else None
+    rx_floating = re.compile(r"(?:^|(?<=/))(?:%s)(?=/|\Z)" % "|".join(floating), re.DOTALL) if floating else None
 
     def hidden(path: str) -> bool:
         parts = [c for c in path.split("/") if c]
-        for end in range(1, len(parts) + 1):
-            if any(rx.fullmatch("/".join(parts[:end])) for rx in anchored):
-                return True
-            if any(rx.fullmatch("/".join(parts[start:end])) for rx in floating for start in range(end)):
-                return True
-        return False
+        if not parts:
+            return False
+        text = "/".join(parts)
+        return bool((rx_anchored and rx_anchored.match(text)) or (rx_floating and rx_floating.search(text)))
     return [item for item in items if not hidden(str(item.get("path", "")) if isinstance(item, dict) else "")]
 
 
