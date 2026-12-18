@@ -2208,7 +2208,67 @@ func pdfToolsSelfTest() -> Bool {
         let free = PDFDocument(url: URL(fileURLWithPath: open[0]))
         check(lastName(open[0]) == "zmluva (\(L("zamknuté"))) (\(L("odomknuté"))).pdf" && free?.isEncrypted == false && free?.pageCount == 5 && widths(open[0]) == [101, 102, 103, 104, 105],
               "odomknutie: PDF bez hesla s rovnakými stranami")
+        // qpdf (AES-256), ak je; heslo s medzerami a „-“ na začiatku; bez qpdf slabší PDFKit.
+        if let qpdfTool = PDFTools.qpdf() {
+            let odd = " -tajne heslo "
+            let strong = try PDFTools.lock([source], password: odd)
+            let shown = (try? PDFTools.run(qpdfTool, ["--show-encryption", "--password=" + odd, strong[0]]))?.output ?? ""
+            let docStrong = PDFDocument(url: URL(fileURLWithPath: strong[0]))
+            check(docStrong?.isLocked == true && docStrong?.unlock(withPassword: odd) == true && (shown.contains("AESv3") || shown.contains("R = 6")),
+                  "zamknutie cez qpdf: AES-256, heslo začínajúce pomlčkou a s medzerami")
+            check(names().filter { $0.hasPrefix(".rsc-pack-") }.isEmpty, "zamknutie cez qpdf: nezostal pracovný priečinok ani súbor s heslom")
+            // Starší qpdf (pred 11.7): heslo začínajúce „-“ sa odmietne.
+            let oldQ = folder + "/qpdf-old"
+            try "#!/bin/sh\necho 'qpdf version 11.6.0'\n".write(toFile: oldQ, atomically: true, encoding: .utf8)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: oldQ)
+            setenv("RSYNCCOMMANDER_QPDF", oldQ, 1)
+            fails("zamknutie: heslo s pomlčkou so starým qpdf", containing: "pomlčkou") { try PDFTools.lock([source], password: "-x") }
+            check(PDFTools.weakEncryptionNote == nil, "zamknutie: s qpdf dialóg o slabšom šifrovaní mlčí")
+            setenv("RSYNCCOMMANDER_QPDF", folder + "/neexistuje", 1)
+            check(PDFTools.weakEncryptionNote?.contains("RC4") == true, "zamknutie: bez qpdf dialóg píše o slabšom šifrovaní RC4")
+            let weak = try PDFTools.lock([source], password: "-slabe")
+            check(PDFDocument(url: URL(fileURLWithPath: weak[0]))?.isLocked == true, "zamknutie bez qpdf: PDFKit stále zamkne")
+            unsetenv("RSYNCCOMMANDER_QPDF")
+        } else {
+            print("      (qpdf tu nie je: zamknutie AES-256 sa preskočilo)")
+        }
     } catch { check(false, "zámok: \(error.localizedDescription)") }
+
+    // Práva: výsledok z privátneho originálu nie je otvorenejší.
+    do {
+        func mode(_ p: String) -> Int { ((try? fm.attributesOfItem(atPath: p)[.posixPermissions]) as? Int) ?? -1 }
+        try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: source)
+        let ex = try PDFTools.extract([source], pages: "3")
+        let ro = try PDFTools.rotate([source], degrees: 90, pages: "1")
+        let lk = try PDFTools.lock([source], password: "x")
+        let sp = try PDFTools.split([source])
+        let inside = ((try? fm.contentsOfDirectory(atPath: sp[0])) ?? []).map { sp[0] + "/" + $0 }
+        check((ex + ro + lk + inside).allSatisfy { mode($0) == 0o600 } && !inside.isEmpty && mode(sp[0]) == 0o700, "práva: výsledky z originálu 0600 sú 0600 (priečinok 0700)")
+        try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: source)
+        let pub = try PDFTools.extract([source], pages: "4")
+        let pubDir = try PDFTools.split([source])
+        check(mode(pub[0]) == 0o644 && mode(pubDir[0]) == 0o755, "práva: z originálu 0644 vzniká 0644 (priečinok 0755)")
+        check(names().filter { $0.hasPrefix(".rsc-pack-") }.isEmpty, "práva: nezostal pracovný priečinok")
+    } catch { check(false, "práva: \(error.localizedDescription)") }
+
+    // Rozdelenie: potvrdenie nad 200 strán, kontrola voľného miesta.
+    do {
+        check(!PDFTools.needsSplitConfirm(count: 200) && PDFTools.needsSplitConfirm(count: 201) && !PDFTools.needsSplitConfirm(count: 1), "rozdelenie: potvrdenie až nad 200 strán")
+        check([PDFTools.splitSpaceState(size: 100, count: 300, free: 199), .refuse].count == 2 && PDFTools.splitSpaceState(size: 100, count: 300, free: 199) == .refuse
+              && PDFTools.splitSpaceState(size: 100, count: 300, free: 200) == .warn && PDFTools.splitSpaceState(size: 100, count: 300, free: 30000) == .ok
+              && PDFTools.splitSpaceState(size: 100, count: 2, free: 200) == .ok, "rozdelenie: stav miesta (odmietnuť / upozorniť / v poriadku)")
+        let fileSize = ((try? fm.attributesOfItem(atPath: source)[.size]) as? NSNumber)?.int64Value ?? 0
+        PDFTools.freeSpace = { _ in fileSize * 2 + 1 }
+        let tight = PDFTools.splitWarnings([source])
+        check(tight.count == 1 && tight[0].contains("~"), "rozdelenie: tesné miesto: upozornenie aj pod 200 stranami \(tight)")
+        PDFTools.freeSpace = { _ in 1 << 40 }
+        check(PDFTools.splitWarnings([source]).isEmpty, "rozdelenie: dosť miesta a málo strán: bez potvrdenia")
+        PDFTools.freeSpace = { _ in 10 }
+        defer { PDFTools.freeSpace = { folder in ((try? FileManager.default.attributesOfFileSystem(forPath: folder)[.systemFreeSize]) as? NSNumber)?.int64Value } }
+        let beforeNames = names()
+        fails("rozdelenie: málo miesta na disku", containing: "voľného miesta") { try PDFTools.split([source]) }
+        check(names() == beforeNames, "rozdelenie: po odmietnutí nič nezostalo")
+    }
 
     // Zmenšiť: skutočný Ghostscript, ak je; inak náhradný. Výsledok väčší ako originál sa nezapíše.
     let big = folder + "/foto.pdf"
@@ -2230,6 +2290,15 @@ func pdfToolsSelfTest() -> Bool {
                   "zmenšenie cez \(gs): \(a) → \(b) bajtov")
             let second = try PDFTools.compress([big], quality: .small)
             check(lastName(second[0]).hasSuffix(" 2.pdf"), "zmenšenie: meno sa neprepíše")
+            // „%d“ v mene priečinka sa nesmie vziať za formát výstupu gs; práva výsledku ako originál.
+            let pct = folder + "/faktúry %d a %s"
+            try fm.createDirectory(atPath: pct, withIntermediateDirectories: true)
+            try fm.copyItem(atPath: big, toPath: pct + "/foto %d.pdf")
+            try fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: pct + "/foto %d.pdf")
+            let madePct = try PDFTools.compress([pct + "/foto %d.pdf"], quality: .small)
+            let pctMode = ((try? fm.attributesOfItem(atPath: madePct[0])[.posixPermissions]) as? Int) ?? 0
+            check((madePct[0] as NSString).deletingLastPathComponent == pct && lastName(madePct[0]) == "foto %d (\(L("zmenšené"))).pdf" && pctMode == 0o600
+                  && PDFDocument(url: URL(fileURLWithPath: madePct[0]))?.pageCount == 1, "zmenšenie: „%d“ v mene priečinka funguje so skutočným gs, výsledok 0600")
         } catch { check(false, "zmenšenie: \(error.localizedDescription)") }
     } else {
         print("      (Ghostscript tu nie je: skutočné zmenšenie sa preskočilo)")
@@ -2237,7 +2306,7 @@ func pdfToolsSelfTest() -> Bool {
     // Náhradný gs: kontrola prepínačov, výsledok väčší než originál, chyba gs, chýbajúci gs.
     let fake = folder + "/gs"
     do {
-        try "#!/bin/sh\nprintf '%s\\n' \"$@\" > '\(folder)/gsargs.txt'\nfor a; do case \"$a\" in -sOutputFile=*) out=\"${a#-sOutputFile=}\";; esac; done\ncase \"$*\" in *fail.pdf*) echo 'Error: boom' >&2; exit 1;; esac\ndd if=/dev/zero of=\"$out\" bs=1k count=900 2>/dev/null\n"
+        try "#!/bin/sh\ncase \"$1\" in --version) echo 10.04.0; exit 0;; esac\nprintf '%s\\n' \"$@\" > '\(folder)/gsargs.txt'\npwd > '\(folder)/gspwd.txt'\nenv > '\(folder)/gsenv.txt'\nfor a; do case \"$a\" in -sOutputFile=*) out=\"${a#-sOutputFile=}\";; esac; done\ncase \"$RSC_FAKE_FAIL\" in 1) echo 'Error: boom' >&2; exit 1;; esac\ndd if=/dev/zero of=\"$out\" bs=1k count=900 2>/dev/null\n"
             .write(toFile: fake, atomically: true, encoding: .utf8)
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake)
         setenv("RSYNCCOMMANDER_GS", fake, 1)
@@ -2245,8 +2314,37 @@ func pdfToolsSelfTest() -> Bool {
         let args = (try? String(contentsOfFile: folder + "/gsargs.txt", encoding: .utf8)) ?? ""
         check(args.contains("-dPDFSETTINGS=/ebook") && args.contains("-dSAFER") && args.contains("-sDEVICE=pdfwrite"), "zmenšenie: prepínače gs (stredná kvalita)")
         try? fm.copyItem(atPath: source, toPath: folder + "/fail.pdf")
+        setenv("RSC_FAKE_FAIL", "1", 1)
         fails("zmenšenie: chyba gs", containing: "boom") { try PDFTools.compress([folder + "/fail.pdf"], quality: .print) }
+        unsetenv("RSC_FAKE_FAIL")
         check(!names().contains { $0.contains("zmenšené") && $0.hasPrefix("zmluva") } && names().filter { $0.hasPrefix(".rsc-pack-") }.isEmpty, "zmenšenie: po chybe nič nezostalo")
+        // gs beží v pracovnom priečinku s krátkymi menami a bez GS_* z prostredia.
+        setenv("GS_OPTIONS", "-dNOSAFER", 1); setenv("GS_LIB", "/tmp/evil", 1)
+        _ = try? PDFTools.compress([source], quality: .small)
+        unsetenv("GS_OPTIONS"); unsetenv("GS_LIB")
+        let gsEnv = (try? String(contentsOfFile: folder + "/gsenv.txt", encoding: .utf8)) ?? ""
+        let gsArgs = ((try? String(contentsOfFile: folder + "/gsargs.txt", encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+        let gsPwd = (try? String(contentsOfFile: folder + "/gspwd.txt", encoding: .utf8)) ?? ""
+        check(!gsEnv.uppercased().contains("GS_") && gsEnv.contains("PATH="), "zmenšenie: gs nedostane žiadne GS_* z prostredia")
+        check(gsArgs.contains("-sOutputFile=result.pdf") && Array(gsArgs.suffix(2)) == ["-f", "source.pdf"]
+              && (gsArgs.firstIndex(of: "-dSAFER") ?? 99) < (gsArgs.firstIndex(of: "-f") ?? 0) && (gsPwd as NSString).lastPathComponent.hasPrefix(".rsc-pack-"),
+              "zmenšenie: gs beží v pracovnom priečinku s relatívnymi menami")
+        // PostScript a polyglot %!PS…%PDF- sa odmietnu skôr, než sa gs spustí.
+        try? fm.removeItem(atPath: folder + "/gsargs.txt")
+        let pdfBytes = (try? Data(contentsOf: URL(fileURLWithPath: source))) ?? Data()
+        try (Data("%!PS-Adobe-3.0\n(x) pop\n".utf8) + pdfBytes).write(to: URL(fileURLWithPath: folder + "/poly.pdf"))
+        try (Data("\n".utf8) + pdfBytes).write(to: URL(fileURLWithPath: folder + "/late.pdf"))
+        fails("zmenšenie: polyglot PostScript + PDF", containing: "nie je PDF") { try PDFTools.compress([folder + "/poly.pdf"], quality: .small) }
+        fails("zmenšenie: %PDF- nie na začiatku", containing: "nie je PDF") { try PDFTools.compress([folder + "/late.pdf"], quality: .small) }
+        check(!fm.fileExists(atPath: folder + "/gsargs.txt"), "zmenšenie: pre PostScript a polyglot sa gs nespustil")
+        // Verzia pod 10.03.1 sa odmietne.
+        let oldGS = folder + "/gs-old"
+        try "#!/bin/sh\necho 9.56.1\ntouch '\(folder)/oldcalled.txt'\n".write(toFile: oldGS, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: oldGS)
+        setenv("RSYNCCOMMANDER_GS", oldGS, 1)
+        fails("zmenšenie: starý Ghostscript 9.56", containing: "9.56") { try PDFTools.compress([source], quality: .small) }
+        check(!PDFTools.versionLess([10, 3, 1], [10, 3, 1]) && PDFTools.versionLess([9, 56, 1], [10, 3, 1]) && !PDFTools.versionLess([10, 4], [10, 3, 1])
+              && PDFTools.versionLess([], [1]) && PDFTools.versionNumbers("11.9.0") == [11, 9, 0] && PDFTools.versionNumbers("6.0.0rc1") == [6, 0, 0], "porovnanie verzií")
         setenv("RSYNCCOMMANDER_GS", folder + "/neexistuje", 1)
         fails("zmenšenie bez Ghostscriptu", containing: "Ghostscript") { try PDFTools.compress([source], quality: .small) }
     } catch { check(false, "náhradný gs: \(error.localizedDescription)") }

@@ -2408,7 +2408,14 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     @objc private func quickPDFSplit(_ sender: NSMenuItem) {
         guard let paths = sender.representedObject as? [String] else { return }
-        runQuickAction { try PDFTools.split(paths) }
+        let lines = PDFTools.splitWarnings(paths)
+        if lines.isEmpty {
+            runQuickAction { try PDFTools.split(paths) }
+        } else {
+            PDFTools.askSplit(lines: lines, window: window) { [weak self] in
+                self?.runQuickAction { try PDFTools.split(paths) }
+            }
+        }
     }
 
     @objc private func quickPDFExtract(_ sender: NSMenuItem) {
