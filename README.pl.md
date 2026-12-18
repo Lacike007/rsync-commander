@@ -46,7 +46,7 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
 - **AI:** własne menu, własny klucz API lub model lokalny, MCP dla Claude Desktop i Claude Code, zamiana mowy na tekst (patrz wyżej)
 - **Terminal:** `rscc` do skryptów i crona oraz `rscc ui` – dwa panele jak w mc
 - **Urządzenia sieciowe:** konsola szeregowa oraz wysyłanie/pobieranie przez TFTP
-- Karty, ulubione, schowek jak w Finderze, przeciąganie myszą, podgląd i edycja plików
+- Karty, ulubione, schowek jak w Finderze, przeciąganie myszą, podgląd, informacje o pliku i edycja plików
 - Sześć języków interfejsu (angielski, słowacki, czeski, francuski, hiszpański, polski), jasny i ciemny motyw, motyw Norton / Volkov Commander
 
 Wszystko szczegółowo: **[Wszystkie funkcje](docs/FEATURES.md)**. Na stronie: [wszystko, co potrafi](https://lacike007.github.io/rsync-commander/pl/features.html) i [jak jest testowany](https://lacike007.github.io/rsync-commander/pl/features.html#testing).

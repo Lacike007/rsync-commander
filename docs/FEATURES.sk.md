@@ -16,7 +16,7 @@
 - karty v paneloch, história späť/vpred, rýchly filter, veľkosť priečinkov, hľadanie súborov, hromadné premenovanie, Terminál alebo SSH v otvorenom priečinku
 - rozhranie v slovenčine, angličtine, češtine, francúzštine, španielčine a poľštine, prepínateľné za behu
 - svetlý a tmavý vzhľad, alebo podľa systému; téma Norton / Volkov Commander (modré panely, žlté hlavičky, dvojitý rámik) a vlastné farby
-- otváranie súborov v predvolených aplikáciách, náhľad medzerníkom (Quick Look), úprava v editore cez F4 – aj súborov na serveri
+- otváranie súborov v predvolených aplikáciách, náhľad medzerníkom (Quick Look), informácie o súbore alebo priečinku cez `⌘I`, úprava v editore cez F4 – aj súborov na serveri
 - servery cez SSH: prehliadanie priamo v paneli, nahrávanie aj sťahovanie, kľúčové súbory, heslá v Kľúčenke macOS, import miest z FileZilly; sieťové disky SMB/AFP/NFS
 - **zo servera na server:** v jednom paneli server A, v druhom server B, `F5` – rsync beží na A a posiela priamo na B (s pripnutým kľúčom servera B), alebo cez tento počítač, keď A na B nedosiahne. Pozri [Preniesť zo servera na iný server](HOWTO.sk.md#preniesť-zo-servera-na-iný-server)
 - voliteľne bez ikony v menu lište – ako bežná appka v Docku
@@ -64,7 +64,8 @@ obsahu druhého. S označením len s označenými položkami.
 | --- | --- |
 | `Tab` | prepnúť panel |
 | `Enter`, dvojklik, `⌘O` | otvoriť priečinok; súbor v predvolenej aplikácii |
-| `medzerník` alebo `⌘Y` | náhľad (Quick Look) ako vo Finderi |
+| `medzerník` alebo `⌘Y` | náhľad (Quick Look) ako vo Finderi (pri priečinkoch, MKV a súboroch, ktoré Quick Look nezobrazí, sa otvorí okno informácií) |
+| `⌘I` | informácie o označenom súbore alebo priečinku: veľkosť, dátumy, oprávnenia, disk; veľkosť a počty v priečinku, dĺžka a stopy videa (s ffmpeg), rozmery obrázka. Na Linuxe a Windowse `Alt+Enter` |
 | `⌫`, alebo `Enter` na riadku `..` | o úroveň vyššie |
 | `⌘[` / `⌘]` | predošlý / nasledujúci priečinok (história) |
 | `⌘C`, `⌘V`, `⌥⌘V` | kopírovať do schránky, vložiť, presunúť sem |

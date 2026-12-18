@@ -16,7 +16,7 @@ English · **[Slovensky](FEATURES.sk.md)** · [back to README](../README.md)
 - tabs in panes, back/forward history, quick filter, folder sizes, file search, batch rename, Terminal or SSH in the open folder
 - interface in English, Slovak, Czech, French, Spanish and Polish, switchable at runtime
 - light and dark appearance, or follow the system; a Norton / Volkov Commander theme (blue panels, yellow headers, double frame) and custom colors
-- open files in their default apps, preview with Space (Quick Look), edit in an editor with F4 – including files on a server
+- open files in their default apps, preview with Space (Quick Look), information about a file or folder with `⌘I`, edit in an editor with F4 – including files on a server
 - servers over SSH: browse right in a pane, upload and download, key files, passwords in the macOS Keychain, import of FileZilla sites; SMB/AFP/NFS network shares
 - **server to server:** server A in one pane, server B in the other, `F5` – rsync runs on A and sends straight to B (with B's host key pinned), or via this computer when A cannot reach B. See [Transfer from one server to another](HOWTO.md#transfer-from-one-server-to-another)
 - optionally without the menu bar icon – as a regular Dock app
@@ -65,7 +65,8 @@ against the contents of the other one. With a selection, only on the selected it
 | --- | --- |
 | `Tab` | switch pane |
 | `Enter`, double-click, `⌘O` | open folder; open a file in its default app |
-| `Space` or `⌘Y` | Quick Look preview, as in Finder |
+| `Space` or `⌘Y` | Quick Look preview, as in Finder (for folders, MKV and files Quick Look cannot show, the info window opens instead) |
+| `⌘I` | information about the selected file or folder: size, dates, permissions, disk; folder size and counts, video length and tracks (with ffmpeg), image dimensions. On Linux and Windows `Alt+Enter` |
 | `⌫`, or `Enter` on the `..` row | one level up |
 | `⌘[` / `⌘]` | previous / next folder (history) |
 | `⌘C`, `⌘V`, `⌥⌘V` | copy to the clipboard, paste, move here |

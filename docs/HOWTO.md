@@ -19,6 +19,7 @@ Step-by-step recipes for common tasks.
 - [Mount a network share (SMB, AFP, NFS)](#mount-a-network-share-smb-afp-nfs)
 - [Favorite folders](#favorite-folders)
 - [Open a file or preview it](#open-a-file-or-preview-it)
+- [See details of a video or the size of a folder](#see-details-of-a-video-or-the-size-of-a-folder)
 - [Edit a file in an editor](#edit-a-file-in-an-editor)
 - [New folder, rename, delete](#new-folder-rename-delete)
 - [Compare two folders and transfer only the differences](#compare-two-folders-and-transfer-only-the-differences)
@@ -76,7 +77,7 @@ selected.
 - The arrow on the buttons (e.g. *Copy →*) shows the direction of the transfer.
 - Switch panes with `Tab` or by clicking into one.
 - Enter a folder with `Enter` or a double-click; go up one level with `⌫`.
-- `Enter` or a double-click on a file opens it in its default app; `Space` shows a preview.
+- `Enter` or a double-click on a file opens it in its default app; `Space` shows a preview, `⌘I` information (see [details of a video or the size of a folder](#see-details-of-a-video-or-the-size-of-a-folder)).
 - Select several items with `⌘` or `⇧`, as in Finder.
 - **Dialogs work from the keyboard:** the arrow keys or `Tab` move the highlighted button, `Enter` presses it, `Esc` cancels the dialog.
 - The bottom line of the window shows the state of the latest job. The arrow at its start expands the rsync output.
@@ -464,6 +465,25 @@ server), without opening the server in a pane. The app logs in as when you open 
 password, key, port); when it cannot connect, a window says why and offers *Try Again*.
 
 All three are also in the right-click menu.
+
+## See details of a video or the size of a folder
+
+Select a file or folder and press `⌘I` (`Alt+Enter` on Linux, Windows and in `rscc ui`), or choose **Get Info**
+in the Panel menu. The window shows the path, the type, the exact size in bytes, the dates, the permissions and
+owner (on Windows the attributes), where a link points, and the disk with its free space.
+
+- **A folder:** its total size and the numbers of files and subfolders are counted in the background, so the window
+  opens at once and the numbers fill in as the counting goes on. Counting stays on the same disk and does not follow
+  links, so a lecture archive on a network share is not walked twice.
+- **A video or an audio recording** (a lecture recording, for example): the length, the video and audio tracks and
+  the subtitles. They are read with `ffprobe`, which comes with `ffmpeg` – without ffmpeg these rows are missing
+  (**Help → Helper Tools…** shows how to install it).
+- **A photo or a scan:** the dimensions in pixels and, when the file has it, the date taken.
+- **On a server or in an archive** only what the listing already knows is shown – nothing is downloaded.
+
+On the Mac the window follows the selection while it is open: move with the arrow keys and it shows the next
+item. `Space` shows it too, instead of Quick Look, for items Quick Look cannot show (folders, MKV files, files of an
+unknown type). On Linux and Windows the preview of such items shows the same rows.
 
 ## Compress to ZIP / 7z / tar.gz, convert an image, rotate it or create a PDF
 
@@ -979,7 +999,7 @@ the usual keys; the `..` row at the top leaves the archive.
 
 **Helper Tools…** in the app menu, in the menu bar icon's menu and in Settings lists the
 tools the app relies on – rsync, ssh, tar, 7-Zip, Homebrew – and the optional ones (LibreOffice, whisper.cpp and
-ffmpeg for speech to text; on Linux also udisks2, exfatprogs, dosfstools and ntfs-3g for erasing or renaming a stick, card or external disk) with what each
+ffmpeg for speech to text and for video details in the info window; on Linux also udisks2, exfatprogs, dosfstools and ntfs-3g for erasing or renaming a stick, card or external disk) with what each
 is for, whether it is installed, and the command that installs it. Optional tools are not bundled – the app uses them
 only when they are installed. Run the command in Terminal and press
 **Check Again**. The window opens by itself once, on first launch, if something recommended
@@ -1177,7 +1197,7 @@ app. Use it on a server without a desktop, in a script, or in a scheduled backup
 **Two panes like mc:** `rscc ui` (or `rscc ui ~/Documents +backup`). Tab switches the pane, Insert or Shift+↑/↓ selects, F5 copies and F6
 moves to the other pane (verified with checksums), F7 new folder, F8 delete (also offers Overwrite and Delete…), F9 menu (mirror, verify, compare,
 theme), F10 quits, F1 lists all keys. Typing jumps to a name, Ctrl+F3–F6 sort, Ctrl+F filters, Ctrl+Space
-shows folder sizes; F5/F6 offer a dry run, speed limit and exclusions; when a transfer is already running it asks whether to queue the new one or start it now (Ctrl+T lists transfers: N start now, − / + move in the queue); F9 also has TFTP (send the selected file to a switch or router, or download into the pane's folder) and the serial console (the panes step aside while tio, picocom, minicom or screen runs in the same terminal; PuTTY on Windows); Alt+F7 (or F9 → Find Files) finds files by name masks and optionally by text inside, also on a server, and shows the results as a list in the pane – F3, F5, F6, F8 and Shift+F6 work on them as in a folder, Backspace goes back; in Find duplicates P puts all copies into the pane; Esc and a digit stand in for the F keys (Esc 5 = F5). Plain `rscc`
+shows folder sizes, Alt+Enter information about the item; F5/F6 offer a dry run, speed limit and exclusions; when a transfer is already running it asks whether to queue the new one or start it now (Ctrl+T lists transfers: N start now, − / + move in the queue); F9 also has TFTP (send the selected file to a switch or router, or download into the pane's folder) and the serial console (the panes step aside while tio, picocom, minicom or screen runs in the same terminal; PuTTY on Windows); Alt+F7 (or F9 → Find Files) finds files by name masks and optionally by text inside, also on a server, and shows the results as a list in the pane – F3, F5, F6, F8 and Shift+F6 work on them as in a folder, Backspace goes back; in Find duplicates P puts all copies into the pane; Esc and a digit stand in for the F keys (Esc 5 = F5). Plain `rscc`
 prints the overview of commands (the first time it asks once whether to open the panes instead); after `rscc ui --default` (or F9 → Open the panes with plain rscc) it opens
 the panes instead – only in a terminal, scripts and cron are not affected. `rscc ui --no-default` switches back.
 

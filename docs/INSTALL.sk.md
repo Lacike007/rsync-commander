@@ -11,7 +11,7 @@
 | rsync 3.1 alebo novší | **odporúčaný** (`brew install rsync`) | appka jeho inštaláciu ponúkne pri prvom spustení, pozri [Inštalácia rsyncu](#inštalácia-rsyncu) |
 | Homebrew | len na inštaláciu novšieho rsyncu | tlačidlo *Nainštalovať* ho doinštaluje, ak chýba |
 | Archívy | **netreba nič inštalovať** – `tar` vstavaný v macOS číta zip, tar (gz, bz2, xz, zst), 7z, rar, cab, lha, cpio, xar, deb, rpm | `arj` a tie 7z / rar, ktoré tar neprečíta, potrebujú 7-Zip (`brew install sevenzip`) |
-| Voliteľné nástroje | whisper.cpp a ffmpeg (prepis reči), LibreOffice (dokumenty do PDF), 7-Zip | používajú sa len ak sú nainštalované; **Pomocné nástroje…** ich vypíše s príkazom na inštaláciu |
+| Voliteľné nástroje | whisper.cpp a ffmpeg (prepis reči; jeho `ffprobe` ukáže aj údaje o videu a zvuku v okne informácií), LibreOffice (dokumenty do PDF), 7-Zip | používajú sa len ak sú nainštalované; **Pomocné nástroje…** ich vypíše s príkazom na inštaláciu |
 | Pre servery | prístup na server cez SSH a `rsync` nainštalovaný **na serveri** | veľkosť priečinkov, hľadanie a hromadné premenovanie používajú aj bežné `du`, `find`, `mv` a `stat` na serveri |
 | Na zostavenie zo zdrojákov | Command Line Tools (`xcode-select --install`) | plný Xcode netreba |
 
@@ -172,7 +172,7 @@ Actions nahrá zostavené jadro aj ako artefakt `rsynccommander-linux`.
 
 Okno je rozložené ako na macOS:
 
-- dva panely s kartami, históriou, obľúbenými, servermi, diskami a filtrom; rýchly náhľad medzerníkom
+- dva panely s kartami, históriou, obľúbenými, servermi, diskami a filtrom; rýchly náhľad medzerníkom, okno informácií klávesom Alt+Enter
 - kopírovanie, presun, zrkadlenie, overenie a porovnanie priečinkov, otázka pred prepísaním, voľby
   prenosu s náhľadom príkazu rsync
 - prenosy naraz alebo vo fronte, okno Prenosy s limitom rýchlosti pri každej úlohe, uložené úlohy
@@ -196,6 +196,43 @@ Nastavenia sú v `~/.config/rsync-commander`, logy v `~/.local/state/rsynccomman
 (GitHub Actions ich nahráva aj ako artefakt `rsync-commander-linux-packages`), apt repozitár zostaví
 a zverejní `./scripts/linux/apt-repo.sh --publish` (podpisový kľúč je v
 `~/.config/rsync-commander-release/gnupg`).
+
+## Prenosná verzia (Windows a Linux)
+
+Nič sa neinštaluje: rozbaľte archív a spustite program, aj z USB kľúča. Pre macOS prenosná verzia nie je (zip pre Mac
+beží z ľubovoľného priečinka aj tak).
+
+**Čo stiahnuť** zo [stránky vydaní](https://github.com/Lacike007/rsync-commander/releases/latest):
+
+| Súbor | Čo to je |
+|---|---|
+| `rsync-commander-<verzia>-windows-x64-portable.zip` | okno aj `rscc`, Windows 10 alebo 11, 64-bit |
+| `rsync-commander-<verzia>-windows-x64-cli-portable.zip` | len terminál: `rscc` aj s dvojpanelovým rozhraním, bez okna, menšie |
+| `rsync-commander-<verzia>-linux-x86_64-portable.tar.gz` | okno aj `rscc`; z distribúcie treba python3 s PySide6 a cryptography, rsync a ssh |
+| `rsync-commander-<verzia>-linux-x86_64-cli-portable.tar.gz` | len terminál; stačí python3, rsync a ssh |
+
+**Ako spustiť:** archív rozbaľte kdekoľvek a spustite `Rsync Commander.exe` (Windows) alebo `./rsync-commander` (Linux);
+v balíkoch len pre terminál `rscc.exe` alebo `./rscc` (`rscc ui` otvorí dva panely). Na kľúči s FAT32, ktorý nevie
+označiť súbory ako spustiteľné, použite `sh ./rsync-commander` alebo `sh ./rscc`. Zip pre Windows nie je podpísaný,
+takže SmartScreen pri prvom spustení varuje: **Ďalšie informácie → Spustiť aj tak**. V `README.txt` v archíve sú
+balíky, ktoré treba doinštalovať na Linuxe.
+
+**Kam idú dáta:** súbor `portable.txt` vedľa programu zapne prenosný režim. Nastavenia, obľúbené, logy prenosov,
+dočasné kópie pri úprave súborov a modely na prepis reči ostávajú v priečinku `data` vedľa programu; do profilu
+používateľa ani (na Windowse) do registra sa nezapíše nič. Len malý pomocník pre heslá SSH (a, keď kľúč nevie spúšťať
+programy, kópia jadra) ide do súkromného dočasného priečinka relácie. Zmažte `portable.txt` a program sa správa ako
+bežná inštalácia. **Nastavenia → Zabezpečenie** ukážu priečinok s dátami a vedia pri zatvorení appky zmazať logy
+dokončených prenosov (obsahujú názvy súborov a serverov).
+
+**Obmedzenia:**
+
+- Ukladanie hesiel k serverom je predvolene **vypnuté**, takže úschovňa hesiel počítača, do ktorého kľúč zapojíte,
+  ostane nedotknutá; v Nastaveniach ho možno zapnúť, heslo potom ostane na tom počítači. Kľúče SSH a známe hostiteľské
+  kľúče sa aj tak berú z `~/.ssh` toho počítača.
+- Obľúbené na kľúči sa ukladajú relatívne ku kľúču, takže fungujú, aj keď kľúč dostane iné písmeno disku alebo bod
+  pripojenia.
+- Aktualizácie sa len oznamujú (appka povie, že vyšla nová verzia): stiahnite nový archív a rozbaľte ho cez priečinok;
+  `data` zostane.
 
 ## Windows
 
@@ -224,6 +261,6 @@ Súbor si predtým môžete porovnať s kontrolným súčtom SHA-256 z poznámok
   chýbajú. Prevod HEIC do JPEG, PNG či PDF funguje; uložiť HEIC Windows nevie, takže otočenie fotky
   HEIC a uloženie do HEIC tam nie sú.
 - Vymazanie celého USB kľúča alebo karty si raz, pred začiatkom zápisu, vypýta práva správcu (UAC).
-- Prepis reči a `ffmpeg` sú voliteľné a nie sú pribalené; **Pomocník → Pomocné nástroje…** ukáže, ako ich doplniť.
+- Prepis reči a `ffmpeg` (jeho `ffprobe` doplní údaje o videu a zvuku v okne informácií) sú voliteľné a nie sú pribalené; **Pomocník → Pomocné nástroje…** ukáže, ako ich doplniť.
 - Aktualizácie: **Pomocník → Skontrolovať aktualizácie… → Aktualizovať teraz** stiahne nový inštalátor, overí jeho podpis,
   nainštaluje ho a appku znova spustí (od verzie 2.7.2; staršie verzie aktualizujete ručným spustením nového inštalátora).

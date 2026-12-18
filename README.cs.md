@@ -45,7 +45,7 @@ pomáhá s tím, co se soubory už děláte – a nikdy nejedná sama.
 - **AI:** vlastní nabídka, vlastní API klíč nebo místní model, MCP pro Claude Desktop a Claude Code, převod řeči na text (viz výše)
 - **Terminál:** `rscc` do skriptů a cronu a `rscc ui` – dva panely jako v mc
 - **Síťová zařízení:** sériová konzole a TFTP nahrávání/stahování
-- Karty, oblíbené, schránka jako ve Finderu, přetahování myší, náhled a úprava souborů
+- Karty, oblíbené, schránka jako ve Finderu, přetahování myší, náhled, informace o souboru a úprava souborů
 - Šest jazyků rozhraní (angličtina, slovenština, čeština, francouzština, španělština, polština), světlý a tmavý vzhled, motiv Norton / Volkov Commander
 
 Vše podrobně: **[Všechny funkce](docs/FEATURES.md)**. Na webu: [všechno, co umí](https://lacike007.github.io/rsync-commander/cs/features.html) a [jak se testuje](https://lacike007.github.io/rsync-commander/cs/features.html#testing).

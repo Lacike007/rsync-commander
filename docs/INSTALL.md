@@ -11,7 +11,7 @@ English · **[Slovensky](INSTALL.sk.md)** · [back to README](../README.md)
 | rsync 3.1 or newer | **recommended** (`brew install rsync`) | the app offers to install it on first launch, see [Installing rsync](#installing-rsync) |
 | Homebrew | only to install the newer rsync | the *Install* button sets it up too if it is missing |
 | Archives | **nothing to install** – the `tar` built into macOS reads zip, tar (gz, bz2, xz, zst), 7z, rar, cab, lha, cpio, xar, deb, rpm | `arj`, and the 7z / rar files tar cannot read, need 7-Zip (`brew install sevenzip`) |
-| Optional tools | whisper.cpp and ffmpeg (speech to text), LibreOffice (documents to PDF), 7-Zip | used only when installed; **Helper Tools…** lists them with the install command |
+| Optional tools | whisper.cpp and ffmpeg (speech to text; its `ffprobe` also shows video and audio details in the info window), LibreOffice (documents to PDF), 7-Zip | used only when installed; **Helper Tools…** lists them with the install command |
 | For servers | SSH access to the server and `rsync` installed **on the server** | folder sizes, search and batch rename also use the server's standard `du`, `find`, `mv` and `stat` |
 | To build from source | Command Line Tools (`xcode-select --install`) | full Xcode is not required |
 
@@ -173,7 +173,7 @@ also uploads the built engine as the `rsynccommander-linux` artifact.
 
 The window is laid out like the macOS one:
 
-- two panes with tabs, history, favorites, servers, disks and a filter; quick look with Space
+- two panes with tabs, history, favorites, servers, disks and a filter; quick look with Space, an info window with Alt+Enter
 - copy, move, mirror, verify and folder compare, the overwrite question, transfer options with a
   preview of the rsync command
 - transfers in parallel or queued, the Transfers window with a per-job speed limit, saved jobs
@@ -197,6 +197,43 @@ in Settings. Settings are in `~/.config/rsync-commander`, logs in `~/.local/stat
 (GitHub Actions also uploads them as the `rsync-commander-linux-packages` artifact), and
 `./scripts/linux/apt-repo.sh --publish` builds and publishes the apt repository (the signing key is in
 `~/.config/rsync-commander-release/gnupg`).
+
+## Portable version (Windows and Linux)
+
+Nothing is installed: unpack the archive and start the program, also from a USB stick. There is no portable
+version for macOS (the Mac zip runs from any folder anyway).
+
+**What to download** from the [releases page](https://github.com/Lacike007/rsync-commander/releases/latest):
+
+| File | What it is |
+|---|---|
+| `rsync-commander-<version>-windows-x64-portable.zip` | the window and `rscc`, Windows 10 or 11, 64-bit |
+| `rsync-commander-<version>-windows-x64-cli-portable.zip` | terminal only: `rscc` with its two-pane interface, no window, smaller |
+| `rsync-commander-<version>-linux-x86_64-portable.tar.gz` | the window and `rscc`; needs python3 with PySide6 and cryptography, rsync and ssh from your distribution |
+| `rsync-commander-<version>-linux-x86_64-cli-portable.tar.gz` | terminal only; needs just python3, rsync and ssh |
+
+**How to run:** unpack the archive anywhere and start `Rsync Commander.exe` (Windows) or `./rsync-commander` (Linux);
+in the terminal-only packages start `rscc.exe` or `./rscc` (`rscc ui` opens the two panes). On a stick formatted as
+FAT32, which cannot mark files as executable, use `sh ./rsync-commander` or `sh ./rscc`. The Windows zip is not
+code-signed, so SmartScreen warns the first time: **More info → Run anyway**. The archive's `README.txt` lists the
+Linux packages to install.
+
+**Where the data goes:** the file `portable.txt` next to the program switches on portable mode. Settings, favorites,
+transfer logs, temporary copies made while editing and speech models are kept in the `data` folder next to the
+program; nothing is written to the user profile or, on Windows, to the registry. Only a tiny helper for SSH
+passwords (and, when the stick cannot run programs, a copy of the engine) goes to the private temporary folder of your
+session. Delete `portable.txt` and the program behaves like a normal installation. **Settings → Security** shows the
+data folder and can delete the logs of finished transfers whenever the app closes (they contain file and server names).
+
+**Limits:**
+
+- Saved server passwords are **off by default**, so the password wallet of the computer you plug the stick into stays
+  untouched; you can turn them on in Settings, but then the password stays on that computer. SSH keys and known hosts
+  still come from that computer's `~/.ssh`.
+- Favorites on the stick are saved relative to it, so they still work when the stick gets another drive letter or
+  mount point.
+- Updates are only announced (the app tells you a new version is out): download the new archive and unpack it over
+  the folder; `data` stays.
 
 ## Windows
 
@@ -224,6 +261,6 @@ Good to know on Windows:
   they are missing. Converting HEIC to JPEG, PNG or PDF works; Windows cannot save HEIC, so rotating
   a HEIC photo or saving as HEIC is not available there.
 - Erasing a whole USB stick or card asks for administrator rights (UAC) once, before writing starts.
-- Speech to text and `ffmpeg` are optional and not bundled; **Help → Helper Tools…** shows how to add them.
+- Speech to text and `ffmpeg` (its `ffprobe` fills in video and audio details in the info window) are optional and not bundled; **Help → Helper Tools…** shows how to add them.
 - Updates: **Help → Check for Updates… → Update Now** downloads the new installer, checks its signature, installs it and
   restarts the app (from version 2.7.2 on; earlier versions are updated by running the new installer by hand).

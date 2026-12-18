@@ -19,6 +19,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [Pripojiť sieťový disk (SMB, AFP, NFS)](#pripojiť-sieťový-disk-smb-afp-nfs)
 - [Obľúbené priečinky](#obľúbené-priečinky)
 - [Otvoriť súbor alebo si pozrieť náhľad](#otvoriť-súbor-alebo-si-pozrieť-náhľad)
+- [Pozrieť si údaje o videu alebo veľkosť priečinka](#pozrieť-si-údaje-o-videu-alebo-veľkosť-priečinka)
 - [Upraviť súbor v editore](#upraviť-súbor-v-editore)
 - [Nový priečinok, premenovanie, mazanie](#nový-priečinok-premenovanie-mazanie)
 - [Porovnať dva priečinky a preniesť len rozdiely](#porovnať-dva-priečinky-a-preniesť-len-rozdiely)
@@ -73,7 +74,7 @@ Okno otvoríte aj z Findera: označte súbory alebo priečinky → pravý klik �
 - Šípka na tlačidlách (napr. *Kopírovať →*) ukazuje, ktorým smerom sa bude prenášať.
 - Panel prepnete klávesom `Tab` alebo kliknutím doň.
 - Do priečinka vojdete klávesom `Enter` alebo dvojklikom, o úroveň vyššie klávesom `⌫` alebo cez riadok `..` navrchu zoznamu.
-- Súbor sa klávesom `Enter` alebo dvojklikom otvorí v predvolenej aplikácii, `medzerník` ukáže náhľad.
+- Súbor sa klávesom `Enter` alebo dvojklikom otvorí v predvolenej aplikácii, `medzerník` ukáže náhľad, `⌘I` informácie.
 - Viac položiek označíte s `⌘` alebo `⇧`, ako vo Finderi.
 - **Dialógy sa dajú ovládať klávesnicou:** šípky alebo `Tab` presúvajú zvýraznené tlačidlo, `Enter` ho stlačí, `Esc` dialóg zruší.
 - Spodný riadok okna ukazuje stav poslednej úlohy. Šípka na jeho začiatku rozbalí výpis rsyncu.
@@ -448,6 +449,25 @@ aby ste server otvárali v paneli. Appka sa prihlási ako pri otvorení servera 
 keď sa spojiť nedá, ukáže okno s dôvodom a tlačidlom *Skúsiť znova*.
 
 Všetky tri možnosti sú aj v menu po pravom kliku.
+
+## Pozrieť si údaje o videu alebo veľkosť priečinka
+
+Označte súbor alebo priečinok a stlačte `⌘I` (na Linuxe, Windowse a v `rscc ui` `Alt+Enter`), alebo v menu Panel
+zvoľte **Informácie**. Okno ukáže cestu, typ, presnú veľkosť v bajtoch, dátumy, oprávnenia a vlastníka (na Windowse
+atribúty), kam ukazuje odkaz a disk s voľným miestom.
+
+- **Priečinok:** celková veľkosť a počty súborov a podpriečinkov sa počítajú na pozadí, takže okno sa otvorí hneď a
+  čísla sa dopĺňajú počas počítania. Počítanie ostáva na tom istom disku a nenasleduje odkazy, takže archív prednášok
+  na sieťovom disku sa neprejde dvakrát.
+- **Video alebo zvukový záznam** (napríklad záznam prednášky): dĺžka, stopy videa a zvuku a titulky. Číta ich
+  `ffprobe`, ktorý je súčasťou `ffmpeg` – bez ffmpeg tieto riadky chýbajú (**Pomocník → Pomocné nástroje…** ukáže,
+  ako ho nainštalovať).
+- **Fotka alebo sken:** rozmery v pixeloch a, ak ho súbor má, dátum nasnímania.
+- **Na serveri alebo v archíve** sa ukáže len to, čo už vie výpis – nič sa nesťahuje.
+
+Na Macu okno počas otvorenia sleduje výber: pohybujte sa šípkami a ukáže ďalšiu položku. Ukáže ho aj `medzerník`
+namiesto Quick Look pri položkách, ktoré Quick Look nezobrazí (priečinky, súbory MKV, súbory neznámeho typu). Na
+Linuxe a Windowse ukáže náhľad takých položiek tie isté riadky.
 
 ## Zbaliť do ZIP / 7z / tar.gz, konvertovať obrázok, otočiť ho alebo vytvoriť PDF
 
@@ -1148,7 +1168,7 @@ Funguje aj dlhší názov `rsync-commander-cli`.
 **Dva panely ako v mc:** `rscc ui` (alebo `rscc ui ~/Dokumenty +zaloha`). Tab prepne panel, Insert alebo Shift+↑/↓ označuje, F5 kopíruje a F6
 presúva do druhého panela (s overením kontrolnými súčtami), F7 nový priečinok, F8 zmazať (ponúkne aj Prepísať a zmazať…), F9 ponuka (zrkadlenie,
 overenie, porovnanie, téma), F10 koniec, F1 všetky klávesy. Písaním skočíte na meno, Ctrl+F3–F6 triedi, Ctrl+F filtruje,
-Ctrl+Medzera ukáže veľkosť priečinkov; F5/F6 ponúkne nanečisto, limit rýchlosti a vynechanie súborov
+Ctrl+Medzera ukáže veľkosť priečinkov, Alt+Enter informácie o položke; F5/F6 ponúkne nanečisto, limit rýchlosti a vynechanie súborov
 a keď už prenos beží, opýta sa, či nový zaradiť do fronty, alebo spustiť hneď (Ctrl+T zoznam prenosov: N spustiť hneď,
 − / + posunúť vo fronte); F9 ponúka aj TFTP (odoslať označený súbor do switcha či routera alebo stiahnuť súbor do
 priečinka panela) a sériovú konzolu (panely sa odsunú a v tom istom termináli beží tio, picocom, minicom alebo
