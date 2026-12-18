@@ -1,11 +1,15 @@
 #!/bin/zsh
 # Testy bez UI: zostaví appku a prejde vstavané self-testy a skutočné lokálne prenosy.
 #   ./scripts/test.sh
+#   ./scripts/test.sh --smoke    len rýchla kontrola (zostavenie + krátke testy, pár minút) – chytí hrubé chyby
+#                                skôr, než sa pustí celý beh (test-all ju robí ako prvé kolo)
 # V CI (premenná CI) sa testy Kľúčenky pri zlyhaní len preskočia – bežec nemusí mať odomknutú Kľúčenku.
 set -uo pipefail
 
 ROOT="${0:A:h:h}"
 cd "$ROOT"
+SMOKE=0
+[[ "${1:-}" == --smoke ]] && SMOKE=1
 # Swift nainštalovaný cez swiftly (Linux) nemusí byť v PATH tohto shellu.
 [[ -f "${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}/env.sh" ]] && source "${SWIFTLY_HOME_DIR:-$HOME/.local/share/swiftly}/env.sh"
 # Bez úspešného zostavenia by testy bežali proti starému programu.
@@ -55,6 +59,17 @@ check "moduly vo všetkých balíkoch" packaged_modules
 check "žiadne blikajúce konzolové okno vo Windowse (check_no_window.py)" python3 scripts/testing/check_no_window.py
 check "cesty a servery (--path-selftest)" "$BIN" --path-selftest
 check "premenovanie, hľadanie, ikony (--tools-selftest)" "$BIN" --tools-selftest
+if (( SMOKE )); then
+    # Rýchla kontrola: Python sa dá preložiť, verzie sedia, a čisté testy bez skutočných prenosov a okien.
+    check "Python sa dá preložiť (py_compile)" python3 -m py_compile linux/*.py scripts/testing/*.py
+    check "verzia všade rovnaká" "$ROOT/scripts/release/set-version.sh" --check
+    check "poistky proti strate dát (--guard-selftest)" "$BIN" --guard-selftest
+    for t in shred wipe label; do
+        check "linux/${t}_selftest.py" python3 "$ROOT/linux/${t}_selftest.py"
+    done
+    print
+    if [[ $failed == 0 ]]; then print "Rýchla kontrola prešla."; exit 0; else print "Zlyhalo: $failed"; exit 1; fi
+fi
 [[ $MAC == 1 ]] && check "virtuálny panel (--pane-selftest)" "$BIN" --pane-selftest
 # Vymazanie celého kľúča (macOS): pravidlá výberu a skutočné vymazanie RAM disku (obraz disku len v testovacom režime).
 if [[ $MAC == 1 ]]; then

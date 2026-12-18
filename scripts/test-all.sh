@@ -5,6 +5,8 @@
 #   ./scripts/test-all.sh --repeat 3         trikrát za sebou; súhrn ukáže, čo aspoň raz zlyhalo
 #   ./scripts/test-all.sh --only mac,linux   len vybrané systémy
 #   ./scripts/test-all.sh --quick            bez pomalých častí (Qt okno na Windowse, balíky .deb)
+#   ./scripts/test-all.sh --smoke            len kontrola pred štartom a rýchle kolo (pár minút)
+#   ./scripts/test-all.sh --no-smoke         bez rýchleho kola (rovno celý beh)
 #   ./scripts/test-all.sh --serial           systémy za sebou ako kedysi (keď súbeh robí falošné zlyhania: VM s Windowsom
 #                                            beží na tomto Macu a delí sa s jeho testami o procesor)
 #
@@ -22,6 +24,11 @@
 #   RSC_TEST_WINDOWS_TASK=rsc-selftest        naplánovaná úloha, ktorá v prihlásenej relácii spustí it.ps1
 #   RSC_TEST_WINDOWS_PYTHON='C:\Users\user\AppData\Local\Programs\Python\Python313\python.exe'
 # Systém bez nastavenia sa preskočí. Logy: build/test-logs/<čas>/.
+#
+# Pred testami: kontrola pred štartom (stroje dostupné, na Macu žiadny zabudnutý RAM disk z prerušeného behu,
+# nainštalované jadro vo Windowse) – keď niečo chýba, skončí hneď s kódom 4. Potom rýchle kolo (test.sh --smoke
+# na Macu a Linuxe, krátke testy vo Windowse, spolu pár minút); až keď prejde, ide celý beh. Hrubá chyba sa tak
+# ukáže po minútach, nie po hodine.
 setopt pipefail
 ROOT="${0:A:h:h}"
 CONFIG="$HOME/.config/rsync-commander-dev/test-all.env"
@@ -31,13 +38,17 @@ REPEAT=1
 ONLY="mac,linux,windows"
 QUICK=0
 SERIAL=0
+SMOKE=1
+SMOKE_ONLY=0
 while (( $# )); do
     case "$1" in
         --repeat) REPEAT="$2"; shift ;;
         --only) ONLY="$2"; shift ;;
         --quick) QUICK=1 ;;
         --serial) SERIAL=1 ;;
-        -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+        --smoke) SMOKE_ONLY=1 ;;
+        --no-smoke) SMOKE=0 ;;
+        -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
         *) print -u2 "Neznáma voľba: $1"; exit 3 ;;
     esac
     shift
@@ -148,6 +159,35 @@ windows_qt() {
 
 # --- Kolá ------------------------------------------------------------------------------------------
 print "Testy: $ONLY, ${REPEAT}× · logy: ${LOGS#$ROOT/}"
+
+# --- Kontrola pred štartom -------------------------------------------------------------------------
+preflight() {
+    local bad=0
+    if wants mac && [[ "$(uname)" == Darwin ]]; then
+        # Zabudnutý RAM disk z prerušeného behu zhodí testy vymazania a premenovania kľúča (17. 12. 2026).
+        local ram=$(hdiutil info 2> /dev/null | awk '/^image-path/ && /ram:\/\// {f=1} /^\/dev\/disk/ && f {print $1; f=0}' | sort -u)
+        if [[ -n "$ram" ]]; then
+            print -u2 "  ✗ mac: pripojený RAM disk z prerušeného behu: ${(f)ram} – odpojiť: hdiutil detach <disk>"
+            bad=1
+        fi
+    fi
+    if wants linux && [[ -n "$RSC_TEST_LINUX" ]]; then
+        ssh "${SSH_OPTS[@]}" "$RSC_TEST_LINUX" true 2> /dev/null || { print -u2 "  ✗ linux: $RSC_TEST_LINUX nie je dostupný cez ssh"; bad=1 }
+    fi
+    if wants windows && [[ -n "$RSC_TEST_WINDOWS" ]]; then
+        if ! win "exit 0" 2> /dev/null; then
+            print -u2 "  ✗ windows: $RSC_TEST_WINDOWS nie je dostupný cez ssh (beží VM?)"; bad=1
+        elif ! win "$WIN_ENV; if (Test-Path \$env:RSYNCCOMMANDER_ENGINE) { exit 0 } else { exit 1 }" 2> /dev/null; then
+            print -u2 "  ✗ windows: chýba nainštalované jadro (nainštalujte inštalátor z CI)"; bad=1
+        fi
+    fi
+    return $bad
+}
+if ! preflight; then
+    print -u2 "Kontrola pred štartom neprešla – nič sa nespustilo."
+    exit 4
+fi
+print "  ok    kontrola pred štartom"
 if wants linux && [[ -n "$RSC_TEST_LINUX" ]]; then
     record "linux/prenos zdrojákov" "$LOGS/linux-sync.log" linux_sync
 fi
@@ -180,6 +220,45 @@ windows_round() {
         print "  skip  windows (RSC_TEST_WINDOWS nie je nastavené)"
     fi
 }
+# --- Rýchle kolo -----------------------------------------------------------------------------------
+mac_smoke() { "$ROOT/scripts/test.sh" --smoke }
+linux_smoke() { ssh "${SSH_OPTS[@]}" "$RSC_TEST_LINUX" "cd $LINUX_DIR && ./scripts/test.sh --smoke" }
+smoke_round() {   # <systém>
+    case "$1" in
+        mac) [[ "$(uname)" == Darwin ]] && record "mac/rýchla kontrola" "$LOGS/0-mac.log" mac_smoke ;;
+        linux) [[ -n "$RSC_TEST_LINUX" ]] && record "linux/rýchla kontrola" "$LOGS/0-linux.log" linux_smoke ;;
+        windows) if [[ -n "$RSC_TEST_WINDOWS" ]]; then
+                     record "windows/jadro (samotesty)" "$LOGS/0-windows-engine.log" windows_engine
+                     record "windows/vymazanie kľúča, prepísanie" "$LOGS/0-windows-wipe.log" windows_wipe_shred
+                 fi ;;
+    esac
+}
+if (( SMOKE || SMOKE_ONLY )); then
+    print "\nRýchle kolo (systémy súbežne)"
+    pids=()
+    for system in mac linux windows; do
+        wants $system || continue
+        ( RESULTS="$LOGS/0-$system.results"; : > "$RESULTS"; smoke_round $system ) < /dev/null &
+        pids+=($!)
+    done
+    wait $pids
+    smoke_bad=0
+    for system in mac linux windows; do
+        [[ -f "$LOGS/0-$system.results" ]] && grep -q "^FAIL" "$LOGS/0-$system.results" && smoke_bad=1
+        collect "$LOGS/0-$system.results"
+    done
+    if (( smoke_bad )); then
+        print "\nRýchle kolo zlyhalo – celý beh sa nespustil (logy v ${LOGS#$ROOT/})."
+        exit 1
+    fi
+    if (( SMOKE_ONLY )); then
+        print "\nRýchle kolo prešlo."
+        exit 0
+    fi
+    # Výsledky rýchleho kola sa do súhrnu celého behu nepočítajú.
+    PASSED=() FAILED=() ORDER=()
+fi
+
 for round in {1..$REPEAT}; do
     if (( SERIAL )); then
         print "\nKolo $round/$REPEAT (systémy za sebou)"
