@@ -97,7 +97,7 @@ sudo apt update && sudo apt install rsync-commander
 start `Rsync Commander.exe` or `./rsync-commander`. Settings, favorites and logs stay in the `data` folder next to it,
 saved server passwords are off by default, and favorites on the stick still work when it gets another drive letter.
 Windows SmartScreen warns about the unsigned program the first time (More info → Run anyway). The Mac zip runs from
-anywhere already. Details: `portable.txt` in the archive.
+anywhere already. For the terminal only (rscc with its two panes, no window), smaller: `…-windows-x64-cli-portable.zip` and `…-linux-x86_64-cli-portable.tar.gz`. Details: `portable.txt` in the archive.
 
 More: **[docs/INSTALL.md](docs/INSTALL.md)** – requirements, other Linux distributions, building from source.
 

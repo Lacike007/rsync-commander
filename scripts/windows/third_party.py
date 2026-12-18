@@ -55,19 +55,21 @@ def main(app: Path) -> None:
         if not (out / text).is_file():
             raise SystemExit(f"chyba: chýba {STATIC / text} / license text missing")
 
+    # Balík len s rscc (prenosná verzia pre terminál) nemá okno: Qt, cryptography ani pypdf v ňom nie sú.
+    has_qt = (app / "_internal" / "PySide6").is_dir()
     lines = [
         "Rsync Commander pre Windows – súčasti tretích strán / third-party components",
         "=" * 76,
         "",
         "Rsync Commander sám je pod licenciou MIT (súbor LICENSE). Spolu s ním sa inštalujú tieto",
         "samostatné programy a knižnice s vlastnými licenciami. Texty licencií sú v priečinku",
-        "licenses. Knižnice pod LGPL (Qt, PySide6, Shiboken6) sú samostatné súbory DLL/PYD a dajú",
-        "sa nahradiť inou zostavou tej istej verzie.",
+        "licenses." + (" Knižnice pod LGPL (Qt, PySide6, Shiboken6) sú samostatné súbory DLL/PYD a dajú" if has_qt else ""),
+    ] + (["sa nahradiť inou zostavou tej istej verzie."] if has_qt else []) + [
         "",
         "Rsync Commander itself is MIT licensed (LICENSE). It is installed together with the",
         "following separate programs and libraries under their own licenses; the license texts",
-        "are in the licenses folder. The LGPL libraries (Qt, PySide6, Shiboken6) are separate",
-        "DLL/PYD files and can be replaced with another build of the same version.",
+        "are in the licenses folder." + (" The LGPL libraries (Qt, PySide6, Shiboken6) are separate" if has_qt else ""),
+    ] + (["DLL/PYD files and can be replaced with another build of the same version."] if has_qt else []) + [
         "",
         f"Python {sys.version.split()[0]} – PSF License (licenses/Python-PSF.txt) – https://www.python.org/downloads/source/",
         "",
@@ -76,6 +78,8 @@ def main(app: Path) -> None:
     for name, what, license_name, source in PYTHON_PACKAGES:
         if name in ("cffi", "pycparser") and not has_cffi:
             continue  # cryptography ich potrebuje len pri zostavení, do balíka sa nedostanú
+        if not has_qt and name in ("PySide6-Essentials", "shiboken6", "cryptography", "pypdf"):
+            continue  # súčasti okna, v balíku len s rscc nie sú
         try:
             dist = metadata.distribution(name)
         except metadata.PackageNotFoundError:
@@ -91,7 +95,7 @@ def main(app: Path) -> None:
         lines += [f"{what} {dist.version}", f"  licencia / license: {license_name}",
                   f"  texty / texts: {', '.join('licenses/' + c for c in copied)}", f"  zdroje / source: {source}", ""]
     lines += [
-        "PyInstaller bootloader (Rsync Commander.exe) – GPL-2.0 with the PyInstaller bootloader exception,",
+        "PyInstaller bootloader (Rsync Commander.exe, rscc.exe) – GPL-2.0 with the PyInstaller bootloader exception,",
         "  which allows distributing it with programs under any license – https://github.com/pyinstaller/pyinstaller",
         "",
         "Swift runtime and Foundation (engine\\swift*.dll, Foundation*.dll, dispatch.dll, BlocksRuntime.dll) –",

@@ -100,7 +100,7 @@ lancez `Rsync Commander.exe` ou `./rsync-commander`. Les réglages, les favoris 
 `data` à côté, l’enregistrement des mots de passe des serveurs est désactivé par défaut et les favoris sur la clé
 fonctionnent même si elle reçoit une autre lettre de lecteur. Au premier lancement, SmartScreen de Windows avertit que
 le programme n’est pas signé (Informations complémentaires → Exécuter quand même). Le zip pour Mac s’exécute déjà depuis
-n’importe où. Détails : `portable.txt` dans l’archive.
+n’importe où. Pour le terminal seul (rscc avec ses deux panneaux, sans fenêtre), plus léger : `…-windows-x64-cli-portable.zip` et `…-linux-x86_64-cli-portable.tar.gz`. Détails : `portable.txt` dans l’archive.
 
 Plus de détails : **[docs/INSTALL.md](docs/INSTALL.md)** – prérequis, autres distributions Linux, compilation depuis les sources.
 

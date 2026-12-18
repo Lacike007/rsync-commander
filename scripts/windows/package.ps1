@@ -77,3 +77,36 @@ Remove-Item $zip -ErrorAction SilentlyContinue
 & "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C $portable "Rsync Commander"
 if ($LASTEXITCODE -ne 0) { throw "Zip prenosnej verzie sa nepodarilo vytvoriť." }
 Get-Item $zip | ForEach-Object { Write-Output ("{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }
+
+# --- Prenosná verzia len pre terminál: rscc.exe (príkazy aj dvojpanelové rozhranie) + jadro, bez okna a Qt ----------
+$cliPortable = Join-Path $portable "Rsync Commander CLI"
+Copy-Item -Recurse (Join-Path $root "build\windows\app\rscc") $cliPortable
+Copy-Item -Recurse $engineOut (Join-Path $cliPortable "engine")
+Copy-Item LICENSE $cliPortable
+Copy-Item packaging\portable.txt (Join-Path $cliPortable "portable.txt")
+python scripts\windows\third_party.py $cliPortable
+if ($LASTEXITCODE -ne 0) { exit 1 }
+if (Test-Path (Join-Path $cliPortable "_internal\PySide6")) { throw "Prenosná verzia pre terminál obsahuje Qt." }
+& (Join-Path $cliPortable "rscc.exe") --tui-selfcheck
+if ($LASTEXITCODE -ne 0) { throw "rscc.exe v prenosnej verzii pre terminál nenašiel Textual." }
+$env:RSCC_SETTINGS_KEY = $testKey
+& (Join-Path $cliPortable "rscc.exe") fav add $root --name "package check" | Out-Null
+$code = $LASTEXITCODE
+Remove-Item Env:RSCC_SETTINGS_KEY
+if ($code -ne 0 -or -not (Test-Path (Join-Path $cliPortable "data\config\rsync-commander.ini"))) {
+    throw "Prenosná verzia pre terminál nezapísala nastavenia do data\config."
+}
+if (Test-Path "HKCU:\$testKey") { throw "Prenosná verzia pre terminál zapísala do registrov." }
+# Kopírovanie cez jadro: rscc nájde jadro vedľa seba a log zapíše do data\logs.
+$copyCheck = Join-Path $portable "cli-copy-check"
+& (Join-Path $cliPortable "rscc.exe") copy (Join-Path $cliPortable "LICENSE") $copyCheck | Out-Null
+if ($LASTEXITCODE -ne 0 -or -not (Get-ChildItem (Join-Path $cliPortable "data\logs") -Filter *.log -ErrorAction SilentlyContinue)) {
+    throw "rscc.exe v prenosnej verzii pre terminál nepreniesol súbor cez jadro."
+}
+Remove-Item -Recurse -Force (Join-Path $cliPortable "data"), $copyCheck
+Write-Output "ok    prenosná verzia pre terminál: rscc s rozhraním, jadro vedľa seba, dáta v data\, nie v registroch"
+$cliZip = "dist\rsync-commander-$version-windows-x64-cli-portable.zip"
+Remove-Item $cliZip -ErrorAction SilentlyContinue
+& "$env:SystemRoot\System32\tar.exe" -a -c -f $cliZip -C $portable "Rsync Commander CLI"
+if ($LASTEXITCODE -ne 0) { throw "Zip prenosnej verzie pre terminál sa nepodarilo vytvoriť." }
+Get-Item $cliZip | ForEach-Object { Write-Output ("{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }

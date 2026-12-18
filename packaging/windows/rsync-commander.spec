@@ -41,3 +41,5 @@ rscc_pyz = PYZ(b.pure)
 rscc = EXE(rscc_pyz, b.scripts, [], exclude_binaries=True, name="rscc", console=True,
            icon=str(Path(SPECPATH) / "build" / "rsync-commander.ico"))
 coll = COLLECT(exe, a.binaries, a.datas, rscc, b.binaries, b.datas, name="Rsync Commander")
+# Prenosná verzia len pre terminál (rscc aj s dvojpanelovým rozhraním, bez okna, Qt a cryptography): vlastný priečinok.
+coll_cli = COLLECT(rscc, b.binaries, b.datas, name="rscc")

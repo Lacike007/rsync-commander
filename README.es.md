@@ -99,7 +99,7 @@ sudo apt update && sudo apt install rsync-commander
 ejecute `Rsync Commander.exe` o `./rsync-commander`. Los ajustes, los favoritos y los registros se quedan en la carpeta
 `data` a su lado, guardar las contraseñas de los servidores está desactivado por defecto y los favoritos de la memoria
 funcionan aunque reciba otra letra de unidad. La primera vez, SmartScreen de Windows avisa de que el programa no está
-firmado (Más información → Ejecutar de todas formas). El zip para Mac ya funciona desde cualquier lugar. Detalles:
+firmado (Más información → Ejecutar de todas formas). El zip para Mac ya funciona desde cualquier lugar. Solo para la terminal (rscc con sus dos paneles, sin ventana), más pequeño: `…-windows-x64-cli-portable.zip` y `…-linux-x86_64-cli-portable.tar.gz`. Detalles:
 `portable.txt` en el archivo.
 
 Más información: **[docs/INSTALL.md](docs/INSTALL.md)** – requisitos, otras distribuciones de Linux, compilación desde el código fuente.

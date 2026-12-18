@@ -17,4 +17,6 @@ command -v swift > /dev/null || { echo "Swift nie je nainštalovaný – pozri .
 swift build -c release --static-swift-stdlib
 mkdir -p build/linux
 cp "$(swift build -c release --static-swift-stdlib --show-bin-path)/RsyncCommander" build/linux/rsynccommander
+# Bez ladiacich údajov: jadro má o ~16 MB menej (balíky .deb, tar.gz aj prenosné verzie sú menšie).
+if command -v strip > /dev/null; then strip build/linux/rsynccommander; fi
 echo "Zostavené: $ROOT/build/linux/rsynccommander"

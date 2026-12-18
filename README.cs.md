@@ -97,7 +97,7 @@ sudo apt update && sudo apt install rsync-commander
 spusťte `Rsync Commander.exe` nebo `./rsync-commander`. Nastavení, oblíbené a logy zůstávají ve složce `data` vedle ní,
 ukládání hesel k serverům je ve výchozím stavu vypnuté a oblíbené na klíči fungují, i když klíč dostane jiné písmeno
 disku. SmartScreen ve Windows při prvním spuštění varuje před nepodepsaným programem (Další informace → Přesto
-spustit). Zip pro Mac běží odkudkoli už teď. Podrobnosti: `portable.txt` v archivu.
+spustit). Zip pro Mac běží odkudkoli už teď. Jen pro terminál (rscc i se dvěma panely, bez okna), menší: `…-windows-x64-cli-portable.zip` a `…-linux-x86_64-cli-portable.tar.gz`. Podrobnosti: `portable.txt` v archivu.
 
 Více: **[docs/INSTALL.md](docs/INSTALL.md)** – požadavky, jiné distribuce Linuxu, sestavení ze zdrojových kódů.
 

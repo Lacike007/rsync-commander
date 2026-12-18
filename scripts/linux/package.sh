@@ -281,59 +281,82 @@ chmod -R u=rwX,go=rX "$TREE"
 tar -C "$WORK" -czf "$DIST/$NAME.tar.gz" --owner=0 --group=0 "$NAME"
 echo "Vytvorené: dist/$NAME.tar.gz"
 
-# --- prenosná verzia: beží priamo z rozbaleného priečinka (aj z USB kľúča), dáta v ./data ------------------------------
-PNAME="rsync-commander-$VERSION-linux-$MACHINE-portable"
-PTREE="$WORK/$PNAME"
-payload "$PTREE/lib"
-install -m 644 "$ROOT/packaging/portable.txt" "$PTREE/portable.txt"
-install -m 644 "$ROOT/docs/icon.png" "$PTREE/rsync-commander.png"
-install -m 644 "$ROOT/LICENSE" "$PTREE/LICENSE"
-mkdir -p "$PTREE/licenses"
-for text in $ENGINE_LICENSES; do install -m 644 "$LICENSES/$text" "$PTREE/licenses/$text"; done
-install -m 644 "$VENV_REQUIREMENTS" "$PTREE/requirements.txt"
-install -m 644 "$MANPAGE" "$PTREE/rscc.1"
-cat > "$PTREE/rsync-commander" <<'LAUNCHER'
+# --- prenosné verzie: bežia priamo z rozbaleného priečinka (aj z USB kľúča), dáta v ./data ------------------------------
+#   …-portable.tar.gz       okno aj rscc (okno potrebuje PySide6 z distribúcie)
+#   …-cli-portable.tar.gz   len rscc (príkazy aj dvojpanelové rozhranie) a jadro – menšie, stačí python3, rsync a ssh
+portable_tree() {  # meno priečinka, gui|cli
+    PNAME="$1"
+    PTREE="$WORK/$PNAME"
+    if [ "$2" = gui ]; then payload "$PTREE/lib"; else payload_cli "$PTREE/lib"; fi
+    install -m 644 "$ROOT/packaging/portable.txt" "$PTREE/portable.txt"
+    install -m 644 "$ROOT/LICENSE" "$PTREE/LICENSE"
+    mkdir -p "$PTREE/licenses"
+    for text in $ENGINE_LICENSES; do install -m 644 "$LICENSES/$text" "$PTREE/licenses/$text"; done
+    install -m 644 "$MANPAGE" "$PTREE/rscc.1"
+    cat > "$PTREE/rscc" <<'LAUNCHER'
+#!/bin/sh
+# Rsync Commander v termináli – prenosná verzia (stačí python3, rsync a ssh).
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec python3 "$DIR/lib/rscc.py" "$@"
+LAUNCHER
+    if [ "$2" = gui ]; then
+        install -m 644 "$ROOT/docs/icon.png" "$PTREE/rsync-commander.png"
+        install -m 644 "$VENV_REQUIREMENTS" "$PTREE/requirements.txt"
+        cat > "$PTREE/rsync-commander" <<'LAUNCHER'
 #!/bin/sh
 # Rsync Commander – prenosná verzia: okno priamo z tohto priečinka (nastavenia a logy v ./data, nič v profile).
 # Treba python3 s PySide6 a cryptography (balíky distribúcie, pozri README.txt), rsync a ssh.
 DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 exec python3 "$DIR/lib/rsync_commander.py" "$@"
 LAUNCHER
-cat > "$PTREE/rscc" <<'LAUNCHER'
-#!/bin/sh
-# Rsync Commander v termináli – prenosná verzia (stačí python3, rsync a ssh).
-DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-exec python3 "$DIR/lib/rscc.py" "$@"
-LAUNCHER
-chmod 755 "$PTREE/rsync-commander" "$PTREE/rscc"
-cat > "$PTREE/README.txt" <<'TEXT'
+        cat > "$PTREE/README.txt" <<'TEXT'
 Rsync Commander – portable version for Linux (x86_64)
 
 Runs straight from this folder, also from a USB stick; settings, favorites and logs stay in ./data (see portable.txt).
   ./rsync-commander     the window (needs python3 with PySide6 and cryptography, rsync, ssh)
-  ./rscc                in the terminal (python3, rsync, ssh)
+  ./rscc                in the terminal, also two panes: ./rscc ui (python3, rsync, ssh)
 On a FAT32 stick (no "executable" flag): sh ./rsync-commander  or  sh ./rscc
 Debian/Ubuntu:  sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtgui python3-pyside6.qtcore python3-cryptography rsync openssh-client
 Fedora:         sudo dnf install python3-pyside6 python3-cryptography rsync openssh-clients
 Arch:           sudo pacman -S pyside6 python-cryptography rsync openssh
+Terminal only, smaller: rsync-commander-<version>-linux-x86_64-cli-portable.tar.gz
 Licenses: LICENSE (MIT); the engine contains the Swift runtime/Foundation and ICU – see the licenses folder;
 Textual and its dependencies (lib/vendor) – MIT, Pygments BSD-2-Clause, typing_extensions PSF-2.0.
 TEXT
-chmod -R u=rwX,go=rX "$PTREE"
-chmod 755 "$PTREE/rsync-commander" "$PTREE/rscc"
-# Skúška: rscc z prenosného priečinka zapíše obľúbené do ./data/config a v domove (~/.config, ~/.cache …) nič.
-CHECK_HOME="$(mktemp -d)"
-cp -a "$PTREE" "$CHECK_HOME/app"
-if ! HOME="$CHECK_HOME" XDG_CONFIG_HOME= XDG_DATA_HOME= XDG_CACHE_HOME= XDG_STATE_HOME= "$CHECK_HOME/app/rscc" fav add "$CHECK_HOME/app" --name "package check" > /dev/null \
-   || [ ! -f "$CHECK_HOME/app/data/config/rsync-commander.ini" ] \
-   || [ -n "$(find "$CHECK_HOME" -mindepth 1 -maxdepth 1 ! -name app)" ]; then
-    echo "Prenosná verzia nezapísala nastavenia do ./data/config." >&2
+    else
+        cat > "$PTREE/README.txt" <<'TEXT'
+Rsync Commander – portable terminal version for Linux (x86_64)
+
+rscc straight from this folder, also from a USB stick; settings, favorites and logs stay in ./data (see portable.txt).
+  ./rscc copy|move|mirror|verify|compare|sum …    commands for scripts and cron (./rscc --help)
+  ./rscc ui                                       two panes like Midnight Commander, also over ssh
+Needs python3, rsync and ssh (no Qt). On a FAT32 stick (no "executable" flag): sh ./rscc
+The window: rsync-commander-<version>-linux-x86_64-portable.tar.gz
+Licenses: LICENSE (MIT); the engine contains the Swift runtime/Foundation and ICU – see the licenses folder;
+Textual and its dependencies (lib/vendor) – MIT, Pygments BSD-2-Clause, typing_extensions PSF-2.0.
+TEXT
+    fi
+    chmod -R u=rwX,go=rX "$PTREE"
+    chmod 755 "$PTREE/rscc"
+    if [ "$2" = gui ]; then chmod 755 "$PTREE/rsync-commander"; fi
+    # Skúška: rscc z prenosného priečinka zapíše obľúbené do ./data/config, skopíruje súbor cez jadro (log v ./data/logs)
+    # a v domove (~/.config, ~/.cache …) nenechá nič.
+    CHECK_HOME="$(mktemp -d)"
+    cp -a "$PTREE" "$CHECK_HOME/app"
+    if ! HOME="$CHECK_HOME" XDG_CONFIG_HOME= XDG_DATA_HOME= XDG_CACHE_HOME= XDG_STATE_HOME= "$CHECK_HOME/app/rscc" fav add "$CHECK_HOME/app" --name "package check" > /dev/null \
+       || ! HOME="$CHECK_HOME" XDG_CONFIG_HOME= XDG_DATA_HOME= XDG_CACHE_HOME= XDG_STATE_HOME= RSYNCCOMMANDER_ENGINE= "$CHECK_HOME/app/rscc" copy "$CHECK_HOME/app/LICENSE" "$CHECK_HOME/app/data/copy-check" > /dev/null \
+       || [ ! -f "$CHECK_HOME/app/data/config/rsync-commander.ini" ] || [ -z "$(ls "$CHECK_HOME/app/data/logs" 2> /dev/null)" ] \
+       || [ -n "$(find "$CHECK_HOME" -mindepth 1 -maxdepth 1 ! -name app)" ]; then
+        echo "Prenosná verzia ($2) nezapísala nastavenia a logy do ./data, nekopírovala alebo zapísala do domova." >&2
+        rm -rf "$CHECK_HOME"
+        exit 1
+    fi
     rm -rf "$CHECK_HOME"
-    exit 1
-fi
-rm -rf "$CHECK_HOME"
-tar -C "$WORK" -czf "$DIST/$PNAME.tar.gz" --owner=0 --group=0 "$PNAME"
-echo "Vytvorené: dist/$PNAME.tar.gz"
+    tar -C "$WORK" -czf "$DIST/$PNAME.tar.gz" --owner=0 --group=0 "$PNAME"
+    echo "Vytvorené: dist/$PNAME.tar.gz"
+}
+portable_tree "rsync-commander-$VERSION-linux-$MACHINE-portable" gui
+portable_tree "rsync-commander-$VERSION-linux-$MACHINE-cli-portable" cli
 
 # --- balík .deb -------------------------------------------------------------------------------------
 if command -v dpkg-deb > /dev/null; then

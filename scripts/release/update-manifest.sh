@@ -24,7 +24,9 @@ folder, version, setup = sys.argv[1:4]
 names = {"windows": setup, "linux": f"rsync-commander-{version}-linux-x86_64.tar.gz",
          "deb": f"rsync-commander_{version}_all.deb", "deb-cli": f"rsync-commander-cli_{version}_amd64.deb", "macos": "RsyncCommander.zip",
          "windows-portable": f"rsync-commander-{version}-windows-x64-portable.zip",
-         "linux-portable": f"rsync-commander-{version}-linux-x86_64-portable.tar.gz"}
+         "linux-portable": f"rsync-commander-{version}-linux-x86_64-portable.tar.gz",
+         "windows-cli-portable": f"rsync-commander-{version}-windows-x64-cli-portable.zip",
+         "linux-cli-portable": f"rsync-commander-{version}-linux-x86_64-cli-portable.tar.gz"}
 missing = [name for name in names.values() if not os.path.isfile(f"{folder}/{name}")]
 if missing:
     # get.sh od 2.8 bez podpísaného súčtu inštaláciu odmietne – manifest musí pokryť všetky súbory.

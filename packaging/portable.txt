@@ -14,7 +14,7 @@ Your SSH keys and known hosts still come from the computer's ~/.ssh folder.
 
 Favorites on the stick are saved as <portable>/... – they keep working when the stick gets another drive letter
 (E:, F:) or mount point. Logs contain file and server names; Settings → Security can delete the logs of finished
-transfers whenever the app closes.
+transfers whenever the app closes (window version).
 
 Updates: the app tells you when a new version is out; download the new zip (or tar.gz) and unpack it over this
 folder – the "data" folder stays.
@@ -39,7 +39,7 @@ Kľúče SSH a známe servery sa naďalej berú z priečinka ~/.ssh počítača.
 
 Obľúbené na kľúči sa ukladajú ako <portable>/... – fungujú, aj keď kľúč dostane iné písmeno disku (E:, F:) alebo iný
 prípojný bod. Logy obsahujú názvy súborov a serverov; v Nastaveniach → Bezpečnosť sa dá zapnúť, aby sa logy dokončených
-prenosov pri zatvorení appky zmazali.
+prenosov pri zatvorení appky zmazali (verzia s oknom).
 
 Aktualizácie: appka oznámi novú verziu; stiahnite nový zip (alebo tar.gz) a rozbaľte ho cez tento priečinok –
 priečinok „data“ ostane.

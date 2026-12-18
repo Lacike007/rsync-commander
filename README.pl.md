@@ -98,7 +98,7 @@ sudo apt update && sudo apt install rsync-commander
 uruchom `Rsync Commander.exe` lub `./rsync-commander`. Ustawienia, ulubione i logi zostają w folderze `data` obok,
 zapisywanie haseł do serwerów jest domyślnie wyłączone, a ulubione na pendrivie działają, nawet gdy dostanie on inną
 literę dysku. Przy pierwszym uruchomieniu SmartScreen w Windows ostrzega przed niepodpisanym programem (Więcej
-informacji → Uruchom mimo to). Zip dla Maca działa z dowolnego miejsca już teraz. Szczegóły: `portable.txt` w archiwum.
+informacji → Uruchom mimo to). Zip dla Maca działa z dowolnego miejsca już teraz. Tylko dla terminala (rscc z dwoma panelami, bez okna), mniejsze: `…-windows-x64-cli-portable.zip` i `…-linux-x86_64-cli-portable.tar.gz`. Szczegóły: `portable.txt` w archiwum.
 
 Więcej: **[docs/INSTALL.md](docs/INSTALL.md)** – wymagania, inne dystrybucje Linuxa, budowanie ze źródeł.
 
