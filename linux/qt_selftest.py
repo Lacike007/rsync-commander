@@ -6157,6 +6157,25 @@ if os.name == "posix":
     check(not any(n.startswith(".rsc-mkv-") for n in os.listdir(_fdir)), "MKV dávka: po zrušení nič nezostalo")
     window.transfers.clear_finished()
 
+# Preložené texty so zástupnými znakmi sa po dosadení nikdy nezobrazia so zdvojeným „%%“ (T() zdvojuje %, preklad má jedno)
+_old_lang, _old_sk = rc.LANG_CODE, rc.SLOVAK
+_doubled: list = []
+try:
+    for _lg in ("en", "fr", "es", "cs", "pl"):
+        rc.LANG_CODE, rc.SLOVAK = _lg, False
+        for _key in rc.EN:
+            _n = len(rc.re.findall(r"%[sd]", _key))
+            if not _n:
+                continue
+            try:
+                _out = rc.T(_key) % tuple("1" if "%d" in _key else "x" for _ in range(_n))
+            except (TypeError, ValueError):
+                continue
+            if "%%" in _out:
+                _doubled.append((_lg, _key))
+finally:
+    rc.LANG_CODE, rc.SLOVAK = _old_lang, _old_sk
+check(not _doubled, f"preklady: žiadny dosadený text nemá zdvojené %% ({_doubled[:3]})")
 window.close()
 check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zatvorenie hlavného okna zastaví TV")
 check(_stop_kwargs and all(k == (True, 5) for k in _stop_kwargs), f"TV: Stop relácie počká na zariadenie ({_stop_kwargs})")
