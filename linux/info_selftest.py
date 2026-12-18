@@ -292,6 +292,77 @@ if POSIX:
         os.mkfifo(str(fifo))
         check(rsc_info.media_info(str(fifo), ok) is None and rsc_info.exif_taken(str(fifo)) is None, "FIFO sa neotvára")
         check(rsc_info.media_info(str(target) + "\0x", ok) is None, "NUL v ceste → None")
+        wl = args[args.index("-format_whitelist") + 1] if "-format_whitelist" in args else ""
+        check(wl == rsc_info.FFPROBE_FORMATS and "matroska" in wl.split(",") and not ({"hls", "concat", "ffconcat", "image2", "image2pipe"} & set(wl.split(","))),
+              "ffprobe: format_whitelist v argumentoch, bez zoznamov skladieb")
+
+        # FIFO podmenený za súbor: čítanie hlavičky sa nesmie zablokovať
+        fifo2 = root / "swap.jpg"
+        os.mkfifo(str(fifo2))
+        box: list = []
+        worker = threading.Thread(target=lambda: box.append(rsc_info._read_head(str(fifo2))), daemon=True)
+        worker.start()
+        worker.join(3)
+        check(not worker.is_alive() and box == [b""], "FIFO: _read_head nič nevráti a nezablokuje sa")
+        link = root / "link.jpg"
+        link.symlink_to(root / "a.jpg")
+        (root / "a.jpg").write_bytes(b"\xff\xd8abc")
+        check(rsc_info._read_head(str(root / "a.jpg")) == b"\xff\xd8abc" and rsc_info._read_head(str(link)) == b"",
+              "_read_head: bežný súbor sa prečíta, odkaz nie")
+
+        # koreň je odkaz na priečinok: nepočíta sa cez neho
+        real = root / "realdir"
+        real.mkdir()
+        (real / "f.bin").write_bytes(b"x" * 100)
+        lnk = root / "linkdir"
+        lnk.symlink_to(real, target_is_directory=True)
+        got = rsc_info.count_folder(str(lnk))
+        check(got is not None and got["files"] == 0 and got["folders"] == 0 and got["bytes"] == 0, "count_folder: koreň-odkaz sa neprechádza")
+        check(rsc_info.count_folder(str(real))["files"] == 1, "count_folder: skutočný priečinok sa počíta")
+        # hranica pripojenia: iné st_dev → priečinok sa počíta, ale nevstupuje sa don
+        real_lstat = os.lstat
+        sub = real / "mnt"
+        sub.mkdir()
+        (sub / "inside.bin").write_bytes(b"y" * 50)
+        class Fake:
+            def __init__(self, st): self._st = st
+            def __getattr__(self, n): return 4242 if n == "st_dev" else getattr(self._st, n)
+        real_scandir = os.scandir
+        class Entry:
+            def __init__(self, e): self._e = e; self.path = e.path; self.name = e.name
+            def stat(self, follow_symlinks=True):
+                st = self._e.stat(follow_symlinks=follow_symlinks)
+                return Fake(st) if self.name == "mnt" else st
+        class Scan:
+            def __init__(self, it): self._it = it
+            def __enter__(self): return self
+            def __exit__(self, *a): self._it.close()
+            def __next__(self): return Entry(next(self._it))
+        os.scandir = lambda p: Scan(real_scandir(p))
+        try:
+            got = rsc_info.count_folder(str(real))
+        finally:
+            os.scandir = real_scandir
+        check(got == {"bytes": 100, "files": 1, "folders": 1, "unreadable": 0}, f"count_folder: pripojenie sa nepočíta dovnútra ({got})")
+
+# --- zobrazenie: cudzie znaky v ceste sa odstránia, skutočná cesta ostáva
+if True:
+    with tempfile.TemporaryDirectory() as tmp:
+        evil = Path(tmp) / ("long" * 40 + "txt\u202egpj.exe")
+        try:
+            evil.write_bytes(b"data")
+            made = True
+        except OSError:
+            made = False
+        if made:
+            info = rsc_info.basic_info(str(evil), with_disk=False)
+            rows = dict(rsc_info.build_rows(info, "x", human=human))
+            shown = rows.get(rsc_info.T("Cesta"), "")
+            check("\u202e" not in shown and "long" * 40 in shown and len(shown) > 80, "zobrazená cesta: bez U+202E a nie skrátená")
+            check(info["path"] == str(evil) and os.path.exists(info["path"]), "surová cesta ostáva pre prístup na disk")
+        rows = dict(rsc_info.build_rows({"kind": "link", "path": "/a", "link_target": "/t\u202earget\x1b[2J", "owner": "o\u202ew"},
+                                        "x", human=human))
+        check(all("\u202e" not in v and "\x1b" not in v for v in rows.values()), "zobrazený cieľ odkazu a vlastník: bez riadiacich znakov")
 
 print("hotovo" if not failed else f"zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

@@ -1141,7 +1141,11 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }
 
     /// Otvorené okno Informácie ide za výberom v aktívnom paneli.
+    private var infoRefreshWork: DispatchWorkItem?
+
     private func refreshInfoIfVisible() {
+        infoRefreshWork?.cancel()
+        infoRefreshWork = nil
         guard FileInfoWindow.shared.isVisible, table.window?.firstResponder === table else { return }
         showInfo()
     }
@@ -1482,7 +1486,6 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         table.reloadData()
         table.deselectAll(nil)
         select(names: keep, scroll: false)
-        refreshInfoIfVisible()
         updateFooter()
         onSelectionChange?()
     }
@@ -1773,6 +1776,13 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     func tableViewSelectionDidChange(_ notification: Notification) {
         restyleVisibleRows()
+        if FileInfoWindow.shared.isVisible {
+            // Oneskorenie 0,15 s: pri držaní šípky sa nezačne počítanie pre každý riadok.
+            infoRefreshWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in self?.refreshInfoIfVisible() }
+            infoRefreshWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: work)
+        }
         if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
             panel.reloadData()
         }

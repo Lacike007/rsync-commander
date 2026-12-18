@@ -935,6 +935,11 @@ if (modeFlag("--info-selftest") != nil) {
     let cancelled = SizeRun()
     cancelled.cancel()
     check(FileInfo.countFolder(base, run: cancelled, progress: { _ in }) == nil, "počítanie sa dá zrušiť")
+    let linkRoot = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-info-link-\(Platform.pid)").path
+    try? fm.createSymbolicLink(atPath: linkRoot, withDestinationPath: base)
+    let linked = FileInfo.countFolder(linkRoot, run: SizeRun(), progress: { _ in })
+    check(linked != nil && linked?.files == 0 && linked?.folders == 0 && linked?.bytes == 0, "odkaz na priečinok sa pri počítaní nenasleduje \(String(describing: linked))")
+    try? fm.removeItem(atPath: linkRoot)
     try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: base + "/locked")
     try? fm.removeItem(atPath: base)
     if let ffprobe = Whisper.tool("ffprobe") {

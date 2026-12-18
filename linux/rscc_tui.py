@@ -2765,6 +2765,25 @@ def informer():
     return rsc_info
 
 
+def _windows_registry_path() -> list[str]:
+    """Windows: PATH používateľa a počítača z registra (rozbalené %PREMENNÉ%), ako windows_registry_path v okne appky."""
+    try:
+        import winreg  # type: ignore[import-not-found]
+    except ImportError:
+        return []
+    found: list[str] = []
+    for hive, sub in ((winreg.HKEY_CURRENT_USER, "Environment"),
+                      (winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment")):
+        try:
+            with winreg.OpenKey(hive, sub) as key:
+                value, _kind = winreg.QueryValueEx(key, "Path")
+        except OSError:
+            continue
+        if isinstance(value, str):
+            found += [os.path.expandvars(part.strip().strip('"')) for part in value.split(os.pathsep)]
+    return found
+
+
 def find_ffprobe() -> str | None:
     """ffprobe (súčasť ffmpeg) rovnako opatrne ako whisper_tool v okne: na Windowse nie shutil.which (hľadá aj v aktuálnom
     priečinku, takže podhodený ffprobe.exe by sa spustil), len položky PATH a známe priečinky s plnou cestou a len .exe."""
@@ -2773,10 +2792,15 @@ def find_ffprobe() -> str | None:
         found = shutil.which("ffprobe") or shutil.which("ffprobe", path=os.pathsep.join(
             [os.path.join(home, ".local", "bin"), os.path.join(home, "bin"), "/usr/local/bin", "/usr/bin"]))
         return os.path.abspath(found) if found else None
+    home = os.path.expanduser("~")
     folders = [os.path.expandvars(e.strip().strip('"')) for e in os.environ.get("PATH", "").split(os.pathsep)]
+    folders += _windows_registry_path()   # PATH z registra: ffmpeg nainštalovaný počas behu sa nájde bez reštartu
+    folders += [os.path.join(home, ".local", "bin"), os.path.join(home, "bin")]
     local = os.environ.get("LOCALAPPDATA")
     if local:
-        folders.append(os.path.join(local, "Microsoft", "WinGet", "Links"))
+        folders += [os.path.join(local, "whisper.cpp"), os.path.join(local, "whisper.cpp", "bin"),
+                    os.path.join(local, "whisper.cpp", "rsync-commander"),
+                    os.path.join(local, "Microsoft", "WinGet", "Links")]
     here = os.path.normcase(os.path.realpath(os.getcwd()))
     for folder in folders:
         if not folder or not os.path.isabs(folder) or not os.path.splitdrive(folder)[0] \
@@ -2820,15 +2844,20 @@ class InfoScreen(Dialog):
         if self.job is not None:
             self.run_job(self.job, self.cancel)
 
-    @work(thread=True, exclusive=True, group="info")
     def run_job(self, job: tuple, cancel: threading.Event) -> None:
+        """Blokujúca práca beží v obyčajnom démonovom vlákne (Textual worker nie je démon a pri čakaní na disk by zdržal
+        koniec `rscc ui`); výsledky sa doručia cez call_from_thread, zastarané (iné `cancel`) sa zahodia."""
+        app = self.app
+        threading.Thread(target=self._run_job_thread, args=(app, job, cancel), daemon=True).start()
+
+    def _run_job_thread(self, app, job: tuple, cancel: threading.Event) -> None:
         module = informer()
 
         def emit(stage: str, data) -> None:
             if cancel.is_set():
                 return
             try:
-                self.app.call_from_thread(self.delivered, cancel, stage, data)
+                app.call_from_thread(self.delivered, cancel, stage, data)
             except Exception:  # noqa: BLE001 – aplikácia už končí
                 pass
         try:

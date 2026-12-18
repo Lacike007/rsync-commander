@@ -198,11 +198,16 @@ enum FileInfo {
         return rows
     }
 
+    /// Len bežné formáty videa a zvuku: zoznamy skladieb (hls, concat) by ffprobe nechali otvárať iné súbory.
+    /// Rovnaký zoznam ako FFPROBE_FORMATS v linux/rsc_info.py.
+    static let probeFormats = "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts,mpeg,flv,ogg,wav,flac,mp3,aac,ac3,eac3,dts,asf,aiff,amr,ape,wv"
+
     /// Spustí ffprobe bez shellu, bez vstupu, s časovým limitom 10 s a výstupom najviac 1 MiB. Nil pri chybe či prekročení.
     static func runProbe(ffprobe: String, path: String, run: SizeRun) -> Data? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: ffprobe)
-        process.arguments = ["-v", "error", "-hide_banner", "-protocol_whitelist", "file", "-print_format", "json",
+        process.arguments = ["-v", "error", "-hide_banner", "-protocol_whitelist", "file",
+                             "-format_whitelist", Self.probeFormats, "-print_format", "json",
                              "-show_format", "-show_streams", "--", "file:" + path]
         let out = Pipe()
         process.standardOutput = out
@@ -237,6 +242,10 @@ enum FileInfo {
     /// raz za 0,3 s z pracovného vlákna. Pri zrušení vráti nil.
     static func countFolder(_ path: String, run: SizeRun, progress: @escaping (Tally) -> Void) -> Tally? {
         var tally = Tally()
+        var rootStat = stat()
+        // Odkaz na priečinok sa cez odkaz nepočíta (ukáže sa ako odkaz); prázdny výsledok.
+        guard lstat(path, &rootStat) == 0, (rootStat.st_mode & S_IFMT) != S_IFLNK else { return run.isCancelled ? nil : Tally() }
+        let rootDevice = rootStat.st_dev
         let keys: [URLResourceKey] = [.isRegularFileKey, .isDirectoryKey, .fileSizeKey]
         guard let walker = FileManager.default.enumerator(at: URL(fileURLWithPath: path, isDirectory: true),
                                                           includingPropertiesForKeys: keys,
@@ -246,8 +255,12 @@ enum FileInfo {
         for case let url as URL in walker {
             if run.isCancelled { return nil }
             if let values = try? url.resourceValues(forKeys: Set(keys)) {
-                if values.isDirectory == true { tally.folders += 1 }
-                else {
+                if values.isDirectory == true {
+                    tally.folders += 1
+                    // Prípojný bod (iný zväzok): počíta sa ako priečinok, ale dnu sa nevchádza.
+                    var st = stat()
+                    if lstat(url.path, &st) != 0 || st.st_dev != rootDevice { walker.skipDescendants() }
+                } else {
                     tally.files += 1
                     if values.isRegularFile == true { tally.bytes += Int64(values.fileSize ?? 0) }
                 }
@@ -284,6 +297,9 @@ final class FileInfoWindow: NSObject, NSWindowDelegate {
     private var generation = 0
     private var run = SizeRun()
     /// Disk môže visieť (mŕtvy sieťový disk), preto má vlastnú frontu a nezdržiava ostatné.
+    private static let maxDiskJobs = 2
+    private var diskJobs = 0   // len z hlavného vlákna
+
     private let queue = DispatchQueue(label: "rsc.info", qos: .userInitiated, attributes: .concurrent)
 
     var isVisible: Bool { panel.isVisible }
@@ -348,6 +364,8 @@ final class FileInfoWindow: NSObject, NSWindowDelegate {
         run = SizeRun()
         let myRun = run
         if !panel.isVisible { panel.orderFront(nil) }
+        // Najviac 2 diskové úlohy naraz (zaseknutý stat sa nedá zrušiť); bez voľného miesta len údaje zo zoznamu.
+        let plainLocal = plainLocal && diskJobs < Self.maxDiskJobs
         switch entries.count {
         case 0:
             setContent(name: L("Nič nie je označené"), icon: NSWorkspace.shared.icon(for: .data), rows: [])
@@ -396,9 +414,13 @@ final class FileInfoWindow: NSObject, NSWindowDelegate {
         setContent(name: L("Označené položky"), icon: NSWorkspace.shared.icon(for: .data), rows: rows)
         guard plainLocal, !folders.isEmpty else { return }
         let paths = folders.map { $0.path }
+        diskJobs += 1
         queue.async { [weak self] in
+            defer { DispatchQueue.main.async { self?.diskJobs -= 1 } }
             var total = FileInfo.Tally(bytes: known, files: files.count)
             for path in paths {
+                var st = stat()
+                if lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFLNK { total.files += 1; continue }
                 let base = total
                 guard let done = FileInfo.countFolder(path, run: run, progress: { part in
                     var shown = base
@@ -425,7 +447,9 @@ final class FileInfoWindow: NSObject, NSWindowDelegate {
         // Hneď ukážeme názov a cestu; zvyšok príde z pozadia.
         setContent(name: name, icon: genericIcon(name: name, isDirectory: entry.isDirectory),
                    rows: [InfoRow(label: L("Cesta"), value: FileInfo.clean(path, limit: 4096))])
+        diskJobs += 1
         queue.async { [weak self] in
+            defer { DispatchQueue.main.async { self?.diskJobs -= 1 } }
             let found = Self.gather(path: path, name: name)
             DispatchQueue.main.async {
                 guard let self, self.generation == mine else { return }

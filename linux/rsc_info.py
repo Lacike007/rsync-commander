@@ -36,6 +36,9 @@ NBSP = " "
 ASCII_SEP = " · "
 FFPROBE_TIMEOUT = 10.0
 FFPROBE_MAX_OUTPUT = 1 << 20      # 1 MiB
+# Len skutočné súbory s médiami: zoznamy skladieb a spájanie (hls, concat, ffconcat, image2) tu nie sú, takže ich ffprobe odmietne.
+FFPROBE_FORMATS = ("matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts,mpeg,flv,ogg,wav,flac,mp3,aac,ac3,eac3,dts,asf,"
+                   "aiff,amr,ape,wv")
 EXIF_READ = 256 * 1024
 TEXT_CAP = 80
 MAX_STREAMS = 64
@@ -63,12 +66,13 @@ def is_image_name(name: str) -> bool:
     return _ext(name) in IMAGE_EXT
 
 
-def clean_text(value, cap: int = TEXT_CAP) -> str:
-    """Text z cudzieho súboru (ffprobe, EXIF): bez riadiacich a formátovacích znakov, najviac `cap` znakov."""
+def clean_text(value, cap: int | None = TEXT_CAP) -> str:
+    """Text z cudzieho súboru (ffprobe, EXIF): bez riadiacich a formátovacích znakov (aj obojsmerných prepisov), najviac
+    `cap` znakov (None = bez obmedzenia, pre cesty)."""
     if not isinstance(value, str):
         return ""
     out = "".join(ch for ch in value if unicodedata.category(ch)[0] != "C" and unicodedata.category(ch) not in ("Zl", "Zp"))
-    return out.strip()[:cap]
+    return out.strip() if cap is None else out.strip()[:cap]
 
 
 # ---------------------------------------------------------------- formátovanie
@@ -185,7 +189,10 @@ def build_rows(info: dict, type_text: str = "", count: dict | None = None, media
         if value not in (None, ""):
             rows.append((label, str(value)))
 
-    add(T("Cesta"), info.get("path"))
+    def shown(value) -> str:   # cudzie texty (cesta, cieľ odkazu, vlastník, bod pripojenia): bez riadiacich a obojsmerných znakov
+        return clean_text(value, None)   # type: ignore[arg-type]
+
+    add(T("Cesta"), shown(info.get("path")))
     if info.get("kind") == "link":
         add(T("Typ"), T("Odkaz → %s") % type_text if type_text else T("Odkaz"))
     else:
@@ -198,16 +205,18 @@ def build_rows(info: dict, type_text: str = "", count: dict | None = None, media
         octal = info.get("mode_octal")
         add(T("Práva"), f"{info['mode_str']} ({octal})" if octal else info["mode_str"])
     if info.get("owner"):
-        add(T("Vlastník"), f"{info['owner']} : {info['group']}" if info.get("group") else info["owner"])
+        owner = shown(info["owner"])
+        group = shown(info.get("group"))
+        add(T("Vlastník"), f"{owner} : {group}" if group else owner)
     attrs = info.get("attrs") or []
     if attrs:
         names = {"readonly": T("Len na čítanie"), "hidden": T("Skrytý"), "system": T("Systémový")}
         add(T("Atribúty"), ", ".join(names[a] for a in attrs if a in names))
-    add(T("Odkaz na"), info.get("link_target"))
+    add(T("Odkaz na"), shown(info.get("link_target")))
     if info.get("mount"):
-        disk = [info["mount"]]
+        disk = [shown(info["mount"])]
         if info.get("fstype"):
-            disk.append(info["fstype"])
+            disk.append(shown(info["fstype"]))
         if info.get("disk_total"):
             disk.append(T("voľných %s z %s") % (human(info.get("disk_free", 0)), human(info["disk_total"])))
         add(T("Disk"), ASCII_SEP.join(disk))
@@ -360,6 +369,14 @@ def count_folder(path: str, cancel: threading.Event | None = None,
     Vráti None, keď ju zrušil `cancel`. Počas behu volá `progress(priebežný slovník)` najviac raz za `interval` sekúnd.
     Odkaz (aj spojenie – junction – na Windowse) sa počíta ako súbor s veľkosťou odkazu, nevstupuje sa don."""
     total = {"bytes": 0, "files": 0, "folders": 0, "unreadable": 0}
+    try:
+        root = os.lstat(path)
+    except OSError:
+        total["unreadable"] += 1
+        return total
+    if not stat_mod.S_ISDIR(root.st_mode) or (getattr(root, "st_file_attributes", 0) & 0x400):
+        return total   # odkaz (symlink, junction) ani nie-priečinok sa neprechádza
+    root_dev = root.st_dev
     stack = [path]
     last = time.monotonic()
     while stack:
@@ -389,7 +406,8 @@ def count_folder(path: str, cancel: threading.Event | None = None,
                     continue
                 if stat_mod.S_ISDIR(st.st_mode) and not (getattr(st, "st_file_attributes", 0) & 0x400):
                     total["folders"] += 1
-                    stack.append(entry.path)
+                    if st.st_dev == root_dev:   # iný disk (pripojenie) sa počíta ako priečinok, ale nevstupuje sa don
+                        stack.append(entry.path)
                 else:
                     total["files"] += 1
                     total["bytes"] += int(st.st_size)
@@ -499,7 +517,8 @@ def media_info(path: str, ffprobe: str, timeout: float = FFPROBE_TIMEOUT, cancel
         full = os.path.abspath(path)
         if not stat_mod.S_ISREG(os.lstat(full).st_mode):
             return None
-        command = [ffprobe, "-v", "error", "-hide_banner", "-protocol_whitelist", "file", "-print_format", "json",
+        command = [ffprobe, "-v", "error", "-hide_banner", "-protocol_whitelist", "file", "-format_whitelist", FFPROBE_FORMATS,
+                   "-print_format", "json",
                    "-show_format", "-show_streams", "--", "file:" + full]
         kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.DEVNULL}
         if ON_WINDOWS:
@@ -567,13 +586,21 @@ def media_info(path: str, ffprobe: str, timeout: float = FFPROBE_TIMEOUT, cancel
 
 def _read_head(path: str, limit: int = EXIF_READ) -> bytes:
     """Prvých `limit` bajtov bežného súboru (FIFO a zariadenia sa neotvárajú)."""
+    flags = (os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+             | getattr(os, "O_CLOEXEC", 0))
     try:
-        if not stat_mod.S_ISREG(os.lstat(path).st_mode):
+        fd = os.open(path, flags)   # O_NONBLOCK: súbor podmenený za FIFO sa neotvorí nadlho
+    except (OSError, ValueError):
+        return b""
+    try:
+        if not stat_mod.S_ISREG(os.fstat(fd).st_mode):
             return b""
-        with open(path, "rb") as handle:
+        with os.fdopen(fd, "rb", closefd=False) as handle:
             return handle.read(limit)
     except (OSError, ValueError):
         return b""
+    finally:
+        os.close(fd)
 
 
 def _exif_from_jpeg(data: bytes) -> str | None:

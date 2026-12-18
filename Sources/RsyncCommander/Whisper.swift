@@ -86,7 +86,7 @@ enum Whisper {
     }
 
     static func tool(_ name: String) -> String? {
-        for dir in searchPath {
+        for dir in searchPath where dir.hasPrefix("/") {
             let path = (dir as NSString).appendingPathComponent(name)
             if FileManager.default.isExecutableFile(atPath: path) { return path }
         }
