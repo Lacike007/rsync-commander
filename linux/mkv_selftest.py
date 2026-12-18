@@ -368,6 +368,56 @@ try:
         check(res[3], "run_gui: zrušenie tesne pred skončením sa neprehliadne")
         res2 = mkv.remux(quick, str(film), TRACKS, {0, 1}, {1}, lambda v: late.set(), late)
         check(res2["cancelled"] and not res2["ok"] and not any(p.name.startswith(".rsc-mkv-") for p in tmp.iterdir()), "remux: výsledok po zrušení sa zahodí")
+        # uloženie zlyhá z iného dôvodu než obsadené meno: hotový súbor sa nezmaže
+        import errno as _e2
+        okmerge = fake("ok-merge2", 'echo hotovy > "$3"\n')
+        for f in tmp.glob(film.stem + " (upravené*"):
+            f.unlink()
+        real_pub = mkv._link_new
+        calls = {"n": 0}
+        def flaky(a, b):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise OSError(_e2.EIO, "io")
+            return real_pub(a, b)
+        mkv._link_new = flaky
+        try:
+            res = mkv.remux(okmerge, str(film), TRACKS, {0, 1}, {1}, None, None)
+        finally:
+            mkv._link_new = real_pub
+        rescued = list(tmp.glob(film.stem + " (upravené – nedokončené uloženie*"))
+        check(not res["ok"] and len(rescued) == 1 and rescued[0].read_text() == "hotovy\n" and "nedokončené uloženie" in res["error"]
+              and not any(p.name.startswith(".rsc-mkv-") for p in tmp.iterdir()), f"remux: hotový súbor dostal viditeľné meno ({res['error']})")
+        rescued[0].unlink()
+        mkv._link_new = lambda a, b: (_ for _ in ()).throw(OSError(_e2.EIO, "io"))
+        try:
+            res = mkv.remux(okmerge, str(film), TRACKS, {0, 1}, {1}, None, None)
+        finally:
+            mkv._link_new = real_pub
+        kept_dirs = [p for p in tmp.iterdir() if p.name.startswith(".rsc-mkv-")]
+        check(not res["ok"] and len(kept_dirs) == 1 and (kept_dirs[0] / "out.mkv").read_text() == "hotovy\n" and str(kept_dirs[0]) in res["error"],
+              "remux: ak nejde ani záchrana, ostane pracovný priečinok a ohlási sa jeho cesta")
+        shutil.rmtree(kept_dirs[0])
+        exfake = fake("ok-extract2", 'shift 3\nfor spec in "$@"; do echo sub > "${spec#*:}"; done\n')
+        two_subs = [{"id": 30, "type": "subtitles", "lang": "q1", "codec_id": "S_TEXT/UTF8", "forced": False},
+                    {"id": 31, "type": "subtitles", "lang": "q2", "codec_id": "S_TEXT/UTF8", "forced": False}]
+        calls["n"] = 0
+        def flaky2(a, b):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise OSError(_e2.EIO, "io")
+            return real_pub(a, b)
+        mkv._link_new = flaky2
+        try:
+            res = mkv.extract(exfake, str(film), two_subs, {30, 31}, None, None)
+        finally:
+            mkv._link_new = real_pub
+        kept_dirs = [p for p in tmp.iterdir() if p.name.startswith(".rsc-mkv-")]
+        check(not res["ok"] and len(res["paths"]) == 1 and Path(res["paths"][0]).exists() and len(kept_dirs) == 1 and (kept_dirs[0] / (film.stem + ".q2.srt")).exists(),
+              "extract: zverejnené súbory aj pracovný priečinok ostali")
+        for p in res["paths"]:
+            os.remove(p)
+        shutil.rmtree(kept_dirs[0])
         # `mkvmerge -J`: príliš dlhý výstup sa zabije hneď; zrušenie funguje
         big = fake("big-j", 'head -c 40000000 /dev/zero\nsleep 30\n')
         t0 = time.time()

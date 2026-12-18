@@ -474,6 +474,23 @@ def _publish_numbered(tmp: str, path: str) -> str:
     raise MkvError(T("Nepodarilo sa nájsť voľné meno súboru."))
 
 
+def _rescue_finished(part: str, src: str, reason: str) -> tuple[str, bool]:
+    """Hotový súbor sa nepodarilo uložiť z iného dôvodu než „meno je obsadené“: nikdy sa nezmaže. Pokúsi sa ho dať na
+    viditeľné meno „<názov> (upravené – nedokončené uloženie).<prípona>“ vedľa filmu; inak ostane pracovný priečinok.
+    Vráti (správa, ponechať pracovný priečinok)."""
+    stem, ext = os.path.splitext(os.path.abspath(src))
+    for n in range(1, 100):
+        target = f"{stem} (upravené – nedokončené uloženie{'' if n == 1 else ' ' + str(n)}){ext.lower()}"
+        try:
+            _link_new(part, target)
+        except FileExistsError:
+            continue
+        except OSError:
+            break
+        return T("Hotový súbor sa nepodarilo uložiť: %s. Ostal ako „%s“.") % (reason, target), False
+    return T("Hotový súbor sa nepodarilo uložiť: %s. Ostal v dočasnom priečinku „%s“.") % (reason, os.path.dirname(part)), True
+
+
 def remux(mkvmerge: str, src: str, tracks: list[dict], keep_ids, default_ids,
           progress: Callable[[int], None] | None = None, cancel: threading.Event | None = None) -> dict:
     """Uloží nový súbor bez odškrtnutých stôp. Vráti {"ok", "paths", "warnings", "error", "cancelled"}."""
@@ -488,6 +505,7 @@ def remux(mkvmerge: str, src: str, tracks: list[dict], keep_ids, default_ids,
         result["error"] = str(error)
         return result
     part = os.path.join(work, "out" + os.path.splitext(out)[1])
+    keep_work = False
     try:
         try:
             code, warnings, errors, cancelled = run_gui(remux_args(mkvmerge, src, part, tracks, keep_ids, default_ids), progress, cancel)
@@ -503,13 +521,17 @@ def remux(mkvmerge: str, src: str, tracks: list[dict], keep_ids, default_ids,
             return result
         try:
             final = _publish(part, out)
-        except (OSError, MkvError) as error:
+        except MkvError as error:
             result["error"] = str(error)
+            return result
+        except OSError as error:
+            result["error"], keep_work = _rescue_finished(part, src, str(error))
             return result
         result.update(ok=True, paths=[final])
         return result
     finally:
-        _remove_workdir(work)
+        if not keep_work:
+            _remove_workdir(work)
 
 
 def extract(mkvextract: str, src: str, tracks: list[dict], ids, progress: Callable[[int], None] | None = None,
@@ -527,6 +549,7 @@ def extract(mkvextract: str, src: str, tracks: list[dict], ids, progress: Callab
         return result
     tmp_targets = [(tid, os.path.join(work, os.path.basename(p))) for tid, p in targets]
     published: list[str] = []
+    keep_work = False
     try:
         try:
             code, warnings, errors, cancelled = run_gui(extract_args(mkvextract, src, tmp_targets), progress, cancel)
@@ -552,11 +575,17 @@ def extract(mkvextract: str, src: str, tracks: list[dict], ids, progress: Callab
                     except FileExistsError:
                         raise MkvError(T("Nepodarilo sa nájsť voľné meno súboru."))
                     published.append(companion)
-        except (OSError, MkvError) as error:
+        except MkvError as error:   # meno obsadené: čo vzniklo v tomto behu sa zmaže
             _remove(*published)
             result["error"] = str(error)
+            return result
+        except OSError as error:   # iná chyba: nič sa nemaže, hotové súbory ostanú a zvyšok v pracovnom priečinku
+            keep_work = True
+            result["paths"] = published
+            result["error"] = T("Hotový súbor sa nepodarilo uložiť: %s. Ostal v dočasnom priečinku „%s“.") % (error, work)
             return result
         result.update(ok=True, paths=published)
         return result
     finally:
-        _remove_workdir(work)
+        if not keep_work:
+            _remove_workdir(work)
