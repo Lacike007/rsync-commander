@@ -486,6 +486,34 @@ EN = {
     "Skok na čas (mm:ss alebo h:mm:ss, Enter): ": "Jump to time (mm:ss or h:mm:ss, Enter): ",
     "Súbor neexistuje: %s": "The file does not exist: %s",
     "Zoznam súborov je neplatný.": "The file list is invalid.",
+    "Heslo sa nikdy nezadáva ako argument príkazu (bolo by vidno v zozname procesov a v histórii shellu). Napíšte ho na výzvu, alebo ho pošlite na stdin s --password-stdin.": "A password is never given as a command argument (it would be visible in the process list and in the shell history). Type it at the prompt, or send it on stdin with --password-stdin.",
+    "Heslo sa tu nedá opýtať (vstup nie je terminál). Pošlite ho na stdin s --password-stdin.": "The password cannot be asked for here (the input is not a terminal). Send it on stdin with --password-stdin.",
+    "Heslo: ": "Password: ",
+    "Heslo znova: ": "Password again: ",
+    "Heslá sa nezhodujú.": "The passwords do not match.",
+    "--password-stdin: na vstupe nie je heslo.": "--password-stdin: there is no password on the input.",
+    "%s: len súbory na tomto počítači (%s je na serveri).": "%s: only files on this computer (%s is on a server).",
+    "Použitie: rscc pdf info|split|pages|rotate|compress|lock|unlock SÚBOR… (pomoc: rscc pdf --help)": "Usage: rscc pdf info|split|pages|rotate|compress|lock|unlock FILE… (help: rscc pdf --help)",
+    "Použitie: rscc pdf %s SÚBOR… (pomoc: rscc pdf --help)": "Usage: rscc pdf %s FILE… (help: rscc pdf --help)",
+    "pdf pages: chýba --pages (napríklad --pages 1-3,7).": "pdf pages: --pages is missing (for example --pages 1-3,7).",
+    "pdf rotate: chýba --angle 90, 180 alebo 270.": "pdf rotate: --angle 90, 180 or 270 is missing.",
+    "pdf compress: --quality môže byť small, medium alebo print.": "pdf compress: --quality can be small, medium or print.",
+    "pdf split: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes.": "pdf split: cannot ask here. If you want it that way, add --yes.",
+    "zamknuté heslom": "locked with a password",
+    "strán: %d": "pages: %d",
+    "zlyhalo": "failed",
+    "Nainštalujete ho príkazom: %s": "You can install it with: %s",
+    "Použitie: rscc mkv info|keep|subs SÚBOR… (pomoc: rscc mkv --help)": "Usage: rscc mkv info|keep|subs FILE… (help: rscc mkv --help)",
+    "Použitie: rscc mkv %s SÚBOR… (pomoc: rscc mkv --help)": "Usage: rscc mkv %s FILE… (help: rscc mkv --help)",
+    "mkv keep: --tracks sa nedá spojiť s --audio ani --subs.": "mkv keep: --tracks cannot be combined with --audio or --subs.",
+    "mkv keep: povedzte, čo ponechať (--audio, --subs alebo --tracks).": "mkv keep: say what to keep (--audio, --subs or --tracks).",
+    "mkv subs: --tracks sa nedá spojiť s --lang.": "mkv subs: --tracks cannot be combined with --lang.",
+    "Stopa „%s“ v súbore nie je (zoznam: rscc mkv info).": "There is no track “%s” in the file (list: rscc mkv info).",
+    "V súbore nie je stopa s jazykom „%s“ (zoznam: rscc mkv info).": "There is no track in the language “%s” in the file (list: rscc mkv info).",
+    "--default: predvolená stopa musí byť medzi ponechanými.": "--default: the default track must be among the kept ones.",
+    "„%s“: všetky stopy sa ponechávajú, nie je čo odstrániť.": "“%s”: all tracks are kept, there is nothing to remove.",
+    "„%s“: nie sú v ňom žiadne titulky na uloženie.": "“%s”: it has no subtitles to save.",
+    "mkv subs: stopa %s nie je titulková.": "mkv subs: track %s is not a subtitle track.",
 }
 
 LANG_CODE = "en"
@@ -2845,6 +2873,382 @@ def cmd_fav(args: list[str]) -> int:
     return EXIT_OK
 
 
+# MARK: - PDF a videá MKV (rsc_pdf.py, rsc_mkv.py) -------------------------------------------------
+# To isté ako v okne appky: rscc pdf split|pages|rotate|compress|lock|unlock|info, rscc mkv info|keep|subs. Originál sa nikdy
+# neprepíše (výsledok vzniká vedľa neho). Heslo sa nikdy neberie z príkazového riadku (bolo by vidno v `ps` a v histórii shellu):
+# pýta sa na výzvu bez ozveny (pri zamknutí dvakrát), alebo sa číta z prvého riadku stdin s --password-stdin.
+
+PDF_ACTIONS = ("info", "split", "pages", "rotate", "compress", "lock", "unlock")
+PDF_ANGLES = ("90", "180", "270")
+PDF_QUALITIES = ("small", "medium", "print")
+PASSWORD_OPTIONS = {"--password", "--passwd", "--pass", "--pw", "--heslo", "-p"}
+
+
+def pdf_engine():
+    import rsc_pdf
+    rsc_pdf.T = T
+    rsc_pdf.human_size = human_size
+    EN.update(rsc_pdf.EN_TEXTS)
+    return rsc_pdf
+
+
+def refuse_password_arguments(args: list[str]) -> None:
+    """Heslo ako argument príkazu sa odmietne vždy (aj `--password=…`): v zozname procesov by ho videl každý používateľ."""
+    for arg in args:
+        if arg == "--":
+            return
+        if arg.split("=", 1)[0] in PASSWORD_OPTIONS:
+            raise UsageError(T("Heslo sa nikdy nezadáva ako argument príkazu (bolo by vidno v zozname procesov a v histórii shellu). "
+                               "Napíšte ho na výzvu, alebo ho pošlite na stdin s --password-stdin."))
+
+
+def read_password(from_stdin: bool, confirm: bool) -> str:
+    """Z prvého riadku stdin (--password-stdin), inak na výzvu bez ozveny (pri `confirm` dvakrát, hesla sa musia zhodovať)."""
+    if from_stdin:
+        line = sys.stdin.readline()
+        if not line:
+            raise UsageError(T("--password-stdin: na vstupe nie je heslo."))
+        return line.rstrip("\r\n")
+    if not is_terminal(sys.stdin):
+        raise UsageError(T("Heslo sa tu nedá opýtať (vstup nie je terminál). Pošlite ho na stdin s --password-stdin."))
+    try:
+        first = getpass.getpass(T("Heslo: "))
+        if confirm and getpass.getpass(T("Heslo znova: ")) != first:
+            raise UsageError(T("Heslá sa nezhodujú."))
+    except (EOFError, KeyboardInterrupt) as stop:
+        if isinstance(stop, KeyboardInterrupt):
+            raise
+        raise UsageError(T("--password-stdin: na vstupe nie je heslo.")) from stop
+    return first
+
+
+def local_file(command: str, target: str) -> str:
+    """Súbor z príkazu: len na tomto počítači (nie server:/cesta); +obľúbená sa rozbalí; absolútna cesta."""
+    resolved = Favorites.resolve(target)
+    if is_remote(resolved):
+        raise UsageError(T("%s: len súbory na tomto počítači (%s je na serveri).") % (command, target))
+    return os.path.abspath(os.path.expanduser(resolved))
+
+
+def result_lines(command: str, results: list[dict], as_json: bool) -> int:
+    """Výsledky po súboroch: vytvorené cesty na stdout (jedna na riadok), chyby na stderr; --json jeden objekt."""
+    failed = [r for r in results if not r.get("ok")]
+    if as_json:
+        print(json.dumps({"command": command, "results": results}, ensure_ascii=False))
+    for item in results:
+        if item.get("ok"):
+            if not as_json:
+                for path in item.get("created", []):
+                    print(safe(path))
+                if item.get("note"):
+                    Out().line("! " + safe(item["note"]), "warn")
+        else:
+            fail(safe(item.get("error") or T("zlyhalo")))
+    return EXIT_FAILED if failed else EXIT_OK
+
+
+def cmd_pdf(args: list[str]) -> int:
+    refuse_password_arguments(args)
+    if args[:1] in (["--help"], ["-h"], ["help"]) or (args and args[0] in PDF_ACTIONS and {"--help", "-h"} & set(args[1:])):
+        print(help_text("pdf"))
+        return EXIT_OK
+    if not args or args[0] not in PDF_ACTIONS:
+        raise UsageError(T("Použitie: rscc pdf info|split|pages|rotate|compress|lock|unlock SÚBOR… (pomoc: rscc pdf --help)"))
+    action = args[0]
+    valued = {"pages": ("--pages",), "rotate": ("--angle", "--pages"), "compress": ("--quality",)}.get(action, ())
+    flags = {"--json", "--help", "-h"} | ({"--yes", "-y"} if action == "split" else set()) \
+        | ({"--password-stdin"} if action in ("lock", "unlock") else set())
+    positional, options = parse("pdf " + action, args[1:], flags, valued=valued)
+    if not positional:
+        raise UsageError(T("Použitie: rscc pdf %s SÚBOR… (pomoc: rscc pdf --help)") % action)
+    pages = (options.get("--pages") or [""])[-1]
+    angle = (options.get("--angle") or [""])[-1]
+    quality = (options.get("--quality") or ["medium"])[-1]
+    if action == "pages" and not pages.strip():
+        raise UsageError(T("pdf pages: chýba --pages (napríklad --pages 1-3,7)."))
+    if action == "rotate" and angle not in PDF_ANGLES:
+        raise UsageError(T("pdf rotate: chýba --angle 90, 180 alebo 270."))
+    if action == "compress" and quality not in PDF_QUALITIES:
+        raise UsageError(T("pdf compress: --quality môže byť small, medium alebo print."))
+    paths = [local_file("pdf", p) for p in positional]
+    engine = pdf_engine()
+    missing = next((p for p in paths if not os.path.isfile(p)), None)
+    if missing is not None:
+        fail(T("%s: neexistuje") % missing)
+        return EXIT_FAILED
+    problem = engine.pdf_tools_problem()
+    if problem:
+        fail(problem)
+        return EXIT_FAILED
+    as_json = bool(options.get("--json"))
+    password = ""
+    if action in ("lock", "unlock"):
+        password = read_password(bool(options.get("--password-stdin")), confirm=action == "lock")
+    if action == "split":
+        lines = engine.pdf_split_warnings(paths)
+        if lines and not (options.get("--yes") or options.get("-y")):
+            if not is_terminal(sys.stdin):
+                fail(T("pdf split: tu sa nedá opýtať. Ak to tak chcete, pridajte --yes."))
+                return EXIT_USAGE
+            print("\n".join(safe(line) for line in lines))
+            try:
+                answer = input(T("Pokračovať? [a/N] "))
+            except EOFError:
+                answer = ""
+            if not yes(answer):
+                print(T("Zrušené."))
+                return EXIT_FAILED
+    results: list[dict] = []
+    for path in paths:
+        try:
+            if action == "info":
+                results.append({"file": path, "ok": True, **engine.pdf_info(path)})
+                continue
+            if action == "split":
+                made = engine.pdf_split([path])
+            elif action == "pages":
+                made = engine.pdf_extract([path], pages)
+            elif action == "rotate":
+                made = engine.pdf_rotate([path], int(angle), pages)
+            elif action == "compress":
+                made = engine.pdf_compress([path], quality)
+            elif action == "lock":
+                made = engine.pdf_lock([path], password)
+            else:
+                made = engine.pdf_unlock([path], password)
+        except (RuntimeError, OSError) as error:
+            results.append({"file": path, "ok": False, "error": str(error)})
+            continue
+        item = {"file": path, "ok": True, "created": made}
+        if action == "compress" and engine.ghostscript_tool():
+            item["note"] = engine.ghostscript_note(engine.ghostscript_tool())
+        results.append(item)
+    if action == "info":
+        if as_json:
+            print(json.dumps({"command": "pdf info", "results": results}, ensure_ascii=False))
+            return EXIT_OK
+        for item in results:
+            if item["ok"]:
+                state = T("zamknuté heslom") if item["encrypted"] else T("strán: %d") % item["pages"]
+                print(f"{safe(os.path.basename(item['file']))}  {state}  {human_size(item['size'])}")
+        return result_lines("pdf info", [r for r in results if not r["ok"]], False)
+    return result_lines("pdf " + action, results, as_json)
+
+
+MKV_EN = {
+    "Nepodarilo sa nájsť voľné meno súboru.": "Could not find a free file name.",
+    "Ponechajte aspoň jednu stopu.": "Keep at least one track.",
+    "Zaškrtnite aspoň jedny titulky.": "Tick at least one subtitle track.",
+    "mkvmerge nevie prečítať tento súbor.": "mkvmerge cannot read this file.",
+    "Súbor nie je Matroska ani WebM.": "The file is not Matroska or WebM.",
+    "Súbor má priveľa stôp.": "The file has too many tracks.",
+    "V súbore nie je žiadna stopa.": "The file has no tracks.",
+    "Hotový súbor sa nepodarilo uložiť: %s. Ostal v priečinku „%s“.": "The finished file could not be saved: %s. It was left in the folder “%s”.",
+    "Súbor nie je video, ktoré mkvmerge pozná.": "The file is not a video mkvmerge recognises.",
+    "Hotový súbor sa nepodarilo uložiť: %s. Ostal ako „%s“.": "The finished file could not be saved: %s. It was kept as “%s”.",
+    "mkvmerge skončil s chybou %d": "mkvmerge ended with error %d",
+    "mkvextract skončil s chybou %d": "mkvextract ended with error %d",
+    "Na úpravu zvukových stôp a titulkov v súboroch MKV treba MKVToolNix.": "Editing audio tracks and subtitles in MKV files needs MKVToolNix.",
+    "MKVToolNix (licencia GPL) appka nepribaľuje, len ho spúšťa.": "The app does not bundle MKVToolNix (GPL licence), it only runs it.",
+    "Video": "Video", "Zvuk": "Audio", "Titulky": "Subtitles", "Predvolená": "Default", "vynútená": "forced",
+}
+
+
+def mkv_engine():
+    import rsc_mkv
+    rsc_mkv.T = T
+    EN.update(MKV_EN)
+    return rsc_mkv
+
+
+def mkv_tool(name: str) -> str | None:
+    """mkvmerge / mkvextract z PATH (vo Windowse len z položiek s plnou cestou) a zo známych miest inštalácie."""
+    import rsc_pdf
+    forced = os.environ.get("RSC_MKVTOOLNIX")   # len pre testy: hľadá sa výhradne v tomto priečinku
+    if forced is not None:
+        candidate = os.path.join(forced, name)
+        return candidate if os.path.isfile(candidate) and os.access(candidate, os.X_OK) else None
+    found = rsc_pdf.which_safe(name)
+    if found:
+        return found
+    if ON_WINDOWS:
+        dirs = [os.path.join(os.environ.get(v, ""), *rest) for v, rest in
+                (("ProgramFiles", ("MKVToolNix",)), ("ProgramFiles(x86)", ("MKVToolNix",)), ("LOCALAPPDATA", ("Programs", "MKVToolNix")))
+                if os.environ.get(v)]
+    else:
+        dirs = ["/usr/local/bin", "/usr/bin", "/opt/homebrew/bin", "/snap/bin"]
+    for folder in dirs:
+        candidate = os.path.join(folder, name + (".exe" if ON_WINDOWS else ""))
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
+def mkv_missing() -> str:
+    command = ("winget install -e --id MoritzBunkus.MKVToolNix" if ON_WINDOWS
+               else "brew install mkvtoolnix" if ON_MAC else "sudo apt install mkvtoolnix")
+    return (T("Na úpravu zvukových stôp a titulkov v súboroch MKV treba MKVToolNix.") + " "
+            + T("MKVToolNix (licencia GPL) appka nepribaľuje, len ho spúšťa.") + "\n"
+            + T("Nainštalujete ho príkazom: %s") % command)
+
+
+def track_ids(text: str, tracks: list[dict]) -> set[int]:
+    """„0,2,3“ → čísla stôp; číslo, ktoré v súbore nie je, je chyba."""
+    known = {t["id"] for t in tracks}
+    chosen: set[int] = set()
+    for part in text.split(","):
+        part = part.strip()
+        if not part.isascii() or not part.isdigit() or int(part) not in known:
+            raise RuntimeError(T("Stopa „%s“ v súbore nie je (zoznam: rscc mkv info).") % part)
+        chosen.add(int(part))
+    return chosen
+
+
+def tracks_by_language(text: str, kind: str, tracks: list[dict], codes: dict) -> set[int]:
+    """„sk,en“ / „all“ / „none“ → čísla stôp daného druhu. Jazyk, ktorý v súbore nie je, je chyba (nikdy ticho nezahodí všetko)."""
+    of_kind = [t for t in tracks if t["type"] == kind]
+    words = [w.strip().lower() for w in text.split(",") if w.strip()]
+    if words == ["all"]:
+        return {t["id"] for t in of_kind}
+    if words == ["none"] or not words:
+        return set()
+    chosen: set[int] = set()
+    for word in words:
+        code = codes.get(word, word)
+        found = [t["id"] for t in of_kind if t["lang"] == code]
+        if not found:
+            raise RuntimeError(T("V súbore nie je stopa s jazykom „%s“ (zoznam: rscc mkv info).") % word)
+        chosen.update(found)
+    return chosen
+
+
+def mkv_run(function):
+    """Beh v pozadí s priebehom; Ctrl+C zruší prácu mkvmerge a počká, kým sa upracú čiastočné súbory."""
+    cancel = threading.Event()
+    box: dict = {}
+    out = Out()
+
+    def progress(percent: int) -> None:
+        if out.tty:
+            out.status(f"{percent} %")
+
+    def work() -> None:
+        try:
+            box["result"] = function(progress, cancel)
+        except Exception as error:  # noqa: BLE001 – ohlási sa ako chyba súboru
+            box["error"] = error
+    worker = threading.Thread(target=work, daemon=True)
+    worker.start()
+    try:
+        while worker.is_alive():
+            worker.join(0.2)
+    except KeyboardInterrupt:
+        cancel.set()
+        worker.join(15)
+        out.end_live()
+        raise
+    out.end_live()
+    if "error" in box:
+        raise box["error"]
+    return box["result"]
+
+
+def cmd_mkv(args: list[str]) -> int:
+    if args[:1] in (["--help"], ["-h"], ["help"]) or (args and args[0] in ("info", "keep", "subs") and {"--help", "-h"} & set(args[1:])):
+        print(help_text("mkv"))
+        return EXIT_OK
+    if not args or args[0] not in ("info", "keep", "subs"):
+        raise UsageError(T("Použitie: rscc mkv info|keep|subs SÚBOR… (pomoc: rscc mkv --help)"))
+    action = args[0]
+    valued = {"keep": ("--audio", "--subs", "--tracks", "--default"), "subs": ("--lang", "--tracks")}.get(action, ())
+    positional, options = parse("mkv " + action, args[1:], {"--json", "--help", "-h"}, valued=valued)
+    if not positional:
+        raise UsageError(T("Použitie: rscc mkv %s SÚBOR… (pomoc: rscc mkv --help)") % action)
+    last = lambda name: (options.get(name) or [None])[-1]  # noqa: E731
+    if action == "keep":
+        if last("--tracks") is not None and (last("--audio") is not None or last("--subs") is not None):
+            raise UsageError(T("mkv keep: --tracks sa nedá spojiť s --audio ani --subs."))
+        if last("--tracks") is None and last("--audio") is None and last("--subs") is None:
+            raise UsageError(T("mkv keep: povedzte, čo ponechať (--audio, --subs alebo --tracks)."))
+    if action == "subs" and last("--tracks") is not None and last("--lang") is not None:
+        raise UsageError(T("mkv subs: --tracks sa nedá spojiť s --lang."))
+    paths = [local_file("mkv", p) for p in positional]
+    mkv = mkv_engine()
+    missing = next((p for p in paths if not os.path.isfile(p)), None)
+    if missing is not None:
+        fail(T("%s: neexistuje") % missing)
+        return EXIT_FAILED
+    merge = mkv_tool("mkvmerge")
+    extract = mkv_tool("mkvextract") if action == "subs" else None
+    if not merge or (action == "subs" and not extract):
+        fail(mkv_missing())
+        return EXIT_FAILED
+    as_json = bool(options.get("--json"))
+    results: list[dict] = []
+    for path in paths:
+        try:
+            tracks = mkv.load_tracks(merge, path)
+            if action == "info":
+                results.append({"file": path, "ok": True, "tracks": tracks})
+                continue
+            if action == "keep":
+                if last("--tracks") is not None:
+                    keep = track_ids(last("--tracks"), tracks)
+                else:
+                    keep = {t["id"] for t in tracks if t["type"] == "video"}
+                    keep |= tracks_by_language(last("--audio") or "all", "audio", tracks, mkv.CODE2) if last("--audio") is not None \
+                        else {t["id"] for t in tracks if t["type"] == "audio"}
+                    keep |= tracks_by_language(last("--subs") or "all", "subtitles", tracks, mkv.CODE2) if last("--subs") is not None \
+                        else {t["id"] for t in tracks if t["type"] == "subtitles"}
+                if keep >= {t["id"] for t in tracks}:
+                    raise RuntimeError(T("„%s“: všetky stopy sa ponechávajú, nie je čo odstrániť.") % os.path.basename(path))
+                defaults = track_ids(last("--default"), tracks) & keep if last("--default") is not None \
+                    else {t["id"] for t in tracks if t["default"] and t["id"] in keep}
+                if last("--default") is not None and track_ids(last("--default"), tracks) - keep:
+                    raise RuntimeError(T("--default: predvolená stopa musí byť medzi ponechanými."))
+                done = mkv_run(lambda progress, cancel: mkv.remux(merge, path, tracks, keep, defaults, progress, cancel))
+            else:
+                if last("--tracks") is not None:
+                    chosen = {i for i in track_ids(last("--tracks"), tracks)}
+                    if any(t["type"] != "subtitles" for t in tracks if t["id"] in chosen):
+                        raise RuntimeError(T("mkv subs: stopa %s nie je titulková.") % ",".join(
+                            str(t["id"]) for t in tracks if t["id"] in chosen and t["type"] != "subtitles"))
+                elif last("--lang") is not None:
+                    chosen = tracks_by_language(last("--lang"), "subtitles", tracks, mkv.CODE2)
+                else:
+                    chosen = {t["id"] for t in tracks if t["type"] == "subtitles"}
+                if not chosen:
+                    raise RuntimeError(T("„%s“: nie sú v ňom žiadne titulky na uloženie.") % os.path.basename(path))
+                done = mkv_run(lambda progress, cancel: mkv.extract(extract, path, tracks, chosen, progress, cancel))
+        except (RuntimeError, OSError, mkv.MkvError) as error:
+            results.append({"file": path, "ok": False, "error": str(error)})
+            continue
+        if done.get("cancelled"):
+            results.append({"file": path, "ok": False, "error": T("Zrušené.")})
+        elif done.get("ok"):
+            results.append({"file": path, "ok": True, "created": done.get("paths", []), "warnings": done.get("warnings", [])})
+        else:
+            results.append({"file": path, "ok": False, "error": done.get("error") or T("zlyhalo")})
+    if action == "info" and not as_json:
+        out = Out()
+        for item in results:
+            if not item["ok"]:
+                continue
+            if len(results) > 1:
+                out.line(safe(os.path.basename(item["file"])) + ":", "bold")
+            for t in item["tracks"]:
+                kind = {"video": T("Video"), "audio": T("Zvuk"), "subtitles": T("Titulky")}.get(t["type"], t["type"])
+                extras = " ".join(x for x in (t["detail"], ("„" + t["name"] + "“") if t["name"] else "",
+                                              T("Predvolená") if t["default"] else "", T("vynútená") if t["forced"] else "") if x)
+                print(safe(f"{t['id']:>3}  {kind:<9} {t['lang']:<4} {t['codec']}" + (f"  {extras}" if extras else "")))
+        return result_lines("mkv info", [r for r in results if not r["ok"]], False)
+    if not as_json:
+        for item in results:
+            for warning in item.get("warnings", []):
+                Out().line("! " + safe(warning), "warn")
+    return result_lines("mkv " + action, results, as_json)
+
+
 # MARK: - Pomoc -----------------------------------------------------------------------------------
 
 HELP = {
@@ -2863,6 +3267,8 @@ Použitie:
   rscc rm CESTA…             zmazať: do Koša, --permanent natrvalo, --overwrite prepísať a zmazať
   rscc wipe-device …         vymazať USB kľúč, kartu alebo externý disk (prepísať nulami a naformátovať, alebo len naformátovať)
   rscc label-device …        premenovať USB kľúč, kartu alebo externý disk (len meno, súbory ostanú)
+  rscc pdf …                 úpravy PDF: rozdeliť, vybrať strany, otočiť, zmenšiť, zamknúť, odomknúť: rscc pdf --help
+  rscc mkv …                 zvukové stopy a titulky vo videách MKV: rscc mkv --help
   rscc cast [--to X] SÚBOR…  poslať video, fotky alebo prezentáciu na TV či projektor (DLNA, Chromecast): rscc cast --help
   rscc pair …                prístup medzi dvoma servermi (prenos server → server): check, setup, forget
   rscc mcp                   nástroje pre aplikácie s AI (Claude …): rscc mcp --help
@@ -2946,6 +3352,34 @@ Na Linuxe sa zväzok FAT, exFAT, NTFS a XFS na chvíľu odpojí a znova pripojí
 ak ho niečo používa, premenovanie sa odmietne a nič sa nezmení. Chýbajúci nástroj (dosfstools, exfatprogs, ntfs-3g) sa vypíše.
 Vo Windowse sa písmeno jednotky nemení; ak Windows žiada práva správcu, spustite program ako správca.
 Tesne pred zápisom sa overí, že je to stále ten istý zväzok. Bez potvrdzovania. Kód 0 = hotovo, 1 = zlyhalo, 3 = zlé použitie, 130 = prerušené (Ctrl+C: premenovanie sa nechá dokončiť, aby zväzok nezostal odpojený).""",
+        "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock SÚBOR… [voľby]
+Úpravy PDF na tomto počítači, tie isté ako v okne appky. Originál sa nikdy neprepíše: výsledok vznikne vedľa neho
+(„zmluva (strany 1-3).pdf“, pri obsadenom mene s číslom). Každý súbor sa spracuje zvlášť; nové súbory sa vypíšu po jednom na riadok.
+  info       strany, zamknuté heslom, veľkosť (nič nezapisuje)
+  split      každá strana do súboru v novom priečinku „zmluva – strany“ (nad 200 strán alebo pri tesnom mieste sa pýta; v skripte -y)
+  pages      vybrané strany do nového PDF: --pages 1-3,7
+  rotate     otočiť o --angle 90|180|270 v smere hodín; len vybrané strany s --pages (inak všetky)
+  compress   zmenšiť cez Ghostscript: --quality small|medium|print (predvolene medium); keď by výsledok nebol menší, nevznikne nič
+  lock       nastaviť heslo na otvorenie (AES-256) → „… (zamknuté).pdf“
+  unlock     odomknúť známym heslom → „… (odomknuté).pdf“
+      --json   jeden objekt JSON so všetkými výsledkami (pre skripty)
+  -y, --yes    split: bez otázky
+Heslo sa nikdy nezadáva v príkazovom riadku (bolo by vidno v ps ani v histórii): pri lock sa pýta dvakrát bez ozveny, pri unlock raz;
+--password-stdin ho prečíta z prvého riadku stdin (rscc pdf lock --password-stdin f.pdf < heslo.txt).
+Zmenšenie treba Ghostscript 10.03.1 alebo novší (Linux: z balíka distribúcie stačí 9.55); ostatné pypdf alebo qpdf.
+Kód 0 = všetko hotovo, 1 = niektorý súbor zlyhal, 3 = zlé použitie, 130 = prerušené (Ctrl+C).""",
+        "mkv": """rscc mkv info|keep|subs SÚBOR… [voľby]
+Zvukové stopy a titulky v súboroch MKV (aj MKA, MKS, WebM) na tomto počítači; treba MKVToolNix (mkvmerge, mkvextract).
+Originál sa nikdy neprepíše: nový súbor vznikne vedľa neho („film (upravené).mkv“); po chybe alebo Ctrl+C sa čiastočné súbory zmažú.
+  info   zoznam stôp: číslo, druh, jazyk, kodek, názov, predvolená, vynútená (--json: celý zoznam)
+  keep   uložiť NOVÝ súbor len s vybranými stopami; video ostáva vždy (okrem výberu cez --tracks)
+           --audio sk,en|all|none   ponechať zvuk s týmito jazykmi (bez voľby všetok)
+           --subs cs,en|all|none    ponechať titulky s týmito jazykmi (bez voľby všetky)
+           --tracks 0,1,4           presný výber čísel stôp (nedá sa spojiť s --audio a --subs)
+           --default 1,4            predvolené stopy (inak ostanú tie, čo boli predvolené)
+  subs   uložiť titulky zvlášť (.srt, .ass, .sup…): --lang sk,en alebo --tracks 3,4 (bez voľby všetky)
+Jazyk sa zadáva 2- alebo 3-písmenovým kódom (sk, slo, en, eng, und…). Jazyk, ktorý v súbore nie je, je chyba – ticho sa nikdy nezahodia všetky stopy.
+Kód 0 = hotovo, 1 = súbor zlyhal alebo chýba MKVToolNix, 3 = zlé použitie, 130 = prerušené (Ctrl+C).""",
         "rm": """rscc rm CESTA… [--permanent | --overwrite] [-y]
 Zmaže položky na tomto počítači (nie na serveri). Predvolene ich presunie do Koša.
       --permanent   zmazať natrvalo (nedá sa vrátiť)
@@ -3002,6 +3436,8 @@ Usage:
   rscc rm PATH…              delete: to the Trash, --permanent for good, --overwrite overwrite and delete
   rscc wipe-device …         erase a USB stick, card or external disk (overwrite with zeros and format, or just format)
   rscc label-device …        rename a USB stick, card or external disk (name only, files stay)
+  rscc pdf …                 PDF edits: split, pick pages, rotate, shrink, lock, unlock: rscc pdf --help
+  rscc mkv …                 audio tracks and subtitles in MKV videos: rscc mkv --help
   rscc cast [--to X] FILE…   send a video, photos or a presentation to a TV or projector (DLNA, Chromecast): rscc cast --help
   rscc pair …                access between two servers (server → server transfers): check, setup, forget
   rscc mcp                   tools for AI applications (Claude …): rscc mcp --help
@@ -3086,6 +3522,34 @@ On Linux a FAT, exFAT, NTFS or XFS volume is unmounted for a moment and mounted 
 if something is using it the rename is refused and nothing changes. A missing tool (dosfstools, exfatprogs, ntfs-3g) is named.
 On Windows the drive letter stays; if Windows asks for administrator rights, run the program as administrator.
 Right before writing it checks that it is still the same volume. No confirmation. Code 0 = done, 1 = failed, 3 = bad usage, 130 = interrupted (Ctrl+C: the rename is allowed to finish so the volume is not left unmounted).""",
+        "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock FILE… [options]
+PDF edits on this computer, the same as in the app window. The original is never overwritten: the result is created next to
+it (“contract (pages 1-3).pdf”, with a number when the name is taken). Each file is processed separately; new files are printed one per line.
+  info       pages, locked with a password, size (writes nothing)
+  split      every page into a file in a new folder “contract – pages” (asks above 200 pages or when space is tight; in a script use -y)
+  pages      the chosen pages into a new PDF: --pages 1-3,7
+  rotate     rotate clockwise by --angle 90|180|270; only the chosen pages with --pages (otherwise all)
+  compress   shrink with Ghostscript: --quality small|medium|print (default medium); nothing is created when the result would not be smaller
+  lock       set a password to open (AES-256) → “… (locked).pdf”
+  unlock     unlock with the known password → “… (unlocked).pdf”
+      --json   one JSON object with all results (for scripts)
+  -y, --yes    split: no question
+The password is never given on the command line (it would show in ps and in the history): lock asks twice without echo, unlock once;
+--password-stdin reads it from the first line of stdin (rscc pdf lock --password-stdin f.pdf < password.txt).
+Shrinking needs Ghostscript 10.03.1 or newer (Linux: 9.55 from the distribution package is enough); the rest needs pypdf or qpdf.
+Exit code 0 = all done, 1 = some file failed, 3 = bad usage, 130 = interrupted (Ctrl+C).""",
+        "mkv": """rscc mkv info|keep|subs FILE… [options]
+Audio tracks and subtitles in MKV files (also MKA, MKS, WebM) on this computer; needs MKVToolNix (mkvmerge, mkvextract).
+The original is never overwritten: a new file is created next to it (“film (edited).mkv”); after an error or Ctrl+C partial files are deleted.
+  info   list of tracks: number, kind, language, codec, name, default, forced (--json: the whole list)
+  keep   save a NEW file with only the chosen tracks; video always stays (except with a --tracks choice)
+           --audio sk,en|all|none   keep audio in these languages (without the option all)
+           --subs cs,en|all|none    keep subtitles in these languages (without the option all)
+           --tracks 0,1,4           exact choice of track numbers (cannot be combined with --audio and --subs)
+           --default 1,4            default tracks (otherwise the ones that were default stay default)
+  subs   save the subtitles separately (.srt, .ass, .sup…): --lang sk,en or --tracks 3,4 (without the option all)
+A language is given as a 2- or 3-letter code (sk, slo, en, eng, und…). A language that is not in the file is an error – all tracks are never dropped silently.
+Exit code 0 = done, 1 = a file failed or MKVToolNix is missing, 3 = bad usage, 130 = interrupted (Ctrl+C).""",
         "rm": """rscc rm PATH… [--permanent | --overwrite] [-y]
 Deletes items on this computer (not on a server). By default they go to the Trash.
       --permanent   delete for good (cannot be undone)
@@ -3141,6 +3605,8 @@ Utilisation :
   rscc rm CHEMIN…            supprimer : vers la Corbeille, --permanent définitivement, --overwrite écraser et supprimer
   rscc wipe-device …         effacer une clé USB, carte mémoire ou un disque externe (écraser avec des zéros et formater, ou seulement formater)
   rscc label-device …        renommer une clé USB, carte mémoire ou un disque externe (seulement le nom, les fichiers restent)
+  rscc pdf …                 modifier un PDF : diviser, extraire des pages, pivoter, réduire, verrouiller, déverrouiller : rscc pdf --help
+  rscc mkv …                 pistes audio et sous-titres des vidéos MKV : rscc mkv --help
   rscc cast [--to X] FICHIER…  envoyer une vidéo, des photos ou une présentation vers une TV ou un projecteur (DLNA, Chromecast) : rscc cast --help
   rscc mcp                   outils pour les applications d’IA (Claude …) : rscc mcp --help
   rscc ui [GAUCHE [DROIT]]   deux panneaux comme dans mc (F5 copier, F6 déplacer, F10 quitter)
@@ -3190,6 +3656,34 @@ Code 0 = identiques, 2 = différences trouvées.""",
 rscc sum --check SHA256SUMS
 Affiche les sommes de contrôle (SHA-256 par défaut) au format sha256sum, ou vérifie des fichiers
 d’après un fichier de sommes (format sha256sum ou BSD). Renvoie le code 2 en cas de différence.""",
+        "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock FICHIER… [options]
+Modifications de PDF sur cet ordinateur, les mêmes que dans la fenêtre de l’appli. L’original n’est jamais écrasé : le résultat est créé à côté
+(« contrat (pages 1-3).pdf », avec un numéro si le nom est pris). Chaque fichier est traité séparément ; les nouveaux fichiers sont affichés un par ligne.
+  info       pages, verrouillé par mot de passe, taille (n’écrit rien)
+  split      chaque page dans un fichier d’un nouveau dossier « contrat – pages » (demande au-delà de 200 pages ou si la place est juste ; dans un script -y)
+  pages      les pages choisies dans un nouveau PDF : --pages 1-3,7
+  rotate     pivoter dans le sens horaire de --angle 90|180|270 ; seulement les pages choisies avec --pages (sinon toutes)
+  compress   réduire avec Ghostscript : --quality small|medium|print (medium par défaut) ; rien n’est créé si le résultat n’est pas plus petit
+  lock       définir un mot de passe d’ouverture (AES-256) → « … (verrouillé).pdf »
+  unlock     déverrouiller avec le mot de passe connu → « … (déverrouillé).pdf »
+      --json   un objet JSON avec tous les résultats (pour les scripts)
+  -y, --yes    split : sans question
+Le mot de passe n’est jamais donné en ligne de commande (il serait visible dans ps et dans l’historique) : lock le demande deux fois sans écho, unlock une fois ;
+--password-stdin le lit sur la première ligne de stdin (rscc pdf lock --password-stdin f.pdf < mdp.txt).
+La réduction exige Ghostscript 10.03.1 ou plus récent (Linux : 9.55 du paquet de la distribution suffit) ; le reste pypdf ou qpdf.
+Code 0 = tout est fait, 1 = un fichier a échoué, 3 = mauvaise utilisation, 130 = interrompu (Ctrl+C).""",
+        "mkv": """rscc mkv info|keep|subs FICHIER… [options]
+Pistes audio et sous-titres des fichiers MKV (aussi MKA, MKS, WebM) sur cet ordinateur ; nécessite MKVToolNix (mkvmerge, mkvextract).
+L’original n’est jamais écrasé : un nouveau fichier est créé à côté (« film (modifié).mkv ») ; après une erreur ou Ctrl+C les fichiers partiels sont supprimés.
+  info   liste des pistes : numéro, type, langue, codec, nom, par défaut, forcée (--json : toute la liste)
+  keep   enregistrer un NOUVEAU fichier avec seulement les pistes choisies ; la vidéo reste toujours (sauf avec --tracks)
+           --audio sk,en|all|none   garder l’audio dans ces langues (sans l’option tout)
+           --subs cs,en|all|none    garder les sous-titres dans ces langues (sans l’option tous)
+           --tracks 0,1,4           choix exact des numéros de pistes (non combinable avec --audio et --subs)
+           --default 1,4            pistes par défaut (sinon celles qui l’étaient le restent)
+  subs   enregistrer les sous-titres à part (.srt, .ass, .sup…) : --lang sk,en ou --tracks 3,4 (sans l’option tous)
+La langue s’indique par un code de 2 ou 3 lettres (sk, slo, en, eng, und…). Une langue absente du fichier est une erreur – toutes les pistes ne sont jamais supprimées en silence.
+Code 0 = fait, 1 = un fichier a échoué ou MKVToolNix manque, 3 = mauvaise utilisation, 130 = interrompu (Ctrl+C).""",
         "rm": """rscc rm CHEMIN… [--permanent | --overwrite] [-y]
 Supprime des éléments sur cet ordinateur (pas sur un serveur). Par défaut, ils vont à la Corbeille.
       --permanent   supprimer définitivement (irréversible)
@@ -3281,6 +3775,8 @@ Uso:
   rscc rm RUTA…                 eliminar: a la Papelera, --permanent para siempre, --overwrite sobrescribir y eliminar
   rscc wipe-device …         borrar una memoria USB, tarjeta o disco externo (sobrescribir con ceros y formatear, o solo formatear)
   rscc label-device …        renombrar una memoria USB, tarjeta o disco externo (solo el nombre, los archivos se quedan)
+  rscc pdf …                 editar PDF: dividir, extraer páginas, girar, reducir, proteger, desbloquear: rscc pdf --help
+  rscc mkv …                 pistas de audio y subtítulos de vídeos MKV: rscc mkv --help
   rscc cast [--to X] ARCHIVO…  enviar un vídeo, fotos o una presentación a una TV o un proyector (DLNA, Chromecast): rscc cast --help
   rscc mcp                      herramientas para aplicaciones de IA (Claude …): rscc mcp --help
   rscc ui [IZQUIERDO [DERECHO]] dos paneles como en mc (F5 copiar, F6 mover, F10 salir)
@@ -3330,6 +3826,34 @@ Código 0 = coinciden, 2 = se encontraron diferencias.""",
 rscc sum --check SHA256SUMS
 Muestra las sumas de comprobación (por defecto SHA-256) en formato sha256sum, o verifica archivos
 según un archivo de sumas (formato sha256sum o BSD). Si algo no coincide, devuelve el código 2.""",
+        "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock ARCHIVO… [opciones]
+Ediciones de PDF en este equipo, las mismas que en la ventana de la aplicación. El original nunca se sobrescribe: el resultado se crea a su lado
+(«contrato (páginas 1-3).pdf», con un número si el nombre está ocupado). Cada archivo se procesa por separado; los archivos nuevos se imprimen uno por línea.
+  info       páginas, protegido con contraseña, tamaño (no escribe nada)
+  split      cada página en un archivo de una carpeta nueva «contrato – páginas» (pregunta con más de 200 páginas o poco espacio; en un script -y)
+  pages      las páginas elegidas en un PDF nuevo: --pages 1-3,7
+  rotate     girar en sentido horario --angle 90|180|270; solo las páginas elegidas con --pages (si no, todas)
+  compress   reducir con Ghostscript: --quality small|medium|print (por defecto medium); no se crea nada si el resultado no es menor
+  lock       poner contraseña de apertura (AES-256) → «… (protegido).pdf»
+  unlock     desbloquear con la contraseña conocida → «… (desbloqueado).pdf»
+      --json   un objeto JSON con todos los resultados (para scripts)
+  -y, --yes    split: sin pregunta
+La contraseña nunca se da en la línea de órdenes (se vería en ps y en el historial): lock la pide dos veces sin eco, unlock una vez;
+--password-stdin la lee de la primera línea de stdin (rscc pdf lock --password-stdin f.pdf < clave.txt).
+Reducir requiere Ghostscript 10.03.1 o posterior (Linux: basta el 9.55 del paquete de la distribución); lo demás pypdf o qpdf.
+Código 0 = todo hecho, 1 = algún archivo falló, 3 = uso incorrecto, 130 = interrumpido (Ctrl+C).""",
+        "mkv": """rscc mkv info|keep|subs ARCHIVO… [opciones]
+Pistas de audio y subtítulos de archivos MKV (también MKA, MKS, WebM) en este equipo; requiere MKVToolNix (mkvmerge, mkvextract).
+El original nunca se sobrescribe: se crea un archivo nuevo a su lado («película (editado).mkv»); tras un error o Ctrl+C se borran los archivos parciales.
+  info   lista de pistas: número, tipo, idioma, códec, nombre, predeterminada, forzada (--json: la lista completa)
+  keep   guardar un archivo NUEVO solo con las pistas elegidas; el vídeo siempre se queda (salvo con --tracks)
+           --audio sk,en|all|none   conservar el audio en estos idiomas (sin la opción todo)
+           --subs cs,en|all|none    conservar los subtítulos en estos idiomas (sin la opción todos)
+           --tracks 0,1,4           elección exacta de números de pista (no se combina con --audio ni --subs)
+           --default 1,4            pistas predeterminadas (si no, siguen las que ya lo eran)
+  subs   guardar los subtítulos aparte (.srt, .ass, .sup…): --lang sk,en o --tracks 3,4 (sin la opción todos)
+El idioma se da con un código de 2 o 3 letras (sk, slo, en, eng, und…). Un idioma que no está en el archivo es un error: nunca se descartan todas las pistas en silencio.
+Código 0 = hecho, 1 = un archivo falló o falta MKVToolNix, 3 = uso incorrecto, 130 = interrumpido (Ctrl+C).""",
         "rm": """rscc rm RUTA… [--permanent | --overwrite] [-y]
 Elimina elementos en este equipo (no en un servidor). Por defecto van a la Papelera.
       --permanent   eliminar para siempre (no se puede deshacer)
@@ -3418,6 +3942,8 @@ Použití:
   rscc rm CESTA…             smazat: do Koše, --permanent natrvalo, --overwrite přepsat a smazat
   rscc wipe-device …         vymazat USB flash disk, paměťovou kartu nebo externí disk (přepsat nulami a naformátovat, nebo jen naformátovat)
   rscc label-device …        přejmenovat USB flash disk, paměťovou kartu nebo externí disk (jen název, soubory zůstanou)
+  rscc pdf …                 úpravy PDF: rozdělit, vybrat strany, otočit, zmenšit, zamknout, odemknout: rscc pdf --help
+  rscc mkv …                 zvukové stopy a titulky ve videích MKV: rscc mkv --help
   rscc cast [--to X] SOUBOR…  poslat video, fotky nebo prezentaci na TV či projektor (DLNA, Chromecast): rscc cast --help
   rscc mcp                   nástroje pro aplikace s AI (Claude …): rscc mcp --help
   rscc ui [LEVÝ [PRAVÝ]]     dva panely jako v mc (F5 kopírovat, F6 přesunout, F10 konec)
@@ -3467,6 +3993,34 @@ Kód 0 = shodují se, 2 = nalezeny rozdíly.""",
 rscc sum --check SHA256SUMS
 Vypíše kontrolní součty (výchozí je SHA-256) ve formátu sha256sum, nebo ověří soubory podle
 souboru se součty (formát sha256sum i BSD). Při neshodě vrátí kód 2.""",
+        "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock SOUBOR… [volby]
+Úpravy PDF na tomto počítači, stejné jako v okně aplikace. Originál se nikdy nepřepíše: výsledek vznikne vedle něj
+(„smlouva (strany 1-3).pdf“, při obsazeném názvu s číslem). Každý soubor se zpracuje zvlášť; nové soubory se vypíšou po jednom na řádek.
+  info       strany, zamčeno heslem, velikost (nic nezapisuje)
+  split      každá strana do souboru v nové složce „smlouva – strany“ (nad 200 stran nebo při těsném místě se ptá; ve skriptu -y)
+  pages      vybrané strany do nového PDF: --pages 1-3,7
+  rotate     otočit o --angle 90|180|270 po směru hodin; jen vybrané strany s --pages (jinak všechny)
+  compress   zmenšit přes Ghostscript: --quality small|medium|print (výchozí medium); když by výsledek nebyl menší, nevznikne nic
+  lock       nastavit heslo k otevření (AES-256) → „… (zamčeno).pdf“
+  unlock     odemknout známým heslem → „… (odemčeno).pdf“
+      --json   jeden objekt JSON se všemi výsledky (pro skripty)
+  -y, --yes    split: bez otázky
+Heslo se nikdy nezadává v příkazové řádce (bylo by vidět v ps i v historii): lock se ptá dvakrát bez ozvěny, unlock jednou;
+--password-stdin ho přečte z prvního řádku stdin (rscc pdf lock --password-stdin f.pdf < heslo.txt).
+Zmenšení potřebuje Ghostscript 10.03.1 nebo novější (Linux: z balíčku distribuce stačí 9.55); ostatní pypdf nebo qpdf.
+Kód 0 = vše hotovo, 1 = některý soubor selhal, 3 = špatné použití, 130 = přerušeno (Ctrl+C).""",
+        "mkv": """rscc mkv info|keep|subs SOUBOR… [volby]
+Zvukové stopy a titulky v souborech MKV (i MKA, MKS, WebM) na tomto počítači; potřebuje MKVToolNix (mkvmerge, mkvextract).
+Originál se nikdy nepřepíše: nový soubor vznikne vedle něj („film (upraveno).mkv“); po chybě nebo Ctrl+C se částečné soubory smažou.
+  info   seznam stop: číslo, druh, jazyk, kodek, název, výchozí, vynucená (--json: celý seznam)
+  keep   uložit NOVÝ soubor jen s vybranými stopami; video zůstává vždy (kromě výběru přes --tracks)
+           --audio sk,en|all|none   ponechat zvuk v těchto jazycích (bez volby všechen)
+           --subs cs,en|all|none    ponechat titulky v těchto jazycích (bez volby všechny)
+           --tracks 0,1,4           přesný výběr čísel stop (nelze spojit s --audio a --subs)
+           --default 1,4            výchozí stopy (jinak zůstanou ty, které byly výchozí)
+  subs   uložit titulky zvlášť (.srt, .ass, .sup…): --lang sk,en nebo --tracks 3,4 (bez volby všechny)
+Jazyk se zadává 2- nebo 3písmenným kódem (sk, slo, en, eng, und…). Jazyk, který v souboru není, je chyba – tiše se nikdy nezahodí všechny stopy.
+Kód 0 = hotovo, 1 = soubor selhal nebo chybí MKVToolNix, 3 = špatné použití, 130 = přerušeno (Ctrl+C).""",
         "rm": """rscc rm CESTA… [--permanent | --overwrite] [-y]
 Smaže položky na tomto počítači (ne na serveru). Výchozí je přesun do Koše.
       --permanent   smazat natrvalo (nedá se vrátit)
@@ -3553,6 +4107,8 @@ Użycie:
   rscc rm ŚCIEŻKA…           usuń: do Kosza, --permanent na stałe, --overwrite nadpisz i usuń
   rscc wipe-device …         wymazać pendrive, kartę pamięci lub dysk zewnętrzny (nadpisać zerami i sformatować, albo tylko sformatować)
   rscc label-device …        zmienić nazwę pendrive'a, karty pamięci lub dysku zewnętrznego (tylko nazwa, pliki zostają)
+  rscc pdf …                 edycja PDF: podział, wybór stron, obrót, zmniejszanie, blokada, odblokowanie: rscc pdf --help
+  rscc mkv …                 ścieżki dźwiękowe i napisy w filmach MKV: rscc mkv --help
   rscc cast [--to X] PLIK…    wysłać wideo, zdjęcia lub prezentację na telewizor lub projektor (DLNA, Chromecast): rscc cast --help
   rscc mcp                   narzędzia dla aplikacji AI (Claude …): rscc mcp --help
   rscc ui [LEWY [PRAWY]]     dwa panele jak w mc (F5 kopiuj, F6 przenieś, F10 koniec)
@@ -3602,6 +4158,34 @@ Kod 0 = są zgodne, 2 = znaleziono różnice.""",
 rscc sum --check SHA256SUMS
 Wypisuje sumy kontrolne (domyślnie SHA-256) w formacie sha256sum albo weryfikuje pliki według
 pliku z sumami (format sha256sum i BSD). Przy niezgodności zwraca kod 2.""",
+        "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock PLIK… [opcje]
+Edycja PDF na tym komputerze, taka sama jak w oknie aplikacji. Oryginał nigdy nie jest nadpisywany: wynik powstaje obok niego
+(„umowa (strony 1-3).pdf”, z numerem, gdy nazwa jest zajęta). Każdy plik jest przetwarzany osobno; nowe pliki są wypisywane po jednym w wierszu.
+  info       strony, zablokowany hasłem, rozmiar (nic nie zapisuje)
+  split      każda strona do pliku w nowym folderze „umowa – strony” (powyżej 200 stron lub przy małej ilości miejsca pyta; w skrypcie -y)
+  pages      wybrane strony do nowego PDF: --pages 1-3,7
+  rotate     obrócić zgodnie z ruchem wskazówek o --angle 90|180|270; tylko wybrane strony z --pages (inaczej wszystkie)
+  compress   zmniejszyć przez Ghostscript: --quality small|medium|print (domyślnie medium); gdy wynik nie byłby mniejszy, nic nie powstaje
+  lock       ustawić hasło do otwarcia (AES-256) → „… (zablokowane).pdf”
+  unlock     odblokować znanym hasłem → „… (odblokowane).pdf”
+      --json   jeden obiekt JSON ze wszystkimi wynikami (dla skryptów)
+  -y, --yes    split: bez pytania
+Hasło nigdy nie jest podawane w wierszu poleceń (byłoby widać w ps i w historii): lock pyta dwa razy bez echa, unlock raz;
+--password-stdin czyta je z pierwszego wiersza stdin (rscc pdf lock --password-stdin f.pdf < haslo.txt).
+Zmniejszanie wymaga Ghostscript 10.03.1 lub nowszego (Linux: wystarczy 9.55 z pakietu dystrybucji); reszta pypdf lub qpdf.
+Kod 0 = wszystko gotowe, 1 = któryś plik się nie udał, 3 = złe użycie, 130 = przerwano (Ctrl+C).""",
+        "mkv": """rscc mkv info|keep|subs PLIK… [opcje]
+Ścieżki dźwiękowe i napisy w plikach MKV (także MKA, MKS, WebM) na tym komputerze; wymaga MKVToolNix (mkvmerge, mkvextract).
+Oryginał nigdy nie jest nadpisywany: nowy plik powstaje obok („film (zmieniony).mkv”); po błędzie lub Ctrl+C pliki częściowe są usuwane.
+  info   lista ścieżek: numer, rodzaj, język, kodek, nazwa, domyślna, wymuszona (--json: cała lista)
+  keep   zapisać NOWY plik tylko z wybranymi ścieżkami; wideo zawsze zostaje (poza wyborem przez --tracks)
+           --audio sk,en|all|none   zachować dźwięk w tych językach (bez opcji cały)
+           --subs cs,en|all|none    zachować napisy w tych językach (bez opcji wszystkie)
+           --tracks 0,1,4           dokładny wybór numerów ścieżek (nie łączy się z --audio i --subs)
+           --default 1,4            ścieżki domyślne (inaczej zostają te, które były domyślne)
+  subs   zapisać napisy osobno (.srt, .ass, .sup…): --lang sk,en lub --tracks 3,4 (bez opcji wszystkie)
+Język podaje się kodem 2- lub 3-literowym (sk, slo, en, eng, und…). Język, którego nie ma w pliku, to błąd – wszystkie ścieżki nigdy nie są usuwane po cichu.
+Kod 0 = gotowe, 1 = plik się nie udał lub brak MKVToolNix, 3 = złe użycie, 130 = przerwano (Ctrl+C).""",
         "rm": """rscc rm ŚCIEŻKA… [--permanent | --overwrite] [-y]
 Usuwa elementy na tym komputerze (nie na serwerze). Domyślnie trafiają do Kosza.
       --permanent   usuń na stałe (nie da się cofnąć)
@@ -4306,7 +4890,7 @@ def cmd_cast_serve(args: list[str]) -> int:
 COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,
             "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm,
             "pair": cmd_pair, "wipe-device": cmd_wipe_device, "label-device": cmd_label_device,
-            "cast": cmd_cast, "cast-serve": cmd_cast_serve}
+            "cast": cmd_cast, "cast-serve": cmd_cast_serve, "pdf": cmd_pdf, "mkv": cmd_mkv}
 
 
 PANES_JUST_ENABLED = False  # rozhranie ukáže, ako sa predvoľba vypína

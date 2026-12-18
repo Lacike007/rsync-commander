@@ -511,6 +511,34 @@ if verify_pdf is not None and rc.pdf_tool_available():
             rc.os.link, rc.os.replace = real_link, real_replace
 
 
+# Údaje o PDF (rscc pdf info), chýbajúce nástroje a angličtina pre rscc: každý text T("…") v rsc_pdf.py má v EN_TEXTS preklad.
+import ast  # noqa: E402
+
+keys = {ast.literal_eval(n.args[0]) for n in ast.walk(ast.parse(Path(rc.__file__).read_text(encoding="utf-8")))
+        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "T" and n.args and isinstance(n.args[0], ast.Constant)}
+check(not (keys - set(rc.EN_TEXTS)), f"rsc_pdf: každý text má anglický preklad pre rscc {sorted(keys - set(rc.EN_TEXTS))[:3]}")
+if rc.pdf_tool_available():
+    info_dir = base / "info"
+    info_dir.mkdir()
+    sample = info_dir / "vzor.pdf"
+    write_pdf(sample, [100, 200, 300])
+    found = rc.pdf_info(str(sample))
+    check(found == {"size": sample.stat().st_size, "encrypted": False, "pages": 3}, f"pdf_info: strany, veľkosť, nezamknuté {found}")
+    locked_sample = rc.pdf_lock([str(sample)], "heslo")[0]
+    found = rc.pdf_info(locked_sample)
+    check(found["encrypted"] is True and found["pages"] is None, f"pdf_info: zamknuté PDF nemá počet strán {found}")
+    (info_dir / "zle.pdf").write_text("nie je pdf")
+    fails("pdf_info: súbor, čo nie je PDF", "nedá otvoriť", rc.pdf_info, str(info_dir / "zle.pdf"))
+    fails("pdf_info: chýbajúci súbor", "nedá otvoriť", rc.pdf_info, str(info_dir / "nie-je.pdf"))
+    check(rc.pdf_tools_problem() == "", "pdf_tools_problem: nič nechýba")
+    real_library, real_which = rc.pdf_library, rc.which_safe
+    rc.pdf_library, rc.which_safe = (lambda: None), (lambda name, *a, **k: None)
+    try:
+        check("pypdf" in rc.pdf_tools_problem() and "qpdf" in rc.pdf_tools_problem(), "pdf_tools_problem: bez pypdf aj qpdf povie, čo treba")
+    finally:
+        rc.pdf_library, rc.which_safe = real_library, real_which
+
+
 shutil.rmtree(base, ignore_errors=True)
 print("Všetko prešlo." if failed == 0 else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

@@ -29,6 +29,47 @@ from typing import Callable
 
 T: Callable[[str], str] = lambda text: text  # noqa: E731
 
+# Angličtina pre rscc (okno Qt má vlastný slovník EN v rsync_commander.py, ten istý obsah); pdf_selftest hlási text bez prekladu.
+EN_TEXTS = {
+    "Knižnica pypdf je príliš stará (treba 5.0 alebo novšiu). Aktualizujte ju príkazom pip install -U pypdf alebo nainštalujte qpdf.": "The pypdf library is too old (5.0 or newer is required). Update it with pip install -U pypdf or install qpdf.",
+    "Na zamykanie a odomykanie PDF treba knižnicu cryptography (pre pypdf) alebo program qpdf (balík qpdf).": "Locking and unlocking PDFs needs the cryptography library (for pypdf) or the qpdf program (the qpdf package).",
+    "Súbor sa nepodarilo uložiť do „%s“.": "The file could not be saved to “%s”.",
+    "Zadajte strany, napríklad 1-3,7.": "Enter the pages, for example 1-3,7.",
+    "„%s“ je zamknuté heslom. Najprv ho odomknite (PDF → Odomknúť…).": "“%s” is locked with a password. Unlock it first (PDF → Unlock…).",
+    "„%s“ sa nedá otvoriť ako PDF.": "“%s” cannot be opened as a PDF.",
+    "Heslo nesmie obsahovať nový riadok.": "The password must not contain a line break.",
+    "Heslo nesmie začínať pomlčkou: táto verzia qpdf to nevie. Zvoľte iné heslo alebo aktualizujte qpdf (treba 11.7).": "The password must not start with a hyphen: this qpdf version cannot handle it. Choose another password or update qpdf (11.7 needed).",
+    "Na úpravy PDF treba knižnicu pypdf alebo program qpdf (balík qpdf).": "Editing PDFs needs the pypdf library or the qpdf program (the qpdf package).",
+    "Uhol môže byť 90, 180 alebo 270 °.": "The angle can be 90, 180 or 270 °.",
+    "otočené": "rotated",
+    "Heslo nesmie byť prázdne.": "The password must not be empty.",
+    "zamknuté": "locked",
+    "odomknuté": "unlocked",
+    "Použil sa systémový Ghostscript %s. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "The system Ghostscript %s was used. A newer one (10.03.1 or later) is recommended – it is safer.",
+    "Neznáma kvalita zmenšenia.": "Unknown reduction quality.",
+    "PDF sa nepodarilo zapísať do „%s“.": "The PDF could not be written to “%s”.",
+    "Na disku nie je dosť voľného miesta na rozdelenie „%s“ (treba aspoň %s, voľné je %s).": "Not enough free space on the disk to split “%s” (at least %s needed, %s free).",
+    "Priečinok sa nepodarilo vytvoriť.": "The folder could not be created.",
+    "Ghostscript %s je príliš starý (treba %s alebo novší). Aktualizujte ho.": "Ghostscript %s is too old (%s or newer is required). Please update it.",
+    "Súbor nie je PDF.": "The file is not a PDF.",
+    "Na zmenšenie PDF treba Ghostscript. Nainštalujete ho príkazom:\n\n%s": "Reducing a PDF needs Ghostscript. Install it with this command:\n\n%s",
+    "„%s“ nie je číslo strany ani rozsah (napríklad 1-3,7).": "“%s” is not a page number or a range (for example 1-3,7).",
+    "Strana %d v dokumente nie je – dokument má strán: %d.": "Page %d is not in the document – the document has %d pages.",
+    "Rozsah „%s“ je opačne – píšte od menšej strany k väčšej.": "The range “%s” is reversed – write it from the smaller page to the larger.",
+    "„%s“ má %d strán. Rozdelením vznikne toľko súborov.": "“%s” has %d pages. Splitting creates that many files.",
+    "Rozdelenie môže zabrať až ~%s, voľných je %s.": "Splitting may take up to ~%s, %s free.",
+    "„%s“ nemá žiadne strany.": "“%s” has no pages.",
+    "strany": "pages",
+    "„%s“ je už zamknuté heslom.": "“%s” is already locked with a password.",
+    "„%s“ nie je zamknuté heslom.": "“%s” is not locked with a password.",
+    "„%s“: heslo nesedí.": "“%s”: the password is wrong.",
+    "Na disku nie je dosť voľného miesta na zmenšenie „%s“ (treba aspoň %s, voľné je %s).": "Not enough free space on the disk to shrink “%s” (at least %s needed, %s free).",
+    "„%s“ sa nezmenšilo (%d → %d bajtov), PDF je už optimalizované. Skúste menšiu kvalitu.": "“%s” did not get smaller (%d → %d bytes), the PDF is already optimized. Try a lower quality.",
+    "Trvalo to viac ako 10 minút.": "It took more than 10 minutes.",
+    "„%s“ sa nepodarilo zmenšiť (Ghostscript).": "“%s” could not be reduced (Ghostscript).",
+    "zmenšené": "reduced",
+}
+
 ON_WINDOWS = sys.platform == "win32"
 NO_WINDOW: dict = {"creationflags": 0x08000000} if ON_WINDOWS else {}
 
@@ -247,6 +288,15 @@ def pdf_tool_available() -> bool:
     return bool(pdf_library() or which_safe("qpdf"))
 
 
+def pdf_tools_problem() -> str:
+    """Prázdny text, keď sa dá s PDF pracovať; inak vysvetlenie, čo chýba (pre rscc; okno Qt ponúka doinštalovanie)."""
+    if pdf_tool_available():
+        return ""
+    if pypdf_too_old():
+        return T("Knižnica pypdf je príliš stará (treba 5.0 alebo novšiu). Aktualizujte ju príkazom pip install -U pypdf alebo nainštalujte qpdf.")
+    return T("Na úpravy PDF treba knižnicu pypdf alebo program qpdf (balík qpdf).")
+
+
 def _pdf_error_text(path: str, locked: bool = False) -> str:
     name = os.path.basename(path)
     return T("„%s“ je zamknuté heslom. Najprv ho odomknite (PDF → Odomknúť…).") % name if locked else T("„%s“ sa nedá otvoriť ako PDF.") % name
@@ -358,6 +408,17 @@ def pdf_page_count(path: str) -> int:
         return int(result.stdout.strip())
     except ValueError as error:
         raise RuntimeError(_pdf_error_text(path)) from error
+
+
+def pdf_info(path: str) -> dict:
+    """Základné údaje o PDF bez zápisu: {"size": bajty, "encrypted": zamknuté heslom, "pages": počet strán alebo None, keď je
+    zamknuté}. Súbor, čo nie je PDF, dá RuntimeError."""
+    try:
+        size = os.path.getsize(path)
+    except OSError as error:
+        raise RuntimeError(_pdf_error_text(path)) from error
+    encrypted = _pdf_is_encrypted(path)
+    return {"size": size, "encrypted": encrypted, "pages": None if encrypted else pdf_page_count(path)}
 
 
 def _pdf_write(writer, target: str) -> None:

@@ -5384,5 +5384,259 @@ else:
       and rsc_paths.expand("<portable>/x") == "<portable>/x" and rsc_paths.contract(str(work)) == str(work)
       and rsc_paths.engine_copy(HERE / "rscc.py") == "" and rsc_paths.tag() == "")
 
+# ---------------------------------------------------------------------------------------------------------------
+# rscc pdf a rscc mkv: úpravy PDF a stopy MKV z príkazového riadku (rsc_pdf.py, rsc_mkv.py). Falošné gs, mkvmerge a mkvextract;
+# heslo len z výzvy (pty) alebo z stdin, nikdy z argumentu; originál sa neprepíše.
+def make_pdf(path: Path, widths: list[int]) -> None:
+    parts = [b"<< /Type /Catalog /Pages 2 0 R >>",
+             b"<< /Type /Pages /Count %d /Kids [%s] >>" % (len(widths), b" ".join(b"%d 0 R" % (3 + i) for i in range(len(widths))))]
+    parts += [b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %d 50] >>" % w for w in widths]
+    data, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(parts, 1):
+        offsets.append(len(data))
+        data += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(data)
+    data += b"xref\n0 %d\n0000000000 65535 f \n" % (len(parts) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    data += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(parts) + 1, xref)
+    path.write_bytes(data)
+
+
+def run_with(args: list[str], stdin_text: str | None = None, extra_env: dict | None = None) -> subprocess.CompletedProcess:
+    return subprocess.run([sys.executable, str(HERE / "rscc.py"), *args], capture_output=True, text=True, env=dict(env, **(extra_env or {})),
+                          input=stdin_text, stdin=None if stdin_text is not None else subprocess.DEVNULL, timeout=120)
+
+
+def run_tty(args: list[str], typed: list[str], extra_env: dict | None = None) -> tuple[int, str]:
+    """rscc na pseudoterminále (výzva na heslo): `typed` sú riadky, ktoré sa napíšu po výzvach; vráti (kód, výstup)."""
+    import pty
+    import select
+    pid, master = pty.fork()
+    if pid == 0:
+        os.environ.update(env)
+        os.environ.update(extra_env or {})
+        os.execv(sys.executable, [sys.executable, str(HERE / "rscc.py"), *args])
+    output = b""
+    queue = list(typed)
+    deadline = time.time() + 60
+    while time.time() < deadline:
+        ready, _, _ = select.select([master], [], [], 0.2)
+        if ready:
+            try:
+                chunk = os.read(master, 4096)
+            except OSError:
+                break
+            if not chunk:
+                break
+            output += chunk
+            if queue and output.rstrip().endswith((b":", b": ")):
+                os.write(master, (queue.pop(0) + "\n").encode())
+                output += b"<sent>"
+        else:
+            done, status = os.waitpid(pid, os.WNOHANG)
+            if done:
+                return os.waitstatus_to_exitcode(status), output.decode("utf-8", "replace")
+    try:
+        done, status = os.waitpid(pid, 0)
+    except ChildProcessError:
+        return -1, output.decode("utf-8", "replace")
+    return os.waitstatus_to_exitcode(status), output.decode("utf-8", "replace")
+
+
+def pdf_json(path: Path) -> dict:
+    r = run_with(["pdf", "info", "--json", str(path)])
+    return json.loads(r.stdout)["results"][0] if r.returncode == 0 and r.stdout.strip() else {}
+
+
+_pdf_engine = rscc.pdf_engine()
+if _pdf_engine.pdf_tools_problem():
+    print("      (rscc pdf: chýba pypdf aj qpdf, skúšky sa preskočili)")
+else:
+    pdfs = work / "pdf cli č. 1"
+    pdfs.mkdir()
+    doc = pdfs / "zmluva.pdf"
+    make_pdf(doc, [101, 102, 103, 104, 105])
+    original = doc.read_bytes()
+    r = run_with(["pdf", "--help"])
+    check("pdf --help: voľby a heslo len z výzvy alebo stdin", r.returncode == 0 and "--password-stdin" in r.stdout and "--angle" in r.stdout
+          and "--quality" in r.stdout, r.stdout + r.stderr)
+    r = run_with(["--help"])
+    check("rscc --help: pdf a mkv v zozname príkazov", "rscc pdf" in r.stdout and "rscc mkv" in r.stdout, r.stdout)
+    for lang in ("en", "fr", "es", "cs", "pl"):
+        r = run_with(["pdf", "--help"], extra_env={"RSYNCCOMMANDER_LANG": lang})
+        r2 = run_with(["mkv", "--help"], extra_env={"RSYNCCOMMANDER_LANG": lang})
+        r3 = run_with(["--help"], extra_env={"RSYNCCOMMANDER_LANG": lang})
+        check(f"pdf a mkv --help ({lang}): preložená pomoc a riadky v zozname príkazov",
+              r.returncode == 0 and r2.returncode == 0 and "tie isté ako v okne" not in r.stdout and "Originál sa nikdy neprepíše" not in r2.stdout
+              and "rscc pdf" in r3.stdout and "rscc mkv" in r3.stdout and "--password-stdin" in r.stdout and "--tracks" in r2.stdout,
+              r.stdout[:200] + r2.stdout[:200])
+    for bad in ([], ["nic"], ["info"], ["pages", str(doc)], ["rotate", str(doc)], ["rotate", "--angle", "45", str(doc)],
+                ["compress", "--quality", "ultra", str(doc)], ["split", "--angle", "90", str(doc)], ["info", "server:/x.pdf"]):
+        r = run_with(["pdf", *bad])
+        check(f"pdf {' '.join(bad)}: zlé použitie = kód 3", r.returncode == 3 and r.stderr.startswith("rscc: "), r.stdout + r.stderr)
+    r = run_with(["pdf", "info", str(doc), str(pdfs / "neexistuje.pdf")])
+    check("pdf info: chýbajúci súbor = kód 1", r.returncode == 1 and "neexistuje" in r.stderr, r.stdout + r.stderr)
+    r = run_with(["pdf", "info", str(doc)])
+    check("pdf info: strany, veľkosť", r.returncode == 0 and "zmluva.pdf" in r.stdout and "strán: 5" in r.stdout, r.stdout + r.stderr)
+    check("pdf info --json", pdf_json(doc).get("pages") == 5 and pdf_json(doc).get("encrypted") is False)
+    # strany, otočenie, rozdelenie
+    r = run_with(["pdf", "pages", "--pages", "1-2, 5", str(doc)])
+    made = r.stdout.strip()
+    check("pdf pages: nový súbor vedľa originálu, vypísaná cesta", r.returncode == 0 and Path(made).name == "zmluva (strany 1-2,5).pdf"
+          and pdf_json(Path(made)).get("pages") == 3 and doc.read_bytes() == original, r.stdout + r.stderr)
+    r = run_with(["pdf", "pages", "--pages", "1-2,5", str(doc)])
+    check("pdf pages: druhý beh neprepíše (meno s číslom)", r.returncode == 0 and Path(r.stdout.strip()).name == "zmluva (strany 1-2,5) 2.pdf"
+          and Path(made).is_file(), r.stdout + r.stderr)
+    r = run_with(["pdf", "pages", "--pages", "9", str(doc)])
+    check("pdf pages: strana mimo dokumentu = kód 1, nič nevznikne", r.returncode == 1 and "9" in r.stderr
+          and not any("(strany 9)" in p.name for p in pdfs.iterdir()), r.stdout + r.stderr)
+    r = run_with(["pdf", "rotate", "--angle", "90", "--pages", "2", "--json", str(doc)])
+    data = json.loads(r.stdout) if r.stdout.strip() else {}
+    check("pdf rotate --json: jeden objekt s výsledkom", r.returncode == 0 and data.get("command") == "pdf rotate" and data["results"][0]["ok"]
+          and Path(data["results"][0]["created"][0]).name == "zmluva (otočené).pdf", r.stdout + r.stderr)
+    r = run_with(["pdf", "split", "--yes", str(doc)])
+    folder = Path(r.stdout.strip())
+    check("pdf split: priečinok „… – strany“ s päť súbormi", r.returncode == 0 and folder.is_dir() and folder.name == "zmluva – strany"
+          and sorted(p.name for p in folder.iterdir()) == [f"zmluva 0{i}.pdf" for i in range(1, 6)], r.stdout + r.stderr)
+    # viac súborov: jeden zlý nezhodí ostatné, kód 1
+    junk = pdfs / "nie je.pdf"
+    junk.write_text("toto nie je pdf")
+    r = run_with(["pdf", "info", str(doc), str(junk)])
+    check("pdf info: súbor, čo nie je PDF = kód 1, ostatné sa vypíšu", r.returncode == 1 and "zmluva.pdf" in r.stdout and "nie je.pdf" in r.stderr, r.stdout + r.stderr)
+    # heslo: nikdy v argumente
+    secret = "tajné heslo č. 7"
+    for flag in (["--password", "x"], ["--password=x"], ["-p", "x"], ["--pass=x"], ["--passwd", "x"]):
+        r = run_with(["pdf", "lock", *flag, str(doc)], stdin_text="x\n")
+        check(f"pdf lock {flag[0]}: heslo v argumente sa odmietne (kód 3), nič nevznikne", r.returncode == 3 and "--password-stdin" in r.stderr
+              and not (pdfs / "zmluva (zamknuté).pdf").exists(), r.stdout + r.stderr)
+    r = run_with(["pdf", "unlock", "--password=x", str(doc)], stdin_text="x\n")
+    check("pdf unlock --password=…: tiež kód 3", r.returncode == 3, r.stdout + r.stderr)
+    r = run_with(["pdf", "lock", str(doc)])
+    check("pdf lock bez terminálu a bez --password-stdin = kód 3, nič nevznikne", r.returncode == 3 and "--password-stdin" in r.stderr
+          and not (pdfs / "zmluva (zamknuté).pdf").exists(), r.stdout + r.stderr)
+    r = run_with(["pdf", "lock", "--password-stdin", str(doc)], stdin_text="")
+    check("pdf lock --password-stdin s prázdnym vstupom = kód 3", r.returncode == 3, r.stdout + r.stderr)
+    r = run_with(["pdf", "lock", "--password-stdin", str(doc)], stdin_text="\n")
+    check("pdf lock: prázdne heslo = kód 1", r.returncode == 1 and "prázdne" in r.stderr, r.stdout + r.stderr)
+    r = run_with(["pdf", "lock", "--password-stdin", str(doc)], stdin_text=secret + "\n")
+    locked = Path(r.stdout.strip())
+    check("pdf lock --password-stdin: zamknuté PDF, heslo sa nikde nevypíše", r.returncode == 0 and locked.name == "zmluva (zamknuté).pdf"
+          and pdf_json(locked).get("encrypted") is True and secret not in r.stdout + r.stderr, r.stdout + r.stderr)
+    r = run_with(["pdf", "split", "--yes", str(locked)])
+    check("pdf split zamknutého: odmietne s radou, kód 1", r.returncode == 1 and "zamknut" in r.stderr, r.stdout + r.stderr)
+    r = run_with(["pdf", "unlock", "--password-stdin", str(locked)], stdin_text="zle\n")
+    check("pdf unlock: zlé heslo = kód 1", r.returncode == 1 and "heslo nesedí" in r.stderr, r.stdout + r.stderr)
+    r = run_with(["pdf", "unlock", "--password-stdin", str(locked)], stdin_text=secret + "\n")
+    check("pdf unlock --password-stdin: PDF bez hesla s rovnakými stranami", r.returncode == 0 and pdf_json(Path(r.stdout.strip())).get("encrypted") is False
+          and pdf_json(Path(r.stdout.strip())).get("pages") == 5, r.stdout + r.stderr)
+    check("pdf: po práci s heslom nezostal pracovný priečinok", not [p for p in pdfs.iterdir() if p.name.startswith(".rsc-pack-")])
+    # výzva na heslo na pseudoterminále (len POSIX)
+    if os.name == "posix":
+        code, out = run_tty(["pdf", "lock", str(doc)], [secret, secret])
+        tty_locked = pdfs / "zmluva (zamknuté) 2.pdf"
+        check("pdf lock na terminále: pýta heslo dvakrát bez ozveny, výsledok je zamknutý",
+              code == 0 and tty_locked.is_file() and pdf_json(tty_locked).get("encrypted") is True and out.count("<sent>") == 2 and secret not in out.replace("<sent>", ""),
+              f"{code} {out!r}")
+        before = sorted(p.name for p in pdfs.iterdir())
+        code, out = run_tty(["pdf", "lock", str(doc)], ["jedno", "druhe"])
+        check("pdf lock na terminále: rôzne heslá = kód 3, nič nevznikne", code == 3 and "nezhodujú" in out and sorted(p.name for p in pdfs.iterdir()) == before,
+              f"{code} {out!r}")
+        code, out = run_tty(["pdf", "unlock", str(tty_locked)], [secret])
+        check("pdf unlock na terminále: pýta heslo raz", code == 0 and out.count("<sent>") == 1 and secret not in out.replace("<sent>", ""), f"{code} {out!r}")
+        # veľa strán: bez terminálu a bez --yes sa nedá opýtať
+        big = pdfs / "kniha.pdf"
+        make_pdf(big, [100 + i % 50 for i in range(201)])
+        r = run_with(["pdf", "split", str(big)])
+        check("pdf split nad 200 strán bez --yes a bez terminálu = kód 3, nič nevznikne", r.returncode == 3 and "--yes" in r.stderr
+              and not any(p.name.startswith("kniha –") for p in pdfs.iterdir()), r.stdout + r.stderr)
+    # zmenšenie s falošným gs (výsledok menší / väčší / chyba / starý)
+    if os.name == "posix":
+        gsbin = work / "gs-bin"
+        gsbin.mkdir()
+        fake_gs = gsbin / "gs"
+        fake_gs.write_text("#!/bin/sh\ncase \"$1\" in --version) echo 10.04.0; exit 0;; esac\nprintf '%s\\n' \"$@\" > '" + str(gsbin) + "/args.txt'\n"
+                           "for a; do case \"$a\" in -sOutputFile=*) out=\"${a#-sOutputFile=}\";; esac; done\n"
+                           "case \"$FAKE_GS\" in fail) echo 'Error: boom' >&2; exit 1;; big) head -c 100000 /dev/zero > \"$out\";; *) printf '%%PDF-small' > \"$out\";; esac\n")
+        fake_gs.chmod(0o755)
+        gs_env = {"RSC_GS": str(fake_gs)}
+        r = run_with(["pdf", "compress", "--quality", "print", str(doc)], extra_env=gs_env)
+        args = (gsbin / "args.txt").read_text() if (gsbin / "args.txt").exists() else ""
+        check("pdf compress (falošné gs): kvalita sa prenesie, vznikne „(zmenšené)“", r.returncode == 0 and Path(r.stdout.strip()).name == "zmluva (zmenšené).pdf"
+              and "-dPDFSETTINGS=/printer" in args and "-dSAFER" in args, r.stdout + r.stderr + args)
+        r = run_with(["pdf", "compress", str(doc)], extra_env=dict(gs_env, FAKE_GS="big"))
+        check("pdf compress: väčší výsledok sa nezapíše, kód 1", r.returncode == 1 and "nezmenšilo" in r.stderr, r.stdout + r.stderr)
+        r = run_with(["pdf", "compress", str(doc)], extra_env=dict(gs_env, FAKE_GS="fail"))
+        check("pdf compress: chyba gs = kód 1 a zobrazí sa", r.returncode == 1 and "boom" in r.stderr, r.stdout + r.stderr)
+        r = run_with(["pdf", "compress", "--json", str(doc)], extra_env=gs_env)
+        check("pdf compress --json", r.returncode == 0 and json.loads(r.stdout)["results"][0]["ok"], r.stdout + r.stderr)
+        r = run_with(["pdf", "compress", str(doc)], extra_env={"RSC_GS": str(work / "gs-nie-je")})
+        check("pdf compress bez Ghostscriptu: rada na inštaláciu, kód 1", r.returncode == 1 and "Ghostscript" in r.stderr, r.stdout + r.stderr)
+    check("pdf: originál ostal nezmenený", doc.read_bytes() == original)
+
+# rscc mkv s falošným mkvmerge a mkvextract
+if os.name == "posix":
+    mkvbin = work / "mkv-bin"
+    mkvbin.mkdir()
+    film = work / "film č. 1.mkv"
+    film.write_bytes(b"fake mkv")
+    tracks_json = json.dumps({"container": {"recognized": True, "type": "Matroska"}, "errors": [], "tracks": [
+        {"id": 0, "type": "video", "codec": "AVC/H.264", "properties": {"codec_id": "V_MPEG4/ISO/AVC", "pixel_dimensions": "1920x1080", "language": "und"}},
+        {"id": 1, "type": "audio", "codec": "AAC", "properties": {"codec_id": "A_AAC", "language": "slo", "audio_channels": 6, "default_track": True, "track_name": "Dabing"}},
+        {"id": 2, "type": "audio", "codec": "AC-3", "properties": {"codec_id": "A_AC3", "language": "eng", "audio_channels": 2}},
+        {"id": 3, "type": "subtitles", "codec": "SubRip/SRT", "properties": {"codec_id": "S_TEXT/UTF8", "language": "cze", "forced_track": True}},
+        {"id": 4, "type": "subtitles", "codec": "HDMV PGS", "properties": {"codec_id": "S_HDMV/PGS", "language": "eng"}}]})
+    (mkvbin / "tracks.json").write_text(tracks_json)
+    (mkvbin / "mkvmerge").write_text("#!/bin/sh\n[ \"$1\" = -J ] && { cat '" + str(mkvbin) + "/tracks.json'; exit 0; }\nprintf '%s\\n' \"$@\" > '" + str(mkvbin) + "/merge-args.txt'\n"
+                                     "while [ $# -gt 1 ]; do [ \"$1\" = -o ] && out=\"$2\"; shift; done\nprintf 'remuxed' > \"$out\"\necho '#GUI#progress 100%'\nexit 0\n")
+    (mkvbin / "mkvextract").write_text("#!/bin/sh\nprintf '%s\\n' \"$@\" > '" + str(mkvbin) + "/extract-args.txt'\nshift 3\nfor t; do printf 'sub' > \"${t#*:}\"; done\necho '#GUI#progress 100%'\nexit 0\n")
+    for name in ("mkvmerge", "mkvextract"):
+        (mkvbin / name).chmod(0o755)
+    mkv_env = {"RSC_MKVTOOLNIX": str(mkvbin)}
+    r = run_with(["mkv", "--help"])
+    check("mkv --help", r.returncode == 0 and "--audio" in r.stdout and "--tracks" in r.stdout and "MKVToolNix" in r.stdout, r.stdout + r.stderr)
+    for bad in ([], ["nic"], ["keep"], ["keep", str(film)], ["keep", "--audio", "sk", "--tracks", "0", str(film)], ["subs", "--lang", "sk", "--tracks", "3", str(film)],
+                ["info", "server:/x.mkv"]):
+        r = run_with(["mkv", *bad], extra_env=mkv_env)
+        check(f"mkv {' '.join(bad)}: zlé použitie = kód 3", r.returncode == 3 and r.stderr.startswith("rscc: "), r.stdout + r.stderr)
+    r = run_with(["mkv", "info", str(film)], extra_env={"RSC_MKVTOOLNIX": str(work / "prazdny-priecinok")})
+    check("mkv: bez MKVToolNix rada na inštaláciu, kód 1", r.returncode == 1 and "MKVToolNix" in r.stderr and "mkvtoolnix" in r.stderr.lower(), r.stdout + r.stderr)
+    r = run_with(["mkv", "info", str(film)], extra_env=mkv_env)
+    check("mkv info: stopy s jazykmi, názvom a predvolenou", r.returncode == 0 and "sk" in r.stdout and "Dabing" in r.stdout and "AC-3" in r.stdout
+          and "1920×1080" in r.stdout and r.stdout.count("\n") == 5, r.stdout + r.stderr)
+    r = run_with(["mkv", "info", "--json", str(film)], extra_env=mkv_env)
+    info_data = json.loads(r.stdout) if r.stdout.strip() else {}
+    check("mkv info --json: zoznam stôp", r.returncode == 0 and [t["id"] for t in info_data["results"][0]["tracks"]] == [0, 1, 2, 3, 4]
+          and info_data["results"][0]["tracks"][1]["lang"] == "sk", r.stdout + r.stderr)
+    r = run_with(["mkv", "info", str(work / "neexistuje.mkv")], extra_env=mkv_env)
+    check("mkv info: chýbajúci súbor = kód 1", r.returncode == 1, r.stdout + r.stderr)
+    r = run_with(["mkv", "keep", "--audio", "sk", "--subs", "none", str(film)], extra_env=mkv_env)
+    margs = (mkvbin / "merge-args.txt").read_text().split("\n")
+    check("mkv keep: výber podľa jazyka (zvuk sk, bez titulkov), nový súbor vedľa originálu",
+          r.returncode == 0 and Path(r.stdout.strip()).name == "film č. 1 (upravené).mkv" and Path(r.stdout.strip()).read_bytes() == b"remuxed"
+          and margs[margs.index("--audio-tracks") + 1] == "1" and "--no-subtitles" in margs and film.read_bytes() == b"fake mkv", r.stdout + r.stderr + str(margs))
+    r = run_with(["mkv", "keep", "--audio", "slo,eng", "--subs", "cs", "--default", "2", str(film)], extra_env=mkv_env)
+    margs = (mkvbin / "merge-args.txt").read_text().split("\n")
+    check("mkv keep: 3-písmenové kódy, predvolená stopa", r.returncode == 0 and Path(r.stdout.strip()).name == "film č. 1 (upravené 2).mkv"
+          and margs[margs.index("--audio-tracks") + 1] == "1,2" and margs[margs.index("--subtitle-tracks") + 1] == "3" and "2:1" in margs and "1:0" in margs,
+          r.stdout + r.stderr + str(margs))
+    before = sorted(p.name for p in work.iterdir() if p.suffix == ".mkv")
+    for flags, what in ((["--audio", "ger"], "jazyk, ktorý v súbore nie je"), (["--tracks", "9"], "stopa, ktorá v súbore nie je"),
+                        (["--audio", "all", "--subs", "all"], "nie je čo odstrániť"), (["--tracks", "0,1", "--default", "2"], "predvolená mimo ponechaných")):
+        (mkvbin / "merge-args.txt").unlink(missing_ok=True)
+        r = run_with(["mkv", "keep", *flags, str(film)], extra_env=mkv_env)
+        check(f"mkv keep: {what} = kód 1 a mkvmerge sa nespustí", r.returncode == 1 and not (mkvbin / "merge-args.txt").exists()
+              and sorted(p.name for p in work.iterdir() if p.suffix == ".mkv") == before, r.stdout + r.stderr)
+    r = run_with(["mkv", "subs", "--lang", "cze", str(film)], extra_env=mkv_env)
+    eargs = (mkvbin / "extract-args.txt").read_text().split("\n")
+    check("mkv subs --lang: uloží len české titulky vedľa filmu", r.returncode == 0 and any(a.startswith("3:") and a.endswith(".srt") for a in eargs)
+          and not any(a.startswith("4:") for a in eargs) and all(Path(p).is_file() for p in r.stdout.split("\n") if p.strip()), r.stdout + r.stderr + str(eargs))
+    r = run_with(["mkv", "subs", "--tracks", "1", str(film)], extra_env=mkv_env)
+    check("mkv subs --tracks: zvuková stopa sa nedá ukladať ako titulky = kód 1", r.returncode == 1 and "titulková" in r.stderr, r.stdout + r.stderr)
+    r = run_with(["mkv", "subs", "--lang", "ger", str(film)], extra_env=mkv_env)
+    check("mkv subs: jazyk, ktorý v súbore nie je = kód 1", r.returncode == 1, r.stdout + r.stderr)
+    r = run_with(["mkv", "subs", "--json", str(film)], extra_env=mkv_env)
+    sub_data = json.loads(r.stdout) if r.stdout.strip() else {}
+    check("mkv subs --json: všetky titulky", r.returncode == 0 and len(sub_data["results"][0]["created"]) == 2, r.stdout + r.stderr)
+    check("mkv: originál ostal nezmenený", film.read_bytes() == b"fake mkv")
+
 print("Všetko prešlo." if not failed else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

@@ -66,6 +66,16 @@ rscc, rsync-commander-cli \- Rsync Commander in the terminal
 .RI [ VOLUME
 .IR NAME ]
 .br
+.B rscc pdf
+.RB { info | split | pages | rotate | compress | lock | unlock }
+.RI [ OPTIONS ]
+.IR FILE ...
+.br
+.B rscc mkv
+.RB { info | keep | subs }
+.RI [ OPTIONS ]
+.IR FILE ...
+.br
 .B rscc pair
 .RB { check | setup | forget }
 .I SERVER_A\fR[:\fIPATH\fR] \fISERVER_B\fR[:\fIPATH\fR]
@@ -199,6 +209,47 @@ Print the devices found (name, kind, model, address, tab separated) and exit.
 Used by the macOS application, not by hand: JSON lines on standard input (requests: discover, start, toggle,
 seek_by, seek_to, next, previous, jump, volume_by, set_volume, mute, stop, quit) and standard output
 (events: device, discover_done, status, error). Closing standard input stops the playback and the server.
+.TP
+.BI "pdf " "ACTION FILE..."
+PDF edits on this computer, the same as in the application window (and F9 \(-> PDF in \fBrscc ui\fR). The original is never
+overwritten: the result is a new file next to it (\fIcontract (pages 1-3).pdf\fR; a taken name gets a number), printed one path per
+line. Each file is processed separately; the exit code is 1 if any of them failed. Actions:
+.B info
+(pages, locked or not, size),
+.B split
+(one file per page in the new folder \fIname \(en pages\fR; asks above 200 pages or when the free space may not be enough,
+\fB\-\-yes\fR in scripts),
+.B pages
+(the pages of \fB\-\-pages\fR),
+.B rotate
+(clockwise by \fB\-\-angle\fR),
+.B compress
+(Ghostscript; nothing is created when the result would not be smaller),
+.B lock
+(password to open, AES-256) and
+.B unlock
+(with the known password).
+.IP
+Passwords are never accepted as an argument (they would be visible in the process list):
+\fB\-\-password\fR, \fB\-p\fR and the like are refused with exit status 3.
+.B lock
+asks for the password twice at the prompt without echo,
+.B unlock
+once; \fB\-\-password\-stdin\fR reads it from the first line of standard input instead
+(\fBrscc pdf lock \-\-password\-stdin report.pdf < pass.txt\fR). Without a terminal and without that option it refuses.
+Needs the pypdf library or qpdf (editing), Ghostscript 10.03.1 or newer (compress; 9.55 from the Linux distribution package).
+.TP
+.BI "mkv " "ACTION FILE..."
+Audio tracks and subtitles of MKV, MKA, MKS and WebM files (needs MKVToolNix; the same as in the application window and F9 \(-> Audio
+tracks and subtitles in \fBrscc ui\fR). The original is never overwritten; Ctrl+C stops mkvmerge and deletes the unfinished file.
+.B info
+lists the tracks (number, type, language, codec, name, default, forced).
+.B keep
+saves a new file \fIname (upravené).mkv\fR with only the chosen tracks: \fB\-\-audio\fR \fILANG,...\fR and \fB\-\-subs\fR \fILANG,...\fR
+(2- or 3-letter codes, \fBall\fR or \fBnone\fR; the default is all; video always stays) or exactly \fB\-\-tracks\fR \fIID,...\fR; \fB\-\-default\fR \fIID,...\fR
+sets the default tracks. A language or track that is not in the file is an error, and so is a choice that keeps everything.
+.B subs
+saves the subtitles next to the film: \fB\-\-lang\fR \fILANG,...\fR or \fB\-\-tracks\fR \fIID,...\fR (default all).
 .TP
 .B policy \fR[\fBsaved\-passwords on\fR|\fBoff\fR]
 Show or change whether saved server passwords are allowed on this computer. Changing it requires root or an
@@ -384,6 +435,45 @@ Exit code 0 = done, 1 = failed, 3 = bad usage, 130 = interrupted (Ctrl+C: the re
 .TP
 .BI \-\-name " NAME"
 The new name (instead of the second argument).
+.SS pdf
+.TP
+.BI \-\-pages " RANGE"
+pages: \fB1\-3,7\fR. Required for \fBpages\fR; for \fBrotate\fR only those pages (default all). Strict: no zero, nothing past
+the last page, no reversed range.
+.TP
+.BI \-\-angle " 90|180|270"
+rotate: degrees clockwise (required).
+.TP
+.BI \-\-quality " small|medium|print"
+compress: Ghostscript \fB/screen\fR, \fB/ebook\fR or \fB/printer\fR (default medium).
+.TP
+.B \-\-password\-stdin
+lock, unlock: read the password from the first line of standard input.
+.TP
+.BR \-y ", " \-\-yes
+split: no question.
+.TP
+.B \-\-json
+One JSON object with the result of every file.
+.SS mkv
+.TP
+.BI \-\-audio " LANG,... | all | none"
+keep: the audio tracks in these languages (default all).
+.TP
+.BI \-\-subs " LANG,... | all | none"
+keep: the subtitles in these languages (default all).
+.TP
+.BI \-\-tracks " ID,..."
+keep: exactly these track numbers (not with \fB\-\-audio\fR and \fB\-\-subs\fR); subs: these subtitle tracks.
+.TP
+.BI \-\-default " ID,..."
+keep: the default tracks (otherwise the ones that were default stay default).
+.TP
+.BI \-\-lang " LANG,..."
+subs: the subtitles in these languages.
+.TP
+.B \-\-json
+One JSON object with the result of every file (info: the whole list of tracks).
 .SS fav
 .TP
 .B \-\-json
@@ -581,6 +671,18 @@ Delete to the Trash, and overwrite a file on a memory card so that it cannot be 
 .nf
 rscc rm ~/Downloads/invoice.pdf
 rscc rm \-\-overwrite /media/karta/DCIM/zmluva.pdf
+.fi
+.RE
+.PP
+Take pages 1\-3 and 7 out of a PDF, lock the result (the password is typed twice, nothing on the command line), and save only the Slovak and
+English audio and the Czech subtitles of a film as a new file:
+.PP
+.RS
+.nf
+rscc pdf pages \-\-pages 1\-3,7 contract.pdf
+rscc pdf lock "contract (pages 1\-3,7).pdf"
+rscc mkv info film.mkv
+rscc mkv keep \-\-audio sk,en \-\-subs cs film.mkv
 .fi
 .RE
 .SH SECURITY
