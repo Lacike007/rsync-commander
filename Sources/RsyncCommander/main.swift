@@ -950,9 +950,9 @@ if (modeFlag("--info-selftest") != nil) {
         try? fm.removeItem(atPath: fake)
     }
     // Oddiel Git: čisté funkcie
-    check(GitInfo.configUnsafe("filter.lfs.clean git-lfs clean -- %f\nfilter.lfs.smudge x") && GitInfo.configUnsafe("filter.lfs.process git-lfs filter-process")
-          && !GitInfo.configUnsafe("filter.lfs.smudge x\ncore.fsmonitor false\ncore.fsmonitor true") && GitInfo.configUnsafe("core.fsmonitor /tmp/hook")
-          && !GitInfo.configUnsafe(""), "git: rozbor konfigurácie (filter clean/process, fsmonitor s príkazom)")
+    let u = { (t: String, scoped: Bool) in GitInfo.configUnsafe(t, scoped: scoped) }
+    check(u("filter.lfs.clean\ncat\0", false) && u("filter.lfs.process\ncat\0", false) && !u("filter.lfs.smudge\nx\0core.fsmonitor\nfalse\0core.fsmonitor\ntrue\0", false)
+          && u("core.fsmonitor\n/tmp/hook\0", false) && !u("", false), "git: rozbor konfigurácie (filter clean/process, fsmonitor s príkazom)")
     let parsed = GitInfo.parseStatus(" M a.txt\0M  b.txt\0?? c.txt\0?? d.txt\0!! e\0MM f.txt\0")
     check(parsed.changed == 2 && parsed.staged == 2 && parsed.untracked == 2, "git: počty zo status --porcelain -z \(parsed)")
     check(GitInfo.rows(nil).isEmpty, "git: bez údajov bez oddielu")
@@ -1061,9 +1061,21 @@ if (modeFlag("--info-selftest") != nil) {
         unsetenv("XDG_CONFIG_HOME")
         if let savedHome { setenv("HOME", savedHome, 1) }
         try? fm.removeItem(atPath: marker)
-        check(!GitInfo.configUnsafe("global\tfilter.lfs.clean x\nsystem\tfilter.a.process y", scoped: true)
-              && GitInfo.configUnsafe("global\tfilter.lfs.clean x\nlocal\tfilter.e.clean y", scoped: true)
-              && GitInfo.configUnsafe("worktree\tcore.fsmonitor /x", scoped: true), "git: rozbor konfigurácie s rozsahmi")
+        check(!u("global\0filter.lfs.clean\nx\0system\0filter.a.process\ny\0", true) && u("global\0filter.lfs.clean\nx\0local\0filter.e.clean\ny\0", true)
+              && u("worktree\0core.fsmonitor\n/x\0", true) && u("local\0core.fsmonitor\ntrue\nglobal\tfoo\0", true)
+              && !u("local\0core.fsmonitor\0", true) && u("local\0filter.x.clean\0extra", true), "git: rozbor konfigurácie s rozsahmi a falošnými záznamami")
+        // Viacriadková hodnota, ktorá sa tvári ako logická hodnota + falošný „global“ riadok: git ju spustí ako príkaz.
+        for (section, name, text) in [("core", "fsmonitor", "true\\nglobal\\tfoo\\n" + hook), ("filter \"evil\"", "clean", script + "\\nglobal\\tfoo")] {
+            let multi = root + "/multi"
+            try? fm.removeItem(atPath: multi)
+            try? fm.copyItem(atPath: evil, toPath: multi)
+            if let old = try? String(contentsOfFile: multi + "/.git/config", encoding: .utf8) {
+                write(multi + "/.git/config", old + "[\(section)]\n\t\(name) = \"\(text)\"\n")
+            }
+            try? fm.removeItem(atPath: marker); try? fm.removeItem(atPath: fsm)
+            check(gather(multi)?.status == .skipped && !fm.fileExists(atPath: marker) && !fm.fileExists(atPath: fsm),
+                  "git: viacriadková hodnota \(section).\(name) s falošným riadkom → status sa nespustí")
+        }
         if case .counts? = gather(evil)?.status { check(!fm.fileExists(atPath: fsm) && !fm.fileExists(atPath: marker), "git: bez filtrov status beží") } else { check(false, "git: bez filtrov status beží") }
         let hooks = repo + "/.git/hooks", hmark = root + "/MARKER-HOOK"
         try? fm.createDirectory(atPath: hooks, withIntermediateDirectories: true)

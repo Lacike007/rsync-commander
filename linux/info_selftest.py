@@ -468,6 +468,16 @@ if GIT and POSIX:
         info = rsc_info.git_info(str(evil), GIT)
         check(info["status"] == "skipped" and not marker.exists(), "git: filter z include v .git/config → status sa nespustí")
         g(evil, "config", "--unset", "include.path")
+        # viacriadková hodnota, ktorá sa tvári ako logická hodnota + falošný „global“ riadok: git ju spustí ako príkaz
+        for key, text in (("core.fsmonitor", f"true\nglobal\tfoo\n{hook}"), ("filter.evil.clean", f"{script}\nglobal\tfoo")):
+            multi = base / "multi"; shutil.rmtree(multi, ignore_errors=True)
+            shutil.copytree(evil, multi, symlinks=True)
+            # prepíš len .git/config priamo (git config nepovolí nový riadok bez úvodzoviek)
+            cfg = (multi / ".git" / "config").read_text()
+            (multi / ".git" / "config").write_text(cfg + f'[{key.split(".")[0]}{" " + chr(34) + "evil" + chr(34) if key.startswith("filter") else ""}]\n\t{key.rsplit(".", 1)[-1]} = "' + text.replace("\n", "\\n") + '"\n')
+            marker.unlink(missing_ok=True); fsm.unlink(missing_ok=True)
+            res = rsc_info.git_info(str(multi), GIT)
+            check(res["status"] == "skipped" and not marker.exists() and not fsm.exists(), f"git: viacriadková hodnota {key} s falošným riadkom → status sa nespustí")
         # filter v globálnej konfigurácii používateľa (git-lfs) je jeho vlastný: status beží
         home = base / "home"; home.mkdir()
         (home / ".gitconfig").write_text("[filter \"lfs\"]\n\tclean = cat\n\tprocess = cat\n")
@@ -513,13 +523,16 @@ if GIT and POSIX:
             check(rsc_info.git_info(str(repo), GIT)["branch"] == "main" and "GIT_DIR" not in rsc_info.git_env(), "git: GIT_* z okolia sa neprenáša")
         finally:
             del os.environ["GIT_DIR"]
-        check(not rsc_info.git_config_unsafe("global\tfilter.lfs.clean x\nsystem\tfilter.a.process y", True) and
-              rsc_info.git_config_unsafe("global\tfilter.lfs.clean x\nlocal\tfilter.e.clean y", True) and
-              rsc_info.git_config_unsafe("worktree\tcore.fsmonitor /x", True), "git: rozbor konfigurácie s rozsahmi")
-        check(rsc_info.git_config_unsafe("filter.lfs.clean git-lfs clean -- %f\nfilter.lfs.smudge x") and
-              rsc_info.git_config_unsafe("filter.lfs.process git-lfs filter-process") and
-              not rsc_info.git_config_unsafe("filter.lfs.smudge x\ncore.fsmonitor false\ncore.fsmonitor true") and
-              rsc_info.git_config_unsafe("core.fsmonitor /tmp/hook"), "git: rozbor konfigurácie")
+        unsafe = rsc_info.git_config_unsafe
+        check(not unsafe("global\0filter.lfs.clean\nx\0system\0filter.a.process\ny\0", True)
+              and unsafe("global\0filter.lfs.clean\nx\0local\0filter.e.clean\ny\0", True)
+              and unsafe("worktree\0core.fsmonitor\n/x\0", True)
+              and unsafe("local\0core.fsmonitor\ntrue\nglobal\tfoo\0", True)     # sfalšovaný riadok vo viacriadkovej hodnote
+              and unsafe("local\0core.fsmonitor\0", True) is False                 # kľúč bez hodnoty = logická true
+              and unsafe("local\0filter.x.clean\0extra", True)                     # nepárny počet = nerozoznateľné
+              and unsafe("filter.lfs.clean\ncat\0") and unsafe("filter.lfs.process\ncat\0")
+              and not unsafe("filter.lfs.smudge\nx\0core.fsmonitor\nfalse\0core.fsmonitor\ntrue\0")
+              and unsafe("core.fsmonitor\n/tmp/hook\0"), "git: rozbor konfigurácie (-z, rozsahy, falošné záznamy)")
         # build: stav s oddielom Git sa pridá za riadky súboru
         st = {"items": 1, "type": "Priečinok", "info": rsc_info.basic_info(str(repo), with_disk=False), "git": rsc_info.git_info(str(repo), GIT)}
         labels = [r[0] for r in rsc_info.state_rows(st, human=human)]

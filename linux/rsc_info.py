@@ -831,20 +831,29 @@ def run_git(git: str, folder: str, args: list[str], cancel: threading.Event | No
 
 
 def git_config_unsafe(config_text: str, scoped: bool = False) -> bool:
-    """True, keď účinná konfigurácia (výstup `git config --get-regexp`) definuje filter s clean/process alebo core.fsmonitor
-    s iným než logickým obsahom (príkaz). Pri `scoped` (výstup s `--show-scope`: „rozsah<TAB>kľúč hodnota“) sa berú len
-    rozsahy, ktoré ovláda repozitár (všetko okrem global a system): vlastné filtre používateľa (git-lfs) sú povolené;
-    include z .git/config hlási git tiež ako local."""
-    for line in config_text.splitlines():
-        if scoped:
-            scope, _, line = line.partition("\t")
-            if scope.strip() in ("global", "system"):
-                continue
-        parts = line.strip().split(None, 1)
-        if not parts:
+    """True, keď účinná konfigurácia definuje filter s clean/process alebo core.fsmonitor s iným než logickým obsahom
+    (príkaz). Vstup je výstup `git config -z --get-regexp` (záznamy „kľúč\nhodnota“ oddelené NUL), pri `scoped` s
+    `--show-scope` (každému záznamu predchádza „rozsah“ + NUL). Berú sa len rozsahy, ktoré ovláda repozitár (všetko okrem
+    global a system): vlastné filtre používateľa (git-lfs) sú povolené; include z .git/config hlási git tiež ako local.
+    Zlyháva bezpečne: nerozoznateľný záznam či hodnota s novým riadkom (dá sa v nej sfalšovať iný záznam) = nebezpečné."""
+    tokens = config_text.split("\0")
+    if tokens and tokens[-1] == "":
+        tokens.pop()
+    step = 2 if scoped else 1
+    if len(tokens) % step:
+        return True
+    for i in range(0, len(tokens), step):
+        scope = tokens[i].strip() if scoped else ""
+        record = tokens[i + step - 1]
+        key, sep, value = record.partition("\n")
+        if "\n" in value or "\r" in value or "\n" in key:
+            if scope not in ("global", "system"):
+                return True
             continue
-        key = parts[0].lower()
-        value = parts[1].strip().lower() if len(parts) > 1 else ""
+        if scope in ("global", "system"):
+            continue
+        key = key.strip().lower()
+        value = value.strip().lower()
         if key.startswith("filter.") and key.rsplit(".", 1)[-1] in ("clean", "process"):
             return True
         if key == "core.fsmonitor" and value not in _DOTGIT_BOOL:
@@ -923,11 +932,11 @@ def git_info(path: str, git: str, cancel: threading.Event | None = None,
         return None
     pattern = r"^(filter\.|core\.fsmonitor)"
     scoped = True
-    config = run(["config", "--show-scope", "--get-regexp", pattern])
+    config = run(["config", "-z", "--show-scope", "--get-regexp", pattern])
     if config is not None and config[0] not in (0, 1):
         # starý git bez --show-scope: bez rozlíšenia rozsahov, každý filter sa berie ako nebezpečný
         scoped = False
-        config = run(["config", "--get-regexp", pattern])
+        config = run(["config", "-z", "--get-regexp", pattern])
         if config is not None and config[0] not in (0, 1):
             config = None
     if config is None:

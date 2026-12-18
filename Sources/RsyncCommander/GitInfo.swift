@@ -107,26 +107,35 @@ enum GitInfo {
         return visible.count > limit ? String(visible.prefix(limit)) + "…" : visible
     }
 
-    /// True, keď účinná konfigurácia (výstup `git config --get-regexp`) definuje filter s clean/process alebo core.fsmonitor
-    /// s iným než logickým obsahom (príkaz).
-    /// Pri `scoped` (výstup s `--show-scope`: „rozsah<TAB>kľúč hodnota“) sa berú len rozsahy, ktoré ovláda repozitár (všetko okrem
-    /// global a system): vlastné filtre používateľa (git-lfs) sú povolené; include z .git/config hlási git tiež ako local.
+    /// True, keď účinná konfigurácia definuje filter s clean/process alebo core.fsmonitor s iným než logickým obsahom (príkaz).
+    /// Vstup je výstup `git config -z --get-regexp` (záznamy „kľúč\nhodnota“ oddelené NUL), pri `scoped` s `--show-scope`
+    /// (každému záznamu predchádza „rozsah“ + NUL). Berú sa len rozsahy, ktoré ovláda repozitár (všetko okrem global a
+    /// system): vlastné filtre používateľa (git-lfs) sú povolené; include z .git/config hlási git tiež ako local.
+    /// Zlyháva bezpečne: nerozoznateľný záznam či hodnota s novým riadkom (dá sa v nej sfalšovať iný záznam) = nebezpečné.
     static func configUnsafe(_ text: String, scoped: Bool = false) -> Bool {
         let logical: Set<String> = ["true", "false", "yes", "no", "on", "off", "0", "1", ""]
-        for rawLine in text.split(whereSeparator: { $0 == "\n" || $0 == "\r" }) {
-            var line = rawLine
-            if scoped {
-                guard let tab = rawLine.firstIndex(of: "\t") else { return true }
-                let scope = rawLine[rawLine.startIndex..<tab].trimmingCharacters(in: .whitespaces)
-                if scope == "global" || scope == "system" { continue }
-                line = rawLine[rawLine.index(after: tab)...]
+        var tokens = text.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
+        if tokens.last == "" { tokens.removeLast() }
+        let step = scoped ? 2 : 1
+        if tokens.count % step != 0 { return true }
+        var i = 0
+        while i < tokens.count {
+            let scope = scoped ? tokens[i].trimmingCharacters(in: .whitespaces) : ""
+            let record = tokens[i + step - 1]
+            i += step
+            let trusted = scope == "global" || scope == "system"
+            let pieces = record.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+            let key = String(pieces.first ?? "")
+            let value = pieces.count > 1 ? String(pieces[1]) : ""
+            if value.contains("\n") || value.contains("\r") || key.contains("\r") {
+                if !trusted { return true }
+                continue
             }
-            let parts = line.split(maxSplits: 1, whereSeparator: { $0 == " " || $0 == "\t" })
-            guard let first = parts.first else { continue }
-            let key = first.lowercased()
-            let value = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces).lowercased() : ""
-            if key.hasPrefix("filter."), let last = key.split(separator: ".").last, last == "clean" || last == "process" { return true }
-            if key == "core.fsmonitor", !logical.contains(value) { return true }
+            if trusted { continue }
+            let lowKey = key.trimmingCharacters(in: .whitespaces).lowercased()
+            let lowValue = value.trimmingCharacters(in: .whitespaces).lowercased()
+            if lowKey.hasPrefix("filter."), let last = lowKey.split(separator: ".").last, last == "clean" || last == "process" { return true }
+            if lowKey == "core.fsmonitor", !logical.contains(lowValue) { return true }
         }
         return false
     }
@@ -195,11 +204,11 @@ enum GitInfo {
         if cancel.isCancelled { return nil }
         let pattern = "^(filter\\.|core\\.fsmonitor)"
         var scoped = true
-        var configRun = go(["config", "--show-scope", "--get-regexp", pattern])
+        var configRun = go(["config", "-z", "--show-scope", "--get-regexp", pattern])
         if let c = configRun, c.code != 0 && c.code != 1 {
             // starý git bez --show-scope: bez rozlíšenia rozsahov, každý filter sa berie ako nebezpečný
             scoped = false
-            configRun = go(["config", "--get-regexp", pattern])
+            configRun = go(["config", "-z", "--get-regexp", pattern])
         }
         guard let config = configRun, config.code == 0 || config.code == 1 else {
             result.status = .timeout
