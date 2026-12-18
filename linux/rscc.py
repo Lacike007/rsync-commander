@@ -551,11 +551,23 @@ def data_dir(portable_too: bool = True) -> Path:
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "rsync-commander"
 
 
+def _private_folder(path: str) -> bool:
+    """Priečinok (nie odkaz) len pre tohto používateľa: vlastník som ja a nikto iný doň nesmie (ako okno)."""
+    try:
+        info = os.lstat(path)
+    except OSError:
+        return False
+    return stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077
+
+
 def runtime_dir() -> Path:
     """Priečinok len pre tohto používateľa: XDG_RUNTIME_DIR, inak vlastný priečinok s právami 0700 (nie spoločné /tmp,
     kde by iný používateľ mohol vopred vytvoriť súbor s rovnakým menom alebo odkaz)."""
-    if not ON_WINDOWS and os.environ.get("XDG_RUNTIME_DIR"):
-        return Path(os.environ["XDG_RUNTIME_DIR"])
+    if ON_WINDOWS and rsc_paths.portable():
+        return Path(tempfile.gettempdir())    # ako okno: prenosná verzia nič nenecháva v %LOCALAPPDATA%
+    given = os.environ.get("XDG_RUNTIME_DIR", "")
+    if not ON_WINDOWS and os.path.isabs(given) and _private_folder(given):
+        return Path(given)
     # Nie na kľúči prenosnej verzie: na FAT/exFAT nejdú práva 0700 ani spustenie (askpass).
     folder = data_dir(False) / "run"
     try:

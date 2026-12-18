@@ -5183,6 +5183,23 @@ finally:
         sys.modules.pop("truststore", None)
     else:
         sys.modules["truststore"] = _real_mod
+if not rscc.ON_WINDOWS:
+    _rt_saved = os.environ.get("XDG_RUNTIME_DIR")
+    _rt = Path(tempfile.mkdtemp(prefix="rscc-rt-"))
+    try:
+        os.environ["XDG_RUNTIME_DIR"] = str(_rt)
+        _rt_private = rscc.runtime_dir() == _rt
+        _rt.chmod(0o750)
+        _rt_shared = rscc.runtime_dir() != _rt
+        os.environ["XDG_RUNTIME_DIR"] = "relative/run"
+        _rt_relative = rscc.runtime_dir() != Path("relative/run")
+        check("runtime_dir: XDG_RUNTIME_DIR len súkromný a absolútny (ako okno)", _rt_private and _rt_shared and _rt_relative)
+    finally:
+        if _rt_saved is None:
+            os.environ.pop("XDG_RUNTIME_DIR", None)
+        else:
+            os.environ["XDG_RUNTIME_DIR"] = _rt_saved
+        shutil.rmtree(_rt, ignore_errors=True)
 
 
 # --- Prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, nič v profile počítača -----------

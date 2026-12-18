@@ -9,8 +9,8 @@ everything in the "data" folder next to it and leaves nothing else in the user p
   data/models   speech-to-text models
 
 Only a tiny helper for SSH passwords (and, on a FAT32 stick, a copy of the engine) goes to the private temporary
-folder of your session ($XDG_RUNTIME_DIR on Linux, %TEMP% on Windows); without a desktop session (e.g. over ssh)
-to ~/.local/share/rsync-commander/run or ~/.cache/rsync-commander/run.
+folder of your session ($XDG_RUNTIME_DIR on Linux, %TEMP% on Windows); on Linux without a desktop session
+(e.g. over ssh) to rsync-commander/run under ~/.local/share and ~/.cache (or $XDG_DATA_HOME, $XDG_CACHE_HOME).
 
 Saved server passwords are off by default: the app does not put anything into the password wallet of the computer
 it runs on. You can turn them on in Settings, but then the password stays on that computer.
@@ -38,8 +38,8 @@ Tento súbor prepína Rsync Commander do prenosného režimu. Kým leží vedľa
   data/models   modely na prepis reči
 
 Len malý pomocník pre heslá SSH (a na kľúči s FAT32 kópia jadra) ide do súkromného dočasného priečinka relácie
-($XDG_RUNTIME_DIR v Linuxe, %TEMP% vo Windowse); bez prihlásenej relácie (napr. cez ssh) do
-~/.local/share/rsync-commander/run alebo ~/.cache/rsync-commander/run.
+($XDG_RUNTIME_DIR v Linuxe, %TEMP% vo Windowse); v Linuxe bez prihlásenej relácie (napr. cez ssh) do
+rsync-commander/run v ~/.local/share a ~/.cache (alebo $XDG_DATA_HOME, $XDG_CACHE_HOME).
 
 Uložené heslá k serverom sú predvolene vypnuté: appka nič neukladá do peňaženky hesiel počítača, na ktorom beží.
 V Nastaveniach ich môžete zapnúť, heslo však potom ostane na tom počítači.
