@@ -748,6 +748,18 @@ with tempfile.TemporaryDirectory() as tmp_name:
     deny.start()
     check(http_request(deny.url(0))[0] == 403, "server: partner mimo siete = 403 (simulované)")
     deny.stop()
+    foreign: list = []
+    other = rsc_cast.MediaServer(LOOP, items, peer_ok=lambda ip: False, on_foreign=foreign.append)
+    other.start()
+    bad_url = other.url(0).replace(other.token, "x" * len(other.token))
+    check(http_request(bad_url)[0] in (403, 404) and foreign == [], "server: zlý token z inej adresy = bez hlásenia")
+    check(http_request(other.url(0))[0] == 403 and foreign == [LOOP], "server: správny token z inej súkromnej adresy = 403 a jedno hlásenie")
+    check(http_request(other.url(0))[0] == 403 and foreign == [LOOP], "server: hlásenie sa nezopakuje")
+    other.stop()
+    session_hint = rsc_cast.CastSession.__new__(rsc_cast.CastSession)
+    session_hint._hint, session_hint.on_status = "", None
+    session_hint._foreign_peer("192.168.0.9")
+    check("192.168.0.9" in session_hint._hint and "inej adresy" in session_hint._hint, "relácia: hint o inej adrese zariadenia")
     try:
         rsc_cast.MediaServer("0.0.0.0", items)
         check(False, "server: 0.0.0.0 sa odmietne")

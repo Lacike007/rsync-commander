@@ -1181,6 +1181,8 @@ if (modeFlag("--cast-selftest") != nil) {
         check(sheetShown && settingsOpened && ma.windowOpen && ma.text.contains("Ovládacie centrum") && ma.text.contains("AirPlay"), "zrkadlenie: návod na AirPlay, otvoria sa nastavenia displejov a malé okno")
         controller.selftestMirrorOpen()
         check(openedFiles == [media + "/c.jpg"], "zrkadlenie: Otvoriť otvorí prvý súbor \(openedFiles)")
+        check(CastMedia.openable(media + "/c.jpg") && !CastMedia.openable(media + "/run.sh") && !CastMedia.openable(media + "/run.command")
+              && !CastMedia.openable(media + "/Tool.app") && !CastMedia.openable(media + "/missing.mp4"), "zrkadlenie: Otvoriť pozná len obyčajné médiá, nie skripty, .command ani .app")
         controller.shutdown()
         check(!controller.selftestMirrorState.windowOpen, "zrkadlenie: zatvorenie zavrie aj malé okno")
         check(!controller.selftestState.awake && tempDirs() == before, "zatvorenie uvoľní uspávanie a zmaže dočasné priečinky")

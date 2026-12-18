@@ -17646,10 +17646,16 @@ def cast_mirror_command() -> list[str] | None:
             candidate = os.path.join(entry, "gnome-network-displays")
             if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
                 return [candidate]
-    flatpak = shutil.which("flatpak")
-    if flatpak and os.path.isabs(flatpak):
+    flatpak = None
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        if entry and os.path.isabs(entry):
+            candidate = os.path.join(entry, "flatpak")
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                flatpak = candidate
+                break
+    if flatpak:
         try:
-            if subprocess.run([flatpak, "info", "org.gnome.NetworkDisplays"], capture_output=True, timeout=15, check=False,
+            if subprocess.run([flatpak, "info", "org.gnome.NetworkDisplays"], capture_output=True, timeout=3, check=False,
                               stdin=subprocess.DEVNULL).returncode == 0:
                 return [flatpak, "run", "org.gnome.NetworkDisplays"]
         except (OSError, subprocess.TimeoutExpired):
@@ -17664,10 +17670,20 @@ def cast_mirror_launch() -> str:
         try:
             import ctypes
             user32 = ctypes.windll.user32
-            keys = ((0x5B, 0), (0x4B, 0), (0x4B, 2), (0x5B, 2))   # Win dole, K dole, K hore, Win hore (Win+K = panel Prenášať)
-            for code, flags in keys:
-                user32.keybd_event(code, 0, flags, 0)
-        except Exception:  # noqa: BLE001 – záloha: nastavenia displeja
+            keys_pressed = False
+            try:
+                user32.keybd_event(0x5B, 0, 0, 0)   # Win dole (Win+K = panel Prenášať)
+                user32.keybd_event(0x4B, 0, 0, 0)   # K dole
+                keys_pressed = True
+            finally:   # klávesy sa vždy pustia, aj keď niečo medzi tým zlyhá
+                for code in (0x4B, 0x5B):
+                    try:
+                        user32.keybd_event(code, 0, 2, 0)   # K hore, potom Win hore
+                    except Exception:  # noqa: BLE001
+                        pass
+            if not keys_pressed:
+                raise OSError("keybd_event")
+        except Exception:  # noqa: BLE001 – záloha: nastavenia displeja (až po pustení kláves)
             try:
                 os.startfile("ms-settings:display")  # type: ignore[attr-defined]
             except OSError as problem:
@@ -17710,8 +17726,18 @@ class CastMirrorWindow(QDialog):
 
 
 def cast_open_file(path: str) -> None:
-    if path and os.path.isfile(path):
-        open_external(path)
+    """Otvorí len obyčajný súbor (nie odkaz), ktorý funkcia posielania pozná: video, zvuk, obrázok, PDF, prezentácia.
+    Skripty, spustiteľné súbory a podobné sa neotvárajú nikdy."""
+    ok = False
+    try:
+        ok = bool(path) and os.path.isabs(path) and not os.path.islink(path) and os.path.isfile(path) \
+            and rsc_cast.classify(path) is not None
+    except (OSError, ValueError):
+        ok = False
+    if not ok:
+        QMessageBox.information(None, "Rsync Commander", T("Nie je čo poslať – označte video, hudbu, obrázky alebo prezentáciu (PDF, PPTX, ODP)."))
+        return
+    open_external(path)
 
 
 def cast_clock(seconds) -> str:

@@ -23,6 +23,12 @@ enum CastMedia {
         return nil
     }
 
+    /// Otvoriť na projektore smie len obyčajný súbor (nie odkaz) druhu, ktorý posielanie pozná; nikdy skript, program ani balík.
+    static func openable(_ path: String) -> Bool {
+        var info = stat()
+        return lstat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFREG && kind(path) != nil
+    }
+
     struct Gathered {
         var paths: [String] = []
         var skipped = 0
@@ -401,7 +407,17 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         window.makeKeyAndOrderFront(nil)
     }
 
-    @objc private func mirrorOpenClicked() { if let file = mirrorFile { openFile(file) } }
+    var refusedOpen: (() -> Void)?   // háčik pre --cast-selftest (inak sa ukáže okno)
+    @objc private func mirrorOpenClicked() {
+        guard let file = mirrorFile else { return }
+        guard CastMedia.openable(file) else {
+            if let hook = refusedOpen { hook() } else {
+                alert(L("Nič z označeného sa nedá poslať do televízora. Vyberte videá, hudbu, obrázky, PDF alebo prezentáciu."))
+            }
+            return
+        }
+        openFile(file)
+    }
     @objc private func mirrorCloseClicked() { mirrorWindow?.close(); mirrorWindow = nil }
 
     @objc private func cancelDevices() { deviceWindow?.close() }

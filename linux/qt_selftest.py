@@ -5434,6 +5434,26 @@ if not rc.ON_WINDOWS and sys.platform != "darwin":
           and _started[0][1].get("stdin") == rc.subprocess.DEVNULL, "TV: GNOME Network Displays sa spustí oddelene")
     rc.subprocess.Popen = _real_popen
 rc.cast_mirror_command = _real_cmd
+# Otvoriť smie len obyčajný súbor druhu, ktorý TV pozná: skript sa neotvorí, video áno, odkaz nie
+_opened: list = []
+_real_info = rc.QMessageBox.information
+rc.QMessageBox.information = staticmethod(lambda *a, **k: _opened.append("info"))
+rc.open_external = lambda path: _opened.append(path)
+(_tv / "run.sh").write_text("#!/bin/sh\n")
+(_tv / "run.command").write_text("#!/bin/sh\n")
+os.chmod(_tv / "run.sh", 0o755)
+for _name in ("run.sh", "run.command"):
+    _real_open_file(str(_tv / _name))
+check(_opened == ["info", "info"], "TV: Otvoriť neotvorí skript (.sh, .command)")
+_opened.clear()
+_real_open_file(str(_tv / "b.mp4"))
+check(_opened == [str(_tv / "b.mp4")], "TV: Otvoriť otvorí video")
+_opened.clear()
+if hasattr(os, "symlink") and not rc.ON_WINDOWS:
+    (_tv / "link.mp4").symlink_to(_tv / "b.mp4")
+    _real_open_file(str(_tv / "link.mp4"))
+    check(_opened == ["info"], "TV: Otvoriť neotvorí symbolický odkaz")
+rc.QMessageBox.information = _real_info
 rc.cast_mirror_launch, rc.cast_open_file, rc.open_external = _real_launch, _real_open_file, _real_open_external
 _mdlg.close()
 _mdlg.deleteLater()

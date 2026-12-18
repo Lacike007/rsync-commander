@@ -2016,7 +2016,8 @@
 "Skok na čas (mm:ss alebo h:mm:ss, Enter): ": "Aller à l’instant (mm:ss ou h:mm:ss, Entrée) : ",
 "Zoznam súborov je neplatný.": "La liste de fichiers n’est pas valide.",
 "Poslať do TV…": "Envoyer vers une TV…",
-"Hľadať znova (R)": "Rechercher à nouveau (R)"
+"Hľadať znova (R)": "Rechercher à nouveau (R)",
+"Zariadenie sa pripája z inej adresy (%@) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).": "L’appareil se connecte depuis une autre adresse (%@) que celle où il a été trouvé – s’il ne lit rien, connectez-le par une seule connexion réseau (Wi-Fi ou câble)."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4035,7 +4036,8 @@
 "Skok na čas (mm:ss alebo h:mm:ss, Enter): ": "Ir al momento (mm:ss o h:mm:ss, Intro): ",
 "Zoznam súborov je neplatný.": "La lista de archivos no es válida.",
 "Poslať do TV…": "Enviar a TV…",
-"Hľadať znova (R)": "Buscar de nuevo (R)"
+"Hľadať znova (R)": "Buscar de nuevo (R)",
+"Zariadenie sa pripája z inej adresy (%@) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).": "El dispositivo se conecta desde otra dirección (%@) distinta de aquella en la que se encontró; si no reproduce, conéctelo solo mediante una conexión de red (Wi-Fi o cable)."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -6054,7 +6056,8 @@
 "Skok na čas (mm:ss alebo h:mm:ss, Enter): ": "Skok na čas (mm:ss nebo h:mm:ss, Enter): ",
 "Zoznam súborov je neplatný.": "Seznam souborů je neplatný.",
 "Poslať do TV…": "Poslat do TV…",
-"Hľadať znova (R)": "Hledat znovu (R)"
+"Hľadať znova (R)": "Hledat znovu (R)",
+"Zariadenie sa pripája z inej adresy (%@) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).": "Zařízení se připojuje z jiné adresy (%@) než té, na které se našlo – pokud nepřehrává, připojte ho jen přes jedno síťové připojení (Wi-Fi nebo kabel)."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -8073,6 +8076,7 @@
 "Skok na čas (mm:ss alebo h:mm:ss, Enter): ": "Skok do czasu (mm:ss lub h:mm:ss, Enter): ",
 "Zoznam súborov je neplatný.": "Lista plików jest nieprawidłowa.",
 "Poslať do TV…": "Wyślij na telewizor…",
-"Hľadať znova (R)": "Szukaj ponownie (R)"
+"Hľadať znova (R)": "Szukaj ponownie (R)",
+"Zariadenie sa pripája z inej adresy (%@) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).": "Urządzenie łączy się z innego adresu (%@) niż ten, pod którym zostało znalezione – jeśli nie odtwarza, połącz je tylko przez jedno połączenie sieciowe (Wi-Fi lub kabel)."
 }
 }

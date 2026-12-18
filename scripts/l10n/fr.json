@@ -2269,5 +2269,6 @@
  "Televízor sa k tomuto počítaču nedostane – povoľte prichádzajúce spojenia pre Python (macOS sa môže opýtať) vo firewalle a skontrolujte, či sú oba v tej istej sieti.": "Le téléviseur ne peut pas joindre cet ordinateur – autorisez les connexions entrantes pour Python (macOS peut demander) dans le pare-feu et vérifiez que les deux sont sur le même réseau.",
  "Chyba": "Erreur",
  "Bez názvu": "Sans titre",
- "Do televízora sa dajú poslať len súbory z disku tohto počítača. Server, archív alebo výsledky hľadania najprv skopírujte do priečinka.": "Seuls les fichiers du disque de cet ordinateur peuvent être envoyés vers un téléviseur. Copiez d’abord dans un dossier les fichiers d’un serveur, d’une archive ou de résultats de recherche."
+ "Do televízora sa dajú poslať len súbory z disku tohto počítača. Server, archív alebo výsledky hľadania najprv skopírujte do priečinka.": "Seuls les fichiers du disque de cet ordinateur peuvent être envoyés vers un téléviseur. Copiez d’abord dans un dossier les fichiers d’un serveur, d’une archive ou de résultats de recherche.",
+ "Zariadenie sa pripája z inej adresy (%@) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).": "L’appareil se connecte depuis une autre adresse (%@) que celle où il a été trouvé – s’il ne lit rien, connectez-le par une seule connexion réseau (Wi-Fi ou câble)."
 }

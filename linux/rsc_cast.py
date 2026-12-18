@@ -148,6 +148,8 @@ EN_TEXTS = {
     "a skontrolujte, že sú obe zariadenia v tej istej sieti.":
         "The device cannot reach this computer – allow incoming connections in the firewall and check that both "
         "devices are on the same network.",
+    "Zariadenie sa pripája z inej adresy (%s) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno sieťové pripojenie (Wi-Fi alebo kábel).":
+        "The device connects from a different address (%s) than the one it was found at – if it does not play, connect it through one network connection only (Wi-Fi or cable).",
 }
 
 
@@ -769,7 +771,8 @@ class MediaServer:
     """Sprístupní len položky tejto relácie: /<token>/<index>/<názov>. Všetko iné je 404."""
 
     def __init__(self, bind_ip: str, items: list[dict], ffmpeg: str | None = None,
-                 peer_ok: Callable[[str], bool] | None = None, device_host: str | None = None):
+                 peer_ok: Callable[[str], bool] | None = None, device_host: str | None = None,
+                 on_foreign: Callable[[str], None] | None = None):
         if not bind_ip or bind_ip in ("0.0.0.0", "::"):
             raise CastError(T("Nenašiel som sieťové rozhranie, cez ktoré sa dostane zariadenie k tomuto počítači."))
         self.bind_ip = bind_ip
@@ -777,6 +780,8 @@ class MediaServer:
         self.ffmpeg = ffmpeg
         self.token = secrets.token_urlsafe(32)
         self.device_host = device_host
+        self.on_foreign = on_foreign      # volá sa raz: správny token, ale z inej súkromnej adresy než má zariadenie
+        self._foreign_told = False
         # Predvolene obsluhuje len adresu samotného zariadenia (a loopback pre testy): token je v adrese a po LAN
         # cestuje nešifrovane, takže ho nemá dostať iný počítač v sieti. `peer_ok` je háčik pre testy.
         self.peer_ok = peer_ok or self._default_peer_ok
@@ -886,9 +891,29 @@ class MediaServer:
             pass
         handler.close_connection = True
 
+    def _note_foreign(self, handler) -> None:
+        """Zariadenie s dvoma sieťovými kartami sa môže pripojiť z inej adresy, než akú sme našli. Správny token z inej
+        súkromnej adresy sa neobslúži, ale raz sa to oznámi (zlý token alebo verejná adresa nič nehlási)."""
+        callback = self.on_foreign
+        address = handler.client_address[0]
+        if callback is None or self._foreign_told or not is_private_ip(address):
+            return
+        segments = urlsplit(handler.path).path.split("/")
+        if len(segments) != 4 or not hmac.compare_digest(segments[1].encode("ascii", "replace"), self.token.encode()):
+            return
+        with self._lock:
+            if self._foreign_told:
+                return
+            self._foreign_told = True
+        try:
+            callback(str(address).split("%", 1)[0])
+        except Exception:   # noqa: BLE001 – chyba rozhrania nesmie zhodiť server
+            pass
+
     def _handle(self, handler, head: bool) -> None:
         handler.close_connection = True
         if not self.peer_ok(handler.client_address[0]):
+            self._note_foreign(handler)
             return self._reply(handler, 403, b"")
         with self._lock:
             if self._active >= 16:
@@ -1748,6 +1773,11 @@ class CastSession:
             self._items_dirty = False
         return status
 
+    def _foreign_peer(self, address: str) -> None:
+        self._hint = T("Zariadenie sa pripája z inej adresy (%s) ako tej, na ktorej sa našlo – ak neprehráva, pripojte ho len cez jedno "
+                       "sieťové pripojenie (Wi-Fi alebo kábel).") % clean_text(address, 60)
+        self._emit()
+
     def _emit(self) -> None:
         if self.on_status:
             try:
@@ -1861,7 +1891,8 @@ class CastSession:
             if bind.startswith("127.") and not target.startswith("127."):
                 raise CastError(T("Nenašiel som sieťové rozhranie, cez ktoré sa dostane zariadenie k tomuto počítači."))
             self._check()
-            self.server = MediaServer(bind, self.items, self.ffmpeg, self._peer_ok, device_host=target)
+            self.server = MediaServer(bind, self.items, self.ffmpeg, self._peer_ok, device_host=target,
+                                      on_foreign=self._foreign_peer)
             self.server.start()
             self._check()
             self.backend = ChromecastBackend(self.device) if self.device["kind"] == "chromecast" else DlnaBackend(self.device)
