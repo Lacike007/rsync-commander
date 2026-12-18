@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Todo lo que sabe hacer Rsync Commander y cómo se prueba – Rsync Commander</title>
+<meta name="description" content="Resumen de todas las funciones de Rsync Commander, un gestor de archivos de dos paneles sobre rsync para macOS, Linux y Windows: transferencias, servidores, herramientas, programación, terminal, IA opcional y seguridad.">
+<meta property="og:title" content="Todo lo que sabe hacer Rsync Commander">
+<meta property="og:description" content="Resumen de todas las funciones de Rsync Commander, un gestor de archivos de dos paneles sobre rsync para macOS, Linux y Windows: transferencias, servidores, herramientas, programación, terminal, IA opcional y seguridad.">
+<meta property="og:image" content="https://lacike007.github.io/rsync-commander/assets/social-preview.png">
+<meta property="og:url" content="https://lacike007.github.io/rsync-commander/es/features.html">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="../assets/icon.png">
+<link rel="canonical" href="https://lacike007.github.io/rsync-commander/es/features.html">
+<link rel="alternate" hreflang="en" href="https://lacike007.github.io/rsync-commander/features.html">
+<link rel="alternate" hreflang="sk" href="https://lacike007.github.io/rsync-commander/sk/features.html">
+<link rel="alternate" hreflang="cs" href="https://lacike007.github.io/rsync-commander/cs/features.html">
+<link rel="alternate" hreflang="fr" href="https://lacike007.github.io/rsync-commander/fr/features.html">
+<link rel="alternate" hreflang="es" href="https://lacike007.github.io/rsync-commander/es/features.html">
+<link rel="alternate" hreflang="pl" href="https://lacike007.github.io/rsync-commander/pl/features.html">
+<link rel="alternate" hreflang="x-default" href="https://lacike007.github.io/rsync-commander/features.html">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../"><img src="../assets/icon.png" alt="" width="28" height="28">Rsync Commander</a>
+    <nav aria-label="Idioma y proyecto" id="lang">
+      <a href="https://github.com/Lacike007/rsync-commander" class="wide-only">GitHub</a>
+      <a class="flag" href="../features.html" lang="en" hreflang="en" title="English"><img src="../assets/flags/en.svg" alt="English" width="24" height="16"></a>
+      <a class="flag" href="../sk/features.html" lang="sk" hreflang="sk" title="Slovensky"><img src="../assets/flags/sk.svg" alt="Slovensky" width="24" height="16"></a>
+      <a class="flag" href="../cs/features.html" lang="cs" hreflang="cs" title="Česky"><img src="../assets/flags/cs.svg" alt="Česky" width="24" height="16"></a>
+      <a class="flag" href="../fr/features.html" lang="fr" hreflang="fr" title="Français"><img src="../assets/flags/fr.svg" alt="Français" width="24" height="16"></a>
+      <a class="flag" href="features.html" aria-current="page" lang="es" title="Español"><img src="../assets/flags/es.svg" alt="Español" width="24" height="16"></a>
+      <a class="flag" href="../pl/features.html" lang="pl" hreflang="pl" title="Polski"><img src="../assets/flags/pl.svg" alt="Polski" width="24" height="16"></a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section id="g1">
+  <div class="wrap">
+    <h2>Todo lo que sabe hacer</h2>
+    <p class="intro">Rsync Commander es un gestor de archivos gratuito de dos paneles sobre rsync para macOS, Linux y Windows, con el mismo motor en el terminal (<code>rscc</code>). La IA es opcional y viene desactivada por defecto. Cuando una función no está en todos los sistemas, la línea lo indica; si no, funciona en todos. Las recetas paso a paso están en la <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/HOWTO.md">guía práctica</a> (en inglés).</p>
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Transferencias y sincronización</div>
+        <ul>
+          <li>Copiar, mover, espejo (el destino pasa a ser una copia exacta; los archivos que sobran allí se eliminan) y verificar con sumas de comprobación. Mover elimina el origen solo después de verificar la copia.</li>
+          <li>Antes de sobrescribir, muestra los archivos que ya existen en el destino y son distintos, con el tamaño en ambos lados.</li>
+          <li>Pausa, cancelación y reanudación de las transferencias interrumpidas; el límite de velocidad se puede cambiar mientras la transferencia está en curso.</li>
+          <li>Tiempo restante de cada transferencia, calculado por la propia app (al principio es pesimista si parte del destino ya existe). Novedad de la 3.3.0.</li>
+          <li>Progreso en la ventana, en la ventana Transferencias y en la barra de menús o la bandeja; en el Mac también en el icono del Dock y en Terminal. El botón Transferencias… de la ventana principal se resalta mientras algo está en curso. Novedad de la 3.3.0.</li>
+          <li>Cola de transferencias: si ya hay algo en curso, eliges entre poner la nueva en cola o iniciarla a la vez; las que esperan se pueden iniciar ya o cambiar de lugar en la cola; se puede excluir un archivo de una transferencia en curso.</li>
+          <li>Simulación, patrones de exclusión, solo actualizar, omitir los existentes, compresión, tus propios argumentos de rsync y una vista previa del comando exacto.</li>
+          <li>Comparar carpetas con vista previa: para cada archivo eliges si se transfiere y en qué dirección.</li>
+          <li>Tareas guardadas: una transferencia o copia de seguridad habitual con un clic.</li>
+          <li>Servicios del Finder en el Mac: Copiar a, Mover a, Espejo a, Verificar con, desde el menú contextual.</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Paneles y navegación</div>
+        <ul>
+          <li>Dos paneles: el activo es el origen y el otro el destino. Pestañas en cada panel, historial atrás y adelante, filtro rápido y salto a un nombre escribiéndolo.</li>
+          <li>Tamaños de carpeta, favoritos editables (también servidores), destinos recientes, volúmenes montados.</li>
+          <li>Carpetas de inicio predeterminadas para el panel izquierdo y el derecho; si desaparece el disco de un panel (un lápiz USB extraído), este pasa a su carpeta predeterminada con un aviso. Novedad de la 3.3.0.</li>
+          <li>Un panel se actualiza solo cuando otra app modifica la carpeta que muestra (carpetas locales).</li>
+          <li>Portapapeles como en el gestor de archivos del sistema (copiar, pegar, mover aquí), arrastrar y soltar entre paneles y desde o hacia el gestor de archivos del sistema.</li>
+          <li>Abrir archivos con su app predeterminada, vista previa con Espacio, edición con F4, también de archivos en un servidor.</li>
+          <li>Los archivos comprimidos (zip, tar.gz, 7z, rar ...) se abren como carpetas; son de solo lectura, pero puedes copiar elementos hacia fuera.</li>
+          <li>Listas en un panel: resultados de búsqueda, duplicados, diferencias de una comparación de carpetas o una lista de rutas en texto; desde ellas se puede copiar, mover o eliminar.</li>
+          <li>Crear, renombrar y eliminar carpetas y archivos directamente en los paneles; eliminar a la Papelera o de forma permanente.</li>
+          <li>Acciones rápidas: comprimir en ZIP, 7z o tar.gz, convertir imágenes (JPEG, PNG, HEIC, TIFF, PDF), girar, crear un PDF a partir de imágenes y documentos (los documentos necesitan LibreOffice, o Microsoft Office en Windows).</li>
+          <li>Terminal o SSH en la carpeta abierta.</li>
+          <li>Apariencia clara y oscura, un tema Norton / Volkov Commander, más temas predefinidos y colores personalizados.</li>
+          <li>Icono en la barra de menús (bandeja en Linux y Windows) o una app normal en el Dock.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="g2">
+  <div class="wrap">
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Servidores</div>
+        <ul>
+          <li>Servidores por SSH: explorar directamente en un panel, subir, descargar, archivos de clave, contraseñas en el llavero del sistema (Llavero, KWallet / GNOME Keyring, Administrador de credenciales). El servidor necesita rsync y un shell.</li>
+          <li>De servidor a servidor: el servidor A en un panel, el servidor B en el otro, F5. rsync se ejecuta en A y envía directamente a B con la clave de host de B fijada, o a través de este ordenador cuando A no llega a B. También <code>rscc copy srvA:/x srvB:/y</code>.</li>
+          <li>Servidores cercanos: encuentra en la red local los ordenadores que anuncian SSH o archivos compartidos (Bonjour / mDNS).</li>
+          <li>Importación de sitios desde FileZilla.</li>
+          <li>Recursos compartidos de red: SMB, AFP y NFS en el Mac y Linux, SMB en Windows.</li>
+          <li>Ayudas para dispositivos de red: subida y descarga por TFTP (firmware, configuraciones) y una consola serie por cable USB.</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Herramientas</div>
+        <ul>
+          <li>Sumas de comprobación: SHA-256, SHA-1, MD5, SHA-512, CRC32; comparación con una suma del portapapeles; verificación a partir de un archivo <code>SHA256SUMS</code>; también en servidores. Consulta un archivo en VirusTotal por su suma de comprobación (el archivo no se sube).</li>
+          <li>Buscar archivos por nombre y, opcionalmente, por el texto que contienen; también en un servidor.</li>
+          <li>Buscar duplicados: archivos con contenido idéntico (SHA-256); marca las copias y muévelas a la Papelera.</li>
+          <li>Comparar archivos: dos archivos de texto línea a línea y en color, archivos binarios byte a byte.</li>
+          <li>Renombrado por lotes: máscara de nombre con contador, buscar y reemplazar, expresiones regulares, mayúsculas y minúsculas, recetas predefinidas propias; una tabla muestra cada nombre nuevo y bloquea las colisiones. Con la IA activada, puede sugerir nombres según el contenido.</li>
+          <li>Fecha y atributos en bloque: fecha de modificación (también a partir del EXIF de una foto), solo lectura, oculto, ejecutable.</li>
+          <li>Qué ocupa espacio: los elementos más grandes de una carpeta, también en un servidor; profundizar, mostrar en el panel, mover a la Papelera.</li>
+          <li>Reconocer texto (OCR) en imágenes y PDF escaneados; solo en este ordenador (Mac: Vision, Windows: Windows OCR, Linux: tesseract).</li>
+          <li>Voz a texto para audio y vídeo con un whisper.cpp local; no se sube ningún audio. Los modelos se descargan y gestionan en Ajustes.</li>
+          <li>Sobrescribir y eliminar (F8): los archivos se sobrescriben antes de eliminarlos. Es fiable en lápices USB, tarjetas de memoria y discos duros; en SSD, sistemas de archivos con copia en escritura, discos de red y carpetas en la nube la app dice con honestidad que no garantiza nada. El progreso se muestra en la ventana Transferencias.</li>
+          <li>Borrar un lápiz USB, una tarjeta o un disco externo completos: eliges el método, <em>solo formatear (rápido)</em> o <em>sobrescribir todo y formatear (lento, el predeterminado)</em>. Se ofrecen lápices USB, tarjetas y discos duros y SSD USB externos, nunca discos internos, del sistema o de copia de seguridad, hasta 2 TiB. Novedad de la 3.3.0: la elección del método y los discos externos. También <code>rscc wipe-device</code>.</li>
+          <li>Renombrar un lápiz USB, una tarjeta o un disco externo: solo cambia el nombre del volumen, sin formatear; el diálogo comprueba el nombre según las reglas del sistema de archivos. Novedad de la 3.3.0. También <code>rscc label-device</code>.</li>
+          <li>Vaciar la Papelera desde el menú Archivo (Linux, Windows).</li>
+          <li>Ventana Herramientas auxiliares: muestra qué programas auxiliares están instalados, para qué sirven y el comando que los instala.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="g3">
+  <div class="wrap">
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Programación y tareas guardadas</div>
+        <ul>
+          <li>Transferencias y copias de seguridad programadas: dentro de N minutos, a una hora, a diario, en los días de la semana elegidos o cada N horas.</li>
+          <li>Tres formas de guardar: una sola copia actual; la copia más las versiones antiguas conservadas aparte; instantáneas fechadas (enlaces físicos, se conservan las últimas N, solo se limpian las instantáneas creadas por la app).</li>
+          <li>Reintentos cuando el servidor o el disco no están; Probar conexión antes de guardar; el ordenador se mantiene activo durante una transferencia o un borrado programado o en curso.</li>
+          <li>Las tareas guardadas se pueden ejecutar desde el menú Tareas y programar más tarde. Con la IA activada, puedes describir la programación con palabras y se rellena el formulario para que lo revises.</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Terminal</div>
+        <ul>
+          <li><code>rscc</code> (paquete <code>rsync-commander-cli</code> en servidores Linux): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, policy, mcp, ui. El mismo motor, los mismos favoritos y contraseñas que la ventana.</li>
+          <li>Pensado para scripts y cron: códigos de salida (0 hecho, 1 error, 2 diferencias, 3 uso incorrecto, 4 servidor inaccesible, 130 interrumpido), progreso con <code>--json</code>, <code>--dry-run</code>, <code>--yes</code> para hacer espejo sin terminal.</li>
+          <li><code>rscc rm</code> elimina a la Papelera, de forma permanente (<code>--permanent</code>) o sobrescribiendo (<code>--overwrite</code>).</li>
+          <li><code>rscc ui</code>: dos paneles como Midnight Commander, también por ssh. Copiar, mover, renombrar, carpeta nueva, eliminar (también sobrescribiendo), cola, archivos comprimidos como carpetas, comparar, renombrado por lotes, duplicados, sumas de comprobación, buscar archivos, TFTP, consola serie, espejo, verificar, cuatro temas de color.</li>
+          <li>Mensajes en el idioma de la app; los nombres de archivo que vienen de servidores se muestran con los caracteres de control escapados.</li>
+          <li>Linux, macOS y Windows; en el Mac necesita Python 3.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="g4">
+  <div class="wrap">
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">IA opcional (desactivada por defecto)</div>
+        <ul>
+          <li>No se envía nada a ninguna parte hasta que actives la IA, y los archivos solo se envían cuando pulsas Enviar; antes la ventana muestra qué se envía y adónde.</li>
+          <li>El menú IA: pregunta a Claude, ChatGPT, Gemini o Copilot sobre los archivos seleccionados en el navegador (sin clave, la app no envía nada por sí sola), o abre un agente de IA (Claude Code, Gemini CLI, Codex, GitHub Copilot CLI) en la carpeta.</li>
+          <li>Con tu propia clave de API (Claude, OpenAI, Gemini) o tu propio servidor (Ollama, LM Studio), las respuestas aparecen en la app. Las claves se guardan en el llavero del sistema, nunca en el archivo de ajustes.</li>
+          <li>¿Qué hacer con los elementos seleccionados? (IA): dices lo que quieres y la IA propone como máximo seis pasos de una lista fija (ZIP, PDF, convertir imágenes, reconocer texto, sumas de comprobación, una carpeta nueva, renombrar, copiar al otro panel). Solo se envían nombres, tipos y tamaños. Ves cada paso, desmarcas lo que no quieras y no se elimina ni se sobrescribe nada.</li>
+          <li>Ordenar la carpeta (IA) con Deshacer, resumir una comparación de carpetas, explicar una transferencia fallida, sugerir nombres en el renombrado por lotes y rellenar formularios a partir de una frase (buscar archivos, exclusiones, programación).</li>
+          <li>Servidor MCP (<code>rscc mcp</code>): Claude Desktop y Claude Code pueden explorar, buscar, comparar, calcular sumas de comprobación, copiar y verificar, y leer qué transferencia falló y por qué. Mover y espejo solo con <code>--allow-changes</code>. Nunca lee ni escribe en lugares de credenciales (claves SSH y GPG, tokens, perfiles de navegador, almacenes de contraseñas, historial del shell) ni en lugares de inicio de sesión y arranque, y los reconoce por el lugar y por la identidad del archivo, no solo por su nombre. El modo predeterminado se limita a tu carpeta personal, la carpeta temporal y las unidades externas. Servidores solo por SSH, nunca el demonio de rsync. Las contraseñas de servidor vienen solo del llavero del sistema. Las transferencias iniciadas por la IA se cancelan cuando esta se desconecta. Reforzado en 17 rondas de revisión independientes para la 3.3.0.</li>
+          <li>El servidor MCP no puede borrar un dispositivo ni iniciar una transferencia de servidor a servidor.</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Seguridad</div>
+        <ul>
+          <li>Protecciones contra la pérdida de datos: antes de una transferencia la app comprueba, entre otras cosas, que el destino no sea el propio origen, que un espejo no parta de un origen vacío (lo que eliminaría todo en el destino), y tiene especial cuidado con mover por ssh y con las listas creadas por una comparación de carpetas.</li>
+          <li>Mover nunca elimina los enlaces simbólicos del origen que no copió (descubierto en las pruebas con el rsync que viene con macOS). Novedad de la 3.3.0 para mover desde MCP.</li>
+          <li>Espejo pregunta antes de eliminar; en un script necesita <code>--yes</code>.</li>
+          <li>Seguridad con discos de red (Mac): una transferencia nunca escribe en este ordenador en lugar de en un volumen de red que ya no está; los volúmenes montados por la app se desmontan antes de la suspensión y cuando cambia la red; la app nunca se reconecta por su cuenta.</li>
+          <li>Las claves de host nunca se aceptan a ciegas: de un servidor desconocido se pregunta, y en servidor a servidor se transmite la clave que tu ordenador ya conoce.</li>
+          <li>Contraseñas guardadas: solo en el llavero del sistema, entregadas únicamente a un ssh que la propia app inició, Touch ID opcional en el Mac; un administrador puede prohibir las contraseñas guardadas en todo el ordenador.</li>
+          <li>Tras una sobrescritura cancelada o fallida de un dispositivo, la app mantiene el disco bloqueado hasta que macOS ha dejado realmente de escribir en él, y la ventana Transferencias indica cuándo se puede formatear. Novedad de la 3.3.0.</li>
+          <li>Borrar y renombrar un dispositivo vuelven a comprobar su identidad (número de serie, tamaño, modelo, particiones) antes de cada paso destructivo; confirmas con una pequeña suma tras ver la línea completa del dispositivo.</li>
+          <li>Actualizaciones firmadas: Windows verifica la firma del instalador descargado; los paquetes de Linux vienen de un repositorio apt firmado; el script de instalación comprueba un manifiesto firmado y sumas SHA-256. En el Mac la app nunca descarga ni instala nada por su cuenta.</li>
+          <li>Los nombres de servidor, las rutas de claves y los patrones de exclusión se comprueban antes de usarlos; los nombres que empiezan por un guion se rechazan en todas partes.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="g5">
+  <div class="wrap">
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Plataformas e instalación</div>
+        <ul>
+          <li>macOS 13 o posterior (Apple silicon e Intel), Windows 10 u 11 (64 bits, sin derechos de administrador), Linux (Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22; x86_64).</li>
+          <li>Instalador de una línea para macOS y Linux; instalador para Windows; repositorio apt; paquetes <code>.deb</code>, incluido uno solo para terminal; tar.gz para otras distribuciones.</li>
+          <li>Actualizaciones: un clic en Windows, el actualizador del sistema en Linux, un zip nuevo en el Mac; una comprobación diaria de versión nueva que se puede desactivar.</li>
+          <li>Gratuito y de código abierto (MIT).</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Idiomas</div>
+        <ul>
+          <li>Eslovaco, inglés, checo, francés, español y polaco, intercambiables mientras la app funciona; por defecto sigue el idioma del sistema. El francés, el español, el checo y el polaco los tradujo una IA.</li>
+          <li><code>rscc</code> habla los mismos idiomas.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="testing">
+  <div class="wrap">
+    <h2>Cómo se prueba</h2>
+    <p class="intro">Un gestor de archivos que copia, mueve y elimina tus archivos tiene que merecer confianza, y la
+      confianza necesita pruebas. Cada cambio pasa por las mismas comprobaciones automáticas en macOS, Linux y Windows,
+      y GitHub las repite para los tres sistemas en cada push.</p>
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">~/cada-cambio</div>
+        <dl>
+          <dt>Unas 2800 comprobaciones en el código fuente</dt>
+          <dd>Autopruebas del motor (unas 680), la ventana Qt (869), <code>rscc</code> con el servidor MCP (543),
+            <code>rscc ui</code> (155), borrado de dispositivos (334), renombrado de volúmenes (145), Sobrescribir y eliminar (46).
+            Una comprobación dentro de un bucle se ejecuta más de una vez, así que en una pasada se comprueba aún más.</dd>
+          <dt>Trabajo real, no solo pruebas unitarias</dt>
+          <dd>El script de pruebas principal tiene unos 40 pasos: transferencias reales entre carpetas, transferencias reanudadas,
+            verificación, un servidor de IA simulado, un servidor TFTP simulado y una comprobación de que en Windows no parpadea ninguna ventana de consola.</dd>
+          <dt>También los paquetes</dt>
+          <dd>Los paquetes <code>.deb</code> de Linux se construyen y se comprueba su contenido en cada pasada completa;
+            GitHub también construye el instalador de Windows y lo prueba.</dd>
+        </dl>
+      </div>
+      <div class="pane">
+        <div class="pane-title">~/versión-3.3.0</div>
+        <dl>
+          <dt>22 horas de pruebas en dos días y medio</dt>
+          <dd>Entre la 3.2.1 y la 3.3.0 el conjunto de pruebas se ejecutó 28 veces en las máquinas del propio proyecto, 21 de ellas en
+            macOS, Linux y Windows a la vez, y además 16 pasadas completas en GitHub. Desde el 12 de diciembre: 127 ejecuciones, unas 32 horas.</dd>
+          <dt>17 rondas independientes de revisión de seguridad</dt>
+          <dd>Solo sobre la protección del servidor de IA, además de revisiones aparte de la app para Mac, la ventana Qt y el
+            código que borra y renombra dispositivos. Cada hallazgo se corrigió y se volvió a probar; una ronda solo contaba
+            cuando la siguiente no encontraba nada nuevo.</dd>
+          <dt>Un lápiz USB real</dt>
+          <dd>Formateo en 9 segundos, una sobrescritura completa de 31 GB en 65 minutos, cancelar y reintentar, y un renombrado
+            comprobado después con un archivo marcador.</dd>
+        </dl>
+      </div>
+    </div>
+    <div class="news">
+      <h3>Lo que encontraron las pruebas</h3>
+      <p>El rsync que viene con macOS elimina los enlaces simbólicos del origen durante un movimiento aunque no los haya
+        copiado, así que la app ahora deja los enlaces fuera de un movimiento. Tras una sobrescritura cancelada, macOS sigue escribiendo en
+        el lápiz durante varios minutos, así que la app mantiene el dispositivo bloqueado hasta que realmente se ha calmado.
+        Los nombres de archivo con una barra invertida en los patrones de exclusión no coincidían exactamente.
+        Las pruebas no demuestran que no haya errores: si encuentras uno, por favor <a href="https://github.com/Lacike007/rsync-commander/issues/new/choose">infórmalo</a>.
+        <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/DEVELOPMENT.md">Ejecuta las pruebas tú mismo</a> (en inglés)</p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Rsync Commander es software libre bajo la <a href="https://github.com/Lacike007/rsync-commander/blob/main/LICENSE">licencia MIT</a>. Es un proyecto independiente, sin relación con los autores de rsync, Total Commander ni Norton Commander.</p>
+    <p><a href="./">Volver a la página de inicio</a> · <a href="https://github.com/Lacike007/rsync-commander">Código fuente en GitHub</a></p>
+  </div>
+</footer>
+
+<nav class="keybar" aria-label="Secciones">
+  <a href="./"><b>1</b><span>Inicio</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>2</b><span>Versiones</span></a>
+  <a href="#testing"><b>3</b><span>Pruebas</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander"><b>4</b><span>GitHub</span></a>
+  <a href="#lang"><b>8</b><span>Idioma</span></a>
+</nav>
+
+</body>
+</html>

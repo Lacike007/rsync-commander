@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Everything Rsync Commander can do, and how it is tested – Rsync Commander</title>
+<meta name="description" content="An overview of all features of Rsync Commander, a two-pane file manager built on rsync for macOS, Linux and Windows: transfers, servers, tools, scheduling, terminal, optional AI and safety.">
+<meta property="og:title" content="Everything Rsync Commander can do">
+<meta property="og:description" content="An overview of all features of Rsync Commander, a two-pane file manager built on rsync for macOS, Linux and Windows: transfers, servers, tools, scheduling, terminal, optional AI and safety.">
+<meta property="og:image" content="https://lacike007.github.io/rsync-commander/assets/social-preview.png">
+<meta property="og:url" content="https://lacike007.github.io/rsync-commander/features.html">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="assets/icon.png">
+<link rel="canonical" href="https://lacike007.github.io/rsync-commander/features.html">
+<link rel="alternate" hreflang="en" href="https://lacike007.github.io/rsync-commander/features.html">
+<link rel="alternate" hreflang="sk" href="https://lacike007.github.io/rsync-commander/sk/features.html">
+<link rel="alternate" hreflang="cs" href="https://lacike007.github.io/rsync-commander/cs/features.html">
+<link rel="alternate" hreflang="fr" href="https://lacike007.github.io/rsync-commander/fr/features.html">
+<link rel="alternate" hreflang="es" href="https://lacike007.github.io/rsync-commander/es/features.html">
+<link rel="alternate" hreflang="pl" href="https://lacike007.github.io/rsync-commander/pl/features.html">
+<link rel="alternate" hreflang="x-default" href="https://lacike007.github.io/rsync-commander/features.html">
+<link rel="stylesheet" href="assets/style.css">
+<script src="assets/site.js" defer></script>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="assets/icon.png" alt="" width="28" height="28">Rsync Commander</a>
+    <nav aria-label="Language and project" id="lang">
+      <a href="https://github.com/Lacike007/rsync-commander" class="wide-only">GitHub</a>
+      <a class="flag" href="features.html" aria-current="page" lang="en" title="English"><img src="assets/flags/en.svg" alt="English" width="24" height="16"></a>
+      <a class="flag" href="sk/features.html" lang="sk" hreflang="sk" title="Slovensky"><img src="assets/flags/sk.svg" alt="Slovensky" width="24" height="16"></a>
+      <a class="flag" href="cs/features.html" lang="cs" hreflang="cs" title="Česky"><img src="assets/flags/cs.svg" alt="Česky" width="24" height="16"></a>
+      <a class="flag" href="fr/features.html" lang="fr" hreflang="fr" title="Français"><img src="assets/flags/fr.svg" alt="Français" width="24" height="16"></a>
+      <a class="flag" href="es/features.html" lang="es" hreflang="es" title="Español"><img src="assets/flags/es.svg" alt="Español" width="24" height="16"></a>
+      <a class="flag" href="pl/features.html" lang="pl" hreflang="pl" title="Polski"><img src="assets/flags/pl.svg" alt="Polski" width="24" height="16"></a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section id="g1">
+  <div class="wrap">
+    <h2>Everything it can do</h2>
+    <p class="intro">Rsync Commander is a free two-pane file manager built on rsync for macOS, Linux and Windows, with the same engine in the terminal (<code>rscc</code>). AI is optional and off by default. Where a feature is not on all systems, the line says so; otherwise it works everywhere. Step-by-step recipes are in the <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/HOWTO.md">how-to guide</a>.</p>
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Transfers and sync</div>
+        <ul>
+          <li>Copy, move, mirror (the destination becomes an exact copy; extra files there are deleted) and verify with checksums. Move deletes the source only after the copy was verified.</li>
+          <li>Before overwriting it lists the files that already exist in the destination and differ, with sizes on both sides.</li>
+          <li>Pause, cancel and resume of interrupted transfers; the speed limit can be changed while a transfer runs.</li>
+          <li>Time left for every transfer, calculated by the app itself (pessimistic at first when part of the destination already exists). New in 3.3.0.</li>
+          <li>Progress in the window, in the Transfers window and in the menu bar or tray; on the Mac also on the Dock icon and in Terminal. The Transfers… button in the main window is highlighted while anything runs. New in 3.3.0.</li>
+          <li>Transfer queue: when something is already running, you choose to queue the new transfer or start it alongside; waiting transfers can be started now or moved in the queue; one file can be left out of a running transfer.</li>
+          <li>Dry run, exclude patterns, update only, skip existing, compression, your own rsync arguments, and a preview of the exact command.</li>
+          <li>Compare folders with a preview: for each file you choose whether and in which direction it is transferred.</li>
+          <li>Saved jobs: a regular transfer or backup in one click.</li>
+          <li>Finder Services on the Mac: Copy to, Move to, Mirror to, Verify against from the right-click menu.</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Panes and navigation</div>
+        <ul>
+          <li>Two panes: the active one is the source, the other one the destination. Tabs in each pane, back and forward history, quick filter, jump to a name by typing.</li>
+          <li>Folder sizes, favorites you can edit (also servers), recent destinations, mounted volumes.</li>
+          <li>Default start folders for the left and the right pane; a pane whose disk disappears (a pulled stick) goes to its default folder with a notice. New in 3.3.0.</li>
+          <li>A pane refreshes by itself when another app changes the folder it shows (local folders).</li>
+          <li>Clipboard like in the system file manager (copy, paste, move here), drag and drop between panes and from or to the system file manager.</li>
+          <li>Open files in their default app, preview with Space, edit with F4, also files on a server.</li>
+          <li>Archives (zip, tar.gz, 7z, rar ...) open like folders; read-only, you can copy items out.</li>
+          <li>Lists in a pane: search results, duplicates, differences from a folder comparison or a text list of paths; you can copy, move or delete from them.</li>
+          <li>Create, rename and delete folders and files right in the panes; delete to the Trash or permanently.</li>
+          <li>Quick Actions: compress to ZIP, 7z or tar.gz, convert images (JPEG, PNG, HEIC, TIFF, PDF), rotate, create a PDF from images and documents (documents need LibreOffice, or Microsoft Office on Windows).</li>
+          <li>Terminal or SSH in the open folder.</li>
+          <li>Light and dark appearance, a Norton / Volkov Commander theme, more ready-made themes and custom colors.</li>
+          <li>Menu bar icon (tray on Linux and Windows) or a regular Dock app.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="g2">
+  <div class="wrap">
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Servers</div>
+        <ul>
+          <li>Servers over SSH: browse right in a pane, upload, download, key files, passwords in the system wallet (Keychain, KWallet / GNOME Keyring, Credential Manager). The server needs rsync and a shell.</li>
+          <li>Server to server: server A in one pane, server B in the other, F5. rsync runs on A and sends straight to B with B's host key pinned, or via this computer when A cannot reach B. Also <code>rscc copy srvA:/x srvB:/y</code>.</li>
+          <li>Nearby servers: finds computers on the local network that announce SSH or file sharing (Bonjour / mDNS).</li>
+          <li>Import of sites from FileZilla.</li>
+          <li>Network shares: SMB, AFP and NFS on the Mac and Linux, SMB on Windows.</li>
+          <li>Network device helpers: TFTP upload and download (firmware, configurations) and a serial console over a USB cable.</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Tools</div>
+        <ul>
+          <li>Checksums: SHA-256, SHA-1, MD5, SHA-512, CRC32; comparison with a checksum from the clipboard; verification from a <code>SHA256SUMS</code> file; also on servers. Look a file up on VirusTotal by its checksum (the file is not uploaded).</li>
+          <li>Find files by name and, optionally, by text inside; also on a server.</li>
+          <li>Find duplicates: files with identical content (SHA-256); mark the copies and move them to the Trash.</li>
+          <li>Compare files: two text files line by line in colour, binary files byte by byte.</li>
+          <li>Batch rename: name mask with a counter, find and replace, regular expressions, letter case, ready-made recipes of your own; a table shows every new name and blocks collisions. With AI on, it can suggest names by content.</li>
+          <li>Date and attributes in bulk: date modified (also from a photo's EXIF), read-only, hidden, executable.</li>
+          <li>What takes up space: the largest items of a folder, also on a server; go deeper, show in the pane, move to the Trash.</li>
+          <li>Recognize text (OCR) in images and scanned PDFs; runs on this computer only (Mac: Vision, Windows: Windows OCR, Linux: tesseract).</li>
+          <li>Speech to text for audio and video with a local whisper.cpp; no audio is uploaded. Models are downloaded and managed in Settings.</li>
+          <li>Overwrite and Delete (F8): files are overwritten before they are removed. Reliable on USB sticks, memory cards and hard disks; on SSDs, copy-on-write file systems, network disks and cloud folders the app says honestly that it guarantees nothing. Progress is shown in the Transfers window.</li>
+          <li>Erase a whole USB stick, card or external disk: you choose the method, <em>format only (quick)</em> or <em>overwrite everything and format (slow, the default)</em>. USB sticks, cards and external USB hard disks and SSDs are offered, never internal, system or backup disks, up to 2 TiB. New in 3.3.0: the method choice and external disks. Also <code>rscc wipe-device</code>.</li>
+          <li>Rename a USB stick, card or external disk: only the volume name changes, no formatting; the dialog checks the name against the rules of the file system. New in 3.3.0. Also <code>rscc label-device</code>.</li>
+          <li>Empty the Trash from the File menu (Linux, Windows).</li>
+          <li>Helper Tools window: shows which helper programs are installed, what they are for and the command that installs them.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="g3">
+  <div class="wrap">
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Scheduling and saved jobs</div>
+        <ul>
+          <li>Scheduled transfers and backups: in N minutes, at a time, every day, on chosen weekdays or every N hours.</li>
+          <li>Three ways to store: one current copy; the copy plus old versions kept aside; dated snapshots (hard links, keep the last N, only snapshots the app created are cleaned up).</li>
+          <li>Retries when the server or the disk is not there; Test Connection before saving; the computer stays awake during a scheduled or running transfer or erase.</li>
+          <li>Saved jobs can be run from the Jobs menu and scheduled later. With AI on, you can describe the schedule in words and the form is filled in for you to check.</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Terminal</div>
+        <ul>
+          <li><code>rscc</code> (package <code>rsync-commander-cli</code> on Linux servers): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, policy, mcp, ui. Same engine, favorites and passwords as the window.</li>
+          <li>Made for scripts and cron: exit codes (0 done, 1 error, 2 differences, 3 wrong usage, 4 server unreachable, 130 interrupted), <code>--json</code> progress, <code>--dry-run</code>, <code>--yes</code> for mirroring without a terminal.</li>
+          <li><code>rscc rm</code> deletes to the Trash, permanently (<code>--permanent</code>) or with overwriting (<code>--overwrite</code>).</li>
+          <li><code>rscc ui</code>: two panes like Midnight Commander, also over ssh. Copy, move, rename, new folder, delete (also overwrite), queue, archives as folders, compare, batch rename, duplicates, checksums, find files, TFTP, serial console, mirror, verify, four colour themes.</li>
+          <li>Messages in the language of the app; file names from servers are printed with control characters escaped.</li>
+          <li>Linux, macOS and Windows; on the Mac it needs Python 3.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="g4">
+  <div class="wrap">
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Optional AI (off by default)</div>
+        <ul>
+          <li>Nothing is sent anywhere until you turn AI on, and files are sent only when you click Send; the window shows what goes where first.</li>
+          <li>The AI menu: ask Claude, ChatGPT, Gemini or Copilot about the selected files in the browser (no key, the app sends nothing by itself), or open an AI agent (Claude Code, Gemini CLI, Codex, GitHub Copilot CLI) in the folder.</li>
+          <li>With your own API key (Claude, OpenAI, Gemini) or your own server (Ollama, LM Studio) the answers appear in the app. Keys are stored in the system wallet, never in the settings file.</li>
+          <li>What to do with the selected? (AI): you say what you want and the AI proposes at most six steps from a fixed list (ZIP, PDF, convert images, recognize text, checksums, a new folder, rename, copy to the other pane). Only names, kinds and sizes are sent. You see every step, untick what you do not want, and nothing is deleted or overwritten.</li>
+          <li>Sort Folder (AI) with Undo, Summarize a folder comparison, Explain a failed transfer, suggest names in Batch Rename, and fill in forms from a sentence (find files, exclusions, schedule).</li>
+          <li>MCP server (<code>rscc mcp</code>): Claude Desktop and Claude Code can browse, find, compare, compute checksums, copy and verify, and read which transfer failed and why. Move and mirror only with <code>--allow-changes</code>. It never reads or writes credential places (SSH and GPG keys, tokens, browser profiles, password stores, shell history) or login and startup places, and recognises them by place and by the file's identity, not only by its name. The default mode keeps to your home folder, the temporary folder and external drives. Servers only over SSH, never the rsync daemon. Server passwords come only from the system wallet. Transfers started by the AI are cancelled when it disconnects. Hardened over 17 independent review rounds for 3.3.0.</li>
+          <li>The MCP server cannot erase a device or start a server to server transfer.</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Safety</div>
+        <ul>
+          <li>Guards against data loss: before a transfer the app checks, among other things, that the destination is not the source itself, that a mirror does not start from an empty source (which would delete everything in the destination), and it has special care for a move over ssh and for lists made by a folder comparison.</li>
+          <li>A move never deletes symbolic links in the source that it did not copy (found in testing on the rsync that ships with macOS). New in 3.3.0 for the MCP move.</li>
+          <li>Mirror asks before deleting; in a script it needs <code>--yes</code>.</li>
+          <li>Network disk safety (Mac): a transfer never writes to this computer instead of a network volume that is gone; volumes the app mounted are unmounted before sleep and when the network changes; the app never reconnects on its own.</li>
+          <li>Host keys are never accepted blindly: an unknown server is asked about, and in server to server the key your computer already knows is passed on.</li>
+          <li>Saved passwords: kept only in the system wallet, handed out only to an ssh the app started itself, optional Touch ID on the Mac; an administrator can forbid saved passwords for the whole computer.</li>
+          <li>After a cancelled or failed overwrite of a device, the app keeps the disk locked until macOS has really stopped writing to it, and the Transfers window says when it is free to format. New in 3.3.0.</li>
+          <li>Device erase and rename re-check the device identity (serial number, size, model, partitions) before every destructive step; you confirm with a small sum after seeing the whole device line.</li>
+          <li>Signed updates: Windows verifies the signature of the downloaded installer; Linux packages come from a signed apt repository; the install script checks a signed manifest and SHA-256 checksums. The app never downloads or installs anything on its own on the Mac.</li>
+          <li>Server names, key paths and exclude patterns are checked before use; names beginning with a hyphen are refused everywhere.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="g5">
+  <div class="wrap">
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Platforms and install</div>
+        <ul>
+          <li>macOS 13 or later (Apple silicon and Intel), Windows 10 or 11 (64-bit, no administrator rights needed), Linux (Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22; x86_64).</li>
+          <li>One-line installer for macOS and Linux; Windows installer; apt repository; <code>.deb</code> packages including a terminal-only package; tar.gz for other distributions.</li>
+          <li>Updates: one click on Windows, the system updater on Linux, a new zip on the Mac; a daily check for a new version that can be turned off.</li>
+          <li>Free and open source (MIT).</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Languages</div>
+        <ul>
+          <li>Slovak, English, Czech, French, Spanish and Polish, switchable while the app runs; follows the system language by default. French, Spanish, Czech and Polish were translated by AI.</li>
+          <li><code>rscc</code> speaks the same languages.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="testing">
+  <div class="wrap">
+    <h2>How it is tested</h2>
+    <p class="intro">A file manager that copies, moves and deletes your files has to be trusted, and trust needs
+      evidence. Every change goes through the same automatic checks on macOS, Linux and Windows, and GitHub runs
+      them again for all three systems on every push.</p>
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">~/every-change</div>
+        <dl>
+          <dt>About 2,800 checks in the source</dt>
+          <dd>Engine self-tests (about 680), the Qt window (869), <code>rscc</code> with the MCP server (543),
+            <code>rscc ui</code> (155), device erase (334), volume rename (145), Overwrite and Delete (46).
+            A check inside a loop runs more than once, so a run checks even more.</dd>
+          <dt>Real work, not only unit checks</dt>
+          <dd>The main test script has about 40 steps: real transfers between folders, resumed transfers,
+            verification, a fake AI server, a fake TFTP server, and a check that no console window flashes on Windows.</dd>
+          <dt>Packages too</dt>
+          <dd>The Linux <code>.deb</code> packages are built and their contents checked on every full run;
+            GitHub also builds the Windows installer and tests it.</dd>
+        </dl>
+      </div>
+      <div class="pane">
+        <div class="pane-title">~/release-3.3.0</div>
+        <dl>
+          <dt>22 hours of test runs in two and a half days</dt>
+          <dd>Between 3.2.1 and 3.3.0 the test set ran 28 times on this project's own machines, 21 of them on
+            macOS, Linux and Windows at once, plus 16 full runs on GitHub. Since 12 December: 127 runs, about 32 hours.</dd>
+          <dt>17 independent security review rounds</dt>
+          <dd>On the protection of the AI server alone, plus separate reviews of the Mac app, the Qt window and the
+            code that erases and renames devices. Every finding was fixed and tested again; a round counted only
+            when the next one found nothing new.</dd>
+          <dt>A real USB stick</dt>
+          <dd>Format in 9 seconds, a full overwrite of 31 GB in 65 minutes, cancel and retry, and a rename
+            checked with a marker file afterwards.</dd>
+        </dl>
+      </div>
+    </div>
+    <div class="news">
+      <h3>What the tests found</h3>
+      <p>The rsync that ships with macOS deletes symbolic links in the source during a move although it did not
+        copy them, so the app now leaves links out of a move. After a cancelled overwrite macOS keeps writing to
+        the stick for several minutes, so the app keeps the device locked until it has really been quiet.
+        File names with a backslash in exclude patterns were not matched exactly. Tests do not prove there are
+        no bugs: if you find one, please <a href="https://github.com/Lacike007/rsync-commander/issues/new/choose">report it</a>.
+        <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/DEVELOPMENT.md">Run the tests yourself</a></p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Rsync Commander is free software under the <a href="https://github.com/Lacike007/rsync-commander/blob/main/LICENSE">MIT licence</a>. It is an independent project, not affiliated with the authors of rsync, Total Commander or Norton Commander.</p>
+    <p><a href="./">Back to the home page</a> · <a href="https://github.com/Lacike007/rsync-commander">Source code on GitHub</a></p>
+  </div>
+</footer>
+
+<nav class="keybar" aria-label="Sections">
+  <a href="./"><b>1</b><span>Home</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>2</b><span>Releases</span></a>
+  <a href="#testing"><b>3</b><span>Testing</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander"><b>4</b><span>GitHub</span></a>
+  <a href="#lang"><b>8</b><span>Language</span></a>
+</nav>
+
+</body>
+</html>
