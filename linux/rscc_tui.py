@@ -226,6 +226,15 @@ EN = {
     "Hromadné premenovanie… (Ctrl+N)": "Rename several… (Ctrl+N)",
     "Hromadné premenovanie (%d)": "Rename several (%d)",
     "Hľadať duplikáty…": "Find duplicates…",
+    "Informácie (Alt+Enter)": "Information (Alt+Enter)", "Označené položky": "Selected items", "Priečinok": "Folder",
+    "%s bajtov": "%s bytes", "počítam…": "counting…", "%s súborov, %s priečinkov": "%s files, %s folders",
+    "%s neprečítaných": "%s unreadable", "mono": "mono", "stereo": "stereo", "Odkaz → %s": "Link → %s", "Odkaz": "Link",
+    "Cesta": "Path", "Typ": "Kind", "Vytvorené": "Created", "Naposledy otvorené": "Last opened", "Práva": "Permissions",
+    "Vlastník": "Owner", "Atribúty": "Attributes", "Odkaz na": "Link to", "Disk": "Disk", "Dĺžka": "Duration",
+    "Video": "Video", "Zvuk": "Audio", "Titulky": "Subtitles", "Video a zvuk": "Video and audio", "Rozmery": "Dimensions",
+    "Odfotené": "Taken", "Počet položiek": "Number of items", "Len na čítanie": "Read-only", "Skrytý": "Hidden",
+    "Systémový": "System", "voľných %s z %s": "%s free of %s",
+    "podrobnosti ukáže ffprobe (súčasť ffmpeg)": "ffprobe (part of ffmpeg) will show the details",
     "Maska:": "Mask:",
     "Nahradiť:": "Replace:",
     "[N] = pôvodný názov, [C] = počítadlo": "[N] = original name, [C] = counter",
@@ -611,6 +620,7 @@ HELP_SK = """Rsync Commander v termináli – dva panely
   Ctrl+N         hromadné premenovanie s príkladmi a ukážkou
   Alt+F7         hľadať súbory (aj na serveri) – výsledky v paneli ako zoznam: F3 F5 F6 F8, ⌫ späť;
                  v duplikátoch P = všetky do panela
+  Alt+Enter      informácie o súbore alebo priečinku (aj F9 → Informácie)
   Esc a číslica  namiesto F1–F10 (Esc 5 = F5), keď terminál F-klávesy neposiela
 
 Kopíruje a presúva sa do priečinka v druhom paneli; obsah sa po prenose overí kontrolnými súčtami.
@@ -640,6 +650,7 @@ HELP_EN = """Rsync Commander in the terminal – two panes
   Ctrl+N         rename several items with examples and a preview
   Alt+F7         find files (also on a server) – results as a list in the pane: F3 F5 F6 F8, ⌫ back;
                  in duplicates P = all to the pane
+  Alt+Enter      information about a file or folder (also F9 → Information)
   Esc and a digit  instead of F1–F10 (Esc 5 = F5) when the terminal does not send F keys
 
 Copy and move go to the folder in the other pane; the contents are verified with checksums afterwards.
@@ -2747,6 +2758,115 @@ class Viewer(ModalScreen):
         self.dismiss(None)
 
 
+def informer():
+    """Spoločné jadro „Informácie“ (rsc_info.py – to isté ako v okne appky), s prekladom."""
+    import rsc_info
+    rsc_info.T = T
+    return rsc_info
+
+
+def find_ffprobe() -> str | None:
+    """ffprobe (súčasť ffmpeg) rovnako opatrne ako whisper_tool v okne: na Windowse nie shutil.which (hľadá aj v aktuálnom
+    priečinku, takže podhodený ffprobe.exe by sa spustil), len položky PATH a známe priečinky s plnou cestou a len .exe."""
+    if not core.ON_WINDOWS:
+        home = os.path.expanduser("~")
+        found = shutil.which("ffprobe") or shutil.which("ffprobe", path=os.pathsep.join(
+            [os.path.join(home, ".local", "bin"), os.path.join(home, "bin"), "/usr/local/bin", "/usr/bin"]))
+        return os.path.abspath(found) if found else None
+    folders = [os.path.expandvars(e.strip().strip('"')) for e in os.environ.get("PATH", "").split(os.pathsep)]
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        folders.append(os.path.join(local, "Microsoft", "WinGet", "Links"))
+    here = os.path.normcase(os.path.realpath(os.getcwd()))
+    for folder in folders:
+        if not folder or not os.path.isabs(folder) or not os.path.splitdrive(folder)[0] \
+                or os.path.normcase(os.path.realpath(folder)) == here:
+            continue
+        candidate = os.path.join(folder, "ffprobe.exe")
+        if os.path.isfile(candidate):
+            return os.path.abspath(candidate)
+    return None
+
+
+class InfoScreen(Dialog):
+    """Alt+Enter: informácie o súbore, priečinku alebo viacerých položkách. Čo siaha na disk (lstat, počítanie priečinka,
+    ffprobe, EXIF), beží vo vlákne a zruší sa so zavretím okna; vzdialené panely, archívy a zoznamy výsledkov ukážu len to, čo
+    vie výpis."""
+    DEFAULT_CSS = """
+    InfoScreen > Vertical { width: 100; }
+    InfoScreen VerticalScroll { height: auto; max-height: 30; }
+    """
+    BINDINGS = [Binding("alt+enter,enter,q", "cancel", show=False)]
+
+    def __init__(self, title: str, state: dict, job: tuple | None):
+        super().__init__()
+        self.title_text, self.state, self.job = title, state, job
+        self.cancel = threading.Event()
+        self.rows_shown: list = []
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(Text(core.safe(self.title_text)), classes="title")
+            with VerticalScroll():
+                yield Static(Text(""), id="rows")
+
+    def on_mount(self) -> None:
+        self.call_after_refresh(self.start)   # až keď sú zložky z compose() pripojené
+
+    def start(self) -> None:
+        if self.cancel.is_set():
+            return
+        self.render_rows()
+        if self.job is not None:
+            self.run_job(self.job, self.cancel)
+
+    @work(thread=True, exclusive=True, group="info")
+    def run_job(self, job: tuple, cancel: threading.Event) -> None:
+        module = informer()
+
+        def emit(stage: str, data) -> None:
+            if cancel.is_set():
+                return
+            try:
+                self.app.call_from_thread(self.delivered, cancel, stage, data)
+            except Exception:  # noqa: BLE001 – aplikácia už končí
+                pass
+        try:
+            if job[0] == "single":
+                module.job_single(job[1], job[2], find_ffprobe, cancel, emit)
+            else:
+                module.job_multi(job[1], cancel, emit)
+        except Exception:  # noqa: BLE001 – chyba pri jednej položke nesmie zhodiť rozhranie; riadky z výpisu ostanú
+            pass
+
+    def delivered(self, cancel: threading.Event, stage: str, data) -> None:
+        if cancel is not self.cancel or cancel.is_set():
+            return
+        informer().apply_stage(self.state, stage, data)
+        self.render_rows()
+
+    def render_rows(self) -> None:
+        from rich.table import Table
+        rows = informer().state_rows(self.state, human=human,
+                                     fmt_time=lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t)))
+        grid = Table.grid(padding=(0, 1), expand=True)
+        grid.add_column(justify="right", no_wrap=True, style="dim")
+        grid.add_column(overflow="fold", ratio=1)
+        for label, value in rows:
+            grid.add_row(Text(core.safe(label)), Text("\n".join(core.safe(line) for line in value.split("\n"))))
+        self.rows_shown = rows
+        found = self.query("#rows")
+        if found:
+            found.first(Static).update(grid)
+
+    def on_unmount(self) -> None:
+        self.cancel.set()
+
+    def action_cancel(self) -> None:
+        self.cancel.set()
+        self.dismiss(None)
+
+
 class HelpScreen(Viewer):
     def __init__(self):
         text = {"sk": HELP_SK, "fr": HELP_FR, "es": HELP_ES, "cs": HELP_CS, "pl": HELP_PL}.get(core.LANG_CODE, HELP_EN)
@@ -3253,6 +3373,7 @@ class Commander(App):
         Binding("ctrl+o", "shell", show=False),
         Binding("ctrl+n", "multi_rename", show=False),
         Binding("alt+f7", "search", show=False, priority=True),
+        Binding("alt+enter", "info", show=False, priority=True),
     ]
 
     def __init__(self, left: str, right: str):
@@ -3530,7 +3651,7 @@ class Commander(App):
                    ("saved_jobs", T("Uložené úlohy…")), ("unpack", T("Rozbaliť do druhého panela")),
                    ("pack", T("Zbaliť do ZIP…")), ("shell", T("Príkazový riadok tu (Ctrl+O)")),
                    ("multi_rename", T("Hromadné premenovanie… (Ctrl+N)")), ("search", T("Hľadať súbory… (Alt+F7)")), ("duplicates", T("Hľadať duplikáty…")),
-                   ("dir_size", T("Veľkosť priečinkov")),
+                   ("dir_size", T("Veľkosť priečinkov")), ("info", T("Informácie (Alt+Enter)")),
                    ("tftp", T("TFTP – zariadenie v sieti…")), ("serial", T("Sériová konzola…")),
                    ("wipe_device", T("Vymazať USB kľúč, kartu alebo externý disk…")),
                    ("label_device", T("Premenovať USB kľúč, kartu alebo externý disk…")),
@@ -4747,6 +4868,41 @@ class Commander(App):
         self.push_screen(TransfersScreen())
 
     # --- veľkosť priečinkov a kontrolné súčty ---
+    def action_info(self) -> None:
+        """Alt+Enter: informácie o vybraných položkách (alebo o tej pod kurzorom)."""
+        pane = self.active
+        chosen = pane.chosen()
+        if not chosen:
+            return
+        plain = pane.archive is None and pane.virtual is None and not is_remote(pane.path)
+
+        def shown_path(entry: dict) -> str:
+            if pane.archive:
+                return display_path(pane.archive + "/" + (posixpath.join(pane.inner, entry["name"]) if pane.inner else entry["name"]))
+            return display_path(join(pane.path, entry["name"]))
+        job: tuple | None = None
+        if len(chosen) == 1:
+            entry = chosen[0]
+            ext = os.path.splitext(entry["name"])[1].lstrip(".").upper()
+            state = {"items": 1, "type": T("Priečinok") if entry["dir"] else (ext or T("Súbor")), "count": None,
+                     "info": {"name": entry["name"], "path": shown_path(entry), "kind": "dir" if entry["dir"] else "file",
+                              "size": None if entry["dir"] else entry.get("size"), "mtime": entry.get("mtime")}}
+            if plain:
+                real = join(pane.path, entry["name"])
+                state["info"]["path"] = real
+                state["count"] = {"done": False} if entry["dir"] else None
+                job = ("single", real, entry["name"])
+            title = entry["name"]
+        else:
+            state = {"items": len(chosen), "count": {"done": False}}
+            if plain:
+                job = ("multi", [(join(pane.path, e["name"]), e["dir"], e.get("size")) for e in chosen])
+            else:
+                state["count"] = ({"done": True, "bytes": sum(e.get("size") or 0 for e in chosen), "unreadable": 0}
+                                  if not any(e["dir"] for e in chosen) else None)
+            title = T("Označené položky")
+        self.push_screen(InfoScreen(title, state, job))
+
     def action_dir_size(self) -> None:
         pane = self.active
         if pane.archive:

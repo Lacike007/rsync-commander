@@ -254,7 +254,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         table.target = self
         table.doubleAction = #selector(doubleClicked)
         table.sortDescriptors = [nameCol.sortDescriptorPrototype!]
-        table.onFocus = { [weak self] in self?.onFocus?() }
+        table.onFocus = { [weak self] in
+            self?.onFocus?()
+            self?.refreshInfoIfVisible()
+        }
         table.onKey = { [weak self] event in self?.handleKey(event) ?? false }
         table.onCopy = { [weak self] in self?.copySelection() }
         table.onPaste = { [weak self] move in self?.pasteHere(move: move) }
@@ -1096,15 +1099,51 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         selectedEntries.map { $0.url }
     }
 
-    /// Medzerník ako vo Finderi: ukáže alebo skryje náhľad označených položiek.
+    /// Medzerník ako vo Finderi: ukáže alebo skryje náhľad označených položiek. Čo Quick Look neukáže (priečinok, mkv,
+    /// neznámy binárny súbor, server, archív), dostane namiesto náhľadu okno Informácie.
     @objc func togglePreview() {
-        guard isPlainFolder, let panel = QLPreviewPanel.shared() else { return }
-        if QLPreviewPanel.sharedPreviewPanelExists() && panel.isVisible {
+        let info = FileInfoWindow.shared
+        if info.isVisible {
+            info.close()
+            return
+        }
+        if QLPreviewPanel.sharedPreviewPanelExists(), let panel = QLPreviewPanel.shared(), panel.isVisible {
             panel.orderOut(nil)
-        } else if !previewURLs.isEmpty {
+            return
+        }
+        let items = selectedEntries
+        guard !items.isEmpty else { return }
+        // S viacerými položkami ostane Quick Look, kým aspoň jedna sa dá ukázať.
+        let showable = isPlainFolder && items.contains {
+            FileInfo.quickLookCanShow(ext: ($0.name as NSString).pathExtension, isDirectory: $0.isDirectory)
+        }
+        if showable, let panel = QLPreviewPanel.shared() {
             focus()
             panel.makeKeyAndOrderFront(nil)
+        } else {
+            showInfo()
         }
+    }
+
+    /// ⌘I a položka Informácie: ukáže alebo skryje okno Informácie.
+    @objc func toggleInfo() {
+        if FileInfoWindow.shared.isVisible { FileInfoWindow.shared.close() } else { showInfo() }
+    }
+
+    /// Okno Informácie pre označené položky; bez označenia pre otvorený priečinok (len obyčajný priečinok na disku).
+    private func showInfo() {
+        var items = selectedEntries
+        if items.isEmpty, isPlainFolder, !path.isEmpty {
+            items = [FileEntry(url: URL(fileURLWithPath: path), path: path, name: (path as NSString).lastPathComponent,
+                               isDirectory: true, size: nil, modified: nil)]
+        }
+        FileInfoWindow.shared.show(entries: items, plainLocal: isPlainFolder)
+    }
+
+    /// Otvorené okno Informácie ide za výberom v aktívnom paneli.
+    private func refreshInfoIfVisible() {
+        guard FileInfoWindow.shared.isVisible, table.window?.firstResponder === table else { return }
+        showInfo()
     }
 
     override func acceptsPreviewPanelControl(_ panel: QLPreviewPanel!) -> Bool {
@@ -1209,6 +1248,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             return true
         case 53 where !filterField.isHidden: // Esc zruší filter
             closeFilter()
+            return true
+        case 53 where FileInfoWindow.shared.isVisible: // Esc zavrie okno Informácie
+            FileInfoWindow.shared.close()
             return true
         default:
             return false
@@ -1440,6 +1482,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         table.reloadData()
         table.deselectAll(nil)
         select(names: keep, scroll: false)
+        refreshInfoIfVisible()
         updateFooter()
         onSelectionChange?()
     }

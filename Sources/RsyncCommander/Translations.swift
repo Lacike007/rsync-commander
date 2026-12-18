@@ -3,6 +3,64 @@
 // Súbor generuje scripts/l10n/wrap.py z scripts/l10n/en.py – needitovať ručne.
 enum Translations {
     static let en: [String: String] = [
+        "bajtov":
+            "bytes",
+        "%@ súborov, %@ priečinkov":
+            "%@ files, %@ folders",
+        "%@ neprečítaných":
+            "%@ unreadable",
+        "Dĺžka":
+            "Duration",
+        "Video":
+            "Video",
+        "Zvuk":
+            "Audio",
+        "Titulky":
+            "Subtitles",
+        "počítam…":
+            "counting…",
+        "priečinky":
+            "folders",
+        "Nič nie je označené":
+            "Nothing selected",
+        "Označené položky":
+            "Selected items",
+        "Počet položiek":
+            "Items",
+        "Cesta":
+            "Path",
+        "Typ":
+            "Kind",
+        "Vytvorené":
+            "Created",
+        "Naposledy otvorené":
+            "Last opened",
+        "Práva":
+            "Permissions",
+        "Vlastník":
+            "Owner",
+        "Odkaz na":
+            "Link to",
+        "Odkaz":
+            "Link",
+        "Disk":
+            "Volume",
+        "voľných %@ z %@":
+            "%@ free of %@",
+        "Rozmery":
+            "Dimensions",
+        "Odfotené":
+            "Date taken",
+        "Video a zvuk":
+            "Video and audio",
+        "podrobnosti ukáže ffprobe (súčasť ffmpeg)":
+            "details are shown by ffprobe (part of ffmpeg)",
+        "Nedá sa prečítať":
+            "Cannot be read",
+        "Informácie":
+            "Get Info",
+        "Priečinok":
+            "Folder",
         "V sieti…":
             "Nearby…",
         "Nájde počítače v miestnej sieti, ktoré ohlasujú SSH alebo zdieľanie súborov (Bonjour / mDNS)":

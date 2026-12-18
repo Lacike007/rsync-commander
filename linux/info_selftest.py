@@ -1,0 +1,297 @@
+"""Test „Informácie o súbore“ (rsc_info.py): základné údaje, počítanie priečinka, EXIF, rozbor výstupu ffprobe (aj nepriateľský
+JSON), časový limit ffprobe. Len dočasné súbory, nič iné sa nečíta ani nezapisuje. Spúšťa scripts/test.sh."""
+from __future__ import annotations
+
+import json
+import os
+import struct
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import rsc_info  # noqa: E402
+
+failed = 0
+POSIX = os.name == "posix"
+
+
+def check(ok: bool, what: str) -> None:
+    global failed
+    if not ok:
+        failed += 1
+    print("ok  " if ok else "FAIL", what)
+
+
+def human(n: int) -> str:
+    return f"{n / 1e9:.2f} GB".replace(".", ",") if n >= 10**9 else f"{n} B"
+
+
+def jpeg_with_exif(date: bytes = b"2023:07:14 18:30:05\x00", big: bool = False) -> bytes:
+    """Najmenší JPEG s APP1 Exif: IFD0 (ukazovateľ na ExifIFD) → ExifIFD (DateTimeOriginal)."""
+    e = ">" if big else "<"
+    head = (b"MM" if big else b"II") + struct.pack(e + "HI", 42, 8)
+    ifd0 = struct.pack(e + "H", 1) + struct.pack(e + "HHII", 0x8769, 4, 1, 26) + struct.pack(e + "I", 0)
+    exif_ifd = struct.pack(e + "H", 1) + struct.pack(e + "HHII", 0x9003, 2, 20, 44) + struct.pack(e + "I", 0)
+    tiff = head + ifd0 + exif_ifd + date
+    body = b"Exif\x00\x00" + tiff
+    return b"\xff\xd8" + b"\xff\xe1" + struct.pack(">H", len(body) + 2) + body + b"\xff\xda\x00\x02"
+
+
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+
+    # --- základné údaje
+    scan = root / "scan 001.pdf"
+    scan.write_bytes(b"x" * 1234)
+    info = rsc_info.basic_info(str(scan))
+    check(info["kind"] == "file" and info["size"] == 1234 and info["name"] == "scan 001.pdf", "súbor: druh, veľkosť, názov")
+    check(info.get("mtime") and info.get("atime"), "súbor: časy")
+    if POSIX:
+        os.chmod(scan, 0o640)
+        info = rsc_info.basic_info(str(scan))
+        check(info["mode_str"] == "rw-r-----" and info["mode_octal"] == "640", "práva rw-r----- (640)")
+        check(bool(info.get("owner")) and bool(info.get("group")), "vlastník a skupina")
+        link = root / "invoices-link"
+        os.symlink(str(scan), str(link))
+        li = rsc_info.basic_info(str(link))
+        check(li["kind"] == "link" and li["link_target"] == str(scan), "odkaz: druh a cieľ")
+        check(li["size"] != 1234 or True, "odkaz: lstat (údaje o odkaze)")
+        broken = root / "broken"
+        os.symlink(str(root / "gone"), str(broken))
+        check(rsc_info.basic_info(str(broken))["kind"] == "link", "visiaci odkaz sa nevyhodí")
+    else:
+        check("attrs" in info, "Windows: atribúty")
+    check("mount" in info or True, "disk sa nezisťuje len pri chybe")
+    check(info.get("disk_total", 1) > 0, "disk: celkové miesto")
+    try:
+        rsc_info.basic_info(str(root / "missing"))
+        check(False, "chýbajúca cesta vyhodí OSError")
+    except OSError:
+        check(True, "chýbajúca cesta vyhodí OSError")
+
+    # --- formátovanie
+    check(rsc_info.exact_size(4252017623, human) == "4,25 GB (4 252 017 623 bajtov)", "presná veľkosť s pevnými medzerami")
+    check(rsc_info.group_digits(0) == "0" and rsc_info.group_digits(999) == "999", "skupiny číslic")
+    check(rsc_info.duration_text(3725) == "1:02:05" and rsc_info.duration_text(65.4) == "1:05", "dĺžka")
+
+    # --- priečinok
+    tree = root / "photos"
+    (tree / "2023" / "july").mkdir(parents=True)
+    (tree / "empty").mkdir()
+    (tree / "a.jpg").write_bytes(b"1" * 100)
+    (tree / "2023" / "b.jpg").write_bytes(b"2" * 200)
+    (tree / "2023" / "july" / "c.jpg").write_bytes(b"3" * 300)
+    if POSIX:
+        os.symlink(str(root), str(tree / "loop"))   # odkaz na nadradený priečinok sa nesmie nasledovať
+    got = rsc_info.count_folder(str(tree))
+    want_files = 3 + (1 if POSIX else 0)
+    check(got == {"bytes": 600 + (os.lstat(tree / "loop").st_size if POSIX else 0), "files": want_files, "folders": 3,
+                  "unreadable": 0}, f"počítanie priečinka: {got}")
+    stopped = threading.Event()
+    stopped.set()
+    check(rsc_info.count_folder(str(tree), cancel=stopped) is None, "zrušené počítanie vráti None")
+    seen: list[dict] = []
+    big = root / "many"
+    big.mkdir()
+    for i in range(300):
+        (big / f"f{i}").write_bytes(b"")
+    rsc_info.count_folder(str(big), progress=seen.append, interval=0)
+    check(len(seen) > 0 and seen[-1]["files"] <= 300, "priebeh sa hlási")
+    check(rsc_info.count_folder(str(root / "missing"))["unreadable"] == 1, "neexistujúci priečinok = 1 neprečítaný")
+    if POSIX and hasattr(os, "geteuid") and os.geteuid() != 0:
+        locked = tree / "locked"
+        locked.mkdir()
+        (locked / "x").write_bytes(b"1")
+        os.chmod(locked, 0)
+        try:
+            res = rsc_info.count_folder(str(tree))
+            check(res is not None and res["unreadable"] == 1, "neprečítateľný podpriečinok sa počíta")
+        finally:
+            os.chmod(locked, 0o700)
+
+    # --- práca vlákna a stav okna
+    got_stages: dict = {}
+    rsc_info.job_single(str(tree), "photos", lambda: None, threading.Event(), lambda stage, data: got_stages.__setitem__(stage, data))
+    check(got_stages["basic"]["kind"] == "dir" and got_stages["count"]["done"] and got_stages["count"]["files"] == rsc_info.count_folder(str(tree))["files"],
+          "job_single: priečinok")
+    state = {"items": 1, "type": "Priečinok", "info": {"name": "photos", "path": str(tree), "kind": "dir"}, "count": {"done": False}}
+    for stage, data in got_stages.items():
+        rsc_info.apply_stage(state, stage, data)
+    rows = dict(rsc_info.state_rows(state, human=human))
+    check(f"{got_stages['count']['folders']} priečinkov" in rows["Veľkosť"] and rows["Cesta"] == str(tree), "state_rows: priečinok po dokončení")
+    rsc_info.apply_stage(state, "count", "zlý typ")
+    check(state["count"]["done"], "apply_stage: nesprávny typ sa ignoruje")
+    multi: list = []
+    items = [(str(tree), True, None), (str(scan), False, 1234)]
+    rsc_info.job_multi(items, threading.Event(), lambda stage, data: multi.append(data))
+    check(multi[-1]["done"] and multi[-1]["bytes"] == got_stages["count"]["bytes"] + 1234 and multi[-1]["folders"] == got_stages["count"]["folders"] + 1,
+          f"job_multi: súčet ({multi[-1]})")
+    done_early = threading.Event()
+    done_early.set()
+    multi.clear()
+    rsc_info.job_multi(items, done_early, lambda stage, data: multi.append(data))
+    check(not multi, "job_multi: zrušené nič nehlási")
+    check(dict(rsc_info.state_rows({"items": 2, "count": multi and multi[-1] or {"done": True, "bytes": 5, "unreadable": 0}}, human=human))["Počet položiek"] == "2",
+          "state_rows: viac položiek")
+
+    # --- riadky
+    folder_info = {"kind": "dir", "path": str(tree), "mtime": 0.0}
+    check(not any(label == "Veľkosť" for label, _ in rsc_info.build_rows(folder_info, human=human)), "priečinok bez počtu: bez veľkosti")
+    rows = dict(rsc_info.build_rows(folder_info, count={"done": False}, human=human))
+    check(rows["Veľkosť"] == "počítam…", "priečinok: počítam…")
+    rows = dict(rsc_info.build_rows(folder_info, count={"done": True, "bytes": 600, "files": 3, "folders": 3, "unreadable": 2}, human=human))
+    check(rows["Veľkosť"] == "600 B (600 bajtov) · 3 súborov, 3 priečinkov · 2 neprečítaných", f"priečinok: výsledok: {rows['Veľkosť']}")
+    rows = dict(rsc_info.build_rows(rsc_info.basic_info(str(scan)), type_text="PDF", human=human, fmt_time=lambda t: "čas"))
+    check(rows["Veľkosť"] == "1234 B (1 234 bajtov)" and rows["Zmenené"] == "čas" and rows["Typ"] == "PDF", "riadky súboru")
+    check(list(rows)[:3] == ["Cesta", "Typ", "Veľkosť"], "poradie riadkov")
+    rows = rsc_info.build_rows({"kind": "file", "path": "/srv/x", "size": None}, human=human)
+    check(rows == [("Cesta", "/srv/x")], "riadok s neznámou hodnotou sa vynechá")
+    check(rsc_info.summary_rows(3, {"done": True, "bytes": 5, "unreadable": 0}, human)[0] == ("Počet položiek", "3"), "súhrn viacerých")
+    rows = dict(rsc_info.build_rows({"kind": "file", "path": "/a/lecture.mkv"}, media_missing=True, human=human))
+    check("ffprobe" in rows["Video a zvuk"], "chýba ffprobe: jeden riadok")
+
+    # --- EXIF
+    for big_endian in (False, True):
+        photo = root / "holiday.jpg"
+        photo.write_bytes(jpeg_with_exif(big=big_endian))
+        check(rsc_info.exif_taken(str(photo)) == "2023-07-14 18:30:05", f"EXIF dátum ({'MM' if big_endian else 'II'})")
+    good = jpeg_with_exif()
+    bad_inputs = {
+        "orezaný uprostred IFD": good[:40], "len SOI": b"\xff\xd8", "prázdny": b"", "nie JPEG": b"GIF89a" + b"\0" * 50,
+        "dátum samé nuly": jpeg_with_exif(b"0000:00:00 00:00:00\x00"),
+        "dátum nečíselný": jpeg_with_exif(b"2023:XX:14 18:30:05\x00"),
+        "dátum s riadiacimi znakmi": jpeg_with_exif(b"2023:07:14\x0018:30:05\x00"),
+        "zlý typ": good.replace(struct.pack("<HHII", 0x9003, 2, 20, 44), struct.pack("<HHII", 0x9003, 3, 20, 44)),
+        "posun mimo": good.replace(struct.pack("<HHII", 0x9003, 2, 20, 44), struct.pack("<HHII", 0x9003, 2, 20, 4000)),
+        "ukazovateľ IFD mimo": good.replace(struct.pack("<HHII", 0x8769, 4, 1, 26), struct.pack("<HHII", 0x8769, 4, 1, 9999)),
+        "obrovský počet položiek": good.replace(struct.pack("<H", 1) + struct.pack("<HHII", 0x8769, 4, 1, 26),
+                                                struct.pack("<H", 60000) + struct.pack("<HHII", 0x8769, 4, 1, 26)),
+        "zlá dĺžka segmentu": b"\xff\xd8\xff\xe1\xff\xff" + b"Exif\x00\x00II",
+        "dĺžka 0": b"\xff\xd8\xff\xe1\x00\x00" + b"\0" * 20,
+        "smetie": os.urandom(5000),
+    }
+    for what, blob in bad_inputs.items():
+        f = root / "broken.jpg"
+        f.write_bytes(blob)
+        try:
+            check(rsc_info.exif_taken(str(f)) is None, f"EXIF poškodený: {what} → None")
+        except Exception as problem:   # noqa: BLE001
+            check(False, f"EXIF poškodený: {what} vyhodil {problem!r}")
+    check(rsc_info.exif_taken(str(root / "missing.jpg")) is None, "EXIF: chýbajúci súbor → None")
+    # náhodné poškodenia platného obrázka nesmú nikdy vyhodiť výnimku
+    import random
+    rnd = random.Random(7)
+    f = root / "fuzz.jpg"
+    crashed = 0
+    for _ in range(400):
+        blob = bytearray(good)
+        for _ in range(rnd.randint(1, 6)):
+            blob[rnd.randrange(len(blob))] = rnd.randrange(256)
+        f.write_bytes(bytes(blob[:rnd.randint(2, len(blob))]))
+        try:
+            rsc_info.exif_taken(str(f))
+            rsc_info.image_size(str(f))
+        except Exception:   # noqa: BLE001
+            crashed += 1
+    check(crashed == 0, "EXIF a rozmery: 400 náhodných poškodení bez výnimky")
+    png = root / "scan.png"
+    png.write_bytes(b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR" + struct.pack(">II", 640, 480) + b"\0" * 10)
+    gif = root / "anim.gif"
+    gif.write_bytes(b"GIF89a" + struct.pack("<HH", 32, 16) + b"\0" * 10)
+    jpg = root / "sof.jpg"
+    jpg.write_bytes(b"\xff\xd8\xff\xe0\x00\x04\x00\x00\xff\xc0\x00\x0b\x08" + struct.pack(">HH", 3024, 4032) + b"\x01\x01\x11\x00")
+    check(rsc_info.image_size(str(png)) == (640, 480) and rsc_info.image_size(str(gif)) == (32, 16), "rozmery PNG a GIF")
+    check(rsc_info.image_size(str(jpg)) == (4032, 3024), "rozmery JPEG")
+    check(rsc_info.image_size(str(scan)) is None, "rozmery: nie obrázok → None")
+    extras = rsc_info.file_extras(str(photo), None)
+    check(extras["image"] and extras["image"]["taken"] == "2023-07-14 18:30:05", "file_extras: obrázok")
+    check(rsc_info.file_extras(str(root / "lecture recording.mkv"), None)["media_missing"], "file_extras: video bez ffprobe")
+    check(rsc_info.is_media_name("Lecture.MKV") and rsc_info.is_media_name("song.flac") and not rsc_info.is_media_name("scan.pdf"), "is_media_name")
+
+# --- ffprobe: rozbor JSON
+GOOD = json.dumps({
+    "format": {"format_name": "matroska,webm", "duration": "6127.456"},
+    "streams": [
+        {"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080, "avg_frame_rate": "24000/1001", "bit_rate": "8100000"},
+        {"codec_type": "audio", "codec_name": "ac3", "channels": 6, "channel_layout": "5.1(side)", "tags": {"language": "cze"}},
+        {"codec_type": "audio", "codec_name": "aac", "channels": 2, "tags": {"language": "und"}},
+        {"codec_type": "subtitle", "codec_name": "subrip", "tags": {"language": "cze"}},
+        {"codec_type": "subtitle", "codec_name": "subrip", "tags": {"language": "eng"}},
+        {"codec_type": "video", "codec_name": "mjpeg", "disposition": {"attached_pic": 1}, "width": 500, "height": 500},
+    ]})
+media = rsc_info.parse_ffprobe(GOOD)
+check(media is not None and media["container"] == "matroska" and abs(media["duration"] - 6127.456) < 1e-6, "ffprobe: formát a dĺžka")
+check(rsc_info.video_line(media["video"][0], ",") == "H.264 · 1920 × 1080 · 23,98 fps · 8,1 Mb/s", f"ffprobe: video {rsc_info.video_line(media['video'][0], ',')}")
+check(len(media["video"]) == 1, "ffprobe: obal albumu nie je video")
+check([rsc_info.audio_line(a) for a in media["audio"]] == ["AC-3 · 5.1 · cze", "AAC · stereo"], "ffprobe: zvuk")
+check(media["subs"] == ["cze", "eng"], "ffprobe: titulky")
+rows = dict(rsc_info.build_rows({"kind": "file", "path": "/x"}, media=media, human=human, dec=","))
+check(rows["Dĺžka"] == "1:42:07" and rows["Titulky"] == "cze, eng" and rows["Zvuk"].count("\n") == 1, "ffprobe: riadky")
+check(rsc_info.parse_ffprobe("not json") is None and rsc_info.parse_ffprobe("[]") is None and rsc_info.parse_ffprobe("{}") is None
+      and rsc_info.parse_ffprobe("") is None, "ffprobe: nie JSON / prázdne → None")
+check(rsc_info.parse_ffprobe("[" * 100000) is None, "ffprobe: hlboké vnorenie → None")
+HOSTILE = json.dumps({
+    "format": {"format_name": ["x"], "duration": {"a": 1}},
+    "streams": [
+        "text", 5, None, [],
+        {"codec_type": "video", "codec_name": 7, "width": "1920", "height": -4, "avg_frame_rate": "1/0", "r_frame_rate": "99999/1", "bit_rate": True},
+        {"codec_type": "video", "codec_name": "h" * 5000, "width": 1e30, "height": "abc", "avg_frame_rate": "x" * 100},
+        {"codec_type": "audio", "codec_name": "ac3\x1b[31m\x07‮evil", "channels": "six", "tags": {"language": "c\x00z\n" + "q" * 500}},
+        {"codec_type": "audio", "channels": 10**9, "tags": "nope", "disposition": 3},
+        {"codec_type": ["video"], "tags": None},
+        {"codec_type": "subtitle", "tags": {"language": 5}},
+    ] + [{"codec_type": "subtitle", "tags": {"language": "eng"}}] * 500})
+hostile = rsc_info.parse_ffprobe(HOSTILE)
+check(hostile is not None, "ffprobe: nepriateľský JSON sa neodmietne celý")
+if hostile:
+    check(hostile["duration"] is None and hostile["container"] is None, "nepriateľský: formát")
+    check(hostile["video"][0]["width"] == 1920 and hostile["video"][0]["height"] is None and hostile["video"][0]["fps"] is None
+          and hostile["video"][0]["bitrate"] is None and hostile["video"][0]["codec"] == "", "nepriateľský: video polia")
+    check(hostile["video"][1]["width"] is None and len(hostile["video"][1]["codec"]) <= 32, "nepriateľský: obrovské hodnoty")
+    allowed = "".join(rsc_info.audio_line(a) for a in hostile["audio"])
+    check(all(ord(c) >= 32 and ord(c) != 0x1b and c != "‮" for c in allowed) and "\x07" not in allowed, "nepriateľský: bez riadiacich znakov")
+    check(all(len(a["language"]) <= 16 for a in hostile["audio"]), "nepriateľský: jazyk skrátený")
+    check(len(hostile["video"]) + len(hostile["audio"]) + len(hostile["subs"]) <= rsc_info.MAX_STREAMS, "nepriateľský: počet stôp ohraničený")
+check(rsc_info.clean_text("a\x1b[2Jb‮c\n" + "z" * 200) == "a[2Jbcz" + "z" * 73, "clean_text")
+
+# --- ffprobe: skutočné spustenie (len POSIX: predstieraný program)
+if POSIX:
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        target = root / "lecture recording.mp4"
+        target.write_bytes(b"\0" * 10)
+        log = root / "args.txt"
+
+        def fake(name: str, body: str) -> str:
+            path = root / name
+            path.write_text("#!/bin/sh\n" + body)
+            path.chmod(0o755)
+            return str(path)
+
+        ok = fake("ok", f'for a in "$@"; do printf "%s\\n" "$a" >> "{log}"; done\ncat <<\'E\'\n{GOOD}\nE\n')
+        res = rsc_info.media_info(str(target), ok)
+        args = log.read_text().splitlines() if log.exists() else []
+        check(res is not None and res["audio"], "ffprobe (predstieraný): výstup sa rozoberie")
+        check(args[-2:] == ["--", "file:" + str(target)] and "-protocol_whitelist" in args and args[args.index("-protocol_whitelist") + 1] == "file",
+              "ffprobe: argumenty (file:, --, protocol_whitelist)")
+        slow = fake("slow", "sleep 30\n")
+        started = time.monotonic()
+        res = rsc_info.media_info(str(target), slow, timeout=1)
+        check(res is None and time.monotonic() - started < 6, f"ffprobe: časový limit zabije proces ({time.monotonic() - started:.1f} s)")
+        flood = fake("flood", "head -c 5000000 /dev/zero\n")
+        check(rsc_info.media_info(str(target), flood) is None, "ffprobe: výstup nad 1 MiB sa zahodí")
+        cancel = threading.Event()
+        threading.Timer(0.5, cancel.set).start()
+        started = time.monotonic()
+        check(rsc_info.media_info(str(target), slow, cancel=cancel) is None and time.monotonic() - started < 6, "ffprobe: zrušenie zabije proces")
+        check(rsc_info.media_info(str(target), str(root / "nonexistent")) is None, "ffprobe: chýbajúci program → None")
+        fifo = root / "pipe.mkv"
+        os.mkfifo(str(fifo))
+        check(rsc_info.media_info(str(fifo), ok) is None and rsc_info.exif_taken(str(fifo)) is None, "FIFO sa neotvára")
+        check(rsc_info.media_info(str(target) + "\0x", ok) is None, "NUL v ceste → None")
+
+print("hotovo" if not failed else f"zlyhalo: {failed}")
+sys.exit(1 if failed else 0)

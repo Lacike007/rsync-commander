@@ -173,6 +173,7 @@ refuses() { local name="$1"; shift; if "$@" > "$WORK/out.txt" 2>&1; then fail "$
 [[ $MAC == 1 ]] && refuses "--trash odmietne relatívnu cestu" "$BIN" --trash relative/path
 [[ $MAC == 1 ]] && refuses "--trash odmietne domovský priečinok" "$BIN" --trash "$HOME"
 check "panel sa obnoví sám pri zmene v priečinku (--watch-selftest)" "$BIN" --watch-selftest
+check "informácie o súbore: práva, Quick Look, ffprobe, počítanie priečinka (--info-selftest)" "$BIN" --info-selftest
 optional "Kľúčenka (--keychain-selftest)" "$BIN" --keychain-selftest
 optional "vydávanie hesla (--askpass-selftest)" "$BIN" --askpass-selftest
 
@@ -663,6 +664,11 @@ if command -v python3 > /dev/null; then
         pass "premenovať zväzok kľúča (linux/label_selftest.py)"
     else
         fail "premenovať zväzok kľúča (linux/label_selftest.py)"; grep -v "^ok" "$WORK/label.txt" | sed 's/^/        /'
+    fi
+    if python3 "$ROOT/linux/info_selftest.py" > "$WORK/info.txt" 2>&1; then
+        pass "informácie o súbore (linux/info_selftest.py)"
+    else
+        fail "informácie o súbore (linux/info_selftest.py)"; grep -v "^ok" "$WORK/info.txt" | sed \'s/^/        /\'
     fi
 fi
 

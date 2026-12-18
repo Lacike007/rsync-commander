@@ -757,6 +757,54 @@ check(pw.index == 1 and pw.kind == "text" and "2/2" in pw.windowTitle(), "náhľ
 pw.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Left, Qt.KeyboardModifier.NoModifier))
 check(pw.index == 0 and pw.kind == "image", "náhľad: šípka doľava späť")
 window.toggle_preview()
+select(window.left, ["podpriečinok"])
+window.toggle_preview()
+check(wait(lambda: pw.kind == "info" and any(label == "Cesta" for label, _ in pw.panel.rows), 5) and not pw.panel.isHidden()
+      and pw.info.isHidden(), "náhľad: priečinok ukáže riadky informácií namiesto dvoch riadkov")
+window.toggle_preview()
+_binary = work / "údaje.bin"
+_binary.write_bytes(b"\0\1\2\3" * 300)
+_entry = rc.Entry("údaje.bin", str(_binary), False, 1200, int(_binary.stat().st_mtime))
+window.toggle_preview()
+pw.show_entry(window.left, _entry)
+check(wait(lambda: "Práva" in dict(pw.panel.rows) or "Atribúty" in dict(pw.panel.rows), 10)
+      and "1\u00a0200 bajtov" in dict(pw.panel.rows)["Veľkosť"], f"náhľad: binárny súbor ukáže presnú veľkosť ({pw.panel.rows})")
+window.toggle_preview()
+check(pw.panel.gen > 0 and not pw.isVisible(), "náhľad: zatvorenie zastaví prácu na pozadí")
+
+# Informácie (Alt+Enter): súbor, priečinok s počítaním, viac položiek, klávesová skratka
+from PySide6.QtCore import Qt, QEvent  # noqa: E402
+from PySide6.QtGui import QKeyEvent  # noqa: E402
+_group = rc.rsc_info.group_digits
+select(window.left, ["text.txt"])
+window.show_info()
+iw = window.info_window
+_size = (look / "text.txt").stat().st_size
+check(iw.isVisible() and iw.windowTitle() == "text.txt", "informácie: okno sa otvorí s názvom súboru")
+check(wait(lambda: "Práva" in dict(iw.panel.rows) or "Atribúty" in dict(iw.panel.rows), 10), f"informácie: súbor má práva ({iw.panel.rows})")
+_rows = dict(iw.panel.rows)
+check(_group(_size) + " bajtov" in _rows["Veľkosť"] and _rows["Cesta"] == str(look / "text.txt") and "Disk" in _rows,
+      f"informácie: súbor má presnú veľkosť, cestu a disk ({_rows})")
+select(window.left, ["podpriečinok"])
+window.show_info()
+_want = rc.rsc_info.count_folder(str(look / "podpriečinok"))
+check(wait(lambda: "súborov" in dict(iw.panel.rows).get("Veľkosť", ""), 10), f"informácie: priečinok sa spočíta ({iw.panel.rows})")
+_rows = dict(iw.panel.rows)
+check(f"{_group(_want['files'])} súborov, {_group(_want['folders'])} priečinkov" in _rows["Veľkosť"]
+      and _group(_want["bytes"]) + " bajtov" in _rows["Veľkosť"], f"informácie: priečinok má počty ({_rows['Veľkosť']})")
+select(window.left, ["text.txt", "podpriečinok"])
+window.show_info()
+check(wait(lambda: dict(iw.panel.rows).get("Počet položiek") == "2" and "bajtov" in dict(iw.panel.rows).get("Veľkosť", ""), 10),
+      f"informácie: viac položiek ukáže počet a súčet ({iw.panel.rows})")
+old_gen = iw.panel.gen
+iw.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Escape, Qt.KeyboardModifier.NoModifier))
+check(not iw.isVisible() and iw.panel.gen > old_gen, "informácie: Esc zavrie okno a zastaví prácu")
+select(window.left, ["text.txt"])
+window.left.table.setCurrentIndex(window.left.model.index(next(i for i, e in enumerate(window.left.model.rows) if e.name == "text.txt"), 0))
+QApplication.sendEvent(window.left.table, QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.AltModifier))
+check(wait(lambda: iw.isVisible(), 5), "informácie: Alt+Enter v zozname otvorí okno")
+iw.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.AltModifier))
+check(not iw.isVisible(), "informácie: Alt+Enter v okne ho zavrie")
 
 # Naposledy použité ciele: počet podľa Nastavení, vypnutie, vymazanie
 # Okno so správou: dlhší text dostane šírku a nikdy nie je orezaný na výšku.

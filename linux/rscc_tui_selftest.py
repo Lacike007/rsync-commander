@@ -413,6 +413,44 @@ async def main() -> int:
             check(isinstance(app.screen, rscc_tui.Viewer) and expected in app.screen.data.decode(), "kontrolné súčty SHA-256")
             await pilot.press("escape")
 
+            # informácie (Alt+Enter): súbor, priečinok s počítaním, viac položiek, zavretie zruší prácu
+            lp.table.move_cursor(row=names(lp).index("Photos"))
+            await pilot.press("alt+enter")
+            await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.InfoScreen))
+            info_screen = app.screen
+            check(isinstance(info_screen, rscc_tui.InfoScreen), "Alt+Enter otvorí informácie")
+            await wait_for(pilot, lambda: "súborov" in dict(info_screen.rows_shown).get("Veľkosť", ""))
+            shown = dict(info_screen.rows_shown)
+            check("200\u00a0000 bajtov" in shown.get("Veľkosť", "") and "1 súborov, 0 priečinkov" in shown.get("Veľkosť", ""),
+                  f"informácie: priečinok má presnú veľkosť a počty ({shown.get('Veľkosť')!r})")
+            check(shown.get("Cesta") == str(left / "Photos"), "informácie: cesta")
+            await pilot.press("alt+enter")
+            await pilot.pause()
+            check(not isinstance(app.screen, rscc_tui.InfoScreen) and info_screen.cancel.is_set(), "informácie: Alt+Enter zavrie a zruší prácu")
+            lp.table.move_cursor(row=names(lp).index("x3.txt"))
+            await app.run_action("info")
+            await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.InfoScreen))
+            await wait_for(pilot, lambda: "Práva" in dict(app.screen.rows_shown) or "Atribúty" in dict(app.screen.rows_shown))
+            shown = dict(app.screen.rows_shown)
+            check("1 bajtov" in shown.get("Veľkosť", "") and shown.get("Typ") == "TXT" and ("Práva" in shown or "Atribúty" in shown),
+                  f"informácie: súbor (F9 → Informácie) ({shown})")
+            await pilot.press("escape")
+            await pilot.pause()
+            lp.selected = {"Photos", "x3.txt"}
+            await app.run_action("info")
+            await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.InfoScreen))
+            await wait_for(pilot, lambda: "bajtov" in dict(app.screen.rows_shown).get("Veľkosť", ""))
+            shown = dict(app.screen.rows_shown)
+            check(shown.get("Počet položiek") == "2" and "200\u00a0001 bajtov" in shown.get("Veľkosť", ""), f"informácie: viac položiek ({shown})")
+            await pilot.press("escape")
+            await pilot.pause()
+            lp.selected.clear()
+            await app.run_action("menu")
+            await pilot.pause()
+            check(isinstance(app.screen, rscc_tui.Choose) and "info" in [o.id for o in app.screen.query_one(rscc_tui.OptionList).options],
+                  "informácie: položka v ponuke F9")
+            await pilot.press("escape")
+
             # archív ako priečinok: Enter, náhľad, F5 von (dočasné sa zmaže), len na čítanie, rozbaliť, zbaliť
             import zipfile
             with zipfile.ZipFile(left / "balik.zip", "w") as bundle:

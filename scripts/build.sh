@@ -29,7 +29,7 @@ cp -R "$ROOT/Resources/Emoji" "$APP/Contents/Resources/Emoji"
 # Rsync Commander v termináli (rscc): skript, jeho preklady a man stránka. Pomocník → Terminálová verzia…
 # ho prepojí do ~/.local/bin; jadro si nájde v Contents/MacOS. Python 3 si používateľ inštaluje sám.
 install -m 755 "$ROOT/linux/rscc.py" "$APP/Contents/Resources/rscc.py"
-cp "$ROOT/linux/rscc_tui.py" "$ROOT/linux/rsc_devices.py" "$ROOT/linux/rsc_shred.py" "$ROOT/linux/rsc_wipe.py" "$ROOT/linux/rsc_label.py" "$ROOT/linux/rsc_paths.py" "$ROOT/linux/rscc_mcp.py" "$ROOT/linux/l10n.json" "$ROOT/docs/rscc.1" "$APP/Contents/Resources/"
+cp "$ROOT/linux/rscc_tui.py" "$ROOT/linux/rsc_devices.py" "$ROOT/linux/rsc_shred.py" "$ROOT/linux/rsc_wipe.py" "$ROOT/linux/rsc_label.py" "$ROOT/linux/rsc_paths.py" "$ROOT/linux/rsc_info.py" "$ROOT/linux/rscc_mcp.py" "$ROOT/linux/l10n.json" "$ROOT/docs/rscc.1" "$APP/Contents/Resources/"
 # Textual pre dvojpanelové rozhranie (MIT, Pygments BSD-2-Clause, typing_extensions PSF-2.0; licencie v *.dist-info).
 "$ROOT/scripts/tui-vendor.sh"
 rsync -a --exclude .stamp --exclude __pycache__ "$ROOT/build/tui-vendor/" "$APP/Contents/Resources/vendor/"

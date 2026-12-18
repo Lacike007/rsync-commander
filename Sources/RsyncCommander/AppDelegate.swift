@@ -1197,6 +1197,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         paneMenu.addItem(command(L("Zrušiť prístup medzi servermi…"), .forgetPair, ""))
         paneMenu.addItem(command(L("Otvoriť zoznam súborov…"), .openList, ""))
         paneMenu.addItem(command(L("Náhľad"), .preview, "y"))
+        paneMenu.addItem(command(L("Informácie"), .info, "i"))
         paneMenu.addItem(.separator())
         paneMenu.addItem(command(L("Filtrovať názvy"), .filter, "f"))
         paneMenu.addItem(command(L("Zobraziť skryté súbory"), .toggleHidden, ".", [.command, .shift]))

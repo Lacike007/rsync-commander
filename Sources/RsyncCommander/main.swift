@@ -880,6 +880,72 @@ if (modeFlag("--pane-selftest") != nil) {
     try? FileManager.default.removeItem(atPath: base)
     exit(failed == 0 ? 0 : 1)
 }
+
+// Okno Informácie: práva, text z ffprobe (aj nepriateľský), odhad Quick Look, počítanie priečinka: --info-selftest
+if (modeFlag("--info-selftest") != nil) {
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    check(FileInfo.permissionString(0o755) == "rwxr-xr-x (755)" && FileInfo.permissionString(0o600) == "rw------- (600)"
+          && FileInfo.permissionString(0o4755) == "rwsr-xr-x (4755)" && FileInfo.permissionString(0o1777) == "rwxrwxrwt (1777)"
+          && FileInfo.permissionString(0o100644) == "rw-r--r-- (644)", "práva ako text")
+    let notShown = ["pdf", "JPG", "mp4", "txt", "swift", "mp3", "docx", "app", "mov", "md", "json", "heic"].filter { !FileInfo.quickLookCanShow(ext: $0, isDirectory: false) }
+    check(notShown.isEmpty, "Quick Look: obrázok, pdf, text, mp4, zvuk, office, balík sa ukážu \(notShown)")
+    check(!FileInfo.quickLookCanShow(ext: "mkv", isDirectory: false) && !FileInfo.quickLookCanShow(ext: "avi", isDirectory: false)
+          && !FileInfo.quickLookCanShow(ext: "webm", isDirectory: false) && !FileInfo.quickLookCanShow(ext: "", isDirectory: false)
+          && !FileInfo.quickLookCanShow(ext: "xyz123", isDirectory: false) && !FileInfo.quickLookCanShow(ext: "pdf", isDirectory: true),
+          "Quick Look: mkv, avi, webm, bez prípony, neznáme a priečinok dostanú informácie")
+    let us = Locale(identifier: "en_US")
+    let good = Data("""
+    {"format": {"duration": "6127.04"}, "streams": [
+      {"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080, "avg_frame_rate": "24000/1001", "bit_rate": "8100000"},
+      {"codec_type": "audio", "codec_name": "ac3", "channels": 6, "tags": {"language": "cze"}},
+      {"codec_type": "subtitle", "tags": {"language": "eng"}}, {"codec_type": "subtitle"}]}
+    """.utf8)
+    let rows = FileInfo.mediaRows(json: good, locale: us)
+    check(rows.map { $0.value } == ["1:42:07", "H.264 · 1920 × 1080 · 23.98 fps · 8.1 Mb/s", "AC-3 · 5.1 · cze", "eng, ?"],
+          "ffprobe: dĺžka, video, zvuk, titulky \(rows.map { $0.value })")
+    let long = String(repeating: "A", count: 5000)
+    let hostile = Data("""
+    {"format": {"duration": {"x": 1}}, "streams": [1, "x", null, {"codec_type": 7, "codec_name": ["a"]},
+      {"codec_type": "video", "codec_name": "\(long)", "width": "abc", "height": 1e99, "avg_frame_rate": "1/0", "bit_rate": [1]},
+      {"codec_type": "audio", "codec_name": "ev\\u202Eil\\u0007\\u001B[31m", "channels": "x", "tags": {"language": "\(long)"}},
+      {"codec_type": "subtitle", "tags": {"language": 5}}]}
+    """.utf8)
+    let bad = FileInfo.mediaRows(json: hostile, locale: us)
+    let hostileOK = bad.allSatisfy { $0.value.count < 200 && !$0.value.unicodeScalars.contains { $0.value < 32 || $0.value == 0x202E } }
+    check(hostileOK && !bad.isEmpty, "ffprobe: zlé typy, obrovské reťazce a riadiace znaky sa neprepustia \(bad.map { $0.value.count })")
+    check(FileInfo.mediaRows(json: Data("not json".utf8)).isEmpty && FileInfo.mediaRows(json: Data("[1,2]".utf8)).isEmpty
+          && FileInfo.mediaRows(json: Data()).isEmpty, "ffprobe: nie JSON dá prázdny zoznam")
+    check(FileInfo.clean("a\u{0}b\u{202E}c\n") == "abc" && FileInfo.clean(String(repeating: "x", count: 100)).count == 81, "čistenie textu a limit 80 znakov")
+    // Počítanie priečinka: odkazy sa nenasledujú, neprečítateľná časť sa spočíta.
+    let base = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-info-\(Platform.pid)").path
+    let fm = FileManager.default
+    try? fm.createDirectory(atPath: base + "/a/b", withIntermediateDirectories: true)
+    try? fm.createDirectory(atPath: base + "/locked", withIntermediateDirectories: true)
+    fm.createFile(atPath: base + "/x.txt", contents: Data(repeating: 1, count: 10))
+    fm.createFile(atPath: base + "/a/b/y.txt", contents: Data(repeating: 1, count: 5))
+    try? fm.createSymbolicLink(atPath: base + "/a/loop", withDestinationPath: base)
+    try? fm.setAttributes([.posixPermissions: 0], ofItemAtPath: base + "/locked")
+    let tally = FileInfo.countFolder(base, run: SizeRun(), progress: { _ in })
+    check(tally?.bytes == 15 && tally?.files == 3 && tally?.folders == 3 && (tally?.unreadable ?? 0) >= (getuid() == 0 ? 0 : 1),
+          "počítanie priečinka bez nasledovania odkazov \(String(describing: tally))")
+    let cancelled = SizeRun()
+    cancelled.cancel()
+    check(FileInfo.countFolder(base, run: cancelled, progress: { _ in }) == nil, "počítanie sa dá zrušiť")
+    try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: base + "/locked")
+    try? fm.removeItem(atPath: base)
+    if let ffprobe = Whisper.tool("ffprobe") {
+        let fake = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-info-fake-\(Platform.pid).mkv").path
+        fm.createFile(atPath: fake, contents: Data("tento súbor nie je video".utf8))
+        check(FileInfo.runProbe(ffprobe: ffprobe, path: fake, run: SizeRun()).map { FileInfo.mediaRows(json: $0).isEmpty } ?? true,
+              "ffprobe na pokazenom súbore nič nevymyslí")
+        try? fm.removeItem(atPath: fake)
+    }
+    exit(failed == 0 ? 0 : 1)
+}
 #endif
 
 // Test pravidiel hromadného premenovania a masky hľadania: --tools-selftest

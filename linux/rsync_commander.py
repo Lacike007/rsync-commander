@@ -55,6 +55,7 @@ import rsc_devices  # TFTP a sériová konzola, spoločné s rscc_tui (vedľa to
 import rsc_shred  # „Prepísať a zmazať“, spoločné s rscc a rscc_tui
 import rsc_wipe  # „Vymazať USB kľúč, kartu alebo externý disk“, spoločné s rscc a rscc_tui
 import rsc_label  # „Premenovať USB kľúč, kartu alebo externý disk“ (len meno zväzku), spoločné s rscc a rscc_tui
+import rsc_info  # „Informácie“ o súbore (Alt+Enter): údaje, počítanie priečinka, ffprobe, EXIF, spoločné s rscc_tui
 import rsc_paths  # prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, spoločné s rscc
 
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
@@ -62,7 +63,7 @@ from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QDate, QDateTim
                             Qt, QTimer,
                             QUrl, SLOT, Signal, Slot)
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFontDatabase, QFontMetrics, QIcon, QImageReader, QKeySequence, QPainter, QPalette, QTextCursor,
-                           QPixmap, QShortcut)
+                           QPixmap, QShortcut, QTextOption)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QCheckBox, QColorDialog, QComboBox, QDialog,
                                QDialogButtonBox, QGridLayout,
                                QDateTimeEdit, QDoubleSpinBox, QGroupBox, QButtonGroup, QSpinBox, QFileDialog, QFileIconProvider, QFormLayout, QHBoxLayout, QHeaderView,
@@ -414,7 +415,15 @@ EN = {
     "S heslami k serverom vnútri musí mať heslo aspoň %d znakov.": "With server passwords inside, the password must have at least %d characters.",
     "Heslo alebo kód musí mať aspoň %d znakov.": "The password or code must have at least %d characters.",
     "Export sa nepodaril": "The export failed", "Obľúbené sú uložené v súbore %s": "Favorites are saved in the file %s",
-    "Náhľad": "Preview", "Priečinok": "Folder", "Nastavenia": "Settings", "Nastavenia…": "Settings…",
+    "Náhľad": "Preview", "Priečinok": "Folder",
+    "Informácie": "Information", "Označené položky": "Selected items", "%s bajtov": "%s bytes", "počítam…": "counting…",
+    "%s súborov, %s priečinkov": "%s files, %s folders", "%s neprečítaných": "%s unreadable", "mono": "mono", "stereo": "stereo",
+    "Odkaz → %s": "Link → %s", "Odkaz": "Link", "Cesta": "Path", "Typ": "Kind", "Vytvorené": "Created",
+    "Naposledy otvorené": "Last opened", "Práva": "Permissions", "Vlastník": "Owner",
+    "Atribúty": "Attributes", "Odkaz na": "Link to", "Dĺžka": "Duration", "Video": "Video", "Zvuk": "Audio",
+    "Titulky": "Subtitles", "Video a zvuk": "Video and audio", "Rozmery": "Dimensions", "Odfotené": "Taken",
+    "Počet položiek": "Number of items", "Len na čítanie": "Read-only", "Skrytý": "Hidden", "Systémový": "System",
+    "voľných %s z %s": "%s free of %s", "podrobnosti ukáže ffprobe (súčasť ffmpeg)": "ffprobe (part of ffmpeg) will show the details", "Nastavenia": "Settings", "Nastavenia…": "Settings…",
     "Podľa systému": "System Default", "Svetlý": "Light", "Tmavý": "Dark", "Vzhľad:": "Appearance:", "Téma okna:": "Window theme:",
     "Bežný vzhľad systému": "Standard system look", "Vlastné farby": "Custom Colors",
     "Zelený terminál": "Green terminal", "Jantárový terminál": "Amber terminal", "Papier": "Paper",
@@ -1907,6 +1916,7 @@ rsc_devices.T = T
 rsc_shred.T = T
 rsc_wipe.T = T
 rsc_label.T = T
+rsc_info.T = T
 
 
 # MARK: - Cesty ------------------------------------------------------------------------------------
@@ -6374,7 +6384,9 @@ class Pane(QWidget):
     def _key(self, event) -> None:
         key, mods = event.key(), event.modifiers()
         handled = True
-        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter) and mods & Qt.KeyboardModifier.AltModifier:
+            self.command.emit("info")
+        elif key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.open_current()
         elif key == Qt.Key.Key_Backspace:
             self.go_up()
@@ -6587,6 +6599,7 @@ class Pane(QWidget):
             menu.exec(self.table.viewport().mapToGlobal(position))
             return
         entry(T("Náhľad"), lambda: self.command.emit("preview"), enabled=not self.remote)
+        entry(T("Informácie"), lambda: self.command.emit("info"))
         entry(T("Ukázať v správcovi súborov"), lambda: reveal_in_file_manager([e.path for e in rows]), enabled=not self.remote)
         entry(T("Spočítať veľkosť priečinka"), self.compute_sizes, enabled=any(e.is_dir for e in rows))
         entry(T("Čo zaberá miesto…"), lambda: self.command.emit("space_usage"))
@@ -17305,6 +17318,208 @@ class CompareDialog(QDialog):
         super().done(result)
 
 
+class _InfoValue(QPlainTextEdit):
+    """Hodnota riadku „Informácie“: obyčajný text, dá sa označiť a kopírovať, zalamuje sa aj uprostred dlhej cesty."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.setReadOnly(True)
+        self.setFrameShape(QPlainTextEdit.Shape.NoFrame)
+        self.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.viewport().setAutoFillBackground(False)
+        self.setStyleSheet("QPlainTextEdit { background: transparent; }")
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.document().setDocumentMargin(1)
+
+    def set_value(self, text: str) -> None:
+        if self.toPlainText() != text:
+            self.setPlainText(text)
+        self.fit()
+
+    def fit(self) -> None:
+        lines = max(1, int(self.document().size().height()))
+        self.setFixedHeight(lines * self.fontMetrics().lineSpacing() + int(2 * self.document().documentMargin()) + 2 * self.frameWidth())
+
+    def resizeEvent(self, event) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self.fit()
+
+
+class InfoPanel(QWidget):
+    """Údaje o súbore alebo priečinku (rsc_info.py): hlavička s ikonou a názvom a dvojstĺpcový zoznam riadkov. Všetko, čo
+    siaha na disk (lstat, počítanie priečinka, ffprobe, EXIF), beží vo vlákne; výsledky prídu signálom. Nové zobrazenie
+    alebo stop() zruší rozbehnutú prácu (číslo generácie + Event), takže oneskorený výsledok sa zahodí."""
+    delivered = Signal(int, str, object)
+
+    def __init__(self, header: bool = True) -> None:
+        super().__init__()
+        self.gen = 0
+        self.cancel = threading.Event()
+        self.state: dict = {}
+        self.rows: list[tuple[str, str]] = []
+        self.values: list[_InfoValue] = []
+        self.header = header
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        if header:
+            top = QHBoxLayout()
+            self.icon = QLabel()
+            self.icon.setFixedSize(48, 48)
+            self.name = _InfoValue()
+            font = self.name.font()
+            font.setBold(True)
+            self.name.setFont(font)
+            top.addWidget(self.icon)
+            top.addWidget(self.name, 1)
+            outer.addLayout(top)
+        self.form = QFormLayout()
+        self.form.setLabelAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+        self.form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        outer.addLayout(self.form)
+        outer.addStretch(1)
+        self.delivered.connect(self._delivered)
+
+    # Zobrazenie a zastavenie
+
+    def stop(self) -> None:
+        self.gen += 1
+        self.cancel.set()
+
+    def show_for(self, pane: "Pane", entries: list) -> None:
+        self.stop()
+        self.cancel = threading.Event()
+        gen, cancel = self.gen, self.cancel
+        entries = [e for e in entries if not e.is_parent]
+        self.state = {"items": len(entries), "count": None, "info": {}, "disk": {}, "extras": {}}
+        if not entries:
+            self._render()
+            return
+        if len(entries) == 1:
+            entry = entries[0]
+            mime = QMimeDatabase().mimeTypeForFile(entry.name, QMimeDatabase.MatchMode.MatchExtension)
+            self.state["type"] = T("Priečinok") if entry.is_dir else mime.comment()
+            self.state["info"] = {"name": entry.name, "path": entry.path, "kind": "dir" if entry.is_dir else "file",
+                                  "size": entry.size if not entry.is_dir else None, "mtime": entry.mtime}
+            if self.header:
+                self.icon.setPixmap(pane.model._icon(entry).pixmap(48, 48))
+                self.name.set_value(entry.name)
+            if pane.plain:
+                self.state["count"] = {"done": False} if entry.is_dir else None
+                job = self._job_single
+            else:
+                job = None
+        else:
+            if self.header:
+                self.icon.setPixmap(pane.model.file_icon.pixmap(48, 48))
+                self.name.set_value(T("Označené položky"))
+            sizes = [e.size for e in entries if not e.is_dir]
+            self.state["count"] = {"done": False}
+            if pane.plain:
+                job = self._job_multi
+            else:
+                # Bez prístupu na disk: len súčet veľkostí z výpisu, a to len keď medzi položkami nie je priečinok.
+                job = None
+                self.state["count"] = ({"done": True, "bytes": sum(s or 0 for s in sizes), "unreadable": 0}
+                                       if len(sizes) == len(entries) else None)
+        self._render()
+        if job is not None:
+            threading.Thread(target=self._guarded, args=(job, gen, cancel, entries), daemon=True).start()
+
+    # Vlákno na pozadí
+
+    def _guarded(self, job, gen: int, cancel: threading.Event, entries: list) -> None:
+        def emit(stage: str, data) -> None:
+            if not cancel.is_set():
+                self.delivered.emit(gen, stage, data)
+        try:
+            job(emit, cancel, entries)
+        except Exception:  # noqa: BLE001 – chyba pri jednej položke nesmie zhodiť vlákno; riadky z výpisu ostanú
+            pass
+
+    @staticmethod
+    def _job_single(emit, cancel: threading.Event, entries: list) -> None:
+        rsc_info.job_single(entries[0].path, entries[0].name, lambda: whisper_tool("ffprobe"), cancel, emit)
+
+    @staticmethod
+    def _job_multi(emit, cancel: threading.Event, entries: list) -> None:
+        rsc_info.job_multi([(e.path, e.is_dir, e.size) for e in entries], cancel, emit)
+
+    def _delivered(self, gen: int, stage: str, data) -> None:
+        if gen != self.gen:
+            return
+        rsc_info.apply_stage(self.state, stage, data)
+        self._render()
+
+    # Kreslenie
+
+    def _render(self) -> None:
+        locale = QLocale()
+        self._set_rows(rsc_info.state_rows(
+            self.state, human=human_size, dec=locale.decimalPoint(),
+            fmt_time=lambda t: locale.toString(QDateTime.fromSecsSinceEpoch(int(t)), QLocale.FormatType.ShortFormat)))
+
+    def _set_rows(self, rows: list[tuple[str, str]]) -> None:
+        if [r[0] for r in rows] == [r[0] for r in self.rows]:
+            # Zmenili sa len hodnoty (napr. priebeh počítania): označený text zostane.
+            for value, (_label, text) in zip(self.values, rows):
+                value.set_value(text)
+            self.rows = list(rows)
+            return
+        while self.form.rowCount():
+            self.form.removeRow(0)
+        self.values = []
+        dim = self.palette().color(QPalette.ColorRole.PlaceholderText)
+        for label, text in rows:
+            caption = QLabel(label)
+            palette = caption.palette()
+            palette.setColor(QPalette.ColorRole.WindowText, dim)
+            caption.setPalette(palette)
+            caption.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop)
+            value = _InfoValue()
+            value.set_value(text)
+            self.form.addRow(caption, value)
+            self.values.append(value)
+        self.rows = list(rows)
+
+
+class InfoWindow(QDialog):
+    """Informácie o označenej položke (Alt+Enter): nemodálne okno, zatvorí sa Esc alebo znova Alt+Enter."""
+
+    def __init__(self, window: "MainWindow") -> None:
+        super().__init__(window)
+        self.window_ = window
+        self.setWindowTitle(T("Informácie"))
+        self.setModal(False)
+        self.resize(560, 420)
+        self.panel = InfoPanel()
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.panel)
+
+    def show_for(self, pane: "Pane", entries: list) -> None:
+        entries = [e for e in entries if not e.is_parent]
+        self.setWindowTitle(entries[0].name if len(entries) == 1 else T("Informácie"))
+        self.panel.show_for(pane, entries)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self.panel.stop()
+        super().closeEvent(event)
+
+    def done(self, result: int) -> None:
+        self.panel.stop()
+        super().done(result)
+
+    def keyPressEvent(self, event) -> None:  # noqa: N802
+        alt_enter = (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                     and event.modifiers() & Qt.KeyboardModifier.AltModifier)
+        if event.key() == Qt.Key.Key_Escape or alt_enter:
+            self.close()
+        else:
+            super().keyPressEvent(event)
+
+
 class PreviewWindow(QDialog):
     """Rýchly náhľad označenej položky (medzerník): obrázok, začiatok textového súboru, inak ikona a údaje."""
     TEXT_LIMIT = 256 * 1024
@@ -17329,6 +17544,9 @@ class PreviewWindow(QDialog):
         layout.addWidget(self.image, 1)
         layout.addWidget(self.text, 1)
         layout.addWidget(self.info)
+        self.panel = InfoPanel(header=False)   # pri „info“ (nič na ukázanie) sú tu riadky ako v okne Informácie
+        self.panel.hide()
+        layout.addWidget(self.panel)
         self.pixmap: QPixmap | None = None
         self.kind = ""
         self.pane: "Pane | None" = None
@@ -17350,8 +17568,15 @@ class PreviewWindow(QDialog):
             self.show_entry(self.pane, self.entries[self.index])
             self._count()
 
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self.panel.stop()
+        super().closeEvent(event)
+
     def show_entry(self, pane: "Pane", entry: "Entry | None") -> None:
         self.pixmap, self.kind = None, "info"
+        self.panel.stop()
+        self.panel.hide()
+        self.info.show()
         if entry is None or entry.is_parent:
             self.image.clear()
             self.image.show()
@@ -17400,6 +17625,10 @@ class PreviewWindow(QDialog):
         self.text.setVisible(self.kind == "text")
         self.image.setVisible(self.kind != "text")
         self.info.setText("\n".join(details))
+        if self.kind == "info":
+            self.info.hide()
+            self.panel.show()
+            self.panel.show_for(pane, [entry])
         self._scale()
 
     def _scale(self) -> None:
@@ -18973,6 +19202,7 @@ class MainWindow(QMainWindow):
     def __init__(self) -> None:
         super().__init__()
         self.preview_window: PreviewWindow | None = None
+        self.info_window: InfoWindow | None = None
         self.rebuilding = False
         self.quitting = False
         self.tray: Tray | None = None
@@ -19213,6 +19443,8 @@ class MainWindow(QMainWindow):
 
         pane = bar.addMenu(T("Panel"))
         add(pane, "Náhľad", self.toggle_preview, "Ctrl+Y")
+        info_item = add(pane, "Informácie", self.show_info, "Alt+Enter", shown_only=True)
+        info_item.setShortcuts([QKeySequence("Alt+Enter"), QKeySequence("Alt+Return")])
         add(pane, "Filtrovať názvy", lambda: self.active.toggle_filter(True), "Ctrl+F")
         self.hidden_action = add(pane, "Zobraziť skryté súbory", lambda: self.hidden_box.toggle(), "Ctrl+H")
         self.hidden_action.setCheckable(True)
@@ -19832,6 +20064,22 @@ class MainWindow(QMainWindow):
         self.preview_window.raise_()
         self.preview_window.activateWindow()
 
+    def show_info(self) -> None:
+        """Alt+Enter: informácie o označených položkách (alebo o tej pod kurzorom); okno sleduje posledné vyvolanie."""
+        pane = self.active
+        chosen = pane.selected_entries()
+        if not chosen:
+            current = pane.current_entry()
+            chosen = [current] if current is not None and not current.is_parent else []
+        if not chosen:
+            return
+        if self.info_window is None:
+            self.info_window = InfoWindow(self)
+        self.info_window.show_for(pane, chosen)
+        self.info_window.show()
+        self.info_window.raise_()
+        self.info_window.activateWindow()
+
     def refresh_preview(self) -> None:
         # Pri listovaní medzi viacerými označenými položkami sa náhľad nemení podľa kurzora.
         if self.preview_window and self.preview_window.isVisible() and len(self.preview_window.entries) < 2:
@@ -20372,6 +20620,8 @@ class MainWindow(QMainWindow):
             self.transfers_window.close()
         if self.preview_window:
             self.preview_window.close()
+        if self.info_window:
+            self.info_window.close()
         # Rozbehnuté načítania a počítania už nemá kto prijať.
         self.preview_timer.stop()
         if self.preview_process:
@@ -20554,7 +20804,7 @@ class MainWindow(QMainWindow):
         handlers = {"copy": lambda: self.transfer("copy"), "move": lambda: self.transfer("move"),
                     "mirror": lambda: self.transfer("mirror"), "verify": lambda: self.transfer("verify"),
                     "mkdir": self.new_folder, "delete": self.delete, "rename": self.rename, "edit": self.edit,
-                    "connect": self.connect_dialog, "compare": self.compare_folders, "preview": self.toggle_preview,
+                    "connect": self.connect_dialog, "compare": self.compare_folders, "preview": self.toggle_preview, "info": self.show_info,
                     "checksums": self.checksums, "diff_files": self.diff_files, "attributes": self.change_attributes, "ask_ai": self.ask_ai, "space_usage": self.space_usage, "ai_agent": self.open_ai_agent,
                     "ai_settings": lambda: self.open_settings("ai")}
         handlers[name]()

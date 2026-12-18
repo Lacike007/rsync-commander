@@ -1,0 +1,781 @@
+"""„Informácie“ o súbore alebo priečinku (Alt+Enter): spoločné pre okno Qt (rsync_commander.py) a rscc ui (rscc_tui.py) –
+čistý Python bez Qt a Textualu. Na macOS to isté robí FileInfoWindow.swift.
+
+Modul len zbiera údaje a skladá riadky (názov, hodnota); kreslí a vlákna riadi volajúci. Zásady (bezpečnosť):
+- všetko, čo sa dotýka disku (lstat na možno mŕtvom pripojení, počítanie priečinka, ffprobe, EXIF), patrí volajúcemu do
+  vlákna na pozadí, nikdy do vlákna okna; počítanie aj ffprobe sa dajú zrušiť (threading.Event);
+- ffprobe: zoznam argumentov (žiadny shell), stdin do null, `-protocol_whitelist file`, cesta ako „file:“ + absolútna,
+  časový limit s zabitím procesu, výstup najviac 1 MiB, JSON sa číta opatrne (každé pole voliteľné, typ sa overuje,
+  texty bez riadiacich znakov a skrátené); otvárajú sa len bežné súbory, nikdy FIFO či zariadenia;
+- EXIF: čítanie najviac 256 KiB, žiadna rekurzia, všetky posuny sa kontrolujú;
+- priečinok sa počíta bez nasledovania odkazov (lstat / scandir).
+
+Texty pre používateľa idú cez T(); volajúci si nastaví vlastný preklad (rsc_info.T = …).
+"""
+from __future__ import annotations
+
+import json
+import os
+import stat as stat_mod
+import struct
+import subprocess
+import sys
+import threading
+import time
+import unicodedata
+from typing import Callable
+
+try:
+    import grp
+    import pwd
+except ImportError:   # Windows
+    grp = pwd = None   # type: ignore[assignment]
+
+ON_WINDOWS = sys.platform == "win32"
+NBSP = " "
+ASCII_SEP = " · "
+FFPROBE_TIMEOUT = 10.0
+FFPROBE_MAX_OUTPUT = 1 << 20      # 1 MiB
+EXIF_READ = 256 * 1024
+TEXT_CAP = 80
+MAX_STREAMS = 64
+VIDEO_EXT = {"mp4", "m4v", "mkv", "webm", "avi", "mov", "wmv", "flv", "mpg", "mpeg", "m2ts", "mts", "ts", "ogv", "3gp",
+             "vob", "divx", "asf"}
+AUDIO_EXT = {"mp3", "flac", "ogg", "oga", "opus", "wav", "m4a", "aac", "wma", "aiff", "aif", "ac3", "dts", "mka", "ape",
+             "wv", "amr"}
+IMAGE_EXT = {"jpg", "jpeg", "png", "gif"}
+
+
+def T(text: str) -> str:  # noqa: N802 – nahradí ho volajúci svojím prekladom
+    return text
+
+
+def _ext(name: str) -> str:
+    base = name.replace("\\", "/").rsplit("/", 1)[-1]
+    return base.rsplit(".", 1)[-1].lower() if "." in base.strip(".") else ""
+
+
+def is_media_name(name: str) -> bool:
+    return _ext(name) in VIDEO_EXT | AUDIO_EXT
+
+
+def is_image_name(name: str) -> bool:
+    return _ext(name) in IMAGE_EXT
+
+
+def clean_text(value, cap: int = TEXT_CAP) -> str:
+    """Text z cudzieho súboru (ffprobe, EXIF): bez riadiacich a formátovacích znakov, najviac `cap` znakov."""
+    if not isinstance(value, str):
+        return ""
+    out = "".join(ch for ch in value if unicodedata.category(ch)[0] != "C" and unicodedata.category(ch) not in ("Zl", "Zp"))
+    return out.strip()[:cap]
+
+
+# ---------------------------------------------------------------- formátovanie
+
+def group_digits(number: int) -> str:
+    """4252017623 → „4 252 017 623“ (pevná medzera)."""
+    return f"{int(number):,}".replace(",", NBSP)
+
+
+def exact_size(size: int, human: Callable[[int], str]) -> str:
+    """„3,96 GB (4 252 017 623 bajtov)“; `human` je formátovač volajúceho (jeho desatinný znak a jednotky)."""
+    return f"{human(size)} ({T('%s bajtov') % group_digits(size)})"
+
+
+def _time_text(value: float | None, fmt_time: Callable[[float], str] | None) -> str | None:
+    if value is None:
+        return None
+    try:
+        if fmt_time:
+            return fmt_time(value)
+        return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(value))
+    except (OverflowError, OSError, ValueError):
+        return None
+
+
+def _dec(value: float, digits: int, dec: str) -> str:
+    return f"{value:.{digits}f}".replace(".", dec)
+
+
+def duration_text(seconds: float) -> str:
+    total = int(round(seconds))
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+def size_text(info: dict, count: dict | None, human: Callable[[int], str]) -> str | None:
+    """Riadok „Veľkosť“. Súbor: presná veľkosť. Priečinok: `count` je None (nezistené → riadok sa vynechá) alebo slovník
+    z count_folder (+ „done“): kým beží, „počítam…“."""
+    if info.get("kind") == "dir":
+        if count is None:
+            return None
+        if not count.get("done"):
+            return T("počítam…")
+        text = (f"{exact_size(count['bytes'], human)}{ASCII_SEP}"
+                f"{T('%s súborov, %s priečinkov') % (group_digits(count['files']), group_digits(count['folders']))}")
+        if count.get("unreadable"):
+            text += ASCII_SEP + T("%s neprečítaných") % group_digits(count["unreadable"])
+        return text
+    size = info.get("size")
+    return exact_size(size, human) if isinstance(size, int) else None
+
+
+def codec_name(name: str) -> str:
+    table = {"h264": "H.264", "hevc": "H.265", "mpeg4": "MPEG-4", "mpeg2video": "MPEG-2", "mpeg1video": "MPEG-1",
+             "av1": "AV1", "vp9": "VP9", "vp8": "VP8", "ac3": "AC-3", "eac3": "E-AC-3", "dts": "DTS", "aac": "AAC",
+             "mp3": "MP3", "mp2": "MP2", "flac": "FLAC", "opus": "Opus", "vorbis": "Vorbis", "truehd": "TrueHD",
+             "wmv3": "WMV", "wmav2": "WMA", "alac": "ALAC", "prores": "ProRes"}
+    low = name.lower()
+    if low.startswith("pcm_"):
+        return "PCM"
+    return table.get(low, name.upper() if len(name) <= 6 else name)
+
+
+def channels_text(channels: int | None, layout: str = "") -> str:
+    if channels == 1:
+        return T("mono")
+    if channels == 2:
+        return T("stereo")
+    if channels == 6:
+        return "5.1"
+    if channels == 8:
+        return "7.1"
+    if channels:
+        return f"{channels} ch"
+    return layout
+
+
+def bitrate_text(bits: int, dec: str = ".") -> str:
+    return f"{_dec(bits / 1e6, 1, dec)} Mb/s" if bits >= 1_000_000 else f"{round(bits / 1000)} kb/s"
+
+
+def video_line(stream: dict, dec: str = ".") -> str:
+    parts = [codec_name(stream["codec"])] if stream.get("codec") else []
+    if stream.get("width") and stream.get("height"):
+        parts.append(f"{stream['width']} × {stream['height']}")
+    if stream.get("fps"):
+        fps = stream["fps"]
+        parts.append(f"{_dec(fps, 0 if abs(fps - round(fps)) < 0.005 else 2, dec)} fps")
+    if stream.get("bitrate"):
+        parts.append(bitrate_text(stream["bitrate"], dec))
+    return ASCII_SEP.join(parts)
+
+
+def audio_line(stream: dict) -> str:
+    parts = [codec_name(stream["codec"])] if stream.get("codec") else []
+    chans = channels_text(stream.get("channels"), stream.get("layout", ""))
+    if chans:
+        parts.append(chans)
+    if stream.get("language"):
+        parts.append(stream["language"])
+    return ASCII_SEP.join(parts)
+
+
+def build_rows(info: dict, type_text: str = "", count: dict | None = None, media: dict | None = None,
+               media_missing: bool = False, image: dict | None = None, *, human: Callable[[int], str],
+               fmt_time: Callable[[float], str] | None = None, dec: str = ".") -> list[tuple[str, str]]:
+    """Riadky (názov, hodnota) v poradí zo špecifikácie, bez „Názov“ (ten je v hlavičke okna). Riadok s neznámou hodnotou sa
+    vynechá, takže pre vzdialený panel či archív stačí slovník len s tým, čo vie výpis (name, path, kind, size, mtime,
+    mode_str). `media` je výsledok media_info, `image` výsledok image_extras."""
+    rows: list[tuple[str, str]] = []
+
+    def add(label: str, value) -> None:
+        if value not in (None, ""):
+            rows.append((label, str(value)))
+
+    add(T("Cesta"), info.get("path"))
+    if info.get("kind") == "link":
+        add(T("Typ"), T("Odkaz → %s") % type_text if type_text else T("Odkaz"))
+    else:
+        add(T("Typ"), type_text)
+    add(T("Veľkosť"), size_text(info, count, human))
+    add(T("Vytvorené"), _time_text(info.get("birth"), fmt_time))
+    add(T("Zmenené"), _time_text(info.get("mtime"), fmt_time))
+    add(T("Naposledy otvorené"), _time_text(info.get("atime"), fmt_time))
+    if info.get("mode_str"):
+        octal = info.get("mode_octal")
+        add(T("Práva"), f"{info['mode_str']} ({octal})" if octal else info["mode_str"])
+    if info.get("owner"):
+        add(T("Vlastník"), f"{info['owner']} : {info['group']}" if info.get("group") else info["owner"])
+    attrs = info.get("attrs") or []
+    if attrs:
+        names = {"readonly": T("Len na čítanie"), "hidden": T("Skrytý"), "system": T("Systémový")}
+        add(T("Atribúty"), ", ".join(names[a] for a in attrs if a in names))
+    add(T("Odkaz na"), info.get("link_target"))
+    if info.get("mount"):
+        disk = [info["mount"]]
+        if info.get("fstype"):
+            disk.append(info["fstype"])
+        if info.get("disk_total"):
+            disk.append(T("voľných %s z %s") % (human(info.get("disk_free", 0)), human(info["disk_total"])))
+        add(T("Disk"), ASCII_SEP.join(disk))
+    if media:
+        if media.get("duration") is not None:
+            add(T("Dĺžka"), duration_text(media["duration"]))
+        add(T("Video"), "\n".join(filter(None, (video_line(v, dec) for v in media.get("video", [])))))
+        add(T("Zvuk"), "\n".join(filter(None, (audio_line(a) for a in media.get("audio", [])))))
+        add(T("Titulky"), ", ".join(media.get("subs", [])))
+    elif media_missing:
+        add(T("Video a zvuk"), T("podrobnosti ukáže ffprobe (súčasť ffmpeg)"))
+    if image:
+        if image.get("size"):
+            add(T("Rozmery"), f"{image['size'][0]} × {image['size'][1]}")
+        add(T("Odfotené"), image.get("taken"))
+    return rows
+
+
+def summary_rows(items: int, count: dict, human: Callable[[int], str]) -> list[tuple[str, str]]:
+    """Viac označených položiek: len počet a celková veľkosť (`count` ako z count_folder + „done“; priečinky spočítané)."""
+    rows = [(T("Počet položiek"), group_digits(items))]
+    if not count.get("done"):
+        rows.append((T("Veľkosť"), T("počítam…")))
+    else:
+        text = exact_size(count["bytes"], human)
+        if count.get("unreadable"):
+            text += ASCII_SEP + T("%s neprečítaných") % group_digits(count["unreadable"])
+        rows.append((T("Veľkosť"), text))
+    return rows
+
+
+# ---------------------------------------------------------------- základné údaje
+
+def _mounts_linux() -> list[tuple[str, str]]:
+    """(bod pripojenia, systém súborov) z /proc/self/mountinfo; prázdny zoznam, keď sa nedá."""
+    out: list[tuple[str, str]] = []
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                left, sep, right = line.partition(" - ")
+                fields = left.split(" ")
+                if not sep or len(fields) < 5:
+                    continue
+                mount = fields[4]
+                for code, ch in (("\\040", " "), ("\\011", "\t"), ("\\012", "\n"), ("\\134", "\\")):
+                    mount = mount.replace(code, ch)
+                out.append((mount, right.split(" ")[0]))
+    except OSError:
+        return []
+    return out
+
+
+def _fs_windows(root: str) -> str | None:
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(64)
+        ok = ctypes.windll.kernel32.GetVolumeInformationW(root, None, 0, None, None, None, buf, len(buf))  # type: ignore[attr-defined]
+        return buf.value if ok else None
+    except (OSError, AttributeError, ImportError):
+        return None
+
+
+def disk_info(path: str) -> dict:
+    """Bod pripojenia, systém súborov, celkové a voľné miesto (čo sa nezistí, v slovníku chýba). Môže chvíľu trvať na
+    mŕtvom pripojení – volať z vlákna na pozadí."""
+    import shutil
+    out: dict = {}
+    full = os.path.abspath(path)
+    try:
+        usage = shutil.disk_usage(full if os.path.isdir(full) else os.path.dirname(full) or full)
+        out["disk_total"], out["disk_free"] = int(usage.total), int(usage.free)
+    except (OSError, ValueError):
+        pass
+    if ON_WINDOWS:
+        drive = os.path.splitdrive(full)[0]
+        if drive:
+            out["mount"] = drive + "\\"
+            fs = _fs_windows(out["mount"])
+            if fs:
+                out["fstype"] = fs
+        return out
+    try:
+        real = os.path.realpath(os.path.dirname(full) if os.path.islink(full) else full)
+    except OSError:
+        real = full
+    best = None
+    for mount, fstype in _mounts_linux():
+        if real == mount or real.startswith(mount.rstrip("/") + "/"):
+            if best is None or len(mount) >= len(best[0]):
+                best = (mount, fstype)
+    if best:
+        out["mount"], out["fstype"] = best
+    else:
+        probe = real
+        try:
+            while probe != "/" and not os.path.ismount(probe):
+                probe = os.path.dirname(probe)
+            out["mount"] = probe
+        except OSError:
+            pass
+    return out
+
+
+def basic_info(path: str, with_disk: bool = True) -> dict:
+    """Údaje z jedného lstat (odkaz sa neprechádza): name, path, kind (file/dir/link/other), size, mtime, atime,
+    birth, mode_str, mode_octal, owner, group, attrs (Windows), link_target + disk_info. OSError sa nechytá pri lstat
+    (volajúci ukáže hlásenie); ostatné čiastkové údaje sa pri chybe vynechajú."""
+    st = os.lstat(path)
+    mode = st.st_mode
+    kind = ("link" if stat_mod.S_ISLNK(mode) else "dir" if stat_mod.S_ISDIR(mode)
+            else "file" if stat_mod.S_ISREG(mode) else "other")
+    info: dict = {"name": os.path.basename(path.rstrip("/\\")) or path, "path": path, "kind": kind,
+                  "mtime": st.st_mtime, "atime": st.st_atime}
+    if kind != "dir":
+        info["size"] = int(st.st_size)
+    birth = getattr(st, "st_birthtime", None)
+    if birth is None and ON_WINDOWS:
+        birth = st.st_ctime   # na Windowse je st_ctime čas vytvorenia
+    if birth is not None:
+        info["birth"] = birth
+    if ON_WINDOWS:
+        flags = getattr(st, "st_file_attributes", 0)
+        info["attrs"] = [name for bit, name in ((0x1, "readonly"), (0x2, "hidden"), (0x4, "system")) if flags & bit]
+    else:
+        info["mode_str"] = stat_mod.filemode(mode)[1:]
+        info["mode_octal"] = f"{mode & 0o7777:o}"
+        try:
+            info["owner"] = pwd.getpwuid(st.st_uid).pw_name   # type: ignore[union-attr]
+        except (KeyError, AttributeError, OverflowError):
+            info["owner"] = str(st.st_uid)
+        try:
+            info["group"] = grp.getgrgid(st.st_gid).gr_name   # type: ignore[union-attr]
+        except (KeyError, AttributeError, OverflowError):
+            info["group"] = str(st.st_gid)
+    if kind == "link":
+        try:
+            info["link_target"] = os.readlink(path)
+        except OSError:
+            pass
+    if with_disk:
+        info.update(disk_info(path))
+    return info
+
+
+# ---------------------------------------------------------------- počítanie priečinka
+
+def count_folder(path: str, cancel: threading.Event | None = None,
+                 progress: Callable[[dict], None] | None = None, interval: float = 0.25) -> dict | None:
+    """Spočíta priečinok iteratívne (scandir), bez nasledovania odkazov: {"bytes","files","folders","unreadable"}.
+    Vráti None, keď ju zrušil `cancel`. Počas behu volá `progress(priebežný slovník)` najviac raz za `interval` sekúnd.
+    Odkaz (aj spojenie – junction – na Windowse) sa počíta ako súbor s veľkosťou odkazu, nevstupuje sa don."""
+    total = {"bytes": 0, "files": 0, "folders": 0, "unreadable": 0}
+    stack = [path]
+    last = time.monotonic()
+    while stack:
+        if cancel is not None and cancel.is_set():
+            return None
+        current = stack.pop()
+        try:
+            iterator = os.scandir(current)
+        except OSError:
+            total["unreadable"] += 1
+            continue
+        with iterator:
+            while True:
+                if cancel is not None and cancel.is_set():
+                    return None
+                try:
+                    entry = next(iterator)
+                except StopIteration:
+                    break
+                except OSError:
+                    total["unreadable"] += 1
+                    break
+                try:
+                    st = entry.stat(follow_symlinks=False)
+                except OSError:
+                    total["unreadable"] += 1
+                    continue
+                if stat_mod.S_ISDIR(st.st_mode) and not (getattr(st, "st_file_attributes", 0) & 0x400):
+                    total["folders"] += 1
+                    stack.append(entry.path)
+                else:
+                    total["files"] += 1
+                    total["bytes"] += int(st.st_size)
+                if progress is not None and time.monotonic() - last >= interval:
+                    last = time.monotonic()
+                    try:
+                        progress(dict(total))
+                    except Exception:   # noqa: BLE001 – chyba volajúceho nesmie zastaviť počítanie
+                        pass
+    return total
+
+
+def add_counts(a: dict, b: dict) -> dict:
+    return {key: a.get(key, 0) + b.get(key, 0) for key in ("bytes", "files", "folders", "unreadable")}
+
+
+# ---------------------------------------------------------------- ffprobe
+
+def _int(value, low: int = 0, high: int = 10**12) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        value = value.strip()
+        if not value.isascii() or not value.isdigit() or len(value) > 15:
+            return None
+        value = int(value)
+    if isinstance(value, float) and abs(value) < 1e15 and value == int(value):
+        value = int(value)
+    if isinstance(value, int) and low <= value <= high:
+        return value
+    return None
+
+
+def _float(value) -> float | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        try:
+            value = float(value.strip()[:32])
+        except ValueError:
+            return None
+    if isinstance(value, (int, float)) and value == value and 0 <= value < 1e9:
+        return float(value)
+    return None
+
+
+def _fraction(value) -> float | None:
+    """„24000/1001“ → 23.976…; neplatné alebo nezmyselné (0, > 1000) → None."""
+    if not isinstance(value, str) or len(value) > 32:
+        return None
+    left, sep, right = value.partition("/")
+    try:
+        number = float(left) / float(right) if sep else float(left)
+    except (ValueError, ZeroDivisionError):
+        return None
+    return number if 0 < number <= 1000 else None
+
+
+def parse_ffprobe(text: str) -> dict | None:
+    """JSON z `ffprobe -print_format json -show_format -show_streams` → {"duration","container","video","audio","subs"}.
+    Nič sa nepredpokladá: zlý typ či chýbajúce pole sa vynechá; texty sú očistené a skrátené. None, keď to nie je JSON
+    so slovníkom alebo nie je v ňom nič použiteľné."""
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError, MemoryError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    out: dict = {"duration": None, "container": None, "video": [], "audio": [], "subs": []}
+    fmt = data.get("format")
+    if isinstance(fmt, dict):
+        out["duration"] = _float(fmt.get("duration"))
+        name = clean_text(fmt.get("format_name"))
+        out["container"] = name.split(",")[0] if name else None
+    streams = data.get("streams")
+    for stream in (streams[:MAX_STREAMS] if isinstance(streams, list) else []):
+        if not isinstance(stream, dict):
+            continue
+        kind = stream.get("codec_type")
+        codec = clean_text(stream.get("codec_name"), 32)
+        tags = stream.get("tags") if isinstance(stream.get("tags"), dict) else {}
+        language = clean_text(tags.get("language"), 16)
+        if language.lower() == "und":
+            language = ""
+        disposition = stream.get("disposition") if isinstance(stream.get("disposition"), dict) else {}
+        if kind == "video" and disposition.get("attached_pic") == 1:
+            continue   # obal albumu nie je video
+        if kind == "video":
+            out["video"].append({"codec": codec, "width": _int(stream.get("width"), 1, 100000),
+                                 "height": _int(stream.get("height"), 1, 100000),
+                                 "fps": _fraction(stream.get("avg_frame_rate")) or _fraction(stream.get("r_frame_rate")),
+                                 "bitrate": _int(stream.get("bit_rate"), 1, 10**12)})
+        elif kind == "audio":
+            out["audio"].append({"codec": codec, "channels": _int(stream.get("channels"), 1, 64),
+                                 "layout": clean_text(stream.get("channel_layout"), 32), "language": language})
+        elif kind == "subtitle":
+            out["subs"].append(language or "?")
+    if out["duration"] is None and not out["video"] and not out["audio"] and not out["subs"]:
+        return None
+    return out
+
+
+def media_info(path: str, ffprobe: str, timeout: float = FFPROBE_TIMEOUT, cancel: threading.Event | None = None) -> dict | None:
+    """Spustí ffprobe nad bežným súborom a vráti parse_ffprobe(výstup); None pri akejkoľvek chybe, časovom limite,
+    zrušení, zbytočne veľkom výstupe alebo súbore, ktorý nie je bežný."""
+    try:
+        full = os.path.abspath(path)
+        if not stat_mod.S_ISREG(os.lstat(full).st_mode):
+            return None
+        command = [ffprobe, "-v", "error", "-hide_banner", "-protocol_whitelist", "file", "-print_format", "json",
+                   "-show_format", "-show_streams", "--", "file:" + full]
+        kwargs: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.DEVNULL}
+        if ON_WINDOWS:
+            kwargs["creationflags"] = 0x08000000   # CREATE_NO_WINDOW
+        else:
+            kwargs["start_new_session"] = True   # vlastná skupina: zabije sa aj prípadný podproces
+        proc = subprocess.Popen(command, **kwargs)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    def kill() -> None:
+        try:
+            if ON_WINDOWS:
+                proc.kill()
+            else:
+                os.killpg(proc.pid, 9)
+        except (OSError, ProcessLookupError):
+            pass
+
+    finished = threading.Event()
+    deadline = time.monotonic() + timeout
+
+    def watch() -> None:
+        while not finished.wait(0.1):
+            if (cancel is not None and cancel.is_set()) or time.monotonic() > deadline:
+                kill()
+                return
+
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    chunks: list[bytes] = []
+    got = 0
+    too_big = False
+    try:
+        while True:
+            chunk = proc.stdout.read(65536) if proc.stdout else b""
+            if not chunk:
+                break
+            got += len(chunk)
+            if got > FFPROBE_MAX_OUTPUT:
+                too_big = True
+                kill()
+                break
+            chunks.append(chunk)
+    except (OSError, ValueError):
+        too_big = True
+    finally:
+        finished.set()
+        kill()   # po normálnom konci je to bez účinku; po časovom limite či zrušení zaručí koniec
+        try:
+            proc.wait(timeout=5)
+        except subprocess.SubprocessError:
+            pass
+        if proc.stdout:
+            proc.stdout.close()
+        watcher.join(1)
+    if too_big or (cancel is not None and cancel.is_set()) or time.monotonic() > deadline + 0.5:
+        return None
+    try:
+        return parse_ffprobe(b"".join(chunks).decode("utf-8", errors="replace"))
+    except (ValueError, RecursionError):
+        return None
+
+
+# ---------------------------------------------------------------- obrázky
+
+def _read_head(path: str, limit: int = EXIF_READ) -> bytes:
+    """Prvých `limit` bajtov bežného súboru (FIFO a zariadenia sa neotvárajú)."""
+    try:
+        if not stat_mod.S_ISREG(os.lstat(path).st_mode):
+            return b""
+        with open(path, "rb") as handle:
+            return handle.read(limit)
+    except (OSError, ValueError):
+        return b""
+
+
+def _exif_from_jpeg(data: bytes) -> str | None:
+    if data[:2] != b"\xff\xd8":
+        return None
+    pos, end = 2, len(data)
+    for _ in range(256):   # počet segmentov je ohraničený
+        while pos < end and data[pos] == 0xFF and pos + 1 < end and data[pos + 1] == 0xFF:
+            pos += 1
+        if pos + 4 > end or data[pos] != 0xFF:
+            return None
+        marker = data[pos + 1]
+        if marker == 0xDA or marker == 0xD9:   # začiatok dát obrazu / koniec
+            return None
+        if 0xD0 <= marker <= 0xD8 or marker == 0x01:
+            pos += 2
+            continue
+        length = struct.unpack(">H", data[pos + 2:pos + 4])[0]
+        if length < 2:
+            return None
+        body = data[pos + 4:pos + 2 + length]
+        if marker == 0xE1 and body[:6] == b"Exif\x00\x00":
+            return _exif_date(body[6:])
+        pos += 2 + length
+    return None
+
+
+def _exif_date(tiff: bytes) -> str | None:
+    """DateTimeOriginal (0x9003) z bloku TIFF: IFD0 → ExifIFD (0x8769). Bez rekurzie, každý posun sa overuje."""
+    if len(tiff) < 8 or tiff[:2] not in (b"II", b"MM"):
+        return None
+    endian = "<" if tiff[:2] == b"II" else ">"
+
+    def u16(at: int) -> int | None:
+        return struct.unpack_from(endian + "H", tiff, at)[0] if 0 <= at and at + 2 <= len(tiff) else None
+
+    def u32(at: int) -> int | None:
+        return struct.unpack_from(endian + "I", tiff, at)[0] if 0 <= at and at + 4 <= len(tiff) else None
+
+    if u16(2) != 42:
+        return None
+
+    def find(ifd: int | None, wanted: int):
+        """(typ, počet, posun položky) pre značku `wanted` v jednom IFD, alebo None."""
+        if ifd is None:
+            return None
+        n = u16(ifd)
+        if n is None or n > 1000:
+            return None
+        for i in range(n):
+            at = ifd + 2 + 12 * i
+            if at + 12 > len(tiff):
+                return None
+            if u16(at) == wanted:
+                return u16(at + 2), u32(at + 4), at + 8
+        return None
+
+    pointer = find(u32(4), 0x8769)
+    if not pointer or pointer[0] != 4:
+        return None
+    entry = find(u32(pointer[2]), 0x9003)
+    if not entry or entry[0] != 2 or entry[1] != 20:
+        return None
+    offset = u32(entry[2])
+    if offset is None or offset + 19 > len(tiff):
+        return None
+    raw = tiff[offset:offset + 19]
+    try:
+        text = raw.decode("ascii")
+    except UnicodeDecodeError:
+        return None
+    date, _, clock = text.partition(" ")
+    parts = date.split(":") + clock.split(":")
+    if len(parts) != 6 or not all(p.isdigit() and p.isascii() for p in parts):
+        return None
+    year, month, day, hour, minute, second = (int(p) for p in parts)
+    if not (1 <= month <= 12 and 1 <= day <= 31 and hour < 24 and minute < 60 and second < 61 and year >= 1):
+        return None
+    return f"{year:04d}-{month:02d}-{day:02d} {hour:02d}:{minute:02d}:{second:02d}"
+
+
+def exif_taken(path: str) -> str | None:
+    """„RRRR-MM-DD HH:MM:SS“ z EXIF DateTimeOriginal v JPEG-u, inak None (nikdy nevyhodí výnimku)."""
+    try:
+        return _exif_from_jpeg(_read_head(path))
+    except (struct.error, IndexError, ValueError):
+        return None
+
+
+def image_size(path: str) -> tuple[int, int] | None:
+    """Rozmery z hlavičky PNG, GIF alebo JPEG (čítanie ohraničené), inak None."""
+    data = _read_head(path)
+    try:
+        if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR" and len(data) >= 24:
+            w, h = struct.unpack(">II", data[16:24])
+        elif data[:6] in (b"GIF87a", b"GIF89a") and len(data) >= 10:
+            w, h = struct.unpack("<HH", data[6:10])
+        elif data[:2] == b"\xff\xd8":
+            w = h = 0
+            pos = 2
+            for _ in range(256):
+                if pos + 4 > len(data) or data[pos] != 0xFF:
+                    break
+                marker = data[pos + 1]
+                if marker == 0xFF:
+                    pos += 1
+                    continue
+                if 0xD0 <= marker <= 0xD8 or marker == 0x01:
+                    pos += 2
+                    continue
+                length = struct.unpack(">H", data[pos + 2:pos + 4])[0]
+                if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC):
+                    if pos + 9 <= len(data) and length >= 8:
+                        h, w = struct.unpack(">HH", data[pos + 5:pos + 9])
+                    break
+                if length < 2 or marker == 0xDA:
+                    break
+                pos += 2 + length
+        else:
+            return None
+    except struct.error:
+        return None
+    return (w, h) if 0 < w <= 1_000_000 and 0 < h <= 1_000_000 else None
+
+
+def file_extras(path: str, ffprobe: str | None, cancel: threading.Event | None = None) -> dict:
+    """Čo sa zisťuje navyše pre bežný súbor podľa prípony: {"media": …, "media_missing": bool, "image": …}.
+    Volať z vlákna na pozadí (číta disk, môže spustiť ffprobe)."""
+    out: dict = {"media": None, "media_missing": False, "image": None}
+    name = os.path.basename(path)
+    if is_media_name(name):
+        if ffprobe:
+            out["media"] = media_info(path, ffprobe, cancel=cancel)
+        else:
+            out["media_missing"] = True
+    elif is_image_name(name):
+        size = image_size(path)
+        taken = exif_taken(path) if _ext(name) in ("jpg", "jpeg") else None
+        if size or taken:
+            out["image"] = {"size": size, "taken": taken}
+    return out
+
+
+# ---------------------------------------------------------------- spoločná práca pre okná (vlákno na pozadí + stav)
+
+def job_single(path: str, kind_hint: str, find_ffprobe: Callable[[], str | None], cancel: threading.Event,
+               emit: Callable[[str, dict], None]) -> None:
+    """Práca vlákna pre jednu položku: emit("basic"|"disk"|"count"|"extras", slovník). `find_ffprobe` volajúci dodá (hľadanie
+    programu sa robí tu, vo vlákne, nie v okne). OSError z lstat sa nechytá – volajúci si ponechá riadky z výpisu."""
+    info = basic_info(path, with_disk=False)
+    emit("basic", info)
+    emit("disk", disk_info(path))
+    if info["kind"] == "dir":
+        part = count_folder(path, cancel, lambda partial: emit("count", dict(partial, done=False)))
+        if part is not None:
+            emit("count", dict(part, done=True))
+    elif info["kind"] == "file":
+        emit("extras", file_extras(path, find_ffprobe() if is_media_name(kind_hint) else None, cancel))
+
+
+def job_multi(items: list[tuple[str, bool, int | None]], cancel: threading.Event,
+              emit: Callable[[str, dict], None]) -> None:
+    """Práca vlákna pre viac položiek (cesta, je priečinok, veľkosť z výpisu): priebežný a konečný súčet („count“)."""
+    total = {"bytes": 0, "files": 0, "folders": 0, "unreadable": 0}
+    for path, is_dir, size in items:
+        if cancel.is_set():
+            return
+        if is_dir and not os.path.islink(path):
+            before = dict(total)
+            part = count_folder(path, cancel, lambda partial, b=before: emit("count", dict(add_counts(b, partial), done=False)))
+            if part is None:
+                return
+            total = add_counts(before, part)
+            total["folders"] += 1
+        else:
+            total["files"] += 1
+            total["bytes"] += size or 0
+        emit("count", dict(total, done=False))
+    emit("count", dict(total, done=True))
+
+
+def apply_stage(state: dict, stage: str, data) -> None:
+    """Zapíše výsledok vlákna do stavu okna (state: "info", "disk", "count", "extras")."""
+    if not isinstance(data, dict):
+        return
+    if stage == "basic":
+        state["info"] = dict(state.get("info", {}), **data)
+    elif stage in ("disk", "count", "extras"):
+        state[stage] = data
+
+
+def state_rows(state: dict, *, human: Callable[[int], str], fmt_time: Callable[[float], str] | None = None,
+               dec: str = ".") -> list[tuple[str, str]]:
+    """Riadky pre stav okna: state = {"items": počet, "type": text, "info": …, "disk": …, "count": …, "extras": …}."""
+    items = state.get("items", 0)
+    if items > 1:
+        if state.get("count"):
+            return summary_rows(items, state["count"], human)
+        return [(T("Počet položiek"), group_digits(items))]
+    if items == 1:
+        extras = state.get("extras") or {}
+        return build_rows(dict(state.get("info", {}), **(state.get("disk") or {})), state.get("type", ""), state.get("count"),
+                          extras.get("media"), bool(extras.get("media_missing")), extras.get("image"),
+                          human=human, fmt_time=fmt_time, dec=dec)
+    return []
