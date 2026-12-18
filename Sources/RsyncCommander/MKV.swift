@@ -213,12 +213,39 @@ enum MKV {
         }
     }
 
-    /// Dočasný súbor, do ktorého mkvmerge píše; až hotový sa premenuje na cieľové meno.
-    static func partialPath(for output: String) -> String {
-        let folder = (output as NSString).deletingLastPathComponent
-        let ext = (output as NSString).pathExtension
-        let stem = ((output as NSString).lastPathComponent as NSString).deletingPathExtension
-        return (folder as NSString).appendingPathComponent(".\(stem).part.\(ext)")
+    /// Existuje v priečinku čokoľvek s týmto menom? Aj symbolický odkaz (aj visiaci) sa počíta (lstat, nenasleduje odkazy).
+    static func entryExists(_ path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) == 0
+    }
+
+    /// Súkromný (0700) pracovný priečinok v cieľovom priečinku (ten istý zväzok). Nástroje píšu len do neho, nikdy priamo na
+    /// odhadnuteľné meno vedľa filmu – tam môže ležať cudzí symbolický odkaz.
+    static func makeWorkDir(in folder: String) throws -> String {
+        var template = Array(((folder as NSString).appendingPathComponent(".rsc-mkv-XXXXXX")).utf8CString)
+        guard mkdtemp(&template) != nil else {
+            throw Failure(message: L("Nepodarilo sa vytvoriť dočasný priečinok: \(String(cString: strerror(errno)))"))
+        }
+        return String(cString: template)
+    }
+
+    /// Premenovanie bez prepísania a bez nasledovania odkazu na cieli (RENAME_EXCL). true = hotovo, false = meno je obsadené.
+    static func moveNoReplace(_ from: String, _ to: String) throws -> Bool {
+        if renamex_np(from, to, UInt32(RENAME_EXCL)) == 0 { return true }
+        if errno == EEXIST { return false }
+        throw Failure(message: String(cString: strerror(errno)))
+    }
+
+    /// Súbor z pracovného priečinka na konečné meno; obsadené meno → „názov.2.prípona“, 3, … Vráti výslednú cestu.
+    static func publishNumbered(_ tmp: String, as path: String) throws -> String {
+        let ns = path as NSString
+        let base = ns.deletingPathExtension, ext = ns.pathExtension
+        for n in 1..<1000 {
+            let target = n == 1 ? path : "\(base).\(n)" + (ext.isEmpty ? "" : "." + ext)
+            if entryExists(target) { continue }
+            if try moveNoReplace(tmp, target) { return target }
+        }
+        throw Failure(message: L("Hotový súbor sa nepodarilo uložiť."))
     }
 
     static func subtitleExtension(_ codecID: String) -> String {
@@ -234,7 +261,7 @@ enum MKV {
     }
 
     /// Cieľové súbory titulkov: „film.cs.srt“, „film.cs.forced.srt“, pri zhode „film.cs.2.srt“. Nič sa neprepíše.
-    static func subtitleTargets(source: String, tracks: [Track], exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> [(track: Track, path: String)] {
+    static func subtitleTargets(source: String, tracks: [Track], exists: (String) -> Bool = { MKV.entryExists($0) }) -> [(track: Track, path: String)] {
         let folder = (source as NSString).deletingLastPathComponent
         let stem = ((source as NSString).lastPathComponent as NSString).deletingPathExtension
         var used = Set<String>()
@@ -369,26 +396,23 @@ enum MKV {
                       isCancelled: @escaping () -> Bool, progress: @escaping (Int) -> Void) throws -> Made {
         let fm = FileManager.default
         var target = freeRemuxPath(source: source)
-        let partial = partialPath(for: target)
-        try? fm.removeItem(atPath: partial)   // zvyšok po spadnutej appke
+        let work = try makeWorkDir(in: (target as NSString).deletingLastPathComponent)
+        defer { try? fm.removeItem(atPath: work) }
+        let partial = (work as NSString).appendingPathComponent("out." + (target as NSString).pathExtension)
         let r = run(tool: mkvmerge, arguments: remuxArguments(source: source, output: partial, tracks: tracks, selection: selection),
                     isCancelled: isCancelled, progress: progress)
-        func discard() { try? fm.removeItem(atPath: partial) }
-        if r.cancelled { discard(); throw Cancelled() }
-        guard r.status == 0 || r.status == 1 else { discard(); throw failure(r, tool: "mkvmerge") }
-        if isCancelled() { discard(); throw Cancelled() }
-        // Premenovanie neprepíše existujúci súbor; ak medzitým vznikol rovnaký názov, vezme sa ďalší voľný.
+        if r.cancelled { throw Cancelled() }
+        guard r.status == 0 || r.status == 1 else { throw failure(r, tool: "mkvmerge") }
+        if isCancelled() { throw Cancelled() }
+        // Premenovanie neprepíše nič (ani odkaz); ak medzitým vznikol rovnaký názov, vezme sa ďalší voľný.
         for _ in 0..<50 {
             do {
-                try fm.moveItem(atPath: partial, toPath: target)
-                return Made(paths: [target], warnings: r.warnings)
+                if try moveNoReplace(partial, target) { return Made(paths: [target], warnings: r.warnings) }
+                target = freeRemuxPath(source: source)
             } catch {
-                if (try? fm.attributesOfItem(atPath: target)) != nil { target = freeRemuxPath(source: source); continue }
-                discard()
                 throw Failure(message: L("Hotový súbor sa nepodarilo uložiť: \(error.localizedDescription)"))
             }
         }
-        discard()
         throw Failure(message: L("Hotový súbor sa nepodarilo uložiť."))
     }
 
@@ -398,16 +422,29 @@ enum MKV {
         let targets = subtitleTargets(source: source, tracks: tracks)
         guard !targets.isEmpty else { throw Failure(message: L("Nie sú vybrané žiadne titulky.")) }
         let fm = FileManager.default
-        func discard() {
-            for t in targets {
-                try? fm.removeItem(atPath: t.path)
-                if t.path.hasSuffix(".idx") { try? fm.removeItem(atPath: String(t.path.dropLast(3)) + "sub") }
+        let work = try makeWorkDir(in: (source as NSString).deletingLastPathComponent)
+        defer { try? fm.removeItem(atPath: work) }
+        let tmpTargets = targets.map { (track: $0.track, path: (work as NSString).appendingPathComponent(($0.path as NSString).lastPathComponent)) }
+        let r = run(tool: mkvextract, arguments: extractArguments(source: source, targets: tmpTargets), isCancelled: isCancelled, progress: progress)
+        if r.cancelled { throw Cancelled() }
+        guard r.status == 0 || r.status == 1 else { throw failure(r, tool: "mkvextract") }
+        var published: [String] = []
+        do {
+            for (tmp, t) in zip(tmpTargets, targets) {
+                guard fm.fileExists(atPath: tmp.path) else { throw Failure(message: L("mkvextract nevytvoril súbor titulkov.")) }
+                let final = try publishNumbered(tmp.path, as: t.path)
+                published.append(final)
+                if t.path.hasSuffix(".idx"), fm.fileExists(atPath: String(tmp.path.dropLast(3)) + "sub") {   // VobSub: .idx + .sub
+                    let companion = String(final.dropLast(3)) + "sub"
+                    guard try moveNoReplace(String(tmp.path.dropLast(3)) + "sub", companion) else { throw Failure(message: L("Hotový súbor sa nepodarilo uložiť.")) }
+                    published.append(companion)
+                }
             }
+        } catch {
+            for p in published { try? fm.removeItem(atPath: p) }
+            throw error
         }
-        let r = run(tool: mkvextract, arguments: extractArguments(source: source, targets: targets), isCancelled: isCancelled, progress: progress)
-        if r.cancelled { discard(); throw Cancelled() }
-        guard r.status == 0 || r.status == 1 else { discard(); throw failure(r, tool: "mkvextract") }
-        return Made(paths: targets.map { $0.path }, warnings: r.warnings)
+        return Made(paths: published, warnings: r.warnings)
     }
 }
 
@@ -485,7 +522,6 @@ extension MKV {
         for name in ["film.mkv", "film (upravené).mkv", "film (upravené 2).mkv"] { fm.createFile(atPath: work + "/" + name, contents: Data()) }
         expect(freeRemuxPath(source: work + "/film.mkv") == work + "/film (upravené 3).mkv", "nový súbor sa nepomenuje ako existujúci")
         expect(freeRemuxPath(source: work + "/nový.MKV") == work + "/nový (upravené).mkv", "prvé meno bez čísla, prípona malými")
-        expect(partialPath(for: work + "/film (upravené 3).mkv") == work + "/.film (upravené 3).part.mkv", "dočasný súbor je skrytý")
         fm.createFile(atPath: work + "/film.cs.forced.srt", contents: Data())
         let targets = subtitleTargets(source: work + "/film.mkv", tracks: t)
         expect(targets.map { ($0.path as NSString).lastPathComponent } == ["film.cs.forced.2.srt", "film.en.sup", "film.cs.ass"],
@@ -515,14 +551,14 @@ extension MKV {
             expect(made.paths == [work + "/zdroj (upravené).mkv"] && fm.contents(atPath: made.paths[0]) == Data("novy".utf8), "úspech: súbor je vedľa originálu")
             expect(made.warnings == ["pozor"] && seen == [50, 100], "varovania a priebeh sa odovzdajú (\(seen))")
             expect(fm.contents(atPath: source) == Data("original".utf8), "originál sa nezmení")
-            expect(!fm.fileExists(atPath: partialPath(for: made.paths[0])), "dočasný súbor po úspechu nezostane")
+            expect(!((try? fm.contentsOfDirectory(atPath: work)) ?? []).contains { $0.hasPrefix(".rsc-mkv-") }, "pracovný priečinok po úspechu zmizne")
             expect((try? remux(source: source, tracks: t, selection: initialSelection(t), mkvmerge: ok, isCancelled: { false }, progress: { _ in }))?.paths == [work + "/zdroj (upravené 2).mkv"],
                    "druhé uloženie neprepíše prvé")
         } else { failures.append("falošný mkvmerge: úspech zlyhal") }
         let bad = fake("bad.sh", "out=$3; printf cast > \"$out\"; echo '#GUI#error Chyba pri zápise'; exit 2")
         do { _ = try remux(source: source, tracks: t, selection: initialSelection(t), mkvmerge: bad, isCancelled: { false }, progress: { _ in }); failures.append("chyba mkvmerge sa musí prejaviť") }
         catch { expect(error.localizedDescription.contains("Chyba pri zápise"), "text chyby sa ukáže (\(error.localizedDescription))") }
-        let leftovers = ((try? fm.contentsOfDirectory(atPath: work)) ?? []).filter { $0.contains(".part.") }
+        let leftovers = ((try? fm.contentsOfDirectory(atPath: work)) ?? []).filter { $0.hasPrefix(".rsc-mkv-") }
         expect(leftovers.isEmpty, "po chybe nezostane nedokončený súbor (\(leftovers))")
         let slow = fake("slow.sh", "out=$3; printf cast > \"$out\"; echo '#GUI#progress 10%'; sleep 30")
         var cancelFlag = false
@@ -533,7 +569,7 @@ extension MKV {
         } catch is Cancelled {
             expect(Date().timeIntervalSince(begun) < 10, "zrušenie skončí rýchlo")
         } catch { failures.append("zrušenie vrátilo inú chybu: \(error)") }
-        expect(((try? fm.contentsOfDirectory(atPath: work)) ?? []).filter { $0.contains(".part.") }.isEmpty, "po zrušení nezostane nedokončený súbor")
+        expect(((try? fm.contentsOfDirectory(atPath: work)) ?? []).filter { $0.hasPrefix(".rsc-mkv-") }.isEmpty, "po zrušení nezostane nedokončený súbor")
         let ext = fake("ext.sh", "shift; shift; shift; for a in \"$@\"; do printf x > \"${a#*:}\"; done; echo '#GUI#progress 100%'; sleep 30")
         cancelFlag = false
         let before = Set((try? fm.contentsOfDirectory(atPath: work)) ?? [])
@@ -542,6 +578,42 @@ extension MKV {
         expect(Set((try? fm.contentsOfDirectory(atPath: work)) ?? []) == before, "po zrušení sa zmažú vytiahnuté titulky")
         let missing = work + "/neexistuje"
         expect((try? remux(source: source, tracks: t, selection: initialSelection(t), mkvmerge: missing, isCancelled: { false }, progress: { _ in })) == nil, "chýbajúci program sa ohlási")
+
+        // Symbolické odkazy na cieľových menách: nič sa nezapíše cez odkaz, výsledok dostane ďalšie meno
+        func leftoverWork() -> [String] { ((try? fm.contentsOfDirectory(atPath: work)) ?? []).filter { $0.hasPrefix(".rsc-mkv-") } }
+        let outside = work + "/outside.txt"
+        fm.createFile(atPath: outside, contents: Data("precious".utf8))
+        let gone = work + "/nikde/x.srt"
+        for stale in ["film.cs.forced.srt", "film.en.sup", "film.cs.ass", "film.cs.forced.2.srt"] { try? fm.removeItem(atPath: work + "/" + stale) }
+        try? fm.createSymbolicLink(atPath: work + "/film.cs.forced.srt", withDestinationPath: gone)      // visiaci
+        try? fm.createSymbolicLink(atPath: work + "/film.en.sup", withDestinationPath: outside)          // na existujúci cudzí súbor
+        let linkTargets = subtitleTargets(source: work + "/film.mkv", tracks: t).map { ($0.path as NSString).lastPathComponent }
+        expect(!linkTargets.contains("film.cs.forced.srt") && !linkTargets.contains("film.en.sup"), "odkaz (aj visiaci) sa počíta za obsadené meno (\(linkTargets))")
+        let okExt = fake("okext.sh", "shift; shift; shift; for a in \"$@\"; do printf sub > \"${a#*:}\"; done; echo '#GUI#progress 100%'")
+        if let made = try? extractSubtitles(source: work + "/film.mkv", tracks: t.filter { $0.kind == .subtitles }, mkvextract: okExt, isCancelled: { false }, progress: { _ in }) {
+            expect(!fm.fileExists(atPath: work + "/nikde") && fm.contents(atPath: outside) == Data("precious".utf8), "extrakcia nezapísala cez odkaz")
+            expect(made.paths.allSatisfy { (try? fm.destinationOfSymbolicLink(atPath: $0)) == nil && fm.contents(atPath: $0) == Data("sub".utf8) }, "výsledky sú obyčajné súbory (\(made.paths))")
+            expect(leftoverWork().isEmpty, "pracovný priečinok po extrakcii zmizne")
+        } else { failures.append("extrakcia popri odkazoch zlyhala") }
+        // odkaz, ktorý vznikne až počas behu (po výbere mien)
+        let csOnly = t.filter { $0.kind == .subtitles && $0.id == 5 }
+        let raceOut = subtitleTargets(source: work + "/film.mkv", tracks: csOnly)[0].path
+        let raceExt = fake("raceext.sh", "shift; shift; shift; for a in \"$@\"; do printf sub > \"${a#*:}\"; done; ln -s '\(outside)' '\(raceOut)'")
+        if let made = try? extractSubtitles(source: work + "/film.mkv", tracks: csOnly, mkvextract: raceExt, isCancelled: { false }, progress: { _ in }) {
+            expect(fm.contents(atPath: outside) == Data("precious".utf8) && made.paths.allSatisfy { $0 != raceOut }, "odkaz vzniknutý počas extrakcie sa neprepíše (\(made.paths))")
+        } else { failures.append("extrakcia s odkazom počas behu zlyhala") }
+        // remux: odkaz na mieste výstupu
+        let linkOut = freeRemuxPath(source: source)
+        try? fm.createSymbolicLink(atPath: linkOut, withDestinationPath: outside)
+        if let made = try? remux(source: source, tracks: t, selection: initialSelection(t), mkvmerge: ok, isCancelled: { false }, progress: { _ in }) {
+            expect(made.paths[0] != linkOut && fm.contents(atPath: outside) == Data("precious".utf8), "remux: odkaz na mieste výstupu sa neprepíše")
+        } else { failures.append("remux popri odkaze zlyhal") }
+        let racePath = freeRemuxPath(source: source)
+        let raceMerge = fake("racemerge.sh", "out=$3; printf novy > \"$out\"; ln -s '\(outside)' '\(racePath)'; exit 0")
+        if let made = try? remux(source: source, tracks: t, selection: initialSelection(t), mkvmerge: raceMerge, isCancelled: { false }, progress: { _ in }) {
+            expect(made.paths[0] != racePath && fm.contents(atPath: outside) == Data("precious".utf8), "remux: odkaz vzniknutý počas behu sa neprepíše")
+        } else { failures.append("remux s odkazom počas behu zlyhal") }
+        expect(leftoverWork().isEmpty, "po všetkých behoch nezostal pracovný priečinok")
 
         // Skutočný beh (len ak je nainštalovaný mkvmerge a ffmpeg)
         if let mkvmerge = tool("mkvmerge"), let mkvextract = tool("mkvextract"), let ffmpeg = ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"].first(where: { fm.isExecutableFile(atPath: $0) }) {

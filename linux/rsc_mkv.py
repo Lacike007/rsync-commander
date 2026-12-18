@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import unicodedata
 from typing import Callable
@@ -159,17 +161,6 @@ def free_output(src: str, exists: Callable[[str], bool] = _exists) -> str:
         n += 1
 
 
-def partial_path(out: str, exists: Callable[[str], bool] = _exists) -> str:
-    """Čiastočný súbor vedľa výstupu: „<výstup bez prípony>.part<prípona>“ (alebo .part2…, ak taký už leží)."""
-    stem, ext = os.path.splitext(out)
-    n = 1
-    while True:
-        path = f"{stem}.part{'' if n == 1 else n}{ext}"
-        if not exists(path):
-            return path
-        n += 1
-
-
 def subtitle_extension(codec_id: str) -> str:
     return SUBTITLE_EXTENSIONS.get(codec_id, "sub")
 
@@ -293,23 +284,56 @@ def _remove(*paths: str) -> None:
             pass
 
 
+def _make_workdir(folder: str) -> str:
+    """Súkromný (0700) pracovný priečinok v cieľovom priečinku (ten istý zväzok). Nástroje píšu len do neho – nikdy
+    priamo na odhadnuteľné meno v priečinku, kde môže ležať cudzí (aj symbolický) odkaz."""
+    return tempfile.mkdtemp(prefix=".rsc-mkv-", dir=folder)
+
+
+def _remove_workdir(path: str) -> None:
+    shutil.rmtree(path, ignore_errors=True)
+
+
+def _link_new(src: str, target: str) -> None:
+    """Súbor `src` → `target` bez prepísania a bez nasledovania odkazu: tvrdý odkaz zlyhá (FileExistsError), ak meno už
+    je (aj ako symbolický odkaz); súborový systém bez tvrdých odkazov: kontrola a premenovanie (na Windowse premenovanie
+    nič neprepíše)."""
+    try:
+        os.link(src, target)
+    except FileExistsError:
+        raise
+    except OSError:
+        if os.path.lexists(target):
+            raise FileExistsError(target)
+        os.rename(src, target)
+        return
+    os.remove(src)
+
+
 def _publish(part: str, out: str, exists: Callable[[str], bool] = _exists) -> str:
-    """Čiastočný súbor → konečné meno bez prepísania cudzieho súboru (tvrdý odkaz zlyhá, ak meno už je; potom sa nájde ďalšie
-    voľné meno). Vráti konečnú cestu."""
+    """Hotový súbor → konečné meno bez prepísania cudzieho súboru; ak meno už je, nájde sa ďalšie voľné. Vráti konečnú cestu."""
     for _ in range(1000):
         target = out if not exists(out) else free_output(out.rsplit(" (", 1)[0] + os.path.splitext(out)[1])
         try:
-            os.link(part, target)
+            _link_new(part, target)
         except FileExistsError:
             out = target
             continue
-        except OSError:   # súborový systém bez tvrdých odkazov: kontrola a premenovanie (premenovanie nič neprepíše na Windowse)
-            if exists(target):
-                out = target
-                continue
-            os.rename(part, target)
-            return target
-        os.remove(part)
+        return target
+    raise MkvError(T("Nepodarilo sa nájsť voľné meno súboru."))
+
+
+def _publish_numbered(tmp: str, path: str) -> str:
+    """Ako `_publish` pre titulky: obsadené meno → „<názov>.2.<prípona>“, 3, …"""
+    stem, ext = os.path.splitext(path)
+    for n in range(1, 1000):
+        target = path if n == 1 else f"{stem}.{n}{ext}"
+        if os.path.lexists(target):
+            continue
+        try:
+            _link_new(tmp, target)
+        except FileExistsError:
+            continue
         return target
     raise MkvError(T("Nepodarilo sa nájsť voľné meno súboru."))
 
@@ -322,30 +346,34 @@ def remux(mkvmerge: str, src: str, tracks: list[dict], keep_ids, default_ids,
         result["error"] = T("Ponechajte aspoň jednu stopu.")
         return result
     out = free_output(src)
-    part = partial_path(out)
     try:
-        code, warnings, errors, cancelled = run_gui(remux_args(mkvmerge, src, part, tracks, keep_ids, default_ids), progress, cancel)
+        work = _make_workdir(os.path.dirname(out))
     except OSError as error:
-        _remove(part)
         result["error"] = str(error)
         return result
-    result["warnings"] = warnings
-    if cancelled:
-        _remove(part)
-        result["cancelled"] = True
-        return result
-    if code not in (0, 1) or not os.path.isfile(part):
-        _remove(part)
-        result["error"] = " ".join(errors) or T("mkvmerge skončil s chybou %d") % code
-        return result
+    part = os.path.join(work, "out" + os.path.splitext(out)[1])
     try:
-        final = _publish(part, out)
-    except (OSError, MkvError) as error:
-        _remove(part)
-        result["error"] = str(error)
+        try:
+            code, warnings, errors, cancelled = run_gui(remux_args(mkvmerge, src, part, tracks, keep_ids, default_ids), progress, cancel)
+        except OSError as error:
+            result["error"] = str(error)
+            return result
+        result["warnings"] = warnings
+        if cancelled:
+            result["cancelled"] = True
+            return result
+        if code not in (0, 1) or not os.path.isfile(part):
+            result["error"] = " ".join(errors) or T("mkvmerge skončil s chybou %d") % code
+            return result
+        try:
+            final = _publish(part, out)
+        except (OSError, MkvError) as error:
+            result["error"] = str(error)
+            return result
+        result.update(ok=True, paths=[final])
         return result
-    result.update(ok=True, paths=[final])
-    return result
+    finally:
+        _remove_workdir(work)
 
 
 def extract(mkvextract: str, src: str, tracks: list[dict], ids, progress: Callable[[int], None] | None = None,
@@ -356,22 +384,43 @@ def extract(mkvextract: str, src: str, tracks: list[dict], ids, progress: Callab
     if not targets:
         result["error"] = T("Zaškrtnite aspoň jedny titulky.")
         return result
-    paths = [p for _, p in targets]
-    companions = [p[:-3] + "sub" for p in paths if p.endswith(".idx")]
     try:
-        code, warnings, errors, cancelled = run_gui(extract_args(mkvextract, src, targets), progress, cancel)
+        work = _make_workdir(os.path.dirname(targets[0][1]))
     except OSError as error:
-        _remove(*paths, *companions)
         result["error"] = str(error)
         return result
-    result["warnings"] = warnings
-    if cancelled:
-        _remove(*paths, *companions)
-        result["cancelled"] = True
+    tmp_targets = [(tid, os.path.join(work, os.path.basename(p))) for tid, p in targets]
+    published: list[str] = []
+    try:
+        try:
+            code, warnings, errors, cancelled = run_gui(extract_args(mkvextract, src, tmp_targets), progress, cancel)
+        except OSError as error:
+            result["error"] = str(error)
+            return result
+        result["warnings"] = warnings
+        if cancelled:
+            result["cancelled"] = True
+            return result
+        if code not in (0, 1) or not all(os.path.isfile(p) for _, p in tmp_targets):
+            result["error"] = " ".join(errors) or T("mkvextract skončil s chybou %d") % code
+            return result
+        try:
+            for (_, tmp), (_, path) in zip(tmp_targets, targets):
+                final = _publish_numbered(tmp, path)
+                published.append(final)
+                if path.endswith(".idx") and os.path.isfile(tmp[:-3] + "sub"):   # VobSub: .idx + .sub
+                    stem = final[:-3]
+                    companion = stem + "sub"
+                    try:
+                        _link_new(tmp[:-3] + "sub", companion)
+                    except FileExistsError:
+                        raise MkvError(T("Nepodarilo sa nájsť voľné meno súboru."))
+                    published.append(companion)
+        except (OSError, MkvError) as error:
+            _remove(*published)
+            result["error"] = str(error)
+            return result
+        result.update(ok=True, paths=published)
         return result
-    if code not in (0, 1) or not all(os.path.isfile(p) for p in paths):
-        _remove(*paths, *companions)
-        result["error"] = " ".join(errors) or T("mkvextract skončil s chybou %d") % code
-        return result
-    result.update(ok=True, paths=paths + [c for c in companions if os.path.isfile(c)])
-    return result
+    finally:
+        _remove_workdir(work)

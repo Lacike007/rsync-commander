@@ -118,7 +118,6 @@ try:
     check([os.path.basename(p) for p in (out2, out3)] == ["Film (2020) (upravené 2).mkv", "Film (2020) (upravené 3).mkv"], "meno: ďalšie voľné (upravené 2), 3")
     check(Path(out1).read_bytes() == b"1" and film.read_bytes() == b"x", "meno: nič sa neprepísalo")
     check(mkv.free_output("/x/a.mkv", exists=lambda p: p == "/x/a (upravené).mkv") == "/x/a (upravené 2).mkv", "meno: kontrola existencie sa dá podhodiť")
-    check(mkv.partial_path("/x/a (upravené).mkv", exists=lambda p: p.endswith(".part.mkv")) == "/x/a (upravené).part2.mkv", "meno: čiastočný súbor sa vyhýba existujúcemu")
     # publikovanie: cudzí súbor na cieľovom mene sa neprepíše
     part = tmp / "p.part.mkv"
     part.write_bytes(b"new")
@@ -165,7 +164,7 @@ try:
         t0 = time.time()
         res = mkv.remux(slow, str(film), TRACKS, {0, 1}, {1}, seen.append, cancel)
         check(res["cancelled"] and not res["ok"] and time.time() - t0 < 4 and seen and seen == sorted(seen), "zrušenie: beh sa ukončí rýchlo a priebeh rastie")
-        left = sorted(p.name for p in tmp.iterdir() if ".part" in p.name)
+        left = sorted(p.name for p in tmp.iterdir() if ".part" in p.name or p.name.startswith(".rsc-mkv-"))
         check(left == [], f"zrušenie: čiastočný súbor sa zmazal ({left})")
         fail = fake("fail-mkvmerge", 'echo partial > "$3"\necho "#GUI#error Disk je plný"\necho "#GUI#warning Varovanie 1"\nexit 2\n')
         before = sorted(p.name for p in tmp.iterdir())
@@ -175,13 +174,13 @@ try:
         warn = fake("warn-mkvmerge", 'echo data > "$3"\necho "#GUI#progress 100%"\necho "#GUI#warning Pozor"\nexit 1\n')
         res = mkv.remux(warn, str(film), TRACKS, {0, 1}, {1}, None, None)
         check(res["ok"] and res["warnings"] == ["Pozor"] and len(res["paths"]) == 1 and Path(res["paths"][0]).read_bytes() == b"data\n"
-              and os.path.basename(res["paths"][0]) == "Film (2020) (upravené 5).mkv" and not any(".part" in p.name for p in tmp.iterdir()),
+              and os.path.basename(res["paths"][0]) == "Film (2020) (upravené 5).mkv" and not any(".part" in p.name or p.name.startswith(".rsc-mkv-") for p in tmp.iterdir()),
               "kód 1 (varovanie) je úspech: nový súbor má voľné meno a čiastočný zmizol")
         check(film.read_bytes() == b"x", "originál ostal nedotknutý")
         res = mkv.remux(warn, str(film), TRACKS, set(), set(), None, None)
         check(not res["ok"] and res["error"], "remux bez ponechanej stopy sa nespustí")
         missing = mkv.remux(str(tmp / "neexistuje"), str(film), TRACKS, {0}, set(), None, None)
-        check(not missing["ok"] and missing["error"] and not any(".part" in p.name for p in tmp.iterdir()), "chýbajúci program: chyba, nič nezostane")
+        check(not missing["ok"] and missing["error"] and not any(".part" in p.name or p.name.startswith(".rsc-mkv-") for p in tmp.iterdir()), "chýbajúci program: chyba, nič nezostane")
         # mkvextract: zapíše súbory, potom sa zruší
         exfake = fake("slow-mkvextract", 'shift 3\nfor spec in "$@"; do echo sub > "${spec#*:}"; done\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "#GUI#progress $((i*8))%"; sleep 0.25; done\n')
         cancel = threading.Event()
@@ -197,6 +196,41 @@ try:
         check(not res["ok"] and "Nejde to" in res["error"] and not (tmp / "m.de.sup").exists(), "extract: chyba zmaže čiastočný súbor")
         res = mkv.extract(okfake, str(srcs), two, set(), None, None)
         check(not res["ok"] and res["error"], "extract bez výberu sa nespustí")
+        # symbolické odkazy na cieľových menách: nič sa nezapíše cez odkaz, výsledok dostane ďalšie meno
+        def temps() -> list[str]:
+            return sorted(p.name for p in tmp.iterdir() if p.name.startswith(".rsc-mkv-"))
+        check(temps() == [], f"pracovný priečinok po úspechu, chybe aj zrušení zmizol ({temps()})")
+        outside = tmp / "outside.txt"
+        outside.write_text("precious")
+        gone = tmp / "does-not-exist" / "x.srt"
+        for stale in ("m.de.sup", "m.cs.ass"):
+            (tmp / stale).unlink(missing_ok=True)
+        os.symlink(str(gone), str(tmp / "m.de.sup"))            # visiaci odkaz
+        os.symlink(str(outside), str(tmp / "m.cs.ass"))         # odkaz na existujúci cudzí súbor
+        names = [os.path.basename(p) for _, p in mkv.subtitle_targets(str(srcs), two, {4, 5})]
+        check("m.de.sup" not in names and "m.cs.ass" not in names, f"odkaz (aj visiaci) sa počíta za obsadené meno ({names})")
+        res = mkv.extract(okfake, str(srcs), two, {4, 5}, None, None)
+        check(res["ok"] and not gone.parent.exists() and outside.read_text() == "precious" and os.path.islink(tmp / "m.de.sup") and os.path.islink(tmp / "m.cs.ass")
+              and all(not os.path.islink(p) and Path(p).read_text() == "sub\n" for p in res["paths"]) and temps() == [],
+              f"extract: nič sa nezapísalo cez odkaz, výsledok má ďalšie meno ({res['paths']})")
+        # odkaz, ktorý vznikne až počas behu (po výbere mien): publikovanie ho neprepíše
+        racefake = fake("race-mkvextract", 'shift 3\nfor spec in "$@"; do echo sub > "${spec#*:}"; done\nln -s "$RACE_OUT" "$RACE_LINK"\n')
+        os.environ["RACE_OUT"], os.environ["RACE_LINK"] = str(outside), str(tmp / "m.zz.srt")
+        zz = [dict(t) for t in two]
+        res = mkv.extract(racefake, str(srcs), [{"id": 20, "type": "subtitles", "lang": "zz", "codec_id": "S_TEXT/UTF8", "forced": False}], {20}, None, None)
+        check(res["ok"] and outside.read_text() == "precious" and os.path.islink(tmp / "m.zz.srt") and os.path.basename(res["paths"][0]) == "m.zz.2.srt" and temps() == [],
+              f"extract: odkaz vzniknutý počas behu sa neprepíše ({res['paths']})")
+        # remux: odkazy na meste výstupu
+        film_out = mkv.free_output(str(film))
+        os.symlink(str(outside), film_out)
+        res = mkv.remux(warn, str(film), TRACKS, {0, 1}, {1}, None, None)
+        check(res["ok"] and outside.read_text() == "precious" and res["paths"][0] != film_out and temps() == [], "remux: odkaz na mieste výstupu sa neprepíše")
+        racemerge = fake("race-mkvmerge", 'echo data > "$3"\nln -s "$RACE_OUT" "$RACE_LINK"\n')
+        os.environ["RACE_LINK"] = mkv.free_output(str(film))
+        res = mkv.remux(racemerge, str(film), TRACKS, {0, 1}, {1}, None, None)
+        check(res["ok"] and outside.read_text() == "precious" and res["paths"][0] != os.environ["RACE_LINK"] and temps() == [], "remux: odkaz vzniknutý počas behu sa neprepíše")
+        res = mkv.remux(fail, str(film), TRACKS, {0, 1}, {1}, None, None)
+        check(not res["ok"] and temps() == [], "remux: po chybe pracovný priečinok zmizol")
 
     # skutočný beh
     merge, extract_tool, ffmpeg = shutil.which("mkvmerge"), shutil.which("mkvextract"), shutil.which("ffmpeg")
