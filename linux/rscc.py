@@ -3712,10 +3712,13 @@ def cast_pick(devices: list[dict], want: str | None, tty: bool) -> dict | None:
         print(f" {number:>2}  {safe(device['name'])}  ({device['kind']}, {safe(device['host'])})")
     try:
         answer = input(T("Na ktoré? (číslo): ")).strip()
-    except (EOFError, KeyboardInterrupt):
+    except EOFError:
         print()
         return None
-    return devices[int(answer) - 1] if answer.isdigit() and 1 <= int(answer) <= len(devices) else None
+    except KeyboardInterrupt:
+        print()
+        raise   # volajúci vráti 130
+    return devices[int(answer) - 1] if re.fullmatch(r"[0-9]{1,6}", answer) and 1 <= int(answer) <= len(devices) else None
 
 
 class CastKeys:
@@ -3826,7 +3829,7 @@ class CastKeys:
 def parse_clock(text: str) -> float | None:
     """„90“, „1:30“, „1:02:03“ → sekundy."""
     parts = text.strip().split(":")
-    if not 1 <= len(parts) <= 3 or not all(p.isdigit() and len(p) <= 6 for p in parts):
+    if not 1 <= len(parts) <= 3 or not all(re.fullmatch(r"[0-9]{1,6}", p) for p in parts):
         return None
     total = 0
     for part in parts:
@@ -3851,7 +3854,44 @@ def cast_line(status: dict) -> str:
     return text
 
 
+def terminate_as_interrupt():
+    """SIGTERM a SIGHUP (zatvorenie terminálu, ukončenie z appky) sa správajú ako Ctrl+C: vyjadrí ich výnimka, takže
+    bloky finally zastavia zariadenie, zavrú server, zmažú dočasné priečinky a vrátia terminál. Vráti staré obsluhy."""
+    old = {}
+
+    def handler(_signum, _frame):
+        raise KeyboardInterrupt
+
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        if number is None:
+            continue
+        try:
+            old[number] = signal.signal(number, handler)
+        except (ValueError, OSError):   # nie je hlavné vlákno
+            pass
+    return old
+
+
+def restore_signals(old: dict) -> None:
+    for number, handler in old.items():
+        try:
+            signal.signal(number, handler if handler is not None else signal.SIG_DFL)
+        except (ValueError, OSError):
+            pass
+
+
 def cmd_cast(args: list[str]) -> int:
+    old = terminate_as_interrupt()
+    try:
+        return cmd_cast_main(args)
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    finally:
+        restore_signals(old)
+
+
+def cmd_cast_main(args: list[str]) -> int:
     positional, options = parse("cast", args, {"--list", "--transcode", "--help", "-h"}, valued=("--to",))
     if options.get("--help") or options.get("-h"):
         print(help_text("cast"))
@@ -3887,7 +3927,10 @@ def cmd_cast(args: list[str]) -> int:
             print(f"{safe(device['name'])}\t{'Chromecast' if device['kind'] == 'chromecast' else 'DLNA'}\t"
                   f"{safe(device['model'])}\t{safe(device['host'])}")
         return EXIT_OK
-    device = cast_pick(devices, (options.get("--to") or [None])[-1], tty and is_terminal(sys.stdin))
+    try:
+        device = cast_pick(devices, (options.get("--to") or [None])[-1], tty and is_terminal(sys.stdin))
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
     if device is None:
         fail(T("Nenašiel som zariadenie (je zapnuté a v tej istej sieti? Firewall? VPN?)."))
         return EXIT_FAILED
@@ -3906,15 +3949,16 @@ def cast_play(engine, device: dict, paths: list[str], transcode: bool, tty: bool
     session = engine.CastSession(device, paths, ffmpeg=engine.find_tool("ffmpeg"), ffprobe=engine.find_tool("ffprobe"),
                                  on_status=on_status, transcode=transcode)
     keys = CastKeys()
-    interactive = keys.start()
-    if interactive:
-        print(T("Medzerník pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- hlasitosť · m stlmiť · n/p ďalšie/predošlé · g skok na čas · s alebo q koniec"),
-              file=sys.stderr)
+    interactive = False
     typing: str | None = None
     last_text = ""
     last_draw = 0.0
     result = EXIT_OK
     try:
+        interactive = keys.start()
+        if interactive:
+            print(T("Medzerník pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- hlasitosť · m stlmiť · n/p ďalšie/predošlé · g skok na čas · s alebo q koniec"),
+                  file=sys.stderr)
         session.start()
         while not session.done.is_set():
             try:
@@ -3932,7 +3976,7 @@ def cast_play(engine, device: dict, paths: list[str], transcode: bool, tty: bool
                         typing = None
                     elif key in ("\x7f", "\b"):
                         typing = typing[:-1]
-                    elif isinstance(key, str) and len(key) == 1 and (key.isdigit() or key == ":") and len(typing) < 10:
+                    elif isinstance(key, str) and len(key) == 1 and (key in "0123456789:") and len(typing) < 10:
                         typing += key
                 elif isinstance(key, tuple):
                     target = parse_clock(key[1])
@@ -4005,6 +4049,7 @@ class CastServe:
         self.devices: dict[str, dict] = {}
         self.session = None
         self.dead = False
+        self.discovering = False
 
     def emit(self, event: dict) -> None:
         line = json.dumps(event, ensure_ascii=True, separators=(",", ":"), default=str)
@@ -4076,6 +4121,10 @@ class CastServe:
         if cmd == "quit":
             return True
         if cmd == "discover":
+            with self.lock:
+                busy, self.discovering = self.discovering, True
+            if busy:   # najviac jedno hľadanie naraz: druhá žiadosť sa ignoruje (appka dostane discover_done z prvej)
+                return False
             threading.Thread(target=self.discover, daemon=True).start()
             return False
         if cmd == "start":
@@ -4130,11 +4179,13 @@ class CastServe:
             value = os.environ.get(variable)   # len pre testy: adresa:port namiesto multicastu
             if value and ":" in value:
                 host, _, port = value.rpartition(":")
-                if port.isdigit():
+                if re.fullmatch(r"[0-9]{1,5}", port):
                     kwargs[key] = (host, int(port))
         try:
             self.engine.discover(3.0, on_device, **kwargs)
         finally:
+            with self.lock:
+                self.discovering = False
             self.emit({"event": "discover_done"})
 
     def tool(self, value, name: str):
@@ -4190,7 +4241,13 @@ def cmd_cast_serve(args: list[str]) -> int:
         return EXIT_OK
     if positional:
         raise UsageError(T("Použitie: rscc cast-serve"))
-    return CastServe(sys.stdin.buffer, sys.stdout, cast_engine()).run()
+    old = terminate_as_interrupt()   # appka na macOS ukončuje potomka cez SIGTERM
+    try:
+        return CastServe(sys.stdin.buffer, sys.stdout, cast_engine()).run()
+    except KeyboardInterrupt:
+        return EXIT_OK   # upratanie už urobil blok finally v run()
+    finally:
+        restore_signals(old)
 
 
 COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,

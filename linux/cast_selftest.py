@@ -188,7 +188,7 @@ class FakeRenderer:
         try:
             result = http_request(uri, headers={"Range": "bytes=0-15"})
             self.fetches.append((uri, result[0], result[1], result[2]))
-        except OSError:
+        except (OSError, http.client.HTTPException):
             self.fetches.append((uri, 0, {}, b""))
 
     def names(self) -> list[str]:
@@ -735,8 +735,12 @@ with tempfile.TemporaryDirectory() as tmp_name:
                              {"path": str(media), "kind": "video", "transcode": None}, {"path": str(media / "gone.mp4"), "kind": "video", "transcode": None}])
         codes = [http_request(server.url(i))[0] for i in (2, 3, 4, 5)]
         check(codes == [404, 404, 404, 404], "server: odkaz, FIFO, priečinok a chýbajúci súbor = 404")
-    check(server.peer_ok("8.8.8.8") is False and server.peer_ok("192.168.0.2") is True,
-          "server: partneri len zo súkromných adries")
+    check(server.peer_ok("8.8.8.8") is False and server.peer_ok("192.168.0.2") is False and server.peer_ok("127.0.0.1") is True,
+          "server: bez adresy zariadenia len loopback")
+    scoped = rsc_cast.MediaServer(LOOP, items, device_host="192.168.0.2")
+    check(scoped.peer_ok("192.168.0.2") and scoped.peer_ok("::ffff:192.168.0.2") and scoped.peer_ok("127.0.0.1")
+          and not scoped.peer_ok("192.168.0.3") and not scoped.peer_ok("10.0.0.1") and not scoped.peer_ok("junk"),
+          "server: predvolene len adresa zariadenia (a loopback), nie každá súkromná")
     port = server.port
     server.stop()
     check(port_closed(port), "server: po stope už nepočúva")
@@ -749,6 +753,166 @@ with tempfile.TemporaryDirectory() as tmp_name:
         check(False, "server: 0.0.0.0 sa odmietne")
     except rsc_cast.CastError:
         check(True, "server: 0.0.0.0 sa odmietne")
+
+    # --- opravy po kontrole: čísla od zariadenia, deadline, zastavenie, signály
+    check(rsc_cast.ascii_int("42") == 42 and rsc_cast.ascii_int(" 7 ") == 7 and rsc_cast.ascii_int("\u00b2") is None
+          and rsc_cast.ascii_int("\u0663") is None and rsc_cast.ascii_int("9" * 13) is None and rsc_cast.ascii_int("") is None
+          and rsc_cast.ascii_int(None) is None and rsc_cast.ascii_int("-1") is None and rsc_cast.ascii_int("1.5") is None, "ascii_int")
+    check(rsc_cast.parse_range("bytes=" + "9" * 30 + "-", 100) == "bad" and rsc_cast.parse_range("bytes=0-" + "9" * 30, 100) == "bad"
+          and rsc_cast.parse_range("bytes=-" + "9" * 30, 100) == "bad" and rsc_cast.parse_range("bytes=\u0661-\u0662", 100) is None,
+          "parse_range: dlhé a nie-ASCII čísla")
+    check(rsc_cast.parse_hms("\u0661:\u0662\u0663:00") is None, "parse_hms: nie-ASCII číslice")
+    vol = rsc_cast.DlnaBackend(dlna_device)
+    vol.ctl.rcs = lambda action, args=None: {"CurrentVolume": "\u00b2", "CurrentMute": "0"}
+    vol.get_volume()
+    check(vol.volume is None, "DLNA: hlasitosť „²“ sa ignoruje")
+    vol.ctl.rcs = lambda action, args=None: {"CurrentVolume": "9" * 40, "CurrentMute": "0"}
+    vol.get_volume()
+    check(vol.volume is None, "DLNA: obrovské číslo hlasitosti sa ignoruje")
+    vol.ctl.rcs = lambda action, args=None: {"CurrentVolume": "35", "CurrentMute": "0"}
+    vol.get_volume()
+    check(vol.volume == 35, "DLNA: bežná hlasitosť")
+    if POSIX:
+        bindir = tmp / "bin"
+        bindir.mkdir()
+        trap = bindir / "faketool"
+        trap.write_text("#!/bin/sh\nexit 0\n")
+        trap.chmod(0o755)
+        saved_path, saved_cwd = os.environ.get("PATH"), os.getcwd()
+        try:
+            os.chdir(bindir)
+            for path_value in ("", ":", ".", "bin", ":/nonexistent"):
+                os.environ["PATH"] = path_value
+                if rsc_cast.find_tool("faketool") is not None:
+                    check(False, f"find_tool: PATH {path_value!r} nesmie nájsť program v aktuálnom priečinku")
+                    break
+            else:
+                check(True, "find_tool: prázdna a relatívna položka PATH nenájde nič")
+            os.environ["PATH"] = str(bindir)
+            found_tool = rsc_cast.find_tool("faketool")
+            check(found_tool == str(bindir / "faketool") and os.path.isabs(found_tool), "find_tool: absolútna položka PATH, absolútny výsledok")
+        finally:
+            os.chdir(saved_cwd)
+            if saved_path is None:
+                os.environ.pop("PATH", None)
+            else:
+                os.environ["PATH"] = saved_path
+    # kanál: odpoveď len na čakajúcu žiadosť; ticho zariadenia = mŕtve spojenie
+    lc_sock, lc_peer = socket.socketpair()
+    lchan = rsc_cast.CastChannel("x", sock=lc_sock)
+    lchan.live_timeout, lchan.ping_every = 0.6, 0.2
+    lchan.connect()
+    lc_peer.sendall(rsc_cast.frame_cast_message(rsc_cast.encode_cast_message("r", "s", rsc_cast.NS_MEDIA, json.dumps({"type": "X", "requestId": 77}))))
+    lc_peer.sendall(rsc_cast.frame_cast_message(rsc_cast.encode_cast_message("r", "s", rsc_cast.NS_MEDIA, json.dumps({"type": "MEDIA_STATUS", "requestId": 5,
+        "status": [{"mediaSessionId": True, "currentTime": float("nan"), "playerState": ["x"]}]}))))
+    time.sleep(0.3)
+    check(not lchan._responses and lchan.media_session_id is None and lchan.media_time == 0.0 and not lchan.closed,
+          "kanál: neočakávaná odpoveď sa neukladá; bool a NaN nie sú čísla")
+    rsc_cast.ChromecastBackend(dlna_device | {"kind": "chromecast"}, lchan).poll()   # playerState ako zoznam nespadne
+    check(wait_for(lambda: lchan.closed, 5) and lchan.error, "kanál: ticho dlhšie než limit = spojenie sa zavrie s chybou")
+    lchan.close()
+    lc_peer.close()
+    # pomalé „kvapkanie“ popisu zariadenia: celkový limit
+    class Drip(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header("Content-Length", "100000")
+            self.end_headers()
+            try:
+                for _ in range(100):
+                    self.wfile.write(b"x")
+                    self.wfile.flush()
+                    time.sleep(0.2)
+            except OSError:
+                pass
+    drip = ThreadingHTTPServer((LOOP, 0), Drip)
+    drip.daemon_threads = True
+    threading.Thread(target=drip.serve_forever, daemon=True).start()
+    saved_deadline, rsc_cast.DEADLINE = rsc_cast.DEADLINE, 1.0
+    began = time.monotonic()
+    result = rsc_cast.fetch_description(f"http://{LOOP}:{drip.server_address[1]}/d.xml", LOOP)
+    rsc_cast.DEADLINE = saved_deadline
+    check(result is None and time.monotonic() - began < 3.5, "popis zariadenia: pomalé kvapkanie sa zruší po limite")
+    drip.shutdown()
+    drip.server_close()
+    # server: stop zruší aj rozbehnuté sťahovanie
+    if POSIX:
+        big = media / "big.mp4"
+        with open(big, "wb") as handle:
+            handle.truncate(300 * 1024 * 1024)
+        bigserver = rsc_cast.MediaServer(LOOP, [{"path": str(big), "kind": "video", "transcode": None}])
+        bigserver.start()
+        raw = socket.create_connection((LOOP, bigserver.port), timeout=5)
+        raw.sendall(f"GET {urlsplit(bigserver.url(0)).path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+        raw.recv(1000)
+        time.sleep(0.3)   # server je zablokovaný v zápise (klient nečíta)
+        began = time.monotonic()
+        bigserver.stop()
+        check(time.monotonic() - began < 3.5 and port_closed(bigserver.port), "server: stop zastaví aj pomalého klienta")
+        raw.settimeout(3)
+        ended = False
+        try:
+            for _ in range(100000):
+                if not raw.recv(1 << 20):
+                    ended = True
+                    break
+        except OSError:
+            ended = True
+        check(ended, "server: stop zavrie spojenie klienta")
+        raw.close()
+        late = rsc_cast.MediaServer(LOOP, items)
+        late.stop()
+        late.start()
+        check(late._httpd is None, "server: start po stop nič nespustí")
+    # relácia: stop pred štartom
+    pre = rsc_cast.CastSession(dlna_device, [file_a], bind_ip=LOOP)
+    pre.stop()
+    pre.start()
+    check(pre._thread is None and pre.done.is_set() and pre.server is None, "relácia: stop pred štartom = štart nič nerobí")
+    # upratanie sa dá zopakovať: neskôr vzniknutý priečinok sa zmaže
+    redo = rsc_cast.CastSession(dlna_device, [file_a], bind_ip=LOOP)
+    first_tmp = redo._tmpdir()
+    redo._cleanup()
+    redo._tmp = None
+    second_tmp = redo._tmpdir()
+    check(not os.path.exists(first_tmp) and os.path.isdir(second_tmp), "upratanie: prvé volanie zmazalo prvý priečinok")
+    redo._cleanup()
+    check(not os.path.exists(second_tmp), "upratanie: druhé volanie zmaže aj neskôr vzniknutý priečinok")
+    if POSIX:
+        # pomocný nástroj sa na zastavenie zabije vrátane potomkov
+        cancel_event = threading.Event()
+        threading.Timer(0.4, cancel_event.set).start()
+        began = time.monotonic()
+        check(rsc_cast._run_tool(["sh", "-c", "sleep 30 & wait"], 60, cancel_event) is False and time.monotonic() - began < 5,
+              "_run_tool: zrušenie zabije nástroj")
+        # stop počas ffprobe: relácia skončí hneď, server zavretý, nič nevisí
+        slow = tmp / "slowprobe"
+        slow.write_text("#!/bin/sh\nsleep 30\n")
+        slow.chmod(0o755)
+        colp = Collector()
+        sp = rsc_cast.CastSession(dlna_device, [file_a], ffprobe=str(slow), on_status=colp, bind_ip=LOOP)
+        sp.start()
+        check(wait_for(lambda: sp.server is not None, 5), "stop počas prípravy: relácia sa dostala k ffprobe")
+        time.sleep(0.4)
+        began = time.monotonic()
+        sp.stop(wait=True, timeout=8)
+        check(sp.done.is_set() and time.monotonic() - began < 5 and port_closed(sp.server.port), "stop počas ffprobe: skončí rýchlo a zavrie server")
+        check(colp.last().get("state") == "stopped" and not colp.last().get("error"), "stop počas prípravy: stav stopped bez chyby")
+    # nečakaná chyba v slučke relácie = chyba s hlásením, nie ticho
+    saved_poll = rsc_cast.DlnaBackend.poll
+    def bad_poll(self):
+        raise KeyError("boom")
+    rsc_cast.DlnaBackend.poll = bad_poll
+    colb = Collector()
+    sb = rsc_cast.CastSession(dlna_device, [file_a], on_status=colb, bind_ip=LOOP)
+    sb.start()
+    check(wait_for(lambda: colb.last().get("final") is True, 10) and colb.last().get("state") == "error" and "boom" in colb.last().get("error", ""),
+          "relácia: nečakaná výnimka v slučke ukončí reláciu s hlásením")
+    sb.stop(wait=True)
+    rsc_cast.DlnaBackend.poll = saved_poll
 
     # --- priečinok s obrázkami prezentácie od appky
     check(rsc_cast.valid_slides_dir(str(media)) and not rsc_cast.valid_slides_dir(str(HERE)) and not rsc_cast.valid_slides_dir("rel")
@@ -1105,6 +1269,39 @@ with tempfile.TemporaryDirectory() as tmp_name:
         code = None
     check(code == 0, "cast-serve: koniec vstupu ukončí proces (kód 0)")
     check("Stop" in renderer.names() and port_closed(served_port), "cast-serve: koniec vstupu zastavil televízor a zavrel server")
+    if POSIX:
+        import signal as signal_mod
+        for sig_name in ("SIGTERM", "SIGHUP"):
+            renderer.actions.clear()
+            renderer.fetches.clear()
+            proc = subprocess.Popen([sys.executable, str(HERE / "rscc.py"), "cast-serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, env=env)
+            events = queue.Queue()
+            threading.Thread(target=pump, daemon=True).start()
+            log = []
+            send({"cmd": "discover"})
+            send({"cmd": "discover"})   # druhé hľadanie naraz sa ignoruje
+            device_event = wait_event(lambda e: e.get("event") == "device")
+            check(wait_event(lambda e: e.get("event") == "discover_done") is not None, f"cast-serve {sig_name}: discover")
+            time.sleep(4)
+            extra_done = 0
+            while not events.empty():
+                if events.get().get("event") == "discover_done":
+                    extra_done += 1
+            check(extra_done == 0, f"cast-serve {sig_name}: súbežné discover sa zlúči (jedno discover_done)")
+            send({"cmd": "start", "device": device_event["id"], "items": [file_a]})
+            check(wait_event(lambda e: e.get("event") == "status" and e.get("state") == "playing", 15) is not None, f"cast-serve {sig_name}: beží")
+            check(wait_for(lambda: renderer.fetches and renderer.uri), f"cast-serve {sig_name}: televízor dostal adresu")
+            served_port = urlsplit(renderer.uri).port
+            renderer.actions.clear()
+            proc.send_signal(getattr(signal_mod, sig_name))
+            try:
+                code = proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                code = None
+            check(code == 0, f"cast-serve {sig_name}: proces skončí čisto (kód {code})")
+            check("Stop" in renderer.names() and port_closed(served_port), f"cast-serve {sig_name}: zastavil televízor a zavrel server")
     ssdp2.close()
 
     # rscc cast: použitie (bez siete)

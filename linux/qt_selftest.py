@@ -5236,6 +5236,15 @@ def _recorder(name):
 
 for _method in ("play", "pause", "toggle", "seek_to", "seek_by", "next", "previous", "jump", "set_volume", "volume_by", "mute", "stop"):
     setattr(_FakeSession, _method, _recorder(_method))
+_stop_kwargs: list = []
+
+
+def _fake_stop(self, wait=False, timeout=10.0):
+    _stop_kwargs.append((wait, timeout))
+    _cast_log.append(("stop",))
+
+
+_FakeSession.stop = _fake_stop
 
 
 def _fake_discover(timeout=3.0, on_device=None):
@@ -5388,6 +5397,9 @@ check(wait(lambda: "TV odmietla súbor" in cw3.status_line.text(), 10), f"TV: ch
 cw3.hint_timer.stop()
 cw3._firewall_hint()
 check("firewall" in cw3.status_line.text(), "TV: nápoveda o firewalle")
+check(cw3 in rc.ACTIVE_CASTS, "TV: pred koncom relácie okno drží počítač hore")
+_sessions[-1].on_status({"state": "stopped", "final": True})
+check(wait(lambda: cw3 not in rc.ACTIVE_CASTS, 10) and cw3.isVisible(), "TV: po final stave sa uvoľní zámok spánku a okno ostane otvorené")
 rc.rsc_cast.discover, rc.rsc_cast.CastSession, rc.rsc_cast.classify = _real_cast
 rc.CastDeviceDialog.exec = _real_dialog_exec
 QMessageBox.information = _real_info
@@ -5396,6 +5408,7 @@ _cast_log.clear()   # cw3 ostáva otvorené: zatvorenie hlavného okna ho musí 
 
 window.close()
 check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zatvorenie hlavného okna zastaví TV")
+check(_stop_kwargs and all(k == (True, 5) for k in _stop_kwargs), f"TV: Stop relácie počká na zariadenie ({_stop_kwargs})")
 rc.release_clipboard()
 shutil.rmtree(base, ignore_errors=True)
 QSettings("rsync-commander", "rsync-commander-selftest").clear()

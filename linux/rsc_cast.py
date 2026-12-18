@@ -74,6 +74,8 @@ CAST_PORT = 8009
 XML_CAP = 256 * 1024
 SOAP_TIMEOUT = 8.0
 DESC_TIMEOUT = 4.0
+LIVE_TIMEOUT = 15.0    # Chromecast posiela PING každých 5 s; ticho dlhšie ako toto = spojenie je mŕtve
+DEADLINE = 10.0        # celkový strop čítania odpovede zariadenia (pomalé „kvapkanie“ po bajte)
 CAST_MAX_MESSAGE = 64 * 1024
 MAX_LOCATIONS = 64
 MAX_NAME = 80
@@ -212,10 +214,21 @@ def hms(seconds: float) -> str:
 
 def parse_hms(text) -> float | None:
     """„1:23:45(.5)“ → sekundy; NOT_IMPLEMENTED a podobné → None."""
-    match = re.fullmatch(r"\s*(\d{1,6}):(\d\d):(\d\d)(?:\.(\d+))?\s*", text or "")
+    match = re.fullmatch(r"\s*([0-9]{1,6}):([0-9]{2}):([0-9]{2})(?:\.([0-9]{1,6}))?\s*", text or "")
     if not match:
         return None
     return int(match[1]) * 3600 + int(match[2]) * 60 + int(match[3]) + (float("0." + match[4]) if match[4] else 0.0)
+
+
+def ascii_int(text, max_digits: int = 12) -> int | None:
+    """Celé číslo z textu od zariadenia: len ASCII číslice, najviac `max_digits` (str.isdigit() berie aj „²“ a int()
+    ochotne zje obrovský reťazec)."""
+    if not isinstance(text, str):
+        return None
+    text = text.strip()
+    if not 0 < len(text) <= max_digits or not all("0" <= c <= "9" for c in text):
+        return None
+    return int(text)
 
 
 def _number(value, low: float = -1e9, high: float = 1e9) -> float | None:
@@ -250,6 +263,15 @@ def find_tool(name: str) -> str | None:
     a len .exe (shutil.which tam hľadá aj v aktuálnom priečinku, takže podhodený program by sa spustil)."""
     home = os.path.expanduser("~")
     extra = [os.path.join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
+    if not ON_WINDOWS:
+        # Len absolútne položky PATH a pevné priečinky: prázdna alebo relatívna položka by hľadala v aktuálnom
+        # priečinku a spustila by podhodený program.
+        entries = [e for e in os.environ.get("PATH", "").split(os.pathsep) if e and os.path.isabs(e)]
+        for entry in entries + extra:
+            candidate = os.path.join(entry, name)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return os.path.abspath(candidate)
+        return None
     if ON_WINDOWS:
         entries = [e.strip().strip('"') for e in os.environ.get("PATH", "").split(os.pathsep)]
         local = os.environ.get("LOCALAPPDATA")
@@ -262,8 +284,7 @@ def find_tool(name: str) -> str | None:
             if os.path.isfile(candidate):
                 return os.path.abspath(candidate)
         return None
-    found = shutil.which(name) or shutil.which(name, path=os.pathsep.join(extra))
-    return os.path.abspath(found) if found else None
+    return None
 
 
 def _parse_xml(data: bytes):
@@ -353,6 +374,22 @@ def parse_description(data: bytes, location: str, source_ip: str) -> dict | None
             "control": control, "rc": rc_control}
 
 
+def read_limited(response, cap: int, deadline: float) -> bytes:
+    """Prečíta najviac `cap` bajtov odpovede, no najneskôr do `deadline` (okrem časového limitu jednej operácie)."""
+    chunks: list[bytes] = []
+    total = 0
+    while total < cap:
+        if time.monotonic() > deadline:
+            raise OSError("deadline")
+        # read1: jedno čítanie zo socketu (read(n) by čakal na plných n bajtov, čiže pomalé „kvapkanie“ by deadline obišlo)
+        chunk = response.read1(min(8192, cap - total))
+        if not chunk:
+            break
+        chunks.append(chunk)
+        total += len(chunk)
+    return b"".join(chunks)
+
+
 def fetch_description(location: str, source_ip: str) -> dict | None:
     target = _url_on_host(location, source_ip)
     if target is None:
@@ -364,7 +401,7 @@ def fetch_description(location: str, source_ip: str) -> dict | None:
         response = connection.getresponse()
         if response.status != 200:   # presmerovanie (3xx) sa nenasleduje
             return None
-        data = response.read(XML_CAP + 1)
+        data = read_limited(response, XML_CAP + 1, time.monotonic() + DEADLINE)
     except (OSError, http.client.HTTPException, ValueError):
         return None
     finally:
@@ -711,10 +748,10 @@ def parse_range(header: str | None, size: int) -> tuple[int, int] | None | str:
     """Hlavička Range → (od, do) vrátane; None = poslať celé (chýba, viac rozsahov, nezrozumiteľné); "bad" = 416."""
     if not header:
         return None
-    match = re.fullmatch(r"\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*", header)
+    match = re.fullmatch(r"\s*bytes\s*=\s*([0-9]*)\s*-\s*([0-9]*)\s*", header)
     if not match or (match[1] == "" and match[2] == ""):
         return None
-    if size <= 0:
+    if size <= 0 or len(match[1]) > 18 or len(match[2]) > 18:
         return "bad"
     if match[1] == "":
         length = int(match[2])
@@ -732,14 +769,19 @@ class MediaServer:
     """Sprístupní len položky tejto relácie: /<token>/<index>/<názov>. Všetko iné je 404."""
 
     def __init__(self, bind_ip: str, items: list[dict], ffmpeg: str | None = None,
-                 peer_ok: Callable[[str], bool] | None = None):
+                 peer_ok: Callable[[str], bool] | None = None, device_host: str | None = None):
         if not bind_ip or bind_ip in ("0.0.0.0", "::"):
             raise CastError(T("Nenašiel som sieťové rozhranie, cez ktoré sa dostane zariadenie k tomuto počítači."))
         self.bind_ip = bind_ip
         self.items = items
         self.ffmpeg = ffmpeg
         self.token = secrets.token_urlsafe(32)
-        self.peer_ok = peer_ok or is_private_ip
+        self.device_host = device_host
+        # Predvolene obsluhuje len adresu samotného zariadenia (a loopback pre testy): token je v adrese a po LAN
+        # cestuje nešifrovane, takže ho nemá dostať iný počítač v sieti. `peer_ok` je háčik pre testy.
+        self.peer_ok = peer_ok or self._default_peer_ok
+        self._stopping = threading.Event()
+        self._clients: set = set()
         self.hits: dict[int, int] = {}
         self._procs: set = set()
         self._lock = threading.Lock()
@@ -748,7 +790,26 @@ class MediaServer:
         self._thread: threading.Thread | None = None
         self.port = 0
 
+    def _default_peer_ok(self, address: str) -> bool:
+        try:
+            ip = ipaddress.ip_address(str(address).split("%", 1)[0])
+        except ValueError:
+            return False
+        if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped:
+            ip = ip.ipv4_mapped
+        if ip.is_loopback:
+            return True
+        if not self.device_host:
+            return False
+        try:
+            want = ipaddress.ip_address(str(self.device_host).split("%", 1)[0])
+        except ValueError:
+            return False
+        return ip == want
+
     def start(self) -> None:
+        if self._stopping.is_set():
+            return
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -783,11 +844,18 @@ class MediaServer:
         self._thread.start()
 
     def stop(self) -> None:
+        self._stopping.set()
         httpd, self._httpd = self._httpd, None
         with self._lock:
             procs = list(self._procs)
+            clients = list(self._clients)
         for proc in procs:
             _kill(proc)
+        for conn in clients:   # zavrie aj rozbehnuté sťahovania (pomalý klient by inak zdržal vlákno)
+            try:
+                conn.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
         if httpd is not None:
             try:
                 httpd.shutdown()
@@ -826,13 +894,16 @@ class MediaServer:
             if self._active >= 16:
                 return self._reply(handler, 503, b"")
             self._active += 1
+            self._clients.add(handler.connection)
         try:
+            if self._stopping.is_set():
+                return self._reply(handler, 503, b"")
             parts = urlsplit(handler.path)
             segments = parts.path.split("/")
-            if len(segments) != 4 or segments[0] != "" or not segments[2].isdigit() or len(segments[2]) > 6 \
+            index = ascii_int(segments[2], 6) if len(segments) == 4 else None
+            if len(segments) != 4 or segments[0] != "" or index is None \
                     or not hmac.compare_digest(segments[1].encode("ascii", "replace"), self.token.encode()):
                 return self._reply(handler, 404, b"")
-            index = int(segments[2])
             if index >= len(self.items):
                 return self._reply(handler, 404, b"")
             item = self.items[index]
@@ -846,6 +917,7 @@ class MediaServer:
         finally:
             with self._lock:
                 self._active -= 1
+                self._clients.discard(handler.connection)
 
     def _headers(self, handler, code: int, item: dict, mime: str, length: int | None, rng: tuple | None = None, size: int = 0) -> None:
         handler.send_response(code)
@@ -895,7 +967,7 @@ class MediaServer:
                 if head:
                     return
                 handle.seek(start)
-                while length > 0:
+                while length > 0 and not self._stopping.is_set():
                     chunk = handle.read(min(262144, length))
                     if not chunk:
                         break
@@ -907,7 +979,7 @@ class MediaServer:
     def _stream(self, handler, item: dict, query: str, head: bool) -> None:
         mime = item_mime(item)
         start = 0.0
-        match = re.fullmatch(r"ss=(\d{1,7}(?:\.\d{1,3})?)", query or "")
+        match = re.fullmatch(r"ss=([0-9]{1,7}(?:\.[0-9]{1,3})?)", query or "")
         if match:
             start = float(match[1])
         try:
@@ -923,8 +995,10 @@ class MediaServer:
             return
         with self._lock:
             self._procs.add(proc)
+        if self._stopping.is_set():
+            _kill(proc)
         try:
-            while True:
+            while not self._stopping.is_set():
                 chunk = proc.stdout.read(65536)
                 if not chunk:
                     break
@@ -990,7 +1064,7 @@ class DlnaControl:
                                headers={"Content-Type": 'text/xml; charset="utf-8"', "SOAPACTION": f'"{service}#{action}"',
                                         "Connection": "close"})
             response = connection.getresponse()
-            data = response.read(XML_CAP + 1)
+            data = read_limited(response, XML_CAP + 1, time.monotonic() + max(DEADLINE, timeout))
             status = response.status
         except (OSError, http.client.HTTPException) as error:
             raise CastError(T("Zariadenie neodpovedá.")) from error
@@ -1005,8 +1079,7 @@ class DlnaControl:
             if status == 200:
                 raise CastError(T("Zariadenie poslalo nezrozumiteľnú odpoveď.")) from None
         if status != 200:
-            code = values.get("errorCode", "")
-            raise DlnaFault(int(code) if code.isdigit() else None,
+            raise DlnaFault(ascii_int(values.get("errorCode", ""), 6),
                             clean_text(values.get("errorDescription"), 80) or f"HTTP {status}")
         return values
 
@@ -1083,9 +1156,9 @@ class DlnaBackend:
 
     def get_volume(self) -> None:
         values = self.ctl.rcs("GetVolume", {"Channel": "Master"})
-        text = values.get("CurrentVolume", "")
-        if text.isdigit():
-            self.volume = max(0, min(100, int(text)))
+        number = ascii_int(values.get("CurrentVolume", ""), 6)
+        if number is not None:
+            self.volume = max(0, min(100, number))
         values = self.ctl.rcs("GetMute", {"Channel": "Master"})
         self.muted = values.get("CurrentMute", "").lower() in ("1", "true")
 
@@ -1221,8 +1294,13 @@ class CastChannel:
         self._send_lock = threading.Lock()
         self._cond = threading.Condition()
         self._responses: dict[int, dict] = {}
+        self._pending: set[int] = set()   # odpovede sa ukladajú len na žiadosti, ktoré čakajú
         self._request_id = 0
+        self.last_rx = time.monotonic()
+        self.live_timeout = LIVE_TIMEOUT
+        self.ping_every = 5.0
         self.closed = False
+        self.error: str | None = None
         self.receiver: dict = {}
         self.media: dict | None = None
         self.media_time = 0.0
@@ -1282,15 +1360,22 @@ class CastChannel:
 
     def request(self, namespace: str, payload: dict, dest: str = "receiver-0", timeout: float = 10.0) -> dict:
         rid = self.next_id()
-        self.send(namespace, dict(payload, requestId=rid), dest)
-        end = time.monotonic() + timeout
         with self._cond:
-            while rid not in self._responses:
-                left = end - time.monotonic()
-                if left <= 0 or self.closed:
-                    raise CastError(T("Zariadenie neodpovedá."))
-                self._cond.wait(min(left, 0.5))
-            return self._responses.pop(rid)
+            self._pending.add(rid)
+        try:
+            self.send(namespace, dict(payload, requestId=rid), dest)
+            end = time.monotonic() + timeout
+            with self._cond:
+                while rid not in self._responses:
+                    left = end - time.monotonic()
+                    if left <= 0 or self.closed:
+                        raise CastError(T("Zariadenie neodpovedá."))
+                    self._cond.wait(min(left, 0.5))
+                return self._responses.pop(rid)
+        finally:
+            with self._cond:
+                self._pending.discard(rid)
+                self._responses.pop(rid, None)
 
     def _read_exact(self, count: int) -> bytes:
         chunks, got = [], 0
@@ -1315,6 +1400,7 @@ class CastChannel:
         try:
             while not self.closed:
                 message = decode_cast_message(read_cast_frame(self._read_exact))
+                self.last_rx = time.monotonic()
                 if message is not None:
                     self.dispatch(message)
         except CastError:
@@ -1326,10 +1412,16 @@ class CastChannel:
 
     def _heartbeat(self) -> None:
         while not self.closed:
-            for _ in range(50):
+            for _ in range(max(1, int(self.ping_every * 10))):
                 if self.closed:
                     return
                 time.sleep(0.1)
+            if time.monotonic() - self.last_rx > self.live_timeout:
+                self.error = T("Zariadenie neodpovedá.")
+                self.closed = True
+                with self._cond:
+                    self._cond.notify_all()
+                return
             try:
                 self.send(NS_HEARTBEAT, {"type": "PING"}, "receiver-0")
             except CastError:
@@ -1365,13 +1457,13 @@ class CastChannel:
                     current = statuses[0]
                     self.media = current
                     msid = current.get("mediaSessionId")
-                    if isinstance(msid, int) and not isinstance(msid, bool):
+                    if isinstance(msid, int) and not isinstance(msid, bool) and 0 <= msid < 2 ** 31:
                         self.media_session_id = msid
                     value = _number(current.get("currentTime"), 0, 1e7)
                     if value is not None:
                         self.media_time, self.media_stamp = value, time.monotonic()
             rid = payload.get("requestId")
-            if isinstance(rid, int) and not isinstance(rid, bool) and rid > 0 and len(self._responses) < 64:
+            if isinstance(rid, int) and not isinstance(rid, bool) and rid in self._pending and len(self._responses) < 64:
                 self._responses[rid] = payload
             self._cond.notify_all()
 
@@ -1471,7 +1563,7 @@ class ChromecastBackend:
     def poll(self) -> dict:
         channel = self.channel
         if channel.closed:
-            raise CastError(T("Spojenie so zariadením sa prerušilo."))
+            raise CastError(channel.error or T("Spojenie so zariadením sa prerušilo."))
         now = time.monotonic()
         if now - self._last_status_request >= 5.0 and channel.transport_id:
             self._last_status_request = now
@@ -1483,8 +1575,8 @@ class ChromecastBackend:
         media = channel.media
         if media is None:
             return {"state": "buffering", "position": None, "duration": None, "ended": False}
-        player = media.get("playerState")
-        reason = media.get("idleReason")
+        player = media.get("playerState") if isinstance(media.get("playerState"), str) else None
+        reason = media.get("idleReason") if isinstance(media.get("idleReason"), str) else None
         info = media.get("media") if isinstance(media.get("media"), dict) else {}
         duration = _number(info.get("duration"), 0, 1e7)
         position = channel.media_time
@@ -1498,19 +1590,26 @@ class ChromecastBackend:
 
 # ---------------------------------------------------------------- prezentácie
 
-def _run_tool(command: list[str], timeout: float) -> bool:
+def _run_tool(command: list[str], timeout: float, cancel: threading.Event | None = None) -> bool:
+    """Spustí pomocný nástroj; pri `cancel` alebo časovom limite zabije celú jeho skupinu procesov."""
+    if cancel is not None and cancel.is_set():
+        return False
     try:
         proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                 **_no_window())
     except (OSError, ValueError):
         return False
-    try:
-        proc.wait(timeout=timeout)
-    except subprocess.TimeoutExpired:
-        _kill(proc)
-        proc.wait()
-        return False
-    return proc.returncode == 0
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            proc.wait(timeout=0.1)
+            break
+        except subprocess.TimeoutExpired:
+            if (cancel is not None and cancel.is_set()) or time.monotonic() > end:
+                _kill(proc)
+                proc.wait()
+                return False
+    return proc.returncode == 0 and not (cancel is not None and cancel.is_set())
 
 
 def slide_images_in(folder: str) -> list[str]:
@@ -1581,7 +1680,7 @@ class CastSession:
         self._stopping = threading.Event()
         self.done = threading.Event()
         self._cleanup_lock = threading.Lock()
-        self._cleaned = False
+        self._cleaned: set[int] = set()   # čo už je upratané (id objektov) – neskôr vzniknuté sa upratá pri ďalšom volaní
         self.backend = None
         self.server: MediaServer | None = None
         self._tmp: str | None = None
@@ -1600,7 +1699,7 @@ class CastSession:
 
     # --- verejné API
     def start(self) -> None:
-        if self._thread is not None:
+        if self._thread is not None or self._stopping.is_set():
             return
         self._thread = threading.Thread(target=self._run, daemon=True)
         self._thread.start()
@@ -1660,7 +1759,12 @@ class CastSession:
         self._state, self._error, self._final = "error", message, True
 
     # --- príprava
+    def _check(self) -> None:
+        if self._stopping.is_set():
+            raise CastError(T("Zastavené."))
+
     def _tmpdir(self) -> str:
+        self._check()
         if self._tmp is None:
             self._tmp = tempfile.mkdtemp(prefix="rsc-cast-")   # 0700
         return self._tmp
@@ -1717,7 +1821,7 @@ class CastSession:
                 os.makedirs(profile, exist_ok=True)
                 from pathlib import Path
                 _run_tool([office, f"-env:UserInstallation={Path(profile).as_uri()}", "--headless", "--norestore",
-                           "--convert-to", "pdf", "--outdir", out_dir, path], 180)
+                           "--convert-to", "pdf", "--outdir", out_dir, path], 180, self._stopping)
                 pdf = os.path.join(out_dir, os.path.splitext(os.path.basename(path))[0] + ".pdf")
             if not pdf or not os.path.isfile(pdf):
                 raise CastError(T("Prezentáciu sa nepodarilo previesť na PDF. Uložte ju ako PDF."))
@@ -1727,7 +1831,7 @@ class CastSession:
         sub = tempfile.mkdtemp(prefix="s", dir=out_dir)
         prefix = os.path.join(sub, "slide")
         if not _run_tool([tool, "-jpeg", "-jpegopt", "quality=88", "-scale-to-x", str(SLIDE_WIDTH), "-scale-to-y", "-1",
-                          "-l", str(SLIDE_LIMIT), os.path.abspath(pdf), prefix], 300):
+                          "-l", str(SLIDE_LIMIT), os.path.abspath(pdf), prefix], 300, self._stopping):
             raise CastError(T("Z prezentácie sa nepodarilo urobiť obrázky."))
         return slide_images_in(sub)
 
@@ -1737,7 +1841,7 @@ class CastSession:
         item["prepared"] = True
         info = None
         if self.ffprobe and item["kind"] in ("video", "audio"):
-            info = media_info(item["path"], self.ffprobe)
+            info = media_info(item["path"], self.ffprobe, cancel=self._stopping)
         item["duration"] = info["duration"] if info else None
         item["transcode"] = decide_transcode(self.device["kind"], item["kind"], ext_of(item["path"]), info, self.force,
                                              bool(self.ffmpeg))
@@ -1748,16 +1852,21 @@ class CastSession:
             self._state, self._hint = "buffering", T("Pripravujem…")
             self._emit()
             self._hint = ""
+            self._check()
             self._expand()
+            self._check()
             self._emit()
             target = self.device["host"]
             bind = self._bind_ip or local_ip(target)
             if bind.startswith("127.") and not target.startswith("127."):
                 raise CastError(T("Nenašiel som sieťové rozhranie, cez ktoré sa dostane zariadenie k tomuto počítači."))
-            self.server = MediaServer(bind, self.items, self.ffmpeg, self._peer_ok)
+            self._check()
+            self.server = MediaServer(bind, self.items, self.ffmpeg, self._peer_ok, device_host=target)
             self.server.start()
+            self._check()
             self.backend = ChromecastBackend(self.device) if self.device["kind"] == "chromecast" else DlnaBackend(self.device)
             self.backend.open()
+            self._check()
             self._load(self.index)
         except CastError as error:
             if not self._stopping.is_set():
@@ -1774,16 +1883,21 @@ class CastSession:
                     name = None
                 if name == "stop":
                     break
-                if name:
-                    self._command(name, args)
-                if time.monotonic() >= next_poll:
-                    next_poll = time.monotonic() + POLL_EVERY
-                    self._poll()
+                try:
+                    if name:
+                        self._command(name, args)
+                    if time.monotonic() >= next_poll:
+                        next_poll = time.monotonic() + POLL_EVERY
+                        self._poll()
+                except Exception as error:   # noqa: BLE001 – relácia sa skončí s hlásením, nie ticho
+                    if not self._stopping.is_set():
+                        self._fatal(T("Neočakávaná chyba: %s") % clean_text(str(error), 100))
+                    break
         finally:
             if self._state != "error":
                 self._state = "stopped"
             self._final = True
-            self._cleanup()
+            self._cleanup(force=True)
             self._emit()
             self.done.set()
 
@@ -1873,7 +1987,11 @@ class CastSession:
             if result["ended"] or self._ended_polls >= 2:
                 self._state = "stopped"
                 if self.index + 1 < len(self.items):
-                    self._load(self.index + 1)
+                    try:
+                        self._load(self.index + 1)
+                    except CastError as error:
+                        self._fatal(str(error))
+                        self._emit()
                 else:
                     self._hint = T("Hotovo.")
                     self._final = True
@@ -1946,12 +2064,20 @@ class CastSession:
         self._position = target
 
     # --- upratanie
-    def _cleanup(self) -> None:
+    def _cleanup(self, force: bool = False) -> None:
+        """Upratanie sa dá volať opakovane: každé volanie urobí to, čo ešte nie je urobené (vlákno relácie môže po
+        vypršaní stop(wait) vytvoriť ďalší server alebo priečinok). `force` (koniec vlákna) ide znova cez všetko."""
         with self._cleanup_lock:
-            if self._cleaned:
-                return
-            self._cleaned = True
-        backend, server, tmp = self.backend, self.server, self._tmp
+            backend, server, tmp = self.backend, self.server, self._tmp
+            if backend is not None and id(backend) in self._cleaned and not force:
+                backend = None
+            if server is not None and id(server) in self._cleaned and not force:
+                server = None
+            if tmp is not None and tmp in self._cleaned and not force:
+                tmp = None
+            self._cleaned.update(id(x) for x in (backend, server) if x is not None)
+            if tmp is not None:
+                self._cleaned.add(tmp)
         if backend is not None:
             for step in ("stop_media", "stop_app"):
                 try:

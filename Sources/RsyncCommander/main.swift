@@ -1128,6 +1128,50 @@ if (modeFlag("--cast-selftest") != nil) {
     check((try? CastPrepare.items(from: [media + "/e.key"], folder: work, cancelled: { false })) == nil, "Keynote sa neprevádza, ponúkne sa PDF")
     check((try? CastPrepare.items(from: [pdfPath], folder: work, cancelled: { true })) == nil, "príprava snímok sa dá zrušiť")
     check((try? CastPrepare.renderSlides(pdf: media + "/x.txt", into: work, prefix: "z", cancelled: { false })) == nil, "pokazené PDF dá chybu")
+
+    // Ovládač: dvojklik na Poslať, stĺpce jedináčika, uvoľnenie uspávania po konečnom stave.
+    if let python = TerminalCommand.python() {
+        let controller = CastController.shared
+        let defaults = UserDefaults.standard
+        let savedID = defaults.object(forKey: "castLastDeviceID"), savedName = defaults.object(forKey: "castLastDeviceName")
+        func tempDirs() -> Set<String> { Set(((try? fm.contentsOfDirectory(atPath: NSTemporaryDirectory())) ?? []).filter { $0.hasPrefix("rsc-cast-") && !$0.hasPrefix("rsc-cast-test") }) }
+        let before = tempDirs()
+        let device = CastDevice.from(["id": "dlna-1", "kind": "dlna", "name": "Obývačka", "model": "X"])!
+        func openOnce() -> CastClient {
+            let c = CastClient(executable: python, arguments: ["-I", script, base + "/ctl.log"])
+            try? c.launch()
+            controller.selftestOpen(client: c, sources: [media + "/c.jpg"])
+            controller.selftestAdd(device)
+            return c
+        }
+        _ = openOnce()
+        let gen0 = controller.selftestState.generation
+        controller.selftestSend()
+        let afterFirst = controller.selftestState
+        controller.selftestSend()   // dvojklik počas prípravy
+        let afterSecond = controller.selftestState
+        check(afterFirst.generation == gen0 + 1 && afterSecond.generation == afterFirst.generation && afterSecond.temp == afterFirst.temp && !afterSecond.sendEnabled,
+              "Poslať: druhý klik počas prípravy sa ignoruje")
+        spin(10) { controller.selftestState.hasControl }
+        let st1 = controller.selftestState
+        check(st1.hasControl && st1.awake && st1.deviceColumns == 3 && st1.playlistColumns == 1, "po poslaní: ovládacie okno, uspávanie zakázané, stĺpce \(st1.deviceColumns)/\(st1.playlistColumns)")
+        var done = CastStatus(); done.state = "stopped"; done.isFinal = true
+        controller.apply(done)
+        let st2 = controller.selftestState
+        check(!st2.awake && st2.hasControl, "konečný stav uvoľní uspávanie a okno ostane otvorené")
+        check(CastStatus.from(["state": "stopped", "final": true]).isFinal && !CastStatus.from(["state": "stopped", "final": "yes"]).isFinal, "stav: final sa číta len ako bool")
+        controller.shutdown()
+        // Druhé použitie jedináčika: stĺpce sa nezdvojnásobia.
+        _ = openOnce()
+        controller.selftestSend()
+        spin(10) { controller.selftestState.hasControl }
+        let st3 = controller.selftestState
+        check(st3.deviceColumns == 3 && st3.playlistColumns == 1 && st3.awake, "druhé zobrazenie: stĺpce sa nezdvojili \(st3.deviceColumns)/\(st3.playlistColumns)")
+        controller.shutdown()
+        check(!controller.selftestState.awake && tempDirs() == before, "zatvorenie uvoľní uspávanie a zmaže dočasné priečinky")
+        if let v = savedID { defaults.set(v, forKey: "castLastDeviceID") } else { defaults.removeObject(forKey: "castLastDeviceID") }
+        if let v = savedName { defaults.set(v, forKey: "castLastDeviceName") } else { defaults.removeObject(forKey: "castLastDeviceName") }
+    }
     exit(failed == 0 ? 0 : 1)
 }
 #endif

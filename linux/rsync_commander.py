@@ -17757,9 +17757,10 @@ class CastWindow(QDialog):
     status_in = Signal(object)
     prepared = Signal(object)
 
-    def __init__(self, window: "MainWindow", device: dict, items: list[tuple[str, str]], transcode: bool, skipped: int = 0) -> None:
+    def __init__(self, window: "MainWindow", device: dict, items: list[tuple[str, str]], transcode: bool, skipped: int = 0, previous: "threading.Thread | None" = None) -> None:
         super().__init__(window)
         self.window_ = window
+        self.previous = previous   # vlákno staršej relácie: nová začne, až keď sa tá zastaví (zariadenie dostane Stop pred novým Play)
         self.device = device
         self.name = str(device.get("name") or device.get("host") or "?")
         self.session = None
@@ -17861,6 +17862,8 @@ class CastWindow(QDialog):
 
     def _work(self, items: list[tuple[str, str]], transcode: bool) -> None:
         try:
+            if self.previous is not None:
+                self.previous.join(6.0)
             paths, labels = cast_prepare(items, self.folder)
             if self.closing:
                 return
@@ -17877,7 +17880,10 @@ class CastWindow(QDialog):
             name, args = job
             try:
                 if self.session is not None:
-                    getattr(self.session, name)(*args)
+                    if name == "stop":
+                        self.session.stop(wait=True, timeout=5)   # počká na Stop zariadenia (najviac 5 s)
+                    else:
+                        getattr(self.session, name)(*args)
             except Exception as problem:  # noqa: BLE001
                 if name != "stop":
                     self._emit(self.status_in, {"state": "error", "error": str(problem)})
@@ -17925,6 +17931,10 @@ class CastWindow(QDialog):
             self.volume.setValue(max(0, min(100, int(volume))))
         if status.get("muted") is not None:
             self.mute.setChecked(bool(status.get("muted")))
+        if status.get("final"):   # relácia skončila: okno ostane s posledným stavom, ale počítač už smie zaspať
+            ACTIVE_CASTS.discard(self)
+            if SCHEDULER is not None:
+                SCHEDULER.update_awake()
         if state in ("playing", "paused"):
             self.playing_seen = True
             self.hint_timer.stop()
@@ -17981,7 +17991,7 @@ class CastWindow(QDialog):
                 SCHEDULER.update_awake()
         worker = self.worker
         if wait and worker is not None and worker.is_alive():
-            worker.join(3.0)
+            worker.join(6.0)
         if worker is None or not worker.is_alive():
             shutil.rmtree(self.folder, ignore_errors=True)
         else:
@@ -20576,9 +20586,13 @@ class MainWindow(QMainWindow):
         if dialog.exec() != QDialog.DialogCode.Accepted or dialog.choice is None:
             return
         if self.cast_window is not None:
-            self.cast_window.shutdown()
-            self.cast_window.close()
-        self.cast_window = CastWindow(self, dialog.choice, items, dialog.transcode, skipped)
+            old = self.cast_window
+            old.shutdown()
+            old.close()
+            previous = old.worker
+        else:
+            previous = None
+        self.cast_window = CastWindow(self, dialog.choice, items, dialog.transcode, skipped, previous)
         self.cast_window.show()
         self.cast_window.raise_()
         self.cast_window.activateWindow()

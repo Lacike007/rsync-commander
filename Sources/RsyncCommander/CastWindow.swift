@@ -157,6 +157,8 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
 
     private var client: CastClient?
     private var tempFolder: String?
+    private var preparing = false   // príprava snímkov beží: ďalšie Poslať (dvojklik) sa ignoruje
+    private var engineErrored = false   // motor ohlásil chybu: nápoveda o firewalle ju nesmie prepísať
     private var activity: NSObjectProtocol?
     private var sources: [String] = []
     private var skipped = 0
@@ -189,6 +191,20 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
     private var deviceName = ""
 
     var isActive: Bool { client != nil }
+
+    // Háčiky pre --cast-selftest (bez motora na sieti a bez výberu myšou)
+    func selftestOpen(client c: CastClient, sources list: [String]) {
+        shutdown()
+        sources = list
+        wire(c)
+        client = c
+        showDeviceWindow()
+    }
+    func selftestAdd(_ device: CastDevice) { addDevice(device); deviceTable.selectRowIndexes([0], byExtendingSelection: false); updateDeviceButtons() }
+    func selftestSend() { sendClicked() }
+    var selftestState: (generation: Int, awake: Bool, hasControl: Bool, deviceColumns: Int, playlistColumns: Int, sendEnabled: Bool, temp: String?) {
+        (generation, activity != nil, controlWindow != nil, deviceTable.tableColumns.count, playlistTable.tableColumns.count, sendButton.isEnabled, tempFolder)
+    }
 
     // MARK: Začiatok
 
@@ -251,7 +267,7 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         let name = NSTableColumn(identifier: .init("name")); name.title = L("Zariadenie"); name.width = 260
         let model = NSTableColumn(identifier: .init("model")); model.title = L("Model"); model.width = 150
         let kind = NSTableColumn(identifier: .init("kind")); kind.title = L("Typ"); kind.width = 90
-        for column in [name, model, kind] { deviceTable.addTableColumn(column) }
+        if deviceTable.tableColumns.isEmpty { for column in [name, model, kind] { deviceTable.addTableColumn(column) } }   // tabuľka je jedináčik: stĺpce sa pridajú raz
         deviceTable.dataSource = self
         deviceTable.delegate = self
         deviceTable.allowsEmptySelection = true
@@ -322,12 +338,12 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
     }
 
     private func updateDeviceButtons() {
-        sendButton.isEnabled = deviceTable.selectedRow >= 0 && client?.isRunning == true
-        refreshButton.isEnabled = !discovering && client?.isRunning == true
+        sendButton.isEnabled = !preparing && deviceTable.selectedRow >= 0 && client?.isRunning == true
+        refreshButton.isEnabled = !preparing && !discovering && client?.isRunning == true
     }
 
     private func engineError(_ message: String) {
-        if controlWindow != nil { statusLabel.stringValue = message; statusLabel.textColor = .systemRed }
+        if controlWindow != nil { engineErrored = true; statusLabel.stringValue = message; statusLabel.textColor = .systemRed }
         else if deviceWindow != nil { deviceNote.stringValue = message }
     }
 
@@ -337,7 +353,9 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
 
     @objc private func sendClicked() {
         let row = deviceTable.selectedRow
-        guard row >= 0, row < devices.count, let c = client else { return }
+        guard sendButton.isEnabled, !preparing, row >= 0, row < devices.count, let c = client else { return }
+        preparing = true
+        removeTemp()   // nikdy nenechať pozostatok po staršom pokuse
         let device = devices[row]
         UserDefaults.standard.set(device.id, forKey: "castLastDeviceID")
         UserDefaults.standard.set(device.name, forKey: "castLastDeviceName")
@@ -350,6 +368,7 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         do {
             try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         } catch {
+            preparing = false
             alert(error.localizedDescription)
             updateDeviceButtons()
             return
@@ -367,11 +386,13 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
                 switch result {
                 case .failure(let error):
                     let message = (error as? CastPrepare.Failure)?.message ?? error.localizedDescription
+                    self.preparing = false
                     self.removeTemp()
                     self.alert(message)
                     self.updateDeviceButtons()
                     self.deviceNote.stringValue = ""
                 case .success(let prepared):
+                    self.preparing = false
                     self.items = prepared
                     self.openControl(device: device)
                     c.send(["cmd": "start", "device": device.id, "items": prepared.map { $0.path }, "transcode": transcode,
@@ -390,6 +411,7 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         closing?.close()
         deviceName = device.name
         everPlayed = false
+        engineErrored = false
         lastStatus = CastStatus()
         let window = CastKeyWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 520),
                                    styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -440,7 +462,7 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         volumeRow.spacing = 8
 
         let column = NSTableColumn(identifier: .init("item")); column.title = L("Zoznam"); column.width = 500
-        playlistTable.addTableColumn(column)
+        if playlistTable.tableColumns.isEmpty { playlistTable.addTableColumn(column) }   // jedináčik: stĺpec sa pridá raz
         playlistTable.dataSource = self
         playlistTable.delegate = self
         playlistTable.target = self
@@ -467,7 +489,7 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         // Ak sa do 10 sekúnd nezačne prehrávať, pravdepodobne ho blokuje firewall.
         firewallTimer?.invalidate()
         firewallTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: false) { [weak self] _ in
-            guard let self, !self.everPlayed, self.lastStatus.error.isEmpty, self.controlWindow != nil else { return }
+            guard let self, !self.everPlayed, self.lastStatus.error.isEmpty, !self.engineErrored, self.controlWindow != nil else { return }
             self.statusLabel.stringValue = L("Televízor sa k tomuto počítaču nedostane – povoľte prichádzajúce spojenia pre Python (macOS sa môže opýtať) vo firewalle a skontrolujte, či sú oba v tej istej sieti.")
             self.statusLabel.textColor = .systemOrange
         }
@@ -484,9 +506,10 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
         }
     }
 
-    private func apply(_ s: CastStatus) {
+    func apply(_ s: CastStatus) {
         guard controlWindow != nil else { return }
         lastStatus = s
+        if s.isFinal { keepAwake(false) }   // relácia skončila: okno ostane s posledným stavom, počítač už smie zaspať
         if s.state == "playing" { everPlayed = true }
         if !s.title.isEmpty {
             titleLabel.stringValue = (s.count > 1 ? "\(s.index + 1)/\(s.count)  " : "") + s.title
@@ -566,6 +589,7 @@ final class CastController: NSObject, NSWindowDelegate, NSTableViewDataSource, N
     /// Zastaví prehrávanie, zabije podproces, zmaže snímky, uvoľní uspávanie. Bezpečné volať opakovane.
     func shutdown() {
         generation += 1
+        preparing = false
         firewallTimer?.invalidate()
         firewallTimer = nil
         let c = client

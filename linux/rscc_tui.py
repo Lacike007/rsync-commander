@@ -3080,6 +3080,7 @@ class CastControlScreen(Dialog):
         try:
             self.session = engine.CastSession(self.device, self.paths, ffmpeg=engine.find_tool("ffmpeg"), ffprobe=engine.find_tool("ffprobe"),
                                               on_status=on_status, transcode=self.transcode)
+            # Počítač ostane hore po celý život procesu rscc (rovnako ako pri prenosoch), aj po "final" stave relácie.
             core.keep_awake()
             self.app.cast_screens.add(self)
             self.session.start()

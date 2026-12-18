@@ -33,6 +33,7 @@ struct CastStatus: Equatable {
     var device = ""
     var error = ""
     var hint = ""
+    var isFinal = false   // relácia skončila (server zavretý, zariadenie zastavené)
 
     private static func number(_ value: Any?) -> Double? {
         guard let n = value as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID() else { return nil }
@@ -54,6 +55,7 @@ struct CastStatus: Equatable {
         s.device = FileInfo.clean((body["device"] as? String) ?? "")
         s.error = FileInfo.clean((body["error"] as? String) ?? "", limit: 200)
         s.hint = FileInfo.clean((body["hint"] as? String) ?? "", limit: 300)
+        s.isFinal = (body["final"] as? Bool) == true
         return s
     }
 }
