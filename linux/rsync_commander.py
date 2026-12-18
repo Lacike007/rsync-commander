@@ -731,7 +731,10 @@ EN = {
     "Kôš nie je k dispozícii": "The trash is not available",
     "Tieto položky sa nedajú presunúť do koša. Zmazať ich natrvalo?": "These items cannot be moved to the trash. Delete them permanently?",
     "Zmazať natrvalo": "Delete Permanently",
-    "Pripojiť sa k serveru": "Connect to Server", "Server:": "Server:", "Používateľ:": "User:", "Priečinok:": "Folder:",
+    "Pripojiť sa k serveru": "Connect to Server",
+    "Overiť znova": "Check again", "overuje sa…": "checking…", "odpovedá": "answers", "neodpovedá": "does not answer",
+    "cez ProxyJump/ProxyCommand – neoverené": "via ProxyJump/ProxyCommand – not checked",
+    "Skúsi obyčajné TCP spojenie na port SSH servera; neprihlasuje sa a nič neposiela": "Tries a plain TCP connection to the server's SSH port; it does not log in and sends nothing", "Server:": "Server:", "Používateľ:": "User:", "Priečinok:": "Folder:",
     "Neplatný názov servera": "Invalid server name",
     "Prenos beží": "A transfer is running", "Naozaj skončiť? Prenos sa zruší.": "Quit anyway? The transfer will be cancelled.",
     "Rozdiely": "Differences", "Prenos": "Transfer", "Čaká vo fronte: %d": "Queued: %d",
@@ -16551,6 +16554,112 @@ class NearbySearch(QObject):
     found = Signal(object)
 
 
+class PingResult(QObject):
+    """Výsledok kontroly dostupnosti servera pre jedno okno „Pripojiť sa k serveru“ (zanikne s ním)."""
+    done = Signal(int, str)
+
+
+class ServerPing:
+    """Odpovedá SSH port servera? Obyčajné TCP spojenie na adresu a port, ktoré by použilo aj ssh (`ssh -G`);
+    neprihlasuje sa a nič sa neposiela. Server za ProxyJump / ProxyCommand sa neskúša. To isté robí
+    ServerPing.swift na macOS."""
+    TIMEOUT = 2.0
+    CONCURRENCY = 8
+    TOTAL_LIMIT = 8.0
+    # Stavy: "checking", "answers", "silent", "proxy"
+    LOOK = {"checking": ("#888888", "overuje sa…"), "answers": ("#2e9e44", "odpovedá"),
+            "silent": ("#d33a3a", "neodpovedá"), "proxy": ("#e0902a", "cez ProxyJump/ProxyCommand – neoverené")}
+
+    @staticmethod
+    def valid_alias(alias: str) -> bool:
+        """Meno z konfigurácie ssh (alebo `používateľ@server`): nie pomlčka na začiatku (ssh by ho vzal ako voľbu),
+        žiadne medzery ani riadiace znaky."""
+        return bool(alias) and len(alias.encode("utf-8", "replace")) <= 255 and not alias.startswith("-") \
+            and not any(c.isspace() or unicodedata.category(c) == "Cc" for c in alias)
+
+    @staticmethod
+    def parse_config(output: str, fallback_host: str) -> tuple[str, int, bool]:
+        """Výstup `ssh -G`: (hostname, port, ProxyJump alebo ProxyCommand)."""
+        options: dict[str, str] = {}
+        for line in output.splitlines():
+            key, space, value = line.partition(" ")
+            if space and key.lower() not in options:
+                options[key.lower()] = value.strip()
+        proxy = any(options.get(k, "none").lower() not in ("", "none") for k in ("proxyjump", "proxycommand"))
+        port = options.get("port", "")
+        number = int(port) if port.isdigit() and 1 <= int(port) <= 65535 else 22
+        return options.get("hostname") or fallback_host, number, proxy
+
+    @staticmethod
+    def resolve(alias: str) -> tuple[str, int, bool]:
+        """Kam by sa ssh pripojilo. Keď `ssh -G` zlyhá, ostane meno a port 22."""
+        plain = alias.rpartition("@")[2]
+        if not ServerPing.valid_alias(alias):
+            return plain, 22, False
+        try:
+            result = subprocess.run([ssh_tool(), "-G", "--", alias], capture_output=True, text=True, timeout=5,
+                                    stdin=subprocess.DEVNULL, **({"creationflags": 0x08000000} if ON_WINDOWS else {}))
+        except (OSError, subprocess.SubprocessError):
+            return plain, 22, False
+        if result.returncode != 0:
+            return plain, 22, False
+        return ServerPing.parse_config(result.stdout, plain)
+
+    @staticmethod
+    def probe(host: str, port: int, timeout: float = TIMEOUT) -> bool:
+        """Obyčajné TCP spojenie s časovým limitom; hneď sa zatvorí."""
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return True
+        except (OSError, ValueError):
+            return False
+
+    @staticmethod
+    def check(alias: str, port: int | None = None) -> str:
+        """Stav jedného servera: "answers", "silent" alebo "proxy" (blokuje; volať mimo hlavného vlákna)."""
+        if not ServerPing.valid_alias(alias):
+            return "silent"
+        host, number, proxy = ServerPing.resolve(alias)
+        if proxy:
+            return "proxy"
+        if port and 1 <= port <= 65535:
+            number = port
+        return "answers" if ServerPing.probe(host, number) else "silent"
+
+    @staticmethod
+    def check_all(items: list, each) -> None:
+        """Skontroluje viac serverov naraz (najviac CONCURRENCY súčasne, celé najviac TOTAL_LIMIT sekúnd).
+        `each(index, status)` sa volá z pracovného vlákna; čo nestihne, je „neodpovedá“. Blokuje."""
+        lock = threading.Lock()
+        finished: set[int] = set()
+        gate = threading.Semaphore(ServerPing.CONCURRENCY)
+        threads = []
+
+        def report(index: int, status: str) -> None:
+            with lock:
+                if index in finished:
+                    return
+                finished.add(index)
+            each(index, status)
+
+        def work(index: int, alias: str, port) -> None:
+            try:
+                report(index, ServerPing.check(alias, port))
+            finally:
+                gate.release()
+        deadline = time.monotonic() + ServerPing.TOTAL_LIMIT
+        for index, (alias, port) in enumerate(items):
+            if not gate.acquire(timeout=max(0.0, deadline - time.monotonic())):
+                break
+            thread = threading.Thread(target=work, args=(index, alias, port), daemon=True)
+            thread.start()
+            threads.append(thread)
+        for thread in threads:
+            thread.join(max(0.0, deadline - time.monotonic()))
+        for index in range(len(items)):
+            report(index, "silent")
+
+
 class Discovery:
     """Počítače v miestnej sieti ohlásené cez mDNS / DNS-SD (SSH, SFTP, SMB) – malý klient bez ďalších knižníc.
     Otázka ide z obyčajného portu, takže zariadenia odpovedajú priamo naň (RFC 6762, 6.7). To isté ako
@@ -22245,6 +22354,7 @@ class MainWindow(QMainWindow):
                 server.setText(host)
                 kind.setCurrentIndex(1 if service == "smb" else 0)
                 port.setText(str(number) if service == "ssh" and number != 22 else "")
+                port.editingFinished.emit()   # overí sa, či server odpovedá
             menu.addAction(title).triggered.connect(choose)
         if menu.isVisible():
             menu.adjustSize()
@@ -22322,6 +22432,58 @@ class MainWindow(QMainWindow):
         server_row.addWidget(server, 1)
         server_row.addWidget(nearby)
         form.addRow(T("Server:"), server_row)
+        # Odpovedá SSH port servera? Obyčajné TCP spojenie na pozadí, nič sa neprihlasuje.
+        ping_label = QLabel()
+        ping_label.setTextFormat(Qt.TextFormat.RichText)
+        ping_button = QPushButton(T("Overiť znova"))
+        ping_button.setAutoDefault(False)
+        ping_button.setToolTip(T("Skúsi obyčajné TCP spojenie na port SSH servera; neprihlasuje sa a nič neposiela"))
+        ping_row = QHBoxLayout()
+        ping_row.setContentsMargins(0, 0, 0, 0)
+        ping_row.addWidget(ping_label, 1)
+        ping_row.addWidget(ping_button)
+        form.addRow("", ping_row)
+        pinger = PingResult(dialog)
+        ping_state = {"generation": 0, "open": True}
+
+        def ping_show(status: str) -> None:
+            colour, text = ServerPing.LOOK[status]
+            ping_label.setText(f'<span style="color:{colour}">●</span> {html.escape(T(text))}')
+
+        def recheck() -> None:
+            ping_state["generation"] += 1
+            generation = ping_state["generation"]
+            host, login = server.text().strip(), user.text().strip()
+            if kind.currentIndex() != 0 or not host or not ServerPing.valid_alias(host):
+                ping_label.clear()
+                ping_button.setEnabled(kind.currentIndex() == 0)
+                return
+            if login and "@" not in host and valid_host(f"{login}@{host}"):
+                host = f"{login}@{host}"
+            number = int(port.text().strip()) if port.text().strip().isdigit() else None
+            ping_show("checking")
+            ping_button.setEnabled(False)
+
+            def work() -> None:
+                ServerPing.check_all([(host, number)], lambda _i, status: emit(generation, status))
+
+            def emit(gen: int, status: str) -> None:
+                try:
+                    pinger.done.emit(gen, status)
+                except RuntimeError:  # okno sa medzitým zavrelo
+                    pass
+            threading.Thread(target=work, daemon=True).start()
+
+        def ping_done(generation: int, status: str) -> None:
+            if ping_state["open"] and generation == ping_state["generation"]:
+                ping_show(status)
+                ping_button.setEnabled(True)
+        pinger.done.connect(ping_done)
+        ping_button.clicked.connect(recheck)
+        server.editingFinished.connect(recheck)
+        user.editingFinished.connect(recheck)
+        port.editingFinished.connect(recheck)
+        kind.currentIndexChanged.connect(lambda _i: recheck())
         form.addRow(T("Používateľ:"), user)
         form.addRow(T("Port:"), port)
         form.addRow(T("Kľúčový súbor:"), key_row)
@@ -22344,7 +22506,9 @@ class MainWindow(QMainWindow):
         layout.addWidget(buttons)
         dialog.resize(540, dialog.sizeHint().height())
         server.setFocus()
+        recheck()
         accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        ping_state["open"] = False   # neskoré výsledky kontroly sa zahodia
         if from_filezilla["chosen"]:
             self.import_filezilla()
             return

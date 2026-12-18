@@ -62,6 +62,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     /// Polia okna „Pripojiť sa k serveru“, ktoré vyplní hľadanie v sieti.
     private var discoveryFields: (kind: NSPopUpButton, server: NSTextField, port: NSTextField, button: NSButton)?
     private var discovery: Discovery?
+    /// Číslo kontroly dostupnosti servera v okne „Pripojiť sa k serveru“; zavretie okna ho zvýši, takže neskorý výsledok sa zahodí.
+    private var pingGeneration = 0
+    private var pingRecheck: (() -> Void)?
+    private var pingObservers: [NSObjectProtocol] = []
     private var compare: CompareController?
     /// Počet rozbaľovaní z archívu, ktoré práve bežia (stráž vymazania a premenovania zariadenia).
     private var extracting = 0
@@ -1926,6 +1930,54 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         serverRow.orientation = .horizontal
         serverRow.spacing = 6
         discoveryFields = (kind, server, port, nearby)
+        // Odpovedá SSH port servera? Obyčajné TCP spojenie na pozadí, nič sa neprihlasuje.
+        let pingLabel = NSTextField(labelWithString: "")
+        pingLabel.lineBreakMode = .byTruncatingTail
+        let pingButton = NSButton(title: L("Overiť znova"), target: self, action: #selector(recheckPing))
+        pingButton.bezelStyle = .rounded
+        pingButton.controlSize = .small
+        pingButton.toolTip = L("Skúsi obyčajné TCP spojenie na port SSH servera; neprihlasuje sa a nič neposiela")
+        let pingRow = NSStackView(views: [pingLabel, pingButton])
+        pingRow.orientation = .horizontal
+        pingRow.spacing = 8
+        pingGeneration += 1
+        func recheck() {
+            pingGeneration += 1
+            let generation = pingGeneration
+            var host = server.stringValue.trimmingCharacters(in: .whitespaces)
+            let login = user.stringValue.trimmingCharacters(in: .whitespaces)
+            if kind.indexOfSelectedItem != 0 || host.isEmpty || !ServerPing.isValidAlias(host) {
+                pingLabel.stringValue = ""
+                pingButton.isEnabled = kind.indexOfSelectedItem == 0
+                return
+            }
+            if !login.isEmpty && !host.contains("@") && SSH.isValidHost("\(login)@\(host)") { host = "\(login)@\(host)" }
+            let number = Int(port.stringValue.trimmingCharacters(in: .whitespaces))
+            func show(_ status: ServerPing.Status) {
+                let look = ServerPing.description(status)
+                let text = NSMutableAttributedString(string: "● ", attributes: [.foregroundColor: look.color])
+                text.append(NSAttributedString(string: look.text, attributes: [.foregroundColor: NSColor.secondaryLabelColor]))
+                pingLabel.attributedStringValue = text
+            }
+            show(.checking)
+            pingButton.isEnabled = false
+            ServerPing.checkAll([(host, number)]) { [weak self] _, status in
+                DispatchQueue.main.async {
+                    guard let self, self.pingGeneration == generation, self.discoveryFields != nil else { return }
+                    show(status)
+                    pingButton.isEnabled = true
+                }
+            }
+        }
+        pingRecheck = recheck
+        // Po úprave servera alebo portu sa overí znova (Enter v poli ostáva na „Pripojiť“).
+        for field in [server, port, user] {
+            pingObservers.append(NotificationCenter.default.addObserver(forName: NSControl.textDidEndEditingNotification, object: field, queue: .main) { [weak self] _ in
+                self?.pingRecheck?()
+            })
+        }
+        kind.target = self
+        kind.action = #selector(recheckPing)
 
         if let current = RemoteLocation(pane.path) {
             let parts = current.host.split(separator: "@", maxSplits: 1).map(String.init)
@@ -1945,6 +1997,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let grid = NSGridView(views: [
             [label(L("Typ:")), kind],
             [label("Server:"), serverRow],
+            [NSGridCell.emptyContentView, pingRow],
             [label(L("Používateľ:")), user],
             [label("Port:"), port],
             [label(L("Kľúčový súbor:")), keyRow],
@@ -1967,12 +2020,17 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             alert.addButton(withTitle: L("Importovať z FileZilly…"))
         }
         alert.window.initialFirstResponder = server
+        recheck()
 
         alert.beginKeyedSheet(for: window) { [weak self] response in
             guard let self else { return }
             self.keyField = nil
             self.discoveryFields = nil
             self.discovery = nil
+            self.pingGeneration += 1
+            self.pingRecheck = nil
+            self.pingObservers.forEach { NotificationCenter.default.removeObserver($0) }
+            self.pingObservers = []
             if response == .alertThirdButtonReturn {
                 DispatchQueue.main.async { self.importFromFileZilla() }
                 return
@@ -2092,7 +2150,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         fields.server.stringValue = item.host
         fields.kind.selectItem(at: item.kind == "smb" ? 1 : 0)
         fields.port.stringValue = item.kind == "ssh" && item.port != 22 ? "\(item.port)" : ""
+        pingRecheck?()
     }
+
+    @objc private func recheckPing() { pingRecheck?() }
 
     @objc private func chooseKeyFile() {
         let panel = NSOpenPanel()
