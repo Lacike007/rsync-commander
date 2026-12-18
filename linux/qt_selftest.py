@@ -1494,13 +1494,14 @@ def pdf_password_not_in_command_line() -> None:
         return real_run(command, *a, **k)
     rc.subprocess.run = spy
     dirs: list = []
-    real_mkstemp = rc.tempfile.mkstemp
+    real_mkdtemp = rc.tempfile.mkdtemp
 
-    def spy_mkstemp(*a, **k):
+    def spy_mkdtemp(*a, **k):
+        made = real_mkdtemp(*a, **k)
         if k.get("prefix") == "rsc-pw-":
-            dirs.append(k.get("dir"))
-        return real_mkstemp(*a, **k)
-    rc.tempfile.mkstemp = spy_mkstemp
+            dirs.append(made)
+        return made
+    rc.tempfile.mkdtemp = spy_mkdtemp
     try:
         locked = rc.pdf_lock([str(base / "pdf-qpdf" / "zmluva.pdf")], "tajneHesloXYZ")
         rc.pdf_unlock(locked, "tajneHesloXYZ")
@@ -1509,8 +1510,10 @@ def pdf_password_not_in_command_line() -> None:
         rc.pdf_lock([str(odd)], "tajneHesloXYZ")
     finally:
         rc.subprocess.run = real_run
-        rc.tempfile.mkstemp = real_mkstemp
-    check(len(dirs) >= 3 and all(d and Path(d).name.startswith(".rsc-pack-") for d in dirs), f"PDF: súbor s heslom vzniká v súkromnom pracovnom priečinku {dirs[:1]}")
+        rc.tempfile.mkdtemp = real_mkdtemp
+    pdf_folder = str(base / "pdf-qpdf")
+    check(len(dirs) >= 3 and all(os.path.dirname(d) == tempfile.gettempdir() and not d.startswith(pdf_folder) and not os.path.exists(d) for d in dirs),
+          f"PDF: súbor s heslom vzniká v súkromnom priečinku v systémovom /tmp (nie vedľa PDF) a po behu zmizne {dirs[:1]}")
     check(seen and not any("tajneHesloXYZ" in part for command in seen for part in command), "PDF: qpdf dostane heslo len zo súboru, nie z príkazového riadku")
 
 
@@ -1671,6 +1674,100 @@ else:
                 check("Ghostscript" in str(error) and rc.ghostscript_tool() is None, "PDF: bez Ghostscriptu zrozumiteľná chyba")
         finally:
             os.environ.pop("RSC_GS", None)
+
+# Kolo 2 bezpečnostnej kontroly: odkazy, práva priečinka, miesto, neúspešná verzia, upratovanie, kontrola mimo hlavného vlákna.
+if not WIN and verify_pdf is not None and rc.pdf_tool_available():
+    from PySide6.QtGui import QImage
+    r2 = base / "pdf-round2"
+    r2.mkdir()
+    doc = r2 / "doc.pdf"
+    rc.images_to_pdf([QImage(80, 60, QImage.Format.Format_RGB32)], str(doc))
+    # L1: priečinok so stranami z originálu 0444 má 0700 bit.
+    doc.chmod(0o444)
+    split_dir = rc.pdf_split([str(doc)])[0]
+    check(os.stat(split_dir).st_mode & 0o700 == 0o700, f"PDF: priečinok z originálu 0444 má 0700 bit ({oct(os.stat(split_dir).st_mode & 0o777)})")
+    doc.chmod(0o644)
+    # M1 + L3: odkaz (relatívny aj absolútny) sa zmenšuje z kópie obsahu; málo miesta sa odmietne.
+    probe = r2 / "gs-probe"
+    probe.write_text("#!/bin/sh\ncase \"$1\" in --version) echo 10.04.0; exit 0;; esac\nfor a; do case \"$a\" in -sOutputFile=*) out=\"${a#-sOutputFile=}\";; esac; done\n"
+                     "{ [ -L source.pdf ] && echo link || echo regular; head -c 5 source.pdf; echo; } > '" + str(r2) + "/probe.txt'\nprintf x > \"$out\"\n")
+    probe.chmod(0o755)
+    sub = r2 / "odkazy"
+    sub.mkdir()
+    os.symlink("../doc.pdf", sub / "rel.pdf")
+    os.symlink(str(doc), sub / "abs.pdf")
+    os.environ["RSC_GS"] = str(probe)
+    try:
+        for name in ("rel.pdf", "abs.pdf"):
+            made = rc.pdf_compress([str(sub / name)], "small")
+            check(len(made) == 1 and (r2 / "probe.txt").read_text().startswith("regular\n%PDF-"), f"PDF: odkaz {name}: gs dostal obyčajný súbor s obsahom PDF")
+        real_usage = rc.shutil.disk_usage
+        rc.shutil.disk_usage = lambda folder: type("U", (), {"free": 10, "total": 1, "used": 0})()
+        names_before = sorted(p.name for p in r2.iterdir())
+        try:
+            fails("PDF: zmenšenie bez miesta na disku", "voľného miesta", rc.pdf_compress, [str(doc)], "small")
+        finally:
+            rc.shutil.disk_usage = real_usage
+        check(sorted(p.name for p in r2.iterdir()) == names_before, "PDF: po odmietnutí zmenšenia pre miesto nič nezostalo")
+    finally:
+        os.environ.pop("RSC_GS", None)
+    # L5: neúspešné zisťovanie verzie sa nezapamätá (gs aj qpdf).
+    flaky = r2 / "gs-flaky"
+    flaky.write_text("#!/bin/sh\n[ -f '" + str(r2) + "/flaky-ok' ] && echo 10.04.0 || exit 1\n")
+    flaky.chmod(0o755)
+    check(rc.ghostscript_version(str(flaky)) == (), "PDF: verzia gs: prvé zisťovanie zlyhá")
+    (r2 / "flaky-ok").write_text("")
+    check(rc.ghostscript_version(str(flaky)) == (10, 4, 0), "PDF: verzia gs: neúspech sa nezapamätal")
+    fake_qpdf_dir = r2 / "qbin"
+    fake_qpdf_dir.mkdir()
+    fq = fake_qpdf_dir / "qpdf"
+    fq.write_text("#!/bin/sh\n[ -f '" + str(r2) + "/q-ok' ] && echo 'qpdf version 11.9.0' || exit 1\n")
+    fq.chmod(0o755)
+    real_which = rc.which_safe
+    rc.which_safe = lambda name, *a, **k: str(fq) if name == "qpdf" else real_which(name, *a, **k)
+    try:
+        check(rc.qpdf_version() == (), "PDF: verzia qpdf: prvé zisťovanie zlyhá")
+        (r2 / "q-ok").write_text("")
+        check(rc.qpdf_version() == (11, 9, 0), "PDF: verzia qpdf: neúspech sa nezapamätal")
+        old_key = [k for k in rc._QPDF_VERSIONS if k[0] == str(fq)]
+        fq.write_text("#!/bin/sh\necho 'qpdf version 12.0.0'   \n")
+        check(rc.qpdf_version() == (12, 0, 0) and old_key, "PDF: verzia qpdf: zmena programu (čas, veľkosť) sa prejaví")
+    finally:
+        rc.which_safe = real_which
+    # M2: upratovanie starých rsc-pw-* v systémovom dočasnom priečinku (len priečinky, nie odkazy).
+    stale = Path(tempfile.mkdtemp(prefix="rsc-pw-"))
+    fresh = Path(tempfile.mkdtemp(prefix="rsc-pw-"))
+    outside = r2 / "mimo"
+    outside.mkdir()
+    (outside / "x.txt").write_text("x")
+    (stale / "args.txt").write_text("-")
+    link = Path(tempfile.gettempdir()) / ("rsc-pw-link-" + str(os.getpid()))
+    os.symlink(outside, link)
+    long_ago = time.time() - 3 * 86400
+    os.utime(stale, (long_ago, long_ago))
+    os.utime(link, (long_ago, long_ago), follow_symlinks=False)
+    rc.clean_stale_scripts()
+    check(not stale.exists() and fresh.exists() and link.is_symlink() and (outside / "x.txt").exists(),
+          "PDF: upratovanie: starý rsc-pw-* sa zmazal; čerstvý, odkaz a jeho cieľ ostali")
+    shutil.rmtree(fresh, ignore_errors=True)
+    link.unlink()
+    # L4: počet strán a miesto sa zisťujú mimo hlavného vlákna; pýta sa v hlavnom.
+    seen_threads: list = []
+    asked: list = []
+    real_warn, real_question = rc.pdf_split_warnings, rc.QMessageBox.question
+    rc.pdf_split_warnings = lambda paths: (seen_threads.append(threading.current_thread()), ["„x.pdf“ má 999 strán."])[1]
+    rc.QMessageBox.question = staticmethod(lambda parent, title, text, *a, **k: (asked.append(threading.current_thread()), rc.QMessageBox.StandardButton.No)[1])
+    try:
+        window.left.quick_pdf_split([str(doc)])
+        for _ in range(100):
+            app.processEvents()
+            if asked:
+                break
+            time.sleep(0.02)
+    finally:
+        rc.pdf_split_warnings, rc.QMessageBox.question = real_warn, real_question
+    check(len(seen_threads) == 1 and seen_threads[0] is not threading.main_thread() and asked == [threading.main_thread()] and not window.left.quick_running,
+          "PDF: kontrola rozdelenia beží v pracovnom vlákne, otázka v hlavnom; po „Nie“ sa nič nespustí")
 
 # Rozdelenie: potvrdenie nad 200 strán a kontrola voľného miesta; verzia pypdf; place_free bez pevných odkazov.
 if verify_pdf is not None and rc.pdf_tool_available():

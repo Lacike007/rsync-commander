@@ -2067,6 +2067,8 @@ EN = {
         "Continue?",
     "Na disku nie je dosť voľného miesta na rozdelenie „%s“ (treba aspoň %s, voľné je %s).":
         "Not enough free space on the disk to split “%s” (at least %s needed, %s free).",
+    "Na disku nie je dosť voľného miesta na zmenšenie „%s“ (treba aspoň %s, voľné je %s).":
+        "Not enough free space on the disk to shrink “%s” (at least %s needed, %s free).",
     "Knižnica pypdf je príliš stará (treba 5.0 alebo novšiu). Aktualizujte ju príkazom pip install -U pypdf alebo nainštalujte qpdf.":
         "The pypdf library is too old (5.0 or newer is required). Update it with pip install -U pypdf or install qpdf.",
     "Heslo nesmie začínať pomlčkou: táto verzia qpdf to nevie. Zvoľte iné heslo alebo aktualizujte qpdf (treba 11.7).":
@@ -2399,10 +2401,10 @@ def clean_stale_scripts() -> None:
             elif entry.name.startswith(SelfUpdate.PREFIX) and entry.is_dir() and entry.stat().st_mtime < limit:
                 # Stiahnutý inštalátor z minulej aktualizácie (inštalátor sám seba zmazať nemôže).
                 shutil.rmtree(entry.path, ignore_errors=True)
-            elif entry.name.startswith("rsc-archive-") and entry.is_dir(follow_symlinks=False) \
+            elif entry.name.startswith(("rsc-archive-", "rsc-pw-")) and entry.is_dir(follow_symlinks=False) \
                     and entry.stat(follow_symlinks=False).st_mtime < limit \
                     and (ON_WINDOWS or entry.stat(follow_symlinks=False).st_uid == os.getuid()):
-                # Súbory, ktoré jadro rozbalilo z archívu na otvorenie či kopírovanie (jadro po sebe neupratuje).
+                # Súbory, ktoré jadro rozbalilo z archívu na otvorenie či kopírovanie (jadro po sebe neupratuje); zvyšky súborov s heslom pre qpdf.
                 shutil.rmtree(entry.path, ignore_errors=True)
     except OSError:
         pass
@@ -4358,23 +4360,31 @@ def _pdf_check_password(password: str) -> None:
         raise RuntimeError(T("Heslo nesmie obsahovať nový riadok."))
 
 
-_QPDF_VERSIONS: dict[str, tuple[int, ...]] = {}
+_QPDF_VERSIONS: dict[tuple, tuple[int, ...]] = {}
 
 
 def qpdf_version() -> tuple[int, ...]:
-    """Verzia qpdf (z `qpdf --version`), raz za beh; () keď sa nedá zistiť."""
+    """Verzia qpdf (z `qpdf --version`), raz za beh pre daný program (cesta, čas zmeny, veľkosť); () keď sa nedá zistiť.
+    Neúspešné zisťovanie sa nezapamätá: nabudúce sa skúsi znova."""
     qpdf = which_safe("qpdf")
     if not qpdf:
         return ()
-    if qpdf not in _QPDF_VERSIONS:
+    try:
+        info = os.stat(qpdf)
+        key = (qpdf, info.st_mtime_ns, info.st_size)
+    except OSError:
+        return ()
+    if key not in _QPDF_VERSIONS:
         try:
             out = subprocess.run([qpdf, "--version"], capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL,
                                  timeout=30, **NO_WINDOW).stdout
-            found = re.search(r"version\s+(\d+(?:\.\d+)*)", out)
-            _QPDF_VERSIONS[qpdf] = _version_tuple(found.group(1)) if found else ()
         except (OSError, subprocess.SubprocessError):
-            _QPDF_VERSIONS[qpdf] = ()
-    return _QPDF_VERSIONS[qpdf]
+            return ()
+        found = re.search(r"version\s+(\d+(?:\.\d+)*)", out)
+        if not found:
+            return ()
+        _QPDF_VERSIONS[key] = _version_tuple(found.group(1))
+    return _QPDF_VERSIONS[key]
 
 
 def _qpdf_lock_arguments(password: str) -> list[str]:
@@ -4387,27 +4397,28 @@ def _qpdf_lock_arguments(password: str) -> list[str]:
     return ["--encrypt", password, password, "256", "--"]
 
 
-def _qpdf_run(arguments: list[str], password: str = "", secret_dir: str | None = None) -> subprocess.CompletedProcess:
-    """qpdf; heslo ide cez súbor s právami 0600 (v súkromnom pracovnom priečinku `secret_dir`, ktorý sa maže celý),
-    po behu sa zmaže aj sám. Kód 3 (varovania) je v poriadku."""
+def _qpdf_run(arguments: list[str], password: str = "") -> subprocess.CompletedProcess:
+    """qpdf; heslo ide cez súbor s právami 0600 v súkromnom priečinku v systémovom dočasnom priečinku (nie vedľa PDF: tam môže
+    byť synchronizovaný alebo sieťový disk); po behu sa zmaže aj s priečinkom. Kód 3 (varovania) je v poriadku."""
     qpdf = which_safe("qpdf")
     if not qpdf:
         raise RuntimeError(T("Na úpravy PDF treba knižnicu pypdf alebo program qpdf (balík qpdf)."))
-    secret = None
+    secret_dir = None
     command = [qpdf]
     try:
         if password:
             _pdf_check_password(password)
-            handle, secret = tempfile.mkstemp(prefix="rsc-pw-", dir=secret_dir)   # mkstemp: práva 0600
+            secret_dir = tempfile.mkdtemp(prefix="rsc-pw-")   # mkdtemp: práva 0700
+            secret = os.path.join(secret_dir, "password")
+            handle = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
                 stream.write(password + "\n")
             command.append("--password-file=" + secret)
         command += arguments
         return subprocess.run(command, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, **NO_WINDOW)
     finally:
-        if secret:
-            with contextlib.suppress(OSError):
-                os.remove(secret)
+        if secret_dir:
+            shutil.rmtree(secret_dir, ignore_errors=True)
 
 
 def _qpdf_check(result: subprocess.CompletedProcess, path: str) -> None:
@@ -4503,13 +4514,13 @@ def _pdf_pages_into_qpdf(path: str, target: str, indexes: list[int]) -> None:
 
 def _pdf_match_mode(original: str, result: str, directory: bool = False) -> None:
     """Výsledok dostane práva originálu (len čítanie a zápis, bez x), aby z privátneho súboru nevznikla otvorenejšia kópia;
-    priečinok so stranami k tomu dostane x tam, kde je r. Na Windowse sa nerobí."""
+    priečinok so stranami k tomu dostane x tam, kde je r, a majiteľ vždy rwx. Na Windowse sa nerobí."""
     if ON_WINDOWS:
         return
     try:
         mode = os.stat(original).st_mode & 0o666
         if directory:
-            mode = (mode | ((mode & 0o444) >> 2)) & 0o777
+            mode = ((mode | ((mode & 0o444) >> 2)) | 0o700) & 0o777   # majiteľ vždy rwx: inak by sa do priečinka nedalo zapisovať
         os.chmod(result, mode)
     except OSError:
         pass
@@ -4700,15 +4711,16 @@ def pdf_lock(paths: list[str], password: str) -> list[str]:
             raise _pdf_crypto_missing()
         # Heslo ide v súbore s argumentmi (@súbor) s právami 0600; v ňom je len heslo, cesty idú ako obyčajné argumenty.
         lines = _qpdf_lock_arguments(password)   # pred súborom: odmietnuté heslo nenechá nič za sebou
-        handle, arguments = tempfile.mkstemp(prefix="rsc-pw-", dir=os.path.dirname(built))   # súkromný pracovný priečinok
+        secret_dir = tempfile.mkdtemp(prefix="rsc-pw-")   # súkromný (0700) priečinok v systémovom /tmp, nie vedľa PDF
         try:
+            arguments = os.path.join(secret_dir, "args.txt")
+            handle = os.open(arguments, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
             with os.fdopen(handle, "w", encoding="utf-8", newline="\n") as stream:
                 stream.write("\n".join(lines) + "\n")
             result = subprocess.run([which_safe("qpdf"), "@" + arguments, path, built], capture_output=True, text=True, errors="replace",
                                     stdin=subprocess.DEVNULL, **NO_WINDOW)
         finally:
-            with contextlib.suppress(OSError):
-                os.remove(arguments)
+            shutil.rmtree(secret_dir, ignore_errors=True)
         _qpdf_check(result, path)
     return [_pdf_single(path, T("zamknuté"), lambda built, p=path: build(p, built)) for path in paths]
 
@@ -4734,7 +4746,7 @@ def pdf_unlock(paths: list[str], password: str) -> list[str]:
                     raise
         if not which_safe("qpdf"):
             raise _pdf_crypto_missing()
-        result = _qpdf_run(["--decrypt", path, built], password, os.path.dirname(built))
+        result = _qpdf_run(["--decrypt", path, built], password)
         if result.returncode not in (0, 3) and "invalid password" in (result.stderr + result.stdout):
             raise RuntimeError(T("„%s“: heslo nesedí.") % os.path.basename(path))
         _qpdf_check(result, path)
@@ -4771,9 +4783,11 @@ def ghostscript_version(tool: str) -> tuple[int, ...]:
         try:
             out = subprocess.run([tool, "--version"], capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL,
                                  timeout=60, env=_gs_environment(), **NO_WINDOW).stdout
-            _GS_VERSIONS[key] = _version_tuple(out.strip().splitlines()[0]) if out.strip() else ()
         except (OSError, subprocess.SubprocessError):
-            _GS_VERSIONS[key] = ()
+            return ()   # neúspech sa nezapamätá: nabudúce sa skúsi znova
+        if not out.strip():
+            return ()
+        _GS_VERSIONS[key] = _version_tuple(out.strip().splitlines()[0])
     return _GS_VERSIONS[key]
 
 
@@ -4823,10 +4837,17 @@ def pdf_compress(paths: list[str], quality: str) -> list[str]:
         pdf_check_header(path)   # PostScript (aj polyglot) sa odmietne skôr, než ho čokoľvek otvorí
         pdf_page_count(path)   # zamknuté alebo pokazené PDF sa odmietne s jasnou správou
         folder, base = _pdf_names(path)
+        try:
+            original_size, free = os.path.getsize(path), shutil.disk_usage(folder).free
+        except OSError:
+            original_size, free = 0, None
+        if free is not None and free < 2 * original_size:
+            raise RuntimeError(T("Na disku nie je dosť voľného miesta na zmenšenie „%s“ (treba aspoň %s, voľné je %s).")
+                               % (name, human_size(2 * original_size), human_size(free)))
         work = _pdf_work(folder)
         try:
             source = os.path.join(work, "source.pdf")
-            shutil.copyfile(path, source)
+            shutil.copyfile(path, source)   # obsah (odkazy sa nasledujú) do nového súboru v súkromnom priečinku
             pdf_check_header(source)
             built = os.path.join(work, "result.pdf")
             command = [tool, "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.5",
@@ -4840,7 +4861,7 @@ def pdf_compress(paths: list[str], quality: str) -> list[str]:
             if done.returncode != 0 or after <= 0:
                 detail = (done.stderr or done.stdout).strip()[:400]
                 raise RuntimeError(T("„%s“ sa nepodarilo zmenšiť (Ghostscript).") % name + ("\n\n" + detail if detail else ""))
-            before = os.path.getsize(path)
+            before = os.path.getsize(source)
             if after >= before:
                 raise RuntimeError(T("„%s“ sa nezmenšilo (%d → %d bajtov), PDF je už optimalizované. Skúste menšiu kvalitu.") % (name, before, after))
             _pdf_match_mode(path, built)
@@ -6432,6 +6453,7 @@ class Pane(QWidget):
         self.table.dropped.connect(self._dropped)
         self.sizesReady.connect(self._sizes_ready)
         self.quickDone.connect(self._quick_done)
+        self.splitChecked.connect(self._split_checked)
         self.load_attempt = 0
         self.table.doubleClicked.connect(lambda _: self.open_current())
         self.table.keyPressed.connect(self._key)
@@ -7085,6 +7107,7 @@ class Pane(QWidget):
 
     sizesReady = Signal(int, dict, str)
     quickDone = Signal(str, list, str)
+    splitChecked = Signal(list, list)
 
     def quick_convert(self, images: list[str]) -> None:
         # Fotky HEIC z telefónu: bez libheif ich Qt neotvorí – ponúknuť doinštalovanie.
@@ -7161,10 +7184,27 @@ class Pane(QWidget):
     def quick_pdf_split(self, paths: list[str]) -> None:
         if not self._pdf_ready(paths, lambda: self.quick_pdf_split(paths)):
             return
-        warnings = pdf_split_warnings(paths)
+        # Počet strán a voľné miesto sa zisťujú v pracovnom vlákne (veľké PDF by zablokovalo okno); pýta sa až v hlavnom vlákne.
+        if self.quick_running:
+            self.flash(T("Pracujem…"))
+            return
+        self.quick_running = True
+        self.footer.setText(T("Pracujem…"))
+
+        def check() -> None:
+            try:
+                lines = pdf_split_warnings(paths)
+            except Exception:  # noqa: BLE001 – chybu ohlási až samo rozdelenie
+                lines = []
+            self.splitChecked.emit(paths, lines)
+        threading.Thread(target=check, daemon=True).start()
+
+    def _split_checked(self, paths: list, warnings: list) -> None:
+        self.quick_running = False
         if warnings:
             text = "\n".join(warnings) + "\n\n" + T("Pokračovať?")
             if QMessageBox.question(self, "Rsync Commander", text) != QMessageBox.StandardButton.Yes:
+                self.load()   # obnoví pätu po „Pracujem…“
                 return
         self.run_quick(lambda: pdf_split(paths))
 

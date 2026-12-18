@@ -91,7 +91,9 @@ enum PDFTools {
     static func base(of path: String) -> String { ((path as NSString).lastPathComponent as NSString).deletingPathExtension }
 
     /// Súkromný pracovný priečinok (0700, vytvorí ho mkdtemp) v cieľovom priečinku; volajúci ho vždy zmaže (defer).
+    /// Pred tým sa zmažú zvyšky starších (>24 h) po prerušenej práci.
     static func makeWork(in folder: String) throws -> String {
+        sweepStaleWork(in: folder)
         var template = Array(((folder as NSString).appendingPathComponent(".rsc-pack-XXXXXX")).utf8CString)
         guard mkdtemp(&template) != nil else {
             throw Failure(message: L("Priečinok sa nepodarilo vytvoriť.") + "\n\n" + String(cString: strerror(errno)))
@@ -99,13 +101,104 @@ enum PDFTools {
         return String(cString: template)
     }
 
+    /// Súkromný priečinok pre súbor s heslom v systémovom dočasnom priečinku (nie vedľa PDF: tam môže byť synchronizovaný
+    /// alebo sieťový disk). Zvyšky po páde zmaže `AppDelegate.sweepTemporaryFiles` (prefix „rsc-“).
+    static func makeSecretDir() throws -> String {
+        var template = Array((NSTemporaryDirectory() as NSString).appendingPathComponent("rsc-pw-XXXXXX").utf8CString)
+        guard mkdtemp(&template) != nil else {
+            throw Failure(message: L("Priečinok sa nepodarilo vytvoriť.") + "\n\n" + String(cString: strerror(errno)))
+        }
+        return String(cString: template)
+    }
+
+    /// Zmaže strom bez nasledovania odkazov: všetko ide cez deskriptory (openat/unlinkat); odkaz sa len odpojí.
+    private static func removeTree(parentFD: Int32, name: String) {
+        var info = stat()
+        guard fstatat(parentFD, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { return }
+        if (info.st_mode & S_IFMT) == S_IFDIR {
+            let fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            if fd >= 0 {
+                if let dir = fdopendir(dup(fd)) {
+                    var names: [String] = []
+                    while let entry = readdir(dir) {
+                        let n = withUnsafePointer(to: &entry.pointee.d_name) {
+                            $0.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) { String(cString: $0) }
+                        }
+                        if n != "." && n != ".." { names.append(n) }
+                    }
+                    closedir(dir)
+                    for n in names { removeTree(parentFD: fd, name: n) }
+                }
+                close(fd)
+            }
+            unlinkat(parentFD, name, AT_REMOVEDIR)
+        } else {
+            unlinkat(parentFD, name, 0)
+        }
+    }
+
+    /// Pracovné priečinky `.rsc-pack-*` a `.rsc-rotate-*` staršie ako 24 h: zvyšky prerušenej práce. Len skutočné priečinky
+    /// (nie odkazy) vlastnené týmto používateľom; maže sa cez deskriptory, takže odkaz vnútri nikam nevedie.
+    static func sweepStaleWork(in folder: String, olderThan age: TimeInterval = 86_400) {
+        let fd = Darwin.open(folder, O_RDONLY | O_DIRECTORY)
+        guard fd >= 0 else { return }
+        defer { close(fd) }
+        guard let dir = fdopendir(dup(fd)) else { return }
+        var names: [String] = []
+        while let entry = readdir(dir) {
+            let n = withUnsafePointer(to: &entry.pointee.d_name) {
+                $0.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) { String(cString: $0) }
+            }
+            if n.hasPrefix(".rsc-pack-") || n.hasPrefix(".rsc-rotate-") { names.append(n) }
+        }
+        closedir(dir)
+        let limit = Date().timeIntervalSince1970 - age
+        for n in names {
+            var info = stat()
+            guard fstatat(fd, n, &info, AT_SYMLINK_NOFOLLOW) == 0, (info.st_mode & S_IFMT) == S_IFDIR,
+                  info.st_uid == getuid(), Double(info.st_mtimespec.tv_sec) < limit else { continue }
+            removeTree(parentFD: fd, name: n)
+        }
+    }
+
+    /// Skopíruje OBSAH súboru (odkazy sa nasledujú) do nového súboru `destination` (O_EXCL | O_NOFOLLOW, 0600). Samotné
+    /// `copyItem` by skopírovalo odkaz ako odkaz: kontrola hlavičky a gs by potom mohli čítať rôzny obsah.
+    static func copyContent(from path: String, to destination: String) throws {
+        let input = Darwin.open(path, O_RDONLY)
+        guard input >= 0 else { throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nedá otvoriť ako PDF.")) }
+        defer { close(input) }
+        var info = stat()
+        guard fstat(input, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else {
+            throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nedá otvoriť ako PDF."))
+        }
+        let output = Darwin.open(destination, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard output >= 0 else {
+            throw Failure(message: L("PDF sa nepodarilo zapísať do „\((destination as NSString).deletingLastPathComponent)“.") + "\n\n" + String(cString: strerror(errno)))
+        }
+        defer { close(output) }
+        var buffer = [UInt8](repeating: 0, count: 1 << 20)
+        while true {
+            let n = read(input, &buffer, buffer.count)
+            if n < 0 { throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nedá otvoriť ako PDF.")) }
+            if n == 0 { break }
+            var done = 0
+            while done < n {
+                let w = buffer.withUnsafeBytes { write(output, $0.baseAddress! + done, n - done) }
+                if w <= 0 {
+                    throw Failure(message: L("PDF sa nepodarilo zapísať do „\((destination as NSString).deletingLastPathComponent)“.") + "\n\n" + String(cString: strerror(errno)))
+                }
+                done += w
+            }
+        }
+    }
+
     /// Výsledok dostane práva originálu (len čítanie a zápis), aby z privátneho súboru nevznikla otvorenejšia kópia;
-    /// priečinok so stranami k tomu dostane x tam, kde je r.
+    /// priečinok so stranami k tomu dostane x tam, kde je r, a majiteľ vždy rwx.
     static func matchMode(of original: String, to result: String, directory: Bool = false) {
         var info = stat()
         guard stat(original, &info) == 0 else { return }
         var mode = info.st_mode & 0o666
-        if directory { mode = (mode | ((mode & 0o444) >> 2)) & 0o777 }
+        if directory { mode = ((mode | ((mode & 0o444) >> 2)) | 0o700) & 0o777 }   // majiteľ vždy rwx (inak by sa do priečinka nedalo zapisovať)
         chmod(result, mode)
     }
 
@@ -170,12 +263,15 @@ enum PDFTools {
     private static let versionLock = NSLock()
     private static var versionCache: [String: [Int]] = [:]
 
-    /// Verzia programu z `--version`, raz za beh (podľa cesty); [] keď sa nedá zistiť.
+    /// Verzia programu z `--version`, raz za beh (podľa cesty a času zmeny); [] keď sa nedá zistiť. Neúspešné zisťovanie sa
+    /// nezapamätá (skúsi sa znova) a zámok sa počas behu programu nedrží.
     static func toolVersion(_ tool: String, environment: [String: String]? = nil) -> [Int] {
-        versionLock.lock(); defer { versionLock.unlock() }
         let mtime = ((try? FileManager.default.attributesOfItem(atPath: tool)[.modificationDate]) as? Date)?.timeIntervalSince1970 ?? 0
         let key = tool + "|\(mtime)"
-        if let known = versionCache[key] { return known }
+        versionLock.lock()
+        let known = versionCache[key]
+        versionLock.unlock()
+        if let known { return known }
         var found: [Int] = []
         if let result = try? run(tool, ["--version"], environment: environment, timeout: 60) {
             let line = result.output.split(separator: "\n").first.map(String.init) ?? ""
@@ -183,7 +279,9 @@ enum PDFTools {
             let token = line.split(separator: " ").last(where: { $0.first?.isNumber == true }).map(String.init) ?? line
             found = versionNumbers(token)
         }
-        versionCache[key] = found
+        if !found.isEmpty {
+            versionLock.lock(); versionCache[key] = found; versionLock.unlock()
+        }
         return found
     }
 
@@ -216,8 +314,10 @@ enum PDFTools {
     }
 
     private static func fmt(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
-    private static func fileSize(_ path: String) -> Int64 {
-        ((try? FileManager.default.attributesOfItem(atPath: path)[.size]) as? NSNumber)?.int64Value ?? 0
+    /// Veľkosť súboru; odkaz sa nasleduje (veľkosť cieľa, nie odkazu).
+    static func fileSize(_ path: String) -> Int64 {
+        var info = stat()
+        return stat(path, &info) == 0 ? Int64(info.st_size) : 0
     }
 
     static func checkSplitSpace(_ path: String, count: Int, folder: String) throws {
@@ -382,7 +482,10 @@ enum PDFTools {
             // Heslo ide len v súbore s argumentmi (0600) v súkromnom priečinku; cesty idú ako obyčajné argumenty.
             let lines = named ? ["--encrypt", "--user-password=" + password, "--owner-password=" + password, "--bits=256", "--"]
                               : ["--encrypt", password, password, "256", "--"]
-            let argfile = (work as NSString).appendingPathComponent("args.txt")
+            // Súbor s heslom nie je vedľa PDF (synchronizovaný či sieťový priečinok), ale v súkromnom priečinku v systémovom /tmp.
+            let secretDir = try makeSecretDir()
+            defer { try? FileManager.default.removeItem(atPath: secretDir) }
+            let argfile = (secretDir as NSString).appendingPathComponent("args.txt")
             guard FileManager.default.createFile(atPath: argfile, contents: Data((lines.joined(separator: "\n") + "\n").utf8),
                                                  attributes: [.posixPermissions: 0o600]) else {
                 throw Failure(message: L("PDF sa nepodarilo zapísať do „\(parent)“."))
@@ -473,13 +576,15 @@ enum PDFTools {
             try checkHeader(path)
             _ = try openReadable(path)
             let parent = folder(of: path)
+            let originalSize = fileSize(path)
+            if let free = freeSpace(parent), free < 2 * originalSize {
+                throw Failure(message: L("Na disku nie je dosť voľného miesta na zmenšenie „\(name)“ (treba aspoň \(fmt(2 * originalSize)), voľné je \(fmt(free)))."))
+            }
             let work = try makeWork(in: parent)
             defer { try? fm.removeItem(atPath: work) }
             let source = (work as NSString).appendingPathComponent("source.pdf")
             let result = (work as NSString).appendingPathComponent("result.pdf")
-            do { try fm.copyItem(atPath: path, toPath: source) } catch {
-                throw Failure(message: L("PDF sa nepodarilo zapísať do „\(parent)“.") + "\n\n" + error.localizedDescription)
-            }
+            try copyContent(from: path, to: source)   // obsah (nie odkaz); hlavička sa overuje na kópii, ktorú číta gs
             try checkHeader(source)
             let done = try run(tool, ["-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.5",
                                       "-dPDFSETTINGS=" + quality.setting, "-dDetectDuplicateImages=true", "-sOutputFile=result.pdf", "-f", "source.pdf"],
@@ -489,7 +594,7 @@ enum PDFTools {
                 let detail = done.output.trimmingCharacters(in: .whitespacesAndNewlines)
                 throw Failure(message: L("„\(name)“ sa nepodarilo zmenšiť (Ghostscript).") + (detail.isEmpty ? "" : "\n\n" + String(detail.prefix(400))))
             }
-            let before = (try? fm.attributesOfItem(atPath: path)[.size] as? Int) ?? 0
+            let before = Int(fileSize(source))
             guard after < before else {
                 throw Failure(message: L("„\(name)“ sa nezmenšilo (\(before) → \(after) bajtov), PDF je už optimalizované. Skúste menšiu kvalitu."))
             }

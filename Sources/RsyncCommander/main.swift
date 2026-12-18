@@ -2464,6 +2464,92 @@ func pdfToolsSelfTest() -> Bool {
     } catch { check(false, "náhradný gs: \(error.localizedDescription)") }
     unsetenv("RSYNCCOMMANDER_GS")
 
+    // Kolo 2 bezpečnostnej kontroly: odkazy, súbor s heslom mimo priečinka PDF, upratovanie, práva priečinka, miesto, neúspešná verzia.
+    do {
+        func mode(_ p: String) -> Int { ((try? fm.attributesOfItem(atPath: p)[.posixPermissions]) as? Int) ?? -1 }
+        func script(_ path: String, _ body: String) throws {
+            try body.write(toFile: path, atomically: true, encoding: .utf8)
+            try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        }
+        try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: source)
+        // M1: odkaz na PDF (relatívny aj absolútny): gs dostane skutočnú kópiu obsahu, hlavička sa overuje na nej.
+        let links = folder + "/odkazy"
+        try fm.createDirectory(atPath: links, withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: links + "/rel.pdf", withDestinationPath: "../foto.pdf")
+        try fm.createSymbolicLink(atPath: links + "/abs.pdf", withDestinationPath: big)
+        let shrink = folder + "/gs-small"
+        try script(shrink, "#!/bin/sh\ncase \"$1\" in --version) echo 10.04.0; exit 0;; esac\nfor a; do case \"$a\" in -sOutputFile=*) out=\"${a#-sOutputFile=}\";; esac; done\n{ [ -L source.pdf ] && echo link || echo regular; head -c 5 source.pdf; echo; } > '\(folder)/gsprobe.txt'\nprintf x > \"$out\"\n")
+        setenv("RSYNCCOMMANDER_GS", shrink, 1)
+        defer { unsetenv("RSYNCCOMMANDER_GS") }
+        for name in ["rel.pdf", "abs.pdf"] {
+            do {
+                let made = try PDFTools.compress([links + "/" + name], quality: .small)
+                let probe = (try? String(contentsOfFile: folder + "/gsprobe.txt", encoding: .utf8)) ?? ""
+                check(made.count == 1 && probe.hasPrefix("regular\n%PDF-"), "zmenšenie: odkaz \(name): gs dostal obyčajný súbor s obsahom PDF (\(probe.split(separator: "\n").first ?? ""))")
+            } catch { check(false, "zmenšenie: odkaz \(name): \(error.localizedDescription)") }
+        }
+        check(PDFTools.fileSize(links + "/abs.pdf") == PDFTools.fileSize(big) && PDFTools.fileSize(big) > 0, "veľkosť súboru: odkaz sa nasleduje")
+        // Odkaz na PostScript sa odmietne podľa obsahu cieľa (nie odkazu).
+        try fm.createSymbolicLink(atPath: links + "/poly.pdf", withDestinationPath: folder + "/poly.pdf")
+        fails("zmenšenie: odkaz na polyglot", containing: "nie je PDF") { try PDFTools.compress([links + "/poly.pdf"], quality: .small) }
+        // L3: málo voľného miesta → zmenšenie sa odmietne a nič nezostane.
+        let namesBefore = names()
+        PDFTools.freeSpace = { _ in 10 }
+        fails("zmenšenie: málo miesta na disku", containing: "voľného miesta") { try PDFTools.compress([big], quality: .small) }
+        PDFTools.freeSpace = { folder in ((try? FileManager.default.attributesOfFileSystem(forPath: folder)[.systemFreeSize]) as? NSNumber)?.int64Value }
+        check(names() == namesBefore, "zmenšenie: po odmietnutí pre miesto nič nezostalo")
+        unsetenv("RSYNCCOMMANDER_GS")
+
+        // M2: súbor s heslom pre qpdf nie je vedľa PDF, ale v súkromnom priečinku v systémovom dočasnom priečinku a po behu zmizne.
+        let spy = folder + "/qpdf-spy"
+        try script(spy, "#!/bin/sh\ncase \"$1\" in --version) echo 'qpdf version 11.9.0'; exit 0;; esac\necho \"$1\" > '\(folder)/argpath.txt'\ncat \"${1#@}\" > '\(folder)/argcontent.txt'\ncp \"$2\" \"$3\"\n")
+        setenv("RSYNCCOMMANDER_QPDF", spy, 1)
+        defer { unsetenv("RSYNCCOMMANDER_QPDF") }
+        let lockedHere = try PDFTools.lock([source], password: "tajne")
+        let argPath = String(((try? String(contentsOfFile: folder + "/argpath.txt", encoding: .utf8)) ?? "").dropFirst().dropLast())
+        let argDir = (argPath as NSString).deletingLastPathComponent
+        let tmpReal = (NSTemporaryDirectory() as NSString).resolvingSymlinksInPath
+        check(!lockedHere.isEmpty && !argPath.isEmpty && !argPath.hasPrefix(folder) && (argDir as NSString).resolvingSymlinksInPath.hasPrefix(tmpReal)
+              && (argDir as NSString).lastPathComponent.hasPrefix("rsc-pw-"), "zamknutie: súbor s heslom je v systémovom dočasnom priečinku, nie vedľa PDF (\(argPath))")
+        check(((try? String(contentsOfFile: folder + "/argcontent.txt", encoding: .utf8)) ?? "").contains("tajne") && !fm.fileExists(atPath: argDir),
+              "zamknutie: súbor s heslom mal heslo a po behu sa zmazal aj s priečinkom")
+        check(names().filter { $0.hasPrefix(".rsc-pack-") || $0.hasPrefix("args") }.isEmpty, "zamknutie: vedľa PDF nič nezostalo")
+        unsetenv("RSYNCCOMMANDER_QPDF")
+
+        // M2: upratovanie starých .rsc-pack-* (len skutočné priečinky vlastnené používateľom, bez nasledovania odkazov).
+        let sweep = folder + "/upratovanie"
+        let outside = folder + "/mimo"
+        try fm.createDirectory(atPath: outside, withIntermediateDirectories: true)
+        try "dôležité".write(toFile: outside + "/dolezite.txt", atomically: true, encoding: .utf8)
+        try fm.createDirectory(atPath: sweep + "/.rsc-pack-STARY/vnutri", withIntermediateDirectories: true)
+        try "x".write(toFile: sweep + "/.rsc-pack-STARY/vnutri/a.txt", atomically: true, encoding: .utf8)
+        try fm.createSymbolicLink(atPath: sweep + "/.rsc-pack-STARY/odkaz", withDestinationPath: outside)
+        try fm.createDirectory(atPath: sweep + "/.rsc-pack-NOVY", withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: sweep + "/.rsc-pack-ODKAZ", withDestinationPath: outside)
+        try fm.createDirectory(atPath: sweep + "/obycajny", withIntermediateDirectories: true)
+        let old = Date(timeIntervalSinceNow: -3 * 86_400)
+        for dir in [".rsc-pack-STARY", ".rsc-pack-NOVY", "obycajny"] { try fm.setAttributes([.modificationDate: old], ofItemAtPath: sweep + "/" + dir) }
+        try fm.setAttributes([.modificationDate: Date()], ofItemAtPath: sweep + "/.rsc-pack-NOVY")
+        _ = try PDFTools.makeWork(in: sweep).isEmpty
+        let left = ((try? fm.contentsOfDirectory(atPath: sweep)) ?? []).sorted()
+        check(!left.contains(".rsc-pack-STARY") && left.contains(".rsc-pack-NOVY") && left.contains(".rsc-pack-ODKAZ") && left.contains("obycajny"),
+              "upratovanie: starý pracovný priečinok sa zmazal, čerstvý, odkaz a cudzí priečinok ostali \(left)")
+        check(fm.fileExists(atPath: outside + "/dolezite.txt"), "upratovanie: odkaz vnútri sa nenasledoval (súbor mimo ostal)")
+
+        // L1: priečinok so stranami z originálu 0444 má vždy rwx pre majiteľa.
+        try fm.setAttributes([.posixPermissions: 0o444], ofItemAtPath: source)
+        let ro = try PDFTools.split([source])
+        check(mode(ro[0]) & 0o700 == 0o700, "rozdelenie: priečinok z originálu 0444 má 0700 bit (\(String(mode(ro[0]), radix: 8)))")
+        try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: source)
+
+        // L5: neúspešné zisťovanie verzie sa nezapamätá.
+        let flaky = folder + "/qpdf-flaky"
+        try script(flaky, "#!/bin/sh\n[ -f '\(folder)/flaky-ok' ] && echo 'qpdf version 11.9.0' || exit 1\n")
+        check(PDFTools.toolVersion(flaky).isEmpty, "verzia: prvé zisťovanie zlyhá")
+        fm.createFile(atPath: folder + "/flaky-ok", contents: Data())
+        check(PDFTools.toolVersion(flaky) == [11, 9, 0], "verzia: neúspech sa nezapamätal, ďalší pokus uspel")
+    } catch { check(false, "kolo 2: \(error.localizedDescription)") }
+
     check((try? Data(contentsOf: URL(fileURLWithPath: source))) == before, "originál ostal nezmenený")
     fails("nie je PDF", containing: "nedá otvoriť") {
         try "x".write(toFile: folder + "/zly.pdf", atomically: true, encoding: .utf8)

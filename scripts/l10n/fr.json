@@ -2428,6 +2428,7 @@
  "Hotový súbor sa nepodarilo uložiť: %@. Ostal v priečinku „%@“.": "Le fichier terminé n’a pas pu être enregistré : %@. Il est resté dans le dossier « %@ ».",
  "Knižnica pypdf je príliš stará (treba 5.0 alebo novšiu). Aktualizujte ju príkazom pip install -U pypdf alebo nainštalujte qpdf.": "La bibliothèque pypdf est trop ancienne (5.0 ou plus récente requise). Mettez-la à jour avec pip install -U pypdf ou installez qpdf.",
  "Na disku nie je dosť voľného miesta na rozdelenie „%@“ (treba aspoň %@, voľné je %@).": "Pas assez d’espace libre sur le disque pour diviser « %@ » (au moins %@ requis, %@ libre).",
+ "Na disku nie je dosť voľného miesta na zmenšenie „%@“ (treba aspoň %@, voľné je %@).": "Pas assez d’espace libre sur le disque pour réduire « %@ » (au moins %@ requis, %@ libre).",
  "Pokračovať?": "Continuer ?",
  "Rozdelenie môže zabrať až ~%@, voľných je %@.": "La division peut occuper jusqu’à ~%@, %@ libre.",
  "Skúsi obyčajné TCP spojenie na port SSH servera: preloží meno (DNS dotaz) a krátko sa pripojí; neprihlasuje sa a nič neposiela": "Tente une simple connexion TCP au port SSH du serveur : résout le nom (requête DNS) et se connecte brièvement ; ne s’identifie pas et n’envoie rien",

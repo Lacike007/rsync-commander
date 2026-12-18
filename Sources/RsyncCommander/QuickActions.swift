@@ -107,7 +107,7 @@ enum QuickActions {
         let job = (folder as NSString).appendingPathComponent("doc-" + UUID().uuidString.prefix(8))
         try fm.createDirectory(atPath: job, withIntermediateDirectories: true)
         let source = (job as NSString).appendingPathComponent("document." + (path as NSString).pathExtension.lowercased())
-        try fm.copyItem(atPath: path, toPath: source)
+        try PDFTools.copyContent(from: path, to: source)   // obsah, nie odkaz (relatívny odkaz by v pracovnom priečinku visel)
         let profileFolder = (folder as NSString).appendingPathComponent("profile")
         do {
             try lockDownOffice(profile: profileFolder)

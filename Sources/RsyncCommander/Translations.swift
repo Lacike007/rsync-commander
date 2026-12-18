@@ -3445,6 +3445,8 @@ enum Translations {
             "Ghostscript %@ is too old (10.03.1 or newer is required). Please update it.",
         "Na disku nie je dosť voľného miesta na rozdelenie „%@“ (treba aspoň %@, voľné je %@).":
             "Not enough free space on the disk to split “%@” (at least %@ needed, %@ free).",
+        "Na disku nie je dosť voľného miesta na zmenšenie „%@“ (treba aspoň %@, voľné je %@).":
+            "Not enough free space on the disk to shrink “%@” (at least %@ needed, %@ free).",
         "„%@“ má %@ strán. Rozdelením vznikne toľko súborov.":
             "“%@” has %@ pages. Splitting creates that many files.",
         "Pokračovať?":
@@ -5422,6 +5424,7 @@ enum Translations {
         "Hotový súbor sa nepodarilo uložiť: %@. Ostal ako „%@“.": "Le fichier terminé n’a pas pu être enregistré : %@. Il est resté sous le nom « %@ ».",
         "Hotový súbor sa nepodarilo uložiť: %@. Ostal v priečinku „%@“.": "Le fichier terminé n’a pas pu être enregistré : %@. Il est resté dans le dossier « %@ ».",
         "Na disku nie je dosť voľného miesta na rozdelenie „%@“ (treba aspoň %@, voľné je %@).": "Pas assez d’espace libre sur le disque pour diviser « %@ » (au moins %@ requis, %@ libre).",
+        "Na disku nie je dosť voľného miesta na zmenšenie „%@“ (treba aspoň %@, voľné je %@).": "Pas assez d’espace libre sur le disque pour réduire « %@ » (au moins %@ requis, %@ libre).",
         "Pokračovať?": "Continuer ?",
         "Rozdelenie môže zabrať až ~%@, voľných je %@.": "La division peut occuper jusqu’à ~%@, %@ libre.",
         "Skúsi obyčajné TCP spojenie na port SSH servera: preloží meno (DNS dotaz) a krátko sa pripojí; neprihlasuje sa a nič neposiela": "Tente une simple connexion TCP au port SSH du serveur : résout le nom (requête DNS) et se connecte brièvement ; ne s’identifie pas et n’envoie rien",
@@ -7396,6 +7399,7 @@ enum Translations {
         "Hotový súbor sa nepodarilo uložiť: %@. Ostal ako „%@“.": "No se pudo guardar el archivo terminado: %@. Se conservó como “%@”.",
         "Hotový súbor sa nepodarilo uložiť: %@. Ostal v priečinku „%@“.": "No se pudo guardar el archivo terminado: %@. Quedó en la carpeta “%@”.",
         "Na disku nie je dosť voľného miesta na rozdelenie „%@“ (treba aspoň %@, voľné je %@).": "No hay suficiente espacio libre en el disco para dividir “%@” (se requieren al menos %@, hay %@ libres).",
+        "Na disku nie je dosť voľného miesta na zmenšenie „%@“ (treba aspoň %@, voľné je %@).": "No hay suficiente espacio libre en el disco para reducir “%@” (se requieren al menos %@, hay %@ libres).",
         "Pokračovať?": "¿Continuar?",
         "Rozdelenie môže zabrať až ~%@, voľných je %@.": "La división puede ocupar hasta ~%@, hay %@ libres.",
         "Skúsi obyčajné TCP spojenie na port SSH servera: preloží meno (DNS dotaz) a krátko sa pripojí; neprihlasuje sa a nič neposiela": "Intenta una conexión TCP simple al puerto SSH del servidor: resuelve el nombre (consulta DNS) y se conecta brevemente; no inicia sesión ni envía nada",
@@ -9370,6 +9374,7 @@ enum Translations {
         "Hotový súbor sa nepodarilo uložiť: %@. Ostal ako „%@“.": "Hotový soubor se nepodařilo uložit: %@. Zůstal jako „%@“.",
         "Hotový súbor sa nepodarilo uložiť: %@. Ostal v priečinku „%@“.": "Hotový soubor se nepodařilo uložit: %@. Zůstal ve složce „%@“.",
         "Na disku nie je dosť voľného miesta na rozdelenie „%@“ (treba aspoň %@, voľné je %@).": "Na disku není dost volného místa na rozdělení „%@“ (potřeba alespoň %@, volných je %@).",
+        "Na disku nie je dosť voľného miesta na zmenšenie „%@“ (treba aspoň %@, voľné je %@).": "Na disku není dost volného místa na zmenšení „%@“ (potřeba alespoň %@, volných je %@).",
         "Pokračovať?": "Pokračovat?",
         "Rozdelenie môže zabrať až ~%@, voľných je %@.": "Rozdělení může zabrat až ~%@, volných je %@.",
         "Skúsi obyčajné TCP spojenie na port SSH servera: preloží meno (DNS dotaz) a krátko sa pripojí; neprihlasuje sa a nič neposiela": "Zkusí obyčejné TCP spojení na port SSH serveru: přeloží jméno (dotaz DNS) a krátce se připojí; nepřihlašuje se a nic neposílá",
@@ -11344,6 +11349,7 @@ enum Translations {
         "Hotový súbor sa nepodarilo uložiť: %@. Ostal ako „%@“.": "Nie udało się zapisać gotowego pliku: %@. Pozostał jako „%@”.",
         "Hotový súbor sa nepodarilo uložiť: %@. Ostal v priečinku „%@“.": "Nie udało się zapisać gotowego pliku: %@. Pozostał w folderze „%@”.",
         "Na disku nie je dosť voľného miesta na rozdelenie „%@“ (treba aspoň %@, voľné je %@).": "Za mało wolnego miejsca na dysku, aby podzielić „%@” (potrzeba co najmniej %@, wolne jest %@).",
+        "Na disku nie je dosť voľného miesta na zmenšenie „%@“ (treba aspoň %@, voľné je %@).": "Za mało wolnego miejsca na dysku, aby zmniejszyć „%@” (potrzeba co najmniej %@, wolne jest %@).",
         "Pokračovať?": "Kontynuować?",
         "Rozdelenie môže zabrať až ~%@, voľných je %@.": "Podział może zająć do ~%@, wolne jest %@.",
         "Skúsi obyčajné TCP spojenie na port SSH servera: preloží meno (DNS dotaz) a krátko sa pripojí; neprihlasuje sa a nič neposiela": "Próbuje zwykłego połączenia TCP z portem SSH serwera: rozwiązuje nazwę (zapytanie DNS) i na krótko się łączy; nie loguje się i niczego nie wysyła",
