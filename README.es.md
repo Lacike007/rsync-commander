@@ -49,7 +49,7 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 - Pestañas, favoritos, portapapeles al estilo del Finder, arrastrar y soltar, vista previa y edición
 - Seis idiomas de interfaz (inglés, eslovaco, checo, francés, español, polaco), apariencia clara y oscura, un tema Norton / Volkov Commander
 
-Todas las funciones en detalle: **[Todas las funciones](docs/FEATURES.md)**.
+Todas las funciones en detalle: **[Todas las funciones](docs/FEATURES.md)**. En el sitio web: [todo lo que sabe hacer](https://lacike007.github.io/rsync-commander/es/features.html) y [cómo se prueba](https://lacike007.github.io/rsync-commander/es/features.html#testing).
 
 **Novedades de la 3.3:** **cambiar el nombre de un lápiz USB, una tarjeta o un disco externo** (solo el nombre, los
 archivos se quedan), **elección del método al borrar un dispositivo entero** (solo formatear, o sobrescribir antes; también

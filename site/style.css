@@ -125,6 +125,9 @@ h3 { font-size: 1.1rem; margin: 0 0 .3rem; }
 .pane dt { font-weight: 700; margin-top: 1rem; }
 .pane dt:first-child { margin-top: 0; }
 .pane dd { margin: .15rem 0 0; color: var(--muted); max-width: 46ch; }
+.pane ul { margin: 0; padding-left: 1.1rem; }
+.pane li { margin: 0 0 .55rem; max-width: 60ch; }
+.pane li:last-child { margin-bottom: 0; }
 .more { margin-top: 1.4rem; }
 
 .news { margin-top: 2.5rem; padding-left: 1rem; border-left: 4px solid var(--nc-yellow); max-width: var(--measure); }

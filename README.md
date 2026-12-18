@@ -48,7 +48,7 @@ it helps with what you already do with files – and it never acts on its own.
 - Tabs, favorites, Finder-style clipboard, drag and drop, preview and editing
 - Six interface languages (English, Slovak, Czech, French, Spanish, Polish), light and dark themes, a Norton / Volkov Commander theme
 
-Every feature in detail: **[All features](docs/FEATURES.md)**.
+Every feature in detail: **[All features](docs/FEATURES.md)**. On the website: [everything it can do](https://lacike007.github.io/rsync-commander/features.html) and [how it is tested](https://lacike007.github.io/rsync-commander/features.html#testing).
 
 **New in 3.3:** **rename a USB stick, card or external disk** (only the name, files stay), a **choice of method when
 erasing a whole device** (format only, or overwrite first; external USB hard disks and SSDs too), **default start folders**

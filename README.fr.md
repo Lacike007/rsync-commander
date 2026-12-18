@@ -49,7 +49,7 @@ elle vous aide dans ce que vous faites déjà avec vos fichiers – et elle n’
 - Onglets, favoris, presse-papiers à la façon du Finder, glisser-déposer, aperçu et édition
 - Six langues d’interface (anglais, slovaque, tchèque, français, espagnol, polonais), thèmes clair et sombre, un thème Norton / Volkov Commander
 
-Chaque fonctionnalité en détail : **[Toutes les fonctionnalités](docs/FEATURES.md)**.
+Chaque fonctionnalité en détail : **[Toutes les fonctionnalités](docs/FEATURES.md)**. Sur le site : [tout ce qu’il sait faire](https://lacike007.github.io/rsync-commander/fr/features.html) et [comment il est testé](https://lacike007.github.io/rsync-commander/fr/features.html#testing).
 
 **Nouveautés de la 3.3 :** **renommer une clé USB, une carte ou un disque externe** (seul le nom change, les fichiers
 restent), le **choix de la méthode pour effacer un périphérique entier** (formater seulement, ou écraser d’abord ; aussi

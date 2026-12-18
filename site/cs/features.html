@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Všechno, co Rsync Commander umí, a jak se testuje – Rsync Commander</title>
+<meta name="description" content="Přehled všech funkcí Rsync Commanderu, dvoupanelového správce souborů nad rsyncem pro macOS, Linux a Windows: přenosy, servery, nástroje, plánování, terminál, volitelná AI a bezpečnost.">
+<meta property="og:title" content="Všechno, co Rsync Commander umí">
+<meta property="og:description" content="Přehled všech funkcí Rsync Commanderu, dvoupanelového správce souborů nad rsyncem pro macOS, Linux a Windows: přenosy, servery, nástroje, plánování, terminál, volitelná AI a bezpečnost.">
+<meta property="og:image" content="https://lacike007.github.io/rsync-commander/assets/social-preview.png">
+<meta property="og:url" content="https://lacike007.github.io/rsync-commander/cs/features.html">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="../assets/icon.png">
+<link rel="canonical" href="https://lacike007.github.io/rsync-commander/cs/features.html">
+<link rel="alternate" hreflang="en" href="https://lacike007.github.io/rsync-commander/features.html">
+<link rel="alternate" hreflang="sk" href="https://lacike007.github.io/rsync-commander/sk/features.html">
+<link rel="alternate" hreflang="cs" href="https://lacike007.github.io/rsync-commander/cs/features.html">
+<link rel="alternate" hreflang="fr" href="https://lacike007.github.io/rsync-commander/fr/features.html">
+<link rel="alternate" hreflang="es" href="https://lacike007.github.io/rsync-commander/es/features.html">
+<link rel="alternate" hreflang="pl" href="https://lacike007.github.io/rsync-commander/pl/features.html">
+<link rel="alternate" hreflang="x-default" href="https://lacike007.github.io/rsync-commander/features.html">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="../"><img src="../assets/icon.png" alt="" width="28" height="28">Rsync Commander</a>
+    <nav aria-label="Jazyk a projekt" id="lang">
+      <a href="https://github.com/Lacike007/rsync-commander" class="wide-only">GitHub</a>
+      <a class="flag" href="../features.html" lang="en" hreflang="en" title="English"><img src="../assets/flags/en.svg" alt="English" width="24" height="16"></a>
+      <a class="flag" href="../sk/features.html" lang="sk" hreflang="sk" title="Slovensky"><img src="../assets/flags/sk.svg" alt="Slovensky" width="24" height="16"></a>
+      <a class="flag" href="features.html" aria-current="page" lang="cs" title="Česky"><img src="../assets/flags/cs.svg" alt="Česky" width="24" height="16"></a>
+      <a class="flag" href="../fr/features.html" lang="fr" hreflang="fr" title="Français"><img src="../assets/flags/fr.svg" alt="Français" width="24" height="16"></a>
+      <a class="flag" href="../es/features.html" lang="es" hreflang="es" title="Español"><img src="../assets/flags/es.svg" alt="Español" width="24" height="16"></a>
+      <a class="flag" href="../pl/features.html" lang="pl" hreflang="pl" title="Polski"><img src="../assets/flags/pl.svg" alt="Polski" width="24" height="16"></a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<section id="g1">
+  <div class="wrap">
+    <h2>Všechno, co umí</h2>
+    <p class="intro">Rsync Commander je svobodný dvoupanelový správce souborů nad rsyncem pro macOS, Linux a Windows, se stejným jádrem i v terminálu (<code>rscc</code>). AI je volitelná a ve výchozím stavu vypnutá. Když některá funkce není na všech systémech, řádek to říká; jinak funguje všude. Postupy krok za krokem jsou v <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/HOWTO.md">návodu (anglicky)</a>.</p>
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Přenosy a synchronizace</div>
+        <ul>
+          <li>Kopírování, přesun, zrcadlení (cíl se stane přesnou kopií, soubory navíc se v něm smažou) a ověření kontrolními součty. Přesun smaže zdroj až po ověření kopie.</li>
+          <li>Před přepsáním vypíše soubory, které už v cíli existují a liší se, s velikostmi na obou stranách.</li>
+          <li>Pozastavení, zrušení a pokračování přerušených přenosů; rychlostní limit lze měnit za běhu přenosu.</li>
+          <li>Zbývající čas každého přenosu, který počítá sama aplikace (zpočátku pesimisticky, když část cíle už existuje). Nové ve verzi 3.3.0.</li>
+          <li>Průběh v okně, v okně Přenosy a v liště nabídek nebo v oznamovací oblasti; na Macu také na ikoně v Docku a v Terminálu. Tlačítko Přenosy… v hlavním okně je zvýrazněné, dokud něco běží. Nové ve verzi 3.3.0.</li>
+          <li>Fronta přenosů: když už něco běží, vyberete, zda nový přenos zařadit do fronty, nebo spustit souběžně; čekající přenosy lze spustit hned nebo přesunout ve frontě; jeden soubor lze z běžícího přenosu vynechat.</li>
+          <li>Zkouška nanečisto, vzory vyloučení, jen aktualizace, přeskočení existujících, komprese, vlastní argumenty rsyncu a náhled přesného příkazu.</li>
+          <li>Porovnání složek s náhledem: u každého souboru vyberete, zda a jakým směrem se přenese.</li>
+          <li>Uložené úlohy: pravidelný přenos nebo záloha jedním kliknutím.</li>
+          <li>Služby Finderu na Macu: Kopírovat do, Přesunout do, Zrcadlit do, Ověřit proti v nabídce po kliknutí pravým tlačítkem.</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Panely a navigace</div>
+        <ul>
+          <li>Dva panely: aktivní je zdroj, druhý cíl. Karty v každém panelu, historie zpět a vpřed, rychlý filtr, skok na název psaním.</li>
+          <li>Velikosti složek, oblíbené, které lze upravovat (i servery), poslední cíle, připojené svazky.</li>
+          <li>Výchozí počáteční složky levého a pravého panelu; panel, jehož disk zmizí (vytažený flash disk), přejde do své výchozí složky s upozorněním. Nové ve verzi 3.3.0.</li>
+          <li>Panel se obnoví sám, když jiná aplikace změní složku, kterou zobrazuje (místní složky).</li>
+          <li>Schránka jako v systémovém správci souborů (kopírovat, vložit, přesunout sem), přetahování mezi panely a z a do systémového správce souborů.</li>
+          <li>Otevření souborů ve výchozí aplikaci, náhled mezerníkem, úprava klávesou F4, i u souborů na serveru.</li>
+          <li>Archivy (zip, tar.gz, 7z, rar ...) se otevřou jako složky; jen pro čtení, položky z nich lze zkopírovat.</li>
+          <li>Seznamy v panelu: výsledky hledání, duplicity, rozdíly z porovnání složek nebo textový seznam cest; z nich lze kopírovat, přesouvat nebo mazat.</li>
+          <li>Vytváření, přejmenování a mazání složek a souborů přímo v panelech; smazání do Koše, nebo trvale.</li>
+          <li>Rychlé akce: komprese do ZIP, 7z nebo tar.gz, převod obrázků (JPEG, PNG, HEIC, TIFF, PDF), otočení, vytvoření PDF z obrázků a dokumentů (dokumenty vyžadují LibreOffice, ve Windows i Microsoft Office).</li>
+          <li>Terminál nebo SSH v otevřené složce.</li>
+          <li>Světlý a tmavý vzhled, motiv Norton / Volkov Commander, další hotové motivy a vlastní barvy.</li>
+          <li>Ikona v liště nabídek (v oznamovací oblasti v Linuxu a Windows), nebo běžná aplikace v Docku.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="g2">
+  <div class="wrap">
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Servery</div>
+        <ul>
+          <li>Servery přes SSH: procházení přímo v panelu, nahrávání, stahování, soubory s klíči, hesla v systémové peněžence (Klíčenka, KWallet / GNOME Keyring, Správce přihlašovacích údajů). Server potřebuje rsync a shell.</li>
+          <li>Server na server: server A v jednom panelu, server B v druhém, F5. rsync běží na A a posílá přímo na B s připnutým klíčem hostitele B, nebo přes tento počítač, když A na B nedosáhne. Také <code>rscc copy srvA:/x srvB:/y</code>.</li>
+          <li>Servery v okolí: najde v místní síti počítače, které hlásí SSH nebo sdílení souborů (Bonjour / mDNS).</li>
+          <li>Import míst z FileZilly.</li>
+          <li>Síťová sdílení: SMB, AFP a NFS na Macu a v Linuxu, SMB ve Windows.</li>
+          <li>Pomocníci pro síťová zařízení: nahrávání a stahování přes TFTP (firmware, konfigurace) a sériová konzole přes USB kabel.</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Nástroje</div>
+        <ul>
+          <li>Kontrolní součty: SHA-256, SHA-1, MD5, SHA-512, CRC32; porovnání s kontrolním součtem ze schránky; ověření ze souboru <code>SHA256SUMS</code>; také na serverech. Vyhledání souboru na VirusTotalu podle kontrolního součtu (soubor se nenahrává).</li>
+          <li>Hledání souborů podle názvu a volitelně podle textu uvnitř; také na serveru.</li>
+          <li>Hledání duplicit: soubory se shodným obsahem (SHA-256); kopie označíte a přesunete do Koše.</li>
+          <li>Porovnání souborů: dva textové soubory řádek po řádku barevně, binární soubory bajt po bajtu.</li>
+          <li>Hromadné přejmenování: maska názvu s počítadlem, najít a nahradit, regulární výrazy, velikost písmen, vlastní hotové recepty; tabulka ukazuje každý nový název a brání kolizím. Se zapnutou AI umí navrhnout názvy podle obsahu.</li>
+          <li>Datum a atributy hromadně: datum změny (i z EXIF fotografie), jen pro čtení, skrytý, spustitelný.</li>
+          <li>Co zabírá místo: největší položky složky, i na serveru; jdete hlouběji, zobrazíte v panelu, přesunete do Koše.</li>
+          <li>Rozpoznání textu (OCR) v obrázcích a naskenovaných PDF; běží jen na tomto počítači (Mac: Vision, Windows: Windows OCR, Linux: tesseract).</li>
+          <li>Přepis řeči na text u zvuku a videa místním whisper.cpp; nic se nenahrává. Modely se stahují a spravují v Nastavení.</li>
+          <li>Přepsat a smazat (F8): soubory se před odstraněním přepíšou. Spolehlivé na flash discích, paměťových kartách a pevných discích; na discích SSD, souborových systémech s copy-on-write, síťových discích a cloudových složkách aplikace upřímně řekne, že nic nezaručuje. Průběh je vidět v okně Přenosy.</li>
+          <li>Vymazání celého flash disku, karty nebo externího disku: vyberete způsob, <em>jen formátovat (rychle)</em>, nebo <em>přepsat všechno a formátovat (pomalu, výchozí)</em>. Nabízejí se flash disky, karty a externí USB pevné disky a SSD, nikdy interní, systémové nebo zálohovací disky, do 2 TiB. Nové ve verzi 3.3.0: výběr způsobu a externí disky. Také <code>rscc wipe-device</code>.</li>
+          <li>Přejmenování flash disku, karty nebo externího disku: změní se jen název svazku, bez formátování; dialog zkontroluje název podle pravidel souborového systému. Nové ve verzi 3.3.0. Také <code>rscc label-device</code>.</li>
+          <li>Vysypání Koše z nabídky Soubor (Linux, Windows).</li>
+          <li>Okno Pomocné nástroje: ukazuje, které pomocné programy jsou nainstalované, k čemu slouží a jaký příkaz je nainstaluje.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="g3">
+  <div class="wrap">
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Plánování a uložené úlohy</div>
+        <ul>
+          <li>Naplánované přenosy a zálohy: za N minut, v určitý čas, každý den, ve vybrané dny v týdnu nebo každých N hodin.</li>
+          <li>Tři způsoby ukládání: jedna aktuální kopie; kopie plus staré verze uložené stranou; datované snímky (pevné odkazy, ponechá se posledních N, uklízejí se jen snímky vytvořené aplikací).</li>
+          <li>Opakování, když server nebo disk není k dispozici; Vyzkoušet spojení před uložením; počítač zůstane vzhůru během naplánovaného nebo běžícího přenosu či mazání.</li>
+          <li>Uložené úlohy lze spustit z nabídky Úlohy a později naplánovat. Se zapnutou AI můžete plán popsat slovy a formulář se vyplní, abyste ho zkontrolovali.</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Terminál</div>
+        <ul>
+          <li><code>rscc</code> (balíček <code>rsync-commander-cli</code> na linuxových serverech): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, policy, mcp, ui. Stejné jádro, oblíbené i hesla jako v okně.</li>
+          <li>Určeno pro skripty a cron: návratové kódy (0 hotovo, 1 chyba, 2 rozdíly, 3 chybné použití, 4 server nedostupný, 130 přerušeno), průběh v <code>--json</code>, <code>--dry-run</code>, <code>--yes</code> pro zrcadlení bez terminálu.</li>
+          <li><code>rscc rm</code> maže do Koše, trvale (<code>--permanent</code>), nebo s přepsáním (<code>--overwrite</code>).</li>
+          <li><code>rscc ui</code>: dva panely jako v Midnight Commanderu, i přes ssh. Kopírování, přesun, přejmenování, nová složka, mazání (i s přepsáním), fronta, archivy jako složky, porovnání, hromadné přejmenování, duplicity, kontrolní součty, hledání souborů, TFTP, sériová konzole, zrcadlení, ověření, čtyři barevné motivy.</li>
+          <li>Hlášení v jazyce aplikace; názvy souborů ze serverů se vypisují s escapovanými řídicími znaky.</li>
+          <li>Linux, macOS a Windows; na Macu vyžaduje Python 3.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="g4">
+  <div class="wrap">
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Volitelná AI (ve výchozím stavu vypnutá)</div>
+        <ul>
+          <li>Nic se nikam neposílá, dokud AI nezapnete, a soubory se posílají jen po kliknutí na Odeslat; okno nejdřív ukáže, co kam půjde.</li>
+          <li>Nabídka AI: zeptejte se Claude, ChatGPT, Gemini nebo Copilota na vybrané soubory v prohlížeči (bez klíče, aplikace sama nic neposílá), nebo ve složce otevřete AI agenta (Claude Code, Gemini CLI, Codex, GitHub Copilot CLI).</li>
+          <li>S vlastním klíčem API (Claude, OpenAI, Gemini) nebo vlastním serverem (Ollama, LM Studio) se odpovědi zobrazí v aplikaci. Klíče se ukládají v systémové peněžence, nikdy v souboru s nastavením.</li>
+          <li>Co s vybraným? (AI): řeknete, co chcete, a AI navrhne nejvýše šest kroků z pevného seznamu (ZIP, PDF, převod obrázků, rozpoznání textu, kontrolní součty, nová složka, přejmenování, kopie do druhého panelu). Odesílají se jen názvy, druhy a velikosti. Vidíte každý krok, co nechcete, odškrtnete, a nic se nemaže ani nepřepisuje.</li>
+          <li>Roztřídění složky (AI) s možností vrácení, shrnutí porovnání složek, vysvětlení neúspěšného přenosu, návrh názvů v Hromadném přejmenování a vyplnění formulářů z věty (hledání souborů, vyloučení, plán).</li>
+          <li>Server MCP (<code>rscc mcp</code>): Claude Desktop a Claude Code mohou procházet, hledat, porovnávat, počítat kontrolní součty, kopírovat a ověřovat a číst, který přenos selhal a proč. Přesun a zrcadlení jen s <code>--allow-changes</code>. Nikdy nečte ani nezapisuje místa s přihlašovacími údaji (klíče SSH a GPG, tokeny, profily prohlížečů, úložiště hesel, historie shellu) ani místa přihlášení a spouštění a rozpozná je podle umístění i podle identity souboru, nejen podle názvu. Výchozí režim zůstává v domovské složce, dočasné složce a na externích discích. Servery jen přes SSH, nikdy přes démona rsync. Hesla k serverům pocházejí jen ze systémové peněženky. Přenosy spuštěné AI se zruší, když se odpojí. Pro verzi 3.3.0 zpevněno v 17 nezávislých kolech kontroly.</li>
+          <li>Server MCP neumí vymazat zařízení ani spustit přenos server na server.</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Bezpečnost</div>
+        <ul>
+          <li>Ochrana před ztrátou dat: před přenosem aplikace mimo jiné zkontroluje, že cíl není samotný zdroj, že zrcadlení nezačíná z prázdného zdroje (což by smazalo všechno v cíli), a zvlášť hlídá přesun přes ssh a seznamy vzniklé porovnáním složek.</li>
+          <li>Přesun nikdy nesmaže symbolické odkazy ve zdroji, které nezkopíroval (zjištěno při testování na rsyncu dodávaném s macOS). Nové ve verzi 3.3.0 pro přesun přes MCP.</li>
+          <li>Zrcadlení se před mazáním zeptá; ve skriptu vyžaduje <code>--yes</code>.</li>
+          <li>Bezpečnost síťových disků (Mac): přenos nikdy nezapisuje na tento počítač místo zmizelého síťového svazku; svazky, které aplikace připojila, se odpojí před uspáním a při změně sítě; aplikace se nikdy nepřipojuje znovu sama.</li>
+          <li>Klíče hostitelů se nikdy nepřijímají naslepo: u neznámého serveru se aplikace zeptá a při přenosu server na server se předá klíč, který váš počítač už zná.</li>
+          <li>Uložená hesla: jen v systémové peněžence, vydávají se pouze ssh, které aplikace sama spustila, na Macu volitelně přes Touch ID; správce může uložená hesla zakázat pro celý počítač.</li>
+          <li>Po zrušeném nebo neúspěšném přepsání zařízení aplikace nechá disk zamčený, dokud macOS opravdu nepřestane zapisovat, a okno Přenosy řekne, kdy je možné disk formátovat. Nové ve verzi 3.3.0.</li>
+          <li>Vymazání a přejmenování zařízení znovu ověří identitu zařízení (sériové číslo, velikost, model, oddíly) před každým nevratným krokem; potvrdíte malým součtem poté, co uvidíte celý řádek zařízení.</li>
+          <li>Podepsané aktualizace: Windows ověří podpis staženého instalátoru; linuxové balíčky pocházejí z podepsaného repozitáře apt; instalační skript kontroluje podepsaný manifest a kontrolní součty SHA-256. Na Macu aplikace nikdy sama nic nestahuje ani neinstaluje.</li>
+          <li>Názvy serverů, cesty ke klíčům a vzory vyloučení se před použitím kontrolují; názvy začínající pomlčkou se odmítají všude.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="g5">
+  <div class="wrap">
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">Platformy a instalace</div>
+        <ul>
+          <li>macOS 13 a novější (Apple silicon i Intel), Windows 10 nebo 11 (64bitový, nepotřebuje práva správce), Linux (Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22; x86_64).</li>
+          <li>Instalace jedním řádkem pro macOS a Linux; instalátor pro Windows; repozitář apt; balíčky <code>.deb</code> včetně balíčku jen pro terminál; tar.gz pro další distribuce.</li>
+          <li>Aktualizace: jedno kliknutí ve Windows, systémový aktualizátor v Linuxu, nový zip na Macu; denní kontrola nové verze, kterou lze vypnout.</li>
+          <li>Zdarma a s otevřeným kódem (MIT).</li>
+        </ul>
+      </div>
+      <div class="pane">
+        <div class="pane-title">Jazyky</div>
+        <ul>
+          <li>Slovenština, angličtina, čeština, francouzština, španělština a polština, přepínatelné za běhu aplikace; ve výchozím stavu podle jazyka systému. Francouzštinu, španělštinu, češtinu a polštinu přeložila AI.</li>
+          <li><code>rscc</code> mluví stejnými jazyky.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+<section id="testing">
+  <div class="wrap">
+    <h2>Jak se testuje</h2>
+    <p class="intro">Správci souborů, který kopíruje, přesouvá a maže vaše soubory, se musí dát věřit, a důvěra potřebuje
+      důkazy. Každá změna projde stejnými automatickými kontrolami na macOS, Linuxu a Windows a GitHub je při každém
+      nahrání spouští znovu pro všechny tři systémy.</p>
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">~/kazda-zmena</div>
+        <dl>
+          <dt>Asi 2 800 kontrol ve zdrojovém kódu</dt>
+          <dd>Samotesty jádra (asi 680), okno Qt (869), <code>rscc</code> se serverem MCP (543),
+            <code>rscc ui</code> (155), vymazání zařízení (334), přejmenování svazku (145), Přepsat a smazat (46).
+            Kontrola uvnitř cyklu proběhne víckrát, takže jeden běh kontroluje ještě víc.</dd>
+          <dt>Skutečná práce, ne jen jednotkové kontroly</dt>
+          <dd>Hlavní testovací skript má asi 40 kroků: skutečné přenosy mezi složkami, obnovené přenosy,
+            ověření, falešný server AI, falešný server TFTP a kontrolu, že ve Windows nebliká okno konzole.</dd>
+          <dt>I balíčky</dt>
+          <dd>Linuxové balíčky <code>.deb</code> se při každém úplném běhu sestaví a zkontroluje se jejich obsah;
+            GitHub také sestaví instalátor pro Windows a otestuje ho.</dd>
+        </dl>
+      </div>
+      <div class="pane">
+        <div class="pane-title">~/vydani-3.3.0</div>
+        <dl>
+          <dt>22 hodin testů za dva a půl dne</dt>
+          <dd>Mezi verzemi 3.2.1 a 3.3.0 se sada testů spustila 28krát na vlastních počítačích projektu, z toho 21krát
+            na macOS, Linuxu a Windows najednou, a k tomu 16 úplných běhů na GitHubu. Od 12. prosince: 127 běhů, asi 32 hodin.</dd>
+          <dt>17 nezávislých kol bezpečnostní kontroly</dt>
+          <dd>Jen u ochrany serveru AI, k tomu samostatné kontroly aplikace pro Mac, okna Qt a
+            kódu, který maže a přejmenovává zařízení. Každý nález se opravil a znovu otestoval; kolo se počítalo,
+            až když další nenašlo nic nového.</dd>
+          <dt>Skutečný flash disk</dt>
+          <dd>Formátování za 9 sekund, úplné přepsání 31 GB za 65 minut, zrušení a nový pokus a přejmenování
+            následně ověřené souborem se značkou.</dd>
+        </dl>
+      </div>
+    </div>
+    <div class="news">
+      <h3>Co testy odhalily</h3>
+      <p>Rsync dodávaný s macOS při přesunu maže symbolické odkazy ve zdroji, ačkoli je nezkopíroval,
+        takže aplikace odkazy z přesunu nyní vynechává. Po zrušeném přepsání macOS zapisuje na flash disk
+        ještě několik minut, takže aplikace nechává zařízení zamčené, dokud skutečně neutichne.
+        Názvy souborů se zpětným lomítkem ve vzorech vyloučení se neshodovaly přesně.
+        Testy nedokazují, že chyby neexistují: když nějakou najdete, <a href="https://github.com/Lacike007/rsync-commander/issues/new/choose">nahlaste ji</a>.
+        <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/DEVELOPMENT.md">Testy si můžete spustit sami (anglicky)</a></p>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Rsync Commander je svobodný software pod <a href="https://github.com/Lacike007/rsync-commander/blob/main/LICENSE">licencí MIT</a>.
+      Je to nezávislý projekt, nijak nesouvisí s autory rsyncu, Total Commanderu ani Norton Commanderu.</p>
+    <p><a href="./">Zpět na úvodní stránku</a> · <a href="https://github.com/Lacike007/rsync-commander">Zdrojový kód na GitHubu</a></p>
+  </div>
+</footer>
+
+<nav class="keybar" aria-label="Části stránky">
+  <a href="./"><b>1</b><span>Úvod</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>2</b><span>Vydání</span></a>
+  <a href="#testing"><b>3</b><span>Testy</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander"><b>4</b><span>GitHub</span></a>
+  <a href="#lang"><b>8</b><span>Jazyk</span></a>
+</nav>
+
+</body>
+</html>

@@ -48,7 +48,7 @@ pomáhá s tím, co se soubory už děláte – a nikdy nejedná sama.
 - Karty, oblíbené, schránka jako ve Finderu, přetahování myší, náhled a úprava souborů
 - Šest jazyků rozhraní (angličtina, slovenština, čeština, francouzština, španělština, polština), světlý a tmavý vzhled, motiv Norton / Volkov Commander
 
-Vše podrobně: **[Všechny funkce](docs/FEATURES.md)**.
+Vše podrobně: **[Všechny funkce](docs/FEATURES.md)**. Na webu: [všechno, co umí](https://lacike007.github.io/rsync-commander/cs/features.html) a [jak se testuje](https://lacike007.github.io/rsync-commander/cs/features.html#testing).
 
 **Novinky ve verzi 3.3:** **přejmenování USB flash disku, karty nebo externího disku** (jen název, soubory zůstanou),
 **volba způsobu při vymazání celého zařízení** (jen naformátovat, nebo nejdřív přepsat; i externí USB pevné disky a SSD),
