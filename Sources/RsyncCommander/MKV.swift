@@ -333,28 +333,50 @@ enum MKV {
     @discardableResult
     static func sweepStale(in folder: String, maxAge: TimeInterval = 86_400, now: Date = Date()) -> [String] {
         var removed: [String] = []
-        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] where name.hasPrefix(".rsc-mkv-") {
-            let path = (folder as NSString).appendingPathComponent(name)
-            var st = stat()
-            guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR, st.st_uid == getuid(),
-                  now.timeIntervalSince(Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec))) >= maxAge else { continue }
-            guard let entries = try? FileManager.default.contentsOfDirectory(atPath: path), entries.contains(workMarker), !entries.contains(workKeep) else { continue }
-            var ours = true
-            for entry in entries {
-                var es = stat()
-                let full = path + "/" + entry
-                guard lstat(full, &es) == 0, (es.st_mode & S_IFMT) == S_IFREG else { ours = false; break }
-                if entry == workMarker {
-                    guard let text = try? String(contentsOfFile: full, encoding: .utf8), text.hasPrefix("rsc-mkv ") else { ours = false; break }
-                } else if !workFileExtensions.contains((entry as NSString).pathExtension.lowercased()) { ours = false; break }
-            }
-            guard ours else { continue }
-            for entry in entries where entry != workMarker { unlink(path + "/" + entry) }
-            unlink(path + "/" + workMarker)
-            rmdir(path)
-            if !entryExists(path) { removed.append(path) }
+        let pfd = open(folder, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard pfd >= 0 else { return removed }
+        defer { close(pfd) }
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? [] where name.hasPrefix(".rsc-mkv-") && !name.contains("/") {
+            if sweepOne(parent: pfd, name: name, maxAge: maxAge, now: now) { removed.append((folder as NSString).appendingPathComponent(name)) }
         }
         return removed
+    }
+
+    /// Jeden kandidát, všetko cez deskriptory (openat s O_NOFOLLOW), takže výmena priečinka za odkaz po kontrole nič nezmení.
+    static func sweepOne(parent pfd: Int32, name: String, maxAge: TimeInterval, now: Date) -> Bool {
+        let dfd = openat(pfd, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard dfd >= 0 else { return false }
+        defer { close(dfd) }
+        var st = stat()
+        guard fstat(dfd, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR, st.st_uid == getuid(),
+              now.timeIntervalSince(Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec))) >= maxAge else { return false }
+        let dupFd = dup(dfd)
+        guard dupFd >= 0, let dir = fdopendir(dupFd) else { if dupFd >= 0 { close(dupFd) }; return false }
+        var entries: [String] = []
+        while let ent = readdir(dir) {
+            let n = withUnsafePointer(to: &ent.pointee.d_name) { $0.withMemoryRebound(to: CChar.self, capacity: Int(NAME_MAX) + 1) { String(cString: $0) } }
+            if n == "." || n == ".." { continue }
+            entries.append(n)
+        }
+        closedir(dir)
+        guard entries.contains(workMarker), !entries.contains(workKeep) else { return false }
+        for entry in entries {
+            var es = stat()
+            guard fstatat(dfd, entry, &es, AT_SYMLINK_NOFOLLOW) == 0, (es.st_mode & S_IFMT) == S_IFREG else { return false }
+            if entry == workMarker {
+                let mfd = openat(dfd, entry, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+                guard mfd >= 0 else { return false }
+                defer { close(mfd) }
+                var ms = stat()
+                guard fstat(mfd, &ms) == 0, (ms.st_mode & S_IFMT) == S_IFREG else { return false }
+                var head = [UInt8](repeating: 0, count: 64)
+                let n = read(mfd, &head, 64)
+                guard n > 0, String(decoding: head[0..<n], as: UTF8.self).hasPrefix("rsc-mkv ") else { return false }
+            } else if !workFileExtensions.contains((entry as NSString).pathExtension.lowercased()) { return false }
+        }
+        for entry in entries where entry != workMarker { unlinkat(dfd, entry, 0) }
+        unlinkat(dfd, workMarker, 0)
+        return unlinkat(pfd, name, AT_REMOVEDIR) == 0
     }
 
     /// Súbor z pracovného priečinka na konečné meno; obsadené meno → „názov.2.prípona“, 3, … Vráti výslednú cestu.
@@ -443,7 +465,11 @@ enum MKV {
         else { posix_spawn_file_actions_adddup2(&actions, fds[1], 2) }
         var attr: posix_spawnattr_t? = nil
         posix_spawnattr_init(&attr)
-        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT))
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSID | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF))
+        var emptyMask = sigset_t(), allSignals = sigset_t()
+        sigemptyset(&emptyMask); sigfillset(&allSignals)
+        posix_spawnattr_setsigmask(&attr, &emptyMask)
+        posix_spawnattr_setsigdefault(&attr, &allSignals)
         defer { posix_spawn_file_actions_destroy(&actions); posix_spawnattr_destroy(&attr) }
         var argv: [UnsafeMutablePointer<CChar>?] = ([tool] + arguments).map { strdup($0) } + [nil]
         defer { argv.forEach { free($0) } }
@@ -481,7 +507,7 @@ enum MKV {
                 Thread.sleep(forTimeInterval: 0.1)
             }
         }
-        let reader = FileHandle(fileDescriptor: fds[0], closeOnDealloc: true)
+        _ = fcntl(fds[0], F_SETFL, fcntl(fds[0], F_GETFL) | O_NONBLOCK)
         var buffer = Data()
         func handle(_ line: String) {
             if capture { return }
@@ -491,25 +517,47 @@ enum MKV {
             else if line.hasPrefix("Error:") { result.errors.append(clean(line)) }
         }
         var captured = Data()
-        while true {
-            let chunk = reader.availableData
-            if chunk.isEmpty { break }
-            if capture {
-                if captured.count < 64_000_000 { captured.append(chunk) }
-                continue
+        var chunk = [UInt8](repeating: 0, count: 65536)
+        var exitedAt: Date?
+        var groupKilled = false
+        readLoop: while true {
+            // Skončenie vedúceho procesu sa zistí bez zberu (zombie drží pid), aby kill(-pid) nezasiahol cudziu skupinu.
+            if exitedAt == nil {
+                var info = siginfo_t()
+                if waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT | WNOHANG) == 0, info.si_pid == pid {
+                    exitedAt = Date()
+                    kill(-pid, SIGKILL); groupKilled = true   // zvyšky skupiny držiace rúru
+                }
             }
-            buffer.append(chunk)
-            while let index = buffer.firstIndex(where: { $0 == 10 || $0 == 13 }) {
-                handle(String(decoding: buffer[buffer.startIndex..<index], as: UTF8.self))
-                buffer.removeSubrange(buffer.startIndex...index)
+            if let exitedAt, Date().timeIntervalSince(exitedAt) > 2 { break }   // krátka lehota na dočítanie, nie večné čakanie na EOF
+            var pfd = pollfd(fd: fds[0], events: Int16(POLLIN), revents: 0)
+            if poll(&pfd, 1, 50) <= 0 { continue }
+            while true {
+                let n = read(fds[0], &chunk, chunk.count)
+                if n > 0 {
+                    if capture {
+                        if captured.count < 64_000_000 { captured.append(contentsOf: chunk[0..<n]) }
+                        continue
+                    }
+                    buffer.append(contentsOf: chunk[0..<n])
+                    while let index = buffer.firstIndex(where: { $0 == 10 || $0 == 13 }) {
+                        handle(String(decoding: buffer[buffer.startIndex..<index], as: UTF8.self))
+                        buffer.removeSubrange(buffer.startIndex...index)
+                    }
+                    if buffer.count > 1_000_000 { buffer.removeAll() }
+                } else if n == 0 { break readLoop }
+                else if errno == EINTR { continue }
+                else if errno == EAGAIN { break }
+                else { break readLoop }
             }
-            if buffer.count > 1_000_000 { buffer.removeAll() }
         }
+        close(fds[0])
         if !buffer.isEmpty { handle(String(decoding: buffer, as: UTF8.self)) }
         var raw: Int32 = 0
+        // Skupina sa zabije PRED zberom vedúceho (kým zombie drží pid); potom sa už s pid nepracuje.
+        lock.lock(); if !groupKilled { kill(-pid, SIGKILL) }; exited = true; lock.unlock()
         while waitpid(pid, &raw, 0) < 0 && errno == EINTR {}
-        // Zvyšky skupiny (podprocesy, ktoré nástroj nechal bežať) sa zabijú; potom sa už s pid nepracuje.
-        lock.lock(); kill(-pid, SIGKILL); exited = true; let killed = killedByUs; lock.unlock()
+        lock.lock(); let killed = killedByUs; lock.unlock()
         let signalNumber = raw & 0x7f
         result.status = signalNumber == 0 ? (raw >> 8) & 0xff : 128 + signalNumber
         result.cancelled = killed && isCancelled()
@@ -620,6 +668,154 @@ enum MKV {
             throw Failure(message: L("Hotový súbor sa nepodarilo uložiť: \(error.localizedDescription). Ostal v priečinku „\(kept)“."))
         }
         return Made(paths: published, warnings: r.warnings)
+    }
+}
+
+// MARK: - Viac filmov naraz
+
+/// Výber sa robí podľa JAZYKA (rovnaký pre všetky filmy): čo ponechať zo zvuku a titulkov, predvolený jazyk zvuku, či ponechať
+/// video a či uložiť titulky aj zvlášť. Čisté funkcie `batchLanguages` a `batchPlan` nerobia žiadny vstup/výstup;
+/// `runBatch` ich použije na každý film a robí to isté ako okno jedného filmu (`remux`, `extractSubtitles`).
+extension MKV {
+    struct BatchOptions: Equatable {
+        var audio: Set<String>
+        var subtitles: Set<String>
+        var defaultAudio: String?
+        var keepVideo = true
+        var extractSubtitles = false
+    }
+
+    struct LanguageCount: Equatable {
+        let language: String
+        let films: Int
+    }
+
+    /// Zjednotenie jazykov zo všetkých filmov; počet = v koľkých filmoch je aspoň jedna stopa toho jazyka. Viac filmov skôr, potom podľa kódu.
+    static func batchLanguages(_ films: [[Track]]) -> (audio: [LanguageCount], subtitles: [LanguageCount]) {
+        func counts(_ kind: Kind) -> [LanguageCount] {
+            var table: [String: Int] = [:]
+            for tracks in films {
+                for language in Set(tracks.filter { $0.kind == kind }.map { $0.language }) { table[language, default: 0] += 1 }
+            }
+            return table.map { LanguageCount(language: $0.key, films: $0.value) }
+                .sorted { $0.films != $1.films ? $0.films > $1.films : $0.language < $1.language }
+        }
+        return (counts(.audio), counts(.subtitles))
+    }
+
+    struct BatchPlan {
+        var selection: Selection
+        /// Neprázdne = film sa nespracuje (žiadny zvuk by neostal, alebo by neostalo nič).
+        var skip: String?
+        /// Niečo sa odstráni alebo zmení predvolená stopa; inak nový súbor nemá zmysel.
+        var changes: Bool
+    }
+
+    /// Čo z jedného filmu ponechať. Predvolený zvuk: stopa jazyka `defaultAudio` (viac stôp: tá, čo bola predvolená v súbore,
+    /// inak prvá); taký jazyk film nemá → pôvodná predvolená, ak ostáva, inak prvá ponechaná. Predvolené titulky ostanú, len keď ostávajú.
+    static func batchPlan(_ tracks: [Track], options: BatchOptions) -> BatchPlan {
+        var keep = Set<Int>()
+        for track in tracks {
+            switch track.kind {
+            case .video where options.keepVideo: keep.insert(track.id)
+            case .audio where options.audio.contains(track.language): keep.insert(track.id)
+            case .subtitles where options.subtitles.contains(track.language): keep.insert(track.id)
+            default: break
+            }
+        }
+        let keptAudio = tracks.filter { $0.kind == .audio && keep.contains($0.id) }
+        if tracks.contains(where: { $0.kind == .audio }) && keptAudio.isEmpty {
+            return BatchPlan(selection: Selection(keep: keep, defaultAudio: nil, defaultSubtitles: nil), skip: L("by neostala žiadna zvuková stopa"), changes: false)
+        }
+        if keep.isEmpty {
+            return BatchPlan(selection: Selection(keep: keep, defaultAudio: nil, defaultSubtitles: nil), skip: L("nič by neostalo"), changes: false)
+        }
+        var defaultAudio: Int?
+        if !keptAudio.isEmpty {
+            let pool = keptAudio.filter { options.defaultAudio != nil && $0.language == options.defaultAudio }
+            defaultAudio = (pool.first { $0.isDefault } ?? pool.first ?? keptAudio.first { $0.isDefault } ?? keptAudio.first)?.id
+        }
+        let defaultSubtitles = tracks.first { $0.kind == .subtitles && keep.contains($0.id) && $0.isDefault }?.id
+        let dropped = tracks.contains { $0.kind != .other && !keep.contains($0.id) }
+        let flagsChanged = tracks.contains { track in
+            (track.kind == .audio || track.kind == .subtitles) && keep.contains(track.id)
+                && track.isDefault != (track.id == defaultAudio || track.id == defaultSubtitles)
+        }
+        return BatchPlan(selection: Selection(keep: keep, defaultAudio: defaultAudio, defaultSubtitles: defaultSubtitles),
+                         skip: nil, changes: dropped || flagsChanged)
+    }
+
+    struct BatchItem {
+        enum Status { case done, skipped, failed, cancelled }
+        let file: String
+        var status: Status
+        var paths: [String] = []
+        var reason = ""
+    }
+
+    struct BatchResult {
+        var items: [BatchItem] = []
+        var warnings: [String] = []
+        var cancelled = false
+        var paths: [String] { items.flatMap { $0.paths } }
+        func count(_ status: BatchItem.Status) -> Int { items.filter { $0.status == status }.count }
+    }
+
+    /// Spracuje filmy jeden po druhom. `progress(percent, label)`: celkový priebeh a „n/m: názov“. Zrušenie zastaví aktuálny film
+    /// (nedokončený súbor sa zmaže) aj zvyšné; hotové ostanú.
+    static func runBatch(files: [String], options: BatchOptions, mkvmerge: String, mkvextract: String,
+                         isCancelled: @escaping () -> Bool, progress: @escaping (Int, String) -> Void) -> BatchResult {
+        var result = BatchResult()
+        let total = files.count
+        for (index, file) in files.enumerated() {
+            let label = "\(index + 1)/\(total): \((file as NSString).lastPathComponent)"
+            func report(_ percent: Int, _ low: Int = 0, _ high: Int = 100) {
+                progress((index * 100 + low + (high - low) * percent / 100) / total, label)
+            }
+            if isCancelled() {
+                result.cancelled = true
+                result.items.append(BatchItem(file: file, status: .cancelled))
+                continue
+            }
+            report(0)
+            let tracks: [Track]
+            do { tracks = try identify(file, mkvmerge: mkvmerge).tracks } catch {
+                if isCancelled() { result.cancelled = true; result.items.append(BatchItem(file: file, status: .cancelled)) }
+                else { result.items.append(BatchItem(file: file, status: .failed, reason: error.localizedDescription)) }
+                continue
+            }
+            let plan = batchPlan(tracks, options: options)
+            let subtitleTracks = options.extractSubtitles ? tracks.filter { $0.kind == .subtitles && plan.selection.keep.contains($0.id) } : []
+            if let skip = plan.skip ?? ((!plan.changes && subtitleTracks.isEmpty) ? L("nič sa neodstráni") : nil) {
+                result.items.append(BatchItem(file: file, status: .skipped, reason: skip))
+                continue
+            }
+            var item = BatchItem(file: file, status: .done)
+            let middle = plan.changes && !subtitleTracks.isEmpty ? 90 : 100
+            do {
+                if plan.changes {
+                    let made = try remux(source: file, tracks: tracks, selection: plan.selection, mkvmerge: mkvmerge,
+                                         isCancelled: isCancelled, progress: { report($0, 0, middle) })
+                    item.paths += made.paths
+                    result.warnings += made.warnings
+                }
+                if !subtitleTracks.isEmpty {
+                    let made = try extractSubtitles(source: file, tracks: subtitleTracks, mkvextract: mkvextract,
+                                                    isCancelled: isCancelled, progress: { report($0, middle < 100 ? middle : 0, 100) })
+                    item.paths += made.paths
+                    result.warnings += made.warnings
+                }
+            } catch is Cancelled {
+                item.status = .cancelled
+                result.cancelled = true
+            } catch {
+                item.status = .failed
+                item.reason = error.localizedDescription
+            }
+            result.items.append(item)
+        }
+        if !result.cancelled { progress(100, "\(total)/\(total)") }
+        return result
     }
 }
 
@@ -892,6 +1088,18 @@ extension MKV {
         expect(swept == [old] && !entryExists(old), "čistenie: starý označený priečinok preč (\(swept))")
         expect([fresh, noMarker, keepDir, extra, linkInside, nested, link, plain].allSatisfy { entryExists($0) }, "čistenie: nový, bez značky, s .keep, s cudzím súborom, vnorený, odkaz aj súbor ostali")
         expect(fm.contents(atPath: victim + "/keep.txt") == Data("x".utf8) && entryExists(linkInside + "/out.mkv"), "čistenie: odkaz vnútri sa nenasledoval")
+        // Priečinok vymenený za odkaz: cez deskriptory sa neotvorí a cieľ ostane; značka FIFO nezavesí čistenie
+        let swapDir = sweepDir + "/.rsc-mkv-SWP000"
+        try? fm.createSymbolicLink(atPath: swapDir, withDestinationPath: victim)
+        let pfdTest = open(sweepDir, O_RDONLY | O_DIRECTORY)
+        let swapDone = sweepOne(parent: pfdTest, name: ".rsc-mkv-SWP000", maxAge: 0, now: Date().addingTimeInterval(9 * 86_400))
+        close(pfdTest)
+        expect(!swapDone && fm.contents(atPath: victim + "/keep.txt") == Data("x".utf8), "čistenie: odkaz namiesto priečinka sa nedotkne cieľa")
+        let fifoDir = marked("FIF000", marker: false)
+        mkfifo(fifoDir + "/" + workMarker, 0o600)
+        let fifoStart = Date()
+        let fifoSwept = sweepStale(in: sweepDir)
+        expect(Date().timeIntervalSince(fifoStart) < 5 && entryExists(fifoDir) && !fifoSwept.contains(fifoDir), "čistenie: značka FIFO nezavesí a nič sa nezmaže")
         // Zrušenie zabije aj podproces nástroja (vlastná skupina procesov)
         let pidFile = work + "/child.pid"
         let spawner = fake("spawner.sh", "sleep 60 &\necho $! > '\(pidFile)'\necho '#GUI#progress 1%'\nwait")
@@ -932,6 +1140,113 @@ extension MKV {
                 } else { failures.append("skutočný beh: vytiahnutie titulkov zlyhalo") }
             } else { failures.append("skutočný beh: ffmpeg nevyrobil skúšobný súbor") }
         }
+        failures += batchSelfTest(in: work)
+        return failures
+    }
+
+    /// Dávka: čisté funkcie (jazyky, výber, preskočenie) a beh s falošnými nástrojmi (úspech, preskočenie, chyba, zrušenie).
+    static func batchSelfTest(in work: String) -> [String] {
+        var failures: [String] = []
+        func expect(_ ok: Bool, _ what: String) { if !ok { failures.append("dávka: " + what) } }
+        let fm = FileManager.default
+        func track(_ id: Int, _ kind: Kind, _ language: String = "und", isDefault: Bool = false, forced: Bool = false) -> Track {
+            Track(id: id, kind: kind, codec: "X", codecID: "", language: language, name: "", isDefault: isDefault, isForced: forced, detail: "")
+        }
+        let film1 = [track(0, .video), track(1, .audio, "sk", isDefault: true), track(2, .audio, "en"), track(3, .subtitles, "cs", forced: true),
+                     track(4, .subtitles, "en", isDefault: true), track(5, .subtitles, "de")]
+        let film2 = [track(0, .video), track(1, .audio, "de", isDefault: true)]
+        let film3 = [track(0, .video), track(1, .audio, "en", isDefault: true), track(2, .audio, "en"), track(3, .subtitles, "en")]
+        let languages = batchLanguages([film1, film2, film3])
+        expect(languages.audio == [LanguageCount(language: "en", films: 2), LanguageCount(language: "de", films: 1), LanguageCount(language: "sk", films: 1)]
+               && languages.subtitles == [LanguageCount(language: "en", films: 2), LanguageCount(language: "cs", films: 1), LanguageCount(language: "de", films: 1)],
+               "zjednotenie jazykov s počtom filmov (\(languages))")
+        expect(batchLanguages([]).audio.isEmpty && batchLanguages([]).subtitles.isEmpty, "bez filmov nie sú jazyky")
+        var options = BatchOptions(audio: ["sk", "en"], subtitles: ["en"], defaultAudio: "en")
+        var plan = batchPlan(film1, options: options)
+        expect(plan.selection.keep == [0, 1, 2, 4] && plan.selection.defaultAudio == 2 && plan.selection.defaultSubtitles == 4 && plan.skip == nil && plan.changes,
+               "výber podľa jazyka, predvolený anglický zvuk, predvolené titulky ostanú (\(plan))")
+        options.defaultAudio = nil
+        expect(batchPlan(film1, options: options).selection.defaultAudio == 1, "bez predvoleného jazyka ostane pôvodná predvolená stopa")
+        plan = batchPlan(film1, options: BatchOptions(audio: ["en"], subtitles: [], defaultAudio: "sk"))
+        expect(plan.selection.keep == [0, 2] && plan.selection.defaultAudio == 2 && plan.selection.defaultSubtitles == nil, "jazyk predvoleného zvuku film nemá → prvá ponechaná; titulky preč")
+        plan = batchPlan(film3, options: BatchOptions(audio: ["en"], subtitles: ["en"], defaultAudio: "en"))
+        expect(plan.selection.keep == [0, 1, 2, 3] && plan.selection.defaultAudio == 1 && !plan.changes, "nič sa neodstráni ani nezmení → bez zmeny")
+        expect(batchPlan(film2, options: BatchOptions(audio: ["sk", "en"], subtitles: ["en"], defaultAudio: "en")).skip != nil, "film, z ktorého by neostal zvuk, sa preskočí")
+        expect(batchPlan([track(0, .video)], options: BatchOptions(audio: [], subtitles: [], keepVideo: false)).skip != nil, "nič by neostalo → preskočiť")
+        plan = batchPlan([track(0, .subtitles, "en"), track(1, .subtitles, "cs")], options: BatchOptions(audio: [], subtitles: ["en"]))
+        expect(plan.skip == nil && plan.selection.keep == [0] && plan.changes, "súbor len s titulkami nemá zvuk, takže sa nepreskakuje")
+        expect(!batchPlan(film1, options: BatchOptions(audio: ["sk", "en"], subtitles: ["en"], defaultAudio: "en", keepVideo: false)).selection.keep.contains(0), "bez „ponechať video“ video odpadne")
+        expect(!batchPlan([track(0, .video), track(1, .audio, "en", isDefault: true), track(2, .other)], options: BatchOptions(audio: ["en"], subtitles: [])).changes,
+               "stopa iného druhu (tlačidlá) sa nepočíta za odstránenú")
+
+        // Falošné nástroje
+        let bdir = work + "/batch"
+        try? fm.createDirectory(atPath: bdir, withIntermediateDirectories: true)
+        func json(_ tracks: String) -> String {
+            "{\"container\":{\"recognized\":true,\"type\":\"Matroska\"},\"errors\":[],\"tracks\":[\(tracks)]}"
+        }
+        let video = "{\"id\":0,\"type\":\"video\",\"codec\":\"AVC\",\"properties\":{\"codec_id\":\"V_MPEG4/ISO/AVC\"}}"
+        func audio(_ id: Int, _ lang: String, _ def: Bool = false) -> String {
+            "{\"id\":\(id),\"type\":\"audio\",\"codec\":\"AAC\",\"properties\":{\"codec_id\":\"A_AAC\",\"language\":\"\(lang)\",\"default_track\":\(def)}}"
+        }
+        let sub = "{\"id\":3,\"type\":\"subtitles\",\"codec\":\"SRT\",\"properties\":{\"codec_id\":\"S_TEXT/UTF8\",\"language\":\"eng\"}}"
+        func tool(_ name: String, delay: String) -> String {
+            let path = bdir + "/" + name
+            try? json([video, audio(1, "slo", true), audio(2, "eng"), sub].joined(separator: ",")).write(toFile: path + ".json", atomically: true, encoding: .utf8)
+            try? json([video, audio(1, "ger", true)].joined(separator: ",")).write(toFile: path + ".silent", atomically: true, encoding: .utf8)
+            let body = "#!/bin/sh\nif [ \"$1\" = \"-J\" ]; then case \"$2\" in *silent*) cat \"$0.silent\";; *) cat \"$0.json\";; esac; exit 0; fi\n"
+                + "echo \"$@\" >> \"$0.log\"\nout=\"$3\"\nfor last; do :; done\ncase \"$last\" in *bad*) echo \"#GUI#error Rozbite\"; exit 2;; esac\n"
+                + "echo data > \"$out\"\nfor i in 1 2 3 4; do echo \"#GUI#progress $((i*25))%\"; sleep \(delay); done\n"
+            try? body.write(toFile: path, atomically: true, encoding: .utf8)
+            try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+            return path
+        }
+        let merge = tool("bmerge", delay: "0.05")
+        let extractTool = bdir + "/bextract"
+        try? "#!/bin/sh\nshift; shift; shift; for a in \"$@\"; do echo sub > \"${a#*:}\"; done\necho \"#GUI#progress 100%\"\n".write(toFile: extractTool, atomically: true, encoding: .utf8)
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: extractTool)
+        var films: [String] = []
+        for name in ["a.mkv", "b silent.mkv", "c.mkv"] {
+            fm.createFile(atPath: bdir + "/" + name, contents: Data("x".utf8))
+            films.append(bdir + "/" + name)
+        }
+        let opts = BatchOptions(audio: ["sk", "en"], subtitles: ["en"], defaultAudio: "en")
+        var marks: [(Int, String)] = []
+        var result = runBatch(files: films, options: opts, mkvmerge: merge, mkvextract: extractTool, isCancelled: { false }, progress: { marks.append(($0, $1)) })
+        expect(result.items.map { $0.status } == [.done, .skipped, .done] && !result.cancelled, "dva filmy hotové, jeden bez zvuku preskočený (\(result.items.map { $0.status }))")
+        expect(!result.items[1].reason.isEmpty && fm.fileExists(atPath: bdir + "/a (upravené).mkv") && fm.fileExists(atPath: bdir + "/c (upravené).mkv")
+               && !fm.fileExists(atPath: bdir + "/b silent (upravené).mkv") && fm.contents(atPath: films[0]) == Data("x".utf8), "nové súbory vedľa originálov, preskočený nemá výstup, originál nezmenený")
+        let percents = marks.map { $0.0 }
+        expect(percents == percents.sorted() && percents.last == 100 && marks.contains { $0.1.hasPrefix("1/3: a.mkv") } && marks.contains { $0.1.hasPrefix("3/3: c.mkv") },
+               "priebeh rastie do 100 a nesie „n/m: názov“ (\(percents.prefix(3))…\(percents.suffix(2)))")
+        let log = ((try? String(contentsOfFile: merge + ".log", encoding: .utf8)) ?? "").split(separator: "\n").map(String.init)
+        expect(log.count == 2 && log[0].contains("--audio-tracks 1,2") && log[0].contains("--subtitle-tracks 3") && log[0].contains("--default-track-flag 2:1") && log[0].contains("--default-track-flag 1:0"),
+               "mkvmerge dostal výber podľa jazyka a predvolený anglický zvuk (\(log.first ?? ""))")
+        var withSubs = opts
+        withSubs.extractSubtitles = true
+        result = runBatch(files: [films[0]], options: withSubs, mkvmerge: merge, mkvextract: extractTool, isCancelled: { false }, progress: { _, _ in })
+        expect(result.items.first?.status == .done && fm.fileExists(atPath: bdir + "/a.en.srt") && result.paths.contains { $0.hasSuffix("a.en.srt") }, "titulky sa uložia aj zvlášť (\(result.paths))")
+        result = runBatch(files: [films[0], films[2]], options: BatchOptions(audio: ["sk", "en"], subtitles: ["en"], defaultAudio: nil), mkvmerge: merge, mkvextract: extractTool,
+                          isCancelled: { false }, progress: { _, _ in })
+        expect(result.items.map { $0.status } == [.skipped, .skipped] && result.items.allSatisfy { !$0.reason.isEmpty }, "keď sa na filme nič nemení, nový súbor sa nerobí")
+        fm.createFile(atPath: bdir + "/bad.mkv", contents: Data("x".utf8))
+        result = runBatch(files: [bdir + "/bad.mkv", films[0]], options: opts, mkvmerge: merge, mkvextract: extractTool, isCancelled: { false }, progress: { _, _ in })
+        expect(result.items.map { $0.status } == [.failed, .done] && result.items[0].reason.contains("Rozbite"), "zlyhaný film sa nahlási a ostatné pokračujú (\(result.items.map { $0.status }))")
+        func leftover() -> [String] { ((try? fm.contentsOfDirectory(atPath: bdir)) ?? []).filter { $0.hasPrefix(".rsc-mkv-") } }
+        var cancel = false
+        result = runBatch(files: [films[0], films[2], films[0]], options: opts, mkvmerge: merge, mkvextract: extractTool, isCancelled: { cancel },
+                          progress: { _, label in if label.hasPrefix("2/3") { cancel = true } })
+        expect(result.cancelled && result.items.map { $0.status } == [.done, .cancelled, .cancelled] && result.paths.count == 1,
+               "zrušenie zastaví aktuálny aj zvyšné, hotový film ostane (\(result.items.map { $0.status }))")
+        expect(leftover().isEmpty, "po zrušení nezostali čiastočné súbory (\(leftover()))")
+        let slowMerge = tool("slowmerge", delay: "0.3")
+        cancel = false
+        let began = Date()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 0.4) { cancel = true }
+        result = runBatch(files: [films[0], films[2]], options: opts, mkvmerge: slowMerge, mkvextract: extractTool, isCancelled: { cancel }, progress: { _, _ in })
+        expect(result.cancelled && Date().timeIntervalSince(began) < 5 && result.items.map { $0.status } == [.cancelled, .cancelled] && result.paths.isEmpty,
+               "zrušenie počas filmu ho preruší (\(result.items.map { $0.status }))")
+        expect(leftover().isEmpty, "po zrušení počas filmu nič nezostalo")
         return failures
     }
 }

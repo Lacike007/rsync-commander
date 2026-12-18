@@ -388,4 +388,253 @@ final class MKVController: NSObject {
         finish()
     }
 }
+/// Rýchla akcia „Zvukové stopy a titulky (n)…“ pre viac filmov: jazyky zvuku a titulkov na ponechanie (zjednotenie zo všetkých
+/// filmov s počtami), predvolený jazyk zvuku, ponechanie videa, titulky aj zvlášť. Filmy sa spracujú jeden po druhom v jednej
+/// úlohe v Prenosoch („Film n/m“), dá sa zrušiť (hotové ostanú). Film, z ktorého by neostal žiadny zvuk, sa preskočí.
+final class MKVBatchController: NSObject {
+    private static var open: [MKVBatchController] = []
+
+    private let paths: [String]
+    private weak var parent: NSWindow?
+    private let done: ([String]) -> Void
+    private var films: [String: [MKV.Track]] = [:]
+    private var unreadable: [(path: String, reason: String)] = []
+    private var audioBoxes: [(language: String, box: NSButton)] = []
+    private var subtitleBoxes: [(language: String, box: NSButton)] = []
+    private let defaultPopup = NSPopUpButton(frame: .zero, pullsDown: false)
+    private let videoBox = NSButton(checkboxWithTitle: L("Ponechať video"), target: nil, action: nil)
+    private let extractBox = NSButton(checkboxWithTitle: L("Uložiť titulky aj zvlášť"), target: nil, action: nil)
+    private let preview = NSTextField(wrappingLabelWithString: "")
+    private let startButton = NSButton(title: L("Spustiť"), target: nil, action: nil)
+    private let cancelButton = NSButton(title: L("Zrušiť"), target: nil, action: nil)
+    private var sheet: NSWindow?
+
+    static func start(paths: [String], window: NSWindow?, done: @escaping ([String]) -> Void) {
+        guard let mkvmerge = MKV.tool("mkvmerge"), MKV.tool("mkvextract") != nil else {
+            MKVController.offerInstall()
+            return
+        }
+        let controller = MKVBatchController(paths: paths, window: window, done: done)
+        open.append(controller)
+        DispatchQueue.global(qos: .userInitiated).async {
+            var loaded: [String: [MKV.Track]] = [:]
+            var bad: [(path: String, reason: String)] = []
+            for path in paths {
+                do { loaded[path] = try MKV.identify(path, mkvmerge: mkvmerge).tracks } catch { bad.append((path, error.localizedDescription)) }
+            }
+            DispatchQueue.main.async { controller.loaded(loaded, bad) }
+        }
+    }
+
+    private init(paths: [String], window: NSWindow?, done: @escaping ([String]) -> Void) {
+        self.paths = paths
+        self.parent = window
+        self.done = done
+    }
+
+    private func finish() { MKVBatchController.open.removeAll { $0 === self } }
+
+    private func loaded(_ films: [String: [MKV.Track]], _ bad: [(path: String, reason: String)]) {
+        self.films = films
+        unreadable = bad
+        guard !films.isEmpty else {
+            let alert = NSAlert()
+            alert.messageText = L("Zvukové stopy a titulky")
+            alert.informativeText = bad.first?.reason ?? ""
+            if let parent { alert.beginKeyedSheet(for: parent) } else { _ = alert.runKeyed() }
+            finish()
+            return
+        }
+        buildSheet()
+    }
+
+    private func languageTitle(_ language: String) -> String { language == "und" ? L("neurčený") : language }
+
+    private func buildSheet() {
+        let ordered = paths.filter { films[$0] != nil }
+        let languages = MKV.batchLanguages(ordered.map { films[$0] ?? [] })
+        func group(_ title: String, _ items: [MKV.LanguageCount]) -> ([NSView], [(language: String, box: NSButton)]) {
+            var views: [NSView] = []
+            var boxes: [(language: String, box: NSButton)] = []
+            guard !items.isEmpty else { return (views, boxes) }
+            let heading = NSTextField(labelWithString: title)
+            heading.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+            views.append(heading)
+            for item in items {
+                let box = NSButton(checkboxWithTitle: L("\(languageTitle(item.language)) (\(item.films) z \(ordered.count) filmov)"), target: self, action: #selector(optionChanged))
+                box.state = .on
+                views.append(box)
+                boxes.append((item.language, box))
+            }
+            return (views, boxes)
+        }
+        let audio = group(L("Zvuk – ponechať jazyky"), languages.audio)
+        let subtitles = group(L("Titulky – ponechať jazyky"), languages.subtitles)
+        audioBoxes = audio.1
+        subtitleBoxes = subtitles.1
+
+        defaultPopup.removeAllItems()
+        defaultPopup.addItem(withTitle: L("podľa súboru"))
+        for item in languages.audio { defaultPopup.addItem(withTitle: languageTitle(item.language)) }
+        defaultPopup.target = self
+        defaultPopup.action = #selector(optionChanged)
+        defaultPopup.isEnabled = !languages.audio.isEmpty
+        let defaultRow = NSStackView(views: [NSTextField(labelWithString: L("Predvolený jazyk zvuku:")), defaultPopup])
+        defaultRow.orientation = .horizontal
+        defaultRow.spacing = 8
+
+        videoBox.state = .on
+        videoBox.target = self
+        videoBox.action = #selector(optionChanged)
+        extractBox.target = self
+        extractBox.action = #selector(optionChanged)
+
+        let title = NSTextField(labelWithString: L("Zvukové stopy a titulky – viac filmov"))
+        title.font = NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
+        let hint = NSTextField(wrappingLabelWithString: L("Výber platí pre všetky filmy. Originály sa nezmenia, nové súbory „(upravené)“ vzniknú vedľa nich. Film, z ktorého by neostala žiadna zvuková stopa, sa preskočí. Filmy sa spracúvajú jeden po druhom, priebeh je v okne Prenosy."))
+        hint.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        hint.textColor = .secondaryLabelColor
+        hint.preferredMaxLayoutWidth = 460
+        var views: [NSView] = [title, hint]
+        if !unreadable.isEmpty {
+            let names = unreadable.prefix(5).map { ($0.path as NSString).lastPathComponent }.joined(separator: ", ")
+            let warning = NSTextField(wrappingLabelWithString: L("Nečitateľné súbory (\(unreadable.count)): \(names)"))
+            warning.textColor = .systemOrange
+            warning.preferredMaxLayoutWidth = 460
+            views.append(warning)
+        }
+        views += audio.0 + subtitles.0 + [defaultRow, videoBox, extractBox]
+        preview.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        preview.textColor = .secondaryLabelColor
+        preview.preferredMaxLayoutWidth = 460
+        views.append(preview)
+
+        startButton.target = self
+        startButton.action = #selector(startWork)
+        startButton.keyEquivalent = "\r"
+        cancelButton.target = self
+        cancelButton.action = #selector(cancel)
+        cancelButton.keyEquivalent = "\u{1b}"
+        let spacer = NSView()
+        spacer.setContentHuggingPriority(.init(1), for: .horizontal)
+        let buttons = NSStackView(views: [spacer, cancelButton, startButton])
+        buttons.orientation = .horizontal
+        buttons.spacing = 8
+        views.append(buttons)
+
+        let stack = NSStackView(views: views)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 18, left: 20, bottom: 16, right: 20)
+        buttons.widthAnchor.constraint(equalToConstant: 460).isActive = true
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSView()
+        window.contentView?.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.topAnchor.constraint(equalTo: window.contentView!.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor),
+            stack.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor),
+            stack.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor),
+        ])
+        window.contentView?.layoutSubtreeIfNeeded()
+        window.setContentSize(window.contentView!.fittingSize)
+        sheet = window
+        refresh()
+        NSApp.activate(ignoringOtherApps: true)
+        if let parent { parent.beginSheet(window, completionHandler: nil) } else { window.center(); window.makeKeyAndOrderFront(nil) }
+    }
+
+    private func options() -> MKV.BatchOptions {
+        let defaultLanguage = defaultPopup.indexOfSelectedItem > 0 ? audioBoxes[safe: defaultPopup.indexOfSelectedItem - 1]?.language : nil
+        return MKV.BatchOptions(audio: Set(audioBoxes.filter { $0.box.state == .on }.map { $0.language }),
+                                subtitles: Set(subtitleBoxes.filter { $0.box.state == .on }.map { $0.language }),
+                                defaultAudio: defaultLanguage, keepVideo: videoBox.state == .on, extractSubtitles: extractBox.state == .on)
+    }
+
+    private func plans() -> [(path: String, plan: MKV.BatchPlan)] {
+        let options = options()
+        return paths.compactMap { path in films[path].map { (path, MKV.batchPlan($0, options: options)) } }
+    }
+
+    @objc private func optionChanged() { refresh() }
+
+    private func refresh() {
+        let all = plans()
+        let skipped = all.filter { $0.plan.skip != nil }
+        var text = L("Spracuje sa \(all.count - skipped.count) filmov, preskočí sa \(skipped.count).")
+        if !skipped.isEmpty {
+            text += "\n" + skipped.prefix(6).map { "\(($0.path as NSString).lastPathComponent): \($0.plan.skip ?? "")" }.joined(separator: "\n")
+            if skipped.count > 6 { text += "\n…" }
+        }
+        preview.stringValue = text
+        startButton.isEnabled = all.count > skipped.count
+    }
+
+    @objc private func cancel() {
+        closeSheet()
+    }
+
+    private func closeSheet() {
+        if let sheet {
+            if let parent, sheet.sheetParent != nil { parent.endSheet(sheet) } else { sheet.orderOut(nil) }
+        }
+        sheet = nil
+        finish()
+    }
+
+    @objc private func startWork() {
+        guard let mkvmerge = MKV.tool("mkvmerge"), let mkvextract = MKV.tool("mkvextract") else { return MKVController.offerInstall() }
+        let options = options()
+        let files = paths.filter { films[$0] != nil }
+        closeSheet()
+        let task = ShredTask(title: L("Ukladám upravené filmy (\(files.count))"), total: 100)
+        task.isMedia = true
+        task.note = L("Pripravujem…")
+        ShredTasks.add(task)
+        let parent = self.parent
+        let done = self.done
+        DispatchQueue.global(qos: .userInitiated).async {
+            var last = (-1, "")
+            let result = MKV.runBatch(files: files, options: options, mkvmerge: mkvmerge, mkvextract: mkvextract, isCancelled: { task.isCancelled },
+                                      progress: { percent, label in
+                guard (percent, label) != last else { return }
+                last = (percent, label)
+                DispatchQueue.main.async {
+                    guard task.isActive, !task.isCancelled else { return }
+                    task.done = Int64(percent)
+                    task.note = L("Film \(label) – \(percent) %")
+                    NotificationCenter.default.post(name: ShredTasks.changed, object: task)
+                }
+            })
+            DispatchQueue.main.async {
+                let doneCount = result.count(.done), skipped = result.count(.skipped), failed = result.count(.failed)
+                if result.cancelled {
+                    task.state = .cancelled
+                    task.resultText = L("Zrušené – hotových filmov: \(doneCount)")
+                } else {
+                    task.done = 100
+                    task.resultText = L("Hotovo: \(doneCount) · preskočené: \(skipped) · zlyhalo: \(failed)")
+                    task.state = failed == 0 ? .succeeded : .failed(task.resultText ?? "")
+                    if failed > 0 { task.errors = result.items.filter { $0.status == .failed }.map { $0.reason } }
+                }
+                NotificationCenter.default.post(name: ShredTasks.changed, object: task)
+                if !result.paths.isEmpty { done(result.paths) }
+                let notes = result.items.filter { ($0.status == .skipped || $0.status == .failed) && !$0.reason.isEmpty }
+                    .map { "\(($0.file as NSString).lastPathComponent): \($0.reason)" }
+                if !result.cancelled, !notes.isEmpty {
+                    let alert = NSAlert()
+                    alert.messageText = L("Zvukové stopy a titulky")
+                    alert.informativeText = (task.resultText ?? "") + "\n\n" + notes.prefix(12).joined(separator: "\n") + (notes.count > 12 ? "\n…" : "")
+                    if let parent { alert.beginKeyedSheet(for: parent) } else { _ = alert.runKeyed() }
+                }
+            }
+        }
+    }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
+}
 #endif

@@ -58,6 +58,7 @@ packaged_modules() {
 check "moduly vo všetkých balíkoch" packaged_modules
 check "žiadne blikajúce konzolové okno vo Windowse (check_no_window.py)" python3 scripts/testing/check_no_window.py
 check "cesty a servery (--path-selftest)" "$BIN" --path-selftest
+check "voľné miesto na serveri: df, príkaz, upozornenie (--remotefree-selftest)" "$BIN" --remotefree-selftest
 check "premenovanie, hľadanie, ikony (--tools-selftest)" "$BIN" --tools-selftest
 if (( SMOKE )); then
     # Rýchla kontrola: Python sa dá preložiť, verzie sedia, a čisté testy bez skutočných prenosov a okien.
@@ -319,6 +320,15 @@ chmod +x "$WORK/fakessh"
 touch "$WORK/src/priečinok s medzerou/.DS_Store"
 export RSC_SSH_TOOL="$WORK/fakessh"
 check "cez SSH: nahranie" "$BIN" --headless copy "srv:$WORK/remote/up" "$WORK/src/priečinok s medzerou" "$WORK/src/súbor č. 1.txt" --via-ssh
+# Voľné miesto na serveri cez falošné ssh a skutočné df; cesta s medzerou, úvodzovkou, $() a novým riadkom.
+mkdir -p "$WORK/remote/free dir's \$(touch $WORK/pwn)
+riadok"
+free=$("$BIN" --remote-free "srv:$WORK/remote/free dir's \$(touch $WORK/pwn)
+riadok")
+check "voľné miesto cez ssh: číslo" test "${free:-0}" -gt 0
+check "voľné miesto cez ssh: cesta sa nevykonala" test ! -e "$WORK/pwn"
+"$BIN" --remote-free "srv:$WORK/remote/neexistuje" > /dev/null 2>&1 \
+    && fail "voľné miesto: chýbajúci priečinok nič nevráti" || pass "voľné miesto: chýbajúci priečinok nič nevráti"
 check "cez SSH: obsah sedí" diff -r -x .DS_Store "$WORK/src/priečinok s medzerou" "$WORK/remote/up/priečinok s medzerou"
 check "cez SSH: bez .DS_Store" test ! -e "$WORK/remote/up/priečinok s medzerou/.DS_Store"
 check "cez SSH: len obsah priečinka" "$BIN" --headless copy "srv:$WORK/remote/obsah" "$WORK/src/priečinok s medzerou" --contents --via-ssh

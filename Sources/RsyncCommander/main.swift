@@ -618,7 +618,7 @@ if modeFlag("--ping-selftest") != nil {
     }
     expect(results.count == 12 && (0..<12).allSatisfy { results[$0] == ($0 % 2 == 0 ? .answers : .silent) }, "viac serverov naraz")
     // Prísny zoznam znakov: nič, čo by `ssh -G` (Match exec) alebo shell mohol vyhodnotiť
-    for bad in ["u$(x)@h", "a;b", "*", "a|b", "a`b`", "a&b", "a'b", "a\"b", "a\\b", "a/b", "@h", "u@-h", "a b", "h%h", "~"] {
+    for bad in ["u$(x)@h", "a;b", "*", "a|b", "a`b`", "a&b", "a'b", "a\"b", "a\\b", "a/b", "@h", "u@-h", "a b", "h%h", "~", "host\n"] {
         expect(!ServerPing.isValidAlias(bad), "alias: odmietnuté \(bad.debugDescription)")
     }
     for good in ["mini", "ja@server.example.com", "[::1]", "host:22", "fe80::1", "my-host_1.lan"] {
@@ -664,6 +664,14 @@ if modeFlag("--ping-selftest") != nil {
     let t2 = Date()
     expect(BoundedProcess.run(path: tmp + "/flood", arguments: [], timeout: 10, cap: 1 << 20) == nil && Date().timeIntervalSince(t2) < 5, "výstup nad limit = ako časový limit")
     expect(BoundedProcess.run(path: "/bin/echo", arguments: ["ahoj"], timeout: 5)?.out == Data("ahoj\n".utf8), "bežný príkaz vráti výstup")
+    // Dieťa vidí len deskriptory 0-2: otvorený deskriptor appky (bez FD_CLOEXEC) sa doň nedostane
+    let leakFd = Darwin.open("/dev/null", O_RDONLY)
+    var cleared = fcntl(leakFd, F_GETFD); cleared &= ~FD_CLOEXEC; _ = fcntl(leakFd, F_SETFD, cleared)
+    if let seen = BoundedProcess.run(path: "/bin/sh", arguments: ["-c", "for f in /dev/fd/*; do echo ${f##*/}; done"], timeout: 5) {
+        let numbers = String(decoding: seen.out, as: UTF8.self).split(separator: "\n").compactMap { Int32($0) }
+        expect(!numbers.contains(leakFd) && numbers.allSatisfy { $0 <= 3 }, "dieťa BoundedProcess nevidí cudzie deskriptory (\(numbers), cudzí \(leakFd))")
+    } else { expect(false, "fd test: spustenie") }
+    close(leakFd)
     // Globálny strop: viac súbežných kontrol než `concurrency` sa nepredbehne
     var gateTaken = 0
     for _ in 0..<ServerPing.concurrency where ServerPing.gate.wait(timeout: .now()) == .success { gateTaken += 1 }
@@ -3385,6 +3393,84 @@ if let flag = modeFlag("--remote-size"), flag + 1 < CommandLine.arguments.count,
         exit(status == 0 ? 0 : 1)
     }
     RunLoop.main.run()
+}
+
+// Voľné miesto na serveri rovnakým kódom ako v paneli: --remote-free <server:/cesta> (vypíše bajty)
+if let flag = modeFlag("--remote-free"), flag + 1 >= CommandLine.arguments.count {
+    FileHandle.standardError.write(Data("použitie: --remote-free chýba argument\n".utf8)); exit(2)   // nikdy nespustiť okno
+}
+if let flag = modeFlag("--remote-free"), flag + 1 < CommandLine.arguments.count {
+    guard let remote = RemoteLocation(CommandLine.arguments[flag + 1]) else { exit(2) }
+    RemoteFree.fetch(remote, force: true) { bytes in
+        if let bytes { print(bytes) }
+        exit(bytes == nil ? 1 : 0)
+    }
+    RunLoop.main.run()
+}
+
+// Voľné miesto na serveri: výstup df, príkaz s nebezpečnou cestou, rozhodnutie o upozornení: --remotefree-selftest
+if modeFlag("--remotefree-selftest") != nil {
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    let gnu = "Filesystem     1024-blocks      Used Available Capacity Mounted on\n/dev/sda1        102400000  50000000  41234567      55% /\n"
+    check(RemoteFree.parse(gnu) == 41234567 * 1024, "df GNU")
+    let busy = "Filesystem           1024-blocks    Used Available Capacity Mounted on\n/dev/root               1000000  400000    600000  40% /\n"
+    check(RemoteFree.parse(busy) == 600000 * 1024, "df BusyBox")
+    let mac = "Filesystem   1024-blocks      Used Available Capacity  Mounted on\n/dev/disk3s5   488245288 300000000 150000000    67%    /System/Volumes/Data\n"
+    check(RemoteFree.parse(mac) == 150000000 * 1024, "df macOS/BSD")
+    let spaces = "Filesystem 1024-blocks Used Available Capacity Mounted on\n//srv/my share 1000 400 600 40% /mnt/my disk 2\n"
+    check(RemoteFree.parse(spaces) == 600 * 1024, "df: názov zariadenia aj pripojný bod s medzerami")
+    check(RemoteFree.parse("Welcome to server\n" + gnu) == 41234567 * 1024, "df: úvodný text servera")
+    check(RemoteFree.parse("/dev/sda1 100 50 50 50% /\r\n") == 50 * 1024, "df: CRLF")
+    for garbage in ["", "\n", "df: command not found", "Filesystem 1024-blocks Used Available Capacity Mounted on\n",
+                    "Filesystem 1-blocks Used Available Capacity Mounted on\n/dev/x a b c d /\n", "1 2 3\n", "\u{0}\u{1}"] {
+        check(RemoteFree.parse(garbage) == nil, "df: nezmysel → nil (\(garbage.debugDescription.prefix(30)))")
+    }
+    check(RemoteFree.parse("x 1 2 99999999999999999999 5% /") == nil, "df: preteknuté číslo → nil")
+    check(RemoteFree.parse("x 1 2 9223372036854775807 5% /") == nil, "df: násobenie 1024 pretečie → nil")
+    // Príkaz: cesta je vždy jeden argument v úvodzovkách.
+    check(RemoteFree.command(for: "/srv/data") == "df -Pk -- '/srv/data' 2>/dev/null", "príkaz: obyčajná cesta")
+    check(RemoteFree.command(for: "") == "df -Pk -- '.' 2>/dev/null", "príkaz: domovský priečinok")
+    check(RemoteFree.command(for: "~/x y") == "df -Pk -- 'x y' 2>/dev/null", "príkaz: ~/ a medzera")
+    let nasty = "/a b/it's $(touch pwn) `id`;\n\"x\" -oProxyCommand=y"
+    let quoted = RemoteFree.command(for: nasty)
+    check(quoted == "df -Pk -- " + "'/a b/it'\\''s $(touch pwn) `id`;\n\"x\" -oProxyCommand=y'" + " 2>/dev/null", "príkaz: nebezpečná cesta ostane jeden argument")
+    // Skutočné spustenie shellu: argument dorazí doslova a nič sa nevykoná.
+    let marker = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-free-\(Platform.pid)-pwn").path
+    try? FileManager.default.removeItem(atPath: marker)
+    let echo = "printf '%s' " + SSH.quote(nasty.replacingOccurrences(of: "touch pwn", with: "touch \(marker)"))
+    let ran = Process()
+    ran.executableURL = URL(fileURLWithPath: "/bin/sh"); ran.arguments = ["-c", echo]
+    let pipe = Pipe(); ran.standardOutput = pipe
+    try? ran.run(); ran.waitUntilExit()
+    let got = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    check(got == nasty.replacingOccurrences(of: "touch pwn", with: "touch \(marker)") && !FileManager.default.fileExists(atPath: marker),
+          "príkaz: shell dostane cestu doslova, nič sa nespustí")
+    // Rozhodnutie o upozornení.
+    check(RemoteFree.isShort(needed: 101, free: 100) && !RemoteFree.isShort(needed: 100, free: 100)
+          && !RemoteFree.isShort(needed: 100, free: nil) && !RemoteFree.isShort(needed: 0, free: 0)
+          && !RemoteFree.isShort(needed: 5, free: 1 << 40), "upozornenie: len keď je voľné známe a menšie")
+    var options = JobOptions()
+    options.mode = .copy; options.sources = ["/tmp/a"]; options.destination = "srv:/data"
+    check(RemoteFree.uploadTarget(options)?.host == "srv", "upozornenie: nahrávanie na server sa kontroluje")
+    options.dryRun = true
+    check(RemoteFree.uploadTarget(options) == nil, "upozornenie: skúška nanečisto nie")
+    options.dryRun = false; options.mode = .mirror
+    check(RemoteFree.uploadTarget(options) == nil, "upozornenie: zrkadlenie nie")
+    options.mode = .copy; options.sources = ["srv:/data/a"]; options.destination = "/tmp/x"
+    check(RemoteFree.uploadTarget(options) == nil, "upozornenie: sťahovanie nie")
+    options.sources = ["/tmp/a"]; options.destination = "/tmp/x"
+    check(RemoteFree.uploadTarget(options) == nil, "upozornenie: lokálny cieľ nie")
+    check(RemoteFree.localSize(["/nonexistent-rsc"]) == 0, "veľkosť: neexistujúca položka = 0")
+    let pick = RemoteFree.pickLocal
+    check(pick(5, 9, 7) == 5 && pick(nil, 9, 7) == 9 && pick(0, 0, 7) == 7 && pick(0, nil, 7) == 7, "lokálne voľné: poradie important → available → statfs")
+    check(pick(0, 0, 0) == 0 && pick(nil, nil, 0) == 0 && pick(0, 0, nil) == nil && pick(nil, nil, nil) == nil && pick(0, nil, nil) == nil,
+          "lokálne voľné: 0 len keď ho potvrdí statfs")
+    print(failed == 0 ? "OK" : "FAILED: \(failed)")
+    exit(failed == 0 ? 0 : 1)
 }
 
 // Vypíše vzory pre --exclude-from k zadaným cestám: --exclude-patterns <cesta>...

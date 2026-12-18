@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from PySide6.QtCore import QEventLoop, QSettings, QTimer  # noqa: E402
 from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox  # noqa: E402
+from PySide6.QtGui import QCloseEvent  # noqa: E402
 
 import rsync_commander as rc  # noqa: E402
 
@@ -647,6 +648,65 @@ check([rc.local_home_path(p, H) for p in ("/Users/ja/Documents", "/home/ty/Proje
       == ([H + "/Documents", H + "/Projekty/a b", H + "/Desktop", H, H, "/srv/data", "/Userss/x", "D:\\Data"] if not WIN else
           [os.path.normpath(H + r) for r in ("/Documents", "/Projekty/a b", "/Desktop", "", "")] + ["/srv/data", "/Userss/x", "D:\\Data"]),
       "import obľúbených: cesty z macOS, Linuxu aj Windowsu")
+
+# Voľné miesto na serveri: výstup df (GNU, BusyBox, macOS), príkaz s nebezpečnou cestou, upozornenie, pamäť na 30 s
+GNU = "Filesystem     1024-blocks      Used Available Capacity Mounted on\n/dev/sda1        102400000  50000000  41234567      55% /\n"
+check(rc.parse_df_available(GNU) == 41234567 * 1024, "df GNU")
+check(rc.parse_df_available("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/root 1000000 400000 600000 40% /\n") == 600000 * 1024, "df BusyBox")
+check(rc.parse_df_available("Filesystem 1024-blocks Used Available Capacity  Mounted on\n/dev/disk3s5 488245288 300000000 150000000 67% /System/Volumes/Data\n") == 150000000 * 1024, "df macOS/BSD")
+check(rc.parse_df_available("Filesystem 1024-blocks Used Available Capacity Mounted on\n//srv/my share 1000 400 600 40% /mnt/my disk 2\n") == 600 * 1024,
+      "df: názov zariadenia aj pripojný bod s medzerami")
+check(rc.parse_df_available("Vitajte\n" + GNU) == 41234567 * 1024 and rc.parse_df_available("/dev/sda1 100 50 50 50% /\r\n") == 50 * 1024, "df: úvodný text a CRLF")
+check(all(rc.parse_df_available(g) is None for g in ["", "\n", "df: command not found", "Filesystem 1024-blocks Used Available Capacity Mounted on\n",
+                                                  "/dev/x a b c d /", "1 2 3", "\x00\x01", "x 1 2 99999999999999999999999 5% /", "x 1 2 9223372036854775807 5% /"]),
+      "df: nezmysel → None")
+check(rc.df_command("/srv/data") == "df -Pk -- /srv/data 2>/dev/null" and rc.df_command("") == "df -Pk -- . 2>/dev/null"
+      and rc.df_command("~/x y") == "df -Pk -- 'x y' 2>/dev/null", "df príkaz: bežné cesty")
+nasty = "/a b/it's $(touch pwn) `id`;\n\"x\" -oProxyCommand=y"
+check(rc.df_command(nasty) == "df -Pk -- " + shlex.quote(nasty) + " 2>/dev/null"
+      and shlex.split(rc.df_command(nasty)) == ["df", "-Pk", "--", nasty, "2>/dev/null"],
+      "df príkaz: nebezpečná cesta ostane jeden argument")
+check(rc.free_space_short(101, 100) and not rc.free_space_short(100, 100) and not rc.free_space_short(100, None)
+      and not rc.free_space_short(0, 0), "upozornenie: len keď je voľné známe a menšie")
+check(rc.upload_space_target("copy", ["/tmp/a"], "srv:/data", []) == ("srv", "/data")
+      and rc.upload_space_target("move", ["/tmp/a"], "srv:", []) == ("srv", "")
+      and rc.upload_space_target("copy", ["/tmp/a"], "srv:/data", ["--dry-run"]) is None
+      and rc.upload_space_target("mirror", ["/tmp/a"], "srv:/data", []) is None
+      and rc.upload_space_target("copy", ["srv:/data/a"], "/tmp/x", []) is None
+      and rc.upload_space_target("copy", ["/tmp/a"], "/tmp/x", []) is None
+      and rc.upload_space_target("copy", ["/tmp/a"], "srv::modul", []) is None, "upozornenie: kedy sa kontroluje")
+calls = []
+def fake_run(host, command):
+    calls.append((host, command))
+    return 0, GNU
+rc._remote_free_cache.clear()
+check(rc.remote_free_bytes(fake_run, "srv", "/d") == 41234567 * 1024 and rc.remote_free_bytes(fake_run, "srv", "/d") == 41234567 * 1024
+      and len(calls) == 1, "df: druhé zistenie ide z pamäte")
+check(rc.remote_free_bytes(fake_run, "srv", "/d", force=True) is not None and len(calls) == 2, "df: po obnovení sa pýta znova")
+check(rc.remote_free_bytes(lambda h, c: (1, "df: command not found"), "srv", "/e") is None
+      and rc.remote_free_bytes(lambda h, c: (_ for _ in ()).throw(OSError("x")), "srv", "/f") is None, "df: chyba servera → nič")
+check(rc.choose_free(5, 9) == 5 and rc.choose_free(0, 9) == 9 and rc.choose_free(None, 9) == 9 and rc.choose_free(0, 0) == 0
+      and rc.choose_free(0, None) is None and rc.choose_free(None, None) is None, "lokálne voľné: poradie zdrojov, 0 len keď ho potvrdia oba")
+check((rc.local_free_bytes(os.getcwd()) or 0) > 0 and rc.local_free_bytes("/nonexistent-rsc-x") is None, "lokálne voľné: skutočný priečinok a neexistujúci")
+check(rc.local_total_size(["/nonexistent-rsc"]) == 0, "veľkosť: neexistujúca položka = 0")
+if not WIN:
+    # Skutočné spustenie cez falošné ssh (spustí príkaz lokálne), vrátane cesty s úvodzovkou, $() a novým riadkom.
+    with tempfile.TemporaryDirectory() as fake:
+        script = Path(fake) / "ssh"
+        script.write_text('#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done\nshift; shift\nexec sh -c "$1"\n')
+        script.chmod(0o755)
+        folder = "d's $(touch pwn)\nx"   # relatívna cesta: falošné ssh ju spustí v aktuálnom priečinku
+        (Path(fake) / folder).mkdir()
+        old_path, old_cwd = os.environ["PATH"], os.getcwd()
+        os.environ["PATH"] = fake + os.pathsep + old_path
+        os.chdir(fake)
+        try:
+            rc._remote_free_cache.clear()
+            free = rc.remote_free_bytes(lambda h, c: window._ssh(h, c, want_output=True, timeout=5), "srv", folder)
+        finally:
+            os.chdir(old_cwd)
+            os.environ["PATH"] = old_path
+        check(free is not None and free > 0 and not (Path(fake) / "pwn").exists(), f"df cez ssh: skutočné voľné miesto {free}")
 
 # Vlastné volania ssh z okna: argumenty musia k programu doraziť presne (na Windowse cez skript pre pribalený sh)
 tricky = ["cd -- 'a b' && echo \"x\"", "foto[1].jpg", "ž *", "it's", "C:\\cesta s medzerou\\kľúč"]
@@ -3455,7 +3515,7 @@ _res: dict = {}
 SP.check_all([("127.0.0.1", _open_port if i % 2 == 0 else _closed_port) for i in range(12)], lambda i, st: _res.__setitem__(i, st))
 check(len(_res) == 12 and all(_res[i] == ("answers" if i % 2 == 0 else "silent") for i in range(12)), "ping: viac serverov naraz")
 # Prísny zoznam znakov, ručné písanie (zmena hodnoty), kontrola na pozadí, zabitie skupiny procesov, globálny strop
-for _bad in ["u$(x)@h", "a;b", "*", "a|b", "a`b`", "a&b", "a'b", 'a"b', "a\\b", "a/b", "@h", "u@-h", "a b", "h%h", "~"]:
+for _bad in ["u$(x)@h", "a;b", "*", "a|b", "a`b`", "a&b", "a'b", 'a"b', "a\\b", "a/b", "@h", "u@-h", "a b", "h%h", "~", "host\n", "host\x00", "a\nb"]:
     check(not SP.valid_alias(_bad) and SP.check(_bad) == "silent", f"ping: alias odmietnutý {_bad!r}")
 for _good in ["mini", "ja@server.example.com", "[::1]", "host:22", "fe80::1", "my-host_1.lan"]:
     check(SP.valid_alias(_good), f"ping: alias prijatý {_good!r}")
@@ -6105,19 +6165,173 @@ if _merge and _extract_tool and _ffmpeg:
     _dlg.table.item(1, 0).setCheckState(rc.Qt.CheckState.Unchecked)
     check(_dlg.kept() == {0, 2, 3}, "MKV: odškrtnutie stopy")
     _dlg.save_button.click()
-    check(wait(lambda: _dlg.worker is None and _dlg.made), "MKV: uloženie dobehlo")
-    check(_dlg.made and os.path.basename(_dlg.made[0]) == "film (upravené).mkv" and not _dlg.bar.isVisible() and "film (upravené).mkv" in _dlg.status.text(), "MKV: výsledok je vedľa originálu")
-    _after = rc.rsc_mkv.load_tracks(_merge, _dlg.made[0])
+    check(_dlg.request is not None and _dlg.request[0] == "remux" and _dlg.request[1] == {0, 2, 3} and not _dlg.isVisible(),
+          "MKV: Uložiť zapamätá výber a zavrie okno (práca beží v Prenosoch)")
+    _mode, _kept, _defaults, _tracks = _dlg.request
+    _real_done: list = []
+    _task = rc.start_media_task(window, "real", lambda report, cancel: rc.rsc_mkv.remux(_merge, str(_film), _tracks, _kept, _defaults, lambda p: report(p, f"{p} %"), cancel),
+                                lambda t, r: _real_done.append(r), str(_mkv_dir))
+    check(wait(lambda: _real_done), "MKV: uloženie dobehlo")
+    check(_task.state == "succeeded" and os.path.basename(_real_done[0]["paths"][0]) == "film (upravené).mkv" and "film (upravené).mkv" in _task.status_text(), "MKV: výsledok je vedľa originálu")
+    _after = rc.rsc_mkv.load_tracks(_merge, _real_done[0]["paths"][0])
     check([t["type"] for t in _after] == ["video", "audio", "subtitles"] and _after[1]["lang"] == "en" and _after[1]["default"], "MKV: nový súbor má len ponechané stopy")
-    _dlg.subs_button.click()
-    check(wait(lambda: _dlg.worker is None and len(_dlg.made) == 2), "MKV: titulky zvlášť dobehli")
-    check(os.path.basename(_dlg.made[1]) == "film.sk.srt" and (_mkv_dir / "film.sk.srt").exists() and _film.exists(), "MKV: titulky sú vedľa filmu, originál ostal")
-    _dlg.close_button.click()
-    check(not _dlg.isVisible(), "MKV: Zavrieť zavrie okno")
     _dlg.deleteLater()
 else:
     print("skip  MKV: chýba mkvmerge/mkvextract alebo ffmpeg")
 
+# ---- MKV ako úloha v Prenosoch (falošný mkvmerge): riadok s priebehom a Stop, hlavné okno ostáva použiteľné, ukončenie a vysunutie
+if os.name == "posix":
+    _fdir = _mkv_dir / "fake"
+    _fdir.mkdir()
+
+    def _fake_tool(name: str, delay: str) -> str:
+        tool = _fdir / name
+        (_fdir / (name + ".json")).write_text(json.dumps({"container": {"recognized": True, "type": "Matroska"}, "errors": [], "tracks": [
+            {"id": 0, "type": "video", "codec": "AVC", "properties": {"codec_id": "V_MPEG4/ISO/AVC"}},
+            {"id": 1, "type": "audio", "codec": "AAC", "properties": {"codec_id": "A_AAC", "language": "slo", "default_track": True}},
+            {"id": 2, "type": "audio", "codec": "AAC", "properties": {"codec_id": "A_AAC", "language": "eng"}},
+            {"id": 3, "type": "subtitles", "codec": "SRT", "properties": {"codec_id": "S_TEXT/UTF8", "language": "eng"}}]}))
+        (_fdir / (name + ".silent")).write_text(json.dumps({"container": {"recognized": True, "type": "Matroska"}, "errors": [], "tracks": [
+            {"id": 0, "type": "video", "codec": "AVC", "properties": {"codec_id": "V_MPEG4/ISO/AVC"}},
+            {"id": 1, "type": "audio", "codec": "AAC", "properties": {"codec_id": "A_AAC", "language": "ger"}}]}))
+        tool.write_text('#!/bin/sh\nif [ "$1" = "-J" ]; then case "$2" in *silent*) cat "$0.silent";; *) cat "$0.json";; esac; exit 0; fi\n'
+                        'out="$3"\necho data > "$out"\nfor i in 1 2 3 4 5 6 7 8 9 10; do echo "#GUI#progress $((i*10))%"; sleep ' + delay + '; done\n')
+        tool.chmod(0o755)
+        return str(tool)
+    _slow, _quick = _fake_tool("slow", "0.3"), _fake_tool("quick", "0.02")
+    _film_a = _fdir / "a.mkv"
+    _film_a.write_bytes(b"x")
+    _tracks_a = rc.rsc_mkv.load_tracks(_quick, str(_film_a))
+    check(not window.transfers.media_busy and not window.transfers.working and not rc.device_work_running(window), "MKV úloha: na začiatku nič nebeží")
+    # slow: priebeh rastie, riadok je v okne Prenosy, Stop úlohu zruší a čiastočný súbor sa zmaže
+    _done: list = []
+    _t1 = rc.start_media_task(window, "Ukladám upravený súbor: „a.mkv“",
+                              lambda report, cancel: rc.rsc_mkv.remux(_slow, str(_film_a), _tracks_a, {0, 2}, {2}, lambda p: report(p, f"Ukladám… {p} %"), cancel),
+                              lambda t, r: _done.append((t, r)), str(_fdir))
+    check(_t1 in window.transfers.media_tasks and _t1.active and window.transfers.media_busy and window.transfers.working and not window.transfers.shredding,
+          "MKV úloha: je v zozname, beží a nie je to prepisovanie")
+    check(rc.device_work_running(window), "MKV úloha: vymazanie a premenovanie zariadenia ju berie ako prácu")
+    check(window.transfers_window is not None and window.transfers_window.isVisible() and any(t is _t1 for t, _p in window.transfers_window.rows),
+          "MKV úloha: riadok je v okne Prenosy")
+    check(wait(lambda: _t1.percent >= 20), "MKV úloha: priebeh rastie")
+    _row = next(p for t, p in window.transfers_window.rows if t is _t1)
+    check(_row["progress"].isVisible() and _row["progress"].value() > 0 and "%" in _row["status"].text() and _row["stop"].toolTip() == rc.T("Zrušiť"),
+          f"MKV úloha: riadok ukazuje priebeh a Zrušiť ({_row['status'].text()})")
+    check(window.transfers.window_button.text().startswith("●"), "MKV úloha: tlačidlo Prenosy svieti")
+    check("%" in rc.Tray.status_text(window.transfers.jobs, window.transfers.tasks), "MKV úloha: je aj v stave ikony")
+    window.transfers.changed.emit()
+    window.left.setFocus()   # hlavné okno nie je zablokované: dá sa v ňom ďalej pracovať
+    check(window.isEnabled() and QApplication.activeModalWidget() is None, "MKV úloha: hlavné okno ostáva použiteľné (žiadne modálne okno)")
+    _box, _wait_button = window.media_quit_box()
+    check(_box.text() == rc.T("Ukladanie stôp a titulkov ešte beží") and "Originál ostane bez zmeny" in _box.informativeText()
+          and [b.text() for b in _box.buttons()] == [rc.T("Počkať"), rc.T("Zrušiť a ukončiť")], "MKV úloha: otázka pri ukončení má rovnaké slová ako na macOS")
+    _box.deleteLater()
+    _closed_with_task: list = []
+    _real_exec, _real_clicked = rc.QMessageBox.exec, rc.QMessageBox.clickedButton
+    rc.QMessageBox.exec = lambda self: _closed_with_task.append(self.text()) or 0
+    rc.QMessageBox.clickedButton = lambda self: next(b for b in self.buttons() if b.text() == rc.T("Počkať"))
+    _ignored: list = []
+    window.quitting = True
+    _event = QCloseEvent()
+    _event.accept()
+    _real_ignore = _event.ignore
+    window.closeEvent(_event)
+    check(_closed_with_task == [rc.T("Ukladanie stôp a titulkov ešte beží")] and not _event.isAccepted() and _t1.active and not _t1.cancel_event.is_set(),
+          f"MKV úloha: zatvorenie okna sa na beh MKV opýta a „Počkať“ nezruší nič ({_closed_with_task})")
+    rc.QMessageBox.exec, rc.QMessageBox.clickedButton = _real_exec, _real_clicked
+    window.quitting = False
+    window.cancel_media_tasks(5.0)   # „Zrušiť a ukončiť“: úloha sa zruší a nedokončený súbor zmaže
+    check(_t1.cancel_event.is_set() and not _t1.thread.is_alive(), "MKV úloha: „Zrušiť a ukončiť“ úlohu zruší a počká na vlákno")
+    check(wait(lambda: not _t1.active and _done), "MKV úloha: po zrušení skončí")
+    check(_t1.state == "cancelled" and _done[0][1]["cancelled"] and _t1.status_text() == rc.T("Zrušené – nedokončený súbor sa zmazal"), "MKV úloha: zrušená")
+    check(not (_fdir / "a (upravené).mkv").exists() and not any(n.startswith(".rsc-mkv-") for n in os.listdir(_fdir)), "MKV úloha: po zrušení nič nezostalo")
+    check(not window.transfers.media_busy and not rc.device_work_running(window), "MKV úloha: po zrušení nič nebeží")
+    window.transfers_window._stop_shred(_t1)   # krížik pri skončenej úlohe ju odstráni zo zoznamu
+    check(_t1 not in window.transfers.media_tasks and not any(t is _t1 for t, _p in window.transfers_window.rows), "MKV úloha: krížik odstráni skončenú úlohu")
+    # quick: úspech, panel sa obnoví a nový súbor sa vyberie
+    _pane = window.left
+    _pane.navigate(str(_fdir))
+    check(wait(lambda: _pane.path == str(_fdir)), "MKV úloha: panel je v priečinku s filmom")
+    _pane.run_media_job("Ukladám upravený súbor: „a.mkv“",
+                        lambda report, cancel: rc.rsc_mkv.remux(_quick, str(_film_a), _tracks_a, {0, 2}, {2}, lambda p: report(p, f"Ukladám… {p} %"), cancel), str(_fdir))
+    _t2 = window.transfers.media_tasks[-1]
+    check(wait(lambda: not _t2.active), "MKV úloha: úspešný beh skončil")
+    check(_t2.state == "succeeded" and _t2.percent == 100 and _t2.status_text().startswith(rc.T("Hotovo: ")) and (_fdir / "a (upravené).mkv").exists(), f"MKV úloha: úspech ({_t2.status_text()})")
+    check(wait(lambda: any(r.name == "a (upravené).mkv" for r in _pane.model.rows)), "MKV úloha: panel ukazuje nový súbor")
+    # eject: disk, na ktorom MKV pracuje, sa nevysunie
+    _warned: list = []
+    _real_warn = window.warn
+    window.warn = lambda title, text="": _warned.append((title, text))
+    _t3 = rc.start_media_task(window, "slow", lambda report, cancel: rc.rsc_mkv.remux(_slow, str(_film_a), _tracks_a, {0, 2}, {2}, lambda p: report(p, f"{p} %"), cancel), None, str(_fdir))
+    _pane.eject_volume("Disk", str(_fdir))
+    check(_warned and _warned[0][0] == rc.T("Disk sa nepodarilo vysunúť") and rc.T("Počkajte, kým skončí ukladanie stôp a titulkov.") in _warned[0][1],
+          "MKV úloha: vysunutie disku s bežiacou úlohou sa odmietne")
+    window.warn = _real_warn
+    _t3.cancel()
+    check(wait(lambda: not _t3.active) and _t3.state == "cancelled", "MKV úloha: Stop (cancel) zruší úlohu")
+    window.transfers.clear_finished()
+    check(not window.transfers.media_tasks, "MKV úloha: „Vymazať dokončené“ odstráni skončené úlohy")
+    # dávka: dialóg (jazyky, náhľad, preskočenie) a jedna úloha s n/m
+    _films = []
+    for _name in ("b.mkv", "c silent.mkv", "d.mkv"):
+        (_fdir / _name).write_bytes(b"x")
+        _films.append(str(_fdir / _name))
+    _bd = rc.MkvBatchDialog(window, _films, _quick)
+    _bd.show()
+    check(wait(lambda: _bd.films and len(_bd.films) == 3 and _bd.audio_boxes), "MKV dávka: stopy všetkých filmov sa načítali")
+    check(set(_bd.audio_boxes) == {"sk", "en", "de"} and _bd.audio_boxes["sk"].text() == rc.T("%s (%d z %d filmov)") % ("sk", 2, 3),
+          f"MKV dávka: jazyky zvuku zo zjednotenia s počtami ({[b.text() for b in _bd.audio_boxes.values()]})")
+    check(_bd.go_button.isEnabled() and len(_bd.files) == 3, "MKV dávka: všetko ponechané → nič sa nepreskakuje (zmena sa nerobí len pre filmy bez odstránenia)")
+    _bd.audio_boxes["de"].setChecked(False)
+    _bd.audio_boxes["en"].setChecked(False)
+    check([os.path.basename(p) for p in _bd.files] == ["b.mkv", "d.mkv"] and "c silent.mkv" in _bd.preview.text(), "MKV dávka: film, z ktorého by neostal zvuk, je v náhľade ako preskočený")
+    _bd.audio_boxes["en"].setChecked(True)
+    _bd.audio_boxes["de"].setChecked(False)
+    _bd.default_box.setCurrentIndex(_bd.default_box.findData("en"))
+    _opts = _bd.options()
+    check(_opts == {"audio": {"sk", "en"}, "subtitles": {"en"}, "default_audio": "en", "keep_video": True, "extract_subs": False}, f"MKV dávka: voľby ({_opts})")
+    _bd.deleteLater()
+    _batch_done: list = []
+
+    def _batch_work(report, cancel):
+        return rc.batch_result(rc.rsc_mkv.run_batch(_quick, _quick, _films, _opts, lambda p, label: report(p, rc.T("Film %s – %d %%") % (label, p)), cancel))
+    _t4 = rc.start_media_task(window, "dávka", _batch_work, lambda t, r: _batch_done.append(r), str(_fdir))
+    check(wait(lambda: not _t4.active), "MKV dávka: dobehla")
+    check(_t4.state == "succeeded" and _batch_done[0]["done"] == 2 and _batch_done[0]["skipped"] == 1 and "c silent.mkv" in _t4.status_text()
+          and (_fdir / "b (upravené).mkv").exists() and (_fdir / "d (upravené).mkv").exists() and not (_fdir / "c silent (upravené).mkv").exists(),
+          f"MKV dávka: výsledok s počtami a preskočeným filmom ({_t4.status_text()!r})")
+    # dávka so Stopom: aktuálny aj zvyšné filmy sa zrušia
+    _batch_slow: list = []
+
+    def _slow_work(report, cancel):
+        return rc.batch_result(rc.rsc_mkv.run_batch(_slow, _slow, _films, {**_opts, "audio": {"sk"}}, lambda p, label: report(p, rc.T("Film %s – %d %%") % (label, p)), cancel))
+    _t5 = rc.start_media_task(window, "dávka 2", _slow_work, lambda t, r: _batch_slow.append(r), str(_fdir))
+    check(wait(lambda: "1/3" in _t5.status_text()), f"MKV dávka: riadok ukazuje „Film n/m“ ({_t5.status_text()!r})")
+    window.transfers_window._stop_shred(_t5)
+    check(_t5.status_text() == rc.T("Ruším…"), "MKV dávka: Stop hneď napíše „Ruším…“")
+    check(wait(lambda: not _t5.active) and _t5.state == "cancelled" and _batch_slow[0]["cancelled"], "MKV dávka: Stop zruší aktuálny aj zvyšné filmy")
+    check(not any(n.startswith(".rsc-mkv-") for n in os.listdir(_fdir)), "MKV dávka: po zrušení nič nezostalo")
+    window.transfers.clear_finished()
+
+# Preložené texty so zástupnými znakmi sa po dosadení nikdy nezobrazia so zdvojeným „%%“ (T() zdvojuje %, preklad má jedno)
+_old_lang, _old_sk = rc.LANG_CODE, rc.SLOVAK
+_doubled: list = []
+try:
+    for _lg in ("en", "fr", "es", "cs", "pl"):
+        rc.LANG_CODE, rc.SLOVAK = _lg, False
+        for _key in rc.EN:
+            _n = len(rc.re.findall(r"%[sd]", _key))
+            if not _n:
+                continue
+            try:
+                _out = rc.T(_key) % tuple("1" if "%d" in _key else "x" for _ in range(_n))
+            except (TypeError, ValueError):
+                continue
+            if "%%" in _out:
+                _doubled.append((_lg, _key))
+finally:
+    rc.LANG_CODE, rc.SLOVAK = _old_lang, _old_sk
+check(not _doubled, f"preklady: žiadny dosadený text nemá zdvojené %% ({_doubled[:3]})")
 window.close()
 check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zatvorenie hlavného okna zastaví TV")
 check(_stop_kwargs and all(k == (True, 5) for k in _stop_kwargs), f"TV: Stop relácie počká na zariadenie ({_stop_kwargs})")

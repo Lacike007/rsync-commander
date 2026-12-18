@@ -22,12 +22,15 @@ enum BoundedProcess {
         posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
         posix_spawn_file_actions_adddup2(&actions, outPipe[1], 1)
         if wantStderr { posix_spawn_file_actions_adddup2(&actions, errPipe[1], 2) } else { posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0) }
-        posix_spawn_file_actions_addclose(&actions, outPipe[1])
-        posix_spawn_file_actions_addclose(&actions, errPipe[1])
         var attr: posix_spawnattr_t?
         posix_spawnattr_init(&attr)
         defer { posix_spawnattr_destroy(&attr) }
-        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP))
+        // CLOEXEC_DEFAULT: dieťa dostane len fd 0-2 (cez file actions); rúry a deskriptory appky neprenikajú do súbežných detí.
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF))
+        var emptyMask = sigset_t(), allSignals = sigset_t()
+        sigemptyset(&emptyMask); sigfillset(&allSignals)
+        posix_spawnattr_setsigmask(&attr, &emptyMask)
+        posix_spawnattr_setsigdefault(&attr, &allSignals)
         posix_spawnattr_setpgroup(&attr, 0)
         let argv: [UnsafeMutablePointer<CChar>?] = ([path] + arguments).map { strdup($0) } + [nil]
         let envp: [UnsafeMutablePointer<CChar>?] = (environment ?? ProcessInfo.processInfo.environment).map { strdup("\($0.key)=\($0.value)") } + [nil]
@@ -47,7 +50,8 @@ enum BoundedProcess {
         var buffer = [UInt8](repeating: 0, count: 65536)
         while !(open.isEmpty && reaped) {
             if cancelled?() == true || Date() > deadline { failed = true; break }
-            if !reaped, waitpid(pid, &status, WNOHANG) == pid { reaped = true; exitedAt = Date() }
+            // Skončenie sa zistí bez zberu (WNOWAIT): zombie drží pid, takže killpg nikdy nezasiahne cudzí proces.
+            if !reaped { var info = siginfo_t(); if waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT | WNOHANG) == 0, info.si_pid == pid { reaped = true; exitedAt = Date() } }
             // Proces skončil, ale vnuk drží rúru: po 2 s sa vzdá.
             if let exitedAt, Date().timeIntervalSince(exitedAt) > 2 { failed = true; break }
             var fds = open.map { pollfd(fd: $0, events: Int16(POLLIN), revents: 0) }
@@ -64,10 +68,9 @@ enum BoundedProcess {
             }
             if failed { break }
         }
-        if failed || !reaped {
-            if failed { killpg(pid, SIGKILL); kill(pid, SIGKILL) }
-            if !reaped { while waitpid(pid, &status, 0) < 0 && errno == EINTR {} }
-        }
+        // Skupina sa zabije PRED zberom (pid je ešte zombie/živý, teda nepoužitý inde); potom sa zbiera.
+        if failed { killpg(pid, SIGKILL); kill(pid, SIGKILL) }
+        while waitpid(pid, &status, 0) < 0 && errno == EINTR {}
         close(outPipe[0]); close(errPipe[0])
         if failed { return nil }
         let code: Int32 = (status & 0x7f) == 0 ? (status >> 8) & 0xff : 128 + (status & 0x7f)

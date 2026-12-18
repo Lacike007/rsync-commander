@@ -1680,7 +1680,7 @@ def pair_endpoints(sources: list[str], destination: str) -> tuple[str, str] | No
 
 def pair_spec(text: str) -> str:
     """Argument príkazu `rscc pair`: server:/cesta, +obľúbená, alebo len meno servera (→ „server:“)."""
-    if not text.startswith("+") and re.match(r"^(?!-)(?!@)[A-Za-z0-9._@-]+$", text) and "@-" not in text:
+    if not text.startswith("+") and re.fullmatch(r"(?!-)(?!@)[A-Za-z0-9._@-]+", text) and "@-" not in text:
         return text + ":"
     resolved = local_path(Favorites.resolve(text))
     if not is_remote(resolved):

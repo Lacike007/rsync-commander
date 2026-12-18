@@ -167,6 +167,7 @@ def load_tracks(mkvmerge: str, path: str, cancel: threading.Event | None = None)
             if size > IDENTIFY_MAX_OUTPUT:
                 _kill_group(process)   # nečakať na časovač
                 break
+        _kill_group(process)   # najprv skupina (kým zombie drží pid), až potom zber
         process.wait()
     finally:
         done.set()
@@ -186,9 +187,32 @@ def _flags() -> dict:
     return {"start_new_session": True}
 
 
+def _wait_exit(process: subprocess.Popen, timeout: float) -> bool:
+    """Čaká do `timeout`, kým vedúci proces skončí, BEZ zberu (POSIX waitid WNOWAIT): zombie drží pid, takže následné
+    `killpg` nezasiahne cudziu skupinu. True = skončil."""
+    if sys.platform == "win32" or not hasattr(os, "waitid"):
+        try:
+            process.wait(timeout)
+            return True
+        except subprocess.TimeoutExpired:
+            return False
+    end = time.monotonic() + timeout
+    while True:
+        try:
+            if os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is not None:
+                return True
+        except ChildProcessError:
+            return True
+        if time.monotonic() >= end:
+            return False
+        time.sleep(0.02)
+
+
 def _kill_group(process: subprocess.Popen, sig: int | None = None) -> None:
     """Zabije proces (POSIX: celú jeho skupinu, ktorú `_flags` založil). Tichý, ak už skončil."""
     try:
+        if process.returncode is not None:
+            return   # už zobraný: pid mohol dostať iný proces
         if sys.platform == "win32":
             (process.terminate if sig == signal.SIGTERM else process.kill)()
         else:
@@ -197,48 +221,103 @@ def _kill_group(process: subprocess.Popen, sig: int | None = None) -> None:
         pass
 
 
+def _sweep_one_fd(pfd: int, name: str, max_age: float, now: float) -> bool:
+    """Jeden kandidát cez deskriptory (POSIX): otvorenie s O_NOFOLLOW voči otvorenému rodičovi, takže výmena priečinka za
+    odkaz po kontrole nič nezmení. True = zmazaný."""
+    dfd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), dir_fd=pfd)
+    try:
+        info = os.fstat(dfd)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or now - info.st_mtime < max_age:
+            return False
+        entries = []
+        with os.scandir(dfd) as scan:
+            for entry in scan:
+                if not entry.is_file(follow_symlinks=False):
+                    return False
+                entries.append(entry.name)
+        if not entries or WORK_MARKER not in entries or WORK_KEEP in entries:
+            return False
+        if any(n != WORK_MARKER and os.path.splitext(n)[1].lower() not in WORK_EXTENSIONS for n in entries):
+            return False
+        mfd = os.open(WORK_MARKER, os.O_RDONLY | os.O_NOFOLLOW | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_CLOEXEC", 0), dir_fd=dfd)
+        try:
+            if not stat.S_ISREG(os.fstat(mfd).st_mode) or not os.read(mfd, 64).startswith(b"rsc-mkv "):
+                return False
+        finally:
+            os.close(mfd)
+        for n in entries:
+            if n != WORK_MARKER:
+                os.unlink(n, dir_fd=dfd)
+        os.unlink(WORK_MARKER, dir_fd=dfd)
+    finally:
+        os.close(dfd)
+    os.rmdir(name, dir_fd=pfd)
+    return True
+
+
 def sweep_stale(folder: str, max_age: float = STALE_AFTER, now: float | None = None) -> list[str]:
     """Zmaže v `folder` zabudnuté pracovné priečinky `.rsc-mkv-*` (po páde appky). Len skutočný priečinok (nie odkaz), ktorý
     má našu značku, nemá `.keep`, je starší ako `max_age` a obsahuje len súbory, aké vytvárajú naše nástroje (obyčajné
     súbory so známou príponou; vnorený priečinok, odkaz či iný súbor = nechať). Maže sa súbor po súbore bez nasledovania
-    odkazov, nikdy rekurzívne. Vráti zmazané cesty."""
+    odkazov, nikdy rekurzívne. POSIX: všetko cez deskriptory (openat/unlinkat), takže výmena priečinka za odkaz medzi
+    kontrolou a zmazaním nič nezasiahne. Vráti zmazané cesty."""
     removed: list[str] = []
     now = time.time() if now is None else now
     try:
         names = os.listdir(folder)
     except OSError:
         return removed
-    for name in names:
-        if not name.startswith(".rsc-mkv-"):
-            continue
-        path = os.path.join(folder, name)
+    names = [n for n in names if n.startswith(".rsc-mkv-")]
+    if not names:
+        return removed
+    use_fd = os.unlink in os.supports_dir_fd and os.rmdir in os.supports_dir_fd and os.open in os.supports_dir_fd and hasattr(os, "O_DIRECTORY")
+    pfd = -1
+    if use_fd:
         try:
-            info = os.lstat(path)
-            if not stat.S_ISDIR(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()) or now - info.st_mtime < max_age:
-                continue
-            entries = []
-            with os.scandir(path) as scan:
-                for entry in scan:
-                    if not entry.is_file(follow_symlinks=False):
-                        entries = None
-                        break
-                    entries.append(entry.name)
-            if not entries or WORK_MARKER not in entries or WORK_KEEP in entries:
-                continue
-            if any(n != WORK_MARKER and os.path.splitext(n)[1].lower() not in WORK_EXTENSIONS for n in entries):
-                continue
-            with open(os.path.join(path, WORK_MARKER), "rb") as marker:
-                if not marker.read(64).startswith(b"rsc-mkv "):
-                    continue
-            for n in entries:
-                if n != WORK_MARKER:
-                    os.unlink(os.path.join(path, n))
-            os.unlink(os.path.join(path, WORK_MARKER))
-            os.rmdir(path)
-            removed.append(path)
+            pfd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0))
         except OSError:
-            continue
+            return removed
+    try:
+        for name in names:
+            path = os.path.join(folder, name)
+            try:
+                if use_fd:
+                    if _sweep_one_fd(pfd, name, max_age, now):
+                        removed.append(path)
+                elif _sweep_one_path(path, max_age, now):
+                    removed.append(path)
+            except OSError:
+                continue
+    finally:
+        if pfd >= 0:
+            os.close(pfd)
     return removed
+
+
+def _sweep_one_path(path: str, max_age: float, now: float) -> bool:
+    """Náhrada bez deskriptorov (Windows): ako `_sweep_one_fd`, ale podľa ciest."""
+    info = os.lstat(path)
+    if not stat.S_ISDIR(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()) or now - info.st_mtime < max_age:
+        return False
+    entries = []
+    with os.scandir(path) as scan:
+        for entry in scan:
+            if not entry.is_file(follow_symlinks=False):
+                return False
+            entries.append(entry.name)
+    if not entries or WORK_MARKER not in entries or WORK_KEEP in entries:
+        return False
+    if any(n != WORK_MARKER and os.path.splitext(n)[1].lower() not in WORK_EXTENSIONS for n in entries):
+        return False
+    with open(os.path.join(path, WORK_MARKER), "rb") as marker:
+        if not marker.read(64).startswith(b"rsc-mkv "):
+            return False
+    for n in entries:
+        if n != WORK_MARKER:
+            os.unlink(os.path.join(path, n))
+    os.unlink(os.path.join(path, WORK_MARKER))
+    os.rmdir(path)
+    return True
 
 
 # ------------------------------------------------------------------------------------------ mená súborov
@@ -369,20 +448,16 @@ def run_gui(args: list[str], progress: Callable[[int], None] | None = None,
     reader.start()
     cancelled = False
     while True:
-        try:
-            process.wait(0.1)
+        if _wait_exit(process, 0.1):
             break
-        except subprocess.TimeoutExpired:
-            if cancel is not None and cancel.is_set():
-                cancelled = True
-                _kill_group(process, signal.SIGTERM)
-                try:
-                    process.wait(KILL_AFTER)
-                except subprocess.TimeoutExpired:
-                    _kill_group(process)
-                    process.wait()
-                break
-    _kill_group(process)   # zvyšky skupiny (podprocesy), ak nejaké ostali
+        if cancel is not None and cancel.is_set():
+            cancelled = True
+            _kill_group(process, signal.SIGTERM)
+            if not _wait_exit(process, KILL_AFTER):
+                _kill_group(process)
+            break
+    _kill_group(process)   # zvyšky skupiny (podprocesy) – PRED zberom vedúceho
+    process.wait()
     reader.join(5)
     process.stdout.close()
     if cancel is not None and cancel.is_set():
@@ -473,7 +548,10 @@ def _link_new(src: str, target: str) -> None:
             return
         _reserve_and_replace(src, target)
         return
-    os.remove(src)
+    try:
+        os.remove(src)   # tvrdý odkaz už existuje: zlyhanie odstránenia zdroja nie je zlyhaním uverejnenia
+    except OSError:
+        pass
 
 
 def _publish(part: str, out: str, exists: Callable[[str], bool] = _exists) -> str:
@@ -641,3 +719,124 @@ def extract(mkvextract: str, src: str, tracks: list[dict], ids, progress: Callab
     finally:
         if not keep_work:
             _remove_workdir(work)
+
+
+# ------------------------------------------------------------------------------------------ viac filmov naraz
+# Výber sa robí podľa JAZYKA (rovnaký pre všetky filmy): čo ponechať zo zvuku a z titulkov, predvolený jazyk zvuku,
+# či ponechať video a či uložiť titulky aj zvlášť. Čisté funkcie (bez vstupu/výstupu) sú `batch_languages` a `batch_plan`;
+# `run_batch` ich použije na každý film a robí to isté, čo okno jedného filmu (remux, extract, bezpečné uloženie).
+
+def batch_languages(films: list[list[dict]]) -> dict[str, list[tuple[str, int]]]:
+    """Zjednotenie jazykov zo všetkých filmov: {"audio": [(jazyk, počet filmov)], "subtitles": [...]}. Počet = v koľkých
+    filmoch je aspoň jedna stopa toho jazyka. Poradie: viac filmov skôr, potom podľa kódu."""
+    out: dict[str, list[tuple[str, int]]] = {}
+    for kind in ("audio", "subtitles"):
+        counts: dict[str, int] = {}
+        for tracks in films:
+            for lang in {str(t.get("lang") or "und") for t in tracks if t.get("type") == kind}:
+                counts[lang] = counts.get(lang, 0) + 1
+        out[kind] = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return out
+
+
+def batch_plan(tracks: list[dict], audio_langs, subtitle_langs, default_audio: str | None = None,
+               keep_video: bool = True) -> dict:
+    """Čo z jedného filmu ponechať. Vráti {"keep": {id}, "defaults": {id}, "skip": text, "changes": bool}.
+    `skip` (neprázdny) = film sa nespracuje: zvuk v ňom je, ale žiadna zvuková stopa by neostala (alebo by neostalo vôbec nič).
+    Predvolený zvuk: stopa jazyka `default_audio` (ak je viac, tá, čo bola predvolená v súbore, inak prvá); ak taký jazyk
+    film nemá, ostane pôvodná predvolená, ak sa ponecháva, inak prvá ponechaná. Predvolené titulky ostanú, len keď sa
+    ponechávajú. `changes` = niečo by sa odstránilo alebo zmenilo predvolenie (inak nový súbor nemá zmysel)."""
+    audio_langs, subtitle_langs = set(audio_langs), set(subtitle_langs)
+    keep: set[int] = set()
+    for t in tracks:
+        lang = str(t.get("lang") or "und")
+        if t["type"] == "video" and keep_video:
+            keep.add(t["id"])
+        elif t["type"] == "audio" and lang in audio_langs:
+            keep.add(t["id"])
+        elif t["type"] == "subtitles" and lang in subtitle_langs:
+            keep.add(t["id"])
+    has_audio = any(t["type"] == "audio" for t in tracks)
+    kept_audio = [t for t in tracks if t["type"] == "audio" and t["id"] in keep]
+    if has_audio and not kept_audio:
+        return {"keep": keep, "defaults": set(), "skip": T("by neostala žiadna zvuková stopa"), "changes": False}
+    if not keep:
+        return {"keep": keep, "defaults": set(), "skip": T("nič by neostalo"), "changes": False}
+    defaults: set[int] = set()
+    if kept_audio:
+        pool = [t for t in kept_audio if default_audio and str(t.get("lang") or "und") == default_audio]
+        chosen = (next((t for t in pool if t.get("default")), None) or (pool[0] if pool else None)
+                  or next((t for t in kept_audio if t.get("default")), None) or kept_audio[0])
+        defaults.add(chosen["id"])
+    first_sub = next((t for t in tracks if t["type"] == "subtitles" and t["id"] in keep and t.get("default")), None)
+    if first_sub:
+        defaults.add(first_sub["id"])
+    dropped = any(t["id"] not in keep for t in tracks)
+    flags_changed = any(bool(t.get("default")) != (t["id"] in defaults) for t in tracks
+                        if t["type"] in ("audio", "subtitles") and t["id"] in keep)
+    return {"keep": keep, "defaults": defaults, "skip": "", "changes": dropped or flags_changed}
+
+
+def run_batch(mkvmerge: str, mkvextract: str, files: list[str], options: dict,
+              progress: Callable[[int, str], None] | None = None, cancel: threading.Event | None = None) -> dict:
+    """Spracuje filmy jeden po druhom. `options`: audio (jazyky), subtitles (jazyky), default_audio, keep_video, extract_subs.
+    `progress(percent, text)`: celkový priebeh a „n/m: názov“. Zrušenie zastaví aktuálny film (jeho nedokončený súbor sa
+    zmaže) aj zvyšné; hotové ostanú. Vráti {"ok", "cancelled", "paths", "warnings", "items": [{file, status, paths, reason}],
+    "done", "skipped", "failed"}; status = done | skipped | failed | cancelled."""
+    result: dict = {"ok": True, "cancelled": False, "paths": [], "warnings": [], "items": [], "done": 0, "skipped": 0, "failed": 0}
+    total = len(files)
+    for index, path in enumerate(files):
+        name = os.path.basename(path)
+        label = f"{index + 1}/{total}: {name}"
+        item = {"file": path, "status": "done", "paths": [], "reason": ""}
+
+        def report(percent: int, low: int = 0, high: int = 100) -> None:
+            if progress:
+                progress((index * 100 + low + (high - low) * percent // 100) // total, label)
+        if cancel is not None and cancel.is_set():
+            result["cancelled"] = True
+            item["status"] = "cancelled"
+            result["items"].append(item)
+            continue
+        report(0)
+        try:
+            tracks = load_tracks(mkvmerge, path, cancel)
+        except MkvError as error:
+            if cancel is not None and cancel.is_set():
+                result["cancelled"] = True
+                item["status"] = "cancelled"
+            else:
+                item.update(status="failed", reason=str(error))
+            result["items"].append(item)
+            continue
+        plan = batch_plan(tracks, options.get("audio", ()), options.get("subtitles", ()), options.get("default_audio"),
+                          bool(options.get("keep_video", True)))
+        extract_ids = {t["id"] for t in tracks if t["type"] == "subtitles" and t["id"] in plan["keep"]} if options.get("extract_subs") else set()
+        if plan["skip"] or (not plan["changes"] and not extract_ids):
+            item.update(status="skipped", reason=plan["skip"] or T("nič sa neodstráni"))
+            result["items"].append(item)
+            continue
+        mid = 90 if (plan["changes"] and extract_ids) else 100
+        outcomes = []
+        if plan["changes"]:
+            outcomes.append(remux(mkvmerge, path, tracks, plan["keep"], plan["defaults"], lambda p: report(p, 0, mid), cancel))
+        if extract_ids and not (outcomes and (outcomes[-1]["cancelled"] or not outcomes[-1]["ok"])):
+            outcomes.append(extract(mkvextract, path, tracks, extract_ids, lambda p: report(p, mid if mid < 100 else 0, 100), cancel))
+        for outcome in outcomes:
+            item["paths"] += outcome["paths"]
+            result["warnings"] += outcome["warnings"]
+        bad = next((o for o in outcomes if o["cancelled"] or not o["ok"]), None)
+        if bad is not None and bad["cancelled"]:
+            result["cancelled"] = True
+            item["status"] = "cancelled"
+        elif bad is not None:
+            item.update(status="failed", reason=bad["error"] or "?")
+        result["paths"] += item["paths"]
+        result["items"].append(item)
+    for item in result["items"]:
+        if item["status"] in ("done", "skipped", "failed"):
+            result[item["status"]] += 1
+    result["ok"] = result["failed"] == 0 and not result["cancelled"]
+    if progress and not result["cancelled"]:
+        progress(100, f"{total}/{total}")
+    return result
