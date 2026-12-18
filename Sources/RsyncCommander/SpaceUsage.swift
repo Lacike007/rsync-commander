@@ -294,7 +294,7 @@ final class SpaceUsageController: NSObject, NSTableViewDataSource, NSTableViewDe
             guard let self else { return }
             if offerShred, response == .alertSecondButtonReturn {
                 let paths = chosen.map { self.child($0.name) }
-                if ShredTasks.hasActive {
+                if ShredTasks.hasActiveShred {
                     let busy = NSAlert()
                     busy.messageText = L("Prepisovanie ešte beží")
                     busy.addButton(withTitle: "OK")

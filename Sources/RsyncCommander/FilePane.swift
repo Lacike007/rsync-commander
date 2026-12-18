@@ -2358,6 +2358,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             add(audio.count > 1 ? L("Prepísať reč na text (\(audio.count))") : L("Prepísať reč na text"),
                 #selector(quickTranscribe(_:)), audio, to: menu)
         }
+        if selected.count == 1, files.count == 1, MKV.isSupported(files[0]) {
+            add(L("Zvukové stopy a titulky…"), #selector(quickMKV(_:)), files[0], to: menu)
+        }
         if !images.isEmpty {
             menu.addItem(.separator())
             add(L("Otočiť doľava"), #selector(quickRotate(_:)), (QuickActions.Rotation.left, images), to: menu)
@@ -2386,6 +2389,19 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     @objc private func quickTranscribe(_ sender: NSMenuItem) {
         guard let paths = sender.representedObject as? [String] else { return }
         runQuickAction { try Whisper.transcribe(paths) }
+    }
+
+    @objc private func quickMKV(_ sender: NSMenuItem) {
+        guard let file = sender.representedObject as? String else { return }
+        let folder = path
+        MKVController.start(path: file, window: window) { [weak self] made in
+            guard let self, self.path == folder else { return }
+            self.reload()
+            self.table.deselectAll(nil)
+            self.select(names: Set(made.map { ($0 as NSString).lastPathComponent }))
+            self.updateFooter()
+            self.onSelectionChange?()
+        }
     }
 
     @objc private func quickRecognize(_ sender: NSMenuItem) {

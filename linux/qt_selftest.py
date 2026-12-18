@@ -5504,6 +5504,49 @@ QMessageBox.information = _real_info
 _cast_log.clear()   # cw3 ostáva otvorené: zatvorenie hlavného okna ho musí zastaviť
 
 
+# ---- Zvukové stopy a titulky (MKV): okno, zaškrtávanie, uloženie, zrušenie, chýbajúci MKVToolNix
+_mkv_dir = base / "mkv"
+_mkv_dir.mkdir()
+check(any(t["name"] == "MKVToolNix" for t in rc.DependenciesDialog.tools()), "MKV: MKVToolNix je v Pomocných nástrojoch")
+_offers: list = []
+_real_tools, _real_offer = rc.mkv_tools, rc.offer_mkvtoolnix
+rc.mkv_tools = lambda: None
+rc.offer_mkvtoolnix = lambda parent, then: _offers.append(then)
+window.left.quick_mkv(str(_mkv_dir / "x.mkv"))
+check(len(_offers) == 1 and callable(_offers[0]), "MKV: bez MKVToolNix sa ponúkne inštalácia")
+rc.mkv_tools, rc.offer_mkvtoolnix = _real_tools, _real_offer
+_merge, _extract_tool, _ffmpeg = shutil.which("mkvmerge"), shutil.which("mkvextract"), shutil.which("ffmpeg")
+if _merge and _extract_tool and _ffmpeg:
+    (_mkv_dir / "a.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nAhoj\n\n")
+    _film = _mkv_dir / "film.mkv"
+    subprocess.run([_ffmpeg, "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=d=2:s=64x48:r=10", "-f", "lavfi", "-i", "sine=d=2", "-f", "lavfi",
+                    "-i", "sine=f=300:d=2", "-i", str(_mkv_dir / "a.srt"), "-map", "0", "-map", "1", "-map", "2", "-map", "3", "-c:v", "mpeg4",
+                    "-c:a", "aac", "-c:s", "srt", "-metadata:s:a:0", "language=slk", "-metadata:s:a:1", "language=eng",
+                    "-metadata:s:a:0", "title=<b>Dabing</b>", "-metadata:s:s:0", "language=slo", str(_film)], check=True, capture_output=True)
+    _dlg = rc.MkvTracksDialog(window, str(_film), _merge, _extract_tool)
+    _dlg.show()
+    check(wait(lambda: _dlg.table.rowCount() == 4), "MKV: stopy sa načítajú do tabuľky")
+    check(_dlg.table.item(1, 4).text() == "<b>Dabing</b>" and _dlg.table.item(0, 1).text() == "video" and _dlg.table.item(1, 2).text() == "sk",
+          "MKV: názov stopy je obyčajný text, jazyk 2-písmenový")
+    check(_dlg.kept() == {0, 1, 2, 3} and _dlg.defaults() == {1} and _dlg.save_button.isEnabled() and _dlg.subs_button.isEnabled(), "MKV: všetko ponechané, predvolený prvý zvuk")
+    _dlg.table.item(2, 5).setCheckState(rc.Qt.CheckState.Checked)
+    check(_dlg.defaults() == {2}, "MKV: predvolená stopa je len jedna na druh")
+    _dlg.table.item(1, 0).setCheckState(rc.Qt.CheckState.Unchecked)
+    check(_dlg.kept() == {0, 2, 3}, "MKV: odškrtnutie stopy")
+    _dlg.save_button.click()
+    check(wait(lambda: _dlg.worker is None and _dlg.made), "MKV: uloženie dobehlo")
+    check(_dlg.made and os.path.basename(_dlg.made[0]) == "film (upravené).mkv" and not _dlg.bar.isVisible() and "film (upravené).mkv" in _dlg.status.text(), "MKV: výsledok je vedľa originálu")
+    _after = rc.rsc_mkv.load_tracks(_merge, _dlg.made[0])
+    check([t["type"] for t in _after] == ["video", "audio", "subtitles"] and _after[1]["lang"] == "en" and _after[1]["default"], "MKV: nový súbor má len ponechané stopy")
+    _dlg.subs_button.click()
+    check(wait(lambda: _dlg.worker is None and len(_dlg.made) == 2), "MKV: titulky zvlášť dobehli")
+    check(os.path.basename(_dlg.made[1]) == "film.sk.srt" and (_mkv_dir / "film.sk.srt").exists() and _film.exists(), "MKV: titulky sú vedľa filmu, originál ostal")
+    _dlg.close_button.click()
+    check(not _dlg.isVisible(), "MKV: Zavrieť zavrie okno")
+    _dlg.deleteLater()
+else:
+    print("skip  MKV: chýba mkvmerge/mkvextract alebo ffmpeg")
+
 window.close()
 check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zatvorenie hlavného okna zastaví TV")
 check(_stop_kwargs and all(k == (True, 5) for k in _stop_kwargs), f"TV: Stop relácie počká na zariadenie ({_stop_kwargs})")

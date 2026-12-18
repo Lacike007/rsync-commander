@@ -57,6 +57,7 @@ import rsc_shred  # „Prepísať a zmazať“, spoločné s rscc a rscc_tui
 import rsc_wipe  # „Vymazať USB kľúč, kartu alebo externý disk“, spoločné s rscc a rscc_tui
 import rsc_label  # „Premenovať USB kľúč, kartu alebo externý disk“ (len meno zväzku), spoločné s rscc a rscc_tui
 import rsc_info  # „Informácie“ o súbore (Alt+Enter): údaje, počítanie priečinka, ffprobe, EXIF, spoločné s rscc_tui
+import rsc_mkv  # „Zvukové stopy a titulky…“ pre MKV: výber stôp (mkvmerge), titulky zvlášť (mkvextract)
 import rsc_cast  # „Poslať do TV alebo projektora“ (DLNA, Chromecast), spoločné s rscc a rscc_tui
 import rsc_paths  # prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, spoločné s rscc
 
@@ -304,6 +305,41 @@ LANG_CODE = language_code(os.environ.get("RSYNCCOMMANDER_LANG") or os.environ.ge
 SLOVAK = LANG_CODE == "sk"
 
 EN = {
+    "Zvukové stopy a titulky…": "Audio Tracks and Subtitles…",
+    "MKVToolNix (licencia GPL) appka nepribaľuje, len ho spúšťa.": "The app does not bundle MKVToolNix (GPL licence), it only runs it.",
+    "úpravu zvukových stôp a titulkov v súboroch MKV": "editing audio tracks and subtitles in MKV files",
+    "Na úpravu zvukových stôp a titulkov v súboroch MKV treba MKVToolNix.": "Editing audio tracks and subtitles in MKV files needs MKVToolNix.",
+    "winget nie je k dispozícii – nainštalujte MKVToolNix ručne (winget install -e --id MoritzBunkus.MKVToolNix)": "winget is not available – install MKVToolNix manually (winget install -e --id MoritzBunkus.MKVToolNix)",
+    "Nainštalovať ho teraz? Inštalácia beží v samostatnom okne konzoly.": "Install it now? The installation runs in a separate console window.",
+    "Inštalácia MKVToolNix beží v okne konzoly. Keď skončí, spustite akciu znova.": "The MKVToolNix installation is running in a console window. When it finishes, run the action again.",
+    "Odškrtnuté stopy sa do nového súboru neprenesú. Originál sa nezmení, nový súbor vznikne vedľa neho.": "Unticked tracks are not carried into the new file. The original is not changed; the new file is created next to it.",
+    "Ponechať": "Keep",
+    "Jazyk": "Language",
+    "Kodek": "Codec",
+    "Predvolená": "Default",
+    "Načítavam stopy…": "Reading tracks…",
+    "Uložiť upravený súbor": "Save Edited File",
+    "Uložiť titulky zvlášť": "Save Subtitles Separately",
+    "Ukladám… %d %%": "Saving… %d %%",
+    "video": "video",
+    "zvuk": "audio",
+    "titulky": "subtitles",
+    "neurčený": "undetermined",
+    "vynútená": "forced",
+    "Zrušené": "Cancelled",
+    "Hotovo: %s": "Done: %s",
+    "Nepodarilo sa uložiť: %s": "Could not save: %s",
+    "Varovania: %s": "Warnings: %s",
+    "mkvmerge nevie prečítať tento súbor.": "mkvmerge cannot read this file.",
+    "Súbor nie je video, ktoré mkvmerge pozná.": "The file is not a video mkvmerge recognises.",
+    "V súbore nie je žiadna stopa.": "The file has no tracks.",
+    "Ponechajte aspoň jednu stopu.": "Keep at least one track.",
+    "mkvmerge skončil s chybou %d": "mkvmerge ended with error %d",
+    "mkvextract skončil s chybou %d": "mkvextract ended with error %d",
+    "Zaškrtnite aspoň jedny titulky.": "Tick at least one subtitle track.",
+    "Nepodarilo sa nájsť voľné meno súboru.": "Could not find a free file name.",
+    "zvukové stopy a titulky v MKV (rýchla akcia Zvukové stopy a titulky…)": "audio tracks and subtitles in MKV (the Audio Tracks and Subtitles… quick action)",
+    "Nainštalovať MKVToolNix": "Install MKVToolNix",
     "Sieťový disk %s nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.": "The network disk %s is not connected – the transfer did not start, so nothing is written to this computer.",
     "Na mieste sieťového disku %s je teraz pripojený iný server – prenos sa nespustil.": "A different server is now connected in place of the network disk %s – the transfer did not start.",
     "Sieťový disk %s medzičasom zmizol – prenos sa zastavil, aby nič nezapísal na tento počítač.": "The network disk %s has disappeared in the meantime – the transfer stopped so nothing is written to this computer.",
@@ -1954,6 +1990,7 @@ rsc_shred.T = T
 rsc_wipe.T = T
 rsc_label.T = T
 rsc_info.T = T
+rsc_mkv.T = T
 
 
 # MARK: - Cesty ------------------------------------------------------------------------------------
@@ -3260,7 +3297,10 @@ def whisper_tool_dirs() -> list[str]:
     if local:
         dirs += [os.path.join(local, "whisper.cpp"), os.path.join(local, "whisper.cpp", "bin"),
                  os.path.join(local, "whisper.cpp", WHISPER_APP_FOLDER),   # po vlastnej bin používateľa: jeho whisper-cli vyhráva
-                 os.path.join(local, "Microsoft", "WinGet", "Links")]   # tam winget dáva odkazy na prenosné programy (ffmpeg)
+                 os.path.join(local, "Microsoft", "WinGet", "Links"),   # tam winget dáva odkazy na prenosné programy (ffmpeg)
+                 os.path.join(local, "Programs", "MKVToolNix")]
+    if ON_WINDOWS and os.environ.get("ProgramFiles"):
+        dirs.append(os.path.join(os.environ["ProgramFiles"], "MKVToolNix"))   # inštalátor MKVToolNix sa do PATH nedá
     return dirs
 
 
@@ -3688,8 +3728,8 @@ def whisper_install_cpp(entry: tuple, root: str, opener, progress, cancelled, ur
         shutil.rmtree(work, ignore_errors=True)
 
 
-def ffmpeg_install_command() -> list[str] | None:
-    """Windows: príkaz winget na ffmpeg (Gyan.FFmpeg), alebo None, keď winget nie je."""
+def ffmpeg_install_command(package: str = "Gyan.FFmpeg") -> list[str] | None:
+    """Windows: príkaz winget na ffmpeg (Gyan.FFmpeg; s iným `package` napr. MoritzBunkus.MKVToolNix), alebo None, keď winget nie je."""
     if not ON_WINDOWS:
         return None
     # Nie shutil.which: na Windowse hľadá najprv v aktuálnom priečinku (podhodený winget.exe). Najprv alias
@@ -3699,12 +3739,12 @@ def ffmpeg_install_command() -> list[str] | None:
     winget = alias if alias and os.path.isfile(alias) else whisper_tool("winget")
     if not winget:
         return None
-    return [winget, "install", "--id", "Gyan.FFmpeg", "-e", "--accept-package-agreements", "--accept-source-agreements"]
+    return [winget, "install", "--id", package, "-e", "--accept-package-agreements", "--accept-source-agreements"]
 
 
-def ffmpeg_install_launch() -> subprocess.Popen | None:
-    """Spustí inštaláciu ffmpeg vo viditeľnej konzole (používateľ vidí priebeh). None = winget nie je."""
-    command = ffmpeg_install_command()
+def ffmpeg_install_launch(package: str = "Gyan.FFmpeg") -> subprocess.Popen | None:
+    """Spustí inštaláciu ffmpeg (alebo iného balíka z wingetu) vo viditeľnej konzole (používateľ vidí priebeh). None = winget nie je."""
+    command = ffmpeg_install_command(package)
     if command is None:
         return None
     return subprocess.Popen(command, creationflags=0x00000010,
@@ -6235,6 +6275,18 @@ class Pane(QWidget):
             return
         self.run_quick(lambda: convert_images(images, key, quality, side))
 
+    def quick_mkv(self, path: str) -> None:
+        tools = mkv_tools()
+        if tools is None:
+            offer_mkvtoolnix(self, lambda: self.quick_mkv(path))
+            return
+        folder = self.path
+        dialog = MkvTracksDialog(self, path, *tools)
+        dialog.exec()
+        if dialog.made and self.path == folder:
+            self.pending_select = {os.path.basename(p) for p in dialog.made}
+            self.load()
+
     def quick_pdf(self, sources: list[str]) -> None:
         offices = [p for p in sources if is_office(p)]
         # Kancelársky balík mohol pribudnúť (Flatpak, Snap) – pred hláškou o chýbajúcom sa zistí znova.
@@ -6679,6 +6731,11 @@ class Pane(QWidget):
                 quick.addSeparator()
             action = quick.addAction(T("Prepísať reč na text (%s)") % len(audio) if len(audio) > 1 else T("Prepísať reč na text"))
             action.triggered.connect(lambda _=False: self.run_quick(lambda: transcribe_audio(audio)))
+        mkv_files = [p for p in files if rsc_mkv.is_mkv(p)]
+        if self.plain and len(rows) == 1 and len(mkv_files) == 1:
+            if not pdf_sources and not audio:
+                quick.addSeparator()
+            quick.addAction(T("Zvukové stopy a titulky…")).triggered.connect(lambda _=False: self.quick_mkv(mkv_files[0]))
         if self.plain and 1 <= len(files) <= 2 and len(files) == len(rows):
             entry(T("Porovnať tieto dva súbory") if len(files) == 2 else T("Porovnať s druhým panelom"),
                   lambda: self.command.emit("diff_files"))
@@ -19703,6 +19760,251 @@ class SettingsDialog(QDialog):
         apply_appearance()
 
 
+# MARK: - Zvukové stopy a titulky (MKV) -----------------------------------------------------------------------
+# To isté ako na macOS (MKVTracks.swift): `mkvmerge -J` vypíše stopy, `mkvmerge` uloží NOVÝ súbor bez odškrtnutých stôp,
+# `mkvextract` uloží titulky zvlášť. MKVToolNix (GPL) sa len spúšťa, nepribaľuje. Logika je v rsc_mkv.py.
+
+def mkv_tools() -> tuple[str, str] | None:
+    merge, extract = whisper_tool("mkvmerge"), whisper_tool("mkvextract")
+    return (merge, extract) if merge and extract else None
+
+
+def offer_mkvtoolnix(parent: QWidget, then) -> None:
+    """MKVToolNix chýba: vysvetlí to a ponúkne inštaláciu (Windows: winget v konzole, Linux: apt)."""
+    note = T("MKVToolNix (licencia GPL) appka nepribaľuje, len ho spúšťa.")
+    if not ON_WINDOWS:
+        offer_packages(parent, ["mkvtoolnix"], T("úpravu zvukových stôp a titulkov v súboroch MKV"), then, note)
+        return
+    box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander",
+                      T("Na úpravu zvukových stôp a titulkov v súboroch MKV treba MKVToolNix."), parent=parent)
+    command = ffmpeg_install_command("MoritzBunkus.MKVToolNix")
+    if command is None:
+        box.setIcon(QMessageBox.Icon.Information)
+        box.setInformativeText(note + "\n\n" + T("winget nie je k dispozícii – nainštalujte MKVToolNix ručne (winget install -e --id MoritzBunkus.MKVToolNix)"))
+        box.exec()
+        return
+    box.setInformativeText(note + "\n\n" + T("Nainštalovať ho teraz? Inštalácia beží v samostatnom okne konzoly."))
+    go = box.addButton(T("Nainštalovať"), QMessageBox.ButtonRole.AcceptRole)
+    box.addButton(QMessageBox.StandardButton.Cancel)
+    box.setDefaultButton(go)
+    box.exec()
+    if box.clickedButton() is not go:
+        return
+    try:
+        process = ffmpeg_install_launch("MoritzBunkus.MKVToolNix")
+    except OSError as error:
+        QMessageBox.warning(parent, T("Inštalácia sa nepodarila"), str(error))
+        return
+    if process is not None:
+        QMessageBox.information(parent, "Rsync Commander", T("Inštalácia MKVToolNix beží v okne konzoly. Keď skončí, spustite akciu znova."))
+
+
+class MkvTracksDialog(QDialog):
+    """Zoznam stôp filmu so zaškrtávaním: uloží upravený súbor vedľa originálu alebo titulky zvlášť. Práca beží vo vlákne,
+    dá sa zrušiť. Texty z metadát súboru sa ukazujú len ako obyčajný text."""
+
+    loaded = Signal(object, str)
+    progressed = Signal(int)
+    finished_work = Signal(dict)
+    COLUMNS = ("Ponechať", "Typ", "Jazyk", "Kodek", "Názov", "Predvolená", "")
+
+    def __init__(self, parent: QWidget, path: str, mkvmerge: str, mkvextract: str) -> None:
+        super().__init__(parent)
+        self.path, self.mkvmerge, self.mkvextract = path, mkvmerge, mkvextract
+        self.tracks: list[dict] = []
+        self.made: list[str] = []
+        self.cancel_event = threading.Event()
+        self.worker: threading.Thread | None = None
+        self.closing = False
+        self.setWindowTitle(T("Zvukové stopy a titulky…").rstrip("…"))
+        self.resize(760, 420)
+        title = QLabel(os.path.basename(path))
+        title.setTextFormat(Qt.TextFormat.PlainText)
+        font = title.font()
+        font.setBold(True)
+        title.setFont(font)
+        self.hint = QLabel(T("Odškrtnuté stopy sa do nového súboru neprenesú. Originál sa nezmení, nový súbor vznikne vedľa neho."))
+        self.hint.setTextFormat(Qt.TextFormat.PlainText)
+        self.hint.setWordWrap(True)
+        self.table = QTableWidget(0, len(self.COLUMNS))
+        self.table.setHorizontalHeaderLabels([T(c) if c else "" for c in self.COLUMNS])
+        self.table.verticalHeader().setVisible(False)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.table.itemChanged.connect(self._item_changed)
+        self.status = QLabel(T("Načítavam stopy…"))
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.status.setWordWrap(True)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 100)
+        self.bar.setVisible(False)
+        self.save_button = QPushButton(T("Uložiť upravený súbor"))
+        self.save_button.clicked.connect(lambda: self.start("remux"))
+        self.subs_button = QPushButton(T("Uložiť titulky zvlášť"))
+        self.subs_button.clicked.connect(lambda: self.start("extract"))
+        self.close_button = QPushButton(T("Zavrieť"))
+        self.close_button.clicked.connect(self.reject)
+        for button in (self.save_button, self.subs_button, self.close_button):
+            button.setAutoDefault(False)
+        self.save_button.setEnabled(False)
+        self.subs_button.setEnabled(False)
+        row = QHBoxLayout()
+        row.addWidget(self.save_button)
+        row.addWidget(self.subs_button)
+        row.addStretch(1)
+        row.addWidget(self.close_button)
+        layout = QVBoxLayout(self)
+        layout.addWidget(title)
+        layout.addWidget(self.hint)
+        layout.addWidget(self.table, 1)
+        layout.addWidget(self.status)
+        layout.addWidget(self.bar)
+        layout.addLayout(row)
+        self.loaded.connect(self._loaded)
+        self.progressed.connect(self._progress)
+        self.finished_work.connect(self._finished)
+        threading.Thread(target=self._load, daemon=True).start()
+
+    def _load(self) -> None:
+        try:
+            tracks, error = rsc_mkv.load_tracks(self.mkvmerge, self.path), ""
+        except Exception as problem:  # noqa: BLE001 – chyba sa ukáže v okne
+            tracks, error = None, str(problem)
+        try:
+            self.loaded.emit(tracks, error)
+        except RuntimeError:   # okno sa medzitým zavrelo
+            pass
+
+    @staticmethod
+    def type_title(kind: str) -> str:
+        return {"video": T("video"), "audio": T("zvuk"), "subtitles": T("titulky")}.get(kind, kind)
+
+    def _loaded(self, tracks, error: str) -> None:
+        if not tracks:
+            self.status.setText(error or T("mkvmerge nevie prečítať tento súbor."))
+            return
+        self.tracks = tracks
+        self.table.blockSignals(True)
+        self.table.setRowCount(len(tracks))
+        chosen: set[str] = set()
+        for index, track in enumerate(tracks):
+            kind = track["type"]
+            lang = T("neurčený") if track["lang"] == "und" else track["lang"]
+            codec = track["codec"] + (" " + track["detail"] if track["detail"] else "")
+            cells = ["", self.type_title(kind), lang, codec, track["name"], "", T("vynútená") if track["forced"] else ""]
+            for column, text in enumerate(cells):
+                item = QTableWidgetItem(text)
+                item.setFlags(Qt.ItemFlag.ItemIsEnabled)
+                self.table.setItem(index, column, item)
+            keep = self.table.item(index, 0)
+            keep.setCheckState(Qt.CheckState.Checked)
+            if kind != "video":   # video ostáva vždy
+                keep.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+                default = self.table.item(index, 5)
+                default.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsUserCheckable)
+                first = track["default"] and kind not in chosen
+                if first:
+                    chosen.add(kind)
+                default.setCheckState(Qt.CheckState.Checked if first else Qt.CheckState.Unchecked)
+        self.table.blockSignals(False)
+        self.table.resizeColumnsToContents()
+        self.status.setText("")
+        self._refresh()
+
+    def _item_changed(self, item: QTableWidgetItem) -> None:
+        row, column = item.row(), item.column()
+        self.table.blockSignals(True)
+        kind = self.tracks[row]["type"]
+        if column == 5 and item.checkState() == Qt.CheckState.Checked:   # jedna predvolená stopa na druh
+            for other, track in enumerate(self.tracks):
+                if other != row and track["type"] == kind:
+                    self.table.item(other, 5).setCheckState(Qt.CheckState.Unchecked)
+            self.table.item(row, 0).setCheckState(Qt.CheckState.Checked)
+        if column == 0 and item.checkState() != Qt.CheckState.Checked and kind != "video":
+            self.table.item(row, 5).setCheckState(Qt.CheckState.Unchecked)
+        self.table.blockSignals(False)
+        self._refresh()
+
+    def kept(self) -> set[int]:
+        return {t["id"] for i, t in enumerate(self.tracks) if self.table.item(i, 0).checkState() == Qt.CheckState.Checked}
+
+    def defaults(self) -> set[int]:
+        return {t["id"] for i, t in enumerate(self.tracks)
+                if t["type"] != "video" and self.table.item(i, 5).checkState() == Qt.CheckState.Checked}
+
+    def _refresh(self) -> None:
+        idle = self.worker is None
+        kept = self.kept()
+        subtitles = [t for t in self.tracks if t["type"] == "subtitles" and t["id"] in kept]
+        self.save_button.setEnabled(idle and bool(kept))
+        self.subs_button.setEnabled(idle and bool(subtitles))
+        self.table.setEnabled(idle)
+
+    def start(self, mode: str) -> None:
+        if self.worker is not None or not self.tracks:
+            return
+        kept, defaults, tracks = self.kept(), self.defaults(), self.tracks
+        self.cancel_event = cancel = threading.Event()
+        self.bar.setValue(0)
+        self.bar.setVisible(True)
+        self.status.setText(T("Ukladám… %d %%") % 0)
+        self.close_button.setText(T("Zrušiť"))
+
+        def work() -> None:
+            try:
+                if mode == "remux":
+                    result = rsc_mkv.remux(self.mkvmerge, self.path, tracks, kept, defaults, self._emit_progress, cancel)
+                else:
+                    result = rsc_mkv.extract(self.mkvextract, self.path, tracks, kept, self._emit_progress, cancel)
+            except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
+                result = {"ok": False, "paths": [], "warnings": [], "error": f"{type(problem).__name__}: {problem}", "cancelled": False}
+            try:
+                self.finished_work.emit(result)
+            except RuntimeError:
+                pass
+        self.worker = threading.Thread(target=work, daemon=True)
+        self._refresh()
+        self.worker.start()
+
+    def _emit_progress(self, percent: int) -> None:
+        try:
+            self.progressed.emit(percent)
+        except RuntimeError:
+            pass
+
+    def _progress(self, percent: int) -> None:
+        self.bar.setValue(percent)
+        self.status.setText(T("Ukladám… %d %%") % percent)
+
+    def _finished(self, result: dict) -> None:
+        self.worker = None
+        self.bar.setVisible(False)
+        self.close_button.setText(T("Zavrieť"))
+        self.close_button.setEnabled(True)
+        self.made += result["paths"]
+        if self.closing:
+            QDialog.reject(self)
+            return
+        if result["cancelled"]:
+            text = T("Zrušené")
+        elif result["ok"]:
+            text = T("Hotovo: %s") % ", ".join(os.path.basename(p) for p in result["paths"])
+        else:
+            text = T("Nepodarilo sa uložiť: %s") % (result["error"] or "?")
+        if result["warnings"]:
+            text += "\n" + T("Varovania: %s") % " ".join(result["warnings"])
+        self.status.setText(text)
+        self._refresh()
+
+    def reject(self) -> None:
+        if self.worker is not None:   # beží práca: zrušiť a zavrieť, až keď sa zmažú čiastočné súbory
+            self.closing = True
+            self.cancel_event.set()
+            self.close_button.setEnabled(False)
+            return
+        super().reject()
+
+
 class DependenciesDialog(QDialog):
     """Prehľad pomocných nástrojov, na ktorých stoja funkcie okna: čo je nainštalované, na čo to je a ako doplniť, čo chýba."""
 
@@ -19758,6 +20060,8 @@ class DependenciesDialog(QDialog):
              "hint": T("whisper.cpp z balíka distribúcie alebo https://github.com/ggml-org/whisper.cpp, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči"), "bulk": False},
             {"name": "ffmpeg", "purpose": T("prevod zvuku a videa pre Prepísať reč na text"), "found": whisper_tool("ffmpeg"),
              "hint": "sudo apt install ffmpeg"},
+            {"name": "MKVToolNix", "purpose": T("zvukové stopy a titulky v MKV (rýchla akcia Zvukové stopy a titulky…)"),
+             "found": (mkv_tools() or (None,))[0], "hint": "sudo apt install mkvtoolnix"},
             {"name": "udisks2", "purpose": T("Vymazať alebo premenovať USB kľúč, kartu alebo externý disk"), "found": found("gdbus"),
              "hint": "sudo apt install udisks2"},
             {"name": "exfatprogs", "purpose": T("formát exFAT po vymazaní zariadenia a premenovanie zväzkov exFAT"), "found": found("mkfs.exfat") or shutil.which("mkfs.exfat", path="/usr/sbin:/sbin"),
@@ -19797,6 +20101,8 @@ class DependenciesDialog(QDialog):
              "hint": T("Nastavenia → AI → Prepis reči → Nainštalovať whisper.cpp (modely sa spravujú tam)"), "bulk": False},
             {"name": "ffmpeg", "purpose": T("prevod zvuku a videa pre Prepísať reč na text"), "found": whisper_tool("ffmpeg"),
              "hint": "winget install Gyan.FFmpeg"},
+            {"name": "MKVToolNix", "purpose": T("zvukové stopy a titulky v MKV (rýchla akcia Zvukové stopy a titulky…)"),
+             "found": (mkv_tools() or (None,))[0], "hint": "winget install -e --id MoritzBunkus.MKVToolNix"},
             DependenciesDialog.office_tool(),
         ]
 
@@ -19828,6 +20134,10 @@ class DependenciesDialog(QDialog):
         self.ffmpeg_button.setAutoDefault(False)
         self.ffmpeg_button.clicked.connect(self.install_ffmpeg)
         self.ffmpeg_process: subprocess.Popen | None = None
+        self.mkv_button = buttons.addButton(T("Nainštalovať MKVToolNix"), QDialogButtonBox.ButtonRole.ActionRole)
+        self.mkv_button.setAutoDefault(False)
+        self.mkv_button.clicked.connect(self.install_mkv)
+        self.mkv_process: subprocess.Popen | None = None
         self.ffmpeg_timer = QTimer(self)
         self.ffmpeg_timer.setInterval(2000)
         self.ffmpeg_timer.timeout.connect(self._ffmpeg_poll)
@@ -19870,11 +20180,21 @@ class DependenciesDialog(QDialog):
             self.ffmpeg_button.setEnabled(False)
             self.ffmpeg_timer.start()
 
+    def install_mkv(self) -> None:
+        """Windows: winget install MoritzBunkus.MKVToolNix vo viditeľnej konzole; po skončení sa zoznam obnoví sám."""
+        try:
+            self.mkv_process = ffmpeg_install_launch("MoritzBunkus.MKVToolNix")
+        except OSError:
+            self.mkv_process = None
+        if self.mkv_process is not None:
+            self.mkv_button.setEnabled(False)
+            self.ffmpeg_timer.start()
+
     def _ffmpeg_poll(self) -> None:
-        if self.ffmpeg_process is not None and self.ffmpeg_process.poll() is None:
+        if any(p is not None and p.poll() is None for p in (self.ffmpeg_process, self.mkv_process)):
             return
         self.ffmpeg_timer.stop()
-        self.ffmpeg_process = None
+        self.ffmpeg_process = self.mkv_process = None
         self.fill()
 
     def fill(self) -> None:
@@ -19887,6 +20207,8 @@ class DependenciesDialog(QDialog):
         self.install.setVisible(bool(self.missing) and apt_installer() is not None)
         self.ffmpeg_button.setVisible(ON_WINDOWS and not whisper_tool("ffmpeg") and ffmpeg_install_command() is not None)
         self.ffmpeg_button.setEnabled(self.ffmpeg_process is None)
+        self.mkv_button.setVisible(ON_WINDOWS and not mkv_tools() and ffmpeg_install_command("MoritzBunkus.MKVToolNix") is not None)
+        self.mkv_button.setEnabled(self.mkv_process is None)
         fine = all(t["found"] and not t.get("warning") for t in tools)
         intro = QLabel(T("Všetko, čo appka vie využiť, je nainštalované.") if fine else
                        T("Appka funguje aj bez označených nástrojov, len niektoré funkcie budú obmedzené. Príkazy spustite v Termináli a potom dajte Skontrolovať znova."))

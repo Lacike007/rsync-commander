@@ -328,7 +328,7 @@ final class DuplicatesController: NSObject, NSTableViewDataSource, NSTableViewDe
             guard let self else { return }
             if offerShred, response == .alertSecondButtonReturn {
                 let paths = self.marked.sorted()
-                if ShredTasks.hasActive {
+                if ShredTasks.hasActiveShred {
                     let busy = NSAlert()
                     busy.messageText = L("Prepisovanie ešte beží")
                     busy.addButton(withTitle: "OK")

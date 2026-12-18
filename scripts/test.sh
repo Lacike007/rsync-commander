@@ -64,7 +64,7 @@ if (( SMOKE )); then
     check "Python sa dá preložiť (py_compile)" python3 -m py_compile linux/*.py scripts/testing/*.py
     check "verzia všade rovnaká" "$ROOT/scripts/release/set-version.sh" --check
     check "poistky proti strate dát (--guard-selftest)" "$BIN" --guard-selftest
-    for t in shred wipe label; do
+    for t in shred wipe label mkv; do
         check "linux/${t}_selftest.py" python3 "$ROOT/linux/${t}_selftest.py"
     done
     print
@@ -167,6 +167,7 @@ fi
 if (( MAC )); then
 check "šifrovaný export obľúbených (--favorites-selftest)" "$BIN" --favorites-selftest
 check "rýchle akcie s obrázkami (--image-selftest)" "$BIN" --image-selftest
+check "zvukové stopy a titulky v MKV: parsovanie, príkazy, mená, zrušenie (--mkv-selftest)" "$BIN" --mkv-selftest
 [[ $MAC == 1 ]] && check "prepísať a zmazať (--shred-selftest)" "$BIN" --shred-selftest
 # --trash musí odmietnuť prázdnu, relatívnu a zakázanú cestu (domovský priečinok) – nikdy nič nepresunie.
 refuses() { local name="$1"; shift; if "$@" > "$WORK/out.txt" 2>&1; then fail "$name"; else pass "$name"; fi }
@@ -666,6 +667,11 @@ if command -v python3 > /dev/null; then
         pass "premenovať zväzok kľúča (linux/label_selftest.py)"
     else
         fail "premenovať zväzok kľúča (linux/label_selftest.py)"; grep -v "^ok" "$WORK/label.txt" | sed 's/^/        /'
+    fi
+    if python3 "$ROOT/linux/mkv_selftest.py" > "$WORK/mkv.txt" 2>&1; then
+        pass "zvukové stopy a titulky v MKV (linux/mkv_selftest.py)"
+    else
+        fail "zvukové stopy a titulky v MKV (linux/mkv_selftest.py)"; grep -v "^ok" "$WORK/mkv.txt" | sed 's/^/        /'
     fi
     if python3 "$ROOT/linux/info_selftest.py" > "$WORK/info.txt" 2>&1; then
         pass "informácie o súbore (linux/info_selftest.py)"
