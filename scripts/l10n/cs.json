@@ -2437,5 +2437,6 @@
  "Trvalo to viac ako 10 minút.": "Trvalo to déle než 10 minut.",
  "nekontrolované (pracovný strom je inde)": "nekontrolováno (pracovní strom je jinde)",
  "zamknutie PDF silným šifrovaním AES-256 (bez neho sa použije slabšie RC4 128-bit)": "zamknutí PDF silným šifrováním AES-256 (bez něj se použije slabší RC4 128bitové)",
- "„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "„%@“ má %@ stran. Rozdělením vznikne tolik souborů."
+ "„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "„%@“ má %@ stran. Rozdělením vznikne tolik souborů.",
+ "Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "Použil se systémový Ghostscript %@. Doporučujeme novější (10.03.1 nebo vyšší) – je bezpečnější."
 }

@@ -1794,6 +1794,7 @@ EN = {
 "mkvextract nevytvoril súbor titulkov.": "mkvextract did not create the subtitle file.",
 "Súbor nie je PDF.": "The file is not a PDF.",
 "Ghostscript %@ je príliš starý (treba 10.03.1 alebo novší). Aktualizujte ho.": "Ghostscript %@ is too old (10.03.1 or newer is required). Please update it.",
+"Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "The system Ghostscript %@ was used. A newer one (10.03.1 or later) is recommended – it is safer.",
 "Na disku nie je dosť voľného miesta na rozdelenie „%@“ (treba aspoň %@, voľné je %@).": "Not enough free space on the disk to split “%@” (at least %@ needed, %@ free).",
 "„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "“%@” has %@ pages. Splitting creates that many files.",
 "Pokračovať?": "Continue?",

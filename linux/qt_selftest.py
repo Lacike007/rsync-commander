@@ -1650,6 +1650,18 @@ else:
             else:
                 os.environ["RSC_GS"] = str(distro_gs)
                 fails("PDF: mimo Linuxu sa gs 9.56 odmietne aj na ceste balíka", "10.03.1", rc.pdf_compress, [str(tiny)], "small")
+            # Poznámka po zmenšení: len keď gs prešiel iba pravidlom distribúcie (pod 10.03.1).
+            new_gs = shrink / "gs-new"
+            new_gs.write_text("#!/bin/sh\necho 10.03.1\n")
+            new_gs.chmod(0o755)
+            rc.GS_DISTRO_PATHS = (str(distro_gs), str(new_gs), str(low_gs))
+            if rc.sys.platform.startswith("linux"):
+                note = rc.ghostscript_note(str(distro_gs))
+                check("9.56.1" in note and "10.03.1" in note, "PDF: gs 9.56 z balíka distribúcie → poznámka o novšom")
+            else:
+                check(rc.ghostscript_note(str(distro_gs)) == "", "PDF: mimo Linuxu bez poznámky")
+            check(rc.ghostscript_note(str(new_gs)) == "" and rc.ghostscript_note(str(low_gs)) == "" and rc.ghostscript_note(str(shrink / "neexistuje")) == "",
+                  "PDF: gs 10.03.1+ (aj príliš starý, aj chýbajúci) bez poznámky")
             rc.GS_DISTRO_PATHS = real_distro
             os.environ["RSC_GS"] = str(shrink / "neexistuje")
             try:

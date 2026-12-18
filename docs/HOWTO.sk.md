@@ -530,7 +530,7 @@ Ako *Rýchle akcie* vo Finderi: označte súbory alebo priečinky (napríklad fo
     `/screen`, `/ebook`, `/printer`). Ghostscript (AGPL) je voliteľný a nie je pribalený; appka ho len volá,
     ak ste ho nainštalovali (`brew install ghostscript`, `sudo apt install ghostscript`,
     `winget install ArtifexSoftware.GhostScript`), inak sú položky zošednuté a povedia to. Keď by výsledok
-    nebol menší, nevznikne nič a appka to ohlási.
+    nebol menší, nevznikne nič a appka to ohlási. Na Linuxe sa systémový Ghostscript (`/usr/bin/gs`) prijme od 9.55; odporúča sa novší (10.03.1 alebo vyšší) a appka to po zmenšení so starším povie.
   - **Zamknúť heslom…** (heslo sa pýta dvakrát, polia sú maskované) → `zmluva (zamknuté).pdf`;
     **Odomknúť…** sa opýta na aktuálne heslo → `zmluva (odomknuté).pdf` bez hesla. Zabudnuté heslo sa
     obnoviť nedá. Heslo s koncom riadka appka odmietne. Rozdelenie, výber strán, otočenie a zmenšenie

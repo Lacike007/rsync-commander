@@ -2153,7 +2153,8 @@
 "Súbor nie je PDF.": "Le fichier n’est pas un PDF.",
 "Trvalo to viac ako 10 minút.": "Cela a pris plus de 10 minutes.",
 "nekontrolované (pracovný strom je inde)": "non vérifié (l’arbre de travail est ailleurs)",
-"„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "« %@ » compte %@ pages. La division créera autant de fichiers."
+"„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "« %@ » compte %@ pages. La division créera autant de fichiers.",
+"Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "Le Ghostscript du système a été utilisé (%@). Une version plus récente (10.03.1 ou supérieure) est recommandée – elle est plus sûre."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4309,7 +4310,8 @@
 "Súbor nie je PDF.": "El archivo no es un PDF.",
 "Trvalo to viac ako 10 minút.": "Ha tardado más de 10 minutos.",
 "nekontrolované (pracovný strom je inde)": "sin comprobar (el árbol de trabajo está en otro sitio)",
-"„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "“%@” tiene %@ páginas. Al dividirlo se crearán tantos archivos."
+"„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "“%@” tiene %@ páginas. Al dividirlo se crearán tantos archivos.",
+"Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "Se usó el Ghostscript del sistema (%@). Se recomienda uno más reciente (10.03.1 o posterior): es más seguro."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -6465,7 +6467,8 @@
 "Súbor nie je PDF.": "Soubor není PDF.",
 "Trvalo to viac ako 10 minút.": "Trvalo to déle než 10 minut.",
 "nekontrolované (pracovný strom je inde)": "nekontrolováno (pracovní strom je jinde)",
-"„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "„%@“ má %@ stran. Rozdělením vznikne tolik souborů."
+"„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "„%@“ má %@ stran. Rozdělením vznikne tolik souborů.",
+"Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "Použil se systémový Ghostscript %@. Doporučujeme novější (10.03.1 nebo vyšší) – je bezpečnější."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -8621,6 +8624,7 @@
 "Súbor nie je PDF.": "Plik nie jest PDF.",
 "Trvalo to viac ako 10 minút.": "Trwało to dłużej niż 10 minut.",
 "nekontrolované (pracovný strom je inde)": "nie sprawdzono (drzewo robocze jest gdzie indziej)",
-"„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "„%@” ma %@ stron. Podział utworzy tyle plików."
+"„%@“ má %@ strán. Rozdelením vznikne toľko súborov.": "„%@” ma %@ stron. Podział utworzy tyle plików.",
+"Použil sa systémový Ghostscript %@. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.": "Użyto systemowego Ghostscripta %@. Zalecamy nowszy (10.03.1 lub wyższy) – jest bezpieczniejszy."
 }
 }
