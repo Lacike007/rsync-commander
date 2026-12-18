@@ -1821,4 +1821,7 @@ EN = {
 "nič by neostalo": "nothing would be left",
 "nič sa neodstráni": "nothing would be removed",
 "podľa súboru": "as in the file",
+"Na serveri nemusí byť dosť miesta": "There may not be enough space on the server",
+"Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "The items to transfer are %@; df reports %@ free on the server. The figure is approximate (quotas, files being overwritten), so you can still start the transfer.",
+"Pokračovať aj tak": "Continue anyway",
 }

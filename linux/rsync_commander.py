@@ -2106,6 +2106,10 @@ EN = {
     "Ukladám upravený súbor: „%s“": "Saving edited file: “%s”",
     "Zrušené – nedokončený súbor sa zmazal": "Cancelled – the unfinished file was deleted",
     "Zvukové stopy a titulky": "Audio Tracks and Subtitles",
+    "Na serveri nemusí byť dosť miesta": "There may not be enough space on the server",
+    "Prenášané položky majú %s, na serveri je podľa df voľných %s. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.":
+        "The items to transfer are %s; df reports %s free on the server. The figure is approximate (quotas, files being overwritten), so you can still start the transfer.",
+    "Pokračovať aj tak": "Continue anyway",
 }
 
 
@@ -2324,6 +2328,106 @@ def app_icon() -> QIcon:
 
 def human_size(size: int) -> str:
     return QLocale().formattedDataSize(size, 1, QLocale.DataSizeFormat.DataSizeSIFormat)
+
+
+# Voľné miesto na serveri (`df -Pk` cez ssh): pätička panela a upozornenie pred nahrávaním.
+REMOTE_FREE_TIMEOUT = 5      # s: server, ktorý neodpovie, voľné miesto jednoducho neukáže
+REMOTE_FREE_CACHE = 30       # s: platnosť zisteného údaja pre ten istý server a priečinok
+_remote_free_cache: dict = {}
+_DF_LINE = re.compile(r"^\s*(\S.*?)\s+(\d+)\s+(\d+)\s+(\d+)\s+(?:\d+%|-)\s+\S.*$")
+
+
+def df_command(path: str) -> str:
+    """Príkaz pre shell na serveri; cesta ide ako jediný argument v úvodzovkách (aj s medzerami, $() či novým riadkom)."""
+    if path in ("", "~"):
+        path = "."
+    elif path.startswith("~/"):
+        path = path[2:] or "."
+    return "df -Pk -- " + shlex.quote(path) + " 2>/dev/null"
+
+
+def parse_df_available(output: str) -> int | None:
+    """Voľné bajty z výstupu `df -Pk` (GNU, BusyBox, macOS/BSD). Číta od konca, názov zariadenia aj pripojný bod smú mať
+    medzery; všetko, čo nie je riadok s tromi číslami a percentami, sa preskočí."""
+    for line in reversed(re.split(r"[\r\n]+", output)):
+        match = _DF_LINE.match(line)
+        if match:
+            free = int(match.group(4)) * 1024
+            return free if free < 2 ** 63 else None
+    return None
+
+
+def choose_free(usage: int | None, statvfs: int | None) -> int | None:
+    """Voľné bajty lokálneho zväzku z viacerých zdrojov (shutil.disk_usage, statvfs): prvá kladná hodnota. 0 sa ukáže len
+    keď ho potvrdia oba zdroje (zväzok je naozaj plný); sieťové a gvfs pripojenia často hlásia 0 omylom."""
+    for value in (usage, statvfs):
+        if value is not None and value > 0:
+            return value
+    return 0 if usage == 0 and statvfs == 0 else None
+
+
+def local_free_bytes(path: str) -> int | None:
+    usage = vfs = None
+    with contextlib.suppress(OSError, ValueError):
+        usage = shutil.disk_usage(path).free
+    if hasattr(os, "statvfs"):
+        with contextlib.suppress(OSError, ValueError):
+            info = os.statvfs(path)
+            vfs = info.f_bavail * (info.f_frsize or info.f_bsize)
+    return choose_free(usage, vfs)
+
+
+def free_space_short(needed: int, free: int | None) -> bool:
+    """Upozornenie pred nahrávaním: len keď je voľné miesto známe a prenášané položky sú väčšie (df je približné)."""
+    return free is not None and needed > 0 and needed > free
+
+
+def remote_free_bytes(run, host: str, path: str, force: bool = False) -> int | None:
+    """Voľné bajty na serveri; `run(host, príkaz)` vráti (kód, výstup). Údaj sa 30 s pamätá (aj neúspech)."""
+    key = (host, path)
+    hit = _remote_free_cache.get(key)
+    if not force and hit and time.monotonic() - hit[0] < REMOTE_FREE_CACHE:
+        return hit[1]
+    try:
+        code, output = run(host, df_command(path))
+        free = parse_df_available(output) if code == 0 else None
+    except Exception:
+        free = None
+    _remote_free_cache[key] = (time.monotonic(), free)
+    return free
+
+
+def upload_space_target(mode: str, sources: list[str], destination: str, flags: list[str]) -> tuple[str, str] | None:
+    """(server, cesta), keď ide o nahrávanie z tohto počítača (kopírovanie alebo presun, nie skúška nanečisto), inak None."""
+    if mode not in ("copy", "move") or "--dry-run" in flags or not sources or not is_remote(destination):
+        return None
+    if any(is_remote(s) for s in sources) or (rsync_daemon_target(destination)):
+        return None
+    return split_remote(destination)
+
+
+def rsync_daemon_target(path: str) -> bool:
+    return path[:8].lower() == "rsync://" or "::" in path.split("/", 1)[0]
+
+
+def local_total_size(paths: list[str], limit: float = 10.0) -> int | None:
+    """Veľkosť lokálnych položiek; None, keď sa ich spočítanie nestihlo v limite (odkazy sa nenasledujú)."""
+    deadline = time.monotonic() + limit
+    total = 0
+    for path in paths:
+        try:
+            if os.path.isdir(path) and not os.path.islink(path):
+                for folder, _dirs, files in os.walk(path, onerror=lambda _e: None):
+                    for name in files:
+                        if time.monotonic() > deadline:
+                            return None
+                        with contextlib.suppress(OSError):
+                            total += os.lstat(os.path.join(folder, name)).st_size
+            else:
+                total += os.lstat(path).st_size
+        except OSError:
+            continue
+    return total
 
 
 def is_batch_file(path: str | None) -> bool:
@@ -6369,6 +6473,7 @@ class Pane(QWidget):
     sendRequested = Signal(list, str)
     loadFinished = Signal()
     connectFailed = Signal(str, str)
+    freeReady = Signal(str, object)   # cesta, voľné bajty (-1 = neznáme); príde z vlákna, ktoré sa pýtalo servera
 
     def __init__(self, window: "MainWindow", name: str) -> None:
         super().__init__()
@@ -6460,6 +6565,9 @@ class Pane(QWidget):
         self.table.dropped.connect(self._dropped)
         self.sizesReady.connect(self._sizes_ready)
         self.quickDone.connect(self._quick_done)
+        self.freeReady.connect(self._free_ready)
+        self.free_remote: tuple[str, int] = ("", -1)
+        self.force_free = False
         self.load_attempt = 0
         self.table.doubleClicked.connect(lambda _: self.open_current())
         self.table.keyPressed.connect(self._key)
@@ -6868,6 +6976,10 @@ class Pane(QWidget):
         self.update_watch(listed=True)
         self.update_footer()
         self.loadFinished.emit()
+        if self.remote and not self.error:
+            self._refresh_remote_free()
+        elif (self.plain or self.archive) and not self.error and self.virtual is None:
+            self._refresh_local_free()
         # Sieťový disk (SMB, NFS cez gio) pri prvom otvorení často vráti prázdny výpis, kým sa spojenie
         # nedokončí. Prázdny alebo chybný výpis sa preto ešte niekoľkokrát zopakuje – kým sa nepohnete inam.
         delays = [400, 1000, 2000, 4000]
@@ -6906,7 +7018,46 @@ class Pane(QWidget):
 
     def reload(self) -> None:
         self.pending_select = {e.name for e in self.selected_entries()}
+        self.force_free = True   # po prenose alebo obnovení sa voľné miesto na serveri zistí znova
         self.load()
+
+    def _refresh_remote_free(self) -> None:
+        """Voľné miesto na serveri na pozadí; pätička sa doplní, až keď odpoveď príde (a panel je stále v tom priečinku)."""
+        path, force = self.path, self.force_free
+        self.force_free = False
+        if self.free_remote[0] != path:
+            self.free_remote = (path, -1)
+        host, inner = split_remote(path)
+        if not host or rsync_daemon_target(path):
+            return
+        run = lambda h, command: self.window_ref._ssh(h, command, want_output=True, timeout=REMOTE_FREE_TIMEOUT)  # noqa: E731
+
+        def work() -> None:
+            free = remote_free_bytes(run, host, inner, force)
+            with contextlib.suppress(RuntimeError):   # okno medzitým zaniklo
+                self.freeReady.emit(path, -1 if free is None else free)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _refresh_local_free(self) -> None:
+        """Voľné miesto zväzku (pri archíve disku, na ktorom leží) na pozadí: zaseknutý sieťový disk okno nezamrazí."""
+        path = self.path
+        measured = os.path.dirname(archive_root(path) or path) if self.archive else path
+        if self.free_remote[0] != path:
+            self.free_remote = (path, -1)
+
+        def work() -> None:
+            free = local_free_bytes(measured)
+            with contextlib.suppress(RuntimeError):
+                self.freeReady.emit(path, -1 if free is None else free)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _free_ready(self, path: str, free: int) -> None:
+        if path != self.path or self.virtual is not None:
+            return
+        changed = self.free_remote != (path, free)
+        self.free_remote = (path, free)
+        if changed:
+            self.update_footer()
 
     def go_up(self) -> None:
         if self.virtual is not None:
@@ -7489,11 +7640,9 @@ class Pane(QWidget):
         else:
             text = T("položiek: %d") % count
         parts = [text]
-        if self.plain:
-            try:
-                parts.append(T("voľné %s") % human_size(shutil.disk_usage(self.path).free))
-            except OSError:
-                pass
+        if self.virtual is None and self.free_remote[0] == self.path and (
+                self.free_remote[1] > 0 or (self.free_remote[1] == 0 and not self.remote and "gvfs" not in self.path)):
+            parts.append(T("voľné %s") % human_size(self.free_remote[1]))
         if self.archive:
             parts.append(T("archív – len na čítanie"))
         if self.virtual is not None:
@@ -23254,6 +23403,13 @@ class MainWindow(QMainWindow):
         between_servers = source_remote and target_remote
 
         def begin(real_sources: list[str], extra: list[str]) -> None:
+            target = upload_space_target(mode, real_sources, destination, flags + extra)
+            if target is None:
+                begin_now(real_sources, extra)
+            else:
+                self.check_remote_space(real_sources, target, lambda: begin_now(real_sources, extra))
+
+        def begin_now(real_sources: list[str], extra: list[str]) -> None:
             job = Job(mode, destination, real_sources, flags + extra, title)
             # Server, o ktorom už vieme, že nemá rsync: rovno ponúknuť prenos cez SSH (medzi servermi to nejde).
             host = None if between_servers else next((split_remote(p)[0] for p in [destination, *real_sources]
@@ -23278,6 +23434,33 @@ class MainWindow(QMainWindow):
             self.extract(sources, lambda paths: start(paths, []))
         else:
             start(sources, [])
+
+    def check_remote_space(self, sources: list[str], target: tuple[str, str], proceed) -> None:
+        """Pred nahrávaním na server: ak sa položky podľa `df` nezmestia, opýta sa; df je približné, takže prenos nezakáže."""
+        host, inner = target
+        self.status(T("Kontrolujem cieľ…"))
+        run = lambda h, command: self._ssh(h, command, want_output=True, timeout=REMOTE_FREE_TIMEOUT)  # noqa: E731
+
+        def work() -> None:
+            size = local_total_size(sources)
+            free = remote_free_bytes(run, host, inner, force=True) if size else None
+            with contextlib.suppress(RuntimeError):
+                self.remoteDone.emit(lambda: answered(size, free))
+
+        def answered(size: int | None, free: int | None) -> None:
+            self.status("")
+            if size is None or not free_space_short(size, free):
+                proceed()
+                return
+            box = QMessageBox(QMessageBox.Icon.Warning, T("Na serveri nemusí byť dosť miesta"),
+                              T("Prenášané položky majú %s, na serveri je podľa df voľných %s. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.")
+                              % (human_size(size), human_size(free)), parent=self)
+            go = box.addButton(T("Pokračovať aj tak"), QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is go:
+                proceed()
+        threading.Thread(target=work, daemon=True).start()
 
     # Porovnanie priečinkov
 

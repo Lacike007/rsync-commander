@@ -2182,7 +2182,10 @@
 "Ukladám titulky zvlášť: „%@“": "Enregistrement séparé des sous-titres : « %@ »",
 "Ukladám upravený súbor: „%@“": "Enregistrement du fichier modifié : « %@ »",
 "Zrušené – nedokončený súbor sa zmazal": "Annulé – le fichier inachevé a été supprimé",
-"Zvukové stopy a titulky": "Pistes audio et sous-titres"
+"Zvukové stopy a titulky": "Pistes audio et sous-titres",
+"Na serveri nemusí byť dosť miesta": "Il n’y a peut-être pas assez d’espace sur le serveur",
+"Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Les éléments à transférer font %@ ; df indique %@ libres sur le serveur. Cette valeur est approximative (quotas, fichiers écrasés), vous pouvez quand même lancer le transfert.",
+"Pokračovať aj tak": "Continuer quand même"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4367,7 +4370,10 @@
 "Ukladám titulky zvlášť: „%@“": "Guardando subtítulos por separado: “%@”",
 "Ukladám upravený súbor: „%@“": "Guardando el archivo editado: “%@”",
 "Zrušené – nedokončený súbor sa zmazal": "Cancelado: el archivo sin terminar se eliminó",
-"Zvukové stopy a titulky": "Pistas de audio y subtítulos"
+"Zvukové stopy a titulky": "Pistas de audio y subtítulos",
+"Na serveri nemusí byť dosť miesta": "Puede que no haya suficiente espacio en el servidor",
+"Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Los elementos a transferir ocupan %@; df indica %@ libres en el servidor. El dato es aproximado (cuotas, archivos que se sobrescriben), así que puede iniciar la transferencia de todos modos.",
+"Pokračovať aj tak": "Continuar de todos modos"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -6552,7 +6558,10 @@
 "Ukladám titulky zvlášť: „%@“": "Ukládám titulky zvlášť: „%@“",
 "Ukladám upravený súbor: „%@“": "Ukládám upravený soubor: „%@“",
 "Zrušené – nedokončený súbor sa zmazal": "Zrušeno – nedokončený soubor se smazal",
-"Zvukové stopy a titulky": "Zvukové stopy a titulky"
+"Zvukové stopy a titulky": "Zvukové stopy a titulky",
+"Na serveri nemusí byť dosť miesta": "Na serveru nemusí být dost místa",
+"Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Přenášené položky mají %@, na serveru je podle df volných %@. Údaj je přibližný (kvóty, přepisované soubory), přenos lze přesto spustit.",
+"Pokračovať aj tak": "Přesto pokračovat"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -8737,6 +8746,9 @@
 "Ukladám titulky zvlášť: „%@“": "Zapisuję napisy osobno: „%@”",
 "Ukladám upravený súbor: „%@“": "Zapisuję zmieniony plik: „%@”",
 "Zrušené – nedokončený súbor sa zmazal": "Anulowano – niedokończony plik został usunięty",
-"Zvukové stopy a titulky": "Ścieżki dźwiękowe i napisy"
+"Zvukové stopy a titulky": "Ścieżki dźwiękowe i napisy",
+"Na serveri nemusí byť dosť miesta": "Na serwerze może brakować miejsca",
+"Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Przesyłane elementy mają %@, a na serwerze według df jest wolne %@. Wartość jest przybliżona (limity, nadpisywane pliki), więc nadal można rozpocząć transfer.",
+"Pokračovať aj tak": "Kontynuuj mimo to"
 }
 }

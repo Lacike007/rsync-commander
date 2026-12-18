@@ -3344,6 +3344,26 @@ class Pane(Vertical):
         if error:
             self.app_.notify(core.safe(T("Priečinok sa nedá otvoriť: %s") % error), severity="error", markup=False)
         self.populate(focus_name=focus_name)
+        if is_remote(path) and not error and self.virtual is None and not self.archive:
+            self._load_free(path)
+
+    @work(thread=True, exclusive=True, group="free")
+    def _load_free(self, path: str) -> None:
+        """Voľné miesto na serveri (`df` cez ssh robí jadro: --remote-free); na pozadí, bez údaja sa nič neukáže."""
+        try:
+            done = subprocess.run([core.engine_or_exit(), "-language", core.LANG_CODE, "--remote-free", path],
+                                  capture_output=True, text=True, env=self.app_.env, stdin=subprocess.DEVNULL,
+                                  encoding="utf-8", errors="replace", timeout=10, **NO_WINDOW)
+        except (OSError, subprocess.SubprocessError):
+            return
+        text = done.stdout.strip()
+        if done.returncode == 0 and text.isdigit() and int(text) > 0:
+            self.app.call_from_thread(self._free_loaded, path, human(int(text)))
+
+    def _free_loaded(self, path: str, free: str) -> None:
+        if path == self.path and self.free != free:
+            self.free = free
+            self.update_info()
 
     def matches_filter(self, entry: dict) -> bool:
         if not self.filter or entry["dir"]:

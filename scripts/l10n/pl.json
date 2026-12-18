@@ -2460,5 +2460,8 @@
  "by neostala žiadna zvuková stopa": "nie zostałaby żadna ścieżka dźwiękowa",
  "nič by neostalo": "nic by nie zostało",
  "nič sa neodstráni": "nic nie zostałoby usunięte",
- "podľa súboru": "jak w pliku"
+ "podľa súboru": "jak w pliku",
+ "Na serveri nemusí byť dosť miesta": "Na serwerze może brakować miejsca",
+ "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Przesyłane elementy mają %@, a na serwerze według df jest wolne %@. Wartość jest przybliżona (limity, nadpisywane pliki), więc nadal można rozpocząć transfer.",
+ "Pokračovať aj tak": "Kontynuuj mimo to"
 }

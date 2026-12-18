@@ -3476,6 +3476,12 @@ enum Translations {
         "nič by neostalo": "nothing would be left",
         "nič sa neodstráni": "nothing would be removed",
         "podľa súboru": "as in the file",
+        "Na serveri nemusí byť dosť miesta":
+            "There may not be enough space on the server",
+        "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.":
+            "The items to transfer are %@; df reports %@ free on the server. The figure is approximate (quotas, files being overwritten), so you can still start the transfer.",
+        "Pokračovať aj tak":
+            "Continue anyway",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -5469,6 +5475,9 @@ enum Translations {
         "nič by neostalo": "il ne resterait rien",
         "nič sa neodstráni": "rien ne serait supprimé",
         "podľa súboru": "comme dans le fichier",
+        "Na serveri nemusí byť dosť miesta": "Il n’y a peut-être pas assez d’espace sur le serveur",
+        "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Les éléments à transférer font %@ ; df indique %@ libres sur le serveur. Cette valeur est approximative (quotas, fichiers écrasés), vous pouvez quand même lancer le transfert.",
+        "Pokračovať aj tak": "Continuer quand même",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -7462,6 +7471,9 @@ enum Translations {
         "nič by neostalo": "no quedaría nada",
         "nič sa neodstráni": "no se quitaría nada",
         "podľa súboru": "según el archivo",
+        "Na serveri nemusí byť dosť miesta": "Puede que no haya suficiente espacio en el servidor",
+        "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Los elementos a transferir ocupan %@; df indica %@ libres en el servidor. El dato es aproximado (cuotas, archivos que se sobrescriben), así que puede iniciar la transferencia de todos modos.",
+        "Pokračovať aj tak": "Continuar de todos modos",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -9455,6 +9467,9 @@ enum Translations {
         "nič by neostalo": "nezůstalo by nic",
         "nič sa neodstráni": "nic by se neodstranilo",
         "podľa súboru": "podle souboru",
+        "Na serveri nemusí byť dosť miesta": "Na serveru nemusí být dost místa",
+        "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Přenášené položky mají %@, na serveru je podle df volných %@. Údaj je přibližný (kvóty, přepisované soubory), přenos lze přesto spustit.",
+        "Pokračovať aj tak": "Přesto pokračovat",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -11448,6 +11463,9 @@ enum Translations {
         "nič by neostalo": "nic by nie zostało",
         "nič sa neodstráni": "nic nie zostałoby usunięte",
         "podľa súboru": "jak w pliku",
+        "Na serveri nemusí byť dosť miesta": "Na serwerze może brakować miejsca",
+        "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Przesyłane elementy mają %@, a na serwerze według df jest wolne %@. Wartość jest przybliżona (limity, nadpisywane pliki), więc nadal można rozpocząć transfer.",
+        "Pokračovať aj tak": "Kontynuuj mimo to",
     ]
 
     static func table(_ language: String) -> [String: String] {
