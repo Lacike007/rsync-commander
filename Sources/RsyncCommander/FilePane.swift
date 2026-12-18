@@ -2380,6 +2380,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         }
         if selected.count == 1, files.count == 1, MKV.isSupported(files[0]) {
             add(L("Zvukové stopy a titulky…"), #selector(quickMKV(_:)), files[0], to: menu)
+        } else if files.count > 1, files.count == selected.count, files.allSatisfy(MKV.isSupported) {
+            add(L("Zvukové stopy a titulky (\(files.count))…"), #selector(quickMKVBatch(_:)), files, to: menu)
         }
         if !images.isEmpty {
             menu.addItem(.separator())
@@ -2460,6 +2462,19 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         guard let file = sender.representedObject as? String else { return }
         let folder = path
         MKVController.start(path: file, window: window) { [weak self] made in
+            guard let self, self.path == folder else { return }
+            self.reload()
+            self.table.deselectAll(nil)
+            self.select(names: Set(made.map { ($0 as NSString).lastPathComponent }))
+            self.updateFooter()
+            self.onSelectionChange?()
+        }
+    }
+
+    @objc private func quickMKVBatch(_ sender: NSMenuItem) {
+        guard let files = sender.representedObject as? [String] else { return }
+        let folder = path
+        MKVBatchController.start(paths: files, window: window) { [weak self] made in
             guard let self, self.path == folder else { return }
             self.reload()
             self.table.deselectAll(nil)

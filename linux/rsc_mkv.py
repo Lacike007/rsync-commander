@@ -719,3 +719,124 @@ def extract(mkvextract: str, src: str, tracks: list[dict], ids, progress: Callab
     finally:
         if not keep_work:
             _remove_workdir(work)
+
+
+# ------------------------------------------------------------------------------------------ viac filmov naraz
+# Výber sa robí podľa JAZYKA (rovnaký pre všetky filmy): čo ponechať zo zvuku a z titulkov, predvolený jazyk zvuku,
+# či ponechať video a či uložiť titulky aj zvlášť. Čisté funkcie (bez vstupu/výstupu) sú `batch_languages` a `batch_plan`;
+# `run_batch` ich použije na každý film a robí to isté, čo okno jedného filmu (remux, extract, bezpečné uloženie).
+
+def batch_languages(films: list[list[dict]]) -> dict[str, list[tuple[str, int]]]:
+    """Zjednotenie jazykov zo všetkých filmov: {"audio": [(jazyk, počet filmov)], "subtitles": [...]}. Počet = v koľkých
+    filmoch je aspoň jedna stopa toho jazyka. Poradie: viac filmov skôr, potom podľa kódu."""
+    out: dict[str, list[tuple[str, int]]] = {}
+    for kind in ("audio", "subtitles"):
+        counts: dict[str, int] = {}
+        for tracks in films:
+            for lang in {str(t.get("lang") or "und") for t in tracks if t.get("type") == kind}:
+                counts[lang] = counts.get(lang, 0) + 1
+        out[kind] = sorted(counts.items(), key=lambda item: (-item[1], item[0]))
+    return out
+
+
+def batch_plan(tracks: list[dict], audio_langs, subtitle_langs, default_audio: str | None = None,
+               keep_video: bool = True) -> dict:
+    """Čo z jedného filmu ponechať. Vráti {"keep": {id}, "defaults": {id}, "skip": text, "changes": bool}.
+    `skip` (neprázdny) = film sa nespracuje: zvuk v ňom je, ale žiadna zvuková stopa by neostala (alebo by neostalo vôbec nič).
+    Predvolený zvuk: stopa jazyka `default_audio` (ak je viac, tá, čo bola predvolená v súbore, inak prvá); ak taký jazyk
+    film nemá, ostane pôvodná predvolená, ak sa ponecháva, inak prvá ponechaná. Predvolené titulky ostanú, len keď sa
+    ponechávajú. `changes` = niečo by sa odstránilo alebo zmenilo predvolenie (inak nový súbor nemá zmysel)."""
+    audio_langs, subtitle_langs = set(audio_langs), set(subtitle_langs)
+    keep: set[int] = set()
+    for t in tracks:
+        lang = str(t.get("lang") or "und")
+        if t["type"] == "video" and keep_video:
+            keep.add(t["id"])
+        elif t["type"] == "audio" and lang in audio_langs:
+            keep.add(t["id"])
+        elif t["type"] == "subtitles" and lang in subtitle_langs:
+            keep.add(t["id"])
+    has_audio = any(t["type"] == "audio" for t in tracks)
+    kept_audio = [t for t in tracks if t["type"] == "audio" and t["id"] in keep]
+    if has_audio and not kept_audio:
+        return {"keep": keep, "defaults": set(), "skip": T("by neostala žiadna zvuková stopa"), "changes": False}
+    if not keep:
+        return {"keep": keep, "defaults": set(), "skip": T("nič by neostalo"), "changes": False}
+    defaults: set[int] = set()
+    if kept_audio:
+        pool = [t for t in kept_audio if default_audio and str(t.get("lang") or "und") == default_audio]
+        chosen = (next((t for t in pool if t.get("default")), None) or (pool[0] if pool else None)
+                  or next((t for t in kept_audio if t.get("default")), None) or kept_audio[0])
+        defaults.add(chosen["id"])
+    first_sub = next((t for t in tracks if t["type"] == "subtitles" and t["id"] in keep and t.get("default")), None)
+    if first_sub:
+        defaults.add(first_sub["id"])
+    dropped = any(t["id"] not in keep for t in tracks)
+    flags_changed = any(bool(t.get("default")) != (t["id"] in defaults) for t in tracks
+                        if t["type"] in ("audio", "subtitles") and t["id"] in keep)
+    return {"keep": keep, "defaults": defaults, "skip": "", "changes": dropped or flags_changed}
+
+
+def run_batch(mkvmerge: str, mkvextract: str, files: list[str], options: dict,
+              progress: Callable[[int, str], None] | None = None, cancel: threading.Event | None = None) -> dict:
+    """Spracuje filmy jeden po druhom. `options`: audio (jazyky), subtitles (jazyky), default_audio, keep_video, extract_subs.
+    `progress(percent, text)`: celkový priebeh a „n/m: názov“. Zrušenie zastaví aktuálny film (jeho nedokončený súbor sa
+    zmaže) aj zvyšné; hotové ostanú. Vráti {"ok", "cancelled", "paths", "warnings", "items": [{file, status, paths, reason}],
+    "done", "skipped", "failed"}; status = done | skipped | failed | cancelled."""
+    result: dict = {"ok": True, "cancelled": False, "paths": [], "warnings": [], "items": [], "done": 0, "skipped": 0, "failed": 0}
+    total = len(files)
+    for index, path in enumerate(files):
+        name = os.path.basename(path)
+        label = f"{index + 1}/{total}: {name}"
+        item = {"file": path, "status": "done", "paths": [], "reason": ""}
+
+        def report(percent: int, low: int = 0, high: int = 100) -> None:
+            if progress:
+                progress((index * 100 + low + (high - low) * percent // 100) // total, label)
+        if cancel is not None and cancel.is_set():
+            result["cancelled"] = True
+            item["status"] = "cancelled"
+            result["items"].append(item)
+            continue
+        report(0)
+        try:
+            tracks = load_tracks(mkvmerge, path, cancel)
+        except MkvError as error:
+            if cancel is not None and cancel.is_set():
+                result["cancelled"] = True
+                item["status"] = "cancelled"
+            else:
+                item.update(status="failed", reason=str(error))
+            result["items"].append(item)
+            continue
+        plan = batch_plan(tracks, options.get("audio", ()), options.get("subtitles", ()), options.get("default_audio"),
+                          bool(options.get("keep_video", True)))
+        extract_ids = {t["id"] for t in tracks if t["type"] == "subtitles" and t["id"] in plan["keep"]} if options.get("extract_subs") else set()
+        if plan["skip"] or (not plan["changes"] and not extract_ids):
+            item.update(status="skipped", reason=plan["skip"] or T("nič sa neodstráni"))
+            result["items"].append(item)
+            continue
+        mid = 90 if (plan["changes"] and extract_ids) else 100
+        outcomes = []
+        if plan["changes"]:
+            outcomes.append(remux(mkvmerge, path, tracks, plan["keep"], plan["defaults"], lambda p: report(p, 0, mid), cancel))
+        if extract_ids and not (outcomes and (outcomes[-1]["cancelled"] or not outcomes[-1]["ok"])):
+            outcomes.append(extract(mkvextract, path, tracks, extract_ids, lambda p: report(p, mid if mid < 100 else 0, 100), cancel))
+        for outcome in outcomes:
+            item["paths"] += outcome["paths"]
+            result["warnings"] += outcome["warnings"]
+        bad = next((o for o in outcomes if o["cancelled"] or not o["ok"]), None)
+        if bad is not None and bad["cancelled"]:
+            result["cancelled"] = True
+            item["status"] = "cancelled"
+        elif bad is not None:
+            item.update(status="failed", reason=bad["error"] or "?")
+        result["paths"] += item["paths"]
+        result["items"].append(item)
+    for item in result["items"]:
+        if item["status"] in ("done", "skipped", "failed"):
+            result[item["status"]] += 1
+    result["ok"] = result["failed"] == 0 and not result["cancelled"]
+    if progress and not result["cancelled"]:
+        progress(100, f"{total}/{total}")
+    return result

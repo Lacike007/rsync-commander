@@ -2078,6 +2078,34 @@ EN = {
     "rýchla akcia PDF: strany, otočenie, heslo (stačí aj knižnica pypdf)":
         "PDF quick action: pages, rotation, password (the pypdf library is enough too)",
     "Vybrať strany": "Extract Pages",
+    "%s (%d z %d filmov)": "%s (%d of %d films)",
+    "Film %s – %d %%": "Film %s – %d %",
+    "Hotovo: %d · preskočené: %d · zlyhalo: %d": "Done: %d · skipped: %d · failed: %d",
+    "Načítavam stopy… %d/%d": "Loading tracks… %d/%d",
+    "Nečitateľné súbory (%d): %s": "Unreadable files (%d): %s",
+    "Ponechať video": "Keep video",
+    "Počkajte, kým skončí ukladanie stôp a titulkov.": "Wait until saving the tracks and subtitles finishes.",
+    "Predvolený jazyk zvuku:": "Default audio language:",
+    "Spracuje sa %d filmov, preskočí sa %d.": "%d films will be processed, %d skipped.",
+    "Titulky – ponechať jazyky": "Subtitles – languages to keep",
+    "Ukladám upravené filmy (%d)": "Saving edited films (%d)",
+    "Uložiť titulky aj zvlášť": "Also save subtitles separately",
+    "Výber platí pre všetky filmy. Originály sa nezmenia, nové súbory „(upravené)“ vzniknú vedľa nich. Film, z ktorého by neostala žiadna zvuková stopa, sa preskočí. Filmy sa spracúvajú jeden po druhom, priebeh je v okne Prenosy.": "The choice applies to all films. The originals are not changed; the new “(upravené)” files are created next to them. A film that would be left with no audio track is skipped. Films are processed one after another; progress is in the Transfers window.",
+    "Zrušené – hotových filmov: %d": "Cancelled – films finished: %d",
+    "Zvuk – ponechať jazyky": "Audio – languages to keep",
+    "Zvukové stopy a titulky (%d)…": "Audio Tracks and Subtitles (%d)…",
+    "Zvukové stopy a titulky – viac filmov": "Audio tracks and subtitles – several films",
+    "by neostala žiadna zvuková stopa": "no audio track would be left",
+    "nič by neostalo": "nothing would be left",
+    "nič sa neodstráni": "nothing would be removed",
+    "podľa súboru": "as in the file",
+    "Ak appku ukončíte teraz, nedokončený súbor sa zmaže. Originál ostane bez zmeny.": "If you quit now, the unfinished file is deleted. The original stays unchanged.",
+    "Ruším…": "Cancelling…",
+    "Ukladanie stôp a titulkov ešte beží": "Saving tracks and subtitles is still running",
+    "Ukladám titulky zvlášť: „%s“": "Saving subtitles separately: “%s”",
+    "Ukladám upravený súbor: „%s“": "Saving edited file: “%s”",
+    "Zrušené – nedokončený súbor sa zmazal": "Cancelled – the unfinished file was deleted",
+    "Zvukové stopy a titulky": "Audio Tracks and Subtitles",
 }
 
 
@@ -7109,12 +7137,53 @@ class Pane(QWidget):
         if tools is None:
             offer_mkvtoolnix(self, lambda: self.quick_mkv(path))
             return
-        folder = self.path
         dialog = MkvTracksDialog(self, path, *tools)
         dialog.exec()
-        if dialog.made and self.path == folder:
-            self.pending_select = {os.path.basename(p) for p in dialog.made}
-            self.load()
+        if dialog.request is None:
+            return
+        mode, kept, defaults, tracks = dialog.request
+        merge, extract = tools
+        name = os.path.basename(path)
+        if mode == "remux":
+            title = T("Ukladám upravený súbor: „%s“") % name
+
+            def work(report, cancel):
+                return rsc_mkv.remux(merge, path, tracks, kept, defaults, lambda p: report(p, T("Ukladám… %d %%") % p), cancel)
+        else:
+            title = T("Ukladám titulky zvlášť: „%s“") % name
+
+            def work(report, cancel):
+                return rsc_mkv.extract(extract, path, tracks, kept, lambda p: report(p, T("Ukladám… %d %%") % p), cancel)
+        self.run_media_job(title, work, os.path.dirname(os.path.abspath(path)))
+
+    def quick_mkv_batch(self, paths: list[str]) -> None:
+        """Viac filmov: jedno okno s výberom jazykov, potom jedna úloha v Prenosoch, ktorá filmy spracuje jeden po druhom."""
+        tools = mkv_tools()
+        if tools is None:
+            offer_mkvtoolnix(self, lambda: self.quick_mkv_batch(paths))
+            return
+        dialog = MkvBatchDialog(self, paths, tools[0])
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        options, merge, extract = dialog.options(), *tools
+        files = [p for p in paths if p in dialog.films]   # preskočenie (bez zvuku) rieši `run_batch` a hlási ho v Prenosoch
+
+        def work(report, cancel):
+            def progress(percent: int, label: str) -> None:
+                report(percent, T("Film %s – %d %%") % (label, percent))
+            return batch_result(rsc_mkv.run_batch(merge, extract, files, options, progress, cancel))
+        self.run_media_job(T("Ukladám upravené filmy (%d)") % len(files), work, os.path.dirname(os.path.abspath(paths[0])))
+
+    def run_media_job(self, title: str, work, folder: str) -> None:
+        """Úloha s MKV ako riadok v Prenosoch; po skončení sa panel (ak je ešte v tom istom priečinku) obnoví a vyberie nové súbory."""
+        def finish(task: MediaTask, result: dict) -> None:
+            if result.get("paths") and self.path == folder:
+                self.pending_select = {os.path.basename(p) for p in result["paths"]}
+                self.load()
+            failed = result.get("failed") or (not result.get("ok") and not result.get("cancelled"))
+            if failed or (result.get("skipped") and not result.get("cancelled")):
+                plain_warning(self.window_ref, T("Zvukové stopy a titulky"), plain(task.result_text))
+        start_media_task(self.window_ref, title, work, finish, folder)
 
     def quick_pdf(self, sources: list[str]) -> None:
         offices = [p for p in sources if is_office(p)]
@@ -7517,6 +7586,10 @@ class Pane(QWidget):
     def eject_volume(self, title: str, root: str) -> None:
         """Vysunie disk cez `gio mount -e`; panely, ktoré sú na ňom, sa najprv vrátia domov, inak by bol „používaný“."""
         home = str(Path.home())
+        prefix = root.rstrip("/") + "/"
+        if any(t.active and (t.folder == root or t.folder.startswith(prefix)) for t in self.window_ref.transfers.media_tasks):
+            self.window_ref.warn(T("Disk sa nepodarilo vysunúť"), T("Počkajte, kým skončí ukladanie stôp a titulkov."))
+            return
         for pane in (self.window_ref.left, self.window_ref.right):
             if not pane.remote and not pane.archive and (pane.path == root or pane.path.startswith(root.rstrip("/") + "/")):
                 pane.navigate(home)
@@ -7640,10 +7713,13 @@ class Pane(QWidget):
             action = quick.addAction(T("Prepísať reč na text (%s)") % len(audio) if len(audio) > 1 else T("Prepísať reč na text"))
             action.triggered.connect(lambda _=False: self.run_quick(lambda: transcribe_audio(audio)))
         mkv_files = [p for p in files if rsc_mkv.is_mkv(p)]
-        if self.plain and len(rows) == 1 and len(mkv_files) == 1:
+        if self.plain and mkv_files and len(mkv_files) == len(rows):
             if not pdf_sources and not audio:
                 quick.addSeparator()
-            quick.addAction(T("Zvukové stopy a titulky…")).triggered.connect(lambda _=False: self.quick_mkv(mkv_files[0]))
+            if len(mkv_files) == 1:
+                quick.addAction(T("Zvukové stopy a titulky…")).triggered.connect(lambda _=False: self.quick_mkv(mkv_files[0]))
+            else:
+                quick.addAction(T("Zvukové stopy a titulky (%d)…") % len(mkv_files)).triggered.connect(lambda _=False: self.quick_mkv_batch(mkv_files))
         if self.plain and 1 <= len(files) <= 2 and len(files) == len(rows):
             entry(T("Porovnať tieto dva súbory") if len(files) == 2 else T("Porovnať s druhým panelom"),
                   lambda: self.command.emit("diff_files"))
@@ -9905,6 +9981,47 @@ class ShredTask:
         return text
 
 
+class MediaTask:
+    """Všeobecná úloha na pozadí v zozname Prenosy (dnes „Zvukové stopy a titulky“ pre MKV; ako `isMedia` v ShredTask na macOS):
+    priebeh v percentách, text priebehu, výsledok. Nie je to prepisovanie: nebráni „Prepísať a zmazať“, ale bráni vysunutiu
+    a vymazaniu zariadenia a pri ukončení appky sa na ňu appka opýta. Stav drží len hlavné vlákno; vlákno s prácou ho nemení."""
+
+    def __init__(self, title: str, kind: str = "media") -> None:
+        self.title = title
+        self.kind = kind
+        self.state = "running"   # running, succeeded, failed, cancelled
+        self.percent = 0
+        self.note = T("Pripravujem…")
+        self.result_text = ""
+        self.errors: list[str] = []
+        self.warnings: list[str] = []
+        self.cancel_event = threading.Event()
+        self.thread: threading.Thread | None = None
+        self.folder = ""   # priečinok, v ktorom úloha pracuje (vysunutie disku s ním počká)
+
+    @property
+    def active(self) -> bool:
+        return self.state == "running"
+
+    @property
+    def total(self) -> int:
+        return 100
+
+    def cancel(self) -> None:
+        if self.active and not self.cancel_event.is_set():
+            self.cancel_event.set()
+            self.note = T("Ruším…")
+
+    def status_text(self) -> str:
+        if self.state == "running":
+            return self.note
+        if self.state == "succeeded":
+            return self.result_text
+        if self.state == "cancelled":
+            return self.result_text or T("Zrušené – nedokončený súbor sa zmazal")
+        return self.result_text or (self.errors[0] if self.errors else T("Nepodarilo sa"))
+
+
 class Transfers(QWidget):
     """Prenosy: jadro `--headless … --json` a jeho priebeh po riadkoch. Bežia naraz, alebo po jednom (fronta,
     podľa Nastavení). Všetky úlohy tohto behu (aj dokončené) ostávajú v zozname pre okno Prenosy."""
@@ -9916,6 +10033,7 @@ class Transfers(QWidget):
         super().__init__()
         self.jobs: list[Job] = []
         self.shred_tasks: list[ShredTask] = []
+        self.media_tasks: list[MediaTask] = []
         self.queue: list[Job] = []
         self.active: list[Job] = []
         # Prenos, ktorého priebeh ukazuje riadok pod panelmi a výstup výpis.
@@ -9996,6 +10114,29 @@ class Transfers(QWidget):
     def shredding(self) -> bool:
         return any(t.active for t in self.shred_tasks)
 
+    @property
+    def media_busy(self) -> bool:
+        return any(t.active for t in self.media_tasks)
+
+    @property
+    def working(self) -> bool:
+        """Beží prepisovanie alebo úloha s médiami (nie prenos): ďalšia práca na tých istých súboroch či zariadení má počkať."""
+        return self.shredding or self.media_busy
+
+    @property
+    def tasks(self) -> list:
+        """Úlohy mimo prenosov (prepisovanie, médiá) v poradí, v akom sa zobrazujú v zozname."""
+        return [*self.shred_tasks, *self.media_tasks]
+
+    def add_media(self, task: MediaTask) -> None:
+        self.media_tasks.append(task)
+        self.changed.emit()
+
+    def remove_media(self, task: MediaTask) -> None:
+        if not task.active and task in self.media_tasks:
+            self.media_tasks.remove(task)
+            self.changed.emit()
+
     def add_shred(self, task: ShredTask) -> None:
         self.shred_tasks.append(task)
         self.changed.emit()
@@ -10012,7 +10153,7 @@ class Transfers(QWidget):
         return self.active[0] if self.active else None
 
     def mark_window_button(self) -> None:
-        busy = self.busy or self.shredding
+        busy = self.busy or self.working
         if busy != self._window_button_busy:
             self._window_button_busy = busy
             self.window_button.setStyleSheet(BUSY_BUTTON_STYLE if busy else "")
@@ -10437,6 +10578,7 @@ class Transfers(QWidget):
     def clear_finished(self) -> None:
         self.jobs = [j for j in self.jobs if j.state not in ("succeeded", "failed", "cancelled")]
         self.shred_tasks = [t for t in self.shred_tasks if t.active]
+        self.media_tasks = [t for t in self.media_tasks if t.active]
         # Aj prebehnuté naplánované (jednorazové, ktoré už nebežia).
         if SCHEDULER is not None:
             for item in SCHEDULER.items:
@@ -10503,7 +10645,7 @@ class TransfersWindow(QDialog):
         for item in items:
             self.scheduled_layout.addWidget(self._scheduled_row(item))
         self.scheduled.setVisible(bool(items))
-        self.empty.setVisible(not self.transfers.jobs and not self.transfers.shred_tasks and not items)
+        self.empty.setVisible(not self.transfers.jobs and not self.transfers.tasks and not items)
 
     def _scheduled_row(self, item: dict) -> QWidget:
         widget = QWidget()
@@ -10582,7 +10724,7 @@ class TransfersWindow(QDialog):
             SCHEDULER.remove(item_id)
 
     def reload(self) -> None:
-        jobs = list(reversed(self.transfers.shred_tasks)) + list(reversed(self.transfers.jobs))
+        jobs = list(reversed(self.transfers.tasks)) + list(reversed(self.transfers.jobs))
         has_scheduled = SCHEDULER is not None and bool(SCHEDULER.items)
         self.empty.setVisible(not jobs and not has_scheduled)
         self.list.setVisible(bool(jobs))
@@ -10591,13 +10733,13 @@ class TransfersWindow(QDialog):
             self.list.clear()
             self.rows = []
             for job in jobs:
-                widget, parts = self._shred_row(job) if isinstance(job, ShredTask) else self._row(job)
+                widget, parts = self._shred_row(job) if isinstance(job, (ShredTask, MediaTask)) else self._row(job)
                 item = QListWidgetItem(self.list)
                 item.setSizeHint(widget.sizeHint())
                 self.list.setItemWidget(item, widget)
                 self.rows.append((job, parts))
         for job, parts in self.rows:
-            if isinstance(job, ShredTask):
+            if isinstance(job, (ShredTask, MediaTask)):
                 self._update_shred(job, parts)
             else:
                 self._update(job, parts)
@@ -10640,14 +10782,18 @@ class TransfersWindow(QDialog):
         parts["stop"].setIcon(QIcon.fromTheme("process-stop" if active else "edit-delete-remove", QIcon.fromTheme("window-close")))
         if parts["stop"].icon().isNull():
             parts["stop"].setText("✕")
-        parts["stop"].setToolTip(T("Zrušiť prepisovanie") if active else T("Odstrániť zo zoznamu"))
+        stop_text = T("Zrušiť") if isinstance(task, MediaTask) else T("Zrušiť prepisovanie")
+        parts["stop"].setToolTip(stop_text if active else T("Odstrániť zo zoznamu"))
         parts["progress"].setVisible(active)
         parts["progress"].setValue(task.percent)
         parts["status"].setText(task.status_text())
 
-    def _stop_shred(self, task: ShredTask) -> None:
+    def _stop_shred(self, task) -> None:
         if task.active:
             task.cancel()
+            self.transfers.changed.emit()
+        elif isinstance(task, MediaTask):
+            self.transfers.remove_media(task)
         else:
             self.transfers.remove_shred(task)
 
@@ -11114,7 +11260,7 @@ class Tray(QObject):
         transfers = self.window_.transfers
         jobs = transfers.jobs
         active = [j for j in jobs if j.state in ("running", "paused")]
-        shreds = [t for t in transfers.shred_tasks if t.active]
+        shreds = [t for t in transfers.tasks if t.active]
         text = self.status_text(jobs, shreds)
         first_title, first_text = (active[0].title, active[0].text) if active \
             else (shreds[0].title, shreds[0].status_text()) if shreds else (None, "")
@@ -11163,7 +11309,7 @@ class Tray(QObject):
                 sub.addAction((job.get("name") or SavedJobs.summary(job)).replace("&", "&&"), lambda j=job: (window.show_window(), window.run_saved(j)))
         menu.addSeparator()
         jobs = window.transfers.jobs
-        shreds = [t for t in window.transfers.shred_tasks if t.active]
+        shreds = [t for t in window.transfers.tasks if t.active]
         if not jobs and not shreds:
             menu.addAction(T("Žiadne prenosy")).setEnabled(False)
         for task in shreds:
@@ -11437,7 +11583,7 @@ class Scheduler(QObject):
 
     def awake_wanted(self) -> bool:
         transfers = self.window_.transfers
-        return bool(self.pending) or bool(self.running) or transfers.busy or transfers.shredding or bool(ACTIVE_WIPES) or bool(ACTIVE_CASTS)
+        return bool(self.pending) or bool(self.running) or transfers.busy or transfers.working or bool(ACTIVE_WIPES) or bool(ACTIVE_CASTS)
 
     def update_awake(self) -> None:
         self.guard.hold(self.awake_wanted())
@@ -19439,7 +19585,7 @@ def device_work_running(window) -> bool:
     """Beží v hlavnom okne prenos alebo „Prepísať a zmazať“? Stráž vymazania a premenovania zariadenia – kontroluje sa pri
     otvorení dialógu aj znova tesne pred spustením (medzitým sa mohol rozbehnúť prenos, napr. z plánovača)."""
     transfers = getattr(window, "transfers", None)
-    return bool(transfers is not None and (transfers.busy or transfers.shredding))
+    return bool(transfers is not None and (transfers.busy or transfers.working))
 
 
 class RenameVolumeDialog(QDialog):
@@ -20739,22 +20885,18 @@ def offer_mkvtoolnix(parent: QWidget, then) -> None:
 
 
 class MkvTracksDialog(QDialog):
-    """Zoznam stôp filmu so zaškrtávaním: uloží upravený súbor vedľa originálu alebo titulky zvlášť. Práca beží vo vlákne,
-    dá sa zrušiť. Texty z metadát súboru sa ukazujú len ako obyčajný text."""
+    """Zoznam stôp filmu so zaškrtávaním. Tlačidlá uložia VÝBER do `request` a zavrú okno; samotná práca beží ako úloha
+    v okne Prenosy (`start_media_task`), takže hlavné okno ostáva použiteľné. Texty z metadát súboru sa ukazujú len ako
+    obyčajný text."""
 
     loaded = Signal(object, str)
-    progressed = Signal(int)
-    finished_work = Signal(dict)
     COLUMNS = ("Ponechať", "Typ", "Jazyk", "Kodek", "Názov", "Predvolená", "")
 
     def __init__(self, parent: QWidget, path: str, mkvmerge: str, mkvextract: str) -> None:
         super().__init__(parent)
         self.path, self.mkvmerge, self.mkvextract = path, mkvmerge, mkvextract
         self.tracks: list[dict] = []
-        self.made: list[str] = []
-        self.cancel_event = threading.Event()
-        self.worker: threading.Thread | None = None
-        self.closing = False
+        self.request: tuple[str, set[int], set[int], list[dict]] | None = None   # (režim, ponechané, predvolené, stopy)
         self.setWindowTitle(T("Zvukové stopy a titulky…").rstrip("…"))
         self.resize(760, 420)
         title = QLabel(os.path.basename(path))
@@ -20774,9 +20916,6 @@ class MkvTracksDialog(QDialog):
         self.status = QLabel(T("Načítavam stopy…"))
         self.status.setTextFormat(Qt.TextFormat.PlainText)
         self.status.setWordWrap(True)
-        self.bar = QProgressBar()
-        self.bar.setRange(0, 100)
-        self.bar.setVisible(False)
         self.save_button = QPushButton(T("Uložiť upravený súbor"))
         self.save_button.clicked.connect(lambda: self.start("remux"))
         self.subs_button = QPushButton(T("Uložiť titulky zvlášť"))
@@ -20797,11 +20936,8 @@ class MkvTracksDialog(QDialog):
         layout.addWidget(self.hint)
         layout.addWidget(self.table, 1)
         layout.addWidget(self.status)
-        layout.addWidget(self.bar)
         layout.addLayout(row)
         self.loaded.connect(self._loaded)
-        self.progressed.connect(self._progress)
-        self.finished_work.connect(self._finished)
         threading.Thread(target=self._load, daemon=True).start()
 
     def _load(self) -> None:
@@ -20872,76 +21008,255 @@ class MkvTracksDialog(QDialog):
                 if t["type"] != "video" and self.table.item(i, 5).checkState() == Qt.CheckState.Checked}
 
     def _refresh(self) -> None:
-        idle = self.worker is None
         kept = self.kept()
         subtitles = [t for t in self.tracks if t["type"] == "subtitles" and t["id"] in kept]
-        self.save_button.setEnabled(idle and bool(kept))
-        self.subs_button.setEnabled(idle and bool(subtitles))
-        self.table.setEnabled(idle)
+        self.save_button.setEnabled(bool(kept))
+        self.subs_button.setEnabled(bool(subtitles))
 
     def start(self, mode: str) -> None:
-        if self.worker is not None or not self.tracks:
+        """Uloží výber a zavrie okno; úlohu spustí volajúci (`Pane.quick_mkv`)."""
+        if not self.tracks:
             return
-        kept, defaults, tracks = self.kept(), self.defaults(), self.tracks
-        self.cancel_event = cancel = threading.Event()
-        self.bar.setValue(0)
-        self.bar.setVisible(True)
-        self.status.setText(T("Ukladám… %d %%") % 0)
-        self.close_button.setText(T("Zrušiť"))
+        self.request = (mode, self.kept(), self.defaults(), self.tracks)
+        self.accept()
 
-        def work() -> None:
+
+class MkvBatchDialog(QDialog):
+    """Viac filmov naraz: jazyky zvuku a titulkov na ponechanie (zjednotenie zo všetkých filmov s počtami), predvolený jazyk
+    zvuku, ponechanie videa a uloženie titulkov aj zvlášť. Stopy filmov sa načítajú vo vlákne; náhľad ukazuje, ktoré filmy
+    sa preskočia (žiadny zvuk by neostal). Výber je v `options()`, spracovateľné filmy v `files`."""
+
+    loaded = Signal(int, object, str)
+
+    def __init__(self, parent: QWidget, paths: list[str], mkvmerge: str) -> None:
+        super().__init__(parent)
+        self.mkvmerge = mkvmerge
+        self.paths = list(paths)
+        self.films: dict[str, list[dict]] = {}
+        self.unreadable: list[tuple[str, str]] = []
+        self.arrived = 0
+        self.closing = False
+        self.cancel_event = threading.Event()
+        self.audio_boxes: dict[str, QCheckBox] = {}
+        self.subtitle_boxes: dict[str, QCheckBox] = {}
+        self.setWindowTitle(T("Zvukové stopy a titulky – viac filmov"))
+        self.resize(560, 460)
+        self.status = QLabel(T("Načítavam stopy… %d/%d") % (0, len(paths)))
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.status.setWordWrap(True)
+        self.hint = QLabel(T("Výber platí pre všetky filmy. Originály sa nezmenia, nové súbory „(upravené)“ vzniknú vedľa nich. Film, z ktorého by neostala žiadna zvuková stopa, sa preskočí. Filmy sa spracúvajú jeden po druhom, priebeh je v okne Prenosy."))
+        self.hint.setTextFormat(Qt.TextFormat.PlainText)
+        self.hint.setWordWrap(True)
+        self.audio_group = QGroupBox(T("Zvuk – ponechať jazyky"))
+        self.subtitle_group = QGroupBox(T("Titulky – ponechať jazyky"))
+        QVBoxLayout(self.audio_group)
+        QVBoxLayout(self.subtitle_group)
+        self.default_box = QComboBox()
+        self.video_box = QCheckBox(T("Ponechať video"))
+        self.video_box.setChecked(True)
+        self.video_box.toggled.connect(self._refresh)
+        self.extract_box = QCheckBox(T("Uložiť titulky aj zvlášť"))
+        self.extract_box.toggled.connect(self._refresh)
+        self.default_box.currentIndexChanged.connect(self._refresh)
+        self.preview = QLabel("")
+        self.preview.setTextFormat(Qt.TextFormat.PlainText)
+        self.preview.setWordWrap(True)
+        self.go_button = QPushButton(T("Spustiť"))
+        self.go_button.setDefault(True)
+        self.go_button.setEnabled(False)
+        self.go_button.clicked.connect(self.accept)
+        self.cancel_button = QPushButton(T("Zrušiť"))
+        self.cancel_button.clicked.connect(self.reject)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(self.cancel_button)
+        row.addWidget(self.go_button)
+        default_row = QHBoxLayout()
+        default_row.addWidget(QLabel(T("Predvolený jazyk zvuku:")))
+        default_row.addWidget(self.default_box, 1)
+        layout = QVBoxLayout(self)
+        layout.addWidget(self.status)
+        layout.addWidget(self.hint)
+        layout.addWidget(self.audio_group)
+        layout.addWidget(self.subtitle_group)
+        layout.addLayout(default_row)
+        layout.addWidget(self.video_box)
+        layout.addWidget(self.extract_box)
+        layout.addWidget(self.preview)
+        layout.addStretch(1)
+        layout.addLayout(row)
+        self.loaded.connect(self._loaded)
+        threading.Thread(target=self._load, daemon=True).start()
+
+    def _load(self) -> None:
+        for index, path in enumerate(self.paths):
+            if self.cancel_event.is_set():
+                return
             try:
-                if mode == "remux":
-                    result = rsc_mkv.remux(self.mkvmerge, self.path, tracks, kept, defaults, self._emit_progress, cancel)
-                else:
-                    result = rsc_mkv.extract(self.mkvextract, self.path, tracks, kept, self._emit_progress, cancel)
-            except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
-                result = {"ok": False, "paths": [], "warnings": [], "error": f"{type(problem).__name__}: {problem}", "cancelled": False}
+                tracks, error = rsc_mkv.load_tracks(self.mkvmerge, path, self.cancel_event), ""
+            except Exception as problem:  # noqa: BLE001 – chyba sa ukáže v okne
+                tracks, error = None, str(problem)
             try:
-                self.finished_work.emit(result)
-            except RuntimeError:
-                pass
-        self.worker = threading.Thread(target=work, daemon=True)
-        self._refresh()
-        self.worker.start()
+                self.loaded.emit(index, tracks, error)
+            except RuntimeError:   # okno sa medzitým zavrelo
+                return
 
-    def _emit_progress(self, percent: int) -> None:
-        try:
-            self.progressed.emit(percent)
-        except RuntimeError:
-            pass
-
-    def _progress(self, percent: int) -> None:
-        self.bar.setValue(percent)
-        self.status.setText(T("Ukladám… %d %%") % percent)
-
-    def _finished(self, result: dict) -> None:
-        self.worker = None
-        self.bar.setVisible(False)
-        self.close_button.setText(T("Zavrieť"))
-        self.close_button.setEnabled(True)
-        self.made += result["paths"]
-        if self.closing:
-            QDialog.reject(self)
-            return
-        if result["cancelled"]:
-            text = T("Zrušené")
-        elif result["ok"]:
-            text = T("Hotovo: %s") % ", ".join(os.path.basename(p) for p in result["paths"])
+    def _loaded(self, index: int, tracks, error: str) -> None:
+        path = self.paths[index]
+        if tracks:
+            self.films[path] = tracks
         else:
-            text = T("Nepodarilo sa uložiť: %s") % (result["error"] or "?")
-        if result["warnings"]:
-            text += "\n" + T("Varovania: %s") % " ".join(result["warnings"])
-        self.status.setText(text)
+            self.unreadable.append((path, error))
+        self.arrived += 1
+        if self.arrived < len(self.paths):
+            self.status.setText(T("Načítavam stopy… %d/%d") % (self.arrived, len(self.paths)))
+            return
+        self._build()
+
+    @staticmethod
+    def language_title(lang: str) -> str:
+        return T("neurčený") if lang == "und" else lang
+
+    def _build(self) -> None:
+        total = len(self.films)
+        problems = ""
+        if self.unreadable:
+            problems = T("Nečitateľné súbory (%d): %s") % (len(self.unreadable), ", ".join(os.path.basename(p) for p, _e in self.unreadable[:5]))
+        if not self.films:
+            self.status.setText((problems + "\n" if problems else "") + (self.unreadable[0][1] if self.unreadable else ""))
+            return
+        self.status.setText(problems)
+        self.status.setVisible(bool(problems))
+        languages = rsc_mkv.batch_languages([self.films[p] for p in self.paths if p in self.films])
+        for kind, group, boxes in (("audio", self.audio_group, self.audio_boxes), ("subtitles", self.subtitle_group, self.subtitle_boxes)):
+            if not languages[kind]:
+                group.setVisible(False)
+            for lang, count in languages[kind]:
+                box = QCheckBox(T("%s (%d z %d filmov)") % (self.language_title(lang), count, total))
+                box.setChecked(True)
+                box.toggled.connect(self._refresh)
+                group.layout().addWidget(box)
+                boxes[lang] = box
+        self.default_box.addItem(T("podľa súboru"), None)
+        for lang, _count in languages["audio"]:
+            self.default_box.addItem(self.language_title(lang), lang)
+        self.default_box.setEnabled(bool(languages["audio"]))
         self._refresh()
+
+    def options(self) -> dict:
+        return {"audio": {l for l, b in self.audio_boxes.items() if b.isChecked()},
+                "subtitles": {l for l, b in self.subtitle_boxes.items() if b.isChecked()},
+                "default_audio": self.default_box.currentData(), "keep_video": self.video_box.isChecked(),
+                "extract_subs": self.extract_box.isChecked()}
+
+    def plans(self) -> list[tuple[str, dict]]:
+        options = self.options()
+        return [(p, rsc_mkv.batch_plan(self.films[p], options["audio"], options["subtitles"], options["default_audio"], options["keep_video"]))
+                for p in self.paths if p in self.films]
+
+    @property
+    def files(self) -> list[str]:
+        """Filmy, ktoré sa spracujú (bez nečitateľných a bez tých, ktoré by sa preskočili pre chýbajúci zvuk)."""
+        return [p for p, plan in self.plans() if not plan["skip"]]
+
+    def _refresh(self) -> None:
+        if not self.films:
+            return
+        plans = self.plans()
+        skipped = [(p, plan["skip"]) for p, plan in plans if plan["skip"]]
+        text = T("Spracuje sa %d filmov, preskočí sa %d.") % (len(plans) - len(skipped), len(skipped))
+        if skipped:
+            text += "\n" + "\n".join(f"{os.path.basename(p)}: {reason}" for p, reason in skipped[:6]) + ("\n…" if len(skipped) > 6 else "")
+        self.preview.setText(text)
+        self.go_button.setEnabled(len(plans) > len(skipped))
 
     def reject(self) -> None:
-        if self.worker is not None:   # beží práca: zrušiť a zavrieť, až keď sa zmažú čiastočné súbory
-            self.closing = True
-            self.cancel_event.set()
-            self.close_button.setEnabled(False)
-            return
+        self.cancel_event.set()
         super().reject()
+
+
+def media_result_text(result: dict) -> str:
+    """Text výsledku jednej úlohy MKV (jeden film alebo dávka) pre riadok v Prenosoch."""
+    if result.get("text"):
+        return result["text"]
+    if result.get("cancelled"):
+        return T("Zrušené – nedokončený súbor sa zmazal")
+    if result.get("ok"):
+        text = T("Hotovo: %s") % ", ".join(os.path.basename(p) for p in result.get("paths", []))
+    else:
+        text = T("Nepodarilo sa uložiť: %s") % (result.get("error") or "?")
+    if result.get("warnings"):
+        text += " · " + T("Varovania: %s") % " ".join(result["warnings"][:3])
+    return text
+
+
+def batch_result(result: dict) -> dict:
+    """Výsledok `rsc_mkv.run_batch` doplnený o text pre riadok v Prenosoch (počty, preskočené a zlyhané filmy)."""
+    items = result.get("items", [])
+    if result["cancelled"]:
+        text = T("Zrušené – hotových filmov: %d") % result["done"]
+    else:
+        text = T("Hotovo: %d · preskočené: %d · zlyhalo: %d") % (result["done"], result["skipped"], result["failed"])
+    notes = [f"{os.path.basename(i['file'])}: {i['reason']}" for i in items if i["status"] in ("skipped", "failed") and i["reason"]]
+    if notes:
+        text += "\n" + "\n".join(notes[:4]) + ("\n…" if len(notes) > 4 else "")
+    return {**result, "text": text, "error": text if result["failed"] else ""}
+
+
+def start_media_task(window, title: str, work, finish=None, folder: str = "") -> MediaTask:
+    """Spustí prácu `work(report, cancel_event) -> dict` (kľúče ok, cancelled, error, paths, warnings, text) vo vlákne ako
+    riadok v okne Prenosy: priebeh a stav mení len časovač v hlavnom vlákne. `report(percent, note)`. Po skončení sa v
+    hlavnom vlákne zavolá `finish(task, result)`. Hlavné okno ostáva použiteľné."""
+    task = MediaTask(title)
+    task.folder = folder
+    feed: dict = {"percent": 0, "note": "", "result": None}
+
+    def run() -> None:
+        def report(percent: int, note: str = "") -> None:
+            feed["percent"], feed["note"] = percent, note
+        try:
+            feed["result"] = work(report, task.cancel_event)
+        except Exception as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
+            feed["result"] = {"ok": False, "cancelled": False, "paths": [], "warnings": [], "error": f"{type(problem).__name__}: {problem}"}
+    task.thread = threading.Thread(target=run, daemon=True)
+    transfers = window.transfers
+    transfers.add_media(task)
+    window.show_transfers()
+    task.thread.start()
+    timer = QTimer(QApplication.instance())
+
+    def tick() -> None:
+        alive = task.thread.is_alive()
+        if task.active:
+            changed = feed["percent"] != task.percent
+            task.percent = feed["percent"]
+            if feed["note"] and not task.cancel_event.is_set() and feed["note"] != task.note:
+                task.note, changed = feed["note"], True
+            if changed and alive:
+                transfers.changed.emit()
+        if alive:
+            return
+        timer.stop()
+        timer.deleteLater()
+        result = feed["result"] or {"ok": False, "cancelled": False, "paths": [], "warnings": [], "error": "?"}
+        task.result_text = media_result_text(result)
+        task.warnings = list(result.get("warnings", []))
+        if result.get("cancelled"):
+            task.state = "cancelled"
+        elif result.get("ok"):
+            task.state, task.percent = "succeeded", 100
+        else:
+            task.state = "failed"
+            task.errors = [str(result.get("error") or "?")]
+        transfers.changed.emit()
+        if finish is not None:
+            try:
+                finish(task, result)
+            except RuntimeError:   # okno medzitým zaniklo (zmena jazyka)
+                pass
+    timer.timeout.connect(tick)
+    timer.start(100)
+    return task
 
 
 class DependenciesDialog(QDialog):
@@ -22019,7 +22334,7 @@ class MainWindow(QMainWindow):
 
     def rebuild(self) -> None:
         """Po zmene jazyka: okno sa postaví nanovo. Kým beží prenos, zmena sa prejaví až pri ďalšom spustení."""
-        if self.transfers.busy or self.transfers.queue or self.pending or self.transfers.shredding or ShredDialog.planning:
+        if self.transfers.busy or self.transfers.queue or self.pending or self.transfers.working or ShredDialog.planning:
             self.warn(T("Jazyk sa zmení pri ďalšom spustení"), T("Práve beží prenos, okno sa preto teraz nepostaví nanovo."))
             return
         if self.remote_editor.sessions:
@@ -22581,6 +22896,26 @@ class MainWindow(QMainWindow):
             self.settings.setValue(pane.name + "Path", pane.path)
             self.settings.setValue(pane.name + "Tabs", json.dumps([t["path"] for t in pane.tabs]))
 
+    def cancel_media_tasks(self, seconds: float = 5.0) -> None:
+        """Zruší bežiace úlohy s médiami a chvíľu počká, kým vlákna zmažú nedokončené súbory."""
+        deadline = time.monotonic() + seconds
+        tasks = [t for t in self.transfers.media_tasks if t.active]
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            if task.thread is not None and task.thread.is_alive():
+                task.thread.join(max(0.0, deadline - time.monotonic()))
+
+    def media_quit_box(self) -> tuple[QMessageBox, QPushButton]:
+        """Otázka pri ukončení, kým beží ukladanie stôp a titulkov (rovnaké slová ako na macOS). Vráti okno a tlačidlo „Počkať“."""
+        box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Ukladanie stôp a titulkov ešte beží"), parent=self)
+        box.setInformativeText(T("Ak appku ukončíte teraz, nedokončený súbor sa zmaže. Originál ostane bez zmeny."))
+        wait = box.addButton(T("Počkať"), QMessageBox.ButtonRole.RejectRole)
+        box.addButton(T("Zrušiť a ukončiť"), QMessageBox.ButtonRole.DestructiveRole)
+        box.setDefaultButton(wait)
+        box.setEscapeButton(wait)
+        return box, wait
+
     def closeEvent(self, event) -> None:  # noqa: N802
         if self.tray is not None and not self.quitting and not self.rebuilding:
             # S ikonou v paneli úloh sa okno len skryje; prenosy bežia ďalej a appku ukončí „Ukončiť“.
@@ -22589,6 +22924,14 @@ class MainWindow(QMainWindow):
             event.ignore()
             self.hide()
             return
+        if self.transfers.media_busy and not self.rebuilding:
+            box, wait = self.media_quit_box()
+            box.exec()
+            if box.clickedButton() is wait:
+                self.quitting = False
+                event.ignore()
+                return
+            self.cancel_media_tasks()
         if self.transfers.shredding and not self.rebuilding:
             box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", T("Prepisovanie ešte beží"), parent=self)
             box.setInformativeText(T("Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú."))

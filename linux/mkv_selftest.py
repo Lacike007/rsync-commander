@@ -523,6 +523,101 @@ try:
                 check(True, "skutočný beh: súbor, ktorý nie je video, dá čitateľnú chybu")
     else:
         print("skip  skutočný beh: chýba mkvmerge/mkvextract alebo ffmpeg")
+
+    # ---- viac filmov naraz: čisté funkcie (jazyky, výber stôp, preskočenie)
+    def parsed(tracks):
+        return mkv.parse_tracks(canned(tracks))
+    film1 = parsed([track(0, "video", "AVC", "V_MPEG4/ISO/AVC"), track(1, "audio", "AAC", "A_AAC", "slo", None, True), track(2, "audio", "AC-3", "A_AC3", "eng"),
+                    track(3, "subtitles", "SRT", "S_TEXT/UTF8", "cze", None, False, True), track(4, "subtitles", "SRT", "S_TEXT/UTF8", "eng", None, True),
+                    track(5, "subtitles", "SRT", "S_TEXT/UTF8", "ger")])
+    film2 = parsed([track(0, "video", "AVC", "V_MPEG4/ISO/AVC"), track(1, "audio", "AAC", "A_AAC", "ger", None, True)])
+    film3 = parsed([track(0, "video", "AVC", "V_MPEG4/ISO/AVC"), track(1, "audio", "AAC", "A_AAC", "eng", None, True), track(2, "audio", "AAC", "A_AAC", "eng"),
+                    track(3, "subtitles", "SRT", "S_TEXT/UTF8", "eng")])
+    langs = mkv.batch_languages([film1, film2, film3])
+    check(langs["audio"] == [("en", 2), ("de", 1), ("sk", 1)] and langs["subtitles"] == [("en", 2), ("cs", 1), ("de", 1)],
+          f"dávka: zjednotenie jazykov s počtom filmov (dve stopy jedného jazyka v jednom filme sa rátajú raz) ({langs})")
+    check(mkv.batch_languages([]) == {"audio": [], "subtitles": []}, "dávka: bez filmov nie sú jazyky")
+    plan = mkv.batch_plan(film1, {"sk", "en"}, {"en"}, "en", True)
+    check(plan["keep"] == {0, 1, 2, 4} and plan["defaults"] == {2, 4} and plan["skip"] == "" and plan["changes"],
+          f"dávka: výber podľa jazyka, predvolený zvuk je anglický, predvolené titulky ostanú ({plan})")
+    plan = mkv.batch_plan(film1, {"sk", "en"}, {"en"}, None, True)
+    check(plan["defaults"] == {1, 4}, "dávka: bez predvoleného jazyka ostane pôvodná predvolená stopa")
+    plan = mkv.batch_plan(film1, {"en"}, set(), "sk", True)
+    check(plan["keep"] == {0, 2} and plan["defaults"] == {2}, "dávka: jazyk predvoleného zvuku film nemá → prvá ponechaná stopa; titulky preč")
+    plan = mkv.batch_plan(film3, {"en"}, {"en"}, "en", True)
+    check(plan["keep"] == {0, 1, 2, 3} and plan["defaults"] == {1} and not plan["changes"], "dávka: nič sa neodstráni ani nezmení → bez zmeny")
+    plan = mkv.batch_plan(film2, {"sk", "en"}, {"en"}, "en", True)
+    check(plan["skip"] != "" and plan["keep"] == {0}, "dávka: film, z ktorého by neostal žiadny zvuk, sa preskočí")
+    only_video = parsed([track(0, "video", "AVC", "V_MPEG4/ISO/AVC")])
+    check(mkv.batch_plan(only_video, set(), set(), None, False)["skip"] != "", "dávka: nič by neostalo → preskočiť")
+    only_subs = parsed([track(0, "subtitles", "SRT", "S_TEXT/UTF8", "eng"), track(1, "subtitles", "SRT", "S_TEXT/UTF8", "cze")])
+    plan = mkv.batch_plan(only_subs, set(), {"en"}, None, True)
+    check(plan["skip"] == "" and plan["keep"] == {0} and plan["changes"], "dávka: súbor len s titulkami nemá zvuk, takže sa nepreskakuje")
+    plan = mkv.batch_plan(film1, {"sk", "en"}, {"en"}, "en", False)
+    check(0 not in plan["keep"], "dávka: bez „ponechať video“ video odpadne")
+
+    # ---- viac filmov naraz: beh s falošnými nástrojmi
+    if POSIX:
+        bdir = tmp / "batch"
+        bdir.mkdir()
+
+        def batch_tool(name: str, delay: str) -> str:
+            tool = bdir / name
+            (bdir / (name + ".json")).write_text(canned([
+                track(0, "video", "AVC", "V_MPEG4/ISO/AVC"), track(1, "audio", "AAC", "A_AAC", "slo", None, True), track(2, "audio", "AC-3", "A_AC3", "eng"),
+                track(3, "subtitles", "SRT", "S_TEXT/UTF8", "cze", None, False, True), track(4, "subtitles", "SRT", "S_TEXT/UTF8", "eng", None, True)]))
+            (bdir / (name + ".silent")).write_text(canned([track(0, "video", "AVC", "V_MPEG4/ISO/AVC"), track(1, "audio", "AAC", "A_AAC", "ger", None, True)]))
+            tool.write_text('#!/bin/sh\nif [ "$1" = "-J" ]; then case "$2" in *silent*) cat "$0.silent";; *) cat "$0.json";; esac; exit 0; fi\n'
+                            'echo "$@" >> "$0.log"\nout="$3"\nfor last; do :; done\n'
+                            'case "$last" in *bad*) echo "#GUI#error Rozbite"; exit 2;; esac\n'
+                            'echo data > "$out"\nfor i in 1 2 3 4; do echo "#GUI#progress $((i*25))%"; sleep ' + delay + '; done\n')
+            tool.chmod(tool.stat().st_mode | stat.S_IXUSR)
+            return str(tool)
+        bmerge = batch_tool("bmerge", "0.05")
+        bextract = fake("bextract", 'shift 3\nfor spec in "$@"; do echo sub > "${spec#*:}"; done\necho "#GUI#progress 100%"\n')
+        films = []
+        for name in ("a.mkv", "b silent.mkv", "c.mkv"):
+            (bdir / name).write_bytes(b"x")
+            films.append(str(bdir / name))
+        opts = {"audio": {"sk", "en"}, "subtitles": {"en"}, "default_audio": "en", "keep_video": True, "extract_subs": False}
+        marks: list[tuple[int, str]] = []
+        res = mkv.run_batch(bmerge, bextract, films, opts, lambda p, t: marks.append((p, t)), None)
+        check([i["status"] for i in res["items"]] == ["done", "skipped", "done"] and res["done"] == 2 and res["skipped"] == 1 and res["failed"] == 0 and res["ok"],
+              f"dávka: dva filmy hotové, jeden bez zvuku preskočený ({[i['status'] for i in res['items']]} {res['items'][1]['reason']})")
+        check(res["items"][1]["reason"] != "" and (bdir / "a (upravené).mkv").exists() and (bdir / "c (upravené).mkv").exists()
+              and not (bdir / "b silent (upravené).mkv").exists() and (bdir / "a.mkv").read_bytes() == b"x", "dávka: nové súbory vedľa originálov, preskočený nemá výstup, originál nezmenený")
+        percents = [p for p, _t in marks]
+        check(percents == sorted(percents) and percents[-1] == 100 and any(t.startswith("1/3: a.mkv") for _p, t in marks) and any(t.startswith("3/3: c.mkv") for _p, t in marks),
+              f"dávka: priebeh rastie do 100 a nesie „n/m: názov“ ({percents[:3]}…{percents[-2:]})")
+        log = (bdir / "bmerge.log").read_text().splitlines()
+        check(len(log) == 2 and "--audio-tracks 1,2" in log[0] and "--subtitle-tracks 4" in log[0] and "--default-track-flag 2:1" in log[0] and "--default-track-flag 1:0" in log[0],
+              f"dávka: mkvmerge dostal výber podľa jazyka a predvolený anglický zvuk ({log[0] if log else ''})")
+        res = mkv.run_batch(bmerge, bextract, films[:1], {**opts, "extract_subs": True}, None, None)
+        check(res["done"] == 1 and (bdir / "a.en.srt").exists() and any(p.endswith("a.en.srt") for p in res["paths"]), f"dávka: titulky sa uložia aj zvlášť ({res['paths']})")
+        res = mkv.run_batch(bmerge, bextract, [films[0], films[2]], {"audio": {"sk", "en"}, "subtitles": {"cs", "en"}, "default_audio": None, "keep_video": True, "extract_subs": False}, None, None)
+        check(res["skipped"] == 2 and res["done"] == 0 and res["ok"] and all(i["reason"] for i in res["items"]),
+              f"dávka: keď sa na filme nič nemení, nový súbor sa nerobí ({[i['status'] for i in res['items']]})")
+        # chyba jedného filmu nezastaví ostatné
+        (bdir / "bad.mkv").write_bytes(b"x")
+        res = mkv.run_batch(bmerge, bextract, [str(bdir / "bad.mkv"), films[0]], opts, None, None)
+        check([i["status"] for i in res["items"]] == ["failed", "done"] and "Rozbite" in res["items"][0]["reason"] and not res["ok"] and res["failed"] == 1,
+              f"dávka: zlyhaný film sa nahlási a ostatné pokračujú ({[i['status'] for i in res['items']]})")
+        # zrušenie uprostred: hotový film ostane, zvyšné sa nespracujú
+        before = sorted(p.name for p in bdir.iterdir())
+        cancel_mid = threading.Event()
+        res = mkv.run_batch(bmerge, bextract, [films[0], films[2], films[0]], opts, lambda p, t: cancel_mid.set() if t.startswith("2/3") else None, cancel_mid)
+        check(res["cancelled"] and [i["status"] for i in res["items"]] == ["done", "cancelled", "cancelled"] and not res["ok"] and len(res["paths"]) == 1,
+              f"dávka: zrušenie zastaví aktuálny aj zvyšné, hotový film ostane ({[i['status'] for i in res['items']]})")
+        after = sorted(p.name for p in bdir.iterdir())
+        check(len(after) == len(before) + 1 and not any(n.startswith(".rsc-mkv-") for n in after), f"dávka: po zrušení nezostali čiastočné súbory ({set(after) - set(before)})")
+        slowmerge = batch_tool("slowmerge", "0.3")
+        cancel_now = threading.Event()
+        threading.Timer(0.4, cancel_now.set).start()
+        t0 = time.time()
+        res = mkv.run_batch(slowmerge, bextract, [films[0], films[2]], opts, None, cancel_now)
+        check(res["cancelled"] and time.time() - t0 < 4 and [i["status"] for i in res["items"]] == ["cancelled", "cancelled"] and not res["paths"],
+              f"dávka: zrušenie počas filmu ho prerušilo ({[i['status'] for i in res['items']]})")
+        check(not any(n.startswith(".rsc-mkv-") for n in os.listdir(bdir)), "dávka: po zrušení počas filmu nič nezostalo")
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

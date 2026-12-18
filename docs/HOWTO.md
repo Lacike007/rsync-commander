@@ -497,8 +497,9 @@ MKS or WebM) → right-click → **Quick Actions → Audio Tracks and Subtitles�
    player should start with (for subtitles you can also pick none).
 3. **Save Edited File** writes a new file "name (upravené).mkv" next to the film. The original is never changed or
    overwritten; if the name is taken, the new file is "(upravené 2)" and so on. The tracks are copied, not
-   re-encoded, so it is fast and loses nothing. While it works, the bar shows the progress (also in **Transfers…**
-   on the Mac) and **Cancel** stops it and deletes the unfinished file.
+   re-encoded, so it is fast and loses nothing. The work runs in the **Transfers** window (all systems): a row with
+   a progress bar, **Stop** cancels it and deletes the unfinished file, and the main window stays usable. If you quit
+   the app or try to eject the disk meanwhile, the app waits for it (quitting asks first).
 4. **Save Subtitles Separately** instead extracts the ticked subtitle tracks into files next to the film –
    "name.cs.srt", "name.en.srt", "name.cs.forced.srt"; image subtitles become ".sup", styled ones ".ass". An existing
    file is never overwritten ("name.cs.2.srt").
@@ -506,8 +507,20 @@ MKS or WebM) → right-click → **Quick Actions → Audio Tracks and Subtitles�
 The work is done by **MKVToolNix** (GPL, free; the app only calls it and does not bundle it). If it is missing, the
 menu entry says so and offers the install: macOS `brew install mkvtoolnix` (the button opens Terminal), Linux
 `sudo apt install mkvtoolnix`, Windows `winget install -e --id MoritzBunkus.MKVToolNix` (the app also looks in
-`%ProgramFiles%\MKVToolNix`). **Help → Helper Tools…** shows whether it is installed. Several films at once are not
-supported yet.
+`%ProgramFiles%\MKVToolNix`). **Help → Helper Tools…** shows whether it is installed.
+
+**Several films at once.** Select several MKV, MKA, MKS or WebM files (nothing else in the selection) → right-click →
+**Quick Actions → Audio Tracks and Subtitles (n)…**.
+
+1. The window reads the tracks of all the films and lists the **languages found** for audio and for subtitles, each
+   with the number of films that have it ("en (4 of 5 films)"). Tick the languages to keep.
+2. Pick the **default audio language** (or "as in the file"), and decide whether to **keep the video** and whether to
+   **also save the subtitles separately**.
+3. The preview under the options says how many films will be processed. A film that would be left **with no audio
+   track** is skipped (and so is a film where nothing would change); the Transfers row lists which ones and why.
+4. **Start** processes the films one after another in a single row of **Transfers** ("Film 2/5: name – 40 %"). Each film
+   gets its own "name (upravené).mkv", exactly as with one film. **Stop** ends the current film (its unfinished
+   file is deleted) and the remaining ones; the films already finished stay. A film that fails does not stop the others.
 
 ## Compress to ZIP / 7z / tar.gz, convert an image, rotate it or create a PDF
 

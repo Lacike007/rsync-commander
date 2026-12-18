@@ -481,8 +481,9 @@ MKS alebo WebM) → pravé tlačidlo → **Rýchle akcie → Zvukové stopy a ti
    prehrávač začať (titulky môžu byť aj bez predvolených).
 3. **Uložiť upravený súbor** vytvorí vedľa filmu nový súbor „názov (upravené).mkv“. Originál sa nikdy nezmení ani
    neprepíše; ak je meno obsadené, nový súbor je „(upravené 2)“ a tak ďalej. Stopy sa kopírujú, neprekódujú, takže je to
-   rýchle a nič sa nestratí. Počas práce ukazuje priebeh pruh (na Macu aj **Prenosy…**) a **Zrušiť** ju zastaví a
-   nedokončený súbor zmaže.
+   rýchle a nič sa nestratí. Práca beží v okne **Prenosy** (na všetkých systémoch): riadok s pruhom priebehu, **Stop**
+   ju zruší a nedokončený súbor zmaže, hlavné okno ostáva použiteľné. Ak medzitým appku ukončíte alebo skúsite
+   vysunúť disk, appka na ňu počká (pri ukončení sa najprv opýta).
 4. **Uložiť titulky zvlášť** namiesto toho vytiahne zaškrtnuté titulky do súborov vedľa filmu – „názov.cs.srt“,
    „názov.en.srt“, „názov.cs.forced.srt“; obrázkové titulky sú „.sup“, štýlované „.ass“. Existujúci súbor sa nikdy
    neprepíše („názov.cs.2.srt“).
@@ -490,7 +491,20 @@ MKS alebo WebM) → pravé tlačidlo → **Rýchle akcie → Zvukové stopy a ti
 Prácu robí **MKVToolNix** (GPL, zadarmo; appka ho len volá a nepribaľuje). Ak chýba, položka menu to povie a
 ponúkne inštaláciu: macOS `brew install mkvtoolnix` (tlačidlo otvorí Terminál), Linux `sudo apt install mkvtoolnix`,
 Windows `winget install -e --id MoritzBunkus.MKVToolNix` (appka hľadá aj v `%ProgramFiles%\MKVToolNix`). **Pomocník →
-Pomocné nástroje…** ukáže, či je nainštalovaný. Viac filmov naraz zatiaľ nejde.
+Pomocné nástroje…** ukáže, či je nainštalovaný.
+
+**Viac filmov naraz.** Označte viac súborov MKV, MKA, MKS alebo WebM (nič iné v označení) → pravé tlačidlo →
+**Rýchle akcie → Zvukové stopy a titulky (n)…**.
+
+1. Okno prečíta stopy všetkých filmov a vypíše **nájdené jazyky** zvuku a titulkov, každý s počtom filmov, ktoré ho
+   majú („en (4 z 5 filmov)“). Zaškrtnite jazyky, ktoré sa majú ponechať.
+2. Vyberte **predvolený jazyk zvuku** (alebo „podľa súboru“) a rozhodnite, či **ponechať video** a či **uložiť titulky
+   aj zvlášť**.
+3. Náhľad pod voľbami povie, koľko filmov sa spracuje. Film, z ktorého by neostala **žiadna zvuková stopa**, sa
+   preskočí (rovnako film, na ktorom by sa nič nezmenilo); riadok v Prenosoch vypíše, ktoré a prečo.
+4. **Spustiť** spracuje filmy jeden po druhom v jednom riadku **Prenosov** („Film 2/5: názov – 40 %“). Každý film
+   dostane vlastný „názov (upravené).mkv“, presne ako pri jednom filme. **Stop** ukončí aktuálny film (jeho nedokončený
+   súbor sa zmaže) aj zvyšné; už hotové filmy ostanú. Film, ktorý zlyhá, ostatné nezastaví.
 
 ## Zbaliť do ZIP / 7z / tar.gz, konvertovať obrázok, otočiť ho alebo vytvoriť PDF
 
