@@ -5703,6 +5703,47 @@ rc.offer_mkvtoolnix = lambda parent, then: _offers.append(then)
 window.left.quick_mkv(str(_mkv_dir / "x.mkv"))
 check(len(_offers) == 1 and callable(_offers[0]), "MKV: bez MKVToolNix sa ponúkne inštalácia")
 rc.mkv_tools, rc.offer_mkvtoolnix = _real_tools, _real_offer
+# hľadanie nástrojov a inštalátor: prázdne, "." a relatívne položky PATH sa ignorujú; pkexec len s plnou cestou; winget so zdrojom
+if not WIN:
+    _tool_dir = base / "pathtool"
+    (_tool_dir / "sub").mkdir(parents=True)
+    _exe = _tool_dir / "rsc-fake-tool-xyz"
+    _exe.write_text("#!/bin/sh\nexit 0\n")
+    _exe.chmod(0o755)
+    _old_cwd, _old_path = os.getcwd(), os.environ.get("PATH", "")
+    try:
+        os.chdir(_tool_dir)
+        for _bad in (".", "", ".:", "sub:..", "./", ":.:"):
+            os.environ["PATH"] = _bad + os.pathsep + "/nonexistent-dir"
+            check(rc.whisper_tool("rsc-fake-tool-xyz") is None, f"hľadanie nástroja: PATH „{_bad}“ (prázdna/relatívna položka) sa ignoruje")
+        os.environ["PATH"] = "." + os.pathsep + str(_tool_dir)
+        check(rc.whisper_tool("rsc-fake-tool-xyz") == str(_exe), "hľadanie nástroja: absolútna položka PATH sa nájde")
+    finally:
+        os.chdir(_old_cwd)
+        os.environ["PATH"] = _old_path
+    _real_isfile, _real_access = os.path.isfile, os.access
+    os.path.isfile = lambda q: False if q == "/usr/bin/pkexec" else _real_isfile(q)
+    check(rc.apt_installer() is None, "inštalátor: bez /usr/bin/pkexec sa inštalácia neponúka")
+    os.path.isfile = lambda q: True if q == "/usr/bin/pkexec" else _real_isfile(q)
+    os.access = lambda q, mode, **k: True if q == "/usr/bin/pkexec" else _real_access(q, mode, **k)
+    _inst = rc.apt_installer()
+    check(_inst is None or _inst[0] == "/usr/bin/pkexec", f"inštalátor: pkexec s plnou cestou ({_inst})")
+    os.path.isfile, os.access = _real_isfile, _real_access
+_winapps = base / "winlocal" / "Microsoft" / "WindowsApps"
+_winapps.mkdir(parents=True)
+(_winapps / "winget.exe").write_text("")
+_was_win, _was_local = rc.ON_WINDOWS, os.environ.get("LOCALAPPDATA")
+rc.ON_WINDOWS = True
+os.environ["LOCALAPPDATA"] = str(base / "winlocal")
+try:
+    _cmd = rc.ffmpeg_install_command("MoritzBunkus.MKVToolNix")
+    check(_cmd is not None and "--source" in _cmd and _cmd[_cmd.index("--source") + 1] == "winget", f"winget: MKVToolNix sa inštaluje so zdrojom winget ({_cmd})")
+finally:
+    rc.ON_WINDOWS = _was_win
+    if _was_local is None:
+        os.environ.pop("LOCALAPPDATA", None)
+    else:
+        os.environ["LOCALAPPDATA"] = _was_local
 _merge, _extract_tool, _ffmpeg = shutil.which("mkvmerge"), shutil.which("mkvextract"), shutil.which("ffmpeg")
 if _merge and _extract_tool and _ffmpeg:
     (_mkv_dir / "a.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nAhoj\n\n")

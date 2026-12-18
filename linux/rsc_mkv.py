@@ -14,13 +14,18 @@ Texty pre používateľa idú cez T(); volajúci si nastaví vlastný preklad (r
 """
 from __future__ import annotations
 
+import ctypes
+import errno
 import json
 import os
 import shutil
+import signal
+import stat
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unicodedata
 from typing import Callable
 
@@ -30,6 +35,10 @@ EXTENSIONS = (".mkv", ".mka", ".mks", ".webm")
 IDENTIFY_TIMEOUT = 60.0
 IDENTIFY_MAX_OUTPUT = 16 << 20
 KILL_AFTER = 3.0
+MAX_TRACKS = 500
+MAX_LINE = 1 << 20
+STALE_AFTER = 86400.0
+CONTAINERS = ("Matroska", "WebM")
 TYPES = ("video", "audio", "subtitles")
 # kodek titulkov (codec_id) → prípona súboru; S_VOBSUB sa ukladá ako dvojica .idx + .sub
 SUBTITLE_EXTENSIONS = {"S_TEXT/UTF8": "srt", "S_TEXT/ASCII": "srt", "S_TEXT/ASS": "ass", "S_TEXT/SSA": "ssa",
@@ -98,9 +107,13 @@ def parse_tracks(json_text: str) -> list[dict]:
         errors = data.get("errors")
         detail = clean(errors[0], 300) if isinstance(errors, list) and errors else ""
         raise MkvError(T("Súbor nie je video, ktoré mkvmerge pozná.") + (" " + detail if detail else ""))
+    if container.get("type") not in CONTAINERS:
+        raise MkvError(T("Súbor nie je Matroska ani WebM."))
     tracks: list[dict] = []
     seen: set[int] = set()
     raw = data.get("tracks")
+    if isinstance(raw, list) and len(raw) > MAX_TRACKS:
+        raise MkvError(T("Súbor má priveľa stôp."))
     for item in raw if isinstance(raw, list) else []:
         if not isinstance(item, dict):
             continue
@@ -120,27 +133,89 @@ def parse_tracks(json_text: str) -> list[dict]:
 
 
 def load_tracks(mkvmerge: str, path: str, cancel: threading.Event | None = None) -> list[dict]:
-    """Spustí `mkvmerge -J` (vo vlákne na pozadí – súbor môže byť na pomalom disku) a rozbere výstup."""
+    """Spustí `mkvmerge -J` (vo vlákne na pozadí – súbor môže byť na pomalom disku) a rozbere výstup. Pri zrušení, po
+    vypršaní času aj pri príliš dlhom výstupe sa celá skupina procesov hneď zabije."""
+    sweep_stale(os.path.dirname(os.path.abspath(path)))
     try:
         process = subprocess.Popen([mkvmerge, "-J", os.path.abspath(path)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL, **_flags())
     except OSError as error:
         raise MkvError(str(error))
-    timer = threading.Timer(IDENTIFY_TIMEOUT, process.kill)
-    timer.start()
+    done = threading.Event()
+    started = time.monotonic()
+
+    def watch() -> None:
+        while not done.wait(0.1):
+            if (cancel is not None and cancel.is_set()) or time.monotonic() - started > IDENTIFY_TIMEOUT:
+                _kill_group(process)
+                return
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    chunks: list[bytes] = []
+    size = 0
     try:
-        out = process.stdout.read(IDENTIFY_MAX_OUTPUT + 1)
+        while True:
+            chunk = process.stdout.read(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+            size += len(chunk)
+            if size > IDENTIFY_MAX_OUTPUT:
+                _kill_group(process)   # nečakať na časovač
+                break
         process.wait()
     finally:
-        timer.cancel()
+        done.set()
+        _kill_group(process)
         process.stdout.close()
-    if len(out) > IDENTIFY_MAX_OUTPUT:
+    if cancel is not None and cancel.is_set():
         raise MkvError(T("mkvmerge nevie prečítať tento súbor."))
-    return parse_tracks(out.decode("utf-8", "replace"))
+    if size > IDENTIFY_MAX_OUTPUT:
+        raise MkvError(T("mkvmerge nevie prečítať tento súbor."))
+    return parse_tracks(b"".join(chunks).decode("utf-8", "replace"))
 
 
 def _flags() -> dict:
-    return {"creationflags": 0x08000000} if sys.platform == "win32" else {}   # CREATE_NO_WINDOW
+    """Windows: bez okna konzoly. POSIX: vlastná skupina procesov, aby sa pri zrušení dal zabiť celý strom."""
+    if sys.platform == "win32":
+        return {"creationflags": 0x08000000}   # CREATE_NO_WINDOW
+    return {"start_new_session": True}
+
+
+def _kill_group(process: subprocess.Popen, sig: int | None = None) -> None:
+    """Zabije proces (POSIX: celú jeho skupinu, ktorú `_flags` založil). Tichý, ak už skončil."""
+    try:
+        if sys.platform == "win32":
+            (process.terminate if sig == signal.SIGTERM else process.kill)()
+        else:
+            os.killpg(process.pid, sig if sig is not None else signal.SIGKILL)
+    except (OSError, ProcessLookupError):
+        pass
+
+
+def sweep_stale(folder: str, max_age: float = STALE_AFTER, now: float | None = None) -> list[str]:
+    """Zmaže v `folder` zabudnuté pracovné priečinky `.rsc-mkv-*` (po páde appky): len skutočné priečinky (nie odkazy),
+    ktoré patria tomuto používateľovi a sú staršie ako `max_age`. Nič iné sa nehľadá ani nemaže. Vráti zmazané cesty."""
+    removed: list[str] = []
+    now = time.time() if now is None else now
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return removed
+    for name in names:
+        if not name.startswith(".rsc-mkv-"):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            info = os.lstat(path)
+        except OSError:
+            continue
+        if not stat.S_ISDIR(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()) or now - info.st_mtime < max_age:
+            continue
+        shutil.rmtree(path, ignore_errors=True)
+        if not os.path.lexists(path):
+            removed.append(path)
+    return removed
 
 
 # ------------------------------------------------------------------------------------------ mená súborov
@@ -179,10 +254,13 @@ def subtitle_targets(src: str, tracks: list[dict], ids: list[int] | set[int], ex
         while True:
             path = f"{base}{'' if n == 1 else '.' + str(n)}.{ext}"
             companion = path[:-3] + "sub" if ext == "idx" else None   # VobSub: .idx + .sub
-            if path.lower() not in used and not exists(path) and not (companion and exists(companion)):
+            if (path.lower() not in used and not exists(path)
+                    and not (companion and (companion.lower() in used or exists(companion)))):
                 break
             n += 1
         used.add(path.lower())
+        if companion:
+            used.add(companion.lower())   # aj .sub patrí tejto stope (iné titulky .sub s rovnakým menom ho neprepíšu)
         out.append((track["id"], path))
     return out
 
@@ -236,14 +314,24 @@ def parse_gui_line(line: str) -> tuple[str, object] | None:
 def run_gui(args: list[str], progress: Callable[[int], None] | None = None,
             cancel: threading.Event | None = None) -> tuple[int, list[str], list[str], bool]:
     """Spustí mkvmerge/mkvextract s `--gui-mode`; vráti (kód, varovania, chyby, zrušené). Čítanie výstupu beží vo vlastnom
-    vlákne, takže sa dá zrušiť aj vtedy, keď program mlčí. Zrušenie: terminate, po KILL_AFTER s kill."""
+    vlákne, takže sa dá zrušiť aj vtedy, keď program mlčí. Zrušenie: terminate celej skupiny, po KILL_AFTER s kill.
+    Riadok dlhší ako MAX_LINE sa zahodí (nikdy sa nečíta celý do pamäte)."""
     warnings: list[str] = []
     errors: list[str] = []
     process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                text=True, encoding="utf-8", errors="replace", **_flags())
 
     def read() -> None:
-        for line in process.stdout:
+        while True:
+            line = process.stdout.readline(MAX_LINE)
+            if not line:
+                return
+            if len(line) >= MAX_LINE and not line.endswith("\n"):
+                while True:   # zvyšok obrovského riadku sa zahodí
+                    rest = process.stdout.readline(MAX_LINE)
+                    if not rest or rest.endswith("\n"):
+                        break
+                continue
             event = parse_gui_line(line)
             if event is None:
                 continue
@@ -264,15 +352,18 @@ def run_gui(args: list[str], progress: Callable[[int], None] | None = None,
         except subprocess.TimeoutExpired:
             if cancel is not None and cancel.is_set():
                 cancelled = True
-                process.terminate()
+                _kill_group(process, signal.SIGTERM)
                 try:
                     process.wait(KILL_AFTER)
                 except subprocess.TimeoutExpired:
-                    process.kill()
+                    _kill_group(process)
                     process.wait()
                 break
+    _kill_group(process)   # zvyšky skupiny (podprocesy), ak nejaké ostali
     reader.join(5)
     process.stdout.close()
+    if cancel is not None and cancel.is_set():
+        cancelled = True   # zrušené tesne po skončení: výsledok sa zahodí (rovnako ako v Swifte)
     return process.returncode, warnings, errors, cancelled
 
 
@@ -294,18 +385,63 @@ def _remove_workdir(path: str) -> None:
     shutil.rmtree(path, ignore_errors=True)
 
 
+_RENAME_NOREPLACE = 1
+
+
+def _renameat2_noreplace(src: str, target: str) -> bool | None:
+    """Linux: renameat2(RENAME_NOREPLACE) – atomicky a bez prepísania. True = hotovo; False = nepodporuje to súborový
+    systém či jadro alebo funkcia chýba (skúsi sa ďalší postup); FileExistsError, ak meno už je."""
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        libc = ctypes.CDLL(None, use_errno=True)
+        func = libc.renameat2
+    except (OSError, AttributeError):
+        return False
+    func.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_uint]
+    func.restype = ctypes.c_int
+    at_fdcwd = -100
+    if func(at_fdcwd, os.fsencode(src), at_fdcwd, os.fsencode(target), _RENAME_NOREPLACE) == 0:
+        return True
+    err = ctypes.get_errno()
+    if err == errno.EEXIST:
+        raise FileExistsError(target)
+    if err in (errno.ENOSYS, errno.EINVAL, errno.ENOTSUP, errno.EPERM, errno.EOPNOTSUPP):
+        return False
+    raise OSError(err, os.strerror(err), target)
+
+
+def _reserve_and_replace(src: str, target: str) -> None:
+    """Posledná možnosť na POSIX: meno sa najprv zabere prázdnym súborom (O_CREAT|O_EXCL – nenásleduje odkaz, zlyhá, ak
+    meno už je) a až potom sa naň premenuje hotový súbor. Zlyhanie ho uvoľní."""
+    fd = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)   # FileExistsError, ak meno už je
+    os.close(fd)
+    try:
+        os.replace(src, target)
+    except OSError:
+        try:
+            os.remove(target)
+        except OSError:
+            pass
+        raise
+
+
 def _link_new(src: str, target: str) -> None:
-    """Súbor `src` → `target` bez prepísania a bez nasledovania odkazu: tvrdý odkaz zlyhá (FileExistsError), ak meno už
-    je (aj ako symbolický odkaz); súborový systém bez tvrdých odkazov: kontrola a premenovanie (na Windowse premenovanie
-    nič neprepíše)."""
+    """Súbor `src` → `target` bez prepísania a bez nasledovania odkazu. Tvrdý odkaz zlyhá (FileExistsError), ak meno už
+    je (aj ako symbolický odkaz). Súborový systém bez tvrdých odkazov (SMB, FAT…): na Linuxe renameat2(RENAME_NOREPLACE),
+    inak zabratie mena prázdnym súborom a premenovanie naň; nikdy obyčajná kontrola a premenovanie. Windows: os.rename
+    nič neprepíše."""
     try:
         os.link(src, target)
     except FileExistsError:
         raise
     except OSError:
-        if os.path.lexists(target):
-            raise FileExistsError(target)
-        os.rename(src, target)
+        if os.name != "posix":
+            os.rename(src, target)   # Windows: zlyhá, ak cieľ existuje
+            return
+        if _renameat2_noreplace(src, target):
+            return
+        _reserve_and_replace(src, target)
         return
     os.remove(src)
 
