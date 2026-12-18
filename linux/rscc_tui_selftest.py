@@ -185,6 +185,24 @@ async def pdf_mkv_checks(work: Path) -> None:
         check(await wait_for(pilot, lambda: (folder / "a (zamknuté) (odomknuté).pdf").is_file(), 20)
               and not rsc_pdf._pdf_is_encrypted(str(folder / "a (zamknuté) (odomknuté).pdf")), "PDF… → Odomknúť: PDF bez hesla")
         check(not [p for p in folder.iterdir() if p.name.startswith(".rsc-pack-")], "PDF…: žiadny pracovný priečinok nezostal")
+        # heslo sa nikdy neukáže: ani v repr, ani v chybe cudzej výnimky
+        check("tajné" not in repr(rscc_tui.Secret("tajné heslo")) and "tajné" not in str(rscc_tui.Secret("tajné heslo")), "PDF…: Secret v repr neukáže heslo")
+        shown: list[str] = []
+        real_notify, real_unlock = app.notify, rsc_pdf.pdf_unlock
+        app.notify = lambda message, **kwargs: shown.append(str(message))
+        rsc_pdf.pdf_unlock = lambda paths, password: (_ for _ in ()).throw(ValueError("zlyhalo s heslom " + password))
+        try:
+            await pick("a (zamknuté).pdf")
+            await app.run_action("pdf")
+            await open_screen(rscc_tui.Choose)
+            app.screen.dismiss("unlock")
+            await open_screen(rscc_tui.Ask)
+            app.screen.query_one(rscc_tui.Input).value = "tajné heslo"
+            await pilot.press("enter")
+            check(await wait_for(pilot, lambda: bool(shown), 20) and not any("tajné" in text for text in shown),
+                  f"PDF… → Odomknúť: neočakávaná výnimka ukáže všeobecnú chybu bez hesla {shown}")
+        finally:
+            app.notify, rsc_pdf.pdf_unlock = real_notify, real_unlock
         # MKV
         if os.name == "posix":
             await pick("film.mkv")

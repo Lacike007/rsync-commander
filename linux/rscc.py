@@ -3019,6 +3019,9 @@ def cmd_pdf(args: list[str]) -> int:
         except (RuntimeError, OSError) as error:
             results.append({"file": path, "ok": False, "error": str(error)})
             continue
+        except Exception:   # noqa: BLE001 – text cudzej výnimky (aj argv, heslo) sa nikdy nezobrazí
+            results.append({"file": path, "ok": False, "error": engine._pdf_error_text(path)})
+            continue
         item = {"file": path, "ok": True, "created": made}
         if action == "compress" and engine.ghostscript_tool():
             item["note"] = engine.ghostscript_note(engine.ghostscript_tool())

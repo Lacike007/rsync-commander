@@ -664,8 +664,10 @@ def pdf_lock(paths: list[str], password: str) -> list[str]:
             except Exception as error:  # noqa: BLE001
                 with contextlib.suppress(OSError):
                     os.remove(built)
+                if isinstance(error, RuntimeError):
+                    raise
                 if type(error).__name__ != "DependencyError":
-                    raise RuntimeError(_pdf_error_text(path)) from error
+                    raise RuntimeError(_pdf_error_text(path)) from None
         if not which_safe("qpdf"):
             raise _pdf_crypto_missing()
         # Heslo ide v súbore s argumentmi (@súbor) s právami 0600; v ňom je len heslo, cesty idú ako obyčajné argumenty.
@@ -701,8 +703,10 @@ def pdf_unlock(paths: list[str], password: str) -> list[str]:
             except Exception as error:  # noqa: BLE001
                 with contextlib.suppress(OSError):
                     os.remove(built)
-                if type(error).__name__ != "DependencyError":
+                if isinstance(error, RuntimeError):
                     raise
+                if type(error).__name__ != "DependencyError":
+                    raise RuntimeError(_pdf_error_text(path)) from None   # text chyby knižnice sa nikdy neprenáša (môže niesť heslo)
         if not which_safe("qpdf"):
             raise _pdf_crypto_missing()
         result = _qpdf_run(["--decrypt", path, built], password)

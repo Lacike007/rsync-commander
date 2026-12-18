@@ -531,6 +531,18 @@ if rc.pdf_tool_available():
     fails("pdf_info: súbor, čo nie je PDF", "nedá otvoriť", rc.pdf_info, str(info_dir / "zle.pdf"))
     fails("pdf_info: chýbajúci súbor", "nedá otvoriť", rc.pdf_info, str(info_dir / "nie-je.pdf"))
     check(rc.pdf_tools_problem() == "", "pdf_tools_problem: nič nechýba")
+    # text cudzej výnimky (môže niesť heslo) sa nikdy neprenesie
+    real_reader = rc._pypdf_reader
+    rc._pypdf_reader = lambda *a, **k: (_ for _ in ()).throw(ValueError("tajne-heslo-123"))
+    try:
+        for what, call in (("odomknutie", lambda: rc.pdf_unlock([locked_sample], "tajne-heslo-123")),):
+            try:
+                call()
+                check(False, f"rsc_pdf: {what} s cudzou výnimkou zlyhá")
+            except RuntimeError as error:
+                check("tajne-heslo-123" not in str(error) and "tajne-heslo-123" not in repr(error.__cause__), f"rsc_pdf: {what} – text chyby nenesie heslo {error}")
+    finally:
+        rc._pypdf_reader = real_reader
     real_library, real_which = rc.pdf_library, rc.which_safe
     rc.pdf_library, rc.which_safe = (lambda: None), (lambda name, *a, **k: None)
     try:

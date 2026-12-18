@@ -1216,6 +1216,19 @@ class Dialog(ModalScreen):
         self.dismiss(None)
 
 
+class Secret:
+    """Heslo v pracovnom vlákne: v zobrazení (repr, ladiaci výpis Textualu, traceback) sa nikdy neukáže."""
+    __slots__ = ("value",)
+
+    def __init__(self, value: str = ""):
+        self.value = value
+
+    def __repr__(self) -> str:
+        return "Secret(***)"
+
+    __str__ = __repr__
+
+
 class Confirm(Dialog):
     """Áno / nie; s `extra` aj tretie tlačidlo – výsledok je potom "extra" (inak True / False)."""
 
@@ -5114,14 +5127,14 @@ class Commander(App):
                     if second != password:
                         self.notify(T("Heslá sa nezhodujú alebo sú prázdne."), severity="error", markup=False)
                         return
-                    self._pdf_work("lock", paths, password=password)
+                    self._pdf_work("lock", paths, secret=Secret(password))
                 self.push_screen(Ask(T("Zamknúť PDF heslom"), T("Znova:"), "", T("Zamknúť"), password=True), again)
             self.push_screen(Ask(T("Zamknúť PDF heslom"), T("Heslo sa bude pýtať pri otvorení. Keď ho zabudnete, PDF sa nedá otvoriť. Nové PDF vznikne vedľa originálu.")
                                  + "\n" + T("Heslo:"), "", T("Zamknúť"), password=True), first)
         elif key == "unlock":
             self.push_screen(Ask(T("Odomknúť PDF"), T("Zadajte aktuálne heslo. Nové PDF bez hesla vznikne vedľa originálu.") + "\n" + T("Heslo:"),
                                  "", T("Odomknúť"), password=True),
-                             lambda password: self._pdf_work("unlock", paths, password=password) if password else None)
+                             lambda password: self._pdf_work("unlock", paths, secret=Secret(password)) if password else None)
 
     @work(thread=True, group="pdf")
     def _pdf_split_check(self, paths: list[str]) -> None:
@@ -5134,13 +5147,14 @@ class Commander(App):
             if not lines:
                 self._pdf_work("split", paths)
                 return
-            self.push_screen(Confirm(T("Rozdeliť na strany"), "\n".join(lines) + "\n\n" + T("Pokračovať?"), T("Rozdeliť")),
+            self.push_screen(Confirm(T("Rozdeliť na strany"), Text(core.safe("\n".join(lines)) + "\n\n" + T("Pokračovať?")), T("Rozdeliť")),
                              lambda yes: self._pdf_work("split", paths) if yes else None)
         self.call_from_thread(ask)
 
-    @work(thread=True, group="pdf")
-    def _pdf_work(self, action: str, paths: list[str], pages: str = "", angle: int = 0, quality: str = "medium", password: str = "") -> None:
+    @work(thread=True, group="pdf", description="PDF")
+    def _pdf_work(self, action: str, paths: list[str], pages: str = "", angle: int = 0, quality: str = "medium", secret: Secret | None = None) -> None:
         engine = core.pdf_engine()
+        password = secret.value if secret else ""
         self.call_from_thread(self.status, T("Pracujem…"))
         made: list[str] = []
         errors: list[str] = []
@@ -5160,6 +5174,11 @@ class Commander(App):
                     made += engine.pdf_unlock([path], password)
             except (RuntimeError, OSError) as problem:
                 errors.append(str(problem))
+            except Exception:   # noqa: BLE001 – text cudzej výnimky (aj argv, heslo) sa nikdy nezobrazí
+                errors.append(engine._pdf_error_text(path))
+        password = ""
+        if secret:
+            secret.value = ""
         self.call_from_thread(self.status, "")
         for text in errors:
             self.call_from_thread(self.notify, core.safe(text), severity="error", markup=False, timeout=12)
