@@ -38,6 +38,7 @@ from textual.widgets import Button, Checkbox, DataTable, Input, OptionList, Prog
 from textual.widgets.option_list import Option
 
 core = None  # modul rscc (nastaví run)
+import rsc_paths  # noqa: E402  prenosná verzia (leží vedľa; rscc ho importuje skôr, sys.path ho už má)
 
 EN = {
     "Spustiť hneď popri ňom": "Start now alongside it",
@@ -2372,7 +2373,7 @@ RENAME_PRESETS = (
 
 def user_rename_presets() -> list[dict]:
     """Vlastné príklady z okna appky (rename-presets.json; na Linuxe v ~/.config/rsync-commander)."""
-    if core.ON_MAC or core.ON_WINDOWS:
+    if core.ON_MAC or core.ON_WINDOWS or rsc_paths.portable():
         path = core.data_dir() / "rename-presets.json"
     else:
         path = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "rsync-commander" / "rename-presets.json"

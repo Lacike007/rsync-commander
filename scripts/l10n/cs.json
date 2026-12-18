@@ -2131,5 +2131,10 @@
  "Vymazať alebo premenovať USB kľúč, kartu alebo externý disk": "Vymazat nebo přejmenovat USB flash disk, paměťovou kartu nebo externí disk",
  "formát exFAT po vymazaní zariadenia a premenovanie zväzkov exFAT": "formát exFAT po vymazání zařízení a přejmenování svazků exFAT",
  "formát FAT32 po vymazaní zariadenia a premenovanie zväzkov FAT": "formát FAT32 po vymazání zařízení a přejmenování svazků FAT",
- "premenovanie zväzkov NTFS": "přejmenování svazků NTFS"
+ "premenovanie zväzkov NTFS": "přejmenování svazků NTFS",
+ "Prenosná verzia – dáta appky sú v %@": "Přenosná verze – data aplikace jsou v %@",
+ "Prenosná verzia": "Přenosná verze",
+ "Nastavenia, obľúbené a logy sú v %@, nie na tomto počítači.": "Nastavení, oblíbené a logy jsou v %@, ne na tomto počítači.",
+ "Pri zatvorení appky zmazať logy dokončených prenosov": "Při zavření aplikace smazat logy dokončených přenosů",
+ "Logy obsahujú názvy súborov a serverov. Keď kľúč stratíte, nikto ich z neho neprečíta.": "Logy obsahují názvy souborů a serverů. Když klíč ztratíte, nikdo je z něj nepřečte."
 }

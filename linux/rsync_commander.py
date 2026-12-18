@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import atexit
 import base64
+import contextlib
 import errno
 import fnmatch
 import hashlib
@@ -54,6 +55,7 @@ import rsc_devices  # TFTP a sériová konzola, spoločné s rscc_tui (vedľa to
 import rsc_shred  # „Prepísať a zmazať“, spoločné s rscc a rscc_tui
 import rsc_wipe  # „Vymazať USB kľúč, kartu alebo externý disk“, spoločné s rscc a rscc_tui
 import rsc_label  # „Premenovať USB kľúč, kartu alebo externý disk“ (len meno zväzku), spoločné s rscc a rscc_tui
+import rsc_paths  # prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, spoločné s rscc
 
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QDate, QDateTime, QTime, QFile, QFileInfo, QFileSystemWatcher, QLocale, QMimeData, QMimeDatabase,
                             QModelIndex, QObject, QProcess, QProcessEnvironment, QSettings, QSize, QSocketNotifier, QStandardPaths, QStorageInfo,
@@ -110,7 +112,11 @@ class QMessageBox(_QtMessageBox):  # noqa: F811 – zámerne nahrádza triedu z 
 
 
 def data_dir() -> Path:
-    """Dáta appky: na Linuxe ~/.local/share/rsync-commander, na Windowse %LOCALAPPDATA%\\Rsync Commander."""
+    """Dáta appky: na Linuxe ~/.local/share/rsync-commander, na Windowse %LOCALAPPDATA%\\Rsync Commander; prenosná
+    verzia <priečinok appky>/data/config."""
+    portable = rsc_paths.folder("config")
+    if portable:
+        return portable
     if ON_WINDOWS:
         return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Rsync Commander"
     return Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "rsync-commander"
@@ -157,14 +163,16 @@ def set_rscc_panes_by_default(enabled: bool, key: str = "default") -> None:
 
 def config_dir() -> Path:
     """Súbory, ktoré si používateľ upravuje sám (vlastné príklady premenovania)."""
-    if ON_WINDOWS:
+    if ON_WINDOWS or rsc_paths.portable():
         return data_dir()
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "rsync-commander"
 
 
 def migrate_old_name() -> None:
     """Vo verziách 2.5 a 2.6 sa appka volala inak; nastavenia, obľúbené a logy spod toho mena sa pri prvom
-    spustení presunú pod súčasné. Nič sa neprepisuje: čo na novom mieste už je, ostane tak."""
+    spustení presunú pod súčasné. Nič sa neprepisuje: čo na novom mieste už je, ostane tak. Prenosná verzia nič nepresúva."""
+    if rsc_paths.portable():
+        return
     def move(old: Path, new: Path, renamed: dict[str, str] | None = None) -> None:
         try:
             if not old.is_dir() or old.is_symlink():
@@ -1818,6 +1826,11 @@ EN = {
     "Hľadám USB kľúče, karty a externé disky…": "Looking for USB sticks, cards and external disks…",
     "Premenovávam…": "Renaming…",
     "Premenovať USB kľúč, kartu alebo externý disk…": "Rename USB Stick, Card or External Disk…",
+    "Prenosná verzia – dáta appky sú v %s": "Portable version – the app's data is in %s",
+    "Prenosná verzia": "Portable Version",
+    "Nastavenia, obľúbené a logy sú v %s, nie na tomto počítači.": "Settings, favorites and logs are in %s, not on this computer.",
+    "Pri zatvorení appky zmazať logy dokončených prenosov": "Delete the logs of finished transfers when the app closes",
+    "Logy obsahujú názvy súborov a serverov. Keď kľúč stratíte, nikto ich z neho neprečíta.": "Logs contain file and server names. If you lose the stick, nobody can read them from it.",
 }
 
 
@@ -2099,13 +2112,15 @@ def find_engine() -> str | None:
         # Zabalená appka má jadro v priečinku engine vedľa programu; pri behu zo zdrojákov je o úroveň vyššie.
         candidates += [str(Path(sys.executable).parent / "engine" / "RsyncCommander.exe"),
                        str(HERE / "engine" / "RsyncCommander.exe"), str(HERE.parent / "RsyncCommander.exe")]
-    candidates += [str(HERE.parent / "build" / "linux" / "rsynccommander"),
+    # Jadro vedľa skriptu: tar.gz spustený na mieste (prenosná verzia, <priečinok>/lib) aj balík v /usr/lib.
+    candidates += [str(HERE / "rsynccommander"), str(HERE.parent / "build" / "linux" / "rsynccommander"),
                    str(Path.home() / ".local" / "lib" / "rsync-commander" / "rsynccommander"),
                    which_safe("rsynccommander") or ""]
     for candidate in candidates:
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
-    return None
+    # Prenosná verzia na kľúči, z ktorého sa programy nespúšťajú (FAT32, noexec): kópia jadra v súkromnom priečinku behu.
+    return rsc_paths.engine_copy(HERE / "rsynccommander") or None
 
 
 ENGINE = find_engine()
@@ -2170,8 +2185,47 @@ def exact_command(arguments: list[str]) -> tuple[list[str], str | None]:
         return arguments, None
     # Meno skriptu je bez medzier a spúšťa sa z dočasného priečinka, takže jediný argument pre sh je bezpečný.
     return [shell, name], folder
-# Logy prenosov píše jadro sem (XDG state).
-LOGS_FOLDER = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "rsynccommander" / "logs"
+def logs_folder() -> Path:
+    """Logy prenosov – to isté miesto, kam ich píše jadro (AppPaths.logs) a odkiaľ ich číta rscc mcp."""
+    portable = rsc_paths.folder("logs")
+    if portable:
+        return portable
+    if ON_WINDOWS:
+        return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Rsync Commander" / "Logs"
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local" / "state") / "rsynccommander" / "logs"
+
+
+LOGS_FOLDER = logs_folder()
+
+
+def delete_finished_portable_logs(folder: Path | None = None) -> int:
+    """Prenosná verzia s voľbou „Pri zatvorení appky zmazať logy dokončených prenosov“: zmaže logy prenosov, ktoré majú
+    značku dokončenia (.log.done), aj tú značku. Bežiace prenosy (bez značky) a iné súbory ostanú. Vráti počet logov."""
+    if folder is None:
+        if not rsc_paths.portable() or not Prefs.flag("portableDeleteLogs"):
+            return 0
+        folder = LOGS_FOLDER
+    deleted = 0
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return 0
+    for name in names:
+        if not re.fullmatch(r"\d{8}-\d{6}-[0-9A-Fa-f]{6}\.log", name) or name + ".done" not in names:
+            continue
+        log = folder / name
+        try:
+            if log.is_symlink() or not log.is_file():
+                continue
+            log.unlink()
+        except OSError:
+            continue
+        done = folder / (name + ".done")
+        with contextlib.suppress(OSError):
+            if not done.is_symlink() and done.is_file():
+                done.unlink()
+        deleted += 1
+    return deleted
 # Vysypanie koša: v KDE ktrash, inde gio (oba poznajú aj koše na iných diskoch).
 TRASH_TOOLS: tuple[list[str], ...] = ((["ktrash6", "--empty"], ["ktrash5", "--empty"], ["gio", "trash", "--empty"])
                                       if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", "")
@@ -2298,6 +2352,9 @@ def engine_environment() -> QProcessEnvironment:
                 env.insert("SSH_ASKPASS", helper)
                 break
     env.insert("SSH_ASKPASS_REQUIRE", "prefer")
+    # Prenosná verzia: jadro píše logy a dočasné kópie na kľúč, rscc číta tie isté nastavenia.
+    if rsc_paths.portable():
+        env.insert(rsc_paths.ENV, str(rsc_paths.portable_root()))
     return env
 
 
@@ -2524,7 +2581,7 @@ def office_work_dir(paths: list[str] = ()) -> str:
     elif ON_WINDOWS or sys.platform == "darwin":
         return tempfile.mkdtemp(prefix="rsc-office-")
     else:
-        root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "rsync-commander"
+        root = rsc_paths.folder("cache") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "rsync-commander"
     root.mkdir(parents=True, exist_ok=True)
     return tempfile.mkdtemp(prefix="office-", dir=root)
 
@@ -3228,17 +3285,30 @@ def whisper_tool(name: str) -> str | None:
 
 
 def whisper_model_folder() -> str:
-    """Priečinok, do ktorého appka modely sťahuje (a z ktorého ich vie aj zmazať): ~/.cache/whisper.cpp, na Windowse %LOCALAPPDATA%\\whisper.cpp."""
+    """Priečinok, do ktorého appka modely sťahuje (a z ktorého ich vie aj zmazať): ~/.cache/whisper.cpp, na Windowse
+    %LOCALAPPDATA%\\whisper.cpp; prenosná verzia <priečinok appky>/data/models."""
+    portable = rsc_paths.folder("models")
+    if portable:
+        return str(portable)
     local = os.environ.get("LOCALAPPDATA")
     if ON_WINDOWS and local:
         return os.path.join(local, "whisper.cpp")
     return os.path.join(os.path.expanduser("~"), ".cache", "whisper.cpp")
 
 
+def app_settings() -> QSettings:
+    """Nastavenia okna: v registroch Windowsu alebo ~/.config/rsync-commander/rsync-commander.conf; prenosná verzia
+    súbor INI <priečinok appky>/data/config/rsync-commander.ini (rscc ho číta tiež, qt_ini_path)."""
+    portable = rsc_paths.folder("config")
+    if portable:
+        return QSettings(str(portable / "rsync-commander.ini"), QSettings.Format.IniFormat)
+    return QSettings("rsync-commander", "rsync-commander")
+
+
 def whisper_default_model() -> str | None:
     """Predvolený model z Nastavení (celá cesta, kľúč whisperModel); None = vybrať najlepší nainštalovaný."""
     try:
-        value = QSettings("rsync-commander", "rsync-commander").value("whisperModel", "")
+        value = app_settings().value("whisperModel", "")
     except Exception:
         return None
     # Len celá cesta k existujúcemu bežnému súboru, inak sa hodnota ignoruje.
@@ -3246,7 +3316,7 @@ def whisper_default_model() -> str | None:
 
 
 def set_whisper_default_model(path: str | None) -> None:
-    settings = QSettings("rsync-commander", "rsync-commander")
+    settings = app_settings()
     settings.setValue("whisperModel", path or "")
     settings.sync()
 
@@ -4004,7 +4074,8 @@ class ConvertDialog(QDialog):
 class Prefs:
     """Voľby z okna Nastavenia (tie isté kľúče ako na macOS)."""
     DEFAULTS = {"askBeforeOverwrite": True, "queueTransfers": False, "checkForUpdates": True, "showMenuBarIcon": True,
-                "saveServerPasswords": True}
+                # Prenosná verzia na cudzom počítači heslá do jeho peňaženky predvolene neukladá (dá sa zapnúť).
+                "saveServerPasswords": not rsc_paths.portable(), "portableDeleteLogs": False}
 
     @staticmethod
     def flag(key: str) -> bool:
@@ -4593,9 +4664,10 @@ def environment_dict() -> dict[str, str]:
 
 
 def askpass_script() -> str | None:
-    """Malý skript, cez ktorý ssh zavolá toto okno v režime `--askpass` (heslo z peňaženky alebo otázka v okne)."""
-    folder = data_dir()
-    path = folder / "askpass.sh"
+    """Malý skript, cez ktorý ssh zavolá toto okno v režime `--askpass` (heslo z peňaženky alebo otázka v okne).
+    Prenosná verzia ho dáva do súkromného dočasného priečinka: na kľúči s exFAT by sa nedal spustiť."""
+    folder = runtime_dir() if rsc_paths.portable() else data_dir()
+    path = folder / (f"askpass-portable-{rsc_paths.tag()}.sh" if rsc_paths.portable() else "askpass.sh")
     program = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, str(Path(__file__).resolve())]
     if ON_WINDOWS:
         # Skript spúšťa sh z MSYS2 (pribalený k ssh): cesty s lomkami, aby v nich spätná lomka nič neznamenala.
@@ -4842,8 +4914,10 @@ class SelfUpdate:
 
     @staticmethod
     def available() -> bool:
-        """Len zabalená appka na Windowse nainštalovaná inštalátorom (vedľa nej je jeho odinštalátor)."""
-        return ON_WINDOWS and bool(getattr(sys, "frozen", False)) and (Path(sys.executable).parent / "unins000.exe").is_file()
+        """Len zabalená appka na Windowse nainštalovaná inštalátorom (vedľa nej je jeho odinštalátor). Prenosná verzia
+        len oznámi novú verziu – inštalátor by ju nahradil bežnou inštaláciou."""
+        return (ON_WINDOWS and bool(getattr(sys, "frozen", False)) and not rsc_paths.portable()
+                and (Path(sys.executable).parent / "unins000.exe").is_file())
 
     @staticmethod
     def fetch(url: str, limit: int, sink=None, progress=None, cancelled=None) -> bytes:
@@ -7009,7 +7083,7 @@ def favorite_icon(item: dict, base: QIcon) -> QIcon:
 class Favorites:
     @staticmethod
     def settings() -> QSettings:
-        return QSettings("rsync-commander", "rsync-commander")
+        return app_settings()
 
     @staticmethod
     def defaults() -> list[dict]:
@@ -7195,11 +7269,13 @@ class Favorites:
             items = json.loads(raw) if isinstance(raw, str) else []
         except json.JSONDecodeError:
             items = []
-        return [i for i in items if isinstance(i, dict) and isinstance(i.get("path"), str)]
+        # Prenosná verzia: <portable>/… = disk, na ktorom appka práve leží (na inom počítači môže mať iné písmeno).
+        return [dict(i, path=rsc_paths.expand(i["path"])) for i in items if isinstance(i, dict) and isinstance(i.get("path"), str)]
 
     @staticmethod
     def save(items: list[dict]) -> None:
-        Favorites.settings().setValue("favorites", json.dumps(items, ensure_ascii=False))
+        stored = [dict(i, path=rsc_paths.contract(i["path"])) for i in items]
+        Favorites.settings().setValue("favorites", json.dumps(stored, ensure_ascii=False))
 
     @staticmethod
     def add(path: str, name: str | None = None) -> bool:
@@ -16755,7 +16831,7 @@ class RemoteEditor(QObject):
 
     def __init__(self, parent: QObject) -> None:
         super().__init__(parent)
-        self.root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "rsync-commander" / "edit"
+        self.root = (rsc_paths.folder("cache") or Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "rsync-commander") / "edit"
         # Zvyšky z minulého behu už nikto nesleduje.
         shutil.rmtree(self.root, ignore_errors=True)
         self.sessions: list[dict] = []
@@ -18424,6 +18500,21 @@ class SettingsDialog(QDialog):
         machine_row.addStretch(1)
         layout.addWidget(self.passwords_box)
         layout.addLayout(machine_row)
+        if rsc_paths.portable():
+            # Prenosná verzia: kde sú dáta a či logy prenosov (názvy súborov a serverov) ostanú na kľúči.
+            portable_box = QGroupBox(T("Prenosná verzia"))
+            portable_layout = QVBoxLayout(portable_box)
+            where = QLabel(T("Nastavenia, obľúbené a logy sú v %s, nie na tomto počítači.") % rsc_paths.data_root())
+            where.setWordWrap(True)
+            where.setTextFormat(Qt.TextFormat.PlainText)
+            where.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            portable_layout.addWidget(where)
+            self.portable_logs_box = QCheckBox(T("Pri zatvorení appky zmazať logy dokončených prenosov"))
+            self.portable_logs_box.setChecked(Prefs.flag("portableDeleteLogs"))
+            self.portable_logs_box.clicked.connect(lambda on: Prefs.set("portableDeleteLogs", bool(on)))
+            portable_layout.addWidget(self.portable_logs_box)
+            portable_layout.addWidget(hint("Logy obsahujú názvy súborov a serverov. Keď kľúč stratíte, nikto ich z neho neprečíta."))
+            layout.addWidget(portable_box)
         layout.addStretch(1)
         self._update_passwords()
 
@@ -18863,7 +18954,7 @@ class MainWindow(QMainWindow):
         self.update_cancelled = False
         self.setWindowTitle("Rsync Commander")
         self.setWindowIcon(app_icon())
-        self.settings = QSettings("rsync-commander", "rsync-commander")
+        self.settings = app_settings()
         # Kroky pred prenosom (kontrola cieľa, rozbalenie z archívu), ktoré ešte bežia.
         self.pending = 0
 
@@ -19172,7 +19263,9 @@ class MainWindow(QMainWindow):
         box.setWindowTitle(T("O aplikácii Rsync Commander"))
         box.setIconPixmap(app_icon().pixmap(64, 64))
         box.setTextFormat(Qt.TextFormat.RichText)
-        box.setText(f"<b>Rsync Commander {VERSION}</b><br>{T('Dvojpanelový správca súborov nad rsyncom')}")
+        portable = (f"<br>{html.escape(T('Prenosná verzia – dáta appky sú v %s') % rsc_paths.data_root())}"
+                    if rsc_paths.portable() else "")
+        box.setText(f"<b>Rsync Commander {VERSION}</b><br>{T('Dvojpanelový správca súborov nad rsyncom')}{portable}")
         box.setInformativeText(f"{html.escape(line)}<br>{T('Licencia MIT')}<br><a href=\"{url}\">github.com/Lacike007/rsync-commander</a>")
         box.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
         box.exec()
@@ -21415,11 +21508,15 @@ def single_instance_windows():
         import ctypes
         kernel = ctypes.WinDLL("kernel32", use_last_error=True)
         kernel.CreateMutexW.restype = ctypes.c_void_p
-        _INSTANCE_MUTEX = kernel.CreateMutexW(None, False, f"Local\\RsyncCommander-{user_tag()}")
+        # Prenosná verzia má vlastný zámok (kópia na kľúči a nainštalovaná appka bežia vedľa seba).
+        portable = f"-portable-{rsc_paths.tag()}" if rsc_paths.portable() else ""
+        _INSTANCE_MUTEX = kernel.CreateMutexW(None, False, f"Local\\RsyncCommander-{user_tag()}{portable}")
         running = ctypes.get_last_error() == 183  # ERROR_ALREADY_EXISTS
         # Pevné meno pre inštalátor: podľa neho spozná bežiacu appku a pred inštaláciou ju zavrie (installer.iss).
+        # Prenosnú verziu inštalátor nezatvára.
         global _SETUP_MUTEX
-        _SETUP_MUTEX = kernel.CreateMutexW(None, False, "RsyncCommanderApp")
+        if not portable:
+            _SETUP_MUTEX = kernel.CreateMutexW(None, False, "RsyncCommanderApp")
     except (OSError, AttributeError):
         return None
     if running:
@@ -21452,7 +21549,7 @@ def single_instance():
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     if not runtime or not os.path.isdir(runtime):
         return None
-    path = os.path.join(runtime, "rsync-commander.sock")
+    path = os.path.join(runtime, f"rsync-commander-portable-{rsc_paths.tag()}.sock" if rsc_paths.portable() else "rsync-commander.sock")
     client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         client.settimeout(2)
@@ -21547,6 +21644,7 @@ def main() -> int:
         # (zoznam sa najprv ukáže celý a až potom sa odvíja).
         app.setEffectEnabled(Qt.UIEffect.UI_AnimateCombo, False)
     app.aboutToQuit.connect(release_clipboard)
+    app.aboutToQuit.connect(lambda: delete_finished_portable_logs())
     app.message_box_fit = MessageBoxFit(app)
     app.installEventFilter(app.message_box_fit)
     if ON_WINDOWS:

@@ -92,6 +92,13 @@ sudo apt update && sudo apt install rsync-commander
 **Windows** (10 nebo 11, 64bitový): stáhněte `rsync-commander-<verze>-windows-x64-setup.exe` ze
 [stránky vydání](https://github.com/Lacike007/rsync-commander/releases/latest) a spusťte ho (nejsou třeba práva správce).
 
+**Přenosná verze** (Windows a Linux, bez instalace – i z USB klíče): rozbalte
+`rsync-commander-<verze>-windows-x64-portable.zip` nebo `rsync-commander-<verze>-linux-x86_64-portable.tar.gz` a
+spusťte `Rsync Commander.exe` nebo `./rsync-commander`. Nastavení, oblíbené a logy zůstávají ve složce `data` vedle ní,
+ukládání hesel k serverům je ve výchozím stavu vypnuté a oblíbené na klíči fungují, i když klíč dostane jiné písmeno
+disku. SmartScreen ve Windows při prvním spuštění varuje před nepodepsaným programem (Další informace → Přesto
+spustit). Zip pro Mac běží odkudkoli už teď. Podrobnosti: `portable.txt` v archivu.
+
 Více: **[docs/INSTALL.md](docs/INSTALL.md)** – požadavky, jiné distribuce Linuxu, sestavení ze zdrojových kódů.
 
 ## Dokumentace

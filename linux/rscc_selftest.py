@@ -3802,7 +3802,9 @@ try:
         return None
     _before10 = _fds10()
     _tmpx10 = "/tmp/x" if os.name != "nt" else str(_h10 / "Documents" / "tmpx")   # `/tmp` vo Windowse nie je
-    for _i in range(1000):
+    # Vo Windowse sa deskriptory počítať nedajú (kontrola sa preskočí) a každé resolve mimo volania nástroja tam stavia
+    # tabuľku totožností nanovo (~0,7 s) – 3000 volaní trvalo 35 minút. Stačí pár kôl, že resolve nespadne.
+    for _i in range(1000 if _before10 is not None else 14):
         _srv10.resolve(str(_h10 / "Documents" / "plain.txt"))
         _srv10.resolve(str(_h10 / "Documents" / f"missing{_i % 7}" / "x"))
         _srv10.resolve(_tmpx10 if _i % 2 else str(_h10 / ".ssh"))
@@ -4091,7 +4093,8 @@ try:
         try:
             for _n11 in range(5):
                 try:
-                    _srv11.tool_start_transfer({"mode": "copy", "sources": _many11, "destination": str(_out11)})
+                    # cez call ako u skutočného klienta (tabuľka totožností sa postaví raz za volanie, nie pri každej zo 40 ciest)
+                    _srv11.call("start_transfer", {"mode": "copy", "sources": _many11, "destination": str(_out11)})
                 except rscc_mcp.ToolError as problem:
                     _refused11 += "characters long" in str(problem)
         finally:
@@ -4311,6 +4314,8 @@ try:
     # s prihlasovacími údajmi a KAŽDÉ miesto z dna (miesto samo aj súbor v ňom)
     _gap12 = []
     _tested12 = 0
+    _scope12 = rscc_mcp.call_scope()   # ako jedno volanie nástroja: tabuľka totožností sa postaví raz (vo Windowse ~0,7 s)
+    _scope12.__enter__()
     for _loc, _label, _allow, _folder in _creds12:
         for _base in (_leaf12(_loc, _folder), _leaf12(_loc, _folder) + "/tok"):
             for _write in (False, True):
@@ -4324,6 +4329,7 @@ try:
                 _tested12 += 1
                 if _refused12(_allow12, _base, True, _tree) and not _refused12(_strict12, _base, True, _tree):
                     _gap12.append((_base.replace(_home_text12, "~"), True, _tree))
+    _scope12.__exit__(None, None, None)
     check(f"mcp: všetko, čo odmietne režim s --allow-changes ({len(_creds12)} miest s údajmi, {len(_floors12)} z dna; čítanie, zápis, zdroj, cieľ), "
           f"odmietne aj prísny režim ({_tested12} kontrol)", _tested12 > 800 and not _gap12, str(_gap12[:8]))
     # Konkrétne medzery z 11. kola: miesta s údajmi bez skrytej zložky
@@ -5177,6 +5183,189 @@ finally:
         sys.modules.pop("truststore", None)
     else:
         sys.modules["truststore"] = _real_mod
+
+
+# --- Prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, nič v profile počítača -----------
+import rsc_paths  # noqa: E402
+import rscc_mcp  # noqa: E402
+
+_pa = work / "prenosná appka"
+(_pa / "lib").mkdir(parents=True)
+for _f in list(HERE.glob("rsc*.py")) + [HERE / "l10n.json"]:
+    if not _f.name.endswith("_selftest.py"):
+        shutil.copy2(_f, _pa / "lib" / _f.name)
+(_pa / "portable.txt").write_text("Rsync Commander portable\n", encoding="utf-8")
+_pa2 = work / "iná prenosná appka"
+_pa2.mkdir()
+(_pa2 / "portable.txt").write_text("Rsync Commander portable\n", encoding="utf-8")
+if sys.platform == "darwin":
+    os.environ[rsc_paths.ENV] = str(_pa)
+    rsc_paths._forget()
+    check("prenosná verzia: na Macu sa značka ignoruje (appka .app nemá prenosný režim)", not rsc_paths.portable())
+    os.environ.pop(rsc_paths.ENV, None)
+    rsc_paths._forget()
+else:
+    _penv = {k: v for k, v in env.items() if k != rsc_paths.ENV}
+    _host_ini = work / "config" / "rsync-commander" / "rsync-commander.conf"
+    _win_key = None
+    if rscc.ON_WINDOWS:
+        # Keby prenosná verzia zapisovala do registrov, zapísala by pod tento kľúč (nesmie vzniknúť).
+        _win_key = r"Software\rsync-commander-selftest\portable-" + str(os.getpid())
+        _penv["RSCC_SETTINGS_KEY"] = _win_key
+    _host_before = _host_ini.read_bytes() if _host_ini.exists() else None   # skoršie testy ho už mohli vytvoriť
+    _r = subprocess.run([sys.executable, str(_pa / "lib" / "rscc.py"), "fav", "add", str(src), "--name", "na kľúči"], capture_output=True,
+                        text=True, env=_penv, stdin=subprocess.DEVNULL, timeout=120)
+    _ini = _pa / "data" / "config" / "rsync-commander.ini"
+    check("prenosná verzia: rscc fav add zapíše obľúbené do <appka>/data/config/rsync-commander.ini",
+          _r.returncode == 0 and _ini.is_file() and "favorites" in _ini.read_text(encoding="utf-8"), _r.stdout + _r.stderr)
+    _host_touched = (_host_ini.read_bytes() if _host_ini.exists() else None) != _host_before
+    if _win_key:
+        import winreg
+        try:
+            winreg.CloseKey(winreg.OpenKey(winreg.HKEY_CURRENT_USER, _win_key))
+            _host_touched = True
+        except OSError:
+            pass
+    check("prenosná verzia: nastavenia počítača ostanú nedotknuté (~/.config/rsync-commander sa nezmení, žiadny kľúč v registroch)",
+          not _host_touched)
+    _r = subprocess.run([sys.executable, str(_pa / "lib" / "rscc.py"), "fav"], capture_output=True, text=True, env=_penv,
+                        stdin=subprocess.DEVNULL, timeout=120)
+    check("prenosná verzia: rscc fav číta obľúbené z kľúča", _r.returncode == 0 and "na kľúči" in _r.stdout, _r.stdout + _r.stderr)
+
+    # Zistenie koreňa: značka vedľa programu alebo RSC_PORTABLE_DIR od rodiča – len absolútna cesta so značkou.
+    _saved_env = os.environ.get(rsc_paths.ENV)
+    try:
+        for _given, _expected, _label in ((str(_pa), _pa, "priečinok so značkou"), (str(work), None, "priečinok bez značky"),
+                                          ("prenosná appka", None, "relatívna cesta"), ("", None, "prázdna")):
+            os.environ[rsc_paths.ENV] = _given
+            rsc_paths._forget()
+            check(f"prenosná verzia: RSC_PORTABLE_DIR – {_label}", rsc_paths.portable_root() == _expected, str(rsc_paths.portable_root()))
+        os.environ[rsc_paths.ENV] = str(_pa)
+        rsc_paths._forget()
+        rscc.Settings._cache = None
+        check("prenosná verzia: rscc.data_dir a súbor nastavení okna sú na kľúči, bežné miesto ostáva známe",
+              rscc.data_dir() == _pa / "data" / "config" and rscc.qt_ini_path() == _ini
+              and rscc.data_dir(False) != rscc.data_dir() and rscc.qt_ini_path(False) != _ini)
+        _saved_pw = os.environ.pop("RSCC_SAVED_PASSWORDS", None)
+        _saved_policy = rscc.policy_value
+        try:
+            rscc.policy_value = lambda key: None
+            check("prenosná verzia: ukladanie hesiel do peňaženky počítača je predvolene vypnuté", rscc.Secrets.blocked() == "user",
+                  str(rscc.Secrets.blocked()))
+        finally:
+            rscc.policy_value = _saved_policy
+            if _saved_pw is not None:
+                os.environ["RSCC_SAVED_PASSWORDS"] = _saved_pw
+        check("prenosná verzia: jadro dostane RSC_PORTABLE_DIR (logy píše do <appka>/data/logs)",
+              rscc.engine_env().get(rsc_paths.ENV) == str(_pa))
+        _old_core = rscc_mcp.core
+        rscc_mcp.core = rscc
+        try:
+            check("prenosná verzia: rscc mcp číta logy z <appka>/data/logs", rscc_mcp.logs_dir() == _pa / "data" / "logs")
+            check("prenosná verzia: rscc mcp nezapíše do priečinka programu (skripty, spúšťače, portable.txt) ani do priečinka appky",
+                  bool(rscc_mcp.floor_refusal(str(_pa / "portable.txt"), True)) and bool(rscc_mcp.floor_refusal(str(_pa / "lib" / "rscc.py"), True))
+                  and bool(rscc_mcp.floor_refusal(str(HERE / "rscc.py"), True)) and bool(rscc_mcp.floor_refusal(str(HERE / "portable.txt"), True)))
+            _tag1 = rsc_paths.tag()
+            os.environ[rsc_paths.ENV] = str(_pa2)
+            rsc_paths._forget()
+            _tag2 = rsc_paths.tag()
+            os.environ[rsc_paths.ENV] = str(_pa)
+            rsc_paths._forget()
+            _real_ismount = rsc_paths.os.path.ismount
+            rsc_paths.os.path.ismount = lambda folder: Path(folder) == _pa or _real_ismount(folder)
+            try:
+                _items = rsc_paths.program_items()
+            finally:
+                rsc_paths.os.path.ismount = _real_ismount
+            check("prenosná verzia v koreni kľúča: chránia sa len jej položky (lib, data, portable.txt …), nie celý kľúč",
+                  _pa not in _items and _pa / "lib" in _items and _pa / "portable.txt" in _items and _pa / "data" in _items
+                  and _pa in rsc_paths.program_items(), str(_items))
+            check("prenosná verzia: vlastná značka pre zámok a pomocné súbory (iná pre iný priečinok)",
+                  len(_tag1) == 10 and len(_tag2) == 10 and _tag1 != _tag2 and rsc_paths.tag() == _tag1)
+            check("prenosná verzia: rscc mcp nečíta ani nezapisuje dáta na kľúči ani bežné dáta appky v profile",
+                  bool(rscc_mcp.floor_refusal(str(_ini), False)) and bool(rscc_mcp.floor_refusal(str(_pa / "data" / "logs" / "x.log"), False))
+                  and bool(rscc_mcp.floor_refusal(str(rscc.data_dir(False) / "rscc-tui.json"), False)))
+        finally:
+            rscc_mcp.core = _old_core
+        # Token <portable>: cesty na disku s appkou sa uložia bez písmena disku / prípojného bodu, pri čítaní sa doplní aktuálny.
+        _saved_volume = rsc_paths.volume
+        rsc_paths.volume = lambda: work
+        try:
+            _elsewhere = str(Path(tempfile.gettempdir()).parent / "iné miesto")
+            check("prenosná verzia: cesta na kľúči sa uloží s <portable>, iná cesta a server sa nemenia",
+                  rsc_paths.contract(str(work / "Fotky" / "a b")) == "<portable>/Fotky/a b" and rsc_paths.contract(str(work)) == "<portable>"
+                  and rsc_paths.contract(_elsewhere) == _elsewhere and rsc_paths.contract("anna@server:/srv") == "anna@server:/srv"
+                  and rsc_paths.contract(str(work) + "-vedľa") == str(work) + "-vedľa",
+                  f"{rsc_paths.contract(str(work / 'Fotky' / 'a b'))} {rsc_paths.contract(str(work) + '-vedľa')}")
+            check("prenosná verzia: <portable> s „..“ alebo s iným koreňom sa nerozbalí",
+                  rsc_paths.expand("<portable>/../etc/x") == "<portable>/../etc/x" and rsc_paths.expand("<portable>/a/../../b") == "<portable>/a/../../b"
+                  and rsc_paths.expand("<portable>//etc") == str(work / "etc"))
+            rsc_paths.volume = lambda: None
+            check("prenosná verzia mimo kľúča: <portable> sa nedoplní (cesta ostane, ako je)", rsc_paths.expand("<portable>/Fotky") == "<portable>/Fotky")
+            rsc_paths.volume = lambda: work
+            check("prenosná verzia: <portable> sa pri čítaní nahradí diskom appky (aj s \\), podobné mená nie",
+                  rsc_paths.expand("<portable>/Fotky/a b") == str(work / "Fotky" / "a b") and rsc_paths.expand("<portable>") == str(work)
+                  and rsc_paths.expand("<portable>\\Fotky") == str(work / "Fotky") and rsc_paths.expand("<portable>x/y") == "<portable>x/y")
+            rscc.Settings._cache = None
+            rscc.Favorites.add(str(work / "Fotky"), "fotky na kľúči")
+            check("prenosná verzia: obľúbená položka na kľúči je v INI s <portable> a rscc ju číta s celou cestou",
+                  '<portable>/Fotky' in _ini.read_text(encoding="utf-8")
+                  and any(i["path"] == str(work / "Fotky") for i in rscc.Favorites.load()), _ini.read_text(encoding="utf-8")[:300])
+        finally:
+            rsc_paths.volume = _saved_volume
+            rscc.Settings._cache = None
+        if not rscc.ON_WINDOWS:
+            # Kľúč s FAT32/noexec: jadro bez práva spustenia sa skopíruje do súkromného priečinka behu.
+            _fake_engine = work / "fat-kľúč" / "rsynccommander"
+            _fake_engine.parent.mkdir()
+            _fake_engine.write_bytes(b"#!/bin/sh\necho engine\n")
+            _fake_engine.chmod(0o644)
+            _runtime = work / "runtime"
+            _runtime.mkdir(mode=0o700)
+            _saved_runtime = os.environ.get("XDG_RUNTIME_DIR")
+            os.environ["XDG_RUNTIME_DIR"] = str(_runtime)
+            try:
+                _copy1, _copy2 = rsc_paths.engine_copy(_fake_engine), rsc_paths.engine_copy(_fake_engine)
+                check("prenosná verzia (Linux): jadro na kľúči bez práva spustenia sa spustí z kópie v súkromnom priečinku behu",
+                      bool(_copy1) and _copy1 == _copy2 and Path(_copy1).parent == _runtime
+                      and Path(_copy1).read_bytes() == _fake_engine.read_bytes() and os.access(_copy1, os.X_OK), _copy1)
+                _runtime.chmod(0o755)
+                check("prenosná verzia (Linux): do priečinka behu, ktorý vidia aj iní, sa jadro nekopíruje", rsc_paths.engine_copy(_fake_engine) == "")
+                _runtime.chmod(0o700)
+                # Bez XDG_RUNTIME_DIR: ~/.cache/rsync-commander/run – ak je to odkaz, nepoužije sa.
+                os.environ.pop("XDG_RUNTIME_DIR")
+                _saved_cache = os.environ.get("XDG_CACHE_HOME")
+                (work / "cache-odkaz" / "rsync-commander").mkdir(parents=True)
+                (work / "cache-odkaz" / "rsync-commander" / "run").symlink_to(_runtime)
+                os.environ["XDG_CACHE_HOME"] = str(work / "cache-odkaz")
+                _via_link = rsc_paths.engine_copy(_fake_engine)
+                os.environ["XDG_CACHE_HOME"] = str(work / "cache-vlastná")
+                _via_cache = rsc_paths.engine_copy(_fake_engine)
+                if _saved_cache is None:
+                    os.environ.pop("XDG_CACHE_HOME", None)
+                else:
+                    os.environ["XDG_CACHE_HOME"] = _saved_cache
+                check("prenosná verzia (Linux): bez XDG_RUNTIME_DIR kópia jadra v ~/.cache/rsync-commander/run (0700), cez odkaz nie",
+                      _via_link == "" and bool(_via_cache) and Path(_via_cache).parent == work / "cache-vlastná" / "rsync-commander" / "run"
+                      and (os.stat(Path(_via_cache).parent).st_mode & 0o777) == 0o700, f"{_via_link!r} {_via_cache!r}")
+                os.environ["XDG_RUNTIME_DIR"] = str(_runtime)
+                _fake_engine.chmod(0o755)
+                check("prenosná verzia (Linux): spustiteľné jadro sa nekopíruje", rsc_paths.engine_copy(_fake_engine) == "")
+            finally:
+                if _saved_runtime is None:
+                    os.environ.pop("XDG_RUNTIME_DIR", None)
+                else:
+                    os.environ["XDG_RUNTIME_DIR"] = _saved_runtime
+    finally:
+        if _saved_env is None:
+            os.environ.pop(rsc_paths.ENV, None)
+        else:
+            os.environ[rsc_paths.ENV] = _saved_env
+        rsc_paths._forget()
+        rscc.Settings._cache = None
+    check("prenosná verzia: bez značky sa správa ako bežná inštalácia", not rsc_paths.portable() and rscc.data_dir() == rscc.data_dir(False)
+      and rsc_paths.expand("<portable>/x") == "<portable>/x" and rsc_paths.contract(str(work)) == str(work)
+      and rsc_paths.engine_copy(HERE / "rscc.py") == "" and rsc_paths.tag() == "")
 
 print("Všetko prešlo." if not failed else f"Zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

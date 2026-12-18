@@ -1888,7 +1888,12 @@
 "Vymazať alebo premenovať USB kľúč, kartu alebo externý disk": "Effacer ou renommer une clé USB, une carte mémoire ou un disque externe",
 "formát exFAT po vymazaní zariadenia a premenovanie zväzkov exFAT": "formatage exFAT après l’effacement de l’appareil et renommage des volumes exFAT",
 "formát FAT32 po vymazaní zariadenia a premenovanie zväzkov FAT": "formatage FAT32 après l’effacement de l’appareil et renommage des volumes FAT",
-"premenovanie zväzkov NTFS": "renommage des volumes NTFS"
+"premenovanie zväzkov NTFS": "renommage des volumes NTFS",
+"Prenosná verzia": "Version portable",
+"Pri zatvorení appky zmazať logy dokončených prenosov": "Supprimer les journaux des transferts terminés à la fermeture de l’app",
+"Logy obsahujú názvy súborov a serverov. Keď kľúč stratíte, nikto ich z neho neprečíta.": "Les journaux contiennent des noms de fichiers et de serveurs. Si vous perdez la clé, personne ne pourra les y lire.",
+"Prenosná verzia – dáta appky sú v %@": "Version portable – les données de l’app sont dans %@",
+"Nastavenia, obľúbené a logy sú v %@, nie na tomto počítači.": "Les réglages, les favoris et les journaux sont dans %@, pas sur cet ordinateur."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -3779,7 +3784,12 @@
 "Vymazať alebo premenovať USB kľúč, kartu alebo externý disk": "Borrar o renombrar una memoria USB, tarjeta o disco externo",
 "formát exFAT po vymazaní zariadenia a premenovanie zväzkov exFAT": "formato exFAT tras borrar el dispositivo y cambio de nombre de volúmenes exFAT",
 "formát FAT32 po vymazaní zariadenia a premenovanie zväzkov FAT": "formato FAT32 tras borrar el dispositivo y cambio de nombre de volúmenes FAT",
-"premenovanie zväzkov NTFS": "cambio de nombre de volúmenes NTFS"
+"premenovanie zväzkov NTFS": "cambio de nombre de volúmenes NTFS",
+"Prenosná verzia": "Versión portátil",
+"Pri zatvorení appky zmazať logy dokončených prenosov": "Eliminar los registros de las transferencias terminadas al cerrar la app",
+"Logy obsahujú názvy súborov a serverov. Keď kľúč stratíte, nikto ich z neho neprečíta.": "Los registros contienen nombres de archivos y servidores. Si pierde la memoria USB, nadie podrá leerlos en ella.",
+"Prenosná verzia – dáta appky sú v %@": "Versión portátil: los datos de la app están en %@",
+"Nastavenia, obľúbené a logy sú v %@, nie na tomto počítači.": "Los ajustes, los favoritos y los registros están en %@, no en este equipo."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -5670,7 +5680,12 @@
 "Vymazať alebo premenovať USB kľúč, kartu alebo externý disk": "Vymazat nebo přejmenovat USB flash disk, paměťovou kartu nebo externí disk",
 "formát exFAT po vymazaní zariadenia a premenovanie zväzkov exFAT": "formát exFAT po vymazání zařízení a přejmenování svazků exFAT",
 "formát FAT32 po vymazaní zariadenia a premenovanie zväzkov FAT": "formát FAT32 po vymazání zařízení a přejmenování svazků FAT",
-"premenovanie zväzkov NTFS": "přejmenování svazků NTFS"
+"premenovanie zväzkov NTFS": "přejmenování svazků NTFS",
+"Prenosná verzia": "Přenosná verze",
+"Pri zatvorení appky zmazať logy dokončených prenosov": "Při zavření aplikace smazat logy dokončených přenosů",
+"Logy obsahujú názvy súborov a serverov. Keď kľúč stratíte, nikto ich z neho neprečíta.": "Logy obsahují názvy souborů a serverů. Když klíč ztratíte, nikdo je z něj nepřečte.",
+"Prenosná verzia – dáta appky sú v %@": "Přenosná verze – data aplikace jsou v %@",
+"Nastavenia, obľúbené a logy sú v %@, nie na tomto počítači.": "Nastavení, oblíbené a logy jsou v %@, ne na tomto počítači."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -7561,6 +7576,11 @@
 "Vymazať alebo premenovať USB kľúč, kartu alebo externý disk": "Wymaż lub zmień nazwę pendrive’a, karty pamięci lub dysku zewnętrznego",
 "formát exFAT po vymazaní zariadenia a premenovanie zväzkov exFAT": "format exFAT po wymazaniu urządzenia i zmiana nazwy woluminów exFAT",
 "formát FAT32 po vymazaní zariadenia a premenovanie zväzkov FAT": "format FAT32 po wymazaniu urządzenia i zmiana nazwy woluminów FAT",
-"premenovanie zväzkov NTFS": "zmiana nazwy woluminów NTFS"
+"premenovanie zväzkov NTFS": "zmiana nazwy woluminów NTFS",
+"Prenosná verzia": "Wersja przenośna",
+"Pri zatvorení appky zmazať logy dokončených prenosov": "Przy zamknięciu aplikacji usuwać logi zakończonych transferów",
+"Logy obsahujú názvy súborov a serverov. Keď kľúč stratíte, nikto ich z neho neprečíta.": "Logi zawierają nazwy plików i serwerów. Gdy zgubisz pendrive, nikt ich z niego nie odczyta.",
+"Prenosná verzia – dáta appky sú v %@": "Wersja przenośna – dane aplikacji są w %@",
+"Nastavenia, obľúbené a logy sú v %@, nie na tomto počítači.": "Ustawienia, ulubione i logi są w %@, nie na tym komputerze."
 }
 }

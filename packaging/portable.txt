@@ -1,0 +1,53 @@
+Rsync Commander – portable version
+
+This file switches Rsync Commander to portable mode. As long as it lies next to the program, the app keeps
+everything in the "data" folder next to it and leaves nothing in the user profile of the computer:
+
+  data/config   settings, favorites, your own rename recipes
+  data/logs     transfer logs
+  data/cache    temporary copies while editing files
+  data/models   speech-to-text models
+
+Saved server passwords are off by default: the app does not put anything into the password wallet of the computer
+it runs on. You can turn them on in Settings, but then the password stays on that computer.
+Your SSH keys and known hosts still come from the computer's ~/.ssh folder.
+
+Favorites on the stick are saved as <portable>/... – they keep working when the stick gets another drive letter
+(E:, F:) or mount point. Logs contain file and server names; Settings → Security can delete the logs of finished
+transfers whenever the app closes.
+
+Updates: the app tells you when a new version is out; download the new zip (or tar.gz) and unpack it over this
+folder – the "data" folder stays.
+
+Delete this file and the app behaves like a normal installation again.
+
+---
+
+Rsync Commander – prenosná verzia
+
+Tento súbor prepína Rsync Commander do prenosného režimu. Kým leží vedľa programu, appka všetko drží v priečinku
+„data“ vedľa neho a v profile používateľa na počítači nič nenechá:
+
+  data/config   nastavenia, obľúbené, vlastné príklady premenovania
+  data/logs     logy prenosov
+  data/cache    dočasné kópie pri úprave súborov
+  data/models   modely na prepis reči
+
+Uložené heslá k serverom sú predvolene vypnuté: appka nič neukladá do peňaženky hesiel počítača, na ktorom beží.
+V Nastaveniach ich môžete zapnúť, heslo však potom ostane na tom počítači.
+Kľúče SSH a známe servery sa naďalej berú z priečinka ~/.ssh počítača.
+
+Obľúbené na kľúči sa ukladajú ako <portable>/... – fungujú, aj keď kľúč dostane iné písmeno disku (E:, F:) alebo iný
+prípojný bod. Logy obsahujú názvy súborov a serverov; v Nastaveniach → Bezpečnosť sa dá zapnúť, aby sa logy dokončených
+prenosov pri zatvorení appky zmazali.
+
+Aktualizácie: appka oznámi novú verziu; stiahnite nový zip (alebo tar.gz) a rozbaľte ho cez tento priečinok –
+priečinok „data“ ostane.
+
+Keď tento súbor zmažete, appka sa správa ako bežná inštalácia.
+
+---
+
+Windows: SmartScreen warns the first time because the program is not code-signed (More info → Run anyway).
+Linux: the stick must allow running programs (not mounted with noexec); the window needs python3 with PySide6 and
+cryptography, rsync and ssh – see README.txt.

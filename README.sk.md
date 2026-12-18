@@ -92,6 +92,13 @@ sudo apt update && sudo apt install rsync-commander
 **Windows** (10 alebo 11, 64-bit): stiahnite `rsync-commander-<verzia>-windows-x64-setup.exe` zo
 [stránky vydaní](https://github.com/Lacike007/rsync-commander/releases/latest) a spustite ho (netreba práva správcu).
 
+**Prenosná verzia** (Windows a Linux, bez inštalácie – aj z USB kľúča): rozbaľte
+`rsync-commander-<verzia>-windows-x64-portable.zip` alebo `rsync-commander-<verzia>-linux-x86_64-portable.tar.gz` a
+spustite `Rsync Commander.exe` alebo `./rsync-commander`. Nastavenia, obľúbené a logy ostávajú v priečinku `data` vedľa
+nej, ukladanie hesiel k serverom je predvolene vypnuté a obľúbené na kľúči fungujú, aj keď kľúč dostane iné písmeno
+disku. SmartScreen vo Windowse pri prvom spustení varuje pred nepodpísaným programom (Ďalšie informácie → Spustiť aj
+tak). Zip pre Mac beží odkiaľkoľvek už teraz. Podrobnosti: `portable.txt` v archíve.
+
 Viac: **[docs/INSTALL.sk.md](docs/INSTALL.sk.md)** – požiadavky, iné distribúcie Linuxu, zostavenie zo zdrojákov.
 
 ## Dokumentácia

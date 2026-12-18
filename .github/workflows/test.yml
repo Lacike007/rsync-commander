@@ -146,6 +146,7 @@ jobs:
           name: rsync-commander-windows-setup
           path: |
             dist/*windows*setup.exe
+            dist/*windows*portable.zip
             dist/rsync-commander-windows-packages.txt
           retention-days: 1
       - name: Tests with the bundled tools

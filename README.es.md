@@ -94,6 +94,14 @@ sudo apt update && sudo apt install rsync-commander
 **Windows** (10 u 11, 64 bits): descarga `rsync-commander-<version>-windows-x64-setup.exe` de la
 [página de versiones](https://github.com/Lacike007/rsync-commander/releases/latest) y ejecútalo (no hacen falta derechos de administrador).
 
+**Versión portátil** (Windows y Linux, sin instalación, también desde una memoria USB): descomprima
+`rsync-commander-<versión>-windows-x64-portable.zip` o `rsync-commander-<versión>-linux-x86_64-portable.tar.gz` y
+ejecute `Rsync Commander.exe` o `./rsync-commander`. Los ajustes, los favoritos y los registros se quedan en la carpeta
+`data` a su lado, guardar las contraseñas de los servidores está desactivado por defecto y los favoritos de la memoria
+funcionan aunque reciba otra letra de unidad. La primera vez, SmartScreen de Windows avisa de que el programa no está
+firmado (Más información → Ejecutar de todas formas). El zip para Mac ya funciona desde cualquier lugar. Detalles:
+`portable.txt` en el archivo.
+
 Más información: **[docs/INSTALL.md](docs/INSTALL.md)** – requisitos, otras distribuciones de Linux, compilación desde el código fuente.
 
 ## Documentación

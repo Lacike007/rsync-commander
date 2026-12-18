@@ -36,6 +36,9 @@ VERSION = "3.3.0"
 ON_WINDOWS = sys.platform == "win32"
 ON_MAC = sys.platform == "darwin"
 HERE = Path(__file__).resolve().parent
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+import rsc_paths  # noqa: E402  prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data
 # Skompilovaný Python (__pycache__) do cache používateľa, nikdy vedľa rscc: v appke na macOS by porušil jej podpis,
 # v /usr/lib sa tam aj tak zapisovať nedá. Pod rootom (sudo -E s HOME používateľa) sa cache nečíta ani nepíše:
 # podvrhnutý .pyc v cudzom priečinku by inak bežal ako root.
@@ -43,6 +46,7 @@ if hasattr(os, "geteuid") and os.geteuid() == 0:
     sys.dont_write_bytecode = True
 elif not os.environ.get("PYTHONPYCACHEPREFIX") and not getattr(sys, "frozen", False):
     sys.pycache_prefix = str(
+        rsc_paths.folder("cache") / "pycache" if rsc_paths.portable() else
         (Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Rsync Commander" / "pycache")
         if ON_WINDOWS else Path.home() / "Library" / "Caches" / "RsyncCommander" / "pycache" if ON_MAC
         else Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "rsync-commander" / "pycache")
@@ -531,7 +535,12 @@ def yes(answer: str) -> bool:
 
 # MARK: - Nastavenia appky (len čítanie) -----------------------------------------------------------
 
-def data_dir() -> Path:
+def data_dir(portable_too: bool = True) -> Path:
+    """Dáta appky; prenosná verzia <priečinok appky>/data/config (rovnako ako okno). portable_too=False: bežné miesto
+    v profile aj v prenosnej verzii (rscc mcp chráni obe)."""
+    portable = rsc_paths.folder("config") if portable_too else None
+    if portable:
+        return portable
     if ON_WINDOWS:
         return Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "Rsync Commander"
     if ON_MAC:
@@ -544,7 +553,8 @@ def runtime_dir() -> Path:
     kde by iný používateľ mohol vopred vytvoriť súbor s rovnakým menom alebo odkaz)."""
     if not ON_WINDOWS and os.environ.get("XDG_RUNTIME_DIR"):
         return Path(os.environ["XDG_RUNTIME_DIR"])
-    folder = data_dir() / "run"
+    # Nie na kľúči prenosnej verzie: na FAT/exFAT nejdú práva 0700 ani spustenie (askpass).
+    folder = data_dir(False) / "run"
     try:
         folder.mkdir(parents=True, exist_ok=True)
         if not ON_WINDOWS:
@@ -568,7 +578,10 @@ def user_tag() -> str:
     return str(os.getuid()) if hasattr(os, "getuid") else re.sub(r"[^A-Za-z0-9]", "_", os.environ.get("USERNAME", "user"))
 
 
-def qt_ini_path() -> Path:
+def qt_ini_path(portable_too: bool = True) -> Path:
+    portable = rsc_paths.folder("config") if portable_too else None   # prenosná verzia: súbor INI okna (app_settings)
+    if portable:
+        return portable / "rsync-commander.ini"
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "rsync-commander" / "rsync-commander.conf"
 
 
@@ -683,7 +696,7 @@ class Settings:
                     values = plistlib.loads(done.stdout)
             except (OSError, subprocess.TimeoutExpired, plistlib.InvalidFileException, ValueError):
                 values = {}
-        elif ON_WINDOWS:
+        elif ON_WINDOWS and not rsc_paths.portable():   # prenosná verzia: súbor INI ako na Linuxe
             try:
                 import winreg
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, WIN_SETTINGS_KEY) as key:
@@ -783,7 +796,8 @@ class Favorites:
         if Settings.value("favorites") is None:
             return None
         items = Settings.json_value("favorites", [])
-        return [i for i in items if isinstance(i, dict) and isinstance(i.get("path"), str)]
+        # Prenosná verzia: <portable>/… = disk, na ktorom appka práve leží (rsc_paths.expand).
+        return [dict(i, path=rsc_paths.expand(i["path"])) for i in items if isinstance(i, dict) and isinstance(i.get("path"), str)]
 
     @staticmethod
     def load() -> list[dict]:
@@ -803,12 +817,14 @@ class Favorites:
             for key, value in (("favorites", paths), ("favoriteNames", names)):
                 xml = plistlib.dumps(value, fmt=plistlib.FMT_XML).decode("utf-8")
                 subprocess.run(["defaults", "write", MAC_DOMAIN, key, xml], check=True, capture_output=True, timeout=10)  # console-ok: not on Windows
-        elif ON_WINDOWS:
+        elif ON_WINDOWS and not rsc_paths.portable():
             import winreg
             with winreg.CreateKey(winreg.HKEY_CURRENT_USER, WIN_SETTINGS_KEY) as key:
                 winreg.SetValueEx(key, "favorites", 0, winreg.REG_SZ, json.dumps(items, ensure_ascii=False))
         else:
-            write_qt_ini_value(qt_ini_path(), "favorites", json.dumps(items, ensure_ascii=False))
+            # Prenosná verzia: cesty na jej disku s <portable>/… (rsc_paths.contract), mimo nej sa nemenia.
+            stored = [dict(i, path=rsc_paths.contract(i["path"])) for i in items]
+            write_qt_ini_value(qt_ini_path(), "favorites", json.dumps(stored, ensure_ascii=False))
         Settings._cache = None
 
     @staticmethod
@@ -955,6 +971,8 @@ class Secrets:
         if os.environ.get("RSCC_SAVED_PASSWORDS", "").strip().lower() in OFF_VALUES:
             return "env"
         personal = Settings.value("saveServerPasswords")   # Nastavenia okna: „Ukladať heslá k serverom“
+        if personal is None and rsc_paths.portable():
+            return "user"   # prenosná verzia: predvolene vypnuté (ako v okne)
         if personal is False or (isinstance(personal, str) and personal.strip().lower() in OFF_VALUES):
             return "user"
         if os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_CLIENT") or os.environ.get("SSH_TTY"):
@@ -1199,9 +1217,10 @@ def _read_hidden(reader, writer) -> str:
 
 
 def askpass_script() -> str | None:
-    """Malý skript pre SSH_ASKPASS, ktorý spustí rscc v režime --askpass."""
-    folder = data_dir()
-    path = folder / "rscc-askpass.sh"
+    """Malý skript pre SSH_ASKPASS, ktorý spustí rscc v režime --askpass. Prenosná verzia: v súkromnom priečinku behu
+    (na kľúči s exFAT by sa nedal spustiť)."""
+    folder = runtime_dir() if rsc_paths.portable() else data_dir()
+    path = folder / (f"rscc-askpass-portable-{rsc_paths.tag()}.sh" if rsc_paths.portable() else "rscc-askpass.sh")
     program = [sys.executable, str(Path(__file__).resolve())]
     if ON_WINDOWS:
         program = [part.replace("\\", "/") for part in program]
@@ -1235,7 +1254,8 @@ def find_engine() -> str | None:
     for candidate in candidates:
         if candidate and os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
-    return None
+    # Prenosná verzia na kľúči, z ktorého sa programy nespúšťajú (FAT32, noexec): kópia jadra v súkromnom priečinku behu.
+    return rsc_paths.engine_copy(HERE / "rsynccommander") or None
 
 
 def engine_or_exit() -> str:
@@ -1248,7 +1268,7 @@ def engine_or_exit() -> str:
 
 
 def engine_env() -> dict:
-    env = dict(os.environ)
+    env = rsc_paths.child_environment(dict(os.environ))   # prenosná verzia: jadro píše logy do <appka>/data/logs
     env.update(Servers.environment())
     # Rozhodnutie o peňaženke padne tu (nižšie sa pre askpass doplní DISPLAY, ktorý by ho zmiatol) a dostanú ho aj
     # jadro a rscc --askpass. Na macOS sa pri zákaze heslo pýta cez rscc (v termináli), nie cez okno jadra s Kľúčenkou.

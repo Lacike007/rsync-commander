@@ -118,6 +118,7 @@ linux_package() {
         && dpkg-deb -c dist/rsync-commander_\${V}_all.deb | grep -q usr/lib/rsync-commander/rsync_commander.py \
         && dpkg-deb -c dist/rsync-commander-cli_\${V}_*.deb | grep -q usr/lib/rsync-commander/rsc_wipe.py \
         && dpkg-deb -c dist/rsync-commander-cli_\${V}_*.deb | grep -q usr/lib/rsync-commander/rsc_label.py \
+        && dpkg-deb -c dist/rsync-commander-cli_\${V}_*.deb | grep -q usr/lib/rsync-commander/rsc_paths.py \
         && dpkg-deb -c dist/rsync-commander-cli_\${V}_*.deb | grep -q usr/lib/rsync-commander/rscc_mcp.py \
         && dpkg-deb -f dist/rsync-commander_\${V}_all.deb Depends | grep -q \"rsync-commander-cli (= \$V)\" \
         && echo 'balíky v poriadku'"

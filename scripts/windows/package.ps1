@@ -50,3 +50,30 @@ if (-not $iscc) { throw "Inno Setup 6 nie je nainštalovaný (choco install inno
 & $iscc "/DAppVersion=$version" /Qp packaging\windows\installer.iss
 if ($LASTEXITCODE -ne 0) { exit 1 }
 Get-ChildItem dist\*windows*setup.exe | ForEach-Object { Write-Output ("{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }
+
+# --- Prenosná verzia: tá istá appka ako zip so značkou portable.txt (bez inštalácie; dáta v data\ vedľa programu) ----
+$portable = Join-Path $root "build\windows\portable"
+Remove-Item -Recurse -Force $portable -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $portable | Out-Null
+$portableApp = Join-Path $portable "Rsync Commander"
+Copy-Item -Recurse $app $portableApp
+Copy-Item packaging\portable.txt (Join-Path $portableApp "portable.txt")
+# Skúška: obľúbené z prenosného rscc.exe idú do data\config vedľa neho, do registrov nič (testovací kľúč nesmie vzniknúť).
+$testKey = "Software\rsync-commander-package-check\portable-$PID"
+$env:RSCC_SETTINGS_KEY = $testKey
+& (Join-Path $portableApp "rscc.exe") fav add $root --name "package check" | Out-Null
+$code = $LASTEXITCODE
+Remove-Item Env:RSCC_SETTINGS_KEY
+if ($code -ne 0 -or -not (Test-Path (Join-Path $portableApp "data\config\rsync-commander.ini"))) {
+    throw "Prenosná verzia nezapísala nastavenia do data\config."
+}
+if (Test-Path "HKCU:\$testKey") { throw "Prenosná verzia zapísala do registrov." }
+Remove-Item -Recurse -Force (Join-Path $portableApp "data")
+Write-Output "ok    prenosná verzia píše dáta vedľa seba, nie do registrov"
+$zip = "dist\rsync-commander-$version-windows-x64-portable.zip"
+Remove-Item $zip -ErrorAction SilentlyContinue
+# tar.exe (bsdtar vo Windowse 10+) píše do zipu cesty s / (Compress-Archive v PowerShelli 5.1 so \, čo niektoré
+# rozbaľovače mimo Windowsu nepoznajú).
+& "$env:SystemRoot\System32\tar.exe" -a -c -f $zip -C $portable "Rsync Commander"
+if ($LASTEXITCODE -ne 0) { throw "Zip prenosnej verzie sa nepodarilo vytvoriť." }
+Get-Item $zip | ForEach-Object { Write-Output ("{0}  {1:N1} MB" -f $_.Name, ($_.Length / 1MB)) }

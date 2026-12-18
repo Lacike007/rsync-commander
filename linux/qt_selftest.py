@@ -5096,6 +5096,51 @@ with tempfile.TemporaryDirectory() as _t:
     wait(lambda: idle(window))
 
 
+# Prenosná verzia (portable.txt): nastavenia v INI vedľa appky, heslá predvolene vypnuté, logy dokončených prenosov sa dajú
+# pri zatvorení zmazať (bežiace a iné súbory ostanú).
+_plogs = base / "portable-logs"
+_plogs.mkdir()
+for _name in ("20261218-101010-ABC123.log", "20261218-101010-ABC123.log.done", "20261218-111111-DEF456.log", "notes.txt",
+              "20261218-121212-0A0B0C.log", "20261218-121212-0A0B0C.log.done.bak"):
+    (_plogs / _name).write_text("x")
+check(rc.delete_finished_portable_logs(_plogs) == 1
+      and sorted(p.name for p in _plogs.iterdir()) == ["20261218-111111-DEF456.log", "20261218-121212-0A0B0C.log",
+                                                       "20261218-121212-0A0B0C.log.done.bak", "notes.txt"],
+      "prenosná verzia: pri zatvorení sa zmažú len logy dokončených prenosov (s .done), bežiaci prenos a iné súbory ostanú")
+check(rc.delete_finished_portable_logs() == 0, "bežná inštalácia: logy sa pri zatvorení nemažú")
+_papp = base / "prenosná appka"
+_papp.mkdir()
+(_papp / "portable.txt").write_text("portable")
+_saved_portable = os.environ.get(rc.rsc_paths.ENV)
+os.environ[rc.rsc_paths.ENV] = str(_papp)
+rc.rsc_paths._forget()
+from PySide6.QtCore import QSettings as _RealQSettings  # noqa: E402  (rc.QSettings je v teste presmerovaný na testovacie nastavenia)
+_test_qsettings, rc.QSettings = rc.QSettings, _RealQSettings
+try:
+    if sys.platform == "darwin":
+        check(not rc.rsc_paths.portable(), "prenosná verzia: na Macu sa značka ignoruje")
+    else:
+        _pset = rc.app_settings()
+        _pset.setValue("selftestPortable", "1")
+        _pset.sync()
+        check(_pset.format() == _RealQSettings.Format.IniFormat
+              and Path(_pset.fileName()) == _papp / "data" / "config" / "rsync-commander.ini"
+              and (_papp / "data" / "config" / "rsync-commander.ini").is_file(),
+              "prenosná verzia: nastavenia okna sú súbor INI v <appka>/data/config (nie registre ani ~/.config)")
+        check(rc.data_dir() == _papp / "data" / "config" and rc.config_dir() == rc.data_dir()
+              and rc.logs_folder() == _papp / "data" / "logs",
+              "prenosná verzia: dáta, vlastné súbory a logy sú v <appka>/data")
+        check(rc.engine_environment().value(rc.rsc_paths.ENV) == str(_papp), "prenosná verzia: jadro dostane RSC_PORTABLE_DIR")
+        check(rc.SelfUpdate.available() is False, "prenosná verzia: aktualizácia jedným klikom sa neponúka (len oznámenie)")
+finally:
+    rc.QSettings = _test_qsettings
+    if _saved_portable is None:
+        os.environ.pop(rc.rsc_paths.ENV, None)
+    else:
+        os.environ[rc.rsc_paths.ENV] = _saved_portable
+    rc.rsc_paths._forget()
+check(not rc.rsc_paths.portable(), "po skúške prenosnej verzie je appka zase bežná inštalácia")
+
 window.close()
 rc.release_clipboard()
 shutil.rmtree(base, ignore_errors=True)

@@ -44,6 +44,7 @@ payload_cli() {
     install -m 644 "$ROOT/linux/rsc_shred.py" "$1/rsc_shred.py"
     install -m 644 "$ROOT/linux/rsc_wipe.py" "$1/rsc_wipe.py"
     install -m 644 "$ROOT/linux/rsc_label.py" "$1/rsc_label.py"
+    install -m 644 "$ROOT/linux/rsc_paths.py" "$1/rsc_paths.py"
     install -m 644 "$ROOT/linux/rscc_mcp.py" "$1/rscc_mcp.py"
     install -m 644 "$ROOT/linux/l10n.json" "$1/l10n.json"
     mkdir -p "$1/vendor"
@@ -149,6 +150,7 @@ install_cli() {
     install -m 644 "$HERE/lib/rsc_shred.py" "$LIB/rsc_shred.py"
     install -m 644 "$HERE/lib/rsc_wipe.py" "$LIB/rsc_wipe.py"
     install -m 644 "$HERE/lib/rsc_label.py" "$LIB/rsc_label.py"
+    install -m 644 "$HERE/lib/rsc_paths.py" "$LIB/rsc_paths.py"
     install -m 644 "$HERE/lib/rscc_mcp.py" "$LIB/rscc_mcp.py"
     install -m 644 "$HERE/lib/l10n.json" "$LIB/l10n.json"
     rm -rf "$LIB/vendor"
@@ -278,6 +280,60 @@ TEXT
 chmod -R u=rwX,go=rX "$TREE"
 tar -C "$WORK" -czf "$DIST/$NAME.tar.gz" --owner=0 --group=0 "$NAME"
 echo "Vytvorené: dist/$NAME.tar.gz"
+
+# --- prenosná verzia: beží priamo z rozbaleného priečinka (aj z USB kľúča), dáta v ./data ------------------------------
+PNAME="rsync-commander-$VERSION-linux-$MACHINE-portable"
+PTREE="$WORK/$PNAME"
+payload "$PTREE/lib"
+install -m 644 "$ROOT/packaging/portable.txt" "$PTREE/portable.txt"
+install -m 644 "$ROOT/docs/icon.png" "$PTREE/rsync-commander.png"
+install -m 644 "$ROOT/LICENSE" "$PTREE/LICENSE"
+mkdir -p "$PTREE/licenses"
+for text in $ENGINE_LICENSES; do install -m 644 "$LICENSES/$text" "$PTREE/licenses/$text"; done
+install -m 644 "$VENV_REQUIREMENTS" "$PTREE/requirements.txt"
+install -m 644 "$MANPAGE" "$PTREE/rscc.1"
+cat > "$PTREE/rsync-commander" <<'LAUNCHER'
+#!/bin/sh
+# Rsync Commander – prenosná verzia: okno priamo z tohto priečinka (nastavenia a logy v ./data, nič v profile).
+# Treba python3 s PySide6 a cryptography (balíky distribúcie, pozri README.txt), rsync a ssh.
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec python3 "$DIR/lib/rsync_commander.py" "$@"
+LAUNCHER
+cat > "$PTREE/rscc" <<'LAUNCHER'
+#!/bin/sh
+# Rsync Commander v termináli – prenosná verzia (stačí python3, rsync a ssh).
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec python3 "$DIR/lib/rscc.py" "$@"
+LAUNCHER
+chmod 755 "$PTREE/rsync-commander" "$PTREE/rscc"
+cat > "$PTREE/README.txt" <<'TEXT'
+Rsync Commander – portable version for Linux (x86_64)
+
+Runs straight from this folder, also from a USB stick; settings, favorites and logs stay in ./data (see portable.txt).
+  ./rsync-commander     the window (needs python3 with PySide6 and cryptography, rsync, ssh)
+  ./rscc                in the terminal (python3, rsync, ssh)
+On a FAT32 stick (no "executable" flag): sh ./rsync-commander  or  sh ./rscc
+Debian/Ubuntu:  sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtgui python3-pyside6.qtcore python3-cryptography rsync openssh-client
+Fedora:         sudo dnf install python3-pyside6 python3-cryptography rsync openssh-clients
+Arch:           sudo pacman -S pyside6 python-cryptography rsync openssh
+Licenses: LICENSE (MIT); the engine contains the Swift runtime/Foundation and ICU – see the licenses folder;
+Textual and its dependencies (lib/vendor) – MIT, Pygments BSD-2-Clause, typing_extensions PSF-2.0.
+TEXT
+chmod -R u=rwX,go=rX "$PTREE"
+chmod 755 "$PTREE/rsync-commander" "$PTREE/rscc"
+# Skúška: rscc z prenosného priečinka zapíše obľúbené do ./data/config a v domove (~/.config, ~/.cache …) nič.
+CHECK_HOME="$(mktemp -d)"
+cp -a "$PTREE" "$CHECK_HOME/app"
+if ! HOME="$CHECK_HOME" XDG_CONFIG_HOME= XDG_DATA_HOME= XDG_CACHE_HOME= XDG_STATE_HOME= "$CHECK_HOME/app/rscc" fav add "$CHECK_HOME/app" --name "package check" > /dev/null \
+   || [ ! -f "$CHECK_HOME/app/data/config/rsync-commander.ini" ] \
+   || [ -n "$(find "$CHECK_HOME" -mindepth 1 -maxdepth 1 ! -name app)" ]; then
+    echo "Prenosná verzia nezapísala nastavenia do ./data/config." >&2
+    rm -rf "$CHECK_HOME"
+    exit 1
+fi
+rm -rf "$CHECK_HOME"
+tar -C "$WORK" -czf "$DIST/$PNAME.tar.gz" --owner=0 --group=0 "$PNAME"
+echo "Vytvorené: dist/$PNAME.tar.gz"
 
 # --- balík .deb -------------------------------------------------------------------------------------
 if command -v dpkg-deb > /dev/null; then

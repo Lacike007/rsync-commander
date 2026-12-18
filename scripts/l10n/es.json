@@ -2131,5 +2131,10 @@
  "Vymazať alebo premenovať USB kľúč, kartu alebo externý disk": "Borrar o renombrar una memoria USB, tarjeta o disco externo",
  "formát exFAT po vymazaní zariadenia a premenovanie zväzkov exFAT": "formato exFAT tras borrar el dispositivo y cambio de nombre de volúmenes exFAT",
  "formát FAT32 po vymazaní zariadenia a premenovanie zväzkov FAT": "formato FAT32 tras borrar el dispositivo y cambio de nombre de volúmenes FAT",
- "premenovanie zväzkov NTFS": "cambio de nombre de volúmenes NTFS"
+ "premenovanie zväzkov NTFS": "cambio de nombre de volúmenes NTFS",
+ "Prenosná verzia – dáta appky sú v %@": "Versión portátil: los datos de la app están en %@",
+ "Prenosná verzia": "Versión portátil",
+ "Nastavenia, obľúbené a logy sú v %@, nie na tomto počítači.": "Los ajustes, los favoritos y los registros están en %@, no en este equipo.",
+ "Pri zatvorení appky zmazať logy dokončených prenosov": "Eliminar los registros de las transferencias terminadas al cerrar la app",
+ "Logy obsahujú názvy súborov a serverov. Keď kľúč stratíte, nikto ich z neho neprečíta.": "Los registros contienen nombres de archivos y servidores. Si pierde la memoria USB, nadie podrá leerlos en ella."
 }

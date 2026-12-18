@@ -199,8 +199,28 @@ enum Phase: Equatable {
 /// Uložené predvoľby a naposledy použité ciele.
 /// Kde appka drží svoje súbory. Na macOS v `~/Library`, na Linuxe podľa zvyklostí XDG.
 enum AppPaths {
+    /// Prenosná verzia (Windows, Linux): priečinok appky so značkou portable.txt, ktorý jadru odovzdá okno alebo rscc
+    /// v premennej RSC_PORTABLE_DIR (linux/rsc_paths.py). Platí len absolútna cesta, kde značka naozaj je.
+    static var portableRoot: URL? {
+        #if os(macOS)
+        return nil
+        #else
+        guard let given = ProcessInfo.processInfo.environment["RSC_PORTABLE_DIR"], !given.isEmpty,
+              given.hasPrefix("/") || Platform.isLocalDrivePath(given) else { return nil }
+        let root = URL(fileURLWithPath: given, isDirectory: true)
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: root.appendingPathComponent("portable.txt").path, isDirectory: &isFolder),
+              !isFolder.boolValue else { return nil }
+        return root
+        #endif
+    }
+
     /// Logy prenosov.
     static var logs: URL {
+        if let root = portableRoot {
+            // Prenosná verzia: <priečinok appky>/data/logs (to isté miesto ukazuje okno aj rscc mcp).
+            return root.appendingPathComponent("data", isDirectory: true).appendingPathComponent("logs", isDirectory: true)
+        }
         #if os(macOS)
         return FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Logs/RsyncCommander", isDirectory: true)

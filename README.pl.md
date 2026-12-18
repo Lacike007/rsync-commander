@@ -93,6 +93,13 @@ sudo apt update && sudo apt install rsync-commander
 **Windows** (10 lub 11, 64-bitowy): pobierz `rsync-commander-<wersja>-windows-x64-setup.exe` ze
 [strony wydań](https://github.com/Lacike007/rsync-commander/releases/latest) i uruchom (nie są potrzebne uprawnienia administratora).
 
+**Wersja przenośna** (Windows i Linux, bez instalacji – także z pendrive’a): rozpakuj
+`rsync-commander-<wersja>-windows-x64-portable.zip` lub `rsync-commander-<wersja>-linux-x86_64-portable.tar.gz` i
+uruchom `Rsync Commander.exe` lub `./rsync-commander`. Ustawienia, ulubione i logi zostają w folderze `data` obok,
+zapisywanie haseł do serwerów jest domyślnie wyłączone, a ulubione na pendrivie działają, nawet gdy dostanie on inną
+literę dysku. Przy pierwszym uruchomieniu SmartScreen w Windows ostrzega przed niepodpisanym programem (Więcej
+informacji → Uruchom mimo to). Zip dla Maca działa z dowolnego miejsca już teraz. Szczegóły: `portable.txt` w archiwum.
+
 Więcej: **[docs/INSTALL.md](docs/INSTALL.md)** – wymagania, inne dystrybucje Linuxa, budowanie ze źródeł.
 
 ## Dokumentacja

@@ -37,6 +37,7 @@ from pathlib import Path
 NO_WINDOW: dict = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
 
 core = None  # modul rscc (nastaví serve)
+import rsc_paths  # noqa: E402  prenosná verzia (leží vedľa; rscc ho importuje skôr, sys.path ho už má)
 # Jadro beží vo vlastnej skupine procesov (POSIX: nová relácia), aby sa pri zabití zastavil aj rsync a ssh pod ním.
 GROUP_OPTIONS: dict = {} if sys.platform == "win32" else {"start_new_session": True}
 
@@ -408,16 +409,8 @@ class Server:
         if handler is None or name not in {t["name"] for t in self.tools()}:
             raise ToolError(f"unknown tool: {name!r}")
         # Tabuľka totožností miest (_ident_table) platí len počas tohto volania: miesta môžu medzitým vzniknúť.
-        _IDENT.scope = getattr(_IDENT, "scope", 0) + 1
-        try:
+        with call_scope():
             return handler(arguments)
-        finally:
-            _IDENT.scope -= 1
-            if not _IDENT.scope:
-                _IDENT.table = None
-                _IDENT.__dict__.pop("canon", None)    # kanonické cesty a inody prihlasovacích údajov platia len počas volania
-                _IDENT.__dict__.pop("inodes", None)
-                _IDENT.__dict__.pop("targets", None)
 
     @staticmethod
     def resolve(value) -> str:
@@ -1910,7 +1903,11 @@ def floor_locations() -> list[tuple[str, str]]:
               (appdata / "Microsoft" / "Credentials", "the Windows credential store"),
               (appdata / "Microsoft" / "Protect", "the Windows credential store"),
               (local / "Microsoft" / "Credentials", "the Windows credential store"),
-              (core.data_dir(), "Rsync Commander data and settings"), (core.qt_ini_path().parent, "Rsync Commander settings")]
+              (core.data_dir(), "Rsync Commander data and settings"), (core.qt_ini_path().parent, "Rsync Commander settings"),
+              (core.data_dir(False), "Rsync Commander data and settings")]
+    # Samotný program (skripty, jadro, spúšťače, značka portable.txt): kód, ktorý sa spustí pri ďalšom štarte. Pri prenosnej
+    # verzii celý jej priečinok na kľúči.
+    items += [(item, "the Rsync Commander program") for item in rsc_paths.program_items()]
     program_data = os.environ.get("ProgramData")
     if program_data:
         items += [(Path(program_data) / "Microsoft" / "Windows" / "Start Menu" / "Programs" / "StartUp", "the Startup folder"),
@@ -2051,7 +2048,12 @@ def _base_credential_locations() -> list[tuple[Path, str, tuple[str, ...] | None
         (home / ".local" / "share" / "keyrings", "the password wallet", None, True),
         (home / "Library" / "Preferences" / (core.MAC_DOMAIN + ".plist"), "Rsync Commander settings", None, False),
         (core.data_dir(), "Rsync Commander data and wallet", None, True),
-        (core.qt_ini_path().parent, "Rsync Commander settings", None, True)]
+        (core.qt_ini_path().parent, "Rsync Commander settings", None, True),
+        # Prenosná verzia: celý jej priečinok s dátami (nastavenia, logy, cache) a k tomu bežné miesta v profile počítača.
+        (core.data_dir(False), "Rsync Commander data and wallet", None, True),
+        (core.qt_ini_path(False).parent, "Rsync Commander settings", None, True)]
+    if rsc_paths.data_root():
+        items.append((rsc_paths.data_root(), "Rsync Commander data (portable)", None, True))
     for base in dict.fromkeys((config, home / ".config")):
         items += [(base / name, "a browser profile (cookies, saved passwords)", None, True)
                   for name in ("google-chrome", "google-chrome-beta", "chromium", "BraveSoftware", "microsoft-edge")]
@@ -2262,6 +2264,25 @@ def _build_ident_table() -> _IdentTable:
                 old = table.files.get(ident)
                 table.files[ident] = (real, is_credential or bool(old and old[1]))
     return table
+
+
+class call_scope:
+    """Rozsah jedného volania nástroja: tabuľka totožností, kanonické cesty a inody prihlasovacích údajov sa zistia raz
+    a na konci sa zabudnú (miesta môžu medzi volaniami vzniknúť). Server.call ho otvára pri každom volaní; vnorený
+    rozsah nič nemení."""
+
+    def __enter__(self):
+        _IDENT.scope = getattr(_IDENT, "scope", 0) + 1
+        return self
+
+    def __exit__(self, *problem):
+        _IDENT.scope -= 1
+        if not _IDENT.scope:
+            _IDENT.table = None
+            _IDENT.__dict__.pop("canon", None)
+            _IDENT.__dict__.pop("inodes", None)
+            _IDENT.__dict__.pop("targets", None)
+        return False
 
 
 def _ident_table() -> _IdentTable:
@@ -3788,6 +3809,9 @@ def mcp_env() -> dict:
 
 def logs_dir() -> Path:
     """Logy prenosov jadra (to isté miesto ako AppPaths.logs v jadre)."""
+    portable = rsc_paths.folder("logs")
+    if portable:
+        return portable
     if core.ON_MAC:
         return Path.home() / "Library" / "Logs" / "RsyncCommander"
     if core.ON_WINDOWS:
