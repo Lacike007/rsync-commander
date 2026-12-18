@@ -677,7 +677,7 @@ if command -v python3 > /dev/null; then
     if python3 "$ROOT/linux/info_selftest.py" > "$WORK/info.txt" 2>&1; then
         pass "informácie o súbore (linux/info_selftest.py)"
     else
-        fail "informácie o súbore (linux/info_selftest.py)"; grep -v "^ok" "$WORK/info.txt" | sed \'s/^/        /\'
+        fail "informácie o súbore (linux/info_selftest.py)"; grep -v "^ok" "$WORK/info.txt" | sed 's/^/        /'
     fi
     if python3 "$ROOT/linux/cast_selftest.py" > "$WORK/cast.txt" 2>&1; then
         pass "poslať do TV (linux/cast_selftest.py)"

@@ -506,9 +506,13 @@ if GIT and POSIX:
         check(not hmark.exists(), "git: hooky sa nespúšťajú")
         # cudzí vlastník (safe.directory): hláška gitu, nič sa neobchádza (len keď sa dá vyrobiť)
         if hasattr(os, "geteuid") and os.geteuid() == 0:
+            owner = os.stat(repo)
             os.chown(repo, 12345, 12345)
-            res = rsc_info.git_info(str(repo), GIT)
-            check(bool(res and res.get("error")) and "dubious" in res["error"], "git: cudzí vlastník → hláška, nie obchádzanie")
+            try:
+                res = rsc_info.git_info(str(repo), GIT)
+                check(bool(res and res.get("error")) and "dubious" in res["error"], "git: cudzí vlastník → hláška, nie obchádzanie")
+            finally:
+                os.chown(repo, owner.st_uid, owner.st_gid)   # inak by ďalšie príkazy gitu nad `repo` (ako root) zlyhali na safe.directory
         # časový limit: falošný git, ktorý visí
         slow = base / "slowgit"; slow.write_text("#!/bin/sh\nsleep 30\n"); slow.chmod(0o755)
         t0 = time.monotonic()

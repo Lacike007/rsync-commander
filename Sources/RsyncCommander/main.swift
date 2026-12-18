@@ -92,6 +92,13 @@ if let modeIndex = engineModeIndex {
     UserDefaults.standard.setVolatileDomain(leading, forName: UserDefaults.argumentDomain)
 }
 
+/// Self-testy, ktoré porovnávajú slovenské texty hlásení, bežia vždy po slovensky (nezávisle od jazyka systému).
+func pinSlovakForSelfTest() {
+    var args = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+    args["language"] = "sk"
+    UserDefaults.standard.setVolatileDomain(args, forName: UserDefaults.argumentDomain)
+}
+
 func modeFlag(_ flag: String) -> Int? {
     guard let index = engineModeIndex, CommandLine.arguments[index] == flag else { return nil }
     return index
@@ -991,6 +998,7 @@ if (modeFlag("--pane-selftest") != nil) {
 
 // Okno Informácie: práva, text z ffprobe (aj nepriateľský), odhad Quick Look, počítanie priečinka: --info-selftest
 if (modeFlag("--info-selftest") != nil) {
+    pinSlovakForSelfTest()
     var failed = 0
     func check(_ ok: Bool, _ what: String) {
         if !ok { failed += 1 }
@@ -2664,6 +2672,7 @@ if modeFlag("--mkv-selftest") != nil {
 }
 
 if (modeFlag("--pdf-selftest") != nil) {
+    pinSlovakForSelfTest()
     let ok = pdfToolsSelfTest()
     print(ok ? "all passed" : "failed")
     exit(ok ? 0 : 1)
