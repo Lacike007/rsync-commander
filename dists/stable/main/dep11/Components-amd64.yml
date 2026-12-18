@@ -1,0 +1,53 @@
+---
+File: DEP-11
+Version: '1.0'
+Origin: rsync-commander-stable-main
+MediaBaseUrl: https://lacike007.github.io/rsync-commander/media
+Priority: 100
+Time: 20261217T201004
+---
+Type: desktop-application
+ID: io.github.lacike007.rsynccommander
+Package: rsync-commander
+ProjectLicense: MIT
+Name:
+  C: 'Rsync Commander'
+Summary:
+  C: 'Two-pane file manager over rsync'
+  sk: 'Dvojpanelový správca súborov nad rsyncom'
+Description:
+  C: '<p>Rsync Commander copies, moves, mirrors and verifies files with rsync, locally and over SSH, from a two-pane window.</p><ul><li>Transfers in parallel or queued, with progress, pause and a per-job speed limit</li><li>Folder compare, archives as folders, search and batch rename</li><li>Servers over SSH, SMB and NFS; passwords kept in the system wallet</li><li>Favorites with colors and icons, saved jobs, tabs and themes</li></ul>'
+  sk: '<p>Rsync Commander kopíruje, presúva, zrkadlí a overuje súbory cez rsync, lokálne aj cez SSH, z dvojpanelového okna.</p>'
+Developer:
+  id: io.github.lacike007
+  name:
+    C: 'Lacike007'
+DeveloperName:
+  C: 'Lacike007'
+Categories:
+- Utility
+- FileTools
+Url:
+  homepage: https://github.com/Lacike007/rsync-commander
+  bugtracker: https://github.com/Lacike007/rsync-commander/issues
+Icon:
+  remote:
+  - url: icons/64x64/rsync-commander.png
+    width: 64
+    height: 64
+  - url: icons/128x128/rsync-commander.png
+    width: 128
+    height: 128
+  stock: rsync-commander
+Launchable:
+  desktop-id:
+  - rsync-commander.desktop
+Provides:
+  binaries:
+  - rsync-commander
+Releases:
+- version: '3.3.0'
+  type: stable
+  unix-timestamp: 1797538204
+ContentRating:
+  oars-1.1: {}

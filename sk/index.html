@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="sk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rsync Commander – dvojpanelový správca súborov nad rsyncom, s AI na požiadanie</title>
+<meta name="description" content="Dvojpanelový správca súborov nad rsyncom pre macOS, Linux a Windows: prenosy s overením, voliteľná AI (predvolene vypnutá), servery cez SSH, naplánované zálohy, bezpečné mazanie. Zadarmo a s otvoreným kódom (MIT).">
+<meta property="og:title" content="Rsync Commander">
+<meta property="og:description" content="Dvojpanelový správca súborov nad rsyncom pre macOS, Linux a Windows.">
+<meta property="og:image" content="https://lacike007.github.io/rsync-commander/assets/social-preview.png">
+<meta property="og:url" content="https://lacike007.github.io/rsync-commander/sk/">
+<meta name="twitter:card" content="summary_large_image">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="../assets/icon.png">
+<link rel="canonical" href="https://lacike007.github.io/rsync-commander/sk/">
+<link rel="alternate" hreflang="en" href="https://lacike007.github.io/rsync-commander/">
+<link rel="alternate" hreflang="sk" href="https://lacike007.github.io/rsync-commander/sk/">
+<link rel="alternate" hreflang="cs" href="https://lacike007.github.io/rsync-commander/cs/">
+<link rel="alternate" hreflang="fr" href="https://lacike007.github.io/rsync-commander/fr/">
+<link rel="alternate" hreflang="es" href="https://lacike007.github.io/rsync-commander/es/">
+<link rel="alternate" hreflang="pl" href="https://lacike007.github.io/rsync-commander/pl/">
+<link rel="alternate" hreflang="x-default" href="https://lacike007.github.io/rsync-commander/">
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/site.js" defer></script>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="./"><img src="../assets/icon.png" alt="" width="28" height="28">Rsync Commander</a>
+    <nav aria-label="Jazyk a projekt" id="lang">
+      <a href="https://github.com/Lacike007/rsync-commander" class="wide-only">GitHub</a>
+      <a class="flag" href="../" lang="en" hreflang="en" title="English"><img src="../assets/flags/en.svg" alt="English" width="24" height="16"></a>
+      <a class="flag" href="./" aria-current="page" lang="sk" title="Slovensky"><img src="../assets/flags/sk.svg" alt="Slovensky" width="24" height="16"></a>
+      <a class="flag" href="../cs/" lang="cs" hreflang="cs" title="Česky"><img src="../assets/flags/cs.svg" alt="Česky" width="24" height="16"></a>
+      <a class="flag" href="../fr/" lang="fr" hreflang="fr" title="Français"><img src="../assets/flags/fr.svg" alt="Français" width="24" height="16"></a>
+      <a class="flag" href="../es/" lang="es" hreflang="es" title="Español"><img src="../assets/flags/es.svg" alt="Español" width="24" height="16"></a>
+      <a class="flag" href="../pl/" lang="pl" hreflang="pl" title="Polski"><img src="../assets/flags/pl.svg" alt="Polski" width="24" height="16"></a>
+    </nav>
+  </div>
+</header>
+
+<main>
+<div class="hero">
+  <div class="wrap">
+    <div class="hero-text">
+      <h1>Dvojpanelový správca súborov nad rsyncom, s&nbsp;AI na požiadanie</h1>
+      <p class="lede">Kopírujte, presúvajte a zálohujte súbory medzi počítačom, diskami a servermi a majte istotu, že každý
+        súbor dorazil celý. Pre macOS, Linux a Windows aj v&nbsp;termináli.</p>
+      <p class="lede">AI je voliteľná a predvolene vypnutá. Keď ju zapnete, navrhne, čo s označenými súbormi, a odpovie
+        na otázky o nich, s vlastným kľúčom alebo s modelom na vašom počítači.</p>
+      <p class="cta">
+        <a class="button" id="hero-download" href="#download"
+           data-macos="Stiahnuť pre macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/RsyncCommander.zip"
+           data-windows="Stiahnuť pre Windows" data-windows-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/rsync-commander-3.3.0-windows-x64-setup.exe"
+           data-linux="Inštalovať na Linux" data-linux-href="#install">Stiahnuť</a>
+        <a class="other" href="#download">Iné systémy</a>
+        <span class="version">Verzia 3.3.0, zadarmo a s otvoreným kódom (MIT)</span>
+      </p>
+    </div>
+    <figure class="hero-shot">
+      <img src="../assets/screenshots/sk/main.png" width="1200" height="820"
+           alt="Okno Rsync Commandera: dva panely, päť fotiek označených na zálohu">
+    </figure>
+  </div>
+</div>
+
+<section id="ai" class="ai">
+  <div class="wrap">
+    <h2>AI na požiadanie, za vašich podmienok</h2>
+    <p class="intro">Na používanie Rsync Commandera AI nepotrebujete: predvolene je vypnutá a nič sa nikam neposiela. Keď
+      ju zapnete, pomáha s tým, čo so súbormi aj tak robíte, a nikdy nekoná sama. Každý krok vidíte skôr, než sa vykoná,
+      a čo sa odošle, skôr, než to opustí váš počítač.</p>
+    <div class="ai-rows">
+      <div class="ai-row">
+        <div class="ai-text">
+          <h3>Čo s označenými?</h3>
+          <p>Označte súbory a napíšte, čo chcete, napríklad „priprav to na odoslanie zákazníkovi“. AI navrhne kroky
+            z pevného zoznamu toho, čo appka vie: nový priečinok, ZIP, PDF, prevod obrázkov, rozpoznanie textu,
+            kontrolné súčty, kópia do druhého panela. Čo nechcete, odznačíte, a zvyšok spustíte.</p>
+          <p class="privacy">Odosielajú sa len mená, druhy a veľkosti, nikdy obsah. Nič sa nemaže ani neprepisuje.</p>
+        </div>
+        <figure><img src="../assets/screenshots/sk/ai-plan.png" width="820" height="460" loading="lazy"
+             alt="Čo s označenými? (AI): štyri navrhnuté kroky pre päť fotiek"></figure>
+      </div>
+      <div class="ai-row">
+        <div class="ai-text">
+          <h3>Odpovede priamo v appke</h3>
+          <p>Pýtajte sa na označené súbory: zhrnúť, preložiť, popísať fotky, alebo nech Hromadné premenovanie navrhne
+            mená podľa obsahu. AI tiež roztriedi neporiadok v priečinku (s možnosťou vrátiť), zhrnie porovnanie
+            priečinkov a vysvetlí, prečo prenos zlyhal. Hľadanie, vylúčenia či plán zálohy stačí opísať slovami
+            a AI vyplní formulár.</p>
+        </div>
+        <figure><img src="../assets/screenshots/sk/ai-answer.png" width="660" height="540" loading="lazy"
+             alt="Odpoveď AI v appke o piatich označených fotkách"></figure>
+      </div>
+      <div class="ai-row">
+        <div class="ai-text">
+          <h3>Váš kľúč, vaša voľba</h3>
+          <p>Claude, OpenAI alebo Gemini s vlastným API kľúčom, alebo model na vlastnom počítači cez Ollama či
+            LM Studio, a potom ho neopustí nič. Bez kľúča pošle ponuka AI označené súbory do Claude, ChatGPT alebo
+            Gemini v prehliadači, alebo otvorí Claude Code, Gemini CLI či Codex v priečinku.</p>
+          <p class="privacy">AI je vypnutá, kým ju nezapnete, a súbory sa pošlú až po kliknutí na Odoslať.</p>
+        </div>
+        <figure><img src="../assets/screenshots/sk/settings-ai.png" width="864" height="680" loading="lazy"
+             alt="Nastavenia, AI s kľúčom: služba, kľúč a model"></figure>
+      </div>
+    </div>
+    <div class="ai-more">
+      <div>
+        <h3>Claude môže appku používať</h3>
+        <p>Cez MCP (<code>rscc mcp</code>) vie Claude Desktop a Claude Code zálohovať, kopírovať a overovať a zistiť,
+          ktorý prenos dnes zlyhal a prečo, a to len v priečinkoch, ktoré smie používať.</p>
+      </div>
+      <div>
+        <h3>Prepis reči na text, lokálne</h3>
+        <p>Nahrávky a videá sa zmenia na textové súbory cez whisper na vašom počítači. Modely sa sťahujú a spravujú
+          v Nastaveniach; zvuk sa nikam neposiela.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="features">
+  <div class="wrap">
+    <h2>Čo vie</h2>
+    <p class="intro">Všetko, čo čakáte od commandera, a kopírovanie robí rsync: prenos pokračuje tam, kde prestal,
+      a porovnanie kontrolných súčtov potvrdí, že kópia je naozaj rovnaká.</p>
+    <div class="panes">
+      <div class="pane">
+        <div class="pane-title">~/subory</div>
+        <dl>
+          <dt>Prenosy, na ktoré sa dá spoľahnúť</dt>
+          <dd>Kopírovanie, presun a zrkadlenie s overením kontrolnými súčtami. Pozastavenie, zrušenie a naviazanie, limit rýchlosti meniteľný za behu.</dd>
+          <dt>Servery cez SSH</dt>
+          <dd>Prehliadanie, nahrávanie a sťahovanie priamo v paneli, prenos zo servera na server a sieťové zdieľania SMB, AFP a NFS.</dd>
+          <dt>Nástroje</dt>
+          <dd>Porovnanie priečinkov a súborov, hľadanie súborov a duplicít, kontrolné súčty, čo zaberá miesto, hromadné premenovanie.</dd>
+          <dt>Naplánované zálohy</dt>
+          <dd>V čase, každý deň alebo vo vybrané dni, so starými verziami bokom alebo snímkami s dátumom.</dd>
+        </dl>
+      </div>
+      <div class="pane">
+        <div class="pane-title">~/vsetko-ostatne</div>
+        <dl>
+          <dt>Prepísať a zmazať</dt>
+          <dd>Zmazanie súborov tak, aby sa ťažko obnovovali (<code>F8</code>), vymazanie celého USB kľúča, pamäťovej karty alebo externého disku (len naformátovať, alebo najprv prepísať), prípadne jeho premenovanie.</dd>
+          <dt>Terminál</dt>
+          <dd><code>rscc</code> do skriptov a cronu a <code>rscc ui</code> s dvoma panelmi ako v mc, aj cez ssh.</dd>
+          <dt>Sieťové zariadenia</dt>
+          <dd>Sériová konzola a TFTP nahrávanie a sťahovanie pre routery a switche.</dd>
+          <dt>Ako doma</dt>
+          <dd>Karty, obľúbené, ťahanie myšou, náhľad a úprava súborov; šesť jazykov, svetlý a tmavý vzhľad a téma Norton / Volkov Commander.</dd>
+        </dl>
+      </div>
+    </div>
+    <p class="more"><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/FEATURES.sk.md">Všetky funkcie podrobne</a></p>
+
+    <div class="news">
+      <h3>Novinky v 3.3</h3>
+      <p>Premenovanie USB kľúča, karty alebo externého disku (len názov, súbory ostanú), voľba spôsobu pri vymazaní
+        celého zariadenia (len naformátovať, alebo najprv prepísať; aj externé USB pevné disky a SSD), predvolené priečinky
+        oboch panelov, zostávajúci čas pri každom prenose a dôkladnejšia ochrana kľúčov, hesiel a systémových priečinkov,
+        keď s vašimi súbormi pracuje asistent AI. <a href="https://github.com/Lacike007/rsync-commander/releases/latest">Poznámky k vydaniu</a></p>
+    </div>
+  </div>
+</section>
+
+<section id="screens">
+  <div class="wrap">
+    <h2>Ukážky</h2>
+    <p class="intro">Linux (KDE) v tmavom vzhľade. Okno na macOS a Windowse má rovnaké rozloženie.</p>
+    <div class="shots">
+      <figure><img src="../assets/screenshots/sk/ai-menu.png" alt="Ponuka AI" loading="lazy">
+        <figcaption><strong>Ponuka AI</strong> vedľa Nástrojov</figcaption></figure>
+      <figure><img src="../assets/screenshots/sk/settings-mcp.png" alt="Nastavenia, MCP" loading="lazy">
+        <figcaption><strong>MCP</strong> pre Claude Desktop a Claude Code</figcaption></figure>
+      <figure><img src="../assets/screenshots/sk/tools.png" alt="Ponuka Nástroje" loading="lazy">
+        <figcaption><strong>Ponuka Nástroje</strong></figcaption></figure>
+      <figure><img src="../assets/screenshots/sk/compare.png" alt="Porovnanie priečinkov" loading="lazy">
+        <figcaption><strong>Porovnanie priečinkov</strong>, smer pri každom súbore</figcaption></figure>
+      <figure><img src="../assets/screenshots/sk/space.png" alt="Čo zaberá miesto" loading="lazy">
+        <figcaption><strong>Čo zaberá miesto</strong></figcaption></figure>
+      <figure><img src="../assets/screenshots/sk/duplicates.png" alt="Hľadanie duplicít" loading="lazy">
+        <figcaption><strong>Hľadanie duplicít</strong> podľa obsahu</figcaption></figure>
+      <figure><img src="../assets/screenshots/sk/terminal-panes.png" alt="rscc ui, dva panely v termináli" loading="lazy">
+        <figcaption><strong><code>rscc ui</code></strong>, dva panely v termináli, aj cez ssh</figcaption></figure>
+      <figure><img src="../assets/screenshots/sk/terminal-commands.png" alt="príkazy rscc v termináli" loading="lazy">
+        <figcaption><strong><code>rscc</code></strong> v skriptoch a v crone, kopírovanie a overenie kontrolnými súčtami</figcaption></figure>
+      <figure><img src="../assets/screenshots/sk/serial.png" alt="Sériová konzola" loading="lazy">
+        <figcaption><strong>Sériová konzola</strong> pre sieťové zariadenia</figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<section id="download">
+  <div class="wrap">
+    <h2>Stiahnuť</h2>
+    <p class="intro">Verzia 3.3.0. Aktualizácie prichádzajú tak, ako je na danom systéme zvykom: na Windowse
+      jedným kliknutím, na Linuxe so systémovými aktualizáciami, na Macu nový zip.</p>
+    <div class="systems">
+      <div class="system" id="dl-macos">
+        <h3 data-mine="váš systém">macOS</h3>
+        <p>macOS 13 alebo novší, Apple silicon aj Intel.</p>
+        <ul>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/RsyncCommander.zip">Stiahnuť appku (zip)</a>
+            <span class="file">RsyncCommander.zip</span></li>
+        </ul>
+        <p>Alebo jedným príkazom, pozrite <a href="#install">Inštalácia</a>.</p>
+        <p class="first-run"><b>Prvé spustenie:</b> appka zatiaľ nie je podpísaná certifikátom Apple, preto ju macOS najprv zablokuje. Povolíte ju v Nastavenia systému → Súkromie a bezpečnosť → <b>Otvoriť aj tak</b>. <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.sk.md#hotová-appka">Postup krok za krokom</a></p>
+      </div>
+      <div class="system" id="dl-windows">
+        <h3 data-mine="váš systém">Windows</h3>
+        <p>Windows 10 alebo 11, 64-bit. Netreba práva správcu.</p>
+        <ul>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/rsync-commander-3.3.0-windows-x64-setup.exe">Stiahnuť inštalátor</a>
+            <span class="file">rsync-commander-3.3.0-windows-x64-setup.exe</span></li>
+        </ul>
+        <p>Ďalšie aktualizácie: Pomocník → Skontrolovať aktualizácie… → Aktualizovať teraz.</p>
+        <p class="first-run"><b>Prvé spustenie:</b> inštalátor zatiaľ nie je digitálne podpísaný, preto Windows ukáže okno „Systém Windows ochránil váš počítač“. Kliknite na <b>Ďalšie informácie → Spustiť aj tak</b>. <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.sk.md#windows">Postup krok za krokom</a></p>
+      </div>
+      <div class="system" id="dl-linux">
+        <h3 data-mine="váš systém">Linux</h3>
+        <p>Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22 (rovnaký základ ako Ubuntu 24.04), x86_64. Jednoriadkový príkaz v časti <a href="#install">Inštalácia</a> funguje na všetkých.</p>
+        <ul>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/rsync-commander-3.3.0-linux-x86_64.tar.gz">Iné distribúcie (tar.gz)</a>
+            <span class="file">vnútri ./install.sh</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.3.0">Balíky .deb</a></li>
+        </ul>
+      </div>
+    </div>
+    <p class="checks">Kontrolné súčty SHA-256 všetkých súborov sú v <a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.3.0">poznámkach k vydaniu</a>.
+      Inštalátor pre Windows obsahuje rsync, OpenSSH a ďalšie GPL programy z MSYS2; ich zdrojové kódy sú v
+      <a href="https://github.com/Lacike007/rsync-commander-sources/releases/tag/v3.3.0">rsync-commander-sources</a>.</p>
+  </div>
+</section>
+
+<section id="install">
+  <div class="wrap">
+    <h2>Inštalácia z terminálu</h2>
+    <div class="steps">
+      <div>
+        <h3>macOS a Linux jedným príkazom</h3>
+        <p>Stiahne najnovšiu verziu, overí jej kontrolný súčet a nainštaluje ju pre vášho používateľa. Na Ubuntu 24.04 a Mint 22 (tam nie sú balíky PySide6) ju nainštaluje z tar.gz s vlastným prostredím Pythonu; nové verzie potom oznámi appka a otvorí stránku vydania, alebo príkaz spustite znova (aktualizácie cez apt tam nie sú).</p>
+        <div class="cmd"><button type="button" data-copied="Skopírované">Kopírovať</button><pre>curl -fsSL https://raw.githubusercontent.com/Lacike007/rsync-commander/main/scripts/get.sh | sh</pre></div>
+      </div>
+      <div>
+        <h3>Debian 13+, Ubuntu 25.04+, KDE neon: apt repozitár</h3>
+        <p>Ručné kroky, len pre systémy s balíkmi PySide6 (nie Ubuntu 24.04 ani Mint 22: použite jednoriadkový príkaz vyššie). Aktualizácie potom prichádzajú s bežnými aktualizáciami systému (Discover, <code>apt upgrade</code>).</p>
+        <div class="cmd"><button type="button" data-copied="Skopírované">Kopírovať</button><pre>sudo curl -fsSLo /usr/share/keyrings/rsync-commander.gpg https://lacike007.github.io/rsync-commander/rsync-commander.gpg
+gpg --show-keys /usr/share/keyrings/rsync-commander.gpg
+sudo curl -fsSLo /etc/apt/sources.list.d/rsync-commander.sources https://lacike007.github.io/rsync-commander/rsync-commander.sources
+sudo apt update &amp;&amp; sudo apt install rsync-commander</pre></div>
+        <p class="note">Len terminálová verzia (<code>rscc</code>, pre servery bez plochy): <code>sudo apt install rsync-commander-cli</code>.
+          Odtlačok kľúča repozitára: <code>7F315B667CEBC34F2885D1167FFC8235A57362CD</code>. <code>gpg --show-keys</code> ho vypíše v skupinách po štyri: porovnajte ho bez medzier, na prvom riadku (hlavný kľúč, <code>pub</code>). Ak sa líši, zmažte stiahnutý kľúč (<code>sudo rm /usr/share/keyrings/rsync-commander.gpg</code>) a nepokračujte. Rovnaký odtlačok je zverejnený aj v repozitári, v <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.sk.md">docs/INSTALL.sk.md</a>.</p>
+      </div>
+    </div>
+    <p class="more"><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.sk.md">Podrobnosti o inštalácii</a>: požiadavky, verzie rsyncu, zostavenie zo zdrojákov.</p>
+  </div>
+</section>
+
+<section id="docs">
+  <div class="wrap">
+    <h2>Pomoc a dokumentácia</h2>
+    <ul class="links">
+      <li><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/HOWTO.sk.md">Návod</a>
+        <span>Postupy krok za krokom; ten istý návod otvára tlačidlo ? v appke.</span></li>
+      <li><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/FEATURES.sk.md">Všetky funkcie</a>
+        <span>Čo čo robí a čo je dobré vedieť.</span></li>
+      <li><a href="https://github.com/Lacike007/rsync-commander/blob/main/SECURITY.sk.md">Bezpečnosť</a>
+        <span>Ako appka chráni vaše dáta a ako nahlásiť zraniteľnosť.</span></li>
+      <li><a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/DEVELOPMENT.sk.md">Vývoj</a>
+        <span>Zostavenie, testy, licencie pribalených súčastí.</span></li>
+      <li><a href="https://github.com/Lacike007/rsync-commander/issues/new/choose">Nahlásiť chybu alebo navrhnúť nápad</a>
+        <span>Cez GitHub Issues.</span></li>
+      <li><a href="https://github.com/Lacike007/rsync-commander/discussions">Opýtať sa</a>
+        <span>Cez GitHub Discussions.</span></li>
+      <li><a href="mailto:rsynccommander.relapse181@passmail.net">Napísať e-mail</a>
+        <span>Netreba účet na GitHube: rsynccommander.relapse181@passmail.net</span></li>
+    </ul>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Rsync Commander je slobodný softvér pod <a href="https://github.com/Lacike007/rsync-commander/blob/main/LICENSE">licenciou MIT</a>.
+      Je to nezávislý projekt, nesúvisí s autormi rsyncu, Total Commandera ani Norton Commandera.</p>
+    <p><a href="https://github.com/Lacike007/rsync-commander">Zdrojový kód na GitHube</a></p>
+  </div>
+</footer>
+
+<nav class="keybar" aria-label="Časti stránky">
+  <a href="#ai"><b>1</b><span>AI</span></a>
+  <a href="#features"><b>2</b><span>Funkcie</span></a>
+  <a href="#screens"><b>3</b><span>Ukážky</span></a>
+  <a href="#download"><b>4</b><span>Stiahnuť</span></a>
+  <a href="#install"><b>5</b><span>Inštalácia</span></a>
+  <a href="#docs"><b>6</b><span>Pomoc</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander/releases/latest"><b>7</b><span>Vydania</span></a>
+  <a href="#lang"><b>8</b><span>Jazyk</span></a>
+  <a href="https://github.com/Lacike007/rsync-commander"><b>10</b><span>GitHub</span></a>
+</nav>
+
+</body>
+</html>

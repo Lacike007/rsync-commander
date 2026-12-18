@@ -1,0 +1,6 @@
+Types: deb
+URIs: https://lacike007.github.io/rsync-commander
+Suites: stable
+Components: main
+Architectures: amd64
+Signed-By: /usr/share/keyrings/rsync-commander.gpg
