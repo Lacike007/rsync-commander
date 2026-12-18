@@ -1279,6 +1279,14 @@ with tempfile.TemporaryDirectory() as tmp_name:
     check(wait_for(lambda: "lecture recording 1" in renderer.meta), "cast-serve: jump")
     send({"cmd": "stop"})
     check(wait_event(lambda e: e.get("event") == "status" and e.get("final") is True, 10) is not None and "Stop" in renderer.names(), "cast-serve: stop")
+    # Zostatky prvej relácie (staré udalosti „playing“, stará adresa, jej stiahnutia) by na pomalšom stroji vyhoveli čakaniu
+    # skôr, než druhá relácia vôbec začala: sondovali by sme starý, už zatvorený port a EOF by prišiel pred zariadením.
+    while not events.empty():
+        events.get_nowait()
+    log.clear()
+    renderer.fetches.clear()
+    renderer.uri = ""
+    renderer.actions.clear()
     send({"cmd": "start", "device": did, "items": [file_a]})
     playing = wait_event(lambda e: e.get("event") == "status" and e.get("state") == "playing", 15)
     check(playing is not None, "cast-serve: druhý start")
