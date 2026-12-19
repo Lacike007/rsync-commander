@@ -17980,7 +17980,6 @@ class CompareDialog(QDialog):
         self.process: QProcess | None = None
         self.setWindowTitle(T("Porovnanie priečinkov"))
         self.resize(820, 540)
-        self.setMinimumSize(640, 360)
 
         def dim(text: str) -> QLabel:
             label = QLabel(text)
@@ -18068,14 +18067,22 @@ class CompareDialog(QDialog):
         layout.addSpacing(4)
         layout.addLayout(tools)
         layout.addWidget(self.checksum)   # vlastný riadok: vedľa tlačidiel sa dlhší text (fr, es, pl) orezal
+        self.tools = tools
         layout.addWidget(self.table, 1)
         layout.addWidget(self.status)
         layout.addSpacing(6)
         layout.addLayout(bottom)
+        self.fit_minimum()
         self.filling = False
         # True, keď je posledné porovnanie dokončené (aj neúspešne).
         self.compared = False
         QTimer.singleShot(0, self.start)
+
+    def fit_minimum(self) -> None:
+        """Najmenšia šírka podľa jazyka a písma: tlačidlá ani voľba s kontrolnými súčtami sa neorežú (dlhé cesty ju neurčujú)."""
+        margins = self.layout().contentsMargins()
+        inner = max(self.checksum.sizeHint().width(), self.tools.minimumSize().width())
+        self.setMinimumSize(max(640, inner + margins.left() + margins.right()), 360)
 
     # Porovnanie
 

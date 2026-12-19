@@ -580,6 +580,7 @@ check(kinds == {"len vľavo.txt": "onlyLeft", "hlbšie/aj tu.txt": "onlyLeft", "
                 "starší vľavo.txt": "newerRight", "nechať.txt": "onlyLeft"}, f"porovnanie: rozdiely {kinds}")
 _size = dialog.size()
 dialog.checksum.setText("Comparer aussi le contenu des fichiers (sommes de contrôle, plus lent)")   # najdlhší preklad
+dialog.fit_minimum()
 dialog.resize(dialog.minimumSize())
 dialog.layout().activate()
 check(dialog.checksum.width() >= dialog.checksum.sizeHint().width(), f"porovnanie: text voľby s kontrolnými súčtami sa neoreže ({dialog.checksum.width()} px)")
