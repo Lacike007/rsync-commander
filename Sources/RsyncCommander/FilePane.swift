@@ -2216,12 +2216,15 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     // MARK: - Kontextové menu (pravý klik)
 
-    func menuNeedsUpdate(_ menu: NSMenu) {
+    func menuNeedsUpdate(_ menu: NSMenu) { fillMenu(menu, clicked: table.clickedRow) }
+
+    /// `clicked` je riadok pod kurzorom (−1 = prázdne miesto); samotest ho zadá sám.
+    func fillMenu(_ menu: NSMenu, clicked: Int) {
         menu.removeAllItems()
         guard !isRemote || RemoteLocation(path) != nil else { return }
 
         // Ako vo Finderi: pravý klik mimo označenia označí položku pod kurzorom.
-        var clicked = table.clickedRow
+        var clicked = clicked
         // Riadok „..“ sa správa ako prázdne miesto: menu sa týka otvoreného priečinka.
         if clicked >= 0, clicked < entries.count, entries[clicked].isParent { clicked = -1 }
         if clicked >= 0, !table.selectedRowIndexes.contains(clicked) {
@@ -2264,6 +2267,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             return
         }
         entry(L("Náhľad"), #selector(togglePreview), enabled: !isRemote)
+        entry(L("Informácie"), #selector(contextInfo))
         entry(L("Ukázať vo Finderi"), #selector(revealInFinder), enabled: !isRemote)
         entry(L("Spočítať veľkosť priečinka"), #selector(computeFolderSizes),
               enabled: rows.contains { entries[$0].isDirectory })
@@ -2331,6 +2335,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         entry(L("Nový priečinok"), #selector(contextNewFolder))
     }
 
+    /// Z menu sa okno vždy ukáže (⌘I ho prepína).
+    @objc private func contextInfo() { showInfo() }
     @objc private func contextChecksums() { onCommand?(.checksums) }
     @objc private func contextAskAI() { onCommand?(.askAI) }
     @objc private func contextSpaceUsage() { onCommand?(.spaceUsage) }

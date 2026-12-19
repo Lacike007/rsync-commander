@@ -1040,6 +1040,26 @@ if (modeFlag("--info-selftest") != nil) {
         if !ok { failed += 1 }
         print(ok ? "ok  " : "FAIL", what)
     }
+    do {   // pravý klik: Informácie sú v menu pri súbore aj priečinku, hneď za Náhľadom, a dajú sa spustiť
+        _ = NSApplication.shared
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-menu-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: folder.appendingPathComponent("priečinok"), withIntermediateDirectories: true)
+        try? Data("x".utf8).write(to: folder.appendingPathComponent("a.txt"))
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let pane = FilePane()
+        pane.navigate(to: folder.path)
+        let limit = Date().addingTimeInterval(10)
+        while pane.entries.filter({ !$0.isParent }).count < 2, Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+        for name in ["a.txt", "priečinok"] {
+            let menu = NSMenu()
+            let row = pane.entries.firstIndex { $0.name == name } ?? -1
+            pane.fillMenu(menu, clicked: row)
+            let titles = menu.items.map(\.title)
+            let at = titles.firstIndex(of: L("Informácie")) ?? 0
+            check(row >= 0 && at > 0 && titles[at - 1] == L("Náhľad") && menu.items[at].isEnabled
+                  && menu.items[at].action.map { pane.responds(to: $0) } == true, "pravý klik na „\(name)“: Informácie za Náhľadom \(titles.prefix(6))")
+        }
+    }
     check(FileInfo.permissionString(0o755) == "rwxr-xr-x (755)" && FileInfo.permissionString(0o600) == "rw------- (600)"
           && FileInfo.permissionString(0o4755) == "rwsr-xr-x (4755)" && FileInfo.permissionString(0o1777) == "rwxrwxrwt (1777)"
           && FileInfo.permissionString(0o100644) == "rw-r--r-- (644)", "práva ako text")
