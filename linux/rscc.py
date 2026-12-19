@@ -3065,6 +3065,8 @@ MKV_EN = {
     "MKVToolNix (licencia GPL) appka nepribaľuje, len ho spúšťa.": "The app does not bundle MKVToolNix (GPL licence), it only runs it.",
     "Na disku nie je dosť voľného miesta na uloženie upraveného súboru (treba aspoň %s, voľné je %s).": "There is not enough free space on the disk to save the edited file (at least %s needed, %s free).",
     "Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.": "The disk ran out of free space, the edit was stopped and the partial file was deleted.",
+    "by neostala žiadna zvuková stopa": "no audio track would be left", "nič by neostalo": "nothing would be left",
+    "nič sa neodstráni": "nothing would be removed",
     "Video": "Video", "Zvuk": "Audio", "Titulky": "Subtitles", "Predvolená": "Default", "vynútená": "forced",
 }
 

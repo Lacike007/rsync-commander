@@ -92,7 +92,10 @@ class _Either:
         self.hard = getattr(user, "hard", None)
 
     def is_set(self) -> bool:
-        return self.own.is_set() or (self.user is not None and self.user.is_set())
+        return self.own.is_set() or self.user_is_set()
+
+    def user_is_set(self) -> bool:
+        return self.user is not None and self.user.is_set()
 
 
 def is_mkv(path: str) -> bool:
@@ -493,6 +496,8 @@ def run_gui(args: list[str], progress: Callable[[int], None] | None = None,
         if _wait_exit(process, 0.1):
             break
         if cancel is not None and cancel.is_set():
+            if _wait_exit(process, 0):
+                break   # nástroj skončil sám v tom istom okamihu: nič sa nezabíja, výsledok sa posúdi podľa kódu (a prípadného zrušenia používateľom)
             cancelled = True
             _kill_group(process, signal.SIGTERM)
             hard = getattr(cancel, "hard", None)
@@ -509,8 +514,11 @@ def run_gui(args: list[str], progress: Callable[[int], None] | None = None,
     process.wait()
     reader.join(5)
     process.stdout.close()
-    if cancel is not None and cancel.is_set():
-        cancelled = True   # zrušené tesne po skončení: výsledok sa zahodí (rovnako ako v Swifte)
+    # Zrušené tesne po skončení: výsledok sa zahodí (rovnako ako v Swifte), ale len keď to chcel používateľ. Poistka pri plnom disku
+    # (`own`) zahadzuje len vtedy, keď nástroj naozaj dostal signál (vetva vyššie); sám dokončený výstup ostáva.
+    late = getattr(cancel, "user_is_set", None) or (cancel.is_set if cancel is not None else None)
+    if late is not None and late():
+        cancelled = True
     return process.returncode, warnings, errors, cancelled
 
 
@@ -525,9 +533,23 @@ def _match_mode(source: str, result: str) -> None:
         pass
 
 
+# Údaj shutil.disk_usage na macOS (APFS) nepočíta „vyčistiteľné“ miesto, ktoré systém uvoľní na požiadanie: pri zdanlivo plnom
+# disku by sa úprava zbytočne odmietla alebo zabila. Tam sa údaj nepovažuje za dôkaz (žiadna kontrola ani poistka) a rozhodne
+# až chyba samotného nástroja. Testy si príznak prepínajú.
+DISK_FIGURE_RELIABLE = sys.platform != "darwin"
+
+
+def looks_disk_full(text: str) -> bool:
+    """Text chyby nástroja (alebo strerror) hovorí o plnom disku: „No space left on device“."""
+    low = str(text).lower()
+    return "no space left" in low or os.strerror(errno.ENOSPC).lower() in low
+
+
 def free_space(folder: str) -> int | None:
     """Voľné miesto v bajtoch, alebo None, keď nie je spoľahlivo známe: chyba alebo pripojenie, ktoré hlási celkovú veľkosť 0
-    (niektoré sieťové a virtuálne disky). Celkom > 0 a voľné 0 je naozaj plný disk (0)."""
+    (niektoré sieťové a virtuálne disky); na macOS vždy None (pozri DISK_FIGURE_RELIABLE). Celkom > 0 a voľné 0 je naozaj plný disk (0)."""
+    if not DISK_FIGURE_RELIABLE:
+        return None
     try:
         usage = shutil.disk_usage(folder)
     except OSError:
@@ -747,9 +769,11 @@ def remux(mkvmerge: str, src: str, tracks: list[dict], keep_ids, default_ids,
         if left is not None and left < margin:
             full.set()
 
+    errors_seen: list[str] = []
+
     def disk_is_full() -> bool:
         left = free_space(work)
-        return full.is_set() or (left is not None and left < margin)
+        return full.is_set() or (left is not None and left < margin) or looks_disk_full(" ".join(errors_seen))
     try:
         try:
             code, warnings, errors, cancelled = run_gui(remux_args(mkvmerge, src, part, tracks, keep_ids, default_ids), watched, _Either(cancel, full))
@@ -757,7 +781,9 @@ def remux(mkvmerge: str, src: str, tracks: list[dict], keep_ids, default_ids,
             result["error"] = str(error)
             return result
         result["warnings"] = warnings
-        if full.is_set() and not (cancel is not None and cancel.is_set()):
+        errors_seen.extend(errors)
+        if cancelled and full.is_set() and not (cancel is not None and cancel.is_set()):
+            # nástroj zastavila naša poistka (nie používateľ): čiastočný výstup sa nikdy nezverejní
             result["error"] = T("Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.")
             return result
         if cancelled:

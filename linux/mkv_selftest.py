@@ -18,6 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rsc_mkv as mkv  # noqa: E402
 from selftest_util import pid_gone  # noqa: E402
 
+mkv.DISK_FIGURE_RELIABLE = True   # testy miesta na disku podhadzujú vlastné údaje; na macOS je predvolene False (APFS: vyčistiteľné miesto)
+
 failed = 0
 POSIX = os.name == "posix"
 
@@ -700,11 +702,43 @@ try:
         check(not res["ok"] and not res["cancelled"] and "došlo voľné miesto" in res["error"] and time.time() - t0 < 3
               and pid_gone(int((r3 / "tool.pid").read_text())) and not [p for p in r3.iterdir() if p.name.startswith(".rsc-mkv-")],
               f"miesto: počas behu klesne voľné miesto pod rezervu → nástroj sa zastaví, čiastočný súbor preč ({res['error'][:50]})")
+        # dokončený výstup sa nezahodí, keď poistka zareagovala na posledný riadok priebehu a nástroj hneď skončil sám
+        published = 0
+        for _ in range(5):
+            res = run_with(1 << 20, 10**12, {0, 1}, quick_merge)
+            published += bool(res["ok"] and not res["cancelled"] and res["paths"] and os.path.isfile(res["paths"][0]))
+        check(published == 5, f"miesto: nástroj, čo skončil sám (kód 0) hneď po poslednom riadku priebehu, má výsledok zverejnený ({published}/5)")
+        full_flag, user_flag = threading.Event(), threading.Event()
+        full_flag.set()
+        late = mkv.run_gui([quick_merge, "x", "y", str(r3 / "late-out.mkv")], None, mkv._Either(None, full_flag))
+        check(late[0] == 0 and late[3] is False, "run_gui: poistka (nie používateľ) nastavená po skončení nástroja nič nezahodí")
+        late = mkv.run_gui([quick_merge, "x", "y", str(r3 / "late-out2.mkv")], None, mkv._Either(user_flag, threading.Event()))
+        user_flag.set()
+        late = mkv.run_gui([quick_merge, "x", "y", str(r3 / "late-out3.mkv")], None, mkv._Either(user_flag, threading.Event()))
+        check(late[3] is True, "run_gui: zrušenie používateľom tesne po skončení výsledok zahodí (ako doteraz)")
         enospc = fake3("enospc-merge", 'echo partial > "$3"\necho "#GUI#error write error"\nexit 2\n')
         res = run_with(1 << 20, 10**12, {0, 1}, enospc)
         check(not res["ok"] and "došlo voľné miesto" in res["error"], "miesto: mkvmerge zlyhá pri plnom disku → jasná chyba, nie len „write error“")
         res = run_with(10**11, 10**12, {0, 1}, enospc)
         check(not res["ok"] and "write error" in res["error"], "miesto: iná chyba mkvmerge pri dosť voľnom mieste ostane pôvodná")
+
+        # macOS (APFS): údaj o voľnom mieste nie je dôkaz → žiadne odmietnutie ani poistka; rozhodne chyba nástroja, ktorú poznáme podľa textu
+        mkv.DISK_FIGURE_RELIABLE = False
+        try:
+            check(mkv.free_space(str(r3)) is None, "miesto (macOS): údaj sa nepoužije")
+            res = run_with(0, 10**12, every)
+            check(res["ok"] and ran.exists(), "miesto (macOS): zdanlivo plný disk nič neodmietne")
+            res = run_with(1 << 20, 10**12, {0, 1}, slow_progress)
+            check(res["ok"], "miesto (macOS): zdanlivo plný disk nezastaví bežiacu úpravu")
+            enospc_text = fake3("enospc-text", 'echo partial > "$3"\necho "#GUI#error Error writing to the output file: No space left on device"\nexit 2\n')
+            res = run_with(10**11, 10**12, {0, 1}, enospc_text)
+            check(not res["ok"] and "došlo voľné miesto" in res["error"], "miesto (macOS): chyba nástroja „No space left on device“ dá jasnú hlášku o plnom disku")
+            res = run_with(10**11, 10**12, {0, 1}, enospc)
+            check(not res["ok"] and "write error" in res["error"], "miesto (macOS): iná chyba nástroja ostane pôvodná")
+        finally:
+            mkv.DISK_FIGURE_RELIABLE = True
+        check(mkv.looks_disk_full("Error: No space left on device") and mkv.looks_disk_full(os.strerror(28)) and not mkv.looks_disk_full("Disk je plný"),
+              "looks_disk_full: pozná strerror ENOSPC")
 
         # M1: druhé zrušenie zabije nástroj hneď (tvrdo); nástroj, čo SIGTERM ignoruje, ani nepotrebuje 3 s; pracovný priečinok preč
         stubborn = fake3("stubborn-merge", f'trap "" TERM\necho "$$" > "{r3}/stub.pid"\necho partial > "$3"\nwhile true; do echo "#GUI#progress 1%"; sleep 0.1; done\n')

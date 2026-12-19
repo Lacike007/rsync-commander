@@ -2514,5 +2514,7 @@
  "Na disku nie je dosť voľného miesta na uloženie upraveného súboru (treba aspoň %@, voľné je %@).": "Il n’y a pas assez d’espace libre sur le disque pour enregistrer le fichier modifié (au moins %@ nécessaires, %@ libres).",
  "Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.": "Le disque n’a plus d’espace libre : la modification a été arrêtée et le fichier partiel supprimé.",
  "Úprava PDF ešte beží": "Une modification de PDF est encore en cours",
- "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Si vous quittez l’application maintenant, la modification sera annulée et les fichiers inachevés supprimés."
+ "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Si vous quittez l’application maintenant, la modification sera annulée et les fichiers inachevés supprimés.",
+ "Počkajte, kým skončí rýchla akcia.": "Attendez la fin de l’action rapide.",
+ "Počkajte, kým skončí prebiehajúca úloha.": "Attendez la fin de la tâche en cours."
 }

@@ -1986,6 +1986,27 @@ name=$(basename "$1"); cp {office}/vzor.pdf "$out/${{name%.*}}.pdf"
           f"dokumenty do PDF: chyba so zrozumiteľnou hláškou a logom {failure!r}")
     leftovers = list((Path.home() / ".cache" / "rsync-commander").glob("office-*"))
     check(not leftovers, f"dokumenty do PDF: dočasné súbory upratané {leftovers}")
+    # Zlyhaný alebo prerušený LibreOffice nesmie dať výsledok: nenulový kód aj s hotovým PDF, a skrátené PDF (bez konca) sa odmietnu
+    before_pdfs = sorted(p.name for p in office.glob("*.pdf"))
+    for label, body in (("nenulový kód", 'cp {o}/vzor.pdf "$out/${{name%.*}}.pdf"; exit 1'),
+                        ("skrátený výstup", 'head -c 40 {o}/vzor.pdf > "$out/${{name%.*}}.pdf"; exit 0')):
+        bad = office / "bin-bad" / "soffice"
+        bad.parent.mkdir(exist_ok=True)
+        bad.write_text("#!/bin/sh\nwhile [ $# -gt 1 ]; do [ \"$1\" = --outdir ] && out=\"$2\"; shift; done\nname=$(basename \"$1\")\n" + body.format(o=office) + "\n")
+        bad.chmod(0o755)
+        rc._OFFICE_SUITES = [rc.OfficeSuite("LibreOffice", "soffice", (str(bad),))]
+        try:
+            rc.make_pdf([str(office / "zmluva č. 1.docx")])
+            refused = False
+        except RuntimeError:
+            refused = True
+        check(refused and sorted(p.name for p in office.glob("*.pdf")) == before_pdfs and not list(office.glob(".rsc-pack-*")),
+              f"dokumenty do PDF: zlyhaný nástroj ({label}) nedá výsledok a nič nezostane")
+    rc._OFFICE_SUITES = None
+    text_one = rc.write_text_free(str(office), "prepis", "text")
+    text_two = rc.write_text_free(str(office), "prepis", "text")
+    check(Path(text_one).name == "prepis.txt" and Path(text_two).name == "prepis 2.txt" and Path(text_two).read_text() == "text\n"
+          and not list(office.glob(".rsc-pack-*")), "prepis a OCR: text sa zapíše do súkromného priečinka a zverejní bez prepísania")
     # Snap nevidí ~/.cache: pracovný priečinok v jeho vlastnom (work_root)
     snap_root = base / "snap-common"
     rc._OFFICE_SUITES = [rc.OfficeSuite("LibreOffice (Snap)", "soffice", (str(fake),), work_root=str(snap_root))]
@@ -6440,6 +6461,27 @@ _shred.state = "succeeded"
 check(not _mounts.used_by_transfer(str(_disk)) and not window.transfers.tasks_on(str(_disk)), "úlohy: po skončení disk nikto nedrží")
 window.warn = _real_warn
 window.transfers.clear_finished()
+
+# Rozdelenie a zmenšenie PDF sa dajú zrušiť (Zrušiť je zapnuté, nástroj dostane udalosť), ostatné rýchle akcie nie
+def _cancellable_work(cancel):
+    cancel.wait(20)
+    raise rc.rsc_pdf.PdfCancelled(rc.T("Zrušené."))
+window.left.run_quick(_cancellable_work, cancellable=True)
+_cancel_task = window.transfers.media_tasks[-1]
+check(_cancel_task.kind == "quick" and _cancel_task.cancellable and _cancel_task.active, "rýchla akcia (PDF rozdelenie, zmenšenie): Zrušiť je zapnuté")
+_cancel_task.cancel()
+check(wait(lambda: _cancel_task.state == "cancelled" and not window.left.quick_running), "rýchla akcia: po zrušení skončí ako zrušená, bez chyby")
+window.transfers.clear_finished()
+check("cancellable=True" in Path(rc.__file__).read_text(encoding="utf-8").split("def quick_pdf_split")[1].split("def quick_pdf_dialog")[0]
+      and "cancellable=True" in Path(rc.__file__).read_text(encoding="utf-8").split("def quick_pdf_compress")[1].split("def quick_pack")[0],
+      "rýchla akcia: rozdelenie aj zmenšenie PDF ju spúšťajú ako zrušiteľnú")
+
+# Text, keď niečo bráni vysunutiu alebo vymazaniu disku: pravdivý pre prenos, ukladanie stôp, rýchlu akciu aj zmes
+_quick_t, _media_t = rc.MediaTask("a", "quick"), rc.MediaTask("b", "media")
+check([rc.work_wait_text([_quick_t]), rc.work_wait_text([_media_t]), rc.work_wait_text([_quick_t, _media_t]), rc.work_wait_text([_quick_t], True)]
+      == [rc.T("Počkajte, kým skončí rýchla akcia."), rc.T("Počkajte, kým skončí ukladanie stôp a titulkov."),
+          rc.T("Počkajte, kým skončí prebiehajúca úloha."), rc.T("Počkajte, kým skončí prebiehajúci prenos.")],
+      "disk: text pri vysúvaní a mazaní hovorí o tom, čo naozaj beží (rýchla akcia, stopy, zmes, prenos)")
 
 # Rýchla akcia je úloha v Prenosoch: vidí ju otázka pri ukončení aj stráž vysunutia a vymazania disku
 _qgate = threading.Event()

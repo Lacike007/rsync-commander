@@ -15,6 +15,7 @@ Texty pre používateľa idú cez T(); volajúci si nastaví vlastný preklad (r
 from __future__ import annotations
 
 import contextlib
+import errno
 import glob
 import ntpath
 import os
@@ -71,6 +72,7 @@ EN_TEXTS = {
     "„%s“ sa nepodarilo zmenšiť (Ghostscript).": "“%s” could not be reduced (Ghostscript).",
     "zmenšené": "reduced",
     "Zrušené.": "Cancelled.",
+    "Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.": "The disk ran out of free space, the edit was stopped and the partial file was deleted.",
 }
 
 ON_WINDOWS = sys.platform == "win32"
@@ -558,6 +560,8 @@ def _pdf_pages_into(path: str, target: str, indexes: list[int], rotate: dict[int
                     os.remove(target)
                 if isinstance(error, RuntimeError):
                     raise
+                if getattr(error, "errno", None) == errno.ENOSPC or looks_disk_full(error):
+                    raise RuntimeError(T("Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.")) from error
                 raise RuntimeError(T("PDF sa nepodarilo zapísať do „%s“.") % os.path.dirname(target) + f" {error}"[:200]) from error
     if rotate:
         # qpdf otáča strany vo výsledku: najprv sa vyberú, potom sa otočia podľa ich nového poradia.
@@ -607,9 +611,24 @@ def pdf_split_space_state(size: int, count: int, free: int) -> str:
     return "warn" if count * size > free else "ok"
 
 
+# Údaj shutil.disk_usage na macOS (APFS) nepočíta „vyčistiteľné“ miesto, ktoré systém uvoľní na požiadanie: pri zdanlivo plnom
+# disku by sa úprava zbytočne odmietla alebo zabila. Tam sa údaj nepovažuje za dôkaz (žiadna kontrola ani poistka) a rozhodne
+# až chyba samotného nástroja. Testy si príznak prepínajú.
+DISK_FIGURE_RELIABLE = sys.platform != "darwin"
+
+
+def looks_disk_full(text: str) -> bool:
+    """Text chyby nástroja (alebo strerror) hovorí o plnom disku: „No space left on device“."""
+    low = str(text).lower()
+    return "no space left" in low or os.strerror(errno.ENOSPC).lower() in low
+
+
 def free_space(folder: str) -> int | None:
     """Voľné miesto v bajtoch, alebo None, keď nie je spoľahlivo známe: chyba, alebo pripojenie, ktoré hlási celkovú veľkosť 0
-    (niektoré sieťové a virtuálne disky) – tam sa kontrola preskočí. Celkom > 0 a voľné 0 je naozaj plný disk (0)."""
+    (niektoré sieťové a virtuálne disky) – tam sa kontrola preskočí; na macOS vždy None (pozri DISK_FIGURE_RELIABLE).
+    Celkom > 0 a voľné 0 je naozaj plný disk (0)."""
+    if not DISK_FIGURE_RELIABLE:
+        return None
     try:
         usage = shutil.disk_usage(folder)
     except OSError:
@@ -995,6 +1014,8 @@ def pdf_compress(paths: list[str], quality: str, cancel: threading.Event | None 
             after = os.path.getsize(built) if os.path.isfile(built) else 0
             if done.returncode != 0 or after <= 0:
                 detail = (done.stderr or done.stdout).strip()[:400]
+                if looks_disk_full(detail):
+                    raise RuntimeError(T("Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal."))
                 raise RuntimeError(T("„%s“ sa nepodarilo zmenšiť (Ghostscript).") % name + ("\n\n" + detail if detail else ""))
             before = os.path.getsize(source)
             if after >= before:
