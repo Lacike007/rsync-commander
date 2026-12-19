@@ -32,6 +32,7 @@ from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox  # noqa: E
 from PySide6.QtGui import QCloseEvent  # noqa: E402
 
 import rsync_commander as rc  # noqa: E402
+from selftest_util import pid_gone  # noqa: E402
 
 WIN = rc.ON_WINDOWS
 if WIN:
@@ -1930,13 +1931,13 @@ if (WIN and rc.windows_heic()) or rc.rsc_pdf.pdf_library():
         rc.images_to_pdf([picture], str(lib_dir / "a.pdf"))
         merged = rc.make_pdf([str(lib_dir / "a.pdf"), str(lib_dir / "fotka.png")])
         pages = len(rc.rsc_pdf.pdf_library().PdfReader(merged).pages)
-        check(pages == 2 and rc.rsc_pdf.pdf_merge_tool() == "pypdf", f"PDF cez pypdf: spojené {pages} strany")
+        check(pages == 2 and rc.pdf_merge_tool() == "pypdf", f"PDF cez pypdf: spojené {pages} strany")
     rc.shutil.which = real_which
 else:
     print("      (HEIC cez Windows a PDF cez pypdf: tu nie sú, preskočené)")
 
 # Dokumenty do PDF cez LibreOffice: náhradný soffice s tými istými prepínačmi (skutočný LibreOffice tu nemusí byť)
-if not WIN and rc.rsc_pdf.pdf_merge_tool():
+if not WIN and rc.pdf_merge_tool():
     from PySide6.QtGui import QImage
     office = base / "office"
     (office / "bin").mkdir(parents=True)
@@ -3536,12 +3537,7 @@ if not WIN:
     os.chmod(_fake, 0o755)
     _t = time.monotonic()
     check(SP.resolve("mini", ssh=_fake, limit=0.5) == ("mini", 22, False) and time.monotonic() - _t < 3, f"ping: falošné ssh s vnukom sa po limite zabije ({time.monotonic() - _t:.1f} s)")
-    time.sleep(0.4)
-    try:
-        os.kill(int(open(_pid).read()), 0); _alive = True
-    except OSError:
-        _alive = False
-    check(not _alive, "ping: zabil sa aj vnuk falošného ssh")
+    check(pid_gone(int(open(_pid).read())), "ping: zabil sa aj vnuk falošného ssh")
     _ev = threading.Event(); threading.Timer(0.3, _ev.set).start(); _t = time.monotonic()
     SP.resolve("mini", _ev, ssh=_fake, limit=20)
     check(time.monotonic() - _t < 3, "ping: zrušená kontrola sa skončí hneď")

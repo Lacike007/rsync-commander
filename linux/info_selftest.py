@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rsc_info  # noqa: E402
+from selftest_util import pid_gone  # noqa: E402
 
 failed = 0
 POSIX = os.name == "posix"
@@ -583,16 +584,11 @@ if GIT and POSIX:
         gc.write_text(f"#!/bin/sh\nsleep 30 &\necho $! > '{pidfile}'\nsleep 30\n"); gc.chmod(0o755)
         t0 = time.monotonic()
         check(rsc_info.run_bounded([str(gc)], 0.5) is None and time.monotonic() - t0 < 4, "run_bounded: visiaci proces s vnukom sa po limite zabije")
-        time.sleep(0.3)
-        def alive(pid):
-            try: os.kill(pid, 0); return True
-            except OSError: return False
-        check(pidfile.exists() and not alive(int(pidfile.read_text())), "run_bounded: zabil sa aj vnuk")
+        check(pidfile.exists() and pid_gone(int(pidfile.read_text())), "run_bounded: zabil sa aj vnuk")
         gc.write_text(f"#!/bin/sh\nsleep 30 &\necho $! > '{pidfile}'\nexit 0\n")
         t0 = time.monotonic()
         check(rsc_info.run_bounded([str(gc)], 20) is None and time.monotonic() - t0 < 6, "run_bounded: vnuk drží rúru po skončení rodiča → po krátkej lehote sa vzdá")
-        time.sleep(0.3)
-        check(not alive(int(pidfile.read_text())), "run_bounded: zabil sa aj vnuk po skončení rodiča")
+        check(pid_gone(int(pidfile.read_text())), "run_bounded: zabil sa aj vnuk po skončení rodiča")
         # texty z repozitára: aj ZWJ/ZWNJ, súkromné znaky, najviac znakov
         check(rsc_info.clean_text("a\u200db\u200cc\ue000d\u202ee") == "abcde" and len(rsc_info.clean_text("x" * 100000)) <= rsc_info.TEXT_CAP, "git: clean_text odstráni C* a obmedzí dĺžku")
         # build: stav s oddielom Git sa pridá za riadky súboru

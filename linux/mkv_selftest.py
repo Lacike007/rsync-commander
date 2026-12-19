@@ -16,6 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rsc_mkv as mkv  # noqa: E402
+from selftest_util import pid_gone  # noqa: E402
 
 failed = 0
 POSIX = os.name == "posix"
@@ -394,13 +395,8 @@ try:
         spawner = fake("spawner", f'sleep 60 &\necho $! > "{pidfile}"\necho "#GUI#progress 1%"\nwait\n')
         stop = threading.Event()
         res = mkv.run_gui([spawner], lambda v: stop.set(), stop)
-        time.sleep(0.3)
         child = int(pidfile.read_text().strip())
-        try:
-            os.kill(child, 0)
-            alive = True
-        except OSError:
-            alive = False
+        alive = not pid_gone(child)
         check(res[3] and not alive, f"zrušenie zabilo aj podproces (pid {child})")
         if alive:
             os.kill(child, 9)
