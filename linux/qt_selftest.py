@@ -6439,7 +6439,10 @@ finally:
 _disk = base / "disk-m1"
 (_disk / "film").mkdir(parents=True)
 _link = base / "odkaz-na-disk"
-os.symlink(_disk / "film", _link)
+if os.name == "nt":   # symbolický odkaz smie na Windowse vytvoriť len správca; prepojenie priečinka (junction) každý
+    subprocess.run(["cmd", "/c", "mklink", "/J", str(_link), str(_disk / "film")], check=True, capture_output=True, timeout=30)
+else:
+    os.symlink(_disk / "film", _link)
 _gate = threading.Event()
 _mounts = rc.NETWORK_MOUNTS
 
