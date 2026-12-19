@@ -617,12 +617,18 @@ enum PDFTools {
     private static func field(secure: Bool, width: CGFloat = 260) -> NSTextField {
         let f: NSTextField = secure ? NSSecureTextField() : NSTextField()
         f.widthAnchor.constraint(equalToConstant: width).isActive = true
+        f.heightAnchor.constraint(equalToConstant: 24).isActive = true   // inak mriežka prvé z dvoch polí stlačí
         return f
     }
 
+    /// Samotest a --dialog-snapshots: hotové okno sa namiesto otvorenia odovzdá sem.
+    nonisolated(unsafe) static var previewAlert: ((NSAlert) -> Void)?
+
     private static func present(_ alert: NSAlert, window: NSWindow?, focus: NSView?, _ done: @escaping (NSApplication.ModalResponse) -> Void) {
+        alert.sizeAccessory()
         alert.layout()
         alert.window.initialFirstResponder = focus
+        if let previewAlert { previewAlert(alert); return }
         if let window { alert.beginKeyedSheet(for: window, completionHandler: done) } else { done(alert.runKeyed()) }
     }
 
@@ -645,7 +651,7 @@ enum PDFTools {
         alert.informativeText = L("Napíšte strany, napríklad 1-3,7. Nové PDF vznikne vedľa originálu, originál ostane.")
         alert.addButton(withTitle: L("Vybrať strany"))
         alert.addButton(withTitle: L("Zrušiť"))
-        let pages = field(secure: false)
+        let pages = NSTextField.singleLine("", width: 260)   // pole priamo v okne musí mať rozmer, inak ho NSAlert neukáže
         pages.placeholderString = "1-3,7"
         alert.accessoryView = pages
         present(alert, window: window, focus: pages) { response in

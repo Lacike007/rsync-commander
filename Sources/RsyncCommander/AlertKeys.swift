@@ -85,14 +85,22 @@ final class AlertKeys {
 }
 
 extension NSAlert {
+    /// Poistka: prvok vložený do okna bez rozmeru (len s obmedzeniami) by NSAlert vykreslil s nulovou výškou, teda neviditeľný.
+    func sizeAccessory() {
+        guard let view = accessoryView, view.frame.width < 1 || view.frame.height < 1 else { return }
+        view.setFrameSize(view.fittingSize)
+    }
+
     /// `runModal()` s ovládaním klávesnicou.
     func runKeyed() -> NSApplication.ModalResponse {
+        sizeAccessory()
         AlertKeys.attach(to: self)
         return runModal()
     }
 
     /// `beginSheetModal(for:)` s ovládaním klávesnicou.
     func beginKeyedSheet(for window: NSWindow, completionHandler: ((NSApplication.ModalResponse) -> Void)? = nil) {
+        sizeAccessory()
         AlertKeys.attach(to: self)
         beginSheetModal(for: window, completionHandler: completionHandler)
     }

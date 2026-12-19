@@ -205,6 +205,17 @@ if let flag = modeFlag("--dialog-snapshots"), flag + 1 < CommandLine.arguments.c
         DeviceWipe.Device(id: "disk5", media: "SD Card Reader", bus: "Secure Digital", size: 63_864_569_856, partitions: [])], window: host)
     wipe.layout()
     window(wipe.window, "wipe-device")
+    for (index, name) in ["split", "pages", "rotate", "lock", "unlock"].enumerated() {
+        PDFTools.previewAlert = { window($0.window, "pdf-" + name) }
+        switch index {
+        case 0: PDFTools.askSplit(lines: ["faktura_2024_03.pdf: 120"], window: nil) {}
+        case 1: PDFTools.askPages(count: 1, window: nil) { _ in }
+        case 2: PDFTools.askRotate(count: 1, window: nil) { _, _ in }
+        case 3: PDFTools.askPassword(count: 1, confirm: true, window: nil) { _ in }
+        default: PDFTools.askPassword(count: 1, confirm: false, window: nil) { _ in }
+        }
+    }
+    PDFTools.previewAlert = nil
     let schedule = ScheduleEditor()
     var options = JobOptions()
     options.sources = [work.appendingPathComponent(names[0]).path]
@@ -2928,11 +2939,52 @@ if modeFlag("--mkv-selftest") != nil {
     exit(failures.isEmpty ? 0 : 1)
 }
 
+/// Okná s voľbami pre PDF: každé pole na písanie a každý výber musí byť v okne naozaj vidieť (nenulová veľkosť, vnútri okna).
+func pdfDialogSelfTest() -> Bool {
+    _ = NSApplication.shared
+    var ok = true
+    func visible(_ alert: NSAlert) -> [String] {
+        guard let content = alert.window.contentView else { return ["okno bez obsahu"] }
+        content.layoutSubtreeIfNeeded()
+        var bad: [String] = [], inputs = 0
+        func walk(_ view: NSView) {
+            let editable = (view as? NSTextField)?.isEditable == true
+            if editable || view is NSPopUpButton {
+                inputs += 1
+                let frame = view.convert(view.bounds, to: content)
+                if view.isHiddenOrHasHiddenAncestor || frame.width < 100 || frame.height < 18 || !content.bounds.contains(frame) || view.visibleRect.height < 18 {
+                    bad.append("\(type(of: view)) \(frame)")
+                }
+            }
+            view.subviews.forEach(walk)
+        }
+        walk(content)
+        return bad + ["počet polí: \(inputs)"]
+    }
+    let dialogs: [(String, Int, () -> Void)] = [
+        ("vybrať strany", 1, { PDFTools.askPages(count: 1, window: nil) { _ in } }),
+        ("vybrať strany z viacerých", 1, { PDFTools.askPages(count: 3, window: nil) { _ in } }),
+        ("otočiť", 2, { PDFTools.askRotate(count: 1, window: nil) { _, _ in } }),
+        ("zamknúť", 2, { PDFTools.askPassword(count: 1, confirm: true, window: nil) { _ in } }),
+        ("odomknúť", 1, { PDFTools.askPassword(count: 1, confirm: false, window: nil) { _ in } })]
+    for (name, count, open) in dialogs {
+        var found: [String] = ["okno sa neukázalo"]
+        PDFTools.previewAlert = { found = visible($0) }
+        open()
+        let good = found == ["počet polí: \(count)"]
+        print("\(good ? "ok  " : "FAIL") okno PDF – \(name): polia je vidieť (\(found.joined(separator: ", ")))")
+        ok = ok && good
+    }
+    PDFTools.previewAlert = nil
+    return ok
+}
+
 if (modeFlag("--pdf-selftest") != nil) {
     pinSlovakForSelfTest()
+    let dialogsVisible = pdfDialogSelfTest()
     let pdfOK = pdfToolsSelfTest()
     let killedOK = quickKilledSelfTest()
-    let ok = pdfOK && killedOK
+    let ok = dialogsVisible && pdfOK && killedOK
     print(ok ? "all passed" : "failed")
     exit(ok ? 0 : 1)
 }
