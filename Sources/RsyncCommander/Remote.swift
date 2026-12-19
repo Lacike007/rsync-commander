@@ -252,6 +252,16 @@ enum SSH {
         "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
+    /// Pomocný príkaz (napr. `df`), ktorý sa nikdy nesmie pýtať: ssh bez hesiel a potvrdení (bez nového okna, aj keď ide
+    /// o server len s heslom – spojenie otvorené výpisom sa použije, inak príkaz tíško zlyhá).
+    static let noPromptOptions = ["-o", "BatchMode=yes"]
+
+    static func noPromptEnvironment() -> [String: String] {
+        var env = environment(host: nil)
+        for key in ["SSH_ASKPASS", "SSH_ASKPASS_REQUIRE", "RSC_SOCK", "RSC_TOKEN", "RSC_HOST", "RSCC_ASKPASS", "DISPLAY"] { env[key] = nil }
+        return env
+    }
+
     /// Bežiaci príkaz na serveri; `cancel()` ukončí ssh (napr. keď sa zatvorí okno, ktoré naň čaká).
     final class Task {
         private let lock = NSLock()
@@ -275,12 +285,12 @@ enum SSH {
 
     /// Spustí príkaz na serveri. `completion` sa volá na hlavnom vlákne (aj po zrušení, s chybovým kódom).
     @discardableResult
-    static func run(host: String, command: String, completion: @escaping (Int32, String) -> Void) -> Task {
+    static func run(host: String, command: String, noPrompt: Bool = false, completion: @escaping (Int32, String) -> Void) -> Task {
         let task = Task()
         DispatchQueue.global(qos: .userInitiated).async {
             let p = Process()
-            p.setExact(tool: SSHCopy.sshTool, arguments: options(for: host) + ["--", host, command])
-            p.environment = environment(host: host)
+            p.setExact(tool: SSHCopy.sshTool, arguments: options(for: host) + (noPrompt ? noPromptOptions : []) + ["--", host, command])
+            p.environment = noPrompt ? noPromptEnvironment() : environment(host: host)
             p.standardInput = FileHandle.nullDevice
             let pipe = Pipe()
             p.standardOutput = pipe

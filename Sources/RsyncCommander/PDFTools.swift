@@ -118,7 +118,8 @@ enum PDFTools {
         if (info.st_mode & S_IFMT) == S_IFDIR {
             let fd = openat(parentFD, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
             if fd >= 0 {
-                if let dir = fdopendir(dup(fd)) {
+                let copy = dup(fd)
+                if copy >= 0, let dir = fdopendir(copy) {
                     var names: [String] = []
                     while let entry = readdir(dir) {
                         let n = withUnsafePointer(to: &entry.pointee.d_name) {
@@ -128,7 +129,7 @@ enum PDFTools {
                     }
                     closedir(dir)
                     for n in names { removeTree(parentFD: fd, name: n) }
-                }
+                } else if copy >= 0 { close(copy) }
                 close(fd)
             }
             unlinkat(parentFD, name, AT_REMOVEDIR)
@@ -143,7 +144,8 @@ enum PDFTools {
         let fd = Darwin.open(folder, O_RDONLY | O_DIRECTORY)
         guard fd >= 0 else { return }
         defer { close(fd) }
-        guard let dir = fdopendir(dup(fd)) else { return }
+        let copy = dup(fd)
+        guard copy >= 0, let dir = fdopendir(copy) else { if copy >= 0 { close(copy) }; return }
         var names: [String] = []
         while let entry = readdir(dir) {
             let n = withUnsafePointer(to: &entry.pointee.d_name) {
@@ -230,10 +232,12 @@ enum PDFTools {
         p.standardError = output
         p.standardInput = FileHandle.nullDevice
         try p.run()
+        QuickWork.register(p)
         let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
         DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
         let data = output.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
+        QuickWork.unregister(p)
         killer.cancel()
         return (p.terminationStatus, String(decoding: data, as: UTF8.self))
     }
@@ -309,9 +313,7 @@ enum PDFTools {
     }
 
     /// Voľné miesto na disku (test ho môže nahradiť).
-    static var freeSpace: (String) -> Int64? = { folder in
-        ((try? FileManager.default.attributesOfFileSystem(forPath: folder)[.systemFreeSize]) as? NSNumber)?.int64Value
-    }
+    static var freeSpace: (String) -> Int64? = { folder in RemoteFree.usableFree(at: folder) }
 
     private static func fmt(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
     /// Veľkosť súboru; odkaz sa nasleduje (veľkosť cieľa, nie odkazu).
@@ -349,6 +351,7 @@ enum PDFTools {
         let fm = FileManager.default
         var made: [String] = []
         for path in paths {
+            try QuickWork.checkCancelled()
             let document = try openReadable(path)
             let count = document.pageCount
             guard count > 0 else { throw Failure(message: L("„\((path as NSString).lastPathComponent)“ nemá žiadne strany.")) }
@@ -386,6 +389,7 @@ enum PDFTools {
     static func extract(_ paths: [String], pages text: String) throws -> [String] {
         var jobs: [(String, PDFDocument, [Int])] = []
         for path in paths {
+            try QuickWork.checkCancelled()
             let document = try openReadable(path)
             do {
                 jobs.append((path, document, try parsePages(text, count: document.pageCount)))
@@ -407,6 +411,7 @@ enum PDFTools {
         guard [90, 180, 270].contains(degrees) else { throw Failure(message: L("Uhol môže byť 90, 180 alebo 270 °.")) }
         var jobs: [(String, PDFDocument, [Int])] = []
         for path in paths {
+            try QuickWork.checkCancelled()
             let document = try openReadable(path)
             let all = Array(0..<document.pageCount)
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -464,6 +469,7 @@ enum PDFTools {
         }
         var jobs: [(String, PDFDocument)] = []
         for path in paths {
+            try QuickWork.checkCancelled()
             let document = try open(path)
             if document.isEncrypted {
                 throw Failure(message: L("„\((path as NSString).lastPathComponent)“ je už zamknuté heslom."))
@@ -506,6 +512,7 @@ enum PDFTools {
         try checkPassword(password)
         var jobs: [(String, PDFDocument)] = []
         for path in paths {
+            try QuickWork.checkCancelled()
             let document = try open(path)
             let name = (path as NSString).lastPathComponent
             guard document.isEncrypted else { throw Failure(message: L("„\(name)“ nie je zamknuté heslom.")) }
@@ -572,6 +579,7 @@ enum PDFTools {
         let fm = FileManager.default
         var made: [String] = []
         for path in paths {
+            try QuickWork.checkCancelled()
             let name = (path as NSString).lastPathComponent
             try checkHeader(path)
             _ = try openReadable(path)

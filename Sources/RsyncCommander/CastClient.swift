@@ -197,7 +197,7 @@ final class CastClient {
     func killNow() {
         stopped = true
         try? input?.close()
-        CastClient.kill(process, wait: 0.3)
+        CastClient.kill(process, wait: 1.5)   // motor na SIGTERM zastaví zariadenie; čaká sa najviac 1,5 s, vráti sa hneď po skončení
     }
 
     private static func kill(_ p: Process?, wait: TimeInterval = 0.2) {

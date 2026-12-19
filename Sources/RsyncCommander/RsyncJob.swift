@@ -1127,7 +1127,8 @@ final class RsyncJob {
                         pct = overflow ? 100 : max(0, min(100, product / total))
                     }
                 } else if legacyTotal > 0 {
-                    pct = Int((Double(legacyDone) + Double(pct) / 100) * 100 / Double(legacyTotal))
+                    let value = (Double(legacyDone) + Double(pct) / 100) * 100 / Double(legacyTotal)
+                    pct = value.isFinite ? Int(max(0, min(100, value))) : pct
                 }
             }
             percent = min(100, max(percent ?? 0, pct))

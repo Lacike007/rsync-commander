@@ -145,6 +145,7 @@ enum Whisper {
         guard let engine = found.engine else { throw Failure(message: found.missing) }
         var made: [String] = []
         for rawPath in paths where isAudio(rawPath) {
+            try QuickWork.checkCancelled()
             // Celá (štandardizovaná) cesta – nástroje nikdy nedostanú meno, ktoré by si vyložili ako URL či prepínač.
             let path = URL(fileURLWithPath: rawPath).standardizedFileURL.path
             let folder = (path as NSString).deletingLastPathComponent
@@ -190,8 +191,10 @@ enum Whisper {
         let err = Pipe()
         p.standardError = err
         try p.run()
+        QuickWork.register(p)
         let data = err.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
+        QuickWork.unregister(p)
         guard p.terminationStatus == 0 else {
             let line = String(decoding: data.suffix(2000), as: UTF8.self).split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
             throw Failure(message: L("\((tool as NSString).lastPathComponent) skončil s chybou \(p.terminationStatus)") + (line.isEmpty ? "" : ": " + line))

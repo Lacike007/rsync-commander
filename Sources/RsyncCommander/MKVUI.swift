@@ -316,6 +316,7 @@ final class MKVController: NSObject {
         guard task == nil else { return }
         let task = ShredTask(title: title, total: 100)
         task.isMedia = true
+        task.paths = [path]
         task.note = L("Pripravujem…")
         self.task = task
         ShredTasks.add(task)
@@ -414,6 +415,9 @@ final class MKVBatchController: NSObject {
             MKVController.offerInstall()
             return
         }
+        // Ten istý film dvakrát (napr. cez zoznam výsledkov) by sa spracoval dvakrát.
+        var seen = Set<String>()
+        let paths = paths.filter { seen.insert($0).inserted }
         let controller = MKVBatchController(paths: paths, window: window, done: done)
         open.append(controller)
         DispatchQueue.global(qos: .userInitiated).async {
@@ -591,6 +595,7 @@ final class MKVBatchController: NSObject {
         closeSheet()
         let task = ShredTask(title: L("Ukladám upravené filmy (\(files.count))"), total: 100)
         task.isMedia = true
+        task.paths = files
         task.note = L("Pripravujem…")
         ShredTasks.add(task)
         let parent = self.parent

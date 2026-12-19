@@ -79,6 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         scheduler.notify = { [weak self] title, body in self?.notify(title: title, body: body) }
         NotificationCenter.default.addObserver(forName: ShredTasks.changed, object: nil, queue: .main) { [weak self] _ in
             self?.updateStatus()
+            // Odložené odpojenie sieťového disku čakalo aj na úlohy mimo prenosov (MKV, rýchle akcie, prepisovanie).
+            NetworkMountTracker.shared.transfersChanged()
         }
         scheduler.changed = { [weak self] in
             self?.transfers?.reload()
@@ -89,7 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let mounts = NetworkMountTracker.shared
         mounts.busyPaths = { [weak self] in
             (self?.jobs ?? []).filter { $0.state.isActive }
-                .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) }
+                .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) } + ShredTasks.activePaths
         }
         mounts.status = { [weak self] text in self?.commander?.showStatus(text) }
         mounts.begin()
@@ -242,7 +244,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // dialógu nezruší nič.
         let wipes = ShredTasks.all.filter { $0.isActive && $0.isDeviceWipe }
         let shredding = ShredTasks.all.filter { $0.isActive && !$0.isDeviceWipe && !$0.isMedia }
-        let media = ShredTasks.all.filter { $0.isActive && $0.isMedia }
+        let media = ShredTasks.all.filter { $0.isActive && $0.isMedia && !$0.isQuick }
+        let quick = ShredTasks.all.filter { $0.isActive && $0.isQuick }
+        let active = jobs.filter { $0.state.isActive }
+        let scheduled = TransferScheduler.shared.pending
+        let asked = QuitFlow.signature(wipes: wipes.map(\.id), shreds: shredding.map(\.id), media: media.map(\.id), quick: quick.map(\.id),
+                                       jobs: active.map(\.id), scheduled: scheduled.map(\.id))
         // Zrušiť sa dá len prepisovanie bez hesla správcu; formátovanie a príkaz s heslom sa zastaviť nedajú.
         let cancellable = wipes.filter { !AdminWipeTasks.ids.contains($0.id) }
         var questions: [() -> Bool] = []
@@ -271,6 +278,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 return alert.runKeyed() == .alertSecondButtonReturn
             }
         }
+        if !quick.isEmpty {
+            questions.append {
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = L("Rýchla akcia ešte beží")
+                alert.informativeText = L("Ak appku ukončíte teraz, rozrobená práca sa preruší: časť súborov ostane nespracovaná a môže ostať neúplný výsledok.")
+                alert.addButton(withTitle: L("Počkať"))
+                alert.addButton(withTitle: L("Zrušiť a ukončiť"))
+                return alert.runKeyed() == .alertSecondButtonReturn
+            }
+        }
         if !shredding.isEmpty {
             questions.append {
                 NSApp.activate(ignoringOtherApps: true)
@@ -283,39 +301,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
                 return alert.runKeyed() == .alertSecondButtonReturn
             }
         }
-        guard QuitFlow.confirmAll(questions) else { return .terminateCancel }
-        if !questions.isEmpty {
-            // Zrušenie z dialógu nikdy nepočíta ako druhá žiadosť „prestať čakať“.
-            cancellable.forEach { $0.cancel(escalating: false) }
-            media.forEach { $0.cancel(escalating: false) }
-            shredding.forEach { $0.cancel(escalating: false) }
-            // Vlákna zrušia po aktuálnom bloku; chvíľu na ne počkáme (najviac ~5 s).
-            let all = cancellable + media + shredding
-            let deadline = Date().addingTimeInterval(media.isEmpty ? 2 : 5)
-            while all.contains(where: { $0.isActive }) && Date() < deadline {
-                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        // Prenosy a naplánované prenosy sa pýtajú tiež PRED akýmkoľvek rušením: „Nechať bežať“ nesmie nechať appku
+        // bežať s už zrušeným vymazaním zariadenia či prepisovaním.
+        if active.isEmpty, let next = scheduled.first, let when = next.nextRun {
+            questions.append {
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = scheduled.count == 1 ? L("Je naplánovaný prenos") : L("Naplánované prenosy (\(scheduled.count))")
+                alert.informativeText = L("Kým je appka vypnutá, naplánované prenosy sa nespustia. Najbližší: „\(next.name)“ \(TransferSchedule.describe(when)). Po ďalšom spustení sa appka na zmeškané opýta.")
+                alert.addButton(withTitle: L("Ukončiť"))
+                alert.addButton(withTitle: L("Nechať bežať"))
+                return alert.runKeyed() == .alertFirstButtonReturn
             }
         }
-        let active = jobs.filter { $0.state.isActive }
-        let scheduled = TransferScheduler.shared.pending
-        if active.isEmpty, let next = scheduled.first, let when = next.nextRun {
-            NSApp.activate(ignoringOtherApps: true)
-            let alert = NSAlert()
-            alert.messageText = scheduled.count == 1 ? L("Je naplánovaný prenos") : L("Naplánované prenosy (\(scheduled.count))")
-            alert.informativeText = L("Kým je appka vypnutá, naplánované prenosy sa nespustia. Najbližší: „\(next.name)“ \(TransferSchedule.describe(when)). Po ďalšom spustení sa appka na zmeškané opýta.")
-            alert.addButton(withTitle: L("Ukončiť"))
-            alert.addButton(withTitle: L("Nechať bežať"))
-            return alert.runKeyed() == .alertFirstButtonReturn ? .terminateNow : .terminateCancel
+        if !active.isEmpty {
+            questions.append {
+                NSApp.activate(ignoringOtherApps: true)
+                let alert = NSAlert()
+                alert.messageText = active.count == 1 ? L("Prebieha prenos") : L("Prebiehajú prenosy (\(active.count))")
+                alert.informativeText = L("Ukončením sa prebiehajúce prenosy zrušia. Neskôr sa dajú spustiť znova a rsync naviaže tam, kde skončil.")
+                alert.addButton(withTitle: L("Ukončiť a zrušiť prenosy"))
+                alert.addButton(withTitle: L("Nechať bežať"))
+                return alert.runKeyed() == .alertFirstButtonReturn
+            }
         }
-        guard !active.isEmpty else { return .terminateNow }
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = active.count == 1 ? L("Prebieha prenos") : L("Prebiehajú prenosy (\(active.count))")
-        alert.informativeText = L("Ukončením sa prebiehajúce prenosy zrušia. Neskôr sa dajú spustiť znova a rsync naviaže tam, kde skončil.")
-        alert.addButton(withTitle: L("Ukončiť a zrušiť prenosy"))
-        alert.addButton(withTitle: L("Nechať bežať"))
-        guard alert.runKeyed() == .alertFirstButtonReturn else { return .terminateCancel }
+        guard QuitFlow.confirmAll(questions) else { return .terminateCancel }
+        // Počas dialógov sa mohlo niečo nové rozbehnúť (alebo skončiť prenos, takže vznikla otázka o naplánovaných): odpovede
+        // by už neplatili, nič sa nezruší a používateľ sa opýta znova.
+        let nowActive = jobs.filter { $0.state.isActive }
+        let nowScheduled = TransferScheduler.shared.pending
+        let now = QuitFlow.signature(
+            wipes: ShredTasks.all.filter { $0.isActive && $0.isDeviceWipe }.map(\.id),
+            shreds: ShredTasks.all.filter { $0.isActive && !$0.isDeviceWipe && !$0.isMedia }.map(\.id),
+            media: ShredTasks.all.filter { $0.isActive && $0.isMedia && !$0.isQuick }.map(\.id),
+            quick: ShredTasks.all.filter { $0.isActive && $0.isQuick }.map(\.id),
+            jobs: nowActive.map(\.id), scheduled: nowScheduled.map(\.id))
+        if QuitFlow.changed(asked: asked, now: now) { return .terminateCancel }
+        if questions.isEmpty { return .terminateNow }
+        // Zrušenie z dialógu nikdy nepočíta ako druhá žiadosť „prestať čakať“.
+        cancellable.forEach { $0.cancel(escalating: false) }
+        media.forEach { $0.cancel(escalating: false) }
+        quick.forEach { $0.cancel(escalating: false) }   // zabije aj nástroj (gs, qpdf…), práca a súbor s heslom sa upracú
+        shredding.forEach { $0.cancel(escalating: false) }
         active.forEach { $0.cancel() }
+        // Vlákna zrušia po aktuálnom bloku; chvíľu na ne počkáme (najviac ~5 s).
+        let all = cancellable + media + quick + shredding
+        let deadline = Date().addingTimeInterval(media.isEmpty && quick.isEmpty ? 2 : 5)
+        while all.contains(where: { $0.isActive }) && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
         return .terminateNow
     }
 
@@ -1352,6 +1386,20 @@ enum SSHFallback {
 /// Poradie otázok pri ukončení appky (čistá funkcia, aby sa dala vyskúšať): pýta sa postupne a skončí pri prvom „počkať“;
 /// true len keď každá odpoveď bola „ukončiť“.
 enum QuitFlow {
+    /// Čo sa pri ukončení pýta: množina značiek úloh, aby sa po dialógoch dalo poznať, že sa stav zmenil.
+    static func signature(wipes: [UUID], shreds: [UUID], media: [UUID], quick: [UUID], jobs: [UUID], scheduled: [UUID]) -> Set<String> {
+        var result = Set<String>()
+        for (kind, ids) in [("wipe", wipes), ("shred", shreds), ("media", media), ("quick", quick), ("job", jobs)] {
+            for id in ids { result.insert(kind + id.uuidString) }
+        }
+        // Naplánované prenosy sa pýtajú len keď nebeží žiadny prenos.
+        if jobs.isEmpty { for id in scheduled { result.insert("sched" + id.uuidString) } }
+        return result
+    }
+
+    /// Objavilo sa niečo, na čo sa používateľ nepýtal.
+    static func changed(asked: Set<String>, now: Set<String>) -> Bool { !now.isSubset(of: asked) }
+
     static func confirmAll(_ questions: [() -> Bool]) -> Bool {
         for ask in questions where !ask() { return false }
         return true

@@ -38,13 +38,15 @@ enum SpaceUsage {
                 let itemName = String(fields[2])
                 guard isPlainName(itemName), seen.insert(itemName).inserted else { continue }
                 types.append((itemName, fields[1] == "D"))
-            } else if let tab = line.firstIndex(of: "\t"), let kilobytes = Int64(line[..<tab]),
+            } else if let tab = line.firstIndex(of: "\t"), let kilobytes = Int64(line[..<tab]), kilobytes >= 0,
                       line[line.index(after: tab)...].hasPrefix("./") {
-                sizes[String(line[line.index(tab, offsetBy: 3)...])] = kilobytes * 1024
+                // Výstup `du` prišiel zo servera: pretečenie sa nezastaví (násobenie ani súčet), veľkosť sa len obmedzí.
+                let (bytes, overflow) = kilobytes.multipliedReportingOverflow(by: 1024)
+                sizes[String(line[line.index(tab, offsetBy: 3)...])] = overflow ? Int64.max / 1_000_000 : min(bytes, Int64.max / 1_000_000)
             }
         }
         let items = types.map { Item(name: $0.name, size: sizes[$0.name] ?? 0, isDirectory: $0.isDirectory) }
-        let total = items.reduce(Int64(0)) { $0 + $1.size }
+        let total = items.reduce(Int64(0)) { $0 &+ $1.size }   // každá položka je najviac Int64.max/10⁶; zdroj má menej než 10⁶ položiek
         return (total, items.sorted { $0.size != $1.size ? $0.size > $1.size : $0.name < $1.name })
     }
 

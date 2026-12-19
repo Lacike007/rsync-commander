@@ -1967,6 +1967,20 @@ enum Translations {
             "Archive",
         "Pracujem…":
             "Working…",
+        "Rýchla akcia: %@":
+            "Quick action: %@",
+        "Rýchla akcia ešte beží":
+            "A quick action is still running",
+        "Ak appku ukončíte teraz, rozrobená práca sa preruší: časť súborov ostane nespracovaná a môže ostať neúplný výsledok.":
+            "If you quit now, the work in progress is interrupted: some files stay unprocessed and an incomplete result may be left behind.",
+        "Kontrolujem voľné miesto na serveri…":
+            "Checking free space on the server…",
+        "Na disku nie je dosť voľného miesta pre nový súbor „%@“ (treba asi %@, voľné je %@).":
+            "There is not enough free space on the disk for the new file “%@” (about %@ needed, %@ free).",
+        "Na disku sa minulo miesto, nový súbor sa nepodarilo dokončiť. Nedokončený súbor sa zmazal.":
+            "The disk ran out of space and the new file could not be completed. The unfinished file was deleted.",
+        "mkvmerge nevytvoril výstupný súbor.":
+            "mkvmerge did not create the output file.",
         "Rýchla akcia sa nepodarila":
             "The quick action failed",
         "sips skončil s chybou %@":
@@ -4049,6 +4063,13 @@ enum Translations {
         "Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT alebo Gemini. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.": "Rsync Commander peut transmettre des fichiers à l’IA que vous utilisez déjà – Claude, ChatGPT ou Gemini. Aucune clé ni configuration nécessaire : l’app ouvre le service dans votre navigateur (ou dans l’app Claude) avec votre question et place les fichiers dans le presse-papiers ; vous les collez (⌘V) ou les faites glisser depuis le panneau. Elle n’envoie rien d’elle-même – c’est vous qui décidez dans la fenêtre de l’IA.",
         "Rsync Commander – inštalácia rsyncu": "Rsync Commander – installation de rsync",
         "Rsync Commander – obľúbené": "Rsync Commander – favoris",
+        "Rýchla akcia: %@": "Action rapide : %@",
+        "Rýchla akcia ešte beží": "Une action rapide est encore en cours",
+        "Ak appku ukončíte teraz, rozrobená práca sa preruší: časť súborov ostane nespracovaná a môže ostať neúplný výsledok.": "Si vous quittez maintenant, le travail en cours est interrompu : certains fichiers ne seront pas traités et un résultat incomplet peut subsister.",
+        "Kontrolujem voľné miesto na serveri…": "Vérification de l’espace libre sur le serveur…",
+        "Na disku nie je dosť voľného miesta pre nový súbor „%@“ (treba asi %@, voľné je %@).": "Il n’y a pas assez d’espace libre sur le disque pour le nouveau fichier « %@ » (environ %@ nécessaires, %@ libres).",
+        "Na disku sa minulo miesto, nový súbor sa nepodarilo dokončiť. Nedokončený súbor sa zmazal.": "Le disque est plein : le nouveau fichier n’a pas pu être terminé. Le fichier inachevé a été supprimé.",
+        "mkvmerge nevytvoril výstupný súbor.": "mkvmerge n’a pas créé le fichier de sortie.",
         "Rýchla akcia sa nepodarila": "L’action rapide a échoué",
         "Rýchle akcie": "Actions rapides",
         "S heslami k serverom vnútri musí mať heslo aspoň %@ znakov.": "Avec des mots de passe de serveur inclus, le mot de passe doit comporter au moins %@ caractères.",
@@ -6046,6 +6067,13 @@ enum Translations {
         "Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT alebo Gemini. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.": "Rsync Commander puede pasar archivos a la IA que ya usas: Claude, ChatGPT o Gemini. No hace falta clave ni configuración: la app abre el servicio en tu navegador (o en la app Claude) con tu pregunta y pone los archivos en el portapapeles, para que los pegues (⌘V) o los arrastres desde el panel. No envía nada por sí sola; tú decides en la ventana de la IA.",
         "Rsync Commander – inštalácia rsyncu": "Rsync Commander – instalando rsync",
         "Rsync Commander – obľúbené": "Rsync Commander – favoritos",
+        "Rýchla akcia: %@": "Acción rápida: %@",
+        "Rýchla akcia ešte beží": "Una acción rápida sigue en curso",
+        "Ak appku ukončíte teraz, rozrobená práca sa preruší: časť súborov ostane nespracovaná a môže ostať neúplný výsledok.": "Si sale ahora, el trabajo en curso se interrumpe: algunos archivos quedarán sin procesar y puede quedar un resultado incompleto.",
+        "Kontrolujem voľné miesto na serveri…": "Comprobando el espacio libre en el servidor…",
+        "Na disku nie je dosť voľného miesta pre nový súbor „%@“ (treba asi %@, voľné je %@).": "No hay espacio libre suficiente en el disco para el archivo nuevo «%@» (hacen falta unos %@, hay %@ libres).",
+        "Na disku sa minulo miesto, nový súbor sa nepodarilo dokončiť. Nedokončený súbor sa zmazal.": "Se agotó el espacio del disco y no se pudo terminar el archivo nuevo. El archivo sin terminar se borró.",
+        "mkvmerge nevytvoril výstupný súbor.": "mkvmerge no creó el archivo de salida.",
         "Rýchla akcia sa nepodarila": "La acción rápida ha fallado",
         "Rýchle akcie": "Acciones rápidas",
         "S heslami k serverom vnútri musí mať heslo aspoň %@ znakov.": "Si incluye contraseñas de servidor, la contraseña debe tener al menos %@ caracteres.",
@@ -8043,6 +8071,13 @@ enum Translations {
         "Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT alebo Gemini. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.": "Rsync Commander umí poslat soubory do AI, kterou už používáte – Claude, ChatGPT nebo Gemini. Není třeba žádný klíč ani nastavování: aplikace otevře okno služby v prohlížeči (nebo v aplikaci Claude) s vaším dotazem a soubory vloží do schránky, odkud je vložíte (⌘V) nebo je přetáhnete z panelu. Sama nic neodesílá – o odeslání rozhodnete vy v okně AI.",
         "Rsync Commander – inštalácia rsyncu": "Rsync Commander – instalace rsyncu",
         "Rsync Commander – obľúbené": "Rsync Commander – oblíbené",
+        "Rýchla akcia: %@": "Rychlá akce: %@",
+        "Rýchla akcia ešte beží": "Rychlá akce ještě běží",
+        "Ak appku ukončíte teraz, rozrobená práca sa preruší: časť súborov ostane nespracovaná a môže ostať neúplný výsledok.": "Pokud aplikaci ukončíte teď, rozdělaná práce se přeruší: část souborů zůstane nezpracovaná a může zůstat neúplný výsledek.",
+        "Kontrolujem voľné miesto na serveri…": "Kontroluji volné místo na serveru…",
+        "Na disku nie je dosť voľného miesta pre nový súbor „%@“ (treba asi %@, voľné je %@).": "Na disku není dost volného místa pro nový soubor „%@“ (potřeba asi %@, volné je %@).",
+        "Na disku sa minulo miesto, nový súbor sa nepodarilo dokončiť. Nedokončený súbor sa zmazal.": "Na disku došlo místo, nový soubor se nepodařilo dokončit. Nedokončený soubor se smazal.",
+        "mkvmerge nevytvoril výstupný súbor.": "mkvmerge nevytvořil výstupní soubor.",
         "Rýchla akcia sa nepodarila": "Rychlá akce se nezdařila",
         "Rýchle akcie": "Rychlé akce",
         "S heslami k serverom vnútri musí mať heslo aspoň %@ znakov.": "S hesly k serverům uvnitř musí mít heslo aspoň %@ znaků.",
@@ -10040,6 +10075,13 @@ enum Translations {
         "Rsync Commander vie poslať súbory do AI, ktorú už používate – Claude, ChatGPT alebo Gemini. Netreba žiadny kľúč ani nastavovanie: appka otvorí okno služby v prehliadači (alebo v appke Claude) s vašou otázkou a súbory dá do schránky, odkiaľ ich vložíte (⌘V) alebo ich pretiahnete z panela. Sama nič neodosiela – o odoslaní rozhodnete vy v okne AI.": "Rsync Commander może przekazać pliki do AI, którego już używasz – Claude, ChatGPT lub Gemini. Bez klucza i bez konfiguracji: aplikacja otwiera usługę w przeglądarce (lub w aplikacji Claude) z Twoim pytaniem i umieszcza pliki w schowku, więc wklejasz je (⌘V) lub przeciągasz z panelu. Sama niczego nie wysyła – decydujesz w oknie AI.",
         "Rsync Commander – inštalácia rsyncu": "Rsync Commander – instalowanie rsync",
         "Rsync Commander – obľúbené": "Rsync Commander – ulubione",
+        "Rýchla akcia: %@": "Szybka akcja: %@",
+        "Rýchla akcia ešte beží": "Szybka akcja nadal trwa",
+        "Ak appku ukončíte teraz, rozrobená práca sa preruší: časť súborov ostane nespracovaná a môže ostať neúplný výsledok.": "Jeśli zakończysz teraz, trwająca praca zostanie przerwana: część plików pozostanie nieprzetworzona i może pozostać niepełny wynik.",
+        "Kontrolujem voľné miesto na serveri…": "Sprawdzam wolne miejsce na serwerze…",
+        "Na disku nie je dosť voľného miesta pre nový súbor „%@“ (treba asi %@, voľné je %@).": "Na dysku nie ma dość wolnego miejsca na nowy plik „%@” (potrzeba około %@, wolne jest %@).",
+        "Na disku sa minulo miesto, nový súbor sa nepodarilo dokončiť. Nedokončený súbor sa zmazal.": "Na dysku zabrakło miejsca, nowego pliku nie udało się dokończyć. Niedokończony plik został usunięty.",
+        "mkvmerge nevytvoril výstupný súbor.": "mkvmerge nie utworzył pliku wyjściowego.",
         "Rýchla akcia sa nepodarila": "Szybka czynność nie powiodła się",
         "Rýchle akcie": "Szybkie czynności",
         "S heslami k serverom vnútri musí mať heslo aspoň %@ znakov.": "Gdy plik zawiera hasła do serwerów, hasło musi mieć co najmniej %@ znaków.",

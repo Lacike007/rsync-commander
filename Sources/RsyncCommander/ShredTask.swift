@@ -27,6 +27,12 @@ final class ShredTask {
     var isDeviceWipe = false
     /// Úloha „Zvukové stopy a titulky“ (MKV): priebeh v percentách (`done` z `total` = 100), text v `note`, výsledok v `resultText`.
     var isMedia = false
+    /// Rýchla akcia nad súbormi (PDF, obrázky, rozpoznanie textu…): ako `isMedia`, ale s vlastným textom pri ukončení appky.
+    var isQuick = false
+    /// Miestne cesty, na ktorých úloha pracuje (zdroje, priečinok): sieťový disk pod nimi sa nesmie vysunúť ani odpojiť.
+    var paths: [String] = []
+    /// Zavolá sa pri zrušení (z ľubovoľného vlákna): zabije nástroj, ktorý úloha spustila.
+    var onCancel: (() -> Void)?
     /// Po zrušenom alebo zlyhanom prepisovaní: `writing` = démon macOS ešte dopisuje a disk je zamknutý (riadok to
     /// ukazuje a tlačidlo Prenosy svieti), `released` = zápisy ustali a disk je odomknutý.
     enum Settling { case none, writing, released }
@@ -57,7 +63,9 @@ final class ShredTask {
         lock.lock()
         cancelRequested = true
         escalation.request(at: Date(), escalating: escalating)
+        let hook = onCancel
         lock.unlock()
+        hook?()
     }
 
     /// Výslovné tlačidlo „Prestať čakať“: platí hneď (bez 2 s odstupu, ten chráni len pred dvojklikom na krížik),
@@ -134,6 +142,72 @@ struct CancelEscalation {
     }
 }
 
+/// Zrušenie rýchlej akcie (v slučke medzi položkami).
+struct QuickCancelled: Error, LocalizedError {
+    var errorDescription: String? { L("Zrušené") }
+}
+
+/// Jedna rýchla akcia (PDF, obrázky, rozpoznanie textu…): nástroje, ktoré spustila, a jej zrušenie. Každá akcia má svoj
+/// token, takže zastavenie jednej (aj v druhom paneli naraz) nezabije nástroje inej.
+final class QuickToken {
+    private let lock = NSLock()
+    private var processes: [Process] = []
+    private var cancelledFlag = false
+
+    var isCancelled: Bool { lock.lock(); defer { lock.unlock() }; return cancelledFlag }
+
+    /// Po `run()`: false = akcia bola medzitým zrušená a proces je už ukončený (volajúci skončí chybou).
+    @discardableResult
+    func register(_ p: Process) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if cancelledFlag { if p.isRunning { p.terminate() }; return false }
+        processes.append(p)
+        return true
+    }
+
+    func unregister(_ p: Process) {
+        lock.lock(); processes.removeAll { $0 === p }; lock.unlock()
+    }
+
+    /// Zabije nástroje tejto akcie; čo po SIGTERM do sekundy neskončí, dostane SIGKILL.
+    func cancel() {
+        lock.lock()
+        cancelledFlag = true
+        let running = processes
+        lock.unlock()
+        for p in running where p.isRunning { p.terminate() }
+        #if !os(Windows)
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1) {
+            for p in running where p.isRunning { kill(p.processIdentifier, SIGKILL) }
+        }
+        #endif
+    }
+}
+
+/// Token akcie patrí vláknu, na ktorom akcia beží (všetky nástroje akcie sa spúšťajú z neho). Nástroj spustený mimo akcie
+/// (napr. zisťovanie verzie z ponuky) sa nesleduje a zrušenie akcie sa ho netýka.
+enum QuickWork {
+    private static let key = "rscQuickToken"
+
+    static var current: QuickToken? { Thread.current.threadDictionary[key] as? QuickToken }
+
+    /// Spustí `body` ako akciu s týmto tokenom (na aktuálnom vlákne).
+    static func with<T>(_ token: QuickToken, _ body: () throws -> T) rethrows -> T {
+        let previous = Thread.current.threadDictionary[key]
+        Thread.current.threadDictionary[key] = token
+        defer { Thread.current.threadDictionary[key] = previous }
+        return try body()
+    }
+
+    /// Po `run()` nástroja. Mimo akcie vždy true.
+    @discardableResult
+    static func register(_ p: Process) -> Bool { current?.register(p) ?? true }
+    static func unregister(_ p: Process) { current?.unregister(p) }
+
+    /// Medzi položkami: zrušená akcia sa zastaví (výsledky hotových položiek ostanú).
+    static func checkCancelled() throws { if current?.isCancelled == true { throw QuickCancelled() } }
+}
+
 /// Zoznam úloh; každá zmena pošle `changed` (na hlavnom vlákne).
 enum ShredTasks {
     static private(set) var all: [ShredTask] = []
@@ -154,6 +228,8 @@ enum ShredTasks {
         NotificationCenter.default.post(name: changed, object: nil)
     }
 
+    /// Cesty, ktoré práve používajú úlohy bežiace mimo prenosov (MKV, rýchle akcie, prepisovanie).
+    static var activePaths: [String] { all.filter { $0.isActive }.flatMap { $0.paths } }
     static var hasActive: Bool { all.contains { $0.isActive } }
     /// Prepisovanie súborov (nie vymazanie zariadenia ani MKV): len to bráni ďalšiemu „Prepísať a zmazať“.
     static var hasActiveShred: Bool { all.contains { $0.isActive && !$0.isMedia } }
