@@ -52,8 +52,8 @@
           <li>Kopírování, přesun, zrcadlení (cíl se stane přesnou kopií, soubory navíc se v něm smažou) a ověření kontrolními součty. Přesun smaže zdroj až po ověření kopie.</li>
           <li>Před přepsáním vypíše soubory, které už v cíli existují a liší se, s velikostmi na obou stranách.</li>
           <li>Pozastavení, zrušení a pokračování přerušených přenosů; rychlostní limit lze měnit za běhu přenosu.</li>
-          <li>Zbývající čas každého přenosu, který počítá sama aplikace (zpočátku pesimisticky, když část cíle už existuje). Nové ve verzi 3.3.0.</li>
-          <li>Průběh v okně, v okně Přenosy a v liště nabídek nebo v oznamovací oblasti; na Macu také na ikoně v Docku a v Terminálu. Tlačítko Přenosy… v hlavním okně je zvýrazněné, dokud něco běží. Nové ve verzi 3.3.0.</li>
+          <li>Zbývající čas každého přenosu, který počítá sama aplikace (zpočátku pesimisticky, když část cíle už existuje).</li>
+          <li>Průběh v okně, v okně Přenosy a v liště nabídek nebo v oznamovací oblasti; na Macu také na ikoně v Docku a v Terminálu. Tlačítko Přenosy… v hlavním okně je zvýrazněné, dokud něco běží.</li>
           <li>Fronta přenosů: když už něco běží, vyberete, zda nový přenos zařadit do fronty, nebo spustit souběžně; čekající přenosy lze spustit hned nebo přesunout ve frontě; jeden soubor lze z běžícího přenosu vynechat.</li>
           <li>Zkouška nanečisto, vzory vyloučení, jen aktualizace, přeskočení existujících, komprese, vlastní argumenty rsyncu a náhled přesného příkazu.</li>
           <li>Porovnání složek s náhledem: u každého souboru vyberete, zda a jakým směrem se přenese.</li>
@@ -66,7 +66,7 @@
         <ul>
           <li>Dva panely: aktivní je zdroj, druhý cíl. Karty v každém panelu, historie zpět a vpřed, rychlý filtr, skok na název psaním.</li>
           <li>Velikosti složek, oblíbené, které lze upravovat (i servery), poslední cíle, připojené svazky.</li>
-          <li>Výchozí počáteční složky levého a pravého panelu; panel, jehož disk zmizí (vytažený flash disk), přejde do své výchozí složky s upozorněním. Nové ve verzi 3.3.0.</li>
+          <li>Výchozí počáteční složky levého a pravého panelu; panel, jehož disk zmizí (vytažený flash disk), přejde do své výchozí složky s upozorněním.</li>
           <li>Panel se obnoví sám, když jiná aplikace změní složku, kterou zobrazuje (místní složky).</li>
           <li>Schránka jako v systémovém správci souborů (kopírovat, vložit, přesunout sem), přetahování mezi panely a z a do systémového správce souborů.</li>
           <li>Otevření souborů ve výchozí aplikaci, náhled mezerníkem, úprava klávesou F4, i u souborů na serveru.</li>
@@ -77,6 +77,7 @@
           <li>Terminál nebo SSH v otevřené složce.</li>
           <li>Světlý a tmavý vzhled, motiv Norton / Volkov Commander, další hotové motivy a vlastní barvy.</li>
           <li>Ikona v liště nabídek (v oznamovací oblasti v Linuxu a Windows), nebo běžná aplikace v Docku.</li>
+          <li>Informace o souboru nebo složce (⌘I na Macu, Alt+Enter na Linuxu a Windows i v <code>rscc ui</code>): cesta, typ, přesná velikost, data, oprávnění a vlastník (ve Windows atributy), cíl odkazu, disk a jeho volné místo. Velikost složky a počty se zjišťují na pozadí; délku, zvukové stopy a titulky videa dodá ffprobe, je-li nainstalován ffmpeg; u obrázků jsou rozměry a datum pořízení. U složky, která je pracovní kopií Gitu, přibude sekce Git: větev, počet commitů před a za podle posledního fetch, počty změněných, připravených a nesledovaných souborů, poslední commit; nikdy nedělá fetch a nespouští filtry ani hooky samotného repozitáře. Servery a archivy ukážou jen to, co ví výpis. Nové ve verzi 3.4.0.</li>
         </ul>
       </div>
     </div>
@@ -94,6 +95,8 @@
           <li>Import míst z FileZilly.</li>
           <li>Síťová sdílení: SMB, AFP a NFS na Macu a v Linuxu, SMB ve Windows.</li>
           <li>Pomocníci pro síťová zařízení: nahrávání a stahování přes TFTP (firmware, konfigurace) a sériová konzole přes USB kabel.</li>
+          <li>Volné místo v patičce panelu: u serverů přes SSH (zjišťuje se příkazem <code>df</code> na pozadí přes otevřené spojení, bez ptaní na heslo; neodpoví-li server do 5 sekund, nezobrazí se nic), ale také u USB flash disků, síťových disků a u otevřeného archivu je to disk, na kterém leží. Před nahráním většího objemu, než je volné místo, upozorní okno s volbou Přesto pokračovat. Ve Windows server, který přijímá jen heslo (bez klíče), volné místo neukáže. Nové ve verzi 3.4.0.</li>
+          <li>Okno Připojit se k serveru ukáže, zda port SSH serveru odpovídá (obyčejné spojení, bez přihlášení, nic se neodesílá); server za skokovým serverem se neověřuje. Nové ve verzi 3.4.0.</li>
         </ul>
       </div>
       <div class="pane">
@@ -109,10 +112,13 @@
           <li>Rozpoznání textu (OCR) v obrázcích a naskenovaných PDF; běží jen na tomto počítači (Mac: Vision, Windows: Windows OCR, Linux: tesseract).</li>
           <li>Přepis řeči na text u zvuku a videa místním whisper.cpp; nic se nenahrává. Modely se stahují a spravují v Nastavení.</li>
           <li>Přepsat a smazat (F8): soubory se před odstraněním přepíšou. Spolehlivé na flash discích, paměťových kartách a pevných discích; na discích SSD, souborových systémech s copy-on-write, síťových discích a cloudových složkách aplikace upřímně řekne, že nic nezaručuje. Průběh je vidět v okně Přenosy.</li>
-          <li>Vymazání celého flash disku, karty nebo externího disku: vyberete způsob, <em>jen formátovat (rychle)</em>, nebo <em>přepsat všechno a formátovat (pomalu, výchozí)</em>. Nabízejí se flash disky, karty a externí USB pevné disky a SSD, nikdy interní, systémové nebo zálohovací disky, do 2 TiB. Nové ve verzi 3.3.0: výběr způsobu a externí disky. Také <code>rscc wipe-device</code>.</li>
-          <li>Přejmenování flash disku, karty nebo externího disku: změní se jen název svazku, bez formátování; dialog zkontroluje název podle pravidel souborového systému. Nové ve verzi 3.3.0. Také <code>rscc label-device</code>.</li>
+          <li>Vymazání celého flash disku, karty nebo externího disku: vyberete způsob, <em>jen formátovat (rychle)</em>, nebo <em>přepsat všechno a formátovat (pomalu, výchozí)</em>. Nabízejí se flash disky, karty a externí USB pevné disky a SSD, nikdy interní, systémové nebo zálohovací disky, do 2 TiB. Také <code>rscc wipe-device</code>.</li>
+          <li>Přejmenování flash disku, karty nebo externího disku: změní se jen název svazku, bez formátování; dialog zkontroluje název podle pravidel souborového systému. Také <code>rscc label-device</code>.</li>
           <li>Vysypání Koše z nabídky Soubor (Linux, Windows).</li>
           <li>Okno Pomocné nástroje: ukazuje, které pomocné programy jsou nainstalované, k čemu slouží a jaký příkaz je nainstaluje.</li>
+          <li>Nástroje pro PDF: rozdělit na strany, vybrat strany, otočit, zmenšit, zamknout heslem pro otevření a odemknout; výsledkem je nový soubor vedle originálu. Na Macu to dělá PDFKit, na Linuxu a ve Windows knihovna pypdf (ve Windows přibalená) nebo qpdf; zmenšení potřebuje Ghostscript (AGPL), pokud si ho nainstalujete, a aplikace ho jen volá. Také <code>rscc pdf</code> a F9 v <code>rscc ui</code>. Nové ve verzi 3.4.0.</li>
+          <li>Zvukové stopy a titulky filmů MKV (i MKA, MKS, WebM): odškrtněte dabingy a titulky, které nechcete, zvolte výchozí stopy a uložte nový soubor vedle originálu, nebo uložte titulky zvlášť. Více filmů najednou s jedním výběrem jazyků. Práce běží jako řádek v Přenosech a dá se zastavit. Potřebuje MKVToolNix, který aplikace jen volá a nepřibaluje. Také <code>rscc mkv</code> a F9 v <code>rscc ui</code>. Nové ve verzi 3.4.0.</li>
+          <li>Poslat do TV nebo projektoru bez kabelu: videa, hudba, fotky, PDF a prezentace jdou na zařízení DLNA/UPnP a Chromecast ve stejné síti; zařízení se najdou sama. Soubory se podávají jen tomu zařízení z jednorázové adresy a přehrávání se ovládá z počítače (pauza, ±10 s, ±1 min, skok na čas, předchozí a další, hlasitost). Co zařízení nepřehraje, převede ffmpeg. Pro projektory jen s Miracastem je tu Zrcadlit obrazovku (panel Cast ve Windows, AirPlay na Macu, GNOME Network Displays na Linuxu). Také <code>rscc cast</code> a F9 v <code>rscc ui</code>. Nové ve verzi 3.4.0.</li>
         </ul>
       </div>
     </div>
@@ -133,10 +139,10 @@
       <div class="pane">
         <div class="pane-title">Terminál</div>
         <ul>
-          <li><code>rscc</code> (balíček <code>rsync-commander-cli</code> na linuxových serverech): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, policy, mcp, ui. Stejné jádro, oblíbené i hesla jako v okně.</li>
+          <li><code>rscc</code> (balíček <code>rsync-commander-cli</code> na linuxových serverech): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, cast, pdf, mkv, policy, mcp, ui. Stejné jádro, oblíbené i hesla jako v okně. cast, pdf a mkv jsou nové.</li>
           <li>Určeno pro skripty a cron: návratové kódy (0 hotovo, 1 chyba, 2 rozdíly, 3 chybné použití, 4 server nedostupný, 130 přerušeno), průběh v <code>--json</code>, <code>--dry-run</code>, <code>--yes</code> pro zrcadlení bez terminálu.</li>
           <li><code>rscc rm</code> maže do Koše, trvale (<code>--permanent</code>), nebo s přepsáním (<code>--overwrite</code>).</li>
-          <li><code>rscc ui</code>: dva panely jako v Midnight Commanderu, i přes ssh. Kopírování, přesun, přejmenování, nová složka, mazání (i s přepsáním), fronta, archivy jako složky, porovnání, hromadné přejmenování, duplicity, kontrolní součty, hledání souborů, TFTP, sériová konzole, zrcadlení, ověření, čtyři barevné motivy.</li>
+          <li><code>rscc ui</code>: dva panely jako v Midnight Commanderu, i přes ssh. Kopírování, přesun, přejmenování, nová složka, mazání (i s přepsáním), fronta, archivy jako složky, porovnání, hromadné přejmenování, duplicity, kontrolní součty, hledání souborů, TFTP, sériová konzole, zrcadlení, ověření, čtyři barevné motivy. Ve verzi 3.4.0 přibyly informace o souboru, Poslat do TV, nástroje pro PDF a zvukové stopy a titulky MKV.</li>
           <li>Hlášení v jazyce aplikace; názvy souborů ze serverů se vypisují s escapovanými řídicími znaky.</li>
           <li>Linux, macOS a Windows; na Macu vyžaduje Python 3.</li>
         </ul>
@@ -155,7 +161,7 @@
           <li>S vlastním klíčem API (Claude, OpenAI, Gemini) nebo vlastním serverem (Ollama, LM Studio) se odpovědi zobrazí v aplikaci. Klíče se ukládají v systémové peněžence, nikdy v souboru s nastavením.</li>
           <li>Co s vybraným? (AI): řeknete, co chcete, a AI navrhne nejvýše šest kroků z pevného seznamu (ZIP, PDF, převod obrázků, rozpoznání textu, kontrolní součty, nová složka, přejmenování, kopie do druhého panelu). Odesílají se jen názvy, druhy a velikosti. Vidíte každý krok, co nechcete, odškrtnete, a nic se nemaže ani nepřepisuje.</li>
           <li>Roztřídění složky (AI) s možností vrácení, shrnutí porovnání složek, vysvětlení neúspěšného přenosu, návrh názvů v Hromadném přejmenování a vyplnění formulářů z věty (hledání souborů, vyloučení, plán).</li>
-          <li>Server MCP (<code>rscc mcp</code>): Claude Desktop a Claude Code mohou procházet, hledat, porovnávat, počítat kontrolní součty, kopírovat a ověřovat a číst, který přenos selhal a proč. Přesun a zrcadlení jen s <code>--allow-changes</code>. Nikdy nečte ani nezapisuje místa s přihlašovacími údaji (klíče SSH a GPG, tokeny, profily prohlížečů, úložiště hesel, historie shellu) ani místa přihlášení a spouštění a rozpozná je podle umístění i podle identity souboru, nejen podle názvu. Výchozí režim zůstává v domovské složce, dočasné složce a na externích discích. Servery jen přes SSH, nikdy přes démona rsync. Hesla k serverům pocházejí jen ze systémové peněženky. Přenosy spuštěné AI se zruší, když se odpojí. Pro verzi 3.3.0 zpevněno v 17 nezávislých kolech kontroly.</li>
+          <li>Server MCP (<code>rscc mcp</code>): Claude Desktop a Claude Code mohou procházet, hledat, porovnávat, počítat kontrolní součty, kopírovat a ověřovat a číst, který přenos selhal a proč. Přesun a zrcadlení jen s <code>--allow-changes</code>. Nikdy nečte ani nezapisuje místa s přihlašovacími údaji (klíče SSH a GPG, tokeny, profily prohlížečů, úložiště hesel, historie shellu) ani místa přihlášení a spouštění a rozpozná je podle umístění i podle identity souboru, nejen podle názvu. Výchozí režim zůstává v domovské složce, dočasné složce a na externích discích. Servery jen přes SSH, nikdy přes démona rsync. Hesla k serverům pocházejí jen ze systémové peněženky. Přenosy spuštěné AI se zruší, když se odpojí. Pro verzi 3.3.0 zpevněno v 17 nezávislých kolech kontroly. Znatelně rychlejší hledání a spouštění přenosů; co je chráněno, se nezměnilo. Nové ve verzi 3.4.0.</li>
           <li>Server MCP neumí vymazat zařízení ani spustit přenos server na server.</li>
         </ul>
       </div>
@@ -163,12 +169,12 @@
         <div class="pane-title">Bezpečnost</div>
         <ul>
           <li>Ochrana před ztrátou dat: před přenosem aplikace mimo jiné zkontroluje, že cíl není samotný zdroj, že zrcadlení nezačíná z prázdného zdroje (což by smazalo všechno v cíli), a zvlášť hlídá přesun přes ssh a seznamy vzniklé porovnáním složek.</li>
-          <li>Přesun nikdy nesmaže symbolické odkazy ve zdroji, které nezkopíroval (zjištěno při testování na rsyncu dodávaném s macOS). Nové ve verzi 3.3.0 pro přesun přes MCP.</li>
+          <li>Přesun nikdy nesmaže symbolické odkazy ve zdroji, které nezkopíroval (zjištěno při testování na rsyncu dodávaném s macOS).</li>
           <li>Zrcadlení se před mazáním zeptá; ve skriptu vyžaduje <code>--yes</code>.</li>
           <li>Bezpečnost síťových disků (Mac): přenos nikdy nezapisuje na tento počítač místo zmizelého síťového svazku; svazky, které aplikace připojila, se odpojí před uspáním a při změně sítě; aplikace se nikdy nepřipojuje znovu sama.</li>
           <li>Klíče hostitelů se nikdy nepřijímají naslepo: u neznámého serveru se aplikace zeptá a při přenosu server na server se předá klíč, který váš počítač už zná.</li>
           <li>Uložená hesla: jen v systémové peněžence, vydávají se pouze ssh, které aplikace sama spustila, na Macu volitelně přes Touch ID; správce může uložená hesla zakázat pro celý počítač.</li>
-          <li>Po zrušeném nebo neúspěšném přepsání zařízení aplikace nechá disk zamčený, dokud macOS opravdu nepřestane zapisovat, a okno Přenosy řekne, kdy je možné disk formátovat. Nové ve verzi 3.3.0.</li>
+          <li>Po zrušeném nebo neúspěšném přepsání zařízení aplikace nechá disk zamčený, dokud macOS opravdu nepřestane zapisovat, a okno Přenosy řekne, kdy je možné disk formátovat.</li>
           <li>Vymazání a přejmenování zařízení znovu ověří identitu zařízení (sériové číslo, velikost, model, oddíly) před každým nevratným krokem; potvrdíte malým součtem poté, co uvidíte celý řádek zařízení.</li>
           <li>Podepsané aktualizace: Windows ověří podpis staženého instalátoru; linuxové balíčky pocházejí z podepsaného repozitáře apt; instalační skript kontroluje podepsaný manifest a kontrolní součty SHA-256. Na Macu aplikace nikdy sama nic nestahuje ani neinstaluje.</li>
           <li>Názvy serverů, cesty ke klíčům a vzory vyloučení se před použitím kontrolují; názvy začínající pomlčkou se odmítají všude.</li>
@@ -187,6 +193,7 @@
           <li>Instalace jedním řádkem pro macOS a Linux; instalátor pro Windows; repozitář apt; balíčky <code>.deb</code> včetně balíčku jen pro terminál; tar.gz pro další distribuce.</li>
           <li>Aktualizace: jedno kliknutí ve Windows, systémový aktualizátor v Linuxu, nový zip na Macu; denní kontrola nové verze, kterou lze vypnout.</li>
           <li>Zdarma a s otevřeným kódem (MIT).</li>
+          <li>Přenosné verze pro Windows (zip) a Linux (tar.gz): rozbalit a spustit, i z USB flash disku. Nastavení, oblíbené, logy a modely pro převod řeči zůstanou ve složce <code>data</code> vedle programu, uložená hesla k serverům jsou ve výchozím stavu vypnutá a aplikace o nové verzi jen řekne, sama nic neaktualizuje. Každá je i v menší verzi jen pro terminál (<code>rscc</code> se dvěma panely, bez okna). Verze s oknem pro Linux potřebuje PySide6 z distribuce. Balíčky pro Windows jsou také menší než dřív. Nové ve verzi 3.4.0.</li>
         </ul>
       </div>
       <div class="pane">

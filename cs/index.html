@@ -51,11 +51,11 @@
         na otázky o nich, s vlastním klíčem nebo s modelem na vašem počítači.</p>
       <p class="cta">
         <a class="button" id="hero-download" href="#download"
-           data-macos="Stáhnout pro macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/RsyncCommander.zip"
-           data-windows="Stáhnout pro Windows" data-windows-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/rsync-commander-3.3.0-windows-x64-setup.exe"
+           data-macos="Stáhnout pro macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/RsyncCommander.zip"
+           data-windows="Stáhnout pro Windows" data-windows-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-windows-x64-setup.exe"
            data-linux="Nainstalovat na Linux" data-linux-href="#install">Stáhnout</a>
         <a class="other" href="#download">Jiné systémy</a>
-        <span class="version">Verze 3.3.0, zdarma a s otevřeným kódem (MIT)</span>
+        <span class="version">Verze 3.4.0, zdarma a s otevřeným kódem (MIT)</span>
       </p>
     </div>
     <figure class="hero-shot">
@@ -102,7 +102,7 @@
             Gemini v prohlížeči, nebo otevře Claude Code, Gemini CLI či Codex ve složce.</p>
           <p class="privacy">AI je vypnutá, dokud ji nezapnete, a soubory se odešlou až po kliknutí na Odeslat.</p>
         </div>
-        <figure><img src="../assets/screenshots/cs/settings-ai.png" width="864" height="680" loading="lazy"
+        <figure><img src="../assets/screenshots/cs/settings-ai.png" width="611" height="691" loading="lazy"
              alt="Nastavení, AI s klíčem: služba, klíč a model"></figure>
       </div>
     </div>
@@ -133,11 +133,13 @@
           <dt>Přenosy, na které se můžete spolehnout</dt>
           <dd>Kopírování, přesun a zrcadlení s ověřením kontrolními součty. Pozastavení, zrušení a navázání, limit rychlosti měnitelný za běhu.</dd>
           <dt>Servery přes SSH</dt>
-          <dd>Procházení, nahrávání a stahování přímo v panelu, přenos ze serveru na server a síťová sdílení SMB, AFP a NFS.</dd>
+          <dd>Procházení, nahrávání a stahování přímo v panelu, přenos ze serveru na server a síťová sdílení SMB, AFP a NFS. V patičce je volné místo serveru a okno Připojit se k serveru ukáže, zda jeho port SSH odpovídá.</dd>
           <dt>Nástroje</dt>
-          <dd>Porovnání složek a souborů, hledání souborů a duplicit, kontrolní součty, co zabírá místo, hromadné přejmenování.</dd>
+          <dd>Porovnání složek a souborů, hledání souborů a duplicit, kontrolní součty, co zabírá místo, hromadné přejmenování, informace o souboru nebo složce (i stav Gitu).</dd>
           <dt>Plánované zálohy</dt>
           <dd>V daný čas, každý den nebo ve vybrané dny, se starými verzemi stranou nebo snímky s datem.</dd>
+          <dt>PDF a filmy</dt>
+          <dd>Rozdělit, vybrat strany, otočit, zmenšit, zamknout a odemknout PDF. Ponechat vybrané zvukové stopy a titulky filmů MKV, i u více filmů najednou. Bezplatné Ghostscript a MKVToolNix aplikace jen volá, nepřibaluje.</dd>
         </dl>
       </div>
       <div class="pane">
@@ -145,6 +147,8 @@
         <dl>
           <dt>Přepsat a smazat</dt>
           <dd>Smazání souborů tak, aby se těžko obnovovaly (<code>F8</code>), vymazání celého USB flash disku, paměťové karty nebo externího disku (jen naformátovat, nebo nejdřív přepsat), případně jeho přejmenování.</dd>
+          <dt>TV a projektor</dt>
+          <dd>Videa, hudbu, fotky a prezentace pošlete do TV nebo projektoru bez kabelu (DLNA, Chromecast) a ovládáte je z počítače; Zrcadlit obrazovku pro zařízení s Miracastem a AirPlay.</dd>
           <dt>Terminál</dt>
           <dd><code>rscc</code> do skriptů a cronu a <code>rscc ui</code> se dvěma panely jako v mc, i přes ssh.</dd>
           <dt>Síťová zařízení</dt>
@@ -157,11 +161,8 @@
     <p class="more"><a href="features.html">Všechno, co umí</a> · <a href="features.html#testing">Jak se testuje</a></p>
 
     <div class="news">
-      <h3>Novinky ve verzi 3.3</h3>
-      <p>Přejmenování USB flash disku, karty nebo externího disku (jen název, soubory zůstanou), volba způsobu při vymazání
-        celého zařízení (jen naformátovat, nebo nejdřív přepsat; i externí USB pevné disky a SSD), výchozí složky
-        obou panelů, zbývající čas u každého přenosu a důkladnější ochrana klíčů, hesel a systémových složek,
-        když s vašimi soubory pracuje asistent AI. <a href="https://github.com/Lacike007/rsync-commander/releases/latest">Poznámky k vydání</a></p>
+      <h3>Novinky ve verzi 3.4</h3>
+      <p>Informace o souboru nebo složce (u pracovní kopie Gitu i jeho stav), poslat do TV nebo projektoru bez kabelu, nástroje pro PDF (rozdělit, vybrat strany, otočit, zmenšit, zamknout, odemknout), zvukové stopy a titulky filmů MKV, volné místo u serverů, USB flash disků, síťových disků a archivů, údaj, zda port SSH serveru odpovídá, přenosné verze pro Windows a Linux, menší balíčky pro Windows a rychlejší server MCP. <a href="https://github.com/Lacike007/rsync-commander/releases/latest">Poznámky k vydání</a></p>
     </div>
   </div>
 </section>
@@ -177,6 +178,16 @@
         <figcaption><strong>MCP</strong> pro Claude Desktop a Claude Code</figcaption></figure>
       <figure><img src="../assets/screenshots/cs/tools.png" alt="Nabídka Nástroje" loading="lazy">
         <figcaption><strong>Nabídka Nástroje</strong></figcaption></figure>
+      <figure><img src="../assets/screenshots/cs/info.png" alt="Informace o videu: délka, rozlišení, zvukové stopy, titulky" loading="lazy">
+        <figcaption><strong>Informace</strong> o souboru (Alt+Enter), tady video</figcaption></figure>
+      <figure><img src="../assets/screenshots/cs/info-folder.png" alt="Informace o složce se stavem Git" loading="lazy">
+        <figcaption><strong>Informace o složce</strong> s větví a změnami Git</figcaption></figure>
+      <figure><img src="../assets/screenshots/cs/send-tv.png" alt="Poslat do TV nebo projektoru: seznam zařízení" loading="lazy">
+        <figcaption><strong>Poslat do TV nebo projektoru</strong> bez kabelu</figcaption></figure>
+      <figure><img src="../assets/screenshots/cs/pdf-menu.png" alt="Pravé tlačítko: Rychlé akce, PDF" loading="lazy">
+        <figcaption><strong>Nástroje PDF</strong> v Rychlých akcích</figcaption></figure>
+      <figure><img src="../assets/screenshots/cs/mkv-tracks.png" alt="Zvukové stopy a titulky filmu MKV" loading="lazy">
+        <figcaption><strong>Zvukové stopy a titulky</strong> filmů MKV</figcaption></figure>
       <figure><img src="../assets/screenshots/cs/compare.png" alt="Porovnání složek" loading="lazy">
         <figcaption><strong>Porovnání složek</strong>, směr u každého souboru</figcaption></figure>
       <figure><img src="../assets/screenshots/cs/space.png" alt="Co zabírá místo" loading="lazy">
@@ -196,14 +207,14 @@
 <section id="download">
   <div class="wrap">
     <h2>Stáhnout</h2>
-    <p class="intro">Verze 3.3.0. Aktualizace přicházejí tak, jak je na daném systému zvykem: ve Windows
+    <p class="intro">Verze 3.4.0. Aktualizace přicházejí tak, jak je na daném systému zvykem: ve Windows
       jedním kliknutím, na Linuxu s aktualizacemi systému, na Macu nový zip.</p>
     <div class="systems">
       <div class="system" id="dl-macos">
         <h3 data-mine="váš systém">macOS</h3>
         <p>macOS 13 nebo novější, Apple silicon i Intel.</p>
         <ul>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/RsyncCommander.zip">Stáhnout aplikaci (zip)</a>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/RsyncCommander.zip">Stáhnout aplikaci (zip)</a>
             <span class="file">RsyncCommander.zip</span></li>
         </ul>
         <p>Nebo jedním příkazem, viz <a href="#install">Instalace</a>.</p>
@@ -213,8 +224,12 @@
         <h3 data-mine="váš systém">Windows</h3>
         <p>Windows 10 nebo 11, 64bitový. Nejsou třeba práva správce.</p>
         <ul>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/rsync-commander-3.3.0-windows-x64-setup.exe">Stáhnout instalátor</a>
-            <span class="file">rsync-commander-3.3.0-windows-x64-setup.exe</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-windows-x64-setup.exe">Stáhnout instalátor</a>
+            <span class="file">rsync-commander-3.4.0-windows-x64-setup.exe</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-windows-x64-portable.zip">Přenosná, bez instalace (zip)</a>
+            <span class="file">rsync-commander-3.4.0-windows-x64-portable.zip</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-windows-x64-cli-portable.zip">Jen terminál, přenosná (zip)</a>
+            <span class="file">rsync-commander-3.4.0-windows-x64-cli-portable.zip</span></li>
         </ul>
         <p>Další aktualizace: Nápověda → Zkontrolovat aktualizace… → Aktualizovat nyní.</p>
         <p class="first-run"><b>První spuštění:</b> instalátor zatím není digitálně podepsaný, proto Windows zobrazí okno „Windows ochránil váš počítač“. Klikněte na <b>Další informace → Přesto spustit</b>. <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.md#windows">Postup krok za krokem (anglicky)</a></p>
@@ -223,15 +238,19 @@
         <h3 data-mine="váš systém">Linux</h3>
         <p>Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22 (stejný základ jako Ubuntu 24.04), x86_64. Jednořádkový příkaz v části <a href="#install">Instalace</a> funguje na všech.</p>
         <ul>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/rsync-commander-3.3.0-linux-x86_64.tar.gz">Jiné distribuce (tar.gz)</a>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-linux-x86_64.tar.gz">Jiné distribuce (tar.gz)</a>
             <span class="file">uvnitř ./install.sh</span></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.3.0">Balíčky .deb</a></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.4.0">Balíčky .deb</a></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-linux-x86_64-portable.tar.gz">Přenosná, běží na místě (tar.gz)</a>
+            <span class="file">rsync-commander-3.4.0-linux-x86_64-portable.tar.gz</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-linux-x86_64-cli-portable.tar.gz">Jen terminál, přenosná (tar.gz)</a>
+            <span class="file">rsync-commander-3.4.0-linux-x86_64-cli-portable.tar.gz</span></li>
         </ul>
       </div>
     </div>
-    <p class="checks">Kontrolní součty SHA-256 všech souborů jsou v <a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.3.0">poznámkách k vydání</a>.
+    <p class="checks">Kontrolní součty SHA-256 všech souborů jsou v <a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.4.0">poznámkách k vydání</a>.
       Instalátor pro Windows obsahuje rsync, OpenSSH a další programy GPL z MSYS2; jejich zdrojové kódy jsou v
-      <a href="https://github.com/Lacike007/rsync-commander-sources/releases/tag/v3.3.0">rsync-commander-sources</a>.</p>
+      <a href="https://github.com/Lacike007/rsync-commander-sources/releases/tag/v3.4.0">rsync-commander-sources</a>.</p>
   </div>
 </section>
 

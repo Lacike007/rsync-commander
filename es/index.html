@@ -51,11 +51,11 @@
         seleccionados y responde preguntas sobre ellos, con tu propia clave o con un modelo en tu ordenador.</p>
       <p class="cta">
         <a class="button" id="hero-download" href="#download"
-           data-macos="Descargar para macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/RsyncCommander.zip"
-           data-windows="Descargar para Windows" data-windows-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/rsync-commander-3.3.0-windows-x64-setup.exe"
+           data-macos="Descargar para macOS" data-macos-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/RsyncCommander.zip"
+           data-windows="Descargar para Windows" data-windows-href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-windows-x64-setup.exe"
            data-linux="Instalar en Linux" data-linux-href="#install">Descargar</a>
         <a class="other" href="#download">Otros sistemas</a>
-        <span class="version">Versión 3.3.0, gratuito y de código abierto (MIT)</span>
+        <span class="version">Versión 3.4.0, gratuito y de código abierto (MIT)</span>
       </p>
     </div>
     <figure class="hero-shot">
@@ -102,7 +102,7 @@
             ChatGPT o Gemini en el navegador, o abre Claude Code, Gemini CLI o Codex en la carpeta.</p>
           <p class="privacy">La IA está desactivada hasta que la actives y los archivos solo salen al pulsar Enviar.</p>
         </div>
-        <figure><img src="../assets/screenshots/es/settings-ai.png" width="864" height="680" loading="lazy"
+        <figure><img src="../assets/screenshots/es/settings-ai.png" width="805" height="691" loading="lazy"
              alt="Ajustes, IA con clave: servicio, clave y modelo"></figure>
       </div>
     </div>
@@ -133,11 +133,13 @@
           <dt>Transferencias fiables</dt>
           <dd>Copiar, mover y espejo con verificación por suma de comprobación. Pausa, cancelación y reanudación, y un límite de velocidad que se puede cambiar sobre la marcha.</dd>
           <dt>Servidores por SSH</dt>
-          <dd>Explorar, subir y descargar directamente en un panel, transferencia de servidor a servidor y recursos compartidos de red SMB, AFP y NFS.</dd>
+          <dd>Explorar, subir y descargar directamente en un panel, transferencia de servidor a servidor y recursos compartidos de red SMB, AFP y NFS. El pie del panel muestra el espacio libre del servidor, y la ventana Conectar al servidor indica si su puerto SSH responde.</dd>
           <dt>Herramientas</dt>
-          <dd>Comparar carpetas y archivos, buscar archivos y duplicados, sumas de comprobación, qué ocupa espacio, renombrado por lotes.</dd>
+          <dd>Comparar carpetas y archivos, buscar archivos y duplicados, sumas de comprobación, qué ocupa espacio, renombrado por lotes, información de un archivo o una carpeta (con el estado de Git).</dd>
           <dt>Copias de seguridad programadas</dt>
           <dd>A una hora, a diario o en los días elegidos, conservando las versiones antiguas aparte o con instantáneas fechadas.</dd>
+          <dt>PDF y películas</dt>
+          <dd>Dividir, extraer páginas, girar, reducir, proteger con contraseña y desbloquear PDF. Conservar las pistas de audio y los subtítulos elegidos de películas MKV, también de varias a la vez. Los programas gratuitos Ghostscript y MKVToolNix solo se llaman, no se incluyen.</dd>
         </dl>
       </div>
       <div class="pane">
@@ -145,6 +147,8 @@
         <dl>
           <dt>Sobrescribir y eliminar</dt>
           <dd>Eliminar archivos de modo que sean difíciles de recuperar (<code>F8</code>), borrar un lápiz USB, una tarjeta de memoria o un disco externo completos (solo formatear, o sobrescribir antes) o cambiarles el nombre.</dd>
+          <dt>Tele y proyector</dt>
+          <dd>Envía vídeos, música, fotos y presentaciones a una tele o un proyector sin cable (DLNA, Chromecast) y contrólalos desde el ordenador; Duplicar pantalla para dispositivos con Miracast y AirPlay.</dd>
           <dt>Terminal</dt>
           <dd><code>rscc</code> para scripts y cron, y <code>rscc ui</code> con dos paneles como en mc, también por ssh.</dd>
           <dt>Dispositivos de red</dt>
@@ -157,12 +161,8 @@
     <p class="more"><a href="features.html">Todo lo que sabe hacer</a> · <a href="features.html#testing">Cómo se prueba</a></p>
 
     <div class="news">
-      <h3>Novedades de la 3.3</h3>
-      <p>Cambiar el nombre de un lápiz USB, una tarjeta o un disco externo (solo el nombre, los archivos se quedan),
-        elección del método al borrar un dispositivo entero (solo formatear, o sobrescribir antes; también discos duros y
-        SSD USB externos), carpetas predeterminadas para los dos paneles, el tiempo restante de cada transferencia y una
-        protección más completa de claves, contraseñas y carpetas del sistema cuando un asistente de IA trabaja con tus
-        archivos. <a href="https://github.com/Lacike007/rsync-commander/releases/latest">Notas de la versión</a></p>
+      <h3>Novedades de la 3.4</h3>
+      <p>Información de un archivo o una carpeta (con el estado de Git de una copia de trabajo), envío a una tele o un proyector sin cable, herramientas para PDF (dividir, extraer páginas, girar, reducir, proteger con contraseña, desbloquear), pistas de audio y subtítulos de películas MKV, espacio libre de servidores, lápices USB, unidades de red y archivos comprimidos, si el puerto SSH de un servidor responde, versiones portátiles para Windows y Linux, paquetes de Windows más pequeños y un servidor MCP más rápido. <a href="https://github.com/Lacike007/rsync-commander/releases/latest">Notas de la versión</a></p>
     </div>
   </div>
 </section>
@@ -178,6 +178,16 @@
         <figcaption><strong>MCP</strong> para Claude Desktop y Claude Code</figcaption></figure>
       <figure><img src="../assets/screenshots/es/tools.png" alt="Menú Herramientas" loading="lazy">
         <figcaption><strong>Menú Herramientas</strong></figcaption></figure>
+      <figure><img src="../assets/screenshots/es/info.png" alt="Información de un vídeo: duración, resolución, pistas de audio, subtítulos" loading="lazy">
+        <figcaption><strong>Información</strong> de un archivo (Alt+Enter), aquí un vídeo</figcaption></figure>
+      <figure><img src="../assets/screenshots/es/info-folder.png" alt="Información de una carpeta con su estado de Git" loading="lazy">
+        <figcaption><strong>Información de una carpeta</strong> con la rama y los cambios de Git</figcaption></figure>
+      <figure><img src="../assets/screenshots/es/send-tv.png" alt="Enviar a TV o proyector: lista de dispositivos" loading="lazy">
+        <figcaption><strong>Enviar a TV o proyector</strong> sin cable</figcaption></figure>
+      <figure><img src="../assets/screenshots/es/pdf-menu.png" alt="Menú contextual: Acciones rápidas, PDF" loading="lazy">
+        <figcaption><strong>Herramientas PDF</strong> en Acciones rápidas</figcaption></figure>
+      <figure><img src="../assets/screenshots/es/mkv-tracks.png" alt="Pistas de audio y subtítulos de una película MKV" loading="lazy">
+        <figcaption><strong>Pistas de audio y subtítulos</strong> de películas MKV</figcaption></figure>
       <figure><img src="../assets/screenshots/es/compare.png" alt="Comparación de carpetas" loading="lazy">
         <figcaption><strong>Comparación de carpetas</strong>, con la dirección para cada archivo</figcaption></figure>
       <figure><img src="../assets/screenshots/es/space.png" alt="Qué ocupa espacio" loading="lazy">
@@ -197,14 +207,14 @@
 <section id="download">
   <div class="wrap">
     <h2>Descargar</h2>
-    <p class="intro">Versión 3.3.0. Las actualizaciones llegan como es costumbre en cada sistema: en Windows con un
+    <p class="intro">Versión 3.4.0. Las actualizaciones llegan como es costumbre en cada sistema: en Windows con un
       solo clic, en Linux con las actualizaciones del sistema y en el Mac con un zip nuevo.</p>
     <div class="systems">
       <div class="system" id="dl-macos">
         <h3 data-mine="tu sistema">macOS</h3>
         <p>macOS 13 o posterior, Apple silicon e Intel.</p>
         <ul>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/RsyncCommander.zip">Descargar la app (zip)</a>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/RsyncCommander.zip">Descargar la app (zip)</a>
             <span class="file">RsyncCommander.zip</span></li>
         </ul>
         <p>O con un solo comando, consulta <a href="#install">Instalación</a>.</p>
@@ -214,8 +224,12 @@
         <h3 data-mine="tu sistema">Windows</h3>
         <p>Windows 10 u 11, 64 bits. No hacen falta derechos de administrador.</p>
         <ul>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/rsync-commander-3.3.0-windows-x64-setup.exe">Descargar el instalador</a>
-            <span class="file">rsync-commander-3.3.0-windows-x64-setup.exe</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-windows-x64-setup.exe">Descargar el instalador</a>
+            <span class="file">rsync-commander-3.4.0-windows-x64-setup.exe</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-windows-x64-portable.zip">Portátil, sin instalación (zip)</a>
+            <span class="file">rsync-commander-3.4.0-windows-x64-portable.zip</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-windows-x64-cli-portable.zip">Solo terminal, portátil (zip)</a>
+            <span class="file">rsync-commander-3.4.0-windows-x64-cli-portable.zip</span></li>
         </ul>
         <p>Actualizaciones posteriores: Ayuda → Buscar actualizaciones… → Actualizar ahora.</p>
         <p class="first-run"><b>Primer inicio:</b> el instalador aún no tiene firma digital, por lo que Windows muestra la ventana «Windows protegió su PC». Haz clic en <b>Más información → Ejecutar de todas formas</b>. <a href="https://github.com/Lacike007/rsync-commander/blob/main/docs/INSTALL.md#windows">Paso a paso</a> (en inglés)</p>
@@ -224,15 +238,19 @@
         <h3 data-mine="tu sistema">Linux</h3>
         <p>Ubuntu 24.04+, Debian 13+, KDE neon, Mint 22 (la misma base que Ubuntu 24.04), x86_64. El comando de una línea de la sección <a href="#install">Instalación</a> funciona en todos.</p>
         <ul>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.3.0/rsync-commander-3.3.0-linux-x86_64.tar.gz">Otras distribuciones (tar.gz)</a>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-linux-x86_64.tar.gz">Otras distribuciones (tar.gz)</a>
             <span class="file">dentro ./install.sh</span></li>
-          <li><a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.3.0">Paquetes .deb</a></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.4.0">Paquetes .deb</a></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-linux-x86_64-portable.tar.gz">Portátil, se ejecuta en su sitio (tar.gz)</a>
+            <span class="file">rsync-commander-3.4.0-linux-x86_64-portable.tar.gz</span></li>
+          <li><a href="https://github.com/Lacike007/rsync-commander/releases/download/v3.4.0/rsync-commander-3.4.0-linux-x86_64-cli-portable.tar.gz">Solo terminal, portátil (tar.gz)</a>
+            <span class="file">rsync-commander-3.4.0-linux-x86_64-cli-portable.tar.gz</span></li>
         </ul>
       </div>
     </div>
-    <p class="checks">Las sumas de comprobación SHA-256 de todos los archivos están en las <a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.3.0">notas de la versión</a>.
+    <p class="checks">Las sumas de comprobación SHA-256 de todos los archivos están en las <a href="https://github.com/Lacike007/rsync-commander/releases/tag/v3.4.0">notas de la versión</a>.
       El instalador de Windows incluye rsync, OpenSSH y otros programas GPL de MSYS2; su código fuente está en
-      <a href="https://github.com/Lacike007/rsync-commander-sources/releases/tag/v3.3.0">rsync-commander-sources</a>.</p>
+      <a href="https://github.com/Lacike007/rsync-commander-sources/releases/tag/v3.4.0">rsync-commander-sources</a>.</p>
   </div>
 </section>
 
