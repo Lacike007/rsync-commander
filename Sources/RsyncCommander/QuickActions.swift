@@ -102,6 +102,16 @@ enum QuickActions {
     /// Najdlhší čas prevodu jedného dokumentu v sekundách (test ho skráti).
     nonisolated(unsafe) static var officeTimeout: TimeInterval = 300
 
+    /// Súbor je celé PDF: začína „%PDF-“ a v poslednom kilobajte je „%%EOF“ (ako pdf_file_complete v okne Qt).
+    static func isCompletePDF(_ path: String) -> Bool {
+        guard let file = FileHandle(forReadingAtPath: path) else { return false }
+        defer { try? file.close() }
+        guard let head = try? file.read(upToCount: 5), head == Data("%PDF-".utf8), let size = try? file.seekToEnd() else { return false }
+        try? file.seek(toOffset: size > 1024 ? size - 1024 : 0)
+        guard let tail = try? file.readToEnd() else { return false }
+        return tail.range(of: Data("%%EOF".utf8)) != nil
+    }
+
     /// Prevedie dokument do PDF v `folder`. Dokument sa skopíruje pod jednoduchým menom a LibreOffice dostane
     /// vlastný profil – inak by sa pri otvorenom LibreOffice príkaz potichu pripojil k nemu a nič nevytvoril.
     static func officeToPDF(_ path: String, folder: String, tool: String) throws -> String {
@@ -139,14 +149,14 @@ enum QuickActions {
         timeout.cancel()
         let made = (job as NSString).appendingPathComponent("document.pdf")
         // Zrušený, vypršaný, signálom zabitý či s chybou skončený LibreOffice mohol nechať rozpísané PDF: nikdy sa nepoužije.
-        if QuickWork.current?.isCancelled == true || timedOut.isSet || p.terminationReason == .uncaughtSignal || p.terminationStatus != 0 {
+        if QuickWork.current?.isCancelled == true || timedOut.isSet || p.terminationReason == .uncaughtSignal
+            || ![0, 81].contains(p.terminationStatus) {   // 81 = LibreOffice žiada reštart (nový profil); rozhodne úplnosť PDF
             try? fm.removeItem(atPath: made)
             try QuickWork.checkCancelled()
             let detail = timedOut.isSet ? L("Trvalo to viac ako 5 minút.") : officeDetail(String(decoding: data, as: UTF8.self))
             throw Failure(message: L("„\(name)“ sa nepodarilo previesť do PDF (LibreOffice).") + (detail.isEmpty ? "" : " " + detail))
         }
-        let size = (try? fm.attributesOfItem(atPath: made)[.size] as? Int) ?? 0
-        guard size > 0 else {
+        guard isCompletePDF(made) else {
             try? fm.removeItem(atPath: made)
             let detail = officeDetail(String(decoding: data, as: UTF8.self))
             throw Failure(message: L("„\(name)“ sa nepodarilo previesť do PDF (LibreOffice).") + (detail.isEmpty ? "" : " " + detail))
@@ -237,18 +247,19 @@ enum QuickActions {
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
     }
 
-    private static func sips(_ arguments: [String]) throws {
+    /// `killable: false` = práca priamo v origináli: zrušenie ju nechá dobehnúť, aby súbor neostal poškodený.
+    private static func sips(_ arguments: [String], killable: Bool = true) throws {
         let p = Process()
         p.setExact(tool: sipsTool, arguments: arguments)
         let errors = Pipe()
         p.standardOutput = FileHandle.nullDevice
         p.standardError = errors
         try p.run()
-        QuickWork.register(p)
+        if killable { QuickWork.register(p) }
         let data = errors.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
-        QuickWork.unregister(p)
-        try QuickWork.checkCancelled()
+        if killable { QuickWork.unregister(p) }
+        if killable { try QuickWork.checkCancelled() }
         guard p.terminationStatus == 0, p.terminationReason != .uncaughtSignal else {
             let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             throw Failure(message: text.isEmpty ? L("sips skončil s chybou \(p.terminationStatus)") : text)
@@ -423,7 +434,7 @@ enum QuickActions {
                 throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť.") + "\n\n" + String(cString: strerror(errno)))
             }
             if original.st_nlink > 1 || original.st_uid != geteuid() || access(folder, W_OK) != 0 {
-                try sips(["-r", String(rotation.rawValue), real])
+                try sips(["-r", String(rotation.rawValue), real], killable: false)
                 continue
             }
             let work = try PDFTools.makeWork(in: folder)

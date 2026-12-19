@@ -2312,6 +2312,20 @@ func quickKilledSelfTest() -> Bool {
     error = run { _ = try QuickActions.makePDF([doc]) }
     check(error != nil, "LibreOffice zabitý signálom: chyba")
     check(listing() == baseline, "LibreOffice zabitý signálom: rozpísané PDF sa nezverejnilo (\(listing()))")
+    // návratový kód a úplnosť PDF: kód 81 (reštart pri novom profile) s celým PDF platí, iná chyba ani skrátené PDF nie
+    let sample = (NSTemporaryDirectory() as NSString).appendingPathComponent("rsc-sample-" + UUID().uuidString + ".pdf")
+    defer { unlink(sample) }
+    if let made = try? QuickActions.makePDF([image]) { try? fm.moveItem(atPath: made, toPath: sample) }
+    check(QuickActions.isCompletePDF(sample) && !QuickActions.isCompletePDF(image), "úplnosť PDF: celé PDF áno, iný súbor nie")
+    let whole = "while [ $# -gt 1 ]; do [ \"$1\" = --outdir ] && out=\"$2\"; shift; done; cp '\(sample)' \"$out/document.pdf\"; "
+    for (code, body, accepted) in [(0, whole, true), (81, whole, true), (1, whole, false), (0, partialHead, false), (81, partialHead, false)] {
+        setenv("RSYNCCOMMANDER_SOFFICE", tool("so-code", body + "exit \(code)"), 1)
+        var output = ""
+        error = run { output = try QuickActions.makePDF([doc]) }
+        check((error == nil) == accepted, "LibreOffice skončil kódom \(code), \(body == whole ? "celé" : "skrátené") PDF: \(accepted ? "prijaté" : "odmietnuté") (\(String(describing: error)))")
+        if !output.isEmpty { unlink(output) }
+        check(listing() == baseline, "LibreOffice kód \(code): nezostal zvyšok (\(listing()))")
+    }
 
     // sips: konverzia do súkromného priečinka; zabitý či zrušený sips nenechá cieľ
     let sipsPartial = "for a; do last=$a; prev=$cur; cur=$a; [ \"$prev\" = --out ] && out=$a; done; printf 'cast' > \"$out\"; "

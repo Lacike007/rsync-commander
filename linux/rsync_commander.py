@@ -3212,7 +3212,8 @@ def office_to_pdf(path: str, folder: str) -> str:
         raise RuntimeError(failed + " " + str(error)) from None
     # Výsledok platí len keď nástroj skončil bez chyby a súbor je celé PDF (hlavička aj koniec): zlyhaný či prerušený nástroj
     # môže po sebe nechať rozpísaný súbor, ktorý by sa inak zverejnil.
-    if result.returncode != 0 or not pdf_file_complete(out):
+    # Kód 81 = LibreOffice žiada reštart (nový profil); rozhodne úplnosť PDF.
+    if result.returncode not in (0, 81) or not pdf_file_complete(out):
         log = office_log(suite, what, f"exit {result.returncode}\n{output}")
         detail = office_detail(output)
         raise RuntimeError(failed + (" " + detail if detail else "") +

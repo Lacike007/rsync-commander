@@ -2208,10 +2208,11 @@ def cmd_rm(args: list[str]) -> int:
     worker = threading.Thread(target=work, daemon=True)
     worker.start()
     show = is_terminal(sys.stderr) and total > 0
-    while not finished.is_set():
+    running = True
+    while running:
         # Ctrl+C (aj opakované) len požiada o zrušenie; čaká sa, kým vlákno dopíše blok a povie, čo stihlo.
         try:
-            finished.wait(0.2)
+            running = not finished.wait(0.2)
             if show:
                 sys.stderr.write("\r" + T("Prepisujem: %s / %s") % (human_size(state["done"]), human_size(total)) + "   ")
                 sys.stderr.flush()
@@ -3161,7 +3162,7 @@ def mkv_run(function):
     def work() -> None:
         try:
             box["result"] = function(progress, cancel)
-        except Exception as error:  # noqa: BLE001 – ohlási sa ako chyba súboru
+        except BaseException as error:  # noqa: BLE001 – ohlási sa ako chyba súboru
             box["error"] = error
         finally:
             finished.set()
