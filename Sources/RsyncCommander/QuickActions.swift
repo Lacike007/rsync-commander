@@ -138,8 +138,8 @@ enum QuickActions {
         QuickWork.unregister(p)
         timeout.cancel()
         let made = (job as NSString).appendingPathComponent("document.pdf")
-        // Zrušený, vypršaný či signálom zabitý LibreOffice mohol nechať rozpísané PDF: nikdy sa nepoužije.
-        if QuickWork.current?.isCancelled == true || timedOut.isSet || p.terminationReason == .uncaughtSignal {
+        // Zrušený, vypršaný, signálom zabitý či s chybou skončený LibreOffice mohol nechať rozpísané PDF: nikdy sa nepoužije.
+        if QuickWork.current?.isCancelled == true || timedOut.isSet || p.terminationReason == .uncaughtSignal || p.terminationStatus != 0 {
             try? fm.removeItem(atPath: made)
             try QuickWork.checkCancelled()
             let detail = timedOut.isSet ? L("Trvalo to viac ako 5 minút.") : officeDetail(String(decoding: data, as: UTF8.self))
@@ -415,6 +415,16 @@ enum QuickActions {
             // Výmena premenovaním by prešla aj pri súbore len na čítanie či zamknutom vo Finderi; ten sa meniť nesmie.
             guard access(real, W_OK) == 0 else {
                 throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť.") + "\n\n" + String(cString: strerror(errno)))
+            }
+            // Výmena by prerušila pevné odkazy, zmenila vlastníka cudzieho súboru a v priečinku bez práva zápisu by neprešla:
+            // tam sa otáča priamo v súbore.
+            var original = stat()
+            guard lstat(real, &original) == 0 else {
+                throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť.") + "\n\n" + String(cString: strerror(errno)))
+            }
+            if original.st_nlink > 1 || original.st_uid != geteuid() || access(folder, W_OK) != 0 {
+                try sips(["-r", String(rotation.rawValue), real])
+                continue
             }
             let work = try PDFTools.makeWork(in: folder)
             defer { try? FileManager.default.removeItem(atPath: work) }

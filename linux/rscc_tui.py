@@ -5286,7 +5286,7 @@ class Commander(App):
             handed_over = True
         finally:
             if not handed_over:
-                self.mkv_cancel = None
+                self.mkv_cancel, self.mkv_dialog_open = None, False
 
     @work(thread=True, group="mkv")
     def _mkv_work(self, path: str, tracks: list[dict], mode: str, ids: list[int], cancel: threading.Event) -> None:

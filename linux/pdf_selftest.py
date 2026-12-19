@@ -738,6 +738,7 @@ if not WIN:
                 if stdin_text:
                     proc.stdin.write(stdin_text)
                 proc.stdin.close()
+                proc.stdin = None   # communicate() v Pythone do 3.12 by volal flush na zatvorenom vstupe
                 end = time.time() + 20
                 while not (r3 / "go").exists() and time.time() < end and proc.poll() is None:
                     time.sleep(0.05)

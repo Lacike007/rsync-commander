@@ -932,12 +932,25 @@ def pdf_check_header(path: str) -> None:
         raise RuntimeError(f"„{os.path.basename(path)}“: " + T("Súbor nie je PDF."))
 
 
+def _windows_tool(name: str) -> str:
+    """Nástroj v System32; priečinok Windows z GetSystemWindowsDirectoryW, nie z premennej prostredia (tú môže niekto prepísať)."""
+    import ctypes
+    buffer = ctypes.create_unicode_buffer(520)
+    length = ctypes.windll.kernel32.GetSystemWindowsDirectoryW(buffer, 520)
+    if not 0 < length < 520 or not buffer.value:
+        raise OSError("the Windows directory was not found")
+    return os.path.join(buffer.value, "System32", name)
+
+
 def _kill_group(process: subprocess.Popen) -> None:
     """Zabije nástroj aj jeho podprocesy (POSIX: skupina, ktorú založil _run_tool). Tichý, ak už skončil a bol zobraný."""
     try:
         if process.returncode is not None:
             return
         if ON_WINDOWS:
+            # Aj podprocesy (soffice.exe je len spúšťač pre soffice.bin); samotný kill() by ich nechal bežať.
+            with contextlib.suppress(OSError, subprocess.SubprocessError):
+                subprocess.run([_windows_tool("taskkill.exe"), "/F", "/T", "/PID", str(process.pid)], capture_output=True, timeout=15, **NO_WINDOW)
             process.kill()
         else:
             os.killpg(process.pid, signal.SIGKILL)
@@ -952,22 +965,25 @@ def _run_tool(command: list[str], timeout: float, cancel: threading.Event | None
     process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                                errors="replace", **group, **NO_WINDOW, **options)
     box: dict = {}
+    finished = threading.Event()   # nie Thread.join: v Pythone do 3.12 po prerušení označí bežiace vlákno za skončené
 
     def talk() -> None:
-        box["output"] = process.communicate()
+        try:
+            box["output"] = process.communicate()
+        finally:
+            finished.set()
     reader = threading.Thread(target=talk, daemon=True)
     reader.start()
     end = time.monotonic() + timeout
     try:
-        while reader.is_alive():
-            reader.join(0.1)
+        while not finished.wait(0.1):
             if cancel is not None and cancel.is_set():
                 raise PdfCancelled(T("Zrušené."))
             if time.monotonic() > end:
                 raise subprocess.TimeoutExpired(command, timeout)
     except BaseException:
         _kill_group(process)
-        reader.join(10)
+        finished.wait(10)
         raise
     output, errors = box.get("output", ("", ""))
     return subprocess.CompletedProcess(command, process.returncode, output, errors)

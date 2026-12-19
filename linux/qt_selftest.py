@@ -6339,7 +6339,7 @@ check(rc.parse_df_available("Filesystem 1024-blocks Used Available Capacity Moun
       "df: autofs s veľkosťou 0 = neznáme voľné miesto (nie 0)")
 check(rc.parse_df_available("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1000 1000 0 100% /\n") == 0,
       "df: naozaj plný zväzok (veľkosť > 0) ostáva 0")
-_real_usage, _real_statvfs = rc.shutil.disk_usage, rc.os.statvfs
+_real_usage, _real_statvfs = rc.shutil.disk_usage, getattr(rc.os, "statvfs", None)   # Windows statvfs nemá
 try:
     rc.shutil.disk_usage = lambda path: _types.SimpleNamespace(total=0, used=0, free=0)
     rc.os.statvfs = lambda path: _types.SimpleNamespace(f_bavail=0, f_frsize=4096, f_bsize=4096, f_blocks=0)
@@ -6348,7 +6348,11 @@ try:
     rc.os.statvfs = lambda path: _types.SimpleNamespace(f_bavail=0, f_frsize=4096, f_bsize=4096, f_blocks=100)
     _full = rc.local_free_bytes("/")
 finally:
-    rc.shutil.disk_usage, rc.os.statvfs = _real_usage, _real_statvfs
+    rc.shutil.disk_usage = _real_usage
+    if _real_statvfs is None:
+        del rc.os.statvfs
+    else:
+        rc.os.statvfs = _real_statvfs
 check(_pseudo is None and _full == 0, f"lokálne voľné: pseudo zväzok (veľkosť 0) = neznáme, plný zväzok = 0 ({_pseudo}, {_full})")
 if os.path.isdir("/proc/self"):
     check(rc.local_free_bytes("/proc") is None, "lokálne voľné: /proc nehlási „voľné 0 B“")

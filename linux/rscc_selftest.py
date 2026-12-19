@@ -4,6 +4,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -722,6 +723,40 @@ check("rm --permanent: zmazané", r.returncode == 0 and not (_rm / "a.txt").exis
 r = run("rm", "--overwrite", "-y", str(_rm / "b.txt"), str(_rm / "priečinok"))
 check("rm --overwrite: súbor aj priečinok zmazané, nič s ich menom neostalo",
       r.returncode == 0 and list(_rm.iterdir()) == [], r.stdout + r.stderr + str(list(_rm.iterdir())))
+if os.name == "posix":
+    # Ctrl+C počas prepisovania: proces nesmie skončiť, kým prepisovacie vlákno naozaj neskončí (Thread.join v Pythone do 3.12
+    # po prerušení označí bežiace vlákno za skončené). Prepisovanie je nahradené pomalou prácou, ktorá po zrušení ešte dobieha.
+    (_rm / "c.txt").write_text("x")
+    _slow = work / "shred-slow.py"
+    _slow.write_text(
+        "import signal, sys, time\n"
+        "signal.signal(signal.SIGINT, signal.default_int_handler)\n"   # úloha na pozadí (&) dedí vypnutý SIGINT
+        f"sys.path.insert(0, {str(Path(__file__).resolve().parent)!r})\n"
+        "import rscc, rsc_shred\n"
+        "def slow(plan, progress, cancelled):\n"
+        "    print('zaciatok', flush=True)\n"
+        "    end = time.time() + 15\n"
+        "    while not cancelled() and time.time() < end:\n"
+        "        time.sleep(0.02)\n"
+        "    time.sleep(0.8)\n"
+        "    print('dobehlo', flush=True)\n"
+        "    return [], None\n"
+        "rsc_shred.run = slow\n"
+        f"sys.exit(rscc.main(['rm', '--overwrite', '-y', {str(_rm / 'c.txt')!r}]))\n", encoding="utf-8")
+    _proc = subprocess.Popen([sys.executable, "-B", str(_slow)], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             start_new_session=True)
+    _first = ""
+    for _first in _proc.stdout:
+        if "zaciatok" in _first:
+            break
+    time.sleep(0.4)
+    _proc.send_signal(signal.SIGINT)
+    try:
+        _rest, _err = _proc.communicate(timeout=20)
+    except subprocess.TimeoutExpired:
+        _proc.kill()
+        _rest, _err = _proc.communicate()
+    check("rm --overwrite: po Ctrl+C sa čaká, kým prepisovanie naozaj skončí", "dobehlo" in _rest and _proc.returncode == 130, f"{_proc.returncode} {_rest!r} {_err[-300:]!r}")
 r = run("rm", "--overwrite", "--permanent", "-y", str(_rm))
 check("rm: --overwrite s --permanent je zlé použitie", r.returncode == 3 and _rm.exists(), r.stdout + r.stderr)
 if sys.platform == "win32":
