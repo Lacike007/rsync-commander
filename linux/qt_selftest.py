@@ -6370,17 +6370,18 @@ check(rc.ServerPing.parse_config("hostname srv\nport ²\n", "x") == ("srv", 22, 
 
 # L6: ssh na Windowse sa hľadá len cez which_safe; bez neho prehľadná správa a žiadne spustenie holého „ssh“
 _real_win, _real_engine, _real_tools = rc.ON_WINDOWS, rc.ENGINE, os.environ.pop("RSC_TOOLS_DIR", None)
-_real_bounded = rc.rsc_info.run_bounded
+_real_bounded, _real_which = rc.rsc_info.run_bounded, rc.which_safe
 _launched: list = []
 try:
     rc.ON_WINDOWS, rc.ENGINE = True, None
+    rc.which_safe = lambda *a, **k: None   # skutočný Windows má vlastný ssh v System32
     rc.rsc_info.run_bounded = lambda *a, **k: _launched.append(a) or None
     _tool = rc.ssh_tool()
     _ping = rc.ServerPing.resolve("srv.example")
     _ssh_result = rc.MainWindow._ssh(window, "srv.example", "true")
 finally:
     rc.ON_WINDOWS, rc.ENGINE = _real_win, _real_engine
-    rc.rsc_info.run_bounded = _real_bounded
+    rc.rsc_info.run_bounded, rc.which_safe = _real_bounded, _real_which
     if _real_tools is not None:
         os.environ["RSC_TOOLS_DIR"] = _real_tools
 check(_tool == "" and _ssh_result == (127, rc.ssh_missing()) and _ping == ("srv.example", 22, False) and not _launched,
@@ -6564,13 +6565,14 @@ check(_quiet is not None and "BatchMode=yes" in _quiet[0] and "SSH_ASKPASS" not 
       and "BatchMode=yes" not in _normal[0] and _normal[1].get("SSH_ASKPASS") == "/x/askpass",
       "miesto: dotaz bez hesla má BatchMode a prostredie bez SSH_ASKPASS; bežný _ssh ostáva ako bol")
 _popen_seen: list = []
-_real_popen = rc.subprocess.Popen
+_real_popen, _real_exact = rc.subprocess.Popen, rc.exact_command
+rc.exact_command = lambda arguments: (arguments, None)   # na Windowse by argumenty boli v pomocnom skripte
 rc.subprocess.Popen = lambda *a, **k: _popen_seen.append((a, k)) or (_ for _ in ()).throw(OSError("test"))
 rc.environment_dict = lambda: {"PATH": "/usr/bin", "SSH_ASKPASS": "/x/askpass", "SSH_ASKPASS_REQUIRE": "prefer"}
 try:
     window._ssh("srv", "true", no_prompt=True)
 finally:
-    rc.subprocess.Popen, rc.environment_dict = _real_popen, _real_env
+    rc.subprocess.Popen, rc.environment_dict, rc.exact_command = _real_popen, _real_env, _real_exact
 check(len(_popen_seen) == 1 and "BatchMode=yes" in _popen_seen[0][0][0] and "SSH_ASKPASS" not in _popen_seen[0][1]["env"]
       and (rc.ON_WINDOWS or _popen_seen[0][1].get("start_new_session") is True) and _popen_seen[0][1]["stdin"] == rc.subprocess.DEVNULL,
       "miesto: _ssh(no_prompt) spustí ssh bez askpass, bez stdin a bez riadiaceho terminálu")
