@@ -589,7 +589,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
               NetworkVolumes.mounts().contains(where: { $0.point == root && $0.network }) else { return false }
         let jobPaths = (jobs?() ?? []).filter { $0.state.isActive }
             .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) }
-        return !NetworkVolumes.isUsed(root, by: left.tabPaths + right.tabPaths + jobPaths)
+        // Aj úlohy mimo prenosov (MKV, rýchle akcie, prepisovanie) držia disk.
+        return !NetworkVolumes.isUsed(root, by: left.tabPaths + right.tabPaths + jobPaths + ShredTasks.activePaths)
     }
 
     private func offerEject(_ root: String) {
@@ -1071,7 +1072,15 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Spustí prenos; zo servera na iný server najprv skontroluje dvojicu (nastavenie prístupu, prenos cez Mac).
+    /// Kontrola miesta pred nahrávaním beží (až ~15 s) alebo čaká otázka „Pokračovať aj tak“: ďalší štart sa vtedy nespustí.
+    private var uploadCheckRunning = false
+
     private func startChecked(_ options: JobOptions, started: (() -> Void)? = nil) {
+        guard !uploadCheckRunning else {
+            statusLabel.stringValue = L("Kontrolujem voľné miesto na serveri…")
+            return
+        }
+        uploadCheckRunning = true
         // Nahrávanie na server: ak sa položky podľa `df` nezmestia, najprv sa opýta (df je približné, preto sa neodmieta).
         RemoteFree.checkUpload(options, short: { [weak self] needed, free in
             guard let self else { return }
@@ -1083,9 +1092,11 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             alert.addButton(withTitle: L("Pokračovať aj tak"))
             alert.addButton(withTitle: L("Zrušiť"))
             alert.beginKeyedSheet(for: self.window) { response in
+                self.uploadCheckRunning = false
                 if response == .alertFirstButtonReturn { self.startCheckedNow(options, started: started) }
             }
         }, otherwise: { [weak self] in
+            self?.uploadCheckRunning = false
             self?.startCheckedNow(options, started: started)
         })
     }

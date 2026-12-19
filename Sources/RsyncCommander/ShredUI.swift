@@ -186,6 +186,7 @@ final class ShredFlow: NSObject, NSTextFieldDelegate {
         let names = paths.map { ($0 as NSString).lastPathComponent }
         let task = ShredTask(title: paths.count == 1 ? L("Prepísať a zmazať: „\(names[0])“") : L("Prepísať a zmazať: položky (\(paths.count))"),
                              total: plan.total)
+        task.paths = paths
         ShredTasks.add(task)
         showTransfers()
 

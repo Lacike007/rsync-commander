@@ -1012,6 +1012,30 @@ enum DeviceWipe {
         expect(DeviceBusy.conflict(mountPoints: ["/"], activePaths: ["/Users/x"]), "busy: koreň zahŕňa všetko")
         expect(DeviceBusy.conflict(mountPoints: ["/Volumes/USB"], activePaths: ["/Volumes"]), "busy: práca nad /Volumes zahŕňa aj zariadenie")
         expect(DeviceBusy.conflict(mountPoints: ["/Volumes/USB"], activePaths: ["/Volumes/"]), "busy: /Volumes/ s lomítkom")
+        // Panel či úloha dosiahnuté cez symbolický odkaz sa porovnávajú podľa skutočnej cesty (bez prístupu na sieťový disk)
+        do {
+            let fm = FileManager.default
+            let tmpReal = realpath(NSTemporaryDirectory(), nil).map { p -> String in defer { free(p) }; return String(cString: p) } ?? NSTemporaryDirectory()
+            let root = tmpReal + "/rsc-busy-" + UUID().uuidString.prefix(8)
+            try? fm.createDirectory(atPath: root + "/vol/sub", withIntermediateDirectories: true)
+            try? fm.createSymbolicLink(atPath: root + "/link", withDestinationPath: root + "/vol")
+            try? fm.createSymbolicLink(atPath: root + "/rel", withDestinationPath: "vol/sub")
+            expect(DeviceBusy.conflict(mountPoints: [root + "/vol"], activePaths: [root + "/link/sub/x"]), "busy: cesta cez odkaz na zariadenie je konflikt")
+            expect(DeviceBusy.conflict(mountPoints: [root + "/vol"], activePaths: [root + "/rel/x"]), "busy: relatívny odkaz na zariadenie je konflikt")
+            expect(!DeviceBusy.conflict(mountPoints: [root + "/vol"], activePaths: [root + "/inde"]), "busy: iná cesta nie je konflikt")
+            expect(NetworkVolumes.isUsed(root + "/vol", by: [root + "/link/sub"], mounts: []), "disk: panel cez odkaz drží disk")
+            expect(!NetworkVolumes.isUsed(root + "/vol", by: [root + "/inde"], mounts: []), "disk: iná cesta disk nedrží")
+            // Úlohy mimo prenosov (MKV, rýchle akcie, prepisovanie) držia disk svojimi cestami, kým bežia
+            let held = ShredTask(title: "x", total: 0)
+            held.isMedia = true
+            held.paths = [root + "/link/film.mkv"]
+            ShredTasks.add(held)
+            expect(NetworkVolumes.isUsed(root + "/vol", by: ShredTasks.activePaths, mounts: []), "disk: bežiaca úloha drží disk")
+            held.state = .succeeded
+            expect(!NetworkVolumes.isUsed(root + "/vol", by: ShredTasks.activePaths, mounts: []), "disk: skončená úloha ho uvoľní")
+            ShredTasks.remove(held)
+            try? fm.removeItem(atPath: root)
+        }
         expect(DeviceBusy.conflict(mountPoints: ["/Volumes/USB"], activePaths: ["/"]), "busy: práca nad koreňom zahŕňa aj zariadenie")
         expect(!DeviceBusy.conflict(mountPoints: ["/Volumes/USB"], activePaths: ["/Volumes/USB2", "/Users"]), "busy: susedný zväzok ani iný strom nie je nadradený")
         DeviceBusy.disks = []
@@ -1444,7 +1468,16 @@ enum DeviceBusy {
     /// Zložky cesty malými písmenami (disky macOS veľkosť nerozlišujú: `/volumes/usb/x` je ten istý strom ako `/Volumes/USB`;
     /// zhoda navyše je len konzervatívna – viac konfliktov, nikdy menej).
     private static func components(_ path: String) -> [String] {
-        ((path as NSString).standardizingPath as NSString).pathComponents.filter { $0 != "/" }.map { $0.lowercased() }
+        // Ručne (nie `standardizingPath`): ten ráta „/private/var“ → „/var“ len keď cesta existuje, takže tá istá cesta cez odkaz
+        // a bez neho by sa porovnávala inak.
+        var result: [String] = []
+        for part in (path as NSString).expandingTildeInPath.split(separator: "/", omittingEmptySubsequences: true).map(String.init) {
+            if part == "." { continue }
+            if part == ".." { _ = result.popLast(); continue }
+            result.append(part.lowercased())
+        }
+        if result.count > 1, result[0] == "private", ["var", "tmp", "etc"].contains(result[1]) { result.removeFirst() }
+        return result
     }
 
     /// Lokálna strana cesty: vzdialené cesty (user@host:/…, rsync://, host::modul) sa nepočítajú.
@@ -1461,7 +1494,7 @@ enum DeviceBusy {
             // Odkazy sa čítajú bez prístupu na cieľ a na sieťovom disku sa končí (visiaci SMB/NFS by zablokoval okno, toto beží
             // v hlavnom vlákne); cesta na sieťovom disku sa porovnáva len textom.
             let resolved = components(PaneHome.resolveWithoutTouchingNetwork(
-                (path as NSString).standardizingPath, hops: 8,
+                (path as NSString).expandingTildeInPath, hops: 8,
                 networkRoot: { NetworkVolumes.networkRoot(of: $0, mounts: mounts, followLinks: false) },
                 readLink: { try? FileManager.default.destinationOfSymbolicLink(atPath: $0) }))
             // Oba smery: cesta práce pod prípojným bodom, aj prípojný bod pod cestou práce (záloha celého „/“ či „/Volumes“

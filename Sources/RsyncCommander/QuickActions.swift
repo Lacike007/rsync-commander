@@ -125,11 +125,13 @@ enum QuickActions {
         p.standardError = output
         p.standardInput = FileHandle.nullDevice
         try p.run()
+        QuickWork.register(p)
         // Zaseknutý LibreOffice (napr. okno s otázkou) sa po 5 minútach ukončí.
         let timeout = DispatchWorkItem { if p.isRunning { p.terminate() } }
         DispatchQueue.global().asyncAfter(deadline: .now() + 300, execute: timeout)
         let data = output.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
+        QuickWork.unregister(p)
         timeout.cancel()
         let made = (job as NSString).appendingPathComponent("document.pdf")
         let size = (try? fm.attributesOfItem(atPath: made)[.size] as? Int) ?? 0
@@ -166,6 +168,7 @@ enum QuickActions {
         var made: [String] = []
         var empty: [String] = []
         for path in paths {
+            try QuickWork.checkCancelled()
             let text = try ocrText(path).trimmingCharacters(in: .whitespacesAndNewlines)
             let name = (path as NSString).lastPathComponent
             if text.isEmpty {
@@ -230,8 +233,10 @@ enum QuickActions {
         p.standardOutput = FileHandle.nullDevice
         p.standardError = errors
         try p.run()
+        QuickWork.register(p)
         let data = errors.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
+        QuickWork.unregister(p)
         guard p.terminationStatus == 0 else {
             let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             throw Failure(message: text.isEmpty ? L("sips skončil s chybou \(p.terminationStatus)") : text)
@@ -287,6 +292,7 @@ enum QuickActions {
     static func convert(_ paths: [String], _ options: ConvertOptions) throws -> [String] {
         var made: [String] = []
         for path in paths {
+            try QuickWork.checkCancelled()
             let folder = (path as NSString).deletingLastPathComponent
             let base = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
             let target = freePath(folder: folder, base: base, ext: options.format.fileExtension)
@@ -380,6 +386,7 @@ enum QuickActions {
     /// Otočí obrázky na mieste, ako „Otočiť doľava/doprava“ vo Finderi.
     static func rotate(_ paths: [String], _ rotation: Rotation) throws {
         for path in paths {
+            try QuickWork.checkCancelled()
             try sips(["-r", String(rotation.rawValue), path])
         }
     }
@@ -455,8 +462,10 @@ enum QuickActions {
         p.standardOutput = FileHandle.nullDevice
         p.standardError = errors
         try p.run()
+        QuickWork.register(p)
         let data = errors.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
+        QuickWork.unregister(p)
         guard p.terminationStatus == 0 else {
             let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             throw Failure(message: L("Archív \(format.title) sa nepodarilo vytvoriť.") + (text.isEmpty ? "" : "\n\n" + text))

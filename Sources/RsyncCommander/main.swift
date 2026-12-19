@@ -649,8 +649,10 @@ if modeFlag("--ping-selftest") != nil {
     let t0 = Date()
     let slow = ServerPing.resolve("mini", sshPath: tmp + "/ssh", limit: 0.5)
     expect(slow == ServerPing.Target(host: "mini", port: 22, viaProxy: false) && Date().timeIntervalSince(t0) < 3, "falošné ssh s vnukom: po limite sa vráti náhrada (\(String(format: "%.1f", Date().timeIntervalSince(t0))) s)")
-    Thread.sleep(forTimeInterval: 0.4)
     let gcPid = (try? String(contentsOfFile: pidFile, encoding: .utf8)).flatMap { Int32($0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+    // Zabitý vnuk zmizne, až keď ho odpratá launchd; pri zaťaženom počítači to trvá dlhšie (sám by skončil až po 30 s).
+    let gcDeadline = Date().addingTimeInterval(10)
+    while let pid = gcPid, kill(pid, 0) == 0, Date() < gcDeadline { Thread.sleep(forTimeInterval: 0.05) }
     expect(gcPid != nil && kill(gcPid!, 0) != 0, "falošné ssh: zabil sa aj vnuk")
     // Zrušenie: nová kontrola zruší rozbehnutú (ssh sa zabije skôr než limit)
     let cancel = ServerPing.Cancel()
@@ -2386,7 +2388,7 @@ func pdfToolsSelfTest() -> Bool {
         PDFTools.freeSpace = { _ in 1 << 40 }
         check(PDFTools.splitWarnings([source]).isEmpty, "rozdelenie: dosť miesta a málo strán: bez potvrdenia")
         PDFTools.freeSpace = { _ in 10 }
-        defer { PDFTools.freeSpace = { folder in ((try? FileManager.default.attributesOfFileSystem(forPath: folder)[.systemFreeSize]) as? NSNumber)?.int64Value } }
+        defer { PDFTools.freeSpace = { folder in RemoteFree.usableFree(at: folder) } }
         let beforeNames = names()
         fails("rozdelenie: málo miesta na disku", containing: "voľného miesta") { try PDFTools.split([source]) }
         check(names() == beforeNames, "rozdelenie: po odmietnutí nič nezostalo")
@@ -2504,7 +2506,7 @@ func pdfToolsSelfTest() -> Bool {
         let namesBefore = names()
         PDFTools.freeSpace = { _ in 10 }
         fails("zmenšenie: málo miesta na disku", containing: "voľného miesta") { try PDFTools.compress([big], quality: .small) }
-        PDFTools.freeSpace = { folder in ((try? FileManager.default.attributesOfFileSystem(forPath: folder)[.systemFreeSize]) as? NSNumber)?.int64Value }
+        PDFTools.freeSpace = { folder in RemoteFree.usableFree(at: folder) }
         check(names() == namesBefore, "zmenšenie: po odmietnutí pre miesto nič nezostalo")
         unsetenv("RSYNCCOMMANDER_GS")
 
@@ -3469,6 +3471,40 @@ if modeFlag("--remotefree-selftest") != nil {
     check(pick(5, 9, 7) == 5 && pick(nil, 9, 7) == 9 && pick(0, 0, 7) == 7 && pick(0, nil, 7) == 7, "lokálne voľné: poradie important → available → statfs")
     check(pick(0, 0, 0) == 0 && pick(nil, nil, 0) == 0 && pick(0, 0, nil) == nil && pick(nil, nil, nil) == nil && pick(0, nil, nil) == nil,
           "lokálne voľné: 0 len keď ho potvrdí statfs")
+    // Pseudo-zväzok bez veľkosti (autofs): voľné miesto je neznáme, nie 0 – nikdy falošné „nie je miesto“
+    check(RemoteFree.parse("Filesystem 1024-blocks Used Available Capacity Mounted on\nmap auto_home 0 0 0 100% /System/Volumes/Data/home\n") == nil, "df: autofs (celkom 0) → neznáme")
+    check(RemoteFree.parse("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1000 1000 0 100% /\n") == 0, "df: skutočne plný disk (celkom > 0) → 0")
+    check(RemoteFree.statfsBytes(blocks: 0, available: 0, blockSize: 4096) == nil, "statfs: zväzok bez blokov → neznáme")
+    check(RemoteFree.statfsBytes(blocks: 1000, available: 0, blockSize: 4096) == 0, "statfs: plný zväzok → 0")
+    check(RemoteFree.statfsBytes(blocks: 1000, available: 250, blockSize: 4096) == 250 * 4096, "statfs: bežná hodnota")
+    check(RemoteFree.statfsBytes(blocks: UInt64.max, available: UInt64.max, blockSize: 4096) == nil, "statfs: pretečenie → neznáme, nespadne")
+    check(RemoteFree.statfsBytes(blocks: 10, available: UInt64.max, blockSize: 512) == nil, "statfs: voľných viac než všetkých → neznáme")
+    check(RemoteFree.statfsBytes(blocks: UInt64.max, available: UInt64(Int64.max) / 2 + 1, blockSize: 2) == nil, "statfs: výsledok nad Int64 → neznáme")
+    check(RemoteFree.largestFree(important: 50, statfs: 10) == 50 && RemoteFree.largestFree(important: 5, statfs: 10) == 10
+          && RemoteFree.largestFree(important: nil, statfs: 7) == 7 && RemoteFree.largestFree(important: 0, statfs: 0) == 0
+          && RemoteFree.largestFree(important: nil, statfs: 0) == 0 && RemoteFree.largestFree(important: 9, statfs: nil) == 9
+          && RemoteFree.largestFree(important: nil, statfs: nil) == nil && RemoteFree.largestFree(important: 0, statfs: nil) == nil,
+          "voľné pre odmietnutie: väčšie z statfs a „dôležitého“, neznáme ostáva nil, plný disk 0")
+    #if canImport(Darwin)
+    check(RemoteFree.usableFree(at: "/") != nil && RemoteFree.usableFree(at: "/nonexistent-rsc") == nil, "voľné pre odmietnutie: koreň známy, neexistujúca cesta nie")
+    check(RemoteFree.localFree(at: "/") != nil && RemoteFree.localFree(at: "/nonexistent-rsc") == nil, "voľné miesto: koreň je známy, neexistujúca cesta nie")
+    #endif
+    options.mode = .copy; options.sources = ["/tmp/a"]; options.destination = "srv:/data"
+    options.filesFromPath = "/tmp/list"
+    check(RemoteFree.uploadTarget(options) == nil, "upozornenie: zoznam súborov → odhad nedáva zmysel")
+    options.filesFromPath = nil; options.ignoreExisting = true
+    check(RemoteFree.uploadTarget(options) == nil, "upozornenie: preskakovanie existujúcich → odhad nedáva zmysel")
+    options.ignoreExisting = nil
+    check(RemoteFree.uploadTarget(options)?.host == "srv", "upozornenie: bežné nahrávanie sa kontroluje")
+    // `df` sa nikdy nepýta: ssh s BatchMode a prostredie bez askpass
+    let env = SSH.noPromptEnvironment()
+    check(SSH.noPromptOptions == ["-o", "BatchMode=yes"] && env["SSH_ASKPASS"] == nil && env["SSH_ASKPASS_REQUIRE"] == nil
+          && env["RSC_SOCK"] == nil && env["RSC_TOKEN"] == nil && env["DISPLAY"] == nil, "df: bez hesiel a okien (BatchMode, bez askpass)")
+    #if canImport(AppKit)
+    // Výstup `du` zo servera: pretečenie nespadne
+    let duParsed = SpaceUsage.parse("T\tF\ta\nT\tF\tb\n9223372036854775807\t./a\n9223372036854775807\t./b\n-5\t./c\n")
+    check(duParsed.items.count == 2 && duParsed.total > 0, "du: obrovské a záporné veľkosti nespadnú (\(duParsed.total))")
+    #endif
     print(failed == 0 ? "OK" : "FAILED: \(failed)")
     exit(failed == 0 ? 0 : 1)
 }

@@ -1292,11 +1292,15 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             guard let location = RemoteLocation(path) else { return }
             loading = true
             let token = loadToken
-            refreshFreeSpace(path, forceRemote: forceFree)
+            if freeSpace.path != path { freeSpace = (path, nil) }
+            let loadedPath = path
+            let forceRemote = forceFree
             forceFree = false
             RemoteLister.list(location, showHidden: showHidden) { [weak self] list, failure in
                 guard let self, self.loadToken == token else { return }
                 self.loading = false
+                // `df` až po úspešnom výpise: spojenie je už otvorené a prihlásené, takže `df` nikdy nevyvolá nové okno s heslom.
+                if list != nil { self.refreshFreeSpace(loadedPath, forceRemote: forceRemote) }
                 self.allEntries = list ?? []
                 self.loadError = failure
                 if list == nil, let failure { self.showServerProblem(location, failure) }
@@ -1431,8 +1435,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             let place = measure ?? folder
             let values = try? URL(fileURLWithPath: place).resourceValues(forKeys: [
                 .volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
-            var info = statfs()
-            let raw: Int64? = statfs(place, &info) == 0 ? Int64(info.f_bavail) * Int64(info.f_bsize) : nil
+            let raw = RemoteFree.localFree(at: place)
             let bytes = RemoteFree.pickLocal(important: values?.volumeAvailableCapacityForImportantUsage,
                                              available: values?.volumeAvailableCapacity.map(Int64.init), statfs: raw)
             DispatchQueue.main.async {
@@ -2531,9 +2534,29 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         quickRunning = true
         let folder = path
         footer.stringValue = L("Pracujem…")
+        // Úloha v Prenosoch: ukončenie appky sa na ňu opýta a zruší ju (zabije nástroj), zámok zariadenia ju vidí.
+        let task = ShredTask(title: L("Rýchla akcia: \((folder as NSString).lastPathComponent)"), total: 0)
+        task.isMedia = true
+        task.isQuick = true
+        task.paths = [folder]
+        task.note = L("Pracujem…")
+        let token = QuickToken()
+        task.onCancel = { token.cancel() }
+        ShredTasks.add(task)
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { try work() }
+            let result = Result { try QuickWork.with(token) { try work() } }
             DispatchQueue.main.async { [weak self] in
+                let wasCancelled = task.isCancelled
+                if wasCancelled {
+                    task.state = .cancelled
+                } else if case .failure(let error) = result {
+                    task.state = .failed(error.localizedDescription)
+                    task.errors = [error.localizedDescription]
+                } else {
+                    task.resultText = L("Hotovo")
+                    task.state = .succeeded
+                }
+                NotificationCenter.default.post(name: ShredTasks.changed, object: task)
                 guard let self else { return }
                 self.quickRunning = false
                 if self.path == folder {
@@ -2547,7 +2570,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 } else {
                     self.updateFooter()
                 }
-                if case .failure(let error) = result {
+                if !wasCancelled, case .failure(let error) = result {
                     let alert = NSAlert()
                     alert.messageText = L("Rýchla akcia sa nepodarila")
                     alert.informativeText = error.localizedDescription

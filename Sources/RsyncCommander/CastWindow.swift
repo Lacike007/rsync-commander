@@ -96,7 +96,9 @@ enum CastPrepare {
             if page.rotation % 180 != 0 { box = CGRect(x: 0, y: 0, width: box.height, height: box.width) }
             guard box.width > 1, box.height > 1 else { continue }
             let width = 1920
-            let height = max(1, min(8000, Int((1920 * box.height / box.width).rounded())))
+            // Obsah PDF určuje cudzí súbor: pomer sa obmedzí ešte ako Double (Int(1e300) by zhodilo appku).
+            let ratio = (1920 * box.height / box.width).rounded()
+            let height = ratio.isFinite ? Int(max(1, min(8000, ratio))) : 8000
             let thumb = page.thumbnail(of: NSSize(width: width, height: height), for: .cropBox)
             guard let cg = thumb.cgImage(forProposedRect: nil, context: nil, hints: nil),
                   let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,

@@ -20,7 +20,10 @@ enum RemoteFree {
             let line = String(raw)
             let range = NSRange(line.startIndex..., in: line)
             guard let match = lineRegex.firstMatch(in: line, range: range),
+                  let total = Range(match.range(at: 2), in: line), let totalKB = Int64(line[total]),
                   let available = Range(match.range(at: 4), in: line), let kb = Int64(line[available]) else { continue }
+            // Pseudo-zväzok (autofs `map auto_home 0 0 0 100%`) nemá veľkosť: voľné miesto je neznáme, nie 0.
+            if totalKB == 0 { return nil }
             let bytes = kb.multipliedReportingOverflow(by: 1024)
             return bytes.overflow ? nil : bytes.partialValue
         }
@@ -43,6 +46,38 @@ enum RemoteFree {
         for value in [important, available, statfs] { if let value, value > 0 { return value } }
         return statfs == 0 ? 0 : nil
     }
+
+    /// Voľné bajty podľa `statfs`: nil pre zväzok bez veľkosti (`blocks == 0`, napr. autofs či sieťový zväzok bez hlásenia),
+    /// pri nezmyselných hodnotách (voľných blokov viac než všetkých) a pri pretečení. Skutočne plný zväzok (blocks > 0) dá 0.
+    static func statfsBytes(blocks: UInt64, available: UInt64, blockSize: UInt64) -> Int64? {
+        guard blocks > 0, available <= blocks else { return nil }
+        let (bytes, overflow) = available.multipliedReportingOverflow(by: blockSize)
+        guard !overflow, bytes <= UInt64(Int64.max) else { return nil }
+        return Int64(bytes)
+    }
+
+    /// Najväčšie z `statfs` a „dôležitého použitia“ (APFS uvoľní purgovateľné miesto – snímky, cache iCloudu – na požiadanie,
+    /// `f_bavail` ho nepočíta): pre tvrdé odmietnutia. Neznáme ostáva nil, skutočne plný zväzok (statfs 0 pri známej veľkosti) 0.
+    static func largestFree(important: Int64?, statfs: Int64?) -> Int64? {
+        let best = [important, statfs].compactMap { $0 }.filter { $0 > 0 }.max()
+        return best ?? (statfs == 0 ? 0 : nil)
+    }
+
+    #if canImport(Darwin)
+    /// Voľné miesto pre rozhodnutia o odmietnutí (blokuje – mimo hlavného vlákna).
+    static func usableFree(at path: String) -> Int64? {
+        let important = (try? URL(fileURLWithPath: path).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage
+        return largestFree(important: important, statfs: localFree(at: path))
+    }
+
+    /// Voľné miesto zväzku, na ktorom leží `path` (blokuje – volať mimo hlavného vlákna); nil = neznáme.
+    static func localFree(at path: String) -> Int64? {
+        var info = statfs()
+        guard statfs(path, &info) == 0 else { return nil }
+        return statfsBytes(blocks: UInt64(info.f_blocks), available: UInt64(info.f_bavail), blockSize: UInt64(info.f_bsize))
+    }
+    #endif
 
     // MARK: - Zisťovanie (hlavné vlákno)
 
@@ -68,7 +103,7 @@ enum RemoteFree {
             cache[id] = (Date(), bytes)
             completion(bytes)
         }
-        state.task = SSH.run(host: location.host, command: command(for: location.path)) { status, output in
+        state.task = SSH.run(host: location.host, command: command(for: location.path), noPrompt: true) { status, output in
             finish(status == 0 ? parse(output) : nil)
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
@@ -82,7 +117,9 @@ enum RemoteFree {
 
     /// Cieľ na serveri, ak ide o nahrávanie z tohto počítača (kopírovanie alebo presun, nie skúška nanečisto).
     static func uploadTarget(_ options: JobOptions) -> RemoteLocation? {
+        // Odhad (veľkosť celého zdroja) nedáva zmysel, keď sa prenáša len časť: zoznam súborov, preskakovanie existujúcich.
         guard options.mode == .copy || options.mode == .move, !options.dryRun,
+              options.filesFromPath == nil, options.ignoreExisting != true, options.updateOnly != true,
               let target = RemoteLocation(options.destination), !options.sources.isEmpty,
               options.sources.allSatisfy({ !RsyncCommand.isRemote($0) }) else { return nil }
         return target
