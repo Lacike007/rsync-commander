@@ -1356,6 +1356,8 @@ class CastChannel:
         if self._sock is not None and not self.closed:
             try:
                 self.send(NS_CONNECTION, {"type": "CLOSE"}, "receiver-0")
+                self.closed = True
+                self._finish_writing()
             except CastError:
                 pass
         self.closed = True
@@ -1366,6 +1368,19 @@ class CastChannel:
             pass
         with self._cond:
             self._cond.notify_all()
+
+    def _finish_writing(self, limit: float = 1.0) -> None:
+        """Koniec zápisu a čakanie (najviac `limit` s), kým spojenie zavrie zariadenie. Zavretie s neprečítanou odpoveďou by
+        poslalo RST a zariadenie by mohlo zahodiť ešte neprečítané STOP – prehrávanie by bežalo ďalej (stáva sa na Windowse)."""
+        end = time.monotonic() + limit
+        try:
+            self._sock.shutdown(socket.SHUT_WR)
+            while (left := end - time.monotonic()) > 0:
+                self._sock.settimeout(left)
+                if not self._sock.recv(65536):
+                    return
+        except (OSError, ValueError):   # aj časový limit a ssl.SSLError
+            pass
 
     def next_id(self) -> int:
         with self._cond:

@@ -686,8 +686,10 @@ check(rc.remote_free_bytes(fake_run, "srv", "/d") == 41234567 * 1024 and rc.remo
 check(rc.remote_free_bytes(fake_run, "srv", "/d", force=True) is not None and len(calls) == 2, "df: po obnovení sa pýta znova")
 check(rc.remote_free_bytes(lambda h, c: (1, "df: command not found"), "srv", "/e") is None
       and rc.remote_free_bytes(lambda h, c: (_ for _ in ()).throw(OSError("x")), "srv", "/f") is None, "df: chyba servera → nič")
-check(rc.choose_free(5, 9) == 5 and rc.choose_free(0, 9) == 9 and rc.choose_free(None, 9) == 9 and rc.choose_free(0, 0) == 0
-      and rc.choose_free(0, None) is None and rc.choose_free(None, None) is None, "lokálne voľné: poradie zdrojov, 0 len keď ho potvrdia oba")
+check(rc.choose_free(5, 9) == 5 and rc.choose_free(0, 9) == 9 and rc.choose_free(None, 9) == 9 and rc.choose_free(0, 0, 1000) == 0
+      and rc.choose_free(0, 0) is None and rc.choose_free(0, 0, 0) is None and rc.choose_free(0, None) is None
+      and rc.choose_free(0, None, 1000) == 0 and rc.choose_free(None, None, 1000) is None and rc.choose_free(None, None) is None,
+      "lokálne voľné: poradie zdrojov, 0 len pri zväzku s nenulovou veľkosťou (aj bez statvfs na Windowse)")
 check((rc.local_free_bytes(os.getcwd()) or 0) > 0 and rc.local_free_bytes("/nonexistent-rsc-x") is None, "lokálne voľné: skutočný priečinok a neexistujúci")
 check(rc.local_total_size(["/nonexistent-rsc"]) == 0, "veľkosť: neexistujúca položka = 0")
 if not WIN:
@@ -6308,6 +6310,265 @@ if os.name == "posix":
     check(wait(lambda: not _t5.active) and _t5.state == "cancelled" and _batch_slow[0]["cancelled"], "MKV dávka: Stop zruší aktuálny aj zvyšné filmy")
     check(not any(n.startswith(".rsc-mkv-") for n in os.listdir(_fdir)), "MKV dávka: po zrušení nič nezostalo")
     window.transfers.clear_finished()
+
+# --- Revízia 3: voľné miesto (0 len pri zväzku s veľkosťou), porty, ssh na Windowse, úlohy na disku, otázky pri ukončení ---
+import types as _types
+# M2 a L1: df a statvfs s nulovou veľkosťou nie sú fakt „0 voľných“; naozaj plný zväzok ostáva 0
+check(rc.parse_df_available("Filesystem 1024-blocks Used Available Capacity Mounted on\nmap auto_home    0    0    0   100% /System/Volumes/Data/home\n") is None,
+      "df: autofs s veľkosťou 0 = neznáme voľné miesto (nie 0)")
+check(rc.parse_df_available("Filesystem 1024-blocks Used Available Capacity Mounted on\n/dev/sda1 1000 1000 0 100% /\n") == 0,
+      "df: naozaj plný zväzok (veľkosť > 0) ostáva 0")
+_real_usage, _real_statvfs = rc.shutil.disk_usage, rc.os.statvfs
+try:
+    rc.shutil.disk_usage = lambda path: _types.SimpleNamespace(total=0, used=0, free=0)
+    rc.os.statvfs = lambda path: _types.SimpleNamespace(f_bavail=0, f_frsize=4096, f_bsize=4096, f_blocks=0)
+    _pseudo = rc.local_free_bytes("/")
+    rc.shutil.disk_usage = lambda path: _types.SimpleNamespace(total=4096 * 100, used=4096 * 100, free=0)
+    rc.os.statvfs = lambda path: _types.SimpleNamespace(f_bavail=0, f_frsize=4096, f_bsize=4096, f_blocks=100)
+    _full = rc.local_free_bytes("/")
+finally:
+    rc.shutil.disk_usage, rc.os.statvfs = _real_usage, _real_statvfs
+check(_pseudo is None and _full == 0, f"lokálne voľné: pseudo zväzok (veľkosť 0) = neznáme, plný zväzok = 0 ({_pseudo}, {_full})")
+if os.path.isdir("/proc/self"):
+    check(rc.local_free_bytes("/proc") is None, "lokálne voľné: /proc nehlási „voľné 0 B“")
+
+# L5: port len z ASCII číslic 1–65535 (str.isdigit() pustí „²“, int() ho odmietne)
+check([rc.parse_port(t) for t in ("22", " 8022 ", "²", "٣", "0", "65536", "", "1" * 6, "65535", "1")] == [22, 8022, None, None, None, None, None, None, 65535, 1],
+      "port: parse_port berie len ASCII číslice v rozsahu 1–65535")
+check(rc.ServerPing.parse_config("hostname srv\nport ²\n", "x") == ("srv", 22, False), "port: „²“ z ssh -G nezhodí kontrolu servera")
+
+# L6: ssh na Windowse sa hľadá len cez which_safe; bez neho prehľadná správa a žiadne spustenie holého „ssh“
+_real_win, _real_engine, _real_tools = rc.ON_WINDOWS, rc.ENGINE, os.environ.pop("RSC_TOOLS_DIR", None)
+_real_bounded = rc.rsc_info.run_bounded
+_launched: list = []
+try:
+    rc.ON_WINDOWS, rc.ENGINE = True, None
+    rc.rsc_info.run_bounded = lambda *a, **k: _launched.append(a) or None
+    _tool = rc.ssh_tool()
+    _ping = rc.ServerPing.resolve("srv.example")
+    _ssh_result = rc.MainWindow._ssh(window, "srv.example", "true")
+finally:
+    rc.ON_WINDOWS, rc.ENGINE = _real_win, _real_engine
+    rc.rsc_info.run_bounded = _real_bounded
+    if _real_tools is not None:
+        os.environ["RSC_TOOLS_DIR"] = _real_tools
+check(_tool == "" and _ssh_result == (127, rc.ssh_missing()) and _ping == ("srv.example", 22, False) and not _launched,
+      f"Windows bez ssh: ssh_tool je prázdne, _ssh ohlási chýbajúci ssh, kontrola servera nič nespúšťa ({_tool!r}, {_ssh_result})")
+
+# L4: kontrola miesta pred nahrávaním drží stráž (pending) a uvoľní ju na každej ceste
+_space_file = base / "space-check.bin"
+_space_file.write_bytes(b"x" * 50_000)
+_asked: list = []
+_proceeded: list = []
+_real_exec, _real_clicked, _real_ssh = rc.QMessageBox.exec, rc.QMessageBox.clickedButton, window._ssh
+rc.QMessageBox.exec = lambda self: _asked.append(self.text()) or 0
+rc.QMessageBox.clickedButton = lambda self: next(b for b in self.buttons() if b.text() == rc.T("Pokračovať aj tak"))
+try:
+    _before = window.pending
+    # autofs bez veľkosti: žiadne varovanie
+    window._ssh = lambda host, command, **k: (0, "map auto_home 0 0 0 100% /home")
+    window.check_remote_space([str(_space_file)], ("srv", "/x"), lambda: _proceeded.append("autofs"))
+    check(window.pending == _before + 1 and window.space_checking, "kontrola miesta: počas kontroly drží stráž")
+    check(wait(lambda: _proceeded == ["autofs"]) and not _asked and window.pending == _before and not window.space_checking,
+          "kontrola miesta: df s veľkosťou 0 nevarovalo a stráž sa uvoľnila")
+    # naozaj plný disk: varovanie, „Pokračovať aj tak“ prenos spustí
+    window._ssh = lambda host, command, **k: (0, "/dev/sda1 1000 1000 0 100% /")
+    window.check_remote_space([str(_space_file)], ("srv", "/x"), lambda: _proceeded.append("full"))
+    check(wait(lambda: _proceeded == ["autofs", "full"]) and len(_asked) == 1 and window.pending == _before,
+          "kontrola miesta: plný disk (veľkosť > 0) varuje a stráž sa uvoľní")
+    # druhé spustenie počas kontroly sa zahodí (žiadne dvojité nahrávanie)
+    _slow_calls: list = []
+    window._ssh = lambda host, command, **k: (_slow_calls.append(1), time.sleep(0.4), (0, "/dev/sda1 1000 100 900 10% /"))[2]
+    window.check_remote_space([str(_space_file)], ("srv", "/slow"), lambda: _proceeded.append("one"))
+    window.check_remote_space([str(_space_file)], ("srv", "/slow"), lambda: _proceeded.append("two"))
+    check(wait(lambda: "one" in _proceeded and not window.space_checking) and "two" not in _proceeded and len(_slow_calls) == 1 and window.pending == _before,
+          "kontrola miesta: druhé spustenie počas kontroly sa nespustí")
+    # výnimka vo vlákne: prenos pokračuje bez varovania a stráž sa uvoľní
+    _real_total = rc.local_total_size
+    rc.local_total_size = lambda paths, limit=10.0: (_ for _ in ()).throw(RuntimeError("boom"))
+    try:
+        window.check_remote_space([str(_space_file)], ("srv", "/y"), lambda: _proceeded.append("error"))
+        check(wait(lambda: "error" in _proceeded) and window.pending == _before and not window.space_checking, "kontrola miesta: výnimka vo vlákne stráž uvoľní")
+    finally:
+        rc.local_total_size = _real_total
+    # okno medzitým zaniklo (emit hlási RuntimeError): stráž sa uvoľní vo vlákne
+    window.remoteDone = _types.SimpleNamespace(emit=lambda *a: (_ for _ in ()).throw(RuntimeError("Signal source has been deleted")))
+    try:
+        window._ssh = lambda host, command, **k: (0, "/dev/sda1 1000 100 900 10% /")
+        window.check_remote_space([str(_space_file)], ("srv", "/z"), lambda: _proceeded.append("closed"))
+        check(wait(lambda: not window.space_checking) and window.pending == _before and "closed" not in _proceeded, "kontrola miesta: zaniknuté okno stráž uvoľní")
+    finally:
+        window.__dict__.pop("remoteDone", None)   # späť na signál triedy
+finally:
+    rc.QMessageBox.exec, rc.QMessageBox.clickedButton, window._ssh = _real_exec, _real_clicked, _real_ssh
+
+# M1 a L2: úlohy (MKV, rýchla akcia, prepisovanie) držia disk: používa ho „prenos“, vysunutie sa odmietne; skutočná cesta sa porovnáva tiež
+_disk = base / "disk-m1"
+(_disk / "film").mkdir(parents=True)
+_link = base / "odkaz-na-disk"
+os.symlink(_disk / "film", _link)
+_gate = threading.Event()
+_mounts = rc.NETWORK_MOUNTS
+
+
+def _blocked(report, cancel):
+    _gate.wait(20)
+    return {"ok": True, "cancelled": False, "paths": [], "warnings": [], "error": "", "text": "hotovo"}
+_m1 = rc.start_media_task(window, "blokovaná", _blocked, None, str(_disk / "film"))
+check(_mounts.used_by_transfer(str(_disk)) and not _mounts.used_by_transfer(str(base / "iny-disk")),
+      "sieť: disk používa aj úloha s médiami (ponuka vysunutia a odložené odpojenie ho nesmú odpojiť)")
+check(_m1 in window.transfers.tasks_on(str(_disk)) and not window.transfers.tasks_on(str(base / "iny-disk")), "úlohy: tasks_on nájde úlohu na disku")
+_m1_link = rc.start_media_task(window, "cez odkaz", _blocked, None, str(_link))
+check(wait(lambda: bool(_m1_link.real_folders)) and _m1_link.real_folders == [os.path.realpath(_link)] and _m1_link.folder == str(_link),
+      "úlohy: skutočná cesta sa zisťuje vo vlákne úlohy, nie v hlavnom")
+check(_m1_link in window.transfers.tasks_on(os.path.realpath(_disk)), "úlohy: disk sa nedá vysunúť obchádzkou cez odkaz (porovnáva sa skutočná cesta)")
+_warned = []
+_real_warn = window.warn
+window.warn = lambda title, text="": _warned.append((title, text))
+window.left.eject_volume("Disk", str(_disk))
+check(_warned and _warned[0][1] == rc.T("Počkajte, kým skončí ukladanie stôp a titulkov."), "úlohy: vysunutie disku s bežiacou úlohou MKV sa odmietne")
+_shred = rc.ShredTask("prepis", 10)
+_shred.folders = [str(_disk / "film")]
+window.transfers.add_shred(_shred)
+_warned.clear()
+_gate.set()
+check(wait(lambda: not _m1.active and not _m1_link.active), "úlohy: skončili")
+check(_mounts.used_by_transfer(str(_disk)), "sieť: disk používa aj prepisovanie")
+window.left.eject_volume("Disk", str(_disk))
+check(_warned and _warned[0][1] == rc.T("Počkajte, kým skončí prebiehajúci prenos."), "úlohy: vysunutie disku s prepisovaním sa odmietne")
+_shred.state = "succeeded"
+check(not _mounts.used_by_transfer(str(_disk)) and not window.transfers.tasks_on(str(_disk)), "úlohy: po skončení disk nikto nedrží")
+window.warn = _real_warn
+window.transfers.clear_finished()
+
+# Rýchla akcia je úloha v Prenosoch: vidí ju otázka pri ukončení aj stráž vysunutia a vymazania disku
+_qgate = threading.Event()
+_qdone: list = []
+window.left.navigate(str(_disk / "film"))
+wait(lambda: window.left.path == str(_disk / "film") and not window.left.loading)
+window.left.run_quick(lambda: (_qgate.wait(20), _qdone.append(1), [])[2])
+_quick_task = window.transfers.media_tasks[-1]
+check(_quick_task.kind == "quick" and not _quick_task.cancellable and _quick_task.active and window.left.quick_running
+      and window.transfers.working and rc.device_work_running(window), "rýchla akcia: je úloha v Prenosoch a vymazanie disku ju berie ako prácu")
+check(_quick_task in window.transfers.tasks_on(str(_disk)), "rýchla akcia: disk, na ktorom pracuje, sa nevysunie")
+_box, _wait_button = window.media_quit_box()
+check(_box.text() == rc.T("Rýchla akcia ešte beží") and [b.text() for b in _box.buttons()] == [rc.T("Počkať"), rc.T("Zrušiť a ukončiť")],
+      "rýchla akcia: otázka pri ukončení ju pozná")
+_box.deleteLater()
+# L3: otázky pri ukončení: nič sa nezruší, kým na každú neodpovie „ukončiť“; po otázkach sa skontroluje, či sa medzitým niečo nerozbehlo
+_queued_job = rc.Job("copy", str(base / "cielovy"), [str(_disk)], [], "vo fronte")
+window.transfers.queue.append(_queued_job)
+_texts: list = []
+_real_exec, _real_clicked, _real_question = rc.QMessageBox.exec, rc.QMessageBox.clickedButton, rc.QMessageBox.question
+rc.QMessageBox.exec = lambda self: _texts.append(self.text()) or 0
+rc.QMessageBox.clickedButton = lambda self: next(b for b in self.buttons() if b.text() in (rc.T("Zrušiť a ukončiť"), rc.T("Ukončiť")))
+rc.QMessageBox.question = staticmethod(lambda parent, title, text, *a, **k: rc.QMessageBox.StandardButton.No)
+try:
+    window.quitting = True
+    _event = QCloseEvent()
+    _event.accept()
+    window.closeEvent(_event)
+    check(not _event.isAccepted() and not _quick_task.cancel_event.is_set() and _quick_task.active and not window.quitting,
+          "ukončenie: „Nie“ na otázku o prenose nezruší rozrobenú prácu (pýta sa pred zrušením)")
+    check(rc.T("Rýchla akcia ešte beží") in _texts, "ukončenie: spýtalo sa aj na rýchlu akciu")
+    window.transfers.queue.remove(_queued_job)
+    # počas otázky sa rozbehne ďalšia úloha: musí sa na ňu opýtať tiež
+    _texts.clear()
+    _late: list = []
+
+    def _start_late(self):
+        _texts.append(self.text())
+        if not _late:
+            _late.append(rc.start_media_task(window, "neskorá", _blocked, None, str(_disk / "film")))
+        return 0
+    rc.QMessageBox.exec = _start_late
+    _gate.clear()
+    check(window.confirm_quit() and len(_texts) == 2 and not _quick_task.cancel_event.is_set(), f"ukončenie: úloha spustená počas otázok sa opýta znova ({_texts})")
+finally:
+    rc.QMessageBox.exec, rc.QMessageBox.clickedButton, rc.QMessageBox.question = _real_exec, _real_clicked, _real_question
+    window.quitting = False
+_gate.set()
+_qgate.set()
+check(wait(lambda: not window.transfers.media_busy and not window.left.quick_running), "rýchla akcia: dobehla a panel ju uvoľnil")
+window.transfers.clear_finished()
+window.warn = _real_warn
+window.left.navigate(str(base))
+wait(lambda: window.left.path == str(base) and not window.left.loading)
+
+# Voľné miesto na serveri: bez dotazov na heslo, po úspešnom výpise práve jedenkrát, odhad len keď sa pošle všetko
+check(all(rc.upload_space_target("copy", ["/tmp/a"], "srv:/data", f) is None for f in (
+    ["--files-from", "/tmp/l"], ["--excludes", "*.tmp"], ["--skip-list", "/tmp/s"], ["--extra-args", "--ignore-existing"],
+    ["--extra-args", "-v --update"], ["--ignore-existing"], ["--update"], ["-u"], ["--max-size=1M"]))
+      and rc.upload_space_target("copy", ["/tmp/a"], "srv:/data", ["--compress", "--extra-args", "--ignore-times"]) == ("srv", "/data"),
+      "miesto: odhad sa preskočí, keď sa pošle len časť zdrojov")
+_real_env = rc.environment_dict
+rc.environment_dict = lambda: {"PATH": "/usr/bin", "SSH_ASKPASS": "/x/askpass", "SSH_ASKPASS_REQUIRE": "prefer"}
+try:
+    _quiet = rc.MainWindow.ssh_invocation("srv", "df -Pk -- .", no_prompt=True)
+    _normal = rc.MainWindow.ssh_invocation("srv", "df -Pk -- .")
+finally:
+    rc.environment_dict = _real_env
+check(_quiet is not None and "BatchMode=yes" in _quiet[0] and "SSH_ASKPASS" not in _quiet[1] and "SSH_ASKPASS_REQUIRE" not in _quiet[1]
+      and "BatchMode=yes" not in _normal[0] and _normal[1].get("SSH_ASKPASS") == "/x/askpass",
+      "miesto: dotaz bez hesla má BatchMode a prostredie bez SSH_ASKPASS; bežný _ssh ostáva ako bol")
+_popen_seen: list = []
+_real_popen = rc.subprocess.Popen
+rc.subprocess.Popen = lambda *a, **k: _popen_seen.append((a, k)) or (_ for _ in ()).throw(OSError("test"))
+rc.environment_dict = lambda: {"PATH": "/usr/bin", "SSH_ASKPASS": "/x/askpass", "SSH_ASKPASS_REQUIRE": "prefer"}
+try:
+    window._ssh("srv", "true", no_prompt=True)
+finally:
+    rc.subprocess.Popen, rc.environment_dict = _real_popen, _real_env
+check(len(_popen_seen) == 1 and "BatchMode=yes" in _popen_seen[0][0][0] and "SSH_ASKPASS" not in _popen_seen[0][1]["env"]
+      and (rc.ON_WINDOWS or _popen_seen[0][1].get("start_new_session") is True) and _popen_seen[0][1]["stdin"] == rc.subprocess.DEVNULL,
+      "miesto: _ssh(no_prompt) spustí ssh bez askpass, bez stdin a bez riadiaceho terminálu")
+_free_calls: list = []
+_real_ssh = window._ssh
+window._ssh = lambda host, command, **k: (_free_calls.append(k), (0, "/dev/sda1 1000 100 900 10% /"))[1]
+_pane = window.right
+_saved_path = _pane.path
+
+
+class _FakeListing:
+    def __init__(self, out): self.out = out
+    def state(self): return 0
+    def readAllStandardOutput(self): return self.out
+    def readAllStandardError(self): return b""
+
+
+try:
+    _pane.path = "tester@srv-test:/x1"
+    _pane.loading = True
+    _pane.process = _FakeListing(b'{"error": "Connection refused"}')
+    _pane.navigate = lambda *a, **k: None
+    _pane.blockSignals(True)
+    _pane._loaded(_pane.process)
+    _pane.blockSignals(False)
+    _pane.__dict__.pop("navigate", None)
+    wait(lambda: False, 0.4)
+    check(not _free_calls, "miesto: po zlyhanom výpise sa voľné miesto nezisťuje")
+    _pane.path = "tester@srv-test:/x2"
+    _pane.loading = True
+    _pane.process = _FakeListing(b'{"entries": []}')
+    _pane._loaded(_pane.process)
+    check(wait(lambda: len(_free_calls) == 1) and _free_calls[0].get("no_prompt") is True, f"miesto: po úspešnom výpise sa pýta práve raz a bez hesla ({_free_calls})")
+    wait(lambda: False, 0.3)
+    check(len(_free_calls) == 1, "miesto: výpis nespustí druhý dotaz")
+finally:
+    window._ssh = _real_ssh
+    _pane.__dict__.pop("navigate", None)
+    _pane.path = _saved_path
+    _pane.process = None
+    _pane.loading = False
+    _pane.blockSignals(False)
+_pane.navigate(str(base))
+wait(lambda: _pane.path == str(base) and not _pane.loading)
+_asked_kw: list = []
+window._ssh = lambda host, command, **k: (_asked_kw.append(k), (0, "/dev/sda1 1000 100 900 10% /"))[1]
+_ck: list = []
+window.check_remote_space([str(base / "space-check.bin")], ("srv", "/k"), lambda: _ck.append(1))
+check(wait(lambda: _ck == [1]) and _asked_kw and _asked_kw[0].get("no_prompt") is True, "miesto: kontrola pred nahrávaním tiež bez hesla")
+window._ssh = _real_ssh
 
 # Preložené texty so zástupnými znakmi sa po dosadení nikdy nezobrazia so zdvojeným „%%“ (T() zdvojuje %, preklad má jedno)
 _old_lang, _old_sk = rc.LANG_CODE, rc.SLOVAK

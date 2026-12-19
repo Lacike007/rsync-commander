@@ -1186,6 +1186,41 @@ with tempfile.TemporaryDirectory() as tmp_name:
         check(wait_for(lambda: "STOP" in fake_cast.kinds(rsc_cast.NS_MEDIA) and "STOP" in fake_cast.kinds(rsc_cast.NS_RECEIVER) and port_closed(cport)
                        and colc.last().get("final")),
               "Chromecast: stop zastaví médium aj prehrávač a zavrie server")
+        # Pomalé zariadenie s neprečítanými odpoveďami na našej strane dostane STOP aj CLOSE; mŕtve zariadenie zavretie nezdrží
+        for silent in (False, True):
+            ours, theirs = socket.socketpair()
+            channel = rsc_cast.CastChannel("x", sock=ours)
+            channel.connect()
+            got: list[str] = []
+
+            def slow_device(conn=theirs, got=got) -> None:
+                def exact(count: int) -> bytes:
+                    data = b""
+                    while len(data) < count:
+                        part = conn.recv(count - len(data))
+                        if not part:
+                            raise OSError
+                        data += part
+                    return data
+                try:
+                    while True:
+                        time.sleep(0.1)
+                        message = rsc_cast.decode_cast_message(rsc_cast.read_cast_frame(exact))
+                        got.append(json.loads(message["payload"])["type"])
+                        conn.sendall(rsc_cast.frame_cast_message(rsc_cast.encode_cast_message("receiver-0", "sender-0", rsc_cast.NS_RECEIVER, "{}")))
+                except (OSError, rsc_cast.CastError):
+                    conn.close()
+            if not silent:
+                threading.Thread(target=slow_device, daemon=True).start()
+            channel.send(rsc_cast.NS_RECEIVER, {"type": "STOP"})
+            t0 = time.monotonic()
+            channel.close()
+            took = time.monotonic() - t0
+            if silent:
+                check(took < 2.5, f"Chromecast: zariadenie, ktoré nečíta, zavretie nezdrží ({took:.1f} s)")
+                theirs.close()
+            else:
+                check(wait_for(lambda: got == ["CONNECT", "STOP", "CLOSE"]), f"Chromecast: pomalé zariadenie dostane STOP aj CLOSE {got}")
     else:
         print("ok   (openssl chýba – skúšky TLS s predstieraným Chromecastom sa preskočili; rámce boli overené na socketpair)")
 

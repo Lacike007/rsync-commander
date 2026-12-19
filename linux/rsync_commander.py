@@ -2128,6 +2128,11 @@ EN = {
     "Nečitateľné súbory (%d): %s": "Unreadable files (%d): %s",
     "Ponechať video": "Keep video",
     "Počkajte, kým skončí ukladanie stôp a titulkov.": "Wait until saving the tracks and subtitles finishes.",
+    "ssh sa nenašiel – nainštalujte klienta OpenSSH": "ssh was not found – install the OpenSSH client",
+    "Rýchla akcia ešte beží": "A quick action is still running",
+    "Ak appku ukončíte teraz, rozrobená práca sa preruší: časť súborov ostane nespracovaná a môže ostať neúplný výsledok.":
+        "If you quit now, the work in progress is interrupted: some files stay unprocessed and an incomplete result may be left behind.",
+    "Rýchla akcia: %s": "Quick action: %s",
     "Predvolený jazyk zvuku:": "Default audio language:",
     "Spracuje sa %d filmov, preskočí sa %d.": "%d films will be processed, %d skipped.",
     "Titulky – ponechať jazyky": "Subtitles – languages to keep",
@@ -2281,6 +2286,12 @@ def pair_endpoints(sources: list[str], destination: str) -> tuple[str, str] | No
     return sources[0], destination
 
 
+def parse_port(text: str) -> int | None:
+    """Číslo portu 1–65535 zo zadaného textu, inak None. Len číslice ASCII: `str.isdigit()` pustí aj „²“, ktoré `int()` odmietne."""
+    value = str(text).strip()
+    return int(value) if value.isascii() and value.isdigit() and len(value) <= 5 and 1 <= int(value) <= 65535 else None
+
+
 def valid_host(host: str) -> bool:
     return bool(HOST_RE.match(host)) and "@-" not in host
 
@@ -2397,33 +2408,44 @@ def df_command(path: str) -> str:
 
 def parse_df_available(output: str) -> int | None:
     """Voľné bajty z výstupu `df -Pk` (GNU, BusyBox, macOS/BSD). Číta od konca, názov zariadenia aj pripojný bod smú mať
-    medzery; všetko, čo nie je riadok s tromi číslami a percentami, sa preskočí."""
+    medzery; všetko, čo nie je riadok s tromi číslami a percentami, sa preskočí. Zväzok s nulovou veľkosťou (autofs, pseudo
+    systémy súborov: „map auto_home 0 0 0 100%“) nič nehlási: voľné miesto je neznáme (None), nie 0."""
     for line in reversed(re.split(r"[\r\n]+", output)):
         match = _DF_LINE.match(line)
         if match:
+            if int(match.group(2)) == 0:
+                return None
             free = int(match.group(4)) * 1024
             return free if free < 2 ** 63 else None
     return None
 
 
-def choose_free(usage: int | None, statvfs: int | None) -> int | None:
-    """Voľné bajty lokálneho zväzku z viacerých zdrojov (shutil.disk_usage, statvfs): prvá kladná hodnota. 0 sa ukáže len
-    keď ho potvrdia oba zdroje (zväzok je naozaj plný); sieťové a gvfs pripojenia často hlásia 0 omylom."""
+def choose_free(usage: int | None, statvfs: int | None, total: int | None = None) -> int | None:
+    """Voľné bajty lokálneho zväzku z viacerých zdrojov (shutil.disk_usage, statvfs): prvá kladná hodnota. 0 je fakt len
+    pri zväzku s nenulovou celkovou veľkosťou (`total` > 0), ktorý ho hlási: zväzok bez veľkosti (/proc, /sys, niektoré
+    sieťové a FUSE pripojenia) a neznáma veľkosť dajú None. (Oba zdroje čítajú to isté volanie statvfs, ich zhoda nič
+    nepotvrdzuje; Windows statvfs nemá, tam stačí `total` z disk_usage.)"""
     for value in (usage, statvfs):
         if value is not None and value > 0:
             return value
-    return 0 if usage == 0 and statvfs == 0 else None
+    if total is not None and total > 0 and 0 in (usage, statvfs):
+        return 0
+    return None
 
 
 def local_free_bytes(path: str) -> int | None:
-    usage = vfs = None
+    usage = vfs = total = None
     with contextlib.suppress(OSError, ValueError):
-        usage = shutil.disk_usage(path).free
+        info = shutil.disk_usage(path)
+        usage, total = info.free, info.total
     if hasattr(os, "statvfs"):
         with contextlib.suppress(OSError, ValueError):
             info = os.statvfs(path)
-            vfs = info.f_bavail * (info.f_frsize or info.f_bsize)
-    return choose_free(usage, vfs)
+            unit = info.f_frsize or info.f_bsize
+            vfs = info.f_bavail * unit
+            if total is None:
+                total = info.f_blocks * unit
+    return choose_free(usage, vfs, total)
 
 
 def free_space_short(needed: int, free: int | None) -> bool:
@@ -2452,6 +2474,14 @@ def upload_space_target(mode: str, sources: list[str], destination: str, flags: 
         return None
     if any(is_remote(s) for s in sources) or (rsync_daemon_target(destination)):
         return None
+    # Pošle sa len časť zdrojov (zoznam súborov, vylúčenia, preskočenie existujúcich, len novšie): odhad podľa veľkosti zdrojov by klamal.
+    partial = ("--files-from", "--excludes", "--skip-list", "--ignore-existing", "--update", "-u", "--existing", "--max-size", "--min-size")
+    for index, flag in enumerate(flags):
+        if flag in partial or flag.startswith(("--files-from=", "--max-size=", "--min-size=")):
+            return None
+        if flag == "--extra-args" and index + 1 < len(flags) and any(t in partial or t.startswith(("--max-size=", "--min-size=", "--files-from="))
+                                                                     for t in flags[index + 1].split()):
+            return None
     return split_remote(destination)
 
 
@@ -2560,13 +2590,19 @@ NO_WINDOW: dict = {"creationflags": 0x08000000} if ON_WINDOWS else {}
 
 
 def ssh_tool() -> str:
-    """ssh, ktoré používa aj jadro: na Windowse pribalené z MSYS2."""
+    """ssh, ktoré používa aj jadro: na Windowse pribalené z MSYS2, inak len z PATH s plnou cestou (holé „ssh“ by CreateProcess
+    hľadal aj v aktuálnom priečinku). Na Windowse „“ = ssh sa nenašiel (volajúci to ohlási cez `ssh_missing`)."""
     if ON_WINDOWS:
         folder = os.environ.get("RSC_TOOLS_DIR") or (str(Path(ENGINE).parent / "tools" / "usr" / "bin") if ENGINE else "")
         bundled = os.path.join(folder, "ssh.exe")
         if folder and os.path.isfile(bundled):
             return bundled
+        return which_safe("ssh") or ""
     return "ssh"
+
+
+def ssh_missing() -> str:
+    return T("ssh sa nenašiel – nainštalujte klienta OpenSSH")
 
 
 def clean_stale_scripts() -> None:
@@ -5515,8 +5551,8 @@ class FileZilla:
                         password = None
                 else:
                     password = node.text
-            site = {"name": text("Name"), "host": text("Host"), "port": int(text("Port")) if text("Port").isdigit() else 22,
-                    "protocol": int(text("Protocol")) if text("Protocol").isdigit() else 0, "user": text("User"),
+            site = {"name": text("Name"), "host": text("Host"), "port": parse_port(text("Port")) or 22,
+                    "protocol": int(text("Protocol")) if text("Protocol").isascii() and text("Protocol").isdigit() else 0, "user": text("User"),
                     "password": password, "key": text("Keyfile") or None, "folder": FileZilla.decode_remote_dir(text("RemoteDir"))}
             if site["host"]:
                 sites.append(site)
@@ -6415,7 +6451,7 @@ class Pane(QWidget):
         host, inner = split_remote(path)
         if not host or rsync_daemon_target(path):
             return
-        run = lambda h, command: self.window_ref._ssh(h, command, want_output=True, timeout=REMOTE_FREE_TIMEOUT)  # noqa: E731
+        run = lambda h, command: self.window_ref._ssh(h, command, want_output=True, timeout=REMOTE_FREE_TIMEOUT, no_prompt=True)  # noqa: E731
 
         def work() -> None:
             free = remote_free_bytes(run, host, inner, force)
@@ -6843,7 +6879,8 @@ class Pane(QWidget):
         self.run_quick(lambda: rotate_images(images, degrees))
 
     def run_quick(self, work) -> None:
-        """Rýchla akcia na pozadí; potom sa panel obnoví a označí nové (alebo zmenené) súbory."""
+        """Rýchla akcia na pozadí ako riadok v Prenosoch (aby ju videla otázka pri ukončení a stráž vysunutia a vymazania
+        disku); potom sa panel obnoví a označí nové (alebo zmenené) súbory."""
         # Jedna naraz: dve akcie nad tými istými súbormi (napr. dvakrát Otočiť) by si prekážali.
         if self.quick_running:
             self.flash(T("Pracujem…"))
@@ -6852,12 +6889,20 @@ class Pane(QWidget):
         folder = self.path
         self.footer.setText(T("Pracujem…"))
 
-        def run() -> None:
+        def job(report, cancel) -> dict:
             try:
-                self.quickDone.emit(folder, work(), "")
+                return {"ok": True, "cancelled": False, "paths": list(work()), "warnings": [], "error": "", "text": T("Hotovo")}
             except Exception as error:  # noqa: BLE001 – chyba sa ukáže v okne
-                self.quickDone.emit(folder, [], str(error))
-        threading.Thread(target=run, daemon=True).start()
+                return {"ok": False, "cancelled": False, "paths": [], "warnings": [], "error": str(error)}
+
+        def finish(task: MediaTask, result: dict) -> None:
+            self._quick_done(folder, result["paths"], result["error"])
+        try:
+            start_media_task(self.window_ref, T("Rýchla akcia: %s") % (os.path.basename(folder.rstrip("/\\")) or folder), job, finish,
+                             folder, "quick", cancellable=False, show=False)
+        except Exception:
+            self.quick_running = False
+            raise
 
     quick_running = False
     quick_note = ""
@@ -7138,9 +7183,11 @@ class Pane(QWidget):
     def eject_volume(self, title: str, root: str) -> None:
         """Vysunie disk cez `gio mount -e`; panely, ktoré sú na ňom, sa najprv vrátia domov, inak by bol „používaný“."""
         home = str(Path.home())
-        prefix = root.rstrip("/") + "/"
-        if any(t.active and (t.folder == root or t.folder.startswith(prefix)) for t in self.window_ref.transfers.media_tasks):
-            self.window_ref.warn(T("Disk sa nepodarilo vysunúť"), T("Počkajte, kým skončí ukladanie stôp a titulkov."))
+        working = self.window_ref.transfers.tasks_on(root)
+        if working:
+            self.window_ref.warn(T("Disk sa nepodarilo vysunúť"),
+                                 T("Počkajte, kým skončí ukladanie stôp a titulkov.") if all(isinstance(t, MediaTask) and t.kind == "media" for t in working)
+                                 else T("Počkajte, kým skončí prebiehajúci prenos."))
             return
         for pane in (self.window_ref.left, self.window_ref.right):
             if not pane.remote and not pane.archive and (pane.path == root or pane.path.startswith(root.rstrip("/") + "/")):
@@ -8224,7 +8271,7 @@ class FavoriteEditDialog(QDialog):
                           T("Zadajte názov alebo adresu servera, napr. server.example.com, a meno používateľa bez medzier."))
                 return
             number = self.port.text().strip()
-            if number and not (number.isdigit() and 1 <= int(number) <= 65535):
+            if number and parse_port(number) is None:
                 self.fail(T("Neplatný port"), T("Port je číslo od 1 do 65535. Prázdne pole znamená 22."))
                 return
             key = self.key.text().strip()
@@ -8250,7 +8297,7 @@ class FavoriteEditDialog(QDialog):
             self.fail(T("Taká položka už v obľúbených je"), location)
             return
         if self.ssh:
-            Servers.remember(target, int(number) if number else None, key or None)
+            Servers.remember(target, parse_port(number), key or None)
         self.result_item = Favorites.clean({"path": location, "name": self.name.text().strip()[:200],
                                             "color": self.color.currentIndex(), "icon": first_character(self.icon.text())})
         self.accept()
@@ -9049,6 +9096,8 @@ class NetworkMounts(QObject):
                 paths = [p for p in [job.destination, *job.sources] if not is_remote(p)]
                 if any(same_point(root, r) for r in job.network_roots) or any(lies_under(p, root, mounts) for p in paths):
                     return True
+            if window.transfers.tasks_on(root, mounts):   # MKV, rýchle akcie a prepisovanie tiež držia disk
+                return True
         return False
 
     def used_by_pane(self, root: str, skip=None) -> bool:
@@ -9505,6 +9554,8 @@ class ShredTask:
         self.damaged: str | None = None
         self.cancel_requested = False
         self.thread: threading.Thread | None = None
+        self.folders: list[str] = []        # priečinky, v ktorých úloha pracuje (vysunutie disku s nimi počká)
+        self.real_folders: list[str] = []   # ich skutočné cesty; zisťujú sa vo vlákne úlohy (mŕtvy sieťový disk by zmrazil okno)
 
     @property
     def active(self) -> bool:
@@ -9538,9 +9589,10 @@ class MediaTask:
     priebeh v percentách, text priebehu, výsledok. Nie je to prepisovanie: nebráni „Prepísať a zmazať“, ale bráni vysunutiu
     a vymazaniu zariadenia a pri ukončení appky sa na ňu appka opýta. Stav drží len hlavné vlákno; vlákno s prácou ho nemení."""
 
-    def __init__(self, title: str, kind: str = "media") -> None:
+    def __init__(self, title: str, kind: str = "media", cancellable: bool = True) -> None:
         self.title = title
-        self.kind = kind
+        self.kind = kind                   # "media" (MKV) alebo "quick" (rýchla akcia: PDF, obrázky, prepis reči…)
+        self.cancellable = cancellable     # rýchla akcia sa v polovici zrušiť nedá: tlačidlo Zrušiť je vtedy vypnuté
         self.state = "running"   # running, succeeded, failed, cancelled
         self.percent = 0
         self.note = T("Pripravujem…")
@@ -9550,6 +9602,11 @@ class MediaTask:
         self.cancel_event = threading.Event()
         self.thread: threading.Thread | None = None
         self.folder = ""   # priečinok, v ktorom úloha pracuje (vysunutie disku s ním počká)
+        self.real_folders: list[str] = []   # jeho skutočná cesta; zisťuje sa vo vlákne úlohy (mŕtvy sieťový disk by zmrazil okno)
+
+    @property
+    def folders(self) -> list[str]:
+        return [self.folder] if self.folder else []
 
     @property
     def active(self) -> bool:
@@ -9572,6 +9629,27 @@ class MediaTask:
         if self.state == "cancelled":
             return self.result_text or T("Zrušené – nedokončený súbor sa zmazal")
         return self.result_text or (self.errors[0] if self.errors else T("Nepodarilo sa"))
+
+
+def real_folders(paths: list[str]) -> list[str]:
+    """Skutočné cesty (odkazy rozbalené). Môže zablokovať na mŕtvom sieťovom disku: volať len z vlákna úlohy."""
+    result = []
+    for path in paths:
+        try:
+            result.append(os.path.realpath(path))
+        except (OSError, ValueError):
+            pass
+    return result
+
+
+def task_touches(task, root: str, mounts: list | None = None) -> bool:
+    """Pracuje bežiaca úloha (médiá, rýchla akcia, prepisovanie) na disku s týmto koreňom? Porovnáva cestu, ktorú videl
+    používateľ, aj skutočnú (cez odkaz na disk sa vysunutie nesmie obísť)."""
+    if not task.active:
+        return False
+    if mounts is None:
+        mounts = [] if ON_WINDOWS else system_mounts()
+    return any(lies_under(p, root, mounts) for p in (*task.folders, *task.real_folders))
 
 
 class Transfers(QWidget):
@@ -9679,6 +9757,12 @@ class Transfers(QWidget):
     def tasks(self) -> list:
         """Úlohy mimo prenosov (prepisovanie, médiá) v poradí, v akom sa zobrazujú v zozname."""
         return [*self.shred_tasks, *self.media_tasks]
+
+    def tasks_on(self, root: str, mounts: list | None = None) -> list:
+        """Bežiace úlohy mimo prenosov (médiá, rýchle akcie, prepisovanie), ktoré pracujú na disku s týmto koreňom."""
+        if mounts is None:
+            mounts = [] if ON_WINDOWS else system_mounts()
+        return [t for t in self.tasks if task_touches(t, root, mounts)]
 
     def add_media(self, task: MediaTask) -> None:
         self.media_tasks.append(task)
@@ -10336,6 +10420,7 @@ class TransfersWindow(QDialog):
             parts["stop"].setText("✕")
         stop_text = T("Zrušiť") if isinstance(task, MediaTask) else T("Zrušiť prepisovanie")
         parts["stop"].setToolTip(stop_text if active else T("Odstrániť zo zoznamu"))
+        parts["stop"].setEnabled(not active or getattr(task, "cancellable", True))
         parts["progress"].setVisible(active)
         parts["progress"].setValue(task.percent)
         parts["status"].setText(task.status_text())
@@ -17265,7 +17350,7 @@ class ServerPing:
                 options[key.lower()] = value.strip()
         proxy = any(options.get(k, "none").lower() not in ("", "none") for k in ("proxyjump", "proxycommand"))
         port = options.get("port", "")
-        number = int(port) if port.isdigit() and 1 <= int(port) <= 65535 else 22
+        number = parse_port(port) or 22
         return options.get("hostname") or fallback_host, number, proxy
 
     @staticmethod
@@ -17276,7 +17361,10 @@ class ServerPing:
         plain = alias.rpartition("@")[2]
         if not ServerPing.valid_alias(alias):
             return plain, 22, False
-        got = rsc_info.run_bounded([ssh or ssh_tool(), "-G", "--", alias], limit, cancel, want_stderr=False, cap=1 << 20)
+        tool = ssh or ssh_tool()
+        if not tool:
+            return plain, 22, False
+        got = rsc_info.run_bounded([tool, "-G", "--", alias], limit, cancel, want_stderr=False, cap=1 << 20)
         if got is None or got[0] != 0:
             return plain, 22, False
         return ServerPing.parse_config(got[1].decode("utf-8", "replace"), plain)
@@ -19888,9 +19976,11 @@ class ShredDialog(QDialog):
         names = [os.path.basename(p.rstrip("/\\")) for p in paths] if paths else [os.path.basename(plan.items[-1].path.rstrip("/\\")) if plan.items else "…"]
         title = T("Prepísať a zmazať: „%s“") % names[0] if len(names) == 1 else T("Prepísať a zmazať: položky (%d)") % len(names)
         task = ShredTask(title, plan.total)
+        task.folders = sorted({os.path.dirname(os.path.abspath(p)) for p in (paths or ([plan.items[-1].path] if plan.items else []))})
         feed = {"done": 0, "path": "", "result": None, "left": False}
 
         def work() -> None:
+            task.real_folders = real_folders(task.folders)
             def step(done: int, path: str) -> None:
                 feed["done"], feed["path"] = done, path
             try:
@@ -20755,15 +20845,17 @@ def batch_result(result: dict) -> dict:
     return {**result, "text": text, "error": text if result["failed"] else ""}
 
 
-def start_media_task(window, title: str, work, finish=None, folder: str = "") -> MediaTask:
+def start_media_task(window, title: str, work, finish=None, folder: str = "", kind: str = "media", cancellable: bool = True,
+                     show: bool = True) -> MediaTask:
     """Spustí prácu `work(report, cancel_event) -> dict` (kľúče ok, cancelled, error, paths, warnings, text) vo vlákne ako
     riadok v okne Prenosy: priebeh a stav mení len časovač v hlavnom vlákne. `report(percent, note)`. Po skončení sa v
     hlavnom vlákne zavolá `finish(task, result)`. Hlavné okno ostáva použiteľné."""
-    task = MediaTask(title)
+    task = MediaTask(title, kind, cancellable)
     task.folder = folder
     feed: dict = {"percent": 0, "note": "", "result": None}
 
     def run() -> None:
+        task.real_folders = real_folders(task.folders)   # vo vlákne: na mŕtvom sieťovom disku by to zmrazilo okno
         def report(percent: int, note: str = "") -> None:
             feed["percent"], feed["note"] = percent, note
         try:
@@ -20773,7 +20865,8 @@ def start_media_task(window, title: str, work, finish=None, folder: str = "") ->
     task.thread = threading.Thread(target=run, daemon=True)
     transfers = window.transfers
     transfers.add_media(task)
-    window.show_transfers()
+    if show:
+        window.show_transfers()
     task.thread.start()
     timer = QTimer(QApplication.instance())
 
@@ -21367,7 +21460,7 @@ class MainWindow(QMainWindow):
 
     def show_about(self) -> None:
         """Verzia appky a rsyncu, licencia a odkaz na zdrojové kódy."""
-        rsync = os.path.join(os.path.dirname(ssh_tool()), "rsync.exe") if ON_WINDOWS else shutil.which("rsync")
+        rsync = (os.path.join(os.path.dirname(ssh_tool()), "rsync.exe") if ssh_tool() else None) if ON_WINDOWS else shutil.which("rsync")
         line = T("rsync sa nenašiel")
         if rsync and os.path.isfile(rsync):
             try:
@@ -22449,7 +22542,7 @@ class MainWindow(QMainWindow):
             self.settings.setValue(pane.name + "Tabs", json.dumps([t["path"] for t in pane.tabs]))
 
     def cancel_media_tasks(self, seconds: float = 5.0) -> None:
-        """Zruší bežiace úlohy s médiami a chvíľu počká, kým vlákna zmažú nedokončené súbory."""
+        """Zruší bežiace úlohy s médiami a rýchle akcie a chvíľu počká, kým vlákna zmažú nedokončené súbory."""
         deadline = time.monotonic() + seconds
         tasks = [t for t in self.transfers.media_tasks if t.active]
         for task in tasks:
@@ -22459,14 +22552,76 @@ class MainWindow(QMainWindow):
                 task.thread.join(max(0.0, deadline - time.monotonic()))
 
     def media_quit_box(self) -> tuple[QMessageBox, QPushButton]:
-        """Otázka pri ukončení, kým beží ukladanie stôp a titulkov (rovnaké slová ako na macOS). Vráti okno a tlačidlo „Počkať“."""
-        box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Ukladanie stôp a titulkov ešte beží"), parent=self)
-        box.setInformativeText(T("Ak appku ukončíte teraz, nedokončený súbor sa zmaže. Originál ostane bez zmeny."))
+        """Otázka pri ukončení, kým beží ukladanie stôp a titulkov alebo rýchla akcia (rovnaké slová ako na macOS pre MKV).
+        Vráti okno a tlačidlo „Počkať“."""
+        quick = any(t.active and t.kind == "quick" for t in self.transfers.media_tasks)
+        if quick:
+            box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Rýchla akcia ešte beží"), parent=self)
+            box.setInformativeText(T("Ak appku ukončíte teraz, rozrobená práca sa preruší: časť súborov ostane nespracovaná a môže ostať neúplný výsledok."))
+        else:
+            box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Ukladanie stôp a titulkov ešte beží"), parent=self)
+            box.setInformativeText(T("Ak appku ukončíte teraz, nedokončený súbor sa zmaže. Originál ostane bez zmeny."))
         wait = box.addButton(T("Počkať"), QMessageBox.ButtonRole.RejectRole)
         box.addButton(T("Zrušiť a ukončiť"), QMessageBox.ButtonRole.DestructiveRole)
         box.setDefaultButton(wait)
         box.setEscapeButton(wait)
         return box, wait
+
+    def quit_work(self) -> dict:
+        """Čo by ukončenie prerušilo: bežiace úlohy (médiá, rýchle akcie, prepisovanie) a prenosy; {id: objekt} (objekt drží
+        odkaz, aby sa id po skončení úlohy nepoužilo pre novú)."""
+        def keyed(items) -> dict:
+            return {id(item): item for item in items}
+        return {"media": keyed(t for t in self.transfers.media_tasks if t.active),
+                "shred": keyed(t for t in self.transfers.shred_tasks if t.active),
+                "transfer": keyed((*self.transfers.active, *self.transfers.queue))}
+
+    def confirm_quit(self) -> bool:
+        """Všetky otázky pri ukončení; nič sa nezruší, kým používateľ na každú neodpovie „ukončiť“. Po otázkach sa znova
+        skontroluje, či sa medzitým nerozbehlo niečo, na čo sa ešte nepýtalo (modálne okno nezastaví časovače ani plánovač)."""
+        answered: dict[str, dict] = {"media": {}, "shred": {}, "transfer": {}}
+        scheduled_asked = False
+        for _round in range(5):
+            work = self.quit_work()
+            news = {kind: set(items) - set(answered[kind]) for kind, items in work.items()}
+            if news["media"]:
+                box, wait = self.media_quit_box()
+                box.exec()
+                if box.clickedButton() is wait:
+                    return False
+                answered["media"].update(work["media"])
+            if news["shred"]:
+                box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", T("Prepisovanie ešte beží"), parent=self)
+                box.setInformativeText(T("Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú."))
+                wait = box.addButton(T("Počkať"), QMessageBox.ButtonRole.RejectRole)
+                box.addButton(T("Zrušiť a ukončiť"), QMessageBox.ButtonRole.DestructiveRole)
+                box.setDefaultButton(wait)
+                box.setEscapeButton(wait)
+                box.exec()
+                if box.clickedButton() is wait:
+                    return False
+                answered["shred"].update(work["shred"])
+            pending = SCHEDULER.pending if SCHEDULER is not None and SCHEDULER.window_ is self else []
+            if pending and not self.transfers.busy and not scheduled_asked:
+                first = pending[0]
+                box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander",
+                                  T("Je naplánovaný prenos") if len(pending) == 1 else T("Naplánované prenosy (%d)") % len(pending), parent=self)
+                box.setInformativeText(T("Kým je appka vypnutá, naplánované prenosy sa nespustia. Najbližší: „%s“ %s. Po ďalšom spustení sa appka na zmeškané opýta.")
+                                       % (first.get("name", ""), describe_when(datetime.datetime.fromtimestamp(first["nextRun"]))))
+                leave = box.addButton(T("Ukončiť"), QMessageBox.ButtonRole.AcceptRole)
+                box.addButton(T("Nechať bežať"), QMessageBox.ButtonRole.RejectRole)
+                box.exec()
+                if box.clickedButton() is not leave:
+                    return False
+                scheduled_asked = True
+            if news["transfer"]:
+                answer = QMessageBox.question(self, T("Prenos beží"), T("Naozaj skončiť? Prenos sa zruší."))
+                if answer != QMessageBox.StandardButton.Yes:
+                    return False
+                answered["transfer"].update(work["transfer"])
+            if not any(set(items) - set(answered[kind]) for kind, items in self.quit_work().items()):
+                return True
+        return False   # stále sa niečo spúšťa: radšej neskončiť, než zrušiť prácu, na ktorú sa nikto nepýtal
 
     def closeEvent(self, event) -> None:  # noqa: N802
         if self.tray is not None and not self.quitting and not self.rebuilding:
@@ -22476,54 +22631,27 @@ class MainWindow(QMainWindow):
             event.ignore()
             self.hide()
             return
-        if self.transfers.media_busy and not self.rebuilding:
-            box, wait = self.media_quit_box()
-            box.exec()
-            if box.clickedButton() is wait:
+        if not self.rebuilding:
+            # Najprv všetky otázky; zruší sa až po poslednom „ukončiť“ (inak by „Nie“ na neskoršiu otázku ponechalo okno otvorené
+            # so zrušenou prácou).
+            if not self.confirm_quit():
                 self.quitting = False
                 event.ignore()
                 return
-            self.cancel_media_tasks()
-        if self.transfers.shredding and not self.rebuilding:
-            box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", T("Prepisovanie ešte beží"), parent=self)
-            box.setInformativeText(T("Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú."))
-            wait = box.addButton(T("Počkať"), QMessageBox.ButtonRole.RejectRole)
-            box.addButton(T("Zrušiť a ukončiť"), QMessageBox.ButtonRole.DestructiveRole)
-            box.setDefaultButton(wait)
-            box.setEscapeButton(wait)
-            box.exec()
-            if box.clickedButton() is wait:
-                self.quitting = False
-                event.ignore()
-                return
-            deadline = time.monotonic() + 2.0
-            for task in self.transfers.shred_tasks:
-                task.cancel()
-            for task in self.transfers.shred_tasks:
-                if task.thread is not None and task.thread.is_alive():
-                    task.thread.join(max(0.0, deadline - time.monotonic()))
-        pending = SCHEDULER.pending if SCHEDULER is not None and SCHEDULER.window_ is self else []
-        if pending and not self.transfers.busy:
-            first = pending[0]
-            box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander",
-                              T("Je naplánovaný prenos") if len(pending) == 1 else T("Naplánované prenosy (%d)") % len(pending), parent=self)
-            box.setInformativeText(T("Kým je appka vypnutá, naplánované prenosy sa nespustia. Najbližší: „%s“ %s. Po ďalšom spustení sa appka na zmeškané opýta.")
-                                   % (first.get("name", ""), describe_when(datetime.datetime.fromtimestamp(first["nextRun"]))))
-            leave = box.addButton(T("Ukončiť"), QMessageBox.ButtonRole.AcceptRole)
-            box.addButton(T("Nechať bežať"), QMessageBox.ButtonRole.RejectRole)
-            box.exec()
-            if box.clickedButton() is not leave:
-                event.ignore()
-                return
+            if self.transfers.media_busy:
+                self.cancel_media_tasks()
+            if self.transfers.shredding:
+                deadline = time.monotonic() + 2.0
+                for task in self.transfers.shred_tasks:
+                    task.cancel()
+                for task in self.transfers.shred_tasks:
+                    if task.thread is not None and task.thread.is_alive():
+                        task.thread.join(max(0.0, deadline - time.monotonic()))
         if self.tray is not None:
             self.tray.icon.hide()
         if SCHEDULER is not None and SCHEDULER.window_ is self:
             SCHEDULER.guard.hold(False)
-        if self.transfers.busy:
-            answer = QMessageBox.question(self, T("Prenos beží"), T("Naozaj skončiť? Prenos sa zruší."))
-            if answer != QMessageBox.StandardButton.Yes:
-                event.ignore()
-                return
+        if self.transfers.busy and not self.rebuilding:
             self.transfers.cancel_all()
         self.settings.setValue("geometry", self.saveGeometry())
         self.settings.setValue("splitter", self.splitter.saveState())
@@ -22838,32 +22966,61 @@ class MainWindow(QMainWindow):
         else:
             start(sources, [])
 
+    space_checking = False
+
     def check_remote_space(self, sources: list[str], target: tuple[str, str], proceed) -> None:
-        """Pred nahrávaním na server: ak sa položky podľa `df` nezmestia, opýta sa; df je približné, takže prenos nezakáže."""
+        """Pred nahrávaním na server: ak sa položky podľa `df` nezmestia, opýta sa; df je približné, takže prenos nezakáže.
+        Kým kontrola beží, okno sa nesmie prestavať a druhé F5 sa nespustí (`pending`, `space_checking`); stráž sa uvoľní
+        na každej ceste: odpoveď, výnimka vo vlákne, zaniknuté okno aj zlyhanie spustenia vlákna."""
+        if self.space_checking:
+            self.status(T("Kontrolujem cieľ…"))
+            return
         host, inner = target
         self.status(T("Kontrolujem cieľ…"))
-        run = lambda h, command: self._ssh(h, command, want_output=True, timeout=REMOTE_FREE_TIMEOUT)  # noqa: E731
+        self.space_checking = True
+        self.pending += 1
+        released = [False]
+
+        def release() -> None:
+            if not released[0]:
+                released[0] = True
+                self.space_checking = False
+                self.pending -= 1
+        run = lambda h, command: self._ssh(h, command, want_output=True, timeout=REMOTE_FREE_TIMEOUT, no_prompt=True)  # noqa: E731
 
         def work() -> None:
-            size = local_total_size(sources)
-            free = remote_free_bytes(run, host, inner, force=True) if size else None
-            with contextlib.suppress(RuntimeError):
+            try:
+                size = local_total_size(sources)
+                free = remote_free_bytes(run, host, inner, force=True) if size else None
+            except Exception:  # noqa: BLE001 – neznáme miesto = bez upozornenia
+                size = free = None
+            try:
                 self.remoteDone.emit(lambda: answered(size, free))
+            except RuntimeError:   # okno medzitým zaniklo
+                release()
 
         def answered(size: int | None, free: int | None) -> None:
-            self.status("")
-            if size is None or not free_space_short(size, free):
-                proceed()
-                return
-            box = QMessageBox(QMessageBox.Icon.Warning, T("Na serveri nemusí byť dosť miesta"),
-                              T("Prenášané položky majú %s, na serveri je podľa df voľných %s. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.")
-                              % (human_size(size), human_size(free)), parent=self)
-            go = box.addButton(T("Pokračovať aj tak"), QMessageBox.ButtonRole.AcceptRole)
-            box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
-            box.exec()
-            if box.clickedButton() is go:
-                proceed()
-        threading.Thread(target=work, daemon=True).start()
+            try:
+                self.status("")
+                if size is None or not free_space_short(size, free):
+                    proceed()
+                    return
+                box = QMessageBox(QMessageBox.Icon.Warning, T("Na serveri nemusí byť dosť miesta"),
+                                  T("Prenášané položky majú %s, na serveri je podľa df voľných %s. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.")
+                                  % (human_size(size), human_size(free)), parent=self)
+                go = box.addButton(T("Pokračovať aj tak"), QMessageBox.ButtonRole.AcceptRole)
+                box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+                box.exec()
+                if box.clickedButton() is go:
+                    release()   # prenos sa spustí s uvoľnenou strážou (jeho vlastné kontroly si ju berú samy)
+                    proceed()
+            finally:
+                release()
+        try:
+            threading.Thread(target=work, daemon=True).start()
+        except Exception:
+            release()
+            raise
 
     # Porovnanie priečinkov
 
@@ -23218,19 +23375,37 @@ class MainWindow(QMainWindow):
                 pass  # okno medzitým zaniklo
         threading.Thread(target=work, daemon=True).start()
 
-    def _ssh(self, host: str, command: str, want_output: bool = False, timeout: int = 120, cancelled=None) -> tuple[int, str]:
+    @staticmethod
+    def ssh_invocation(host: str, command: str, no_prompt: bool = False) -> tuple[list[str], dict] | None:
+        """Argumenty a prostredie pre `ssh host command`; None, keď ssh chýba. S `no_prompt` (dotazy na pozadí, napr. voľné
+        miesto) sa ssh nikdy nepýta na heslo ani kľúč servera: BatchMode, bez SSH_ASKPASS a bez terminálu (nová relácia)."""
+        tool = ssh_tool()
+        if not tool:
+            return None
+        # ssh z MSYS2 na Windowse zdieľať spojenie nevie (viselo by) – tam ide každý príkaz vlastným spojením.
+        shared = [] if ON_WINDOWS else ["-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/rsc-%C", "-o", "ControlPersist=600"]
+        quiet = ["-o", "BatchMode=yes"] if no_prompt else []
+        arguments = [tool, *shared, *quiet,
+                     "-o", "ConnectTimeout=15", *Servers.ssh_options(host), "--", host, command]
+        env = environment_dict()
+        if no_prompt:
+            for name in ("SSH_ASKPASS", "SSH_ASKPASS_REQUIRE"):
+                env.pop(name, None)
+        return arguments, env
+
+    def _ssh(self, host: str, command: str, want_output: bool = False, timeout: int = 120, cancelled=None, no_prompt: bool = False) -> tuple[int, str]:
         """Jeden príkaz na serveri; mimo Windowsu zdieľa spojenie, ktoré otvorilo jadro (ControlPath ~/.ssh/rsc-%C)."""
         if not valid_host(host):
             return 1, T("Neplatný názov servera")
-        # ssh z MSYS2 na Windowse zdieľať spojenie nevie (viselo by) – tam ide každý príkaz vlastným spojením.
-        shared = [] if ON_WINDOWS else ["-o", "ControlMaster=auto", "-o", "ControlPath=~/.ssh/rsc-%C", "-o", "ControlPersist=600"]
-        arguments = [ssh_tool(), *shared,
-                     "-o", "ConnectTimeout=15", *Servers.ssh_options(host), "--", host, command]
-        env = environment_dict()
+        invocation = MainWindow.ssh_invocation(host, command, no_prompt)
+        if invocation is None:
+            return 127, ssh_missing()
+        arguments, env = invocation
         arguments, folder = exact_command(arguments)
+        detach = {"start_new_session": True} if no_prompt and not ON_WINDOWS else {}   # bez riadiaceho terminálu
         try:
             process = subprocess.Popen(arguments, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, stdin=subprocess.DEVNULL,
-                                       encoding="utf-8", errors="replace", cwd=folder, **NO_WINDOW)
+                                       encoding="utf-8", errors="replace", cwd=folder, **NO_WINDOW, **detach)
         except OSError as error:
             return 127, str(error)
         # Čaká sa po kúskoch: keď sa okno, ktoré na výsledok čaká, zavrie (cancelled), ssh sa ukončí.
@@ -23512,7 +23687,11 @@ class MainWindow(QMainWindow):
             if not valid_host(host):
                 return
             inner = (f"cd {self._remote_arg(path)} 2>/dev/null; " if path else "") + "exec ${SHELL:-sh} -l"
-            command = [ssh_tool(), *Servers.ssh_options(host), "-t", "--", host, inner]
+            tool = ssh_tool()
+            if not tool:
+                self.warn(ssh_missing())
+                return
+            command = [tool, *Servers.ssh_options(host), "-t", "--", host, inner]
         if ON_WINDOWS and command:
             # Žiadny text od používateľa nejde cez cmd ani cez wt (oba si argumenty rozoberajú po svojom):
             # ssh beží priamo vo vlastnej konzole.
@@ -23663,7 +23842,7 @@ class MainWindow(QMainWindow):
                 return
             if login and "@" not in host and valid_host(f"{login}@{host}"):
                 host = f"{login}@{host}"
-            number = int(port.text().strip()) if port.text().strip().isdigit() else None
+            number = parse_port(port.text())
             key = ServerPing.check_key(host, number)
             if not manual and not ServerPing.needs_check(key, ping_state["last"]):
                 return
@@ -23741,11 +23920,14 @@ class MainWindow(QMainWindow):
         if not login and "@" in host:
             login, _, host = host.partition("@")
         number = port.text().strip()
-        if not host or not valid_host(host) or "@" in login or any(c.isspace() for c in login) or (number and not number.isdigit()):
+        if not host or not valid_host(host) or "@" in login or any(c.isspace() for c in login):
             self.warn(T("Neplatný server alebo používateľ"),
                       T("Zadajte názov alebo adresu servera, napr. server.example.com, a meno používateľa bez medzier."))
             return
-        self.mount_share(["ssh", "smb", "afp", "nfs"][kind.currentIndex()], host, login, int(number) if number else None,
+        if number and parse_port(number) is None:
+            self.warn(T("Neplatný port"), T("Port je číslo od 1 do 65535."))
+            return
+        self.mount_share(["ssh", "smb", "afp", "nfs"][kind.currentIndex()], host, login, parse_port(number),
                          folder.text().strip())
 
     def connect_to(self, server: str, user: str, port: str, key: str, folder: str, name: str, favorite: bool) -> bool:
@@ -23762,10 +23944,10 @@ class MainWindow(QMainWindow):
             return False
         number = None
         if port.strip():
-            if not port.strip().isdigit() or not 1 <= int(port.strip()) <= 65535:
+            number = parse_port(port)
+            if number is None:
                 self.warn(T("Neplatný port"), T("Port je číslo od 1 do 65535."))
                 return False
-            number = int(port.strip())
         key = key.strip()
         if ON_WINDOWS:
             key = key.replace("\\", "/")   # C:\Users\ja\.ssh\kluc → C:/Users/ja/.ssh/kluc (ssh aj rsync to berú)
