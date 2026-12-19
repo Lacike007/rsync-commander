@@ -3357,6 +3357,29 @@ if modeFlag("--guard-selftest") != nil {
         try? fm.removeItem(at: j.logURL)
         try? fm.removeItem(at: j.doneURL)
     }
+    // Rozdiel, ktorý rsync vypíše tesne pred koncom, sa nesmie stratiť: kúsok je prečítaný, ale ešte nezaradený, keď proces skončí.
+    do {
+        let fake = root + "/rsync-falosny"
+        put(fake, "#!/bin/sh\nprintf '>fcst...... f\\n'\nsleep 0.2\nexit 0\n")
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: fake)
+        OrderedPipe.testDelay = 0.6
+        defer { OrderedPipe.testDelay = 0 }
+        for mode in [JobMode.verify, .move] {
+            let target = root + "/overenie"
+            try? fm.createDirectory(atPath: target, withIntermediateDirectories: true)
+            let j = RsyncJob(options: job(mode, [root + "/a/f"], target, contents: false), tool: RsyncTool(path: fake, version: "3.2.0", isModern: true))
+            j.start()
+            let limit = Date().addingTimeInterval(20)
+            func ended() -> Bool { if case .succeeded = j.state { return true }; if case .failed = j.state { return true }; return false }
+            while !ended(), Date() < limit { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+            var failedJob = false
+            if case .failed = j.state { failedJob = true }
+            check(ended() && j.differenceCount == 1 && failedJob == (mode == .move) && fm.fileExists(atPath: root + "/a/f"),
+                  "rozdiel vypísaný tesne pred koncom rsyncu sa nestratí (\(mode)): \(j.statusText)")
+            try? fm.removeItem(at: j.logURL)
+            try? fm.removeItem(at: j.doneURL)
+        }
+    }
     #endif
 
     // Presun cez ssh+tar maže len to, čo sa archivovalo a nezmenilo.

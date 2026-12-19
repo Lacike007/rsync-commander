@@ -433,28 +433,17 @@ final class RsyncJob {
         p.standardInput = inputPipe ?? FileHandle.nullDevice
         p.environment = environment
 
-        let reader = pipe.fileHandleForReading
-        reader.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            guard !data.isEmpty else { return }
-            DispatchQueue.main.async { self?.consume(data) }
-        }
-        let errorReader = errorPipe.fileHandleForReading
-        errorReader.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            guard !data.isEmpty else { return }
-            DispatchQueue.main.async { self?.consumeErrors(data) }
-        }
+        let reader = OrderedPipe(pipe.fileHandleForReading) { [weak self] in self?.consume($0) }
+        let errorReader = OrderedPipe(errorPipe.fileHandleForReading) { [weak self] in self?.consumeErrors($0) }
+        reader.start()
+        errorReader.start()
         p.terminationHandler = { [weak self] proc in
-            reader.readabilityHandler = nil
-            errorReader.readabilityHandler = nil
-            let rest = try? reader.readToEnd()
-            let errorRest = try? errorReader.readToEnd()
+            // Až keď je zaradený celý výstup, smie sa vyhodnotiť výsledok.
+            reader.finish()
+            errorReader.finish()
             DispatchQueue.main.async {
                 guard let self else { return }
-                if let rest, !rest.isEmpty { self.consume(rest) }
                 self.flushBuffer()
-                if let errorRest, !errorRest.isEmpty { self.consumeErrors(errorRest) }
                 self.flushErrorBuffer()
                 self.phaseEnded(status: proc.terminationStatus)
             }
@@ -824,13 +813,8 @@ final class RsyncJob {
             try? errors[0].fileHandleForWriting.close()
             try? data.fileHandleForWriting.close()
         }
-        for pipe in errors {
-            pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
-                let chunk = handle.availableData
-                guard !chunk.isEmpty else { return }
-                DispatchQueue.main.async { self?.sshErrorOutput(chunk) }
-            }
-        }
+        let errorReaders = errors.map { pipe in OrderedPipe(pipe.fileHandleForReading) { [weak self] in self?.sshErrorOutput($0) } }
+        errorReaders.forEach { $0.start() }
         do {
             try consumer.run()
             try producer?.run()
@@ -881,12 +865,7 @@ final class RsyncJob {
             try? writer.close()
             producer?.waitUntilExit()
             consumer.waitUntilExit()
-            for pipe in errors {
-                pipe.fileHandleForReading.readabilityHandler = nil
-                if let rest = try? pipe.fileHandleForReading.readToEnd(), !rest.isEmpty {
-                    DispatchQueue.main.async { self?.sshErrorOutput(rest) }
-                }
-            }
+            errorReaders.forEach { $0.finish() }
             let producerStatus = producer?.terminationStatus ?? (archiveError == nil ? 0 : 1)
             var ok = producerStatus == 0 && consumer.terminationStatus == 0
             let completeError = complete?(ok && self?.cancelled == false)

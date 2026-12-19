@@ -836,6 +836,15 @@ class MediaServer:
                 owner._handle(self, True)
 
             def _deny(self):
+                # Telo požiadavky sa prečíta (raz, najviac 64 KiB a 1 s): zavretie s neprečítanými dátami by na Windowse
+                # zrušilo spojenie skôr, než si druhá strana prečíta odpoveď.
+                try:
+                    size = min(max(int(self.headers.get("Content-Length") or 0), 0), 65536)
+                    if size:
+                        self.connection.settimeout(1.0)
+                        self.rfile.read1(size)
+                except (OSError, ValueError):
+                    pass
                 owner._reply(self, 405, b"", extra={"Allow": "GET, HEAD"})
 
             do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_CONNECT = do_TRACE = _deny
