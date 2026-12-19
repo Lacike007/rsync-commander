@@ -272,6 +272,18 @@ ktoré po ľudsky povie, čo sa stalo, a ukáže aj presnú správu ssh. **Skús
 pripojiť ešte raz. Ak okno hlási, že sa kľúč servera nezhoduje, a server ste nemenili,
 nepripájajte sa, kým to neoveríte – môže ísť o podvrhnutý server.
 
+- **Odpovedá server?** Pod poľom Server vidno farebnú bodku, či port SSH servera odpovedá
+  (odpovedá / neodpovedá / overuje sa…). Je to obyčajné TCP spojenie (2 sekundy, bez prihlásenia,
+  nič sa neposiela), urobí sa pri otvorení okna, pri zmene servera alebo portu a po kliknutí na
+  **Overiť znova**. Adresa a port sú tie, ktoré by použilo ssh, takže fungujú aj názvy
+  z `~/.ssh/config`; server za skokovým serverom (ProxyJump/ProxyCommand) sa neoveruje.
+- **Voľné miesto:** v pätičke panela so serverom je „voľné …“ ako pri lokálnom priečinku. Appka sa
+  na pozadí spýta servera (`df`) cez už otvorené spojenie, nikdy sa kvôli tomu nepýta na heslo
+  a nič neukáže, ak server `df` nemá alebo neodpovie do 5 sekúnd. Ak nahrávate viac, než server
+  hlási ako voľné, upozorní vás okno s voľbou **Pokračovať aj tak** (údaj je približný: kvóty,
+  prepisované súbory). Na Windowse každý príkaz používa vlastné spojenie, preto server, ktorý
+  prijíma len heslo (bez kľúča), tam voľné miesto neukáže. Voľné miesto sa ukazuje aj pri USB
+  kľúčoch, sieťových diskoch a disku, na ktorom leží otvorený archív.
 - **Nahrať na server:** v druhom paneli označte lokálne súbory a kliknite **Kopírovať →**.
 - **Stiahnuť zo servera:** označte súbory v paneli so serverom a kliknite **Kopírovať →**
   smerom do lokálneho panela.

@@ -39,24 +39,26 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 ## Qué hace
 
 - **Transferencias:** copiar, mover, espejo (`--delete`), verificación por suma de comprobación, pausa, cancelación y reanudación, límite de velocidad que se puede cambiar sobre la marcha
-- **Servidores por SSH:** explorar, subir y descargar directamente en un panel, transferencia **de servidor a servidor**, recursos compartidos de red SMB/AFP/NFS
+- **Servidores por SSH:** explorar, subir y descargar directamente en un panel, transferencia **de servidor a servidor**, recursos compartidos de red SMB/AFP/NFS; se muestra el espacio libre del servidor
 - **Herramientas:** comparar carpetas y archivos, buscar archivos y duplicados, sumas de comprobación, uso del espacio, renombrado por lotes
 - **Copias de seguridad programadas:** a una hora, a diario o en los días de la semana elegidos, conservando las versiones antiguas o con instantáneas fechadas
 - **Sobrescribir y eliminar** (`F8`) y **borrado o cambio de nombre de un lápiz USB, una tarjeta de memoria o un disco externo completos**
 - **IA:** menú propio, tu propia clave de API o un modelo local, MCP para Claude Desktop y Claude Code, voz a texto (ver arriba)
 - **Terminal:** `rscc` para scripts y cron, y `rscc ui` – dos paneles como en mc
 - **Enviar a una tele o un proyector:** vídeos, música, fotos y presentaciones sin cable (DLNA y Chromecast), controlados desde el ordenador
+- **Herramientas para PDF y películas:** dividir, extraer páginas, girar, reducir, proteger con contraseña y desbloquear PDF; conservar las pistas de audio y los subtítulos elegidos de películas MKV, también de varias a la vez (los programas gratuitos Ghostscript y MKVToolNix solo se llaman, no se incluyen)
 - **Dispositivos de red:** consola serie y subida/descarga por TFTP
 - Pestañas, favoritos, portapapeles al estilo del Finder, arrastrar y soltar, vista previa, información de un archivo y edición
 - Seis idiomas de interfaz (inglés, eslovaco, checo, francés, español, polaco), apariencia clara y oscura, un tema Norton / Volkov Commander
 
 Todas las funciones en detalle: **[Todas las funciones](docs/FEATURES.md)**. En el sitio web: [todo lo que sabe hacer](https://lacike007.github.io/rsync-commander/es/features.html) y [cómo se prueba](https://lacike007.github.io/rsync-commander/es/features.html#testing).
 
-**Novedades de la 3.3:** **cambiar el nombre de un lápiz USB, una tarjeta o un disco externo** (solo el nombre, los
-archivos se quedan), **elección del método al borrar un dispositivo entero** (solo formatear, o sobrescribir antes; también
-discos duros y SSD USB externos), **carpetas predeterminadas** para los dos paneles, el **tiempo restante** de cada
-transferencia y una protección más completa de claves, contraseñas y carpetas del sistema cuando un asistente de IA
-trabaja con sus archivos.
+**Novedades de la 3.4:** **información de un archivo o una carpeta** (`⌘I`, `Alt+Enter`; en una carpeta con Git,
+también la rama y los cambios), **envío a una tele o un proyector** sin cable, **herramientas para PDF** (dividir,
+extraer páginas, girar, reducir, proteger con contraseña, desbloquear), **pistas de audio y subtítulos de películas
+MKV**, **espacio libre** de servidores, lápices USB, unidades de red y archivos comprimidos, si el puerto SSH de un
+servidor responde, **versiones portátiles** para Windows y Linux, paquetes de Windows más pequeños y un servidor MCP
+más rápido.
 [Notas de la versión](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

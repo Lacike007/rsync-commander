@@ -282,6 +282,20 @@ refused), a window says in plain words what happened and also shows the exact ss
 **Try Again** connects once more. If it says the server's key does not match and you have not
 changed the server, do not connect until you have checked – it may be an impostor.
 
+- **Does the server answer?** Under the Server field of the dialog a coloured dot shows whether
+  the server's SSH port answers (answers / does not answer / checking…). It is only a plain TCP
+  connection (2 seconds, no login, nothing is sent), made when the dialog opens, when you change
+  the server or the port, and with **Check again**. The address and port are the ones ssh would
+  use, so names from `~/.ssh/config` work; a server behind a jump host (ProxyJump/ProxyCommand)
+  is not probed.
+- **Free space:** the footer of a pane showing a server says "free …", like for a local folder.
+  The app asks the server (`df`) in the background over the already open connection, never
+  asks for a password for it, and shows nothing when the server has no `df` or does not answer
+  within 5 seconds. Before you upload more than the server reports as free, a warning offers
+  **Continue anyway** (the figure is approximate: quotas, files that will be overwritten). On
+  Windows every command uses its own connection, so a server that only accepts a password
+  (no key) shows no free space there. Free space is also shown for USB sticks, network volumes
+  and the disk holding an open archive.
 - **Upload:** select local files in the other pane and click **Copy →**.
 - **Download:** select files in the server pane and click **Copy →** towards the local pane.
 - Move, Mirror and Verify work too, in both directions.

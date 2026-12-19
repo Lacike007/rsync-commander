@@ -52,8 +52,8 @@
           <li>Kopiowanie, przenoszenie, kopia lustrzana (cel staje się dokładną kopią; dodatkowe pliki w nim są usuwane) i weryfikacja sumami kontrolnymi. Przenoszenie usuwa źródło dopiero po zweryfikowaniu kopii.</li>
           <li>Przed nadpisaniem wyświetla listę plików, które już istnieją w miejscu docelowym i się różnią, z rozmiarami po obu stronach.</li>
           <li>Wstrzymywanie, anulowanie i wznawianie przerwanych transferów; limit prędkości można zmienić w trakcie transferu.</li>
-          <li>Pozostały czas przy każdym transferze, obliczany przez samą aplikację (na początku pesymistyczny, jeśli część celu już istnieje). Nowość w 3.3.0.</li>
-          <li>Postęp w oknie, w oknie Transfery i na pasku menu lub w zasobniku; na Macu także na ikonie w Docku i w Terminalu. Przycisk Transfery… w oknie głównym jest podświetlony, gdy cokolwiek trwa. Nowość w 3.3.0.</li>
+          <li>Pozostały czas przy każdym transferze, obliczany przez samą aplikację (na początku pesymistyczny, jeśli część celu już istnieje).</li>
+          <li>Postęp w oknie, w oknie Transfery i na pasku menu lub w zasobniku; na Macu także na ikonie w Docku i w Terminalu. Przycisk Transfery… w oknie głównym jest podświetlony, gdy cokolwiek trwa.</li>
           <li>Kolejka transferów: gdy coś już trwa, wybierasz, czy dodać nowy transfer do kolejki, czy uruchomić go równolegle; oczekujące transfery można uruchomić od razu lub przesunąć w kolejce; jeden plik można pominąć w trwającym transferze.</li>
           <li>Próbny przebieg, wzorce wykluczeń, tylko nowsze pliki, pomijanie istniejących, kompresja, własne argumenty rsynca i podgląd dokładnego polecenia.</li>
           <li>Porównywanie folderów z podglądem: przy każdym pliku wybierasz, czy i w którą stronę ma zostać przesłany.</li>
@@ -66,7 +66,7 @@
         <ul>
           <li>Dwa panele: aktywny jest źródłem, drugi miejscem docelowym. Karty w każdym panelu, historia wstecz i naprzód, szybki filtr, przejście do nazwy przez wpisanie jej.</li>
           <li>Rozmiary folderów, edytowalne ulubione (także serwery), ostatnie cele, zamontowane woluminy.</li>
-          <li>Domyślne foldery startowe lewego i prawego panelu; panel, którego dysk zniknął (wyciągnięty pendrive), wraca do swojego domyślnego folderu i pokazuje komunikat. Nowość w 3.3.0.</li>
+          <li>Domyślne foldery startowe lewego i prawego panelu; panel, którego dysk zniknął (wyciągnięty pendrive), wraca do swojego domyślnego folderu i pokazuje komunikat.</li>
           <li>Panel odświeża się sam, gdy inna aplikacja zmieni wyświetlany folder (foldery lokalne).</li>
           <li>Schowek jak w systemowym menedżerze plików (kopiuj, wklej, przenieś tutaj), przeciąganie myszą między panelami oraz z i do systemowego menedżera plików.</li>
           <li>Otwieranie plików w domyślnej aplikacji, podgląd klawiszem Spacja, edycja klawiszem F4, także plików na serwerze.</li>
@@ -77,6 +77,7 @@
           <li>Terminal lub SSH w otwartym folderze.</li>
           <li>Jasny i ciemny wygląd, motyw Norton / Volkov Commander, więcej gotowych motywów i własne kolory.</li>
           <li>Ikona na pasku menu (zasobnik w Linuxie i Windows) albo zwykła aplikacja w Docku.</li>
+          <li>Informacje o pliku lub folderze (⌘I na Macu, Alt+Enter w Linuksie i Windows oraz w <code>rscc ui</code>): ścieżka, typ, dokładny rozmiar, daty, uprawnienia i właściciel (w Windows atrybuty), cel dowiązania, dysk i jego wolne miejsce. Rozmiar folderu i liczby elementów są obliczane w tle; długość, ścieżki dźwiękowe i napisy filmu pochodzą z ffprobe, gdy zainstalowano ffmpeg; przy obrazach widać wymiary i datę wykonania. Dla folderu będącego kopią roboczą Gita pojawia się sekcja Git: gałąź, commity przed i za według ostatniego fetch, liczby zmienionych, dodanych do indeksu i nieśledzonych plików, ostatni commit; nigdy nie robi fetch i nie uruchamia filtrów ani hooków samego repozytorium. Serwery i archiwa pokazują tylko to, co zna lista. Nowość w 3.4.0.</li>
         </ul>
       </div>
     </div>
@@ -94,6 +95,8 @@
           <li>Import witryn z FileZilla.</li>
           <li>Udziały sieciowe: SMB, AFP i NFS na Macu i w Linuxie, SMB w Windows.</li>
           <li>Pomoc dla urządzeń sieciowych: wysyłanie i pobieranie przez TFTP (firmware, konfiguracje) oraz konsola szeregowa przez kabel USB.</li>
+          <li>Wolne miejsce w stopce panelu: dla serwerów przez SSH (sprawdzane poleceniem <code>df</code> w tle przez otwarte połączenie, bez pytania o hasło; jeśli serwer nie odpowie w 5 sekund, nic nie jest pokazane), a także dla pendrive'ów, dysków sieciowych i, przy otwartym archiwum, dysku, na którym leży. Przed wysłaniem więcej, niż jest wolnego miejsca, ostrzeżenie proponuje Kontynuuj mimo to. W Windows serwer, który przyjmuje tylko hasło (bez klucza), nie pokaże wolnego miejsca. Nowość w 3.4.0.</li>
+          <li>Okno Połącz z serwerem pokazuje, czy port SSH serwera odpowiada (zwykłe połączenie, bez logowania, nic nie jest wysyłane); serwer za hostem pośredniczącym nie jest sprawdzany. Nowość w 3.4.0.</li>
         </ul>
       </div>
       <div class="pane">
@@ -109,10 +112,13 @@
           <li>Rozpoznawanie tekstu (OCR) na obrazach i zeskanowanych plikach PDF; działa tylko na tym komputerze (Mac: Vision, Windows: Windows OCR, Linux: tesseract).</li>
           <li>Zamiana mowy na tekst dla nagrań i filmów za pomocą lokalnego whisper.cpp; dźwięk nie jest wysyłany. Modele pobiera się i zarządza nimi w Ustawieniach.</li>
           <li>Nadpisz i usuń (F8): pliki są nadpisywane, zanim zostaną usunięte. Niezawodne na pendrive’ach, kartach pamięci i dyskach twardych; na dyskach SSD, systemach plików typu copy-on-write, dyskach sieciowych i folderach w chmurze aplikacja uczciwie mówi, że niczego nie gwarantuje. Postęp widać w oknie Transfery.</li>
-          <li>Wymazanie całego pendrive’a, karty lub dysku zewnętrznego: wybierasz metodę, <em>tylko sformatować (szybko)</em> albo <em>nadpisać wszystko i sformatować (wolno, domyślnie)</em>. Oferowane są pendrive’y, karty oraz zewnętrzne dyski twarde i SSD na USB, nigdy dyski wewnętrzne, systemowe ani z kopiami zapasowymi, do 2 TiB. Nowość w 3.3.0: wybór metody i dyski zewnętrzne. Także <code>rscc wipe-device</code>.</li>
-          <li>Zmiana nazwy pendrive’a, karty lub dysku zewnętrznego: zmienia się tylko nazwa woluminu, bez formatowania; okno sprawdza nazwę względem reguł systemu plików. Nowość w 3.3.0. Także <code>rscc label-device</code>.</li>
+          <li>Wymazanie całego pendrive’a, karty lub dysku zewnętrznego: wybierasz metodę, <em>tylko sformatować (szybko)</em> albo <em>nadpisać wszystko i sformatować (wolno, domyślnie)</em>. Oferowane są pendrive’y, karty oraz zewnętrzne dyski twarde i SSD na USB, nigdy dyski wewnętrzne, systemowe ani z kopiami zapasowymi, do 2 TiB. Także <code>rscc wipe-device</code>.</li>
+          <li>Zmiana nazwy pendrive’a, karty lub dysku zewnętrznego: zmienia się tylko nazwa woluminu, bez formatowania; okno sprawdza nazwę względem reguł systemu plików. Także <code>rscc label-device</code>.</li>
           <li>Opróżnianie kosza z menu Plik (Linux, Windows).</li>
           <li>Okno Narzędzia pomocnicze: pokazuje, które programy pomocnicze są zainstalowane, do czego służą i jakie polecenie je instaluje.</li>
+          <li>Narzędzia do PDF: podział na strony, wyodrębnianie stron, obracanie, zmniejszanie rozmiaru, blokowanie hasłem otwarcia i odblokowywanie; wynikiem jest nowy plik obok oryginału. Na Macu robi to PDFKit, w Linuksie i Windows biblioteka pypdf (w Windows dołączona) lub qpdf; zmniejszanie wymaga Ghostscripta (AGPL), jeśli go zainstalujesz, a aplikacja tylko go wywołuje. Także <code>rscc pdf</code> i F9 w <code>rscc ui</code>. Nowość w 3.4.0.</li>
+          <li>Ścieżki dźwiękowe i napisy filmów MKV (także MKA, MKS, WebM): odznacz dubbingi i napisy, których nie chcesz, wybierz ścieżki domyślne i zapisz nowy plik obok oryginału albo zapisz napisy osobno. Kilka filmów naraz z jednym wyborem języków. Praca widnieje jako wiersz w Transferach i można ją zatrzymać. Wymaga MKVToolNix, który aplikacja tylko wywołuje i nie dołącza. Także <code>rscc mkv</code> i F9 w <code>rscc ui</code>. Nowość w 3.4.0.</li>
+          <li>Wysyłanie na telewizor lub projektor bez kabla: filmy, muzyka, zdjęcia, PDF-y i prezentacje trafiają na urządzenia DLNA/UPnP i Chromecast w tej samej sieci; urządzenia są wykrywane automatycznie. Pliki są udostępniane tylko temu urządzeniu z jednorazowego adresu, a odtwarzaniem steruje się z komputera (pauza, ±10 s, ±1 min, skok do czasu, poprzedni i następny, głośność). Czego urządzenie nie odtworzy, tego konwersji dokona ffmpeg. Dla projektorów obsługujących tylko Miracast jest Powiel ekran (panel Cast w Windows, AirPlay na Macu, GNOME Network Displays w Linuksie). Także <code>rscc cast</code> i F9 w <code>rscc ui</code>. Nowość w 3.4.0.</li>
         </ul>
       </div>
     </div>
@@ -133,10 +139,10 @@
       <div class="pane">
         <div class="pane-title">Terminal</div>
         <ul>
-          <li><code>rscc</code> (pakiet <code>rsync-commander-cli</code> na serwerach z Linuxem): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, policy, mcp, ui. Ten sam silnik, te same ulubione i hasła co w oknie.</li>
+          <li><code>rscc</code> (pakiet <code>rsync-commander-cli</code> na serwerach z Linuxem): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, cast, pdf, mkv, policy, mcp, ui. Ten sam silnik, te same ulubione i hasła co w oknie. cast, pdf i mkv są nowe.</li>
           <li>Stworzony do skryptów i crona: kody wyjścia (0 gotowe, 1 błąd, 2 różnice, 3 złe użycie, 4 serwer nieosiągalny, 130 przerwano), postęp w <code>--json</code>, <code>--dry-run</code>, <code>--yes</code> dla kopii lustrzanej bez terminala.</li>
           <li><code>rscc rm</code> usuwa do kosza, trwale (<code>--permanent</code>) lub z nadpisaniem (<code>--overwrite</code>).</li>
-          <li><code>rscc ui</code>: dwa panele jak w Midnight Commanderze, także przez ssh. Kopiowanie, przenoszenie, zmiana nazwy, nowy folder, usuwanie (także z nadpisaniem), kolejka, archiwa jako foldery, porównywanie, zmiana nazw grupowo, duplikaty, sumy kontrolne, wyszukiwanie plików, TFTP, konsola szeregowa, kopia lustrzana, weryfikacja, cztery motywy kolorystyczne.</li>
+          <li><code>rscc ui</code>: dwa panele jak w Midnight Commanderze, także przez ssh. Kopiowanie, przenoszenie, zmiana nazwy, nowy folder, usuwanie (także z nadpisaniem), kolejka, archiwa jako foldery, porównywanie, zmiana nazw grupowo, duplikaty, sumy kontrolne, wyszukiwanie plików, TFTP, konsola szeregowa, kopia lustrzana, weryfikacja, cztery motywy kolorystyczne. W 3.4.0 doszły informacje o pliku, Wyślij na telewizor lub projektor, narzędzia do PDF oraz ścieżki dźwiękowe i napisy MKV.</li>
           <li>Komunikaty w języku aplikacji; nazwy plików z serwerów są wypisywane z zamaskowanymi znakami sterującymi.</li>
           <li>Linux, macOS i Windows; na Macu wymaga Pythona 3.</li>
         </ul>
@@ -155,7 +161,7 @@
           <li>Z własnym kluczem API (Claude, OpenAI, Gemini) lub własnym serwerem (Ollama, LM Studio) odpowiedzi pojawiają się w aplikacji. Klucze są przechowywane w systemowym portfelu, nigdy w pliku ustawień.</li>
           <li>Co zrobić z zaznaczonymi? (AI): mówisz, czego chcesz, a AI proponuje najwyżej sześć kroków ze stałej listy (ZIP, PDF, konwersja obrazów, rozpoznawanie tekstu, sumy kontrolne, nowy folder, zmiana nazw, kopia do drugiego panelu). Wysyłane są tylko nazwy, rodzaje i rozmiary. Widzisz każdy krok, odznaczasz to, czego nie chcesz, i nic nie jest usuwane ani nadpisywane.</li>
           <li>Uporządkuj folder (AI) z możliwością cofnięcia, podsumowanie porównania folderów, wyjaśnienie nieudanego transferu, propozycje nazw w Zmień nazwy grupowo oraz wypełnianie formularzy z jednego zdania (wyszukiwanie plików, wykluczenia, harmonogram).</li>
-          <li>Serwer MCP (<code>rscc mcp</code>): Claude Desktop i Claude Code mogą przeglądać, wyszukiwać, porównywać, obliczać sumy kontrolne, kopiować i weryfikować oraz odczytać, który transfer się nie udał i dlaczego. Przenoszenie i kopia lustrzana tylko z <code>--allow-changes</code>. Nigdy nie czyta ani nie zapisuje miejsc z danymi uwierzytelniającymi (klucze SSH i GPG, tokeny, profile przeglądarek, magazyny haseł, historia powłoki) ani miejsc logowania i autostartu, a rozpoznaje je po miejscu i po tożsamości pliku, nie tylko po nazwie. Tryb domyślny ogranicza się do Twojego folderu domowego, folderu tymczasowego i dysków zewnętrznych. Serwery tylko przez SSH, nigdy przez demona rsync. Hasła do serwerów pochodzą tylko z systemowego portfela. Transfery uruchomione przez AI są anulowane, gdy się rozłączy. Wzmocniony w 17 niezależnych rundach przeglądu dla 3.3.0.</li>
+          <li>Serwer MCP (<code>rscc mcp</code>): Claude Desktop i Claude Code mogą przeglądać, wyszukiwać, porównywać, obliczać sumy kontrolne, kopiować i weryfikować oraz odczytać, który transfer się nie udał i dlaczego. Przenoszenie i kopia lustrzana tylko z <code>--allow-changes</code>. Nigdy nie czyta ani nie zapisuje miejsc z danymi uwierzytelniającymi (klucze SSH i GPG, tokeny, profile przeglądarek, magazyny haseł, historia powłoki) ani miejsc logowania i autostartu, a rozpoznaje je po miejscu i po tożsamości pliku, nie tylko po nazwie. Tryb domyślny ogranicza się do Twojego folderu domowego, folderu tymczasowego i dysków zewnętrznych. Serwery tylko przez SSH, nigdy przez demona rsync. Hasła do serwerów pochodzą tylko z systemowego portfela. Transfery uruchomione przez AI są anulowane, gdy się rozłączy. Wzmocniony w 17 niezależnych rundach przeglądu dla 3.3.0. Wyraźnie szybsze wyszukiwanie i uruchamianie transferów; to, co jest chronione, się nie zmieniło. Nowość w 3.4.0.</li>
           <li>Serwer MCP nie może wymazać urządzenia ani rozpocząć transferu z serwera na serwer.</li>
         </ul>
       </div>
@@ -163,12 +169,12 @@
         <div class="pane-title">Bezpieczeństwo</div>
         <ul>
           <li>Zabezpieczenia przed utratą danych: przed transferem aplikacja sprawdza m.in., czy cel nie jest samym źródłem, czy kopia lustrzana nie startuje z pustego źródła (co usunęłoby wszystko w celu), a przy przenoszeniu przez ssh i przy listach powstałych z porównania folderów zachowuje szczególną ostrożność.</li>
-          <li>Przenoszenie nigdy nie usuwa dowiązań symbolicznych w źródle, których nie skopiowało (wykryte w testach na rsyncu dostarczanym z macOS). Nowość w 3.3.0 dla przenoszenia przez MCP.</li>
+          <li>Przenoszenie nigdy nie usuwa dowiązań symbolicznych w źródle, których nie skopiowało (wykryte w testach na rsyncu dostarczanym z macOS).</li>
           <li>Kopia lustrzana pyta przed usunięciem; w skrypcie wymaga <code>--yes</code>.</li>
           <li>Bezpieczeństwo dysków sieciowych (Mac): transfer nigdy nie zapisuje na tym komputerze zamiast na woluminie sieciowym, którego już nie ma; woluminy zamontowane przez aplikację są odmontowywane przed uśpieniem i przy zmianie sieci; aplikacja nigdy sama się nie łączy ponownie.</li>
           <li>Klucze hostów nigdy nie są przyjmowane w ciemno: o nieznany serwer aplikacja pyta, a przy transferze z serwera na serwer przekazywany jest klucz, który Twój komputer już zna.</li>
           <li>Zapisane hasła: przechowywane tylko w systemowym portfelu, wydawane wyłącznie ssh uruchomionemu przez samą aplikację, opcjonalnie z Touch ID na Macu; administrator może zabronić zapisanych haseł na całym komputerze.</li>
-          <li>Po anulowanym lub nieudanym nadpisywaniu urządzenia aplikacja trzyma dysk zablokowany, dopóki macOS naprawdę nie przestanie na niego zapisywać, a okno Transfery mówi, kiedy można go formatować. Nowość w 3.3.0.</li>
+          <li>Po anulowanym lub nieudanym nadpisywaniu urządzenia aplikacja trzyma dysk zablokowany, dopóki macOS naprawdę nie przestanie na niego zapisywać, a okno Transfery mówi, kiedy można go formatować.</li>
           <li>Wymazanie i zmiana nazwy urządzenia ponownie sprawdzają tożsamość urządzenia (numer seryjny, rozmiar, model, partycje) przed każdym nieodwracalnym krokiem; potwierdzasz wynikiem prostego działania po zobaczeniu całego wiersza urządzenia.</li>
           <li>Podpisane aktualizacje: Windows weryfikuje podpis pobranego instalatora; pakiety dla Linuxa pochodzą z podpisanego repozytorium apt; skrypt instalacyjny sprawdza podpisany manifest i sumy kontrolne SHA-256. Na Macu aplikacja sama niczego nie pobiera ani nie instaluje.</li>
           <li>Nazwy serwerów, ścieżki kluczy i wzorce wykluczeń są sprawdzane przed użyciem; nazwy zaczynające się od myślnika są wszędzie odrzucane.</li>
@@ -187,6 +193,7 @@
           <li>Jednowierszowy instalator dla macOS i Linuxa; instalator dla Windows; repozytorium apt; pakiety <code>.deb</code>, w tym pakiet tylko dla terminala; tar.gz dla innych dystrybucji.</li>
           <li>Aktualizacje: jednym kliknięciem w Windows, systemowym aktualizatorem w Linuxie, nowym zipem na Macu; codzienne sprawdzanie nowej wersji, które można wyłączyć.</li>
           <li>Bezpłatny i open source (MIT).</li>
+          <li>Wersje przenośne dla Windows (zip) i Linuksa (tar.gz): rozpakować i uruchomić, także z pendrive'a. Ustawienia, ulubione, logi i modele zamiany mowy na tekst zostają w folderze <code>data</code> obok programu, zapisane hasła do serwerów są domyślnie wyłączone, a aplikacja informuje o nowej wersji, ale sama niczego nie aktualizuje. Każda jest też w mniejszej wersji tylko dla terminala (<code>rscc</code> z dwoma panelami, bez okna). Wersja z oknem dla Linuksa wymaga PySide6 z dystrybucji. Pakiety dla Windows są też mniejsze niż wcześniej. Nowość w 3.4.0.</li>
         </ul>
       </div>
       <div class="pane">

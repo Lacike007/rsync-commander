@@ -39,24 +39,26 @@ elle vous aide dans ce que vous faites déjà avec vos fichiers – et elle n’
 ## Fonctionnalités
 
 - **Transferts :** copier, déplacer, miroir (`--delete`), vérification par somme de contrôle, pause, annulation et reprise, limite de débit modifiable à la volée
-- **Serveurs via SSH :** parcourir, envoyer et télécharger directement dans un panneau, transfert **de serveur à serveur**, partages réseau SMB/AFP/NFS
+- **Serveurs via SSH :** parcourir, envoyer et télécharger directement dans un panneau, transfert **de serveur à serveur**, partages réseau SMB/AFP/NFS ; l’espace libre d’un serveur est affiché
 - **Outils :** comparer des dossiers et des fichiers, rechercher des fichiers et des doublons, sommes de contrôle, espace utilisé, renommage par lot
 - **Sauvegardes planifiées :** à une heure donnée, chaque jour ou certains jours de la semaine, avec conservation des anciennes versions ou instantanés datés
 - **Écraser et supprimer** (`F8`) et **effacement ou renommage d’une clé USB, d’une carte mémoire ou d’un disque externe entier**
 - **IA :** menu dédié, votre propre clé API ou un modèle local, MCP pour Claude Desktop et Claude Code, transcription vocale (voir ci-dessus)
 - **Terminal :** `rscc` pour les scripts et cron, et `rscc ui` – deux panneaux comme mc
 - **Envoyer vers une TV ou un projecteur :** vidéos, musique, photos et diaporamas sans câble (DLNA et Chromecast), commandés depuis l’ordinateur
+- **Outils PDF et films :** diviser, extraire des pages, pivoter, réduire, verrouiller et déverrouiller des PDF ; garder les pistes audio et les sous-titres choisis des films MKV, aussi pour plusieurs films à la fois (les logiciels gratuits Ghostscript et MKVToolNix sont seulement appelés, pas fournis)
 - **Équipements réseau :** console série et envoi/téléchargement TFTP
 - Onglets, favoris, presse-papiers à la façon du Finder, glisser-déposer, aperçu, informations sur un fichier et édition
 - Six langues d’interface (anglais, slovaque, tchèque, français, espagnol, polonais), thèmes clair et sombre, un thème Norton / Volkov Commander
 
 Chaque fonctionnalité en détail : **[Toutes les fonctionnalités](docs/FEATURES.md)**. Sur le site : [tout ce qu’il sait faire](https://lacike007.github.io/rsync-commander/fr/features.html) et [comment il est testé](https://lacike007.github.io/rsync-commander/fr/features.html#testing).
 
-**Nouveautés de la 3.3 :** **renommer une clé USB, une carte ou un disque externe** (seul le nom change, les fichiers
-restent), le **choix de la méthode pour effacer un périphérique entier** (formater seulement, ou écraser d’abord ; aussi
-les disques durs et SSD USB externes), des **dossiers par défaut** pour les deux panneaux, le **temps restant** pour chaque
-transfert et une protection plus poussée des clés, des mots de passe et des dossiers système lorsqu’un assistant IA
-travaille avec vos fichiers.
+**Nouveautés de la 3.4 :** **informations sur un fichier ou un dossier** (`⌘I`, `Alt+Enter` ; pour un dossier Git
+aussi la branche et les modifications), **envoi vers une TV ou un projecteur** sans câble, **outils PDF** (diviser,
+extraire des pages, pivoter, réduire, verrouiller, déverrouiller), **pistes audio et sous-titres des films MKV**,
+**espace libre** pour les serveurs, les clés USB, les volumes réseau et les archives, l’indication que le port SSH d’un
+serveur répond, **versions portables** pour Windows et Linux, des paquets Windows plus petits et un serveur MCP plus
+rapide.
 [Notes de version](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

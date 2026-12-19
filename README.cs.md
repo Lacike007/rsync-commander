@@ -38,23 +38,25 @@ pomáhá s tím, co se soubory už děláte – a nikdy nejedná sama.
 ## Co umí
 
 - **Přenosy:** kopírování, přesun, zrcadlení (`--delete`), ověření kontrolními součty, pozastavení, zrušení a navázání, limit rychlosti měnitelný za běhu
-- **Servery přes SSH:** procházení, nahrávání a stahování přímo v panelu, přenos **ze serveru na server**, síťová sdílení SMB/AFP/NFS
+- **Servery přes SSH:** procházení, nahrávání a stahování přímo v panelu, přenos **ze serveru na server**, síťová sdílení SMB/AFP/NFS; u serveru se zobrazí volné místo
 - **Nástroje:** porovnání složek a souborů, hledání souborů a duplicit, kontrolní součty, co zabírá místo, hromadné přejmenování
 - **Plánované zálohy:** v daný čas, každý den nebo ve vybrané dny, se starými verzemi stranou nebo snímky s datem
 - **Přepsat a smazat** (`F8`) a **vymazání či přejmenování celého USB flash disku, paměťové karty nebo externího disku**
 - **AI:** vlastní nabídka, vlastní API klíč nebo místní model, MCP pro Claude Desktop a Claude Code, převod řeči na text (viz výše)
 - **Terminál:** `rscc` do skriptů a cronu a `rscc ui` – dva panely jako v mc
 - **Poslat do TV nebo projektoru:** videa, hudba, fotky a prezentace bez kabelu (DLNA a Chromecast), ovládání z počítače
+- **Nástroje pro PDF a filmy:** rozdělit, vybrat strany, otočit, zmenšit, zamknout a odemknout PDF; ponechat vybrané zvukové stopy a titulky filmů MKV, i u více filmů najednou (bezplatné Ghostscript a MKVToolNix aplikace jen volá, nepřibaluje)
 - **Síťová zařízení:** sériová konzole a TFTP nahrávání/stahování
 - Karty, oblíbené, schránka jako ve Finderu, přetahování myší, náhled, informace o souboru a úprava souborů
 - Šest jazyků rozhraní (angličtina, slovenština, čeština, francouzština, španělština, polština), světlý a tmavý vzhled, motiv Norton / Volkov Commander
 
 Vše podrobně: **[Všechny funkce](docs/FEATURES.md)**. Na webu: [všechno, co umí](https://lacike007.github.io/rsync-commander/cs/features.html) a [jak se testuje](https://lacike007.github.io/rsync-commander/cs/features.html#testing).
 
-**Novinky ve verzi 3.3:** **přejmenování USB flash disku, karty nebo externího disku** (jen název, soubory zůstanou),
-**volba způsobu při vymazání celého zařízení** (jen naformátovat, nebo nejdřív přepsat; i externí USB pevné disky a SSD),
-**výchozí složky** obou panelů, **zbývající čas** u každého přenosu a důkladnější ochrana klíčů, hesel a systémových
-složek, když s vašimi soubory pracuje asistent AI.
+**Novinky ve verzi 3.4:** **informace o souboru nebo složce** (`⌘I`, `Alt+Enter`; u složky s Gitem i větev a změny),
+**poslat do TV nebo projektoru** bez kabelu, **nástroje pro PDF** (rozdělit, vybrat strany, otočit, zmenšit, zamknout,
+odemknout), **zvukové stopy a titulky filmů MKV**, **volné místo** u serverů, USB flash disků, síťových disků a archivů,
+údaj, zda port SSH serveru odpovídá, **přenosné verze** pro Windows a Linux, menší balíčky pro Windows a rychlejší
+server MCP.
 [Poznámky k vydání](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

@@ -39,23 +39,25 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
 ## Co potrafi
 
 - **Transfery:** kopiowanie, przenoszenie, kopia lustrzana (`--delete`), weryfikacja sumami kontrolnymi, wstrzymywanie, anulowanie i wznawianie, limit prędkości zmieniany w locie
-- **Serwery przez SSH:** przeglądanie, wysyłanie i pobieranie bezpośrednio w panelu, transfer **z serwera na serwer**, udziały sieciowe SMB/AFP/NFS
+- **Serwery przez SSH:** przeglądanie, wysyłanie i pobieranie bezpośrednio w panelu, transfer **z serwera na serwer**, udziały sieciowe SMB/AFP/NFS; widać wolne miejsce na serwerze
 - **Narzędzia:** porównywanie folderów i plików, wyszukiwanie plików i duplikatów, sumy kontrolne, co zajmuje miejsce, zbiorcza zmiana nazw
 - **Zaplanowane kopie zapasowe:** o wybranej godzinie, codziennie lub w wybrane dni tygodnia, ze starymi wersjami na boku albo migawkami z datą
 - **Nadpisz i usuń** (`F8`) oraz **wymazanie lub zmiana nazwy całego pendrive'a, karty pamięci lub dysku zewnętrznego**
 - **AI:** własne menu, własny klucz API lub model lokalny, MCP dla Claude Desktop i Claude Code, zamiana mowy na tekst (patrz wyżej)
 - **Terminal:** `rscc` do skryptów i crona oraz `rscc ui` – dwa panele jak w mc
 - **Wysyłanie na telewizor lub projektor:** filmy, muzyka, zdjęcia i prezentacje bez kabla (DLNA i Chromecast), sterowane z komputera
+- **Narzędzia do PDF i filmów:** podział, wyodrębnianie stron, obracanie, zmniejszanie, blokowanie hasłem i odblokowywanie PDF; zachowanie wybranych ścieżek dźwiękowych i napisów w filmach MKV, także w kilku filmach naraz (darmowe Ghostscript i MKVToolNix aplikacja tylko wywołuje, nie dołącza ich)
 - **Urządzenia sieciowe:** konsola szeregowa oraz wysyłanie/pobieranie przez TFTP
 - Karty, ulubione, schowek jak w Finderze, przeciąganie myszą, podgląd, informacje o pliku i edycja plików
 - Sześć języków interfejsu (angielski, słowacki, czeski, francuski, hiszpański, polski), jasny i ciemny motyw, motyw Norton / Volkov Commander
 
 Wszystko szczegółowo: **[Wszystkie funkcje](docs/FEATURES.md)**. Na stronie: [wszystko, co potrafi](https://lacike007.github.io/rsync-commander/pl/features.html) i [jak jest testowany](https://lacike007.github.io/rsync-commander/pl/features.html#testing).
 
-**Nowości w 3.3:** **zmiana nazwy pendrive'a, karty lub dysku zewnętrznego** (tylko nazwa, pliki zostają), **wybór metody
-przy wymazywaniu całego urządzenia** (tylko sformatować albo najpierw nadpisać; także zewnętrzne dyski twarde i SSD na USB),
-**domyślne foldery** obu paneli, **pozostały czas** przy każdym transferze oraz dokładniejsza ochrona kluczy, haseł
-i folderów systemowych, gdy z plikami pracuje asystent AI.
+**Nowości w 3.4:** **informacje o pliku lub folderze** (`⌘I`, `Alt+Enter`; przy folderze z Gitem także gałąź
+i zmiany), **wysyłanie na telewizor lub projektor** bez kabla, **narzędzia do PDF** (podział, wyodrębnianie stron,
+obracanie, zmniejszanie, blokowanie i odblokowywanie), **ścieżki dźwiękowe i napisy filmów MKV**, **wolne miejsce**
+na serwerach, pendrive'ach, dyskach sieciowych i w archiwach, informacja, czy port SSH serwera odpowiada, **wersje
+przenośne** dla Windows i Linux, mniejsze pakiety dla Windows i szybszy serwer MCP.
 [Informacje o wydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

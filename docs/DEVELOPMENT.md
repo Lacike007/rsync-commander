@@ -47,7 +47,7 @@ The Linux engine (deb and tar.gz) is built with the Swift standard library, Foun
 in; their licenses (Apache-2.0 with Runtime Library Exception, Unicode License v3) are installed next to
 the app (`/usr/share/doc/rsync-commander`, or `licenses` in the tar.gz).
 
-The Windows installer also contains separate programs and libraries under their own licenses:
+The Windows installer and the portable Windows zip contain the same separate programs and libraries (the terminal-only portable zip only what `rscc` needs: no Qt, no cryptography; its `THIRD-PARTY-NOTICES.txt` lists only what is in it). They have their own licenses:
 Python (PSF), Qt, PySide6 and Shiboken6 (LGPL-3.0), cryptography with OpenSSL (Apache-2.0), pypdf (BSD), truststore (MIT),
 the PyInstaller bootloader (GPL-2.0 with the bootloader exception), the Swift runtime and Foundation
 (Apache-2.0) with ICU (Unicode License v3), libxml2 (MIT), libcurl (curl license) and zlib, the
@@ -68,7 +68,7 @@ through the one-click update.
 
 Tools the app only starts when they are installed (Homebrew rsync, 7-Zip, LibreOffice, MKVToolNix – GPL, only called, never bundled – Ghostscript (AGPL; only called for reducing PDFs, never bundled), qpdf, heif-convert,
 pdfunite, tesseract, diff tools such as VS Code, Meld, KDiff3 or WinMerge, the AI agents Claude Code, Gemini CLI and
-Codex) are not part of the app and keep their own licenses (on Windows the app can download whisper.cpp, MIT, and in the x64 BLAS build also OpenBLAS, BSD-3-Clause, from the pinned GitHub release b5907 on demand after a click and checks the SHA-256; it is never bundled, and ffmpeg from winget is the user's own installation); **Help → Helper Tools** lists each with its
+Codex) are not part of the app and keep their own licenses (on Windows the app can download whisper.cpp, MIT, and in the x64 BLAS build also OpenBLAS, BSD-3-Clause, from the pinned GitHub release b5907 on demand after a click and checks the SHA-256; it is never bundled, and ffmpeg (with ffprobe) from winget is the user's own installation); **Help → Helper Tools** lists each with its
 purpose. The AI features without a key only open the web pages of Claude, ChatGPT and Gemini, and the checksum
 window only the VirusTotal page – the app sends nothing to them by itself. The Anthropic, OpenAI and Google
 APIs are called only after you enter your own key in Settings → AI → AI with Key, and only when you click Send;

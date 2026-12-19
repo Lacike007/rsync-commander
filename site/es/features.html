@@ -52,8 +52,8 @@
           <li>Copiar, mover, espejo (el destino pasa a ser una copia exacta; los archivos que sobran allí se eliminan) y verificar con sumas de comprobación. Mover elimina el origen solo después de verificar la copia.</li>
           <li>Antes de sobrescribir, muestra los archivos que ya existen en el destino y son distintos, con el tamaño en ambos lados.</li>
           <li>Pausa, cancelación y reanudación de las transferencias interrumpidas; el límite de velocidad se puede cambiar mientras la transferencia está en curso.</li>
-          <li>Tiempo restante de cada transferencia, calculado por la propia app (al principio es pesimista si parte del destino ya existe). Novedad de la 3.3.0.</li>
-          <li>Progreso en la ventana, en la ventana Transferencias y en la barra de menús o la bandeja; en el Mac también en el icono del Dock y en Terminal. El botón Transferencias… de la ventana principal se resalta mientras algo está en curso. Novedad de la 3.3.0.</li>
+          <li>Tiempo restante de cada transferencia, calculado por la propia app (al principio es pesimista si parte del destino ya existe).</li>
+          <li>Progreso en la ventana, en la ventana Transferencias y en la barra de menús o la bandeja; en el Mac también en el icono del Dock y en Terminal. El botón Transferencias… de la ventana principal se resalta mientras algo está en curso.</li>
           <li>Cola de transferencias: si ya hay algo en curso, eliges entre poner la nueva en cola o iniciarla a la vez; las que esperan se pueden iniciar ya o cambiar de lugar en la cola; se puede excluir un archivo de una transferencia en curso.</li>
           <li>Simulación, patrones de exclusión, solo actualizar, omitir los existentes, compresión, tus propios argumentos de rsync y una vista previa del comando exacto.</li>
           <li>Comparar carpetas con vista previa: para cada archivo eliges si se transfiere y en qué dirección.</li>
@@ -66,7 +66,7 @@
         <ul>
           <li>Dos paneles: el activo es el origen y el otro el destino. Pestañas en cada panel, historial atrás y adelante, filtro rápido y salto a un nombre escribiéndolo.</li>
           <li>Tamaños de carpeta, favoritos editables (también servidores), destinos recientes, volúmenes montados.</li>
-          <li>Carpetas de inicio predeterminadas para el panel izquierdo y el derecho; si desaparece el disco de un panel (un lápiz USB extraído), este pasa a su carpeta predeterminada con un aviso. Novedad de la 3.3.0.</li>
+          <li>Carpetas de inicio predeterminadas para el panel izquierdo y el derecho; si desaparece el disco de un panel (un lápiz USB extraído), este pasa a su carpeta predeterminada con un aviso.</li>
           <li>Un panel se actualiza solo cuando otra app modifica la carpeta que muestra (carpetas locales).</li>
           <li>Portapapeles como en el gestor de archivos del sistema (copiar, pegar, mover aquí), arrastrar y soltar entre paneles y desde o hacia el gestor de archivos del sistema.</li>
           <li>Abrir archivos con su app predeterminada, vista previa con Espacio, edición con F4, también de archivos en un servidor.</li>
@@ -77,6 +77,7 @@
           <li>Terminal o SSH en la carpeta abierta.</li>
           <li>Apariencia clara y oscura, un tema Norton / Volkov Commander, más temas predefinidos y colores personalizados.</li>
           <li>Icono en la barra de menús (bandeja en Linux y Windows) o una app normal en el Dock.</li>
+          <li>Información de un archivo o una carpeta (⌘I en el Mac, Alt+Enter en Linux y Windows y en <code>rscc ui</code>): ruta, tipo, tamaño exacto, fechas, permisos y propietario (atributos en Windows), destino de un enlace, el disco y su espacio libre. El tamaño y los recuentos de una carpeta se calculan en segundo plano; la duración, las pistas de audio y los subtítulos de un vídeo vienen de ffprobe cuando ffmpeg está instalado; en las imágenes se muestran las dimensiones y la fecha de captura. Para una carpeta que es una copia de trabajo de Git hay una sección Git: rama, commits por delante o por detrás según el último fetch, número de archivos modificados, preparados y sin seguimiento, y el último commit; nunca hace fetch y nunca ejecuta los filtros ni los hooks del propio repositorio. Los servidores y los archivos comprimidos muestran solo lo que sabe el listado. Novedad de la 3.4.0.</li>
         </ul>
       </div>
     </div>
@@ -94,6 +95,8 @@
           <li>Importación de sitios desde FileZilla.</li>
           <li>Recursos compartidos de red: SMB, AFP y NFS en el Mac y Linux, SMB en Windows.</li>
           <li>Ayudas para dispositivos de red: subida y descarga por TFTP (firmware, configuraciones) y una consola serie por cable USB.</li>
+          <li>Espacio libre en el pie de un panel: para servidores por SSH (se consulta con <code>df</code> en segundo plano por la conexión abierta, sin pedir nunca una contraseña; si el servidor no responde en 5 segundos, no se muestra nada), y también para lápices USB, unidades de red y, en un archivo comprimido abierto, el disco que lo contiene. Antes de subir más de lo que cabe, un aviso ofrece Continuar de todos modos. En Windows, un servidor que solo acepta contraseña (sin clave) no muestra espacio libre. Novedad de la 3.4.0.</li>
+          <li>Conectar al servidor muestra si el puerto SSH del servidor responde (una conexión simple, sin iniciar sesión, no se envía nada); un servidor detrás de un salto no se comprueba. Novedad de la 3.4.0.</li>
         </ul>
       </div>
       <div class="pane">
@@ -109,10 +112,13 @@
           <li>Reconocer texto (OCR) en imágenes y PDF escaneados; solo en este ordenador (Mac: Vision, Windows: Windows OCR, Linux: tesseract).</li>
           <li>Voz a texto para audio y vídeo con un whisper.cpp local; no se sube ningún audio. Los modelos se descargan y gestionan en Ajustes.</li>
           <li>Sobrescribir y eliminar (F8): los archivos se sobrescriben antes de eliminarlos. Es fiable en lápices USB, tarjetas de memoria y discos duros; en SSD, sistemas de archivos con copia en escritura, discos de red y carpetas en la nube la app dice con honestidad que no garantiza nada. El progreso se muestra en la ventana Transferencias.</li>
-          <li>Borrar un lápiz USB, una tarjeta o un disco externo completos: eliges el método, <em>solo formatear (rápido)</em> o <em>sobrescribir todo y formatear (lento, el predeterminado)</em>. Se ofrecen lápices USB, tarjetas y discos duros y SSD USB externos, nunca discos internos, del sistema o de copia de seguridad, hasta 2 TiB. Novedad de la 3.3.0: la elección del método y los discos externos. También <code>rscc wipe-device</code>.</li>
-          <li>Renombrar un lápiz USB, una tarjeta o un disco externo: solo cambia el nombre del volumen, sin formatear; el diálogo comprueba el nombre según las reglas del sistema de archivos. Novedad de la 3.3.0. También <code>rscc label-device</code>.</li>
+          <li>Borrar un lápiz USB, una tarjeta o un disco externo completos: eliges el método, <em>solo formatear (rápido)</em> o <em>sobrescribir todo y formatear (lento, el predeterminado)</em>. Se ofrecen lápices USB, tarjetas y discos duros y SSD USB externos, nunca discos internos, del sistema o de copia de seguridad, hasta 2 TiB. También <code>rscc wipe-device</code>.</li>
+          <li>Renombrar un lápiz USB, una tarjeta o un disco externo: solo cambia el nombre del volumen, sin formatear; el diálogo comprueba el nombre según las reglas del sistema de archivos. También <code>rscc label-device</code>.</li>
           <li>Vaciar la Papelera desde el menú Archivo (Linux, Windows).</li>
           <li>Ventana Herramientas auxiliares: muestra qué programas auxiliares están instalados, para qué sirven y el comando que los instala.</li>
+          <li>Herramientas para PDF: dividir en páginas, extraer páginas, girar, reducir el tamaño, proteger con una contraseña de apertura y desbloquear; el resultado es un archivo nuevo junto al original. En el Mac lo hace PDFKit, en Linux y Windows la biblioteca pypdf (incluida en Windows) o qpdf; reducir necesita Ghostscript (AGPL), si lo instalas, y la app solo lo llama. También <code>rscc pdf</code> y F9 en <code>rscc ui</code>. Novedad de la 3.4.0.</li>
+          <li>Pistas de audio y subtítulos de películas MKV (también MKA, MKS, WebM): desmarca los doblajes y subtítulos que no quieras, elige las pistas predeterminadas y guarda un archivo nuevo junto al original, o guarda los subtítulos por separado. Varias películas a la vez con una sola elección de idiomas. El trabajo aparece como una fila en Transferencias y se puede detener. Necesita MKVToolNix, que la app solo llama y no incluye. También <code>rscc mkv</code> y F9 en <code>rscc ui</code>. Novedad de la 3.4.0.</li>
+          <li>Enviar a una tele o un proyector sin cable: vídeos, música, fotos, PDF y presentaciones van a dispositivos DLNA/UPnP y Chromecast de la misma red; los dispositivos se encuentran solos. Los archivos se sirven solo a ese dispositivo desde una dirección de un solo uso y la reproducción se controla desde el ordenador (pausa, ±10 s, ±1 min, saltar a un momento, anterior y siguiente, volumen). ffmpeg convierte lo que el dispositivo no puede reproducir. Para proyectores que solo admiten Miracast está Duplicar pantalla (el panel Cast en Windows, AirPlay en el Mac, GNOME Network Displays en Linux). También <code>rscc cast</code> y F9 en <code>rscc ui</code>. Novedad de la 3.4.0.</li>
         </ul>
       </div>
     </div>
@@ -133,10 +139,10 @@
       <div class="pane">
         <div class="pane-title">Terminal</div>
         <ul>
-          <li><code>rscc</code> (paquete <code>rsync-commander-cli</code> en servidores Linux): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, policy, mcp, ui. El mismo motor, los mismos favoritos y contraseñas que la ventana.</li>
+          <li><code>rscc</code> (paquete <code>rsync-commander-cli</code> en servidores Linux): copy, move, mirror, verify, compare, ls, sum, rm, fav, pair, wipe-device, label-device, cast, pdf, mkv, policy, mcp, ui. El mismo motor, los mismos favoritos y contraseñas que la ventana. cast, pdf y mkv son nuevos.</li>
           <li>Pensado para scripts y cron: códigos de salida (0 hecho, 1 error, 2 diferencias, 3 uso incorrecto, 4 servidor inaccesible, 130 interrumpido), progreso con <code>--json</code>, <code>--dry-run</code>, <code>--yes</code> para hacer espejo sin terminal.</li>
           <li><code>rscc rm</code> elimina a la Papelera, de forma permanente (<code>--permanent</code>) o sobrescribiendo (<code>--overwrite</code>).</li>
-          <li><code>rscc ui</code>: dos paneles como Midnight Commander, también por ssh. Copiar, mover, renombrar, carpeta nueva, eliminar (también sobrescribiendo), cola, archivos comprimidos como carpetas, comparar, renombrado por lotes, duplicados, sumas de comprobación, buscar archivos, TFTP, consola serie, espejo, verificar, cuatro temas de color.</li>
+          <li><code>rscc ui</code>: dos paneles como Midnight Commander, también por ssh. Copiar, mover, renombrar, carpeta nueva, eliminar (también sobrescribiendo), cola, archivos comprimidos como carpetas, comparar, renombrado por lotes, duplicados, sumas de comprobación, buscar archivos, TFTP, consola serie, espejo, verificar, cuatro temas de color. La 3.4.0 añadió información de un archivo, Enviar a una tele, las herramientas para PDF y las pistas de audio y subtítulos MKV.</li>
           <li>Mensajes en el idioma de la app; los nombres de archivo que vienen de servidores se muestran con los caracteres de control escapados.</li>
           <li>Linux, macOS y Windows; en el Mac necesita Python 3.</li>
         </ul>
@@ -155,7 +161,7 @@
           <li>Con tu propia clave de API (Claude, OpenAI, Gemini) o tu propio servidor (Ollama, LM Studio), las respuestas aparecen en la app. Las claves se guardan en el llavero del sistema, nunca en el archivo de ajustes.</li>
           <li>¿Qué hacer con los elementos seleccionados? (IA): dices lo que quieres y la IA propone como máximo seis pasos de una lista fija (ZIP, PDF, convertir imágenes, reconocer texto, sumas de comprobación, una carpeta nueva, renombrar, copiar al otro panel). Solo se envían nombres, tipos y tamaños. Ves cada paso, desmarcas lo que no quieras y no se elimina ni se sobrescribe nada.</li>
           <li>Ordenar la carpeta (IA) con Deshacer, resumir una comparación de carpetas, explicar una transferencia fallida, sugerir nombres en el renombrado por lotes y rellenar formularios a partir de una frase (buscar archivos, exclusiones, programación).</li>
-          <li>Servidor MCP (<code>rscc mcp</code>): Claude Desktop y Claude Code pueden explorar, buscar, comparar, calcular sumas de comprobación, copiar y verificar, y leer qué transferencia falló y por qué. Mover y espejo solo con <code>--allow-changes</code>. Nunca lee ni escribe en lugares de credenciales (claves SSH y GPG, tokens, perfiles de navegador, almacenes de contraseñas, historial del shell) ni en lugares de inicio de sesión y arranque, y los reconoce por el lugar y por la identidad del archivo, no solo por su nombre. El modo predeterminado se limita a tu carpeta personal, la carpeta temporal y las unidades externas. Servidores solo por SSH, nunca el demonio de rsync. Las contraseñas de servidor vienen solo del llavero del sistema. Las transferencias iniciadas por la IA se cancelan cuando esta se desconecta. Reforzado en 17 rondas de revisión independientes para la 3.3.0.</li>
+          <li>Servidor MCP (<code>rscc mcp</code>): Claude Desktop y Claude Code pueden explorar, buscar, comparar, calcular sumas de comprobación, copiar y verificar, y leer qué transferencia falló y por qué. Mover y espejo solo con <code>--allow-changes</code>. Nunca lee ni escribe en lugares de credenciales (claves SSH y GPG, tokens, perfiles de navegador, almacenes de contraseñas, historial del shell) ni en lugares de inicio de sesión y arranque, y los reconoce por el lugar y por la identidad del archivo, no solo por su nombre. El modo predeterminado se limita a tu carpeta personal, la carpeta temporal y las unidades externas. Servidores solo por SSH, nunca el demonio de rsync. Las contraseñas de servidor vienen solo del llavero del sistema. Las transferencias iniciadas por la IA se cancelan cuando esta se desconecta. Reforzado en 17 rondas de revisión independientes para la 3.3.0. Búsqueda e inicio de transferencias notablemente más rápidos; lo que se protege no ha cambiado. Novedad de la 3.4.0.</li>
           <li>El servidor MCP no puede borrar un dispositivo ni iniciar una transferencia de servidor a servidor.</li>
         </ul>
       </div>
@@ -163,12 +169,12 @@
         <div class="pane-title">Seguridad</div>
         <ul>
           <li>Protecciones contra la pérdida de datos: antes de una transferencia la app comprueba, entre otras cosas, que el destino no sea el propio origen, que un espejo no parta de un origen vacío (lo que eliminaría todo en el destino), y tiene especial cuidado con mover por ssh y con las listas creadas por una comparación de carpetas.</li>
-          <li>Mover nunca elimina los enlaces simbólicos del origen que no copió (descubierto en las pruebas con el rsync que viene con macOS). Novedad de la 3.3.0 para mover desde MCP.</li>
+          <li>Mover nunca elimina los enlaces simbólicos del origen que no copió (descubierto en las pruebas con el rsync que viene con macOS).</li>
           <li>Espejo pregunta antes de eliminar; en un script necesita <code>--yes</code>.</li>
           <li>Seguridad con discos de red (Mac): una transferencia nunca escribe en este ordenador en lugar de en un volumen de red que ya no está; los volúmenes montados por la app se desmontan antes de la suspensión y cuando cambia la red; la app nunca se reconecta por su cuenta.</li>
           <li>Las claves de host nunca se aceptan a ciegas: de un servidor desconocido se pregunta, y en servidor a servidor se transmite la clave que tu ordenador ya conoce.</li>
           <li>Contraseñas guardadas: solo en el llavero del sistema, entregadas únicamente a un ssh que la propia app inició, Touch ID opcional en el Mac; un administrador puede prohibir las contraseñas guardadas en todo el ordenador.</li>
-          <li>Tras una sobrescritura cancelada o fallida de un dispositivo, la app mantiene el disco bloqueado hasta que macOS ha dejado realmente de escribir en él, y la ventana Transferencias indica cuándo se puede formatear. Novedad de la 3.3.0.</li>
+          <li>Tras una sobrescritura cancelada o fallida de un dispositivo, la app mantiene el disco bloqueado hasta que macOS ha dejado realmente de escribir en él, y la ventana Transferencias indica cuándo se puede formatear.</li>
           <li>Borrar y renombrar un dispositivo vuelven a comprobar su identidad (número de serie, tamaño, modelo, particiones) antes de cada paso destructivo; confirmas con una pequeña suma tras ver la línea completa del dispositivo.</li>
           <li>Actualizaciones firmadas: Windows verifica la firma del instalador descargado; los paquetes de Linux vienen de un repositorio apt firmado; el script de instalación comprueba un manifiesto firmado y sumas SHA-256. En el Mac la app nunca descarga ni instala nada por su cuenta.</li>
           <li>Los nombres de servidor, las rutas de claves y los patrones de exclusión se comprueban antes de usarlos; los nombres que empiezan por un guion se rechazan en todas partes.</li>
@@ -187,6 +193,7 @@
           <li>Instalador de una línea para macOS y Linux; instalador para Windows; repositorio apt; paquetes <code>.deb</code>, incluido uno solo para terminal; tar.gz para otras distribuciones.</li>
           <li>Actualizaciones: un clic en Windows, el actualizador del sistema en Linux, un zip nuevo en el Mac; una comprobación diaria de versión nueva que se puede desactivar.</li>
           <li>Gratuito y de código abierto (MIT).</li>
+          <li>Versiones portátiles para Windows (zip) y Linux (tar.gz): descomprimir y ejecutar, también desde un lápiz USB. Los ajustes, los favoritos, los registros y los modelos de voz a texto se quedan en una carpeta <code>data</code> junto al programa, las contraseñas guardadas de servidores están desactivadas por defecto, y la app avisa de una versión nueva pero no actualiza nada por sí misma. Cada una existe también en una versión más pequeña solo para la terminal (<code>rscc</code> con sus dos paneles, sin ventana). La versión con ventana para Linux necesita PySide6 de la distribución. Los paquetes de Windows también son más pequeños que antes. Novedad de la 3.4.0.</li>
         </ul>
       </div>
       <div class="pane">

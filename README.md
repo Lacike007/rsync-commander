@@ -38,23 +38,25 @@ it helps with what you already do with files – and it never acts on its own.
 ## What it does
 
 - **Transfers:** copy, move, mirror (`--delete`), checksum verification, pause, cancel and resume, a speed limit you can change on the fly
-- **Servers over SSH:** browse, upload and download right in a pane, **server to server** transfer, SMB/AFP/NFS network shares
+- **Servers over SSH:** browse, upload and download right in a pane, **server to server** transfer, SMB/AFP/NFS network shares; the free space of a server is shown
 - **Tools:** compare folders and files, find files and duplicates, checksums, space usage, batch rename
 - **Scheduled backups:** at a time, daily or on chosen weekdays, with old versions kept or dated snapshots
 - **Overwrite and Delete** (`F8`) and **erasing or renaming a whole USB stick, memory card or external disk**
 - **AI:** own menu, your own API key or a local model, MCP for Claude Desktop and Claude Code, speech to text (see above)
 - **Terminal:** `rscc` for scripts and cron, and `rscc ui` – two panes like mc
 - **Send to a TV or projector:** videos, music, photos and slides without a cable (DLNA and Chromecast), controlled from the computer
+- **PDF and film tools:** split, extract pages, rotate, reduce, lock and unlock PDFs; keep chosen audio tracks and subtitles of MKV films, also of several films at once (the free Ghostscript and MKVToolNix are only called, not bundled)
 - **Network devices:** serial console and TFTP upload/download
 - Tabs, favorites, Finder-style clipboard, drag and drop, preview, file information (Get Info) and editing
 - Six interface languages (English, Slovak, Czech, French, Spanish, Polish), light and dark themes, a Norton / Volkov Commander theme
 
 Every feature in detail: **[All features](docs/FEATURES.md)**. On the website: [everything it can do](https://lacike007.github.io/rsync-commander/features.html) and [how it is tested](https://lacike007.github.io/rsync-commander/features.html#testing).
 
-**New in 3.3:** **rename a USB stick, card or external disk** (only the name, files stay), a **choice of method when
-erasing a whole device** (format only, or overwrite first; external USB hard disks and SSDs too), **default start folders**
-for the two panes, the **time left** for every transfer and more thorough protection of keys, passwords and system folders
-when an AI assistant works with your files.
+**New in 3.4:** **information about a file or folder** (`⌘I`, `Alt+Enter`; for a Git folder also the branch and
+changes), **send to a TV or projector** without a cable, **PDF tools** (split, extract pages, rotate, reduce, lock,
+unlock), **audio tracks and subtitles of MKV films**, **free space** for servers, USB sticks, network volumes and
+archives, whether a server's SSH port answers, **portable versions** for Windows and Linux, smaller Windows packages
+and a faster MCP server.
 [Release notes](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |
