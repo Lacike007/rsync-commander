@@ -578,6 +578,12 @@ wait(lambda: dialog.compared, 60)
 kinds = {i["path"]: i["kind"] for i in dialog.items}
 check(kinds == {"len vľavo.txt": "onlyLeft", "hlbšie/aj tu.txt": "onlyLeft", "len vpravo.txt": "onlyRight",
                 "starší vľavo.txt": "newerRight", "nechať.txt": "onlyLeft"}, f"porovnanie: rozdiely {kinds}")
+_size = dialog.size()
+dialog.checksum.setText("Comparer aussi le contenu des fichiers (sommes de contrôle, plus lent)")   # najdlhší preklad
+dialog.resize(dialog.minimumSize())
+dialog.layout().activate()
+check(dialog.checksum.width() >= dialog.checksum.sizeHint().width(), f"porovnanie: text voľby s kontrolnými súčtami sa neoreže ({dialog.checksum.width()} px)")
+dialog.resize(_size)
 paths = [i["path"] for i in dialog.items]
 dialog.set_checked(False, [paths.index("nechať.txt")])
 dialog._clicked(paths.index("len vľavo.txt"), 1)

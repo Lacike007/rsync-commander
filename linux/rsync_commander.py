@@ -18018,7 +18018,6 @@ class CompareDialog(QDialog):
         tools.addWidget(check_all)
         tools.addWidget(check_none)
         tools.addStretch(1)
-        tools.addWidget(self.checksum)
         tools.addWidget(self.summarize)
         tools.addWidget(self.to_panes)
         tools.addWidget(self.again)
@@ -18067,6 +18066,7 @@ class CompareDialog(QDialog):
         layout.addWidget(dim(T("Vpravo: %s") % right))
         layout.addSpacing(4)
         layout.addLayout(tools)
+        layout.addWidget(self.checksum)   # vlastný riadok: vedľa tlačidiel sa dlhší text (fr, es, pl) orezal
         layout.addWidget(self.table, 1)
         layout.addWidget(self.status)
         layout.addSpacing(6)
