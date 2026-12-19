@@ -2372,6 +2372,7 @@
  "Znova:": "Znovu:",
  "Zobraziť stránku programu": "Zobrazit stránku programu",
  "Zrušené – nedokončený súbor sa zmazal": "Zrušeno – nedokončený soubor se smazal",
+ "Zrušené – rozpracovaný výsledok sa nezverejnil": "Zrušeno – rozpracovaný výsledek se nezveřejnil",
  "Zvukové stopy a titulky": "Zvukové stopy a titulky",
  "Zvukové stopy a titulky v MKV upravuje voľný program MKVToolNix (licencia GPL). Appka ho nepribaľuje – iba ho zavolá, keď je nainštalovaný.": "Zvukové stopy a titulky v MKV upravuje volný program MKVToolNix (licence GPL). Aplikace ho nepřibaluje – jen ho zavolá, když je nainstalován.",
  "Zvukové stopy a titulky…": "Zvukové stopy a titulky…",
@@ -2514,5 +2515,7 @@
  "Na disku nie je dosť voľného miesta na uloženie upraveného súboru (treba aspoň %@, voľné je %@).": "Na disku není dost volného místa pro uložení upraveného souboru (potřeba alespoň %@, volné je %@).",
  "Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.": "Na disku došlo volné místo, úprava se zastavila a částečný soubor se smazal.",
  "Úprava PDF ešte beží": "Úprava PDF ještě běží",
- "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Pokud aplikaci ukončíte teď, úprava se zruší a nedokončené soubory se smažou."
+ "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Pokud aplikaci ukončíte teď, úprava se zruší a nedokončené soubory se smažou.",
+ "Počkajte, kým skončí rýchla akcia.": "Počkejte, až skončí rychlá akce.",
+ "Počkajte, kým skončí prebiehajúca úloha.": "Počkejte, až skončí probíhající úloha."
 }

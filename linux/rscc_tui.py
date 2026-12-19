@@ -3848,6 +3848,7 @@ class Commander(App):
         self.jobs: list[Job] = []
         self.shred_tasks: list[ShredTask] = []
         self.mkv_cancel: threading.Event | None = None   # úprava MKV je obsadená (nahrávanie stôp aj beh); Event ju zruší
+        self.mkv_dialog_open = False   # mkv_cancel je obsadený len oknom s výberom stôp (žiadne vlákno nebeží): ukončenie nečaká
         self.pdf_cancel: threading.Event | None = None   # beží úprava PDF (Event ju zruší: pred ďalšou stranou, gs sa zabije)
         self.terminating = False   # SIGTERM/SIGHUP už dorazil: úlohy sa zrušili, appka sa ukončí po upratovaní
         sort = self.settings.get("sort")
@@ -5168,15 +5169,23 @@ class Commander(App):
             self._pdf_run(cancel, action, paths, pages, angle, quality, secret)
         except BaseException:
             self.pdf_cancel = None
+            if secret:
+                secret.value = ""
             raise
 
     @work(thread=True, group="pdf", description="PDF")
     def _pdf_run(self, cancel: threading.Event, action: str, paths: list[str], pages: str = "", angle: int = 0, quality: str = "medium",
                  secret: Secret | None = None) -> None:
+        self._pdf_thread(cancel, action, paths, pages, angle, quality, secret)
+
+    def _pdf_thread(self, cancel: threading.Event, action: str, paths: list[str], pages: str, angle: int, quality: str,
+                    secret: Secret | None) -> None:
         try:
             self._pdf_body(cancel, action, paths, pages, angle, quality, secret)
         finally:
             self.pdf_cancel = None   # vždy sa uvoľní (aj po výnimke), inak by sa appka nedala ukončiť bez otázky
+            if secret:
+                secret.value = ""   # aj keď zlyhalo ešte pred prácou (napr. chýbajúci modul)
 
     def _pdf_body(self, cancel: threading.Event, action: str, paths: list[str], pages: str, angle: int, quality: str,
                   secret: Secret | None) -> None:
@@ -5267,15 +5276,17 @@ class Commander(App):
                 return
 
             def picked(answer) -> None:
-                if answer:
+                self.mkv_dialog_open = False
+                if answer and not self.terminating and self.mkv_cancel is cancel:
                     self._mkv_work(path, tracks, answer["mode"], answer["ids"], cancel)
-                else:
-                    self.mkv_cancel = None   # okno zrušené (Zrušiť, Esc): úprava je voľná
+                elif self.mkv_cancel is cancel:
+                    self.mkv_cancel = None   # okno zrušené (Zrušiť, Esc) alebo appka sa ukončuje: úprava je voľná
+            self.mkv_dialog_open = True
             self.call_from_thread(self.push_screen, MkvScreen(os.path.basename(path), tracks), picked)
             handed_over = True
         finally:
             if not handed_over:
-                self.mkv_cancel = None
+                self.mkv_cancel, self.mkv_dialog_open = None, False
 
     @work(thread=True, group="mkv")
     def _mkv_work(self, path: str, tracks: list[dict], mode: str, ids: list[int], cancel: threading.Event) -> None:
@@ -5763,54 +5774,51 @@ class Commander(App):
                 reply(value if isinstance(value, dict) else {"answer": value, "save": False})
         self.push_screen(Ask(T("Heslo"), label, "", "OK", password=True, save_label=save), answered)
 
-    def action_quit(self) -> None:
+    def quit_questions(self) -> list[tuple[str, str, str, str]]:
+        """Otázky pred ukončením pre všetko, čo práve beží: (kľúč, nadpis, text, tlačidlo)."""
+        questions = []
         if self.pdf_cancel is not None:
-            self.push_screen(Confirm(T("Úprava PDF ešte beží"), T("Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú."),
-                                     T("Zrušiť a ukončiť"), danger=True, no=T("Počkať")),
-                             lambda yes: self.stop_media_jobs() if yes else None)
-            return
-        if self.mkv_cancel is not None:
-            self.push_screen(Confirm(T("Úprava MKV ešte beží"), T("Ak appku ukončíte teraz, úprava sa zruší a čiastočný súbor sa zmaže."),
-                                     T("Zrušiť a ukončiť"), danger=True, no=T("Počkať")),
-                             lambda yes: self.stop_media_jobs() if yes else None)
-            return
-        shreds = [t for t in self.shred_tasks if t.active]
-        if shreds:
-            def shred_answer(yes) -> None:
-                if not yes:
-                    return
-                for task in shreds:
-                    task.cancelled = True
-                deadline = time.monotonic() + 5
-
-                def poll() -> None:  # worker sa zastaví po aktuálnom 1 MB bloku; slučku neblokujeme
-                    if all(t.stopped.is_set() for t in shreds) or time.monotonic() >= deadline:
-                        self.finish()
-                    else:
-                        self.set_timer(0.1, poll)
-                poll()
-            self.push_screen(Confirm(T("Prepisovanie ešte beží"),
-                                     T("Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú."),
-                                     T("Zrušiť a ukončiť"), danger=True, no=T("Počkať")), shred_answer)
-            return
+            questions.append(("pdf", T("Úprava PDF ešte beží"), T("Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú."), T("Zrušiť a ukončiť")))
+        if self.mkv_cancel is not None and not self.mkv_dialog_open:
+            questions.append(("mkv", T("Úprava MKV ešte beží"), T("Ak appku ukončíte teraz, úprava sa zruší a čiastočný súbor sa zmaže."), T("Zrušiť a ukončiť")))
+        if [t for t in self.shred_tasks if t.active]:
+            questions.append(("shred", T("Prepisovanie ešte beží"),
+                              T("Ak appku ukončíte teraz, súbor, ktorý sa práve prepisuje, ostane poškodený a ostatné položky sa nezmažú."), T("Zrušiť a ukončiť")))
         active = [j for j in self.jobs if j.active]
-        if not active:
-            self.finish()
-            return
+        if active:
+            questions.append(("jobs", T("Koniec"), T("Prenosy ešte bežia alebo čakajú (%d). Ukončiť a zrušiť ich?") % len(active), T("Ukončiť")))
+        return questions
 
-        def answered(yes) -> None:
-            if yes:
-                for job in active:
-                    self.cancel_job(job)
-                self.finish()
-        self.push_screen(Confirm(T("Koniec"), T("Prenosy ešte bežia alebo čakajú (%d). Ukončiť a zrušiť ich?") % len(active),
-                                 T("Ukončiť"), danger=True), answered)
+    def action_quit(self) -> None:
+        self.quit_ask(set())
+
+    def quit_ask(self, asked: set) -> None:
+        """Najprv sa opýta na všetko, čo beží (jedna otázka za druhou); nič sa nezruší, kým každá odpoveď nie je „ukončiť“. Potom sa
+        zistí, či medzitým nevzniklo niečo nové, a až nakoniec sa zruší všetko."""
+        pending = [q for q in self.quit_questions() if q[0] not in asked]
+        if not pending:
+            self.quit_now()
+            return
+        key, title, message, yes = pending[0]
+        self.push_screen(Confirm(title, message, yes, danger=True, no=T("Počkať") if key != "jobs" else None),
+                         lambda answer: self.quit_ask(asked | {key}) if answer else None)
+
+    def quit_now(self) -> None:
+        shreds = [t for t in self.shred_tasks if t.active]
+        for task in shreds:
+            task.cancelled = True
+        for job in [j for j in self.jobs if j.active]:
+            self.cancel_job(job)
+        self.quit_shreds = shreds
+        self.stop_media_jobs()
 
     def stop_media_jobs(self, hard: bool = False) -> None:
         """Zruší úpravu MKV a PDF a ukončí appku, keď sa upracú (najviac 15 s; potom sa appka ukončí aj tak a Python počká na
         pracovné vlákna, ktoré po zrušení čoskoro skončia). Slučku neblokuje. `hard`: nástroj sa zabije hneď (druhý signál)."""
         first = not self.terminating
         self.terminating = True
+        if self.mkv_dialog_open:   # nebeží nič, len otvorené okno: uvoľní sa hneď, nečaká sa
+            self.mkv_cancel, self.mkv_dialog_open = None, False
         for cancel in (self.mkv_cancel, self.pdf_cancel):
             if cancel is not None:
                 if hard and hasattr(cancel, "kill"):
@@ -5822,7 +5830,8 @@ class Commander(App):
         deadline = time.monotonic() + 15
 
         def poll() -> None:
-            if (self.mkv_cancel is None and self.pdf_cancel is None) or time.monotonic() >= deadline:
+            idle = self.mkv_cancel is None and self.pdf_cancel is None and all(t.stopped.is_set() for t in getattr(self, "quit_shreds", []))
+            if idle or time.monotonic() >= deadline:
                 self.finish()
             else:
                 self.set_timer(0.1, poll)

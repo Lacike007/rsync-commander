@@ -2195,19 +2195,23 @@ def cmd_rm(args: list[str]) -> int:
             fail(safe(problem))
     state = {"done": 0, "result": None, "cancel": False}
     total = plan.total
+    # Čaká sa na udalosť, nie na Thread.join: ten v Pythone do 3.12 po prerušení (Ctrl+C) označí bežiace vlákno za skončené.
+    finished = threading.Event()
 
     def work() -> None:
         try:
             state["result"] = rsc_shred.run(plan, lambda done, _p: state.__setitem__("done", done), lambda: state["cancel"])
         except BaseException as problem:  # noqa: BLE001 – pád vlákna nesmie vyzerať ako úspech
             state["crash"] = f"{type(problem).__name__}: {problem}"
+        finally:
+            finished.set()
     worker = threading.Thread(target=work, daemon=True)
     worker.start()
     show = is_terminal(sys.stderr) and total > 0
-    while worker.is_alive():
+    while not finished.is_set():
         # Ctrl+C (aj opakované) len požiada o zrušenie; čaká sa, kým vlákno dopíše blok a povie, čo stihlo.
         try:
-            worker.join(0.2)
+            finished.wait(0.2)
             if show:
                 sys.stderr.write("\r" + T("Prepisujem: %s / %s") % (human_size(state["done"]), human_size(total)) + "   ")
                 sys.stderr.flush()
@@ -3065,6 +3069,8 @@ MKV_EN = {
     "MKVToolNix (licencia GPL) appka nepribaľuje, len ho spúšťa.": "The app does not bundle MKVToolNix (GPL licence), it only runs it.",
     "Na disku nie je dosť voľného miesta na uloženie upraveného súboru (treba aspoň %s, voľné je %s).": "There is not enough free space on the disk to save the edited file (at least %s needed, %s free).",
     "Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.": "The disk ran out of free space, the edit was stopped and the partial file was deleted.",
+    "by neostala žiadna zvuková stopa": "no audio track would be left", "nič by neostalo": "nothing would be left",
+    "nič sa neodstráni": "nothing would be removed",
     "Video": "Video", "Zvuk": "Audio", "Titulky": "Subtitles", "Predvolená": "Default", "vynútená": "forced",
 }
 
@@ -3144,6 +3150,9 @@ def mkv_run(function):
     cancel = rsc_mkv.Cancel()
     box: dict = {}
     out = Out()
+    # Čaká sa na udalosť, nie na Thread.join: ten v Pythone do 3.12 po prerušení (Ctrl+C, SIGTERM) označí bežiace vlákno za
+    # skončené, takže by proces skončil skôr, než sa zastaví mkvmerge a zmaže pracovný priečinok.
+    finished = threading.Event()
 
     def progress(percent: int) -> None:
         if out.tty:
@@ -3154,16 +3163,18 @@ def mkv_run(function):
             box["result"] = function(progress, cancel)
         except Exception as error:  # noqa: BLE001 – ohlási sa ako chyba súboru
             box["error"] = error
+        finally:
+            finished.set()
     worker = threading.Thread(target=work, daemon=True)
     try:
         worker.start()
-        while worker.is_alive():
-            worker.join(0.2)
+        while not finished.wait(0.2):
+            pass
     except KeyboardInterrupt:   # Ctrl+C, SIGTERM, SIGHUP (terminate_as_interrupt)
         cancel.set()
         for limit in (15, 10, 10):
             try:   # ďalší signál počas upratovania: nástroj sa zabije hneď (celá skupina), pracovný priečinok sa aj tak zmaže
-                worker.join(limit)
+                finished.wait(limit)
                 break
             except KeyboardInterrupt:
                 cancel.kill()

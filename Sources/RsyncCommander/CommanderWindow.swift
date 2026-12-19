@@ -1072,15 +1072,28 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     }
 
     /// Spustí prenos; zo servera na iný server najprv skontroluje dvojicu (nastavenie prístupu, prenos cez Mac).
-    /// Kontrola miesta pred nahrávaním beží (až ~15 s) alebo čaká otázka „Pokračovať aj tak“: ďalší štart sa vtedy nespustí.
-    private var uploadCheckRunning = false
+    /// Kontrola miesta pred nahrávaním beží (až ~15 s) alebo čaká otázka „Pokračovať aj tak“: ďalšie štarty vtedy čakajú
+    /// vo fronte v poradí a každý sa po skončení kontroly skontroluje a spustí zvlášť. Rovnaký štart sa ignoruje.
+    private struct PendingStart: Equatable {
+        let options: JobOptions
+        let started: (() -> Void)?
+        static func == (a: PendingStart, b: PendingStart) -> Bool { a.options == b.options }
+    }
+    private var startQueue = StartQueue<PendingStart>()
 
     private func startChecked(_ options: JobOptions, started: (() -> Void)? = nil) {
-        guard !uploadCheckRunning else {
-            statusLabel.stringValue = L("Kontrolujem voľné miesto na serveri…")
-            return
+        switch startQueue.submit(PendingStart(options: options, started: started)) {
+        case .runNow: checkNextStart()
+        case .queued: statusLabel.stringValue = L("Kontrolujem voľné miesto na serveri…")
+        case .duplicate: statusLabel.stringValue = L("Kontrolujem voľné miesto na serveri…")
         }
-        uploadCheckRunning = true
+    }
+
+    /// Skontroluje štart, ktorý je na rade (`startQueue.current`); po skončení kontroly sa posunie na ďalší.
+    private func checkNextStart() {
+        guard let entry = startQueue.current else { return }
+        let options = entry.options, started = entry.started
+        // Každá cesta kontroly (aj chyba) sa musí skončiť `finishCheck`, inak by ďalšie štarty uviazli.
         // Nahrávanie na server: ak sa položky podľa `df` nezmestia, najprv sa opýta (df je približné, preto sa neodmieta).
         RemoteFree.checkUpload(options, short: { [weak self] needed, free in
             guard let self else { return }
@@ -1092,13 +1105,17 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             alert.addButton(withTitle: L("Pokračovať aj tak"))
             alert.addButton(withTitle: L("Zrušiť"))
             alert.beginKeyedSheet(for: self.window) { response in
-                self.uploadCheckRunning = false
                 if response == .alertFirstButtonReturn { self.startCheckedNow(options, started: started) }
+                self.finishCheck()
             }
         }, otherwise: { [weak self] in
-            self?.uploadCheckRunning = false
             self?.startCheckedNow(options, started: started)
+            self?.finishCheck()
         })
+    }
+
+    private func finishCheck() {
+        if startQueue.finish() != nil { checkNextStart() }
     }
 
     private func startCheckedNow(_ options: JobOptions, started: (() -> Void)? = nil) {

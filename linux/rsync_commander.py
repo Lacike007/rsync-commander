@@ -1369,6 +1369,10 @@ EN = {
     "Zmeškaný prenos „%s“": "Missed transfer “%s”",
     "Zrkadlenie zmaže v cieli súbory, ktoré v zdroji nie sú – v naplánovanom čase sa už nebude pýtať.": "Mirroring deletes files in the destination that are not in the source – at the scheduled time it will no longer ask.",
     "Zrušené.": "Cancelled.",
+    "Počkajte, kým skončí rýchla akcia.": "Wait until the quick action finishes.",
+    "Počkajte, kým skončí prebiehajúca úloha.": "Wait until the running task finishes.",
+    "Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.": "The disk ran out of free space, the edit was stopped and the partial file was deleted.",
+    "Na disku nie je dosť voľného miesta na uloženie upraveného súboru (treba aspoň %s, voľné je %s).": "There is not enough free space on the disk to save the edited file (at least %s needed, %s free).",
     "Zrušiť naplánovanie": "Cancel Schedule",
     "Zrušiť naplánovaný prenos „%s“?": "Cancel scheduled transfer “%s”?",
     "dnes %s": "today %s",
@@ -2235,6 +2239,7 @@ rsc_info.T = T
 rsc_mkv.T = T
 rsc_pdf.T = T
 rsc_pdf.human_size = lambda size: human_size(size)
+rsc_mkv.human_size = lambda size: human_size(size)
 # PDF logika je v rsc_pdf.py; tieto mená ostávajú pre okno, rýchle akcie a testy
 from rsc_pdf import (free_path, ghostscript_note, ghostscript_tool, pdf_compress, pdf_extract, pdf_library, pdf_lock,  # noqa: E402
                      pdf_rotate, pdf_split, pdf_split_warnings, pdf_tool_available, pdf_unlock, place_free,
@@ -3138,6 +3143,33 @@ def office_detail(output: str) -> str:
     return (useful or lines or [""])[0][:200]
 
 
+def pdf_file_complete(path) -> bool:
+    """Súbor je celé PDF: neprázdny, začína „%PDF-“ a v poslednom kilobajte je „%%EOF“."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as stream:
+            head = stream.read(5)
+            stream.seek(max(0, size - 1024))
+            tail = stream.read(1024)
+    except OSError:
+        return False
+    return size > 0 and head == b"%PDF-" and b"%%EOF" in tail
+
+
+def write_text_free(folder: str, base: str, text: str) -> str:
+    """Text do súboru „base.txt“ vedľa originálu: zapisuje sa do skrytého súkromného priečinka a hotový súbor dostane voľné meno
+    (place_free); pri chybe zápisu (plný disk) nezostane nedopísaný súbor."""
+    sweep_stale_work(folder)
+    work = tempfile.mkdtemp(prefix=".rsc-pack-", dir=folder)
+    try:
+        built = os.path.join(work, "text.txt")
+        with open(built, "w", encoding="utf-8") as handle:
+            handle.write(text + "\n")
+        return place_free(built, folder, base, "txt")
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def office_to_pdf(path: str, folder: str) -> str:
     """Prevedie dokument do PDF v `folder` (LibreOffice bez okna alebo Microsoft Office cez COM). Dokument sa najprv
     skopíruje pod jednoduchým menom: Flatpak a Snap nemusia vidieť pôvodné miesto (napr. /tmp, /media) a niektoré
@@ -3169,8 +3201,8 @@ def office_to_pdf(path: str, folder: str) -> str:
         what = f"{path}\n$ " + " ".join(shlex.quote(c) for c in command)
     failed = T("„%s“ sa nepodarilo previesť do PDF (%s).") % (base, suite.name)
     try:
-        result = subprocess.run(command, capture_output=True, text=True, errors="replace", timeout=300,
-                                stdin=subprocess.DEVNULL, env=env, **NO_WINDOW)
+        # Vlastná skupina procesov: po vypršaní času sa zabije aj soffice.bin (spúšťač soffice je len obal), inak by dopísal súbor neskôr.
+        result = rsc_pdf._run_tool(command, 300, None, env=env)
         output = (result.stderr or "") + (result.stdout or "")
     except subprocess.TimeoutExpired:
         office_log(suite, what, "timeout 300 s")
@@ -3178,7 +3210,9 @@ def office_to_pdf(path: str, folder: str) -> str:
     except OSError as error:
         office_log(suite, what, str(error))
         raise RuntimeError(failed + " " + str(error)) from None
-    if not out.is_file() or out.stat().st_size == 0:
+    # Výsledok platí len keď nástroj skončil bez chyby a súbor je celé PDF (hlavička aj koniec): zlyhaný či prerušený nástroj
+    # môže po sebe nechať rozpísaný súbor, ktorý by sa inak zverejnil.
+    if result.returncode != 0 or not pdf_file_complete(out):
         log = office_log(suite, what, f"exit {result.returncode}\n{output}")
         detail = office_detail(output)
         raise RuntimeError(failed + (" " + detail if detail else "") +
@@ -3600,7 +3634,7 @@ def ocr_pdf_pages(path: str, folder: str) -> list[tuple[str | None, str | None]]
         return [(t, None) for t in texts]
     done = subprocess.run(["pdftoppm", "-r", "200", "-png", "--", path, os.path.join(folder, "page")], capture_output=True, timeout=600, check=False, **NO_WINDOW)
     rendered = {int(m.group(1)): os.path.join(folder, name) for name in os.listdir(folder) if (m := re.fullmatch(r"page-0*(\d+)\.png", name))}
-    if done.returncode != 0 and not rendered:
+    if done.returncode != 0:   # aj čiastočne vykreslené strany: chýbajúce by v prepise ticho vypadli
         raise RuntimeError(T("„%s“ sa nedá otvoriť.") % os.path.basename(path))
     pages: list[tuple[str | None, str | None]] = []
     for number in range(1, max(len(texts), max(rendered, default=0)) + 1):
@@ -3630,10 +3664,7 @@ def recognize_text(paths: list[str]) -> list[str]:
         if not text:
             empty.append(name)
             continue
-        target = free_path(os.path.dirname(path), os.path.splitext(name)[0], "txt")
-        with open(target, "x", encoding="utf-8") as handle:
-            handle.write(text + "\n")
-        made.append(target)
+        made.append(write_text_free(os.path.dirname(path), os.path.splitext(name)[0], text))
     if not made and empty:
         raise RuntimeError(T("V súboroch sa nenašiel žiadny text: %s") % ", ".join(empty[:5]))
     return made
@@ -4199,10 +4230,7 @@ def transcribe_audio(paths: list[str]) -> list[str]:
         text = text.strip()
         if not text:
             raise RuntimeError(T("V súbore „%s“ sa nenašla žiadna reč.") % name)
-        target = free_path(os.path.dirname(path), os.path.splitext(name)[0], "txt")
-        with open(target, "x", encoding="utf-8") as handle:
-            handle.write(text + "\n")
-        made.append(target)
+        made.append(write_text_free(os.path.dirname(path), os.path.splitext(name)[0], text))
     return made
 
 
@@ -6825,7 +6853,7 @@ class Pane(QWidget):
             if QMessageBox.question(self, "Rsync Commander", text) != QMessageBox.StandardButton.Yes:
                 self.load()   # obnoví pätu po „Pracujem…“
                 return
-        self.run_quick(lambda: pdf_split(paths))
+        self.run_quick(lambda cancel: pdf_split(paths, cancel), cancellable=True)
 
     def quick_pdf_dialog(self, mode: str, paths: list[str]) -> None:
         if not self._pdf_ready(paths, lambda: self.quick_pdf_dialog(mode, paths)):
@@ -6857,11 +6885,11 @@ class Pane(QWidget):
         if self._pdf_ready(paths, lambda: self.quick_pdf_compress(paths, quality)):
             self.quick_note = ""
 
-            def work() -> list[str]:
-                made = pdf_compress(paths, quality)
+            def work(cancel) -> list[str]:
+                made = pdf_compress(paths, quality, cancel)
                 self.quick_note = ghostscript_note(ghostscript_tool() or "")
                 return made
-            self.run_quick(work)
+            self.run_quick(work, cancellable=True)
 
     def quick_pack(self, paths: list[str], kind: str) -> None:
         if kind == "7z" and not seven_zip_writer() and not ON_WINDOWS:
@@ -6878,9 +6906,10 @@ class Pane(QWidget):
             return
         self.run_quick(lambda: rotate_images(images, degrees))
 
-    def run_quick(self, work) -> None:
+    def run_quick(self, work, cancellable: bool = False) -> None:
         """Rýchla akcia na pozadí ako riadok v Prenosoch (aby ju videla otázka pri ukončení a stráž vysunutia a vymazania
-        disku); potom sa panel obnoví a označí nové (alebo zmenené) súbory."""
+        disku); potom sa panel obnoví a označí nové (alebo zmenené) súbory. `cancellable`: `work(cancel_event)` vie prácu
+        zastaviť (rozdelenie a zmenšenie PDF: gs sa zabije, čiastočné súbory sa zmažú) a tlačidlo Zrušiť je zapnuté."""
         # Jedna naraz: dve akcie nad tými istými súbormi (napr. dvakrát Otočiť) by si prekážali.
         if self.quick_running:
             self.flash(T("Pracujem…"))
@@ -6891,7 +6920,9 @@ class Pane(QWidget):
 
         def job(report, cancel) -> dict:
             try:
-                return {"ok": True, "cancelled": False, "paths": list(work()), "warnings": [], "error": "", "text": T("Hotovo")}
+                return {"ok": True, "cancelled": False, "paths": list(work(cancel) if cancellable else work()), "warnings": [], "error": "", "text": T("Hotovo")}
+            except rsc_pdf.PdfCancelled:
+                return {"ok": False, "cancelled": True, "paths": [], "warnings": [], "error": ""}
             except Exception as error:  # noqa: BLE001 – chyba sa ukáže v okne
                 return {"ok": False, "cancelled": False, "paths": [], "warnings": [], "error": str(error)}
 
@@ -6899,7 +6930,7 @@ class Pane(QWidget):
             self._quick_done(folder, result["paths"], result["error"])
         try:
             start_media_task(self.window_ref, T("Rýchla akcia: %s") % (os.path.basename(folder.rstrip("/\\")) or folder), job, finish,
-                             folder, "quick", cancellable=False, show=False)
+                             folder, "quick", cancellable=cancellable, show=False)
         except Exception:
             self.quick_running = False
             raise
@@ -7185,9 +7216,7 @@ class Pane(QWidget):
         home = str(Path.home())
         working = self.window_ref.transfers.tasks_on(root)
         if working:
-            self.window_ref.warn(T("Disk sa nepodarilo vysunúť"),
-                                 T("Počkajte, kým skončí ukladanie stôp a titulkov.") if all(isinstance(t, MediaTask) and t.kind == "media" for t in working)
-                                 else T("Počkajte, kým skončí prebiehajúci prenos."))
+            self.window_ref.warn(T("Disk sa nepodarilo vysunúť"), work_wait_text(working))
             return
         for pane in (self.window_ref.left, self.window_ref.right):
             if not pane.remote and not pane.archive and (pane.path == root or pane.path.startswith(root.rstrip("/") + "/")):
@@ -17989,7 +18018,6 @@ class CompareDialog(QDialog):
         tools.addWidget(check_all)
         tools.addWidget(check_none)
         tools.addStretch(1)
-        tools.addWidget(self.checksum)
         tools.addWidget(self.summarize)
         tools.addWidget(self.to_panes)
         tools.addWidget(self.again)
@@ -18038,6 +18066,7 @@ class CompareDialog(QDialog):
         layout.addWidget(dim(T("Vpravo: %s") % right))
         layout.addSpacing(4)
         layout.addLayout(tools)
+        layout.addWidget(self.checksum)   # vlastný riadok: vedľa tlačidiel sa dlhší text (fr, es, pl) orezal
         layout.addWidget(self.table, 1)
         layout.addWidget(self.status)
         layout.addSpacing(6)
@@ -19228,6 +19257,27 @@ def device_work_running(window) -> bool:
     return bool(transfers is not None and (transfers.busy or transfers.working))
 
 
+def work_wait_text(tasks: list, transfers_running: bool = False) -> str:
+    """Čo napísať, keď niečo bráni práci s diskom: podľa toho, čo naozaj beží (prenos, ukladanie stôp a titulkov, rýchla akcia)."""
+    if transfers_running or any(not isinstance(t, MediaTask) for t in tasks) or not tasks:
+        return T("Počkajte, kým skončí prebiehajúci prenos.")
+    kinds = {t.kind for t in tasks}
+    if kinds == {"media"}:
+        return T("Počkajte, kým skončí ukladanie stôp a titulkov.")
+    if kinds == {"quick"}:
+        return T("Počkajte, kým skončí rýchla akcia.")
+    return T("Počkajte, kým skončí prebiehajúca úloha.")
+
+
+def device_work_text(window) -> str:
+    """Text pre `device_work_running`: prenos, prepisovanie a úlohy s médiami sa pomenujú pravdivo."""
+    transfers = getattr(window, "transfers", None)
+    if transfers is None:
+        return T("Počkajte, kým skončí prebiehajúci prenos.")
+    shred = any(t.active for t in transfers.shred_tasks)
+    return work_wait_text([t for t in transfers.media_tasks if t.active], bool(transfers.busy or shred))
+
+
 class RenameVolumeDialog(QDialog):
     """Premenovať USB kľúč, kartu alebo externý disk: výber zväzku, nové meno s kontrolou naživo podľa súborového systému,
     Premenovať / Zrušiť (bez captchy – mení sa len meno, súbory ostanú). Zoznam aj premenovanie bežia vo vlákne. Panely vo
@@ -19389,7 +19439,7 @@ class RenameVolumeDialog(QDialog):
         if name is None:
             return
         if device_work_running(self.parentWidget()):
-            self.status.setText(T("Počkajte, kým skončí prebiehajúci prenos."))
+            self.status.setText(device_work_text(self.parentWidget()))
             return
         try:   # najprv panely (chyba tu nesmie nechať dialóg „pracovať“ so zakázanými poľami)
             restore = self.before(list(volume.get("mountPoints") or ([volume["mountPoint"]] if volume["mountPoint"] else []))) if self.before else None
@@ -19651,7 +19701,7 @@ class WipeDeviceDialog(QDialog):
         if dialog.exec() != QDialog.DialogCode.Accepted or not dialog.choice:
             return
         if device_work_running(window):   # kým sa dialóg potvrdzoval, mohol sa rozbehnúť prenos
-            plain_warning(window, T("Počkajte, kým skončí prebiehajúci prenos."), "")
+            plain_warning(window, device_work_text(window), "")
             return
         WipeProgressDialog(window, **dialog.choice).exec()
 
@@ -21821,14 +21871,14 @@ class MainWindow(QMainWindow):
     def wipe_device(self) -> None:
         """Vymazať USB kľúč, kartu alebo externý disk (prepísať nulami a naformátovať, alebo len naformátovať); len Linux a Windows."""
         if device_work_running(self):
-            self.warn(T("Počkajte, kým skončí prebiehajúci prenos."))
+            self.warn(device_work_text(self))
             return
         WipeDeviceDialog.start(self)
 
     def rename_volume(self) -> None:
         """Premenovať zväzok USB kľúča, karty alebo externého disku (len meno, súbory ostanú); Linux, Windows aj macOS (cez jadro)."""
         if device_work_running(self):
-            self.warn(T("Počkajte, kým skončí prebiehajúci prenos."))
+            self.warn(device_work_text(self))
             return
         RenameVolumeDialog.start(self)
 

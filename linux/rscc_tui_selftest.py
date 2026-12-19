@@ -340,6 +340,65 @@ async def busy_checks(work: Path) -> None:
             check(first.hard.is_set(), "signál: druhý signál zabije nástroj hneď")
             app.mkv_cancel = app.pdf_cancel = None
             check(await wait_for(pilot, lambda: bool(exited), 5), "signál: appka sa ukončí, keď sa úlohy upracú")
+            # Ukončenie: najprv všetky otázky (PDF, MKV, prepisovanie, prenosy), nič sa nezruší, kým každá nie je „ukončiť“; nové práce sa dopýtajú
+            class FakeShred:
+                active, cancelled = True, False
+                stopped = threading.Event()
+
+            class FakeJob:
+                active = True
+            shred, job, cancelled_jobs = FakeShred(), FakeJob(), []
+            app.shred_tasks, app.jobs = [shred], [job]
+            real_cancel_job, app.cancel_job = app.cancel_job, lambda j: cancelled_jobs.append(j)
+            app.terminating, app.pdf_cancel, app.mkv_cancel = False, threading.Event(), None
+            exited.clear()
+
+            async def answer(word: str, yes: bool) -> bool:
+                found = await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.Confirm) and word in app.screen.title_text, 10)
+                await pilot.pause(0.3)
+                if found:
+                    app.screen.query_one("#yes" if yes else "#no", rscc_tui.Button).press()
+                    await pilot.pause(0.3)
+                return found
+            await app.run_action("quit")
+            ok1 = await answer("PDF", True)
+            ok2 = await answer("Prepisovanie", False)
+            check(ok1 and ok2 and not app.pdf_cancel.is_set() and not shred.cancelled and not cancelled_jobs and not app.terminating and not exited,
+                  "ukončenie: „Počkať“ pri ďalšej otázke nezruší nič, ani to, na čo sa už odpovedalo „ukončiť“")
+            await app.run_action("quit")
+            results = [await answer("PDF", True)]
+            await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.Confirm) and "Prepisovanie" in app.screen.title_text, 10)
+            app.mkv_cancel = rsc_mkv.Cancel()   # kým je otázka na obrazovke, rozbehla sa úprava MKV: musí sa na ňu spýtať tiež
+            results += [await answer("Prepisovanie", True), await answer("MKV", True)]
+            check(all(results) and not app.pdf_cancel.is_set() and not shred.cancelled and not cancelled_jobs, f"ukončenie: pred poslednou odpoveďou sa nič nezrušilo, nová úprava MKV sa dopýtala {results}")
+            results = [await answer("Koniec", True)]
+            check(results == [True] and app.pdf_cancel.is_set() and app.mkv_cancel.is_set() and shred.cancelled and cancelled_jobs == [job] and app.terminating,
+                  "ukončenie: po poslednom „ukončiť“ sa zruší všetko naraz")
+            shred.stopped.set()
+            app.pdf_cancel = app.mkv_cancel = None
+            check(await wait_for(pilot, lambda: bool(exited), 5), "ukončenie: appka skončí až po upratovaní")
+            app.cancel_job, app.shred_tasks, app.jobs = real_cancel_job, [], []
+            # SIGTERM, kým je otvorené len okno s výberom stôp (nič nebeží): ukončenie nečaká 15 s a o MKV sa nepýta
+            app.terminating, app.mkv_cancel, app.mkv_dialog_open = False, rsc_mkv.Cancel(), True
+            exited.clear()
+            check(not [q for q in app.quit_questions() if q[0] == "mkv"], "ukončenie: otvorené okno s výberom stôp nie je „beží úprava MKV“")
+            t_stop = time.monotonic()
+            app.stop_media_jobs()
+            check(await wait_for(pilot, lambda: bool(exited), 3) and time.monotonic() - t_stop < 2 and app.mkv_cancel is None,
+                  "SIGTERM: otvorené okno s výberom stôp ukončenie nezdrží (nečaká 15 s)")
+            app.terminating = False
+            # heslo sa zmaže aj vtedy, keď práca zlyhá ešte pred začiatkom (modul PDF sa nedá načítať)
+            secret = rscc_tui.Secret("tajneHeslo")
+            app.pdf_cancel = threading.Event()
+            real_engine, rscc.pdf_engine = rscc.pdf_engine, lambda: (_ for _ in ()).throw(ImportError("bez modulu"))
+            try:
+                try:
+                    app._pdf_thread(app.pdf_cancel, "unlock", [str(folder / "a.pdf")], "", 0, "medium", secret)
+                    check(False, "PDF: chyba pri načítaní modulu má vyletieť")
+                except ImportError:
+                    check(secret.value == "" and app.pdf_cancel is None, "PDF: heslo sa zmaže a úprava uvoľní aj keď práca zlyhá pred začiatkom")
+            finally:
+                rscc.pdf_engine = real_engine
         finally:
             app.exit, rsc_pdf.pdf_split = real_exit, real_split
             app.notify = real_notify

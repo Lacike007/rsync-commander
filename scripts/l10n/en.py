@@ -1706,6 +1706,7 @@ EN = {
 "Hotový súbor sa nepodarilo uložiť.": "The finished file could not be saved.",
 "Nie sú vybrané žiadne titulky.": "No subtitles are selected.",
 "Zrušené – nedokončený súbor sa zmazal": "Cancelled – the unfinished file was deleted",
+"Zrušené – rozpracovaný výsledok sa nezverejnil": "Cancelled – the unfinished result was not published",
 "Ukladanie stôp a titulkov ešte beží": "Saving tracks and subtitles is still running",
 "Ak appku ukončíte teraz, nedokončený súbor sa zmaže. Originál ostane bez zmeny.": "If you quit now, the unfinished file is deleted. The original stays unchanged.",
 "Treba MKVToolNix": "MKVToolNix is needed",

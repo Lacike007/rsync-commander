@@ -27,6 +27,8 @@ enum Translations {
             "No subtitles are selected.",
         "Zrušené – nedokončený súbor sa zmazal":
             "Cancelled – the unfinished file was deleted",
+        "Zrušené – rozpracovaný výsledok sa nezverejnil":
+            "Cancelled – the unfinished result was not published",
         "Ukladanie stôp a titulkov ešte beží":
             "Saving tracks and subtitles is still running",
         "Ak appku ukončíte teraz, nedokončený súbor sa zmaže. Originál ostane bez zmeny.":
@@ -5430,6 +5432,7 @@ enum Translations {
         "Znova:": "Encore :",
         "Zobraziť stránku programu": "Afficher le site du programme",
         "Zrušené – nedokončený súbor sa zmazal": "Annulé – le fichier inachevé a été supprimé",
+        "Zrušené – rozpracovaný výsledok sa nezverejnil": "Annulé – le résultat inachevé n’a pas été publié",
         "Zvukové stopy a titulky": "Pistes audio et sous-titres",
         "Zvukové stopy a titulky v MKV upravuje voľný program MKVToolNix (licencia GPL). Appka ho nepribaľuje – iba ho zavolá, keď je nainštalovaný.": "Les pistes audio et les sous-titres des MKV sont modifiés par le programme libre MKVToolNix (licence GPL). L’app ne l’embarque pas – elle l’appelle seulement s’il est installé.",
         "Zvukové stopy a titulky…": "Pistes audio et sous-titres…",
@@ -7434,6 +7437,7 @@ enum Translations {
         "Znova:": "Otra vez:",
         "Zobraziť stránku programu": "Mostrar la página del programa",
         "Zrušené – nedokončený súbor sa zmazal": "Cancelado: el archivo sin terminar se eliminó",
+        "Zrušené – rozpracovaný výsledok sa nezverejnil": "Cancelado: el resultado sin terminar no se publicó",
         "Zvukové stopy a titulky": "Pistas de audio y subtítulos",
         "Zvukové stopy a titulky v MKV upravuje voľný program MKVToolNix (licencia GPL). Appka ho nepribaľuje – iba ho zavolá, keď je nainštalovaný.": "Las pistas de audio y los subtítulos de MKV los edita el programa libre MKVToolNix (licencia GPL). La app no lo incluye: solo lo llama cuando está instalado.",
         "Zvukové stopy a titulky…": "Pistas de audio y subtítulos…",
@@ -9438,6 +9442,7 @@ enum Translations {
         "Znova:": "Znovu:",
         "Zobraziť stránku programu": "Zobrazit stránku programu",
         "Zrušené – nedokončený súbor sa zmazal": "Zrušeno – nedokončený soubor se smazal",
+        "Zrušené – rozpracovaný výsledok sa nezverejnil": "Zrušeno – rozpracovaný výsledek se nezveřejnil",
         "Zvukové stopy a titulky": "Zvukové stopy a titulky",
         "Zvukové stopy a titulky v MKV upravuje voľný program MKVToolNix (licencia GPL). Appka ho nepribaľuje – iba ho zavolá, keď je nainštalovaný.": "Zvukové stopy a titulky v MKV upravuje volný program MKVToolNix (licence GPL). Aplikace ho nepřibaluje – jen ho zavolá, když je nainstalován.",
         "Zvukové stopy a titulky…": "Zvukové stopy a titulky…",
@@ -11442,6 +11447,7 @@ enum Translations {
         "Znova:": "Ponownie:",
         "Zobraziť stránku programu": "Pokaż stronę programu",
         "Zrušené – nedokončený súbor sa zmazal": "Anulowano – niedokończony plik został usunięty",
+        "Zrušené – rozpracovaný výsledok sa nezverejnil": "Anulowano – niedokończony wynik nie został opublikowany",
         "Zvukové stopy a titulky": "Ścieżki dźwiękowe i napisy",
         "Zvukové stopy a titulky v MKV upravuje voľný program MKVToolNix (licencia GPL). Appka ho nepribaľuje – iba ho zavolá, keď je nainštalovaný.": "Ścieżki dźwiękowe i napisy w MKV edytuje darmowy program MKVToolNix (licencja GPL). Aplikacja go nie dołącza – tylko go wywołuje, gdy jest zainstalowany.",
         "Zvukové stopy a titulky…": "Ścieżki dźwiękowe i napisy…",

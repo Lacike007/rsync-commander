@@ -554,3 +554,27 @@ enum FavoriteMark {
     }
 }
 #endif
+
+/// Fronta štartov prenosov, kým beží kontrola voľného miesta na serveri: jedna kontrola naraz, ďalšie štarty čakajú
+/// v poradí a po skončení kontroly sa každý skontroluje a spustí zvlášť. Rovnaký štart (rovnaké zdroje, cieľ a voľby,
+/// napr. dvojitý F5) sa ignoruje. Čistá logika bez okien (testuje ju --pane-selftest).
+struct StartQueue<Item: Equatable> {
+    enum Outcome: Equatable { case runNow, queued, duplicate }
+    private(set) var current: Item?
+    private(set) var pending: [Item] = []
+
+    var isBusy: Bool { current != nil }
+
+    mutating func submit(_ item: Item) -> Outcome {
+        if current == item || pending.contains(item) { return .duplicate }
+        if current == nil { current = item; return .runNow }
+        pending.append(item)
+        return .queued
+    }
+
+    /// Kontrola skončila (spustením, zrušením aj chybou): vráti ďalší štart na kontrolu, alebo nil.
+    mutating func finish() -> Item? {
+        current = pending.isEmpty ? nil : pending.removeFirst()
+        return current
+    }
+}

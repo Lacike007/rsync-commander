@@ -2535,47 +2535,25 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         let folder = path
         footer.stringValue = L("Pracujem…")
         // Úloha v Prenosoch: ukončenie appky sa na ňu opýta a zruší ju (zabije nástroj), zámok zariadenia ju vidí.
-        let task = ShredTask(title: L("Rýchla akcia: \((folder as NSString).lastPathComponent)"), total: 0)
-        task.isMedia = true
-        task.isQuick = true
-        task.paths = [folder]
-        task.note = L("Pracujem…")
-        let token = QuickToken()
-        task.onCancel = { token.cancel() }
-        ShredTasks.add(task)
-        DispatchQueue.global(qos: .userInitiated).async {
-            let result = Result { try QuickWork.with(token) { try work() } }
-            DispatchQueue.main.async { [weak self] in
-                let wasCancelled = task.isCancelled
-                if wasCancelled {
-                    task.state = .cancelled
-                } else if case .failure(let error) = result {
-                    task.state = .failed(error.localizedDescription)
-                    task.errors = [error.localizedDescription]
-                } else {
-                    task.resultText = L("Hotovo")
-                    task.state = .succeeded
-                }
-                NotificationCenter.default.post(name: ShredTasks.changed, object: task)
-                guard let self else { return }
-                self.quickRunning = false
-                if self.path == folder {
-                    self.reload()
-                    if case .success(let made) = result {
-                        self.table.deselectAll(nil)
-                        self.select(names: Set(made.map { ($0 as NSString).lastPathComponent }))
-                        self.updateFooter()
-                        self.onSelectionChange?()
-                    }
-                } else {
+        QuickRunner.start(title: L("Rýchla akcia: \((folder as NSString).lastPathComponent)"), folder: folder, work: work) { [weak self] result, wasCancelled in
+            guard let self else { return }
+            self.quickRunning = false
+            if self.path == folder {
+                self.reload()
+                if case .success(let made) = result {
+                    self.table.deselectAll(nil)
+                    self.select(names: Set(made.map { ($0 as NSString).lastPathComponent }))
                     self.updateFooter()
+                    self.onSelectionChange?()
                 }
-                if !wasCancelled, case .failure(let error) = result {
-                    let alert = NSAlert()
-                    alert.messageText = L("Rýchla akcia sa nepodarila")
-                    alert.informativeText = error.localizedDescription
-                    if let window = self.window { alert.beginKeyedSheet(for: window) } else { _ = alert.runKeyed() }
-                }
+            } else {
+                self.updateFooter()
+            }
+            if !wasCancelled, case .failure(let error) = result {
+                let alert = NSAlert()
+                alert.messageText = L("Rýchla akcia sa nepodarila")
+                alert.informativeText = error.localizedDescription
+                if let window = self.window { alert.beginKeyedSheet(for: window) } else { _ = alert.runKeyed() }
             }
         }
     }

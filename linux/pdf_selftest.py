@@ -22,6 +22,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rsc_pdf as rc  # noqa: E402
 from selftest_util import pid_gone  # noqa: E402
 
+rc.DISK_FIGURE_RELIABLE = True   # testy miesta na disku podhadzujú vlastné údaje; na macOS je predvolene False (APFS: vyčistiteľné miesto)
+
 WIN = rc.ON_WINDOWS
 failed = 0
 base = Path(tempfile.mkdtemp(prefix="rsc-pdf-"))
@@ -736,6 +738,7 @@ if not WIN:
                 if stdin_text:
                     proc.stdin.write(stdin_text)
                 proc.stdin.close()
+                proc.stdin = None   # communicate() v Pythone do 3.12 by volal flush na zatvorenom vstupe
                 end = time.time() + 20
                 while not (r3 / "go").exists() and time.time() < end and proc.poll() is None:
                     time.sleep(0.05)
@@ -773,6 +776,34 @@ if not WIN:
                 rc.shutil.disk_usage = real_usage
         finally:
             os.environ.pop("RSC_GS", None)
+        # macOS (APFS): údaj o voľnom mieste nie je dôkaz; rozhodne chyba nástroja podľa textu
+        rc.DISK_FIGURE_RELIABLE = False
+        os.environ["RSC_GS"] = str(gs_dir / "gs-quick")
+        real_usage = rc.shutil.disk_usage
+        rc.shutil.disk_usage = lambda folder: Usage(0, 10**9)
+        try:
+            check(rc.free_space(str(r3)) is None, "PDF miesto (macOS): údaj sa nepoužije")
+            rc.pdf_split_space_check(str(small), 3, str(r3))
+            try:
+                rc.pdf_compress([str(photo)], "small")
+                message = ""
+            except RuntimeError as error:
+                message = str(error)
+            check("boom" in message and "voľného miesta" not in message, f"PDF miesto (macOS): zdanlivo plný disk zmenšenie neodmietne, gs sa spustí ({message[:40]})")
+            full_gs = gs_dir / "gs-full"
+            full_gs.write_text('#!/bin/sh\ncase "$1" in --version) echo 10.04.0; exit 0;; esac\necho "Error: /ioerror No space left on device" >&2\nexit 1\n')
+            full_gs.chmod(0o755)
+            os.environ["RSC_GS"] = str(full_gs)
+            try:
+                rc.pdf_compress([str(photo)], "small")
+                message = ""
+            except RuntimeError as error:
+                message = str(error)
+            check("došlo voľné miesto" in message, f"PDF miesto: chyba gs „No space left on device“ dá jasnú hlášku ({message[:40]})")
+        finally:
+            rc.shutil.disk_usage = real_usage
+            rc.DISK_FIGURE_RELIABLE = True
+            os.environ.pop("RSC_GS", None)
         # rscc pdf lock + SIGTERM s falošným qpdf: súbor s heslom a pracovný priečinok sa zmažú
         qdir = r3 / "qdir"
         qdir.mkdir()
@@ -805,6 +836,32 @@ if not WIN:
         finally:
             tempfile.tempdir, rc.pdf_library = real_tmp, real_pl
             os.environ["PATH"] = real_path
+
+
+# Každý text T("…") v rsc_mkv.py a rsc_pdf.py má anglický preklad v okne Qt, v rscc aj v rscc ui (inak by anglické rozhranie ukázalo slovenčinu).
+import ast as _ast  # noqa: E402
+
+
+def _literals(path: Path) -> set:
+    return {n.args[0].value for n in _ast.walk(_ast.parse(path.read_text(encoding="utf-8")))
+            if isinstance(n, _ast.Call) and isinstance(n.func, _ast.Name) and n.func.id == "T" and n.args
+            and isinstance(n.args[0], _ast.Constant) and isinstance(n.args[0].value, str)}
+
+
+_here = Path(__file__).resolve().parent
+_all = _literals(_here / "rsc_mkv.py") | _literals(_here / "rsc_pdf.py")
+_source = (_here / "rsync_commander.py").read_text(encoding="utf-8")
+_names: dict = {}
+exec(_source[_source.index("EN = {"):_source.index("def T(text")], _names)  # noqa: S102 – vlastný zdroják, len slovník textov
+check(bool(_all) and not (_all - set(_names["EN"])), f"angličtina: každý text rsc_mkv/rsc_pdf je v slovníku okna Qt {sorted(_all - set(_names['EN']))[:2]}")
+import rscc as _rscc  # noqa: E402
+_rscc.pdf_engine()
+_rscc.mkv_engine()   # rscc aj rscc ui (rscc_tui volá tieto dve funkcie a preberá T z rscc) si EN doplnia tu
+check(not (_all - set(_rscc.EN)), f"angličtina: každý text rsc_mkv/rsc_pdf je v rscc aj v rscc ui {sorted(_all - set(_rscc.EN))[:2]}")
+_tui = (_here / "rscc_tui.py").read_text(encoding="utf-8")
+check("core.pdf_engine()" in _tui and "core.mkv_engine()" in _tui and "rsc_pdf.T = T" in (_here / "rscc.py").read_text(encoding="utf-8"),
+      "angličtina: rscc ui berie texty PDF a MKV cez rscc (pdf_engine a mkv_engine)")
+check("rsc_mkv.human_size" in _source and "rsc_pdf.human_size" in _source, "okno Qt nastavuje human_size pre rsc_mkv aj rsc_pdf")
 
 
 shutil.rmtree(base, ignore_errors=True)
