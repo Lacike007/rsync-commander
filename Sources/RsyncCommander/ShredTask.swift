@@ -117,6 +117,7 @@ final class ShredTask {
             return resultText ?? L("Prepísané a zmazané: \(removed)")
         case .cancelled:
             if let resultText { return resultText }
+            if isQuick { return L("Zrušené – rozpracovaný výsledok sa nezverejnil") }
             if isMedia { return L("Zrušené – nedokončený súbor sa zmazal") }
             return damaged != nil ? L("Zrušené – jeden súbor je prepísaný len čiastočne") : L("Zrušené")
         case .failed(let text):
@@ -206,6 +207,43 @@ enum QuickWork {
 
     /// Medzi položkami: zrušená akcia sa zastaví (výsledky hotových položiek ostanú).
     static func checkCancelled() throws { if current?.isCancelled == true { throw QuickCancelled() } }
+}
+
+/// Rýchla akcia ako úloha v Prenosoch: vlastný token, riadok v okne Prenosy (ukončenie appky a vysunutie ju vidia),
+/// práca na pozadí a výsledok na hlavnom vlákne. Používa ju panel aj vykonanie návrhu AI.
+enum QuickRunner {
+    /// `completion` príde na hlavnom vlákne po zapísaní stavu úlohy; `cancelled` = úlohu zrušil používateľ.
+    @discardableResult
+    static func start(title: String, folder: String, work: @escaping () throws -> [String],
+                      completion: @escaping (_ result: Result<[String], Error>, _ cancelled: Bool) -> Void) -> ShredTask {
+        let task = ShredTask(title: title, total: 0)
+        task.isMedia = true
+        task.isQuick = true
+        task.paths = [folder]
+        task.note = L("Pracujem…")
+        let token = QuickToken()
+        task.onCancel = { token.cancel() }
+        ShredTasks.add(task)
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = Result { try QuickWork.with(token) { try work() } }
+            DispatchQueue.main.async {
+                let wasCancelled = task.isCancelled || token.isCancelled
+                // Zrušenie, ktoré prišlo až po dokončení, už nič nezastavilo: výsledok existuje a riadok to povie.
+                if wasCancelled, case .failure = result {
+                    task.state = .cancelled
+                } else if case .failure(let error) = result {
+                    task.state = .failed(error.localizedDescription)
+                    task.errors = [error.localizedDescription]
+                } else {
+                    task.resultText = L("Hotovo")
+                    task.state = .succeeded
+                }
+                NotificationCenter.default.post(name: ShredTasks.changed, object: task)
+                completion(result, wasCancelled)
+            }
+        }
+        return task
+    }
 }
 
 /// Zoznam úloh; každá zmena pošle `changed` (na hlavnom vlákne).

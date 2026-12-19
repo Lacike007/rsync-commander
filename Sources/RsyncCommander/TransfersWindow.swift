@@ -91,7 +91,8 @@ final class TransferRow: NSView {
         title.toolTip = task.title
         let settling = !task.isActive && task.settling == .writing
         if task.isActive {
-            status.attributedStringValue = task.isMedia ? Self.badged(task.statusText, symbol: "film", color: .systemBlue)
+            status.attributedStringValue = task.isQuick ? Self.badged(task.statusText, symbol: "gearshape.fill", color: .systemBlue)
+                : task.isMedia ? Self.badged(task.statusText, symbol: "film", color: .systemBlue)
                 : Self.badged(task.statusText, symbol: "trash", color: .systemRed)
         } else if settling {
             status.attributedStringValue = Self.badged(task.statusText, symbol: "lock.fill", color: .systemOrange)
