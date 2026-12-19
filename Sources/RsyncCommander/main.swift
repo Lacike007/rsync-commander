@@ -1003,6 +1003,21 @@ if (modeFlag("--pane-selftest") != nil) {
     pane.goUp()
     check(!pane.isVirtual && pane.path == base && pane.allNames.sorted() == ["a", "x.txt"], "virtuálny panel: ⌫ späť do priečinka")
     try? FileManager.default.removeItem(atPath: base)
+    // Fronta štartov počas kontroly voľného miesta: poradie, žiadny sa nestratí, rovnaký štart sa ignoruje
+    do {
+        var o1 = JobOptions(); o1.sources = ["/a"]; o1.destination = "srv:/x"
+        var o2 = o1; o2.sources = ["/b"]
+        var o3 = o1; o3.verifyAfter = !o1.verifyAfter
+        var q = StartQueue<JobOptions>()
+        check(q.submit(o1) == .runNow && q.isBusy, "fronta štartov: prvý štart sa kontroluje hneď")
+        check(q.submit(o1) == .duplicate, "fronta štartov: rovnaký štart počas kontroly (dvojitý F5) sa ignoruje")
+        check(q.submit(o2) == .queued && q.submit(o3) == .queued, "fronta štartov: iné štarty čakajú")
+        check(q.submit(o2) == .duplicate && q.pending == [o2, o3], "fronta štartov: rovnaký štart vo fronte sa ignoruje, poradie ostáva")
+        check(q.finish() == o2 && q.current == o2, "fronta štartov: po prvej kontrole je na rade druhý v poradí")
+        check(q.finish() == o3, "fronta štartov: potom tretí")
+        check(q.finish() == nil && !q.isBusy && q.pending.isEmpty, "fronta štartov: po poslednom je fronta prázdna")
+        check(q.submit(o1) == .runNow, "fronta štartov: po skončení sa rovnaký štart dá spustiť znova")
+    }
     exit(failed == 0 ? 0 : 1)
 }
 
@@ -2234,6 +2249,130 @@ func imageSelfTest() -> Bool {
 }
 
 // Rýchle akcie nad PDF (PDFKit, Ghostscript): --pdf-selftest
+/// Zabitý či zrušený nástroj rýchlej akcie nikdy nedá zverejnený výsledok: falošné nástroje zapíšu rozpísaný súbor
+/// a skončia signálom, vypršia alebo ich zruší používateľ.
+func quickKilledSelfTest() -> Bool {
+    let fm = FileManager.default
+    let folder = fm.temporaryDirectory.appendingPathComponent("rsc-killed-\(UUID().uuidString)").path
+    try? fm.createDirectory(atPath: folder, withIntermediateDirectories: true)
+    defer { try? fm.removeItem(atPath: folder) }
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    func tool(_ name: String, _ body: String) -> String {
+        let path = folder + "/" + name
+        try? ("#!/bin/sh\n" + body + "\n").write(toFile: path, atomically: true, encoding: .utf8)
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+        return path
+    }
+    /// Obsah priečinka bez falošných nástrojov.
+    func listing() -> [String] { ((try? fm.contentsOfDirectory(atPath: folder)) ?? []).filter { !$0.hasPrefix("so-") && !$0.hasPrefix("sips-") }.sorted() }
+    /// Spustí prácu ako rýchlu akciu; po `cancelAfter` sekundách ju zruší. Vráti chybu (nil = prešla).
+    func run(cancelAfter: Double? = nil, _ work: @escaping () throws -> Void) -> Error? {
+        let token = QuickToken()
+        var failure: Error?
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global().async {
+            do { try QuickWork.with(token) { try work() } } catch { failure = error }
+            done.signal()
+        }
+        if let cancelAfter {
+            Thread.sleep(forTimeInterval: cancelAfter)
+            token.cancel()
+        }
+        done.wait()
+        return failure
+    }
+    guard let png = try? { () -> Data in
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4,
+                                   hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+        return rep.representation(using: .png, properties: [:])!
+    }() else { return false }
+    let image = folder + "/foto.png"
+    try? png.write(to: URL(fileURLWithPath: image))
+    let doc = folder + "/text.docx"
+    try? Data("PK fake".utf8).write(to: URL(fileURLWithPath: doc))
+    let baseline = listing()   // obrázok a dokument
+
+    // LibreOffice: zrušenie, vypršanie a smrť signálom po zapísaní rozpísaného PDF
+    let partialHead = "while [ $# -gt 1 ]; do [ \"$1\" = --outdir ] && out=\"$2\"; shift; done; printf '%%PDF-partial' > \"$out/document.pdf\"; "
+    defer { unsetenv("RSYNCCOMMANDER_SOFFICE"); QuickActions.officeTimeout = 300; QuickActions.sipsTool = "/usr/bin/sips" }
+    setenv("RSYNCCOMMANDER_SOFFICE", tool("so-hang", partialHead + "exec sleep 30"), 1)
+    var error = run(cancelAfter: 0.8) { _ = try QuickActions.makePDF([doc]) }
+    check(error is QuickCancelled, "LibreOffice zrušený: akcia sa zruší (\(String(describing: error)))")
+    check(listing() == baseline, "LibreOffice zrušený: nevznikol žiadny výsledok ani zvyšok (\(listing()))")
+    QuickActions.officeTimeout = 1
+    error = run { _ = try QuickActions.makePDF([doc]) }
+    check(error != nil && !(error is QuickCancelled) && error!.localizedDescription.contains("5 minút"), "LibreOffice po časovom limite: chyba (\(String(describing: error)))")
+    check(listing() == baseline, "LibreOffice po časovom limite: žiadny rozpísaný výsledok (\(listing()))")
+    QuickActions.officeTimeout = 300
+    setenv("RSYNCCOMMANDER_SOFFICE", tool("so-kill", partialHead + "kill -9 $$"), 1)
+    error = run { _ = try QuickActions.makePDF([doc]) }
+    check(error != nil, "LibreOffice zabitý signálom: chyba")
+    check(listing() == baseline, "LibreOffice zabitý signálom: rozpísané PDF sa nezverejnilo (\(listing()))")
+
+    // sips: konverzia do súkromného priečinka; zabitý či zrušený sips nenechá cieľ
+    let sipsPartial = "for a; do last=$a; prev=$cur; cur=$a; [ \"$prev\" = --out ] && out=$a; done; printf 'cast' > \"$out\"; "
+    QuickActions.sipsTool = tool("sips-hang", sipsPartial + "exec sleep 30")
+    error = run(cancelAfter: 0.8) { _ = try QuickActions.convert([image], to: .jpeg) }
+    check(error is QuickCancelled, "konverzia zrušená: akcia sa zruší (\(String(describing: error)))")
+    check(listing() == baseline, "konverzia zrušená: žiadny rozpísaný cieľ (\(listing()))")
+    QuickActions.sipsTool = tool("sips-kill", sipsPartial + "kill -9 $$")
+    error = run { _ = try QuickActions.convert([image], to: .jpeg) }
+    check(error != nil && !(error is QuickCancelled), "konverzia: sips zabitý signálom je chyba")
+    check(listing() == baseline, "konverzia: po zabitom sipse nezostal rozpísaný cieľ (\(listing()))")
+    QuickActions.sipsTool = tool("sips-copy", sipsPartial + "cp \"$last\" \"$out\"; exit 0")
+    var made: [String] = []
+    error = run { made = try QuickActions.convert([image], to: .jpeg) }
+    check(error == nil && made.map { ($0 as NSString).lastPathComponent } == ["foto.jpg"] && fm.fileExists(atPath: folder + "/foto.jpg"), "konverzia: hotový výsledok sa uloží pod voľné meno (\(String(describing: error)))")
+    try? fm.removeItem(atPath: folder + "/foto.jpg")
+
+    // otočenie: zabitý sips poškodí len kópiu, originál ostane celý
+    let before = fm.contents(atPath: image)
+    try? fm.setAttributes([.posixPermissions: 0o640], ofItemAtPath: image)
+    QuickActions.sipsTool = tool("sips-trunc", "for a; do last=$a; done; : > \"$last\"; kill -9 $$")
+    error = run { try QuickActions.rotate([image], .right) }
+    check(error != nil && fm.contents(atPath: image) == before, "otočenie: zabitý sips nepoškodil originál (\(String(describing: error)))")
+    QuickActions.sipsTool = tool("sips-hang2", "for a; do last=$a; done; : > \"$last\"; exec sleep 30")
+    error = run(cancelAfter: 0.8) { try QuickActions.rotate([image], .left) }
+    check(error is QuickCancelled && fm.contents(atPath: image) == before, "otočenie zrušené: originál ostal celý")
+    QuickActions.sipsTool = tool("sips-rot", "for a; do last=$a; done; printf 'rotated' >> \"$last\"; exit 0")
+    error = run { try QuickActions.rotate([image], .right) }
+    var mode = stat(); _ = stat(image, &mode)
+    check(error == nil && fm.contents(atPath: image) == (before ?? Data()) + Data("rotated".utf8) && mode.st_mode & 0o777 == 0o640,
+          "otočenie: hotová kópia nahradí originál a drží práva (\(String(describing: error)))")
+    // súbor len na čítanie a súbor zamknutý vo Finderi sa nesmie vymeniť
+    let rotated = fm.contents(atPath: image)
+    chmod(image, 0o440)
+    error = run { try QuickActions.rotate([image], .right) }
+    check(error != nil && fm.contents(atPath: image) == rotated, "otočenie: súbor len na čítanie ostal nezmenený")
+    chmod(image, 0o640)
+    chflags(image, UInt32(UF_IMMUTABLE))
+    error = run { try QuickActions.rotate([image], .right) }
+    chflags(image, 0)
+    check(error != nil && fm.contents(atPath: image) == rotated, "otočenie: zamknutý súbor ostal nezmenený")
+    let left = listing().filter { $0.hasPrefix(".rsc-") }
+    check(left.isEmpty, "po všetkých behoch nezostal pracovný priečinok (\(left))")
+
+    // Úloha v Prenosoch (aj z návrhu AI): zrušenie zabije nástroj, úloha je zrušená a text je pre rýchlu akciu
+    QuickActions.sipsTool = tool("sips-hang3", sipsPartial + "exec sleep 30")
+    var finished: (cancelled: Bool, failed: Bool)?
+    let task = QuickRunner.start(title: "test", folder: folder, work: { try QuickActions.convert([image], to: .png) }) { result, cancelled in
+        if case .failure = result { finished = (cancelled, true) } else { finished = (cancelled, false) }
+    }
+    let t0 = Date()
+    while Date().timeIntervalSince(t0) < 0.8 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    task.cancel()
+    while finished == nil && Date().timeIntervalSince(t0) < 10 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    check(finished?.cancelled == true && task.statusText == L("Zrušené – rozpracovaný výsledok sa nezverejnil")
+          && task.statusText != L("Zrušené – nedokončený súbor sa zmazal"), "úloha rýchlej akcie: zrušenie a vlastný text (\(String(describing: finished)), \(task.statusText))")
+    check(listing().filter { $0.hasSuffix(".png") && $0 != "foto.png" }.isEmpty, "úloha rýchlej akcie: po zrušení nič nevzniklo")
+    ShredTasks.remove(task)
+    return failed == 0
+}
+
 func pdfToolsSelfTest() -> Bool {
     let fm = FileManager.default
     let folder = fm.temporaryDirectory.appendingPathComponent("rsc-pdftools-\(UUID().uuidString)").path
@@ -2769,7 +2908,9 @@ if modeFlag("--mkv-selftest") != nil {
 
 if (modeFlag("--pdf-selftest") != nil) {
     pinSlovakForSelfTest()
-    let ok = pdfToolsSelfTest()
+    let pdfOK = pdfToolsSelfTest()
+    let killedOK = quickKilledSelfTest()
+    let ok = pdfOK && killedOK
     print(ok ? "all passed" : "failed")
     exit(ok ? 0 : 1)
 }

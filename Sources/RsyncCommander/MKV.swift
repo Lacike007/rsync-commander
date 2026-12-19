@@ -395,6 +395,28 @@ enum MKV {
         throw Failure(message: L("Hotový súbor sa nepodarilo uložiť."))
     }
 
+    /// Dvojica VobSub (.idx + .sub) na konečné mená: najprv sa uloží .sub a až potom .idx, takže pri neúspechu nezostane
+    /// osirotený .idx. Keď sa .idx uložiť nepodarí, vráti sa späť len .sub, ktorý práve uložilo toto volanie (nič iné sa
+    /// nemaže). Obsadené mená → ďalšie číslo. Vráti konečnú cestu .idx; .sub je vedľa nej.
+    static func publishPair(idx tmpIdx: String, sub tmpSub: String, as path: String) throws -> String {
+        let ns = path as NSString
+        let base = ns.deletingPathExtension, ext = ns.pathExtension
+        for n in 1..<1000 {
+            let target = n == 1 ? path : "\(base).\(n)" + (ext.isEmpty ? "" : "." + ext)
+            let subTarget = (target as NSString).deletingPathExtension + ".sub"
+            if entryExists(target) || entryExists(subTarget) { continue }
+            guard try moveNoReplace(tmpSub, subTarget) else { continue }
+            do {
+                if try moveNoReplace(tmpIdx, target) { return target }
+            } catch {
+                _ = try? moveNoReplace(subTarget, tmpSub)   // len vlastný práve uložený súbor
+                throw error
+            }
+            _ = try? moveNoReplace(subTarget, tmpSub)       // .idx obsadil niekto iný: skúsi sa ďalšie číslo
+        }
+        throw Failure(message: L("Hotový súbor sa nepodarilo uložiť."))
+    }
+
     static func subtitleExtension(_ codecID: String) -> String {
         switch codecID {
         case "S_TEXT/UTF8", "S_TEXT/ASCII": return "srt"
@@ -700,15 +722,14 @@ enum MKV {
         do {
             for (tmp, t) in zip(tmpTargets, targets) {
                 guard fm.fileExists(atPath: tmp.path) else { throw Failure(message: L("mkvextract nevytvoril súbor titulkov.")) }
-                let pair = t.path.hasSuffix(".idx") && fm.fileExists(atPath: String(tmp.path.dropLast(3)) + "sub")   // VobSub: .idx + .sub
-                let final = try publishNumbered(tmp.path, as: t.path, companion: pair ? "sub" : nil)
-                published.append(final)
+                let tmpSub = String(tmp.path.dropLast(3)) + "sub"
+                let pair = t.path.hasSuffix(".idx") && fm.fileExists(atPath: tmpSub)   // VobSub: .idx + .sub
                 if pair {
-                    let companion = String(final.dropLast(3)) + "sub"
-                    guard try moveNoReplace(String(tmp.path.dropLast(3)) + "sub", companion) else {
-                        throw Failure(message: L("Hotový súbor sa nepodarilo uložiť."))   // meno medzitým obsadil niekto iný; nič sa nemaže
-                    }
-                    published.append(companion)
+                    let final = try publishPair(idx: tmp.path, sub: tmpSub, as: t.path)
+                    published.append(final)
+                    published.append(String(final.dropLast(3)) + "sub")
+                } else {
+                    published.append(try publishNumbered(tmp.path, as: t.path))
                 }
             }
         } catch {
@@ -1206,6 +1227,35 @@ extension MKV {
         fm.createFile(atPath: pairDir + "/tmp.idx", contents: Data("i".utf8))
         let pairPlaced = try? publishNumbered(pairDir + "/tmp.idx", as: pairDir + "/f.cs.idx", companion: "sub")
         expect(pairPlaced == pairDir + "/f.cs.2.idx" && fm.contents(atPath: pairDir + "/f.cs.sub") == Data("cudzie".utf8), "dvojica: obsadené .sub → ďalšie číslo, cudzí súbor ostal (\(pairPlaced ?? "nil"))")
+        // VobSub dvojica: .sub sa ukladá prvý; keď sa .idx uložiť nepodarí, nezostane osirotený .idx ani cudzí súbor sa nezmaže
+        let duo = pairDir + "/duo"
+        try? fm.createDirectory(atPath: duo, withIntermediateDirectories: true)
+        func freshPair() { fm.createFile(atPath: duo + "/t.idx", contents: Data("i".utf8)); fm.createFile(atPath: duo + "/t.sub", contents: Data("s".utf8)) }
+        defer { exclusiveRename = nil }
+        freshPair()
+        let okPair = try? publishPair(idx: duo + "/t.idx", sub: duo + "/t.sub", as: duo + "/m.cs.idx")
+        expect(okPair == duo + "/m.cs.idx" && fm.contents(atPath: duo + "/m.cs.idx") == Data("i".utf8) && fm.contents(atPath: duo + "/m.cs.sub") == Data("s".utf8), "dvojica: obe súčasti uložené (\(okPair ?? "nil"))")
+        fm.createFile(atPath: duo + "/foreign.idx", contents: Data("cudzie".utf8))
+        freshPair()
+        exclusiveRename = { from, to in to.hasSuffix(".idx") ? EIO : (renamex_np(from, to, UInt32(RENAME_EXCL)) == 0 ? 0 : errno) }
+        var pairFailed = false
+        do { _ = try publishPair(idx: duo + "/t.idx", sub: duo + "/t.sub", as: duo + "/x.idx") } catch { pairFailed = true }
+        expect(pairFailed && !fm.fileExists(atPath: duo + "/x.idx") && !fm.fileExists(atPath: duo + "/x.sub")
+               && fm.contents(atPath: duo + "/t.sub") == Data("s".utf8) && fm.contents(atPath: duo + "/t.idx") == Data("i".utf8)
+               && fm.contents(atPath: duo + "/foreign.idx") == Data("cudzie".utf8) && fm.contents(atPath: duo + "/m.cs.sub") == Data("s".utf8),
+               "dvojica: zlyhané uloženie .idx nenechá osirotený .idx ani .sub, cudzie súbory ostanú")
+        // .idx obsadí niekto iný práve medzi uložením .sub a .idx: vráti sa len vlastný .sub a skúsi sa ďalšie číslo
+        freshPair()
+        var idxCalls = 0
+        exclusiveRename = { from, to in
+            if to.hasSuffix("/y.idx") { idxCalls += 1; fm.createFile(atPath: to, contents: Data("cudzi".utf8)); return EEXIST }
+            return renamex_np(from, to, UInt32(RENAME_EXCL)) == 0 ? 0 : errno
+        }
+        let racedPair = try? publishPair(idx: duo + "/t.idx", sub: duo + "/t.sub", as: duo + "/y.idx")
+        exclusiveRename = nil
+        expect(racedPair == duo + "/y.2.idx" && idxCalls == 1 && fm.contents(atPath: duo + "/y.idx") == Data("cudzi".utf8)
+               && !fm.fileExists(atPath: duo + "/y.sub") && fm.contents(atPath: duo + "/y.2.sub") == Data("s".utf8),
+               "dvojica: obsadené .idx počas ukladania → vlastný .sub späť, ďalšie číslo, cudzí súbor ostal (\(racedPair ?? "nil"))")
         // Rýchle akcie: každá má svoj token; zrušenie jednej nezabije nástroj druhej (ani nástroj mimo akcie)
         func sleeper(_ seconds: String = "30") -> Process {
             let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sleep"); p.arguments = [seconds]; try? p.run(); return p

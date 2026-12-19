@@ -187,39 +187,61 @@ final class AIPlanController: NSObject, NSTableViewDataSource, NSTableViewDelega
         let copies = chosen.filter { $0.action == .copyOther }.flatMap { $0.items.map { self.paths[$0] } }
         let local = chosen.filter { $0.action != .copyOther }
         let paths = paths, items = items, folder = folder
-        DispatchQueue.global(qos: .userInitiated).async {
-            var done: [String] = []
-            var failed: [String] = []
+        // Ako rýchla akcia v paneli: úloha v Prenosoch (ukončenie appky a vysunutie ju vidia, dá sa zrušiť). Zrušenie
+        // zastaví celý návrh: nástroj bežiaceho kroku sa zabije a ďalšie kroky sa nespustia.
+        let outcome = PlanOutcome()
+        QuickRunner.start(title: L("Rýchla akcia: \((folder as NSString).lastPathComponent)"), folder: folder, work: {
             for step in local {
+                try QuickWork.checkCancelled()
                 do {
                     try Self.perform(step, paths: paths, folder: folder)
-                    done.append(AIPlan.describe(step, items: items))
+                    outcome.done.append(AIPlan.describe(step, items: items))
+                } catch is QuickCancelled {
+                    throw QuickCancelled()
                 } catch {
-                    failed.append(AIPlan.describe(step, items: items) + " – " + error.localizedDescription)
+                    // Zabitý nástroj po zrušení nie je chyba kroku; ostatné chyby ďalšie kroky nezastavia.
+                    try QuickWork.checkCancelled()
+                    outcome.failed.append(AIPlan.describe(step, items: items) + " – " + error.localizedDescription)
                 }
             }
-            DispatchQueue.main.async {
-                self.running = false
-                self.spinner.stopAnimation(nil)
-                // Položky sa mohli presunúť či premenovať – nový návrh až po novom otvorení okna.
-                self.suggest.isEnabled = false
-                self.onChange?()
-                // Kopíruje sa len to, čo po miestnych krokoch ešte existuje (presunuté položky nie).
-                let present = copies.filter { FileManager.default.fileExists(atPath: $0) }
-                if !present.isEmpty { self.onCopy?(present) }
-                if present.count < copies.count {
-                    failed.append(L("Skopírovať do druhého panela: položky sa medzitým presunuli (\(copies.count - present.count))."))
-                }
-                self.status.textColor = failed.isEmpty ? .secondaryLabelColor : .systemRed
-                self.status.stringValue = L("Hotovo: \(done.count + (copies.isEmpty ? 0 : 1)) krokov.") + " " + L("Pre nový návrh otvorte okno znova.")
+            return []
+        }) { [weak self] _, wasCancelled in
+            guard let self else { return }
+            self.running = false
+            self.spinner.stopAnimation(nil)
+            // Položky sa mohli presunúť či premenovať – nový návrh až po novom otvorení okna.
+            self.suggest.isEnabled = false
+            self.onChange?()
+            var failed = outcome.failed
+            var copiesToDo = copies
+            if wasCancelled { copiesToDo = [] }
+            // Kopíruje sa len to, čo po miestnych krokoch ešte existuje (presunuté položky nie).
+            let present = copiesToDo.filter { FileManager.default.fileExists(atPath: $0) }
+            if !present.isEmpty { self.onCopy?(present) }
+            if present.count < copiesToDo.count {
+                failed.append(L("Skopírovať do druhého panela: položky sa medzitým presunuli (\(copiesToDo.count - present.count))."))
+            }
+            self.status.textColor = failed.isEmpty && !wasCancelled ? .secondaryLabelColor : .systemRed
+            if wasCancelled {
+                self.status.stringValue = L("Zrušené.") + " " + L("Hotovo: \(outcome.done.count) krokov.") + " " + L("Pre nový návrh otvorte okno znova.")
+            } else {
+                self.status.stringValue = L("Hotovo: \(outcome.done.count + (copies.isEmpty ? 0 : 1)) krokov.") + " " + L("Pre nový návrh otvorte okno znova.")
                     + (copies.isEmpty ? "" : " " + L("Kopírovanie beží v okne Prenosy."))
-                    + (failed.isEmpty ? "" : "\n" + L("Nepodarilo sa:") + "\n" + failed.prefix(4).joined(separator: "\n"))
-                // Po vykonaní sa návrh nedá spustiť znova (položky sa mohli presunúť) – nový návrh treba vypýtať.
-                self.steps = []
-                self.checked = []
-                self.table.reloadData()
             }
+            if !failed.isEmpty {
+                self.status.stringValue += "\n" + L("Nepodarilo sa:") + "\n" + failed.prefix(4).joined(separator: "\n")
+            }
+            // Po vykonaní sa návrh nedá spustiť znova (položky sa mohli presunúť) – nový návrh treba vypýtať.
+            self.steps = []
+            self.checked = []
+            self.table.reloadData()
         }
+    }
+
+    /// Výsledky krokov návrhu zbierané na pozadí (číta ich až hlavné vlákno po skončení úlohy).
+    private final class PlanOutcome {
+        var done: [String] = []
+        var failed: [String] = []
     }
 
     struct Failure: LocalizedError {

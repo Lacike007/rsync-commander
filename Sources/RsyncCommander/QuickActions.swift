@@ -99,6 +99,9 @@ enum QuickActions {
         try Data(officeLockdown.utf8).write(to: URL(fileURLWithPath: (user as NSString).appendingPathComponent("registrymodifications.xcu")))
     }
 
+    /// Najdlhší čas prevodu jedného dokumentu v sekundách (test ho skráti).
+    nonisolated(unsafe) static var officeTimeout: TimeInterval = 300
+
     /// Prevedie dokument do PDF v `folder`. Dokument sa skopíruje pod jednoduchým menom a LibreOffice dostane
     /// vlastný profil – inak by sa pri otvorenom LibreOffice príkaz potichu pripojil k nemu a nič nevytvoril.
     static func officeToPDF(_ path: String, folder: String, tool: String) throws -> String {
@@ -127,17 +130,25 @@ enum QuickActions {
         try p.run()
         QuickWork.register(p)
         // Zaseknutý LibreOffice (napr. okno s otázkou) sa po 5 minútach ukončí.
-        let timeout = DispatchWorkItem { if p.isRunning { p.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + 300, execute: timeout)
+        let timedOut = LockedFlag()
+        let timeout = DispatchWorkItem { if p.isRunning { timedOut.set(); p.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + officeTimeout, execute: timeout)
         let data = output.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         QuickWork.unregister(p)
         timeout.cancel()
         let made = (job as NSString).appendingPathComponent("document.pdf")
+        // Zrušený, vypršaný či signálom zabitý LibreOffice mohol nechať rozpísané PDF: nikdy sa nepoužije.
+        if QuickWork.current?.isCancelled == true || timedOut.isSet || p.terminationReason == .uncaughtSignal {
+            try? fm.removeItem(atPath: made)
+            try QuickWork.checkCancelled()
+            let detail = timedOut.isSet ? L("Trvalo to viac ako 5 minút.") : officeDetail(String(decoding: data, as: UTF8.self))
+            throw Failure(message: L("„\(name)“ sa nepodarilo previesť do PDF (LibreOffice).") + (detail.isEmpty ? "" : " " + detail))
+        }
         let size = (try? fm.attributesOfItem(atPath: made)[.size] as? Int) ?? 0
         guard size > 0 else {
-            let detail = p.terminationReason == .uncaughtSignal ? L("Trvalo to viac ako 5 minút.")
-                : officeDetail(String(decoding: data, as: UTF8.self))
+            try? fm.removeItem(atPath: made)
+            let detail = officeDetail(String(decoding: data, as: UTF8.self))
             throw Failure(message: L("„\(name)“ sa nepodarilo previesť do PDF (LibreOffice).") + (detail.isEmpty ? "" : " " + detail))
         }
         return made
@@ -228,7 +239,7 @@ enum QuickActions {
 
     private static func sips(_ arguments: [String]) throws {
         let p = Process()
-        p.setExact(tool: "/usr/bin/sips", arguments: arguments)
+        p.setExact(tool: sipsTool, arguments: arguments)
         let errors = Pipe()
         p.standardOutput = FileHandle.nullDevice
         p.standardError = errors
@@ -237,11 +248,15 @@ enum QuickActions {
         let data = errors.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         QuickWork.unregister(p)
-        guard p.terminationStatus == 0 else {
+        try QuickWork.checkCancelled()
+        guard p.terminationStatus == 0, p.terminationReason != .uncaughtSignal else {
             let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             throw Failure(message: text.isEmpty ? L("sips skončil s chybou \(p.terminationStatus)") : text)
         }
     }
+
+    /// Nástroj na prevod obrázkov; test ho nahradí falošným.
+    nonisolated(unsafe) static var sipsTool = "/usr/bin/sips"
 
     /// Voľby konverzie z okna „Konvertovať obrázok“. Posledné sa pamätajú.
     struct ConvertOptions: Equatable {
@@ -295,7 +310,6 @@ enum QuickActions {
             try QuickWork.checkCancelled()
             let folder = (path as NSString).deletingLastPathComponent
             let base = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
-            let target = freePath(folder: folder, base: base, ext: options.format.fileExtension)
             var args = ["-s", "format", options.format.rawValue]
             if options.usesQuality && options.quality > 0 {
                 args += ["-s", "formatOptions", String(min(100, options.quality))]
@@ -303,11 +317,18 @@ enum QuickActions {
             if let side = options.maxSide, let (w, h) = pixelSize(path), max(w, h) > side {
                 args += ["-Z", String(side)]
             }
-            try sips(args + [path, "--out", target])
-            guard FileManager.default.fileExists(atPath: target) else {
+            // sips píše do súkromného priečinka vedľa; zabitý či zlyhaný sips tak nenechá rozpísaný cieľ. Hotový súbor
+            // dostane voľné meno bez prepisovania.
+            let work = try PDFTools.makeWork(in: folder)
+            defer { try? FileManager.default.removeItem(atPath: work) }
+            let temp = (work as NSString).appendingPathComponent("result." + options.format.fileExtension)
+            try sips(args + [path, "--out", temp])
+            var info = stat()
+            guard lstat(temp, &info) == 0, info.st_size > 0 else {
                 throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť."))
             }
-            made.append(target)
+            try QuickWork.checkCancelled()
+            made.append(try placeFree(temp, folder: folder, base: base, ext: options.format.fileExtension))
         }
         return made
     }
@@ -387,7 +408,29 @@ enum QuickActions {
     static func rotate(_ paths: [String], _ rotation: Rotation) throws {
         for path in paths {
             try QuickWork.checkCancelled()
-            try sips(["-r", String(rotation.rawValue), path])
+            // Pracuje sa na kópii (práva, rozšírené atribúty a ACL sa prenesú) a hotová sa vymení za originál jedným
+            // premenovaním: zabitý sips nikdy nepoškodí originál. Odkaz sa rozloží, aby sa vymenil cieľ, nie odkaz.
+            let real = URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+            let folder = (real as NSString).deletingLastPathComponent
+            // Výmena premenovaním by prešla aj pri súbore len na čítanie či zamknutom vo Finderi; ten sa meniť nesmie.
+            guard access(real, W_OK) == 0 else {
+                throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť.") + "\n\n" + String(cString: strerror(errno)))
+            }
+            let work = try PDFTools.makeWork(in: folder)
+            defer { try? FileManager.default.removeItem(atPath: work) }
+            let copy = (work as NSString).appendingPathComponent("copy." + (real as NSString).pathExtension)
+            guard copyfile(real, copy, nil, copyfile_flags_t(COPYFILE_ALL)) == 0 else {
+                throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť.") + "\n\n" + String(cString: strerror(errno)))
+            }
+            try sips(["-r", String(rotation.rawValue), copy])
+            var info = stat()
+            guard lstat(copy, &info) == 0, info.st_size > 0 else {
+                throw Failure(message: L("„\((path as NSString).lastPathComponent)“ sa nepodarilo previesť."))
+            }
+            try QuickWork.checkCancelled()
+            guard rename(copy, real) == 0 else {
+                throw Failure(message: L("Súbor sa nepodarilo uložiť do „\(folder)“.") + "\n\n" + String(cString: strerror(errno)))
+            }
         }
     }
 
@@ -470,6 +513,7 @@ enum QuickActions {
             let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             throw Failure(message: L("Archív \(format.title) sa nepodarilo vytvoriť.") + (text.isEmpty ? "" : "\n\n" + text))
         }
+        try QuickWork.checkCancelled()
         return try placeFree(built, folder: folder, base: base, ext: format.ext)
     }
 
@@ -501,6 +545,7 @@ enum QuickActions {
                 throw Failure(message: L("Na prevod dokumentov do PDF treba LibreOffice. Stiahnete ho zo stránky libreoffice.org alebo nainštalujete príkazom:\n\nbrew install --cask libreoffice"))
             }
             sources = try paths.map { isOffice($0) ? try officeToPDF($0, folder: folder, tool: tool) : $0 }
+            try QuickWork.checkCancelled()
         }
         let document = PDFDocument()
         for (path, original) in zip(sources, paths) {
@@ -520,12 +565,24 @@ enum QuickActions {
         }
         let folder = (first as NSString).deletingLastPathComponent
         let base = ((first as NSString).lastPathComponent as NSString).deletingPathExtension
-        let target = freePath(folder: folder, base: base, ext: "pdf")
-        guard document.write(to: URL(fileURLWithPath: target)) else {
+        // Zrušená akcia nič nezverejní; PDF vzniká v súkromnom priečinku a až hotové dostane voľné meno (bez prepisovania).
+        try QuickWork.checkCancelled()
+        let privateWork = try PDFTools.makeWork(in: folder)
+        defer { try? FileManager.default.removeItem(atPath: privateWork) }
+        let temp = (privateWork as NSString).appendingPathComponent("result.pdf")
+        guard document.write(to: URL(fileURLWithPath: temp)) else {
             throw Failure(message: L("PDF sa nepodarilo zapísať do „\(folder)“."))
         }
-        return target
+        try QuickWork.checkCancelled()
+        return try placeFree(temp, folder: folder, base: base, ext: "pdf")
     }
+}
+/// Príznak nastavený z iného vlákna (vypršanie časovača).
+final class LockedFlag {
+    private let lock = NSLock()
+    private var value = false
+    func set() { lock.lock(); value = true; lock.unlock() }
+    var isSet: Bool { lock.lock(); defer { lock.unlock() }; return value }
 }
 /// Cieľ pre akciu ovládacieho prvku, ktorý zavolá blok.
 final class ClosureTarget: NSObject {
