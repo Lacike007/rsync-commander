@@ -10,7 +10,7 @@ AI je volitelná a ve výchozím stavu vypnutá; když ji zapnete, navrhne, co s
 
 **❓ [Návod](docs/HOWTO.md)** – postupy krok za krokem; stejný návod otevře tlačítko **?** v okně aplikace.
 
-![Rsync Commander: dva panely, pět fotek označených k záloze](docs/screenshots/en/main.png)
+![Rsync Commander: dva panely, pět fotek označených k záloze](docs/screenshots/cs/main.png)
 <sub>Linux (KDE), tmavý vzhled; okno na macOS a Windows má stejné rozložení.</sub>
 
 ## AI na přání, za vašich podmínek
@@ -32,7 +32,7 @@ pomáhá s tím, co se soubory už děláte – a nikdy nejedná sama.
 
 | | |
 |---|---|
-| ![Co s označenými? (AI)](docs/screenshots/en/ai-plan.png) | ![Odpověď AI v aplikaci](docs/screenshots/en/ai-answer.png) |
+| ![Co s označenými? (AI)](docs/screenshots/cs/ai-plan.png) | ![Odpověď AI v aplikaci](docs/screenshots/cs/ai-answer.png) |
 | **Co s označenými?** – navržené kroky, spustí se až po vaší kontrole | **Odpovědi přímo v aplikaci** s vlastním klíčem |
 
 ## Co umí
@@ -61,16 +61,18 @@ server MCP.
 
 | | |
 |---|---|
-| ![Nabídka AI](docs/screenshots/en/ai-menu.png) | ![Nastavení – AI s klíčem](docs/screenshots/en/settings-ai.png) |
+| ![Nabídka AI](docs/screenshots/cs/ai-menu.png) | ![Nastavení – AI s klíčem](docs/screenshots/cs/settings-ai.png) |
 | **Nabídka AI** vedle Nástrojů | **Nastavení → AI** – Claude, OpenAI, Gemini nebo místní model |
-| ![Nabídka Nástroje](docs/screenshots/en/tools.png) | ![Porovnání složek](docs/screenshots/en/compare.png) |
+| ![Nabídka Nástroje](docs/screenshots/cs/tools.png) | ![Porovnání složek](docs/screenshots/cs/compare.png) |
 | **Nabídka Nástroje** | **Porovnání složek** – směr u každého souboru |
-| ![Co zabírá místo](docs/screenshots/en/space.png) | ![Hledání duplicit](docs/screenshots/en/duplicates.png) |
+| ![Co zabírá místo](docs/screenshots/cs/space.png) | ![Hledání duplicit](docs/screenshots/cs/duplicates.png) |
 | **Co zabírá místo** | **Hledání duplicit** podle obsahu |
-| ![rscc ui – dva panely v terminálu](docs/screenshots/en/terminal-panes.png) | ![příkazy rscc v terminálu](docs/screenshots/en/terminal-commands.png) |
+| ![Informace o videu: délka, rozlišení, zvukové stopy, titulky](docs/screenshots/cs/info.png) | ![Poslat do TV nebo projektoru: seznam zařízení](docs/screenshots/cs/send-tv.png) |
+| **Informace** o souboru (Alt+Enter), tady video | **Poslat do TV nebo projektoru** bez kabelu |
+| ![rscc ui – dva panely v terminálu](docs/screenshots/cs/terminal-panes.png) | ![příkazy rscc v terminálu](docs/screenshots/cs/terminal-commands.png) |
 | **`rscc ui`** – dva panely v terminálu, i přes ssh | **`rscc`** ve skriptech a v cronu – kopírování a ověření kontrolními součty |
 
-![Sériová konzole](docs/screenshots/en/serial.png)
+![Sériová konzole](docs/screenshots/cs/serial.png)
 
 ## Instalace
 

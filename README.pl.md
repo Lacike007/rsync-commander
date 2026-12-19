@@ -10,7 +10,7 @@ AI jest opcjonalne i domyślnie wyłączone; jeśli je włączysz, podpowiada, c
 
 **❓ [Poradnik](docs/HOWTO.md)** – receptury krok po kroku; ten sam poradnik otwiera przycisk **?** w oknie aplikacji.
 
-![Rsync Commander: dwa panele, pięć zdjęć zaznaczonych do kopii zapasowej](docs/screenshots/en/main.png)
+![Rsync Commander: dwa panele, pięć zdjęć zaznaczonych do kopii zapasowej](docs/screenshots/pl/main.png)
 <sub>Linux (KDE), ciemny motyw; okna na macOS i Windows mają taki sam układ.</sub>
 
 ## Opcjonalne AI, na Twoich zasadach
@@ -33,7 +33,7 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
 
 | | |
 |---|---|
-| ![Co zrobić z zaznaczonymi? (AI)](docs/screenshots/en/ai-plan.png) | ![Odpowiedź AI w aplikacji](docs/screenshots/en/ai-answer.png) |
+| ![Co zrobić z zaznaczonymi? (AI)](docs/screenshots/pl/ai-plan.png) | ![Odpowiedź AI w aplikacji](docs/screenshots/pl/ai-answer.png) |
 | **Co zrobić z zaznaczonymi?** – proponowane kroki, uruchamiane dopiero po Twoim sprawdzeniu | **Odpowiedzi w samej aplikacji** z własnym kluczem |
 
 ## Co potrafi
@@ -62,16 +62,18 @@ przenośne** dla Windows i Linux, mniejsze pakiety dla Windows i szybszy serwer 
 
 | | |
 |---|---|
-| ![Menu AI](docs/screenshots/en/ai-menu.png) | ![Ustawienia – AI z kluczem](docs/screenshots/en/settings-ai.png) |
+| ![Menu AI](docs/screenshots/pl/ai-menu.png) | ![Ustawienia – AI z kluczem](docs/screenshots/pl/settings-ai.png) |
 | **Menu AI** obok Narzędzi | **Ustawienia → AI** – Claude, OpenAI, Gemini lub model lokalny |
-| ![Menu Narzędzia](docs/screenshots/en/tools.png) | ![Porównanie folderów](docs/screenshots/en/compare.png) |
+| ![Menu Narzędzia](docs/screenshots/pl/tools.png) | ![Porównanie folderów](docs/screenshots/pl/compare.png) |
 | **Menu Narzędzia** | **Porównanie folderów** – kierunek przy każdym pliku |
-| ![Co zajmuje miejsce](docs/screenshots/en/space.png) | ![Wyszukiwanie duplikatów](docs/screenshots/en/duplicates.png) |
+| ![Co zajmuje miejsce](docs/screenshots/pl/space.png) | ![Wyszukiwanie duplikatów](docs/screenshots/pl/duplicates.png) |
 | **Co zajmuje miejsce** | **Wyszukiwanie duplikatów** według zawartości |
-| ![rscc ui – dwa panele w terminalu](docs/screenshots/en/terminal-panes.png) | ![polecenia rscc w terminalu](docs/screenshots/en/terminal-commands.png) |
+| ![Informacje o filmie: długość, rozdzielczość, ścieżki dźwiękowe, napisy](docs/screenshots/pl/info.png) | ![Wyślij na telewizor lub projektor: lista urządzeń](docs/screenshots/pl/send-tv.png) |
+| **Informacje** o pliku (Alt+Enter), tu film | **Wyślij na telewizor lub projektor** bez kabla |
+| ![rscc ui – dwa panele w terminalu](docs/screenshots/pl/terminal-panes.png) | ![polecenia rscc w terminalu](docs/screenshots/pl/terminal-commands.png) |
 | **`rscc ui`** – dwa panele w terminalu, także przez ssh | **`rscc`** w skryptach i w cronie – kopiowanie i weryfikacja sumami kontrolnymi |
 
-![Konsola szeregowa](docs/screenshots/en/serial.png)
+![Konsola szeregowa](docs/screenshots/pl/serial.png)
 
 ## Instalacja
 

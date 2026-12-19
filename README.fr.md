@@ -10,7 +10,7 @@ L’IA est facultative et désactivée par défaut ; si vous l’activez, elle p
 
 **❓ [Guide pratique](docs/HOWTO.md)** – des recettes pas à pas ; le même guide s’ouvre avec le bouton **?** dans la fenêtre de l’app.
 
-![Rsync Commander : deux panneaux, cinq photos sélectionnées pour la sauvegarde](docs/screenshots/en/main.png)
+![Rsync Commander : deux panneaux, cinq photos sélectionnées pour la sauvegarde](docs/screenshots/fr/main.png)
 <sub>Linux (KDE), apparence sombre ; les fenêtres macOS et Windows ont la même disposition.</sub>
 
 ## Une IA facultative, selon vos conditions
@@ -33,7 +33,7 @@ elle vous aide dans ce que vous faites déjà avec vos fichiers – et elle n’
 
 | | |
 |---|---|
-| ![Que faire des éléments sélectionnés ? (IA)](docs/screenshots/en/ai-plan.png) | ![Réponse de l’IA dans l’app](docs/screenshots/en/ai-answer.png) |
+| ![Que faire des éléments sélectionnés ? (IA)](docs/screenshots/fr/ai-plan.png) | ![Réponse de l’IA dans l’app](docs/screenshots/fr/ai-answer.png) |
 | **Que faire des éléments sélectionnés ?** – étapes proposées, exécutées seulement après votre vérification | **Des réponses directement dans l’app** avec votre propre clé |
 
 ## Fonctionnalités
@@ -63,16 +63,18 @@ rapide.
 
 | | |
 |---|---|
-| ![Menu IA](docs/screenshots/en/ai-menu.png) | ![Réglages – IA avec clé](docs/screenshots/en/settings-ai.png) |
+| ![Menu IA](docs/screenshots/fr/ai-menu.png) | ![Réglages – IA avec clé](docs/screenshots/fr/settings-ai.png) |
 | **Menu IA** à côté d’Outils | **Réglages → IA** – Claude, OpenAI, Gemini ou un modèle local |
-| ![Menu Outils](docs/screenshots/en/tools.png) | ![Comparaison de dossiers](docs/screenshots/en/compare.png) |
+| ![Menu Outils](docs/screenshots/fr/tools.png) | ![Comparaison de dossiers](docs/screenshots/fr/compare.png) |
 | **Menu Outils** | **Comparaison de dossiers** – choisissez le sens pour chaque fichier |
-| ![Ce qui prend de la place](docs/screenshots/en/space.png) | ![Recherche de doublons](docs/screenshots/en/duplicates.png) |
+| ![Ce qui prend de la place](docs/screenshots/fr/space.png) | ![Recherche de doublons](docs/screenshots/fr/duplicates.png) |
 | **Ce qui prend de la place** | **Recherche de doublons** par contenu |
-| ![rscc ui – deux panneaux dans le terminal](docs/screenshots/en/terminal-panes.png) | ![Commandes rscc dans le terminal](docs/screenshots/en/terminal-commands.png) |
+| ![Informations sur une vidéo : durée, résolution, pistes audio, sous-titres](docs/screenshots/fr/info.png) | ![Envoyer vers une TV ou un projecteur : liste des appareils](docs/screenshots/fr/send-tv.png) |
+| **Informations** sur un fichier (Alt+Entrée), ici une vidéo | **Envoyer vers une TV ou un projecteur** sans câble |
+| ![rscc ui – deux panneaux dans le terminal](docs/screenshots/fr/terminal-panes.png) | ![Commandes rscc dans le terminal](docs/screenshots/fr/terminal-commands.png) |
 | **`rscc ui`** – deux panneaux dans le terminal, aussi via ssh | **`rscc`** dans les scripts et cron – copie et vérification par sommes de contrôle |
 
-![Console série](docs/screenshots/en/serial.png)
+![Console série](docs/screenshots/fr/serial.png)
 
 ## Installation
 

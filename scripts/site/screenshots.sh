@@ -24,7 +24,7 @@ for lang in $LANGS; do
     mkdir -p "$WORK/home/.config" "$WORK/backup" "$OUT/$lang"
     # Štandardný tmavý vzhľad Breeze (nie farby ani nastavenia používateľa hostiteľa).
     cp /usr/share/color-schemes/BreezeDark.colors "$WORK/home/.config/kdeglobals"
-    case "$lang" in sk) locale=sk_SK.UTF-8 ;; *) locale=en_US.UTF-8 ;; esac
+    case "$lang" in sk) locale=sk_SK.UTF-8 ;; cs) locale=cs_CZ.UTF-8 ;; fr) locale=fr_FR.UTF-8 ;; es) locale=es_ES.UTF-8 ;; pl) locale=pl_PL.UTF-8 ;; *) locale=en_US.UTF-8 ;; esac
     docker run --rm --network none -u "$(id -u):$(id -g)" \
         -v /usr:/usr:ro -v /etc/fonts:/etc/fonts:ro -v /etc/xdg:/etc/xdg:ro \
         -v /etc/ld.so.cache:/etc/ld.so.cache:ro -v /etc/alternatives:/etc/alternatives:ro \

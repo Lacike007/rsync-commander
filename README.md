@@ -67,6 +67,8 @@ and a faster MCP server.
 | **Tools menu** | **Folder comparison** – choose the direction for each file |
 | ![What takes up space](docs/screenshots/en/space.png) | ![Find duplicates](docs/screenshots/en/duplicates.png) |
 | **What takes up space** | **Find duplicates** by content |
+| ![Information about a video file: length, resolution, audio tracks, subtitles](docs/screenshots/en/info.png) | ![Send to a TV or projector: list of devices](docs/screenshots/en/send-tv.png) |
+| **Information** about a file (Alt+Enter), here a video | **Send to a TV or projector** without a cable |
 | ![rscc ui – two panes in the terminal](docs/screenshots/en/terminal-panes.png) | ![rscc commands in the terminal](docs/screenshots/en/terminal-commands.png) |
 | **`rscc ui`** – two panes in the terminal, also over ssh | **`rscc`** in scripts and cron – copy and verify with checksums |
 

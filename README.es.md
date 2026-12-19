@@ -10,7 +10,7 @@ La IA es opcional y viene desactivada por defecto; si la activas, sugiere qué h
 
 **❓ [Guía práctica](docs/HOWTO.md)** – recetas paso a paso; la misma guía se abre con el botón **?** de la ventana de la app.
 
-![Rsync Commander: dos paneles, cinco fotos seleccionadas para la copia de seguridad](docs/screenshots/en/main.png)
+![Rsync Commander: dos paneles, cinco fotos seleccionadas para la copia de seguridad](docs/screenshots/es/main.png)
 <sub>Linux (KDE), apariencia oscura; las ventanas de macOS y Windows tienen la misma disposición.</sub>
 
 ## IA opcional, en tus condiciones
@@ -33,7 +33,7 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 
 | | |
 |---|---|
-| ![¿Qué hacer con los elementos seleccionados? (IA)](docs/screenshots/en/ai-plan.png) | ![Respuesta de la IA en la app](docs/screenshots/en/ai-answer.png) |
+| ![¿Qué hacer con los elementos seleccionados? (IA)](docs/screenshots/es/ai-plan.png) | ![Respuesta de la IA en la app](docs/screenshots/es/ai-answer.png) |
 | **¿Qué hacer con los elementos seleccionados?** – pasos sugeridos, se ejecutan solo después de que los revises | **Respuestas dentro de la app** con tu propia clave |
 
 ## Qué hace
@@ -63,16 +63,18 @@ más rápido.
 
 | | |
 |---|---|
-| ![Menú de IA](docs/screenshots/en/ai-menu.png) | ![Ajustes – IA con clave](docs/screenshots/en/settings-ai.png) |
+| ![Menú de IA](docs/screenshots/es/ai-menu.png) | ![Ajustes – IA con clave](docs/screenshots/es/settings-ai.png) |
 | **Menú de IA** junto a Herramientas | **Ajustes → IA** – Claude, OpenAI, Gemini o un modelo local |
-| ![Tools menu](docs/screenshots/en/tools.png) | ![Folder comparison](docs/screenshots/en/compare.png) |
+| ![Tools menu](docs/screenshots/es/tools.png) | ![Folder comparison](docs/screenshots/es/compare.png) |
 | **Menú Herramientas** | **Comparación de carpetas** – elige la dirección para cada archivo |
-| ![What takes up space](docs/screenshots/en/space.png) | ![Find duplicates](docs/screenshots/en/duplicates.png) |
+| ![What takes up space](docs/screenshots/es/space.png) | ![Find duplicates](docs/screenshots/es/duplicates.png) |
 | **Qué ocupa espacio** | **Buscar duplicados** por contenido |
-| ![rscc ui – two panes in the terminal](docs/screenshots/en/terminal-panes.png) | ![rscc commands in the terminal](docs/screenshots/en/terminal-commands.png) |
+| ![Información de un vídeo: duración, resolución, pistas de audio, subtítulos](docs/screenshots/es/info.png) | ![Enviar a TV o proyector: lista de dispositivos](docs/screenshots/es/send-tv.png) |
+| **Información** de un archivo (Alt+Enter), aquí un vídeo | **Enviar a TV o proyector** sin cable |
+| ![rscc ui – two panes in the terminal](docs/screenshots/es/terminal-panes.png) | ![rscc commands in the terminal](docs/screenshots/es/terminal-commands.png) |
 | **`rscc ui`** – dos paneles en el terminal, también por ssh | **`rscc`** en scripts y cron – copiar y verificar con sumas de comprobación |
 
-![Serial console](docs/screenshots/en/serial.png)
+![Serial console](docs/screenshots/es/serial.png)
 
 ## Instalación
 

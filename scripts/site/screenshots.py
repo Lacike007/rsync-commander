@@ -30,6 +30,7 @@ DEMO = {
                   "Folder name: \"2026-09 Iceland – Jökulsárlón\". Dates first sort well in any file manager.\n\n"
                   "Tip: verify the backup copy on /mnt/backup with checksums before you delete anything from the card.",
         "note": "Only the question and the file names were sent to api.anthropic.com.",
+        "tv": ("Living room TV", "Meeting room projector", "Bedroom TV"), "commentary": "Director’s commentary", "commit": "Update the price list",
     },
     "sk": {
         "hint": "Priprav to na odoslanie zákazníkovi", "folder": "Pre zákazníka",
@@ -42,6 +43,7 @@ DEMO = {
                   "Názov priečinka: „2026-09 Island – Jökulsárlón“. Dátum na začiatku sa dobre radí v každom správcovi súborov.\n\n"
                   "Tip: pred mazaním z karty overte zálohu na /mnt/backup kontrolnými súčtami.",
         "note": "Do api.anthropic.com išla len otázka a mená súborov.",
+        "tv": ("Televízor v obývačke", "Projektor v zasadačke", "Televízor v spálni"), "commentary": "Komentár režiséra", "commit": "Aktualizovať cenník",
     },
     "cs": {
         "hint": "Připrav to k odeslání zákazníkovi", "folder": "Pro zákazníka",
@@ -54,6 +56,7 @@ DEMO = {
                   "Název složky: „2026-09 Island – Jökulsárlón“. Datum na začátku se dobře řadí v každém správci souborů.\n\n"
                   "Tip: před mazáním z karty ověřte zálohu na /mnt/backup kontrolními součty.",
         "note": "Na api.anthropic.com se odeslala jen otázka a názvy souborů.",
+        "tv": ("Televize v obýváku", "Projektor v zasedačce", "Televize v ložnici"), "commentary": "Komentář režiséra", "commit": "Aktualizovat ceník",
     },
     "fr": {
         "hint": "Prépare ça pour l’envoyer à un client", "folder": "Pour le client",
@@ -66,6 +69,7 @@ DEMO = {
                   "Nom du dossier : « 2026-09 Islande – Jökulsárlón ». La date en tête se trie bien dans tout gestionnaire de fichiers.\n\n"
                   "Conseil : vérifiez la sauvegarde sur /mnt/backup par sommes de contrôle avant de supprimer quoi que ce soit de la carte.",
         "note": "Seuls la question et les noms de fichiers ont été envoyés à api.anthropic.com.",
+        "tv": ("TV du salon", "Projecteur de la salle de réunion", "TV de la chambre"), "commentary": "Commentaire du réalisateur", "commit": "Mettre à jour la liste de prix",
     },
     "es": {
         "hint": "Prepara esto para enviarlo a un cliente", "folder": "Para el cliente",
@@ -78,6 +82,7 @@ DEMO = {
                   "Nombre de la carpeta: «2026-09 Islandia – Jökulsárlón». Con la fecha delante se ordena bien en cualquier gestor de archivos.\n\n"
                   "Consejo: verifica la copia en /mnt/backup con sumas de comprobación antes de borrar nada de la tarjeta.",
         "note": "A api.anthropic.com solo se enviaron la pregunta y los nombres de los archivos.",
+        "tv": ("TV del salón", "Proyector de la sala de reuniones", "TV del dormitorio"), "commentary": "Comentarios del director", "commit": "Actualizar la lista de precios",
     },
     "pl": {
         "hint": "Przygotuj to do wysłania klientowi", "folder": "Dla klienta",
@@ -90,6 +95,7 @@ DEMO = {
                   "Nazwa folderu: „2026-09 Islandia – Jökulsárlón”. Data na początku dobrze się sortuje w każdym menedżerze plików.\n\n"
                   "Wskazówka: przed usunięciem czegokolwiek z karty sprawdź kopię na /mnt/backup sumami kontrolnymi.",
         "note": "Do api.anthropic.com wysłano tylko pytanie i nazwy plików.",
+        "tv": ("Telewizor w salonie", "Projektor w sali konferencyjnej", "Telewizor w sypialni"), "commentary": "Komentarz reżysera", "commit": "Zaktualizuj cennik",
     },
 }
 D = DEMO.get(LANG, DEMO["en"])
@@ -139,6 +145,20 @@ def demo_files() -> None:
         for number in range(files):
             fill(HOME / folder / f"file-{number + 1}.bin", 1_000_000 * (number + 1) * (5 if folder == "Downloads" else 2),
                  base - number * day)
+    # Videá (riedke súbory, na disku nezaberajú nič) a priečinok webu (na okno Informácie).
+    videos = HOME / "Videos"
+    videos.mkdir(exist_ok=True)
+    for name, size in (("Harbour Lights.mkv", 1_474_000_000), ("Garden walk.mp4", 312_000_000)):
+        with open(videos / name, "wb") as handle:
+            handle.write((str(videos / name) + "\n").encode())
+            handle.truncate(size)
+        os.utime(videos / name, (base - 40 * day, base - 40 * day))
+    site = HOME / "Projects" / "website"
+    (site / "images").mkdir(parents=True, exist_ok=True)
+    for name, size in (("index.html", 14_200), ("prices.html", 9_800), ("style.css", 6_300), ("images/hero.jpg", 380_000),
+                       ("images/logo.png", 22_000), ("images/team.jpg", 540_000)):
+        fill(site / name, size, base - 3 * day)
+    os.utime(site, (base - 3 * day, base - 3 * day))
     # Duplicity: tá istá fotka dvakrát, obrázok na ploche aj v Obrázkoch.
     dup = (HOME / "Downloads" / "IMG_4003 (1).jpg")
     dup.write_bytes((PICS / "IMG_4003.jpg").read_bytes())
@@ -154,6 +174,9 @@ from PySide6.QtCore import QEventLoop, QTimer  # noqa: E402
 from PySide6.QtGui import QPainter  # noqa: E402
 from PySide6.QtWidgets import QApplication, QDialog, QMenu  # noqa: E402
 
+import rsc_cast  # noqa: E402
+import rsc_info  # noqa: E402
+import rsc_mkv  # noqa: E402
 import rsync_commander as rc  # noqa: E402
 
 app = QApplication(sys.argv)
@@ -327,6 +350,152 @@ pending["next"] = ("space", 2500, None)
 window.space_usage()
 pending["next"] = ("duplicates", 3000, None)
 window.find_duplicates()
+# Kábel je vymyslený (nezobrazí sa skutočný USB prevodník stroja, na ktorom snímky vznikajú).
+rc.SerialConsole.ports = staticmethod(lambda: [("/dev/ttyUSB0", "USB-Serial Adapter – ttyUSB0")])
 pending["next"] = ("serial", 800, None)
 window.serial_console()
+# ---- Nové v 3.4: Informácie, Poslať do TV, PDF v rýchlych akciách, zvukové stopy a titulky (MKV) ----
+# Nástroje (ffprobe, git, mkvmerge) a sieť sa nepoužijú: ich výsledky sú vymyslené ukážky podstrčené do rsc_info,
+# rsc_mkv a rsc_cast, takže na snímkach sú len ukážkové dáta.
+import json as _json  # noqa: E402
+import threading  # noqa: E402
+from PySide6.QtCore import QPoint, QSettings  # noqa: E402
+
+DAY = 24 * 3600
+_basic = rsc_info.basic_info
+rsc_info.basic_info = lambda path, with_disk=True: dict(_basic(path, with_disk), owner="anna", group="anna", atime=_basic(path, False)["mtime"])
+rsc_info.disk_info = lambda path: {"mount": "/", "fstype": "ext4", "disk_total": 512_000_000_000, "disk_free": 231_000_000_000}
+rsc_info.find_git = lambda finder: "git"
+rsc_info.git_info = lambda path, git, cancel=None, emit=None: {
+    "branch": "main", "upstream": "origin/main", "ahead": 2, "behind": 0, "status": {"changed": 3, "staged": 1, "untracked": 2},
+    "commit": ("a3f9c21", "2026-12-17 09:42", D["commit"])}
+_extras = rsc_info.file_extras
+
+
+def _demo_extras(path, ffprobe, cancel=None):
+    name = os.path.basename(path)
+    if name == "Harbour Lights.mkv":
+        return {"media": {"duration": 6138.0, "container": "matroska", "subs": ["eng", "deu", "fra", "eng"],
+                          "video": [{"codec": "hevc", "width": 1920, "height": 1080, "fps": 23.976, "bitrate": 8_400_000}],
+                          "audio": [{"codec": "dts", "channels": 6, "layout": "5.1(side)", "language": "eng"},
+                                    {"codec": "ac3", "channels": 2, "layout": "stereo", "language": "deu"},
+                                    {"codec": "aac", "channels": 2, "layout": "stereo", "language": "fra"}]},
+                "media_missing": False, "image": None}
+    if name == "IMG_4012.jpg":
+        return {"media": None, "media_missing": False, "image": {"size": (6000, 4000), "taken": "2026-09-25 20:48"}}
+    return _extras(path, None, cancel)
+
+
+rsc_info.file_extras = _demo_extras
+
+
+def entries_named(pane, *names):
+    return [e for e in pane.model.rows if e.name in names]
+
+
+def info_shot(pane, name_in_pane, out, size=(620, 520), wait=1500):
+    info = rc.InfoWindow(window)
+    info.show()
+    info.show_for(pane, entries_named(pane, name_in_pane))
+    info.resize(*size)
+    settle(wait)
+    save(grab(info), out)
+    info.close()
+
+
+window.left.navigate(str(HOME / "Videos"))
+settle(700)
+info_shot(window.left, "Harbour Lights.mkv", "info", (640, 440))
+window.left.navigate(str(HOME / "Projects"))
+settle(700)
+info_shot(window.left, "website", "info-folder", (640, 420))
+
+# Poslať do TV alebo projektora: vymyslené zariadenia, nič sa v sieti nehľadá.
+_devices = [{"id": "dlna:demo-1", "kind": "dlna", "name": D["tv"][0], "model": "BrightView LX55", "host": "192.0.2.10", "port": 49152},
+            {"id": "dlna:demo-2", "kind": "dlna", "name": D["tv"][1], "model": "ProView 300", "host": "192.0.2.11", "port": 49152},
+            {"id": "cast:demo-3", "kind": "chromecast", "name": D["tv"][2], "model": "CastStick 2", "host": "192.0.2.12", "port": 8009}]
+
+
+def _demo_discover(timeout=3.0, on_device=None, **_ignored):
+    for device in _devices:
+        time.sleep(0.15)
+        if on_device:
+            on_device(device)
+    return list(_devices)
+
+
+rsc_cast.discover = _demo_discover
+cast = rc.CastDeviceDialog(window, QSettings(str(HOME / "cast-demo.ini"), QSettings.Format.IniFormat),
+                           [(str(HOME / "Videos" / "Harbour Lights.mkv"), "video")])
+cast.resize(560, 330)
+cast.show()
+settle(1500)
+cast.list.setCurrentRow(0)
+settle(300)
+save(grab(cast), "send-tv")
+cast.gen += 1
+cast.close()
+
+# Zvukové stopy a titulky (MKV): stopy ako z `mkvmerge -J`, mkvmerge sa nespúšťa.
+_MKV = {"container": {"recognized": True, "type": "Matroska"}, "tracks": [
+    {"id": 0, "type": "video", "codec": "HEVC/H.265/MPEG-H", "properties": {"codec_id": "V_MPEGH/ISO/HEVC", "pixel_dimensions": "1920x1080", "language": "eng"}},
+    {"id": 1, "type": "audio", "codec": "DTS", "properties": {"codec_id": "A_DTS", "audio_channels": 6, "language": "eng", "default_track": True}},
+    {"id": 2, "type": "audio", "codec": "AC-3", "properties": {"codec_id": "A_AC3", "audio_channels": 2, "language": "ger"}},
+    {"id": 3, "type": "audio", "codec": "AAC", "properties": {"codec_id": "A_AAC", "audio_channels": 2, "language": "fre"}},
+    {"id": 4, "type": "audio", "codec": "AAC", "properties": {"codec_id": "A_AAC", "audio_channels": 2, "language": "eng", "track_name": D["commentary"]}},
+    {"id": 5, "type": "subtitles", "codec": "SubRip/SRT", "properties": {"codec_id": "S_TEXT/UTF8", "language": "eng", "default_track": True}},
+    {"id": 6, "type": "subtitles", "codec": "SubRip/SRT", "properties": {"codec_id": "S_TEXT/UTF8", "language": "ger"}},
+    {"id": 7, "type": "subtitles", "codec": "SubRip/SRT", "properties": {"codec_id": "S_TEXT/UTF8", "language": "fre"}},
+    {"id": 8, "type": "subtitles", "codec": "SubRip/SRT", "properties": {"codec_id": "S_TEXT/UTF8", "language": "eng", "forced_track": True}}]}
+rsc_mkv.load_tracks = lambda mkvmerge, path, cancel=None: rsc_mkv.parse_tracks(_json.dumps(_MKV))
+mkv = rc.MkvTracksDialog(window, str(HOME / "Videos" / "Harbour Lights.mkv"), "mkvmerge", "mkvextract")
+mkv.resize(800, 470)
+mkv.show()
+settle(900)
+mkv.table.item(2, 0).setCheckState(rc.Qt.CheckState.Unchecked)   # nepotrebné stopy odškrtnuté, ako pri skutočnom výbere
+mkv.table.item(4, 0).setCheckState(rc.Qt.CheckState.Unchecked)
+mkv.table.item(6, 0).setCheckState(rc.Qt.CheckState.Unchecked)
+settle(300)
+save(grab(mkv), "mkv-tracks")
+mkv.close()
+
+# Pravý klik na PDF: Rýchle akcie → PDF (ponuky sa kreslia samostatne a skladajú do jedného obrázka).
+rc.ocr_tool = lambda: "tesseract"
+window.left.navigate(str(HOME / "Documents"), {"Lease agreement.pdf"})
+window.right.navigate(str(BACKUP))
+window.left.table.setFocus()
+settle(900)
+row = next(i for i, e in enumerate(window.left.model.rows) if e.name == "Lease agreement.pdf")
+spot = window.left.table.mapTo(window, window.left.table.visualRect(window.left.model.index(row, 0)).center())
+
+
+def sub_menu(menu, title):
+    action = next(a for a in menu.actions() if a.menu() is not None and a.text() == title)
+    return action, action.menu()
+
+
+def compose_pdf_menu() -> None:
+    """Pravý klik je otvorená ponuka (exec); jej podponuky sa kreslia samostatne, preto ich zložíme do jedného obrázka."""
+    root_menu = QApplication.activePopupWidget()
+    quick_action, quick = sub_menu(root_menu, rc.T("Rýchle akcie"))
+    pdf_action, pdf = sub_menu(quick, "PDF")
+    image = grab(window)
+    painter = QPainter(image)
+    x, y = spot.x() + 20, 40
+    for menu, action in ((root_menu, quick_action), (quick, pdf_action), (pdf, None)):
+        menu.ensurePolished()
+        menu.resize(menu.sizeHint())
+        y = min(y, max(0, image.height() - menu.height() - 8))
+        if action is not None:
+            menu.setActiveAction(action)
+        painter.drawPixmap(QPoint(x, y), menu.grab())
+        if action is not None:
+            x, y = x + menu.width() - 2, y + menu.actionGeometry(action).y() - 4
+    painter.end()
+    root_menu.close()
+    save(image, "pdf-menu")
+
+
+QTimer.singleShot(1500, compose_pdf_menu)
+window.left._context_menu(window.left.table.visualRect(window.left.model.index(row, 0)).center())
 print("done", flush=True)
