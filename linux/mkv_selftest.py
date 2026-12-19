@@ -346,6 +346,9 @@ try:
             for f in files:
                 (d / f).write_text("x")
             if age:
+                for f in list(files) + ([".rsc-mkv-work"] if marker else []):
+                    if not os.path.islink(d / f):
+                        os.utime(d / f, (week, week))
                 os.utime(d, (week, week))
             return d
         old, fresh, no_marker = marked("old"), marked("new", age=False), marked("nom", marker=False)
@@ -357,7 +360,16 @@ try:
         (nested / "sub").mkdir()
         os.symlink(str(victim), str(sweep / ".rsc-mkv-link"))
         (sweep / ".rsc-mkv-file").write_text("x")
+        # L6: priečinok sám je starý, ale výstup v ňom sa ešte mení (úloha beží) → ostane; keď prestane, zmizne
+        live = marked("live")
+        os.utime(live / "out.mkv", None)
+        os.utime(live, (week, week))
         removed = mkv.sweep_stale(str(sweep))
+        check(live.exists() and str(live) not in removed, "čistenie: priečinok s čerstvo zapisovaným výstupom (bežiaca úloha) sa nezmazal")
+        os.utime(live / "out.mkv", (week, week))
+        os.utime(live, (week, week))
+        check(str(live) in mkv.sweep_stale(str(sweep)) and not live.exists(), "čistenie: keď sa zápis dávno skončil, priečinok preč")
+        removed = [r for r in removed if r != str(live)]
         check(removed == [str(old)] and not old.exists(), f"čistenie: starý označený priečinok preč ({removed})")
         check(all(p.exists() or p.is_symlink() for p in (fresh, no_marker, keep, extra, inside, nested, sweep / ".rsc-mkv-link", sweep / ".rsc-mkv-file")),
               "čistenie: nový, bez značky, s .keep, s cudzím súborom, vnorený, odkaz aj súbor ostali")
@@ -614,6 +626,173 @@ try:
         check(res["cancelled"] and time.time() - t0 < 4 and [i["status"] for i in res["items"]] == ["cancelled", "cancelled"] and not res["paths"],
               f"dávka: zrušenie počas filmu ho prerušilo ({[i['status'] for i in res['items']]})")
         check(not any(n.startswith(".rsc-mkv-") for n in os.listdir(bdir)), "dávka: po zrušení počas filmu nič nezostalo")
+    # ---- kolo 3: práva výsledku, miesto na disku, zrušenie signálom, bežiaca úloha
+    if POSIX:
+        r3 = tmp / "r3"
+        r3.mkdir()
+
+        def fake3(name: str, body: str) -> str:
+            path = r3 / name
+            path.write_text("#!/bin/sh\n" + body)
+            path.chmod(path.stat().st_mode | stat.S_IXUSR)
+            return str(path)
+        quick_merge = fake3("quick-merge", 'echo hotovy > "$3"\necho "#GUI#progress 100%"\n')
+        quick_extract = fake3("quick-extract", 'shift 3\nfor spec in "$@"; do echo sub > "${spec#*:}"; done\n')
+
+        # L2: výsledok má práva originálu (bez x), nie podľa umask; zlyhanie chmod úlohu nezruší
+        private = r3 / "tajny.mkv"
+        private.write_bytes(b"x")
+        os.chmod(private, 0o600)
+        old_mask = os.umask(0o022)
+        try:
+            res = mkv.remux(quick_merge, str(private), TRACKS, {0, 1}, {1}, None, None)
+            check(res["ok"] and stat.S_IMODE(os.stat(res["paths"][0]).st_mode) == 0o600, "práva: upravený film z 0600 originálu je 0600, nie 0644 podľa umask")
+            os.chmod(private, 0o640)
+            res = mkv.extract(quick_extract, str(private), TRACKS, {3, 4}, None, None)
+            check(res["ok"] and all(stat.S_IMODE(os.stat(p).st_mode) == 0o640 for p in res["paths"]) and len(res["paths"]) == 2, "práva: uložené titulky majú práva originálu (0640)")
+            real_chmod = os.chmod
+            os.chmod = lambda *a, **k: (_ for _ in ()).throw(PermissionError(1, "FAT"))
+            try:
+                res = mkv.remux(quick_merge, str(private), TRACKS, {0, 1}, {1}, None, None)
+            finally:
+                os.chmod = real_chmod
+            check(res["ok"] and os.path.isfile(res["paths"][0]), "práva: zlyhanie chmod (FAT, sieťový disk) úlohu nezruší")
+        finally:
+            os.umask(old_mask)
+
+        # L3: miesto na disku. Horná hranica výstupu je známa len keď sa žiadna stopa neodstráni; inak stráži priebeh a jasná chyba.
+        class Usage:
+            def __init__(self, free: int, total: int = 10**12):
+                self.free, self.total, self.used = free, total, 0
+        real_usage = shutil.disk_usage
+        every = set(by_id)
+        ran = r3 / "ran.txt"
+        probe = fake3("probe-merge", f'echo x >> "{ran}"\necho hotovy > "$3"\necho "#GUI#progress 100%"\n')
+
+        def run_with(free: int, total: int, keep: set, tool: str = probe):
+            if ran.exists():
+                ran.unlink()
+            shutil.disk_usage = lambda folder: Usage(free, total)
+            try:
+                return mkv.remux(tool, str(private), TRACKS, keep, {1}, None, None)
+            finally:
+                shutil.disk_usage = real_usage
+        check(mkv.output_bound(1000, TRACKS, every) is not None and mkv.output_bound(1000, TRACKS, {0, 1}) is None, "miesto: horná hranica len keď sa nič neodstráni")
+        res = run_with(1 << 20, 10**12, every)
+        check(not res["ok"] and "voľného miesta" in res["error"] and not ran.exists() and not [p for p in r3.iterdir() if p.name.startswith(".rsc-mkv-")],
+              f"miesto: nič sa neodstraňuje a voľné miesto je pod hranicou → odmietnuté pred spustením ({res['error'][:60]})")
+        res = run_with(0, 10**12, every)
+        check(not res["ok"] and "voľného miesta" in res["error"] and not ran.exists(), "miesto: celkom > 0 a voľné 0 je naozaj plný disk → odmietnuté")
+        res = run_with(0, 0, every)
+        check(res["ok"] and ran.exists(), "miesto: pripojenie s celkovou veľkosťou 0 = neznáme → nekontroluje sa, úprava prebehne")
+        shutil.disk_usage = lambda folder: (_ for _ in ()).throw(OSError(5, "I/O"))
+        try:
+            res = mkv.remux(probe, str(private), TRACKS, every, {1}, None, None)
+        finally:
+            shutil.disk_usage = real_usage
+        check(res["ok"], "miesto: chyba disk_usage = neznáme → úprava prebehne")
+        res = run_with(20 << 20, 10**12, {0, 1})
+        check(res["ok"] and ran.exists(), "miesto: keď sa stopy odstraňujú, hranicu nepoznáme → úprava, ktorá by sa zmestila, sa neodmietne")
+        # poistka počas behu a jasná chyba pri plnom disku
+        slow_progress = fake3("slow-progress", f'echo "$$" > "{r3}/tool.pid"\necho partial > "$3"\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo "#GUI#progress $((i*5))%"; sleep 0.25; done\n')
+        t0 = time.time()
+        res = run_with(1 << 20, 10**12, {0, 1}, slow_progress)
+        check(not res["ok"] and not res["cancelled"] and "došlo voľné miesto" in res["error"] and time.time() - t0 < 3
+              and pid_gone(int((r3 / "tool.pid").read_text())) and not [p for p in r3.iterdir() if p.name.startswith(".rsc-mkv-")],
+              f"miesto: počas behu klesne voľné miesto pod rezervu → nástroj sa zastaví, čiastočný súbor preč ({res['error'][:50]})")
+        enospc = fake3("enospc-merge", 'echo partial > "$3"\necho "#GUI#error write error"\nexit 2\n')
+        res = run_with(1 << 20, 10**12, {0, 1}, enospc)
+        check(not res["ok"] and "došlo voľné miesto" in res["error"], "miesto: mkvmerge zlyhá pri plnom disku → jasná chyba, nie len „write error“")
+        res = run_with(10**11, 10**12, {0, 1}, enospc)
+        check(not res["ok"] and "write error" in res["error"], "miesto: iná chyba mkvmerge pri dosť voľnom mieste ostane pôvodná")
+
+        # M1: druhé zrušenie zabije nástroj hneď (tvrdo); nástroj, čo SIGTERM ignoruje, ani nepotrebuje 3 s; pracovný priečinok preč
+        stubborn = fake3("stubborn-merge", f'trap "" TERM\necho "$$" > "{r3}/stub.pid"\necho partial > "$3"\nwhile true; do echo "#GUI#progress 1%"; sleep 0.1; done\n')
+        cancel = mkv.Cancel()
+        threading.Timer(0.5, cancel.set).start()
+        threading.Timer(0.9, cancel.kill).start()
+        t0 = time.time()
+        res = mkv.remux(stubborn, str(private), TRACKS, {0, 1}, {1}, None, cancel)
+        took = time.time() - t0
+        check(res["cancelled"] and took < 2.5 and pid_gone(int((r3 / "stub.pid").read_text())) and not [p for p in r3.iterdir() if p.name.startswith(".rsc-mkv-")],
+              f"zrušenie: kill() zabije nástroj, čo ignoruje SIGTERM, hneď ({took:.1f} s) a priečinok je preč")
+        # upratovanie sa dokončí aj pri prerušení uprostred mazania
+        victim_dir = r3 / ".rsc-mkv-del"
+        victim_dir.mkdir()
+        (victim_dir / "out.mkv").write_text("x")
+        real_rmtree, calls = shutil.rmtree, []
+
+        def interrupted_rmtree(path, *a, **k):
+            calls.append(path)
+            if len(calls) == 1:
+                raise KeyboardInterrupt
+            return real_rmtree(path, *a, **k)
+        shutil.rmtree = interrupted_rmtree
+        try:
+            try:
+                mkv._remove_workdir(str(victim_dir))
+                check(False, "upratanie: prerušenie sa zopakuje")
+            except KeyboardInterrupt:
+                check(not victim_dir.exists() and len(calls) == 2, "upratanie: signál počas mazania → mazanie sa dokončí a prerušenie sa zopakuje")
+        finally:
+            shutil.rmtree = real_rmtree
+
+        # M1: skutočný SIGTERM pre rscc mkv keep s falošným mkvmerge, ktorý spúšťa podproces
+        import signal
+        rscc_py = str(Path(__file__).resolve().parent / "rscc.py")
+        tooldir = r3 / "tools"
+        tooldir.mkdir()
+        ident = canned([track(0, "video", "AVC", "V_MPEG4/ISO/AVC"), track(1, "audio", "AAC", "A_AAC", "eng"), track(2, "subtitles", "SRT", "S_TEXT/UTF8", "eng")])
+        (r3 / "ident.json").write_text(ident)
+
+        def sigterm_run(ignore_term: bool, signals: int) -> tuple[int, bool, bool, list[str], float]:
+            for stale in (r3 / "tool.pid", r3 / "child.pid", r3 / "go"):
+                if stale.exists():
+                    stale.unlink()
+            body = ('if [ "$1" = "-J" ]; then cat "' + str(r3 / "ident.json") + '"; exit 0; fi\n'
+                    + ('trap "" TERM\n' if ignore_term else "")
+                    + f'echo "$$" > "{r3}/tool.pid"\necho partial > "$3"\nsleep 60 &\necho $! > "{r3}/child.pid"\ntouch "{r3}/go"\n'
+                    'while true; do echo "#GUI#progress 1%"; sleep 0.1; wait $! 2>/dev/null; done\n')
+            (tooldir / "mkvmerge").write_text("#!/bin/sh\n" + body)
+            (tooldir / "mkvmerge").chmod(0o755)
+            movie = r3 / "signal.mkv"
+            movie.write_bytes(b"x")
+            home = r3 / "home"
+            home.mkdir(exist_ok=True)
+            env = dict(os.environ, RSC_MKVTOOLNIX=str(tooldir), HOME=str(home), XDG_CONFIG_HOME=str(home), XDG_DATA_HOME=str(home), PYTHONDONTWRITEBYTECODE="1")
+            proc = subprocess.Popen([sys.executable, "-B", rscc_py, "mkv", "keep", "--tracks", "0,1", str(movie)], env=env, stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+            deadline = time.time() + 20
+            while not (r3 / "go").exists() and time.time() < deadline and proc.poll() is None:
+                time.sleep(0.05)
+            started = (r3 / "go").exists()
+            tool, child = (int((r3 / n).read_text()) for n in ("tool.pid", "child.pid")) if started else (0, 0)
+            t_sig = time.time()
+            proc.send_signal(signal.SIGTERM)
+            if signals > 1:
+                time.sleep(0.4)
+                proc.send_signal(signal.SIGTERM)
+            try:
+                code = proc.wait(25)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                code = -999
+            took = time.time() - t_sig
+            proc.communicate()
+            gone = pid_gone(tool, 2.0) and pid_gone(child, 2.0)
+            leftovers = sorted(p.name for p in r3.iterdir() if p.name.startswith((".rsc-mkv-", "signal (")))
+            return code, started and gone, started, leftovers, took
+        code, gone, started, leftovers, took = sigterm_run(False, 1)
+        check(started and code == 130 and gone and not leftovers, f"SIGTERM: rscc mkv keep skončí kódom 130, mkvmerge aj jeho podproces sú preč, pracovný priečinok zmazaný (kód {code}, zvyšky {leftovers})")
+        code, gone, started, leftovers, took = sigterm_run(True, 2)
+        check(started and code == 130 and gone and not leftovers and took < 2.9,
+              f"SIGTERM dvakrát: nástroj, čo SIGTERM ignoruje, sa zabije hneď (nie po 3 s), priečinok preč (kód {code}, {took:.1f} s, zvyšky {leftovers})")
+        for pidfile in ("tool.pid", "child.pid"):   # istota: nič nezostalo bežať
+            try:
+                os.kill(int((r3 / pidfile).read_text()), 9)
+            except (OSError, ValueError):
+                pass
+
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 

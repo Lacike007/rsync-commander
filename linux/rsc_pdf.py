@@ -20,10 +20,12 @@ import ntpath
 import os
 import re
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from typing import Callable
 
@@ -68,6 +70,7 @@ EN_TEXTS = {
     "Trvalo to viac ako 10 minút.": "It took more than 10 minutes.",
     "„%s“ sa nepodarilo zmenšiť (Ghostscript).": "“%s” could not be reduced (Ghostscript).",
     "zmenšené": "reduced",
+    "Zrušené.": "Cancelled.",
 }
 
 ON_WINDOWS = sys.platform == "win32"
@@ -129,9 +132,115 @@ def free_path(folder: str, base: str, ext: str) -> str:
     return candidate
 
 
+class PdfCancelled(RuntimeError):
+    """Používateľ úlohu zrušil (rscc ui, Ctrl+C); čiastočné súbory sa už zmazali."""
+
+
+def remove_tree(path: str) -> None:
+    """Zmaže priečinok aj vtedy, keď počas mazania príde ďalší signál (druhé Ctrl+C, SIGTERM po prvom): mazanie sa
+    dokončí a až potom sa prerušenie zopakuje. Odkaz sa nenasleduje (shutil.rmtree ho odmietne)."""
+    interrupted = None
+    for _ in range(50):
+        try:
+            shutil.rmtree(path, ignore_errors=True)
+            break
+        except KeyboardInterrupt as stop:
+            interrupted = stop
+    if interrupted is not None:
+        raise interrupted
+
+
+def _newest_mtime(path: str, info) -> float:
+    """Najnovší čas zmeny priečinka a jeho priamych položiek (bez nasledovania odkazov): bežiaca úloha tam stále zapisuje."""
+    newest = info.st_mtime
+    try:
+        with os.scandir(path) as scan:
+            for entry in scan:
+                with contextlib.suppress(OSError):
+                    newest = max(newest, entry.stat(follow_symlinks=False).st_mtime)
+    except OSError:
+        pass
+    return newest
+
+
+def sweep_stale_secrets(max_age: float = 86400.0, now: float | None = None, folder: str | None = None) -> list[str]:
+    """Zvyšky `rsc-pw-*` v systémovom dočasnom priečinku (súbor s heslom pre qpdf, keď appku zabil signál či pád) staršie ako
+    `max_age` (deň, ako clean_stale_scripts v okne). Len skutočné priečinky vlastnené týmto používateľom, odkazy sa nenasledujú:
+    POSIX cez deskriptory (O_NOFOLLOW), vnútri len obyčajné súbory; čokoľvek iné sa nechá. Vráti zmazané cesty."""
+    folder = folder or tempfile.gettempdir()
+    now = time.time() if now is None else now
+    removed: list[str] = []
+    try:
+        names = [n for n in os.listdir(folder) if n.startswith("rsc-pw-")]
+    except OSError:
+        return removed
+    if not names:
+        return removed
+    fd_ok = (not ON_WINDOWS) and os.unlink in os.supports_dir_fd and os.rmdir in os.supports_dir_fd and os.open in os.supports_dir_fd \
+        and hasattr(os, "O_DIRECTORY") and hasattr(os, "O_NOFOLLOW")
+    if not fd_ok:
+        for name in names:
+            path = os.path.join(folder, name)
+            try:
+                info = os.lstat(path)
+                if not stat.S_ISDIR(info.st_mode) or now - _newest_mtime(path, info) < max_age:
+                    continue
+                with os.scandir(path) as scan:
+                    items = list(scan)
+                if not all(e.is_file(follow_symlinks=False) for e in items):
+                    continue
+                files = [e.name for e in items]
+                for n in files:
+                    os.unlink(os.path.join(path, n))
+                os.rmdir(path)
+                removed.append(path)
+            except OSError:
+                continue
+        return removed
+    try:
+        pfd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | getattr(os, "O_CLOEXEC", 0))
+    except OSError:
+        return removed
+    try:
+        for name in names:
+            try:
+                dfd = os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | getattr(os, "O_CLOEXEC", 0), dir_fd=pfd)
+            except OSError:
+                continue
+            try:
+                info = os.fstat(dfd)
+                if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+                    continue
+                entries, newest = [], info.st_mtime
+                with os.scandir(dfd) as scan:
+                    for entry in scan:
+                        if not entry.is_file(follow_symlinks=False):
+                            entries = None
+                            break
+                        entries.append(entry.name)
+                        newest = max(newest, entry.stat(follow_symlinks=False).st_mtime)
+                if entries is None or now - newest < max_age:
+                    continue
+                for n in entries:
+                    os.unlink(n, dir_fd=dfd)
+            except OSError:
+                continue
+            finally:
+                os.close(dfd)
+            try:
+                os.rmdir(name, dir_fd=pfd)
+                removed.append(os.path.join(folder, name))
+            except OSError:
+                continue
+    finally:
+        os.close(pfd)
+    return removed
+
+
 def sweep_stale_work(folder: str) -> None:
     """Pracovné priečinky .rsc-pack-* a .rsc-rotate-* staršie ako deň: zvyšky rýchlych akcií, ktoré prerušilo
-    ukončenie appky. Len priečinky (nie odkazy) vlastnené týmto používateľom."""
+    ukončenie appky. Len priečinky (nie odkazy) vlastnené týmto používateľom; priečinok, do ktorého sa ešte zapisuje
+    (najnovšia zmena priečinka alebo jeho položiek je čerstvá), sa nechá."""
     limit = time.time() - 86400
     try:
         entries = list(os.scandir(folder))
@@ -144,8 +253,9 @@ def sweep_stale_work(folder: str) -> None:
             info = entry.stat(follow_symlinks=False)
         except OSError:
             continue
-        if stat.S_ISDIR(info.st_mode) and info.st_mtime < limit and (ON_WINDOWS or info.st_uid == os.getuid()):
-            shutil.rmtree(entry.path, ignore_errors=True)
+        if stat.S_ISDIR(info.st_mode) and info.st_mtime < limit and (ON_WINDOWS or info.st_uid == os.getuid()) \
+                and _newest_mtime(entry.path, info) < limit:
+            remove_tree(entry.path)
 
 
 def place_free(source: str, folder: str, base: str, ext: str) -> str:
@@ -356,6 +466,7 @@ def _qpdf_run(arguments: list[str], password: str = "") -> subprocess.CompletedP
     try:
         if password:
             _pdf_check_password(password)
+            sweep_stale_secrets()   # zvyšky po zabitom procese (signál, pád)
             secret_dir = tempfile.mkdtemp(prefix="rsc-pw-")   # mkdtemp: práva 0700
             secret = os.path.join(secret_dir, "password")
             handle = os.open(secret, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -366,7 +477,7 @@ def _qpdf_run(arguments: list[str], password: str = "") -> subprocess.CompletedP
         return subprocess.run(command, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL, **NO_WINDOW)
     finally:
         if secret_dir:
-            shutil.rmtree(secret_dir, ignore_errors=True)
+            remove_tree(secret_dir)
 
 
 def _qpdf_check(result: subprocess.CompletedProcess, path: str) -> None:
@@ -496,10 +607,23 @@ def pdf_split_space_state(size: int, count: int, free: int) -> str:
     return "warn" if count * size > free else "ok"
 
 
+def free_space(folder: str) -> int | None:
+    """Voľné miesto v bajtoch, alebo None, keď nie je spoľahlivo známe: chyba, alebo pripojenie, ktoré hlási celkovú veľkosť 0
+    (niektoré sieťové a virtuálne disky) – tam sa kontrola preskočí. Celkom > 0 a voľné 0 je naozaj plný disk (0)."""
+    try:
+        usage = shutil.disk_usage(folder)
+    except OSError:
+        return None
+    return usage.free if usage.total > 0 else None
+
+
 def pdf_split_space_check(path: str, count: int, folder: str) -> None:
     try:
-        size, free = os.path.getsize(path), shutil.disk_usage(folder).free
+        size = os.path.getsize(path)
     except OSError:
+        return
+    free = free_space(folder)
+    if free is None:
         return
     if pdf_split_space_state(size, count, free) == "refuse":
         raise RuntimeError(T("Na disku nie je dosť voľného miesta na rozdelenie „%s“ (treba aspoň %s, voľné je %s).")
@@ -513,13 +637,13 @@ def pdf_split_warnings(paths: list[str]) -> list[str]:
     for path in paths:
         try:
             count = pdf_page_count(path)
-            size, free = os.path.getsize(path), shutil.disk_usage(os.path.dirname(path) or ".").free
+            size, free = os.path.getsize(path), free_space(os.path.dirname(path) or ".")
         except Exception:  # noqa: BLE001
             continue
         name = os.path.basename(path)
         if count > PDF_SPLIT_CONFIRM_PAGES:
             lines.append(T("„%s“ má %d strán. Rozdelením vznikne toľko súborov.") % (name, count))
-        if pdf_split_space_state(size, count, free) == "warn":
+        if free is not None and pdf_split_space_state(size, count, free) == "warn":
             lines.append(T("Rozdelenie môže zabrať až ~%s, voľných je %s.") % (human_size(count * size), human_size(free)))
     return lines
 
@@ -533,8 +657,9 @@ def _pdf_names(path: str) -> tuple[str, str]:
     return os.path.dirname(path), os.path.splitext(os.path.basename(path))[0]
 
 
-def pdf_split(paths: list[str]) -> list[str]:
-    """Každá strana do súboru „zmluva 01.pdf“ v novom priečinku „zmluva – strany“ (pri obsadenom mene „… 2“)."""
+def pdf_split(paths: list[str], cancel: threading.Event | None = None) -> list[str]:
+    """Každá strana do súboru „zmluva 01.pdf“ v novom priečinku „zmluva – strany“ (pri obsadenom mene „… 2“).
+    `cancel`: po jeho nastavení sa skončí pred ďalšou stranou, polovičný priečinok sa zmaže a vznikne PdfCancelled."""
     made = []
     for path in paths:
         count = pdf_page_count(path)
@@ -555,9 +680,10 @@ def pdf_split(paths: list[str]) -> list[str]:
             break
         if not target:
             raise RuntimeError(T("Priečinok sa nepodarilo vytvoriť."))
-        work = _pdf_work(folder)
+        work = ""
         width = max(2, len(str(count)))
         try:
+            work = _pdf_work(folder)   # v `try`: keď zlyhá, prázdny priečinok so stranami nezostane
             reader = None
             if pdf_library():
                 try:
@@ -566,16 +692,19 @@ def pdf_split(paths: list[str]) -> list[str]:
                     if type(error).__name__ != "DependencyError":
                         raise
             for index in range(count):
+                if cancel is not None and cancel.is_set():
+                    raise PdfCancelled(T("Zrušené."))
                 built = os.path.join(work, "page.pdf")
                 _pdf_pages_into(path, built, [index], reader=reader)
                 _pdf_match_mode(path, built)
                 place_free(built, target, f"{name} {index + 1:0{width}d}", "pdf")
             _pdf_match_mode(path, target, directory=True)
         except BaseException:
-            shutil.rmtree(target, ignore_errors=True)   # polovičný priečinok sa nenechá
+            remove_tree(target)   # polovičný priečinok sa nenechá
             raise
         finally:
-            shutil.rmtree(work, ignore_errors=True)
+            if work:
+                remove_tree(work)
         made.append(target)
     return made
 
@@ -589,7 +718,7 @@ def _pdf_single(path: str, suffix: str, build) -> str:
         _pdf_match_mode(path, built)
         return place_free(built, folder, f"{name} ({suffix})", "pdf")
     finally:
-        shutil.rmtree(work, ignore_errors=True)
+        remove_tree(work)
 
 
 def pdf_extract(paths: list[str], pages: str) -> list[str]:
@@ -672,6 +801,7 @@ def pdf_lock(paths: list[str], password: str) -> list[str]:
             raise _pdf_crypto_missing()
         # Heslo ide v súbore s argumentmi (@súbor) s právami 0600; v ňom je len heslo, cesty idú ako obyčajné argumenty.
         lines = _qpdf_lock_arguments(password)   # pred súborom: odmietnuté heslo nenechá nič za sebou
+        sweep_stale_secrets()
         secret_dir = tempfile.mkdtemp(prefix="rsc-pw-")   # súkromný (0700) priečinok v systémovom /tmp, nie vedľa PDF
         try:
             arguments = os.path.join(secret_dir, "args.txt")
@@ -681,7 +811,7 @@ def pdf_lock(paths: list[str], password: str) -> list[str]:
             result = subprocess.run([which_safe("qpdf"), "@" + arguments, path, built], capture_output=True, text=True, errors="replace",
                                     stdin=subprocess.DEVNULL, **NO_WINDOW)
         finally:
-            shutil.rmtree(secret_dir, ignore_errors=True)
+            remove_tree(secret_dir)
         _qpdf_check(result, path)
     return [_pdf_single(path, T("zamknuté"), lambda built, p=path: build(p, built)) for path in paths]
 
@@ -783,7 +913,48 @@ def pdf_check_header(path: str) -> None:
         raise RuntimeError(f"„{os.path.basename(path)}“: " + T("Súbor nie je PDF."))
 
 
-def pdf_compress(paths: list[str], quality: str) -> list[str]:
+def _kill_group(process: subprocess.Popen) -> None:
+    """Zabije nástroj aj jeho podprocesy (POSIX: skupina, ktorú založil _run_tool). Tichý, ak už skončil a bol zobraný."""
+    try:
+        if process.returncode is not None:
+            return
+        if ON_WINDOWS:
+            process.kill()
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+    except OSError:
+        pass
+
+
+def _run_tool(command: list[str], timeout: float, cancel: threading.Event | None = None, **options) -> subprocess.CompletedProcess:
+    """Ako subprocess.run so zachytením výstupu, ale nástroj má vlastnú skupinu procesov: pri vypršaní času, zrušení
+    (`cancel`) aj pri prerušení (Ctrl+C, SIGTERM v rscc) sa zabije celá skupina, nielen vedúci proces."""
+    group = {} if ON_WINDOWS else {"start_new_session": True}
+    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                               errors="replace", **group, **NO_WINDOW, **options)
+    box: dict = {}
+
+    def talk() -> None:
+        box["output"] = process.communicate()
+    reader = threading.Thread(target=talk, daemon=True)
+    reader.start()
+    end = time.monotonic() + timeout
+    try:
+        while reader.is_alive():
+            reader.join(0.1)
+            if cancel is not None and cancel.is_set():
+                raise PdfCancelled(T("Zrušené."))
+            if time.monotonic() > end:
+                raise subprocess.TimeoutExpired(command, timeout)
+    except BaseException:
+        _kill_group(process)
+        reader.join(10)
+        raise
+    output, errors = box.get("output", ("", ""))
+    return subprocess.CompletedProcess(command, process.returncode, output, errors)
+
+
+def pdf_compress(paths: list[str], quality: str, cancel: threading.Event | None = None) -> list[str]:
     """Zmenší PDF cez Ghostscript → „zmluva (zmenšené).pdf“. Keď výsledok nie je menší, nevznikne nič a ohlási sa to.
     gs beží v súkromnom pracovnom priečinku a s krátkymi menami (source.pdf → result.pdf): meno s „%“ sa nevezme za
     formát výstupu a na Windowse nezáleží na kódovej stránke."""
@@ -796,12 +967,14 @@ def pdf_compress(paths: list[str], quality: str) -> list[str]:
     ghostscript_check_version(tool)
     made = []
     for path in paths:
+        if cancel is not None and cancel.is_set():
+            raise PdfCancelled(T("Zrušené."))
         name = os.path.basename(path)
         pdf_check_header(path)   # PostScript (aj polyglot) sa odmietne skôr, než ho čokoľvek otvorí
         pdf_page_count(path)   # zamknuté alebo pokazené PDF sa odmietne s jasnou správou
         folder, base = _pdf_names(path)
         try:
-            original_size, free = os.path.getsize(path), shutil.disk_usage(folder).free
+            original_size, free = os.path.getsize(path), free_space(folder)
         except OSError:
             original_size, free = 0, None
         if free is not None and free < 2 * original_size:
@@ -816,8 +989,7 @@ def pdf_compress(paths: list[str], quality: str) -> list[str]:
             command = [tool, "-q", "-dNOPAUSE", "-dBATCH", "-dSAFER", "-sDEVICE=pdfwrite", "-dCompatibilityLevel=1.5",
                        "-dPDFSETTINGS=" + PDF_QUALITY[quality], "-dDetectDuplicateImages=true", "-sOutputFile=result.pdf", "-f", "source.pdf"]
             try:
-                done = subprocess.run(command, capture_output=True, text=True, errors="replace", stdin=subprocess.DEVNULL,
-                                      timeout=600, cwd=work, env=_gs_environment(), **NO_WINDOW)
+                done = _run_tool(command, 600, cancel, cwd=work, env=_gs_environment())
             except subprocess.TimeoutExpired as error:
                 raise RuntimeError(T("„%s“ sa nepodarilo zmenšiť (Ghostscript).") % name + "\n\n" + T("Trvalo to viac ako 10 minút.")) from error
             after = os.path.getsize(built) if os.path.isfile(built) else 0
@@ -830,5 +1002,5 @@ def pdf_compress(paths: list[str], quality: str) -> list[str]:
             _pdf_match_mode(path, built)
             made.append(place_free(built, folder, f"{base} ({T('zmenšené')})", "pdf"))
         finally:
-            shutil.rmtree(work, ignore_errors=True)
+            remove_tree(work)
     return made

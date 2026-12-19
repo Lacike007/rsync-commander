@@ -20,6 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rsc_pdf as rc  # noqa: E402
+from selftest_util import pid_gone  # noqa: E402
 
 WIN = rc.ON_WINDOWS
 failed = 0
@@ -549,6 +550,261 @@ if rc.pdf_tool_available():
         check("pypdf" in rc.pdf_tools_problem() and "qpdf" in rc.pdf_tools_problem(), "pdf_tools_problem: bez pypdf aj qpdf povie, čo treba")
     finally:
         rc.pdf_library, rc.which_safe = real_library, real_which
+
+
+# ---- kolo 3: zvyšky s heslom, prázdny priečinok po chybe, zrušenie, signály, miesto na disku s neznámou veľkosťou
+import signal  # noqa: E402
+import subprocess  # noqa: E402
+
+if not WIN:
+    r3 = base / "r3"
+    r3.mkdir()
+    week = time.time() - 7 * 86400
+
+    def aged(path: Path) -> None:
+        for child in path.iterdir():
+            if not child.is_symlink():
+                os.utime(child, (week, week))
+        os.utime(path, (week, week))
+
+    # L1: rsc-pw-* v dočasnom priečinku: starý preč; čerstvý, odkaz, vnorený priečinok, cudzí súbor ostanú; odkaz sa nenasleduje
+    sweep_tmp = r3 / "tmp"
+    sweep_tmp.mkdir()
+    target_dir = r3 / "victim"
+    target_dir.mkdir()
+    (target_dir / "keep.txt").write_text("x")
+    old_pw = sweep_tmp / "rsc-pw-old"
+    old_pw.mkdir()
+    (old_pw / "password").write_text("tajne\n")
+    (old_pw / "args.txt").write_text("x")
+    aged(old_pw)
+    new_pw = sweep_tmp / "rsc-pw-new"
+    new_pw.mkdir()
+    (new_pw / "password").write_text("tajne\n")
+    live_pw = sweep_tmp / "rsc-pw-live"   # priečinok je starý, ale súbor v ňom sa ešte mení (qpdf beží)
+    live_pw.mkdir()
+    (live_pw / "password").write_text("x")
+    os.utime(live_pw, (week, week))
+    nested = sweep_tmp / "rsc-pw-nested"
+    nested.mkdir()
+    (nested / "sub").mkdir()
+    aged(nested)
+    os.symlink(str(target_dir), str(sweep_tmp / "rsc-pw-link"))
+    (sweep_tmp / "rsc-pw-file").write_text("x")
+    os.utime(sweep_tmp / "rsc-pw-file", (week, week))
+    other = sweep_tmp / "ine-heslo"
+    other.mkdir()
+    os.utime(other, (week, week))
+    removed = rc.sweep_stale_secrets(folder=str(sweep_tmp))
+    check(removed == [str(old_pw)] and not old_pw.exists(), f"rsc-pw: starý priečinok so súborom s heslom sa zmazal ({removed})")
+    check(all(p.exists() or p.is_symlink() for p in (new_pw, live_pw, nested, sweep_tmp / "rsc-pw-link", sweep_tmp / "rsc-pw-file", other))
+          and (target_dir / "keep.txt").read_text() == "x", "rsc-pw: čerstvý, bežiaci, vnorený, odkaz, súbor a cudzí názov ostali; cieľ odkazu nedotknutý")
+    real_uid = os.getuid
+    aged(new_pw)
+    os.getuid = lambda: real_uid() + 1
+    try:
+        check(rc.sweep_stale_secrets(folder=str(sweep_tmp)) == [] and new_pw.exists(), "rsc-pw: priečinok iného vlastníka sa nezmaže")
+    finally:
+        os.getuid = real_uid
+
+    # L4/M1: opakované prerušenie počas mazania neprekáža
+    victim_work = r3 / ".rsc-pack-x"
+    victim_work.mkdir()
+    (victim_work / "page.pdf").write_text("x")
+    real_rmtree, calls = shutil.rmtree, []
+
+    def interrupted(path, *a, **k):
+        calls.append(path)
+        if len(calls) <= 2:
+            raise KeyboardInterrupt
+        return real_rmtree(path, *a, **k)
+    rc.shutil.rmtree = interrupted
+    try:
+        try:
+            rc.remove_tree(str(victim_work))
+            check(False, "remove_tree: prerušenie sa zopakuje")
+        except KeyboardInterrupt:
+            check(not victim_work.exists() and len(calls) == 3, "remove_tree: dva signály počas mazania → mazanie sa aj tak dokončí, prerušenie sa potom zopakuje")
+    finally:
+        rc.shutil.rmtree = real_rmtree
+
+    # L6 (PDF): pracovný priečinok, do ktorého sa ešte zapisuje, sa nezmaže; ukončený áno
+    live_work, dead_work = r3 / ".rsc-pack-live", r3 / ".rsc-pack-dead"
+    for d in (live_work, dead_work):
+        d.mkdir()
+        (d / "result.pdf").write_text("x")
+    os.utime(dead_work / "result.pdf", (week, week))
+    os.utime(dead_work, (week, week))
+    os.utime(live_work, (week, week))
+    rc.sweep_stale_work(str(r3))
+    check(live_work.exists() and not dead_work.exists(), "sweep: priečinok s čerstvým súborom (úloha beží) ostal, starý preč")
+
+    # miesto na disku: celkom 0 = neznáme (preskočí sa), celkom > 0 a voľné 0 = plný disk (odmietne sa)
+    class Usage:
+        def __init__(self, free: int, total: int):
+            self.free, self.total, self.used = free, total, 0
+    small = r3 / "mala.pdf"
+    write_pdf(small, [50, 60, 70])
+    real_usage, real_count = rc.shutil.disk_usage, rc.pdf_page_count
+    rc.pdf_page_count = lambda path: 3
+    try:
+        rc.shutil.disk_usage = lambda folder: Usage(0, 0)
+        try:
+            rc.pdf_split_space_check(str(small), 3, str(r3))
+            check(rc.free_space(str(r3)) is None and rc.pdf_split_warnings([str(small)]) == [], "PDF miesto: celkom 0 = neznáme → rozdelenie sa nekontroluje a nevaruje")
+        except RuntimeError as error:
+            check(False, f"PDF miesto: celkom 0 nesmie odmietnuť ({error})")
+        rc.shutil.disk_usage = lambda folder: Usage(0, 10**9)
+        fails("PDF miesto: celkom > 0 a voľné 0 je plný disk", "voľného miesta", rc.pdf_split_space_check, str(small), 3, str(r3))
+        rc.shutil.disk_usage = lambda folder: (_ for _ in ()).throw(OSError(5, "I/O"))
+        check(rc.free_space(str(r3)) is None, "PDF miesto: chyba disk_usage = neznáme")
+    finally:
+        rc.shutil.disk_usage, rc.pdf_page_count = real_usage, real_count
+
+    # L4: zlyhanie pracovného priečinka nenechá prázdny priečinok „… – strany“
+    if rc.pdf_tool_available():
+        l4 = r3 / "l4"
+        l4.mkdir()
+        write_pdf(l4 / "a.pdf", [50, 60])
+        real_work = rc._pdf_work
+        rc._pdf_work = lambda folder: (_ for _ in ()).throw(OSError(28, "No space left on device"))
+        try:
+            try:
+                rc.pdf_split([str(l4 / "a.pdf")])
+                check(False, "PDF split: zlyhanie pracovného priečinka má zlyhať")
+            except OSError:
+                check(sorted(p.name for p in l4.iterdir()) == ["a.pdf"], f"PDF split: po zlyhaní pracovného priečinka nezostal prázdny priečinok ({sorted(p.name for p in l4.iterdir())})")
+        finally:
+            rc._pdf_work = real_work
+        # zrušenie uprostred rozdelenia: priečinok so stranami ani pracovný priečinok nezostanú
+        write_pdf(l4 / "b.pdf", [50, 60, 70, 80])
+        stop = threading.Event()
+        real_into = rc._pdf_pages_into
+
+        def into_then_stop(path, target, indexes, rotate=None, reader=None):
+            real_into(path, target, indexes, rotate, reader)
+            stop.set()
+        rc._pdf_pages_into = into_then_stop
+        try:
+            try:
+                rc.pdf_split([str(l4 / "b.pdf")], stop)
+                check(False, "PDF split: zrušenie má prerušiť")
+            except rc.PdfCancelled:
+                check(sorted(p.name for p in l4.iterdir()) == ["a.pdf", "b.pdf"], f"PDF split: zrušenie → žiadny polovičný priečinok ani pracovný priečinok ({sorted(p.name for p in l4.iterdir())})")
+        finally:
+            rc._pdf_pages_into = real_into
+
+        # fake gs, ktorý spustí podproces: zrušenie (Event) aj skutočný SIGTERM pre rscc ich zabije
+        gs_dir = r3 / "gsdir"
+        gs_dir.mkdir()
+        fake_gs = gs_dir / "gs"
+
+        def write_fake_gs() -> None:
+            fake_gs.write_text('#!/bin/sh\ncase "$1" in --version) echo 10.04.0; exit 0;; esac\necho "$$" > "%s/tool.pid"\nsleep 60 &\necho $! > "%s/child.pid"\ntouch "%s/go"\nwait\n' % (r3, r3, r3))
+            fake_gs.chmod(0o755)
+
+        def clear_marks() -> None:
+            for n in ("tool.pid", "child.pid", "go"):
+                if (r3 / n).exists():
+                    (r3 / n).unlink()
+        write_fake_gs()
+        photo = r3 / "foto.pdf"
+        write_pdf(photo, [50, 60])
+        os.environ["RSC_GS"] = str(fake_gs)
+        try:
+            clear_marks()
+            cancel = threading.Event()
+            threading.Timer(0.8, cancel.set).start()
+            t0 = time.time()
+            try:
+                rc.pdf_compress([str(photo)], "small", cancel)
+                check(False, "PDF compress: zrušenie má prerušiť")
+            except rc.PdfCancelled:
+                check(time.time() - t0 < 5 and pid_gone(int((r3 / "tool.pid").read_text())) and pid_gone(int((r3 / "child.pid").read_text())),
+                      "PDF compress: zrušenie zabije gs aj jeho podproces")
+            check(not [p for p in r3.iterdir() if p.name.startswith(".rsc-pack-") and p != live_work], "PDF compress: po zrušení nezostal pracovný priečinok")
+
+            def sigterm_child(arguments: list[str], extra_env: dict, stdin_text: str = "") -> tuple[int, bool, float]:
+                clear_marks()
+                home = r3 / "home"
+                home.mkdir(exist_ok=True)
+                env = dict(os.environ, HOME=str(home), XDG_CONFIG_HOME=str(home), XDG_DATA_HOME=str(home), PYTHONDONTWRITEBYTECODE="1", **extra_env)
+                code = ("import sys; sys.path.insert(0, %r); import rsc_pdf; rsc_pdf.pdf_library = lambda: None; import rscc; sys.exit(rscc.main(sys.argv[1:]))"
+                        % str(Path(__file__).resolve().parent))
+                proc = subprocess.Popen([sys.executable, "-B", "-c", code, *arguments], env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, text=True, start_new_session=True)
+                if stdin_text:
+                    proc.stdin.write(stdin_text)
+                proc.stdin.close()
+                end = time.time() + 20
+                while not (r3 / "go").exists() and time.time() < end and proc.poll() is None:
+                    time.sleep(0.05)
+                started = (r3 / "go").exists()
+                proc.send_signal(signal.SIGTERM)
+                try:
+                    returned = proc.wait(25)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    returned = -999
+                proc.communicate()
+                return returned, started, 0.0
+            # rscc pdf compress + SIGTERM: gs aj jeho podproces preč, pracovný priečinok preč
+            returned, started, _ = sigterm_child(["pdf", "compress", "--quality", "small", str(photo)], {"RSC_GS": str(fake_gs)})
+            check(started and returned == 130 and pid_gone(int((r3 / "tool.pid").read_text())) and pid_gone(int((r3 / "child.pid").read_text()))
+                  and not [p for p in r3.iterdir() if p.name.startswith(".rsc-pack-") and p != live_work],
+                  f"SIGTERM: rscc pdf compress skončí kódom 130, gs aj podproces preč, pracovný priečinok zmazaný (kód {returned})")
+            # zmenšenie: miesto s celkovou veľkosťou 0 je neznáme (kontrola sa preskočí), celkom > 0 a voľné 0 je plný disk
+            quick_gs = gs_dir / "gs-quick"
+            quick_gs.write_text('#!/bin/sh\ncase "$1" in --version) echo 10.04.0; exit 0;; esac\necho boom >&2\nexit 1\n')
+            quick_gs.chmod(0o755)
+            os.environ["RSC_GS"] = str(quick_gs)
+            real_usage = rc.shutil.disk_usage
+            try:
+                for free, total, expect_space_error in ((0, 0, False), (0, 10**9, True)):
+                    rc.shutil.disk_usage = lambda folder, f=free, t=total: Usage(f, t)
+                    try:
+                        rc.pdf_compress([str(photo)], "small")
+                        message = ""
+                    except RuntimeError as error:
+                        message = str(error)
+                    check(("voľného miesta" in message) == expect_space_error and (expect_space_error or "boom" in message),
+                          f"PDF miesto: zmenšenie pri voľné {free} / celkom {total}: {'odmietnuté' if expect_space_error else 'neznáme, gs sa spustil'} ({message[:50]})")
+            finally:
+                rc.shutil.disk_usage = real_usage
+        finally:
+            os.environ.pop("RSC_GS", None)
+        # rscc pdf lock + SIGTERM s falošným qpdf: súbor s heslom a pracovný priečinok sa zmažú
+        qdir = r3 / "qdir"
+        qdir.mkdir()
+        fake_qpdf = qdir / "qpdf"
+        fake_qpdf.write_text('#!/bin/sh\nfor a; do case "$a" in\n--version) echo "qpdf version 11.9.0"; exit 0;;\n--is-encrypted) exit 2;;\n--show-npages) echo 2; exit 0;;\n@*) echo "$$" > "%s/tool.pid"; touch "%s/go"; sleep 60; exit 0;;\nesac; done\nexit 0\n' % (r3, r3))
+        fake_qpdf.chmod(0o755)
+        private_tmp = r3 / "privtmp"
+        private_tmp.mkdir()
+        locked_src = r3 / "zamok.pdf"
+        write_pdf(locked_src, [50, 60])
+        returned, started, _ = sigterm_child(["pdf", "lock", "--password-stdin", str(locked_src)],
+                                             {"PATH": f"{qdir}{os.pathsep}{os.environ.get('PATH', '')}", "TMPDIR": str(private_tmp)}, "tajneHeslo\n")
+        check(started and returned == 130 and pid_gone(int((r3 / "tool.pid").read_text()))
+              and not list(private_tmp.iterdir()) and not [p for p in r3.iterdir() if p.name.startswith(".rsc-pack-") and p != live_work],
+              f"SIGTERM: rscc pdf lock – súbor s heslom v /tmp aj pracovný priečinok zmazané (kód {returned}, tmp {[p.name for p in private_tmp.iterdir()]})")
+        # stará zabudnutá kópia hesla sa pri ďalšom zamykaní zametie (lock cez qpdf)
+        stale = private_tmp / "rsc-pw-stale"
+        stale.mkdir()
+        (stale / "args.txt").write_text("--user-password=tajne\n")
+        aged(stale)
+        real_tmp, real_pl = tempfile.tempdir, rc.pdf_library
+        tempfile.tempdir = str(private_tmp)
+        rc.pdf_library = lambda: None
+        os.environ["PATH"] = f"{qdir}{os.pathsep}" + os.environ.get("PATH", "")
+        real_path = os.environ["PATH"].split(os.pathsep, 1)[1]
+        fake_qpdf.write_text('#!/bin/sh\nfor a; do case "$a" in\n--version) echo "qpdf version 11.9.0"; exit 0;;\n--is-encrypted) exit 2;;\n--show-npages) echo 2; exit 0;;\nesac; done\nfor last; do :; done\necho x > "$last"\nexit 0\n')
+        try:
+            rc.pdf_lock([str(locked_src)], "heslo")
+            check(not stale.exists() and not list(private_tmp.iterdir()), "rsc-pw: ďalšie zamykanie zametie starú zabudnutú kópiu hesla a po sebe nezanechá nič")
+        finally:
+            tempfile.tempdir, rc.pdf_library = real_tmp, real_pl
+            os.environ["PATH"] = real_path
 
 
 shutil.rmtree(base, ignore_errors=True)

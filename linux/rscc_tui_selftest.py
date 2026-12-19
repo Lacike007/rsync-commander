@@ -13,6 +13,8 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -237,6 +239,134 @@ async def pdf_mkv_checks(work: Path) -> None:
             check(not isinstance(app.screen, rscc_tui.MkvScreen), "MKV…: bez MKVToolNix sa okno neotvorí")
             os.environ.pop("RSC_MKVTOOLNIX", None)
         await pilot.press("f10")
+
+
+async def busy_checks(work: Path) -> None:
+    """Kolo 3: úprava MKV je obsadená hneď (druhé F9 → MKV ju nespustí znova), uvoľní sa na každej ceste von; ukončenie počas úpravy
+    PDF pýta potvrdenie a úpravu zruší; SIGTERM/SIGHUP zrušia úpravy a appku ukončia (obsluha v rscc_tui.run)."""
+    if os.name != "posix":
+        return
+    import signal
+    import rsc_mkv
+    import rsc_pdf
+    folder, other = work / "tui-busy", work / "tui-busy-druhy"
+    folder.mkdir()
+    other.mkdir()
+    (folder / "film.mkv").write_bytes(b"fake mkv")
+    make_pdf(folder / "a.pdf", [101, 102])
+    tools = work / "tui-busy-bin"
+    tools.mkdir()
+    good = json.dumps({"container": {"recognized": True, "type": "Matroska"}, "errors": [], "tracks": [
+        {"id": 0, "type": "video", "codec": "AVC", "properties": {"codec_id": "V_MPEG4/ISO/AVC", "language": "und"}},
+        {"id": 1, "type": "audio", "codec": "AAC", "properties": {"codec_id": "A_AAC", "language": "slo"}}]})
+    (tools / "tracks.json").write_text(good)
+    (tools / "mkvmerge").write_text("#!/bin/sh\n[ \"$1\" = -J ] && { sleep 1; cat '" + str(tools) + "/tracks.json'; exit 0; }\nexit 2\n")
+    (tools / "mkvextract").write_text("#!/bin/sh\nexit 0\n")
+    for name in ("mkvmerge", "mkvextract"):
+        (tools / name).chmod(0o755)
+    os.environ["RSC_MKVTOOLNIX"] = str(tools)
+    app = rscc_tui.Commander(str(folder), str(other))
+    shown: list[str] = []
+    async with app.run_test(size=(120, 36)) as pilot:
+        lp = app.query_one("#left", rscc_tui.Pane)
+        await wait_for(pilot, lambda: not lp.loading)
+        real_notify = app.notify
+        app.notify = lambda message, *a, **k: shown.append(str(message))
+
+        async def pick(name: str) -> None:
+            await wait_for(pilot, lambda: name in names(lp), 10)
+            lp.table.move_cursor(row=names(lp).index(name))
+            lp.selected.clear()
+
+        def mkv_screens() -> int:
+            return len([sc for sc in app.screen_stack if isinstance(sc, rscc_tui.MkvScreen)])
+        # M2: obsadené hneď; druhé F9 → MKV počas nahrávania stôp ukáže oznam a nespustí nič
+        await pick("film.mkv")
+        await app.run_action("mkv")
+        claimed = app.mkv_cancel is not None
+        await app.run_action("mkv")
+        check(claimed and "Pracujem…" in shown, f"MKV…: úprava je obsadená hneď a druhé F9 → MKV ukáže, že beží ({shown})")
+        check(await wait_for(pilot, lambda: mkv_screens() == 1, 20), "MKV…: stopy sa nahrali")
+        await pilot.pause(0.5)
+        check(mkv_screens() == 1 and app.mkv_cancel is not None, "MKV…: otvorené je jediné okno a úprava ostáva obsadená")
+        app.screen.query_one("#no", rscc_tui.Button).press()
+        check(await wait_for(pilot, lambda: app.mkv_cancel is None and mkv_screens() == 0, 10), "MKV…: zrušenie okna uvoľní úpravu")
+        (tools / "tracks.json").write_text("toto nie je json")
+        await pick("film.mkv")
+        await app.run_action("mkv")
+        check(await wait_for(pilot, lambda: app.mkv_cancel is None, 20) and mkv_screens() == 0 and any("mkvmerge" in m for m in shown),
+              f"MKV…: chyba pri nahrávaní stôp uvoľní úpravu ({shown[-1:]})")
+        (tools / "tracks.json").write_text(good)
+        os.environ.pop("RSC_MKVTOOLNIX", None)
+
+        # L5: ukončenie počas úpravy PDF pýta potvrdenie, „Počkať“ nič nezruší, „Zrušiť a ukončiť“ úpravu zruší a upratanie počká
+        started: list[int] = []
+        real_split = rsc_pdf.pdf_split
+
+        def slow_split(paths, cancel=None):
+            started.append(1)
+            cancel.wait(30)
+            raise rsc_pdf.PdfCancelled("Zrušené.")
+        rsc_pdf.pdf_split = slow_split
+        exited: list[int] = []
+        real_exit, app.exit = app.exit, lambda *a, **k: exited.append(1)
+        try:
+            app._pdf_work("split", [str(folder / "a.pdf")])
+            check(app.pdf_cancel is not None and await wait_for(pilot, lambda: started == [1], 10), "PDF: úprava je obsadená hneď a beží")
+            app._pdf_work("split", [str(folder / "a.pdf")])
+            await pilot.pause(0.3)
+            check(started == [1] and shown.count("Pracujem…") >= 2, "PDF: druhá úprava počas behu sa nespustí")
+            await app.run_action("quit")
+            await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.Confirm), 10)
+            await pilot.pause(0.3)
+            check(isinstance(app.screen, rscc_tui.Confirm) and "PDF" in app.screen.title_text, "PDF: ukončenie počas úpravy pýta potvrdenie")
+            app.screen.query_one("#no", rscc_tui.Button).press()
+            await pilot.pause(0.3)
+            check(app.pdf_cancel is not None and not app.pdf_cancel.is_set() and not exited and not app.terminating, "PDF: „Počkať“ nič nezruší")
+            await app.run_action("quit")
+            await wait_for(pilot, lambda: isinstance(app.screen, rscc_tui.Confirm), 10)
+            await pilot.pause(0.3)
+            app.screen.query_one("#yes", rscc_tui.Button).press()
+            check(await wait_for(pilot, lambda: app.pdf_cancel is None and bool(exited), 20), "PDF: „Zrušiť a ukončiť“ zruší úpravu, počká na upratanie a ukončí appku")
+            check(not [pp for pp in folder.iterdir() if pp.name.startswith(".rsc-pack-")], "PDF: po zrušení nezostal pracovný priečinok")
+            # SIGTERM/SIGHUP: úlohy sa zrušia (druhý signál tvrdo) a appka sa ukončí po upratovaní
+            app.terminating = False
+            exited.clear()
+            app.mkv_cancel, app.pdf_cancel = rsc_mkv.Cancel(), threading.Event()
+            first, second = app.mkv_cancel, app.pdf_cancel
+            app.stop_media_jobs()
+            check(first.is_set() and second.is_set() and not first.hard.is_set() and app.terminating and not exited, "signál: úpravy MKV aj PDF sa zrušia, nástroj sa ešte nezabíja tvrdo")
+            app.stop_media_jobs(True)
+            check(first.hard.is_set(), "signál: druhý signál zabije nástroj hneď")
+            app.mkv_cancel = app.pdf_cancel = None
+            check(await wait_for(pilot, lambda: bool(exited), 5), "signál: appka sa ukončí, keď sa úlohy upracú")
+        finally:
+            app.exit, rsc_pdf.pdf_split = real_exit, real_split
+            app.notify = real_notify
+            app.terminating = False
+        await pilot.press("f10")
+    # obsluha SIGTERM a SIGHUP v rscc_tui.run: nainštaluje sa, zavolá stop_media_jobs (druhýkrát tvrdo) a po behu sa vráti pôvodná
+    calls: list[tuple] = []
+    real_run = rscc_tui.Commander.run
+
+    def fake_run(self, *a, **k):
+        class Loop:
+            def call_soon_threadsafe(self, function, *args):
+                calls.append((function.__name__, args))
+        self._loop = Loop()
+        os.kill(os.getpid(), signal.SIGTERM)
+        time.sleep(0.05)
+        self.terminating = True   # stop_media_jobs by to nastavil
+        os.kill(os.getpid(), signal.SIGHUP)
+        time.sleep(0.05)
+    before = (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP))
+    rscc_tui.Commander.run = fake_run
+    try:
+        rscc_tui.run([str(folder), str(other)], rscc)
+    finally:
+        rscc_tui.Commander.run = real_run
+    check(calls == [("stop_media_jobs", (False,)), ("stop_media_jobs", (True,))] and (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGHUP)) == before,
+          f"signál: SIGTERM a SIGHUP volajú stop_media_jobs (druhý tvrdo) a po behu sa obsluha vráti ({calls})")
 
 
 async def main() -> int:
@@ -1447,6 +1577,7 @@ async def main() -> int:
         saved = json.loads((work / "rscc-tui.json").read_text())
         check(saved["theme"] == "classic", "nastavenia sa uložia")
         check("default" not in saved, "panely nevymyslia predvoľbu „samotné rscc otvorí panely“ (otázka ostane)")
+        await busy_checks(work)
         if rsc_pdf_ready():
             await pdf_mkv_checks(work)
         else:

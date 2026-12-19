@@ -20,6 +20,7 @@ import shlex
 import shutil
 import socket
 import stat
+import signal
 import subprocess
 import sys
 import tempfile
@@ -658,6 +659,8 @@ EN = {
     "Zmenšiť…": "Reduce…",
     "Rozdeliť": "Split",
     "Úprava MKV ešte beží": "An MKV edit is still running",
+    "Úprava PDF ešte beží": "A PDF edit is still running",
+    "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "If you quit the app now, the edit is cancelled and unfinished files are deleted.",
     "Ak appku ukončíte teraz, úprava sa zruší a čiastočný súbor sa zmaže.": "If you quit the app now, the edit is cancelled and the partial file is deleted.",
     "Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "The ticked tracks are kept in a new file next to the original; the original stays.",
 }
@@ -3844,7 +3847,9 @@ class Commander(App):
         self.cast_screens: set = set()   # bežiace ovládania TV (stop pri konci)
         self.jobs: list[Job] = []
         self.shred_tasks: list[ShredTask] = []
-        self.mkv_cancel: threading.Event | None = None   # beží úprava MKV (Event ju zruší)
+        self.mkv_cancel: threading.Event | None = None   # úprava MKV je obsadená (nahrávanie stôp aj beh); Event ju zruší
+        self.pdf_cancel: threading.Event | None = None   # beží úprava PDF (Event ju zruší: pred ďalšou stranou, gs sa zabije)
+        self.terminating = False   # SIGTERM/SIGHUP už dorazil: úlohy sa zrušili, appka sa ukončí po upratovaní
         sort = self.settings.get("sort")
         self.start_sort = (sort[0], bool(sort[1])) if isinstance(sort, list) and len(sort) == 2 \
             and sort[0] in ("name", "ext", "size", "mtime") else ("name", False)
@@ -5151,27 +5156,56 @@ class Commander(App):
                              lambda yes: self._pdf_work("split", paths) if yes else None)
         self.call_from_thread(ask)
 
-    @work(thread=True, group="pdf", description="PDF")
     def _pdf_work(self, action: str, paths: list[str], pages: str = "", angle: int = 0, quality: str = "medium", secret: Secret | None = None) -> None:
+        """Obsadí úpravu PDF hneď (v hlavnom vlákne) a spustí ju na pozadí; keď už jedna beží, len to oznámi."""
+        if self.pdf_cancel is not None or self.terminating:
+            self.notify(T("Pracujem…"), severity="warning", markup=False)
+            if secret:
+                secret.value = ""
+            return
+        cancel = self.pdf_cancel = threading.Event()
+        try:
+            self._pdf_run(cancel, action, paths, pages, angle, quality, secret)
+        except BaseException:
+            self.pdf_cancel = None
+            raise
+
+    @work(thread=True, group="pdf", description="PDF")
+    def _pdf_run(self, cancel: threading.Event, action: str, paths: list[str], pages: str = "", angle: int = 0, quality: str = "medium",
+                 secret: Secret | None = None) -> None:
+        try:
+            self._pdf_body(cancel, action, paths, pages, angle, quality, secret)
+        finally:
+            self.pdf_cancel = None   # vždy sa uvoľní (aj po výnimke), inak by sa appka nedala ukončiť bez otázky
+
+    def _pdf_body(self, cancel: threading.Event, action: str, paths: list[str], pages: str, angle: int, quality: str,
+                  secret: Secret | None) -> None:
         engine = core.pdf_engine()
         password = secret.value if secret else ""
         self.call_from_thread(self.status, T("Pracujem…"))
         made: list[str] = []
         errors: list[str] = []
+        cancelled = False
         for path in paths:
+            if cancel.is_set():
+                cancelled = True
+                break
             try:
                 if action == "split":
-                    made += engine.pdf_split([path])
+                    made += engine.pdf_split([path], cancel)
                 elif action == "extract":
                     made += engine.pdf_extract([path], pages)
                 elif action == "rotate":
                     made += engine.pdf_rotate([path], angle, pages)
                 elif action == "compress":
-                    made += engine.pdf_compress([path], quality)
+                    made += engine.pdf_compress([path], quality, cancel)
                 elif action == "lock":
                     made += engine.pdf_lock([path], password)
                 else:
                     made += engine.pdf_unlock([path], password)
+            except engine.PdfCancelled:
+                cancelled = True
+                break
             except (RuntimeError, OSError) as problem:
                 errors.append(str(problem))
             except Exception:   # noqa: BLE001 – text cudzej výnimky (aj argv, heslo) sa nikdy nezobrazí
@@ -5180,6 +5214,8 @@ class Commander(App):
         if secret:
             secret.value = ""
         self.call_from_thread(self.status, "")
+        if cancelled:
+            self.call_from_thread(self.notify, T("Zrušené."), markup=False)
         for text in errors:
             self.call_from_thread(self.notify, core.safe(text), severity="error", markup=False, timeout=12)
         if made:
@@ -5198,35 +5234,52 @@ class Commander(App):
         if len(paths) != 1:
             self.notify(T("Označte jeden súbor MKV."), severity="warning", markup=False)
             return
-        if self.mkv_cancel is not None:
+        if self.mkv_cancel is not None or self.terminating:
             self.notify(T("Pracujem…"), severity="warning", markup=False)
             return
         if not core.mkv_tool("mkvmerge") or not core.mkv_tool("mkvextract"):
             self.notify(core.mkv_missing(), severity="error", markup=False, timeout=12)
             return
-        self._mkv_load(paths[0])
-
-    @work(thread=True, group="mkv")
-    def _mkv_load(self, path: str) -> None:
-        mkv = core.mkv_engine()
-        self.call_from_thread(self.status, T("Pracujem…"))
+        # Obsadené hneď (v hlavnom vlákne), nie až v pracovnom: druhé F9 → MKV počas nahrávania stôp alebo okna s výberom
+        # tak nespustí druhú úpravu a ukončenie appky vie, že niečo beží. Uvoľní sa na každej ceste von.
+        self.mkv_cancel = core.mkv_engine().Cancel()
         try:
-            tracks = mkv.load_tracks(core.mkv_tool("mkvmerge"), path)
-        except (mkv.MkvError, OSError) as problem:
-            self.call_from_thread(self.status, "")
-            self.call_from_thread(self.notify, core.safe(str(problem)), severity="error", markup=False)
-            return
-        self.call_from_thread(self.status, "")
-
-        def picked(answer) -> None:
-            if answer:
-                self._mkv_work(path, tracks, answer["mode"], answer["ids"])
-        self.call_from_thread(self.push_screen, MkvScreen(os.path.basename(path), tracks), picked)
+            self._mkv_load(paths[0], self.mkv_cancel)
+        except BaseException:
+            self.mkv_cancel = None
+            raise
 
     @work(thread=True, group="mkv")
-    def _mkv_work(self, path: str, tracks: list[dict], mode: str, ids: list[int]) -> None:
+    def _mkv_load(self, path: str, cancel: threading.Event) -> None:
         mkv = core.mkv_engine()
-        cancel = threading.Event()
+        handed_over = False
+        try:
+            self.call_from_thread(self.status, T("Pracujem…"))
+            try:
+                tracks = mkv.load_tracks(core.mkv_tool("mkvmerge"), path, cancel)
+            except (mkv.MkvError, OSError) as problem:
+                self.call_from_thread(self.status, "")
+                if not cancel.is_set():
+                    self.call_from_thread(self.notify, core.safe(str(problem)), severity="error", markup=False)
+                return
+            self.call_from_thread(self.status, "")
+            if cancel.is_set():
+                return
+
+            def picked(answer) -> None:
+                if answer:
+                    self._mkv_work(path, tracks, answer["mode"], answer["ids"], cancel)
+                else:
+                    self.mkv_cancel = None   # okno zrušené (Zrušiť, Esc): úprava je voľná
+            self.call_from_thread(self.push_screen, MkvScreen(os.path.basename(path), tracks), picked)
+            handed_over = True
+        finally:
+            if not handed_over:
+                self.mkv_cancel = None
+
+    @work(thread=True, group="mkv")
+    def _mkv_work(self, path: str, tracks: list[dict], mode: str, ids: list[int], cancel: threading.Event) -> None:
+        mkv = core.mkv_engine()
         self.mkv_cancel = cancel
 
         def progress(percent: int) -> None:
@@ -5711,22 +5764,15 @@ class Commander(App):
         self.push_screen(Ask(T("Heslo"), label, "", "OK", password=True, save_label=save), answered)
 
     def action_quit(self) -> None:
+        if self.pdf_cancel is not None:
+            self.push_screen(Confirm(T("Úprava PDF ešte beží"), T("Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú."),
+                                     T("Zrušiť a ukončiť"), danger=True, no=T("Počkať")),
+                             lambda yes: self.stop_media_jobs() if yes else None)
+            return
         if self.mkv_cancel is not None:
-            def mkv_answer(yes) -> None:
-                if not yes:
-                    return
-                if self.mkv_cancel is not None:
-                    self.mkv_cancel.set()
-                deadline = time.monotonic() + 15
-
-                def poll() -> None:  # mkvmerge sa zruší a čiastočné súbory sa zmažú; slučku neblokujeme
-                    if self.mkv_cancel is None or time.monotonic() >= deadline:
-                        self.finish()
-                    else:
-                        self.set_timer(0.1, poll)
-                poll()
             self.push_screen(Confirm(T("Úprava MKV ešte beží"), T("Ak appku ukončíte teraz, úprava sa zruší a čiastočný súbor sa zmaže."),
-                                     T("Zrušiť a ukončiť"), danger=True, no=T("Počkať")), mkv_answer)
+                                     T("Zrušiť a ukončiť"), danger=True, no=T("Počkať")),
+                             lambda yes: self.stop_media_jobs() if yes else None)
             return
         shreds = [t for t in self.shred_tasks if t.active]
         if shreds:
@@ -5760,6 +5806,28 @@ class Commander(App):
         self.push_screen(Confirm(T("Koniec"), T("Prenosy ešte bežia alebo čakajú (%d). Ukončiť a zrušiť ich?") % len(active),
                                  T("Ukončiť"), danger=True), answered)
 
+    def stop_media_jobs(self, hard: bool = False) -> None:
+        """Zruší úpravu MKV a PDF a ukončí appku, keď sa upracú (najviac 15 s; potom sa appka ukončí aj tak a Python počká na
+        pracovné vlákna, ktoré po zrušení čoskoro skončia). Slučku neblokuje. `hard`: nástroj sa zabije hneď (druhý signál)."""
+        first = not self.terminating
+        self.terminating = True
+        for cancel in (self.mkv_cancel, self.pdf_cancel):
+            if cancel is not None:
+                if hard and hasattr(cancel, "kill"):
+                    cancel.kill()
+                else:
+                    cancel.set()
+        if not first:
+            return   # už sa čaká na upratovanie
+        deadline = time.monotonic() + 15
+
+        def poll() -> None:
+            if (self.mkv_cancel is None and self.pdf_cancel is None) or time.monotonic() >= deadline:
+                self.finish()
+            else:
+                self.set_timer(0.1, poll)
+        poll()
+
     def finish(self) -> None:
         for screen in list(self.cast_screens):
             screen.shutdown(wait=True)   # TV sa zastaví a server zavrie, kým rscc končí
@@ -5792,5 +5860,30 @@ def run(paths: list[str], module) -> int:
 
     left = resolve(paths[0] if paths else None, usable(saved.get("left")) or os.getcwd())
     right = resolve(paths[1] if len(paths) > 1 else None, usable(saved.get("right")) or str(Path.home()))
-    Commander(left, right).run()
+    app = Commander(left, right)
+
+    def on_signal(_number, _frame) -> None:
+        """SIGTERM/SIGHUP (zatvorenie terminálu, kill): úpravy MKV a PDF sa zrušia a upracú (Textual signály sám nerieši), potom
+        sa appka ukončí; druhý signál zabije nástroj hneď."""
+        loop = getattr(app, "_loop", None)
+        if loop is None:
+            raise SystemExit(core.EXIT_INTERRUPTED)
+        hard = app.terminating
+        loop.call_soon_threadsafe(app.stop_media_jobs, hard)
+    previous = {}
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        if number is not None:
+            try:
+                previous[number] = signal.signal(number, on_signal)
+            except (ValueError, OSError):
+                pass
+    try:
+        app.run()
+    finally:
+        for number, handler in previous.items():
+            try:
+                signal.signal(number, handler if handler is not None else signal.SIG_DFL)
+            except (ValueError, OSError):
+                pass
     return core.EXIT_OK
