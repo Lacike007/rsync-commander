@@ -2228,7 +2228,11 @@
 "Rozdeliť": "Diviser",
 "Úprava MKV ešte beží": "Une modification MKV est encore en cours",
 "Ak appku ukončíte teraz, úprava sa zruší a čiastočný súbor sa zmaže.": "Si vous quittez l’appli maintenant, la modification sera annulée et le fichier partiel supprimé.",
-"Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "Les pistes cochées sont conservées dans un nouveau fichier à côté de l’original ; l’original reste."
+"Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "Les pistes cochées sont conservées dans un nouveau fichier à côté de l’original ; l’original reste.",
+"Na disku nie je dosť voľného miesta na uloženie upraveného súboru (treba aspoň %@, voľné je %@).": "Il n’y a pas assez d’espace libre sur le disque pour enregistrer le fichier modifié (au moins %@ nécessaires, %@ libres).",
+"Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.": "Le disque n’a plus d’espace libre : la modification a été arrêtée et le fichier partiel supprimé.",
+"Úprava PDF ešte beží": "Une modification de PDF est encore en cours",
+"Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Si vous quittez l’application maintenant, la modification sera annulée et les fichiers inachevés supprimés."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4459,7 +4463,11 @@
 "Rozdeliť": "Dividir",
 "Úprava MKV ešte beží": "Una edición MKV sigue en curso",
 "Ak appku ukončíte teraz, úprava sa zruší a čiastočný súbor sa zmaže.": "Si cierra la aplicación ahora, la edición se cancelará y el archivo parcial se borrará.",
-"Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "Las pistas marcadas se conservan en un archivo nuevo junto al original; el original se queda."
+"Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "Las pistas marcadas se conservan en un archivo nuevo junto al original; el original se queda.",
+"Na disku nie je dosť voľného miesta na uloženie upraveného súboru (treba aspoň %@, voľné je %@).": "No hay suficiente espacio libre en el disco para guardar el archivo editado (hacen falta al menos %@, hay %@ libres).",
+"Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.": "Se acabó el espacio libre en el disco: la edición se detuvo y el archivo parcial se eliminó.",
+"Úprava PDF ešte beží": "Aún se está editando un PDF",
+"Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Si cierra la aplicación ahora, la edición se cancelará y los archivos sin terminar se eliminarán."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -6690,7 +6698,11 @@
 "Rozdeliť": "Rozdělit",
 "Úprava MKV ešte beží": "Úprava MKV ještě běží",
 "Ak appku ukončíte teraz, úprava sa zruší a čiastočný súbor sa zmaže.": "Pokud aplikaci ukončíte teď, úprava se zruší a částečný soubor se smaže.",
-"Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "Zaškrtnuté stopy se ponechají v novém souboru vedle originálu; originál zůstane."
+"Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "Zaškrtnuté stopy se ponechají v novém souboru vedle originálu; originál zůstane.",
+"Na disku nie je dosť voľného miesta na uloženie upraveného súboru (treba aspoň %@, voľné je %@).": "Na disku není dost volného místa pro uložení upraveného souboru (potřeba alespoň %@, volné je %@).",
+"Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.": "Na disku došlo volné místo, úprava se zastavila a částečný soubor se smazal.",
+"Úprava PDF ešte beží": "Úprava PDF ještě běží",
+"Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Pokud aplikaci ukončíte teď, úprava se zruší a nedokončené soubory se smažou."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -8921,6 +8933,10 @@
 "Rozdeliť": "Podziel",
 "Úprava MKV ešte beží": "Edycja MKV jeszcze trwa",
 "Ak appku ukončíte teraz, úprava sa zruší a čiastočný súbor sa zmaže.": "Jeśli zamkniesz aplikację teraz, edycja zostanie anulowana, a plik częściowy usunięty.",
-"Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "Zaznaczone ścieżki zostaną w nowym pliku obok oryginału; oryginał zostaje."
+"Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "Zaznaczone ścieżki zostaną w nowym pliku obok oryginału; oryginał zostaje.",
+"Na disku nie je dosť voľného miesta na uloženie upraveného súboru (treba aspoň %@, voľné je %@).": "Na dysku nie ma dość wolnego miejsca, aby zapisać zmieniony plik (potrzeba co najmniej %@, wolne jest %@).",
+"Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.": "Na dysku zabrakło wolnego miejsca: edycja została zatrzymana, a plik częściowy usunięty.",
+"Úprava PDF ešte beží": "Edycja PDF jeszcze trwa",
+"Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Jeśli zamkniesz aplikację teraz, edycja zostanie anulowana, a niedokończone pliki usunięte."
 }
 }

@@ -2513,5 +2513,9 @@
  "Rozdeliť": "Rozdělit",
  "Úprava MKV ešte beží": "Úprava MKV ještě běží",
  "Ak appku ukončíte teraz, úprava sa zruší a čiastočný súbor sa zmaže.": "Pokud aplikaci ukončíte teď, úprava se zruší a částečný soubor se smaže.",
- "Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "Zaškrtnuté stopy se ponechají v novém souboru vedle originálu; originál zůstane."
+ "Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "Zaškrtnuté stopy se ponechají v novém souboru vedle originálu; originál zůstane.",
+ "Na disku nie je dosť voľného miesta na uloženie upraveného súboru (treba aspoň %@, voľné je %@).": "Na disku není dost volného místa pro uložení upraveného souboru (potřeba alespoň %@, volné je %@).",
+ "Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.": "Na disku došlo volné místo, úprava se zastavila a částečný soubor se smazal.",
+ "Úprava PDF ešte beží": "Úprava PDF ještě běží",
+ "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Pokud aplikaci ukončíte teď, úprava se zruší a nedokončené soubory se smažou."
 }

@@ -2513,5 +2513,9 @@
  "Rozdeliť": "Dividir",
  "Úprava MKV ešte beží": "Una edición MKV sigue en curso",
  "Ak appku ukončíte teraz, úprava sa zruší a čiastočný súbor sa zmaže.": "Si cierra la aplicación ahora, la edición se cancelará y el archivo parcial se borrará.",
- "Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "Las pistas marcadas se conservan en un archivo nuevo junto al original; el original se queda."
+ "Zaškrtnuté stopy sa ponechajú v novom súbore vedľa originálu; originál ostane.": "Las pistas marcadas se conservan en un archivo nuevo junto al original; el original se queda.",
+ "Na disku nie je dosť voľného miesta na uloženie upraveného súboru (treba aspoň %@, voľné je %@).": "No hay suficiente espacio libre en el disco para guardar el archivo editado (hacen falta al menos %@, hay %@ libres).",
+ "Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.": "Se acabó el espacio libre en el disco: la edición se detuvo y el archivo parcial se eliminó.",
+ "Úprava PDF ešte beží": "Aún se está editando un PDF",
+ "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Si cierra la aplicación ahora, la edición se cancelará y los archivos sin terminar se eliminarán."
 }

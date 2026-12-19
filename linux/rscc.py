@@ -2948,6 +2948,16 @@ def result_lines(command: str, results: list[dict], as_json: bool) -> int:
 
 
 def cmd_pdf(args: list[str]) -> int:
+    old = terminate_as_interrupt()   # SIGTERM a SIGHUP ako Ctrl+C: nástroj sa zabije, pracovné priečinky a súbor s heslom sa zmažú
+    try:
+        return cmd_pdf_main(args)
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    finally:
+        restore_signals(old)
+
+
+def cmd_pdf_main(args: list[str]) -> int:
     refuse_password_arguments(args)
     if args[:1] in (["--help"], ["-h"], ["help"]) or (args and args[0] in PDF_ACTIONS and {"--help", "-h"} & set(args[1:])):
         print(help_text("pdf"))
@@ -3053,6 +3063,8 @@ MKV_EN = {
     "mkvextract skončil s chybou %d": "mkvextract ended with error %d",
     "Na úpravu zvukových stôp a titulkov v súboroch MKV treba MKVToolNix.": "Editing audio tracks and subtitles in MKV files needs MKVToolNix.",
     "MKVToolNix (licencia GPL) appka nepribaľuje, len ho spúšťa.": "The app does not bundle MKVToolNix (GPL licence), it only runs it.",
+    "Na disku nie je dosť voľného miesta na uloženie upraveného súboru (treba aspoň %s, voľné je %s).": "There is not enough free space on the disk to save the edited file (at least %s needed, %s free).",
+    "Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.": "The disk ran out of free space, the edit was stopped and the partial file was deleted.",
     "Video": "Video", "Zvuk": "Audio", "Titulky": "Subtitles", "Predvolená": "Default", "vynútená": "forced",
 }
 
@@ -3060,6 +3072,7 @@ MKV_EN = {
 def mkv_engine():
     import rsc_mkv
     rsc_mkv.T = T
+    rsc_mkv.human_size = human_size
     EN.update(MKV_EN)
     return rsc_mkv
 
@@ -3127,7 +3140,8 @@ def tracks_by_language(text: str, kind: str, tracks: list[dict], codes: dict) ->
 
 def mkv_run(function):
     """Beh v pozadí s priebehom; Ctrl+C zruší prácu mkvmerge a počká, kým sa upracú čiastočné súbory."""
-    cancel = threading.Event()
+    import rsc_mkv
+    cancel = rsc_mkv.Cancel()
     box: dict = {}
     out = Out()
 
@@ -3141,13 +3155,18 @@ def mkv_run(function):
         except Exception as error:  # noqa: BLE001 – ohlási sa ako chyba súboru
             box["error"] = error
     worker = threading.Thread(target=work, daemon=True)
-    worker.start()
     try:
+        worker.start()
         while worker.is_alive():
             worker.join(0.2)
-    except KeyboardInterrupt:
+    except KeyboardInterrupt:   # Ctrl+C, SIGTERM, SIGHUP (terminate_as_interrupt)
         cancel.set()
-        worker.join(15)
+        for limit in (15, 10, 10):
+            try:   # ďalší signál počas upratovania: nástroj sa zabije hneď (celá skupina), pracovný priečinok sa aj tak zmaže
+                worker.join(limit)
+                break
+            except KeyboardInterrupt:
+                cancel.kill()
         out.end_live()
         raise
     out.end_live()
@@ -3157,6 +3176,16 @@ def mkv_run(function):
 
 
 def cmd_mkv(args: list[str]) -> int:
+    old = terminate_as_interrupt()   # SIGTERM a SIGHUP ako Ctrl+C: mkvmerge (vlastná skupina procesov) sa zastaví, čiastočné súbory sa zmažú
+    try:
+        return cmd_mkv_main(args)
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    finally:
+        restore_signals(old)
+
+
+def cmd_mkv_main(args: list[str]) -> int:
     if args[:1] in (["--help"], ["-h"], ["help"]) or (args and args[0] in ("info", "keep", "subs") and {"--help", "-h"} & set(args[1:])):
         print(help_text("mkv"))
         return EXIT_OK

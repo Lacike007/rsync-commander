@@ -31,6 +31,16 @@ from typing import Callable
 
 T: Callable[[str], str] = lambda text: text  # noqa: E731
 
+
+def human_size(size: int) -> str:
+    """Veľkosť ako „1,5 GB“ (SI); volajúci si nastaví vlastné formátovanie (rsc_mkv.human_size = …)."""
+    value, unit = float(size), "B"
+    for unit in ("B", "kB", "MB", "GB", "TB"):
+        if value < 1000 or unit == "TB":
+            break
+        value /= 1000
+    return f"{int(value)} B" if unit == "B" else f"{value:.1f} {unit}"
+
 EXTENSIONS = (".mkv", ".mka", ".mks", ".webm")
 IDENTIFY_TIMEOUT = 60.0
 IDENTIFY_MAX_OUTPUT = 16 << 20
@@ -59,6 +69,30 @@ CODE2 = {c3: c2 for c2, c3s in _LANGS.items() for c3 in c3s.split()}
 
 class MkvError(Exception):
     """Čitateľná správa pre používateľa."""
+
+
+class Cancel(threading.Event):
+    """Zrušenie práce: `set()` = pokojné (nástroj dostane SIGTERM, po KILL_AFTER SIGKILL); `kill()` = hneď SIGKILL celej skupiny
+    (druhé Ctrl+C alebo SIGTERM počas upratovania). Pracovný priečinok sa zmaže v oboch prípadoch."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.hard = threading.Event()
+
+    def kill(self) -> None:
+        self.hard.set()
+        self.set()
+
+
+class _Either:
+    """Zrušenie používateľom alebo vlastná poistka (málo miesta na disku); `hard` preberá od používateľa."""
+
+    def __init__(self, user: threading.Event | None, own: threading.Event) -> None:
+        self.user, self.own = user, own
+        self.hard = getattr(user, "hard", None)
+
+    def is_set(self) -> bool:
+        return self.own.is_set() or (self.user is not None and self.user.is_set())
 
 
 def is_mkv(path: str) -> bool:
@@ -230,11 +264,15 @@ def _sweep_one_fd(pfd: int, name: str, max_age: float, now: float) -> bool:
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or now - info.st_mtime < max_age:
             return False
         entries = []
+        newest = info.st_mtime
         with os.scandir(dfd) as scan:
             for entry in scan:
                 if not entry.is_file(follow_symlinks=False):
                     return False
                 entries.append(entry.name)
+                newest = max(newest, entry.stat(follow_symlinks=False).st_mtime)
+        if now - newest < max_age:
+            return False   # bežiaca úloha tam ešte zapisuje (výstup mkvmerge sa mení stále)
         if not entries or WORK_MARKER not in entries or WORK_KEEP in entries:
             return False
         if any(n != WORK_MARKER and os.path.splitext(n)[1].lower() not in WORK_EXTENSIONS for n in entries):
@@ -300,11 +338,15 @@ def _sweep_one_path(path: str, max_age: float, now: float) -> bool:
     if not stat.S_ISDIR(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()) or now - info.st_mtime < max_age:
         return False
     entries = []
+    newest = info.st_mtime
     with os.scandir(path) as scan:
         for entry in scan:
             if not entry.is_file(follow_symlinks=False):
                 return False
             entries.append(entry.name)
+            newest = max(newest, entry.stat(follow_symlinks=False).st_mtime)
+    if now - newest < max_age:
+        return False
     if not entries or WORK_MARKER not in entries or WORK_KEEP in entries:
         return False
     if any(n != WORK_MARKER and os.path.splitext(n)[1].lower() not in WORK_EXTENSIONS for n in entries):
@@ -453,7 +495,14 @@ def run_gui(args: list[str], progress: Callable[[int], None] | None = None,
         if cancel is not None and cancel.is_set():
             cancelled = True
             _kill_group(process, signal.SIGTERM)
-            if not _wait_exit(process, KILL_AFTER):
+            hard = getattr(cancel, "hard", None)
+            end = time.monotonic() + KILL_AFTER
+            exited = False
+            while not (hard is not None and hard.is_set()) and time.monotonic() < end:
+                if _wait_exit(process, 0.05):
+                    exited = True
+                    break
+            if not exited and not _wait_exit(process, 0):
                 _kill_group(process)
             break
     _kill_group(process)   # zvyšky skupiny (podprocesy) – PRED zberom vedúceho
@@ -463,6 +512,41 @@ def run_gui(args: list[str], progress: Callable[[int], None] | None = None,
     if cancel is not None and cancel.is_set():
         cancelled = True   # zrušené tesne po skončení: výsledok sa zahodí (rovnako ako v Swifte)
     return process.returncode, warnings, errors, cancelled
+
+
+def _match_mode(source: str, result: str) -> None:
+    """Výsledok dostane práva originálu (len čítanie a zápis), aby z privátneho filmu nevznikla otvorenejšia kópia (mkvmerge
+    píše podľa umask). Len POSIX; zlyhanie (FAT, exFAT, sieťový disk) úlohu nezruší."""
+    if os.name != "posix":
+        return
+    try:
+        os.chmod(result, stat.S_IMODE(os.stat(source).st_mode) & 0o666)
+    except OSError:
+        pass
+
+
+def free_space(folder: str) -> int | None:
+    """Voľné miesto v bajtoch, alebo None, keď nie je spoľahlivo známe: chyba alebo pripojenie, ktoré hlási celkovú veľkosť 0
+    (niektoré sieťové a virtuálne disky). Celkom > 0 a voľné 0 je naozaj plný disk (0)."""
+    try:
+        usage = shutil.disk_usage(folder)
+    except OSError:
+        return None
+    return usage.free if usage.total > 0 else None
+
+
+def _space_margin(source_size: int) -> int:
+    """Pod touto rezervou voľného miesta sa úprava zastaví skôr, než disk celkom zaplní."""
+    return max(16 << 20, min(256 << 20, source_size // 50))
+
+
+def output_bound(source_size: int, tracks: list[dict], keep_ids) -> int | None:
+    """Horná hranica veľkosti výstupu, ak sa dá spoľahlivo určiť: keď sa neodstráni žiadna stopa, výstup nie je väčší ako
+    originál plus réžia kontajnera (2 % + 32 MB). Keď sa niečo odstráni, veľkosť stôp nepoznáme (mkvmerge -J ju nedáva), takže
+    None – vtedy stráži priebeh (poistka pri nízkom mieste) a jasná chyba pri plnom disku, nie odhad, ktorý by zbytočne odmietol úpravu."""
+    if {t["id"] for t in tracks} <= set(keep_ids) and source_size > 0:
+        return source_size + source_size // 50 + (32 << 20)
+    return None
 
 
 def _remove(*paths: str) -> None:
@@ -487,7 +571,16 @@ def _make_workdir(folder: str) -> str:
 
 
 def _remove_workdir(path: str) -> None:
-    shutil.rmtree(path, ignore_errors=True)
+    """Zmaže pracovný priečinok aj vtedy, keď počas mazania príde ďalší signál: mazanie sa dokončí, až potom sa prerušenie zopakuje."""
+    interrupted = None
+    for _ in range(50):
+        try:
+            shutil.rmtree(path, ignore_errors=True)
+            break
+        except KeyboardInterrupt as stop:
+            interrupted = stop
+    if interrupted is not None:
+        raise interrupted
 
 
 _RENAME_NOREPLACE = 1
@@ -630,25 +723,51 @@ def remux(mkvmerge: str, src: str, tracks: list[dict], keep_ids, default_ids,
         return result
     out = free_output(src)
     try:
+        source_size = os.path.getsize(src)
+    except OSError:
+        source_size = 0
+    bound, free = output_bound(source_size, tracks, keep_ids), free_space(os.path.dirname(out))
+    if bound is not None and free is not None and free < bound:
+        result["error"] = T("Na disku nie je dosť voľného miesta na uloženie upraveného súboru (treba aspoň %s, voľné je %s).") % (human_size(bound), human_size(free))
+        return result
+    try:
         work = _make_workdir(os.path.dirname(out))
     except OSError as error:
         result["error"] = str(error)
         return result
     part = os.path.join(work, "out" + os.path.splitext(out)[1])
     keep_work = False
+    full = threading.Event()   # poistka: voľné miesto kleslo pod rezervu → úprava sa zastaví a čiastočný súbor sa zmaže
+    margin = _space_margin(source_size)
+
+    def watched(percent: int) -> None:
+        if progress:
+            progress(percent)
+        left = free_space(work)
+        if left is not None and left < margin:
+            full.set()
+
+    def disk_is_full() -> bool:
+        left = free_space(work)
+        return full.is_set() or (left is not None and left < margin)
     try:
         try:
-            code, warnings, errors, cancelled = run_gui(remux_args(mkvmerge, src, part, tracks, keep_ids, default_ids), progress, cancel)
+            code, warnings, errors, cancelled = run_gui(remux_args(mkvmerge, src, part, tracks, keep_ids, default_ids), watched, _Either(cancel, full))
         except OSError as error:
             result["error"] = str(error)
             return result
         result["warnings"] = warnings
+        if full.is_set() and not (cancel is not None and cancel.is_set()):
+            result["error"] = T("Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.")
+            return result
         if cancelled:
             result["cancelled"] = True
             return result
         if code not in (0, 1) or not os.path.isfile(part):
-            result["error"] = " ".join(errors) or T("mkvmerge skončil s chybou %d") % code
+            result["error"] = T("Na disku došlo voľné miesto, úprava sa zastavila a čiastočný súbor sa zmazal.") if disk_is_full() \
+                else " ".join(errors) or T("mkvmerge skončil s chybou %d") % code
             return result
+        _match_mode(src, part)
         try:
             final = _publish(part, out)
         except MkvError as error:
@@ -693,6 +812,10 @@ def extract(mkvextract: str, src: str, tracks: list[dict], ids, progress: Callab
         if code not in (0, 1) or not all(os.path.isfile(p) for _, p in tmp_targets):
             result["error"] = " ".join(errors) or T("mkvextract skončil s chybou %d") % code
             return result
+        for _, tmp in tmp_targets:
+            _match_mode(src, tmp)
+            if tmp.endswith(".idx"):
+                _match_mode(src, tmp[:-3] + "sub")
         try:
             for (_, tmp), (_, path) in zip(tmp_targets, targets):
                 final = _publish_numbered(tmp, path)
