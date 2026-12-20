@@ -1,3 +1,4 @@
+#if os(macOS)
 import Foundation
 
 /// Vysunutie disku so všetkými zväzkami toho istého fyzického disku (ako vo Finderi): zoskupenie je čistá funkcia,
@@ -220,3 +221,4 @@ enum EjectGroup {
         return failures
     }
 }
+#endif

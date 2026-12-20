@@ -3613,12 +3613,14 @@ if let flag = modeFlag("--wipe-device") {
 //   --label-device <diskNsM> <meno> <odtlačok>
 //                                          JSON {"ok":true,"name":…} alebo {"ok":false,"error":…}; odtlačok z --label-list musí sedieť
 // Vysunutie disku so všetkými zväzkami toho istého disku: --eject-selftest (čisté zoskupenie, falošný diskutil)
+#if os(macOS)
 if modeFlag("--eject-selftest") != nil {
     let failures = EjectGroup.selfTest()
     for failure in failures { print("FAIL \(failure)") }
     print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
     exit(failures.isEmpty ? 0 : 1)
 }
+#endif
 if modeFlag("--label-selftest") != nil {
     let failures = DeviceLabel.selfTest()
     for failure in failures { print("FAIL \(failure)") }
