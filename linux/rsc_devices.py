@@ -490,17 +490,31 @@ class EjectGroup:
         return value is True or str(value).strip().lower() in ("1", "true")
 
     @staticmethod
+    def _device_path(node: dict) -> str:
+        """Cesta zariadenia z lsblk (stĺpec PATH); bez nej /dev/mapper/NAME pre šifrované a LVM zväzky, inak /dev/NAME."""
+        path = node.get("path")
+        if path:
+            return str(path)
+        name = node.get("name", "")
+        return ("/dev/mapper/" if node.get("type") in ("crypt", "lvm") or str(node.get("type", "")).startswith("lvm") else "/dev/") + name
+
+    @staticmethod
     def _walk(node: dict, disk: str):
-        """(názov zariadenia, prípojný bod) všetkých pripojených potomkov disku (oddiely, LVM, šifrované zväzky)."""
+        """(cesta zariadenia, prípojný bod) všetkých pripojených potomkov disku (oddiely, LVM, šifrované zväzky)."""
         for mount in [m for m in (node.get("mountpoints") or [node.get("mountpoint")]) if m]:
-            yield node.get("name", ""), mount
+            yield EjectGroup._device_path(node), mount
         for child in node.get("children") or []:
             yield from EjectGroup._walk(child, disk)
 
     @staticmethod
-    def linux_siblings(lsblk_json: str, root: str) -> tuple[str, list[dict]]:
-        """(fyzický disk, ostatné pripojené zväzky toho disku) pre `root`. Prázdny zoznam = nič sa nenavrhuje: disk nie je
-        vymeniteľný/zasúvací, `root` na ňom nie je, alebo je jediný. Zväzky len pod /media, /run/media, /mnt."""
+    def _title(mount: str) -> str:
+        return os.path.basename(mount.rstrip("/")) or mount
+
+    @staticmethod
+    def linux_group(lsblk_json: str, root: str) -> tuple[str, list[dict]]:
+        """(fyzický disk, VŠETKY pripojené zväzky toho disku vrátane `root`) alebo ("", []). Skupina sa nevytvorí (= vysunie sa
+        len jeden zväzok), ak disk nie je vymeniteľný/zasúvací, `root` na ňom nie je, alebo je ktorýkoľvek pripojený zväzok disku
+        (aj vnorený – LUKS, LVM) mimo /media, /run/media, /mnt alebo je to systémový prípojný bod či swap: neznáme = bez skupiny."""
         import json
         try:
             devices = json.loads(lsblk_json).get("blockdevices") or []
@@ -512,16 +526,24 @@ class EjectGroup:
             mounts = list(EjectGroup._walk(disk, disk.get("name", "")))
             if not any(m == root for _n, m in mounts):
                 continue
-            others = [{"mount": m, "device": n, "title": os.path.basename(m.rstrip("/")) or m}
-                      for n, m in mounts if m != root and m.startswith(EjectGroup.REMOVABLE_MOUNTS)]
+            if not all(m.startswith(EjectGroup.REMOVABLE_MOUNTS) for _n, m in mounts):
+                return "", []
             seen: set[str] = set()
-            unique = [o for o in others if not (o["mount"] in seen or seen.add(o["mount"]))]
+            unique = [{"mount": m, "device": n, "title": EjectGroup._title(m)} for n, m in mounts
+                      if not (m in seen or seen.add(m))]
             return disk.get("name", ""), sorted(unique, key=lambda o: o["mount"])
         return "", []
 
     @staticmethod
+    def linux_siblings(lsblk_json: str, root: str) -> tuple[str, list[dict]]:
+        """(fyzický disk, ostatné pripojené zväzky toho disku) pre `root`; prázdny zoznam = nič sa nenavrhuje."""
+        disk, volumes = EjectGroup.linux_group(lsblk_json, root)
+        return disk, [v for v in volumes if v["mount"] != root]
+
+    # Windows eject-all is not wired yet (windows_siblings is unused).
+    @staticmethod
     def windows_siblings(partitions: list[dict], root: str) -> list[dict]:
-        """Ostatné zväzky toho istého fyzického disku. `partitions`: [{"disk": číslo, "letter": "E", "label": …, "removable": bool}]
+        """(Zatiaľ nepoužité: vysunutie všetkých zväzkov na Windows nie je zapojené.) Ostatné zväzky toho istého fyzického disku. `partitions`: [{"disk": číslo, "letter": "E", "label": …, "removable": bool}]
         (z Get-Partition/Get-Volume podľa DiskNumber); `root` je „E:\\“. Len vymeniteľné disky a len zväzky s písmenom."""
         letter = root[:1].upper()
         mine = next((p for p in partitions if str(p.get("letter", "")).upper() == letter), None)
@@ -529,6 +551,16 @@ class EjectGroup:
             return []
         return [p for p in partitions if p.get("disk") == mine.get("disk") and p.get("letter") and str(p["letter"]).upper() != letter
                 and p.get("removable")]
+
+    @staticmethod
+    def _dev(device: str) -> str:
+        return device if device.startswith("/dev/") else "/dev/" + device
+
+    @staticmethod
+    def same_group(confirmed_disk: str, confirmed: list[dict], disk: str, now: list[dict]) -> bool:
+        """Je skupina zistená znova po potvrdení presne tá, ktorú používateľ potvrdil (disk, prípojné body, zariadenia)?"""
+        key = lambda vs: sorted((v["mount"], v["device"]) for v in vs)  # noqa: E731
+        return bool(confirmed) and confirmed_disk == disk and key(confirmed) == key(now)
 
     @staticmethod
     def linux_eject_all(volumes: list[dict], disk: str, run) -> tuple[list[str], str, list[str]]:
@@ -539,13 +571,13 @@ class EjectGroup:
         busy: list[str] = []
         unmounted: list[dict] = []
         for v in volumes:
-            status, _text = run(["udisksctl", "unmount", "-b", "/dev/" + v["device"]])
+            status, _text = run(["udisksctl", "unmount", "-b", EjectGroup._dev(v["device"])])
             if status != 0:
                 busy.append(v["title"])
             else:
                 unmounted.append(v)
         if busy:
-            not_back = [v["title"] for v in unmounted if run(["udisksctl", "mount", "-b", "/dev/" + v["device"]])[0] != 0]
+            not_back = [v["title"] for v in unmounted if run(["udisksctl", "mount", "-b", EjectGroup._dev(v["device"])])[0] != 0]
             return busy, "", not_back
-        status, text = run(["udisksctl", "power-off", "-b", "/dev/" + disk])
+        status, text = run(["udisksctl", "power-off", "-b", EjectGroup._dev(disk)])
         return [], ("" if status == 0 else (text or disk)), []

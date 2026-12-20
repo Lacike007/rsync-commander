@@ -289,6 +289,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         applyLogVisibility()
 
         for pane in [left, right] {
+            pane.taskPaths = { [weak self] in self?.activeTaskPaths() ?? [] }
             pane.onFocus = { [weak self, weak pane] in
                 guard let self, let pane else { return }
                 self.setActive(left: pane === self.left)
@@ -587,10 +588,14 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     private func ejectable(_ root: String) -> Bool {
         guard !NetworkMountTracker.shared.ejecting.contains(root),
               NetworkVolumes.mounts().contains(where: { $0.point == root && $0.network }) else { return false }
-        let jobPaths = (jobs?() ?? []).filter { $0.state.isActive }
-            .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) }
         // Aj úlohy mimo prenosov (MKV, rýchle akcie, prepisovanie) držia disk.
-        return !NetworkVolumes.isUsed(root, by: left.tabPaths + right.tabPaths + jobPaths + ShredTasks.activePaths)
+        return !NetworkVolumes.isUsed(root, by: left.tabPaths + right.tabPaths + activeTaskPaths())
+    }
+
+    /// Cesty bežiacich prenosov a prepisovania (bez panelov, tie sa pri vysúvaní vrátia domov).
+    private func activeTaskPaths() -> [String] {
+        (jobs?() ?? []).filter { $0.state.isActive }
+            .flatMap { ($0.options.networkRoots ?? []) + NetworkVolumes.localPaths($0.options) } + ShredTasks.activePaths
     }
 
     private func offerEject(_ root: String) {

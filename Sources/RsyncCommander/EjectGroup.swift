@@ -11,6 +11,7 @@ enum EjectGroup {
         var store: String = ""     // APFS: fyzický oddiel kontajnera (disk4s2); inak prázdne
         var isInternal: Bool = false
         var network: Bool = false
+        var unknown: Bool = false  // diskutil info zlyhal alebo APFS kontajner s viac fyzickými oddielmi: nevie sa, kam patrí
     }
 
     /// „disk4s2“ → „disk4“; nič iné sa nepovažuje za disk.
@@ -36,7 +37,9 @@ enum EjectGroup {
     /// Ostatné pripojené zväzky na tom istom fyzickom disku ako `mount` (bez neho). Prázdne, ak je `mount`
     /// interný/sieťový/systémový alebo nie je v zozname.
     static func siblings(of mount: String, in volumes: [Volume]) -> [Volume] {
-        guard let clicked = volumes.first(where: { $0.mount == mount }), eligible(clicked),
+        // Čo sa nedá spoľahlivo zistiť, znehodnotí celú skupinu: radšej sa vysunie len jeden zväzok.
+        guard !volumes.contains(where: { $0.unknown }),
+              let clicked = volumes.first(where: { $0.mount == mount }), eligible(clicked),
               let disk = physicalDisk(clicked) else { return [] }
         var seen: Set<String> = [clicked.mount]
         return volumes.filter { v in
@@ -50,27 +53,48 @@ enum EjectGroup {
         guard let mount = info["MountPoint"] as? String, !mount.isEmpty,
               let bsd = info["DeviceIdentifier"] as? String else { return nil }
         var store = ""
-        if let stores = info["APFSPhysicalStores"] as? [[String: Any]],
-           let first = stores.first?["APFSPhysicalStore"] as? String { store = first }
+        var unknown = false
+        if let stores = info["APFSPhysicalStores"] as? [[String: Any]] {
+            if stores.count > 1 { unknown = true }   // Fusion a pod.: viac fyzických oddielov, nevie sa, ktorý disk sa vysúva
+            if let first = stores.first?["APFSPhysicalStore"] as? String { store = first }
+        }
         let isInternal = info["Internal"] as? Bool ?? true   // neznáme = radšej interný (nič sa neponúkne)
         return Volume(mount: mount, name: info["VolumeName"] as? String ?? (mount as NSString).lastPathComponent,
                       bsd: bsd, whole: info["ParentWholeDisk"] as? String ?? "", store: store,
-                      isInternal: isInternal, network: network)
+                      isInternal: isInternal, network: network, unknown: unknown)
     }
 
     /// Zoznam pripojených zväzkov mimo systémových (len pod /Volumes). Volá sa mimo hlavného vlákna.
     static func discover(mounts: [NetworkVolumes.Mount] = NetworkVolumes.mounts(),
                          info: (String) -> [String: Any]? = { DeviceWipe.plist(["info", "-plist", $0]) }) -> [Volume] {
         mounts.filter { $0.point.hasPrefix("/Volumes/") }.compactMap { m in
-            guard let data = info(m.point) else { return nil }
+            // Zlyhané diskutil info = neznámy zväzok (skupina sa nenavrhne), nie zväzok, ktorý sa dá potichu vynechať.
+            guard let data = info(m.point) else {
+                return Volume(mount: m.point, name: (m.point as NSString).lastPathComponent, bsd: "", whole: "", network: m.network, unknown: true)
+            }
             return volume(from: data, network: m.network)
         }
+    }
+
+    /// Je skupina zistená znova po potvrdení presne tá potvrdená (prípojné body, BSD názvy aj fyzický disk)?
+    static func sameGroup(confirmed: [Volume], now: [Volume]) -> Bool {
+        guard let first = confirmed.first, let current = now.first(where: { $0.mount == first.mount }) else { return false }
+        let key = { (v: Volume) in "\(v.mount)|\(v.bsd)|\(physicalDisk(v) ?? "?")" }
+        let wanted = Set(confirmed.map(key))
+        let found = Set(([current] + siblings(of: first.mount, in: now)).map(key))
+        return wanted == found && wanted.count == confirmed.count
+    }
+
+    /// Mená zväzkov, na ktorých beží úloha (cesty prenosov a prepisovania). `used(koreň, cesty)` je NetworkVolumes.isUsed.
+    static func busyNames(_ volumes: [Volume], taskPaths: [String], used: (String, [String]) -> Bool) -> [String] {
+        volumes.filter { used($0.mount, taskPaths) }.map { $0.name }
     }
 
     struct Outcome: Equatable {
         var busy: [String] = []        // mená zväzkov, ktoré sa nepodarilo odpojiť (používané)
         var ejectError: String?        // chyba posledného kroku (vysunutie disku)
         var notRemounted: [String] = []  // zväzky odpojené nami, ktoré sa nepodarilo pripojiť späť (disk ostal pripojený)
+        var changed = false              // zoznam zväzkov sa po potvrdení zmenil: nič sa nevysunulo
         var ok: Bool { busy.isEmpty && ejectError == nil }
     }
 
@@ -95,6 +119,12 @@ enum EjectGroup {
         for d in disks {
             let r = run(["eject", d])
             if r.status != 0 { outcome.ejectError = r.message.isEmpty ? d : r.message; break }
+        }
+        if outcome.ejectError != nil {
+            // Disk zostal pripojený, takže zväzky odpojené týmto volaním sa pripoja späť (ako pri používanom zväzku).
+            for v in unmounted {
+                if v.bsd.isEmpty || run(["mount", v.bsd]).status != 0 { outcome.notRemounted.append(v.name) }
+            }
         }
         return outcome
     }
@@ -162,6 +192,31 @@ enum EjectGroup {
         expect(!calls.contains { $0.first == "mount" } && calls.filter { $0.first == "eject" }.count == 1, "všetko v poriadku: bez pripájania, jedno vysunutie")
         let bad = ejectAll(ssd) { ($0.first == "eject" ? 1 : 0, "chyba") }
         expect(bad.ejectError == "chyba" && bad.busy.isEmpty, "chyba vysunutia disku sa vráti")
+        // zlyhané info alebo APFS s viac fyzickými oddielmi = bez skupiny
+        let unknownInfo = discover(mounts: [NetworkVolumes.Mount(point: "/Volumes/Lab", type: "exfat", network: false),
+                                            NetworkVolumes.Mount(point: "/Volumes/Zle", type: "exfat", network: false)],
+                                   info: { $0 == "/Volumes/Zle" ? nil : ["MountPoint": $0, "DeviceIdentifier": "disk4s1", "ParentWholeDisk": "disk4", "Internal": false] })
+        expect(unknownInfo.count == 2 && unknownInfo[1].unknown && siblings(of: "/Volumes/Lab", in: unknownInfo).isEmpty, "zlyhané diskutil info: skupina neznáma")
+        let fusion: [String: Any] = ["MountPoint": "/Volumes/F", "DeviceIdentifier": "disk7s1", "ParentWholeDisk": "disk7", "Internal": false,
+                                     "APFSPhysicalStores": [["APFSPhysicalStore": "disk4s2"], ["APFSPhysicalStore": "disk6s2"]]]
+        expect(volume(from: fusion, network: false)?.unknown == true && siblings(of: "/Volumes/Lab", in: ssd + [volume(from: fusion, network: false)!]).isEmpty,
+               "APFS s viac fyzickými oddielmi: bez skupiny")
+        // po potvrdení sa skupina overí znova
+        expect(sameGroup(confirmed: [ssd[0]] + siblings(of: "/Volumes/Lab", in: ssd), now: ssd), "znova zistená skupina je tá istá")
+        var changedNow = ssd; changedNow[1].bsd = "disk8s1"
+        expect(!sameGroup(confirmed: ssd, now: changedNow), "zmenený BSD názov: nič sa nevysunie")
+        expect(!sameGroup(confirmed: ssd, now: Array(ssd.dropLast())), "zväzok zmizol: nič sa nevysunie")
+        expect(!sameGroup(confirmed: ssd, now: ssd + [v("/Volumes/Novy", "disk4s5", whole: "disk4")]), "pribudol zväzok: nič sa nevysunie")
+        var otherDisk = ssd; otherDisk[0] = v("/Volumes/Lab", "disk4s1", whole: "disk9")
+        expect(!sameGroup(confirmed: ssd, now: otherDisk), "iný fyzický disk: nič sa nevysunie")
+        // úloha na súrodencovi blokuje vysunutie všetkých
+        expect(busyNames(ssd, taskPaths: ["/Volumes/Prenos/x"], used: { r, p in p.contains { $0.hasPrefix(r + "/") } }) == ["Prenos"], "úloha na súrodencovi sa pomenuje")
+        expect(busyNames(ssd, taskPaths: [], used: { _, _ in false }).isEmpty, "bez úlohy nič neblokuje")
+        // chyba posledného vysunutia: odpojené zväzky sa pripoja späť
+        calls = []
+        let ejectFail = ejectAll(ssd) { calls.append($0); return ($0.first == "eject" ? 1 : 0, "chyba") }
+        expect(ejectFail.ejectError == "chyba" && calls.suffix(4).map { $0.joined(separator: " ") } == ["eject disk4", "mount disk4s1", "mount disk5s1", "mount disk5s2"] && ejectFail.notRemounted.isEmpty,
+               "chyba vysunutia: odpojené zväzky sa pripoja späť")
         return failures
     }
 }

@@ -86,6 +86,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     private var historyMove = false
     var showHidden = false { didSet { if showHidden != oldValue { reload() } } }
 
+    /// Cesty bežiacich prenosov a úloh (nastavuje okno); disk, na ktorom nejaká beží, sa nevysúva spolu s ostatnými.
+    var taskPaths: (() -> [String])?
     var onFocus: (() -> Void)?
     var onSelectionChange: (() -> Void)?
     var onPathChange: (() -> Void)?
@@ -2131,9 +2133,24 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             DispatchQueue.main.async {
                 guard let self else { return }
                 if siblings.isEmpty { self.ejectOne(volumePath: volumePath, name: name); return }
+                // Úloha na ktoromkoľvek zväzku disku: nevysúva sa nič (tak ako úloha na kliknutom zväzku)
+                let known = EjectGroup.Volume(mount: volumePath, name: name, bsd: "", whole: "")
+                let busy = EjectGroup.busyNames(siblings + [known], taskPaths: self.taskPaths?() ?? []) { NetworkVolumes.isUsed($0, by: $1) }
+                if !busy.isEmpty { self.showEjectBusy(busy); return }
                 self.askEjectAll(volumePath: volumePath, name: name, siblings: siblings)
             }
         }
+    }
+
+    private func showEjectBusy(_ names: [String]) {
+        flashFooter(L("Disk sa nepodarilo vysunúť"))
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L("Disk sa nepodarilo vysunúť")
+        alert.informativeText = L("Na zväzku „\(names.joined(separator: ", "))“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.")
+        alert.addButton(withTitle: "OK")
+        alert.beginKeyedSheet(for: window)
     }
 
     /// Zoznam ostatných zväzkov toho istého disku a otázka: vysunúť všetky, len tento, alebo nič.
@@ -2161,12 +2178,24 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         let paths = [volumePath] + siblings.map { $0.mount }
         for p in paths { NotificationCenter.default.post(name: FilePane.volumeEjecting, object: p) }
         flashFooter(L("Vysúvam…"))
-        let first = EjectGroup.Volume(mount: volumePath, name: name, bsd: "", whole: "")
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            // Disk prvého zväzku sa zistí znova z diskutil (v zozname súrodencov nie je).
-            let known = EjectGroup.discover().first { $0.mount == volumePath } ?? first
-            let outcome = known.bsd.isEmpty ? EjectGroup.Outcome(busy: [name], ejectError: nil)
-                : EjectGroup.ejectAll([known] + siblings, run: EjectGroup.realRun)
+            // Po potvrdení sa všetko zistí znova: zoznam musí byť presne ten, ktorý používateľ potvrdil (inak sa nevysunie nič).
+            let now = EjectGroup.discover()
+            guard let known = now.first(where: { $0.mount == volumePath }), !known.bsd.isEmpty,
+                  EjectGroup.sameGroup(confirmed: [known] + siblings, now: now) else {
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.flashFooter(L("Disk sa nepodarilo vysunúť"))
+                    let alert = NSAlert()
+                    alert.alertStyle = .warning
+                    alert.messageText = L("Disk sa nepodarilo vysunúť")
+                    alert.informativeText = L("Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.")
+                    alert.addButton(withTitle: "OK")
+                    if let window = self.window { alert.beginKeyedSheet(for: window) }
+                }
+                return
+            }
+            let outcome = EjectGroup.ejectAll([known] + siblings, run: EjectGroup.realRun)
             DispatchQueue.main.async {
                 guard let self else { return }
                 if outcome.ok { self.flashFooter(L("Vysunuté: \(name)")); return }

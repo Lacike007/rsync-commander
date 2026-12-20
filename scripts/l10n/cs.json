@@ -2523,5 +2523,7 @@
  "Vysunúť všetky": "Vysunout všechny",
  "Len „%@“": "Jen „%@“",
  "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Tyto svazky se nepodařilo odpojit, protože je něco používá: %@. Disk zůstal připojen.",
- "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Tyto svazky se nepodařilo znovu připojit: %@. Jsou odpojené, ale disk je stále připojený."
+ "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Tyto svazky se nepodařilo znovu připojit: %@. Jsou odpojené, ale disk je stále připojený.",
+ "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "Na svazku „%@“ právě běží úloha, proto se disk nevysune se všemi svazky.",
+ "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Disky se mezitím změnily, proto se nic nevysunulo. Zkuste to znovu."
 }

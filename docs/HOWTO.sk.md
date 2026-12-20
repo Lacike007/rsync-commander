@@ -364,7 +364,7 @@ otvorený, sa najprv vráti do domovského priečinka. Ak sú na tom istom fyzic
 zväzky (napríklad USB SSD s niekoľkými oddielmi), zobrazí sa ich krátky zoznam s tlačidlami **Vysunúť všetky**
 (predvolené), **Len „názov“** a **Zrušiť**, ako vo Finderi. Vysunúť všetky odpojí všetky zväzky disku bez sily
 a pomenuje zväzok, ktorý niečo ešte používa (disk potom zostane pripojený). Interné a sieťové disky sa takto
-nikdy neponúkajú. Na Linuxe sa používa `udisksctl` (odpojenie, potom vypnutie); Windows ponuku vysunutia nemá.
+nikdy neponúkajú. Na Linuxe sa používa `udisksctl` (odpojenie, potom vypnutie); Vysunúť všetky je len na macOS a Linuxe (Windows ponuku vysunutia nemá). Ak na niektorom zväzku disku beží úloha, alebo sa zoznam zväzkov po potvrdení zmenil, nevysunie sa nič a povie sa to.
 
 Pripojený disk sa správa ako lokálny priečinok, takže na ňom funguje všetko vrátane náhľadu
 a Koša (ak ho disk podporuje). Priečinok na ňom si môžete pridať do obľúbených.

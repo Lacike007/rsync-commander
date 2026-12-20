@@ -35,14 +35,34 @@ LSBLK = json.dumps({"blockdevices": [
 
 disk, others = EjectGroup.linux_siblings(LSBLK, "/media/u/Lab")
 check(disk == "sdb" and [o["title"] for o in others] == ["Prenos", "TimeMachine"], "Lab: súrodenci, aj za šifrovaním")
-check(others and others[0]["device"] == "luks-x", "zariadenie šifrovaného zväzku")
+check(others and others[0]["device"] == "/dev/mapper/luks-x", "zariadenie šifrovaného zväzku: /dev/mapper/NAME")
 check(EjectGroup.linux_siblings(LSBLK, "/media/u/Kluc") == ("sdc", []), "kľúč s jedným zväzkom: bez ponuky (starý lsblk s reťazcami)")
 check(EjectGroup.linux_siblings(LSBLK, "/")[1] == [] and EjectGroup.linux_siblings(LSBLK, "/boot/efi")[1] == [], "systémový disk: bez ponuky")
 check(EjectGroup.linux_siblings(LSBLK, "/media/u/Neexistuje") == ("", []), "neznámy zväzok: bez ponuky")
 check(EjectGroup.linux_siblings("nie je json", "/media/u/Lab") == ("", []), "poškodený výpis: bez ponuky")
-mixed = json.loads(LSBLK)
-mixed["blockdevices"][1]["children"].append(part("sdb4", "/home/data"))
-check(len(EjectGroup.linux_siblings(json.dumps(mixed), "/media/u/Lab")[1]) == 2, "zväzok mimo /media a /mnt sa nenavrhuje")
+# 2: čo i len jeden pripojený zväzok disku mimo vymeniteľných koreňov (vnorený, swap, /home…) = bez skupiny
+for bad in ("/home/data", "/", "/boot", "[SWAP]", "/var/lib/x"):
+    mixed = json.loads(LSBLK)
+    mixed["blockdevices"][1]["children"].append(part("sdb4", bad))
+    check(EjectGroup.linux_siblings(json.dumps(mixed), "/media/u/Lab") == ("", []), f"zväzok {bad} na disku: bez skupiny")
+nested = json.loads(LSBLK)
+nested["blockdevices"][1]["children"][2]["children"].append({"name": "vg-root", "type": "lvm", "mountpoints": ["/"]})
+check(EjectGroup.linux_siblings(json.dumps(nested), "/media/u/Lab") == ("", []), "vnorený LVM zväzok v systéme: bez skupiny")
+check(len(EjectGroup.linux_siblings(LSBLK, "/media/u/Lab")[1]) == 2, "všetko pod /media: skupina je")
+# 4: cesty zariadení z lsblk PATH, inak /dev/mapper/NAME pre crypt/lvm
+withpath = json.loads(LSBLK)
+withpath["blockdevices"][1]["children"][0]["path"] = "/dev/disk/x/sdb1"
+check(any(o["device"] == "/dev/disk/x/sdb1" for o in EjectGroup.linux_siblings(json.dumps(withpath), "/media/u/Lab")[1]), "stĺpec PATH má prednosť")
+check(any(o["device"] == "/dev/sdb1" for o in EjectGroup.linux_siblings(LSBLK, "/media/u/Lab")[1]), "bez PATH: /dev/NAME pre oddiel")
+# 3: po potvrdení sa skupina porovná znova
+disk0, group0 = EjectGroup.linux_group(LSBLK, "/media/u/Lab")
+check(len(group0) == 3 and EjectGroup.same_group(disk0, group0, *EjectGroup.linux_group(LSBLK, "/media/u/Lab")), "znova zistená skupina je tá istá")
+gone = json.loads(LSBLK); gone["blockdevices"][1]["children"].pop(0)
+check(not EjectGroup.same_group(disk0, group0, *EjectGroup.linux_group(json.dumps(gone), "/media/u/Lab")), "zväzok zmizol: nič sa nevysunie")
+renamed = json.loads(LSBLK); renamed["blockdevices"][1]["children"][0]["name"] = "sdb7"
+check(not EjectGroup.same_group(disk0, group0, *EjectGroup.linux_group(json.dumps(renamed), "/media/u/Lab")), "iné zariadenie: nič sa nevysunie")
+check(not EjectGroup.same_group(disk0, group0, "sdc", group0), "iný disk: nič sa nevysunie")
+check(not EjectGroup.same_group(disk0, group0, *EjectGroup.linux_group("zle", "/media/u/Lab")), "výpis zlyhal: nič sa nevysunie")
 
 calls: list[list[str]] = []
 good = EjectGroup.linux_eject_all([{"device": "sdb2", "title": "Lab"}, {"device": "sdb1", "title": "TimeMachine"}], "sdb",
@@ -66,6 +86,18 @@ parts = [{"disk": 2, "letter": "E", "label": "Lab", "removable": True}, {"disk":
          {"disk": 3, "letter": "G", "label": "Kluc", "removable": True}]
 check([p["label"] for p in EjectGroup.windows_siblings(parts, "E:\\")] == ["Prenos"], "Windows: zväzky toho istého disku")
 check(EjectGroup.windows_siblings(parts, "C:\\") == [] and EjectGroup.windows_siblings(parts, "G:\\") == [], "Windows: systémový a jediný zväzok")
+
+# 10: _translations nesmie pri chybe l10n.json vrátiť anglické reťazce; anglické texty patria do slovníka EN
+src = (Path(__file__).resolve().parent / "rsync_commander.py").read_text(encoding="utf-8")
+check('_TRANSLATIONS["_"] = {}\n' in src, "_translations: výnimka vráti prázdny slovník")
+l10n = json.loads((Path(__file__).resolve().parent / "l10n.json").read_text(encoding="utf-8"))
+for key in ("Na tom istom disku sú ďalšie zväzky", "Vysunúť všetky", "Len „%s“", "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.",
+            "Na zväzku „%s“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami."):
+    check(f'    "{key}":'.replace("\n", "\\n") in src.split("\nEN = {", 1)[1].split("\n}\n", 1)[0], f"slovník EN má: {key[:30]}")
+    check(all(key.replace("%s", "%@") in l10n[lang] for lang in ("fr", "es", "cs", "pl")), f"l10n.json má: {key[:30]}")
+# 1: zväzok so súrodencom, na ktorom beží úloha, sa nevysúva (Pane._group_idle)
+check("def _group_idle" in src and "tasks_on(v[\"mount\"])" in src, "každý zväzok skupiny sa kontroluje na bežiace úlohy")
+check("same_group(disk, volumes, now_disk, now)" in src, "po potvrdení sa skupina zisťuje znova")
 
 print("ok" if not failed else f"zlyhalo: {failed}")
 sys.exit(1 if failed else 0)
