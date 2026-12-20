@@ -2234,7 +2234,12 @@
 "Úprava PDF ešte beží": "Une modification de PDF est encore en cours",
 "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Si vous quittez l’application maintenant, la modification sera annulée et les fichiers inachevés supprimés.",
 "Počkajte, kým skončí rýchla akcia.": "Attendez la fin de l’action rapide.",
-"Počkajte, kým skončí prebiehajúca úloha.": "Attendez la fin de la tâche en cours."
+"Počkajte, kým skončí prebiehajúca úloha.": "Attendez la fin de la tâche en cours.",
+"Na tom istom disku sú ďalšie zväzky": "D’autres volumes se trouvent sur le même disque",
+"Vysunúť aj tieto zväzky?\n\n": "Éjecter aussi ces volumes ?\n\n",
+"Vysunúť všetky": "Tout éjecter",
+"Len „%@“": "Seulement « %@ »",
+"Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Ces volumes n’ont pas pu être démontés car ils sont utilisés : %@. Le disque reste connecté."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4471,7 +4476,12 @@
 "Úprava PDF ešte beží": "Aún se está editando un PDF",
 "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Si cierra la aplicación ahora, la edición se cancelará y los archivos sin terminar se eliminarán.",
 "Počkajte, kým skončí rýchla akcia.": "Espere a que termine la acción rápida.",
-"Počkajte, kým skončí prebiehajúca úloha.": "Espere a que termine la tarea en curso."
+"Počkajte, kým skončí prebiehajúca úloha.": "Espere a que termine la tarea en curso.",
+"Na tom istom disku sú ďalšie zväzky": "Hay más volúmenes en el mismo disco",
+"Vysunúť aj tieto zväzky?\n\n": "¿Expulsar también estos volúmenes?\n\n",
+"Vysunúť všetky": "Expulsar todos",
+"Len „%@“": "Solo «%@»",
+"Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "No se pudieron desmontar estos volúmenes porque están en uso: %@. El disco sigue conectado."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -6708,7 +6718,12 @@
 "Úprava PDF ešte beží": "Úprava PDF ještě běží",
 "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Pokud aplikaci ukončíte teď, úprava se zruší a nedokončené soubory se smažou.",
 "Počkajte, kým skončí rýchla akcia.": "Počkejte, až skončí rychlá akce.",
-"Počkajte, kým skončí prebiehajúca úloha.": "Počkejte, až skončí probíhající úloha."
+"Počkajte, kým skončí prebiehajúca úloha.": "Počkejte, až skončí probíhající úloha.",
+"Na tom istom disku sú ďalšie zväzky": "Na stejném disku jsou další svazky",
+"Vysunúť aj tieto zväzky?\n\n": "Vysunout také tyto svazky?\n\n",
+"Vysunúť všetky": "Vysunout všechny",
+"Len „%@“": "Jen „%@“",
+"Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Tyto svazky se nepodařilo odpojit, protože je něco používá: %@. Disk zůstal připojen."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -8945,6 +8960,11 @@
 "Úprava PDF ešte beží": "Edycja PDF jeszcze trwa",
 "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Jeśli zamkniesz aplikację teraz, edycja zostanie anulowana, a niedokończone pliki usunięte.",
 "Počkajte, kým skončí rýchla akcia.": "Poczekaj, aż skończy się szybka akcja.",
-"Počkajte, kým skončí prebiehajúca úloha.": "Poczekaj, aż skończy się trwające zadanie."
+"Počkajte, kým skončí prebiehajúca úloha.": "Poczekaj, aż skończy się trwające zadanie.",
+"Na tom istom disku sú ďalšie zväzky": "Na tym samym dysku są inne woluminy",
+"Vysunúť aj tieto zväzky?\n\n": "Wysunąć także te woluminy?\n\n",
+"Vysunúť všetky": "Wysuń wszystkie",
+"Len „%@“": "Tylko „%@”",
+"Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Nie udało się odmontować tych woluminów, bo coś ich używa: %@. Dysk pozostał podłączony."
 }
 }

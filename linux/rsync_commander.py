@@ -2175,7 +2175,12 @@ def _translations() -> dict:
         try:
             _TRANSLATIONS.update(json.loads((HERE / "l10n.json").read_text(encoding="utf-8")))
         except (OSError, ValueError):
-            _TRANSLATIONS["_"] = {}
+            _TRANSLATIONS["_"] = {    "Na tom istom disku sú ďalšie zväzky": "There are more volumes on the same disk",
+    "Vysunúť aj tieto zväzky?\n\n": "Eject these volumes too?\n\n",
+    "Vysunúť všetky": "Eject All",
+    "Len „%s“": "Only “%s”",
+    "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %s. Disk zostal pripojený.": "These volumes could not be unmounted because something is using them: %s. The disk stays connected.",
+}
     return _TRANSLATIONS
 
 
@@ -7222,6 +7227,23 @@ class Pane(QWidget):
         for pane in (self.window_ref.left, self.window_ref.right):
             if not pane.remote and not pane.archive and (pane.path == root or pane.path.startswith(root.rstrip("/") + "/")):
                 pane.navigate(home)
+        # Ďalšie zväzky toho istého fyzického disku (ako vo Finderi): ponuka vysunúť všetky naraz.
+        group = self.sibling_volumes(root)
+        if group:
+            disk, others = group
+            box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Na tom istom disku sú ďalšie zväzky"), parent=self)
+            box.setTextFormat(Qt.TextFormat.PlainText)
+            box.setInformativeText(T("Vysunúť aj tieto zväzky?\n\n") + "\n".join("• " + o["title"] for o in others))
+            everything = box.addButton(T("Vysunúť všetky"), QMessageBox.ButtonRole.AcceptRole)
+            only = box.addButton(T("Len „%s“") % title, QMessageBox.ButtonRole.DestructiveRole)
+            box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(everything)
+            box.exec()
+            if box.clickedButton() is everything:
+                self.eject_group(title, root, disk, others)
+                return
+            if box.clickedButton() is not only:
+                return
         self.footer.setText(T("Vysúvam…"))
         QApplication.processEvents()
         try:
@@ -7236,6 +7258,63 @@ class Pane(QWidget):
         else:
             self.footer.setText(T("Vysunuté: %s") % title)
         self.reload()
+
+    @staticmethod
+    def sibling_volumes(root: str):
+        """(fyzický disk, ostatné pripojené zväzky toho disku) alebo None, ak žiadne nie sú (alebo sa to nedá zistiť)."""
+        if ON_WINDOWS or not shutil.which("lsblk") or not shutil.which("udisksctl"):
+            return None
+        try:
+            done = subprocess.run(["lsblk", "-J", "-o", "NAME,PKNAME,MOUNTPOINTS,RM,HOTPLUG,TYPE"], capture_output=True, text=True,  # console-ok: not on Windows (lsblk)
+                                  timeout=20, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        disk, others = rsc_devices.EjectGroup.linux_siblings(done.stdout, root) if done.returncode == 0 else ("", [])
+        return (disk, others) if others else None
+
+    def eject_group(self, title: str, root: str, disk: str, others: list) -> None:
+        """Odpojí všetky zväzky disku (bez sily) a vypne ho; zväzok, ktorý sa nedá odpojiť, sa pomenuje."""
+        home = str(Path.home())
+        paths = [root] + [o["mount"] for o in others]
+        for pane in (self.window_ref.left, self.window_ref.right):
+            if not pane.remote and not pane.archive and any(pane.path == p or pane.path.startswith(p.rstrip("/") + "/") for p in paths):
+                pane.navigate(home)
+        # Zariadenie prvého zväzku sa hľadá znova v tom istom výpise.
+        first = [{"device": self.device_of(root), "title": title}] + [{"device": o["device"], "title": o["title"]} for o in others]
+        self.footer.setText(T("Vysúvam…"))
+        QApplication.processEvents()
+
+        def run(argv):
+            try:
+                done = subprocess.run(argv, capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace",  # console-ok: not on Windows (udisksctl)
+                                      stdin=subprocess.DEVNULL)
+                return done.returncode, (done.stderr or done.stdout).strip()
+            except (OSError, subprocess.TimeoutExpired) as error:
+                return -1, str(error)
+        if not first[0]["device"]:
+            busy, failure = [title], ""
+        else:
+            busy, failure = rsc_devices.EjectGroup.linux_eject_all(first, disk, run)
+        if busy:
+            self.window_ref.warn(T("Disk sa nepodarilo vysunúť"),
+                                 T("Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %s. Disk zostal pripojený.") % ", ".join(busy))
+        elif failure:
+            self.window_ref.warn(T("Disk sa nepodarilo vysunúť"),
+                                 T("%s\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.") % failure)
+        else:
+            self.footer.setText(T("Vysunuté: %s") % title)
+        self.reload()
+
+    @staticmethod
+    def device_of(root: str) -> str:
+        """Názov zariadenia (sdb1) zväzku pripojeného na `root`, z findmnt; prázdny, ak sa nezistí."""
+        try:
+            done = subprocess.run(["findmnt", "-n", "-o", "SOURCE", "--target", root], capture_output=True, text=True, timeout=10,  # console-ok: not on Windows (findmnt)
+                                  stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired):
+            return ""
+        source = done.stdout.strip() if done.returncode == 0 else ""
+        return source[5:] if source.startswith("/dev/") else ""
 
     def _context_menu(self, position) -> None:
         """Pravý klik, rovnaké položky ako na macOS."""

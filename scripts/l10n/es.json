@@ -2517,5 +2517,10 @@
  "Úprava PDF ešte beží": "Aún se está editando un PDF",
  "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Si cierra la aplicación ahora, la edición se cancelará y los archivos sin terminar se eliminarán.",
  "Počkajte, kým skončí rýchla akcia.": "Espere a que termine la acción rápida.",
- "Počkajte, kým skončí prebiehajúca úloha.": "Espere a que termine la tarea en curso."
+ "Počkajte, kým skončí prebiehajúca úloha.": "Espere a que termine la tarea en curso.",
+ "Na tom istom disku sú ďalšie zväzky": "Hay más volúmenes en el mismo disco",
+ "Vysunúť aj tieto zväzky?\n\n": "¿Expulsar también estos volúmenes?\n\n",
+ "Vysunúť všetky": "Expulsar todos",
+ "Len „%@“": "Solo «%@»",
+ "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "No se pudieron desmontar estos volúmenes porque están en uso: %@. El disco sigue conectado."
 }

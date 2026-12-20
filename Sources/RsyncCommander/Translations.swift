@@ -3500,6 +3500,11 @@ enum Translations {
             "The items to transfer are %@; df reports %@ free on the server. The figure is approximate (quotas, files being overwritten), so you can still start the transfer.",
         "Pokračovať aj tak":
             "Continue anyway",
+        "Na tom istom disku sú ďalšie zväzky": "There are more volumes on the same disk",
+        "Vysunúť aj tieto zväzky?\n\n": "Eject these volumes too?\n\n",
+        "Vysunúť všetky": "Eject All",
+        "Len „%@“": "Only “%@”",
+        "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "These volumes could not be unmounted because something is using them: %@. The disk stays connected.",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -5505,6 +5510,11 @@ enum Translations {
         "Na serveri nemusí byť dosť miesta": "Il n’y a peut-être pas assez d’espace sur le serveur",
         "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Les éléments à transférer font %@ ; df indique %@ libres sur le serveur. Cette valeur est approximative (quotas, fichiers écrasés), vous pouvez quand même lancer le transfert.",
         "Pokračovať aj tak": "Continuer quand même",
+        "Na tom istom disku sú ďalšie zväzky": "D’autres volumes se trouvent sur le même disque",
+        "Vysunúť aj tieto zväzky?\n\n": "Éjecter aussi ces volumes ?\n\n",
+        "Vysunúť všetky": "Tout éjecter",
+        "Len „%@“": "Seulement « %@ »",
+        "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Ces volumes n’ont pas pu être démontés car ils sont utilisés : %@. Le disque reste connecté.",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -7510,6 +7520,11 @@ enum Translations {
         "Na serveri nemusí byť dosť miesta": "Puede que no haya suficiente espacio en el servidor",
         "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Los elementos a transferir ocupan %@; df indica %@ libres en el servidor. El dato es aproximado (cuotas, archivos que se sobrescriben), así que puede iniciar la transferencia de todos modos.",
         "Pokračovať aj tak": "Continuar de todos modos",
+        "Na tom istom disku sú ďalšie zväzky": "Hay más volúmenes en el mismo disco",
+        "Vysunúť aj tieto zväzky?\n\n": "¿Expulsar también estos volúmenes?\n\n",
+        "Vysunúť všetky": "Expulsar todos",
+        "Len „%@“": "Solo «%@»",
+        "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "No se pudieron desmontar estos volúmenes porque están en uso: %@. El disco sigue conectado.",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -9515,6 +9530,11 @@ enum Translations {
         "Na serveri nemusí byť dosť miesta": "Na serveru nemusí být dost místa",
         "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Přenášené položky mají %@, na serveru je podle df volných %@. Údaj je přibližný (kvóty, přepisované soubory), přenos lze přesto spustit.",
         "Pokračovať aj tak": "Přesto pokračovat",
+        "Na tom istom disku sú ďalšie zväzky": "Na stejném disku jsou další svazky",
+        "Vysunúť aj tieto zväzky?\n\n": "Vysunout také tyto svazky?\n\n",
+        "Vysunúť všetky": "Vysunout všechny",
+        "Len „%@“": "Jen „%@“",
+        "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Tyto svazky se nepodařilo odpojit, protože je něco používá: %@. Disk zůstal připojen.",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -11520,6 +11540,11 @@ enum Translations {
         "Na serveri nemusí byť dosť miesta": "Na serwerze może brakować miejsca",
         "Prenášané položky majú %@, na serveri je podľa df voľných %@. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.": "Przesyłane elementy mają %@, a na serwerze według df jest wolne %@. Wartość jest przybliżona (limity, nadpisywane pliki), więc nadal można rozpocząć transfer.",
         "Pokračovať aj tak": "Kontynuuj mimo to",
+        "Na tom istom disku sú ďalšie zväzky": "Na tym samym dysku są inne woluminy",
+        "Vysunúť aj tieto zväzky?\n\n": "Wysunąć także te woluminy?\n\n",
+        "Vysunúť všetky": "Wysuń wszystkie",
+        "Len „%@“": "Tylko „%@”",
+        "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Nie udało się odmontować tych woluminów, bo coś ich używa: %@. Dysk pozostał podłączony.",
     ]
 
     static func table(_ language: String) -> [String: String] {

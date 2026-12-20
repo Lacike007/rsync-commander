@@ -2517,5 +2517,10 @@
  "Úprava PDF ešte beží": "Úprava PDF ještě běží",
  "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Pokud aplikaci ukončíte teď, úprava se zruší a nedokončené soubory se smažou.",
  "Počkajte, kým skončí rýchla akcia.": "Počkejte, až skončí rychlá akce.",
- "Počkajte, kým skončí prebiehajúca úloha.": "Počkejte, až skončí probíhající úloha."
+ "Počkajte, kým skončí prebiehajúca úloha.": "Počkejte, až skončí probíhající úloha.",
+ "Na tom istom disku sú ďalšie zväzky": "Na stejném disku jsou další svazky",
+ "Vysunúť aj tieto zväzky?\n\n": "Vysunout také tyto svazky?\n\n",
+ "Vysunúť všetky": "Vysunout všechny",
+ "Len „%@“": "Jen „%@“",
+ "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Tyto svazky se nepodařilo odpojit, protože je něco používá: %@. Disk zůstal připojen."
 }

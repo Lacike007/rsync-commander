@@ -477,3 +477,69 @@ class SerialConsole:
     def log_name(port: str, when: float | None = None) -> str:
         device = re.sub(r"[^A-Za-z0-9._-]", "-", os.path.basename(port))
         return f"{T('konzola')}-{device}-{time.strftime('%Y-%m-%d-%H%M', time.localtime(when))}.log"
+
+
+class EjectGroup:
+    """Vysunutie disku so všetkými zväzkami toho istého fyzického disku (ako vo Finderi). Zoskupenie je čistá funkcia
+    nad výpisom lsblk (Linux) alebo Get-Partition (Windows), vysunutie beží cez injektovaný `run` (udisksctl).
+    To isté robí EjectGroup.swift na macOS. Nikdy sa nič nevynucuje."""
+    REMOVABLE_MOUNTS = ("/media/", "/run/media/", "/mnt/")
+
+    @staticmethod
+    def _flag(value) -> bool:
+        return value is True or str(value).strip().lower() in ("1", "true")
+
+    @staticmethod
+    def _walk(node: dict, disk: str):
+        """(názov zariadenia, prípojný bod) všetkých pripojených potomkov disku (oddiely, LVM, šifrované zväzky)."""
+        for mount in [m for m in (node.get("mountpoints") or [node.get("mountpoint")]) if m]:
+            yield node.get("name", ""), mount
+        for child in node.get("children") or []:
+            yield from EjectGroup._walk(child, disk)
+
+    @staticmethod
+    def linux_siblings(lsblk_json: str, root: str) -> tuple[str, list[dict]]:
+        """(fyzický disk, ostatné pripojené zväzky toho disku) pre `root`. Prázdny zoznam = nič sa nenavrhuje: disk nie je
+        vymeniteľný/zasúvací, `root` na ňom nie je, alebo je jediný. Zväzky len pod /media, /run/media, /mnt."""
+        import json
+        try:
+            devices = json.loads(lsblk_json).get("blockdevices") or []
+        except (ValueError, AttributeError):
+            return "", []
+        for disk in devices:
+            if disk.get("type", "disk") != "disk" or not (EjectGroup._flag(disk.get("rm")) or EjectGroup._flag(disk.get("hotplug"))):
+                continue
+            mounts = list(EjectGroup._walk(disk, disk.get("name", "")))
+            if not any(m == root for _n, m in mounts):
+                continue
+            others = [{"mount": m, "device": n, "title": os.path.basename(m.rstrip("/")) or m}
+                      for n, m in mounts if m != root and m.startswith(EjectGroup.REMOVABLE_MOUNTS)]
+            seen: set[str] = set()
+            unique = [o for o in others if not (o["mount"] in seen or seen.add(o["mount"]))]
+            return disk.get("name", ""), sorted(unique, key=lambda o: o["mount"])
+        return "", []
+
+    @staticmethod
+    def windows_siblings(partitions: list[dict], root: str) -> list[dict]:
+        """Ostatné zväzky toho istého fyzického disku. `partitions`: [{"disk": číslo, "letter": "E", "label": …, "removable": bool}]
+        (z Get-Partition/Get-Volume podľa DiskNumber); `root` je „E:\\“. Len vymeniteľné disky a len zväzky s písmenom."""
+        letter = root[:1].upper()
+        mine = next((p for p in partitions if str(p.get("letter", "")).upper() == letter), None)
+        if not mine or not mine.get("removable"):
+            return []
+        return [p for p in partitions if p.get("disk") == mine.get("disk") and p.get("letter") and str(p["letter"]).upper() != letter
+                and p.get("removable")]
+
+    @staticmethod
+    def linux_eject_all(volumes: list[dict], disk: str, run) -> tuple[list[str], str]:
+        """Odpojí všetky zväzky (`udisksctl unmount`, bez --force) a až keď sa to podarí všetkým, vypne disk
+        (`udisksctl power-off`). `run(argv)` vráti (stav, text). Výsledok: (mená zväzkov, ktoré drží niečo používané, chyba vypnutia)."""
+        busy: list[str] = []
+        for v in volumes:
+            status, _text = run(["udisksctl", "unmount", "-b", "/dev/" + v["device"]])
+            if status != 0:
+                busy.append(v["title"])
+        if busy:
+            return busy, ""
+        status, text = run(["udisksctl", "power-off", "-b", "/dev/" + disk])
+        return [], ("" if status == 0 else (text or disk))

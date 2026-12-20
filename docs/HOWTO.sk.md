@@ -360,7 +360,11 @@ Porovnať priečinky na dvoch serveroch zatiaľ nejde a AI cez MCP prenos medzi 
 
 **Vysunúť disk:** tlačidlo s priečinkom → kliknite na ikonku ⏏ vpravo pri názve disku. Funguje pre
 externé aj sieťové disky a obrazy diskov, rovnako ako vo Finderi. Panel, ktorý je na tom disku
-otvorený, sa najprv vráti do domovského priečinka.
+otvorený, sa najprv vráti do domovského priečinka. Ak sú na tom istom fyzickom disku ďalšie pripojené
+zväzky (napríklad USB SSD s niekoľkými oddielmi), zobrazí sa ich krátky zoznam s tlačidlami **Vysunúť všetky**
+(predvolené), **Len „názov“** a **Zrušiť**, ako vo Finderi. Vysunúť všetky odpojí všetky zväzky disku bez sily
+a pomenuje zväzok, ktorý niečo ešte používa (disk potom zostane pripojený). Interné a sieťové disky sa takto
+nikdy neponúkajú. Na Linuxe sa používa `udisksctl` (odpojenie, potom vypnutie); Windows ponuku vysunutia nemá.
 
 Pripojený disk sa správa ako lokálny priečinok, takže na ňom funguje všetko vrátane náhľadu
 a Koša (ak ho disk podporuje). Priečinok na ňom si môžete pridať do obľúbených.
