@@ -616,10 +616,17 @@ class XmlPart:
         tokens = list(self.tokens)
         for number, translated in translations.items():
             item = self.paras[number]
-            first, *rest = item["nodes"]
-            tokens[first] = xml_escape(item["lead"] + translated + item["trail"])
-            for i in rest:
-                tokens[i] = ""
+            # Preklad ide do prvého kúsku so skutočným textom (nie do medzery pred odkazom či zvýraznením, inak by
+            # odkaz v obsahu knihy ostal prázdny); kúsky len z medzier ostanú, ostatné texty odseku sa vyprázdnia.
+            nodes = item["nodes"]
+            first = next((i for i in nodes if xml_unescape(tokens[i]).strip()), nodes[0])
+            own = xml_unescape(tokens[first])
+            lead = own[:len(own) - len(own.lstrip())] if first != nodes[0] else item["lead"]
+            trail = item["trail"] if first == nodes[-1] else ""   # medzery na konci odseku patria poslednému kúsku
+            tokens[first] = xml_escape(lead + translated + trail)
+            for i in nodes:
+                if i != first and xml_unescape(tokens[i]).strip():
+                    tokens[i] = ""
             start = tokens[first - 1]
             if self.docx and "xml:space" not in start and start.startswith("<") and not start.endswith("/>"):
                 tokens[first - 1] = start[:-1] + ' xml:space="preserve">'

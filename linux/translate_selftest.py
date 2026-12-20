@@ -785,6 +785,16 @@ run_job(server, d / "s.srt")
 check(len(server.chats) == 2 and not any("[1]" in c["messages"][-1]["content"] for c in server.chats), "zoskupenie: titulky srt po jednom")
 rt.GROUP_MAX = 1
 
+# ---------------------------------------------------------------- odkaz za medzerou (obsah e-knihy) nesmie ostať prázdny
+d4 = folder("toclink")
+toc = ('<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><ol><li>\n  '
+       '<a href="c.xhtml#ch3" id="np-8">CHAPTER 3. The Inn.</a>\n</li></ol></body></html>')
+zipped(d4 / "notes.epub", [("mimetype", b"application/epub+zip"), ("META-INF/container.xml", b"<container/>"),
+       ("OEBPS/toc.xhtml", toc.encode())], stored={"mimetype"})
+_, out = run_job(server, d4 / "notes.epub")
+page = members_of(out)["OEBPS/toc.xhtml"].decode()
+check('id="np-8">T:CHAPTER 3. The Inn.</a>' in page and "<li>\n  <a" in page, f"epub: preklad položky obsahu ostane v odkaze ({page[-120:]})")
+
 # ---------------------------------------------------------------- každý text T() má anglický preklad
 source = Path(rt.__file__).read_text(encoding="utf-8")
 keys = set(re.findall(r'T\("((?:[^"\\]|\\.)*)"\)', source))
