@@ -2517,5 +2517,13 @@
  "Úprava PDF ešte beží": "Une modification de PDF est encore en cours",
  "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Si vous quittez l’application maintenant, la modification sera annulée et les fichiers inachevés supprimés.",
  "Počkajte, kým skončí rýchla akcia.": "Attendez la fin de l’action rapide.",
- "Počkajte, kým skončí prebiehajúca úloha.": "Attendez la fin de la tâche en cours."
+ "Počkajte, kým skončí prebiehajúca úloha.": "Attendez la fin de la tâche en cours.",
+ "Na tom istom disku sú ďalšie zväzky": "D’autres volumes se trouvent sur le même disque",
+ "Vysunúť aj tieto zväzky?\n\n": "Éjecter aussi ces volumes ?\n\n",
+ "Vysunúť všetky": "Tout éjecter",
+ "Len „%@“": "Seulement « %@ »",
+ "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Ces volumes n’ont pas pu être démontés car ils sont utilisés : %@. Le disque reste connecté.",
+ "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Ces volumes n’ont pas pu être remontés : %@. Ils sont démontés, mais le disque est toujours connecté.",
+ "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "Une tâche est en cours sur le volume « %@ » ; le disque n’est donc pas éjecté avec tous ses volumes.",
+ "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Les disques ont changé entre-temps, rien n’a été éjecté. Réessayez."
 }

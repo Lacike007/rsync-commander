@@ -86,6 +86,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     private var historyMove = false
     var showHidden = false { didSet { if showHidden != oldValue { reload() } } }
 
+    /// Cesty bežiacich prenosov a úloh (nastavuje okno); disk, na ktorom nejaká beží, sa nevysúva spolu s ostatnými.
+    var taskPaths: (() -> [String])?
     var onFocus: (() -> Void)?
     var onSelectionChange: (() -> Void)?
     var onPathChange: (() -> Void)?
@@ -2125,6 +2127,100 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     /// Vysunie disk ako vo Finderi. Panely, ktoré sú na ňom, sa najprv vrátia domov, inak by bol „používaný“.
     func eject(volumePath: String, name: String) {
+        // Najprv sa zistí, či na tom istom fyzickom disku nie sú ďalšie zväzky (diskutil, mimo hlavného vlákna).
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let siblings = EjectGroup.siblings(of: volumePath, in: EjectGroup.discover())
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if siblings.isEmpty { self.ejectOne(volumePath: volumePath, name: name); return }
+                // Úloha na ktoromkoľvek zväzku disku: nevysúva sa nič (tak ako úloha na kliknutom zväzku)
+                let known = EjectGroup.Volume(mount: volumePath, name: name, bsd: "", whole: "")
+                let busy = EjectGroup.busyNames(siblings + [known], taskPaths: self.taskPaths?() ?? []) { NetworkVolumes.isUsed($0, by: $1) }
+                if !busy.isEmpty { self.showEjectBusy(busy); return }
+                self.askEjectAll(volumePath: volumePath, name: name, siblings: siblings)
+            }
+        }
+    }
+
+    private func showEjectBusy(_ names: [String]) {
+        flashFooter(L("Disk sa nepodarilo vysunúť"))
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L("Disk sa nepodarilo vysunúť")
+        alert.informativeText = L("Na zväzku „\(names.joined(separator: ", "))“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.")
+        alert.addButton(withTitle: "OK")
+        alert.beginKeyedSheet(for: window)
+    }
+
+    /// Zoznam ostatných zväzkov toho istého disku a otázka: vysunúť všetky, len tento, alebo nič.
+    private func askEjectAll(volumePath: String, name: String, siblings: [EjectGroup.Volume]) {
+        guard let window else { ejectOne(volumePath: volumePath, name: name); return }
+        let alert = NSAlert()
+        alert.messageText = L("Na tom istom disku sú ďalšie zväzky")
+        alert.informativeText = L("Vysunúť aj tieto zväzky?\n\n") + siblings.map { "• " + $0.name }.joined(separator: "\n")
+        alert.addButton(withTitle: L("Vysunúť všetky"))
+        alert.addButton(withTitle: L("Len „\(name)“"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        alert.beginKeyedSheet(for: window) { [weak self] response in
+            guard let self else { return }
+            switch response {
+            case .alertFirstButtonReturn: self.ejectAll(volumePath: volumePath, name: name, siblings: siblings)
+            case .alertSecondButtonReturn: self.ejectOne(volumePath: volumePath, name: name)
+            default: break
+            }
+        }
+    }
+
+    /// Odpojí všetky zväzky disku (bez sily) a vysunie ho; zväzok, ktorý sa nedá odpojiť, sa pomenuje.
+    private func ejectAll(volumePath: String, name: String, siblings: [EjectGroup.Volume]) {
+        // Sieťové zväzky sa sem nedostanú (EjectGroup.eligible), takže tracker sa netýka súrodencov.
+        let paths = [volumePath] + siblings.map { $0.mount }
+        for p in paths { NotificationCenter.default.post(name: FilePane.volumeEjecting, object: p) }
+        flashFooter(L("Vysúvam…"))
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            // Po potvrdení sa všetko zistí znova: zoznam musí byť presne ten, ktorý používateľ potvrdil (inak sa nevysunie nič).
+            let now = EjectGroup.discover()
+            guard let known = now.first(where: { $0.mount == volumePath }), !known.bsd.isEmpty,
+                  EjectGroup.sameGroup(confirmed: [known] + siblings, now: now) else {
+                DispatchQueue.main.async {
+                    guard let self else { return }
+                    self.flashFooter(L("Disk sa nepodarilo vysunúť"))
+                    let alert = NSAlert()
+                    alert.alertStyle = .warning
+                    alert.messageText = L("Disk sa nepodarilo vysunúť")
+                    alert.informativeText = L("Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.")
+                    alert.addButton(withTitle: "OK")
+                    if let window = self.window { alert.beginKeyedSheet(for: window) }
+                }
+                return
+            }
+            let outcome = EjectGroup.ejectAll([known] + siblings, run: EjectGroup.realRun)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if outcome.ok { self.flashFooter(L("Vysunuté: \(name)")); return }
+                let text: String
+                if !outcome.busy.isEmpty {
+                    var t = L("Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: \(outcome.busy.joined(separator: ", ")). Disk zostal pripojený.")
+                    if !outcome.notRemounted.isEmpty {
+                        t += "\n\n" + L("Zväzky sa nepodarilo pripojiť späť: \(outcome.notRemounted.joined(separator: ", ")). Sú odpojené, ale disk je stále pripojený.")
+                    }
+                    text = t
+                } else {
+                    text = L("\(outcome.ejectError ?? "")\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.")
+                }
+                self.flashFooter(L("Disk sa nepodarilo vysunúť"))
+                let alert = NSAlert()
+                alert.alertStyle = .warning
+                alert.messageText = L("Disk sa nepodarilo vysunúť")
+                alert.informativeText = text
+                alert.addButton(withTitle: "OK")
+                if let window = self.window { alert.beginKeyedSheet(for: window) }
+            }
+        }
+    }
+
+    private func ejectOne(volumePath: String, name: String) {
         // Vysunul ho používateľ sám: ak ho pripojila appka, „Pripojiť znova“ sa neponúkne.
         NetworkMountTracker.shared.userEjects(volumePath)
         NotificationCenter.default.post(name: FilePane.volumeEjecting, object: volumePath)

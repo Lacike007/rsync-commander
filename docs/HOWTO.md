@@ -373,7 +373,11 @@ Comparing folders on two servers is not possible yet, and AI over MCP cannot sta
 
 **Eject a volume:** the folder button → click the ⏏ icon to the right of the volume's name. It works
 for external and network volumes and disk images, as in Finder. A pane that is open on that
-volume first goes back to the home folder.
+volume first goes back to the home folder. If the same physical disk holds other mounted volumes
+(for example a USB SSD with several partitions), a short list of them appears with **Eject All** (default),
+**Only "name"** and **Cancel**, as in Finder. Eject All unmounts every volume of the disk without force and
+names any volume that is still in use (the disk then stays connected). Internal and network disks are
+never offered this way. On Linux it uses `udisksctl` (unmount, then power off); Eject All is available on macOS and Linux only (Windows has no eject menu). If a task is running on any volume of the disk, or the list of volumes changed after you confirmed, nothing is ejected and you are told so.
 
 A mounted volume behaves like a local folder, so everything works on it, including Quick
 Look and the Trash (if the volume supports it). You can add a folder on it to Favorites.

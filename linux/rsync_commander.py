@@ -2162,6 +2162,14 @@ EN = {
     "Prenášané položky majú %s, na serveri je podľa df voľných %s. Údaj je približný (kvóty, prepísané súbory), prenos sa dá aj tak spustiť.":
         "The items to transfer are %s; df reports %s free on the server. The figure is approximate (quotas, files being overwritten), so you can still start the transfer.",
     "Pokračovať aj tak": "Continue anyway",
+    "Na tom istom disku sú ďalšie zväzky": "There are more volumes on the same disk",
+    "Vysunúť aj tieto zväzky?\n\n": "Eject these volumes too?\n\n",
+    "Vysunúť všetky": "Eject All",
+    "Len „%s“": "Only “%s”",
+    "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %s. Disk zostal pripojený.": "These volumes could not be unmounted because something is using them: %s. The disk stays connected.",
+    "Zväzky sa nepodarilo pripojiť späť: %s. Sú odpojené, ale disk je stále pripojený.": "These volumes could not be mounted back: %s. They are unmounted, but the disk is still connected.",
+    "Na zväzku „%s“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "A task is running on the volume “%s”, so the disk is not ejected with all its volumes.",
+    "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "The disks changed in the meantime, so nothing was ejected. Try again.",
 }
 
 
@@ -5922,6 +5930,8 @@ class Pane(QWidget):
     sendRequested = Signal(list, str)
     loadFinished = Signal()
     connectFailed = Signal(str, str)
+    ejectProbed = Signal(str, str, object)    # názov, koreň, (disk, zväzky) alebo None; z vlákna s lsblk
+    ejectFinished = Signal(str, str, object)  # názov, druh, výsledok; z vlákna s udisksctl
     freeReady = Signal(str, object)   # cesta, voľné bajty (-1 = neznáme); príde z vlákna, ktoré sa pýtalo servera
 
     def __init__(self, window: "MainWindow", name: str) -> None:
@@ -6016,6 +6026,8 @@ class Pane(QWidget):
         self.quickDone.connect(self._quick_done)
         self.splitChecked.connect(self._split_checked)
         self.freeReady.connect(self._free_ready)
+        self.ejectProbed.connect(self._eject_probed)
+        self.ejectFinished.connect(self._eject_finished)
         self.free_remote: tuple[str, int] = ("", -1)
         self.force_free = False
         self.load_attempt = 0
@@ -7214,11 +7226,50 @@ class Pane(QWidget):
 
     def eject_volume(self, title: str, root: str) -> None:
         """Vysunie disk cez `gio mount -e`; panely, ktoré sú na ňom, sa najprv vrátia domov, inak by bol „používaný“."""
-        home = str(Path.home())
         working = self.window_ref.transfers.tasks_on(root)
         if working:
             self.window_ref.warn(T("Disk sa nepodarilo vysunúť"), work_wait_text(working))
             return
+        # Ďalšie zväzky toho istého fyzického disku (ako vo Finderi): lsblk beží mimo hlavného vlákna.
+        def probe() -> None:
+            self.ejectProbed.emit(title, root, self.sibling_volumes(root))
+        threading.Thread(target=probe, daemon=True).start()
+
+    def _eject_probed(self, title: str, root: str, group) -> None:
+        """Príde z vlákna, ktoré zisťovalo súrodencov: sám zväzok, alebo otázka, či vysunúť všetky."""
+        if not group:
+            self._eject_single(title, root)
+            return
+        disk, volumes = group
+        others = [v for v in volumes if v["mount"] != root]
+        if not self._group_idle(others):
+            return
+        box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Na tom istom disku sú ďalšie zväzky"), parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setInformativeText(T("Vysunúť aj tieto zväzky?\n\n") + "\n".join("• " + o["title"] for o in others))
+        everything = box.addButton(T("Vysunúť všetky"), QMessageBox.ButtonRole.AcceptRole)
+        only = box.addButton(T("Len „%s“") % title, QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(everything)
+        box.exec()
+        if box.clickedButton() is everything:
+            self.eject_group(title, root, disk, volumes)
+        elif box.clickedButton() is only:
+            self._eject_single(title, root)
+
+    def _group_idle(self, volumes: list) -> bool:
+        """Nebeží na žiadnom z týchto zväzkov úloha (prenos, médiá, prepisovanie)? Inak sa to povie a nič sa nevysunie."""
+        for v in volumes:
+            working = self.window_ref.transfers.tasks_on(v["mount"])
+            if working:
+                self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"),
+                                           T("Na zväzku „%s“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.") % v["title"]
+                                           + "\n\n" + work_wait_text(working))
+                return False
+        return True
+
+    def _eject_single(self, title: str, root: str) -> None:
+        home = str(Path.home())
         for pane in (self.window_ref.left, self.window_ref.right):
             if not pane.remote and not pane.archive and (pane.path == root or pane.path.startswith(root.rstrip("/") + "/")):
                 pane.navigate(home)
@@ -7231,8 +7282,72 @@ class Pane(QWidget):
         except (OSError, subprocess.TimeoutExpired) as error:
             failure = str(error)
         if failure:
-            self.window_ref.warn(T("Disk sa nepodarilo vysunúť"),
-                                 T("%s\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.") % failure)
+            self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"),
+                                       T("%s\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.") % failure)
+        else:
+            self.footer.setText(T("Vysunuté: %s") % title)
+        self.reload()
+
+    @staticmethod
+    def _lsblk_group(root: str):
+        """(fyzický disk, všetky zväzky toho disku vrátane `root`) z lsblk; ("", []) = nezistené alebo bez skupiny."""
+        if ON_WINDOWS or not shutil.which("lsblk") or not shutil.which("udisksctl"):
+            return "", []
+        try:
+            done = subprocess.run(["lsblk", "-J", "-o", "NAME,PATH,PKNAME,MOUNTPOINTS,RM,HOTPLUG,TYPE"], capture_output=True, text=True,  # console-ok: not on Windows (lsblk)
+                                  timeout=20, encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.TimeoutExpired):
+            return "", []
+        return rsc_devices.EjectGroup.linux_group(done.stdout, root) if done.returncode == 0 else ("", [])
+
+    @staticmethod
+    def sibling_volumes(root: str):
+        """(fyzický disk, všetky zväzky disku vrátane `root`) alebo None, ak je zväzok sám (alebo sa to nedá zistiť)."""
+        disk, volumes = Pane._lsblk_group(root)
+        return (disk, volumes) if len(volumes) > 1 else None
+
+    def eject_group(self, title: str, root: str, disk: str, volumes: list) -> None:
+        """Odpojí všetky zväzky disku (bez sily) a vypne ho (mimo hlavného vlákna); zväzok, ktorý sa nedá odpojiť, sa pomenuje.
+        Po potvrdení sa disk zistí znova: ak sa zoznam zmenil, nevysunie sa nič."""
+        if not self._group_idle(volumes):
+            return
+        home = str(Path.home())
+        paths = [v["mount"] for v in volumes]
+        for pane in (self.window_ref.left, self.window_ref.right):
+            if not pane.remote and not pane.archive and any(pane.path == p or pane.path.startswith(p.rstrip("/") + "/") for p in paths):
+                pane.navigate(home)
+        self.footer.setText(T("Vysúvam…"))
+
+        def run(argv):
+            try:
+                done = subprocess.run(argv, capture_output=True, text=True, timeout=60, encoding="utf-8", errors="replace",  # console-ok: not on Windows (udisksctl)
+                                      stdin=subprocess.DEVNULL)
+                return done.returncode, (done.stderr or done.stdout).strip()
+            except (OSError, subprocess.TimeoutExpired) as error:
+                return -1, str(error)
+
+        def work() -> None:
+            now_disk, now = self._lsblk_group(root)
+            if not rsc_devices.EjectGroup.same_group(disk, volumes, now_disk, now):
+                self.ejectFinished.emit(title, "changed", None)
+                return
+            self.ejectFinished.emit(title, "done", rsc_devices.EjectGroup.linux_eject_all(volumes, disk, run))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _eject_finished(self, title: str, kind: str, result) -> None:
+        if kind == "changed":
+            self.footer.setText("")
+            self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), T("Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova."))
+            return
+        busy, failure, not_back = result
+        if busy:
+            text = T("Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %s. Disk zostal pripojený.") % ", ".join(busy)
+            if not_back:
+                text += "\n\n" + T("Zväzky sa nepodarilo pripojiť späť: %s. Sú odpojené, ale disk je stále pripojený.") % ", ".join(not_back)
+            self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), text)
+        elif failure:
+            self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"),
+                                       T("%s\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.") % failure)
         else:
             self.footer.setText(T("Vysunuté: %s") % title)
         self.reload()
@@ -22895,6 +23010,12 @@ class MainWindow(QMainWindow):
 
     def warn(self, title: str, text: str = "") -> None:
         QMessageBox.warning(self, title, text)
+
+    def warn_plain(self, title: str, text: str = "") -> None:
+        """Ako warn, ale text (aj s názvami zväzkov) sa berie doslova, bez automatického formátu."""
+        box = QMessageBox(QMessageBox.Icon.Warning, title, text, parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.exec()
 
     # Príkazy
 

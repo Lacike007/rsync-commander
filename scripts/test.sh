@@ -65,7 +65,7 @@ if (( SMOKE )); then
     check "Python sa dá preložiť (py_compile)" python3 -m py_compile linux/*.py scripts/testing/*.py
     check "verzia všade rovnaká" "$ROOT/scripts/release/set-version.sh" --check
     check "poistky proti strate dát (--guard-selftest)" "$BIN" --guard-selftest
-    for t in shred wipe label mkv pdf; do
+    for t in shred wipe label eject mkv pdf; do
         check "linux/${t}_selftest.py" python3 "$ROOT/linux/${t}_selftest.py"
     done
     print
@@ -151,6 +151,7 @@ WSH
 fi
 check "čas naplánovaných prenosov (--schedule-selftest)" "$BIN" --schedule-selftest
 check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest
+check "vysunutie disku so všetkými zväzkami (--eject-selftest)" "$BIN" --eject-selftest
 [[ $MAC == 1 ]] && check "dostupnosť servera na porte SSH (--ping-selftest)" "$BIN" --ping-selftest
 check "odhad zostávajúceho času (--eta-selftest)" "$BIN" --eta-selftest
 check "panel po zmiznutí disku, východzie priečinky (--panehome-selftest)" "$BIN" --panehome-selftest
@@ -678,6 +679,11 @@ if command -v python3 > /dev/null; then
         pass "premenovať zväzok kľúča (linux/label_selftest.py)"
     else
         fail "premenovať zväzok kľúča (linux/label_selftest.py)"; grep -v "^ok" "$WORK/label.txt" | sed 's/^/        /'
+    fi
+    if python3 "$ROOT/linux/eject_selftest.py" > "$WORK/eject.txt" 2>&1; then
+        pass "vysunutie disku so všetkými zväzkami (linux/eject_selftest.py)"
+    else
+        fail "vysunutie disku so všetkými zväzkami (linux/eject_selftest.py)"; grep -v "^ok" "$WORK/eject.txt" | sed 's/^/        /'
     fi
     if python3 "$ROOT/linux/mkv_selftest.py" > "$WORK/mkv.txt" 2>&1; then
         pass "zvukové stopy a titulky v MKV (linux/mkv_selftest.py)"

@@ -2517,5 +2517,13 @@
  "Úprava PDF ešte beží": "Edycja PDF jeszcze trwa",
  "Ak appku ukončíte teraz, úprava sa zruší a nedokončené súbory sa zmažú.": "Jeśli zamkniesz aplikację teraz, edycja zostanie anulowana, a niedokończone pliki usunięte.",
  "Počkajte, kým skončí rýchla akcia.": "Poczekaj, aż skończy się szybka akcja.",
- "Počkajte, kým skončí prebiehajúca úloha.": "Poczekaj, aż skończy się trwające zadanie."
+ "Počkajte, kým skončí prebiehajúca úloha.": "Poczekaj, aż skończy się trwające zadanie.",
+ "Na tom istom disku sú ďalšie zväzky": "Na tym samym dysku są inne woluminy",
+ "Vysunúť aj tieto zväzky?\n\n": "Wysunąć także te woluminy?\n\n",
+ "Vysunúť všetky": "Wysuń wszystkie",
+ "Len „%@“": "Tylko „%@”",
+ "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Nie udało się odmontować tych woluminów, bo coś ich używa: %@. Dysk pozostał podłączony.",
+ "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Nie udało się ponownie zamontować tych woluminów: %@. Są odmontowane, ale dysk jest nadal podłączony.",
+ "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "Na woluminie „%@” trwa zadanie, dlatego dysk nie zostanie wysunięty razem ze wszystkimi woluminami.",
+ "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Dyski zmieniły się w międzyczasie, więc nic nie zostało wysunięte. Spróbuj ponownie."
 }
