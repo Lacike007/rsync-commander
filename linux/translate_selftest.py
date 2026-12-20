@@ -522,6 +522,20 @@ rejects("DTD a entity (UTF-8)", [("word/document.xml", dtd.encode())])
 rejects("DTD a entity (UTF-16 s BOM)", [("word/document.xml", b"\xff\xfe" + dtd.encode("utf-16-le"))])
 rejects("DTD a entity (UTF-16 BE bez BOM)", [("word/document.xml", dtd.encode("utf-16-be"))])
 rejects("entita bez DTD", [("word/document.xml", docx_doc.replace("&amp;", "&nbsp;").encode())])
+rejects("DOCTYPE s vnútornou časťou bez entít", [("word/document.xml", ('<!DOCTYPE d [<!ATTLIST w:t a CDATA "x">]>' + docx_doc).encode())])
+rejects("dve hlavičky DOCTYPE", [("word/document.xml", ("<!DOCTYPE html><!DOCTYPE html>" + docx_doc).encode())])
+rejects("DOCTYPE v inom kódovaní než dokument", [("word/document.xml", "<!DOCTYPE html>".encode("utf-16-le") + docx_doc.encode())])
+d3 = folder("doctype")
+plain = '<!DOCTYPE html>\n<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Notes</title></head><body><p>Hello there</p></body></html>'
+xhtml11 = ('<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">'
+           '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>Second page</p></body></html>')
+zipped(d3 / "notes.epub", [("mimetype", b"application/epub+zip"), ("META-INF/container.xml", b"<container/>"),
+       ("OEBPS/a.xhtml", plain.encode()), ("OEBPS/b.xhtml", xhtml11.encode())], stored={"mimetype"})
+_, out = run_job(server, d3 / "notes.epub")
+got = members_of(out)
+check(got["OEBPS/a.xhtml"].startswith(b"<!DOCTYPE html>") and b"T:Hello there" in got["OEBPS/a.xhtml"]
+      and b"xhtml11.dtd" in got["OEBPS/b.xhtml"] and b"T:Second page" in got["OEBPS/b.xhtml"],
+      "epub s bežnou hlavičkou DOCTYPE (aj XHTML 1.1) sa preloží a hlavička ostane")
 rejects("chýba hlavná súčasť", [("other.xml", b"<a/>")])
 rejects("epub bez mimetype", [("a.xhtml", b"<a/>")], name="notes.epub")
 d2 = folder("evil2")

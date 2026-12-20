@@ -455,12 +455,16 @@ class DtdError(ValueError):
     """XML s DTD alebo definíciou entít."""
 
 
+_SAFE_DOCTYPE = re.compile(r"""<!DOCTYPE\s+[A-Za-z_][\w.:-]*(?:\s+(?:PUBLIC\s+("[^"<>\[\]]*"|'[^'<>\[\]]*')\s+|SYSTEM\s+)("[^"<>\[\]]*"|'[^'<>\[\]]*'))?\s*>""", re.I)
+
+
 def decode_xml(data: bytes) -> tuple[str, str, bytes]:
     """Bajty XML → (text, kódovanie, BOM). DTD/ENTITY sa hľadá v surových bajtoch (aj UTF-16) aj v texte. ValueError s dôvodom."""
     low = data.lower()
-    for word in (b"<!doctype", b"<!entity"):
-        if word in low or word.decode().encode("utf-16-le") in low or word.decode().encode("utf-16-be") in low:
-            raise DtdError(T("obsahuje DTD alebo definíciu entít"))
+    encodings = ("utf-8", "utf-16-le", "utf-16-be")
+    if any("<!entity".encode(e) in low for e in encodings):
+        raise DtdError(T("obsahuje DTD alebo definíciu entít"))
+    doctype_in = {e for e in encodings if "<!doctype".encode(e) in low}
     bom = b""
     if data.startswith(b"\xef\xbb\xbf"):
         encoding, bom = "utf-8", b"\xef\xbb\xbf"
@@ -481,7 +485,12 @@ def decode_xml(data: bytes) -> tuple[str, str, bytes]:
     declared = re.match(r"\s*<\?xml[^>]*?encoding\s*=\s*[\"']([^\"']+)[\"']", text)
     if declared and declared.group(1).lower() not in ("utf-8", "utf8", "utf-16", "us-ascii", "ascii"):
         raise ValueError(T("nepodporované kódovanie XML"))
-    if re.search(r"<!(?:doctype|entity)", text, re.I):
+    # Jednoduchá hlavička (<!DOCTYPE html>, aj s PUBLIC/SYSTEM) je v e-knihách bežná a nič nedefinuje: povolí sa.
+    # Vnútorná časť [ … ] (definície entít) a definície entít kdekoľvek sa odmietnu; externé DTD expat nenačítava.
+    if re.search(r"<!entity", text, re.I) or (doctype_in and doctype_in != {encoding}):
+        raise DtdError(T("obsahuje DTD alebo definíciu entít"))
+    doctypes = re.findall(r"<!doctype[^>]*>?", text, re.I)
+    if len(doctypes) > 1 or (doctypes and not _SAFE_DOCTYPE.fullmatch(doctypes[0])) or (doctype_in and not doctypes):
         raise DtdError(T("obsahuje DTD alebo definíciu entít"))
     try:
         ET.fromstring(data)   # kontrola, že je to správne vytvorené XML (DTD a entity už sú vylúčené)
