@@ -470,6 +470,11 @@ final class RsyncJob {
                 }
             }
         } catch {
+            // Program nebeží: zavrieme naše konce rúr na zápis (inak by čítanie nikdy neskončilo) a uvoľníme čítače.
+            try? pipe.fileHandleForWriting.close()
+            try? errorPipe.fileHandleForWriting.close()
+            reader.finish()
+            errorReader.finish()
             finish(.failed(L("rsync sa nepodarilo spustiť: \(error.localizedDescription)")))
         }
     }
@@ -820,6 +825,9 @@ final class RsyncJob {
             try producer?.run()
         } catch {
             if consumer.isRunning { consumer.terminateTree() }
+            // Zavrieme naše konce rúr na zápis; čítače uvoľníme mimo hlavného vlákna, keby ešte dobiehal ukončený proces.
+            for pipe in [data, feed] + errors { try? pipe.fileHandleForWriting.close() }
+            DispatchQueue.global(qos: .utility).async { errorReaders.forEach { $0.finish() } }
             _ = plan.complete?(false)
             finish(.failed(L("Prenos cez SSH sa nepodarilo spustiť: \(error.localizedDescription)")))
             return
