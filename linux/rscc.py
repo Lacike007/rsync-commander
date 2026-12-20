@@ -3406,6 +3406,7 @@ srt, vtt (čísla a časy sa nemenia), txt, md, docx, odt, epub (formátovanie o
   --to JAZYK        cieľový jazyk: kód (sk, en, de, pt-br…) alebo anglický názov (povinné)
   --from JAZYK      zdrojový jazyk (inak sa určí sám)
   --tone formal|informal   oslovenie
+  --glossary SÚBOR  slovník výrazov (UTF-8, riadky „zdroj = cieľ“, # komentár, najviac 200 položiek po 100 znakov); posielajú sa len výrazy, ktoré sa v úseku nachádzajú
   --model NÁZOV     model Ollamy (inak najlepší nainštalovaný z odporúčaných: Hy-MT3 1.8B, TranslateGemma 4B, 12B)
   --status          stav Ollamy a modelov, odporúčanie podľa pamäte RAM
   --json            jeden objekt JSON (pre skripty)
@@ -3590,6 +3591,7 @@ file next to the original ("contract (en).docx", a taken name gets a number); th
   --to LANGUAGE     target language: a code (sk, en, de, pt-br…) or the English name (required)
   --from LANGUAGE   source language (detected automatically otherwise)
   --tone formal|informal   register
+  --glossary FILE   glossary of terms (UTF-8, lines “source = target”, # comments, at most 200 entries of 100 characters); only terms found in a segment are sent
   --model NAME      Ollama model (otherwise the best installed of the recommended: Hy-MT3 1.8B, TranslateGemma 4B, 12B)
   --status          state of Ollama and the models, recommendation by memory (RAM)
   --json            one JSON object (for scripts)
@@ -4960,6 +4962,8 @@ def cmd_cast_serve(args: list[str]) -> int:
 
 
 TRANSLATE_EN = {
+    "Preklad: %d/%d": "Translating: %d/%d",
+    ", zostáva približne %s": ", about %s left",
     "Použitie: rscc translate SÚBOR… --to JAZYK (pomoc: rscc translate --help)": "Usage: rscc translate FILE… --to LANGUAGE (help: rscc translate --help)",
     "translate: chýba --to (cieľový jazyk, napríklad --to en).": "translate: --to is missing (the target language, for example --to en).",
     "translate: --status sa nedá spojiť so súbormi.": "translate: --status cannot be combined with files.",
@@ -5017,11 +5021,29 @@ def translate_status_lines(info: dict, engine) -> list[str]:
     return lines
 
 
+def format_eta(seconds: float) -> str:
+    seconds = int(seconds)
+    return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}" if seconds >= 3600 else f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def translate_progress(job, done: int, total: int) -> None:
+    """Priebeh na stderr, len v termináli; job None = zmaž riadok."""
+    if not is_terminal(sys.stderr):
+        return
+    if job is None:
+        sys.stderr.write("\r\033[K")
+    else:
+        eta = job.eta()
+        text = T("Preklad: %d/%d") % (done, total) + (T(", zostáva približne %s") % format_eta(eta) if eta is not None else "")
+        sys.stderr.write("\r\033[K" + text)
+    sys.stderr.flush()
+
+
 def cmd_translate_main(args: list[str]) -> int:
     if args[:1] in (["--help"], ["-h"], ["help"]) or {"--help", "-h"} & set(args):
         print(help_text("translate"))
         return EXIT_OK
-    positional, options = parse("translate", args, {"--json", "--status", "--help", "-h"}, valued=("--to", "--from", "--tone", "--model"))
+    positional, options = parse("translate", args, {"--json", "--status", "--help", "-h"}, valued=("--to", "--from", "--tone", "--model", "--glossary"))
     engine = translate_engine()
     last = lambda name: (options.get(name) or [None])[-1]  # noqa: E731
     as_json = bool(options.get("--json"))
@@ -5046,6 +5068,12 @@ def cmd_translate_main(args: list[str]) -> int:
         raise UsageError(str(error)) from None
     if last("--tone") not in (None, "formal", "informal"):
         raise UsageError(T("Tón môže byť formal alebo informal."))
+    glossary = None
+    if last("--glossary"):
+        try:
+            glossary = engine.load_glossary(local_file("translate", last("--glossary")))
+        except engine.TranslateError as error:
+            raise UsageError(str(error)) from None
     paths = [local_file("translate", p) for p in positional]
     missing = next((p for p in paths if not os.path.isfile(p)), None)
     if missing is not None:
@@ -5058,10 +5086,16 @@ def cmd_translate_main(args: list[str]) -> int:
     results: list[dict] = []
     for path in paths:
         try:
-            job = engine.Job(path, last("--to"), source_lang=last("--from"), tone=last("--tone"), model=info["model"])
-            made = mkv_run(lambda progress, cancel, job=job: job.run(
-                lambda done, total, _text: progress(done * 100 // max(total, 1)), cancel))
+            job = engine.Job(path, last("--to"), source_lang=last("--from"), tone=last("--tone"), model=info["model"],
+                             glossary=glossary)
+            try:
+                made = mkv_run(lambda _progress, cancel, job=job: job.run(
+                    lambda done, total, _text, job=job: translate_progress(job, done, total), cancel))
+            finally:
+                translate_progress(None, 0, 0)
             results.append({"file": path, "ok": True, "created": [made]})
+            if job.warning:
+                results[-1].update(warning=job.warning, note=job.warning)
         except (engine.TranslateError, OSError) as error:
             results.append({"file": path, "ok": False, "error": str(error)})
     return result_lines("translate", results, as_json)

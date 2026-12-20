@@ -260,7 +260,9 @@ saves the subtitles next to the film: \fB\-\-lang\fR \fILANG,...\fR or \fB\-\-tr
 .BI "translate \-\-to " "LANGUAGE FILE..."
 Translates srt, vtt, txt, md, docx, odt and epub files offline through Ollama on this computer (always 127.0.0.1; models running in
 the cloud are refused, so the text never leaves the computer). Options: \fB\-\-from\fR \fILANGUAGE\fR (default: detected),
-\fB\-\-tone\fR \fBformal\fR|\fBinformal\fR, \fB\-\-model\fR \fINAME\fR, \fB\-\-json\fR. The result is a new file next to the original
+\fB\-\-tone\fR \fBformal\fR|\fBinformal\fR, \fB\-\-model\fR \fINAME\fR, \fB\-\-glossary\fR \fIFILE\fR
+(UTF\-8, one entry per line \(lqsource = target\(rq, # starts a comment, at most 200 entries of at most 100 characters per side; only the terms
+found in a segment are sent to the model), \fB\-\-json\fR (a possible \fBwarning\fR, for example many segments returned unchanged, is included). The result is a new file next to the original
 (\fIcontract (en).docx\fR; a taken name gets a number); the original is never overwritten and Ctrl+C leaves nothing behind.
 \fBrscc translate \-\-status\fR shows whether Ollama runs and which model is used (exit code 4 when Ollama is not running).
 Ollama and the models are never installed or downloaded by the application.
