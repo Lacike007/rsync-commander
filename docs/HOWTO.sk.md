@@ -1056,6 +1056,7 @@ Komandér hovorí s čímkoľvek, čo počúva na `127.0.0.1:11434`, preto na po
   ```
 
 - **Rýchlosť:** krátke susedné riadky (napríklad obsah knihy) sa posielajú naraz, takže ide rýchlejšie.
+- **Z okna (Linux, Windows):** pravý klik na súbor → Rýchle akcie → **Preložiť…** (srt, vtt, txt, md, docx, odt, epub). V okne zvolíte cieľový a zdrojový jazyk, tón, model a slovník; každý súbor má v Prenosoch svoj riadok s priebehom, poslednou preloženou vetou a odhadom času (súbory sa prekladajú po jednom). Keď Ollama nebeží alebo chýba model, položka je vypnutá a pod ňou je **Ako nainštalovať prekladač…** s postupom. **Stop** uloží rozpracovaný preklad; pri ďalšom **Preložiť…** toho istého súboru do toho istého jazyka sa ponúkne **Pokračovať** alebo **Začať odznova**. Ollama a model sú aj v **Pomocných nástrojoch**; kto chce viac, nájde samostatný program [Perfect Offline Translator](https://offlinetranslator.app).
 
 **Ktorý model?**
 

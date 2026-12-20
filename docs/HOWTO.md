@@ -1079,6 +1079,7 @@ The commander talks to whatever listens on `127.0.0.1:11434`, so on a computer s
   ```
 
 - **Speed:** short neighbouring lines (for example a table of contents) are sent together, so they go faster.
+- **From the window (Linux, Windows):** right-click a file → Quick Actions → **Translate…** (srt, vtt, txt, md, docx, odt, epub). The dialog sets the target and source language, tone, model and glossary; each file gets its own row in Transfers with the progress, the last translated sentence and a remaining-time estimate (files are translated one at a time). When Ollama is not running or no model is installed, the item is disabled and **How to Install the Translator…** below it shows the steps. **Stop** saves the unfinished translation; the next **Translate…** of the same file into the same language offers **Continue** or **Start Over**. Ollama and the model are also listed in **Helper Tools**; if you want more, there is the separate program [Perfect Offline Translator](https://offlinetranslator.app).
 
 **Which model?**
 
