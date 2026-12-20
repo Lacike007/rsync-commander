@@ -27,6 +27,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rsc_translate as rt  # noqa: E402
 
+GROUP_DEFAULT = rt.GROUP_MAX
+rt.GROUP_MAX = 1    # ostatné testy počítajú požiadavky po jednom úseku; zoskupovanie má vlastnú časť nižšie
+
 failed = 0
 base = Path(tempfile.mkdtemp(prefix="rsc-translate-"))
 
@@ -38,6 +41,8 @@ def check(ok: bool, what: str) -> None:
 
 
 def default_answer(text: str, call: int) -> str:
+    if text.startswith("[1] "):    # skupina úsekov: model zachová značky
+        return re.sub(r"(?m)^(\[\d+\] )", r"\1T:", text)
     return "T:" + text
 
 
@@ -693,6 +698,42 @@ job = rt.Job(str(d / "e.txt"), "en", model="translategemma:4b", client=server.cl
 etas = []
 job.run(progress=lambda a, b, c: etas.append((a, job.eta())))
 check(all(e is None for a, e in etas if a < 5) and etas[4][1] is not None and etas[4][1] >= 0 and job.eta() == 0.0, "odhad času: až po 5 hotových úsekoch")
+
+# zoskupovanie krátkych úsekov do jednej požiadavky
+rt.GROUP_MAX = GROUP_DEFAULT
+server.models = [{"name": "translategemma:4b"}]
+d = folder("group")
+short = [f"Kratka veta cislo {n}" for n in range(1, 16)]
+(d / "g.txt").write_text("\n".join(short) + "\nT" + "x" * 150 + "\n")
+server.chats[:] = []
+_, out = run_job(server, d / "g.txt")
+first_user = server.chats[0]["messages"][-1]["content"]
+check(len(server.chats) == 3 and "[1] Kratka veta cislo 1\n[2] Kratka veta cislo 2" in first_user and "[12] Kratka veta cislo 12" in first_user
+      and "[13]" not in first_user and "exactly 12 lines" in first_user, "zoskupenie: 12 krátkych úsekov v jednej požiadavke, dlhý osobitne")
+check(Path(out).read_text().splitlines()[:2] == ["T:Kratka veta cislo 1", "T:Kratka veta cislo 2"] and Path(out).read_text().count("T:") == 16,
+      "zoskupenie: značky sa vyparsovali, každý úsek preložený")
+second_user = server.chats[1]["messages"][-1]["content"]
+check("Original: \"Kratka veta cislo 12\"" in second_user, "zoskupenie: kontext predchádzajúceho úseku funguje")
+# pokazená odpoveď na skupinu: návrat k úsekom po jednom
+server.answer = lambda text, call: ("zle" if text.startswith("[1] ") else "T:" + text)
+server.chats[:] = []
+(d / "h.txt").write_text("Jedna\nDva\nTri\n")
+_, out = run_job(server, d / "h.txt")
+check(len(server.chats) == 4 and Path(out).read_text() == "T:Jedna\nT:Dva\nT:Tri\n", "zoskupenie: pokazená odpoveď → úseky po jednom")
+for broken in ("[1] a\n[3] b\n[2] c", "[1] a\n[2] b", "[1] a\n[2]\n[3] c", "[1] a\n[2] b\n[3] c\n[3] d", "a\nb\nc"):
+    try:
+        rt.parse_group(broken, ["x", "y", "z"])
+        check(False, f"parse_group odmietne {broken!r}")
+    except rt._Bad:
+        check(True, f"parse_group odmietne {broken!r}")
+check(rt.parse_group("[1] a\n\n[2] b\n[3] c", ["x", "y", "z"]) == ["a", "b", "c"], "parse_group prijme správnu odpoveď")
+server.answer = default_answer
+# titulky sa nezoskupujú
+(d / "s.srt").write_text("1\n00:00:01,000 --> 00:00:02,000\nAhoj\n\n2\n00:00:03,000 --> 00:00:04,000\nSvet\n\n")
+server.chats[:] = []
+run_job(server, d / "s.srt")
+check(len(server.chats) == 2 and not any("[1]" in c["messages"][-1]["content"] for c in server.chats), "zoskupenie: titulky srt po jednom")
+rt.GROUP_MAX = 1
 
 # ---------------------------------------------------------------- každý text T() má anglický preklad
 source = Path(rt.__file__).read_text(encoding="utf-8")
