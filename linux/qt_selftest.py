@@ -6649,7 +6649,12 @@ _tr_calls: list = []
 _real_status, _real_job = _rt.status, _rt.Job
 
 
+_tr_status_gate = threading.Event()
+_tr_status_gate.set()
+
+
 def _fake_status(*args, **kwargs):
+    _tr_status_gate.wait(10)    # test môže zistenie stavu zdržať, aby bolo vidieť „stav ešte nie je známy“
     _tr_calls.append("status")
     return _tr_status[0]
 
@@ -6710,8 +6715,12 @@ try:
     # ponuka: bez Ollamy je „Preložiť…“ vypnuté a pod ním je „Ako nainštalovať prekladač…“
     rc.TRANSLATE_CACHE.update(time=0.0, status=None, busy=False)
     _menu = rc.QMenu()
-    _pane.add_translate_actions(_menu, [str(_tr_dir / "a.srt")])    # stav ešte nie je známy: zapnuté, stav sa zisťuje na pozadí
-    check(_menu.actions()[-1].isEnabled() and _menu.actions()[-1].text() == rc.T("Preložiť…"), "preklad: kým stav nie je známy, položka je zapnutá")
+    _tr_status_gate.clear()    # zisťovanie na pozadí počká: inak by mohlo skončiť skôr, než sa položka skontroluje
+    try:
+        _pane.add_translate_actions(_menu, [str(_tr_dir / "a.srt")])    # stav ešte nie je známy: zapnuté, stav sa zisťuje na pozadí
+        check(_menu.actions()[-1].isEnabled() and _menu.actions()[-1].text() == rc.T("Preložiť…"), "preklad: kým stav nie je známy, položka je zapnutá")
+    finally:
+        _tr_status_gate.set()
     check(wait(lambda: not rc.TRANSLATE_CACHE["busy"] and rc.TRANSLATE_CACHE["status"] is not None), "preklad: stav sa zistil na pozadí")
     _menu = rc.QMenu()
     _pane.add_translate_actions(_menu, [str(_tr_dir / "a.srt")])
