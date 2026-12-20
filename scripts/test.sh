@@ -151,7 +151,7 @@ WSH
 fi
 check "čas naplánovaných prenosov (--schedule-selftest)" "$BIN" --schedule-selftest
 check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest
-check "vysunutie disku so všetkými zväzkami (--eject-selftest)" "$BIN" --eject-selftest
+[[ $MAC == 1 ]] && check "vysunutie disku so všetkými zväzkami (--eject-selftest)" "$BIN" --eject-selftest
 [[ $MAC == 1 ]] && check "dostupnosť servera na porte SSH (--ping-selftest)" "$BIN" --ping-selftest
 check "odhad zostávajúceho času (--eta-selftest)" "$BIN" --eta-selftest
 check "panel po zmiznutí disku, východzie priečinky (--panehome-selftest)" "$BIN" --panehome-selftest
