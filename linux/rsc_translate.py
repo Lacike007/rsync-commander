@@ -48,6 +48,10 @@ T: Callable[[str], str] = lambda text: text  # noqa: E731
 human_size: Callable[[int], str] = rsc_pdf.human_size
 
 EN_TEXTS = {
+    "Najmenší model; presný názov v Ollame si overte v jej knižnici.": "The smallest model; check its exact name in the Ollama library.",
+    "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": "Fast, but the quality is clearly weaker (Czech words, wrong genders).",
+    "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": "Recommended for documents and subtitles; nearly correct Slovak.",
+    "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM alebo viac.": "Best style for demanding texts, but slow; needs 32 GB RAM or more.",
     "Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje.": "Ollama is not running (or not installed). Install it from ollama.com and start it; the app does not install it.",
     "Model „%s“ nie je nainštalovaný. Nainštalujte ho sami príkazom: ollama pull %s": "Model “%s” is not installed. Install it yourself with: ollama pull %s",
     "Žiadny prekladový model nie je nainštalovaný. Odporúčaný pre tento počítač: %s (%s). Nainštalujte ho sami príkazom: ollama pull %s": "No translation model is installed. Recommended for this computer: %s (%s). Install it yourself with: ollama pull %s",
@@ -100,11 +104,14 @@ RAM_TOLERANCE = 0.9    # „16 GB“ počítač hlási o niečo menej (Linux Mem
 # Katalóg: orientačné nároky (diskové miesto a RAM). Presný názov Hy-MT3 v Ollame nie je známy, preto sa nevymýšľa:
 # hľadá sa medzi nainštalovanými modelmi názov obsahujúci „hy-mt“.
 CATALOG = (
-    {"id": "hy-mt3-1.8b", "label": "Hy-MT3 1.8B", "tier": "minimum", "match": "hy-mt", "disk": 1_400_000_000, "ram": 8 * GIB},
-    {"id": "translategemma:4b", "label": "TranslateGemma 4B", "tier": "recommended", "name": "translategemma:4b",
-     "disk": 3_300_000_000, "ram": 16 * GIB},
-    {"id": "translategemma:12b", "label": "TranslateGemma 12B", "tier": "best", "name": "translategemma:12b",
-     "disk": 8_100_000_000, "ram": 24 * GIB},
+    {"id": "hy-mt3-1.8b", "label": "Hy-MT3 1.8B", "tier": "minimum", "match": "hy-mt", "disk": 1_400_000_000, "ram": 8 * GIB,
+     "note": "Najmenší model; presný názov v Ollame si overte v jej knižnici."},
+    {"id": "translategemma:4b", "label": "TranslateGemma 4B", "tier": "lowest", "name": "translategemma:4b",
+     "disk": 3_300_000_000, "ram": 8 * GIB, "note": "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody)."},
+    {"id": "translategemma:12b", "label": "TranslateGemma 12B", "tier": "recommended", "name": "translategemma:12b",
+     "disk": 8_100_000_000, "ram": 16 * GIB, "note": "Odporúčaný na dokumenty a titulky; takmer správna slovenčina."},
+    {"id": "translategemma:27b", "label": "TranslateGemma 27B", "tier": "best", "name": "translategemma:27b",
+     "disk": 17_000_000_000, "ram": 32 * GIB, "note": "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM alebo viac."},
 )
 
 LANGUAGES = {

@@ -4975,7 +4975,7 @@ TRANSLATE_EN = {
     "Pamäť RAM: %s": "Memory (RAM): %s",
     "Odporúčaný model: %s": "Recommended model: %s",
     "Katalóg (údaje o pamäti a mieste sú orientačné):": "Catalog (memory and disk figures are estimates):",
-    "minimum": "minimum", "odporúčaný": "recommended", "najlepší": "best",
+    "minimum": "minimum", "najnižší": "lowest", "odporúčaný": "recommended", "najlepší": "best",
     "nainštalované ako %s": "installed as %s", "nenainštalované": "not installed",
     "neznáme": "unknown",
 }
@@ -5014,10 +5014,11 @@ def translate_status_lines(info: dict, engine) -> list[str]:
     if info["recommended"]:
         lines.append(T("Odporúčaný model: %s") % info["recommended"])
     lines.append(T("Katalóg (údaje o pamäti a mieste sú orientačné):"))
-    tiers = {"minimum": T("minimum"), "recommended": T("odporúčaný"), "best": T("najlepší")}
+    tiers = {"minimum": T("minimum"), "lowest": T("najnižší"), "recommended": T("odporúčaný"), "best": T("najlepší")}
     for item in info["catalog"]:
         found = T("nainštalované ako %s") % item["installed_as"] if item["installed_as"] else T("nenainštalované")
         lines.append(f"  {item['label']} ({tiers[item['tier']]}): {human_size(item['disk'])}, RAM {human_size(item['ram'])}, {found}")
+        lines.append("    " + T(item["note"]))
     return lines
 
 

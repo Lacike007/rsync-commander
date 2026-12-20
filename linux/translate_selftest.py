@@ -137,7 +137,7 @@ st = rt.status(server.client(), ram=16 << 30)
 check(st["state"] == "ready" and st["model"] == "translategemma:4b", f"stav: pripravené ({st['state']})")
 server.models = []
 st = rt.status(server.client(), ram=16 << 30)
-check(st["state"] == "missing" and "ollama pull translategemma:4b" in st["message"], "stav: chýba model, správa hovorí, čo urobiť")
+check(st["state"] == "missing" and "ollama pull translategemma:12b" in st["message"], "stav: chýba model, správa hovorí, čo urobiť")
 dead = rt.Ollama(port=1)
 st = rt.status(dead, ram=8 << 30)
 check(st["state"] == "not_running" and "Ollama" in st["message"], "stav: Ollama nebeží")
@@ -145,9 +145,9 @@ server.models = [{"name": "hy-mt-x:1.8b"}, {"name": "gpt-oss:120b-cloud"}, {"nam
 st = rt.status(server.client(), ram=8 << 30)
 check(st["state"] == "ready" and st["model"] == "hy-mt-x:1.8b" and len(st["skipped_cloud"]) == 2, "stav: Hy-MT sa nájde podľa „hy-mt“, cloudové sa vynechajú")
 check(rt.status(server.client(), model="gpt-oss:120b-cloud", ram=1)["state"] == "missing", "stav: explicitný cloudový model sa odmietne")
-check([rt.recommend_model(g << 30)["id"] if rt.recommend_model(g << 30) else None for g in (4, 8, 16, 24, 64)]
-      == [None, "hy-mt3-1.8b", "translategemma:4b", "translategemma:12b", "translategemma:12b"], "odporúčaný model podľa RAM")
-check(rt.recommend_model(15_500_000_000)["id"] == "translategemma:4b", "16 GB počítač s trochu menším MemTotal dostane 4b")
+check([rt.recommend_model(g << 30)["id"] if rt.recommend_model(g << 30) else None for g in (4, 8, 16, 24, 32, 64)]
+      == [None, "translategemma:4b", "translategemma:12b", "translategemma:12b", "translategemma:27b", "translategemma:27b"], "odporúčaný model podľa RAM")
+check(rt.recommend_model(15_500_000_000)["id"] == "translategemma:12b" and rt.recommend_model(31_000_000_000)["id"] == "translategemma:27b" and all(c["note"] for c in rt.CATALOG), "16 GB počítač s trochu menším MemTotal dostane 12b")
 check((rt.ram_bytes() or 0) > 0, "čítanie RAM funguje na tomto systéme")
 check(rt.normalize_language("SK") == ("sk", "Slovak") and rt.normalize_language("german")[0] == "de"
       and rt.normalize_language("pt-BR") == ("pt-br", "Portuguese (BR)"), "jazyky: kód aj názov")
@@ -579,6 +579,8 @@ def cli(*args: str) -> tuple[int, str, str]:
 
 d = folder("cli")
 (d / "invoice.txt").write_text("Dobrý deň\n")
+code, out, _ = cli("--status")
+check(code == 0 and "TranslateGemma 27B (best)" in out and "Fast, but the quality is clearly weaker" in out, "rscc translate --status: jedna poznámka ku každému modelu")
 code, out, _ = cli("--status", "--json")
 check(code == 0 and json.loads(out)["state"] == "ready", "rscc translate --status --json: pripravené, kód 0")
 code, out, _ = cli(str(d / "invoice.txt"), "--to", "en")
