@@ -2522,5 +2522,6 @@
  "Vysunúť aj tieto zväzky?\n\n": "Éjecter aussi ces volumes ?\n\n",
  "Vysunúť všetky": "Tout éjecter",
  "Len „%@“": "Seulement « %@ »",
- "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Ces volumes n’ont pas pu être démontés car ils sont utilisés : %@. Le disque reste connecté."
+ "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Ces volumes n’ont pas pu être démontés car ils sont utilisés : %@. Le disque reste connecté.",
+ "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Ces volumes n’ont pas pu être remontés : %@. Ils sont démontés, mais le disque est toujours connecté."
 }

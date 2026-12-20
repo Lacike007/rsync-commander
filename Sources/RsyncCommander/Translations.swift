@@ -3505,6 +3505,7 @@ enum Translations {
         "Vysunúť všetky": "Eject All",
         "Len „%@“": "Only “%@”",
         "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "These volumes could not be unmounted because something is using them: %@. The disk stays connected.",
+        "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "These volumes could not be mounted back: %@. They are unmounted, but the disk is still connected.",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -5515,6 +5516,7 @@ enum Translations {
         "Vysunúť všetky": "Tout éjecter",
         "Len „%@“": "Seulement « %@ »",
         "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Ces volumes n’ont pas pu être démontés car ils sont utilisés : %@. Le disque reste connecté.",
+        "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Ces volumes n’ont pas pu être remontés : %@. Ils sont démontés, mais le disque est toujours connecté.",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -7525,6 +7527,7 @@ enum Translations {
         "Vysunúť všetky": "Expulsar todos",
         "Len „%@“": "Solo «%@»",
         "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "No se pudieron desmontar estos volúmenes porque están en uso: %@. El disco sigue conectado.",
+        "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "No se pudieron volver a montar estos volúmenes: %@. Están desmontados, pero el disco sigue conectado.",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -9535,6 +9538,7 @@ enum Translations {
         "Vysunúť všetky": "Vysunout všechny",
         "Len „%@“": "Jen „%@“",
         "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Tyto svazky se nepodařilo odpojit, protože je něco používá: %@. Disk zůstal připojen.",
+        "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Tyto svazky se nepodařilo znovu připojit: %@. Jsou odpojené, ale disk je stále připojený.",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -11545,6 +11549,7 @@ enum Translations {
         "Vysunúť všetky": "Wysuń wszystkie",
         "Len „%@“": "Tylko „%@”",
         "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Nie udało się odmontować tych woluminów, bo coś ich używa: %@. Dysk pozostał podłączony.",
+        "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Nie udało się ponownie zamontować tych woluminów: %@. Są odmontowane, ale dysk jest nadal podłączony.",
     ]
 
     static func table(_ language: String) -> [String: String] {

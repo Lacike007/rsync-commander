@@ -2172,7 +2172,11 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 if outcome.ok { self.flashFooter(L("Vysunuté: \(name)")); return }
                 let text: String
                 if !outcome.busy.isEmpty {
-                    text = L("Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: \(outcome.busy.joined(separator: ", ")). Disk zostal pripojený.")
+                    var t = L("Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: \(outcome.busy.joined(separator: ", ")). Disk zostal pripojený.")
+                    if !outcome.notRemounted.isEmpty {
+                        t += "\n\n" + L("Zväzky sa nepodarilo pripojiť späť: \(outcome.notRemounted.joined(separator: ", ")). Sú odpojené, ale disk je stále pripojený.")
+                    }
+                    text = t
                 } else {
                     text = L("\(outcome.ejectError ?? "")\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.")
                 }

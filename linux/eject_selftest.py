@@ -47,13 +47,19 @@ check(len(EjectGroup.linux_siblings(json.dumps(mixed), "/media/u/Lab")[1]) == 2,
 calls: list[list[str]] = []
 good = EjectGroup.linux_eject_all([{"device": "sdb2", "title": "Lab"}, {"device": "sdb1", "title": "TimeMachine"}], "sdb",
                                   lambda argv: (calls.append(argv) or (0, "")))
-check(good == ([], "") and calls[-1] == ["udisksctl", "power-off", "-b", "/dev/sdb"] and len(calls) == 3, "odpojí všetky, potom vypne disk raz")
+check(good == ([], "", []) and calls[-1] == ["udisksctl", "power-off", "-b", "/dev/sdb"] and len(calls) == 3, "odpojí všetky, potom vypne disk raz")
 calls.clear()
 busy = EjectGroup.linux_eject_all([{"device": "sdb2", "title": "Lab"}, {"device": "sdb1", "title": "TimeMachine"}], "sdb",
                                   lambda argv: (calls.append(argv) or (1 if argv[-1] == "/dev/sdb2" else 0, "busy")))
-check(busy == (["Lab"], "") and not any(c[1] == "power-off" for c in calls), "používaný zväzok: pomenuje sa, disk sa nevypne")
+check(busy == (["Lab"], "", []) and not any(c[1] == "power-off" for c in calls), "používaný zväzok: pomenuje sa, disk sa nevypne")
+check([c[1:] for c in calls] == [["unmount", "-b", "/dev/sdb2"], ["unmount", "-b", "/dev/sdb1"], ["mount", "-b", "/dev/sdb1"]],
+      "späť sa pripoja len zväzky odpojené nami; používaný nie")
+calls.clear()
+nb2 = EjectGroup.linux_eject_all([{"device": "sdb1", "title": "A"}, {"device": "sdb2", "title": "B"}, {"device": "sdb3", "title": "C"}], "sdb",
+                                 lambda argv: (calls.append(argv) or (1 if argv[-1] == "/dev/sdb3" or (argv[1] == "mount" and argv[-1] == "/dev/sdb2") else 0, "x")))
+check(nb2 == (["C"], "", ["B"]) and [c[-1] for c in calls if c[1] == "mount"] == ["/dev/sdb1", "/dev/sdb2"], "zlyhanie pripojenia späť sa vráti")
 check(not any("force" in " ".join(c) or "-f" in c for c in calls), "nikdy násilne")
-check(EjectGroup.linux_eject_all([], "sdb", lambda argv: (1, "chyba")) == ([], "chyba"), "chyba vypnutia sa vráti")
+check(EjectGroup.linux_eject_all([], "sdb", lambda argv: (1, "chyba")) == ([], "chyba", []), "chyba vypnutia sa vráti")
 
 parts = [{"disk": 2, "letter": "E", "label": "Lab", "removable": True}, {"disk": 2, "letter": "F", "label": "Prenos", "removable": True},
          {"disk": 0, "letter": "C", "label": "Windows", "removable": False}, {"disk": 2, "letter": "", "label": "bez písmena", "removable": True},

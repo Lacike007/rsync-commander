@@ -2522,5 +2522,6 @@
  "Vysunúť aj tieto zväzky?\n\n": "Vysunout také tyto svazky?\n\n",
  "Vysunúť všetky": "Vysunout všechny",
  "Len „%@“": "Jen „%@“",
- "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Tyto svazky se nepodařilo odpojit, protože je něco používá: %@. Disk zůstal připojen."
+ "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Tyto svazky se nepodařilo odpojit, protože je něco používá: %@. Disk zůstal připojen.",
+ "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Tyto svazky se nepodařilo znovu připojit: %@. Jsou odpojené, ale disk je stále připojený."
 }

@@ -2180,6 +2180,7 @@ def _translations() -> dict:
     "Vysunúť všetky": "Eject All",
     "Len „%s“": "Only “%s”",
     "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %s. Disk zostal pripojený.": "These volumes could not be unmounted because something is using them: %s. The disk stays connected.",
+    "Zväzky sa nepodarilo pripojiť späť: %s. Sú odpojené, ale disk je stále pripojený.": "These volumes could not be mounted back: %s. They are unmounted, but the disk is still connected.",
 }
     return _TRANSLATIONS
 
@@ -7292,12 +7293,14 @@ class Pane(QWidget):
             except (OSError, subprocess.TimeoutExpired) as error:
                 return -1, str(error)
         if not first[0]["device"]:
-            busy, failure = [title], ""
+            busy, failure, not_back = [title], "", []
         else:
-            busy, failure = rsc_devices.EjectGroup.linux_eject_all(first, disk, run)
+            busy, failure, not_back = rsc_devices.EjectGroup.linux_eject_all(first, disk, run)
         if busy:
-            self.window_ref.warn(T("Disk sa nepodarilo vysunúť"),
-                                 T("Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %s. Disk zostal pripojený.") % ", ".join(busy))
+            text = T("Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %s. Disk zostal pripojený.") % ", ".join(busy)
+            if not_back:
+                text += "\n\n" + T("Zväzky sa nepodarilo pripojiť späť: %s. Sú odpojené, ale disk je stále pripojený.") % ", ".join(not_back)
+            self.window_ref.warn(T("Disk sa nepodarilo vysunúť"), text)
         elif failure:
             self.window_ref.warn(T("Disk sa nepodarilo vysunúť"),
                                  T("%s\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.") % failure)

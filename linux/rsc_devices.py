@@ -531,15 +531,21 @@ class EjectGroup:
                 and p.get("removable")]
 
     @staticmethod
-    def linux_eject_all(volumes: list[dict], disk: str, run) -> tuple[list[str], str]:
+    def linux_eject_all(volumes: list[dict], disk: str, run) -> tuple[list[str], str, list[str]]:
         """Odpojí všetky zväzky (`udisksctl unmount`, bez --force) a až keď sa to podarí všetkým, vypne disk
-        (`udisksctl power-off`). `run(argv)` vráti (stav, text). Výsledok: (mená zväzkov, ktoré drží niečo používané, chyba vypnutia)."""
+        (`udisksctl power-off`). Ak niektorý zväzok drží niečo používané, zväzky odpojené touto funkciou sa pripoja späť
+        (`udisksctl mount`, v poradí odpojenia). `run(argv)` vráti (stav, text). Výsledok: (mená zväzkov, ktoré drží niečo
+        používané, chyba vypnutia, mená zväzkov, ktoré sa nepodarilo pripojiť späť)."""
         busy: list[str] = []
+        unmounted: list[dict] = []
         for v in volumes:
             status, _text = run(["udisksctl", "unmount", "-b", "/dev/" + v["device"]])
             if status != 0:
                 busy.append(v["title"])
+            else:
+                unmounted.append(v)
         if busy:
-            return busy, ""
+            not_back = [v["title"] for v in unmounted if run(["udisksctl", "mount", "-b", "/dev/" + v["device"]])[0] != 0]
+            return busy, "", not_back
         status, text = run(["udisksctl", "power-off", "-b", "/dev/" + disk])
-        return [], ("" if status == 0 else (text or disk))
+        return [], ("" if status == 0 else (text or disk)), []

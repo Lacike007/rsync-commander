@@ -70,6 +70,7 @@ enum EjectGroup {
     struct Outcome: Equatable {
         var busy: [String] = []        // mená zväzkov, ktoré sa nepodarilo odpojiť (používané)
         var ejectError: String?        // chyba posledného kroku (vysunutie disku)
+        var notRemounted: [String] = []  // zväzky odpojené nami, ktoré sa nepodarilo pripojiť späť (disk ostal pripojený)
         var ok: Bool { busy.isEmpty && ejectError == nil }
     }
 
@@ -78,12 +79,19 @@ enum EjectGroup {
     static func ejectAll(_ volumes: [Volume], run: ([String]) -> (status: Int32, message: String)) -> Outcome {
         var outcome = Outcome()
         var disks: [String] = []
+        var unmounted: [Volume] = []
         for v in volumes {
             if let d = physicalDisk(v), !disks.contains(d) { disks.append(d) }
             let r = run(["unmount", v.mount])
-            if r.status != 0 { outcome.busy.append(v.name) }
+            if r.status != 0 { outcome.busy.append(v.name) } else { unmounted.append(v) }
         }
-        guard outcome.busy.isEmpty else { return outcome }
+        guard outcome.busy.isEmpty else {
+            // Disk ostáva pripojený, preto sa späť pripoja zväzky, ktoré sme odpojili my (len tie, v poradí odpojenia).
+            for v in unmounted {
+                if v.bsd.isEmpty || run(["mount", v.bsd]).status != 0 { outcome.notRemounted.append(v.name) }
+            }
+            return outcome
+        }
         for d in disks {
             let r = run(["eject", d])
             if r.status != 0 { outcome.ejectError = r.message.isEmpty ? d : r.message; break }
@@ -141,7 +149,17 @@ enum EjectGroup {
         calls = []
         let busy = ejectAll(ssd) { calls.append($0); return ($0.last == "/Volumes/Lab" ? 1 : 0, "busy") }
         expect(busy.busy == ["Lab"] && !busy.ok && !calls.contains { $0.first == "eject" }, "používaný zväzok: pomenuje sa a disk sa nevysunie")
+        expect(calls == [["unmount", "/Volumes/Lab"], ["unmount", "/Volumes/TimeMachine"], ["unmount", "/Volumes/Prenos"],
+                         ["mount", "disk5s1"], ["mount", "disk5s2"]] && busy.notRemounted.isEmpty,
+               "používaný zväzok: späť sa pripoja len tie, ktoré sme odpojili, v poradí; používaný sa nepripája")
         expect(!calls.joined().contains("force") && !calls.joined().contains("-f"), "nikdy násilne")
+        calls = []
+        let remountFail = ejectAll(ssd) { calls.append($0); return ($0.last == "/Volumes/Prenos" || $0.last == "disk5s1" ? 1 : 0, "x") }
+        expect(remountFail.busy == ["Prenos"] && remountFail.notRemounted == ["TimeMachine"] && calls.filter { $0.first == "mount" }.count == 2,
+               "zlyhanie pripojenia späť sa vráti")
+        calls = []
+        _ = ejectAll(ssd) { calls.append($0); return (0, "") }
+        expect(!calls.contains { $0.first == "mount" } && calls.filter { $0.first == "eject" }.count == 1, "všetko v poriadku: bez pripájania, jedno vysunutie")
         let bad = ejectAll(ssd) { ($0.first == "eject" ? 1 : 0, "chyba") }
         expect(bad.ejectError == "chyba" && bad.busy.isEmpty, "chyba vysunutia disku sa vráti")
         return failures
