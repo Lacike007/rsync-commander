@@ -689,6 +689,11 @@ if command -v python3 > /dev/null; then
     else
         fail "nástroje PDF bez Qt (linux/pdf_selftest.py)"; grep -v "^ok" "$WORK/pdf.txt" | sed 's/^/        /'
     fi
+    if python3 "$ROOT/linux/translate_selftest.py" > "$WORK/translate.txt" 2>&1; then
+        pass "preklad súborov cez lokálnu Ollamu (linux/translate_selftest.py)"
+    else
+        fail "preklad súborov cez lokálnu Ollamu (linux/translate_selftest.py)"; grep -v "^ok" "$WORK/translate.txt" | sed 's/^/        /'
+    fi
     if python3 "$ROOT/linux/info_selftest.py" > "$WORK/info.txt" 2>&1; then
         pass "informácie o súbore (linux/info_selftest.py)"
     else
