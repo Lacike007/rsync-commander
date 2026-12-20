@@ -479,6 +479,42 @@ _, out = run_job(server, d3 / "contract.docx")
 raw = members_of(out)["word/document.xml"]
 check(raw.startswith(b"\xff\xfe") and "T:Dobrý" in raw[2:].decode("utf-16-le"), "XML v UTF-16 bez DTD sa preloží a ostane v UTF-16")
 
+# ---------------------------------------------------------------- rscc translate (v tomto procese; port len z kódu)
+import contextlib  # noqa: E402
+
+import rscc  # noqa: E402
+
+rt.Ollama.__init__.__defaults__ = (server.port,)
+server.models, server.show_extra, server.chats[:] = [{"name": "translategemma:4b"}], {}, []
+
+
+def cli(*args: str) -> tuple[int, str, str]:
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = rscc.cmd_translate_main(list(args))
+        except rscc.UsageError:
+            code = rscc.EXIT_USAGE
+    return code, out.getvalue(), err.getvalue()
+
+
+d = folder("cli")
+(d / "invoice.txt").write_text("Dobrý deň\n")
+code, out, _ = cli("--status", "--json")
+check(code == 0 and json.loads(out)["state"] == "ready", "rscc translate --status --json: pripravené, kód 0")
+code, out, _ = cli(str(d / "invoice.txt"), "--to", "en")
+check(code == 0 and out.strip() == str(d / "invoice (en).txt") and (d / "invoice (en).txt").read_text() == "T:Dobrý deň\n", "rscc translate: nový súbor vedľa originálu, kód 0")
+check(cli(str(d / "invoice.txt"))[0] == 3 and cli(str(d / "invoice.txt"), "--to", "en", "--tone", "x")[0] == 3 and cli("--to", "en")[0] == 3, "rscc translate: zlé použitie = kód 3")
+code, _, err = cli(str(d / "invoice.txt"), "--to", "en", "--model", "x:cloud")
+check(code == 1 and "cloud" in err and not server.chats[1:], "rscc translate: cloudový model = kód 1")
+code, _, err = cli(str(d / "nic.txt"), "--to", "en")
+check(code == 1, "rscc translate: chýbajúci súbor = kód 1")
+server.models = []
+code, _, err = cli(str(d / "invoice.txt"), "--to", "en")
+check(code == 1 and "ollama pull" in err, "rscc translate: chýba model = kód 1 a návod")
+code, out, _ = cli("--help")
+check(code == 0 and "--to" in out and "--status" in out, "rscc translate --help")
+
 # ---------------------------------------------------------------- každý text T() má anglický preklad
 source = Path(rt.__file__).read_text(encoding="utf-8")
 keys = set(re.findall(r'T\("((?:[^"\\]|\\.)*)"\)', source))

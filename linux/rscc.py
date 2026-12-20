@@ -3313,6 +3313,7 @@ Použitie:
   rscc label-device …        premenovať USB kľúč, kartu alebo externý disk (len meno, súbory ostanú)
   rscc pdf …                 úpravy PDF: rozdeliť, vybrať strany, otočiť, zmenšiť, zamknúť, odomknúť: rscc pdf --help
   rscc mkv …                 zvukové stopy a titulky vo videách MKV: rscc mkv --help
+  rscc translate …           preklad súborov offline cez lokálnu Ollamu: rscc translate --help
   rscc cast [--to X] SÚBOR…  poslať video, fotky alebo prezentáciu na TV či projektor (DLNA, Chromecast): rscc cast --help
   rscc pair …                prístup medzi dvoma servermi (prenos server → server): check, setup, forget
   rscc mcp                   nástroje pre aplikácie s AI (Claude …): rscc mcp --help
@@ -3396,6 +3397,19 @@ Na Linuxe sa zväzok FAT, exFAT, NTFS a XFS na chvíľu odpojí a znova pripojí
 ak ho niečo používa, premenovanie sa odmietne a nič sa nezmení. Chýbajúci nástroj (dosfstools, exfatprogs, ntfs-3g) sa vypíše.
 Vo Windowse sa písmeno jednotky nemení; ak Windows žiada práva správcu, spustite program ako správca.
 Tesne pred zápisom sa overí, že je to stále ten istý zväzok. Bez potvrdzovania. Kód 0 = hotovo, 1 = zlyhalo, 3 = zlé použitie, 130 = prerušené (Ctrl+C: premenovanie sa nechá dokončiť, aby zväzok nezostal odpojený).""",
+        "translate": """rscc translate SÚBOR… --to JAZYK [voľby]
+rscc translate --status [--json]
+Preklad súborov úplne offline cez Ollamu na tomto počítači (127.0.0.1; text nikam neodíde, modely „v cloude“ sa odmietnu).
+Ollamu ani model appka neinštaluje ani nesťahuje: --status povie, či Ollama beží, či je model a čo nainštalovať. Formáty:
+srt, vtt (čísla a časy sa nemenia), txt, md, docx, odt, epub (formátovanie ostáva). Výsledok je nový súbor vedľa originálu
+(„zmluva (en).docx“, obsadené meno dostane číslo), originál sa nikdy neprepíše.
+  --to JAZYK        cieľový jazyk: kód (sk, en, de, pt-br…) alebo anglický názov (povinné)
+  --from JAZYK      zdrojový jazyk (inak sa určí sám)
+  --tone formal|informal   oslovenie
+  --model NÁZOV     model Ollamy (inak najlepší nainštalovaný z odporúčaných: Hy-MT3 1.8B, TranslateGemma 4B, 12B)
+  --status          stav Ollamy a modelov, odporúčanie podľa pamäte RAM
+  --json            jeden objekt JSON (pre skripty)
+Kód 0 = hotovo, 1 = zlyhalo (aj chýbajúci model), 3 = zlé použitie, 4 = Ollama nebeží, 130 = prerušené (Ctrl+C: nič nezostane).""",
         "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock SÚBOR… [voľby]
 Úpravy PDF na tomto počítači, tie isté ako v okne appky. Originál sa nikdy neprepíše: výsledok vznikne vedľa neho
 („zmluva (strany 1-3).pdf“, pri obsadenom mene s číslom). Každý súbor sa spracuje zvlášť; nové súbory sa vypíšu po jednom na riadok.
@@ -3482,6 +3496,7 @@ Usage:
   rscc label-device …        rename a USB stick, card or external disk (name only, files stay)
   rscc pdf …                 PDF edits: split, pick pages, rotate, shrink, lock, unlock: rscc pdf --help
   rscc mkv …                 audio tracks and subtitles in MKV videos: rscc mkv --help
+  rscc translate …           translate files offline through local Ollama: rscc translate --help
   rscc cast [--to X] FILE…   send a video, photos or a presentation to a TV or projector (DLNA, Chromecast): rscc cast --help
   rscc pair …                access between two servers (server → server transfers): check, setup, forget
   rscc mcp                   tools for AI applications (Claude …): rscc mcp --help
@@ -3566,6 +3581,19 @@ On Linux a FAT, exFAT, NTFS or XFS volume is unmounted for a moment and mounted 
 if something is using it the rename is refused and nothing changes. A missing tool (dosfstools, exfatprogs, ntfs-3g) is named.
 On Windows the drive letter stays; if Windows asks for administrator rights, run the program as administrator.
 Right before writing it checks that it is still the same volume. No confirmation. Code 0 = done, 1 = failed, 3 = bad usage, 130 = interrupted (Ctrl+C: the rename is allowed to finish so the volume is not left unmounted).""",
+        "translate": """rscc translate FILE… --to LANGUAGE [options]
+rscc translate --status [--json]
+Translates files fully offline through Ollama on this computer (127.0.0.1; the text never leaves it, models "in the cloud" are refused).
+The app neither installs nor downloads Ollama or a model: --status tells whether Ollama runs, whether a model is there and what to
+install. Formats: srt, vtt (numbers and timings are not changed), txt, md, docx, odt, epub (formatting is kept). The result is a new
+file next to the original ("contract (en).docx", a taken name gets a number); the original is never overwritten.
+  --to LANGUAGE     target language: a code (sk, en, de, pt-br…) or the English name (required)
+  --from LANGUAGE   source language (detected automatically otherwise)
+  --tone formal|informal   register
+  --model NAME      Ollama model (otherwise the best installed of the recommended: Hy-MT3 1.8B, TranslateGemma 4B, 12B)
+  --status          state of Ollama and the models, recommendation by memory (RAM)
+  --json            one JSON object (for scripts)
+Code 0 = done, 1 = failed (also a missing model), 3 = bad usage, 4 = Ollama is not running, 130 = interrupted (Ctrl+C: nothing is left behind).""",
         "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock FILE… [options]
 PDF edits on this computer, the same as in the app window. The original is never overwritten: the result is created next to
 it (“contract (pages 1-3).pdf”, with a number when the name is taken). Each file is processed separately; new files are printed one per line.
@@ -4931,10 +4959,118 @@ def cmd_cast_serve(args: list[str]) -> int:
         restore_signals(old)
 
 
+TRANSLATE_EN = {
+    "Použitie: rscc translate SÚBOR… --to JAZYK (pomoc: rscc translate --help)": "Usage: rscc translate FILE… --to LANGUAGE (help: rscc translate --help)",
+    "translate: chýba --to (cieľový jazyk, napríklad --to en).": "translate: --to is missing (the target language, for example --to en).",
+    "translate: --status sa nedá spojiť so súbormi.": "translate: --status cannot be combined with files.",
+    "Ollama: beží, model: %s": "Ollama: running, model: %s",
+    "Ollama: beží, model chýba": "Ollama: running, model missing",
+    "Ollama: nebeží": "Ollama: not running",
+    "Nainštalované modely: %s": "Installed models: %s",
+    "Vynechané (cloud): %s": "Skipped (cloud): %s",
+    "Pamäť RAM: %s": "Memory (RAM): %s",
+    "Odporúčaný model: %s": "Recommended model: %s",
+    "Katalóg (údaje o pamäti a mieste sú orientačné):": "Catalog (memory and disk figures are estimates):",
+    "minimum": "minimum", "odporúčaný": "recommended", "najlepší": "best",
+    "nainštalované ako %s": "installed as %s", "nenainštalované": "not installed",
+    "neznáme": "unknown",
+}
+
+
+def translate_engine():
+    import rsc_translate
+    rsc_translate.T = T
+    rsc_translate.human_size = human_size
+    EN.update(rsc_translate.EN_TEXTS)
+    EN.update(TRANSLATE_EN)
+    return rsc_translate
+
+
+def cmd_translate(args: list[str]) -> int:
+    old = terminate_as_interrupt()   # SIGTERM a SIGHUP ako Ctrl+C: žiadosť sa preruší a pod konečným menom nič nezostane
+    try:
+        return cmd_translate_main(args)
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    finally:
+        restore_signals(old)
+
+
+def translate_status_lines(info: dict, engine) -> list[str]:
+    ram = info["ram"]
+    lines = [T("Ollama: nebeží") if info["state"] == "not_running" else
+             (T("Ollama: beží, model: %s") % info["model"] if info["state"] == "ready" else T("Ollama: beží, model chýba"))]
+    if info["message"]:
+        lines.append(info["message"])
+    if info["installed"]:
+        lines.append(T("Nainštalované modely: %s") % ", ".join(info["installed"]))
+    if info["skipped_cloud"]:
+        lines.append(T("Vynechané (cloud): %s") % ", ".join(info["skipped_cloud"]))
+    lines.append(T("Pamäť RAM: %s") % (human_size(ram) if ram else T("neznáme")))
+    if info["recommended"]:
+        lines.append(T("Odporúčaný model: %s") % info["recommended"])
+    lines.append(T("Katalóg (údaje o pamäti a mieste sú orientačné):"))
+    tiers = {"minimum": T("minimum"), "recommended": T("odporúčaný"), "best": T("najlepší")}
+    for item in info["catalog"]:
+        found = T("nainštalované ako %s") % item["installed_as"] if item["installed_as"] else T("nenainštalované")
+        lines.append(f"  {item['label']} ({tiers[item['tier']]}): {human_size(item['disk'])}, RAM {human_size(item['ram'])}, {found}")
+    return lines
+
+
+def cmd_translate_main(args: list[str]) -> int:
+    if args[:1] in (["--help"], ["-h"], ["help"]) or {"--help", "-h"} & set(args):
+        print(help_text("translate"))
+        return EXIT_OK
+    positional, options = parse("translate", args, {"--json", "--status", "--help", "-h"}, valued=("--to", "--from", "--tone", "--model"))
+    engine = translate_engine()
+    last = lambda name: (options.get(name) or [None])[-1]  # noqa: E731
+    as_json = bool(options.get("--json"))
+    if options.get("--status"):
+        if positional:
+            raise UsageError(T("translate: --status sa nedá spojiť so súbormi."))
+        info = engine.status(model=last("--model"))
+        if as_json:
+            print(json.dumps({"command": "translate status", **info}, ensure_ascii=False))
+        else:
+            print("\n".join(safe(line) for line in translate_status_lines(info, engine)))
+        return EXIT_CONNECTION if info["state"] == "not_running" else (EXIT_OK if info["state"] == "ready" else EXIT_FAILED)
+    if not positional:
+        raise UsageError(T("Použitie: rscc translate SÚBOR… --to JAZYK (pomoc: rscc translate --help)"))
+    if not last("--to"):
+        raise UsageError(T("translate: chýba --to (cieľový jazyk, napríklad --to en)."))
+    try:
+        engine.normalize_language(last("--to"))
+        if last("--from"):
+            engine.normalize_language(last("--from"))
+    except ValueError as error:
+        raise UsageError(str(error)) from None
+    if last("--tone") not in (None, "formal", "informal"):
+        raise UsageError(T("Tón môže byť formal alebo informal."))
+    paths = [local_file("translate", p) for p in positional]
+    missing = next((p for p in paths if not os.path.isfile(p)), None)
+    if missing is not None:
+        fail(T("%s: neexistuje") % missing)
+        return EXIT_FAILED
+    info = engine.status(model=last("--model"))
+    if info["state"] != "ready":
+        fail(info["message"])
+        return EXIT_CONNECTION if info["state"] == "not_running" else EXIT_FAILED
+    results: list[dict] = []
+    for path in paths:
+        try:
+            job = engine.Job(path, last("--to"), source_lang=last("--from"), tone=last("--tone"), model=info["model"])
+            made = mkv_run(lambda progress, cancel, job=job: job.run(
+                lambda done, total, _text: progress(done * 100 // max(total, 1)), cancel))
+            results.append({"file": path, "ok": True, "created": [made]})
+        except (engine.TranslateError, OSError) as error:
+            results.append({"file": path, "ok": False, "error": str(error)})
+    return result_lines("translate", results, as_json)
+
+
 COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,
             "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm,
             "pair": cmd_pair, "wipe-device": cmd_wipe_device, "label-device": cmd_label_device,
-            "cast": cmd_cast, "cast-serve": cmd_cast_serve, "pdf": cmd_pdf, "mkv": cmd_mkv}
+            "cast": cmd_cast, "cast-serve": cmd_cast_serve, "pdf": cmd_pdf, "mkv": cmd_mkv, "translate": cmd_translate}
 
 
 PANES_JUST_ENABLED = False  # rozhranie ukáže, ako sa predvoľba vypína

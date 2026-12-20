@@ -331,6 +331,7 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
     recommended = recommend_model(ram)
     result: dict = {"state": "not_running", "model": None, "installed": [], "skipped_cloud": [], "ram": ram,
                     "recommended": recommended["id"] if recommended else None, "message": "", "catalog": []}
+    result["catalog"] = [{**item, "installed_as": None} for item in CATALOG]
     try:
         entries = client.tags()
     except OllamaDown as error:
@@ -342,9 +343,8 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
     local = [e["name"] for e in entries if not is_cloud_name(e["name"]) and not _is_remote_entry(e)]
     result["installed"] = local
     result["skipped_cloud"] = [e["name"] for e in entries if e["name"] not in local]
-    for item in CATALOG:
-        found = next((n for n in local if catalog_match(item, n)), None)
-        result["catalog"].append({**item, "installed_as": found})
+    for item in result["catalog"]:
+        item["installed_as"] = next((n for n in local if catalog_match(item, n)), None)
     if model:
         chosen = model
         if is_cloud_name(model) or model in result["skipped_cloud"]:
