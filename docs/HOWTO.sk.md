@@ -1033,6 +1033,46 @@ Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`b
   aj tak na nebezpečné kroky (mazanie) dohliadajte vy.
 - Keď sa aplikácia s AI odpojí, prenosy, ktoré spustila, sa zrušia.
 
+## Preklad súborov bez internetu
+
+`rscc translate` preloží titulky a dokumenty na tomto počítači cez [Ollamu](https://ollama.com). Používa sa len model, ktorý beží u vás: adresa je vždy `127.0.0.1`, nič z počítača neodíde a modely označené ako cloudové sa odmietnu.
+
+- **Formáty:** srt, vtt (čísla a časy ostanú), txt, md, docx, odt, epub (formátovanie ostane).
+- **Výsledok:** nový súbor vedľa originálu, `meno (sk).prípona`; originál sa nikdy neprepíše a obsadené meno dostane číslo.
+- **Ollamu si nainštalujte sami** z [ollama.com](https://ollama.com) a potom stiahnite model, napríklad `ollama pull translategemma:12b`. Appka neinštaluje ani nesťahuje ani jedno.
+- **Použitie:** `rscc translate kniha.epub --to sk` (ďalej `--from`, `--tone formal|informal`, `--model`, `--json`). `rscc translate --status` ukáže, či Ollama beží, aké modely sú nainštalované, odporúčaný model podľa pamäte tohto počítača a krátku poznámku ku každému modelu.
+- **Slovník:** `--glossary vyrazy.txt` je súbor v UTF-8, na každom riadku jedna dvojica `zdroj = cieľ`; riadky začínajúce `#` sú komentáre. Najviac 200 položiek po 100 znakov na stranu; modelu sa pošlú len výrazy, ktoré sa v úseku nachádzajú. Napríklad:
+
+  ```
+  # moje výrazy
+  printer = tlačiareň
+  invoice = faktúra
+  ```
+
+- **Rýchlosť:** krátke susedné riadky (napríklad obsah knihy) sa posielajú naraz, takže ide rýchlejšie.
+
+**Ktorý model?**
+
+| Model | Disk | Pamäť (RAM) | Na čo |
+|---|---|---|---|
+| TranslateGemma 4B | asi 3,3 GB | 8 GB | rýchle skúšky; kvalita je zreteľne slabšia |
+| TranslateGemma 12B | asi 8 GB | 16 GB | **odporúčaný**: dokumenty a titulky |
+| TranslateGemma 27B | asi 17 GB | 32 GB a viac | náročné texty; najlepší štýl, pomalý |
+
+Hy-MT3 (najmenší model) sa medzi nainštalovanými nájde podľa názvu `hy-mt`.
+
+### Čo sme testovali
+
+Apple M4, 24 GB RAM, Ollama 0.40.25, angličtina → slovenčina:
+
+- **Krátke obchodné texty** (8 viet): 4B 8 s, 12B 23 s. 4B primiešava české slová a robí chyby v rodoch, 12B je takmer správny.
+- **36 titulkov:** 4B asi 23 s.
+- **Moby Dick** (EPUB z Projektu Gutenberg), 1. kapitola s 12B: čitateľné, no so slovnými chybami (nadpis „THE WHALE“ sa zmenil na „VLAK“). Dlhé odseky išli rýchlosťou asi 35 znakov za sekundu, pamäť asi 9 GB.
+- **Moby Dick, prvé štyri odseky** (asi 4 300 znakov) so 27B: 6 min 44 s (asi 11 znakov za sekundu), pamäť 16,6 GB, Mac silno swapoval. Štýl je zreteľne lepší, chyby ostali („Volajte mi Izmael“, „lath and plaster“ → „šalátové dosky“).
+- **Záver:** 12B na dokumenty a titulky; 27B na náročné texty na počítačoch s 32 GB a viac. Preložená kniha stačí na pochopenie, nie na vydanie.
+
+Rýchlosť závisí od vášho počítača; silná grafická karta veľmi pomáha. **Vaše vlastné výsledky radi uvítame** (počítač, RAM/GPU, model, jazyková dvojica, čas, aká bola kvalita) ako [issue](https://github.com/Lacike007/rsync-commander/issues/new/choose) v repozitári projektu alebo e-mailom na <rsynccommander.relapse181@passmail.net>.
+
 ## Otvoriť archív ako priečinok
 
 Stlačte **Enter** (alebo dvojklik) na archíve – zip, tar, tar.gz / bz2 / xz / zst, 7z, rar,

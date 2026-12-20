@@ -1056,6 +1056,46 @@ On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`bre
   on dangerous steps (deleting) yourself.
 - When the AI app disconnects, transfers it started are cancelled.
 
+## Offline file translation
+
+`rscc translate` translates subtitles and documents on this computer through [Ollama](https://ollama.com). Only a model running locally is used: the address is always `127.0.0.1`, nothing leaves the computer, and models marked as cloud models are refused.
+
+- **Formats:** srt, vtt (numbers and times stay), txt, md, docx, odt, epub (formatting stays).
+- **Result:** a new file next to the original, `name (sk).ext`; the original is never overwritten and a taken name gets a number.
+- **Install Ollama yourself** from [ollama.com](https://ollama.com), then download a model, for example `ollama pull translategemma:12b`. The app installs and downloads neither.
+- **Usage:** `rscc translate book.epub --to sk` (also `--from`, `--tone formal|informal`, `--model`, `--json`). `rscc translate --status` shows whether Ollama runs, which models are installed, the recommended model for the memory of this computer and a short note on every model.
+- **Glossary:** `--glossary terms.txt` is a UTF-8 file with one entry per line, `source = target`; lines starting with `#` are comments. At most 200 entries of 100 characters per side; only the terms found in a segment are sent to the model. For example:
+
+  ```
+  # my terms
+  printer = tlačiareň
+  invoice = faktúra
+  ```
+
+- **Speed:** short neighbouring lines (for example a table of contents) are sent together, so they go faster.
+
+**Which model?**
+
+| Model | Disk | Memory (RAM) | For |
+|---|---|---|---|
+| TranslateGemma 4B | about 3.3 GB | 8 GB | quick tries; the quality is clearly weaker |
+| TranslateGemma 12B | about 8 GB | 16 GB | **recommended**: documents and subtitles |
+| TranslateGemma 27B | about 17 GB | 32 GB or more | demanding texts; best style, slow |
+
+Hy-MT3 (the smallest model) is found among the installed models by the name `hy-mt`.
+
+### What we tested
+
+Apple M4, 24 GB RAM, Ollama 0.40.25, English → Slovak:
+
+- **Short business texts** (8 sentences): 4B took 8 s, 12B 23 s. 4B mixes in Czech words and wrong genders, 12B is nearly right.
+- **36 subtitles:** 4B about 23 s.
+- **Moby Dick** (Project Gutenberg EPUB), chapter 1 with 12B: readable but with word errors (the title “THE WHALE” became “VLAK”). Long paragraphs ran at about 35 characters per second, memory about 9 GB.
+- **Moby Dick, the first four paragraphs** (about 4,300 characters) with 27B: 6 min 44 s (about 11 characters per second), memory 16.6 GB, the Mac swapped heavily. The style is clearly better, but errors remain (“Volajte mi Izmael”, “lath and plaster” → “šalátové dosky”).
+- **Conclusion:** 12B for documents and subtitles; 27B for demanding texts on computers with 32 GB or more. A translated book is fine for understanding, not for publishing.
+
+Speed depends on your computer; a strong GPU helps a lot. **We welcome your own results** (computer, RAM/GPU, model, language pair, time, how good it was) as an [issue](https://github.com/Lacike007/rsync-commander/issues/new/choose) in the project repository or by e-mail to <rsynccommander.relapse181@passmail.net>.
+
 ## Open an archive like a folder
 
 Press **Enter** (or double-click) on an archive – zip, tar, tar.gz / bz2 / xz / zst, 7z, rar,

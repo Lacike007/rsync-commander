@@ -3407,8 +3407,8 @@ srt, vtt (čísla a časy sa nemenia), txt, md, docx, odt, epub (formátovanie o
   --from JAZYK      zdrojový jazyk (inak sa určí sám)
   --tone formal|informal   oslovenie
   --glossary SÚBOR  slovník výrazov (UTF-8, riadky „zdroj = cieľ“, # komentár, najviac 200 položiek po 100 znakov); posielajú sa len výrazy, ktoré sa v úseku nachádzajú
-  --model NÁZOV     model Ollamy (inak najlepší nainštalovaný z odporúčaných: Hy-MT3 1.8B, TranslateGemma 4B, 12B)
-  --status          stav Ollamy a modelov, odporúčanie podľa pamäte RAM
+  --model NÁZOV     model Ollamy (inak najlepší nainštalovaný z odporúčaných: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
+  --status          stav Ollamy a modelov, odporúčanie podľa pamäte RAM a poznámka ku každému modelu
   --json            jeden objekt JSON (pre skripty)
 Kód 0 = hotovo, 1 = zlyhalo (aj chýbajúci model), 3 = zlé použitie, 4 = Ollama nebeží, 130 = prerušené (Ctrl+C: nič nezostane).""",
         "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock SÚBOR… [voľby]
@@ -3592,8 +3592,8 @@ file next to the original ("contract (en).docx", a taken name gets a number); th
   --from LANGUAGE   source language (detected automatically otherwise)
   --tone formal|informal   register
   --glossary FILE   glossary of terms (UTF-8, lines “source = target”, # comments, at most 200 entries of 100 characters); only terms found in a segment are sent
-  --model NAME      Ollama model (otherwise the best installed of the recommended: Hy-MT3 1.8B, TranslateGemma 4B, 12B)
-  --status          state of Ollama and the models, recommendation by memory (RAM)
+  --model NAME      Ollama model (otherwise the best installed of the recommended: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
+  --status          state of Ollama and the models, recommendation by memory (RAM) and a note on each model
   --json            one JSON object (for scripts)
 Code 0 = done, 1 = failed (also a missing model), 3 = bad usage, 4 = Ollama is not running, 130 = interrupted (Ctrl+C: nothing is left behind).""",
         "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock FILE… [options]
