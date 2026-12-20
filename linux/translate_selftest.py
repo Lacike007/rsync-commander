@@ -515,6 +515,27 @@ check(code == 1 and "ollama pull" in err, "rscc translate: chýba model = kód 1
 code, out, _ = cli("--help")
 check(code == 0 and "--to" in out and "--status" in out, "rscc translate --help")
 
+# ---------------------------------------------------------------- poškodená súčasť, ktorá sa len kopíruje
+class Echo(rt.Ollama):
+    def assert_local(self, name):
+        pass
+
+    def chat(self, model, system, user, cancel=None):
+        return user.split("\n")[1]
+
+
+d = folder("crc")
+zipped(d / "notes.docx", [("[Content_Types].xml", "<Types/>"), ("word/document.xml",
+       f'<w:document xmlns:w="{rt.W_NS}"><w:body><w:p><w:r><w:t>Dobrý deň</w:t></w:r></w:p></w:body></w:document>'),
+       ("word/media/a.bin", "PICTUREDATA")], stored={"word/media/a.bin"})
+raw = (d / "notes.docx").read_bytes()
+(d / "notes.docx").write_bytes(raw.replace(b"PICTUREDATA", b"PICTUREDATX"))
+try:
+    rt.Job(str(d / "notes.docx"), "en", model="x", client=Echo()).run()
+    check(False, "poškodená príloha dokumentu sa ohlási")
+except rt.TranslateError:
+    check(raw != (d / "notes.docx").read_bytes() and os.listdir(d) == ["notes.docx"], "poškodená príloha dokumentu sa ohlási a nič nezostane")
+
 # ---------------------------------------------------------------- každý text T() má anglický preklad
 source = Path(rt.__file__).read_text(encoding="utf-8")
 keys = set(re.findall(r'T\("((?:[^"\\]|\\.)*)"\)', source))

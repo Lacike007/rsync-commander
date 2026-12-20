@@ -78,7 +78,7 @@ EN_TEXTS = {
     "chýba %s": "%s is missing",
     "Súbor nemá žiadny text na preklad.": "The file has no text to translate.",
     "Súbor má priveľa úsekov textu.": "The file has too many text segments.",
-    "Model vrátil nepoužiteľnú odpoveď pre úsek %d z %d, preklad sa zastavil. Hotové úseky sú uložené v stave úlohy.": "The model returned an unusable answer for segment %d of %d, translation stopped. The finished segments are kept in the job state.",
+    "Model vrátil nepoužiteľnú odpoveď pre úsek %d z %d, preklad sa zastavil.": "The model returned an unusable answer for segment %d of %d, translation stopped.",
     "Zdrojový súbor sa zmenil, preklad sa nedá obnoviť ani dokončiť.": "The source file has changed, the translation cannot be resumed or finished.",
     "Uložený stav úlohy je poškodený.": "The saved job state is damaged.",
     "Súbor sa nepodarilo uložiť do „%s“.": "The file could not be saved to “%s”.",
@@ -113,6 +113,7 @@ EXTENSIONS = {".srt": "srt", ".vtt": "vtt", ".txt": "txt", ".md": "md", ".markdo
 OLLAMA_JSON_LIMIT = 8 << 20
 BATCH_CHARS = 2500
 BATCH_ITEMS = 30
+NUM_CTX = 8192          # predvolené okno Ollamy môže byť menšie než dávka s odpoveďou; text by sa potichu skrátil
 CONNECT_TIMEOUT = 5.0
 CHAT_TIMEOUT = 900.0
 
@@ -313,7 +314,7 @@ class Ollama:
     def chat(self, model: str, system: str, user: str, cancel: threading.Event | None = None) -> str:
         # Bez „tools“: model nedostane žiadne nástroje; výstup je len text.
         data = self._request("POST", "/api/chat", {
-            "model": model, "stream": False, "format": "json", "options": {"temperature": 0},
+            "model": model, "stream": False, "format": "json", "options": {"temperature": 0, "num_ctx": NUM_CTX},
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
             cancel=cancel, timeout=CHAT_TIMEOUT)
         message = data.get("message") if isinstance(data, dict) else None
@@ -974,7 +975,7 @@ class Job:
             try:
                 result.update(self._ask([i], cancel))
             except _Bad:
-                raise TranslateError(T("Model vrátil nepoužiteľnú odpoveď pre úsek %d z %d, preklad sa zastavil. Hotové úseky sú uložené v stave úlohy.") % (i + 1, self.total)) from None
+                raise TranslateError(T("Model vrátil nepoužiteľnú odpoveď pre úsek %d z %d, preklad sa zastavil.") % (i + 1, self.total)) from None
         return result
 
     def batches(self) -> list[list[int]]:
@@ -1027,6 +1028,8 @@ class Job:
             with contextlib.suppress(OSError):
                 os.chmod(temp, stat.S_IMODE(os.stat(self.path).st_mode) & 0o666 | 0o600)
             return rsc_pdf.place_free(temp, folder, base, ext)
+        except (zipfile.BadZipFile, zlib_error, EOFError):    # poškodená súčasť, ktorá sa len kopíruje (napr. obrázok)
+            raise TranslateError(T("Súbor nie je platný dokument (%s).") % "zip") from None
         except OSError:
             raise TranslateError(T("Súbor sa nepodarilo uložiť do „%s“.") % folder) from None
         finally:
