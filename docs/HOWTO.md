@@ -1060,6 +1060,8 @@ On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`bre
 
 `rscc translate` translates subtitles and documents on this computer through [Ollama](https://ollama.com). Only a model running locally is used: the address is always `127.0.0.1`, nothing leaves the computer, and models marked as cloud models are refused.
 
+The commander talks to whatever listens on `127.0.0.1:11434`, so on a computer shared with other users keep Ollama running yourself (another user could otherwise start a fake server there); nothing leaves the computer either way.
+
 - **Formats:** srt, vtt (numbers and times stay), txt, md, docx, odt, epub (formatting stays).
 - **Result:** a new file next to the original, `name (sk).ext`; the original is never overwritten and a taken name gets a number.
 - **Install Ollama yourself** from [ollama.com](https://ollama.com), then download a model, for example `ollama pull translategemma:12b`. The app installs and downloads neither.

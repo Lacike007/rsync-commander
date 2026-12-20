@@ -1037,6 +1037,8 @@ Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`b
 
 `rscc translate` preloží titulky a dokumenty na tomto počítači cez [Ollamu](https://ollama.com). Používa sa len model, ktorý beží u vás: adresa je vždy `127.0.0.1`, nič z počítača neodíde a modely označené ako cloudové sa odmietnu.
 
+Komandér hovorí s čímkoľvek, čo počúva na `127.0.0.1:11434`, preto na počítači zdieľanom s inými používateľmi nechajte Ollamu bežať sami (inak by tam iný používateľ mohol spustiť falošný server); nič z počítača neodíde v oboch prípadoch.
+
 - **Formáty:** srt, vtt (čísla a časy ostanú), txt, md, docx, odt, epub (formátovanie ostane).
 - **Výsledok:** nový súbor vedľa originálu, `meno (sk).prípona`; originál sa nikdy neprepíše a obsadené meno dostane číslo.
 - **Ollamu si nainštalujte sami** z [ollama.com](https://ollama.com) a potom stiahnite model, napríklad `ollama pull translategemma:12b`. Appka neinštaluje ani nesťahuje ani jedno.

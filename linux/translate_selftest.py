@@ -389,6 +389,12 @@ for label, models, extra in (("názov s cloud", [{"name": "x:120b-cloud"}], {}),
         check(False, f"cloud ({label}): musí sa odmietnuť")
     except rt.TranslateError as error:
         check("cloud" in str(error) and not server.chats, f"cloud ({label}): odmietnuté pred prekladom, nič neodišlo")
+server.models, server.show_extra = [{"name": "plain:latest", "remote_model": "m"}], {}
+try:
+    rt.Job(str(d / "invoice.txt"), "en", model="plain", client=server.client()).run()
+    check(False, "cloud: „plain“ proti „plain:latest“ v tags sa musí odmietnuť")
+except rt.TranslateError as error:
+    check("cloud" in str(error) and not server.chats, "cloud: „plain“ proti „plain:latest“ v tags sa odmietne")
 server.models, server.show_extra = [{"name": "translategemma:4b"}], {}
 other = Fake()
 server.redirect = f"http://127.0.0.1:{other.port}/api/tags"
@@ -470,6 +476,50 @@ try:
     check(False, "poškodený stav sa odmietne")
 except rt.TranslateError:
     check(True, "poškodený stav sa odmietne")
+
+# uložený stav sa overuje ako čerstvé odpovede; zdroj sa číta len raz
+d = folder("resume-safe")
+srt = "1\n00:00:01,000 --> 00:00:02,000\nHello world\n"
+(d / "a.srt").write_text(srt)
+good = rt.Job(str(d / "a.srt"), "sk", model="x", client=server.client()).state
+good = json.loads(json.dumps(good))
+good["translations"] = ["Ahoj svet"]
+check(rt.Job(str(d / "a.srt"), "sk", client=server.client(), state=good).done == 1, "obnovenie: platný preklad v stave sa prijme")
+for label, text in (("vložený titulok", "Ahoj\n\n2\n00:00:05,000 --> 00:00:06,000\nFalošný"), ("značka navyše", "Ahoj <b>svet"),
+                    ("príliš dlhý", "x" * 5000), ("riadiaci znak", "Ahoj\x07 svet")):
+    evil = dict(good, translations=[text])
+    try:
+        rt.Job(str(d / "a.srt"), "sk", client=server.client(), state=evil)
+        check(False, f"obnovenie: {label} v stave sa musí odmietnuť")
+    except rt.TranslateError as error:
+        check("poškoden" in str(error) or "corrupt" in str(error).lower(), f"obnovenie: {label} v stave sa odmietne ako poškodený stav")
+class Echo0(rt.Ollama):
+    def assert_local(self, name):
+        pass
+
+    def chat(self, model, system, user, cancel=None, options=None):
+        return user
+
+
+zipped(d / "b.docx", [("[Content_Types].xml", b"<Types/>"), ("word/document.xml",
+       f'<w:document xmlns:w="{rt.W_NS}"><w:body><w:p><w:r><w:t>Dobrý deň</w:t></w:r></w:p></w:body></w:document>'.encode()),
+       ("word/media/a.bin", b"ORIGINAL")], stored={"word/media/a.bin"})
+job = rt.Job(str(d / "b.docx"), "en", model="x", client=Echo0())
+raw = (d / "b.docx").read_bytes()
+(d / "b.docx").write_bytes(raw.replace(b"ORIGINAL", b"REPLACED"))
+# súčasti sa kopírujú z bajtov načítaných pri vzniku úlohy; po výmene súboru je výsledok odmietnutý (zmenený zdroj)
+try:
+    job.run()
+    check(False, "zdroj vymenený po vzniku úlohy: musí sa odmietnuť")
+except rt.SourceChanged:
+    check(True, "zdroj vymenený po vzniku úlohy: výsledok sa odmietne")
+(d / "b.docx").write_bytes(raw)
+out = job.run()
+with zipfile.ZipFile(out) as zf:
+    check(zf.read("word/media/a.bin") == b"ORIGINAL", "kopírované súčasti pochádzajú z bajtov overených hashom")
+job2 = rt.Job(str(d / "b.docx"), "en", model="x", client=Echo0())
+(d / "b.docx").write_bytes(raw.replace(b"ORIGINAL", b"REPLACED"))
+check(job2.doc.render.__self__.data == raw, "ZipDoc drží pôvodné bajty zdroja")
 
 # ---------------------------------------------------------------- nedôveryhodné súbory
 d = folder("evil")

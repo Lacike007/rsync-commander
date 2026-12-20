@@ -28,6 +28,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import http.client
+import io
 import json
 import os
 import re
@@ -161,6 +162,7 @@ class Limits:
     max_members = 5000
     max_member = 64 << 20
     max_total = 512 << 20
+    max_file = 512 << 20   # veľkosť zip súboru načítaného do pamäte
     max_ratio = 200
     ratio_floor = 1 << 20
     max_text = 32 << 20
@@ -245,6 +247,12 @@ def catalog_match(entry: dict, name: str) -> bool:
 
 
 # ---------------------------------------------------------------- klient Ollamy
+
+def _norm_model(name: object) -> str:
+    """„foo“ a „foo:latest“ sú ten istý model."""
+    text = name if isinstance(name, str) else ""
+    return text if ":" in text.rsplit("/", 1)[-1] else text + ":latest"
+
 
 class Ollama:
     """Klient na 127.0.0.1 (adresa je pevná; port len z kódu). Bez proxy, bez presmerovaní, s limitmi."""
@@ -338,7 +346,7 @@ class Ollama:
         if is_cloud_name(name):
             raise TranslateError(T("Model „%s“ beží mimo tohto počítača (cloud). Preklad by poslal text von, preto sa odmieta. Použite lokálny model.") % name)
         for entry in self.tags():
-            if entry["name"] == name and _is_remote(entry):
+            if _norm_model(entry.get("name")) == _norm_model(name) and _is_remote(entry):
                 raise TranslateError(T("Model „%s“ beží mimo tohto počítača (cloud). Preklad by poslal text von, preto sa odmieta. Použite lokálny model.") % name)
         if _is_remote_entry(self.show(name)):
             raise TranslateError(T("Model „%s“ beží mimo tohto počítača (cloud). Preklad by poslal text von, preto sa odmieta. Použite lokálny model.") % name)
@@ -731,13 +739,15 @@ def _unsafe_name(name: str) -> bool:
 class ZipDoc:
     """docx, odt, epub: súčasti s textom sa prekladajú, ostatné sa prekopírujú tak, ako sú (epub: mimetype prvý a bez kompresie)."""
 
-    def __init__(self, path: str, kind: str, limits: Limits) -> None:
+    def __init__(self, path: str, kind: str, limits: Limits, data: bytes | None = None) -> None:
         self.path, self.kind, self.limits = path, kind, limits
+        # Zdroj sa číta len raz: spracovanie aj kopírovanie nedotknutých súčastí idú z týchto bajtov (nie z disku).
+        self.data = data if data is not None else read_source(path, limits.max_file)
         self.parts: dict[str, XmlPart] = {}
         self.segments: list[str] = []
         self.owner: list[tuple[str, int]] = []   # segment → (súčasť, číslo odseku)
         try:
-            with zipfile.ZipFile(path) as zf:
+            with zipfile.ZipFile(io.BytesIO(self.data)) as zf:
                 infos = self._scan(zf)
                 names = {i.filename for i in infos}
                 need = {"docx": "word/document.xml", "odt": "content.xml", "epub": "mimetype"}[kind]
@@ -811,7 +821,7 @@ class ZipDoc:
             by_part.setdefault(name, {})[number] = text
         rendered = {name: self.parts[name].render(by_part.get(name, {})) for name in self.parts}
         limits, counter = self.limits, [0]
-        with zipfile.ZipFile(self.path) as zf, zipfile.ZipFile(handle, "w", allowZip64=True) as out:
+        with zipfile.ZipFile(io.BytesIO(self.data)) as zf, zipfile.ZipFile(handle, "w", allowZip64=True) as out:
             infos = sorted(zf.infolist(), key=lambda i: i.filename != "mimetype") if self.kind in ("epub", "odt") else zf.infolist()
             for info in infos:
                 if cancel is not None and cancel.is_set():
@@ -878,6 +888,15 @@ def file_kind(path: str) -> str:
         raise TranslateError(T("Formát „%s“ sa zatiaľ neprekladá (podporované: %s).") % (
             os.path.splitext(path)[1].lower() or "?", ", ".join(FORMATS)))
     return kind
+
+
+def read_source(path: str, cap: int) -> bytes:
+    """Prečíta zdroj naraz (najviac cap bajtov); inak „príliš veľký“."""
+    with open(path, "rb") as handle:
+        data = handle.read(cap + 1)
+    if len(data) > cap:
+        raise TranslateError(T("Súbor je príliš veľký."))
+    return data
 
 
 def hash_file(path: str) -> str:
@@ -1108,20 +1127,32 @@ class Job:
         except ValueError as error:
             raise TranslateError(str(error)) from None
         self.kind = file_kind(path)
-        digest = hash_file(self.path)
+        if self.kind in ("docx", "odt", "epub"):
+            raw = read_source(self.path, self.limits.max_file)
+        else:
+            raw = read_source(self.path, self.limits.max_text)
+        digest = hashlib.sha256(raw).hexdigest()
         if state is not None and state["source"]["sha256"] != digest:
             raise SourceChanged(T("Zdrojový súbor sa zmenil, preklad sa nedá obnoviť ani dokončiť."))
         if self.kind in ("docx", "odt", "epub"):
-            self.doc = ZipDoc(self.path, self.kind, self.limits)
+            self.doc = ZipDoc(self.path, self.kind, self.limits, raw)
         else:
-            if os.path.getsize(self.path) > self.limits.max_text:
-                raise TranslateError(T("Súbor je príliš veľký."))
-            with open(self.path, "rb") as handle:
-                self.doc = TextDoc(handle.read(self.limits.max_text + 1), self.kind, self.limits)
+            self.doc = TextDoc(raw, self.kind, self.limits)
         if not self.doc.segments:
             raise TranslateError(T("Súbor nemá žiadny text na preklad."))
         if state is not None and state["segments"] != self.doc.segments:
             raise SourceChanged(T("Zdrojový súbor sa zmenil, preklad sa nedá obnoviť ani dokončiť."))
+        if state is not None:
+            tags = self.kind in ("srt", "vtt")
+            for source, done in zip(state["segments"], state["translations"]):
+                if done is None:
+                    continue
+                try:
+                    ok = check_answer(done, source, tags, tags) == done
+                except _Bad:
+                    ok = False
+                if not ok:
+                    raise TranslateError(T("Uložený stav úlohy je poškodený."))
         self.state = state or {
             "version": 1, "source": {"name": os.path.basename(self.path), "sha256": digest}, "kind": self.kind,
             "target": self.code, "source_lang": source_lang, "tone": tone, "model": model, "glossary": self.glossary,
