@@ -59,6 +59,7 @@ import rsc_wipe  # „Vymazať USB kľúč, kartu alebo externý disk“, spolo�
 import rsc_label  # „Premenovať USB kľúč, kartu alebo externý disk“ (len meno zväzku), spoločné s rscc a rscc_tui
 import rsc_info  # „Informácie“ o súbore (Alt+Enter): údaje, počítanie priečinka, ffprobe, EXIF, spoločné s rscc_tui
 import rsc_pdf  # PDF nástroje bez Qt (strany, otočenie, heslo, zmenšenie); spoločné s `rscc pdf`
+import rsc_translate  # „Preložiť…“: offline preklad súborov cez lokálnu Ollamu (rovnaké jadro ako `rscc translate`)
 import rsc_mkv  # „Zvukové stopy a titulky…“ pre MKV: výber stôp (mkvmerge), titulky zvlášť (mkvextract)
 import rsc_cast  # „Poslať do TV alebo projektora“ (DLNA, Chromecast), spoločné s rscc a rscc_tui
 import rsc_paths  # prenosná verzia (portable.txt vedľa programu): dáta v <priečinok appky>/data, spoločné s rscc
@@ -346,6 +347,68 @@ EN = {
     "Nepodarilo sa nájsť voľné meno súboru.": "Could not find a free file name.",
     "zvukové stopy a titulky v MKV (rýchla akcia Zvukové stopy a titulky…)": "audio tracks and subtitles in MKV (the Audio Tracks and Subtitles… quick action)",
     "Nainštalovať MKVToolNix": "Install MKVToolNix",
+    # Preložiť… (offline preklad súborov cez Ollamu)
+    "Preložiť…": "Translate…",
+    "Preložiť (%d)…": "Translate (%d)…",
+    "(treba Ollamu a model)": "(needs Ollama and a model)",
+    "Ako nainštalovať prekladač…": "How to Install the Translator…",
+    "Ako nainštalovať prekladač": "How to Install the Translator",
+    "Preklad súborov": "File Translation",
+    "Preložiť súbor": "Translate File",
+    "Preložiť súbory (%d)": "Translate Files (%d)",
+    "Súbory: %d": "Files: %d",
+    "Nový súbor vznikne vedľa originálu, originál ostane. Všetko beží na tomto počítači.": "The new file is created next to the original; the original stays. Everything runs on this computer.",
+    "Preložiť do": "Translate to",
+    "Z jazyka": "From language",
+    "Automaticky": "Automatic",
+    "Tón": "Tone",
+    "neutrálny": "neutral",
+    "formálny": "formal",
+    "neformálny": "informal",
+    "Model": "Model",
+    "Slovník (nepovinný)": "Glossary (optional)",
+    "Bez slovníka": "No glossary",
+    "Vyberte súbor so slovníkom": "Choose the glossary file",
+    "Zrušiť výber": "Clear Selection",
+    "Preložiť": "Translate",
+    "Začať odznova": "Start Over",
+    "Pokračovať v rozpracovanom preklade (%d z %d)": "Continue the unfinished translation (%d of %d)",
+    "Pokračovať v rozpracovaných prekladoch (%d súborov)": "Continue the unfinished translations (%d files)",
+    "Pokračovanie používa pôvodné voľby (jazyky, tón, model, slovník).": "Continuing uses the original options (languages, tone, model, glossary).",
+    "odporúčaný pre tento počítač": "recommended for this computer",
+    "Prekladám: „%s“": "Translating: “%s”",
+    "Čaká na rad…": "Waiting for its turn…",
+    "zostáva ~%s": "about %s left",
+    "Preložené: %s": "Translated: %s",
+    "Zrušené – rozpracovaný preklad sa uložil (%d z %d). Môžete v ňom pokračovať.": "Cancelled – the unfinished translation was saved (%d of %d). You can continue it.",
+    "Rozpracovaný preklad sa uložil (%d z %d).": "The unfinished translation was saved (%d of %d).",
+    "Preskočené: predchádzajúci preklad zlyhal.": "Skipped: the previous translation failed.",
+    "Kontrolujem, či beží Ollama…": "Checking whether Ollama is running…",
+    "Preklad súborov beží celý na tomto počítači cez program Ollama, nič sa neposiela von. Appka Ollamu ani model neinštaluje ani nesťahuje, urobíte to sami.": "File translation runs entirely on this computer through the Ollama program; nothing is sent out. The app neither installs nor downloads Ollama or a model – you do that yourself.",
+    "Ollama beží.": "Ollama is running.",
+    "Ollama nebeží (alebo nie je nainštalovaná).": "Ollama is not running (or is not installed).",
+    "Prekladový model: %s": "Translation model: %s",
+    "1. Nainštalujte Ollamu z ollama.com:": "1. Install Ollama from ollama.com:",
+    "2. Stiahnite prekladový model:": "2. Download a translation model:",
+    "3. Spustite Ollamu a potom dajte Skontrolovať znova.": "3. Start Ollama, then click Check Again.",
+    "Príkaz si prečítajte a spustite sami v termináli; appka ho nespúšťa.": "Read the command and run it yourself in a terminal; the app does not run it.",
+    "Otvoriť návod": "Open the Guide",
+    "Otvoriť ollama.com": "Open ollama.com",
+    "Pamäť RAM sa nepodarilo zistiť.": "The memory (RAM) could not be determined.",
+    "Pamäť RAM: %s · nestačí ani na najmenší model z katalógu": "Memory (RAM): %s · not enough even for the smallest model in the catalog",
+    "Pamäť RAM: %s · odporúčaný model: %s": "Memory (RAM): %s · recommended model: %s",
+    "Prekladový model": "Translation model",
+    "preklad súborov bez internetu; %s": "translating files without the internet; %s",
+    "program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)": "the program that runs the translation model (the Translate… quick action; everything stays on this computer)",
+    "verzia %s": "version %s",
+    "beží": "running",
+    "nebeží": "not running",
+    "beží na tomto počítači": "running on this computer",
+    "Chcete viac? Samostatný program %s prekladá bez internetu.": "Want more? The separate program %s translates without the internet.",
+    "Najmenší model; presný názov v Ollame si overte v jej knižnici.": "The smallest model; check its exact name in the Ollama library.",
+    "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).": "Fast, but the quality is clearly weaker (Czech words, wrong genders).",
+    "Odporúčaný na dokumenty a titulky; takmer správna slovenčina.": "Recommended for documents and subtitles; nearly correct Slovak.",
+    "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM alebo viac.": "Best style for demanding texts, but slow; needs 32 GB RAM or more.",
     "Sieťový disk %s nie je pripojený – prenos sa nespustil, aby nič nezapísal na tento počítač.": "The network disk %s is not connected – the transfer did not start, so nothing is written to this computer.",
     "Na mieste sieťového disku %s je teraz pripojený iný server – prenos sa nespustil.": "A different server is now connected in place of the network disk %s – the transfer did not start.",
     "Sieťový disk %s medzičasom zmizol – prenos sa zastavil, aby nič nezapísal na tento počítač.": "The network disk %s has disappeared in the meantime – the transfer stopped so nothing is written to this computer.",
@@ -2240,6 +2303,9 @@ rsc_mkv.T = T
 rsc_pdf.T = T
 rsc_pdf.human_size = lambda size: human_size(size)
 rsc_mkv.human_size = lambda size: human_size(size)
+rsc_translate.T = T
+rsc_translate.human_size = lambda size: human_size(size)
+EN.update(rsc_translate.EN_TEXTS)   # hlásenia jadra prekladu (mimo katalógu okna)
 # PDF logika je v rsc_pdf.py; tieto mená ostávajú pre okno, rýchle akcie a testy
 from rsc_pdf import (free_path, ghostscript_note, ghostscript_tool, pdf_compress, pdf_extract, pdf_library, pdf_lock,  # noqa: E402
                      pdf_rotate, pdf_split, pdf_split_warnings, pdf_tool_available, pdf_unlock, place_free,
@@ -6776,6 +6842,80 @@ class Pane(QWidget):
             return batch_result(rsc_mkv.run_batch(merge, extract, files, options, progress, cancel))
         self.run_media_job(T("Ukladám upravené filmy (%d)") % len(files), work, os.path.dirname(os.path.abspath(paths[0])))
 
+    def add_translate_actions(self, quick: QMenu, translate_files: list[str]) -> None:
+        """„Preložiť…“ v ponuke Rýchle akcie. Keď Ollama nebeží alebo chýba model, je vypnutá a pod ňou je „Ako nainštalovať
+        prekladač…“. Stav sa nikdy nečaká: kým nie je známy, položka je zapnutá a stav sa zistí po kliknutí."""
+        if quick.actions() and not quick.actions()[-1].isSeparator():
+            quick.addSeparator()
+        known = translate_status_peek()
+        ready = known is None or known.get("state") == "ready"
+        title = T("Preložiť (%d)…") % len(translate_files) if len(translate_files) > 1 else T("Preložiť…")
+        action = quick.addAction(title + ("" if ready else " " + T("(treba Ollamu a model)")))
+        action.setEnabled(ready)
+        action.triggered.connect(lambda _=False: self.quick_translate(translate_files))
+        if not ready:
+            quick.addAction(T("Ako nainštalovať prekladač…")).triggered.connect(lambda _=False: self.translate_install_help())
+
+    def quick_translate(self, paths: list[str]) -> None:
+        """„Preložiť…“: stav Ollamy sa zistí na pozadí; keď nie je pripravená alebo chýba model, ukáže sa postup inštalácie."""
+        paths = [p for p in paths if is_translatable(p)]
+        if not paths:
+            return
+        if translate_status_cached() is None:
+            self.flash(T("Kontrolujem, či beží Ollama…"))
+        translate_status_async(self, lambda status: self._translate_ready(paths, status))
+
+    def _translate_ready(self, paths: list[str], status: dict) -> None:
+        if status.get("state") != "ready":
+            TranslateInstallDialog(self, status).exec()
+            return
+        dialog = TranslateDialog(self, paths, status)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.run_translate(paths, dialog.options())
+
+    def translate_install_help(self) -> None:
+        translate_status_async(self, lambda status: TranslateInstallDialog(self, status).exec())
+
+    def run_translate(self, paths: list[str], options: dict) -> None:
+        """Jeden riadok v Prenosoch na súbor; súbory sa prekladajú po jednom (každý čaká na predchádzajúci). Po chybe sa zvyšok
+        dávky preskočí (zlyhala by rovnako); Stop zruší len ten jeden súbor."""
+        batch = {"failed": False}
+        for path in paths:
+            wait_for, mine = TRANSLATE_TAIL["event"], threading.Event()
+            TRANSLATE_TAIL["event"] = mine
+            folder = os.path.dirname(os.path.abspath(path))
+            own = {**options, "resume": bool(options.get("resume")) and path in options.get("resumable", ())}
+
+            def work(report, cancel, path=path, own=own, wait_for=wait_for, mine=mine) -> dict:
+                try:
+                    while wait_for is not None and not wait_for.wait(0.2):
+                        if cancel.is_set():
+                            return {"ok": False, "cancelled": True, "paths": [], "warnings": [], "error": ""}
+                        report(0, T("Čaká na rad…"))
+                    if cancel.is_set():
+                        return {"ok": False, "cancelled": True, "paths": [], "warnings": [], "error": ""}
+                    if batch["failed"]:
+                        return {"ok": False, "cancelled": True, "paths": [], "warnings": [], "error": "",
+                                "text": T("Preskočené: predchádzajúci preklad zlyhal.")}
+                    result = translate_one(path, own, report, cancel)
+                    if not result["ok"] and not result["cancelled"]:
+                        batch["failed"] = True
+                    return result
+                finally:
+                    mine.set()
+
+            def finish(task: MediaTask, result: dict, folder=folder) -> None:
+                if result.get("paths") and self.path == folder:
+                    self.pending_select = {os.path.basename(p) for p in result["paths"]}
+                    self.load()
+                if result.get("ok"):
+                    self.footer.setText(result.get("text", ""))
+                    self.flash_timer.start(12000)
+                elif not result.get("cancelled"):
+                    plain_warning(self.window_ref, T("Preklad súborov"), result.get("error") or "?")
+            start_media_task(self.window_ref, T("Prekladám: „%s“") % os.path.basename(path), work, finish, folder)
+
     def run_media_job(self, title: str, work, folder: str) -> None:
         """Úloha s MKV ako riadok v Prenosoch; po skončení sa panel (ak je ešte v tom istom priečinku) obnoví a vyberie nové súbory."""
         def finish(task: MediaTask, result: dict) -> None:
@@ -7349,6 +7489,9 @@ class Pane(QWidget):
                 quick.addAction(T("Zvukové stopy a titulky…")).triggered.connect(lambda _=False: self.quick_mkv(mkv_files[0]))
             else:
                 quick.addAction(T("Zvukové stopy a titulky (%d)…") % len(mkv_files)).triggered.connect(lambda _=False: self.quick_mkv_batch(mkv_files))
+        translate_files = [p for p in files if is_translatable(p)]
+        if self.plain and translate_files and len(translate_files) == len(rows):
+            self.add_translate_actions(quick, translate_files)
         if self.plain and 1 <= len(files) <= 2 and len(files) == len(rows):
             entry(T("Porovnať tieto dva súbory") if len(files) == 2 else T("Porovnať s druhým panelom"),
                   lambda: self.command.emit("diff_files"))
@@ -20962,6 +21105,434 @@ def start_media_task(window, title: str, work, finish=None, folder: str = "", ki
     return task
 
 
+# MARK: - Preklad súborov (Ollama) -----------------------------------------------------------------------------
+# Rovnaké jadro ako `rscc translate` (rsc_translate.py): hovorí len s lokálnou Ollamou na 127.0.0.1; Ollamu ani model appka
+# neinštaluje ani nesťahuje. Okno: rýchla akcia „Preložiť…“ → TranslateDialog → jeden riadok v Prenosoch na súbor (po jednom).
+# Rozpracovaný preklad sa po Stop alebo chybe uloží do data_dir()/translate a dá sa dokončiť.
+
+TRANSLATE_TTL = 30.0   # stav Ollamy sa drží v pamäti takto dlho
+TRANSLATE_CACHE: dict = {"time": 0.0, "status": None, "busy": False}
+TRANSLATE_TAIL: dict = {"event": None}   # koniec reťazca úloh: prekladá sa vždy len jeden súbor naraz (jeden model naraz)
+TRANSLATE_LANGUAGES = tuple(sorted(rsc_translate.LANGUAGES.items(), key=lambda item: item[1]))
+
+
+def is_translatable(path: str) -> bool:
+    return os.path.splitext(path)[1].lower() in rsc_translate.EXTENSIONS
+
+
+def translate_status_now() -> dict:
+    """Stav Ollamy (jadro: nebeží / chýba model / pripravené) a uloženie do pamäte. Môže chvíľu trvať: nevolať z hlavného vlákna,
+    ak sa dá vyhnúť (okno používa `translate_status_async`)."""
+    try:
+        status = rsc_translate.status()
+    except Exception as problem:  # noqa: BLE001 – stav nikdy nesmie zhodiť okno
+        status = {"state": "not_running", "model": None, "installed": [], "ram": None, "recommended": None, "catalog": [],
+                  "message": f"{type(problem).__name__}: {problem}"}
+    TRANSLATE_CACHE.update(time=time.monotonic(), status=status)
+    return status
+
+
+def translate_status_cached(max_age: float = TRANSLATE_TTL) -> dict | None:
+    status = TRANSLATE_CACHE["status"]
+    if status is not None and time.monotonic() - TRANSLATE_CACHE["time"] < max_age:
+        return status
+    return None
+
+
+def translate_status_peek() -> dict | None:
+    """Pre menu (hlavné vlákno, nesmie čakať): posledný známy stav (aj starý); ak je starý, obnoví sa na pozadí."""
+    if translate_status_cached() is None and not TRANSLATE_CACHE["busy"]:
+        TRANSLATE_CACHE["busy"] = True
+
+        def run() -> None:
+            try:
+                translate_status_now()
+            finally:
+                TRANSLATE_CACHE["busy"] = False
+        threading.Thread(target=run, daemon=True).start()
+    return TRANSLATE_CACHE["status"]
+
+
+def translate_status_async(parent: QWidget, done, force: bool = False) -> None:
+    """Zistí stav Ollamy vo vlákne (okno ostáva živé) a v hlavnom vlákne zavolá `done(status)`; čerstvý stav z pamäte hneď."""
+    cached = None if force else translate_status_cached()
+    if cached is not None:
+        done(cached)
+        return
+    box: dict = {}
+    thread = threading.Thread(target=lambda: box.update(status=translate_status_now()), daemon=True)
+    thread.start()
+    timer = QTimer(parent)
+
+    def tick() -> None:
+        if thread.is_alive():
+            return
+        timer.stop()
+        timer.deleteLater()
+        try:
+            done(box["status"])
+        except RuntimeError:   # okno medzitým zaniklo
+            pass
+    timer.timeout.connect(tick)
+    timer.start(50)
+
+
+def translate_pull_name(status: dict) -> str:
+    """Model, ktorý sa používateľovi odporučí stiahnuť (odporúčaný podľa pamäte; inak 12B)."""
+    recommended = status.get("recommended")
+    return recommended if isinstance(recommended, str) and ":" in recommended else "translategemma:12b"
+
+
+def translate_hardware_line(status: dict) -> str:
+    ram = status.get("ram")
+    if not ram:
+        return T("Pamäť RAM sa nepodarilo zistiť.")
+    recommended = next((c for c in status.get("catalog") or [] if c.get("id") == status.get("recommended")), None)
+    if recommended:
+        return T("Pamäť RAM: %s · odporúčaný model: %s") % (human_size(ram), recommended["label"])
+    return T("Pamäť RAM: %s · nestačí ani na najmenší model z katalógu") % human_size(ram)
+
+
+def translate_install_command() -> str:
+    return "winget install Ollama.Ollama" if ON_WINDOWS else "curl -fsSL https://ollama.com/install.sh | sh"
+
+
+def translate_howto_url() -> str:
+    return ("https://github.com/Lacike007/rsync-commander/blob/main/docs/HOWTO" + (".sk" if LANG_CODE in ("sk", "cs") else "")
+            + (".md#preklad-súborov-bez-internetu" if LANG_CODE in ("sk", "cs") else ".md#offline-file-translation"))
+
+
+def translate_state_path(source: str, code: str) -> Path:
+    """Súbor s rozpracovaným prekladom: podľa cesty zdroja (hash) a cieľového jazyka."""
+    key = hashlib.sha256(os.path.abspath(source).encode("utf-8", "surrogateescape")).hexdigest()[:32]
+    return data_dir() / "translate" / f"{key}-{re.sub(r'[^a-z0-9-]', '', code)}.json"
+
+
+def translate_saved(source: str, code: str) -> dict | None:
+    """Uložený rozpracovaný preklad tohto súboru do tohto jazyka (zdroj sa nesmel zmeniť), inak None."""
+    path = translate_state_path(source, code)
+    if not path.exists():
+        return None
+    try:
+        state = rsc_translate.load_state(str(path), source)
+    except (rsc_translate.TranslateError, OSError, ValueError):
+        return None
+    done = sum(1 for t in state["translations"] if t is not None)
+    return state if state.get("target") == code and 0 < done < len(state["translations"]) else None
+
+
+def translate_eta_text(seconds: float) -> str:
+    seconds = int(seconds)
+    if seconds < 60:
+        return f"{max(seconds, 1)} s"
+    if seconds < 3600:
+        return f"{(seconds + 30) // 60} min"
+    return f"{seconds // 3600} h {(seconds % 3600) // 60} min"
+
+
+def translate_one(path: str, options: dict, report, cancel) -> dict:
+    """Preloží jeden súbor (volá sa vo vlákne úlohy); vráti výsledok pre `start_media_task`. Pri Stop alebo chybe po aspoň jednom
+    hotovom úseku sa stav uloží, aby sa dal preklad dokončiť."""
+    engine = rsc_translate
+    job = None
+    saved = ""
+    try:
+        code = engine.normalize_language(options["target"])[0]
+        state_file = translate_state_path(path, code)
+        state = engine.load_state(str(state_file), path) if options.get("resume") else None
+        job = engine.Job(path, options["target"], options.get("source"), options.get("tone"), options.get("model"),
+                         glossary=options.get("glossary"), state=state)
+
+        def progress(done: int, total: int, last: str) -> None:
+            percent = min(99, done * 100 // max(1, total))
+            note = f"{percent} %"
+            left = job.eta()
+            if left is not None:
+                note += " · " + T("zostáva ~%s") % translate_eta_text(left)
+            sentence = " ".join(str(last).split())
+            if sentence:
+                note += " · " + (sentence[:117] + "…" if len(sentence) > 120 else sentence)
+            report(percent, note)
+        output = job.run(progress, cancel)
+    except Exception as problem:  # noqa: BLE001 – každá chyba sa ukáže ako text, pád vlákna nesmie vyzerať ako úspech
+        cancelled = isinstance(problem, engine.Cancelled)
+        if job is not None and 0 < job.done < job.total:
+            try:
+                state_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                engine.save_state(job.state, str(state_file))
+                saved = T("Rozpracovaný preklad sa uložil (%d z %d).") % (job.done, job.total)
+            except (OSError, ValueError, TypeError):
+                saved = ""
+        if cancelled:
+            return {"ok": False, "cancelled": True, "paths": [], "warnings": [], "error": "",
+                    "text": (T("Zrušené – rozpracovaný preklad sa uložil (%d z %d). Môžete v ňom pokračovať.") % (job.done, job.total)
+                             if saved else T("Zrušené – nedokončený súbor sa zmazal"))}
+        message = str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}"
+        return {"ok": False, "cancelled": False, "paths": [], "warnings": [], "error": message + (" " + saved if saved else "")}
+    with contextlib.suppress(OSError):
+        os.remove(state_file)
+    warnings = [job.warning] if job.warning else []
+    text = T("Preložené: %s") % os.path.basename(output) + (" · " + T("Varovania: %s") % " ".join(warnings) if warnings else "")
+    return {"ok": True, "cancelled": False, "paths": [output], "warnings": warnings, "error": "", "text": text}
+
+
+class TranslateInstallDialog(QDialog):
+    """„Ako nainštalovať prekladač…“: stav Ollamy a modelu (z jadra) a kroky. Nič sa nespúšťa ani nesťahuje."""
+
+    def __init__(self, parent: QWidget, status: dict) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(T("Ako nainštalovať prekladač"))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        intro = QLabel(T("Preklad súborov beží celý na tomto počítači cez program Ollama, nič sa neposiela von. Appka Ollamu ani model neinštaluje ani nesťahuje, urobíte to sami."))
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+        self.status_label = QLabel()
+        self.status_label.setWordWrap(True)
+        self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(self.status_label)
+        self.steps = QLabel()
+        self.steps.setWordWrap(True)
+        self.steps.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(self.steps)
+        buttons = QHBoxLayout()
+        self.guide_button = QPushButton(T("Otvoriť návod"))
+        self.guide_button.setAutoDefault(False)
+        self.guide_button.clicked.connect(lambda: open_external(translate_howto_url()))
+        self.site_button = QPushButton(T("Otvoriť ollama.com"))
+        self.site_button.setAutoDefault(False)
+        self.site_button.clicked.connect(lambda: open_external("https://ollama.com"))
+        self.again_button = QPushButton(T("Skontrolovať znova"))
+        self.again_button.setAutoDefault(False)
+        self.again_button.clicked.connect(self.check_again)
+        self.close_button = QPushButton(T("Zavrieť"))
+        self.close_button.setDefault(True)
+        self.close_button.clicked.connect(self.accept)
+        for button in (self.guide_button, self.site_button, self.again_button):
+            buttons.addWidget(button)
+        buttons.addStretch(1)
+        buttons.addWidget(self.close_button)
+        layout.addLayout(buttons)
+        self.resize(560, 10)
+        self.fill(status)
+
+    def fill(self, status: dict) -> None:
+        running = status.get("state") != "not_running"
+        local = status.get("installed") or []
+        lines = [T("Ollama beží.") if running else T("Ollama nebeží (alebo nie je nainštalovaná)."),
+                 T("Prekladový model: %s") % (", ".join(str(n) for n in local[:6]) if local else T("chýba"))]
+        if status.get("message"):
+            lines.append(str(status["message"]))
+        lines.append(translate_hardware_line(status))
+        self.status_label.setText("\n".join(lines))
+        self.steps.setText("\n".join([
+            T("1. Nainštalujte Ollamu z ollama.com:"), "    " + translate_install_command(),
+            T("2. Stiahnite prekladový model:"), "    ollama pull " + translate_pull_name(status),
+            T("3. Spustite Ollamu a potom dajte Skontrolovať znova."),
+            T("Príkaz si prečítajte a spustite sami v termináli; appka ho nespúšťa.")]))
+        self.ready = status.get("state") == "ready"
+
+    def check_again(self) -> None:
+        self.again_button.setEnabled(False)
+
+        def done(status: dict) -> None:
+            self.again_button.setEnabled(True)
+            self.fill(status)
+        translate_status_async(self, done, force=True)
+
+
+class TranslateDialog(QDialog):
+    """Okno „Preložiť…“: cieľový a zdrojový jazyk, tón, model, slovník a (ak je) pokračovanie rozpracovaného prekladu."""
+
+    def __init__(self, parent: QWidget, paths: list[str], status: dict) -> None:
+        super().__init__(parent)
+        self.paths = paths
+        self.status = status
+        self.glossary: dict | None = None
+        self.glossary_path = ""
+        self.setWindowTitle(T("Preložiť súbory (%d)") % len(paths) if len(paths) > 1 else T("Preložiť súbor"))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        names = QLabel(os.path.basename(paths[0]) if len(paths) == 1 else T("Súbory: %d") % len(paths))
+        names.setWordWrap(True)
+        layout.addWidget(names)
+        note = QLabel(T("Nový súbor vznikne vedľa originálu, originál ostane. Všetko beží na tomto počítači."))
+        note.setWordWrap(True)
+        note.setStyleSheet("color: palette(mid);")
+        layout.addWidget(note)
+        form = QFormLayout()
+        self.target = QComboBox()
+        self.source = QComboBox()
+        self.source.addItem(T("Automaticky"), None)
+        for code, name in TRANSLATE_LANGUAGES:
+            self.target.addItem(f"{name} ({code})", code)
+            self.source.addItem(f"{name} ({code})", code)
+        index = self.target.findData(LANG_CODE)
+        self.target.setCurrentIndex(index if index >= 0 else max(0, self.target.findData("en")))
+        self.tone = QComboBox()
+        for title, key in ((T("neutrálny"), None), (T("formálny"), "formal"), (T("neformálny"), "informal")):
+            self.tone.addItem(title, key)
+        self.model = QComboBox()
+        local = [str(n) for n in status.get("installed") or []]
+        for name in local:
+            self.model.addItem(name, name)
+        chosen = self.model.findData(status.get("model"))
+        self.model.setCurrentIndex(max(0, chosen))
+        self.model_note = QLabel()
+        self.model_note.setWordWrap(True)
+        self.model_note.setStyleSheet("color: palette(mid);")
+        self.model.currentIndexChanged.connect(self.show_model_note)
+        form.addRow(T("Preložiť do"), self.target)
+        form.addRow(T("Z jazyka"), self.source)
+        form.addRow(T("Tón"), self.tone)
+        form.addRow(T("Model"), self.model)
+        form.addRow("", self.model_note)
+        glossary_row = QHBoxLayout()
+        self.glossary_field = QLabel(T("Bez slovníka"))
+        self.glossary_field.setStyleSheet("color: palette(mid);")
+        self.glossary_pick = QPushButton(T("Vybrať…"))
+        self.glossary_pick.setAutoDefault(False)
+        self.glossary_pick.clicked.connect(self.pick_glossary)
+        self.glossary_clear = QPushButton(T("Zrušiť výber"))
+        self.glossary_clear.setAutoDefault(False)
+        self.glossary_clear.clicked.connect(lambda: self.set_glossary(""))
+        glossary_row.addWidget(self.glossary_field, 1)
+        glossary_row.addWidget(self.glossary_pick)
+        glossary_row.addWidget(self.glossary_clear)
+        form.addRow(T("Slovník (nepovinný)"), glossary_row)
+        layout.addLayout(form)
+        self.glossary_error = QLabel()
+        self.glossary_error.setWordWrap(True)
+        self.glossary_error.setStyleSheet("color: #e5484d;")
+        self.glossary_error.hide()
+        layout.addWidget(self.glossary_error)
+        # Rozpracované preklady (zdroj sa od uloženia nezmenil): pokračovať alebo začať odznova.
+        self.saved: dict[str, dict] = {}
+        self.resume_box = QWidget()
+        resume_layout = QVBoxLayout(self.resume_box)
+        resume_layout.setContentsMargins(0, 0, 0, 0)
+        self.resume_yes = QRadioButton()
+        self.resume_no = QRadioButton(T("Začať odznova"))
+        self.resume_yes.setChecked(True)
+        resume_layout.addWidget(self.resume_yes)
+        resume_layout.addWidget(self.resume_no)
+        self.resume_note = QLabel(T("Pokračovanie používa pôvodné voľby (jazyky, tón, model, slovník)."))
+        self.resume_note.setStyleSheet("color: palette(mid);")
+        self.resume_note.setWordWrap(True)
+        resume_layout.addWidget(self.resume_note)
+        layout.addWidget(self.resume_box)
+        self.resume_yes.toggled.connect(self.update_enabled)
+        self.target.currentIndexChanged.connect(self.find_saved)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(T("Preložiť"))
+        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(T("Zrušiť"))
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+        self.show_model_note()
+        self.find_saved()
+        self.resize(520, 10)
+
+    def show_model_note(self) -> None:
+        """Poznámka ku katalógovému modelu (napr. že 4B je slabší); neznámy model nemá poznámku."""
+        name = self.model.currentData()
+        entry = next((c for c in self.status.get("catalog") or [] if name and c.get("installed_as") == name), None)
+        text = T(entry["note"]) if entry and entry.get("note") else ""
+        if entry and entry.get("id") == self.status.get("recommended"):
+            text = (T("odporúčaný pre tento počítač") + (" · " + text if text else ""))
+        self.model_note.setText(text)
+        self.model_note.setVisible(bool(text))
+
+    def pick_glossary(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, T("Vyberte súbor so slovníkom"), "", "")
+        if path:
+            self.set_glossary(path)
+
+    def set_glossary(self, path: str) -> None:
+        """Slovník sa overí tým istým čítačom ako v `rscc translate`; chyba sa ukáže hneď pod poľom a tlačidlo Preložiť sa vypne."""
+        self.glossary, self.glossary_path = None, ""
+        error = ""
+        if path:
+            try:
+                self.glossary = rsc_translate.load_glossary(path) or None
+                self.glossary_path = path
+            except rsc_translate.TranslateError as problem:
+                error = str(problem)
+        self.glossary_field.setText(os.path.basename(path) if path and not error else T("Bez slovníka"))
+        self.glossary_error.setText(error)
+        self.glossary_error.setVisible(bool(error))
+        self.update_enabled()
+
+    def find_saved(self) -> None:
+        code = self.target.currentData()
+        self.saved = {}
+        for path in self.paths:
+            try:
+                state = translate_saved(path, code)
+            except Exception:  # noqa: BLE001 – poškodený stav len nenaponúkne pokračovanie
+                state = None
+            if state:
+                self.saved[path] = state
+        self.resume_box.setVisible(bool(self.saved))
+        if self.saved:
+            if len(self.paths) == 1:
+                state = next(iter(self.saved.values()))
+                self.resume_yes.setText(T("Pokračovať v rozpracovanom preklade (%d z %d)") % (
+                    sum(1 for t in state["translations"] if t is not None), len(state["translations"])))
+            else:
+                self.resume_yes.setText(T("Pokračovať v rozpracovaných prekladoch (%d súborov)") % len(self.saved))
+            self.resume_yes.setChecked(True)
+        self.update_enabled()
+
+    def resuming(self) -> bool:
+        return bool(self.saved) and self.resume_yes.isChecked()
+
+    def update_enabled(self) -> None:
+        resuming = self.resuming()
+        for widget in (self.source, self.tone, self.model, self.glossary_pick, self.glossary_clear):
+            widget.setEnabled(not resuming)
+        # Jazyk ostáva voliteľný aj pri pokračovaní: zmena jazyka znamená iný (alebo žiadny) uložený stav.
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
+            (resuming or not self.glossary_error.text()) and self.model.count() > 0)
+
+    def options(self) -> dict:
+        """Voľby pre `translate_one`; `resume` platí len pre súbory, ktoré majú uložený stav (zoznam `saved`)."""
+        return {"target": self.target.currentData(), "source": self.source.currentData(), "tone": self.tone.currentData(),
+                "model": self.model.currentData(), "glossary": self.glossary, "resume": self.resuming(), "resumable": set(self.saved)}
+
+
+def translate_tools() -> list[dict]:
+    """Ollama a prekladový model pre Pomocné nástroje: čo je nainštalované, na čo to je, ako doplniť a čo odporúča pamäť RAM."""
+    program = which_safe("ollama")
+    version = ""
+    if program:
+        try:
+            result = subprocess.run([program, "--version"], capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL, **NO_WINDOW)
+            match = re.search(r"\d+\.\d+[.\w-]*", result.stdout + " " + result.stderr)
+            version = match.group(0) if match else ""
+        except (OSError, subprocess.TimeoutExpired):
+            version = ""
+    status = translate_status_cached() or translate_status_now()
+    running = status.get("state") != "not_running"
+    found = None
+    if program:
+        found = (T("verzia %s") % version + " – " if version else "") + program + " · " + (T("beží") if running else T("nebeží"))
+    elif running:
+        found = T("beží na tomto počítači")
+    hint = translate_install_command() + (" " + T("alebo") + " https://ollama.com" if not ON_WINDOWS else " (https://ollama.com)")
+    models = [c for c in status.get("catalog") or [] if c.get("installed_as")]
+    best = models[-1] if models else None
+    return [
+        {"name": "Ollama", "purpose": T("program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)"),
+         "found": found, "hint": hint, "bulk": False},
+        {"name": T("Prekladový model"),
+         "purpose": T("preklad súborov bez internetu; %s") % translate_hardware_line(status),
+         "found": ", ".join(str(m["installed_as"]) for m in models) or (", ".join(str(n) for n in status["installed"][:3]) if status.get("installed") else None),
+         "warning": T(best["note"]) if best and best.get("tier") == "lowest" and len(models) == 1 else None,
+         "hint": "ollama pull " + translate_pull_name(status), "bulk": False},
+    ]
+
+
 class DependenciesDialog(QDialog):
     """Prehľad pomocných nástrojov, na ktorých stoja funkcie okna: čo je nainštalované, na čo to je a ako doplniť, čo chýba."""
 
@@ -21023,6 +21594,7 @@ class DependenciesDialog(QDialog):
              "hint": "sudo apt install ffmpeg"},
             {"name": "MKVToolNix", "purpose": T("zvukové stopy a titulky v MKV (rýchla akcia Zvukové stopy a titulky…)"),
              "found": (mkv_tools() or (None,))[0], "hint": "sudo apt install mkvtoolnix"},
+            *translate_tools(),
             {"name": "udisks2", "purpose": T("Vymazať alebo premenovať USB kľúč, kartu alebo externý disk"), "found": found("gdbus"),
              "hint": "sudo apt install udisks2"},
             {"name": "exfatprogs", "purpose": T("formát exFAT po vymazaní zariadenia a premenovanie zväzkov exFAT"), "found": found("mkfs.exfat") or shutil.which("mkfs.exfat", path="/usr/sbin:/sbin"),
@@ -21066,6 +21638,7 @@ class DependenciesDialog(QDialog):
              "hint": "winget install Gyan.FFmpeg"},
             {"name": "MKVToolNix", "purpose": T("zvukové stopy a titulky v MKV (rýchla akcia Zvukové stopy a titulky…)"),
              "found": (mkv_tools() or (None,))[0], "hint": "winget install -e --id MoritzBunkus.MKVToolNix"},
+            *translate_tools(),
             DependenciesDialog.office_tool(),
         ]
 
@@ -21191,6 +21764,13 @@ class DependenciesDialog(QDialog):
             label.setWordWrap(True)
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
             self.body.addWidget(label)
+        more = QLabel(T("Chcete viac? Samostatný program %s prekladá bez internetu.") % '<a href="https://offlinetranslator.app">Perfect Offline Translator</a>')
+        more.setTextFormat(Qt.TextFormat.RichText)
+        more.setWordWrap(True)
+        more.setOpenExternalLinks(False)
+        more.linkActivated.connect(lambda url: open_external("https://offlinetranslator.app") if url == "https://offlinetranslator.app" else None)
+        self.more_label = more
+        self.body.addWidget(more)
 
 
 # Otvorené hlavné okno (po zmene jazyka sa stavia nanovo).

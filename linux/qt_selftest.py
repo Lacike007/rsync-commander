@@ -34,6 +34,10 @@ from PySide6.QtGui import QCloseEvent  # noqa: E402
 import rsync_commander as rc  # noqa: E402
 from selftest_util import pid_gone  # noqa: E402
 
+# Test nikdy nehovorí so skutočnou Ollamou: stav prekladača je „nebeží“, kým si ho test výslovne nenastaví (blok „Preložiť…“)
+rc.rsc_translate.status = lambda *args, **kwargs: {"state": "not_running", "model": None, "installed": [], "skipped_cloud": [], "ram": None,
+                                                    "recommended": None, "message": "", "catalog": []}
+
 WIN = rc.ON_WINDOWS
 if WIN:
     # Windows by do textových súborov písal \r\n a čítal ich v kódovaní systému; test ráta s \n a UTF-8.
@@ -804,7 +808,7 @@ check(wait(lambda: (work / "editor.out").exists(), 10) and (work / "editor.out")
 rc.Prefs.set("editor", "")
 tools = {t["name"]: t for t in rc.DependenciesDialog.tools()}
 check(bool(tools["rsync"]["found"]) and bool(tools["ssh"]["found"]), f"pomocné nástroje: rsync {tools['rsync']['found']}")
-check(rc.DependenciesDialog(window).body.count() == len(tools) + 1, "pomocné nástroje: okno má riadok pre každý nástroj")
+check(rc.DependenciesDialog(window).body.count() == len(tools) + 2, "pomocné nástroje: okno má riadok pre každý nástroj")
 
 # Rýchly náhľad
 select(window.left, ["text.txt"])
@@ -6627,6 +6631,221 @@ _ck: list = []
 window.check_remote_space([str(base / "space-check.bin")], ("srv", "/k"), lambda: _ck.append(1))
 check(wait(lambda: _ck == [1]) and _asked_kw and _asked_kw[0].get("no_prompt") is True, "miesto: kontrola pred nahrávaním tiež bez hesla")
 window._ssh = _real_ssh
+
+# ---- Preložiť… (offline preklad súborov cez Ollamu): falošné jadro (Ollama sa tu nikdy nespúšťa ani nevolá)
+_rt = rc.rsc_translate
+_tr_dir = base / "translate"
+_tr_dir.mkdir()
+(_tr_dir / "a.srt").write_text("1\n00:00:00,000 --> 00:00:01,000\nHello there my friend\n\n")
+(_tr_dir / "b.txt").write_text("Hello world, this is a text.\n")
+(_tr_dir / "c.png").write_bytes(b"\x89PNG")
+_tr_ready = {"state": "ready", "model": "translategemma:12b", "installed": ["translategemma:12b", "translategemma:4b"], "skipped_cloud": [],
+             "ram": 16 << 30, "recommended": "translategemma:12b", "message": "",
+             "catalog": [{**c, "installed_as": c["name"] if c.get("name") in ("translategemma:12b", "translategemma:4b") else None} for c in _rt.CATALOG]}
+_tr_down = {**_tr_ready, "state": "not_running", "model": None, "installed": [], "message": "Ollama nebeží (test)",
+            "catalog": [{**c, "installed_as": None} for c in _rt.CATALOG]}
+_tr_status = [_tr_down]
+_tr_calls: list = []
+_real_status, _real_job = _rt.status, _rt.Job
+
+
+def _fake_status(*args, **kwargs):
+    _tr_calls.append("status")
+    return _tr_status[0]
+
+
+class _FakeJob:
+    """Preloží 4 úseky po jednom; na treťom čaká (brána `gate`) a pri Stop zdvihne Cancelled ako skutočné jadro."""
+    gate = threading.Event()
+    created: list = []
+
+    def __init__(self, path, target, source_lang=None, tone=None, model=None, client=None, limits=None, state=None, glossary=None):
+        self.path = os.path.abspath(path)
+        self.warning = None
+        self.resumed = state is not None
+        if state is None:
+            state = {"version": 1, "source": {"name": os.path.basename(path), "sha256": _rt.hash_file(path)}, "kind": "txt",
+                     "target": _rt.normalize_language(target)[0], "source_lang": source_lang, "tone": tone, "model": model,
+                     "glossary": glossary, "segments": ["one", "two", "three", "four"], "translations": [None] * 4}
+        self.state = state
+        self.args = (target, source_lang, tone, model, glossary)
+        _FakeJob.created.append(self)
+
+    @property
+    def done(self):
+        return sum(1 for t in self.state["translations"] if t is not None)
+
+    @property
+    def total(self):
+        return len(self.state["segments"])
+
+    def eta(self):
+        return 125.0
+
+    def run(self, progress=None, cancel=None):
+        for i in range(self.total):
+            if self.state["translations"][i] is not None:
+                continue
+            while i == 2 and not _FakeJob.gate.is_set() and not cancel.is_set():
+                time.sleep(0.01)
+            if cancel.is_set():
+                raise _rt.Cancelled("Zrušené.")
+            self.state["translations"][i] = "prvý" if i == 0 else f"preklad {i + 1}"
+            if progress:
+                progress(self.done, self.total, self.state["translations"][i])
+        folder, stem, ext = _rt.output_name(self.path, self.state["target"])
+        handle, temp = tempfile.mkstemp(dir=folder, prefix=".rsc-fake-")
+        os.write(handle, "\n".join(self.state["translations"]).encode())
+        os.close(handle)
+        return rc.place_free(temp, folder, stem, ext)
+
+
+_rt.status, _rt.Job = _fake_status, _FakeJob
+try:
+    _pane = window.left
+    _pane.navigate(str(_tr_dir))
+    check(wait(lambda: _pane.path == str(_tr_dir)), "preklad: panel je v priečinku so súbormi")
+    check(rc.is_translatable("x.SRT") and rc.is_translatable("k.epub") and rc.is_translatable("d.docx") and rc.is_translatable("m.md")
+          and not rc.is_translatable("c.png") and not rc.is_translatable("f.pdf"), "preklad: podporované sú srt, vtt, txt, md, docx, odt, epub")
+    # ponuka: bez Ollamy je „Preložiť…“ vypnuté a pod ním je „Ako nainštalovať prekladač…“
+    rc.TRANSLATE_CACHE.update(time=0.0, status=None, busy=False)
+    _menu = rc.QMenu()
+    _pane.add_translate_actions(_menu, [str(_tr_dir / "a.srt")])    # stav ešte nie je známy: zapnuté, stav sa zisťuje na pozadí
+    check(_menu.actions()[-1].isEnabled() and _menu.actions()[-1].text() == rc.T("Preložiť…"), "preklad: kým stav nie je známy, položka je zapnutá")
+    check(wait(lambda: not rc.TRANSLATE_CACHE["busy"] and rc.TRANSLATE_CACHE["status"] is not None), "preklad: stav sa zistil na pozadí")
+    _menu = rc.QMenu()
+    _pane.add_translate_actions(_menu, [str(_tr_dir / "a.srt")])
+    _texts = [a.text() for a in _menu.actions()]
+    check(_texts[-2].startswith(rc.T("Preložiť…")) and not _menu.actions()[-2].isEnabled() and _menu.actions()[-1].isEnabled()
+          and _texts[-1] == rc.T("Ako nainštalovať prekladač…"), f"preklad: bez Ollamy je položka vypnutá a je tu ponuka inštalácie ({_texts[-2:]})")
+    _menu2 = rc.QMenu()
+    _pane.add_translate_actions(_menu2, [str(_tr_dir / "a.srt"), str(_tr_dir / "b.txt")])
+    check(any(a.text().startswith(rc.T("Preložiť (%d)…") % 2) for a in _menu2.actions()), "preklad: pri dvoch súboroch je v názve počet")
+    # stav sa drží ~30 s: druhé zistenie ho nevolá znova
+    _before = len(_tr_calls)
+    _got: list = []
+    rc.translate_status_async(window, _got.append)
+    check(_got and len(_tr_calls) == _before, "preklad: čerstvý stav sa berie z pamäte")
+    # okno s postupom inštalácie
+    _inst = rc.TranslateInstallDialog(window, _tr_down)
+    check("Ollama nebeží (test)" in _inst.status_label.text() and "ollama pull translategemma:12b" in _inst.steps.text()
+          and "ollama.com" in _inst.steps.text() and ("winget install Ollama.Ollama" in _inst.steps.text() if WIN else "install.sh" in _inst.steps.text()),
+          "preklad: okno inštalácie ukazuje stav a kroky")
+    check(_inst.status_label.textFormat() == rc.Qt.TextFormat.PlainText and _inst.steps.textFormat() == rc.Qt.TextFormat.PlainText, "preklad: okno inštalácie berie text doslova")
+    _shown: list = []
+    _real_install_exec = rc.TranslateInstallDialog.exec
+    rc.TranslateInstallDialog.exec = lambda self: _shown.append(self.status_label.text()) or 0
+    _pane.quick_translate([str(_tr_dir / "a.srt")])
+    check(wait(lambda: len(_shown) == 1), "preklad: bez pripravenej Ollamy sa ukáže okno inštalácie, nie okno prekladu")
+    rc.TranslateInstallDialog.exec = _real_install_exec
+    # Pomocné nástroje: Ollama a prekladový model + odkaz na Perfect Offline Translator
+    _tools = {t["name"]: t for t in rc.DependenciesDialog.tools()}
+    check("Ollama" in _tools and rc.T("Prekladový model") in _tools, "preklad: Ollama a model sú v Pomocných nástrojoch")
+    check(not _tools[rc.T("Prekladový model")]["found"] and _tools[rc.T("Prekladový model")]["hint"] == "ollama pull translategemma:12b",
+          "preklad: chýbajúci model má príkaz na stiahnutie")
+    check(("winget install Ollama.Ollama" if WIN else "curl -fsSL https://ollama.com/install.sh | sh") in _tools["Ollama"]["hint"]
+          and "ollama.com" in _tools["Ollama"]["hint"], "preklad: Ollama má pokyn na inštaláciu podľa systému (len text)")
+    check(rc.human_size(16 << 30) in _tools[rc.T("Prekladový model")]["purpose"] and "TranslateGemma 12B" in _tools[rc.T("Prekladový model")]["purpose"],
+          "preklad: pomocné nástroje ukazujú pamäť RAM a odporúčaný model")
+    check("offlinetranslator.app" in rc.DependenciesDialog(window).more_label.text(), "preklad: odkaz na Perfect Offline Translator")
+    # pripravená Ollama: položka je zapnutá a okno prekladu má správne predvoľby
+    _tr_status[0] = _tr_ready
+    rc.TRANSLATE_CACHE.update(time=0.0, status=None, busy=False)
+    rc.translate_status_peek()
+    check(wait(lambda: not rc.TRANSLATE_CACHE["busy"] and rc.TRANSLATE_CACHE["status"] is not None), "preklad: nový stav sa zistil")
+    _menu = rc.QMenu()
+    _pane.add_translate_actions(_menu, [str(_tr_dir / "a.srt")])
+    check(_menu.actions()[-1].isEnabled() and _menu.actions()[-1].text() == rc.T("Preložiť…"), "preklad: s pripravenou Ollamou je položka zapnutá bez ponuky inštalácie")
+    _tools = {t["name"]: t for t in rc.DependenciesDialog.tools()}
+    check("translategemma:12b" in str(_tools[rc.T("Prekladový model")]["found"]) and "beží" in str(_tools["Ollama"]["found"]), "preklad: pomocné nástroje ukazujú nainštalovaný model a že Ollama beží")
+    _dlg = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+    check(_dlg.target.currentData() == rc.LANG_CODE and _dlg.source.currentData() is None and _dlg.tone.currentData() is None
+          and _dlg.model.currentData() == "translategemma:12b" and not _dlg.resume_box.isVisibleTo(_dlg), "preklad: predvoľby okna (jazyk appky, automatický zdroj, odporúčaný model)")
+    check(_dlg.model_note.text().startswith(rc.T("odporúčaný pre tento počítač")), "preklad: pod modelom je poznámka z katalógu")
+    _dlg.model.setCurrentIndex(_dlg.model.findData("translategemma:4b"))
+    check(rc.T("Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody).") in _dlg.model_note.text(), "preklad: 4B má poznámku, že je slabší")
+    _gl = _tr_dir / "gl.txt"
+    _gl.write_text("printer = tlačiareň\n")
+    _dlg.set_glossary(str(_gl))
+    check(_dlg.options()["glossary"] == {"printer": "tlačiareň"} and not _dlg.glossary_error.text(), "preklad: slovník sa načíta jadrom")
+    _gl.write_text("zlý riadok bez rovná sa\n")
+    _dlg.set_glossary(str(_gl))
+    check(_dlg.glossary_error.text() and _dlg.options()["glossary"] is None
+          and not _dlg.buttons.button(rc.QDialogButtonBox.StandardButton.Ok).isEnabled(), "preklad: zlý slovník ukáže chybu pod poľom a vypne Preložiť")
+    _dlg.set_glossary("")
+    check(not _dlg.glossary_error.text() and _dlg.buttons.button(rc.QDialogButtonBox.StandardButton.Ok).isEnabled(), "preklad: bez slovníka je Preložiť zase zapnuté")
+    # beh: dva súbory po jednom, riadok v Prenosoch s priebehom, poslednou vetou a odhadom času
+    _FakeJob.gate.clear()
+    _FakeJob.created.clear()
+    _n_before = len(window.transfers.media_tasks)
+    _opts = {"target": "sk", "source": None, "tone": "formal", "model": "translategemma:12b", "glossary": None, "resume": False, "resumable": set()}
+    _pane.run_translate([str(_tr_dir / "a.srt"), str(_tr_dir / "b.txt")], _opts)
+    _ta, _tb = window.transfers.media_tasks[_n_before:_n_before + 2]
+    check(len(window.transfers.media_tasks) == _n_before + 2 and _ta.title == rc.T("Prekladám: „%s“") % "a.srt", "preklad: každý súbor má svoj riadok v Prenosoch")
+    check(wait(lambda: "preklad 2" in _ta.note, 20), f"preklad: riadok ukazuje poslednú preloženú vetu ({_ta.note})")
+    check("zostáva ~2 min" in _ta.note and _ta.percent == 50, f"preklad: riadok ukazuje percentá a odhad času ({_ta.note})")
+    check(wait(lambda: rc.T("Čaká na rad…") in _tb.note) and _tb.active and len(_FakeJob.created) == 1, "preklad: druhý súbor čaká, kým skončí prvý (jeden model naraz)")
+    check(_FakeJob.created[0].args == ("sk", None, "formal", "translategemma:12b", None), "preklad: voľby z okna sa dostanú do jadra")
+    # Stop: stav sa uloží, druhý súbor pokračuje
+    _ta.cancel()
+    check(wait(lambda: not _ta.active, 20) and _ta.state == "cancelled", "preklad: Stop zruší prvý súbor")
+    check("(2 z 4)" in _ta.status_text(), f"preklad: Stop ukáže, koľko je uložené ({_ta.status_text()})")
+    _saved = rc.translate_saved(str(_tr_dir / "a.srt"), "sk")
+    check(_saved and _saved["translations"][:2] == ["prvý", "preklad 2"] and _saved["translations"][2:] == [None, None]
+          and not (_tr_dir / "a (sk).srt").exists(), "preklad: po Stop je uložený rozpracovaný stav a výsledok ešte neexistuje")
+    check(rc.translate_state_path(str(_tr_dir / "a.srt"), "sk").parent == rc.data_dir() / "translate", "preklad: stav je v dátach appky")
+    _FakeJob.gate.set()
+    check(wait(lambda: not _tb.active, 20) and _tb.state == "succeeded" and (_tr_dir / "b (sk).txt").exists(), "preklad: po Stop jedného súboru pokračuje ďalší")
+    check(_tb.status_text().startswith(rc.T("Preložené: ")) and wait(lambda: any(r.name == "b (sk).txt" for r in _pane.model.rows)),
+          "preklad: úspech ukáže správu a panel zobrazí nový súbor")
+    check(not rc.translate_state_path(str(_tr_dir / "b.txt"), "sk").exists(), "preklad: po úspechu sa stav zmaže")
+    # ponuka pokračovania
+    _dlg = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+    _dlg.target.setCurrentIndex(_dlg.target.findData("sk"))
+    check(_dlg.resume_box.isVisibleTo(_dlg) and _dlg.resume_yes.text() == rc.T("Pokračovať v rozpracovanom preklade (%d z %d)") % (2, 4)
+          and _dlg.resume_no.text() == rc.T("Začať odznova") and _dlg.options()["resume"] and not _dlg.model.isEnabled(),
+          "preklad: ponuka Pokračovať v rozpracovanom preklade (2 z 4) / Začať odznova")
+    _dlg.target.setCurrentIndex(_dlg.target.findData("de"))
+    check(not _dlg.resume_box.isVisibleTo(_dlg) and not _dlg.options()["resume"], "preklad: pre iný jazyk sa pokračovanie neponúka")
+    _dlg.target.setCurrentIndex(_dlg.target.findData("sk"))
+    _dlg.resume_no.setChecked(True)
+    check(not _dlg.options()["resume"] and _dlg.model.isEnabled(), "preklad: „Začať odznova“ nepokračuje")
+    _dlg.resume_yes.setChecked(True)
+    _resume_opts = _dlg.options()
+    # zmenený zdroj: pokračovanie sa neponúka
+    (_tr_dir / "a2.srt").write_text("x y z\n")
+    _rt.save_state(_saved, str(rc.translate_state_path(str(_tr_dir / "a2.srt"), "sk")))     # stav inej cesty s iným hashom zdroja
+    check(rc.translate_saved(str(_tr_dir / "a2.srt"), "sk") is None, "preklad: stav so zmeneným zdrojom sa neponúka")
+    # dokončenie: Job dostane uložený stav a preloží len zvyšok
+    _FakeJob.created.clear()
+    _n_before = len(window.transfers.media_tasks)
+    _pane.run_translate([str(_tr_dir / "a.srt")], _resume_opts)
+    _tc = window.transfers.media_tasks[_n_before]
+    check(wait(lambda: not _tc.active, 20) and _tc.state == "succeeded" and _FakeJob.created and _FakeJob.created[0].resumed, "preklad: pokračovanie dokončí preklad zo stavu")
+    check((_tr_dir / "a (sk).srt").read_text() == "prvý\npreklad 2\npreklad 3\npreklad 4" and rc.translate_saved(str(_tr_dir / "a.srt"), "sk") is None,
+          "preklad: výsledok obsahuje aj uložené úseky a stav sa zmazal")
+    # chyba jadra: zrozumiteľná správa, zvyšok dávky sa preskočí
+    class _BrokenJob(_FakeJob):
+        def run(self, progress=None, cancel=None):
+            self.state["translations"][0] = "hotovo"
+            raise _rt.TranslateError("Ollama sa odmlčala")
+    _rt.Job = _BrokenJob
+    _warned_tr: list = []
+    _real_pw = rc.plain_warning
+    rc.plain_warning = lambda parent, title, text: _warned_tr.append((title, text))
+    _n_before = len(window.transfers.media_tasks)
+    _pane.run_translate([str(_tr_dir / "b.txt"), str(_tr_dir / "a.srt")], {**_opts, "target": "de"})
+    _t1, _t2 = window.transfers.media_tasks[_n_before:_n_before + 2]
+    check(wait(lambda: not _t1.active and not _t2.active, 20) and _t1.state == "failed" and "Ollama sa odmlčala" in _t1.errors[0], "preklad: chyba jadra ukáže správu")
+    check(_t2.state == "cancelled" and rc.T("Preskočené: predchádzajúci preklad zlyhal.") in _t2.status_text()
+          and len(_warned_tr) == 1 and _warned_tr[0][0] == rc.T("Preklad súborov"), "preklad: po chybe sa zvyšok dávky preskočí a chyba sa ukáže raz")
+    check(rc.translate_saved(str(_tr_dir / "b.txt"), "de") is not None, "preklad: po chybe s hotovým úsekom sa stav uloží")
+    rc.plain_warning = _real_pw
+finally:
+    _rt.status, _rt.Job = _real_status, _real_job
+    _FakeJob.gate.set()
+    rc.TRANSLATE_CACHE.update(time=0.0, status=None, busy=False)
+    rc.TRANSLATE_TAIL["event"] = None
 
 # Preložené texty so zástupnými znakmi sa po dosadení nikdy nezobrazia so zdvojeným „%%“ (T() zdvojuje %, preklad má jedno)
 _old_lang, _old_sk = rc.LANG_CODE, rc.SLOVAK
