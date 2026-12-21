@@ -97,6 +97,8 @@ sudo apt update && sudo apt install rsync-commander
 **Windows** (10 nebo 11, 64bitový): stáhněte `rsync-commander-<verze>-windows-x64-setup.exe` ze
 [stránky vydání](https://github.com/Lacike007/rsync-commander/releases/latest) a spusťte ho (nejsou třeba práva správce).
 
+**Windows na ARM** (ARM64, např. notebooky se Snapdragonem): stáhněte místo toho `rsync-commander-<verze>-windows-arm64-setup.exe` – nativní verze (přenosná: `…-windows-arm64-portable.zip`, `…-windows-arm64-cli-portable.zip`). Přibalené rsync, ssh a bsdtar jsou programy pro x64, které Windows spouští emulovaně. Instalátor pro x64 funguje i na ARM.
+
 **Přenosná verze** (Windows a Linux, bez instalace – i z USB klíče): rozbalte
 `rsync-commander-<verze>-windows-x64-portable.zip` nebo `rsync-commander-<verze>-linux-x86_64-portable.tar.gz` a
 spusťte `Rsync Commander.exe` nebo `./rsync-commander`. Nastavení, oblíbené a logy zůstávají ve složce `data` vedle ní,

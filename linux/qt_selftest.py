@@ -1409,12 +1409,17 @@ signing = Ed25519PrivateKey.generate()
 test_key = signing.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
 
 
-def publish(version: str, payload: bytes, digest: str | None = None, key=signing) -> None:
+def publish(version: str, payload: bytes, digest: str | None = None, key=signing, arm: bytes | None = None) -> None:
     name = f"rsync-commander-{version}-windows-x64-setup.exe"
     (site / "download" / f"v{version}").mkdir(parents=True, exist_ok=True)
     (site / "download" / f"v{version}" / name).write_bytes(payload)
-    manifest = _json.dumps({"app": "rsync-commander", "version": version, "files": {"windows": name},
-                            "sha256": {"windows": digest or _hash.sha256(payload).hexdigest()}}).encode()
+    files = {"windows": name}
+    sums = {"windows": digest or _hash.sha256(payload).hexdigest()}
+    if arm is not None:   # vydanie s ARM64: nový kľúč vedľa starého, x64 ostáva pod "windows"
+        files["windows-arm64"] = f"rsync-commander-{version}-windows-arm64-setup.exe"
+        sums["windows-arm64"] = _hash.sha256(arm).hexdigest()
+        (site / "download" / f"v{version}" / files["windows-arm64"]).write_bytes(arm)
+    manifest = _json.dumps({"app": "rsync-commander", "version": version, "files": files, "sha256": sums}).encode()
     (site / "latest" / "download").mkdir(parents=True, exist_ok=True)
     (site / "latest" / "download" / "rsync-commander-update.json").write_bytes(manifest)
     (site / "latest" / "download" / "rsync-commander-update.json.sig").write_bytes(_b64.b64encode(key.sign(manifest)))
@@ -1431,7 +1436,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 site.mkdir()
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
 _thr.Thread(target=server.serve_forever, daemon=True).start()
-os.environ.update(RSC_UPDATE_TEST="1", RSC_UPDATE_BASE=f"http://127.0.0.1:{server.server_port}", RSC_UPDATE_PUBKEY=test_key)
+os.environ.update(RSC_UPDATE_TEST="1", RSC_UPDATE_ARCH="AMD64", RSC_UPDATE_BASE=f"http://127.0.0.1:{server.server_port}", RSC_UPDATE_PUBKEY=test_key)
 publish("99.0.1", "inštalátor".encode() * 5000)
 seen_progress = []
 version, setup = rc.SelfUpdate.prepare(lambda done, total: seen_progress.append(done))
@@ -1448,6 +1453,31 @@ def refused(what: str) -> str:
     return "NEODMIETNUTÉ " + what
 
 
+# Architektúry: x64 (aj emulovaná na ARM64) berie x64 inštalátor, ARM64 svoj; vydanie bez ARM64 ho ARM64 appke nepodsunie
+os.environ["RSC_UPDATE_ARCH"] = "AMD64"
+publish("99.0.4", b"x64-instalator", arm=b"arm64-instalator")
+version, setup = rc.SelfUpdate.prepare()
+check(setup.name.endswith("windows-x64-setup.exe") and setup.read_bytes() == b"x64-instalator",
+      f"aktualizácia: x64 appka dostane x64 inštalátor ({setup.name})")
+shutil.rmtree(setup.parent)
+os.environ["RSC_UPDATE_ARCH"] = "ARM64"
+version, setup = rc.SelfUpdate.prepare()
+check(setup.name.endswith("windows-arm64-setup.exe") and setup.read_bytes() == b"arm64-instalator",
+      f"aktualizácia: ARM64 appka dostane ARM64 inštalátor ({setup.name})")
+shutil.rmtree(setup.parent)
+publish("99.0.5", b"len-x64")   # manifest bez ARM64 (staršie vydanie): x64 ide ako doteraz, ARM64 sa odmietne
+os.environ["RSC_UPDATE_ARCH"] = "AMD64"
+version, setup = rc.SelfUpdate.prepare()
+check(setup.read_bytes() == b"len-x64", "aktualizácia: manifest bez ARM64 – x64 appka sa aktualizuje ako doteraz")
+shutil.rmtree(setup.parent)
+os.environ["RSC_UPDATE_ARCH"] = "ARM64"
+check("architekt" in refused("arm64 chýba"), "aktualizácia: manifest bez ARM64 – ARM64 appka dostane jasnú správu")
+manifest_x64 = _json.dumps({"app": "rsync-commander", "version": "99.0.6",
+                            "files": {"windows": "rsync-commander-99.0.6-windows-arm64-setup.exe"},
+                            "sha256": {"windows": "0" * 64}}).encode()
+check(rc.SelfUpdate.verify(manifest_x64, _b64.b64encode(signing.sign(manifest_x64)), test_key, "x64") is None,
+      "aktualizácia: ARM64 súbor pod x64 kľúčom sa odmietne")
+os.environ["RSC_UPDATE_ARCH"] = "AMD64"   # ostatné skúšky ako x64 (aj na natívnom ARM64 počítači)
 publish("99.0.2", b"podvrh", digest="0" * 64)
 check("nesedí" in refused("súčet"), "aktualizácia: inštalátor s iným SHA-256 sa odmietne")
 publish("99.0.3", b"cudzi", key=Ed25519PrivateKey.generate())
@@ -1457,7 +1487,7 @@ check("aktuálny" in refused("verzia"), "aktualizácia: rovnaká verzia sa nein�
 os.environ["RSC_UPDATE_BASE"] = "http://example.com"
 check(rc.SelfUpdate.base() == rc.SelfUpdate.BASE and not rc.SelfUpdate.allowed_url("http://example.com/x"),
       "aktualizácia: mimo https len server na tomto počítači")
-for name in ("RSC_UPDATE_TEST", "RSC_UPDATE_BASE", "RSC_UPDATE_PUBKEY"):
+for name in ("RSC_UPDATE_TEST", "RSC_UPDATE_BASE", "RSC_UPDATE_PUBKEY", "RSC_UPDATE_ARCH"):
     os.environ.pop(name, None)
 check(rc.SelfUpdate.public_key() == rc.SelfUpdate.PUBLIC_KEY and not rc.SelfUpdate.allowed_url(f"http://127.0.0.1:{server.server_port}/"),
       "aktualizácia: bez skúšobného režimu len skutočný kľúč a https")

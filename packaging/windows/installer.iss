@@ -5,6 +5,11 @@
 #ifndef AppVersion
   #define AppVersion "0.0"
 #endif
+; Architektúra balíka: /DArch=x64 (predvolene; beží aj na ARM64 Windowse emulovane) alebo /DArch=arm64 (natívny;
+; na x64 Windowse sa nenainštaluje). Spúšťa ju scripts\windows\package.ps1 podľa Pythonu, ktorým sa balí.
+#ifndef Arch
+  #define Arch "x64"
+#endif
 
 [Setup]
 AppId={{6B2F3D0A-4C1E-4E57-9A53-0D1C6E8B7A42}
@@ -18,15 +23,20 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\..\dist
-OutputBaseFilename=rsync-commander-{#AppVersion}-windows-x64-setup
+OutputBaseFilename=rsync-commander-{#AppVersion}-windows-{#Arch}-setup
 SetupIconFile=build\rsync-commander.ico
 UninstallDisplayIcon={app}\Rsync Commander.exe
 UninstallDisplayName={#AppName}
 LicenseFile=..\..\LICENSE
 Compression=lzma2
 SolidCompression=yes
+#if Arch == "arm64"
+ArchitecturesAllowed=arm64
+ArchitecturesInstallIn64BitMode=arm64
+#else
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
+#endif
 WizardStyle=modern
 ; Bežiaci Rsync Commander zavrie [Code] (CloseRunningApp) – Restart Manager ho zavrieť nevie, lebo appka
 ; ostáva v paneli úloh. Znova ho spustí len /RELAUNCH (aktualizácia z appky).

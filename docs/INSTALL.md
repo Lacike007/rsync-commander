@@ -210,6 +210,8 @@ version for macOS (the Mac zip runs from any folder anyway).
 |---|---|
 | `rsync-commander-<version>-windows-x64-portable.zip` | the window and `rscc`, Windows 10 or 11, 64-bit |
 | `rsync-commander-<version>-windows-x64-cli-portable.zip` | terminal only: `rscc` with its two-pane interface, no window, smaller |
+| `rsync-commander-<version>-windows-arm64-portable.zip` | the same for Windows on ARM (ARM64), native |
+| `rsync-commander-<version>-windows-arm64-cli-portable.zip` | terminal only, Windows on ARM (ARM64), native |
 | `rsync-commander-<version>-linux-x86_64-portable.tar.gz` | the window and `rscc`; needs python3 with PySide6 and cryptography, rsync and ssh from your distribution |
 | `rsync-commander-<version>-linux-x86_64-cli-portable.tar.gz` | terminal only; needs just python3, rsync and ssh |
 
@@ -241,6 +243,8 @@ data folder and can delete the logs of finished transfers whenever the app close
 On Windows Rsync Commander is the same Qt window as on Linux, over the same engine. rsync, ssh
 and bsdtar are bundled (from [MSYS2](https://www.msys2.org); their licenses are installed in
 `engine\tools\share\licenses`), so nothing else has to be installed. Windows 10 or 11, 64-bit.
+
+**Windows on ARM (ARM64)** has its own native build: `rsync-commander-<version>-windows-arm64-setup.exe` (the window, `rscc` and the engine are ARM64; the installer refuses to run on x64 Windows). The bundled rsync, ssh and bsdtar are x64 programs from MSYS2 (there is no ARM64 build of them), which Windows on ARM runs emulated; transfers work, but they are not as fast as native programs. The x64 installer also runs on ARM (all emulated). One-click updates (Help → Check for Updates…) follow the build you run: an ARM64 app updates to ARM64, an x64 app to x64; to switch, install the other setup file over it.
 
 **Install:** download `rsync-commander-<version>-windows-x64-setup.exe` from the
 [releases page](https://github.com/Lacike007/rsync-commander/releases/latest) and run it. It installs

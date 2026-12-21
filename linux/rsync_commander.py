@@ -5981,7 +5981,20 @@ class SelfUpdate:
     PREFIX = "rsc-update-"
     MAX_BYTES = 400_000_000
     SETUP_ARGS = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RELAUNCH"]
-    SETUP_NAME = re.compile(r"rsync-commander-[0-9]+(\.[0-9]+){1,3}-windows-x64-setup\.exe")
+    SETUP_NAME = re.compile(r"rsync-commander-[0-9]+(\.[0-9]+){1,3}-windows-(x64|arm64)-setup\.exe")
+
+    @staticmethod
+    def arch() -> str:
+        """Architektúra tohto zostavenia: "arm64" alebo "x64". Berie sa z procesu, nie z počítača: x64 appka bežiaca
+        emulovane na Windowse ARM64 sa aktualizuje na x64 (používateľ si zvolil toto zostavenie; na ARM64 prejde sám
+        stiahnutím ARM64 inštalátora), ARM64 appka na ARM64."""
+        machine = (os.environ.get("RSC_UPDATE_ARCH") if SelfUpdate._test() else None) or platform.machine()
+        return "arm64" if machine.lower() in ("arm64", "aarch64") else "x64"
+
+    @staticmethod
+    def manifest_key(arch: str | None = None) -> str:
+        """Kľúč inštalátora v manifeste: x64 zostal "windows" (staré appky ho hľadajú pod ním), ARM64 je "windows-arm64"."""
+        return "windows-arm64" if (arch or SelfUpdate.arch()) == "arm64" else "windows"
 
     @staticmethod
     def _test() -> bool:
@@ -6046,8 +6059,9 @@ class SelfUpdate:
             raise UpdateFailed(T("Aktualizáciu sa nepodarilo stiahnuť: %s") % error) from error
 
     @staticmethod
-    def verify(manifest: bytes, signature: bytes, key_hex: str) -> dict | None:
-        """Obsah manifestu, ak podpis sedí a údaje dávajú zmysel; inak None."""
+    def verify(manifest: bytes, signature: bytes, key_hex: str, arch: str | None = None) -> dict | None:
+        """Obsah manifestu, ak podpis sedí a údaje dávajú zmysel; inak None. Ak vydanie nemá inštalátor pre `arch`
+        (staršie vydania ARM64 nemajú), vráti sa "setup": None."""
         try:
             from cryptography.exceptions import InvalidSignature
             from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -6057,10 +6071,16 @@ class SelfUpdate:
         except (InvalidSignature, ValueError, ImportError, UnicodeDecodeError):
             return None
         version = data.get("version") if isinstance(data, dict) else None
-        setup = (data.get("files") or {}).get("windows") if isinstance(data, dict) else None
-        digest = (data.get("sha256") or {}).get("windows") if isinstance(data, dict) else None
-        if (data.get("app") != "rsync-commander" or not isinstance(version, str) or UpdateCheck.tag_version(version) != version
-                or not isinstance(setup, str) or not SelfUpdate.SETUP_NAME.fullmatch(setup)
+        key = SelfUpdate.manifest_key(arch)
+        setup = (data.get("files") or {}).get(key) if isinstance(data, dict) else None
+        digest = (data.get("sha256") or {}).get(key) if isinstance(data, dict) else None
+        if isinstance(data, dict) and data.get("app") == "rsync-commander" and isinstance(version, str) \
+                and UpdateCheck.tag_version(version) == version and setup is None and digest is None and key != "windows":
+            return {"version": version, "setup": None, "sha256": None}
+        wanted = f"-windows-{'arm64' if key == 'windows-arm64' else 'x64'}-setup.exe"
+        if (not isinstance(data, dict) or data.get("app") != "rsync-commander" or not isinstance(version, str)
+                or UpdateCheck.tag_version(version) != version or not isinstance(setup, str) or not setup.endswith(wanted)
+                or not SelfUpdate.SETUP_NAME.fullmatch(setup)
                 or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
             return None
         return {"version": version, "setup": setup, "sha256": digest}
@@ -6076,6 +6096,8 @@ class SelfUpdate:
             raise UpdateFailed(T("Podpis aktualizácie nesedí – nič sa neinštaluje. Stiahnite si ju zo stránky vydania."))
         if not UpdateCheck.is_newer(info["version"], VERSION):
             raise UpdateFailed(T("Rsync Commander %s je aktuálny.") % VERSION)
+        if info["setup"] is None:
+            raise UpdateFailed(T("Toto vydanie nemá inštalátor pre túto architektúru – stiahnite si ho zo stránky vydania."))
         folder = Path(tempfile.mkdtemp(prefix=SelfUpdate.PREFIX))
         setup = folder / info["setup"]
         digest = hashlib.sha256()

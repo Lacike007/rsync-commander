@@ -2457,7 +2457,8 @@
 "Nainštalované modely:": "Modèles installés :",
 "predvolený": "par défaut",
 "Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "La transcription inachevée est enregistrée (%@ segments, jusqu’à %@) ; reprenez avec --resume.",
-"Tento súbor sa práve prepisuje inde.": "Ce fichier est en cours de transcription ailleurs."
+"Tento súbor sa práve prepisuje inde.": "Ce fichier est en cours de transcription ailleurs.",
+"Toto vydanie nemá inštalátor pre túto architektúru – stiahnite si ho zo stránky vydania.": "Cette version n’a pas d’installateur pour cette architecture – téléchargez-le depuis la page des versions."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4917,7 +4918,8 @@
 "Nainštalované modely:": "Modelos instalados:",
 "predvolený": "predeterminado",
 "Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "La transcripción inacabada está guardada (%@ segmentos, hasta %@); continúe con --resume.",
-"Tento súbor sa práve prepisuje inde.": "Este archivo se está transcribiendo en otro lugar."
+"Tento súbor sa práve prepisuje inde.": "Este archivo se está transcribiendo en otro lugar.",
+"Toto vydanie nemá inštalátor pre túto architektúru – stiahnite si ho zo stránky vydania.": "Esta versión no tiene instalador para esta arquitectura; descárgalo desde la página de versiones."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -7377,7 +7379,8 @@
 "Nainštalované modely:": "Nainstalované modely:",
 "predvolený": "výchozí",
 "Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "Rozpracovaný přepis je uložen (%@ segmentů, do %@); pokračujte přes --resume.",
-"Tento súbor sa práve prepisuje inde.": "Tento soubor se právě přepisuje jinde."
+"Tento súbor sa práve prepisuje inde.": "Tento soubor se právě přepisuje jinde.",
+"Toto vydanie nemá inštalátor pre túto architektúru – stiahnite si ho zo stránky vydania.": "Toto vydání nemá instalátor pro tuto architekturu – stáhněte si ho ze stránky vydání."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -9837,6 +9840,7 @@
 "Nainštalované modely:": "Zainstalowane modele:",
 "predvolený": "domyślny",
 "Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "Niedokończona transkrypcja jest zapisana (%@ segmentów, do %@); kontynuuj przez --resume.",
-"Tento súbor sa práve prepisuje inde.": "Ten plik jest właśnie transkrybowany gdzie indziej."
+"Tento súbor sa práve prepisuje inde.": "Ten plik jest właśnie transkrybowany gdzie indziej.",
+"Toto vydanie nemá inštalátor pre túto architektúru – stiahnite si ho zo stránky vydania.": "To wydanie nie ma instalatora dla tej architektury – pobierz go ze strony wydań."
 }
 }

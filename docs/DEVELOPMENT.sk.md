@@ -45,7 +45,7 @@ Jadro pre Linux (deb aj tar.gz) má v sebe zabudovanú knižnicu Swiftu, Foundat
 (Apache-2.0 s Runtime Library Exception, Unicode License v3) sa inštalujú spolu s appkou
 (`/usr/share/doc/rsync-commander`, v tar.gz priečinok `licenses`).
 
-Inštalátor pre Windows a prenosný zip pre Windows obsahujú aj samostatné programy a knižnice (zip len pre terminál len to, čo `rscc` potrebuje: bez Qt a bez cryptography; jeho `THIRD-PARTY-NOTICES.txt` uvádza len to, čo v ňom je) s vlastnými licenciami: Python (PSF),
+Inštalátor pre Windows a prenosný zip pre Windows obsahujú aj samostatné programy a knižnice (zip len pre terminál len to, čo `rscc` potrebuje: bez Qt a bez cryptography; jeho `THIRD-PARTY-NOTICES.txt` uvádza len to, čo v ňom je) s vlastnými licenciami (balíky Windows ARM64 obsahujú tie isté programy MSYS2; sú to zostavy x64, ktoré Windows na ARM spúšťa emulovane, lebo MSYS2 ARM64 verziu nemá; zoznam balíkov zo zostavy ARM64 sa zverejňuje ako `rsync-commander-windows-arm64-packages.txt` a týždenná kontrola ho berie spolu s x64): Python (PSF),
 Qt, PySide6 a Shiboken6 (LGPL-3.0), cryptography s OpenSSL (Apache-2.0), pypdf (BSD), truststore (MIT), zavádzač
 PyInstalleru (GPL-2.0 s výnimkou pre zavádzač), runtime Swiftu a Foundation (Apache-2.0) s ICU (Unicode
 License v3), libxml2 (MIT), libcurl (licencia curl) a zlib, runtime Microsoft Visual C++ a z

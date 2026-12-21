@@ -209,6 +209,8 @@ beží z ľubovoľného priečinka aj tak).
 |---|---|
 | `rsync-commander-<verzia>-windows-x64-portable.zip` | okno aj `rscc`, Windows 10 alebo 11, 64-bit |
 | `rsync-commander-<verzia>-windows-x64-cli-portable.zip` | len terminál: `rscc` aj s dvojpanelovým rozhraním, bez okna, menšie |
+| `rsync-commander-<verzia>-windows-arm64-portable.zip` | to isté pre Windows na ARM (ARM64), natívne |
+| `rsync-commander-<verzia>-windows-arm64-cli-portable.zip` | len terminál, Windows na ARM (ARM64), natívne |
 | `rsync-commander-<verzia>-linux-x86_64-portable.tar.gz` | okno aj `rscc`; z distribúcie treba python3 s PySide6 a cryptography, rsync a ssh |
 | `rsync-commander-<verzia>-linux-x86_64-cli-portable.tar.gz` | len terminál; stačí python3, rsync a ssh |
 
@@ -240,6 +242,8 @@ dokončených prenosov (obsahujú názvy súborov a serverov).
 Na Windowse je Rsync Commander to isté okno Qt ako na Linuxe, nad tým istým jadrom. rsync, ssh
 a bsdtar sú pribalené (z [MSYS2](https://www.msys2.org); ich licencie sa inštalujú do
 `engine\tools\share\licenses`), takže netreba inštalovať nič ďalšie. Windows 10 alebo 11, 64-bit.
+
+**Windows na ARM (ARM64)** má vlastnú natívnu verziu: `rsync-commander-<verzia>-windows-arm64-setup.exe` (okno, `rscc` aj jadro sú ARM64; inštalátor sa na Windowse x64 odmietne spustiť). Pribalené rsync, ssh a bsdtar sú programy pre x64 z MSYS2 (ARM64 verzia neexistuje), ktoré Windows na ARM spúšťa emulovane; prenosy fungujú, no nie sú také rýchle ako natívne programy. Inštalátor pre x64 beží aj na ARM (všetko emulované). Aktualizácia jedným klikom (Pomocník → Skontrolovať aktualizácie…) sleduje verziu, ktorú používate: ARM64 appka sa aktualizuje na ARM64, x64 na x64; na prepnutie nainštalujte druhý súbor cez ňu.
 
 **Inštalácia:** stiahnite `rsync-commander-<verzia>-windows-x64-setup.exe` zo
 [stránky vydaní](https://github.com/Lacike007/rsync-commander/releases/latest) a spustite ho. Inštaluje sa

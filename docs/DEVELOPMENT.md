@@ -47,7 +47,7 @@ The Linux engine (deb and tar.gz) is built with the Swift standard library, Foun
 in; their licenses (Apache-2.0 with Runtime Library Exception, Unicode License v3) are installed next to
 the app (`/usr/share/doc/rsync-commander`, or `licenses` in the tar.gz).
 
-The Windows installer and the portable Windows zip contain the same separate programs and libraries (the terminal-only portable zip only what `rscc` needs: no Qt, no cryptography; its `THIRD-PARTY-NOTICES.txt` lists only what is in it). They have their own licenses:
+The Windows installer and the portable Windows zip contain the same separate programs and libraries (the terminal-only portable zip only what `rscc` needs: no Qt, no cryptography; its `THIRD-PARTY-NOTICES.txt` lists only what is in it). They have their own licenses (the Windows ARM64 packages contain the same MSYS2 programs, which are x64 builds run emulated by Windows on ARM, because MSYS2 has no ARM64 build of them; the packages list of the ARM64 build is published as `rsync-commander-windows-arm64-packages.txt` and checked weekly together with the x64 one):
 Python (PSF), Qt, PySide6 and Shiboken6 (LGPL-3.0), cryptography with OpenSSL (Apache-2.0), pypdf (BSD), truststore (MIT),
 the PyInstaller bootloader (GPL-2.0 with the bootloader exception), the Swift runtime and Foundation
 (Apache-2.0) with ICU (Unicode License v3), libxml2 (MIT), libcurl (curl license) and zlib, the

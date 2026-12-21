@@ -99,6 +99,8 @@ sudo apt update && sudo apt install rsync-commander
 **Windows** (10 u 11, 64 bits): descarga `rsync-commander-<version>-windows-x64-setup.exe` de la
 [página de versiones](https://github.com/Lacike007/rsync-commander/releases/latest) y ejecútalo (no hacen falta derechos de administrador).
 
+**Windows en ARM** (ARM64, p. ej. portátiles con Snapdragon): descarga en su lugar `rsync-commander-<versión>-windows-arm64-setup.exe`: versión nativa (portátil: `…-windows-arm64-portable.zip`, `…-windows-arm64-cli-portable.zip`). Los rsync, ssh y bsdtar incluidos son programas x64 que Windows ejecuta emulados. El instalador x64 también funciona en ARM.
+
 **Versión portátil** (Windows y Linux, sin instalación, también desde una memoria USB): descomprima
 `rsync-commander-<versión>-windows-x64-portable.zip` o `rsync-commander-<versión>-linux-x86_64-portable.tar.gz` y
 ejecute `Rsync Commander.exe` o `./rsync-commander`. Los ajustes, los favoritos y los registros se quedan en la carpeta
