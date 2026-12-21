@@ -30,6 +30,7 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
   Codex en la carpeta. Desactivada hasta que la actives; los archivos solo salen al pulsar Enviar.
 - **Claude puede usar la app** mediante MCP (`rscc mcp`): hacer copias, copiar, verificar, «¿qué transferencia falló hoy y por qué?»
 - **Voz a texto** con un whisper local – no se sube ningún audio.
+- **Traducción sin conexión** de documentos, subtítulos (también de películas MKV), PDF e imágenes con un modelo Ollama local: nada sale del ordenador.
 
 | | |
 |---|---|
@@ -40,6 +41,7 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 
 - **Transferencias:** copiar, mover, espejo (`--delete`), verificación por suma de comprobación, pausa, cancelación y reanudación, límite de velocidad que se puede cambiar sobre la marcha
 - **Servidores por SSH:** explorar, subir y descargar directamente en un panel, transferencia **de servidor a servidor**, recursos compartidos de red SMB/AFP/NFS; se muestra el espacio libre del servidor
+- **Almacenamiento en la nube** con rclone: S3, OneDrive, Dropbox, Google Drive y Proton Drive (experimental) se abren en un panel; copia en ambos sentidos, y el resultado dice con honestidad si se compararon sumas de comprobación o solo tamaños
 - **Herramientas:** comparar carpetas y archivos, buscar archivos y duplicados, sumas de comprobación, uso del espacio, renombrado por lotes
 - **Copias de seguridad programadas:** a una hora, a diario o en los días de la semana elegidos, conservando las versiones antiguas o con instantáneas fechadas
 - **Sobrescribir y eliminar** (`F8`) y **borrado o cambio de nombre de un lápiz USB, una tarjeta de memoria o un disco externo completos**
@@ -53,12 +55,12 @@ te ayuda con lo que ya haces con tus archivos – y nunca actúa por su cuenta.
 
 Todas las funciones en detalle: **[Todas las funciones](docs/FEATURES.md)**. En el sitio web: [todo lo que sabe hacer](https://lacike007.github.io/rsync-commander/es/features.html) y [cómo se prueba](https://lacike007.github.io/rsync-commander/es/features.html#testing).
 
-**Novedades de la 3.4:** **información de un archivo o una carpeta** (`⌘I`, `Alt+Enter`; en una carpeta con Git,
-también la rama y los cambios), **envío a una tele o un proyector** sin cable, **herramientas para PDF** (dividir,
-extraer páginas, girar, reducir, proteger con contraseña, desbloquear), **pistas de audio y subtítulos de películas
-MKV**, **espacio libre** de servidores, lápices USB, unidades de red y archivos comprimidos, si el puerto SSH de un
-servidor responde, **versiones portátiles** para Windows y Linux, paquetes de Windows más pequeños y un servidor MCP
-más rápido.
+**Novedades de la 3.5:** **traducción sin conexión** de documentos, subtítulos (también de películas MKV), PDF e
+imágenes con un modelo Ollama local, **voz a texto** que se guarda tras cada frase y se puede continuar, **almacenamiento
+en la nube** con rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive – experimental) con una verificación honesta,
+una ventana de **Funciones y complementos**, versiones y actualizaciones de las herramientas auxiliares, una breve visita
+en el primer arranque, **Time Machine** en el Mac, expulsión de todos los volúmenes de un disco, películas 4K
+convertidas a 1080p para Chromecast, una versión nativa para **Windows ARM64** y un **AppImage** para Linux.
 [Notas de la versión](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

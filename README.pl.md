@@ -30,6 +30,7 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
   Gemini CLI, Codex w folderze. Wyłączone, dopóki tego nie włączysz; pliki wychodzą tylko po kliknięciu Wyślij.
 - **Claude może korzystać z aplikacji** przez MCP (`rscc mcp`): tworzyć kopie, kopiować, weryfikować, „który transfer dziś się nie udał i dlaczego?”
 - **Zamiana mowy na tekst** przez lokalny whisper – żadne nagranie nie jest wysyłane.
+- **Tłumaczenie offline** dokumentów, napisów (także z filmów MKV), PDF-ów i obrazów przez lokalny model Ollama – nic nie opuszcza komputera.
 
 | | |
 |---|---|
@@ -40,6 +41,7 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
 
 - **Transfery:** kopiowanie, przenoszenie, kopia lustrzana (`--delete`), weryfikacja sumami kontrolnymi, wstrzymywanie, anulowanie i wznawianie, limit prędkości zmieniany w locie
 - **Serwery przez SSH:** przeglądanie, wysyłanie i pobieranie bezpośrednio w panelu, transfer **z serwera na serwer**, udziały sieciowe SMB/AFP/NFS; widać wolne miejsce na serwerze
+- **Chmura** przez rclone: S3, OneDrive, Dropbox, Google Drive i Proton Drive (eksperymentalnie) otwierają się w panelu; kopiowanie w obie strony, a wynik uczciwie mówi, czy porównano sumy kontrolne, czy tylko rozmiary
 - **Narzędzia:** porównywanie folderów i plików, wyszukiwanie plików i duplikatów, sumy kontrolne, co zajmuje miejsce, zbiorcza zmiana nazw
 - **Zaplanowane kopie zapasowe:** o wybranej godzinie, codziennie lub w wybrane dni tygodnia, ze starymi wersjami na boku albo migawkami z datą
 - **Nadpisz i usuń** (`F8`) oraz **wymazanie lub zmiana nazwy całego pendrive'a, karty pamięci lub dysku zewnętrznego**
@@ -53,11 +55,12 @@ pomaga w tym, co już robisz z plikami – i nigdy nie działa na własną ręk�
 
 Wszystko szczegółowo: **[Wszystkie funkcje](docs/FEATURES.md)**. Na stronie: [wszystko, co potrafi](https://lacike007.github.io/rsync-commander/pl/features.html) i [jak jest testowany](https://lacike007.github.io/rsync-commander/pl/features.html#testing).
 
-**Nowości w 3.4:** **informacje o pliku lub folderze** (`⌘I`, `Alt+Enter`; przy folderze z Gitem także gałąź
-i zmiany), **wysyłanie na telewizor lub projektor** bez kabla, **narzędzia do PDF** (podział, wyodrębnianie stron,
-obracanie, zmniejszanie, blokowanie i odblokowywanie), **ścieżki dźwiękowe i napisy filmów MKV**, **wolne miejsce**
-na serwerach, pendrive'ach, dyskach sieciowych i w archiwach, informacja, czy port SSH serwera odpowiada, **wersje
-przenośne** dla Windows i Linux, mniejsze pakiety dla Windows i szybszy serwer MCP.
+**Nowości w 3.5:** **tłumaczenie offline** dokumentów, napisów (także z filmów MKV), PDF-ów i obrazów przez lokalny
+model Ollama, **zamiana mowy na tekst** zapisywana po każdym zdaniu, z możliwością kontynuacji, **chmura** przez rclone
+(S3, OneDrive, Dropbox, Google Drive, Proton Drive – eksperymentalnie) z uczciwą weryfikacją, okno **Funkcje i dodatki**,
+wersje i aktualizacje narzędzi pomocniczych, krótkie wprowadzenie przy pierwszym uruchomieniu, **Time Machine** na
+Macu, wysuwanie wszystkich woluminów dysku, filmy 4K na Chromecaście zamieniane na 1080p, natywna wersja na
+**Windows ARM64** i **AppImage** dla Linuksa.
 [Informacje o wydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

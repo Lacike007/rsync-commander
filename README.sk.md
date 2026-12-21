@@ -29,6 +29,7 @@ pomáha s tým, čo so súbormi aj tak robíte – a nikdy nekoná sama.
   Codex v priečinku. Vypnutá, kým ju nezapnete; súbory sa pošlú až po kliknutí na Odoslať.
 - **Claude môže appku používať** cez MCP (`rscc mcp`): zálohovať, kopírovať, overiť, „ktorý prenos dnes zlyhal a prečo?“
 - **Prepis reči na text** cez lokálny whisper – zvuk sa nikam neposiela.
+- **Preklad offline** dokumentov, titulkov (aj z filmov MKV), PDF a obrázkov cez lokálny model Ollama – nič neopustí počítač.
 
 | | |
 |---|---|
@@ -39,6 +40,7 @@ pomáha s tým, čo so súbormi aj tak robíte – a nikdy nekoná sama.
 
 - **Prenosy:** kopírovanie, presun, zrkadlenie (`--delete`), overenie kontrolnými súčtami, pozastavenie, zrušenie a naviazanie, limit rýchlosti meniteľný za behu
 - **Servery cez SSH:** prehliadanie, nahrávanie a sťahovanie priamo v paneli, prenos **zo servera na server**, sieťové zdieľania SMB/AFP/NFS; pri serveri sa ukáže voľné miesto
+- **Cloudové úložiská** cez rclone: S3, OneDrive, Dropbox, Google Drive a Proton Drive (experimentálne) sa otvoria v paneli; kopírovanie oboma smermi a výsledok poctivo povie, či sa porovnali kontrolné súčty, alebo len veľkosti
 - **Nástroje:** porovnanie priečinkov a súborov, hľadanie súborov a duplicít, kontrolné súčty, čo zaberá miesto, hromadné premenovanie
 - **Naplánované zálohy:** v čase, každý deň alebo vo vybrané dni, so starými verziami bokom alebo snímkami s dátumom
 - **Prepísať a zmazať** (`F8`) a **vymazanie či premenovanie celého USB kľúča, pamäťovej karty alebo externého disku**
@@ -52,11 +54,12 @@ pomáha s tým, čo so súbormi aj tak robíte – a nikdy nekoná sama.
 
 Všetko podrobne: **[Všetky funkcie](docs/FEATURES.sk.md)**. Na webe: [všetko, čo vie](https://lacike007.github.io/rsync-commander/sk/features.html) a [ako sa testuje](https://lacike007.github.io/rsync-commander/sk/features.html#testing).
 
-**Novinky v 3.4:** **informácie o súbore alebo priečinku** (`⌘I`, `Alt+Enter`; pri priečinku s Gitom aj vetva a
-zmeny), **poslať do TV alebo projektora** bez kábla, **nástroje pre PDF** (rozdeliť, vybrať strany, otočiť, zmenšiť,
-zamknúť, odomknúť), **zvukové stopy a titulky filmov MKV**, **voľné miesto** pri serveroch, USB kľúčoch, sieťových
-diskoch a archívoch, údaj, či port SSH servera odpovedá, **prenosné verzie** pre Windows a Linux, menšie balíky pre
-Windows a rýchlejší server MCP.
+**Novinky v 3.5:** **preklad offline** dokumentov, titulkov (aj z filmov MKV), PDF a obrázkov cez lokálny model
+Ollama, **prepis reči na text**, ktorý sa ukladá po každej vete a dá sa v ňom pokračovať, **cloudové úložiská** cez rclone
+(S3, OneDrive, Dropbox, Google Drive, Proton Drive – experimentálne) s poctivou kontrolou, okno **Funkcie a doplnky**,
+verzie a aktualizácie pomocných nástrojov, krátka prehliadka pri prvom spustení, **Time Machine** na Macu, vysunutie
+všetkých zväzkov disku, filmy 4K na Chromecaste prevedené na 1080p, natívna verzia pre **Windows ARM64** a **AppImage**
+pre Linux.
 [Poznámky k vydaniu](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |

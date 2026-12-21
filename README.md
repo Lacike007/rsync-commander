@@ -29,6 +29,7 @@ it helps with what you already do with files – and it never acts on its own.
   Codex in the folder. Off until you turn it on; files go out only when you click Send.
 - **Claude can use the app** over MCP (`rscc mcp`): back up, copy, verify, "which transfer failed today and why?"
 - **Speech to text** with a local whisper – no audio is uploaded.
+- **Offline translation** of documents, subtitles (also from MKV films), PDFs and images through a local Ollama model – nothing leaves the computer.
 
 | | |
 |---|---|
@@ -39,6 +40,7 @@ it helps with what you already do with files – and it never acts on its own.
 
 - **Transfers:** copy, move, mirror (`--delete`), checksum verification, pause, cancel and resume, a speed limit you can change on the fly
 - **Servers over SSH:** browse, upload and download right in a pane, **server to server** transfer, SMB/AFP/NFS network shares; the free space of a server is shown
+- **Cloud storage** through rclone: S3, OneDrive, Dropbox, Google Drive and Proton Drive (experimental) open in a pane; copy both ways, and the result says honestly whether checksums or only sizes were verified
 - **Tools:** compare folders and files, find files and duplicates, checksums, space usage, batch rename
 - **Scheduled backups:** at a time, daily or on chosen weekdays, with old versions kept or dated snapshots
 - **Overwrite and Delete** (`F8`) and **erasing or renaming a whole USB stick, memory card or external disk**
@@ -52,11 +54,12 @@ it helps with what you already do with files – and it never acts on its own.
 
 Every feature in detail: **[All features](docs/FEATURES.md)**. On the website: [everything it can do](https://lacike007.github.io/rsync-commander/features.html) and [how it is tested](https://lacike007.github.io/rsync-commander/features.html#testing).
 
-**New in 3.4:** **information about a file or folder** (`⌘I`, `Alt+Enter`; for a Git folder also the branch and
-changes), **send to a TV or projector** without a cable, **PDF tools** (split, extract pages, rotate, reduce, lock,
-unlock), **audio tracks and subtitles of MKV films**, **free space** for servers, USB sticks, network volumes and
-archives, whether a server's SSH port answers, **portable versions** for Windows and Linux, smaller Windows packages
-and a faster MCP server.
+**New in 3.5:** **offline translation** of documents, subtitles (also from MKV films), PDFs and images through a local
+Ollama model, **speech to text** that saves every sentence and can continue, **cloud storage** through rclone (S3,
+OneDrive, Dropbox, Google Drive, Proton Drive – experimental) with honest verification, a **Features and add-ons**
+window, versions and updates of helper tools, a short tour at the first start, **Time Machine** on the Mac, ejecting
+all volumes of a disk, 4K films on Chromecast converted to 1080p, a native **Windows ARM64** build and an **AppImage**
+for Linux.
 [Release notes](https://github.com/Lacike007/rsync-commander/releases/latest)
 
 | | |
