@@ -2455,8 +2455,8 @@ else:
               "find_ollama: aktuálny priečinok a relatívne položky PATH sa ignorujú")
     finally:
         os.chdir(cwd_before)
-    check(rt.find_ollama(path=str(fake_bin), extra_dirs=[]) == str(fake_script), "find_ollama: absolútna položka PATH sa nájde")
-    check(rt.find_ollama(path="", extra_dirs=[str(fake_bin)]) == str(fake_script), "find_ollama: známy priečinok sa nájde")
+    check(rt.find_ollama(path=str(fake_bin), extra_dirs=[], app_binaries=[], trusted=False) == str(fake_script), "find_ollama: absolútna položka PATH sa nájde")
+    check(rt.find_ollama(path="", extra_dirs=[str(fake_bin)], app_binaries=[], trusted=False) == str(fake_script), "find_ollama: známy priečinok sa nájde")
 
     # `rscc translate-serve`: spustenie na požiadavku, výsledok v udalostiach a zastavenie po zatvorení stdin
     port = free_port()

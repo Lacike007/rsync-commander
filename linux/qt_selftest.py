@@ -7262,8 +7262,10 @@ try:
     try:
         rc.TRANSLATE_CACHE.update(time=time.monotonic(), status=_tr_ready, busy=False)
         _by_app = {t["name"]: t for t in rc.translate_tools()}["Ollama"]
-        check(not _by_app["found"] or rc.T("beží (spustila ju appka, po preklade sa zastaví)") in _by_app["found"],
-              "preklad: Pomocné nástroje: beží, spustila ju appka, po preklade sa zastaví")
+        # Bez nájdeného programu `ollama` (CI) sa ukáže len „beží na tomto počítači“: bez programu ju appka spustiť nemohla
+        check(not _by_app["found"] or rc.T("beží (spustila ju appka, po preklade sa zastaví)") in _by_app["found"]
+              or (_rt.find_ollama() is None and _by_app["found"] == rc.T("beží na tomto počítači")),
+              f"preklad: Pomocné nástroje: beží, spustila ju appka, po preklade sa zastaví (skutočne: {_by_app['found']!r})")
         _noted = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
         check(_noted.ollama_note.text() == rc.T("Ollamu spustila appka na čas prekladu; po preklade ju zastaví.") and not _noted.ollama_note.isHidden(),
               "preklad: okno Preložiť… povie, že Ollamu spustila appka a po preklade ju zastaví")
