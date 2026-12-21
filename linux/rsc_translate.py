@@ -97,6 +97,8 @@ EN_TEXTS = {
     "Slovník je príliš veľký.": "The glossary is too large.",
     "Priečinok pre rozpracované preklady nie je bezpečný: %s": "The folder for partial translations is not safe: %s",
     "Zatiaľ nie je nič preložené.": "Nothing has been translated yet.",
+    "Model %s nemá v katalógu uvedené podporované jazyky; výsledok pre vybrané jazyky nie je overený.": "The catalog does not list the languages model %s supports; the result for the chosen languages is not verified.",
+    "Model %s tento jazyk podľa svojej dokumentácie nepodporuje; výsledok môže byť zlý.": "Model %s does not support this language according to its documentation; the result may be poor.",
 }
 
 HOST = "127.0.0.1"
@@ -107,16 +109,19 @@ RAM_TOLERANCE = 0.9    # „16 GB“ počítač hlási o niečo menej (Linux Mem
 # Katalóg: orientačné nároky (diskové miesto a RAM). Presný názov Hy-MT3 v Ollame nie je známy, preto sa nevymýšľa:
 # hľadá sa medzi nainštalovanými modelmi názov obsahujúci „hy-mt“.
 CATALOG = (
-    {"id": "hy-mt3-1.8b", "label": "Hy-MT3 1.8B", "tier": "minimum", "match": "hy-mt", "disk": 1_400_000_000, "ram": 8 * GIB,
+    {"id": "hy-mt3-1.8b", "label": "Hy-MT3 1.8B", "tier": "minimum", "match": "hy-mt", "disk": 1_400_000_000, "ram": 8 * GIB, "languages": "unknown",
      "note": "Najmenší model; presný názov v Ollame si overte v jej knižnici."},
-    {"id": "translategemma:4b", "label": "TranslateGemma 4B", "tier": "lowest", "name": "translategemma:4b",
+    {"id": "translategemma:4b", "label": "TranslateGemma 4B", "tier": "lowest", "name": "translategemma:4b", "languages": "all",
      "disk": 3_300_000_000, "ram": 8 * GIB, "note": "Rýchly, no kvalita je zreteľne slabšia (české slová, chybné rody)."},
-    {"id": "translategemma:12b", "label": "TranslateGemma 12B", "tier": "recommended", "name": "translategemma:12b",
+    {"id": "translategemma:12b", "label": "TranslateGemma 12B", "tier": "recommended", "name": "translategemma:12b", "languages": "all",
      "disk": 8_100_000_000, "ram": 16 * GIB, "note": "Odporúčaný na dokumenty a titulky; takmer správna slovenčina."},
-    {"id": "translategemma:27b", "label": "TranslateGemma 27B", "tier": "best", "name": "translategemma:27b",
+    {"id": "translategemma:27b", "label": "TranslateGemma 27B", "tier": "best", "name": "translategemma:27b", "languages": "all",
      "disk": 17_000_000_000, "ram": 32 * GIB, "note": "Najlepší štýl pre náročné texty, no pomalý; chce 32 GB RAM alebo viac."},
 )
 
+# Jazyky z dokumentácie TranslateGemma („55 languages“ = WMT24++, kde sú niektoré jazyky dvakrát v regionálnych variantoch, napr. pt-BR/pt-PT);
+# bez variantov je to týchto 51 jazykov. Regionálny variant sa dá zadať aj ručne („pt-br“, „zh-tw“) – pozri normalize_language.
+# Presný zoznam si treba overiť v karte modelu (huggingface.co/google/translategemma-4b-it); tá ho vo vlastnom texte nevypisuje.
 LANGUAGES = {
     "sk": "Slovak", "cs": "Czech", "en": "English", "de": "German", "fr": "French", "es": "Spanish", "it": "Italian",
     "pt": "Portuguese", "pl": "Polish", "nl": "Dutch", "hu": "Hungarian", "ro": "Romanian", "bg": "Bulgarian",
@@ -124,7 +129,109 @@ LANGUAGES = {
     "da": "Danish", "no": "Norwegian", "fi": "Finnish", "el": "Greek", "tr": "Turkish", "ar": "Arabic", "he": "Hebrew",
     "hi": "Hindi", "ja": "Japanese", "ko": "Korean", "zh": "Chinese", "vi": "Vietnamese", "th": "Thai",
     "id": "Indonesian", "lt": "Lithuanian", "lv": "Latvian", "et": "Estonian", "ca": "Catalan", "is": "Icelandic",
+    "bn": "Bengali", "fa": "Persian", "fil": "Filipino", "gu": "Gujarati", "kn": "Kannada", "ml": "Malayalam",
+    "mr": "Marathi", "pa": "Punjabi", "sw": "Swahili", "ta": "Tamil", "te": "Telugu", "ur": "Urdu", "zu": "Zulu",
 }
+# Názvy jazykov v jazykoch rozhrania (poradie: sk, cs, fr, es, pl); angličtina je v LANGUAGES.
+LANGUAGE_NAMES = {
+    "sk": ("slovenčina", "slovenština", "slovaque", "eslovaco", "słowacki"),
+    "cs": ("čeština", "čeština", "tchèque", "checo", "czeski"),
+    "en": ("angličtina", "angličtina", "anglais", "inglés", "angielski"),
+    "de": ("nemčina", "němčina", "allemand", "alemán", "niemiecki"),
+    "fr": ("francúzština", "francouzština", "français", "francés", "francuski"),
+    "es": ("španielčina", "španělština", "espagnol", "español", "hiszpański"),
+    "it": ("taliančina", "italština", "italien", "italiano", "włoski"),
+    "pt": ("portugalčina", "portugalština", "portugais", "portugués", "portugalski"),
+    "pl": ("poľština", "polština", "polonais", "polaco", "polski"),
+    "nl": ("holandčina", "nizozemština", "néerlandais", "neerlandés", "niderlandzki"),
+    "hu": ("maďarčina", "maďarština", "hongrois", "húngaro", "węgierski"),
+    "ro": ("rumunčina", "rumunština", "roumain", "rumano", "rumuński"),
+    "bg": ("bulharčina", "bulharština", "bulgare", "búlgaro", "bułgarski"),
+    "uk": ("ukrajinčina", "ukrajinština", "ukrainien", "ucraniano", "ukraiński"),
+    "ru": ("ruština", "ruština", "russe", "ruso", "rosyjski"),
+    "sl": ("slovinčina", "slovinština", "slovène", "esloveno", "słoweński"),
+    "hr": ("chorvátčina", "chorvatština", "croate", "croata", "chorwacki"),
+    "sr": ("srbčina", "srbština", "serbe", "serbio", "serbski"),
+    "sv": ("švédčina", "švédština", "suédois", "sueco", "szwedzki"),
+    "da": ("dánčina", "dánština", "danois", "danés", "duński"),
+    "no": ("nórčina", "norština", "norvégien", "noruego", "norweski"),
+    "fi": ("fínčina", "finština", "finnois", "finés", "fiński"),
+    "el": ("gréčtina", "řečtina", "grec", "griego", "grecki"),
+    "tr": ("turečtina", "turečtina", "turc", "turco", "turecki"),
+    "ar": ("arabčina", "arabština", "arabe", "árabe", "arabski"),
+    "he": ("hebrejčina", "hebrejština", "hébreu", "hebreo", "hebrajski"),
+    "hi": ("hindčina", "hindština", "hindi", "hindi", "hindi"),
+    "ja": ("japončina", "japonština", "japonais", "japonés", "japoński"),
+    "ko": ("kórejčina", "korejština", "coréen", "coreano", "koreański"),
+    "zh": ("čínština", "čínština", "chinois", "chino", "chiński"),
+    "vi": ("vietnamčina", "vietnamština", "vietnamien", "vietnamita", "wietnamski"),
+    "th": ("thajčina", "thajština", "thaï", "tailandés", "tajski"),
+    "id": ("indonézčina", "indonéština", "indonésien", "indonesio", "indonezyjski"),
+    "lt": ("litovčina", "litevština", "lituanien", "lituano", "litewski"),
+    "lv": ("lotyština", "lotyština", "letton", "letón", "łotewski"),
+    "et": ("estónčina", "estonština", "estonien", "estonio", "estoński"),
+    "ca": ("katalánčina", "katalánština", "catalan", "catalán", "kataloński"),
+    "is": ("islandčina", "islandština", "islandais", "islandés", "islandzki"),
+    "bn": ("bengálčina", "bengálština", "bengali", "bengalí", "bengalski"),
+    "fa": ("perzština", "perština", "persan", "persa", "perski"),
+    "fil": ("filipínčina", "filipínština", "filipino", "filipino", "filipiński"),
+    "gu": ("gudžarátčina", "gudžarátština", "gujarati", "guyaratí", "gudżarati"),
+    "kn": ("kannadčina", "kannadština", "kannada", "canarés", "kannada"),
+    "ml": ("malajálamčina", "malajálamština", "malayalam", "malayalam", "malajalam"),
+    "mr": ("maráthčina", "maráthština", "marathi", "maratí", "marathi"),
+    "pa": ("pandžábčina", "pandžábština", "pendjabi", "panyabí", "pendżabski"),
+    "sw": ("swahilčina", "svahilština", "swahili", "suajili", "suahili"),
+    "ta": ("tamilčina", "tamilština", "tamoul", "tamil", "tamilski"),
+    "te": ("telugčina", "telugština", "télougou", "telugu", "telugu"),
+    "ur": ("urdčina", "urdština", "ourdou", "urdu", "urdu"),
+    "zu": ("zuluština", "zuluština", "zoulou", "zulú", "zuluski"),
+}
+_NAME_ORDER = ("sk", "cs", "fr", "es", "pl")
+
+
+def language_label(code: str, ui: str = "en") -> str:
+    """Názov jazyka v jazyku rozhrania (sk, cs, fr, es, pl; inak anglicky), prvé písmeno veľké: „francúzština“ → „Francúzština“."""
+    english = LANGUAGES.get(code, code)
+    if ui in _NAME_ORDER and code in LANGUAGE_NAMES:
+        name = LANGUAGE_NAMES[code][_NAME_ORDER.index(ui)]
+        return name[:1].upper() + name[1:]
+    return english
+
+
+def catalog_entry_for(model: str | None) -> dict | None:
+    """Položka katalógu pre meno modelu z Ollamy (alebo None, keď model nie je v katalógu)."""
+    return next((item for item in CATALOG if model and catalog_match(item, model)), None)
+
+
+def model_supports(model: str | None, code: str) -> bool | None:
+    """Podporuje model (meno z Ollamy) jazyk `code` podľa svojej dokumentácie? True / False; None = model nie je v katalógu alebo
+    katalóg o jazykoch modelu nič nevie („unknown“)."""
+    entry = catalog_entry_for(model)
+    if entry is None:
+        return None
+    languages = entry.get("languages", "unknown")
+    base = code.partition("-")[0]
+    if languages == "all":
+        return base in LANGUAGES
+    if isinstance(languages, (tuple, list)):
+        return base in languages
+    return None
+
+
+def language_warning(model: str | None, codes: list) -> str:
+    """Upozornenie pre okno prekladu (prázdne = netreba): model z katalógu nepodporuje niektorý z jazykov (podľa svojej dokumentácie),
+    alebo katalóg jeho jazyky nepozná. Nikdy nič neblokuje; modely mimo katalógu nemajú upozornenie."""
+    entry = catalog_entry_for(model)
+    wanted = [c for c in codes if c]
+    if entry is None or not wanted:
+        return ""
+    if entry.get("languages", "unknown") == "unknown":
+        return T("Model %s nemá v katalógu uvedené podporované jazyky; výsledok pre vybrané jazyky nie je overený.") % model
+    if any(model_supports(model, c) is False for c in wanted):
+        return T("Model %s tento jazyk podľa svojej dokumentácie nepodporuje; výsledok môže byť zlý.") % model
+    return ""
+
+
 FORMATS = ("srt", "vtt", "txt", "md", "docx", "odt", "epub")
 EXTENSIONS = {".srt": "srt", ".vtt": "vtt", ".txt": "txt", ".md": "md", ".markdown": "md", ".docx": "docx", ".odt": "odt",
               ".epub": "epub"}
@@ -1107,7 +1214,10 @@ def output_name(path: str, code: str, partial: bool = False) -> tuple[str, str, 
     """(priečinok, základ mena, prípona): „zmluva“ + sk → „zmluva (sk)“ + „.docx“; čiastočný: „zmluva (sk, čiastočný)“."""
     folder, name = os.path.split(os.path.abspath(path))
     stem, ext = os.path.splitext(name)
-    stem = stem[:150]
+    raw = stem.encode("utf-8", "surrogateescape")
+    if len(raw) > 150:   # na BAJTY (UTF-8), nie na znaky: „meno (sk, čiastočný) 2.docx“ sa tak vždy zmestí do 255 bajtov
+        stem = raw[:150].decode("utf-8", "ignore").rstrip(" .")
+    stem = stem or "preklad"
     mark = f", {PARTIAL_WORD}" if partial else ""
     return folder, f"{stem} ({re.sub(r'[^a-z0-9-]', '', code)}{mark})", ext[1:]
 

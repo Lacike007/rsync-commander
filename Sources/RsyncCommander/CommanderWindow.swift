@@ -10,7 +10,7 @@ enum WindowCommand: Int {
     case multiRename, search, terminal, toggleHidden
     case pauseJob, cancelJob, scheduleJob
     case connect, preview, checksums, askAI, aiAgent, diffFiles, duplicates, tftp, serialConsole, attributes, spaceUsage
-    case tidy, forgetPair, wipeDevice, aiPlan, openList, renameDevice, info, sendToTV, cloud
+    case tidy, forgetPair, wipeDevice, aiPlan, openList, renameDevice, info, sendToTV, translate, translateHelp, cloud
 }
 
 extension NSTextField {
@@ -880,6 +880,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         case .serialConsole: serialConsole()
         case .attributes: changeAttributes()
         case .askAI: askAI()
+        case .translate: translateSelection()
+        case .translateHelp: TranslateUI.showInstallHelp()
         case .tidy: tidyFolder()
         case .aiPlan: aiPlan()
         case .wipeDevice:
@@ -1520,6 +1522,26 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         let controller = AskAIController(paths: files)
         aiAsker = controller
         controller.begin(on: window)
+    }
+
+    /// Súbory na preklad označené v aktívnom paneli (menu AI → Preložiť…).
+    var translatableSelection: [String] {
+        active.selectedEntries.filter { !$0.isDirectory }.map(\.path).filter(Translate.isTranslatable)
+    }
+
+    /// AI → Preložiť…: rovnaké okno ako rýchla akcia po pravom kliku, pre označené súbory aktívneho panela.
+    private func translateSelection() {
+        let pane = active
+        guard !pane.isRemote, !pane.isArchive else {
+            warn(L("Preklad funguje so súbormi na tomto počítači"), L("Súbory zo servera alebo z archívu najprv skopírujte na disk."))
+            return
+        }
+        let files = translatableSelection
+        guard !files.isEmpty else {
+            warn(L("Nie sú označené súbory na preklad"), L("Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt) alebo knihu (epub)."))
+            return
+        }
+        pane.startTranslate(files)
     }
 
     /// Claude Code (alebo Gemini CLI, Codex) v Termináli v priečinku aktívneho panela.

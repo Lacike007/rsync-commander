@@ -53,6 +53,14 @@ final class TranslateDialog: NSObject {
     private let tone = NSPopUpButton()
     private let model = NSPopUpButton()
     private let modelNote = NSTextField(wrappingLabelWithString: "")
+    private let languageNote = NSTextField(wrappingLabelWithString: "")
+    private let glossaryField = NSTextField(labelWithString: L("Bez slovníka"))
+    private let glossaryPick = NSButton(title: L("Vybrať…"), target: nil, action: nil)
+    private let glossaryClear = NSButton(title: L("Zrušiť výber"), target: nil, action: nil)
+    private let glossaryError = NSTextField(wrappingLabelWithString: "")
+    private var glossaryPath: String?
+    private var glossaryChecking = false
+    private var glossaryGeneration = 0
     private let checkLabel = NSTextField(wrappingLabelWithString: "")
     private let resumeYes = NSButton(radioButtonWithTitle: "", target: nil, action: nil)
     private let resumeNo = NSButton(radioButtonWithTitle: L("Začať odznova"), target: nil, action: nil)
@@ -84,7 +92,7 @@ final class TranslateDialog: NSObject {
         alert.messageText = paths.count > 1 ? L("Preložiť súbory (\(paths.count))") : L("Preložiť súbor")
         alert.informativeText = (paths.count == 1 ? (paths[0] as NSString).lastPathComponent : L("Súbory: \(paths.count)"))
             + "\n" + L("Nový súbor vznikne vedľa originálu, originál ostane. Všetko beží na tomto počítači.")
-        for (code, name) in Translate.languages.map({ ($0.code, $0.name) }) {
+        for (code, name) in Translate.sortedLanguages() {
             for popup in [target, source] {
                 popup.addItem(withTitle: "\(name) (\(code))")
                 popup.lastItem?.representedObject = code
@@ -93,7 +101,7 @@ final class TranslateDialog: NSObject {
         source.insertItem(withTitle: L("Automaticky"), at: 0)
         source.item(at: 0)?.representedObject = nil
         source.selectItem(at: 0)
-        let own = Lang.current
+        let own = Translate.defaultTarget.isEmpty ? Lang.current : Translate.defaultTarget
         target.selectItem(at: target.itemArray.firstIndex { ($0.representedObject as? String) == (Translate.languageName(own) != nil ? own : "en") } ?? 0)
         for (title, key) in [(L("neutrálny"), ""), (L("formálny"), "formal"), (L("neformálny"), "informal")] {
             tone.addItem(withTitle: title)
@@ -101,11 +109,34 @@ final class TranslateDialog: NSObject {
         }
         for name in status.installed { model.addItem(withTitle: name) }
         if let current = status.model, let index = model.itemTitles.firstIndex(of: current) { model.selectItem(at: index) }
+        if let index = model.itemTitles.firstIndex(of: Translate.defaultModel) { model.selectItem(at: index) }
+        if let index = tone.itemArray.firstIndex(where: { ($0.representedObject as? String) == Translate.defaultTone }) { tone.selectItem(at: index) }
+        source.target = self
+        source.action = #selector(languageChanged)
         model.target = self
         model.action = #selector(modelChanged)
         target.target = self
         target.action = #selector(targetChanged)
         small(modelNote)
+        small(languageNote)
+        languageNote.textColor = .systemOrange
+        small(glossaryError)
+        glossaryError.textColor = .systemRed
+        glossaryError.isHidden = true
+        glossaryField.lineBreakMode = .byTruncatingMiddle
+        glossaryField.textColor = .secondaryLabelColor
+        glossaryField.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        for button in [glossaryPick, glossaryClear] {
+            button.bezelStyle = .rounded
+            button.controlSize = .small
+            button.target = self
+        }
+        glossaryPick.action = #selector(pickGlossary)
+        glossaryClear.action = #selector(clearGlossary)
+        glossaryClear.isEnabled = false
+        let glossaryRow = NSStackView(views: [glossaryField, glossaryPick, glossaryClear])
+        glossaryRow.spacing = 6
+        glossaryRow.widthAnchor.constraint(equalToConstant: 300).isActive = true
         small(checkLabel)
         checkLabel.stringValue = L("Kontrolujem uložený preklad…")
 
@@ -131,7 +162,9 @@ final class TranslateDialog: NSObject {
             return [label, view]
         }
         let grid = NSGridView(views: [row(L("Preložiť do"), target), row(L("Z jazyka"), source), row(L("Tón"), tone),
-                                      row(L("Model"), model), [NSGridCell.emptyContentView, modelNote]])
+                                      row(L("Model"), model), [NSGridCell.emptyContentView, modelNote],
+                                      [NSGridCell.emptyContentView, languageNote],
+                                      row(L("Slovník (nepovinný)"), glossaryRow), [NSGridCell.emptyContentView, glossaryError]])
         grid.rowSpacing = 8
         grid.columnSpacing = 10
         grid.column(at: 0).xPlacement = .trailing
@@ -158,6 +191,7 @@ final class TranslateDialog: NSObject {
         alert.addButton(withTitle: L("Preložiť"))
         alert.addButton(withTitle: L("Zrušiť"))
         showModelNote()
+        showLanguageNote()
         findSaved()
         NSApp.activate(ignoringOtherApps: true)
         let response = alert.runKeyed()
@@ -167,12 +201,84 @@ final class TranslateDialog: NSObject {
         let resuming = isResuming
         return TranslateOptions(target: targetCode, source: source.selectedItem?.representedObject as? String,
                                 tone: (tone.selectedItem?.representedObject as? String).flatMap { $0.isEmpty ? nil : $0 },
-                                model: chosen, resume: resuming, resumable: Set(saved.keys))
+                                model: chosen, glossary: glossaryPath, resume: resuming, resumable: Set(saved.keys))
     }
 
     private var isResuming: Bool { !saved.isEmpty && resumeYes.state == .on }
 
-    @objc private func modelChanged() { showModelNote() }
+    @objc private func modelChanged() {
+        showModelNote()
+        showLanguageNote()
+    }
+
+    @objc private func languageChanged() { showLanguageNote() }
+
+    /// Upozornenie (nič neblokuje), keď model podľa svojej dokumentácie nepodporuje zdrojový alebo cieľový jazyk.
+    private func showLanguageNote() {
+        languageNote.stringValue = status.languageWarning(model: model.titleOfSelectedItem,
+                                                          languages: [source.selectedItem?.representedObject as? String, targetCode])
+        languageNote.isHidden = languageNote.stringValue.isEmpty
+    }
+
+    /// Spojenie s jadrom pre okno (uložené preklady, slovník); vytvorí sa pri prvej potrebe.
+    private func openConnection() -> TranslateConnection? {
+        if let connection { return connection }
+        let created = TranslateConnection()
+        created?.onEvent = { [weak self] event in self?.handle(event) }
+        do { try created?.launch() } catch { return nil }
+        connection = created
+        return created
+    }
+
+    private func handle(_ event: TranslateEvent) {
+        switch event {
+        case .saved(let path, let target, let done, let total, let tag):
+            guard target == targetCode, tag == generation, paths.contains(path), pendingPaths.contains(path) else { return }
+            pendingPaths.remove(path)
+            pending = pendingPaths.count
+            if done > 0 { saved[path] = (done, total) }
+            showSaved()
+        case .glossary(let path, _, let message):
+            guard glossaryChecking, path == glossaryPath else { return }
+            glossaryChecking = false
+            if !message.isEmpty {
+                glossaryPath = nil
+                glossaryField.stringValue = L("Bez slovníka")
+                glossaryClear.isEnabled = false
+                glossaryError.stringValue = message
+                glossaryError.isHidden = false
+            }
+            updateEnabled()
+        default:
+            break
+        }
+    }
+
+    @objc private func pickGlossary() {
+        let open = NSOpenPanel()
+        open.canChooseFiles = true
+        open.canChooseDirectories = false
+        open.message = L("Vyberte súbor so slovníkom")
+        guard open.runModal() == .OK, let url = open.url else { return }
+        guard let connection = openConnection() else { return }
+        glossaryGeneration += 1
+        glossaryPath = url.path
+        glossaryChecking = true
+        glossaryField.stringValue = url.lastPathComponent
+        glossaryClear.isEnabled = true
+        glossaryError.isHidden = true
+        updateEnabled()
+        connection.send(["cmd": "check_glossary", "path": url.path])
+    }
+
+    @objc private func clearGlossary() {
+        glossaryPath = nil
+        glossaryChecking = false
+        glossaryField.stringValue = L("Bez slovníka")
+        glossaryClear.isEnabled = false
+        glossaryError.isHidden = true
+        updateEnabled()
+    }
 
     /// Poznámka ku katalógovému modelu (napr. že 4B je slabší); neznámy model nemá poznámku.
     private func showModelNote() {
@@ -186,7 +292,10 @@ final class TranslateDialog: NSObject {
         modelNote.stringValue = text
     }
 
-    @objc private func targetChanged() { findSaved() }
+    @objc private func targetChanged() {
+        showLanguageNote()
+        findSaved()
+    }
 
     /// Doterajší preklad rozpracovaných súborov ako súbory „… (sk, čiastočný).…“; stav ostáva.
     @objc private func savePartialClicked() {
@@ -208,18 +317,7 @@ final class TranslateDialog: NSObject {
         saved = [:]
         resumeBox.isHidden = true
         let code = targetCode
-        if connection == nil {
-            connection = TranslateConnection()
-            connection?.onEvent = { [weak self] event in
-                guard let self, case .saved(let path, let target, let done, let total, let tag) = event, target == self.targetCode, tag == self.generation,
-                      self.paths.contains(path), self.pendingPaths.contains(path) else { return }
-                self.pendingPaths.remove(path)
-                self.pending = self.pendingPaths.count
-                if done > 0 { self.saved[path] = (done, total) }
-                self.showSaved()
-            }
-            do { try connection?.launch() } catch { connection = nil }
-        }
+        let connection = openConnection()
         guard let connection else {
             pending = 0
             showSaved()
@@ -248,8 +346,9 @@ final class TranslateDialog: NSObject {
 
     private func updateEnabled() {
         let resuming = isResuming
-        for control in [source, tone, model] { control.isEnabled = !resuming }
-        alert.buttons.first?.isEnabled = pending == 0 && model.numberOfItems > 0
+        for control in [source, tone, model, glossaryPick] { control.isEnabled = !resuming }
+        glossaryClear.isEnabled = !resuming && glossaryPath != nil
+        alert.buttons.first?.isEnabled = pending == 0 && model.numberOfItems > 0 && !glossaryChecking
     }
 }
 #endif

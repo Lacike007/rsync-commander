@@ -5,7 +5,9 @@
 #   ./scripts/release/gpl-sources.sh <priečinok vydania> [VERSIONS.txt]
 # Zoznam balíkov berie z <priečinok vydania>/rsync-commander-windows-packages.txt (kópia
 # build\windows\RsyncCommander\tools\VERSIONS.txt, ktorú vyrobí scripts/windows/bundle-tools.sh a CI ju dá
-# do artefaktu rsync-commander-windows-setup), alebo z cesty v druhom argumente.
+# do artefaktu rsync-commander-windows-setup), alebo z cesty v druhom argumente. Ak je v priečinku aj
+# rsync-commander-windows-arm64-packages.txt (zoznam z ARM64 zostavenia – tie isté x64 balíky MSYS2, na ARM64
+# emulované), berú sa zdroje z oboch zoznamov, takže ku každému inštalátoru vo vydaní sú zdroje presne jeho balíkov.
 # Výsledok: <priečinok vydania>/sources/*.src.tar.zst a sources/SHA256SUMS-sources.txt. Ktorýkoľvek chýbajúci
 # archív skript zastaví (kód 1) – vydanie bez zdrojov nevydávať.
 # Nahratie: do samostatného repozitára Lacike007/rsync-commander-sources (vydanie appky ostáva prehľadné,
@@ -22,7 +24,10 @@ mkdir -p "$OUT"
 if command -v sha256sum > /dev/null; then SHA="sha256sum"; else SHA="shasum -a 256"; fi
 
 # Riadky „    https://repo.msys2.org/msys/sources/<base>-<verzia>.src.tar.zst“ z VERSIONS.txt (bez duplicít).
-URLS="$(sed -n 's|^[[:space:]]*\(https://repo\.msys2\.org/msys/sources/[A-Za-z0-9._+-]*\.src\.tar\.zst\)[[:space:]]*$|\1|p' "$LIST" | sort -u)"
+LISTS="$LIST"
+[ -f "$DIR/rsync-commander-windows-arm64-packages.txt" ] && [ -z "${2:-}" ] && LISTS="$LIST $DIR/rsync-commander-windows-arm64-packages.txt"
+# shellcheck disable=SC2086
+URLS="$(cat $LISTS | sed -n 's|^[[:space:]]*\(https://repo\.msys2\.org/msys/sources/[A-Za-z0-9._+-]*\.src\.tar\.zst\)[[:space:]]*$|\1|p' | sort -u)"
 [ -n "$URLS" ] || { echo "V $LIST nie je žiadny zdrojový archív MSYS2 / no source archives listed" >&2; exit 1; }
 
 FAILED=""

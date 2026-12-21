@@ -35,6 +35,8 @@ final class ShredTask {
     var paths: [String] = []
     /// Tlačidlo v riadku po skončení úlohy (napr. „Uložiť doterajší preklad…“ po zastavenom preklade); len hlavné vlákno.
     var extraAction: (title: String, run: () -> Void)?
+    /// Tlačidlo `extraAction` je v riadku aj počas behu úlohy (napr. „Zobraziť prepis“); len hlavné vlákno.
+    var extraWhileActive = false
     /// Zavolá sa pri zrušení (z ľubovoľného vlákna): zabije nástroj, ktorý úloha spustila.
     var onCancel: (() -> Void)?
     /// Po zrušenom alebo zlyhanom prepisovaní: `writing` = démon macOS ešte dopisuje a disk je zamknutý (riadok to

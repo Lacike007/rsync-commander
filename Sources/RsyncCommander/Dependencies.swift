@@ -20,10 +20,13 @@ enum Dependencies {
         /// Nainštalovaná verzia, ak sa dala zistiť.
         var version: [Int] = []
         var manager: ToolUpdates.Manager = .manual
+        /// Stabilné id riadka pre okno Funkcie a doplnky, keď je názov preložený („model:translate“).
+        var key: String? = nil
+        var id: String { key ?? name }
         var isFine: Bool { found != nil && warning == nil }
     }
 
-    private static func firstExecutable(_ names: [String]) -> String? {
+    static func firstExecutable(_ names: [String]) -> String? {
         for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/bin"] {
             for name in names where FileManager.default.isExecutableFile(atPath: dir + "/" + name) { return dir + "/" + name }
         }
@@ -60,14 +63,17 @@ enum Dependencies {
                 let need = ToolUpdates.format(spec.minimum ?? [])
                 updated = Tool(name: tool.name, purpose: tool.purpose, found: tool.found,
                                warning: L("príliš stará verzia \(ToolUpdates.format(version)) (treba \(need) alebo novšiu)") + (spec.reason != nil ? " – " + L("staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)") : ""),
-                               hint: tool.hint, path: path, version: version, manager: updated.manager)
+                               hint: tool.hint, path: path, version: version, manager: updated.manager, key: tool.key)
             }
             lock.lock(); result[index] = updated; lock.unlock()
         }
         return result
     }
 
-    private static func baseTools() -> [Tool] {
+    /// Id riadkov tabuľky (pre kontrolu zhody so skupinami v okne Funkcie a doplnky; nič sa nespúšťa, len čítajú sa názvy).
+    static func rowIDs() -> [String] { baseTools().map { $0.id } }
+
+    static func baseTools() -> [Tool] {
         let rsync = RsyncTool.current
         let brew = firstExecutable(["brew"])
         return [
@@ -139,14 +145,14 @@ enum Dependencies {
     private static func translateModelTool() -> Tool {
         let name = L("Prekladový model")
         guard let status = TranslateController.shared.statusPeek() else {
-            return Tool(name: name, purpose: L("preklad súborov bez internetu; zisťujem…"), found: L("zisťujem…"), warning: nil, hint: "")
+            return Tool(name: name, purpose: L("preklad súborov bez internetu; zisťujem…"), found: L("zisťujem…"), warning: nil, hint: "", key: "model:translate")
         }
         let models = status.catalogModels
         let found = models.isEmpty ? (status.installed.isEmpty ? nil : status.installed.prefix(3).joined(separator: ", "))
             : models.compactMap { $0.installedAs }.joined(separator: ", ")
         let weak = models.count == 1 && models[0].tier == "lowest" ? Translate.localizedNote(models[0].note) : nil
         return Tool(name: name, purpose: L("preklad súborov bez internetu; \(status.hardwareLine)"), found: found, warning: weak,
-                    hint: "ollama pull " + status.pullName)
+                    hint: "ollama pull " + status.pullName, key: "model:translate")
     }
 
     /// Okno s prehľadom. Zobrazí sa hneď; verzie a správca balíkov sa dočítajú na pozadí a riadky sa doplnia.
@@ -169,6 +175,7 @@ enum Dependencies {
         fill(base, pending: true)
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: L("Skontrolovať znova"))
+        alert.addButton(withTitle: L("Funkcie a doplnky…"))
         NSApp.activate(ignoringOtherApps: true)
         var closed = false
         toolsInBackground(base: base) { list in
@@ -179,7 +186,9 @@ enum Dependencies {
         let answer = alert.runKeyed()
         closed = true
         withExtendedLifetime(handlers) {}
-        if answer == .alertSecondButtonReturn {
+        if answer == .alertThirdButtonReturn {
+            Features.show()
+        } else if answer == .alertSecondButtonReturn {
             // Ollama a model sa zisťujú podprocesom: najprv čerstvý stav, potom nové okno.
             TranslateController.shared.refresh(force: true) { _ in
                 CloudController.shared.refresh(force: true) { _ in show() }
@@ -257,14 +266,18 @@ enum Dependencies {
         @objc func openPage() { ToolUpdates.openDownloadPage(spec) }
     }
 
-    /// Pri prvom spustení (raz): ukáže prehľad, ak niečo odporúčané chýba.
+    /// Jadro appky: len tieto riadky môžu pri prvom spustení samy otvoriť prehľad. Všetko ostatné (voliteľné programy a modely)
+    /// rieši okno Funkcie a doplnky, ktoré ponúka posledná karta tipov – dve okná nikdy naraz.
+    static let coreIDs: Set<String> = ["rsync", "ssh"]
+
+    /// Pri prvom spustení (raz): ukáže prehľad, ak chýba alebo je slabé jadro (rsync, ssh) – a len keď sa práve neukazuje okno Funkcie.
     static func checkAtFirstLaunch() {
         let defaults = UserDefaults.standard
         guard !defaults.bool(forKey: "dependenciesShown") else { return }
         defaults.set(true, forKey: "dependenciesShown")
-        // Homebrew samotný nie je dôvod – stačí, keď chýba nástroj, ktorý appka využije.
         toolsInBackground { list in
-            if list.contains(where: { !$0.isFine && $0.name != "Homebrew" && $0.name != "Ollama" && $0.name != "rclone" && $0.name != L("Prekladový model") }) { show() }
+            guard !Features.isOpen else { return }
+            if list.contains(where: { !$0.isFine && coreIDs.contains($0.id) }) { show() }
         }
     }
 }

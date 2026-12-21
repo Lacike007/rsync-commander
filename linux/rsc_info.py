@@ -502,7 +502,13 @@ def parse_ffprobe(text: str) -> dict | None:
             out["video"].append({"codec": codec, "width": _int(stream.get("width"), 1, 100000),
                                  "height": _int(stream.get("height"), 1, 100000),
                                  "fps": _fraction(stream.get("avg_frame_rate")) or _fraction(stream.get("r_frame_rate")),
-                                 "bitrate": _int(stream.get("bit_rate"), 1, 10**12)})
+                                 "bitrate": _int(stream.get("bit_rate"), 1, 10**12),
+                                 "pix_fmt": clean_text(stream.get("pix_fmt"), 24),
+                                 "profile": clean_text(stream.get("profile"), 32),
+                                 "level": _int(stream.get("level"), -1, 1000),
+                                 "color_transfer": clean_text(stream.get("color_transfer"), 24),
+                                 "color_primaries": clean_text(stream.get("color_primaries"), 24),
+                                 "color_space": clean_text(stream.get("color_space"), 24)})
         elif kind == "audio":
             out["audio"].append({"codec": codec, "channels": _int(stream.get("channels"), 1, 64),
                                  "layout": clean_text(stream.get("channel_layout"), 32), "language": language})

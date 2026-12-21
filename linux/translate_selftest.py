@@ -872,6 +872,76 @@ send({"cmd": "start", "path": str(d / "a.txt"), "target": "sk", "model": "transl
 event = wait_for("finished", after=mark)
 check(bool(event) and event["output"] == str(d / "a (sk).txt") and (d / "a (sk).txt").read_text() == "T:Dobrý deň\n"
       and wait_for("progress", after=mark) is not None, "translate-serve: preklad súboru, priebeh a výsledok „a (sk).txt“")
+# Slovník z okna: overenie (počet položiek alebo chyba) a preklad en → de so slovníkom cez translate-serve.
+(d / "g.txt").write_text("printer = Drucker\ninvoice = Rechnung\n")
+(d / "bad.txt").write_text("riadok bez rovná sa\n")
+(d / "i.txt").write_text("The printer is broken.\n")
+mark = count()
+send({"cmd": "check_glossary", "path": str(d / "g.txt")})
+event = wait_for("glossary", after=mark)
+check(bool(event) and event["entries"] == 2 and event["message"] == "", "translate-serve: check_glossary spočíta položky")
+mark = count()
+send({"cmd": "check_glossary", "path": str(d / "bad.txt")})
+event = wait_for("glossary", after=mark)
+check(bool(event) and event["entries"] == 0 and event["message"] != "", "translate-serve: check_glossary ohlási zlý slovník")
+mark = count()
+send({"cmd": "check_glossary", "path": "relative.txt"})
+event = wait_for("glossary", after=mark)
+check(bool(event) and event["message"] != "", "translate-serve: check_glossary odmietne relatívnu cestu")
+# Overovanie slovníka: jedno vlákno, najnovšia požiadavka vyhráva, zahltenie nevyrobí viac vlákien (priamo na triede, s pomalým falošným jadrom).
+class SlowGlossaryEngine:
+    TranslateError = rt.TranslateError
+
+    def __init__(self) -> None:
+        self.gate, self.started = threading.Event(), threading.Event()
+        self.lock = threading.Lock()
+        self.seen: list = []
+        self.running = self.peak = 0
+
+    def load_glossary(self, path: str) -> dict:
+        with self.lock:
+            self.running += 1
+            self.peak = max(self.peak, self.running)
+            self.seen.append(path)
+        self.started.set()
+        self.gate.wait(15)
+        with self.lock:
+            self.running -= 1
+        return {"a": "b"}
+
+
+slow = SlowGlossaryEngine()
+events_out = io.StringIO()
+glossaries = [d / f"slow{i}.txt" for i in range(40)]
+for path in glossaries:
+    path.write_text("a = b\n")
+serve = rscc.TranslateServe(io.BytesIO(), events_out, slow)
+threads_before = threading.active_count()
+serve.handle("check_glossary", {"path": str(glossaries[0])})
+check(slow.started.wait(10), "translate-serve: overenie slovníka sa spustilo")
+for path in glossaries[1:]:
+    serve.handle("check_glossary", {"path": str(path)})
+check(threading.active_count() <= threads_before + 1, f"translate-serve: 40 požiadaviek na slovník = jedno vlákno ({threading.active_count() - threads_before})")
+slow.gate.set()
+end = time.time() + 10
+while time.time() < end and serve.glossary_thread is not None:
+    time.sleep(0.02)
+replies = [json.loads(line) for line in events_out.getvalue().splitlines() if line]
+check(slow.seen == [str(glossaries[0]), str(glossaries[-1])] and slow.peak == 1, f"translate-serve: slovník – bežiaca a najnovšia požiadavka, staršie sa zahodili ({len(slow.seen)})")
+check([r["path"] for r in replies] == [str(glossaries[0]), str(glossaries[-1])] and all(r["entries"] == 1 for r in replies), "translate-serve: slovník – odpoveď na bežiacu a na najnovšiu")
+serve.handle("check_glossary", {"path": str(glossaries[1])})
+end = time.time() + 10
+while time.time() < end and serve.glossary_thread is not None:
+    time.sleep(0.02)
+check(slow.seen[-1] == str(glossaries[1]) and serve.glossary_thread is None, "translate-serve: slovník – po dobehnutí sa nová požiadavka spracuje")
+server.chats.clear()
+mark = count()
+send({"cmd": "start", "path": str(d / "i.txt"), "target": "de", "source": "en", "model": "translategemma:4b", "glossary": str(d / "g.txt"),
+      "state_dir": str(state_dir)})
+event = wait_for("finished", after=mark)
+prompt = server.chats[0]["messages"][-1]["content"] if server.chats else ""
+check(bool(event) and event["output"] == str(d / "i (de).txt") and "English (en) to German (de) translator" in prompt and '"printer" -> "Drucker"' in prompt,
+      "translate-serve: preklad en → de so slovníkom (jazyky a slovník v požiadavke)")
 # Stop uprostred: hotové úseky sa uložia, saved ich nájde, resume dokončí a stav sa zmaže.
 (d / "b.txt").write_text("".join(f"Veta číslo {i} je tu.\n" for i in range(12)))
 
@@ -1105,12 +1175,56 @@ proc.stdin.close()
 proc.wait(20)
 check(bool(got) and got["event"] == "failed" and not list((base / "elsewhere").iterdir()), f"translate-serve: odkaz namiesto priečinka so stavmi sa odmietne, nič sa nezapíše ({got and got.get('message')})")
 
+# ---------------------------------------------------------------- ľubovoľná dvojica jazykov, zoznam jazykov a podpora modelov
+d = folder("pairs")
+(d / "hello.txt").write_text("Good morning, how are you?\n")
+for src, tgt, src_name, tgt_name in (("en", "de", "English", "German"), ("en", "fr", "English", "French"), (None, "de", None, "German"),
+                                     (None, "fr", None, "French"), ("fr", "es", "French", "Spanish")):
+    server.chats.clear()
+    job, out = run_job(server, d / "hello.txt", tgt, source_lang=src)
+    prompt = server.chats[0]["messages"][-1]["content"] if server.chats else ""
+    wanted = f"{src_name} ({src}) to {tgt_name} ({tgt}) translator" if src else f"into {tgt_name} ({tgt})"
+    check(bool(server.chats) and wanted in prompt and f"into {tgt_name}:" in prompt and Path(out).name == f"hello ({tgt}).txt"
+          and Path(out).read_text().startswith("T:"), f"preklad {src or 'automaticky'} → {tgt}: požiadavka pomenúva jazyky ({tgt_name}), výsledok hello ({tgt}).txt")
+    os.remove(out)
+check(len(rt.LANGUAGES) >= 51 and set(rt.LANGUAGES) == set(rt.LANGUAGE_NAMES) and all(len(v) == 5 and all(v) for v in rt.LANGUAGE_NAMES.values()),
+      f"zoznam jazykov: {len(rt.LANGUAGES)} jazykov, každý má názov vo všetkých jazykoch rozhrania")
+check(all(rt.language_label(c, u) for c in rt.LANGUAGES for u in ("sk", "cs", "fr", "es", "pl", "en", "xx"))
+      and rt.language_label("fr", "sk") == "Francúzština" and rt.language_label("de", "fr") == "Allemand" and rt.language_label("de", "xx") == "German"
+      and rt.language_label("zz", "sk") == "zz", "názov jazyka v jazyku rozhrania (veľké prvé písmeno, inak anglicky)")
+for code in ("bn", "fa", "fil", "gu", "kn", "ml", "mr", "pa", "sw", "ta", "te", "ur", "zu"):
+    check(rt.normalize_language(code)[0] == code and rt.normalize_language(rt.LANGUAGES[code])[0] == code, f"nový jazyk {code} sa pozná kódom aj názvom")
+check(rt.normalize_language("pt-br") == ("pt-br", "Portuguese (BR)"), "regionálny variant pt-br ostáva")
+check(all(item.get("languages") in ("all", "unknown") or isinstance(item.get("languages"), (list, tuple)) for item in rt.CATALOG)
+      and [item["languages"] for item in rt.CATALOG] == ["unknown", "all", "all", "all"], "každý model v katalógu má pole languages")
+check(rt.model_supports("translategemma:12b", "de") is True and rt.model_supports("translategemma:4b", "zu") is True
+      and rt.model_supports("translategemma:4b", "pt-br") is True and rt.model_supports("translategemma:4b", "xx") is False
+      and rt.model_supports("hy-mt3:1.8b", "de") is None and rt.model_supports("llama3:8b", "de") is None and rt.model_supports(None, "de") is None,
+      "model_supports: TranslateGemma = podporuje, Hy-MT3 a cudzí model = neznáme, cudzí jazyk = nepodporuje")
+check(rt.language_warning("translategemma:12b", ["en", "de"]) == "" and rt.language_warning("translategemma:12b", ["en", "xx"]) != ""
+      and "translategemma:12b" in rt.language_warning("translategemma:12b", ["xx"]) and rt.language_warning("llama3:8b", ["xx"]) == ""
+      and rt.language_warning("hy-mt3:1.8b", ["en"]) != "" and rt.language_warning("hy-mt3:1.8b", [None]) == "",
+      "language_warning: nepodporovaný jazyk a neznáme jazyky modelu → upozornenie, cudzí model a „Automaticky“ → nič")
+saved_catalog = rt.CATALOG
+rt.CATALOG = ({"id": "x", "label": "X", "tier": "", "name": "xmodel", "languages": ("en", "de"), "disk": 1, "ram": 1, "note": ""},)
+check(rt.model_supports("xmodel", "de") is True and rt.model_supports("xmodel", "fr") is False, "model_supports: vlastný zoznam jazykov modelu")
+rt.CATALOG = saved_catalog
+server.chats.clear()
+st = rt.status(server.client(), ram=16 * rt.GIB)
+check(all("languages" in item for item in st["catalog"]), "stav (status) nesie languages v katalógu")
+
 # ---------------------------------------------------------------- každý text T() má anglický preklad
 source = Path(rt.__file__).read_text(encoding="utf-8")
 keys = set(re.findall(r'T\("((?:[^"\\]|\\.)*)"\)', source))
 keys = {k.encode().decode("unicode_escape").encode("latin-1", "ignore").decode("utf-8", "ignore") if "\\" in k else k for k in keys}
 missing = [k for k in keys if k not in rt.EN_TEXTS]
 check(not missing, f"rsc_translate: každý text T() má anglický preklad {missing[:2]}")
+
+# dlhé mená výstupov sa skracujú na bajty (UTF-8), nie na znaky
+for long_name in ("ž" * 120 + ".docx", "😀" * 60 + ".epub", "a" * 240 + ".txt"):
+    folder_, base_, ext_ = rt.output_name("/x/" + long_name, "sk", partial=True)
+    final_ = f"{base_} 99.{ext_}"
+    check(len(final_.encode("utf-8")) <= 255 and "\ufffd" not in final_, f"dlhé meno výstupu prekladu sa zmestí do 255 bajtov ({len(final_.encode('utf-8'))})")
 
 shutil.rmtree(base, ignore_errors=True)
 print(f"\n{'VŠETKO V PORIADKU' if not failed else str(failed) + ' CHÝB'}")

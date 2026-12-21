@@ -58,6 +58,7 @@ from typing import Callable
 from urllib.parse import quote, urljoin, urlsplit
 
 import rsc_info
+import rsc_paths
 from rsc_info import FFPROBE_FORMATS, clean_text, media_info
 
 ON_WINDOWS = sys.platform == "win32"
@@ -672,22 +673,127 @@ CHROMECAST_AUDIO = {"aac", "mp3", "opus", "vorbis", "flac", "pcm_s16le"}
 CHROMECAST_CONTAINERS = {"mp4", "m4v", "webm", "mov"}
 CHROMECAST_AUDIO_EXT = {"mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav"}
 CHROMECAST_IMAGE_EXT = {"jpg", "jpeg", "png", "gif", "webp"}
+CHROMECAST_MAX_W, CHROMECAST_MAX_H = 1920, 1080      # cieľ prevodu pre každý Chromecast
+# Modely (mDNS „md“), o ktorých vieme, že zvládnu 4K a HEVC. Všetko ostatné (aj neznámy model) = bezpečný cieľ 1080p H.264.
+CHROMECAST_UHD_MODELS = ("chromecast ultra", "google tv", "tv streamer", "shield", "4k", "uhd")
+# H.264: (kód úrovne, max. makrobloky v snímke, max. makrobloky za sekundu) – od 3.0; 4.0 sa preskakuje (4.1 má rovnaké limity)
+H264_LEVELS = ((30, 1620, 40500), (31, 3600, 108000), (32, 5120, 216000), (41, 8192, 245760), (42, 8704, 522240),
+               (50, 22080, 589824), (51, 36864, 983040), (52, 36864, 2073600))
+TRIAL_SECONDS = 9.0        # koľko filmu sa skúšobne prevedie, aby sa zmeral rýchlosť prevodu
+TRIAL_TIMEOUT = 45.0
+REALTIME_MIN = 1.3         # prevod musí bežať aspoň 1,3× rýchlejšie ako prehrávanie
+LOAD_TIMEOUT = 45.0        # po tomto čase bez prehrávania (zariadenie niečo dostalo, no nezačalo) je to odmietnutie
+HEAVY_PIXEL_RATE = 1920 * 1080 * 24 / 2   # od tohto počtu bodov za sekundu sa rýchlosť prevodu najprv zmeria
 
 
-def decide_transcode(device_kind: str, kind: str, ext: str, info: dict | None, force: bool, can_convert: bool) -> dict | None:
-    """Má sa položka previesť? None = poslať tak, ako je. Inak {"mode": "video"|"audio"|"image", "vcopy": bool}."""
+def device_caps(device: dict | None) -> dict:
+    """Čo vie zariadenie podľa názvu modelu: {"uhd": 4K a HEVC}. Neznámy model = len bezpečný základ (1080p H.264)."""
+    model = str((device or {}).get("model") or "").lower()
+    uhd = (device or {}).get("kind") == "chromecast" and any(part in model for part in CHROMECAST_UHD_MODELS)
+    return {"uhd": bool(uhd), "hevc": bool(uhd)}
+
+
+def h264_level(width: int | None, height: int | None, fps: float | None) -> str:
+    """Najnižšia úroveň H.264 (od 3.0), do ktorej sa výstup zmestí (rozmery a snímky za sekundu)."""
+    if not width or not height:
+        return "4.1"
+    blocks = -(-width // 16) * -(-height // 16)
+    rate = blocks * (fps or 30.0)
+    for code, max_frame, max_rate in H264_LEVELS:
+        if blocks <= max_frame and rate <= max_rate:
+            return f"{code // 10}.{code % 10}"
+    return "5.2"
+
+
+def _level_number(text: str) -> float:
+    try:
+        return float(text)
+    except ValueError:
+        return 0.0
+
+
+def hdr_kind(video: dict | None) -> str | None:
+    """"pq" (HDR10, Dolby Vision 8), "hlg", "wide" (10-bitové SDR so širokou gamou BT.2020) alebo None."""
+    video = video or {}
+    transfer = str(video.get("color_transfer") or "")
+    if transfer == "smpte2084":
+        return "pq"
+    if transfer == "arib-std-b67":
+        return "hlg"
+    pix = str(video.get("pix_fmt") or "")
+    if "10" in pix and (video.get("color_primaries") == "bt2020" or str(video.get("color_space") or "").startswith("bt2020")):
+        return "wide"
+    return None
+
+
+def _is_8bit(video: dict) -> bool:
+    pix = str(video.get("pix_fmt") or "")
+    return not pix or pix in ("yuv420p", "yuvj420p", "nv12")
+
+
+def h264_copy_ok(video: dict, device_kind: str) -> bool:
+    """Dá sa video H.264 poslať bez prekódovania? Chromecast: 8-bit 4:2:0, najviac 1920×1080, úroveň najviac 4.2."""
+    if video.get("codec") != "h264" or not _is_8bit(video):
+        return False
+    if device_kind != "chromecast":
+        return True
+    width, height, level = video.get("width"), video.get("height"), video.get("level")
+    if (width or 0) > CHROMECAST_MAX_W or (height or 0) > CHROMECAST_MAX_H + 8:
+        return False
+    return not (isinstance(level, int) and level > 42)
+
+
+def video_plan(video: dict | None, device_kind: str) -> dict:
+    """Výstup prevodu videa: rozmery (Chromecast najviac 1080p, nikdy sa nezväčšuje, párne), strop snímok za sekundu,
+    úroveň H.264, druh HDR. Pri neznámych údajoch (None) sa vráti len cieľ."""
+    plan: dict = {"target": device_kind}
+    video = video or {}
+    width, height, fps = video.get("width"), video.get("height"), video.get("fps")
+    if width and height:
+        out_w, out_h = width, height
+        if device_kind == "chromecast" and (width > CHROMECAST_MAX_W or height > CHROMECAST_MAX_H):
+            factor = min(CHROMECAST_MAX_W / width, CHROMECAST_MAX_H / height)
+            out_w, out_h = int(width * factor), int(height * factor)
+        out_w, out_h = max(2, out_w - out_w % 2), max(2, out_h - out_h % 2)
+        plan.update(src_width=width, src_height=height, width=out_w, height=out_h,
+                    scale=(out_w, out_h) != (width, height))
+    cap = 60 if (height or 0) <= CHROMECAST_MAX_H else 30
+    out_fps = fps
+    if fps and fps > cap + 0.5:
+        plan["fps_cap"] = cap
+        out_fps = cap
+    if plan.get("width"):
+        level = h264_level(plan["width"], plan["height"], out_fps)
+        if device_kind == "chromecast" and _level_number(level) < 4.1:
+            level = "4.1"
+        plan["level"] = level
+    elif device_kind == "chromecast":
+        plan["level"] = "4.1"
+    kind = hdr_kind(video)
+    if kind:
+        plan["hdr"] = kind
+    elif not _is_8bit(video):
+        plan["pixconv"] = True
+    return plan
+
+
+def decide_transcode(device_kind: str, kind: str, ext: str, info: dict | None, force: bool, can_convert: bool,
+                     caps: dict | None = None) -> dict | None:
+    """Má sa položka previesť? None = poslať tak, ako je. Inak {"mode": "video"|"audio"|"image", "vcopy": bool, + plán videa}."""
     if kind == "slides":
         return None
     if not can_convert:
         return None
+    caps = caps or {}
     if kind == "image":
         if device_kind == "chromecast" and ext not in CHROMECAST_IMAGE_EXT:
             return {"mode": "image", "vcopy": False}
         return {"mode": "image", "vcopy": False} if force and ext not in ("jpg", "jpeg") else None
     video = (info or {}).get("video") or []
     audio = (info or {}).get("audio") or []
-    vcodec = video[0]["codec"] if video else ""
-    vcopy = vcodec == "h264"
+    first = video[0] if video else {}
+    vcodec = first.get("codec", "")
+    vcopy = bool(video) and h264_copy_ok(first, device_kind) if video else False
     if kind == "audio":
         need = force or (device_kind == "chromecast" and ext not in CHROMECAST_AUDIO_EXT)
         return {"mode": "audio", "vcopy": False} if need else None
@@ -697,14 +803,118 @@ def decide_transcode(device_kind: str, kind: str, ext: str, info: dict | None, f
         if info is None:
             need = ext not in ("mp4", "m4v", "webm")
         else:
+            allowed = CHROMECAST_VIDEO | ({"hevc"} if caps.get("hevc") and ext in ("mp4", "m4v", "mov") else set())
+            too_big = not caps.get("uhd") and ((first.get("width") or 0) > CHROMECAST_MAX_W
+                                               or (first.get("height") or 0) > CHROMECAST_MAX_H + 8)
             need = (container.split(",")[0] not in CHROMECAST_CONTAINERS and ext not in ("mp4", "m4v", "webm")) \
-                or (vcodec and vcodec not in CHROMECAST_VIDEO) \
-                or any(a["codec"] not in CHROMECAST_AUDIO for a in audio[:1])
-    return {"mode": "video", "vcopy": vcopy} if need else None
+                or (vcodec and vcodec not in allowed) \
+                or any(a["codec"] not in CHROMECAST_AUDIO for a in audio[:1]) \
+                or (vcodec == "h264" and not h264_copy_ok(first, device_kind)) \
+                or (vcodec in ("vp8", "vp9", "hevc") and too_big) \
+                or (vcodec != "h264" and not _is_8bit(first) and vcodec != "hevc") \
+                or (vcodec in ("vp8", "vp9") and hdr_kind(first) is not None)
+    if not need:
+        return None
+    config: dict = {"mode": "video", "vcopy": vcopy}
+    if not vcopy:
+        config.update(video_plan(first if video else None, device_kind))
+    return config
 
 
-def build_ffmpeg_command(ffmpeg: str, path: str, config: dict, start: float = 0.0) -> list[str]:
-    """Príkaz ffmpeg (zoznam argumentov, nikdy shell) pre prevod do rúry. Cesta ide ako „file:“ + absolútna."""
+def ffmpeg_features(ffmpeg: str, cache: dict = {}) -> dict:  # noqa: B006 – vedomá vyrovnávacia pamäť (raz na ffmpeg)
+    """Aké filtre a kodéry ffmpeg má: {"filters": {...}, "encoders": {...}}. Spustí sa raz na každý ffmpeg (s časovým limitom)."""
+    if ffmpeg in cache:
+        return cache[ffmpeg]
+    result: dict = {"filters": set(), "encoders": set()}
+    for key, flag in (("filters", "-filters"), ("encoders", "-encoders")):
+        try:
+            out = subprocess.run([ffmpeg, "-hide_banner", flag], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, timeout=10, **_no_window()).stdout[:400000]
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+        for line in out.decode("utf-8", "replace").splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and 2 <= len(parts[0]) <= 7 and re.fullmatch(r"[A-Za-z0-9_]+", parts[1]):
+                result[key].add(parts[1])
+    cache[ffmpeg] = result
+    return result
+
+
+def choose_tonemap(kind: str | None, features: dict) -> str | None:
+    """Ako previesť HDR na SDR: "zscale" (zscale+tonemap), "placebo" (libplacebo), "basic" (len bežné filtre ffmpeg:
+    tabuľky lutrgb + colorchannelmixer), "colorspace" (10-bit SDR so širokou gamou), "plain" (nič lepšie nie je)."""
+    filters = features.get("filters") or set()
+    if kind in ("pq", "hlg"):
+        if {"zscale", "tonemap"} <= filters:
+            return "zscale"
+        if "libplacebo" in filters:
+            return "placebo"
+        if {"lutrgb", "colorchannelmixer", "scale"} <= filters:
+            return "basic"
+        return "plain"
+    if kind == "wide":
+        return "colorspace" if "colorspace" in filters else "plain"
+    return None
+
+
+# Prevod HDR → SDR bez zscale: tabuľky lutrgb po zložkách (16-bit). Prenosová funkcia → svetlo v nitoch → jas relatívne
+# k bielej (TONE_WHITE nitov = 1,0) → mäkké „rameno“ nad kolenom TONE_KNEE → lineárne 0..1; potom matica BT.2020→BT.709
+# v lineárnom svetle a nakoniec prenosová funkcia BT.709.
+TONE_WHITE = 140.0
+TONE_KNEE = 0.55
+_PQ = "pow(max(pow(X,1/78.84375)-0.8359375,0)/(18.8515625-18.6875*pow(X,1/78.84375)),1/0.1593017578125)*10000"
+_HLG = "1000*pow(if(lte(X,0.5),X*X/3,(exp((X-0.55991073)/0.17883277)+0.28466892)/12),1.2)"
+
+
+def _tone_expression(kind: str) -> str:
+    nits = _PQ if kind == "pq" else _HLG
+    nits = nits.replace("X", "(val/maxval)")
+    u = f"(({nits})/{TONE_WHITE})"
+    k = TONE_KNEE
+    return f"clip(maxval*if(lt({u},{k}),{u},{k}+{1 - k}*(1-exp(-({u}-{k})/{1 - k}))),0,maxval)"
+
+
+_OETF709 = "clip(maxval*if(lt(val/maxval,0.018),4.5*val/maxval,1.099*pow(val/maxval,0.45)-0.099),0,maxval)"
+# BT.2020 → BT.709 (lineárne svetlo)
+_GAMUT = ("rr=1.6605:rg=-0.5876:rb=-0.0728:gr=-0.1246:gg=1.1329:gb=-0.0083:br=-0.0181:bg=-0.1006:bb=1.1187")
+
+
+def video_filters(config: dict) -> list[str]:
+    """Reťaz filtrov (-vf) pre prevod videa: zmenšenie, strop snímok, HDR → SDR, 8-bit 4:2:0."""
+    filters: list[str] = []
+    width, height = config.get("width"), config.get("height")
+    kind, method = config.get("hdr"), config.get("tonemap")
+    basic = kind in ("pq", "hlg") and method == "basic"
+    if config.get("fps_cap"):
+        filters.append(f"fps={int(config['fps_cap'])}")
+    if config.get("scale") and width and height and not basic:
+        filters.append(f"scale={width}:{height}:flags=bicubic")
+    elif config.get("target") == "chromecast" and not width:
+        filters.append("scale=w='min(1920,iw)':h=-2:flags=bicubic")   # neznáme rozmery: aspoň šírka do 1920
+    if kind in ("pq", "hlg") and method == "zscale":
+        tin = "smpte2084" if kind == "pq" else "arib-std-b67"
+        filters += [f"zscale=tin={tin}:min=bt2020nc:pin=bt2020:rin=tv:t=linear:npl=100", "format=gbrpf32le",
+                    "zscale=p=bt709", "tonemap=tonemap=hable:desat=0", "zscale=t=bt709:m=bt709:r=tv"]
+    elif kind in ("pq", "hlg") and method == "placebo":
+        filters.append("libplacebo=tonemapping=bt.2390:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:format=yuv420p")
+    elif kind in ("pq", "hlg") and method == "basic":
+        tone = _tone_expression(kind)
+        size = f"{width}:{height}:" if config.get("scale") and width and height else ""
+        filters += [f"scale={size}in_color_matrix=bt2020:in_range=tv:out_range=pc:flags=bicubic+accurate_rnd+full_chroma_int",
+                    "format=gbrp16le", f"lutrgb=r='{tone}':g='{tone}':b='{tone}'", f"colorchannelmixer={_GAMUT}",
+                    f"lutrgb=r='{_OETF709}':g='{_OETF709}':b='{_OETF709}'",
+                    "scale=in_range=pc:out_range=tv:out_color_matrix=bt709:flags=bicubic+accurate_rnd+full_chroma_int"]
+    elif kind == "wide" and method == "colorspace":
+        filters.append("colorspace=all=bt709:iall=bt2020:fast=1")
+    if kind in ("pq", "hlg", "wide") and method not in (None, "plain"):
+        filters.append("setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv")   # výstup je BT.709 SDR
+    filters.append("format=yuv420p")
+    return filters
+
+
+def build_ffmpeg_command(ffmpeg: str, path: str, config: dict, start: float = 0.0, limit: float | None = None) -> list[str]:
+    """Príkaz ffmpeg (zoznam argumentov, nikdy shell) pre prevod do rúry. Cesta ide ako „file:“ + absolútna.
+    `limit` (sekundy): skúšobný beh do „null“ (meranie rýchlosti), nie do rúry."""
     command = [ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
                "-format_whitelist", FFPROBE_FORMATS]
     if start and start > 0 and config["mode"] != "image":
@@ -714,17 +924,255 @@ def build_ffmpeg_command(ffmpeg: str, path: str, config: dict, start: float = 0.
     if mode == "image":
         command += ["-frames:v", "1", "-vf", f"scale='min({SLIDE_WIDTH},iw)':-2", "-q:v", "3", "-f", "mjpeg", "pipe:1"]
     elif mode == "audio":
-        command += ["-vn", "-map", "0:a:0", "-c:a", "aac", "-b:a", "192k", "-ac", "2", "-f", "adts", "pipe:1"]
+        command += ["-vn", "-map", "0:a:0", "-c:a", "aac", "-b:a", "192k", "-ac", "2"]
+        command += ["-t", f"{limit:.1f}", "-f", "null", "-"] if limit else ["-f", "adts", "pipe:1"]
     else:
-        command += ["-map", "0:v:0", "-map", "0:a:0?"]
-        command += ["-c:v", "copy"] if config.get("vcopy") else ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
-                                                                  "-pix_fmt", "yuv420p"]
-        command += ["-c:a", "aac", "-b:a", "192k", "-ac", "2", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1"]
+        command += ["-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn"]
+        if config.get("vcopy"):
+            command += ["-c:v", "copy"]
+        else:
+            command += ["-vf", ",".join(video_filters(config))]
+            chromecast = config.get("target") == "chromecast"
+            level = ["-level", str(config["level"])] if config.get("level") else []
+            if config.get("encoder") == "h264_videotoolbox":
+                command += ["-c:v", "h264_videotoolbox", "-b:v", "8M", "-maxrate", "12M", "-profile:v", "high"] + level
+            else:
+                command += ["-c:v", "libx264", "-preset", config.get("preset") or "veryfast", "-crf", "21"]
+                command += ["-maxrate", "16M", "-bufsize", "24M"] if chromecast else []
+                command += ["-profile:v", "high"] + level
+            command += ["-pix_fmt", "yuv420p", "-force_key_frames", "expr:gte(t,n_forced*2)"]
+            if config.get("hdr") in ("pq", "hlg", "wide") and config.get("tonemap") not in (None, "plain"):
+                command += ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv"]
+        command += ["-c:a", "aac", "-b:a", "192k", "-ac", "2", "-ar", "48000"]
+        command += ["-t", f"{limit:.1f}", "-f", "null", "-"] if limit else \
+            ["-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1"]
     return command
+
+
+def command_for_log(command: list[str], path: str) -> str:
+    """Príkaz do logu: celá cesta k súboru sa nahradí len názvom (cesty sú súkromné)."""
+    full = "file:" + os.path.abspath(path)
+    name = "file:" + os.path.basename(path)
+    return " ".join(name if part == full else part for part in command)
 
 
 def transcoded_mime(config: dict) -> str:
     return {"image": "image/jpeg", "audio": "audio/aac"}.get(config["mode"], "video/mp4")
+
+
+def trial_encode(ffmpeg: str, path: str, config: dict, start: float, seconds: float,
+                 cancel: threading.Event | None = None, timeout: float = TRIAL_TIMEOUT) -> tuple[bool, float | None, str]:
+    """Skúšobný prevod niekoľkých sekúnd do „null“: (podarilo sa, rýchlosť = sekundy filmu / sekundy behu, koniec chybového
+    výstupu). Rýchlosť sa meria z priebehu (-progress) bez rozbehu: otvorenie súboru a spustenie dekodéra by ju pri krátkej
+    ukážke zhoršilo. Ohraničené časom a zrušiteľné."""
+    command = build_ffmpeg_command(ffmpeg, path, config, start, limit=seconds)
+    command[1:1] = ["-progress", "pipe:1", "-stats_period", "0.5"]
+    try:
+        err = tempfile.TemporaryFile()
+    except OSError:
+        return False, None, ""
+    began = time.monotonic()
+    try:
+        proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, **_no_window())
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        err.close()
+        return False, None, clean_text(str(error), 200)
+    points: list[tuple[float, float]] = []   # (čas behu, spracovaný čas filmu)
+
+    def read_progress() -> None:
+        try:
+            for raw in proc.stdout:
+                if raw.startswith(b"out_time_us="):
+                    value = ascii_int(raw[12:].strip().decode("ascii", "replace"), 14)
+                    if value is not None and len(points) < 400:
+                        points.append((time.monotonic(), value / 1e6))
+        except (OSError, ValueError):
+            pass
+
+    reader = threading.Thread(target=read_progress, daemon=True)
+    reader.start()
+    try:
+        while proc.poll() is None:
+            if (cancel is not None and cancel.is_set()) or time.monotonic() - began > timeout:
+                _kill(proc)
+                break
+            time.sleep(0.05)
+        try:
+            proc.wait(timeout=5)
+        except subprocess.SubprocessError:
+            pass
+        reader.join(1)
+        wall = max(0.01, time.monotonic() - began)
+        err.seek(max(0, err.seek(0, 2) - 2000))
+        tail = err.read().decode("utf-8", "replace")
+    finally:
+        err.close()
+        if proc.stdout:
+            proc.stdout.close()
+    ok = proc.returncode == 0
+    if not ok:
+        return False, None, tail
+    steady = [point for point in points if point[1] >= 1.0]
+    if len(steady) >= 2 and steady[-1][0] - steady[0][0] >= 0.5 and steady[-1][1] > steady[0][1]:
+        return True, (steady[-1][1] - steady[0][1]) / (steady[-1][0] - steady[0][0]), tail
+    return True, seconds / wall, tail
+
+
+# ---------------------------------------------------------------- log relácie (jeden súbor na reláciu)
+
+LOG_KEEP = 20
+LOG_MAX_BYTES = 512 * 1024
+LOG_LINE_MAX = 1500
+_LOG_NAME = re.compile(r"cast-[0-9]{8}-[0-9]{6}-[0-9]+(?:-[0-9]+)?\.log")
+
+
+def cast_log_folder() -> str:
+    """Priečinok logov Poslať do TV: podpriečinok „cast“ v priečinku logov appky (rovnaké miesto ako logy prenosov)."""
+    try:
+        portable = rsc_paths.folder("logs")
+    except (OSError, ValueError):
+        portable = None
+    if portable:
+        base = str(portable)
+    elif ON_WINDOWS:
+        base = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local"),
+                            "Rsync Commander", "Logs")
+    elif sys.platform == "darwin":
+        base = os.path.join(os.path.expanduser("~"), "Library", "Logs", "RsyncCommander")
+    else:
+        base = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state"),
+                            "rsynccommander", "logs")
+    return os.path.join(base, "cast")
+
+
+def log_clean(text) -> str:
+    """Jeden bezpečný riadok: riadiace a neviditeľné znaky sa nahradia \\xNN / \\uNNNN, nový riadok \\n."""
+    out = []
+    for char in str(text):
+        if char == "\n":
+            out.append("\\n")
+        elif char == "\t":
+            out.append(" ")
+        elif char.isprintable() or char == " ":
+            out.append(char)
+        else:
+            code = ord(char)
+            out.append(f"\\x{code:02x}" if code < 256 else f"\\u{code:04x}")
+    return "".join(out)
+
+
+class CastLog:
+    """Text súbor jednej relácie (práva 0600, časové značky). Do logu nejdú tokeny ani adresy s tokenom (adresy sa nahradia
+    <url>, tajné reťazce <token>), cesty k súborom sa skracujú na názov. Chyba zápisu nikdy nezhodí reláciu."""
+
+    def __init__(self, folder: str | None = None, keep: int = LOG_KEEP):
+        self.folder = folder or os.environ.get("RSC_CAST_LOG_DIR") or cast_log_folder()
+        self.keep = keep
+        self.path: str | None = None
+        self._fd: int | None = None
+        self._failed = False
+        self._bytes = 0
+        self._lock = threading.Lock()
+        self._secrets: set[str] = set()
+        self._paths: dict[str, str] = {}
+
+    def add_secret(self, value: str) -> None:
+        if value and len(value) >= 8:
+            self._secrets.add(value)
+
+    def add_path(self, path: str) -> None:
+        full = os.path.abspath(path)
+        self._paths[full] = os.path.basename(full)
+
+    def redact(self, text) -> str:
+        text = str(text)
+        for secret in self._secrets:
+            text = text.replace(secret, "<token>")
+        for full, name in sorted(self._paths.items(), key=lambda pair: -len(pair[0])):
+            text = text.replace(full, name)
+        text = re.sub(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s'\"<>]+", "<url>", text)
+        home = os.path.expanduser("~")
+        if len(home) > 1:
+            text = text.replace(home, "~")
+        return text
+
+    def _open(self) -> bool:
+        if self._fd is not None:
+            return True
+        if self._failed:
+            return False
+        try:
+            os.makedirs(self.folder, mode=0o700, exist_ok=True)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+            for number in range(100):
+                name = f"cast-{stamp}-{os.getpid()}" + (f"-{number}" if number else "") + ".log"
+                path = os.path.join(self.folder, name)
+                try:
+                    self._fd = os.open(path, flags, 0o600)
+                except FileExistsError:
+                    continue
+                self.path = path
+                break
+            if self._fd is None:
+                raise OSError("no free name")
+            if not ON_WINDOWS:
+                os.fchmod(self._fd, 0o600)
+        except OSError:
+            self._failed = True
+            return False
+        self._rotate()
+        return True
+
+    def _rotate(self) -> None:
+        try:
+            names = sorted(n for n in os.listdir(self.folder) if _LOG_NAME.fullmatch(n))
+        except OSError:
+            return
+        for name in names[:max(0, len(names) - self.keep)]:
+            full = os.path.join(self.folder, name)
+            try:
+                if full != self.path and stat_mod.S_ISREG(os.lstat(full).st_mode):
+                    os.unlink(full)
+            except OSError:
+                pass
+
+    def write(self, text) -> None:
+        with self._lock:
+            if self._bytes >= LOG_MAX_BYTES or not self._open():
+                return
+            now = time.time()
+            stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(now)) + f".{int(now % 1 * 1000):03d} "
+            lines = str(text).splitlines() or [""]
+            data = "".join(stamp + log_clean(self.redact(line))[:LOG_LINE_MAX] + "\n" for line in lines[:60]).encode("utf-8", "replace")
+            try:
+                os.write(self._fd, data)
+                self._bytes += len(data)
+            except OSError:
+                self._failed = True
+
+    def close(self) -> None:
+        with self._lock:
+            fd, self._fd = self._fd, None
+            self._failed = True   # po zatvorení sa už nič nezapisuje
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+
+
+def _tail_reader(stream, box: list, limit: int = 4096) -> None:
+    """Číta chybový výstup podprocesu do konca a drží len posledných `limit` bajtov (aby sa rúra nezaplnila)."""
+    try:
+        while True:
+            chunk = stream.read(4096)
+            if not chunk:
+                break
+            box[0] = (box[0] + chunk)[-limit:]
+    except (OSError, ValueError):
+        pass
+
 
 
 # ---------------------------------------------------------------- miestny HTTP server
@@ -772,13 +1220,17 @@ class MediaServer:
 
     def __init__(self, bind_ip: str, items: list[dict], ffmpeg: str | None = None,
                  peer_ok: Callable[[str], bool] | None = None, device_host: str | None = None,
-                 on_foreign: Callable[[str], None] | None = None):
+                 on_foreign: Callable[[str], None] | None = None, log: CastLog | None = None):
         if not bind_ip or bind_ip in ("0.0.0.0", "::"):
             raise CastError(T("Nenašiel som sieťové rozhranie, cez ktoré sa dostane zariadenie k tomuto počítači."))
         self.bind_ip = bind_ip
         self.items = items
         self.ffmpeg = ffmpeg
         self.token = secrets.token_urlsafe(32)
+        self.log = log
+        self._logged_requests = 0
+        if log is not None:
+            log.add_secret(self.token)
         self.device_host = device_host
         self.on_foreign = on_foreign      # volá sa raz: správny token, ale z inej súkromnej adresy než má zariadenie
         self._foreign_told = False
@@ -961,6 +1413,10 @@ class MediaServer:
                 return self._reply(handler, 404, b"")
             item = self.items[index]
             self.hits[index] = self.hits.get(index, 0) + 1
+            if self.log is not None and self._logged_requests < 12:
+                self._logged_requests += 1
+                self.log.write(f"http: {'HEAD' if head else 'GET'} item {index} range={handler.headers.get('Range') or '-'} "
+                               f"query={parts.query or '-'} from {handler.client_address[0]}")
             if item.get("transcode"):
                 self._stream(handler, item, parts.query, head)
             else:
@@ -1042,10 +1498,18 @@ class MediaServer:
             if not self.ffmpeg:
                 return
             command = build_ffmpeg_command(self.ffmpeg, item["path"], item["transcode"], start)
-            proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                     **_no_window())
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            if self.log is not None:
+                self.log.write(f"ffmpeg did not start: {error}")
             return
+        tail = [b""]
+        reader = threading.Thread(target=_tail_reader, args=(proc.stderr, tail), daemon=True)
+        reader.start()
+        began, sent = time.monotonic(), 0
+        if self.log is not None:
+            self.log.write(f"ffmpeg stream start ss={start}: {command_for_log(command, item['path'])}")
         with self._lock:
             self._procs.add(proc)
         if self._stopping.is_set():
@@ -1056,16 +1520,25 @@ class MediaServer:
                 if not chunk:
                     break
                 handler.wfile.write(chunk)
+                sent += len(chunk)
         except (OSError, ValueError):
             pass   # zariadenie sa odpojilo
         finally:
+            running = proc.poll() is None
             _kill(proc)
             try:
                 proc.wait(timeout=5)
             except subprocess.SubprocessError:
                 pass
-            if proc.stdout:
-                proc.stdout.close()
+            reader.join(1)
+            if self.log is not None:
+                self.log.write(f"ffmpeg stream end after {time.monotonic() - began:.1f}s, {sent} bytes sent, "
+                               + ("device disconnected or stopped" if running else f"ffmpeg exit code {proc.returncode}"))
+                for line in tail[0].decode("utf-8", "replace").splitlines()[-12:]:
+                    self.log.write("ffmpeg: " + line)
+            for pipe in (proc.stdout, proc.stderr):
+                if pipe:
+                    pipe.close()
             with self._lock:
                 self._procs.discard(proc)
 
@@ -1361,6 +1834,7 @@ class CastChannel:
         self.transport_id: str | None = None
         self.session_id: str | None = None
         self.media_session_id: int | None = None
+        self.last_failure = ""   # posledné odmietnutie od zariadenia (typ a kód), len pre hlásenie a log
         self._threads: list[threading.Thread] = []
 
     def connect(self) -> None:
@@ -1519,11 +1993,15 @@ class CastChannel:
                 if isinstance(status, dict):
                     self.receiver = status
                     self._remember_app(status)
+            elif namespace == NS_MEDIA and kind in ("LOAD_FAILED", "LOAD_CANCELLED", "INVALID_REQUEST", "INVALID_PLAYER_STATE"):
+                self.last_failure = self._failure_text(kind, payload)
             elif namespace == NS_MEDIA and kind == "MEDIA_STATUS":
                 statuses = payload.get("status")
                 if isinstance(statuses, list) and statuses and isinstance(statuses[0], dict):
                     current = statuses[0]
                     self.media = current
+                    if current.get("idleReason") == "ERROR":
+                        self.last_failure = self._failure_text("IDLE/ERROR", current)
                     msid = current.get("mediaSessionId")
                     if isinstance(msid, int) and not isinstance(msid, bool) and 0 <= msid < 2 ** 31:
                         self.media_session_id = msid
@@ -1534,6 +2012,17 @@ class CastChannel:
             if isinstance(rid, int) and not isinstance(rid, bool) and rid in self._pending and len(self._responses) < 64:
                 self._responses[rid] = payload
             self._cond.notify_all()
+
+    @staticmethod
+    def _failure_text(kind: str, payload: dict) -> str:
+        text = kind
+        code = payload.get("detailedErrorCode")
+        if isinstance(code, int) and not isinstance(code, bool) and 0 <= code < 10 ** 6:
+            text += f" {code}"
+        reason = payload.get("reason")
+        if isinstance(reason, str) and re.fullmatch(r"[A-Z_]{1,40}", reason):
+            text += f" {reason}"
+        return text
 
     def _remember_app(self, status: dict) -> None:
         for app in (status.get("applications") if isinstance(status.get("applications"), list) else [])[:8]:
@@ -1572,6 +2061,8 @@ class ChromecastBackend:
     def load(self, url: str, item: dict, title: str, start: float = 0.0) -> None:
         channel = self.channel
         live = bool(item.get("transcode")) and item["transcode"]["mode"] != "image"
+        if live:
+            start = 0.0   # prúd prevodu začína od nuly (posun je už v adrese ?ss=); zariadenie v ňom nič nepretáča
         channel.media = None
         channel.media_session_id = None
         media = {"contentId": url, "contentType": item_mime(item), "streamType": "LIVE" if live else "BUFFERED",
@@ -1653,7 +2144,8 @@ class ChromecastBackend:
         state = {"PLAYING": "playing", "PAUSED": "paused", "BUFFERING": "buffering", "IDLE": "stopped"}.get(player, "buffering")
         if player == "IDLE" and reason == "ERROR":
             state = "error"
-        return {"state": state, "position": position, "duration": duration, "ended": player == "IDLE" and reason == "FINISHED"}
+        return {"state": state, "position": position, "duration": duration, "ended": player == "IDLE" and reason == "FINISHED",
+                "reason": (f"{player}/{reason}" if reason else player), "detail": channel.last_failure}
 
 
 # ---------------------------------------------------------------- prezentácie
@@ -1730,7 +2222,7 @@ class CastSession:
     def __init__(self, device: dict, items: list[str], *, ffmpeg: str | None = None, ffprobe: str | None = None,
                  on_status: Callable[[dict], None] | None = None, transcode: bool = False, start_index: int = 0,
                  pdf_converter: Callable[[str, str], str | None] | None = None, peer_ok: Callable[[str], bool] | None = None,
-                 bind_ip: str | None = None):
+                 bind_ip: str | None = None, log_dir: str | None = None):
         self.device = dict(device)
         self.paths = [str(p) for p in items]
         self.ffmpeg = ffmpeg
@@ -1764,6 +2256,11 @@ class CastSession:
         self._fails = 0
         self._hinted = False
         self._final = False
+        self._notice = ""            # trvalá poznámka k položke (napr. „farby môžu byť menej presné“)
+        self.log = CastLog(log_dir)
+        self._logged_status: tuple | None = None
+        self._logged_at = 0.0
+        self._logged_reason = None
 
     # --- verejné API
     def start(self) -> None:
@@ -1795,6 +2292,7 @@ class CastSession:
         self._q.put(("stop", ()))
         if self._thread is None:
             self._cleanup()
+            self.log.close()
             self.done.set()
             return
         if wait:
@@ -1810,7 +2308,7 @@ class CastSession:
         status = {"state": self._state, "index": self.index, "count": len(self.items) or len(self.paths),
                   "title": item["title"] if item else "", "position": self._position, "duration": self._duration,
                   "volume": volume, "muted": muted, "device": self.device.get("name", ""),
-                  "error": self._error, "hint": self._hint, "final": self._final}
+                  "error": self._error, "hint": self._hint or self._notice, "final": self._final}
         if self._items_dirty:
             status["items"] = [{"title": i["title"], "kind": i["kind"], "slide": i.get("slide")} for i in self.items]
             self._items_dirty = False
@@ -1821,10 +2319,23 @@ class CastSession:
                        "sieťové pripojenie (Wi-Fi alebo kábel).") % clean_text(address, 60)
         self._emit()
 
+    def _log_status(self, status: dict) -> None:
+        key = (status["state"], status["index"], status["hint"], status["error"])
+        now = time.monotonic()
+        if key != self._logged_status or (status["state"] == "playing" and now - self._logged_at >= 30):
+            self._logged_status, self._logged_at = key, now
+            self.log.write(f"status: {status['state']} item {status['index'] + 1}/{status['count']} "
+                           f"position={status['position'] if status['position'] is None else round(status['position'], 1)} "
+                           f"duration={status['duration']} volume={status['volume']}"
+                           + (f" hint={status['hint']}" if status["hint"] else "")
+                           + (f" ERROR={status['error']}" if status["error"] else ""))
+
     def _emit(self) -> None:
+        status = self._snapshot()
+        self._log_status(status)
         if self.on_status:
             try:
-                self.on_status(self._snapshot())
+                self.on_status(status)
             except Exception:   # noqa: BLE001 – chyba rozhrania nesmie zhodiť reláciu
                 pass
 
@@ -1913,15 +2424,123 @@ class CastSession:
             return
         item["prepared"] = True
         info = None
+        self.log.add_path(item["path"])
         if self.ffprobe and item["kind"] in ("video", "audio"):
             info = media_info(item["path"], self.ffprobe, cancel=self._stopping)
+        item["info"] = info
         item["duration"] = info["duration"] if info else None
         item["transcode"] = decide_transcode(self.device["kind"], item["kind"], ext_of(item["path"]), info, self.force,
-                                             bool(self.ffmpeg))
+                                             bool(self.ffmpeg), device_caps(self.device))
+        self.log.write(f"item: {item['title']} (kind {item['kind']}, extension {ext_of(item['path'])})")
+        self.log.write("probe: " + (self._probe_text(info) if info else "no information (ffprobe missing or failed)"))
+        self._plan_transcode(item)
+        item["notice"] = self._notice
+
+    @staticmethod
+    def _probe_text(info: dict) -> str:
+        video = (info.get("video") or [{}])[0]
+        fields = ("codec", "profile", "level", "width", "height", "fps", "pix_fmt", "color_transfer", "color_primaries", "color_space")
+        audio = ", ".join(f"{a.get('codec')} {a.get('channels')}ch {a.get('language') or '?'}" for a in (info.get("audio") or [])[:4])
+        return (f"container={info.get('container')} duration={info.get('duration')} video[" +
+                " ".join(f"{k}={video.get(k)}" for k in fields if video.get(k) not in (None, "")) +
+                f"] audio[{audio}] subtitles={len(info.get('subs') or [])}")
+
+    def _plan_transcode(self, item: dict) -> None:
+        """Dokončí rozhodnutie o prevode: filter na HDR → SDR, kodér, prípadne meranie rýchlosti. Všetko ide do logu."""
+        config = item["transcode"]
+        item.setdefault("attempts", [])
+        if not config:
+            item["attempts"].append(T("priamo"))
+            self._notice = ""
+            self.log.write(f"decision: direct (no conversion) to {self.device.get('model') or self.device['kind']}")
+            return
+        self._notice = ""
+        if config["mode"] != "video" or not self.ffmpeg:
+            item["attempts"].append(T("po prevode"))
+            self.log.write(f"decision: convert, mode {config['mode']}")
+            return
+        if config.get("vcopy"):
+            item["attempts"].append(T("po prevode kontajnera a zvuku"))
+            self.log.write("decision: convert container and audio only, video stream copied unchanged")
+        else:
+            features = ffmpeg_features(self.ffmpeg)
+            filters, encoders = features["filters"], features["encoders"]
+            config["tonemap"] = choose_tonemap(config.get("hdr"), features)
+            config["encoder"] = "libx264" if ("libx264" in encoders or not encoders or "h264_videotoolbox" not in encoders) \
+                else "h264_videotoolbox"
+            config["preset"] = "veryfast"
+            self._set_notice(config)
+            item["attempts"].append(T("po prevode na H.264 (%s)") % (f"{config['width']}×{config['height']}" if config.get("width")
+                                                                      else T("najviac 1920 bodov na šírku")))
+            self.log.write("decision: convert video to H.264 "
+                           + " ".join(f"{k}={config[k]}" for k in ("width", "height", "fps_cap", "level", "hdr", "tonemap", "encoder")
+                                      if config.get(k) is not None)
+                           + f" (ffmpeg filters: zscale={'zscale' in filters} tonemap={'tonemap' in filters} "
+                             f"libplacebo={'libplacebo' in filters})")
+            info = item.get("info") or {}
+            first = (info.get("video") or [{}])[0]
+            rate = (first.get("width") or 0) * (first.get("height") or 0) * (first.get("fps") or 25)
+            if rate >= HEAVY_PIXEL_RATE or config.get("hdr"):
+                self._tune(item)
+        command = build_ffmpeg_command(self.ffmpeg, item["path"], config, 0.0)
+        self.log.write("ffmpeg command: " + command_for_log(command, item["path"]))
+
+    def _set_notice(self, config: dict) -> None:
+        method = config.get("tonemap")
+        self._notice = {"basic": T("Farby môžu byť menej presné: ffmpeg nemá filter zscale."),
+                        "plain": T("Farby HDR sa nedajú správne previesť, obraz môže byť bledý: ffmpeg nemá potrebné filtre.")}.get(method, "")
+
+    def _tune(self, item: dict) -> None:
+        """Zmeria, či prevod beží rýchlejšie ako prehrávanie; ak nie, skúsi rýchlejšiu predvoľbu alebo hardvérový kodér.
+        Nikdy nemlčí: pomalý prevod sa oznámi a zapíše do logu."""
+        config = item["transcode"]
+        features = ffmpeg_features(self.ffmpeg)
+        duration = item.get("duration") or 0
+        sample = min(duration * 0.1, 600.0) if duration > 120 else 0.0
+        ladder = [(config["encoder"], config["preset"])]
+        if "h264_videotoolbox" in features["encoders"] and config["encoder"] != "h264_videotoolbox":
+            ladder.append(("h264_videotoolbox", "veryfast"))   # hardvérový kodér (macOS)
+        elif config["encoder"] == "libx264":
+            ladder += [("libx264", "superfast"), ("libx264", "ultrafast")]
+        self._hint = T("Skúšam rýchlosť prevodu…")
+        self._emit()
+        best = None
+        for encoder, preset in ladder:
+            self._check()
+            config["encoder"], config["preset"] = encoder, preset
+            ok, speed, tail = trial_encode(self.ffmpeg, item["path"], config, sample, TRIAL_SECONDS, self._stopping)
+            self._check()
+            if not ok and config.get("tonemap") == "placebo":   # libplacebo sa nespustilo (napr. bez Vulkanu): bežné filtre
+                self.log.write("trial: libplacebo failed, using the basic filters; " + tail[-300:])
+                config["tonemap"] = "basic"
+                self._set_notice(config)
+                ok, speed, tail = trial_encode(self.ffmpeg, item["path"], config, sample, TRIAL_SECONDS, self._stopping)
+                self._check()
+            self.log.write(f"trial: {encoder}/{preset} -> " + (f"{speed:.2f}x real time" if ok else "FAILED " + tail[-300:]))
+            if not ok:
+                continue
+            if best is None or speed > best[2]:
+                best = (encoder, preset, speed)
+            if speed >= REALTIME_MIN:
+                break
+        self._hint = ""
+        if best is None:
+            config["encoder"], config["preset"] = ladder[0]
+            self.log.write("trial: no variant worked, keeping the first choice")
+            return
+        config["encoder"], config["preset"] = best[0], best[1]
+        self.log.write(f"decision: encoder {best[0]} preset {best[1]} ({best[2]:.2f}x real time)")
+        if best[2] < 1.0:   # pod 1× naozaj nestíha; medzi 1× a 1,3× ide o rezervu, nie o problém
+            slow = T("Prevod je pomalší ako prehrávanie, obraz sa môže zasekávať.")
+            self._notice = (self._notice + " " + slow).strip()
 
     # --- vlákno relácie
     def _run(self) -> None:
         try:
+            self.log.write(f"session start: device '{self.device.get('name')}' model '{self.device.get('model') or '?'}' "
+                           f"kind {self.device.get('kind')} host {self.device.get('host')}; items {len(self.paths)}; "
+                           f"forced conversion {self.force}; ffmpeg {'yes' if self.ffmpeg else 'no'}; "
+                           f"platform {sys.platform}")
             self._state, self._hint = "buffering", T("Pripravujem…")
             self._emit()
             self._hint = ""
@@ -1935,7 +2554,7 @@ class CastSession:
                 raise CastError(T("Nenašiel som sieťové rozhranie, cez ktoré sa dostane zariadenie k tomuto počítači."))
             self._check()
             self.server = MediaServer(bind, self.items, self.ffmpeg, self._peer_ok, device_host=target,
-                                      on_foreign=self._foreign_peer)
+                                      on_foreign=self._foreign_peer, log=self.log)
             self.server.start()
             self._check()
             self.backend = ChromecastBackend(self.device) if self.device["kind"] == "chromecast" else DlnaBackend(self.device)
@@ -1945,9 +2564,11 @@ class CastSession:
         except CastError as error:
             if not self._stopping.is_set():
                 self._fatal(str(error))
+                self.log.write(f"ERROR: {error}")
         except Exception as error:   # noqa: BLE001 – nečakaná chyba nesmie nechať server bežať
             if not self._stopping.is_set():
                 self._fatal(T("Neočakávaná chyba: %s") % clean_text(str(error), 100))
+                self.log.write(f"ERROR (unexpected): {type(error).__name__}: {error}")
         try:
             next_poll = time.monotonic() + POLL_EVERY
             while not self._stopping.is_set() and not self._final:
@@ -1973,12 +2594,15 @@ class CastSession:
             self._final = True
             self._cleanup(force=True)
             self._emit()
+            self.log.write(f"session end: state={self._state}" + (f" error={self._error}" if self._error else ""))
+            self.log.close()
             self.done.set()
 
     def _load(self, index: int, start: float = 0.0) -> None:
         item = self.items[index]
         self.index = index
         self._prepare_item(item)
+        self._notice = item.get("notice", "")
         item["offset"] = start if item.get("transcode") else 0.0
         self._position = start
         self._duration = item.get("duration")
@@ -1990,26 +2614,37 @@ class CastSession:
         self.server.hits.pop(index, None)
         self._emit()
         url = self.server.url(index, start if item.get("transcode") else 0.0)
+        self.log.write(f"load: item {index + 1} start={start:.1f} " + ("transcoded stream" if item.get("transcode") else "original file"))
         try:
             self.backend.load(url, item, item["title"], start)
         except DlnaFault as fault:
+            self.log.write(f"device refused the load: {fault} {getattr(getattr(self.backend, 'channel', None), 'last_failure', '')}")
             if not self._fallback(item, fault):
-                raise CastError(T("Zariadenie súbor neprijalo (%s).") % (clean_text(str(fault), 60))) from fault
+                failure = getattr(getattr(self.backend, "channel", None), "last_failure", "") or str(fault)
+                self._hint = self._advice(item)
+                raise CastError(T("Zariadenie súbor odmietlo (%s).") % clean_text(failure, 60)) from fault
         if item["kind"] == "image":
             self._state = "playing"
         self._emit()
 
     def _fallback(self, item: dict, reason) -> bool:
         """Zariadenie súbor odmietlo: raz skúsi prevod (ak je ffmpeg)."""
-        if item.get("transcode") or item.get("tried") or not self.ffmpeg or item["kind"] == "slides":
+        current = item.get("transcode")
+        if (current and not current.get("vcopy")) or item.get("tried") or not self.ffmpeg or item["kind"] == "slides":
             return False
         item["tried"] = True
-        item["transcode"] = decide_transcode(self.device["kind"], item["kind"], ext_of(item["path"]), None, True, True)
+        item["transcode"] = decide_transcode(self.device["kind"], item["kind"], ext_of(item["path"]), item.get("info"), True, True,
+                                             device_caps(self.device))
         if not item["transcode"]:
             return False
         if item["transcode"]["mode"] == "video":
+            item["transcode"].update(video_plan(((item.get("info") or {}).get("video") or [None])[0], self.device["kind"]))
             item["transcode"]["vcopy"] = False
         item["offset"] = 0.0
+        self.log.write("fallback: the device did not play the original, converting")
+        self._hint = T("Zariadenie súbor neprehralo, skúšam ho previesť.")
+        self._plan_transcode(item)
+        item["notice"] = self._notice
         self._hint = T("Zariadenie súbor neprehralo, skúšam ho previesť.")
         try:
             self.backend.load(self.server.url(self.items.index(item)), item, item["title"], 0.0)
@@ -2040,6 +2675,10 @@ class CastSession:
             self._emit()
             return
         state = result["state"]
+        marker = (state, result.get("reason"), result.get("detail"))
+        if marker != self._logged_reason:
+            self._logged_reason = marker
+            self.log.write(f"device: state={state} player/idle={result.get('reason')} last failure={result.get('detail') or '-'}")
         if state == "playing":
             self._played = True
             self._hint = ""
@@ -2054,9 +2693,13 @@ class CastSession:
             if (state == "error" or elapsed >= FALLBACK_WAIT) and hits > 0 and self._fallback(item, None):
                 state = "buffering"
             elif state == "error":
-                self._fatal(T("Zariadenie súbor neprehralo."))
+                self._refuse(item, result)
             else:
                 state = "buffering"
+        elif state in ("buffering", "stopped") and not self._played and elapsed >= LOAD_TIMEOUT and hits > 0 and not self._error:
+            # zariadenie dostalo údaje, no neozvalo sa ani chybou, ani prehrávaním: berie sa to ako odmietnutie
+            if not self._fallback(item, None):
+                self._refuse(item, dict(result, reason=T("žiadna odpoveď")))
         if self._played and (state == "stopped" or result["ended"]) and elapsed > END_GRACE:
             self._ended_polls += 1
             if result["ended"] or self._ended_polls >= 2:
@@ -2073,9 +2716,24 @@ class CastSession:
                 return
         if state != "error" and not self._error:
             self._state = state
-        elif state == "error":
-            self._fatal(T("Zariadenie ohlásilo chybu."))
+        elif state == "error" and not self._error:
+            self._fatal(T("Zariadenie ohlásilo chybu.") + " (" + clean_text(str(result.get("detail") or result.get("reason") or ""), 60) + ")")
+            self.log.write("device error during playback: " + str(result.get("detail") or result.get("reason")))
         self._emit()
+
+    def _advice(self, item: dict) -> str:
+        """Čo sa skúšalo a čo robiť ďalej (do `hint`, ktorý ostane vidieť pri chybe)."""
+        tried = T("Skúšané: %s.") % ", ".join(item.get("attempts") or [T("priamo")])
+        where = self.log.path or self.log.folder
+        if self.force or item.get("tried") or (item.get("transcode") or {}).get("mode") == "video" and not (item.get("transcode") or {}).get("vcopy"):
+            return tried + " " + T("Skúste iný súbor alebo iné zariadenie. Podrobnosti sú v logu: %s") % where
+        return tried + " " + T("Skúste zapnúť „Previesť pre TV“, iný súbor alebo iné zariadenie. Podrobnosti sú v logu: %s") % where
+
+    def _refuse(self, item: dict, result: dict) -> None:
+        reason = clean_text(str(result.get("detail") or result.get("reason") or "ERROR"), 60)
+        self._fatal(T("Zariadenie súbor odmietlo (%s).") % reason)
+        self._hint = self._advice(item)
+        self.log.write(f"REFUSED by the device ({reason}); tried: {', '.join(item.get('attempts') or [])}")
 
     def _command(self, name: str, args: tuple) -> None:
         try:

@@ -1333,14 +1333,15 @@ if (modeFlag("--tips-selftest") != nil) {
         print(ok ? "ok  " : "FAIL", what)
     }
     let content = Tips.load()
-    check((6...8).contains(content.tour.count), "6 až 8 kariet (\(content.tour.count))")
+    check((6...9).contains(content.tour.count), "6 až 9 kariet (\(content.tour.count))")
+    check(content.tour.last?.action == "features" && content.tour.last?.id == "features", "posledná karta vedie do okna Funkcie")
     check(Tips.validate(content).isEmpty, "všetky jazyky vyplnené \(Tips.validate(content).prefix(3))")
     check(Set(content.tour.map { $0.id }).count == content.tour.count, "id kariet sú jedinečné")
     check(content.tour.allSatisfy { !$0.symbol.isEmpty }, "každá karta má symbol")
     check(Tips.whatsNew(content, version: "3.5.0").count >= 3 && Tips.whatsNew(content, version: "3.5.9").count == Tips.whatsNew(content, version: "3.5.0").count, "Čo je nové pre 3.5.x")
     check(Tips.whatsNew(content, version: "3.6.0").isEmpty, "pre 3.6 zatiaľ nič")
     var broken = Tips.Content()
-    broken.tour = [Tips.Card(id: "x", symbol: "", emoji: "", title: ["sk": "a"], text: [:])]
+    broken.tour = [Tips.Card(id: "x", symbol: "", emoji: "", action: "", title: ["sk": "a"], text: [:])]
     check(Tips.validate(broken).count > 6, "chýbajúci jazyk sa zachytí")
     check(Tips.load(from: URL(fileURLWithPath: "/nonexistent/tips.json")).tour.isEmpty, "chýbajúci súbor nepadne")
     check(Tips.text(["sk": "x", "en": ""], "fr") == "x", "záloha na slovenčinu")
@@ -1363,6 +1364,100 @@ if (modeFlag("--tips-selftest") != nil) {
         if let out = ProcessInfo.processInfo.environment["RSC_TIPS_PNG"] { try? png.write(to: URL(fileURLWithPath: out)) }
     } else {
         check(false, "okno s kartou sa vykreslí")
+    }
+    exit(failed == 0 ? 0 : 1)
+}
+
+// Funkcie a doplnky: features.json (všetky jazyky), zhoda skupín s tabuľkou Pomocných nástrojov, stav z falošných stavov,
+// príkazy (nič sa nespúšťa), skrývanie položiek ponúk: --features-selftest
+if (modeFlag("--features-selftest") != nil) {
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    typealias S = Features.ToolState
+    let content = Features.load()
+    check(content.groups.count >= 10, "skupiny sa načítali (\(content.groups.count))")
+    check(Features.validate(content).isEmpty, "obsah je v poriadku \(Features.validate(content).prefix(3))")
+    check(Features.load(from: URL(fileURLWithPath: "/nonexistent/features.json")).groups.isEmpty, "chýbajúci súbor nepadne")
+    // Skupiny ↔ tabuľka Pomocných nástrojov na macOS (rovnaké id riadkov ako v okne).
+    let rows = Dependencies.rowIDs()
+    let tableErrors = Features.checkTables(content, rowIDs: rows)
+    check(tableErrors.isEmpty, "skupiny zodpovedajú tabuľke nástrojov \(tableErrors.prefix(2))")
+    check(!Features.checkTables(content, rowIDs: rows + ["novy-nastroj"]).isEmpty, "nový riadok tabuľky bez skupiny sa zachytí")
+    check(!Features.checkTables(content, rowIDs: rows.filter { $0 != "MKVToolNix" }).isEmpty, "nástroj skupiny chýbajúci v tabuľke sa zachytí")
+    let ids = Set(Features.groups(content).map { $0.id })
+    check(ids.isSuperset(of: ["transcribe", "translate", "pdf", "video", "office", "tv", "ocr", "ai", "archives"]) && !ids.contains("devices") && !ids.contains("photos"), "skupiny na macOS")
+    var extra = content
+    extra.groups.append(Features.Group(id: "extra", title: Dictionary(uniqueKeysWithValues: Features.languages.map { ($0, "x") }),
+                                       summary: Dictionary(uniqueKeysWithValues: Features.languages.map { ($0, "y") }), download: [:],
+                                       tools: [Features.Entry(id: "qpdf", optional: false)], model: nil, menu: [], settings: nil))
+    check(Features.validate(extra).isEmpty, "pridanie skupiny je jeden záznam")
+    // Stav z falošných stavov.
+    func group(_ id: String) -> Features.Group { content.groups.first { $0.id == id }! }
+    var s = Features.groupState(group("transcribe"), content, states: ["whisper.cpp": S(found: false), "ffmpeg": S(found: false)])
+    check(s.kind == .missing && s.missing == ["whisper.cpp", "ffmpeg", "model:transcribe"], "prepis: nič nie je")
+    s = Features.groupState(group("transcribe"), content, states: ["whisper.cpp": S(found: true, warning: true), "ffmpeg": S(found: true)])
+    check(s.kind == .missing && s.missing == ["model:transcribe"] && s.warnings.isEmpty, "prepis: whisper je, model chýba")
+    s = Features.groupState(group("transcribe"), content, states: ["whisper.cpp": S(found: true), "ffmpeg": S(found: true)])
+    check(s.kind == .ready && s.missing.isEmpty, "prepis hotový")
+    s = Features.groupState(group("translate"), content, states: ["Ollama": S(found: true, warning: true), "model:translate": S(found: true)])
+    check(s.kind == .attention && s.warnings == ["Ollama"], "Ollama nebeží = upozornenie")
+    s = Features.groupState(group("translate"), content, states: ["Ollama": S(found: true), "model:translate": S(found: false)])
+    check(s.kind == .missing && s.missing == ["model:translate"], "preklad: chýba model")
+    s = Features.groupState(group("pdf"), content, states: ["Ghostscript": S(found: true), "qpdf": S(found: false)])
+    check(s.kind == .ready && s.optionalMissing == ["qpdf"], "PDF: nepovinné nie je dôvod na „chýba“")
+    s = Features.groupState(group("pdf"), content, states: ["Ghostscript": S(found: true, warning: true), "qpdf": S(found: true)])
+    check(s.kind == .attention && s.warnings == ["Ghostscript"], "príliš stará Ghostscript = upozornenie")
+    s = Features.groupState(group("archives"), content, states: ["tar": S(found: false), "7-Zip": S(found: false)])
+    check(s.kind == .ready && s.optionalMissing == ["7-Zip"] && s.missing.isEmpty, "tar je súčasť systému: nikdy nechýba")
+    check(Features.groupState(group("ocr"), content, states: [:]).kind == .builtin && Features.groupState(group("ai"), content, states: [:]).kind == .builtin, "skupina bez nástrojov = súčasť systému")
+    check(Features.installableMissing(Features.State(kind: .missing, missing: ["whisper.cpp", "model:transcribe"], optionalMissing: ["ffmpeg"], warnings: [])) == ["whisper.cpp", "ffmpeg"],
+          "modely sa nikdy nesťahujú tlačidlom Nainštalovať")
+    // Príkazy: presne tie, ktoré sa ukážu a po potvrdení spustia.
+    let brew = "/opt/homebrew/bin/brew"
+    s = Features.groupState(group("transcribe"), content, states: ["whisper.cpp": S(found: false), "ffmpeg": S(found: false)])
+    var plan = Features.installPlan(group("transcribe"), content, state: s, brew: brew)
+    check(plan.run == [[brew, "install", "whisper-cpp", "ffmpeg"]] && plan.settings && plan.manual.isEmpty, "plán: brew install whisper-cpp ffmpeg + model vedie do Nastavení")
+    plan = Features.installPlan(group("transcribe"), content, state: s, brew: nil)
+    check(plan.run.isEmpty && plan.manual == ["whisper.cpp", "ffmpeg"], "bez brew sa nič nespustí")
+    check(Features.installPlan(group("transcribe"), content, state: s, brew: "brew").run.isEmpty, "brew bez plnej cesty sa nepoužije")
+    s = Features.groupState(group("office"), content, states: ["LibreOffice": S(found: false)])
+    check(Features.installPlan(group("office"), content, state: s, brew: brew).run == [[brew, "install", "--cask", "libreoffice"]], "cask")
+    s = Features.groupState(group("translate"), content, states: ["Ollama": S(found: false)])
+    check(Features.installPlan(group("translate"), content, state: s, brew: brew).run == [[brew, "install", "ollama"]], "Ollama cez brew, model nikdy automaticky")
+    let evil = Features.Tool(license: nil, url: "https://x", brew: ["-evil", "ok name", "fine"], brewCask: [], winget: nil, apt: [], platforms: ["mac"], system: false, installVia: [:])
+    check(Features.brewCommands([evil], brew: brew) == [[brew, "install", "fine"]], "zlé názvy balíkov sa do príkazu nedostanú")
+    s = Features.groupState(group("video"), content, states: [:])
+    check(Features.guide(content, state: s) == [Features.GuideStep(tool: "MKVToolNix", command: "brew install mkvtoolnix", url: "https://mkvtoolnix.download/downloads.html", license: "GPL", optional: false)], "návod")
+    check(content.tools.values.allSatisfy { $0.url.isEmpty || $0.url.hasPrefix("https://") }, "adresy len https")
+    // Skrývanie.
+    check(Features.parseHidden("tv, ai,,x y,../z") == ["tv", "ai"] && Features.parseHidden(nil).isEmpty, "čítanie uložených skrytých skupín")
+    check(Features.parseHidden(Features.serializeHidden(["tv", "ai"])) == ["tv", "ai"], "uloženie je okružné")
+    check(Features.menuHidden(content, hidden: ["tv"], key: "tv") && !Features.menuHidden(content, hidden: [], key: "tv") && !Features.menuHidden(content, hidden: ["tv"], key: "pdf"), "položky TV sa skryjú len so skupinou TV")
+    check(!Features.menuHidden(content, hidden: ["zzz"], key: "tv") && !Features.menuHidden(content, hidden: ["tv"], key: "neznamy"), "neznáma skupina ani kľúč nič neskryje")
+    check(content.groups.allSatisfy { g in g.menu.allSatisfy { Features.menuHidden(content, hidden: [g.id], key: $0) } }, "každý kľúč ponuky sa dá skryť svojou skupinou")
+    check(Features.setGroupHidden([], id: "tv", isHidden: true) == ["tv"] && Features.setGroupHidden(["tv"], id: "tv", isHidden: false).isEmpty, "prepínač skupiny")
+    check(Features.tidySeparators(["sep", "item", "sep", "sep", "item", "sep"]) == [false, true, true, false, true, false], "oddeľovače: úvodný, dvojitý a záverečný zmiznú")
+    check(Features.tidySeparators(["item", "sep", "hidden", "sep", "item"]) == [true, true, false, false, true], "oddeľovače medzi skrytými položkami")
+    check(Features.tidySeparators(["hidden", "sep", "hidden"]) == [false, false, false], "samé skryté = ani oddeľovač")
+    // Uložené nastavenie: do skutočného UserDefaults sa nezapisuje (len čistá logika vyššie); prepínač na reálnom kľúči sa vráti späť.
+    let before = UserDefaults.standard.string(forKey: Features.hiddenKey)
+    Features.hidden = ["tv"]
+    check(Features.isMenuHidden("tv") && !Features.isMenuHidden("pdf"), "uložený prepínač platí pre ponuky")
+    if let before { UserDefaults.standard.set(before, forKey: Features.hiddenKey) } else { UserDefaults.standard.removeObject(forKey: Features.hiddenKey) }
+    // Okno sa dá postaviť (bez zobrazenia).
+    _ = NSApplication.shared
+    let controller = FeaturesWindowController()
+    check(controller.window.title == L("Funkcie a doplnky"), "okno Funkcie a doplnky sa postaví")
+    let fake: [String: Features.ToolState] = ["whisper.cpp": S(found: true, warning: true), "ffmpeg": S(found: false), "Ollama": S(found: true), "model:translate": S(found: true),
+                                              "Ghostscript": S(found: true, warning: true), "qpdf": S(found: false), "MKVToolNix": S(found: false), "tar": S(found: true)]
+    if let rep = controller.snapshot(states: fake, expanded: ["video", "transcribe"]), let png = rep.representation(using: .png, properties: [:]) {
+        check(rep.pixelsWide >= 600 && rep.pixelsHigh >= 300, "okno s kartami sa vykreslí (\(rep.pixelsWide)×\(rep.pixelsHigh))")
+        if let out = ProcessInfo.processInfo.environment["RSC_FEATURES_PNG"] { try? png.write(to: URL(fileURLWithPath: out)) }
+    } else {
+        check(false, "okno s kartami sa vykreslí")
     }
     exit(failed == 0 ? 0 : 1)
 }
@@ -1394,6 +1489,53 @@ if (modeFlag("--translate-selftest") != nil) {
     check(Translate.isTranslatable("/x/A.DOCX") && Translate.isTranslatable("b.markdown") && !Translate.isTranslatable("c.pdf") && !Translate.isTranslatable("d"),
           "prípony na preklad")
 
+    // Jazyky: úplný zoznam, názvy v jazykoch rozhrania, ľubovoľná dvojica jazykov, podpora jazykov modelom, slovník v požiadavke.
+    check(Translate.languages.count >= 51 && Translate.languageName("zu") == "Zulu" && Translate.languageName("fil") == "Filipino"
+          && Translate.languageName("de") == "German" && Translate.languageName("fr") == "French", "jazyky: \(Translate.languages.count) jazykov vrátane nových (bn, fa, fil, gu, kn, ml, mr, pa, sw, ta, te, ur, zu)")
+    var emptyNames: [String] = []
+    for ui in Lang.codes {
+        for entry in Translate.languages where Translate.languageLabel(entry.code, ui: ui).trimmingCharacters(in: .whitespaces).isEmpty { emptyNames.append(ui + ":" + entry.code) }
+    }
+    check(emptyNames.isEmpty, "jazyky: každý jazyk má názov vo všetkých jazykoch rozhrania \(emptyNames.prefix(3))")
+    check(Translate.languageLabel("fr", ui: "sk") == "Francúzština" && Translate.languageLabel("de", ui: "fr") == "Allemand"
+          && Translate.languageLabel("es", ui: "es") == "Español" && Translate.languageLabel("pl", ui: "cs") == "Polština" && Translate.languageLabel("cs", ui: "pl") == "Czeski",
+          "jazyky: názvy v jazyku rozhrania (sk, fr, es, cs, pl) s veľkým prvým písmenom")
+    let sorted = Translate.sortedLanguages(ui: "sk").map(\.label)
+    check(sorted == sorted.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending } && sorted.count == Translate.languages.count, "jazyky: zoznam je zoradený podľa názvu v jazyku rozhrania")
+    let langCatalog: [[String: Any]] = [
+        ["id": "translategemma:12b", "label": "TG 12B", "tier": "recommended", "name": "translategemma:12b", "languages": "all", "installed_as": "translategemma:12b"],
+        ["id": "hy-mt3-1.8b", "label": "Hy-MT3", "tier": "minimum", "match": "hy-mt", "languages": "unknown", "installed_as": "hy-mt3:1.8b"],
+        ["id": "x", "label": "X", "tier": "", "name": "xm", "languages": ["en", "de"], "installed_as": "xm"]]
+    let langStatus = TranslateStatus.from(["state": "ready", "installed": ["translategemma:12b", "hy-mt3:1.8b", "xm"], "catalog": langCatalog])
+    check(langStatus.catalog.map(\.languages) == ["all", "unknown", "list"] && langStatus.catalog[2].languageList == ["en", "de"]
+          && langStatus.catalog[0].pullName == "translategemma:12b" && langStatus.catalog[1].pullName == nil, "katalóg: pole languages a názov pre ollama pull sa načítajú")
+    check(langStatus.supports(model: "translategemma:12b", language: "de") == true && langStatus.supports(model: "translategemma:12b", language: "pt-br") == true
+          && langStatus.supports(model: "translategemma:12b", language: "xx") == false && langStatus.supports(model: "hy-mt3:1.8b", language: "de") == nil
+          && langStatus.supports(model: "xm", language: "fr") == false && langStatus.supports(model: "xm", language: "de") == true
+          && langStatus.supports(model: "cudzí:1b", language: "de") == nil, "podpora jazykov modelom: všetky / neznáme / vlastný zoznam / model mimo katalógu")
+    check(langStatus.languageWarning(model: "translategemma:12b", languages: [nil, "de"]).isEmpty
+          && !langStatus.languageWarning(model: "xm", languages: ["en", "fr"]).isEmpty && langStatus.languageWarning(model: "xm", languages: ["en", "fr"]).contains("xm")
+          && !langStatus.languageWarning(model: "hy-mt3:1.8b", languages: ["en"]).isEmpty && langStatus.languageWarning(model: "hy-mt3:1.8b", languages: [nil]).isEmpty
+          && langStatus.languageWarning(model: "cudzí:1b", languages: ["xx"]).isEmpty, "upozornenie na jazyk modelu: len pre nepodporovaný/neznámy jazyk, model mimo katalógu a „Automaticky“ bez upozornenia")
+    for (src, tgt) in [("en", "de"), ("en", "fr"), (nil, "de"), (nil, "fr")] as [(String?, String)] {
+        let req = TranslateOptions(target: tgt, source: src, tone: nil, model: "translategemma:12b", glossary: "/g.txt").request(path: "/a/x.txt")
+        check((req["target"] as? String) == tgt && (req["source"] as? String) == src && (req["glossary"] as? String) == "/g.txt",
+              "požiadavka pre jadro: \(src ?? "automaticky") → \(tgt) so slovníkom")
+    }
+    check(TranslateOptions(target: "de", model: "m").request(path: "/a")["glossary"] == nil, "požiadavka bez slovníka nemá pole glossary")
+    if case .glossary(let gp, let entries, let gm)? = TranslateEvent.from("glossary", ["path": "/g", "entries": 3, "message": "x\u{7}y"]) {
+        check(gp == "/g" && entries == 3 && gm == "xy", "udalosť glossary: počet položiek a vyčistená správa")
+    } else { check(false, "udalosť glossary sa nerozpoznala") }
+    let savedDefaults = (Translate.defaultModel, Translate.defaultTarget, Translate.defaultTone)
+    Translate.defaultModel = "m:1"; Translate.defaultTarget = "zz"; Translate.defaultTone = "evil"
+    check(Translate.defaultModel == "m:1" && Translate.defaultTarget == "" && Translate.defaultTone == "", "predvolené voľby: neplatný jazyk a tón sa ignorujú")
+    Translate.defaultTarget = "fr"; Translate.defaultTone = "informal"
+    check(Translate.defaultTarget == "fr" && Translate.defaultTone == "informal", "predvolené voľby: jazyk a tón sa uložia")
+    (Translate.defaultModel, Translate.defaultTarget, Translate.defaultTone) = savedDefaults
+    let pane = TranslateSettingsPane()
+    pane.fill(langStatus, program: true)
+    check(pane.view.arrangedSubviews.count >= 10, "karta Preklad: zostaví sa a ukáže katalóg")
+
     // Čistenie a overenie udalostí.
     let st = TranslateStatus.from(["state": "hack", "model": 5, "installed": ["a\u{7}b", 3, "translategemma:4b"], "ram": -4, "recommended": "x",
                                    "message": "Ollama\u{202E} nebeží\u{1B}[31m", "catalog": [["id": "i", "label": "L", "tier": "evil", "note": "n", "disk": 1e99, "ram": "x"], ["label": "bez id"], 7]])
@@ -1424,6 +1566,22 @@ if (modeFlag("--translate-selftest") != nil) {
           && (ra["tone"] as? String) == "formal" && (ra["state_dir"] as? String) == Translate.stateBase && TranslateOptions(target: "en", model: "m").request(path: "/a")["tone"] == nil,
           "požiadavka start: pokračovanie len pre súbory s uloženým stavom, voliteľné polia")
     check(CastClient.encode(ra) != nil, "požiadavka sa dá zakódovať do JSON riadku")
+
+    // Hľadanie uložených prepisov v dialógu sa nikdy nezasekne: každá odpoveď, chyba aj zánik jadra ukončí čakanie.
+    var lookup = SavedLookup()
+    var tagA = lookup.begin(["/a", "/b"])
+    check(lookup.pending == ["/a", "/b"], "dialóg: po začatí hľadania sa čaká na obe cesty")
+    check(!lookup.handle(.saved(path: "/a", segments: 0, doneMs: 0, durationMs: nil, tag: tagA + 5, message: "")) && lookup.pending.count == 2, "dialóg: odpoveď z iného hľadania sa zahodí")
+    check(lookup.handle(.saved(path: "/a", segments: 3, doneMs: 5000, durationMs: nil, tag: tagA, message: "")) && lookup.saved["/a"]?.segments == 3 && lookup.pending == ["/b"], "dialóg: odpoveď s uloženým stavom")
+    check(lookup.handle(.saved(path: "/b", segments: 0, doneMs: 0, durationMs: nil, tag: tagA, message: "Model nie je model whisper.cpp (ggml): x")) && lookup.pending.isEmpty
+          && lookup.error.hasPrefix("Model nie je"), "dialóg: odpoveď s chybou ukončí čakanie a chybu ukáže")
+    tagA = lookup.begin(["/a"])
+    check(lookup.error.isEmpty && lookup.handle(.error("jadro: zlá voľba")) && lookup.pending.isEmpty && lookup.error == "jadro: zlá voľba", "dialóg: udalosť error ukončí čakanie (tlačidlo sa nezasekne)")
+    _ = lookup.begin(["/a", "/b"])
+    lookup.connectionLost()
+    check(lookup.pending.isEmpty && !lookup.error.isEmpty, "dialóg: zánik jadra ukončí čakanie")
+    lookup.reset()
+    check(!lookup.handle(.progress(path: "/a", percent: 5, doneMs: 0, durationMs: nil)) && lookup.error.isEmpty, "dialóg: cudzie udalosti stav nemenia")
 
     guard let python = TerminalCommand.python() else {
         print("preskočené: bez Pythonu 3 sa nedá skúsiť jadro ani falošný motor")
@@ -1473,6 +1631,17 @@ if (modeFlag("--translate-selftest") != nil) {
             c.send(["cmd": "start", "path": base, "target": "sk"])
             spin(10) { events.count >= 4 }
             check(events.count == 4 && events.allSatisfy { if case .error = $0 { return true } else { return false } }, "rscc translate-serve: zlé požiadavky dajú udalosť error")
+            events.removeAll()
+            let glossaryFile = base + "/gloss.txt"
+            try? "printer = Drucker\n".write(toFile: glossaryFile, atomically: true, encoding: .utf8)
+            try? "zlý riadok\n".write(toFile: base + "/gloss-bad.txt", atomically: true, encoding: .utf8)
+            c.send(["cmd": "check_glossary", "path": glossaryFile])
+            c.send(["cmd": "check_glossary", "path": base + "/gloss-bad.txt"])
+            spin(10) { events.count >= 2 }
+            var glossaryResults: [String: (Int, String)] = [:]
+            for case .glossary(let gp, let n, let m) in events { glossaryResults[gp] = (n, m) }
+            check(glossaryResults[glossaryFile]?.0 == 1 && glossaryResults[glossaryFile]?.1 == "" && !(glossaryResults[base + "/gloss-bad.txt"]?.1 ?? "").isEmpty,
+                  "rscc translate-serve: check_glossary spočíta položky a ohlási zlý slovník")
             events.removeAll()
             c.send(["cmd": "saved", "path": file, "target": "sk", "state_dir": base + "/state", "tag": 7])
             spin(10) { !events.isEmpty }
@@ -2000,6 +2169,289 @@ if (modeFlag("--cloud-selftest") != nil) {
     }
     CloudConnection.testCommand = nil
     CloudConnection.testEnvironment = [:]
+    exit(failed == 0 ? 0 : 1)
+}
+
+// Prepis reči: protokol JSON riadkov (overenie a čistenie udalostí), voľby a požiadavky, zhoda s jadrom v Pythone, skutočný
+// `rscc transcribe-serve` s falošným whisper-cli (segmenty naživo, Stop, pokračovanie) a fronta úloh proti falošnému motoru: --transcribe-selftest
+if (modeFlag("--transcribe-selftest") != nil) {
+    _ = NSApplication.shared
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    func spin(_ seconds: Double, until: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !until() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    }
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent("rsc-transcribe-ui-test-\(Platform.pid)").path
+    try? fm.createDirectory(atPath: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    defer { try? fm.removeItem(atPath: base) }
+
+    // Čistenie a overenie udalostí.
+    check(TranscribeEvent.from("segment", ["path": "/a", "index": 3, "start": 1500, "end": 900, "text": "a\u{1B}[31mb\u{202E}c\u{7}d"]) == .segment(path: "/a", index: 3, start: 1500, end: 1500, text: "a[31mbcd"),
+          "udalosť segment: koniec nie je pred začiatkom, riadiace a smerové znaky preč")
+    check(TranscribeEvent.from("segment", ["path": "/a", "index": -1, "start": "x", "end": true, "text": 5]) == .segment(path: "/a", index: 0, start: 0, end: 0, text: ""),
+          "udalosť segment: zlé typy a záporné čísla sa nahradia bezpečnými hodnotami")
+    if case .segment(_, _, _, _, let text)? = TranscribeEvent.from("segment", ["text": String(repeating: "x", count: 50_000)]) {
+        check(text.count <= 2001, "udalosť segment: dlhý text sa skráti (\(text.count))")
+    } else { check(false, "udalosť segment: dlhý text") }
+    check(TranscribeEvent.from("progress", ["path": "/a", "percent": 500, "done_ms": 3000, "duration_ms": 9000]) == .progress(path: "/a", percent: 100, doneMs: 3000, durationMs: 9000)
+          || TranscribeEvent.from("progress", ["path": "/a", "percent": 500, "done_ms": 3000, "duration_ms": 9000]) == .progress(path: "/a", percent: nil, doneMs: 3000, durationMs: 9000),
+          "udalosť progress: percentá mimo rozsahu sa nezobrazia ako viac než 100")
+    check(TranscribeEvent.from("progress", ["path": "/a", "percent": NSNull(), "done_ms": 1000]) == .progress(path: "/a", percent: nil, doneMs: 1000, durationMs: nil),
+          "udalosť progress: bez dĺžky média sa percentá neudávajú")
+    check(TranscribeEvent.from("progress", ["path": "/a", "percent": 50, "done_ms": -5, "duration_ms": -1]) == .progress(path: "/a", percent: 50, doneMs: 0, durationMs: nil),
+          "udalosť progress: záporné čísla sa zahodia")
+    check(TranscribeEvent.from("failed", ["path": "/a", "cancelled": 1, "message": "x", "saved": ["segments": 2, "done_ms": 4000]]) == .failed(path: "/a", cancelled: false, message: "x", saved: (2, 4000), isPartial: false),
+          "udalosť failed: cancelled len ako bool, uložený stav s počtom segmentov")
+    check(TranscribeEvent.from("failed", ["cancelled": true, "saved": ["segments": 0, "done_ms": 0]]) == .failed(path: "", cancelled: true, message: "", saved: nil, isPartial: false),
+          "udalosť failed: prázdny uložený stav sa neráta")
+    check(TranscribeEvent.from("finished", ["path": "/a", "outputs": ["/a.txt", "relative.txt", 5, "/b\u{0}c"]]) == .finished(path: "/a", outputs: ["/a.txt"]),
+          "udalosť finished: len absolútne cesty bez nulového znaku")
+    check(TranscribeEvent.from("saved", ["path": "/a", "segments": 4, "done_ms": 8000, "duration_ms": 20000, "tag": 7]) == .saved(path: "/a", segments: 4, doneMs: 8000, durationMs: 20000, tag: 7, message: "")
+          && TranscribeEvent.from("saved", ["path": "/a", "tag": 2, "message": "bad\u{7} model"]) == .saved(path: "/a", segments: 0, doneMs: 0, durationMs: nil, tag: 2, message: "bad model")
+          && TranscribeEvent.from("partial", ["path": "/a", "outputs": ["/a (čiastočný).txt"], "segments": 2]) == .partial(path: "/a", outputs: ["/a (čiastočný).txt"], segments: 2)
+          && TranscribeEvent.from("mystery", [:]) == nil && TranscribeEvent.from("error", ["message": "m\u{7}"]) == .error("m"), "udalosti saved, partial, error a neznáma")
+    check(TranscribeEvent.from("models", ["models": [["path": "/m/ggml-tiny.bin", "name": "ggml-tiny.bin", "english_only": false], ["path": "relative"], 7], "whisper_cli": true])
+          == .models([.init(path: "/m/ggml-tiny.bin", name: "ggml-tiny.bin", englishOnly: false)], whisper: true, ffmpeg: false), "udalosť models: neplatné položky sa zahodia")
+    check(Transcribe.clock(0) == "0:00" && Transcribe.clock(187_000) == "3:07" && Transcribe.clock(3_723_000) == "1:02:03" && Transcribe.clock(-5) == "0:00", "čas v okne")
+    check(Transcribe.progressNote(percent: 42, doneMs: 0, last: "  veta   s\nmedzerami ") == "42 % · veta s medzerami"
+          && Transcribe.progressNote(percent: nil, doneMs: 65_000, last: "") == "1:05", "text priebehu v Prenosoch")
+    let opts = TranscribeOptions(model: "/m/ggml-tiny.bin", language: "sk", translate: true, formats: ["txt", "srt"], resume: true, resumable: ["/a"])
+    let ra = opts.request(path: "/a"), rb = opts.request(path: "/b")
+    check((ra["cmd"] as? String) == "start" && (ra["resume"] as? Bool) == true && (rb["resume"] as? Bool) == false && (ra["language"] as? String) == "sk"
+          && (ra["translate"] as? Bool) == true && (ra["formats"] as? [String]) == ["txt", "srt"] && (ra["state_dir"] as? String) == Transcribe.stateBase,
+          "požiadavka start: pokračovanie len pre súbory s uloženým stavom, jazyk, preklad a formáty")
+    let rs = opts.request("saved", path: "/a", tag: 4)
+    check((rs["cmd"] as? String) == "saved" && (rs["tag"] as? Int) == 4 && rs["resume"] == nil && CastClient.encode(ra) != nil, "požiadavka saved a kódovanie do JSON riadku")
+
+    guard let python = TerminalCommand.python() else {
+        print("preskočené: bez Pythonu 3 sa nedá skúsiť jadro ani falošný motor")
+        exit(failed == 0 ? 0 : 1)
+    }
+    var root = ProcessInfo.processInfo.environment["RSC_ROOT"] ?? ""
+    if root.isEmpty || !fm.fileExists(atPath: root + "/linux/rscc.py") {
+        root = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
+    }
+    if !fm.fileExists(atPath: root + "/linux/rscc.py") { root = fm.currentDirectoryPath }
+    let linux = root + "/linux"
+    if fm.fileExists(atPath: linux + "/rscc.py") {
+        // Zhoda zoznamov s jadrom (linux/rsc_transcribe.py).
+        let probe = Process()
+        probe.executableURL = URL(fileURLWithPath: python)
+        probe.arguments = ["-I", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); import rsc_transcribe as r; print(json.dumps({'l': r.LANGUAGES, 'f': list(r.FORMATS)}))", linux]
+        let pipe = Pipe()
+        probe.standardOutput = pipe
+        probe.standardError = FileHandle.nullDevice
+        try? probe.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        probe.waitUntilExit()
+        let info = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let pyLanguages = info?["l"] as? [String: String] ?? [:]
+        check(!pyLanguages.isEmpty && Dictionary(uniqueKeysWithValues: Transcribe.languages.map { ($0.code, $0.name) }) == pyLanguages, "zoznam jazykov v appke sa zhoduje s jadrom (linux/rsc_transcribe.py)")
+        check((info?["f"] as? [String]) == Transcribe.formats, "zoznam formátov výstupu sa zhoduje s jadrom")
+
+        // Skutočný `rscc transcribe-serve` s falošným whisper-cli (skript v Pythone): segmenty naživo, Stop, pokračovanie.
+        let bin = base + "/bin"
+        try? fm.createDirectory(atPath: bin, withIntermediateDirectories: true)
+        let fakeCli = """
+        #!\(python)
+        import sys, time
+        args = sys.argv[1:]
+        off = int(args[args.index("-ot") + 1]) if "-ot" in args else 0
+        for s, e, t in ((0, 2000, "Prva veta."), (2000, 4000, "Druha veta."), (4000, 6000, "Tretia veta."), (6000, 8000, "Stvrta veta.")):
+            if s >= off:
+                print("[00:00:%02d.%03d --> 00:00:%02d.%03d]   %s" % (s // 1000, s % 1000, e // 1000, e % 1000, t), flush=True)
+                time.sleep(0.35)
+        """
+        try? fakeCli.write(toFile: bin + "/whisper-cli", atomically: true, encoding: .utf8)
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin + "/whisper-cli")
+        let model = base + "/ggml-tiny.bin"
+        try? Data([0x6c, 0x6d, 0x67, 0x67] + [UInt8](repeating: 0, count: 64)).write(to: URL(fileURLWithPath: model))
+        let audio = base + "/hlas.wav"
+        try? Data("RIFF".utf8 + [UInt8](repeating: 0, count: 500)).write(to: URL(fileURLWithPath: audio))
+        let oldPath = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+        setenv("PATH", bin + ":" + oldPath, 1)
+        defer { setenv("PATH", oldPath, 1) }
+        let state = base + "/state"
+        if let c = TranscribeConnection(arguments: [linux + "/rscc.py", "transcribe-serve"], executable: python) {
+            var events: [TranscribeEvent] = []
+            c.onEvent = { events.append($0) }
+            do { try c.launch() } catch { check(false, "rscc transcribe-serve sa nespustil \(error)") }
+            c.send(["cmd": "models"])
+            spin(25) { events.contains { if case .models = $0 { return true } else { return false } } }
+            var gotModels = false
+            for case .models(_, let whisper, _) in events { gotModels = whisper }
+            check(gotModels, "rscc transcribe-serve: udalosť models vidí falošný whisper-cli")
+            events.removeAll()
+            c.send(["cmd": "bogus"])
+            c.send(["cmd": "start", "path": "relative.wav", "model": model])
+            c.send(["cmd": "start", "path": audio, "model": base + "/missing.bin"])
+            c.send(["cmd": "start", "path": audio, "model": model, "language": "klingon"])
+            c.send(["cmd": "start", "path": base, "model": model])
+            spin(15) { events.count >= 5 }
+            check(events.count == 5 && events.allSatisfy { if case .error = $0 { return true } else { return false } }, "rscc transcribe-serve: zlé požiadavky dajú udalosť error")
+            events.removeAll()
+            c.send(["cmd": "saved", "path": audio, "model": model, "state_dir": state, "tag": 7])
+            spin(10) { !events.isEmpty }
+            check(events.first == .saved(path: audio, segments: 0, doneMs: 0, durationMs: nil, tag: 7, message: ""), "rscc transcribe-serve: bez uloženého stavu saved = 0")
+            events.removeAll()
+            c.send(TranscribeOptions(model: model, language: "sk", formats: ["txt", "srt"]).request(path: audio).merging(["state_dir": state]) { $1 })
+            spin(15) { events.filter { if case .segment = $0 { return true } else { return false } }.count >= 2 }
+            c.cancel()
+            spin(15) { events.contains { if case .failed = $0 { return true } else { return false } } }
+            var segs: [String] = []
+            var stopped: (Bool, Int)?
+            for event in events {
+                if case .segment(_, _, _, _, let text) = event { segs.append(text) }
+                if case .failed(_, let cancelled, _, let saved, _) = event { stopped = (cancelled, saved?.segments ?? 0) }
+            }
+            check(segs.count >= 2 && segs[0] == "Prva veta." && stopped?.0 == true && (stopped?.1 ?? 0) >= 2, "rscc transcribe-serve: segmenty naživo, Stop uloží hotové (\(segs.count) segmentov)")
+            events.removeAll()
+            c.send(TranscribeOptions(model: model, language: "sk", formats: ["txt", "srt"]).request("partial", path: audio).merging(["state_dir": state]) { $1 })
+            spin(15) { events.contains { if case .partial = $0 { return true } else { return false } } }
+            var partialOutputs: [String] = []
+            for case .partial(_, let outputs, _) in events { partialOutputs = outputs }
+            check(partialOutputs.map { ($0 as NSString).lastPathComponent } == ["hlas (čiastočný).txt", "hlas (čiastočný).srt"], "rscc transcribe-serve: partial zapíše čiastočný .txt a .srt vedľa originálu")
+            events.removeAll()
+            var resumeOptions = TranscribeOptions(model: model, language: "sk", formats: ["txt", "srt"], resume: true, resumable: [audio])
+            resumeOptions.translate = false
+            c.send(resumeOptions.request(path: audio).merging(["state_dir": state]) { $1 })
+            spin(30) { events.contains { if case .finished = $0 { return true } else { return false } } }
+            var indexes: [Int] = []
+            var outputs: [String] = []
+            for event in events {
+                if case .segment(_, let index, _, _, _) = event { indexes.append(index) }
+                if case .finished(_, let o) = event { outputs = o }
+            }
+            check(indexes == [0, 1, 2, 3] && outputs.map { ($0 as NSString).lastPathComponent } == ["hlas.txt", "hlas.srt"], "rscc transcribe-serve: pokračovanie dokončí všetky štyri segmenty bez zdvojenia")
+            check((try? String(contentsOfFile: base + "/hlas.txt", encoding: .utf8)) == "Prva veta.\nDruha veta.\nTretia veta.\nStvrta veta.\n", "rscc transcribe-serve: výsledný .txt")
+            check(((try? fm.contentsOfDirectory(atPath: state + "/transcribe")) ?? ["x"]).isEmpty, "po dokončení v priečinku stavov nič nezostalo")
+            // Odkaz namiesto priečinka so stavmi sa odmietne (nikdy sa doň nezapisuje).
+            let evil = base + "/evil", target = base + "/elsewhere"
+            try? fm.createDirectory(atPath: evil, withIntermediateDirectories: true)
+            try? fm.createDirectory(atPath: target, withIntermediateDirectories: true)
+            try? fm.createSymbolicLink(atPath: evil + "/transcribe", withDestinationPath: target)
+            events.removeAll()
+            c.send(opts.request("saved", path: audio, tag: 1).merging(["state_dir": evil, "model": model]) { $1 })
+            spin(10) { !events.isEmpty }
+            check(events.contains { if case .saved(_, 0, _, _, 1, let message) = $0 { return !message.isEmpty } else { return false } }
+                  && ((try? fm.contentsOfDirectory(atPath: target)) ?? ["x"]).isEmpty, "rscc transcribe-serve: odkaz namiesto priečinka so stavmi sa odmietne")
+            // Chybná voľba v `saved` vždy dostane odpoveď s textom chyby (inak by sa dialóg zasekol na „Kontrolujem…“).
+            let broken = base + "/ggml-broken.bin"
+            try? Data("<html>404</html>".utf8).write(to: URL(fileURLWithPath: broken))
+            events.removeAll()
+            c.send(["cmd": "saved", "path": audio, "model": broken, "state_dir": state, "tag": 11])
+            c.send(["cmd": "saved", "path": base + "/missing.wav", "model": model, "state_dir": state, "tag": 12])
+            c.send(["cmd": "saved", "path": audio, "model": model, "language": "klingon", "state_dir": state, "tag": 13])
+            spin(15) { events.count >= 3 }
+            var replies: [Int: String] = [:]
+            for case .saved(_, 0, _, _, let tag, let message) in events { replies[tag] = message }
+            check(Set(replies.keys) == [11, 12, 13] && replies.values.allSatisfy { !$0.isEmpty }, "rscc transcribe-serve: saved s chybnou voľbou (poškodený model, chýbajúci súbor, zlý jazyk) odpovie s chybou")
+            // Ten istý súbor naraz neprepisujú dve úlohy: zámok jadra (flock) drží aj Mac (starý jednoduchý prepis) a naopak.
+            let lockBase = base + "/lockbase"
+            let holder = Process()
+            holder.executableURL = URL(fileURLWithPath: python)
+            holder.arguments = ["-I", "-c", "import sys, time; sys.path.insert(0, sys.argv[1]); import rsc_transcribe as r; l = r.SourceLock(sys.argv[2], sys.argv[3]).acquire(); print('held', flush=True); time.sleep(60)", linux, lockBase, audio]
+            let heldPipe = Pipe()
+            holder.standardOutput = heldPipe
+            try? holder.run()
+            _ = heldPipe.fileHandleForReading.availableData
+            Transcribe.lockBaseOverride = lockBase
+            check(Transcribe.lockSource(audio) == nil, "zámok: súbor, ktorý prepisuje jadro v Pythone, Mac neprepíše naraz")
+            holder.terminate()
+            holder.waitUntilExit()
+            let mine = Transcribe.lockSource(audio)
+            check(mine != nil && Transcribe.lockSource(audio) == nil, "zámok: po zániku držiteľa ho Mac získa a druhý pokus je odmietnutý")
+            if let mine { Transcribe.unlockSource(audio, mine) }
+            check(((try? fm.contentsOfDirectory(atPath: lockBase + "/transcribe")) ?? ["x"]).isEmpty, "zámok: po uvoľnení nezostane súbor zámku")
+            Transcribe.lockBaseOverride = nil
+            c.close()
+            spin(3) { !c.isRunning }
+            check(!c.isRunning, "rscc transcribe-serve skončí po quit")
+        } else { check(false, "TranscribeConnection sa nevytvorila") }
+    } else {
+        print("preskočené: linux/rscc.py sa nenašiel (RSC_ROOT)")
+    }
+
+    // Falošný motor: fronta, segmenty, priebeh, výsledok, Stop bežiaceho aj čakajúceho súboru, pokračovanie.
+    let log = base + "/requests.log"
+    let script = base + "/fake_transcribe.py"
+    let fake = """
+    import sys, json
+    def out(o):
+        sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+    log = open(sys.argv[1], "a")
+    req_path = ""
+    for line in sys.stdin:
+        log.write(line); log.flush()
+        req = json.loads(line)
+        cmd = req.get("cmd")
+        if cmd == "start":
+            p = req["path"]
+            req_path = p
+            out({"event": "segment", "path": p, "index": 0, "start": 0, "end": 2000, "text": "prva"})
+            if p.endswith("quick.wav"):
+                out({"event": "progress", "path": p, "percent": 50, "done_ms": 2000, "duration_ms": 4000})
+                out({"event": "segment", "path": p, "index": 1, "start": 2000, "end": 4000, "text": "druha"})
+                out({"event": "finished", "path": p, "outputs": [p + ".txt", p + ".srt"]})
+            else:
+                out({"event": "progress", "path": p, "percent": 25, "done_ms": 2000, "duration_ms": 8000})
+        elif cmd == "stop":
+            out({"event": "failed", "path": req_path, "cancelled": True, "message": "Prepis zrušený.", "saved": {"segments": 1, "done_ms": 2000}})
+        elif cmd == "quit":
+            break
+    """
+    try? fake.write(toFile: script, atomically: true, encoding: .utf8)
+    TranscribeConnection.testCommand = (python, ["-I", script, log])
+    defer { TranscribeConnection.testCommand = nil }
+    var made: [[String]] = []
+    var shown: [TranscribeSession] = []
+    let controller = TranscribeController.shared
+    controller.showWindow = { shown.append($0) }
+    let before = ShredTasks.all.count
+    let sessions = controller.enqueue(paths: [base + "/quick.wav", base + "/slow.wav", base + "/third.wav"],
+                                     options: TranscribeOptions(model: "/m/ggml-tiny.bin", language: "sk", formats: ["txt", "srt"])) { made.append($0) }
+    let tasks = Array(ShredTasks.all.dropFirst(before))
+    check(tasks.count == 3 && sessions.count == 3 && tasks.allSatisfy { $0.isMedia && $0.isQuick && $0.extraWhileActive && $0.extraAction != nil } && tasks[0].title == L("Prepisujem: „quick.wav“"),
+          "fronta: jeden riadok v Prenosoch na súbor s tlačidlom Zobraziť prepis")
+    check(shown.count == 1 && shown[0] === sessions[0], "okno stavu sa ukáže pri prvom súbore dávky")
+    spin(15) { if case .succeeded = tasks[0].state { return tasks[1].note.hasPrefix("25 %") } else { return false } }
+    if case .succeeded = tasks[0].state {
+        check(tasks[0].done == 100 && (tasks[0].resultText ?? "").hasPrefix(L("Prepísané: quick.wav.txt")) && made == [[base + "/quick.wav.txt", base + "/quick.wav.srt"]], "prvý súbor: výsledok a zoznam vzniknutých súborov")
+        check(sessions[0].state == .finished && sessions[0].segments.map(\.text) == ["prva", "druha"] && sessions[0].text == "prva\ndruha\n", "prvý súbor: relácia má všetky segmenty a čistý text")
+    } else { check(false, "prvý súbor sa nedokončil: \(tasks[0].statusText)") }
+    check(tasks[1].isActive && tasks[1].note.hasPrefix("25 %") && tasks[1].done == 25 && tasks[2].isActive && tasks[2].note == L("Čaká na rad…") && sessions[2].state == .waiting,
+          "druhý súbor beží s priebehom a segmentmi, tretí čaká na rad (jeden naraz)")
+    check(sessions[1].segments.map(\.text) == ["prva"] && sessions[1].percent == 25 && sessions[1].durationMs == 8000, "druhý súbor: relácia má doterajšie segmenty a priebeh")
+    tasks[2].cancel()
+    spin(5) { !tasks[2].isActive }
+    check({ if case .cancelled = tasks[2].state { return true } else { return false } }() && tasks[1].isActive && sessions[2].state == .stopped, "Stop čakajúceho súboru: zruší sa bez spustenia, bežiaci ide ďalej")
+    tasks[1].cancel()
+    spin(10) { !tasks[1].isActive }
+    check({ if case .cancelled = tasks[1].state { return true } else { return false } }() && sessions[1].state == .stopped
+          && tasks[1].statusText == L("Zastavené – prepis sa uložil (1 segmentov). Môžete v ňom pokračovať."), "Stop bežiaceho súboru: motor uloží stav a riadok to povie")
+    spin(3) { false }
+    let requests = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    let starts = requests.filter { ($0["cmd"] as? String) == "start" }
+    check(starts.count == 2 && (starts[0]["path"] as? String) == base + "/quick.wav" && (starts[1]["path"] as? String) == base + "/slow.wav"
+          && starts.allSatisfy { ($0["model"] as? String) == "/m/ggml-tiny.bin" && ($0["language"] as? String) == "sk" && ($0["resume"] as? Bool) == false && ($0["formats"] as? [String]) == ["txt", "srt"] },
+          "motor dostal požiadavky start len pre 2 súbory (tretí sa nikdy nespustil)")
+    // Pokračovanie zastaveného súboru: nová úloha so stavom „resume“ len pre ten súbor.
+    controller.resume(sessions[1]) { _ in }
+    func startRequests() -> [[String: Any]] {
+        ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }.filter { ($0["cmd"] as? String) == "start" }
+    }
+    spin(10) { startRequests().count >= 3 }
+    let again = startRequests()
+    check(again.count == 3 && (again[2]["resume"] as? Bool) == true && (again[2]["path"] as? String) == base + "/slow.wav", "Pokračovať: nová požiadavka start s resume")
+    ShredTasks.all.last?.cancel()
+    spin(5) { !(ShredTasks.all.last?.isActive ?? false) }
+    check(sessions[0].isRunning == false, "relácie dokončených súborov nie sú v behu")
+    ShredTasks.removeFinished()
     exit(failed == 0 ? 0 : 1)
 }
 // Posielanie do TV: klient protokolu JSON riadkov proti falošnému podprocesu, výber a príprava položiek: --cast-selftest

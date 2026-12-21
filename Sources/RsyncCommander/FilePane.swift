@@ -2549,7 +2549,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         entry(L("Spočítať veľkosť priečinka"), #selector(computeFolderSizes),
               enabled: rows.contains { entries[$0].isDirectory })
         entry(L("Čo zaberá miesto…"), #selector(contextSpaceUsage))
-        entry(L("Poslať do TV alebo projektora…"), #selector(sendToTV), enabled: !rows.isEmpty)
+        if !Features.isMenuHidden("tv") { entry(L("Poslať do TV alebo projektora…"), #selector(sendToTV), enabled: !rows.isEmpty) }
         if isPlainFolder, let quick = quickActionsMenu(rows.map { entries[$0] }) {
             let item = NSMenuItem(title: L("Rýchle akcie"), action: nil, keyEquivalent: "")
             item.submenu = quick
@@ -2562,7 +2562,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         let listFile = rows.count == 1 && !entries[rows.first!].isDirectory && Checksum.isListFile(entries[rows.first!].name)
         entry(listFile ? L("Overiť kontrolné súčty…") : L("Kontrolné súčty…"), #selector(contextChecksums),
               enabled: !rows.isEmpty && (!isRemote || rows.contains { !entries[$0].isDirectory }))
-        if AI.showInMenu {
+        if AI.showInMenu, !Features.isMenuHidden("ai") {
             let item = NSMenuItem(title: "AI", action: nil, keyEquivalent: "")
             let sub = NSMenu()
             func add(_ title: String, _ action: Selector, _ enabled: Bool) {
@@ -2657,7 +2657,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 enabled: !needsOffice && !(pdfSources.count == 1 && QuickActions.isPDF(pdfSources[0])), to: menu)
         }
         let pdfs = files.filter(QuickActions.isPDF)
-        if !pdfs.isEmpty {
+        if !pdfs.isEmpty, !Features.isMenuHidden("pdf") {
             let sub = NSMenu()
             sub.autoenablesItems = false
             let n = pdfs.count > 1 ? " (\(pdfs.count))" : ""
@@ -2677,18 +2677,18 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             menu.addItem(item)
         }
         let ocrSources = files.filter { QuickActions.isImage($0) || QuickActions.isPDF($0) }
-        if !ocrSources.isEmpty {
+        if !ocrSources.isEmpty, !Features.isMenuHidden("ocr") {
             add(ocrSources.count > 1 ? L("Rozpoznať text (\(ocrSources.count))") : L("Rozpoznať text"),
                 #selector(quickRecognize(_:)), ocrSources, to: menu)
         }
         let audio = files.filter(Whisper.isAudio)
-        if !audio.isEmpty {
+        if !audio.isEmpty, !Features.isMenuHidden("transcribe") {
             add(audio.count > 1 ? L("Prepísať reč na text (\(audio.count))") : L("Prepísať reč na text"),
                 #selector(quickTranscribe(_:)), audio, to: menu)
         }
         // Preložiť…: len keď sú všetky označené položky súbory na preklad; bez Ollamy a modelu je vypnutá a pod ňou je návod.
         let translatable = files.filter(Translate.isTranslatable)
-        if !translatable.isEmpty, translatable.count == selected.count {
+        if !translatable.isEmpty, translatable.count == selected.count, !Features.isMenuHidden("translate") {
             if menu.items.last.map({ !$0.isSeparatorItem }) == true { menu.addItem(.separator()) }
             let state = TranslateUI.menuState()
             add((translatable.count > 1 ? L("Preložiť (\(translatable.count))…") : L("Preložiť…")) + state.suffix,
@@ -2696,7 +2696,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             if !state.ready { add(L("Ako nainštalovať prekladač…"), #selector(quickTranslateHelp(_:)), nil, to: menu) }
             menu.addItem(.separator())
         }
-        if selected.count == 1, files.count == 1, MKV.isSupported(files[0]) {
+        if Features.isMenuHidden("mkv") {
+            // Skupina Filmy a titulky je vypnutá v okne Funkcie a doplnky.
+        } else if selected.count == 1, files.count == 1, MKV.isSupported(files[0]) {
             add(L("Zvukové stopy a titulky…"), #selector(quickMKV(_:)), files[0], to: menu)
         } else if files.count > 1, files.count == selected.count, files.allSatisfy(MKV.isSupported) {
             add(L("Zvukové stopy a titulky (\(files.count))…"), #selector(quickMKVBatch(_:)), files, to: menu)
@@ -2773,11 +2775,30 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     @objc private func quickTranscribe(_ sender: NSMenuItem) {
         guard let paths = sender.representedObject as? [String] else { return }
-        runQuickAction { try Whisper.transcribe(paths) }
+        // whisper.cpp s modelom: okno s voľbami (model, jazyk, výstup, preklad) a prepis s textom naživo, Stop a Pokračovať.
+        // Inak (len OpenAI whisper, alebo nič z toho) ostáva jednoduchý prepis do .txt a vysvetlenie, čo chýba.
+        guard case .some(.cpp) = Whisper.engine().engine else {
+            runQuickAction { try Whisper.transcribe(paths) }
+            return
+        }
+        let folder = path
+        TranscribeUI.begin(paths: paths, window: window) { [weak self] made in
+            guard let self, self.path == folder else { return }
+            self.reload()
+            self.table.deselectAll(nil)
+            self.select(names: Set(made.map { ($0 as NSString).lastPathComponent }))
+            self.updateFooter()
+            self.onSelectionChange?()
+        }
     }
 
     @objc private func quickTranslate(_ sender: NSMenuItem) {
         guard let files = sender.representedObject as? [String] else { return }
+        startTranslate(files)
+    }
+
+    /// Okno Preložiť… pre tieto súbory (z rýchlej akcie aj z menu AI); po skončení sa panel obnoví a vyberie nové súbory.
+    func startTranslate(_ files: [String]) {
         let folder = path
         TranslateUI.begin(paths: files, window: window) { [weak self] made in
             guard let self, self.path == folder else { return }

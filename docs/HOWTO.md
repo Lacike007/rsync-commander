@@ -37,6 +37,7 @@ Step-by-step recipes for common tasks.
 - [AI: Claude, ChatGPT, Gemini, Copilot and an AI agent](#ai-claude-chatgpt-gemini-copilot-and-an-ai-agent)
   - [Rsync Commander as a tool for AI (MCP)](#rsync-commander-as-a-tool-for-ai-mcp)
 - [Open an archive like a folder](#open-an-archive-like-a-folder)
+- [Features and add-ons](#features-and-add-ons)
 - [Helper tools](#helper-tools)
 - [Rename several items at once](#rename-several-items-at-once)
 - [Terminal in the open folder](#terminal-in-the-open-folder)
@@ -1089,7 +1090,11 @@ The commander talks to whatever listens on `127.0.0.1:11434`, so on a computer s
   ```
 
 - **Speed:** short neighbouring lines (for example a table of contents) are sent together, so they go faster.
-- **From the window (macOS, Linux, Windows):** right-click a file → Quick Actions → **Translate…** (srt, vtt, txt, md, docx, odt, epub). The dialog sets the target and source language, tone, model and glossary; each file gets its own row in Transfers with the progress, the last translated sentence and a remaining-time estimate (files are translated one at a time). When Ollama is not running or no model is installed, the item is disabled and **How to Install the Translator…** below it shows the steps (on the Mac it opens **Helper Tools**, where Ollama and the translation model are listed separately; the dialog has no glossary on the Mac yet, `rscc translate --glossary` has). **Stop** saves the unfinished translation; the next **Translate…** of the same file into the same language offers **Continue** or **Start Over**. Ollama and the model are also listed in **Helper Tools**; if you want more, there is the separate program [Perfect Offline Translator](https://offlinetranslator.app).
+- **From the window (macOS, Linux, Windows):** right-click a file → Quick Actions → **Translate…** (srt, vtt, txt, md, docx, odt, epub). The dialog sets the target and source language, tone, model and glossary; each file gets its own row in Transfers with the progress, the last translated sentence and a remaining-time estimate (files are translated one at a time). When Ollama is not running or no model is installed, the item is disabled and **How to Install the Translator…** below it shows the steps (on the Mac it opens **Helper Tools**, where Ollama and the translation model are listed separately). **Stop** saves the unfinished translation; the next **Translate…** of the same file into the same language offers **Continue** or **Start Over**. Ollama and the model are also listed in **Helper Tools**; if you want more, there is the separate program [Perfect Offline Translator](https://offlinetranslator.app).
+- **From the AI menu:** **AI → Translate…** does the same for the files selected in the active pane (disabled with the note “(needs Ollama and a model)” and followed by **How to Install the Translator…** when Ollama or a model is missing). The right-click quick action stays as it was.
+- **Any language pair:** the dialog has **Translate to** and **From language** (default *Automatic*), so English → French or German → Slovak work the same as anything → Slovak. There are 51 languages (those of the TranslateGemma models; regional variants such as `pt-br` or `zh-tw` work in `rscc translate --to`), and their names are shown in the language of the app. When the chosen model is not known to support the source or target language, the dialog shows a note (it never blocks); Hy-MT3 is marked as “languages not known” because the catalog has no list for it.
+- **Glossary in the window:** **Glossary (optional)** → **Choose…** takes a file `source = target` per line (as above); it is checked right away and an error is shown under the field.
+- **Settings → AI → Translation:** shows whether Ollama is running, not running or not installed, the installed models, the recommendation for the memory of this computer and a catalog of models with disk and RAM needs, supported languages and the command to install each one (`ollama pull …` with a **Copy** button; the app never downloads models itself), plus a link to ollama.com. Here you also choose the **default model, target language and tone**; the Translate… dialog starts with them.
 - **Saved continuously:** the translation is saved after every finished request, so an app quit, a crash or a power loss loses at most the request in flight. **Translate…** on the same file and language then offers **Continue**. In the terminal: `rscc translate FILE --to sk --resume`.
 - **Save what is done so far:** after **Stop** (button in the row in Transfers, or in the **Translate…** dialog) **Save Translation So Far…** writes a real file next to the original, for example `contract (sk, čiastočný).docx` (the word means "partial"): translated segments are in place, the rest stays in the original language. Nothing is overwritten (a taken name gets a number), the saved state stays, so **Continue** still works and the final file is not affected. In the terminal: `rscc translate FILE --to sk --save-partial`.
 
@@ -1115,6 +1120,17 @@ Apple M4, 24 GB RAM, Ollama 0.40.25, English → Slovak:
 
 Speed depends on your computer; a strong GPU helps a lot. **We welcome your own results** (computer, RAM/GPU, model, language pair, time, how good it was) as an [issue](https://github.com/Lacike007/rsync-commander/issues/new/choose) in the project repository or by e-mail to <rsynccommander.relapse181@passmail.net>.
 
+## Speech to text with live saving
+
+**Transcribe Speech to Text** (right-click an audio or video file → Quick Actions) turns speech into text on this computer with [whisper.cpp](https://github.com/ggml-org/whisper.cpp); nothing is sent to the internet. On the Mac whisper.cpp and a model are managed in **Helper Tools** and **Settings → AI → Speech to Text**; on Linux and Windows install `whisper-cli` and a `ggml-*.bin` model yourself.
+
+- **Settings first:** the dialog asks for the **model** (the installed ones, the default is preselected and a line says which model will be used, with a note on speed and quality), the **language** (**Automatic** or a specific one), the **output** (`.txt`, optionally `.srt` and `.vtt` subtitles with times) and **Translate speech into English** (whisper's built-in translation; only multilingual models, off by default).
+- **Live window and Transfers:** every file gets a row in Transfers (files go one at a time) and a window with the text so far, which scrolls, can be selected and has **Copy**. The percentage is computed from the end of the last segment and the length of the file; when the length is unknown, no percentage is shown. **Show Transcript** in the row reopens the window.
+- **Saved continuously:** each finished segment is saved at once to a private folder of the app, so quitting, a crash or a power loss loses at most the segment in flight. **Stop** keeps everything; the next **Transcribe…** of the same file with the same model and language offers **Continue** (whisper starts again from the last finished segment) or **Start Over**. If the source file changed (size or date), the saved state is not used.
+- **Save what is done so far:** **Save Transcript So Far…** writes `lecture (čiastočný).txt` (the word means "partial") next to the original and overwrites nothing; the state stays, so **Continue** still works.
+- **Safe with hostile audio:** the text is plain text only, control characters are removed, line and total length are limited, and nothing is passed to a shell. Stop and quit end the whole process, including whisper's helpers.
+- **Terminal:** `rscc transcribe lecture.mp3 --language sk --format txt,srt` (also `--model`, `--translate`, `--json`, `--resume`, `--save-partial`, `--models`); see `man rscc`.
+
 ## Open an archive like a folder
 
 Press **Enter** (or double-click) on an archive – zip, tar, tar.gz / bz2 / xz / zst, 7z, rar,
@@ -1131,6 +1147,18 @@ the usual keys; the `..` row at the top leaves the archive.
   `brew install sevenzip`. Without it, Enter on an `.arj` opens it in its default app.
 - An archive inside an archive is not entered; copy it out first.
 
+## Features and add-ons
+
+The app can do a lot, and you do not have to use everything. **Help → Features and Add-ons…** (also in the app menu on the Mac, in the menu bar icon's menu, as a button in **Helper Tools**, and on the last card of the getting-started tips) opens one window with the features **grouped by what you want to do**: speech to text, file translation, PDF tools, films and subtitles, documents to PDF, archives, sending to a TV, text recognition, HEIC photos, USB sticks and disks (Linux), network disks and passwords (Linux) and the AI assistant. Groups that do not exist on your system (for example HEIC photos on the Mac) are not listed.
+
+Each group shows what it gives you in one sentence, whether it is **ready** or what is **missing**, the approximate download size where it is known, and the programs outside the app it uses with their licence where the project states it (none of them is part of the app). Then:
+
+- **Install** appears only where the system has a safe automatic way the app already uses: Homebrew in Terminal on the Mac, winget in a console window (and the whisper.cpp installer in Settings) on Windows, the system's password window with `apt` on Linux. It first shows you **the exact command**; nothing is installed until you confirm.
+- **How to do it by hand** lists the same command (or the program's own website, https only) for every missing part. Models (speech to text, translation) are never downloaded silently: **Model Settings…** leads to the Settings tab where you choose and download them.
+- **Show in menus** (groups that have menu items) turns the group's menu items and quick actions off – they are hidden, not just greyed out – so you get a simpler app. The setting is stored per computer; come back to this window to turn them on again.
+
+On Windows the installer has a page **What do you want to use?** with the same groups (all ticked by default). The installer installs nothing extra: it only remembers the choice; at the first start the app hides the groups you did not tick from its menus and, if you left some out, opens this window with your choices marked. Silent installs, the one-click update and winget do not show the page and never change your settings.
+
 ## Helper tools
 
 **Helper Tools…** in the app menu, in the menu bar icon's menu and in Settings lists the
@@ -1138,8 +1166,7 @@ tools the app relies on – rsync, ssh, tar, 7-Zip, Homebrew – and the optiona
 ffmpeg for speech to text and for video details in the info window; on Linux also udisks2, exfatprogs, dosfstools and ntfs-3g for erasing or renaming a stick, card or external disk) with what each
 is for, whether it is installed, and the command that installs it. Optional tools are not bundled – the app uses them
 only when they are installed. Run the command in Terminal and press
-**Check Again**. The window opens by itself once, on first launch, if something recommended
-is missing.
+**Check Again**. The window opens by itself once, on first launch, only if rsync or ssh is missing or too weak; everything optional is chosen in [Features and add-ons](#features-and-add-ons) instead.
 
 Each installed tool also shows its **version**. A tool below the minimum the app can work with (for example
 Ghostscript before 10.03.1, which has known holes in its safe mode) is flagged as too old. **Update** uses
@@ -1227,6 +1254,16 @@ Works with TVs and projectors that understand DLNA/UPnP and with Chromecast (als
 6. Press **Stop** when you are done. Until then the computer serves the files and stays awake; after Stop nothing listens any more.
 
 The operating system may ask to allow incoming connections (Mac: for Python; Windows: for the app). Allow it, otherwise the TV cannot fetch the file. On the Mac, casting needs Python 3 (`brew install python` or `xcode-select --install`).
+
+### What "Convert for TV" does for a Chromecast
+
+A Chromecast plays far less than a DLNA TV, so the app converts what it cannot play. The converted picture is always **H.264 High, 8-bit, at most 1920×1080** (smaller videos are not enlarged, 4K films are scaled down; above 60 frames per second the rate is capped, for 4K sources at 30) with **stereo AAC** sound; it needs ffmpeg. A 4K HDR film (HDR10, Dolby Vision, HLG) is turned into an ordinary SDR picture (BT.709). Chromecast models known to play 4K (Ultra, Google TV) may get an H.264/HEVC file in MP4 untouched, but converted files are always the safe 1080p, and an unknown model is treated as a plain Chromecast. The app measures the speed first; if the conversion would be slower than playing, it picks a faster setting (or the hardware encoder on a Mac) and says so in the status line. If ffmpeg lacks the `zscale` filter, the colours of HDR films may be a little less accurate (the status line tells you). The first audio track is sent; subtitles are not burned in.
+
+If the device refuses a file, the window shows "The device rejected the file", what was tried and what to do. A text log of every send (device, file name, the decision with the ffmpeg arguments, status changes, errors; never addresses with tokens) is saved, one file per send, the last 20 are kept:
+
+- Mac: `~/Library/Logs/RsyncCommander/cast/`
+- Linux: `~/.local/state/rsynccommander/logs/cast/`
+- Windows: `%LOCALAPPDATA%\Rsync Commander\Logs\cast\`
 
 ### Projector without a network
 

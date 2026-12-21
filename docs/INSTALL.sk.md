@@ -198,6 +198,41 @@ Nastavenia sú v `~/.config/rsync-commander`, logy v `~/.local/state/rsynccomman
 a zverejní `./scripts/linux/apt-repo.sh --publish` (podpisový kľúč je v
 `~/.config/rsync-commander-release/gnupg`).
 
+## AppImage (Linux x86_64)
+
+Jeden súbor, ktorý nesie vlastný Python a Qt (PySide6), takže nezávisí od balíkov Pythonu ani Qt vo vašej distribúcii.
+Stiahnite `rsync-commander-<verzia>-linux-x86_64.AppImage` zo [stránky vydaní](https://github.com/Lacike007/rsync-commander/releases/latest) a spustite:
+
+```sh
+chmod +x rsync-commander-<verzia>-linux-x86_64.AppImage
+./rsync-commander-<verzia>-linux-x86_64.AppImage
+```
+
+Terminálový príkaz je v tom istom súbore: `./rsync-commander-<verzia>-linux-x86_64.AppImage --rscc --help`
+(alebo naň urobte symbolický odkaz s menom `rscc`).
+
+**Čo berie z vášho systému** (v súbore to nie je):
+
+- `rsync` a `ssh` (`openssh-client`) a ďalšie pomocné nástroje appky (bsdtar, 7z, pdfunite, …) z `PATH`, ako pri ostatných balíkoch;
+- glibc 2.38 alebo novší (Ubuntu 24.04+, Debian 13+, Fedora 39+) a libcurl – rovnaký základ ako jadro v `.deb`;
+- **FUSE** na pripojenie obrazu: `libfuse2` (Ubuntu 22.04+: `sudo apt install libfuse2t64`) alebo FUSE 3 – súčasný runtime
+  funguje s oboma. Bez FUSE spustite s `--appimage-extract-and-run` (súbor sa rozbalí do dočasného priečinka, treba tam
+  ~400 MB a nefunguje, ak je priečinok pripojený s `noexec`);
+- systémové knižnice, ktoré Qt vždy potrebuje: OpenGL/EGL, fontconfig, libxkbcommon a na X11 `libxcb-cursor0`
+  (`sudo apt install libxcb-cursor0`); na Waylande klientske knižnice Waylandu. Po rozbalení cez `--appimage-extract`
+  vypíše chýbajúce knižnice `squashfs-root/AppRun --check-libs`.
+
+**Nastavenia** ostávajú na obvyklých miestach (`~/.config/rsync-commander`, logy v `~/.local/state/rsynccommander`), takže
+medzi AppImage, `.deb` a tar.gz sa dá prepínať bez straty. Súbor sa sám neinštaluje: položka v menu pribudne, až keď ju
+pridá nástroj ako AppImageLauncher alebo „Integrovať“ v správcovi súborov.
+
+**Aktualizácia:** Pomocník → Skontrolovať aktualizácie… oznámi novú verziu a otvorí stránku vydania; stiahnite nový
+súbor a nahraďte ním starý (appka sa sama nenahrádza). **Odstránenie:** zmažte súbor (nastavenia môžu ostať alebo sa
+dajú zmazať v oboch priečinkoch vyššie).
+
+Existuje len zostavenie pre x86_64. Obraz nie je podpísaný; skontrolujte SHA-256 v poznámkach vydania. Čo je vnútri,
+vypisuje `usr/share/doc/rsync-commander/THIRD-PARTY-NOTICES.txt` (`--appimage-extract` ho rozbalí).
+
 ## Prenosná verzia (Windows a Linux)
 
 Nič sa neinštaluje: rozbaľte archív a spustite program, aj z USB kľúča. Pre macOS prenosná verzia nie je (zip pre Mac
@@ -209,6 +244,8 @@ beží z ľubovoľného priečinka aj tak).
 |---|---|
 | `rsync-commander-<verzia>-windows-x64-portable.zip` | okno aj `rscc`, Windows 10 alebo 11, 64-bit |
 | `rsync-commander-<verzia>-windows-x64-cli-portable.zip` | len terminál: `rscc` aj s dvojpanelovým rozhraním, bez okna, menšie |
+| `rsync-commander-<verzia>-windows-arm64-portable.zip` | to isté pre Windows na ARM (ARM64), natívne |
+| `rsync-commander-<verzia>-windows-arm64-cli-portable.zip` | len terminál, Windows na ARM (ARM64), natívne |
 | `rsync-commander-<verzia>-linux-x86_64-portable.tar.gz` | okno aj `rscc`; z distribúcie treba python3 s PySide6 a cryptography, rsync a ssh |
 | `rsync-commander-<verzia>-linux-x86_64-cli-portable.tar.gz` | len terminál; stačí python3, rsync a ssh |
 
@@ -240,6 +277,8 @@ dokončených prenosov (obsahujú názvy súborov a serverov).
 Na Windowse je Rsync Commander to isté okno Qt ako na Linuxe, nad tým istým jadrom. rsync, ssh
 a bsdtar sú pribalené (z [MSYS2](https://www.msys2.org); ich licencie sa inštalujú do
 `engine\tools\share\licenses`), takže netreba inštalovať nič ďalšie. Windows 10 alebo 11, 64-bit.
+
+**Windows na ARM (ARM64)** má vlastnú natívnu verziu: `rsync-commander-<verzia>-windows-arm64-setup.exe` (okno, `rscc` aj jadro sú ARM64; inštalátor sa na Windowse x64 odmietne spustiť). Pribalené rsync, ssh a bsdtar sú programy pre x64 z MSYS2 (ARM64 verzia neexistuje), ktoré Windows na ARM spúšťa emulovane; prenosy fungujú, no nie sú také rýchle ako natívne programy. Inštalátor pre x64 beží aj na ARM (všetko emulované). Aktualizácia jedným klikom (Pomocník → Skontrolovať aktualizácie…) sleduje verziu, ktorú používate: ARM64 appka sa aktualizuje na ARM64, x64 na x64; na prepnutie nainštalujte druhý súbor cez ňu.
 
 **Inštalácia:** stiahnite `rsync-commander-<verzia>-windows-x64-setup.exe` zo
 [stránky vydaní](https://github.com/Lacike007/rsync-commander/releases/latest) a spustite ho. Inštaluje sa

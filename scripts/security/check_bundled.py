@@ -30,6 +30,9 @@ from datetime import datetime, timedelta, timezone
 
 REPO = os.environ.get("GITHUB_REPOSITORY", "Lacike007/rsync-commander")
 ASSET = "rsync-commander-windows-packages.txt"
+# Zoznam z ARM64 zostavenia (tie isté x64 balíky MSYS2, ktoré na ARM64 bežia emulované; verzie sa môžu líšiť, ak sa
+# zostavovali v iný deň). Je voliteľný: staršie vydania ho nemajú.
+ASSET_ARM64 = "rsync-commander-windows-arm64-packages.txt"
 MSYS_DB = "https://repo.msys2.org/msys/x86_64/msys.db"
 NVD = "https://services.nvd.nist.gov/rest/json/cves/2.0"
 AGENT = {"User-Agent": "rsync-commander-security-check"}
@@ -50,10 +53,30 @@ def fetch(url: str, timeout: int = 60) -> bytes:
         return response.read()
 
 
+def parse_packages(text: str) -> dict[str, str]:
+    packages = {}
+    for line in text.splitlines():
+        match = re.match(r"^([a-z0-9][\w.+-]*) (\S+)(?: –|$)", line.strip())
+        if match and not line.startswith(" "):
+            packages[match.group(1)] = match.group(2)
+    return packages
+
+
+def merge_packages(main: dict[str, str], other: dict[str, str]) -> dict[str, str]:
+    """Zjednotenie dvoch zoznamov: balík, ktorý je len v jednom, sa pridá; pri rôznych verziách platí staršia
+    (kontrola má byť prísnejšia, nie voľnejšia)."""
+    merged = dict(main)
+    for name, version in other.items():
+        if name not in merged or version_key(version) < version_key(merged[name]):
+            merged[name] = version
+    return merged
+
+
 def bundled(path: str | None) -> tuple[dict[str, str], str]:
-    """Balík → verzia z posledného vydania; druhá hodnota je označenie vydania."""
+    """Balík → verzia z posledného vydania (x64 aj ARM64 zoznam); druhá hodnota je označenie vydania."""
     if path:
         text, tag = open(path, encoding="utf-8", errors="replace").read(), path
+        arm_text = ""
     else:
         release = json.loads(subprocess.run(["gh", "api", f"repos/{REPO}/releases/latest"], capture_output=True,
                                             text=True, check=True).stdout)
@@ -62,12 +85,9 @@ def bundled(path: str | None) -> tuple[dict[str, str], str]:
         if asset is None:
             return {}, tag
         text = fetch(asset["browser_download_url"]).decode("utf-8", "replace")
-    packages = {}
-    for line in text.splitlines():
-        match = re.match(r"^([a-z0-9][\w.+-]*) (\S+)(?: –|$)", line.strip())
-        if match and not line.startswith(" "):
-            packages[match.group(1)] = match.group(2)
-    return packages, tag
+        arm_asset = next((a for a in release.get("assets", []) if a["name"] == ASSET_ARM64), None)
+        arm_text = fetch(arm_asset["browser_download_url"]).decode("utf-8", "replace") if arm_asset else ""
+    return merge_packages(parse_packages(text), parse_packages(arm_text)), tag
 
 
 def msys_versions() -> dict[str, str]:
@@ -319,6 +339,12 @@ def selftest() -> int:
     check("clean: #123 and @mention neutralised", "#\u200b123" in hostile and "@\u200boctocat" in hostile and "#123" not in hostile and "@octocat" not in hostile)
     check("clean: bare URL is not autolinked", "://" not in hostile and "www." not in hostile)
     check("clean: length capped", len(clean("a" * 1000)) <= 220 and "\n" not in clean("a\nb"))
+    x64 = parse_packages("Programs and libraries\nrsync 3.4.1-1 – GPL-3.0\n    https://repo.msys2.org/x\nopenssl 3.5.1-1 – Apache-2.0\n")
+    arm = parse_packages("rsync 3.4.1-1 – GPL-3.0\nopenssl 3.5.0-1 – Apache-2.0\nzlib 1.3.1-1 – Zlib\n")
+    merged = merge_packages(x64, arm)
+    check("packages parsed", x64 == {"rsync": "3.4.1-1", "openssl": "3.5.1-1"})
+    check("arm64 list merged (older version wins, extra package added)",
+          merged == {"rsync": "3.4.1-1", "openssl": "3.5.0-1", "zlib": "1.3.1-1"} and merge_packages(x64, {}) == x64)
     check("range ok", whisper_affected(">= b100, < b200", "b150") is True and whisper_affected(">= b100, < b200", "b250") is False)
     check("range unknown", whisper_affected("< 1.7.5", "b5907") is None and whisper_affected("", "b1") is None)
     for name in failures:

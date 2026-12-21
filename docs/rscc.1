@@ -81,6 +81,12 @@ rscc, rsync-commander-cli \- Rsync Commander in the terminal
 .RB { list | status | add | remove | ls | copy | mkdir | rename | delete | about }
 .RI [ ARGUMENTS ]
 .br
+.B rscc transcribe
+.RI [ OPTIONS ]
+.IR FILE ...
+.br
+.B rscc transcribe \-\-models
+.br
 .B rscc mkv
 .RB { info | keep | subs }
 .RI [ OPTIONS ]
@@ -260,6 +266,22 @@ saves a new file \fIname (upravené).mkv\fR with only the chosen tracks: \fB\-\-
 sets the default tracks. A language or track that is not in the file is an error, and so is a choice that keeps everything.
 .B subs
 saves the subtitles next to the film: \fB\-\-lang\fR \fILANG,...\fR or \fB\-\-tracks\fR \fIID,...\fR (default all).
+.TP
+.B transcribe
+.RI [ OPTIONS ] " FILE" ...
+Transcribes speech in audio and video files to text on this computer with whisper.cpp (\fBwhisper\-cli\fR; ffmpeg converts other formats). Nothing is sent to the internet.
+Options: \fB\-\-model\fR \fINAME\fR (short name of an installed model or an absolute path; default: the model chosen in Settings, otherwise the best installed multilingual one),
+\fB\-\-language\fR \fICODE\fR (default \fBauto\fR), \fB\-\-format\fR \fBtxt\fR[,\fBsrt\fR][,\fBvtt\fR] (default \fBtxt\fR), \fB\-\-translate\fR (whisper's own translation into English; multilingual models only),
+\fB\-\-json\fR (one JSON object per file), \fB\-\-models\fR (lists the installed models and tools; exit code 4 when whisper.cpp is missing).
+The text is written next to the original (\fIlecture.txt\fR; a taken name gets a number); the original is never overwritten.
+The transcript is saved continuously (after every finished segment, in a private folder of the app, keyed by the file, its size and modification time, the model and the language),
+so Ctrl+C, a crash or a power loss loses at most the segment in flight; a changed source file invalidates the saved state.
+\fB\-\-resume\fR continues from the last finished segment (whisper\-cli \fB\-ot\fR) and appends. \fB\-\-save\-partial\fR transcribes nothing new: it saves what is done so far as \fIlecture (čiastočný).txt\fR
+(the word is Slovak for \(lqpartial\(rq); the saved state stays, so \fB\-\-resume\fR still works. Ctrl+C (SIGINT) and SIGTERM stop the whole process group and exit with code 130.
+The text of the audio is treated as untrusted: control characters are removed, line and total length are limited, and nothing is passed to a shell.
+.TP
+.B transcribe\-serve
+Used by the macOS app: reads JSON lines from standard input (\fBmodels\fR, \fBsaved\fR, \fBstart\fR, \fBpartial\fR, \fBstop\fR, \fBquit\fR) and writes JSON-line events (\fBsegment\fR, \fBprogress\fR, \fBfinished\fR, \fBfailed\fR, ...). Not meant for manual use.
 .TP
 .BI "translate \-\-to " "LANGUAGE FILE..."
 Translates srt, vtt, txt, md, docx, odt and epub files offline through Ollama on this computer (always 127.0.0.1; models running in

@@ -17,6 +17,7 @@ a = Analysis(
         (str(ROOT / "docs" / "icon.png"), "."),           # ikona okna
         (str(ROOT / "linux" / "l10n.json"), "."),         # preklady do francúzštiny, španielčiny, češtiny, poľštiny
         (str(ROOT / "linux" / "tips.json"), "."),         # tipy na začiatok a „Čo je nové“ (spoločné s macOS)
+        (str(ROOT / "linux" / "features.json"), "."),     # skupiny Funkcie a doplnky (spoločné s macOS)
     ],
     # Spájanie PDF (pypdf): na Windowse nie je pdfunite. HEIC číta systém Windowsu (rozšírenia
     # z Microsoft Store) – vlastný kodek HEVC sa nepribaľuje (patenty, GPL kodéru x265).
@@ -33,7 +34,7 @@ b = Analysis(
     [str(ROOT / "linux" / "rscc.py")],
     pathex=[str(ROOT / "linux")],
     datas=[(str(ROOT / "linux" / "l10n.json"), ".")] + collect_data_files("textual"),
-    hiddenimports=["rscc_tui", "rsc_devices", "rsc_shred", "rsc_wipe", "rsc_label", "rsc_paths", "rsc_info", "rsc_mkv", "rsc_toolupdates", "rsc_pdf", "rsc_translate", "rsc_cloud", "rsc_cloudui", "rsc_cast", "rsc_tips", "rscc_mcp", "truststore"] + collect_submodules("textual") + collect_submodules("rich")
+    hiddenimports=["rscc_tui", "rsc_devices", "rsc_shred", "rsc_wipe", "rsc_label", "rsc_paths", "rsc_info", "rsc_mkv", "rsc_toolupdates", "rsc_pdf", "rsc_translate", "rsc_transcribe", "rsc_cloud", "rsc_cloudui", "rsc_cast", "rsc_tips", "rsc_features", "rscc_mcp", "truststore"] + collect_submodules("textual") + collect_submodules("rich")
     + collect_submodules("pygments"),
     excludes=["tkinter", "pytest", "PyInstaller", "PIL", "pillow_heif", "PySide6", "shiboken6", "cryptography", "pypdf"],
     noarchive=False,

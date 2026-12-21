@@ -1,0 +1,633 @@
+{
+ "_comment": "Shared by the macOS app, the Qt window and the Windows installer. A group = one thing the person wants to DO. 'tools' reference ids of the helper-tool tables (Dependencies.swift, DependenciesDialog); 'core' tools are not optional features. 'menu' = menu keys hidden when the group's switch is off. Adding a group = one entry here (title, summary in all six languages). Licences are named only where the repo states them (docs/DEVELOPMENT.md).",
+ "core": [
+  "rsync",
+  "ssh",
+  "Homebrew",
+  "core",
+  "pdfmerge"
+ ],
+ "aliases": {
+  "Office": "LibreOffice"
+ },
+ "tools": {
+  "whisper.cpp": {
+   "license": "MIT",
+   "url": "https://github.com/ggml-org/whisper.cpp",
+   "brew": [
+    "whisper-cpp"
+   ],
+   "installVia": {
+    "windows": "settings"
+   }
+  },
+  "ffmpeg": {
+   "license": null,
+   "url": "https://ffmpeg.org/download.html",
+   "brew": [
+    "ffmpeg"
+   ],
+   "winget": "Gyan.FFmpeg",
+   "apt": [
+    "ffmpeg"
+   ]
+  },
+  "Ollama": {
+   "license": null,
+   "url": "https://ollama.com",
+   "brew": [
+    "ollama"
+   ],
+   "winget": "Ollama.Ollama"
+  },
+  "Ghostscript": {
+   "license": "AGPL",
+   "url": "https://ghostscript.com/releases/gsdnld.html",
+   "brew": [
+    "ghostscript"
+   ],
+   "winget": "ArtifexSoftware.GhostScript",
+   "apt": [
+    "ghostscript"
+   ]
+  },
+  "qpdf": {
+   "license": null,
+   "url": "https://github.com/qpdf/qpdf/releases",
+   "brew": [
+    "qpdf"
+   ],
+   "apt": [
+    "qpdf"
+   ],
+   "platforms": [
+    "mac",
+    "linux"
+   ]
+  },
+  "pdfunite": {
+   "license": null,
+   "url": "https://poppler.freedesktop.org",
+   "apt": [
+    "poppler-utils"
+   ],
+   "platforms": [
+    "linux"
+   ]
+  },
+  "MKVToolNix": {
+   "license": "GPL",
+   "url": "https://mkvtoolnix.download/downloads.html",
+   "brew": [
+    "mkvtoolnix"
+   ],
+   "winget": "MoritzBunkus.MKVToolNix",
+   "apt": [
+    "mkvtoolnix"
+   ]
+  },
+  "7-Zip": {
+   "license": null,
+   "url": "https://www.7-zip.org/download.html",
+   "brew": [
+    "sevenzip"
+   ],
+   "winget": "7zip.7zip",
+   "apt": [
+    "7zip"
+   ]
+  },
+  "tar": {
+   "license": null,
+   "url": "",
+   "system": true,
+   "platforms": [
+    "mac",
+    "windows"
+   ]
+  },
+  "bsdtar": {
+   "license": null,
+   "url": "https://www.libarchive.org",
+   "apt": [
+    "libarchive-tools"
+   ],
+   "platforms": [
+    "linux"
+   ]
+  },
+  "LibreOffice": {
+   "license": null,
+   "url": "https://www.libreoffice.org/download/download-libreoffice/",
+   "brewCask": [
+    "libreoffice"
+   ],
+   "winget": "TheDocumentFoundation.LibreOffice",
+   "apt": [
+    "libreoffice-writer",
+    "libreoffice-calc",
+    "libreoffice-impress"
+   ]
+  },
+  "tesseract": {
+   "license": null,
+   "url": "https://github.com/tesseract-ocr/tesseract",
+   "apt": [
+    "tesseract-ocr",
+    "tesseract-ocr-slk",
+    "tesseract-ocr-ces"
+   ],
+   "platforms": [
+    "linux"
+   ]
+  },
+  "libheif": {
+   "license": null,
+   "url": "https://github.com/strukturag/libheif",
+   "apt": [
+    "libheif-examples"
+   ],
+   "platforms": [
+    "linux"
+   ]
+  },
+  "HEIC": {
+   "license": null,
+   "url": "https://apps.microsoft.com/detail/9pmmsr1cgpwg",
+   "platforms": [
+    "windows"
+   ]
+  },
+  "udisks2": {
+   "license": null,
+   "url": "https://www.freedesktop.org/wiki/Software/udisks/",
+   "apt": [
+    "udisks2"
+   ],
+   "platforms": [
+    "linux"
+   ]
+  },
+  "exfatprogs": {
+   "license": null,
+   "url": "https://github.com/exfatprogs/exfatprogs",
+   "apt": [
+    "exfatprogs"
+   ],
+   "platforms": [
+    "linux"
+   ]
+  },
+  "dosfstools": {
+   "license": null,
+   "url": "https://github.com/dosfstools/dosfstools",
+   "apt": [
+    "dosfstools"
+   ],
+   "platforms": [
+    "linux"
+   ]
+  },
+  "ntfs-3g": {
+   "license": null,
+   "url": "https://github.com/tuxera/ntfs-3g",
+   "apt": [
+    "ntfs-3g"
+   ],
+   "platforms": [
+    "linux"
+   ]
+  },
+  "secret-tool": {
+   "license": null,
+   "url": "https://gitlab.gnome.org/GNOME/libsecret",
+   "apt": [
+    "libsecret-tools"
+   ],
+   "platforms": [
+    "linux"
+   ]
+  },
+  "gio": {
+   "license": null,
+   "url": "https://wiki.gnome.org/Projects/gvfs",
+   "apt": [
+    "gvfs-backends",
+    "gvfs-fuse"
+   ],
+   "platforms": [
+    "linux"
+   ]
+  },
+  "rclone": {
+   "license": "MIT",
+   "url": "https://rclone.org/downloads/",
+   "brew": [
+    "rclone"
+   ],
+   "winget": "Rclone.Rclone",
+   "apt": [
+    "rclone"
+   ]
+  }
+ },
+ "groups": [
+  {
+   "id": "transcribe",
+   "title": {
+    "sk": "Prepis reči na text",
+    "en": "Speech to text",
+    "fr": "Transcription de la parole en texte",
+    "es": "Transcripción de voz a texto",
+    "cs": "Přepis řeči na text",
+    "pl": "Zamiana mowy na tekst"
+   },
+   "summary": {
+    "sk": "Prepíše zvuk a video na text priamo v tomto počítači – nič sa neposiela na internet.",
+    "en": "Turns audio and video into text on this computer – nothing is sent to the internet.",
+    "fr": "Transforme l'audio et la vidéo en texte sur cet ordinateur – rien n'est envoyé sur Internet.",
+    "es": "Convierte audio y vídeo en texto en este ordenador; no se envía nada a internet.",
+    "cs": "Přepíše zvuk a video na text přímo v tomto počítači – nic se neposílá na internet.",
+    "pl": "Zamienia dźwięk i wideo na tekst na tym komputerze – nic nie jest wysyłane do internetu."
+   },
+   "download": {
+    "sk": "Model približne 574 MB (odporúčaný); whisper.cpp pre Windows (x64) približne 22 MB",
+    "en": "Model about 574 MB (recommended); whisper.cpp for Windows (x64) about 22 MB",
+    "fr": "Modèle d'environ 574 Mo (recommandé) ; whisper.cpp pour Windows (x64) d'environ 22 Mo",
+    "es": "Modelo de unos 574 MB (recomendado); whisper.cpp para Windows (x64) de unos 22 MB",
+    "cs": "Model přibližně 574 MB (doporučený); whisper.cpp pro Windows (x64) přibližně 22 MB",
+    "pl": "Model około 574 MB (zalecany); whisper.cpp dla Windows (x64) około 22 MB"
+   },
+   "tools": [
+    {
+     "id": "whisper.cpp"
+    },
+    {
+     "id": "ffmpeg"
+    }
+   ],
+   "model": "transcribe",
+   "menu": [
+    "transcribe"
+   ],
+   "settings": "whisper"
+  },
+  {
+   "id": "translate",
+   "title": {
+    "sk": "Preklad súborov",
+    "en": "File translation",
+    "fr": "Traduction de fichiers",
+    "es": "Traducción de archivos",
+    "cs": "Překlad souborů",
+    "pl": "Tłumaczenie plików"
+   },
+   "summary": {
+    "sk": "Preloží dokumenty a titulky bez internetu pomocou programu Ollama a prekladového modelu na tomto počítači.",
+    "en": "Translates documents and subtitles offline with the Ollama program and a translation model on this computer.",
+    "fr": "Traduit documents et sous-titres hors ligne avec le programme Ollama et un modèle de traduction sur cet ordinateur.",
+    "es": "Traduce documentos y subtítulos sin internet con el programa Ollama y un modelo de traducción en este ordenador.",
+    "cs": "Přeloží dokumenty a titulky bez internetu pomocí programu Ollama a překladového modelu v tomto počítači.",
+    "pl": "Tłumaczy dokumenty i napisy bez internetu za pomocą programu Ollama i modelu tłumaczącego na tym komputerze."
+   },
+   "download": {
+    "sk": "Model od približne 1,4 GB (odporúčaný TranslateGemma 12B približne 8,1 GB)",
+    "en": "Model from about 1.4 GB (recommended TranslateGemma 12B about 8.1 GB)",
+    "fr": "Modèle à partir d'environ 1,4 Go (TranslateGemma 12B recommandé : environ 8,1 Go)",
+    "es": "Modelo desde unos 1,4 GB (recomendado TranslateGemma 12B: unos 8,1 GB)",
+    "cs": "Model od přibližně 1,4 GB (doporučený TranslateGemma 12B přibližně 8,1 GB)",
+    "pl": "Model od około 1,4 GB (zalecany TranslateGemma 12B około 8,1 GB)"
+   },
+   "tools": [
+    {
+     "id": "Ollama"
+    }
+   ],
+   "model": "translate",
+   "menu": [
+    "translate"
+   ],
+   "settings": "translate"
+  },
+  {
+   "id": "cloud",
+   "title": {
+    "sk": "Cloudové úložiská",
+    "en": "Cloud storage",
+    "fr": "Stockage cloud",
+    "es": "Almacenamiento en la nube",
+    "cs": "Cloudová úložiště",
+    "pl": "Magazyny w chmurze"
+   },
+   "summary": {
+    "sk": "Otvorí S3, OneDrive, Dropbox, Google Drive a (experimentálne) Proton Drive v paneli a kopíruje súbory oboma smermi s overením kontrolným súčtom. Používa program rclone.",
+    "en": "Opens S3, OneDrive, Dropbox, Google Drive and (experimental) Proton Drive in a pane and copies files both ways with checksum verification. It uses the rclone program.",
+    "fr": "Ouvre S3, OneDrive, Dropbox, Google Drive et (expérimental) Proton Drive dans un panneau et copie les fichiers dans les deux sens avec vérification par somme de contrôle. Utilise le programme rclone.",
+    "es": "Abre S3, OneDrive, Dropbox, Google Drive y (experimental) Proton Drive en un panel y copia archivos en ambos sentidos con verificación por suma de comprobación. Usa el programa rclone.",
+    "cs": "Otevře S3, OneDrive, Dropbox, Google Drive a (experimentálně) Proton Drive v panelu a kopíruje soubory oběma směry s ověřením kontrolním součtem. Používá program rclone.",
+    "pl": "Otwiera S3, OneDrive, Dropbox, Google Drive i (eksperymentalnie) Proton Drive w panelu i kopiuje pliki w obie strony z weryfikacją sumą kontrolną. Używa programu rclone."
+   },
+   "tools": [
+    {
+     "id": "rclone"
+    }
+   ],
+   "menu": [
+    "cloud"
+   ]
+  },
+  {
+   "id": "pdf",
+   "title": {
+    "sk": "Nástroje PDF",
+    "en": "PDF tools",
+    "fr": "Outils PDF",
+    "es": "Herramientas PDF",
+    "cs": "Nástroje PDF",
+    "pl": "Narzędzia PDF"
+   },
+   "summary": {
+    "sk": "Zmenšenie PDF, zamknutie silným šifrovaním a spájanie súborov v rýchlych akciách.",
+    "en": "Reduce PDFs, lock them with strong encryption and merge files in the quick actions.",
+    "fr": "Réduire les PDF, les verrouiller avec un chiffrement fort et fusionner des fichiers dans les actions rapides.",
+    "es": "Reducir PDF, bloquearlos con cifrado fuerte y unir archivos en las acciones rápidas.",
+    "cs": "Zmenšení PDF, zamknutí silným šifrováním a spojování souborů v rychlých akcích.",
+    "pl": "Zmniejszanie PDF, blokowanie silnym szyfrowaniem i łączenie plików w szybkich akcjach."
+   },
+   "tools": [
+    {
+     "id": "Ghostscript"
+    },
+    {
+     "id": "qpdf",
+     "optional": true
+    },
+    {
+     "id": "pdfunite",
+     "optional": true
+    }
+   ],
+   "menu": [
+    "pdf"
+   ]
+  },
+  {
+   "id": "video",
+   "title": {
+    "sk": "Filmy a titulky",
+    "en": "Films and subtitles",
+    "fr": "Films et sous-titres",
+    "es": "Películas y subtítulos",
+    "cs": "Filmy a titulky",
+    "pl": "Filmy i napisy"
+   },
+   "summary": {
+    "sk": "Odstráni zbytočné zvukové stopy a titulky z filmov MKV alebo titulky uloží zvlášť.",
+    "en": "Removes unneeded audio tracks and subtitles from MKV films, or saves the subtitles separately.",
+    "fr": "Supprime les pistes audio et sous-titres inutiles des films MKV ou enregistre les sous-titres à part.",
+    "es": "Elimina pistas de audio y subtítulos innecesarios de películas MKV o guarda los subtítulos aparte.",
+    "cs": "Odstraní zbytečné zvukové stopy a titulky z filmů MKV nebo titulky uloží zvlášť.",
+    "pl": "Usuwa zbędne ścieżki dźwiękowe i napisy z filmów MKV lub zapisuje napisy osobno."
+   },
+   "tools": [
+    {
+     "id": "MKVToolNix"
+    }
+   ],
+   "menu": [
+    "mkv"
+   ]
+  },
+  {
+   "id": "office",
+   "title": {
+    "sk": "Dokumenty do PDF",
+    "en": "Documents to PDF",
+    "fr": "Documents en PDF",
+    "es": "Documentos a PDF",
+    "cs": "Dokumenty do PDF",
+    "pl": "Dokumenty do PDF"
+   },
+   "summary": {
+    "sk": "Premení dokumenty Word, Excel, PowerPoint a OpenDocument na PDF.",
+    "en": "Turns Word, Excel, PowerPoint and OpenDocument files into PDF.",
+    "fr": "Transforme les fichiers Word, Excel, PowerPoint et OpenDocument en PDF.",
+    "es": "Convierte archivos de Word, Excel, PowerPoint y OpenDocument en PDF.",
+    "cs": "Převede dokumenty Word, Excel, PowerPoint a OpenDocument na PDF.",
+    "pl": "Zamienia dokumenty Word, Excel, PowerPoint i OpenDocument na PDF."
+   },
+   "tools": [
+    {
+     "id": "LibreOffice"
+    }
+   ],
+   "menu": []
+  },
+  {
+   "id": "archives",
+   "title": {
+    "sk": "Archívy",
+    "en": "Archives",
+    "fr": "Archives",
+    "es": "Archivos comprimidos",
+    "cs": "Archivy",
+    "pl": "Archiwa"
+   },
+   "summary": {
+    "sk": "Otvára archívy ako priečinky a vytvára 7z; navyše arj a ďalšie formáty, ktoré systém nepozná.",
+    "en": "Opens archives like folders and creates 7z; also arj and other formats the system does not know.",
+    "fr": "Ouvre les archives comme des dossiers et crée du 7z ; aussi arj et d'autres formats inconnus du système.",
+    "es": "Abre archivos comprimidos como carpetas y crea 7z; también arj y otros formatos que el sistema no conoce.",
+    "cs": "Otevírá archivy jako složky a vytváří 7z; navíc arj a další formáty, které systém nezná.",
+    "pl": "Otwiera archiwa jak foldery i tworzy 7z; także arj i inne formaty nieznane systemowi."
+   },
+   "tools": [
+    {
+     "id": "bsdtar"
+    },
+    {
+     "id": "tar"
+    },
+    {
+     "id": "7-Zip",
+     "optional": true
+    }
+   ],
+   "menu": []
+  },
+  {
+   "id": "tv",
+   "title": {
+    "sk": "Posielanie do TV",
+    "en": "Sending to a TV",
+    "fr": "Envoi vers une TV",
+    "es": "Envío a la TV",
+    "cs": "Posílání do TV",
+    "pl": "Wysyłanie na telewizor"
+   },
+   "summary": {
+    "sk": "Pošle video, hudbu, fotky a PDF na TV alebo projektor v tej istej sieti; ffmpeg prevedie to, čo zariadenie neprehrá.",
+    "en": "Sends video, music, photos and PDFs to a TV or projector on the same network; ffmpeg converts what the device cannot play.",
+    "fr": "Envoie vidéo, musique, photos et PDF vers une TV ou un projecteur du même réseau ; ffmpeg convertit ce que l'appareil ne sait pas lire.",
+    "es": "Envía vídeo, música, fotos y PDF a una TV o proyector de la misma red; ffmpeg convierte lo que el dispositivo no reproduce.",
+    "cs": "Pošle video, hudbu, fotky a PDF na TV nebo projektor ve stejné síti; ffmpeg převede to, co zařízení nepřehraje.",
+    "pl": "Wysyła wideo, muzykę, zdjęcia i PDF na telewizor lub projektor w tej samej sieci; ffmpeg konwertuje to, czego urządzenie nie odtworzy."
+   },
+   "tools": [
+    {
+     "id": "ffmpeg",
+     "optional": true
+    }
+   ],
+   "menu": [
+    "tv"
+   ]
+  },
+  {
+   "id": "ocr",
+   "title": {
+    "sk": "Rozpoznanie textu",
+    "en": "Text recognition",
+    "fr": "Reconnaissance de texte",
+    "es": "Reconocimiento de texto",
+    "cs": "Rozpoznání textu",
+    "pl": "Rozpoznawanie tekstu"
+   },
+   "summary": {
+    "sk": "Rozpozná text na obrázkoch a skenoch PDF (OCR). Na Macu a vo Windowse to zvláda systém.",
+    "en": "Recognises text in images and scanned PDFs (OCR). On the Mac and Windows the system does it.",
+    "fr": "Reconnaît le texte des images et des PDF numérisés (OCR). Sur Mac et Windows, le système s'en charge.",
+    "es": "Reconoce texto en imágenes y PDF escaneados (OCR). En Mac y Windows lo hace el sistema.",
+    "cs": "Rozpozná text na obrázcích a skenech PDF (OCR). Na Macu a ve Windows to zvládá systém.",
+    "pl": "Rozpoznaje tekst na obrazach i skanach PDF (OCR). Na Macu i w Windows robi to system."
+   },
+   "tools": [
+    {
+     "id": "tesseract"
+    }
+   ],
+   "menu": [
+    "ocr"
+   ]
+  },
+  {
+   "id": "photos",
+   "title": {
+    "sk": "Fotky HEIC",
+    "en": "HEIC photos",
+    "fr": "Photos HEIC",
+    "es": "Fotos HEIC",
+    "cs": "Fotky HEIC",
+    "pl": "Zdjęcia HEIC"
+   },
+   "summary": {
+    "sk": "Prevod a otáčanie fotiek HEIC (z iPhonu) v rýchlych akciách.",
+    "en": "Converting and rotating HEIC photos (from an iPhone) in the quick actions.",
+    "fr": "Conversion et rotation des photos HEIC (d'un iPhone) dans les actions rapides.",
+    "es": "Conversión y giro de fotos HEIC (de un iPhone) en las acciones rápidas.",
+    "cs": "Převod a otáčení fotek HEIC (z iPhonu) v rychlých akcích.",
+    "pl": "Konwersja i obracanie zdjęć HEIC (z iPhone'a) w szybkich akcjach."
+   },
+   "tools": [
+    {
+     "id": "libheif"
+    },
+    {
+     "id": "HEIC"
+    }
+   ],
+   "menu": []
+  },
+  {
+   "id": "devices",
+   "title": {
+    "sk": "USB kľúče a disky",
+    "en": "USB sticks and disks",
+    "fr": "Clés USB et disques",
+    "es": "Memorias USB y discos",
+    "cs": "USB klíče a disky",
+    "pl": "Pamięci USB i dyski"
+   },
+   "summary": {
+    "sk": "Vymazanie alebo premenovanie USB kľúča, karty či externého disku (exFAT, FAT32, NTFS).",
+    "en": "Erasing or renaming a USB stick, card or external disk (exFAT, FAT32, NTFS).",
+    "fr": "Effacer ou renommer une clé USB, une carte ou un disque externe (exFAT, FAT32, NTFS).",
+    "es": "Borrar o renombrar una memoria USB, tarjeta o disco externo (exFAT, FAT32, NTFS).",
+    "cs": "Smazání nebo přejmenování USB klíče, karty či externího disku (exFAT, FAT32, NTFS).",
+    "pl": "Wymazywanie lub zmiana nazwy pamięci USB, karty lub dysku zewnętrznego (exFAT, FAT32, NTFS)."
+   },
+   "tools": [
+    {
+     "id": "udisks2"
+    },
+    {
+     "id": "exfatprogs",
+     "optional": true
+    },
+    {
+     "id": "dosfstools",
+     "optional": true
+    },
+    {
+     "id": "ntfs-3g",
+     "optional": true
+    }
+   ],
+   "menu": []
+  },
+  {
+   "id": "network",
+   "title": {
+    "sk": "Sieťové disky a heslá",
+    "en": "Network disks and passwords",
+    "fr": "Disques réseau et mots de passe",
+    "es": "Discos de red y contraseñas",
+    "cs": "Síťové disky a hesla",
+    "pl": "Dyski sieciowe i hasła"
+   },
+   "summary": {
+    "sk": "Pripojenie diskov SMB, AFP a NFS a uloženie hesiel k serverom v peňaženke systému.",
+    "en": "Connecting SMB, AFP and NFS disks and keeping server passwords in the system keyring.",
+    "fr": "Connexion des disques SMB, AFP et NFS et mots de passe des serveurs dans le trousseau du système.",
+    "es": "Conexión de discos SMB, AFP y NFS y contraseñas de servidores en el llavero del sistema.",
+    "cs": "Připojení disků SMB, AFP a NFS a uložení hesel k serverům v peněžence systému.",
+    "pl": "Podłączanie dysków SMB, AFP i NFS oraz hasła serwerów w portfelu systemu."
+   },
+   "tools": [
+    {
+     "id": "gio",
+     "optional": true
+    },
+    {
+     "id": "secret-tool",
+     "optional": true
+    }
+   ],
+   "menu": []
+  },
+  {
+   "id": "ai",
+   "title": {
+    "sk": "Asistent AI",
+    "en": "AI assistant",
+    "fr": "Assistant IA",
+    "es": "Asistente de IA",
+    "cs": "Asistent AI",
+    "pl": "Asystent AI"
+   },
+   "summary": {
+    "sk": "Spýtať sa AI na súbory, roztriediť priečinok, AI agent v priečinku. Potrebuje váš kľúč API alebo lokálny model – nastaví sa v Nastaveniach.",
+    "en": "Ask the AI about files, sort a folder, run an AI agent in a folder. Needs your API key or a local model – set up in Settings.",
+    "fr": "Interroger l'IA sur des fichiers, trier un dossier, lancer un agent IA dans un dossier. Demande votre clé API ou un modèle local – à régler dans les Réglages.",
+    "es": "Preguntar a la IA sobre archivos, ordenar una carpeta, ejecutar un agente de IA en una carpeta. Necesita su clave API o un modelo local; se configura en Ajustes.",
+    "cs": "Zeptat se AI na soubory, roztřídit složku, AI agent ve složce. Potřebuje váš klíč API nebo lokální model – nastaví se v Nastavení.",
+    "pl": "Zapytaj AI o pliki, uporządkuj folder, uruchom agenta AI w folderze. Wymaga klucza API lub modelu lokalnego – ustawiane w Ustawieniach."
+   },
+   "tools": [],
+   "menu": [
+    "ai"
+   ],
+   "settings": "ai"
+  }
+ ]
+}

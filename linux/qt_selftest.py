@@ -1409,12 +1409,17 @@ signing = Ed25519PrivateKey.generate()
 test_key = signing.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
 
 
-def publish(version: str, payload: bytes, digest: str | None = None, key=signing) -> None:
+def publish(version: str, payload: bytes, digest: str | None = None, key=signing, arm: bytes | None = None) -> None:
     name = f"rsync-commander-{version}-windows-x64-setup.exe"
     (site / "download" / f"v{version}").mkdir(parents=True, exist_ok=True)
     (site / "download" / f"v{version}" / name).write_bytes(payload)
-    manifest = _json.dumps({"app": "rsync-commander", "version": version, "files": {"windows": name},
-                            "sha256": {"windows": digest or _hash.sha256(payload).hexdigest()}}).encode()
+    files = {"windows": name}
+    sums = {"windows": digest or _hash.sha256(payload).hexdigest()}
+    if arm is not None:   # vydanie s ARM64: nový kľúč vedľa starého, x64 ostáva pod "windows"
+        files["windows-arm64"] = f"rsync-commander-{version}-windows-arm64-setup.exe"
+        sums["windows-arm64"] = _hash.sha256(arm).hexdigest()
+        (site / "download" / f"v{version}" / files["windows-arm64"]).write_bytes(arm)
+    manifest = _json.dumps({"app": "rsync-commander", "version": version, "files": files, "sha256": sums}).encode()
     (site / "latest" / "download").mkdir(parents=True, exist_ok=True)
     (site / "latest" / "download" / "rsync-commander-update.json").write_bytes(manifest)
     (site / "latest" / "download" / "rsync-commander-update.json.sig").write_bytes(_b64.b64encode(key.sign(manifest)))
@@ -1431,7 +1436,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 site.mkdir()
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
 _thr.Thread(target=server.serve_forever, daemon=True).start()
-os.environ.update(RSC_UPDATE_TEST="1", RSC_UPDATE_BASE=f"http://127.0.0.1:{server.server_port}", RSC_UPDATE_PUBKEY=test_key)
+os.environ.update(RSC_UPDATE_TEST="1", RSC_UPDATE_ARCH="AMD64", RSC_UPDATE_BASE=f"http://127.0.0.1:{server.server_port}", RSC_UPDATE_PUBKEY=test_key)
 publish("99.0.1", "inštalátor".encode() * 5000)
 seen_progress = []
 version, setup = rc.SelfUpdate.prepare(lambda done, total: seen_progress.append(done))
@@ -1448,6 +1453,31 @@ def refused(what: str) -> str:
     return "NEODMIETNUTÉ " + what
 
 
+# Architektúry: x64 (aj emulovaná na ARM64) berie x64 inštalátor, ARM64 svoj; vydanie bez ARM64 ho ARM64 appke nepodsunie
+os.environ["RSC_UPDATE_ARCH"] = "AMD64"
+publish("99.0.4", b"x64-instalator", arm=b"arm64-instalator")
+version, setup = rc.SelfUpdate.prepare()
+check(setup.name.endswith("windows-x64-setup.exe") and setup.read_bytes() == b"x64-instalator",
+      f"aktualizácia: x64 appka dostane x64 inštalátor ({setup.name})")
+shutil.rmtree(setup.parent)
+os.environ["RSC_UPDATE_ARCH"] = "ARM64"
+version, setup = rc.SelfUpdate.prepare()
+check(setup.name.endswith("windows-arm64-setup.exe") and setup.read_bytes() == b"arm64-instalator",
+      f"aktualizácia: ARM64 appka dostane ARM64 inštalátor ({setup.name})")
+shutil.rmtree(setup.parent)
+publish("99.0.5", b"len-x64")   # manifest bez ARM64 (staršie vydanie): x64 ide ako doteraz, ARM64 sa odmietne
+os.environ["RSC_UPDATE_ARCH"] = "AMD64"
+version, setup = rc.SelfUpdate.prepare()
+check(setup.read_bytes() == b"len-x64", "aktualizácia: manifest bez ARM64 – x64 appka sa aktualizuje ako doteraz")
+shutil.rmtree(setup.parent)
+os.environ["RSC_UPDATE_ARCH"] = "ARM64"
+check("architekt" in refused("arm64 chýba"), "aktualizácia: manifest bez ARM64 – ARM64 appka dostane jasnú správu")
+manifest_x64 = _json.dumps({"app": "rsync-commander", "version": "99.0.6",
+                            "files": {"windows": "rsync-commander-99.0.6-windows-arm64-setup.exe"},
+                            "sha256": {"windows": "0" * 64}}).encode()
+check(rc.SelfUpdate.verify(manifest_x64, _b64.b64encode(signing.sign(manifest_x64)), test_key, "x64") is None,
+      "aktualizácia: ARM64 súbor pod x64 kľúčom sa odmietne")
+os.environ["RSC_UPDATE_ARCH"] = "AMD64"   # ostatné skúšky ako x64 (aj na natívnom ARM64 počítači)
 publish("99.0.2", b"podvrh", digest="0" * 64)
 check("nesedí" in refused("súčet"), "aktualizácia: inštalátor s iným SHA-256 sa odmietne")
 publish("99.0.3", b"cudzi", key=Ed25519PrivateKey.generate())
@@ -1457,7 +1487,7 @@ check("aktuálny" in refused("verzia"), "aktualizácia: rovnaká verzia sa nein�
 os.environ["RSC_UPDATE_BASE"] = "http://example.com"
 check(rc.SelfUpdate.base() == rc.SelfUpdate.BASE and not rc.SelfUpdate.allowed_url("http://example.com/x"),
       "aktualizácia: mimo https len server na tomto počítači")
-for name in ("RSC_UPDATE_TEST", "RSC_UPDATE_BASE", "RSC_UPDATE_PUBKEY"):
+for name in ("RSC_UPDATE_TEST", "RSC_UPDATE_BASE", "RSC_UPDATE_PUBKEY", "RSC_UPDATE_ARCH"):
     os.environ.pop(name, None)
 check(rc.SelfUpdate.public_key() == rc.SelfUpdate.PUBLIC_KEY and not rc.SelfUpdate.allowed_url(f"http://127.0.0.1:{server.server_port}/"),
       "aktualizácia: bez skúšobného režimu len skutočný kľúč a https")
@@ -2432,6 +2462,68 @@ if not WIN:
             else:
                 os.environ[k] = v
         rc.whisper_tool_dirs, rc.whisper_model_dirs = saved_dirs
+
+# Prepísať reč na text (nové okno): nastavenia, živý prepis, Stop a pokračovanie proti falošnému whisper-cli (skript s #!)
+if not WIN:
+    _tdir = base / "transcribe-ui"
+    (_tdir / "bin").mkdir(parents=True)
+    _tcli = _tdir / "bin" / "whisper-cli"
+    _tcli.write_text(f"#!{sys.executable}\nimport sys, time\nargs = sys.argv[1:]\n"
+                     "off = int(args[args.index('-ot') + 1]) if '-ot' in args else 0\n"
+                     "for s, e, t in ((0, 2000, 'Prva veta.'), (2000, 4000, 'Druha veta.'), (4000, 6000, 'Tretia veta.')):\n"
+                     "    if s >= off:\n"
+                     "        print('[00:00:%02d.%03d --> 00:00:%02d.%03d]   %s' % (s // 1000, s % 1000, e // 1000, e % 1000, t), flush=True)\n"
+                     "        time.sleep(0.2)\n")
+    _tcli.chmod(0o755)
+    (_tdir / "ggml-tiny.bin").write_bytes(b"lmgg" + bytes(64))
+    (_tdir / "ggml-small.en.bin").write_bytes(b"lmgg" + bytes(64))
+    (_tdir / "hlas.wav").write_bytes(b"RIFF" + bytes(2000))
+    _saved_t = (rc.whisper_tool, rc.whisper_installed_models, rc.whisper_model, rc.data_dir)
+    rc.whisper_tool = lambda name: str(_tcli) if name in ("whisper-cli", "whisper-cpp") else None
+    rc.whisper_installed_models = lambda: [str(_tdir / "ggml-small.en.bin"), str(_tdir / "ggml-tiny.bin")]
+    rc.whisper_model = lambda: str(_tdir / "ggml-tiny.bin")
+    rc.data_dir = lambda: _tdir / "data"
+    try:
+        _tdlg = rc.TranscribeDialog(window, [str(_tdir / "hlas.wav")])
+        check(_tdlg.model.count() == 2 and _tdlg.model_path().endswith("ggml-tiny.bin") and "ggml-tiny.bin" in _tdlg.model_note.text(),
+              "prepis reči: okno ponúka nainštalované modely a vopred vyberie predvolený")
+        check(_tdlg.options()["formats"] == ["txt"] and _tdlg.options()["language"] == "auto" and _tdlg.options()["translate"] is False,
+              "prepis reči: predvolené voľby (txt, automatický jazyk, bez prekladu)")
+        _tdlg.srt.setChecked(True)
+        _tdlg.txt.setChecked(False)
+        check(_tdlg.options()["formats"] == ["srt"], "prepis reči: výber srt")
+        _tdlg.srt.setChecked(False)
+        check(not _tdlg.buttons.button(rc.QDialogButtonBox.StandardButton.Ok).isEnabled(), "prepis reči: bez zvoleného výstupu sa nedá spustiť")
+        _tdlg.txt.setChecked(True)
+        _tdlg.model.setCurrentIndex(_tdlg.model.findData(str(_tdir / "ggml-small.en.bin")))
+        check(not _tdlg.translate.isEnabled(), "prepis reči: anglický model nemá preklad do angličtiny")
+        _tdlg.language.setCurrentIndex(_tdlg.language.findData("sk"))
+        check(not _tdlg.buttons.button(rc.QDialogButtonBox.StandardButton.Ok).isEnabled() and not _tdlg.problem.isHidden(),
+              "prepis reči: anglický model so slovenčinou sa odmietne")
+        _tdlg.deleteLater()
+        _topts = {"model": str(_tdir / "ggml-tiny.bin"), "language": "auto", "translate": False, "formats": ["txt", "srt"], "resume": False}
+        _sess = rc.TranscribeSession(str(_tdir / "hlas.wav"), _topts)
+        _cancel = threading.Event()
+        _reports: list = []
+        _stopper = threading.Timer(0.3, _cancel.set)
+        _stopper.start()
+        _res = rc.transcribe_one(_sess, lambda pc, note: _reports.append((pc, note)), _cancel)
+        check(_res["cancelled"] and _res["resumable"] and 1 <= len(_sess.segments) < 3, "prepis reči: Stop uprostred nechá uložené segmenty")
+        _win = rc.TranscribeWindow(window, _sess, window.left)
+        _sess.state = "stopped"
+        _win.refresh()
+        check("Prva veta." in _win.text.toPlainText() and not _win.continue_button.isHidden() and _win.copy_button.isEnabled(), "prepis reči: okno ukazuje text doteraz a Pokračovať")
+        _win.copy_text()
+        check(QApplication.clipboard().text().startswith("Prva veta.\n"), "prepis reči: Kopírovať dá čistý text")
+        _win.deleteLater()
+        _part = rc.transcribe_partial(str(_tdir / "hlas.wav"), _topts)
+        check([Path(x).name for x in _part] == ["hlas (čiastočný).txt", "hlas (čiastočný).srt"], "prepis reči: uložiť doterajší prepis")
+        _sess2 = rc.TranscribeSession(str(_tdir / "hlas.wav"), {**_topts, "resume": True})
+        _res2 = rc.transcribe_one(_sess2, lambda pc, note: None, threading.Event())
+        check(_res2["ok"] and [Path(x).name for x in _res2["paths"]] == ["hlas.txt", "hlas.srt"] and len(_sess2.segments) == 3
+              and Path(_res2["paths"][0]).read_text(encoding="utf-8") == "Prva veta.\nDruha veta.\nTretia veta.\n", "prepis reči: pokračovanie dokončí všetky segmenty")
+    finally:
+        rc.whisper_tool, rc.whisper_installed_models, rc.whisper_model, rc.data_dir = _saved_t
 
 # Výber modelu: viacjazyčný má prednosť pred anglickým .en (ten slovenčinu ani češtinu neprepíše), inak najväčší.
 _models = base / "whisper-models"
@@ -6951,6 +7043,61 @@ try:
           and len(_warned_tr) == 1 and _warned_tr[0][0] == rc.T("Preklad súborov"), "preklad: po chybe sa zvyšok dávky preskočí a chyba sa ukáže raz")
     check(rc.translate_saved(str(_tr_dir / "b.txt"), "de") is not None, "preklad: po chybe s hotovým úsekom sa stav uloží")
     rc.plain_warning = _real_pw
+    # --- AI → Preložiť…, karta Nastavenia → AI → Preklad, jazyky a upozornenie na jazyk modelu
+    rc.TRANSLATE_CACHE.update(time=rc.time.monotonic(), status=_tr_down, busy=False)
+    window.update_ai_menu()
+    check(not window.ai_translate_action.isEnabled() and rc.T("(treba Ollamu a model)") in window.ai_translate_action.text()
+          and window.ai_translate_help.isVisible(),
+          "preklad: menu AI bez Ollamy – Preložiť… vypnuté s dovetkom a pod ním Ako nainštalovať prekladač…")
+    rc.TRANSLATE_CACHE.update(time=rc.time.monotonic(), status=_tr_ready, busy=False)
+    window.update_ai_menu()
+    check(window.ai_translate_action.isEnabled() and rc.T("(treba Ollamu a model)") not in window.ai_translate_action.text()
+          and not window.ai_translate_help.isVisible(), "preklad: menu AI s pripravenou Ollamou – Preložiť… zapnuté bez dovetku")
+    check(len(rc.translate_languages()) >= 51 and [n.casefold() for _c, n in rc.translate_languages()] == sorted(n.casefold() for _c, n in rc.translate_languages()),
+          "preklad: zoznam jazykov má všetkých 51 jazykov zoradených podľa názvu v jazyku rozhrania")
+    _dlg = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+    _dlg.model.setCurrentIndex(_dlg.model.findData("translategemma:12b"))
+    _dlg.source.setCurrentIndex(_dlg.source.findData("en"))
+    _dlg.target.setCurrentIndex(_dlg.target.findData("fr"))
+    check(_dlg.options()["source"] == "en" and _dlg.options()["target"] == "fr" and not _dlg.language_note.text(),
+          "preklad: ľubovoľná dvojica (en → fr) sa dá zvoliť, TranslateGemma nemá upozornenie")
+    _dlg.target.setCurrentIndex(_dlg.target.findData("de"))
+    check(_dlg.options()["target"] == "de" and _dlg.options()["source"] == "en", "preklad: aj en → de")
+    _hy = {**_tr_ready, "installed": ["hy-mt3:1.8b"], "catalog": [{**c, "installed_as": "hy-mt3:1.8b" if c.get("match") else None} for c in _rt.CATALOG]}
+    _dlg2 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _hy)
+    check(_dlg2.language_note.text() and "hy-mt3:1.8b" in _dlg2.language_note.text() and _dlg2.buttons.button(rc.QDialogButtonBox.StandardButton.Ok).isEnabled(),
+          "preklad: model s neznámymi jazykmi ukáže všeobecné upozornenie a Preložiť ostane zapnuté")
+    _saved_cat = _rt.CATALOG
+    _rt.CATALOG = tuple({**c, "languages": ("en", "sk")} if c.get("name") == "translategemma:12b" else c for c in _saved_cat)
+    try:
+        _dlg3 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+        _dlg3.model.setCurrentIndex(_dlg3.model.findData("translategemma:12b"))
+        _dlg3.target.setCurrentIndex(_dlg3.target.findData("de"))
+        check(bool(_dlg3.language_note.text()) and "translategemma:12b" in _dlg3.language_note.text(), "preklad: nepodporovaný jazyk modelu ukáže upozornenie")
+        _dlg3.target.setCurrentIndex(_dlg3.target.findData("sk"))
+        check(not _dlg3.language_note.text(), "preklad: podporovaný jazyk nemá upozornenie")
+    finally:
+        _rt.CATALOG = _saved_cat
+    # predvolené voľby z Nastavení predvyplnia okno
+    rc.Prefs.set("translateModel", "translategemma:4b")
+    rc.Prefs.set("translateTarget", "pl")
+    rc.Prefs.set("translateTone", "informal")
+    _dlg4 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+    check(_dlg4.model.currentData() == "translategemma:4b" and _dlg4.target.currentData() == "pl" and _dlg4.tone.currentData() == "informal",
+          "preklad: predvolený model, jazyk a tón z Nastavení predvyplnia okno")
+    _tab = rc.TranslateSettingsTab()
+    _tab.fill(_tr_ready, True, "0.5.0")
+    check(_tab.default_model.currentData() == "translategemma:4b" and _tab.default_target.currentData() == "pl" and _tab.default_tone.currentData() == "informal"
+          and _tab.catalog_box.count() == len(_rt.CATALOG) and "0.5.0" in _tab.state_label.text(), "preklad: karta Preklad ukáže stav, predvolené voľby a katalóg")
+    _tab.default_model.setCurrentIndex(_tab.default_model.findData(""))
+    _tab.default_model.activated.emit(_tab.default_model.currentIndex())
+    check(rc.translate_default_model() == "", "preklad: zmena predvoleného modelu sa uloží")
+    _fields = [w.text() for w in _tab.findChildren(rc.QLineEdit)]
+    check("ollama pull translategemma:12b" in _fields and all(f.startswith("ollama pull ") for f in _fields), "preklad: katalóg ukáže príkaz ollama pull na skopírovanie")
+    _tab.fill(_tr_down, False, "")
+    check(rc.T("Ollama: nie je nainštalovaná") == _tab.state_label.text(), "preklad: karta ukáže, že Ollama nie je nainštalovaná")
+    for _k in ("translateModel", "translateTarget", "translateTone"):
+        rc.Prefs.set(_k, "")
 finally:
     _rt.status, _rt.Job = _real_status, _real_job
     _FakeJob.gate.set()
@@ -7430,6 +7577,129 @@ try:
 finally:
     rc.LANG_CODE, rc.SLOVAK = _old_lang, _old_sk
 check(not _doubled, f"preklady: žiadny dosadený text nemá zdvojené %% ({_doubled[:3]})")
+# ---- Funkcie a doplnky (rsc_features + FeaturesDialog) ----
+_data = rc.features_data()
+_platform = rc.rsc_features.platform_name(sys.platform)
+check(rc.rsc_features.validate(_data) == [], "funkcie: features.json je v poriadku")
+_rows = rc.DependenciesDialog.tools()
+_ids = [rc.rsc_features.row_id(r, _data["aliases"]) for r in _rows]
+_errors = rc.rsc_features.check_tables(_data, _platform, _ids)
+check(not _errors, f"funkcie: skupiny zodpovedajú tabuľke Pomocných nástrojov ({_errors[:2]})")
+check(all(isinstance(r.get("name"), str) for r in _rows) and "model:translate" in _ids and "core" in _ids, "funkcie: riadky majú stabilné id (model, jadro)")
+_fake = [{"name": "ffmpeg", "found": None, "hint": "x"}, {"name": "whisper.cpp", "found": "/x/whisper-cli", "warning": "chýba model", "hint": "y"},
+         {"id": "model:translate", "name": "Prekladový model", "found": rc.T("zisťujem…"), "hint": ""}, {"name": "Office", "found": "LibreOffice", "hint": "z"}]
+_states = rc.features_states(_fake)
+check(_states["ffmpeg"] == {"found": False, "warning": False} and _states["whisper.cpp"] == {"found": True, "warning": True}
+      and _states["model:translate"]["found"] is False and _states["LibreOffice"]["found"] is True, "funkcie: stavy z riadkov (alias Office, „zisťujem…“ nie je nájdené)")
+_by = {g["id"]: g for g in _data["groups"]}
+_st = rc.rsc_features.group_state(_by["transcribe"], _data, _platform, _states)
+check(_st["state"] == "missing" and "model:transcribe" in _st["missing"] and rc.features_status_text(_st).startswith(rc.T("chýba: %s") % ""[:0]), "funkcie: stav prepisu reči a veta o ňom")
+check(rc.features_status_text(None) == rc.T("zisťujem stav…"), "funkcie: stav sa ešte zisťuje")
+_steps = rc.rsc_features.guide(_by["video"], _data, _platform, {"missing": ["MKVToolNix"], "optional_missing": []})
+_lines = rc.features_guide_lines(_steps, {"missing": ["MKVToolNix"]})
+check(_lines[0][1] == "https://mkvtoolnix.download/downloads.html" and "MKVToolNix" in _lines[0][0] and _lines[-1][1] == "", "funkcie: návod ručne má adresu https")
+# skrývanie položiek ponúk
+_before = rc.features_hidden()
+rc.set_features_hidden({"tv"})
+check(rc.feature_hidden("tv") and not rc.feature_hidden("pdf") and not window.feature_actions["tv"][0].isVisible(), "funkcie: TV skryté v ponuke Nástroje")
+check(all(a.isVisible() for a in window.feature_actions["ai"]) and window.ai_menu.menuAction().isVisible(), "funkcie: AI ostáva")
+rc.set_features_hidden({"ai", "translate"})
+check(not window.ai_menu.menuAction().isVisible() and not any(a.isVisible() for a in window.feature_actions["translate"]), "funkcie: bez AI a prekladu zmizne celé menu AI")
+rc.set_features_hidden({"translate"})
+check(window.ai_menu.menuAction().isVisible() and not window.feature_actions["translate"][0].isVisible(), "funkcie: bez prekladu ostane menu AI bez Preložiť")
+_visible_kinds = [("sep" if a.isSeparator() else "item") for a in window.ai_menu.actions() if a.isVisible()]
+check(_visible_kinds and _visible_kinds[0] == "item" and _visible_kinds[-1] == "item" and "sepsep" not in "".join(_visible_kinds), "funkcie: v menu AI nezostanú úvodné, záverečné ani dvojité oddeľovače")
+rc.set_features_hidden(set())
+check(all(a.isVisible() for a in window.feature_actions["tv"] + window.feature_actions["ai"]) and window.ai_menu.menuAction().isVisible(), "funkcie: zapnutie vráti položky")
+rc.set_features_hidden(_before)
+# okno Funkcie a doplnky
+_real_tools = rc.DependenciesDialog.tools
+rc.DependenciesDialog.tools = staticmethod(lambda: [{"id": "core", "name": "core", "found": "x", "hint": ""}, {"name": "ffmpeg", "found": None, "hint": "h"},
+                                                    {"name": "7-Zip", "found": "/x/7z", "hint": ""}])
+_dialog = rc.FeaturesDialog(window)
+_titles = [rc.rsc_features.text(g["title"], "sk") for g in rc.rsc_features.groups_for(_data, _platform)]
+_cards = _dialog.findChildren(rc.QFrame)
+check(len(_dialog.findChildren(rc.QCheckBox)) == sum(1 for g in rc.rsc_features.groups_for(_data, _platform) if g["menu"]), "funkcie: vypínač „Zobrazovať v ponukách“ len pri skupinách s ponukami")
+_toggle = _dialog.findChildren(rc.QCheckBox)[0]
+_toggle.setChecked(False)
+check(rc.features_hidden() != set(), "funkcie: vypínač skupiny sa uloží")
+_toggle.setChecked(True)
+check(rc.features_hidden() == set(), "funkcie: zapnutie sa uloží")
+_dialog.preselect = ["tv", "transcribe"]
+_dialog.render()
+check(_dialog.body.count() >= len(_titles) + 2, "funkcie: okno s vybranými skupinami z inštalátora sa vykreslí")
+_dialog.close()
+if not WIN:
+    # Inštalácia: najprv presný príkaz, spustí sa až po potvrdení; bez potvrdenia nič.
+    rc.DependenciesDialog.tools = staticmethod(lambda: [{"name": "ffmpeg", "found": None, "hint": "h"}])
+    _dialog = rc.FeaturesDialog(window)
+    _real_installer = rc.apt_installer
+    rc.apt_installer = lambda: ["/bin/sh", "-c", 'echo "$@" > "$0"', str(base / "features-apt.txt")]
+    _group = {g["id"]: g for g in _data["groups"]}["tv"]
+    _state = rc.rsc_features.group_state(_group, _data, _platform, _dialog.states)
+    _plan = _dialog.plan_for(_group, _state)
+    check(_plan["run"] == [rc.apt_installer() + ["ffmpeg"]], f"funkcie: príkaz na inštaláciu TV = apt install ffmpeg ({_plan['run']})")
+    answers["box"], answers["shown"] = None, []
+    _dialog.install(_group, _plan)
+    check(not (base / "features-apt.txt").exists() and any("ffmpeg" in str(x) for x in [answers.get("info", "")]), "funkcie: bez potvrdenia sa nič nespustí a príkaz sa ukázal")
+    answers["box"] = "Nainštalovať"
+    _dialog.install(_group, _plan)
+    check(wait(lambda: (base / "features-apt.txt").exists(), 10) and (base / "features-apt.txt").read_text().split() == ["ffmpeg"], "funkcie: po potvrdení sa spustí presne ten príkaz")
+    wait(lambda: not _dialog.install_busy(), 10)
+    rc.apt_installer = _real_installer
+    _dialog.close()
+rc.DependenciesDialog.tools = _real_tools
+# tipy: posledná karta ponúka „Vybrať funkcie…“
+_cards = rc.rsc_tips.load()["tour"][-1:]
+_tips = rc.TipsDialog(window, _cards, "t")
+check(_tips.next.text() == rc.T("Vybrať funkcie…") and _tips.skip.text() == rc.T("Hotovo") and not _tips.skip.isHidden(), "tipy: posledná karta ponúka Vybrať funkcie… a Hotovo")
+_tips.go(1)
+check(_tips.open_features, "tipy: Vybrať funkcie… otvorí okno Funkcie (po zavretí tipov)")
+_tips2 = rc.TipsDialog(window, _cards, "t")
+_tips2.skip.click()
+check(not _tips2.open_features, "tipy: Hotovo okno Funkcie neotvorí")
+# prvé spustenie: Pomocné nástroje len pre jadro; Funkcie ich nahrádzajú
+_opened = []
+_real_exec = rc.DependenciesDialog.exec
+rc.DependenciesDialog.exec = lambda self: _opened.append(1) or 0
+rc.DependenciesDialog.tools = staticmethod(lambda: [{"id": "core", "name": "core", "found": "x", "hint": ""}, {"name": "ffmpeg", "found": None, "hint": "h"}])
+rc.app_settings().remove("dependenciesShown")
+rc.DependenciesDialog.check_at_first_launch(window)
+check(not _opened, "prvé spustenie: chýbajúci voliteľný program neotvorí Pomocné nástroje")
+rc.DependenciesDialog.tools = staticmethod(lambda: [{"name": "rsync", "found": None, "hint": "h"}])
+rc.app_settings().remove("dependenciesShown")
+rc.DependenciesDialog.check_at_first_launch(window, skip=True)
+check(not _opened, "prvé spustenie: keď sa ukazujú Funkcie, Pomocné nástroje sa neotvoria")
+rc.app_settings().remove("dependenciesShown")
+rc.DependenciesDialog.check_at_first_launch(window)
+check(_opened, "prvé spustenie: chýbajúci rsync Pomocné nástroje otvorí")
+rc.DependenciesDialog.exec = _real_exec
+rc.DependenciesDialog.tools = _real_tools
+# výber z inštalátora (Windows): použije sa raz, nemení nič pri tichej inštalácii (bez súboru)
+_app = base / "installed-app"
+_app.mkdir()
+_real_win, _real_exe = rc.ON_WINDOWS, sys.executable
+rc.ON_WINDOWS = True
+sys.frozen = True
+sys.executable = str(_app / "Rsync Commander.exe")
+try:
+    rc.set_features_hidden({"office"})
+    check(rc.apply_installer_choice() is None and rc.features_hidden() == {"office"}, "inštalátor: bez súboru (tichá inštalácia, aktualizácia) sa nič nezmení")
+    (_app / rc.rsc_features.INSTALLER_FILE).write_text("groups=transcribe,pdf\n", encoding="utf-8")
+    _chosen = rc.apply_installer_choice()
+    _hidden = rc.features_hidden()
+    check(_chosen == ["transcribe", "pdf"] and "tv" in _hidden and "translate" in _hidden and "transcribe" not in _hidden and "pdf" not in _hidden and "office" in _hidden,
+          f"inštalátor: nevybrané skupiny s ponukami sa skryjú ({sorted(_hidden)})")
+    check(rc.apply_installer_choice() is None and rc.features_hidden() == _hidden, "inštalátor: výber sa použije len raz")
+    (_app / rc.rsc_features.INSTALLER_FILE).write_text("zle\n", encoding="utf-8")
+    check(rc.apply_installer_choice() is None and rc.features_hidden() == _hidden, "inštalátor: poškodený súbor nič nemení")
+finally:
+    rc.ON_WINDOWS = _real_win
+    sys.executable = _real_exe
+    del sys.frozen
+    rc.set_features_hidden(set())
+check(not rc.app_settings().contains("featuresHidden") or rc.features_hidden() == set(), "funkcie: nastavenie sa vrátilo")
+
 window.close()
 check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zatvorenie hlavného okna zastaví TV")
 check(_stop_kwargs and all(k == (True, 5) for k in _stop_kwargs), f"TV: Stop relácie počká na zariadenie ({_stop_kwargs})")

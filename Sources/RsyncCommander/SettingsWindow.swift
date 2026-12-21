@@ -39,6 +39,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
     private let apiPane = AIAPISettingsPane()
     private let mcpPane = MCPSettingsPane()
     private let whisperPane = WhisperSettingsPane()
+    private let translatePane = TranslateSettingsPane()
     private var tabContents: [NSView] = []
     private var innerTabs: [NSTabView] = []
     private var tabsWidth: NSLayoutConstraint?
@@ -304,7 +305,8 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
                      (inner([(files, "files", L("Súbory")), (transfersPage, "transfers", L("Prenosy"))]), "filesTransfers", L("Súbory a prenosy")),
                      (security, "security", L("Bezpečnosť")), (terminal, "terminal", L("Terminál")),
                      (inner([(page(aiPane.view), "ai", L("Základ")), (page(apiPane.view), "aiapi", L("AI s kľúčom")),
-                             (page(mcpPane.view), "mcp", "MCP"), (page(whisperPane.view), "whisper", L("Prepis reči"))]), "aiTabs", "AI")]
+                             (page(mcpPane.view), "mcp", "MCP"), (page(whisperPane.view), "whisper", L("Prepis reči")),
+                             (page(translatePane.view), "translate", L("Preklad"))]), "aiTabs", "AI")]
         for (view, id, label) in pages {
             let item = NSTabViewItem(identifier: id)
             item.label = label
@@ -406,10 +408,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
         window.makeKeyAndOrderFront(nil)
     }
 
-    func showAI(api: Bool = false) {
+    func showAI(api: Bool = false, translate: Bool = false, whisper: Bool = false) {
         tabs.selectTabViewItem(withIdentifier: "aiTabs")
         for tabView in innerTabs where tabView.indexOfTabViewItem(withIdentifier: "ai") != NSNotFound {
-            tabView.selectTabViewItem(withIdentifier: api || AIAPI.enabled ? "aiapi" : "ai")
+            tabView.selectTabViewItem(withIdentifier: translate ? "translate" : whisper ? "whisper" : api || AIAPI.enabled ? "aiapi" : "ai")
         }
         show()
     }

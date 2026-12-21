@@ -37,6 +37,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [AI: Claude, ChatGPT, Gemini, Copilot a AI agent](#ai-claude-chatgpt-gemini-copilot-a-ai-agent)
   - [Rsync Commander ako nástroj pre AI (MCP)](#rsync-commander-ako-nástroj-pre-ai-mcp)
 - [Otvoriť archív ako priečinok](#otvoriť-archív-ako-priečinok)
+- [Funkcie a doplnky](#funkcie-a-doplnky)
 - [Pomocné nástroje](#pomocné-nástroje)
 - [Premenovať viac položiek naraz](#premenovať-viac-položiek-naraz)
 - [Terminál v otvorenom priečinku](#terminál-v-otvorenom-priečinku)
@@ -596,7 +597,7 @@ Ako *Rýchle akcie* vo Finderi: označte súbory alebo priečinky (napríklad fo
   Windows: zostavenie z toho istého projektu) s modelom `ggml-*.bin` (napr. `ggml-large-v3-turbo-q5_0.bin` z
   https://huggingface.co/ggerganov/whisper.cpp do `~/.cache/whisper.cpp`, na Windowse `%LOCALAPPDATA%\whisper.cpp`;
   inú cestu určí `RSC_WHISPER_MODEL`), alebo OpenAI Whisper (`pip install openai-whisper`). Iné formáty než WAV
-  whisper.cpp dostane cez `ffmpeg`. Obe nástroje majú licenciu MIT a nie sú súčasťou appky. Prepis môže trvať minúty.
+  whisper.cpp dostane cez `ffmpeg`. whisper.cpp aj OpenAI Whisper majú licenciu MIT (ffmpeg LGPL/GPL); žiadny z nich nie je súčasťou appky. Prepis môže trvať minúty.
 
   **Windows, dve tlačidlá:** v **Nastavenia → AI → Prepis reči** tlačidlo **Nainštalovať whisper.cpp** stiahne
   pripnuté zostavenie whisper.cpp (vydanie b5907 z GitHubu, 22 MB pre x64, 4 MB pre ARM64; vyberie sa podľa
@@ -1066,7 +1067,11 @@ Komandér hovorí s čímkoľvek, čo počúva na `127.0.0.1:11434`, preto na po
   ```
 
 - **Rýchlosť:** krátke susedné riadky (napríklad obsah knihy) sa posielajú naraz, takže ide rýchlejšie.
-- **Z okna (macOS, Linux, Windows):** pravý klik na súbor → Rýchle akcie → **Preložiť…** (srt, vtt, txt, md, docx, odt, epub). V okne zvolíte cieľový a zdrojový jazyk, tón, model a slovník; každý súbor má v Prenosoch svoj riadok s priebehom, poslednou preloženou vetou a odhadom času (súbory sa prekladajú po jednom). Keď Ollama nebeží alebo chýba model, položka je vypnutá a pod ňou je **Ako nainštalovať prekladač…** s postupom (na Macu otvorí **Pomocné nástroje**, kde sú Ollama a prekladový model zvlášť; okno na Macu zatiaľ nemá slovník, `rscc translate --glossary` ho má). **Stop** uloží rozpracovaný preklad; pri ďalšom **Preložiť…** toho istého súboru do toho istého jazyka sa ponúkne **Pokračovať** alebo **Začať odznova**. Ollama a model sú aj v **Pomocných nástrojoch**; kto chce viac, nájde samostatný program [Perfect Offline Translator](https://offlinetranslator.app).
+- **Z okna (macOS, Linux, Windows):** pravý klik na súbor → Rýchle akcie → **Preložiť…** (srt, vtt, txt, md, docx, odt, epub). V okne zvolíte cieľový a zdrojový jazyk, tón, model a slovník; každý súbor má v Prenosoch svoj riadok s priebehom, poslednou preloženou vetou a odhadom času (súbory sa prekladajú po jednom). Keď Ollama nebeží alebo chýba model, položka je vypnutá a pod ňou je **Ako nainštalovať prekladač…** s postupom (na Macu otvorí **Pomocné nástroje**, kde sú Ollama a prekladový model zvlášť). **Stop** uloží rozpracovaný preklad; pri ďalšom **Preložiť…** toho istého súboru do toho istého jazyka sa ponúkne **Pokračovať** alebo **Začať odznova**. Ollama a model sú aj v **Pomocných nástrojoch**; kto chce viac, nájde samostatný program [Perfect Offline Translator](https://offlinetranslator.app).
+- **Z menu AI:** **AI → Preložiť…** urobí to isté pre súbory označené v aktívnom paneli (keď chýba Ollama alebo model, je vypnuté s dovetkom „(treba Ollamu a model)“ a pod ním je **Ako nainštalovať prekladač…**). Rýchla akcia po pravom kliku ostáva ako bola.
+- **Ľubovoľná dvojica jazykov:** v okne je **Preložiť do** a **Z jazyka** (predvolene *Automaticky*), takže angličtina → francúzština alebo nemčina → slovenčina fungujú rovnako ako čokoľvek → slovenčina. Jazykov je 51 (tie, ktoré majú modely TranslateGemma; regionálne varianty ako `pt-br` či `zh-tw` fungujú v `rscc translate --to`) a ich názvy sa ukazujú v jazyku appky. Keď model nie je známy tým, že by zvolený zdrojový alebo cieľový jazyk podporoval, okno ukáže poznámku (nikdy nič neblokuje); Hy-MT3 je označený ako „jazyky nie sú známe“, lebo katalóg preň zoznam nemá.
+- **Slovník v okne:** **Slovník (nepovinný)** → **Vybrať…** vezme súbor s dvojicou `zdroj = cieľ` na riadok (ako vyššie); overí sa hneď a chyba sa ukáže pod poľom.
+- **Nastavenia → AI → Preklad:** ukáže, či Ollama beží, nebeží alebo nie je nainštalovaná, nainštalované modely, odporúčanie podľa pamäte tohto počítača a katalóg modelov s nárokmi na disk a RAM, podporovanými jazykmi a príkazom na inštaláciu každého (`ollama pull …` s tlačidlom **Kopírovať**; appka modely sama nikdy nesťahuje), a odkaz na ollama.com. Tu si zvolíte aj **predvolený model, cieľový jazyk a tón**; okno Preložiť… sa s nimi otvára.
 - **Priebežné ukladanie:** preklad sa ukladá po každej hotovej požiadavke, takže pri ukončení appky, páde alebo výpadku prúdu sa stratí najviac požiadavka, ktorá práve bežala. **Preložiť…** toho istého súboru do toho istého jazyka potom ponúkne **Pokračovať**. V termináli: `rscc translate SÚBOR --to sk --resume`.
 - **Uložiť, čo je hotové:** po **Stop** (tlačidlo v riadku v Prenosoch alebo v okne **Preložiť…**) **Uložiť doterajší preklad…** zapíše skutočný súbor vedľa originálu, napríklad `zmluva (sk, čiastočný).docx`: preložené úseky sú na svojom mieste, zvyšok ostane v pôvodnom jazyku. Nič sa neprepíše (obsadené meno dostane číslo), uložený stav ostáva, takže **Pokračovať** ďalej funguje a konečný súbor tým nie je dotknutý. V termináli: `rscc translate SÚBOR --to sk --save-partial`.
 
@@ -1092,6 +1097,17 @@ Apple M4, 24 GB RAM, Ollama 0.40.25, angličtina → slovenčina:
 
 Rýchlosť závisí od vášho počítača; silná grafická karta veľmi pomáha. **Vaše vlastné výsledky radi uvítame** (počítač, RAM/GPU, model, jazyková dvojica, čas, aká bola kvalita) ako [issue](https://github.com/Lacike007/rsync-commander/issues/new/choose) v repozitári projektu alebo e-mailom na <rsynccommander.relapse181@passmail.net>.
 
+## Prepis reči s priebežným ukladaním
+
+**Prepísať reč na text** (pravý klik na zvukový alebo video súbor → Rýchle akcie) prepíše reč na text na tomto počítači cez [whisper.cpp](https://github.com/ggml-org/whisper.cpp); nič sa neposiela na internet. Na Macu sa whisper.cpp a model spravujú v **Pomocných nástrojoch** a v **Nastavenia → AI → Prepis reči**; na Linuxe a Windowse si nainštalujete `whisper-cli` a model `ggml-*.bin` sami.
+
+- **Najprv nastavenia:** okno sa pýta na **model** (nainštalované, predvolený je vopred vybraný a riadok hovorí, ktorý model sa použije, s poznámkou o rýchlosti a kvalite), **jazyk** (**Automaticky** alebo konkrétny), **výstup** (`.txt`, voliteľne titulky `.srt` a `.vtt` s časmi) a **Preložiť reč do angličtiny** (vstavaný preklad whisperu; len viacjazyčné modely, predvolene vypnuté).
+- **Okno naživo a Prenosy:** každý súbor má riadok v Prenosoch (súbory idú po jednom) a okno s doterajším textom, ktoré sa posúva, dá sa v ňom označovať a má **Kopírovať**. Percentá sa počítajú z konca posledného segmentu a dĺžky súboru; keď dĺžka nie je známa, percentá sa neukazujú. **Zobraziť prepis** v riadku okno znova otvorí.
+- **Priebežné ukladanie:** každý hotový segment sa ihneď uloží do súkromného priečinka appky, takže ukončenie, pád alebo výpadok prúdu stratí najviac segment, ktorý práve bežal. **Stop** všetko ponechá; pri ďalšom **Prepísať…** toho istého súboru s rovnakým modelom a jazykom sa ponúkne **Pokračovať** (whisper začne od posledného hotového segmentu) alebo **Začať odznova**. Ak sa zdrojový súbor zmenil (veľkosť alebo dátum), uložený stav sa nepoužije.
+- **Uložiť, čo je hotové:** **Uložiť doterajší prepis…** zapíše `prednaska (čiastočný).txt` vedľa originálu a nič neprepíše; stav ostáva, takže **Pokračovať** ďalej funguje.
+- **Bezpečné aj s nepriateľským zvukom:** text je len čistý text, riadiace znaky sa odstránia, dĺžka riadku aj celku je obmedzená a nič sa nepodáva shellu. Stop aj ukončenie appky ukončia celý proces vrátane pomocných procesov whisperu.
+- **Terminál:** `rscc transcribe prednaska.mp3 --language sk --format txt,srt` (ďalej `--model`, `--translate`, `--json`, `--resume`, `--save-partial`, `--models`); pozri `man rscc`.
+
 ## Otvoriť archív ako priečinok
 
 Stlačte **Enter** (alebo dvojklik) na archíve – zip, tar, tar.gz / bz2 / xz / zst, 7z, rar,
@@ -1108,14 +1124,25 @@ klávesmi; riadok `..` navrchu z archívu vyjde.
   `brew install sevenzip`. Bez neho Enter na `.arj` otvorí súbor v jeho predvolenej aplikácii.
 - Do archívu vnútri archívu sa nevchádza; najprv ho skopírujte von.
 
+## Funkcie a doplnky
+
+Appka toho vie veľa a nemusíte používať všetko. **Pomocník → Funkcie a doplnky…** (na Macu aj v menu appky, v menu ikony v lište, ako tlačidlo v **Pomocných nástrojoch** a na poslednej karte tipov na začiatok) otvorí jedno okno s funkciami **zoradenými podľa toho, čo chcete robiť**: prepis reči na text, preklad súborov, nástroje PDF, filmy a titulky, dokumenty do PDF, archívy, posielanie do TV, rozpoznanie textu, fotky HEIC, USB kľúče a disky (Linux), sieťové disky a heslá (Linux) a asistent AI. Skupiny, ktoré na vašom systéme neexistujú (napr. fotky HEIC na Macu), sa nezobrazia.
+
+Každá skupina ukáže jednou vetou, čo vám dá, či je **pripravená**, alebo čo **chýba**, približnú veľkosť sťahovania tam, kde ju poznáme, a programy mimo appky, ktoré používa, s licenciou tam, kde ju projekt uvádza (žiadny nie je súčasťou appky). Potom:
+
+- **Nainštalovať** sa ukáže len tam, kde systém má bezpečný automatický spôsob, ktorý appka už používa: Homebrew v Termináli na Macu, winget v okne konzoly (a inštalátor whisper.cpp v Nastaveniach) na Windowse, okno systému na heslo s `apt` na Linuxe. Najprv ukáže **presný príkaz**; nič sa nenainštaluje bez vášho potvrdenia.
+- **Ako na to ručne** vypíše ten istý príkaz (alebo stránku samotného programu, len https) pre každú chýbajúcu časť. Modely (prepis reči, preklad) sa nikdy nesťahujú potichu: **Nastavenia modelu…** vedie na kartu Nastavení, kde si ich vyberiete a stiahnete.
+- **Zobrazovať v ponukách** (pri skupinách s položkami v ponukách) vypne položky ponúk a rýchle akcie tejto skupiny – sú skryté, nielen zašednuté – takže appka je jednoduchšia. Nastavenie sa ukladá pre tento počítač; v tomto okne ho kedykoľvek zapnete späť.
+
+Inštalátor pre Windows má stránku **Čo chcete používať?** s tými istými skupinami (predvolene všetko zaškrtnuté). Inštalátor nič navyše neinštaluje: len si zapamätá výber; pri prvom spustení appka skryje nezaškrtnuté skupiny z ponúk a ak ste niečo vynechali, otvorí toto okno s vyznačeným výberom. Tichá inštalácia, jednoklikové aktualizovanie a winget stránku nezobrazia a vaše nastavenia nikdy nezmenia.
+
 ## Pomocné nástroje
 
 **Pomocné nástroje…** v menu appky, v menu ikony v lište a v Nastaveniach vypíšu nástroje,
 na ktorých appka stojí – rsync, ssh, tar, 7-Zip, Homebrew – a voliteľné (LibreOffice, MKVToolNix pre zvukové stopy a titulky v MKV, Ghostscript na zmenšenie PDF, qpdf na Linuxe, whisper.cpp a ffmpeg pre
 prepis reči; na Linuxe aj udisks2, exfatprogs, dosfstools a ntfs-3g pre vymazanie alebo premenovanie kľúča, karty či externého disku) s tým, na čo ktorý je, či je
 nainštalovaný a akým príkazom sa doplní. Voliteľné nástroje appka nepribaľuje – použije ich, len keď sú nainštalované. Príkaz spustite v Termináli a stlačte
-**Skontrolovať znova**. Okno sa raz, pri prvom spustení, otvorí samo, ak niečo odporúčané
-chýba.
+**Skontrolovať znova**. Okno sa raz, pri prvom spustení, otvorí samo, len ak chýba rsync alebo ssh alebo je príliš slabý; všetko voliteľné sa vyberá vo [Funkciách a doplnkoch](#funkcie-a-doplnky).
 
 Pri každom nainštalovanom nástroji je aj jeho **verzia**. Nástroj pod najnižšou verziou, s ktorou appka vie pracovať
 (napr. Ghostscript pod 10.03.1, ktorý má známe diery v bezpečnom režime), sa označí ako príliš starý. Tlačidlo
@@ -1201,6 +1228,16 @@ Funguje s televízormi a projektormi, ktoré rozumejú DLNA/UPnP, a s Chromecast
 6. Keď skončíte, stlačte **Stop**. Dovtedy počítač súbory podáva a ostáva zobudený; po Stop už nič nepočúva.
 
 Systém sa môže opýtať na povolenie prichádzajúcich spojení (Mac: pre Python; Windows: pre aplikáciu). Povoľte ho, inak si TV súbor nevie vziať. Na Macu si posielanie vyžaduje Python 3 (`brew install python` alebo `xcode-select --install`).
+
+### Čo robí „Previesť pre TV“ pri Chromecaste
+
+Chromecast prehrá oveľa menej než DLNA televízor, preto aplikácia prevedie to, čo neprehrá. Prevedený obraz je vždy **H.264 High, 8-bit, najviac 1920×1080** (menšie videá sa nezväčšujú, 4K filmy sa zmenšia; nad 60 snímok za sekundu sa frekvencia obmedzí, pri 4K zdroji na 30) so zvukom **AAC stereo**; vyžaduje ffmpeg. 4K HDR film (HDR10, Dolby Vision, HLG) sa zmení na bežný SDR obraz (BT.709). Modely Chromecastu, o ktorých vieme, že zvládnu 4K (Ultra, Google TV), môžu dostať súbor H.264/HEVC v MP4 bez zmeny, ale prevedené súbory sú vždy bezpečné 1080p a neznámy model sa berie ako obyčajný Chromecast. Aplikácia najprv zmeria rýchlosť; ak by prevod bol pomalší než prehrávanie, zvolí rýchlejšie nastavenie (na Macu aj hardvérový kodér) a povie to v stavovom riadku. Ak ffmpegu chýba filter `zscale`, môžu byť farby HDR filmov o niečo menej presné (stavový riadok to povie). Posiela sa prvá zvuková stopa; titulky sa do obrazu nevypaľujú.
+
+Ak zariadenie súbor odmietne, okno ukáže „Zariadenie súbor odmietlo“, čo sa skúšalo a čo robiť. Textový log každého posielania (zariadenie, názov súboru, rozhodnutie s argumentmi ffmpegu, zmeny stavu, chyby; nikdy adresy s tokenom) sa ukladá, jeden súbor na posielanie, ostáva posledných 20:
+
+- Mac: `~/Library/Logs/RsyncCommander/cast/`
+- Linux: `~/.local/state/rsynccommander/logs/cast/`
+- Windows: `%LOCALAPPDATA%\Rsync Commander\Logs\cast\`
 
 ### Projektor bez siete
 

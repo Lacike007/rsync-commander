@@ -99,6 +99,8 @@ sudo apt update && sudo apt install rsync-commander
 **Windows** (10 u 11, 64 bits): descarga `rsync-commander-<version>-windows-x64-setup.exe` de la
 [página de versiones](https://github.com/Lacike007/rsync-commander/releases/latest) y ejecútalo (no hacen falta derechos de administrador).
 
+**Windows en ARM** (ARM64, p. ej. portátiles con Snapdragon): descarga en su lugar `rsync-commander-<versión>-windows-arm64-setup.exe`: versión nativa (portátil: `…-windows-arm64-portable.zip`, `…-windows-arm64-cli-portable.zip`). Los rsync, ssh y bsdtar incluidos son programas x64 que Windows ejecuta emulados. El instalador x64 también funciona en ARM.
+
 **Versión portátil** (Windows y Linux, sin instalación, también desde una memoria USB): descomprima
 `rsync-commander-<versión>-windows-x64-portable.zip` o `rsync-commander-<versión>-linux-x86_64-portable.tar.gz` y
 ejecute `Rsync Commander.exe` o `./rsync-commander`. Los ajustes, los favoritos y los registros se quedan en la carpeta
@@ -106,6 +108,8 @@ ejecute `Rsync Commander.exe` o `./rsync-commander`. Los ajustes, los favoritos 
 funcionan aunque reciba otra letra de unidad. La primera vez, SmartScreen de Windows avisa de que el programa no está
 firmado (Más información → Ejecutar de todas formas). El zip para Mac ya funciona desde cualquier lugar. Solo para la terminal (rscc con sus dos paneles, sin ventana), más pequeño: `…-windows-x64-cli-portable.zip` y `…-linux-x86_64-cli-portable.tar.gz`. Detalles:
 `portable.txt` en el archivo.
+
+**AppImage** (Linux x86_64, un solo archivo, con su propio Python y Qt): `chmod +x rsync-commander-<versión>-linux-x86_64.AppImage && ./rsync-commander-<versión>-linux-x86_64.AppImage` – necesita rsync y ssh del sistema y FUSE (o `--appimage-extract-and-run`); véase [docs/INSTALL.md](docs/INSTALL.md#appimage-linux-x86_64).
 
 Más información: **[docs/INSTALL.md](docs/INSTALL.md)** – requisitos, otras distribuciones de Linux, compilación desde el código fuente.
 
