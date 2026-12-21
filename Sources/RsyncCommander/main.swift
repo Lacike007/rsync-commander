@@ -2143,9 +2143,11 @@ if (modeFlag("--update-selftest") != nil) {
 }
 
 // Verzie pomocných nástrojov, minimá, správca balíkov z cesty, príkaz aktualizácie (nič sa nespúšťa): --toolupdates-selftest
+#if canImport(AppKit)
 if (modeFlag("--toolupdates-selftest") != nil) {
     exit(ToolUpdates.selfTest() ? 0 : 1)
 }
+#endif
 
 // Skutočná otázka na GitHub, vypíše posledné vydanie: --update-check
 if (modeFlag("--update-check") != nil) {
