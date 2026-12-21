@@ -26170,6 +26170,19 @@ def main() -> int:
     WINDOWS[:] = [window]
     window.show()
     window.active.table.setFocus()
+    if not ON_WINDOWS:
+        # SIGTERM/SIGINT (odhlásenie, `kill`): bežiace prepisy, preklady a ďalšie rýchle akcie sa zrušia (uložia stav, zmažú nedokončené
+        # súbory a zabijú pomocné procesy) a až potom sa appka ukončí. Časovač dáva Pythonu šancu spracovať signál.
+        def terminate_gracefully(*_args) -> None:
+            for each in list(WINDOWS):
+                with contextlib.suppress(Exception):
+                    each.cancel_media_tasks(4.0)
+            app.quit()
+        signal.signal(signal.SIGTERM, terminate_gracefully)
+        signal.signal(signal.SIGINT, terminate_gracefully)
+        signal_timer = QTimer(app)
+        signal_timer.start(300)
+        signal_timer.timeout.connect(lambda: None)
     if instance is not None:
         # Druhé spustenie (napr. z menu aplikácií) len ukáže okno tejto bežiacej appky.
         notifier = QSocketNotifier(instance.fileno(), QSocketNotifier.Type.Read, app)

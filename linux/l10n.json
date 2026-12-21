@@ -2430,7 +2430,8 @@
 "Nainštalované modely:": "Modèles installés :",
 "žiadne": "aucun",
 "predvolený": "par défaut",
-"Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "La transcription inachevée est enregistrée (%@ segments, jusqu’à %@) ; reprenez avec --resume."
+"Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "La transcription inachevée est enregistrée (%@ segments, jusqu’à %@) ; reprenez avec --resume.",
+"Tento súbor sa práve prepisuje inde.": "Ce fichier est en cours de transcription ailleurs."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4863,7 +4864,8 @@
 "Nainštalované modely:": "Modelos instalados:",
 "žiadne": "ninguno",
 "predvolený": "predeterminado",
-"Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "La transcripción inacabada está guardada (%@ segmentos, hasta %@); continúe con --resume."
+"Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "La transcripción inacabada está guardada (%@ segmentos, hasta %@); continúe con --resume.",
+"Tento súbor sa práve prepisuje inde.": "Este archivo se está transcribiendo en otro lugar."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -7296,7 +7298,8 @@
 "Nainštalované modely:": "Nainstalované modely:",
 "žiadne": "žádné",
 "predvolený": "výchozí",
-"Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "Rozpracovaný přepis je uložen (%@ segmentů, do %@); pokračujte přes --resume."
+"Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "Rozpracovaný přepis je uložen (%@ segmentů, do %@); pokračujte přes --resume.",
+"Tento súbor sa práve prepisuje inde.": "Tento soubor se právě přepisuje jinde."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -9729,6 +9732,7 @@
 "Nainštalované modely:": "Zainstalowane modele:",
 "žiadne": "brak",
 "predvolený": "domyślny",
-"Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "Niedokończona transkrypcja jest zapisana (%@ segmentów, do %@); kontynuuj przez --resume."
+"Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "Niedokończona transkrypcja jest zapisana (%@ segmentów, do %@); kontynuuj przez --resume.",
+"Tento súbor sa práve prepisuje inde.": "Ten plik jest właśnie transkrybowany gdzie indziej."
 }
 }

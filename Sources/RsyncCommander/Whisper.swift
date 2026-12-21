@@ -61,7 +61,8 @@ enum Whisper {
         var found: [String] = []
         for folder in folders {
             for name in ((try? fm.contentsOfDirectory(atPath: folder)) ?? []).sorted() where name.hasPrefix("ggml-") && name.hasSuffix(".bin") {
-                found.append((folder as NSString).appendingPathComponent(name))
+                let path = (folder as NSString).appendingPathComponent(name)
+                if isGgml(path) { found.append(path) }   // nedokončené či pokazené stiahnutie nie je model
             }
         }
         return found
@@ -91,6 +92,13 @@ enum Whisper {
             if FileManager.default.isExecutableFile(atPath: path) { return path }
         }
         return nil
+    }
+
+    /// Súbor začína kúzlom ggml („lmgg“), takže nejde o poškodené či nedokončené stiahnutie.
+    static func isGgml(_ path: String) -> Bool {
+        guard let handle = FileHandle(forReadingAtPath: path) else { return false }
+        defer { try? handle.close() }
+        return (try? handle.read(upToCount: 4)) == Data([0x6c, 0x6d, 0x67, 0x67])
     }
 
     private static func isRegularFile(_ path: String) -> Bool {
@@ -150,6 +158,9 @@ enum Whisper {
             let path = URL(fileURLWithPath: rawPath).standardizedFileURL.path
             let folder = (path as NSString).deletingLastPathComponent
             let base = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
+            // Ten istý súbor naraz neprepisuje druhá úloha (nový prepis s ukladaním, `rscc transcribe`, druhá inštancia).
+            guard let lock = Transcribe.lockSource(path) else { throw Failure(message: L("Tento súbor sa práve prepisuje inde.")) }
+            defer { Transcribe.unlockSource(path, lock) }
             let work = FileManager.default.temporaryDirectory.appendingPathComponent("rsc-whisper-\(UUID().uuidString)")
             try FileManager.default.createDirectory(at: work, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
             defer { try? FileManager.default.removeItem(at: work) }

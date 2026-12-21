@@ -2724,5 +2724,6 @@
  "Nainštalované modely:": "Modelos instalados:",
  "žiadne": "ninguno",
  "predvolený": "predeterminado",
- "Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "La transcripción inacabada está guardada (%@ segmentos, hasta %@); continúe con --resume."
+ "Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "La transcripción inacabada está guardada (%@ segmentos, hasta %@); continúe con --resume.",
+ "Tento súbor sa práve prepisuje inde.": "Este archivo se está transcribiendo en otro lugar."
 }

@@ -1112,6 +1112,12 @@ keys = {k.encode().decode("unicode_escape").encode("latin-1", "ignore").decode("
 missing = [k for k in keys if k not in rt.EN_TEXTS]
 check(not missing, f"rsc_translate: každý text T() má anglický preklad {missing[:2]}")
 
+# dlhé mená výstupov sa skracujú na bajty (UTF-8), nie na znaky
+for long_name in ("ž" * 120 + ".docx", "😀" * 60 + ".epub", "a" * 240 + ".txt"):
+    folder_, base_, ext_ = rt.output_name("/x/" + long_name, "sk", partial=True)
+    final_ = f"{base_} 99.{ext_}"
+    check(len(final_.encode("utf-8")) <= 255 and "\ufffd" not in final_, f"dlhé meno výstupu prekladu sa zmestí do 255 bajtov ({len(final_.encode('utf-8'))})")
+
 shutil.rmtree(base, ignore_errors=True)
 print(f"\n{'VŠETKO V PORIADKU' if not failed else str(failed) + ' CHÝB'}")
 sys.exit(1 if failed else 0)

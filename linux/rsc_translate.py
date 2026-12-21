@@ -1107,7 +1107,10 @@ def output_name(path: str, code: str, partial: bool = False) -> tuple[str, str, 
     """(priečinok, základ mena, prípona): „zmluva“ + sk → „zmluva (sk)“ + „.docx“; čiastočný: „zmluva (sk, čiastočný)“."""
     folder, name = os.path.split(os.path.abspath(path))
     stem, ext = os.path.splitext(name)
-    stem = stem[:150]
+    raw = stem.encode("utf-8", "surrogateescape")
+    if len(raw) > 150:   # na BAJTY (UTF-8), nie na znaky: „meno (sk, čiastočný) 2.docx“ sa tak vždy zmestí do 255 bajtov
+        stem = raw[:150].decode("utf-8", "ignore").rstrip(" .")
+    stem = stem or "preklad"
     mark = f", {PARTIAL_WORD}" if partial else ""
     return folder, f"{stem} ({re.sub(r'[^a-z0-9-]', '', code)}{mark})", ext[1:]
 
