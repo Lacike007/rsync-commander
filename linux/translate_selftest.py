@@ -1640,6 +1640,67 @@ if os.name == "posix":
     except media.MediaError as error:
         check("priveľa" in str(error), "priveľa strán sa odmietne")
     media.MAX_PAGES = saved_pages
+    # ohraničený výstup nástrojov: nekonečný pdftotext sa zastaví rýchlo a zabije; stderr sa drží v medziach
+    pidfile = poppler / "pid"
+    pdftotext.write_text(f'#!/bin/sh\necho $$ > "{pidfile}"\nwhile :; do printf "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n"; done\n')
+    saved_text_max = media.MAX_TEXT_BYTES
+    media.MAX_TEXT_BYTES = 1 << 20
+    began = time.time()
+    try:
+        media.document_pages(str(pdf), "pdf")
+        check(False, "nekonečný pdftotext")
+    except media.MediaError as error:
+        time.sleep(0.3)
+        alive = subprocess.run(["kill", "-0", pidfile.read_text().strip()], capture_output=True).returncode == 0
+        check("dlhý" in str(error) and time.time() - began < 10 and not alive, f"nekonečný pdftotext: zastavený a zabitý za {time.time() - began:.1f} s")
+    flood = poppler / "pdftotext"
+    flood.write_text('#!/bin/sh\nhead -c 20000000 /dev/zero | tr "\\0" "e" >&2\nprintf "Text with enough characters on page.\\f"\n')
+    began = time.time()
+    pages = media.document_pages(str(pdf), "pdf")
+    check(pages == ["Text with enough characters on page."] and time.time() - began < 10, "záplava na stderr sa zahodí, výsledok ostane")
+    media.MAX_TEXT_BYTES = saved_text_max
+    info = poppler / "pdfinfo"
+    info.write_text('#!/bin/sh\necho "Pages:          9999"\n')
+    info.chmod(0o755)
+    flood.write_text('#!/bin/sh\ntouch "' + str(poppler / "ran") + '"\nprintf "x\\f"\n')
+    try:
+        media.document_pages(str(pdf), "pdf")
+        check(False, "pdfinfo: priveľa strán")
+    except media.MediaError as error:
+        check("priveľa" in str(error) and not (poppler / "ran").exists(), "pdfinfo: počet strán sa overí pred čítaním textu")
+    info.unlink()
+    # pypdf: priebežný súčet bajtov cez strany
+    class FakePage:
+        def extract_text(self):
+            return "x" * 400000
+
+    class FakeReader:
+        pages = [FakePage() for _ in range(50)]
+    fake_lib = object()
+    saved_reader = rsc_pdf._pypdf_reader
+    rsc_pdf.pdf_library = lambda: fake_lib
+    rsc_pdf._pypdf_reader = lambda path: FakeReader()
+    media.MAX_TEXT_BYTES = 1 << 20
+    try:
+        media.document_pages(str(pdf), "pdf")
+        check(False, "pypdf: priebežný súčet")
+    except media.MediaError as error:
+        check("dlhý" in str(error), "pypdf: súčet textu cez strany prekročí strop a čítanie sa preruší")
+    media.MAX_TEXT_BYTES = saved_text_max
+    rsc_pdf._pypdf_reader = saved_reader
+    rsc_pdf.pdf_library = lambda: None
+    # tesseract s nekonečným výstupom
+    endless = poppler / "tesseract"
+    endless.write_text('#!/bin/sh\nif [ "$1" = "--list-langs" ]; then echo eng; exit 0; fi\nwhile :; do printf "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\n"; done\n')
+    os.environ["RSYNCCOMMANDER_TESSERACT"] = str(endless)
+    media.MAX_TEXT_BYTES = 1 << 20
+    began = time.time()
+    try:
+        media.document_pages(str(photo), "image")
+        check(False, "nekonečný tesseract")
+    except media.MediaError as error:
+        check("dlhý" in str(error) and time.time() - began < 10, "nekonečný tesseract: zastavený")
+    media.MAX_TEXT_BYTES = saved_text_max
     saved_pdf_max = media.MAX_PDF_BYTES
     media.MAX_PDF_BYTES = 100
     try:

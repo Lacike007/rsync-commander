@@ -402,8 +402,8 @@ def tesseract_tool() -> str | None:
 def ocr_languages(tool: str, source: str | None = None, ui: str | None = None) -> str:
     """Jazyky pre tesseract (najviac 4, len nainštalované): zdrojový jazyk, jazyk rozhrania, slovenčina, čeština, angličtina…"""
     try:
-        listed = rsc_pdf._run_tool([tool, "--list-langs"], 20).stdout.split()
-    except (OSError, subprocess.SubprocessError, rsc_pdf.PdfCancelled):
+        listed = _run([tool, "--list-langs"], 20, None, 1 << 16).stdout.split()
+    except MediaError:
         listed = []
     base = lambda code: OCR_LANGS.get((code or "").lower().partition("-")[0])   # noqa: E731
     wanted = [base(source), base(ui), "slk", "ces", "eng", "fra", "spa", "pol", "deu"]
@@ -421,15 +421,58 @@ def _check_cancel(cancel: threading.Event | None) -> None:
         raise Cancelled(T("Zrušené."))
 
 
-def _run(command: list[str], timeout: float, cancel: threading.Event | None):
+MAX_STDERR = 64 << 10
+
+
+def _run(command: list[str], timeout: float, cancel: threading.Event | None, max_out: int = MAX_TEXT_BYTES * 2):
+    """Spustí nástroj s OHRANIČENÝM výstupom: stdout sa číta po kúskoch a keď prekročí `max_out`, celá skupina procesov sa hneď
+    zabije (hostilné PDF nemôže vyrobiť gigabajty textu v pamäti); stderr sa drží len do MAX_STDERR, zvyšok sa zahodí.
+    Vracia CompletedProcess s textom; čas a zrušenie zabíjajú skupinu rovnako."""
+    group = {} if ON_WINDOWS else {"start_new_session": True}
     try:
-        return rsc_pdf._run_tool(command, timeout, cancel)
-    except rsc_pdf.PdfCancelled:
-        raise Cancelled(T("Zrušené.")) from None
-    except subprocess.TimeoutExpired:
-        raise MediaError(T("Rozpoznanie textu trvalo príliš dlho.")) from None
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group, **NO_WINDOW)
     except OSError as error:
         raise MediaError(T("Rozpoznanie textu zlyhalo: %s") % error) from None
+    box: dict = {"out": bytearray(), "err": bytearray(), "over": False}
+
+    def pump(stream, key: str, limit: int, fatal: bool) -> None:
+        total = 0
+        while True:
+            chunk = stream.read(65536)
+            if not chunk:
+                return
+            total += len(chunk)
+            if total <= limit:
+                box[key] += chunk
+            elif fatal:
+                box["over"] = True
+                rsc_pdf._kill_group(process)
+                return
+    threads = [threading.Thread(target=pump, args=(process.stdout, "out", max_out, True), daemon=True),
+               threading.Thread(target=pump, args=(process.stderr, "err", MAX_STDERR, False), daemon=True)]
+    for thread in threads:
+        thread.start()
+    end = time.monotonic() + timeout
+    try:
+        while any(t.is_alive() for t in threads) or process.poll() is None:
+            if box["over"]:
+                break
+            if cancel is not None and cancel.is_set():
+                raise Cancelled(T("Zrušené."))
+            if time.monotonic() > end:
+                raise MediaError(T("Rozpoznanie textu trvalo príliš dlho."))
+            time.sleep(0.05)
+    finally:
+        rsc_pdf._kill_group(process)
+        process.wait()
+        for thread in threads:
+            thread.join(2)
+        process.stdout.close()
+        process.stderr.close()
+    if box["over"]:
+        raise MediaError(T("Text dokumentu je príliš dlhý."))
+    return subprocess.CompletedProcess(command, process.returncode, bytes(box["out"]).decode("utf-8", "replace"),
+                                       bytes(box["err"]).decode("utf-8", "replace"))
 
 
 class Ocr:
@@ -445,7 +488,7 @@ class Ocr:
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise MediaError(T("Rozpoznanie textu trvalo príliš dlho."))
-        done = _run([self.tool, os.path.abspath(path), "stdout", "-l", self.languages], min(OCR_PAGE_TIMEOUT, remaining), self.cancel)
+        done = _run([self.tool, os.path.abspath(path), "stdout", "-l", self.languages], min(OCR_PAGE_TIMEOUT, remaining), self.cancel, MAX_TEXT_BYTES)
         if done.returncode != 0:
             raise MediaError(T("Rozpoznanie textu zlyhalo: %s") % (done.stderr or "").strip()[-400:])
         return done.stdout.strip()
@@ -460,23 +503,47 @@ def _pdf_text_layer(path: str, cancel: threading.Event | None) -> list[str] | No
         if count > MAX_PAGES:
             raise MediaError(T("PDF má priveľa strán (najviac %d).") % MAX_PAGES)
         texts = []
+        total = 0
         for page in reader.pages:
             _check_cancel(cancel)
             try:
-                texts.append(page.extract_text() or "")
+                text = page.extract_text() or ""
             except Exception:  # noqa: BLE001 – poškodená strana: ostane prázdna (prípadne sa rozpozná)
-                texts.append("")
+                text = ""
+            total += len(text.encode("utf-8", "replace"))
+            if total > MAX_TEXT_BYTES * 2:   # priebežný súčet: obrovský text sa nezbiera do konca
+                raise MediaError(T("Text dokumentu je príliš dlhý."))
+            texts.append(text)
         return texts
     tool = rsc_pdf.which_safe("pdftotext")
     if tool is None:
         return None
-    done = _run([tool, "-layout", "--", os.path.abspath(path), "-"], TOOL_TIMEOUT, cancel)
+    pages = _pdfinfo_pages(path, cancel)
+    if pages is not None and pages > MAX_PAGES:
+        raise MediaError(T("PDF má priveľa strán (najviac %d).") % MAX_PAGES)
+    # -l: nikdy viac než MAX_PAGES + 1 strán (aj keď pdfinfo chýba); výstup je ohraničený v _run
+    done = _run([tool, "-layout", "-f", "1", "-l", str(MAX_PAGES + 1), "--", os.path.abspath(path), "-"], TOOL_TIMEOUT, cancel)
     if done.returncode != 0:
         raise MediaError(rsc_pdf._pdf_error_text(path))
     texts = split_pages(done.stdout)
     if len(texts) > MAX_PAGES:
         raise MediaError(T("PDF má priveľa strán (najviac %d).") % MAX_PAGES)
     return texts
+
+
+def _pdfinfo_pages(path: str, cancel: threading.Event | None) -> int | None:
+    """Počet strán cez poppler `pdfinfo` ešte pred čítaním textu; None, keď pdfinfo nie je alebo číslo nevypíše."""
+    tool = rsc_pdf.which_safe("pdfinfo")
+    if tool is None:
+        return None
+    try:
+        done = _run([tool, "--", os.path.abspath(path)], 60, cancel, 1 << 16)
+    except MediaError as error:
+        if isinstance(error, Cancelled):
+            raise
+        return None
+    match = re.search(r"(?m)^Pages:\s+(\d{1,9})\s*$", done.stdout)
+    return int(match.group(1)) if done.returncode == 0 and match else None
 
 
 def _render_page(path: str, number: int, folder: str, cancel: threading.Event | None) -> str | None:
