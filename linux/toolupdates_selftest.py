@@ -744,10 +744,62 @@ check(_rp.windows_shared_writable("/w/loose/t.exe", sddl_of=_good, me=_ME) is Fa
       "ACL: súbor aj každý nadradený priečinok")
 _owner_parent = lambda p: "O:" + _OTHER + "D:(A;;FA;;;SY)" if p == "/w" else "O:BAD:(A;;FA;;;SY)"   # noqa: E731
 check(_rp.windows_shared_writable("/w/loose/t.exe", sddl_of=_owner_parent, me=_ME) is True, "ACL: vlastník nadradeného priečinka je iný používateľ = zdieľané")
-# Spojenia a odkazy na pôvodnej ceste (injektovateľné čítanie atribútov a pravidla)
-check(_rp.windows_reparse_shared("/w/junc/t.exe", attributes_of=lambda p: 0x400 if p == "/w/junc" else 0, shared_of=lambda p: p == "/w/junc") is True, "spojenie v zdieľanom priečinku = zdieľané")
-check(_rp.windows_reparse_shared("/w/junc/t.exe", attributes_of=lambda p: 0x400 if p == "/w/junc" else 0, shared_of=lambda p: False) is False, "spojenie v bezpečnom priečinku nevadí")
-check(_rp.windows_reparse_shared("/w/junc/t.exe", attributes_of=lambda p: 0, shared_of=lambda p: True) is False, "bez bodov opätovného spracovania sa nič nepýta")
+# Vlastná cesta vo Windowse: vyrieši sa RAZ a vykoná sa presne tá overená (na POSIX so skutočnými odkazmi a nahradenými Windows funkciami)
+if sys.platform != "win32":
+    _wt = Path(tempfile.mkdtemp(prefix="rsc-winresolve-"))
+    _saved_win = (_rp.ON_WINDOWS, _rp.tool_path_problem, _rp._drive_type, _rp._on_network, _rp.windows_shared_writable, _rp._in_trusted_roots, _rp.realpath_of[0], _rp._reader[0])
+    try:
+        (_wt / "A" / "B").mkdir(parents=True)
+        (_wt / "A" / "B" / "ffmpeg.exe").write_bytes(b"MZ")
+        os.symlink(_wt / "A", _wt / "Link")      # „spojenie“ na priečinok
+        _calls = []
+        def _counting(path):
+            _calls.append(path)
+            return os.path.realpath(path)
+        _real_tpp = _rp.tool_path_problem
+        _rp.ON_WINDOWS = True
+        _rp._drive_type = lambda drive: 3
+        _rp._on_network = lambda path: False
+        _rp.windows_shared_writable = lambda real, sddl_of=None, me=None: False
+        _rp._in_trusted_roots = lambda real: False
+        _rp.realpath_of[0] = _counting
+        _rp.tool_path_problem = lambda tool, path, uid=None, accepted=False, stored=False, resolved=None: _rp._windows_own(tool, path, accepted, stored, resolved if resolved is not None else [])
+        _real_exe = os.path.realpath(str(_wt / "A" / "B" / "ffmpeg.exe"))
+        _via_link = str(_wt / "Link" / "B" / "ffmpeg.exe")
+        _packed, _why = _rp.changed_tool_paths("ffmpeg", _via_link)
+        check(_why is None and _tp_json.loads(_packed) == {"ffmpeg": _real_exe}, "výber cez spojenie ukladá cieľ (skutočnú cestu), nie cestu cez spojenie")
+        _rp.set_settings_reader(lambda key: _tp_json.dumps({"ffmpeg": _via_link}))
+        _rp._acl_cache.clear()
+        _status = _rp.custom_status("ffmpeg")
+        check(_status[0] is None and _status[1] == _rp.R_LINK and _rp.custom_tool("ffmpeg") is None, "uložená cesta cez spojenie je neplatná („vyberte ju znova“)")
+        _rp.set_settings_reader(lambda key: _tp_json.dumps({"ffmpeg": _real_exe}))
+        _rp._acl_cache.clear()
+        _calls.clear()
+        _status = _rp.custom_status("ffmpeg")
+        check(_status == (_real_exe, None) and len(_calls) == 1, f"uložená skutočná cesta platí, vráti sa presne overený reťazec a realpath sa zavolal raz ({len(_calls)}×)")
+        _calls.clear()
+        _used, _reason = _rp._check("ffmpeg", _real_exe, None, False, True)
+        check(_used == _real_exe and _reason is None and len(_calls) == 1, "overený == vrátený, jedno riešenie cesty na použitie")
+        # spojenie vytvorené neskôr na predkovi uloženej cesty (priečinok premenovaný, na jeho mieste spojenie)
+        os.rename(_wt / "A" / "B", _wt / "A" / "B2")
+        os.symlink(_wt / "A" / "B2", _wt / "A" / "B")
+        _rp._acl_cache.clear()
+        _status = _rp.custom_status("ffmpeg")
+        check(_status[0] is None and _status[1] == _rp.R_LINK, "spojenie vytvorené neskôr na predkovi uloženej cesty = neplatná")
+        # spoločník (mkvextract k mkvmerge) sa tiež rieši raz a musí ležať v priečinku bez odkazu
+        os.unlink(_wt / "A" / "B")
+        os.rename(_wt / "A" / "B2", _wt / "A" / "B")
+        (_wt / "A" / "B" / "ffprobe.exe").write_bytes(b"MZ")
+        _rp.set_settings_reader(lambda key: _tp_json.dumps({"ffmpeg": _real_exe}))
+        _rp._acl_cache.clear()
+        _calls.clear()
+        check(_rp.custom_status("ffprobe") == (os.path.realpath(str(_wt / "A" / "B" / "ffprobe.exe")), None) and len(_calls) == 1, "spoločník: jedna vyriešená cesta, vráti sa tá istá")
+        check(_rp.R_LINK == "cesta teraz vedie cez odkaz – vyberte ju znova", "text dôvodu o odkaze")
+    finally:
+        (_rp.ON_WINDOWS, _rp.tool_path_problem, _rp._drive_type, _rp._on_network, _rp.windows_shared_writable, _rp._in_trusted_roots, _rp.realpath_of[0], _reader_saved) = _saved_win
+        _rp._reader[0] = _reader_saved
+        _rp._acl_cache.clear()
+        _tp_shutil.rmtree(_wt, ignore_errors=True)
 
 # Windows: skúšky ACL a pravidiel pre vlastnú cestu (spúšťajú sa len na Windowse)
 if sys.platform == "win32":
@@ -771,8 +823,8 @@ if sys.platform == "win32":
         check(bool(_my) and _my.startswith("S-1-5-"), "Windows: SID prihláseného používateľa sa zistí cez token")
         print("  ACL scratch:", _sddl)
         # Scratch leží v profile (tam sa ACL nečíta), preto sa tu profil „vypne“, aby sa skúšalo pravidlo pre cesty mimo neho (napr. D:\\tools)
-        _real_trusted = _rp._windows_trusted
-        _rp._windows_trusted = lambda real: False
+        _real_trusted = _rp._in_trusted_roots
+        _rp._in_trusted_roots = lambda real: False
         try:
             _rp._acl_cache.clear()
             check(_rp.windows_shared_writable(str(_exe)) is False, "Windows: priečinok v profile bez cudzieho zápisu nie je zdieľaný (ACL: súbor aj nadradené priečinky)")
@@ -784,9 +836,9 @@ if sys.platform == "win32":
             check(_rp.tool_path_problem("ffmpeg", str(_exe), accepted=True) is None, "Windows: potvrdená cesta sa prijme")
             _packed, _why = _rp.changed_tool_paths("ffmpeg", str(_exe))
             _ok_packed, _ok_why = _rp.changed_tool_paths("ffmpeg", str(_exe), accept_shared=True)
-            check(_why == _rp.R_SHARED and _ok_why is None and _tp_json.loads(_ok_packed)["ffmpeg"] == {"path": str(_exe), "shared": True}, "Windows: najprv otázka, potom uložené potvrdenie {path, shared}")
+            check(_why == _rp.R_SHARED and _ok_why is None and _tp_json.loads(_ok_packed)["ffmpeg"] == {"path": os.path.realpath(str(_exe)), "shared": True}, "Windows: najprv otázka, potom uložené potvrdenie {path, shared}")
             _rp.set_settings_reader(lambda key: _ok_packed)
-            check(_rp.custom_tool("ffmpeg") == str(_exe) and _rp.custom_shared("ffmpeg"), "Windows: potvrdená vlastná cesta sa používa a je označená ako zdieľaná")
+            check(_rp.custom_tool("ffmpeg") == os.path.realpath(str(_exe)) and _rp.custom_shared("ffmpeg"), "Windows: potvrdená vlastná cesta sa používa a je označená ako zdieľaná")
             _rp.set_settings_reader(lambda key: _tp_json.dumps({"ffmpeg": str(_exe)}))
             _rp._acl_cache.clear()
             check(_rp.custom_tool("ffmpeg") is None and _rp.custom_status("ffmpeg")[1] == _rp.R_SHARED, "Windows: nepotvrdená zdieľaná cesta (obyčajný reťazec) sa nepoužije")
@@ -801,27 +853,36 @@ if sys.platform == "win32":
                 print("  ACL po grant rsctest:", _rp._windows_sddl(str(_w)))
                 check(_rp.windows_shared_writable(str(_exe)) is True and _rp.tool_path_problem("ffmpeg", str(_exe)) == _rp.R_SHARED, "Windows: priečinok zapisovateľný pre druhý lokálny účet (rsctest) je zdieľaný")
                 _sp.run(["icacls", str(_w), "/remove", "rsctest"], capture_output=True)
-            # Spojenie (junction): vykoná sa skutočná cesta; spojenie v priečinku, kam môže zapisovať iný, sa pýta
+            # Spojenie (junction, mklink /J): pri výbere sa uloží cieľ; neskôr vytvorené spojenie na predkovi uloženej cesty = neplatná
             _target = _w / "real"
             _target.mkdir()
             (_target / "ffmpeg.exe").write_bytes(b"MZ")
-            _loose = _w / "loose"
-            _loose.mkdir()
-            _sp.run(["icacls", str(_loose), "/grant", "*S-1-5-11:(OI)(CI)(M)"], capture_output=True)
-            _junction = _loose / "bin"
+            _junction = _w / "bin"
             _made = _sp.run(["cmd", "/c", "mklink", "/J", str(_junction), str(_target)], capture_output=True, text=True)
-            check(_made.returncode == 0 and _rp._file_attributes(str(_junction)) & _rp.REPARSE_ATTRIBUTE != 0, "Windows: spojenie (mklink /J) sa pozná ako bod opätovného spracovania")
             _via = str(_junction / "ffmpeg.exe")
+            _real_target = os.path.realpath(str(_target / "ffmpeg.exe"))
             _rp._acl_cache.clear()
-            check(_rp.windows_reparse_shared(_via) is True, "Windows: spojenie v priečinku zapisovateľnom pre iných = zdieľané")
-            check(_rp.tool_path_problem("ffmpeg", _via) == _rp.R_SHARED, "Windows: cesta cez spojenie v zdieľanom priečinku sa pýta")
-            _rp.set_settings_reader(lambda key: _tp_json.dumps({"ffmpeg": {"path": _via, "shared": True}}))
+            _packed, _why = _rp.changed_tool_paths("ffmpeg", _via, accept_shared=True)
+            check(_made.returncode == 0 and _why is None and _tp_json.loads(_packed)["ffmpeg"] in (_real_target, {"path": _real_target, "shared": True}), f"Windows: výber cez spojenie ukladá cieľ: {_packed}")
+            _rp.set_settings_reader(lambda key: _tp_json.dumps({"ffmpeg": _via}))
             _rp._acl_cache.clear()
-            check(_rp.custom_tool("ffmpeg") == os.path.realpath(_via) and "bin" not in os.path.basename(os.path.dirname(os.path.realpath(_via))), "Windows: vykoná sa skutočná (overená) cesta, nie cesta cez spojenie")
-            _rp.set_settings_reader(lambda key: None)
+            check(_rp.custom_status("ffmpeg") == (None, _rp.R_LINK), "Windows: uložená cesta cez spojenie je neplatná")
+            _stored_dir = _w / "stored"
+            _stored_dir.mkdir()
+            (_stored_dir / "ffmpeg.exe").write_bytes(b"MZ")
+            _stored_path = os.path.realpath(str(_stored_dir / "ffmpeg.exe"))
+            _rp.set_settings_reader(lambda key: _tp_json.dumps({"ffmpeg": {"path": _stored_path, "shared": True}}))
+            _rp._acl_cache.clear()
+            check(_rp.custom_status("ffmpeg") == (_stored_path, None), "Windows: uložená skutočná cesta platí a vráti sa tá istá")
+            os.rename(str(_stored_dir), str(_w / "stored-old"))
+            _sp.run(["cmd", "/c", "mklink", "/J", str(_stored_dir), str(_w / "stored-old")], capture_output=True)
+            _rp._acl_cache.clear()
+            check(_rp.custom_status("ffmpeg") == (None, _rp.R_LINK), "Windows: priečinok premenovaný a na jeho mieste spojenie = neplatná")
+            _sp.run(["cmd", "/c", "rmdir", str(_stored_dir)], capture_output=True)
             _sp.run(["cmd", "/c", "rmdir", str(_junction)], capture_output=True)
+            _rp.set_settings_reader(lambda key: None)
         finally:
-            _rp._windows_trusted = _real_trusted
+            _rp._in_trusted_roots = _real_trusted
         _public = r"C:\Users\Public\x.exe"
         print("  Public SDDL:", _rp._windows_sddl(r"C:\Users\Public"), "→ zdieľané:", _rp.windows_shared_writable(_public))
         check(_rp.windows_shared_writable(_public) is True, "Windows: C:\\Users\\Public je zapisovateľný pre Users/Everyone = zdieľaný")

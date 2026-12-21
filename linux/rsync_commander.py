@@ -2489,6 +2489,8 @@ EN = {
     "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "A disk without file owners or a network disk: copy the program to your home folder.",
     "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Other users of this computer can also write to this folder and could replace the program. Use it anyway?",
     "priečinok je zapisovateľný aj pre iných": "the folder is writable by others too",
+    "cesta teraz vedie cez odkaz – vyberte ju znova": "the path now goes through a link – choose it again",
+    "uložená skutočná cesta: %s": "the real path was saved: %s",
 }
 
 
@@ -24279,6 +24281,12 @@ class DependenciesDialog(QDialog):
             QMessageBox.warning(self, T("Vybrať cestu…"), rsc_paths.render(reason or rsc_paths.problem_of(rsc_paths.R_RELATIVE), T))
             return reason
         Prefs.set(rsc_paths.SETTING_KEY, packed)
+        shown = rsc_paths.stored_path(packed, str(tool["tool_id"]))
+        if path is not None and shown and os.path.normcase(shown) != os.path.normcase(path):
+            # Windows: ukladá sa skutočná cesta (po odkazoch a spojeniach); ukáže sa, aby to používateľ vedel
+            box = QMessageBox(QMessageBox.Icon.Information, T("Vybrať cestu…"), T("uložená skutočná cesta: %s") % shown, parent=self)
+            box.setTextFormat(Qt.TextFormat.PlainText)
+            box.exec()
         self.fill()
         return None
 

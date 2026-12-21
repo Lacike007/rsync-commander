@@ -550,6 +550,7 @@ R_CHARS = "cesta obsahuje nepovolené znaky"
 R_LONG = "cesta je príliš dlhá"
 R_EXE = "program musí mať príponu .exe"
 R_FIXED = "program musí ležať na pevnom disku tohto počítača"
+R_LINK = "cesta teraz vedie cez odkaz – vyberte ju znova"
 R_NOOWNERS = "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka."
 R_SHARED = "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?"
 NOTE_SHARED = "priečinok je zapisovateľný aj pre iných"
@@ -831,50 +832,54 @@ def windows_shared_writable(real: str, sddl_of=None, me: str | None = None) -> b
     return False
 
 
-REPARSE_ATTRIBUTE = 0x400
+realpath_of = [os.path.realpath]   # jediné miesto, kde sa pri vlastnej ceste vo Windowse rieši cesta; testy ho nahrádzajú a počítajú volania
 
 
-def _file_attributes(path: str) -> int:
-    try:
-        return getattr(os.lstat(path), "st_file_attributes", 0)
-    except OSError:
-        return 0
-
-
-def windows_reparse_shared(path: str, attributes_of=None, shared_of=None) -> bool:
-    """Leží na pôvodnej ceste (pred realpath) spojenie (junction) alebo symbolický odkaz v priečinku, kde ho môže niekto iný
-    prepísať? Každý článok sa skontroluje samostatne; pre každý bod opätovného spracovania sa skúša ACL odkazu aj jeho priečinka."""
-    attributes_of = attributes_of or _file_attributes
-    shared_of = shared_of or windows_shared_writable
-    chain = []
-    current = path
-    while current:
-        chain.append(current)
-        parent = os.path.dirname(current)
-        if parent == current:
-            break
-        current = parent
-    for part in reversed(chain):
-        if attributes_of(part) & REPARSE_ATTRIBUTE and shared_of(part):
-            return True
+def _in_trusted_roots(real: str) -> bool:
+    """Leží už vyriešená cesta pod %ProgramFiles% alebo vo vlastnom profile? (Na ceste samotnej sa nerieši nič, korene prostredia áno.)"""
+    target = os.path.normcase(real)
+    for variable in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "USERPROFILE"):
+        root = os.environ.get(variable)
+        if not root:
+            continue
+        base = os.path.normcase(os.path.realpath(root))
+        try:
+            if os.path.commonpath([base, target]) == base and target != base:
+                return True
+        except ValueError:   # iný disk
+            continue
     return False
 
 
-def _windows_own_problem(path: str, accepted: bool) -> Problem | None:
-    """Vlastná cesta vo Windowse: pevný lokálny disk (aj po realpath), nie sieť/USB/CD; v Program Files a vo vlastnom profile bez ďalších
-    otázok; inde (napr. D:\\tools) len keď ACL nedovoľuje zápis iným – inak je to „zdieľané“ a pýta sa raz (potvrdenie sa uloží)."""
-    real = os.path.realpath(path)
+def _windows_own(tool: str, path: str, accepted: bool, stored: bool, out: list) -> Problem | None:
+    """Vlastná cesta vo Windowse. Cesta sa vyrieši RAZ (`realpath_of`) a všetko sa overuje a vracia už len na tomto výsledku (`out`):
+    pevný lokálny disk, súbor .exe so správnym menom, v Program Files a vo vlastnom profile bez ďalších otázok, inak ACL + vlastník
+    (povoľovací zoznam) pre súbor aj každý nadradený priečinok. Uložená cesta (`stored`) nesmie viesť cez odkaz ani spojenie na žiadnej
+    úrovni: musí sa rovnať svojmu vyriešenému tvaru. Pri výbere sa ukladá vyriešená cesta."""
+    real = realpath_of[0](path)
+    out.append(real)
+    if stored and os.path.normcase(real) != os.path.normcase(os.path.abspath(path)):
+        return problem_of(R_LINK)
+    if len(real) > MAX_PATH:
+        return problem_of(R_LONG)
+    if _bad_chars(real):
+        return problem_of(R_CHARS)
     for candidate in (path, real):
         if candidate.startswith(("\\\\", "//")) or _on_network(candidate):
             return problem_of(R_NETWORK)
         if _drive_type(os.path.splitdrive(candidate)[0]) != 3:
             return problem_of(R_FIXED)
-    if accepted:
-        return None
-    # Spojenia a odkazy na pôvodnej ceste: vykoná sa vždy skutočná (overená) cesta, ale ak ich niekto iný môže prepísať, pýta sa to tiež.
-    if windows_reparse_shared(path) and not _windows_trusted(path):
-        return problem_of(R_SHARED)
-    if _windows_trusted(real):
+    try:
+        info = os.stat(real)
+    except OSError:
+        return problem_of(R_MISSING)
+    if not stat.S_ISREG(info.st_mode):
+        return problem_of(R_NOTFILE)
+    if not real.lower().endswith(".exe"):
+        return problem_of(R_EXE)
+    if _base_name(real) not in TOOL_NAMES[tool]:
+        return problem_of(R_NAME)
+    if accepted or _in_trusted_roots(real):
         return None
     return problem_of(R_SHARED) if windows_shared_writable(real) else None
 
@@ -888,7 +893,7 @@ def _bad_chars(text: str) -> bool:
     return any(unicodedata.category(ch) in ("Cc", "Cs", "Zl", "Zp") for ch in text)
 
 
-def tool_path_problem(tool: str, path: str, uid: int | None = None, accepted: bool = False) -> Problem | None:
+def tool_path_problem(tool: str, path: str, uid: int | None = None, accepted: bool = False, stored: bool = False, resolved: list | None = None) -> Problem | None:
     """Prečo sa vlastná cesta nedá použiť (slovenský text so %s; zobraz cez `render(problem, T)`), alebo None, keď je v poriadku.
     Windows: ak je priečinok zapisovateľný aj pre iných, vráti sa `R_SHARED` (pýta sa raz; `accepted` = už potvrdené)."""
     try:
@@ -913,6 +918,8 @@ def tool_path_problem(tool: str, path: str, uid: int | None = None, accepted: bo
             return problem_of(R_RELATIVE)
         if ON_WINDOWS and not path.lower().endswith(".exe"):
             return problem_of(R_EXE)
+        if ON_WINDOWS:
+            return _windows_own(tool, path, accepted, stored, resolved if resolved is not None else [])
         try:
             info = os.stat(path)
         except OSError:
@@ -924,8 +931,6 @@ def tool_path_problem(tool: str, path: str, uid: int | None = None, accepted: bo
             return problem_of(R_NOTFILE)
         if _base_name(path) not in TOOL_NAMES[tool]:
             return problem_of(R_NAME)
-        if ON_WINDOWS:
-            return _windows_own_problem(path, accepted)
         if not os.access(path, os.X_OK):
             return problem_of(R_NOEXEC)
         if no_owner_detector[0](real):
@@ -933,6 +938,13 @@ def tool_path_problem(tool: str, path: str, uid: int | None = None, accepted: bo
         return trust_problem(path, uid)
     except (OSError, ValueError):
         return problem_of(R_MISSING)
+
+
+def _check(tool: str, path: str, uid: int | None = None, accepted: bool = False, stored: bool = False) -> tuple[str, Problem | None]:
+    """(cesta na vykonanie, dôvod). Windows: cesta je vyriešená raz a je to presne tá, ktorá sa overila; inde je to cesta tak, ako je."""
+    out: list = []
+    reason = tool_path_problem(tool, path, uid, accepted, stored, out)
+    return (out[0] if out else path), reason
 
 
 _acl_cache: dict = {}
@@ -948,16 +960,23 @@ def custom_status(tool: str, uid: int | None = None) -> tuple[str | None, Proble
             # Spoločník (mkvextract k mkvmerge, ffprobe k ffmpeg): súbor vo vlastnom priečinku hlavného programu; chýba ⇒ bežné hľadanie.
             main, shared = entries[COMPANIONS[tool]]
             chosen = (os.path.join(os.path.dirname(main), tool + (".exe" if ON_WINDOWS else "")), shared)
-            if tool_path_problem(tool, chosen[0], uid, chosen[1]):
-                return None, None
+            chosen = (chosen[0], chosen[1])
+            companion_key = (tool, chosen, uid)
+            if ON_WINDOWS and companion_key in _acl_cache and time.monotonic() - _acl_cache[companion_key][0] < 5:
+                return _acl_cache[companion_key][1]
+            used, why = _check(tool, chosen[0], uid, chosen[1], stored=True)
+            result = (None, None) if why else (used, None)
+            if ON_WINDOWS:
+                _acl_cache[companion_key] = (time.monotonic(), result)
+            return result
         if chosen is None:
             return None, None
         key = (tool, chosen, uid)
         if ON_WINDOWS and key in _acl_cache and time.monotonic() - _acl_cache[key][0] < 5:   # ACL sa nečíta pri každom hľadaní
             return _acl_cache[key][1]
-        reason = tool_path_problem(tool, chosen[0], uid, chosen[1])
-        # Windows: vykoná sa tá istá skutočná cesta, ktorá sa overila (spojenie/odkaz v priečinku sa po overení už nedá prepísať na iný cieľ).
-        result = (None, reason) if reason else (os.path.realpath(chosen[0]) if ON_WINDOWS else chosen[0], None)
+        used, reason = _check(tool, chosen[0], uid, chosen[1], stored=True)
+        # Vráti sa presne ten reťazec, ktorý prešiel kontrolou (Windows: jediná vyriešená cesta); nikde sa neriešia znova.
+        result = (None, reason) if reason else (used, None)
         if ON_WINDOWS:
             _acl_cache[key] = (time.monotonic(), result)
         return result
@@ -1001,9 +1020,21 @@ def changed_tool_paths(tool: str, path: str | None, uid: int | None = None, acce
     if path is None:
         current.pop(tool, None)
     else:
-        reason = tool_path_problem(tool, path, uid, accept_shared)
+        used, reason = _check(tool, path, uid, False)
+        shared = False
+        if reason is not None and ON_WINDOWS and accept_shared and reason == R_SHARED:
+            shared, reason = True, None
         if reason:
             return None, reason
-        shared = bool(ON_WINDOWS and accept_shared and tool_path_problem(tool, path, uid, False))
-        current[tool] = {"path": path, "shared": True} if shared else path
+        # Windows: ukladá sa vyriešená cesta (nikdy cesta cez odkaz); cesta bez zmeny inde.
+        current[tool] = {"path": used, "shared": True} if shared else used
     return json.dumps(current, ensure_ascii=True, sort_keys=True), None
+
+
+def stored_path(packed: str | None, tool: str) -> str | None:
+    """Cesta, ktorá je pre nástroj v (práve vytvorenom) nastavení – po vyriešení odkazov (Windows)."""
+    try:
+        value = json.loads(packed or "{}").get(tool)
+        return value if isinstance(value, str) else (value.get("path") if isinstance(value, dict) else None)
+    except Exception:  # noqa: BLE001
+        return None

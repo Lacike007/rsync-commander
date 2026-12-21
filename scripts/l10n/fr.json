@@ -2988,5 +2988,7 @@
  "program musí ležať na pevnom disku tohto počítača": "le programme doit se trouver sur un disque fixe de cet ordinateur",
  "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Disque sans propriétaires de fichiers ou disque réseau : copiez le programme dans votre dossier personnel.",
  "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "D’autres utilisateurs de cet ordinateur peuvent aussi écrire dans ce dossier et pourraient remplacer le programme. L’utiliser quand même ?",
- "priečinok je zapisovateľný aj pre iných": "le dossier est modifiable aussi par d’autres"
+ "priečinok je zapisovateľný aj pre iných": "le dossier est modifiable aussi par d’autres",
+ "cesta teraz vedie cez odkaz – vyberte ju znova": "le chemin passe maintenant par un lien – choisissez-le à nouveau",
+ "uložená skutočná cesta: %@": "chemin réel enregistré : %@"
 }

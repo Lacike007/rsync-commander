@@ -546,6 +546,8 @@ EN = {
     "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Other users of this computer can also write to this folder and could replace the program. Use it anyway?",
     "Potvrdíte to voľbou --accept-shared.": "Confirm it with --accept-shared.",
     "priečinok je zapisovateľný aj pre iných": "the folder is writable by others too",
+    "cesta teraz vedie cez odkaz – vyberte ju znova": "the path now goes through a link – choose it again",
+    "uložená skutočná cesta: %s": "the real path was saved: %s",
 }
 
 LANG_CODE = "en"
@@ -2953,6 +2955,10 @@ def cmd_tools(args: list[str]) -> int:
         fail(T("Nastavenie sa nepodarilo uložiť: %s") % safe(problem))
         return EXIT_FAILED
     print(T("Vrátené predvolené hľadanie: %s") % tool if options.get("--reset") else T("Uložené: %s → %s") % (tool, safe(positional[2])))
+    if not options.get("--reset"):
+        shown = rsc_paths.stored_path(packed, tool)
+        if shown and os.path.normcase(shown) != os.path.normcase(positional[2]):
+            print(T("uložená skutočná cesta: %s") % safe(shown))
     return EXIT_OK
 
 

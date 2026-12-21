@@ -2095,4 +2095,6 @@ EN = {
 "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "A disk without file owners or a network disk: copy the program to your home folder.",
 "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Other users of this computer can also write to this folder and could replace the program. Use it anyway?",
 "priečinok je zapisovateľný aj pre iných": "the folder is writable by others too",
+"cesta teraz vedie cez odkaz – vyberte ju znova": "the path now goes through a link – choose it again",
+"uložená skutočná cesta: %@": "the real path was saved: %@",
 }

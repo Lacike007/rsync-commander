@@ -3880,6 +3880,8 @@ enum Translations {
         "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "A disk without file owners or a network disk: copy the program to your home folder.",
         "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Other users of this computer can also write to this folder and could replace the program. Use it anyway?",
         "priečinok je zapisovateľný aj pre iných": "the folder is writable by others too",
+        "cesta teraz vedie cez odkaz – vyberte ju znova": "the path now goes through a link – choose it again",
+        "uložená skutočná cesta: %@": "the real path was saved: %@",
     ]
     static let fr: [String: String] = [
         "Ďalej": "Suivant",
@@ -6251,6 +6253,8 @@ enum Translations {
         "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Disque sans propriétaires de fichiers ou disque réseau : copiez le programme dans votre dossier personnel.",
         "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "D’autres utilisateurs de cet ordinateur peuvent aussi écrire dans ce dossier et pourraient remplacer le programme. L’utiliser quand même ?",
         "priečinok je zapisovateľný aj pre iných": "le dossier est modifiable aussi par d’autres",
+        "cesta teraz vedie cez odkaz – vyberte ju znova": "le chemin passe maintenant par un lien – choisissez-le à nouveau",
+        "uložená skutočná cesta: %@": "chemin réel enregistré : %@",
     ]
     static let es: [String: String] = [
         "Ďalej": "Siguiente",
@@ -8622,6 +8626,8 @@ enum Translations {
         "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Disco sin propietarios de archivos o disco de red: copie el programa en su carpeta personal.",
         "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Otros usuarios de este equipo también pueden escribir en esta carpeta y podrían sustituir el programa. ¿Usarlo de todos modos?",
         "priečinok je zapisovateľný aj pre iných": "la carpeta también es modificable por otros",
+        "cesta teraz vedie cez odkaz – vyberte ju znova": "la ruta ahora pasa por un enlace: elíjala de nuevo",
+        "uložená skutočná cesta: %@": "se guardó la ruta real: %@",
     ]
     static let cs: [String: String] = [
         "Ďalej": "Dále",
@@ -10993,6 +10999,8 @@ enum Translations {
         "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Disk bez vlastníků souborů nebo síťový disk: zkopírujte program do své domovské složky.",
         "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Do této složky mohou zapisovat i jiní uživatelé tohoto počítače a mohli by program vyměnit. Použít ho přesto?",
         "priečinok je zapisovateľný aj pre iných": "složka je zapisovatelná i pro ostatní",
+        "cesta teraz vedie cez odkaz – vyberte ju znova": "cesta nyní vede přes odkaz – vyberte ji znovu",
+        "uložená skutočná cesta: %@": "uložená skutečná cesta: %@",
     ]
     static let pl: [String: String] = [
         "Ďalej": "Dalej",
@@ -13364,6 +13372,8 @@ enum Translations {
         "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Dysk bez właścicieli plików lub dysk sieciowy: skopiuj program do swojego folderu domowego.",
         "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Do tego folderu mogą zapisywać także inni użytkownicy tego komputera i mogliby podmienić program. Użyć go mimo to?",
         "priečinok je zapisovateľný aj pre iných": "folder jest zapisywalny także dla innych",
+        "cesta teraz vedie cez odkaz – vyberte ju znova": "ścieżka prowadzi teraz przez dowiązanie – wybierz ją ponownie",
+        "uložená skutočná cesta: %@": "zapisano rzeczywistą ścieżkę: %@",
     ]
 
     static func table(_ language: String) -> [String: String] {
