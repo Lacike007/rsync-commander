@@ -18,49 +18,61 @@ import Glibc
 /// argv[0] (bez shellu a bez argumentov) a len keď prejde kontrolou; neplatná sa ticho ignoruje.
 enum ToolPaths {
     static let key = "toolPaths"
+    static let maxSetting = 64 * 1024
+    static let maxPath = 4096
 
     /// id nástroja → prijateľné mená súboru (malými písmenami); rovnaká tabuľka ako rsc_paths.TOOL_NAMES.
+    /// whisper-cli: len mená whisper.cpp; „whisper“ je zvyčajne Python openai-whisper s inými argumentmi.
     static let names: [String: [String]] = [
         "ffmpeg": ["ffmpeg"], "ffprobe": ["ffprobe"], "mkvmerge": ["mkvmerge"], "mkvextract": ["mkvextract"],
         "qpdf": ["qpdf"], "gs": ["gs", "gswin64c", "gswin32c"], "pdftotext": ["pdftotext"], "pdftoppm": ["pdftoppm"],
         "pdfinfo": ["pdfinfo"], "pdfunite": ["pdfunite"], "tesseract": ["tesseract"],
-        "whisper-cli": ["whisper-cli", "whisper-cpp", "whisper"], "rclone": ["rclone"], "ollama": ["ollama"], "git": ["git"],
+        "whisper-cli": ["whisper-cli", "whisper-cpp"], "rclone": ["rclone"], "ollama": ["ollama"], "git": ["git"],
         "soffice": ["soffice", "libreoffice"], "7z": ["7zz", "7z", "7za"], "bsdtar": ["bsdtar"],
     ]
     /// Spoločník leží vedľa hlavného programu (MKVToolNix, ffmpeg): bez vlastnej cesty sa berie súbor v jeho priečinku.
     static let companions = ["mkvextract": "mkvmerge", "ffprobe": "ffmpeg"]
     static let adminGid: gid_t = 80   // macOS: skupina „admin“
+    static let hops = 40
 
     /// Len pre testy: nahradí uložené nastavenie.
-    nonisolated(unsafe) static var overrideStored: [String: String]?
+    nonisolated(unsafe) static var overrideStored: [String: Any]?
+    /// Len pre testy: je súbor na disku bez vlastníkov alebo na sieťovom disku?
+    nonisolated(unsafe) static var noOwnerDetector: (String) -> Bool = { defaultNoOwner($0) }
 
-    static func stored() -> [String: String] {
+    /// Uložené položky {id: cesta alebo {"path","shared"}}; pokazené alebo príliš veľké nastavenie = žiadne.
+    static func storedRaw() -> [String: Any] {
         if let overrideStored { return overrideStored }
-        return parse(UserDefaults.standard.string(forKey: key))
+        return parseRaw(UserDefaults.standard.string(forKey: key))
     }
 
-    static func parse(_ text: String?) -> [String: String] {
-        guard let text, let data = text.data(using: .utf8),
+    static func parseRaw(_ text: String?) -> [String: Any] {
+        guard let text, text.utf8.count <= maxSetting, let data = text.data(using: .utf8),
               let parsed = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return [:] }
+        return parsed.filter { names[$0.key] != nil }
+    }
+
+    static func stored() -> [String: String] {
         var result: [String: String] = [:]
-        for (tool, value) in parsed {
-            if names[tool] != nil, let path = value as? String, !path.trimmingCharacters(in: .whitespaces).isEmpty { result[tool] = path }
+        for (tool, value) in storedRaw() {
+            let path = (value as? String) ?? ((value as? [String: Any])?["path"] as? String)
+            if let path, !path.trimmingCharacters(in: .whitespaces).isEmpty { result[tool] = path }
         }
         return result
     }
 
     static func baseName(_ path: String) -> String { ((path as NSString).lastPathComponent).lowercased() }
 
-    // MARK: Kontrola dôveryhodnosti (port rsc_paths.trusted_executable)
+    // MARK: Kontrola dôveryhodnosti (port rsc_paths.trust_problem)
 
     private static func statOf(_ path: String) -> stat? {
         var info = stat()
         return stat(path, &info) == 0 ? info : nil
     }
 
-    private static func isLink(_ path: String) -> Bool {
+    private static func lstatOf(_ path: String) -> stat? {
         var info = stat()
-        return lstat(path, &info) == 0 && (info.st_mode & S_IFMT) == S_IFLNK
+        return lstat(path, &info) == 0 ? info : nil
     }
 
     private static func real(_ path: String) -> String? {
@@ -69,64 +81,117 @@ enum ToolPaths {
         return String(cString: resolved)
     }
 
+    /// Moja vlastná skupina (umask 002): moja primárna skupina, nikto iný v nej nie je ani ju nemá ako primárnu.
+    static func privateGroup(_ gid: gid_t, _ me: uid_t) -> Bool {
+        guard let user = getpwuid(me), user.pointee.pw_gid == gid, let group = getgrgid(gid) else { return false }
+        let name = String(cString: user.pointee.pw_name)
+        var member = group.pointee.gr_mem
+        while let current = member?.pointee {
+            if String(cString: current) != name { return false }
+            member = member! + 1
+        }
+        setpwent()
+        defer { endpwent() }
+        var count = 0
+        while let entry = getpwent() {
+            count += 1
+            if count > 20000 || (entry.pointee.pw_gid == gid && entry.pointee.pw_uid != me) { return false }
+        }
+        return true
+    }
+
+    /// Zápis pre skupinu: root-vlastnený priečinok (takto sa skupine dôveruje ako správcovia), na macOS môj priečinok skupiny admin
+    /// (Homebrew), a moja súkromná skupina.
     private static func groupWriteOK(_ info: stat, _ me: uid_t) -> Bool {
         if info.st_mode & 0o020 == 0 || info.st_uid == 0 { return true }
         #if os(macOS)
-        return info.st_uid == me && info.st_gid == adminGid
+        if info.st_uid == me && info.st_gid == adminGid { return true }
+        #endif
+        return info.st_uid == me && privateGroup(info.st_gid, me)
+    }
+
+    private static func dirProblem(_ folder: String, _ me: uid_t, strict: Bool) -> String? {
+        guard let info = statOf(folder), (info.st_mode & S_IFMT) == S_IFDIR else { return L("súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)") }
+        if info.st_uid != 0 && info.st_uid != me { return L("\(folder) nepatrí vám ani rootovi.") }
+        if info.st_mode & 0o002 != 0 && (strict || !(info.st_mode & 0o1000 != 0 && info.st_uid == 0)) { return L("Priečinok \(folder) je zapisovateľný pre skupinu alebo ostatných.") }
+        if !groupWriteOK(info, me) { return L("Priečinok \(folder) je zapisovateľný pre skupinu alebo ostatných.") }
+        return nil
+    }
+
+    /// Prejde každý článok cesty od koreňa (aj odkazy na priečinky v ľubovoľnej hĺbke, vnorené odkazy, najviac `hops` skokov).
+    private static func chainProblem(_ path: String, _ me: uid_t) -> (problem: String?, real: String) {
+        let fail = L("súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)")
+        var resolved = "/"
+        var count = 0
+        var stack = Array(path.split(separator: "/", omittingEmptySubsequences: false).map(String.init).reversed())
+        while let part = stack.popLast() {
+            if part.isEmpty || part == "." { continue }
+            if let problem = dirProblem(resolved, me, strict: false) { return (problem, resolved) }
+            if part == ".." { resolved = (resolved as NSString).deletingLastPathComponent; if resolved.isEmpty { resolved = "/" }; continue }
+            let candidate = (resolved as NSString).appendingPathComponent(part)
+            guard let info = lstatOf(candidate) else { return (fail, candidate) }
+            if (info.st_mode & S_IFMT) == S_IFLNK {
+                count += 1
+                if count > hops { return (fail, candidate) }
+                if let problem = dirProblem(resolved, me, strict: true) { return (problem, candidate) }
+                if info.st_uid != 0 && info.st_uid != me { return (L("\(candidate) nepatrí vám ani rootovi."), candidate) }
+                guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: candidate) else { return (fail, candidate) }
+                if target.hasPrefix("/") { resolved = "/" }
+                stack.append(contentsOf: target.split(separator: "/", omittingEmptySubsequences: false).map(String.init).reversed())
+            } else {
+                resolved = candidate
+            }
+        }
+        return (nil, resolved)
+    }
+
+    /// Prečo sa súbor nemá spustiť (už preložený text), alebo nil (to isté pravidlo ako rsc_cloud._usable v Pythone).
+    static func trustProblem(_ path: String, uid: uid_t? = nil) -> String? {
+        let me = uid ?? getuid()
+        let fail = L("súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)")
+        guard path.hasPrefix("/") else { return fail }
+        let chain = chainProblem(path, me)
+        if let problem = chain.problem { return problem }
+        let file = chain.real
+        guard let info = statOf(file), (info.st_mode & S_IFMT) == S_IFREG, access(file, X_OK) == 0 else { return fail }
+        if let problem = dirProblem((file as NSString).deletingLastPathComponent, me, strict: true) { return problem }
+        if info.st_uid != 0 && info.st_uid != me { return L("\(file) nepatrí vám ani rootovi.") }
+        if info.st_mode & 0o002 != 0 || (info.st_mode & 0o020 != 0 && !(info.st_uid == me && privateGroup(info.st_gid, me))) {
+            return L("Súbor \(file) je zapisovateľný pre skupinu alebo ostatných.")
+        }
+        return nil
+    }
+
+    static func trusted(_ path: String, uid: uid_t? = nil) -> Bool { trustProblem(path, uid: uid) == nil }
+
+    // MARK: Disk bez vlastníkov súborov a sieťový disk
+
+    static let noOwnerFS: Set<String> = ["vfat", "exfat", "ntfs", "ntfs3", "fuseblk", "msdos", "cifs", "smb3", "nfs", "nfs4", "9p", "fuse.sshfs",
+                                         "smbfs", "afpfs", "webdav", "fusefs", "macfuse"]
+
+    static func defaultNoOwner(_ real: String) -> Bool {
+        #if os(macOS)
+        var fs = statfs()
+        guard statfs(real, &fs) == 0 else { return false }
+        let name = withUnsafePointer(to: &fs.f_fstypename) { pointer in
+            pointer.withMemoryRebound(to: CChar.self, capacity: 16) { String(cString: $0) }
+        }
+        return fs.f_flags & 0x00200000 != 0 || noOwnerFS.contains(name.lowercased())   // MNT_IGNORE_OWNERSHIP
         #else
         return false
         #endif
     }
 
-    private static func dirTrusted(_ folder: String, _ me: uid_t) -> Bool {
-        guard let info = statOf(folder), (info.st_mode & S_IFMT) == S_IFDIR, info.st_uid == 0 || info.st_uid == me,
-              info.st_mode & 0o002 == 0 else { return false }
-        return groupWriteOK(info, me)
-    }
-
-    private static func ancestorsTrusted(_ folder: String, _ me: uid_t) -> Bool {
-        var current = folder
-        while true {
-            guard let info = statOf(current), (info.st_mode & S_IFMT) == S_IFDIR, info.st_uid == 0 || info.st_uid == me else { return false }
-            if info.st_mode & 0o002 != 0 && !(info.st_mode & 0o1000 != 0 && info.st_uid == 0) { return false }
-            if !groupWriteOK(info, me) { return false }
-            let parent = (current as NSString).deletingLastPathComponent
-            if parent == current || parent.isEmpty { return true }
-            current = parent
-        }
-    }
-
-    private static func linkChainTrusted(_ path: String, _ me: uid_t) -> Bool {
-        var current = URL(fileURLWithPath: path).standardized.path
-        for _ in 0..<40 {
-            if !isLink(current) { return true }
-            guard let folder = real((current as NSString).deletingLastPathComponent),
-                  dirTrusted(folder, me), ancestorsTrusted(folder, me) else { return false }
-            var info = stat()
-            guard lstat(current, &info) == 0, info.st_uid == 0 || info.st_uid == me,
-                  let link = try? FileManager.default.destinationOfSymbolicLink(atPath: current) else { return false }
-            current = link.hasPrefix("/") ? URL(fileURLWithPath: link).standardized.path
-                : URL(fileURLWithPath: folder).appendingPathComponent(link).standardized.path
-        }
-        return false
-    }
-
-    /// Obyčajný spustiteľný súbor, ktorý nemohol podhodiť niekto iný (to isté pravidlo ako rsc_cloud._usable v Pythone).
-    static func trusted(_ path: String, uid: uid_t? = nil) -> Bool {
-        guard let resolved = real(path), let info = statOf(resolved), (info.st_mode & S_IFMT) == S_IFREG,
-              access(resolved, X_OK) == 0 else { return false }
-        let me = uid ?? getuid()
-        if info.st_uid != 0 && info.st_uid != me { return false }
-        if info.st_mode & 0o022 != 0 { return false }
-        let folder = (resolved as NSString).deletingLastPathComponent
-        let given = (URL(fileURLWithPath: path).standardized.path as NSString).deletingLastPathComponent
-        return dirTrusted(folder, me) && ancestorsTrusted(folder, me) && dirTrusted(given, me) && linkChainTrusted(path, me)
+    private static func badChars(_ path: String) -> Bool {
+        path.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) || $0.value == 0x2028 || $0.value == 0x2029 }
     }
 
     /// Prečo sa cesta nedá použiť (už preložený text), alebo nil, keď je v poriadku.
     static func problem(tool: String, path: String, uid: uid_t? = nil) -> String? {
         guard let accepted = names[tool] else { return L("neznámy nástroj") }
-        guard path.hasPrefix("/"), !path.contains("\0") else { return L("cesta musí byť úplná (absolútna)") }
+        guard path.utf8.count <= maxPath else { return L("cesta je príliš dlhá") }
+        guard !badChars(path) else { return L("cesta obsahuje nepovolené znaky") }
+        guard path.hasPrefix("/") else { return L("cesta musí byť úplná (absolútna)") }
         guard let info = statOf(path) else { return L("súbor neexistuje") }
         let notFile = L("nie je to obyčajný súbor (priečinok ani balík .app sa nedá použiť; vyberte program vo vnútri)")
         guard (info.st_mode & S_IFMT) == S_IFREG else { return notFile }
@@ -134,10 +199,8 @@ enum ToolPaths {
         guard (target.st_mode & S_IFMT) == S_IFREG else { return notFile }
         guard accepted.contains(baseName(path)) else { return L("názov súboru nezodpovedá programu") }
         guard access(path, X_OK) == 0 else { return L("súbor nie je spustiteľný") }
-        guard trusted(path, uid: uid) else {
-            return L("súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)")
-        }
-        return nil
+        if noOwnerDetector(resolved) { return L("Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.") }
+        return trustProblem(path, uid: uid)
     }
 
     /// (použitá cesta, dôvod, prečo nastavená cesta neplatí).
@@ -165,7 +228,7 @@ enum ToolPaths {
     /// Nový obsah nastavenia po zmene: (JSON, nil) alebo (nil, dôvod). `path` nil = vrátiť predvolené.
     static func changed(tool: String, path: String?, uid: uid_t? = nil) -> (json: String?, reason: String?) {
         guard names[tool] != nil else { return (nil, L("neznámy nástroj")) }
-        var current = stored()
+        var current = storedRaw()
         if let path {
             if let reason = problem(tool: tool, path: path, uid: uid) { return (nil, reason) }
             current[tool] = path
@@ -178,7 +241,7 @@ enum ToolPaths {
     }
 
     static func save(_ json: String) {
-        if overrideStored != nil { overrideStored = parse(json); return }   // testy
+        if overrideStored != nil { overrideStored = parseRaw(json); return }   // testy
         UserDefaults.standard.set(json, forKey: key)
     }
 }

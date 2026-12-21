@@ -53,6 +53,53 @@ extension ToolPaths {
         check("odkaz v bežnom priečinku na dobrý program", problem(tool: "ffmpeg", path: tight + "/ffmpeg") == nil)
         check("súbor cudzieho používateľa", problem(tool: "ffmpeg", path: good, uid: getuid() + 4321) != nil)
 
+        // Odkazy na priečinky v ľubovoľnej hĺbke (M1): priečinok zapisovateľný pre všetkých s odkazom dovnútra dôveryhodného
+        let trustedReal = make("trusted", "ffmpeg")
+        let loosePrefix = root + "/P"
+        try? fm.createDirectory(atPath: loosePrefix, withIntermediateDirectories: true)
+        try? fm.createSymbolicLink(atPath: loosePrefix + "/bin", withDestinationPath: root + "/trusted")
+        chmod(loosePrefix, 0o777)
+        let viaDirLink = trustProblem(loosePrefix + "/bin/ffmpeg")
+        check("odkaz na priečinok vo voľnom priečinku sa odmietne a pomenuje ho", viaDirLink != nil && viaDirLink!.contains(loosePrefix)
+              && problem(tool: "ffmpeg", path: loosePrefix + "/bin/ffmpeg") != nil)
+        try? fm.createDirectory(atPath: root + "/N1", withIntermediateDirectories: true)
+        try? fm.createDirectory(atPath: root + "/N2", withIntermediateDirectories: true)
+        try? fm.createSymbolicLink(atPath: root + "/N1/a", withDestinationPath: root + "/N2")
+        try? fm.createSymbolicLink(atPath: root + "/N2/b", withDestinationPath: root + "/trusted")
+        check("vnorené odkazy v bežných priečinkoch prejdú", trustProblem(root + "/N1/a/b/ffmpeg") == nil)
+        chmod(root + "/N2", 0o777)
+        check("vnorený odkaz vo voľnom priečinku sa odmietne", trustProblem(root + "/N1/a/b/ffmpeg") != nil)
+        chmod(root + "/N2", 0o755)
+        try? fm.createDirectory(atPath: root + "/L", withIntermediateDirectories: true)
+        try? fm.createSymbolicLink(atPath: root + "/L/one", withDestinationPath: root + "/L/two")
+        try? fm.createSymbolicLink(atPath: root + "/L/two", withDestinationPath: root + "/L/one")
+        check("slučka odkazov sa odmietne (bez zacyklenia)", trustProblem(root + "/L/one/ffmpeg") != nil)
+        _ = trustedReal
+        let tmpFolder = "/tmp/rsc-toolpaths-\(getpid())"
+        try? fm.createDirectory(atPath: tmpFolder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+        fm.createFile(atPath: tmpFolder + "/ffmpeg", contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+        check("macOS /tmp → /private/tmp a /var → /private/var prejdú", trustProblem(tmpFolder + "/ffmpeg") == nil && trustProblem(good) == nil)
+        try? fm.removeItem(atPath: tmpFolder)
+        if fm.fileExists(atPath: "/opt/homebrew/bin/ffmpeg") {
+            check("Homebrew odkaz ../Cellar/… prejde", trustProblem("/opt/homebrew/bin/ffmpeg") == nil)
+        }
+        check("systémový program cez odkaz priečinka (/etc/../bin/ls)", trustProblem("/bin/ls") == nil)
+        // Dôvody pomenujú prvok; znaky, dĺžka, disk bez vlastníkov, whisper
+        check("dôvod pomenuje súbor", problem(tool: "ffmpeg", path: groupWritable)?.contains(groupWritable) == true)
+        check("dôvod pomenuje priečinok", problem(tool: "ffmpeg", path: worldFolder)?.contains(root + "/worldw") == true)
+        check("riadiaci znak v ceste", problem(tool: "ffmpeg", path: good + "\n") == L("cesta obsahuje nepovolené znaky")
+              && problem(tool: "ffmpeg", path: good + "\u{2028}") == L("cesta obsahuje nepovolené znaky"))
+        check("príliš dlhá cesta", problem(tool: "ffmpeg", path: "/" + String(repeating: "a", count: 5000)) == L("cesta je príliš dlhá"))
+        check("príliš veľké a pokazené nastavenie = žiadne cesty", parseRaw(String(repeating: "[", count: 60000)).isEmpty
+              && parseRaw(String(repeating: "a", count: 70000)).isEmpty)
+        check("pokazené nastavenie sa ignoruje", parseRaw("nie je json").isEmpty && parseRaw("[1,2]").isEmpty && parseRaw("{\"nonsense\": \"/x\"}").isEmpty)
+        noOwnerDetector = { _ in true }
+        check("disk bez vlastníkov súborov", problem(tool: "ffmpeg", path: good) == L("Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka."))
+        noOwnerDetector = { defaultNoOwner($0) }
+        check("whisper-cli neprijme meno whisper", names["whisper-cli"]?.contains("whisper") == false
+              && problem(tool: "whisper-cli", path: make("wh", "whisper")) == L("názov súboru nezodpovedá programu") && problem(tool: "whisper-cli", path: make("wh", "whisper-cli")) == nil)
+        check("cudzie uid nie je súkromná skupina", !privateGroup(getgid(), getuid() + 4321))
+
         // Použitie v hľadaní programov
         overrideStored = [:]
         check("bez nastavenia nič nevracia", custom("ffmpeg") == nil && customForName("ffmpeg") == nil && Whisper.tool("ffmpeg") != good)

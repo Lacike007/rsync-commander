@@ -2978,5 +2978,15 @@
  "názov súboru nezodpovedá programu": "nazwa pliku nie odpowiada programowi",
  "súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)": "plik lub jego folder nie jest zaufany (musi należeć do ciebie lub administratora i nie może być zapisywalny przez innych)",
  "program na sieťovom disku sa nepoužije": "program na dysku sieciowym nie jest używany",
- "neznámy nástroj": "nieznane narzędzie"
+ "neznámy nástroj": "nieznane narzędzie",
+ "Priečinok %@ je zapisovateľný pre skupinu alebo ostatných.": "Folder %@ jest zapisywalny dla grupy lub innych.",
+ "Súbor %@ je zapisovateľný pre skupinu alebo ostatných.": "Plik %@ jest zapisywalny dla grupy lub innych.",
+ "%@ nepatrí vám ani rootovi.": "%@ nie należy do ciebie ani do roota.",
+ "cesta obsahuje nepovolené znaky": "ścieżka zawiera niedozwolone znaki",
+ "cesta je príliš dlhá": "ścieżka jest za długa",
+ "program musí mať príponu .exe": "program musi mieć rozszerzenie .exe",
+ "program musí ležať na pevnom disku tohto počítača": "program musi znajdować się na dysku stałym tego komputera",
+ "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Dysk bez właścicieli plików lub dysk sieciowy: skopiuj program do swojego folderu domowego.",
+ "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Do tego folderu mogą zapisywać także inni użytkownicy tego komputera i mogliby podmienić program. Użyć go mimo to?",
+ "priečinok je zapisovateľný aj pre iných": "folder jest zapisywalny także dla innych"
 }

@@ -523,5 +523,247 @@ else:
         _rp.set_settings_reader(_saved_reader)
         _tp_shutil.rmtree(_tp, ignore_errors=True)
 
+
+# --- Vlastná cesta, druhé kolo: články cesty, súkromná skupina, pokazené nastavenie, INI, disk bez vlastníkov, Windows (len na Windowse) ------
+import unittest.mock as _mock  # noqa: E402
+
+if sys.platform != "win32":
+    _t2 = Path(tempfile.mkdtemp(prefix="rsc-toolpaths2-"))
+    _t2.chmod(0o755)
+
+    def _f2(folder: str, name: str, mode: int = 0o755) -> str:
+        directory = _t2 / folder
+        directory.mkdir(parents=True, exist_ok=True)
+        directory.chmod(0o755)
+        path = directory / name
+        path.write_text("#!/bin/sh\necho 1\n")
+        path.chmod(mode)
+        return str(path)
+
+    _saved_reader2 = _rp._reader[0]
+    try:
+        _ff = _f2("trusted", "ffmpeg")
+        # M1: odkazy na priečinky v ľubovoľnej hĺbke
+        (_t2 / "P").mkdir()
+        os.symlink(_t2 / "trusted", _t2 / "P" / "bin")
+        os.chmod(_t2 / "P", 0o777)
+        _via = _rp.trust_problem(str(_t2 / "P" / "bin" / "ffmpeg"))
+        check(_via is not None and str(_t2 / "P") in _rp.render(_via), "odkaz na priečinok vo voľnom priečinku sa odmietne a dôvod pomenuje priečinok")
+        check(_rp.tool_path_problem("ffmpeg", str(_t2 / "P" / "bin" / "ffmpeg")) is not None, "vlastná cesta: P/bin/ffmpeg cez voľný priečinok sa odmietne")
+        (_t2 / "N1").mkdir()
+        (_t2 / "N2").mkdir()
+        os.symlink(_t2 / "N2", _t2 / "N1" / "a")
+        os.symlink(_t2 / "trusted", _t2 / "N2" / "b")
+        check(_rp.trust_problem(str(_t2 / "N1" / "a" / "b" / "ffmpeg")) is None, "vnorené odkazy na priečinky v bežných priečinkoch prejdú")
+        os.chmod(_t2 / "N2", 0o777)
+        check(_rp.trust_problem(str(_t2 / "N1" / "a" / "b" / "ffmpeg")) is not None, "vnorený odkaz na priečinok vo voľnom priečinku sa odmietne")
+        os.chmod(_t2 / "N2", 0o755)
+        (_t2 / "L").mkdir()
+        os.symlink(_t2 / "L" / "two", _t2 / "L" / "one")
+        os.symlink(_t2 / "L" / "one", _t2 / "L" / "two")
+        check(_rp.trust_problem(str(_t2 / "L" / "one" / "ffmpeg")) is not None, "slučka odkazov sa odmietne (bez zacyklenia)")
+        _tmpdir = Path("/tmp") / f"rsc-toolpaths2-{os.getpid()}"
+        _tmpdir.mkdir()
+        (_tmpdir / "ffmpeg").write_text("#!/bin/sh\n")
+        (_tmpdir / "ffmpeg").chmod(0o755)
+        check(_rp.trust_problem(str(_tmpdir / "ffmpeg")) is None and _rp.trust_problem(_ff) is None, "/tmp, /var (odkazy systému) prejdú")
+        _tp_shutil.rmtree(_tmpdir, ignore_errors=True)
+        for _brew in ("/opt/homebrew/bin/ffmpeg", "/opt/homebrew/bin/qpdf", "/usr/local/bin/ffmpeg"):
+            if os.path.islink(_brew):
+                check(_rp.trust_problem(_brew) is None, f"Homebrew odkaz {_brew} prejde")
+                break
+        check(_rp.trust_problem("/bin/ls") is None, "systémový program prejde (/bin/ls)")
+        # M2: súkromná skupina (umask 002); dôvody pomenujú prvok
+        _gw = _f2("gw", "ffmpeg", 0o775)
+        os.chmod(_t2 / "gw", 0o775)
+        _gw_problem = _rp.trust_problem(_gw)
+        check(_gw_problem is not None and _gw_problem.element in (os.path.realpath(str(_t2 / "gw")), os.path.realpath(_gw)), "dôvod pomenuje priečinok alebo súbor")
+        with _mock.patch.object(_rp, "_private_group", lambda gid, me: True):
+            check(_rp.trust_problem(_gw) is None, "súkromná skupina: priečinok aj súbor 775 prejdú")
+        with _mock.patch.object(_rp, "_private_group", lambda gid, me: False):
+            check(_rp.trust_problem(_gw) is not None, "nesúkromná skupina: 775 sa odmietne")
+        os.chmod(_t2 / "gw", 0o755)
+        os.chmod(_gw, 0o666)
+        with _mock.patch.object(_rp, "_private_group", lambda gid, me: True):
+            check(_rp.trust_problem(_gw) is not None, "súbor zapisovateľný pre všetkých sa neprijme ani so súkromnou skupinou")
+        import pwd as _pwd, grp as _grp
+        _me = os.getuid()
+        _entry = _pwd.getpwuid(_me)
+        _mine = _mock.Mock(pw_gid=_entry.pw_gid, pw_name=_entry.pw_name, pw_uid=_me)
+        _other = _mock.Mock(pw_gid=_entry.pw_gid, pw_name="druhy", pw_uid=_me + 1)
+        with _mock.patch.object(_grp, "getgrgid", lambda g: _mock.Mock(gr_mem=[_entry.pw_name])), _mock.patch.object(_pwd, "getpwall", lambda: [_mine]):
+            check(_rp._private_group(_entry.pw_gid, _me), "súkromná skupina: moja primárna a nikto iný")
+            with _mock.patch.object(_pwd, "getpwall", lambda: [_mine, _other]):
+                check(not _rp._private_group(_entry.pw_gid, _me), "skupina, ktorú má ako primárnu aj iný používateľ, nie je súkromná")
+        with _mock.patch.object(_grp, "getgrgid", lambda g: _mock.Mock(gr_mem=["niekto"])), _mock.patch.object(_pwd, "getpwall", lambda: [_mine]):
+            check(not _rp._private_group(_entry.pw_gid, _me), "skupina s ďalším členom nie je súkromná")
+        with _mock.patch.object(_pwd, "getpwall", side_effect=OSError("x")):
+            check(not _rp._private_group(_entry.pw_gid, _me), "nezistiteľné = nie je súkromná")
+        check(not _rp._private_group(_entry.pw_gid, _me + 4321), "cudzie uid nemá súkromnú skupinu")
+        # M3: pokazené nastavenie nikdy nevyhodí výnimku
+        for _bad in ("[" * 200000, "[" * 60000, "x" * 70000, '{"ffmpeg": ' + "[" * 50000, "null", "5", '{"ffmpeg": {"path": 5}}'):
+            _rp.set_settings_reader(lambda key, _b=_bad: _b)
+            check(_rp.tool_paths() == {} and _rp.custom_tool("ffmpeg") is None and _rp.custom_for_name("ffmpeg") is None, f"pokazené nastavenie ({_bad[:12]!r}…) = žiadne cesty")
+        def _boom(key):
+            raise RuntimeError("zdroj nastavení padol")
+        _rp.set_settings_reader(_boom)
+        check(_rp.tool_paths() == {} and _rp.custom_tool("ffmpeg") is None, "zdroj nastavení, ktorý vyhodí výnimku = žiadne cesty")
+        _rp.set_settings_reader(lambda key: _tp_json.dumps({"ffmpeg": "/x/\ud800"}))
+        check(_rp.custom_tool("ffmpeg") is None and _rp.custom_status("ffmpeg")[1] is not None, "osamelý surrogát v ceste = neplatná cesta, nie výnimka")
+        check(_rp.tool_path_problem("ffmpeg", "/x/\ud800y") == _rp.R_CHARS and _rp.trust_problem("/x/\ud800y") is not None, "osamelý surrogát: dôvod, nie UnicodeEncodeError")
+        check(_rp.tool_path_problem("ffmpeg", "/" + "a" * 5000) == _rp.R_LONG, "príliš dlhá cesta")
+        for _ch in ("\n", "\u2028", "\u2029", "\x85", "\x00", "\x1c"):
+            check(_rp.tool_path_problem("ffmpeg", _ff + _ch) == _rp.R_CHARS, f"riadiaci znak {_ch!r} v ceste sa odmietne")
+        import rscc as _rscc2  # noqa: E402
+        import contextlib as _ctx2, io as _io2  # noqa: E402
+        with _ctx2.redirect_stdout(_io2.StringIO()), _ctx2.redirect_stderr(_io2.StringIO()):
+            _real_write2 = _rscc2.Settings.write_text
+            _rscc2.Settings.write_text = staticmethod(lambda key, value: None)
+            try:
+                check(_rscc2.cmd_tools(["path", "ffmpeg", os.fsdecode(b"/x\xff")]) == _rscc2.EXIT_FAILED, "rscc tools path s neplatným UTF-8 = čistá chyba")
+            finally:
+                _rscc2.Settings.write_text = _real_write2
+        # L1: JSON čisto ASCII; INI okružná cesta cez zapisovač rscc aj jeho čítanie
+        _rp.set_settings_reader(lambda key: None)
+        _weird = str(_t2 / "ť zvláštna , ; % \\ é \" mapa")
+        os.makedirs(_weird, exist_ok=True)
+        os.chmod(_weird, 0o755)
+        _wf = os.path.join(_weird, "ffmpeg")
+        Path(_wf).write_text("#!/bin/sh\n")
+        os.chmod(_wf, 0o755)
+        _packed, _why = _rp.changed_tool_paths("ffmpeg", _wf)
+        check(_why is None and _packed.isascii() and _tp_json.loads(_packed) == {"ffmpeg": _wf}, "JSON s divnými znakmi je čisto ASCII a vráti sa nezmenený")
+        _ini = _t2 / "cfg" / "rsync-commander.conf"
+        _ini.parent.mkdir()
+        _ini.write_text("[General]\nfoo=1\n[Other]\nbar=2\n", encoding="utf-8")
+        _rscc2.write_qt_ini_value(_ini, "toolPaths", _packed)
+        _real_ini = _rscc2.qt_ini_path
+        _rscc2.qt_ini_path = lambda portable_too=True: _ini
+        _real_on_mac = _rscc2.ON_MAC
+        _real_on_win = _rscc2.ON_WINDOWS
+        _rscc2.ON_MAC = False
+        _rscc2.ON_WINDOWS = False
+        try:
+            _rscc2.Settings._cache = None
+            _read = _rscc2.Settings.value("toolPaths")
+            check(_read == _packed and _tp_json.loads(_read) == {"ffmpeg": _wf} and _rscc2.Settings.value("foo") == "1", "INI: zápis a čítanie rscc vrátia ten istý JSON aj s úvodzovkami, ; , % a \\")
+        finally:
+            _rscc2.qt_ini_path = _real_ini
+            _rscc2.ON_MAC, _rscc2.ON_WINDOWS = _real_on_mac, _real_on_win
+            _rscc2.Settings._cache = None
+        # L9: práva súboru, odkaz na INI, dočasný súbor
+        _ini.chmod(0o640)
+        _rscc2.write_qt_ini_value(_ini, "x", "1")
+        check(stat.S_IMODE(_ini.stat().st_mode) == 0o640 and not list(_ini.parent.glob("*.rscc-*")), "INI: pôvodné práva ostanú a dočasný súbor nezostane")
+        _target = _t2 / "cfg" / "real.conf"
+        _target.write_text("[General]\na=1\n", encoding="utf-8")
+        _link = _t2 / "cfg" / "link.conf"
+        os.symlink(_target, _link)
+        _rscc2.write_qt_ini_value(_link, "b", "2")
+        check(_link.is_symlink() and "b=" in _target.read_text(encoding="utf-8"), "INI: odkaz sa nenahradí, zapíše sa do cieľa")
+        _spy_modes: list = []
+        _real_open = os.open
+        def _spy_open(path, flags, mode=0o777, *a, **k):
+            if ".rscc-" in str(path):
+                _spy_modes.append((flags & os.O_EXCL, mode))
+            return _real_open(path, flags, mode, *a, **k)
+        with _mock.patch("os.open", _spy_open):
+            _rscc2.write_qt_ini_value(_ini, "y", "1")
+        check(_spy_modes and _spy_modes[0] == (os.O_EXCL, 0o600), "INI: dočasný súbor vzniká s O_EXCL a právami 0600")
+        # L8: dlho bežiaci proces uvidí zmenu najneskôr o 5 s
+        _rscc2.Settings._cache = {"toolPaths": "{}"}
+        _rscc2.Settings._loaded = time.monotonic() - 10
+        _calls: list = []
+        _real_load = _rscc2.Settings._load
+        _rscc2.Settings._load = staticmethod(lambda: (_calls.append(1), {"toolPaths": "{\"ffmpeg\": \"/n\"}"})[1] if _rscc2.Settings._cache is None else _rscc2.Settings._cache)
+        try:
+            check(_rscc2.Settings.value("toolPaths") == "{\"ffmpeg\": \"/n\"}" and _calls, "rscc: toolPaths sa po 5 s načíta znova")
+            _rscc2.Settings._cache = {"toolPaths": "{}"}
+            _rscc2.Settings._loaded = time.monotonic()
+            _calls.clear()
+            check(_rscc2.Settings.value("toolPaths") == "{}" and not _calls, "rscc: čerstvé nastavenie sa nenačítava znova")
+        finally:
+            _rscc2.Settings._load = _real_load
+            _rscc2.Settings._cache = None
+            _rscc2.Settings._loaded = 0.0
+        # L4: disk bez vlastníkov súborov (vymeniteľný) – vstrekovaný detektor
+        _rp.set_settings_reader(lambda key: None)
+        _saved_det = _rp.no_owner_detector[0]
+        _rp.no_owner_detector[0] = lambda real: True
+        try:
+            check(_rp.tool_path_problem("ffmpeg", _ff) == _rp.R_NOOWNERS and _rp.R_NOOWNERS.startswith("Disk bez vlastníkov"), "disk bez vlastníkov súborov alebo sieťový disk sa odmietne s vlastným dôvodom")
+        finally:
+            _rp.no_owner_detector[0] = _saved_det
+        check(_rp.tool_path_problem("ffmpeg", _ff) is None, "bežný disk: detektor nič nehlási")
+        _mi = _t2 / "mountinfo"
+        _mi.write_text("20 1 8:1 / / rw - ext4 /dev/sda1 rw\n40 20 8:17 / /media/anna/KL\\040UC rw - exfat /dev/sdb1 rw\n41 20 0:50 / /mnt/share rw - cifs //x/y rw\n")
+        check(_rp._linux_fstype("/media/anna/KL UC/bin/ffmpeg", str(_mi)) == "exfat" and _rp._linux_fstype("/home/a/x", str(_mi)) == "ext4"
+              and _rp._linux_fstype("/mnt/share/x", str(_mi)) == "cifs" and "exfat" in _rp.NO_OWNER_FS and "ext4" not in _rp.NO_OWNER_FS, "Linux: typ disku z mountinfo (aj s medzerou v mene)")
+        if sys.platform == "darwin":
+            _info = _rp._mac_statfs("/tmp")
+            check(_info is not None and _info[1] in ("apfs", "hfs") and not _info[0] & 0x00200000, f"macOS: statfs /tmp = {_info}")
+        # L5: whisper
+        check("whisper" not in _rp.TOOL_NAMES["whisper-cli"] and _rp.custom_for_name("whisper") is None, "whisper-cli neprijme meno „whisper“ (openai-whisper)")
+    finally:
+        _rp.set_settings_reader(_saved_reader2)
+        _tp_shutil.rmtree(_t2, ignore_errors=True)
+
+# Windows: skúšky ACL a pravidiel pre vlastnú cestu (spúšťajú sa len na Windowse)
+if sys.platform == "win32":
+    import subprocess as _sp
+    _w = Path(tempfile.mkdtemp(prefix="rsc-tp-win-"))
+    try:
+        _exe = _w / "ffmpeg.exe"
+        _exe.write_bytes(b"MZ")
+        _noext = _w / "ffmpeg"
+        _noext.write_bytes(b"MZ")
+        _profile_tool = _exe
+        check(_rp.tool_path_problem("ffmpeg", str(_noext)) == _rp.R_EXE, "Windows: bez .exe sa odmietne")
+        check(_rp.tool_path_problem("ffmpeg", "\\\\server\\share\\ffmpeg.exe") == _rp.R_NETWORK, "Windows: UNC sa odmietne")
+        check(_rp.tool_path_problem("ffmpeg", "\\\\?\\UNC\\server\\share\\ffmpeg.exe") == _rp.R_NETWORK, "Windows: \\\\?\\UNC sa odmietne ako sieť")
+        check(_rp.tool_path_problem("ffmpeg", "\\\\?\\" + str(_exe)) in (None, _rp.R_SHARED) , "Windows: \\\\?\\C:\\… sa normalizuje")
+        check(_rp.tool_path_problem("ffmpeg", "ffmpeg.exe") == _rp.R_RELATIVE, "Windows: relatívna cesta")
+        _sddl_users = "D:PAI(A;;FA;;;SY)(A;OICIID;0x1301bf;;;AU)(A;OICIID;FA;;;BA)"
+        check(_rp.sddl_grants_shared_write(_sddl_users), "SDDL: Authenticated Users s hex maskou modify = zdieľané")
+        check(_rp.sddl_grants_shared_write("D:(A;;GW;;;WD)") and _rp.sddl_grants_shared_write("D:(A;;GA;;;BU)") and _rp.sddl_grants_shared_write("D:(A;;FW;;;IU)"), "SDDL: písmenové práva")
+        check(not _rp.sddl_grants_shared_write("D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)"), "SDDL: len čítanie pre Users a plné práva správcov = nie zdieľané")
+        check(not _rp.sddl_grants_shared_write("D:(A;OICIIO;GA;;;AU)"), "SDDL: ACE len na dedenie (IO) sa na objekt nevzťahuje")
+        check(_rp.sddl_grants_shared_write(None) and _rp.sddl_grants_shared_write("O:BAG:SY"), "SDDL: nečitateľné alebo bez DACL = zdieľané")
+        check(_rp.windows_shared_writable(str(_exe), sddl_of=lambda p: "D:(A;;FA;;;SY)(A;;0x1200a9;;;BU)") is False
+              and _rp.windows_shared_writable(str(_exe), sddl_of=lambda p: "D:(A;;FA;;;SY)" if p == str(_exe) else "D:(A;;FA;;;WD)") is True, "ACL: súbor aj každý nadradený priečinok")
+        _sddl = _rp._windows_sddl(str(_exe))
+        check(isinstance(_sddl, str) and "D:" in _sddl, f"skutočné ACL sa prečíta: {_sddl}")
+        print("  ACL scratch:", _sddl)
+        # Scratch leží v profile (tam sa ACL nečíta), preto sa tu profil „vypne“, aby sa skúšalo pravidlo pre cesty mimo neho (napr. D:\\tools)
+        _real_trusted = _rp._windows_trusted
+        _rp._windows_trusted = lambda real: False
+        try:
+            _rp._acl_cache.clear()
+            check(_rp.windows_shared_writable(str(_exe)) is False, "Windows: priečinok v profile bez cudzieho zápisu nie je zdieľaný (ACL: súbor aj nadradené priečinky)")
+            check(_rp.tool_path_problem("ffmpeg", str(_exe)) is None, "Windows: mimo Program Files, ale bez cudzieho zápisu sa prijme bez otázky")
+            _sp.run(["icacls", str(_w), "/grant", "*S-1-5-11:(OI)(CI)(M)"], capture_output=True)
+            _rp._acl_cache.clear()
+            print("  ACL po grant:", _rp._windows_sddl(str(_w)))
+            check(_rp.windows_shared_writable(str(_exe)) is True and _rp.tool_path_problem("ffmpeg", str(_exe)) == _rp.R_SHARED, "Windows: priečinok s Authenticated Users (M) je zdieľaný, pýta sa")
+            check(_rp.tool_path_problem("ffmpeg", str(_exe), accepted=True) is None, "Windows: potvrdená cesta sa prijme")
+            _packed, _why = _rp.changed_tool_paths("ffmpeg", str(_exe))
+            _ok_packed, _ok_why = _rp.changed_tool_paths("ffmpeg", str(_exe), accept_shared=True)
+            check(_why == _rp.R_SHARED and _ok_why is None and _tp_json.loads(_ok_packed)["ffmpeg"] == {"path": str(_exe), "shared": True}, "Windows: najprv otázka, potom uložené potvrdenie {path, shared}")
+            _rp.set_settings_reader(lambda key: _ok_packed)
+            check(_rp.custom_tool("ffmpeg") == str(_exe) and _rp.custom_shared("ffmpeg"), "Windows: potvrdená vlastná cesta sa používa a je označená ako zdieľaná")
+            _rp.set_settings_reader(lambda key: _tp_json.dumps({"ffmpeg": str(_exe)}))
+            _rp._acl_cache.clear()
+            check(_rp.custom_tool("ffmpeg") is None and _rp.custom_status("ffmpeg")[1] == _rp.R_SHARED, "Windows: nepotvrdená zdieľaná cesta (obyčajný reťazec) sa nepoužije")
+            _rp.set_settings_reader(lambda key: None)
+        finally:
+            _rp._windows_trusted = _real_trusted
+        _public = r"C:\Users\Public\x.exe"
+        print("  Public SDDL:", _rp._windows_sddl(r"C:\Users\Public"), "→ zdieľané:", _rp.windows_shared_writable(_public))
+        check(_rp.windows_shared_writable(_public) is True, "Windows: C:\\Users\\Public je zapisovateľný pre Users/Everyone = zdieľaný")
+        check(_rp.windows_shared_writable(os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "cmd.exe")) is False, "Windows: systémový program (System32) nie je zdieľaný")
+        check(_rp._drive_type("C:") == 3 and _rp._on_network("\\\\srv\\s\\a.exe") and not _rp._on_network(str(_exe)), "Windows: typ disku C: je pevný, UNC je sieť")
+    finally:
+        _tp_shutil.rmtree(_w, ignore_errors=True)
+
 print("všetko prešlo" if failed == 0 else f"zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

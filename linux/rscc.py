@@ -535,6 +535,17 @@ EN = {
     "Nastavenie sa nepodarilo uložiť: %s": "The setting could not be saved: %s",
     "Vrátené predvolené hľadanie: %s": "Default search restored: %s",
     "Uložené: %s → %s": "Saved: %s → %s",
+    "Priečinok %s je zapisovateľný pre skupinu alebo ostatných.": "Folder %s is writable by its group or by others.",
+    "Súbor %s je zapisovateľný pre skupinu alebo ostatných.": "File %s is writable by its group or by others.",
+    "%s nepatrí vám ani rootovi.": "%s does not belong to you or to root.",
+    "cesta obsahuje nepovolené znaky": "the path contains characters that are not allowed",
+    "cesta je príliš dlhá": "the path is too long",
+    "program musí mať príponu .exe": "the program must have the .exe extension",
+    "program musí ležať na pevnom disku tohto počítača": "the program must be on a fixed disk of this computer",
+    "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "A disk without file owners or a network disk: copy the program to your home folder.",
+    "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Other users of this computer can also write to this folder and could replace the program. Use it anyway?",
+    "Potvrdíte to voľbou --accept-shared.": "Confirm it with --accept-shared.",
+    "priečinok je zapisovateľný aj pre iných": "the folder is writable by others too",
 }
 
 LANG_CODE = "en"
@@ -685,6 +696,7 @@ def qt_ini_quote(value: str) -> str:
 def write_qt_ini_value(path: Path, key: str, value: str) -> None:
     """Prepíše jeden kľúč v sekcii [General]; zvyšok súboru ostane na bajt rovnaký. Zapisuje sa cez dočasný
     súbor a premenovanie (okno, ktoré práve číta, nikdy neuvidí polovičný súbor)."""
+    path = Path(os.path.realpath(path))   # odkaz na súbor INI sa zapíše „cez“ do cieľa, odkaz sa nenahradí
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except FileNotFoundError:
@@ -711,13 +723,22 @@ def write_qt_ini_value(path: Path, key: str, value: str) -> None:
         else:
             lines = ["[General]", entry, ""] + lines
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + f".rscc-{os.getpid()}")
-    temporary.write_text("\n".join(lines).rstrip("\n") + "\n", encoding="utf-8")
     try:
-        os.chmod(temporary, path.stat().st_mode & 0o777)
+        mode = path.stat().st_mode & 0o777
     except OSError:
-        os.chmod(temporary, 0o600)
-    os.replace(temporary, path)
+        mode = 0o600
+    temporary = path.with_name(path.name + f".rscc-{os.getpid()}")
+    # Dočasný súbor vzniká hneď s právami 0600 (a nikdy cez cudzí odkaz: O_EXCL); pôvodné práva súboru sa nastavia až pred premenovaním.
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write("\n".join(lines).rstrip("\n") + "\n")
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temporary)
+        raise
 
 
 def qt_ini_unescape(raw: str) -> str:
@@ -775,6 +796,7 @@ class Settings:
     """Nastavenia okna appky: na Linuxe ~/.config/rsync-commander/rsync-commander.conf (QSettings), vo Windowse
     register HKCU\\Software\\rsync-commander\\rsync-commander, na macOS doména local.rsynccommander."""
     _cache: dict | None = None
+    _loaded: float = 0.0   # kedy sa nastavenia načítali (0 = nastavené ručne, napr. v testoch)
 
     @staticmethod
     def _load() -> dict:
@@ -821,10 +843,15 @@ class Settings:
             except OSError:
                 values = {}
         Settings._cache = values
+        Settings._loaded = time.monotonic()
         return values
 
     @staticmethod
     def value(key: str):
+        # Dlho bežiace procesy (mcp, *-serve, ui) majú nastavenia z čias štartu; cestu zmenenú v okne appky uvidia najneskôr o 5 s
+        # (jedno čítanie najviac raz za 5 s a len keď sa program naozaj hľadá).
+        if key == "toolPaths" and Settings._loaded and time.monotonic() - Settings._loaded > 5:
+            Settings._cache = None
         return Settings._load().get(key)
 
     @staticmethod
@@ -2876,9 +2903,9 @@ def cmd_policy(args: list[str]) -> int:
 
 
 def cmd_tools(args: list[str]) -> int:
-    """rscc tools path [--json] | path NÁSTROJ CESTA | path NÁSTROJ --reset: vlastná cesta k pomocnému programu (spoločná s oknom appky).
-    Mení nastavenie len tento príkaz a okno; nikdy MCP, súbor ani odpoveď AI."""
-    positional, options = parse("tools", args, {"--json", "--reset", "--help", "-h"})
+    """rscc tools path [--json] | path NÁSTROJ CESTA [--accept-shared] | path NÁSTROJ --reset: vlastná cesta k pomocnému programu
+    (spoločná s oknom appky). Mení nastavenie len tento príkaz a okno; nikdy MCP, súbor ani odpoveď AI."""
+    positional, options = parse("tools", args, {"--json", "--reset", "--accept-shared", "--help", "-h"})
     if options.get("--help") or options.get("-h"):
         print(help_text("tools"))
         return EXIT_OK
@@ -2890,16 +2917,18 @@ def cmd_tools(args: list[str]) -> int:
         for tool in sorted(rsc_paths.TOOL_NAMES):
             chosen = rsc_paths.tool_paths().get(tool)
             used, reason = rsc_paths.custom_status(tool)
-            rows.append({"tool": tool, "path": chosen, "valid": bool(used), "problem": T(reason) if reason else None})
+            rows.append({"tool": tool, "path": chosen, "valid": bool(used),
+                         "problem": rsc_paths.render(reason, T) if reason else None, "shared": rsc_paths.custom_shared(tool)})
         if options.get("--json"):
-            print(json.dumps(rows, ensure_ascii=False))
+            print(json.dumps(rows, ensure_ascii=True))
             return EXIT_OK
         shown = [r for r in rows if r["path"]]
         if not shown:
             print(T("Žiadna vlastná cesta nie je nastavená. Dostupné nástroje: %s") % known)
         for row in shown:
             print(safe(f"{row['tool']:<12} " + (T("vlastná cesta: %s") % row["path"] if row["valid"]
-                                                 else T("vlastná cesta neplatí: %s") % row["problem"] + f" ({row['path']})")))
+                                                 else T("vlastná cesta neplatí: %s") % row["problem"] + f" ({row['path']})")
+                       + (" · " + T("priečinok je zapisovateľný aj pre iných") if row["shared"] else "")))
         return EXIT_OK
     tool = positional[1]
     if tool not in rsc_paths.TOOL_NAMES:
@@ -2911,9 +2940,12 @@ def cmd_tools(args: list[str]) -> int:
     else:
         if len(positional) != 3:
             raise UsageError(T("Použitie: rscc tools path [NÁSTROJ CESTA | NÁSTROJ --reset]"))
-        packed, reason = rsc_paths.changed_tool_paths(tool, positional[2])
+        packed, reason = rsc_paths.changed_tool_paths(tool, positional[2], accept_shared=bool(options.get("--accept-shared")))
     if reason or packed is None:
-        fail(T("Cesta sa nepoužije: %s") % T(reason or "neznámy nástroj"))
+        text = rsc_paths.render(reason or rsc_paths.problem_of(rsc_paths.R_UNKNOWN), T)
+        fail(T("Cesta sa nepoužije: %s") % safe(text))
+        if reason == rsc_paths.R_SHARED:
+            fail(T("Potvrdíte to voľbou --accept-shared."))
         return EXIT_FAILED
     try:
         Settings.write_text(rsc_paths.SETTING_KEY, packed)
@@ -3577,14 +3609,14 @@ Zmaže položky na tomto počítači (nie na serveri). Predvolene ich presunie d
                     spoľahlivé na USB kľúči, karte a pevnom disku, nie na SSD ani sieťovom disku.
                     Odkazy sa nesledujú, súbor s ďalším menom (pevný odkaz) sa neprepíše. Ctrl+C zruší.
   -y, --yes         bez otázky (inak sa pýta; pri --overwrite treba vypočítať malý súčet)""",
-        "tools": """rscc tools path [NÁSTROJ CESTA | NÁSTROJ --reset] [--json]
+        "tools": """rscc tools path [NÁSTROJ CESTA [--accept-shared] | NÁSTROJ --reset] [--json]
 Vlastná cesta k pomocnému programu (rovnaká ako „Vybrať cestu…“ v Pomocných nástrojoch appky). Bez nej sa programy hľadajú ako doteraz.
   rscc tools path                    zoznam nastavených ciest (a či platia)
   rscc tools path ffmpeg /opt/x/ffmpeg   použiť tento program (musí mať správne meno, patriť vám alebo správcovi a nesmie byť
                                      zapisovateľný pre iných; neplatná cesta sa neuloží)
   rscc tools path ffmpeg --reset     vrátiť predvolené hľadanie
 Nástroje: ffmpeg, ffprobe, mkvmerge, mkvextract, qpdf, gs, pdftotext, pdftoppm, pdfinfo, pdfunite, tesseract, whisper-cli, rclone,
-ollama, git, soffice, 7z, bsdtar. Nástroj z vlastnej cesty appka neaktualizuje; ak cesta prestane platiť, hľadá sa ako doteraz.""",
+ollama, git, soffice, 7z, bsdtar. Windows: program v priečinku zapisovateľnom aj pre iných (napr. D:\\tools) sa prijme len s --accept-shared.\nNástroj z vlastnej cesty appka neaktualizuje; ak cesta prestane platiť, hľadá sa ako doteraz.""",
         "fav": """rscc fav [--json]
 rscc fav add CESTA [--name MENO]
 rscc fav remove MENO|CESTA
@@ -3834,14 +3866,14 @@ Deletes items on this computer (not on a server). By default they go to the Tras
                     reliable on a USB stick, card and hard disk, not on an SSD or a network disk.
                     Links are not followed, a file with another name (hard link) is not overwritten. Ctrl+C cancels.
   -y, --yes         no question (otherwise it asks; --overwrite needs a small sum to be solved)""",
-        "tools": """rscc tools path [TOOL PATH | TOOL --reset] [--json]
+        "tools": """rscc tools path [TOOL PATH [--accept-shared] | TOOL --reset] [--json]
 Own path to a helper program (the same as "Choose path…" in the app's Helper Tools). Without it programs are found as before.
   rscc tools path                    list the saved paths (and whether they are valid)
   rscc tools path ffmpeg /opt/x/ffmpeg   use this program (it must have the right name, belong to you or an administrator and
                                      not be writable by others; an invalid path is not saved)
   rscc tools path ffmpeg --reset     back to the default search
 Tools: ffmpeg, ffprobe, mkvmerge, mkvextract, qpdf, gs, pdftotext, pdftoppm, pdfinfo, pdfunite, tesseract, whisper-cli, rclone,
-ollama, git, soffice, 7z, bsdtar. A tool from an own path is not updated by the app; if the path stops being valid, the normal search is used.""",
+ollama, git, soffice, 7z, bsdtar. Windows: a program in a folder that others can write to (e.g. D:\\tools) is accepted only with --accept-shared.\nA tool from an own path is not updated by the app; if the path stops being valid, the normal search is used.""",
         "fav": """rscc fav [--json]
 rscc fav add PATH [--name NAME]
 rscc fav remove NAME|PATH

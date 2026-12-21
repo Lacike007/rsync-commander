@@ -376,7 +376,11 @@ enum Dependencies {
                 }
             }
             if let line = customLine(tool) {
-                views.append(label(line, small: true))
+                let field = label(line, small: true)
+                field.lineBreakMode = .byTruncatingMiddle   // dlhá cesta sa skráti uprostred, celá je v bublinovej nápovede
+                field.maximumNumberOfLines = 1
+                field.toolTip = line
+                views.append(field)
                 if tool.custom.path != nil { views.append(label(L("vlastná cesta – aktualizujte si ho sami"), small: true)) }
             }
             var buttons: [NSView] = []

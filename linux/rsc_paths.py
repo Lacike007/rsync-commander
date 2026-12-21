@@ -23,6 +23,7 @@ import os
 import stat
 import re
 import sys
+import time
 from pathlib import Path
 
 ON_WINDOWS = sys.platform == "win32"
@@ -287,63 +288,147 @@ def forget_appimage_variables(environ=None) -> None:
 ADMIN_GID = 80   # macOS: skupina „admin“ – jej členovia sú správcovia (smú sudo), takže zápis pre ňu nie je zápis „cudzieho“
 
 
+class Problem(str):
+    """Dôvod odmietnutia: slovenská šablóna (so %s) a prvok, ktorý zlyhal (cesta). Zobrazí sa cez `render(problem, T)`; porovnáva sa ako text."""
+    element: str = ""
+
+
+def problem_of(template: str, element: str = "") -> Problem:
+    result = Problem(template)
+    result.element = element
+    return result
+
+
+def render(problem, translate=lambda text: text) -> str:
+    """Preložený dôvod s dosadeným prvkom (obyčajný text; nikdy sa nevkladá do značiek bez escapovania)."""
+    text = translate(str(problem))
+    element = getattr(problem, "element", "")
+    return text % element if element and "%s" in text else text
+
+
+R_DIR = "Priečinok %s je zapisovateľný pre skupinu alebo ostatných."
+R_FILE = "Súbor %s je zapisovateľný pre skupinu alebo ostatných."
+R_OWNER = "%s nepatrí vám ani rootovi."
+R_UNTRUSTED = "súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)"
+HOPS = 40
+
+
+def _private_group(gid: int, me: int) -> bool:
+    """Linux: moja vlastná skupina (používateľ-súkromná skupina z umask 002): je to moja primárna skupina, nikto iný v nej nie je ani ju
+    nemá ako primárnu. Ak sa to nedá zistiť (bez modulov pwd/grp, chyba), nie je súkromná."""
+    if ON_WINDOWS:
+        return False
+    try:
+        import grp
+        import pwd
+        mine = pwd.getpwuid(me)
+        if mine.pw_gid != gid or set(grp.getgrgid(gid).gr_mem) - {mine.pw_name}:
+            return False
+        for count, entry in enumerate(pwd.getpwall()):
+            if count > 20000 or (entry.pw_gid == gid and entry.pw_uid != me):
+                return False
+        return True
+    except Exception:  # noqa: BLE001 – nejasné = nie je súkromná
+        return False
+
+
 def _group_write_ok(info: os.stat_result, uid: int) -> bool:
-    """Zápis pre skupinu sa prijme pri root-vlastnenom priečinku (napr. /usr/local/bin root:admin 775) a na macOS aj pri mojom
-    priečinku skupiny admin (bežný Homebrew na Apple Silicon: /opt/homebrew/bin ja:admin 775). Inak nie."""
+    """Zápis pre skupinu sa prijme: pri root-vlastnenom priečinku (napr. /usr/local/bin root:admin 775; takto sa skupine dôveruje ako
+    správcovia), na macOS pri mojom priečinku skupiny admin (Homebrew na Apple Silicon: /opt/homebrew/bin ja:admin 775) a pri
+    mojej súkromnej skupine (umask 002: ~/tools 775). Inak nie."""
     if not info.st_mode & 0o020:
         return True
     if info.st_uid == 0:
         return True
-    return sys.platform == "darwin" and info.st_uid == uid and info.st_gid == ADMIN_GID
+    if sys.platform == "darwin" and info.st_uid == uid and info.st_gid == ADMIN_GID:
+        return True
+    return info.st_uid == uid and _private_group(info.st_gid, uid)
+
+
+def _dir_problem(folder: str, me: int, strict: bool) -> Problem | None:
+    """Priečinok patrí rootovi alebo mne a nikto iný doň nezapíše. `strict`: ani „sticky“ priečinok root-a (/tmp) nestačí; inak sa
+    root-vlastnený sticky priečinok prijme (cudzí v ňom cudzí podpriečinok nepremenuje)."""
+    try:
+        info = os.stat(folder)
+    except (OSError, ValueError):
+        return problem_of(R_UNTRUSTED)
+    if not stat.S_ISDIR(info.st_mode):
+        return problem_of(R_UNTRUSTED)
+    if info.st_uid not in (0, me):
+        return problem_of(R_OWNER, folder)
+    if info.st_mode & 0o002 and (strict or not (info.st_mode & 0o1000 and info.st_uid == 0)):
+        return problem_of(R_DIR, folder)
+    if not _group_write_ok(info, me):
+        return problem_of(R_DIR, folder)
+    return None
 
 
 def _dir_trusted(folder: str, uid: int) -> bool:
-    """Priečinok patrí rootovi alebo mne a nikto iný (skupina, ostatní) doň nezapíše; výnimka: root-vlastnený priečinok s
-    právom zápisu pre skupinu (napr. /usr/local/bin root:admin 775), ak do neho nezapisujú ostatní."""
-    try:
-        info = os.stat(folder)
-    except OSError:
-        return False
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid) or info.st_mode & 0o002:
-        return False
-    return _group_write_ok(info, uid)
+    return _dir_problem(folder, uid, True) is None
 
 
-def _ancestors_trusted(folder: str, uid: int) -> bool:
-    """Každý priečinok od koreňa po `folder` (cesta je už bez odkazov) patrí rootovi alebo mne a nezapíše doň nikto cudzí: skupina len
-    ak ho vlastní root; ostatní len root-vlastnený priečinok so „sticky“ bitom (/tmp: cudzí v ňom cudzí podpriečinok nepremenuje)."""
+def _ancestors_problem(folder: str, me: int) -> Problem | None:
     current = folder
     while True:
-        try:
-            info = os.stat(current)
-        except OSError:
-            return False
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid):
-            return False
-        if info.st_mode & 0o002 and not (info.st_mode & 0o1000 and info.st_uid == 0):
-            return False
-        if not _group_write_ok(info, uid):
-            return False
+        problem = _dir_problem(current, me, False)
+        if problem:
+            return problem
         parent = os.path.dirname(current)
         if parent == current:
-            return True
+            return None
         current = parent
 
 
+def _ancestors_trusted(folder: str, uid: int) -> bool:
+    return _ancestors_problem(folder, uid) is None
+
+
+def _chain_problem(path: str, me: int) -> tuple[Problem | None, str]:
+    """Prejde KAŽDÝ článok cesty od koreňa (aj odkazy na priečinky v ľubovoľnej hĺbke, aj vnorené odkazy; najviac HOPS skokov):
+    každý priečinok na ceste musí byť dôveryhodný, každý odkaz musí patriť rootovi alebo mne a ležať v prísne dôveryhodnom priečinku
+    (inak by ho ten, kto doň smie zapisovať, mohol prepísať na iný cieľ po overení). Vráti (dôvod alebo None, skutočná cesta)."""
+    resolved, hops = "/", 0
+    stack = list(reversed(path.split("/"))) if path.startswith("/") else None
+    if stack is None:
+        return problem_of(R_UNTRUSTED), path
+    while stack:
+        part = stack.pop()
+        if part in ("", "."):
+            continue
+        problem = _dir_problem(resolved, me, False)
+        if problem:
+            return problem, resolved
+        if part == "..":
+            resolved = os.path.dirname(resolved)
+            continue
+        candidate = os.path.join(resolved, part)
+        try:
+            info = os.lstat(candidate)
+        except (OSError, ValueError):
+            return problem_of(R_UNTRUSTED), candidate
+        if stat.S_ISLNK(info.st_mode):
+            hops += 1
+            if hops > HOPS:
+                return problem_of(R_UNTRUSTED), candidate
+            problem = _dir_problem(resolved, me, True)
+            if problem:
+                return problem, candidate
+            if info.st_uid not in (0, me):
+                return problem_of(R_OWNER, candidate), candidate
+            try:
+                target = os.readlink(candidate)
+            except (OSError, ValueError):
+                return problem_of(R_UNTRUSTED), candidate
+            if target.startswith("/"):
+                resolved = "/"
+            stack.extend(reversed(target.split("/")))
+        else:
+            resolved = candidate
+    return None, resolved
+
+
 def _link_chain_trusted(path: str, uid: int) -> bool:
-    """Každý odkaz v reťazci (aj odkaz na odkaz) leží v dôveryhodnom priečinku (so všetkými nadradenými) a patrí rootovi alebo mne:
-    inak by ho niekto iný mohol prepísať na iný cieľ."""
-    current = os.path.abspath(path)
-    for _hop in range(40):
-        if not os.path.islink(current):
-            return True
-        folder = os.path.realpath(os.path.dirname(current))
-        if not _dir_trusted(folder, uid) or not _ancestors_trusted(folder, uid):
-            return False
-        if os.lstat(current).st_uid not in (0, uid):
-            return False
-        current = os.path.normpath(os.path.join(folder, os.readlink(current)))
-    return False
+    return _chain_problem(os.path.abspath(path) if not path.startswith("/") else path, uid)[0] is None
 
 
 def _windows_trusted(real: str) -> bool:
@@ -364,41 +449,56 @@ def _windows_trusted(real: str) -> bool:
     return False
 
 
-def trusted_executable(path: str, uid: int | None = None) -> bool:
-    """Obyčajný spustiteľný súbor, ktorý nemohol podhodiť niekto iný. POSIX: súbor aj jeho priečinok patria rootovi alebo mne; súbor nie je
-    zapisovateľný pre skupinu ani ostatných; priečinok súboru nie je zapisovateľný pre ostatných (ani so „sticky“ bitom) ani pre skupinu,
-    ak ho nevlastní root; KAŽDÝ nadradený priečinok (až po koreň) patrí rootovi alebo mne a nie je zapisovateľný cudzím; a to isté platí
-    pre priečinok každého odkazu v reťazci odkazov a pre vlastníka každého odkazu. Windows: pozri _windows_trusted.
-    `uid` len pre testy (predstiera iného používateľa)."""
+def trust_problem(path: str, uid: int | None = None) -> Problem | None:
+    """Prečo sa súbor nemá spustiť (alebo None). POSIX: obyčajný spustiteľný súbor, ktorý patrí rootovi alebo mne, nie je zapisovateľný
+    pre skupinu ani ostatných (výnimka: moja súkromná skupina) a KAŽDÝ článok cesty vrátane odkazov na priečinky je dôveryhodný
+    (pozri _chain_problem). Windows: pozri _windows_trusted. `uid` len pre testy (predstiera iného používateľa)."""
     try:
-        real = os.path.realpath(path)
+        if ON_WINDOWS:
+            real = os.path.realpath(path)
+            ok = os.path.isfile(real) and _windows_trusted(real)
+            return None if ok else problem_of(R_UNTRUSTED)
+        me = os.getuid() if uid is None else uid
+        absolute = path if path.startswith("/") else os.path.join(os.getcwd(), path)
+        problem, real = _chain_problem(absolute, me)
+        if problem:
+            return problem
         info = os.stat(real)
         if not stat.S_ISREG(info.st_mode) or not os.access(real, os.X_OK):
-            return False
-        if ON_WINDOWS:
-            return _windows_trusted(real)
-        me = os.getuid() if uid is None else uid
-        if info.st_uid not in (0, me) or info.st_mode & 0o022:
-            return False
-        folder = os.path.dirname(real)
-        return (_dir_trusted(folder, me) and _ancestors_trusted(folder, me)
-                and _dir_trusted(os.path.dirname(os.path.abspath(path)), me) and _link_chain_trusted(path, me))
-    except OSError:
-        return False
+            return problem_of(R_UNTRUSTED)
+        problem = _dir_problem(os.path.dirname(real), me, True)
+        if problem:
+            return problem
+        if info.st_uid not in (0, me):
+            return problem_of(R_OWNER, real)
+        if info.st_mode & 0o002 or (info.st_mode & 0o020 and not (info.st_uid == me and _private_group(info.st_gid, me))):
+            return problem_of(R_FILE, real)
+        return None
+    except (OSError, ValueError):
+        return problem_of(R_UNTRUSTED)
+
+
+def trusted_executable(path: str, uid: int | None = None) -> bool:
+    """Obyčajný spustiteľný súbor, ktorý nemohol podhodiť niekto iný (rclone, Ollama): pozri trust_problem."""
+    return trust_problem(path, uid) is None
 
 
 # --- Vlastná cesta k pomocnému programu („Vybrať cestu…“ v Pomocných nástrojoch, rscc tools path) ----------------------
 # Nastavenie `toolPaths` (JSON: {id nástroja: absolútna cesta}) je spoločné pre okno macOS, okno Qt a rscc. Bez nastavenej cesty sa
 # nič nemení: každé hľadanie programu sa najprv opýta `custom_tool(id)`, a keď vráti None, hľadá ako doteraz.
 # Cesta sa použije LEN ako argv[0] (bez shellu, bez argumentov) a LEN keď prejde kontrolou nižšie; inak sa ticho ignoruje.
+# Hodnota môže byť aj {"path": …, "shared": true}: používateľ potvrdil program v priečinku zapisovateľnom aj pre iných (Windows).
 SETTING_KEY = "toolPaths"
+MAX_SETTING = 64 * 1024   # väčšie nastavenie sa ignoruje
+MAX_PATH = 4096
 
 # id nástroja → mená súboru, ktoré sú pre ten nástroj prijateľné (bez .exe, malými písmenami); rovnaké mená hľadá bežné hľadanie.
+# whisper-cli: len mená whisper.cpp (whisper-cli, whisper-cpp); „whisper“ je zvyčajne Python openai-whisper s inými argumentmi.
 TOOL_NAMES: dict[str, tuple[str, ...]] = {
     "ffmpeg": ("ffmpeg",), "ffprobe": ("ffprobe",), "mkvmerge": ("mkvmerge",), "mkvextract": ("mkvextract",),
     "qpdf": ("qpdf",), "gs": ("gs", "gswin64c", "gswin32c"), "pdftotext": ("pdftotext",), "pdftoppm": ("pdftoppm",),
     "pdfinfo": ("pdfinfo",), "pdfunite": ("pdfunite",), "tesseract": ("tesseract",),
-    "whisper-cli": ("whisper-cli", "whisper-cpp", "whisper"), "rclone": ("rclone",), "ollama": ("ollama",), "git": ("git",),
+    "whisper-cli": ("whisper-cli", "whisper-cpp"), "rclone": ("rclone",), "ollama": ("ollama",), "git": ("git",),
     "soffice": ("soffice", "libreoffice"), "7z": ("7zz", "7z", "7za"), "bsdtar": ("bsdtar",),
 }
 # Spoločníci: nástroj, ktorý vždy leží vedľa iného (MKVToolNix, ffmpeg). Bez vlastnej cesty sa berie súbor v tom istom priečinku.
@@ -406,25 +506,57 @@ COMPANIONS: dict[str, str] = {"mkvextract": "mkvmerge", "ffprobe": "ffmpeg"}
 _BY_NAME = {name: tool for tool, names in TOOL_NAMES.items() for name in names}
 _reader = [None]   # funkcia kľúč → uložená hodnota (okno: Prefs, rscc: Settings.value); bez nej sa nič nenastaví
 
+R_UNKNOWN = "neznámy nástroj"
+R_RELATIVE = "cesta musí byť úplná (absolútna)"
+R_MISSING = "súbor neexistuje"
+R_NOTFILE = "nie je to obyčajný súbor (priečinok ani balík .app sa nedá použiť; vyberte program vo vnútri)"
+R_NOEXEC = "súbor nie je spustiteľný"
+R_NAME = "názov súboru nezodpovedá programu"
+R_NETWORK = "program na sieťovom disku sa nepoužije"
+R_CHARS = "cesta obsahuje nepovolené znaky"
+R_LONG = "cesta je príliš dlhá"
+R_EXE = "program musí mať príponu .exe"
+R_FIXED = "program musí ležať na pevnom disku tohto počítača"
+R_NOOWNERS = "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka."
+R_SHARED = "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?"
+NOTE_SHARED = "priečinok je zapisovateľný aj pre iných"
+
 
 def set_settings_reader(reader) -> None:
     """Zdroj nastavení pre `custom_tool` (okno Qt, rscc, testy). `reader(key)` vráti text JSON alebo slovník, inak None."""
     _reader[0] = reader
+    _acl_cache.clear()
 
 
-def tool_paths() -> dict[str, str]:
-    """Uložené vlastné cesty {id: cesta}; nečitateľné alebo nepoužiteľné záznamy sa vynechajú."""
+def _entries() -> dict[str, tuple[str, bool]]:
+    """Uložené vlastné cesty {id: (cesta, potvrdené ako zdieľané)}. Čokoľvek pokazené (zlý JSON, príliš veľké, výnimka zo zdroja) = žiadne cesty."""
     reader = _reader[0]
     if reader is None:
         return {}
     try:
         raw = reader(SETTING_KEY)
-        data = json.loads(raw) if isinstance(raw, str) else raw
-    except (ValueError, OSError, TypeError):
+        if isinstance(raw, str):
+            if len(raw) > MAX_SETTING:
+                return {}
+            raw = json.loads(raw)
+        if not isinstance(raw, dict):
+            return {}
+        result: dict[str, tuple[str, bool]] = {}
+        for tool, value in raw.items():
+            shared = False
+            if isinstance(value, dict):
+                shared = value.get("shared") is True
+                value = value.get("path")
+            if tool in TOOL_NAMES and isinstance(value, str) and value.strip():
+                result[tool] = (value, shared)
+        return result
+    except Exception:  # noqa: BLE001 – aj RecursionError z hlboko vnoreného JSON: pokazené nastavenie = žiadne cesty
         return {}
-    if not isinstance(data, dict):
-        return {}
-    return {k: v for k, v in data.items() if k in TOOL_NAMES and isinstance(v, str) and v.strip()}
+
+
+def tool_paths() -> dict[str, str]:
+    """Uložené vlastné cesty {id: cesta}."""
+    return {tool: path for tool, (path, _shared) in _entries().items()}
 
 
 def _on_network(path: str) -> bool:
@@ -432,13 +564,19 @@ def _on_network(path: str) -> bool:
     if path.startswith(("\\\\", "//")):
         return True
     drive = os.path.splitdrive(path)[0]
-    if not drive:
-        return False
+    return bool(drive) and _drive_type(drive) == 4
+
+
+def _drive_type(drive: str) -> int:
+    """GetDriveTypeW: 3 = pevný disk, 4 = sieťový, 2 = vymeniteľný, 5 = CD, 6 = RAM, 0/1 = neznámy."""
     try:
         import ctypes
-        return ctypes.windll.kernel32.GetDriveTypeW(drive + "\\") == 4   # type: ignore[attr-defined]
+        kernel = ctypes.WinDLL("kernel32")  # type: ignore[attr-defined]
+        kernel.GetDriveTypeW.argtypes = [ctypes.c_wchar_p]
+        kernel.GetDriveTypeW.restype = ctypes.c_uint
+        return int(kernel.GetDriveTypeW(drive.rstrip("\\/") + "\\"))
     except (AttributeError, OSError):
-        return False
+        return 0
 
 
 def _base_name(path: str) -> str:
@@ -446,49 +584,248 @@ def _base_name(path: str) -> str:
     return name[:-4] if ON_WINDOWS and name.endswith(".exe") else name
 
 
-def tool_path_problem(tool: str, path: str, uid: int | None = None) -> str | None:
-    """Prečo sa vlastná cesta nedá použiť (slovenský text, volajúci ho preloží cez T()), alebo None, keď je v poriadku."""
-    if tool not in TOOL_NAMES:
-        return "neznámy nástroj"
-    if not isinstance(path, str) or not path or "\x00" in path or not os.path.isabs(path) or (ON_WINDOWS and not os.path.splitdrive(path)[0]):
-        return "cesta musí byť úplná (absolútna)"
-    if ON_WINDOWS and _on_network(path):
-        return "program na sieťovom disku sa nepoužije"
-    try:
-        info = os.stat(path)
-    except OSError:
-        return "súbor neexistuje"
-    if not stat.S_ISREG(info.st_mode):
-        return "nie je to obyčajný súbor (priečinok ani balík .app sa nedá použiť; vyberte program vo vnútri)"
-    try:
-        if not stat.S_ISREG(os.stat(os.path.realpath(path)).st_mode):
-            return "nie je to obyčajný súbor (priečinok ani balík .app sa nedá použiť; vyberte program vo vnútri)"
-    except OSError:
-        return "súbor neexistuje"
-    if _base_name(path) not in TOOL_NAMES[tool]:
-        return "názov súboru nezodpovedá programu"
-    if not os.access(path, os.X_OK) and not ON_WINDOWS:
-        return "súbor nie je spustiteľný"
-    if not trusted_executable(path, uid):
-        return "súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)"
-    return None
+# --- Disk bez vlastníkov súborov a sieťový disk (FAT, exFAT, NTFS, SMB, NFS, sshfs …) ---------------------------------
+NO_OWNER_FS = frozenset({"vfat", "exfat", "ntfs", "ntfs3", "fuseblk", "msdos", "cifs", "smb3", "nfs", "nfs4", "9p", "fuse.sshfs",
+                         "smbfs", "afpfs", "webdav", "fusefs", "macfuse"})
 
 
-def custom_status(tool: str, uid: int | None = None) -> tuple[str | None, str | None]:
+def _mac_statfs(path: str) -> tuple[int, str] | None:
+    """macOS: (f_flags, názov súborového systému) cez statfs; None, ak sa nedá zistiť."""
+    import ctypes
+    libc = ctypes.CDLL(None, use_errno=True)
+    buffer = ctypes.create_string_buffer(2168)   # sizeof(struct statfs) na macOS: f_flags na 64, f_fstypename na 72
+    if libc.statfs(os.fsencode(path), buffer) != 0:
+        return None
+    flags = int.from_bytes(buffer.raw[64:68], sys.byteorder)
+    return flags, buffer.raw[72:88].split(b"\0", 1)[0].decode("ascii", "replace")
+
+
+def _linux_fstype(real: str, mountinfo: str = "/proc/self/mountinfo") -> str | None:
+    best, kind = "", None
+    try:
+        with open(mountinfo, encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                left, _, right = line.partition(" - ")
+                fields = left.split()
+                if len(fields) < 5 or not right:
+                    continue
+                point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[4])
+                if (real == point or real.startswith(point.rstrip("/") + "/")) and len(point) >= len(best):
+                    best, kind = point, right.split()[0]
+    except OSError:
+        return None
+    return kind
+
+
+def _default_no_owner(real: str) -> bool:
+    """True, keď súbor leží na disku bez skutočných vlastníkov (macOS: MNT_IGNORE_OWNERSHIP) alebo na sieťovom/FUSE disku."""
+    try:
+        if sys.platform == "darwin":
+            info = _mac_statfs(real)
+            return bool(info) and (bool(info[0] & 0x00200000) or info[1].lower() in NO_OWNER_FS)
+        kind = _linux_fstype(real)
+        return bool(kind) and kind.lower() in NO_OWNER_FS
+    except Exception:  # noqa: BLE001 – nezistené = bežný disk
+        return False
+
+
+no_owner_detector = [_default_no_owner]   # testy ho nahrádzajú
+
+
+# --- Windows: ACL bez pywin32 (ctypes + SDDL) -------------------------------------------------------------------------
+_SHARED_SIDS = frozenset({"WD", "AU", "BU", "IU", "S-1-1-0", "S-1-5-11", "S-1-5-32-545", "S-1-5-4"})   # Everyone, Authenticated Users, Users, Interactive
+_LETTER_RIGHTS = {"FA": 0x1F01FF, "FW": 0x120116, "GA": 0x10000000, "GW": 0x40000000, "SD": 0x10000, "WD": 0x40000, "WO": 0x80000, "DC": 0x40,
+                  "CC": 0x4, "DT": 0x40}
+# Čo na samotnom súbore a v jeho priečinku znamená „zapisovať“: zápis dát, pripojenie, zmazanie potomka, zmazanie, zmena práv/vlastníka, GENERIC_*.
+_WRITE_BITS = 0x2 | 0x4 | 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000
+# Pri nadradených priečinkoch len to, čím sa dá priečinok vymeniť (zápis nového súboru či podpriečinka existujúci nenahradí).
+_REPLACE_BITS = 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000
+
+
+def _rights_mask(text: str) -> int:
+    text = text.strip()
+    if text[:2].lower() == "0x" or text.isdigit():
+        return int(text, 0)
+    mask = 0
+    for index in range(0, len(text) - 1, 2):
+        mask |= _LETTER_RIGHTS.get(text[index:index + 2], 0)
+    return mask
+
+
+def sddl_grants_shared_write(sddl: str | None, bits: int = _WRITE_BITS) -> bool:
+    """Dá SDDL zápis skupinám Everyone / Authenticated Users / Users / Interactive? Žiadny DACL (NULL) = všetkým; nečitateľné = áno
+    (radšej sa opýtať). ACE „len dedí“ (IO) sa na samotný objekt nevzťahuje. Zamietacie ACE sa ignorujú (konzervatívne)."""
+    if sddl is None:
+        return True
+    start = sddl.find("D:")
+    if start < 0:
+        return True
+    for body in re.findall(r"\(([^()]*)\)", sddl[start:]):
+        fields = body.split(";")
+        flags = [fields[1][i:i + 2] for i in range(0, len(fields[1]), 2)] if len(fields) > 1 else []
+        if len(fields) < 6 or fields[0] not in ("A", "OA") or "IO" in flags:
+            continue
+        if fields[5].strip() in _SHARED_SIDS and _rights_mask(fields[2]) & bits:
+            return True
+    return False
+
+
+def _windows_sddl(path: str) -> str | None:
+    """DACL súboru alebo priečinka ako SDDL; None = nedá sa prečítať (volajúci to berie ako „zdieľané“)."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        advapi = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel.LocalFree.restype = ctypes.c_void_p
+        advapi.GetNamedSecurityInfoW.argtypes = [wintypes.LPCWSTR, ctypes.c_uint, wintypes.DWORD, ctypes.c_void_p, ctypes.c_void_p,
+                                                 ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+        advapi.GetNamedSecurityInfoW.restype = wintypes.DWORD
+        advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.argtypes = [ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD,
+                                                                                ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
+        advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.restype = wintypes.BOOL
+        descriptor = ctypes.c_void_p()
+        if advapi.GetNamedSecurityInfoW(path, 1, 4, None, None, None, None, ctypes.byref(descriptor)) != 0:   # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION
+            return None
+        try:
+            text = ctypes.c_void_p()
+            if not advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, 4, ctypes.byref(text), None):
+                return None
+            try:
+                return ctypes.wstring_at(text.value)
+            finally:
+                kernel.LocalFree(text)
+        finally:
+            kernel.LocalFree(descriptor)
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def windows_shared_writable(real: str, sddl_of=None) -> bool:
+    """Môže do súboru, jeho priečinka (zápis) alebo do niektorého nadradeného priečinka (výmena) zapisovať aj niekto iný ako správca
+    (Everyone, Authenticated Users, Users, Interactive)? Nečitateľné ACL = áno."""
+    read = sddl_of or _windows_sddl
+    if sddl_grants_shared_write(read(real)):
+        return True
+    folder = os.path.dirname(real)
+    first = True
+    while folder:
+        if sddl_grants_shared_write(read(folder), _WRITE_BITS if first else _REPLACE_BITS):
+            return True
+        first = False
+        parent = os.path.dirname(folder)
+        if parent == folder:
+            break
+        folder = parent
+    return False
+
+
+def _windows_own_problem(path: str, accepted: bool) -> Problem | None:
+    """Vlastná cesta vo Windowse: pevný lokálny disk (aj po realpath), nie sieť/USB/CD; v Program Files a vo vlastnom profile bez ďalších
+    otázok; inde (napr. D:\\tools) len keď ACL nedovoľuje zápis iným – inak je to „zdieľané“ a pýta sa raz (potvrdenie sa uloží)."""
+    real = os.path.realpath(path)
+    for candidate in (path, real):
+        if candidate.startswith(("\\\\", "//")) or _on_network(candidate):
+            return problem_of(R_NETWORK)
+        if _drive_type(os.path.splitdrive(candidate)[0]) != 3:
+            return problem_of(R_FIXED)
+    if _windows_trusted(real):
+        return None
+    if accepted:
+        return None
+    return problem_of(R_SHARED) if windows_shared_writable(real) else None
+
+
+def _bad_chars(text: str) -> bool:
+    import unicodedata
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return True
+    return any(unicodedata.category(ch) in ("Cc", "Cs", "Zl", "Zp") for ch in text)
+
+
+def tool_path_problem(tool: str, path: str, uid: int | None = None, accepted: bool = False) -> Problem | None:
+    """Prečo sa vlastná cesta nedá použiť (slovenský text so %s; zobraz cez `render(problem, T)`), alebo None, keď je v poriadku.
+    Windows: ak je priečinok zapisovateľný aj pre iných, vráti sa `R_SHARED` (pýta sa raz; `accepted` = už potvrdené)."""
+    try:
+        if tool not in TOOL_NAMES:
+            return problem_of(R_UNKNOWN)
+        if not isinstance(path, str) or not path:
+            return problem_of(R_RELATIVE)
+        if len(path) > MAX_PATH:
+            return problem_of(R_LONG)
+        if _bad_chars(path):
+            return problem_of(R_CHARS)
+        if ON_WINDOWS:
+            if path.upper().startswith("\\\\?\\UNC\\"):
+                return problem_of(R_NETWORK)
+            if path.startswith("\\\\?\\") and os.path.splitdrive(path[4:])[0]:
+                path = path[4:]
+            if path.startswith("\\\\.\\") or path.startswith("\\\\?\\"):
+                return problem_of(R_CHARS)
+            if path.startswith(("\\\\", "//")):
+                return problem_of(R_NETWORK)
+        if not os.path.isabs(path) or (ON_WINDOWS and not os.path.splitdrive(path)[0]):
+            return problem_of(R_RELATIVE)
+        if ON_WINDOWS and not path.lower().endswith(".exe"):
+            return problem_of(R_EXE)
+        try:
+            info = os.stat(path)
+        except OSError:
+            return problem_of(R_MISSING)
+        if not stat.S_ISREG(info.st_mode):
+            return problem_of(R_NOTFILE)
+        real = os.path.realpath(path)
+        if not stat.S_ISREG(os.stat(real).st_mode):
+            return problem_of(R_NOTFILE)
+        if _base_name(path) not in TOOL_NAMES[tool]:
+            return problem_of(R_NAME)
+        if ON_WINDOWS:
+            return _windows_own_problem(path, accepted)
+        if not os.access(path, os.X_OK):
+            return problem_of(R_NOEXEC)
+        if no_owner_detector[0](real):
+            return problem_of(R_NOOWNERS)
+        return trust_problem(path, uid)
+    except (OSError, ValueError):
+        return problem_of(R_MISSING)
+
+
+_acl_cache: dict = {}
+
+
+def custom_status(tool: str, uid: int | None = None) -> tuple[str | None, Problem | str | None]:
     """(cesta, dôvod): cesta, ktorá sa použije (alebo None), a dôvod, prečo nastavená cesta neplatí (alebo None, ak nie je nastavená
-    alebo platí)."""
-    paths = tool_paths()
-    chosen = paths.get(tool)
-    if chosen is None and tool in COMPANIONS and COMPANIONS[tool] in paths:
-        # Spoločník (mkvextract k mkvmerge, ffprobe k ffmpeg): súbor vo vlastnom priečinku hlavného programu; chýba ⇒ bežné hľadanie.
-        main = paths[COMPANIONS[tool]]
-        chosen = os.path.join(os.path.dirname(main), tool + (".exe" if ON_WINDOWS else ""))
-        if tool_path_problem(tool, chosen, uid):
+    alebo platí). Nikdy nevyhodí výnimku."""
+    try:
+        entries = _entries()
+        chosen = entries.get(tool)
+        if chosen is None and tool in COMPANIONS and COMPANIONS[tool] in entries:
+            # Spoločník (mkvextract k mkvmerge, ffprobe k ffmpeg): súbor vo vlastnom priečinku hlavného programu; chýba ⇒ bežné hľadanie.
+            main, shared = entries[COMPANIONS[tool]]
+            chosen = (os.path.join(os.path.dirname(main), tool + (".exe" if ON_WINDOWS else "")), shared)
+            if tool_path_problem(tool, chosen[0], uid, chosen[1]):
+                return None, None
+        if chosen is None:
             return None, None
-    if chosen is None:
+        key = (tool, chosen, uid)
+        if ON_WINDOWS and key in _acl_cache and time.monotonic() - _acl_cache[key][0] < 5:   # ACL sa nečíta pri každom hľadaní
+            return _acl_cache[key][1]
+        reason = tool_path_problem(tool, chosen[0], uid, chosen[1])
+        result = (None, reason) if reason else (chosen[0], None)
+        if ON_WINDOWS:
+            _acl_cache[key] = (time.monotonic(), result)
+        return result
+    except Exception:  # noqa: BLE001 – hľadanie programu nesmie zhodiť výnimka z nastavenia
         return None, None
-    reason = tool_path_problem(tool, chosen, uid)
-    return (None, reason) if reason else (chosen, None)
+
+
+def custom_shared(tool: str) -> bool:
+    """Používa sa vlastná cesta, ktorú používateľ potvrdil napriek priečinku zapisovateľnému aj pre iných? (Windows)"""
+    entry = _entries().get(tool)
+    return bool(entry and entry[1] and custom_status(tool)[0])
 
 
 def custom_tool(tool: str) -> str | None:
@@ -498,9 +835,12 @@ def custom_tool(tool: str) -> str | None:
 
 def custom_for_name(name: str) -> str | None:
     """Ako `custom_tool`, ale podľa mena programu, ktoré hľadá volajúci (7zz, libreoffice, gswin64c…); holé meno bez priečinka."""
-    if not name or os.path.dirname(name.replace("\\", "/")):
+    try:
+        if not name or os.path.dirname(name.replace("\\", "/")):
+            return None
+        tool = _BY_NAME.get(_base_name(name))
+    except Exception:  # noqa: BLE001
         return None
-    tool = _BY_NAME.get(_base_name(name))
     return custom_tool(tool) if tool else None
 
 
@@ -508,17 +848,19 @@ def tool_id_for_name(name: str) -> str | None:
     return _BY_NAME.get(_base_name(name))
 
 
-def changed_tool_paths(tool: str, path: str | None, uid: int | None = None) -> tuple[str | None, str | None]:
+def changed_tool_paths(tool: str, path: str | None, uid: int | None = None, accept_shared: bool = False) -> tuple[str | None, Problem | None]:
     """Nový obsah nastavenia po zmene: (text JSON na uloženie, None) alebo (None, dôvod odmietnutia). `path` None = vrátiť predvolené.
-    Cesta sa overí hneď; neplatná sa neuloží. Ostatné uložené cesty ostanú tak, ako sú."""
+    Cesta sa overí hneď; neplatná sa neuloží. Dôvod `R_SHARED` znamená „opýtať sa používateľa“; po potvrdení sa zavolá znova s
+    `accept_shared=True` a potvrdenie sa uloží ako {"path": …, "shared": true}. Ostatné uložené cesty ostanú. JSON je čisto ASCII."""
     if tool not in TOOL_NAMES:
-        return None, "neznámy nástroj"
-    current = dict(tool_paths())
+        return None, problem_of(R_UNKNOWN)
+    current: dict = {k: ({"path": p, "shared": True} if shared else p) for k, (p, shared) in _entries().items()}
     if path is None:
         current.pop(tool, None)
     else:
-        reason = tool_path_problem(tool, path, uid)
+        reason = tool_path_problem(tool, path, uid, accept_shared)
         if reason:
             return None, reason
-        current[tool] = path
-    return json.dumps(current, ensure_ascii=False, sort_keys=True), None
+        shared = bool(ON_WINDOWS and accept_shared and tool_path_problem(tool, path, uid, False))
+        current[tool] = {"path": path, "shared": True} if shared else path
+    return json.dumps(current, ensure_ascii=True, sort_keys=True), None

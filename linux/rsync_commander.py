@@ -2479,6 +2479,16 @@ EN = {
     "súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)": "the file or its folder is not trusted (it must belong to you or an administrator and must not be writable by others)",
     "program na sieťovom disku sa nepoužije": "a program on a network drive is not used",
     "neznámy nástroj": "unknown tool",
+    "Priečinok %s je zapisovateľný pre skupinu alebo ostatných.": "Folder %s is writable by its group or by others.",
+    "Súbor %s je zapisovateľný pre skupinu alebo ostatných.": "File %s is writable by its group or by others.",
+    "%s nepatrí vám ani rootovi.": "%s does not belong to you or to root.",
+    "cesta obsahuje nepovolené znaky": "the path contains characters that are not allowed",
+    "cesta je príliš dlhá": "the path is too long",
+    "program musí mať príponu .exe": "the program must have the .exe extension",
+    "program musí ležať na pevnom disku tohto počítača": "the program must be on a fixed disk of this computer",
+    "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "A disk without file owners or a network disk: copy the program to your home folder.",
+    "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Other users of this computer can also write to this folder and could replace the program. Use it anyway?",
+    "priečinok je zapisovateľný aj pre iných": "the folder is writable by others too",
 }
 
 
@@ -24217,15 +24227,37 @@ class DependenciesDialog(QDialog):
         self._render(self._tools)
 
     @staticmethod
+    def elide_middle(text: str, limit: int = 56) -> str:
+        """Dlhú cestu skráti uprostred (celá je v bublinovej nápovede), aby okno nezväčšovala."""
+        if len(text) <= limit:
+            return text
+        keep = limit - 1
+        return text[:keep // 2] + "…" + text[len(text) - (keep - keep // 2):]
+
+    @staticmethod
     def custom_line(tool: dict) -> str:
         """Riadok o vlastnej ceste k programu (HTML, cesta aj dôvod sa escapujú): platná, alebo neplatná s tým, čo sa používa namiesto nej."""
         path, reason = tool.get("custom") or (None, None)
+        shared = ("<br>" + html.escape(T("priečinok je zapisovateľný aj pre iných"))
+                  if path and tool.get("tool_id") and rsc_paths.custom_shared(str(tool["tool_id"])) else "")
         if path:
-            return (f"<br>{html.escape(T('vlastná cesta: %s') % path)}<br><i>{html.escape(T('vlastná cesta – aktualizujte si ho sami'))}</i>")
+            return (f"<br>{html.escape(T('vlastná cesta: %s') % DependenciesDialog.elide_middle(path))}"
+                    f"<br><i>{html.escape(T('vlastná cesta – aktualizujte si ho sami'))}</i>{shared}")
         if reason:
-            instead = T("používa sa %s") % tool["found"] if tool.get("found") else T("nenašlo sa")
-            return f"<br>{html.escape(T('vlastná cesta neplatí: %s') % T(reason) + ' – ' + instead)}"
+            instead = T("používa sa %s") % DependenciesDialog.elide_middle(str(tool["found"])) if tool.get("found") else T("nenašlo sa")
+            return f"<br>{html.escape(T('vlastná cesta neplatí: %s') % rsc_paths.render(reason, T) + ' – ' + instead)}"
         return ""
+
+    def confirm_shared(self, path: str) -> bool:
+        """Program v priečinku, do ktorého môžu zapisovať aj iní (Windows): opýta sa raz; predvolené je Nie."""
+        box = QMessageBox(QMessageBox.Icon.Warning, T("Vybrať cestu…"), T(rsc_paths.R_SHARED), parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        box.setInformativeText(path)
+        yes = box.addButton(QMessageBox.StandardButton.Yes)
+        no = box.addButton(QMessageBox.StandardButton.No)
+        box.setDefaultButton(no)
+        box.exec()
+        return box.clickedButton() is yes
 
     def choose_tool_path(self, tool: dict) -> None:
         """„Vybrať cestu…“: súbor sa vyberie v dialógu (začína v priečinku nájdeného programu) a overí sa hneď; neplatný sa neuloží."""
@@ -24239,8 +24271,12 @@ class DependenciesDialog(QDialog):
     def apply_tool_path(self, tool: dict, path: str | None) -> str | None:
         """Uloží (alebo pri None zruší) vlastnú cestu; vráti dôvod odmietnutia (a ukáže ho), inak None a obnoví zoznam."""
         packed, reason = rsc_paths.changed_tool_paths(str(tool["tool_id"]), path)
+        if path is not None and reason == rsc_paths.R_SHARED:
+            if not self.confirm_shared(path):
+                return reason
+            packed, reason = rsc_paths.changed_tool_paths(str(tool["tool_id"]), path, accept_shared=True)
         if reason or packed is None:
-            QMessageBox.warning(self, T("Vybrať cestu…"), T(reason or "cesta musí byť úplná (absolútna)"))
+            QMessageBox.warning(self, T("Vybrať cestu…"), rsc_paths.render(reason or rsc_paths.problem_of(rsc_paths.R_RELATIVE), T))
             return reason
         Prefs.set(rsc_paths.SETTING_KEY, packed)
         self.fill()
@@ -24372,13 +24408,14 @@ class DependenciesDialog(QDialog):
             ok = bool(tool["found"]) and not tool.get("warning")
             mark, color = ("✓", "#2e9e4f") if ok else (("✗", "#e5484d") if not tool["found"] else ("!", "#e0a030"))
             if tool["found"]:
-                state = html.escape(str(tool["found"])) + (
+                state = html.escape(self.elide_middle(str(tool["found"]), 80) if tool.get("custom") else str(tool["found"])) + (
                     f"<br>{html.escape(T('Verzia'))} {html.escape(tool['version_text'])}" if tool.get("version_text")
                     else (f"<br><i>{html.escape(T('zisťujem verziu…'))}</i>" if tool.get("pending") else "")) + (
                     f"<br>{html.escape(str(tool['warning']))}<br><code>{html.escape(str(tool['hint']))}</code>" if tool.get("warning") else "") + self.latest_line(tool)
             else:
                 state = f"{T('chýba')} – <code>{html.escape(str(tool['hint']))}</code>"
             state += self.custom_line(tool)
+            full_path = (tool.get("custom") or (None, None))[0] or (tool.get("found") if tool.get("custom") else None)
             label = QLabel(f"<table><tr><td style='color:{color}; font-size:16pt; padding-right:10px'>{mark}</td>"
                            f"<td><b>{html.escape(str(tool['name']))}</b><br><span style='color:gray'>{html.escape(str(tool['purpose']))}</span><br>{state}</td></tr></table>")
             label.setTextFormat(Qt.TextFormat.RichText)
@@ -24386,6 +24423,8 @@ class DependenciesDialog(QDialog):
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.LinksAccessibleByMouse)
             label.setOpenExternalLinks(False)
             label.linkActivated.connect(lambda url: open_external(url) if rsc_toolupdates.https_only(url) else None)
+            if isinstance(full_path, str) and full_path:
+                label.setToolTip("<p>" + html.escape(full_path) + "</p>")   # celá cesta ako obyčajný (escapovaný) text
             if tool.get("update_label") or tool.get("tool_id"):
                 holder = QWidget()
                 column = QVBoxLayout(holder)

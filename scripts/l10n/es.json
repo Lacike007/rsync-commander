@@ -2743,7 +2743,7 @@
  "Táto funkcia pre súbory v cloude zatiaľ nejde (archívy, rýchle akcie, náhľad, úpravy, preklad). Skopírujte ich najprv do tohto počítača.": "Esta función aún no está disponible para archivos en la nube (archivos comprimidos, acciones rápidas, vista previa, edición, traducción). Cópielos primero en este equipo.",
  "Súbory v cloude sa neotvárajú priamo. Skopírujte ich do druhého panela (F5) a otvorte tam.": "Los archivos de la nube no se abren directamente. Cópielos en el otro panel (F5) y ábralos allí.",
  "cloudové úložisko (S3, OneDrive, Dropbox, Google Drive, Proton Drive; licencia MIT, appka ho nepribaľuje)": "almacenamiento en la nube (S3, OneDrive, Dropbox, Google Drive, Proton Drive; licencia MIT, la app no lo incluye)",
- "nedôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)": "no fiable (debe pertenecer a usted o a un administrador y no puede ser modificable por otros)",
+ "nedôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)": "no fiable (debe pertenecer a usted o a un administrador y no debe poder ser modificado por otros)",
  "príliš starý (treba aspoň %@)": "demasiado antiguo (se necesita al menos %@)",
  "Názov úložiska smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov).": "El nombre del almacenamiento solo puede contener letras, dígitos, «_» y «-» (de 2 a 32 caracteres).",
  "Úložisko „%@“ už existuje.": "El almacenamiento «%@» ya existe.",
@@ -2976,7 +2976,17 @@
  "nie je to obyčajný súbor (priečinok ani balík .app sa nedá použiť; vyberte program vo vnútri)": "no es un archivo normal (no se puede usar una carpeta ni un paquete .app; elija el programa que hay dentro)",
  "súbor nie je spustiteľný": "el archivo no es ejecutable",
  "názov súboru nezodpovedá programu": "el nombre del archivo no corresponde al programa",
- "súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)": "el archivo o su carpeta no es de confianza (debe pertenecerle a usted o a un administrador y no puede ser modificable por otros)",
+ "súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)": "el archivo o su carpeta no es de confianza (debe pertenecerle a usted o a un administrador y no debe poder ser modificado por otros)",
  "program na sieťovom disku sa nepoužije": "no se usa un programa de un disco de red",
- "neznámy nástroj": "herramienta desconocida"
+ "neznámy nástroj": "herramienta desconocida",
+ "Priečinok %@ je zapisovateľný pre skupinu alebo ostatných.": "La carpeta %@ puede ser modificada por su grupo u otros.",
+ "Súbor %@ je zapisovateľný pre skupinu alebo ostatných.": "El archivo %@ puede ser modificado por su grupo u otros.",
+ "%@ nepatrí vám ani rootovi.": "%@ no le pertenece a usted ni a root.",
+ "cesta obsahuje nepovolené znaky": "la ruta contiene caracteres no permitidos",
+ "cesta je príliš dlhá": "la ruta es demasiado larga",
+ "program musí mať príponu .exe": "el programa debe tener la extensión .exe",
+ "program musí ležať na pevnom disku tohto počítača": "el programa debe estar en un disco fijo de este equipo",
+ "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Disco sin propietarios de archivos o disco de red: copie el programa en su carpeta personal.",
+ "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Otros usuarios de este equipo también pueden escribir en esta carpeta y podrían sustituir el programa. ¿Usarlo de todos modos?",
+ "priečinok je zapisovateľný aj pre iných": "la carpeta también es modificable por otros"
 }

@@ -2752,7 +2752,18 @@
 "Cesta sa nepoužije: %@": "Le chemin n’est pas utilisé : %@",
 "Nastavenie sa nepodarilo uložiť: %@": "Impossible d’enregistrer le réglage : %@",
 "Vrátené predvolené hľadanie: %@": "Recherche par défaut rétablie : %@",
-"Uložené: %@ → %@": "Enregistré : %@ → %@"
+"Uložené: %@ → %@": "Enregistré : %@ → %@",
+"Priečinok %@ je zapisovateľný pre skupinu alebo ostatných.": "Le dossier %@ est modifiable par son groupe ou par d’autres.",
+"Súbor %@ je zapisovateľný pre skupinu alebo ostatných.": "Le fichier %@ est modifiable par son groupe ou par d’autres.",
+"%@ nepatrí vám ani rootovi.": "%@ ne vous appartient pas et n’appartient pas à root.",
+"cesta obsahuje nepovolené znaky": "le chemin contient des caractères non autorisés",
+"cesta je príliš dlhá": "le chemin est trop long",
+"program musí mať príponu .exe": "le programme doit avoir l’extension .exe",
+"program musí ležať na pevnom disku tohto počítača": "le programme doit se trouver sur un disque fixe de cet ordinateur",
+"Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Disque sans propriétaires de fichiers ou disque réseau : copiez le programme dans votre dossier personnel.",
+"Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "D’autres utilisateurs de cet ordinateur peuvent aussi écrire dans ce dossier et pourraient remplacer le programme. L’utiliser quand même ?",
+"priečinok je zapisovateľný aj pre iných": "le dossier est modifiable aussi par d’autres",
+"Potvrdíte to voľbou --accept-shared.": "Confirmez avec --accept-shared."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -5498,7 +5509,7 @@
 "nie je to obyčajný súbor (priečinok ani balík .app sa nedá použiť; vyberte program vo vnútri)": "no es un archivo normal (no se puede usar una carpeta ni un paquete .app; elija el programa que hay dentro)",
 "súbor nie je spustiteľný": "el archivo no es ejecutable",
 "názov súboru nezodpovedá programu": "el nombre del archivo no corresponde al programa",
-"súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)": "el archivo o su carpeta no es de confianza (debe pertenecerle a usted o a un administrador y no puede ser modificable por otros)",
+"súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)": "el archivo o su carpeta no es de confianza (debe pertenecerle a usted o a un administrador y no debe poder ser modificado por otros)",
 "program na sieťovom disku sa nepoužije": "no se usa un programa de un disco de red",
 "neznámy nástroj": "herramienta desconocida",
 "Použitie: rscc tools path [NÁSTROJ CESTA | NÁSTROJ --reset]": "Uso: rscc tools path [HERRAMIENTA RUTA | HERRAMIENTA --reset]",
@@ -5507,7 +5518,18 @@
 "Cesta sa nepoužije: %@": "La ruta no se usa: %@",
 "Nastavenie sa nepodarilo uložiť: %@": "No se pudo guardar el ajuste: %@",
 "Vrátené predvolené hľadanie: %@": "Búsqueda predeterminada restaurada: %@",
-"Uložené: %@ → %@": "Guardado: %@ → %@"
+"Uložené: %@ → %@": "Guardado: %@ → %@",
+"Priečinok %@ je zapisovateľný pre skupinu alebo ostatných.": "La carpeta %@ puede ser modificada por su grupo u otros.",
+"Súbor %@ je zapisovateľný pre skupinu alebo ostatných.": "El archivo %@ puede ser modificado por su grupo u otros.",
+"%@ nepatrí vám ani rootovi.": "%@ no le pertenece a usted ni a root.",
+"cesta obsahuje nepovolené znaky": "la ruta contiene caracteres no permitidos",
+"cesta je príliš dlhá": "la ruta es demasiado larga",
+"program musí mať príponu .exe": "el programa debe tener la extensión .exe",
+"program musí ležať na pevnom disku tohto počítača": "el programa debe estar en un disco fijo de este equipo",
+"Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Disco sin propietarios de archivos o disco de red: copie el programa en su carpeta personal.",
+"Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Otros usuarios de este equipo también pueden escribir en esta carpeta y podrían sustituir el programa. ¿Usarlo de todos modos?",
+"priečinok je zapisovateľný aj pre iných": "la carpeta también es modificable por otros",
+"Potvrdíte to voľbou --accept-shared.": "Confírmelo con --accept-shared."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -8262,7 +8284,18 @@
 "Cesta sa nepoužije: %@": "Cesta se nepoužije: %@",
 "Nastavenie sa nepodarilo uložiť: %@": "Nastavení se nepodařilo uložit: %@",
 "Vrátené predvolené hľadanie: %@": "Výchozí hledání obnoveno: %@",
-"Uložené: %@ → %@": "Uloženo: %@ → %@"
+"Uložené: %@ → %@": "Uloženo: %@ → %@",
+"Priečinok %@ je zapisovateľný pre skupinu alebo ostatných.": "Složka %@ je zapisovatelná pro skupinu nebo ostatní.",
+"Súbor %@ je zapisovateľný pre skupinu alebo ostatných.": "Soubor %@ je zapisovatelný pro skupinu nebo ostatní.",
+"%@ nepatrí vám ani rootovi.": "%@ nepatří vám ani rootovi.",
+"cesta obsahuje nepovolené znaky": "cesta obsahuje nepovolené znaky",
+"cesta je príliš dlhá": "cesta je příliš dlouhá",
+"program musí mať príponu .exe": "program musí mít příponu .exe",
+"program musí ležať na pevnom disku tohto počítača": "program musí ležet na pevném disku tohoto počítače",
+"Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Disk bez vlastníků souborů nebo síťový disk: zkopírujte program do své domovské složky.",
+"Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Do této složky mohou zapisovat i jiní uživatelé tohoto počítače a mohli by program vyměnit. Použít ho přesto?",
+"priečinok je zapisovateľný aj pre iných": "složka je zapisovatelná i pro ostatní",
+"Potvrdíte to voľbou --accept-shared.": "Potvrdíte to volbou --accept-shared."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -11017,6 +11050,17 @@
 "Cesta sa nepoužije: %@": "Ścieżka nie jest używana: %@",
 "Nastavenie sa nepodarilo uložiť: %@": "Nie udało się zapisać ustawienia: %@",
 "Vrátené predvolené hľadanie: %@": "Przywrócono domyślne wyszukiwanie: %@",
-"Uložené: %@ → %@": "Zapisano: %@ → %@"
+"Uložené: %@ → %@": "Zapisano: %@ → %@",
+"Priečinok %@ je zapisovateľný pre skupinu alebo ostatných.": "Folder %@ jest zapisywalny dla grupy lub innych.",
+"Súbor %@ je zapisovateľný pre skupinu alebo ostatných.": "Plik %@ jest zapisywalny dla grupy lub innych.",
+"%@ nepatrí vám ani rootovi.": "%@ nie należy do ciebie ani do roota.",
+"cesta obsahuje nepovolené znaky": "ścieżka zawiera niedozwolone znaki",
+"cesta je príliš dlhá": "ścieżka jest za długa",
+"program musí mať príponu .exe": "program musi mieć rozszerzenie .exe",
+"program musí ležať na pevnom disku tohto počítača": "program musi znajdować się na dysku stałym tego komputera",
+"Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Dysk bez właścicieli plików lub dysk sieciowy: skopiuj program do swojego folderu domowego.",
+"Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Do tego folderu mogą zapisywać także inni użytkownicy tego komputera i mogliby podmienić program. Użyć go mimo to?",
+"priečinok je zapisovateľný aj pre iných": "folder jest zapisywalny także dla innych",
+"Potvrdíte to voľbou --accept-shared.": "Potwierdź opcją --accept-shared."
 }
 }

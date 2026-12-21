@@ -883,12 +883,52 @@ if not rc.ON_WINDOWS:
         _own.fill()
         _own_row = next(t for t in _own._tools if t["name"] == "ffmpeg")
         _line = rc.DependenciesDialog.custom_line(_own_row)
-        check(_own_row["custom"][0] is None and _own_row["custom"][1] and rc.T("vlastná cesta neplatí: %s") % rc.T(_own_row["custom"][1]) in _line
+        check(_own_row["custom"][0] is None and _own_row["custom"][1] and rc.T("vlastná cesta neplatí: %s") % rc.rsc_paths.render(_own_row["custom"][1], rc.T) in _line
               and rc.whisper_tool("ffmpeg") == _normal_ffmpeg and _own_row["found"] == _normal_ffmpeg, "vlastná cesta: zmizla – ukáže sa dôvod a používa sa bežné hľadanie")
         check(any(b.text() == rc.T("Vrátiť predvolené") for b in _own.findChildren(rc.QPushButton)), "vlastná cesta: neplatnú cestu sa dá vrátiť")
         _own.reset_tool_path(_own_row)
         check(json.loads(rc.Prefs.text("toolPaths")) == {} and "custom" not in next(t for t in _own._tools if t["name"] == "ffmpeg"),
               "vlastná cesta: vrátenie predvoleného")
+        # Dlhá cesta sa v riadku skráti uprostred (celá je v bublinovej nápovede); potvrdenie „zdieľaného“ priečinka (Windows) sa pýta raz
+        _long = "/opt/" + "x" * 120 + "/ffmpeg"
+        _line_long = rc.DependenciesDialog.custom_line({"custom": (_long, None), "found": _long})
+        check(len(_line_long) < 200 and "…" in _line_long and _long not in _line_long, "vlastná cesta: dlhá cesta sa v riadku skráti uprostred")
+        _real_problem = rc.rsc_paths.tool_path_problem
+        _asked: list = []
+        rc.rsc_paths.tool_path_problem = lambda tool, path, uid=None, accepted=False: None if accepted else rc.rsc_paths.problem_of(rc.rsc_paths.R_SHARED)
+        _real_confirm = rc.DependenciesDialog.confirm_shared
+        try:
+            _own2 = rc.DependenciesDialog(window)
+            _row2 = next(t for t in _own2._tools if t["name"] == "ffmpeg")
+            rc.DependenciesDialog.confirm_shared = lambda self, path: _asked.append(path) or False
+            check(_own2.apply_tool_path(_row2, str(_own_bad)) == rc.rsc_paths.R_SHARED and len(_asked) == 1 and rc.Prefs.text("toolPaths") == "",
+                  "vlastná cesta: odpoveď Nie na zdieľaný priečinok nič neuloží")
+            rc.DependenciesDialog.confirm_shared = lambda self, path: True
+            check(_own2.apply_tool_path(_row2, str(_own_bad)) is None, "vlastná cesta: odpoveď Áno uloží cestu")
+        finally:
+            rc.rsc_paths.tool_path_problem = _real_problem
+            rc.DependenciesDialog.confirm_shared = _real_confirm
+            rc.Prefs.set("toolPaths", "")
+        # Skutočný QSettings: JSON s úvodzovkami, ; , % a \\ prejde zápisom okna aj zapisovačom rscc (NESPUSTENÉ na macOS)
+        from PySide6.QtCore import QSettings as _QS
+        import rscc as _rscc_rt
+        _weird_json = json.dumps({"ffmpeg": "/a b/ť,;%\\\"é"}, ensure_ascii=True)
+        _ini_rt = work / "roundtrip.ini"
+        _rscc_rt.write_qt_ini_value(_ini_rt, "toolPaths", _weird_json)
+        check(_QS(str(_ini_rt), _QS.Format.IniFormat).value("toolPaths") == _weird_json, "QSettings prečíta JSON zapísaný zapisovačom rscc")
+        _q = _QS(str(work / "roundtrip2.ini"), _QS.Format.IniFormat)
+        _q.setValue("toolPaths", _weird_json)
+        _q.sync()
+        _read_ini = _rscc_rt.Settings
+        _saved_ini = (_rscc_rt.qt_ini_path, _rscc_rt.ON_MAC, _rscc_rt.ON_WINDOWS)
+        _rscc_rt.qt_ini_path = lambda portable_too=True: work / "roundtrip2.ini"
+        _rscc_rt.ON_MAC = _rscc_rt.ON_WINDOWS = False
+        _read_ini._cache = None
+        try:
+            check(_read_ini.value("toolPaths") == _weird_json, "rscc prečíta JSON zapísaný QSettings")
+        finally:
+            _rscc_rt.qt_ini_path, _rscc_rt.ON_MAC, _rscc_rt.ON_WINDOWS = _saved_ini
+            _read_ini._cache = None
     finally:
         rc.QMessageBox.warning = _real_warning
         rc.Prefs.set("toolPaths", "")
