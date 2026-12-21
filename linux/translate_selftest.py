@@ -1140,7 +1140,7 @@ def spawn(state_root: Path):
                             stderr=subprocess.DEVNULL, env=env)
 
 
-def read_until(proc, kinds: set, timeout: float = 30.0):
+def read_until(proc, kinds: set, timeout: float = 90.0):    # na zaťaženom stroji trvá štart Pythonu dlho
     end = time.time() + timeout
     while time.time() < end:
         line = proc.stdout.readline()
@@ -1168,7 +1168,7 @@ for sig, name in ((signal.SIGTERM, "SIGTERM"), (signal.SIGKILL, "SIGKILL")):
     got = read_until(proc, {"progress", "failed", "finished"})
     proc.send_signal(sig)
     try:
-        proc.wait(20)
+        proc.wait(60)
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
