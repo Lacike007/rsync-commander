@@ -597,7 +597,7 @@ Ako *Rýchle akcie* vo Finderi: označte súbory alebo priečinky (napríklad fo
   Windows: zostavenie z toho istého projektu) s modelom `ggml-*.bin` (napr. `ggml-large-v3-turbo-q5_0.bin` z
   https://huggingface.co/ggerganov/whisper.cpp do `~/.cache/whisper.cpp`, na Windowse `%LOCALAPPDATA%\whisper.cpp`;
   inú cestu určí `RSC_WHISPER_MODEL`), alebo OpenAI Whisper (`pip install openai-whisper`). Iné formáty než WAV
-  whisper.cpp dostane cez `ffmpeg`. Obe nástroje majú licenciu MIT a nie sú súčasťou appky. Prepis môže trvať minúty.
+  whisper.cpp dostane cez `ffmpeg`. whisper.cpp aj OpenAI Whisper majú licenciu MIT (ffmpeg LGPL/GPL); žiadny z nich nie je súčasťou appky. Prepis môže trvať minúty.
 
   **Windows, dve tlačidlá:** v **Nastavenia → AI → Prepis reči** tlačidlo **Nainštalovať whisper.cpp** stiahne
   pripnuté zostavenie whisper.cpp (vydanie b5907 z GitHubu, 22 MB pre x64, 4 MB pre ARM64; vyberie sa podľa
