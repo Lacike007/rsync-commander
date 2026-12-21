@@ -2589,8 +2589,14 @@ else:
     check(rt.find_ollama(path=str(second), extra_dirs=[], app_binaries=[str(third / "ollama")], trusted=False) == str(second / "ollama"), "find_ollama: program z aplikácie je až za PATH")
     if os.name != "nt":
         (first / "ollama").chmod(0o775)
-        check(rt.find_ollama(path="", extra_dirs=[str(first)], app_binaries=[]) is None and rt.find_ollama(path="", extra_dirs=[str(first)], app_binaries=[], trusted=False),
-              "find_ollama: súbor zapisovateľný pre skupinu sa neprijme")
+        import rsc_paths as _rp_t
+        _real_pg = _rp_t._private_group
+        _rp_t._private_group = lambda *args, **kwargs: False   # stroj môže mať súkromnú skupinu (prijme sa); tu sa kontroluje pravidlo bez nej
+        try:
+            check(rt.find_ollama(path="", extra_dirs=[str(first)], app_binaries=[]) is None and rt.find_ollama(path="", extra_dirs=[str(first)], app_binaries=[], trusted=False),
+                  "find_ollama: súbor zapisovateľný pre skupinu sa neprijme")
+        finally:
+            _rp_t._private_group = _real_pg
         (first / "ollama").chmod(0o755)
         os.symlink(first / "ollama", second / "ollama-link")
         check(rt.ollama_app_only("/x/ollama") is False, "app_only: keď je program nájdený, nejde o „len aplikáciu“")

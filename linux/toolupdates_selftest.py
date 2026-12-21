@@ -732,6 +732,15 @@ if sys.platform != "win32":
         _mi.write_text("20 1 8:1 / / rw - ext4 /dev/sda1 rw\n40 20 8:17 / /media/anna/KL\\040UC rw - exfat /dev/sdb1 rw\n41 20 0:50 / /mnt/share rw - cifs //x/y rw\n")
         check(_rp._linux_fstype("/media/anna/KL UC/bin/ffmpeg", str(_mi)) == "exfat" and _rp._linux_fstype("/home/a/x", str(_mi)) == "ext4"
               and _rp._linux_fstype("/mnt/share/x", str(_mi)) == "cifs" and "exfat" in _rp.NO_OWNER_FS and "ext4" not in _rp.NO_OWNER_FS, "Linux: typ disku z mountinfo (aj s medzerou v mene)")
+        _mi2 = _t2 / "mountinfo2"
+        _mi2.write_text("20 1 8:1 / / rw - ext4 /dev/sda1 rw\n"
+                        "30 20 0:40 / /mnt/a rw - fuse.sshfs u@h:/ rw\n31 20 0:41 / /mnt/b rw - fuse.ceph-fuse ceph rw\n32 20 0:42 / /mnt/c rw - fuse.glusterfs g rw\n"
+                        "33 20 0:43 / /mnt/d rw - fuse x rw\n34 20 0:44 / /mnt/e rw - fuse.gocryptfs g rw\n35 20 0:45 / /mnt/f rw - fuseblk /dev/sdb1 rw\n"
+                        "36 20 0:46 / /mnt/g rw - fuse.unknown-thing u rw\n37 20 0:47 / /mnt/h rw - overlay o rw\n")
+        _kinds = {point: _rp._linux_fstype(point + "/x", str(_mi2)) for point in ("/mnt/a", "/mnt/b", "/mnt/c", "/mnt/d", "/mnt/e", "/mnt/f", "/mnt/g", "/mnt/h", "/home")}
+        _verdicts_fs = {point: _rp.fs_without_owners(kind) for point, kind in _kinds.items()}
+        check(_verdicts_fs == {"/mnt/a": True, "/mnt/b": True, "/mnt/c": True, "/mnt/d": True, "/mnt/e": False, "/mnt/f": True, "/mnt/g": True, "/mnt/h": False, "/home": False},
+              f"Linux FUSE: každé fuse/fuse.* je bez vlastníkov, okrem miestnych (gocryptfs…) {_verdicts_fs}")
         if sys.platform == "darwin":
             _info = _rp._mac_statfs("/tmp")
             check(_info is not None and _info[1] in ("apfs", "hfs") and not _info[0] & 0x00200000, f"macOS: statfs /tmp = {_info}")
@@ -803,7 +812,20 @@ check(_rp.sddl_grants_shared_write("O:BAD:(ZZ;;FA;;;S-1-5-21-1-2-3-1002)", me="S
 check(not _rp.sddl_grants_shared_write("O:BAD:(ZZ;;FA;;;BA)", me="S-1-5-21-1-2-3-1001"), "SDDL: neznámy typ ACE pre dôveryhodné SID je v poriadku")
 check(_rp.sddl_grants_shared_write("O:BAD:(A;;FA;;)", me="S-1-5-21-1-2-3-1001"), "SDDL: poškodené ACE bez SID = zdieľané")
 check(_rp.sddl_grants_shared_write("O:BAD:(A;;0xZZ;;;WD)", me="S-1-5-21-1-2-3-1001"), "SDDL: nečitateľná maska práv = zdieľané")
-check(not _rp.sddl_grants_shared_write("O:BAD:(A;;FA;;;SY)S:(AU;;FA;;;WD)", me="S-1-5-21-1-2-3-1001"), "SDDL: auditné ACE (SACL) sa nepočítajú")
+_M = "S-1-5-21-1-2-3-1001"
+check(_rp.sddl_grants_shared_write("O:BAD:(A;;FA;;;SY)S:(AU;;FA;;;WD)", me=_M), "SDDL: neželaná časť S: (nebola požadovaná) = zdieľané (zlyhá do zatvoreného)")
+check(_rp.sddl_grants_shared_write("O:BAG:SYD:(A;;FA;;;SY)", me=_M), "SDDL: neželaná časť G: = zdieľané")
+check(_rp.sddl_grants_shared_write("O:BAD:(A;;FA;;;SY", me=_M), "SDDL: nevyvážené zátvorky (chýba „)“) = zdieľané")
+check(_rp.sddl_grants_shared_write("O:BAD:(A;;FA;;;SY))", me=_M), "SDDL: prebytočná „)“ = zdieľané")
+check(_rp.sddl_grants_shared_write('O:BAD:(XA;;FA;;;BA;(Member_of{SID("BU)}))', me=_M), "SDDL: neuzavretá úvodzovka = zdieľané")
+check(_rp.sddl_grants_shared_write("O:BAD:(A;;FA;;;SY)junk(A;;FA;;;SY)", me=_M), "SDDL: text medzi ACE = zdieľané")
+check(_rp.sddl_grants_shared_write("O:BAD:(A;;FA;;;SY)x", me=_M), "SDDL: text za ACE = zdieľané")
+check(_rp.sddl_grants_shared_write("O:BAD:Q(A;;FA;;;SY)", me=_M), "SDDL: neznáme príznaky DACL = zdieľané")
+check(_rp.sddl_grants_shared_write("garbage", me=_M) and _rp.sddl_grants_shared_write("", me=_M), "SDDL: nezmysel alebo prázdne = zdieľané")
+check(not _rp.sddl_grants_shared_write("O:BAD:PAIAR(A;OICI;FA;;;SY)(A;;FA;;;BA)", me=_M), "SDDL: príznaky PAI a AR sú v poriadku")
+check(not _rp.sddl_grants_shared_write('O:BAD:(XA;;FA;;;BA;(Member_of{SID(")(")}))(A;;FA;;;SY)', me=_M), "SDDL: zátvorky v úvodzovkách podmieneného ACE sa nepočítajú")
+check(_rp.sddl_grants_shared_write('O:BAD:(XA;;FA;;;S-1-5-21-1-2-3-1002;(Member_of{SID("(")}))', me=_M), "SDDL: podmienené ACE s „(“ v úvodzovkách pre cudzie SID = zdieľané")
+check(_rp.sddl_grants_shared_write('O:BAD:(A;;FA;;;SY)(XA;;FA;;;WD;(@Resource.x == ")"))', me=_M), "SDDL: „)“ v úvodzovkách nezavrie ACE predčasne; Everyone s FA = zdieľané")
 # passwd/group: len ASCII číslice, CRLF, orezané medzery členov
 with _mock.patch.object(_rp, "IS_MAC", False), _mock.patch.object(_rp, "ON_WINDOWS", False):
     _pw2 = "anna:x:1000:1000:A:/h:/bin/sh\r\n"

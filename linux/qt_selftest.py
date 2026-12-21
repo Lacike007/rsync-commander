@@ -873,7 +873,7 @@ if not rc.ON_WINDOWS:
               "vlastná cesta: platná cesta sa uloží")
         check(rc.whisper_tool("ffmpeg") == str(_own_ffmpeg), "vlastná cesta: hľadanie ffmpeg ju vráti")
         _own_row = next(t for t in _own._tools if t["name"] == "ffmpeg")
-        check(_own_row["found"] == str(_own_ffmpeg) and _own_row["custom"] == (str(_own_ffmpeg), None) and str(_own_ffmpeg) in rc.DependenciesDialog.custom_line(_own_row)
+        check(_own_row["found"] == str(_own_ffmpeg) and _own_row["custom"] == (str(_own_ffmpeg), None) and rc.html.escape(rc.DependenciesDialog.elide_middle(str(_own_ffmpeg))) in rc.DependenciesDialog.custom_line(_own_row)
               and rc.T("vlastná cesta – aktualizujte si ho sami") in rc.DependenciesDialog.custom_line(_own_row), "vlastná cesta: riadok ukáže cestu a poznámku o aktualizácii")
         check(any(b.text() == rc.T("Vrátiť predvolené") for b in _own.findChildren(rc.QPushButton)), "vlastná cesta: po nastavení je „Vrátiť predvolené“")
         _rows = rc.DependenciesDialog.tools()
@@ -901,7 +901,7 @@ if not rc.ON_WINDOWS:
             _own2 = rc.DependenciesDialog(window)
             _row2 = next(t for t in _own2._tools if t["name"] == "ffmpeg")
             rc.DependenciesDialog.confirm_shared = lambda self, path: _asked.append(path) or False
-            check(_own2.apply_tool_path(_row2, str(_own_bad)) == rc.rsc_paths.R_SHARED and len(_asked) == 1 and rc.Prefs.text("toolPaths") == "",
+            check(_own2.apply_tool_path(_row2, str(_own_bad)) == rc.rsc_paths.R_SHARED and len(_asked) == 1 and json.loads(rc.Prefs.text("toolPaths") or "{}") == {},
                   "vlastná cesta: odpoveď Nie na zdieľaný priečinok nič neuloží")
             rc.DependenciesDialog.confirm_shared = lambda self, path: True
             check(_own2.apply_tool_path(_row2, str(_own_bad)) is None, "vlastná cesta: odpoveď Áno uloží cestu")

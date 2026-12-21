@@ -646,8 +646,21 @@ NO_OWNER_FS = frozenset({
     # FUSE a zdieľané priečinky virtuálnych strojov
     "fuse.sshfs", "fusefs", "macfuse", "fuse.rclone", "fuse.gvfsd-fuse", "virtiofs", "vboxsf", "fuse.vmhgfs-fuse", "prl_fs",
 })
+# FUSE: zlyhá „do zatvoreného“ – každý typ `fuse`, `fuseblk` a `fuse.*` sa berie ako disk bez vlastníkov/sieťový (sshfs, rclone, gvfs, ceph-fuse,
+# glusterfs, vmhgfs …), okrem malého výslovného zoznamu miestnych FUSE, ktoré skutočné vlastníctvo zachovávajú.
+LOCAL_FUSE_FS = frozenset({"fuse.gocryptfs", "fuse.encfs", "fuse.cryfs", "fuse.securefs"})
 MNT_IGNORE_OWNERSHIP = 0x00200000
 MNT_LOCAL = 0x00001000
+
+
+def fs_without_owners(kind: str | None) -> bool:
+    """Je to typ súborového systému bez skutočných vlastníkov súborov alebo sieťový/FUSE? (Linux: typ z mountinfo; macOS: fstypename)"""
+    if not kind:
+        return False
+    kind = kind.lower()
+    if kind in LOCAL_FUSE_FS:
+        return False
+    return kind in NO_OWNER_FS or kind == "fuse" or kind.startswith("fuse.")
 
 
 def _mac_statfs(path: str) -> tuple[int, str] | None:
@@ -696,9 +709,8 @@ def _default_no_owner(real: str) -> bool:
         if sys.platform == "darwin":
             info = _mac_statfs(real)
             # bez vlastníkov súborov, nie miestny (MNT_LOCAL chýba: osxfuse, fuse-t, smbfs, čokoľvek sieťové) alebo známy typ
-            return bool(info) and (bool(info[0] & MNT_IGNORE_OWNERSHIP) or not info[0] & MNT_LOCAL or info[1].lower() in NO_OWNER_FS)
-        kind = _linux_fstype(real)
-        return bool(kind) and kind.lower() in NO_OWNER_FS
+            return bool(info) and (bool(info[0] & MNT_IGNORE_OWNERSHIP) or not info[0] & MNT_LOCAL or fs_without_owners(info[1]))
+        return fs_without_owners(_linux_fstype(real))
     except Exception:  # noqa: BLE001 – nezistené = bežný disk
         return False
 
@@ -792,19 +804,39 @@ def _current_sid() -> str | None:
     return _current_sid_cache[0] if _current_sid_cache else None
 
 
-def _aces(dacl: str) -> list[str]:
-    """Rozdelí časť DACL na jednotlivé ACE „(…)“ na najvyššej úrovni (podmienené ACE majú vo výraze vnorené zátvorky)."""
-    result, depth, begin = [], 0, 0
-    for index, char in enumerate(dacl):
-        if char == "(":
-            if depth == 0:
-                begin = index + 1
-            depth += 1
-        elif char == ")" and depth > 0:
-            depth -= 1
-            if depth == 0:
-                result.append(dacl[begin:index])
-    return result
+_SDDL_HEAD = re.compile(r"(?:O:(S-[0-9-]+|[A-Z]{2}))?D:((?:P|AI|AR)*)")
+
+
+def parse_sddl(sddl: str) -> tuple[str | None, list[str]] | None:
+    """Rozloží SDDL tvaru [O:vlastník]D:[príznaky](ace)(ace)… na (vlastník, [telá ACE]). Zátvorky v úvodzovkách (podmienené ACE, atribúty
+    zdroja) sa nepočítajú. Čokoľvek, čo nie je presne tento tvar – nevyvážené zátvorky, neuzavretá úvodzovka, text medzi ACE alebo za nimi,
+    časť G:/S: (nebola požadovaná) – vráti None; volajúci to berie ako „zdieľané“ (zlyhá sa do zatvoreného)."""
+    head = _SDDL_HEAD.match(sddl)
+    if not head:
+        return None
+    rest = sddl[head.end():]
+    aces: list[str] = []
+    index = 0
+    while index < len(rest):
+        if rest[index] != "(":
+            return None
+        depth, quoted, begin = 0, False, index + 1
+        while index < len(rest):
+            char = rest[index]
+            if char == '"':
+                quoted = not quoted
+            elif not quoted and char == "(":
+                depth += 1
+            elif not quoted and char == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            index += 1
+        if depth != 0 or quoted or index >= len(rest):
+            return None
+        aces.append(rest[begin:index])
+        index += 1
+    return head.group(1), aces
 
 
 _DENY_TYPES = frozenset({"D", "OD", "XD", "ZD"})   # zamietacie ACE sa ignorujú (konzervatívne)
@@ -817,23 +849,18 @@ def sddl_grants_shared_write(sddl: str | None, bits: int = _DIR_WRITE_BITS, me: 
     majú plný prístup), chýbajúci DACL a nečitateľné = áno (radšej sa opýtať). ACE „len dedí“ (IO) sa na samotný objekt nevzťahuje.
     Zamietacie ACE (D, OD, XD, ZD) sa ignorujú. Podmienené (XA) a ostatné povoľovacie či neznáme typy ACE sa berú ako povoľovacie pre
     svoje SID (konzervatívne); poškodené ACE bez SID = áno."""
-    if sddl is None:
+    if sddl is None or "NO_ACCESS_CONTROL" in sddl:
         return True
-    start = sddl.find("D:")
-    if start < 0 or "NO_ACCESS_CONTROL" in sddl[start:start + 40]:
+    parsed = parse_sddl(sddl)
+    if parsed is None:
         return True
+    owner, aces = parsed
     trusted = set(_BASE_TRUSTED)
     if me:
         trusted.add(normalize_sid(me))
-    if check_owner:
-        found = re.match(r"O:(S-[0-9-]+|[A-Z]{2})", sddl)
-        if not found or normalize_sid(found.group(1)) not in trusted:
-            return True
-    dacl = sddl[start:]
-    sacl = re.search(r"\)S:", dacl)
-    if sacl:
-        dacl = dacl[:sacl.start() + 1]
-    for body in _aces(dacl):
+    if check_owner and (owner is None or normalize_sid(owner) not in trusted):
+        return True
+    for body in aces:
         fields = body.split(";")
         if fields[0] in _DENY_TYPES:
             continue
