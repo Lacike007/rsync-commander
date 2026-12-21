@@ -3433,6 +3433,7 @@ je TEXTOVÝ súbor „zmluva (en).txt“ so stranami oddelenými riadkom „--- 
   --track ČÍSLO     film: číslo stopy s titulkami (zoznam: --tracks); inak predvolená
   --tracks          vypíše titulkové stopy filmov (textové sa dajú preložiť, obrazové s dôvodom) a skončí
   --status          stav Ollamy a modelov, odporúčanie podľa pamäte RAM a poznámka ku každému modelu
+  --no-start-ollama Ollamu nespúšťať ani nezastavovať (predvolene ju appka spustí na čas prekladu a potom zastaví, ak ju nespustil niekto iný)
   --resume          pokračovať v rozpracovanom preklade toho istého súboru do toho istého jazyka (film: tej istej stopy)
   --save-partial    nepreloží nič nové: doterajší preklad uloží ako súbor „zmluva (en, čiastočný).docx“ (nepreložené úseky ostanú
                     v pôvodnom jazyku); uložený stav ostáva, takže --resume ďalej funguje
@@ -3678,6 +3679,7 @@ tesseract) and the result is a TEXT file "contract (en).txt" with the pages sepa
   --track NUMBER    film: the number of the subtitle track (list: --tracks); otherwise the default one
   --tracks          lists the subtitle tracks of films (text ones can be translated, picture ones with the reason) and exits
   --status          state of Ollama and the models, recommendation by memory (RAM) and a note on each model
+  --no-start-ollama do not start or stop Ollama (by default the app starts it for the time of the translation and stops it afterwards, unless somebody else started it)
   --resume          continue the partial translation of the same file into the same language (film: of the same track)
   --save-partial    translates nothing new: saves what has been translated so far as a file "contract (en, čiastočný).docx"
                     (segments not translated yet stay in the original language; the name uses the Slovak word for "partial");
@@ -5339,6 +5341,50 @@ def translate_note(text: str) -> None:
         sys.stderr.flush()
 
 
+def translate_ollama_auto(given=None) -> bool:
+    """Spúšťať a zastavovať Ollamu automaticky? Požiadavka (bool) má prednosť, inak nastavenie okna „translateOllamaAuto“ (predvolene áno)."""
+    if isinstance(given, bool):
+        return given
+    raw = Settings.value("translateOllamaAuto")
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)):
+        return bool(raw)
+    if isinstance(raw, str):
+        return raw.strip().lower() not in ("false", "0", "no", "off")
+    return True
+
+
+def translate_ollama_hold(engine):
+    """Zabezpečí bežiacu Ollamu (spustí ju, ak treba; jeden riadok na stderr pri spustení a zastavení). Vráti (host, poslucháč)."""
+    host = engine.ollama_host()
+
+    def note(state: str) -> None:
+        if state == "starting":
+            sys.stderr.write(safe(T("Spúšťam Ollamu na čas prekladu…")) + "\n")
+        elif state == "stopped":
+            sys.stderr.write(safe(T("Ollama zastavená.")) + "\n")
+        sys.stderr.flush()
+    host.add_listener(note)
+    try:
+        host.acquire(None, True)
+    except BaseException:
+        host.remove_listener(note)
+        host.shutdown()
+        raise
+    return host, note
+
+
+def translate_ollama_drop(held) -> None:
+    """Koniec prekladu v tomto procese: ak Ollamu spustila appka, zastaví sa hneď (príkaz sa o chvíľu skončí, výdrž by len čakala)."""
+    if held is None:
+        return
+    host, note = held
+    host.release()
+    host.shutdown()
+    host.remove_listener(note)
+
+
 def translate_progress(job, done: int, total: int) -> None:
     """Priebeh na stderr, len v termináli; job None = zmaž riadok."""
     if not is_terminal(sys.stderr):
@@ -5356,7 +5402,7 @@ def cmd_translate_main(args: list[str]) -> int:
     if args[:1] in (["--help"], ["-h"], ["help"]) or {"--help", "-h"} & set(args):
         print(help_text("translate"))
         return EXIT_OK
-    positional, options = parse("translate", args, {"--json", "--status", "--resume", "--save-partial", "--tracks", "--help", "-h"},
+    positional, options = parse("translate", args, {"--json", "--status", "--resume", "--save-partial", "--tracks", "--no-start-ollama", "--help", "-h"},
                                 valued=("--to", "--from", "--tone", "--model", "--glossary", "--track"))
     engine = translate_engine()
     last = lambda name: (options.get(name) or [None])[-1]  # noqa: E731
@@ -5426,42 +5472,55 @@ def cmd_translate_main(args: list[str]) -> int:
             except (engine.TranslateError, OSError, ValueError) as error:
                 results.append({"file": path, "ok": False, "error": str(error)})
         return result_lines("translate", results, as_json)
-    info = engine.status(model=last("--model"))
-    if info["state"] != "ready":
-        fail(info["message"])
-        return EXIT_CONNECTION if info["state"] == "not_running" else EXIT_FAILED
-    results: list[dict] = []
-    tools = translate_tools()
-    for path in paths:
-        job = None
+    held = None
+    if not options.get("--no-start-ollama") and translate_ollama_auto():   # Ollamu spustíme na čas prekladu a potom zastavíme (len ak sme ju spustili my)
         try:
-            track = translate_track(engine, path, wanted_track, last("--from"), code, tools)
-            state_file = engine.state_path(str(state_base), path, code, track)
-            engine.prepare_state_folder(os.path.dirname(state_file))
-            state = engine.load_state(state_file, path) if options.get("--resume") else None
-            if options.get("--resume") and state is None:
-                raise engine.TranslateError(T("Pre tento súbor a jazyk nie je uložený rozpracovaný preklad."))
-            job = engine.Job(path, last("--to"), source_lang=last("--from"), tone=last("--tone"), model=info["model"],
-                             glossary=glossary, state=state, autosave=state_file, track=track, tools=tools,
-                             ui=LANG_CODE, notify=lambda text: translate_note(text))
+            held = translate_ollama_hold(engine)
+        except engine.OllamaDown as error:
+            fail(str(error))
+            return EXIT_CONNECTION
+        except engine.TranslateError as error:
+            fail(str(error))
+            return EXIT_FAILED
+    try:
+        info = engine.status(model=last("--model"))
+        if info["state"] != "ready":
+            fail(info["message"])
+            return EXIT_CONNECTION if info["state"] == "not_running" else EXIT_FAILED
+        results: list[dict] = []
+        tools = translate_tools()
+        for path in paths:
+            job = None
             try:
-                made = mkv_run(lambda _progress, cancel, job=job: job.run(
-                    lambda done, total, _text, job=job: translate_progress(job, done, total), cancel))
-            finally:
-                translate_progress(None, 0, 0)
-            with contextlib.suppress(OSError):
-                os.remove(state_file)
-            results.append({"file": path, "ok": True, "created": [made]})
-            if job.warning:
-                results[-1].update(warning=job.warning, note=job.warning)
-        except engine.ToolMissing:
-            results.append({"file": path, "ok": False, "error": translate_tools_missing()})
-        except (engine.TranslateError, OSError, ValueError) as error:   # ValueError: neplatný vstup (napr. nečitateľný text) – nikdy výpis chyby
-            if job is not None:
-                job.save_now()   # rozpracované ostáva uložené: pokračovanie cez --resume
-            note = (" " + T("Rozpracovaný preklad je uložený (%d z %d); pokračujte cez --resume.") % (job.done, job.total)) if job is not None and job.done else ""
-            results.append({"file": path, "ok": False, "error": str(error) + note})
-    return result_lines("translate", results, as_json)
+                track = translate_track(engine, path, wanted_track, last("--from"), code, tools)
+                state_file = engine.state_path(str(state_base), path, code, track)
+                engine.prepare_state_folder(os.path.dirname(state_file))
+                state = engine.load_state(state_file, path) if options.get("--resume") else None
+                if options.get("--resume") and state is None:
+                    raise engine.TranslateError(T("Pre tento súbor a jazyk nie je uložený rozpracovaný preklad."))
+                job = engine.Job(path, last("--to"), source_lang=last("--from"), tone=last("--tone"), model=info["model"],
+                                 glossary=glossary, state=state, autosave=state_file, track=track, tools=tools,
+                                 ui=LANG_CODE, notify=lambda text: translate_note(text))
+                try:
+                    made = mkv_run(lambda _progress, cancel, job=job: job.run(
+                        lambda done, total, _text, job=job: translate_progress(job, done, total), cancel))
+                finally:
+                    translate_progress(None, 0, 0)
+                with contextlib.suppress(OSError):
+                    os.remove(state_file)
+                results.append({"file": path, "ok": True, "created": [made]})
+                if job.warning:
+                    results[-1].update(warning=job.warning, note=job.warning)
+            except engine.ToolMissing:
+                results.append({"file": path, "ok": False, "error": translate_tools_missing()})
+            except (engine.TranslateError, OSError, ValueError) as error:   # ValueError: neplatný vstup (napr. nečitateľný text) – nikdy výpis chyby
+                if job is not None:
+                    job.save_now()   # rozpracované ostáva uložené: pokračovanie cez --resume
+                note = (" " + T("Rozpracovaný preklad je uložený (%d z %d); pokračujte cez --resume.") % (job.done, job.total)) if job is not None and job.done else ""
+                results.append({"file": path, "ok": False, "error": str(error) + note})
+        return result_lines("translate", results, as_json)
+    finally:
+        translate_ollama_drop(held)
 
 
 def translate_state_path(base: Path, source: str, code: str, track: int | None = None) -> Path:
@@ -5479,10 +5538,32 @@ class TranslateServe(CastServe):
         self.worker: threading.Thread | None = None
         port = os.environ.get("RSCC_TRANSLATE_PORT")   # len pre testy: falošná Ollama na inom porte
         self.client = engine.Ollama(port=int(port)) if port and port.isdigit() and 0 < int(port) < 65536 else None
+        self.hosts: dict = {}
+        self.lease_cancel = threading.Event()
+        self.lease_held = False
+        self.job_auto = True
         # Overovanie slovníka: najviac jeden pracovník naraz a najviac jedna čakajúca požiadavka (najnovšia vyhráva).
         self.glossary_lock = threading.Lock()
         self.glossary_pending: list | None = None
         self.glossary_thread: threading.Thread | None = None
+
+    @property
+    def host(self):
+        """Ollama pre port tohto jadra (skutočný pevný port; pri teste falošný server a vlastný „program“, nikdy sa nehľadá skutočný)."""
+        key = self.client.port if self.client is not None else 0
+        if key not in self.hosts:
+            engine = self.engine
+            if self.client is None:
+                item = engine.ollama_host()
+            else:
+                binary = os.environ.get("RSCC_TRANSLATE_OLLAMA", "")
+                grace = os.environ.get("RSCC_TRANSLATE_GRACE", "")
+                item = engine.ollama_host(self.client.port, finder=lambda: binary if os.path.isabs(binary) else None,
+                                          grace=float(grace) if grace.replace(".", "", 1).isdigit() else 60.0,
+                                          log_folder=os.environ.get("RSCC_TRANSLATE_LOGS") or None)
+            item.add_listener(self.ollama_state)
+            self.hosts[key] = item
+        return self.hosts[key]
 
     def request_glossary(self, path) -> None:
         """Zaradí overenie slovníka: beží jedno vlákno; kým overuje, nové požiadavky len prepisujú čakajúcu (staršie sa zahodia),
@@ -5510,9 +5591,35 @@ class TranslateServe(CastServe):
 
     def shutdown(self) -> None:
         self.cancel.set()
+        self.lease_cancel.set()
         worker = self.worker
         if worker is not None and worker is not threading.current_thread():
             worker.join(timeout=30)   # úloha pri zrušení uloží rozpracovaný stav
+        for item in list(self.hosts.values()):
+            item.remove_listener(self.ollama_state)
+            item.shutdown()   # Ollama, ktorú sme spustili my, sa zastaví (aj keď appka skončila: stdin sa zavrel)
+
+    def ollama_state(self, state: str) -> None:
+        self.emit({"event": "ollama", "state": state})
+
+    def ollama_acquire(self, auto: bool) -> None:
+        """Appka drží Ollamu pre svoje úlohy (dialóg, front): spustí ju, ak treba. Výsledok: udalosť ollama so stavom started_by_us/external,
+        alebo failed s textom."""
+        self.lease_cancel = cancel = threading.Event()
+        try:
+            self.host.acquire(cancel, auto)
+        except Exception as problem:   # noqa: BLE001 – ukáže sa ako udalosť
+            text = str(problem) if isinstance(problem, self.engine.TranslateError) else f"{type(problem).__name__}: {problem}"
+            self.emit({"event": "ollama", "state": "failed", "cancelled": isinstance(problem, self.engine.Cancelled), "message": text[:300]})
+            return
+        with self.lock:
+            self.lease_held = True
+
+    def ollama_release(self) -> None:
+        with self.lock:
+            held, self.lease_held = self.lease_held, False
+        if held:
+            self.host.release()
 
     def base_dir(self, request: dict) -> Path:
         given = request.get("state_dir")
@@ -5595,6 +5702,19 @@ class TranslateServe(CastServe):
             return True
         if cmd == "stop":
             self.cancel.set()
+            self.lease_cancel.set()
+            return False
+        if cmd == "ollama_acquire":
+            threading.Thread(target=self.ollama_acquire, args=(translate_ollama_auto(request.get("auto")),), daemon=True).start()
+            return False
+        if cmd == "ollama_release":
+            self.ollama_release()
+            return False
+        if cmd == "ollama_keep":
+            self.host.keep()
+            return False
+        if cmd == "ollama_stop":
+            threading.Thread(target=self.host.stop_now, daemon=True).start()
             return False
         if cmd == "tracks":
             try:
@@ -5744,10 +5864,29 @@ class TranslateServe(CastServe):
         except (ValueError, TypeError, engine.TranslateError) as problem:
             return self.error(str(problem))
         self.cancel = threading.Event()
+        self.job_auto = translate_ollama_auto(request.get("auto"))
         self.worker = threading.Thread(target=self.work, args=(path, target, source, tone, model, resume, glossary, code, base, track, pages), daemon=True)
         self.worker.start()
 
-    def work(self, path, target, source, tone, model, resume, glossary, code, base, track=None, pages=None) -> None:
+    def work(self, path, *rest) -> None:
+        """Úloha s Ollamou: ak treba, ju spustí na čas úlohy (a po nej uvoľní; zastaví sa len taká, čo sme spustili my)."""
+        leased = False
+        try:
+            if self.job_auto:
+                try:
+                    self.host.acquire(self.cancel, True)
+                    leased = True
+                except Exception as problem:   # noqa: BLE001 – ukáže sa ako udalosť „failed“
+                    text = str(problem) if isinstance(problem, self.engine.TranslateError) else f"{type(problem).__name__}: {problem}"
+                    self.emit({"event": "failed", "path": path, "cancelled": isinstance(problem, self.engine.Cancelled), "message": text[:300],
+                               "saved": None, "missing_tool": False})
+                    return
+            self.work_job(path, *rest)
+        finally:
+            if leased:
+                self.host.release()
+
+    def work_job(self, path, target, source, tone, model, resume, glossary, code, base, track=None, pages=None) -> None:
         engine, cancel = self.engine, self.cancel
         job = None
         state_file = translate_state_path(base, path, code, track)

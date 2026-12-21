@@ -22,32 +22,47 @@ enum TranslateUI {
             return
         }
         TranslateController.shared.refresh(force: false) { status in
-            guard status.isReady else {
-                showInstallHelp(status: status)
-                return
-            }
-            func open(_ listings: [String: TranslateController.TrackListing]) {
-                let dialog = TranslateDialog(paths: files, status: status, listings: listings)
-                guard let options = dialog.run() else { return }
-                TranslateController.shared.enqueue(paths: files, options: options, done: done)
-            }
-            guard !films.isEmpty else { return open([:]) }
-            // Titulky filmu sa najprv zistia (mkvmerge -J); bez MKVToolNix sa ponúkne doplnenie v Pomocných nástrojoch.
-            TranslateController.shared.loadTracks(paths: films) { listings in
-                if let missing = listings.values.first(where: { $0.missing }) {
-                    notice(L("Preklad súborov"), missing.message, offerTools: true)
+            // Ollamu spustíme my (a po poslednom preklade zastavíme), keď nebeží a vieme ju spustiť; bežiacu cudziu nechávame tak.
+            let wantLease = Translate.autoOllama && status.engineProblem == nil && ((status.state == "not_running" && status.canStart) || status.isReady)
+            func proceed(_ status: TranslateStatus, leased: Bool) {
+                func abort() { if leased { OllamaKeeper.shared.release() } }
+                guard status.isReady else {
+                    abort()
+                    showInstallHelp(status: status)
                     return
                 }
-                for film in films {
-                    let listing = listings[film] ?? .init()
-                    if !listing.tracks.contains(where: { $0.text }) {
-                        let name = (film as NSString).lastPathComponent
-                        notice(L("Preklad súborov"), listing.message.isEmpty
-                               ? L("„\(name)“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).") : listing.message)
+                func open(_ listings: [String: TranslateController.TrackListing]) {
+                    let dialog = TranslateDialog(paths: files, status: status, listings: listings)
+                    guard let options = dialog.run() else { return abort() }
+                    TranslateController.shared.enqueue(paths: files, options: options, holdsLease: leased, done: done)
+                }
+                guard !films.isEmpty else { return open([:]) }
+                // Titulky filmu sa najprv zistia (mkvmerge -J); bez MKVToolNix sa ponúkne doplnenie v Pomocných nástrojoch.
+                TranslateController.shared.loadTracks(paths: films) { listings in
+                    if let missing = listings.values.first(where: { $0.missing }) {
+                        abort()
+                        notice(L("Preklad súborov"), missing.message, offerTools: true)
                         return
                     }
+                    for film in films {
+                        let listing = listings[film] ?? .init()
+                        if !listing.tracks.contains(where: { $0.text }) {
+                            let name = (film as NSString).lastPathComponent
+                            abort()
+                            notice(L("Preklad súborov"), listing.message.isEmpty
+                                   ? L("„\(name)“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).") : listing.message)
+                            return
+                        }
+                    }
+                    open(listings)
                 }
-                open(listings)
+            }
+            guard wantLease else { return proceed(status, leased: false) }
+            let starting = status.state == "not_running" ? OllamaStartRow.show() : nil
+            OllamaKeeper.shared.acquire { ok, message in
+                if let starting { OllamaStartRow.hide(starting) }
+                guard ok else { return notice(L("Preklad súborov"), message) }
+                TranslateController.shared.refresh(force: true) { fresh in proceed(fresh, leased: true) }
             }
         }
     }
@@ -80,6 +95,23 @@ enum TranslateUI {
     }
 }
 
+/// Kým sa Ollama spúšťa (najviac pár desiatok sekúnd), je v Prenosoch riadok „Spúšťam Ollamu…“; potom zmizne.
+enum OllamaStartRow {
+    static func show() -> ShredTask {
+        let task = ShredTask(title: L("Spúšťam Ollamu na čas prekladu…"), total: 100)
+        task.isMedia = true
+        task.isQuick = true
+        task.note = L("Ollamu spúšťa appka sama; po preklade ju zastaví.")
+        ShredTasks.add(task)
+        return task
+    }
+
+    static func hide(_ task: ShredTask) {
+        task.state = .succeeded
+        ShredTasks.remove(task)
+    }
+}
+
 final class TranslateDialog: NSObject {
     private let paths: [String]
     private let status: TranslateStatus
@@ -89,6 +121,8 @@ final class TranslateDialog: NSObject {
     private let tone = NSPopUpButton()
     private let model = NSPopUpButton()
     private let modelNote = NSTextField(wrappingLabelWithString: "")
+    /// Pod modelom: keď Ollamu spustila appka, povie to a že ju po preklade zastaví.
+    private let ollamaNote = NSTextField(wrappingLabelWithString: "")
     private let languageNote = NSTextField(wrappingLabelWithString: "")
     private let glossaryField = NSTextField(labelWithString: L("Bez slovníka"))
     private let glossaryPick = NSButton(title: L("Vybrať…"), target: nil, action: nil)
@@ -202,6 +236,10 @@ final class TranslateDialog: NSObject {
         target.target = self
         target.action = #selector(targetChanged)
         small(modelNote)
+        small(ollamaNote)
+        ollamaNote.stringValue = OllamaKeeper.shared.runsByUs ? L("Ollamu spustila appka na čas prekladu; po preklade ju zastaví.") : ""
+        ollamaNote.isHidden = ollamaNote.stringValue.isEmpty
+        ollamaNote.textColor = .secondaryLabelColor
         small(languageNote)
         languageNote.textColor = .systemOrange
         small(glossaryError)
@@ -263,7 +301,7 @@ final class TranslateDialog: NSObject {
             trackRows.append(row(films.count == 1 ? L("Titulky filmu") : String(name.prefix(24)), popup))
         }
         let grid = NSGridView(views: [row(L("Preložiť do"), target), row(L("Z jazyka"), source)] + trackRows + [[NSGridCell.emptyContentView, sourceNote], row(L("Tón"), tone),
-                                      row(L("Model"), model), [NSGridCell.emptyContentView, modelNote],
+                                      row(L("Model"), model), [NSGridCell.emptyContentView, modelNote], [NSGridCell.emptyContentView, ollamaNote],
                                       [NSGridCell.emptyContentView, languageNote],
                                       row(L("Slovník (nepovinný)"), glossaryRow), [NSGridCell.emptyContentView, glossaryError]])
         for popup in trackPopups.values { popup.widthAnchor.constraint(equalToConstant: 300).isActive = true }

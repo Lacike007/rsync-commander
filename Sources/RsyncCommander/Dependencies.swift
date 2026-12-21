@@ -120,14 +120,25 @@ enum Dependencies {
     private static func translateOllamaTool(brew: String?) -> Tool {
         let purpose = L("program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)")
         let program = firstExecutable(["ollama"]) ?? (FileManager.default.fileExists(atPath: "/Applications/Ollama.app") ? "/Applications/Ollama.app" : nil)
-        let hint = (brew != nil ? "brew install ollama" : "https://ollama.com") + " · " + L("potom ho spustite: ollama serve (alebo aplikácia Ollama)")
+        let auto = Translate.autoOllama
+        // Pri automatickom spúšťaní netreba radiť „spustite ju sami“.
+        let hint = (brew != nil ? "brew install ollama" : "https://ollama.com") + (auto ? "" : " · " + L("potom ho spustite: ollama serve (alebo aplikácia Ollama)"))
         guard let status = TranslateController.shared.statusPeek() else {
             return Tool(name: "Ollama", purpose: purpose, found: L("zisťujem…"), warning: nil, hint: hint)   // zistí sa na pozadí
         }
+        return ollamaTool(status: status, program: program, hint: hint, purpose: purpose, auto: auto, byApp: OllamaKeeper.shared.runsByUs)
+    }
+
+    /// Stav Ollamy v Pomocných nástrojoch: beží (cudzia / spustená appkou), alebo nebeží – a keď ju appka vie spustiť sama, nie je to
+    /// upozornenie.
+    static func ollamaTool(status: TranslateStatus, program: String?, hint: String, purpose: String, auto: Bool, byApp: Bool) -> Tool {
         let running = status.state != "not_running"
-        let found: String? = program.map { $0 + " · " + (running ? L("beží") : L("nebeží")) } ?? (running ? L("beží na tomto počítači") : nil)
+        let selfStarting = auto && status.canStart && !running
+        let stateText = running ? (byApp ? L("beží (spustila ju appka, po preklade sa zastaví)") : L("beží"))
+            : (selfStarting ? L("nebeží – appka ju spustí sama na čas prekladu") : L("nebeží"))
+        let found: String? = program.map { $0 + " · " + stateText } ?? (running ? L("beží na tomto počítači") : nil)
         return Tool(name: "Ollama", purpose: purpose, found: found,
-                    warning: found != nil && !running ? L("nebeží – spustite ju: ollama serve") : nil, hint: hint)
+                    warning: found != nil && !running && !selfStarting ? L("nebeží – spustite ju: ollama serve") : nil, hint: hint)
     }
 
     /// rclone (cloudové úložisko): voliteľný program, appka ho nepribaľuje. Stav sa zisťuje na pozadí cez jadro.

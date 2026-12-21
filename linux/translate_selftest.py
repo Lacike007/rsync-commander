@@ -101,6 +101,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return json.loads(self.rfile.read(length) or b"{}")
 
     def do_GET(self) -> None:
+        if self.path == "/api/version" and not self.server.redirect:   # zistenie, či tu odpovedá Ollama (bez zápisu do `hits`)
+            return self._send(200, {"version": "0.0.test"})
         self.server.hits.append(self.path)
         if self.server.redirect:
             return self._send(302, {}, {"Location": self.server.redirect})
@@ -2213,6 +2215,309 @@ media_source = Path(media.__file__).read_text(encoding="utf-8")
 media_keys = set(re.findall(r'T\("((?:[^"\\]|\\.)*)"\)', media_source))
 media_missing = [k for k in media_keys if k not in rt.EN_TEXTS]
 check(not media_missing, f"rsc_translate_media: každý text T() má anglický preklad {media_missing[:2]}")
+
+
+# ---------------------------------------------------------------- automatické spustenie a zastavenie Ollamy (falošný program `ollama`)
+import signal as _signal  # noqa: E402
+import socket as _socket  # noqa: E402
+import subprocess as _subprocess  # noqa: E402
+
+oll = base / "ollama-auto"
+oll.mkdir()
+fake_bin = oll / "bin"
+fake_bin.mkdir()
+fake_script = fake_bin / "ollama"
+fake_script.write_text("""#!%s
+import http.server, json, os, signal, sys, time
+if sys.argv[1:] != ["serve"]:
+    sys.exit(2)
+here = os.path.dirname(os.path.abspath(__file__))
+mode = open(os.path.join(here, "mode")).read().strip() if os.path.exists(os.path.join(here, "mode")) else ""
+json.dump({"env": dict(os.environ), "pid": os.getpid(), "pgid": os.getpgid(0), "argv": sys.argv, "stdin": os.fstat(0).st_rdev}, open(os.path.join(here, "seen.json"), "w"))
+print("fake ollama starting", flush=True)
+if mode == "crash":
+    print("Error: listen tcp 127.0.0.1: bind: address already in use", flush=True)
+    sys.exit(1)
+if mode == "slow":
+    time.sleep(30)
+if mode == "noterm":
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+if mode == "spam":
+    for _ in range(20000):
+        print("x" * 100)
+    sys.stdout.flush()
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        data = json.dumps({"version": "0.0.fake"}).encode()
+        self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+host, _, port = os.environ["OLLAMA_HOST"].rpartition(":")
+http.server.ThreadingHTTPServer((host, int(port)), H).serve_forever()
+""" % sys.executable)
+fake_script.chmod(0o755)
+if os.name == "nt":
+    print("(Windows: skúška s falošným programom ollama sa preskakuje)")
+else:
+    def free_port() -> int:
+        sock = _socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        sock.close()
+        return port
+
+    def alive(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return False
+        try:   # zombie (rodič ho ešte nezobral) sa počíta ako skončený
+            return _subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()[:1] not in ("", "Z")
+        except OSError:
+            return True
+
+    def seen() -> dict:
+        return json.loads((fake_bin / "seen.json").read_text())
+
+    def set_mode(mode: str) -> None:
+        (fake_bin / "mode").write_text(mode)
+        (fake_bin / "seen.json").unlink(missing_ok=True)
+
+    def make_host(port: int, **kw) -> rt.OllamaHost:
+        options = dict(grace=0.5, start_timeout=10, kill_grace=1.5, finder=lambda: str(fake_script), log_folder=str(oll / "logs"))
+        options.update(kw)
+        return rt.OllamaHost(port, **options)
+
+    hostile = {"PATH": "/usr/bin:/bin", "HOME": str(oll), "OLLAMA_HOST": "0.0.0.0:1", "OLLAMA_DEBUG": "1", "LD_PRELOAD": "/x.so",
+               "DYLD_INSERT_LIBRARIES": "/x", "PYTHONPATH": "/evil", "HTTP_PROXY": "http://evil", "OLLAMA_MODELS": "/models"}
+    states: list[str] = []
+    set_mode("")
+    port = free_port()
+    host_a = make_host(port, base_env=hostile)
+    host_a.add_listener(states.append)
+    check(rt.ollama_probe(port) == "absent", "Ollama: na voľnom porte nikto neodpovedá")
+    mode = host_a.acquire(None, True)
+    info = seen()
+    check(mode == "ours" and rt.ollama_probe(port) == "ollama", "Ollama: keď nebeží, appka ju spustí a počká na odpoveď")
+    check(info["env"].get("OLLAMA_HOST") == f"127.0.0.1:{port}" and info["env"].get("OLLAMA_NO_CLOUD") == "1",
+          "Ollama: spustená s pevným OLLAMA_HOST 127.0.0.1 a OLLAMA_NO_CLOUD=1 (premenná používateľa sa ignoruje)")
+    check(not any(k in info["env"] for k in ("OLLAMA_DEBUG", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "PYTHONPATH", "HTTP_PROXY")) and info["env"].get("OLLAMA_MODELS") == "/models",
+          "Ollama: prostredie je minimálne (bez LD_*, DYLD_*, PYTHON*, ladenia a proxy; cesta k modelom ostáva)")
+    check(info["pgid"] == info["pid"] and info["pgid"] != os.getpgid(0), "Ollama: beží vo vlastnej skupine procesov")
+    check(info["argv"][-1] == "serve" and len(info["argv"]) in (2, 3) and info["stdin"] in (0, os.stat(os.devnull).st_rdev), "Ollama: `serve` bez shellu, stdin zatvorený")
+    log_path = oll / "logs" / "ollama-serve.log"
+    check(log_path.exists() and (log_path.stat().st_mode & 0o777) == 0o600, "Ollama: log je len pre vlastníka (0600)")
+    pid_a = info["pid"]
+    host_a.release()
+    check(alive(pid_a), "Ollama: po preklade ešte chvíľu beží (výdrž)")
+    time.sleep(2.5)
+    check(not alive(pid_a) and rt.ollama_probe(port) == "absent", "Ollama: po výdrži sa naša Ollama zastaví")
+    check(states[:1] == ["starting"] and "started_by_us" in states and states[-2:] == ["stopping", "stopped"], f"Ollama: stavy starting → started_by_us → stopping → stopped {states}")
+
+    # dve úlohy: zastaví sa až po druhej
+    port = free_port()
+    host_b = make_host(port)
+    host_b.acquire(None, True)
+    pid_b = seen()["pid"]
+    check(host_b.acquire(None, True) == "ours" and seen()["pid"] == pid_b, "Ollama: druhá úloha použije tú istú Ollamu")
+    host_b.release()
+    time.sleep(1.5)
+    check(alive(pid_b), "Ollama: so zostávajúcou úlohou sa nezastaví")
+    host_b.release()
+    time.sleep(2.5)
+    check(not alive(pid_b), "Ollama: po druhej úlohe sa zastaví")
+    # nová úloha počas výdrže zruší zastavenie
+    host_b.acquire(None, True)
+    pid_c = seen()["pid"]
+    host_b.release()
+    time.sleep(0.2)
+    host_b.acquire(None, True)
+    time.sleep(1.5)
+    check(alive(pid_c), "Ollama: nová úloha počas výdrže zruší zastavenie")
+    host_b.release()
+    host_b.keep()
+    time.sleep(1.5)
+    check(alive(pid_c), "Ollama: „Nechať bežať“ ju neukončí po výdrži")
+    host_b.stop_now()
+    check(not alive(pid_c), "Ollama: „Zastaviť teraz“ ju zastaví hneď")
+
+    # cudzia Ollama sa nikdy nezastaví
+    outside = Fake()
+    host_e = make_host(outside.port)
+    states_e: list[str] = []
+    host_e.add_listener(states_e.append)
+    set_mode("")
+    check(host_e.acquire(None, True) == "external" and not (fake_bin / "seen.json").exists(), "Ollama: keď už odpovedá, nespúšťa sa nová")
+    host_e.release()
+    host_e.stop_now()
+    host_e.shutdown()
+    time.sleep(0.8)
+    check(rt.ollama_probe(outside.port) == "ollama" and states_e == ["external"], f"Ollama: cudziu Ollamu nezastaví ani výdrž, ani „Zastaviť teraz“, ani koniec {states_e}")
+    outside.shutdown()
+
+    # port obsadil iný program
+    class Other(http.server.BaseHTTPRequestHandler):
+        count = 0
+
+        def log_message(self, *a): pass
+
+        def do_GET(self):
+            Other.count += 1
+            self.send_response(200); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"hi")
+    other = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Other)
+    threading.Thread(target=other.serve_forever, daemon=True).start()
+    host_f = make_host(other.server_address[1])
+    try:
+        host_f.acquire(None, True)
+        check(False, "Ollama: port obsadený iným programom je chyba")
+    except rt.OllamaDown as error:
+        check(("iný program" in str(error) or "other than Ollama" in str(error))
+              and not (fake_bin / "seen.json").exists() and rt.ollama_probe(other.server_address[1]) == "foreign",
+              "Ollama: port obsadený iným programom je jasná chyba, nič sa nespustí ani nezabije")
+    other.shutdown()
+
+    # nastavenie vypnuté: nikdy sa nespúšťa
+    calls: list[int] = []
+    set_mode("")
+    host_g = make_host(free_port(), finder=lambda: calls.append(1) or str(fake_script))
+    try:
+        host_g.acquire(None, False)
+        check(False, "Ollama: vypnuté spúšťanie hlási, že nebeží")
+    except rt.OllamaDown as error:
+        check(("Ollama nebeží" in str(error) or "Ollama is not running" in str(error)) and not calls and not (fake_bin / "seen.json").exists(), "Ollama: pri vypnutom nastavení sa nikdy nespúšťa (pôvodné hlásenie)")
+
+    # zrušenie počas štartu
+    set_mode("slow")
+    port = free_port()
+    host_h = make_host(port)
+    cancel = threading.Event()
+    threading.Timer(1.0, cancel.set).start()
+    began = time.monotonic()
+    try:
+        host_h.acquire(cancel, True)
+        check(False, "Ollama: zrušenie počas štartu")
+    except rt.Cancelled:
+        pid_h = seen()["pid"]
+        check(time.monotonic() - began < 8 and not alive(pid_h) and not host_h.ours, "Ollama: zrušenie počas štartu proces zabije")
+    # časový limit štartu
+    host_i = make_host(free_port(), start_timeout=1.0)
+    try:
+        host_i.acquire(None, True)
+        check(False, "Ollama: časový limit štartu")
+    except rt.OllamaDown as error:
+        check(("nespustila včas" in str(error) or "did not start in time" in str(error)) and not alive(seen()["pid"]) and not host_i.ours, "Ollama: pomalý štart skončí jasnou chybou a nezostane po ňom proces")
+    # skončila hneď
+    set_mode("crash")
+    host_j = make_host(free_port())
+    try:
+        host_j.acquire(None, True)
+        check(False, "Ollama: skončila hneď")
+    except rt.OllamaDown as error:
+        check("address already in use" in str(error) and not host_j.ours, "Ollama: keď skončí hneď, chyba nesie posledný riadok logu")
+    # nereaguje na SIGTERM → SIGKILL
+    set_mode("noterm")
+    host_k = make_host(free_port(), kill_grace=0.8)
+    host_k.acquire(None, True)
+    pid_k = seen()["pid"]
+    began = time.monotonic()
+    host_k.shutdown()
+    check(not alive(pid_k) and time.monotonic() - began < 6, "Ollama: ak nereaguje na SIGTERM, zabije sa násilne")
+    # veľký výstup a staré logy
+    set_mode("spam")
+    (oll / "logs").mkdir(exist_ok=True)
+    (oll / "logs" / "ollama-serve.log").write_bytes(b"old\n" * 100000)
+    host_l = make_host(free_port())
+    host_l.acquire(None, True)
+    time.sleep(3.5)   # 2 MB výstupu: strážca log raz za 2 s skráti na strop
+    check((oll / "logs" / "ollama-serve.log.old").exists() and (oll / "logs" / "ollama-serve.log").stat().st_size <= rt.OLLAMA_LOG_MAX,
+          "Ollama: starý veľký log sa odloží, rastúci log sa drží pod stropom")
+    host_l.shutdown()
+    # log ako symbolický odkaz sa nenasleduje
+    set_mode("")
+    target = oll / "victim.txt"
+    target.write_text("keep")
+    (oll / "linklogs").mkdir()
+    os.symlink(target, oll / "linklogs" / "ollama-serve.log")
+    host_m = make_host(free_port(), log_folder=str(oll / "linklogs"))
+    try:
+        host_m.acquire(None, True)
+        check(False, "Ollama: log cez odkaz")
+    except rt.OllamaDown:
+        check(target.read_text() == "keep" and not (fake_bin / "seen.json").exists(), "Ollama: log, ktorý je odkaz, sa nenasleduje a nič sa nespustí")
+
+    # hľadanie programu: relatívne položky PATH a aktuálny priečinok sa nikdy nepoužijú
+    cwd_before = os.getcwd()
+    os.chdir(fake_bin)
+    try:
+        check(rt.find_ollama(path=".:bin:", extra_dirs=[]) is None and rt.find_ollama(path="", extra_dirs=[]) is None,
+              "find_ollama: aktuálny priečinok a relatívne položky PATH sa ignorujú")
+    finally:
+        os.chdir(cwd_before)
+    check(rt.find_ollama(path=str(fake_bin), extra_dirs=[]) == str(fake_script), "find_ollama: absolútna položka PATH sa nájde")
+    check(rt.find_ollama(path="", extra_dirs=[str(fake_bin)]) == str(fake_script), "find_ollama: známy priečinok sa nájde")
+
+    # `rscc translate-serve`: spustenie na požiadavku, výsledok v udalostiach a zastavenie po zatvorení stdin
+    port = free_port()
+    set_mode("")
+    env = dict(os.environ, RSCC_TRANSLATE_PORT=str(port), RSCC_TRANSLATE_OLLAMA=str(fake_script), RSCC_TRANSLATE_GRACE="1", RSCC_TRANSLATE_LOGS=str(oll / "serve-logs"),
+               RSYNCCOMMANDER_LANG="en", PYTHONUNBUFFERED="1")
+    serve_cmd = [sys.executable, str(Path(rt.__file__).resolve().parent / "rscc.py"), "translate-serve"]
+
+    def wait_state(proc, wanted: set, timeout: float = 40.0):
+        end = time.time() + timeout
+        seen_states: list[str] = []
+        while time.time() < end:
+            line = proc.stdout.readline()
+            if not line:
+                break
+            event = json.loads(line)
+            if event.get("event") == "ollama":
+                seen_states.append(event["state"])
+                if event["state"] in wanted:
+                    break
+        return seen_states
+
+    serve_proc = _subprocess.Popen(serve_cmd, stdin=_subprocess.PIPE, stdout=_subprocess.PIPE, stderr=_subprocess.DEVNULL, env=env)
+    serve_proc.stdin.write(b'{"cmd":"ollama_acquire","auto":true}\n')
+    serve_proc.stdin.flush()
+    got_states = wait_state(serve_proc, {"started_by_us", "failed"})
+    check(got_states == ["starting", "started_by_us"], f"translate-serve: ollama_acquire spustí Ollamu a hlási stavy {got_states}")
+    pid_s = seen()["pid"]
+    serve_proc.stdin.write(b'{"cmd":"ollama_release"}\n')
+    serve_proc.stdin.flush()
+    wait_state(serve_proc, {"stopped"})
+    check(not alive(pid_s), "translate-serve: po ollama_release a výdrži sa naša Ollama zastaví")
+    serve_proc.stdin.write(b'{"cmd":"ollama_acquire","auto":true}\n')
+    serve_proc.stdin.flush()
+    wait_state(serve_proc, {"started_by_us", "failed"})
+    pid_s2 = seen()["pid"]
+    serve_proc.stdin.close()
+    try:
+        serve_proc.wait(40)
+    except _subprocess.TimeoutExpired:
+        serve_proc.kill()
+        serve_proc.wait()
+    check(pid_s2 != pid_s and not alive(pid_s2) and serve_proc.returncode == 0, "translate-serve: po zatvorení stdin (appka skončila) sa naša Ollama zastaví")
+    # SIGTERM na jadro tiež zastaví Ollamu
+    serve_proc = _subprocess.Popen(serve_cmd, stdin=_subprocess.PIPE, stdout=_subprocess.PIPE, stderr=_subprocess.DEVNULL, env=env)
+    serve_proc.stdin.write(b'{"cmd":"ollama_acquire","auto":true}\n')
+    serve_proc.stdin.flush()
+    wait_state(serve_proc, {"started_by_us", "failed"})
+    pid_s3 = seen()["pid"]
+    serve_proc.send_signal(_signal.SIGTERM)
+    try:
+        serve_proc.wait(40)
+    except _subprocess.TimeoutExpired:
+        serve_proc.kill()
+        serve_proc.wait()
+    check(not alive(pid_s3), "translate-serve: po SIGTERM sa naša Ollama zastaví")
+    # nastavenie: predvolene zapnuté, vypnutie z nastavení aj z požiadavky
+    rscc.Settings._cache = {}
+    check(rscc.translate_ollama_auto() is True and rscc.translate_ollama_auto(False) is False, "nastavenie: spúšťanie Ollamy je predvolene zapnuté, požiadavka má prednosť")
+    for raw, wanted in (("false", False), ("true", True), (False, False), (0, False), (1, True)):
+        rscc.Settings._cache = {"translateOllamaAuto": raw}
+        check(rscc.translate_ollama_auto() is wanted, f"nastavenie: translateOllamaAuto={raw!r} → {wanted}")
+    rscc.Settings._cache = None
+    check({"can_start", "app_only"} <= set(rt.status(rt.Ollama(port=free_port()))), "status: nesie can_start a app_only")
 
 # ---------------------------------------------------------------- každý text T() má anglický preklad
 source = Path(rt.__file__).read_text(encoding="utf-8")

@@ -1692,6 +1692,34 @@ if (modeFlag("--translate-selftest") != nil) {
         let pyLimits = (info?["p"] as? [NSNumber])?.map { $0.int64Value } ?? []
         check(pyLimits == [Int64(Translate.maxPages), Translate.maxPDFBytes, Translate.maxImageBytes, Int64(Translate.maxTextBytes)], "stropy dokumentov sa zhodujú s jadrom")
 
+        // Stav Ollamy v Pomocných nástrojoch a v okne: spustí ju appka sama, beží cudzia, beží naša, nastavenie vypnuté.
+        let savedAuto = Translate.autoOllama
+        defer { Translate.autoOllama = savedAuto }
+        Translate.autoOllama = true
+        var down = TranslateStatus.from(["state": "not_running", "can_start": true])
+        var runningStatus = TranslateStatus.from(["state": "ready"])
+        let toolPurpose = "p", toolHint = "h"
+        var tool = Dependencies.ollamaTool(status: down, program: "/opt/homebrew/bin/ollama", hint: toolHint, purpose: toolPurpose, auto: true, byApp: false)
+        check(down.canStart && down.autoStartable && tool.warning == nil && tool.found == "/opt/homebrew/bin/ollama · " + L("nebeží – appka ju spustí sama na čas prekladu") && tool.isFine,
+              "Pomocné nástroje: Ollama nebeží, appka ju spustí sama – bez varovania")
+        tool = Dependencies.ollamaTool(status: down, program: "/opt/homebrew/bin/ollama", hint: toolHint, purpose: toolPurpose, auto: false, byApp: false)
+        check(tool.warning == L("nebeží – spustite ju: ollama serve") && tool.found == "/opt/homebrew/bin/ollama · " + L("nebeží"), "Pomocné nástroje: s vypnutým nastavením ostáva pôvodné varovanie")
+        down = TranslateStatus.from(["state": "not_running", "can_start": false, "app_only": true])
+        tool = Dependencies.ollamaTool(status: down, program: "/Applications/Ollama.app", hint: toolHint, purpose: toolPurpose, auto: true, byApp: false)
+        check(down.appOnly && !down.autoStartable && tool.warning != nil, "Pomocné nástroje: nainštalovaná len aplikácia – appka ju nespúšťa, varovanie ostáva")
+        tool = Dependencies.ollamaTool(status: runningStatus, program: "/opt/homebrew/bin/ollama", hint: toolHint, purpose: toolPurpose, auto: true, byApp: true)
+        check(tool.found == "/opt/homebrew/bin/ollama · " + L("beží (spustila ju appka, po preklade sa zastaví)") && tool.warning == nil, "Pomocné nástroje: beží, spustila ju appka")
+        tool = Dependencies.ollamaTool(status: runningStatus, program: "/opt/homebrew/bin/ollama", hint: toolHint, purpose: toolPurpose, auto: true, byApp: false)
+        check(tool.found == "/opt/homebrew/bin/ollama · " + L("beží") && tool.warning == nil, "Pomocné nástroje: beží cudzia Ollama")
+        Translate.autoOllama = false
+        check(!TranslateStatus.from(["state": "not_running", "can_start": true]).autoStartable, "nastavenie vypnuté: Ollama sa nespúšťa sama")
+        Translate.autoOllama = true
+        runningStatus = TranslateStatus.from(["state": "ready", "can_start": true])
+        check(!runningStatus.autoStartable, "bežiaca Ollama sa nespúšťa znova")
+        check(TranslateEvent.from("ollama", ["state": "started_by_us"]) == .ollama(state: "started_by_us", cancelled: false, message: "")
+              && TranslateEvent.from("ollama", ["state": "failed", "message": "x\u{1B}[31m", "cancelled": true]) == .ollama(state: "failed", cancelled: true, message: "x [31m".replacingOccurrences(of: " ", with: ""))
+              && TranslateEvent.from("ollama", ["state": "bogus"]) == nil, "udalosť ollama: stavy sa overia, text sa vyčistí")
+        check(TranslateOptions(target: "sk", source: nil, tone: nil, model: "m").request(path: "/x")["auto"] as? Bool == true, "požiadavka start nesie nastavenie auto")
         // Skutočný rscc translate-serve: stav (podľa toho, či Ollama beží), zlé požiadavky, uložený stav bez súboru.
         let file = base + "/real.txt"
         try? "Ahoj\n".write(toFile: file, atomically: true, encoding: .utf8)
@@ -1752,6 +1780,69 @@ if (modeFlag("--translate-selftest") != nil) {
             spin(3) { !c.isRunning }
             check(!c.isRunning, "rscc translate-serve skončí po quit")
         } else { check(false, "TranslateConnection sa nevytvorila") }
+
+        // Ollama spustená appkou: falošný program `ollama` a krátka výdrž; skutočný rscc translate-serve drží Ollamu cez OllamaKeeper.
+        let fakeBin = base + "/fake-ollama"
+        let fakePid = base + "/fake-ollama.pid"
+        let fakePort = 20000 + Int(getpid()) % 20000
+        let fakeScript = """
+        #!\(python)
+        import http.server, os, sys
+        if sys.argv[1:] != ["serve"]: sys.exit(2)
+        open("\(fakePid)", "w").write(str(os.getpid()))
+        host, _, port = os.environ["OLLAMA_HOST"].rpartition(":")
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+            def do_GET(self):
+                data = b'{"version":"0.0.fake"}'
+                self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+        http.server.ThreadingHTTPServer((host, int(port)), H).serve_forever()
+        """
+        try? fakeScript.write(toFile: fakeBin, atomically: true, encoding: .utf8)
+        chmod(fakeBin, 0o755)
+        setenv("RSCC_TRANSLATE_PORT", String(fakePort), 1)
+        setenv("RSCC_TRANSLATE_OLLAMA", fakeBin, 1)
+        setenv("RSCC_TRANSLATE_GRACE", "1", 1)
+        setenv("RSCC_TRANSLATE_LOGS", base + "/fake-ollama-logs", 1)
+        func fakeAlive() -> Bool {
+            guard let text = try? String(contentsOfFile: fakePid, encoding: .utf8), let pid = Int32(text) else { return false }
+            return kill(pid, 0) == 0
+        }
+        TranslateConnection.testCommand = (python, [linux + "/rscc.py", "translate-serve"])
+        defer { TranslateConnection.testCommand = nil }
+        let keeper = OllamaKeeper.shared
+        var acquired: (Bool, String)?
+        keeper.acquire { acquired = ($0, $1) }
+        spin(40) { acquired != nil }
+        check(acquired?.0 == true && keeper.state == .ours && keeper.runsByUs && fakeAlive(), "OllamaKeeper: Ollama nebeží, appka ju spustí (\(String(describing: acquired)))")
+        keeper.release()
+        check(keeper.stopsSoon, "OllamaKeeper: po poslednom preklade sa o chvíľu zastaví")
+        spin(20) { keeper.state == .idle }
+        check(keeper.state == .idle && !fakeAlive(), "OllamaKeeper: po výdrži sa naša Ollama zastaví")
+        acquired = nil
+        keeper.acquire { acquired = ($0, $1) }
+        spin(40) { acquired != nil }
+        keeper.release()
+        keeper.keepRunning()
+        spin(3) { false }
+        check(keeper.state == .ours && keeper.kept && !keeper.stopsSoon && fakeAlive(), "OllamaKeeper: „Nechať bežať“ ju nezastaví po výdrži")
+        keeper.stopNow()
+        spin(20) { keeper.state == .idle }
+        check(keeper.state == .idle && !keeper.kept && !fakeAlive(), "OllamaKeeper: „Zastaviť teraz“ ju zastaví")
+        acquired = nil
+        keeper.acquire { acquired = ($0, $1) }
+        spin(40) { acquired != nil }
+        keeper.shutdownForQuit()
+        spin(20) { !fakeAlive() }
+        check(!fakeAlive(), "OllamaKeeper: pri ukončení appky sa naša Ollama zastaví")
+        // Program nie je k dispozícii: chyba s textom, nič sa nedrží.
+        setenv("RSCC_TRANSLATE_OLLAMA", "", 1)
+        let failing = OllamaKeeper()
+        var failed2: (Bool, String)?
+        failing.acquire { failed2 = ($0, $1) }
+        spin(40) { failed2 != nil }
+        check(failed2?.0 == false && !(failed2?.1 ?? "").isEmpty && !failing.isHeld && failing.state == .idle, "OllamaKeeper: bez programu ollama chyba s textom a nič sa nedrží")
+        unsetenv("RSCC_TRANSLATE_PORT"); unsetenv("RSCC_TRANSLATE_OLLAMA"); unsetenv("RSCC_TRANSLATE_GRACE"); unsetenv("RSCC_TRANSLATE_LOGS")
     } else {
         print("preskočené: linux/rscc.py sa nenašiel (RSC_ROOT)")
     }

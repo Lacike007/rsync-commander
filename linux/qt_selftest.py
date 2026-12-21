@@ -7216,6 +7216,38 @@ try:
     check("ollama pull translategemma:12b" in _fields and all(f.startswith("ollama pull ") for f in _fields), "preklad: katalóg ukáže príkaz ollama pull na skopírovanie")
     _tab.fill(_tr_down, False, "")
     check(rc.T("Ollama: nie je nainštalovaná") == _tab.state_label.text(), "preklad: karta ukáže, že Ollama nie je nainštalovaná")
+    # Ollamu spustí a zastaví appka sama: nastavenie, poznámky, Pomocné nástroje (NESPUSTENÉ na tomto Macu: skúška pre Qt okno)
+    _auto_down = {**_tr_down, "can_start": True}
+    rc.Prefs.set("translateOllamaAuto", True)
+    check(rc.translate_ollama_wanted(_auto_down) and not rc.translate_ollama_wanted(_tr_down) and not rc.translate_ollama_wanted(_tr_ready),
+          "preklad: Ollamu spustí appka len keď nebeží, vie ju spustiť a nastavenie to dovoľuje")
+    _tab.fill(_auto_down, True, "")
+    check(_tab.auto_check.isChecked(), "preklad: karta Preklad má automatické spúšťanie Ollamy zaškrtnuté")
+    check(_tab.state_label.text() == "Ollama: " + rc.T("nebeží – appka ju spustí sama na čas prekladu"), "preklad: karta Preklad: nebeží – appka ju spustí sama")
+    _tab.auto_check.setChecked(False)
+    check(rc.Prefs.flag("translateOllamaAuto") is False and not rc.translate_ollama_wanted(_auto_down), "preklad: vypnutie nastavenia sa uloží a appka Ollamu nespúšťa")
+    _tab.fill(_auto_down, True, "")
+    check(_tab.state_label.text() == rc.T("Ollama: nebeží (je nainštalovaná – spustite ju)"), "preklad: s vypnutým nastavením ostáva pôvodné hlásenie")
+    rc.Prefs.set("translateOllamaAuto", True)
+    rc.TRANSLATE_CACHE.update(time=time.monotonic(), status=_auto_down, busy=False)
+    _auto_tool = {t["name"]: t for t in rc.translate_tools()}["Ollama"]
+    if _auto_tool["found"]:   # bez nájdeného programu `ollama` je „found“ prázdne (CI bez Ollamy)
+        check(rc.T("nebeží – appka ju spustí sama na čas prekladu") in _auto_tool["found"] and not _auto_tool.get("warning"),
+              "preklad: Pomocné nástroje: nebeží – appka ju spustí sama, bez varovania")
+    _real_ours = _rt.OllamaHost.ours
+    _rt.OllamaHost.ours = property(lambda self: True)
+    try:
+        rc.TRANSLATE_CACHE.update(time=time.monotonic(), status=_tr_ready, busy=False)
+        _by_app = {t["name"]: t for t in rc.translate_tools()}["Ollama"]
+        check(not _by_app["found"] or rc.T("beží (spustila ju appka, po preklade sa zastaví)") in _by_app["found"],
+              "preklad: Pomocné nástroje: beží, spustila ju appka, po preklade sa zastaví")
+        _noted = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+        check(_noted.ollama_note.text() == rc.T("Ollamu spustila appka na čas prekladu; po preklade ju zastaví.") and not _noted.ollama_note.isHidden(),
+              "preklad: okno Preložiť… povie, že Ollamu spustila appka a po preklade ju zastaví")
+    finally:
+        _rt.OllamaHost.ours = _real_ours
+    _plain = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+    check(_plain.ollama_note.text() == "" and _plain.ollama_note.isHidden(), "preklad: keď Ollamu nespustila appka, poznámka sa nezobrazí")
     for _k in ("translateModel", "translateTarget", "translateTone"):
         rc.Prefs.set(_k, "")
 finally:

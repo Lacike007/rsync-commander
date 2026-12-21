@@ -37,7 +37,9 @@ import io
 import json
 import os
 import re
+import signal
 import stat
+import subprocess
 import sys
 import tempfile
 import threading
@@ -496,11 +498,13 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
     ram = ram_bytes() if ram == -1 else ram
     recommended = recommend_model(ram)
     result: dict = {"state": "not_running", "model": None, "installed": [], "skipped_cloud": [], "ram": ram,
-                    "recommended": recommended["id"] if recommended else None, "message": "", "catalog": []}
+                    "recommended": recommended["id"] if recommended else None, "message": "", "catalog": [],
+                    "can_start": False, "app_only": False}
     result["catalog"] = [{**item, "installed_as": None} for item in CATALOG]
     try:
         entries = client.tags()
     except OllamaDown as error:
+        result["can_start"], result["app_only"] = find_ollama() is not None, ollama_app_only()   # appka ju vie spustiť sama (ak to dovolí nastavenie)
         result["message"] = str(error) if "Ollama" in str(error) else T("Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje.")
         return result
     except TranslateError as error:
@@ -536,6 +540,448 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
     else:
         result["message"] = T("Žiadny prekladový model nie je nainštalovaný. Hy-MT3 (najmenší, %s) nájdete v knižnici Ollamy; presný názov si overte tam.") % human_size(CATALOG[0]["disk"])
     return result
+
+
+# ---------------------------------------------------------------- Ollama: automatické spustenie a zastavenie
+# Zásady (nemeniť bez testov): `ollama serve` spúšťa appka LEN ako vlastné dieťa (bez shellu, vlastná skupina procesov, stdin zatvorený),
+# vždy s OLLAMA_HOST=127.0.0.1:<pevný port> (premenná používateľa sa ignoruje) a OLLAMA_NO_CLOUD=1; program sa hľadá len na absolútnych
+# cestách (PATH bez relatívnych položiek, známe priečinky). Zastavuje sa LEN to, čo sme spustili my (SIGTERM na našu skupinu, potom
+# SIGKILL; pid sa nikdy neuvoľní skôr, než skupinu zabijeme – WNOWAIT); Ollama používateľa (vlastný `ollama serve`, aplikácia, služba)
+# sa nikdy nezastavuje. Log (bez OLLAMA_DEBUG) je v priečinku logov appky, 0600 a ohraničený.
+
+OLLAMA_GRACE = 60.0          # po skončení posledného prekladu beží Ollama ešte takto dlho (dávka súborov nenačíta model znova)
+OLLAMA_START_TIMEOUT = 30.0
+OLLAMA_KILL_GRACE = 5.0
+OLLAMA_LOG_MAX = 256 * 1024
+OLLAMA_STATES = ("starting", "started_by_us", "external", "stopping", "stopped")
+OLLAMA_ENV_KEEP = ("OLLAMA_MODELS", "OLLAMA_KEEP_ALIVE", "OLLAMA_NUM_PARALLEL", "OLLAMA_MAX_LOADED_MODELS", "OLLAMA_MAX_QUEUE",
+                   "OLLAMA_FLASH_ATTENTION", "OLLAMA_KV_CACHE_TYPE", "OLLAMA_CONTEXT_LENGTH", "OLLAMA_GPU_OVERHEAD",
+                   "CUDA_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES")
+_SYSTEM_ENV = ("PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TMPDIR", "XDG_RUNTIME_DIR", "XDG_DATA_HOME", "XDG_CACHE_HOME",
+               "XDG_CONFIG_HOME", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "LOCALAPPDATA", "APPDATA", "USERPROFILE", "PROGRAMDATA",
+               "PROGRAMFILES", "TEMP", "TMP", "COMSPEC", "PATHEXT", "HOMEDRIVE", "HOMEPATH", "USERNAME")
+
+EN_TEXTS.update({
+    "Na adrese 127.0.0.1:%s odpovedá iný program než Ollama; appka ho nepoužije ani nezastaví.":
+        "A program other than Ollama answers at 127.0.0.1:%s; the app neither uses nor stops it.",
+    "Ollama je nainštalovaná ako aplikácia, ale nebeží – spustite ju sami (appka ju ako aplikáciu nespúšťa).":
+        "Ollama is installed as an app but is not running – start it yourself (the app does not launch it as an app).",
+    "Ollamu sa nepodarilo spustiť: %s": "Ollama could not be started: %s",
+    "Ollama sa nespustila včas.": "Ollama did not start in time.",
+    "Ollama skončila hneď po spustení.": "Ollama exited right after it was started.",
+    "Spúšťam Ollamu na čas prekladu…": "Starting Ollama for the time of the translation…",
+    "Ollama zastavená.": "Ollama stopped.",
+})
+
+
+def ollama_tool_dirs() -> list[str]:
+    home = os.path.expanduser("~")
+    dirs = [os.path.join(home, ".local", "bin"), os.path.join(home, "bin")]
+    if sys.platform == "darwin":
+        dirs += ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin"]
+    elif os.name != "nt":
+        dirs += ["/usr/local/bin", "/usr/bin", "/bin", "/snap/bin"]
+    local = os.environ.get("LOCALAPPDATA")
+    if local:
+        dirs.append(os.path.join(local, "Programs", "Ollama"))
+    for name in ("ProgramFiles", "ProgramW6432"):
+        if os.environ.get(name):
+            dirs.append(os.path.join(os.environ[name], "Ollama"))
+    return dirs
+
+
+def find_ollama(path: str | None = None, extra_dirs: list[str] | None = None) -> str | None:
+    """Program `ollama` (nie aplikácia): len absolútne položky PATH (nikdy aktuálny priečinok) a známe priečinky; bežný spustiteľný súbor."""
+    on_windows = os.name == "nt"
+    entries = [e for e in (os.environ.get("PATH", "") if path is None else path).split(os.pathsep) if e and e != "." and os.path.isabs(e)]
+    for entry in entries + (ollama_tool_dirs() if extra_dirs is None else extra_dirs):
+        candidate = os.path.join(entry, "ollama.exe" if on_windows else "ollama")
+        try:
+            if os.path.isfile(candidate) and (on_windows or os.access(candidate, os.X_OK)):
+                return os.path.abspath(candidate)
+        except OSError:
+            continue
+    return None
+
+
+def ollama_app_only() -> bool:
+    """Je nainštalovaná len aplikácia Ollama (bez programu v PATH)? Aplikáciu appka nespúšťa."""
+    if sys.platform == "darwin":
+        return any(os.path.isdir(p) for p in ("/Applications/Ollama.app", os.path.expanduser("~/Applications/Ollama.app")))
+    if os.name == "nt" and os.environ.get("LOCALAPPDATA"):
+        return os.path.isfile(os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Ollama", "ollama app.exe"))
+    return False
+
+
+def ollama_child_env(port: int = DEFAULT_PORT, base: dict | None = None) -> dict:
+    """Minimálne prostredie pre `ollama serve`: pevná adresa, bez cloudu, bez ladenia (to by mohlo logovať text), bez LD_*/DYLD_*/PYTHON*, bez proxy."""
+    source = os.environ if base is None else base
+    env = {k: v for k, v in source.items() if (k.upper() in _SYSTEM_ENV or k in OLLAMA_ENV_KEEP) and not k.upper().startswith(("LD_", "DYLD_", "PYTHON"))}
+    if "PATH" in env:
+        env["PATH"] = os.pathsep.join(e for e in env["PATH"].split(os.pathsep) if e and e != "." and os.path.isabs(e))
+    env["OLLAMA_HOST"] = f"{HOST}:{port}"
+    env["OLLAMA_NO_CLOUD"] = "1"
+    return env
+
+
+def ollama_log_folder() -> str:
+    """Priečinok logov appky (rovnaké miesto ako logy prenosov)."""
+    import rsc_paths
+    portable = rsc_paths.folder("logs")
+    if portable:
+        return str(portable)
+    if os.name == "nt":
+        return os.path.join(os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), "AppData", "Local"), "Rsync Commander", "Logs")
+    if sys.platform == "darwin":
+        return os.path.join(os.path.expanduser("~"), "Library", "Logs", "RsyncCommander")
+    return os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.join(os.path.expanduser("~"), ".local", "state"), "rsynccommander", "logs")
+
+
+def _open_ollama_log(folder: str):
+    """Log `ollama serve`: súbor len pre vlastníka (0600), nikdy cez odkaz; staršie než strop sa presunie na .old (jeden záložný súbor)."""
+    os.makedirs(folder, mode=0o700, exist_ok=True)
+    path = os.path.join(folder, "ollama-serve.log")
+    try:
+        if os.path.getsize(path) > OLLAMA_LOG_MAX // 4:
+            os.replace(path, path + ".old")
+    except OSError:
+        pass
+    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | getattr(os, "O_CLOEXEC", 0)
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        if os.name != "nt":
+            os.fchmod(descriptor, 0o600)
+        return os.fdopen(descriptor, "ab", buffering=0), path
+    except BaseException:
+        os.close(descriptor)
+        raise
+
+
+def _log_tail(path: str, limit: int = 300) -> str:
+    try:
+        with open(path, "rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, handle.tell() - 2048))
+            lines = [x for x in handle.read().decode("utf-8", "replace").splitlines() if x.strip()]
+    except OSError:
+        return ""
+    text = "".join(c if c.isprintable() else " " for c in (lines[-1] if lines else ""))
+    return text.strip()[:limit]
+
+
+def ollama_probe(port: int = DEFAULT_PORT, timeout: float | None = None) -> str:
+    """Kto odpovedá na 127.0.0.1:port? „ollama“ (odpoveď /api/version s poľom version), „absent“ (nikto) alebo „foreign“ (niečo iné)."""
+    connection = http.client.HTTPConnection(HOST, port, timeout=timeout or (4.0 if os.name == "nt" else 2.5))
+    try:
+        connection.request("GET", "/api/version")
+        response = connection.getresponse()
+        data = response.read(4096)
+        if response.status == 200:
+            parsed = json.loads(data.decode("utf-8"))
+            if isinstance(parsed, dict) and isinstance(parsed.get("version"), str):
+                return "ollama"
+        return "foreign"
+    except ConnectionRefusedError:
+        return "absent"
+    except (OSError, http.client.HTTPException, ValueError, UnicodeDecodeError):
+        return "foreign"
+    finally:
+        with contextlib.suppress(OSError):
+            connection.close()
+
+
+def _death_prefix() -> list[str]:
+    """Linux: `setpriv --pdeathsig KILL` – potomok nezostane bežať, keď appka zanikne (signál sa viaže na vlákno, ktoré ho spustilo,
+    preto `ollama serve` spúšťa a stráži jedno dlhodobé vlákno)."""
+    if sys.platform.startswith("linux"):
+        for candidate in ("/usr/bin/setpriv", "/bin/setpriv"):
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return [candidate, "--pdeathsig", "KILL", "--"]
+    return []
+
+
+class OllamaHost:
+    """Ollama na pevnom porte: použije bežiacu, inak ju (ak to dovolíme) spustí a po poslednom preklade po krátkej výdrži zastaví.
+    Počíta súbežné úlohy; zastaví len to, čo spustila sama. Metódy sú bezpečné z viacerých vlákien."""
+
+    def __init__(self, port: int = DEFAULT_PORT, grace: float = OLLAMA_GRACE, start_timeout: float = OLLAMA_START_TIMEOUT,
+                 finder: Callable[[], str | None] | None = None, log_folder: str | None = None, kill_grace: float = OLLAMA_KILL_GRACE,
+                 base_env: dict | None = None) -> None:
+        self.port, self.grace, self.start_timeout, self.kill_grace = port, grace, start_timeout, kill_grace
+        self.finder = finder or find_ollama
+        self.log_folder, self.base_env = log_folder, base_env
+        self.lock = threading.RLock()
+        self.start_lock = threading.Lock()
+        self.refs = 0
+        self.kept = False
+        self.proc = None            # náš `ollama serve` (ak beží)
+        self.thread: threading.Thread | None = None
+        self.stop_event: threading.Event | None = None
+        self.timer: threading.Timer | None = None
+        self.state = "stopped"
+        self.external = False
+        self.listeners: list[Callable[[str], None]] = []
+        self.log_path = ""
+
+    # -- stav
+    def add_listener(self, callback: Callable[[str], None]) -> None:
+        with self.lock:
+            self.listeners.append(callback)
+
+    def remove_listener(self, callback: Callable[[str], None]) -> None:
+        with self.lock:
+            if callback in self.listeners:
+                self.listeners.remove(callback)
+
+    def _emit(self, state: str) -> None:
+        with self.lock:
+            self.state = state
+            listeners = list(self.listeners)
+        for callback in listeners:
+            with contextlib.suppress(Exception):   # chyba poslucháča nesmie zhodiť spúšťanie ani zastavovanie
+                callback(state)
+
+    @property
+    def ours(self) -> bool:
+        return self.proc is not None and self.thread is not None and self.thread.is_alive()
+
+    def snapshot(self) -> dict:
+        with self.lock:
+            return {"state": self.state, "ours": self.ours, "kept": self.kept, "refs": self.refs, "external": self.external}
+
+    # -- spustenie
+    def acquire(self, cancel: threading.Event | None = None, auto: bool = True) -> str:
+        """Zabezpečí bežiacu Ollamu pre jednu úlohu. Vráti „ours“ (spustila ju appka) alebo „external“. Výnimky: OllamaDown (nedá sa
+        spustiť / niečo iné na porte), Cancelled. Volajúci po skončení vždy zavolá release()."""
+        while not self.start_lock.acquire(timeout=0.1):
+            if cancel is not None and cancel.is_set():
+                raise Cancelled(T("Zrušené."))
+        try:
+            self._cancel_timer()
+            self._join_stopping()
+            found = ollama_probe(self.port)
+            if found == "foreign":
+                raise OllamaDown(T("Na adrese 127.0.0.1:%s odpovedá iný program než Ollama; appka ho nepoužije ani nezastaví.") % self.port)
+            if found == "ollama" and self.ours:
+                return self._taken("ours")
+            if found == "ollama":
+                self.external = True
+                return self._taken("external")
+            if not auto:
+                raise OllamaDown(T("Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje."))
+            binary = self.finder()
+            if not binary:
+                raise OllamaDown(T("Ollama je nainštalovaná ako aplikácia, ale nebeží – spustite ju sami (appka ju ako aplikáciu nespúšťa).")
+                                 if ollama_app_only() else
+                                 T("Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje."))
+            if not self.ours:
+                self._emit("starting")
+                self._spawn(binary)
+            try:
+                self._wait_ready(cancel)
+            except BaseException:   # aj zrušenie, Ctrl+C a časový limit: po sebe nenecháme proces
+                self._stop_ours()
+                raise
+            self.external = False
+            return self._taken("ours")
+        finally:
+            self.start_lock.release()
+
+    def _taken(self, mode: str) -> str:
+        with self.lock:
+            self.refs += 1
+        self._emit("started_by_us" if mode == "ours" else "external")
+        return mode
+
+    def _spawn(self, binary: str) -> None:
+        argv = [binary, "serve"]
+        kwargs: dict = {}
+        if os.name == "nt":
+            kwargs["creationflags"] = 0x08000000 | 0x00000200   # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP
+        else:
+            kwargs["start_new_session"] = True
+            argv = _death_prefix() + argv
+        try:
+            log, self.log_path = _open_ollama_log(self.log_folder or ollama_log_folder())
+        except OSError as error:
+            raise OllamaDown(T("Ollamu sa nepodarilo spustiť: %s") % (error.strerror or error)) from None
+        box: dict = {}
+        started = threading.Event()
+        stop = threading.Event()
+        thread = threading.Thread(target=self._supervise, args=(argv, ollama_child_env(self.port, self.base_env), kwargs, log, box, started, stop),
+                                  name="ollama-serve", daemon=True)
+        thread.start()
+        started.wait(15)
+        if "error" in box or "proc" not in box:
+            stop.set()
+            error = box.get("error")
+            raise OllamaDown(T("Ollamu sa nepodarilo spustiť: %s") % ((getattr(error, "strerror", None) or str(error or "?"))[:200]))
+        with self.lock:
+            self.proc, self.thread, self.stop_event = box["proc"], thread, stop
+
+    def _supervise(self, argv, env, kwargs, log, box, started, stop) -> None:
+        """Jedno dlhodobé vlákno: spustí proces, stráži ho a na pokyn (alebo keď appka skončí) ho zastaví."""
+        import rsc_mkv
+        process = None
+        try:
+            try:
+                process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=env, cwd=os.path.expanduser("~"), **kwargs)
+            except (OSError, ValueError) as error:
+                box["error"] = error
+                with contextlib.suppress(OSError):
+                    log.close()
+                return
+            box["proc"] = process
+            started.set()
+            ticks = 0
+            while not stop.wait(0.2):
+                if rsc_mkv._wait_exit(process, 0):
+                    break
+                ticks += 1
+                if ticks % 10 == 0:   # raz za 2 s: log nesmie rásť bez hraníc
+                    with contextlib.suppress(OSError):
+                        if os.path.getsize(self.log_path) > OLLAMA_LOG_MAX:
+                            os.truncate(self.log_path, 0)
+        finally:
+            started.set()
+            if process is not None:
+                self._end_process(process)
+                with contextlib.suppress(OSError):
+                    log.close()
+                with self.lock:
+                    mine = self.proc is process
+                    if mine:
+                        self.proc = None
+                if mine:
+                    self._emit("stopped")
+
+    def _end_process(self, process) -> None:
+        """SIGTERM na našu skupinu, po výdrži SIGKILL; zombie drží pid (WNOWAIT), takže killpg nezasiahne cudziu skupinu. Windows: strom procesov."""
+        import rsc_mkv
+        import rsc_pdf
+        if os.name != "nt" and not rsc_mkv._wait_exit(process, 0):
+            with contextlib.suppress(OSError):
+                os.killpg(process.pid, signal.SIGTERM)
+            rsc_mkv._wait_exit(process, self.kill_grace)
+        rsc_pdf._kill_group(process)   # zvyšok skupiny (bežci modelov); Windows: taskkill /T
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            process.wait(timeout=10)
+
+    def _wait_ready(self, cancel: threading.Event | None) -> None:
+        end = time.monotonic() + self.start_timeout
+        while True:
+            if cancel is not None and cancel.is_set():
+                raise Cancelled(T("Zrušené."))
+            if not self.ours:
+                tail = _log_tail(self.log_path)
+                raise OllamaDown(T("Ollamu sa nepodarilo spustiť: %s") % (tail or T("Ollama skončila hneď po spustení.")))
+            found = ollama_probe(self.port, timeout=1.0)
+            if found == "ollama":
+                return
+            if found == "foreign":
+                raise OllamaDown(T("Na adrese 127.0.0.1:%s odpovedá iný program než Ollama; appka ho nepoužije ani nezastaví.") % self.port)
+            if time.monotonic() >= end:
+                raise OllamaDown(T("Ollama sa nespustila včas."))
+            time.sleep(0.2)
+
+    # -- uvoľnenie a zastavenie
+    def release(self) -> None:
+        with self.lock:
+            self.refs = max(0, self.refs - 1)
+            idle = self.refs == 0 and self.ours and not self.kept
+        if idle:
+            self._schedule_stop()
+        elif self.refs == 0 and not self.ours:
+            self.external = False
+
+    def _schedule_stop(self) -> None:
+        with self.lock:
+            self._cancel_timer()
+            self.timer = threading.Timer(self.grace, self._idle_stop)
+            self.timer.daemon = True
+            self.timer.start()
+
+    def _cancel_timer(self) -> None:
+        with self.lock:
+            timer, self.timer = self.timer, None
+        if timer is not None:
+            timer.cancel()
+
+    def _idle_stop(self) -> None:
+        with self.lock:
+            if self.refs > 0 or self.kept or not self.ours:
+                return
+        self._stop_ours()
+
+    def _stop_ours(self) -> None:
+        with self.lock:
+            thread, stop, ours = self.thread, self.stop_event, self.proc is not None
+        if not ours or thread is None or stop is None:
+            return
+        if not stop.is_set():
+            self._emit("stopping")
+            stop.set()
+        if thread is not threading.current_thread():
+            thread.join(self.kill_grace + 25)
+
+    def _join_stopping(self) -> None:
+        with self.lock:
+            thread, stop = self.thread, self.stop_event
+        if thread is not None and stop is not None and stop.is_set():
+            thread.join(self.kill_grace + 25)
+
+    def keep(self) -> None:
+        """„Nechať bežať“: naša Ollama sa nezastaví ani po poslednom preklade, až pri skončení appky."""
+        with self.lock:
+            self.kept = True
+        self._cancel_timer()
+
+    def stop_now(self) -> None:
+        """„Zastaviť teraz“: zastaví našu Ollamu hneď (cudziu nikdy)."""
+        with self.lock:
+            self.kept = False
+        self._cancel_timer()
+        self._stop_ours()
+
+    def shutdown(self) -> None:
+        with self.lock:
+            self.kept = False
+            self.refs = 0
+        self._cancel_timer()
+        self._stop_ours()
+
+
+_OLLAMA_HOSTS: dict[int, OllamaHost] = {}
+_OLLAMA_HOSTS_LOCK = threading.Lock()
+
+
+def ollama_host(port: int | None = None, **options) -> OllamaHost:
+    """Jedna `OllamaHost` na port v procese (predvolene port klienta `Ollama()`); pri skončení procesu sa zastaví, čo sme spustili."""
+    port = Ollama().port if port is None else port
+    with _OLLAMA_HOSTS_LOCK:
+        if not _OLLAMA_HOSTS:
+            import atexit
+            atexit.register(ollama_shutdown_all)
+        if port not in _OLLAMA_HOSTS:
+            _OLLAMA_HOSTS[port] = OllamaHost(port, **options)
+        return _OLLAMA_HOSTS[port]
+
+
+def ollama_shutdown_all() -> None:
+    for item in list(_OLLAMA_HOSTS.values()):
+        with contextlib.suppress(Exception):
+            item.shutdown()
+
+
+@contextlib.contextmanager
+def ollama_lease(port: int | None = None, cancel: threading.Event | None = None, auto: bool = True, host: OllamaHost | None = None):
+    """`with ollama_lease(...) as mode:` – Ollama beží po celý blok (mode „ours“ / „external“); po bloku sa uvoľní (a ak je naša, o chvíľu zastaví)."""
+    item = host or ollama_host(port)
+    mode = item.acquire(cancel, auto)
+    try:
+        yield mode
+    finally:
+        item.release()
 
 
 # ---------------------------------------------------------------- čistenie textu, XML pomôcky

@@ -14,6 +14,8 @@ final class TranslateSettingsPane: NSObject {
     private let tonePopup = NSPopUpButton()
     private let catalog = NSStackView()
     private let recheck = NSButton(title: L("Skontrolovať znova"), target: nil, action: nil)
+    private let autoCheck = NSButton(checkboxWithTitle: L("Spúšťať a zastavovať Ollamu automaticky"), target: nil, action: nil)
+    private let autoNote = NSTextField(wrappingLabelWithString: L("Počas prekladu beží program Ollama s modelom v pamäti; po preklade ho appka zastaví, aby nezaberal pamäť. Ollamu, ktorú ste spustili sami, appka nezastavuje."))
     private var serial = 0
     private(set) var lastStatus: TranslateStatus?
 
@@ -61,6 +63,12 @@ final class TranslateSettingsPane: NSObject {
         small(defaultsNote)
         defaultsNote.textColor = .secondaryLabelColor
 
+        autoCheck.state = Translate.autoOllama ? .on : .off
+        autoCheck.target = self
+        autoCheck.action = #selector(autoChanged)
+        small(autoNote)
+        autoNote.textColor = .secondaryLabelColor
+
         catalog.orientation = .vertical
         catalog.alignment = .leading
         catalog.spacing = 8
@@ -84,7 +92,7 @@ final class TranslateSettingsPane: NSObject {
         view.alignment = .leading
         view.spacing = 10
         state.stringValue = L("Zisťujem stav Ollamy…")
-        for item in [heading(L("Preklad súborov (offline)")), note, state, models, hardware,
+        for item in [heading(L("Preklad súborov (offline)")), note, state, autoCheck, autoNote, models, hardware,
                      row(L("Predvolený model"), modelPopup), row(L("Predvolený cieľový jazyk"), targetPopup),
                      row(L("Predvolený tón"), tonePopup), defaultsNote, heading(L("Katalóg modelov")), catalog, buttons] as [NSView] {
             view.addArrangedSubview(item)
@@ -106,6 +114,11 @@ final class TranslateSettingsPane: NSObject {
         if sender === modelPopup { Translate.defaultModel = value }
         if sender === targetPopup { Translate.defaultTarget = value }
         if sender === tonePopup { Translate.defaultTone = value }
+    }
+
+    @objc private func autoChanged() {
+        Translate.autoOllama = autoCheck.state == .on
+        refresh()
     }
 
     @objc private func recheckClicked() { refresh() }
@@ -132,7 +145,9 @@ final class TranslateSettingsPane: NSObject {
         if let problem = status.engineProblem {
             state.stringValue = status.message.isEmpty ? problem : status.message
         } else if status.state != "not_running" {
-            state.stringValue = L("Ollama: beží")
+            state.stringValue = OllamaKeeper.shared.runsByUs ? "Ollama: " + L("beží (spustila ju appka, po preklade sa zastaví)") : L("Ollama: beží")
+        } else if program && Translate.autoOllama && status.canStart {
+            state.stringValue = "Ollama: " + L("nebeží – appka ju spustí sama na čas prekladu")
         } else {
             state.stringValue = program ? L("Ollama: nebeží (je nainštalovaná – spustite ju)") : L("Ollama: nie je nainštalovaná")
         }

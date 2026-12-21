@@ -2453,6 +2453,16 @@ EN = {
     "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "ASS/SSA is converted to SRT: the text and timings stay, the styles are dropped.",
     "Preloží sa text dokumentu; výsledok bude textový súbor.": "The text of the document is translated; the result is a text file.",
     "Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami.": "Select subtitles (srt, vtt), text (txt, md), a document (docx, odt, pdf), a book (epub), an image, or a film (mkv) with subtitles.",
+    "Spúšťať a zastavovať Ollamu automaticky": "Start and stop Ollama automatically",
+    "Počas prekladu beží program Ollama s modelom v pamäti; po preklade ho appka zastaví, aby nezaberal pamäť. Ollamu, ktorú ste spustili sami, appka nezastavuje.": "While a translation runs, the Ollama program keeps the model in memory; the app stops it after the translation so that it does not hold the memory. An Ollama that you started yourself is never stopped by the app.",
+    "beží (spustila ju appka, po preklade sa zastaví)": "running (started by the app, it stops after the translation)",
+    "nebeží – appka ju spustí sama na čas prekladu": "not running – the app starts it by itself for the time of the translation",
+    "Ollamu spustila appka na čas prekladu; po preklade ju zastaví.": "The app started Ollama for the time of the translation and will stop it afterwards.",
+    "Ollama spustená appkou": "Ollama started by the app",
+    "Ollama sa o chvíľu zastaví.": "Ollama will stop in a moment.",
+    "Ollama beží, kým appku neukončíte.": "Ollama keeps running until you quit the app.",
+    "Zastaviť teraz": "Stop Now",
+    "Spúšťam Ollamu na čas prekladu…": "Starting Ollama for the time of the translation…",
 }
 
 
@@ -5385,7 +5395,9 @@ class Prefs:
     """Voľby z okna Nastavenia (tie isté kľúče ako na macOS)."""
     DEFAULTS = {"askBeforeOverwrite": True, "queueTransfers": False, "checkForUpdates": True, "showMenuBarIcon": True, "weeklyToolCheck": False,
                 # Prenosná verzia na cudzom počítači heslá do jeho peňaženky predvolene neukladá (dá sa zapnúť).
-                "saveServerPasswords": not rsc_paths.portable(), "portableDeleteLogs": False}
+                "saveServerPasswords": not rsc_paths.portable(), "portableDeleteLogs": False,
+                # Ollamu na čas prekladu spustí a po ňom zastaví appka sama (zastaví len tú, ktorú spustila).
+                "translateOllamaAuto": True}
 
     @staticmethod
     def flag(key: str) -> bool:
@@ -7817,15 +7829,41 @@ class Pane(QWidget):
             self.flash(T("Kontrolujem, či beží Ollama…"))
         translate_status_async(self, lambda status: self._translate_ready(paths, status))
 
-    def _translate_ready(self, paths: list[str], status: dict) -> None:
+    def _translate_ready(self, paths: list[str], status: dict, leased: bool = False) -> None:
+        """Keď Ollama nebeží a appka ju vie spustiť, spustí ju na čas prekladu (zámok `leased` platí, kým je otvorené okno Preložiť…)."""
+        if not leased and translate_ollama_wanted(status):
+            self.flash(T("Spúšťam Ollamu na čas prekladu…"))
+            host = rsc_translate.ollama_host()
+
+            def work():
+                host.acquire(None, True)
+                try:
+                    return translate_status_now()
+                except BaseException:
+                    host.release()
+                    raise
+
+            def started(value) -> None:
+                if isinstance(value, Exception):
+                    plain_warning(self.window_ref, T("Preklad súborov"), str(value) if isinstance(value, rsc_translate.TranslateError) else f"{type(value).__name__}: {value}")
+                    return
+                self._translate_ready(paths, value, leased=True)
+            run_in_thread(self, work, started)
+            return
+
+        def release() -> None:
+            if leased:
+                rsc_translate.ollama_host().release()
         if status.get("state") != "ready":
+            release()
             TranslateInstallDialog(self, status).exec()
             return
         films = [p for p in paths if translate_media_kind(p) == "mkv"]
         if not films:
-            self._translate_dialog(paths, status, {})
+            self._translate_dialog(paths, status, {}, leased)
             return
         if not mkv_tools():   # MKVToolNix chýba: rovnaký postup ako pri úprave stôp (vysvetlenie, ponuka inštalácie)
+            release()
             offer_mkvtoolnix(self, lambda: None)
             return
         tools = translate_tools_dict()
@@ -7845,17 +7883,22 @@ class Pane(QWidget):
                 tracks = listings.get(film)
                 if not isinstance(tracks, list) or not any(t["text"] for t in tracks):
                     reason = tracks if isinstance(tracks, str) else T("„%s“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).") % os.path.basename(film)
+                    release()
                     plain_warning(self.window_ref, T("Preklad súborov"), reason)
                     return
-            self._translate_dialog(paths, status, listings)
+            self._translate_dialog(paths, status, listings, leased)
         self.flash(T("Čítam titulky filmu…"))
         run_in_thread(self, work, done)
 
-    def _translate_dialog(self, paths: list[str], status: dict, listings: dict) -> None:
-        dialog = TranslateDialog(self, paths, status, listings)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-        self.run_translate(paths, dialog.options())
+    def _translate_dialog(self, paths: list[str], status: dict, listings: dict, leased: bool = False) -> None:
+        try:
+            dialog = TranslateDialog(self, paths, status, listings)
+            accepted = dialog.exec() == QDialog.DialogCode.Accepted
+        finally:
+            if leased:   # úlohy si Ollamu berú samy; výdrž (60 s) pokryje čas do ich spustenia
+                rsc_translate.ollama_host().release()
+        if accepted:
+            self.run_translate(paths, dialog.options())
 
     def translate_install_help(self) -> None:
         translate_status_async(self, lambda status: TranslateInstallDialog(self, status).exec())
@@ -7918,11 +7961,54 @@ class Pane(QWidget):
                     transfers_changed = getattr(self.window_ref.transfers, "changed", None)
                     if transfers_changed is not None:
                         transfers_changed.emit()
+                if result.get("ok"):
+                    self.translate_ollama_row(task)
             try:
                 start_media_task(self.window_ref, T("Prekladám: „%s“") % os.path.basename(path), work, finish, folder)
             except Exception:
                 mine.set()   # úloha sa nespustila: ďalšie súbory v reťazci nesmú čakať donekonečna
                 raise
+
+    def translate_ollama_row(self, task: "MediaTask") -> None:
+        """Po poslednom hotovom preklade: Ollama, ktorú spustila appka, sa o chvíľu zastaví; riadok ponúkne „Nechať bežať“ (až do konca
+        appky) a potom „Zastaviť teraz“. Cudzia Ollama sa nikdy nezastavuje, preto sa jej riadok netýka."""
+        host = rsc_translate.ollama_host()
+        if task.extra_action is not None:
+            return
+        base = task.result_text
+        timer = QTimer(self)
+
+        def shown() -> None:
+            changed = getattr(self.window_ref.transfers, "changed", None)
+            if changed is not None:
+                changed.emit()
+
+        def keep() -> None:
+            host.keep()
+            apply()
+
+        def stop() -> None:
+            threading.Thread(target=host.stop_now, daemon=True).start()
+            task.extra_action = None
+            shown()
+
+        def apply() -> None:
+            snap = host.snapshot()
+            if snap["ours"] and snap["refs"] == 0 and not snap["kept"]:
+                task.result_text = base + " · " + T("Ollama sa o chvíľu zastaví.")
+                task.extra_action = (T("Nechať bežať"), keep)
+            elif snap["ours"] and snap["kept"]:
+                task.result_text = base + " · " + T("Ollama beží, kým appku neukončíte.")
+                task.extra_action = (T("Zastaviť teraz"), stop)
+            else:
+                task.result_text = base
+                task.extra_action = None
+                timer.stop()
+                timer.deleteLater()
+            shown()
+        timer.timeout.connect(apply)
+        timer.start(1000)
+        apply()
 
     def quick_transcribe(self, paths: list[str]) -> None:
         """„Prepísať reč na text“: najprv okno s modelom, jazykom a výstupom, potom jeden riadok v Prenosoch na súbor a okno
@@ -22827,7 +22913,48 @@ def translate_eta_text(seconds: float) -> str:
     return f"{seconds // 3600} h {(seconds % 3600) // 60} min"
 
 
+def translate_ollama_auto() -> bool:
+    """Nastavenie „Spúšťať a zastavovať Ollamu automaticky“ (predvolene zapnuté)."""
+    return Prefs.flag("translateOllamaAuto")
+
+
+def translate_ollama_wanted(status: dict) -> bool:
+    """Ollama nebeží, no appka ju vie spustiť sama a nastavenie to dovoľuje."""
+    return status.get("state") == "not_running" and bool(status.get("can_start")) and translate_ollama_auto()
+
+
+def translate_ollama_note() -> str:
+    """Poznámka pod modelom: Ollamu spustila appka (a po preklade ju zastaví); inak prázdna."""
+    return T("Ollamu spustila appka na čas prekladu; po preklade ju zastaví.") if rsc_translate.ollama_host().ours else ""
+
+
 def translate_one(path: str, options: dict, report, cancel) -> dict:
+    """Preloží jeden súbor s Ollamou, ktorú podľa potreby spustí appka na čas úlohy (a po nej uvoľní; zastaví sa len tá, čo spustila sama)."""
+    host = rsc_translate.ollama_host()
+    leased = False
+    try:
+        if translate_ollama_auto():
+            def note(state: str) -> None:
+                if state == "starting":
+                    report(0, T("Spúšťam Ollamu na čas prekladu…"))
+            host.add_listener(note)
+            try:
+                host.acquire(cancel, True)
+                leased = True
+            except Exception as problem:  # noqa: BLE001 – ukáže sa ako text
+                cancelled = isinstance(problem, rsc_translate.Cancelled)
+                return {"ok": False, "cancelled": cancelled, "paths": [], "warnings": [], "error": "" if cancelled else
+                        (str(problem) if isinstance(problem, rsc_translate.TranslateError) else f"{type(problem).__name__}: {problem}"),
+                        **({"text": T("Zrušené – nedokončený súbor sa zmazal")} if cancelled else {})}
+            finally:
+                host.remove_listener(note)
+        return translate_one_job(path, options, report, cancel)
+    finally:
+        if leased:
+            host.release()
+
+
+def translate_one_job(path: str, options: dict, report, cancel) -> dict:
     """Preloží jeden súbor (volá sa vo vlákne úlohy); vráti výsledok pre `start_media_task`. Pri Stop alebo chybe po aspoň jednom
     hotovom úseku sa stav uloží, aby sa dal preklad dokončiť."""
     engine = rsc_translate
@@ -22854,6 +22981,8 @@ def translate_one(path: str, options: dict, report, cancel) -> dict:
             sentence = " ".join(str(last).split())
             if sentence:
                 note += " · " + (sentence[:117] + "…" if len(sentence) > 120 else sentence)
+            if rsc_translate.ollama_host().ours:
+                note += " · " + T("Ollama spustená appkou")
             report(percent, note)
         output = job.run(progress, cancel)
     except Exception as problem:  # noqa: BLE001 – každá chyba sa ukáže ako text, pád vlákna nesmie vyzerať ako úspech
@@ -22933,7 +23062,7 @@ class TranslateInstallDialog(QDialog):
         self.steps.setText("\n".join([
             T("1. Nainštalujte Ollamu z ollama.com:"), "    " + translate_install_command(),
             T("2. Stiahnite prekladový model:"), "    ollama pull " + translate_pull_name(status),
-            T("3. Spustite Ollamu a potom dajte Skontrolovať znova."),
+            *([] if translate_ollama_auto() else [T("3. Spustite Ollamu a potom dajte Skontrolovať znova.")]),
             T("Príkaz si prečítajte a spustite sami v termináli; appka ho nespúšťa.")]))
         self.ready = status.get("state") == "ready"
 
@@ -23026,6 +23155,12 @@ class TranslateDialog(QDialog):
         form.addRow(T("Tón"), self.tone)
         form.addRow(T("Model"), self.model)
         form.addRow("", self.model_note)
+        self.ollama_note = QLabel(translate_ollama_note())
+        self.ollama_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.ollama_note.setWordWrap(True)
+        self.ollama_note.setStyleSheet("color: palette(mid);")
+        self.ollama_note.setVisible(bool(self.ollama_note.text()))
+        form.addRow("", self.ollama_note)
         form.addRow("", self.language_note)
         glossary_row = QHBoxLayout()
         self.glossary_field = QLabel(T("Bez slovníka"))
@@ -23289,6 +23424,9 @@ class TranslateSettingsTab(QWidget):
         self.state_label = QLabel()
         self.state_label.setWordWrap(True)
         self.state_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.auto_check = QCheckBox(T("Spúšťať a zastavovať Ollamu automaticky"))
+        self.auto_check.setChecked(translate_ollama_auto())
+        self.auto_check.toggled.connect(self.auto_toggled)
         self.models_label = small()
         self.hardware_label = small()
         self.default_model = QComboBox()
@@ -23328,6 +23466,8 @@ class TranslateSettingsTab(QWidget):
         layout.addWidget(heading(T("Preklad súborov (offline)")))
         layout.addWidget(CollapsibleNote(T("Preklad súborov beží celý na tomto počítači cez program Ollama, nič sa neposiela na internet. Appka Ollamu ani modely nikdy sama neinštaluje ani nesťahuje: príkaz nižšie si skopírujte a spustite sami v termináli. Preložiť… nájdete v menu AI a v rýchlych akciách po pravom kliku na súbor.")))
         layout.addWidget(self.state_label)
+        layout.addWidget(self.auto_check)
+        layout.addWidget(small(T("Počas prekladu beží program Ollama s modelom v pamäti; po preklade ho appka zastaví, aby nezaberal pamäť. Ollamu, ktorú ste spustili sami, appka nezastavuje.")))
         layout.addWidget(self.models_label)
         layout.addWidget(self.hardware_label)
         layout.addLayout(form)
@@ -23348,6 +23488,10 @@ class TranslateSettingsTab(QWidget):
 
     def open_guide(self) -> None:
         translate_status_async(self, lambda status: TranslateInstallDialog(self.window(), status).exec())
+
+    def auto_toggled(self, checked: bool) -> None:
+        Prefs.set("translateOllamaAuto", bool(checked))
+        self.refresh()
 
     def refresh(self) -> None:
         """Stav sa zisťuje vo vlákne (HTTP na 127.0.0.1 a `ollama --version`); okno medzitým ostáva živé."""
@@ -23373,7 +23517,11 @@ class TranslateSettingsTab(QWidget):
         self.status = status
         running = status.get("state") != "not_running"
         if running:
-            self.state_label.setText(T("Ollama: beží") + (" (" + T("verzia %s") % version + ")" if version else ""))
+            ours = rsc_translate.ollama_host().ours
+            self.state_label.setText((T("Ollama: beží") if not ours else "Ollama: " + T("beží (spustila ju appka, po preklade sa zastaví)"))
+                                     + (" (" + T("verzia %s") % version + ")" if version else ""))
+        elif program and translate_ollama_wanted(status):
+            self.state_label.setText("Ollama: " + T("nebeží – appka ju spustí sama na čas prekladu"))
         elif program:
             self.state_label.setText(T("Ollama: nebeží (je nainštalovaná – spustite ju)"))
         else:
@@ -23455,8 +23603,10 @@ def translate_tools() -> list[dict]:
                 {"id": "model:translate", "name": T("Prekladový model"), "purpose": T("preklad súborov bez internetu; %s") % wait, "found": wait, "hint": "", "bulk": False}]
     running = status.get("state") != "not_running"
     found = None
+    state_text = (T("beží (spustila ju appka, po preklade sa zastaví)") if rsc_translate.ollama_host().ours else T("beží")) if running else (
+        T("nebeží – appka ju spustí sama na čas prekladu") if translate_ollama_wanted(status) else T("nebeží"))
     if program:
-        found = (T("verzia %s") % version + " – " if version else "") + program + " · " + (T("beží") if running else T("nebeží"))
+        found = (T("verzia %s") % version + " – " if version else "") + program + " · " + state_text
     elif running:
         found = T("beží na tomto počítači")
     hint = translate_install_command() + (" " + T("alebo") + " https://ollama.com" if not ON_WINDOWS else " (https://ollama.com)")
@@ -28478,6 +28628,8 @@ def main() -> int:
         app.setEffectEnabled(Qt.UIEffect.UI_AnimateCombo, False)
     app.aboutToQuit.connect(release_clipboard)
     app.aboutToQuit.connect(lambda: delete_finished_portable_logs())
+    app.aboutToQuit.connect(rsc_translate.ollama_shutdown_all)   # Ollama, ktorú spustila appka, sa zastaví pri skončení
+    rsc_translate.ollama_host().add_listener(lambda _state: TRANSLATE_CACHE.update(time=0.0))   # po spustení či zastavení Ollamy sa stav zistí nanovo
     app.message_box_fit = MessageBoxFit(app)
     app.installEventFilter(app.message_box_fit)
     if ON_WINDOWS:

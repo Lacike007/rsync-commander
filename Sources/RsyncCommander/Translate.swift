@@ -45,6 +45,13 @@ enum Translate {
         set { UserDefaults.standard.set(newValue, forKey: "translateTone") }
     }
 
+    /// Nastavenia → AI → Preklad: spúšťať Ollamu na čas prekladu a po ňom ju zastaviť (predvolene áno). Zastaví sa vždy len tá,
+    /// ktorú spustila appka; Ollama, ktorú spustil používateľ sám, ostáva.
+    static var autoOllama: Bool {
+        get { UserDefaults.standard.object(forKey: "translateOllamaAuto") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "translateOllamaAuto") }
+    }
+
     static let extensions: Set<String> = ["srt", "vtt", "txt", "md", "markdown", "docx", "odt", "epub"]
     /// Filmy (titulky z vybranej textovej stopy), PDF a obrázky (text dokumentu); zhodu s jadrom kontroluje --translate-selftest.
     static let filmExtensions: Set<String> = ["mkv", "mks", "webm"]
@@ -248,6 +255,12 @@ struct TranslateStatus: Equatable {
     var catalog: [CatalogItem] = []
     /// Pomocník (Python, rscc.py) sa nedal spustiť – to nie je „Ollama nebeží“; krátky text do ponuky.
     var engineProblem: String?
+    /// Program `ollama` je nájdený, takže ho appka vie spustiť sama; `appOnly`: je nainštalovaná len aplikácia (tú appka nespúšťa).
+    var canStart = false
+    var appOnly = false
+
+    /// Ollama nebeží, no appka ju na čas prekladu spustí sama (program je nájdený a nastavenie to dovoľuje).
+    var autoStartable: Bool { state == "not_running" && canStart && Translate.autoOllama && engineProblem == nil }
 
     var isReady: Bool { state == "ready" }
 
@@ -272,6 +285,8 @@ struct TranslateStatus: Equatable {
     static func from(_ body: [String: Any]) -> TranslateStatus {
         var s = TranslateStatus()
         if let state = body["state"] as? String, ["not_running", "missing", "ready"].contains(state) { s.state = state }
+        s.canStart = (body["can_start"] as? Bool) == true
+        s.appOnly = (body["app_only"] as? Bool) == true
         s.model = (body["model"] as? String).map { FileInfo.clean($0, limit: 120) }.flatMap { $0.isEmpty ? nil : $0 }
         s.installed = names(body["installed"])
         s.skippedCloud = names(body["skipped_cloud"])
@@ -352,6 +367,8 @@ enum TranslateEvent: Equatable {
     /// Chýba MKVToolNix (film sa nedá prečítať): appka ponúkne Pomocné nástroje.
     case missingTool(path: String, message: String)
     case failed(path: String, cancelled: Bool, message: String, saved: (done: Int, total: Int)?, isPartial: Bool)
+    /// Stav Ollamy spustenej appkou: starting, started_by_us, external, stopping, stopped, alebo failed (s textom).
+    case ollama(state: String, cancelled: Bool, message: String)
     case error(String)
 
     static func == (lhs: TranslateEvent, rhs: TranslateEvent) -> Bool { String(describing: lhs) == String(describing: rhs) }
@@ -403,6 +420,10 @@ enum TranslateEvent: Equatable {
             return .failed(path: path, cancelled: (body["cancelled"] as? Bool) == true,
                            message: FileInfo.clean((body["message"] as? String) ?? "", limit: 300), saved: saved.map { (done: $0.0, total: $0.1) },
                            isPartial: (body["partial"] as? Bool) == true)
+        case "ollama":
+            let state = (body["state"] as? String) ?? ""
+            guard ["starting", "started_by_us", "external", "stopping", "stopped", "failed"].contains(state) else { return nil }
+            return .ollama(state: state, cancelled: (body["cancelled"] as? Bool) == true, message: FileInfo.clean((body["message"] as? String) ?? "", limit: 300))
         case "error":
             return .error(FileInfo.clean((body["message"] as? String) ?? "", limit: 300))
         default:
@@ -433,6 +454,7 @@ struct TranslateOptions {
         if let track = tracks[path] { r["track"] = track }
         if let tone { r["tone"] = tone }
         if let glossary { r["glossary"] = glossary }
+        r["auto"] = Translate.autoOllama
         return r
     }
 }
@@ -499,6 +521,46 @@ final class TranslateController {
     private final class Batch { var failed = false }
     private var queue: [Pending] = []
     private var current: (pending: Pending, connection: TranslateConnection)?
+    /// Fronta drží Ollamu (OllamaKeeper), kým sú v nej preklady; po poslednom sa uvoľní a naša Ollama sa o chvíľu zastaví.
+    private var leaseHeld = false
+    private var lastTask: ShredTask?
+    private var ollamaRow: (task: ShredTask, text: String?)?
+
+    init() {
+        NotificationCenter.default.addObserver(forName: OllamaKeeper.changed, object: nil, queue: .main) { [weak self] _ in self?.refreshOllamaRow() }
+    }
+
+    /// Zabudnutý stav (po spustení alebo zastavení Ollamy je iný).
+    func invalidate() { cache = cache.map { (Date.distantPast, $0.status) } }   // starý stav sa ukáže, no obnoví sa na pozadí
+
+    private func endLeaseIfIdle() {
+        guard leaseHeld, current == nil, queue.isEmpty else { return }
+        leaseHeld = false
+        OllamaKeeper.shared.release()
+        if let task = lastTask, OllamaKeeper.shared.stopsSoon, ollamaRow == nil, case .succeeded = task.state, task.extraAction == nil {
+            ollamaRow = (task, task.resultText)
+        }
+        refreshOllamaRow()
+    }
+
+    /// Posledný hotový preklad ukáže, že Ollama sa o chvíľu zastaví, a nechá používateľa rozhodnúť (Nechať bežať / Zastaviť teraz).
+    private func refreshOllamaRow() {
+        guard let row = ollamaRow else { return }
+        let keeper = OllamaKeeper.shared
+        let base = (row.text.map { $0 + " · " } ?? "")
+        if keeper.stopsSoon {
+            row.task.resultText = base + L("Ollama sa o chvíľu zastaví.")
+            row.task.extraAction = (L("Nechať bežať"), { keeper.keepRunning() })
+        } else if keeper.runsByUs && keeper.kept {
+            row.task.resultText = base + L("Ollama beží, kým appku neukončíte.")
+            row.task.extraAction = (L("Zastaviť teraz"), { keeper.stopNow() })
+        } else {
+            row.task.resultText = row.text
+            row.task.extraAction = nil
+            ollamaRow = nil
+        }
+        NotificationCenter.default.post(name: ShredTasks.changed, object: row.task)
+    }
 
     // MARK: Stav Ollamy
 
@@ -610,7 +672,10 @@ final class TranslateController {
     // MARK: Fronta úloh
 
     /// Zaradí súbory do Prenosov (jeden riadok na súbor). `done` dostane cesty vzniknutých súborov (hlavné vlákno).
-    func enqueue(paths: [String], options: TranslateOptions, done: @escaping ([String]) -> Void) {
+    func enqueue(paths: [String], options: TranslateOptions, holdsLease: Bool = false, done: @escaping ([String]) -> Void) {
+        if holdsLease {   // dialóg už Ollamu zabezpečil: tento zámok preberá fronta (druhý sa vráti)
+            if leaseHeld { OllamaKeeper.shared.release() } else { leaseHeld = true }
+        }
         let batch = Batch()
         for path in paths {
             let task = ShredTask(title: L("Prekladám: „\((path as NSString).lastPathComponent)“"), total: 100)
@@ -631,6 +696,7 @@ final class TranslateController {
             queue.remove(at: index)
             pending.task.state = .cancelled
             NotificationCenter.default.post(name: ShredTasks.changed, object: pending.task)
+            endLeaseIfIdle()
         } else if let current, current.pending.task === pending.task {
             pending.task.note = L("Ruším…")
             current.connection.cancel()
@@ -639,7 +705,8 @@ final class TranslateController {
     }
 
     private func startNext() {
-        guard current == nil, !queue.isEmpty else { return }
+        guard current == nil else { return }
+        guard !queue.isEmpty else { return endLeaseIfIdle() }
         let pending = queue.removeFirst()
         let task = pending.task
         if pending.batch.failed {
@@ -667,7 +734,10 @@ final class TranslateController {
             case .progress(_, _, _, let percent, let eta, let last):
                 guard task.isActive else { return }
                 task.done = Int64(percent)
-                if !task.isCancelled { task.note = Translate.progressNote(percent: percent, eta: eta, last: last) }
+                if !task.isCancelled {
+                    task.note = Translate.progressNote(percent: percent, eta: eta, last: last)
+                        + (OllamaKeeper.shared.runsByUs ? " · " + L("Ollama spustená appkou") : "")
+                }
                 NotificationCenter.default.post(name: ShredTasks.changed, object: task)
             case .finished(_, let output, let warning):
                 finished = true
@@ -765,6 +835,7 @@ final class TranslateController {
         connection.onExit = nil
         connection.close()
         current = nil
+        lastTask = pending.task
         NotificationCenter.default.post(name: ShredTasks.changed, object: pending.task)
         if !outputs.isEmpty { pending.done(outputs) }
         startNext()
@@ -778,6 +849,7 @@ final class TranslateController {
         connection?.onExit = nil
         connection?.close()
         current = nil
+        lastTask = pending.task
         NotificationCenter.default.post(name: ShredTasks.changed, object: pending.task)
         // Jedno hlásenie na dávku: ďalšie súbory sa preskočia (zlyhali by rovnako).
         let alert = NSAlert()
@@ -843,6 +915,133 @@ final class TranslateController {
     /// súborov (appka sa už pred ukončením pýta na bežiace úlohy); po lehote ho zabije SIGKILL (stav je aj tak uložený po každej požiadavke).
     func shutdownForQuit() {
         current?.connection.killNow()
+    }
+}
+/// Ollama spustená appkou na čas prekladu: jedno trvalé spojenie s jadrom (`rscc translate-serve`) ju drží, kým ju appka potrebuje
+/// (dialóg Preložiť…, front prekladov), a po poslednom preklade ju jadro po krátkej výdrži zastaví. Zastaví sa LEN tá, ktorú spustila
+/// appka (jadro to hlási ako started_by_us); Ollama, ktorú spustil používateľ, ostáva. Pri ukončení appky sa zastaví hneď.
+final class OllamaKeeper {
+    static let shared = OllamaKeeper()
+    static let changed = Notification.Name("OllamaKeeperChanged")
+
+    enum State: Equatable { case idle, starting, external, ours, stopping }
+    private(set) var state: State = .idle { didSet { if state != oldValue { notify() } } }
+    /// „Nechať bežať“: naša Ollama sa nezastaví po preklade, až pri ukončení appky.
+    private(set) var kept = false
+    private var refs = 0
+    private var connection: TranslateConnection?
+    private var waiters: [(Bool, String) -> Void] = []
+
+    /// Len pre testy: iné spojenie namiesto `rscc translate-serve` (rovnako ako TranslateConnection.testCommand).
+    var isHeld: Bool { refs > 0 }
+    /// Ollama beží a spustila ju appka.
+    var runsByUs: Bool { state == .ours }
+    /// Po poslednom preklade: naša Ollama sa o chvíľu zastaví (kým ju používateľ nenechá bežať).
+    var stopsSoon: Bool { state == .ours && refs == 0 && !kept }
+
+    private func notify() {
+        TranslateController.shared.invalidate()
+        NotificationCenter.default.post(name: Self.changed, object: nil)
+    }
+
+    /// Zabezpečí bežiacu Ollamu (spustí ju, ak treba a ak to dovoľuje nastavenie). `done(true, "")` = beží a držíme ju (po skončení
+    /// treba zavolať `release()`); `done(false, text)` = nepodarilo sa, nič sa nedrží.
+    func acquire(done: @escaping (Bool, String) -> Void) {
+        refs += 1
+        if connection == nil || connection?.isRunning != true {
+            guard let fresh = TranslateConnection() else {
+                refs -= 1
+                return done(false, TerminalCommand.script == nil ? L("Chýba súčasť aplikácie (rscc.py).")
+                            : L("Chýba Python 3 – nainštalujte ho (brew install python alebo xcode-select --install) a skúste znova."))
+            }
+            fresh.onEvent = { [weak self, weak fresh] event in
+                guard let self, let fresh, self.connection === fresh, case .ollama(let state, _, let message) = event else { return }
+                self.handle(state: state, message: message)
+            }
+            fresh.onExit = { [weak self, weak fresh] in
+                guard let self, let fresh, self.connection === fresh else { return }
+                self.connection = nil
+                self.state = .idle
+                self.kept = false
+                let list = self.waiters
+                self.waiters = []
+                self.refs = 0
+                list.forEach { $0(false, L("Jadro prekladu skončilo bez výsledku.")) }
+            }
+            do { try fresh.launch() } catch {
+                refs -= 1
+                return done(false, L("Jadro prekladu sa nepodarilo spustiť: ") + error.localizedDescription)
+            }
+            connection = fresh
+        }
+        waiters.append(done)
+        connection?.send(["cmd": "ollama_acquire", "auto": Translate.autoOllama])
+    }
+
+    private func handle(state new: String, message: String) {
+        switch new {
+        case "starting": state = .starting
+        case "started_by_us": state = .ours; resolve(true, "")
+        case "external": state = .external; resolve(true, "")
+        case "stopping": state = .stopping
+        case "stopped":
+            state = .idle
+            kept = false
+            if refs == 0 { closeConnection() }
+        case "failed":
+            state = .idle
+            refs = max(0, refs - waiters.count)
+            resolve(false, message.isEmpty ? L("Ollamu sa nepodarilo spustiť.") : message)
+            if refs == 0 { closeConnection() }
+        default: break
+        }
+    }
+
+    private func resolve(_ ok: Bool, _ message: String) {
+        let list = waiters
+        waiters = []
+        list.forEach { $0(ok, message) }
+    }
+
+    private func closeConnection() {
+        guard let old = connection else { return }
+        connection = nil
+        old.onEvent = nil
+        old.onExit = nil
+        old.close()
+    }
+
+    /// Úloha Ollamu už nepotrebuje. Naša Ollama sa po krátkej výdrži zastaví (jadro), cudzia sa nechá bežať a spojenie sa zavrie.
+    func release() {
+        guard refs > 0 else { return }
+        refs -= 1
+        guard refs == 0 else { return }
+        if state == .ours || state == .stopping || state == .starting {
+            connection?.send(["cmd": "ollama_release"])
+            notify()
+        } else {
+            kept = false
+            closeConnection()
+            state = .idle
+        }
+    }
+
+    func keepRunning() {
+        guard state == .ours else { return }
+        kept = true
+        connection?.send(["cmd": "ollama_keep"])
+        notify()
+    }
+
+    func stopNow() {
+        kept = false
+        connection?.send(["cmd": "ollama_stop"])
+        notify()
+    }
+
+    /// Pri ukončení appky: spojenie dostane SIGTERM a jadro naše Ollamu zastaví.
+    func shutdownForQuit() {
+        connection?.killNow()
     }
 }
 #endif
