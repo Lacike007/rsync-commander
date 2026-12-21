@@ -99,6 +99,7 @@ PICTURE_SUBTITLES = ("S_HDMV/PGS", "S_VOBSUB", "S_DVBSUB")
 MAX_SUBTITLE_BYTES = 8 << 20     # rozbalené titulky
 MAX_PDF_BYTES = 200 << 20
 MAX_IMAGE_BYTES = 100 << 20
+MAX_IMAGE_TOTAL_PIXELS = 400_000_000   # súčet všetkých strán viacstránkového TIFF
 MAX_IMAGE_PIXELS = 100_000_000   # ~100 Mpx: väčší obrázok by tesseract rozbalil do gigabajtov pamäte
 MAX_EXTRACT_SECONDS = 1800.0     # mkvextract jednej stopy (čítanie celého filmu z pomalého disku môže trvať)
 PDF_CHILD_MEMORY = 3 << 29       # 1,5 GiB (RLIMIT_AS) pre podproces s pypdf
@@ -456,15 +457,56 @@ def ocr_languages(tool: str, source: str | None = None, ui: str | None = None) -
     return "+".join(chosen[:4]) or "eng"
 
 
-def image_size(path: str) -> tuple[int, int] | None:
-    """Rozmery (šírka, výška) PNG, JPEG alebo TIFF z hlavičky, bez dekódovania obrázka; None, keď to nie je jeden z týchto formátov
-    alebo je hlavička poškodená."""
+MAX_TIFF_IMAGES = 64
+
+
+def _tiff_sizes(stream, head: bytes) -> list[tuple[int, int]] | None:
+    """Všetky IFD klasického TIFF (cez odkaz na ďalší IFD, so strážou proti slučke a počtom); inak None."""
+    import struct
+    end = "<" if head[:2] == b"II" else ">"
+    offset = struct.unpack(end + "I", head[4:8])[0]
+    seen: set[int] = set()
+    sizes: list[tuple[int, int]] = []
+    while offset:
+        if offset in seen or len(sizes) >= MAX_TIFF_IMAGES:
+            return None
+        seen.add(offset)
+        stream.seek(offset)
+        count = struct.unpack(end + "H", stream.read(2))[0]
+        found: dict[int, int] = {}
+        for _ in range(min(count, 512)):
+            entry = stream.read(12)
+            if len(entry) < 12:
+                return None
+            tag, kind = struct.unpack(end + "HH", entry[:4])
+            if tag in (256, 257):
+                if kind == 3:
+                    found[tag] = struct.unpack(end + "H", entry[8:10])[0]
+                elif kind == 4:
+                    found[tag] = struct.unpack(end + "I", entry[8:12])[0]
+                else:
+                    return None
+        if 256 not in found or 257 not in found:
+            return None
+        sizes.append((found[256], found[257]))
+        if count > 512:
+            return None
+        nxt = stream.read(4)
+        if len(nxt) < 4:
+            return None
+        offset = struct.unpack(end + "I", nxt)[0]
+    return sizes or None
+
+
+def image_sizes(path: str) -> list[tuple[int, int]] | None:
+    """Rozmery (šírka, výška) každého obrazu PNG, JPEG alebo TIFF (TIFF môže mať viac strán, tesseract číta všetky) z hlavičiek, bez
+    dekódovania; None, keď to nie je jeden z týchto formátov, hlavička je poškodená alebo neobvyklá (BigTIFF, slučka, priveľa strán)."""
     import struct
     try:
         with open(path, "rb") as stream:
             head = stream.read(32)
             if head[:8] == b"\x89PNG\r\n\x1a\n" and head[12:16] == b"IHDR":
-                return struct.unpack(">II", head[16:24])
+                return [struct.unpack(">II", head[16:24])]
             if head[:2] == b"\xff\xd8":
                 stream.seek(2)
                 for _ in range(2000):   # značky ide skúmať po jednej; hlavička bez rozmerov sa vzdá
@@ -485,36 +527,25 @@ def image_size(path: str) -> tuple[int, int] | None:
                         if len(body) < 5:
                             return None
                         height, width = struct.unpack(">HH", body[1:5])
-                        return width, height
+                        return [(width, height)]
                     if code == 0xDA:
                         return None
                     stream.seek(max(0, length - 2), 1)
                 return None
             if head[:4] in (b"II*\x00", b"MM\x00*"):
-                end = "<" if head[:2] == b"II" else ">"
-                stream.seek(struct.unpack(end + "I", head[4:8])[0])
-                count = struct.unpack(end + "H", stream.read(2))[0]
-                found: dict[int, int] = {}
-                for _ in range(min(count, 512)):
-                    entry = stream.read(12)
-                    if len(entry) < 12:
-                        break
-                    tag, kind = struct.unpack(end + "HH", entry[:4])
-                    if tag in (256, 257):
-                        found[tag] = struct.unpack(end + "H", entry[8:10])[0] if kind == 3 else struct.unpack(end + "I", entry[8:12])[0]
-                if 256 in found and 257 in found:
-                    return found[256], found[257]
+                return _tiff_sizes(stream, head)
     except (OSError, struct.error):
         pass
     return None
 
 
 def check_image_size(path: str) -> None:
-    """Obrázok s neznámou hlavičkou alebo nad MAX_IMAGE_PIXELS sa odmietne ešte pred spustením tesseractu (kompresná bomba)."""
-    size = image_size(path)
-    if size is None:
+    """Obrázok s neznámou hlavičkou, ktorýkoľvek jeho obraz nad MAX_IMAGE_PIXELS alebo súčet všetkých nad MAX_IMAGE_TOTAL_PIXELS sa
+    odmietne ešte pred spustením tesseractu (kompresná bomba)."""
+    sizes = image_sizes(path)
+    if not sizes:
         raise MediaError(T("Formát „%s“ tu rozpoznávanie textu nečíta.") % os.path.splitext(path)[1].lower())
-    if size[0] * size[1] > MAX_IMAGE_PIXELS:
+    if any(w * h > MAX_IMAGE_PIXELS for w, h in sizes) or sum(w * h for w, h in sizes) > MAX_IMAGE_TOTAL_PIXELS:
         raise MediaError(T("Obrázok má priveľa bodov (najviac %d miliónov).") % (MAX_IMAGE_PIXELS // 1_000_000))
 
 
@@ -531,13 +562,25 @@ MAX_STDERR = 64 << 10
 PIPE_GRACE = 1.0   # po skončení vedúceho procesu toľko sekúnd sa ešte čaká na koniec výstupu, potom sa zabije skupina
 
 
-def _run(command: list[str], timeout: float, cancel: threading.Event | None, max_out: int = MAX_TEXT_BYTES * 2):
+TOOL_MEMORY = 4 << 30   # RLIMIT_AS pre tesseract, pdftoppm a pdftotext (POSIX; macOS ho nevynucuje, Windows nemá)
+
+
+def _limit_memory() -> None:
+    try:
+        import resource
+        resource.setrlimit(resource.RLIMIT_AS, (TOOL_MEMORY, TOOL_MEMORY))
+    except (ImportError, ValueError, OSError):
+        pass
+
+
+def _run(command: list[str], timeout: float, cancel: threading.Event | None, max_out: int = MAX_TEXT_BYTES * 2, memory: bool = False):
     """Spustí nástroj s OHRANIČENÝM výstupom: stdout sa číta po kúskoch a keď prekročí `max_out`, celá skupina procesov sa hneď
     zabije (hostilné PDF nemôže vyrobiť gigabajty textu v pamäti); stderr sa drží len do MAX_STDERR, zvyšok sa zahodí.
     Vracia CompletedProcess s textom; čas a zrušenie zabíjajú skupinu rovnako."""
     group = {} if ON_WINDOWS else {"start_new_session": True}
     try:
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group, **NO_WINDOW)
+        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **group, **NO_WINDOW,
+                                   **({"preexec_fn": _limit_memory} if memory and not ON_WINDOWS else {}))
     except OSError as error:
         raise MediaError(T("Rozpoznanie textu zlyhalo: %s") % error) from None
     box: dict = {"out": bytearray(), "err": bytearray(), "over": False}
@@ -605,7 +648,7 @@ class Ocr:
         remaining = self.deadline - time.monotonic()
         if remaining <= 0:
             raise MediaError(T("Rozpoznanie textu trvalo príliš dlho."))
-        done = _run([self.tool, os.path.abspath(path), "stdout", "-l", self.languages], min(OCR_PAGE_TIMEOUT, remaining), self.cancel, MAX_TEXT_BYTES)
+        done = _run([self.tool, os.path.abspath(path), "stdout", "-l", self.languages], min(OCR_PAGE_TIMEOUT, remaining), self.cancel, MAX_TEXT_BYTES, memory=True)
         if done.returncode != 0:
             raise MediaError(T("Rozpoznanie textu zlyhalo: %s") % (done.stderr or "").strip()[-400:])
         return done.stdout.strip()
@@ -621,7 +664,7 @@ def _pdf_text_layer(path: str, cancel: threading.Event | None) -> list[str] | No
     if pages is not None and pages > MAX_PAGES:
         raise MediaError(T("PDF má priveľa strán (najviac %d).") % MAX_PAGES)
     # -l: nikdy viac než MAX_PAGES + 1 strán (aj keď pdfinfo chýba); výstup je ohraničený v _run
-    done = _run([tool, "-layout", "-f", "1", "-l", str(MAX_PAGES + 1), "--", os.path.abspath(path), "-"], TOOL_TIMEOUT, cancel)
+    done = _run([tool, "-layout", "-f", "1", "-l", str(MAX_PAGES + 1), "--", os.path.abspath(path), "-"], TOOL_TIMEOUT, cancel, memory=True)
     if done.returncode != 0:
         raise MediaError(rsc_pdf._pdf_error_text(path))
     texts = split_pages(done.stdout)
@@ -721,7 +764,7 @@ def _render_page(path: str, number: int, folder: str, cancel: threading.Event | 
         return None
     prefix = os.path.join(folder, f"p{number}")
     done = _run([tool, "-scale-to", RENDER_SIZE, "-f", str(number), "-l", str(number), "-png", "--", os.path.abspath(path), prefix],
-                TOOL_TIMEOUT, cancel)
+                TOOL_TIMEOUT, cancel, memory=True)
     if done.returncode != 0:
         return None
     found = [n for n in os.listdir(folder) if n.startswith(f"p{number}-") and n.endswith(".png")]

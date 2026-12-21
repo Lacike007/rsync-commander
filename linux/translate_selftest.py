@@ -2115,16 +2115,38 @@ def tiff_header(width: int, height: int, big: bool = False) -> bytes:
     import struct
     end = ">" if big else "<"
     entries = struct.pack(end + "HHII", 256, 4, 1, width) + struct.pack(end + "HHHH", 257, 3, 1, height) [:8] + struct.pack(end + "HH", height, 0)
-    return (b"MM\x00*" if big else b"II*\x00") + struct.pack(end + "I", 8) + struct.pack(end + "H", 2) + entries
+    return (b"MM\x00*" if big else b"II*\x00") + struct.pack(end + "I", 8) + struct.pack(end + "H", 2) + entries + b"\0\0\0\0"
+def tiff_pages(sizes: list[tuple[int, int]], loop: bool = False) -> bytes:
+    """Klasický little-endian TIFF s viac IFD (každý len šírka a výška) a prípadnou slučkou na prvý IFD."""
+    import struct
+    data = b"II*\x00" + struct.pack("<I", 8)
+    for number, (w, h) in enumerate(sizes):
+        here = 8 + number * 30
+        nxt = here + 30 if number + 1 < len(sizes) else (8 if loop else 0)
+        data += struct.pack("<H", 2) + struct.pack("<HHII", 256, 4, 1, w) + struct.pack("<HHII", 257, 4, 1, h) + struct.pack("<I", nxt)
+    return data
 pics = folder("pics")
+(pics / "multi-ok.tif").write_bytes(tiff_pages([(100, 100), (200, 200)]))
+(pics / "multi-bomb.tif").write_bytes(tiff_pages([(10, 10), (60000, 60000)]))
+(pics / "multi-sum.tif").write_bytes(tiff_pages([(9000, 9000)] * 6))
+(pics / "loop.tif").write_bytes(tiff_pages([(10, 10), (20, 20)], loop=True))
+(pics / "many.tif").write_bytes(tiff_pages([(10, 10)] * 100))
+(pics / "bigtiff.tif").write_bytes(b"II+\x00\x08\x00\x00\x00" + b"\x10" + b"\0" * 16)
+for name, ok in (("multi-ok.tif", True), ("multi-bomb.tif", False), ("multi-sum.tif", False), ("loop.tif", False), ("many.tif", False), ("bigtiff.tif", False)):
+    try:
+        media.check_image_size(str(pics / name))
+        got = True
+    except media.MediaError:
+        got = False
+    check(got == ok, f"TIFF {name}: {'prejde' if ok else 'sa odmietne'} (všetky IFD, slučka, počet, BigTIFF)")
 (pics / "ok.png").write_bytes(png_header(1000, 800))
 (pics / "bomb.png").write_bytes(png_header(20000, 20000))
 (pics / "bomb.tif").write_bytes(tiff_header(60000, 60000))
 (pics / "ok-be.tif").write_bytes(tiff_header(100, 100, True))
 (pics / "weird.png").write_bytes(b"GIF89a" + b"\0" * 20)
 (pics / "trunc.jpg").write_bytes(b"\xff\xd8\xff\xe0\x00\x10")
-check(media.image_size(str(pics / "ok.png")) == (1000, 800) and media.image_size(str(pics / "ok-be.tif")) == (100, 100)
-      and media.image_size(str(pics / "bomb.tif")) == (60000, 60000) and media.image_size(str(pics / "weird.png")) is None and media.image_size(str(pics / "trunc.jpg")) is None,
+check(media.image_sizes(str(pics / "ok.png")) == [(1000, 800)] and media.image_sizes(str(pics / "ok-be.tif")) == [(100, 100)]
+      and media.image_sizes(str(pics / "bomb.tif")) == [(60000, 60000)] and media.image_sizes(str(pics / "weird.png")) is None and media.image_sizes(str(pics / "trunc.jpg")) is None,
       "obrázok: rozmery PNG/TIFF z hlavičky, neznámy formát a odrezaný súbor sú None")
 for name, ok in (("ok.png", True), ("bomb.png", False), ("bomb.tif", False), ("weird.png", False), ("trunc.jpg", False)):
     try:

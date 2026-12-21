@@ -274,11 +274,18 @@ enum QuickActions {
             throw OCRFailure(message: L("„\(name)“ sa nedá otvoriť ako obrázok."))
         }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
-        if limits {   // rozmery z hlavičky, ešte pred dekódovaním: kompresná bomba by inak zaplnila pamäť
-            let width = (properties?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
-            let height = (properties?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
-            if width <= 0 || height <= 0 || width * height > Double(Translate.maxImagePixels) {
-                throw OCRFailure(message: L("Obrázok má priveľa bodov (najviac \(Translate.maxImagePixels / 1_000_000) miliónov)."))
+        if limits {   // rozmery každého obrazu (viacstránkový TIFF, HEIC, GIF) z hlavičky, ešte pred dekódovaním: kompresná bomba by zaplnila pamäť
+            let count = CGImageSourceGetCount(source)
+            var total = 0.0
+            if count < 1 || count > 64 { throw OCRFailure(message: L("„\(name)“ sa nedá otvoriť ako obrázok.")) }
+            for index in 0..<count {
+                let info = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]
+                let width = (info?[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
+                let height = (info?[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
+                total += width * height
+                if width <= 0 || height <= 0 || width * height > Double(Translate.maxImagePixels) || total > Double(Translate.maxImagePixels) * 4 {
+                    throw OCRFailure(message: L("Obrázok má priveľa bodov (najviac \(Translate.maxImagePixels / 1_000_000) miliónov)."))
+                }
             }
         }
         guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
