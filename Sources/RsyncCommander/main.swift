@@ -1351,6 +1351,12 @@ if (modeFlag("--tips-selftest") != nil) {
     check(Tips.decide(lastSeen: "3.5.0", current: "3.5.2", existingSettings: true, content: content) == .none, "záplata")
     check(Tips.decide(lastSeen: "3.4.0", current: "3.6.0", existingSettings: true, content: content) == .none, "nová verzia bez záznamov")
     check(Tips.decide(lastSeen: nil, current: "3.5.0", existingSettings: false, content: Tips.Content()) == .none, "bez kariet nič")
+    check(Tips.decide(lastSeen: nil, current: "3.5.0", existingSettings: true, content: content, pendingTour: true) == .tour, "prvý štart bol preskočený (súbory) → ďalší štart ukáže tour")
+    check(Tips.decide(lastSeen: "3.6.0", current: "3.5.0", existingSettings: true, content: content) == .none
+          && Tips.decide(lastSeen: "3.5.0", current: "3.4.0", existingSettings: true, content: content) == .none, "návrat na staršiu verziu neukáže Čo je nové")
+    check(Tips.shouldMarkPending(lastSeen: nil, existingSettings: false, pendingTour: false) && !Tips.shouldMarkPending(lastSeen: nil, existingSettings: true, pendingTour: false)
+          && !Tips.shouldMarkPending(lastSeen: "3.5.0", existingSettings: false, pendingTour: false) && !Tips.shouldMarkPending(lastSeen: nil, existingSettings: false, pendingTour: true),
+          "poznačenie „tour čaká“ len na úplne prvom štarte")
     _ = NSApplication.shared
     if let rep = TipsWindow.snapshot(cards: content.tour, index: 0), let png = rep.representation(using: .png, properties: [:]) {
         check(rep.pixelsWide >= 400 && rep.pixelsHigh >= 200, "okno s kartou sa vykreslí (\(rep.pixelsWide)×\(rep.pixelsHigh))")

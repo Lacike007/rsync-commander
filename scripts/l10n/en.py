@@ -1847,4 +1847,7 @@ EN = {
 "Rsync Commander – aktualizácia": "Rsync Commander – update",
 "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Done. Go back to Rsync Commander and choose Check Again.",
 "Aktualizácia zlyhala.": "The update failed.",
+"zisťujem verziu…": "checking version…",
+"Prebieha záloha Time Machine": "A Time Machine backup is running",
+"Time Machine: zisťujem…": "Time Machine: checking…",
 }

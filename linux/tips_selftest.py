@@ -36,4 +36,19 @@ check(t.decide("3.5.0", "3.5.0", True, data) == "none", "rovnaká verzia")
 check(t.decide("3.5.0", "3.5.2", True, data) == "none", "záplata")
 check(t.decide("3.4.0", "3.6.0", True, data) == "none", "nová verzia bez záznamov")
 check(t.decide(None, "3.5.0", False, {"tour": [], "whatsNew": {}}) == "none", "bez kariet nič")
+check(t.decide(None, "3.5.0", True, data, pending_tour=True) == "tour", "prvý štart bol preskočený (súbory v argumentoch) → ďalší štart ukáže tour")
+check(t.decide("3.6.0", "3.5.0", True, data) == "none" and t.decide("3.5.0", "3.4.0", True, data) == "none", "návrat na staršiu verziu neukáže Čo je nové")
+check(t.mark_pending(None, False, False) and not t.mark_pending(None, True, False) and not t.mark_pending("3.5.0", False, False)
+      and not t.mark_pending(None, False, True), "poznačenie „tour čaká“ len na úplne prvom štarte")
+import json, tempfile
+with tempfile.TemporaryDirectory() as folder:
+    corrupt = Path(folder) / "tips.json"
+    corrupt.write_text(json.dumps({"tour": ["x", 5, None, {"id": 3, "title": "t", "text": {"sk": 5, "en": "ok"}}],
+                                   "whatsNew": {"3.5.0": ["y", {"title": [], "text": {"sk": "a"}}], "3.6.0": "nie zoznam"}}))
+    loaded = t.load(corrupt)
+    check(len(loaded["tour"]) == 1 and isinstance(loaded["tour"][0]["title"], dict) and loaded["tour"][0]["text"] == {"en": "ok"},
+          "poškodený tips.json: nedictové karty sa zahodia, typy sú ošetrené")
+    check(isinstance(t.validate(loaded), list) and all(isinstance(c["id"], str) for c in loaded["tour"]), "poškodený tips.json: validate nepadne")
+    check(t.text(loaded["tour"][0]["title"], "sk") == "" and len(t.whats_new(loaded, "3.5.0")) == 1, "poškodený tips.json: text a whats_new nepadnú")
+    check(isinstance(t.validate({"tour": ["x"], "whatsNew": {"3.5.0": [1]}}), list), "validate zvládne aj ručne zostavené nedictové položky")
 sys.exit(1 if failed else 0)

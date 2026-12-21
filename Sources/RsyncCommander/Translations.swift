@@ -31,6 +31,12 @@ enum Translations {
             "Done. Go back to Rsync Commander and choose Check Again.",
         "Aktualizácia zlyhala.":
             "The update failed.",
+        "zisťujem verziu…":
+            "checking version…",
+        "Prebieha záloha Time Machine":
+            "A Time Machine backup is running",
+        "Time Machine: zisťujem…":
+            "Time Machine: checking…",
         "mkvmerge nevrátil čitateľný zoznam stôp.":
             "mkvmerge did not return a readable list of tracks.",
         "Súbor nie je video ani zvuk vo formáte, ktorý mkvmerge pozná.":
@@ -3581,6 +3587,9 @@ enum Translations {
         "Rsync Commander – aktualizácia": "Rsync Commander – mise à jour",
         "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Terminé. Revenez dans Rsync Commander et choisissez Vérifier à nouveau.",
         "Aktualizácia zlyhala.": "La mise à jour a échoué.",
+        "zisťujem verziu…": "vérification de la version…",
+        "Prebieha záloha Time Machine": "Une sauvegarde Time Machine est en cours",
+        "Time Machine: zisťujem…": "Time Machine : vérification…",
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
         "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.": "\n\nIl n’y a pas de Corbeille sur le serveur – la suppression est irréversible.",
         "\n\nPriečinky sa zmažú aj s celým obsahom.": "\n\nLes dossiers sont supprimés avec tout leur contenu.",
@@ -5637,6 +5646,9 @@ enum Translations {
         "Rsync Commander – aktualizácia": "Rsync Commander – actualización",
         "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Hecho. Vuelva a Rsync Commander y elija Comprobar de nuevo.",
         "Aktualizácia zlyhala.": "La actualización falló.",
+        "zisťujem verziu…": "comprobando la versión…",
+        "Prebieha záloha Time Machine": "Hay una copia de Time Machine en curso",
+        "Time Machine: zisťujem…": "Time Machine: comprobando…",
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
         "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.": "\n\nEn el servidor no hay Papelera; la eliminación no se puede deshacer.",
         "\n\nPriečinky sa zmažú aj s celým obsahom.": "\n\nLas carpetas se eliminan junto con todo su contenido.",
@@ -7693,6 +7705,9 @@ enum Translations {
         "Rsync Commander – aktualizácia": "Rsync Commander – aktualizace",
         "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Hotovo. Vraťte se do Rsync Commanderu a dejte Zkontrolovat znovu.",
         "Aktualizácia zlyhala.": "Aktualizace selhala.",
+        "zisťujem verziu…": "zjišťuji verzi…",
+        "Prebieha záloha Time Machine": "Probíhá záloha Time Machine",
+        "Time Machine: zisťujem…": "Time Machine: zjišťuji…",
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
         "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.": "\n\nNa serveru Koš není – smazání nelze vrátit.",
         "\n\nPriečinky sa zmažú aj s celým obsahom.": "\n\nSložky se smažou i s celým obsahem.",
@@ -9749,6 +9764,9 @@ enum Translations {
         "Rsync Commander – aktualizácia": "Rsync Commander – aktualizacja",
         "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Gotowe. Wróć do Rsync Commandera i wybierz Sprawdź ponownie.",
         "Aktualizácia zlyhala.": "Aktualizacja nie powiodła się.",
+        "zisťujem verziu…": "sprawdzanie wersji…",
+        "Prebieha záloha Time Machine": "Trwa kopia Time Machine",
+        "Time Machine: zisťujem…": "Time Machine: sprawdzanie…",
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
         "\n\nNa serveri Kôš nie je – zmazanie sa nedá vrátiť.": "\n\nNa serwerze nie ma kosza – usunięcia nie można cofnąć.",
         "\n\nPriečinky sa zmažú aj s celým obsahom.": "\n\nFoldery są usuwane razem z całą zawartością.",

@@ -30,8 +30,19 @@ enum Dependencies {
         return nil
     }
 
+    /// Pozor: blokuje, kým sa neprečítajú verzie (každá najviac pár sekúnd). Z hlavného vlákna ho nevolať –
+    /// tam `show()` a `checkAtFirstLaunch()` zisťujú verzie na pozadí.
     static func tools() -> [Tool] {
         enrich(baseTools())
+    }
+
+    /// Nástroje s verziami: verzie sa čítajú na pozadí, výsledok príde na hlavné vlákno.
+    static func toolsInBackground(base: [Tool]? = nil, completion: @escaping ([Tool]) -> Void) {
+        let start = base
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = enrich(start ?? baseTools())
+            DispatchQueue.main.async { completion(result) }
+        }
     }
 
     /// Doplní verzie (súbežne, každá s časovým limitom), správcu balíkov a upozornenie „príliš stará“.
@@ -93,15 +104,40 @@ enum Dependencies {
         ]
     }
 
-    /// Okno s prehľadom. „Skontrolovať znova“ ho otvorí nanovo s čerstvým stavom.
+    /// Okno s prehľadom. Zobrazí sa hneď; verzie a správca balíkov sa dočítajú na pozadí a riadky sa doplnia.
+    /// „Skontrolovať znova“ ho otvorí nanovo s čerstvým stavom.
     static func show() {
+        let base = baseTools()
         let alert = NSAlert()
         alert.messageText = L("Pomocné nástroje")
-        let list = tools()
-        alert.informativeText = list.allSatisfy { $0.isFine }
-            ? L("Všetko, čo appka vie využiť, je nainštalované.")
-            : L("Appka funguje aj bez označených nástrojov, len niektoré funkcie budú obmedzené. Príkazy spustite v Termináli a potom dajte Skontrolovať znova.")
+        var handlers: [UpdateButtonHandler] = []
+        func fill(_ list: [Tool], pending: Bool) {
+            alert.informativeText = !pending && list.allSatisfy { $0.isFine }
+                ? L("Všetko, čo appka vie využiť, je nainštalované.")
+                : L("Appka funguje aj bez označených nástrojov, len niektoré funkcie budú obmedzené. Príkazy spustite v Termináli a potom dajte Skontrolovať znova.")
+            let built = grid(for: list, pending: pending)
+            handlers = built.handlers
+            alert.accessoryView = built.view
+        }
+        fill(base, pending: true)
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: L("Skontrolovať znova"))
+        NSApp.activate(ignoringOtherApps: true)
+        var closed = false
+        toolsInBackground(base: base) { list in
+            guard !closed else { return }
+            fill(list, pending: false)
+            alert.layout()
+        }
+        let answer = alert.runKeyed()
+        closed = true
+        withExtendedLifetime(handlers) {}
+        if answer == .alertSecondButtonReturn {
+            DispatchQueue.main.async { show() }
+        }
+    }
 
+    private static func grid(for list: [Tool], pending: Bool) -> (view: NSView, handlers: [UpdateButtonHandler]) {
         func label(_ text: String, small: Bool = false, bold: Bool = false, selectable: Bool = false) -> NSTextField {
             let field = NSTextField(wrappingLabelWithString: text)
             field.font = bold ? NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
@@ -128,7 +164,10 @@ enum Dependencies {
             var views: [NSView] = [label(tool.name, bold: true), label(tool.purpose, small: true),
                          label(state, small: tool.isFine, selectable: true)]
             if !tool.version.isEmpty { views.insert(label(L("Verzia") + " " + ToolUpdates.format(tool.version), small: true), at: 2) }
-            if tool.found != nil, let spec = ToolUpdates.spec(named: tool.name) {
+            else if pending, tool.path != nil, ToolUpdates.spec(named: tool.name) != nil {
+                views.insert(label(L("zisťujem verziu…"), small: true), at: 2)
+            }
+            if !pending, tool.found != nil, let spec = ToolUpdates.spec(named: tool.name) {
                 let handler = UpdateButtonHandler(tool: tool, spec: spec)
                 handlers.append(handler)
                 let button: NSButton
@@ -156,15 +195,7 @@ enum Dependencies {
         for index in 0..<rows.count { grid.row(at: index).yPlacement = .top }
         grid.layoutSubtreeIfNeeded()
         grid.setFrameSize(grid.fittingSize)
-        alert.accessoryView = grid
-        alert.addButton(withTitle: "OK")
-        alert.addButton(withTitle: L("Skontrolovať znova"))
-        NSApp.activate(ignoringOtherApps: true)
-        let answer = alert.runKeyed()
-        withExtendedLifetime(handlers) {}
-        if answer == .alertSecondButtonReturn {
-            DispatchQueue.main.async { show() }
-        }
+        return (grid, handlers)
     }
 
     /// Cieľ tlačidiel „Aktualizovať“ / „Otvoriť stránku“ v riadku nástroja.
@@ -182,7 +213,9 @@ enum Dependencies {
         guard !defaults.bool(forKey: "dependenciesShown") else { return }
         defaults.set(true, forKey: "dependenciesShown")
         // Homebrew samotný nie je dôvod – stačí, keď chýba nástroj, ktorý appka využije.
-        if tools().contains(where: { !$0.isFine && $0.name != "Homebrew" }) { show() }
+        toolsInBackground { list in
+            if list.contains(where: { !$0.isFine && $0.name != "Homebrew" }) { show() }
+        }
     }
 }
 #endif

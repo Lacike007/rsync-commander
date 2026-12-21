@@ -820,6 +820,25 @@ if not rc.ON_WINDOWS:
           "pomocné nástroje: príliš stará verzia Ghostscriptu sa ohlási")
     check(_fake[0].get("update_label") == "Otvoriť stránku" and not _fake[0].get("apt_package"),
           "pomocné nástroje: ručne nainštalovaný nástroj dostane Otvoriť stránku")
+    # Ukázaný príkaz je presne ten, ktorý sa spustí; dvojklik nespustí druhú aktualizáciu; zavreté okno ignoruje neskoré výsledky
+    _apt_tool = {"name": "qpdf", "spec": rc.rsc_toolupdates.SPECS["qpdf"], "apt_package": "qpdf"}
+    _shown, _run = rc.DependenciesDialog.update_commands(_apt_tool)
+    check(_shown is not None and (_run is None or _shown == _run) and "--no-remove" in _shown and "apt-get" in " ".join(_shown),
+          "pomocné nástroje: potvrdenie ukáže príkaz, ktorý sa naozaj spustí (apt-get, --no-remove)")
+    _dlg = rc.DependenciesDialog(window)
+    _dlg.update_qprocess = object()
+    _dlg.update_tool(_apt_tool)   # už beží aktualizácia: nesmie nič spustiť ani otvoriť okno
+    check(_dlg.update_busy(), "pomocné nástroje: počas aktualizácie je tlačidlo vypnuté / druhé spustenie sa ignoruje")
+    _dlg.update_qprocess = None
+    _before = list(_dlg._tools)
+    _dlg._closed = True
+    _dlg._apply_enrichment(_dlg._generation, [rc.rsc_toolupdates.Info() for _ in _dlg._items])
+    _dlg._apply_enrichment(_dlg._generation - 1, [])
+    check(_dlg._tools == _before, "pomocné nástroje: výsledok pre zavreté okno sa ignoruje")
+    _fake2 = [{"name": "Ghostscript", "purpose": "x", "found": str(_gs_old), "hint": "sudo apt install ghostscript"}]
+    _dlg2 = rc.DependenciesDialog(window)
+    _items2 = _dlg2.enrich_prepare(_fake2)
+    check(_fake2[0].get("pending") is True, "pomocné nástroje: kým verzia nie je známa, riadok je „zisťuje sa“")
 
 # Rýchly náhľad
 select(window.left, ["text.txt"])
@@ -6491,6 +6510,15 @@ _shred.state = "succeeded"
 check(not _mounts.used_by_transfer(str(_disk)) and not window.transfers.tasks_on(str(_disk)), "úlohy: po skončení disk nikto nedrží")
 window.warn = _real_warn
 window.transfers.clear_finished()
+# Vysunutie: ak zisťovanie súrodencov zlyhá výnimkou, disk sa uvoľní (inak by sa až do reštartu nedal vysunúť)
+_real_sibling, _real_single = window.left.sibling_volumes, window.left._eject_single
+_singles = []
+window.left.sibling_volumes = lambda root: (_ for _ in ()).throw(RuntimeError("lsblk zlyhal"))
+window.left._eject_single = lambda title, root: _singles.append(root)
+_eroot = str(base / "vysunutie-chyba")
+window.left.eject_volume("Disk", _eroot)
+check(wait(lambda: _eroot not in rc.Pane._ejecting and _singles == [_eroot]), "vysunutie: chyba zisťovania súrodencov disk neuzamkne (a vysunie sa sám zväzok)")
+window.left.sibling_volumes, window.left._eject_single = _real_sibling, _real_single
 
 # Rozdelenie a zmenšenie PDF sa dajú zrušiť (Zrušiť je zapnuté, nástroj dostane udalosť), ostatné rýchle akcie nie
 def _cancellable_work(cancel):

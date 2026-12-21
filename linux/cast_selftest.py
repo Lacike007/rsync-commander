@@ -757,7 +757,20 @@ with tempfile.TemporaryDirectory() as tmp_name:
     check(port_closed(port), "server: po stope už nepočúva")
     deny = rsc_cast.MediaServer(LOOP, items, peer_ok=lambda ip: False)
     deny.start()
-    check(http_request(deny.url(0))[0] == 403, "server: partner mimo siete = 403 (simulované)")
+    try:
+        http_request(deny.url(0))
+        closed_at_accept = False
+    except (http.client.HTTPException, OSError):
+        closed_at_accept = True
+    check(closed_at_accept, "server: partner mimo siete sa zavrie pri prijatí spojenia (bez odpovede)")
+    idle = socket.create_connection((LOOP, deny.port), timeout=5)
+    started = time.monotonic()
+    try:
+        data = idle.recv(10)   # nič nepošleme: server nesmie držať vlákno, spojenie sa zavrie hneď
+    except OSError:
+        data = b""
+    idle.close()
+    check(data == b"" and time.monotonic() - started < 3, "server: cudzí partner, ktorý nič nepošle, nedrží spojenie (nie 30 s)")
     try:
         http_request(deny.url(0), "POST", body=b"x" * 100)
         closed_quick = False
@@ -782,10 +795,18 @@ with tempfile.TemporaryDirectory() as tmp_name:
     foreign: list = []
     other = rsc_cast.MediaServer(LOOP, items, peer_ok=lambda ip: False, on_foreign=foreign.append)
     other.start()
-    bad_url = other.url(0).replace(other.token, "x" * len(other.token))
-    check(http_request(bad_url)[0] in (403, 404) and foreign == [], "server: zlý token z inej adresy = bez hlásenia")
-    check(http_request(other.url(0))[0] == 403 and foreign == [LOOP], "server: správny token z inej súkromnej adresy = 403 a jedno hlásenie")
-    check(http_request(other.url(0))[0] == 403 and foreign == [LOOP], "server: hlásenie sa nezopakuje")
+    public_only = rsc_cast.MediaServer(LOOP, items, peer_ok=lambda ip: False, on_foreign=foreign.append)
+    check(public_only._accept("8.8.8.8") is False and foreign == [], "server: verejná adresa sa zavrie bez hlásenia")
+    try:
+        http_request(other.url(0))
+    except (http.client.HTTPException, OSError):
+        pass
+    check(foreign == [LOOP], "server: súkromná cudzia adresa sa zavrie a nahlási sa jedenkrát")
+    try:
+        http_request(other.url(0))
+    except (http.client.HTTPException, OSError):
+        pass
+    check(foreign == [LOOP] and getattr(other, "_foreign_told", False), "server: hlásenie sa nezopakuje")
     other.stop()
     session_hint = rsc_cast.CastSession.__new__(rsc_cast.CastSession)
     session_hint._hint, session_hint.on_status = "", None

@@ -168,7 +168,17 @@ def whisper_pin(root: str = ROOT) -> str | None:
 
 
 def clean(text: str) -> str:
-    return text.replace("|", "/").replace("\n", " ")[:220].replace("@", "@\u200b")
+    """Text z OSV / advisory je cudzí: do tela GitHub issue ide len ako obyčajný text. Odstráni sa HTML, odkazy a obrázky Markdownu,
+    spätné apostrofy a zvýraznenie; #123 a @meno sa zneškodnia (inak by sa v issue odkazovalo na cudzie issue a označovali ľudia),
+    adresy URL sa nezmenia na odkazy a znak | by rozbil tabuľku."""
+    text = re.sub(r"[\x00-\x1f\x7f]+", " ", str(text))[:600]
+    text = re.sub(r"<[^>]*>?", " ", text)                       # HTML (aj neuzavretá značka)
+    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)       # [text](url) a ![alt](url) → text
+    text = re.sub(r"[`*_~\\\[\]<>]", "", text)                  # zvyšný Markdown
+    text = text.replace("|", "/").replace("://", ":\u200b//").replace("@", "@\u200b")
+    text = re.sub(r"#(?=\w)", "#\u200b", text)
+    text = re.sub(r"\bwww\.", "www\u200b.", text)
+    return re.sub(r"\s+", " ", text).strip()[:220]
 
 
 def osv_vulns(name: str, version: str, post=post_json) -> list[dict]:
@@ -303,6 +313,12 @@ def selftest() -> int:
         lines = []
         hits, failed = extra_section(lines, root, boom, boom)
         check("network failure flagged", failed and not hits)
+    hostile = clean("Fix [click](https://evil.example/x) ![i](http://t.example/p.png) see #123 and @octocat `rm -rf` <img src=x onerror=1> <script>x | **b** www.evil.example")
+    check("clean: no links, images, html, backticks",
+          not re.search(r"\]\(|!\[|<|>|`|\*\*|\||https?://", hostile) and "click" in hostile)
+    check("clean: #123 and @mention neutralised", "#\u200b123" in hostile and "@\u200boctocat" in hostile and "#123" not in hostile and "@octocat" not in hostile)
+    check("clean: bare URL is not autolinked", "://" not in hostile and "www." not in hostile)
+    check("clean: length capped", len(clean("a" * 1000)) <= 220 and "\n" not in clean("a\nb"))
     check("range ok", whisper_affected(">= b100, < b200", "b150") is True and whisper_affected(">= b100, < b200", "b250") is False)
     check("range unknown", whisper_affected("< 1.7.5", "b5907") is None and whisper_affected("", "b1") is None)
     for name in failures:

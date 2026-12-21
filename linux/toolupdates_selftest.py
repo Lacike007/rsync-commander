@@ -25,12 +25,14 @@ def check(ok: bool, what: str) -> None:
 
 
 def parse(name: str, text: str) -> tuple[int, ...]:
-    return tu.parse_version(text, tu.SPECS[name].pattern)
+    return tu.parse_version(text, tu.SPECS[name].pattern, tu.SPECS[name].reject)
 
 
 check(parse("Ghostscript", "10.04.0\n") == (10, 4, 0), "gs --version")
 check(parse("rsync", "rsync  version 3.4.1  protocol version 32\nCopyright") == (3, 4, 1), "rsync 3.4.1")
-check(parse("rsync", "openrsync: protocol version 29\nrsync version 2.6.9 compatible") == (2, 6, 9), "openrsync nezmätie")
+OPEN = "openrsync: protocol version 29\nrsync version 2.6.9 compatible"
+check(tu.is_openrsync(OPEN) and not tu.is_openrsync("rsync  version 3.4.1  protocol version 32"), "openrsync sa rozpozná")
+check(parse("rsync", OPEN) == (), "openrsync sa nehlási ako rsync 2.6.9 (ktorý by bol „príliš starý“)")
 check(parse("qpdf", "qpdf version 11.9.0\nRun") == (11, 9, 0), "qpdf")
 check(parse("ffmpeg", "ffmpeg version 7.1.1 Copyright") == (7, 1, 1) and parse("ffmpeg", "ffmpeg version n6.0 x") == (6, 0), "ffmpeg")
 check(parse("ffmpeg", "ffmpeg version N-12345-gabcdef Copyright") == (), "ffmpeg z gitu bez čísla = neznáma")
@@ -43,11 +45,8 @@ check(tu.is_too_old((9, 56, 1), gs.minimum) and not tu.is_too_old((10, 3, 1), gs
       "minimum Ghostscriptu")
 check(not tu.is_too_old((), gs.minimum) and not tu.is_too_old((1,), None), "neznáma verzia a bez minima nie je „príliš stará“")
 check(tu.format_version((10, 3, 1)) == "10.3.1", "formát verzie")
-try:
-    import rsc_pdf
-    check(gs.minimum == rsc_pdf.GS_MINIMUM, "minimum Ghostscriptu je rovnaké ako pravidlo v rsc_pdf")
-except ImportError:
-    pass
+import rsc_pdf  # noqa: E402 – chýbajúci import je chyba testu, nie dôvod porovnanie preskočiť
+check(gs.minimum == rsc_pdf.GS_MINIMUM, "minimum Ghostscriptu je rovnaké ako pravidlo v rsc_pdf")
 check(all(tu.https_only(s.url) for s in tu.SPECS.values()), "všetky stránky sú https")
 check(all(__import__("re").compile(s.pattern) for s in tu.SPECS.values()), "všetky výrazy sa dajú preložiť")
 
@@ -79,9 +78,11 @@ def no_dpkg(args, **kwargs):
 
 
 check(tu.apt_package_of("/usr/bin/qpdf", no_dpkg) is None, "apt: bez dpkg (iná distribúcia) nepadne")
-check(tu.apt_update_command("qpdf") == ["sudo", "apt", "install", "--only-upgrade", "qpdf"], "apt: zobrazený príkaz")
-check(tu.apt_run_command("qpdf", "/usr/bin/pkexec") == ["/usr/bin/pkexec", "/usr/bin/apt-get", "install", "--only-upgrade", "-y", "qpdf"],
-      "apt: príkaz pre pkexec")
+check(tu.apt_run_command("qpdf", "/usr/bin/pkexec") == ["/usr/bin/pkexec", "/usr/bin/apt-get", "install", "--only-upgrade", "--no-remove", "-y", "qpdf"],
+      "apt: príkaz pre pkexec (nič sa neodstráni)")
+check(tu.apt_update_command("qpdf", "/usr/bin/pkexec")[:1] + ["/usr/bin/apt-get"] + tu.apt_update_command("qpdf", "/usr/bin/pkexec")[2:]
+      == tu.apt_run_command("qpdf", "/usr/bin/pkexec") and tu.apt_update_command("qpdf")[:2] == ["pkexec", "apt-get"],
+      "apt: zobrazený príkaz je ten, čo sa spustí (pkexec apt-get …, --no-remove)")
 check(tu.apt_update_command("a b; rm -rf /") is None and tu.apt_run_command("--version", "/usr/bin/pkexec") is None, "apt: nebezpečný názov sa odmietne")
 
 # winget
@@ -117,6 +118,44 @@ if os.name == "posix":
         os.environ["GS_OPTIONS"] = "-dSAFER"
         check(tu.installed_version(gs, env_tool) == (10, 5, 0), "GS_* sa gs nepodáva")
         del os.environ["GS_OPTIONS"]
+        # tvrdšie spúšťanie: prázdny vstup, súkromný pracovný priečinok, minimálne prostredie
+        probe = make("probe", 'echo "10.0.1"; pwd >&2; read x && echo "STDIN:$x" >&2; echo "HOME=$HOME" >&2; echo "PP=${PYTHONPATH:-none}" >&2\n')
+        os.environ["PYTHONPATH"] = "/evil"
+        out = tu.run_bounded([probe, "--version"], 5)
+        del os.environ["PYTHONPATH"]
+        check(out.splitlines()[1:2] == ["/"] and "STDIN:" not in out and "PP=none" in out and "HOME=/nonexistent" in out,
+              "spustenie: cwd /, prázdny vstup, bez cudzích premenných")
+        # nástroj, čo ignoruje SIGTERM a drží rúru cez potomka, nezablokuje čítanie
+        stubborn = make("stubborn", "trap '' TERM\n(trap '' TERM; sleep 30) &\nsleep 30\n")
+        started = time.time()
+        check(tu.installed_version(gs, stubborn, timeout=1.0) == () and time.time() - started < 8, "nástroj ignorujúci SIGTERM sa ukončí (SIGKILL na skupinu)")
+        endless = make("endless", "while :; do echo 10.1.0 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; done\n")
+        started = time.time()
+        big = tu.run_bounded([endless], 5)
+        check(len(big) <= tu.OUTPUT_CAP and time.time() - started < 4, "nekonečný výstup sa zastaví na limite")
+        # cache aj pre neúspech
+        counter = os.path.join(folder, "count")
+        counted = make("counted", f'echo x >> "{counter}"\nexit 1\n')
+        cache: dict = {}
+        tu.installed_version(gs, counted, cache=cache)
+        tu.installed_version(gs, counted, cache=cache)
+        check(Path(counter).read_text().count("x") == 1, "neúspešné zisťovanie verzie sa v okne zapamätá")
+        lookups = tu.LookupCache()
+        calls: list[str] = []
+
+        def spy(args, **kwargs):
+            calls.append(args[2])
+            return Done(0, "qpdf: " + args[2] + "\n")
+        qpdf = make("qpdf", "echo 'qpdf version 11.9.0'\n")
+        real_prefixes = tu.APT_PREFIXES
+        tu.APT_PREFIXES = (os.path.realpath(folder),)
+        try:
+            first = lookups.gather([(tu.SPECS["qpdf"], qpdf)], run=spy)
+            second = lookups.gather([(tu.SPECS["qpdf"], qpdf)], run=spy)
+        finally:
+            tu.APT_PREFIXES = real_prefixes
+        check(first[0].version == (11, 9, 0) and first[0].package == "qpdf" and second[0].package == "qpdf" and len(calls) == 1,
+              "dpkg -S a verzia sa na jedno okno pýtajú len raz")
         res = tu.versions_for([(gs, old), (gs, env_tool)])
         check(res == [(9, 50, 1), (10, 5, 0)], "viac nástrojov súbežne, poradie zachované")
         check(tu.versions_for([]) == [], "prázdny zoznam")

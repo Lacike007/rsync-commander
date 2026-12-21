@@ -863,7 +863,13 @@ class MediaServer:
 
             do_POST = do_PUT = do_DELETE = do_PATCH = do_OPTIONS = do_CONNECT = do_TRACE = _deny
 
-        httpd = ThreadingHTTPServer((self.bind_ip, 0), Handler)
+        class Server(ThreadingHTTPServer):
+            def verify_request(self, request, client_address) -> bool:
+                # Cudzí partner sa zavrie už pri prijatí spojenia, bez vlákna a bez čakania na jeho požiadavku
+                # (inak by počítač z LAN držal vlákno 30 s).
+                return owner._accept(client_address[0])
+
+        httpd = Server((self.bind_ip, 0), Handler)
         httpd.daemon_threads = True
         httpd.request_queue_size = 16
         self._httpd = httpd
@@ -914,29 +920,28 @@ class MediaServer:
             pass
         handler.close_connection = True
 
-    def _note_foreign(self, handler) -> None:
-        """Zariadenie s dvoma sieťovými kartami sa môže pripojiť z inej adresy, než akú sme našli. Správny token z inej
-        súkromnej adresy sa neobslúži, ale raz sa to oznámi (zlý token alebo verejná adresa nič nehlási)."""
+    def _accept(self, address: str) -> bool:
+        """Pri prijatí spojenia: obslúži sa len adresa zariadenia (a loopback). Ostatné sa zavrie hneď; ak ide o súkromnú
+        adresu, raz sa to oznámi (zariadenie s dvoma sieťovými kartami sa môže pripojiť z inej adresy, než akú sme našli).
+        Oznámenie nezávisí od tokenu (požiadavka sa nečíta); verejná adresa nič nehlási."""
+        if self.peer_ok(address):
+            return True
         callback = self.on_foreign
-        address = handler.client_address[0]
         if callback is None or self._foreign_told or not is_private_ip(address):
-            return
-        segments = urlsplit(handler.path).path.split("/")
-        if len(segments) != 4 or not hmac.compare_digest(segments[1].encode("ascii", "replace"), self.token.encode()):
-            return
+            return False
         with self._lock:
             if self._foreign_told:
-                return
+                return False
             self._foreign_told = True
         try:
             callback(str(address).split("%", 1)[0])
         except Exception:   # noqa: BLE001 – chyba rozhrania nesmie zhodiť server
             pass
+        return False
 
     def _handle(self, handler, head: bool) -> None:
         handler.close_connection = True
-        if not self.peer_ok(handler.client_address[0]):
-            self._note_foreign(handler)
+        if not self.peer_ok(handler.client_address[0]):   # poistka: cudzí partner sa zavrel už pri prijatí (verify_request)
             return self._reply(handler, 403, b"")
         with self._lock:
             if self._active >= 16:

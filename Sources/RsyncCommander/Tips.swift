@@ -18,6 +18,7 @@ enum Tips {
 
     static let languages = ["sk", "en", "fr", "es", "cs", "pl"]
     static let lastVersionKey = "tipsLastVersion"
+    static let pendingKey = "tipsPending"   // „tour“: úplne prvý štart prebehol bez tipov (so súbormi), ukážu sa pri ďalšom
 
     /// Súbor tips.json: v appke v Resources, pri behu zo zdrojákov (swift build) hľadá linux/tips.json nad programom.
     static func fileURL() -> URL? {
@@ -71,14 +72,27 @@ enum Tips {
         return content.whatsNew.filter { majorMinor($0.key) == key }.sorted { $0.key < $1.key }.flatMap { $0.value }
     }
 
-    /// Čo ukázať pri štarte. `lastSeen` = uložená verzia (nil = nikdy), `existingSettings` = appku už niekto používal.
-    static func decide(lastSeen: String?, current: String, existingSettings: Bool, content: Content) -> Decision {
+    static func minorTuple(_ version: String) -> [Int] {
+        let parts = Array(UpdateCheck.parts(version).prefix(2))
+        return parts + Array(repeating: 0, count: 2 - parts.count)
+    }
+
+    /// Čo ukázať pri štarte. `lastSeen` = uložená verzia (nil = nikdy), `existingSettings` = appku už niekto používal,
+    /// `pendingTour` = prvý štart prebehol bez tipov. Záplata a návrat na staršiu verziu nič neukážu.
+    static func decide(lastSeen: String?, current: String, existingSettings: Bool, content: Content, pendingTour: Bool = false) -> Decision {
         guard let last = lastSeen, !last.isEmpty else {
+            if pendingTour { return content.tour.isEmpty ? .none : .tour }
             if existingSettings { return whatsNew(content, version: current).isEmpty ? .none : .whatsNew }
             return content.tour.isEmpty ? .none : .tour
         }
-        if majorMinor(last) != majorMinor(current), !whatsNew(content, version: current).isEmpty { return .whatsNew }
+        let newer = minorTuple(last).lexicographicallyPrecedes(minorTuple(current))
+        if newer, !whatsNew(content, version: current).isEmpty { return .whatsNew }
         return .none
+    }
+
+    /// Má sa pri preskočenom štarte (so súbormi) zapísať „tour čaká“? Len na úplne prvom spustení vôbec.
+    static func shouldMarkPending(lastSeen: String?, existingSettings: Bool, pendingTour: Bool) -> Bool {
+        (lastSeen ?? "").isEmpty && !existingSettings && !pendingTour
     }
 
     /// Chyby v obsahu: každá karta a položka musí mať neprázdny názov aj text vo všetkých šiestich jazykoch.
@@ -111,12 +125,23 @@ extension Tips {
         let version = UpdateCheck.currentVersion
         let content = load()
         let last = defaults.string(forKey: lastVersionKey)
-        let decision = decide(lastSeen: last, current: version, existingSettings: hadEarlierSettings, content: content)
+        let pending = defaults.string(forKey: pendingKey) == "tour"
+        let decision = decide(lastSeen: last, current: version, existingSettings: hadEarlierSettings, content: content, pendingTour: pending)
         if last != version { defaults.set(version, forKey: lastVersionKey) }
+        if pending { defaults.removeObject(forKey: pendingKey) }
         switch decision {
         case .tour: showTour()
         case .whatsNew: showWhatsNew()
         case .none: break
+        }
+    }
+
+    /// Úplne prvý štart so súbormi (tipy sa nezobrazili): poznačí si, že tour má prísť pri ďalšom bežnom štarte.
+    static func noteSkippedStart() {
+        let defaults = UserDefaults.standard
+        if shouldMarkPending(lastSeen: defaults.string(forKey: lastVersionKey), existingSettings: hadEarlierSettings,
+                             pendingTour: defaults.string(forKey: pendingKey) == "tour") {
+            defaults.set("tour", forKey: pendingKey)
         }
     }
 

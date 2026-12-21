@@ -105,9 +105,19 @@ enum TimeMachine {
         return shown.isEmpty ? L("Time Machine zlyhal (kód \(Int(status))).") : L("Time Machine zlyhal: \(shown)")
     }
 
+    enum MenuState: Equatable { case idle, thisTarget, otherOrUnknown }
+
+    /// Čo beží vzhľadom na tento cieľ. Beží záloha bez známeho cieľa (chýba DestinationID) sa NEberie ako zálohovanie na tento
+    /// disk: položka Zastaviť by mohla zastaviť zálohu na iný disk.
+    static func menuState(status: Status?, targetID: String) -> MenuState {
+        guard let status, status.running else { return .idle }
+        return status.destinationID == targetID ? .thisTarget : .otherOrUnknown
+    }
+
     /// Riadok stavu pre menu.
-    static func statusLine(_ status: Status?, latest: Date?, destinationMatches: Bool = true) -> String {
+    static func statusLine(_ status: Status?, latest: Date?, destinationMatches: Bool = true, destinationKnown: Bool = true) -> String {
         if let status, status.running {
+            if !destinationKnown { return L("Prebieha záloha Time Machine") }
             if !destinationMatches { return L("Zálohuje sa na iný disk") }
             if status.stopping { return L("Zálohovanie sa zastavuje…") }
             if let p = status.percent { return L("Zálohuje sa: \(Int((p * 100).rounded())) %") }
@@ -131,19 +141,25 @@ enum TimeMachine {
         var destinations: [Destination] = []
         var status: Status?
         var latest: [String: String] = [:]
+        /// false = nejaké volanie tmutil vypršalo (alebo sa ešte nenačítalo): neúplný údaj sa nikdy neukladá ako načítaný.
+        var complete = true
+        /// Zástupná hodnota, kým sa prvé načítanie ešte nedokončilo.
+        static let loading = Snapshot(complete: false)
     }
 
     /// Načíta snímku cez tmutil. Volá sa len mimo hlavného vlákna, alebo s krátkym limitom (`timeout`).
     static func fetchSnapshot(timeout: TimeInterval) -> Snapshot {
         var snap = Snapshot()
-        if let r = tmutil(["destinationinfo", "-X"], timeout: timeout), r.status == 0 {
-            snap.destinations = parseDestinations(r.out).filter { !$0.mount.isEmpty }
-        }
+        // nil = časový limit alebo chyba spustenia (neúplné); nenulový kód je platná odpoveď („nič nie je nastavené“).
+        guard let info = tmutil(["destinationinfo", "-X"], timeout: timeout) else { snap.complete = false; return snap }
+        if info.status == 0 { snap.destinations = parseDestinations(info.out).filter { !$0.mount.isEmpty } }
         guard !snap.destinations.isEmpty else { return snap }
-        if let r = tmutil(["status", "-X"], timeout: timeout), r.status == 0 { snap.status = parseStatus(r.out) }
+        if let r = tmutil(["status", "-X"], timeout: timeout) {
+            if r.status == 0 { snap.status = parseStatus(r.out) }
+        } else { snap.complete = false }
         for d in snap.destinations {
-            if let r = tmutil(["latestbackup", "-d", d.mount], timeout: timeout), r.status == 0,
-               let line = r.out.split(separator: "\n").first.map({ $0.trimmingCharacters(in: .whitespaces) }), line.hasPrefix("/") {
+            guard let r = tmutil(["latestbackup", "-d", d.mount], timeout: timeout) else { snap.complete = false; continue }
+            if r.status == 0, let line = r.out.split(separator: "\n").first.map({ $0.trimmingCharacters(in: .whitespaces) }), line.hasPrefix("/") {
                 snap.latest[d.mount] = line
             }
         }
@@ -151,11 +167,12 @@ enum TimeMachine {
     }
 
     /// Medzipamäť pre menu: menu ukáže hneď, čo je v nej; obnova beží na pozadí a platí pri ďalšom otvorení.
-    /// Pri prvom otvorení (nič ešte nie je) sa použije krátky limit, nikdy nie dlhé čakanie na hlavnom vlákne.
+    /// Hlavné vlákno nikdy nečaká na tmutil: kým nie je nič načítané, menu dostane zástupnú hodnotu (`Snapshot.loading`).
     final class Cache {
         private let lock = NSLock()
         private var value: Snapshot?
         private var refreshing = false
+        private var dirty = false
         private let fetch: (TimeInterval) -> Snapshot
         private let queue: DispatchQueue
 
@@ -167,29 +184,35 @@ enum TimeMachine {
 
         var isLoaded: Bool { lock.lock(); defer { lock.unlock() }; return value != nil }
 
-        /// Obnova na pozadí (súbežné žiadosti sa zlúčia). `done` sa zavolá na pozadí po uložení.
+        /// Obnova na pozadí. Žiadosť, ktorá príde počas bežiacej obnovy, sa nezahodí: po jej skončení sa obnoví znova
+        /// (inak by menu po spustení či zastavení zálohy ukázalo starý stav). `done` sa zavolá na pozadí po poslednom uložení.
         func refresh(done: (() -> Void)? = nil) {
             lock.lock()
-            if refreshing { lock.unlock(); return }
+            if refreshing { dirty = true; lock.unlock(); return }
             refreshing = true
             lock.unlock()
             queue.async { [self] in
-                let fresh = fetch(8)
-                lock.lock(); value = fresh; refreshing = false; lock.unlock()
+                var again = true
+                while again {
+                    lock.lock(); dirty = false; lock.unlock()
+                    let fresh = fetch(8)
+                    lock.lock()
+                    if fresh.complete { value = fresh }   // časom prerušený výsledok nahradí len chýbajúci údaj, nič novšie
+                    again = dirty
+                    if !again { refreshing = false }
+                    lock.unlock()
+                }
                 done?()
             }
         }
 
-        /// Hodnoty pre menu: z medzipamäte, a keď tam nič nie je, rýchla snímka s limitom `firstTimeout` (a obnova).
-        func snapshotForMenu(firstTimeout: TimeInterval = 1) -> Snapshot {
+        /// Hodnoty pre menu: z medzipamäte; keď tam nič nie je, zástupná `loading` (a obnova, ktorá ju naplní pri ďalšom otvorení).
+        func snapshotForMenu() -> Snapshot {
             lock.lock()
             let cached = value
             lock.unlock()
-            if let cached { refresh(); return cached }
-            let quick = fetch(firstTimeout)
-            lock.lock(); value = quick; lock.unlock()
             refresh()
-            return quick
+            return cached ?? .loading
         }
     }
 
@@ -276,25 +299,62 @@ enum TimeMachine {
         expect(statusLine(idle, latest: Date()).hasPrefix(L("Posledná záloha: ")), "čas poslednej zálohy sa ukáže")
 
         expect(safeTitle("Disk\u{1B}[31m\n\u{7}x ") == "Disk [31m  x", "názov zväzku bez riadiacich znakov")
-        // Medzipamäť: prvé otvorenie je rýchle a s krátkym limitom, ďalšie berie uložené bez čakania.
+        // Medzipamäť: hlavné vlákno nikdy nečaká, prvé otvorenie dá zástupnú hodnotu, ďalšie už uložené.
         var timeouts: [TimeInterval] = []
         let tLock = NSLock()
         let sample = Snapshot(destinations: [Destination(id: "A", name: "TM", mount: "/Volumes/TM")], status: idle, latest: ["/Volumes/TM": latest])
         let q = DispatchQueue(label: "tm.test")
         let cc = Cache(queue: q) { t in tLock.lock(); timeouts.append(t); tLock.unlock(); return sample }
         expect(!cc.isLoaded, "medzipamäť je na začiatku prázdna")
-        expect(cc.snapshotForMenu() == sample, "prvé otvorenie vráti snímku")
+        expect(cc.snapshotForMenu() == .loading && !Snapshot.loading.complete, "prvé otvorenie nečaká: zástupná hodnota")
         q.sync {}
-        expect(timeouts.first == 1 && timeouts.dropFirst().allSatisfy { $0 == 8 } && timeouts.count == 2, "prvé volanie má limit 1 s, obnova na pozadí 8 s")
+        expect(timeouts == [8], "obnova na pozadí má limit 8 s")
         expect(cc.isLoaded && cc.snapshotForMenu() == sample, "druhé otvorenie berie uložené")
         q.sync {}
+        // Zaseknutá obnova neblokuje otvorenie menu.
         let gate = DispatchSemaphore(value: 0)
-        let slow = Cache(queue: DispatchQueue(label: "tm.slow")) { t in if t == 8 { gate.wait() }; return sample }
-        _ = slow.snapshotForMenu()   // rýchla snímka (limit 1), obnova sa zasekne na bráne
+        let slow = Cache(queue: DispatchQueue(label: "tm.slow")) { _ in gate.wait(); return sample }
         let started = Date()
-        let again = slow.snapshotForMenu()
-        expect(again == sample && Date().timeIntervalSince(started) < 1, "zaseknutá obnova neblokuje otvorenie menu")
+        _ = slow.snapshotForMenu(); _ = slow.snapshotForMenu()
+        expect(Date().timeIntervalSince(started) < 1, "zaseknutá obnova neblokuje otvorenie menu")
         gate.signal(); gate.signal()
+        // Žiadosť o obnovu počas bežiacej sa nestratí: po skončení sa obnoví znova a uloží sa novší stav.
+        let first = Snapshot(destinations: sample.destinations, status: idle, latest: [:])
+        let second = sample
+        var calls = 0
+        let enter = DispatchSemaphore(value: 0), release = DispatchSemaphore(value: 0)
+        let dq = DispatchQueue(label: "tm.dirty")
+        let dirty = Cache(queue: dq) { _ in
+            calls += 1
+            if calls == 1 { enter.signal(); release.wait(); return first }
+            return second
+        }
+        dirty.refresh()
+        enter.wait()
+        dirty.refresh()   // príde, kým prvá beží
+        release.signal()
+        dq.sync {}
+        expect(calls == 2 && dirty.snapshotForMenu() == second, "žiadosť počas obnovy sa nezahodí, uloží sa novší stav")
+        dq.sync {}
+        // Časom prerušený (neúplný) výsledok sa neuloží ako načítaný ani neprepíše staršie úplné údaje.
+        var partial = Snapshot(destinations: [], status: nil, latest: [:]); partial.complete = false
+        let pq = DispatchQueue(label: "tm.partial")
+        var give = partial
+        let pc = Cache(queue: pq) { _ in give }
+        pc.refresh(); pq.sync {}
+        expect(!pc.isLoaded, "neúplný výsledok nie je „načítaný“")
+        give = sample
+        pc.refresh(); pq.sync {}
+        give = partial
+        pc.refresh(); pq.sync {}
+        expect(pc.isLoaded && pc.snapshotForMenu() == sample, "neúplný výsledok neprepíše úplný")
+        pq.sync {}
+        // Stav menu: záloha beží, ale nevie sa na ktorý disk → neutrálny stav bez Zastaviť.
+        let unknown = status("<key>Running</key><true/><key>Percent</key><real>0.1</real>")
+        expect(menuState(status: unknown, targetID: "AAAA-1") == .otherOrUnknown, "beží záloha bez ID cieľa: nie je to tento cieľ")
+        expect(menuState(status: busy, targetID: "AAAA-1") == .thisTarget && menuState(status: busy, targetID: "ZZZ") == .otherOrUnknown, "záloha na tento / iný cieľ")
+        expect(menuState(status: idle, targetID: "AAAA-1") == .idle && menuState(status: nil, targetID: "AAAA-1") == .idle, "nič nebeží")
+        expect(statusLine(unknown, latest: nil, destinationMatches: false, destinationKnown: false) == L("Prebieha záloha Time Machine"), "neutrálny riadok stavu")
         return failures
     }
 }

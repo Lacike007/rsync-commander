@@ -7412,15 +7412,19 @@ class Pane(QWidget):
         if root in Pane._ejecting:   # rýchly dvojklik: druhé vysunutie toho istého disku sa ignoruje, kým prvé beží
             return
         Pane._ejecting.add(root)
-        if ON_WINDOWS:
-            def probe_windows() -> None:
-                self.ejectProbed.emit(title, root, Pane.windows_group(root))
-            threading.Thread(target=probe_windows, daemon=True).start()
-            return
-        # Ďalšie zväzky toho istého fyzického disku (ako vo Finderi): lsblk beží mimo hlavného vlákna.
-        def probe() -> None:
-            self.ejectProbed.emit(title, root, self.sibling_volumes(root))
-        threading.Thread(target=probe, daemon=True).start()
+        # Ďalšie zväzky toho istého fyzického disku (ako vo Finderi): lsblk / Windows beží mimo hlavného vlákna.
+        # Signál sa pošle vždy (pri chybe s None), inak by sa disk až do reštartu nedal vysunúť.
+        threading.Thread(target=self._probe_and_emit, args=(title, root), daemon=True).start()
+
+    def _probe_and_emit(self, title: str, root: str) -> None:
+        try:
+            group = Pane.windows_group(root) if ON_WINDOWS else self.sibling_volumes(root)
+        except Exception:  # noqa: BLE001 – akákoľvek chyba zisťovania = bez skupiny
+            group = None
+        try:
+            self.ejectProbed.emit(title, root, group)
+        except RuntimeError:   # pane už neexistuje: disk sa uvoľní aspoň tu
+            Pane._ejecting.discard(root)
 
     _ejecting: set = set()        # disky, ktorých vysunutie sa práve zisťuje alebo beží
     _eject_running: set = set()   # z nich tie, pre ktoré už beží vlákno vysunutia
@@ -7504,7 +7508,7 @@ class Pane(QWidget):
         return disk, [{"mount": f"{v['letter']}:\\", "letter": v["letter"], "title": f"{v['label'] or T('Disk')} ({v['letter']}:)"} for v in group]
 
     def _eject_probed_windows(self, title: str, root: str, group) -> None:
-        disk, volumes = group
+        disk, volumes = group if group else (None, [])
         if disk is None or not volumes:
             self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), T("Windows tento disk teraz nedovolí vysunúť."))
             return
@@ -22047,10 +22051,21 @@ class TipsDialog(QDialog):
         settings = app_settings()
         last = settings.value(TipsDialog.seen_key())
         last = str(last) if last else None
-        decision = rsc_tips.decide(last, VERSION, had_settings, rsc_tips.load())
+        pending = str(settings.value("tipsPending") or "") == "tour"
+        decision = rsc_tips.decide(last, VERSION, had_settings, rsc_tips.load(), pending)
         if last != VERSION:
             settings.setValue(TipsDialog.seen_key(), VERSION)
+        if pending:
+            settings.remove("tipsPending")
         return decision
+
+    @staticmethod
+    def note_skipped(had_settings: bool) -> None:
+        """Úplne prvý štart bez tipov (spustené so súbormi): tipy sa ukážu pri ďalšom bežnom štarte, nie „Čo je nové“."""
+        settings = app_settings()
+        last = settings.value(TipsDialog.seen_key())
+        if rsc_tips.mark_pending(str(last) if last else None, had_settings, str(settings.value("tipsPending") or "") == "tour"):
+            settings.setValue("tipsPending", "tour")
 
     @staticmethod
     def at_startup(parent: QWidget, had_settings: bool) -> None:
@@ -22063,6 +22078,8 @@ class TipsDialog(QDialog):
 
 class DependenciesDialog(QDialog):
     """Prehľad pomocných nástrojov, na ktorých stoja funkcie okna: čo je nainštalované, na čo to je a ako doplniť, čo chýba."""
+
+    enriched = Signal(int, object)   # (poradie obnovenia, zoznam rsc_toolupdates.Info): verzie a správca balíkov zistené na pozadí
 
     @staticmethod
     def tools() -> list[dict]:
@@ -22204,6 +22221,13 @@ class DependenciesDialog(QDialog):
         self.mkv_button.clicked.connect(self.install_mkv)
         self.mkv_process: subprocess.Popen | None = None
         self.update_process: subprocess.Popen | None = None
+        self.update_qprocess: QProcess | None = None
+        self._cache = rsc_toolupdates.LookupCache()   # verzie, balíky a winget na jedno otvorenie okna (aj neúspechy)
+        self._generation = 0
+        self._closed = False
+        self._tools: list[dict] = []
+        self._items: list = []
+        self.enriched.connect(self._apply_enrichment)
         self.recheck = QTimer(self)
         self.recheck.setInterval(300)
         self.recheck.timeout.connect(self._recheck)
@@ -22242,13 +22266,19 @@ class DependenciesDialog(QDialog):
         path = tool.get("path") or tool.get("found")
         return path if isinstance(path, str) and os.path.isabs(path) and os.path.isfile(path) else None
 
-    def enrich(self, tools: list[dict]) -> None:
-        """Doplní verzie (súbežne, každá s časovým limitom), upozornenie „príliš stará“ a tlačidlo Aktualizovať / Otvoriť stránku."""
+    def enrich_prepare(self, tools: list[dict]) -> list[tuple[dict, object, str]]:
+        """Rýchla časť (bez spúšťania programov): ktoré nástroje majú zisťovať verziu. Označí ich ako „zisťuje sa“."""
         items = [(t, rsc_toolupdates.SPECS[t["name"]], self.tool_path(t)) for t in tools if t.get("name") in rsc_toolupdates.SPECS]
         items = [item for item in items if item[2]]
-        versions = rsc_toolupdates.versions_for([(spec, path) for _, spec, path in items])
-        for (tool, spec, path), version in zip(items, versions):
-            tool["spec"], tool["real_path"] = spec, path
+        for tool, spec, path in items:
+            tool["spec"], tool["real_path"], tool["pending"] = spec, path, True
+        return items
+
+    def enrich_apply(self, items: list[tuple[dict, object, str]], infos: list) -> None:
+        """Doplní verzie, upozornenie „príliš stará“ a tlačidlo Aktualizovať / Otvoriť stránku z výsledkov zisťovania."""
+        for (tool, spec, path), info in zip(items, infos):
+            tool.pop("pending", None)
+            version = info.version
             if version:
                 tool["version_text"] = rsc_toolupdates.format_version(version)
             minimum = spec.minimum
@@ -22258,27 +22288,75 @@ class DependenciesDialog(QDialog):
                 tool["warning"] = (T("príliš stará verzia %s (treba %s alebo novšiu)") % (tool["version_text"], rsc_toolupdates.format_version(minimum))
                                    + (" – " + T(spec.reason) if spec.reason else ""))
             if ON_WINDOWS:
+                tool["winget_listed"] = bool(info.winget_listed)
                 if spec.name != "rsync":   # rsync a ssh sú pribalené k appke: aktualizujú sa s ňou
                     tool["update_label"] = T("Aktualizovať") if spec.winget else T("Otvoriť stránku")
             else:
-                package = rsc_toolupdates.apt_package_of(path)
-                tool["apt_package"] = package
-                tool["update_label"] = T("Aktualizovať") if package else T("Otvoriť stránku")
+                tool["apt_package"] = info.package
+                tool["update_label"] = T("Aktualizovať") if info.package else T("Otvoriť stránku")
+
+    def enrich(self, tools: list[dict]) -> None:
+        """Rovnaké zisťovanie naraz a v tomto vlákne (pre testy a skripty); okno samo používa `fill`, ktoré ho robí na pozadí."""
+        items = self.enrich_prepare(tools)
+        winget = (ffmpeg_install_command() or [None])[0] if ON_WINDOWS else None
+        self.enrich_apply(items, self._cache.gather([(spec, path) for _, spec, path in items], winget=winget))
+
+    def _apply_enrichment(self, generation: int, infos: list) -> None:
+        if self._closed or generation != self._generation:
+            return   # okno je zavreté alebo medzitým prišlo novšie obnovenie
+        self.enrich_apply(self._items, infos)
+        self._render(self._tools)
+
+    def _enrich_in_background(self, items: list[tuple[dict, object, str]]) -> None:
+        generation = self._generation
+        pairs = [(spec, path) for _, spec, path in items]
+        winget = (ffmpeg_install_command() or [None])[0] if ON_WINDOWS else None
+        cache = self._cache
+
+        def work() -> None:
+            try:
+                infos = cache.gather(pairs, winget=winget)
+            except Exception:  # noqa: BLE001 – nepodarené zisťovanie nesmie nechať okno visieť na „zisťujem“
+                infos = [rsc_toolupdates.Info() for _ in pairs]
+            try:
+                self.enriched.emit(generation, infos)
+            except RuntimeError:
+                pass   # okno už neexistuje
+        threading.Thread(target=work, daemon=True).start()
+
+    def done(self, result: int) -> None:
+        self._closed = True
+        super().done(result)
+
+    def update_busy(self) -> bool:
+        return self.update_process is not None or self.update_qprocess is not None
+
+    @staticmethod
+    def update_commands(tool: dict) -> tuple[list[str] | None, list[str] | None]:
+        """(príkaz na zobrazenie, príkaz na spustenie). Na Linuxe je to ten istý príkaz: ukázaný text je presne to, čo pobeží.
+        Bez pkexec sa ukáže len príkaz pre Terminál (run = None). Windows: winget len pre nástroj, ktorý tam naozaj je."""
+        spec = tool["spec"]
+        if ON_WINDOWS:
+            winget_cmd = ffmpeg_install_command()
+            if spec.winget and winget_cmd and tool.get("winget_listed"):
+                command = rsc_toolupdates.winget_update_command(spec.winget, winget_cmd[0])
+                return command, command
+            return None, None
+        if not tool.get("apt_package"):
+            return None, None
+        installer = apt_installer()
+        if installer:
+            run = rsc_toolupdates.apt_run_command(tool["apt_package"], installer[0])
+            return run, run
+        return rsc_toolupdates.apt_update_command(tool["apt_package"], "sudo"), None
 
     def update_tool(self, tool: dict) -> None:
         """Ukáže presný príkaz a až po potvrdení ho spustí. Ručne nainštalovaný nástroj: otvorí stránku na stiahnutie."""
+        if self.update_busy():
+            return   # dvojklik: aktualizácia už beží
         spec = tool["spec"]
         name = str(tool["name"])
-        command: list[str] | None = None
-        run: list[str] | None = None
-        if ON_WINDOWS:
-            winget_cmd = ffmpeg_install_command()
-            if spec.winget and winget_cmd and rsc_toolupdates.winget_listed(spec.winget, winget_cmd[0]):
-                command = run = rsc_toolupdates.winget_update_command(spec.winget, winget_cmd[0])
-        elif tool.get("apt_package"):
-            command = rsc_toolupdates.apt_update_command(tool["apt_package"])
-            installer = apt_installer()
-            run = rsc_toolupdates.apt_run_command(tool["apt_package"], installer[0]) if installer else None
+        command, run = self.update_commands(tool)
         if command is None:
             QMessageBox.information(self, name, T("Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie."))
             if rsc_toolupdates.https_only(spec.url):
@@ -22304,19 +22382,29 @@ class DependenciesDialog(QDialog):
                 self.update_process = None
             else:
                 self.ffmpeg_timer.start()
+                self._render(self._tools)   # tlačidlá Aktualizovať sú vypnuté, kým aktualizácia beží
             return
         process = QProcess(self)
         process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.update_qprocess = process
 
         def finished(code, _status) -> None:
             output = bytes(process.readAll()).decode("utf-8", "replace").strip()
             process.deleteLater()
+            self.update_qprocess = None
             if code == 0:
                 self.fill()
-            elif code not in (126, 127):  # 126/127: okno na heslo zavreté
-                QMessageBox.warning(self, T("Aktualizácia sa nepodarila"), T("Skúste to v Termináli:\n\n%s") % rsc_toolupdates.command_text(command) + "\n\n" + output[-600:])
+                return
+            if not self._closed:
+                self._render(self._tools)
+            if code not in (126, 127):  # 126/127: okno na heslo zavreté
+                box = QMessageBox(QMessageBox.Icon.Warning, T("Aktualizácia sa nepodarila"), "", parent=self)
+                box.setTextFormat(Qt.TextFormat.PlainText)   # výstup apt je cudzí text: nikdy sa nevykladá ako HTML
+                box.setText(T("Skúste to v Termináli:\n\n%s") % rsc_toolupdates.command_text(command) + "\n\n" + output[-600:])
+                box.exec()
         process.finished.connect(finished)
         process.start(run[0], run[1:])
+        self._render(self._tools)
 
     def install_missing(self) -> None:
         offer_packages(self, self.missing, T("všetky funkcie appky"), self.fill)
@@ -22354,12 +22442,20 @@ class DependenciesDialog(QDialog):
             self.fill()
 
     def fill(self) -> None:
+        """Zoznam sa postaví hneď; verzie a správca balíkov sa zisťujú na pozadí a riadky sa doplnia, hneď ako sú známe."""
+        tools = self.tools()
+        self._generation += 1
+        self._tools = tools
+        self._items = self.enrich_prepare(tools)
+        if self._items:
+            self._enrich_in_background(self._items)
+        self._render(tools)
+
+    def _render(self, tools: list[dict]) -> None:
         while self.body.count():
             item = self.body.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
-        tools = self.tools()
-        self.enrich(tools)
         if translate_checking() and not self.recheck.isActive():
             self.recheck.start()   # stav Ollamy sa zisťuje na pozadí: riadky sa doplnia, hneď ako je známy
         self.missing = self.missing_packages(tools)
@@ -22378,7 +22474,8 @@ class DependenciesDialog(QDialog):
             mark, color = ("✓", "#2e9e4f") if ok else (("✗", "#e5484d") if not tool["found"] else ("!", "#e0a030"))
             if tool["found"]:
                 state = html.escape(str(tool["found"])) + (
-                    f"<br>{html.escape(T('Verzia'))} {html.escape(tool['version_text'])}" if tool.get("version_text") else "") + (
+                    f"<br>{html.escape(T('Verzia'))} {html.escape(tool['version_text'])}" if tool.get("version_text")
+                    else (f"<br><i>{html.escape(T('zisťujem verziu…'))}</i>" if tool.get("pending") else "")) + (
                     f"<br>{html.escape(str(tool['warning']))}<br><code>{html.escape(str(tool['hint']))}</code>" if tool.get("warning") else "")
             else:
                 state = f"{T('chýba')} – <code>{html.escape(str(tool['hint']))}</code>"
@@ -22396,6 +22493,7 @@ class DependenciesDialog(QDialog):
                 row.setContentsMargins(30, 0, 0, 0)
                 button = QPushButton(tool["update_label"])
                 button.setAutoDefault(False)
+                button.setEnabled(not self.update_busy())
                 button.clicked.connect(lambda _=False, t=tool: self.update_tool(t))
                 row.addWidget(button)
                 row.addStretch(1)
@@ -25464,6 +25562,8 @@ def main() -> int:
                 # Najprv tipy / „Čo je nové“ (nie pri spustení so súbormi v argumentoch), až po nich ostatné okná.
                 if not any(not a.startswith("-") for a in sys.argv[1:]):
                     TipsDialog.at_startup(WINDOWS[0], had_settings)
+                else:
+                    TipsDialog.note_skipped(had_settings)
                 WINDOWS[0].ask_about_background_once()
                 DependenciesDialog.check_at_first_launch(WINDOWS[0])
         QTimer.singleShot(1500, first_launch)

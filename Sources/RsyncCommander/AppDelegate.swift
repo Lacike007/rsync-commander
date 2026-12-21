@@ -71,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // aby sa dve okná neukázali cez seba.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
             // Tipy na začiatok / „Čo je nové“ idú ako prvé (nie pri otvorení so súbormi); ostatné okná až po nich.
-            if let self, !self.openedWithFiles { Tips.showAtStartup() }
+            if let self { if self.openedWithFiles { Tips.noteSkippedStart() } else { Tips.showAtStartup() } }
             self?.askAboutBackgroundOnce()
             Dependencies.checkAtFirstLaunch()
             UpdateCheck.checkAtLaunch()

@@ -20,11 +20,14 @@ enum ToolUpdates {
         let downloadURL: String
         /// Názov vzorca/cask-u v Homebrew, ak sa nedá zistiť z cesty (napr. aplikácia v /Applications).
         let caskName: String?
+        /// Výstup zodpovedajúci výrazu nie je tento nástroj (openrsync z macOS sa predstavuje ako „rsync version 2.6.9 compatible“).
+        var rejectPattern: String? = nil
     }
 
     static let specs: [Spec] = [
         Spec(name: "rsync", versionArgs: ["--version"], pattern: #"(?m)^rsync\s+version\s+v?(\d+(?:\.\d+)+)"#,
-             minimum: nil, reason: nil, downloadURL: "https://rsync.samba.org/download.html", caskName: nil),
+             minimum: nil, reason: nil, downloadURL: "https://rsync.samba.org/download.html", caskName: nil,
+             rejectPattern: #"(?mi)^openrsync\b"#),
         Spec(name: "Ghostscript", versionArgs: ["--version"], pattern: #"^\s*(\d+(?:\.\d+)+)"#,
              minimum: PDFTools.ghostscriptMinimum, reason: "staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)",
              downloadURL: "https://ghostscript.com/releases/gsdnld.html", caskName: nil),
@@ -45,7 +48,8 @@ enum ToolUpdates {
     // MARK: Verzia
 
     /// Číslo verzie z výstupu nástroja podľa regulárneho výrazu; [] keď sa nedá vyčítať.
-    static func parseVersion(_ output: String, pattern: String) -> [Int] {
+    static func parseVersion(_ output: String, pattern: String, reject: String? = nil) -> [Int] {
+        if let reject, output.range(of: reject, options: .regularExpression) != nil { return [] }
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: output, range: NSRange(output.startIndex..., in: output)),
               match.numberOfRanges > 1, let range = Range(match.range(at: 1), in: output) else { return [] }
@@ -61,7 +65,7 @@ enum ToolUpdates {
     }
 
     /// Nainštalovaná verzia nástroja na `path`: z Info.plist balíka .app, inak spustením s časovým limitom (bez shellu).
-    static func installedVersion(_ spec: Spec, path: String) -> [Int] {
+    static func installedVersion(_ spec: Spec, path: String, timeout: TimeInterval = 8) -> [Int] {
         if let range = path.range(of: ".app/Contents/") {
             let plist = String(path[..<range.lowerBound]) + ".app/Contents/Info.plist"
             if let info = NSDictionary(contentsOfFile: plist), let text = info["CFBundleShortVersionString"] as? String {
@@ -69,8 +73,19 @@ enum ToolUpdates {
             }
         }
         guard !spec.versionArgs.isEmpty else { return [] }
-        guard let result = try? PDFTools.run(path, spec.versionArgs, timeout: 8) else { return [] }
-        return parseVersion(String(result.output.prefix(4000)), pattern: spec.pattern)
+        guard let result = BoundedProcess.run(path: path, arguments: spec.versionArgs, environment: safeEnvironment(),
+                                              timeout: timeout, cap: outputCap) else { return [] }
+        let text = String(decoding: result.out + result.err, as: UTF8.self)
+        return parseVersion(String(text.prefix(4000)), pattern: spec.pattern, reject: spec.rejectPattern)
+    }
+
+    /// Najviac toľko výstupu sa z `--version` prečíta; viac = nástroj sa zabije a verzia je neznáma.
+    static let outputCap = 64 * 1024
+
+    /// Najmenšie prostredie pre `--version`: bez GS_* (rovnako ako v Pythone), DYLD_* a podobných premenných z prostredia appky.
+    static func safeEnvironment(_ source: [String: String] = ProcessInfo.processInfo.environment) -> [String: String] {
+        let keep: Set<String> = ["PATH", "LANG", "LC_ALL", "TMPDIR", "HOME"]
+        return source.filter { keep.contains($0.key) }
     }
 
     // MARK: Správca balíkov
@@ -172,7 +187,10 @@ enum ToolUpdates {
 
         check("gs --version", parseVersion("10.04.0\n", pattern: spec(named: "Ghostscript")!.pattern) == [10, 4, 0])
         check("rsync 3.4.1", parseVersion("rsync  version 3.4.1  protocol version 32\nCopyright", pattern: spec(named: "rsync")!.pattern) == [3, 4, 1])
-        check("openrsync is not matched", parseVersion("openrsync: protocol version 29\nrsync version 2.6.9 compatible", pattern: spec(named: "rsync")!.pattern) == [2, 6, 9])
+        let open = "openrsync: protocol version 29\nrsync version 2.6.9 compatible"
+        let rs = spec(named: "rsync")!
+        check("openrsync is not reported as rsync 2.6.9", parseVersion(open, pattern: rs.pattern, reject: rs.rejectPattern).isEmpty
+              && parseVersion("rsync  version 3.4.1  protocol version 32", pattern: rs.pattern, reject: rs.rejectPattern) == [3, 4, 1])
         check("qpdf", parseVersion("qpdf version 11.9.0\nRun qpdf --copyright", pattern: spec(named: "qpdf")!.pattern) == [11, 9, 0])
         check("ffmpeg", parseVersion("ffmpeg version 7.1.1 Copyright (c)", pattern: spec(named: "ffmpeg")!.pattern) == [7, 1, 1])
         check("ffmpeg git build", parseVersion("ffmpeg version n6.0 Copyright", pattern: spec(named: "ffmpeg")!.pattern) == [6, 0])
@@ -223,6 +241,27 @@ enum ToolUpdates {
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: slow)
         let started = Date()
         check("hung tool times out", installedVersion(gs, path: slow).isEmpty && Date().timeIntervalSince(started) < 20)
+        // Nástroj, ktorý ignoruje SIGTERM a nechá potomka držať rúru, nezablokuje čítanie verzie.
+        let stubborn = dir + "/stubborn"
+        try? "#!/bin/sh\ntrap '' TERM\n(trap '' TERM; sleep 30) &\nsleep 30\n".write(toFile: stubborn, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: stubborn)
+        let stubbornStart = Date()
+        check("tool ignoring SIGTERM is killed", installedVersion(gs, path: stubborn, timeout: 1).isEmpty && Date().timeIntervalSince(stubbornStart) < 8)
+        // Nekonečný výstup sa zastaví na limite a verzia je neznáma.
+        let endless = dir + "/endless"
+        try? "#!/bin/sh\nwhile :; do echo 10.1.0 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; done\n".write(toFile: endless, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: endless)
+        let endlessStart = Date()
+        check("endless output is capped", installedVersion(gs, path: endless, timeout: 5).isEmpty && Date().timeIntervalSince(endlessStart) < 4)
+        // GS_* a ďalšie premenné prostredia appky sa nástroju nepodávajú.
+        let env = safeEnvironment(["PATH": "/usr/bin", "GS_OPTIONS": "-dSAFER", "DYLD_INSERT_LIBRARIES": "/x", "HOME": "/h"])
+        check("environment is minimal (no GS_*, DYLD_*)", env == ["PATH": "/usr/bin", "HOME": "/h"])
+        let envTool = dir + "/gsenv"
+        try? "#!/bin/sh\necho \"${GS_OPTIONS:-10.5.0}\"\n".write(toFile: envTool, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: envTool)
+        setenv("GS_OPTIONS", "-dSAFER", 1)
+        check("GS_OPTIONS is not passed to gs", installedVersion(gs, path: envTool) == [10, 5, 0])
+        unsetenv("GS_OPTIONS")
         print(failed == 0 ? "all passed" : "\(failed) failed")
         return failed == 0
     }

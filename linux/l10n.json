@@ -2368,7 +2368,8 @@
 "Spustí sa tento príkaz:": "Cette commande sera lancée :",
 "Nič sa nezmení, kým to nepotvrdíte.": "Rien ne change tant que vous n’avez pas confirmé.",
 "Spustite ho v Termináli:": "Lancez-la dans un terminal :",
-"Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "Cet outil n’a pas été installé par un gestionnaire de paquets ; il n’est donc pas mis à jour d’ici. La page de téléchargement va s’ouvrir."
+"Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "Cet outil n’a pas été installé par un gestionnaire de paquets ; il n’est donc pas mis à jour d’ici. La page de téléchargement va s’ouvrir.",
+"zisťujem verziu…": "vérification de la version…"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4739,7 +4740,8 @@
 "Spustí sa tento príkaz:": "Se ejecutará este comando:",
 "Nič sa nezmení, kým to nepotvrdíte.": "No cambia nada hasta que lo confirme.",
 "Spustite ho v Termináli:": "Ejecútelo en un terminal:",
-"Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "Esta herramienta no se instaló con un gestor de paquetes, por lo que no se actualiza desde aquí. Se abrirá la página de descarga."
+"Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "Esta herramienta no se instaló con un gestor de paquetes, por lo que no se actualiza desde aquí. Se abrirá la página de descarga.",
+"zisťujem verziu…": "comprobando la versión…"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -7110,7 +7112,8 @@
 "Spustí sa tento príkaz:": "Spustí se tento příkaz:",
 "Nič sa nezmení, kým to nepotvrdíte.": "Nic se nezmění, dokud to nepotvrdíte.",
 "Spustite ho v Termináli:": "Spusťte ho v terminálu:",
-"Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "Nástroj není nainstalován správcem balíčků, proto se odsud neaktualizuje. Otevře se stránka ke stažení."
+"Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "Nástroj není nainstalován správcem balíčků, proto se odsud neaktualizuje. Otevře se stránka ke stažení.",
+"zisťujem verziu…": "zjišťuji verzi…"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -9481,6 +9484,7 @@
 "Spustí sa tento príkaz:": "Zostanie uruchomione to polecenie:",
 "Nič sa nezmení, kým to nepotvrdíte.": "Nic się nie zmieni, dopóki tego nie potwierdzisz.",
 "Spustite ho v Termináli:": "Uruchom je w terminalu:",
-"Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "To narzędzie nie zostało zainstalowane menedżerem pakietów, więc nie jest stąd aktualizowane. Otworzy się strona pobierania."
+"Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "To narzędzie nie zostało zainstalowane menedżerem pakietów, więc nie jest stąd aktualizowane. Otworzy się strona pobierania.",
+"zisťujem verziu…": "sprawdzanie wersji…"
 }
 }

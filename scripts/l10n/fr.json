@@ -2653,5 +2653,8 @@
  "Nič sa nezmení, kým to nepotvrdíte.": "Rien ne change tant que vous n’avez pas confirmé.",
  "Rsync Commander – aktualizácia": "Rsync Commander – mise à jour",
  "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Terminé. Revenez dans Rsync Commander et choisissez Vérifier à nouveau.",
- "Aktualizácia zlyhala.": "La mise à jour a échoué."
+ "Aktualizácia zlyhala.": "La mise à jour a échoué.",
+ "zisťujem verziu…": "vérification de la version…",
+ "Prebieha záloha Time Machine": "Une sauvegarde Time Machine est en cours",
+ "Time Machine: zisťujem…": "Time Machine : vérification…"
 }

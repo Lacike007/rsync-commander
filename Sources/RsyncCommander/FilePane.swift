@@ -2028,6 +2028,11 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             let backup = TimeMachine.cache.snapshotForMenu()
             let backupTargets = backup.destinations
             let backupStatus = backup.status
+            if !backup.complete {   // prvé načítanie ešte beží: doplní sa pri ďalšom otvorení menu
+                let waiting = NSMenuItem(title: L("Time Machine: zisťujem…"), action: nil, keyEquivalent: "")
+                waiting.isEnabled = false
+                menu.addItem(waiting)
+            }
             for volume in volumes {
                 let values = try? volume.resourceValues(forKeys: Set(volumeKeys))
                 let name = values?.volumeName ?? volume.lastPathComponent
@@ -2137,10 +2142,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     /// Položka „Time Machine“ s podponukou pod diskom, ktorý je cieľom zálohovania.
     private func timeMachineItem(_ target: TimeMachine.Destination, status: TimeMachine.Status?, latest: String?) -> NSMenuItem {
-        let thisRuns = status?.running == true && (status?.destinationID == nil || status?.destinationID == target.id)
+        let state = TimeMachine.menuState(status: status, targetID: target.id)
+        let thisRuns = state == .thisTarget
         let sub = NSMenu()
         sub.autoenablesItems = false
-        let info = NSMenuItem(title: TimeMachine.statusLine(status, latest: latest.flatMap { TimeMachine.backupDate(fromPath: $0) }, destinationMatches: thisRuns),
+        let info = NSMenuItem(title: TimeMachine.statusLine(status, latest: latest.flatMap { TimeMachine.backupDate(fromPath: $0) },
+                                                            destinationMatches: thisRuns, destinationKnown: status?.destinationID != nil),
                               action: nil, keyEquivalent: "")
         info.isEnabled = false
         sub.addItem(info)
@@ -2149,7 +2156,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                                 action: thisRuns ? #selector(timeMachineStop(_:)) : #selector(timeMachineStart(_:)), keyEquivalent: "")
         toggle.target = self
         toggle.representedObject = target.id
-        toggle.isEnabled = !(status?.running == true && !thisRuns)
+        toggle.isEnabled = state == .idle || thisRuns   // beží záloha na iný / neznámy disk: nič sa nezastavuje ani nespúšťa
         sub.addItem(toggle)
         let open = NSMenuItem(title: L("Otvoriť zálohy"), action: #selector(timeMachineOpen(_:)), keyEquivalent: "")
         open.target = self
