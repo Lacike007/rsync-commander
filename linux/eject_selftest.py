@@ -28,14 +28,18 @@ LSBLK = json.dumps({"blockdevices": [
         part("sda1", "/boot/efi"), part("sda2", "/")]},
     {"name": "sdb", "type": "disk", "rm": False, "hotplug": True, "mountpoints": [None], "children": [
         part("sdb1", "/media/u/TimeMachine"), part("sdb2", "/media/u/Lab"),
-        {"name": "sdb3", "type": "part", "mountpoints": [None], "children": [
-            {"name": "luks-x", "type": "crypt", "mountpoints": ["/media/u/Prenos"]}]}]},
+        part("sdb3", "/media/u/Prenos")]},
     {"name": "sdc", "type": "disk", "rm": "1", "hotplug": "1", "mountpoints": [None], "children": [part("sdc1", "/media/u/Kluc")]},
 ]})
 
 disk, others = EjectGroup.linux_siblings(LSBLK, "/media/u/Lab")
-check(disk == "sdb" and [o["title"] for o in others] == ["Prenos", "TimeMachine"], "Lab: súrodenci, aj za šifrovaním")
-check(others and others[0]["device"] == "/dev/mapper/luks-x", "zariadenie šifrovaného zväzku: /dev/mapper/NAME")
+check(disk == "sdb" and [o["title"] for o in others] == ["Prenos", "TimeMachine"], "Lab: súrodenci")
+check(EjectGroup._device_path({"name": "luks-x", "type": "crypt"}) == "/dev/mapper/luks-x", "zariadenie šifrovaného zväzku: /dev/mapper/NAME")
+for kind in ("crypt", "lvm"):
+    mapped = json.loads(LSBLK)
+    mapped["blockdevices"][1]["children"][2] = {"name": "sdb3", "type": "part", "mountpoints": [None], "children": [
+        {"name": "m-x", "type": kind, "mountpoints": ["/media/u/Prenos"]}]}
+    check(EjectGroup.linux_group(json.dumps(mapped), "/media/u/Lab") == ("", []), f"pripojený {kind} potomok: bez skupiny")
 check(EjectGroup.linux_siblings(LSBLK, "/media/u/Kluc") == ("sdc", []), "kľúč s jedným zväzkom: bez ponuky (starý lsblk s reťazcami)")
 check(EjectGroup.linux_siblings(LSBLK, "/")[1] == [] and EjectGroup.linux_siblings(LSBLK, "/boot/efi")[1] == [], "systémový disk: bez ponuky")
 check(EjectGroup.linux_siblings(LSBLK, "/media/u/Neexistuje") == ("", []), "neznámy zväzok: bez ponuky")
@@ -46,7 +50,7 @@ for bad in ("/home/data", "/", "/boot", "[SWAP]", "/var/lib/x"):
     mixed["blockdevices"][1]["children"].append(part("sdb4", bad))
     check(EjectGroup.linux_siblings(json.dumps(mixed), "/media/u/Lab") == ("", []), f"zväzok {bad} na disku: bez skupiny")
 nested = json.loads(LSBLK)
-nested["blockdevices"][1]["children"][2]["children"].append({"name": "vg-root", "type": "lvm", "mountpoints": ["/"]})
+nested["blockdevices"][1]["children"].append({"name": "vg-root", "type": "lvm", "mountpoints": ["/"]})
 check(EjectGroup.linux_siblings(json.dumps(nested), "/media/u/Lab") == ("", []), "vnorený LVM zväzok v systéme: bez skupiny")
 check(len(EjectGroup.linux_siblings(LSBLK, "/media/u/Lab")[1]) == 2, "všetko pod /media: skupina je")
 # 4: cesty zariadení z lsblk PATH, inak /dev/mapper/NAME pre crypt/lvm
@@ -78,6 +82,11 @@ calls.clear()
 nb2 = EjectGroup.linux_eject_all([{"device": "sdb1", "title": "A"}, {"device": "sdb2", "title": "B"}, {"device": "sdb3", "title": "C"}], "sdb",
                                  lambda argv: (calls.append(argv) or (1 if argv[-1] == "/dev/sdb3" or (argv[1] == "mount" and argv[-1] == "/dev/sdb2") else 0, "x")))
 check(nb2 == (["C"], "", ["B"]) and [c[-1] for c in calls if c[1] == "mount"] == ["/dev/sdb1", "/dev/sdb2"], "zlyhanie pripojenia späť sa vráti")
+calls.clear()
+pf = EjectGroup.linux_eject_all([{"device": "sdb1", "title": "A"}, {"device": "sdb2", "title": "B"}], "sdb",
+                                lambda argv: (calls.append(argv) or (1 if argv[1] == "power-off" or (argv[1] == "mount" and argv[-1] == "/dev/sdb2") else 0, "zle")))
+check(pf == ([], "zle", ["B"]) and [c[-1] for c in calls if c[1] == "mount"] == ["/dev/sdb1", "/dev/sdb2"],
+      "vypnutie zlyhalo: zväzky sa pripoja späť, neúspešné sa vrátia")
 check(not any("force" in " ".join(c) or "-f" in c for c in calls), "nikdy násilne")
 check(EjectGroup.linux_eject_all([], "sdb", lambda argv: (1, "chyba")) == ([], "chyba", []), "chyba vypnutia sa vráti")
 

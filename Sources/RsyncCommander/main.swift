@@ -3620,8 +3620,13 @@ if modeFlag("--eject-selftest") != nil {
     print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
     exit(failures.isEmpty ? 0 : 1)
 }
-// --eject-all <prípojný bod>: skúška na skutočnom disku (ako „Vysunúť všetky“ v okne, bez otázky); vypíše výsledok a text pre používateľa
+// --eject-all <prípojný bod>: skúška na skutočnom disku (ako „Vysunúť všetky“ v okne, bez otázky); vypíše výsledok a text pre používateľa.
+// Skutočne vysúva disk bez potvrdenia, preto je dovolené len s RSC_DEV_EJECT_ALL=1.
 if let flag = modeFlag("--eject-all") {
+    guard ProcessInfo.processInfo.environment["RSC_DEV_EJECT_ALL"] == "1" else {
+        FileHandle.standardError.write(Data("--eject-all je len na skúšky (RSC_DEV_EJECT_ALL=1)\n".utf8))
+        exit(2)
+    }
     guard flag + 1 < CommandLine.arguments.count else { print("chýba prípojný bod"); exit(2) }
     let mount = CommandLine.arguments[flag + 1]
     let volumes = EjectGroup.discover()

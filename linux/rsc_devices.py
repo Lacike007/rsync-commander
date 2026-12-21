@@ -507,6 +507,14 @@ class EjectGroup:
             yield from EjectGroup._walk(child, disk)
 
     @staticmethod
+    def _mapped(node: dict) -> bool:
+        """Je niektorý PRIPOJENÝ potomok uzla (alebo on sám) typu crypt/lvm? (odpojenie nechá mapovanie otvorené, vypnutie zlyhá)"""
+        kind = str(node.get("type", ""))
+        if (kind == "crypt" or kind.startswith("lvm")) and any(m for m in (node.get("mountpoints") or [node.get("mountpoint")])):
+            return True
+        return any(EjectGroup._mapped(c) for c in node.get("children") or [])
+
+    @staticmethod
     def _title(mount: str) -> str:
         return os.path.basename(mount.rstrip("/")) or mount
 
@@ -580,7 +588,7 @@ class EjectGroup:
             mounts = list(EjectGroup._walk(disk, disk.get("name", "")))
             if not any(m == root for _n, m in mounts):
                 continue
-            if not all(m.startswith(EjectGroup.REMOVABLE_MOUNTS) for _n, m in mounts):
+            if not all(m.startswith(EjectGroup.REMOVABLE_MOUNTS) for _n, m in mounts) or EjectGroup._mapped(disk):
                 return "", []
             seen: set[str] = set()
             unique = [{"mount": m, "device": n, "title": EjectGroup._title(m)} for n, m in mounts
@@ -622,7 +630,10 @@ class EjectGroup:
             not_back = [v["title"] for v in unmounted if run(["udisksctl", "mount", "-b", EjectGroup._dev(v["device"])])[0] != 0]
             return busy, "", not_back
         status, text = run(["udisksctl", "power-off", "-b", EjectGroup._dev(disk)])
-        return [], ("" if status == 0 else (text or disk)), []
+        if status == 0:
+            return [], "", []
+        not_back = [v["title"] for v in unmounted if run(["udisksctl", "mount", "-b", EjectGroup._dev(v["device"])])[0] != 0]
+        return [], (text or disk), not_back
 
 
 class WindowsEject:

@@ -7208,7 +7208,7 @@ class Pane(QWidget):
         if ejectable and (ON_WINDOWS or shutil.which("gio")):
             eject_menu = menu.addMenu(themed("media-eject"), T("Vysunúť"))
             for title, root in ejectable:
-                eject_menu.addAction(title, lambda t=title, p=root: self.eject_volume(t, p)).setToolTip(plain(root))
+                eject_menu.addAction(title.replace("&", "&&"), lambda t=title, p=root: self.eject_volume(t, p)).setToolTip(plain(root))
         clouds = cloud_places()
         if clouds:
             menu.addSection(T("Cloudové úložiská"))
@@ -7266,7 +7266,7 @@ class Pane(QWidget):
         box.setTextFormat(Qt.TextFormat.PlainText)
         box.setInformativeText(T("Vysunúť aj tieto zväzky?\n\n") + "\n".join("• " + o["title"] for o in others))
         everything = box.addButton(T("Vysunúť všetky"), QMessageBox.ButtonRole.AcceptRole)
-        only = box.addButton(T("Len „%s“") % title, QMessageBox.ButtonRole.DestructiveRole)
+        only = box.addButton(T("Len „%s“") % title.replace("&", "&&"), QMessageBox.ButtonRole.DestructiveRole)
         box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
         box.setDefaultButton(everything)
         box.exec()
@@ -7349,7 +7349,7 @@ class Pane(QWidget):
             try:
                 result = rsc_devices.WindowsEject.eject(disk)
             except Exception as error:  # noqa: BLE001
-                result = (False, 0, str(error))
+                result = (False, 0, "", str(error))
             self.ejectFinished.emit(title, "windows", result)
         threading.Thread(target=work, daemon=True).start()
 
@@ -7370,21 +7370,18 @@ class Pane(QWidget):
             if not pane.remote and not pane.archive and (pane.path == root or pane.path.startswith(root.rstrip("/") + "/")):
                 pane.navigate(home)
         self.footer.setText(T("Vysúvam…"))
-        QApplication.processEvents()
-        try:
-            done = subprocess.run(["gio", "mount", "-e", root], capture_output=True, text=True, timeout=60,  # console-ok: not on Windows (gio)
-                                  encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
-            failure = "" if done.returncode == 0 else (done.stderr or done.stdout).strip() or str(done.returncode)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            failure = str(error)
-        if failure:
+
+        def work() -> None:
+            try:
+                done = subprocess.run(["gio", "mount", "-e", root], capture_output=True, text=True, timeout=60,  # console-ok: not on Windows (gio)
+                                      encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
+                failure = "" if done.returncode == 0 else (done.stderr or done.stdout).strip() or str(done.returncode)
+            except (OSError, subprocess.TimeoutExpired) as error:
+                failure = str(error)
             # Kto disk drží (podľa /proc, len procesy tohto používateľa); keď to nevidno, pôvodné hlásenie gio
-            users = rsc_devices.EjectGroup.linux_users([root])
-            self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), rsc_devices.EjectGroup.busy_text(users) if users else
-                                       T("%s\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.") % failure)
-        else:
-            self.footer.setText(T("Vysunuté: %s") % title)
-        self.reload()
+            users = rsc_devices.EjectGroup.linux_users([root]) if failure else []
+            self.ejectFinished.emit(title, "single", (failure, users))
+        threading.Thread(target=work, daemon=True).start()
 
     @staticmethod
     def _lsblk_group(root: str):
@@ -7447,7 +7444,8 @@ class Pane(QWidget):
             self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), T("Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova."))
             return
         if kind == "windows":
-            ok, veto_type, veto_name = result
+            ok, veto_type, veto_name = result[:3]
+            error_text = result[3] if len(result) > 3 else ""
             Pane._windows_eject_cache["time"] = 0.0
             if ok:
                 self.footer.setText(T("Vysunuté: %s") % title)
@@ -7458,7 +7456,16 @@ class Pane(QWidget):
                     self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), T("Disk sa nedá vysunúť, lebo sa s ním práve pracuje.") + "\n\n" + reason
                                                + "\n\n" + T("Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova."))
                 else:
-                    self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), reason)
+                    self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), reason + ("\n\n" + error_text if error_text else ""))
+            self.reload()
+            return
+        if kind == "single":
+            failure, users = result
+            if failure:
+                self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), rsc_devices.EjectGroup.busy_text(users) if users else
+                                           T("%s\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.") % failure)
+            else:
+                self.footer.setText(T("Vysunuté: %s") % title)
             self.reload()
             return
         busy, failure, not_back, users = result
@@ -7469,8 +7476,10 @@ class Pane(QWidget):
                 text += "\n\n" + T("Zväzky sa nepodarilo pripojiť späť: %s. Sú odpojené, ale disk je stále pripojený.") % ", ".join(not_back)
             self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), text)
         elif failure:
-            self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"),
-                                       T("%s\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.") % failure)
+            text = T("%s\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.") % failure
+            if not_back:
+                text += "\n\n" + T("Zväzky sa nepodarilo pripojiť späť: %s. Sú odpojené, ale disk je stále pripojený.") % ", ".join(not_back)
+            self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), text)
         else:
             self.footer.setText(T("Vysunuté: %s") % title)
         self.reload()
