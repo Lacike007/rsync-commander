@@ -63,7 +63,10 @@ offset = int(opt("-ot", "0"))
 if not os.path.isfile(opt("-f")):
     sys.stderr.write("no input\\n"); sys.exit(2)
 sys.stderr.write("read_audio_data: reading audio data\\n")
-segments = json.loads(os.environ.get("FAKE_SEGMENTS", "[]"))
+_raw_segments = os.environ.get("FAKE_SEGMENTS", "[]")
+if _raw_segments.startswith("@"):    # dlhý obsah ide cez súbor: jedna premenná prostredia má na Linuxe najviac 128 KiB
+    _raw_segments = open(_raw_segments[1:], encoding="utf-8").read()
+segments = json.loads(_raw_segments)
 delay = float(os.environ.get("FAKE_DELAY", "0"))
 mode = os.environ.get("FAKE_MODE", "ok")
 def stamp(ms):
@@ -316,7 +319,8 @@ evil = [[0, 1000, "RAW:\x1b]0;pwn\x07[00:00:00.000 --> 00:00:01.000]   ansi\x1b[
         [2000, 3000, "RAW:not a segment"], [3000, 4000, "RAW:[00:00:03.000 --> 00:00:04.000]   \u202edrawoer\u202c ok"],
         [4000, 5000, "RAW:[00:00:05.000 --> 00:00:04.000]   backwards"],
         [5000, 6000, "RAW:[00:00:05.000 --> 00:00:06.000]   $(touch " + str(canary) + ") `touch " + str(canary) + "`; touch " + str(canary)]]
-env(FAKE_SEGMENTS=json.dumps(evil))
+(base / "evil.json").write_text(json.dumps(evil), encoding="utf-8")
+env(FAKE_SEGMENTS="@" + str(base / "evil.json"))
 e = job(make_audio("evil.wav"), base / "state4", formats=("txt", "srt", "vtt"))
 out = e.run()
 srt_text = Path(out[1]).read_text(encoding="utf-8")
