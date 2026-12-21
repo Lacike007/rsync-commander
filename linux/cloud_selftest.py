@@ -732,6 +732,18 @@ dest.mkdir()
 cloud.copy("down", str(dest), "mys3", "bucket/f.txt", verify=False)
 cp = [e["argv"] for e in log_of(folder) if "copyto" in e["argv"]][-1]
 check(cp[-3:] == ["--", "mys3:bucket/f.txt", str(dest / "f.txt")], f"stiahnutie: cieľ je miestny priečinok + meno ({cp[-2:]})")
+if sys.platform != "win32":   # po stiahnutí priečinka sa strom prejde aj bez overenia
+    canned(folder, "lsjson", {"out": json.dumps([{"Name": "fdir", "IsDir": True}])})
+    (dest / "fdir").mkdir()
+    check(cloud.copy("down", str(dest), "mys3", "bucket/fdir", verify=False)["files"] >= 0, "stiahnutie priečinka: čistý strom prejde")
+    os.symlink(str(base), str(dest / "fdir" / "escape"))
+    try:
+        cloud.copy("down", str(dest), "mys3", "bucket/fdir", verify=False)
+        check(False, "odkaz mimo cieľa v stiahnutom priečinku sa nahlási (aj s --no-verify)")
+    except rc.CloudError as problem:
+        check("escape" in str(problem), "odkaz mimo cieľa v stiahnutom priečinku sa nahlási (aj s --no-verify)")
+    os.unlink(str(dest / "fdir" / "escape"))
+    canned(folder, "lsjson", {"out": json.dumps([{"Name": "f.txt", "IsDir": False, "Size": 3}, {"Name": "evil", "IsDir": False}])})
 try:
     cloud.copy("down", str(dest), "mys3", "bucket/missing.txt")
     check(False, "chýbajúca položka sa nestiahne")
@@ -742,6 +754,14 @@ try:
     check(False, "chýbajúci cieľový priečinok sa odmietne")
 except rc.CloudError:
     check(True, "chýbajúci cieľový priečinok sa odmietne")
+# stat: služba bez rozlišovania veľkosti písmen nájde „A.TXT“ pre „a.txt“; inak nie
+canned(folder, "lsjson", {"out": json.dumps([{"Name": "Report.TXT", "IsDir": False, "Size": 3}])})
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"], "CaseInsensitive": True})})
+check(cloud.stat("mys3", "bucket/report.txt") is not None and cloud.stat("mys3", "bucket/other.txt") is None, "stat: bez rozlišovania veľkosti písmen nájde aj inak napísané meno")
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"], "CaseInsensitive": False})})
+check(cloud.stat("mys3", "bucket/report.txt") is None, "stat: s rozlišovaním veľkosti písmen sa „report.txt“ nezhoduje s „Report.TXT“")
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"]})})
+canned(folder, "lsjson", {"out": json.dumps([{"Name": "f.txt", "IsDir": False, "Size": 3}, {"Name": "evil", "IsDir": False}])})
 # overenie
 remotes_before = (folder / "fake" / "remotes.json").read_text()
 (folder / "fake" / "remotes.json").write_text(json.dumps({"mys3": "s3", "mysftp": "sftp"}))
@@ -1225,8 +1245,36 @@ if sys.platform != "win32":
 # A2: mená nebezpečné pre miestny súbor Windowsu
 for unsafe in ("C:foo", "a:b", "con", "NUL.txt", "Aux.tar.gz", "com1", "LPT9.x", "COM¹", "x.", "x ", "a<b", "a|b", 'a"b', "a?b", "a*b", "a\\b", "", "con .txt"):
     check(rc.win_unsafe_name(unsafe), f"win_unsafe_name: {unsafe!r} je nebezpečné")
-for safe_name in ("report.txt", "console.txt", "com10", "lpt0", "auxx", "a b", ".hidden", "ťažké.txt", "nul-x"):
+for safe_name in ("report.txt", "console.txt", "com10", "lpt10", "auxx", "a b", ".hidden", "ťažké.txt", "nul-x"):
     check(not rc.win_unsafe_name(safe_name), f"win_unsafe_name: {safe_name!r} je v poriadku")
+def fake_walk(tree):
+    def walker(root, followlinks=False):
+        stack = [root]
+        while stack:
+            top = stack.pop()
+            dirs, files = (list(x) for x in tree.get(top, ([], [])))
+            yield top, dirs, files
+            stack.extend(top + "\\" + d for d in dirs)
+    return walker
+tree_ok = {"C:\\dl\\f": (["sub"], ["a.txt"]), "C:\\dl\\f\\sub": ([], ["b.txt"])}
+check(rc.audit_tree("C:\\dl\\f", ntpath, fake_walk(tree_ok), lambda p: p, True) == [], "audit_tree: bežný strom je v poriadku")
+tree_bad = {"C:\\dl\\f": (["sub", "jct", "con"], ["a.txt", "LPT0", "x\u00b9.txt", "COM\u00b2", "ok.txt", "trail "]), "C:\\dl\\f\\sub": ([], ["b.txt"])}
+reals = {"C:\\dl\\f\\jct": "D:\\elsewhere"}
+found = rc.audit_tree("C:\\dl\\f", ntpath, fake_walk(tree_bad), lambda p: reals.get(p, p), True)
+check(set(found) == {"jct", "con", "LPT0", "COM\u00b2", "trail"}, f"audit_tree: spojenie mimo cieľa, rezervované a zlé mená sa nahlásia ({found})")
+found = rc.audit_tree("C:\\dl\\f", ntpath, fake_walk(tree_bad), lambda p: reals.get(p, p), False)
+check(found == ["jct"], f"audit_tree bez Windowsu: len presmerovanie mimo cieľa ({found})")
+reals2 = {"C:\\dl\\f\\sub": "C:\\dl\\other\\sub"}
+check(rc.audit_tree("C:\\dl\\f", ntpath, fake_walk(tree_ok), lambda p: reals2.get(p, p), False) == ["sub"], "audit_tree: priečinok presmerovaný inam (aj v rámci disku) sa nahlási")
+check(rc.win_unsafe_name("COM0") and rc.win_unsafe_name("lpt0.txt") and rc.win_unsafe_name("COM\u00b3") and rc.win_unsafe_name("LPT\u00b9.x") and not rc.win_unsafe_name("COM10"),
+      "rezervované mená: COM0, LPT0 a horné indexy 1-3")
+import tempfile as _tf
+with _tf.TemporaryDirectory() as _td:   # skutočný súborový systém: odkaz mimo stromu sa nahlási
+    _root = os.path.join(_td, "t"); os.makedirs(os.path.join(_root, "d")); open(os.path.join(_root, "d", "f"), "w").close()
+    check(rc.audit_tree(_root, win=False) == [], "audit_tree: skutočný strom je v poriadku")
+    if sys.platform != "win32":
+        os.symlink(_td, os.path.join(_root, "out")); os.symlink(os.path.join(_root, "d"), os.path.join(_root, "inner"))
+        check(sorted(rc.audit_tree(_root, win=False)) == ["inner", "out"], "audit_tree: odkazy sa nahlásia a nenasleduje sa do nich")
 check(not rc.child_inside("C:\\dl", "C:\\dl\\..\\x", ntpath) and not rc.child_inside("C:\\dl", "D:\\dl\\x", ntpath)
       and not rc.child_inside("C:\\dl", "C:\\dl\\sub\\x", ntpath) and rc.child_inside("C:\\dl", "C:\\DL\\x.txt", ntpath)
       and rc.child_inside("C:\\", "C:\\x", ntpath) and rc.child_inside("/a/b", "/a/b/c", __import__("posixpath"))
@@ -1493,6 +1541,11 @@ check(rc.mask_values("abc SECRETVAL def", ["SECRETVAL", "ab", None]) == "abc ***
 q1 = rc.Cloud.question_of({"Name": "password", "Help": "Enter pw", "Type": "string", "DefaultStr": "dflt", "IsPassword": True})
 q2 = rc.Cloud.question_of({"Name": "2fa_code", "Help": "code", "Type": "string", "DefaultStr": "x"})
 q3 = rc.Cloud.question_of({"Name": "drive_id", "Help": "which", "Type": "string", "DefaultStr": "d1", "Examples": [{"Value": "d1", "Help": "one"}]})
+def _is_secret(n):
+    return rc.Cloud.question_of({"Name": n, "Help": "h", "Type": "string", "DefaultStr": "x"})["secret"]
+check(all(_is_secret(n) for n in ("pass", "client_secret", "authCode", "otp", "Pin", "refresh-token", "passphrase", "2fa"))
+      and not any(_is_secret(n) for n in ("encoding", "pinned", "decode", "compass", "drive_id", "tokenizer", "spinner", "region")),
+      "otázka: tajné sú len celé slová (pass, token, code…), „encoding“ nie je tajné")
 check(q1["secret"] and q1["default"] == "" and q2["secret"] and not q3["secret"] and q3["default"] == "d1", "otázka na heslo/kód je označená ako tajná, bez predvolenej hodnoty")
 
 # B6: cloud-serve – čísla požiadaviek a strop úloh

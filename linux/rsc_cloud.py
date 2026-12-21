@@ -192,7 +192,7 @@ def bad_entry_name(name) -> bool:
 
 
 _WIN_BAD_CHARS = set('<>:"|?*\\/')
-_WIN_RESERVED = re.compile(r"(?i)(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9\u00b9\u00b2\u00b3]|LPT[1-9\u00b9\u00b2\u00b3])")
+_WIN_RESERVED = re.compile(r"(?i)(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9\u00b9\u00b2\u00b3]|LPT[0-9\u00b9\u00b2\u00b3])")
 CHECK_WIN_NAMES = ON_WINDOWS   # kontrola názvov pri ukladaní do miestneho priečinka Windowsu (čistá funkcia nižšie sa testuje všade)
 
 
@@ -210,6 +210,30 @@ def child_inside(parent: str, target: str, pm=os.path) -> bool:
     """Cieľ je PRIAMO v priečinku `parent` (po normalizácii; žiadne „..“, žiadna zmena disku). `pm` = os.path alebo ntpath (testy)."""
     p, t = pm.normcase(pm.normpath(parent)), pm.normcase(pm.normpath(target))
     return bool(pm.basename(t)) and pm.dirname(t) == p and pm.splitdrive(t)[0] == pm.splitdrive(p)[0]
+
+
+def audit_tree(root: str, pm=os.path, walker=os.walk, real=os.path.realpath, win: bool = CHECK_WIN_NAMES, limit: int = 20) -> list[str]:
+    """Po stiahnutí priečinka: prejde strom pod `root` a vráti (po `limit`) cesty, ktoré treba skontrolovať: položka, ktorej skutočná
+    cesta (realpath) neleží tam, kde sa zdá (odkaz, spojenie priečinkov, presmerovanie mimo cieľa), a pri Windowse aj meno, ktoré
+    tam nie je bezpečné (rezervované, so zakázaným znakom, koncová bodka/medzera). Do odkazov sa nevstupuje."""
+    found: list[str] = []
+    top = pm.normcase(real(root))
+    for dirpath, dirnames, filenames in walker(root, followlinks=False):
+        here = real(dirpath)
+        if pm.normcase(here) != top and not pm.normcase(here).startswith(top.rstrip("\\/") + pm.sep):
+            found.append(clean_text(pm.relpath(dirpath, root) if dirpath != root else ".", 120))
+            dirnames[:] = []
+            continue
+        for name in list(dirnames) + list(filenames):
+            full = pm.join(dirpath, name)
+            shown = clean_text(pm.relpath(full, root), 120)
+            if pm.normcase(real(full)) != pm.normcase(pm.join(here, name)) or (win and win_unsafe_name(name)):
+                found.append(shown)
+                if name in dirnames:
+                    dirnames.remove(name)
+        if len(found) >= limit:
+            break
+    return found[:limit]
 
 
 def local_child(parent: str, name: str) -> str:
@@ -407,6 +431,9 @@ def parse_combined(text: str) -> dict:
             counts[key] += 1
     return counts
 
+
+# Celé slová v názve otázky, ktoré znamenajú tajomstvo („encoding“ ani „pinned“ to nie sú)
+SECRET_WORDS = frozenset({"pass", "password", "passwd", "passphrase", "secret", "token", "code", "2fa", "otp", "pin"})
 
 # Služby, kde kontrolný súčet je metadátum zapísané nahrávajúcim klientom (nie vždy to, čo server skutočne drží)
 CLIENT_HASH_TYPES = frozenset({"s3", "b2", "azureblob", "swift", "webdav"})
@@ -1358,7 +1385,7 @@ class Cloud:
         name = clean_text(option.get("Name", ""), 60)
         # otázka na heslo alebo kód sa v okne ukáže v poli, ktoré písmená skrýva; predvolená hodnota sa pre ňu neposiela
         secret = (option.get("IsPassword") is True or option.get("Sensitive") is True
-                  or re.search(r"(?i)pass|secret|token|code|2fa|otp|pin", name) is not None)
+                  or SECRET_WORDS.intersection(re.split(r"[^a-z0-9]+", re.sub(r"([a-z])([A-Z])", r"\1_\2", name).lower())))
         return {"name": name, "text": clean_text(option.get("Help", ""), 700), "type": clean_text(kind, 20), "secret": bool(secret),
                 "default": "" if secret else clean_text(default, 200), "exclusive": option.get("Exclusive") is True and bool(options),
                 "options": [] if secret else options}
@@ -1464,6 +1491,11 @@ class Cloud:
         for entry in entries:
             if entry["name"] == leaf:
                 return entry
+        if self.case_insensitive(name) is True:   # služba nerozlišuje veľkosť písmen: „A.TXT“ je ten istý súbor ako „a.txt“
+            want = _fold(leaf)
+            for entry in entries:
+                if _fold(entry["name"]) == want:
+                    return entry
         return None
 
     def mkdir(self, name: str, path: str) -> None:
@@ -1608,6 +1640,11 @@ class Cloud:
         if done.rc != 0:
             raise CloudError(clean_text(" | ".join(dict.fromkeys(state["errors"][-3:])), 400) or error_text(done.err_lines)
                              or T("rclone zlyhal (kód %d).") % done.rc)
+        if direction == "down" and is_dir:   # aj bez overenia: rclone nesmie zapísať nič mimo cieľa ani pod nebezpečným menom
+            odd = audit_tree(dst_arg)
+            if odd:
+                raise CloudError(T("Po stiahnutí sú v priečinku položky, ktoré treba skontrolovať (odkaz mimo cieľa alebo nebezpečný názov): %s")
+                                 % ", ".join(odd[:5]))
         last = state["last"] or {}
         result = {"bytes": last.get("bytes", 0), "files": last.get("files", 0), "verify": None}
         if verify:

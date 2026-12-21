@@ -1911,6 +1911,10 @@ if (modeFlag("--cloud-selftest") != nil) {
     check(CloudAddress.badEntryName("a\\b") && !CloudAddress.badEntryName("a b") && CloudAddress.cleanPath("a\\b") == nil && CloudAddress.cleanPath("a/b\\c") == nil
           && CloudAddress.parse("cloud://mys3/a\\b") == nil && CloudAddress.format("mys3", "a\\b") == nil && CloudAddress.child("cloud://mys3/a", "x\\y") == nil
           && CloudAddress.child("cloud://mys3/a", "x y") == "cloud://mys3/a/x y", "adresa: „\\“ v názve položky ani v ceste sa neprekladá na „/“")
+    // „/“ alebo „\\“ s pripojeným diakritickým znakom je jeden Character, no pre rclone je to stále oddeľovač: kontroly idú po bodoch Unicode.
+    check(CloudAddress.badEntryName("a/\u{301}b") && CloudAddress.badEntryName("a\\\u{301}b") && CloudAddress.cleanPath("a\\\u{301}b") == nil
+          && !CloudAddress.badEntryName("e\u{301}") && CloudAddress.parse("cloud://mys3/x/\u{301}y")?.path == "x/\u{301}y"
+          && CloudAddress.parse("cloud://mys3\u{301}/x") == nil, "adresa: „/“ a „\\“ so spojeným znakom sa berú ako oddeľovač (kontrola po bodoch Unicode)")
     if case .listing(_, let entries, let skipped, _)? = CloudEvent.from("listing", ["id": 1, "entries": [["name": "a\\b"], ["name": "ok"]], "skipped": 2]) {
         check(entries.map(\.name) == ["ok"] && skipped == 3, "udalosť listing: položka s „\\“ sa započíta ako vynechaná")
     } else { check(false, "udalosť listing s „\\“ sa nerozpoznala") }
