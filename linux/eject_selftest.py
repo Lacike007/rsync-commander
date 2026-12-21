@@ -81,18 +81,38 @@ check(nb2 == (["C"], "", ["B"]) and [c[-1] for c in calls if c[1] == "mount"] ==
 check(not any("force" in " ".join(c) or "-f" in c for c in calls), "nikdy násilne")
 check(EjectGroup.linux_eject_all([], "sdb", lambda argv: (1, "chyba")) == ([], "chyba", []), "chyba vypnutia sa vráti")
 
-parts = [{"disk": 2, "letter": "E", "label": "Lab", "removable": True}, {"disk": 2, "letter": "F", "label": "Prenos", "removable": True},
-         {"disk": 0, "letter": "C", "label": "Windows", "removable": False}, {"disk": 2, "letter": "", "label": "bez písmena", "removable": True},
-         {"disk": 3, "letter": "G", "label": "Kluc", "removable": True}]
-check([p["label"] for p in EjectGroup.windows_siblings(parts, "E:\\")] == ["Prenos"], "Windows: zväzky toho istého disku")
-check(EjectGroup.windows_siblings(parts, "C:\\") == [] and EjectGroup.windows_siblings(parts, "G:\\") == [], "Windows: systémový a jediný zväzok")
+# Windows: WindowsEject.group je čistá funkcia nad výpisom zväzkov; veto_reason dáva preložené vety
+from rsc_devices import WindowsEject  # noqa: E402
+vol = lambda letter, disk, removable=True, virtual=False, label="": {"letter": letter, "label": label, "disk": disk, "removable": removable, "virtual": virtual}  # noqa: E731
+WV = [vol("C", 0, False, label="Windows"), vol("D", 0, False), vol("E", 2, label="Lab"), vol("G", 2, label="Dáta"), vol("F", 2, label="Prenos"),
+      vol("H", 3, label="Kluc"), vol("I", None, label="Neznamy"), vol("J", 5, virtual=True, label="VHD1"), vol("K", 5, virtual=True, label="VHD2")]
+check(WindowsEject.group(WV, "E") == (2, [WV[2], WV[4], WV[3]]), "Windows: USB disk s tromi písmenami, zoradené podľa písmena")
+check(WindowsEject.group(WV, "f:\\")[0] == 2 and len(WindowsEject.group(WV, "f:\\")[1]) == 3, "Windows: písmeno aj ako koreň, malé písmeno")
+check(WindowsEject.group(WV, "H") == (3, [WV[5]]), "Windows: kľúč s jedným písmenom")
+check(WindowsEject.group(WV, "I") == (None, [WV[6]]), "Windows: neznámy disk – len kliknutý, bez disku")
+check(WindowsEject.group(WV, "C") == (None, [WV[0]]) and WindowsEject.group(WV, "D") == (None, [WV[1]]), "Windows: systémový disk sa nezoskupuje")
+check(WindowsEject.group(WV, "J") == (5, [WV[7], WV[8]]) and WindowsEject.group(WV, "J")[1][0]["virtual"], "Windows: virtuálny disk, obe písmená")
+check(WindowsEject.group(WV, "Z") == (None, []) and WindowsEject.group([], "E") == (None, []), "Windows: neznáme písmeno")
+check(WindowsEject.VETO_OUTSTANDING_OPEN == 5 and WindowsEject.VETO_WINDOWS_SERVICE == 4 and WindowsEject.VETO_INSUFFICIENT_RIGHTS == 12, "Windows: čísla PNP_VETO_TYPE")
+check("otvorený súbor" in WindowsEject.veto_reason(5) and "otvorený súbor" in WindowsEject.veto_reason(2), "veto: otvorený súbor")
+check(WindowsEject.veto_reason(3, "Prehrávač") == "Používa ho: Prehrávač" and WindowsEject.veto_reason(4, "Indexer").endswith("Indexer"), "veto: aplikácia/služba sa pomenuje")
+check("otvorený súbor" in WindowsEject.veto_reason(3, ""), "veto: aplikácia bez mena")
+check(all(WindowsEject.veto_reason(v) == "Windows tento disk teraz nedovolí vysunúť." for v in (0, 1, 6, 7, 8, 9, 10, 11, 12)), "veto: ostatné = všeobecná veta")
+try:
+    WindowsEject.volumes()
+    check(sys.platform == "win32", "volumes() mimo Windowsu zlyhá")
+except OSError:
+    check(sys.platform != "win32", "volumes() mimo Windowsu hlási OSError a modul sa dá importovať")
 
 # 10: _translations nesmie pri chybe l10n.json vrátiť anglické reťazce; anglické texty patria do slovníka EN
 src = (Path(__file__).resolve().parent / "rsync_commander.py").read_text(encoding="utf-8")
 check('_TRANSLATIONS["_"] = {}\n' in src, "_translations: výnimka vráti prázdny slovník")
 l10n = json.loads((Path(__file__).resolve().parent / "l10n.json").read_text(encoding="utf-8"))
 for key in ("Na tom istom disku sú ďalšie zväzky", "Vysunúť všetky", "Len „%s“", "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.",
-            "Na zväzku „%s“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami."):
+            "Na zväzku „%s“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.",
+            "Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n", "Niektorý program má na disku otvorený súbor alebo priečinok.",
+            "Windows tento disk teraz nedovolí vysunúť.", "Používa ho: %s", "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.",
+            "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova."):
     check(f'    "{key}":'.replace("\n", "\\n") in src.split("\nEN = {", 1)[1].split("\n}\n", 1)[0], f"slovník EN má: {key[:30]}")
     check(all(key.replace("%s", "%@") in l10n[lang] for lang in ("fr", "es", "cs", "pl")), f"l10n.json má: {key[:30]}")
 # 1: zväzok so súrodencom, na ktorom beží úloha, sa nevysúva (Pane._group_idle)

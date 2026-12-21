@@ -2170,6 +2170,12 @@ EN = {
     "Zväzky sa nepodarilo pripojiť späť: %s. Sú odpojené, ale disk je stále pripojený.": "These volumes could not be mounted back: %s. They are unmounted, but the disk is still connected.",
     "Na zväzku „%s“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "A task is running on the volume “%s”, so the disk is not ejected with all its volumes.",
     "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "The disks changed in the meantime, so nothing was ejected. Try again.",
+    "Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n": "Windows ejects the whole device at once, together with these volumes:\n\n",
+    "Niektorý program má na disku otvorený súbor alebo priečinok.": "A program has a file or folder open on the disk.",
+    "Windows tento disk teraz nedovolí vysunúť.": "Windows will not allow this disk to be ejected right now.",
+    "Používa ho: %s": "In use by: %s",
+    "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "The disk cannot be ejected because it is in use.",
+    "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Close whatever you have open from the disk, or quit that application, and try again.",
 }
 
 
@@ -6028,6 +6034,8 @@ class Pane(QWidget):
         self.freeReady.connect(self._free_ready)
         self.ejectProbed.connect(self._eject_probed)
         self.ejectFinished.connect(self._eject_finished)
+        if ON_WINDOWS:
+            Pane.refresh_windows_eject()
         self.free_remote: tuple[str, int] = ("", -1)
         self.force_free = False
         self.load_attempt = 0
@@ -7169,6 +7177,8 @@ class Pane(QWidget):
                 if volume.isValid() and volume.isReady():
                     letter = root[:2].upper()
                     disks.append((f"{volume.name() or T('Disk')} ({letter})", os.path.normpath(root)))
+                    if letter[:1] in Pane.windows_eject_letters():
+                        ejectable.append((f"{volume.name() or T('Disk')} ({letter})", os.path.normpath(root)))
                 continue
             if not volume.isValid() or not volume.isReady() or root == "/" or root.startswith(("/boot", "/snap", "/run/user", "/var/lib", "/sys", "/proc", "/dev")):
                 continue
@@ -7194,8 +7204,8 @@ class Pane(QWidget):
                 action = menu.addAction(themed("network-server"), T("Pripojiť znova: %s") % item["title"],
                                         lambda i=item: (self.window_ref.set_active(self), NETWORK_MOUNTS.reconnect(i, self.window_ref)))
                 action.setToolTip(plain(item["root"]))
-        # Vysunutie externých a sieťových diskov cez gio (ako na macOS); na Windowse a bez gio sa ponuka nezobrazí.
-        if ejectable and not ON_WINDOWS and shutil.which("gio"):
+        # Vysunutie externých a sieťových diskov cez gio (ako na macOS); na Windowse cez cfgmgr32 (WindowsEject), bez gio sa ponuka nezobrazí.
+        if ejectable and (ON_WINDOWS or shutil.which("gio")):
             eject_menu = menu.addMenu(themed("media-eject"), T("Vysunúť"))
             for title, root in ejectable:
                 eject_menu.addAction(title, lambda t=title, p=root: self.eject_volume(t, p)).setToolTip(plain(root))
@@ -7230,6 +7240,11 @@ class Pane(QWidget):
         if working:
             self.window_ref.warn(T("Disk sa nepodarilo vysunúť"), work_wait_text(working))
             return
+        if ON_WINDOWS:
+            def probe_windows() -> None:
+                self.ejectProbed.emit(title, root, Pane.windows_group(root))
+            threading.Thread(target=probe_windows, daemon=True).start()
+            return
         # Ďalšie zväzky toho istého fyzického disku (ako vo Finderi): lsblk beží mimo hlavného vlákna.
         def probe() -> None:
             self.ejectProbed.emit(title, root, self.sibling_volumes(root))
@@ -7237,6 +7252,9 @@ class Pane(QWidget):
 
     def _eject_probed(self, title: str, root: str, group) -> None:
         """Príde z vlákna, ktoré zisťovalo súrodencov: sám zväzok, alebo otázka, či vysunúť všetky."""
+        if ON_WINDOWS:
+            self._eject_probed_windows(title, root, group)
+            return
         if not group:
             self._eject_single(title, root)
             return
@@ -7256,6 +7274,84 @@ class Pane(QWidget):
             self.eject_group(title, root, disk, volumes)
         elif box.clickedButton() is only:
             self._eject_single(title, root)
+
+    # --- Windows: vysunutie celého zariadenia (WindowsEject, ctypes) ---
+    _windows_eject_cache: dict = {"letters": set(), "time": 0.0, "busy": False}
+
+    @staticmethod
+    def refresh_windows_eject() -> None:
+        """Obnoví (vo vlákne) zoznam vysunuteľných písmen; ponuka v menu sa nikdy nečaká na Windows API."""
+        cache = Pane._windows_eject_cache
+        if cache["busy"] or time.time() - cache["time"] < 3.0:
+            return
+        cache["busy"] = True
+
+        def work() -> None:
+            try:
+                cache["letters"] = {v["letter"] for v in rsc_devices.WindowsEject.volumes() if v["removable"]}
+            except Exception:  # noqa: BLE001 – zlyhanie Windows API = bez ponuky
+                cache["letters"] = set()
+            cache["time"] = time.time()
+            cache["busy"] = False
+        threading.Thread(target=work, daemon=True).start()
+
+    @staticmethod
+    def windows_eject_letters() -> set:
+        Pane.refresh_windows_eject()
+        return Pane._windows_eject_cache["letters"]
+
+    @staticmethod
+    def windows_group(root: str):
+        """(číslo disku alebo None, zväzky disku ako {"mount", "title", "letter"}) pre koreň „E:\\“; mimo hlavného vlákna."""
+        try:
+            volumes = rsc_devices.WindowsEject.volumes()
+        except Exception:  # noqa: BLE001
+            return None, []
+        disk, group = rsc_devices.WindowsEject.group(volumes, root[:1])
+        return disk, [{"mount": f"{v['letter']}:\\", "letter": v["letter"], "title": f"{v['label'] or T('Disk')} ({v['letter']}:)"} for v in group]
+
+    def _eject_probed_windows(self, title: str, root: str, group) -> None:
+        disk, volumes = group
+        if disk is None or not volumes:
+            self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), T("Windows tento disk teraz nedovolí vysunúť."))
+            return
+        if not self._group_idle(volumes):
+            return
+        if len(volumes) > 1:
+            box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Na tom istom disku sú ďalšie zväzky"), parent=self)
+            box.setTextFormat(Qt.TextFormat.PlainText)
+            box.setInformativeText(T("Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n") + "\n".join("• " + v["title"] for v in volumes))
+            everything = box.addButton(T("Vysunúť všetky"), QMessageBox.ButtonRole.AcceptRole)
+            box.addButton(T("Zrušiť"), QMessageBox.ButtonRole.RejectRole)
+            box.setDefaultButton(everything)
+            box.exec()
+            if box.clickedButton() is not everything:
+                return
+            if not self._group_idle(volumes):
+                return
+        self._eject_windows(title, root, disk, volumes)
+
+    def _eject_windows(self, title: str, root: str, disk: int, volumes: list) -> None:
+        """Panely na zväzkoch disku idú domov, potom vo vlákne: skupina sa zistí znova (zmena = nič sa nevysunie) a disk sa vysunie."""
+        home = str(Path.home())
+        paths = [os.path.normcase(v["mount"]) for v in volumes]
+        for pane in (self.window_ref.left, self.window_ref.right):
+            if not pane.remote and not pane.archive and any(os.path.normcase(pane.path).startswith(p) for p in paths):
+                pane.navigate(home)
+        self.footer.setText(T("Vysúvam…"))
+        letters = sorted(v["letter"] for v in volumes)
+
+        def work() -> None:
+            now_disk, now = Pane.windows_group(root)
+            if now_disk != disk or sorted(v["letter"] for v in now) != letters:
+                self.ejectFinished.emit(title, "changed", None)
+                return
+            try:
+                result = rsc_devices.WindowsEject.eject(disk)
+            except Exception as error:  # noqa: BLE001
+                result = (False, 0, str(error))
+            self.ejectFinished.emit(title, "windows", result)
+        threading.Thread(target=work, daemon=True).start()
 
     def _group_idle(self, volumes: list) -> bool:
         """Nebeží na žiadnom z týchto zväzkov úloha (prenos, médiá, prepisovanie)? Inak sa to povie a nič sa nevysunie."""
@@ -7338,6 +7434,21 @@ class Pane(QWidget):
         if kind == "changed":
             self.footer.setText("")
             self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), T("Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova."))
+            return
+        if kind == "windows":
+            ok, veto_type, veto_name = result
+            Pane._windows_eject_cache["time"] = 0.0
+            if ok:
+                self.footer.setText(T("Vysunuté: %s") % title)
+            else:
+                self.footer.setText("")
+                reason = rsc_devices.WindowsEject.veto_reason(veto_type, veto_name)
+                if veto_type in rsc_devices.WindowsEject.IN_USE_VETOES:
+                    self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), T("Disk sa nedá vysunúť, lebo sa s ním práve pracuje.") + "\n\n" + reason
+                                               + "\n\n" + T("Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova."))
+                else:
+                    self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), reason)
+            self.reload()
             return
         busy, failure, not_back = result
         if busy:

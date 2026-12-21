@@ -2242,7 +2242,13 @@
 "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Ces volumes n’ont pas pu être démontés car ils sont utilisés : %@. Le disque reste connecté.",
 "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Ces volumes n’ont pas pu être remontés : %@. Ils sont démontés, mais le disque est toujours connecté.",
 "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "Une tâche est en cours sur le volume « %@ » ; le disque n’est donc pas éjecté avec tous ses volumes.",
-"Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Les disques ont changé entre-temps, rien n’a été éjecté. Réessayez."
+"Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Les disques ont changé entre-temps, rien n’a été éjecté. Réessayez.",
+"Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n": "Windows éjecte tout l’appareil d’un coup, avec ces volumes :\n\n",
+"Niektorý program má na disku otvorený súbor alebo priečinok.": "Un programme a un fichier ou un dossier ouvert sur le disque.",
+"Windows tento disk teraz nedovolí vysunúť.": "Windows n’autorise pas l’éjection de ce disque pour le moment.",
+"Používa ho: %@": "Utilisé par : %@",
+"Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Le disque ne peut pas être éjecté car il est en cours d’utilisation.",
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4487,7 +4493,13 @@
 "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "No se pudieron desmontar estos volúmenes porque están en uso: %@. El disco sigue conectado.",
 "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "No se pudieron volver a montar estos volúmenes: %@. Están desmontados, pero el disco sigue conectado.",
 "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "Hay una tarea en curso en el volumen «%@»; el disco no se expulsa con todos sus volúmenes.",
-"Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Los discos cambiaron entretanto, por lo que no se expulsó nada. Inténtelo de nuevo."
+"Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Los discos cambiaron entretanto, por lo que no se expulsó nada. Inténtelo de nuevo.",
+"Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n": "Windows expulsa todo el dispositivo a la vez, junto con estos volúmenes:\n\n",
+"Niektorý program má na disku otvorený súbor alebo priečinok.": "Un programa tiene un archivo o una carpeta abierta en el disco.",
+"Windows tento disk teraz nedovolí vysunúť.": "Windows no permite expulsar este disco en este momento.",
+"Používa ho: %@": "Lo está usando: %@",
+"Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "El disco no se puede expulsar porque se está usando.",
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -6732,7 +6744,13 @@
 "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Tyto svazky se nepodařilo odpojit, protože je něco používá: %@. Disk zůstal připojen.",
 "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Tyto svazky se nepodařilo znovu připojit: %@. Jsou odpojené, ale disk je stále připojený.",
 "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "Na svazku „%@“ právě běží úloha, proto se disk nevysune se všemi svazky.",
-"Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Disky se mezitím změnily, proto se nic nevysunulo. Zkuste to znovu."
+"Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Disky se mezitím změnily, proto se nic nevysunulo. Zkuste to znovu.",
+"Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n": "Windows vysune celé zařízení najednou, spolu s těmito svazky:\n\n",
+"Niektorý program má na disku otvorený súbor alebo priečinok.": "Některý program má na disku otevřený soubor nebo složku.",
+"Windows tento disk teraz nedovolí vysunúť.": "Windows tento disk teď nedovolí vysunout.",
+"Používa ho: %@": "Používá ho: %@",
+"Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Disk nelze vysunout, protože se s ním právě pracuje.",
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -8977,6 +8995,12 @@
 "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Nie udało się odmontować tych woluminów, bo coś ich używa: %@. Dysk pozostał podłączony.",
 "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Nie udało się ponownie zamontować tych woluminów: %@. Są odmontowane, ale dysk jest nadal podłączony.",
 "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "Na woluminie „%@” trwa zadanie, dlatego dysk nie zostanie wysunięty razem ze wszystkimi woluminami.",
-"Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Dyski zmieniły się w międzyczasie, więc nic nie zostało wysunięte. Spróbuj ponownie."
+"Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Dyski zmieniły się w międzyczasie, więc nic nie zostało wysunięte. Spróbuj ponownie.",
+"Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n": "Windows wysuwa całe urządzenie naraz, razem z tymi woluminami:\n\n",
+"Niektorý program má na disku otvorený súbor alebo priečinok.": "Jakiś program ma otwarty plik lub folder na dysku.",
+"Windows tento disk teraz nedovolí vysunúť.": "Windows nie pozwala teraz wysunąć tego dysku.",
+"Používa ho: %@": "Używa go: %@",
+"Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Nie można wysunąć dysku, bo właśnie jest używany.",
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zamknij to, co masz otwarte z dysku, lub zakończ tę aplikację i spróbuj ponownie."
 }
 }

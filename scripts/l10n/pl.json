@@ -2525,5 +2525,11 @@
  "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Nie udało się odmontować tych woluminów, bo coś ich używa: %@. Dysk pozostał podłączony.",
  "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Nie udało się ponownie zamontować tych woluminów: %@. Są odmontowane, ale dysk jest nadal podłączony.",
  "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "Na woluminie „%@” trwa zadanie, dlatego dysk nie zostanie wysunięty razem ze wszystkimi woluminami.",
- "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Dyski zmieniły się w międzyczasie, więc nic nie zostało wysunięte. Spróbuj ponownie."
+ "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Dyski zmieniły się w międzyczasie, więc nic nie zostało wysunięte. Spróbuj ponownie.",
+ "Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n": "Windows wysuwa całe urządzenie naraz, razem z tymi woluminami:\n\n",
+ "Niektorý program má na disku otvorený súbor alebo priečinok.": "Jakiś program ma otwarty plik lub folder na dysku.",
+ "Windows tento disk teraz nedovolí vysunúť.": "Windows nie pozwala teraz wysunąć tego dysku.",
+ "Používa ho: %@": "Używa go: %@",
+ "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Nie można wysunąć dysku, bo właśnie jest używany.",
+ "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zamknij to, co masz otwarte z dysku, lub zakończ tę aplikację i spróbuj ponownie."
 }

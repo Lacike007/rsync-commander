@@ -481,7 +481,7 @@ class SerialConsole:
 
 class EjectGroup:
     """Vysunutie disku so všetkými zväzkami toho istého fyzického disku (ako vo Finderi). Zoskupenie je čistá funkcia
-    nad výpisom lsblk (Linux) alebo Get-Partition (Windows), vysunutie beží cez injektovaný `run` (udisksctl).
+    nad výpisom lsblk (Linux), vysunutie beží cez injektovaný `run` (udisksctl).
     To isté robí EjectGroup.swift na macOS. Nikdy sa nič nevynucuje."""
     REMOVABLE_MOUNTS = ("/media/", "/run/media/", "/mnt/")
 
@@ -540,18 +540,6 @@ class EjectGroup:
         disk, volumes = EjectGroup.linux_group(lsblk_json, root)
         return disk, [v for v in volumes if v["mount"] != root]
 
-    # Windows eject-all is not wired yet (windows_siblings is unused).
-    @staticmethod
-    def windows_siblings(partitions: list[dict], root: str) -> list[dict]:
-        """(Zatiaľ nepoužité: vysunutie všetkých zväzkov na Windows nie je zapojené.) Ostatné zväzky toho istého fyzického disku. `partitions`: [{"disk": číslo, "letter": "E", "label": …, "removable": bool}]
-        (z Get-Partition/Get-Volume podľa DiskNumber); `root` je „E:\\“. Len vymeniteľné disky a len zväzky s písmenom."""
-        letter = root[:1].upper()
-        mine = next((p for p in partitions if str(p.get("letter", "")).upper() == letter), None)
-        if not mine or not mine.get("removable"):
-            return []
-        return [p for p in partitions if p.get("disk") == mine.get("disk") and p.get("letter") and str(p["letter"]).upper() != letter
-                and p.get("removable")]
-
     @staticmethod
     def _dev(device: str) -> str:
         return device if device.startswith("/dev/") else "/dev/" + device
@@ -581,3 +569,243 @@ class EjectGroup:
             return busy, "", not_back
         status, text = run(["udisksctl", "power-off", "-b", EjectGroup._dev(disk)])
         return [], ("" if status == 0 else (text or disk)), []
+
+
+class WindowsEject:
+    """Vysunutie disku na Windowse ako „Bezpečne odstrániť hardvér“: čisté ctypes (Win32 + SetupAPI + cfgmgr32), bez PowerShellu
+    a bez práv správcu. Windows vždy vysunie celé zariadenie, preto sa zoskupenie robí podľa čísla fyzického disku.
+    Nikdy sa nič nevynucuje: ak disk niečo drží, Windows vysunutie zamietne a vráti dôvod (veto)."""
+    DRIVE_REMOVABLE, DRIVE_REMOTE, DRIVE_CDROM = 2, 4, 5
+    BUS_USB, BUS_VIRTUAL, BUS_SD, BUS_MMC = 7, 15, 12, 13
+    FILE_DEVICE_DISK = 7
+    IOCTL_STORAGE_GET_DEVICE_NUMBER = 0x002D1080
+    IOCTL_STORAGE_QUERY_PROPERTY = 0x002D1400
+    # PNP_VETO_TYPE z cfgmgr32.h
+    VETO_UNKNOWN, VETO_LEGACY_DEVICE, VETO_PENDING_CLOSE, VETO_WINDOWS_APP, VETO_WINDOWS_SERVICE = 0, 1, 2, 3, 4
+    VETO_OUTSTANDING_OPEN, VETO_DEVICE, VETO_DRIVER, VETO_ILLEGAL_DEVICE_REQUEST = 5, 6, 7, 8
+    VETO_INSUFFICIENT_POWER, VETO_NON_DISABLEABLE, VETO_LEGACY_DRIVER, VETO_INSUFFICIENT_RIGHTS = 9, 10, 11, 12
+    IN_USE_VETOES = (VETO_PENDING_CLOSE, VETO_WINDOWS_APP, VETO_WINDOWS_SERVICE, VETO_OUTSTANDING_OPEN)
+    _api = None
+
+    @classmethod
+    def _load(cls):
+        """Načíta Win32 funkcie s prototypmi (64-bitové handly); len na Windowse."""
+        if cls._api is not None:
+            return cls._api
+        import ctypes
+        from ctypes import wintypes
+        if not hasattr(ctypes, "WinDLL"):
+            raise OSError("not Windows")
+
+        class GUID(ctypes.Structure):
+            _fields_ = [("a", wintypes.DWORD), ("b", wintypes.WORD), ("c", wintypes.WORD), ("d", ctypes.c_ubyte * 8)]
+
+        class InterfaceData(ctypes.Structure):
+            _fields_ = [("size", wintypes.DWORD), ("guid", GUID), ("flags", wintypes.DWORD), ("reserved", ctypes.c_size_t)]
+
+        class DevInfoData(ctypes.Structure):
+            _fields_ = [("size", wintypes.DWORD), ("guid", GUID), ("devinst", wintypes.DWORD), ("reserved", ctypes.c_size_t)]
+
+        class DeviceNumber(ctypes.Structure):
+            _fields_ = [("type", wintypes.DWORD), ("number", wintypes.DWORD), ("partition", wintypes.DWORD)]
+
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        setup = ctypes.WinDLL("setupapi", use_last_error=True)
+        cfg = ctypes.WinDLL("cfgmgr32", use_last_error=True)
+        vp = ctypes.c_void_p
+        k32.CreateFileW.restype = vp
+        k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, vp, wintypes.DWORD, wintypes.DWORD, vp]
+        k32.CloseHandle.argtypes = [vp]
+        k32.DeviceIoControl.restype = wintypes.BOOL
+        k32.DeviceIoControl.argtypes = [vp, wintypes.DWORD, vp, wintypes.DWORD, vp, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD), vp]
+        k32.GetDriveTypeW.argtypes = [wintypes.LPCWSTR]
+        k32.GetVolumeInformationW.restype = wintypes.BOOL
+        k32.GetVolumeInformationW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD, vp, vp, vp, wintypes.LPWSTR, wintypes.DWORD]
+        setup.SetupDiGetClassDevsW.restype = vp
+        setup.SetupDiGetClassDevsW.argtypes = [ctypes.POINTER(GUID), wintypes.LPCWSTR, vp, wintypes.DWORD]
+        setup.SetupDiEnumDeviceInterfaces.restype = wintypes.BOOL
+        setup.SetupDiEnumDeviceInterfaces.argtypes = [vp, vp, ctypes.POINTER(GUID), wintypes.DWORD, ctypes.POINTER(InterfaceData)]
+        setup.SetupDiGetDeviceInterfaceDetailW.restype = wintypes.BOOL
+        setup.SetupDiGetDeviceInterfaceDetailW.argtypes = [vp, ctypes.POINTER(InterfaceData), vp, wintypes.DWORD,
+                                                           ctypes.POINTER(wintypes.DWORD), ctypes.POINTER(DevInfoData)]
+        setup.SetupDiDestroyDeviceInfoList.argtypes = [vp]
+        cfg.CM_Get_Parent.argtypes = [ctypes.POINTER(wintypes.DWORD), wintypes.DWORD, wintypes.ULONG]
+        cfg.CM_Request_Device_EjectW.argtypes = [wintypes.DWORD, ctypes.POINTER(ctypes.c_int), wintypes.LPWSTR, wintypes.ULONG, wintypes.ULONG]
+        cls._api = dict(ctypes=ctypes, wintypes=wintypes, GUID=GUID, InterfaceData=InterfaceData, DevInfoData=DevInfoData,
+                        DeviceNumber=DeviceNumber, k32=k32, setup=setup, cfg=cfg, invalid=ctypes.c_void_p(-1).value)
+        return cls._api
+
+    @classmethod
+    def _open(cls, path: str):
+        """Handle bez prístupových práv (len na dotazy), alebo None."""
+        a = cls._load()
+        handle = a["k32"].CreateFileW(path, 0, 3, None, 3, 0, None)  # share R|W, OPEN_EXISTING
+        return None if handle in (None, a["invalid"]) else handle
+
+    @classmethod
+    def _ioctl(cls, handle, code: int, inbuf, size: int):
+        """Zavolá DeviceIoControl; vráti bajty výstupu, alebo None pri chybe."""
+        a = cls._load()
+        ct = a["ctypes"]
+        out = ct.create_string_buffer(size)
+        returned = a["wintypes"].DWORD(0)
+        inp, inlen = (ct.byref(inbuf), ct.sizeof(inbuf)) if inbuf is not None else (None, 0)
+        if not a["k32"].DeviceIoControl(handle, code, inp, inlen, out, size, ct.byref(returned), None):
+            return None
+        return out.raw[:returned.value]
+
+    @classmethod
+    def _device_number(cls, handle):
+        """Číslo fyzického disku zväzku/rozhrania disku, alebo None (zväzok na viacerých diskoch, nie disk)."""
+        import struct
+        raw = cls._ioctl(handle, cls.IOCTL_STORAGE_GET_DEVICE_NUMBER, None, 12)
+        if not raw or len(raw) < 12:
+            return None
+        kind, number, _partition = struct.unpack("<III", raw[:12])
+        return number if kind == cls.FILE_DEVICE_DISK else None
+
+    @classmethod
+    def _bus_type(cls, handle):
+        """BusType zo STORAGE_DEVICE_DESCRIPTOR (USB 7, SD 12, MMC 13, virtuálny 15), alebo None."""
+        import struct
+        a = cls._load()
+        ct = a["ctypes"]
+        query = ct.create_string_buffer(struct.pack("<II", 0, 0) + b"\0\0\0\0")  # StorageDeviceProperty, PropertyStandardQuery
+        out = ct.create_string_buffer(1024)
+        returned = a["wintypes"].DWORD(0)
+        if not a["k32"].DeviceIoControl(handle, cls.IOCTL_STORAGE_QUERY_PROPERTY, query, ct.sizeof(query), out, 1024,
+                                        ct.byref(returned), None) or returned.value < 32:
+            return None
+        return struct.unpack_from("<I", out.raw, 28)[0]
+
+    @classmethod
+    def volumes(cls) -> list[dict]:
+        """[{"letter": "E", "label": …, "disk": číslo disku alebo None, "removable": bool, "virtual": bool}] pre každé pripravené písmeno.
+        Systémový disk (aj iné zväzky na jeho fyzickom disku), sieťové a optické jednotky nie sú nikdy vymeniteľné."""
+        import os
+        a = cls._load()
+        ct = a["ctypes"]
+        mask = a["k32"].GetLogicalDrives()
+        system = os.environ.get("SystemDrive", "C:")[:1].upper()
+        found: list[dict] = []
+        for index in range(26):
+            if not mask & (1 << index):
+                continue
+            letter = chr(ord("A") + index)
+            root = f"{letter}:\\"
+            drive_type = a["k32"].GetDriveTypeW(root)
+            label = ct.create_unicode_buffer(261)
+            if not a["k32"].GetVolumeInformationW(root, label, 261, None, None, None, None, 0):
+                continue  # nepripravené (prázdna čítačka)
+            disk, bus = None, None
+            handle = cls._open(f"\\\\.\\{letter}:")
+            if handle is not None:
+                try:
+                    disk = cls._device_number(handle)
+                    bus = cls._bus_type(handle)
+                finally:
+                    a["k32"].CloseHandle(handle)
+            virtual = bus == cls.BUS_VIRTUAL
+            removable = (drive_type == cls.DRIVE_REMOVABLE or bus in (cls.BUS_USB, cls.BUS_SD, cls.BUS_MMC) or virtual) \
+                and drive_type not in (cls.DRIVE_REMOTE, cls.DRIVE_CDROM) and letter != system
+            found.append({"letter": letter, "label": label.value, "disk": disk, "removable": removable, "virtual": virtual})
+        system_disk = next((v["disk"] for v in found if v["letter"] == system), None)
+        if system_disk is not None:
+            for v in found:
+                if v["disk"] == system_disk:
+                    v["removable"] = False
+        return found
+
+    @staticmethod
+    def group(volumes: list[dict], letter: str) -> tuple[int | None, list[dict]]:
+        """Čistá funkcia: (číslo disku, VŠETKY zväzky s písmenom na tom disku vrátane kliknutého, podľa písmena). Ak kliknuté písmeno
+        nie je vymeniteľné alebo jeho disk nie je známy, je to (None, [len kliknutý]); neznáme písmeno = (None, [])."""
+        letter = letter[:1].upper()
+        mine = next((v for v in volumes if str(v.get("letter", "")).upper() == letter), None)
+        if mine is None:
+            return None, []
+        if not mine.get("removable") or mine.get("disk") is None:
+            return None, [mine]
+        same = [v for v in volumes if v.get("disk") == mine["disk"]]
+        return mine["disk"], sorted(same, key=lambda v: str(v["letter"]).upper())
+
+    @classmethod
+    def _disk_devinst(cls, number: int):
+        """DevInst fyzického disku s daným číslom (cez rozhrania GUID_DEVINTERFACE_DISK), alebo None."""
+        a = cls._load()
+        ct, wt = a["ctypes"], a["wintypes"]
+        guid = a["GUID"](0x53F56307, 0xB6BF, 0x11D0, (ct.c_ubyte * 8)(0x94, 0xF2, 0x00, 0xA0, 0xC9, 0x1E, 0xFB, 0x8B))
+        info = a["setup"].SetupDiGetClassDevsW(ct.byref(guid), None, None, 0x2 | 0x10)  # PRESENT | DEVICEINTERFACE
+        if info in (None, a["invalid"]):
+            return None
+        try:
+            index = 0
+            while True:
+                data = a["InterfaceData"]()
+                data.size = ct.sizeof(data)
+                if not a["setup"].SetupDiEnumDeviceInterfaces(info, None, ct.byref(guid), index, ct.byref(data)):
+                    return None
+                index += 1
+                need = wt.DWORD(0)
+                a["setup"].SetupDiGetDeviceInterfaceDetailW(info, ct.byref(data), None, 0, ct.byref(need), None)
+                if need.value < 8:
+                    continue
+                buffer = ct.create_string_buffer(need.value)
+                ct.c_uint32.from_buffer(buffer).value = 8 if ct.sizeof(ct.c_void_p) == 8 else 6  # cbSize
+                devinfo = a["DevInfoData"]()
+                devinfo.size = ct.sizeof(devinfo)
+                if not a["setup"].SetupDiGetDeviceInterfaceDetailW(info, ct.byref(data), buffer, need.value, None, ct.byref(devinfo)):
+                    continue
+                path = ct.wstring_at(ct.addressof(buffer) + 4)
+                handle = cls._open(path)
+                if handle is None:
+                    continue
+                try:
+                    if cls._device_number(handle) == number:
+                        return devinfo.devinst
+                finally:
+                    a["k32"].CloseHandle(handle)
+        finally:
+            a["setup"].SetupDiDestroyDeviceInfoList(info)
+
+    @classmethod
+    def eject(cls, disk_number: int) -> tuple[bool, int, str]:
+        """Požiada Windows o vysunutie zariadenia, na ktorom je disk (ako „Bezpečne odstrániť hardvér“): CM_Request_Device_Eject na
+        rodičovi disku, najviac 3 pokusy po 0,5 s, kým ho niečo zamieta. Nikdy sa nič nevynucuje.
+        Vráti (podarilo sa, druh veta PNP_VETO_TYPE, meno veta – napr. aplikácia alebo služba)."""
+        a = cls._load()
+        ct = a["ctypes"]
+        devinst = cls._disk_devinst(disk_number)
+        if devinst is None:
+            return False, cls.VETO_UNKNOWN, ""
+        parent = a["wintypes"].DWORD(0)
+        if a["cfg"].CM_Get_Parent(ct.byref(parent), devinst, 0) != 0:
+            return False, cls.VETO_UNKNOWN, ""
+        # Rodič disku = zariadenie, ktoré vysúva „Bezpečne odstrániť hardvér“ (USB). Pri pripojenom VHD/ISO ho Windows zamietne (neplatná požiadavka).
+        veto, name = ct.c_int(0), ct.create_unicode_buffer(260)
+        last = (False, cls.VETO_UNKNOWN, "")
+        for candidate in (parent.value,):
+            for attempt in range(3):
+                veto.value, name.value = 0, ""
+                result = a["cfg"].CM_Request_Device_EjectW(candidate, ct.byref(veto), name, 260, 0)
+                if result == 0:
+                    return True, 0, ""
+                mine = (False, veto.value, name.value)
+                if veto.value in (0, cls.VETO_ILLEGAL_DEVICE_REQUEST, cls.VETO_NON_DISABLEABLE):
+                    last = mine if last[1] in (0, cls.VETO_ILLEGAL_DEVICE_REQUEST) else last
+                    break  # toto zariadenie sa vysunúť nedá; skúsi sa ďalšie
+                if attempt == 2:
+                    return mine
+                time.sleep(0.5)
+        return last
+
+    @classmethod
+    def veto_reason(cls, veto_type: int, name: str = "") -> str:
+        """Dôvod zamietnutia vysunutia ako veta pre používateľa (preložená)."""
+        if veto_type in (cls.VETO_PENDING_CLOSE, cls.VETO_OUTSTANDING_OPEN):
+            return T("Niektorý program má na disku otvorený súbor alebo priečinok.")
+        if veto_type in (cls.VETO_WINDOWS_APP, cls.VETO_WINDOWS_SERVICE) and name:
+            return T("Používa ho: %s") % name
+        if veto_type in (cls.VETO_WINDOWS_APP, cls.VETO_WINDOWS_SERVICE):
+            return T("Niektorý program má na disku otvorený súbor alebo priečinok.")
+        return T("Windows tento disk teraz nedovolí vysunúť.")
