@@ -2069,4 +2069,5 @@ EN = {
 "Spúšťam Ollamu na čas prekladu…": "Starting Ollama for the time of the translation…",
 "Ollamu spúšťa appka sama; po preklade ju zastaví.": "The app starts Ollama by itself and stops it after the translation.",
 "Ollamu sa nepodarilo spustiť.": "Ollama could not be started.",
+"Nechať Ollamu bežať": "Keep Ollama running",
 }

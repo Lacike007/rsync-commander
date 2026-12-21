@@ -5234,12 +5234,36 @@ TRANSLATE_EN = {
 }
 
 
+def translate_test_hooks() -> tuple[int, dict] | None:
+    """Len pre testy: falošná Ollama na inom porte (RSCC_TRANSLATE_PORT). Vlastný „program“ ollama, krátka výdrž a priečinok logu
+    (RSC_TEST_OLLAMA, RSC_TEST_OLLAMA_GRACE, RSC_TEST_OLLAMA_LOGS) platia len vtedy, keď je nastavený aj RSC_TEST_OLLAMA s absolútnou
+    cestou; bez nich sa skutočný program nikdy nehľadá ani nespúšťa."""
+    port = os.environ.get("RSCC_TRANSLATE_PORT", "")
+    if not (port.isdigit() and 0 < int(port) < 65536):
+        return None
+    binary = os.environ.get("RSC_TEST_OLLAMA", "")
+    if not os.path.isabs(binary):
+        return int(port), {"finder": lambda: None}
+    grace = os.environ.get("RSC_TEST_OLLAMA_GRACE", "")
+    return int(port), {"finder": lambda: binary, "grace": float(grace) if grace.replace(".", "", 1).isdigit() else 60.0,
+                       "log_folder": os.environ.get("RSC_TEST_OLLAMA_LOGS") or None}
+
+
+def translate_host(engine):
+    """Ollama tohto procesu: skutočný pevný port, alebo pri teste (translate_test_hooks) falošný."""
+    hooks = translate_test_hooks()
+    return engine.ollama_host(hooks[0], **hooks[1]) if hooks else engine.ollama_host()
+
+
 def translate_engine():
     import rsc_translate
     rsc_translate.T = T
     rsc_translate.human_size = human_size
     EN.update(rsc_translate.EN_TEXTS)
     EN.update(TRANSLATE_EN)
+    hooks = translate_test_hooks()
+    if hooks:   # test: aj `rscc translate` hovorí s falošnou Ollamou
+        rsc_translate.Ollama.__init__.__defaults__ = (hooks[0],)
     return rsc_translate
 
 
@@ -5356,8 +5380,10 @@ def translate_ollama_auto(given=None) -> bool:
 
 
 def translate_ollama_hold(engine):
-    """Zabezpečí bežiacu Ollamu (spustí ju, ak treba; jeden riadok na stderr pri spustení a zastavení). Vráti (host, poslucháč)."""
-    host = engine.ollama_host()
+    """Zabezpečí bežiacu Ollamu (spustí ju, ak treba; jeden riadok na stderr pri spustení a zastavení). Vráti (host, poslucháč).
+    Jeden zámok na celé volanie (všetky súbory): po každom súbore sa Ollama nereštartuje. SIGTERM počas štartu je KeyboardInterrupt
+    (cmd_translate ho nastavil skôr): acquire aj tu po sebe nechajú zastavený proces."""
+    host = translate_host(engine)
 
     def note(state: str) -> None:
         if state == "starting":
@@ -5539,8 +5565,11 @@ class TranslateServe(CastServe):
         port = os.environ.get("RSCC_TRANSLATE_PORT")   # len pre testy: falošná Ollama na inom porte
         self.client = engine.Ollama(port=int(port)) if port and port.isdigit() and 0 < int(port) < 65536 else None
         self.hosts: dict = {}
+        self.hosts_lock = threading.Lock()
         self.lease_cancel = threading.Event()
         self.lease_held = False
+        self.lease_queue: "queue.Queue" = queue.Queue()
+        self.lease_thread: threading.Thread | None = None
         self.job_auto = True
         # Overovanie slovníka: najviac jeden pracovník naraz a najviac jedna čakajúca požiadavka (najnovšia vyhráva).
         self.glossary_lock = threading.Lock()
@@ -5551,19 +5580,12 @@ class TranslateServe(CastServe):
     def host(self):
         """Ollama pre port tohto jadra (skutočný pevný port; pri teste falošný server a vlastný „program“, nikdy sa nehľadá skutočný)."""
         key = self.client.port if self.client is not None else 0
-        if key not in self.hosts:
-            engine = self.engine
-            if self.client is None:
-                item = engine.ollama_host()
-            else:
-                binary = os.environ.get("RSCC_TRANSLATE_OLLAMA", "")
-                grace = os.environ.get("RSCC_TRANSLATE_GRACE", "")
-                item = engine.ollama_host(self.client.port, finder=lambda: binary if os.path.isabs(binary) else None,
-                                          grace=float(grace) if grace.replace(".", "", 1).isdigit() else 60.0,
-                                          log_folder=os.environ.get("RSCC_TRANSLATE_LOGS") or None)
-            item.add_listener(self.ollama_state)
-            self.hosts[key] = item
-        return self.hosts[key]
+        with self.hosts_lock:   # dva súbežné prvé použitia by pridali poslucháča dvakrát
+            if key not in self.hosts:
+                item = translate_host(self.engine)
+                item.add_listener(self.ollama_state)
+                self.hosts[key] = item
+            return self.hosts[key]
 
     def request_glossary(self, path) -> None:
         """Zaradí overenie slovníka: beží jedno vlákno; kým overuje, nové požiadavky len prepisujú čakajúcu (staršie sa zahodia),
@@ -5590,21 +5612,58 @@ class TranslateServe(CastServe):
                 raise
 
     def shutdown(self) -> None:
+        """Najviac ~6 s (appka po 8 s zabije jadro SIGKILL): úloha sa zruší a Ollama sa zastavuje súbežne s tým, ako úloha ukladá stav."""
+        end = time.monotonic() + 6.0
         self.cancel.set()
         self.lease_cancel.set()
-        worker = self.worker
-        if worker is not None and worker is not threading.current_thread():
-            worker.join(timeout=30)   # úloha pri zrušení uloží rozpracovaný stav
+        stoppers = []
         for item in list(self.hosts.values()):
             item.remove_listener(self.ollama_state)
-            item.shutdown()   # Ollama, ktorú sme spustili my, sa zastaví (aj keď appka skončila: stdin sa zavrel)
+            thread = threading.Thread(target=item.shutdown, daemon=True)   # Ollama, ktorú sme spustili my, sa zastaví (aj keď stdin sa zavrel)
+            thread.start()
+            stoppers.append(thread)
+        worker = self.worker
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(timeout=max(0.1, min(3.0, end - time.monotonic())))   # úloha pri zrušení uloží rozpracovaný stav
+        for thread in stoppers:
+            thread.join(timeout=max(0.1, end - time.monotonic()))
 
     def ollama_state(self, state: str) -> None:
         self.emit({"event": "ollama", "state": state})
 
+    def lease_op(self, op: tuple) -> None:
+        """Operácie s Ollamou idú jedna po druhej v jednom vlákne (poradie požiadaviek sa zachová, vlákien nie je viac)."""
+        with self.lock:
+            if self.lease_thread is None:
+                self.lease_thread = threading.Thread(target=self.lease_loop, daemon=True)
+                self.lease_thread.start()
+        self.lease_queue.put(op)
+
+    def lease_loop(self) -> None:
+        while True:
+            op = self.lease_queue.get()
+            try:
+                if op[0] == "acquire":
+                    self.ollama_acquire(op[1])
+                elif op[0] == "release":
+                    self.ollama_release()
+                elif op[0] == "keep":
+                    self.host.keep()
+                elif op[0] == "stop":
+                    self.host.stop_now()
+            except Exception as problem:   # noqa: BLE001 – chyba jednej operácie nesmie zastaviť ďalšie
+                self.error(T("Príkaz zlyhal: %s") % problem)
+
     def ollama_acquire(self, auto: bool) -> None:
         """Appka drží Ollamu pre svoje úlohy (dialóg, front): spustí ju, ak treba. Výsledok: udalosť ollama so stavom started_by_us/external,
-        alebo failed s textom."""
+        alebo failed s textom. Zámok je na spojenie JEDEN (nepočíta sa): ďalší ollama_acquire, kým je držaný, len zopakuje aktuálny stav;
+        appka (OllamaKeeper) posiela ollama_release až po poslednej úlohe, takže počty sa nikdy nerozídu."""
+        with self.lock:
+            held = self.lease_held
+        if held:
+            snapshot = self.host.snapshot()
+            self.emit({"event": "ollama", "state": "started_by_us" if snapshot["ours"] else "external"})
+            return
         self.lease_cancel = cancel = threading.Event()
         try:
             self.host.acquire(cancel, auto)
@@ -5705,16 +5764,16 @@ class TranslateServe(CastServe):
             self.lease_cancel.set()
             return False
         if cmd == "ollama_acquire":
-            threading.Thread(target=self.ollama_acquire, args=(translate_ollama_auto(request.get("auto")),), daemon=True).start()
+            self.lease_op(("acquire", translate_ollama_auto(request.get("auto"))))
             return False
         if cmd == "ollama_release":
-            self.ollama_release()
+            self.lease_op(("release",))
             return False
         if cmd == "ollama_keep":
-            self.host.keep()
+            self.lease_op(("keep",))
             return False
         if cmd == "ollama_stop":
-            threading.Thread(target=self.host.stop_now, daemon=True).start()
+            self.lease_op(("stop",))
             return False
         if cmd == "tracks":
             try:

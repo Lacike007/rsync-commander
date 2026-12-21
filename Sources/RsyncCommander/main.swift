@@ -1801,9 +1801,9 @@ if (modeFlag("--translate-selftest") != nil) {
         try? fakeScript.write(toFile: fakeBin, atomically: true, encoding: .utf8)
         chmod(fakeBin, 0o755)
         setenv("RSCC_TRANSLATE_PORT", String(fakePort), 1)
-        setenv("RSCC_TRANSLATE_OLLAMA", fakeBin, 1)
-        setenv("RSCC_TRANSLATE_GRACE", "1", 1)
-        setenv("RSCC_TRANSLATE_LOGS", base + "/fake-ollama-logs", 1)
+        setenv("RSC_TEST_OLLAMA", fakeBin, 1)
+        setenv("RSC_TEST_OLLAMA_GRACE", "1", 1)
+        setenv("RSC_TEST_OLLAMA_LOGS", base + "/fake-ollama-logs", 1)
         func fakeAlive() -> Bool {
             guard let text = try? String(contentsOfFile: fakePid, encoding: .utf8), let pid = Int32(text) else { return false }
             return kill(pid, 0) == 0
@@ -1829,6 +1829,34 @@ if (modeFlag("--translate-selftest") != nil) {
         keeper.stopNow()
         spin(20) { keeper.state == .idle }
         check(keeper.state == .idle && !keeper.kept && !fakeAlive(), "OllamaKeeper: „Zastaviť teraz“ ju zastaví")
+        // „Zastaviť teraz“ nezabije Ollamu pod rukami preklade: kým ju niekto drží, čaká; riadok ho vtedy ani neponúka.
+        acquired = nil
+        keeper.acquire { acquired = ($0, $1) }
+        spin(40) { acquired != nil }
+        keeper.release()
+        keeper.keepRunning()
+        check(keeper.canStopNow, "OllamaKeeper: nechaná bežať a nepoužitá – „Zastaviť teraz“ sa ponúka")
+        var again: (Bool, String)?
+        keeper.acquire { again = ($0, $1) }
+        spin(40) { again != nil }
+        check(!keeper.canStopNow && keeper.isHeld, "OllamaKeeper: kým ju používa preklad, „Zastaviť teraz“ sa neponúka")
+        keeper.stopNow()
+        spin(2) { false }
+        check(fakeAlive() && keeper.state == .ours, "OllamaKeeper: „Zastaviť teraz“ počas prekladu Ollamu nezabije")
+        keeper.release()
+        spin(20) { keeper.state == .idle }
+        check(keeper.state == .idle && !fakeAlive(), "OllamaKeeper: odložené zastavenie sa vykoná po poslednom preklade")
+        // Dve súbežné držby (dialóg + fronta) a dve uvoľnenia: jadro nesmie nechať Ollamu bežať.
+        var firstDone: (Bool, String)?, secondDone: (Bool, String)?
+        keeper.acquire { firstDone = ($0, $1) }
+        keeper.acquire { secondDone = ($0, $1) }
+        spin(40) { firstDone != nil && secondDone != nil }
+        check(firstDone?.0 == true && secondDone?.0 == true && keeper.isHeld, "OllamaKeeper: dve súbežné držby sa obe vybavia")
+        keeper.release()
+        check(keeper.isHeld && !keeper.stopsSoon, "OllamaKeeper: po prvom uvoľnení ju ešte niekto drží")
+        keeper.release()
+        spin(20) { keeper.state == .idle }
+        check(keeper.state == .idle && !fakeAlive(), "OllamaKeeper: po dvoch držbách a dvoch uvoľneniach sa Ollama zastaví")
         acquired = nil
         keeper.acquire { acquired = ($0, $1) }
         spin(40) { acquired != nil }
@@ -1836,13 +1864,13 @@ if (modeFlag("--translate-selftest") != nil) {
         spin(20) { !fakeAlive() }
         check(!fakeAlive(), "OllamaKeeper: pri ukončení appky sa naša Ollama zastaví")
         // Program nie je k dispozícii: chyba s textom, nič sa nedrží.
-        setenv("RSCC_TRANSLATE_OLLAMA", "", 1)
+        setenv("RSC_TEST_OLLAMA", "", 1)
         let failing = OllamaKeeper()
         var failed2: (Bool, String)?
         failing.acquire { failed2 = ($0, $1) }
         spin(40) { failed2 != nil }
         check(failed2?.0 == false && !(failed2?.1 ?? "").isEmpty && !failing.isHeld && failing.state == .idle, "OllamaKeeper: bez programu ollama chyba s textom a nič sa nedrží")
-        unsetenv("RSCC_TRANSLATE_PORT"); unsetenv("RSCC_TRANSLATE_OLLAMA"); unsetenv("RSCC_TRANSLATE_GRACE"); unsetenv("RSCC_TRANSLATE_LOGS")
+        unsetenv("RSCC_TRANSLATE_PORT"); unsetenv("RSC_TEST_OLLAMA"); unsetenv("RSC_TEST_OLLAMA_GRACE"); unsetenv("RSC_TEST_OLLAMA_LOGS")
     } else {
         print("preskočené: linux/rscc.py sa nenašiel (RSC_ROOT)")
     }

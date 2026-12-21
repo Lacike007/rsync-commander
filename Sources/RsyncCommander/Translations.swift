@@ -3854,6 +3854,7 @@ enum Translations {
         "Spúšťam Ollamu na čas prekladu…": "Starting Ollama for the time of the translation…",
         "Ollamu spúšťa appka sama; po preklade ju zastaví.": "The app starts Ollama by itself and stops it after the translation.",
         "Ollamu sa nepodarilo spustiť.": "Ollama could not be started.",
+        "Nechať Ollamu bežať": "Keep Ollama running",
     ]
     static let fr: [String: String] = [
         "Ďalej": "Suivant",
@@ -6199,6 +6200,7 @@ enum Translations {
         "Spúšťam Ollamu na čas prekladu…": "Démarrage d’Ollama le temps de la traduction…",
         "Ollamu spúšťa appka sama; po preklade ju zastaví.": "L’app lance Ollama elle-même et l’arrête après la traduction.",
         "Ollamu sa nepodarilo spustiť.": "Impossible de démarrer Ollama.",
+        "Nechať Ollamu bežať": "Laisser Ollama tourner",
     ]
     static let es: [String: String] = [
         "Ďalej": "Siguiente",
@@ -8544,6 +8546,7 @@ enum Translations {
         "Spúšťam Ollamu na čas prekladu…": "Iniciando Ollama durante la traducción…",
         "Ollamu spúšťa appka sama; po preklade ju zastaví.": "La app inicia Ollama por sí sola y la detiene tras la traducción.",
         "Ollamu sa nepodarilo spustiť.": "No se pudo iniciar Ollama.",
+        "Nechať Ollamu bežať": "Dejar Ollama en marcha",
     ]
     static let cs: [String: String] = [
         "Ďalej": "Dále",
@@ -10889,6 +10892,7 @@ enum Translations {
         "Spúšťam Ollamu na čas prekladu…": "Spouštím Ollamu na dobu překladu…",
         "Ollamu spúšťa appka sama; po preklade ju zastaví.": "Ollamu spouští aplikace sama a po překladu ji zastaví.",
         "Ollamu sa nepodarilo spustiť.": "Ollamu se nepodařilo spustit.",
+        "Nechať Ollamu bežať": "Nechat Ollamu běžet",
     ]
     static let pl: [String: String] = [
         "Ďalej": "Dalej",
@@ -13234,6 +13238,7 @@ enum Translations {
         "Spúšťam Ollamu na čas prekladu…": "Uruchamiam Ollamę na czas tłumaczenia…",
         "Ollamu spúšťa appka sama; po preklade ju zastaví.": "Aplikacja sama uruchamia Ollamę i zatrzymuje ją po tłumaczeniu.",
         "Ollamu sa nepodarilo spustiť.": "Nie udało się uruchomić Ollamy.",
+        "Nechať Ollamu bežať": "Zostaw Ollamę włączoną",
     ]
 
     static func table(_ language: String) -> [String: String] {

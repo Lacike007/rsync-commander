@@ -2729,7 +2729,8 @@
 "Ollamu sa nepodarilo spustiť: %@": "Impossible de démarrer Ollama : %@",
 "Ollama sa nespustila včas.": "Ollama ne s’est pas lancé à temps.",
 "Ollama skončila hneď po spustení.": "Ollama s’est arrêté juste après son lancement.",
-"Ollama zastavená.": "Ollama arrêté."
+"Ollama zastavená.": "Ollama arrêté.",
+"Nechať Ollamu bežať": "Laisser Ollama tourner"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -5461,7 +5462,8 @@
 "Ollamu sa nepodarilo spustiť: %@": "No se pudo iniciar Ollama: %@",
 "Ollama sa nespustila včas.": "Ollama no se inició a tiempo.",
 "Ollama skončila hneď po spustení.": "Ollama se cerró justo después de iniciarse.",
-"Ollama zastavená.": "Ollama detenida."
+"Ollama zastavená.": "Ollama detenida.",
+"Nechať Ollamu bežať": "Dejar Ollama en marcha"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -8193,7 +8195,8 @@
 "Ollamu sa nepodarilo spustiť: %@": "Ollamu se nepodařilo spustit: %@",
 "Ollama sa nespustila včas.": "Ollama se nespustila včas.",
 "Ollama skončila hneď po spustení.": "Ollama skončila hned po spuštění.",
-"Ollama zastavená.": "Ollama zastavena."
+"Ollama zastavená.": "Ollama zastavena.",
+"Nechať Ollamu bežať": "Nechat Ollamu běžet"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -10925,6 +10928,7 @@
 "Ollamu sa nepodarilo spustiť: %@": "Nie udało się uruchomić Ollamy: %@",
 "Ollama sa nespustila včas.": "Ollama nie uruchomiła się na czas.",
 "Ollama skončila hneď po spustení.": "Ollama zakończyła działanie zaraz po uruchomieniu.",
-"Ollama zastavená.": "Ollama zatrzymana."
+"Ollama zastavená.": "Ollama zatrzymana.",
+"Nechať Ollamu bežať": "Zostaw Ollamę włączoną"
 }
 }

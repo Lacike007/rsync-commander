@@ -550,8 +550,8 @@ final class TranslateController {
         let base = (row.text.map { $0 + " · " } ?? "")
         if keeper.stopsSoon {
             row.task.resultText = base + L("Ollama sa o chvíľu zastaví.")
-            row.task.extraAction = (L("Nechať bežať"), { keeper.keepRunning() })
-        } else if keeper.runsByUs && keeper.kept {
+            row.task.extraAction = (L("Nechať Ollamu bežať"), { keeper.keepRunning() })
+        } else if keeper.canStopNow {
             row.task.resultText = base + L("Ollama beží, kým appku neukončíte.")
             row.task.extraAction = (L("Zastaviť teraz"), { keeper.stopNow() })
         } else {
@@ -938,6 +938,8 @@ final class OllamaKeeper {
     var runsByUs: Bool { state == .ours }
     /// Po poslednom preklade: naša Ollama sa o chvíľu zastaví (kým ju používateľ nenechá bežať).
     var stopsSoon: Bool { state == .ours && refs == 0 && !kept }
+    /// „Zastaviť teraz“ sa ponúka len keď Ollamu nechala bežať a práve ju nepoužíva žiadny preklad (jadro by zastavenie aj tak odložilo).
+    var canStopNow: Bool { state == .ours && kept && refs == 0 }
 
     private func notify() {
         TranslateController.shared.invalidate()

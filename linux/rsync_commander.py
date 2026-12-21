@@ -2463,6 +2463,7 @@ EN = {
     "Ollama beží, kým appku neukončíte.": "Ollama keeps running until you quit the app.",
     "Zastaviť teraz": "Stop Now",
     "Spúšťam Ollamu na čas prekladu…": "Starting Ollama for the time of the translation…",
+    "Nechať Ollamu bežať": "Keep Ollama running",
 }
 
 
@@ -7993,11 +7994,11 @@ class Pane(QWidget):
             shown()
 
         def apply() -> None:
-            snap = host.snapshot()
-            if snap["ours"] and snap["refs"] == 0 and not snap["kept"]:
+            row = rsc_translate.ollama_row_state(host.snapshot())   # „Zastaviť teraz“ len keď žiadny preklad Ollamu nepoužíva
+            if row == "soon":
                 task.result_text = base + " · " + T("Ollama sa o chvíľu zastaví.")
-                task.extra_action = (T("Nechať bežať"), keep)
-            elif snap["ours"] and snap["kept"]:
+                task.extra_action = (T("Nechať Ollamu bežať"), keep)
+            elif row == "kept":
                 task.result_text = base + " · " + T("Ollama beží, kým appku neukončíte.")
                 task.extra_action = (T("Zastaviť teraz"), stop)
             else:

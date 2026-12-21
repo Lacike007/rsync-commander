@@ -2962,5 +2962,6 @@
  "Ollamu sa nepodarilo spustiť: %@": "No se pudo iniciar Ollama: %@",
  "Ollama sa nespustila včas.": "Ollama no se inició a tiempo.",
  "Ollama skončila hneď po spustení.": "Ollama se cerró justo después de iniciarse.",
- "Ollama zastavená.": "Ollama detenida."
+ "Ollama zastavená.": "Ollama detenida.",
+ "Nechať Ollamu bežať": "Dejar Ollama en marcha"
 }

@@ -2962,5 +2962,6 @@
  "Ollamu sa nepodarilo spustiť: %@": "Impossible de démarrer Ollama : %@",
  "Ollama sa nespustila včas.": "Ollama ne s’est pas lancé à temps.",
  "Ollama skončila hneď po spustení.": "Ollama s’est arrêté juste après son lancement.",
- "Ollama zastavená.": "Ollama arrêté."
+ "Ollama zastavená.": "Ollama arrêté.",
+ "Nechať Ollamu bežať": "Laisser Ollama tourner"
 }

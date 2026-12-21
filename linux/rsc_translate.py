@@ -552,6 +552,7 @@ def status(client: Ollama | None = None, model: str | None = None, ram: int | No
 OLLAMA_GRACE = 60.0          # po skončení posledného prekladu beží Ollama ešte takto dlho (dávka súborov nenačíta model znova)
 OLLAMA_START_TIMEOUT = 30.0
 OLLAMA_KILL_GRACE = 5.0
+OLLAMA_CONFIRM = 0.3
 OLLAMA_LOG_MAX = 256 * 1024
 OLLAMA_STATES = ("starting", "started_by_us", "external", "stopping", "stopped")
 OLLAMA_ENV_KEEP = ("OLLAMA_MODELS", "OLLAMA_KEEP_ALIVE", "OLLAMA_NUM_PARALLEL", "OLLAMA_MAX_LOADED_MODELS", "OLLAMA_MAX_QUEUE",
@@ -590,22 +591,42 @@ def ollama_tool_dirs() -> list[str]:
     return dirs
 
 
-def find_ollama(path: str | None = None, extra_dirs: list[str] | None = None) -> str | None:
-    """Program `ollama` (nie aplikácia): len absolútne položky PATH (nikdy aktuálny priečinok) a známe priečinky; bežný spustiteľný súbor."""
+def ollama_app_binaries() -> list[str]:
+    """macOS: program `ollama` uvnútri aplikácie Ollama (Contents/Resources/ollama; spúšťa sa len `ollama serve`, nikdy okno aplikácie).
+    Windows: v priečinku aplikácie je `ollama.exe` (program) a `ollama app.exe` (ikona v lište); používa sa len prvý, a ten je v ollama_tool_dirs()."""
+    if sys.platform == "darwin":
+        return ["/Applications/Ollama.app/Contents/Resources/ollama", os.path.expanduser("~/Applications/Ollama.app/Contents/Resources/ollama")]
+    return []
+
+
+def _ollama_trusted(candidate: str) -> bool:
+    """Rovnaké pravidlo ako pre rclone (rsc_cloud._usable): súbor aj priečinky patria rootovi alebo mne a nie sú zapisovateľné cudzím;
+    odkazy sa rozvinú a kontroluje sa aj cieľ."""
+    import rsc_cloud
+    return rsc_cloud._usable(candidate)
+
+
+def find_ollama(path: str | None = None, extra_dirs: list[str] | None = None, app_binaries: list[str] | None = None, trusted: bool = True) -> str | None:
+    """Program `ollama` (nie okno aplikácie): najprv známe priečinky, potom absolútne položky PATH (nikdy aktuálny priečinok) a nakoniec
+    program vnútri aplikácie Ollama (macOS). Kandidát musí byť bežný spustiteľný súbor, ktorý neprešiel cudzou rukou (`trusted`; testy
+    to vypínajú len pri skúške samotného hľadania)."""
     on_windows = os.name == "nt"
     entries = [e for e in (os.environ.get("PATH", "") if path is None else path).split(os.pathsep) if e and e != "." and os.path.isabs(e)]
-    for entry in entries + (ollama_tool_dirs() if extra_dirs is None else extra_dirs):
-        candidate = os.path.join(entry, "ollama.exe" if on_windows else "ollama")
+    candidates = [os.path.join(e, "ollama.exe" if on_windows else "ollama") for e in (ollama_tool_dirs() if extra_dirs is None else extra_dirs) + entries]
+    candidates += ollama_app_binaries() if app_binaries is None else app_binaries
+    for candidate in candidates:
         try:
-            if os.path.isfile(candidate) and (on_windows or os.access(candidate, os.X_OK)):
+            if os.path.isfile(candidate) and (on_windows or os.access(candidate, os.X_OK)) and (not trusted or _ollama_trusted(candidate)):
                 return os.path.abspath(candidate)
         except OSError:
             continue
     return None
 
 
-def ollama_app_only() -> bool:
-    """Je nainštalovaná len aplikácia Ollama (bez programu v PATH)? Aplikáciu appka nespúšťa."""
+def ollama_app_only(found: str | None = None) -> bool:
+    """Je nainštalovaná len aplikácia Ollama, ktorej program sa nedá použiť? (Okno aplikácie appka nespúšťa.)"""
+    if (find_ollama() if found is None else found):
+        return False
     if sys.platform == "darwin":
         return any(os.path.isdir(p) for p in ("/Applications/Ollama.app", os.path.expanduser("~/Applications/Ollama.app")))
     if os.name == "nt" and os.environ.get("LOCALAPPDATA"):
@@ -714,6 +735,7 @@ class OllamaHost:
         self.start_lock = threading.Lock()
         self.refs = 0
         self.kept = False
+        self.pending_stop = False   # „Zastaviť teraz“ počas úlohy: zastaví sa, keď ju posledná úloha uvoľní (bez výdrže)
         self.proc = None            # náš `ollama serve` (ak beží)
         self.thread: threading.Thread | None = None
         self.stop_event: threading.Event | None = None
@@ -747,7 +769,8 @@ class OllamaHost:
 
     def snapshot(self) -> dict:
         with self.lock:
-            return {"state": self.state, "ours": self.ours, "kept": self.kept, "refs": self.refs, "external": self.external}
+            return {"state": self.state, "ours": self.ours, "kept": self.kept, "refs": self.refs, "external": self.external,
+                    "pending_stop": self.pending_stop}
 
     # -- spustenie
     def acquire(self, cancel: threading.Event | None = None, auto: bool = True) -> str:
@@ -772,18 +795,21 @@ class OllamaHost:
             binary = self.finder()
             if not binary:
                 raise OllamaDown(T("Ollama je nainštalovaná ako aplikácia, ale nebeží – spustite ju sami (appka ju ako aplikáciu nespúšťa).")
-                                 if ollama_app_only() else
+                                 if ollama_app_only(binary) else
                                  T("Ollama nebeží (alebo nie je nainštalovaná). Nainštalujte ju z ollama.com a spustite; appka ju sama neinštaluje."))
-            if not self.ours:
+            spawned_now = not self.ours
+            if spawned_now:
                 self._emit("starting")
                 self._spawn(binary)
             try:
-                self._wait_ready(cancel)
-            except BaseException:   # aj zrušenie, Ctrl+C a časový limit: po sebe nenecháme proces
-                self._stop_ours()
+                mode = self._wait_ready(cancel)
+            except BaseException:   # aj zrušenie, Ctrl+C a časový limit
+                # Pravidlo: zabijeme, čo sme práve spustili my; už bežiaci náš server len vtedy, keď ho nikto iný nedrží (refs == 0).
+                if spawned_now or self.refs == 0:
+                    self._stop_ours()
                 raise
-            self.external = False
-            return self._taken("ours")
+            self.external = mode == "external"
+            return self._taken(mode)
         finally:
             self.start_lock.release()
 
@@ -867,7 +893,14 @@ class OllamaHost:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             process.wait(timeout=10)
 
-    def _wait_ready(self, cancel: threading.Event | None) -> None:
+    def _child_alive(self) -> bool:
+        import rsc_mkv
+        proc = self.proc
+        return self.ours and proc is not None and not rsc_mkv._wait_exit(proc, 0)
+
+    def _wait_ready(self, cancel: threading.Event | None) -> str:
+        """Počká na odpoveď Ollamy; vráti „ours“, alebo „external“, keď odpovedá niekto iný (náš proces medzitým skončil, napr. keď
+        nám port v poslednej chvíli obsadil iný program – taký server sa nikdy nezastavuje)."""
         end = time.monotonic() + self.start_timeout
         while True:
             if cancel is not None and cancel.is_set():
@@ -877,7 +910,12 @@ class OllamaHost:
                 raise OllamaDown(T("Ollamu sa nepodarilo spustiť: %s") % (tail or T("Ollama skončila hneď po spustení.")))
             found = ollama_probe(self.port, timeout=1.0)
             if found == "ollama":
-                return
+                time.sleep(OLLAMA_CONFIRM)   # prvá odpoveď mohla byť od iného servera: náš proces musí ešte žiť a odpoveď sa zopakovať
+                if self._child_alive() and ollama_probe(self.port, timeout=1.0) == "ollama":
+                    return "ours"
+                if self._child_alive():
+                    continue
+                return "external"
             if found == "foreign":
                 raise OllamaDown(T("Na adrese 127.0.0.1:%s odpovedá iný program než Ollama; appka ho nepoužije ani nezastaví.") % self.port)
             if time.monotonic() >= end:
@@ -888,11 +926,15 @@ class OllamaHost:
     def release(self) -> None:
         with self.lock:
             self.refs = max(0, self.refs - 1)
-            idle = self.refs == 0 and self.ours and not self.kept
-        if idle:
-            self._schedule_stop()
-        elif self.refs == 0 and not self.ours:
+            refs, ours, kept, pending = self.refs, self.ours, self.kept, self.pending_stop
+        if refs:
+            return
+        if not ours:
             self.external = False
+        elif pending:
+            self._stop_unused(idle=False)   # „Zastaviť teraz“ čakalo na poslednú úlohu: bez výdrže
+        elif not kept:
+            self._schedule_stop()
 
     def _schedule_stop(self) -> None:
         with self.lock:
@@ -908,10 +950,17 @@ class OllamaHost:
             timer.cancel()
 
     def _idle_stop(self) -> None:
-        with self.lock:
-            if self.refs > 0 or self.kept or not self.ours:
-                return
-        self._stop_ours()
+        self._stop_unused(idle=True)
+
+    def _stop_unused(self, idle: bool) -> None:
+        """Zastaví našu Ollamu, ak ju nikto nedrží. Pod `start_lock`: úloha, ktorá sa práve prihlasuje (acquire), počká, takže jej server
+        nikdy nezabijeme pod rukami; refs sa kontrolujú až po získaní zámku."""
+        with self.start_lock:
+            with self.lock:
+                if self.refs > 0 or (idle and self.kept):
+                    return
+                self.pending_stop = False
+            self._stop_ours()
 
     def _stop_ours(self) -> None:
         with self.lock:
@@ -934,21 +983,35 @@ class OllamaHost:
         """„Nechať bežať“: naša Ollama sa nezastaví ani po poslednom preklade, až pri skončení appky."""
         with self.lock:
             self.kept = True
+            self.pending_stop = False
         self._cancel_timer()
 
     def stop_now(self) -> None:
-        """„Zastaviť teraz“: zastaví našu Ollamu hneď (cudziu nikdy)."""
+        """„Zastaviť teraz“: zastaví našu Ollamu (cudziu nikdy). Kým ju používa úloha, nezabije ju pod rukami: zastaví sa hneď, ako ju
+        posledná úloha uvoľní (bez výdrže)."""
         with self.lock:
             self.kept = False
+            busy = self.refs > 0
+            self.pending_stop = busy
         self._cancel_timer()
-        self._stop_ours()
+        if not busy:
+            self._stop_unused(idle=False)
 
     def shutdown(self) -> None:
         with self.lock:
             self.kept = False
             self.refs = 0
+            self.pending_stop = False
         self._cancel_timer()
         self._stop_ours()
+
+
+def ollama_row_state(snapshot: dict) -> str:
+    """Čo ukáže riadok po preklade: „soon“ (naša Ollama sa o chvíľu zastaví), „kept“ (nechaná bežať; „Zastaviť teraz“ len keď ju nepoužíva
+    žiadna úloha) alebo „none“ (cudzia, nebeží, alebo ju práve používa preklad)."""
+    if not snapshot.get("ours") or snapshot.get("refs", 0) > 0:
+        return "none"
+    return "kept" if snapshot.get("kept") else "soon"
 
 
 _OLLAMA_HOSTS: dict[int, OllamaHost] = {}

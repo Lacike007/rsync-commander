@@ -2240,6 +2240,9 @@ if mode == "crash":
     sys.exit(1)
 if mode == "slow":
     time.sleep(30)
+if mode == "late":
+    time.sleep(0.5)
+    sys.exit(1)
 if mode == "noterm":
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 if mode == "spam":
@@ -2458,7 +2461,7 @@ else:
     # `rscc translate-serve`: spustenie na požiadavku, výsledok v udalostiach a zastavenie po zatvorení stdin
     port = free_port()
     set_mode("")
-    env = dict(os.environ, RSCC_TRANSLATE_PORT=str(port), RSCC_TRANSLATE_OLLAMA=str(fake_script), RSCC_TRANSLATE_GRACE="1", RSCC_TRANSLATE_LOGS=str(oll / "serve-logs"),
+    env = dict(os.environ, RSCC_TRANSLATE_PORT=str(port), RSC_TEST_OLLAMA=str(fake_script), RSC_TEST_OLLAMA_GRACE="1", RSC_TEST_OLLAMA_LOGS=str(oll / "serve-logs"),
                RSYNCCOMMANDER_LANG="en", PYTHONUNBUFFERED="1")
     serve_cmd = [sys.executable, str(Path(rt.__file__).resolve().parent / "rscc.py"), "translate-serve"]
 
@@ -2510,6 +2513,154 @@ else:
         serve_proc.kill()
         serve_proc.wait()
     check(not alive(pid_s3), "translate-serve: po SIGTERM sa naša Ollama zastaví")
+    # M2: „Zastaviť teraz“ počas úlohy čaká na jej koniec (bez výdrže); riadok ho vtedy neponúka
+    set_mode("")
+    host_n = make_host(free_port(), grace=30)
+    host_n.acquire(None, True)
+    pid_n = seen()["pid"]
+    host_n.release()
+    host_n.keep()
+    check(rt.ollama_row_state(host_n.snapshot()) == "kept", "riadok: nechaná bežať a nepoužitá → „Zastaviť teraz“")
+    host_n.acquire(None, True)
+    check(rt.ollama_row_state(host_n.snapshot()) == "none", "riadok: kým ju používa preklad, nič sa neponúka")
+    host_n.stop_now()
+    time.sleep(1.0)
+    check(alive(pid_n) and host_n.snapshot()["pending_stop"] and not host_n.snapshot()["kept"], "stop_now počas úlohy Ollamu nezabije, len odloží")
+    began = time.monotonic()
+    host_n.release()
+    check(not alive(pid_n) and time.monotonic() - began < 8, "odložené zastavenie sa vykoná hneď po poslednej úlohe (bez výdrže 30 s)")
+    check(rt.ollama_row_state({"ours": True, "refs": 0, "kept": False}) == "soon" and rt.ollama_row_state({"ours": False, "refs": 0, "kept": False}) == "none",
+          "riadok: naša Ollama po preklade → o chvíľu sa zastaví; cudzia → nič")
+
+    # L3: nečinné zastavenie počká na zámok a znovu skontroluje počet držiteľov
+    host_o = make_host(free_port(), grace=30)
+    host_o.acquire(None, True)
+    pid_o = seen()["pid"]
+    host_o.release()
+    host_o.start_lock.acquire()
+    idle_thread = threading.Thread(target=host_o._idle_stop)
+    idle_thread.start()
+    time.sleep(0.3)
+    with host_o.lock:
+        host_o.refs = 1   # medzitým sa prihlásila úloha
+    host_o.start_lock.release()
+    idle_thread.join(10)
+    check(alive(pid_o), "nečinné zastavenie: úloha, ktorá sa prihlásila medzitým, o server nepríde")
+    host_o.refs = 0
+    host_o.shutdown()
+
+    # L4: ak náš proces skončí a odpovedá niekto iný, je to cudzí server – nepovažuje sa za náš a nikdy sa nezastaví
+    set_mode("late")
+    port = free_port()
+    host_p = make_host(port)
+    states_p: list[str] = []
+    host_p.add_listener(states_p.append)
+    hijack: list = []
+
+    def take_port() -> None:
+        class Version(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+
+            def do_GET(self):
+                data = b'{"version":"0.0.other"}'
+                self.send_response(200); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data)
+        server_p = http.server.ThreadingHTTPServer(("127.0.0.1", port), Version)
+        hijack.append(server_p)
+        server_p.serve_forever()
+    threading.Timer(0.3, lambda: threading.Thread(target=take_port, daemon=True).start()).start()
+    mode_p = host_p.acquire(None, True)
+    check(mode_p == "external" and not host_p.ours and states_p[-1] == "external", f"Ollama: port nám v poslednej chvíli obsadil iný server → externý, nie náš ({mode_p}, {states_p})")
+    host_p.release()
+    host_p.shutdown()
+    time.sleep(0.5)
+    check(rt.ollama_probe(port) == "ollama", "Ollama: takýto cudzí server sa nezastaví")
+    for server_p in hijack:
+        server_p.shutdown()
+    set_mode("")
+
+    # L5: hľadanie programu – poradie, dôveryhodnosť, aplikácia na macOS
+    first, second, third = (oll / n for n in ("find-a", "find-b", "find-c"))
+    for folder_ in (first, second, third):
+        folder_.mkdir()
+        (folder_ / "ollama").write_text("#!/bin/sh\n")
+        (folder_ / "ollama").chmod(0o755)
+    check(rt.find_ollama(path=str(second), extra_dirs=[str(first)], app_binaries=[], trusted=False) == str(first / "ollama"), "find_ollama: známe priečinky majú prednosť pred PATH")
+    check(rt.find_ollama(path="", extra_dirs=[], app_binaries=[str(third / "ollama")], trusted=False) == str(third / "ollama"), "find_ollama: program v aplikácii Ollama sa nájde, keď nie je nič iné")
+    check(rt.find_ollama(path=str(second), extra_dirs=[], app_binaries=[str(third / "ollama")], trusted=False) == str(second / "ollama"), "find_ollama: program z aplikácie je až za PATH")
+    if os.name != "nt":
+        (first / "ollama").chmod(0o775)
+        check(rt.find_ollama(path="", extra_dirs=[str(first)], app_binaries=[]) is None and rt.find_ollama(path="", extra_dirs=[str(first)], app_binaries=[], trusted=False),
+              "find_ollama: súbor zapisovateľný pre skupinu sa neprijme")
+        (first / "ollama").chmod(0o755)
+        os.symlink(first / "ollama", second / "ollama-link")
+        check(rt.ollama_app_only("/x/ollama") is False, "app_only: keď je program nájdený, nejde o „len aplikáciu“")
+
+    # L9a: súbežné prvé použitie `host` pridá poslucháča len raz
+    serve_obj = rscc.TranslateServe(io.BytesIO(), io.StringIO(), rscc.translate_engine())
+    got_hosts: list = []
+    workers = [threading.Thread(target=lambda: got_hosts.append(serve_obj.host)) for _ in range(12)]
+    for w in workers:
+        w.start()
+    for w in workers:
+        w.join()
+    check(len({id(h) for h in got_hosts}) == 1 and sum(1 for f in got_hosts[0].listeners if f == serve_obj.ollama_state) == 1, "translate-serve: súbežné prvé použitie pridá poslucháča len raz")
+
+    # M1: dve ollama_acquire a jedno ollama_release (ako appka) → po výdrži sa zastaví; ďalšie ollama_acquire počas držby len zopakuje stav
+    port = free_port()
+    set_mode("")
+    env = dict(os.environ, RSCC_TRANSLATE_PORT=str(port), RSC_TEST_OLLAMA=str(fake_script), RSC_TEST_OLLAMA_GRACE="1", RSC_TEST_OLLAMA_LOGS=str(oll / "serve-logs2"),
+               RSYNCCOMMANDER_LANG="en", PYTHONUNBUFFERED="1")
+    serve_proc = _subprocess.Popen(serve_cmd, stdin=_subprocess.PIPE, stdout=_subprocess.PIPE, stderr=_subprocess.DEVNULL, env=env)
+    for _ in range(3):
+        serve_proc.stdin.write(b'{"cmd":"ollama_acquire","auto":true}\n')
+    serve_proc.stdin.flush()
+    answers = 0
+    end = time.time() + 40
+    while answers < 3 and time.time() < end:
+        event = json.loads(serve_proc.stdout.readline())
+        answers += 1 if event.get("event") == "ollama" and event["state"] == "started_by_us" else 0
+    pid_m = seen()["pid"]
+    check(answers == 3, f"translate-serve: opakované ollama_acquire počas držby len zopakuje stav ({answers} odpovede)")
+    serve_proc.stdin.write(b'{"cmd":"ollama_release"}\n')
+    serve_proc.stdin.flush()
+    wait_state(serve_proc, {"stopped"})
+    check(not alive(pid_m), "translate-serve: tri ollama_acquire a jedno ollama_release → po výdrži sa Ollama zastaví")
+    # L9c: zatvorenie stdin zastaví aj Ollamu, ktorá neposlúcha SIGTERM, do ~8 s
+    set_mode("noterm")
+    serve_proc.stdin.write(b'{"cmd":"ollama_acquire","auto":true}\n')
+    serve_proc.stdin.flush()
+    wait_state(serve_proc, {"started_by_us", "failed"})
+    pid_t = seen()["pid"]
+    began = time.monotonic()
+    serve_proc.stdin.close()
+    try:
+        serve_proc.wait(20)
+    except _subprocess.TimeoutExpired:
+        serve_proc.kill()
+        serve_proc.wait()
+    check(not alive(pid_t) and time.monotonic() - began < 8.5, f"translate-serve: koniec s Ollamou, ktorá ignoruje SIGTERM, trvá najviac ~8 s ({time.monotonic() - began:.1f} s)")
+    # L9b: `rscc translate` dostane SIGTERM počas štartu Ollamy → po procese nezostane nič
+    set_mode("slow")
+    note_file = oll / "cli.txt"
+    note_file.write_text("Dobrý deň\n")
+    cli_proc = _subprocess.Popen([sys.executable, str(Path(rt.__file__).resolve().parent / "rscc.py"), "translate", str(note_file), "--to", "en"],
+                                 stdin=_subprocess.DEVNULL, stdout=_subprocess.DEVNULL, stderr=_subprocess.DEVNULL, env=env)
+    for _ in range(100):
+        if (fake_bin / "seen.json").exists():
+            break
+        time.sleep(0.1)
+    time.sleep(0.5)
+    pid_cli = seen()["pid"]
+    cli_proc.send_signal(_signal.SIGTERM)
+    try:
+        cli_proc.wait(30)
+    except _subprocess.TimeoutExpired:
+        cli_proc.kill()
+        cli_proc.wait()
+    time.sleep(0.5)
+    check(not alive(pid_cli) and cli_proc.returncode != 0, f"rscc translate: SIGTERM počas štartu Ollamy ju po sebe nenechá bežať (kód {cli_proc.returncode})")
+    set_mode("")
+
     # nastavenie: predvolene zapnuté, vypnutie z nastavení aj z požiadavky
     rscc.Settings._cache = {}
     check(rscc.translate_ollama_auto() is True and rscc.translate_ollama_auto(False) is False, "nastavenie: spúšťanie Ollamy je predvolene zapnuté, požiadavka má prednosť")

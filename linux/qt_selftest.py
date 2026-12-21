@@ -7218,6 +7218,11 @@ try:
     check(rc.T("Ollama: nie je nainštalovaná") == _tab.state_label.text(), "preklad: karta ukáže, že Ollama nie je nainštalovaná")
     # Ollamu spustí a zastaví appka sama: nastavenie, poznámky, Pomocné nástroje (NESPUSTENÉ na tomto Macu: skúška pre Qt okno)
     _auto_down = {**_tr_down, "can_start": True}
+    # „Zastaviť teraz“ sa ponúka len keď Ollamu nepoužíva žiadny preklad (rovnaké pravidlo ako v appke na macOS)
+    _rt = rc.rsc_translate
+    check(_rt.ollama_row_state({"ours": True, "refs": 1, "kept": True}) == "none" and _rt.ollama_row_state({"ours": True, "refs": 0, "kept": True}) == "kept"
+          and _rt.ollama_row_state({"ours": True, "refs": 0, "kept": False}) == "soon", "preklad: „Zastaviť teraz“ sa počas prekladu neponúka")
+    check(rc.T("Nechať Ollamu bežať") != "" and "Nechať Ollamu bežať" in rc.EN, "preklad: tlačidlo „Nechať Ollamu bežať“ má vlastný preklad")
     rc.Prefs.set("translateOllamaAuto", True)
     check(rc.translate_ollama_wanted(_auto_down) and not rc.translate_ollama_wanted(_tr_down) and not rc.translate_ollama_wanted(_tr_ready),
           "preklad: Ollamu spustí appka len keď nebeží, vie ju spustiť a nastavenie to dovoľuje")

@@ -2962,5 +2962,6 @@
  "Ollamu sa nepodarilo spustiť: %@": "Ollamu se nepodařilo spustit: %@",
  "Ollama sa nespustila včas.": "Ollama se nespustila včas.",
  "Ollama skončila hneď po spustení.": "Ollama skončila hned po spuštění.",
- "Ollama zastavená.": "Ollama zastavena."
+ "Ollama zastavená.": "Ollama zastavena.",
+ "Nechať Ollamu bežať": "Nechat Ollamu běžet"
 }
