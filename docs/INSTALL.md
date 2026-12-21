@@ -196,7 +196,7 @@ in Settings. Settings are in `~/.config/rsync-commander`, logs in `~/.local/stat
 
 **For the maintainer:** `./scripts/linux/package.sh` builds the `.deb` and `.tar.gz` into `dist/`
 (GitHub Actions also uploads them as the `rsync-commander-linux-packages` artifact), and
-`./scripts/linux/appimage.sh` builds the AppImage (needs the pinned type-2 runtime and a relocatable Python, see the header of the script; GitHub Actions builds it once the Python pin is filled in), and
+`./scripts/linux/appimage.sh` builds the AppImage (needs the pinned type-2 runtime and a relocatable Python, see the header of the script; GitHub Actions builds it too), and
 `./scripts/linux/apt-repo.sh --publish` builds and publishes the apt repository (the signing key is in
 `~/.config/rsync-commander-release/gnupg`).
 
@@ -223,8 +223,13 @@ The terminal command is in the same file: `./rsync-commander-<version>-linux-x86
   works with both. Without FUSE start it with `--appimage-extract-and-run` (the file unpacks itself to a temporary
   folder, needs ~400 MB there and does not work if that folder is mounted `noexec`; FUSE is preferred, because
   nothing is unpacked and nothing is left behind);
-- the system libraries Qt always needs: OpenGL/EGL, fontconfig, libxkbcommon, and on X11 `libxcb-cursor0` (`sudo apt install
-  libxcb-cursor0`); on Wayland the Wayland client libraries.
+- the system libraries the Qt platform plugins need (all present on a normal desktop; the image does not carry them):
+  OpenGL/EGL (`libgl1`, `libegl1`), `libfontconfig1`, `libfreetype6`, `libdbus-1-3`, `libglib2.0-0`, `libxkbcommon0`; on
+  X11 also `libxkbcommon-x11-0`, `libx11-xcb1` and the xcb helper libraries `libxcb-cursor0`, `libxcb-icccm4`,
+  `libxcb-image0`, `libxcb-keysyms1`, `libxcb-render-util0`, `libxcb-shape0`, `libxcb-xkb1` (plus the basic `libxcb-*`
+  ones: randr, render, shm, sync, xfixes); on Wayland `libwayland-client0` and `libwayland-cursor0`. On a minimal system
+  install the missing ones with `sudo apt install libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1
+  libxcb-render-util0 libxcb-shape0 libxcb-xkb1 libxkbcommon-x11-0`.
   After unpacking with `--appimage-extract`, `squashfs-root/AppRun --check-libs` lists missing libraries.
 
 **Settings** stay in the usual places (`~/.config/rsync-commander`, logs in `~/.local/state/rsynccommander`), so you can

@@ -184,6 +184,12 @@ if [ "$WHEELS" = 1 ]; then
         rm -rf "${SITE:?}/$useless"
     done
     find "${SITE:?}/PySide6" -name '*.pyi' -delete
+    # Skripty príkazového riadka z kolies (pip ich pri --target zapíše do site-packages/bin so shebangom na dočasný priečinok
+    # zostavenia – zbytočné a každé zostavenie by bolo iné): preč aj s riadkami v RECORD.
+    rm -rf "${SITE:?}/bin"
+    for record in "$SITE"/*.dist-info/RECORD; do
+        [ -f "$record" ] && sed -i '/^\.\.\/\.\.\/bin\//d' "$record"
+    done
 fi
 for useless in test idlelib turtledemo tkinter lib2to3; do
     for folder in "$APPDIR"/usr/python/lib/python3*/"$useless"; do
@@ -192,8 +198,10 @@ for useless in test idlelib turtledemo tkinter lib2to3; do
 done
 rm -rf "${APPDIR:?}/usr/python/share"
 # Predkompilovaný bajtkód (obraz je len na čítanie): opakovateľný (pevná predpona cesty namiesto dočasného priečinka
-# zostavenia, bez kontroly času zdroja).
-"$PY" -I -m compileall -q -j 1 --invalidation-mode unchecked-hash -s "$APPDIR" -p /AppDir "$LIB" "$APPDIR/usr/python/lib" > /dev/null 2>&1 || true
+# zostavenia, bez kontroly času zdroja; -f prepíše aj bajtkód s časom, ktorý pip zapísal pri spustení).
+# (-I by itself by ignoruje PYTHONHASHSEED, preto -s; v priečinku zostavenia, nie v zdrojoch; pevné náhodné číslo pre hašovanie
+# robí poradie konštánt v bajtkóde rovnaké.)
+(cd "$WORK" && PYTHONHASHSEED=0 "$PY" -s -m compileall -q -f -j 1 --invalidation-mode unchecked-hash -s "$APPDIR" -p /AppDir "$LIB" "$APPDIR/usr/python/lib" > /dev/null 2>&1) || true
 
 # Spúšťač
 cat > "$APPDIR/AppRun" <<'APPRUN'
@@ -251,10 +259,10 @@ case "${1:-}" in
         done
         [ "$found" = 0 ] && echo "Všetky knižnice sú dostupné / All libraries found."
         exit "$found" ;;
-    --rscc) shift; exec "$PY" -I -c "$BOOT" "$LIB" "$LIB/rscc.py" "$@" ;;
+    --rscc) shift; unset APPIMAGE APPDIR ARGV0 OWD; exec "$PY" -I -c "$BOOT" "$LIB" "$LIB/rscc.py" "$@" ;;
 esac
 case "${ARGV0:-}" in
-    rscc|*/rscc|rsync-commander-cli|*/rsync-commander-cli) exec "$PY" -I -c "$BOOT" "$LIB" "$LIB/rscc.py" "$@" ;;
+    rscc|*/rscc|rsync-commander-cli|*/rsync-commander-cli) unset APPIMAGE APPDIR ARGV0 OWD; exec "$PY" -I -c "$BOOT" "$LIB" "$LIB/rscc.py" "$@" ;;
 esac
 RSYNCCOMMANDER_ENGINE="$LIB/rsynccommander"
 export RSYNCCOMMANDER_ENGINE
@@ -293,6 +301,8 @@ fi
 install -m 644 "$ROOT/LICENSE" "$APPDIR/usr/share/doc/rsync-commander/LICENSE"
 install -m 644 "$NOTICES" "$APPDIR/usr/share/doc/rsync-commander/THIRD-PARTY-NOTICES.txt"
 for text in $ENGINE_LICENSES; do install -m 644 "$LICENSES/$text" "$APPDIR/usr/share/doc/rsync-commander/licenses/$text"; done
+# Qt, PySide6 a shiboken6 sú pod LGPL-3.0 (odkazuje na GPL-3.0), runtime obsahuje libfuse3 (LGPL-2.1): plné texty licencií.
+for text in LGPL-3.0.txt GPL-3.0.txt LGPL-2.1.txt; do install -m 644 "$LICENSES/$text" "$APPDIR/usr/share/doc/rsync-commander/licenses/$text"; done
 install -m 644 "$REQUIREMENTS" "$APPDIR/usr/share/doc/rsync-commander/requirements.txt"
 install -m 644 "$MANPAGE" "$APPDIR/usr/share/man/man1/rscc.1"
 chmod -R u=rwX,go=rX "$APPDIR"
