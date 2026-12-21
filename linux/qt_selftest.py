@@ -840,6 +840,52 @@ if not rc.ON_WINDOWS:
     _items2 = _dlg2.enrich_prepare(_fake2)
     check(_fake2[0].get("pending") is True, "pomocné nástroje: kým verzia nie je známa, riadok je „zisťuje sa“")
 
+# Novšie verzie nástrojov a najnižšie verzie z podpísaného manifestu (okno Pomocné nástroje, Nastavenia)
+_tu = rc.rsc_toolupdates
+check(rc.SelfUpdate.PUBLIC_KEY == _tu.PUBLIC_KEY, "minimá: verejný kľúč manifestu je rovnaký ako pri aktualizácii jedným klikom")
+check(rc.Prefs.flag("weeklyToolCheck") is False and rc.SettingsDialog(window).tool_check.isChecked() is False,
+      "nastavenia: týždenná kontrola novších verzií nástrojov je predvolene vypnutá")
+_latest = rc.DependenciesDialog(window)
+_latest.latest_checked_at = 1.0
+_latest.latest = {"qpdf": _tu.Latest("newer", "11.10.0"), "ffmpeg": _tu.Latest("current")}
+_latest.latest_installed = {"qpdf": "11.9.0", "ffmpeg": "7.0", "7-Zip": "24.08"}
+_qpdf_row = {"name": "qpdf", "spec": _tu.SPECS["qpdf"], "version_text": "11.9.0", "update_label": "Aktualizovať"}
+check("11.10.0" in _latest.latest_line(_qpdf_row), "pomocné nástroje: „Je novšia verzia“ sa ukáže potichu pod nástrojom")
+_qpdf_row["version_text"] = "11.10.0"
+check("11.10.0" not in _latest.latest_line(_qpdf_row), "pomocné nástroje: po aktualizácii (iná nainštalovaná verzia) sa starý výsledok neukáže")
+check("aktuáln" in _latest.latest_line({"name": "ffmpeg", "spec": _tu.SPECS["ffmpeg"], "version_text": "7.0", "update_label": "Aktualizovať"}),
+      "pomocné nástroje: aktuálny nástroj")
+_latest.latest = {"7-Zip": _tu.Latest("unknown")}
+_manual = _latest.latest_line({"name": "7-Zip", "spec": _tu.SPECS["7-Zip"], "version_text": "24.08", "update_label": rc.T("Otvoriť stránku")})
+check("https://www.7-zip.org/download.html" in _manual and "<a href" in _manual, "pomocné nástroje: ručne nainštalovaný nástroj – nedá sa zistiť + odkaz na stránku")
+_latest.latest_checked_at = 0.0
+check(_latest.latest_line(_qpdf_row) == "", "pomocné nástroje: pred prvou kontrolou sa nič nepíše")
+# Minimá z manifestu: len zvyšujú; blokuje len block=true; Ghostscript z distribúcie sa nemení
+_tu.set_manifest_minimums({"ghostscript": _tu.Minimum((99, 0), "dôvod", "reason", True), "ffmpeg": _tu.Minimum((99, 0), "", "reason ffmpeg", True)})
+if not rc.ON_WINDOWS:
+    _gs_ok = work / "gs-ok"
+    _gs_ok.write_text("#!/bin/sh\necho 10.5.0\n")
+    _gs_ok.chmod(0o755)
+    _fake3 = [{"name": "Ghostscript", "purpose": "x", "found": str(_gs_ok), "hint": "sudo apt install ghostscript"}]
+    rc.DependenciesDialog(window).enrich(_fake3)
+    check("99" in str(_fake3[0].get("warning")), f"minimá: Ghostscript pod minimom z manifestu dostane upozornenie ({_fake3[0].get('warning')!r})")
+check(rc.rsc_pdf.ghostscript_minimum("/opt/homebrew/bin/gs", linux=False) == (99, 0)
+      and rc.rsc_pdf.ghostscript_minimum("/usr/bin/gs", linux=True) == rc.rsc_pdf.GS_DISTRO_MINIMUM, "minimá: zákaz z manifestu platí, gs z distribúcie ostáva podľa distribúcie")
+_tu.set_manifest_minimums({"ghostscript": _tu.Minimum((9, 0), "", "", True)})
+check(rc.rsc_pdf.ghostscript_minimum("/opt/homebrew/bin/gs", linux=False) == rc.rsc_pdf.GS_MINIMUM, "minimá: nižšie minimum z manifestu zabudované nezníži")
+_tu.set_manifest_minimums({"ghostscript": _tu.Minimum((99, 0), "", "", False)})
+check(rc.rsc_pdf.ghostscript_minimum("/opt/homebrew/bin/gs", linux=False) == rc.rsc_pdf.GS_MINIMUM, "minimá: bez block je to len upozornenie, práca sa neblokuje")
+_tu.set_manifest_minimums(None)
+# Uloženie výsledku kontroly a minimá uložené v nastaveniach (podpis sa pri načítaní overí znova)
+rc.store_tool_check({"qpdf": _tu.Latest("newer", "11.10.0")}, {"qpdf": "11.9.0"}, None)
+_when, _stored, _then = _tu.parse_latest(rc.Prefs.text("toolLatest"))
+check(_when > 0 and _stored["qpdf"].version == "11.10.0" and _then["qpdf"] == "11.9.0" and rc.Prefs.text("toolMinimumsManifest") == "",
+      "kontrola novších verzií: výsledok sa uloží, minimá ostanú nedotknuté")
+rc.Prefs.set("toolMinimumsManifest", "podvrh")
+rc.load_tool_minimums()
+check(_tu.manifest_minimum("ghostscript") is None, "minimá: poškodený uložený manifest sa zahodí")
+rc.Prefs.set("toolMinimumsManifest", "")
+
 # Rýchly náhľad
 select(window.left, ["text.txt"])
 window.toggle_preview()
@@ -1484,6 +1530,26 @@ publish("99.0.3", b"cudzi", key=Ed25519PrivateKey.generate())
 check("Podpis" in refused("podpis"), "aktualizácia: manifest podpísaný cudzím kľúčom sa odmietne")
 publish(rc.VERSION, b"rovnaka")
 check("aktuálny" in refused("verzia"), "aktualizácia: rovnaká verzia sa neinštaluje")
+# Minimá nástrojov z podpísaného manifestu: stiahnutie, overenie, uloženie (server na tomto počítači)
+_mins = {"ghostscript": {"min": "10.9.0", "reason_en": "test", "block": True}, "evil": {"min": "1"}}
+_mf = _json.dumps({"app": "rsync-commander", "version": "99.1.0", "files": {}, "sha256": {}, "tool_minimums": _mins}).encode()
+(site / "latest" / "download").mkdir(parents=True, exist_ok=True)
+(site / "latest" / "download" / "rsync-commander-update.json").write_bytes(_mf)
+(site / "latest" / "download" / "rsync-commander-update.json.sig").write_bytes(_b64.b64encode(signing.sign(_mf)))
+os.environ.update(RSC_UPDATE_TEST="1", RSC_UPDATE_BASE=f"http://127.0.0.1:{server.server_port}", RSC_UPDATE_PUBKEY=test_key)
+_packed = rc.refresh_tool_minimums()
+check(_packed is not None and rc.rsc_toolupdates.unpack_manifest(_packed, test_key)[1]["ghostscript"].version == (10, 9, 0)
+      and "evil" not in rc.rsc_toolupdates.unpack_manifest(_packed, test_key)[1], "minimá: podpísaný manifest sa stiahne a neznáme nástroje sa zahodia")
+check(rc.store_tool_check({}, {}, _packed) is True and rc.rsc_toolupdates.manifest_minimum("ghostscript").block is True,
+      "minimá: uložené a účinné po overení podpisu")
+check(rc.rsc_pdf.ghostscript_minimum("/opt/homebrew/bin/gs", linux=False) == (10, 9, 0), "minimá: blokovanie Ghostscriptu používa zvýšené minimum")
+(site / "latest" / "download" / "rsync-commander-update.json.sig").write_bytes(_b64.b64encode(Ed25519PrivateKey.generate().sign(_mf)))
+check(rc.refresh_tool_minimums() is None, "minimá: manifest s cudzím podpisom sa odmietne")
+rc.Prefs.set("toolMinimumsManifest", "")
+rc.rsc_toolupdates.set_manifest_minimums(None)
+for name in ("RSC_UPDATE_TEST", "RSC_UPDATE_BASE", "RSC_UPDATE_PUBKEY"):
+    os.environ.pop(name, None)
+os.environ.update(RSC_UPDATE_TEST="1", RSC_UPDATE_PUBKEY=test_key)
 os.environ["RSC_UPDATE_BASE"] = "http://example.com"
 check(rc.SelfUpdate.base() == rc.SelfUpdate.BASE and not rc.SelfUpdate.allowed_url("http://example.com/x"),
       "aktualizácia: mimo https len server na tomto počítači")

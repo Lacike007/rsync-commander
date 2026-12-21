@@ -2048,4 +2048,13 @@ EN = {
 "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "ASS/SSA is converted to SRT: the text and timings stay, the styles are dropped.",
 "Preloží sa text dokumentu; výsledok bude textový súbor.": "The text of the document is translated; the result is a text file.",
 "Titulky filmu": "Film subtitles",
+"Raz týždenne skontrolovať novšie verzie nástrojov": "Check for newer tool versions once a week",
+"Skontrolovať novšie verzie": "Check for Newer Versions",
+"Kontrolujem novšie verzie…": "Checking for newer versions…",
+"Je novšia verzia %@": "A newer version is available: %@",
+"Novšia verzia: nedá sa zistiť (nainštalované ručne) –": "Newer version: cannot be determined (installed manually) –",
+"Novšia verzia: nedá sa zistiť": "Newer version: cannot be determined",
+"Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len Homebrew, či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.": "Off by default. Once every 7 days, at launch and in the background, the app asks only Homebrew whether any helper tool has a newer version, and downloads the signed list of the lowest safe versions from the GitHub release. Nothing is downloaded or installed; the result is shown quietly in Helper Tools.",
+"Podľa Homebrew je aktuálna": "Up to date according to Homebrew",
+"Posledná kontrola novších verzií: %@. Pýta sa len Homebrew, ktorým bol nástroj nainštalovaný, z jeho lokálnych zoznamov (brew update ich obnoví); nič sa nesťahuje ani neinštaluje.": "Last check for newer versions: %@. Only Homebrew, which installed the tool, is asked, from its local lists (brew update refreshes them); nothing is downloaded or installed.",
 }

@@ -59,10 +59,13 @@ enum Dependencies {
             var updated = tool
             updated.version = version
             updated.manager = ToolUpdates.detectManager(path: path, spec: spec)
-            if updated.warning == nil, ToolUpdates.isTooOld(version, minimum: spec.minimum) {
-                let need = ToolUpdates.format(spec.minimum ?? [])
+            // Zabudované minimum je dolná hranica; podpísaný manifest vydania ho môže len zvýšiť.
+            let merged = ToolMinimums.effective(toolName: tool.name, builtin: spec.minimum)
+            if updated.warning == nil, ToolUpdates.isTooOld(version, minimum: merged.minimum) {
+                let need = ToolUpdates.format(merged.minimum ?? [])
+                let why = merged.entry.map { ToolMinimums.reason($0) } ?? (spec.reason != nil ? L("staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)") : "")
                 updated = Tool(name: tool.name, purpose: tool.purpose, found: tool.found,
-                               warning: L("príliš stará verzia \(ToolUpdates.format(version)) (treba \(need) alebo novšiu)") + (spec.reason != nil ? " – " + L("staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)") : ""),
+                               warning: L("príliš stará verzia \(ToolUpdates.format(version)) (treba \(need) alebo novšiu)") + (why.isEmpty ? "" : " – " + why),
                                hint: tool.hint, path: path, version: version, manager: updated.manager, key: tool.key)
             }
             lock.lock(); result[index] = updated; lock.unlock()
@@ -155,37 +158,85 @@ enum Dependencies {
                     hint: "ollama pull " + status.pullName, key: "model:translate")
     }
 
+    /// Stav otvoreného okna Pomocné nástroje (trieda, aby sa dal zachytiť do zatvorení bez premenných).
+    private final class ToolsWindow {
+        let alert = NSAlert()
+        let base: [Tool]
+        var handlers: [NSObject] = []
+        var latest = ToolLatest.stored   // posledný uložený výsledok kontroly novších verzií (potichu v riadkoch)
+        var checking = false
+        var current: [Tool]
+        var closed = false
+        init(base: [Tool]) { self.base = base; current = base }
+
+        func fill(_ list: [Tool], pending: Bool) {
+            alert.informativeText = !pending && list.allSatisfy { $0.isFine }
+                ? L("Všetko, čo appka vie využiť, je nainštalované.")
+                : L("Appka funguje aj bez označených nástrojov, len niektoré funkcie budú obmedzené. Príkazy spustite v Termináli a potom dajte Skontrolovať znova.")
+            let built = Dependencies.grid(for: list, pending: pending, latest: latest, checking: checking, onCheck: { [weak self] in self?.startCheck() })
+            handlers = built.handlers
+            alert.accessoryView = built.view
+        }
+
+        /// Tlačidlo „Skontrolovať novšie verzie“: na pozadí sa opýta Homebrew a výsledok sa potichu pripíše pod nástroje.
+        func startCheck() {
+            guard !checking, !closed else { return }
+            checking = true
+            fill(current, pending: false)
+            alert.layout()
+            let entries = current.compactMap { tool -> (name: String, manager: ToolUpdates.Manager)? in
+                tool.path != nil && !tool.version.isEmpty && ToolUpdates.spec(named: tool.name) != nil ? (tool.name, tool.manager) : nil
+            }
+            let installed = Dictionary(current.filter { !$0.version.isEmpty }.map { ($0.name, ToolUpdates.format($0.version)) }, uniquingKeysWith: { first, _ in first })
+            DispatchQueue.global(qos: .userInitiated).async { [self] in
+                let results = ToolLatest.check(entries: entries, brew: RsyncInstaller.brewPath)
+                DispatchQueue.main.async { [self] in
+                    ToolLatest.store(results, installed: installed)
+                    latest = ToolLatest.stored
+                    // Tlačidlo je výslovná žiadosť používateľa: obnoví sa aj podpísaný zoznam najnižších verzií.
+                    ToolMinimums.refreshIfNeeded(force: true, allowed: true) { [self] changed in
+                        checking = false
+                        guard !closed else { return }
+                        if changed {
+                            Dependencies.toolsInBackground(base: base) { [self] list in
+                                guard !closed else { return }
+                                current = list
+                                fill(list, pending: false)
+                                alert.layout()
+                            }
+                        } else {
+                            fill(current, pending: false)
+                            alert.layout()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     /// Okno s prehľadom. Zobrazí sa hneď; verzie a správca balíkov sa dočítajú na pozadí a riadky sa doplnia.
     /// „Skontrolovať znova“ ho otvorí nanovo s čerstvým stavom (Ollama a model sa najprv zistia nanovo).
     static func show() {
         _ = TranslateController.shared.statusPeek()   // stav Ollamy sa obnoví na pozadí
         _ = CloudController.shared.statusPeek()       // rclone sa zistí na pozadí
         let base = baseTools()
-        let alert = NSAlert()
+        let window = ToolsWindow(base: base)
+        let alert = window.alert
         alert.messageText = L("Pomocné nástroje")
-        var handlers: [UpdateButtonHandler] = []
-        func fill(_ list: [Tool], pending: Bool) {
-            alert.informativeText = !pending && list.allSatisfy { $0.isFine }
-                ? L("Všetko, čo appka vie využiť, je nainštalované.")
-                : L("Appka funguje aj bez označených nástrojov, len niektoré funkcie budú obmedzené. Príkazy spustite v Termináli a potom dajte Skontrolovať znova.")
-            let built = grid(for: list, pending: pending)
-            handlers = built.handlers
-            alert.accessoryView = built.view
-        }
-        fill(base, pending: true)
+        window.fill(base, pending: true)
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: L("Skontrolovať znova"))
         alert.addButton(withTitle: L("Funkcie a doplnky…"))
         NSApp.activate(ignoringOtherApps: true)
-        var closed = false
         toolsInBackground(base: base) { list in
-            guard !closed else { return }
-            fill(list, pending: false)
+            guard !window.closed else { return }
+            window.current = list
+            window.fill(list, pending: false)
             alert.layout()
         }
         let answer = alert.runKeyed()
-        closed = true
-        withExtendedLifetime(handlers) {}
+        window.closed = true
+        withExtendedLifetime(window.handlers) {}
         if answer == .alertThirdButtonReturn {
             Features.show()
         } else if answer == .alertSecondButtonReturn {
@@ -196,7 +247,8 @@ enum Dependencies {
         }
     }
 
-    private static func grid(for list: [Tool], pending: Bool) -> (view: NSView, handlers: [UpdateButtonHandler]) {
+    private static func grid(for list: [Tool], pending: Bool, latest: (checked: Date?, results: [String: ToolLatest.Result], installed: [String: String]),
+                             checking: Bool, onCheck: @escaping () -> Void) -> (view: NSView, handlers: [NSObject]) {
         func label(_ text: String, small: Bool = false, bold: Bool = false, selectable: Bool = false) -> NSTextField {
             let field = NSTextField(wrappingLabelWithString: text)
             field.font = bold ? NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
@@ -208,7 +260,7 @@ enum Dependencies {
             return field
         }
         var rows: [[NSView]] = []
-        var handlers: [UpdateButtonHandler] = []
+        var handlers: [NSObject] = []
         for tool in list {
             let mark = NSImageView()
             let symbol = tool.isFine ? "checkmark.circle.fill" : (tool.found == nil ? "xmark.circle.fill" : "exclamationmark.triangle.fill")
@@ -225,6 +277,25 @@ enum Dependencies {
             if !tool.version.isEmpty { views.insert(label(L("Verzia") + " " + ToolUpdates.format(tool.version), small: true), at: 2) }
             else if pending, tool.path != nil, ToolUpdates.spec(named: tool.name) != nil {
                 views.insert(label(L("zisťujem verziu…"), small: true), at: 2)
+            }
+            if !pending, tool.found != nil, !tool.version.isEmpty, latest.checked != nil, let spec = ToolUpdates.spec(named: tool.name) {
+                // Tichý riadok po kontrole novších verzií: nič sa nevyskakuje, len sa pripíše pod nástroj.
+                let found = ToolLatest.visible(latest.results, installedThen: latest.installed, name: tool.name, installedNow: ToolUpdates.format(tool.version))
+                switch found.kind {
+                case .newer: views.append(label(L("Je novšia verzia \(found.version)"), bold: true))
+                case .current: views.append(label(L("Podľa Homebrew je aktuálna"), small: true))
+                case .unknown:
+                    if tool.manager == .manual, spec.downloadURL.hasPrefix("https://") {
+                        views.append(label(L("Novšia verzia: nedá sa zistiť (nainštalované ručne) –"), small: true))
+                        let link = NSTextField(labelWithAttributedString: NSAttributedString(string: spec.downloadURL, attributes: [
+                            .link: URL(string: spec.downloadURL) as Any, .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)]))
+                        link.allowsEditingTextAttributes = true
+                        link.isSelectable = true
+                        views.append(link)
+                    } else {
+                        views.append(label(L("Novšia verzia: nedá sa zistiť"), small: true))
+                    }
+                }
             }
             if !pending, tool.found != nil, let spec = ToolUpdates.spec(named: tool.name) {
                 let handler = UpdateButtonHandler(tool: tool, spec: spec)
@@ -254,7 +325,34 @@ enum Dependencies {
         for index in 0..<rows.count { grid.row(at: index).yPlacement = .top }
         grid.layoutSubtreeIfNeeded()
         grid.setFrameSize(grid.fittingSize)
-        return (grid, handlers)
+        // Pod zoznamom: tlačidlo „Skontrolovať novšie verzie“ a poznámka o poslednej kontrole.
+        let handler = CheckButtonHandler(onCheck)
+        handlers.append(handler)
+        let button = NSButton(title: checking ? L("Kontrolujem novšie verzie…") : L("Skontrolovať novšie verzie"), target: handler, action: #selector(CheckButtonHandler.run))
+        button.bezelStyle = .rounded
+        button.controlSize = .small
+        button.isEnabled = !pending && !checking
+        var footer: [NSView] = [button]
+        if let checked = latest.checked {
+            let formatter = DateFormatter()
+            formatter.dateStyle = .short
+            formatter.timeStyle = .short
+            footer.append(label(L("Posledná kontrola novších verzií: \(formatter.string(from: checked)). Pýta sa len Homebrew, ktorým bol nástroj nainštalovaný, z jeho lokálnych zoznamov (brew update ich obnoví); nič sa nesťahuje ani neinštaluje."), small: true))
+        }
+        let stack = NSStackView(views: [grid] + footer)
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 10
+        stack.layoutSubtreeIfNeeded()
+        stack.setFrameSize(stack.fittingSize)
+        return (stack, handlers)
+    }
+
+    /// Cieľ tlačidla „Skontrolovať novšie verzie“.
+    private final class CheckButtonHandler: NSObject {
+        let action: () -> Void
+        init(_ action: @escaping () -> Void) { self.action = action }
+        @objc func run() { action() }
     }
 
     /// Cieľ tlačidiel „Aktualizovať“ / „Otvoriť stránku“ v riadku nástroja.

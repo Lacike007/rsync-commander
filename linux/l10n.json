@@ -2684,7 +2684,17 @@
 "Titulky vzniknú vedľa filmu (Film.sk.srt), prehrávač ich načíta sám. Film sa nezmení.": "Les sous-titres sont créés à côté du film (Film.sk.srt) ; le lecteur les charge tout seul. Le film n'est pas modifié.",
 "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "L'ASS/SSA est converti en SRT : le texte et les minutages sont conservés, les styles sont abandonnés.",
 "Preloží sa text dokumentu; výsledok bude textový súbor.": "Le texte du document sera traduit ; le résultat sera un fichier texte.",
-"Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami.": "Sélectionnez des sous-titres (srt, vtt), du texte (txt, md), un document (docx, odt, pdf), un livre (epub), une image ou un film (mkv) avec sous-titres."
+"Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami.": "Sélectionnez des sous-titres (srt, vtt), du texte (txt, md), un document (docx, odt, pdf), un livre (epub), une image ou un film (mkv) avec sous-titres.",
+"Raz týždenne skontrolovať novšie verzie nástrojov": "Vérifier une fois par semaine les versions plus récentes des outils",
+"Skontrolovať novšie verzie": "Rechercher des versions plus récentes",
+"Kontrolujem novšie verzie…": "Recherche de versions plus récentes…",
+"Je novšia verzia %@": "Une version plus récente est disponible : %@",
+"Novšia verzia: nedá sa zistiť (nainštalované ručne) –": "Version plus récente : impossible à déterminer (installé manuellement) –",
+"Novšia verzia: nedá sa zistiť": "Version plus récente : impossible à déterminer",
+"Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len správcu balíkov (apt, winget), či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.": "Désactivé par défaut. Une fois tous les 7 jours, au démarrage et en arrière-plan, l’app demande uniquement au gestionnaire de paquets (apt, winget) si un outil auxiliaire a une version plus récente, et télécharge la liste signée des versions minimales sûres depuis la version publiée sur GitHub. Rien n’est téléchargé ni installé ; le résultat s’affiche discrètement dans Outils auxiliaires.",
+"Podľa správcu balíkov je aktuálna": "À jour selon le gestionnaire de paquets",
+"Posledná kontrola novších verzií: %@. Pýta sa len správca balíkov, ktorým bol nástroj nainštalovaný; nič sa nesťahuje ani neinštaluje.": "Dernière recherche de versions plus récentes : %@. Seul le gestionnaire de paquets qui a installé l’outil est interrogé ; rien n’est téléchargé ni installé.",
+"Ghostscript %@ je pod odporúčanou najnižšou verziou %@. Aktualizujte ho.": "Ghostscript %@ est inférieur à la version minimale recommandée %@. Mettez-le à jour."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -5371,7 +5381,17 @@
 "Titulky vzniknú vedľa filmu (Film.sk.srt), prehrávač ich načíta sám. Film sa nezmení.": "Los subtítulos se crean junto a la película (Film.sk.srt); el reproductor los carga solo. La película no se modifica.",
 "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "El ASS/SSA se convierte a SRT: se conservan el texto y los tiempos, los estilos se descartan.",
 "Preloží sa text dokumentu; výsledok bude textový súbor.": "Se traducirá el texto del documento; el resultado será un archivo de texto.",
-"Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami.": "Seleccione subtítulos (srt, vtt), texto (txt, md), un documento (docx, odt, pdf), un libro (epub), una imagen o una película (mkv) con subtítulos."
+"Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami.": "Seleccione subtítulos (srt, vtt), texto (txt, md), un documento (docx, odt, pdf), un libro (epub), una imagen o una película (mkv) con subtítulos.",
+"Raz týždenne skontrolovať novšie verzie nástrojov": "Comprobar una vez por semana si hay versiones más recientes de las herramientas",
+"Skontrolovať novšie verzie": "Buscar versiones más recientes",
+"Kontrolujem novšie verzie…": "Buscando versiones más recientes…",
+"Je novšia verzia %@": "Hay una versión más reciente: %@",
+"Novšia verzia: nedá sa zistiť (nainštalované ručne) –": "Versión más reciente: no se puede determinar (instalado manualmente) –",
+"Novšia verzia: nedá sa zistiť": "Versión más reciente: no se puede determinar",
+"Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len správcu balíkov (apt, winget), či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.": "Desactivado de forma predeterminada. Una vez cada 7 días, al iniciar y en segundo plano, la app pregunta solo al gestor de paquetes (apt, winget) si alguna herramienta auxiliar tiene una versión más reciente y descarga la lista firmada de las versiones mínimas seguras desde la versión publicada en GitHub. No se descarga ni se instala nada; el resultado se muestra discretamente en Herramientas auxiliares.",
+"Podľa správcu balíkov je aktuálna": "Actualizada según el gestor de paquetes",
+"Posledná kontrola novších verzií: %@. Pýta sa len správca balíkov, ktorým bol nástroj nainštalovaný; nič sa nesťahuje ani neinštaluje.": "Última comprobación de versiones más recientes: %@. Solo se consulta al gestor de paquetes que instaló la herramienta; no se descarga ni se instala nada.",
+"Ghostscript %@ je pod odporúčanou najnižšou verziou %@. Aktualizujte ho.": "Ghostscript %@ está por debajo de la versión mínima recomendada %@. Actualícelo."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -8058,7 +8078,17 @@
 "Titulky vzniknú vedľa filmu (Film.sk.srt), prehrávač ich načíta sám. Film sa nezmení.": "Titulky vzniknou vedle filmu (Film.sk.srt), přehrávač je načte sám. Film se nezmění.",
 "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "ASS/SSA se převede na SRT: zůstane text a časy, styly se zahodí.",
 "Preloží sa text dokumentu; výsledok bude textový súbor.": "Přeloží se text dokumentu; výsledkem bude textový soubor.",
-"Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami.": "Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázek nebo film (mkv) s titulky."
+"Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami.": "Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázek nebo film (mkv) s titulky.",
+"Raz týždenne skontrolovať novšie verzie nástrojov": "Jednou týdně zkontrolovat novější verze nástrojů",
+"Skontrolovať novšie verzie": "Zkontrolovat novější verze",
+"Kontrolujem novšie verzie…": "Kontroluji novější verze…",
+"Je novšia verzia %@": "Je dostupná novější verze: %@",
+"Novšia verzia: nedá sa zistiť (nainštalované ručne) –": "Novější verze: nelze zjistit (nainstalováno ručně) –",
+"Novšia verzia: nedá sa zistiť": "Novější verze: nelze zjistit",
+"Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len správcu balíkov (apt, winget), či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.": "Ve výchozím stavu vypnuto. Jednou za 7 dní, při spuštění a na pozadí, se aplikace zeptá pouze správce balíčků (apt, winget), zda některý pomocný nástroj nemá novější verzi, a stáhne podepsaný seznam nejnižších bezpečných verzí z vydání na GitHubu. Nic se nestahuje ani neinstaluje; výsledek se nenápadně zobrazí v Pomocných nástrojích.",
+"Podľa správcu balíkov je aktuálna": "Podle správce balíčků je aktuální",
+"Posledná kontrola novších verzií: %@. Pýta sa len správca balíkov, ktorým bol nástroj nainštalovaný; nič sa nesťahuje ani neinštaluje.": "Poslední kontrola novějších verzí: %@. Ptá se pouze správce balíčků, kterým byl nástroj nainstalován; nic se nestahuje ani neinstaluje.",
+"Ghostscript %@ je pod odporúčanou najnižšou verziou %@. Aktualizujte ho.": "Ghostscript %@ je pod doporučenou nejnižší verzí %@. Aktualizujte ho."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -10745,6 +10775,16 @@
 "Titulky vzniknú vedľa filmu (Film.sk.srt), prehrávač ich načíta sám. Film sa nezmení.": "Napisy powstaną obok filmu (Film.sk.srt), odtwarzacz wczyta je sam. Film nie zostanie zmieniony.",
 "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "ASS/SSA zostanie przekonwertowany na SRT: tekst i czasy zostaną, style zostaną odrzucone.",
 "Preloží sa text dokumentu; výsledok bude textový súbor.": "Zostanie przetłumaczony tekst dokumentu; wynikiem będzie plik tekstowy.",
-"Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami.": "Zaznacz napisy (srt, vtt), tekst (txt, md), dokument (docx, odt, pdf), książkę (epub), obraz lub film (mkv) z napisami."
+"Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami.": "Zaznacz napisy (srt, vtt), tekst (txt, md), dokument (docx, odt, pdf), książkę (epub), obraz lub film (mkv) z napisami.",
+"Raz týždenne skontrolovať novšie verzie nástrojov": "Raz w tygodniu sprawdzać nowsze wersje narzędzi",
+"Skontrolovať novšie verzie": "Sprawdź nowsze wersje",
+"Kontrolujem novšie verzie…": "Sprawdzanie nowszych wersji…",
+"Je novšia verzia %@": "Dostępna jest nowsza wersja: %@",
+"Novšia verzia: nedá sa zistiť (nainštalované ručne) –": "Nowsza wersja: nie można ustalić (zainstalowano ręcznie) –",
+"Novšia verzia: nedá sa zistiť": "Nowsza wersja: nie można ustalić",
+"Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len správcu balíkov (apt, winget), či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.": "Domyślnie wyłączone. Raz na 7 dni, przy uruchomieniu i w tle, aplikacja pyta wyłącznie menedżera pakietów (apt, winget), czy któreś narzędzie pomocnicze ma nowszą wersję, i pobiera podpisaną listę najniższych bezpiecznych wersji z wydania na GitHubie. Nic nie jest pobierane ani instalowane; wynik pojawia się dyskretnie w Narzędziach pomocniczych.",
+"Podľa správcu balíkov je aktuálna": "Według menedżera pakietów jest aktualna",
+"Posledná kontrola novších verzií: %@. Pýta sa len správca balíkov, ktorým bol nástroj nainštalovaný; nič sa nesťahuje ani neinštaluje.": "Ostatnie sprawdzenie nowszych wersji: %@. Pytany jest tylko menedżer pakietów, którym zainstalowano narzędzie; nic nie jest pobierane ani instalowane.",
+"Ghostscript %@ je pod odporúčanou najnižšou verziou %@. Aktualizujte ho.": "Ghostscript %@ jest poniżej zalecanej minimalnej wersji %@. Zaktualizuj go."
 }
 }

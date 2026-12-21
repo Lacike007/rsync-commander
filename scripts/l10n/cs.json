@@ -2929,5 +2929,18 @@
  "vynútené": "vynucené",
  "Čítam text dokumentu…": "Čtu text dokumentu…",
  "Čítam titulky filmu…": "Čtu titulky filmu…",
- "„%@“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).": "„%@“ nemá žádné textové titulky, které se dají přeložit (obrazové titulky se nedají)."
+ "„%@“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).": "„%@“ nemá žádné textové titulky, které se dají přeložit (obrazové titulky se nedají).",
+ "Raz týždenne skontrolovať novšie verzie nástrojov": "Jednou týdně zkontrolovat novější verze nástrojů",
+ "Skontrolovať novšie verzie": "Zkontrolovat novější verze",
+ "Kontrolujem novšie verzie…": "Kontroluji novější verze…",
+ "Je novšia verzia %@": "Je dostupná novější verze: %@",
+ "Novšia verzia: nedá sa zistiť (nainštalované ručne) –": "Novější verze: nelze zjistit (nainstalováno ručně) –",
+ "Novšia verzia: nedá sa zistiť": "Novější verze: nelze zjistit",
+ "Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len Homebrew, či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.": "Ve výchozím stavu vypnuto. Jednou za 7 dní, při spuštění a na pozadí, se aplikace zeptá pouze Homebrew, zda některý pomocný nástroj nemá novější verzi, a stáhne podepsaný seznam nejnižších bezpečných verzí z vydání na GitHubu. Nic se nestahuje ani neinstaluje; výsledek se nenápadně zobrazí v Pomocných nástrojích.",
+ "Podľa Homebrew je aktuálna": "Podle Homebrew je aktuální",
+ "Posledná kontrola novších verzií: %@. Pýta sa len Homebrew, ktorým bol nástroj nainštalovaný, z jeho lokálnych zoznamov (brew update ich obnoví); nič sa nesťahuje ani neinštaluje.": "Poslední kontrola novějších verzí: %@. Ptá se pouze Homebrew, kterým byl nástroj nainstalován, z jeho místních seznamů (brew update je obnoví); nic se nestahuje ani neinstaluje.",
+ "Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len správcu balíkov (apt, winget), či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.": "Ve výchozím stavu vypnuto. Jednou za 7 dní, při spuštění a na pozadí, se aplikace zeptá pouze správce balíčků (apt, winget), zda některý pomocný nástroj nemá novější verzi, a stáhne podepsaný seznam nejnižších bezpečných verzí z vydání na GitHubu. Nic se nestahuje ani neinstaluje; výsledek se nenápadně zobrazí v Pomocných nástrojích.",
+ "Podľa správcu balíkov je aktuálna": "Podle správce balíčků je aktuální",
+ "Posledná kontrola novších verzií: %@. Pýta sa len správca balíkov, ktorým bol nástroj nainštalovaný; nič sa nesťahuje ani neinštaluje.": "Poslední kontrola novějších verzí: %@. Ptá se pouze správce balíčků, kterým byl nástroj nainstalován; nic se nestahuje ani neinstaluje.",
+ "Ghostscript %@ je pod odporúčanou najnižšou verziou %@. Aktualizujte ho.": "Ghostscript %@ je pod doporučenou nejnižší verzí %@. Aktualizujte ho."
 }
