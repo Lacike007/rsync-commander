@@ -7223,6 +7223,12 @@ class FakeCloud:
         self.calls.append(("remove", name))
         self.names = [r for r in self.names if r["name"] != name]
 
+    hard_cancelled: list = []   # zrušenia, na ktoré sa žiadalo tvrdé zabitie rcd
+
+    def hard_cancel(self, event) -> bool:
+        self.hard_cancelled.append(event)
+        return True
+
     add_delay = 0.0   # test „jadro neodpovedá po zrušení“: add_s3 sa na zrušenie nedíva
 
     def add_s3(self, name, provider, access, secret, endpoint="", region="", cancel=None):
@@ -7565,6 +7571,7 @@ hung.start()
 check(wait(lambda: hung.running, 5), "pridanie: beží")
 hung.stop()
 check(wait(lambda: not hung.running, 5) and hung.result() == rc.QDialog.DialogCode.Rejected, "pridanie: po Zastaviť bez odpovede jadra sa dialóg po čase zavrie sám")
+check(wait(lambda: fake.hard_cancelled == [hung.cancel], 5), "pridanie: po čase sa tvrdo zruší len rcd tejto úlohy (nič iné sa nezabíja)")
 fake.add_delay = 0.0
 asked: list = []
 _real_get_text = QInputDialog.getText

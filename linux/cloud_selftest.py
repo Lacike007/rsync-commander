@@ -173,6 +173,10 @@ if cmd in ("copy", "copyto"):
     for line in spec.get("err", []):
         sys.stderr.write(line + "\n")
     sys.exit(spec.get("rc", 0))
+if cmd == "size":
+    spec = canned("size")
+    open(os.path.join(D, "size_argv.json"), "w").write(json.dumps(argv))
+    finish(spec, json.dumps({"count": 1, "bytes": 100, "sizeless": 0}))
 if cmd == "check":
     spec = canned("check")
     if "--files-from-raw" in argv:
@@ -729,6 +733,18 @@ dest.mkdir()
 cloud.copy("down", str(dest), "mys3", "bucket/f.txt", verify=False)
 cp = [e["argv"] for e in log_of(folder) if "copyto" in e["argv"]][-1]
 check(cp[-3:] == ["--", "mys3:bucket/f.txt", str(dest / "f.txt")], f"stiahnutie: cieľ je miestny priečinok + meno ({cp[-2:]})")
+if sys.platform != "win32":   # po stiahnutí priečinka sa strom prejde aj bez overenia
+    canned(folder, "lsjson", {"out": json.dumps([{"Name": "fdir", "IsDir": True}])})
+    (dest / "fdir").mkdir()
+    check(cloud.copy("down", str(dest), "mys3", "bucket/fdir", verify=False)["files"] >= 0, "stiahnutie priečinka: čistý strom prejde")
+    os.symlink(str(base), str(dest / "fdir" / "escape"))
+    try:
+        cloud.copy("down", str(dest), "mys3", "bucket/fdir", verify=False)
+        check(False, "odkaz mimo cieľa v stiahnutom priečinku sa nahlási (aj s --no-verify)")
+    except rc.CloudError as problem:
+        check("escape" in str(problem), "odkaz mimo cieľa v stiahnutom priečinku sa nahlási (aj s --no-verify)")
+    os.unlink(str(dest / "fdir" / "escape"))
+    canned(folder, "lsjson", {"out": json.dumps([{"Name": "f.txt", "IsDir": False, "Size": 3}, {"Name": "evil", "IsDir": False}])})
 try:
     cloud.copy("down", str(dest), "mys3", "bucket/missing.txt")
     check(False, "chýbajúca položka sa nestiahne")
@@ -739,7 +755,17 @@ try:
     check(False, "chýbajúci cieľový priečinok sa odmietne")
 except rc.CloudError:
     check(True, "chýbajúci cieľový priečinok sa odmietne")
+# stat: služba bez rozlišovania veľkosti písmen nájde „A.TXT“ pre „a.txt“; inak nie
+canned(folder, "lsjson", {"out": json.dumps([{"Name": "Report.TXT", "IsDir": False, "Size": 3}])})
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"], "CaseInsensitive": True})})
+check(cloud.stat("mys3", "bucket/report.txt") is not None and cloud.stat("mys3", "bucket/other.txt") is None, "stat: bez rozlišovania veľkosti písmen nájde aj inak napísané meno")
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"], "CaseInsensitive": False})})
+check(cloud.stat("mys3", "bucket/report.txt") is None, "stat: s rozlišovaním veľkosti písmen sa „report.txt“ nezhoduje s „Report.TXT“")
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"]})})
+canned(folder, "lsjson", {"out": json.dumps([{"Name": "f.txt", "IsDir": False, "Size": 3}, {"Name": "evil", "IsDir": False}])})
 # overenie
+remotes_before = (folder / "fake" / "remotes.json").read_text()
+(folder / "fake" / "remotes.json").write_text(json.dumps({"mys3": "s3", "mysftp": "sftp"}))
 check_log_before = len(log_of(folder))
 canned(folder, "check", {"out": "= f.txt\n"})
 v = cloud.copy("up", str(work / "plain.txt"), "mys3", "", verify=True)["verify"]
@@ -747,7 +773,7 @@ ck = [e["argv"] for e in log_of(folder) if "check" in e["argv"]][-1]
 check(v["state"] == "verified" and "--one-way" in ck and "--combined" in ck and "--files-from-raw" in ck and ck[-3:-2] == ["--"], f"overenie: check --one-way ({ck[-6:]})")
 check((folder / "fake" / "files_from.txt").read_text() == "plain.txt\n" and not list(cloud.dir.glob("check-*")), "overenie súboru: zoznam s presným menom, dočasný súbor sa zmaže")
 canned(folder, "check", {"out": "= plain.txt\n", "err": [json.dumps({"level": "notice", "msg": "S3 bucket: 1 hashes could not be checked"})]})
-check(cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]["state"] == "size_only", "overenie: bez spoločného hashu = len veľkosť, povie sa to")
+check(cloud.copy("up", str(work / "plain.txt"), "mysftp", "")["verify"]["state"] == "size_only", "overenie: bez spoločného hashu = len veľkosť, povie sa to")
 canned(folder, "features", {"out": json.dumps({"Hashes": []})})
 canned(folder, "check", {"out": "= plain.txt\n"})
 check(cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]["state"] == "size_only", "overenie: služba bez hashov = len veľkosť")
@@ -764,6 +790,44 @@ canned(folder, "check", {"out": "= folder/a\n"})
 v = cloud.copy("up", str(work / "folder"), "mys3", "d")["verify"]
 ck = [e["argv"] for e in log_of(folder) if "check" in e["argv"]][-1]
 check(v["state"] == "verified" and "--files-from-raw" not in ck and ck[-2:] == [str(work / "folder"), "mys3:d/folder"], f"overenie priečinka porovná priečinky ({ck[-2:]})")
+# overenie: kontrolný súčet zapísaný klientom (S3) sa porovnáva stiahnutím dát; fail-closed pravidlá
+canned(folder, "check", {"out": "= plain.txt\n"})
+canned(folder, "size", {"out": json.dumps({"count": 1, "bytes": 1000})})
+check(cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]["state"] == "verified"
+      and "--download" in [e["argv"] for e in log_of(folder) if "check" in e["argv"]][-1], "overenie S3: kontrolný súčet sa berie sťahovaním dát (--download)")
+check(cloud.copy("up", str(work / "plain.txt"), "mysftp", "")["verify"]["state"] == "verified"
+      and "--download" not in [e["argv"] for e in log_of(folder) if "check" in e["argv"]][-1], "overenie služby so serverovým súčtom: bez --download")
+canned(folder, "size", {"out": json.dumps({"count": 1, "bytes": rc.DOWNLOAD_VERIFY_LIMIT + 1})})
+n_checks = len([e for e in log_of(folder) if "check" in e["argv"]])
+v = cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]
+check(v["state"] == "size_only" and len([e for e in log_of(folder) if "check" in e["argv"]]) == n_checks, "overenie S3 nad 1 GiB: len veľkosť, nič sa nesťahuje")
+canned(folder, "size", {"rc": 1, "err": ["ERROR : boom"]})
+check(cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]["state"] == "size_only", "overenie S3 bez známej veľkosti: len veľkosť")
+check(cloud.copy("up", str(work / "plain.txt"), "mysftp", "")["verify"]["state"] == "verified", "overenie súboru bez `size`: počet 1")
+canned(folder, "size", {"out": json.dumps({"count": 1, "bytes": 100})})
+canned(folder, "features", {"rc": 1, "err": ["ERROR : no features"]})
+canned(folder, "check", {"out": "= plain.txt\n"})
+check(cloud.copy("up", str(work / "plain.txt"), "mysftp", "")["verify"]["state"] == "size_only", "overenie: súčty sa nezistili (hashes None) = len veľkosť, nie verified")
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"]})})
+canned(folder, "check", {"out": ""})
+v = cloud.copy("up", str(work / "plain.txt"), "mysftp", "")["verify"]
+check(v["state"] == "error", f"overenie: nula porovnaní nie je verified ({v})")
+canned(folder, "check", {"out": "= a\n= b\n"})
+check(cloud.copy("up", str(work / "plain.txt"), "mysftp", "")["verify"]["state"] == "error", "overenie: viac porovnaní, než sa skopírovalo, nie je verified")
+canned(folder, "size", {"out": json.dumps({"count": 3, "bytes": 100})})
+canned(folder, "check", {"out": "= folder/a\n= folder/b\n"})
+check(cloud.copy("up", str(work / "folder"), "mysftp", "d")["verify"]["state"] == "error", "overenie priečinka: 2 z 3 porovnaných nie je verified")
+canned(folder, "check", {"out": "= folder/a\n= folder/b\n= folder/c\n"})
+check(cloud.copy("up", str(work / "folder"), "mysftp", "d")["verify"]["state"] == "verified", "overenie priečinka: 3 z 3 je verified")
+canned(folder, "size", {"out": json.dumps({"count": 0, "bytes": 0})})
+canned(folder, "check", {"out": ""})
+v = cloud.copy("up", str(work / "folder"), "mysftp", "d")["verify"]
+check(v["state"] == "nothing", f"overenie prázdneho priečinka: nič na overenie ({v})")
+canned(folder, "size", {"rc": 1, "err": ["ERROR : x"]})
+check(cloud.copy("up", str(work / "folder"), "mysftp", "d")["verify"]["state"] == "error", "overenie priečinka bez počtu: error")
+canned(folder, "size", {"out": json.dumps({"count": 1, "bytes": 100})})
+(folder / "fake" / "remotes.json").write_text(remotes_before)
+canned(folder, "check", {"out": "= folder/a\n"})
 # neúspešné kopírovanie
 canned(folder, "copy", {"rc": 1, "err": [json.dumps({"level": "error", "msg": "Failed to copy: secret_access_key=XYZ quota exceeded"})]})
 try:
@@ -965,6 +1029,25 @@ check(any(e.get("event") == "failed" and e.get("id") == 7 and e.get("cancelled")
 check(any(e.get("event") == "failed" and e.get("id") == 8 and "already" in e.get("message", "") for e in events2), "serve: druhý prenos naraz sa odmietne")
 os.close(writer)
 
+# stop s "hard": zabije sa rcd len tej úlohy
+class DummyCloud:
+    def __init__(self):
+        self.hard = []
+
+    def hard_cancel(self, event):
+        self.hard.append(event)
+        return True
+dummy = DummyCloud()
+srv_h = rscc.CloudServe(io.BytesIO(b""), Out(), engine, dummy)
+ev5, ev6 = threading.Event(), threading.Event()
+srv_h.jobs[5], srv_h.jobs[6] = ev5, ev6
+srv_h.handle("stop", {"id": 5})
+check(ev5.is_set() and not ev6.is_set() and dummy.hard == [], "stop: mäkké zrušenie nezabíja rcd")
+ev5.clear()
+srv_h.handle("stop", {"id": 5, "hard": True})
+check(ev5.is_set() and not ev6.is_set() and dummy.hard == [ev5], "stop s hard: zruší a zabije rcd len úlohy 5")
+srv_h.handle("stop", {"id": 6, "hard": "yes"})
+check(ev6.is_set() and dummy.hard == [ev5], "stop: hard musí byť presne true")
 # add OAuth cez cloud-serve: odkaz, otázka, odpoveď; potom zrušenie
 canned(folder, "oauth", {"questions": [{"Name": "config_driveid", "Help": "Choose the drive", "Type": "string", "Exclusive": True, "DefaultStr": "d1",
                                          "Examples": [{"Value": "d1", "Help": "Personal"}, {"Value": "d2", "Help": "Work"}]}], "sleep": 0.3})
@@ -1182,8 +1265,36 @@ if sys.platform != "win32":
 # A2: mená nebezpečné pre miestny súbor Windowsu
 for unsafe in ("C:foo", "a:b", "con", "NUL.txt", "Aux.tar.gz", "com1", "LPT9.x", "COM¹", "x.", "x ", "a<b", "a|b", 'a"b', "a?b", "a*b", "a\\b", "", "con .txt"):
     check(rc.win_unsafe_name(unsafe), f"win_unsafe_name: {unsafe!r} je nebezpečné")
-for safe_name in ("report.txt", "console.txt", "com10", "lpt0", "auxx", "a b", ".hidden", "ťažké.txt", "nul-x"):
+for safe_name in ("report.txt", "console.txt", "com10", "lpt10", "auxx", "a b", ".hidden", "ťažké.txt", "nul-x"):
     check(not rc.win_unsafe_name(safe_name), f"win_unsafe_name: {safe_name!r} je v poriadku")
+def fake_walk(tree):
+    def walker(root, followlinks=False):
+        stack = [root]
+        while stack:
+            top = stack.pop()
+            dirs, files = (list(x) for x in tree.get(top, ([], [])))
+            yield top, dirs, files
+            stack.extend(top + "\\" + d for d in dirs)
+    return walker
+tree_ok = {"C:\\dl\\f": (["sub"], ["a.txt"]), "C:\\dl\\f\\sub": ([], ["b.txt"])}
+check(rc.audit_tree("C:\\dl\\f", ntpath, fake_walk(tree_ok), lambda p: p, True) == [], "audit_tree: bežný strom je v poriadku")
+tree_bad = {"C:\\dl\\f": (["sub", "jct", "con"], ["a.txt", "LPT0", "x\u00b9.txt", "COM\u00b2", "ok.txt", "trail "]), "C:\\dl\\f\\sub": ([], ["b.txt"])}
+reals = {"C:\\dl\\f\\jct": "D:\\elsewhere"}
+found = rc.audit_tree("C:\\dl\\f", ntpath, fake_walk(tree_bad), lambda p: reals.get(p, p), True)
+check(set(found) == {"jct", "con", "LPT0", "COM\u00b2", "trail"}, f"audit_tree: spojenie mimo cieľa, rezervované a zlé mená sa nahlásia ({found})")
+found = rc.audit_tree("C:\\dl\\f", ntpath, fake_walk(tree_bad), lambda p: reals.get(p, p), False)
+check(found == ["jct"], f"audit_tree bez Windowsu: len presmerovanie mimo cieľa ({found})")
+reals2 = {"C:\\dl\\f\\sub": "C:\\dl\\other\\sub"}
+check(rc.audit_tree("C:\\dl\\f", ntpath, fake_walk(tree_ok), lambda p: reals2.get(p, p), False) == ["sub"], "audit_tree: priečinok presmerovaný inam (aj v rámci disku) sa nahlási")
+check(rc.win_unsafe_name("COM0") and rc.win_unsafe_name("lpt0.txt") and rc.win_unsafe_name("COM\u00b3") and rc.win_unsafe_name("LPT\u00b9.x") and not rc.win_unsafe_name("COM10"),
+      "rezervované mená: COM0, LPT0 a horné indexy 1-3")
+import tempfile as _tf
+with _tf.TemporaryDirectory() as _td:   # skutočný súborový systém: odkaz mimo stromu sa nahlási
+    _root = os.path.join(_td, "t"); os.makedirs(os.path.join(_root, "d")); open(os.path.join(_root, "d", "f"), "w").close()
+    check(rc.audit_tree(_root, win=False) == [], "audit_tree: skutočný strom je v poriadku")
+    if sys.platform != "win32":
+        os.symlink(_td, os.path.join(_root, "out")); os.symlink(os.path.join(_root, "d"), os.path.join(_root, "inner"))
+        check(sorted(rc.audit_tree(_root, win=False)) == ["inner", "out"], "audit_tree: odkazy sa nahlásia a nenasleduje sa do nich")
 check(not rc.child_inside("C:\\dl", "C:\\dl\\..\\x", ntpath) and not rc.child_inside("C:\\dl", "D:\\dl\\x", ntpath)
       and not rc.child_inside("C:\\dl", "C:\\dl\\sub\\x", ntpath) and rc.child_inside("C:\\dl", "C:\\DL\\x.txt", ntpath)
       and rc.child_inside("C:\\", "C:\\x", ntpath) and rc.child_inside("/a/b", "/a/b/c", __import__("posixpath"))
@@ -1237,6 +1348,17 @@ check(rc.listener_verdict([(5000, 42)], 5000, 42) and not rc.listener_verdict([(
       and not rc.listener_verdict([(5000, 42), (5000, 99)], 5000, 42) and not rc.listener_verdict([(5000, 99), (5000, 42)], 5000, 42)
       and not rc.listener_verdict([], 5000, 42) and not rc.listener_verdict(None, 5000, 42) and rc.listener_verdict([(1, 9), (5000, 42)], 5000, 42),
       "listener_verdict: presne jeden poslucháč a je to náš pid")
+ctable = struct.pack("<I", 2) + struct.pack("<6I", 5, 0x0100007F, 0x9A14, 0x0100007F, 0x3CC3, 4242) + struct.pack("<6I", 5, 0x0100007F, 0x3CC3, 0x0100007F, 0x9A14, 77)
+crows = rc.parse_tcp_connections(ctable)
+check(crows == [(0x149A, 0xC33C, 4242), (0xC33C, 0x149A, 77)], f"GetExtendedTcpTable (spojenia): lokálny a vzdialený port a pid ({crows})")
+check(rc.parse_tcp_connections(b"") is None and rc.parse_tcp_connections(struct.pack("<I", 9)) is None, "GetExtendedTcpTable (spojenia): poškodená tabuľka = None")
+srv_side = [(5000, 40000, 42), (40000, 5000, 77)]   # server (rcd, pid 42) vidí náš port 40000; klient (my, pid 77) opačne
+check(rc.connection_verdict(srv_side, 5000, 40000, 42) and not rc.connection_verdict(srv_side, 5000, 40000, 77)
+      and not rc.connection_verdict([(5000, 40000, 99)], 5000, 40000, 42)
+      and not rc.connection_verdict([(5000, 40000, 42), (5000, 40000, 99)], 5000, 40000, 42)
+      and not rc.connection_verdict([], 5000, 40000, 42) and not rc.connection_verdict(None, 5000, 40000, 42)
+      and not rc.connection_verdict([(5000, 40001, 42)], 5000, 40000, 42),
+      "connection_verdict: server strana TEJTO spojky patrí presne nášmu pid (cudzí, dvojitý, chýbajúci riadok = odmietnuť)")
 lsof = shutil.which("lsof")
 if lsof and sys.platform != "win32":
     def lsof_table():
@@ -1254,12 +1376,43 @@ if lsof and sys.platform != "win32":
     try:
         cloud, folder = new_cloud("owner")
         rc.listener_table = lsof_table
+        def lsof_connections():
+            out = subprocess.run([lsof, "-nP", "-iTCP", "-sTCP:ESTABLISHED", "-F", "pn"], capture_output=True, text=True).stdout
+            result_rows, current = [], None
+            for line in out.splitlines():
+                if line.startswith("p"):
+                    current = int(line[1:])
+                elif line.startswith("n") and "->" in line and current is not None:
+                    left, right = line[1:].split("->")
+                    result_rows.append((int(left.rsplit(":", 1)[1]), int(right.rsplit(":", 1)[1]), current))
+            return result_rows
+        real_conn = rc.connection_table
+        rc.connection_table = lsof_connections
         cloud.rc_create("own1", "s3", {"secret_access_key": "OWNERSECRET-1"}, use_tcp=True)
         check(cloud.exists("own1"), "TCP rcd: poslucháč patrí nášmu potomkovi, spojenie prebehne")
         squat = lambda: lsof_table() + [(port, 1) for port, pid in lsof_table() if pid != os.getpid()][:0]   # noqa: E731
         def squatted():
             found = lsof_table()
             return found + [(port, pid + 1000000) for port, pid in found if "rclone" in str(pid) or True][:0] + [(p, 99999999) for p, _pid in found if p not in (0,)][:50]
+        # spojenie: server strana našej spojky musí patriť nášmu potomkovi; výmena poslucháča po kontrole poslucháča sa zachytí
+        try:
+            cloud.rc_create("own1b", "s3", {"secret_access_key": "OWNERSECRET-1B"}, use_tcp=True)
+            check(cloud.exists("own1b"), "TCP rcd: server strana spojky patrí nášmu potomkovi, tajomstvo ide")
+            rc.connection_table = lambda: [(a, b, pid + 1000000) for a, b, pid in lsof_connections()]
+            (folder / "fake" / "rc_body.jsonl").unlink(missing_ok=True)
+            try:
+                cloud.rc_create("own1c", "s3", {"secret_access_key": "OWNERSECRET-1C"}, use_tcp=True)
+                check(False, "TCP rcd: cudzia server strana spojky = odmietnutie")
+            except rc.CloudError:
+                check(not (folder / "fake" / "rc_body.jsonl").exists(), "TCP rcd: ak server strana spojky nepatrí nášmu potomkovi, tajomstvo nikam nešlo")
+            rc.connection_table = lambda: None
+            try:
+                cloud.rc_create("own1d", "s3", {"secret_access_key": "OWNERSECRET-1D"}, use_tcp=True)
+                check(False, "TCP rcd: nečitateľná tabuľka spojení = odmietnutie")
+            except rc.CloudError:
+                check(True, "TCP rcd: nečitateľná tabuľka spojení = odmietnutie")
+        finally:
+            rc.connection_table = lsof_connections
         rc.listener_table = squatted
         (folder / "fake" / "rc_body.jsonl").unlink(missing_ok=True)
         try:
@@ -1269,6 +1422,7 @@ if lsof and sys.platform != "win32":
             check(not (folder / "fake" / "rc_body.jsonl").exists(), "TCP rcd: pri cudzom poslucháčovi na porte tajomstvo nikam nešlo")
     finally:
         rc.CHECK_LISTENER_OWNER, rc.listener_table, rc.RcSession.START_TIMEOUT = rc.ON_WINDOWS, real_table, real_start
+        rc.connection_table = real_conn
 else:
     print("skip  lsof sa nenašiel: beh s overením poslucháča sa preskočil")
 
@@ -1301,16 +1455,18 @@ if sys.platform != "win32":
         alive = False
     check(not alive, "po KeyboardInterrupt sa rclone (potomok) zabil")
 
-# B4: Linux: potomok dostane SIGKILL, keď zanikne rodič (inde None; samotný prctl sa dá overiť len na Linuxe)
-pdeath = rc.parent_death_signal()
-check(sys.platform.startswith("linux") or pdeath is None, "parent_death_signal: na Linuxe je funkcia pre preexec_fn, inde None")
-if sys.platform.startswith("linux") and pdeath is not None:
+# B4: Linux: potomok dostane SIGKILL, keď zanikne rodič (cez `setpriv --pdeathsig KILL`, nie preexec_fn; inde prázdna predpona)
+pdeath = rc.death_prefix()
+check(sys.platform.startswith("linux") or pdeath == [], "death_prefix: mimo Linuxu prázdna")
+check(not hasattr(rc, "parent_death_signal") and '["preexec_fn"]' not in inspect.getsource(rc) and "preexec_fn=" not in inspect.getsource(rc),
+      "rsc_cloud.py nepoužíva preexec_fn (proces má vlákna)")
+if sys.platform.startswith("linux") and pdeath:
     probe_file = base / "pdeath.txt"
     parent_script = base / "pdeath_parent.py"
     child_code = "import os, time\nopen(%r, 'w').write(str(os.getpid()))\ntime.sleep(60)\n" % str(probe_file)
     parent_script.write_text(
         "import os, sys, subprocess, time\nsys.path.insert(0, %r)\nimport rsc_cloud as rc\n"
-        "child = subprocess.Popen([sys.executable, '-c', %r], preexec_fn=rc.parent_death_signal(), start_new_session=True)\n"
+        "child = subprocess.Popen(rc.death_prefix() + [sys.executable, '-c', %r], start_new_session=True)\n"
         "end = time.time() + 30\nwhile not os.path.exists(%r) and time.time() < end:\n    time.sleep(0.05)\n"
         "time.sleep(0.5)\nos._exit(0)\n" % (str(HERE), child_code, str(probe_file)))
     subprocess.run([sys.executable, str(parent_script)], timeout=30)
@@ -1333,7 +1489,43 @@ if sys.platform.startswith("linux") and pdeath is not None:
         _state = Path(f"/proc/{orphan_pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
     except (OSError, IndexError):
         pass
-    check(orphan_pid > 0 and not orphan_alive, f"Linux: potomok neprežije zánik rodiča (PR_SET_PDEATHSIG) [pid {orphan_pid}, stav {_state or '-'}]")
+    check(orphan_pid > 0 and not orphan_alive, f"Linux: potomok neprežije zánik rodiča (setpriv --pdeathsig) [pid {orphan_pid}, stav {_state or '-'}]")
+
+# zámky pri nastavovaní: čakajúci čaká dlhšie, než môže držiteľ držať; čakanie je ohraničené a dá sa zrušiť
+check(rc.LOCK_WAIT > rc.LOCK_HOLD_MAX >= 90 + rc.ENCRYPT_TIMEOUT and rc.ENCRYPT_TIMEOUT <= 30, "zámok: čakanie je dlhšie než najdlhšie držanie")
+lock_dir = base / "locktest"
+lock_dir.mkdir()
+with rc._file_lock(lock_dir / ".lock"):
+    t0 = time.monotonic()
+    try:
+        with rc._file_lock(lock_dir / ".lock", wait=0.4):
+            check(False, "zámok súboru: druhý čakajúci vyprší")
+    except rc.CloudError as problem:
+        check("Iný proces" in str(problem) and 0.3 < time.monotonic() - t0 < 5, f"zámok súboru: čakajúci vyprší s jasnou vetou ({problem})")
+    cancel_lock = threading.Event()
+    threading.Timer(0.3, cancel_lock.set).start()
+    t0 = time.monotonic()
+    try:
+        with rc._file_lock(lock_dir / ".lock", wait=30, cancel=cancel_lock):
+            check(False, "zámok súboru: zrušenie preruší čakanie")
+    except rc.Cancelled:
+        check(time.monotonic() - t0 < 5, "zámok súboru: zrušenie preruší čakanie rýchlo")
+cloud_l, folder_l = new_cloud("lockwait")
+with cloud_l._lock:
+    t0 = time.monotonic()
+    try:
+        cloud_l.ensure_config(wait=0.2, hold=0)
+        check(False, "zámok vlákien: čakajúci vyprší")
+    except rc.CloudError as problem:
+        check("Iný proces" in str(problem), "zámok vlákien: čakanie je ohraničené a veta je jasná")
+    cancel_lock = threading.Event()
+    threading.Timer(0.3, cancel_lock.set).start()
+    t0 = time.monotonic()
+    try:
+        cloud_l.ensure_config(cancel_lock)
+        check(False, "zámok vlákien: zrušenie preruší čakanie")
+    except rc.Cancelled:
+        check(time.monotonic() - t0 < 5, "zámok vlákien: zrušenie preruší čakanie rýchlo")
 
 # B2: premenovanie na zhodu bez ohľadu na veľkosť písmen a normalizáciu Unicode
 cloud, folder = new_cloud("renamecase")
@@ -1464,6 +1656,11 @@ check(rc.mask_values("abc SECRETVAL def", ["SECRETVAL", "ab", None]) == "abc ***
 q1 = rc.Cloud.question_of({"Name": "password", "Help": "Enter pw", "Type": "string", "DefaultStr": "dflt", "IsPassword": True})
 q2 = rc.Cloud.question_of({"Name": "2fa_code", "Help": "code", "Type": "string", "DefaultStr": "x"})
 q3 = rc.Cloud.question_of({"Name": "drive_id", "Help": "which", "Type": "string", "DefaultStr": "d1", "Examples": [{"Value": "d1", "Help": "one"}]})
+def _is_secret(n):
+    return rc.Cloud.question_of({"Name": n, "Help": "h", "Type": "string", "DefaultStr": "x"})["secret"]
+check(all(_is_secret(n) for n in ("pass", "client_secret", "authCode", "otp", "Pin", "refresh-token", "passphrase", "2fa"))
+      and not any(_is_secret(n) for n in ("encoding", "pinned", "decode", "compass", "drive_id", "tokenizer", "spinner", "region")),
+      "otázka: tajné sú len celé slová (pass, token, code…), „encoding“ nie je tajné")
 check(q1["secret"] and q1["default"] == "" and q2["secret"] and not q3["secret"] and q3["default"] == "d1", "otázka na heslo/kód je označená ako tajná, bez predvolenej hodnoty")
 
 # B6: cloud-serve – čísla požiadaviek a strop úloh
@@ -1521,6 +1718,23 @@ time.sleep(1.2)
 stop9.set()
 thread9.join(20)
 check(box9.get("r") == "cancelled" and time.monotonic() - started9 < 15 and not cloud9.exists("hung"), f"zrušenie add_s3 počas čakania na rcd: rýchlo a bez zdroja ({box9})")
+
+# tvrdé zrušenie jednej úlohy: zabije sa len jej rcd, rcd druhej úlohy beží ďalej
+cloud_h, folder_h = new_cloud("hardcancel")
+cloud_h.add_s3("mys3", "Minio", "AK", "SK")
+ev_a, ev_b = threading.Event(), threading.Event()
+with cloud_h.rcd_session(cancel=ev_a) as sess_a, cloud_h.rcd_session(cancel=ev_b) as sess_b:
+    check(sess_a.process.poll() is None and sess_b.process.poll() is None, "dva rcd bežia")
+    t0 = time.monotonic()
+    check(cloud_h.hard_cancel(ev_a) is True and ev_a.is_set(), "hard_cancel: úloha A dostane zrušenie a jej rcd sa zabije")
+    for _ in range(50):
+        if sess_a.process.poll() is not None:
+            break
+        time.sleep(0.05)
+    check(sess_a.process.poll() is not None and time.monotonic() - t0 < 3 and sess_b.process.poll() is None and not ev_b.is_set(),
+          "hard_cancel: zabil sa len rcd tejto úlohy, druhý beží ďalej")
+    check(cloud_h.hard_cancel(threading.Event()) is False, "hard_cancel: neznáma úloha nič nezabije")
+check(not cloud_h._sessions, "hard_cancel: po skončení sa zoznam bežiacich rcd vyprázdni")
 
 # B7: „MENO:x“, keď existuje aj miestna položka s týmto názvom, je dvojznačné
 amb_dir = base / "amb"
@@ -1631,6 +1845,19 @@ else:
                 check(True, "skutočný rclone: premenovanie na existujúce meno sa odmietne")
             check(cloud.about("tests3") is None or isinstance(cloud.about("tests3"), dict), "skutočný rclone: about nezhodí")
             check(cloud.hashes("tests3") == ["md5"], f"skutočný rclone: S3 má md5 ({cloud.hashes('tests3')})")
+            # viaczložkové nahratie (znížený upload cutoff): kontrolný súčet S3 je klientské metadátum, preto sa overuje sťahovaním dát
+            cloud.rc_create("mp3", "s3", {"provider": "Other", "access_key_id": "AKIATESTKEY", "secret_access_key": "SecretTestKey123",
+                                          "endpoint": f"http://127.0.0.1:{port}", "upload_cutoff": "5M", "chunk_size": "5M"})
+            multipart = top / "multipart.bin"
+            multipart.write_bytes(os.urandom(12 * 1000 * 1000))
+            res = cloud.copy("up", str(multipart), "mp3", "bucket/mp")
+            check(res["verify"]["state"] == "verified" and "stiahli" in res["verify"]["detail"], f"skutočný rclone: viaczložkové nahratie (12 MB nad cutoff 5 MB) sa overí sťahovaním ({res['verify']})")
+            (top / "srv" / "bucket" / "mp" / "multipart.bin").write_bytes(b"\0" * (12 * 1000 * 1000))
+            check(cloud.verify("mp3", str(top), "mp3:bucket/mp", str(multipart), "mp3:bucket/mp/multipart.bin", "multipart.bin", False)["state"] == "mismatch",
+                  "skutočný rclone: poškodený viaczložkový súbor rovnakej veľkosti sa pri overení sťahovaním odhalí")
+            check(cloud.count_items("mp3:bucket/mp") == (1, 12 * 1000 * 1000), "skutočný rclone: `size --json` dá počet a bajty")
+            check(cloud.count_items(str(multipart)) == (1, 12 * 1000 * 1000), "skutočný rclone: `size --json` aj pre jeden miestny súbor")
+            cloud.remove("mp3")
             # zrušenie väčšieho kopírovania
             big = top / "big.bin"
             with open(big, "wb") as handle:

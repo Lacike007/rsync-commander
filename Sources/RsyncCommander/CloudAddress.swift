@@ -29,21 +29,24 @@ enum CloudAddress {
     /// Cesta vo zdroji bez úvodnej lomky, bez „.“ a „..“; prázdna = koreň. nil = neplatná.
     static func cleanPath(_ path: String) -> String? {
         // „\\“ sa neprekladá na „/“: adresa by potom pomenovala iný objekt, než bol vypísaný (rovnako ako clean_path v jadre).
-        guard path.count <= maxPath, !hasControl(path), !path.contains("\\") else { return nil }
-        let parts = path.split(separator: "/", omittingEmptySubsequences: true)
-            .map(String.init).filter { $0 != "." }
+        // Všetko po bodoch Unicode, nie po „znakoch“: „/“ so spojeným diakritickým znakom je jeden Character, no pre rclone stále lomka.
+        let scalars = path.unicodeScalars
+        guard scalars.count <= maxPath, !hasControl(path), !scalars.contains("\\") else { return nil }
+        let parts = scalars.split(separator: "/", omittingEmptySubsequences: true)
+            .map { String(String.UnicodeScalarView($0)) }.filter { $0 != "." }
         guard !parts.contains("..") else { return nil }
         return parts.joined(separator: "/")
     }
 
     /// `cloud://MENO/cesta` → (MENO, cesta). Nepriateľský vstup (prázdne meno, `..`, riadiace znaky, meno s dvojbodkou) → nil.
     static func parse(_ text: String) -> (name: String, path: String)? {
-        guard isCloud(text), text.count <= maxLength else { return nil }
-        let rest = String(text.dropFirst(scheme.count))
-        let name = rest.prefix { $0 != "/" }
-        let tail = rest.dropFirst(name.count).dropFirst()
-        guard validName(String(name)), let path = cleanPath(String(tail)) else { return nil }
-        return (String(name), path)
+        guard isCloud(text), text.unicodeScalars.count <= maxLength else { return nil }
+        let rest = Array(text.unicodeScalars.dropFirst(scheme.unicodeScalars.count))
+        let cut = rest.firstIndex(of: "/") ?? rest.count
+        let name = String(String.UnicodeScalarView(rest[..<cut]))
+        let tail = String(String.UnicodeScalarView(rest.dropFirst(cut + 1)))
+        guard validName(name), let path = cleanPath(tail) else { return nil }
+        return (name, path)
     }
 
     /// (MENO, cesta) → `cloud://MENO/cesta` (koreň: `cloud://MENO/`). nil, ak je meno alebo cesta neplatná.
@@ -54,7 +57,7 @@ enum CloudAddress {
 
     /// Meno položky z cloudu, ktoré sa smie zobraziť a použiť v ceste.
     static func badEntryName(_ name: String) -> Bool {
-        name.isEmpty || name == "." || name == ".." || name.count > 1024 || name.contains("/") || name.contains("\\") || hasControl(name)
+        name.isEmpty || name == "." || name == ".." || name.unicodeScalars.count > 1024 || name.unicodeScalars.contains("/") || name.unicodeScalars.contains("\\") || hasControl(name)
     }
 
     /// Nadradený priečinok; koreň úložiska nemá nadradený (nil).
