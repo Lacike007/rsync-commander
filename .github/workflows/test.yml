@@ -184,6 +184,9 @@ jobs:
           # Poslať do TV (rsc_cast.py): predstieraný DLNA prehrávač a Chromecast na 127.0.0.1, nič nejde do siete.
           python linux\cast_selftest.py
           if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Prepis reči (rsc_transcribe.py): čistá časť (segmenty, výstupy srt/vtt, nepriateľský text); beh s falošným whisper-cli je len na POSIX.
+          python linux\transcribe_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           # rscc v termináli: príkazy bez rozhrania aj dvojpanelové rozhranie (Textual je nainštalovaný vyššie).
           python linux\rscc_selftest.py
           if ($LASTEXITCODE -ne 0) { exit 1 }

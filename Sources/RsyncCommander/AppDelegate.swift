@@ -219,6 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         RemoteEditor.shared.cleanUpOnQuit()
         CastController.shared.shutdownForQuit()
         TranslateController.shared.shutdownForQuit()
+        TranscribeController.shared.shutdownForQuit()
     }
 
     /// Zmaže zvyšky po minulých behoch v dočasnom priečinku: skripty pre Terminál, zoznamy pre rsync

@@ -125,7 +125,7 @@ final class TransferRow: NSView {
         stopWait.title = L("Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať")
         stopWait.toolTip = stopWait.title
         stopWait.isHidden = !offerStopWait
-        extra.isHidden = task.isActive || task.extraAction == nil
+        extra.isHidden = (task.isActive && !task.extraWhileActive) || task.extraAction == nil
         extra.title = task.extraAction?.title ?? ""
         stopWait.isEnabled = !task.isStopWaitRequested
         progress.isHidden = !task.isActive && !settling
