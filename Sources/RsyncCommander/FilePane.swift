@@ -118,6 +118,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     private var watchLost = ""
     private var pendingSelection: Set<String> = []
     private let connect = NSButton()
+    /// Cloud (rclone): výpis na pozadí cez `rscc cloud-serve`; jeho číslo je `loadToken`.
+    private var cloudRequest: CloudRequest?
+    private var cloudFreeRequest: CloudRequest?
+    /// Prvý výpis po vstupe do úložiska: keď zlyhá, panel sa vráti na predošlé miestne umiestnenie.
+    private var cloudEntering = false
+    private var cloudNote = ""
 
     private static let sizeFormatter: ByteCountFormatter = {
         let f = ByteCountFormatter()
@@ -132,6 +138,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }()
 
     var isRemote: Bool { RsyncCommand.isRemote(path) }
+    /// Panel ukazuje cloudové úložisko (`cloud://MENO/cesta`): nie je to ani miestna cesta, ani server, ani archív.
+    var isCloud: Bool { CloudAddress.isCloud(path) && virtualList == nil }
     /// Presunie uložené cesty kariet v pozadí (aj ich históriu) z `old` do `new` (po premenovaní zväzku); aktívna karta sa nemení.
     func retargetInactiveTabs(from old: String, to new: String) {
         guard !old.isEmpty, !new.isEmpty, old != new else { return }
@@ -154,7 +162,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     private(set) var virtualList: (title: String, paths: [String])?
     var isVirtual: Bool { virtualList != nil }
     /// Obyčajný priečinok na disku – nie server, archív ani virtuálny panel.
-    private var isPlainFolder: Bool { !isRemote && !isArchive && !isVirtual }
+    private var isPlainFolder: Bool { !isRemote && !isArchive && !isVirtual && !isCloud }
 
     var selectedEntries: [FileEntry] {
         table.selectedRowIndexes.compactMap { $0 < entries.count && !entries[$0].isParent ? entries[$0] : nil }
@@ -166,6 +174,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     /// Nadradený priečinok, alebo nil na koreni disku či v domovskom priečinku na serveri.
     private var parentPath: String? {
         if isVirtual { return path }
+        if isCloud { return CloudAddress.parent(path) }
         if isRemote { return RemoteLocation(path)?.parent }
         return path == "/" || path.isEmpty ? nil : (path as NSString).deletingLastPathComponent
     }
@@ -464,18 +473,32 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     // MARK: - Navigácia
 
     func navigate(to raw: String, select names: Set<String> = []) {
+        // Adresa cloudu sa overí skôr, než sa čokoľvek zmení: zlá („cloud://../x“, prázdne meno) sa nikdy nepoužije ako cesta.
+        var cloudAddress: String?
+        let cloudRaw = raw.trimmingCharacters(in: .whitespaces)
+        if CloudAddress.isCloud(cloudRaw) {
+            guard let parsed = CloudAddress.parse(cloudRaw), let address = CloudAddress.format(parsed.name, parsed.path) else {
+                NSSound.beep()
+                pathField.stringValue = path
+                return
+            }
+            cloudAddress = address
+        }
         virtualList = nil
         let previous = path
         // Priečinok, ktorého názov sa končí medzerou, sa musí dať otvoriť: orezáva sa len to, čo ako priečinok neexistuje.
         let trimmed = RsyncCommand.isRemote(raw) ? String(raw.drop(while: { $0 == " " || $0 == "\t" }))
             : RsyncCommand.isDirectory((raw as NSString).expandingTildeInPath) ? raw : raw.trimmingCharacters(in: .whitespaces)
-        if RsyncCommand.isRemote(trimmed) {
+        if let cloudAddress {
+            path = cloudAddress
+            cloudEntering = CloudAddress.parse(previous)?.name != CloudAddress.parse(cloudAddress)?.name
+        } else if RsyncCommand.isRemote(trimmed) {
             path = RemoteLocation(trimmed)?.full ?? trimmed
         } else {
             let expanded = (trimmed as NSString).expandingTildeInPath
             path = URL(fileURLWithPath: expanded).standardizedFileURL.path
         }
-        archiveLocation = isRemote ? nil : Archives.split(path)
+        archiveLocation = isRemote || cloudAddress != nil ? nil : Archives.split(path)
         pathField.stringValue = path
         pendingSelection = names
         if path != previous, !previous.isEmpty, !historyMove {
@@ -713,7 +736,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         retargetInactiveTabs(from: old, to: new)
         tabs[tabIndex].back = tabs[tabIndex].back.map(moved)
         tabs[tabIndex].forward = tabs[tabIndex].forward.map(moved)
-        if !isRemote, !isVirtual, !path.isEmpty {
+        if !isRemote, !isCloud, !isVirtual, !path.isEmpty {
             let current = archiveLocation?.archive ?? path
             if current == old || current.hasPrefix(old + "/") {
                 cancelGone()
@@ -756,7 +779,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     /// sieťové disky (spiaci SMB zdieľaný disk ostáva pripojený) sa nemenia. Vráti true, ak sa panel presunul.
     @discardableResult
     func leaveIfGone(force: Bool = false) -> Bool {
-        guard !isRemote, !isVirtual, !path.isEmpty else { cancelGone(); return false }
+        guard !isRemote, !isCloud, !isVirtual, !path.isEmpty else { cancelGone(); return false }
         // /Volumes/Macintosh HD je odkaz na /, nie disk: cesta sa posudzuje podľa skutočného umiestnenia.
         let local = PaneHome.realLocation(archiveLocation?.archive ?? path)
         let mounts = NetworkVolumes.mounts()
@@ -870,6 +893,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             navigate(to: path)
             return
         }
+        if isCloud {
+            if let parent = CloudAddress.parent(path) { navigate(to: parent, select: [CloudAddress.leaf(path)]) }
+            return
+        }
         if isRemote {
             if let location = RemoteLocation(path), let parent = location.parent {
                 navigate(to: parent, select: [location.lastComponent])
@@ -893,6 +920,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             navigate(to: entries[first].path)
             return
         }
+        if isCloud {
+            flashFooter(CloudRefusal.openFile)
+            return
+        }
         if isArchive {
             openFromArchive(rows.filter { !entries[$0].isDirectory }.prefix(5).map { entries[$0].path })
             return
@@ -913,6 +944,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             goUp()
         } else if entries[row].isDirectory || opensAsArchive(entries[row]) {
             navigate(to: entries[row].path)
+        } else if isCloud {
+            flashFooter(CloudRefusal.openFile)
         } else if isArchive {
             openFromArchive([entries[row].path])
         } else if isRemote {
@@ -1105,6 +1138,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     /// Medzerník ako vo Finderi: ukáže alebo skryje náhľad označených položiek. Čo Quick Look neukáže (priečinok, mkv,
     /// neznámy binárny súbor, server, archív), dostane namiesto náhľadu okno Informácie.
     @objc func togglePreview() {
+        if isCloud {
+            flashFooter(CloudRefusal.feature)
+            return
+        }
         let info = FileInfoWindow.shared
         if info.isVisible {
             info.close()
@@ -1135,6 +1172,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     /// Okno Informácie pre označené položky; bez označenia pre otvorený priečinok (len obyčajný priečinok na disku).
     private func showInfo() {
+        if isCloud {
+            flashFooter(CloudRefusal.feature)
+            return
+        }
         var items = selectedEntries
         if items.isEmpty, isPlainFolder, !path.isEmpty {
             items = [FileEntry(url: URL(fileURLWithPath: path), path: path, name: (path as NSString).lastPathComponent,
@@ -1145,6 +1186,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     /// Poslať označené súbory do televízora alebo projektora (len súbory na disku tohto počítača).
     @objc func sendToTV() {
+        if isCloud {
+            flashFooter(CloudRefusal.feature)
+            return
+        }
         guard isPlainFolder else {
             let a = NSAlert()
             a.messageText = L("Poslať do TV alebo projektora")
@@ -1161,7 +1206,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     private func refreshInfoIfVisible() {
         infoRefreshWork?.cancel()
         infoRefreshWork = nil
-        guard FileInfoWindow.shared.isVisible, table.window?.firstResponder === table else { return }
+        guard FileInfoWindow.shared.isVisible, !isCloud, table.window?.firstResponder === table else { return }
         showInfo()
     }
 
@@ -1284,9 +1329,19 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         applyFilter()
         loading = false
         loadToken += 1
+        // Výpis cloudu, ktorý ešte beží, sa zruší (rclone sa zastaví); jeho neskorý výsledok sa zahodí podľa čísla.
+        cloudRequest?.cancel()
+        cloudRequest = nil
+        cloudFreeRequest?.cancel()
+        cloudFreeRequest = nil
+        cloudNote = ""
         if let list = virtualList {
             allEntries = Self.virtualEntries(list.paths, base: path)
             sortEntries()
+            return
+        }
+        if isCloud {
+            startCloudListing()
             return
         }
         if isRemote {
@@ -1577,6 +1632,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     /// Spočíta veľkosť označených priečinkov; bez označenia všetkých v paneli.
     @objc func computeFolderSizes() {
+        guard !isCloud else {
+            flashFooter(CloudRefusal.feature)
+            return
+        }
         guard !isArchive else {
             flashFooter(L("Veľkosť priečinkov v archíve appka nepočíta"))
             return
@@ -1733,9 +1792,10 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             if bytes > 0 { text += " (\(Self.sizeFormatter.string(fromByteCount: bytes)))" }
             parts.append(text)
         }
-        if freeSpace.path == path, let free = freeSpace.bytes, !isVirtual, (isPlainFolder || isRemote || isArchive), free > 0 || !isRemote {
+        if freeSpace.path == path, let free = freeSpace.bytes, !isVirtual, (isPlainFolder || isRemote || isArchive || isCloud), free > 0 || !(isRemote || isCloud) {
             parts.append(L("voľné \(Self.sizeFormatter.string(fromByteCount: free))"))
         }
+        if isCloud, !cloudNote.isEmpty { parts.append(cloudNote) }
         if isArchive { parts.append(L("archív – len na čítanie")) }
         if isVirtual { parts.append(L("výsledky – ⌫ späť do priečinka")) }
         footer.stringValue = parts.joined(separator: " · ")
@@ -1855,6 +1915,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }
 
     private static func parent(of path: String) -> String? {
+        if CloudAddress.isCloud(path) { return CloudAddress.parent(path) ?? path }
         if RsyncCommand.isRemote(path) { return RemoteLocation(path)?.parent }
         return (path as NSString).deletingLastPathComponent
     }
@@ -1963,7 +2024,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         guard selector == #selector(NSResponder.insertNewline(_:)) else { return false }
         let value = pathField.stringValue.trimmingCharacters(in: .whitespaces)
         let expanded = (value as NSString).expandingTildeInPath
-        if RsyncCommand.isRemote(value) || RsyncCommand.isDirectory(expanded) || Archives.isInside(expanded) {
+        if CloudAddress.isCloud(value) || RsyncCommand.isRemote(value) || RsyncCommand.isDirectory(expanded) || Archives.isInside(expanded) {
             navigate(to: value)
             focus()
         } else {
@@ -2360,7 +2421,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }
 
     @objc private func volumeEjecting(_ notification: Notification) {
-        guard let volumePath = notification.object as? String, !isRemote else { return }
+        guard let volumePath = notification.object as? String, !isRemote, !isCloud else { return }
         if path == volumePath || path.hasPrefix(volumePath + "/") {
             let home = FileManager.default.homeDirectoryForCurrentUser.path
             let start = PaneHome.existingStart(side).flatMap { $0 == volumePath || $0.hasPrefix(volumePath + "/") ? nil : $0 }
@@ -2372,7 +2433,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     /// Pridá alebo odoberie aktuálny priečinok z obľúbených.
     @objc private func toggleFavorite() {
-        guard !path.isEmpty else { return }
+        guard !path.isEmpty, !isCloud else { return }
         if isFavorite {
             removeFromFavorites([path])
         } else {
@@ -2382,7 +2443,8 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     private func addToFavorites(_ paths: [String]) {
         var favorites = Preferences.favorites
-        let new = paths.filter { !favorites.contains($0) }
+        // Cloudové úložisko sa medzi obľúbené neukladá (po štarte by sa nepripájalo samo).
+        let new = paths.filter { !favorites.contains($0) && !CloudAddress.isCloud($0) }
         guard !new.isEmpty else {
             flashFooter(L("✓ Už je medzi obľúbenými"))
             return
@@ -2443,6 +2505,20 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             menu.addItem(item)
         }
 
+        if isCloud {
+            // V cloude len to, čo vie: otvoriť priečinok, kopírovať do druhého panela, nový priečinok, premenovať, zmazať, obnoviť.
+            let chosen = table.selectedRowIndexes.filter { $0 < entries.count && !entries[$0].isParent }
+            entry(L("Otvoriť"), #selector(openSelected), enabled: chosen.count == 1 && entries[chosen[0]].isDirectory)
+            entry(L("Kopírovať do druhého panela (F5)"), #selector(contextCopy), enabled: !chosen.isEmpty)
+            menu.addItem(.separator())
+            entry(L("Nový priečinok"), #selector(contextNewFolder))
+            entry(L("Premenovať"), #selector(contextRename), enabled: chosen.count == 1)
+            entry(L("Zmazať"), #selector(contextDelete), enabled: !chosen.isEmpty)
+            menu.addItem(.separator())
+            entry(L("Obnoviť"), #selector(cloudRefresh))
+            return
+        }
+
         if clicked < 0 {
             // Klik do prázdneho miesta sa týka priečinka, ktorý je v paneli otvorený.
             let current = Preferences.shortName(path)
@@ -2473,7 +2549,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         entry(L("Spočítať veľkosť priečinka"), #selector(computeFolderSizes),
               enabled: rows.contains { entries[$0].isDirectory })
         entry(L("Čo zaberá miesto…"), #selector(contextSpaceUsage))
-        entry(L("Poslať do TV alebo projektora…"), #selector(sendToTV), enabled: !rows.isEmpty)
+        if !Features.isMenuHidden("tv") { entry(L("Poslať do TV alebo projektora…"), #selector(sendToTV), enabled: !rows.isEmpty) }
         if isPlainFolder, let quick = quickActionsMenu(rows.map { entries[$0] }) {
             let item = NSMenuItem(title: L("Rýchle akcie"), action: nil, keyEquivalent: "")
             item.submenu = quick
@@ -2486,7 +2562,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         let listFile = rows.count == 1 && !entries[rows.first!].isDirectory && Checksum.isListFile(entries[rows.first!].name)
         entry(listFile ? L("Overiť kontrolné súčty…") : L("Kontrolné súčty…"), #selector(contextChecksums),
               enabled: !rows.isEmpty && (!isRemote || rows.contains { !entries[$0].isDirectory }))
-        if AI.showInMenu {
+        if AI.showInMenu, !Features.isMenuHidden("ai") {
             let item = NSMenuItem(title: "AI", action: nil, keyEquivalent: "")
             let sub = NSMenu()
             func add(_ title: String, _ action: Selector, _ enabled: Bool) {
@@ -2581,7 +2657,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 enabled: !needsOffice && !(pdfSources.count == 1 && QuickActions.isPDF(pdfSources[0])), to: menu)
         }
         let pdfs = files.filter(QuickActions.isPDF)
-        if !pdfs.isEmpty {
+        if !pdfs.isEmpty, !Features.isMenuHidden("pdf") {
             let sub = NSMenu()
             sub.autoenablesItems = false
             let n = pdfs.count > 1 ? " (\(pdfs.count))" : ""
@@ -2601,18 +2677,18 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             menu.addItem(item)
         }
         let ocrSources = files.filter { QuickActions.isImage($0) || QuickActions.isPDF($0) }
-        if !ocrSources.isEmpty {
+        if !ocrSources.isEmpty, !Features.isMenuHidden("ocr") {
             add(ocrSources.count > 1 ? L("Rozpoznať text (\(ocrSources.count))") : L("Rozpoznať text"),
                 #selector(quickRecognize(_:)), ocrSources, to: menu)
         }
         let audio = files.filter(Whisper.isAudio)
-        if !audio.isEmpty {
+        if !audio.isEmpty, !Features.isMenuHidden("transcribe") {
             add(audio.count > 1 ? L("Prepísať reč na text (\(audio.count))") : L("Prepísať reč na text"),
                 #selector(quickTranscribe(_:)), audio, to: menu)
         }
         // Preložiť…: len keď sú všetky označené položky súbory na preklad; bez Ollamy a modelu je vypnutá a pod ňou je návod.
         let translatable = files.filter(Translate.isTranslatable)
-        if !translatable.isEmpty, translatable.count == selected.count {
+        if !translatable.isEmpty, translatable.count == selected.count, !Features.isMenuHidden("translate") {
             if menu.items.last.map({ !$0.isSeparatorItem }) == true { menu.addItem(.separator()) }
             let state = TranslateUI.menuState()
             add((translatable.count > 1 ? L("Preložiť (\(translatable.count))…") : L("Preložiť…")) + state.suffix,
@@ -2620,7 +2696,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             if !state.ready { add(L("Ako nainštalovať prekladač…"), #selector(quickTranslateHelp(_:)), nil, to: menu) }
             menu.addItem(.separator())
         }
-        if selected.count == 1, files.count == 1, MKV.isSupported(files[0]) {
+        if Features.isMenuHidden("mkv") {
+            // Skupina Filmy a titulky je vypnutá v okne Funkcie a doplnky.
+        } else if selected.count == 1, files.count == 1, MKV.isSupported(files[0]) {
             add(L("Zvukové stopy a titulky…"), #selector(quickMKV(_:)), files[0], to: menu)
         } else if files.count > 1, files.count == selected.count, files.allSatisfy(MKV.isSupported) {
             add(L("Zvukové stopy a titulky (\(files.count))…"), #selector(quickMKVBatch(_:)), files, to: menu)
@@ -2821,11 +2899,112 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     @objc private func contextRename() { onCommand?(.rename) }
     @objc private func contextDelete() { onCommand?(.delete) }
     @objc private func contextNewFolder() { onCommand?(.newFolder) }
+    @objc private func contextCopy() { onCommand?(.copy) }
+    @objc private func cloudRefresh() { reload() }
 
     @objc private func placeChosen(_ sender: NSMenuItem) {
         guard let target = sender.representedObject as? String else { return }
         navigate(to: target)
         focus()
+    }
+}
+
+// MARK: - Cloudové úložisko (rclone)
+
+extension FilePane {
+    /// Zástupná adresa položky cloudu: nikdy skutočný súbor (nič, čo by omylom siahlo na `entry.url`, nič nenájde).
+    private static let cloudPlaceholder = URL(fileURLWithPath: "/var/empty/rsc-cloud-entry")
+
+    /// Výpis cloudu na pozadí cez jadro; výsledok sa použije, len keď panel ešte ukazuje ten istý priečinok a výpis nebol zrušený.
+    fileprivate func startCloudListing() {
+        loading = true
+        let token = loadToken
+        let address = path
+        let entering = cloudEntering
+        cloudEntering = false
+        if freeSpace.path != address { freeSpace = (address, nil) }
+        cloudRequest = CloudController.shared.list(address: address) { [weak self] result in
+            guard let self, self.loadToken == token, self.path == address else { return }
+            self.loading = false
+            self.cloudRequest = nil
+            switch result {
+            case .success(let listing):
+                let hidden = self.showHidden
+                self.allEntries = listing.entries.compactMap { item in
+                    guard hidden || !item.name.hasPrefix("."), let full = CloudAddress.child(address, item.name) else { return nil }
+                    return FileEntry(url: Self.cloudPlaceholder, path: full, name: item.name, isDirectory: item.isDir,
+                                     size: item.size, modified: item.modified)
+                }
+                self.loadError = nil
+                self.cloudNote = Cloud.listingNote(skipped: listing.skipped, truncated: listing.truncated, shown: listing.entries.count)
+                self.sortEntries()
+                self.table.reloadData()
+                self.select(names: self.pendingSelection)
+                self.pendingSelection = []
+                if self.table.selectedRow < 0, !self.entries.isEmpty {
+                    self.table.selectRowIndexes([0], byExtendingSelection: false)
+                }
+                self.updateFooter()
+                self.onSelectionChange?()
+                self.refreshCloudFree(address)
+            case .failure(let failure):
+                if failure.cancelled { return }
+                if entering {
+                    self.leaveCloud(failed: address, message: failure.message)
+                    return
+                }
+                self.allEntries = []
+                self.loadError = failure.message.isEmpty ? "?" : failure.message
+                self.sortEntries()
+                self.table.reloadData()
+                self.pendingSelection = []
+                self.updateFooter()
+                self.onSelectionChange?()
+            }
+        }
+    }
+
+    /// Voľné miesto úložiska na pozadí (`rclone about`; nie každá služba ho hlási).
+    private func refreshCloudFree(_ address: String) {
+        guard let parsed = CloudAddress.parse(address) else { return }
+        cloudFreeRequest?.cancel()
+        cloudFreeRequest = CloudController.shared.freeSpace(remote: parsed.name) { [weak self] free in
+            guard let self, self.path == address else { return }
+            self.cloudFreeRequest = nil
+            self.freeSpace = (address, free)
+            self.updateFooter()
+        }
+    }
+
+    /// Do cloudu sa nedalo vojsť (rclone chýba, zlé heslo, úložisko neexistuje): panel sa vráti na predošlé miestne umiestnenie
+    /// a ukáže sa okno s dôvodom a „Skúsiť znova“.
+    private func leaveCloud(failed: String, message: String) {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let previous = tabs[tabIndex].back.last { !CloudAddress.isCloud($0) && !RsyncCommand.isRemote($0) && RsyncCommand.isDirectory($0) } ?? home
+        while let last = tabs[tabIndex].back.last, last != previous { tabs[tabIndex].back.removeLast() }
+        if !tabs[tabIndex].back.isEmpty { tabs[tabIndex].back.removeLast() }
+        historyMove = true
+        navigate(to: previous)
+        historyMove = false
+        showCloudProblem(address: failed, message: message)
+    }
+
+    private func showCloudProblem(address: String, message: String) {
+        guard let window, window.attachedSheet == nil else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L("Cloudové úložisko sa nedá otvoriť")
+        alert.informativeText = CloudAddress.display(message, limit: 600)
+        alert.addButton(withTitle: L("Skúsiť znova"))
+        alert.addButton(withTitle: L("Zavrieť"))
+        alert.addButton(withTitle: L("Pomocné nástroje…"))
+        alert.beginKeyedSheet(for: window) { [weak self] response in
+            if response == .alertThirdButtonReturn {
+                Dependencies.show()
+            } else if response == .alertFirstButtonReturn {
+                self?.navigate(to: address)
+            }
+        }
     }
 }
 

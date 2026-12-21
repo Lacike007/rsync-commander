@@ -822,8 +822,16 @@ class Settings:
         return raw if isinstance(raw, type(default)) else default
 
 
+def is_cloud_address(path) -> bool:
+    """„cloud://MENO/cesta“ je adresa cloudového úložiska (rscc cloud, panel okna), nie server ani miestna cesta."""
+    return isinstance(path, str) and path[:8].lower() == "cloud://"
+
+
 def is_remote(path: str) -> bool:
-    """„server:/cesta“ alebo „user@server:cesta“; „C:\\…“ vo Windowse a cesty s lomkou pred dvojbodkou nie sú server."""
+    """„server:/cesta“ alebo „user@server:cesta“; „C:\\…“ vo Windowse a cesty s lomkou pred dvojbodkou nie sú server.
+    „cloud://…“ nie je server (inak by sa „cloud“ pokladal za meno servera pre ssh)."""
+    if is_cloud_address(path):
+        return False
     if ON_WINDOWS and re.match(r"^[A-Za-z]:([\\/]|$)", path):
         return False
     colon = path.find(":")
@@ -1658,6 +1666,8 @@ def parse(command: str, args: list[str], flags: dict, valued: tuple = ()) -> tup
 
 def local_path(path: str) -> str:
     """Miestna cesta na absolútnu (lomka na konci ostane – pre rsync znamená „obsah priečinka“)."""
+    if is_cloud_address(path):
+        raise UsageError(T("Cloudové úložisko sa tu nepoužíva (cloud://…): použite `rscc cloud` alebo okno appky."))
     if is_remote(path):
         return path
     trailing = path.endswith(("/", "\\")) and len(path) > 1
@@ -3318,6 +3328,7 @@ Použitie:
   rscc pdf …                 úpravy PDF: rozdeliť, vybrať strany, otočiť, zmenšiť, zamknúť, odomknúť: rscc pdf --help
   rscc mkv …                 zvukové stopy a titulky vo videách MKV: rscc mkv --help
   rscc translate …           preklad súborov offline cez lokálnu Ollamu: rscc translate --help
+  rscc cloud …               cloudové úložiská cez rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
   rscc transcribe …          prepis reči na text offline cez whisper.cpp: rscc transcribe --help
   rscc cast [--to X] SÚBOR…  poslať video, fotky alebo prezentáciu na TV či projektor (DLNA, Chromecast): rscc cast --help
   rscc pair …                prístup medzi dvoma servermi (prenos server → server): check, setup, forget
@@ -3403,18 +3414,26 @@ ak ho niečo používa, premenovanie sa odmietne a nič sa nezmení. Chýbajúci
 Vo Windowse sa písmeno jednotky nemení; ak Windows žiada práva správcu, spustite program ako správca.
 Tesne pred zápisom sa overí, že je to stále ten istý zväzok. Bez potvrdzovania. Kód 0 = hotovo, 1 = zlyhalo, 3 = zlé použitie, 130 = prerušené (Ctrl+C: premenovanie sa nechá dokončiť, aby zväzok nezostal odpojený).""",
         "translate": """rscc translate SÚBOR… --to JAZYK [voľby]
+rscc translate --tracks FILM… [--json]
 rscc translate --status [--json]
 Preklad súborov úplne offline cez Ollamu na tomto počítači (127.0.0.1; text nikam neodíde, modely „v cloude“ sa odmietnu).
 Ollamu ani model appka neinštaluje ani nesťahuje: --status povie, či Ollama beží, či je model a čo nainštalovať. Formáty:
 srt, vtt (čísla a časy sa nemenia), txt, md, docx, odt, epub (formátovanie ostáva). Výsledok je nový súbor vedľa originálu
 („zmluva (en).docx“, obsadené meno dostane číslo), originál sa nikdy neprepíše.
+Film MKV (mkv, mks, webm): preloží sa jedna TEXTOVÁ stopa titulkov (SRT, ASS/SSA, WebVTT; obrazové PGS a VobSub nie) a výsledok je
+„Film.sk.srt“ vedľa filmu, ktorý prehrávače načítajú samy (ASS/SSA sa prevedie na SRT: časy a text ostanú, štýly sa zahodia). Film sa len
+číta; treba MKVToolNix (mkvmerge, mkvextract). Bez --track sa vezme prvá textová stopa v jazyku --from (inak prvá textová).
+PDF a obrázky (png, jpg, tif): preloží sa text dokumentu (textová vrstva cez pypdf alebo pdftotext, sken a obrázok cez tesseract) a výsledok
+je TEXTOVÝ súbor „zmluva (en).txt“ so stranami oddelenými riadkom „--- N ---“, nikdy preložené PDF.
   --to JAZYK        cieľový jazyk: kód (sk, en, de, pt-br…) alebo anglický názov (povinné)
   --from JAZYK      zdrojový jazyk (inak sa určí sám)
   --tone formal|informal   oslovenie
   --glossary SÚBOR  slovník výrazov (UTF-8, riadky „zdroj = cieľ“, # komentár, najviac 200 položiek po 100 znakov); posielajú sa len výrazy, ktoré sa v úseku nachádzajú
   --model NÁZOV     model Ollamy (inak najlepší nainštalovaný z odporúčaných: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
+  --track ČÍSLO     film: číslo stopy s titulkami (zoznam: --tracks); inak predvolená
+  --tracks          vypíše titulkové stopy filmov (textové sa dajú preložiť, obrazové s dôvodom) a skončí
   --status          stav Ollamy a modelov, odporúčanie podľa pamäte RAM a poznámka ku každému modelu
-  --resume          pokračovať v rozpracovanom preklade toho istého súboru do toho istého jazyka
+  --resume          pokračovať v rozpracovanom preklade toho istého súboru do toho istého jazyka (film: tej istej stopy)
   --save-partial    nepreloží nič nové: doterajší preklad uloží ako súbor „zmluva (en, čiastočný).docx“ (nepreložené úseky ostanú
                     v pôvodnom jazyku); uložený stav ostáva, takže --resume ďalej funguje
   --json            jeden objekt JSON (pre skripty)
@@ -3494,6 +3513,29 @@ Kód 0 = hotovo, 1 = zariadenie sa nenašlo alebo zlyhalo, 3 = zlé použitie, 1
 Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
         "translate-serve": """rscc translate-serve
 Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
+        "cloud-serve": """rscc cloud-serve
+Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
+        "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
+Cloudové úložiská cez rclone (voliteľný nástroj, appka ho nebalí: rclone.org). Appka má vlastnú zašifrovanú konfiguráciu
+(heslo k nej je v kľúčenke systému), oddelenú od vášho rclone.conf. Zdroj sa píše MENO:cesta alebo cloud://MENO/cesta
+(MENO = zdroj z `rscc cloud list`).
+  rscc cloud list [--json]                 nastavené zdroje
+  rscc cloud status                        nájdený rclone a jeho verzia
+  rscc cloud add s3 MENO --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KĽÚČ
+                  [--endpoint URL] [--region R] [--secret-stdin]      tajný kľúč sa pýta na výzvu (alebo z stdin)
+  rscc cloud add onedrive|dropbox|drive MENO [--client-id X --client-secret Y]
+                                           prihlásenie v prehliadači (heslo nevidíme; client-id aj secret idú cez rozhranie rclone, nie cez argumenty)
+  rscc cloud add protondrive MENO --user ÚČET [--2fa KÓD] [--secret-stdin]     EXPERIMENTÁLNE (rclone ho má v beta verzii)
+  rscc cloud remove MENO [--yes]           odstráni zdroj z appky (súbory v cloude ostanú)
+  rscc cloud ls MENO:cesta [--json]        výpis priečinka
+  rscc cloud copy ZDROJ CIEĽ [--overwrite] [--no-verify] [--json]
+                                           jedna strana MENO:cesta (cieľový PRIEČINOK, alebo zdroj), druhá miestna cesta;
+                                           po kopírovaní sa porovnajú kontrolné súčty (kde ich služba má; inak len veľkosť, a povie sa to)
+  rscc cloud mkdir MENO:cesta | rename MENO:cesta NOVÉ_MENO | delete MENO:cesta [--yes] | about MENO
+Google Drive: spoločný client_id rclone sa v 2026 ruší. Každý používateľ potrebuje vlastný client_id a client_secret z
+Google Cloud Console (projekt, zapnúť „Google Drive API“, OAuth obrazovka, klient typu „Desktop app“) a zadá ich ako
+--client-id a --client-secret. Podrobný návod: docs/HOWTO.sk.md.
+Heslá sa nikdy nezadávajú ako argument príkazu. Kód 0 = hotovo, 1 = zlyhalo, 2 = po kopírovaní sa súbory nezhodujú, 3 = zlé použitie.""",
         "transcribe-serve": """rscc transcribe-serve
 Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
         "policy": """rscc policy
@@ -3529,6 +3571,7 @@ Usage:
   rscc pdf …                 PDF edits: split, pick pages, rotate, shrink, lock, unlock: rscc pdf --help
   rscc mkv …                 audio tracks and subtitles in MKV videos: rscc mkv --help
   rscc translate …           translate files offline through local Ollama: rscc translate --help
+  rscc cloud …               cloud storage through rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
   rscc transcribe …          speech to text offline through whisper.cpp: rscc transcribe --help
   rscc cast [--to X] FILE…   send a video, photos or a presentation to a TV or projector (DLNA, Chromecast): rscc cast --help
   rscc pair …                access between two servers (server → server transfers): check, setup, forget
@@ -3615,18 +3658,27 @@ if something is using it the rename is refused and nothing changes. A missing to
 On Windows the drive letter stays; if Windows asks for administrator rights, run the program as administrator.
 Right before writing it checks that it is still the same volume. No confirmation. Code 0 = done, 1 = failed, 3 = bad usage, 130 = interrupted (Ctrl+C: the rename is allowed to finish so the volume is not left unmounted).""",
         "translate": """rscc translate FILE… --to LANGUAGE [options]
+rscc translate --tracks FILM… [--json]
 rscc translate --status [--json]
 Translates files fully offline through Ollama on this computer (127.0.0.1; the text never leaves it, models "in the cloud" are refused).
 The app neither installs nor downloads Ollama or a model: --status tells whether Ollama runs, whether a model is there and what to
 install. Formats: srt, vtt (numbers and timings are not changed), txt, md, docx, odt, epub (formatting is kept). The result is a new
 file next to the original ("contract (en).docx", a taken name gets a number); the original is never overwritten.
+MKV films (mkv, mks, webm): one TEXT subtitle track is translated (SRT, ASS/SSA, WebVTT; picture subtitles PGS and VobSub are not) and the
+result is "Film.sk.srt" next to the film, which players load by themselves (ASS/SSA is converted to SRT: timings and text stay, styles are
+dropped). The film is only read; MKVToolNix (mkvmerge, mkvextract) is needed. Without --track the first text track in the --from language
+(otherwise the first text track) is taken.
+PDFs and images (png, jpg, tif): the text of the document is translated (text layer through pypdf or pdftotext, scans and images through
+tesseract) and the result is a TEXT file "contract (en).txt" with the pages separated by a line "--- N ---", never a translated PDF.
   --to LANGUAGE     target language: a code (sk, en, de, pt-br…) or the English name (required)
   --from LANGUAGE   source language (detected automatically otherwise)
   --tone formal|informal   register
   --glossary FILE   glossary of terms (UTF-8, lines “source = target”, # comments, at most 200 entries of 100 characters); only terms found in a segment are sent
   --model NAME      Ollama model (otherwise the best installed of the recommended: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
+  --track NUMBER    film: the number of the subtitle track (list: --tracks); otherwise the default one
+  --tracks          lists the subtitle tracks of films (text ones can be translated, picture ones with the reason) and exits
   --status          state of Ollama and the models, recommendation by memory (RAM) and a note on each model
-  --resume          continue the partial translation of the same file into the same language
+  --resume          continue the partial translation of the same file into the same language (film: of the same track)
   --save-partial    translates nothing new: saves what has been translated so far as a file "contract (en, čiastočný).docx"
                     (segments not translated yet stay in the original language; the name uses the Slovak word for "partial");
                     the saved state stays, so --resume still works
@@ -3707,6 +3759,29 @@ Code 0 = done, 1 = no device found or it failed, 3 = bad usage, 130 = interrupte
 For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
         "translate-serve": """rscc translate-serve
 For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
+        "cloud-serve": """rscc cloud-serve
+For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
+        "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
+Cloud storage through rclone (an optional tool the app does not bundle: rclone.org). The app has its own encrypted
+configuration (its password is in the system keychain), separate from your rclone.conf. A storage is written NAME:path
+or cloud://NAME/path (NAME = a storage from `rscc cloud list`).
+  rscc cloud list [--json]                 configured storages
+  rscc cloud status                        the rclone found and its version
+  rscc cloud add s3 NAME --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KEY
+                  [--endpoint URL] [--region R] [--secret-stdin]      the secret key is asked at the prompt (or read from stdin)
+  rscc cloud add onedrive|dropbox|drive NAME [--client-id X --client-secret Y]
+                                           browser sign-in (we never see your password; client id and secret go through rclone's interface, not arguments)
+  rscc cloud add protondrive NAME --user ACCOUNT [--2fa CODE] [--secret-stdin]     EXPERIMENTAL (rclone has it in beta)
+  rscc cloud remove NAME [--yes]           removes the storage from the app (the files in the cloud stay)
+  rscc cloud ls NAME:path [--json]         list a folder
+  rscc cloud copy SOURCE DEST [--overwrite] [--no-verify] [--json]
+                                           one side NAME:path (the destination FOLDER, or the source), the other a local path;
+                                           afterwards checksums are compared (where the service has them; otherwise only the size, and it says so)
+  rscc cloud mkdir NAME:path | rename NAME:path NEW_NAME | delete NAME:path [--yes] | about NAME
+Google Drive: rclone's shared client_id is being retired in 2026. Every user needs their own client_id and client_secret from
+the Google Cloud Console (a project, enable the “Google Drive API”, the OAuth consent screen, a client of type “Desktop app”)
+and gives them as --client-id and --client-secret. Step by step: docs/HOWTO.md.
+Passwords are never given as a command argument. Code 0 = done, 1 = failed, 2 = the files differ after copying, 3 = bad usage.""",
         "transcribe-serve": """rscc transcribe-serve
 For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
         "policy": """rscc policy
@@ -3741,6 +3816,7 @@ Utilisation :
   rscc label-device …        renommer une clé USB, carte mémoire ou un disque externe (seulement le nom, les fichiers restent)
   rscc pdf …                 modifier un PDF : diviser, extraire des pages, pivoter, réduire, verrouiller, déverrouiller : rscc pdf --help
   rscc mkv …                 pistes audio et sous-titres des vidéos MKV : rscc mkv --help
+  rscc cloud …               stockage cloud via rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive) : rscc cloud --help
   rscc cast [--to X] FICHIER…  envoyer une vidéo, des photos ou une présentation vers une TV ou un projecteur (DLNA, Chromecast) : rscc cast --help
   rscc mcp                   outils pour les applications d’IA (Claude …) : rscc mcp --help
   rscc ui [GAUCHE [DROIT]]   deux panneaux comme dans mc (F5 copier, F6 déplacer, F10 quitter)
@@ -3879,6 +3955,28 @@ Code 0 = fait, 1 = aucun appareil trouvé ou échec, 3 = mauvais usage, 130 = in
 Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
         "translate-serve": """rscc translate-serve
 Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
+        "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
+Stockage cloud via rclone (outil facultatif que l’app n’embarque pas : rclone.org). L’app a sa propre configuration chiffrée
+(son mot de passe est dans le trousseau du système), séparée de votre rclone.conf. Un stockage s’écrit NOM:chemin ou
+cloud://NOM/chemin (NOM = un stockage de `rscc cloud list`).
+  rscc cloud list [--json]                 stockages configurés
+  rscc cloud status                        rclone trouvé et sa version
+  rscc cloud add s3 NOM --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key CLÉ
+                  [--endpoint URL] [--region R] [--secret-stdin]      la clé secrète est demandée (ou lue sur stdin)
+  rscc cloud add onedrive|dropbox|drive NOM [--client-id X --client-secret Y]
+                                           connexion dans le navigateur (nous ne voyons jamais votre mot de passe ; client id et secret
+                                           passent par l’interface de rclone, pas par les arguments)
+  rscc cloud add protondrive NOM --user COMPTE [--2fa CODE] [--secret-stdin]     EXPÉRIMENTAL (rclone l’a en version bêta)
+  rscc cloud remove NOM [--yes]            retire le stockage de l’app (les fichiers dans le cloud restent)
+  rscc cloud ls NOM:chemin [--json]        liste un dossier
+  rscc cloud copy SOURCE DEST [--overwrite] [--no-verify] [--json]
+                                           un côté NOM:chemin (le DOSSIER de destination, ou la source), l’autre un chemin local ;
+                                           ensuite les sommes de contrôle sont comparées (si le service en a ; sinon seulement la taille, et c’est dit)
+  rscc cloud mkdir NOM:chemin | rename NOM:chemin NOUVEAU_NOM | delete NOM:chemin [--yes] | about NOM
+Google Drive : le client_id commun de rclone disparaît en 2026. Chaque utilisateur a besoin de son propre client_id et client_secret
+de la Google Cloud Console (un projet, activer « Google Drive API », l’écran de consentement OAuth, un client de type « Desktop app »)
+et les donne avec --client-id et --client-secret. Pas à pas : docs/HOWTO.md.
+Les mots de passe ne sont jamais donnés en argument. Code 0 = terminé, 1 = échec, 2 = les fichiers diffèrent après la copie, 3 = mauvaise utilisation.""",
         "transcribe-serve": """rscc transcribe-serve
 Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
         "policy": """rscc policy
@@ -3915,6 +4013,7 @@ Uso:
   rscc label-device …        renombrar una memoria USB, tarjeta o disco externo (solo el nombre, los archivos se quedan)
   rscc pdf …                 editar PDF: dividir, extraer páginas, girar, reducir, proteger, desbloquear: rscc pdf --help
   rscc mkv …                 pistas de audio y subtítulos de vídeos MKV: rscc mkv --help
+  rscc cloud …               almacenamiento en la nube con rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
   rscc cast [--to X] ARCHIVO…  enviar un vídeo, fotos o una presentación a una TV o un proyector (DLNA, Chromecast): rscc cast --help
   rscc mcp                      herramientas para aplicaciones de IA (Claude …): rscc mcp --help
   rscc ui [IZQUIERDO [DERECHO]] dos paneles como en mc (F5 copiar, F6 mover, F10 salir)
@@ -4052,6 +4151,28 @@ Código 0 = hecho, 1 = no se encontró dispositivo o falló, 3 = mal uso, 130 = 
 Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
         "translate-serve": """rscc translate-serve
 Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
+        "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
+Almacenamiento en la nube con rclone (herramienta opcional que la app no incluye: rclone.org). La app tiene su propia configuración
+cifrada (su contraseña está en el llavero del sistema), separada de su rclone.conf. Un almacenamiento se escribe NOMBRE:ruta o
+cloud://NOMBRE/ruta (NOMBRE = un almacenamiento de `rscc cloud list`).
+  rscc cloud list [--json]                 almacenamientos configurados
+  rscc cloud status                        rclone encontrado y su versión
+  rscc cloud add s3 NOMBRE --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key CLAVE
+                  [--endpoint URL] [--region R] [--secret-stdin]      la clave secreta se pide (o se lee de stdin)
+  rscc cloud add onedrive|dropbox|drive NOMBRE [--client-id X --client-secret Y]
+                                           inicio de sesión en el navegador (nunca vemos su contraseña; client id y secret
+                                           pasan por la interfaz de rclone, no por argumentos)
+  rscc cloud add protondrive NOMBRE --user CUENTA [--2fa CÓDIGO] [--secret-stdin]     EXPERIMENTAL (rclone lo tiene en beta)
+  rscc cloud remove NOMBRE [--yes]         quita el almacenamiento de la app (los archivos en la nube se conservan)
+  rscc cloud ls NOMBRE:ruta [--json]       lista una carpeta
+  rscc cloud copy ORIGEN DESTINO [--overwrite] [--no-verify] [--json]
+                                           un lado NOMBRE:ruta (la CARPETA de destino, o el origen), el otro una ruta local;
+                                           después se comparan las sumas de verificación (si el servicio las tiene; si no, solo el tamaño, y se dice)
+  rscc cloud mkdir NOMBRE:ruta | rename NOMBRE:ruta NUEVO_NOMBRE | delete NOMBRE:ruta [--yes] | about NOMBRE
+Google Drive: el client_id común de rclone se retira en 2026. Cada usuario necesita su propio client_id y client_secret de la
+Google Cloud Console (un proyecto, activar «Google Drive API», la pantalla de consentimiento OAuth, un cliente de tipo «Desktop app»)
+y los da con --client-id y --client-secret. Paso a paso: docs/HOWTO.md.
+Las contraseñas nunca se dan como argumento. Código 0 = hecho, 1 = falló, 2 = los archivos difieren tras copiar, 3 = uso incorrecto.""",
         "transcribe-serve": """rscc transcribe-serve
 Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
         "policy": """rscc policy
@@ -4086,6 +4207,7 @@ Použití:
   rscc label-device …        přejmenovat USB flash disk, paměťovou kartu nebo externí disk (jen název, soubory zůstanou)
   rscc pdf …                 úpravy PDF: rozdělit, vybrat strany, otočit, zmenšit, zamknout, odemknout: rscc pdf --help
   rscc mkv …                 zvukové stopy a titulky ve videích MKV: rscc mkv --help
+  rscc cloud …               cloudová úložiště přes rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
   rscc cast [--to X] SOUBOR…  poslat video, fotky nebo prezentaci na TV či projektor (DLNA, Chromecast): rscc cast --help
   rscc mcp                   nástroje pro aplikace s AI (Claude …): rscc mcp --help
   rscc ui [LEVÝ [PRAVÝ]]     dva panely jako v mc (F5 kopírovat, F6 přesunout, F10 konec)
@@ -4222,6 +4344,28 @@ Kód 0 = hotovo, 1 = zařízení se nenašlo nebo selhalo, 3 = špatné použit�
 Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
         "translate-serve": """rscc translate-serve
 Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
+        "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
+Cloudová úložiště přes rclone (volitelný nástroj, který aplikace nebalí: rclone.org). Aplikace má vlastní šifrovanou konfiguraci
+(její heslo je v klíčence systému), oddělenou od vašeho rclone.conf. Úložiště se píše JMÉNO:cesta nebo cloud://JMÉNO/cesta
+(JMÉNO = úložiště z `rscc cloud list`).
+  rscc cloud list [--json]                 nastavená úložiště
+  rscc cloud status                        nalezený rclone a jeho verze
+  rscc cloud add s3 JMÉNO --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KLÍČ
+                  [--endpoint URL] [--region R] [--secret-stdin]      tajný klíč se zeptá (nebo čte ze stdin)
+  rscc cloud add onedrive|dropbox|drive JMÉNO [--client-id X --client-secret Y]
+                                           přihlášení v prohlížeči (heslo nikdy nevidíme; client id i secret
+                                           jdou přes rozhraní rclone, ne přes argumenty)
+  rscc cloud add protondrive JMÉNO --user ÚČET [--2fa KÓD] [--secret-stdin]     EXPERIMENTÁLNÍ (rclone ho má v beta verzi)
+  rscc cloud remove JMÉNO [--yes]          odebere úložiště z aplikace (soubory v cloudu zůstanou)
+  rscc cloud ls JMÉNO:cesta [--json]       výpis složky
+  rscc cloud copy ZDROJ CÍL [--overwrite] [--no-verify] [--json]
+                                           jedna strana JMÉNO:cesta (cílová SLOŽKA, nebo zdroj), druhá místní cesta;
+                                           po kopírování se porovnají kontrolní součty (kde je služba má; jinak jen velikost, a řekne se to)
+  rscc cloud mkdir JMÉNO:cesta | rename JMÉNO:cesta NOVÉ_JMÉNO | delete JMÉNO:cesta [--yes] | about JMÉNO
+Google Drive: společný client_id rclone se v roce 2026 ruší. Každý uživatel potřebuje vlastní client_id a client_secret z
+Google Cloud Console (projekt, zapnout „Google Drive API“, obrazovka OAuth, klient typu „Desktop app“) a zadá je jako
+--client-id a --client-secret. Podrobný návod: docs/HOWTO.md.
+Hesla se nikdy nezadávají jako argument příkazu. Kód 0 = hotovo, 1 = selhalo, 2 = po kopírování se soubory neshodují, 3 = špatné použití.""",
         "transcribe-serve": """rscc transcribe-serve
 Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
         "policy": """rscc policy
@@ -4255,6 +4399,7 @@ Użycie:
   rscc label-device …        zmienić nazwę pendrive'a, karty pamięci lub dysku zewnętrznego (tylko nazwa, pliki zostają)
   rscc pdf …                 edycja PDF: podział, wybór stron, obrót, zmniejszanie, blokada, odblokowanie: rscc pdf --help
   rscc mkv …                 ścieżki dźwiękowe i napisy w filmach MKV: rscc mkv --help
+  rscc cloud …               magazyny w chmurze przez rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
   rscc cast [--to X] PLIK…    wysłać wideo, zdjęcia lub prezentację na telewizor lub projektor (DLNA, Chromecast): rscc cast --help
   rscc mcp                   narzędzia dla aplikacji AI (Claude …): rscc mcp --help
   rscc ui [LEWY [PRAWY]]     dwa panele jak w mc (F5 kopiuj, F6 przenieś, F10 koniec)
@@ -4392,6 +4537,28 @@ Kod 0 = gotowe, 1 = nie znaleziono urządzenia lub niepowodzenie, 3 = złe użyc
 Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
         "translate-serve": """rscc translate-serve
 Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
+        "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
+Magazyny w chmurze przez rclone (narzędzie opcjonalne, którego aplikacja nie dołącza: rclone.org). Aplikacja ma własną zaszyfrowaną
+konfigurację (jej hasło jest w pęku kluczy systemu), oddzieloną od Twojego rclone.conf. Magazyn zapisuje się NAZWA:ścieżka lub
+cloud://NAZWA/ścieżka (NAZWA = magazyn z `rscc cloud list`).
+  rscc cloud list [--json]                 skonfigurowane magazyny
+  rscc cloud status                        znaleziony rclone i jego wersja
+  rscc cloud add s3 NAZWA --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KLUCZ
+                  [--endpoint URL] [--region R] [--secret-stdin]      tajny klucz jest pytany (lub czytany ze stdin)
+  rscc cloud add onedrive|dropbox|drive NAZWA [--client-id X --client-secret Y]
+                                           logowanie w przeglądarce (nigdy nie widzimy hasła; client id i secret
+                                           idą przez interfejs rclone, nie przez argumenty)
+  rscc cloud add protondrive NAZWA --user KONTO [--2fa KOD] [--secret-stdin]     EKSPERYMENTALNE (rclone ma go w wersji beta)
+  rscc cloud remove NAZWA [--yes]          usuwa magazyn z aplikacji (pliki w chmurze zostają)
+  rscc cloud ls NAZWA:ścieżka [--json]     lista folderu
+  rscc cloud copy ŹRÓDŁO CEL [--overwrite] [--no-verify] [--json]
+                                           jedna strona NAZWA:ścieżka (FOLDER docelowy lub źródło), druga lokalna ścieżka;
+                                           potem porównywane są sumy kontrolne (jeśli usługa je ma; inaczej tylko rozmiar, i jest to powiedziane)
+  rscc cloud mkdir NAZWA:ścieżka | rename NAZWA:ścieżka NOWA_NAZWA | delete NAZWA:ścieżka [--yes] | about NAZWA
+Google Drive: wspólny client_id rclone jest wycofywany w 2026. Każdy użytkownik potrzebuje własnego client_id i client_secret z
+Google Cloud Console (projekt, włączyć „Google Drive API”, ekran zgody OAuth, klient typu „Desktop app”) i podaje je jako
+--client-id i --client-secret. Krok po kroku: docs/HOWTO.md.
+Hasła nigdy nie są podawane jako argument polecenia. Kod 0 = gotowe, 1 = niepowodzenie, 2 = po kopiowaniu pliki się różnią, 3 = złe użycie.""",
         "transcribe-serve": """rscc transcribe-serve
 Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
         "policy": """rscc policy
@@ -4821,6 +4988,8 @@ def cast_play(engine, device: dict, paths: list[str], transcode: bool, tty: bool
             sys.stdout.flush()
     if latest.get("error"):
         fail(str(latest["error"]))
+        if latest.get("hint"):
+            print(safe(str(latest["hint"])), file=sys.stderr)   # čo sa skúšalo, čo robiť ďalej a kde je log
         return EXIT_FAILED
     return result
 
@@ -5056,6 +5225,10 @@ TRANSLATE_EN = {
     "minimum": "minimum", "najnižší": "lowest", "odporúčaný": "recommended", "najlepší": "best",
     "nainštalované ako %s": "installed as %s", "nenainštalované": "not installed",
     "neznáme": "unknown",
+    "translate: --track patrí len k jednému filmu.": "translate: --track belongs to a single film only.",
+    "translate: --track musí byť číslo stopy (rscc translate --tracks FILM).": "translate: --track must be a track number (rscc translate --tracks FILM).",
+    "translate: --tracks sa nedá spojiť s inými voľbami.": "translate: --tracks cannot be combined with other options.",
+    "„%s“: nie je v ňom textová stopa titulkov, ktorú sa dá preložiť.": "“%s”: it has no text subtitle track that can be translated.",
 }
 
 
@@ -5066,6 +5239,60 @@ def translate_engine():
     EN.update(rsc_translate.EN_TEXTS)
     EN.update(TRANSLATE_EN)
     return rsc_translate
+
+
+def translate_tools_missing() -> str:
+    """Text pre chýbajúci MKVToolNix pri preklade titulkov (s licenciou a príkazom na inštaláciu)."""
+    rest = mkv_missing().split("\n", 1)[1]
+    return (T("Na preklad titulkov z filmu treba MKVToolNix (mkvmerge a mkvextract).") + " "
+            + T("MKVToolNix (licencia GPL) appka nepribaľuje, len ho spúšťa.") + "\n" + rest)
+
+
+def translate_tools() -> dict:
+    """MKVToolNix pre preklad titulkov z filmu (rovnaké vyhľadanie ako `rscc mkv`); chýbajúci program tu nie je."""
+    found = {"mkvmerge": mkv_tool("mkvmerge"), "mkvextract": mkv_tool("mkvextract")}
+    return {k: v for k, v in found.items() if v}
+
+
+def translate_track(engine, path: str, wanted, source, target, tools: dict) -> int | None:
+    """Číslo stopy pre film: zadané (--track) alebo predvolená; None pre iný druh súboru. Chyby s textom (UsageError, TranslateError)."""
+    if engine.file_kind(path) != "mkv":
+        return None
+    if wanted is not None:
+        return wanted
+    choices = engine.subtitle_tracks(path, tools)
+    chosen = engine.media.default_track(choices, source, target)
+    if chosen is None:
+        raise engine.TranslateError(T("„%s“: nie je v ňom textová stopa titulkov, ktorú sa dá preložiť.") % os.path.basename(path))
+    return chosen
+
+
+def cmd_translate_tracks(engine, paths: list[str], as_json: bool) -> int:
+    """`rscc translate --tracks FILM…`: titulkové stopy (textové sa dajú preložiť, obrazové s dôvodom)."""
+    results = []
+    tools = translate_tools()
+    for path in paths:
+        try:
+            if engine.file_kind(path) != "mkv":
+                raise engine.TranslateError(T("Formát „%s“ sa zatiaľ neprekladá (podporované: %s).") % (os.path.splitext(path)[1].lower() or "?", "mkv"))
+            choices = engine.subtitle_tracks(path, tools)
+            results.append({"file": path, "ok": True, "tracks": choices})
+            if not as_json:
+                print(safe(path))
+                for item in choices:
+                    detail = ", ".join(x for x in (item["codec"], item["name"], "forced" if item["forced"] else "") if x)
+                    print(f"  {item['id']}  {item['lang']}  {safe(detail)}" + ("" if item["text"] else "  (" + item["reason"] + ")"))
+        except engine.ToolMissing:
+            results.append({"file": path, "ok": False, "error": translate_tools_missing()})
+        except (engine.TranslateError, OSError) as error:
+            results.append({"file": path, "ok": False, "error": str(error)})
+    if as_json:
+        print(json.dumps({"command": "translate tracks", "results": results}, ensure_ascii=False))
+        return EXIT_FAILED if any(not r["ok"] for r in results) else EXIT_OK
+    for item in results:
+        if not item["ok"]:
+            fail(safe(item["error"]))
+    return EXIT_FAILED if any(not r["ok"] for r in results) else EXIT_OK
 
 
 def cmd_translate(args: list[str]) -> int:
@@ -5105,6 +5332,13 @@ def format_eta(seconds: float) -> str:
     return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}" if seconds >= 3600 else f"{seconds // 60}:{seconds % 60:02d}"
 
 
+def translate_note(text: str) -> None:
+    """Čo sa práve robí (rozbaľovanie titulkov, rozpoznávanie textu) na stderr, len v termináli."""
+    if is_terminal(sys.stderr):
+        sys.stderr.write("\r\033[K" + safe(text))
+        sys.stderr.flush()
+
+
 def translate_progress(job, done: int, total: int) -> None:
     """Priebeh na stderr, len v termináli; job None = zmaž riadok."""
     if not is_terminal(sys.stderr):
@@ -5122,7 +5356,8 @@ def cmd_translate_main(args: list[str]) -> int:
     if args[:1] in (["--help"], ["-h"], ["help"]) or {"--help", "-h"} & set(args):
         print(help_text("translate"))
         return EXIT_OK
-    positional, options = parse("translate", args, {"--json", "--status", "--resume", "--save-partial", "--help", "-h"}, valued=("--to", "--from", "--tone", "--model", "--glossary"))
+    positional, options = parse("translate", args, {"--json", "--status", "--resume", "--save-partial", "--tracks", "--help", "-h"},
+                                valued=("--to", "--from", "--tone", "--model", "--glossary", "--track"))
     engine = translate_engine()
     last = lambda name: (options.get(name) or [None])[-1]  # noqa: E731
     as_json = bool(options.get("--json"))
@@ -5137,6 +5372,23 @@ def cmd_translate_main(args: list[str]) -> int:
         return EXIT_CONNECTION if info["state"] == "not_running" else (EXIT_OK if info["state"] == "ready" else EXIT_FAILED)
     if not positional:
         raise UsageError(T("Použitie: rscc translate SÚBOR… --to JAZYK (pomoc: rscc translate --help)"))
+    if options.get("--tracks"):
+        if len(options) > (2 if options.get("--json") else 1):
+            raise UsageError(T("translate: --tracks sa nedá spojiť s inými voľbami."))
+        listed = [local_file("translate", p) for p in positional]
+        missing = next((p for p in listed if not os.path.isfile(p)), None)
+        if missing is not None:
+            fail(T("%s: neexistuje") % missing)
+            return EXIT_FAILED
+        return cmd_translate_tracks(engine, listed, as_json)
+    wanted_track = None
+    if last("--track") is not None:
+        if len(positional) != 1:
+            raise UsageError(T("translate: --track patrí len k jednému filmu."))
+        text = last("--track")
+        if not text.isascii() or not text.isdigit() or int(text) >= 500:
+            raise UsageError(T("translate: --track musí byť číslo stopy (rscc translate --tracks FILM)."))
+        wanted_track = int(text)
     if not last("--to"):
         raise UsageError(T("translate: chýba --to (cieľový jazyk, napríklad --to en)."))
     try:
@@ -5164,7 +5416,8 @@ def cmd_translate_main(args: list[str]) -> int:
         results = []
         for path in paths:
             try:
-                state_file = engine.state_path(str(state_base), path, code)
+                track = translate_track(engine, path, wanted_track, last("--from"), code, translate_tools()) if engine.file_kind(path) == "mkv" else None
+                state_file = engine.state_path(str(state_base), path, code, track)
                 engine.prepare_state_folder(os.path.dirname(state_file))
                 if not os.path.exists(state_file):
                     raise engine.TranslateError(T("Pre tento súbor a jazyk nie je uložený rozpracovaný preklad."))
@@ -5178,16 +5431,19 @@ def cmd_translate_main(args: list[str]) -> int:
         fail(info["message"])
         return EXIT_CONNECTION if info["state"] == "not_running" else EXIT_FAILED
     results: list[dict] = []
+    tools = translate_tools()
     for path in paths:
         job = None
-        state_file = engine.state_path(str(state_base), path, code)
         try:
+            track = translate_track(engine, path, wanted_track, last("--from"), code, tools)
+            state_file = engine.state_path(str(state_base), path, code, track)
             engine.prepare_state_folder(os.path.dirname(state_file))
             state = engine.load_state(state_file, path) if options.get("--resume") else None
             if options.get("--resume") and state is None:
                 raise engine.TranslateError(T("Pre tento súbor a jazyk nie je uložený rozpracovaný preklad."))
             job = engine.Job(path, last("--to"), source_lang=last("--from"), tone=last("--tone"), model=info["model"],
-                             glossary=glossary, state=state, autosave=state_file)
+                             glossary=glossary, state=state, autosave=state_file, track=track, tools=tools,
+                             ui=LANG_CODE, notify=lambda text: translate_note(text))
             try:
                 made = mkv_run(lambda _progress, cancel, job=job: job.run(
                     lambda done, total, _text, job=job: translate_progress(job, done, total), cancel))
@@ -5198,6 +5454,8 @@ def cmd_translate_main(args: list[str]) -> int:
             results.append({"file": path, "ok": True, "created": [made]})
             if job.warning:
                 results[-1].update(warning=job.warning, note=job.warning)
+        except engine.ToolMissing:
+            results.append({"file": path, "ok": False, "error": translate_tools_missing()})
         except (engine.TranslateError, OSError) as error:
             if job is not None:
                 job.save_now()   # rozpracované ostáva uložené: pokračovanie cez --resume
@@ -5206,9 +5464,9 @@ def cmd_translate_main(args: list[str]) -> int:
     return result_lines("translate", results, as_json)
 
 
-def translate_state_path(base: Path, source: str, code: str) -> Path:
-    """Súbor s rozpracovaným prekladom (rovnaké meno ako v okne Qt): <base>/translate/<hash zdroja>-<jazyk>.json."""
-    return Path(translate_engine().state_path(str(base), source, code))
+def translate_state_path(base: Path, source: str, code: str, track: int | None = None) -> Path:
+    """Súbor s rozpracovaným prekladom (rovnaké meno ako v okne Qt): <base>/translate/<hash zdroja>-<jazyk>.json; film aj so stopou."""
+    return Path(translate_engine().state_path(str(base), source, code, track))
 
 
 class TranslateServe(CastServe):
@@ -5221,6 +5479,34 @@ class TranslateServe(CastServe):
         self.worker: threading.Thread | None = None
         port = os.environ.get("RSCC_TRANSLATE_PORT")   # len pre testy: falošná Ollama na inom porte
         self.client = engine.Ollama(port=int(port)) if port and port.isdigit() and 0 < int(port) < 65536 else None
+        # Overovanie slovníka: najviac jeden pracovník naraz a najviac jedna čakajúca požiadavka (najnovšia vyhráva).
+        self.glossary_lock = threading.Lock()
+        self.glossary_pending: list | None = None
+        self.glossary_thread: threading.Thread | None = None
+
+    def request_glossary(self, path) -> None:
+        """Zaradí overenie slovníka: beží jedno vlákno; kým overuje, nové požiadavky len prepisujú čakajúcu (staršie sa zahodia),
+        takže zahltenie požiadavkami nevyrobí viac vlákien ani frontu."""
+        with self.glossary_lock:
+            self.glossary_pending = [path]
+            if self.glossary_thread is not None:
+                return
+            self.glossary_thread = threading.Thread(target=self.glossary_worker, daemon=True)
+            self.glossary_thread.start()
+
+    def glossary_worker(self) -> None:
+        while True:
+            with self.glossary_lock:
+                item, self.glossary_pending = self.glossary_pending, None
+                if item is None:
+                    self.glossary_thread = None
+                    return
+            try:
+                self.check_glossary(item[0])
+            except BaseException:   # aj keď zlyhá odoslanie odpovede: vlákno sa musí uvoľniť, inak by sa overovanie už nikdy nespustilo
+                with self.glossary_lock:
+                    self.glossary_thread = None
+                raise
 
     def shutdown(self) -> None:
         self.cancel.set()
@@ -5247,11 +5533,55 @@ class TranslateServe(CastServe):
             raise ValueError(T("Súbor sa nedá otvoriť: %s") % os.path.basename(value)[:60])
         return value
 
+    @staticmethod
+    def track_of(request: dict) -> int | None:
+        """Číslo stopy filmu z požiadavky (alebo None); neplatná hodnota je chyba."""
+        value = request.get("track")
+        if value is None:
+            return None
+        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value < 500:
+            raise ValueError(T("Neplatná hodnota: %s") % "track")
+        return value
+
+    def pages_from_file(self, request: dict, base: Path) -> list[str] | None:
+        """Texty strán od appky (PDF a obrázky, ktoré appka prečítala sama – PDFKit a Vision): súbor v priečinku stavov s presným
+        tvarom mena `extract-<hex>.txt`, bežný súbor tohto používateľa, strany oddelené znakom \f. Po prečítaní sa zmaže."""
+        given = request.get("pages_file")
+        if given is None:
+            return None
+        folder = os.path.join(str(base), "translate")
+        if (not isinstance(given, str) or not os.path.isabs(given) or "\0" in given or len(given) > 4096
+                or os.path.dirname(given) != folder or not re.fullmatch(r"extract-[0-9a-f]{8,64}\.txt", os.path.basename(given))):
+            raise ValueError(T("Cesta musí byť absolútna a ukazovať na bežný súbor."))
+        try:
+            info = os.lstat(given)
+            if not stat.S_ISREG(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()) or info.st_size > 2 * self.engine.media.MAX_TEXT_BYTES:
+                raise OSError("bad file")
+            with open(given, "rb") as handle:
+                data = handle.read(2 * self.engine.media.MAX_TEXT_BYTES + 1)
+            text = data.decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            raise ValueError(T("Súbor sa nedá otvoriť: %s") % os.path.basename(given)[:60]) from None
+        finally:
+            with contextlib.suppress(OSError):
+                os.remove(given)
+        return self.engine.media.split_pages(text)
+
     def handle(self, cmd: str, request: dict) -> bool:
         if cmd == "quit":
             return True
         if cmd == "stop":
             self.cancel.set()
+            return False
+        if cmd == "tracks":
+            try:
+                path = self.source_file(request.get("path"))
+            except ValueError as problem:
+                self.error(str(problem))
+                return False
+            tag = request.get("tag")
+            tag = tag if isinstance(tag, int) and not isinstance(tag, bool) and 0 <= tag < 1 << 31 else 0
+            threading.Thread(target=self.send_tracks, args=(path, tag), daemon=True).start()
             return False
         if cmd == "status":
             model = request.get("model")
@@ -5264,32 +5594,33 @@ class TranslateServe(CastServe):
             try:
                 path, base = self.source_file(request.get("path")), self.base_dir(request)
                 code = self.engine.normalize_language(request.get("target"))[0]
+                track = self.track_of(request)
             except (ValueError, TypeError) as problem:
                 self.error(str(problem))
                 return False
             tag = request.get("tag")
             tag = tag if isinstance(tag, int) and not isinstance(tag, bool) and 0 <= tag < 1 << 31 else 0
-            threading.Thread(target=self.find_saved, args=(path, code, base, tag), daemon=True).start()
+            threading.Thread(target=self.find_saved, args=(path, code, base, tag, track), daemon=True).start()
             return False
         if cmd == "start":
             self.start(request)
             return False
         if cmd == "check_glossary":
             # Slovník vybraný v okne sa overí tým istým čítačom ako pri preklade; odpoveď „glossary“ nesie počet položiek alebo chybu.
-            path = request.get("path")
-            threading.Thread(target=self.check_glossary, args=(path,), daemon=True).start()
+            self.request_glossary(request.get("path"))
             return False
         if cmd == "partial":
             try:
                 path, base = self.source_file(request.get("path")), self.base_dir(request)
                 code = self.engine.normalize_language(request.get("target"))[0]
+                track = self.track_of(request)
             except (ValueError, TypeError) as problem:
                 self.error(str(problem))
                 return False
             if self.worker is not None and self.worker.is_alive():
                 self.error(T("Preklad už beží."))
                 return False
-            self.worker = threading.Thread(target=self.save_partial, args=(path, code, base), daemon=True)
+            self.worker = threading.Thread(target=self.save_partial, args=(path, code, base, track), daemon=True)
             self.worker.start()
             return False
         self.error(T("Neznámy príkaz: %s") % cmd[:40])
@@ -5313,16 +5644,29 @@ class TranslateServe(CastServe):
                     "catalog": [], "message": str(problem)}
         self.emit(dict(info, event="status"))
 
-    def find_saved(self, path: str, code: str, base: Path, tag: int = 0) -> None:
+    def send_tracks(self, path: str, tag: int) -> None:
+        """Titulkové stopy filmu na výber; `missing` = chýba MKVToolNix (appka ponúkne doplnenie)."""
+        event: dict = {"event": "tracks", "path": path, "tag": tag, "tracks": [], "missing": False, "message": ""}
+        try:
+            if self.engine.file_kind(path) != "mkv":
+                raise self.engine.TranslateError(T("Formát „%s“ sa zatiaľ neprekladá (podporované: %s).") % (os.path.splitext(path)[1].lower() or "?", "mkv"))
+            event["tracks"] = self.engine.subtitle_tracks(path, translate_tools())
+        except self.engine.ToolMissing:
+            event.update(missing=True, message=translate_tools_missing())
+        except Exception as problem:   # noqa: BLE001 – zoznam stôp nesmie zhodiť jadro
+            event["message"] = (str(problem) if isinstance(problem, (self.engine.TranslateError, OSError)) else f"{type(problem).__name__}: {problem}")[:300]
+        self.emit(event)
+
+    def find_saved(self, path: str, code: str, base: Path, tag: int = 0, track: int | None = None) -> None:
         done = total = 0
         try:
-            self.engine.prepare_state_folder(str(translate_state_path(base, path, code).parent))
+            self.engine.prepare_state_folder(str(translate_state_path(base, path, code, track).parent))
         except self.engine.TranslateError as problem:   # nebezpečný priečinok so stavmi; odpoveď „saved“ aj tak príde (appka na ňu čaká)
             self.error(str(problem))
             self.emit({"event": "saved", "path": path, "target": code, "done": 0, "total": 0, "tag": tag})
             return
         try:
-            state = self.engine.load_state(str(translate_state_path(base, path, code)), path)
+            state = self.engine.load_state(str(translate_state_path(base, path, code, track)), path)
             if state.get("target") == code:
                 done = sum(1 for t in state["translations"] if t is not None)
                 total = len(state["translations"])
@@ -5330,16 +5674,16 @@ class TranslateServe(CastServe):
                     done = total = 0
         except self.engine.SourceChanged:
             with contextlib.suppress(OSError):
-                os.remove(translate_state_path(base, path, code))
+                os.remove(translate_state_path(base, path, code, track))
         except (self.engine.TranslateError, OSError, ValueError):
             pass
         self.emit({"event": "saved", "path": path, "target": code, "done": done, "total": total, "tag": tag})
 
-    def save_partial(self, path: str, code: str, base: Path) -> None:
+    def save_partial(self, path: str, code: str, base: Path, track: int | None = None) -> None:
         """Doterajší preklad ako súbor „… (sk, čiastočný).…“; stav ostáva, dá sa pokračovať."""
         engine = self.engine
         try:
-            state = engine.load_state(str(translate_state_path(base, path, code)), path)
+            state = engine.load_state(str(translate_state_path(base, path, code, track)), path)
             if state.get("target") != code:
                 raise engine.TranslateError(T("Pre tento súbor a jazyk nie je uložený rozpracovaný preklad."))
             job = engine.Job(path, code, state=state)
@@ -5355,6 +5699,7 @@ class TranslateServe(CastServe):
         engine = self.engine
         try:
             path, base = self.source_file(request.get("path")), self.base_dir(request)
+            track = self.track_of(request)
             target = request.get("target")
             code = engine.normalize_language(target)[0]
             source = request.get("source")
@@ -5369,20 +5714,28 @@ class TranslateServe(CastServe):
             glossary = None
             if request.get("glossary") is not None:
                 glossary = engine.load_glossary(self.source_file(request["glossary"]))
+            pages = self.pages_from_file(request, base)
         except (ValueError, TypeError, engine.TranslateError) as problem:
             return self.error(str(problem))
         self.cancel = threading.Event()
-        self.worker = threading.Thread(target=self.work, args=(path, target, source, tone, model, resume, glossary, code, base), daemon=True)
+        self.worker = threading.Thread(target=self.work, args=(path, target, source, tone, model, resume, glossary, code, base, track, pages), daemon=True)
         self.worker.start()
 
-    def work(self, path, target, source, tone, model, resume, glossary, code, base) -> None:
+    def work(self, path, target, source, tone, model, resume, glossary, code, base, track=None, pages=None) -> None:
         engine, cancel = self.engine, self.cancel
         job = None
-        state_file = translate_state_path(base, path, code)
+        state_file = translate_state_path(base, path, code, track)
+
+        def notify(text: str) -> None:   # rozbaľovanie titulkov, čítanie a rozpoznávanie textu: ešte nie je žiadny úsek
+            self.emit({"event": "progress", "path": path, "done": 0, "total": 0, "percent": 0, "eta": None, "last": str(text)[:200]})
         try:
             engine.prepare_state_folder(str(state_file.parent))
+            if engine.file_kind(path) == "mkv" and track is None:   # appka stopu posiela vždy; bez nej sa vezme predvolená
+                track = translate_track(engine, path, None, source, code, translate_tools())
+                state_file = translate_state_path(base, path, code, track)
             state = engine.load_state(str(state_file), path) if resume else None
-            job = engine.Job(path, target, source, tone, model, client=self.client, glossary=glossary, state=state, autosave=str(state_file))
+            job = engine.Job(path, target, source, tone, model, client=self.client, glossary=glossary, state=state, autosave=str(state_file),
+                             track=track, pages=pages, tools=translate_tools(), cancel=cancel, notify=notify, ui=LANG_CODE)
             self.emit({"event": "progress", "path": path, "done": job.done, "total": job.total, "percent": min(99, job.done * 100 // max(1, job.total)),
                        "eta": None, "last": ""})
 
@@ -5402,8 +5755,9 @@ class TranslateServe(CastServe):
                     saved = {"done": job.done, "total": job.total}
                 except (OSError, ValueError, TypeError, engine.TranslateError):
                     saved = None
-            message = str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}"
-            self.emit({"event": "failed", "path": path, "cancelled": cancelled, "message": message[:300], "saved": saved})
+            missing = isinstance(problem, engine.ToolMissing)
+            message = translate_tools_missing() if missing else str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}"
+            self.emit({"event": "failed", "path": path, "cancelled": cancelled, "message": message[:600 if missing else 300], "saved": saved, "missing_tool": missing})
             return
         with contextlib.suppress(OSError):
             os.remove(state_file)
@@ -5420,6 +5774,582 @@ def cmd_translate_serve(args: list[str]) -> int:
     old = terminate_as_interrupt()   # appka na macOS ukončuje potomka cez SIGTERM
     try:
         return TranslateServe(sys.stdin.buffer, sys.stdout, translate_engine()).run()
+    except KeyboardInterrupt:
+        return EXIT_OK
+    finally:
+        restore_signals(old)
+
+
+# MARK: - Cloud cez rclone (rsc_cloud.py) -----------------------------------------------------------
+
+CLOUD_EN = {
+    "Použitie: rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about (pomoc: rscc cloud --help)":
+        "Usage: rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about (help: rscc cloud --help)",
+    "Použitie: rscc cloud-serve": "Usage: rscc cloud-serve",
+    "cloud: %s: treba cestu v cloude (MENO:cesta).": "cloud: %s: a path in the cloud is needed (NAME:path).",
+    "cloud copy: práve jedna strana musí byť v cloude (MENO:cesta) a druhá miestna cesta.":
+        "cloud copy: exactly one side must be in the cloud (NAME:path) and the other a local path.",
+    "cloud: chýba názov zdroja alebo služba.": "cloud: the storage name or the service is missing.",
+    "cloud add s3: treba --provider, --access-key a tajný kľúč (--secret-stdin alebo výzva).":
+        "cloud add s3: --provider, --access-key and the secret key (--secret-stdin or the prompt) are needed.",
+    "cloud add protondrive: treba --user a heslo (--secret-stdin alebo výzva).":
+        "cloud add protondrive: --user and the password (--secret-stdin or the prompt) are needed.",
+    "Tajný údaj sa nezadáva ako argument príkazu (bolo by ho vidno v zozname procesov). Napíšte ho na výzvu, alebo ho pošlite na stdin s --secret-stdin.":
+        "A secret is never given as a command argument (it would be visible in the process list). Type it at the prompt or send it on stdin with --secret-stdin.",
+    "Tajný údaj: ": "Secret: ",
+    "Na vstupe nie je tajný údaj.": "There is no secret on the input.",
+    "Tajný údaj sa tu nedá opýtať (vstup nie je terminál). Pošlite ho na stdin s --secret-stdin.":
+        "The secret cannot be asked here (the input is not a terminal). Send it on stdin with --secret-stdin.",
+    "Služba %s je experimentálna (rclone ju má v beta verzii).": "The service %s is experimental (rclone has it in beta).",
+    "Otvorte tento odkaz v prehliadači a prihláste sa: %s": "Open this link in a browser and sign in: %s",
+    "Prehliadač sa otvorí sám; prihláste sa a povoľte prístup. Potom sa vráťte sem.":
+        "The browser opens by itself; sign in and allow the access. Then come back here.",
+    "Zdroj „%s“ je pridaný.": "The storage “%s” was added.",
+    "Zdroj „%s“ je odstránený (súbory v cloude ostali).": "The storage “%s” was removed (the files in the cloud stay).",
+    "Zmazať %s z cloudu natrvalo? Napíšte meno zdroja na potvrdenie: ": "Delete %s from the cloud for good? Type the storage name to confirm: ",
+    "Odstrániť zdroj „%s“ z appky? Súbory v cloude ostanú. [a/N] ": "Remove the storage “%s” from the app? The files in the cloud stay. [y/N] ",
+    "Nezmazané.": "Not deleted.",
+    "Cloudové úložisko sa tu nepoužíva (cloud://…): použite `rscc cloud` alebo okno appky.":
+        "Cloud storage is not used here (cloud://…): use `rscc cloud` or the app window.",
+    "Otázka: %s": "Question: %s",
+    "  %d) %s": "  %d) %s",
+    "Vaša voľba [%s]: ": "Your choice [%s]: ",
+    "Zmazané: %s": "Deleted: %s",
+    "Vytvorené: %s": "Created: %s",
+    "Premenované: %s": "Renamed: %s",
+    "Skopírované: %s (%s, %d súborov)": "Copied: %s (%s, %d files)",
+    "Voľné: %s z %s": "Free: %s of %s",
+    "Služba voľné miesto nehlási.": "The service does not report free space.",
+    "rclone: %s": "rclone: %s",
+    "rclone: nenájdený": "rclone: not found",
+    "(žiadne zdroje)": "(no storages)",
+    "Zdroje v cloude:": "Cloud storages:",
+    "  … zahodených %d položiek s nevhodným menom": "  … %d entries with an unsuitable name were left out",
+    "  … výpis je skrátený": "  … the listing is truncated",
+    "Neznámy príkaz: %s": "Unknown command: %s",
+    "Prenos už beží.": "A transfer is already running.",
+}
+
+
+def cloud_engine():
+    import rsc_cloud
+    rsc_cloud.T = T
+    EN.update(rsc_cloud.EN_TEXTS)
+    EN.update(CLOUD_EN)
+    return rsc_cloud
+
+
+class CloudKeys:
+    """Kľúčenka pre heslo ku konfigurácii cloudu mimo macOS: Linux secret-tool, Windows Správca poverení – tá istá peňaženka a
+    rovnaké pravidlá (policy, ssh, bez plochy) ako heslá serverov (Secrets)."""
+    def get(self, account: str) -> str | None:
+        return Secrets.get(account) if Secrets.available() else None
+
+    def set(self, account: str, password: str) -> bool:
+        return Secrets.set(account, password) if Secrets.available() else False
+
+
+def cloud_instance(rclone: str | None = None):
+    """Cesta k rclone sa berie len z pevných miest a PATH; `rclone` (explicitná cesta) je pre testy a pre appku, ktorá ju už našla."""
+    engine = cloud_engine()
+    keystore = engine.MacKeychain() if ON_MAC else CloudKeys()
+    return engine.Cloud(data_dir() / "cloud", keystore, rclone), engine
+
+
+def cloud_split(text: str, names: set[str], ambiguous_local: bool = False) -> tuple[str, str] | None:
+    """„cloud://MENO/cesta“ alebo „MENO:cesta“. Druhý tvar je cloud len ak MENO je nastavený zdroj; inak je to miestna cesta
+    (miestny súbor s takým menom: ./meno:x). Zlá adresa „cloud://…“ sa nikdy nebere ako miestna cesta (UsageError)."""
+    if is_cloud_address(text):
+        engine = cloud_engine()
+        try:
+            name, path = engine.parse_address(text)
+        except engine.CloudError as problem:
+            raise UsageError(str(problem)) from None
+        return name, path
+    match = re.fullmatch(r"([A-Za-z0-9_][A-Za-z0-9_-]{1,31}):(.*)", text, re.S)
+    if match and match.group(1) in names:
+        if ambiguous_local and os.path.lexists(text):   # „MENO:x“ je zároveň miestna položka: nehádať (mohlo by to nahrať/zmazať inam)
+            raise UsageError(T("Tento príkaz je dvojznačný: „%s“ je zároveň miestna položka. Použite cloud://MENO/cesta alebo ./%s.") % (safe(text), safe(text)))
+        return match.group(1), match.group(2)
+    return None
+
+
+def read_secret(from_stdin: bool) -> str:
+    if from_stdin:
+        line = sys.stdin.readline()
+        if not line:
+            raise UsageError(T("Na vstupe nie je tajný údaj."))
+        return line.rstrip("\r\n")
+    if not is_terminal(sys.stdin):
+        raise UsageError(T("Tajný údaj sa tu nedá opýtať (vstup nie je terminál). Pošlite ho na stdin s --secret-stdin."))
+    try:
+        return getpass.getpass(T("Tajný údaj: "))
+    except EOFError as stop:
+        raise UsageError(T("Na vstupe nie je tajný údaj.")) from stop
+
+
+def cmd_cloud(args: list[str]) -> int:
+    old = terminate_as_interrupt()
+    try:
+        return cmd_cloud_main(args)
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    finally:
+        restore_signals(old)
+
+
+def cloud_progress_line(stats: dict) -> None:
+    if not is_terminal(sys.stderr):
+        return
+    percent = min(99, stats["bytes"] * 100 // stats["total"]) if stats.get("total") else 0
+    sys.stderr.write("\r%3d %%  %s/s   %s\x1b[K" % (percent, human_size(int(stats.get("speed", 0))), safe(stats.get("current", ""))[:40]))
+    sys.stderr.flush()
+
+
+def cmd_cloud_main(args: list[str]) -> int:
+    if not args or args[0] in ("--help", "-h", "help") or (len(args) > 1 and args[-1] in ("--help", "-h")):
+        print(help_text("cloud"))
+        return EXIT_OK
+    actions = {"list", "status", "add", "remove", "ls", "copy", "mkdir", "rename", "delete", "about"}
+    if args[0] not in actions:
+        raise UsageError(T("Použitie: rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about (pomoc: rscc cloud --help)"))
+    action = args[0]
+    if [a for a in args if a.split("=", 1)[0] in ("--secret", "--secret-key", "--password", "--passwd", "--pass", "--pw", "-p")]:
+        raise UsageError(T("Tajný údaj sa nezadáva ako argument príkazu (bolo by ho vidno v zozname procesov). Napíšte ho na výzvu, alebo ho pošlite na stdin s --secret-stdin."))
+    flags = {"--json", "--help", "-h", "--yes", "-y", "--overwrite", "--no-verify", "--secret-stdin"}
+    valued = ("--provider", "--endpoint", "--region", "--access-key", "--client-id", "--client-secret", "--user", "--2fa")
+    positional, options = parse("cloud " + action, args[1:], flags, valued=valued)
+    as_json = bool(options.get("--json"))
+
+    def last(name: str) -> str:
+        return (options.get(name) or [""])[-1]
+    cloud, engine = cloud_instance()
+    try:
+        if action == "status":
+            info = cloud.info()
+            if as_json:
+                print(json.dumps(info))
+            elif info["found"]:
+                print(T("rclone: %s") % safe(f"{info['path']} {info['version'] or '?'}"))
+            else:
+                print(T("rclone: nenájdený"))
+            return EXIT_OK if info["found"] and not info["too_old"] else EXIT_FAILED
+        cloud.check_version()
+        if action == "list":
+            remotes = cloud.remotes() if cloud.config_state() != "missing" else []
+            if as_json:
+                print(json.dumps({"remotes": remotes}))
+            elif not remotes:
+                print(T("(žiadne zdroje)"))
+            else:
+                print(T("Zdroje v cloude:"))
+                for item in remotes:
+                    print(f"  {safe(item['name'])}  {safe(item['type'])}")
+            return EXIT_OK
+        if action == "add":
+            return cloud_add(cloud, engine, positional, options, last)
+        names = {r["name"] for r in cloud.remotes()} if cloud.config_state() != "missing" else set()
+        if action == "remove":
+            if len(positional) != 1:
+                raise UsageError(T("cloud: chýba názov zdroja alebo služba."))
+            cloud.require(positional[0])
+            if not options.get("--yes") and not options.get("-y"):
+                if not is_terminal(sys.stdin) or not yes(input(T("Odstrániť zdroj „%s“ z appky? Súbory v cloude ostanú. [a/N] ") % safe(positional[0]))):
+                    return EXIT_FAILED
+            cloud.remove(positional[0])
+            print(T("Zdroj „%s“ je odstránený (súbory v cloude ostali).") % safe(positional[0]))
+            return EXIT_OK
+        if action == "copy":
+            if len(positional) != 2:
+                raise UsageError(T("cloud copy: práve jedna strana musí byť v cloude (MENO:cesta) a druhá miestna cesta."))
+            src, dst = cloud_split(positional[0], names, True), cloud_split(positional[1], names, True)
+            if (src is None) == (dst is None):
+                raise UsageError(T("cloud copy: práve jedna strana musí byť v cloude (MENO:cesta) a druhá miestna cesta."))
+            direction = "up" if dst else "down"
+            name, path = dst or src
+            local = os.path.abspath(os.path.expanduser(positional[0] if direction == "up" else positional[1]))
+            result = cloud.copy(direction, local, name, path, overwrite=bool(options.get("--overwrite")), verify=not options.get("--no-verify"),
+                                on_progress=cloud_progress_line)
+            if is_terminal(sys.stderr):
+                sys.stderr.write("\r\x1b[K")
+            verify = result.get("verify")
+            if as_json:
+                print(json.dumps({"command": "cloud copy", "ok": True, **result}))
+            else:
+                print(T("Skopírované: %s (%s, %d súborov)") % (safe(os.path.basename(local) if direction == "up" else path), human_size(result["bytes"]), result["files"]))
+                if verify:
+                    print(safe(verify["detail"]))
+            if verify and verify["state"] == "mismatch":
+                return EXIT_DIFFERENCES
+            return EXIT_FAILED if verify and verify["state"] == "error" else EXIT_OK
+        # ostatné príkazy berú jednu cestu v cloude
+        if not positional:
+            raise UsageError(T("cloud: %s: treba cestu v cloude (MENO:cesta).") % action)
+        target = cloud_split(positional[0], names)
+        if target is None:
+            raise UsageError(T("cloud: %s: treba cestu v cloude (MENO:cesta).") % safe(positional[0]))
+        name, path = target
+        if action == "ls":
+            data = cloud.list_dir(name, path)
+            if as_json:
+                print(json.dumps(data, ensure_ascii=False))
+                return EXIT_OK
+            for entry in sorted(data["entries"], key=lambda e: (not e["dir"], e["name"].lower())):
+                size = "" if entry["dir"] else human_size(entry["size"]) if entry["size"] >= 0 else "?"
+                print(f"{'d' if entry['dir'] else '-'} {size:>10} {safe(entry['mtime'])[:19]:19} {safe(entry['name'])}{'/' if entry['dir'] else ''}")
+            if data["skipped"]:
+                print(T("  … zahodených %d položiek s nevhodným menom") % data["skipped"])
+            if data["truncated"]:
+                print(T("  … výpis je skrátený"))
+            return EXIT_OK
+        if action == "mkdir":
+            cloud.mkdir(name, path)
+            print(T("Vytvorené: %s") % safe(positional[0]))
+            return EXIT_OK
+        if action == "rename":
+            if len(positional) != 2:
+                raise UsageError(T("cloud: %s: treba cestu v cloude (MENO:cesta).") % action)
+            cloud.rename(name, path, positional[1])
+            print(T("Premenované: %s") % safe(positional[0]))
+            return EXIT_OK
+        if action == "delete":
+            found = cloud.stat(name, path)
+            if found is None:
+                raise engine.CloudError(T("Neplatná cesta v cloude."))
+            if not options.get("--yes") and not options.get("-y"):
+                if not is_terminal(sys.stdin) or input(T("Zmazať %s z cloudu natrvalo? Napíšte meno zdroja na potvrdenie: ") % safe(positional[0])).strip() != name:
+                    print(T("Nezmazané."))
+                    return EXIT_FAILED
+            cloud.delete(name, path, found["dir"])
+            print(T("Zmazané: %s") % safe(positional[0]))
+            return EXIT_OK
+        if action == "about":
+            data = cloud.about(name)
+            if as_json:
+                print(json.dumps({"about": data}))
+            elif data is None or data.get("free") is None:
+                print(T("Služba voľné miesto nehlási."))
+            else:
+                print(T("Voľné: %s z %s") % (human_size(data["free"]), human_size(data["total"]) if data.get("total") is not None else "?"))
+            return EXIT_OK
+    except engine.Cancelled:
+        return EXIT_INTERRUPTED
+    except engine.CloudError as problem:
+        fail(str(problem))
+        return EXIT_FAILED
+    return EXIT_OK
+
+
+def open_local_url(url: str) -> None:
+    """Odkaz na prihlásenie otvorí prehliadač len pre localhost; vo Windowse ho otvára rclone sám (jeho PATH nemeníme)."""
+    engine = cloud_engine()
+    if ON_WINDOWS or not engine.local_auth_url(url):
+        return
+    try:
+        import webbrowser
+        webbrowser.open(url)
+    except Exception:   # noqa: BLE001 – odkaz je vypísaný, používateľ ho otvorí sám
+        pass
+
+
+def cloud_ask(question: dict) -> str | None:
+    """Ďalšia otázka rclone pri prihlásení (napr. ktorý disk OneDrive) na termináli; bez terminálu platí predvolená odpoveď."""
+    default = question.get("default", "")
+    if not is_terminal(sys.stdin):
+        return default
+    print(T("Otázka: %s") % safe(question.get("text") or question.get("name", "")), file=sys.stderr)
+    if question.get("secret"):   # heslo alebo kód: bez ozveny
+        try:
+            return getpass.getpass(T("Tajný údaj: "))
+        except EOFError:
+            return None
+    options = question.get("options", [])
+    for number, item in enumerate(options, 1):
+        print(T("  %d) %s") % (number, safe(item["value"] + (" – " + item["help"] if item.get("help") else ""))), file=sys.stderr)
+    try:
+        raw = input(T("Vaša voľba [%s]: ") % safe(default)).strip()
+    except EOFError:
+        return None
+    if not raw:
+        return default
+    if raw.isdigit() and 1 <= int(raw) <= len(options):
+        return options[int(raw) - 1]["value"]
+    return raw
+
+
+def cloud_add(cloud, engine, positional: list[str], options: dict, last) -> int:
+    if len(positional) != 2 or positional[0] not in engine.SERVICES:
+        raise UsageError(T("cloud: chýba názov zdroja alebo služba."))
+    service, name = positional
+    if engine.SERVICES[service]["experimental"]:
+        print(T("Služba %s je experimentálna (rclone ju má v beta verzii).") % engine.SERVICES[service]["label"], file=sys.stderr)
+    stdin_secret = bool(options.get("--secret-stdin"))
+    if service == "s3":
+        if not last("--provider") or not last("--access-key"):
+            raise UsageError(T("cloud add s3: treba --provider, --access-key a tajný kľúč (--secret-stdin alebo výzva)."))
+        cloud.add_s3(name, last("--provider"), last("--access-key"), read_secret(stdin_secret), last("--endpoint"), last("--region"))
+    elif service == "protondrive":
+        if not last("--user"):
+            raise UsageError(T("cloud add protondrive: treba --user a heslo (--secret-stdin alebo výzva)."))
+        cloud.add_login(name, service, last("--user"), read_secret(stdin_secret), last("--2fa"))
+    else:
+        print(T("Prehliadač sa otvorí sám; prihláste sa a povoľte prístup. Potom sa vráťte sem."), file=sys.stderr)
+        cloud.add_oauth(name, service, last("--client-id"), last("--client-secret"),
+                        on_url=lambda url: (print(T("Otvorte tento odkaz v prehliadači a prihláste sa: %s") % safe(url), file=sys.stderr),
+                                            open_local_url(url)), ask=cloud_ask)
+    print(T("Zdroj „%s“ je pridaný.") % safe(name))
+    return EXIT_OK
+
+
+class CloudServe(CastServe):
+    """`rscc cloud-serve`: jadro cloudu pre appku na macOS (JSON riadky: požiadavky na stdin, udalosti na stdout).
+
+    Protokol (každá požiadavka je jeden JSON objekt na riadku; `id` je celé číslo, ktoré appka zvolí a ktoré sa vráti vo všetkých
+    udalostiach k tej požiadavke; riadok nad 1 MiB sa zahodí):
+      {"cmd":"status"}                                    -> {"event":"status","rclone":{found,path,version,too_old,minimum},
+                                                              "remotes":[{name,type,service}],"services":[{id,label,kind,experimental}]}
+      {"cmd":"ls","id":N,"remote":"meno","path":"a/b"}    -> {"event":"listing","id":N,"remote","path","entries":[{name,dir,size,mtime}],
+                                                              "skipped":n,"truncated":bool}
+      {"cmd":"mkdir","id":N,"remote","path"}              -> {"event":"done","id":N,"op":"mkdir"}
+      {"cmd":"rename","id":N,"remote","path","new_name"}  -> {"event":"done","id":N,"op":"rename"}
+      {"cmd":"delete","id":N,"remote","path","dir":bool,"confirm":true}   (bez "confirm":true sa nič nezmaže) -> done
+      {"cmd":"about","id":N,"remote"}                     -> {"event":"about","id":N,"supported":bool,"total","used","free"}
+                                                              (chýbajúce sú null)
+      {"cmd":"copy","id":N,"direction":"up"|"down","local":"/abs","remote","path","overwrite":false,"verify":true}
+                                                          -> {"event":"progress","id":N,"bytes","total","speed","eta","files","total_files","current"}
+                                                             …, potom {"event":"finished","id":N,"bytes","files","verify":{state,detail}|null}
+                                                             alebo {"event":"failed","id":N,"cancelled":bool,"message"}
+                                                             verify.state: verified | size_only | mismatch | error
+      {"cmd":"add","id":N,"service":"s3","name",...}      polia podľa služby: s3: provider, access_key, secret_key, endpoint, region;
+                                                              onedrive|dropbox|drive: client_id, client_secret (voliteľné; idú cez
+                                                              rcd, nie cez argumenty); protondrive: user, password, two_factor
+                                                          -> OAuth: {"event":"auth_url","id":N,"url","rclone_opens":bool} (url je vždy
+                                                             http://127.0.0.1:PORT/… alebo localhost; appka ho má otvoriť v prehliadači,
+                                                             ak "rclone_opens" je false; true = otvára ho rclone sám, appka ho len ukáže),
+                                                             ďalšie otázky rclone (napr. ktorý disk OneDrive):
+                                                             {"event":"question","id":N,"qid":K,"name","text","type","default","exclusive":bool,
+                                                              "options":[{value,help}]} -> odpoveď {"cmd":"answer","id":N,"qid":K,"value":"…"}
+                                                             (exclusive = len niektorá z options; cancel: "stop"),
+                                                             potom done alebo failed (zrušenie nezanechá polovičný zdroj)
+      {"cmd":"answer","id":N,"qid":K,"value":"text"}      odpoveď na otázku (pozri vyššie)
+      {"cmd":"remove","id":N,"remote","confirm":true}     -> done
+      {"cmd":"stop","id":N}                               zruší úlohu N (bez id všetky: prenos, prihlásenie)
+      {"cmd":"quit"}
+    Chyby požiadavky: {"event":"error","message"}. Tajné údaje v požiadavkách (secret_key, password) sa nikdy nevracajú ani
+    nelogujú. Prenos beží naraz len jeden; výpisy a ostatné príkazy bežia súbežne. Heslo ku konfigurácii appka nezapisuje: jadro si
+    ho vezme z Kľúčenky samo (služba „Rsync Commander“, účet cloud-rclone-config); appka ho môže poslať aj v premennej prostredia
+    RSCC_CLOUD_PASS pri spustení (jadro ju hneď odstráni z prostredia)."""
+
+    def __init__(self, stdin, stdout, engine, cloud):
+        super().__init__(stdin, stdout, engine)
+        self.cloud = cloud
+        self.jobs: dict[int, threading.Event] = {}
+        self.answers: dict[int, queue.Queue] = {}
+        self.question_counter = 0
+        self.internal_ids = 0
+        self.transfer_busy = False
+        self.guard = threading.Lock()
+        self.threads: set[threading.Thread] = set()
+
+    MAX_JOBS = 8           # najviac toľko úloh naraz (výpisy dvoch panelov, prenos, about, prihlásenie …)
+    SHUTDOWN_WAIT = 12.0   # najviac toľko sekúnd sa čaká na zastavenie rclone (SIGTERM skupine, po 5 s SIGKILL)
+
+    def shutdown(self) -> None:
+        """Koniec vstupu alebo SIGTERM: každá úloha dostane zrušenie a jadro počká, kým jej rclone nezastaví (inak by po skončení
+        jadra ostal rclone bežať sám – úlohy sú vlákna démona a skončili by spolu s procesom bez upratania skupiny procesov)."""
+        with self.guard:
+            for event in self.jobs.values():
+                event.set()
+            waiting = list(self.threads)
+        deadline = time.monotonic() + self.SHUTDOWN_WAIT
+        for thread in waiting:
+            thread.join(max(0.0, deadline - time.monotonic()))
+
+    @staticmethod
+    def job_id(request: dict) -> int:
+        value = request.get("id", 0)
+        return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 1 << 31 else 0
+
+    def handle(self, cmd: str, request: dict) -> bool:
+        if cmd == "quit":
+            return True
+        if cmd == "answer":
+            with self.guard:
+                box = self.answers.get(self.job_id(request))
+            value = request.get("value")
+            if box is not None and isinstance(value, str) and isinstance(request.get("qid"), int):
+                with contextlib.suppress(queue.Full):   # fronta odpovedí je obmedzená (zahlcovanie)
+                    box.put_nowait((request["qid"], value))
+            return False
+        if cmd == "stop":
+            with self.guard:
+                wanted = request.get("id")
+                for number, event in self.jobs.items():
+                    if wanted is None or number == wanted:
+                        event.set()
+            return False
+        table = {"status": self.do_status, "ls": self.do_ls, "mkdir": self.do_mkdir, "rename": self.do_rename, "delete": self.do_delete,
+                 "about": self.do_about, "copy": self.do_copy, "add": self.do_add, "remove": self.do_remove}
+        action = table.get(cmd)
+        if action is None:
+            self.error(T("Neznámy príkaz: %s") % cmd[:40])
+            return False
+        raw_id = request.get("id")
+        valid_id = isinstance(raw_id, int) and not isinstance(raw_id, bool) and 1 <= raw_id < 1 << 31
+        if not valid_id and cmd != "status":   # úloha bez čísla by sa nedala ani zrušiť, ani priradiť k odpovedi
+            self.error(T("Neplatné alebo už použité číslo požiadavky."))
+            return False
+        with self.guard:
+            if valid_id and raw_id in self.jobs:
+                duplicate = True
+            else:
+                duplicate = False
+                self.internal_ids += 1
+            number = raw_id if valid_id else -self.internal_ids   # `status` bez čísla dostane vnútorné (záporné)
+            too_many = len(self.jobs) >= self.MAX_JOBS
+        if duplicate:
+            self.error(T("Neplatné alebo už použité číslo požiadavky."))   # nikdy „failed“ s cudzím číslom: patrí už bežiacej úlohe
+            return False
+        if too_many:
+            self.emit({"event": "failed", "id": number if valid_id else 0, "cancelled": False, "message": T("Príliš veľa úloh naraz.")})
+            return False
+        cancel = threading.Event()
+        thread = threading.Thread(target=self.run_job, args=(cmd, action, request, number, cancel), daemon=True)
+        with self.guard:
+            if cmd == "copy":
+                if self.transfer_busy:
+                    self.emit({"event": "failed", "id": number, "cancelled": False, "message": T("Prenos už beží.")})
+                    return False
+                self.transfer_busy = True
+            self.jobs[number] = cancel
+            self.threads.add(thread)
+        thread.start()
+        return False
+
+    def run_job(self, cmd, action, request, number, cancel) -> None:
+        engine = self.engine
+        try:
+            action(request, number, cancel)
+        except engine.Cancelled:
+            self.emit({"event": "failed", "id": number, "cancelled": True, "message": T("Zrušené.")})
+        except engine.CloudError as problem:
+            self.emit({"event": "failed", "id": number, "cancelled": False, "message": str(problem)[:400]})
+        except Exception as problem:   # noqa: BLE001 – chyba jednej úlohy nesmie zhodiť jadro
+            self.emit({"event": "failed", "id": number, "cancelled": False, "message": type(problem).__name__[:100]})
+        finally:
+            with self.guard:
+                self.jobs.pop(number, None)
+                self.threads.discard(threading.current_thread())
+                if cmd == "copy":
+                    self.transfer_busy = False
+
+    @staticmethod
+    def text(request: dict, key: str, limit: int = 4096) -> str:
+        value = request.get(key, "")
+        if not isinstance(value, str) or len(value) > limit:
+            raise ValueError(key)
+        return value
+
+    def do_status(self, request, number, cancel) -> None:
+        info = self.cloud.info()
+        remotes = []
+        if info["found"] and not info["too_old"] and self.cloud.config_state() != "missing":
+            try:
+                remotes = self.cloud.remotes()
+            except self.engine.CloudError as problem:
+                info["message"] = str(problem)[:300]
+        services = [{"id": key, "label": value["label"], "kind": value["kind"], "experimental": value["experimental"]}
+                    for key, value in self.engine.SERVICES.items()]
+        self.emit({"event": "status", "rclone": info, "remotes": remotes, "services": services})
+
+    def do_ls(self, request, number, cancel) -> None:
+        remote, path = self.text(request, "remote", 40), self.text(request, "path")
+        data = self.cloud.list_dir(remote, path, cancel=cancel)
+        self.emit({"event": "listing", "id": number, "remote": remote, "path": path, **data})
+
+    def do_mkdir(self, request, number, cancel) -> None:
+        self.cloud.mkdir(self.text(request, "remote", 40), self.text(request, "path"))
+        self.emit({"event": "done", "id": number, "op": "mkdir"})
+
+    def do_rename(self, request, number, cancel) -> None:
+        self.cloud.rename(self.text(request, "remote", 40), self.text(request, "path"), self.text(request, "new_name", 1024))
+        self.emit({"event": "done", "id": number, "op": "rename"})
+
+    def do_delete(self, request, number, cancel) -> None:
+        if request.get("confirm") is not True:
+            raise self.engine.CloudError(T("Nezmazané."))
+        self.cloud.delete(self.text(request, "remote", 40), self.text(request, "path"), request.get("dir") is True)
+        self.emit({"event": "done", "id": number, "op": "delete"})
+
+    def do_about(self, request, number, cancel) -> None:
+        data = self.cloud.about(self.text(request, "remote", 40), cancel=cancel)
+        self.emit({"event": "about", "id": number, "supported": data is not None,
+                   **(data or {"total": None, "used": None, "free": None})})
+
+    def do_copy(self, request, number, cancel) -> None:
+        def progress(stats: dict) -> None:
+            self.emit({"event": "progress", "id": number, **{k: stats[k] for k in ("bytes", "total", "speed", "eta", "files", "total_files", "current")}})
+        result = self.cloud.copy(request.get("direction"), self.text(request, "local"), self.text(request, "remote", 40), self.text(request, "path"),
+                                 overwrite=request.get("overwrite") is True, verify=request.get("verify") is not False,
+                                 on_progress=progress, cancel=cancel)
+        self.emit({"event": "finished", "id": number, **result})
+
+    def do_remove(self, request, number, cancel) -> None:
+        if request.get("confirm") is not True:
+            raise self.engine.CloudError(T("Nezmazané."))
+        self.cloud.remove(self.text(request, "remote", 40))
+        self.emit({"event": "done", "id": number, "op": "remove"})
+
+    def do_add(self, request, number, cancel) -> None:
+        service, name = self.text(request, "service", 20), self.text(request, "name", 40)
+        if service not in self.engine.SERVICES:
+            raise self.engine.CloudError(T("Táto služba tu nie je podporovaná: %s") % service[:20])
+        self.cloud.check_version()
+        if service == "s3":
+            self.cloud.add_s3(name, self.text(request, "provider", 40), self.text(request, "access_key", 300), self.text(request, "secret_key", 300),
+                              self.text(request, "endpoint", 300), self.text(request, "region", 64), cancel=cancel)
+        elif service == "protondrive":
+            self.cloud.add_login(name, service, self.text(request, "user", 300), self.text(request, "password", 600), self.text(request, "two_factor", 16),
+                                    cancel=cancel)
+        else:
+            box: queue.Queue = queue.Queue(maxsize=16)
+            with self.guard:
+                self.answers[number] = box
+
+            def ask(question: dict):
+                with self.guard:
+                    self.question_counter += 1
+                    qid = self.question_counter
+                self.emit({"event": "question", "id": number, "qid": qid, **question})
+                while not cancel.is_set():
+                    try:
+                        got_qid, value = box.get(timeout=0.2)
+                    except queue.Empty:
+                        continue
+                    if got_qid == qid:
+                        return value
+                return None
+            try:
+                self.cloud.add_oauth(name, service, self.text(request, "client_id", 300), self.text(request, "client_secret", 300),
+                                     on_url=lambda url: self.emit({"event": "auth_url", "id": number, "url": url, "rclone_opens": ON_WINDOWS}),
+                                     cancel=cancel, ask=ask)
+            finally:
+                with self.guard:
+                    self.answers.pop(number, None)
+        self.emit({"event": "done", "id": number, "op": "add"})
+
+
+def cmd_cloud_serve(args: list[str]) -> int:
+    positional, options = parse("cloud-serve", args, {"--help", "-h"})
+    if options.get("--help") or options.get("-h"):
+        print(help_text("cloud-serve"))
+        return EXIT_OK
+    if positional:
+        raise UsageError(T("Použitie: rscc cloud-serve"))
+    old = terminate_as_interrupt()
+    try:
+        cloud, engine = cloud_instance()
+        return CloudServe(sys.stdin.buffer, sys.stdout, engine, cloud).run()
     except KeyboardInterrupt:
         return EXIT_OK
     finally:
@@ -5619,14 +6549,19 @@ class TranscribeServe(CastServe):
             threading.Thread(target=self.send_models, daemon=True).start()
             return False
         if cmd in ("saved", "partial", "start"):
+            tag = request.get("tag")
+            tag = tag if isinstance(tag, int) and not isinstance(tag, bool) and 0 <= tag < 1 << 31 else 0
             try:
                 opts = self.options(request)
             except (ValueError, TypeError) as problem:
-                self.error(str(problem))
+                if cmd == "saved":   # appka na „saved“ čaká na každú cestu: odpoveď vždy príde, s textom chyby (žiadne tiché zaseknutie okna)
+                    path = request.get("path")
+                    self.emit({"event": "saved", "path": path if isinstance(path, str) and len(path) <= 4096 else "", "segments": 0, "done_ms": 0,
+                               "duration_ms": None, "tag": tag, "message": str(problem)[:300]})
+                else:
+                    self.error(str(problem))
                 return False
             if cmd == "saved":
-                tag = request.get("tag")
-                tag = tag if isinstance(tag, int) and not isinstance(tag, bool) and 0 <= tag < 1 << 31 else 0
                 threading.Thread(target=self.find_saved, args=(opts, tag), daemon=True).start()
                 return False
             if self.worker is not None and self.worker.is_alive():
@@ -5654,13 +6589,17 @@ class TranscribeServe(CastServe):
     def find_saved(self, opts: dict, tag: int) -> None:
         engine = self.engine
         info = None
+        message = ""
         try:
             info = engine.find_saved(opts["base"], opts["path"], opts["model"], opts["language"], opts["translate"])
         except engine.TranscribeError as problem:   # nebezpečný priečinok so stavmi; odpoveď „saved“ aj tak príde (appka na ňu čaká)
-            self.error(str(problem))
+            message = str(problem)[:300]
         info = info or {"segments": 0, "done_ms": 0, "duration_ms": None}
-        self.emit({"event": "saved", "path": opts["path"], "segments": info["segments"], "done_ms": info["done_ms"],
-                   "duration_ms": info["duration_ms"], "tag": tag})
+        event = {"event": "saved", "path": opts["path"], "segments": info["segments"], "done_ms": info["done_ms"],
+                 "duration_ms": info["duration_ms"], "tag": tag}
+        if message:
+            event["message"] = message
+        self.emit(event)
 
     def save_partial(self, opts: dict) -> None:
         engine = self.engine
@@ -5722,6 +6661,7 @@ COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None,
             "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm,
             "pair": cmd_pair, "wipe-device": cmd_wipe_device, "label-device": cmd_label_device,
             "cast": cmd_cast, "cast-serve": cmd_cast_serve, "pdf": cmd_pdf, "mkv": cmd_mkv, "translate": cmd_translate, "translate-serve": cmd_translate_serve,
+            "cloud": cmd_cloud, "cloud-serve": cmd_cloud_serve,
             "transcribe": cmd_transcribe, "transcribe-serve": cmd_transcribe_serve}
 
 

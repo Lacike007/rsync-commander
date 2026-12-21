@@ -168,6 +168,28 @@
     "cs": "Často používané složky a servery si uložte mezi oblíbené – otevřou se jedním kliknutím. Každé může mít vlastní ikonu a nastavení.",
     "pl": "Często używane foldery i serwery zapisz w ulubionych – otwierają się jednym kliknięciem. Każdy może mieć własną ikonę i ustawienia."
    }
+  },
+  {
+   "id": "features",
+   "symbol": "square.grid.2x2",
+   "emoji": "🧩",
+   "action": "features",
+   "title": {
+    "sk": "Vyberte si, čo chcete používať",
+    "en": "Choose what you want to use",
+    "fr": "Choisissez ce que vous voulez utiliser",
+    "es": "Elija lo que quiere usar",
+    "cs": "Vyberte si, co chcete používat",
+    "pl": "Wybierz, z czego chcesz korzystać"
+   },
+   "text": {
+    "sk": "Appka vie veľa, no nemusíte používať všetko. V okne „Funkcie a doplnky“ si pozriete, čo je pripravené, doplníte chýbajúce programy (vždy s presným príkazom a po vašom potvrdení) a vypnete ponuky, ktoré nepotrebujete. Nájdete ho aj v ponuke Pomocník.",
+    "en": "The app can do a lot, but you do not have to use everything. In the “Features and add-ons” window you see what is ready, add missing programs (always with the exact command and only after you confirm) and turn off menus you do not need. It is also in the Help menu.",
+    "fr": "L'application fait beaucoup de choses, mais vous n'avez pas à tout utiliser. Dans la fenêtre « Fonctions et modules », vous voyez ce qui est prêt, ajoutez les programmes manquants (toujours avec la commande exacte et après votre confirmation) et désactivez les menus inutiles. Elle se trouve aussi dans le menu Aide.",
+    "es": "La aplicación hace muchas cosas, pero no hace falta usarlo todo. En la ventana «Funciones y complementos» ve qué está listo, añade los programas que faltan (siempre con el comando exacto y tras su confirmación) y desactiva los menús que no necesita. También está en el menú Ayuda.",
+    "cs": "Aplikace toho umí hodně, ale nemusíte používat všechno. V okně „Funkce a doplňky“ uvidíte, co je připravené, doplníte chybějící programy (vždy s přesným příkazem a po vašem potvrzení) a vypnete nabídky, které nepotřebujete. Najdete ho i v nabídce Nápověda.",
+    "pl": "Aplikacja potrafi dużo, ale nie musisz używać wszystkiego. W oknie „Funkcje i dodatki” zobaczysz, co jest gotowe, dodasz brakujące programy (zawsze z dokładnym poleceniem i po Twoim potwierdzeniu) i wyłączysz menu, których nie potrzebujesz. Jest też w menu Pomoc."
+   }
   }
  ],
  "whatsNew": {
@@ -182,12 +204,12 @@
      "pl": "Tłumaczenie dokumentów i napisów offline"
     },
     "text": {
-     "sk": "Dokumenty a titulky môžete preložiť priamo na svojom počítači cez lokálnu Ollamu, do ktoréhokoľvek z 51 jazykov. Nič sa nikam neposiela. Preložiť… nájdete v menu AI aj po pravom kliku; modely a predvolené voľby sú v Nastavenia → AI → Preklad.",
-     "en": "You can translate documents and subtitles right on your computer through local Ollama, into any of 51 languages. Nothing is sent anywhere. Find Translate… in the AI menu and on right-click; models and defaults are in Settings → AI → Translation.",
-     "fr": "Vous pouvez traduire des documents et des sous-titres directement sur votre ordinateur grâce à Ollama en local, vers l'une des 51 langues. Rien n'est envoyé ailleurs. Traduire… se trouve dans le menu IA et au clic droit ; les modèles et les réglages par défaut sont dans Réglages → IA → Traduction.",
-     "es": "Puede traducir documentos y subtítulos directamente en su ordenador mediante Ollama local, a cualquiera de los 51 idiomas. No se envía nada a ningún sitio. Traducir… está en el menú IA y con el clic derecho; los modelos y los valores predeterminados están en Ajustes → IA → Traducción.",
-     "cs": "Dokumenty a titulky můžete přeložit přímo na svém počítači přes místní Ollamu, do kteréhokoli z 51 jazyků. Nic se nikam neodesílá. Přeložit… najdete v nabídce AI i po kliknutí pravým tlačítkem; modely a výchozí volby jsou v Nastavení → AI → Překlad.",
-     "pl": "Dokumenty i napisy można tłumaczyć bezpośrednio na swoim komputerze przez lokalną Ollamę, na dowolny z 51 języków. Nic nie jest nigdzie wysyłane. Przetłumacz… znajdziesz w menu AI i po kliknięciu prawym przyciskiem; modele i ustawienia domyślne są w Ustawienia → AI → Tłumaczenie."
+     "sk": "Dokumenty a titulky môžete preložiť priamo na svojom počítači cez lokálnu Ollamu, do ktoréhokoľvek z 51 jazykov. Nič sa nikam neposiela. Preložiť… nájdete v menu AI aj po pravom kliku; modely a predvolené voľby sú v Nastavenia → AI → Preklad. Preložiť… zvládne aj titulky z filmu (mkv; vyberiete stopu, výsledok je Film.sk.srt vedľa filmu) a text z PDF a obrázkov (výsledok je .txt).",
+     "en": "You can translate documents and subtitles right on your computer through local Ollama, into any of 51 languages. Nothing is sent anywhere. Find Translate… in the AI menu and on right-click; models and defaults are in Settings → AI → Translation. Translate… also handles subtitles inside a film (mkv; you pick the track, the result is Film.sk.srt next to the film) and the text of PDFs and images (the result is a .txt).",
+     "fr": "Vous pouvez traduire des documents et des sous-titres directement sur votre ordinateur grâce à Ollama en local, vers l'une des 51 langues. Rien n'est envoyé ailleurs. Traduire… se trouve dans le menu IA et au clic droit ; les modèles et les réglages par défaut sont dans Réglages → IA → Traduction. Traduire… gère aussi les sous-titres d'un film (mkv ; vous choisissez la piste, le résultat est Film.sk.srt à côté du film) et le texte des PDF et des images (le résultat est un .txt).",
+     "es": "Puede traducir documentos y subtítulos directamente en su ordenador mediante Ollama local, a cualquiera de los 51 idiomas. No se envía nada a ningún sitio. Traducir… está en el menú IA y con el clic derecho; los modelos y los valores predeterminados están en Ajustes → IA → Traducción. Traducir… también sirve para los subtítulos de una película (mkv; elige la pista y el resultado es Film.sk.srt junto a la película) y para el texto de PDF e imágenes (el resultado es un .txt).",
+     "cs": "Dokumenty a titulky můžete přeložit přímo na svém počítači přes místní Ollamu, do kteréhokoli z 51 jazyků. Nic se nikam neodesílá. Přeložit… najdete v nabídce AI i po kliknutí pravým tlačítkem; modely a výchozí volby jsou v Nastavení → AI → Překlad. Přeložit… zvládne i titulky z filmu (mkv; vyberete stopu, výsledkem je Film.sk.srt vedle filmu) a text z PDF a obrázků (výsledkem je .txt).",
+     "pl": "Dokumenty i napisy można tłumaczyć bezpośrednio na swoim komputerze przez lokalną Ollamę, na dowolny z 51 języków. Nic nie jest nigdzie wysyłane. Przetłumacz… znajdziesz w menu AI i po kliknięciu prawym przyciskiem; modele i ustawienia domyślne są w Ustawienia → AI → Tłumaczenie. Przetłumacz… obsługuje też napisy z filmu (mkv; wybierasz ścieżkę, wynikiem jest Film.sk.srt obok filmu) oraz tekst z PDF i obrazów (wynikiem jest .txt)."
     }
    },
    {
@@ -242,6 +264,42 @@
      "es": "Windows incluye ahora un menú Expulsar para quitar de forma segura memorias USB y discos desde la aplicación.",
      "cs": "Ve Windows přibyla nabídka Vysunout pro bezpečné odpojení USB disků a médií přímo z aplikace.",
      "pl": "W Windows pojawiło się menu Wysuń do bezpiecznego odłączania pendrive'ów i dysków prosto z aplikacji."
+    }
+   },
+   {
+    "title": {
+     "sk": "Cloudové úložiská cez rclone",
+     "en": "Cloud storage through rclone",
+     "fr": "Stockage cloud via rclone",
+     "es": "Almacenamiento en la nube con rclone",
+     "cs": "Cloudová úložiště přes rclone",
+     "pl": "Magazyny w chmurze przez rclone"
+    },
+    "text": {
+     "sk": "Súbor → Cloudové úložisko…: S3, OneDrive, Dropbox, Google Drive a (experimentálne) Proton Drive sa otvoria v paneli ako cloud://názov/ a kopírujú sa oboma smermi s overením kontrolným súčtom. Potrebný je program rclone (Pomocné nástroje).",
+     "en": "File → Cloud Storage…: S3, OneDrive, Dropbox, Google Drive and (experimental) Proton Drive open in a pane as cloud://name/ and copy both ways with checksum verification. It needs the rclone program (Helper Tools).",
+     "fr": "Fichier → Stockage cloud… : S3, OneDrive, Dropbox, Google Drive et (expérimental) Proton Drive s'ouvrent dans un panneau sous la forme cloud://nom/ et se copient dans les deux sens avec vérification par somme de contrôle. Le programme rclone est nécessaire (Outils auxiliaires).",
+     "es": "Archivo → Almacenamiento en la nube…: S3, OneDrive, Dropbox, Google Drive y (experimental) Proton Drive se abren en un panel como cloud://nombre/ y se copian en ambos sentidos con verificación por suma de comprobación. Hace falta el programa rclone (Herramientas auxiliares).",
+     "cs": "Soubor → Cloudové úložiště…: S3, OneDrive, Dropbox, Google Drive a (experimentálně) Proton Drive se otevřou v panelu jako cloud://název/ a kopírují se oběma směry s ověřením kontrolním součtem. Je potřeba program rclone (Pomocné nástroje).",
+     "pl": "Plik → Magazyn w chmurze…: S3, OneDrive, Dropbox, Google Drive i (eksperymentalnie) Proton Drive otwierają się w panelu jako cloud://nazwa/ i są kopiowane w obie strony z weryfikacją sumą kontrolną. Potrzebny jest program rclone (Narzędzia pomocnicze)."
+    }
+   },
+   {
+    "title": {
+     "sk": "Funkcie a doplnky",
+     "en": "Features and add-ons",
+     "fr": "Fonctions et modules",
+     "es": "Funciones y complementos",
+     "cs": "Funkce a doplňky",
+     "pl": "Funkcje i dodatki"
+    },
+    "text": {
+     "sk": "Nové okno Pomocník → Funkcie a doplnky ukáže, čo je pripravené, doplní chýbajúce programy (s presným príkazom a po vašom potvrdení) a vypne ponuky, ktoré nepotrebujete.",
+     "en": "The new Help → Features and Add-ons window shows what is ready, adds missing programs (with the exact command and only after you confirm) and turns off menus you do not need.",
+     "fr": "La nouvelle fenêtre Aide → Fonctions et modules montre ce qui est prêt, ajoute les programmes manquants (avec la commande exacte et après votre confirmation) et désactive les menus inutiles.",
+     "es": "La nueva ventana Ayuda → Funciones y complementos muestra qué está listo, añade los programas que faltan (con el comando exacto y tras su confirmación) y desactiva los menús que no necesita.",
+     "cs": "Nové okno Nápověda → Funkce a doplňky ukáže, co je připravené, doplní chybějící programy (s přesným příkazem a po vašem potvrzení) a vypne nabídky, které nepotřebujete.",
+     "pl": "Nowe okno Pomoc → Funkcje i dodatki pokazuje, co jest gotowe, dodaje brakujące programy (z dokładnym poleceniem i po Twoim potwierdzeniu) i wyłącza niepotrzebne menu."
     }
    }
   ]

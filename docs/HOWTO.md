@@ -37,6 +37,7 @@ Step-by-step recipes for common tasks.
 - [AI: Claude, ChatGPT, Gemini, Copilot and an AI agent](#ai-claude-chatgpt-gemini-copilot-and-an-ai-agent)
   - [Rsync Commander as a tool for AI (MCP)](#rsync-commander-as-a-tool-for-ai-mcp)
 - [Open an archive like a folder](#open-an-archive-like-a-folder)
+- [Features and add-ons](#features-and-add-ons)
 - [Helper tools](#helper-tools)
 - [Rename several items at once](#rename-several-items-at-once)
 - [Terminal in the open folder](#terminal-in-the-open-folder)
@@ -1076,7 +1077,9 @@ On Linux and Windows the command is `rscc mcp`. On a Mac it needs Python 3 (`bre
 
 The commander talks to whatever listens on `127.0.0.1:11434`, so on a computer shared with other users keep Ollama running yourself (another user could otherwise start a fake server there); nothing leaves the computer either way.
 
-- **Formats:** srt, vtt (numbers and times stay), txt, md, docx, odt, epub (formatting stays).
+- **Formats:** srt, vtt (numbers and times stay), txt, md, docx, odt, epub (formatting stays), plus the three below.
+- **Subtitles of a film (mkv, webm):** **Translate…** on a film lists its subtitle tracks; you pick one (by default the first text track in the source language, otherwise the first text track). Text tracks (SRT, ASS/SSA, WebVTT) can be translated; picture subtitles (PGS, VobSub) are listed but greyed out with the reason “picture subtitles cannot be translated”. The film is only read: the track is extracted into the private folder of the translation. The result is placed next to the film as `Film.sk.srt` (`.vtt` for WebVTT), the name players such as VLC, mpv, Plex or Jellyfin load by themselves; a partial result is `Film (sk, čiastočný).srt`, which is deliberately not loaded. ASS/SSA becomes SRT: text and timings stay, styles, positions and effects are dropped (a note says so). It needs MKVToolNix (`mkvmerge`, `mkvextract`); when it is missing you get the same offer as for the other film tools. Stop and resume work per track (`rscc translate Film.mkv --tracks` lists them, `--track N` picks one). mp4/m4v subtitles are not supported.
+- **PDF and images (png, jpg, tif, heic):** the text of the document is translated and the result is a text file next to the original, `name (sk).txt` (never a translated PDF); pages are separated by lines `--- 2 ---`. The text layer is used when there is one; scans and images go through the text recognition of the system (Vision on macOS, tesseract or Windows OCR elsewhere). Limits: 500 pages, 200 MB per PDF, 100 MB per image, 8 MB of text, 30 minutes of recognition; a password-protected PDF has to be unlocked first. `rscc` alone reads the text layer with pypdf or pdftotext and scans with tesseract.
 - **Result:** a new file next to the original, `name (sk).ext`; the original is never overwritten and a taken name gets a number.
 - **Install Ollama yourself** from [ollama.com](https://ollama.com), then download a model, for example `ollama pull translategemma:12b`. The app installs and downloads neither.
 - **Usage:** `rscc translate book.epub --to sk` (also `--from`, `--tone formal|informal`, `--model`, `--json`). `rscc translate --status` shows whether Ollama runs, which models are installed, the recommended model for the memory of this computer and a short note on every model.
@@ -1146,6 +1149,18 @@ the usual keys; the `..` row at the top leaves the archive.
   `brew install sevenzip`. Without it, Enter on an `.arj` opens it in its default app.
 - An archive inside an archive is not entered; copy it out first.
 
+## Features and add-ons
+
+The app can do a lot, and you do not have to use everything. **Help → Features and Add-ons…** (also in the app menu on the Mac, in the menu bar icon's menu, as a button in **Helper Tools**, and on the last card of the getting-started tips) opens one window with the features **grouped by what you want to do**: speech to text, file translation, PDF tools, films and subtitles, documents to PDF, archives, sending to a TV, text recognition, HEIC photos, USB sticks and disks (Linux), network disks and passwords (Linux) and the AI assistant. Groups that do not exist on your system (for example HEIC photos on the Mac) are not listed.
+
+Each group shows what it gives you in one sentence, whether it is **ready** or what is **missing**, the approximate download size where it is known, and the programs outside the app it uses with their licence where the project states it (none of them is part of the app). Then:
+
+- **Install** appears only where the system has a safe automatic way the app already uses: Homebrew in Terminal on the Mac, winget in a console window (and the whisper.cpp installer in Settings) on Windows, the system's password window with `apt` on Linux. It first shows you **the exact command**; nothing is installed until you confirm.
+- **How to do it by hand** lists the same command (or the program's own website, https only) for every missing part. Models (speech to text, translation) are never downloaded silently: **Model Settings…** leads to the Settings tab where you choose and download them.
+- **Show in menus** (groups that have menu items) turns the group's menu items and quick actions off – they are hidden, not just greyed out – so you get a simpler app. The setting is stored per computer; come back to this window to turn them on again.
+
+On Windows the installer has a page **What do you want to use?** with the same groups (all ticked by default). The installer installs nothing extra: it only remembers the choice; at the first start the app hides the groups you did not tick from its menus and, if you left some out, opens this window with your choices marked. Silent installs, the one-click update and winget do not show the page and never change your settings.
+
 ## Helper tools
 
 **Helper Tools…** in the app menu, in the menu bar icon's menu and in Settings lists the
@@ -1153,8 +1168,7 @@ tools the app relies on – rsync, ssh, tar, 7-Zip, Homebrew – and the optiona
 ffmpeg for speech to text and for video details in the info window; on Linux also udisks2, exfatprogs, dosfstools and ntfs-3g for erasing or renaming a stick, card or external disk) with what each
 is for, whether it is installed, and the command that installs it. Optional tools are not bundled – the app uses them
 only when they are installed. Run the command in Terminal and press
-**Check Again**. The window opens by itself once, on first launch, if something recommended
-is missing.
+**Check Again**. The window opens by itself once, on first launch, only if rsync or ssh is missing or too weak; everything optional is chosen in [Features and add-ons](#features-and-add-ons) instead.
 
 Each installed tool also shows its **version**. A tool below the minimum the app can work with (for example
 Ghostscript before 10.03.1, which has known holes in its safe mode) is flagged as too old. **Update** uses
@@ -1242,6 +1256,16 @@ Works with TVs and projectors that understand DLNA/UPnP and with Chromecast (als
 6. Press **Stop** when you are done. Until then the computer serves the files and stays awake; after Stop nothing listens any more.
 
 The operating system may ask to allow incoming connections (Mac: for Python; Windows: for the app). Allow it, otherwise the TV cannot fetch the file. On the Mac, casting needs Python 3 (`brew install python` or `xcode-select --install`).
+
+### What "Convert for TV" does for a Chromecast
+
+A Chromecast plays far less than a DLNA TV, so the app converts what it cannot play. The converted picture is always **H.264 High, 8-bit, at most 1920×1080** (smaller videos are not enlarged, 4K films are scaled down; above 60 frames per second the rate is capped, for 4K sources at 30) with **stereo AAC** sound; it needs ffmpeg. A 4K HDR film (HDR10, Dolby Vision, HLG) is turned into an ordinary SDR picture (BT.709). Chromecast models known to play 4K (Ultra, Google TV) may get an H.264/HEVC file in MP4 untouched, but converted files are always the safe 1080p, and an unknown model is treated as a plain Chromecast. The app measures the speed first; if the conversion would be slower than playing, it picks a faster setting (or the hardware encoder on a Mac) and says so in the status line. If ffmpeg lacks the `zscale` filter, the colours of HDR films may be a little less accurate (the status line tells you). The first audio track is sent; subtitles are not burned in.
+
+If the device refuses a file, the window shows "The device rejected the file", what was tried and what to do. A text log of every send (device, file name, the decision with the ffmpeg arguments, status changes, errors; never addresses with tokens) is saved, one file per send, the last 20 are kept:
+
+- Mac: `~/Library/Logs/RsyncCommander/cast/`
+- Linux: `~/.local/state/rsynccommander/logs/cast/`
+- Windows: `%LOCALAPPDATA%\Rsync Commander\Logs\cast\`
 
 ### Projector without a network
 
@@ -1512,6 +1536,64 @@ found a difference, code `4` that the server could not be reached.
 
 **Security.** File names, paths and messages that come from a server or from the engine are printed with
 control characters escaped as `\xNN`, so a crafted file name cannot drive your terminal.
+
+## Cloud storage (rclone)
+
+Rsync Commander can work with cloud storage through [rclone](https://rclone.org) (MIT licence). rclone is an **optional external tool**: the app does not bundle it, you install it yourself (macOS: `brew install rclone`; Windows: `winget install Rclone.Rclone`; Linux: your package manager or rclone.org), version 1.65 or newer. Services: S3 (any S3-compatible service), OneDrive, Dropbox, Google Drive and Proton Drive (**experimental**: rclone has that backend in beta).
+
+The app keeps **its own rclone configuration**, separate from your own `rclone.conf`. It is encrypted by rclone; the random password sits in the system keychain (Keychain, Secret Service, Credential Manager) and is passed to rclone only in the environment of the child process, never in arguments or logs. You always sign in yourself, in your browser: the app never sees your password. AI applications connected through `rscc mcp` have no access to the cloud.
+
+### In the window (Linux, Windows and macOS)
+
+On the Mac the same window is **Panel → Cloud Storage…** (next to *Connect to Server…*); on Linux and Windows it is **File → Cloud Storage…**. In the Mac app a pane in the cloud also has its own right-click menu (Open, Copy to the other pane (F5), New folder, Rename, Delete, Refresh), secret fields are masked and emptied after sending, and quitting the app while a cloud transfer runs asks first and then stops rclone cleanly. If rclone is missing, **Panel → Cloud Storage…** explains it and the **Helper Tools** window lists rclone with its version and an **Update** button.
+
+**File → Cloud Storage…** lists the storages that are set up (name and service). **Add…** asks for the service (S3, OneDrive, Dropbox, Google Drive, Proton Drive – the last one is marked *experimental*), a **name** for the storage and the details of the service:
+
+- **S3:** provider, server address (endpoint), region, access key and secret key (the secret key is masked and the field is emptied as soon as it is sent).
+- **OneDrive, Dropbox:** nothing is needed (optionally your own client_id and client_secret). The app shows *Sign in in the browser…* and opens the sign-in link in your browser; **Stop** cancels it and leaves nothing half-created. Only a link to this computer (`127.0.0.1` / `localhost`) is ever opened. If rclone asks a further question (for example which OneDrive drive to use), it appears as a choice window.
+- **Google Drive:** needs your own client_id and client_secret (see below); the window has a button that opens the Google Cloud Console.
+- **Proton Drive (experimental):** user name, password and, if you use it, the two-factor code. rclone has this backend in beta; do not keep the only copy of important files there.
+
+The name is yours to choose (letters, digits, `_` and `-`, 2 to 32 characters); the window proposes `onedrive`, `s3-2` and so on and tells you in a sentence when a name is not valid or already taken. **Remove…** asks for confirmation; the files in the cloud stay, only the app's access is removed. **Open in pane** (or a double click) shows the storage in the active pane.
+
+If rclone is missing, too old or not trustworthy, the menu item explains it, shows how to install it and has a button for **Helper Tools**, where rclone is listed with its version and an **Update** button.
+
+**Which rclone is trusted.** The app only runs an rclone that nobody else could have swapped. On macOS and Linux the file, every folder above it (up to `/`) and every link on the way must belong to you or to root, and nobody else may be able to write to the file or to its folder (a shared folder such as `/tmp` is accepted only as a higher level, never as the folder that holds rclone). On Windows the app cannot read file permissions, so it accepts only the places that are protected by default: `%ProgramFiles%`, `%ProgramFiles(x86)%` and your own profile (`%LOCALAPPDATA%`, `%USERPROFILE%`, which is where winget and Scoop put it). An rclone in a folder such as `C:\tools` is not accepted; move it to one of those places.
+
+**Limits.** If the app is killed hard (not closed), on Linux the rclone processes it started end with it; on macOS a running copy ends by itself about a second later, when rclone writes its next progress line to the closed pipe (checked); on Windows it may run to the end. An idle control interface (rcd) stays until you log out or restart on macOS and Windows – it is only reachable through a private socket (Windows: a local port, checked against the owning process) and a random one-time login. Names in the cloud that contain `\` are not shown (they would address a different object) and a local file with `\` in its name is not uploaded: rename it. On Windows, cloud names that Windows cannot store (`:`, `<>"|?*`, `CON`, `NUL`, `COM1`…, a trailing dot or space) are refused when downloading.
+
+### Working in the panes
+
+A storage is shown in a pane as `cloud://name/folder`; you can also type that address into the path field. The listing runs in the background and can be abandoned by navigating elsewhere; if a storage cannot be opened the pane returns to where it was and says why. Navigation, refresh, **New folder**, **Rename** and **Delete** work as on a server (delete asks for confirmation, is permanent, and a folder is removed with everything in it). The free space is shown where the service reports it.
+
+**F5** (or dragging) between a cloud pane and a local pane copies in both directions. It appears as a row in **Transfers** with bytes, percentage and speed and a **Stop** button, and ends with a line that says how it was verified: *verified by checksum*, or *only the size was verified – this service provides no checksums*. A mismatch is an error. If the target already contains an item you are asked: **Overwrite**, **Skip existing** or **Cancel** – nothing is overwritten silently. One cloud transfer runs at a time.
+
+The app refuses these with an explanatory sentence (never silently): move (F6), mirror and verify, cloud-to-cloud and cloud-to-server transfers, scheduled and saved transfers, favourites to cloud paths, and archives, quick actions, preview, editing and translation of cloud files. Copy the files to this computer first. Cloud locations are not restored when the app starts.
+
+### In the terminal
+
+`rscc cloud --help`; the pane address `cloud://name/path` is accepted everywhere, and `name:path` in `rscc cloud`:
+
+    rscc cloud add s3 mybucket --provider Minio --endpoint https://s3.example.org --access-key AKIA…     # the secret key is asked
+    rscc cloud add onedrive od                      # the browser opens, sign in, allow the access
+    rscc cloud ls od:Documents
+    rscc cloud copy ~/Photos/trip.jpg od:Pictures   # up; afterwards the checksums are compared
+    rscc cloud copy od:Pictures/trip.jpg ~/Downloads
+    rscc cloud mkdir|rename|delete …
+
+After copying, the checksums are compared where the service has them. Where it has none (or only for some files), the app says openly that only the size was verified. Not available yet: move, mirror, cloud-to-cloud copies and scheduled cloud transfers.
+
+### Google Drive needs your own client ID
+
+rclone's shared Google client_id is being retired in 2026, so every user needs an own one:
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com/), create a project (any name).
+2. *APIs & Services → Library*: find **Google Drive API** and enable it.
+3. *APIs & Services → OAuth consent screen*: choose *External*, fill in the app name and your e-mail, add yourself as a *test user* (or publish the app, otherwise the sign-in expires every 7 days).
+4. *Credentials → Create credentials → OAuth client ID*, type **Desktop app**. Copy the client ID and the client secret.
+5. In the app: *File → Cloud Storage… → Add…* → Google Drive, and paste the two values. In the terminal: `rscc cloud add drive gd --client-id … --client-secret …`.
+
+The client secret of a desktop application is not confidential in Google's own terms. The app passes it to rclone through rclone's authenticated control interface, so it does not appear in rclone's command line; only if you type it into an `rscc` command is it visible in that command's line.
 
 ## When something doesn't work
 

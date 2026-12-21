@@ -16,15 +16,51 @@ enum TranslateUI {
     static func begin(paths: [String], window: NSWindow?, done: @escaping ([String]) -> Void) {
         let files = paths.filter(Translate.isTranslatable)
         guard !files.isEmpty else { return }
+        let films = files.filter { Translate.source($0) == .film }
+        if films.count > Translate.maxFilms {
+            notice(L("Naraz sa dá preložiť najviac \(Translate.maxFilms) filmov."), L("Každý film má vlastný výber titulkov. Označte menej filmov."))
+            return
+        }
         TranslateController.shared.refresh(force: false) { status in
             guard status.isReady else {
                 showInstallHelp(status: status)
                 return
             }
-            let dialog = TranslateDialog(paths: files, status: status)
-            guard let options = dialog.run() else { return }
-            TranslateController.shared.enqueue(paths: files, options: options, done: done)
+            func open(_ listings: [String: TranslateController.TrackListing]) {
+                let dialog = TranslateDialog(paths: files, status: status, listings: listings)
+                guard let options = dialog.run() else { return }
+                TranslateController.shared.enqueue(paths: files, options: options, done: done)
+            }
+            guard !films.isEmpty else { return open([:]) }
+            // Titulky filmu sa najprv zistia (mkvmerge -J); bez MKVToolNix sa ponúkne doplnenie v Pomocných nástrojoch.
+            TranslateController.shared.loadTracks(paths: films) { listings in
+                if let missing = listings.values.first(where: { $0.missing }) {
+                    notice(L("Preklad súborov"), missing.message, offerTools: true)
+                    return
+                }
+                for film in films {
+                    let listing = listings[film] ?? .init()
+                    if !listing.tracks.contains(where: { $0.text }) {
+                        let name = (film as NSString).lastPathComponent
+                        notice(L("Preklad súborov"), listing.message.isEmpty
+                               ? L("„\(name)“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).") : listing.message)
+                        return
+                    }
+                }
+                open(listings)
+            }
         }
+    }
+
+    private static func notice(_ title: String, _ text: String, offerTools: Bool = false) {
+        let alert = NSAlert()
+        alert.messageText = title
+        alert.informativeText = text
+        alert.addButton(withTitle: "OK")
+        if offerTools { alert.addButton(withTitle: L("Pomocné nástroje…")) }
+        alert.alertStyle = .warning
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runKeyed() == .alertSecondButtonReturn { Dependencies.show() }
     }
 
     /// „Ako nainštalovať prekladač…“: Pomocné nástroje s čerstvým stavom Ollamy a modelu.
@@ -72,11 +108,59 @@ final class TranslateDialog: NSObject {
     private var pendingPaths: Set<String> = []   // súbory, od ktorých čakáme odpoveď pre aktuálny jazyk (každá platí raz)
     private var generation = 0   // číslo hľadania uložených prekladov; odpovede z prechádzajúceho jazyka sa zahodia
     private let partialButton = NSButton(title: L("Uložiť doterajší preklad…"), target: nil, action: nil)
+    private let listings: [String: TranslateController.TrackListing]
+    private var trackPopups: [String: NSPopUpButton] = [:]
+    private var pickedByUser: Set<String> = []
+    private let sourceNote = NSTextField(wrappingLabelWithString: "")
 
-    init(paths: [String], status: TranslateStatus) {
+    init(paths: [String], status: TranslateStatus, listings: [String: TranslateController.TrackListing] = [:]) {
         self.paths = paths
         self.status = status
+        self.listings = listings
         super.init()
+    }
+
+    /// Filmy v okne (poradie ako v označení).
+    private var films: [String] { paths.filter { Translate.source($0) == .film } }
+
+    /// Vybraná stopa filmu (nil, keď nie je).
+    private func chosenTrack(_ path: String) -> Translate.SubtitleTrack? {
+        guard let popup = trackPopups[path], let id = popup.selectedItem?.representedObject as? Int else { return nil }
+        return listings[path]?.tracks.first { $0.id == id }
+    }
+
+    /// Predvolené stopy podľa zdrojového a cieľového jazyka (len tam, kde používateľ nevybral sám).
+    private func refreshDefaultTracks() {
+        let sourceCode = source.selectedItem?.representedObject as? String
+        for path in films where !pickedByUser.contains(path) {
+            guard let popup = trackPopups[path], let tracks = listings[path]?.tracks,
+                  let id = Translate.defaultTrack(tracks, source: sourceCode, target: targetCode),
+                  let index = popup.itemArray.firstIndex(where: { ($0.representedObject as? Int) == id }) else { continue }
+            popup.selectItem(at: index)
+        }
+        showSourceNote()
+    }
+
+    /// Čo sa stane s filmom, PDF a obrázkom (a poznámka k ASS/SSA).
+    private func showSourceNote() {
+        var lines: [String] = []
+        if !films.isEmpty {
+            lines.append(L("Titulky vzniknú vedľa filmu (Film.sk.srt), prehrávač ich načíta sám. Film sa nezmení."))
+            if films.contains(where: { chosenTrack($0)?.isStyled == true }) {
+                lines.append(L("ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia."))
+            }
+        }
+        if paths.contains(where: { [.pdf, .image].contains(Translate.source($0)) }) {
+            lines.append(L("Preloží sa text dokumentu; výsledok bude textový súbor."))
+        }
+        sourceNote.stringValue = lines.joined(separator: "\n")
+        sourceNote.isHidden = lines.isEmpty
+    }
+
+    @objc private func trackChanged(_ sender: NSPopUpButton) {
+        if let path = trackPopups.first(where: { $0.value === sender })?.key { pickedByUser.insert(path) }
+        showSourceNote()
+        findSaved()
     }
 
     private var targetCode: String { (target.selectedItem?.representedObject as? String) ?? "en" }
@@ -161,10 +245,28 @@ final class TranslateDialog: NSObject {
             label.alignment = .right
             return [label, view]
         }
-        let grid = NSGridView(views: [row(L("Preložiť do"), target), row(L("Z jazyka"), source), row(L("Tón"), tone),
+        small(sourceNote)
+        var trackRows: [[NSView]] = []
+        for path in films {
+            let popup = NSPopUpButton()
+            popup.autoenablesItems = false
+            popup.lineBreakMode = .byTruncatingTail
+            for track in listings[path]?.tracks ?? [] {
+                popup.addItem(withTitle: track.title)
+                popup.lastItem?.representedObject = track.id
+                popup.lastItem?.isEnabled = track.text
+            }
+            popup.target = self
+            popup.action = #selector(trackChanged(_:))
+            trackPopups[path] = popup
+            let name = (path as NSString).lastPathComponent
+            trackRows.append(row(films.count == 1 ? L("Titulky filmu") : String(name.prefix(24)), popup))
+        }
+        let grid = NSGridView(views: [row(L("Preložiť do"), target), row(L("Z jazyka"), source)] + trackRows + [[NSGridCell.emptyContentView, sourceNote], row(L("Tón"), tone),
                                       row(L("Model"), model), [NSGridCell.emptyContentView, modelNote],
                                       [NSGridCell.emptyContentView, languageNote],
                                       row(L("Slovník (nepovinný)"), glossaryRow), [NSGridCell.emptyContentView, glossaryError]])
+        for popup in trackPopups.values { popup.widthAnchor.constraint(equalToConstant: 300).isActive = true }
         grid.rowSpacing = 8
         grid.columnSpacing = 10
         grid.column(at: 0).xPlacement = .trailing
@@ -192,6 +294,7 @@ final class TranslateDialog: NSObject {
         alert.addButton(withTitle: L("Zrušiť"))
         showModelNote()
         showLanguageNote()
+        refreshDefaultTracks()
         findSaved()
         NSApp.activate(ignoringOtherApps: true)
         let response = alert.runKeyed()
@@ -199,9 +302,11 @@ final class TranslateDialog: NSObject {
         connection = nil
         guard response == .alertFirstButtonReturn, let chosen = model.titleOfSelectedItem else { return nil }
         let resuming = isResuming
-        return TranslateOptions(target: targetCode, source: source.selectedItem?.representedObject as? String,
-                                tone: (tone.selectedItem?.representedObject as? String).flatMap { $0.isEmpty ? nil : $0 },
-                                model: chosen, glossary: glossaryPath, resume: resuming, resumable: Set(saved.keys))
+        var options = TranslateOptions(target: targetCode, source: source.selectedItem?.representedObject as? String,
+                                       tone: (tone.selectedItem?.representedObject as? String).flatMap { $0.isEmpty ? nil : $0 },
+                                       model: chosen, glossary: glossaryPath, resume: resuming, resumable: Set(saved.keys))
+        for path in films { if let track = chosenTrack(path) { options.tracks[path] = track.id } }
+        return options
     }
 
     private var isResuming: Bool { !saved.isEmpty && resumeYes.state == .on }
@@ -211,7 +316,10 @@ final class TranslateDialog: NSObject {
         showLanguageNote()
     }
 
-    @objc private func languageChanged() { showLanguageNote() }
+    @objc private func languageChanged() {
+        showLanguageNote()
+        refreshDefaultTracks()
+    }
 
     /// Upozornenie (nič neblokuje), keď model podľa svojej dokumentácie nepodporuje zdrojový alebo cieľový jazyk.
     private func showLanguageNote() {
@@ -294,6 +402,7 @@ final class TranslateDialog: NSObject {
 
     @objc private func targetChanged() {
         showLanguageNote()
+        refreshDefaultTracks()
         findSaved()
     }
 
@@ -301,7 +410,7 @@ final class TranslateDialog: NSObject {
     @objc private func savePartialClicked() {
         let code = targetCode
         for path in saved.keys.sorted() {
-            TranslateController.shared.savePartial(path: path, target: code) { _ in }
+            TranslateController.shared.savePartial(path: path, target: code, track: chosenTrack(path)?.id) { _ in }
         }
     }
 
@@ -328,7 +437,9 @@ final class TranslateDialog: NSObject {
         checkLabel.isHidden = false
         updateEnabled()
         for path in paths {
-            connection.send(["cmd": "saved", "path": path, "target": code, "state_dir": Translate.stateBase, "tag": generation])
+            var request: [String: Any] = ["cmd": "saved", "path": path, "target": code, "state_dir": Translate.stateBase, "tag": generation]
+            if let track = chosenTrack(path) { request["track"] = track.id }
+            connection.send(request)
         }
     }
 

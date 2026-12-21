@@ -61,7 +61,10 @@ import rsc_info  # „Informácie“ o súbore (Alt+Enter): údaje, počítanie 
 import rsc_pdf  # PDF nástroje bez Qt (strany, otočenie, heslo, zmenšenie); spoločné s `rscc pdf`
 import rsc_transcribe  # „Prepísať reč na text“: priebežne ukladaný prepis cez whisper.cpp (rovnaké jadro ako `rscc transcribe`)
 import rsc_translate  # „Preložiť…“: offline preklad súborov cez lokálnu Ollamu (rovnaké jadro ako `rscc translate`)
+import rsc_cloud  # cloudové úložiská cez rclone (rovnaké jadro ako `rscc cloud`), bez Qt
+import rsc_cloudui  # časti okna pre cloud bez Qt (výpis, kopírovanie, texty); testuje ich cloud_selftest.py
 import rsc_toolupdates  # verzie pomocných nástrojov, minimá a aktualizácia cez apt / winget (bez Qt)
+import rsc_features  # Funkcie a doplnky: skupiny funkcií, stav, príkazy a skrývanie položiek ponúk zo spoločného features.json (bez Qt)
 import rsc_mkv  # „Zvukové stopy a titulky…“ pre MKV: výber stôp (mkvmerge), titulky zvlášť (mkvextract)
 import rsc_cast  # „Poslať do TV alebo projektora“ (DLNA, Chromecast), spoločné s rscc a rscc_tui
 import rsc_tips  # tipy na začiatok a „Čo je nové“ (tips.json, rozhodovanie, spoločné s appkou pre macOS)
@@ -84,6 +87,8 @@ VERSION = "3.4.0"
 ON_WINDOWS = sys.platform == "win32"
 # Balík Flatpak (Flathub): aktualizácie robí Flathub, nie appka.
 IN_FLATPAK = os.path.exists("/.flatpak-info")
+# Súbor AppImage (GitHub, stránka vydaní): beží z pripojeného obrazu, nová verzia = nový súbor (appka sa sama nenahrádza).
+IN_APPIMAGE = rsc_paths.package_kind() == "appimage"
 
 
 def plain(text: str) -> str:
@@ -595,6 +600,8 @@ EN = {
     "GitHub neodpovedal. Skúste to neskôr alebo si pozrite stránku vydaní.": "GitHub did not answer. Try again later or look at the releases page.",
     "Otvoriť stránku vydaní": "Open Releases Page", "Máte najnovšiu verziu": "You have the latest version",
     "Aktualizácie inštaluje Flathub": "Updates come from Flathub",
+    "Máte verziu %s. Stiahnite nový súbor AppImage zo stránky vydania a nahraďte ním súbor, z ktorého appka beží. Nastavenia ostanú.":
+        "You have version %s. Download the new AppImage file from the release page and replace the file the app runs from with it. Your settings stay.",
     "Máte verziu %s. Rsync Commander z Flathubu aktualizuje Discover alebo Softvér, prípadne príkaz flatpak update.":
         "You have version %s. Rsync Commander from Flathub is updated by Discover or Software, or with the command flatpak update.",
     "Rsync Commander %s je aktuálny.": "Rsync Commander %s is up to date.", "Je dostupná verzia %s": "Version %s is available",
@@ -2290,6 +2297,70 @@ EN = {
     "Nič sa nezmení, kým to nepotvrdíte.": "Nothing changes until you confirm.",
     "Spustite ho v Termináli:": "Run it in a terminal:",
     "Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "This tool was not installed by a package manager, so it is not updated from here. The download page will open.",
+    "%d položiek s nevhodným názvom sa nezobrazilo": "%d items with an unsuitable name are not shown",
+    "/cesta, user@server:/cesta alebo cloud://názov/cesta": "/path, user@server:/path or cloud://name/path",
+    "Adresa servera (endpoint):": "Server address (endpoint):",
+    "Adresa v cloude nie je platná": "The cloud address is not valid",
+    "Ak appku ukončíte teraz, prenos sa preruší; nedokončený súbor ostane v cieli neúplný alebo sa nevytvorí. Originály ostanú bez zmeny.": "If you quit the app now, the transfer is interrupted; an unfinished file stays incomplete at the destination or is not created. The originals stay unchanged.",
+    "Ak sa prehliadač neotvoril, otvorte tento odkaz:": "If the browser did not open, open this link:",
+    "Balík z distribúcie býva starší, než appka potrebuje – vtedy použite rclone.org/downloads.": "The distribution package is often older than the app needs – in that case use rclone.org/downloads.",
+    "Cieľ už obsahuje položky": "The destination already contains items",
+    "Cloud": "Cloud",
+    "Cloud: kopírovanie (F5) cez rclone, po prenose sa overí kontrolným súčtom.": "Cloud: copying (F5) through rclone, verified by a checksum after the transfer.",
+    "Cloudové úložisko": "Cloud storage",
+    "Cloudové úložisko sa nedá otvoriť": "The cloud storage cannot be opened",
+    "Cloudové úložisko – otázka": "Cloud storage – question",
+    "Cloudové úložiská (S3, OneDrive, Dropbox, Google Drive, Proton Drive) fungujú cez program rclone (licencia MIT).": "Cloud storages (S3, OneDrive, Dropbox, Google Drive, Proton Drive) work through the rclone program (MIT licence).",
+    "Experimentálne: rclone má podporu Proton Drive ešte v beta verzii a môže prestať fungovať. Mimo skúšobného používania ju nepoužívajte na jediné kópie dôležitých súborov.": "Experimental: rclone's Proton Drive support is still in beta and may stop working. Beyond trying it out, do not use it for the only copies of important files.",
+    "Google Drive potrebuje vlastný client_id a client_secret (pozri postup vyššie).": "Google Drive needs your own client_id and client_secret (see the steps above).",
+    "Google zruší spoločný kľúč rclone, preto treba vlastný klient: v Google Cloud Console založte projekt, zapnite „Google Drive API“, nastavte obrazovku súhlasu OAuth a vytvorte klienta typu „Desktop app“. Jeho client_id a client_secret vložte sem. Postup krok za krokom je v návode (docs/HOWTO.sk.md).": "Google limits the shared rclone key, so you need your own client: in Google Cloud Console create a project, enable the “Google Drive API”, set up the OAuth consent screen and create a client of type “Desktop app”. Paste its client_id and client_secret here. The steps are in the guide (docs/HOWTO.md).",
+    "Inštalácia:": "Installation:",
+    "Kopírovanie do cloudu a z cloudu": "Copying to and from the cloud",
+    "Kopírovanie do cloudu alebo z cloudu ešte beží": "Copying to or from the cloud is still running",
+    "Kopírovať do druhého panela (F5)": "Copy to the other pane (F5)",
+    "Kopírovať: %s → %s": "Copy: %s → %s",
+    "Kód 2FA (ak ho máte):": "2FA code (if you have one):",
+    "Nič sa neskopírovalo – všetko už v cieli je.": "Nothing was copied – everything is already at the destination.",
+    "Názov úložiska: písmená, číslice, „_“ a „-“ (2 až 32 znakov).": "Storage name: letters, digits, “_” and “-” (2 to 32 characters).",
+    "Odstrániť úložisko": "Remove storage",
+    "Odstrániť úložisko „%s“ z appky?": "Remove the storage “%s” from the app?",
+    "Odstrániť…": "Remove…",
+    "Otvoriť Google Cloud Console": "Open Google Cloud Console",
+    "Otvoriť odkaz v prehliadači": "Open the link in the browser",
+    "Otvoriť v paneli": "Open in pane",
+    "Otvorí sa prehliadač, v ktorom sa prihlásite. Heslo nevidíme a nikde sa neukladá; appka dostane len prístupový token, ktorý je v zašifrovanom nastavení.": "A browser opens where you sign in. We never see the password and it is not stored; the app only receives an access token, which is kept in the encrypted settings.",
+    "Poskytovateľ:": "Provider:",
+    "Pracujem s cloudom…": "Working with the cloud…",
+    "Prenos do cloudu alebo z cloudu už beží. Počkajte, kým skončí, alebo ho zrušte v okne Prenosy.": "A transfer to or from the cloud is already running. Wait until it finishes or cancel it in the Transfers window.",
+    "Pridať": "Add",
+    "Pridať cloudové úložisko": "Add cloud storage",
+    "Pridať…": "Add…",
+    "Pridávam úložisko…": "Adding the storage…",
+    "Priečinok sa zmaže aj so všetkým, čo je v ňom.": "A folder is deleted together with everything in it.",
+    "Prihláste sa v prehliadači…": "Sign in in the browser…",
+    "Proton Drive (experimentálne)": "Proton Drive (experimental)",
+    "Prístupový kľúč:": "Access key:",
+    "Región:": "Region:",
+    "S3 (Amazon, MinIO, Wasabi, Cloudflare R2…)": "S3 (Amazon, MinIO, Wasabi, Cloudflare R2…)",
+    "Služba": "Service",
+    "Súbory v cloude ostanú. Odstráni sa len prístup k úložisku; na ďalšie použitie sa treba znova prihlásiť.": "The files in the cloud stay. Only the access to the storage is removed; to use it again you have to sign in again.",
+    "Súbory zostávajú v cloude; appka ich len zobrazuje a kopíruje (F5) medzi cloudom a týmto počítačom. Úložisko otvoríte v paneli ako cloud://názov/.": "The files stay in the cloud; the app only shows them and copies (F5) between the cloud and this computer. You open a storage in a pane as cloud://name/.",
+    "Tajný kľúč:": "Secret key:",
+    "V cieli už existuje:": "Already at the destination:",
+    "V cloude sa zmažú natrvalo:": "These will be permanently deleted in the cloud:",
+    "Veľkosť priečinkov v cloude appka nepočíta": "The app does not calculate folder sizes in the cloud",
+    "Vlastná aplikácia (voliteľné)": "Own application (optional)",
+    "Vyplňte používateľa aj heslo.": "Fill in both the user and the password.",
+    "Vyplňte prístupový aj tajný kľúč.": "Fill in both the access key and the secret key.",
+    "Z archívu sa do cloudu zatiaľ kopírovať nedá. Najprv ho rozbaľte.": "Copying from an archive to the cloud does not work yet. Extract it first.",
+    "Zatiaľ nie je nastavené žiadne úložisko. Pridajte ho tlačidlom Pridať…": "No storage is set up yet. Add one with the Add… button.",
+    "Zisťujem cloud…": "Checking the cloud…",
+    "alebo novší z rclone.org": "or a newer one from rclone.org",
+    "cloud": "cloud",
+    "cloudové úložiská (S3, OneDrive, Dropbox, Google Drive, Proton Drive; licencia MIT, appka ho len volá)": "cloud storage (S3, OneDrive, Dropbox, Google Drive, Proton Drive; MIT licence, the app only calls it)",
+    "napríklad onedrive": "for example onedrive",
+    "rclone %s": "rclone %s",
+    "výpis je skrátený": "the listing is truncated",
     "Preklad funguje so súbormi na tomto počítači": "Translation works with files on this computer",
     "Nie sú označené súbory na preklad": "No files to translate are selected",
     "Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt) alebo knihu (epub).": "Select subtitles (srt, vtt), text (txt, md), a document (docx, odt) or a book (epub).",
@@ -2315,6 +2386,51 @@ EN = {
     "Jazyky: nie sú známe (preklad sa nezakazuje)": "Languages: not known (translation is not blocked)",
     "Presný názov si overte v knižnici Ollamy (ollama.com/library); appka ho nevymýšľa.": "Check the exact name in the Ollama library (ollama.com/library); the app does not guess it.",
     "Jazyky:": "Languages:",
+    "Funkcie a doplnky": "Features and add-ons",
+    "Funkcie a doplnky…": "Features and Add-ons…",
+    "Vybrať funkcie…": "Choose features…",
+    "Tu si vyberiete, čo v appke chcete používať. Skupiny sú podľa toho, čo chcete robiť. Nič sa neinštaluje, kým sami nekliknete, a pred každou inštaláciou uvidíte presný príkaz.": "Here you choose what you want to use in the app. The groups follow what you want to do. Nothing is installed until you click, and before every installation you see the exact command.",
+    "model na prepis reči": "speech-to-text model",
+    "prekladový model": "translation model",
+    "zisťujem stav…": "checking status…",
+    "súčasť systému – nič netreba inštalovať": "part of the system – nothing to install",
+    "pripravené": "ready",
+    "nepovinné, chýba: %s": "optional, missing: %s",
+    "pozor: %s": "attention: %s",
+    "Programy mimo appky (nie sú jej súčasťou): %s": "Programs outside the app (not part of it): %s",
+    "licencia": "licence",
+    "Veľkosť sťahovania: %s": "Download size: %s",
+    "Ako na to ručne": "How to do it by hand",
+    "Skryť návod": "Hide guide",
+    "Nastavenia modelu…": "Model Settings…",
+    "Zobrazovať v ponukách": "Show in menus",
+    "v Termináli spustite": "run in Terminal",
+    "alebo stiahnite zo stránky": "or download from the page",
+    "stiahnite zo stránky": "download from the page",
+    "Model sa nesťahuje sám: otvorte Nastavenia modelu… a stiahnite ho tam.": "The model is never downloaded by itself: open Model Settings… and download it there.",
+    "Potom v tomto okne kliknite na Obnoviť.": "Then click Refresh in this window.",
+    "Nainštalovať: %s?": "Install: %s?",
+    "Spustia sa tieto príkazy:": "These commands will run:",
+    "Pri inštalácii ste vybrali: %s. Pri každej z týchto skupín kliknite na Nainštalovať.": "You chose during installation: %s. For each of these groups click Install.",
+    "Pri inštalácii ste nevybrali žiadnu skupinu: ponuky ostali skryté. Zapnete ich tu.": "You chose no group during installation: the menus stay hidden. Turn them on here.",
+    "vybrané pri inštalácii": "chosen during installation",
+    "Naraz sa dá preložiť najviac %d filmov.": "At most %d films can be translated at once.",
+    "Každý film má vlastný výber titulkov. Označte menej filmov.": "Each film has its own subtitle choice. Select fewer films.",
+    "„%s“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).": "“%s” has no text subtitles that can be translated (picture subtitles cannot be).",
+    "Čítam titulky filmu…": "Reading the film's subtitles…",
+    "vynútené": "forced",
+    "tento formát titulkov sa nedá preložiť": "this subtitle format cannot be translated",
+    "PDF je príliš veľké.": "The PDF is too large.",
+    "Obrázok je príliš veľký.": "The image is too large.",
+    "PDF má priveľa strán (najviac %d).": "The PDF has too many pages (at most %d).",
+    "Čítam text dokumentu…": "Reading the text of the document…",
+    "Rozpoznávam text, strana %d z %d…": "Recognizing text, page %d of %d…",
+    "Text dokumentu je príliš dlhý.": "The text of the document is too long.",
+    "Titulky filmu": "Film subtitles",
+    "Titulky vzniknú vedľa filmu (Film.sk.srt), prehrávač ich načíta sám. Film sa nezmení.": "The subtitles are created next to the film (Film.sk.srt); the player loads them by itself. The film is not changed.",
+    "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "ASS/SSA is converted to SRT: the text and timings stay, the styles are dropped.",
+    "Preloží sa text dokumentu; výsledok bude textový súbor.": "The text of the document is translated; the result is a text file.",
+    "Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami.": "Select subtitles (srt, vtt), text (txt, md), a document (docx, odt, pdf), a book (epub), an image, or a film (mkv) with subtitles.",
 }
 
 
@@ -2396,6 +2512,11 @@ rsc_mkv.human_size = lambda size: human_size(size)
 rsc_translate.T = T
 rsc_translate.human_size = lambda size: human_size(size)
 EN.update(rsc_translate.EN_TEXTS)   # hlásenia jadra prekladu (mimo katalógu okna)
+rsc_cloud.T = T
+rsc_cloudui.T = T
+rsc_cloudui.human_size = lambda size: human_size(size)
+EN.update(rsc_cloud.EN_TEXTS)       # hlásenia jadra cloudu (mimo katalógu okna)
+EN.update(rsc_cloudui.EN_TEXTS)
 rsc_transcribe.T = T
 EN.update(rsc_transcribe.EN_TEXTS)   # hlásenia jadra prepisu (mimo katalógu okna)
 # PDF logika je v rsc_pdf.py; tieto mená ostávajú pre okno, rýchle akcie a testy
@@ -2419,11 +2540,28 @@ def is_windows_local(path: str) -> bool:
 
 def local_path(path: str) -> str:
     """Lokálna cesta v tvare systému: na Windowse so spätnými lomkami (jadro ich vracia s obyčajnými)."""
-    return os.path.normpath(path) if ON_WINDOWS and not is_remote(path) else path
+    return os.path.normpath(path) if ON_WINDOWS and not is_remote(path) and not is_cloud(path) else path
+
+
+def cloud_remote_of(path: str) -> str | None:
+    """Meno úložiska z adresy cloud://MENO/… (alebo None); na rozpoznanie vstupu do iného úložiska."""
+    try:
+        return rsc_cloud.parse_address(path)[0]
+    except rsc_cloud.CloudError:
+        return None
+
+
+def is_cloud(path) -> bool:
+    """Adresa v cloudovom úložisku (cloud://MENO/cesta). Nie je to ani server (ssh), ani miestna cesta: nikdy nejde do rsyncu,
+    ssh ani do lokálnych funkcií systému súborov."""
+    return isinstance(path, str) and path[:8].lower() == "cloud://"
 
 
 def is_remote(path: str) -> bool:
-    """Rovnaké pravidlo ako rsync: dvojbodka pred prvou lomkou (a nie lokálna cesta)."""
+    """Rovnaké pravidlo ako rsync: dvojbodka pred prvou lomkou (a nie lokálna cesta). „cloud://…“ nie je server (inak by sa
+    „cloud“ pokladal za meno servera pre ssh)."""
+    if is_cloud(path):
+        return False
     if path[:8].lower() == "rsync://":
         return True
     if path.startswith(("/", "~", ".")):
@@ -2492,6 +2630,11 @@ def archive_root(path: str) -> str | None:
 
 
 def parent_of(path: str) -> str | None:
+    if is_cloud(path):
+        try:
+            return rsc_cloudui.parent_address(path)
+        except rsc_cloud.CloudError:
+            return None
     if is_remote(path):
         host, rest = split_remote(path)
         rest = rest.rstrip("/")
@@ -2515,6 +2658,8 @@ def parent_of(path: str) -> str | None:
 
 
 def child_of(path: str, name: str) -> str:
+    if is_cloud(path):
+        return rsc_cloudui.child_address(path, name)
     if is_remote(path):
         host, rest = split_remote(path)
         if rest in ("", "~"):
@@ -3954,6 +4099,58 @@ def app_settings() -> QSettings:
     return QSettings("rsync-commander", "rsync-commander")
 
 
+_FEATURES: dict = {}
+
+
+def features_data() -> dict:
+    """features.json (spoločný s macOS); načíta sa raz."""
+    if not _FEATURES:
+        _FEATURES.update(rsc_features.load())
+    return _FEATURES
+
+
+def features_hidden() -> set[str]:
+    return rsc_features.parse_hidden(app_settings().value(rsc_features.HIDDEN_SETTING, ""))
+
+
+def set_features_hidden(hidden: set[str]) -> None:
+    settings = app_settings()
+    settings.setValue(rsc_features.HIDDEN_SETTING, rsc_features.serialize_hidden(hidden))
+    settings.sync()
+    for window in list(WINDOWS):
+        window.apply_feature_menus()
+
+
+def feature_hidden(key: str) -> bool:
+    """Je položka ponuky s týmto kľúčom skrytá v okne Funkcie a doplnky? (Ponuky, pravé tlačidlo a rýchle akcie.)"""
+    return rsc_features.menu_hidden(features_data(), features_hidden(), key)
+
+
+def apply_installer_choice() -> list[str] | None:
+    """Windows: výber skupín z inštalátora (installer-features.txt v priečinku appky) sa použije raz: nevybrané skupiny s ponukami sa skryjú.
+    Vráti vybrané skupiny alebo None (nie je súbor, už použitý, poškodený – nič sa nemení). Tichá inštalácia a aktualizácia súbor nezapíše."""
+    if not ON_WINDOWS or not getattr(sys, "frozen", False):
+        return None
+    path = rsc_features.installer_file(os.path.dirname(sys.executable))
+    try:
+        info = os.stat(path)
+        with open(path, encoding="utf-8") as handle:
+            content = handle.read(4000)
+    except (OSError, UnicodeError, TypeError):
+        return None
+    token = rsc_features.installer_token(info.st_size, info.st_mtime_ns)
+    settings = app_settings()
+    if str(settings.value(rsc_features.INSTALLER_DONE, "")) == token:
+        return None
+    settings.setValue(rsc_features.INSTALLER_DONE, token)
+    chosen = rsc_features.parse_installer_choice(content, features_data(), "windows")
+    if chosen is None:
+        settings.sync()
+        return None
+    set_features_hidden((features_hidden() - set(chosen)) | rsc_features.hidden_after_choice(features_data(), chosen, "windows"))
+    return chosen
+
+
 def whisper_default_model() -> str | None:
     """Predvolený model z Nastavení (celá cesta, kľúč whisperModel); None = vybrať najlepší nainštalovaný."""
     try:
@@ -4372,7 +4569,7 @@ def transcribe_audio(paths: list[str]) -> list[str]:
                         raise RuntimeError(T("Na prepis formátu „%s“ cez whisper.cpp treba ffmpeg (Linux: sudo apt install ffmpeg, Windows: winget install Gyan.FFmpeg), alebo použite súbor WAV.")
                                            % os.path.splitext(path)[1][1:])
                     source = os.path.join(work, "audio.wav")
-                    whisper_run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-i", path_for_tools,
+                    whisper_run([ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file", "-format_whitelist", rsc_info.FFPROBE_FORMATS, "-i", path_for_tools,
                                  "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", source], work)
                 prefix = os.path.join(work, "out")
                 whisper_run([cli, "-m", model, "-l", "auto", "-otxt", "-of", prefix, "-np", "-f", source], work)
@@ -5713,7 +5910,8 @@ class Secrets:
             for service in (Secrets.SERVICE, Secrets.OLD_SERVICE):
                 code, output = Secrets._run(["search", "--all", "service", service])
                 accounts += re.findall(r"^attribute\.account = (.+)$", output, re.M) if code == 0 else []
-        return sorted({a for a in accounts if not a.startswith("ai-api:")})
+        # Heslo ku konfigurácii cloudu nie je heslo k serveru: v zozname uložených hesiel sa neukazuje a „zmazať všetky“ ho nezmaže.
+        return sorted({a for a in accounts if not a.startswith("ai-api:") and a != rsc_cloud.ACCOUNT})
 
     @staticmethod
     def delete_server_passwords() -> int:
@@ -5733,6 +5931,24 @@ class Secrets:
             return WindowsCredentials.delete(account)
         Secrets._run(["clear", "service", Secrets.OLD_SERVICE, "account", account])
         return Secrets._run(["clear", "service", Secrets.SERVICE, "account", account])[0] == 0
+
+
+class CloudKeys:
+    """Kľúčenka pre heslo ku konfigurácii cloudu: tá istá peňaženka a rovnaké pravidlá (zákaz uložených hesiel, secret-tool,
+    Správca poverení vo Windowse) ako pri heslách k serverom. Bez nej sa cloud nepoužije (nikdy nešifrovaná konfigurácia)."""
+
+    def get(self, account: str) -> str | None:
+        return Secrets.get(account) if Secrets.available() else None
+
+    def set(self, account: str, password: str) -> bool:
+        return Secrets.set(account, password) if Secrets.available() else False
+
+
+def make_cloud() -> "rsc_cloud.Cloud":
+    return rsc_cloud.Cloud(data_dir() / "cloud", CloudKeys())
+
+
+rsc_cloudui.set_factory(make_cloud)
 
 
 HOME_PREFIX = re.compile(r"^(?:/Users/[^/]+|/home/[^/]+|[A-Za-z]:[\\/]Users[\\/][^\\/]+)(?=$|[\\/])(.*)$")
@@ -5981,7 +6197,20 @@ class SelfUpdate:
     PREFIX = "rsc-update-"
     MAX_BYTES = 400_000_000
     SETUP_ARGS = ["/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/RELAUNCH"]
-    SETUP_NAME = re.compile(r"rsync-commander-[0-9]+(\.[0-9]+){1,3}-windows-x64-setup\.exe")
+    SETUP_NAME = re.compile(r"rsync-commander-[0-9]+(\.[0-9]+){1,3}-windows-(x64|arm64)-setup\.exe")
+
+    @staticmethod
+    def arch() -> str:
+        """Architektúra tohto zostavenia: "arm64" alebo "x64". Berie sa z procesu, nie z počítača: x64 appka bežiaca
+        emulovane na Windowse ARM64 sa aktualizuje na x64 (používateľ si zvolil toto zostavenie; na ARM64 prejde sám
+        stiahnutím ARM64 inštalátora), ARM64 appka na ARM64."""
+        machine = (os.environ.get("RSC_UPDATE_ARCH") if SelfUpdate._test() else None) or platform.machine()
+        return "arm64" if machine.lower() in ("arm64", "aarch64") else "x64"
+
+    @staticmethod
+    def manifest_key(arch: str | None = None) -> str:
+        """Kľúč inštalátora v manifeste: x64 zostal "windows" (staré appky ho hľadajú pod ním), ARM64 je "windows-arm64"."""
+        return "windows-arm64" if (arch or SelfUpdate.arch()) == "arm64" else "windows"
 
     @staticmethod
     def _test() -> bool:
@@ -6046,8 +6275,9 @@ class SelfUpdate:
             raise UpdateFailed(T("Aktualizáciu sa nepodarilo stiahnuť: %s") % error) from error
 
     @staticmethod
-    def verify(manifest: bytes, signature: bytes, key_hex: str) -> dict | None:
-        """Obsah manifestu, ak podpis sedí a údaje dávajú zmysel; inak None."""
+    def verify(manifest: bytes, signature: bytes, key_hex: str, arch: str | None = None) -> dict | None:
+        """Obsah manifestu, ak podpis sedí a údaje dávajú zmysel; inak None. Ak vydanie nemá inštalátor pre `arch`
+        (staršie vydania ARM64 nemajú), vráti sa "setup": None."""
         try:
             from cryptography.exceptions import InvalidSignature
             from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
@@ -6057,10 +6287,16 @@ class SelfUpdate:
         except (InvalidSignature, ValueError, ImportError, UnicodeDecodeError):
             return None
         version = data.get("version") if isinstance(data, dict) else None
-        setup = (data.get("files") or {}).get("windows") if isinstance(data, dict) else None
-        digest = (data.get("sha256") or {}).get("windows") if isinstance(data, dict) else None
-        if (data.get("app") != "rsync-commander" or not isinstance(version, str) or UpdateCheck.tag_version(version) != version
-                or not isinstance(setup, str) or not SelfUpdate.SETUP_NAME.fullmatch(setup)
+        key = SelfUpdate.manifest_key(arch)
+        setup = (data.get("files") or {}).get(key) if isinstance(data, dict) else None
+        digest = (data.get("sha256") or {}).get(key) if isinstance(data, dict) else None
+        if isinstance(data, dict) and data.get("app") == "rsync-commander" and isinstance(version, str) \
+                and UpdateCheck.tag_version(version) == version and setup is None and digest is None and key != "windows":
+            return {"version": version, "setup": None, "sha256": None}
+        wanted = f"-windows-{'arm64' if key == 'windows-arm64' else 'x64'}-setup.exe"
+        if (not isinstance(data, dict) or data.get("app") != "rsync-commander" or not isinstance(version, str)
+                or UpdateCheck.tag_version(version) != version or not isinstance(setup, str) or not setup.endswith(wanted)
+                or not SelfUpdate.SETUP_NAME.fullmatch(setup)
                 or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest)):
             return None
         return {"version": version, "setup": setup, "sha256": digest}
@@ -6076,6 +6312,8 @@ class SelfUpdate:
             raise UpdateFailed(T("Podpis aktualizácie nesedí – nič sa neinštaluje. Stiahnite si ju zo stránky vydania."))
         if not UpdateCheck.is_newer(info["version"], VERSION):
             raise UpdateFailed(T("Rsync Commander %s je aktuálny.") % VERSION)
+        if info["setup"] is None:
+            raise UpdateFailed(T("Toto vydanie nemá inštalátor pre túto architektúru – stiahnite si ho zo stránky vydania."))
         folder = Path(tempfile.mkdtemp(prefix=SelfUpdate.PREFIX))
         setup = folder / info["setup"]
         digest = hashlib.sha256()
@@ -6516,6 +6754,8 @@ class Pane(QWidget):
     ejectProbed = Signal(str, str, object)    # názov, koreň, (disk, zväzky) alebo None; z vlákna s lsblk
     ejectFinished = Signal(str, str, object)  # názov, druh, výsledok; z vlákna s udisksctl
     freeReady = Signal(str, object)   # cesta, voľné bajty (-1 = neznáme); príde z vlákna, ktoré sa pýtalo servera
+    cloudListed = Signal(int, object, str)   # poradie výpisu, výpis cloudu (alebo None), text chyby; príde z vlákna s výpisom
+    cloudFailed = Signal(str, str)           # adresa, text: prvý výpis cloudu zlyhal, panel sa vráti
 
     def __init__(self, window: "MainWindow", name: str) -> None:
         super().__init__()
@@ -6533,6 +6773,11 @@ class Pane(QWidget):
         self.loading = False
         self.error: str | None = None
         self.pending_select: set[str] = set()
+        # Cloud (rclone): poradie posledného výpisu, jeho zrušenie a či sa do cloudu práve vchádza (zlyhanie vráti panel späť).
+        self.cloud_run = 0
+        self.cloud_cancel: threading.Event | None = None
+        self.cloud_entering = False
+        self.cloud_total = -1
 
         def tool(icon: QIcon, tip: str, text: str = "") -> QToolButton:
             button = QToolButton()
@@ -6559,7 +6804,7 @@ class Pane(QWidget):
         connect = tool(QIcon.fromTheme("globe", QIcon.fromTheme("network-server")), T("Pripojiť sa k serveru alebo sieťovému priečinku"), "@")
         connect.clicked.connect(lambda: self.command.emit("connect"))
         self.path_field = QLineEdit()
-        self.path_field.setPlaceholderText(T("/cesta alebo user@server:/cesta"))
+        self.path_field.setPlaceholderText(T("/cesta, user@server:/cesta alebo cloud://názov/cesta"))
         self.path_field.returnPressed.connect(self._path_entered)
         filter_button = tool(QIcon.fromTheme("view-filter"), T("Filtrovať názvy v tomto priečinku (Ctrl+F)"), "≡")
         filter_button.clicked.connect(lambda: self.toggle_filter())
@@ -6609,6 +6854,7 @@ class Pane(QWidget):
         self.quickDone.connect(self._quick_done)
         self.splitChecked.connect(self._split_checked)
         self.freeReady.connect(self._free_ready)
+        self.cloudListed.connect(self._cloud_loaded)
         self.ejectProbed.connect(self._eject_probed)
         self.ejectFinished.connect(self._eject_finished)
         if ON_WINDOWS:
@@ -6714,12 +6960,17 @@ class Pane(QWidget):
         return is_remote(self.path)
 
     @property
+    def cloud(self) -> bool:
+        """Panel ukazuje cloudové úložisko (cloud://MENO/cesta): výpis a práca idú cez rclone, nič z toho nie je súbor tohto počítača."""
+        return is_cloud(self.path) and self.virtual is None
+
+    @property
     def archive(self) -> str | None:
-        return None if self.remote else archive_root(self.path)
+        return None if self.remote or is_cloud(self.path) else archive_root(self.path)
 
     @property
     def plain(self) -> bool:
-        return not self.remote and self.archive is None and self.virtual is None
+        return not self.remote and not is_cloud(self.path) and self.archive is None and self.virtual is None
 
     @property
     def is_virtual(self) -> bool:
@@ -6790,12 +7041,24 @@ class Pane(QWidget):
 
     def navigate(self, raw: str, select: set[str] | None = None, remember: bool = True) -> None:
         self.virtual = None
-        # Priečinok, ktorého názov sa končí medzerou, sa musí dať otvoriť: orezáva sa len to, čo ako priečinok neexistuje.
-        # Na sieťovú cestu (UNC, NFS…) sa kvôli tomu nesiaha: nedostupný server by zavesil okno; tá sa len orezáva.
-        target = raw.lstrip() if is_remote(raw.lstrip()) or (not touch_unsafe(os.path.expanduser(raw), None if ON_WINDOWS else system_mounts())
-                                                              and os.path.isdir(os.path.expanduser(raw))) else raw.strip()
-        if not is_remote(target):
-            target = os.path.normpath(os.path.expanduser(target)) if target else str(Path.home())
+        if is_cloud(raw.strip()):
+            # Cloud: adresa sa overí a zloží znova (nepriateľské „..“, prázdne meno…); zlá adresa sa nikde nepoužije.
+            try:
+                target = rsc_cloud.format_address(*rsc_cloud.parse_address(raw.strip()))
+            except rsc_cloud.CloudError as problem:
+                self.path_field.setText(self.path)
+                self.window_ref.warn(T("Adresa v cloude nie je platná"), str(problem))
+                return
+        else:
+            # Priečinok, ktorého názov sa končí medzerou, sa musí dať otvoriť: orezáva sa len to, čo ako priečinok neexistuje.
+            # Na sieťovú cestu (UNC, NFS…) sa kvôli tomu nesiaha: nedostupný server by zavesil okno; tá sa len orezáva.
+            target = raw.lstrip() if is_remote(raw.lstrip()) or (not touch_unsafe(os.path.expanduser(raw), None if ON_WINDOWS else system_mounts())
+                                                                  and os.path.isdir(os.path.expanduser(raw))) else raw.strip()
+            if not is_remote(target):
+                target = os.path.normpath(os.path.expanduser(target)) if target else str(Path.home())
+        self.cloud_entering = is_cloud(target) and (not is_cloud(self.path) or cloud_remote_of(target) != cloud_remote_of(self.path))
+        if not is_cloud(target):
+            self._cloud_abort()
         tab = self.tabs[self.tab_index]
         if remember and self.path and target != self.path:
             tab["back"].append(self.path)
@@ -6847,7 +7110,7 @@ class Pane(QWidget):
 
     def _mount_now(self, path: str) -> str:
         """Prípojný bod (vo Windowse koreň disku), na ktorom leží lokálna cesta alebo archív."""
-        if is_remote(path):
+        if is_remote(path) or is_cloud(path):
             return ""
         return pane_mount_of(archive_root(path) or path, None if ON_WINDOWS else system_mounts())
 
@@ -6864,7 +7127,7 @@ class Pane(QWidget):
         najbližší existujúci nadradený (pane_fallback) a povie to. Sieťové disky sa nechávajú tak, ako sú: spiaci
         server nie je zmiznutý disk – presunie sa len panel na sieťovom disku, ktorý už naozaj nie je pripojený.
         Vracia True, keď sa panel presunul."""
-        if self.jumping or self.virtual is not None or self.remote or not self.path or self.loaded_path != self.path:
+        if self.jumping or self.virtual is not None or self.remote or is_cloud(self.path) or not self.path or self.loaded_path != self.path:
             return False
         subject = self.archive or self.path
         mounts = None if ON_WINDOWS else system_mounts()
@@ -6958,6 +7221,9 @@ class Pane(QWidget):
             self.process = None
         if self.virtual is not None:
             self._load_virtual()
+            return
+        if is_cloud(self.path):
+            self._load_cloud()
             return
         self.load_attempt = attempt
         self.quiet, self.load_started = quiet, time.monotonic()
@@ -7069,6 +7335,126 @@ class Pane(QWidget):
         self.force_free = True   # po prenose alebo obnovení sa voľné miesto na serveri zistí znova
         self.load()
 
+    # Cloud (rclone)
+
+    def _cloud_abort(self) -> None:
+        """Zruší výpis cloudu, ktorý práve beží (rclone sa zastaví)."""
+        event, self.cloud_cancel = self.cloud_cancel, None
+        self.cloud_run += 1
+        if event is not None:
+            event.set()
+
+    def _load_cloud(self) -> None:
+        """Výpis cloudu na pozadí: okno nikdy nečaká na sieť; prechod inam výpis zruší."""
+        self._cloud_abort()
+        run, path = self.cloud_run, self.path
+        cancel = threading.Event()
+        self.cloud_cancel = cancel
+        self.loading, self.error, self.quiet = True, None, None
+        self.update_footer()
+
+        def work() -> None:
+            data, error = None, ""
+            try:
+                name, inner = rsc_cloud.parse_address(path)
+                cloud = rsc_cloudui.ready()
+                data = cloud.list_dir(name, inner, cancel)
+                data = {"entries": rsc_cloudui.listing_entries(name, inner, data), "skipped": data["skipped"], "truncated": data["truncated"]}
+            except rsc_cloud.Cancelled:
+                return
+            except rsc_cloud.CloudError as problem:
+                error = str(problem)
+            except Exception as problem:  # noqa: BLE001 – chyba vlákna sa ukáže v pätičke, nikdy nezhodí okno
+                error = type(problem).__name__
+            with contextlib.suppress(RuntimeError):   # okno medzitým zaniklo
+                self.cloudListed.emit(run, data, error)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _cloud_loaded(self, run: int, data, error: str) -> None:
+        if run != self.cloud_run or not is_cloud(self.path) or self.virtual is not None:
+            return
+        self.cloud_cancel = None
+        self.loading = False
+        entering, self.cloud_entering = self.cloud_entering, False
+        keep = self.pending_select or {e.name for e in self.selected_entries()}
+        if error or data is None:
+            self.error = rsc_cloudui.display_text(error or "?", 300)
+            if entering:
+                # Do cloudu sa nedá vojsť (rclone chýba, zlé heslo, úložisko neexistuje): panel sa vráti tam, kde bol.
+                failed = self.path
+                previous = next((p for p in reversed(self.back) if not is_cloud(p)), str(Path.home()))
+                while self.back and self.back[-1] != previous:
+                    self.back.pop()
+                if self.back:
+                    self.back.pop()
+                message = self.error
+                self.navigate(previous, remember=False)
+                self.cloudFailed.emit(failed, message)
+                return
+            self.model.set_entries([], parent_of(self.path), False)
+            self.pending_select = set()
+            self.update_footer()
+            self.loadFinished.emit()
+            return
+        entries = [Entry(item["name"], item["path"], item["dir"], item["size"], item["mtime"]) for item in data["entries"]]
+        self.model.set_entries(entries, parent_of(self.path), False)
+        self.table.sortByColumn(self.model.sort_column, self.model.sort_order)
+        self._select(keep)
+        self.pending_select = set()
+        self.cloud_note = ""
+        if data.get("skipped"):
+            self.cloud_note = T("%d položiek s nevhodným názvom sa nezobrazilo") % data["skipped"]
+        if data.get("truncated"):
+            self.cloud_note += (" · " if self.cloud_note else "") + T("výpis je skrátený")
+        self.update_footer()
+        self.loadFinished.emit()
+        self._refresh_cloud_free()
+
+    cloud_note = ""
+
+    def _refresh_cloud_free(self) -> None:
+        """Voľné miesto úložiska na pozadí (`rclone about`; nie každá služba ho hlási)."""
+        path = self.path
+        if self.free_remote[0] != path:
+            self.free_remote = (path, -1)
+        cancel = self.cloud_cancel
+
+        def work() -> None:
+            free = -1
+            try:
+                name, _inner = rsc_cloud.parse_address(path)
+                data = rsc_cloudui.ready().about(name)
+                if data and data.get("free") is not None:
+                    free = data["free"]
+            except Exception:  # noqa: BLE001 – bez údaju o mieste sa len nezobrazí
+                free = -1
+            with contextlib.suppress(RuntimeError):
+                self.freeReady.emit(path, free)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _cloud_context_menu(self, position) -> None:
+        """Pravý klik v cloude: len to, čo cloud vie (otvoriť priečinok, nový priečinok, premenovať, zmazať, kopírovať do druhého panela)."""
+        menu = QMenu(self)
+        rows = self.selected_entries()
+        single = len(rows) == 1
+        menu.addAction(T("Otvoriť")).setEnabled(single and rows[0].is_dir)
+        menu.actions()[-1].triggered.connect(lambda _=False: self.open_current())
+        copy = menu.addAction(T("Kopírovať do druhého panela (F5)"))
+        copy.setEnabled(bool(rows))
+        copy.triggered.connect(lambda _=False: self.command.emit("copy"))
+        menu.addSeparator()
+        make = menu.addAction(T("Nový priečinok"))
+        make.triggered.connect(lambda _=False: self.command.emit("mkdir"))
+        rename = menu.addAction(T("Premenovať"))
+        rename.setEnabled(single)
+        rename.triggered.connect(lambda _=False: self.command.emit("rename"))
+        delete = menu.addAction(T("Zmazať"))
+        delete.setEnabled(bool(rows))
+        delete.triggered.connect(lambda _=False: self.command.emit("delete"))
+        menu.addSeparator()
+        menu.addAction(T("Obnoviť")).triggered.connect(lambda _=False: self.reload())
+        menu.exec(self.table.viewport().mapToGlobal(position))
+
     def _refresh_remote_free(self) -> None:
         """Voľné miesto na serveri na pozadí; pätička sa doplní, až keď odpoveď príde (a panel je stále v tom priečinku)."""
         path, force = self.path, self.force_free
@@ -7113,6 +7499,11 @@ class Pane(QWidget):
             return
         parent = parent_of(self.path)
         if parent is None:
+            if is_cloud(self.path):
+                self.go_back()   # koreň úložiska nemá nadradený priečinok: späť tam, odkiaľ sa prišlo
+            return
+        if is_cloud(self.path):
+            self.navigate(parent, {rsc_cloud.parse_address(self.path)[1].rpartition("/")[2]})
             return
         name = os.path.basename(self.path.rstrip("/")) if not self.remote else os.path.basename(split_remote(self.path)[1].rstrip("/"))
         self.navigate(parent, {name})
@@ -7143,6 +7534,8 @@ class Pane(QWidget):
 
     @staticmethod
     def tab_title(path: str) -> str:
+        if is_cloud(path):
+            return rsc_cloudui.tab_title(path)
         if is_remote(path):
             host, rest = split_remote(path)
             return host if rest.strip("/") in ("", ".", "~") else os.path.basename(rest.rstrip("/"))
@@ -7382,8 +7775,9 @@ class Pane(QWidget):
         known = translate_status_peek()
         ready = known is None or known.get("state") == "ready"
         title = T("Preložiť (%d)…") % len(translate_files) if len(translate_files) > 1 else T("Preložiť…")
-        action = quick.addAction(title + ("" if ready else " " + T("(treba Ollamu a model)")))
-        action.setEnabled(ready)
+        no_ocr = any(translate_needs_ocr(p) for p in translate_files)   # obrázok sa bez rozpoznávania textu nedá prečítať
+        action = quick.addAction(title + ("" if ready else " " + T("(treba Ollamu a model)")) + (" " + T("(treba tesseract)") if no_ocr else ""))
+        action.setEnabled(ready and not no_ocr)
         action.triggered.connect(lambda _=False: self.quick_translate(translate_files))
         if not ready:
             quick.addAction(T("Ako nainštalovať prekladač…")).triggered.connect(lambda _=False: self.translate_install_help())
@@ -7393,6 +7787,10 @@ class Pane(QWidget):
         paths = [p for p in paths if is_translatable(p)]
         if not paths:
             return
+        films = [p for p in paths if translate_media_kind(p) == "mkv"]
+        if len(films) > 6:
+            plain_warning(self.window_ref, T("Preklad súborov"), T("Naraz sa dá preložiť najviac %d filmov.") % 6 + " " + T("Každý film má vlastný výber titulkov. Označte menej filmov."))
+            return
         if translate_status_cached() is None:
             self.flash(T("Kontrolujem, či beží Ollama…"))
         translate_status_async(self, lambda status: self._translate_ready(paths, status))
@@ -7401,7 +7799,38 @@ class Pane(QWidget):
         if status.get("state") != "ready":
             TranslateInstallDialog(self, status).exec()
             return
-        dialog = TranslateDialog(self, paths, status)
+        films = [p for p in paths if translate_media_kind(p) == "mkv"]
+        if not films:
+            self._translate_dialog(paths, status, {})
+            return
+        if not mkv_tools():   # MKVToolNix chýba: rovnaký postup ako pri úprave stôp (vysvetlenie, ponuka inštalácie)
+            offer_mkvtoolnix(self, lambda: None)
+            return
+        tools = translate_tools_dict()
+
+        def work() -> dict:
+            found: dict = {}
+            for film in films:
+                try:
+                    found[film] = rsc_translate.subtitle_tracks(film, tools)
+                except Exception as problem:  # noqa: BLE001 – chyba jedného filmu sa ukáže ako text
+                    found[film] = str(problem)
+            return found
+
+        def done(value) -> None:
+            listings = value if isinstance(value, dict) else {}
+            for film in films:
+                tracks = listings.get(film)
+                if not isinstance(tracks, list) or not any(t["text"] for t in tracks):
+                    reason = tracks if isinstance(tracks, str) else T("„%s“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).") % os.path.basename(film)
+                    plain_warning(self.window_ref, T("Preklad súborov"), reason)
+                    return
+            self._translate_dialog(paths, status, listings)
+        self.flash(T("Čítam titulky filmu…"))
+        run_in_thread(self, work, done)
+
+    def _translate_dialog(self, paths: list[str], status: dict, listings: dict) -> None:
+        dialog = TranslateDialog(self, paths, status, listings)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self.run_translate(paths, dialog.options())
@@ -7409,7 +7838,7 @@ class Pane(QWidget):
     def translate_install_help(self) -> None:
         translate_status_async(self, lambda status: TranslateInstallDialog(self, status).exec())
 
-    def save_partial_translation(self, path: str, code: str) -> None:
+    def save_partial_translation(self, path: str, code: str, track: int | None = None) -> None:
         """„Uložiť doterajší preklad…“: z uloženého stavu vznikne súbor „… (sk, čiastočný).…“ vedľa originálu; stav ostáva."""
         def done(value) -> None:
             if isinstance(value, Exception):
@@ -7420,7 +7849,7 @@ class Pane(QWidget):
                 self.load()
             self.footer.setText(T("Uložený doterajší preklad: %s") % os.path.basename(value))
             self.flash_timer.start(12000)
-        run_in_thread(self, lambda: translate_partial(path, code), done)
+        run_in_thread(self, lambda: translate_partial(path, code, track), done)
 
     def run_translate(self, paths: list[str], options: dict) -> None:
         """Jeden riadok v Prenosoch na súbor; súbory sa prekladajú po jednom (každý čaká na predchádzajúci). Po chybe sa zvyšok
@@ -7460,8 +7889,10 @@ class Pane(QWidget):
                     self.flash_timer.start(12000)
                 elif not result.get("cancelled"):
                     plain_warning(self.window_ref, T("Preklad súborov"), result.get("error") or "?")
+                    if result.get("missing_tool"):
+                        offer_mkvtoolnix(self.window_ref, lambda: None)
                 if result.get("resumable"):   # zastavený alebo zlyhaný preklad s uloženým stavom: dá sa uložiť doterajší výsledok
-                    task.extra_action = (T("Uložiť doterajší preklad…"), lambda p=path, c=result["resumable"]: self.save_partial_translation(p, c))
+                    task.extra_action = (T("Uložiť doterajší preklad…"), lambda p=path, c=result["resumable"], t=(own.get("tracks") or {}).get(path): self.save_partial_translation(p, c, t))
                     transfers_changed = getattr(self.window_ref.transfers, "changed", None)
                     if transfers_changed is not None:
                         transfers_changed.emit()
@@ -7755,6 +8186,9 @@ class Pane(QWidget):
 
     def compute_sizes(self) -> None:
         """Spočíta veľkosť označených priečinkov; bez označenia všetkých v paneli."""
+        if is_cloud(self.path):
+            self.flash(T("Veľkosť priečinkov v cloude appka nepočíta"))
+            return
         if self.archive:
             self.flash(T("Veľkosť priečinkov v archíve appka nepočíta"))
             return
@@ -7840,6 +8274,17 @@ class Pane(QWidget):
     def open_current(self) -> None:
         # Viac označených súborov: otvorí sa najviac 20 (v archíve 5), priečinky sa preskočia (ako na macOS).
         chosen = [e for e in self.selected_entries() if not e.is_parent]
+        if is_cloud(self.path):
+            entry = self.current_entry()
+            if entry is None:
+                return
+            if entry.is_parent:
+                self.go_up()
+            elif entry.is_dir:
+                self.navigate(entry.path)
+            else:
+                self.flash(rsc_cloudui.Refusals.open_file())
+            return
         if len(chosen) > 1 and not self.remote:
             files = [e for e in chosen if not e.is_dir]
             if self.archive:
@@ -7929,6 +8374,10 @@ class Pane(QWidget):
             parts.append(T("archív – len na čítanie"))
         if self.virtual is not None:
             parts.append(T("výsledky – Backspace späť do priečinka"))
+        if self.cloud:
+            parts.append(T("cloud"))
+            if self.cloud_note:
+                parts.append(self.cloud_note)
         self.footer.setText(" · ".join(parts))
 
     # Obľúbené
@@ -8015,7 +8464,7 @@ class Pane(QWidget):
             menu.addAction(T("Odobrať „%s“ z obľúbených") % current, lambda: Favorites.remove([self.path]))
         else:
             add = menu.addAction(T("Pridať „%s“ do obľúbených") % current, lambda: Favorites.add(self.path))
-            add.setEnabled(self.archive is None)
+            add.setEnabled(self.archive is None and not is_cloud(self.path))
         # Export a import sú v okne Upraviť obľúbené (ako na macOS).
         menu.addAction(T("Upraviť obľúbené…"), lambda: FavoritesDialog(self).exec())
 
@@ -8337,6 +8786,9 @@ class Pane(QWidget):
         elif clicked < 0:
             selection.clearSelection()
         self.activated.emit()
+        if is_cloud(self.path):
+            self._cloud_context_menu(position)
+            return
 
         def entry(title: str, action=None, enabled: bool = True) -> None:
             item = menu.addAction(title)
@@ -8370,7 +8822,8 @@ class Pane(QWidget):
         entry(T("Náhľad"), lambda: self.command.emit("preview"), enabled=not self.remote)
         entry(T("Informácie"), lambda: self.command.emit("info"))
         entry(T("Ukázať v správcovi súborov"), lambda: reveal_in_file_manager([e.path for e in rows]), enabled=not self.remote)
-        entry(T("Poslať do TV alebo projektora…"), lambda: self.command.emit("cast"))
+        if not feature_hidden("tv"):
+            entry(T("Poslať do TV alebo projektora…"), lambda: self.command.emit("cast"))
         entry(T("Spočítať veľkosť priečinka"), self.compute_sizes, enabled=any(e.is_dir for e in rows))
         entry(T("Čo zaberá miesto…"), lambda: self.command.emit("space_usage"))
         files = [e.path for e in rows if not e.is_dir]
@@ -8395,7 +8848,7 @@ class Pane(QWidget):
             action.setEnabled(not note and not (len(pdf_sources) == 1 and is_pdf(pdf_sources[0])))
             action.triggered.connect(lambda _=False: self.quick_pdf(pdf_sources))
             pdfs = [p for p in files if is_pdf(p)]
-            if pdfs:
+            if pdfs and not feature_hidden("pdf"):
                 sub = quick.addMenu("PDF")
                 suffix = f" ({len(pdfs)})" if len(pdfs) > 1 else ""
                 sub.addAction(T("Rozdeliť na strany") + suffix).triggered.connect(lambda _=False: self.quick_pdf_split(pdfs))
@@ -8409,7 +8862,7 @@ class Pane(QWidget):
                 sub.addAction(T("Zamknúť heslom…") + suffix).triggered.connect(lambda _=False: self.quick_pdf_dialog("lock", pdfs))
                 sub.addAction(T("Odomknúť…") + suffix).triggered.connect(lambda _=False: self.quick_pdf_dialog("unlock", pdfs))
             ocr_sources = [p for p in files if is_image(p) or is_pdf(p)]
-            if ocr_sources:
+            if ocr_sources and not feature_hidden("ocr"):
                 missing = not ocr_tool()
                 action = quick.addAction((T("Rozpoznať text (%d)") % len(ocr_sources) if len(ocr_sources) > 1 else T("Rozpoznať text"))
                                          + (" " + T("(treba tesseract)") if missing else ""))
@@ -8420,13 +8873,13 @@ class Pane(QWidget):
                 quick.addAction(T("Otočiť doľava")).triggered.connect(lambda _=False: self.quick_rotate(images, -90))
                 quick.addAction(T("Otočiť doprava")).triggered.connect(lambda _=False: self.quick_rotate(images, 90))
         audio = [p for p in files if is_audio(p)]
-        if self.plain and rows and audio:
+        if self.plain and rows and audio and not feature_hidden("transcribe"):
             if not pdf_sources:
                 quick.addSeparator()
             action = quick.addAction(T("Prepísať reč na text (%s)") % len(audio) if len(audio) > 1 else T("Prepísať reč na text"))
             action.triggered.connect(lambda _=False: self.quick_transcribe(audio))
         mkv_files = [p for p in files if rsc_mkv.is_mkv(p)]
-        if self.plain and mkv_files and len(mkv_files) == len(rows):
+        if self.plain and mkv_files and len(mkv_files) == len(rows) and not feature_hidden("mkv"):
             if not pdf_sources and not audio:
                 quick.addSeparator()
             if len(mkv_files) == 1:
@@ -8434,7 +8887,7 @@ class Pane(QWidget):
             else:
                 quick.addAction(T("Zvukové stopy a titulky (%d)…") % len(mkv_files)).triggered.connect(lambda _=False: self.quick_mkv_batch(mkv_files))
         translate_files = [p for p in files if is_translatable(p)]
-        if self.plain and translate_files and len(translate_files) == len(rows):
+        if self.plain and translate_files and len(translate_files) == len(rows) and not feature_hidden("translate"):
             self.add_translate_actions(quick, translate_files)
         if self.plain and 1 <= len(files) <= 2 and len(files) == len(rows):
             entry(T("Porovnať tieto dva súbory") if len(files) == 2 else T("Porovnať s druhým panelom"),
@@ -8442,7 +8895,7 @@ class Pane(QWidget):
         list_file = len(rows) == 1 and not rows[0].is_dir and Checksum.is_list_file(rows[0].name)
         entry(T("Overiť kontrolné súčty…") if list_file else T("Kontrolné súčty…"), lambda: self.command.emit("checksums"),
               enabled=bool(rows) and (not self.remote or any(not e.is_dir for e in rows)))
-        if AI.show_in_menu():
+        if AI.show_in_menu() and not feature_hidden("ai"):
             ai = menu.addMenu("AI")
             file_count = len(files)
             for title, name, enabled in ((T("Spýtať sa AI na označené súbory (%d)…") % file_count if file_count > 1 else T("Spýtať sa AI…"),
@@ -9104,6 +9557,8 @@ class Favorites:
 
     @staticmethod
     def add(path: str, name: str | None = None) -> bool:
+        if is_cloud(path):   # cloudové adresy sa medzi obľúbené zatiaľ nepridávajú
+            return False
         items = Favorites.load()
         if any(i["path"] == path for i in items):
             return False
@@ -21477,6 +21932,9 @@ class SettingsDialog(QDialog):
         elif tab == "translate":
             self.tabs.setCurrentWidget(self.ai_tabs)
             self.ai_tabs.setCurrentWidget(self.translate_tab)
+        elif tab == "whisper":
+            self.tabs.setCurrentWidget(self.ai_tabs)
+            self.ai_tabs.setCurrentWidget(self.whisper_tab)
         elif tab == "ai":
             self.tabs.setCurrentWidget(self.ai_tabs)
         close = QPushButton(T("Zavrieť"))
@@ -22096,7 +22554,24 @@ def translate_default_tone() -> str:
 
 
 def is_translatable(path: str) -> bool:
-    return os.path.splitext(path)[1].lower() in rsc_translate.EXTENSIONS
+    """Text, dokument, titulky, film (titulky z vybranej stopy), PDF a obrázok (text dokumentu)."""
+    return rsc_translate.is_supported(path)
+
+
+def translate_media_kind(path: str) -> str | None:
+    """„mkv“, „pdf“, „image“ alebo None (obyčajný text a dokumenty)."""
+    return rsc_translate.media.media_kind(path)
+
+
+def translate_tools_dict() -> dict:
+    """MKVToolNix pre preklad titulkov z filmu (prázdny slovník, keď chýba)."""
+    tools = mkv_tools()
+    return {"mkvmerge": tools[0], "mkvextract": tools[1]} if tools else {}
+
+
+def translate_needs_ocr(path: str) -> bool:
+    """Obrázok sa bez rozpoznávania textu prečítať nedá (PDF s textovou vrstvou áno)."""
+    return translate_media_kind(path) == "image" and not ocr_tool()
 
 
 def translate_status_now() -> dict:
@@ -22226,16 +22701,73 @@ def translate_howto_url() -> str:
             + (".md#preklad-súborov-bez-internetu" if LANG_CODE in ("sk", "cs") else ".md#offline-file-translation"))
 
 
-def translate_state_path(source: str, code: str) -> Path:
-    """Súbor s rozpracovaným prekladom: podľa cesty zdroja (hash) a cieľového jazyka."""
-    key = hashlib.sha256(os.path.abspath(source).encode("utf-8", "surrogateescape")).hexdigest()[:32]
-    return data_dir() / "translate" / f"{key}-{re.sub(r'[^a-z0-9-]', '', code)}.json"
+def translate_state_path(source: str, code: str, track: int | None = None) -> Path:
+    """Súbor s rozpracovaným prekladom: podľa cesty zdroja (hash), cieľového jazyka a pri filme aj stopy (jadro: state_path)."""
+    return Path(rsc_translate.state_path(str(data_dir()), source, code, track))
 
 
-def translate_saved(source: str, code: str) -> dict | None:
+def translate_track_title(track: dict) -> str:
+    """Text položky výberu stopy: „1 · en · English (SubRip/SRT) · vynútené“; vypnutá stopa nesie dôvod. Texty sú z cudzieho súboru:
+    len obyčajný text."""
+    parts = [str(track["id"]), str(track.get("lang") or "und"),
+             (f"{track['name']} ({track['codec']})" if track.get("name") else str(track.get("codec") or ""))]
+    if track.get("forced"):
+        parts.append(T("vynútené"))
+    if not track.get("text"):
+        parts.append(track.get("reason") or T("tento formát titulkov sa nedá preložiť"))
+    return " · ".join(p for p in parts if p)
+
+
+def translate_document_pages(path: str, kind: str, cancel, source: str | None, report) -> list[str]:
+    """Text strán PDF alebo obrázka pre preklad. Linux: jadro (pypdf alebo pdftotext, tesseract; výstupy ohraničené). Windows a HEIC:
+    to isté ako „Rozpoznať text“ v okne (systémové rozpoznávanie, čítač obrázkov Qt), strana po strane so zrušením a stropmi."""
+    media = rsc_translate.media
+
+    def note(text: str) -> None:
+        report(0, text)
+    if not ON_WINDOWS and os.path.splitext(path)[1].lower() != ".heic":
+        return media.document_pages(path, kind, cancel, source, LANG_CODE, note)
+    try:
+        if os.path.getsize(path) > (media.MAX_PDF_BYTES if kind == "pdf" else media.MAX_IMAGE_BYTES):
+            raise rsc_translate.TranslateError(T("PDF je príliš veľké.") if kind == "pdf" else T("Obrázok je príliš veľký."))
+        if kind == "pdf" and rsc_pdf.pdf_page_count(path) > media.MAX_PAGES:
+            raise rsc_translate.TranslateError(T("PDF má priveľa strán (najviac %d).") % media.MAX_PAGES)
+        note(T("Čítam text dokumentu…"))
+        with tempfile.TemporaryDirectory(prefix="rsc-ocr-") as folder:
+            if kind == "pdf":
+                pages = ocr_pdf_pages(path, folder)
+            else:
+                png = os.path.join(folder, "image.png")
+                ocr_flatten(read_image(path), png)
+                pages = [(None, png)]
+            texts: list[str] = []
+            total = 0
+            wanted = sum(1 for _, png in pages if png)
+            done = 0
+            for text, png in pages:
+                if cancel.is_set():
+                    raise rsc_translate.Cancelled(T("Zrušené."))
+                if png:
+                    done += 1
+                    note(T("Rozpoznávam text, strana %d z %d…") % (done, wanted))
+                    text = ocr_images([png])[0]
+                total += len(text.encode("utf-8", "replace"))
+                if total > media.MAX_TEXT_BYTES * 2:
+                    raise rsc_translate.TranslateError(T("Text dokumentu je príliš dlhý."))
+                texts.append(text)
+            return texts
+    except RuntimeError as error:
+        if isinstance(error, rsc_translate.TranslateError):
+            raise
+        raise rsc_translate.TranslateError(str(error)) from None
+    except media.MediaError as error:
+        raise rsc_translate.TranslateError(str(error)) from None
+
+
+def translate_saved(source: str, code: str, track: int | None = None) -> dict | None:
     """Uložený rozpracovaný preklad tohto súboru do tohto jazyka (zdroj sa nesmel zmeniť), inak None. Číta a počíta hash celého
     zdroja: volať len z vlákna na pozadí. Stav so zmeneným zdrojom sa zmaže."""
-    path = translate_state_path(source, code)
+    path = translate_state_path(source, code, track)
     if not path.exists():
         return None
     try:
@@ -22250,10 +22782,10 @@ def translate_saved(source: str, code: str) -> dict | None:
     return state if state.get("target") == code and 0 < done < len(state["translations"]) else None
 
 
-def translate_partial(path: str, code: str) -> str:
+def translate_partial(path: str, code: str, track: int | None = None) -> str:
     """Uloží doterajší preklad súboru do jazyka `code` ako „… (sk, čiastočný).…“ (vo vlákne; stav ostáva, dá sa pokračovať)."""
     engine = rsc_translate
-    state_file = translate_state_path(path, code)
+    state_file = translate_state_path(path, code, track)
     engine.prepare_state_folder(str(state_file.parent))
     state = engine.load_state(str(state_file), path)
     return engine.Job(path, code, state=state).save_partial()
@@ -22276,11 +22808,15 @@ def translate_one(path: str, options: dict, report, cancel) -> dict:
     saved = ""
     try:
         code = engine.normalize_language(options["target"])[0]
-        state_file = translate_state_path(path, code)
+        track = (options.get("tracks") or {}).get(path)
+        state_file = translate_state_path(path, code, track)
         engine.prepare_state_folder(str(state_file.parent))
         state = engine.load_state(str(state_file), path) if options.get("resume") else None
+        kind = translate_media_kind(path)
+        pages = translate_document_pages(path, kind, cancel, options.get("source"), report) if kind in ("pdf", "image") and state is None else None
         job = engine.Job(path, options["target"], options.get("source"), options.get("tone"), options.get("model"),
-                         glossary=options.get("glossary"), state=state, autosave=str(state_file))   # stav sa ukladá po každej požiadavke
+                         glossary=options.get("glossary"), state=state, autosave=str(state_file),   # stav sa ukladá po každej požiadavke
+                         track=track, pages=pages, tools=translate_tools_dict(), cancel=cancel, notify=lambda text: report(0, text), ui=LANG_CODE)
 
         def progress(done: int, total: int, last: str) -> None:
             percent = min(99, done * 100 // max(1, total))
@@ -22308,7 +22844,7 @@ def translate_one(path: str, options: dict, report, cancel) -> dict:
                              if saved else T("Zrušené – nedokončený súbor sa zmazal"))}
         message = str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}"
         return {"ok": False, "cancelled": False, "paths": [], "warnings": [], "error": message + (" " + saved if saved else ""),
-                "resumable": job.code if saved else ""}
+                "resumable": job.code if saved else "", "missing_tool": isinstance(problem, engine.ToolMissing)}
     with contextlib.suppress(OSError):
         os.remove(state_file)
     warnings = [job.warning] if job.warning else []
@@ -22386,10 +22922,13 @@ class TranslateInstallDialog(QDialog):
 class TranslateDialog(QDialog):
     """Okno „Preložiť…“: cieľový a zdrojový jazyk, tón, model, slovník a (ak je) pokračovanie rozpracovaného prekladu."""
 
-    def __init__(self, parent: QWidget, paths: list[str], status: dict) -> None:
+    def __init__(self, parent: QWidget, paths: list[str], status: dict, listings: dict | None = None) -> None:
         super().__init__(parent)
         self.paths = paths
         self.status = status
+        self.listings = listings or {}
+        self.track_boxes: dict[str, QComboBox] = {}
+        self.picked_by_user: set[str] = set()
         self.glossary: dict | None = None
         self.glossary_path = ""
         self.setWindowTitle(T("Preložiť súbory (%d)") % len(paths) if len(paths) > 1 else T("Preložiť súbor"))
@@ -22441,6 +22980,22 @@ class TranslateDialog(QDialog):
         self.model.currentIndexChanged.connect(self.show_model_note)
         form.addRow(T("Preložiť do"), self.target)
         form.addRow(T("Z jazyka"), self.source)
+        films = [p for p in paths if translate_media_kind(p) == "mkv"]
+        for film in films:   # každý film má vlastný výber textovej stopy titulkov; obrazové sú vypnuté s dôvodom
+            box = QComboBox()
+            box.setMinimumContentsLength(30)
+            for track in self.listings.get(film) or []:
+                box.addItem(translate_track_title(track), track["id"])
+                if not track["text"]:
+                    box.model().item(box.count() - 1).setEnabled(False)
+            box.activated.connect(lambda _i=0, film=film: (self.picked_by_user.add(film), self.show_source_note(), self.find_saved()))
+            self.track_boxes[film] = box
+            form.addRow(T("Titulky filmu") if len(films) == 1 else os.path.basename(film)[:24], box)
+        self.source_note = QLabel()
+        self.source_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.source_note.setWordWrap(True)
+        self.source_note.setStyleSheet("color: palette(mid);")
+        form.addRow("", self.source_note)
         form.addRow(T("Tón"), self.tone)
         form.addRow(T("Model"), self.model)
         form.addRow("", self.model_note)
@@ -22500,10 +23055,46 @@ class TranslateDialog(QDialog):
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
+        self.source.currentIndexChanged.connect(lambda _i=0: self.refresh_default_tracks())
+        self.target.currentIndexChanged.connect(lambda _i=0: self.refresh_default_tracks())
         self.show_model_note()
         self.show_language_note()
+        self.refresh_default_tracks(search=False)
         self.find_saved()
         self.resize(520, 10)
+
+    def chosen_track(self, path: str) -> dict | None:
+        box = self.track_boxes.get(path)
+        if box is None or box.currentIndex() < 0:
+            return None
+        return next((t for t in self.listings.get(path) or [] if t["id"] == box.currentData()), None)
+
+    def refresh_default_tracks(self, search: bool = True) -> None:
+        """Predvolené stopy podľa zdrojového a cieľového jazyka (len tam, kde používateľ nevybral sám); keď sa niektorá zmení,
+        uložené preklady sa hľadajú znova (patria ku stope)."""
+        changed = False
+        for path, box in self.track_boxes.items():
+            if path in self.picked_by_user:
+                continue
+            wanted = rsc_translate.media.default_track(self.listings.get(path) or [], self.source.currentData(), self.target.currentData())
+            if wanted is not None and box.currentData() != wanted:
+                box.setCurrentIndex(max(0, box.findData(wanted)))
+                changed = True
+        self.show_source_note()
+        if changed and search:
+            self.find_saved()
+
+    def show_source_note(self) -> None:
+        """Čo sa stane s filmom, PDF a obrázkom (a poznámka k ASS/SSA)."""
+        lines = []
+        if self.track_boxes:
+            lines.append(T("Titulky vzniknú vedľa filmu (Film.sk.srt), prehrávač ich načíta sám. Film sa nezmení."))
+            if any((self.chosen_track(p) or {}).get("codec_id") in ("S_TEXT/ASS", "S_TEXT/SSA") for p in self.track_boxes):
+                lines.append(T("ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia."))
+        if any(translate_media_kind(p) in ("pdf", "image") for p in self.paths):
+            lines.append(T("Preloží sa text dokumentu; výsledok bude textový súbor."))
+        self.source_note.setText("\n".join(lines))
+        self.source_note.setVisible(bool(lines))
 
     def show_language_note(self) -> None:
         """Upozornenie (nič neblokuje), keď vybraný model podľa svojej dokumentácie nepodporuje zdrojový alebo cieľový jazyk."""
@@ -22569,12 +23160,13 @@ class TranslateDialog(QDialog):
         self.check_label.show()
         self.update_enabled()
         paths = list(self.paths)
+        tracks = {p: (self.chosen_track(p) or {}).get("id") for p in self.track_boxes}
 
         def work() -> dict:
             found: dict[str, dict] = {}
             for path in paths:
                 try:
-                    state = translate_saved(path, code)
+                    state = translate_saved(path, code, tracks.get(path))
                 except Exception:  # noqa: BLE001 – poškodený stav len nenaponúkne pokračovanie
                     state = None
                 if state:
@@ -22605,13 +23197,14 @@ class TranslateDialog(QDialog):
         """Uloží doterajší preklad každého rozpracovaného súboru ako „… (sk, čiastočný).…“; stav ostáva (Pokračovať ďalej funguje)."""
         code = self.target.currentData()
         paths = list(self.saved)
+        tracks = {p: (self.chosen_track(p) or {}).get("id") for p in self.track_boxes}
         self.partial_button.setEnabled(False)
 
         def work() -> list:
             made = []
             for path in paths:
                 try:
-                    made.append(translate_partial(path, code))
+                    made.append(translate_partial(path, code, tracks.get(path)))
                 except Exception as problem:  # noqa: BLE001 – chyba jedného súboru nezastaví ostatné
                     made.append(problem)
             return made
@@ -22637,7 +23230,8 @@ class TranslateDialog(QDialog):
     def options(self) -> dict:
         """Voľby pre `translate_one`; `resume` platí len pre súbory, ktoré majú uložený stav (zoznam `saved`)."""
         return {"target": self.target.currentData(), "source": self.source.currentData(), "tone": self.tone.currentData(),
-                "model": self.model.currentData(), "glossary": self.glossary, "resume": self.resuming(), "resumable": set(self.saved)}
+                "model": self.model.currentData(), "glossary": self.glossary, "resume": self.resuming(), "resumable": set(self.saved),
+                "tracks": {p: t["id"] for p in self.track_boxes if (t := self.chosen_track(p))}}
 
 
 class TranslateSettingsTab(QWidget):
@@ -22831,7 +23425,7 @@ def translate_tools() -> list[dict]:
         wait = T("zisťujem…")
         return [{"name": "Ollama", "purpose": T("program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)"),
                  "found": wait, "hint": "", "bulk": False},
-                {"name": T("Prekladový model"), "purpose": T("preklad súborov bez internetu; %s") % wait, "found": wait, "hint": "", "bulk": False}]
+                {"id": "model:translate", "name": T("Prekladový model"), "purpose": T("preklad súborov bez internetu; %s") % wait, "found": wait, "hint": "", "bulk": False}]
     running = status.get("state") != "not_running"
     found = None
     if program:
@@ -22844,7 +23438,7 @@ def translate_tools() -> list[dict]:
     return [
         {"name": "Ollama", "purpose": T("program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)"),
          "found": found, "hint": hint, "bulk": False},
-        {"name": T("Prekladový model"),
+        {"id": "model:translate", "name": T("Prekladový model"),
          "purpose": T("preklad súborov bez internetu; %s") % translate_hardware_line(status),
          "found": ", ".join(str(m["installed_as"]) for m in models) or (", ".join(str(n) for n in status["installed"][:3]) if status.get("installed") else None),
          "warning": T(best["note"]) if best and best.get("tier") == "lowest" and len(models) == 1 else None,
@@ -22884,6 +23478,7 @@ class TipsDialog(QDialog):
         self.dots.setTextFormat(Qt.TextFormat.PlainText)
         for widget in (self.icon, self.heading, self.body, self.dots):
             layout.addWidget(widget)
+        self.open_features = False   # posledná karta s akciou „features“: človek klikol na „Vybrať funkcie…“
         row = QHBoxLayout()
         self.skip = QPushButton(T("Preskočiť"))
         self.back = QPushButton(T("Naspäť"))
@@ -22901,6 +23496,8 @@ class TipsDialog(QDialog):
 
     def go(self, step: int) -> None:
         if self.index + step >= len(self.cards):
+            if self.cards[self.index].get("action") == "features":
+                self.open_features = True
             self.accept()
             return
         self.index = max(0, self.index + step)
@@ -22916,8 +23513,13 @@ class TipsDialog(QDialog):
         self.dots.setText(" ".join("●" if i == self.index else "○" for i in range(count)) if count > 1 else "")
         last = self.index == count - 1
         self.back.setEnabled(self.index > 0)
-        self.next.setText(T("Hotovo") if last else T("Ďalej"))
-        self.skip.setVisible(not last)
+        offers_features = last and card.get("action") == "features"
+        # Posledná karta s ponukou funkcií: „Vybrať funkcie…“ (hlavné tlačidlo) a „Hotovo“ namiesto Preskočiť.
+        self.next.setText(T("Vybrať funkcie…") if offers_features else (T("Hotovo") if last else T("Ďalej")))
+        self.skip.setText(T("Hotovo") if offers_features else T("Preskočiť"))
+        self.skip.setVisible(not last or offers_features)
+
+    features_shown = False   # na tomto štarte sa už otvorilo okno Funkcie a doplnky (z poslednej karty tipov)
 
     @staticmethod
     def seen_key() -> str:
@@ -22927,7 +23529,12 @@ class TipsDialog(QDialog):
     def show_tour(parent: QWidget) -> None:
         cards = rsc_tips.load()["tour"]
         if cards:
-            TipsDialog(parent, cards, T("Tipy na začiatok")).exec()
+            dialog = TipsDialog(parent, cards, T("Tipy na začiatok"))
+            dialog.exec()
+            if dialog.open_features:
+                # Až po zavretí tipov, nikdy cez ne.
+                TipsDialog.features_shown = True
+                FeaturesDialog(parent).exec()
 
     @staticmethod
     def show_whats_new(parent: QWidget) -> None:
@@ -22997,7 +23604,7 @@ class DependenciesDialog(QDialog):
                     warning = T("funguje s obmedzeniami, odporúča sa 3.1 alebo novší")
                 rsync = f"{match.group(0).split()[-1]} – {rsync}"
         return [
-            {"name": T("Jadro rsynccommander"), "purpose": T("výpis priečinkov, archívy a prenosy – bez neho okno nič neprenesie"),
+            {"id": "core", "name": T("Jadro rsynccommander"), "purpose": T("výpis priečinkov, archívy a prenosy – bez neho okno nič neprenesie"),
              "found": ENGINE, "hint": "./scripts/linux/build.sh && ./scripts/linux/install.sh"},
             {"name": "rsync", "purpose": T("kopírovanie, presun, zrkadlenie a overenie – jadro appky"), "found": rsync,
              "warning": warning, "hint": "sudo apt install rsync", "path": rsync_path},
@@ -23028,6 +23635,8 @@ class DependenciesDialog(QDialog):
              "hint": T("whisper.cpp z balíka distribúcie alebo https://github.com/ggml-org/whisper.cpp, alebo pip install openai-whisper – modely sa spravujú v Nastavenia → AI → Prepis reči"), "bulk": False},
             {"name": "ffmpeg", "purpose": T("prevod zvuku a videa pre Prepísať reč na text"), "found": whisper_tool("ffmpeg"),
              "hint": "sudo apt install ffmpeg"},
+            {"name": "rclone", "purpose": T("cloudové úložiská (S3, OneDrive, Dropbox, Google Drive, Proton Drive; licencia MIT, appka ho len volá)"),
+             "found": rsc_cloudui.rclone_found(), "hint": "sudo apt install rclone  (" + T("alebo novší z rclone.org") + ")", "bulk": False},
             {"name": "MKVToolNix", "purpose": T("zvukové stopy a titulky v MKV (rýchla akcia Zvukové stopy a titulky…)"),
              "found": (mkv_tools() or (None,))[0], "hint": "sudo apt install mkvtoolnix"},
             *translate_tools(),
@@ -23050,7 +23659,7 @@ class DependenciesDialog(QDialog):
                       if os.path.isfile(p)), None)
         reinstall = T("preinštalujte Rsync Commander")
         return [
-            {"name": T("Jadro rsynccommander"), "purpose": T("výpis priečinkov, archívy a prenosy – bez neho okno nič neprenesie"),
+            {"id": "core", "name": T("Jadro rsynccommander"), "purpose": T("výpis priečinkov, archívy a prenosy – bez neho okno nič neprenesie"),
              "found": ENGINE, "hint": reinstall},
             {"name": "rsync", "purpose": T("kopírovanie, presun, zrkadlenie a overenie – jadro appky"), "found": found("rsync"),
              "hint": reinstall},
@@ -23062,7 +23671,7 @@ class DependenciesDialog(QDialog):
             {"name": "HEIC", "purpose": T("fotky HEIC v rýchlych akciách (konverzia do JPEG, PNG a PDF; na Windowse len čítanie)"),
              "found": T("rozšírenia Windowsu") if windows_heic() else None,
              "hint": "Microsoft Store: HEIF Image Extensions, HEVC Video Extensions"},
-            {"name": "PDF", "purpose": T("spájanie súborov PDF v rýchlej akcii Vytvoriť PDF"), "found": pdf_merge_tool(),
+            {"id": "pdfmerge", "name": "PDF", "purpose": T("spájanie súborov PDF v rýchlej akcii Vytvoriť PDF"), "found": pdf_merge_tool(),
              "hint": reinstall},
             {"name": "Ghostscript", "purpose": T("zmenšenie PDF v rýchlej akcii PDF (licencia AGPL; appka ho len volá, nepribaľuje)"),
              "found": ghostscript_tool(), "hint": "winget install ArtifexSoftware.GhostScript"},
@@ -23072,6 +23681,8 @@ class DependenciesDialog(QDialog):
              "hint": T("Nastavenia → AI → Prepis reči → Nainštalovať whisper.cpp (modely sa spravujú tam)"), "bulk": False},
             {"name": "ffmpeg", "purpose": T("prevod zvuku a videa pre Prepísať reč na text"), "found": whisper_tool("ffmpeg"),
              "hint": "winget install Gyan.FFmpeg"},
+            {"name": "rclone", "purpose": T("cloudové úložiská (S3, OneDrive, Dropbox, Google Drive, Proton Drive; licencia MIT, appka ho len volá)"),
+             "found": rsc_cloudui.rclone_found(), "hint": "winget install Rclone.Rclone", "bulk": False},
             {"name": "MKVToolNix", "purpose": T("zvukové stopy a titulky v MKV (rýchla akcia Zvukové stopy a titulky…)"),
              "found": (mkv_tools() or (None,))[0], "hint": "winget install -e --id MoritzBunkus.MKVToolNix"},
             *translate_tools(),
@@ -23102,6 +23713,9 @@ class DependenciesDialog(QDialog):
         self.install = buttons.addButton(T("Nainštalovať chýbajúce"), QDialogButtonBox.ButtonRole.ActionRole)
         self.install.setAutoDefault(False)
         self.install.clicked.connect(self.install_missing)
+        features = buttons.addButton(T("Funkcie a doplnky…"), QDialogButtonBox.ButtonRole.ActionRole)
+        features.setAutoDefault(False)
+        features.clicked.connect(self.open_features)
         self.ffmpeg_button = buttons.addButton(T("Nainštalovať ffmpeg"), QDialogButtonBox.ButtonRole.ActionRole)
         self.ffmpeg_button.setAutoDefault(False)
         self.ffmpeg_button.clicked.connect(self.install_ffmpeg)
@@ -23132,13 +23746,30 @@ class DependenciesDialog(QDialog):
         self.resize(560, 10)
         self.fill()
 
+    def open_features(self) -> None:
+        """Z Pomocných nástrojov do okna Funkcie a doplnky (jedno okno naraz: tieto sa najprv zavrú)."""
+        parent = self.parent()
+        self.done(0)
+        if parent is not None:
+            QTimer.singleShot(0, lambda: FeaturesDialog(parent).exec())
+
+    # Jadro appky: len tieto riadky môžu pri prvom spustení samy otvoriť prehľad. Všetko ostatné (voliteľné programy a modely)
+    # rieši okno Funkcie a doplnky, ktoré ponúka posledná karta tipov – dve okná nikdy naraz.
+    CORE_IDS = ("core", "rsync", "ssh")
+
+    @staticmethod
+    def core_problem(tools: list[dict]) -> bool:
+        """Jadro (core, rsync, ssh) chýba alebo je slabé (stará verzia, openrsync): toto sa pri prvom spustení nesmie prehliadnuť."""
+        return any((not t["found"] or t.get("warning")) and rsc_features.row_id(t) in DependenciesDialog.CORE_IDS for t in tools)
+
     @staticmethod
     def check_at_first_launch(parent: QWidget) -> None:
+        """Volá sa až po zavretí okna Funkcie (jeho exec() je modálny), takže dve okná naraz nie sú; jadro sa preto vždy skontroluje."""
         settings = Favorites.settings()
         if settings.value("dependenciesShown") is not None:
             return
         settings.setValue("dependenciesShown", True)
-        if any(not t["found"] or t.get("warning") for t in DependenciesDialog.tools()):
+        if DependenciesDialog.core_problem(DependenciesDialog.tools()):
             DependenciesDialog(parent).exec()
 
     @staticmethod
@@ -23400,11 +24031,814 @@ class DependenciesDialog(QDialog):
         self.body.addWidget(more)
 
 
+def features_states(rows: list[dict]) -> dict[str, dict]:
+    """Stavy nástrojov z riadkov tabuľky Pomocných nástrojov (id riadka, alias Office → LibreOffice); „zisťujem…“ sa nepočíta ako nájdené."""
+    wait = T("zisťujem…")
+    aliases = features_data().get("aliases", {})
+    return {rsc_features.row_id(row, aliases): {"found": bool(row.get("found")) and row.get("found") != wait, "warning": bool(row.get("warning"))}
+            for row in rows}
+
+
+def features_part_title(item_id: str) -> str:
+    return {"model:transcribe": T("model na prepis reči"), "model:translate": T("prekladový model")}.get(item_id, item_id)
+
+
+def features_status_text(state: dict | None) -> str:
+    """Jedna veta o stave skupiny (obyčajný text)."""
+    if state is None:
+        return T("zisťujem stav…")
+    names = lambda ids: ", ".join(features_part_title(i) for i in ids)  # noqa: E731
+    optional = "; " + T("nepovinné, chýba: %s") % names(state["optional_missing"]) if state["optional_missing"] else ""
+    if state["state"] == "builtin":
+        return T("súčasť systému – nič netreba inštalovať")
+    if state["state"] == "ready":
+        return T("pripravené") + optional
+    if state["state"] == "attention":
+        return T("pozor: %s") % names(state["warnings"]) + optional
+    return T("chýba: %s") % names(state["missing"]) + optional
+
+
+def features_guide_lines(steps: list[dict], state: dict, brew_missing: bool = False) -> list[tuple[str, str]]:
+    """Návod „Ako na to ručne“: riadky (text, adresa https alebo ""); text je preložený, adresa sa v okne ukáže ako odkaz."""
+    lines: list[tuple[str, str]] = []
+    for step in steps:
+        head = "• " + step["tool"] + (" (" + T("nepovinné") + ")" if step["optional"] else "") + ": "
+        if step["command"]:
+            line = head + T("v Termináli spustite") + " " + step["command"]
+            lines.append((line + (" " + T("alebo stiahnite zo stránky") if step["url"] else ""), step["url"]))
+        else:
+            lines.append((head + (T("stiahnite zo stránky") if step["url"] else "") , step["url"]))
+    if any(item.startswith("model:") for item in state["missing"]):
+        lines.append(("• " + T("Model sa nesťahuje sám: otvorte Nastavenia modelu… a stiahnite ho tam."), ""))
+    lines.append((T("Potom v tomto okne kliknite na Obnoviť."), ""))
+    return lines
+
+
+class FeaturesDialog(QDialog):
+    """Funkcie a doplnky: karty skupín funkcií (podľa toho, čo chce človek robiť): stav, licencie programov mimo appky, tlačidlo
+    Nainštalovať (len tam, kde existuje bezpečný spôsob; vždy najprv presný príkaz a až po potvrdení), návod ručne a vypínač
+    „Zobrazovať v ponukách“. Modely sa nikdy nesťahujú potichu: tlačidlo vedie do Nastavení. `preselect`: skupiny vybrané v inštalátore."""
+
+    def __init__(self, parent: QWidget | None, preselect: list[str] | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(T("Funkcie a doplnky"))
+        self.preselect = list(preselect or [])
+        self.expanded: set[str] = set()
+        self.rows: list[dict] = []
+        self.states: dict | None = None
+        self.queue: list[list[str]] = []
+        self.install_process: subprocess.Popen | None = None
+        self.install_qprocess: QProcess | None = None
+        self.body = QVBoxLayout()
+        self.body.setSpacing(10)
+        holder = QWidget()
+        holder.setLayout(self.body)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(holder)
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        refresh = buttons.addButton(T("Obnoviť"), QDialogButtonBox.ButtonRole.ActionRole)
+        refresh.setAutoDefault(False)
+        refresh.clicked.connect(self.fill)
+        helpers = buttons.addButton(T("Pomocné nástroje…"), QDialogButtonBox.ButtonRole.ActionRole)
+        helpers.setAutoDefault(False)
+        helpers.clicked.connect(lambda: DependenciesDialog(self).exec())
+        buttons.rejected.connect(self.reject)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        layout.addWidget(scroll, 1)
+        layout.addWidget(buttons)
+        self.resize(660, 640)
+        self.poll = QTimer(self)
+        self.poll.setInterval(2000)
+        self.poll.timeout.connect(self._poll)
+        self.recheck = QTimer(self)
+        self.recheck.setInterval(300)
+        self.recheck.timeout.connect(self._recheck)
+        self.fill()
+
+    def done(self, result: int) -> None:
+        self.poll.stop()
+        self.recheck.stop()
+        super().done(result)
+
+    def platform(self) -> str:
+        return rsc_features.platform_name(sys.platform)
+
+    def fill(self) -> None:
+        """Stav nástrojov z tých istých riadkov ako Pomocné nástroje (aby sa okná nikdy nerozchádzali)."""
+        self.rows = DependenciesDialog.tools()
+        self.states = features_states(self.rows)
+        if translate_checking() and not self.recheck.isActive():
+            self.recheck.start()   # stav Ollamy sa zisťuje na pozadí: karta sa doplní, hneď ako je známy
+        self.render()
+
+    def _recheck(self) -> None:
+        if not translate_checking():
+            self.recheck.stop()
+            self.fill()
+
+    def plan_for(self, group: dict, state: dict) -> dict:
+        platform = self.platform()
+        return rsc_features.install_plan(group, features_data(), platform, state,
+                                         apt_installer=apt_installer() if platform == "linux" else None,
+                                         winget=ffmpeg_install_command if platform == "windows" else None)
+
+    def render(self) -> None:
+        while self.body.count():
+            item = self.body.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+        data, platform, hidden = features_data(), self.platform(), features_hidden()
+        intro = QLabel(T("Tu si vyberiete, čo v appke chcete používať. Skupiny sú podľa toho, čo chcete robiť. Nič sa neinštaluje, kým sami nekliknete, a pred každou inštaláciou uvidíte presný príkaz."))
+        intro.setWordWrap(True)
+        intro.setTextFormat(Qt.TextFormat.PlainText)
+        self.body.addWidget(intro)
+        groups = rsc_features.groups_for(data, platform)
+        titles = {g["id"]: rsc_features.text(g["title"], LANG_CODE) for g in groups}
+        if self.preselect:
+            chosen = [titles[i] for i in self.preselect if i in titles]
+            note = QLabel(T("Pri inštalácii ste vybrali: %s. Pri každej z týchto skupín kliknite na Nainštalovať.") % ", ".join(chosen) if chosen
+                          else T("Pri inštalácii ste nevybrali žiadnu skupinu: ponuky ostali skryté. Zapnete ich tu."))
+            note.setWordWrap(True)
+            note.setTextFormat(Qt.TextFormat.PlainText)
+            self.body.addWidget(note)
+            groups = sorted(groups, key=lambda g: g["id"] not in self.preselect)   # vybrané hore (poradie inak ostáva)
+        for group in groups:
+            self.body.addWidget(self.card(group, data, platform, hidden))
+        self.body.addStretch(1)
+
+    def card(self, group: dict, data: dict, platform: str, hidden: set[str]) -> QFrame:
+        state = rsc_features.group_state(group, data, platform, self.states) if self.states is not None else None
+        frame = QFrame()
+        frame.setFrameShape(QFrame.Shape.StyledPanel)
+        column = QVBoxLayout(frame)
+        column.setSpacing(4)
+        mark, color = {"ready": ("✓", "#2e9e4f"), "builtin": ("✓", "#2e9e4f"), "attention": ("!", "#e0a030"), "missing": ("✗", "#e5484d")}.get(
+            state["state"] if state else "", ("…", "gray"))
+        title = QLabel(f"<span style='color:{color}; font-size:14pt'>{mark}</span> <b>{html.escape(rsc_features.text(group['title'], LANG_CODE))}</b>"
+                       + (f" <span style='color:gray'>({html.escape(T('vybrané pri inštalácii'))})</span>" if group["id"] in self.preselect else ""))
+        title.setTextFormat(Qt.TextFormat.RichText)
+        column.addWidget(title)
+
+        def line(text: str, gray: bool = False) -> QLabel:
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setTextFormat(Qt.TextFormat.PlainText)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            if gray:
+                label.setStyleSheet("color: gray")
+            return label
+        column.addWidget(line(rsc_features.text(group["summary"], LANG_CODE), gray=True))
+        column.addWidget(line(features_status_text(state)))
+        outside = [item for item in rsc_features.licence_line(group, data, platform)]
+        if outside:
+            named = ", ".join(f"{o['tool']} – {T('licencia')} {o['license']}" if o["license"] else o["tool"] for o in outside)
+            column.addWidget(line(T("Programy mimo appky (nie sú jej súčasťou): %s") % named, gray=True))
+        download = rsc_features.text(group["download"], LANG_CODE)
+        if download:
+            column.addWidget(line(T("Veľkosť sťahovania: %s") % download, gray=True))
+        row = QHBoxLayout()
+        if state is not None:
+            plan = self.plan_for(group, state)
+            if plan["run"]:
+                button = QPushButton(T("Nainštalovať"))
+                button.setAutoDefault(False)
+                button.setEnabled(not self.install_busy())
+                button.clicked.connect(lambda _=False, g=group, p=plan: self.install(g, p))
+                row.addWidget(button)
+            if state["state"] in ("missing", "attention") or state["optional_missing"]:
+                opened = group["id"] in self.expanded
+                guide = QPushButton(T("Skryť návod") if opened else T("Ako na to ručne"))
+                guide.setAutoDefault(False)
+                guide.clicked.connect(lambda _=False, gid=group["id"]: self.toggle_guide(gid))
+                row.addWidget(guide)
+            if group["settings"]:
+                settings = QPushButton(T("Nastavenia AI…") if group["settings"] == "ai" else T("Nastavenia modelu…"))
+                settings.setAutoDefault(False)
+                settings.clicked.connect(lambda _=False, tab=group["settings"]: self.open_settings(tab))
+                row.addWidget(settings)
+        row.addStretch(1)
+        if state is not None and group["id"] in self.expanded:
+            column.addWidget(self.guide_widget(group, data, platform, state))
+        column.addLayout(row)
+        if group["menu"]:
+            toggle = QCheckBox(T("Zobrazovať v ponukách"))
+            toggle.setChecked(group["id"] not in hidden)
+            toggle.toggled.connect(lambda on, gid=group["id"]: set_features_hidden(rsc_features.set_group_hidden(features_hidden(), gid, not on)))
+            column.addWidget(toggle)
+        return frame
+
+    def guide_widget(self, group: dict, data: dict, platform: str, state: dict) -> QLabel:
+        steps = rsc_features.guide(group, data, platform, state)
+        parts = []
+        for text, url in features_guide_lines(steps, state):
+            safe = html.escape(text)
+            parts.append(safe + (f" <a href=\"{html.escape(url)}\">{html.escape(url)}</a>" if rsc_toolupdates.https_only(url) else ""))
+        label = QLabel("<br>".join(parts))
+        label.setTextFormat(Qt.TextFormat.RichText)
+        label.setWordWrap(True)
+        label.setOpenExternalLinks(False)
+        label.setTextInteractionFlags(Qt.TextInteractionFlag.TextBrowserInteraction)
+        label.setStyleSheet("color: gray")
+        label.linkActivated.connect(lambda url: open_external(url) if rsc_toolupdates.https_only(url) else None)
+        return label
+
+    def toggle_guide(self, group_id: str) -> None:
+        self.expanded ^= {group_id}
+        self.render()
+
+    def open_settings(self, tab: str) -> None:
+        parent = self.parent()
+        if parent is not None and hasattr(parent, "open_settings"):
+            parent.open_settings(tab)
+            self.fill()
+
+    def install_busy(self) -> bool:
+        return self.install_process is not None or self.install_qprocess is not None
+
+    def install(self, group: dict, plan: dict) -> None:
+        """Presný príkaz najprv; spustí sa až po potvrdení. Linux: pkexec apt-get (okno na heslo robí systém); Windows: winget vo viditeľnej konzole."""
+        if self.install_busy() or not plan["run"]:
+            return
+        title = rsc_features.text(group["title"], LANG_CODE)
+        box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Nainštalovať: %s?") % title, parent=self)
+        box.setTextFormat(Qt.TextFormat.PlainText)
+        shown = "\n".join(rsc_toolupdates.command_text(command) for command in plan["run"])
+        box.setInformativeText((T("Spustia sa tieto príkazy:") if len(plan["run"]) > 1 else T("Spustí sa tento príkaz:")) + "\n\n" + shown + "\n\n"
+                               + T("Nič sa nezmení, kým to nepotvrdíte."))
+        go = box.addButton(T("Nainštalovať"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(go)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        if ON_WINDOWS:
+            self.queue = [list(c) for c in plan["run"]]
+            self._next_install()
+            return
+        command = plan["run"][0]
+        process = QProcess(self)
+        process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.install_qprocess = process
+
+        def finished(code, _status) -> None:
+            output = bytes(process.readAll()).decode("utf-8", "replace").strip()
+            process.deleteLater()
+            self.install_qprocess = None
+            if code == 0:
+                self.fill()
+                return
+            self.render()
+            if code not in (126, 127):  # 126/127: okno na heslo zavreté
+                failed = QMessageBox(QMessageBox.Icon.Warning, T("Inštalácia sa nepodarila"), "", parent=self)
+                failed.setTextFormat(Qt.TextFormat.PlainText)   # výstup apt je cudzí text: nikdy sa nevykladá ako HTML
+                failed.setText(T("Skúste to v Termináli:\n\n%s") % rsc_toolupdates.command_text(command) + "\n\n" + output[-600:])
+                failed.exec()
+        process.finished.connect(finished)
+        process.start(command[0], command[1:])
+        self.render()
+
+    def _next_install(self) -> None:
+        """Windows: príkazy winget po jednom vo viditeľnej konzole; po poslednom sa zoznam obnoví sám."""
+        if not self.queue:
+            self.poll.stop()
+            self.install_process = None
+            self.fill()
+            return
+        command = self.queue.pop(0)
+        try:
+            self.install_process = subprocess.Popen(command, creationflags=0x00000010, cwd=os.path.dirname(command[0]) or None)  # noqa: S603 – CREATE_NEW_CONSOLE
+        except OSError:
+            self.install_process = None
+            self.queue = []
+            self.fill()
+            return
+        self.poll.start()
+        self.render()
+
+    def _poll(self) -> None:
+        if self.install_process is not None and self.install_process.poll() is None:
+            return
+        self.install_process = None
+        self._next_install()
+
+
+
 # Otvorené hlavné okno (po zmene jazyka sa stavia nanovo).
 WINDOWS: list = []
 
 
 # MARK: - Hlavné okno --------------------------------------------------------------------------------
+
+# MARK: - Cloudové úložiská (rclone) ------------------------------------------------------------------------------------------
+# Okno so zoznamom úložísk a pridanie nového. Všetko, čo trvá (rclone, kľúčenka, prihlásenie v prehliadači), beží vo vlákne;
+# okno nikdy nečaká. Názvy a texty z cloudu sa ukazujú ako čistý text. Tajné údaje (kľúče, heslá) idú len do jadra
+# (rsc_cloud), nikdy do logu, do textu prenosu ani do správ o chybe; polia sa po odoslaní vyprázdnia.
+
+CLOUD_GOOGLE_CONSOLE = "https://console.cloud.google.com/apis/credentials"   # pevný odkaz (len https)
+
+
+def cloud_service_title(service: str) -> str:
+    return {"s3": T("S3 (Amazon, MinIO, Wasabi, Cloudflare R2…)"), "onedrive": "OneDrive", "dropbox": "Dropbox", "drive": "Google Drive",
+            "protondrive": T("Proton Drive (experimentálne)")}.get(service, service)
+
+
+class CloudAddDialog(QDialog):
+    """Pridanie úložiska: služba, názov (predvolený podľa služby) a údaje; prihlásenie v prehliadači sa dá zastaviť."""
+
+    authUrl = Signal(str, bool)       # odkaz na prihlásenie, či ho otvára rclone sám
+    questioned = Signal(object)       # ďalšia otázka rclone (napr. ktorý disk OneDrive)
+    addFinished = Signal(str, bool)   # text chyby ("" = hotovo), zrušené
+
+    def __init__(self, parent: QWidget, existing: list[str]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle(T("Pridať cloudové úložisko"))
+        self.existing = list(existing)
+        self.cancel = threading.Event()
+        self.bridge: rsc_cloudui.AnswerBridge | None = None
+        self.running = False
+        self.opened_url = ""
+        self.services = list(rsc_cloud.SERVICES)
+        self.authUrl.connect(self._auth_url)
+        self.questioned.connect(self._question)
+        self.addFinished.connect(self._finished)
+
+        self.service = QComboBox()
+        for key in self.services:
+            self.service.addItem(cloud_service_title(key), key)
+        self.name = QLineEdit()
+        self.name.setMaxLength(32)
+        self.name.setPlaceholderText(T("napríklad onedrive"))
+        self.name_hint = QLabel()
+        self.name_hint.setWordWrap(True)
+        self.name_hint.setStyleSheet("color: palette(placeholder-text)")
+        self.name_hint.setText(T("Názov úložiska: písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
+
+        def secret_field() -> QLineEdit:
+            field = QLineEdit()
+            field.setEchoMode(QLineEdit.EchoMode.Password)
+            return field
+        # S3
+        self.s3_provider = QComboBox()
+        self.s3_provider.addItems(list(rsc_cloud.S3_PROVIDERS))
+        self.s3_endpoint = QLineEdit()
+        self.s3_endpoint.setPlaceholderText("https://s3.example.com")
+        self.s3_region = QLineEdit()
+        self.s3_access = QLineEdit()
+        self.s3_secret = secret_field()
+        s3 = QWidget()
+        form = QFormLayout(s3)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.addRow(T("Poskytovateľ:"), self.s3_provider)
+        form.addRow(T("Adresa servera (endpoint):"), self.s3_endpoint)
+        form.addRow(T("Región:"), self.s3_region)
+        form.addRow(T("Prístupový kľúč:"), self.s3_access)
+        form.addRow(T("Tajný kľúč:"), self.s3_secret)
+        # OneDrive, Dropbox
+        self.oauth_id = QLineEdit()
+        self.oauth_secret = secret_field()
+        oauth = QWidget()
+        column = QVBoxLayout(oauth)
+        column.setContentsMargins(0, 0, 0, 0)
+        note = QLabel(T("Otvorí sa prehliadač, v ktorom sa prihlásite. Heslo nevidíme a nikde sa neukladá; appka dostane len prístupový token, "
+                        "ktorý je v zašifrovanom nastavení."))
+        note.setWordWrap(True)
+        column.addWidget(note)
+        own = QGroupBox(T("Vlastná aplikácia (voliteľné)"))
+        own.setCheckable(True)
+        own.setChecked(False)
+        own_form = QFormLayout(own)
+        own_form.addRow("client_id:", self.oauth_id)
+        own_form.addRow("client_secret:", self.oauth_secret)
+        column.addWidget(own)
+        self.oauth_own = own
+        # Google Drive
+        self.google_id = QLineEdit()
+        self.google_secret = secret_field()
+        google = QWidget()
+        google_form = QFormLayout(google)
+        google_form.setContentsMargins(0, 0, 0, 0)
+        guide = QLabel(T("Google zruší spoločný kľúč rclone, preto treba vlastný klient: v Google Cloud Console založte projekt, zapnite "
+                         "„Google Drive API“, nastavte obrazovku súhlasu OAuth a vytvorte klienta typu „Desktop app“. Jeho client_id a "
+                         "client_secret vložte sem. Postup krok za krokom je v návode (docs/HOWTO.sk.md)."))
+        guide.setWordWrap(True)
+        google_form.addRow(guide)
+        open_console = QPushButton(T("Otvoriť Google Cloud Console"))
+        open_console.clicked.connect(lambda: open_https_link(CLOUD_GOOGLE_CONSOLE))
+        google_form.addRow(open_console)
+        google_form.addRow("client_id:", self.google_id)
+        google_form.addRow("client_secret:", self.google_secret)
+        # Proton Drive
+        self.proton_user = QLineEdit()
+        self.proton_password = secret_field()
+        self.proton_2fa = QLineEdit()
+        self.proton_2fa.setMaxLength(8)
+        proton = QWidget()
+        proton_form = QFormLayout(proton)
+        proton_form.setContentsMargins(0, 0, 0, 0)
+        warning = QLabel(T("Experimentálne: rclone má podporu Proton Drive ešte v beta verzii a môže prestať fungovať. Mimo skúšobného "
+                           "používania ju nepoužívajte na jediné kópie dôležitých súborov."))
+        warning.setWordWrap(True)
+        warning.setStyleSheet("color: #b36b00")
+        proton_form.addRow(warning)
+        proton_form.addRow(T("Používateľ:"), self.proton_user)
+        proton_form.addRow(T("Heslo:"), self.proton_password)
+        proton_form.addRow(T("Kód 2FA (ak ho máte):"), self.proton_2fa)
+        self.pages = {"s3": s3, "onedrive": oauth, "dropbox": oauth, "drive": google, "protondrive": proton}
+        self.stack = QVBoxLayout()
+        for page in (s3, oauth, google, proton):
+            self.stack.addWidget(page)
+        # Priebeh
+        self.progress_label = QLabel()
+        self.progress_label.setWordWrap(True)
+        self.progress_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setRange(0, 0)
+        self.open_link = QPushButton(T("Otvoriť odkaz v prehliadači"))
+        self.open_link.clicked.connect(lambda: self._open_auth(True))
+        self.progress_box = QWidget()
+        progress_layout = QVBoxLayout(self.progress_box)
+        progress_layout.setContentsMargins(0, 0, 0, 0)
+        progress_layout.addWidget(self.progress_label)
+        progress_layout.addWidget(self.progress_bar)
+        progress_layout.addWidget(self.open_link)
+        self.progress_box.hide()
+        self.auth_url_text = ""
+        self.auth_rclone_opens = False
+
+        self.buttons = QDialogButtonBox()
+        self.add_button = self.buttons.addButton(T("Pridať"), QDialogButtonBox.ButtonRole.AcceptRole)
+        self.stop_button = self.buttons.addButton(T("Zastaviť"), QDialogButtonBox.ButtonRole.DestructiveRole)
+        self.close_button = self.buttons.addButton(T("Zrušiť"), QDialogButtonBox.ButtonRole.RejectRole)
+        self.stop_button.hide()
+        self.add_button.clicked.connect(self.start)
+        self.stop_button.clicked.connect(self.stop)
+        self.close_button.clicked.connect(self.reject)
+
+        top = QFormLayout()
+        top.addRow(T("Služba:"), self.service)
+        top.addRow(T("Názov:"), self.name)
+        top.addRow(self.name_hint)
+        self.form_box = QWidget()
+        form_layout = QVBoxLayout(self.form_box)
+        form_layout.setContentsMargins(0, 0, 0, 0)
+        form_layout.addLayout(top)
+        form_layout.addLayout(self.stack)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.addWidget(self.form_box)
+        layout.addWidget(self.progress_box)
+        layout.addWidget(self.buttons)
+        self.service.currentIndexChanged.connect(self._service_changed)
+        self.resize(520, 10)
+        self._service_changed()
+
+    def key(self) -> str:
+        return self.service.currentData()
+
+    def _service_changed(self) -> None:
+        key = self.key()
+        for page in set(self.pages.values()):
+            page.setVisible(page is self.pages[key])
+        # Predvolený názov podľa služby, kým ho používateľ sám nezmenil.
+        if not self.name.isModified():
+            self.name.setText(rsc_cloud.suggest_name(key, self.existing))
+            self.name.setModified(False)
+        QTimer.singleShot(0, self.adjustSize)
+
+    def _read(self) -> tuple | None:
+        """Prečíta polia, overí ich a polia s tajomstvom vyprázdni. Vráti (názov, služba, hodnoty) alebo None (chyba je v okne)."""
+        name = self.name.text().strip()
+        problem = rsc_cloud.name_problem(name, self.existing)
+        if problem:
+            self.name_hint.setText(problem)
+            self.name_hint.setStyleSheet("color: #b00020")
+            return None
+        self.name_hint.setStyleSheet("color: palette(placeholder-text)")
+        service = self.key()
+        values: dict = {}
+        if service == "s3":
+            values = {"provider": self.s3_provider.currentText(), "endpoint": self.s3_endpoint.text().strip(), "region": self.s3_region.text().strip(),
+                      "access_key": self.s3_access.text().strip(), "secret_key": self.s3_secret.text()}
+            if not values["access_key"] or not values["secret_key"]:
+                self.name_hint.setText(T("Vyplňte prístupový aj tajný kľúč."))
+                self.name_hint.setStyleSheet("color: #b00020")
+                return None
+            self.s3_secret.clear()
+        elif service in ("onedrive", "dropbox"):
+            if self.oauth_own.isChecked():
+                values = {"client_id": self.oauth_id.text().strip(), "client_secret": self.oauth_secret.text().strip()}
+            self.oauth_secret.clear()
+        elif service == "drive":
+            values = {"client_id": self.google_id.text().strip(), "client_secret": self.google_secret.text().strip()}
+            if not values["client_id"] or not values["client_secret"]:
+                self.name_hint.setText(T("Google Drive potrebuje vlastný client_id a client_secret (pozri postup vyššie)."))
+                self.name_hint.setStyleSheet("color: #b00020")
+                return None
+            self.google_secret.clear()
+        else:
+            values = {"user": self.proton_user.text().strip(), "password": self.proton_password.text(), "two_factor": self.proton_2fa.text().strip()}
+            if not values["user"] or not values["password"]:
+                self.name_hint.setText(T("Vyplňte používateľa aj heslo."))
+                self.name_hint.setStyleSheet("color: #b00020")
+                return None
+            self.proton_password.clear()
+            self.proton_2fa.clear()
+        return name, service, values
+
+    def start(self) -> None:
+        if self.running:
+            return
+        read = self._read()
+        if read is None:
+            return
+        name, service, values = read
+        self.running = True
+        self.cancel = threading.Event()
+        self.bridge = rsc_cloudui.AnswerBridge(self.questioned.emit, self.cancel)
+        bridge, cancel = self.bridge, self.cancel
+        self.form_box.hide()
+        self.progress_box.show()
+        self.add_button.hide()
+        self.close_button.hide()
+        self.stop_button.show()
+        self.stop_button.setEnabled(True)
+        oauth = rsc_cloud.SERVICES[service]["kind"] == "oauth"
+        self.progress_label.setText(T("Prihláste sa v prehliadači…") if oauth else T("Pridávam úložisko…"))
+        self.open_link.hide()
+        QTimer.singleShot(0, self.adjustSize)
+
+        def work() -> None:
+            error, cancelled = "", False
+            try:
+                cloud = rsc_cloudui.ready()
+                if service == "s3":
+                    cloud.add_s3(name, values["provider"], values["access_key"], values["secret_key"], values["endpoint"], values["region"], cancel=cancel)
+                elif service == "protondrive":
+                    cloud.add_login(name, service, values["user"], values["password"], values["two_factor"], cancel=cancel)
+                else:
+                    cloud.add_oauth(name, service, values.get("client_id", ""), values.get("client_secret", ""),
+                                    on_url=lambda url: self.authUrl.emit(url, ON_WINDOWS), cancel=cancel, ask=bridge.ask)
+            except rsc_cloud.Cancelled:
+                cancelled = True
+            except rsc_cloud.CloudError as problem:
+                error = str(problem) or "?"
+            except Exception as problem:  # noqa: BLE001 – správa bez podrobností: v nich by mohlo byť čokoľvek
+                error = type(problem).__name__
+            with contextlib.suppress(RuntimeError):
+                self.addFinished.emit(error, cancelled)
+        threading.Thread(target=work, daemon=True).start()
+
+    STOP_TIMEOUT_MS = 10_000   # tak dlho sa po „Zastaviť“ čaká na odpoveď jadra; potom sa okno zavrie samo
+
+    def stop(self) -> None:
+        self.cancel.set()
+        self.stop_button.setEnabled(False)
+        self.progress_label.setText(T("Ruším…"))
+        QTimer.singleShot(self.STOP_TIMEOUT_MS, self._stop_timeout)
+
+    def _stop_timeout(self) -> None:
+        """Jadro po zrušení neodpovedalo (rclone visí): okno sa zavrie samo. Práca beží vo vlákne démona a jej rclone dostal zrušenie
+        (zabitie skupiny procesov); ďalšie pridanie si vytvorí nové."""
+        if not self.running:
+            return
+        self.running = False
+        self.bridge = None
+        self._wipe()
+        super().reject()
+
+    def _wipe(self) -> None:
+        """Polia s tajomstvom sa vyprázdnia vždy, aj pri Zrušiť a zatvorení okna."""
+        for field in (self.s3_secret, self.oauth_secret, self.google_secret, self.proton_password, self.proton_2fa):
+            field.clear()
+
+    def done(self, result: int) -> None:
+        self._wipe()
+        super().done(result)
+
+    def reject(self) -> None:
+        if self.running:
+            self.stop()
+            return
+        self._wipe()
+        super().reject()
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        if self.running:
+            self.stop()
+            event.ignore()
+            return
+        self._wipe()
+        super().closeEvent(event)
+
+    def _auth_url(self, url: str, rclone_opens: bool) -> None:
+        # Otvorí sa len lokálny odkaz na prihlásenie (rclone počúva na 127.0.0.1); čokoľvek iné sa zahodí.
+        if not rsc_cloud.local_auth_url(url) or not self.running:
+            return
+        self.auth_url_text, self.auth_rclone_opens = url, rclone_opens
+        self.progress_label.setText(T("Prihláste sa v prehliadači…") + "\n\n" + T("Ak sa prehliadač neotvoril, otvorte tento odkaz:") + "\n" + url)
+        self.open_link.show()
+        QTimer.singleShot(0, self.adjustSize)
+        if not rclone_opens:
+            self._open_auth(False)
+
+    def _open_auth(self, again: bool) -> None:
+        url = self.auth_url_text
+        if rsc_cloud.local_auth_url(url) and (again or url != self.opened_url):
+            self.opened_url = url
+            QDesktopServices.openUrl(QUrl(url))
+
+    def _question(self, question: dict) -> None:
+        """Ďalšia otázka rclone (napr. ktorý disk): výber zo zoznamu alebo vlastný text. Zrušenie zruší pridanie."""
+        if not self.running or self.bridge is None:
+            return
+        title = T("Cloudové úložisko – otázka")
+        text = plain(question.get("text") or question.get("name") or "")
+        options = question.get("options") or []
+        answer = None
+        if options:
+            labels = [rsc_cloudui.display_text(o["value"] + (" – " + o["help"] if o.get("help") else ""), 160) for o in options]
+            default = question.get("default")
+            current = next((i for i, o in enumerate(options) if o["value"] == default), 0)
+            editable = not question.get("exclusive")
+            choice, ok = QInputDialog.getItem(self, title, text, labels, current, editable)
+            if ok:
+                answer = next((options[i]["value"] for i, label in enumerate(labels) if label == choice), choice)
+        else:
+            # otázka na heslo alebo kód: pole, ktoré písmená skrýva (a nemá predvolenú hodnotu)
+            secret = question.get("secret") is True
+            value, ok = QInputDialog.getText(self, title, text, QLineEdit.EchoMode.Password if secret else QLineEdit.EchoMode.Normal,
+                                             "" if secret else (question.get("default") or ""))
+            if ok:
+                answer = value
+        if answer is None:
+            self.stop()
+            self.bridge.answer(None)
+            return
+        self.bridge.answer(answer)
+
+    def _finished(self, error: str, cancelled: bool) -> None:
+        self.running = False
+        self.bridge = None
+        if cancelled:
+            super().reject()
+            return
+        if error:
+            self.progress_box.hide()
+            self.form_box.show()
+            self.stop_button.hide()
+            self.add_button.show()
+            self.close_button.show()
+            self.name_hint.setText(rsc_cloudui.display_text(error, 600))
+            self.name_hint.setStyleSheet("color: #b00020")
+            QTimer.singleShot(0, self.adjustSize)
+            return
+        self.accept()
+
+
+class CloudStoragesDialog(QDialog):
+    """Cloudové úložisko…: zoznam nastavených úložísk (názov, služba), Pridať, Odstrániť, Otvoriť v paneli."""
+
+    loaded = Signal(object)    # stav z rsc_cloudui.status()
+    removed = Signal(str)      # text chyby ("" = odstránené)
+
+    def __init__(self, parent: "MainWindow", result: dict) -> None:
+        super().__init__(parent)
+        self.window_ref = parent
+        self.setWindowTitle(T("Cloudové úložisko"))
+        self.remotes: list[dict] = []
+        self.table = QTableWidget(0, 2)
+        self.table.setHorizontalHeaderLabels([T("Názov"), T("Služba")])
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.verticalHeader().hide()
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.setMinimumSize(420, 180)
+        self.table.itemSelectionChanged.connect(self._update_buttons)
+        self.table.doubleClicked.connect(lambda _index: self.open_in_pane())
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        self.note.setStyleSheet("color: palette(placeholder-text)")
+        self.add_button = QPushButton(T("Pridať…"))
+        self.remove_button = QPushButton(T("Odstrániť…"))
+        self.open_button = QPushButton(T("Otvoriť v paneli"))
+        close = QPushButton(T("Zavrieť"))
+        self.add_button.clicked.connect(self.add)
+        self.remove_button.clicked.connect(self.remove)
+        self.open_button.clicked.connect(self.open_in_pane)
+        close.clicked.connect(self.accept)
+        row = QHBoxLayout()
+        for button in (self.add_button, self.remove_button, self.open_button):
+            row.addWidget(button)
+        row.addStretch(1)
+        row.addWidget(close)
+        info = QLabel(T("Súbory zostávajú v cloude; appka ich len zobrazuje a kopíruje (F5) medzi cloudom a týmto počítačom. "
+                        "Úložisko otvoríte v paneli ako cloud://názov/."))
+        info.setWordWrap(True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.addWidget(info)
+        layout.addWidget(self.table, 1)
+        layout.addWidget(self.note)
+        layout.addLayout(row)
+        self.loaded.connect(self._apply)
+        self.removed.connect(self._removed)
+        self._apply(result)
+
+    def _apply(self, result: dict) -> None:
+        self.remotes = list(result.get("remotes", []))
+        info = result.get("info") or {}
+        self.table.setRowCount(len(self.remotes))
+        for index, remote in enumerate(self.remotes):
+            title = cloud_service_title(remote["service"]) if remote.get("service") else rsc_cloudui.display_text(remote.get("type", "?"), 40)
+            for column, text in enumerate((remote["name"], title)):
+                item = QTableWidgetItem(rsc_cloudui.display_text(text, 80))
+                item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+                self.table.setItem(index, column, item)
+        message = result.get("message") or ""
+        if message:
+            self.note.setText(rsc_cloudui.display_text(message, 600))
+        elif not self.remotes:
+            self.note.setText(T("Zatiaľ nie je nastavené žiadne úložisko. Pridajte ho tlačidlom Pridať…"))
+        else:
+            self.note.setText(T("rclone %s") % rsc_cloudui.display_text(info.get("version") or "?", 20))
+        self.add_button.setEnabled(not message)
+        self._update_buttons()
+
+    def _update_buttons(self) -> None:
+        has = self.table.currentRow() >= 0 and self.table.currentRow() < len(self.remotes)
+        self.remove_button.setEnabled(has)
+        self.open_button.setEnabled(has)
+
+    def selected_name(self) -> str | None:
+        row = self.table.currentRow()
+        return self.remotes[row]["name"] if 0 <= row < len(self.remotes) else None
+
+    def refresh(self) -> None:
+        self.note.setText(T("Načítavam…"))
+
+        def work() -> None:
+            try:
+                result = rsc_cloudui.status()
+            except Exception as problem:  # noqa: BLE001
+                result = {"info": None, "remotes": [], "message": type(problem).__name__}
+            with contextlib.suppress(RuntimeError):
+                self.loaded.emit(result)
+        threading.Thread(target=work, daemon=True).start()
+
+    def add(self) -> None:
+        dialog = CloudAddDialog(self, [r["name"] for r in self.remotes])
+        if dialog.exec():
+            self.refresh()
+
+    def remove(self) -> None:
+        name = self.selected_name()
+        if not name:
+            return
+        box = QMessageBox(QMessageBox.Icon.Warning, T("Odstrániť úložisko"), T("Odstrániť úložisko „%s“ z appky?") % name, parent=self)
+        box.setInformativeText(T("Súbory v cloude ostanú. Odstráni sa len prístup k úložisku; na ďalšie použitie sa treba znova prihlásiť."))
+        go = box.addButton(T("Odstrániť"), QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        self.remove_button.setEnabled(False)
+
+        def work() -> None:
+            error = ""
+            try:
+                rsc_cloudui.ready().remove(name)
+            except rsc_cloud.CloudError as problem:
+                error = str(problem) or "?"
+            except Exception as problem:  # noqa: BLE001
+                error = type(problem).__name__
+            with contextlib.suppress(RuntimeError):
+                self.removed.emit(error)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _removed(self, error: str) -> None:
+        if error:
+            self.window_ref.warn(T("Nepodarilo sa"), rsc_cloudui.display_text(error, 600))
+        self.refresh()
+
+    def open_in_pane(self) -> None:
+        name = self.selected_name()
+        if not name:
+            return
+        self.accept()
+        self.window_ref.cloud_open(name)
+
+
+def open_https_link(url: str) -> None:
+    """Otvorí v prehliadači len odkaz https (pevné odkazy appky; nič z cloudu ani od používateľa)."""
+    if url.startswith("https://") and not any(c.isspace() or ord(c) < 32 for c in url):
+        QDesktopServices.openUrl(QUrl(url))
+
 
 class MainWindow(QMainWindow):
     updateChecked = Signal(object, bool)
@@ -23447,6 +24881,7 @@ class MainWindow(QMainWindow):
             pane.transferRequested.connect(lambda sources, destination, move: self.transfer(
                 "move" if move else "copy", sources=sources, destination=destination))
             pane.connectFailed.connect(lambda path, message, p=pane: self.server_problem(p, path, message))
+            pane.cloudFailed.connect(lambda path, message, p=pane: self.cloud_problem(p, path, message))
             pane.sendRequested.connect(self.send_to_server)
 
         panes = QSplitter(Qt.Orientation.Horizontal)
@@ -23640,6 +25075,7 @@ class MainWindow(QMainWindow):
 
         file_menu = bar.addMenu(T("Súbor"))
         add(file_menu, "Pripojiť sa k serveru…", self.connect_dialog, "Ctrl+K")
+        cloud_action = add(file_menu, "Cloudové úložisko…", self.cloud_dialog)
         add(file_menu, "Zrušiť prístup medzi servermi…", self.forget_pair)
         add(file_menu, "Otvoriť zoznam súborov…", self.open_file_list)
         add(file_menu, "Vysypať kôš…", self.empty_trash)
@@ -23681,7 +25117,7 @@ class MainWindow(QMainWindow):
         add(tools, "Kontrolné súčty…", self.checksums, "Ctrl+Alt+K")
         add(tools, "Spočítať veľkosť priečinkov", lambda: self.active.compute_sizes(), "Ctrl+Alt+I")
         add(tools, "Čo zaberá miesto…", self.space_usage, "Ctrl+Alt+U")
-        add(tools, "Poslať do TV alebo projektora…", self.send_to_tv)
+        send_tv_action = add(tools, "Poslať do TV alebo projektora…", self.send_to_tv)
         tools.addSeparator()
         add(tools, "Otvoriť Terminál v tomto priečinku", self.open_terminal, "Ctrl+Alt+T")
         add(tools, "TFTP – zariadenie v sieti…", self.tftp)
@@ -23692,18 +25128,20 @@ class MainWindow(QMainWindow):
 
         # AI má vlastné menu hneď za Nástrojmi (pred Úlohami) – rovnako ako na macOS.
         ai = bar.addMenu("AI")
-        add(ai, "Spýtať sa AI…", self.ask_ai, "Ctrl+Alt+J")
-        add(ai, "Otvoriť AI agenta v tomto priečinku", self.open_ai_agent, "Ctrl+Alt+Shift+J")
+        ai_actions = [add(ai, "Spýtať sa AI…", self.ask_ai, "Ctrl+Alt+J"),
+                      add(ai, "Otvoriť AI agenta v tomto priečinku", self.open_ai_agent, "Ctrl+Alt+Shift+J")]
         ai.addSeparator()
-        add(ai, "Roztriediť priečinok (AI)…", self.tidy_folder)
-        add(ai, "Čo s označenými? (AI)…", self.ai_plan)
+        ai_actions += [add(ai, "Roztriediť priečinok (AI)…", self.tidy_folder), add(ai, "Čo s označenými? (AI)…", self.ai_plan)]
         ai.addSeparator()
         # Preložiť…: súbory označené v aktívnom paneli; bez Ollamy a modelu je vypnuté a pod ním je „Ako nainštalovať prekladač…“.
         self.ai_translate_action = add(ai, "Preložiť…", self.translate_selection)
         self.ai_translate_help = add(ai, "Ako nainštalovať prekladač…", self.translate_install_help)
         ai.addSeparator()
-        add(ai, "Nastavenia AI…", lambda: self.open_settings("ai"))
+        ai_actions.append(add(ai, "Nastavenia AI…", lambda: self.open_settings("ai")))
         self.ai_menu = ai
+        # Položky skupín, ktoré sa dajú skryť v okne Funkcie a doplnky (kľúč ponuky → akcie).
+        self.feature_actions = {"tv": [send_tv_action], "ai": ai_actions, "translate": [self.ai_translate_action, self.ai_translate_help],
+                                "cloud": [cloud_action]}
         ai.aboutToShow.connect(self.update_ai_menu)
 
         self.jobs_menu = bar.addMenu(T("Úlohy"))
@@ -23722,6 +25160,7 @@ class MainWindow(QMainWindow):
         help_menu = bar.addMenu(T("Pomocník"))
         add(help_menu, "Návod…", self.open_help, "F1")
         add(help_menu, "Tipy na začiatok…", lambda: TipsDialog.show_tour(self))
+        add(help_menu, "Funkcie a doplnky…", lambda: FeaturesDialog(self).exec())
         add(help_menu, "Čo je nové…", lambda: TipsDialog.show_whats_new(self))
         help_menu.addSeparator()
         add(help_menu, "Skontrolovať aktualizácie…", lambda: self.check_updates(manual=True))
@@ -23729,6 +25168,24 @@ class MainWindow(QMainWindow):
         help_menu.addSeparator()
         add(help_menu, "O aplikácii Rsync Commander", self.show_about)
         self.help_menu = help_menu
+        self.apply_feature_menus()
+
+    def apply_feature_menus(self) -> None:
+        """Skryje (nie len zašedne) položky ponúk skupín, ktoré človek vypol v okne Funkcie a doplnky; po skrytí upraví oddeľovače."""
+        data, hidden = features_data(), features_hidden()
+        for key, actions in self.feature_actions.items():
+            off = rsc_features.menu_hidden(data, hidden, key)
+            for action in actions:
+                action.setVisible(not off)
+                if key != "translate":   # Preložiť… si zapína a vypína stav Ollamy; ostatné sa vypnú aj so skratkou
+                    action.setEnabled(not off)
+        self.ai_menu.menuAction().setVisible(not (rsc_features.menu_hidden(data, hidden, "ai") and rsc_features.menu_hidden(data, hidden, "translate")))
+        for menu in (self.tools_menu, self.ai_menu, self.file_menu):
+            actions = menu.actions()
+            kinds = ["sep" if a.isSeparator() else ("item" if a.isVisible() else "hidden") for a in actions]
+            for action, keep in zip(actions, rsc_features.tidy_separators(kinds)):
+                if action.isSeparator():
+                    action.setVisible(keep)
 
     def show_about(self) -> None:
         """Verzia appky a rsyncu, licencia a odkaz na zdrojové kódy."""
@@ -23828,6 +25285,8 @@ class MainWindow(QMainWindow):
 
     def save_job_dialog(self) -> None:
         """Uloží prenos z aktívneho panela do druhého ako pomenovanú úlohu."""
+        if self.cloud_blocked(both=True, message=rsc_cloudui.Refusals.scheduled()):
+            return
         source, target = self.active, self.passive
         if source.archive or target.archive:
             self.warn(T("Archív je len na čítanie"))
@@ -23891,6 +25350,8 @@ class MainWindow(QMainWindow):
 
     def schedule_dialog(self) -> None:
         """Úlohy → Naplánovať prenos…: označené položky (alebo obsah priečinka) do druhého panela v zvolený čas."""
+        if self.cloud_blocked(both=True, message=rsc_cloudui.Refusals.scheduled()):
+            return
         source, target = self.active, self.passive
         if source.archive or target.archive:
             self.warn(T("Archív je len na čítanie"))
@@ -23940,6 +25401,8 @@ class MainWindow(QMainWindow):
     # Nástroje
 
     def multi_rename(self) -> None:
+        if self.cloud_blocked():
+            return
         pane = self.active
         if pane.is_virtual:
             self.warn(T("Hromadné premenovanie funguje v priečinku"), T("Položky v zozname výsledkov sú z rôznych priečinkov. Premenujte ich jednotlivo (F2), alebo otvorte ich priečinok."))
@@ -23965,6 +25428,8 @@ class MainWindow(QMainWindow):
             self.warn(T("Premenovanie sa nedokončilo"), dialog.failure)
 
     def search_files(self) -> None:
+        if self.cloud_blocked():
+            return
         pane = self.active
         if pane.archive or not pane.path:
             self.warn(T("Archív je len na čítanie"))
@@ -23982,6 +25447,8 @@ class MainWindow(QMainWindow):
 
     def checksums(self) -> None:
         """Kontrolné súčty označených súborov; jeden súbor so súčtami (SHA256SUMS …) sa rovno overí."""
+        if self.cloud_blocked():
+            return
         pane = self.active
         if pane.archive or not pane.path:
             self.warn(T("Archív je len na čítanie"))
@@ -24063,6 +25530,8 @@ class MainWindow(QMainWindow):
 
     def change_attributes(self) -> None:
         """Dátum zmeny a atribúty označených položiek (lokálne)."""
+        if self.cloud_blocked():
+            return
         pane = self.active
         if pane.remote or pane.archive:
             self.warn(T("Atribúty sa menia na tomto počítači"), T("Otvorte v paneli priečinok na disku."))
@@ -24079,6 +25548,8 @@ class MainWindow(QMainWindow):
 
     def tftp(self) -> None:
         """TFTP: označený súbor do zariadenia (switch, router …) alebo súbor zo zariadenia do priečinka panela."""
+        if self.cloud_blocked():
+            return
         pane = self.active
         if pane.remote or pane.archive or not pane.path:
             self.warn(T("TFTP pracuje s priečinkom na tomto počítači"), T("Otvorte v paneli priečinok na disku."))
@@ -24107,12 +25578,15 @@ class MainWindow(QMainWindow):
     def serial_console(self) -> None:
         """Sériová konzola switcha a pod. cez USB kábel; záznam relácie ide do lokálneho priečinka aktívneho panela."""
         pane = self.active
-        dialog = SerialConsoleDialog(self, None if pane.remote or pane.archive or not pane.path else pane.path)
+        # v cloude nie je miestny priečinok pre záznam relácie (ako na macOS): okno sa otvorí bez neho, cloud://… sa nikdy nepoužije ako cesta
+        dialog = SerialConsoleDialog(self, None if pane.remote or pane.archive or is_cloud(pane.path) or not pane.path else pane.path)
         self.serial_dialog = dialog
         dialog.exec()
 
     def space_usage(self) -> None:
         """Čo zaberá miesto v priečinku aktívneho panela (aj na serveri)."""
+        if self.cloud_blocked():
+            return
         pane = self.active
         if pane.archive or not pane.path or (pane.remote and (pane.path[:8].lower() == "rsync://" or "::" in pane.path.split("/")[0])):
             self.warn(T("Veľkosti sa v archíve nepočítajú"), T("Otvorte v paneli priečinok na disku alebo na serveri."))
@@ -24130,6 +25604,8 @@ class MainWindow(QMainWindow):
 
     def find_duplicates(self) -> None:
         """Duplicity (rovnaký obsah) v priečinku aktívneho panela a jeho podpriečinkoch."""
+        if self.cloud_blocked():
+            return
         pane = self.active
         if pane.remote or pane.archive or not pane.path:
             self.warn(T("Duplicity sa hľadajú na tomto počítači"), T("Otvorte v paneli priečinok na disku."))
@@ -24150,6 +25626,8 @@ class MainWindow(QMainWindow):
 
     def diff_files(self) -> None:
         """Dva súbory podľa obsahu: dva označené v aktívnom paneli, alebo súbor v aktívnom a v druhom paneli."""
+        if self.cloud_blocked(both=True):
+            return
         active, passive = self.active, self.passive
         if active.remote or active.archive or passive.archive:
             self.warn(T("Porovnať sa dajú súbory na tomto počítači"), T("Súbory zo servera alebo z archívu najprv skopírujte na disk."))
@@ -24172,6 +25650,8 @@ class MainWindow(QMainWindow):
 
     def ask_ai(self) -> None:
         """Označené súbory do Claude, ChatGPT, Gemini či Copilot s otázkou (okno služby v prehliadači, súbory v schránke)."""
+        if self.cloud_blocked():
+            return
         pane = self.active
         if pane.remote or pane.archive:
             self.warn(T("AI funguje so súbormi na tomto počítači"), T("Súbory zo servera alebo z archívu najprv skopírujte na disk."))
@@ -24203,7 +25683,7 @@ class MainWindow(QMainWindow):
             rows = [entry] if entry and not entry.is_parent else []
         files = [e.path for e in rows if not e.is_dir and is_translatable(e.path)]
         if not files:
-            self.warn(T("Nie sú označené súbory na preklad"), T("Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt) alebo knihu (epub)."))
+            self.warn(T("Nie sú označené súbory na preklad"), T("Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami."))
             return
         pane.quick_translate(files)
 
@@ -24219,10 +25699,12 @@ class MainWindow(QMainWindow):
         title = T("Preložiť (%d)…") % count if count > 1 else T("Preložiť…")
         self.ai_translate_action.setText(title + ("" if ready else " " + T("(treba Ollamu a model)")))
         self.ai_translate_action.setEnabled(ready and not pane.remote and not pane.archive)
-        self.ai_translate_help.setVisible(not ready)
+        self.ai_translate_help.setVisible(not ready and not feature_hidden("translate"))
 
     def tidy_folder(self) -> None:
         """Roztriedenie súborov aktívneho priečinka do podpriečinkov podľa návrhu AI (len názvy, s náhľadom)."""
+        if self.cloud_blocked():
+            return
         pane = self.active
         if pane.remote or pane.archive or pane.is_virtual or not pane.path:
             self.warn(T("Roztriediť sa dá priečinok na tomto počítači"), T("Otvorte v paneli priečinok na disku."))
@@ -24238,6 +25720,8 @@ class MainWindow(QMainWindow):
 
     def ai_plan(self) -> None:
         """AI → Čo s označenými? (AI): AI navrhne kroky z pevného zoznamu akcií, vykonajú sa po odsúhlasení."""
+        if self.cloud_blocked():
+            return
         pane = self.active
         if pane.remote or pane.archive or pane.is_virtual or not pane.path:
             self.warn(T("Návrh funguje pre položky na tomto počítači"), T("Otvorte v paneli priečinok na disku a označte súbory."))
@@ -24251,7 +25735,8 @@ class MainWindow(QMainWindow):
             self.open_settings("aiapi")
             return
         other_pane = self.passive
-        other = None if other_pane.remote or other_pane.archive or other_pane.is_virtual or not other_pane.path else other_pane.path
+        other = (None if other_pane.remote or other_pane.archive or other_pane.is_virtual or is_cloud(other_pane.path) or not other_pane.path
+                 else other_pane.path)   # cloud nie je cieľ „skopírovať do druhého panela“ z návrhu AI (súbory by odišli do cloudu)
         dialog = AIPlanDialog(self, selection, other)
         dialog.changed.connect(lambda: [each.reload() for each in (self.left, self.right) if each.plain])
         if other is not None:
@@ -24261,6 +25746,8 @@ class MainWindow(QMainWindow):
 
     def open_ai_agent(self) -> None:
         """Claude Code (alebo Gemini CLI, Codex, GitHub Copilot CLI) v termináli v priečinku aktívneho panela."""
+        if self.cloud_blocked():
+            return
         pane = self.active
         if pane.remote or pane.archive or not pane.path:
             self.warn(T("AI agent sa spúšťa v priečinku na tomto počítači"),
@@ -24299,6 +25786,8 @@ class MainWindow(QMainWindow):
 
     def toggle_preview(self) -> None:
         """Medzerník ako v správcovi súborov: ukáže alebo skryje náhľad označenej položky."""
+        if self.cloud_blocked():
+            return
         if self.preview_window and self.preview_window.isVisible():
             self.preview_window.close()
             return
@@ -24318,6 +25807,8 @@ class MainWindow(QMainWindow):
 
     def show_info(self) -> None:
         """Alt+Enter: informácie o označených položkách (alebo o tej pod kurzorom); okno sleduje posledné vyvolanie."""
+        if self.cloud_blocked():
+            return
         pane = self.active
         chosen = pane.selected_entries()
         if not chosen:
@@ -24334,6 +25825,8 @@ class MainWindow(QMainWindow):
 
     def send_to_tv(self) -> None:
         """Označené súbory aktívneho (lokálneho) panela → výber zariadenia → okno na ovládanie prehrávania."""
+        if self.cloud_blocked():
+            return
         pane = self.active
         if not pane.plain:
             QMessageBox.information(self, "Rsync Commander", T("Do TV alebo projektora sa dajú poslať len súbory z tohto počítača – skopírujte ich najprv do lokálneho priečinka."))
@@ -24362,6 +25855,8 @@ class MainWindow(QMainWindow):
         self.cast_window.activateWindow()
 
     def refresh_preview(self) -> None:
+        if is_cloud(self.active.path):
+            return   # súbory z cloudu sa nezobrazujú (nie sú na tomto počítači)
         # Pri listovaní medzi viacerými označenými položkami sa náhľad nemení podľa kurzora.
         if self.preview_window and self.preview_window.isVisible() and len(self.preview_window.entries) < 2:
             self.preview_window.show_entry(self.active, self.active.current_entry())
@@ -24419,6 +25914,9 @@ class MainWindow(QMainWindow):
                                      "(systém si vypýta heslo správcu) a appku znova spustí. Ostatné balíky sa nemenia.") % VERSION)
             install = box.addButton(T("Aktualizovať teraz"), QMessageBox.ButtonRole.AcceptRole)
             page = box.addButton(T("Otvoriť stránku vydania"), QMessageBox.ButtonRole.ActionRole)
+        elif IN_APPIMAGE:
+            box.setInformativeText(T("Máte verziu %s. Stiahnite nový súbor AppImage zo stránky vydania a nahraďte ním súbor, z ktorého appka beží. Nastavenia ostanú.") % VERSION)
+            page = box.addButton(T("Otvoriť stránku vydania"), QMessageBox.ButtonRole.AcceptRole)
         else:
             box.setInformativeText(T("Máte verziu %s. Appka nič nesťahuje sama – otvorí stránku vydania v prehliadači.") % VERSION)
             page = box.addButton(T("Otvoriť stránku vydania"), QMessageBox.ButtonRole.AcceptRole)
@@ -24726,6 +26224,10 @@ class MainWindow(QMainWindow):
         source, target = self.active, self.passive
         sources = [e.path for e in source.selected_entries()]
         hint = T("Označte položky v aktívnom paneli – prenesú sa do priečinka v druhom paneli.")
+        if is_cloud(target.path) or any(is_cloud(s) for s in sources):
+            # Cloud ide cez rclone, nie cez rsync: ukážka príkazu sa nerobí (cesta cloud://… sa do rsyncu nikdy nedostane).
+            self.options.preview.setText(T("Cloud: kopírovanie (F5) cez rclone, po prenose sa overí kontrolným súčtom."))
+            return
         if not sources or not target.path or not ENGINE or source.archive or target.archive or (source.remote and target.remote):
             self.options.preview.setText(hint)
             return
@@ -24807,7 +26309,7 @@ class MainWindow(QMainWindow):
             # štarte nesiaha (nedostupný server by zdržal okno o celý časový limit siete): berie sa ako použiteľná
             # a výpis (mimo vlákna okna) ohlási chybu. Každá cesta sa overuje najviac raz.
             if path not in known:
-                if not path or is_remote(path):
+                if not path or is_remote(path) or is_cloud(path):   # cloud sa pri štarte neotvára (prihlásenie, sieť)
                     known[path] = False
                 elif touch_unsafe(path, start_mounts):
                     known[path] = True
@@ -24857,7 +26359,11 @@ class MainWindow(QMainWindow):
         """Otázka pri ukončení, kým beží ukladanie stôp a titulkov alebo rýchla akcia (rovnaké slová ako na macOS pre MKV).
         Vráti okno a tlačidlo „Počkať“."""
         quick = any(t.active and t.kind == "quick" for t in self.transfers.media_tasks)
-        if quick:
+        cloud = not quick and any(t.active and t.kind == "cloud" for t in self.transfers.media_tasks)
+        if cloud:
+            box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Kopírovanie do cloudu alebo z cloudu ešte beží"), parent=self)
+            box.setInformativeText(T("Ak appku ukončíte teraz, prenos sa preruší; nedokončený súbor ostane v cieli neúplný alebo sa nevytvorí. Originály ostanú bez zmeny."))
+        elif quick:
             box = QMessageBox(QMessageBox.Icon.Question, "Rsync Commander", T("Rýchla akcia ešte beží"), parent=self)
             box.setInformativeText(T("Ak appku ukončíte teraz, rozrobená práca sa preruší: časť súborov ostane nespracovaná a môže ostať neúplný výsledok."))
         else:
@@ -25104,6 +26610,9 @@ class MainWindow(QMainWindow):
     def send_to_server(self, sources: list[str], server: str) -> None:
         """Odoslať na server z obľúbených: najprv overí spojenie a cieľ (prihlási sa ako pri otvorení v paneli),
         pri chybe okno s dôvodom a „Skúsiť znova“, inak kopírovanie do priečinka obľúbenej (bez cesty domov)."""
+        if any(is_cloud(p) for p in sources):
+            self.warn(T("Cloud"), rsc_cloudui.Refusals.between())
+            return
         host = split_remote(server)[0]
         self.status(T("Pripájam sa k %s…") % host)
         process = QProcess(self)
@@ -25188,6 +26697,9 @@ class MainWindow(QMainWindow):
                 return
             else:
                 sources = selected
+        if any(is_cloud(s) for s in sources) or is_cloud(destination):
+            self.cloud_transfer(mode, sources, destination)
+            return
         clash = same_names(sources)
         if clash:
             self.warn(T("Viac položiek má rovnaký názov"),
@@ -25333,6 +26845,8 @@ class MainWindow(QMainWindow):
     # Porovnanie priečinkov
 
     def compare_folders(self) -> None:
+        if self.cloud_blocked(both=True):
+            return
         left, right = self.left, self.right
         if left.archive or right.archive:
             self.warn(T("Archív je len na čítanie"))
@@ -25749,6 +27263,9 @@ class MainWindow(QMainWindow):
         name = name.strip()
         if not ok or not name:
             return
+        if pane.cloud:
+            self.cloud_new_folder(pane, name)
+            return
         parts = [p for p in name.split("/") if p]
         # Lomky vytvoria vnorené priečinky (ako na macOS); „.“, „..“ a absolútna cesta sa odmietnu.
         if not parts or name.startswith("/") or any(p in (".", "..") for p in parts):
@@ -25781,6 +27298,9 @@ class MainWindow(QMainWindow):
         if len(entries) != 1:
             return
         entry = entries[0]
+        if pane.cloud:
+            self.cloud_rename(pane, entry)
+            return
         if pane.is_virtual:
             # Vo virtuálnom paneli je názov s cestou (pod/súbor.txt) – premenúva sa len súbor v jeho priečinku.
             old_name = os.path.basename(entry.path)
@@ -25833,6 +27353,9 @@ class MainWindow(QMainWindow):
         entries = pane.selected_entries() or ([pane.current_entry()] if pane.current_entry() else [])
         entries = [e for e in entries if e and not e.is_parent]
         if not entries:
+            return
+        if pane.cloud:
+            self.cloud_delete(pane, entries)
             return
         names = "\n".join("• " + e.name for e in entries[:8]) + ("\n…" if len(entries) > 8 else "")
         box = QMessageBox(QMessageBox.Icon.Warning, T("Zmazať položky (%d)?") % len(entries),
@@ -25966,6 +27489,8 @@ class MainWindow(QMainWindow):
                 pane.reload()
 
     def edit(self) -> None:
+        if self.cloud_blocked():
+            return
         pane = self.active
         entries = [e for e in pane.selected_entries() if not e.is_dir]
         if not entries:
@@ -25986,6 +27511,8 @@ class MainWindow(QMainWindow):
 
     def open_terminal(self) -> None:
         """Terminál v priečinku aktívneho panela; na serveri ssh rovno do toho priečinka."""
+        if self.cloud_blocked():
+            return
         pane = self.active
         if pane.archive:
             return
@@ -26042,6 +27569,299 @@ class MainWindow(QMainWindow):
             menu.addAction(title).triggered.connect(choose)
         if menu.isVisible():
             menu.adjustSize()
+
+    # Cloudové úložiská (rclone): okno so zoznamom a prenosy
+
+    def cloud_blocked(self, both: bool = False, message: str | None = None) -> bool:
+        """Funkcia, ktorá cloud zatiaľ nepozná: povie to vetou a nič nerobí (nikdy potichu a nikdy cez cloud://… ako cestu)."""
+        panes = (self.active, self.passive) if both else (self.active,)
+        if any(is_cloud(p.path) for p in panes):
+            self.warn(T("Cloud"), message or rsc_cloudui.Refusals.feature())
+            return True
+        return False
+
+    def cloud_dialog(self) -> None:
+        """Súbor → Cloudové úložisko…: stav rclone a zoznam úložísk sa zisťuje na pozadí (kľúčenka, rclone)."""
+        self.status(T("Zisťujem cloud…"))
+
+        def work() -> None:
+            try:
+                result = rsc_cloudui.status()
+            except rsc_cloud.CloudError as problem:
+                result = {"info": None, "remotes": [], "message": str(problem) or "?"}
+            except Exception as problem:  # noqa: BLE001 – nikdy nezhodí okno
+                result = {"info": None, "remotes": [], "message": type(problem).__name__}
+            with contextlib.suppress(RuntimeError):
+                self.remoteDone.emit(lambda: self._cloud_status_ready(result))
+        threading.Thread(target=work, daemon=True).start()
+
+    def _cloud_status_ready(self, result: dict) -> None:
+        self.status("")
+        info = result.get("info")
+        if not info:   # stav sa nepodarilo zistiť: skutočný dôvod (nie „rclone nie je nainštalovaný“)
+            self.warn(T("Cloudové úložisko"), rsc_cloudui.display_text(result.get("message") or "?", 600))
+            return
+        if not info["found"] or info["too_old"]:
+            self.cloud_missing(info)
+            return
+        CloudStoragesDialog(self, result).exec()
+
+    def cloud_missing(self, info: dict | None) -> None:
+        """rclone chýba, je príliš starý alebo nie je dôveryhodný: vysvetlenie, ako ho doplniť, a tlačidlo do Pomocných nástrojov."""
+        if info and info.get("untrusted"):
+            text = T("rclone na zadanej ceste nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie ho môcť meniť nikto iný).")
+        elif info and info.get("found"):
+            text = T("rclone je príliš starý (%s, treba aspoň %s). Aktualizujte ho (rclone.org).") % (info.get("version") or "?", info.get("minimum"))
+        else:
+            text = T("rclone nie je nainštalovaný. Je to voliteľný nástroj, ktorý appka nebalí; nainštalujte ho z rclone.org.")
+        hint = ("winget install Rclone.Rclone" if ON_WINDOWS
+                else "sudo apt install rclone\n" + T("Balík z distribúcie býva starší, než appka potrebuje – vtedy použite rclone.org/downloads."))
+        box = QMessageBox(QMessageBox.Icon.Information, T("Cloudové úložisko"), text, parent=self)
+        box.setInformativeText(T("Cloudové úložiská (S3, OneDrive, Dropbox, Google Drive, Proton Drive) fungujú cez program rclone (licencia MIT).")
+                               + "\n\n" + T("Inštalácia:") + "\n" + hint)
+        tools = box.addButton(T("Pomocné nástroje…"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(T("Zavrieť"), QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is tools:
+            DependenciesDialog(self).exec()
+
+    def cloud_open(self, name: str) -> None:
+        """Otvorí úložisko v aktívnom paneli (cloud://MENO/)."""
+        self.active.navigate(rsc_cloud.format_address(name, ""))
+        self.active.table.setFocus()
+
+    def cloud_problem(self, pane: "Pane", path: str, message: str) -> None:
+        """Do cloudu sa nedalo vojsť: okno s dôvodom a „Skúsiť znova“ (panel sa už vrátil tam, kde bol)."""
+        box = QMessageBox(QMessageBox.Icon.Warning, "Rsync Commander", T("Cloudové úložisko sa nedá otvoriť"), parent=self)
+        box.setInformativeText(plain(rsc_cloudui.display_text(message, 600)))
+        retry = box.addButton(T("Skúsiť znova"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(T("Zavrieť"), QMessageBox.ButtonRole.RejectRole)
+        tools = box.addButton(T("Pomocné nástroje…"), QMessageBox.ButtonRole.HelpRole)
+        box.setDefaultButton(retry)
+        box.exec()
+        if box.clickedButton() is retry:
+            pane.navigate(path)
+        elif box.clickedButton() is tools:
+            DependenciesDialog(self).exec()
+
+    def _cloud_async(self, work, then) -> None:
+        """Práca s cloudom vo vlákne (okno nečaká); `then(chyba)` sa zavolá v hlavnom vlákne, chyba je "" pri úspechu."""
+        self.status(T("Pracujem s cloudom…"))
+
+        def run() -> None:
+            error = ""
+            try:
+                work(rsc_cloudui.ready())
+            except rsc_cloud.CloudError as problem:
+                error = str(problem) or "?"
+            except Exception as problem:  # noqa: BLE001
+                error = type(problem).__name__
+            with contextlib.suppress(RuntimeError):
+                self.remoteDone.emit(lambda: (self.status(""), then(error)))
+        threading.Thread(target=run, daemon=True).start()
+
+    def cloud_new_folder(self, pane: "Pane", name: str) -> None:
+        try:
+            remote, base = rsc_cloud.parse_address(pane.path)
+            if "\\" in name:
+                raise rsc_cloud.CloudError(T("Neplatná cesta v cloude."))
+            full = rsc_cloud.clean_path(base + "/" + name)
+        except rsc_cloud.CloudError as problem:
+            self.warn(T("Priečinok sa nepodarilo vytvoriť"), str(problem))
+            return
+        first = name.strip("/").split("/")[0]
+
+        def done(error: str) -> None:
+            if error:
+                self.warn(T("Nepodarilo sa"), rsc_cloudui.display_text(error, 600))
+            if pane.path == rsc_cloud.format_address(remote, base):
+                pane.navigate(pane.path, {first}, remember=False)
+        self._cloud_async(lambda cloud: cloud.mkdir(remote, full), done)
+
+    def cloud_rename(self, pane: "Pane", entry: "Entry") -> None:
+        name, ok = QInputDialog.getText(self, T("Premenovať"), T("Nový názov:"), text=entry.name)
+        name = name.strip()
+        if not ok or not name or name == entry.name or "/" in name or "\\" in name or name in (".", ".."):
+            return
+        try:
+            remote, path = rsc_cloud.parse_address(entry.path)
+        except rsc_cloud.CloudError as problem:
+            self.warn(T("Nepodarilo sa"), str(problem))
+            return
+
+        def done(error: str) -> None:
+            if error:
+                self.warn(T("Nepodarilo sa"), rsc_cloudui.display_text(error, 600))
+            pane.navigate(pane.path, {name}, remember=False)
+        self._cloud_async(lambda cloud: cloud.rename(remote, path, name), done)
+
+    def cloud_delete(self, pane: "Pane", entries: list["Entry"]) -> None:
+        """Zmazanie v cloude: rovnaké potvrdenie ako na serveri (natrvalo, predvolené je Zrušiť); priečinok sa maže aj s obsahom."""
+        names = "\n".join("• " + rsc_cloudui.display_text(e.name, 80) for e in entries[:8]) + ("\n…" if len(entries) > 8 else "")
+        text = T("V cloude sa zmažú natrvalo:") + "\n\n" + names
+        if any(e.is_dir for e in entries):
+            text += "\n\n" + T("Priečinok sa zmaže aj so všetkým, čo je v ňom.")
+        box = QMessageBox(QMessageBox.Icon.Warning, T("Zmazať položky (%d)?") % len(entries), text, parent=self)
+        go = box.addButton(T("Zmazať"), QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is not go:
+            return
+        try:
+            items = [(*rsc_cloud.parse_address(e.path), e.is_dir) for e in entries]
+        except rsc_cloud.CloudError as problem:
+            self.warn(T("Nepodarilo sa"), str(problem))
+            return
+
+        def work(cloud) -> None:
+            errors = []
+            for remote, path, is_dir in items:
+                try:
+                    cloud.delete(remote, path, is_dir)
+                except rsc_cloud.CloudError as problem:
+                    errors.append(f"{rsc_cloudui.display_text(path.rpartition('/')[2], 60)}: {problem}")
+            if errors:
+                raise rsc_cloud.CloudError("\n".join(errors[:5]))
+
+        def done(error: str) -> None:
+            if error:
+                self.warn(T("Nepodarilo sa"), rsc_cloudui.display_text(error, 800))
+            pane.reload()
+        self._cloud_async(work, done)
+
+    cloud_checking = False
+
+    def cloud_transfer_busy(self) -> bool:
+        """Beží prenos s cloudom, alebo sa práve kontroluje cieľ ďalšieho (jeden prenos naraz)."""
+        return self.cloud_checking or any(t.active and t.kind == "cloud" for t in self.transfers.media_tasks)
+
+    def cloud_transfer(self, mode: str, sources: list[str], destination: str) -> None:
+        """F5 a ťahanie medzi cloudom a miestnym panelom (oba smery). Všetko ostatné sa odmietne vetou: presun, zrkadlenie,
+        cloud ↔ cloud, cloud ↔ server, archívy."""
+        refusals, title = rsc_cloudui.Refusals, T("Cloud")
+        if mode == "move":
+            self.warn(title, refusals.move())
+            return
+        if mode in ("mirror", "verify"):
+            self.warn(title, refusals.mirror())
+            return
+        if self.cloud_transfer_busy():
+            self.warn(title, T("Prenos do cloudu alebo z cloudu už beží. Počkajte, kým skončí, alebo ho zrušte v okne Prenosy."))
+            return
+        clash = same_names(sources)
+        if clash:
+            self.warn(T("Viac položiek má rovnaký názov"),
+                      T("„%s“ je medzi označenými viackrát (z rôznych priečinkov). Do jedného priečinka sa naraz preniesť nedajú – jedna by prepísala druhú. Označte len jednu z nich.") % clash)
+            return
+        up = is_cloud(destination)
+        from_cloud = [is_cloud(s) for s in sources]
+        if (up and any(from_cloud)) or (not up and not all(from_cloud)):
+            self.warn(title, refusals.between())
+            return
+        try:
+            if up:
+                remote, dest_arg = rsc_cloud.parse_address(destination)
+                if any(is_remote(s) for s in sources):
+                    self.warn(title, refusals.between())
+                    return
+                if any(archive_root(s) for s in sources):
+                    self.warn(title, T("Z archívu sa do cloudu zatiaľ kopírovať nedá. Najprv ho rozbaľte."))
+                    return
+                missing = next((s for s in sources if not os.path.lexists(s)), None)
+                if missing:
+                    self.warn(title, T("Zdroj „%s“ neexistuje na tomto počítači.") % rsc_cloudui.display_text(os.path.basename(missing), 80))
+                    return
+                items = list(sources)
+            else:
+                parsed = [rsc_cloud.parse_address(s) for s in sources]
+                if len({name for name, _ in parsed}) > 1:
+                    self.warn(title, refusals.between())
+                    return
+                remote, dest_arg = parsed[0][0], destination
+                items = [path for _, path in parsed]
+                if any(not path for path in items):
+                    self.warn(title, T("Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
+                    return
+                if is_remote(destination):
+                    self.warn(title, refusals.between())
+                    return
+                if archive_root(destination):
+                    self.warn(T("Archív je len na čítanie"), T("Z archívu sa dá len kopírovať von."))
+                    return
+                if not os.path.isdir(destination):
+                    self.warn(title, T("Cieľový priečinok na tomto počítači neexistuje."))
+                    return
+        except rsc_cloud.CloudError as problem:
+            self.warn(title, str(problem))
+            return
+        direction = "up" if up else "down"
+        self.status(T("Kontrolujem cieľ…"))
+        self.cloud_checking = True   # miesto je zabraté už počas kontroly cieľa na pozadí (dva F5 za sebou)
+
+        def check() -> None:
+            existing, error = [], ""
+            try:
+                existing = rsc_cloudui.existing_targets(rsc_cloudui.ready(), direction, items, dest_arg, remote)
+            except rsc_cloud.CloudError as problem:
+                error = str(problem)
+            except Exception as problem:  # noqa: BLE001
+                error = type(problem).__name__
+            with contextlib.suppress(RuntimeError):
+                self.remoteDone.emit(lambda: self._cloud_confirmed(direction, items, dest_arg, remote, destination, existing, error))
+        threading.Thread(target=check, daemon=True).start()
+
+    def _cloud_confirmed(self, direction: str, items: list[str], dest_arg: str, remote: str, destination: str, existing: list[str],
+                         error: str) -> None:
+        """Po kontrole cieľa: existujúce položky sa nikdy neprepíšu potichu – opýta sa (prepísať / preskočiť / zrušiť)."""
+        self.status("")
+        self.cloud_checking = False
+        if self.cloud_transfer_busy():   # medzitým mohol začať iný prenos (kontrola cieľa je asynchrónna)
+            self.warn(T("Cloud"), T("Prenos do cloudu alebo z cloudu už beží. Počkajte, kým skončí, alebo ho zrušte v okne Prenosy."))
+            return
+        if error:
+            self.warn(T("Cloud"), rsc_cloudui.display_text(error, 600))
+            return
+
+        def leaf(item: str) -> str:
+            return os.path.basename(item.rstrip("/\\")) if direction == "up" else item.rstrip("/").rpartition("/")[2]
+        overwrite = False
+        if existing:
+            names = "\n".join("• " + rsc_cloudui.display_text(n, 80) for n in existing[:8]) + ("\n…" if len(existing) > 8 else "")
+            box = QMessageBox(QMessageBox.Icon.Question, T("Cieľ už obsahuje položky"), T("V cieli už existuje:") + "\n\n" + names, parent=self)
+            over = box.addButton(T("Prepísať"), QMessageBox.ButtonRole.DestructiveRole)
+            skip = box.addButton(T("Preskočiť existujúce"), QMessageBox.ButtonRole.AcceptRole)
+            cancel = box.addButton(QMessageBox.StandardButton.Cancel)
+            box.setDefaultButton(skip)
+            box.setEscapeButton(cancel)
+            box.exec()
+            if box.clickedButton() is over:
+                overwrite = True
+            elif box.clickedButton() is skip:
+                items = [i for i in items if leaf(i) not in existing]
+            else:
+                return
+        if not items:
+            self.status(T("Nič sa neskopírovalo – všetko už v cieli je."))
+            return
+        shown = ", ".join(rsc_cloudui.display_text(leaf(i), 40) for i in items[:3]) + ("…" if len(items) > 3 else "")
+        title = T("Kopírovať: %s → %s") % (shown, rsc_cloudui.display_text(destination, 70))
+        local_folder = destination if direction == "down" else os.path.dirname(items[0])
+
+        def work(report, cancel) -> dict:
+            try:
+                cloud = rsc_cloudui.ready()
+            except rsc_cloud.CloudError as problem:
+                return {"ok": False, "cancelled": False, "paths": [], "warnings": [], "error": str(problem), "text": str(problem)}
+            return rsc_cloudui.run_copy(cloud, direction, items, dest_arg, remote, overwrite, report, cancel)
+
+        def finish(task: "MediaTask", result: dict) -> None:
+            self.left.reload()
+            self.right.reload()
+            if not result.get("ok") and not result.get("cancelled"):
+                plain_warning(self, T("Kopírovanie do cloudu a z cloudu"), plain(task.result_text))
+        start_media_task(self, title, work, finish, local_folder, kind="cloud")
 
     def connect_dialog(self) -> None:
         """Rovnaké polia ako na macOS: typ, server, používateľ, port, kľúč, priečinok, názov, obľúbené."""
@@ -26404,6 +28224,9 @@ def main() -> int:
     if "--version" in sys.argv:
         print(f"Rsync Commander {VERSION} (Qt)")
         return 0
+    if IN_APPIMAGE:
+        # Podprocesy (rsync, ssh, terminál, prehliadač) nemajú zdediť premenné AppImage; druh balíka už je zapamätaný.
+        rsc_paths.forget_appimage_variables()
     scrub_agent_session(os.environ)
     migrate_old_name()
     if "--update-now" in sys.argv and SelfUpdate._test():
@@ -26457,6 +28280,19 @@ def main() -> int:
     WINDOWS[:] = [window]
     window.show()
     window.active.table.setFocus()
+    if not ON_WINDOWS:
+        # SIGTERM/SIGINT (odhlásenie, `kill`): bežiace prepisy, preklady a ďalšie rýchle akcie sa zrušia (uložia stav, zmažú nedokončené
+        # súbory a zabijú pomocné procesy) a až potom sa appka ukončí. Časovač dáva Pythonu šancu spracovať signál.
+        def terminate_gracefully(*_args) -> None:
+            for each in list(WINDOWS):
+                with contextlib.suppress(Exception):
+                    each.cancel_media_tasks(4.0)
+            app.quit()
+        signal.signal(signal.SIGTERM, terminate_gracefully)
+        signal.signal(signal.SIGINT, terminate_gracefully)
+        signal_timer = QTimer(app)
+        signal_timer.start(300)
+        signal_timer.timeout.connect(lambda: None)
     if instance is not None:
         # Druhé spustenie (napr. z menu aplikácií) len ukáže okno tejto bežiacej appky.
         notifier = QSocketNotifier(instance.fileno(), QSocketNotifier.Type.Read, app)
@@ -26490,7 +28326,12 @@ def main() -> int:
                 else:
                     TipsDialog.note_skipped(had_settings)
                 WINDOWS[0].ask_about_background_once()
-                DependenciesDialog.check_at_first_launch(WINDOWS[0])
+                # Výber z inštalátora (Windows): skryje nevybrané skupiny a otvorí Funkcie s vybranými; nie ak ich už otvorila posledná karta tipov.
+                chosen = apply_installer_choice()
+                if chosen is not None and not TipsDialog.features_shown and rsc_features.choice_is_explicit(features_data(), chosen, "windows"):
+                    TipsDialog.features_shown = True
+                    FeaturesDialog(WINDOWS[0], preselect=chosen).exec()
+                DependenciesDialog.check_at_first_launch(WINDOWS[0])   # vždy: jadro (rsync, ssh) sa nesmie prehliadnuť ani po okne Funkcie
         QTimer.singleShot(1500, first_launch)
     # Len na kontrolu vzhľadu bez obrazovky: --screenshot <súbor.png> (napr. s QT_QPA_PLATFORM=offscreen).
     if "--screenshot" in sys.argv:

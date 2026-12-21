@@ -28,11 +28,15 @@ def parse(name: str, text: str) -> tuple[int, ...]:
     return tu.parse_version(text, tu.SPECS[name].pattern, tu.SPECS[name].reject)
 
 
+check(tu.valid_package("ghostscript") and tu.valid_package("libfoo+bar-1.2") and not tu.valid_package("evil.deb") and not tu.valid_package("X.DEB")
+      and not tu.valid_package("./a.deb") and not tu.valid_package("a/b") and not tu.valid_package("/tmp/x") and not tu.valid_package("-o") and not tu.valid_package(""),
+      "valid_package: názov balíka áno, súbor .deb alebo cesta nie")
 check(parse("Ghostscript", "10.04.0\n") == (10, 4, 0), "gs --version")
 check(parse("rsync", "rsync  version 3.4.1  protocol version 32\nCopyright") == (3, 4, 1), "rsync 3.4.1")
 OPEN = "openrsync: protocol version 29\nrsync version 2.6.9 compatible"
 check(tu.is_openrsync(OPEN) and not tu.is_openrsync("rsync  version 3.4.1  protocol version 32"), "openrsync sa rozpozná")
 check(parse("rsync", OPEN) == (), "openrsync sa nehlási ako rsync 2.6.9 (ktorý by bol „príliš starý“)")
+check(parse("rclone", "rclone v1.68.2\n- os/version: darwin 15") == (1, 68, 2) and tu.SPECS["rclone"].minimum == (1, 65), "rclone")
 check(parse("qpdf", "qpdf version 11.9.0\nRun") == (11, 9, 0), "qpdf")
 check(parse("ffmpeg", "ffmpeg version 7.1.1 Copyright") == (7, 1, 1) and parse("ffmpeg", "ffmpeg version n6.0 x") == (6, 0), "ffmpeg")
 check(parse("ffmpeg", "ffmpeg version N-12345-gabcdef Copyright") == (), "ffmpeg z gitu bez čísla = neznáma")

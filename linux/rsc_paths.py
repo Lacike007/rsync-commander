@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import stat
 import re
 import sys
 from pathlib import Path
@@ -225,3 +226,56 @@ def child_environment(env: dict) -> dict:
 def _forget() -> None:
     """Len pre testy: zabudne zistený koreň (ďalšie volanie ho zistí znova)."""
     _cache.clear()
+
+
+# --- Druh balíka (ako sa appka dostala do počítača) ---------------------------------------------------------------
+# AppImage: spúšťač AppRun nastaví APPDIR (priečinok pripojeného obrazu) a runtime APPIMAGE (cesta k súboru .AppImage).
+# Premenné samotné nestačia (zdedené z cudzieho procesu by klamali): AppImage je to len vtedy, keď skripty appky
+# naozaj ležia v APPDIR a APPIMAGE je existujúci súbor.
+APPIMAGE_VARIABLES = ("APPIMAGE", "APPDIR", "ARGV0", "OWD")
+
+
+def _is_appimage_file(path: str) -> bool:
+    """Skutočný AppImage typu 2: bežný súbor (nie odkaz na zariadenie ani priečinok), na začiatku ELF a na posunutí 8 „AI\\x02“."""
+    try:
+        if not stat.S_ISREG(os.stat(path).st_mode):
+            return False
+        with open(path, "rb") as handle:
+            head = handle.read(11)
+    except OSError:
+        return False
+    return len(head) == 11 and head[:4] == b"\x7fELF" and head[8:11] == b"AI\x02"
+
+
+def package_kind(here: Path | None = None, environ=None, flatpak_info: str = "/.flatpak-info") -> str:
+    """"flatpak", "appimage", "portable", "deb" (skripty v /usr/lib/rsync-commander) alebo "manual" (ostatné)."""
+    environ = os.environ if environ is None else environ
+    here = Path(os.path.realpath(here if here is not None else Path(__file__).parent))
+    if os.path.exists(flatpak_info):
+        return "flatpak"
+    appdir, image = environ.get("APPDIR", ""), environ.get("APPIMAGE", "")
+    if appdir and image and os.path.isabs(appdir) and os.path.isabs(image) and _is_appimage_file(image):
+        root = Path(os.path.realpath(appdir))
+        # APPDIR musí byť skutočne pripojený obraz: má AppRun (bežný súbor), inak ho nikto nepodvrhol cez prostredie.
+        apprun = root / "AppRun"
+        if (here == root or root in here.parents) and apprun.is_file() and not apprun.is_symlink():
+            return "appimage"
+    if portable():
+        return "portable"
+    if here == Path("/usr/lib/rsync-commander"):
+        return "deb"
+    return "manual"
+
+
+def appimage_file(environ=None) -> str | None:
+    """Cesta k súboru .AppImage, z ktorého appka beží (len keď package_kind() == "appimage")."""
+    environ = os.environ if environ is None else environ
+    return environ.get("APPIMAGE") or None
+
+
+def forget_appimage_variables(environ=None) -> None:
+    """Odstráni premenné AppImage z prostredia: podprocesy (rsync, ssh, terminál, prehliadač, ďalšie appky) ich nezdedia.
+    Volá sa po tom, čo si appka druh balíka zistila a zapamätala."""
+    environ = os.environ if environ is None else environ
+    for name in APPIMAGE_VARIABLES:
+        environ.pop(name, None)

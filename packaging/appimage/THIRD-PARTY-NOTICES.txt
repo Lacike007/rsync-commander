@@ -1,0 +1,37 @@
+Rsync Commander AppImage – third-party components
+=================================================
+
+The AppImage is a single file: a type-2 AppImage runtime followed by a SquashFS image with the program.
+
+1. AppImage runtime (the first ~1 MB of the file) – https://github.com/AppImage/type2-runtime
+   Licence: MIT (type2-runtime itself). It is linked statically with squashfuse (BSD-2-Clause), libfuse3 (LGPL-2.1),
+   zstd (BSD-3-Clause / GPL-2.0, used under BSD-3-Clause) and zlib (zlib licence). The exact build used is the file
+   runtime-x86_64 of the release 20251108 (SHA-256 2fca8b44…ec260d, see scripts/linux/appimage.sh); its sources and
+   licence texts are in that repository at the same release. The runtime is not modified and can be replaced:
+   `./rsync-commander-….AppImage --appimage-extract` unpacks the program; the squashfs starts at the offset printed by
+   `--appimage-offset`.
+
+2. SquashFS image – created with squashfs-tools (GPL-2.0-or-later, build tool only; not part of the result), compressed with zstd.
+
+3. Rsync Commander engine (usr/lib/rsync-commander/rsynccommander) – Swift standard library, Foundation, Dispatch
+   (Apache-2.0 with Runtime Library Exception) and ICU (Unicode License v3): usr/share/doc/rsync-commander/licenses/.
+
+4. Python (usr/python) – python-build-standalone distribution of CPython: PSF-2.0; the distribution bundles further
+   components (OpenSSL – Apache-2.0, SQLite – public domain, zlib, bzip2, xz/liblzma, libffi, ncurses, readline, expat,
+   …) under their own licences, texts in usr/python/lib/python3.*/ and in the upstream release. (Version pinned in
+   scripts/linux/appimage.sh – TODO until filled.)
+
+5. PySide6-Essentials, shiboken6 (usr/python/lib/python3.*/site-packages) – LGPL-3.0-only / GPL-3.0 / commercial
+   (The Qt Company), used under LGPL-3.0; contains Qt 6 (LGPL-3.0). Because the libraries are shipped as ordinary files
+   in the image, they can be replaced: unpack with --appimage-extract, change the files, run the extracted AppRun.
+   Sources: https://code.qt.io/cgit/pyside/pyside-setup.git, https://download.qt.io.
+   cryptography – Apache-2.0 OR BSD-3-Clause; cffi – MIT; pycparser – BSD-3-Clause.
+   Exact versions with hashes: usr/share/doc/rsync-commander/requirements.txt.
+
+6. Textual and its dependencies (usr/lib/rsync-commander/vendor) – MIT, Pygments BSD-2-Clause, typing_extensions PSF-2.0;
+   texts in vendor/*.dist-info.
+
+7. Fluent Emoji (usr/lib/rsync-commander/emoji) – Microsoft, MIT: emoji/LICENSE.
+
+Rsync Commander itself – MIT: usr/share/doc/rsync-commander/LICENSE.
+Not included and taken from the computer: rsync (GPL-3.0), OpenSSH, libcurl, glibc, Qt's system libraries (X11/Wayland, OpenGL, fontconfig).

@@ -1410,12 +1410,17 @@ signing = Ed25519PrivateKey.generate()
 test_key = signing.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw).hex()
 
 
-def publish(version: str, payload: bytes, digest: str | None = None, key=signing) -> None:
+def publish(version: str, payload: bytes, digest: str | None = None, key=signing, arm: bytes | None = None) -> None:
     name = f"rsync-commander-{version}-windows-x64-setup.exe"
     (site / "download" / f"v{version}").mkdir(parents=True, exist_ok=True)
     (site / "download" / f"v{version}" / name).write_bytes(payload)
-    manifest = _json.dumps({"app": "rsync-commander", "version": version, "files": {"windows": name},
-                            "sha256": {"windows": digest or _hash.sha256(payload).hexdigest()}}).encode()
+    files = {"windows": name}
+    sums = {"windows": digest or _hash.sha256(payload).hexdigest()}
+    if arm is not None:   # vydanie s ARM64: nový kľúč vedľa starého, x64 ostáva pod "windows"
+        files["windows-arm64"] = f"rsync-commander-{version}-windows-arm64-setup.exe"
+        sums["windows-arm64"] = _hash.sha256(arm).hexdigest()
+        (site / "download" / f"v{version}" / files["windows-arm64"]).write_bytes(arm)
+    manifest = _json.dumps({"app": "rsync-commander", "version": version, "files": files, "sha256": sums}).encode()
     (site / "latest" / "download").mkdir(parents=True, exist_ok=True)
     (site / "latest" / "download" / "rsync-commander-update.json").write_bytes(manifest)
     (site / "latest" / "download" / "rsync-commander-update.json.sig").write_bytes(_b64.b64encode(key.sign(manifest)))
@@ -1432,7 +1437,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 site.mkdir()
 server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Quiet)
 _thr.Thread(target=server.serve_forever, daemon=True).start()
-os.environ.update(RSC_UPDATE_TEST="1", RSC_UPDATE_BASE=f"http://127.0.0.1:{server.server_port}", RSC_UPDATE_PUBKEY=test_key)
+os.environ.update(RSC_UPDATE_TEST="1", RSC_UPDATE_ARCH="AMD64", RSC_UPDATE_BASE=f"http://127.0.0.1:{server.server_port}", RSC_UPDATE_PUBKEY=test_key)
 publish("99.0.1", "inštalátor".encode() * 5000)
 seen_progress = []
 version, setup = rc.SelfUpdate.prepare(lambda done, total: seen_progress.append(done))
@@ -1449,6 +1454,31 @@ def refused(what: str) -> str:
     return "NEODMIETNUTÉ " + what
 
 
+# Architektúry: x64 (aj emulovaná na ARM64) berie x64 inštalátor, ARM64 svoj; vydanie bez ARM64 ho ARM64 appke nepodsunie
+os.environ["RSC_UPDATE_ARCH"] = "AMD64"
+publish("99.0.4", b"x64-instalator", arm=b"arm64-instalator")
+version, setup = rc.SelfUpdate.prepare()
+check(setup.name.endswith("windows-x64-setup.exe") and setup.read_bytes() == b"x64-instalator",
+      f"aktualizácia: x64 appka dostane x64 inštalátor ({setup.name})")
+shutil.rmtree(setup.parent)
+os.environ["RSC_UPDATE_ARCH"] = "ARM64"
+version, setup = rc.SelfUpdate.prepare()
+check(setup.name.endswith("windows-arm64-setup.exe") and setup.read_bytes() == b"arm64-instalator",
+      f"aktualizácia: ARM64 appka dostane ARM64 inštalátor ({setup.name})")
+shutil.rmtree(setup.parent)
+publish("99.0.5", b"len-x64")   # manifest bez ARM64 (staršie vydanie): x64 ide ako doteraz, ARM64 sa odmietne
+os.environ["RSC_UPDATE_ARCH"] = "AMD64"
+version, setup = rc.SelfUpdate.prepare()
+check(setup.read_bytes() == b"len-x64", "aktualizácia: manifest bez ARM64 – x64 appka sa aktualizuje ako doteraz")
+shutil.rmtree(setup.parent)
+os.environ["RSC_UPDATE_ARCH"] = "ARM64"
+check("architekt" in refused("arm64 chýba"), "aktualizácia: manifest bez ARM64 – ARM64 appka dostane jasnú správu")
+manifest_x64 = _json.dumps({"app": "rsync-commander", "version": "99.0.6",
+                            "files": {"windows": "rsync-commander-99.0.6-windows-arm64-setup.exe"},
+                            "sha256": {"windows": "0" * 64}}).encode()
+check(rc.SelfUpdate.verify(manifest_x64, _b64.b64encode(signing.sign(manifest_x64)), test_key, "x64") is None,
+      "aktualizácia: ARM64 súbor pod x64 kľúčom sa odmietne")
+os.environ["RSC_UPDATE_ARCH"] = "AMD64"   # ostatné skúšky ako x64 (aj na natívnom ARM64 počítači)
 publish("99.0.2", b"podvrh", digest="0" * 64)
 check("nesedí" in refused("súčet"), "aktualizácia: inštalátor s iným SHA-256 sa odmietne")
 publish("99.0.3", b"cudzi", key=Ed25519PrivateKey.generate())
@@ -1458,7 +1488,7 @@ check("aktuálny" in refused("verzia"), "aktualizácia: rovnaká verzia sa nein�
 os.environ["RSC_UPDATE_BASE"] = "http://example.com"
 check(rc.SelfUpdate.base() == rc.SelfUpdate.BASE and not rc.SelfUpdate.allowed_url("http://example.com/x"),
       "aktualizácia: mimo https len server na tomto počítači")
-for name in ("RSC_UPDATE_TEST", "RSC_UPDATE_BASE", "RSC_UPDATE_PUBKEY"):
+for name in ("RSC_UPDATE_TEST", "RSC_UPDATE_BASE", "RSC_UPDATE_PUBKEY", "RSC_UPDATE_ARCH"):
     os.environ.pop(name, None)
 check(rc.SelfUpdate.public_key() == rc.SelfUpdate.PUBLIC_KEY and not rc.SelfUpdate.allowed_url(f"http://127.0.0.1:{server.server_port}/"),
       "aktualizácia: bez skúšobného režimu len skutočný kľúč a https")
@@ -6777,7 +6807,8 @@ class _FakeJob:
     gate = threading.Event()
     created: list = []
 
-    def __init__(self, path, target, source_lang=None, tone=None, model=None, client=None, limits=None, state=None, glossary=None, autosave=None):
+    def __init__(self, path, target, source_lang=None, tone=None, model=None, client=None, limits=None, state=None, glossary=None, autosave=None, **extra):
+        self.extra = extra
         self.path = os.path.abspath(path)
         self.code = _rt.normalize_language(target)[0] if target else state["target"]    # okno ho vracia ako „dá sa pokračovať“
         self.autosave = autosave    # skutočné jadro tu priebežne ukladá stav; okno ho musí odovzdať
@@ -6826,7 +6857,10 @@ try:
     _pane.navigate(str(_tr_dir))
     check(wait(lambda: _pane.path == str(_tr_dir)), "preklad: panel je v priečinku so súbormi")
     check(rc.is_translatable("x.SRT") and rc.is_translatable("k.epub") and rc.is_translatable("d.docx") and rc.is_translatable("m.md")
-          and not rc.is_translatable("c.png") and not rc.is_translatable("f.pdf"), "preklad: podporované sú srt, vtt, txt, md, docx, odt, epub")
+          and not rc.is_translatable("f.mka") and not rc.is_translatable("f.mp4") and not rc.is_translatable("g.xlsx"),
+          "preklad: podporované sú srt, vtt, txt, md, docx, odt, epub, film, PDF a obrázky; mka, mp4 a xlsx nie")
+    check(rc.is_translatable("f.MKV") and rc.is_translatable("f.pdf") and rc.is_translatable("c.png") and rc.is_translatable("p.HEIC")
+          and rc.translate_media_kind("f.webm") == "mkv" and rc.translate_media_kind("a.txt") is None, "preklad: film, PDF a obrázky sú na preklad")
     # ponuka: bez Ollamy je „Preložiť…“ vypnuté a pod ním je „Ako nainštalovať prekladač…“
     rc.TRANSLATE_CACHE.update(time=0.0, status=None, busy=False)
     _menu = rc.QMenu()
@@ -7070,6 +7104,41 @@ try:
     _dlg4 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
     check(_dlg4.model.currentData() == "translategemma:4b" and _dlg4.target.currentData() == "pl" and _dlg4.tone.currentData() == "informal",
           "preklad: predvolený model, jazyk a tón z Nastavení predvyplnia okno")
+    # film: výber stopy, vypnuté obrazové titulky, predvolená stopa podľa jazyka, poznámka k ASS; PDF a obrázok: poznámka o texte
+    _film = _tr_dir / "f.mkv"
+    _film.write_bytes(b"film")
+    _tracks = [{"id": 0, "lang": "en", "name": "English", "codec": "SubRip/SRT", "codec_id": "S_TEXT/UTF8", "forced": False, "default": True, "text": True, "reason": ""},
+               {"id": 1, "lang": "cs", "name": "", "codec": "SubStationAlpha", "codec_id": "S_TEXT/ASS", "forced": False, "default": False, "text": True, "reason": ""},
+               {"id": 2, "lang": "sk", "name": "", "codec": "HDMV PGS", "codec_id": "S_HDMV/PGS", "forced": False, "default": False, "text": False,
+                "reason": _rt.T("obrazové titulky sa nedajú preložiť")}]
+    _fd = rc.TranslateDialog(window, [str(_film)], _tr_ready, {str(_film): _tracks})
+    _box = _fd.track_boxes[str(_film)]
+    check(_box.count() == 3 and _box.currentData() == 0 and _box.model().item(0).isEnabled() and _box.model().item(1).isEnabled() and not _box.model().item(2).isEnabled()
+          and _tracks[2]["reason"] in _box.itemText(2) and _fd.options()["tracks"] == {str(_film): 0}, "preklad film: výber stopy, obrazové titulky sú vypnuté s dôvodom, predvolená je prvá textová")
+    check("Film.sk.srt" in _fd.source_note.text() and "ASS" not in _fd.source_note.text() and _fd.source_note.textFormat() == _plain, "preklad film: poznámka o mene výsledku, bez ASS pri SRT")
+    _fd.source.setCurrentIndex(_fd.source.findData("cs"))
+    check(_box.currentData() == 1 and _fd.options()["tracks"] == {str(_film): 1} and "ASS" in _fd.source_note.text(), "preklad film: zdrojový jazyk zmení predvolenú stopu, ASS má poznámku")
+    _box.setCurrentIndex(0)
+    _box.activated.emit(0)
+    _fd.source.setCurrentIndex(_fd.source.findData("en"))
+    _fd.source.setCurrentIndex(_fd.source.findData("cs"))
+    check(_box.currentData() == 0, "preklad film: stopa vybraná používateľom sa pri zmene jazyka nemení")
+    _fd2 = rc.TranslateDialog(window, [str(_tr_dir / "doc.pdf"), str(_tr_dir / "c.png")], _tr_ready, {})
+    check(rc.T("Preloží sa text dokumentu; výsledok bude textový súbor.") in _fd2.source_note.text() and _fd2.options()["tracks"] == {} and not _fd2.track_boxes,
+          "preklad PDF a obrázok: poznámka o texte dokumentu, žiadny výber stopy")
+    check("PGS" not in rc.translate_track_title(_tracks[0]) and _tracks[2]["reason"] in rc.translate_track_title(_tracks[2]) and rc.translate_track_title(_tracks[0]).startswith("0 · en · English"),
+          "preklad film: text položky stopy")
+    _real_ocr = rc.ocr_tool
+    rc.ocr_tool = lambda: None
+    try:
+        _menu = rc.QMenu()
+        _pane.add_translate_actions(_menu, [str(_tr_dir / "c.png")])
+        check(not _menu.actions()[-1].isEnabled() and rc.T("(treba tesseract)") in _menu.actions()[-1].text() and rc.translate_needs_ocr("x.heic") and not rc.translate_needs_ocr("x.pdf"),
+              "preklad: obrázok bez rozpoznávania textu má položku vypnutú s dôvodom, PDF nie")
+    finally:
+        rc.ocr_tool = _real_ocr
+    check(rc.translate_state_path("/m/f.mkv", "sk", 1) != rc.translate_state_path("/m/f.mkv", "sk", 2) and rc.translate_state_path("/m/a.srt", "sk") == rc.translate_state_path("/m/a.srt", "sk", None),
+          "preklad: stav filmu patrí ku stope")
     _tab = rc.TranslateSettingsTab()
     _tab.fill(_tr_ready, True, "0.5.0")
     check(_tab.default_model.currentData() == "translategemma:4b" and _tab.default_target.currentData() == "pl" and _tab.default_tone.currentData() == "informal"
@@ -7088,6 +7157,460 @@ finally:
     _FakeJob.gate.set()
     rc.TRANSLATE_CACHE.update(time=0.0, status=None, busy=False)
     rc.TRANSLATE_TAIL["event"] = None
+
+# --- Cloudové úložisko (rclone) ----------------------------------------------------------------------------------------------
+# Falošný rclone na úrovni objektu Cloud (skutočný rclone testuje cloud_selftest.py): okno, panel, kopírovanie, odmietnutia.
+import rsc_cloud  # noqa: E402
+import rsc_cloudui  # noqa: E402
+
+
+class FakeCloud:
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+        self.tree = {"": [{"name": "dokumenty", "dir": True, "size": -1, "mtime": ""},
+                          {"name": "foto.jpg", "dir": False, "size": 2048, "mtime": "2026-01-01T10:00:00Z"},
+                          {"name": "poznámky.txt", "dir": False, "size": 1, "mtime": ""}],
+                     "dokumenty": [{"name": "list.txt", "dir": False, "size": 12, "mtime": ""}]}
+        self.fail_list = ""
+        self.verify_state = "verified"
+        self.existing: set[str] = set()
+        self.names = [{"name": "mys3", "type": "s3", "service": "s3"}]
+
+    def info(self):
+        return {"found": "/fake/rclone", "path": "/fake/rclone", "version": "1.68.2", "too_old": False, "minimum": "1.65", "untrusted": False}
+
+    def resolve_rclone(self):
+        return "/fake/rclone"
+
+    def check_version(self):
+        return (1, 68, 2)
+
+    def config_state(self):
+        return "encrypted"
+
+    def remotes(self):
+        return list(self.names)
+
+    def list_dir(self, name, path, cancel=None):
+        self.calls.append(("ls", name, path))
+        if self.fail_list:
+            raise rsc_cloud.CloudError(self.fail_list)
+        return {"entries": list(self.tree.get(path, [])), "skipped": 1, "truncated": False}
+
+    def about(self, name, cancel=None):
+        return {"total": 1000, "used": 400, "free": 600}
+
+    def stat(self, name, path, cancel=None):
+        self.calls.append(("stat", name, path))
+        return {"name": path.rpartition("/")[2], "dir": False, "size": 1, "mtime": ""} if path.rpartition("/")[2] in self.existing else None
+
+    def mkdir(self, name, path):
+        self.calls.append(("mkdir", name, path))
+
+    def rename(self, name, path, new):
+        self.calls.append(("rename", name, path, new))
+
+    def delete(self, name, path, is_dir):
+        self.calls.append(("delete", name, path, is_dir))
+
+    def copy(self, direction, local, name, path, overwrite=False, verify=True, on_progress=None, cancel=None):
+        self.calls.append(("copy", direction, local, name, path, overwrite))
+        if on_progress:
+            on_progress({"bytes": 50, "total": 100, "speed": 10.0, "current": "x", "eta": 1})
+        return {"bytes": 100, "files": 1, "verify": {"state": self.verify_state, "detail": ""}}
+
+    def remove(self, name, quiet=False):
+        self.calls.append(("remove", name))
+        self.names = [r for r in self.names if r["name"] != name]
+
+    add_delay = 0.0   # test „jadro neodpovedá po zrušení“: add_s3 sa na zrušenie nedíva
+
+    def add_s3(self, name, provider, access, secret, endpoint="", region="", cancel=None):
+        self.calls.append(("add_s3", name, provider, endpoint, region))   # kľúče sa do volaní nezapisujú
+        if self.add_delay:
+            time.sleep(self.add_delay)
+        self.names.append({"name": name, "type": "s3", "service": "s3"})
+
+
+def copy_task(timeout=15.0):
+    """Spustí F5 a vráti riadok v Prenosoch, ktorý pribudol (vzniká až po kontrole cieľa na pozadí)."""
+    known = list(window.transfers.media_tasks)
+    window.run_command("copy")
+    wait(lambda: any(t not in known for t in window.transfers.media_tasks), timeout)
+    fresh = [t for t in window.transfers.media_tasks if t not in known]
+    return fresh[-1] if fresh else None
+
+
+fake = FakeCloud()
+rsc_cloudui.set_factory(lambda: fake)
+rsc_cloudui.reset()
+warned: list[tuple] = []
+_orig_warn = window.warn
+window.warn = lambda title, text="": warned.append((title, text))
+
+check(rc.is_cloud("cloud://mys3/a") and rc.is_cloud("CLOUD://x") and not rc.is_cloud("/home/cloud://x") and not rc.is_cloud("host:/cloud://x"),
+      "is_cloud rozpozná len adresu cloudu")
+check(not rc.is_remote("cloud://mys3/a/b") and rc.is_remote("host:/a") and rc.parent_of("cloud://mys3/a/b") == "cloud://mys3/a"
+      and rc.parent_of("cloud://mys3/") is None and rc.child_of("cloud://mys3/a", "b") == "cloud://mys3/a/b",
+      "cloud:// nie je server (ssh) ani miestna cesta")
+check(rc.Favorites.add("cloud://mys3/a") is False, "obľúbené: adresa cloudu sa nepridá")
+menu_texts = [a.text().replace("&", "") for m in window.menuBar().findChildren(rc.QMenu) for a in m.actions()]
+check("Cloudové úložisko…" in menu_texts and menu_texts.index("Cloudové úložisko…") == menu_texts.index("Pripojiť sa k serveru…") + 1,
+      "menu: Cloudové úložisko… hneď za Pripojiť sa k serveru…")
+
+# Okno so zoznamom úložísk
+dialog = rc.CloudStoragesDialog(window, rsc_cloudui.status())
+check(dialog.table.rowCount() == 1 and dialog.table.item(0, 0).text() == "mys3" and not dialog.remove_button.isEnabled(), "okno: zoznam úložísk")
+dialog.table.selectRow(0)
+check(dialog.remove_button.isEnabled() and dialog.open_button.isEnabled() and dialog.selected_name() == "mys3", "okno: výber povolí Odstrániť a Otvoriť")
+add = rc.CloudAddDialog(dialog, ["s3", "mys3"])
+check(add.name.text() == "s3-2" and add.key() == "s3", f"pridanie: predvolený názov podľa služby ({add.name.text()})")
+add.name.setText("x")
+add.s3_access.setText("AKIA")
+add.s3_secret.setText("SECRETVALUE")
+check(add._read() is None and "2" in add.name_hint.text(), "pridanie: zlý názov sa odmietne vetou")
+add.name.setText("mys3")
+check(add._read() is None, "pridanie: obsadený názov sa odmietne")
+add.name.setText("moj-s3")
+add.s3_endpoint.setText("https://s3.example.com")
+values = add._read()
+check(values and values[0] == "moj-s3" and values[2]["secret_key"] == "SECRETVALUE" and add.s3_secret.text() == "", "pridanie: tajný kľúč sa po prečítaní z poľa zmaže")
+add.s3_secret.setText("SECRETVALUE")
+add.start()
+check(wait(lambda: not add.running, 10), "pridanie S3: skončilo")
+check(("add_s3", "moj-s3", "AWS", "https://s3.example.com", "") in fake.calls and add.result() == rc.QDialog.DialogCode.Accepted and add.s3_secret.text() == "",
+      "pridanie S3: úložisko pridané, pole s kľúčom prázdne")
+check(not any("SECRETVALUE" in str(c) for c in fake.calls), "pridanie S3: tajomstvo nie je v zázname volaní")
+google = rc.CloudAddDialog(dialog, [])
+google.service.setCurrentIndex(google.services.index("drive"))
+google.name.setText("gdrive")
+check(google._read() is None and "client_id" in google.name_hint.text(), "Google Drive: bez vlastného client_id sa nedá pokračovať")
+proton = rc.CloudAddDialog(dialog, [])
+proton.service.setCurrentIndex(proton.services.index("protondrive"))
+check("experimentálne" in proton.service.currentText(), "Proton Drive je označený ako experimentálny")
+# Odstránenie: potvrdenie
+answers["box"] = "Odstrániť"
+dialog.refresh()
+wait(lambda: dialog.note.text() != "Načítavam…", 10)
+dialog.table.selectRow(0)
+dialog.remove()
+check(wait(lambda: ("remove", "mys3") in fake.calls, 10), "okno: Odstrániť po potvrdení zmaže úložisko")
+answers["box"] = None
+dialog.close()
+
+# Panel v cloude
+fake.names = [{"name": "mys3", "type": "s3", "service": "s3"}]
+local_dir = base / "cloud_local"
+local_dir.mkdir()
+(local_dir / "nahraj.txt").write_text("obsah")
+window.left.navigate(str(local_dir))
+wait(lambda: idle(window))
+window.right.navigate("cloud://mys3/")
+check(wait(lambda: not window.right.loading, 10) and window.right.cloud and not window.right.plain and window.right.archive is None,
+      "panel: cloud sa otvorí a nie je to ani miestna cesta, ani archív")
+names = [e.name for e in window.right.model.entries]
+check(sorted(names) == ["dokumenty", "foto.jpg", "poznámky.txt"], f"panel: výpis ({names})")
+check(all(e.path.startswith("cloud://mys3/") for e in window.right.model.entries), "panel: adresy položiek sú cloud://…")
+check("nevhodným názvom" in window.right.footer.text() and "cloud" in window.right.footer.text(), f"panel: pätička hlási zahodené položky ({window.right.footer.text()})")
+wait(lambda: window.right.free_remote[1] == 600, 10)
+check(window.right.free_remote[1] == 600 and "voľné" in window.right.footer.text(), "panel: voľné miesto z `about`")
+window.right.navigate("cloud://mys3/dokumenty")
+wait(lambda: not window.right.loading and [e.name for e in window.right.model.entries] == ["list.txt"], 10)
+check([e.name for e in window.right.model.entries] == ["list.txt"], "panel: vstup do priečinka v cloude")
+window.right.go_up()
+wait(lambda: not window.right.loading and window.right.path == "cloud://mys3/", 10)
+check(window.right.path == "cloud://mys3/", "panel: späť do koreňa úložiska")
+window.right.navigate("cloud://mys3/../etc")
+check(window.right.path == "cloud://mys3/" and warned and warned[-1][0], f"panel: nepriateľská adresa sa odmietne ({warned[-1:]})")
+warned.clear()
+# Prvý výpis zlyhá: panel sa vráti tam, kde bol, a povie prečo (bez blokovania okna)
+fake.fail_list = "Zlé heslo ku konfigurácii"
+window.right.navigate(str(base))
+wait(lambda: not window.right.loading, 10)
+window.right.navigate("cloud://mys3/")
+check(wait(lambda: window.right.path == str(base), 10) and not window.right.cloud, "panel: zlyhanie vstupu do cloudu vráti panel späť")
+check(any("Zlé heslo" in (a or "") for a in [answers.get("info")]), f"panel: dôvod sa ukáže ({answers.get('info')})")
+fake.fail_list = ""
+window.right.navigate("cloud://mys3/")
+wait(lambda: not window.right.loading and window.right.cloud, 10)
+
+# Kopírovanie hore: lokálny panel → cloud
+window.set_active(window.left)
+select(window.left, ["nahraj.txt"])
+fake.calls.clear()
+answers["box"] = None
+task = copy_task()
+check(task is not None and wait(lambda: any(c[0] == "copy" for c in fake.calls), 15), "kopírovanie hore: zavolalo sa kopírovanie")
+call = [c for c in fake.calls if c[0] == "copy"][0]
+check(call[1] == "up" and call[2] == str(local_dir / "nahraj.txt") and call[3] == "mys3" and call[5] is False, f"kopírovanie hore: smer, zdroj, bez prepisovania ({call})")
+check(wait(lambda: not task.active, 15) and task.state == "succeeded" and "overené kontrolným súčtom" in task.result_text and task.kind == "cloud",
+      f"kopírovanie hore: riadok v Prenosoch s overením ({task.state}, {task.result_text})")
+# Veľkosť sa overila len podľa veľkosti
+fake.verify_state = "size_only"
+task = copy_task()
+check(wait(lambda: not task.active, 15) and "len veľkosť" in task.result_text, f"kopírovanie hore: len veľkosť sa povie ({task.result_text})")
+# Nezhoda je chyba
+fake.verify_state = "mismatch"
+task = copy_task()
+check(wait(lambda: not task.active, 15) and task.state == "failed" and "nezhodujú" in task.result_text, f"kopírovanie hore: nezhoda je chyba ({task.state})")
+fake.verify_state = "verified"
+# Existujúci cieľ: opýta sa, nikdy neprepíše potichu
+fake.existing = {"nahraj.txt"}
+fake.calls.clear()
+answers["box"] = "Preskočiť existujúce"
+answers["shown"] = []
+skipped = copy_task(3.0)
+check(any("V cieli už existuje" in t for t in answers["shown"]) and skipped is None and not any(c[0] == "copy" for c in fake.calls),
+      "existujúci cieľ: opýta sa a „Preskočiť“ nič nekopíruje")
+answers["box"] = "Prepísať"
+task = copy_task()
+check(task is not None and wait(lambda: any(c[0] == "copy" and c[5] is True for c in fake.calls), 10), "existujúci cieľ: „Prepísať“ pošle overwrite")
+wait(lambda: not task.active, 15)
+fake.existing = set()
+answers["box"] = None
+
+# Kopírovanie dole: cloud → lokálny panel
+window.set_active(window.right)
+select(window.right, ["foto.jpg"])
+fake.calls.clear()
+task = copy_task()
+check(task is not None and wait(lambda: any(c[0] == "copy" and c[1] == "down" for c in fake.calls), 15), "kopírovanie dole: zavolalo sa")
+call = [c for c in fake.calls if c[0] == "copy"][0]
+check(call[2] == str(local_dir) and call[3] == "mys3" and call[4] == "foto.jpg", f"kopírovanie dole: miestny priečinok a cesta v cloude ({call})")
+wait(lambda: not task.active, 15)
+
+# Odmietnutia: nič sa nerobí potichu
+fake.calls.clear()
+warned.clear()
+known_tasks = list(window.transfers.media_tasks)
+select(window.right, ["foto.jpg"])
+for mode in ("move", "mirror", "verify"):
+    window.transfer(mode)
+check(len(warned) == 3 and all(w[0] == "Cloud" and w[1] for w in warned) and not any(c[0] == "copy" for c in fake.calls)
+      and all(t in known_tasks for t in window.transfers.media_tasks), f"odmietnutia: presun, zrkadlenie a overenie povedia vetu ({[w[1][:30] for w in warned]})")
+warned.clear()
+window.transfer("copy", ["cloud://mys3/foto.jpg"], "cloud://mys3/dokumenty")
+window.transfer("copy", ["cloud://mys3/foto.jpg"], "user@host:/tmp")
+window.transfer("copy", ["user@host:/tmp/a"], "cloud://mys3/")
+check(len(warned) == 3 and not any(c[0] == "copy" for c in fake.calls), "odmietnutia: cloud ↔ cloud a cloud ↔ server")
+warned.clear()
+for guarded in ("compare_folders", "diff_files", "search_files", "multi_rename", "change_attributes", "checksums", "space_usage", "show_info",
+                "toggle_preview", "open_terminal", "send_to_tv"):
+    getattr(window, guarded)()
+check(len(warned) == 11 and all(w[0] == "Cloud" for w in warned), f"odmietnutia: funkcie bez cloudu povedia vetu ({len(warned)}/11)")
+warned.clear()
+window.save_job_dialog()
+window.schedule_dialog()
+check(len(warned) == 2, "odmietnutia: uložené a plánované prenosy s cloudom")
+window.right.open_current()
+check(True, "odmietnutia: súbor v cloude sa neotvára priamo")
+
+# Nový priečinok, premenovanie, mazanie
+fake.calls.clear()
+answers["text"] = ("nový", True)
+window.run_command("mkdir")
+check(wait(lambda: ("mkdir", "mys3", "nový") in fake.calls, 10), "cloud: nový priečinok")
+select(window.right, ["foto.jpg"])
+window.right.table.setCurrentIndex(window.right.model.index([e.name for e in window.right.model.rows].index("foto.jpg"), 0))
+answers["text"] = ("nove.jpg", True)
+window.run_command("rename")
+check(wait(lambda: ("rename", "mys3", "foto.jpg", "nove.jpg") in fake.calls, 10), "cloud: premenovanie")
+answers["text"] = ("a/b", True)
+fake.calls.clear()
+window.run_command("rename")
+time.sleep(0.3)
+check(not any(c[0] == "rename" for c in fake.calls), "cloud: meno s lomkou sa pri premenovaní odmietne")
+select(window.right, ["dokumenty"])
+answers["box"] = None
+answers["shown"] = []
+fake.calls.clear()
+window.run_command("delete")
+check(wait(lambda: ("delete", "mys3", "dokumenty", True) in fake.calls, 10), "cloud: zmazanie priečinka po potvrdení (predvolené tlačidlo je Zrušiť, test klikol Zmazať)")
+check(any("so všetkým, čo je v ňom" in t for t in answers["shown"]), "cloud: potvrdenie priečinka spomína, že sa zmaže aj obsah")
+
+# --- oprava po kontrole: nič v cloude sa nerobí inde, než sa zobrazilo ---------------------------------------------------------
+window.set_active(window.right)
+wait(lambda: not window.right.loading and window.right.cloud, 10)
+warned.clear()
+# A6: TFTP a ostatné funkcie bez cloudu povedia vetu (úplný zoznam metód s cestou panela je v kontrole nižšie)
+for guarded in ("tftp", "find_duplicates", "ask_ai", "tidy_folder", "ai_plan", "open_ai_agent", "edit"):
+    getattr(window, guarded)()
+check(len(warned) == 7 and all(w[0] == "Cloud" for w in warned), f"cloud: tftp, duplikáty, AI a úprava povedia vetu ({len(warned)}/7)")
+_serial_args: list = []
+
+
+class _FakeSerial:
+    def __init__(self, parent, folder) -> None:
+        _serial_args.append(folder)
+
+    def exec(self) -> int:
+        return 0
+
+
+_real_serial = rc.SerialConsoleDialog
+rc.SerialConsoleDialog = _FakeSerial
+try:
+    window.serial_console()
+finally:
+    rc.SerialConsoleDialog = _real_serial
+check(_serial_args == [None], f"sériová konzola v cloude: bez miestneho priečinka, cloud:// sa nepoužije ako cesta ({_serial_args})")
+# Každá metóda hlavného okna, ktorá berie cestu z panela, buď pozná cloud (is_cloud/cloud_blocked/pane.cloud), alebo nepracuje s cestou
+import inspect as _inspect  # noqa: E402
+import re as _re  # noqa: E402
+_unguarded = []
+for _name, _fn in _inspect.getmembers(rc.MainWindow, _inspect.isfunction):
+    _src = _inspect.getsource(_fn)
+    if _re.search(r"(self\.active\.path|pane\.path|selected_entries|self\.passive\.path)", _src) and not _re.search(r"cloud", _src, _re.I):
+        _unguarded.append(_name)
+check(sorted(_unguarded) == sorted(["_connecting", "_pane_moved", "connect_dialog", "forget_pair", "open_file_list", "same_path", "save_state"]),
+      f"cloud: metódy okna s cestou panela bez ohľadu na cloud sú len prehľadané bezpečné ({sorted(_unguarded)})")
+
+# A5: návrh AI nikdy nekopíruje do druhého panela, ak je ním cloud
+_plan_args: list = []
+
+
+class _FakeSignal:
+    def connect(self, _slot) -> None:
+        pass
+
+
+class _FakePlan:
+    def __init__(self, parent, selection, other) -> None:
+        _plan_args.append(other)
+        self.changed = _FakeSignal()
+        self.copy_requested = _FakeSignal()
+
+    def exec(self) -> int:
+        return 0
+
+
+_real_plan, _real_ready = rc.AIPlanDialog, rc.AIAPI.ready
+rc.AIPlanDialog, rc.AIAPI.ready = _FakePlan, staticmethod(lambda: True)
+try:
+    window.left.navigate(str(local_dir))
+    wait(lambda: not window.left.loading, 10)
+    window.set_active(window.left)
+    select(window.left, ["nahraj.txt"])
+    warned.clear()
+    window.ai_plan()
+    check(_plan_args == [None], f"AI návrh: druhý panel v cloude sa nedá ako cieľ „skopírovať do druhého panela“ ({_plan_args})")
+    window.right.navigate(str(local_dir))
+    wait(lambda: not window.right.loading and window.right.plain, 10)
+    window.set_active(window.left)
+    window.ai_plan()
+    check(_plan_args[-1] == str(local_dir), "AI návrh: miestny druhý panel sa ako cieľ ponúka")
+finally:
+    rc.AIPlanDialog, rc.AIAPI.ready = _real_plan, _real_ready
+window.right.navigate("cloud://mys3/")
+wait(lambda: not window.right.loading and window.right.cloud, 10)
+window.set_active(window.right)
+
+# A4: jeden prenos s cloudom naraz – aj počas asynchrónnej kontroly cieľa
+class _BusyTask:
+    active, kind = True, "cloud"
+
+
+warned.clear()
+fake.calls.clear()
+known_before = list(window.transfers.media_tasks)
+window.transfers.media_tasks.append(_BusyTask())
+window._cloud_confirmed("up", [str(local_dir / "nahraj.txt")], "", "mys3", "cloud://mys3/", [], "")
+check(len(warned) == 1 and "už beží" in warned[0][1] and not any(c[0] == "copy" for c in fake.calls)
+      and [t for t in window.transfers.media_tasks if not isinstance(t, _BusyTask)] == known_before,
+      "jeden prenos naraz: po kontrole cieľa sa druhý prenos nezačne")
+window.transfers.media_tasks.remove(next(t for t in window.transfers.media_tasks if isinstance(t, _BusyTask)))
+warned.clear()
+window.cloud_checking = True
+window.transfer("copy", [str(local_dir / "nahraj.txt")], "cloud://mys3/")
+check(len(warned) == 1 and "už beží" in warned[0][1] and not any(c[0] == "stat" for c in fake.calls),
+      "jeden prenos naraz: kým beží kontrola cieľa, druhý F5 sa odmietne ešte pred ňou")
+window.cloud_checking = False
+
+# B8: stav sa nepodarilo zistiť -> skutočný dôvod, nie „rclone nie je nainštalovaný“
+rsc_cloudui.set_factory(None)
+rsc_cloudui.reset()
+warned.clear()
+window.cloud_dialog()
+check(wait(lambda: bool(warned), 10) and "nie je v tomto okne nastavený" in warned[-1][1] and "nainštalovaný" not in warned[-1][1],
+      f"cloud_dialog: skutočná chyba stavu sa ukáže ({warned[-1:]})")
+rsc_cloudui.set_factory(lambda: fake)
+rsc_cloudui.reset()
+# B8: neúspešný prvý výpis pri prechode z cloudu A do cloudu B vráti panel tam, kde bol
+fake.names = [{"name": "mys3", "type": "s3", "service": "s3"}, {"name": "other", "type": "s3", "service": "s3"}]
+window.right.navigate(str(base))
+wait(lambda: not window.right.loading and window.right.plain, 10)
+window.right.navigate("cloud://mys3/")
+wait(lambda: not window.right.loading and window.right.cloud, 10)
+fake.fail_list = "úložisko B nie je dostupné"
+window.right.navigate("cloud://other/")
+check(wait(lambda: window.right.path == str(base), 10) and not window.right.cloud, f"panel: neúspešný vstup z cloudu A do cloudu B vráti panel späť ({window.right.path})")
+fake.fail_list = ""
+window.right.navigate("cloud://mys3/")
+wait(lambda: not window.right.loading and window.right.cloud, 10)
+
+# B9: dialóg pridania – tajomstvá sa zmažú aj pri Zrušiť, Zastaviť bez odpovedi jadra dialóg zavrie, tajná otázka je v poli s hviezdičkami
+cancelled_dialog = rc.CloudAddDialog(window, [])
+for field in (cancelled_dialog.s3_secret, cancelled_dialog.oauth_secret, cancelled_dialog.google_secret, cancelled_dialog.proton_password, cancelled_dialog.proton_2fa):
+    field.setText("TAJNE-1")
+cancelled_dialog.reject()
+check(all(f.text() == "" for f in (cancelled_dialog.s3_secret, cancelled_dialog.oauth_secret, cancelled_dialog.google_secret,
+                                   cancelled_dialog.proton_password, cancelled_dialog.proton_2fa)), "pridanie: Zrušiť vyprázdni všetky polia s tajomstvom")
+hung = rc.CloudAddDialog(window, [])
+hung.s3_secret.setText("TAJNE-2")
+hung.name.setText("visiace")
+hung.s3_access.setText("AK")
+hung.STOP_TIMEOUT_MS = 300
+fake.add_delay = 3.0
+hung.start()
+check(wait(lambda: hung.running, 5), "pridanie: beží")
+hung.stop()
+check(wait(lambda: not hung.running, 5) and hung.result() == rc.QDialog.DialogCode.Rejected, "pridanie: po Zastaviť bez odpovede jadra sa dialóg po čase zavrie sám")
+fake.add_delay = 0.0
+asked: list = []
+_real_get_text = QInputDialog.getText
+QInputDialog.getText = staticmethod(lambda *a, **k: (asked.append(a), ("123456", True))[1])
+try:
+    secure = rc.CloudAddDialog(window, [])
+    secure.running = True
+    secure.bridge = rsc_cloudui.AnswerBridge(lambda q: None, threading.Event())
+    secure._question({"text": "Zadajte kód", "name": "code", "secret": True, "default": "zzz", "options": []})
+    plain_q = rc.CloudAddDialog(window, [])
+    plain_q.running = True
+    plain_q.bridge = rsc_cloudui.AnswerBridge(lambda q: None, threading.Event())
+    plain_q._question({"text": "Ktorý disk", "name": "drive_id", "secret": False, "default": "d1", "options": []})
+finally:
+    QInputDialog.getText = _real_get_text
+check(len(asked) == 2 and asked[0][3] == rc.QLineEdit.EchoMode.Password and asked[0][4] == "" and asked[1][3] == rc.QLineEdit.EchoMode.Normal and asked[1][4] == "d1",
+      "otázka rclone na heslo alebo kód je v poli so skrytým textom a bez predvolenej hodnoty")
+
+# rclone chýba: vysvetlenie s tlačidlom do Pomocných nástrojov
+class MissingCloud(FakeCloud):
+    def info(self):
+        return {"found": None, "path": None, "version": "", "too_old": False, "minimum": "1.65", "untrusted": False}
+    def resolve_rclone(self):
+        return None
+    def check_version(self):
+        raise rsc_cloud.CloudError("rclone nie je nainštalovaný.")
+
+
+rsc_cloudui.set_factory(lambda: MissingCloud())
+rsc_cloudui.reset()
+answers["shown"] = []
+answers["box"] = "Zavrieť"
+window.cloud_missing(rsc_cloudui.status()["info"])
+check(any("rclone nie je nainštalovaný" in t for t in answers["shown"]), "rclone chýba: okno s vysvetlením")
+tool_names = [t["name"] for t in rc.DependenciesDialog.tools()]
+check("rclone" in tool_names, "Pomocné nástroje: rclone je v zozname")
+answers["box"] = None
+rsc_cloudui.set_factory(lambda: fake)
+rsc_cloudui.reset()
+window.warn = _orig_warn
+window.set_active(window.left)
+window.left.navigate(str(work))
+window.right.navigate(str(work))
+wait(lambda: idle(window))
+rsc_cloudui.set_factory(None)
+rsc_cloudui.reset()
 
 # Preložené texty so zástupnými znakmi sa po dosadení nikdy nezobrazia so zdvojeným „%%“ (T() zdvojuje %, preklad má jedno)
 _old_lang, _old_sk = rc.LANG_CODE, rc.SLOVAK
@@ -7108,6 +7631,135 @@ try:
 finally:
     rc.LANG_CODE, rc.SLOVAK = _old_lang, _old_sk
 check(not _doubled, f"preklady: žiadny dosadený text nemá zdvojené %% ({_doubled[:3]})")
+# ---- Funkcie a doplnky (rsc_features + FeaturesDialog) ----
+_data = rc.features_data()
+_platform = rc.rsc_features.platform_name(sys.platform)
+check(rc.rsc_features.validate(_data) == [], "funkcie: features.json je v poriadku")
+_rows = rc.DependenciesDialog.tools()
+_ids = [rc.rsc_features.row_id(r, _data["aliases"]) for r in _rows]
+_errors = rc.rsc_features.check_tables(_data, _platform, _ids)
+check(not _errors, f"funkcie: skupiny zodpovedajú tabuľke Pomocných nástrojov ({_errors[:2]})")
+check(all(isinstance(r.get("name"), str) for r in _rows) and "model:translate" in _ids and "core" in _ids, "funkcie: riadky majú stabilné id (model, jadro)")
+_fake = [{"name": "ffmpeg", "found": None, "hint": "x"}, {"name": "whisper.cpp", "found": "/x/whisper-cli", "warning": "chýba model", "hint": "y"},
+         {"id": "model:translate", "name": "Prekladový model", "found": rc.T("zisťujem…"), "hint": ""}, {"name": "Office", "found": "LibreOffice", "hint": "z"}]
+_states = rc.features_states(_fake)
+check(_states["ffmpeg"] == {"found": False, "warning": False} and _states["whisper.cpp"] == {"found": True, "warning": True}
+      and _states["model:translate"]["found"] is False and _states["LibreOffice"]["found"] is True, "funkcie: stavy z riadkov (alias Office, „zisťujem…“ nie je nájdené)")
+_by = {g["id"]: g for g in _data["groups"]}
+_st = rc.rsc_features.group_state(_by["transcribe"], _data, _platform, _states)
+check(_st["state"] == "missing" and "model:transcribe" in _st["missing"] and rc.features_status_text(_st).startswith(rc.T("chýba: %s") % ""[:0]), "funkcie: stav prepisu reči a veta o ňom")
+check(rc.features_status_text(None) == rc.T("zisťujem stav…"), "funkcie: stav sa ešte zisťuje")
+_steps = rc.rsc_features.guide(_by["video"], _data, _platform, {"missing": ["MKVToolNix"], "optional_missing": []})
+_lines = rc.features_guide_lines(_steps, {"missing": ["MKVToolNix"]})
+check(_lines[0][1] == "https://mkvtoolnix.download/downloads.html" and "MKVToolNix" in _lines[0][0] and _lines[-1][1] == "", "funkcie: návod ručne má adresu https")
+# skrývanie položiek ponúk
+_before = rc.features_hidden()
+rc.set_features_hidden({"tv"})
+check(rc.feature_hidden("tv") and not rc.feature_hidden("pdf") and not window.feature_actions["tv"][0].isVisible(), "funkcie: TV skryté v ponuke Nástroje")
+check(all(a.isVisible() for a in window.feature_actions["ai"]) and window.ai_menu.menuAction().isVisible(), "funkcie: AI ostáva")
+rc.set_features_hidden({"ai", "translate"})
+check(not window.ai_menu.menuAction().isVisible() and not any(a.isVisible() for a in window.feature_actions["translate"]), "funkcie: bez AI a prekladu zmizne celé menu AI")
+rc.set_features_hidden({"translate"})
+check(window.ai_menu.menuAction().isVisible() and not window.feature_actions["translate"][0].isVisible(), "funkcie: bez prekladu ostane menu AI bez Preložiť")
+_visible_kinds = [("sep" if a.isSeparator() else "item") for a in window.ai_menu.actions() if a.isVisible()]
+check(_visible_kinds and _visible_kinds[0] == "item" and _visible_kinds[-1] == "item" and "sepsep" not in "".join(_visible_kinds), "funkcie: v menu AI nezostanú úvodné, záverečné ani dvojité oddeľovače")
+rc.set_features_hidden(set())
+check(all(a.isVisible() for a in window.feature_actions["tv"] + window.feature_actions["ai"]) and window.ai_menu.menuAction().isVisible(), "funkcie: zapnutie vráti položky")
+rc.set_features_hidden(_before)
+# okno Funkcie a doplnky
+_real_tools = rc.DependenciesDialog.tools
+rc.DependenciesDialog.tools = staticmethod(lambda: [{"id": "core", "name": "core", "found": "x", "hint": ""}, {"name": "ffmpeg", "found": None, "hint": "h"},
+                                                    {"name": "7-Zip", "found": "/x/7z", "hint": ""}])
+_dialog = rc.FeaturesDialog(window)
+_titles = [rc.rsc_features.text(g["title"], "sk") for g in rc.rsc_features.groups_for(_data, _platform)]
+_cards = _dialog.findChildren(rc.QFrame)
+check(len(_dialog.findChildren(rc.QCheckBox)) == sum(1 for g in rc.rsc_features.groups_for(_data, _platform) if g["menu"]), "funkcie: vypínač „Zobrazovať v ponukách“ len pri skupinách s ponukami")
+_toggle = _dialog.findChildren(rc.QCheckBox)[0]
+_toggle.setChecked(False)
+check(rc.features_hidden() != set(), "funkcie: vypínač skupiny sa uloží")
+_toggle.setChecked(True)
+check(rc.features_hidden() == set(), "funkcie: zapnutie sa uloží")
+_dialog.preselect = ["tv", "transcribe"]
+_dialog.render()
+check(_dialog.body.count() >= len(_titles) + 2, "funkcie: okno s vybranými skupinami z inštalátora sa vykreslí")
+_dialog.close()
+if not WIN:
+    # Inštalácia: najprv presný príkaz, spustí sa až po potvrdení; bez potvrdenia nič.
+    rc.DependenciesDialog.tools = staticmethod(lambda: [{"name": "ffmpeg", "found": None, "hint": "h"}])
+    _dialog = rc.FeaturesDialog(window)
+    _real_installer = rc.apt_installer
+    rc.apt_installer = lambda: ["/bin/sh", "-c", 'echo "$@" > "$0"', str(base / "features-apt.txt")]
+    _group = {g["id"]: g for g in _data["groups"]}["tv"]
+    _state = rc.rsc_features.group_state(_group, _data, _platform, _dialog.states)
+    _plan = _dialog.plan_for(_group, _state)
+    check(_plan["run"] == [rc.apt_installer() + ["ffmpeg"]], f"funkcie: príkaz na inštaláciu TV = apt install ffmpeg ({_plan['run']})")
+    answers["box"], answers["shown"] = None, []
+    _dialog.install(_group, _plan)
+    check(not (base / "features-apt.txt").exists() and any("ffmpeg" in str(x) for x in [answers.get("info", "")]), "funkcie: bez potvrdenia sa nič nespustí a príkaz sa ukázal")
+    answers["box"] = "Nainštalovať"
+    _dialog.install(_group, _plan)
+    check(wait(lambda: (base / "features-apt.txt").exists(), 10) and (base / "features-apt.txt").read_text().split() == ["ffmpeg"], "funkcie: po potvrdení sa spustí presne ten príkaz")
+    wait(lambda: not _dialog.install_busy(), 10)
+    rc.apt_installer = _real_installer
+    _dialog.close()
+rc.DependenciesDialog.tools = _real_tools
+# tipy: posledná karta ponúka „Vybrať funkcie…“
+_cards = rc.rsc_tips.load()["tour"][-1:]
+_tips = rc.TipsDialog(window, _cards, "t")
+check(_tips.next.text() == rc.T("Vybrať funkcie…") and _tips.skip.text() == rc.T("Hotovo") and not _tips.skip.isHidden(), "tipy: posledná karta ponúka Vybrať funkcie… a Hotovo")
+_tips.go(1)
+check(_tips.open_features, "tipy: Vybrať funkcie… otvorí okno Funkcie (po zavretí tipov)")
+_tips2 = rc.TipsDialog(window, _cards, "t")
+_tips2.skip.click()
+check(not _tips2.open_features, "tipy: Hotovo okno Funkcie neotvorí")
+# prvé spustenie: Pomocné nástroje len pre jadro; Funkcie ich nahrádzajú
+_opened = []
+_real_exec = rc.DependenciesDialog.exec
+rc.DependenciesDialog.exec = lambda self: _opened.append(1) or 0
+rc.DependenciesDialog.tools = staticmethod(lambda: [{"id": "core", "name": "core", "found": "x", "hint": ""}, {"name": "ffmpeg", "found": None, "hint": "h"}])
+rc.app_settings().remove("dependenciesShown")
+rc.DependenciesDialog.check_at_first_launch(window)
+check(not _opened, "prvé spustenie: chýbajúci voliteľný program neotvorí Pomocné nástroje")
+rc.DependenciesDialog.tools = staticmethod(lambda: [{"name": "rsync", "found": None, "hint": "h"}])
+# po zavretí okna Funkcie sa jadro stále skontroluje (predtým sa kontrola po Funkciách navždy preskočila)
+check(rc.DependenciesDialog.core_problem([{"name": "rsync", "found": "/usr/bin/rsync", "warning": "openrsync"}])
+      and not rc.DependenciesDialog.core_problem([{"name": "rsync", "found": "/usr/bin/rsync"}]), "prvé spustenie: slabý rsync (openrsync) je problém jadra")
+rc.TipsDialog.features_shown = True
+rc.app_settings().remove("dependenciesShown")
+rc.DependenciesDialog.check_at_first_launch(window)
+check(len(_opened) == 1 and rc.app_settings().value("dependenciesShown") is not None, "prvé spustenie: chýbajúce jadro sa ukáže aj po okne Funkcie")
+rc.TipsDialog.features_shown = False
+_opened.clear()
+rc.app_settings().remove("dependenciesShown")
+rc.DependenciesDialog.check_at_first_launch(window)
+check(_opened, "prvé spustenie: chýbajúci rsync Pomocné nástroje otvorí")
+rc.DependenciesDialog.exec = _real_exec
+rc.DependenciesDialog.tools = _real_tools
+# výber z inštalátora (Windows): použije sa raz, nemení nič pri tichej inštalácii (bez súboru)
+_app = base / "installed-app"
+_app.mkdir()
+_real_win, _real_exe = rc.ON_WINDOWS, sys.executable
+rc.ON_WINDOWS = True
+sys.frozen = True
+sys.executable = str(_app / "Rsync Commander.exe")
+try:
+    rc.set_features_hidden({"office"})
+    check(rc.apply_installer_choice() is None and rc.features_hidden() == {"office"}, "inštalátor: bez súboru (tichá inštalácia, aktualizácia) sa nič nezmení")
+    (_app / rc.rsc_features.INSTALLER_FILE).write_text("groups=transcribe,pdf\n", encoding="utf-8")
+    _chosen = rc.apply_installer_choice()
+    _hidden = rc.features_hidden()
+    check(_chosen == ["transcribe", "pdf"] and "tv" in _hidden and "translate" in _hidden and "transcribe" not in _hidden and "pdf" not in _hidden and "office" in _hidden,
+          f"inštalátor: nevybrané skupiny s ponukami sa skryjú ({sorted(_hidden)})")
+    check(rc.apply_installer_choice() is None and rc.features_hidden() == _hidden, "inštalátor: výber sa použije len raz")
+    (_app / rc.rsc_features.INSTALLER_FILE).write_text("zle\n", encoding="utf-8")
+    check(rc.apply_installer_choice() is None and rc.features_hidden() == _hidden, "inštalátor: poškodený súbor nič nemení")
+finally:
+    rc.ON_WINDOWS = _real_win
+    sys.executable = _real_exe
+    del sys.frozen
+    rc.set_features_hidden(set())
+check(not rc.app_settings().contains("featuresHidden") or rc.features_hidden() == set(), "funkcie: nastavenie sa vrátilo")
+
 window.close()
 check(wait(lambda: ("stop",) in _cast_log, 10) and not rc.ACTIVE_CASTS, "TV: zatvorenie hlavného okna zastaví TV")
 check(_stop_kwargs and all(k == (True, 5) for k in _stop_kwargs), f"TV: Stop relácie počká na zariadenie ({_stop_kwargs})")

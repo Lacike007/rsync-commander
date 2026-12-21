@@ -594,12 +594,12 @@ check(got["OEBPS/a.xhtml"].startswith(b"<!DOCTYPE html>") and b"T:Hello there" i
 rejects("chýba hlavná súčasť", [("other.xml", b"<a/>")])
 rejects("epub bez mimetype", [("a.xhtml", b"<a/>")], name="notes.epub")
 d2 = folder("evil2")
-(d2 / "notes.pdf").write_bytes(b"%PDF-1.4")
+(d2 / "notes.xlsx").write_bytes(b"PK")
 try:
-    rt.Job(str(d2 / "notes.pdf"), "en", client=server.client())
-    check(False, "PDF sa neprekladá")
+    rt.Job(str(d2 / "notes.xlsx"), "en", client=server.client())
+    check(False, "xlsx sa neprekladá")
 except rt.TranslateError as error:
-    check("pdf" in str(error), "PDF a iné formáty sa odmietnu s vysvetlením")
+    check("xlsx" in str(error), "nepodporované formáty sa odmietnu s vysvetlením")
 (d2 / "bin.txt").write_bytes(b"\xff\xfe\x00\x01")
 try:
     rt.Job(str(d2 / "bin.txt"), "en", client=server.client())
@@ -888,6 +888,68 @@ mark = count()
 send({"cmd": "check_glossary", "path": "relative.txt"})
 event = wait_for("glossary", after=mark)
 check(bool(event) and event["message"] != "", "translate-serve: check_glossary odmietne relatívnu cestu")
+# Overovanie slovníka: jedno vlákno, najnovšia požiadavka vyhráva, zahltenie nevyrobí viac vlákien (priamo na triede, s pomalým falošným jadrom).
+class SlowGlossaryEngine:
+    TranslateError = rt.TranslateError
+
+    def __init__(self) -> None:
+        self.gate, self.started = threading.Event(), threading.Event()
+        self.lock = threading.Lock()
+        self.seen: list = []
+        self.running = self.peak = 0
+
+    def load_glossary(self, path: str) -> dict:
+        with self.lock:
+            self.running += 1
+            self.peak = max(self.peak, self.running)
+            self.seen.append(path)
+        self.started.set()
+        self.gate.wait(15)
+        with self.lock:
+            self.running -= 1
+        return {"a": "b"}
+
+
+slow = SlowGlossaryEngine()
+events_out = io.StringIO()
+glossaries = [d / f"slow{i}.txt" for i in range(40)]
+for path in glossaries:
+    path.write_text("a = b\n")
+serve = rscc.TranslateServe(io.BytesIO(), events_out, slow)
+threads_before = threading.active_count()
+serve.handle("check_glossary", {"path": str(glossaries[0])})
+check(slow.started.wait(10), "translate-serve: overenie slovníka sa spustilo")
+for path in glossaries[1:]:
+    serve.handle("check_glossary", {"path": str(path)})
+check(threading.active_count() <= threads_before + 1, f"translate-serve: 40 požiadaviek na slovník = jedno vlákno ({threading.active_count() - threads_before})")
+slow.gate.set()
+end = time.time() + 10
+while time.time() < end and serve.glossary_thread is not None:
+    time.sleep(0.02)
+replies = [json.loads(line) for line in events_out.getvalue().splitlines() if line]
+check(slow.seen == [str(glossaries[0]), str(glossaries[-1])] and slow.peak == 1, f"translate-serve: slovník – bežiaca a najnovšia požiadavka, staršie sa zahodili ({len(slow.seen)})")
+check([r["path"] for r in replies] == [str(glossaries[0]), str(glossaries[-1])] and all(r["entries"] == 1 for r in replies), "translate-serve: slovník – odpoveď na bežiacu a na najnovšiu")
+serve.handle("check_glossary", {"path": str(glossaries[1])})
+end = time.time() + 10
+while time.time() < end and serve.glossary_thread is not None:
+    time.sleep(0.02)
+check(slow.seen[-1] == str(glossaries[1]) and serve.glossary_thread is None, "translate-serve: slovník – po dobehnutí sa nová požiadavka spracuje")
+# L7: keď zlyhá odoslanie odpovede, vlákno sa aj tak uvoľní (inak by sa overovanie slovníka už nikdy nespustilo)
+_real_emit, _real_hook, _hooked = serve.emit, threading.excepthook, []
+serve.emit = lambda event: (_ for _ in ()).throw(BrokenPipeError("pipe"))
+threading.excepthook = lambda args: _hooked.append(args.exc_type)
+serve.handle("check_glossary", {"path": str(glossaries[2])})
+end = time.time() + 10
+while time.time() < end and (serve.glossary_thread is not None or not _hooked):
+    time.sleep(0.02)
+threading.excepthook = _real_hook
+serve.emit = _real_emit
+check(serve.glossary_thread is None and _hooked == [BrokenPipeError], "translate-serve: slovník – výnimka pri odpovedi uvoľní vlákno")
+serve.handle("check_glossary", {"path": str(glossaries[3])})
+end = time.time() + 10
+while time.time() < end and (serve.glossary_thread is not None or slow.seen[-1] != str(glossaries[3])):
+    time.sleep(0.02)
+check(slow.seen[-1] == str(glossaries[3]), "translate-serve: slovník – po výnimke sa ďalšia požiadavka spracuje")
 server.chats.clear()
 mark = count()
 send({"cmd": "start", "path": str(d / "i.txt"), "target": "de", "source": "en", "model": "translategemma:4b", "glossary": str(d / "g.txt"),
@@ -1167,12 +1229,697 @@ server.chats.clear()
 st = rt.status(server.client(), ram=16 * rt.GIB)
 check(all("languages" in item for item in st["catalog"]), "stav (status) nesie languages v katalógu")
 
+# ---------------------------------------------------------------- film (MKV titulky), PDF a obrázky
+import rsc_translate_media as media  # noqa: E402
+saved_T = rt.T
+rt.T = lambda text: text   # texty v slovenčine (rscc.translate_engine ich predtým prepol na angličtinu)
+import rsc_pdf  # noqa: E402
+import stat as stat_  # noqa: E402
+import subprocess  # noqa: E402
+
+check(rt.is_supported("/x/a.MKV") and rt.is_supported("b.pdf") and rt.is_supported("c.HEIC") and rt.is_supported("d.srt")
+      and not rt.is_supported("e.mka") and not rt.is_supported("f.mp4") and not rt.is_supported("g.xlsx"), "is_supported: film, PDF, obrázky a text áno; mka, mp4, xlsx nie")
+check(rt.file_kind("a.mkv") == "mkv" and rt.file_kind("a.webm") == "mkv" and rt.file_kind("a.PDF") == "pdf" and rt.file_kind("a.tif") == "image"
+      and rt.file_kind("a.docx") == "docx", "file_kind: mkv, pdf, image, ostatné ako predtým")
+for ext in (".png", ".jpg", ".jpeg", ".tif", ".tiff", ".heic"):
+    check(rt.file_kind("x" + ext) == "image", f"obrázok {ext}")
+
+# výber stopy: textové aj obrazové, dôvod, predvolená stopa
+raw_tracks = [
+    {"id": 0, "type": "video", "lang": "und", "codec": "H264", "codec_id": "V_MPEG4/ISO/AVC", "name": "", "default": True, "forced": False},
+    {"id": 1, "type": "subtitles", "lang": "en", "codec": "SubRip/SRT", "codec_id": "S_TEXT/UTF8", "name": "English", "default": True, "forced": False},
+    {"id": 2, "type": "subtitles", "lang": "cs", "codec": "SubStationAlpha", "codec_id": "S_TEXT/ASS", "name": "", "default": False, "forced": False},
+    {"id": 3, "type": "subtitles", "lang": "sk", "codec": "HDMV PGS", "codec_id": "S_HDMV/PGS", "name": "", "default": False, "forced": False},
+    {"id": 4, "type": "subtitles", "lang": "en", "codec": "SubRip/SRT", "codec_id": "S_TEXT/UTF8", "name": "forced", "default": False, "forced": True},
+    {"id": 5, "type": "subtitles", "lang": "de", "codec": "VobSub", "codec_id": "S_VOBSUB", "name": "", "default": False, "forced": False},
+    {"id": 6, "type": "subtitles", "lang": "fr", "codec": "x", "codec_id": "S_HDMV/TEXTST", "name": "", "default": False, "forced": False},
+    {"id": 7, "type": "subtitles", "lang": "de", "codec": "WebVTT", "codec_id": "S_TEXT/WEBVTT", "name": "", "default": False, "forced": False},
+]
+choices = media.subtitle_choices(raw_tracks)
+check([c["id"] for c in choices] == [1, 2, 3, 4, 5, 6, 7] and [c["text"] for c in choices] == [True, True, False, True, False, False, True],
+      "stopy: video sa vynechá, obrazové a neznáme sú vypnuté")
+check(choices[2]["reason"] == "obrazové titulky sa nedajú preložiť" and choices[4]["reason"] == "obrazové titulky sa nedajú preložiť"
+      and choices[5]["reason"] and choices[5]["reason"] != choices[2]["reason"] and choices[0]["reason"] == "", "stopy: dôvod pre PGS a VobSub je predpísaný text")
+check(media.default_track(choices) == 1 and media.default_track(choices, "cs") == 2 and media.default_track(choices, "de") == 7
+      and media.default_track(choices, "sk") == 1 and media.default_track(choices, "en", "en") == 2 and media.default_track([c for c in choices if not c["text"]]) is None,
+      "predvolená stopa: jazyk zdroja, inak prvá textová; cieľový jazyk a forced až keď nie je iná")
+check(media.default_track([c for c in choices if c["id"] in (4, 3)]) == 4, "predvolená stopa: forced sa vezme, keď iná textová nie je")
+
+# ASS/SSA → SRT
+ass = ("\ufeff[Script Info]\nTitle: x\n\n[V4+ Styles]\nFormat: Name, Fontname\nStyle: Default,Arial\n\n[Events]\n"
+       "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+       "Dialogue: 0,0:00:05.00,0:00:06.00,Default,,0,0,0,,Good morning, friend\n"
+       "Dialogue: 0,0:00:01.00,0:00:03.50,Default,,0,0,0,,{\\an8\\i1}Hello, world\\Nsecond{\\i0} line\\h!\n"
+       "Comment: 0,0:00:04.00,0:00:04.50,Default,,0,0,0,,poznámka\n"
+       "Dialogue: 0,0:00:07.00,0:00:08.00,Default,,0,0,0,,{\\p1}m 0 0 l 10 10{\\p0}\n"
+       "Dialogue: 0,0:00:09.00,0:00:08.00,Default,,0,0,0,,naopak\n"
+       "Dialogue: 0,0:01:02.07,1:00:03.123,Default,,0,0,0,,Late \x1b[31m--> x\u202e\n")
+srt_text = media.ass_to_srt(ass.encode())
+check(srt_text == "1\n00:00:01,000 --> 00:00:03,500\nHello, world\nsecond line !\n\n2\n00:00:05,000 --> 00:00:06,000\nGood morning, friend\n\n"
+      "3\n00:01:02,070 --> 01:00:03,123\nLate [31m\u2192 x\n\n", f"ASS → SRT: časy, text, \\N, komentár, kreslenie a štýly {srt_text!r}")
+for bad in (b"[Events]\nFormat: Start, End, Text\n", b"nic", "\u0161".encode("cp1250")):
+    try:
+        media.ass_to_srt(bad)
+        check(False, "ASS bez textu sa odmietne")
+    except media.MediaError:
+        check(True, "ASS bez textu alebo nie UTF-8 sa odmietne")
+
+# text strán: odseky, rozdelené slová, odrážky, značky strán
+page = "Toto je dlhý riadok, ktorý pokračuje a pokra-\nčuje na ďalší riadok bez bodky\nKoniec vety.\n\n- prvá položka\n- druhá položka\n\n\nZnova\x07 text\u202e s ovládacími znakmi."
+check(media.paragraphs(page) == ["Toto je dlhý riadok, ktorý pokračuje a pokračuje na ďalší riadok bez bodky Koniec vety.", "- prvá položka", "- druhá položka",
+                                  "Znova text s ovládacími znakmi."], f"odseky: spojenie riadkov, pomlčka, odrážky, riadiace znaky {media.paragraphs(page)}")
+long_text = " ".join(f"Veta číslo {i} je pomerne dlhá a obsahuje niekoľko slov." for i in range(80))
+parts = media.paragraphs(long_text)
+check(len(parts) > 1 and all(len(x) <= media.PARAGRAPH_MAX for x in parts) and " ".join(parts) == long_text, "odseky: dlhý odsek sa rozdelí na vety")
+check(media.pages_to_text(["Jedna strana."]) == "Jedna strana.\n" and media.pages_to_text(["A.", "", "B."]) == "--- 1 ---\n\nA.\n\n--- 2 ---\n\n--- 3 ---\n\nB.\n",
+      "strany: značka „--- N ---“ len pri viac stranách, prázdna strana ostane")
+for empty in ([], ["", "  \n "], ["\x00\u202e"]):
+    try:
+        media.pages_to_text(empty)
+        check(False, "dokument bez textu sa odmietne")
+    except media.MediaError:
+        check(True, "dokument bez textu sa odmietne")
+check(media.split_pages("a\fb\f") == ["a", "b"] and media.split_pages("a") == ["a"], "split_pages: oddelenie znakom \\f")
+saved_max = media.MAX_TEXT_BYTES
+media.MAX_TEXT_BYTES = 50
+try:
+    media.pages_to_text(["x" * 80])
+    check(False, "príliš dlhý text sa odmietne")
+except media.MediaError:
+    check(True, "príliš dlhý text sa odmietne")
+media.MAX_TEXT_BYTES = saved_max
+
+# mená výsledkov a kľúč stavu
+check(rt.output_name("/m/Film (2020).mkv", "sk", origin="mkv", kind="srt") == ("/m", "Film (2020).sk", "srt")
+      and rt.output_name("/m/Film.mkv", "pt-br", origin="mkv", kind="vtt") == ("/m", "Film.pt-BR", "vtt")
+      and rt.output_name("/m/Film.mkv", "sk", True, "mkv", "srt") == ("/m", "Film (sk, čiastočný)", "srt")
+      and rt.output_name("/m/zmluva.pdf", "sk", origin="pdf") == ("/m", "zmluva (sk)", "txt")
+      and rt.output_name("/m/foto.HEIC", "en", True, "image") == ("/m", "foto (en, čiastočný)", "txt")
+      and rt.output_name("/m/a.srt", "sk") == ("/m", "a (sk)", "srt"), "mená výsledkov: Film.sk.srt, čiastočný (sk, čiastočný), PDF a obrázok .txt, text ako predtým")
+check(rt.state_path("/b", "/m/f.mkv", "sk", 1) != rt.state_path("/b", "/m/f.mkv", "sk", 2) != rt.state_path("/b", "/m/f.mkv", "sk")
+      and rt.state_path("/b", "/m/f.mkv", "sk", 2) == rt.state_path("/b", "/m/f.mkv", "sk", 2) and rt.state_path("/b", "/m/a.srt", "sk") == rt.state_path("/b", "/m/a.srt", "sk", None),
+      "kľúč stavu zahŕňa číslo stopy")
+
+# --- skutočný film cez mkvmerge / mkvextract (ak sú nainštalované), inak len falošné nástroje
+real_merge, real_extract = shutil.which("mkvmerge"), shutil.which("mkvextract")
+films = folder("films")
+state_dir = folder("films-state")
+film_state = state_dir / "translate"
+
+
+def tree_listing(where: Path) -> list[str]:
+    return sorted(str(p.relative_to(where)) for p in where.rglob("*"))
+
+
+if real_merge and real_extract:
+    en_srt = films / "en.srt"
+    en_srt.write_text("1\n00:00:01,000 --> 00:00:02,500\nHello there, my friend.\n\n2\n00:00:03,000 --> 00:00:04,000\n<i>How are you</i> today?\nFine.\n\n"
+                      "3\n00:00:05,000 --> 00:00:06,000\nSee you later, alligator.\n", encoding="utf-8")
+    cs_ass = films / "cs.ass"
+    cs_ass.write_text(ass.lstrip("\ufeff"), encoding="utf-8")
+    film = films / "Môj film (2020).mkv"
+    made = subprocess.run([real_merge, "-o", str(film), "--language", "0:eng", "--track-name", "0:English", str(en_srt), "--language", "0:cze", str(cs_ass)],
+                          capture_output=True, text=True)
+    check(film.is_file(), f"skúšobný film cez mkvmerge vznikol ({made.stdout[-80:]!r})")
+    en_srt.unlink()
+    cs_ass.unlink()
+    tools = {"mkvmerge": real_merge, "mkvextract": real_extract}
+    tracks = rt.subtitle_tracks(str(film), tools)
+    check([(c["id"], c["lang"], c["text"]) for c in tracks] == [(0, "en", True), (1, "cs", True)] and media.default_track(tracks, "cs") == 1 and media.default_track(tracks, "de") == 0,
+          f"skutočný film: dve textové stopy (en, cs) {[(c['id'], c['lang']) for c in tracks]}")
+    film_bytes, film_mtime = film.read_bytes(), film.stat().st_mtime_ns
+    folder_before = tree_listing(films)
+    server.answer = default_answer
+    server.chats.clear()
+    state_file = rt.state_path(str(state_dir), str(film), "sk", 0)
+    job = rt.Job(str(film), "sk", model="translategemma:4b", client=server.client(), track=0, tools=tools, autosave=state_file)
+    output = job.run()
+    check(os.path.basename(output) == "Môj film (2020).sk.srt" and Path(output).parent == films, f"film: výsledok je „Film.sk.srt“ vedľa filmu ({os.path.basename(output)})")
+    out_text = Path(output).read_text(encoding="utf-8").lstrip("\ufeff")   # mkvextract zapisuje UTF-8 s BOM; ostáva zachovaný
+    check(out_text.startswith("1\n00:00:01,000 --> 00:00:02,500\nT:Hello there, my friend.\n\n2\n00:00:03,000 --> 00:00:04,000\nT:<i>How are you</i> today?\nFine.\n")
+          and out_text.count("-->") == 3, f"film: časy ostali, text preložený (SRT) {out_text!r}")
+    check(film.read_bytes() == film_bytes and film.stat().st_mtime_ns == film_mtime and film.stat().st_mode & 0o200, "film: originál sa nezmenil")
+    check(tree_listing(films) == sorted(folder_before + ["Môj film (2020).sk.srt"]), f"film: vedľa filmu nič iné nevzniklo {tree_listing(films)}")
+    check(not [p for p in film_state.iterdir() if p.name.startswith(".rsc-translate-work")], "film: súkromný pracovný priečinok sa zmazal")
+    check(not any(".rsc-translate" in p.name for p in films.iterdir()), "film: vedľa filmu nezostal dočasný súbor")
+    check(not job.warning, "film: SRT nemá poznámku o štýloch")
+    # druhá stopa je ASS: prevod na SRT, poznámka o zahodených štýloch
+    server.chats.clear()
+    job2 = rt.Job(str(film), "sk", model="translategemma:4b", client=server.client(), track=1, tools=tools)
+    output2 = job2.run()
+    out2 = Path(output2).read_text(encoding="utf-8")
+    check(os.path.basename(output2) == "Môj film (2020).sk 2.srt" and "Hello, world\nsecond line !" in out2 and "{" not in out2 and "\\an8" not in out2
+          and "poznámka" not in out2 and "m 0 0" not in out2 and job2.warning and "ASS" in job2.warning and out2.count("-->") == 3,
+          f"film: ASS sa prevedie na SRT bez štýlov, obsadené meno dostane číslo ({os.path.basename(output2)}, {job2.warning})")
+    # obnovenie: stav nesie text, nástroje netreba; stopa je v kľúči
+    state_file1 = rt.state_path(str(state_dir), str(film), "de", 0)
+    calls = {"n": 0}
+
+    def flaky(text: str, call: int) -> str:
+        calls["n"] += 1
+        return default_answer(text, call) if call <= 1 else ""
+    server.answer = flaky
+    server.chats.clear()
+    job3 = rt.Job(str(film), "de", model="translategemma:4b", client=server.client(), track=0, tools=tools, autosave=state_file1)
+    try:
+        job3.run()
+        check(False, "film: neúplný preklad sa nedokončí")
+    except rt.TranslateError:
+        check(job3.done == 1, f"film: po chybe je hotový 1 úsek ({job3.done})")
+    job3.save_now()
+    check(os.path.exists(state_file1) and not os.path.exists(rt.state_path(str(state_dir), str(film), "de", 1)), "film: stav je pod kľúčom stopy 0")
+    partial = job3.save_partial()
+    check(os.path.basename(partial) == "Môj film (2020) (de, čiastočný).srt" and "T:Hello there, my friend." in Path(partial).read_text(encoding="utf-8")
+          and "See you later" in Path(partial).read_text(encoding="utf-8"), f"film: čiastočný výsledok sa nevolá ako jazyk titulkov ({os.path.basename(partial)})")
+    server.answer = default_answer
+    server.chats.clear()
+    loaded = rt.load_state(state_file1, str(film))
+    job4 = rt.Job(str(film), "de", state=loaded, client=server.client(), tools=None, autosave=state_file1)    # bez nástrojov: nič sa nerozbaľuje
+    output4 = job4.run()
+    check(os.path.basename(output4) == "Môj film (2020).de.srt" and len(server.chats) == 2 and Path(output4).read_text(encoding="utf-8").count("T:") == 3,
+          f"film: pokračovanie dopracuje zvyšok bez opätovného rozbaľovania ({len(server.chats)} požiadaviek)")
+    # zmena filmu zneplatní stav
+    state_file2 = rt.state_path(str(state_dir), str(film), "fr", 0)
+    job5 = rt.Job(str(film), "fr", model="translategemma:4b", client=server.client(), track=0, tools=tools, autosave=state_file2)
+    job5.state["translations"][0] = "T:Hello there, my friend."
+    job5.save_now()
+    os.utime(film, ns=(film_mtime, film_mtime + 5_000_000_000))
+    try:
+        rt.load_state(state_file2, str(film))
+        check(False, "zmenený film zneplatní stav")
+    except rt.SourceChanged:
+        check(True, "zmenený film zneplatní uložený stav")
+    try:
+        job5.run()
+        check(False, "zmenený film počas úlohy zastaví zápis")
+    except rt.SourceChanged:
+        check(True, "film zmenený počas úlohy: výsledok sa nezapíše")
+    os.utime(film, ns=(film_mtime, film_mtime))
+    # nesprávna stopa
+    for bad_track, expect in ((7, "nie je"), (None, "Vyberte")):
+        try:
+            rt.Job(str(film), "sk", client=server.client(), track=bad_track, tools=tools)
+            check(False, f"zlá stopa {bad_track}")
+        except rt.TranslateError as error:
+            check(expect in str(error), f"zlá stopa {bad_track}: {error}")
+    # chýba MKVToolNix
+    for missing_tools in (None, {"mkvmerge": real_merge}, {}):
+        try:
+            rt.Job(str(film), "sk", client=server.client(), track=0, tools=missing_tools)
+            check(False, "chýbajúci MKVToolNix")
+        except rt.ToolMissing as error:
+            check("MKVToolNix" in str(error), "chýbajúci MKVToolNix: ToolMissing s textom")
+    try:
+        rt.subtitle_tracks(str(film), None)
+        check(False, "zoznam stôp bez mkvmerge")
+    except rt.ToolMissing:
+        check(True, "zoznam stôp bez mkvmerge: ToolMissing")
+    # film, ktorý nie je Matroska
+    junk = films / "junk.mkv"
+    junk.write_bytes(b"not a film")
+    try:
+        rt.subtitle_tracks(str(junk), tools)
+        check(False, "súbor, čo nie je film")
+    except rt.TranslateError:
+        check(True, "súbor, čo nie je film, sa odmietne s vysvetlením")
+else:
+    print("preskočené: mkvmerge/mkvextract nie sú nainštalované (skúška so skutočným filmom)")
+
+# --- falošný mkvextract: zrušenie, chyba, obrazová stopa, odkaz, príliš veľké titulky
+fake_dir = folder("fake-mkv")
+
+
+def fake_tool(name: str, body: str) -> str:
+    path = fake_dir / name
+    path.write_text("#!/bin/sh\n" + body)
+    path.chmod(path.stat().st_mode | stat_.S_IXUSR)
+    return str(path)
+
+
+if os.name == "posix":
+    json_ok = json.dumps({"container": {"recognized": True, "type": "Matroska"}, "tracks": [
+        {"id": 0, "type": "video", "codec": "V", "properties": {"codec_id": "V_X"}},
+        {"id": 1, "type": "subtitles", "codec": "SRT", "properties": {"codec_id": "S_TEXT/UTF8", "language": "eng"}},
+        {"id": 2, "type": "subtitles", "codec": "PGS", "properties": {"codec_id": "S_HDMV/PGS", "language": "eng"}}]})
+    fmerge = fake_tool("mkvmerge", f"cat <<'EOF'\n{json_ok}\nEOF\n")
+    movie = fake_dir / "Fake.mkv"
+    movie.write_bytes(b"film")
+    fstate = folder("fake-state")
+    ftools = lambda extract: {"mkvmerge": fmerge, "mkvextract": extract}  # noqa: E731
+    srt_body = "1\\n00:00:01,000 --> 00:00:02,000\\nHello there my friend\\n"
+    good = fake_tool("ex-good", f'shift 3\nfor spec in "$@"; do printf "{srt_body}" > "${{spec#*:}}"; done\necho "#GUI#progress 100%"\n')
+    job = rt.Job(str(movie), "sk", model="translategemma:4b", client=server.client(), track=1, tools=ftools(good), autosave=str(fstate / "translate" / "s.json"))
+    server.answer = default_answer
+    check(job.total == 1 and os.path.basename(job.run()) == "Fake.sk.srt" and not [p for p in (fstate / "translate").iterdir() if "work" in p.name],
+          "falošný mkvextract: titulky sa vezmú zo súkromného priečinka, ten sa zmaže")
+    for number, why in ((2, "nie je textová"), (9, "v súbore nie je")):
+        try:
+            rt.Job(str(movie), "sk", client=server.client(), track=number, tools=ftools(good))
+            check(False, f"stopa {number}")
+        except rt.TranslateError as error:
+            check(why in str(error), f"stopa {number}: {error}")
+    slow = fake_tool("ex-slow", 'shift 3\nfor i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo "#GUI#progress $i%"; sleep 0.25; done\n')
+    cancel = threading.Event()
+    threading.Timer(0.6, cancel.set).start()
+    began = time.time()
+    try:
+        rt.Job(str(movie), "sk", client=server.client(), track=1, tools=ftools(slow), cancel=cancel, autosave=str(fstate / "translate" / "s2.json"))
+        check(False, "zrušenie počas rozbaľovania")
+    except rt.Cancelled:
+        check(time.time() - began < 4 and not [p for p in (fstate / "translate").iterdir() if "work" in p.name], "zrušenie počas rozbaľovania: rýchlo a bez zvyškov")
+    bad = fake_tool("ex-bad", 'echo "#GUI#error Nejde to"\nexit 2\n')
+    try:
+        rt.Job(str(movie), "sk", client=server.client(), track=1, tools=ftools(bad))
+        check(False, "mkvextract zlyhal")
+    except rt.TranslateError as error:
+        check("Nejde to" in str(error), f"mkvextract zlyhal: text chyby sa ukáže ({error})")
+    huge = fake_tool("ex-huge", 'shift 3\nfor spec in "$@"; do head -c 9000000 /dev/zero | tr "\\0" "a" > "${spec#*:}"; done\n')
+    try:
+        rt.Job(str(movie), "sk", client=server.client(), track=1, tools=ftools(huge))
+        check(False, "obrovské titulky")
+    except rt.TranslateError as error:
+        check("veľké" in str(error), "obrovské titulky sa odmietnu")
+    link = fake_tool("ex-link", 'shift 3\nfor spec in "$@"; do ln -s /etc/hosts "${spec#*:}"; done\n')
+    try:
+        rt.Job(str(movie), "sk", client=server.client(), track=1, tools=ftools(link))
+        check(False, "odkaz namiesto titulkov")
+    except rt.TranslateError:
+        check(True, "odkaz namiesto súboru s titulkami sa odmietne")
+    check(movie.read_bytes() == b"film" and not any(p.name.startswith(".rsc") for p in fake_dir.iterdir()), "falošný film ostal nedotknutý, nič nezostalo")
+    stale = fstate / "translate" / ".rsc-translate-work-abc123"
+    stale.mkdir()
+    (stale / "track.srt").write_text("x")
+    os.utime(stale, (time.time() - 3600, time.time() - 3600))
+    young = fstate / "translate" / ".rsc-translate-work-young1"
+    young.mkdir()
+    rt.clean_leftovers(str(fake_dir), str(fstate / "translate"))
+    check(not stale.exists() and young.exists(), "čistenie: starý pracovný priečinok sa zmaže, čerstvý ostane")
+
+# --- PDF a obrázky: text → text; bez Ollamy sa nič neprekladá
+docs = folder("docs")
+
+
+def make_pdf(path: Path, pages: list[str]) -> None:
+    """Malé PDF s textovou vrstvou (Helvetica), každý reťazec jedna strana; prázdny reťazec = strana bez textu."""
+    objects: list[bytes] = [b"<< /Type /Catalog /Pages 2 0 R >>", b"", b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
+    for text in pages:
+        content = b"BT /F1 12 Tf 72 720 Td 14 TL " + b" ".join(b"(" + line.encode("latin-1").replace(b"(", b"\\(").replace(b")", b"\\)") + b") Tj T*" for line in text.split("\n")) + b" ET" if text else b""
+        objects.append(b"<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream")
+        objects.append(b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents %d 0 R >>" % (len(objects)))
+        kids.append(len(objects))
+    objects[1] = b"<< /Type /Pages /Kids [" + b" ".join(b"%d 0 R" % k for k in kids) + b"] /Count %d >>" % len(kids)
+    data, offsets = b"%PDF-1.4\n", []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(data))
+        data += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(data)
+    data += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offsets)
+    data += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (len(objects) + 1, xref)
+    path.write_bytes(data)
+
+
+page1 = "Hello there, this is the first page of the contract.\nIt has two lines of text."
+page2 = "Second page: payment is due within thirty days of the invoice."
+pdf = docs / "zmluva.pdf"
+make_pdf(pdf, [page1, page2])
+server.answer = default_answer
+if rsc_pdf.pdf_library() is not None:
+    server.chats.clear()
+    job = rt.Job(str(pdf), "sk", model="translategemma:4b", client=server.client(), autosave=rt.state_path(str(state_dir), str(pdf), "sk"))
+    out = job.run()
+    text = Path(out).read_text(encoding="utf-8")
+    check(os.path.basename(out) == "zmluva (sk).txt" and text.startswith("--- 1 ---\n\nT:Hello there, this is the first page of the contract. It has two lines of text.\n\n--- 2 ---\n\nT:Second page: payment")
+          and text.count("---") == 4 and not out.endswith(".pdf"), f"PDF s textovou vrstvou (pypdf): výsledok je text so značkami strán {text[:90]!r}")
+    check(sorted(p.name for p in docs.iterdir()) == ["zmluva (sk).txt", "zmluva.pdf"], "PDF: vedľa originálu vznikol len výsledok")
+    check(all("--- " not in chat["messages"][-1]["content"] for chat in server.chats), "PDF: značky strán sa modelu neposielajú")
+else:
+    print("preskočené: pypdf nie je nainštalovaný (čítanie textovej vrstvy cez pypdf)")
+
+# bez pypdf: poppler pdftotext (falošný), strany oddelené \f
+saved_library, saved_path = rsc_pdf.pdf_library, os.environ.get("PATH", "")
+rsc_pdf.pdf_library = lambda: None
+poppler = folder("poppler")
+if os.name == "posix":
+    pdftotext = poppler / "pdftotext"
+    pdftotext.write_text("#!/bin/sh\nprintf 'Page one has enough text to count.\\n\\nSecond paragraph of page one.\\f\\fThird page is long enough to count as text.\\f'\n")
+    pdftotext.chmod(0o755)
+    os.environ["PATH"] = str(poppler) + os.pathsep + saved_path
+    os.environ["RSYNCCOMMANDER_TESSERACT"] = str(poppler / "no-tesseract")
+    pages = media.document_pages(str(pdf), "pdf")
+    check(pages == ["Page one has enough text to count.\n\nSecond paragraph of page one.", "", "Third page is long enough to count as text."],
+          f"PDF bez pypdf: text cez pdftotext po stranách {pages}")
+    check(media.pages_to_text(pages).startswith("--- 1 ---\n\nPage one has enough text to count.\n\nSecond paragraph of page one.\n\n--- 2 ---\n\n--- 3 ---"), "PDF: prázdna strana má len značku")
+    # sken: pdftotext nič nevie, tesseract (falošný) a pdftoppm (falošný) rozpoznajú strany bez textu
+    scan = docs / "sken.pdf"
+    make_pdf(scan, ["", ""])
+    pdftotext.write_text("#!/bin/sh\nprintf '\\f\\f'\n")
+    ppm = poppler / "pdftoppm"
+    ppm.write_text('#!/bin/sh\nwhile [ $# -gt 1 ]; do prev="$1"; shift; case "$prev" in -f) first="$1";; esac; done\nprefix="$1"\nprintf PNG > "${prefix}-${first}.png"\n')
+    ppm.chmod(0o755)
+    tess = poppler / "tesseract"
+    tess.write_text('#!/bin/sh\nif [ "$1" = "--list-langs" ]; then printf "List of available languages (3):\\nslk\\neng\\nosd\\n"; exit 0; fi\nprintf "Rozpoznany text strany %s\\n" "$(basename "$1")"\n')
+    tess.chmod(0o755)
+    os.environ["RSYNCCOMMANDER_TESSERACT"] = str(tess)
+    said: list[str] = []
+    pages = media.document_pages(str(scan), "pdf", progress=said.append)
+    check(len(pages) == 2 and all(p.startswith("Rozpoznany text strany p") for p in pages) and any("1 z 2" in x for x in said) and any("2 z 2" in x for x in said),
+          f"sken PDF: strany bez textu sa rozpoznajú, hlási sa priebeh {pages} {said}")
+    check(media.ocr_languages(str(tess), "sk", "en") == "slk+eng" and media.ocr_languages(str(tess), None, None) == "slk+eng", "tesseract: len nainštalované jazyky, zdrojový prvý")
+    # obrázok
+    photo = docs / "foto.JPG"
+    photo.write_bytes(b"\xff\xd8\xff fake")
+    job = rt.Job(str(photo), "en", model="translategemma:4b", client=server.client())
+    out = job.run()
+    check(os.path.basename(out) == "foto (en).txt" and Path(out).read_text(encoding="utf-8").startswith("T:Rozpoznany text strany") and photo.read_bytes() == b"\xff\xd8\xff fake",
+          f"obrázok: text cez tesseract do „foto (en).txt“ ({os.path.basename(out)})")
+    heic = docs / "foto.heic"
+    heic.write_bytes(b"heic")
+    try:
+        rt.Job(str(heic), "en", client=server.client())
+        check(False, "HEIC bez čítača")
+    except rt.TranslateError as error:
+        check("heic" in str(error).lower(), f"HEIC predvolený čítač nečíta: dôvod {error}")
+    # okno dodá text samo (macOS, Qt): nič sa nerozpoznáva
+    os.environ["RSYNCCOMMANDER_TESSERACT"] = str(poppler / "no-tesseract")
+    job = rt.Job(str(heic), "en", model="translategemma:4b", client=server.client(), pages=["Text od okna.\u202e\x07"])
+    out = job.run()
+    check(Path(out).read_text(encoding="utf-8") == "T:Text od okna.\n" and os.path.basename(out) == "foto (en).txt".replace("foto", "foto") or os.path.basename(out) == "foto (en) 2.txt",
+          f"text dodaný oknom sa prevezme bez riadiacich znakov ({Path(out).read_text(encoding='utf-8')!r})")
+    # bez tesseractu: dôvod
+    try:
+        media.document_pages(str(photo), "image")
+        check(False, "obrázok bez tesseractu")
+    except media.MediaError as error:
+        check("tesseract" in str(error), "obrázok bez tesseractu: dôvod")
+    only_scan = poppler / "pdftotext"
+    try:
+        media.document_pages(str(scan), "pdf")
+        check(False, "sken bez tesseractu")
+    except media.MediaError as error:
+        check("tesseract" in str(error), "sken PDF bez tesseractu: dôvod")
+    # zrušenie počas rozpoznávania
+    slow_t = poppler / "tesseract"
+    slow_t.write_text('#!/bin/sh\nif [ "$1" = "--list-langs" ]; then echo eng; exit 0; fi\nsleep 30\n')
+    os.environ["RSYNCCOMMANDER_TESSERACT"] = str(slow_t)
+    cancel = threading.Event()
+    threading.Timer(0.6, cancel.set).start()
+    began = time.time()
+    try:
+        media.document_pages(str(scan), "pdf", cancel)
+        check(False, "zrušenie rozpoznávania")
+    except media.Cancelled:
+        check(time.time() - began < 6, "zrušenie počas rozpoznávania: rýchlo")
+    # časový limit a hostile vstupy
+    saved_timeout = media.OCR_PAGE_TIMEOUT
+    media.OCR_PAGE_TIMEOUT = 0.5
+    began = time.time()
+    try:
+        media.document_pages(str(scan), "pdf")
+        check(False, "časový limit rozpoznávania")
+    except media.MediaError as error:
+        check("dlho" in str(error) and time.time() - began < 6, "časový limit rozpoznávania: správa a rýchlo")
+    media.OCR_PAGE_TIMEOUT = saved_timeout
+    fake_pdf = docs / "falosne.pdf"
+    fake_pdf.write_bytes(b"%!PS-Adobe\nnot a pdf")
+    try:
+        media.document_pages(str(fake_pdf), "pdf")
+        check(False, "PostScript pod prívlastkom PDF")
+    except media.MediaError:
+        check(True, "súbor, ktorý nie je PDF, sa odmietne")
+    saved_pages = media.MAX_PAGES
+    media.MAX_PAGES = 1
+    pdftotext.write_text("#!/bin/sh\nprintf 'a\\fb\\fc\\f'\n")
+    try:
+        media.document_pages(str(pdf), "pdf")
+        check(False, "priveľa strán")
+    except media.MediaError as error:
+        check("priveľa" in str(error), "priveľa strán sa odmietne")
+    media.MAX_PAGES = saved_pages
+    # ohraničený výstup nástrojov: nekonečný pdftotext sa zastaví rýchlo a zabije; stderr sa drží v medziach
+    pidfile = poppler / "pid"
+    pdftotext.write_text(f'#!/bin/sh\necho $$ > "{pidfile}"\nwhile :; do printf "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\\n"; done\n')
+    saved_text_max = media.MAX_TEXT_BYTES
+    media.MAX_TEXT_BYTES = 1 << 20
+    began = time.time()
+    try:
+        media.document_pages(str(pdf), "pdf")
+        check(False, "nekonečný pdftotext")
+    except media.MediaError as error:
+        time.sleep(0.3)
+        alive = subprocess.run(["kill", "-0", pidfile.read_text().strip()], capture_output=True).returncode == 0
+        check("dlhý" in str(error) and time.time() - began < 10 and not alive, f"nekonečný pdftotext: zastavený a zabitý za {time.time() - began:.1f} s")
+    flood = poppler / "pdftotext"
+    flood.write_text('#!/bin/sh\nhead -c 20000000 /dev/zero | tr "\\0" "e" >&2\nprintf "Text with enough characters on page.\\f"\n')
+    began = time.time()
+    pages = media.document_pages(str(pdf), "pdf")
+    check(pages == ["Text with enough characters on page."] and time.time() - began < 10, "záplava na stderr sa zahodí, výsledok ostane")
+    media.MAX_TEXT_BYTES = saved_text_max
+    info = poppler / "pdfinfo"
+    info.write_text('#!/bin/sh\necho "Pages:          9999"\n')
+    info.chmod(0o755)
+    flood.write_text('#!/bin/sh\ntouch "' + str(poppler / "ran") + '"\nprintf "x\\f"\n')
+    try:
+        media.document_pages(str(pdf), "pdf")
+        check(False, "pdfinfo: priveľa strán")
+    except media.MediaError as error:
+        check("priveľa" in str(error) and not (poppler / "ran").exists(), "pdfinfo: počet strán sa overí pred čítaním textu")
+    info.unlink()
+    # pypdf: priebežný súčet bajtov cez strany
+    class FakePage:
+        def extract_text(self):
+            return "x" * 400000
+
+    class FakeReader:
+        pages = [FakePage() for _ in range(50)]
+    fake_lib = object()
+    saved_reader = rsc_pdf._pypdf_reader
+    rsc_pdf.pdf_library = lambda: fake_lib
+    rsc_pdf._pypdf_reader = lambda path: FakeReader()
+    media.MAX_TEXT_BYTES = 1 << 20
+    try:
+        media.document_pages(str(pdf), "pdf")
+        check(False, "pypdf: priebežný súčet")
+    except media.MediaError as error:
+        check("dlhý" in str(error), "pypdf: súčet textu cez strany prekročí strop a čítanie sa preruší")
+    media.MAX_TEXT_BYTES = saved_text_max
+    rsc_pdf._pypdf_reader = saved_reader
+    rsc_pdf.pdf_library = lambda: None
+    # tesseract s nekonečným výstupom
+    endless = poppler / "tesseract"
+    endless.write_text('#!/bin/sh\nif [ "$1" = "--list-langs" ]; then echo eng; exit 0; fi\nwhile :; do printf "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\\n"; done\n')
+    os.environ["RSYNCCOMMANDER_TESSERACT"] = str(endless)
+    media.MAX_TEXT_BYTES = 1 << 20
+    began = time.time()
+    try:
+        media.document_pages(str(photo), "image")
+        check(False, "nekonečný tesseract")
+    except media.MediaError as error:
+        check("dlhý" in str(error) and time.time() - began < 10, "nekonečný tesseract: zastavený")
+    media.MAX_TEXT_BYTES = saved_text_max
+    saved_pdf_max = media.MAX_PDF_BYTES
+    media.MAX_PDF_BYTES = 100
+    try:
+        rt.Job(str(pdf), "en", client=server.client(), pages=["x"])
+        check(False, "obrovské PDF")
+    except rt.TranslateError as error:
+        check("veľké" in str(error), "príliš veľké PDF sa odmietne")
+    media.MAX_PDF_BYTES = saved_pdf_max
+os.environ["PATH"] = saved_path
+os.environ.pop("RSYNCCOMMANDER_TESSERACT", None)
+rsc_pdf.pdf_library = saved_library
+
+# obnovenie prekladu PDF: text je v stave, nič sa znova nečíta; zmena PDF zneplatní stav
+resume_pdf = docs / "obnova.pdf"
+make_pdf(resume_pdf, ["Hello there, first sentence of the page.\n\nSecond paragraph is here too."])
+state_pdf = rt.state_path(str(state_dir), str(resume_pdf), "sk")
+server.chats.clear()
+server.answer = lambda text, call: default_answer(text, call) if call <= 1 else ""
+job = rt.Job(str(resume_pdf), "sk", model="translategemma:4b", client=server.client(), pages=["Hello there, first sentence of the page.\n\nSecond paragraph is here too."], autosave=state_pdf)
+try:
+    job.run()
+    check(False, "PDF: neúplný preklad")
+except rt.TranslateError:
+    check(job.done == 1 and job.total == 2, "PDF: po chybe je hotový 1 z 2")
+job.save_now()
+saved_state = rt.load_state(state_pdf, str(resume_pdf))
+check(saved_state["origin"] == "pdf" and saved_state["extracted"].startswith("Hello there"), "PDF: stav nesie vytiahnutý text")
+server.answer = default_answer
+job2 = rt.Job(str(resume_pdf), "sk", state=saved_state, client=server.client())
+check(job2.done == 1 and os.path.basename(job2.run()) == "obnova (sk).txt", "PDF: pokračovanie bez opätovného čítania PDF")
+make_pdf(resume_pdf, ["Iný text dokumentu, ktorý sa zmenil."])
+try:
+    rt.load_state(state_pdf, str(resume_pdf))
+    check(False, "zmenené PDF")
+except rt.SourceChanged:
+    check(True, "zmenené PDF zneplatní uložený stav")
+# stav iného druhu zdroja
+try:
+    rt.Job(str(resume_pdf), "sk", state=dict(saved_state, origin="mkv"), client=server.client())
+    check(False, "stav iného zdroja")
+except rt.TranslateError:
+    check(True, "stav patriaci inému druhu zdroja sa odmietne")
+
+# --- rscc translate (film, PDF) a translate-serve (stopy, text od okna)
+rt.T = saved_T
+server.models, server.show_extra = [{"name": "translategemma:4b"}], {}
+server.answer = default_answer
+if real_merge and real_extract:
+    code, out, _ = cli("--tracks", str(film))
+    check(code == 0 and "0  en" in out and "1  cs" in out and str(film) in out, f"rscc translate --tracks: zoznam stôp ({out!r})")
+    code, out, _ = cli("--tracks", str(film), "--json")
+    listed = json.loads(out)["results"][0]
+    check(code == 0 and [t["id"] for t in listed["tracks"]] == [0, 1] and listed["tracks"][0]["text"] is True, "rscc translate --tracks --json")
+    check(cli("--tracks", str(film), "--to", "sk")[0] == 3 and cli(str(film), "--to", "sk", "--track", "x")[0] == 3
+          and cli(str(film), str(film), "--to", "sk", "--track", "0")[0] == 3, "rscc translate: zlé použitie --tracks a --track = kód 3")
+    for old in films.glob("*.srt"):
+        old.unlink()
+    code, out, err = cli(str(film), "--to", "sk", "--track", "0")
+    check(code == 0 and out.strip() == str(films / "Môj film (2020).sk.srt") and "T:Hello there" in (films / "Môj film (2020).sk.srt").read_text(encoding="utf-8"),
+          f"rscc translate film: Film.sk.srt vedľa filmu ({out.strip()}, {err.strip()[:80]})")
+    code, out, err = cli(str(film), "--to", "de", "--from", "cs")
+    check(code == 0 and "\\an8" not in (films / "Môj film (2020).de.srt").read_text(encoding="utf-8") and "ASS" in out + err,
+          "rscc translate film: bez --track sa vezme stopa v jazyku --from (cs = ASS → SRT, poznámka)")
+    os.environ["RSC_MKVTOOLNIX"] = str(folder("empty-mkv"))
+    try:
+        code, out, err = cli(str(film), "--to", "fr", "--track", "0")
+        check(code == 1 and "MKVToolNix" in err and "mkvtoolnix" in err, "rscc translate film: chýba MKVToolNix = kód 1 s návodom")
+        code, out, err = cli("--tracks", str(film))
+        check(code == 1 and "MKVToolNix" in err, "rscc translate --tracks: chýba MKVToolNix = kód 1 s návodom")
+    finally:
+        del os.environ["RSC_MKVTOOLNIX"]
+if os.name == "posix":
+    os.environ["PATH"] = str(poppler) + os.pathsep + saved_path
+    os.environ["RSYNCCOMMANDER_TESSERACT"] = str(poppler / "no-tesseract")
+    (poppler / "pdftotext").write_text("#!/bin/sh\nprintf 'Prvá strana dokumentu má dosť textu.\\fDruhá strana dokumentu má tiež dosť textu.\\f'\n")
+    rsc_pdf.pdf_library = lambda: None
+    doc = docs / "cli.pdf"
+    make_pdf(doc, ["x"])
+    code, out, err = cli(str(doc), "--to", "en")
+    check(code == 0 and out.strip() == str(docs / "cli (en).txt") and "--- 2 ---" in (docs / "cli (en).txt").read_text(encoding="utf-8"),
+          f"rscc translate PDF: výsledok je text „cli (en).txt“ ({err.strip()[:100]})")
+    os.environ["RSYNCCOMMANDER_TESSERACT"] = str(poppler / "no-tesseract")
+    code, out, err = cli(str(docs / "foto.JPG"), "--to", "en")
+    check(code == 1 and "tesseract" in err, "rscc translate obrázok bez tesseractu: kód 1 s dôvodom")
+    rsc_pdf.pdf_library = saved_library
+    os.environ["PATH"] = saved_path
+
+# translate-serve: stopy, track, pages_file (nové spojenie; predchádzajúce je už zatvorené)
+os.environ.pop("RSYNCCOMMANDER_TESSERACT", None)
+sink = Sink()
+r_fd, w_fd = os.pipe()
+serve = rscc.TranslateServe(os.fdopen(r_fd, "rb"), sink, rscc.translate_engine())
+threading.Thread(target=serve.run, daemon=True).start()
+writer = os.fdopen(w_fd, "wb", buffering=0)
+rt.T = saved_T
+sdir = folder("serve2")
+if real_merge and real_extract:
+    mark = count()
+    send({"cmd": "tracks", "path": str(film), "tag": 7})
+    event = wait_for("tracks", after=mark)
+    check(bool(event) and event["tag"] == 7 and [t["id"] for t in event["tracks"]] == [0, 1] and not event["missing"] and event["tracks"][0]["text"],
+          "translate-serve: tracks = zoznam stôp s textovým príznakom")
+    mark = count()
+    send({"cmd": "tracks", "path": str(junk)})
+    event = wait_for("tracks", after=mark)
+    check(bool(event) and not event["tracks"] and event["message"], "translate-serve: tracks pri súbore, čo nie je film = správa")
+    mark = count()
+    send({"cmd": "tracks", "path": str(docs / "cli.pdf")})
+    event = wait_for("tracks", after=mark)
+    check(bool(event) and not event["tracks"] and event["message"], "translate-serve: tracks pri PDF = správa")
+    for old in films.glob("*.srt"):
+        old.unlink()
+    mark = count()
+    send({"cmd": "start", "path": str(film), "target": "sk", "model": "translategemma:4b", "state_dir": str(sdir), "track": 0})
+    event = wait_for("finished", after=mark)
+    check(bool(event) and event["output"] == str(films / "Môj film (2020).sk.srt") and not event["warning"], "translate-serve: preklad titulkov filmu (stopa 0)")
+    mark = count()
+    send({"cmd": "start", "path": str(film), "target": "pl", "model": "translategemma:4b", "state_dir": str(sdir), "track": 1})
+    event = wait_for("finished", after=mark)
+    check(bool(event) and event["output"].endswith(".pl.srt") and "ASS" in event["warning"], f"translate-serve: ASS stopa → SRT s varovaním ({event and event['warning']!r})")
+    mark = count()
+    send({"cmd": "start", "path": str(film), "target": "pl", "state_dir": str(sdir), "track": 99})
+    event = wait_for("failed", after=mark)
+    check(bool(event) and "99" in event["message"] and not event["missing_tool"], "translate-serve: neexistujúca stopa = failed")
+    for bad_track in (-1, 500, "1", True, 1.5):
+        mark = count()
+        send({"cmd": "start", "path": str(film), "target": "pl", "state_dir": str(sdir), "track": bad_track})
+        check(wait_for("error", after=mark) is not None, f"translate-serve: neplatná stopa {bad_track!r} = error")
+    # zrušenie a pokračovanie cez serve: stav je pod kľúčom stopy
+    server.chats.clear()
+    server.answer = lambda text, call: default_answer(text, call) if call <= 1 else ""
+    mark = count()
+    send({"cmd": "start", "path": str(film), "target": "hu", "model": "translategemma:4b", "state_dir": str(sdir), "track": 0})
+    event = wait_for("failed", after=mark)
+    check(bool(event) and event["saved"] and event["saved"]["done"] == 1, "translate-serve: neúplný film = failed s uloženým stavom")
+    mark = count()
+    send({"cmd": "saved", "path": str(film), "target": "hu", "state_dir": str(sdir), "track": 0, "tag": 3})
+    event = wait_for("saved", after=mark)
+    check(bool(event) and event["done"] == 1 and event["total"] == 3, "translate-serve: saved pre stopu 0")
+    mark = count()
+    send({"cmd": "saved", "path": str(film), "target": "hu", "state_dir": str(sdir), "track": 1, "tag": 4})
+    event = wait_for("saved", after=mark)
+    check(bool(event) and event["done"] == 0, "translate-serve: stopa 1 nemá uložený preklad")
+    mark = count()
+    send({"cmd": "partial", "path": str(film), "target": "hu", "state_dir": str(sdir), "track": 0})
+    event = wait_for("partial", after=mark)
+    check(bool(event) and os.path.basename(event["output"]) == "Môj film (2020) (hu, čiastočný).srt", "translate-serve: partial pre stopu")
+    server.answer = default_answer
+    mark = count()
+    send({"cmd": "start", "path": str(film), "target": "hu", "model": "translategemma:4b", "state_dir": str(sdir), "track": 0, "resume": True})
+    event = wait_for("finished", after=mark)
+    check(bool(event) and event["output"].endswith(".hu.srt"), "translate-serve: pokračovanie prekladu filmu")
+
+# pages_file od appky: presný tvar mena, priečinok stavov, zmaže sa
+(sdir / "translate").mkdir(exist_ok=True)
+scan = docs / "sken-appka.pdf"
+make_pdf(scan, [""])
+pages_file = sdir / "translate" / ("extract-" + "ab" * 16 + ".txt")
+pages_file.write_text("Prvá strana má dosť textu na preklad.\fDruhá strana tiež.\f", encoding="utf-8")
+mark = count()
+send({"cmd": "start", "path": str(scan), "target": "en", "model": "translategemma:4b", "state_dir": str(sdir), "pages_file": str(pages_file)})
+event = wait_for("finished", after=mark)
+result_text = Path(event["output"]).read_text(encoding="utf-8") if event else ""
+check(bool(event) and event["output"] == str(docs / "sken-appka (en).txt") and result_text.startswith("--- 1 ---\n\nT:Prvá strana") and "--- 2 ---" in result_text and not pages_file.exists(),
+      f"translate-serve: text od appky (pages_file) sa preloží a súbor sa zmaže ({result_text[:60]!r})")
+for bad_name in ("../x.txt", "notes.txt", "extract-zz.txt", "extract-" + "ab" * 16 + ".sh"):
+    mark = count()
+    target = sdir / "translate" / bad_name if "/" not in bad_name else Path(bad_name)
+    send({"cmd": "start", "path": str(scan), "target": "en", "state_dir": str(sdir), "pages_file": str(sdir / "translate" / bad_name)})
+    check(wait_for("error", after=mark) is not None, f"translate-serve: pages_file {bad_name!r} sa odmietne")
+outside = base / "extract-" + "cd" * 16 + ".txt" if False else base / ("extract-" + "cd" * 16 + ".txt")
+outside.write_text("x" * 10)
+mark = count()
+send({"cmd": "start", "path": str(scan), "target": "en", "state_dir": str(sdir), "pages_file": str(outside)})
+check(wait_for("error", after=mark) is not None and outside.exists(), "translate-serve: pages_file mimo priečinka stavov sa odmietne a nezmaže")
+linked = sdir / "translate" / ("extract-" + "ef" * 16 + ".txt")
+os.symlink(str(outside), str(linked))
+mark = count()
+send({"cmd": "start", "path": str(scan), "target": "en", "state_dir": str(sdir), "pages_file": str(linked)})
+check(wait_for("error", after=mark) is not None and outside.exists() and outside.read_text() == "x" * 10, "translate-serve: pages_file ako odkaz sa odmietne, cieľ ostane")
+linked.unlink(missing_ok=True)
+send({"cmd": "quit"})
+writer.close()
+
+rt.T = saved_T
+# každý text T() v rsc_translate_media.py má anglický preklad
+media_source = Path(media.__file__).read_text(encoding="utf-8")
+media_keys = set(re.findall(r'T\("((?:[^"\\]|\\.)*)"\)', media_source))
+media_missing = [k for k in media_keys if k not in rt.EN_TEXTS]
+check(not media_missing, f"rsc_translate_media: každý text T() má anglický preklad {media_missing[:2]}")
+
 # ---------------------------------------------------------------- každý text T() má anglický preklad
 source = Path(rt.__file__).read_text(encoding="utf-8")
 keys = set(re.findall(r'T\("((?:[^"\\]|\\.)*)"\)', source))
 keys = {k.encode().decode("unicode_escape").encode("latin-1", "ignore").decode("utf-8", "ignore") if "\\" in k else k for k in keys}
 missing = [k for k in keys if k not in rt.EN_TEXTS]
 check(not missing, f"rsc_translate: každý text T() má anglický preklad {missing[:2]}")
+
+# dlhé mená výstupov sa skracujú na bajty (UTF-8), nie na znaky
+for long_name in ("ž" * 120 + ".docx", "😀" * 60 + ".epub", "a" * 240 + ".txt"):
+    folder_, base_, ext_ = rt.output_name("/x/" + long_name, "sk", partial=True)
+    final_ = f"{base_} 99.{ext_}"
+    check(len(final_.encode("utf-8")) <= 255 and "\ufffd" not in final_, f"dlhé meno výstupu prekladu sa zmestí do 255 bajtov ({len(final_.encode('utf-8'))})")
 
 shutil.rmtree(base, ignore_errors=True)
 print(f"\n{'VŠETKO V PORIADKU' if not failed else str(failed) + ' CHÝB'}")

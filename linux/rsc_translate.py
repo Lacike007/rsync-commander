@@ -2,7 +2,12 @@
 `rscc translate` (rscc.py); okná (Qt, macOS) sa na tento modul napoja neskôr.
 
 Formáty so zachovaným formátovaním: srt, vtt (čísla, časy a nastavenia titulkov sa nemenia), txt, md, docx, odt, epub.
-PDF, obrázky a MKV tu nie sú.
+Ďalšie zdroje (rsc_translate_media.py), z ktorých sa vyberie obyčajný text a ten sa prekladá ako txt/srt:
+- MKV (mkv, mks, webm): TEXTOVÉ titulky vybranej stopy (SRT, ASS/SSA, WebVTT); výsledok je titulkový súbor vedľa filmu
+  „Film.sk.srt“ (tak ho prehrávače načítajú samy). ASS/SSA sa prevedie na SRT: ostanú časy a text, štýly sa zahodia. Film sa len
+  číta, titulky sa rozbalia do súkromného pracovného priečinka a ten sa zmaže. Obrazové titulky (PGS, VobSub) sa nedajú;
+- PDF a obrázky (png, jpg, tif, heic): z textovej vrstvy alebo rozpoznaním textu sa vytiahne text; výsledok je TEXTOVÝ súbor
+  „zmluva (sk).txt“ (strany oddelené riadkom „--- N ---“), nikdy preložené PDF. Mp4 (mov_text) sa neprekladá.
 
 Zásady (bezpečnosť), nemeniť bez testov (linux/translate_selftest.py):
 - hovorí sa LEN s Ollamou na pevnej adrese 127.0.0.1 (port sa dá zmeniť len z kódu, nie z prostredia ani z príkazového riadku);
@@ -10,7 +15,7 @@ Zásady (bezpečnosť), nemeniť bez testov (linux/translate_selftest.py):
   veľkosti a každá požiadavka časový limit. Modely „v cloude“ (značka cloud, remote_host/remote_model) sa odmietnu pri
   zisťovaní stavu aj tesne pred prekladom – z počítača nesmie nič odísť;
 - Ollama ani model sa nikdy neinštalujú ani nesťahujú; stav (nebeží / chýba model / pripravené) sa hlási zvlášť;
-- originál sa nikdy neprepíše: výsledok je nový súbor vedľa neho („zmluva (sk).docx“, obsadené meno dostane číslo); píše sa do
+- originál sa nikdy neprepíše (film ani PDF sa len čítajú): výsledok je nový súbor vedľa neho („zmluva (sk).docx“, obsadené meno dostane číslo); píše sa do
   dočasného súboru v tom istom priečinku a pod konečným menom sa objaví až po úspechu (rsc_pdf.place_free, nič neprepíše);
 - súbory sú nedôveryhodné: limity na počet súčastí, veľkosť, pomer kompresie (vynucované na naozaj prečítaných bajtoch),
   zamietnutie DTD/ENTITY (aj v UTF-16), šifrovaných súčastí, duplicitných a nebezpečných mien; nič sa nerozbaľuje na disk;
@@ -44,6 +49,7 @@ from collections import Counter
 from typing import Callable
 
 import rsc_pdf
+import rsc_translate_media as media
 
 T: Callable[[str], str] = lambda text: text  # noqa: E731
 human_size: Callable[[int], str] = rsc_pdf.human_size
@@ -100,6 +106,11 @@ EN_TEXTS = {
     "Model %s nemá v katalógu uvedené podporované jazyky; výsledok pre vybrané jazyky nie je overený.": "The catalog does not list the languages model %s supports; the result for the chosen languages is not verified.",
     "Model %s tento jazyk podľa svojej dokumentácie nepodporuje; výsledok môže byť zlý.": "Model %s does not support this language according to its documentation; the result may be poor.",
 }
+
+EN_TEXTS.update(media.EN_TEXTS)
+EN_TEXTS.update({
+    "Uložený stav patrí inému zdroju alebo inej stope.": "The saved state belongs to another source or track.",
+})
 
 HOST = "127.0.0.1"
 DEFAULT_PORT = 11434
@@ -264,6 +275,10 @@ class OllamaDown(TranslateError):
 
 class SourceChanged(TranslateError):
     """Zdrojový súbor sa od začiatku úlohy zmenil."""
+
+
+class ToolMissing(TranslateError):
+    """Chýba program (MKVToolNix), bez ktorého sa zdroj nedá prečítať; okná ponúknu jeho doplnenie."""
 
 
 class Limits:
@@ -998,12 +1013,38 @@ except ImportError:  # pragma: no cover
     zlib_error = OSError
 
 
+MEDIA_KINDS = ("mkv", "pdf", "image")
+ALL_EXTENSIONS = tuple(EXTENSIONS) + media.MKV_EXTENSIONS + media.PDF_EXTENSIONS + media.IMAGE_EXTENSIONS
+
+
+def is_supported(path: str) -> bool:
+    """Dá sa súbor preložiť (text, dokument, titulky, film s titulkami, PDF, obrázok)?"""
+    ext = os.path.splitext(path)[1].lower()
+    return ext in EXTENSIONS or media.media_kind(path) is not None
+
+
 def file_kind(path: str) -> str:
-    kind = EXTENSIONS.get(os.path.splitext(path)[1].lower())
+    """Druh zdroja: formát z FORMATS, alebo „mkv“, „pdf“, „image“ (text sa z nich najprv vytiahne)."""
+    ext = os.path.splitext(path)[1].lower()
+    kind = EXTENSIONS.get(ext) or media.media_kind(path)
     if kind is None:
         raise TranslateError(T("Formát „%s“ sa zatiaľ neprekladá (podporované: %s).") % (
-            os.path.splitext(path)[1].lower() or "?", ", ".join(FORMATS)))
+            ext or "?", ", ".join(FORMATS + ("mkv", "pdf", "png", "jpg", "tif", "heic"))))
     return kind
+
+
+def subtitle_tracks(path: str, tools: dict | None, cancel: threading.Event | None = None) -> list[dict]:
+    """Titulkové stopy filmu na výber (rsc_translate_media.subtitle_choices): textové aj obrazové (tie s dôvodom, prečo sa nedajú).
+    ToolMissing, keď chýba mkvmerge; TranslateError, keď súbor nejde prečítať."""
+    merge = (tools or {}).get("mkvmerge")
+    if not merge:
+        raise ToolMissing(T("Na preklad titulkov z filmu treba MKVToolNix (mkvmerge a mkvextract)."))
+    try:
+        return media.list_subtitles(merge, os.path.abspath(path), cancel)
+    except media.Cancelled:
+        raise Cancelled(T("Zrušené.")) from None
+    except media.MediaError as error:
+        raise TranslateError(str(error)) from None
 
 
 def read_source(path: str, cap: int) -> bytes:
@@ -1210,24 +1251,39 @@ def load_glossary(path: str) -> dict[str, str]:
 PARTIAL_WORD = "čiastočný"   # súčasť mena čiastočného výsledku: „zmluva (sk, čiastočný).docx“
 
 
-def output_name(path: str, code: str, partial: bool = False) -> tuple[str, str, str]:
-    """(priečinok, základ mena, prípona): „zmluva“ + sk → „zmluva (sk)“ + „.docx“; čiastočný: „zmluva (sk, čiastočný)“."""
+def output_name(path: str, code: str, partial: bool = False, origin: str | None = None, kind: str | None = None) -> tuple[str, str, str]:
+    """(priečinok, základ mena, prípona): „zmluva“ + sk → „zmluva (sk)“ + „.docx“; čiastočný: „zmluva (sk, čiastočný)“.
+    PDF a obrázok (origin „pdf“, „image“) dajú textový súbor „zmluva (sk).txt“. Film (origin „mkv“, kind „srt“ alebo „vtt“) dá
+    „Film.sk.srt“ (jazyk za názvom, aby titulky načítal prehrávač); čiastočný výsledok „Film (sk, čiastočný).srt“ sa nenačíta."""
     folder, name = os.path.split(os.path.abspath(path))
     stem, ext = os.path.splitext(name)
-    stem = stem[:150]
+    if origin in ("pdf", "image"):
+        ext = ".txt"
+    elif origin == "mkv":
+        ext = "." + (kind if kind in ("srt", "vtt") else "srt")
+    raw = stem.encode("utf-8", "surrogateescape")
+    if len(raw) > 150:   # na BAJTY (UTF-8), nie na znaky: „meno (sk, čiastočný) 2.docx“ sa tak vždy zmestí do 255 bajtov
+        stem = raw[:150].decode("utf-8", "ignore").rstrip(" .")
+    stem = stem or "preklad"
     mark = f", {PARTIAL_WORD}" if partial else ""
-    return folder, f"{stem} ({re.sub(r'[^a-z0-9-]', '', code)}{mark})", ext[1:]
+    safe = re.sub(r"[^a-z0-9-]", "", code)
+    if origin == "mkv" and not partial:
+        return folder, f"{stem}.{_display_code(safe)}", ext[1:]
+    return folder, f"{stem} ({safe}{mark})", ext[1:]
 
 
 SAVE_EVERY = 5.0      # stav sa uloží najneskôr po takto dlhej pauze, aj keď je zápis drahý
 STALE_AGE = 600.0    # zvyšky po zabitom jadre sa mažú, až keď sú takto staré (iný beh môže práve zapisovať)
 _LEFTOVER_PART = re.compile(r"^\.rsc-translate-[A-Za-z0-9_]{1,16}\.part$")
 _LEFTOVER_STATE = re.compile(r"^\.rsc-translate-state-[A-Za-z0-9_]{1,16}$")
+_LEFTOVER_WORK = re.compile(r"^\.rsc-translate-work-[A-Za-z0-9_]{1,16}$")
 
 
-def state_path(base: str, source: str, code: str) -> str:
-    """Súbor s rozpracovaným prekladom: <base>/translate/<hash cesty zdroja>-<jazyk>.json (rovnako pre okná aj rscc)."""
-    key = hashlib.sha256(os.path.abspath(source).encode("utf-8", "surrogateescape")).hexdigest()[:32]
+def state_path(base: str, source: str, code: str, track: int | None = None) -> str:
+    """Súbor s rozpracovaným prekladom: <base>/translate/<hash cesty zdroja>-<jazyk>.json (rovnako pre okná aj rscc).
+    Pri filme patrí do kľúča aj číslo stopy: každá stopa má vlastný rozpracovaný preklad."""
+    seed = os.path.abspath(source).encode("utf-8", "surrogateescape") + (b"\0track:%d" % track if isinstance(track, int) and not isinstance(track, bool) else b"")
+    key = hashlib.sha256(seed).hexdigest()[:32]
     return os.path.join(base, "translate", f"{key}-{re.sub(r'[^a-z0-9-]', '', code)}.json")
 
 
@@ -1266,6 +1322,15 @@ def clean_leftovers(source_folder: str, state_folder: str | None) -> None:
                     info = os.lstat(path)
                     if stat.S_ISREG(info.st_mode) and now - info.st_mtime > STALE_AGE:
                         os.remove(path)
+    if state_folder:   # rozbalené titulky po násilne ukončenom jadre: len priečinky (nie odkazy) presného tvaru mena
+        with contextlib.suppress(OSError):
+            for name in os.listdir(state_folder):
+                path = os.path.join(state_folder, name)
+                if _LEFTOVER_WORK.match(name):
+                    with contextlib.suppress(OSError):
+                        info = os.lstat(path)
+                        if stat.S_ISDIR(info.st_mode) and now - info.st_mtime > STALE_AGE:
+                            media.remove_workdir(path)
 
 
 class Job:
@@ -1274,7 +1339,12 @@ class Job:
 
     def __init__(self, path: str, target: str, source_lang: str | None = None, tone: str | None = None,
                  model: str | None = None, client: Ollama | None = None, limits: Limits | None = None,
-                 state: dict | None = None, glossary: dict | None = None, autosave: str | None = None) -> None:
+                 state: dict | None = None, glossary: dict | None = None, autosave: str | None = None,
+                 track: int | None = None, pages: list[str] | None = None, tools: dict | None = None,
+                 cancel: threading.Event | None = None, notify: Callable[[str], None] | None = None, ui: str | None = None) -> None:
+        """Pre film (mkv): `track` = číslo textovej stopy titulkov a `tools` = {"mkvmerge": …, "mkvextract": …}. Pre PDF a obrázok:
+        `pages` = texty strán od okna (macOS, Qt); bez nich ich prečíta predvolený čítač (pypdf/pdftotext/tesseract).
+        `cancel` zruší aj rozbalenie titulkov a rozpoznávanie, `notify(text)` hlási, čo sa práve robí, `ui` je jazyk rozhrania."""
         self.path = os.path.abspath(path)
         self.autosave = autosave    # cesta súboru so stavom: po každej hotovej požiadavke sa stav uloží (atómovo)
         self._saved_at = 0.0
@@ -1300,12 +1370,22 @@ class Job:
             self.source_name = self.source[1] if self.source else None
         except ValueError as error:
             raise TranslateError(str(error)) from None
-        self.kind = file_kind(path)
-        if self.kind in ("docx", "odt", "epub"):
-            raw = read_source(self.path, self.limits.max_file)
+        self.origin = file_kind(path)
+        self.kind = self.origin
+        self.track: int | None = None
+        self.notes: list[str] = []
+        self.from_format: str | None = None
+        self.extracted: str | None = None
+        if self.origin in MEDIA_KINDS:
+            if autosave:
+                prepare_state_folder(os.path.dirname(autosave))
+            raw, digest = self._prepare_media(state, track, pages, tools, cancel, notify, ui)
         else:
-            raw = read_source(self.path, self.limits.max_text)
-        digest = hashlib.sha256(raw).hexdigest()
+            if self.kind in ("docx", "odt", "epub"):
+                raw = read_source(self.path, self.limits.max_file)
+            else:
+                raw = read_source(self.path, self.limits.max_text)
+            digest = hashlib.sha256(raw).hexdigest()
         if state is not None and state["source"]["sha256"] != digest:
             raise SourceChanged(T("Zdrojový súbor sa zmenil, preklad sa nedá obnoviť ani dokončiť."))
         if self.kind in ("docx", "odt", "epub"):
@@ -1331,7 +1411,75 @@ class Job:
             "version": 1, "source": {"name": os.path.basename(self.path), "sha256": digest}, "kind": self.kind,
             "target": self.code, "source_lang": source_lang, "tone": tone, "model": model, "glossary": self.glossary,
             "segments": list(self.doc.segments), "translations": [None] * len(self.doc.segments)}
+        if self.origin in MEDIA_KINDS:   # text vytiahnutý zo zdroja sa uloží, aby sa pokračovanie nemuselo znova rozbaľovať ani rozpoznávať
+            self.state.update(origin=self.origin, track=self.track, extracted=self.extracted, from_format=self.from_format)
         self.digest = digest
+
+    def _prepare_media(self, state: dict | None, track, pages, tools, cancel, notify, ui) -> tuple[bytes, str]:
+        """Z filmu, PDF alebo obrázka vytiahne text: (bajty textu, odtlačok zdroja). Nastaví self.kind (srt, vtt, txt), self.track,
+        self.extracted, self.from_format a self.notes. Pri obnovení sa berie text zo stavu (nič sa nerozbaľuje ani nerozpoznáva) a
+        odtlačok zdroja sa len overí."""
+        say = notify or (lambda _text: None)
+        if state is not None and (state.get("origin") != self.origin or (self.origin == "mkv" and track is not None and state.get("track") != track)):
+            raise SourceChanged(T("Uložený stav patrí inému zdroju alebo inej stope."))
+        try:
+            if self.origin == "mkv":
+                track = state.get("track") if state is not None else track
+                if not isinstance(track, int) or isinstance(track, bool) or not 0 <= track < media.rsc_mkv.MAX_TRACKS:
+                    raise TranslateError(T("Vyberte stopu s titulkami."))
+                self.track = track
+                digest = media.film_fingerprint(self.path, track)
+                if state is not None:
+                    text, self.kind, self.from_format = state["extracted"], state["kind"], state.get("from_format")
+                    if self.kind not in ("srt", "vtt"):
+                        raise TranslateError(T("Uložený stav úlohy je poškodený."))
+                    data = text.encode("utf-8")
+                else:
+                    data, self.kind, self.from_format = self._extract_track(track, tools, cancel, say)
+                    if media.film_fingerprint(self.path, track) != digest:
+                        raise SourceChanged(T("Zdrojový súbor sa zmenil, preklad sa nedá obnoviť ani dokončiť."))
+                if self.from_format:
+                    self.notes.append(T("Z ASS/SSA sa prevzal len text a časy; štýly, polohy a efekty sa zahodili (výsledok je SRT)."))
+            else:
+                self.kind = "txt"
+                size = os.path.getsize(self.path)
+                if size > (media.MAX_PDF_BYTES if self.origin == "pdf" else media.MAX_IMAGE_BYTES):
+                    raise TranslateError(T("PDF je príliš veľké.") if self.origin == "pdf" else T("Obrázok je príliš veľký."))
+                digest = hash_file(self.path)
+                if state is not None:
+                    data = state["extracted"].encode("utf-8")
+                else:
+                    if pages is None:
+                        pages = media.document_pages(self.path, self.origin, cancel, source=self.source[0] if self.source else None, ui=ui, progress=say)
+                    data = media.pages_to_text([str(p) for p in pages]).encode("utf-8")
+        except media.Cancelled:
+            raise Cancelled(T("Zrušené.")) from None
+        except media.MediaError as error:
+            raise TranslateError(str(error)) from None
+        except RuntimeError as error:
+            if isinstance(error, TranslateError):
+                raise
+            raise TranslateError(str(error)) from None
+        self.extracted = data.decode("utf-8")
+        return data, digest
+
+    def _extract_track(self, track: int, tools: dict | None, cancel, say) -> tuple[bytes, str, str | None]:
+        """Rozbalí titulky stopy do súkromného priečinka (nie vedľa filmu): (bajty, srt|vtt, „ass“/„ssa“ ak sa prevádzalo)."""
+        merge, extract = (tools or {}).get("mkvmerge"), (tools or {}).get("mkvextract")
+        if not merge or not extract:
+            raise ToolMissing(T("Na preklad titulkov z filmu treba MKVToolNix (mkvmerge a mkvextract)."))
+        say(T("Rozbaľujem titulky z filmu…"))
+        choices = media.list_subtitles(merge, self.path, cancel)
+        choice = next((c for c in choices if c["id"] == track), None)
+        if choice is None:
+            raise TranslateError(T("Stopa %d v súbore nie je.") % track)
+        if not choice["text"]:
+            raise TranslateError(T("Stopa %d nie je textová, preto sa nedá preložiť.") % track)
+        folder = os.path.dirname(os.path.abspath(self.autosave)) if self.autosave else None
+        data, ext = media.extract_subtitle(extract, self.path, choice, folder, cancel)
+        if ext in ("ass", "ssa"):
+            return media.ass_to_srt(data).encode("utf-8"), "srt", ext
+        return data, ("vtt" if ext == "vtt" else "srt"), None
 
     @property
     def done(self) -> int:
@@ -1469,23 +1617,33 @@ class Job:
             if progress:
                 progress(self.done, self.total, results[-1])
         self._check_unchanged()
+        if self.notes:
+            self.warning = " ".join(x for x in [self.warning, *self.notes] if x)
         if cancel.is_set():
             raise Cancelled(T("Zrušené."))
-        if hash_file(self.path) != self.digest:
+        if self._source_changed():
             raise SourceChanged(T("Zdrojový súbor sa zmenil, preklad sa nedá obnoviť ani dokončiť."))
         return self._write(cancel)
+
+    def _source_changed(self) -> bool:
+        """Zmenil sa zdroj od začiatku úlohy? Film sa porovnáva podľa veľkosti a času zmeny (nečíta sa celý), ostatné podľa obsahu."""
+        try:
+            now = media.film_fingerprint(self.path, self.track) if self.origin == "mkv" else hash_file(self.path)
+        except OSError:
+            return True
+        return now != self.digest
 
     def save_partial(self, cancel: threading.Event | None = None) -> str:
         """Zapíše doterajší preklad ako skutočný súbor vedľa originálu („zmluva (sk, čiastočný).docx“): preložené úseky sú
         preložené, ostatné ostanú v pôvodnom jazyku. Stav sa nemení a nič sa neprepíše (voľné meno), takže sa dá pokračovať."""
         if self.done == 0:
             raise TranslateError(T("Zatiaľ nie je nič preložené."))
-        if hash_file(self.path) != self.digest:
+        if self._source_changed():
             raise SourceChanged(T("Zdrojový súbor sa zmenil, preklad sa nedá obnoviť ani dokončiť."))
         return self._write(cancel or threading.Event(), partial=True)
 
     def _write(self, cancel, partial: bool = False) -> str:
-        folder, base, ext = output_name(self.path, self.code, partial)
+        folder, base, ext = output_name(self.path, self.code, partial, self.origin, self.kind)
         try:
             handle, temp = tempfile.mkstemp(prefix=".rsc-translate-", suffix=".part", dir=folder)
         except OSError:
@@ -1516,6 +1674,11 @@ def _state_ok(state: object) -> bool:
     return (isinstance(segments, list) and isinstance(translations, list) and len(segments) == len(translations)
             and all(isinstance(s, str) for s in segments) and all(t is None or isinstance(t, str) for t in translations)
             and isinstance(source, dict) and isinstance(source.get("sha256"), str)
+            and isinstance(state.get("origin"), (str, type(None)))
+            and (state.get("track") is None or (isinstance(state.get("track"), int) and not isinstance(state.get("track"), bool)))
+            and (state.get("extracted") is None or isinstance(state.get("extracted"), str))
+            and (state.get("from_format") is None or isinstance(state.get("from_format"), str))
+            and (state.get("origin") not in ("mkv", "pdf", "image") or isinstance(state.get("extracted"), str))
             and isinstance(state.get("target"), str) and state.get("tone") in (None, "formal", "informal")
             and _glossary_ok(state.get("glossary")) and isinstance(state.get("source_lang"), (str, type(None))) and isinstance(state.get("model"), (str, type(None))))
 
@@ -1547,6 +1710,9 @@ def load_state(path: str, source_path: str | None = None) -> dict:
         raise TranslateError(T("Uložený stav úlohy je poškodený.")) from None
     if not _state_ok(state):
         raise TranslateError(T("Uložený stav úlohy je poškodený."))
-    if source_path is not None and hash_file(source_path) != state["source"]["sha256"]:
-        raise SourceChanged(T("Zdrojový súbor sa zmenil, preklad sa nedá obnoviť ani dokončiť."))
+    if source_path is not None:
+        track = state.get("track")
+        now = media.film_fingerprint(source_path, track) if state.get("origin") == "mkv" and isinstance(track, int) else hash_file(source_path)
+        if now != state["source"]["sha256"]:
+            raise SourceChanged(T("Zdrojový súbor sa zmenil, preklad sa nedá obnoviť ani dokončiť."))
     return state

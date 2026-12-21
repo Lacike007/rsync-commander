@@ -51,16 +51,29 @@ packaged_modules() {
             grep -q "$m" "$f" || { print "$m chýba v $f"; bad=1 }
         done
         [[ $(grep -c "$m" scripts/linux/package.sh) -ge 2 ]] || { print "$m chýba v scripts/linux/package.sh"; bad=1 }
+        grep -q "$m" scripts/linux/appimage.sh || { print "$m chýba v scripts/linux/appimage.sh"; bad=1 }
         grep -q "\"${m%.py}\"" packaging/windows/rsync-commander.spec || { print "${m%.py} chýba v hiddenimports"; bad=1 }
     done
     # Dátový súbor tipov (linux/tips.json) musí byť v každom balíku: appka macOS, deb, tar.gz, Flatpak, Windows (inštalátor aj prenosná).
-    for f in scripts/build.sh scripts/linux/install.sh packaging/flatpak/io.github.lacike007.rsync_commander.yml packaging/windows/rsync-commander.spec; do
-        grep -q "tips.json" "$f" || { print "tips.json chýba v $f"; bad=1 }
+    # Rovnako dátový súbor funkcií a doplnkov (linux/features.json): skupiny pre okno Funkcie a doplnky na macOS aj v okne Qt.
+    for data in tips.json features.json; do
+        for f in scripts/build.sh scripts/linux/install.sh packaging/flatpak/io.github.lacike007.rsync_commander.yml packaging/windows/rsync-commander.spec; do
+            grep -q "$data" "$f" || { print "$data chýba v $f"; bad=1 }
+        done
+        [[ $(grep -c "$data" scripts/linux/package.sh) -ge 2 ]] || { print "$data chýba v scripts/linux/package.sh"; bad=1 }
+        grep -q "$data" scripts/linux/appimage.sh || { print "$data chýba v scripts/linux/appimage.sh"; bad=1 }
     done
-    [[ $(grep -c "tips.json" scripts/linux/package.sh) -ge 2 ]] || { print "tips.json chýba v scripts/linux/package.sh"; bad=1 }
+    # AppImage nesie aj rscc.py, okno a ich dátové súbory (l10n.json) a spúšťač AppRun musí byť v scripte.
+    for f in rscc.py rscc_tui.py rsync_commander.py l10n.json AppRun; do
+        grep -q "$f" scripts/linux/appimage.sh || { print "$f chýba v scripts/linux/appimage.sh"; bad=1 }
+    done
+    # Inštalátor pre Windows zapisuje výber skupín do súboru, ktorý číta appka (jedno meno na oboch stranách).
+    grep -q "installer-features.txt" packaging/windows/installer.iss || { print "installer-features.txt chýba v installer.iss"; bad=1 }
+    grep -q "installer-features.txt" linux/rsc_features.py || { print "installer-features.txt chýba v rsc_features.py"; bad=1 }
     return $bad
 }
 check "moduly vo všetkých balíkoch" packaged_modules
+check "AppImage: appimage.sh má platnú syntax (sh -n) a spúšťač AppRun v ňom tiež" sh -c 'sh -n scripts/linux/appimage.sh && sed -n "/^cat > \"\$APPDIR\/AppRun\" <<.APPRUN.\$/,/^APPRUN\$/p" scripts/linux/appimage.sh | sed "1d;\$d" | sh -n'
 check "žiadne blikajúce konzolové okno vo Windowse (check_no_window.py)" python3 scripts/testing/check_no_window.py
 check "cesty a servery (--path-selftest)" "$BIN" --path-selftest
 check "voľné miesto na serveri: df, príkaz, upozornenie (--remotefree-selftest)" "$BIN" --remotefree-selftest
@@ -70,7 +83,7 @@ if (( SMOKE )); then
     check "Python sa dá preložiť (py_compile)" python3 -m py_compile linux/*.py scripts/testing/*.py
     check "verzia všade rovnaká" "$ROOT/scripts/release/set-version.sh" --check
     check "poistky proti strate dát (--guard-selftest)" "$BIN" --guard-selftest
-    for t in shred wipe label eject mkv pdf tips toolupdates transcribe; do
+    for t in shred wipe label eject mkv pdf tips toolupdates cloud transcribe features packagekind; do
         check "linux/${t}_selftest.py" python3 "$ROOT/linux/${t}_selftest.py"
     done
     print
@@ -161,7 +174,10 @@ check "sieťové disky (--netvolume-selftest)" "$BIN" --netvolume-selftest
 [[ $MAC == 1 ]] && check "dostupnosť servera na porte SSH (--ping-selftest)" "$BIN" --ping-selftest
 check "odhad zostávajúceho času (--eta-selftest)" "$BIN" --eta-selftest
 check "tipy na začiatok a Čo je nové: tips.json, rozhodovanie (linux/tips_selftest.py)" python3 "$ROOT/linux/tips_selftest.py"
+check "druh balíka (AppImage, Flatpak, deb): rozpoznanie a čistenie prostredia (linux/packagekind_selftest.py)" python3 "$ROOT/linux/packagekind_selftest.py"
 [[ $MAC == 1 ]] && check "tipy na začiatok a Čo je nové v appke macOS (--tips-selftest)" "$BIN" --tips-selftest
+check "funkcie a doplnky: skupiny, stav, príkazy, skrývanie ponúk (linux/features_selftest.py)" python3 "$ROOT/linux/features_selftest.py"
+[[ $MAC == 1 ]] && check "funkcie a doplnky v appke macOS: zhoda s tabuľkou nástrojov, stav, príkazy (--features-selftest)" "$BIN" --features-selftest
 check "panel po zmiznutí disku, východzie priečinky (--panehome-selftest)" "$BIN" --panehome-selftest
 check "poistky proti strate dát: cieľ je zdroj, prázdny zdroj, presun cez ssh, zoznam z porovnania (--guard-selftest)" "$BIN" --guard-selftest
 check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest
@@ -191,6 +207,7 @@ check "panel sa obnoví sám pri zmene v priečinku (--watch-selftest)" "$BIN" -
 check "informácie o súbore: práva, Quick Look, ffprobe, počítanie priečinka (--info-selftest)" "$BIN" --info-selftest
 check "posielanie do TV: klient JSON riadkov proti falošnému motoru, nepriateľské riadky, zabitie podprocesu, výber a snímky (--cast-selftest)" "$BIN" --cast-selftest
 check "preklad súborov v appke: udalosti, mená, zhoda s jadrom, fronta, Stop, skutočný rscc translate-serve (--translate-selftest)" "$BIN" --translate-selftest
+check "cloudové úložisko v appke: adresy cloud://, udalosti, odmietnutia, fronta a Stop, skutočný rscc cloud-serve a rclone (--cloud-selftest)" "$BIN" --cloud-selftest
 check "prepis reči v appke: udalosti, voľby, zhoda s jadrom, skutočný rscc transcribe-serve s falošným whisper-cli, fronta, Stop, Pokračovať (--transcribe-selftest)" "$BIN" --transcribe-selftest
 optional "Kľúčenka (--keychain-selftest)" "$BIN" --keychain-selftest
 optional "vydávanie hesla (--askpass-selftest)" "$BIN" --askpass-selftest
@@ -716,6 +733,12 @@ if command -v python3 > /dev/null; then
         pass "preklad súborov cez lokálnu Ollamu (linux/translate_selftest.py)"
     else
         fail "preklad súborov cez lokálnu Ollamu (linux/translate_selftest.py)"; grep -v "^ok" "$WORK/translate.txt" | sed 's/^/        /'
+    fi
+    # Cloud cez rclone: falošný rclone; skutočný okruh proti `rclone serve s3` len ak je rclone (RSC_TEST_RCLONE alebo na zvyčajných miestach).
+    if python3 "$ROOT/linux/cloud_selftest.py" > "$WORK/cloud.txt" 2>&1; then
+        pass "cloud cez rclone (linux/cloud_selftest.py)"; grep "^skip" "$WORK/cloud.txt" | sed 's/^/        /'
+    else
+        fail "cloud cez rclone (linux/cloud_selftest.py)"; grep -v "^ok" "$WORK/cloud.txt" | sed 's/^/        /'
     fi
     if python3 "$ROOT/linux/transcribe_selftest.py" > "$WORK/transcribe.txt" 2>&1; then
         pass "prepis reči: segmenty naživo, uloženie, pokračovanie, čiastočný výstup, Stop a SIGTERM (linux/transcribe_selftest.py)"

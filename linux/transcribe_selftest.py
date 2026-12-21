@@ -9,8 +9,10 @@ so stavmi, protokol JSON riadkov. Len dočasné súbory. Spúšťa scripts/test.
 """
 from __future__ import annotations
 
+import inspect
 import json
 import os
+import shutil
 import signal
 import stat
 import subprocess
@@ -92,7 +94,8 @@ FAKE_FFMPEG = f"""#!{sys.executable}
 import sys, shutil
 args = sys.argv[1:]
 src = args[args.index("-i") + 1]
-shutil.copyfile(src, args[-1])
+assert src.startswith("file:/") or src.startswith("file:"), src   # nikdy holá cesta: z mena súboru nesmie vzniknúť voľba
+shutil.copyfile(src[5:], args[-1])
 """
 
 SEGMENTS = [[0, 2000, "Prvá veta."], [2000, 4500, "Druhá veta."], [4500, 7000, "Tretia veta."], [7000, 9000, "Štvrtá veta."],
@@ -209,7 +212,9 @@ made = a.run()
 total = time.monotonic() - t0
 check([s[1] for s in seen] == [0, 1, 2, 3, 4], "segmenty prichádzajú jeden po druhom")
 check(seen[0][0] < total - 0.6, "prvý segment je k dispozícii dávno pred koncom behu (naživo, nie na konci)")
-check(all(count == index + 1 for _t, index, count in seen), "každý hotový segment je v stave uložený hneď (stav má vždy všetky doterajšie)")
+check(seen[0][2] == 1 and all(count <= index + 1 for _t, index, count in seen),
+      "prvý segment sa uloží hneď a stav nikdy nepredbehne prepis")
+check(len({count for _t, _i, count in seen}) < len(seen), "zápis stavu je zriedený (nie celý súbor po každom segmente)")
 check([os.path.basename(m) for m in made] == ["rec.txt", "rec.srt", "rec.vtt"], "výstupy txt, srt a vtt vedľa originálu")
 check(Path(made[0]).read_text(encoding="utf-8") == "Prvá veta.\nDruhá veta.\nTretia veta.\nŠtvrtá veta.\nPiata veta.\n", "konečný .txt má všetky segmenty")
 check("2\n00:00:02,000 --> 00:00:04,500\nDruhá veta." in Path(made[1]).read_text(encoding="utf-8"), "konečný .srt má časy segmentov")
@@ -575,6 +580,236 @@ if not ON_WINDOWS:
         serve.kill()
     check(serve.returncode == 0, "serve skončí po quit")
     check(leftovers() == [], "serve: nezostal pracovný priečinok")
+
+# ---------------------------------------------------------------- kontrola kódu: zámok zdroja, výmysly whisperu, limity, mená, siroty
+
+if not ON_WINDOWS:
+    # M2: dva prepisy jedného súboru sa neprelínajú
+    env(FAKE_DELAY=0.3)
+    lock_state = base / "lock-state"
+    lock_audio = make_audio("lock.wav")
+    first = job(lock_audio, lock_state)
+    stop_first = threading.Event()
+    box: dict = {}
+
+    def run_first() -> None:
+        try:
+            first.run(stop_first)
+        except rt.TranscribeError as problem:
+            box["error"] = problem
+    thread = threading.Thread(target=run_first, daemon=True)
+    thread.start()
+    end = time.time() + 15
+    while time.time() < end and not first.segments:
+        time.sleep(0.05)
+    for what, other in (("rovnaký model a jazyk", job(lock_audio, lock_state)), ("iný jazyk", job(lock_audio, lock_state, language="sk")),
+                        ("pokračovanie", job(lock_audio, lock_state, resume=True))):
+        try:
+            other.run()
+            check(False, "druhý prepis toho istého súboru je odmietnutý (" + what + ")")
+        except rt.TranscribeError as problem:
+            check("inde" in str(problem), "druhý prepis toho istého súboru je odmietnutý (" + what + "): " + str(problem))
+    try:
+        job(lock_audio, lock_state).save_partial(("txt",))
+        check(False, "čiastočný výstup počas behu toho istého súboru je odmietnutý")
+    except rt.TranscribeError as problem:
+        check("inde" in str(problem), "čiastočný výstup počas behu toho istého súboru je odmietnutý")
+    other_audio = make_audio("lock2.wav")
+    env(FAKE_DELAY=0, FAKE_SEGMENTS=SEGMENTS_ENV)
+    check(job(other_audio, lock_state).run() != [], "iný súbor sa prepisuje vedľa bez problémov")
+    env(FAKE_DELAY=0.3)
+    stop_first.set()
+    thread.join(20)
+    check(isinstance(box.get("error"), rt.Cancelled) and first.segments, "prvý prepis sa dá zastaviť a stav ostane")
+    check(not list((lock_state / "transcribe").glob("*.lock")), "po skončení zámok zanikne")
+    env(FAKE_DELAY=0)
+    check(job(lock_audio, lock_state, resume=True).run() != [], "po uvoľnení zámku sa dá pokračovať")
+    # zostatý súbor zámku (proces zomrel / starý pid) nikoho neblokuje
+    stale = Path(rt.lock_path(str(lock_state), str(lock_audio)))
+    stale.write_text("999999\n")
+    check(job(lock_audio, lock_state).run() != [], "zostatý súbor zámku po mŕtvom procese sa obíde")
+    holder = subprocess.Popen([sys.executable, "-c", "import sys, time; sys.path.insert(0, sys.argv[1]); import rsc_transcribe as r; "
+                               "l = r.SourceLock(sys.argv[2], sys.argv[3]).acquire(); print('held', flush=True); time.sleep(60)",
+                               str(HERE), str(lock_state), str(lock_audio)], stdout=subprocess.PIPE, text=True)
+    holder.stdout.readline()
+    try:
+        job(lock_audio, lock_state).run()
+        check(False, "zámok drží iný proces")
+    except rt.TranscribeError as problem:
+        check("inde" in str(problem), "zámok drží iný proces: odmietnutie")
+    holder.kill()
+    holder.wait()
+    check(job(lock_audio, lock_state).run() != [], "po zabití držiteľa zámku sa dá prepisovať (zámok zanikol sám)")
+
+    # L1: výmysel whisperu (čas 399 h) nepoškodí prepis; stav s takým časom sa pri pokračovaní oreže
+    ffprobe = bin_dir / "ffprobe"
+    ffprobe.write_text(f"#!{sys.executable}\nprint('10.000000')\n")
+    ffprobe.chmod(0o755)
+    poisoned = [[0, 2000, "Prvá veta."], [2000, 1_437_000_000, "Výmysel s časom 399 hodín."], [2500, 5000, "Druhá veta."], [5000, 8000, "Tretia veta."]]
+    env(FAKE_DELAY=0, FAKE_SEGMENTS=json.dumps(poisoned, ensure_ascii=False), FAKE_LOG=base / "argv-l1.log")
+    ghost = rt.Job(str(make_audio("ghost.wav")), str(model), base=str(base / "state-l1"), cli=str(cli), ffmpeg=str(ffm), ffprobe=str(ffprobe))
+    ghost_made = ghost.run()
+    ghost_text = Path(ghost_made[0]).read_text(encoding="utf-8")
+    check("Výmysel" not in ghost_text and "Druhá veta." in ghost_text and ghost.duration_ms == 10000,
+          "segment s koncom ďaleko za dĺžkou média sa zahodí, ostatné ostanú")
+    unknown = job(make_audio("ghost2.wav"), base / "state-l1")
+    unknown_made = unknown.run()
+    check("Výmysel" not in Path(unknown_made[0]).read_text(encoding="utf-8"), "aj bez známej dĺžky sa nemožný skok času zahodí")
+    seed = rt.Job(str(make_audio("seed.wav")), str(model), base=str(base / "state-l1"), cli=str(cli), ffmpeg=str(ffm), ffprobe=str(ffprobe))
+    seed.check_source()
+    seed.segments = [(0, 2000, "Prvá veta."), (2000, 1_437_000_000, "Otrávený koniec.")]
+    seed.save(sync=True)
+    env(FAKE_DELAY=0, FAKE_SEGMENTS=SEGMENTS_ENV, FAKE_LOG=base / "argv-l1b.log")
+    healed = rt.Job(str(base / "seed.wav"), str(model), base=str(base / "state-l1"), cli=str(cli), ffmpeg=str(ffm), ffprobe=str(ffprobe), resume=True)
+    healed_text = Path(healed.run()[0]).read_text(encoding="utf-8")
+    argv_l1 = json.loads((base / "argv-l1b.log").read_text().splitlines()[0])
+    check("Otrávený" not in healed_text and "Druhá veta." in healed_text and argv_l1[argv_l1.index("-ot") + 1] == "2000",
+          "uložený stav s nemožným časom sa pri pokračovaní oreže a prepis sa dokončí od posledného dobrého segmentu")
+
+    # L4: príliš veľa iného výstupu než segmentov zastaví prepis, stav ostane
+    noise = [[0, 0, "RAW:junk line"]] * (rt.NOISE_LINES + 50)
+    env(FAKE_DELAY=0, FAKE_SEGMENTS=json.dumps([[0, 1000, "Dobrý segment."]] + noise))
+    noisy = job(make_audio("noisy.wav"), base / "state-noise")
+    try:
+        noisy.run()
+        check(False, "záplava iného výstupu sa zastaví")
+    except rt.TranscribeError as problem:
+        check("output limit" in str(problem) and noisy.segments and leftovers() == [], "záplava iného výstupu sa zastaví, hotový segment ostane")
+
+    # L3: už vyzdvihnutý proces sa nezabíja cez číslo skupiny (číslo mohol dostať cudzí proces)
+    done = subprocess.Popen([sys.executable, "-c", "pass"])
+    done.wait()
+    calls: list = []
+    original = os.killpg
+    os.killpg = lambda *args: calls.append(args)
+    try:
+        rt.kill_group(done)
+    finally:
+        os.killpg = original
+    check(calls == [], "kill_group na už vyzdvihnutom procese nič nezabíja")
+
+    # L2: osirelé pracovné priečinky sa zmažú len keď patria nám, sú staré a pid už nebeží
+    fake_tmp = base / "faketmp"
+    fake_tmp.mkdir()
+    dead = fake_tmp / "rsc-whisper-999999-abcd1234"
+    alive = fake_tmp / f"rsc-whisper-{os.getpid()}-abcd1234"
+    young = fake_tmp / "rsc-whisper-999998-abcd1234"
+    other_name = fake_tmp / "rsc-whisperer-999999-abcd1234"
+    for folder in (dead, alive, young, other_name):
+        folder.mkdir()
+    old = time.time() - 3600
+    for folder in (dead, alive, other_name):
+        os.utime(folder, (old, old))
+    victim = base / "victim"
+    victim.mkdir()
+    link = fake_tmp / "rsc-whisper-999997-abcd1234"
+    os.symlink(victim, link)
+    os.utime(link, (old, old), follow_symlinks=False)
+    removed = rt.clean_stale_work_dirs(temp=str(fake_tmp))
+    check(removed == 1 and not dead.exists() and alive.exists() and young.exists() and other_name.exists() and link.is_symlink() and victim.exists(),
+          "osirelý pracovný priečinok sa zmaže (žijúci pid, mladý, cudzie meno a odkaz nie)")
+
+    # M3: originál sa nikdy nekopíruje do dočasného priečinka, ffmpeg dostane „file:“ + absolútnu cestu
+    env(FAKE_DELAY=0, FAKE_SEGMENTS=SEGMENTS_ENV, FAKE_LOG=base / "argv-m3.log")
+    dash = base / "-i evil.mp3"
+    dash.write_bytes(b"ID3" + b"\0" * 100)
+    copies: list = []
+    real_copy, real_link = rt.shutil.copyfile, os.link
+    media = {str(dash), str(base / "direct.wav")}
+    rt.shutil.copyfile = lambda *a, **k: (copies.append(a) if str(a[0]) in media else None) or real_copy(*a, **k)
+    os.link = lambda *a, **k: (copies.append(a) if str(a[0]) in media else None) or real_link(*a, **k)
+    try:
+        job(dash, base / "state-m3").run()
+        job(make_audio("direct.wav"), base / "state-m3").run()
+    finally:
+        rt.shutil.copyfile, os.link = real_copy, real_link
+    check(not copies and (base / "-i evil.txt").exists(), "originál sa nekopíruje ani nelinkuje do dočasného priečinka; meno začínajúce „-i“ je bezpečné")
+    direct_argv = json.loads((base / "argv-m3.log").read_text().splitlines()[-1])
+    check(direct_argv[-1] == str(base / "direct.wav"), "WAV sa číta priamo z originálu (absolútna cesta)")
+
+    # L5: dlhé mená výstupov (v bajtoch, nie v znakoch)
+    env(FAKE_DELAY=0, FAKE_SEGMENTS=SEGMENTS_ENV)
+    long_audio = make_audio("ž" * 120 + ".wav")
+    names = []
+    for _round in range(2):
+        names += [os.path.basename(m) for m in job(long_audio, base / "state-long", formats=("txt", "srt", "vtt")).run()]
+    names += [os.path.basename(m) for m in job(long_audio, base / "state-long", formats=("txt", "srt", "vtt")).run()]
+    job(long_audio, base / "state-long")  # len konštrukcia
+    partial_job = job(long_audio, base / "state-long")
+    partial_job.check_source()
+    partial_job.segments = [(0, 1000, "x")]
+    partial_job.save(sync=True)
+    names += [os.path.basename(m) for m in job(long_audio, base / "state-long").save_partial(("txt", "srt"))]
+    check(names and all(len(n.encode("utf-8")) <= 255 for n in names) and len(set(names)) == len(names),
+          "dlhé mená: každý výstup (aj „2“, „3“ a čiastočný) sa zmestí do 255 bajtov a nič sa neprepíše")
+    check(rt.fit_stem("é" * 200).encode("utf-8").decode("utf-8") == "é" * 75 and len(rt.fit_stem("😀" * 100).encode("utf-8")) <= 150,
+          "fit_stem skracuje na bajty a nikdy nerozdelí znak")
+
+    # L2 + M1: serve zabitý SIGKILL-om nenechá whisper bežať; saved s chybnou voľbou vždy odpovie
+    env()
+    kill_env = {**run_env, "FAKE_DELAY": "0.3", "FAKE_PID": str(base / "pid-kill"), "FAKE_SEGMENTS": json.dumps([[i * 1000, i * 1000 + 900, f"v{i}"] for i in range(40)])}
+    serve2 = subprocess.Popen([sys.executable, str(rscc), "transcribe-serve"], env=kill_env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, text=True, bufsize=1)
+    kill_audio = make_audio("kill.wav")
+    for request in ({"cmd": "saved", "path": str(kill_audio), "model": str(fake_text), "state_dir": str(base / "kill-state"), "tag": 5},
+                    {"cmd": "saved", "path": str(base / "missing.wav"), "model": str(model), "state_dir": str(base / "kill-state"), "tag": 6},
+                    {"cmd": "saved", "path": str(kill_audio), "model": str(model), "language": "klingon", "state_dir": str(base / "kill-state"), "tag": 7}):
+        serve2.stdin.write(json.dumps(request) + "\n")
+    serve2.stdin.flush()
+    replies = [json.loads(serve2.stdout.readline()) for _ in range(3)]
+    check([r["event"] for r in replies] == ["saved"] * 3 and [r["tag"] for r in replies] == [5, 6, 7] and all(r["segments"] == 0 and r.get("message") for r in replies),
+          "serve: saved s chybnou voľbou (zlý model, chýbajúci súbor, zlý jazyk) vždy odpovie, s textom chyby")
+    serve2.stdin.write(json.dumps({"cmd": "start", "path": str(kill_audio), "model": str(model), "state_dir": str(base / "kill-state")}) + "\n")
+    serve2.stdin.flush()
+    pid_file = base / "pid-kill"
+    end = time.time() + 15
+    while time.time() < end and not (pid_file.exists() and pid_file.read_text().strip()):
+        time.sleep(0.05)
+    serve2.stdout.readline()
+    whisper_pid = int(pid_file.read_text())
+    serve2.kill()
+    serve2.wait()
+
+    def alive_pid(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        except OSError:
+            return True
+        return True
+    end = time.time() + 10
+    while time.time() < end and alive_pid(whisper_pid):
+        time.sleep(0.1)
+    check(not alive_pid(whisper_pid), "po zabití `rscc transcribe-serve` (SIGKILL) nezostane bežať whisper-cli")
+    if alive_pid(whisper_pid):
+        os.kill(whisper_pid, signal.SIGKILL)
+
+# L2: ffprobe/ffmpeg s -format_whitelist: playlist vydávajúci sa za .mp3 sa odmietne (HLS aj concat); skutočný ffmpeg/ffprobe, ak sú
+_real_ffmpeg, _real_ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+if _real_ffmpeg and _real_ffprobe and not ON_WINDOWS:
+    _real_audio = base / "real.wav"
+    subprocess.run([_real_ffmpeg, "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=1", str(_real_audio)], check=True)
+    _fake_mp3 = base / "disguised.mp3"
+    _fake_mp3.write_text("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n" + str(_real_audio) + "\n#EXT-X-ENDLIST\n")
+    _concat_mp3 = base / "concat.mp3"
+    _concat_mp3.write_text("ffconcat version 1.0\nfile 'real.wav'\n")   # relatívna cesta: bez whitelistu by ho ffmpeg prečítal
+    _good_mp3 = base / "good.mp3"
+    _made = subprocess.run([_real_ffmpeg, "-nostdin", "-loglevel", "error", "-i", str(_real_audio), str(_good_mp3)]).returncode == 0
+    check(rt.probe_duration(_real_ffprobe, str(_real_audio)) is not None, "ffprobe s whitelistom stále číta skutočný WAV")
+    if _made:
+        check(rt.probe_duration(_real_ffprobe, str(_good_mp3)) is not None, "ffprobe s whitelistom stále číta skutočný MP3")
+    check(rt.probe_duration(_real_ffprobe, str(_fake_mp3)) is None and rt.probe_duration(_real_ffprobe, str(_concat_mp3)) is None,
+          "ffprobe odmietne HLS a concat zoznam skrytý v .mp3")
+    for _bad in (_fake_mp3, _concat_mp3):
+        _out = base / ("conv-" + _bad.name + ".wav")
+        _code, _o, _e = rt.run_process([_real_ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
+                                        "-format_whitelist", rt.FFPROBE_FORMATS, "-i", "file:" + str(_bad), "-vn", str(_out)], str(base), None)
+        check(_code != 0 and not _out.exists(), f"ffmpeg s whitelistom odmietne {_bad.name} (kód {_code})")
+check("-format_whitelist" in inspect.getsource(rt.Job.prepare_audio) and "-format_whitelist" in inspect.getsource(rt.probe_duration),
+      "obe volania ffmpeg/ffprobe majú -format_whitelist")
+check(rt._parent_death_prefix() in ([], [rt.SETPRIV, "--pdeathsig", "KILL", "--"]) and "preexec_fn" not in inspect.getsource(rt.run_process),
+      "run_process nepoužíva preexec_fn (len voliteľný setpriv)")
 
 print()
 print("Zlyhalo: %d" % failed if failed else "Všetko v poriadku.")

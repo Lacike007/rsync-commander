@@ -137,6 +137,8 @@ enum RsyncCommand {
     }
 
     static func isRemote(_ path: String) -> Bool {
+        // „cloud://meno/cesta“ je cloudové úložisko (rclone), nikdy server pre ssh: inak by sa „cloud“ pokladal za meno servera.
+        if CloudAddress.isCloud(path) { return false }
         if hasDaemonScheme(path) { return true }
         if path.hasPrefix("/") || path.hasPrefix("~") || path.hasPrefix(".") { return false }
         if Platform.isLocalDrivePath(path) { return false }
@@ -156,6 +158,7 @@ enum RsyncCommand {
     /// rsync či ssh mohli vyložiť ako prepínač.
     static func isSafeExternalPath(_ path: String) -> Bool {
         guard !path.isEmpty, !path.contains("\n"), !path.contains("\0") else { return false }
+        if CloudAddress.isCloud(path) { return CloudAddress.parse(path) != nil }   // adresa cloudu z ťahania medzi panelmi (len riadna)
         if !isRemote(path) { return Platform.isAbsoluteLocal(path) }
         // RemoteLocation prijme len bežný názov servera (SSH.isValidHost).
         return RemoteLocation(path) != nil
@@ -172,6 +175,8 @@ enum RsyncCommand {
 
     /// Dôvod, pre ktorý sa s týmito cestami nesmie spustiť rsync ani ssh (nadpis a text pre okno), alebo nil.
     static func remoteProblem(in paths: [String], tool: RsyncTool = .current) -> (title: String, message: String)? {
+        // Cloudové úložisko nejde cez rsync ani ssh: adresa „cloud://…“ sa do žiadneho prenosu cez rsync nikdy nedostane.
+        if paths.contains(where: { CloudAddress.isCloud($0) }) { return (CloudRefusal.title, CloudRefusal.feature) }
         if let bad = invalidRemoteHost(in: paths) {
             return (L("Neplatná adresa servera"),
                     L("„\(bad)“ nie je platná adresa. Server zadajte ako user@server:/cesta – názov smie obsahovať písmená, číslice, bodky a pomlčky a nesmie pomlčkou začínať."))

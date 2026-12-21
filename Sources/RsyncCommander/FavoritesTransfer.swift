@@ -179,6 +179,7 @@ enum FavoritesTransfer {
         // Export môže byť z iného počítača aj systému: priečinky a kľúče v tamojšom domovskom priečinku
         // sa prekladajú na ten tu.
         var item = original
+        guard !CloudAddress.isCloud(item.path) else { return nil }   // cloud:// sa medzi obľúbené nikdy nedostane (ani importom)
         // Cesta z Windowsu („C:\Users\meno\Desktop“) má dvojbodku pred lomkou, takže by inde vyzerala ako
         // server „C“. Preto sa najprv preloží; čo na tomto systéme nemá obdobu (iný disk, sieťová cesta), sa nepridá.
         let windowsLocal = item.path.hasPrefix("\\\\")

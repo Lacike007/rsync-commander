@@ -85,6 +85,8 @@ enum PaneHome {
                              isDirectory: (String) -> Bool,
                              linkTarget: (String) -> String? = { PaneHome.volumeLinkTarget($0) },
                              resolve: (String) -> String = { $0 }) -> Availability {
+        // Cloudové úložisko sa pri štarte neobnovuje (nič sa nepripája samo): nikdy nie je „prítomné“.
+        if CloudAddress.isCloud(path) { return .absent }
         let real = resolve(realLocation(path, linkTarget: linkTarget))
         if networkRoot(real) != nil { return .network }
         if real.hasPrefix("/Volumes/") {

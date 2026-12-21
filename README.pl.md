@@ -98,12 +98,16 @@ sudo apt update && sudo apt install rsync-commander
 **Windows** (10 lub 11, 64-bitowy): pobierz `rsync-commander-<wersja>-windows-x64-setup.exe` ze
 [strony wydań](https://github.com/Lacike007/rsync-commander/releases/latest) i uruchom (nie są potrzebne uprawnienia administratora).
 
+**Windows na ARM** (ARM64, np. laptopy ze Snapdragonem): pobierz zamiast tego `rsync-commander-<wersja>-windows-arm64-setup.exe` – wersja natywna (przenośna: `…-windows-arm64-portable.zip`, `…-windows-arm64-cli-portable.zip`). Dołączone rsync, ssh i bsdtar to programy x64, które Windows uruchamia w emulacji. Instalator x64 działa też na ARM.
+
 **Wersja przenośna** (Windows i Linux, bez instalacji – także z pendrive’a): rozpakuj
 `rsync-commander-<wersja>-windows-x64-portable.zip` lub `rsync-commander-<wersja>-linux-x86_64-portable.tar.gz` i
 uruchom `Rsync Commander.exe` lub `./rsync-commander`. Ustawienia, ulubione i logi zostają w folderze `data` obok,
 zapisywanie haseł do serwerów jest domyślnie wyłączone, a ulubione na pendrivie działają, nawet gdy dostanie on inną
 literę dysku. Przy pierwszym uruchomieniu SmartScreen w Windows ostrzega przed niepodpisanym programem (Więcej
 informacji → Uruchom mimo to). Zip dla Maca działa z dowolnego miejsca już teraz. Tylko dla terminala (rscc z dwoma panelami, bez okna), mniejsze: `…-windows-x64-cli-portable.zip` i `…-linux-x86_64-cli-portable.tar.gz`. Szczegóły: `portable.txt` w archiwum.
+
+**AppImage** (Linux x86_64, jeden plik, z własnym Pythonem i Qt): `chmod +x rsync-commander-<wersja>-linux-x86_64.AppImage && ./rsync-commander-<wersja>-linux-x86_64.AppImage` – z systemu potrzebuje rsync i ssh oraz FUSE (albo `--appimage-extract-and-run`); zob. [docs/INSTALL.md](docs/INSTALL.md#appimage-linux-x86_64).
 
 Więcej: **[docs/INSTALL.md](docs/INSTALL.md)** – wymagania, inne dystrybucje Linuxa, budowanie ze źródeł.
 

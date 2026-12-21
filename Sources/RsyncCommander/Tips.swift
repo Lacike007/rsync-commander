@@ -8,6 +8,8 @@ import AppKit
 enum Tips {
     struct Card {
         let id: String, symbol: String, emoji: String
+        /// „features“ = posledná karta ponúka otvoriť okno Funkcie a doplnky.
+        var action: String = ""
         let title: [String: String], text: [String: String]
     }
     struct Content {
@@ -39,7 +41,7 @@ enum Tips {
         func strings(_ value: Any?) -> [String: String] { (value as? [String: String]) ?? [:] }
         func card(_ raw: Any) -> Card? {
             guard let dict = raw as? [String: Any] else { return nil }
-            return Card(id: dict["id"] as? String ?? "", symbol: dict["symbol"] as? String ?? "", emoji: dict["emoji"] as? String ?? "",
+            return Card(id: dict["id"] as? String ?? "", symbol: dict["symbol"] as? String ?? "", emoji: dict["emoji"] as? String ?? "", action: dict["action"] as? String ?? "",
                         title: strings(dict["title"]), text: strings(dict["text"]))
         }
         var content = Content()
@@ -130,7 +132,7 @@ extension Tips {
         if last != version { defaults.set(version, forKey: lastVersionKey) }
         if pending { defaults.removeObject(forKey: pendingKey) }
         switch decision {
-        case .tour: showTour()
+        case .tour: showTour(deferFeatures: true)
         case .whatsNew: showWhatsNew()
         case .none: break
         }
@@ -145,9 +147,25 @@ extension Tips {
         }
     }
 
-    static func showTour() {
+    /// Okno Funkcie z poslednej karty tipov na štarte čaká, kým skončia ostatné úvodné okná (jedno okno naraz).
+    static var deferredFeatures = false
+
+    static func openDeferredFeatures() {
+        guard deferredFeatures else { return }
+        deferredFeatures = false
+        Features.show()
+    }
+
+    static func showTour(deferFeatures: Bool = false) {
         let cards = load().tour
-        if !cards.isEmpty { TipsWindow.run(cards: cards, title: L("Tipy na začiatok")) }
+        guard !cards.isEmpty else { return }
+        TipsWindow.openFeaturesRequested = false
+        TipsWindow.run(cards: cards, title: L("Tipy na začiatok"))
+        // Posledná karta: „Vybrať funkcie…“ otvorí okno Funkcie a doplnky (po zavretí tipov, nikdy cez ne).
+        if TipsWindow.openFeaturesRequested {
+            TipsWindow.openFeaturesRequested = false
+            if deferFeatures { deferredFeatures = true } else { Features.show() }
+        }
     }
 
     static func showWhatsNew() {
@@ -168,6 +186,8 @@ final class TipsWindow: NSObject {
     private let dots = NSTextField(labelWithString: "")
     private let skip = NSButton(), back = NSButton(), next = NSButton()
     private static var current: TipsWindow?
+    /// Posledná karta s akciou „features“: človek klikol na „Vybrať funkcie…“.
+    static var openFeaturesRequested = false
 
     static func run(cards: [Tips.Card], title: String) {
         let window = TipsWindow(cards: cards, title: title)
@@ -248,14 +268,20 @@ final class TipsWindow: NSObject {
         dots.stringValue = cards.count > 1 ? (0..<cards.count).map { $0 == index ? "●" : "○" }.joined(separator: " ") : ""
         let last = index == cards.count - 1
         back.isEnabled = index > 0
-        next.title = last ? L("Hotovo") : L("Ďalej")
-        skip.isHidden = last
+        let offersFeatures = last && card.action == "features"
+        // Posledná karta s ponukou funkcií: „Vybrať funkcie…“ (hlavné tlačidlo) a „Hotovo“ namiesto Preskočiť.
+        next.title = offersFeatures ? L("Vybrať funkcie…") : (last ? L("Hotovo") : L("Ďalej"))
+        skip.title = offersFeatures ? L("Hotovo") : L("Preskočiť")
+        skip.isHidden = last && !offersFeatures
     }
 
     @objc private func skipTapped() { NSApp.stopModal() }
     @objc private func backTapped() { index = max(0, index - 1); show() }
     @objc private func nextTapped() {
-        if index >= cards.count - 1 { NSApp.stopModal() } else { index += 1; show() }
+        if index >= cards.count - 1 {
+            if cards[index].action == "features" { TipsWindow.openFeaturesRequested = true }
+            NSApp.stopModal()
+        } else { index += 1; show() }
     }
 }
 

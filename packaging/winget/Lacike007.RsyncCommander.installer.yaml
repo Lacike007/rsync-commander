@@ -24,5 +24,18 @@ Installers:
   InstallerSwitches:
     Custom: /ALLUSERS
   ElevationRequirement: elevationRequired
+- Architecture: arm64
+  Scope: user
+  InstallerUrl: https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-arm64-setup.exe
+  InstallerSha256: @SHA256_ARM64@
+  InstallerSwitches:
+    Custom: /CURRENTUSER
+- Architecture: arm64
+  Scope: machine
+  InstallerUrl: https://github.com/Lacike007/rsync-commander/releases/download/v@VERSION@/rsync-commander-@VERSION@-windows-arm64-setup.exe
+  InstallerSha256: @SHA256_ARM64@
+  InstallerSwitches:
+    Custom: /ALLUSERS
+  ElevationRequirement: elevationRequired
 ManifestType: installer
 ManifestVersion: 1.28.0

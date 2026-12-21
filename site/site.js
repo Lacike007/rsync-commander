@@ -15,6 +15,14 @@
       hero.href = hero.dataset[os + "Href"];
     }
   }
+  // Windows na ARM: veľké tlačidlo vo vrchu ponúkne natívnu ARM64 verziu (obe sú aj v zozname nižšie).
+  // Prehliadač sa hlási ako Windows aj na ARM; architektúru povie len userAgentData (Chromium).
+  if (os === "windows" && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+    navigator.userAgentData.getHighEntropyValues(["architecture"]).then(function (values) {
+      var hero = document.getElementById("hero-download");
+      if (values && values.architecture === "arm" && hero) hero.href = hero.href.replace("windows-x64-setup", "windows-arm64-setup");
+    }).catch(function () {});
+  }
   document.querySelectorAll(".cmd").forEach(function (block) {
     var button = block.querySelector("button");
     var pre = block.querySelector("pre");

@@ -1333,14 +1333,15 @@ if (modeFlag("--tips-selftest") != nil) {
         print(ok ? "ok  " : "FAIL", what)
     }
     let content = Tips.load()
-    check((6...8).contains(content.tour.count), "6 až 8 kariet (\(content.tour.count))")
+    check((6...9).contains(content.tour.count), "6 až 9 kariet (\(content.tour.count))")
+    check(content.tour.last?.action == "features" && content.tour.last?.id == "features", "posledná karta vedie do okna Funkcie")
     check(Tips.validate(content).isEmpty, "všetky jazyky vyplnené \(Tips.validate(content).prefix(3))")
     check(Set(content.tour.map { $0.id }).count == content.tour.count, "id kariet sú jedinečné")
     check(content.tour.allSatisfy { !$0.symbol.isEmpty }, "každá karta má symbol")
     check(Tips.whatsNew(content, version: "3.5.0").count >= 3 && Tips.whatsNew(content, version: "3.5.9").count == Tips.whatsNew(content, version: "3.5.0").count, "Čo je nové pre 3.5.x")
     check(Tips.whatsNew(content, version: "3.6.0").isEmpty, "pre 3.6 zatiaľ nič")
     var broken = Tips.Content()
-    broken.tour = [Tips.Card(id: "x", symbol: "", emoji: "", title: ["sk": "a"], text: [:])]
+    broken.tour = [Tips.Card(id: "x", symbol: "", emoji: "", action: "", title: ["sk": "a"], text: [:])]
     check(Tips.validate(broken).count > 6, "chýbajúci jazyk sa zachytí")
     check(Tips.load(from: URL(fileURLWithPath: "/nonexistent/tips.json")).tour.isEmpty, "chýbajúci súbor nepadne")
     check(Tips.text(["sk": "x", "en": ""], "fr") == "x", "záloha na slovenčinu")
@@ -1354,6 +1355,10 @@ if (modeFlag("--tips-selftest") != nil) {
     check(Tips.decide(lastSeen: nil, current: "3.5.0", existingSettings: true, content: content, pendingTour: true) == .tour, "prvý štart bol preskočený (súbory) → ďalší štart ukáže tour")
     check(Tips.decide(lastSeen: "3.6.0", current: "3.5.0", existingSettings: true, content: content) == .none
           && Tips.decide(lastSeen: "3.5.0", current: "3.4.0", existingSettings: true, content: content) == .none, "návrat na staršiu verziu neukáže Čo je nové")
+    check(Dependencies.firstLaunchAction(featuresOpen: true, coreProblem: true) == .waitForFeatures
+          && Dependencies.firstLaunchAction(featuresOpen: false, coreProblem: true) == .show
+          && Dependencies.firstLaunchAction(featuresOpen: true, coreProblem: false) == .nothing,
+          "prvé spustenie: chýbajúce jadro sa neprehliadne ani pri otvorenom okne Funkcie (počká na zavretie)")
     check(Tips.shouldMarkPending(lastSeen: nil, existingSettings: false, pendingTour: false) && !Tips.shouldMarkPending(lastSeen: nil, existingSettings: true, pendingTour: false)
           && !Tips.shouldMarkPending(lastSeen: "3.5.0", existingSettings: false, pendingTour: false) && !Tips.shouldMarkPending(lastSeen: nil, existingSettings: false, pendingTour: true),
           "poznačenie „tour čaká“ len na úplne prvom štarte")
@@ -1363,6 +1368,100 @@ if (modeFlag("--tips-selftest") != nil) {
         if let out = ProcessInfo.processInfo.environment["RSC_TIPS_PNG"] { try? png.write(to: URL(fileURLWithPath: out)) }
     } else {
         check(false, "okno s kartou sa vykreslí")
+    }
+    exit(failed == 0 ? 0 : 1)
+}
+
+// Funkcie a doplnky: features.json (všetky jazyky), zhoda skupín s tabuľkou Pomocných nástrojov, stav z falošných stavov,
+// príkazy (nič sa nespúšťa), skrývanie položiek ponúk: --features-selftest
+if (modeFlag("--features-selftest") != nil) {
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    typealias S = Features.ToolState
+    let content = Features.load()
+    check(content.groups.count >= 10, "skupiny sa načítali (\(content.groups.count))")
+    check(Features.validate(content).isEmpty, "obsah je v poriadku \(Features.validate(content).prefix(3))")
+    check(Features.load(from: URL(fileURLWithPath: "/nonexistent/features.json")).groups.isEmpty, "chýbajúci súbor nepadne")
+    // Skupiny ↔ tabuľka Pomocných nástrojov na macOS (rovnaké id riadkov ako v okne).
+    let rows = Dependencies.rowIDs()
+    let tableErrors = Features.checkTables(content, rowIDs: rows)
+    check(tableErrors.isEmpty, "skupiny zodpovedajú tabuľke nástrojov \(tableErrors.prefix(2))")
+    check(!Features.checkTables(content, rowIDs: rows + ["novy-nastroj"]).isEmpty, "nový riadok tabuľky bez skupiny sa zachytí")
+    check(!Features.checkTables(content, rowIDs: rows.filter { $0 != "MKVToolNix" }).isEmpty, "nástroj skupiny chýbajúci v tabuľke sa zachytí")
+    let ids = Set(Features.groups(content).map { $0.id })
+    check(ids.isSuperset(of: ["transcribe", "translate", "pdf", "video", "office", "tv", "ocr", "ai", "archives"]) && !ids.contains("devices") && !ids.contains("photos"), "skupiny na macOS")
+    var extra = content
+    extra.groups.append(Features.Group(id: "extra", title: Dictionary(uniqueKeysWithValues: Features.languages.map { ($0, "x") }),
+                                       summary: Dictionary(uniqueKeysWithValues: Features.languages.map { ($0, "y") }), download: [:],
+                                       tools: [Features.Entry(id: "qpdf", optional: false)], model: nil, menu: [], settings: nil))
+    check(Features.validate(extra).isEmpty, "pridanie skupiny je jeden záznam")
+    // Stav z falošných stavov.
+    func group(_ id: String) -> Features.Group { content.groups.first { $0.id == id }! }
+    var s = Features.groupState(group("transcribe"), content, states: ["whisper.cpp": S(found: false), "ffmpeg": S(found: false)])
+    check(s.kind == .missing && s.missing == ["whisper.cpp", "ffmpeg", "model:transcribe"], "prepis: nič nie je")
+    s = Features.groupState(group("transcribe"), content, states: ["whisper.cpp": S(found: true, warning: true), "ffmpeg": S(found: true)])
+    check(s.kind == .missing && s.missing == ["model:transcribe"] && s.warnings.isEmpty, "prepis: whisper je, model chýba")
+    s = Features.groupState(group("transcribe"), content, states: ["whisper.cpp": S(found: true), "ffmpeg": S(found: true)])
+    check(s.kind == .ready && s.missing.isEmpty, "prepis hotový")
+    s = Features.groupState(group("translate"), content, states: ["Ollama": S(found: true, warning: true), "model:translate": S(found: true)])
+    check(s.kind == .attention && s.warnings == ["Ollama"], "Ollama nebeží = upozornenie")
+    s = Features.groupState(group("translate"), content, states: ["Ollama": S(found: true), "model:translate": S(found: false)])
+    check(s.kind == .missing && s.missing == ["model:translate"], "preklad: chýba model")
+    s = Features.groupState(group("pdf"), content, states: ["Ghostscript": S(found: true), "qpdf": S(found: false)])
+    check(s.kind == .ready && s.optionalMissing == ["qpdf"], "PDF: nepovinné nie je dôvod na „chýba“")
+    s = Features.groupState(group("pdf"), content, states: ["Ghostscript": S(found: true, warning: true), "qpdf": S(found: true)])
+    check(s.kind == .attention && s.warnings == ["Ghostscript"], "príliš stará Ghostscript = upozornenie")
+    s = Features.groupState(group("archives"), content, states: ["tar": S(found: false), "7-Zip": S(found: false)])
+    check(s.kind == .ready && s.optionalMissing == ["7-Zip"] && s.missing.isEmpty, "tar je súčasť systému: nikdy nechýba")
+    check(Features.groupState(group("ocr"), content, states: [:]).kind == .builtin && Features.groupState(group("ai"), content, states: [:]).kind == .builtin, "skupina bez nástrojov = súčasť systému")
+    check(Features.installableMissing(Features.State(kind: .missing, missing: ["whisper.cpp", "model:transcribe"], optionalMissing: ["ffmpeg"], warnings: [])) == ["whisper.cpp", "ffmpeg"],
+          "modely sa nikdy nesťahujú tlačidlom Nainštalovať")
+    // Príkazy: presne tie, ktoré sa ukážu a po potvrdení spustia.
+    let brew = "/opt/homebrew/bin/brew"
+    s = Features.groupState(group("transcribe"), content, states: ["whisper.cpp": S(found: false), "ffmpeg": S(found: false)])
+    var plan = Features.installPlan(group("transcribe"), content, state: s, brew: brew)
+    check(plan.run == [[brew, "install", "whisper-cpp", "ffmpeg"]] && plan.settings && plan.manual.isEmpty, "plán: brew install whisper-cpp ffmpeg + model vedie do Nastavení")
+    plan = Features.installPlan(group("transcribe"), content, state: s, brew: nil)
+    check(plan.run.isEmpty && plan.manual == ["whisper.cpp", "ffmpeg"], "bez brew sa nič nespustí")
+    check(Features.installPlan(group("transcribe"), content, state: s, brew: "brew").run.isEmpty, "brew bez plnej cesty sa nepoužije")
+    s = Features.groupState(group("office"), content, states: ["LibreOffice": S(found: false)])
+    check(Features.installPlan(group("office"), content, state: s, brew: brew).run == [[brew, "install", "--cask", "libreoffice"]], "cask")
+    s = Features.groupState(group("translate"), content, states: ["Ollama": S(found: false)])
+    check(Features.installPlan(group("translate"), content, state: s, brew: brew).run == [[brew, "install", "ollama"]], "Ollama cez brew, model nikdy automaticky")
+    let evil = Features.Tool(license: nil, url: "https://x", brew: ["-evil", "ok name", "fine"], brewCask: [], winget: nil, apt: [], platforms: ["mac"], system: false, installVia: [:])
+    check(Features.brewCommands([evil], brew: brew) == [[brew, "install", "fine"]], "zlé názvy balíkov sa do príkazu nedostanú")
+    s = Features.groupState(group("video"), content, states: [:])
+    check(Features.guide(content, state: s) == [Features.GuideStep(tool: "MKVToolNix", command: "brew install mkvtoolnix", url: "https://mkvtoolnix.download/downloads.html", license: "GPL", optional: false)], "návod")
+    check(content.tools.values.allSatisfy { $0.url.isEmpty || $0.url.hasPrefix("https://") }, "adresy len https")
+    // Skrývanie.
+    check(Features.parseHidden("tv, ai,,x y,../z") == ["tv", "ai"] && Features.parseHidden(nil).isEmpty, "čítanie uložených skrytých skupín")
+    check(Features.parseHidden(Features.serializeHidden(["tv", "ai"])) == ["tv", "ai"], "uloženie je okružné")
+    check(Features.menuHidden(content, hidden: ["tv"], key: "tv") && !Features.menuHidden(content, hidden: [], key: "tv") && !Features.menuHidden(content, hidden: ["tv"], key: "pdf"), "položky TV sa skryjú len so skupinou TV")
+    check(!Features.menuHidden(content, hidden: ["zzz"], key: "tv") && !Features.menuHidden(content, hidden: ["tv"], key: "neznamy"), "neznáma skupina ani kľúč nič neskryje")
+    check(content.groups.allSatisfy { g in g.menu.allSatisfy { Features.menuHidden(content, hidden: [g.id], key: $0) } }, "každý kľúč ponuky sa dá skryť svojou skupinou")
+    check(Features.setGroupHidden([], id: "tv", isHidden: true) == ["tv"] && Features.setGroupHidden(["tv"], id: "tv", isHidden: false).isEmpty, "prepínač skupiny")
+    check(Features.tidySeparators(["sep", "item", "sep", "sep", "item", "sep"]) == [false, true, true, false, true, false], "oddeľovače: úvodný, dvojitý a záverečný zmiznú")
+    check(Features.tidySeparators(["item", "sep", "hidden", "sep", "item"]) == [true, true, false, false, true], "oddeľovače medzi skrytými položkami")
+    check(Features.tidySeparators(["hidden", "sep", "hidden"]) == [false, false, false], "samé skryté = ani oddeľovač")
+    // Uložené nastavenie: do skutočného UserDefaults sa nezapisuje (len čistá logika vyššie); prepínač na reálnom kľúči sa vráti späť.
+    let before = UserDefaults.standard.string(forKey: Features.hiddenKey)
+    Features.hidden = ["tv"]
+    check(Features.isMenuHidden("tv") && !Features.isMenuHidden("pdf"), "uložený prepínač platí pre ponuky")
+    if let before { UserDefaults.standard.set(before, forKey: Features.hiddenKey) } else { UserDefaults.standard.removeObject(forKey: Features.hiddenKey) }
+    // Okno sa dá postaviť (bez zobrazenia).
+    _ = NSApplication.shared
+    let controller = FeaturesWindowController()
+    check(controller.window.title == L("Funkcie a doplnky"), "okno Funkcie a doplnky sa postaví")
+    let fake: [String: Features.ToolState] = ["whisper.cpp": S(found: true, warning: true), "ffmpeg": S(found: false), "Ollama": S(found: true), "model:translate": S(found: true),
+                                              "Ghostscript": S(found: true, warning: true), "qpdf": S(found: false), "MKVToolNix": S(found: false), "tar": S(found: true)]
+    if let rep = controller.snapshot(states: fake, expanded: ["video", "transcribe"]), let png = rep.representation(using: .png, properties: [:]) {
+        check(rep.pixelsWide >= 600 && rep.pixelsHigh >= 300, "okno s kartami sa vykreslí (\(rep.pixelsWide)×\(rep.pixelsHigh))")
+        if let out = ProcessInfo.processInfo.environment["RSC_FEATURES_PNG"] { try? png.write(to: URL(fileURLWithPath: out)) }
+    } else {
+        check(false, "okno s kartami sa vykreslí")
     }
     exit(failed == 0 ? 0 : 1)
 }
@@ -1391,8 +1490,57 @@ if (modeFlag("--translate-selftest") != nil) {
     check(Translate.outputName(path: "/a/README", code: "en") == "README (en)", "meno: bez prípony")
     check(Translate.outputName(path: "/a/x.txt", code: "sk/../'x; rm") == "x (skxrm).txt", "meno: z kódu ostanú len a-z, 0-9 a pomlčka")
     check(Translate.outputName(path: "/a/" + String(repeating: "á", count: 400) + ".txt", code: "en").count < 170, "meno: dlhé meno sa skráti")
-    check(Translate.isTranslatable("/x/A.DOCX") && Translate.isTranslatable("b.markdown") && !Translate.isTranslatable("c.pdf") && !Translate.isTranslatable("d"),
-          "prípony na preklad")
+    check(Translate.isTranslatable("/x/A.DOCX") && Translate.isTranslatable("b.markdown") && !Translate.isTranslatable("d")
+          && !Translate.isTranslatable("a.mka") && !Translate.isTranslatable("a.mp4") && !Translate.isTranslatable("a.xlsx"), "prípony na preklad")
+    check(Translate.source("/x/F.MKV") == .film && Translate.source("a.webm") == .film && Translate.source("a.PDF") == .pdf && Translate.source("a.HEIC") == .image
+          && Translate.source("a.tiff") == .image && Translate.source("a.srt") == .text && Translate.source("a.gif") == nil, "druh zdroja: film, PDF, obrázok, text")
+    // Mená výsledkov pre film (Film.sk.srt), PDF a obrázok (.txt).
+    check(Translate.outputName(path: "/m/Film (2020).mkv", code: "sk") == "Film (2020).sk.srt" && Translate.outputName(path: "/m/Film.mkv", code: "pt-br") == "Film.pt-BR.srt"
+          && Translate.outputName(path: "/m/Film.webm", code: "sk", webVTT: true) == "Film.sk.vtt" && Translate.outputName(path: "/m/zmluva.pdf", code: "sk") == "zmluva (sk).txt"
+          && Translate.outputName(path: "/m/foto.HEIC", code: "en") == "foto (en).txt" && Translate.outputName(path: "/m/a.srt", code: "sk") == "a (sk).srt",
+          "meno: film Film.sk.srt, PDF a obrázok .txt, text ako predtým")
+    // Titulkové stopy: predvolená stopa (rovnaké pravidlá ako default_track v jadre) a text položky.
+    func track(_ id: Int, _ lang: String, text: Bool = true, forced: Bool = false, codecID: String = "S_TEXT/UTF8", reason: String = "") -> Translate.SubtitleTrack {
+        Translate.SubtitleTrack(id: id, lang: lang, name: "", codec: "SubRip/SRT", codecID: codecID, forced: forced, isDefault: false, text: text, reason: reason)
+    }
+    let tracks = [track(1, "en"), track(2, "cs", codecID: "S_TEXT/ASS"), track(3, "sk", text: false, codecID: "S_HDMV/PGS", reason: "obrazové titulky sa nedajú preložiť"),
+                  track(4, "en", forced: true), track(5, "de", codecID: "S_TEXT/WEBVTT")]
+    check(Translate.defaultTrack(tracks, source: nil, target: nil) == 1 && Translate.defaultTrack(tracks, source: "cs", target: nil) == 2
+          && Translate.defaultTrack(tracks, source: "de", target: "sk") == 5 && Translate.defaultTrack(tracks, source: "sk", target: nil) == 1
+          && Translate.defaultTrack(tracks, source: "en", target: "en") == 2 && Translate.defaultTrack(tracks.filter { !$0.text }, source: nil, target: nil) == nil
+          && Translate.defaultTrack([tracks[3], tracks[2]], source: nil, target: nil) == 4 && Translate.defaultTrack(tracks, source: "PT-BR", target: nil) == 1,
+          "predvolená stopa: jazyk zdroja, prvá textová, cieľový jazyk a forced až keď nie je iná")
+    check(tracks[1].isStyled && !tracks[0].isStyled && tracks[4].isWebVTT && tracks[2].title.contains(tracks[2].reason) && tracks[0].title.hasPrefix("1 · en · SubRip/SRT"),
+          "text položky stopy: číslo, jazyk, kodek a dôvod pri obrazových")
+    if case .tracks(let tp, let tag, let list, let missing, let message)? = TranslateEvent.from("tracks", ["path": "/a.mkv", "tag": 4, "missing": false, "message": "",
+        "tracks": [["id": 0, "lang": "en\u{1B}", "name": "N", "codec": "SubRip/SRT", "codec_id": "S_TEXT/UTF8", "forced": true, "default": true, "text": true, "reason": ""],
+                   ["id": -1, "text": true], ["id": 7, "lang": "sk", "text": "yes", "reason": "x"], "zle"]]) {
+        check(tp == "/a.mkv" && tag == 4 && !missing && message.isEmpty && list.count == 2 && list[0].lang == "en"
+              && list[0].forced && list[0].isDefault && list[0].text && list[1].id == 7 && !list[1].text, "udalosť tracks: overenie typov, záporné čísla a cudzie položky sa zahodia")
+    } else { check(false, "udalosť tracks sa nerozpoznala") }
+    check(TranslateEvent.from("failed", ["path": "/a.mkv", "missing_tool": true, "message": "Treba MKVToolNix"]) == .missingTool(path: "/a.mkv", message: "Treba MKVToolNix")
+          && TranslateEvent.from("tracks", ["path": "/a.mkv", "missing": true, "message": "m"]) == .tracks(path: "/a.mkv", tag: 0, tracks: [], missing: true, message: "m"),
+          "udalosti: chýbajúci MKVToolNix")
+    var filmOptions = TranslateOptions(target: "sk", source: nil, tone: nil, model: "m")
+    filmOptions.tracks = ["/a.mkv": 3]
+    check((filmOptions.request(path: "/a.mkv")["track"] as? Int) == 3 && filmOptions.request(path: "/b.txt")["track"] == nil, "požiadavka start nesie stopu filmu")
+    // Súbor s textami strán pre jadro: 0600, presný tvar mena, strany oddelené \u{0C}, odkaz namiesto priečinka sa odmietne.
+    let pagesBase = base + "/pages-state"
+    try? fm.createDirectory(atPath: pagesBase, withIntermediateDirectories: true)
+    if let file = try? Translate.writePagesFile(["Prvá\u{0C}strana\u{7}", "Druhá"], stateBase: pagesBase) {
+        let name = (file as NSString).lastPathComponent
+        var st = stat()
+        let mode = lstat(file, &st) == 0 ? Int(st.st_mode & 0o777) : -1
+        let text = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+        check(file.hasPrefix(pagesBase + "/translate/extract-") && name.range(of: "^extract-[0-9a-f]{32}\\.txt$", options: .regularExpression) != nil && mode == 0o600
+              && text == "Prvástrana\u{0C}Druhá\u{0C}", "súbor so stranami: meno, práva 0600, strany oddelené \\f, riadiace znaky preč")
+    } else { check(false, "súbor so stranami sa nevytvoril") }
+    let linkBase = base + "/pages-link", linkTarget = base + "/pages-elsewhere"
+    try? fm.createDirectory(atPath: linkBase, withIntermediateDirectories: true)
+    try? fm.createDirectory(atPath: linkTarget, withIntermediateDirectories: true)
+    try? fm.createSymbolicLink(atPath: linkBase + "/translate", withDestinationPath: linkTarget)
+    check((try? Translate.writePagesFile(["x"], stateBase: linkBase)) == nil && ((try? fm.contentsOfDirectory(atPath: linkTarget)) ?? ["x"]).isEmpty, "súbor so stranami: odkaz namiesto priečinka so stavmi sa odmietne")
+    check(Translate.cleanPage("a\u{0C}b\u{0}c\u{202E}d\ne\tf") == "abcd\ne\tf", "text strany: bez konca strany, nuly a smerových znakov")
 
     // Jazyky: úplný zoznam, názvy v jazykoch rozhrania, ľubovoľná dvojica jazykov, podpora jazykov modelom, slovník v požiadavke.
     check(Translate.languages.count >= 51 && Translate.languageName("zu") == "Zulu" && Translate.languageName("fil") == "Filipino"
@@ -1472,6 +1620,22 @@ if (modeFlag("--translate-selftest") != nil) {
           "požiadavka start: pokračovanie len pre súbory s uloženým stavom, voliteľné polia")
     check(CastClient.encode(ra) != nil, "požiadavka sa dá zakódovať do JSON riadku")
 
+    // Hľadanie uložených prepisov v dialógu sa nikdy nezasekne: každá odpoveď, chyba aj zánik jadra ukončí čakanie.
+    var lookup = SavedLookup()
+    var tagA = lookup.begin(["/a", "/b"])
+    check(lookup.pending == ["/a", "/b"], "dialóg: po začatí hľadania sa čaká na obe cesty")
+    check(!lookup.handle(.saved(path: "/a", segments: 0, doneMs: 0, durationMs: nil, tag: tagA + 5, message: "")) && lookup.pending.count == 2, "dialóg: odpoveď z iného hľadania sa zahodí")
+    check(lookup.handle(.saved(path: "/a", segments: 3, doneMs: 5000, durationMs: nil, tag: tagA, message: "")) && lookup.saved["/a"]?.segments == 3 && lookup.pending == ["/b"], "dialóg: odpoveď s uloženým stavom")
+    check(lookup.handle(.saved(path: "/b", segments: 0, doneMs: 0, durationMs: nil, tag: tagA, message: "Model nie je model whisper.cpp (ggml): x")) && lookup.pending.isEmpty
+          && lookup.error.hasPrefix("Model nie je"), "dialóg: odpoveď s chybou ukončí čakanie a chybu ukáže")
+    tagA = lookup.begin(["/a"])
+    check(lookup.error.isEmpty && lookup.handle(.error("jadro: zlá voľba")) && lookup.pending.isEmpty && lookup.error == "jadro: zlá voľba", "dialóg: udalosť error ukončí čakanie (tlačidlo sa nezasekne)")
+    _ = lookup.begin(["/a", "/b"])
+    lookup.connectionLost()
+    check(lookup.pending.isEmpty && !lookup.error.isEmpty, "dialóg: zánik jadra ukončí čakanie")
+    lookup.reset()
+    check(!lookup.handle(.progress(path: "/a", percent: 5, doneMs: 0, durationMs: nil)) && lookup.error.isEmpty, "dialóg: cudzie udalosti stav nemenia")
+
     guard let python = TerminalCommand.python() else {
         print("preskočené: bez Pythonu 3 sa nedá skúsiť jadro ani falošný motor")
         exit(failed == 0 ? 0 : 1)
@@ -1486,7 +1650,7 @@ if (modeFlag("--translate-selftest") != nil) {
     if fm.fileExists(atPath: linux + "/rscc.py") {
         let probe = Process()
         probe.executableURL = URL(fileURLWithPath: python)
-        probe.arguments = ["-I", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); import rsc_translate as r; print(json.dumps({'l': r.LANGUAGES, 'e': sorted(r.EXTENSIONS)}))", linux]
+        probe.arguments = ["-I", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); import rsc_translate as r; print(json.dumps({'l': r.LANGUAGES, 'e': sorted(r.EXTENSIONS), 'm': [sorted(r.media.MKV_EXTENSIONS), sorted(r.media.PDF_EXTENSIONS), sorted(r.media.IMAGE_EXTENSIONS)], 'p': [r.media.MAX_PAGES, r.media.MAX_PDF_BYTES, r.media.MAX_IMAGE_BYTES, r.media.MAX_TEXT_BYTES]}))", linux]
         let pipe = Pipe()
         probe.standardOutput = pipe
         probe.standardError = FileHandle.nullDevice
@@ -1499,6 +1663,10 @@ if (modeFlag("--translate-selftest") != nil) {
         check(!pyLanguages.isEmpty && Dictionary(uniqueKeysWithValues: Translate.languages.map { ($0.code, $0.name) }) == pyLanguages,
               "zoznam jazykov v appke sa zhoduje s jadrom (linux/rsc_translate.py)")
         check(!pyExtensions.isEmpty && Translate.extensions == pyExtensions, "zoznam prípon v appke sa zhoduje s jadrom")
+        let pyMedia = ((info?["m"] as? [[String]]) ?? []).map { Set($0.map { String($0.dropFirst()) }) }
+        check(pyMedia.count == 3 && pyMedia[0] == Translate.filmExtensions && pyMedia[1] == Translate.pdfExtensions && pyMedia[2] == Translate.imageExtensions, "prípony filmov, PDF a obrázkov sa zhodujú s jadrom")
+        let pyLimits = (info?["p"] as? [NSNumber])?.map { $0.int64Value } ?? []
+        check(pyLimits == [Int64(Translate.maxPages), Translate.maxPDFBytes, Translate.maxImageBytes, Int64(Translate.maxTextBytes)], "stropy dokumentov sa zhodujú s jadrom")
 
         // Skutočný rscc translate-serve: stav (podľa toho, či Ollama beží), zlé požiadavky, uložený stav bez súboru.
         let file = base + "/real.txt"
@@ -1524,7 +1692,9 @@ if (modeFlag("--translate-selftest") != nil) {
             let glossaryFile = base + "/gloss.txt"
             try? "printer = Drucker\n".write(toFile: glossaryFile, atomically: true, encoding: .utf8)
             try? "zlý riadok\n".write(toFile: base + "/gloss-bad.txt", atomically: true, encoding: .utf8)
+            // Jadro overuje vždy len najnovší slovník (staršia čakajúca požiadavka sa zahodí) – preto jeden po druhom.
             c.send(["cmd": "check_glossary", "path": glossaryFile])
+            spin(10) { events.count >= 1 }
             c.send(["cmd": "check_glossary", "path": base + "/gloss-bad.txt"])
             spin(10) { events.count >= 2 }
             var glossaryResults: [String: (Int, String)] = [:]
@@ -1546,6 +1716,14 @@ if (modeFlag("--translate-selftest") != nil) {
             spin(10) { events.count >= 2 }
             check(events.contains { if case .error = $0 { return true } else { return false } } && events.contains(.saved(path: file, target: "sk", done: 0, total: 0, tag: 1))
                   && ((try? fm.contentsOfDirectory(atPath: target)) ?? ["x"]).isEmpty, "rscc translate-serve: odkaz namiesto priečinka so stavmi sa odmietne")
+            // Titulkové stopy: súbor, čo nie je film, dá správu (nie pád); neplatná stopa a pages_file sú zlé požiadavky.
+            events.removeAll()
+            c.send(["cmd": "tracks", "path": file, "tag": 5])
+            c.send(["cmd": "start", "path": file, "target": "sk", "track": 9999])
+            c.send(["cmd": "start", "path": file, "target": "sk", "pages_file": base + "/state/translate/notes.txt"])
+            spin(15) { events.count >= 3 }
+            check(events.contains { if case .tracks(_, 5, let list, _, let message) = $0 { return list.isEmpty && !message.isEmpty } else { return false } }
+                  && events.filter { if case .error = $0 { return true } else { return false } }.count == 2, "rscc translate-serve: tracks pri súbore, čo nie je film, a zlé požiadavky track a pages_file")
             c.close()
             spin(3) { !c.isRunning }
             check(!c.isRunning, "rscc translate-serve skončí po quit")
@@ -1609,9 +1787,500 @@ if (modeFlag("--translate-selftest") != nil) {
     let starts = requests.filter { ($0["cmd"] as? String) == "start" }
     check(starts.count == 2 && (starts[0]["path"] as? String) == base + "/quick.txt" && (starts[1]["path"] as? String) == base + "/slow.txt"
           && starts.allSatisfy { ($0["model"] as? String) == "translategemma:4b" && ($0["target"] as? String) == "sk" && ($0["resume"] as? Bool) == false }, "motor dostal požiadavky start len pre 2 súbory (tretí sa nikdy nespustil)")
+    // PDF: appka text prečíta sama (PDFKit) a jadro dostane len súbor so stranami; film: požiadavka nesie stopu.
+    let pdfPath = base + "/doc.pdf"
+    var mediaBox = CGRect(x: 0, y: 0, width: 400, height: 300)
+    if let pdfContext = CGContext(URL(fileURLWithPath: pdfPath) as CFURL, mediaBox: &mediaBox, nil) {
+        pdfContext.beginPDFPage(nil)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: pdfContext, flipped: false)
+        NSString(string: "Hello there, this is the first page of the contract.").draw(at: NSPoint(x: 20, y: 150), withAttributes: [.font: NSFont.systemFont(ofSize: 12)])
+        NSGraphicsContext.restoreGraphicsState()
+        pdfContext.endPDFPage()
+        pdfContext.closePDF()
+    }
+    if let pages = try? QuickActions.documentPages(pdfPath, limits: true), pages.count == 1 {
+        check(pages[0].contains("Hello there"), "PDF: text strany sa prečíta z textovej vrstvy")
+    } else { check(false, "PDF sa nepodarilo prečítať") }
+    try? Data(count: 10).write(to: URL(fileURLWithPath: base + "/bad.pdf"))
+    check((try? QuickActions.documentPages(base + "/bad.pdf", limits: true)) == nil, "PDF: poškodený súbor sa odmietne")
+    check((try? QuickActions.documentPages(pdfPath, limits: true, cancelled: { true })) == nil, "PDF: zrušenie sa overí pred každou stranou")
+    try? FileManager.default.removeItem(atPath: log)
+    let docTasksBefore = ShredTasks.all.count
+    controller.enqueue(paths: [pdfPath], options: TranslateOptions(target: "sk", source: nil, tone: nil, model: "translategemma:4b")) { _ in }
+    let docTask = ShredTasks.all.dropFirst(docTasksBefore).first
+    spin(15) { (try? String(contentsOfFile: log, encoding: .utf8))?.contains("pages_file") == true }
+    let docRequests = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    let pagesPath = docRequests.first?["pages_file"] as? String ?? ""
+    let pagesText = (try? String(contentsOfFile: pagesPath, encoding: .utf8)) ?? ""
+    check((docRequests.first?["path"] as? String) == pdfPath && pagesPath.contains("/translate/extract-") && pagesText.contains("Hello there") && pagesText.hasSuffix("\u{0C}"),
+          "PDF: motor dostane pages_file s textom strán (appka ho prečítala sama)")
+    docTask?.cancel()
+    spin(10) { !(docTask?.isActive ?? false) }
+    try? fm.removeItem(atPath: pagesPath)
+    try? FileManager.default.removeItem(atPath: log)
+    var filmOpts = TranslateOptions(target: "sk", source: nil, tone: nil, model: "translategemma:4b")
+    filmOpts.tracks = [base + "/Film.mkv": 4]
+    let filmTasksBefore = ShredTasks.all.count
+    controller.enqueue(paths: [base + "/Film.mkv"], options: filmOpts) { _ in }
+    let filmTask = ShredTasks.all.dropFirst(filmTasksBefore).first
+    spin(15) { (try? String(contentsOfFile: log, encoding: .utf8))?.contains("Film.mkv") == true }
+    let filmRequests = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    check((filmRequests.first?["track"] as? Int) == 4 && filmRequests.first?["pages_file"] == nil, "film: motor dostane stopu a žiadny pages_file")
+    filmTask?.cancel()
+    spin(10) { !(filmTask?.isActive ?? false) }
     ShredTasks.removeFinished()
     exit(failed == 0 ? 0 : 1)
 }
+// Cloudové úložisko (rclone): adresy cloud://, overenie udalostí, odmietnutia, fronta a Stop proti falošnému jadru, skutočný
+// `rscc cloud-serve` a (ak existuje skutočný rclone) celý okruh proti vlastnému S3 serveru rclone na 127.0.0.1: --cloud-selftest
+if (modeFlag("--cloud-selftest") != nil) {
+    _ = NSApplication.shared
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    func spin(_ seconds: Double, until: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !until() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    }
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent("rsc-cloud-ui-test-\(Platform.pid)").path
+    try? fm.createDirectory(atPath: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    defer { try? fm.removeItem(atPath: base) }
+
+    // Adresy cloud://MENO/cesta.
+    check(CloudAddress.parse("cloud://mys3/a/b.txt")?.name == "mys3" && CloudAddress.parse("cloud://mys3/a/b.txt")?.path == "a/b.txt", "adresa: meno a cesta")
+    check(CloudAddress.parse("cloud://mys3")?.path == "" && CloudAddress.parse("cloud://mys3/")?.path == "" && CloudAddress.parse("CLOUD://mys3/x")?.path == "x", "adresa: koreň, veľké písmená schémy")
+    for bad in ["cloud://", "cloud:///x", "cloud://../x", "cloud://NAME/../..", "cloud://mys3/../x", "cloud://mys3/a/../../b", "cloud://a/x", "cloud://-evil/x",
+                "cloud://my s3/x", "cloud://mys3/a\u{0}b", "cloud://mys3/a\u{202E}b", "cloud://my:s3/x", "cloud://" + String(repeating: "a", count: 40) + "/x",
+                "cloud://mys3/" + String(repeating: "a", count: 5000), "/tmp/cloud://mys3", "cloud:/mys3/x", ""] {
+        if CloudAddress.parse(bad) != nil { check(false, "adresa sa musí odmietnuť: \(bad.prefix(40).debugDescription)") }
+    }
+    check(["cloud://", "cloud://../x", "cloud://NAME/../..", "cloud://a/x", "cloud://-evil/x", "cloud://mys3/a\u{0}b"].allSatisfy { CloudAddress.parse($0) == nil },
+          "adresa: prázdne meno, „..“, krátke meno, meno s pomlčkou na začiatku a riadiace znaky sa odmietnu")
+    check(CloudAddress.format("mys3", "a/./b//c") == "cloud://mys3/a/b/c" && CloudAddress.format("mys3", "") == "cloud://mys3/" && CloudAddress.format("mys3", "../x") == nil && CloudAddress.format("x", "") == nil,
+          "adresa: zloženie a normalizácia")
+    check(CloudAddress.parent("cloud://mys3/a/b") == "cloud://mys3/a" && CloudAddress.parent("cloud://mys3/a") == "cloud://mys3/" && CloudAddress.parent("cloud://mys3/") == nil
+          && CloudAddress.leaf("cloud://mys3/a/b.txt") == "b.txt" && CloudAddress.child("cloud://mys3/a", "b") == "cloud://mys3/a/b" && CloudAddress.child("cloud://mys3/a", "x/y") == nil
+          && CloudAddress.child("cloud://mys3/a", "..") == nil && CloudAddress.child("cloud://mys3/", "x") == "cloud://mys3/x", "adresa: rodič, názov, potomok (názov s lomkou alebo „..“ sa odmietne)")
+    let shown = CloudAddress.display("a\u{202E}b\u{0}c\u{1B}[31m\u{200B}" + String(repeating: "x", count: 300), limit: 40)
+    check(shown.count <= 40 && shown.hasPrefix("abc") && !shown.unicodeScalars.contains { $0.value < 32 || $0.value == 0x202E || $0.value == 0x200B || $0.value == 0x1B }, "zobrazený text: bez riadiacich a obojsmerných znakov, skrátený")
+    check(Cloud.nameProblem("ab", existing: []) == nil && Cloud.nameProblem("a", existing: []) != nil && Cloud.nameProblem("My-S3", existing: ["my-s3"]) != nil && Cloud.nameProblem("x:y", existing: []) != nil
+          && Cloud.suggestName(service: "onedrive", existing: ["onedrive"]) == "onedrive-2" && Cloud.suggestName(service: "drive", existing: []) == "gdrive", "názov úložiska: overenie a predvolený názov")
+    check(Cloud.isLocalAuthURL("http://127.0.0.1:53682/auth?state=abc") && Cloud.isLocalAuthURL("http://localhost:53682/auth") && !Cloud.isLocalAuthURL("https://evil.example/auth")
+          && !Cloud.isLocalAuthURL("http://127.0.0.1.evil.com/auth") && !Cloud.isLocalAuthURL("http://127.0.0.1:53682/x") && !Cloud.isLocalAuthURL("file:///etc/passwd")
+          && !Cloud.isLocalAuthURL("http://127.0.0.1:53682/auth\nx") && !Cloud.isLocalAuthURL("javascript:alert(1)"), "odkaz na prihlásenie: len lokálny rclone")
+
+    // cloud:// nikdy nie je server ani miestna cesta.
+    check(!RsyncCommand.isRemote("cloud://mys3/a") && RemoteLocation("cloud://mys3/a") == nil && RsyncCommand.isSafeExternalPath("cloud://mys3/a") && !RsyncCommand.isSafeExternalPath("cloud://../x"),
+          "cloud://: nie je vzdialená cesta (ssh), bezpečná je len platná adresa")
+    check(RsyncCommand.remoteProblem(in: ["/tmp/a", "cloud://mys3/x"]) != nil && RsyncCommand.remoteProblem(in: ["cloud://mys3/x", "/tmp"]) != nil && RsyncCommand.remoteProblem(in: ["/tmp/a", "/tmp/b"]) == nil,
+          "cloud:// v rsync úlohe sa odmietne")
+    var jobOptions = JobOptions()
+    jobOptions.sources = ["/tmp/a"]
+    jobOptions.destination = "cloud://mys3/x"
+    let job = RsyncJob(options: jobOptions, tool: RsyncTool.current)
+    job.start()
+    check({ if case .failed = job.state { return true } else { return false } }(), "RsyncJob s cloud:// cieľom skončí chybou bez spustenia")
+    check(PaneHome.availability("cloud://mys3/x", networkRoot: { _ in nil }, isMountPoint: { _ in true }, isDirectory: { _ in true }) == .absent, "cloud:// sa po štarte neobnovuje")
+    check(Keychain.isServerAccount("user@host") && !Keychain.isServerAccount(Keychain.cloudConfigAccount) && !Keychain.isServerAccount("ai-api:x") && Keychain.cloudConfigAccount == "cloud-rclone-config",
+          "Kľúčenka: „zmazať všetky heslá serverov“ nezmaže heslo ku konfigurácii cloudu")
+    check(CloudRefusal.move != CloudRefusal.mirror && !CloudRefusal.between.isEmpty && !CloudRefusal.feature.isEmpty && !CloudRefusal.scheduled.isEmpty && !CloudRefusal.openFile.isEmpty,
+          "odmietnutia: každé má vlastnú vetu")
+
+    // Overenie udalostí z jadra (nepriateľské vstupy).
+    let hostileList = CloudEvent.from("listing", ["id": 4, "entries": [["name": "ok.txt", "dir": false, "size": 5, "mtime": "2026-01-02T03:04:05Z"], ["name": "..", "dir": true], ["name": "a/b"], ["name": ""],
+                                                                    ["name": "ev\u{202E}il"], ["name": "ctl\u{1B}x"], ["name": 5], ["name": "neg", "size": -3], ["name": "big", "size": 1e30], ["name": "dir", "dir": true, "size": 9], "x", ["name": "bool", "dir": "yes"]],
+                                          "skipped": -1, "truncated": "x"])
+    if case .listing(let id, let entries, let skipped, let truncated)? = hostileList {
+        check(id == 4 && entries.map(\.name) == ["ok.txt", "neg", "big", "dir", "bool"] && entries[0].size == 5 && entries[1].size == nil && entries[2].size == nil && entries[3].isDir && entries[3].size == nil && !entries[4].isDir
+              && skipped == 6 && !truncated, "udalosť listing: zlé názvy (.., lomka, riadiace, bidi), zlé typy a rozsahy sa zahodia")
+    } else { check(false, "udalosť listing sa nerozpoznala") }
+    check(CloudEvent.from("progress", ["id": 1, "bytes": 99, "total": 10, "speed": 1e99, "eta": -3, "current": "a\u{0}b\u{202E}"]) == .progress(id: 1, bytes: 10, total: 10, speed: 1e13, eta: nil, current: "ab"), "udalosť progress: hotové najviac celkom, rýchlosť obmedzená")
+    check(CloudEvent.from("progress", ["id": "x", "bytes": "y", "total": [1]]) == .progress(id: 0, bytes: 0, total: 0, speed: 0, eta: nil, current: ""), "udalosť progress: zlé typy")
+    check(CloudEvent.from("auth_url", ["id": 1, "url": "https://evil.example/auth"]) == nil && CloudEvent.from("auth_url", ["id": 1, "url": "http://127.0.0.1:55/auth?x=1", "rclone_opens": true]) == .authURL(id: 1, url: "http://127.0.0.1:55/auth?x=1", rcloneOpens: true),
+          "udalosť auth_url: cudzí odkaz sa zahodí")
+    check(CloudEvent.from("finished", ["id": 2, "bytes": 5, "files": 1, "verify": ["state": "evil", "detail": "x"]]) == .finished(id: 2, bytes: 5, files: 1, verify: nil)
+          && CloudEvent.from("finished", ["id": 2, "bytes": 5, "files": 1, "verify": ["state": "verified", "detail": "d\u{7}"]]) == .finished(id: 2, bytes: 5, files: 1, verify: CloudVerify(state: "verified", detail: "d")), "udalosť finished: neznámy stav overenia sa zahodí")
+    check(CloudEvent.from("failed", ["id": 3, "cancelled": 1, "message": "m\u{1B}[31m"]) == .failed(id: 3, cancelled: false, message: "m[31m") && CloudEvent.from("mystery", [:]) == nil && CloudEvent.from("error", ["message": "x\u{0}"]) == .error("x"),
+          "udalosti failed, neznáma a error")
+    if case .question(_, let q)? = CloudEvent.from("question", ["id": 1, "qid": 7, "name": "drive_id", "text": "Vyber", "type": "string", "default": "d\u{1B}", "exclusive": true,
+                                                              "options": [["value": "ok", "help": "h"], ["value": "bad\nvalue"], ["value": String(repeating: "v", count: 400)], 5]]) {
+        check(q.qid == 7 && q.defaultValue == "" && q.exclusive && q.options == [.init(value: "ok", help: "h")], "udalosť question: hodnoty s riadiacimi znakmi alebo príliš dlhé sa vynechajú")
+    } else { check(false, "udalosť question sa nerozpoznala") }
+    check(CloudEvent.from("question", ["id": 1, "qid": "x"]) == nil, "udalosť question: bez čísla otázky sa zahodí")
+    // „\\“ v názve položky nesmie pomenovať iný objekt (a\\b ≠ a/b): odmietne sa v názve aj v ceste, položka sa započíta ako vynechaná.
+    check(CloudAddress.badEntryName("a\\b") && !CloudAddress.badEntryName("a b") && CloudAddress.cleanPath("a\\b") == nil && CloudAddress.cleanPath("a/b\\c") == nil
+          && CloudAddress.parse("cloud://mys3/a\\b") == nil && CloudAddress.format("mys3", "a\\b") == nil && CloudAddress.child("cloud://mys3/a", "x\\y") == nil
+          && CloudAddress.child("cloud://mys3/a", "x y") == "cloud://mys3/a/x y", "adresa: „\\“ v názve položky ani v ceste sa neprekladá na „/“")
+    if case .listing(_, let entries, let skipped, _)? = CloudEvent.from("listing", ["id": 1, "entries": [["name": "a\\b"], ["name": "ok"]], "skipped": 2]) {
+        check(entries.map(\.name) == ["ok"] && skipped == 3, "udalosť listing: položka s „\\“ sa započíta ako vynechaná")
+    } else { check(false, "udalosť listing s „\\“ sa nerozpoznala") }
+    if case .question(_, let secretQ)? = CloudEvent.from("question", ["id": 1, "qid": 8, "name": "2fa_code", "text": "Kód", "default": "zzz", "secret": true, "options": [["value": "x"]]]) {
+        check(secretQ.secret && secretQ.defaultValue == "", "udalosť question: tajná otázka je označená a bez predvolenej hodnoty")
+    } else { check(false, "tajná udalosť question sa nerozpoznala") }
+    let manyNames = (0..<(Cloud.displayLimit + 500)).map { ["name": "n\($0)", "dir": false, "size": $0] as [String: Any] }
+    if case .listing(_, let shownEntries, _, let cappedFlag)? = CloudEvent.from("listing", ["id": 1, "entries": manyNames]) {
+        check(shownEntries.count == Cloud.displayLimit && cappedFlag && Cloud.listingNote(skipped: 0, truncated: true, shown: shownEntries.count).contains("\(Cloud.displayLimit)"),
+              "udalosť listing: nad strop sa ukáže len prvých \(Cloud.displayLimit) a povie sa to")
+    } else { check(false, "obrovská udalosť listing sa nerozpoznala") }
+    check(CommanderWindowController.aiPlanTarget(path: "/tmp/x", isArchive: false, isVirtual: false, isRemote: false, isCloud: false) == "/tmp/x"
+          && CommanderWindowController.aiPlanTarget(path: "cloud://mys3/", isArchive: false, isVirtual: false, isRemote: false, isCloud: true) == nil
+          && CommanderWindowController.aiPlanTarget(path: "cloud://mys3/", isArchive: false, isVirtual: false, isRemote: false, isCloud: false) == nil
+          && CommanderWindowController.aiPlanTarget(path: "u@h:/x", isArchive: false, isVirtual: false, isRemote: true, isCloud: false) == nil,
+          "návrh AI: druhý panel v cloude (alebo na serveri) nie je cieľ „skopírovať do druhého panela“")
+    check(FavoritesTransfer.sanitized(.init(path: "cloud://mys3/x")) == nil && FavoritesTransfer.sanitized(.init(path: "CLOUD://mys3/")) == nil, "import obľúbených: cloud:// sa odmietne")
+    let st = CloudStatus.self
+    _ = st
+    if case .status(let s)? = CloudEvent.from("status", ["rclone": ["found": true, "path": "/x/rclone", "version": "1.76.1", "too_old": "yes", "minimum": "1.65", "untrusted": true, "message": "m\u{0}"],
+                                                         "remotes": [["name": "mys3", "type": "s3", "service": "s3"], ["name": "bad name", "type": "s3"], 5], "services": [["id": "s3", "label": "S3", "kind": "keys", "experimental": false], ["id": "x"]]]) {
+        check(s.found && s.untrusted && !s.tooOld && !s.isReady && s.remotes.map(\.name) == ["mys3"], "udalosť status: nedôveryhodný rclone nie je pripravený, zlé názvy úložísk sa zahodia")
+    } else { check(false, "udalosť status sa nerozpoznala") }
+    check(Cloud.verifySummary(["verified", "verified"]).state == "verified" && Cloud.verifySummary(["verified", "size_only"]).state == "size_only" && Cloud.verifySummary(["verified", "mismatch"]).state == "mismatch"
+          && Cloud.verifySummary(["error"]).state == "error" && Cloud.verifySummary([]).state == "none", "súhrn overenia")
+
+    guard let python = TerminalCommand.python() else {
+        print("preskočené: bez Pythonu 3 sa nedá skúsiť jadro ani falošný motor")
+        exit(failed == 0 ? 0 : 1)
+    }
+    var root = ProcessInfo.processInfo.environment["RSC_ROOT"] ?? ""
+    if root.isEmpty || !fm.fileExists(atPath: root + "/linux/rscc.py") {
+        root = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
+    }
+    if !fm.fileExists(atPath: root + "/linux/rscc.py") { root = fm.currentDirectoryPath }
+    let linux = root + "/linux"
+    guard fm.fileExists(atPath: linux + "/rscc.py") else {
+        print("preskočené: linux/rscc.py sa nenašiel (RSC_ROOT)")
+        exit(failed == 0 ? 0 : 1)
+    }
+    // Zhoda zoznamu služieb s jadrom.
+    func pythonOutput(_ code: String) -> String {
+        let probe = Process()
+        probe.executableURL = URL(fileURLWithPath: python)
+        probe.arguments = ["-I", "-c", code, linux]
+        let pipe = Pipe()
+        probe.standardOutput = pipe
+        probe.standardError = FileHandle.nullDevice
+        try? probe.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        probe.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
+    }
+    let pyServices = (try? JSONSerialization.jsonObject(with: Data(pythonOutput("import sys, json; sys.path.insert(0, sys.argv[1]); import rsc_cloud as r; print(json.dumps([list(r.SERVICES), list(r.S3_PROVIDERS)]))").utf8))) as? [[String]]
+    check(pyServices?.count == 2 && pyServices?[0] == Cloud.knownServices && pyServices?[1] == Cloud.s3Providers, "zoznam služieb a poskytovateľov S3 v appke sa zhoduje s jadrom (linux/rsc_cloud.py)")
+
+    // Falošné jadro: stav, výpis, zrušenie výpisu, prenos s priebehom, Stop prenosu.
+    let log = base + "/requests.log"
+    let script = base + "/fake_cloud.py"
+    let fake = """
+    import sys, json, time
+    def out(o):
+        sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+    log = open(sys.argv[1], "a")
+    hung = {}
+    for line in sys.stdin:
+        log.write(line); log.flush()
+        req = json.loads(line)
+        cmd, i = req.get("cmd"), req.get("id")
+        if cmd == "status":
+            out({"event": "status", "rclone": {"found": True, "path": "/fake/rclone", "version": "1.76.1", "too_old": False, "minimum": "1.65", "untrusted": False},
+                 "remotes": [{"name": "fake1", "type": "s3", "service": "s3"}], "services": [{"id": "s3", "label": "S3", "kind": "keys", "experimental": False}]})
+        elif cmd == "ls":
+            if req.get("path") == "slow":
+                hung[i] = True
+            elif req.get("path") == "big":
+                out({"event": "listing", "id": i, "remote": req["remote"], "path": "big", "entries": [{"name": "n%d" % k, "dir": False, "size": k, "mtime": None} for k in range(40000)], "skipped": 0, "truncated": False})
+            else:
+                out({"event": "listing", "id": i, "remote": req["remote"], "path": req.get("path", ""), "entries": [{"name": "a.txt", "dir": False, "size": 3, "mtime": None}, {"name": "d", "dir": True, "size": None, "mtime": None}], "skipped": 0, "truncated": False})
+        elif cmd == "copy":
+            out({"event": "progress", "id": i, "bytes": 5, "total": 10, "speed": 1.0, "eta": 5, "files": 0, "total_files": 1, "current": "x"})
+            if "hang" in (req.get("local", "") + req.get("path", "")):
+                hung[i] = True
+            else:
+                out({"event": "finished", "id": i, "bytes": 10, "files": 1, "verify": {"state": "verified", "detail": ""}})
+        elif cmd == "mkdir":
+            out({"event": "done", "id": i, "op": "mkdir"})
+        elif cmd == "add":
+            if req.get("name") == "stuck":
+                pass   # jadro, ktoré neodpovedá ani na stop
+            elif req.get("name") == "asks":
+                out({"event": "question", "id": i, "qid": 1, "name": "2fa", "text": "Kód", "type": "string", "default": "", "secret": True, "exclusive": False, "options": []})
+                hung[i] = True
+            else:
+                out({"event": "done", "id": i, "op": "add"})
+        elif cmd == "stop":
+            if req.get("id") in hung:
+                out({"event": "failed", "id": req["id"], "cancelled": True, "message": "Zrušené."})
+                del hung[req["id"]]
+        elif cmd == "quit":
+            break
+    """
+    try? fake.write(toFile: script, atomically: true, encoding: .utf8)
+    CloudConnection.testCommand = (python, ["-I", script, log])
+    let controller = CloudController.shared
+    var status: CloudStatus?
+    controller.refresh(force: true) { status = $0 }
+    spin(15) { status != nil }
+    check(status?.isReady == true && status?.remotes.map(\.name) == ["fake1"] && status?.version == "1.76.1", "falošné jadro: stav rclone a zoznam úložísk")
+    var listed: [String] = []
+    controller.list(address: "cloud://fake1/x") { if case .success(let r) = $0 { listed = r.entries.map(\.name) } }
+    spin(10) { !listed.isEmpty }
+    check(listed == ["a.txt", "d"], "falošné jadro: výpis priečinka")
+    var badResult: CloudFailure?
+    controller.list(address: "cloud://../x") { if case .failure(let f) = $0 { badResult = f } }
+    spin(5) { badResult != nil }
+    check(badResult != nil, "výpis zlej adresy sa jadru nikdy nepošle")
+    var slowSuccess = false, slowCancelled = false
+    let slow = controller.list(address: "cloud://fake1/slow") { if case .success = $0 { slowSuccess = true } else if case .failure(let f) = $0 { slowCancelled = f.cancelled } }
+    spin(1) { false }
+    slow.cancel()
+    spin(5) { slowCancelled }
+    check(!slowSuccess && slowCancelled, "zrušený výpis: jadro dostane stop a výpis skončí ako zrušený (nie ako chyba)")
+    var bigCount = -1
+    controller.list(address: "cloud://fake1/big") { if case .success(let r) = $0 { bigCount = r.entries.count } }
+    spin(15) { bigCount >= 0 }
+    check(bigCount == Cloud.displayLimit, "veľký výpis (jeden dlhý riadok) dorazí a ukáže sa len prvých \(Cloud.displayLimit) (\(bigCount))")
+    check(Cloud.lastPrepareOnMainThread == false, "veľký výpis sa overuje a čistí mimo hlavného vlákna")
+    var made: String?? = .none
+    controller.perform(["cmd": "mkdir", "remote": "fake1", "path": "q"]) { made = .some($0) }
+    spin(5) { made != nil }
+    check(made == .some(nil), "falošné jadro: mkdir")
+
+    // Okno Pridať: tajná otázka je v poli so skrytými znakmi, tajomstvá sa zmažú aj pri Zrušiť, Zastaviť bez odpovede jadro zavrie.
+    let addServices = [CloudService(id: "s3", label: "S3", kind: "keys", experimental: false)]
+    let askDialog = CloudAddDialog(existing: [], services: addServices)
+    askDialog.testFields.s3Secret.stringValue = "TAJNE-1"
+    askDialog.testAsk(CloudQuestion(qid: 1, name: "2fa", text: "Kód", type: "string", defaultValue: "", exclusive: false, options: [], secret: true))
+    check(askDialog.testState.questionSecretShown && askDialog.testFields.questionText.isHidden, "otázka na kód: pole so skrytými znakmi, obyčajné pole schované")
+    askDialog.testFields.questionSecret.stringValue = "123456"
+    askDialog.testAsk(CloudQuestion(qid: 2, name: "drive_id", text: "Disk", type: "string", defaultValue: "d1", exclusive: false, options: [], secret: false))
+    check(!askDialog.testState.questionSecretShown && !askDialog.testFields.questionText.isHidden && askDialog.testFields.questionText.stringValue == "d1"
+          && askDialog.testFields.questionSecret.stringValue.isEmpty, "bežná otázka: obyčajné pole s predvolenou hodnotou, tajné pole sa vyprázdnilo")
+    let wipeDialog = CloudAddDialog(existing: [], services: addServices)
+    wipeDialog.testFields.s3Secret.stringValue = "TAJNE-2"
+    wipeDialog.testClose()
+    check(wipeDialog.testState.secretsEmpty && !wipeDialog.testState.running, "Zrušiť vyprázdni polia s tajomstvom")
+    CloudAddDialog.stopTimeout = 0.6
+    let stuckDialog = CloudAddDialog(existing: [], services: addServices)
+    stuckDialog.testFields.s3Secret.stringValue = "TAJNE-3"
+    stuckDialog.testStart(body: ["service": "s3", "name": "stuck", "provider": "Minio", "access_key": "AK", "secret_key": "SK"])
+    spin(1) { false }
+    check(controller.isConnected, "pred zastavením: jadro beží")
+    stuckDialog.testStop()
+    spin(5) { stuckDialog.testState.timedOut }
+    check(stuckDialog.testState.timedOut && !stuckDialog.testState.running && stuckDialog.testState.secretsEmpty && !controller.isConnected,
+          "Zastaviť bez odpovede jadra: okno sa po čase zavrie samo a jadro sa zabije")
+    status = nil
+    controller.refresh(force: true) { status = $0 }
+    spin(15) { status != nil }
+    check(status?.isReady == true && controller.isConnected, "po zabití jadro naskočí nové pri ďalšej požiadavke")
+
+    // Ukončenie appky nečaká na zaseknuté jadro dlhšie než krátku dobu (a potom ho zabije).
+    controller.shutdownForQuit()
+    spin(5) { !controller.isConnected }
+    let stubbornScript = base + "/stubborn_cloud.py"
+    let stubborn = """
+    import sys, json, signal, time
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    sys.stdin.readline()
+    sys.stdout.write(json.dumps({"event": "status", "rclone": {"found": True, "path": "/fake/rclone", "version": "1.76.1", "too_old": False, "minimum": "1.65", "untrusted": False}, "remotes": [], "services": []}) + "\\n")
+    sys.stdout.flush()
+    while True:
+        time.sleep(0.2)
+    """
+    try? stubborn.write(toFile: stubbornScript, atomically: true, encoding: .utf8)
+    CloudConnection.testCommand = (python, ["-I", stubbornScript])
+    status = nil
+    controller.refresh(force: true) { status = $0 }
+    spin(15) { status != nil }
+    let stubbornPID = controller.connectionProcessID
+    CloudController.quitWait = 1.0
+    let quitStart = Date()
+    controller.shutdownForQuit()
+    let quitTook = Date().timeIntervalSince(quitStart)
+    spin(3) { kill(stubbornPID, 0) != 0 }
+    check(stubbornPID > 0 && quitTook < 3.5 && !controller.isConnected && kill(stubbornPID, 0) != 0,
+          "ukončenie: jadro, ktoré ignoruje SIGTERM, sa po krátkej dobe zabije (\(String(format: "%.1f", quitTook)) s)")
+    CloudController.quitWait = 3
+    CloudConnection.testCommand = (python, ["-I", script, log])
+
+    // Prenos: dva súbory, jeden riadok v Prenosoch, priebeh, výsledok; druhý prenos naraz sa odmietne.
+    let src1 = base + "/one.txt", src2 = base + "/two.txt", hang = base + "/hang.txt"
+    for f in [src1, src2, hang] { try? "data".write(toFile: f, atomically: true, encoding: .utf8) }
+    let before = ShredTasks.all.count
+    var outcome: CloudTransferOutcome?
+    let task = controller.startTransfer(direction: "up", items: [src1, src2], destination: "cloud://fake1/dest", overwrite: false) { outcome = $0 }
+    check(task != nil && task!.isCloud && task!.isQuick && ShredTasks.all.count == before + 1 && controller.hasTransfer, "prenos: jeden riadok v Prenosoch")
+    check(controller.startTransfer(direction: "up", items: [src1], destination: "cloud://fake1/dest", overwrite: false, done: { _ in }) == nil && ShredTasks.all.count == before + 1, "druhý prenos naraz sa odmietne")
+    check(controller.startTransfer(direction: "up", items: [src1], destination: "cloud://../x", overwrite: false, done: { _ in }) == nil, "prenos so zlou adresou sa nespustí")
+    spin(15) { outcome != nil }
+    check(outcome?.ok == true && outcome?.verify == "verified" && (outcome?.text ?? "").hasPrefix(L("Skopírované: 2")) && (outcome?.text ?? "").contains(L("overené kontrolným súčtom")) && !controller.hasTransfer,
+          "prenos: výsledok s textom o overení (\(outcome?.text ?? "-"))")
+    // Stop bežiaceho prenosu: rozpracovaná položka sa zruší, ďalšie sa nespustia.
+    outcome = nil
+    let task2 = controller.startTransfer(direction: "up", items: [hang, src1], destination: "cloud://fake1/dest", overwrite: false) { outcome = $0 }
+    spin(10) { (task2?.note ?? "").contains("5 B") || (task2?.note ?? "").contains("5 bajt") || (task2?.note ?? "").contains("%") }
+    check((task2?.note ?? "").contains("%") && task2?.isActive == true, "prenos: riadok ukazuje bajty a percentá (\(task2?.note ?? "-"))")
+    task2?.cancel()
+    spin(10) { outcome != nil }
+    check(outcome?.cancelled == true && outcome?.ok == false && !controller.hasTransfer, "Stop prenosu: skončí ako zrušený")
+    let sent = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    let copies = sent.filter { ($0["cmd"] as? String) == "copy" }
+    check(copies.count == 3 && copies.allSatisfy { ($0["verify"] as? Bool) == true } && (copies.last?["local"] as? String) == hang,
+          "falošné jadro dostalo len požiadavky copy po jednej (po Stop sa druhá položka nespustila)")
+    check(!sent.contains { ($0["path"] as? String)?.hasPrefix("cloud://") == true }, "jadru nikdy nejde adresa cloud://… ako cesta")
+    ShredTasks.removeFinished()
+    controller.shutdownForQuit()
+    spin(5) { !controller.isConnected }
+    check(!controller.isConnected, "ukončenie: jadro skončí")
+
+    // Skutočný `rscc cloud-serve` s dočasným HOME (bez rclone): stav a zlé požiadavky.
+    let home = base + "/home"
+    try? fm.createDirectory(atPath: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    CloudConnection.testCommand = (python, ["-I", linux + "/rscc.py", "cloud-serve"])
+    CloudConnection.testEnvironment = ["HOME": home, "PATH": "/usr/bin:/bin", "RSCC_CLOUD_PASS": "selftest-password-not-secret", "RSYNCCOMMANDER_LANG": "en"]
+    var realStatus: CloudStatus?
+    controller.refresh(force: true) { realStatus = $0 }
+    spin(30) { realStatus != nil }
+    let rcloneHere = realStatus?.found == true
+    check(realStatus != nil && realStatus?.engineProblem == nil && realStatus?.services.map(\.id) == Cloud.knownServices, "rscc cloud-serve: stav (rclone \(rcloneHere ? "je" : "nie je") v PATH) a zoznam služieb")
+    var rejected: String?
+    controller.perform(["cmd": "delete", "remote": "nothere", "path": "a", "dir": false]) { rejected = $0 ?? "" }
+    spin(15) { rejected != nil }
+    check(rejected != nil && rejected != "", "rscc cloud-serve: zmazanie bez potvrdenia alebo bez úložiska zlyhá")
+    var rejected2: String?
+    controller.perform(["cmd": "mkdir", "remote": "bad:name", "path": "x"]) { rejected2 = $0 ?? "" }
+    spin(15) { rejected2 != nil }
+    check(rejected2 != nil && rejected2 != "", "rscc cloud-serve: zlé meno úložiska zlyhá, jadro žije")
+    check(controller.isConnected, "rscc cloud-serve po zlých požiadavkách stále beží")
+    controller.shutdownForQuit()
+    spin(10) { !controller.isConnected }
+
+    // Skutočný rclone: celý okruh proti `rclone serve s3` na 127.0.0.1 (kľúče sú len pre tento test, konfigurácia v dočasnom HOME).
+    var rcloneBinary = ProcessInfo.processInfo.environment["RSC_TEST_RCLONE"] ?? ""
+    if rcloneBinary.isEmpty || !fm.isExecutableFile(atPath: rcloneBinary) {
+        rcloneBinary = ["/opt/homebrew/bin/rclone", "/usr/local/bin/rclone"].first { fm.isExecutableFile(atPath: $0) } ?? ""
+    }
+    if rcloneBinary.isEmpty {
+        print("preskočené: bez skutočného rclone (RSC_TEST_RCLONE) sa okruh proti S3 serveru neskúša")
+    } else {
+        let srvRoot = base + "/srv"
+        try? fm.createDirectory(atPath: srvRoot + "/bucket", withIntermediateDirectories: true)
+        let sock = socket(AF_INET, SOCK_STREAM, 0)
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        addr.sin_port = 0
+        _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(sock, $0, &len) } }
+        let port = UInt16(bigEndian: addr.sin_port)
+        close(sock)
+        let server = Process()
+        server.executableURL = URL(fileURLWithPath: rcloneBinary)
+        server.arguments = ["serve", "s3", srvRoot, "--addr", "127.0.0.1:\(port)", "--auth-key", "AKIATESTKEY,SecretTestKey123"]
+        server.standardOutput = FileHandle.nullDevice
+        server.standardError = FileHandle.nullDevice
+        server.standardInput = FileHandle.nullDevice
+        server.environment = ["HOME": home, "PATH": "/usr/bin:/bin"]
+        do { try server.run() } catch { check(false, "rclone serve s3 sa nespustil: \(error)") }
+        defer { if server.isRunning { kill(server.processIdentifier, SIGTERM) } }
+        spin(10) { false }
+        let rcloneDir = (rcloneBinary as NSString).deletingLastPathComponent
+        CloudConnection.testEnvironment = ["HOME": home, "PATH": rcloneDir + ":/usr/bin:/bin", "RSCC_CLOUD_PASS": "selftest-password-not-secret", "RSYNCCOMMANDER_LANG": "en"]
+        var live: CloudStatus?
+        controller.refresh(force: true) { live = $0 }
+        spin(30) { live != nil }
+        check(live?.found == true && live?.isReady == true, "skutočný rclone: nájdený a dôveryhodný (\(live?.version ?? "-"))")
+        if live?.isReady == true {
+            var addDone: (String?, Bool)?
+            var secretSeenInUI = false
+            _ = controller.add(["service": "s3", "name": "tests3", "provider": "Other", "access_key": "AKIATESTKEY", "secret_key": "SecretTestKey123", "endpoint": "http://127.0.0.1:\(port)", "region": ""],
+                               onAuthURL: { _, _ in }, onQuestion: { _ in }, completion: { addDone = ($0, $1) })
+            spin(60) { addDone != nil }
+            check(addDone?.0 == nil && addDone?.1 == false, "skutočný rclone: pridanie S3 úložiska (\(addDone?.0 ?? "ok"))")
+            var after: CloudStatus?
+            controller.refresh(force: true) { after = $0 }
+            spin(30) { after != nil }
+            check(after?.remotes.map(\.name) == ["tests3"], "skutočný rclone: úložisko je v zozname")
+            let configRaw = (try? Data(contentsOf: URL(fileURLWithPath: home + "/Library/Application Support/RsyncCommander/cloud/rclone.conf"))) ?? Data()
+            check(!String(decoding: configRaw, as: UTF8.self).contains("SecretTestKey123") && !String(decoding: configRaw, as: UTF8.self).contains("AKIATESTKEY"), "skutočný rclone: kľúče v konfigurácii nie sú čitateľné")
+            var root: [String] = []
+            controller.list(address: "cloud://tests3/") { if case .success(let r) = $0 { root = r.entries.map(\.name) } }
+            spin(30) { !root.isEmpty }
+            check(root == ["bucket"], "skutočný rclone: výpis koreňa (vedrá)")
+            var mk: String?? = .none
+            controller.perform(["cmd": "mkdir", "remote": "tests3", "path": "bucket/docs"]) { mk = .some($0) }
+            spin(30) { mk != nil }
+            check(mk == .some(nil), "skutočný rclone: nový priečinok")
+            let up = base + "/up"
+            try? fm.createDirectory(atPath: up + "/sub", withIntermediateDirectories: true)
+            let payload = String(repeating: "hello cloud ", count: 5000)
+            try? payload.write(toFile: up + "/a.txt", atomically: true, encoding: .utf8)
+            try? "b".write(toFile: up + "/sub/b.txt", atomically: true, encoding: .utf8)
+            try? "h".write(toFile: up + "/-dash:colon  x.txt", atomically: true, encoding: .utf8)
+            var upOutcome: CloudTransferOutcome?
+            controller.startTransfer(direction: "up", items: [up + "/a.txt", up + "/sub", up + "/-dash:colon  x.txt"], destination: "cloud://tests3/bucket/docs", overwrite: false) { upOutcome = $0 }
+            spin(120) { upOutcome != nil }
+            check(upOutcome?.ok == true && upOutcome?.verify == "verified", "skutočný rclone: nahratie súboru, priečinka a súboru s divným názvom, overené súčtom (\(upOutcome?.text ?? "-"))")
+            check(((try? String(contentsOfFile: srvRoot + "/bucket/docs/a.txt", encoding: .utf8)) ?? "") == payload && fm.fileExists(atPath: srvRoot + "/bucket/docs/sub/b.txt"), "skutočný rclone: súbory sú na serveri s rovnakým obsahom")
+            var exists: [String] = []
+            controller.existingTargets(direction: "up", items: [up + "/a.txt", up + "/new.txt"], remote: "tests3", destination: "cloud://tests3/bucket/docs") { if case .success(let r) = $0 { exists = r } }
+            spin(30) { !exists.isEmpty }
+            check(exists == ["a.txt"], "skutočný rclone: existujúce ciele sa nájdu pred kopírovaním")
+            let down = base + "/down"
+            try? fm.createDirectory(atPath: down, withIntermediateDirectories: true)
+            var downOutcome: CloudTransferOutcome?
+            controller.startTransfer(direction: "down", items: ["cloud://tests3/bucket/docs/a.txt", "cloud://tests3/bucket/docs/sub"], destination: down, overwrite: false) { downOutcome = $0 }
+            spin(120) { downOutcome != nil }
+            check(downOutcome?.ok == true && ((try? String(contentsOfFile: down + "/a.txt", encoding: .utf8)) ?? "") == payload && fm.fileExists(atPath: down + "/sub/b.txt"), "skutočný rclone: stiahnutie súboru a priečinka (\(downOutcome?.text ?? "-"))")
+            var rn: String?? = .none
+            controller.perform(["cmd": "rename", "remote": "tests3", "path": "bucket/docs/a.txt", "new_name": "renamed.txt"]) { rn = .some($0) }
+            spin(30) { rn != nil }
+            check(rn == .some(nil) && fm.fileExists(atPath: srvRoot + "/bucket/docs/renamed.txt"), "skutočný rclone: premenovanie")
+            var noConfirm: String?
+            controller.perform(["cmd": "delete", "remote": "tests3", "path": "bucket/docs/renamed.txt", "dir": false]) { noConfirm = $0 ?? "" }
+            spin(30) { noConfirm != nil }
+            check(noConfirm != nil && noConfirm != "" && fm.fileExists(atPath: srvRoot + "/bucket/docs/renamed.txt"), "skutočný rclone: zmazanie bez potvrdenia sa nevykoná")
+            var del: String?? = .none
+            controller.perform(["cmd": "delete", "remote": "tests3", "path": "bucket/docs/renamed.txt", "dir": false, "confirm": true]) { del = .some($0) }
+            spin(30) { del != nil }
+            var delDir: String?? = .none
+            controller.perform(["cmd": "delete", "remote": "tests3", "path": "bucket/docs/sub", "dir": true, "confirm": true]) { delDir = .some($0) }
+            spin(30) { delDir != nil }
+            check(del == .some(nil) && delDir == .some(nil) && !fm.fileExists(atPath: srvRoot + "/bucket/docs/renamed.txt") && !fm.fileExists(atPath: srvRoot + "/bucket/docs/sub/b.txt"), "skutočný rclone: zmazanie súboru a priečinka s potvrdením")
+            var rm: String?? = .none
+            controller.perform(["cmd": "remove", "remote": "tests3", "confirm": true]) { rm = .some($0) }
+            spin(30) { rm != nil }
+            var gone: CloudStatus?
+            controller.refresh(force: true) { gone = $0 }
+            spin(30) { gone != nil }
+            check(rm == .some(nil) && gone?.remotes.isEmpty == true, "skutočný rclone: odstránenie úložiska z appky")
+            _ = secretSeenInUI
+        }
+        // Po ukončení nesmie ostať žiadny osirelý rclone okrem servera, ktorý sme spustili my.
+        controller.shutdownForQuit()
+        spin(15) { !controller.isConnected }
+        let listing = Process()
+        listing.executableURL = URL(fileURLWithPath: "/bin/ps")
+        listing.arguments = ["-ax", "-o", "pid=,command="]
+        let pipe = Pipe()
+        listing.standardOutput = pipe
+        try? listing.run()
+        let psData = pipe.fileHandleForReading.readDataToEndOfFile()
+        listing.waitUntilExit()
+        let strays = String(decoding: psData, as: UTF8.self).split(separator: "\n").filter { $0.contains(home) && $0.contains("rclone") && !$0.contains("serve s3") }
+        check(strays.isEmpty, "po ukončení nezostal osirelý rclone (\(strays.count))")
+        kill(server.processIdentifier, SIGTERM)
+        server.waitUntilExit()
+    }
+    CloudConnection.testCommand = nil
+    CloudConnection.testEnvironment = [:]
+    exit(failed == 0 ? 0 : 1)
+}
+
 // Prepis reči: protokol JSON riadkov (overenie a čistenie udalostí), voľby a požiadavky, zhoda s jadrom v Pythone, skutočný
 // `rscc transcribe-serve` s falošným whisper-cli (segmenty naživo, Stop, pokračovanie) a fronta úloh proti falošnému motoru: --transcribe-selftest
 if (modeFlag("--transcribe-selftest") != nil) {
@@ -1651,7 +2320,8 @@ if (modeFlag("--transcribe-selftest") != nil) {
           "udalosť failed: prázdny uložený stav sa neráta")
     check(TranscribeEvent.from("finished", ["path": "/a", "outputs": ["/a.txt", "relative.txt", 5, "/b\u{0}c"]]) == .finished(path: "/a", outputs: ["/a.txt"]),
           "udalosť finished: len absolútne cesty bez nulového znaku")
-    check(TranscribeEvent.from("saved", ["path": "/a", "segments": 4, "done_ms": 8000, "duration_ms": 20000, "tag": 7]) == .saved(path: "/a", segments: 4, doneMs: 8000, durationMs: 20000, tag: 7)
+    check(TranscribeEvent.from("saved", ["path": "/a", "segments": 4, "done_ms": 8000, "duration_ms": 20000, "tag": 7]) == .saved(path: "/a", segments: 4, doneMs: 8000, durationMs: 20000, tag: 7, message: "")
+          && TranscribeEvent.from("saved", ["path": "/a", "tag": 2, "message": "bad\u{7} model"]) == .saved(path: "/a", segments: 0, doneMs: 0, durationMs: nil, tag: 2, message: "bad model")
           && TranscribeEvent.from("partial", ["path": "/a", "outputs": ["/a (čiastočný).txt"], "segments": 2]) == .partial(path: "/a", outputs: ["/a (čiastočný).txt"], segments: 2)
           && TranscribeEvent.from("mystery", [:]) == nil && TranscribeEvent.from("error", ["message": "m\u{7}"]) == .error("m"), "udalosti saved, partial, error a neznáma")
     check(TranscribeEvent.from("models", ["models": [["path": "/m/ggml-tiny.bin", "name": "ggml-tiny.bin", "english_only": false], ["path": "relative"], 7], "whisper_cli": true])
@@ -1736,7 +2406,7 @@ if (modeFlag("--transcribe-selftest") != nil) {
             events.removeAll()
             c.send(["cmd": "saved", "path": audio, "model": model, "state_dir": state, "tag": 7])
             spin(10) { !events.isEmpty }
-            check(events.first == .saved(path: audio, segments: 0, doneMs: 0, durationMs: nil, tag: 7), "rscc transcribe-serve: bez uloženého stavu saved = 0")
+            check(events.first == .saved(path: audio, segments: 0, doneMs: 0, durationMs: nil, tag: 7, message: ""), "rscc transcribe-serve: bez uloženého stavu saved = 0")
             events.removeAll()
             c.send(TranscribeOptions(model: model, language: "sk", formats: ["txt", "srt"]).request(path: audio).merging(["state_dir": state]) { $1 })
             spin(15) { events.filter { if case .segment = $0 { return true } else { return false } }.count >= 2 }
@@ -1776,9 +2446,38 @@ if (modeFlag("--transcribe-selftest") != nil) {
             try? fm.createSymbolicLink(atPath: evil + "/transcribe", withDestinationPath: target)
             events.removeAll()
             c.send(opts.request("saved", path: audio, tag: 1).merging(["state_dir": evil, "model": model]) { $1 })
-            spin(10) { events.count >= 2 }
-            check(events.contains { if case .error = $0 { return true } else { return false } } && events.contains { if case .saved(_, 0, _, _, 1) = $0 { return true } else { return false } }
+            spin(10) { !events.isEmpty }
+            check(events.contains { if case .saved(_, 0, _, _, 1, let message) = $0 { return !message.isEmpty } else { return false } }
                   && ((try? fm.contentsOfDirectory(atPath: target)) ?? ["x"]).isEmpty, "rscc transcribe-serve: odkaz namiesto priečinka so stavmi sa odmietne")
+            // Chybná voľba v `saved` vždy dostane odpoveď s textom chyby (inak by sa dialóg zasekol na „Kontrolujem…“).
+            let broken = base + "/ggml-broken.bin"
+            try? Data("<html>404</html>".utf8).write(to: URL(fileURLWithPath: broken))
+            events.removeAll()
+            c.send(["cmd": "saved", "path": audio, "model": broken, "state_dir": state, "tag": 11])
+            c.send(["cmd": "saved", "path": base + "/missing.wav", "model": model, "state_dir": state, "tag": 12])
+            c.send(["cmd": "saved", "path": audio, "model": model, "language": "klingon", "state_dir": state, "tag": 13])
+            spin(15) { events.count >= 3 }
+            var replies: [Int: String] = [:]
+            for case .saved(_, 0, _, _, let tag, let message) in events { replies[tag] = message }
+            check(Set(replies.keys) == [11, 12, 13] && replies.values.allSatisfy { !$0.isEmpty }, "rscc transcribe-serve: saved s chybnou voľbou (poškodený model, chýbajúci súbor, zlý jazyk) odpovie s chybou")
+            // Ten istý súbor naraz neprepisujú dve úlohy: zámok jadra (flock) drží aj Mac (starý jednoduchý prepis) a naopak.
+            let lockBase = base + "/lockbase"
+            let holder = Process()
+            holder.executableURL = URL(fileURLWithPath: python)
+            holder.arguments = ["-I", "-c", "import sys, time; sys.path.insert(0, sys.argv[1]); import rsc_transcribe as r; l = r.SourceLock(sys.argv[2], sys.argv[3]).acquire(); print('held', flush=True); time.sleep(60)", linux, lockBase, audio]
+            let heldPipe = Pipe()
+            holder.standardOutput = heldPipe
+            try? holder.run()
+            _ = heldPipe.fileHandleForReading.availableData
+            Transcribe.lockBaseOverride = lockBase
+            check(Transcribe.lockSource(audio) == nil, "zámok: súbor, ktorý prepisuje jadro v Pythone, Mac neprepíše naraz")
+            holder.terminate()
+            holder.waitUntilExit()
+            let mine = Transcribe.lockSource(audio)
+            check(mine != nil && Transcribe.lockSource(audio) == nil, "zámok: po zániku držiteľa ho Mac získa a druhý pokus je odmietnutý")
+            if let mine { Transcribe.unlockSource(audio, mine) }
+            check(((try? fm.contentsOfDirectory(atPath: lockBase + "/transcribe")) ?? ["x"]).isEmpty, "zámok: po uvoľnení nezostane súbor zámku")
+            Transcribe.lockBaseOverride = nil
             c.close()
             spin(3) { !c.isRunning }
             check(!c.isRunning, "rscc transcribe-serve skončí po quit")

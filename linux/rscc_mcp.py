@@ -308,6 +308,10 @@ def _kill_children() -> None:
                 CHILDREN.pop(pid, None)
 
 
+CLOUD_REFUSAL = ("cloud storage (rclone: OneDrive, Dropbox, Google Drive, S3, Proton Drive) is not available to AI applications; "
+                 "the user works with it in Rsync Commander himself/herself")
+
+
 class Server:
     def __init__(self, allow_changes: bool):
         self.allow_changes = allow_changes
@@ -405,6 +409,8 @@ class Server:
         ]
 
     def call(self, name: str, arguments: dict):
+        if isinstance(name, str) and re.match(r"(?i)(cloud|rclone)", name):
+            raise ToolError(CLOUD_REFUSAL)
         handler = getattr(self, "tool_" + name, None) if isinstance(name, str) else None
         if handler is None or name not in {t["name"] for t in self.tools()}:
             raise ToolError(f"unknown tool: {name!r}")
@@ -421,6 +427,8 @@ class Server:
         value = value.strip()
         if value.startswith("-") or _has_control(value):
             raise ToolError(f"not a valid path: {value!r}")
+        if re.match(r"(?i)(cloud|rclone)\s*:", value):
+            raise ToolError(CLOUD_REFUSAL)   # cloud (rclone) nie je pre AI: ani zoznam, ani prenos, ani zápis
         # Sieťové a zariadeniové cesty Windowsu (\\server\share, \\?\, //server): prístup k nim by mohol
         # prezradiť prihlasovacie údaje Windowsu cudziemu serveru.
         if value.startswith(("\\\\", "//")) or value.replace("/", "\\").startswith("\\\\"):

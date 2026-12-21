@@ -38,6 +38,7 @@ import unicodedata
 from typing import Callable
 
 import rsc_pdf
+from rsc_info import FFPROBE_FORMATS
 
 T: Callable[[str], str] = lambda text: text  # noqa: E731
 
@@ -65,6 +66,7 @@ EN_TEXTS = {
     "Zdrojový súbor sa zmenil, uložený prepis sa nedá dokončiť.": "The source file changed, the saved transcript cannot be continued.",
     "Uložený stav prepisu je poškodený.": "The saved transcript state is damaged.",
     "Pre tento súbor, model a jazyk nie je uložený rozpracovaný prepis.": "There is no saved unfinished transcript for this file, model and language.",
+    "Tento súbor sa práve prepisuje inde.": "This file is being transcribed elsewhere right now.",
     "Prepis zrušený.": "Transcription cancelled.",
     "Prepis je príliš dlhý.": "The transcript is too long.",
     "Čiastočný prepis je prázdny.": "The partial transcript is empty.",
@@ -74,7 +76,7 @@ EN_TEXTS = {
 AUDIO_EXT = {"mp3", "m4a", "wav", "ogg", "oga", "opus", "flac", "aac", "wma", "aiff", "aif", "mp4", "m4v", "mov", "mkv", "webm", "avi"}
 FORMATS = ("txt", "srt", "vtt")
 MODEL_ORDER = ("large-v3-turbo", "large-v3", "large", "medium", "small", "base", "tiny")
-# Jazyky whisperu (kód → anglický názov); "auto" = rozpoznať. Zhodu so zoznamom v appke na macOS kontroluje --transcribe-selftest.
+# Jazyky whisperu (kód → anglický názov; zoznam prekladu bez fil a zu, ktoré whisper nemá); "auto" = rozpoznať. Zhodu so zoznamom v appke na macOS kontroluje --transcribe-selftest.
 LANGUAGES = {
     "sk": "Slovak", "cs": "Czech", "en": "English", "de": "German", "fr": "French", "es": "Spanish", "it": "Italian",
     "pt": "Portuguese", "pl": "Polish", "nl": "Dutch", "hu": "Hungarian", "ro": "Romanian", "bg": "Bulgarian",
@@ -82,6 +84,7 @@ LANGUAGES = {
     "da": "Danish", "no": "Norwegian", "fi": "Finnish", "el": "Greek", "tr": "Turkish", "ar": "Arabic", "he": "Hebrew",
     "hi": "Hindi", "ja": "Japanese", "ko": "Korean", "zh": "Chinese", "vi": "Vietnamese", "th": "Thai",
     "id": "Indonesian", "lt": "Lithuanian", "lv": "Latvian", "et": "Estonian", "ca": "Catalan", "is": "Icelandic",
+    "bn": "Bengali", "fa": "Persian", "gu": "Gujarati", "kn": "Kannada", "ml": "Malayalam", "mr": "Marathi", "pa": "Punjabi", "sw": "Swahili", "ta": "Tamil", "te": "Telugu", "ur": "Urdu",
 }
 PARTIAL_WORD = "čiastočný"
 
@@ -93,6 +96,15 @@ MAX_MS = 400 * 3600 * 1000      # najneskorší čas segmentu (400 hodín)
 MAX_STATE_BYTES = 64 << 20
 STDERR_TAIL = 4096
 KILL_GRACE = 2.0
+MAX_STEM_BYTES = 150            # meno výstupu „<základ> (čiastočný) 99.srt“ sa vždy zmestí do 255 bajtov (aj so zlými súbormi)
+QUEUE_BYTES = 2 << 20           # najviac toľko bajtov čaká vo fronte riadkov z whisper-cli
+NOISE_LINES = 5000              # riadky, ktoré nie sú segmentom: po týchto limitoch sa prepis zastaví
+NOISE_BYTES = 1 << 20
+SAVE_EVERY = 1.0                # stav sa pri segmentoch zapisuje najviac raz za sekundu (pri Stop, chybe aj konci hneď)
+DURATION_MARGIN = 60_000        # segment s koncom ďaleko za dĺžkou média je výmysel whisperu
+UNKNOWN_JUMP = 6 * 3600 * 1000  # bez známej dĺžky: najväčší skok koncov medzi segmentmi
+TEMP_PREFIX = "rsc-whisper-"
+TEMP_STALE = 600.0
 
 SEGMENT_RE = re.compile(r"^\[(\d{1,3}):(\d{2}):(\d{2})\.(\d{3}) --> (\d{1,3}):(\d{2}):(\d{2})\.(\d{3})\]\s*(.*)$", re.S)
 
@@ -177,8 +189,16 @@ def normalize_formats(formats) -> tuple[str, ...]:
 def output_base(path: str, partial: bool = False) -> tuple[str, str]:
     """(priečinok, základ mena): „reč.mp3“ → „reč“; čiastočný „reč (čiastočný)“."""
     folder, name = os.path.split(os.path.abspath(path))
-    stem = os.path.splitext(name)[0][:150] or "prepis"
+    stem = fit_stem(os.path.splitext(name)[0]) or "prepis"
     return folder, stem + (f" ({PARTIAL_WORD})" if partial else "")
+
+
+def fit_stem(stem: str, limit: int = MAX_STEM_BYTES) -> str:
+    """Skráti základ mena na `limit` BAJTOV UTF-8 (nikdy v strede znaku), aby aj „<základ> (čiastočný) 2.srt“ vošlo do 255 bajtov."""
+    raw = stem.encode("utf-8", "surrogateescape")
+    if len(raw) <= limit:
+        return stem
+    return raw[:limit].decode("utf-8", "ignore").rstrip(" .")
 
 
 def write_output(folder: str, base: str, ext: str, text: str) -> str:
@@ -265,7 +285,7 @@ def installed_models(extra: list[str] | None = None) -> list[str]:
             continue
         for name in names:
             path = os.path.join(folder, name)
-            if name.startswith("ggml-") and name.endswith(".bin") and path not in found and is_regular(path):
+            if name.startswith("ggml-") and name.endswith(".bin") and path not in found and is_regular(path) and is_ggml(path):
                 found.append(path)
     return found
 
@@ -326,8 +346,8 @@ def probe_duration(ffprobe: str | None, path: str, cancel=None) -> int | None:
     if not ffprobe:
         return None
     try:
-        code, out, _err = run_process([ffprobe, "-v", "error", "-protocol_whitelist", "file", "-show_entries", "format=duration",
-                                       "-of", "csv=p=0", "-i", path], os.path.dirname(path) or None, cancel, capture=True, timeout=30)
+        code, out, _err = run_process([ffprobe, "-v", "error", "-protocol_whitelist", "file", "-format_whitelist", FFPROBE_FORMATS, "-show_entries", "format=duration",
+                                       "-of", "csv=p=0", "-i", "file:" + os.path.abspath(path)], None, cancel, capture=True, timeout=30)
         seconds = float(out.strip().splitlines()[0]) if code == 0 and out.strip() else 0.0
     except (TranscribeError, ValueError, IndexError, OSError):
         return None
@@ -336,11 +356,15 @@ def probe_duration(ffprobe: str | None, path: str, cancel=None) -> int | None:
 
 # ---------------------------------------------------------------- bežiaci proces s limitmi
 
+def _signal_group(pid: int, sig: int) -> None:
+    with contextlib.suppress(OSError, ProcessLookupError):
+        os.killpg(pid, sig)
+
+
 def kill_group(proc: subprocess.Popen) -> None:
-    """Zabije celú skupinu procesov (whisper-cli aj to, čo spustil); POSIX: SIGTERM a po chvíli SIGKILL."""
-    if proc.poll() is not None and not ON_WINDOWS:
-        with contextlib.suppress(OSError, ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGKILL)   # po hlavnom procese mohli ostať potomkovia
+    """Zabije celú skupinu procesov (whisper-cli aj to, čo spustil); POSIX: SIGTERM a po chvíli SIGKILL. Už vyzdvihnutý (reaped)
+    proces sa nechá: jeho číslo mohol dostať cudzí proces."""
+    if proc.poll() is not None:
         return
     if ON_WINDOWS:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
@@ -349,19 +373,56 @@ def kill_group(proc: subprocess.Popen) -> None:
         with contextlib.suppress(OSError):
             proc.kill()
     else:
-        with contextlib.suppress(OSError, ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGTERM)
+        _signal_group(proc.pid, signal.SIGTERM)
         try:
             proc.wait(KILL_GRACE)
         except subprocess.TimeoutExpired:
             pass
-        with contextlib.suppress(OSError, ProcessLookupError):
-            os.killpg(proc.pid, signal.SIGKILL)
+        _signal_group(proc.pid, signal.SIGKILL)
     with contextlib.suppress(subprocess.SubprocessError, OSError):
         proc.wait(5)
 
 
-def _read_lines(stream, out: "queue.Queue", max_line: int) -> None:
+def _exited_unreaped(proc: subprocess.Popen, wait: bool) -> bool:
+    """POSIX: či hlavný proces skončil, BEZ vyzdvihnutia (číslo skupiny sa tak nemôže uvoľniť pre cudzí proces, kým ju zabíjame).
+    Bez `waitid` (alebo na Windowse) sa spolieha na poll()."""
+    if ON_WINDOWS or not hasattr(os, "waitid"):
+        return proc.poll() is not None
+    try:
+        flags = os.WEXITED | os.WNOWAIT | (0 if wait else os.WNOHANG)
+        return os.waitid(os.P_PID, proc.pid, flags) is not None
+    except (OSError, ChildProcessError):
+        return proc.poll() is not None
+
+
+SETPRIV = "/usr/bin/setpriv"
+
+
+def _parent_death_prefix() -> list[str]:
+    """Linux: predpona príkazu, po ktorej potomok dostane SIGKILL, keď zanikne rodič (tvrdé zabitie appky či `rscc`). Cez `setpriv`
+    (util-linux), nie cez `preexec_fn`: ten beží vo forknutom potomkovi viacvláknovej appky (hrozí uviaznutie na zámkoch) a nemal
+    kontrolu návratovej hodnoty. Bez `setpriv` (alebo mimo Linuxu) je prefix prázdny a spoliehame sa na vlastné zabíjanie skupiny
+    procesov (Stop, výnimka, časový limit, atexit)."""
+    if not sys.platform.startswith("linux"):
+        return []
+    if os.path.isfile(SETPRIV) and os.access(SETPRIV, os.X_OK):
+        return [SETPRIV, "--pdeathsig", "KILL", "--"]
+    return []
+
+
+class _Pending:
+    """Počet bajtov vo fronte riadkov: čitateľ čaká, kým sa fronta nevyprázdni (limit je v bajtoch, nielen v počte riadkov)."""
+
+    def __init__(self) -> None:
+        self.bytes = 0
+        self.lock = threading.Lock()
+
+    def add(self, count: int) -> None:
+        with self.lock:
+            self.bytes += count
+
+
+def _read_lines(stream, out: "queue.Queue", max_line: int, pending: "_Pending | None" = None, stop: "threading.Event | None" = None) -> None:
     try:
         while True:
             line = stream.readline(max_line + 1)
@@ -373,6 +434,10 @@ def _read_lines(stream, out: "queue.Queue", max_line: int) -> None:
                     if not rest or rest.endswith(b"\n"):
                         break
                 line = line[:max_line]
+            if pending is not None:
+                while pending.bytes > QUEUE_BYTES and not (stop and stop.is_set()):
+                    time.sleep(0.01)
+                pending.add(len(line))
             out.put(line)
     except (OSError, ValueError):
         pass
@@ -386,17 +451,21 @@ def run_process(argv: list[str], cwd: str | None, cancel, on_line: Callable[[byt
     stderr sa vráti. Stop (`cancel` je udalosť), výnimka (aj KeyboardInterrupt) aj časový limit zabijú celú skupinu.
     Vráti (kód, stdout pri capture, chvost stderr); pri Stop vyvolá Cancelled."""
     kwargs: dict = {}
+    name = os.path.basename(argv[0])
     if ON_WINDOWS:
         kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     else:
         kwargs["start_new_session"] = True
+        argv = _parent_death_prefix() + list(argv)
     try:
         proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=cwd, **kwargs)
     except OSError as error:
-        raise TranscribeError(f"{os.path.basename(argv[0])}: {error.strerror or error}") from None
+        raise TranscribeError(f"{name}: {error.strerror or error}") from None
     lines: queue.Queue = queue.Queue(maxsize=2000)
     errors: queue.Queue = queue.Queue(maxsize=200)
-    readers = [threading.Thread(target=_read_lines, args=(proc.stdout, lines, MAX_LINE), daemon=True),
+    pending = _Pending()
+    halt = threading.Event()
+    readers = [threading.Thread(target=_read_lines, args=(proc.stdout, lines, MAX_LINE, pending, halt), daemon=True),
                threading.Thread(target=_read_lines, args=(proc.stderr, errors, 1024), daemon=True)]
     for reader in readers:
         reader.start()
@@ -426,17 +495,29 @@ def run_process(argv: list[str], cwd: str | None, cancel, on_line: Callable[[byt
             try:
                 line = lines.get(timeout=0.1)
             except queue.Empty:
-                if proc.poll() is not None:   # proces skončil, ale rúru drží potomok: po chvíli sa nečaká a skupina sa zabije
+                if _exited_unreaped(proc, wait=False):   # proces skončil, ale rúru drží potomok: po chvíli sa nečaká a skupina sa zabije
                     exit_seen = exit_seen or time.monotonic()
                     if time.monotonic() - exit_seen > 1.0:
                         break
                 continue
             if line is None:
                 ended = True
-            elif capture:
-                captured.append(line.decode("utf-8", "replace"))
-            elif on_line is not None:
-                on_line(line)
+            else:
+                pending.add(-len(line))
+                if capture:
+                    captured.append(line.decode("utf-8", "replace"))
+                elif on_line is not None:
+                    on_line(line)
+        if not ON_WINDOWS:
+            while not _exited_unreaped(proc, wait=False):   # počká na koniec bez vyzdvihnutia (Stop a limit platia aj tu)…
+                if cancel is not None and cancel.is_set():
+                    kill_group(proc)
+                    raise Cancelled(T("Prepis zrušený."))
+                if deadline and time.monotonic() > deadline:
+                    kill_group(proc)
+                    raise TranscribeError(T("%s skončil s chybou %s") % (os.path.basename(argv[0]), "timeout"))
+                time.sleep(0.05)
+            _signal_group(proc.pid, signal.SIGKILL)     # …zabije potomkov, čo prežili hlavný proces (číslo skupiny je ešte naše)
         code = proc.wait()
         while not stderr_ended:   # po konci procesu doberie zvyšok chvosta stderr
             try:
@@ -451,11 +532,9 @@ def run_process(argv: list[str], cwd: str | None, cancel, on_line: Callable[[byt
         kill_group(proc)
         raise
     finally:
+        halt.set()
         if proc.poll() is None:
             kill_group(proc)
-        elif not ON_WINDOWS:
-            with contextlib.suppress(OSError, ProcessLookupError):
-                os.killpg(proc.pid, signal.SIGKILL)   # potomkovia, ktorí prežili hlavný proces
         for reader in readers:
             reader.join(2)
         for stream in (proc.stdout, proc.stderr):
@@ -574,6 +653,128 @@ def find_saved(base: str, source: str, model: str, language: str, translate: boo
     return {"segments": len(state["segments"]), "done_ms": state["segments"][-1][1], "duration_ms": state.get("duration_ms")}
 
 
+# ---------------------------------------------------------------- zámok zdroja a dočasné priečinky
+
+def lock_path(base: str, source: str) -> str:
+    key = hashlib.sha256(("lock\0" + os.path.abspath(source)).encode("utf-8", "surrogateescape")).hexdigest()[:40]
+    return os.path.join(base, "transcribe", f"{key}.lock")
+
+
+class SourceLock:
+    """Zámok na jeden zdrojový súbor (cez všetky modely a jazyky): naraz ho prepisuje najviac jedna úloha, či už z appky,
+    z `rscc transcribe` alebo z druhej inštancie. POSIX: flock (po páde procesu zámok zaniká sám, žiadny „zostatý“ zámok);
+    Windows: msvcrt.locking. Súbor zámku obsahuje pid len pre človeka."""
+
+    def __init__(self, base: str, source: str) -> None:
+        self.path = lock_path(base, source)
+        self.fd: int | None = None
+
+    def acquire(self) -> "SourceLock":
+        prepare_state_folder(os.path.dirname(self.path))
+        for _attempt in range(5):
+            try:
+                fd = os.open(self.path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            except OSError:
+                raise TranscribeError(T("Priečinok pre rozpracované prepisy nie je bezpečný: %s") % clean_text(os.path.dirname(self.path), 200)) from None
+            try:
+                if ON_WINDOWS:
+                    import msvcrt
+                    msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                os.close(fd)
+                raise TranscribeError(T("Tento súbor sa práve prepisuje inde.")) from None
+            if not ON_WINDOWS:   # súbor medzitým mohol byť zmazaný (iná úloha ho odstránila po skončení): zámok treba na tom, čo v priečinku je
+                try:
+                    if os.fstat(fd).st_ino != os.stat(self.path).st_ino:
+                        os.close(fd)
+                        continue
+                except OSError:
+                    os.close(fd)
+                    continue
+            self.fd = fd
+            with contextlib.suppress(OSError):
+                os.ftruncate(fd, 0)
+                os.write(fd, f"{os.getpid()}\n".encode())
+            return self
+        raise TranscribeError(T("Tento súbor sa práve prepisuje inde."))
+
+    def release(self) -> None:
+        fd, self.fd = self.fd, None
+        if fd is None:
+            return
+        if not ON_WINDOWS:
+            with contextlib.suppress(OSError):
+                os.remove(self.path)   # ešte pod zámkom: ďalší záujemca si vytvorí nový súbor
+        with contextlib.suppress(OSError):
+            os.close(fd)
+        if ON_WINDOWS:
+            with contextlib.suppress(OSError):
+                os.remove(self.path)
+
+    def __enter__(self) -> "SourceLock":
+        return self.acquire()
+
+    def __exit__(self, *_exc) -> None:
+        self.release()
+
+
+def make_work_dir() -> str:
+    """Súkromný (0700) pracovný priečinok; meno nesie pid, aby sa osirelé dali bezpečne rozpoznať."""
+    return tempfile.mkdtemp(prefix=f"{TEMP_PREFIX}{os.getpid()}-")
+
+
+def _pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if ON_WINDOWS:
+        try:
+            import ctypes
+            handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+            if handle:
+                ctypes.windll.kernel32.CloseHandle(handle)
+                return True
+        except (OSError, AttributeError):
+            return True
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def clean_stale_work_dirs(older_than: float = TEMP_STALE, temp: str | None = None) -> int:
+    """Zmaže osirelé `rsc-whisper-<pid>-*` v dočasnom priečinku: presné meno, náš používateľ, skutočný priečinok (nie odkaz),
+    pid už nebeží a priečinok je starší než 10 minút. Vráti počet zmazaných."""
+    folder = temp or tempfile.gettempdir()
+    removed = 0
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return 0
+    for name in names:
+        match = re.fullmatch(re.escape(TEMP_PREFIX) + r"(\d{1,10})-[A-Za-z0-9_]{4,12}", name)
+        if not match:
+            continue
+        path = os.path.join(folder, name)
+        try:
+            info = os.lstat(path)
+            if not stat.S_ISDIR(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()):
+                continue
+            if time.time() - info.st_mtime < older_than or _pid_alive(int(match.group(1))):
+                continue
+            shutil.rmtree(path, ignore_errors=True)
+            removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 # ---------------------------------------------------------------- úloha
 
 class Job:
@@ -603,6 +804,9 @@ class Job:
         self.stderr_tail = ""
         self.last_save = 0.0
         self.dirty = False
+        self.folder_ok = False
+        self.noise_lines = 0
+        self.noise_bytes = 0
 
     # --- kontroly pred behom
     def check_source(self) -> None:
@@ -630,6 +834,7 @@ class Job:
                 raise TranscribeError(T("Pre tento súbor, model a jazyk nie je uložený rozpracovaný prepis."))
             return
         prepare_state_folder(os.path.dirname(self.state_file))
+        self.folder_ok = True
         if not self.resume:
             return
         if not os.path.lexists(self.state_file):
@@ -653,9 +858,36 @@ class Job:
 
     def save(self, sync: bool = False) -> None:
         if self.state_file and self.segments:
-            prepare_state_folder(os.path.dirname(self.state_file))
+            if not self.folder_ok:   # priečinok sa overuje raz za úlohu, nie pri každom segmente
+                prepare_state_folder(os.path.dirname(self.state_file))
+                self.folder_ok = True
             save_state(self.state(), self.state_file, sync)
+        self.last_save = time.monotonic()
         self.dirty = False
+
+    def save_soon(self) -> None:
+        """Zápis stavu po segmente je najviac raz za SAVE_EVERY; Stop, chyba, SIGTERM aj koniec ukladajú hneď (`save(sync=True)`)."""
+        if time.monotonic() - self.last_save >= SAVE_EVERY:
+            self.save()
+        else:
+            self.dirty = True
+
+    def limit_ms(self, after_ms: int) -> int:
+        """Najneskorší prijateľný koniec segmentu: dĺžka média + rezerva, bez dĺžky len rozumný skok za doterajší koniec."""
+        return self.duration_ms + DURATION_MARGIN if self.duration_ms else after_ms + UNKNOWN_JUMP
+
+    def trim_implausible(self) -> bool:
+        """Z uloženého stavu odstráni segmenty od prvého, ktorého koniec je nemožný (výmysel whisperu, napr. 399 h pri 10 minútach);
+        inak by otrávil pokračovanie."""
+        previous = 0
+        for index, (_start, end, _text) in enumerate(self.segments):
+            if end > self.limit_ms(previous):
+                del self.segments[index:]
+                self.total_chars = sum(len(t) for _s, _e, t in self.segments)
+                self.dirty = True
+                return True
+            previous = end
+        return False
 
     def discard_state(self) -> None:
         if self.state_file:
@@ -676,12 +908,14 @@ class Job:
         """Pridá hotový segment (a uloží stav). Segmenty, ktoré nesedia za koniec doterajšieho prepisu, sa zahodia."""
         if self.segments and (end <= self.done_ms or start < self.done_ms - 200):
             return False
+        if end > self.limit_ms(self.done_ms):   # výmysel whisperu (čas ďaleko za koncom média) sa nepripustí
+            return False
         if len(self.segments) >= MAX_SEGMENTS or self.total_chars + len(text) > MAX_TOTAL_CHARS:
             raise TranscribeError(T("Prepis je príliš dlhý."))
         start = max(start, self.done_ms)
         self.segments.append((start, end, text))
         self.total_chars += len(text)
-        self.save()
+        self.save_soon()
         if self.on_segment:
             self.on_segment(len(self.segments) - 1, start, end, text)
         if self.on_progress:
@@ -689,17 +923,26 @@ class Job:
         return True
 
     def run(self, cancel: threading.Event | None = None) -> list[str]:
-        """Prepíše (alebo dokončí) súbor a zapíše výstupy vedľa originálu; vráti ich cesty. Pri Stop, chybe aj prerušení ostane stav."""
+        """Prepíše (alebo dokončí) súbor a zapíše výstupy vedľa originálu; vráti ich cesty. Pri Stop, chybe aj prerušení ostane stav.
+        Jeden súbor naraz prepisuje najviac jedna úloha (zámok); druhý pokus dostane chybu."""
         self.check()
+        if not self.base:
+            return self.run_locked(cancel)
+        with SourceLock(self.base, self.path):
+            return self.run_locked(cancel)
+
+    def run_locked(self, cancel: threading.Event | None) -> list[str]:
         self.load()
+        if self.duration_ms is None:   # dĺžka originálu (aj pre pokračovanie): základ percent a kontroly nezmyselných časov
+            self.duration_ms = probe_duration(self.ffprobe, self.path, cancel)
+        self.trim_implausible()
         for index, (start, end, text) in enumerate(self.segments):   # už hotové segmenty sa najprv ohlásia (okno ich ukáže)
             if self.on_segment:
                 self.on_segment(index, start, end, text)
-        work = tempfile.mkdtemp(prefix="rsc-whisper-")   # 0700
+        clean_stale_work_dirs()
+        work = make_work_dir()   # 0700
         try:
             wav = self.prepare_audio(work, cancel)
-            if self.duration_ms is None:
-                self.duration_ms = probe_duration(self.ffprobe, wav, cancel)
             if self.on_progress:
                 self.on_progress(self.percent(), self.done_ms, self.duration_ms)
             argv = [self.cli, "-m", self.model, "-l", self.language, "-np"]
@@ -713,6 +956,11 @@ class Job:
                 parsed = parse_segment_line(raw)
                 if parsed:
                     self.add_segment(*parsed)
+                    return
+                self.noise_lines += 1   # iný výstup než segment je obmedzený (počet aj bajty), inak by whisper mohol zahltiť prepis
+                self.noise_bytes += len(raw)
+                if self.noise_lines > NOISE_LINES or self.noise_bytes > NOISE_BYTES:
+                    raise TranscribeError(T("%s skončil s chybou %s") % (os.path.basename(self.cli), "output limit"))
             try:
                 code, _out, self.stderr_tail = run_process(argv, work, cancel, on_line=line)
             except BaseException:
@@ -736,24 +984,16 @@ class Job:
         return made
 
     def prepare_audio(self, work: str, cancel) -> str:
-        """Súbor, ktorý dostane whisper-cli: kópia (odkaz) s pevným bezpečným menom, iné než WAV cez ffmpeg na WAV 16 kHz mono."""
+        """Súbor pre whisper-cli: WAV sa číta priamo z originálu (nikdy sa nekopíruje), iné formáty prevedie ffmpeg na WAV 16 kHz mono.
+        Cesta je vždy absolútna (nezačína „-“), ffmpeg ju dostane ako „file:<cesta>“, takže z mena súboru nevznikne žiadna voľba."""
         ext = os.path.splitext(self.path)[1].lower()
-        safe = os.path.join(work, "input" + (ext if re.fullmatch(r"\.[a-z0-9]{1,5}", ext) else ".bin"))
-        for link in (os.symlink, os.link, shutil.copyfile):
-            try:
-                link(self.path, safe)
-                break
-            except OSError:
-                continue
-        else:
-            raise TranscribeError(T("Súbor sa nedá prečítať: %s") % clean_text(os.path.basename(self.path), 60))
         if ext == ".wav":
-            return safe
+            return self.path
         if not self.ffmpeg:
             raise TranscribeError(T("Na prepis formátu „%s“ cez whisper.cpp treba ffmpeg, alebo použite súbor WAV.") % clean_text(ext[1:], 10))
         wav = os.path.join(work, "audio.wav")
         code, _out, err = run_process([self.ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
-                                       "-i", safe, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], work, cancel)
+                                       "-format_whitelist", FFPROBE_FORMATS, "-i", "file:" + self.path, "-vn", "-ar", "16000", "-ac", "1", "-c:a", "pcm_s16le", wav], work, cancel)
         if code != 0 or not os.path.isfile(wav):
             last = (err.strip().splitlines() or [""])[-1]
             raise TranscribeError(T("%s skončil s chybou %s") % ("ffmpeg", code) + (": " + clean_text(last, 200) if last else ""))
@@ -772,6 +1012,12 @@ class Job:
     def save_partial(self, formats=("txt",)) -> list[str]:
         """Doterajší prepis ako „meno (čiastočný).txt“ (a srt/vtt); stav ostáva, dá sa pokračovať."""
         self.check_source()
+        if self.base:
+            with SourceLock(self.base, self.path):
+                return self.partial_locked(formats)
+        return self.partial_locked(formats)
+
+    def partial_locked(self, formats) -> list[str]:
         self.load_for_partial()
         return self.write_outputs(formats, partial=True)
 

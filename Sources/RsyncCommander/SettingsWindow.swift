@@ -408,10 +408,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
         window.makeKeyAndOrderFront(nil)
     }
 
-    func showAI(api: Bool = false, translate: Bool = false) {
+    func showAI(api: Bool = false, translate: Bool = false, whisper: Bool = false) {
         tabs.selectTabViewItem(withIdentifier: "aiTabs")
         for tabView in innerTabs where tabView.indexOfTabViewItem(withIdentifier: "ai") != NSNotFound {
-            tabView.selectTabViewItem(withIdentifier: translate ? "translate" : api || AIAPI.enabled ? "aiapi" : "ai")
+            tabView.selectTabViewItem(withIdentifier: translate ? "translate" : whisper ? "whisper" : api || AIAPI.enabled ? "aiapi" : "ai")
         }
         show()
     }

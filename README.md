@@ -97,12 +97,16 @@ sudo apt update && sudo apt install rsync-commander
 **Windows** (10 or 11, 64-bit): download `rsync-commander-<version>-windows-x64-setup.exe` from the
 [releases page](https://github.com/Lacike007/rsync-commander/releases/latest) and run it (no administrator rights needed).
 
+**Windows on ARM** (ARM64, e.g. Snapdragon laptops): download `rsync-commander-<version>-windows-arm64-setup.exe` instead – a native build (portable: `…-windows-arm64-portable.zip`, `…-windows-arm64-cli-portable.zip`). The bundled rsync, ssh and bsdtar are x64 programs that Windows runs emulated. The x64 installer also works on ARM.
+
 **Portable** (Windows and Linux, nothing to install – also from a USB stick): unpack
 `rsync-commander-<version>-windows-x64-portable.zip` or `rsync-commander-<version>-linux-x86_64-portable.tar.gz` and
 start `Rsync Commander.exe` or `./rsync-commander`. Settings, favorites and logs stay in the `data` folder next to it,
 saved server passwords are off by default, and favorites on the stick still work when it gets another drive letter.
 Windows SmartScreen warns about the unsigned program the first time (More info → Run anyway). The Mac zip runs from
 anywhere already. For the terminal only (rscc with its two panes, no window), smaller: `…-windows-x64-cli-portable.zip` and `…-linux-x86_64-cli-portable.tar.gz`. Details: `portable.txt` in the archive.
+
+**AppImage** (Linux x86_64, one file, brings its own Python and Qt): `chmod +x rsync-commander-<version>-linux-x86_64.AppImage && ./rsync-commander-<version>-linux-x86_64.AppImage` – needs rsync and ssh from your system and FUSE (or `--appimage-extract-and-run`); see [docs/INSTALL.md](docs/INSTALL.md#appimage-linux-x86_64).
 
 More: **[docs/INSTALL.md](docs/INSTALL.md)** – requirements, other Linux distributions, building from source.
 

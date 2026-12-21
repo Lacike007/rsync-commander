@@ -55,6 +55,17 @@ jobs:
           retention-days: 1
       - name: Package (deb rsync-commander-cli + rsync-commander, tar.gz)
         run: ./scripts/linux/package.sh
+      # AppImage (jeden súbor s Pythonom a Qt) z rovnakého jadra a na najstaršom podporovanom základe (Ubuntu 24.04, glibc 2.39).
+      # Runtime a Python sa sťahujú len z pripnutých adries s overeným SHA-256; kým nie je pripnutý Python (TODO v
+      # scripts/linux/appimage.sh), krok sa preskočí a súbor vo vydaní nebude.
+      - name: AppImage
+        run: |
+          if grep -q '^PYTHON_SHA256=""' scripts/linux/appimage.sh; then
+            echo "::notice::AppImage sa nezostavil: Python nie je pripnutý (scripts/linux/appimage.sh)"
+            exit 0
+          fi
+          apt-get install -y --no-install-recommends squashfs-tools curl ca-certificates
+          ./scripts/linux/appimage.sh --fetch-tools --fetch-python
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: rsync-commander-linux-packages
@@ -157,6 +168,146 @@ jobs:
             dist/*windows*setup.exe
             dist/*windows*portable.zip
             dist/rsync-commander-windows-packages.txt
+          retention-days: 1
+      - name: Tests with the bundled tools
+        shell: pwsh
+        run: ./scripts/windows/test.ps1
+      - name: Window self-test on Windows
+        shell: pwsh
+        run: |
+          $env:PYTHONUTF8 = "1"
+          $env:QT_QPA_PLATFORM = "offscreen"
+          $env:RSYNCCOMMANDER_ENGINE = (Resolve-Path build\windows\RsyncCommander\RsyncCommander.exe).Path
+          $env:RSC_TOOLS_DIR = (Resolve-Path build\windows\RsyncCommander\tools\usr\bin).Path
+          python linux\qt_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # „Prepísať a zmazať“ (rsc_shred.py) na NTFS.
+          python linux\shred_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # „Vymazať“ a „Premenovať“ USB kľúč (rsc_wipe.py, rsc_label.py): čisté testy s predstieranými zariadeniami, nič sa nezapisuje.
+          python linux\wipe_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python linux\label_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Informácie o súbore (rsc_info.py): EXIF, ffprobe, počítanie priečinka.
+          python linux\info_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Poslať do TV (rsc_cast.py): predstieraný DLNA prehrávač a Chromecast na 127.0.0.1, nič nejde do siete.
+          python linux\cast_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Prepis reči (rsc_transcribe.py): čistá časť (segmenty, výstupy srt/vtt, nepriateľský text); beh s falošným whisper-cli je len na POSIX.
+          python linux\transcribe_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # rscc v termináli: príkazy bez rozhrania aj dvojpanelové rozhranie (Textual je nainštalovaný vyššie).
+          python linux\rscc_selftest.py
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          python linux\rscc_tui_selftest.py
+
+  # Natívny Windows ARM64 (rovnaké kroky ako `windows`). NEOVERENÉ v CI (beh sa dal skúsiť len ručne v ARM64 VM):
+  # nepodporuje ho každá akcia a obraz windows-11-arm nemusí mať všetko ako windows-2022. MSYS2 má pre ARM64 len
+  # x64 prostredie MSYS (rsync, ssh a bsdtar sú x64 programy, na ARM64 ich Windows emuluje), preto setup-msys2
+  # beží s msystem MSYS ako v úlohe `windows`.
+  windows-arm64:
+    runs-on: windows-11-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: compnerd/gha-setup-swift@57fe462cd3c7b05ae8fcff79b00719312e305257  # main, 2026-10-29 (pinned)
+        with:
+          branch: swift-6.4.3-release
+          tag: 6.4.3-RELEASE
+          build_arch: arm64
+      - name: Build the engine
+        shell: pwsh
+        run: |
+          swift --version
+          swift build -c release 2>&1 | Tee-Object build.log
+          if ($LASTEXITCODE -ne 0) { Select-String -Path build.log -Pattern "error:" | Select-Object -First 80; exit 1 }
+      # Zrkadlá MSYS2 občas nedostupné (17. 12. 2026 zhodilo celý beh): pri zlyhaní ešte raz po minúte.
+      - id: msys2
+        continue-on-error: true
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c  # v2.34.0
+        with:
+          msystem: MSYS
+          # Vždy najnovšie balíky MSYS2 (aj runtime): pribalený rsync a ssh tak majú opravy z posledného vydania.
+          update: true
+          install: rsync openssh libarchive
+      - name: Wait before retrying MSYS2
+        if: steps.msys2.outcome == 'failure'
+        shell: pwsh
+        run: Start-Sleep -Seconds 60
+      - if: steps.msys2.outcome == 'failure'
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c  # v2.34.0
+        with:
+          msystem: MSYS
+          update: true
+          install: rsync openssh libarchive
+      - name: Bundle rsync, ssh and bsdtar from MSYS2
+        shell: msys2 {0}
+        run: sh scripts/windows/bundle-tools.sh build/windows/tools
+      - name: Package the engine with the Swift runtime and the tools
+        shell: pwsh
+        run: |
+          $out = "build\windows\RsyncCommander"
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item .build\release\RsyncCommander.exe $out
+          # Knižnice Swiftu, ktoré jadro potrebuje (swiftCore, Foundation, dispatch…), ležia vedľa swiftCore.dll.
+          $runtime = Split-Path (Get-Command swiftCore.dll).Source
+          Copy-Item "$runtime\*.dll" $out
+          # Knižnice runtime, ktoré jadro nenačíta (rozbor importov PE; testy nižšie bežia s týmto orezaným balíkom):
+          # ladenie a nástroje Swiftu, XML, Distributed, RegexBuilder, Differentiation, časti VC++ pre iné jazykové prvky.
+          foreach ($unused in "swiftRemoteMirror.dll", "swift_Differentiation.dll", "swiftSwiftOnoneSupport.dll",
+                              "swiftDistributed.dll", "swiftRegexBuilder.dll", "swift_Builtin_float.dll", "swift_Volatile.dll",
+                              "FoundationXML.dll", "swiftRuntime.dll", "msvcp140_1.dll", "msvcp140_2.dll",
+                              "msvcp140_atomic_wait.dll", "msvcp140_codecvt_ids.dll", "vcruntime140_threads.dll",
+                              "concrt140.dll", "vccorlib140.dll") {
+            Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $out $unused)
+          }
+          Copy-Item -Recurse build\windows\tools $out
+          Copy-Item scripts\windows\test.ps1 $out
+          # Skúška mimo prostredia so Swiftom: balík musí bežať sám.
+          $env:PATH = "C:\Windows\System32;C:\Windows"
+          & "$out\RsyncCommander.exe" --path-selftest | Select-Object -Last 1
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: rsynccommander-windows-arm64
+          path: build/windows/RsyncCommander
+          retention-days: 1
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
+        with:
+          python-version: "3.12"
+          architecture: arm64
+      - name: Python packages for the window and the installer
+        shell: pwsh
+        run: |
+          # Pevné verzie s hashmi (aj tranzitívne): z tohto behu vzniká podpísaný inštalátor pre aktualizácie.
+          # Zmena verzií: packaging/windows/requirements.in + python3 scripts/windows/pin-requirements.py
+          python -c "import platform; print(platform.machine())"
+          python -c "import platform, sys; sys.exit(0 if platform.machine().lower() == 'arm64' else 1)"
+          if ($LASTEXITCODE -ne 0) { Write-Error "Python nie je ARM64 – balík by nebol natívny."; exit 1 }
+          python -m pip install --quiet --require-hashes -r packaging/windows/requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          # Textual pre dvojpanelové rozhranie rscc.exe (pevné verzie: packaging/tui/requirements.in)
+          python -m pip install --quiet --require-hashes -r packaging/tui/requirements.txt
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      # Inštalátor sa balí PRED dlhými testami (~75 min), aby sa dal stiahnuť a skúšať vo VM hneď. Do vydania
+      # však smie ísť len z behu, ktorý je celý zelený.
+      - name: Package the app and the installer
+        shell: pwsh
+        run: |
+          ./scripts/windows/package.ps1 -Engine build\windows\RsyncCommander -Arch arm64
+          # Zoznam pribalených balíkov MSYS2 ide do vydania; podľa neho týždenná kontrola hľadá CVE.
+          Copy-Item build\windows\RsyncCommander\tools\VERSIONS.txt dist\rsync-commander-windows-arm64-packages.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: rsync-commander-windows-arm64-setup
+          path: |
+            dist/*windows*setup.exe
+            dist/*windows*portable.zip
+            dist/rsync-commander-windows-arm64-packages.txt
           retention-days: 1
       - name: Tests with the bundled tools
         shell: pwsh

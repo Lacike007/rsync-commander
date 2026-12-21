@@ -39,6 +39,8 @@ enum ToolUpdates {
              minimum: nil, reason: nil, downloadURL: "https://www.7-zip.org/download.html", caskName: nil),
         Spec(name: "LibreOffice", versionArgs: [], pattern: #"(\d+(?:\.\d+)+)"#,
              minimum: nil, reason: nil, downloadURL: "https://www.libreoffice.org/download/download-libreoffice/", caskName: "libreoffice"),
+        Spec(name: "rclone", versionArgs: ["version"], pattern: #"(?m)^rclone\s+v?(\d+(?:\.\d+)+)"#,
+             minimum: [1, 65], reason: nil, downloadURL: "https://rclone.org/downloads/", caskName: nil),
         Spec(name: "MKVToolNix", versionArgs: ["--version"], pattern: #"\bv(\d+(?:\.\d+)+)"#,
              minimum: nil, reason: nil, downloadURL: "https://mkvtoolnix.download/downloads.html", caskName: nil),
     ]
@@ -148,21 +150,30 @@ enum ToolUpdates {
     }
 
     private static func runInTerminal(_ command: [String], title: String) {
-        let quoted = command.map { RsyncCommand.shellQuote($0) }.joined(separator: " ")
+        runInTerminal([command], title: title, install: false)
+    }
+
+    /// Viditeľne v Termináli: každý príkaz sa vypíše a spustí po druhom; zlyhanie prvého zastaví ostatné. `install`: iné hlásenia.
+    static func runInTerminal(_ commands: [[String]], title: String, install: Bool) {
+        let quoted = commands.map { $0.map { RsyncCommand.shellQuote($0) }.joined(separator: " ") }
+        let head = install ? L("Rsync Commander – inštalácia") : L("Rsync Commander – aktualizácia")
+        let done = install ? L("Hotovo. Vráťte sa do Rsync Commandera a dajte Obnoviť.") : L("Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.")
+        let failed = install ? L("Inštalácia zlyhala.") : L("Aktualizácia zlyhala.")
+        let shown = quoted.map { "echo " + RsyncCommand.shellQuote($0) }.joined(separator: "\n")
         let script = """
         #!/bin/zsh
         rm -f -- "$0"
         clear
-        echo \(RsyncCommand.shellQuote(L("Rsync Commander – aktualizácia") + ": " + title))
+        echo \(RsyncCommand.shellQuote(head + ": " + title))
         echo
-        echo \(RsyncCommand.shellQuote(quoted))
+        \(shown)
         echo
-        if \(quoted); then
+        if \(quoted.joined(separator: " && ")); then
           echo
-          echo \(RsyncCommand.shellQuote(L("Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.")))
+          echo \(RsyncCommand.shellQuote(done))
         else
           echo
-          echo \(RsyncCommand.shellQuote(L("Aktualizácia zlyhala.")))
+          echo \(RsyncCommand.shellQuote(failed))
         fi
         """
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("rsync-commander-update-\(UUID().uuidString).command")
@@ -195,6 +206,7 @@ enum ToolUpdates {
         check("ffmpeg", parseVersion("ffmpeg version 7.1.1 Copyright (c)", pattern: spec(named: "ffmpeg")!.pattern) == [7, 1, 1])
         check("ffmpeg git build", parseVersion("ffmpeg version n6.0 Copyright", pattern: spec(named: "ffmpeg")!.pattern) == [6, 0])
         check("7zz", parseVersion("\n7-Zip (z) 24.08 (arm64) : Copyright (c) 1999-2024", pattern: spec(named: "7-Zip")!.pattern) == [24, 8])
+        check("rclone", parseVersion("rclone v1.68.2\n- os/version: darwin 15.2", pattern: spec(named: "rclone")!.pattern) == [1, 68, 2] && spec(named: "rclone")!.minimum == [1, 65])
         check("mkvmerge", parseVersion("mkvmerge v85.0 ('Shame For You') 64-bit", pattern: spec(named: "MKVToolNix")!.pattern) == [85, 0])
         check("plist version", parseVersion("24.8.2.1", pattern: spec(named: "LibreOffice")!.pattern) == [24, 8, 2, 1])
         check("garbage gives empty", parseVersion("nothing here", pattern: spec(named: "qpdf")!.pattern).isEmpty)

@@ -37,6 +37,7 @@ Postupy pre bežné úlohy, krok za krokom.
 - [AI: Claude, ChatGPT, Gemini, Copilot a AI agent](#ai-claude-chatgpt-gemini-copilot-a-ai-agent)
   - [Rsync Commander ako nástroj pre AI (MCP)](#rsync-commander-ako-nástroj-pre-ai-mcp)
 - [Otvoriť archív ako priečinok](#otvoriť-archív-ako-priečinok)
+- [Funkcie a doplnky](#funkcie-a-doplnky)
 - [Pomocné nástroje](#pomocné-nástroje)
 - [Premenovať viac položiek naraz](#premenovať-viac-položiek-naraz)
 - [Terminál v otvorenom priečinku](#terminál-v-otvorenom-priečinku)
@@ -596,7 +597,7 @@ Ako *Rýchle akcie* vo Finderi: označte súbory alebo priečinky (napríklad fo
   Windows: zostavenie z toho istého projektu) s modelom `ggml-*.bin` (napr. `ggml-large-v3-turbo-q5_0.bin` z
   https://huggingface.co/ggerganov/whisper.cpp do `~/.cache/whisper.cpp`, na Windowse `%LOCALAPPDATA%\whisper.cpp`;
   inú cestu určí `RSC_WHISPER_MODEL`), alebo OpenAI Whisper (`pip install openai-whisper`). Iné formáty než WAV
-  whisper.cpp dostane cez `ffmpeg`. Obe nástroje majú licenciu MIT a nie sú súčasťou appky. Prepis môže trvať minúty.
+  whisper.cpp dostane cez `ffmpeg`. whisper.cpp aj OpenAI Whisper majú licenciu MIT (ffmpeg LGPL/GPL); žiadny z nich nie je súčasťou appky. Prepis môže trvať minúty.
 
   **Windows, dve tlačidlá:** v **Nastavenia → AI → Prepis reči** tlačidlo **Nainštalovať whisper.cpp** stiahne
   pripnuté zostavenie whisper.cpp (vydanie b5907 z GitHubu, 22 MB pre x64, 4 MB pre ARM64; vyberie sa podľa
@@ -1053,7 +1054,9 @@ Na Linuxe a vo Windowse ide o príkaz `rscc mcp`. Na Macu potrebuje Python 3 (`b
 
 Komandér hovorí s čímkoľvek, čo počúva na `127.0.0.1:11434`, preto na počítači zdieľanom s inými používateľmi nechajte Ollamu bežať sami (inak by tam iný používateľ mohol spustiť falošný server); nič z počítača neodíde v oboch prípadoch.
 
-- **Formáty:** srt, vtt (čísla a časy ostanú), txt, md, docx, odt, epub (formátovanie ostane).
+- **Formáty:** srt, vtt (čísla a časy ostanú), txt, md, docx, odt, epub (formátovanie ostane) a tri nižšie.
+- **Titulky z filmu (mkv, webm):** **Preložiť…** na filme ukáže jeho stopy s titulkami a vy vyberiete jednu (predvolene prvá textová stopa v zdrojovom jazyku, inak prvá textová). Preložiť sa dajú textové stopy (SRT, ASS/SSA, WebVTT); obrazové titulky (PGS, VobSub) sú v zozname sivé s dôvodom „obrazové titulky sa nedajú preložiť“. Film sa len číta: stopa sa vyberie do súkromného priečinka prekladu. Výsledok vznikne vedľa filmu ako `Film.sk.srt` (`.vtt` pri WebVTT), pod týmto menom ho prehrávače ako VLC, mpv, Plex či Jellyfin načítajú samy; čiastočný výsledok je `Film (sk, čiastočný).srt`, ten sa schválne nenačíta. ASS/SSA sa prevedie na SRT: text a časy ostanú, štýly, polohy a efekty sa zahodia (upozorní na to poznámka). Treba MKVToolNix (`mkvmerge`, `mkvextract`); keď chýba, appka ponúkne doplnenie ako pri ostatných nástrojoch na filmy. Stop a pokračovanie fungujú pre každú stopu zvlášť (`rscc translate Film.mkv --tracks` ich vypíše, `--track N` vyberie jednu). Titulky z mp4/m4v sa nepodporujú.
+- **PDF a obrázky (png, jpg, tif, heic):** preloží sa text dokumentu a výsledok je textový súbor vedľa originálu, `meno (sk).txt` (nikdy nie preložené PDF); strany oddeľujú riadky `--- 2 ---`. Ak je v PDF textová vrstva, použije sa; skeny a obrázky prejdú rozpoznávaním textu systému (Vision v macOS, tesseract alebo Windows OCR inde). Limity: 500 strán, 200 MB na PDF, 100 MB na obrázok, 8 MB textu, 30 minút rozpoznávania; PDF zamknuté heslom treba najprv odomknúť. Samotné `rscc` číta textovú vrstvu cez pypdf alebo pdftotext a skeny cez tesseract.
 - **Výsledok:** nový súbor vedľa originálu, `meno (sk).prípona`; originál sa nikdy neprepíše a obsadené meno dostane číslo.
 - **Ollamu si nainštalujte sami** z [ollama.com](https://ollama.com) a potom stiahnite model, napríklad `ollama pull translategemma:12b`. Appka neinštaluje ani nesťahuje ani jedno.
 - **Použitie:** `rscc translate kniha.epub --to sk` (ďalej `--from`, `--tone formal|informal`, `--model`, `--json`). `rscc translate --status` ukáže, či Ollama beží, aké modely sú nainštalované, odporúčaný model podľa pamäte tohto počítača a krátku poznámku ku každému modelu.
@@ -1123,14 +1126,25 @@ klávesmi; riadok `..` navrchu z archívu vyjde.
   `brew install sevenzip`. Bez neho Enter na `.arj` otvorí súbor v jeho predvolenej aplikácii.
 - Do archívu vnútri archívu sa nevchádza; najprv ho skopírujte von.
 
+## Funkcie a doplnky
+
+Appka toho vie veľa a nemusíte používať všetko. **Pomocník → Funkcie a doplnky…** (na Macu aj v menu appky, v menu ikony v lište, ako tlačidlo v **Pomocných nástrojoch** a na poslednej karte tipov na začiatok) otvorí jedno okno s funkciami **zoradenými podľa toho, čo chcete robiť**: prepis reči na text, preklad súborov, nástroje PDF, filmy a titulky, dokumenty do PDF, archívy, posielanie do TV, rozpoznanie textu, fotky HEIC, USB kľúče a disky (Linux), sieťové disky a heslá (Linux) a asistent AI. Skupiny, ktoré na vašom systéme neexistujú (napr. fotky HEIC na Macu), sa nezobrazia.
+
+Každá skupina ukáže jednou vetou, čo vám dá, či je **pripravená**, alebo čo **chýba**, približnú veľkosť sťahovania tam, kde ju poznáme, a programy mimo appky, ktoré používa, s licenciou tam, kde ju projekt uvádza (žiadny nie je súčasťou appky). Potom:
+
+- **Nainštalovať** sa ukáže len tam, kde systém má bezpečný automatický spôsob, ktorý appka už používa: Homebrew v Termináli na Macu, winget v okne konzoly (a inštalátor whisper.cpp v Nastaveniach) na Windowse, okno systému na heslo s `apt` na Linuxe. Najprv ukáže **presný príkaz**; nič sa nenainštaluje bez vášho potvrdenia.
+- **Ako na to ručne** vypíše ten istý príkaz (alebo stránku samotného programu, len https) pre každú chýbajúcu časť. Modely (prepis reči, preklad) sa nikdy nesťahujú potichu: **Nastavenia modelu…** vedie na kartu Nastavení, kde si ich vyberiete a stiahnete.
+- **Zobrazovať v ponukách** (pri skupinách s položkami v ponukách) vypne položky ponúk a rýchle akcie tejto skupiny – sú skryté, nielen zašednuté – takže appka je jednoduchšia. Nastavenie sa ukladá pre tento počítač; v tomto okne ho kedykoľvek zapnete späť.
+
+Inštalátor pre Windows má stránku **Čo chcete používať?** s tými istými skupinami (predvolene všetko zaškrtnuté). Inštalátor nič navyše neinštaluje: len si zapamätá výber; pri prvom spustení appka skryje nezaškrtnuté skupiny z ponúk a ak ste niečo vynechali, otvorí toto okno s vyznačeným výberom. Tichá inštalácia, jednoklikové aktualizovanie a winget stránku nezobrazia a vaše nastavenia nikdy nezmenia.
+
 ## Pomocné nástroje
 
 **Pomocné nástroje…** v menu appky, v menu ikony v lište a v Nastaveniach vypíšu nástroje,
 na ktorých appka stojí – rsync, ssh, tar, 7-Zip, Homebrew – a voliteľné (LibreOffice, MKVToolNix pre zvukové stopy a titulky v MKV, Ghostscript na zmenšenie PDF, qpdf na Linuxe, whisper.cpp a ffmpeg pre
 prepis reči; na Linuxe aj udisks2, exfatprogs, dosfstools a ntfs-3g pre vymazanie alebo premenovanie kľúča, karty či externého disku) s tým, na čo ktorý je, či je
 nainštalovaný a akým príkazom sa doplní. Voliteľné nástroje appka nepribaľuje – použije ich, len keď sú nainštalované. Príkaz spustite v Termináli a stlačte
-**Skontrolovať znova**. Okno sa raz, pri prvom spustení, otvorí samo, ak niečo odporúčané
-chýba.
+**Skontrolovať znova**. Okno sa raz, pri prvom spustení, otvorí samo, len ak chýba rsync alebo ssh alebo je príliš slabý; všetko voliteľné sa vyberá vo [Funkciách a doplnkoch](#funkcie-a-doplnky).
 
 Pri každom nainštalovanom nástroji je aj jeho **verzia**. Nástroj pod najnižšou verziou, s ktorou appka vie pracovať
 (napr. Ghostscript pod 10.03.1, ktorý má známe diery v bezpečnom režime), sa označí ako príliš starý. Tlačidlo
@@ -1216,6 +1230,16 @@ Funguje s televízormi a projektormi, ktoré rozumejú DLNA/UPnP, a s Chromecast
 6. Keď skončíte, stlačte **Stop**. Dovtedy počítač súbory podáva a ostáva zobudený; po Stop už nič nepočúva.
 
 Systém sa môže opýtať na povolenie prichádzajúcich spojení (Mac: pre Python; Windows: pre aplikáciu). Povoľte ho, inak si TV súbor nevie vziať. Na Macu si posielanie vyžaduje Python 3 (`brew install python` alebo `xcode-select --install`).
+
+### Čo robí „Previesť pre TV“ pri Chromecaste
+
+Chromecast prehrá oveľa menej než DLNA televízor, preto aplikácia prevedie to, čo neprehrá. Prevedený obraz je vždy **H.264 High, 8-bit, najviac 1920×1080** (menšie videá sa nezväčšujú, 4K filmy sa zmenšia; nad 60 snímok za sekundu sa frekvencia obmedzí, pri 4K zdroji na 30) so zvukom **AAC stereo**; vyžaduje ffmpeg. 4K HDR film (HDR10, Dolby Vision, HLG) sa zmení na bežný SDR obraz (BT.709). Modely Chromecastu, o ktorých vieme, že zvládnu 4K (Ultra, Google TV), môžu dostať súbor H.264/HEVC v MP4 bez zmeny, ale prevedené súbory sú vždy bezpečné 1080p a neznámy model sa berie ako obyčajný Chromecast. Aplikácia najprv zmeria rýchlosť; ak by prevod bol pomalší než prehrávanie, zvolí rýchlejšie nastavenie (na Macu aj hardvérový kodér) a povie to v stavovom riadku. Ak ffmpegu chýba filter `zscale`, môžu byť farby HDR filmov o niečo menej presné (stavový riadok to povie). Posiela sa prvá zvuková stopa; titulky sa do obrazu nevypaľujú.
+
+Ak zariadenie súbor odmietne, okno ukáže „Zariadenie súbor odmietlo“, čo sa skúšalo a čo robiť. Textový log každého posielania (zariadenie, názov súboru, rozhodnutie s argumentmi ffmpegu, zmeny stavu, chyby; nikdy adresy s tokenom) sa ukladá, jeden súbor na posielanie, ostáva posledných 20:
+
+- Mac: `~/Library/Logs/RsyncCommander/cast/`
+- Linux: `~/.local/state/rsynccommander/logs/cast/`
+- Windows: `%LOCALAPPDATA%\Rsync Commander\Logs\cast\`
 
 ### Projektor bez siete
 
@@ -1485,6 +1509,64 @@ našli rozdiel, kód `4`, že sa nepodarilo spojiť so serverom.
 
 **Bezpečnosť.** Názvy súborov, cesty a hlásenia zo servera alebo z jadra sa vypisujú s riadiacimi znakmi
 nahradenými zápisom `\xNN`, takže zlomyseľne pomenovaný súbor nemôže ovládať váš terminál.
+
+## Cloudové úložiská (rclone)
+
+Rsync Commander vie pracovať s cloudovými úložiskami cez [rclone](https://rclone.org) (licencia MIT). rclone je **voliteľný vonkajší nástroj**: appka ho nepribaľuje, nainštalujete si ho sami (macOS: `brew install rclone`; Windows: `winget install Rclone.Rclone`; Linux: správca balíkov alebo rclone.org), verzia 1.65 alebo novšia. Služby: S3 (akákoľvek služba kompatibilná s S3), OneDrive, Dropbox, Google Drive a Proton Drive (**experimentálne**: rclone má tento modul v beta verzii).
+
+Appka má **vlastnú konfiguráciu rclone**, oddelenú od vášho `rclone.conf`. Je zašifrovaná rclone; náhodné heslo k nej je v kľúčenke systému (Kľúčenka, Secret Service, Správca poverení) a rclone ho dostane len v prostredí potomka, nikdy v argumentoch ani v logu. Prihlasujete sa vždy vy sami, v prehliadači: appka heslo nevidí. Aplikácie s AI pripojené cez `rscc mcp` do cloudu nemajú prístup.
+
+### V okne (Linux, Windows a macOS)
+
+Na Macu je to isté okno v ponuke **Panel → Cloudové úložisko…** (vedľa *Pripojiť sa k serveru…*); na Linuxe a vo Windows je to **Súbor → Cloudové úložisko…**. V appke pre Mac má panel v cloude aj vlastnú ponuku pravého tlačidla (Otvoriť, Kopírovať do druhého panela (F5), Nový priečinok, Premenovať, Zmazať, Obnoviť), polia s tajomstvom sú zakryté a po odoslaní sa vyprázdnia a ukončenie appky počas prenosu do cloudu sa najprv opýta a potom rclone čisto zastaví. Ak rclone chýba, **Panel → Cloudové úložisko…** to vysvetlí a okno **Pomocné nástroje** ukazuje rclone s verziou a tlačidlom **Aktualizovať**.
+
+**Súbor → Cloudové úložisko…** ukáže nastavené úložiská (názov a služba). **Pridať…** sa opýta na službu (S3, OneDrive, Dropbox, Google Drive, Proton Drive – posledná je označená ako *experimentálne*), na **názov** úložiska a na údaje služby:
+
+- **S3:** poskytovateľ, adresa servera (endpoint), región, prístupový a tajný kľúč (tajný kľúč je zakrytý a pole sa po odoslaní vyprázdni).
+- **OneDrive, Dropbox:** netreba nič (voliteľne vlastný client_id a client_secret). Appka ukáže *Prihláste sa v prehliadači…* a odkaz na prihlásenie otvorí vo vašom prehliadači; **Zastaviť** ho zruší a nič polovičné nezostane. Otvorí sa vždy len odkaz na tento počítač (`127.0.0.1` / `localhost`). Ak sa rclone opýta ešte niečo (napríklad ktorý disk OneDrivu), objaví sa okno s výberom.
+- **Google Drive:** treba vlastný client_id a client_secret (pozri nižšie); v okne je tlačidlo, ktoré otvorí Google Cloud Console.
+- **Proton Drive (experimentálne):** používateľ, heslo a prípadne kód dvojfázového overenia. rclone má tento modul v beta verzii; jediné kópie dôležitých súborov tam nedržte.
+
+Názov si volíte sami (písmená, číslice, `_` a `-`, 2 až 32 znakov); okno navrhne `onedrive`, `s3-2` a pod. a vetou povie, keď názov nie je platný alebo už existuje. **Odstrániť…** sa opýta na potvrdenie; súbory v cloude ostanú, odstráni sa len prístup appky. **Otvoriť v paneli** (alebo dvojklik) ukáže úložisko v aktívnom paneli.
+
+Ak rclone chýba, je príliš starý alebo nie je dôveryhodný, položka menu to vysvetlí, ukáže ako ho nainštalovať a má tlačidlo do **Pomocných nástrojov**, kde je rclone s verziou a tlačidlom **Aktualizovať**.
+
+**Ktorému rclone appka verí.** Appka spustí len taký rclone, ktorý nemohol nikto iný podhodiť. Na macOS a Linuxe musí súbor, každý priečinok nad ním (až po `/`) a každý odkaz na ceste patriť vám alebo rootovi a nikto iný nesmie môcť zapisovať do súboru ani do jeho priečinka (spoločný priečinok ako `/tmp` sa prijme len ako vyššia úroveň, nikdy ako priečinok, v ktorom rclone leží). Vo Windowse appka práva k súborom nevie prečítať, preto prijíma len miesta chránené predvolene: `%ProgramFiles%`, `%ProgramFiles(x86)%` a váš vlastný profil (`%LOCALAPPDATA%`, `%USERPROFILE%`, kam rclone dáva winget a Scoop). rclone v priečinku ako `C:\tools` sa neprijme; presuňte ho na jedno z týchto miest.
+
+**Obmedzenia.** Keď appku niekto tvrdo zabije (nezavrie), na Linuxe sa procesy rclone, ktoré spustila, skončia s ňou; na macOS sa bežiace kopírovanie skončí samo asi o sekundu neskôr, keď rclone zapíše ďalší riadok o priebehu do zatvorenej rúry (overené); vo Windowse môže dobehnúť do konca. Nečinné ovládacie rozhranie (rcd) ostane na macOS a vo Windowse do odhlásenia alebo reštartu – dostať sa k nemu dá len cez súkromný socket (Windows: lokálny port, overený podľa vlastníka procesu) a náhodné jednorazové prihlásenie. Názvy v cloude s `\` sa nezobrazujú (označovali by iný objekt) a miestny súbor s `\` v názve sa nenahrá: premenujte ho. Vo Windowse sa pri sťahovaní odmietnu názvy z cloudu, ktoré Windows uložiť nevie (`:`, `<>"|?*`, `CON`, `NUL`, `COM1`…, bodka alebo medzera na konci).
+
+### Práca v paneloch
+
+Úložisko je v paneli ako `cloud://názov/priečinok`; tú adresu môžete napísať aj do poľa s cestou. Výpis beží na pozadí a prejdením inam sa zahodí; ak sa úložisko nedá otvoriť, panel sa vráti tam, kde bol, a povie prečo. Pohyb, obnovenie, **Nový priečinok**, **Premenovať** a **Zmazať** fungujú ako na serveri (mazanie sa pýta na potvrdenie, je natrvalo a priečinok sa zmaže so všetkým, čo je v ňom). Voľné miesto sa ukáže tam, kde ho služba hlási.
+
+**F5** (alebo ťahanie) medzi cloudovým a miestnym panelom kopíruje oboma smermi. V okne **Prenosy** je to riadok s bajtmi, percentami a rýchlosťou a tlačidlom **Stop**; skončí vetou o overení: *overené kontrolným súčtom* alebo *overená len veľkosť – táto služba kontrolné súčty neposkytuje*. Nezhoda je chyba. Ak cieľ už obsahuje položku, appka sa opýta: **Prepísať**, **Preskočiť existujúce** alebo **Zrušiť** – nič sa neprepíše potichu. Naraz beží jeden cloudový prenos.
+
+Toto appka odmietne vetou (nikdy potichu): presun (F6), zrkadlenie a overenie, prenos medzi dvoma cloudmi a medzi cloudom a serverom, plánované a uložené prenosy, obľúbené s cloudovou cestou a archívy, rýchle akcie, náhľad, úpravy a preklad súborov v cloude. Súbory najprv skopírujte do tohto počítača. Cloudové miesta sa pri štarte appky neobnovujú.
+
+### V termináli
+
+`rscc cloud --help`; adresa z panela `cloud://názov/cesta` sa berie všade a v `rscc cloud` aj `názov:cesta`:
+
+    rscc cloud add s3 mybucket --provider Minio --endpoint https://s3.example.org --access-key AKIA…     # tajný kľúč sa opýta
+    rscc cloud add onedrive od                      # otvorí sa prehliadač, prihláste sa a povoľte prístup
+    rscc cloud ls od:Dokumenty
+    rscc cloud copy ~/Fotky/vylet.jpg od:Obrázky    # nahratie; potom sa porovnajú kontrolné súčty
+    rscc cloud copy od:Obrázky/vylet.jpg ~/Stiahnuté
+    rscc cloud mkdir|rename|delete …
+
+Po kopírovaní sa porovnajú kontrolné súčty, kde ich služba má. Kde ich nemá (alebo len pri niektorých súboroch), appka otvorene povie, že sa overila len veľkosť. Zatiaľ nie je: presun, zrkadlenie, kopírovanie medzi dvoma cloudmi a plánované cloudové prenosy.
+
+### Google Drive potrebuje vlastný client ID
+
+Spoločný client_id rclone od Googlu sa v roku 2026 ruší, takže každý používateľ potrebuje vlastný:
+
+1. Otvorte [Google Cloud Console](https://console.cloud.google.com/), vytvorte projekt (ľubovoľné meno).
+2. *APIs & Services → Library*: nájdite **Google Drive API** a zapnite ju.
+3. *APIs & Services → OAuth consent screen*: zvoľte *External*, vyplňte názov appky a svoj e-mail, pridajte seba ako *test user* (alebo appku publikujte, inak prihlásenie vyprší každých 7 dní).
+4. *Credentials → Create credentials → OAuth client ID*, typ **Desktop app**. Skopírujte client ID a client secret.
+5. V appke: *Súbor → Cloudové úložisko… → Pridať…* → Google Drive a vložte tie dve hodnoty. V termináli: `rscc cloud add drive gd --client-id … --client-secret …`.
+
+Client secret desktopovej aplikácie podľa Googlu nie je dôverný. Appka ho odovzdá rclone cez jeho overené ovládacie rozhranie, takže nie je v príkazovom riadku rclone; vidno ho len vtedy, ak ho napíšete do príkazu `rscc`, a to v riadku tohto príkazu.
 
 ## Keď niečo nejde
 

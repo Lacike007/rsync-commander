@@ -1,0 +1,1690 @@
+#!/usr/bin/env python3
+"""Test cloudu cez rclone (rsc_cloud.py, `rscc cloud`, `rscc cloud-serve`, odmietnutie v rscc mcp) bez siete.
+
+Hlavná časť používa FALOŠNÝ rclone (skript, ktorý zapisuje argumenty a prostredie a vracia pripravené odpovede): skladanie argumentov,
+čistenie prostredia, tajomstvo nikdy v argumentoch ani v logu, nepriateľské mená v lsjson, kontrola názvov zdrojov, zrušenie,
+výsledky overenia, práva konfiguračného súboru, protokol cloud-serve.
+
+Voliteľná časť (len keď existuje SKUTOČNÝ rclone; cesta v premennej RSC_TEST_RCLONE, inak sa hľadá `rclone` na zvyčajných miestach)
+robí celý okruh proti vlastnému S3 serveru rclone (`rclone serve s3` na 127.0.0.1 s testovacími kľúčmi v dočasnom priečinku).
+Nič sa nesťahuje ani neinštaluje; bez rclone sa táto časť preskočí a vypíše sa „skip“.
+
+    python3 linux/cloud_selftest.py
+"""
+from __future__ import annotations
+
+import io
+import json
+import os
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import rsc_cloud as rc  # noqa: E402
+
+failed = 0
+base = Path(tempfile.mkdtemp(prefix="rsc-cloud-"))
+os.chmod(base, 0o700)
+
+
+def check(ok: bool, what: str) -> None:
+    global failed
+    failed += 0 if ok else 1
+    print(("ok    " if ok else "FAIL  ") + what)
+
+
+FAKE = r'''#!__PY__
+import base64, http.server, json, os, shlex, subprocess, sys, time
+D = os.environ["FAKE_DIR"]
+argv = sys.argv[1:]
+def canned(name):
+    p = os.path.join(D, name + ".json")
+    return json.load(open(p)) if os.path.exists(p) else {}
+with open(os.path.join(D, "log.jsonl"), "a") as log:
+    env = {k: v for k, v in os.environ.items() if k.upper().startswith(("RCLONE_", "RSC_", "LD_", "DYLD_", "GODEBUG"))}
+    log.write(json.dumps({"argv": argv, "env": env, "cwd": os.getcwd(), "path": os.environ.get("PATH")}) + "\n")
+VALUED = {"--config", "--contimeout", "--timeout", "--retries", "--low-level-retries", "--password-command", "--rc-addr", "--rc-user",
+          "--stats", "--stats-log-level", "--files-from-raw", "--combined"}
+cmds, i = [], 0
+while i < len(argv):
+    a = argv[i]
+    if a == "--":
+        break
+    if a.startswith("--"):
+        i += 2 if a in VALUED else 1
+        continue
+    cmds.append(a); i += 1
+def opt(name):
+    return argv[argv.index(name) + 1] if name in argv else None
+rest = argv[argv.index("--") + 1:] if "--" in argv else []
+cfg = opt("--config")
+cmd = cmds[0] if cmds else ""
+state = canned("state")
+def finish(spec, default_out=""):
+    rc = spec.get("rc", 0)
+    for line in spec.get("err", []):
+        sys.stderr.write(line + "\n")
+    sys.stderr.flush()
+    sys.stdout.write(spec.get("out", default_out)); sys.stdout.flush()
+    sys.exit(rc)
+if cmd == "version":
+    print("rclone v" + canned("version").get("v", "1.68.2")); sys.exit(0)
+remotes_path = os.path.join(D, "remotes.json")
+def remotes():
+    return json.load(open(remotes_path)) if os.path.exists(remotes_path) else {}
+def encrypted():
+    return os.path.exists(cfg) and b"RCLONE_ENCRYPT_V0:" in open(cfg, "rb").read()
+if cmds[:3] == ["config", "encryption", "set"]:
+    pc = opt("--password-command")
+    out = subprocess.run(shlex.split(pc), capture_output=True, text=True).stdout.strip()
+    if not out:
+        sys.stderr.write("no password\n"); sys.exit(1)
+    open(os.path.join(D, "pass"), "w").write(out)
+    open(cfg, "w").write("# Encrypted rclone configuration File\n\nRCLONE_ENCRYPT_V0:\nzzz\n")
+    sys.exit(0)
+# všetko ostatné vyžaduje správne heslo
+if encrypted() and os.environ.get("RCLONE_CONFIG_PASS") != open(os.path.join(D, "pass")).read():
+    sys.stderr.write("Failed to load config file: bad password\n"); sys.exit(1)
+if cmd == "listremotes":
+    for n, t in remotes().items():
+        print(f"{n}: {t}")
+    for line in canned("listremotes").get("extra", []):
+        print(line)
+    sys.exit(0)
+if cmds[:2] == ["config", "create"]:
+    sys.stderr.write("fake: config create must never be used (secrets would be on argv)\n"); sys.exit(99)
+if cmds[:2] == ["config", "delete"]:
+    r = remotes(); r.pop(cmds[2], None); json.dump(r, open(remotes_path, "w")); sys.exit(0)
+if cmd == "rcd":
+    import socketserver
+    addr = opt("--rc-addr")
+    user, pw = os.environ.get("RCLONE_RC_USER", ""), os.environ.get("RCLONE_RC_PASS", "")
+    spec = canned("rcd")
+    if spec.get("mode") == "die":   # ohlási cudzí port a skončí (obsadí ho niekto iný)
+        sys.stderr.write("NOTICE: Serving remote control on http://127.0.0.1:%d/\n" % spec["decoy"]); sys.stderr.flush(); os._exit(0)
+    class H(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+        def do_POST(self):
+            body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+            want = "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
+            if not user or self.headers.get("Authorization") != want:
+                self.send_response(401); self.send_header("Content-Length", "0"); self.end_headers(); return
+            if self.path in ("/config/create", "/config/update"):
+                data = json.loads(body)
+                open(os.path.join(D, "rc_body.jsonl"), "a").write(json.dumps(data) + "\n")
+                opt = data.get("opt", {})
+                if opt.get("nonInteractive"):
+                    spec = canned("oauth")
+                    questions = spec.get("questions", [])
+                    def reply(payload):
+                        raw = json.dumps(payload).encode()
+                        self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(raw)))
+                        self.end_headers(); self.wfile.write(raw)
+                    ask0 = {"Name": "config_is_local", "Help": "Use web browser?", "Default": True, "DefaultStr": "true", "Type": "bool", "Exclusive": True,
+                            "Examples": [{"Value": "true", "Help": "Yes"}, {"Value": "false", "Help": "No"}]}
+                    if self.path == "/config/create":
+                        r = remotes(); r[data["name"]] = data["type"]; json.dump(r, open(remotes_path, "w"))   # ako skutočný rclone: už v 1. kroku
+                        return reply({"State": "s0", "Option": ask0, "Error": "", "Result": ""})
+                    step = int(opt["state"][1:])
+                    open(os.path.join(D, "answers.jsonl"), "a").write(json.dumps({"step": step, "result": opt.get("result")}) + "\n")
+                    if step == 0:
+                        sys.stderr.write("2026/01/01 ERROR : Failed to open browser automatically (exec: \"open\": executable file not found in $PATH) - please go to the following link: http://127.0.0.1:53682/auth?state=abc\n")
+                        sys.stderr.write("2026/01/01 NOTICE: Also see http://evil.example.com/steal and https://127.0.0.1.evil.example/x\n")
+                        sys.stderr.flush()
+                        time.sleep(spec.get("sleep", 0))
+                    if spec.get("fail_at") == step:
+                        return reply({"State": "", "Option": None, "Error": "boom token=SECRET123", "Result": ""})
+                    if step < len(questions):
+                        return reply({"State": "s%d" % (step + 1), "Option": questions[step], "Error": "", "Result": ""})
+                    return reply({"State": "", "Option": None, "Error": "", "Result": ""})
+                r = remotes(); r[data["name"]] = data["type"]; json.dump(r, open(remotes_path, "w"))
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"{}")
+    if addr.startswith("unix://"):
+        path = addr[len("unix://"):]
+        info = os.stat(os.path.dirname(path))
+        json.dump({"dir_mode": info.st_mode & 0o777, "dir_uid": info.st_uid, "path": path}, open(os.path.join(D, "rcd_info.json"), "w"))
+        class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer): pass
+        S(path, H).serve_forever()
+    host, port = addr.rsplit(":", 1)
+    server = http.server.ThreadingHTTPServer((host, int(port)), H)
+    sys.stderr.write("NOTICE: Serving remote control on http://%s:%d/\n" % (host, server.server_address[1])); sys.stderr.flush()
+    server.serve_forever()
+if cmd == "lsjson":
+    spec = canned("lsjson_stat") if "--stat" in argv else canned("lsjson")
+    finish(spec, "[]")
+if cmd == "about":
+    finish(canned("about"), "{}")
+if cmds[:2] == ["backend", "features"]:
+    finish(canned("features"), json.dumps({"Hashes": ["md5"]}))
+if cmd in ("copy", "copyto"):
+    spec = canned("copy")
+    for n in range(spec.get("ticks", 1)):
+        sys.stderr.write(json.dumps({"level": "notice", "msg": "stats", "stats": {"bytes": 100 * (n + 1), "totalBytes": 1000, "speed": 50.5,
+                          "eta": 9, "transfers": 1, "totalTransfers": 2, "transferring": [{"name": "we\x1b[31mird.txt"}]}}) + "\n")
+        sys.stderr.flush()
+        time.sleep(spec.get("tick", 0))
+    for line in spec.get("err", []):
+        sys.stderr.write(line + "\n")
+    sys.exit(spec.get("rc", 0))
+if cmd == "check":
+    spec = canned("check")
+    if "--files-from-raw" in argv:
+        open(os.path.join(D, "files_from.txt"), "w").write(open(opt("--files-from-raw")).read())
+    finish(spec, "= file.txt\n")
+if cmd in ("mkdir", "moveto", "deletefile", "purge"):
+    finish(canned("op_" + cmd))
+sys.stderr.write("unknown fake command\n"); sys.exit(1)
+'''
+
+
+class Keys:
+    def __init__(self, fail_set: bool = False) -> None:
+        self.data: dict = {}
+        self.fail_set = fail_set
+
+    def get(self, account):
+        return self.data.get(account)
+
+    def set(self, account, password):
+        if self.fail_set:
+            return False
+        self.data[account] = password
+        return True
+
+
+def make_fake(name: str) -> tuple[str, Path]:
+    folder = base / name
+    (folder / "bin").mkdir(parents=True)
+    os.chmod(folder, 0o700)
+    os.chmod(folder / "bin", 0o700)
+    script = folder / "bin" / "rclone"
+    script.write_text(FAKE.replace("__PY__", sys.executable))
+    os.chmod(script, 0o755)
+    (folder / "fake").mkdir()
+    return str(script), folder
+
+
+def log_of(folder: Path) -> list[dict]:
+    path = folder / "fake" / "log.jsonl"
+    return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+
+def canned(folder: Path, name: str, data: dict) -> None:
+    (folder / "fake" / (name + ".json")).write_text(json.dumps(data))
+
+
+def new_cloud(name: str, **kwargs):
+    script, folder = make_fake(name)
+    os.environ["FAKE_DIR"] = str(folder / "fake")
+    cloud = rc.Cloud(folder / "cloud", kwargs.pop("keys", Keys()), script, test_override=True)
+    return cloud, folder
+
+
+# --- čistá logika -------------------------------------------------------------------------------------------------------
+check(all(rc.valid_name(n) for n in ("ab", "my-s3", "Drive_1", "a" * 32)), "mená zdrojov: povolené")
+check(not any(rc.valid_name(n) for n in ("a", "", "-ab", "a:b", "a b", "a/b", "a" * 33, "é1", "a\n", None, 5, "..", "a.b")),
+      "mená zdrojov: jednopísmenové (disk vo Windowse), s pomlčkou na začiatku, dvojbodkou, medzerou, lomkou, dlhé či cudzie sa odmietnu")
+check(rc.remote_spec("my-s3", "a/b/") == "my-s3:a/b" and rc.remote_spec("my-s3", "") == "my-s3:" and rc.remote_spec("my-s3", "/x") == "my-s3:x",
+      "remote_spec skladá MENO:cesta bez úvodnej lomky")
+for bad in ("../x", "a/../b", "a\nb", "a\0b", "a\x1bb", "x" * 5000, "\u202eevil"):
+    try:
+        rc.clean_path(bad)
+        check(False, f"clean_path odmietne {bad[:12]!r}")
+    except rc.CloudError:
+        check(True, f"clean_path odmietne {bad[:12]!r}")
+try:
+    rc.remote_spec("-oProxy", "x")
+    check(False, "remote_spec odmietne meno začínajúce pomlčkou")
+except rc.CloudError:
+    check(True, "remote_spec odmietne meno začínajúce pomlčkou")
+for bad in ("rel/path", "-x", "", "a\nb", "x\0"):
+    try:
+        rc.local_arg(bad)
+        check(False, f"local_arg odmietne {bad!r}")
+    except rc.CloudError:
+        check(True, f"local_arg odmietne {bad!r}")
+check(rc.local_arg("/tmp/-x:y") == "/tmp/-x:y" and rc.local_arg("/a/../b") == "/b", "local_arg: absolútna cesta ostane (aj s „-“ a „:“ vo vnútri)")
+
+hostile = json.dumps([
+    {"Name": "ok.txt", "Size": 5, "IsDir": False, "ModTime": "2026-01-01T00:00:00Z"},
+    {"Name": "a/b", "IsDir": False}, {"Name": "..", "IsDir": True}, {"Name": ".", "IsDir": True}, {"Name": "x\ny"}, {"Name": "esc\x1b[2J"},
+    {"Name": "bidi\u202egpj.exe"}, {"Name": ""}, {"Name": 5}, "junk", {"Name": "dir", "IsDir": True, "Size": 7}, {"Name": "x" * 2000},
+    {"Name": "neg", "Size": -3, "ModTime": "bad\x1b"}, {"Name": "bool", "Size": True, "IsDir": "yes"}])
+entries, skipped, truncated = rc.parse_lsjson(hostile)
+names = [e["name"] for e in entries]
+check(names == ["ok.txt", "dir", "neg", "bool"] and skipped == 10 and not truncated, f"lsjson: nepriateľské mená sa zahodia ({names}, {skipped})")
+check(entries[1]["dir"] and entries[1]["size"] == -1 and entries[2]["size"] == -1 and entries[2]["mtime"] == "" and not entries[3]["dir"],
+      "lsjson: veľkosť priečinka -1, zlá veľkosť/čas sa neprevezmú, IsDir len pravdivé true")
+for bad in ("not json", "{}", "[1,2", ""):
+    try:
+        rc.parse_lsjson(bad)
+        check(False, f"lsjson odmietne {bad!r}")
+    except rc.CloudError:
+        check(True, f"lsjson odmietne {bad!r}")
+check(rc.parse_lsjson(json.dumps([{"Name": f"f{n}"} for n in range(5)]), limit=3)[2] is True, "lsjson: výpis nad limit sa označí ako skrátený")
+check(rc.parse_stats_line('{"stats":{"bytes":5,"totalBytes":10,"speed":2.5,"eta":null,"transfers":1,"totalTransfers":2}}')["total"] == 10
+      and rc.parse_stats_line("garbage") is None and rc.parse_stats_line('{"msg":"x"}') is None, "štatistiky z JSON logu sa čítajú obranne")
+check(rc.parse_stats_line('{"stats":{"bytes":-5,"totalBytes":"x","transferring":[{"name":"a\\u001b[0mb"}]}}')["bytes"] == 0
+      and "\x1b" not in rc.parse_stats_line('{"stats":{"transferring":[{"name":"a\\u001b[0mb"}]}}')["current"], "štatistiky: záporné čísla a riadiace znaky v mene sa vyčistia")
+check(rc.parse_combined("= a\n= b\n* c\n+ d\n! e\n- f\nrandom") == {"equal": 2, "missing": 1, "differ": 1, "errors": 1, "extra": 1},
+      "combined výpis check sa spočíta")
+check("hunter2" not in rc.clean_text("password=hunter2 access_token: abc123 Bearer xyz") and "abc123" not in rc.clean_text('"access_token":"abc123"'),
+      "clean_text zakryje tajomstvá")
+check(rc.clean_text("a\x1b[31mb\nc") == "a [31mb c", "clean_text: riadiace znaky na medzeru")
+check(rc.parse_version("rclone v1.68.2\n- os/version: x") == (1, 68, 2) and rc.parse_version("junk") == (), "verzia rclone")
+
+# --- prostredie -------------------------------------------------------------------------------------------------------
+os.environ.update({"RCLONE_CONFIG": "/evil/rclone.conf", "RCLONE_NO_CHECK_CERTIFICATE": "true", "RCLONE_CONFIG_PASS": "user-own",
+                   "LD_PRELOAD": "/evil.so", "DYLD_INSERT_LIBRARIES": "/evil.dylib", "GODEBUG": "x=1", "HARMLESS_VAR": "1"})
+env = rc.child_env({"MINE": "1"})
+check(not any(k.upper().startswith(("RCLONE_", "LD_", "DYLD_")) for k in env) and "GODEBUG" not in env and env.get("HARMLESS_VAR") == "1" and env["MINE"] == "1",
+      "child_env: RCLONE_*, LD_*, DYLD_* a GODEBUG sa zahodia, ostatné ostane")
+
+# --- nájdenie rclone -----------------------------------------------------------------------------------------------------
+script, folder = make_fake("find")
+check(rc.find_rclone(str(folder / "bin")) == script, "find_rclone: nájde program v absolútnej položke PATH")
+check(rc.find_rclone("relative/bin:") != "relative/bin/rclone", "find_rclone: relatívna položka PATH sa preskočí")
+if sys.platform != "win32":
+    open_dir = base / "open-bin"
+    open_dir.mkdir()
+    shutil.copy(script, open_dir / "rclone")
+    os.chmod(open_dir, 0o777)
+    check(rc.find_rclone(str(open_dir)) in (None, ) or not rc.find_rclone(str(open_dir)).startswith(str(open_dir)),
+          "find_rclone: priečinok zapisovateľný pre všetkých sa preskočí")
+cloud, folder = new_cloud("version")
+canned(folder, "version", {"v": "1.50.0"})
+try:
+    cloud.check_version()
+    check(False, "príliš starý rclone sa odmietne")
+except rc.CloudError as problem:
+    check("1.50.0" in str(problem), "príliš starý rclone sa odmietne s verziou v texte")
+info = cloud.info()
+check(info["found"] and info["too_old"] and info["version"] == "1.50.0", "info: starý rclone je označený")
+canned(folder, "version", {"v": "1.68.2"})
+check(cloud.check_version() == (1, 68, 2), "dosť nový rclone prejde")
+missing = rc.Cloud(base / "none", Keys(), None)
+saved_path = os.environ.get("PATH", "")
+os.environ["PATH"] = str(base / "empty-path")
+try:
+    check(missing.info()["found"] is False or rc.find_rclone() is not None, "bez rclone info hlási nenájdený")
+finally:
+    os.environ["PATH"] = saved_path
+
+# --- konfigurácia, heslo, práva ---------------------------------------------------------------------------------------
+cloud, folder = new_cloud("config")
+keys = cloud.keystore
+cloud.ensure_config()
+check(cloud.config_state() == "encrypted", "konfigurácia je zašifrovaná")
+if sys.platform != "win32":
+    check(stat.S_IMODE(os.stat(cloud.config).st_mode) == 0o600 and stat.S_IMODE(os.stat(cloud.dir).st_mode) == 0o700, "konfigurácia 0600 v priečinku 0700")
+password = keys.data.get(rc.ACCOUNT)
+check(bool(password) and len(password) >= 40, "náhodné heslo je v kľúčenke")
+logged = log_of(folder)
+check(all(password not in json.dumps(entry["argv"]) for entry in logged), "heslo ku konfigurácii nie je v žiadnom argumente")
+setup = [e for e in logged if "encryption" in e["argv"]][0]
+check(setup["env"].get("RSC_CLOUD_PW") == password and "--password-command" in setup["argv"], "heslo sa nastavuje cez --password-command a prostredie potomka")
+check((folder / "fake" / "pass").read_text() == password, "rclone dostal presne to heslo")
+if sys.platform != "win32":
+    os.chmod(cloud.config, 0o644)
+    cloud.fix_permissions()
+    check(stat.S_IMODE(os.stat(cloud.config).st_mode) == 0o600, "fix_permissions vráti 0600")
+    os.chmod(cloud.dir, 0o755)
+    cloud._ready = False
+    cloud.ensure_config()
+    check(stat.S_IMODE(os.stat(cloud.dir).st_mode) == 0o700, "priečinok s konfiguráciou sa vráti na 0700")
+    link_parent = base / "linkcase"
+    link_parent.mkdir()
+    (link_parent / "real").mkdir()
+    os.symlink(link_parent / "real", link_parent / "cloud")
+    try:
+        rc.private_dir(link_parent / "cloud")
+        check(False, "priečinok, ktorý je odkaz, sa odmietne")
+    except rc.CloudError:
+        check(True, "priečinok, ktorý je odkaz, sa odmietne")
+bad_keys = Keys(fail_set=True)
+cloud2, folder2 = new_cloud("nokeys", keys=bad_keys)
+try:
+    cloud2.ensure_config()
+    check(False, "bez kľúčenky sa cloud nepoužije")
+except rc.CloudError:
+    check(not cloud2.config.exists() or cloud2.config_state() != "plain", "bez kľúčenky sa cloud nepoužije a neostane nešifrovaný súbor")
+cloud3, folder3 = new_cloud("lostkey")
+cloud3.ensure_config()
+cloud3.keystore.data.clear()
+cloud3._password = None
+cloud3._ready = False
+try:
+    cloud3.remotes()
+    check(False, "stratené heslo nevytvorí potichu nové")
+except rc.CloudError as problem:
+    check(str(cloud3.config) in str(problem) and not cloud3.keystore.data, "stratené heslo: chyba s cestou, nové heslo sa nevytvorí")
+# šifrovanie zlyhá (rclone nevytvorí šifrovaný súbor) -> nepoužije sa
+cloud4, folder4 = new_cloud("noenc")
+(folder4 / "bin" / "rclone").write_text((folder4 / "bin" / "rclone").read_text().replace("RCLONE_ENCRYPT_V0:", "PLAIN:"))
+try:
+    cloud4.ensure_config()
+    check(False, "nešifrovaná konfigurácia sa nepoužije")
+except rc.CloudError:
+    check(not cloud4.config.exists(), "ak sa šifrovanie nepodarí, cloud sa nepoužije a súbor sa zmaže")
+
+# --- zoznamy a argumenty ---------------------------------------------------------------------------------------------------
+cloud, folder = new_cloud("ops")
+(folder / "fake" / "remotes.json").write_text(json.dumps({"mys3": "s3", "od": "onedrive", "bad name": "s3", "-evil": "s3", "x": "s3"}))
+canned(folder, "listremotes", {"extra": ["weird\x1b[31m: s3", "ok_remote:   drive", "no colon here", "evil/x: s3"]})
+remotes = cloud.remotes()
+check(sorted(r["name"] for r in remotes) == ["mys3", "od", "ok_remote"] and {r["name"]: r["service"] for r in remotes}["od"] == "onedrive"
+      and {r["name"]: r["service"] for r in remotes}["ok_remote"] == "drive", f"listremotes: len platné mená ({[r['name'] for r in remotes]})")
+canned(folder, "lsjson", {"out": hostile})
+listing = cloud.list_dir("mys3", "a/b")
+check([e["name"] for e in listing["entries"]] == ["ok.txt", "dir", "neg", "bool"] and listing["skipped"] == 10, "list_dir zahodí nepriateľské mená")
+last = log_of(folder)[-1]["argv"]
+check(last[-3:] == ["--no-mimetype", "--", "mys3:a/b"] or last[-2:] == ["--", "mys3:a/b"], f"lsjson: „--“ pred cestou ({last[-4:]})")
+try:
+    cloud.list_dir("mys3", "../etc")
+    check(False, "cesta s .. sa odmietne")
+except rc.CloudError:
+    check(True, "cesta s .. sa odmietne")
+try:
+    cloud.list_dir("a:b", "x")
+    check(False, "zlé meno zdroja sa odmietne")
+except rc.CloudError:
+    check(True, "zlé meno zdroja sa odmietne")
+canned(folder, "lsjson", {"rc": 1, "err": ["ERROR : something password=hunter2 failed\x1b[31m"]})
+try:
+    cloud.list_dir("mys3", "")
+    check(False, "chyba rclone sa prejaví")
+except rc.CloudError as problem:
+    check("hunter2" not in str(problem) and "\x1b" not in str(problem), f"chyba rclone: bez tajomstva a riadiacich znakov ({problem})")
+canned(folder, "lsjson", {"out": "[]"})
+cloud.mkdir("mys3", "bucket/new")
+try:
+    cloud.mkdir("mys3", "")
+    check(False, "mkdir v koreni sa odmietne")
+except rc.CloudError:
+    check(True, "mkdir v koreni sa odmietne")
+for refused in (lambda: cloud.delete("mys3", "", True), lambda: cloud.rename("mys3", "", "x")):
+    try:
+        refused()
+        check(False, "zmazanie/premenovanie koreňa sa odmietne")
+    except rc.CloudError:
+        check(True, "zmazanie/premenovanie koreňa sa odmietne")
+try:
+    cloud.rename("mys3", "a/b.txt", "x/y")
+    check(False, "nové meno s lomkou sa odmietne")
+except rc.CloudError:
+    check(True, "nové meno s lomkou sa odmietne")
+canned(folder, "lsjson", {"out": json.dumps([{"Name": "exists.txt", "IsDir": False, "Size": 1}])})
+try:
+    cloud.rename("mys3", "a/b.txt", "exists.txt")
+    check(False, "premenovanie na existujúce meno sa odmietne")
+except rc.CloudError:
+    check(not any(e["argv"] and "moveto" in e["argv"] for e in log_of(folder)), "premenovanie na existujúce meno sa odmietne bez spustenia moveto")
+canned(folder, "lsjson", {"out": "[]"})
+cloud.rename("mys3", "a/b.txt", "c.txt")
+move = [e["argv"] for e in log_of(folder) if "moveto" in e["argv"]][-1]
+check(move[-3:] == ["--", "mys3:a/b.txt", "mys3:a/c.txt"], f"moveto: {move[-3:]}")
+cloud.delete("mys3", "a/b.txt", False)
+cloud.delete("mys3", "a/dir", True)
+cmds = [e["argv"] for e in log_of(folder)]
+check(any("deletefile" in a and a[-2:] == ["--", "mys3:a/b.txt"] for a in cmds) and any("purge" in a and a[-2:] == ["--", "mys3:a/dir"] for a in cmds),
+      "mazanie: deletefile pre súbor, purge pre priečinok, „--“ pred cestou")
+canned(folder, "about", {"out": json.dumps({"total": 100, "used": 40, "free": 60, "other": "x"})})
+check(cloud.about("mys3") == {"total": 100, "used": 40, "free": 60}, "about")
+canned(folder, "about", {"rc": 1, "err": ["NOTICE: Failed to about: about command not supported by this backend: doesn't support about"]})
+check(cloud.about("mys3") is None, "about: služba bez podpory = None")
+
+all_argv = [e["argv"] for e in log_of(folder)]
+check(all("--no-check-certificate" not in a and "--auto-confirm" not in a for a in all_argv), "žiaden príkaz nemá --no-check-certificate ani --auto-confirm")
+check(all("--ask-password=false" in a and "--config" in a for a in all_argv if "version" not in a), "každý príkaz má --config a --ask-password=false")
+check(all(set(e["env"]) - {"RSC_TEST_RCLONE"} <= {"RCLONE_CONFIG_PASS", "RSC_CLOUD_PW", "RCLONE_RC_PASS", "RCLONE_RC_USER"} for e in log_of(folder)),
+      f"potomok dostal z RCLONE_* len naše premenné ({sorted({k for e in log_of(folder) for k in e['env']})})")
+check(all(e["cwd"] == "/" for e in log_of(folder)) if sys.platform != "win32" else True, "potomok beží v neutrálnom priečinku")
+
+# --- zakladanie zdrojov ---------------------------------------------------------------------------------------------------
+cloud, folder = new_cloud("add")
+cloud.add_s3("mys3", "Minio", "AKIAEXAMPLE", "SecretKey/with+chars=", "http://127.0.0.1:9000", "eu-1")
+entries_log = log_of(folder)
+check(not any("SecretKey" in json.dumps(e["argv"]) or "AKIAEXAMPLE" in json.dumps(e["argv"]) for e in entries_log), "S3: kľúče nie sú v žiadnom argumente")
+body = json.loads((folder / "fake" / "rc_body.jsonl").read_text().splitlines()[0])
+check(body["name"] == "mys3" and body["type"] == "s3" and body["parameters"]["secret_access_key"] == "SecretKey/with+chars="
+      and body["parameters"]["provider"] == "Minio" and body["opt"]["obscure"] is False, "S3: tajný kľúč ide v tele JSON do rcd")
+rcd = [e for e in entries_log if "rcd" in e["argv"]][0]
+rc_argv = json.dumps(rcd["argv"])
+check(rcd["env"].get("RCLONE_RC_PASS") and rcd["env"]["RCLONE_RC_PASS"] not in rc_argv and rcd["env"].get("RCLONE_RC_USER") not in rc_argv
+      and "--rc-addr" in rcd["argv"] and rcd["argv"][rcd["argv"].index("--rc-addr") + 1].startswith("unix://") and "--rc-pass" not in rc_argv,
+      "rcd: unix socket (žiadny sieťový port), prihlásenie len v prostredí potomka")
+if sys.platform != "win32":
+    info = json.loads((folder / "fake" / "rcd_info.json").read_text())
+    check(info["dir_mode"] == 0o700 and info["dir_uid"] == os.getuid() and not os.path.exists(info["path"]) and not os.path.exists(os.path.dirname(info["path"])),
+          "rcd: socket je v súkromnom priečinku 0700, po skončení sa priečinok zmaže")
+check(cloud.exists("mys3"), "S3 zdroj sa objaví v zozname")
+for kwargs in ({"provider": "Evil"}, {"access_key": "a b"}, {"secret_key": "x\ny"}, {"endpoint": "http://a b"}, {"endpoint": "file:///etc"}, {"region": "x;y"}):
+    args = {"name": "t3", "provider": "Minio", "access_key": "AK", "secret_key": "SK", "endpoint": "", "region": ""}
+    args.update(kwargs)
+    try:
+        cloud.add_s3(args["name"], args["provider"], args["access_key"], args["secret_key"], args["endpoint"], args["region"])
+        check(False, f"S3 odmietne {kwargs}")
+    except rc.CloudError:
+        check(True, f"S3 odmietne {kwargs}")
+try:
+    cloud.add_s3("mys3", "Minio", "AK", "SK")
+    check(False, "existujúce meno sa neprepíše")
+except rc.CloudError:
+    check(True, "existujúce meno sa neprepíše")
+urls: list[str] = []
+(folder / "fake" / "rc_body.jsonl").write_text("")
+cloud.add_oauth("od", "onedrive", on_url=urls.append)
+bodies = [json.loads(l) for l in (folder / "fake" / "rc_body.jsonl").read_text().splitlines()]
+check(urls == ["http://127.0.0.1:53682/auth?state=abc"], f"OAuth: odkaz na prihlásenie sa zachytí a cudzí odkazy v logu rclone sa ignorujú ({urls})")
+check(bodies[0]["type"] == "onedrive" and bodies[0]["opt"].get("nonInteractive") is True and bodies[1]["opt"]["continue"] is True
+      and bodies[1]["opt"]["state"] == "s0" and bodies[1]["opt"]["result"] == "true", "OAuth: neinteraktívny stavový automat, `config_is_local` sa odpovie samo")
+check(not any("config" in e["argv"] and "create" in e["argv"] for e in log_of(folder)), "OAuth: žiadny `rclone config create` (nič cez argumenty)")
+rcd_path = [e for e in log_of(folder) if "rcd" in e["argv"]][-1]["path"]
+check(rcd_path == "/nonexistent-rsc" or sys.platform == "win32", "OAuth: rcd nemá PATH, takže rclone sám prehliadač neotvorí (otvára ho volajúci)")
+check(rc.local_auth_url("http://127.0.0.1:53682/auth?state=abc") and rc.local_auth_url("http://localhost:53682/auth?x") and not rc.local_auth_url("http://localhost:53682/")
+      and not any(rc.local_auth_url(u) for u in ("http://127.0.0.1.evil.example/x", "https://evil.example/", "http://127.0.0.1:53682", "file:///etc/passwd",
+                                                   "http://127.0.0.1:1/a\nb", "javascript:alert(1)", "http://user@127.0.0.1/x", 5, None)),
+      "local_auth_url: len localhost/127.0.0.1")
+# client_id a client_secret idú cez rcd, nie cez argumenty
+cloud.add_oauth("gd", "drive", client_id="123-abc.apps.googleusercontent.com", client_secret="GOCSPX-abc_DEF")
+body = [json.loads(l) for l in (folder / "fake" / "rc_body.jsonl").read_text().splitlines() if '"gd"' in l][0]
+all_args = json.dumps([e["argv"] for e in log_of(folder)])
+check(body["parameters"]["client_id"] == "123-abc.apps.googleusercontent.com" and body["parameters"]["client_secret"] == "GOCSPX-abc_DEF"
+      and body["parameters"]["scope"] == "drive" and "GOCSPX" not in all_args and "123-abc" not in all_args,
+      "Google Drive: client_id a client_secret idú v tele pre rcd, v argumentoch nie sú")
+for bad in ("a b", "x;rm", "a\nb", "$(x)", "x" * 400):
+    try:
+        cloud.add_oauth("gd2", "drive", client_id=bad)
+        check(False, f"client_id {bad[:8]!r} sa odmietne")
+    except rc.CloudError:
+        check(True, f"client_id {bad[:8]!r} sa odmietne")
+# ďalšie otázky (výber disku)
+canned(folder, "oauth", {"questions": [
+    {"Name": "config_type", "Help": "Type of connection\x1b[31m", "Default": "onedrive", "DefaultStr": "onedrive", "Type": "string", "Exclusive": True,
+     "Examples": [{"Value": "onedrive", "Help": "OneDrive Personal or Business"}, {"Value": "sharepoint", "Help": "Sharepoint site"}]},
+    {"Name": "config_driveid", "Help": "Select drive", "Type": "string", "Exclusive": False, "DefaultStr": "", "Examples": []}]})
+asked: list[dict] = []
+(folder / "fake" / "answers.jsonl").write_text("")
+cloud.add_oauth("od2", "onedrive", ask=lambda q: (asked.append(q), {"config_type": "sharepoint", "config_driveid": "b!abc123"}[q["name"]])[1])
+answers = [json.loads(l) for l in (folder / "fake" / "answers.jsonl").read_text().splitlines()]
+check([q["name"] for q in asked] == ["config_type", "config_driveid"] and asked[0]["exclusive"] and [o["value"] for o in asked[0]["options"]] == ["onedrive", "sharepoint"]
+      and "\x1b" not in asked[0]["text"] and asked[0]["default"] == "onedrive", f"OAuth: otázky rclone sa predložia očistené ({[q['name'] for q in asked]})")
+check([a["result"] for a in answers] == ["true", "sharepoint", "b!abc123"] and cloud.exists("od2"), f"OAuth: odpovede sa vrátia do stavového automatu ({answers})")
+try:
+    cloud.add_oauth("od3", "onedrive", ask=lambda q: "evil-not-in-list")
+    check(False, "odpoveď mimo výberu sa odmietne")
+except rc.CloudError:
+    check(not cloud.exists("od3"), "OAuth: odpoveď mimo výberu (exclusive) sa odmietne a zdroj nezostane")
+try:
+    cloud.add_oauth("od4", "onedrive", ask=lambda q: None)
+    check(False, "zrušenie otázky zruší prihlásenie")
+except rc.Cancelled:
+    check(not cloud.exists("od4"), "OAuth: zrušenie na otázke nezanechá polovičný zdroj")
+try:
+    cloud.add_oauth("od5", "onedrive", ask=lambda q: "x\ny")
+    check(False, "odpoveď s riadiacim znakom sa odmietne")
+except rc.CloudError:
+    check(not cloud.exists("od5"), "OAuth: odpoveď s riadiacim znakom sa odmietne")
+check(cloud.add_oauth("od6", "onedrive") is None and cloud.exists("od6"), "OAuth: bez `ask` sa berie predvolená odpoveď")
+canned(folder, "oauth", {"fail_at": 0})
+try:
+    cloud.add_oauth("dbx", "dropbox")
+    check(False, "chyba rclone pri prihlásení sa prejaví")
+except rc.CloudError as problem:
+    check("SECRET123" not in str(problem) and not cloud.exists("dbx"), f"OAuth: chyba rclone: bez tajomstva a zdroj nezostane ({problem})")
+# zrušenie počas čakania na prehliadač
+canned(folder, "oauth", {"sleep": 30})
+cancel = threading.Event()
+box: dict = {}
+
+
+def oauth_worker() -> None:
+    try:
+        cloud.add_oauth("slow", "dropbox", on_url=urls.append, cancel=cancel)
+        box["r"] = "done"
+    except rc.Cancelled:
+        box["r"] = "cancelled"
+    except rc.CloudError as problem:
+        box["r"] = f"error {problem}"
+
+
+runner = threading.Thread(target=oauth_worker)
+began = time.monotonic()
+runner.start()
+time.sleep(1.5)
+check(cloud.exists("slow"), "OAuth: počas čakania je zdroj už zapísaný (ako pri skutočnom rclone)")
+cancel.set()
+runner.join(20)
+check(box.get("r") == "cancelled" and time.monotonic() - began < 15 and not cloud.exists("slow"), f"OAuth: zrušenie preruší čakanie a zmaže polovičný zdroj ({box})")
+time.sleep(0.3)
+canned(folder, "oauth", {})
+try:
+    cloud.add_oauth("xx", "s3")
+    check(False, "S3 nejde cez OAuth")
+except rc.CloudError:
+    check(True, "S3 nejde cez OAuth")
+cloud.add_login("pd", "protondrive", "me@proton.example", "pw-with space", "123456")
+body = json.loads((folder / "fake" / "rc_body.jsonl").read_text().splitlines()[-1])
+check(body["type"] == "protondrive" and body["opt"]["obscure"] is True and body["parameters"]["2fa"] == "123456"
+      and "pw-with space" not in json.dumps([e["argv"] for e in log_of(folder)]), "Proton Drive: heslo cez rcd s obscure, nie v argumentoch")
+check({r["name"] for r in cloud.remotes()} >= {"mys3", "od", "pd"}, "zdroje v zozname")
+cloud.remove("od")
+check(not cloud.exists("od"), "remove odstráni zdroj")
+check(rc.SERVICES["protondrive"]["experimental"] and not rc.SERVICES["s3"]["experimental"] and list(rc.SERVICES)[:5] == ["s3", "onedrive", "dropbox", "drive", "protondrive"],
+      "služby v dohodnutom poradí, Proton Drive je experimentálny")
+
+# --- rcd: obsadený port, cudzí poslucháč, TCP záloha ---------------------------------------------------------------------
+import http.server  # noqa: E402
+import socketserver  # noqa: E402
+
+
+class Decoy(http.server.BaseHTTPRequestHandler):
+    """Cudzí poslucháč: na požiadavku s prihlásením odpovie 200, bez prihlásenia 401 (najhorší prípad) a zapíše všetko, čo dostal."""
+    received: list = []
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        Decoy.received.append((self.path, dict(self.headers), body))
+        self.send_response(200 if self.headers.get("Authorization") else 401)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+
+decoy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Decoy)
+threading.Thread(target=decoy.serve_forever, daemon=True).start()
+cloud, folder = new_cloud("squat")
+canned(folder, "rcd", {"mode": "die", "decoy": decoy.server_address[1]})
+try:
+    cloud.rc_create("sq", "s3", {"secret_access_key": "TOPSECRET-VALUE"}, use_tcp=True)
+    check(False, "rcd, ktorý skončil a ohlásil cudzí port, sa odmietne")
+except rc.CloudError:
+    check(True, "rcd, ktorý skončil a ohlásil cudzí port, sa odmietne")
+check(not any(b"TOPSECRET" in body for _p, _h, body in Decoy.received) and not any(p == "/config/create" for p, _h, _b in Decoy.received),
+      f"cudzí poslucháč na ohlásenom porte nedostal tajomstvo (dostal {len(Decoy.received)} požiadaviek)")
+Decoy.received.clear()
+canned(folder, "rcd", {})
+cloud.rc_create("tcp1", "s3", {"secret_access_key": "TOPSECRET-VALUE"}, use_tcp=True)
+rcd_calls = [e for e in log_of(folder) if "rcd" in e["argv"]]
+tcp_arg = rcd_calls[-1]["argv"][rcd_calls[-1]["argv"].index("--rc-addr") + 1]
+check(tcp_arg == "127.0.0.1:0" and cloud.exists("tcp1") and not Decoy.received, f"TCP záloha: port 0 (vyberie ho rclone), nič nešlo cudziemu poslucháčovi ({tcp_arg})")
+check(all("TOPSECRET" not in json.dumps(e["argv"]) for e in log_of(folder)), "TCP záloha: tajomstvo nie je v argumentoch")
+# rozhranie, ktoré neodmieta požiadavky bez prihlásenia, nedostane tajomstvo
+class OpenServer(http.server.BaseHTTPRequestHandler):
+    seen: list = []
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        OpenServer.seen.append(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        self.send_response(200)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+
+open_server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), OpenServer)
+threading.Thread(target=open_server.serve_forever, daemon=True).start()
+canned(folder, "rcd", {"mode": "open", "decoy": open_server.server_address[1]})
+fake_text = (folder / "bin" / "rclone").read_text().replace('if spec.get("mode") == "die":', 'if spec.get("mode") in ("die", "open"):').replace(
+    "os._exit(0)", 'time.sleep(5 if spec.get("mode") == "open" else 0); os._exit(0)')
+(folder / "bin" / "rclone").write_text(fake_text)
+try:
+    cloud.rc_create("op", "s3", {"secret_access_key": "TOPSECRET-VALUE"}, use_tcp=True)
+    check(False, "rozhranie bez povinného prihlásenia sa odmietne")
+except rc.CloudError:
+    check(not any(b"TOPSECRET" in b for b in OpenServer.seen), "rozhranie, ktoré neodmieta požiadavky bez prihlásenia, nedostane tajomstvo")
+decoy.shutdown()
+open_server.shutdown()
+
+# --- nájdenie rclone: podhodený program a voľné práva ------------------------------------------------------------------------
+if sys.platform != "win32":
+    me = os.getuid()
+    good = base / "trust" / "good"
+    good.mkdir(parents=True)
+    for folder_ in (base / "trust", good):
+        os.chmod(folder_, 0o755)
+    binary = good / "rclone"
+    shutil.copy(script, binary)
+    os.chmod(binary, 0o755)
+    check(rc._usable(str(binary)), "rclone v bežnom priečinku patriacom mne sa prijme")
+    check(not rc._usable(str(binary), uid=me + 1234), "súbor a priečinok niekoho iného (nie root, nie ja) sa odmietnu")
+    os.chmod(binary, 0o775)
+    check(not rc._usable(str(binary)), "súbor zapisovateľný pre skupinu sa odmietne (aj keď je môj)")
+    os.chmod(binary, 0o757)
+    check(not rc._usable(str(binary)), "súbor zapisovateľný pre všetkých sa odmietne")
+    os.chmod(binary, 0o755)
+    for mode, what in ((0o777, "pre všetkých"), (0o1777, "pre všetkých so sticky bitom"), (0o775, "pre skupinu (priečinok mám ja, nie root)")):
+        os.chmod(good, mode)
+        check(not rc._usable(str(binary)) and rc.find_rclone(str(good)) is None, f"priečinok zapisovateľný {what} sa odmietne")
+    os.chmod(good, 0o755)
+    # odkaz v voľnom priečinku na dobrý program: odkaz sa dá vymeniť, preto sa odmietne
+    loose = base / "trust" / "loose"
+    loose.mkdir()
+    os.symlink(binary, loose / "rclone")
+    check(rc._usable(str(loose / "rclone")), "odkaz v bežnom priečinku na dobrý program sa prijme")
+    os.chmod(loose, 0o1777)
+    check(not rc._usable(str(loose / "rclone")), "odkaz vo voľnom priečinku sa odmietne, hoci cieľ je dobrý")
+    os.chmod(loose, 0o755)
+    # odkaz na zlý (zapisovateľný) cieľ
+    bad_target = base / "trust" / "bad"
+    bad_target.mkdir()
+    os.chmod(bad_target, 0o755)
+    shutil.copy(script, bad_target / "rclone")
+    os.chmod(bad_target / "rclone", 0o777)
+    os.symlink(bad_target / "rclone", loose / "evil")
+    check(not rc._usable(str(loose / "evil")), "odkaz na súbor zapisovateľný pre všetkých sa odmietne")
+    check(rc.find_rclone(str(good)) == str(binary), "find_rclone nájde dobrý program")
+
+# --- kopírovanie, pokrok, overenie, zrušenie ----------------------------------------------------------------------------------
+cloud, folder = new_cloud("copy")
+cloud.add_s3("mys3", "Minio", "AK", "SK")
+work = base / "work"
+work.mkdir()
+for hostile_name in ("-rf", "a:b.txt", "plain.txt", "sp ace.txt"):
+    (work / hostile_name).write_text("x")
+canned(folder, "copy", {"ticks": 3})
+events: list[dict] = []
+os.chdir(work)
+result = cloud.copy("up", str(work / "-rf"), "mys3", "bucket/in", on_progress=events.append)
+os.chdir("/")
+cp = [e["argv"] for e in log_of(folder) if "copyto" in e["argv"]][-1]
+check(cp[-3:] == ["--", str(work / "-rf"), "mys3:bucket/in/-rf"] and "--ignore-existing" in cp, f"copyto: absolútna miestna cesta aj pre „-rf“ a „--“ ({cp[-3:]})")
+check(len(events) == 3 and events[-1]["bytes"] == 300 and events[-1]["total"] == 1000 and "\x1b" not in events[-1]["current"], "pokrok sa hlási po udalostiach, bez riadiacich znakov")
+check(result["verify"]["state"] == "verified" and result["bytes"] == 300, f"výsledok kopírovania s overením ({result})")
+cloud.copy("up", str(work / "a:b.txt"), "mys3", "", verify=False)
+cp = [e["argv"] for e in log_of(folder) if "copyto" in e["argv"]][-1]
+check(cp[-3:] == ["--", str(work / "a:b.txt"), "mys3:a:b.txt"], f"názov s dvojbodkou ide za „MENO:“ ({cp[-2:]})")
+cloud.copy("up", str(work / "plain.txt"), "mys3", "", overwrite=True, verify=False)
+cp = [e["argv"] for e in log_of(folder) if "copyto" in e["argv"]][-1]
+check("--ignore-existing" not in cp, "s overwrite sa --ignore-existing nepridá")
+os.makedirs(work / "folder")
+cloud.copy("up", str(work / "folder"), "mys3", "d", verify=False)
+check(any("copy" in e["argv"] and "copyto" not in e["argv"] for e in log_of(folder)), "priečinok ide cez `copy`")
+os.symlink(work / "plain.txt", work / "link")
+for refuse in (lambda: cloud.copy("up", str(work / "link"), "mys3", ""), lambda: cloud.copy("up", str(work / "missing"), "mys3", ""),
+               lambda: cloud.copy("up", "relative", "mys3", ""), lambda: cloud.copy("sideways", str(work), "mys3", ""),
+               lambda: cloud.copy("up", str(work / "plain.txt"), "nosuch", "")):
+    try:
+        refuse()
+        check(False, "zlý prenos sa odmietne")
+    except rc.CloudError:
+        check(True, "zlý prenos (odkaz, chýbajúci, relatívny, smer, zdroj) sa odmietne")
+# stiahnutie: hostile položky
+canned(folder, "lsjson", {"out": json.dumps([{"Name": "f.txt", "IsDir": False, "Size": 3}, {"Name": "evil", "IsDir": False}])})
+dest = base / "dl"
+dest.mkdir()
+cloud.copy("down", str(dest), "mys3", "bucket/f.txt", verify=False)
+cp = [e["argv"] for e in log_of(folder) if "copyto" in e["argv"]][-1]
+check(cp[-3:] == ["--", "mys3:bucket/f.txt", str(dest / "f.txt")], f"stiahnutie: cieľ je miestny priečinok + meno ({cp[-2:]})")
+try:
+    cloud.copy("down", str(dest), "mys3", "bucket/missing.txt")
+    check(False, "chýbajúca položka sa nestiahne")
+except rc.CloudError:
+    check(True, "chýbajúca položka sa nestiahne")
+try:
+    cloud.copy("down", str(base / "nodir"), "mys3", "bucket/f.txt")
+    check(False, "chýbajúci cieľový priečinok sa odmietne")
+except rc.CloudError:
+    check(True, "chýbajúci cieľový priečinok sa odmietne")
+# overenie
+check_log_before = len(log_of(folder))
+canned(folder, "check", {"out": "= f.txt\n"})
+v = cloud.copy("up", str(work / "plain.txt"), "mys3", "", verify=True)["verify"]
+ck = [e["argv"] for e in log_of(folder) if "check" in e["argv"]][-1]
+check(v["state"] == "verified" and "--one-way" in ck and "--combined" in ck and "--files-from-raw" in ck and ck[-3:-2] == ["--"], f"overenie: check --one-way ({ck[-6:]})")
+check((folder / "fake" / "files_from.txt").read_text() == "plain.txt\n" and not list(cloud.dir.glob("check-*")), "overenie súboru: zoznam s presným menom, dočasný súbor sa zmaže")
+canned(folder, "check", {"out": "= plain.txt\n", "err": [json.dumps({"level": "notice", "msg": "S3 bucket: 1 hashes could not be checked"})]})
+check(cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]["state"] == "size_only", "overenie: bez spoločného hashu = len veľkosť, povie sa to")
+canned(folder, "features", {"out": json.dumps({"Hashes": []})})
+canned(folder, "check", {"out": "= plain.txt\n"})
+check(cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]["state"] == "size_only", "overenie: služba bez hashov = len veľkosť")
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"]})})
+canned(folder, "check", {"rc": 1, "out": "* plain.txt\n", "err": ["ERROR : plain.txt: md5 differ"]})
+v = cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]
+check(v["state"] == "mismatch", "overenie: rozdielny hash = mismatch")
+canned(folder, "check", {"rc": 1, "out": "+ plain.txt\n"})
+check(cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]["state"] == "mismatch", "overenie: chýbajúci v cieli = mismatch")
+canned(folder, "check", {"rc": 1, "out": "", "err": ["ERROR : listing failed token=abc123"]})
+v = cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]
+check(v["state"] == "error" and "abc123" not in v["detail"], "overenie: chyba rclone = error bez tajomstva")
+canned(folder, "check", {"out": "= folder/a\n"})
+v = cloud.copy("up", str(work / "folder"), "mys3", "d")["verify"]
+ck = [e["argv"] for e in log_of(folder) if "check" in e["argv"]][-1]
+check(v["state"] == "verified" and "--files-from-raw" not in ck and ck[-2:] == [str(work / "folder"), "mys3:d/folder"], f"overenie priečinka porovná priečinky ({ck[-2:]})")
+# neúspešné kopírovanie
+canned(folder, "copy", {"rc": 1, "err": [json.dumps({"level": "error", "msg": "Failed to copy: secret_access_key=XYZ quota exceeded"})]})
+try:
+    cloud.copy("up", str(work / "plain.txt"), "mys3", "")
+    check(False, "zlyhanie kopírovania sa prejaví")
+except rc.CloudError as problem:
+    check("XYZ" not in str(problem) and "quota" in str(problem), f"zlyhanie kopírovania: správa bez tajomstva ({problem})")
+# zrušenie
+canned(folder, "copy", {"ticks": 600, "tick": 0.1})
+cancel = threading.Event()
+box: dict = {}
+
+
+def worker() -> None:
+    try:
+        cloud.copy("up", str(work / "plain.txt"), "mys3", "", cancel=cancel)
+        box["result"] = "finished"
+    except rc.Cancelled:
+        box["result"] = "cancelled"
+    except rc.CloudError as problem:
+        box["result"] = f"error {problem}"
+
+
+thread = threading.Thread(target=worker)
+started = time.monotonic()
+thread.start()
+time.sleep(1.0)
+cancel.set()
+thread.join(20)
+check(box.get("result") == "cancelled" and time.monotonic() - started < 15, f"zrušenie zastaví prenos ({box})")
+time.sleep(0.3)
+ps = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout if sys.platform != "win32" else ""
+check(str(folder / "bin" / "rclone") not in ps.replace("\n", " ") or "copyto" not in ps, "po zrušení nebeží žiadny rclone copyto")
+
+# --- rsc_cloudui: texty, výpis, kopírovanie pre okno --------------------------------------------------------------------------
+import rsc_cloudui as ui
+
+check(ui.display_text("a\x1b[31mb\nc\u202ed") == "a[31mbcd", f"display_text: riadiace a bidi znaky preč ({ui.display_text(chr(97) + chr(27) + 'b' + chr(0x202e) + 'c')!r})")
+long = ui.display_text("x" * 500, 40)
+check(len(long) <= 40 and "…" in long, "display_text: dlhý názov sa v strede skráti")
+check(ui.parse_mtime("2026-01-01T10:20:30.123456789Z") == 1767262830 and ui.parse_mtime("2026-01-01T10:20:30+01:00") == 1767259230
+      and ui.parse_mtime("") is None and ui.parse_mtime("junk") is None and ui.parse_mtime(5) is None, "parse_mtime")
+entries = ui.listing_entries("mys3", "a", {"entries": [{"name": "d", "dir": True, "size": -1, "mtime": ""},
+                                                        {"name": "f.txt", "dir": False, "size": 5, "mtime": "2026-01-01T00:00:00Z"},
+                                                        {"name": "bad/name", "dir": False, "size": 1, "mtime": ""}]})
+check([e["path"] for e in entries if e["name"] != "bad/name"] == ["cloud://mys3/a/d", "cloud://mys3/a/f.txt"] and entries[0]["size"] is None
+      and entries[1]["size"] == 5 and all(e["path"].startswith("cloud://mys3/") for e in entries), f"listing_entries: adresy sa skladajú v kóde ({entries})")
+check(ui.parent_address("cloud://mys3/a/b") == "cloud://mys3/a" and ui.parent_address("cloud://mys3/a") == "cloud://mys3/"
+      and ui.parent_address("cloud://mys3/") is None and ui.child_address("cloud://mys3/a", "x y") == "cloud://mys3/a/x y",
+      "parent_address / child_address")
+for bad_address in ("cloud://", "cloud://x/../etc", "cloud://a b/c", "cloud://mys3/a\nb"):
+    try:
+        ui.parent_address(bad_address)
+        check(False, f"nepriateľská adresa sa odmietne: {bad_address!r}")
+    except rc.CloudError:
+        check(True, "nepriateľská adresa sa odmietne")
+check(ui.tab_title("cloud://mys3/") == "mys3" and ui.tab_title("cloud://mys3/a/b") == "b", "tab_title")
+check(all(callable(getattr(ui.Refusals, n)) and getattr(ui.Refusals, n)() for n in ("move", "mirror", "between", "scheduled", "feature", "open_file")),
+      "odmietnutia majú vetu")
+check(ui.verify_summary(["verified", "verified"])[0] == "verified" and ui.verify_summary(["verified", "size_only"])[0] == "size_only"
+      and ui.verify_summary(["verified", "mismatch"])[0] == "mismatch" and ui.verify_summary(["error"])[0] == "error"
+      and ui.verify_summary([])[0] == "none", "verify_summary")
+
+_kept = (cloud, folder)
+cloud, folder = new_cloud("ui")
+cloud.add_s3("mys3", "Minio", "AK", "SK")
+ui.set_factory(lambda: cloud)
+ui.reset()
+check(ui.get() is cloud, "set_factory: okno dostane pripravený objekt")
+canned(folder, "lsjson", {"out": json.dumps([{"Name": "dup.txt", "IsDir": False, "Size": 1}])})
+work_ui = base / "ui_work"
+work_ui.mkdir()
+(work_ui / "dup.txt").write_text("x")
+(work_ui / "new.txt").write_text("y")
+check(ui.existing_targets(cloud, "up", [str(work_ui / "dup.txt"), str(work_ui / "new.txt")], "", "mys3") == ["dup.txt"],
+      "existing_targets (nahrávanie): len existujúce v cloude")
+check(ui.existing_targets(cloud, "down", ["bucket/dup.txt", "bucket/zzz.txt"], str(work_ui), "mys3") == ["dup.txt"],
+      "existing_targets (sťahovanie): len existujúce na disku")
+# run_copy: výsledky a text pre riadok v Prenosoch
+notes: list[tuple[int, str]] = []
+canned(folder, "copy", {"ticks": 3})
+canned(folder, "check", {"out": "= new.txt\n"})
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"]})})
+canned(folder, "lsjson", {"out": "[]"})
+res = ui.run_copy(cloud, "up", [str(work_ui / "new.txt")], "dir", "mys3", False, lambda pct, note: notes.append((pct, note)), threading.Event())
+check(res["ok"] and res["verify"] == "verified" and "overené kontrolným súčtom" in res["text"] and not res["cancelled"], f"run_copy: overené ({res})")
+check(notes and all(0 <= n[0] <= 99 for n in notes) and any("Nahrávam" in n[1] and "%" in n[1] for n in notes), f"run_copy: priebeh má bajty a percentá ({notes[-1:]})")
+check("\x1b" not in "".join(n[1] for n in notes), "run_copy: v texte priebehu nie sú riadiace znaky")
+canned(folder, "features", {"out": json.dumps({"Hashes": []})})
+res = ui.run_copy(cloud, "up", [str(work_ui / "new.txt")], "dir", "mys3", False, lambda *a: None, threading.Event())
+check(res["ok"] and res["verify"] == "size_only" and "len veľkosť" in res["text"], f"run_copy: len veľkosť sa povie ({res['text']})")
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"]})})
+canned(folder, "check", {"rc": 1, "out": "* new.txt\n", "err": ["ERROR : new.txt: md5 differ"]})
+res = ui.run_copy(cloud, "up", [str(work_ui / "new.txt")], "dir", "mys3", False, lambda *a: None, threading.Event())
+check(not res["ok"] and res["verify"] == "mismatch" and not res["cancelled"] and "nezhodujú" in res["text"], f"run_copy: nezhoda je chyba ({res['text']})")
+canned(folder, "check", {"out": "= dl.txt\n"})
+canned(folder, "lsjson", {"out": json.dumps([{"Name": "dl.txt", "IsDir": False, "Size": 3}])})
+res = ui.run_copy(cloud, "down", ["bucket/dl.txt"], str(work_ui), "mys3", False, lambda *a: None, threading.Event())
+check(res["ok"] and "Skopírované: 1" in res["text"], f"run_copy: sťahovanie ({res['text']})")
+canned(folder, "copy", {"rc": 1, "err": [json.dumps({"level": "error", "msg": "Failed to copy: token=SEKRET boom"})]})
+res = ui.run_copy(cloud, "up", [str(work_ui / "new.txt"), str(work_ui / "dup.txt")], "dir", "mys3", False, lambda *a: None, threading.Event())
+check(not res["ok"] and "SEKRET" not in json.dumps(res) and "new.txt" in res["error"] and "dup.txt" in res["error"],
+      f"run_copy: zlyhanie jednej položky nezastaví ostatné a nevyzradí tajomstvo ({res['error'][:80]})")
+canned(folder, "copy", {"ticks": 600, "tick": 0.1})
+stop = threading.Event()
+box_ui: dict = {}
+thread_ui = threading.Thread(target=lambda: box_ui.update(r=ui.run_copy(cloud, "up", [str(work_ui / "new.txt"), str(work_ui / "dup.txt")], "dir", "mys3",
+                                                                      False, lambda *a: None, stop)))
+began = time.monotonic()
+thread_ui.start()
+time.sleep(1.0)
+stop.set()
+thread_ui.join(20)
+check(box_ui.get("r", {}).get("cancelled") and not box_ui["r"]["ok"] and time.monotonic() - began < 15, f"run_copy: zrušenie ({box_ui})")
+canned(folder, "copy", {"ticks": 1})
+# AnswerBridge
+asked: list = []
+bridge = ui.AnswerBridge(asked.append, threading.Event())
+got: dict = {}
+waiter = threading.Thread(target=lambda: got.update(v=bridge.ask({"text": "q"})))
+waiter.start()
+time.sleep(0.3)
+bridge.answer("odpoveď")
+waiter.join(5)
+check(asked == [{"text": "q"}] and got.get("v") == "odpoveď", "AnswerBridge: otázka dôjde oknu, odpoveď vláknu")
+stopper = threading.Event()
+bridge = ui.AnswerBridge(lambda q: None, stopper)
+got = {}
+waiter = threading.Thread(target=lambda: got.update(v=bridge.ask({"text": "q"})))
+waiter.start()
+time.sleep(0.3)
+stopper.set()
+waiter.join(5)
+check(not waiter.is_alive() and got.get("v") is None, "AnswerBridge: zrušenie uvoľní čakajúce vlákno")
+check(ui.status()["info"]["found"] and [r["name"] for r in ui.status()["remotes"]] == ["mys3"], "status(): rclone a zoznam úložísk pre okno")
+ui.set_factory(None)
+ui.reset()
+cloud, folder = _kept
+
+# --- cloud-serve a CLI ----------------------------------------------------------------------------------------------------
+sys.path.insert(0, str(HERE))
+import rscc  # noqa: E402
+
+rscc.LANG_CODE = "en"
+cloud, folder = new_cloud("serve")
+cloud.add_s3("mys3", "Minio", "AK", "SK")
+canned(folder, "lsjson", {"out": hostile})
+canned(folder, "copy", {"ticks": 2})
+canned(folder, "check", {"out": "= plain.txt\n"})
+engine = rscc.cloud_engine()
+requests = [{"cmd": "status"}, {"cmd": "ls", "id": 1, "remote": "mys3", "path": ""}, {"cmd": "ls", "id": 2, "remote": "bad:name", "path": ""},
+            {"cmd": "delete", "id": 3, "remote": "mys3", "path": "a/b", "dir": False},   # bez confirm
+            {"cmd": "mkdir", "id": 4, "remote": "mys3", "path": "x/y"},
+            {"cmd": "copy", "id": 5, "direction": "up", "local": str(work / "plain.txt"), "remote": "mys3", "path": "z"},
+            {"cmd": "nonsense"}, {"cmd": "ls", "id": 6, "remote": 5, "path": ""}]
+reader0, writer0 = os.pipe()
+os.write(writer0, ("\n".join(json.dumps(r) for r in requests) + "\nnot json\n[1]\n").encode())
+stdin = os.fdopen(reader0, "rb")
+
+
+class Out(io.StringIO):
+    pass
+
+
+stdout = Out()
+server = rscc.CloudServe(stdin, stdout, engine, cloud)
+threading.Timer(3.0, lambda: (os.write(writer0, b'{"cmd":"quit"}\n'))).start()   # koniec vstupu zruší bežiace úlohy, preto sa chvíľu čaká
+server.run()
+os.close(writer0)
+events = [json.loads(line) for line in stdout.getvalue().splitlines()]
+by = lambda kind, ident=None: [e for e in events if e.get("event") == kind and (ident is None or e.get("id") == ident)]  # noqa: E731
+check(by("status") and by("status")[0]["rclone"]["found"] and any(r["name"] == "mys3" for r in by("status")[0]["remotes"])
+      and [s["id"] for s in by("status")[0]["services"]][:2] == ["s3", "onedrive"], "serve: status s rclone, zdrojmi a službami")
+check(by("listing", 1) and [e["name"] for e in by("listing", 1)[0]["entries"]] == ["ok.txt", "dir", "neg", "bool"], "serve: ls vráti očistený výpis")
+check(by("failed", 2) and not by("failed", 2)[0]["cancelled"], "serve: zlé meno zdroja = failed")
+check(by("failed", 3) and not any(("deletefile" in e["argv"]) for e in log_of(folder)), "serve: delete bez confirm sa nevykoná")
+check(by("done", 4) and by("done", 4)[0]["op"] == "mkdir", "serve: mkdir")
+check(len(by("progress", 5)) == 2 and by("finished", 5) and by("finished", 5)[0]["verify"]["state"] == "verified", "serve: copy hlási pokrok a výsledok overenia")
+check(len(by("error")) == 3, f"serve: neznámy príkaz, zlý JSON, nie objekt ({len(by('error'))} chýb)")
+check(by("failed", 6), "serve: zlý typ poľa = failed, jadro žije")
+# stop počas prenosu
+canned(folder, "copy", {"ticks": 600, "tick": 0.1})
+reader, writer = os.pipe()
+stdout2 = Out()
+server2 = rscc.CloudServe(os.fdopen(reader, "rb"), stdout2, engine, cloud)
+runner = threading.Thread(target=server2.run, daemon=True)
+runner.start()
+send = lambda obj: os.write(writer, (json.dumps(obj) + "\n").encode())  # noqa: E731
+send({"cmd": "copy", "id": 7, "direction": "up", "local": str(work / "plain.txt"), "remote": "mys3", "path": ""})
+time.sleep(0.8)
+send({"cmd": "copy", "id": 8, "direction": "up", "local": str(work / "plain.txt"), "remote": "mys3", "path": ""})   # druhý prenos naraz
+time.sleep(0.4)
+send({"cmd": "stop", "id": 7})
+time.sleep(2)
+send({"cmd": "quit"})
+runner.join(10)
+events2 = [json.loads(line) for line in stdout2.getvalue().splitlines()]
+check(any(e.get("event") == "failed" and e.get("id") == 7 and e.get("cancelled") for e in events2), "serve: stop zruší prenos (cancelled)")
+check(any(e.get("event") == "failed" and e.get("id") == 8 and "already" in e.get("message", "") for e in events2), "serve: druhý prenos naraz sa odmietne")
+os.close(writer)
+
+# add OAuth cez cloud-serve: odkaz, otázka, odpoveď; potom zrušenie
+canned(folder, "oauth", {"questions": [{"Name": "config_driveid", "Help": "Choose the drive", "Type": "string", "Exclusive": True, "DefaultStr": "d1",
+                                         "Examples": [{"Value": "d1", "Help": "Personal"}, {"Value": "d2", "Help": "Work"}]}], "sleep": 0.3})
+reader, writer = os.pipe()
+stdout3 = Out()
+server3 = rscc.CloudServe(os.fdopen(reader, "rb"), stdout3, engine, cloud)
+runner = threading.Thread(target=server3.run, daemon=True)
+runner.start()
+send = lambda obj: os.write(writer, (json.dumps(obj) + "\n").encode())  # noqa: E731
+send({"cmd": "add", "id": 20, "service": "onedrive", "name": "serveod", "client_id": "cid-1", "client_secret": "csecret-1"})
+for _ in range(60):
+    if '"question"' in stdout3.getvalue():
+        break
+    time.sleep(0.1)
+events3 = [json.loads(line) for line in stdout3.getvalue().splitlines()]
+question = next((e for e in events3 if e.get("event") == "question"), None)
+check(question is not None and question["id"] == 20 and question["name"] == "config_driveid" and question["exclusive"]
+      and [o["value"] for o in question["options"]] == ["d1", "d2"] and any(e.get("event") == "auth_url" and e["url"].startswith("http://127.0.0.1:") for e in events3),
+      "serve: add OAuth hlási auth_url a otázku (qid, text, options, default)")
+send({"cmd": "answer", "id": 20, "qid": question["qid"] + 99, "value": "d2"})   # zlé qid sa ignoruje
+send({"cmd": "answer", "id": 20, "qid": question["qid"], "value": "d2"})
+for _ in range(60):
+    if any(json.loads(l).get("event") in ("done", "failed") and json.loads(l).get("id") == 20 for l in stdout3.getvalue().splitlines()):
+        break
+    time.sleep(0.1)
+events3 = [json.loads(line) for line in stdout3.getvalue().splitlines()]
+check(any(e.get("event") == "done" and e.get("id") == 20 and e["op"] == "add" for e in events3) and cloud.exists("serveod"), "serve: odpoveď dokončí pridanie")
+check("csecret-1" not in stdout3.getvalue(), "serve: client_secret sa nikdy nevráti v udalostiach")
+send({"cmd": "add", "id": 21, "service": "dropbox", "name": "servedbx"})
+for _ in range(60):
+    if stdout3.getvalue().count('"question"') >= 1 and '"id": 21' in stdout3.getvalue():
+        break
+    time.sleep(0.1)
+time.sleep(0.8)
+send({"cmd": "stop", "id": 21})
+time.sleep(1.5)
+events3 = [json.loads(line) for line in stdout3.getvalue().splitlines()]
+check(any(e.get("event") == "failed" and e.get("id") == 21 and e.get("cancelled") for e in events3) and not cloud.exists("servedbx"),
+      "serve: stop počas prihlásenia/otázky zruší pridanie a nezanechá zdroj")
+send({"cmd": "quit"})
+runner.join(10)
+os.close(writer)
+canned(folder, "oauth", {})
+
+# koniec vstupu počas prenosu: jadro počká, kým sa rclone zastaví (inak by ostal bežať sám, keď jadro skončí)
+cloud_eof, folder_eof = new_cloud("serveeof")
+cloud_eof.add_s3("mys3", "Minio", "AK", "SK")
+canned(folder_eof, "copy", {"ticks": 600, "tick": 0.1})
+reader, writer = os.pipe()
+stdout4 = Out()
+server4 = rscc.CloudServe(os.fdopen(reader, "rb"), stdout4, engine, cloud_eof)
+runner = threading.Thread(target=server4.run, daemon=True)
+runner.start()
+os.write(writer, (json.dumps({"cmd": "copy", "id": 30, "direction": "up", "local": str(work / "plain.txt"), "remote": "mys3", "path": ""}) + "\n").encode())
+for _ in range(60):
+    if '"progress"' in stdout4.getvalue():
+        break
+    time.sleep(0.1)
+
+
+def fake_running(folder_path: Path) -> list[str]:
+    out = subprocess.run(["ps", "-axo", "pid,command"], capture_output=True, text=True).stdout
+    return [line for line in out.splitlines() if str(folder_path / "bin") in line and (" copyto " in line or " copy " in line)]
+
+
+check(bool(fake_running(folder_eof)), "serve: rclone počas prenosu beží")
+os.close(writer)   # koniec vstupu (appka skončila)
+runner.join(20)
+check(not runner.is_alive() and not fake_running(folder_eof) and not server4.jobs and not server4.threads,
+      "serve: po konci vstupu jadro skončí až po zastavení rclone (žiadny osirelý rclone)")
+check(any(json.loads(l).get("event") == "failed" and json.loads(l).get("id") == 30 and json.loads(l).get("cancelled") for l in stdout4.getvalue().splitlines()),
+      "serve: po konci vstupu je prenos hlásený ako zrušený")
+
+# CLI: tajomstvo nikdy ako argument; nastavenie zdrojov, výpis
+for bad in (["cloud", "add", "s3", "x1", "--provider", "Minio", "--access-key", "A", "--secret-key", "S"], ["cloud", "add", "s3", "x1", "--secret=S"],
+            ["cloud", "add", "protondrive", "x1", "--user", "u", "--password", "p"]):
+    try:
+        rscc.cmd_cloud_main(bad[1:] if False else bad[1:])
+        check(False, f"CLI odmietne tajomstvo v argumente {bad[3:5]}")
+    except rscc.UsageError:
+        check(True, f"CLI odmietne tajomstvo v argumente ({bad[-2]})")
+split = rscc.cloud_split
+check(split("mys3:a/b", {"mys3"}) == ("mys3", "a/b") and split("other:a", {"mys3"}) is None and split("./mys3:a", {"mys3"}) is None and split("/mys3:a", {"mys3"}) is None,
+      "CLI: MENO:cesta je cloud len pri nastavenom zdroji; ./meno:x je miestne")
+
+# rscc: cloud://… nie je ani server, ani miestna cesta
+check(rscc.is_remote("cloud://mys3/a") is False and rscc.is_remote("CLOUD://mys3/a") is False and rscc.is_remote("cloud:x") is True,
+      "rscc: „cloud://…“ sa nepovažuje za server (ssh na „cloud“)")
+try:
+    rscc.local_path("cloud://mys3/a")
+    check(False, "rscc.local_path odmietne cloud://")
+except rscc.UsageError:
+    check(True, "rscc.local_path odmietne cloud:// (nie je miestna cesta)")
+check(rscc.cloud_split("cloud://mys3/a/b", set()) == ("mys3", "a/b") and rscc.cloud_split("mys3:a/b", {"mys3"}) == ("mys3", "a/b"), "rscc cloud: oba tvary adresy")
+for bad in ("cloud://../x", "cloud://mys3/../..", "cloud:///x"):
+    try:
+        rscc.cloud_split(bad, {"mys3"})
+        check(False, f"rscc cloud odmietne {bad!r}")
+    except rscc.UsageError:
+        check(True, f"rscc cloud odmietne {bad!r} (nie je z neho miestna cesta)")
+
+# --- MCP odmieta cloud ---------------------------------------------------------------------------------------------------
+import rscc_mcp  # noqa: E402
+
+rscc_mcp.core = rscc
+for value in ("cloud:mys3:/x", "rclone:foo", "Cloud: mys3:x", "RCLONE :x", "cloud://mys3/a", "CLOUD://mys3/../x", "  cloud://mys3/ ", "rclone://x/y", "cloud ://x"):
+    try:
+        rscc_mcp.Server.resolve(value)
+        check(False, f"MCP odmietne cestu {value!r}")
+    except rscc_mcp.ToolError as problem:
+        check("cloud" in str(problem), f"MCP odmietne cestu {value!r}")
+for tool in ("cloud_list", "cloud", "rclone_copy", "Cloud_ls"):
+    try:
+        rscc_mcp.Server(True).call(tool, {})
+        check(False, f"MCP odmietne nástroj {tool}")
+    except rscc_mcp.ToolError as problem:
+        check("cloud" in str(problem), f"MCP odmietne nástroj {tool}")
+check(not any("cloud" in t["name"] or "rclone" in t["name"] for t in rscc_mcp.Server(True).tools()), "MCP: v zozname nástrojov nie je nič o cloude")
+
+# --- dôveryhodnosť rclone platí pre KAŽDÚ cestu, aj explicitnú; výnimka len konštruktorový príznak testov ------------------------
+if sys.platform != "win32":
+    loose_dir = base / "explicit"
+    loose_dir.mkdir()
+    os.chmod(loose_dir, 0o755)
+    planted = loose_dir / "rclone"
+    shutil.copy(script, planted)
+    os.chmod(planted, 0o777)   # zapisovateľný pre všetkých
+    fake_log = Path(os.environ["FAKE_DIR"]) / "log.jsonl"
+    runs_before = len(fake_log.read_text().splitlines()) if fake_log.exists() else 0
+    explicit = rc.Cloud(base / "explicit-cfg", Keys(), str(planted))
+    check(explicit.resolve_rclone() is None and explicit.info()["found"] is False and explicit.info()["untrusted"] is True,
+          "explicitná cesta k rclone zapisovateľnému pre všetkých sa odmietne (info: untrusted)")
+    for call_it in (explicit.rclone_path, explicit.check_version, explicit.remotes, lambda: explicit.add_s3("zz", "Minio", "AK", "SK")):
+        try:
+            call_it()
+            check(False, "explicitná nedôveryhodná cesta nič nespustí")
+        except rc.CloudError as problem:
+            check("dôveryhodný" in str(problem) or "trustworthy" in str(problem), "explicitná nedôveryhodná cesta nič nespustí")
+    check((len(fake_log.read_text().splitlines()) if fake_log.exists() else 0) == runs_before, "nedôveryhodný rclone sa nespustil ani raz")
+    os.chmod(planted, 0o755)
+    check(rc.Cloud(base / "explicit-cfg2", Keys(), str(planted)).resolve_rclone() == str(planted), "explicitná cesta k dobrému rclone sa prijme")
+    os.chmod(loose_dir, 0o777)
+    check(rc.Cloud(base / "explicit-cfg3", Keys(), str(planted)).resolve_rclone() is None, "explicitná cesta vo voľnom priečinku sa odmietne")
+    check(rc.Cloud(base / "explicit-cfg3", Keys(), str(planted), test_override=True).resolve_rclone() == str(planted), "test_override (len konštruktor) kontroly preskočí")
+    check(rc.Cloud(base / "explicit-cfg3", Keys(), None, test_override=True).resolve_rclone() == rc.find_rclone(), "test_override bez cesty nič nemení")
+    os.chmod(loose_dir, 0o755)
+import inspect  # noqa: E402
+
+check("RSC_TEST_RCLONE" not in inspect.getsource(rc), "výrobný kód rsc_cloud.py nečíta žiadnu testovaciu premennú prostredia")
+check("RSC_TEST_RCLONE" not in open(HERE / "rscc.py", encoding="utf-8").read(), "rscc.py nečíta testovaciu premennú prostredia")
+
+check(rc.suggest_name("onedrive", []) == "onedrive" and rc.suggest_name("s3", ["s3"]) == "s3-2" and rc.suggest_name("s3", ["S3", "s3-2"]) == "s3-3"
+      and rc.suggest_name("drive", []) == "gdrive" and rc.valid_name(rc.suggest_name("protondrive", [])) and rc.valid_name(rc.suggest_name("zz", [])),
+      "predvolený názov úložiska: onedrive, s3-2, s3-3")
+check(rc.name_problem("ok-name", ["other"]) is None and rc.name_problem("Other", ["other"]) and rc.name_problem("a", []) and rc.name_problem("-x", [])
+      and rc.name_problem("a b", []) and rc.name_problem("", []), "názov úložiska: neplatný alebo obsadený (aj inou veľkosťou písmen) má vysvetlenie")
+
+# --- adresy cloud://MENO/cesta ----------------------------------------------------------------------------------------------
+check(rc.parse_address("cloud://my-s3/a/b/c.txt") == ("my-s3", "a/b/c.txt") and rc.parse_address("cloud://my-s3") == ("my-s3", "")
+      and rc.parse_address("cloud://my-s3/") == ("my-s3", "") and rc.parse_address("CLOUD://my-s3//a//b/") == ("my-s3", "a/b")
+      and rc.parse_address("cloud://my-s3/a%2Fb?x#y") == ("my-s3", "a%2Fb?x#y"), "cloud://: bežné adresy (nič sa nedekóduje)")
+for bad in ("cloud://../x", "cloud://NAME/../..", "cloud://my-s3/../../etc", "cloud:///x", "cloud://", "cloud://a/x", "cloud://-evil/x", "cloud://my:s3/x",
+            "cloud://my-s3/a\nb", "cloud://my-s3/a\x00b", "cloud://my s3/x", "cloud://my-s3/" + "x" * 5000, "cloud:/my-s3/x", "cloud:my-s3:x", "my-s3:x",
+            "cloud://my-s3/\u202eevil", None, 5, "cloud://%2e%2e/x", "cloud://my-s3/a/./../b"):
+    try:
+        rc.parse_address(bad)
+        check(False, f"parse_address odmietne {str(bad)[:24]!r}")
+    except rc.CloudError:
+        check(True, f"parse_address odmietne {str(bad)[:24]!r}")
+check(rc.format_address("my-s3", "a/b") == "cloud://my-s3/a/b" and rc.format_address("my-s3", "") == "cloud://my-s3/"
+      and rc.parse_address(rc.format_address("my-s3", "x y/é")) == ("my-s3", "x y/é"), "format_address a parse_address sú k sebe inverzné")
+check(rc.is_cloud_address("Cloud://x/y") and not rc.is_cloud_address("cloud:x") and not rc.is_cloud_address("/cloud://x") and not rc.is_cloud_address(None),
+      "is_cloud_address")
+
+# --- oprava po kontrole: názvy, Windows, rcd, zrušenie, premenovanie, dôvera, zámok, cloud-serve -------------------------------------
+import ntpath  # noqa: E402
+import struct  # noqa: E402
+
+# A1: spätná lomka v názve položky nesmie pomenovať iný objekt
+check(rc.bad_entry_name("a\\b") and not rc.bad_entry_name("a b"), "bad_entry_name odmieta „\\“")
+for bad_path in ("a\\b", "a/b\\c", "\\x"):
+    try:
+        rc.clean_path(bad_path)
+        check(False, f"clean_path nepreloží „\\“ na „/“ ({bad_path!r})")
+    except rc.CloudError:
+        check(True, f"clean_path nepreloží „\\“ na „/“ ({bad_path!r})")
+for call_bad in (lambda: rc.join_path("a", "x\\y"), lambda: rc.parse_address("cloud://mys3/a\\b"), lambda: rc.format_address("mys3", "a\\b"),
+                 lambda: rc.remote_spec("mys3", "a\\b")):
+    try:
+        call_bad()
+        check(False, "adresa s „\\“ sa nezloží")
+    except rc.CloudError:
+        check(True, "adresa s „\\“ sa nezloží")
+entries_bs, skipped_bs, _t = rc.parse_lsjson(json.dumps([{"Name": "a\\b", "IsDir": False}, {"Name": "ok", "IsDir": False}]))
+check([e["name"] for e in entries_bs] == ["ok"] and skipped_bs == 1, "lsjson: položka s „\\“ sa započíta ako vynechaná")
+import rsc_cloudui as ui  # noqa: E402
+
+check([e["name"] for e in ui.listing_entries("mys3", "x", {"entries": [{"name": "a\\b", "dir": False, "size": 1}, {"name": "c", "dir": False, "size": 1}]})] == ["c"],
+      "výpis pre panel: položka s „\\“ nedostane adresu")
+if sys.platform != "win32":
+    cloud, folder = new_cloud("backslash")
+    cloud.add_s3("mys3", "Minio", "AK", "SK")
+    odd = base / "odd"
+    odd.mkdir()
+    (odd / "a\\b.txt").write_text("x")
+    before = len([e for e in log_of(folder) if "copyto" in e["argv"]])
+    try:
+        cloud.copy("up", str(odd / "a\\b.txt"), "mys3", "in")
+        check(False, "nahranie miestneho súboru s „\\“ v názve sa odmietne")
+    except rc.CloudError as problem:
+        check("\\" in str(problem) and len([e for e in log_of(folder) if "copyto" in e["argv"]]) == before,
+              "nahranie miestneho súboru s „\\“ v názve sa odmietne vetou a rclone sa nespustí")
+    check(ui.existing_targets(cloud, "up", [str(odd / "a\\b.txt")], "in", "mys3") == [], "existing_targets: názov s „\\“ nepadne")
+
+# A2: mená nebezpečné pre miestny súbor Windowsu
+for unsafe in ("C:foo", "a:b", "con", "NUL.txt", "Aux.tar.gz", "com1", "LPT9.x", "COM¹", "x.", "x ", "a<b", "a|b", 'a"b', "a?b", "a*b", "a\\b", "", "con .txt"):
+    check(rc.win_unsafe_name(unsafe), f"win_unsafe_name: {unsafe!r} je nebezpečné")
+for safe_name in ("report.txt", "console.txt", "com10", "lpt0", "auxx", "a b", ".hidden", "ťažké.txt", "nul-x"):
+    check(not rc.win_unsafe_name(safe_name), f"win_unsafe_name: {safe_name!r} je v poriadku")
+check(not rc.child_inside("C:\\dl", "C:\\dl\\..\\x", ntpath) and not rc.child_inside("C:\\dl", "D:\\dl\\x", ntpath)
+      and not rc.child_inside("C:\\dl", "C:\\dl\\sub\\x", ntpath) and rc.child_inside("C:\\dl", "C:\\DL\\x.txt", ntpath)
+      and rc.child_inside("C:\\", "C:\\x", ntpath) and rc.child_inside("/a/b", "/a/b/c", __import__("posixpath"))
+      and not rc.child_inside("/a/b", "/a/b/../c", __import__("posixpath")), "child_inside (ntpath aj posixpath): len priamo v priečinku")
+rc.CHECK_WIN_NAMES = True
+try:
+    for hostile_local in ("C:foo", "NUL", "x.", "a:b"):
+        try:
+            rc.local_child(str(base), hostile_local)
+            check(False, f"local_child (Windows) odmietne {hostile_local!r}")
+        except rc.CloudError:
+            check(True, f"local_child (Windows) odmietne {hostile_local!r}")
+    cloud, folder = new_cloud("winnames")
+    cloud.add_s3("mys3", "Minio", "AK", "SK")
+    canned(folder, "lsjson", {"out": json.dumps([{"Name": "C:foo", "IsDir": False, "Size": 3}])})
+    dest_win = base / "dlwin"
+    dest_win.mkdir()
+    n_before = len([e for e in log_of(folder) if "copyto" in e["argv"]])
+    try:
+        cloud.copy("down", str(dest_win), "mys3", "C:foo")
+        check(False, "stiahnutie objektu „C:foo“ na Windowse sa odmietne")
+    except rc.CloudError:
+        check(len([e for e in log_of(folder) if "copyto" in e["argv"]]) == n_before, "stiahnutie objektu „C:foo“ na Windowse sa odmietne pred spustením rclone")
+    check(ui.existing_targets(cloud, "down", ["C:foo"], str(dest_win), "mys3") == [], "existing_targets: nebezpečné meno nepadne")
+finally:
+    rc.CHECK_WIN_NAMES = rc.ON_WINDOWS
+check(rc.local_child(str(base), "C:foo".replace(":", "_")) == str(base) + os.sep + "C_foo", "local_child: bežné meno = priečinok + oddeľovač + meno")
+if sys.platform != "win32":
+    cloud, folder = new_cloud("dlsafe")
+    cloud.add_s3("mys3", "Minio", "AK", "SK")
+    canned(folder, "lsjson", {"out": json.dumps([{"Name": "f.txt", "IsDir": False, "Size": 3}])})
+    dest_link = base / "dllink"
+    dest_link.mkdir()
+    os.symlink(base / "elsewhere", dest_link / "f.txt")
+    n_before = len([e for e in log_of(folder) if "copyto" in e["argv"]])
+    try:
+        cloud.copy("down", str(dest_link), "mys3", "f.txt", overwrite=True)
+        check(False, "cieľ, ktorý je odkaz, sa neprepíše")
+    except rc.CloudError:
+        check(len([e for e in log_of(folder) if "copyto" in e["argv"]]) == n_before, "cieľ, ktorý je odkaz, sa odmietne pred spustením rclone")
+    check("--links" not in json.dumps([e["argv"] for e in log_of(folder)]) and "-l" not in [a for e in log_of(folder) for a in e["argv"]],
+          "rclone sa nikdy nespúšťa s --links")
+
+# A3: Windows – overenie, kto počúva na porte rcd (čistá logika + celý beh s lsof na POSIX)
+table = struct.pack("<I", 2) + struct.pack("<6I", 2, 0x0100007F, 0x9A14, 0, 0, 4242) + struct.pack("<6I", 2, 0, 0x5000, 0, 0, 7)
+rows = rc.parse_tcp_listeners(table)
+check(rows == [(0x149A, 4242), (80, 7)], f"GetExtendedTcpTable: riadky (port v sieťovom poradí) sa prečítajú ({rows})")
+check(rc.parse_tcp_listeners(b"") is None and rc.parse_tcp_listeners(struct.pack("<I", 5)) is None and rc.parse_tcp_listeners(struct.pack("<I", 10 ** 9)) is None,
+      "GetExtendedTcpTable: poškodená tabuľka = None")
+check(rc.listener_verdict([(5000, 42)], 5000, 42) and not rc.listener_verdict([(5000, 42)], 5000, 43)
+      and not rc.listener_verdict([(5000, 42), (5000, 99)], 5000, 42) and not rc.listener_verdict([(5000, 99), (5000, 42)], 5000, 42)
+      and not rc.listener_verdict([], 5000, 42) and not rc.listener_verdict(None, 5000, 42) and rc.listener_verdict([(1, 9), (5000, 42)], 5000, 42),
+      "listener_verdict: presne jeden poslucháč a je to náš pid")
+lsof = shutil.which("lsof")
+if lsof and sys.platform != "win32":
+    def lsof_table():
+        out = subprocess.run([lsof, "-nP", "-iTCP", "-sTCP:LISTEN", "-F", "pn"], capture_output=True, text=True).stdout
+        result_rows, current = [], None
+        for line in out.splitlines():
+            if line.startswith("p"):
+                current = int(line[1:])
+            elif line.startswith("n") and ":" in line and current is not None:
+                result_rows.append((int(line.rsplit(":", 1)[1]), current))
+        return result_rows
+    real_table, real_start = rc.listener_table, rc.RcSession.START_TIMEOUT
+    rc.CHECK_LISTENER_OWNER = True
+    rc.RcSession.START_TIMEOUT = 4.0
+    try:
+        cloud, folder = new_cloud("owner")
+        rc.listener_table = lsof_table
+        cloud.rc_create("own1", "s3", {"secret_access_key": "OWNERSECRET-1"}, use_tcp=True)
+        check(cloud.exists("own1"), "TCP rcd: poslucháč patrí nášmu potomkovi, spojenie prebehne")
+        squat = lambda: lsof_table() + [(port, 1) for port, pid in lsof_table() if pid != os.getpid()][:0]   # noqa: E731
+        def squatted():
+            found = lsof_table()
+            return found + [(port, pid + 1000000) for port, pid in found if "rclone" in str(pid) or True][:0] + [(p, 99999999) for p, _pid in found if p not in (0,)][:50]
+        rc.listener_table = squatted
+        (folder / "fake" / "rc_body.jsonl").unlink(missing_ok=True)
+        try:
+            cloud.rc_create("own2", "s3", {"secret_access_key": "OWNERSECRET-2"}, use_tcp=True)
+            check(False, "TCP rcd: ďalší poslucháč na porte = odmietnutie")
+        except rc.CloudError:
+            check(not (folder / "fake" / "rc_body.jsonl").exists(), "TCP rcd: pri cudzom poslucháčovi na porte tajomstvo nikam nešlo")
+    finally:
+        rc.CHECK_LISTENER_OWNER, rc.listener_table, rc.RcSession.START_TIMEOUT = rc.ON_WINDOWS, real_table, real_start
+else:
+    print("skip  lsof sa nenašiel: beh s overením poslucháča sa preskočil")
+
+# B1: Ctrl-C / SIGTERM ako výnimka v čakacej slučke zabije rclone
+if sys.platform != "win32":
+    pid_file = base / "long.pid"
+    long_script = base / "long.py"
+    long_script.write_text(f"import os, time\nopen({str(pid_file)!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)\n")
+
+    class Interrupting:
+        def __init__(self):
+            self.calls = 0
+
+        def is_set(self):
+            self.calls += 1
+            if self.calls > 5 and pid_file.exists():
+                raise KeyboardInterrupt
+            return False
+    try:
+        rc.run_process([sys.executable, str(long_script)], rc.child_env(), 60, cancel=Interrupting())
+        check(False, "KeyboardInterrupt v run_process sa prepošle")
+    except KeyboardInterrupt:
+        check(True, "KeyboardInterrupt v run_process sa prepošle")
+    time.sleep(0.3)
+    long_pid = int(pid_file.read_text())
+    try:
+        os.kill(long_pid, 0)
+        alive = True
+    except OSError:
+        alive = False
+    check(not alive, "po KeyboardInterrupt sa rclone (potomok) zabil")
+
+# B4: Linux: potomok dostane SIGKILL, keď zanikne rodič (inde None; samotný prctl sa dá overiť len na Linuxe)
+pdeath = rc.parent_death_signal()
+check(sys.platform.startswith("linux") or pdeath is None, "parent_death_signal: na Linuxe je funkcia pre preexec_fn, inde None")
+if sys.platform.startswith("linux") and pdeath is not None:
+    probe_file = base / "pdeath.txt"
+    parent_script = base / "pdeath_parent.py"
+    parent_script.write_text(
+        "import os, sys, subprocess, time\nsys.path.insert(0, %r)\nimport rsc_cloud as rc\n"
+        "child = subprocess.Popen([sys.executable, '-c', 'import os,time\\nopen(%r,\"w\").write(str(os.getpid()))\\ntime.sleep(60)'],"
+        " preexec_fn=rc.parent_death_signal(), start_new_session=True)\ntime.sleep(1.0)\nos._exit(0)\n" % (str(HERE), str(probe_file)))
+    subprocess.run([sys.executable, str(parent_script)], timeout=30)
+    time.sleep(1.0)
+    orphan_pid = int(probe_file.read_text()) if probe_file.exists() else 0
+    try:
+        os.kill(orphan_pid, 0)
+        orphan_alive = True
+    except OSError:
+        orphan_alive = False
+    check(orphan_pid > 0 and not orphan_alive, "Linux: potomok neprežije zánik rodiča (PR_SET_PDEATHSIG)")
+
+# B2: premenovanie na zhodu bez ohľadu na veľkosť písmen a normalizáciu Unicode
+cloud, folder = new_cloud("renamecase")
+cloud.add_s3("mys3", "Minio", "AK", "SK")
+canned(folder, "lsjson", {"out": json.dumps([{"Name": "Report.TXT", "IsDir": False, "Size": 1}, {"Name": "caf\u00e9.txt", "IsDir": False, "Size": 1},
+                                             {"Name": "a.txt", "IsDir": False, "Size": 1}])})
+for target_name, why in (("report.txt", "iná veľkosť písmen"), ("cafe\u0301.txt", "rozložený zápis é"), ("Café.TXT", "iná veľkosť + normalizácia")):
+    n_before = len([e for e in log_of(folder) if "moveto" in e["argv"]])
+    try:
+        cloud.rename("mys3", "d/a.txt", target_name)
+        check(False, f"premenovanie na existujúce meno ({why}) sa odmietne")
+    except rc.CloudError:
+        check(len([e for e in log_of(folder) if "moveto" in e["argv"]]) == n_before, f"premenovanie na existujúce meno ({why}) sa odmietne bez moveto")
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"], "CaseInsensitive": True})})
+n_before = len([e for e in log_of(folder) if "moveto" in e["argv"]])
+try:
+    cloud.rename("mys3", "d/a.txt", "A.txt")
+    check(False, "zmena len veľkosti písmen na nerozlišujúcom úložisku sa odmietne")
+except rc.CloudError:
+    check(len([e for e in log_of(folder) if "moveto" in e["argv"]]) == n_before, "zmena len veľkosti písmen na nerozlišujúcom úložisku sa odmietne")
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"], "CaseInsensitive": False})})
+cloud.rename("mys3", "d/a.txt", "A.txt")
+check([e["argv"] for e in log_of(folder) if "moveto" in e["argv"]][-1][-2:] == ["mys3:d/a.txt", "mys3:d/A.txt"], "zmena veľkosti písmen na rozlišujúcom úložisku prebehne")
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"]})})
+try:
+    cloud.rename("mys3", "d/a.txt", "A.txt")
+    check(False, "zmena veľkosti písmen pri neznámej vlastnosti úložiska sa odmietne")
+except rc.CloudError:
+    check(True, "zmena veľkosti písmen pri neznámej vlastnosti úložiska sa odmietne")
+cloud.rename("mys3", "d/a.txt", "other.txt")
+
+# B3: dôvera v rclone – každý nadradený priečinok a každý odkaz v reťazci
+if sys.platform != "win32":
+    tdir = base / "chain"
+    (tdir / "open" / "inner").mkdir(parents=True)
+    for part in (tdir, tdir / "open", tdir / "open" / "inner"):
+        os.chmod(part, 0o755)
+    binary2 = tdir / "open" / "inner" / "rclone"
+    shutil.copy(script, binary2)
+    os.chmod(binary2, 0o755)
+    check(rc._usable(str(binary2)), "reťaz priečinkov: bežné práva sa prijmú")
+    os.chmod(tdir / "open", 0o777)
+    check(not rc._usable(str(binary2)), "nadradený priečinok zapisovateľný pre všetkých (bez sticky) sa odmietne, hoci priamy rodič je v poriadku")
+    os.chmod(tdir / "open", 0o1777)
+    check(rc._usable(str(binary2)) is False or os.stat(tdir / "open").st_uid == 0, "nadradený sticky priečinok, ktorý nevlastní root, sa odmietne")
+    os.chmod(tdir / "open", 0o775)
+    check(not rc._usable(str(binary2)), "nadradený priečinok zapisovateľný pre skupinu (nevlastní ho root) sa odmietne")
+    os.chmod(tdir / "open", 0o755)
+    check(not rc._usable(str(binary2), uid=os.getuid() + 4321), "nadradené priečinky cudzieho používateľa sa odmietnu")
+    # reťaz odkazov: odkaz -> odkaz -> program; druhý odkaz leží v priečinku zapisovateľnom pre skupinu
+    hop_dir = tdir / "hops"
+    hop_dir.mkdir()
+    os.chmod(hop_dir, 0o755)
+    os.symlink(binary2, hop_dir / "second")
+    os.symlink(hop_dir / "second", tdir / "first")
+    check(rc._usable(str(tdir / "first")), "reťaz odkazov v dôveryhodných priečinkoch sa prijme")
+    os.chmod(hop_dir, 0o775)
+    check(not rc._usable(str(tdir / "first")), "odkaz uprostred reťaze v priečinku zapisovateľnom pre skupinu sa odmietne")
+    os.chmod(hop_dir, 0o755)
+    check(not rc._link_chain_trusted(str(tdir / "first"), os.getuid() + 4321), "odkaz, ktorý patrí cudziemu, sa odmietne")
+# Windows: dôveryhodné sú len %ProgramFiles% a profil používateľa (čistá logika, bez ACL)
+pf, profile, tools = base / "pf", base / "profile", base / "tools"
+for folder_ in (pf, profile, tools):
+    (folder_ / "rclone").mkdir(parents=True)
+saved_env = {k: os.environ.get(k) for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "USERPROFILE")}
+os.environ.update({"ProgramFiles": str(pf), "ProgramFiles(x86)": "", "LOCALAPPDATA": str(profile / "AppData"), "USERPROFILE": str(profile)})
+try:
+    check(rc._windows_trusted(str(pf / "rclone" / "rclone.exe")) and rc._windows_trusted(str(profile / "scoop" / "rclone.exe"))
+          and not rc._windows_trusted(str(tools / "rclone" / "rclone.exe")) and not rc._windows_trusted(str(pf)),
+          "Windows: dôveryhodné sú Program Files a profil používateľa, C:\\tools nie")
+finally:
+    for key, value in saved_env.items():
+        if value is None:
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = value
+
+# B5: dva procesy naraz pri prvom spustení: jedno heslo, jedna konfigurácia
+script5, folder5 = make_fake("twoproc")
+os.environ["FAKE_DIR"] = str(folder5 / "fake")
+
+
+class SlowKeys(Keys):
+    def set(self, account, password):
+        time.sleep(0.4)
+        return super().set(account, password)
+
+
+shared_keys = SlowKeys()
+shared_dir = folder5 / "cloud"
+two = [rc.Cloud(shared_dir, shared_keys, script5, test_override=True) for _ in range(2)]
+threads5 = [threading.Thread(target=c.ensure_config) for c in two]
+for t5 in threads5:
+    t5.start()
+for t5 in threads5:
+    t5.join(60)
+setups = [e for e in log_of(folder5) if "encryption" in e["argv"]]
+check(len(setups) == 1 and two[0].password(False) == two[1].password(False) == (folder5 / "fake" / "pass").read_text(),
+      f"dva Cloud naraz: jedno heslo a jedno šifrovanie ({len(setups)})")
+# zlyhanie šifrovania nesmie zmazať existujúcu konfiguráciu
+cloud6, folder6 = new_cloud("keepconf")
+(folder6 / "bin" / "rclone").write_text((folder6 / "bin" / "rclone").read_text().replace("RCLONE_ENCRYPT_V0:", "PLAIN:"))
+rc.private_dir(cloud6.dir)
+cloud6.config.write_text("[mine]\ntype = s3\n")
+os.chmod(cloud6.config, 0o600)
+try:
+    cloud6.ensure_config()
+except rc.CloudError:
+    pass
+check(cloud6.config.exists(),
+      "zlyhanie šifrovania nezmaže existujúcu konfiguráciu")
+
+# B7: chyba pri zakladaní zdroja nikdy neobsahuje odoslané hodnoty
+cloud7, folder7 = new_cloud("mask")
+fake7 = (folder7 / "bin" / "rclone").read_text().replace('if self.path in ("/config/create", "/config/update"):',
+    'if self.path == "/config/create" and canned("rcd").get("fail"):\n                msg = canned("rcd")["fail"] % tuple(json.loads(body)["parameters"].values())\n                raw = json.dumps({"error": msg}).encode(); self.send_response(500); self.send_header("Content-Length", str(len(raw))); self.end_headers(); self.wfile.write(raw); return\n            if self.path in ("/config/create", "/config/update"):', 1)
+(folder7 / "bin" / "rclone").write_text(fake7)
+canned(folder7, "rcd", {"fail": "bad keys id=%s user=%s pw=%s"})
+try:
+    cloud7.add_login("pdrive", "protondrive", "someone.name@proton.me", "Hunter2-Hunter2", "123456")
+    check(False, "chyba pri zakladaní zdroja sa ohlási")
+except rc.CloudError as problem:
+    text7 = str(problem)
+    check("someone.name" not in text7 and "Hunter2" not in text7 and "123456" not in text7, f"chyba rcd neobsahuje odoslané hodnoty ({text7})")
+check(rc.mask_values("abc SECRETVAL def", ["SECRETVAL", "ab", None]) == "abc *** def", "mask_values zakryje hodnoty a krátke ignoruje")
+
+# B9 (jadro): otázka o hesle alebo kóde je „secret“ a nenesie predvolenú hodnotu
+q1 = rc.Cloud.question_of({"Name": "password", "Help": "Enter pw", "Type": "string", "DefaultStr": "dflt", "IsPassword": True})
+q2 = rc.Cloud.question_of({"Name": "2fa_code", "Help": "code", "Type": "string", "DefaultStr": "x"})
+q3 = rc.Cloud.question_of({"Name": "drive_id", "Help": "which", "Type": "string", "DefaultStr": "d1", "Examples": [{"Value": "d1", "Help": "one"}]})
+check(q1["secret"] and q1["default"] == "" and q2["secret"] and not q3["secret"] and q3["default"] == "d1", "otázka na heslo/kód je označená ako tajná, bez predvolenej hodnoty")
+
+# B6: cloud-serve – čísla požiadaviek a strop úloh
+cloud, folder = new_cloud("servecap")
+cloud.add_s3("mys3", "Minio", "AK", "SK")
+canned(folder, "copy", {"ticks": 300, "tick": 0.1})
+canned(folder, "lsjson", {"out": "[]"})
+engine = rscc.cloud_engine()
+reader8, writer8 = os.pipe()
+stdout8 = Out()
+server8 = rscc.CloudServe(os.fdopen(reader8, "rb"), stdout8, engine, cloud)
+server8.MAX_JOBS = 3
+cap_requests = [{"cmd": "copy", "id": 7, "direction": "up", "local": str(work / "plain.txt"), "remote": "mys3", "path": "z"},
+                {"cmd": "copy", "id": 7, "direction": "up", "local": str(work / "plain.txt"), "remote": "mys3", "path": "z"},   # rovnaké číslo
+                {"cmd": "ls", "remote": "mys3", "path": ""},                                  # bez čísla
+                {"cmd": "ls", "id": 0, "remote": "mys3", "path": ""},                         # číslo 0
+                {"cmd": "ls", "id": True, "remote": "mys3", "path": ""},                      # bool nie je číslo
+                {"cmd": "about", "id": 8, "remote": "mys3"}, {"cmd": "about", "id": 9, "remote": "mys3"},
+                {"cmd": "about", "id": 10, "remote": "mys3"}]
+os.write(writer8, ("\n".join(json.dumps(r) for r in cap_requests) + "\n").encode())
+threading.Timer(2.5, lambda: os.write(writer8, b'{"cmd":"stop"}\n{"cmd":"quit"}\n')).start()
+server8.run()
+os.close(writer8)
+events8 = [json.loads(line) for line in stdout8.getvalue().splitlines()]
+errors8 = [e for e in events8 if e.get("event") == "error"]
+check(len(errors8) == 4, f"cloud-serve: zdvojené, chýbajúce, nulové a bool číslo požiadavky = chyba ({len(errors8)})")
+check(not any(e.get("event") == "failed" and e.get("id") == 7 and not e.get("cancelled") for e in events8), "cloud-serve: zdvojené číslo nepoškodí bežiacu úlohu")
+check(any(e.get("event") == "failed" and e.get("id") in (8, 9, 10) and not e.get("cancelled") for e in events8), "cloud-serve: nad strop úloh (3) sa žiadosť odmietne s číslom")
+
+
+# B9: zrušenie pri pridávaní cez kľúče (S3, Proton) zabije rcd a nezanechá zdroj
+cloud9, folder9 = new_cloud("addcancel")
+fake9 = (folder9 / "bin" / "rclone").read_text().replace('if self.path in ("/config/create", "/config/update"):',
+    'if self.path == "/config/create" and canned("rcd").get("delay"):\n                time.sleep(canned("rcd")["delay"])\n            if self.path in ("/config/create", "/config/update"):', 1)
+(folder9 / "bin" / "rclone").write_text(fake9)
+canned(folder9, "rcd", {"delay": 30})
+stop9 = threading.Event()
+box9: dict = {}
+
+
+def add9() -> None:
+    try:
+        cloud9.add_s3("hung", "Minio", "AK12345", "SECRET-VALUE-1", cancel=stop9)
+        box9["r"] = "done"
+    except rc.Cancelled:
+        box9["r"] = "cancelled"
+    except rc.CloudError as problem:
+        box9["r"] = f"error {problem}"
+
+
+thread9 = threading.Thread(target=add9)
+started9 = time.monotonic()
+thread9.start()
+time.sleep(1.2)
+stop9.set()
+thread9.join(20)
+check(box9.get("r") == "cancelled" and time.monotonic() - started9 < 15 and not cloud9.exists("hung"), f"zrušenie add_s3 počas čakania na rcd: rýchlo a bez zdroja ({box9})")
+
+# B7: „MENO:x“, keď existuje aj miestna položka s týmto názvom, je dvojznačné
+amb_dir = base / "amb"
+amb_dir.mkdir()
+(amb_dir / "mys3:x").write_text("local")
+saved_cwd = os.getcwd()
+os.chdir(amb_dir)
+try:
+    check(rscc.cloud_split("mys3:x", {"mys3"}) == ("mys3", "x") and rscc.cloud_split("mys3:y", {"mys3"}, True) == ("mys3", "y"),
+          "cloud_split: bez miestnej položky je „MENO:cesta“ cloud")
+    try:
+        rscc.cloud_split("mys3:x", {"mys3"}, True)
+        check(False, "cloud_split: dvojznačné „MENO:x“ sa odmietne")
+    except rscc.UsageError:
+        check(True, "cloud_split: dvojznačné „MENO:x“ sa odmietne")
+    check(rscc.cloud_split("cloud://mys3/x", {"mys3"}, True) == ("mys3", "x"), "cloud_split: cloud://MENO/cesta je vždy jasné")
+finally:
+    os.chdir(saved_cwd)
+
+# --- skutočný rclone (voliteľne) ------------------------------------------------------------------------------------------
+real = os.environ.get("RSC_TEST_RCLONE") or rc.find_rclone()
+if not real or not os.path.isfile(real):
+    print("skip  skutočný rclone sa nenašiel (nastavte RSC_TEST_RCLONE=/cesta/k/rclone): okruh proti `rclone serve s3` sa preskočil")
+else:
+    version = rc.parse_version(subprocess.run([real, "version"], capture_output=True, text=True, env=rc.child_env()).stdout)
+    if version < rc.MIN_VERSION:
+        print(f"skip  rclone {version} je starší než {rc.MIN_VERSION}")
+    else:
+        top = base / "real"
+        (top / "srv" / "bucket").mkdir(parents=True)
+        port = rc.free_port()
+        srv = subprocess.Popen([real, "serve", "s3", str(top / "srv"), "--addr", f"127.0.0.1:{port}", "--auth-key", "AKIATESTKEY,SecretTestKey123"],
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                               env=rc.child_env())
+        try:
+            for _ in range(50):
+                try:
+                    import socket
+                    socket.create_connection(("127.0.0.1", port), 0.2).close()
+                    break
+                except OSError:
+                    time.sleep(0.2)
+            keys = Keys()
+            cloud = rc.Cloud(top / "cloud", keys, real, test_override=True)
+            cloud.add_s3("tests3", "Other", "AKIATESTKEY", "SecretTestKey123", f"http://127.0.0.1:{port}")
+            raw = open(cloud.config, "rb").read()
+            check(b"SecretTestKey123" not in raw and b"AKIATESTKEY" not in raw and cloud.config_state() == "encrypted", "skutočný rclone: konfigurácia je zašifrovaná, kľúče v súbore nie sú čitateľné")
+            if sys.platform != "win32":
+                check(stat.S_IMODE(os.stat(cloud.config).st_mode) == 0o600, "skutočný rclone: konfigurácia má 0600")
+            cloud.rc_create("tcpreal", "s3", {"provider": "Other", "access_key_id": "A", "secret_access_key": "S"}, use_tcp=True)
+            check(cloud.exists("tcpreal"), "skutočný rclone: rcd cez TCP (port vyberie rclone) založí zdroj")
+            cloud.remove("tcpreal")
+            check([r["name"] for r in cloud.remotes()] == ["tests3"], "skutočný rclone: listremotes")
+            # iný objekt Cloud s heslom z kľúčenky číta tú istú konfiguráciu
+            again = rc.Cloud(top / "cloud", keys, real, test_override=True)
+            check([r["name"] for r in again.remotes()] == ["tests3"], "skutočný rclone: druhý objekt číta šifrovanú konfiguráciu")
+            wrong = rc.Cloud(top / "cloud", Keys(), real, test_override=True)
+            wrong._password = "wrong-password"
+            try:
+                wrong.remotes()
+                check(False, "zlé heslo konfigurácie sa odmietne")
+            except rc.CloudError:
+                check(True, "skutočný rclone: zlé heslo ku konfigurácii sa odmietne")
+            check([e["name"] for e in cloud.list_dir("tests3", "")["entries"]] == ["bucket"], "skutočný rclone: výpis koreňa (vedrá)")
+            cloud.mkdir("tests3", "bucket/docs")
+            local = top / "local"
+            (local / "sub").mkdir(parents=True)
+            (local / "a.txt").write_text("hello" * 1000)
+            (local / "sub" / "b.txt").write_text("b")
+            hostile_files = ["-dash.txt", "co:lon.txt", "sp ace  x.txt", "ünï.txt", "[br]*?.txt", "--version"]
+            for hf in hostile_files:
+                (local / hf).write_text("h:" + hf)
+            res = cloud.copy("up", str(local / "a.txt"), "tests3", "bucket/docs")
+            check(res["verify"]["state"] == "verified" and res["bytes"] == 5000, f"skutočný rclone: nahratie súboru + overenie kontrolným súčtom ({res})")
+            res = cloud.copy("up", str(local), "tests3", "bucket/docs")
+            check(res["verify"]["state"] == "verified", f"skutočný rclone: nahratie priečinka + overenie ({res['verify']['state']})")
+            names_up = sorted(e["name"] for e in cloud.list_dir("tests3", "bucket/docs/local")["entries"])
+            check(all(h in names_up for h in hostile_files), f"skutočný rclone: nepriateľské mená súborov sa nahrali ({names_up})")
+            for hf in ("-dash.txt", "co:lon.txt", "--version", "[br]*?.txt"):
+                single = cloud.copy("up", str(local / hf), "tests3", "bucket/single")
+                check(single["verify"]["state"] == "verified", f"skutočný rclone: súbor {hf!r} sa nahrá a overí")
+            dl = top / "dl"
+            dl.mkdir()
+            res = cloud.copy("down", str(dl), "tests3", "bucket/docs/local")
+            check((dl / "local" / "a.txt").read_text() == "hello" * 1000 and (dl / "local" / "sub" / "b.txt").exists() and res["verify"]["state"] == "verified",
+                  "skutočný rclone: stiahnutie priečinka + overenie")
+            res = cloud.copy("down", str(dl), "tests3", "bucket/single/co:lon.txt")
+            check((dl / "co:lon.txt").read_text() == "h:co:lon.txt", "skutočný rclone: stiahnutie súboru s dvojbodkou v mene")
+            # neprepíše bez overwrite
+            (dl / "co:lon.txt").write_text("changed")
+            cloud.copy("down", str(dl), "tests3", "bucket/single/co:lon.txt", verify=False)
+            check((dl / "co:lon.txt").read_text() == "changed", "skutočný rclone: existujúci súbor sa bez overwrite neprepíše")
+            cloud.copy("down", str(dl), "tests3", "bucket/single/co:lon.txt", overwrite=True, verify=False)
+            check((dl / "co:lon.txt").read_text() == "h:co:lon.txt", "skutočný rclone: s overwrite sa prepíše")
+            # overenie odhalí poškodenie na strane servera (rovnaká veľkosť, iný obsah)
+            stored = top / "srv" / "bucket" / "docs" / "a.txt"
+            stored.write_text("J" * 5000)
+            check(cloud.verify("tests3", str(local), "tests3:bucket/docs", str(local / "a.txt"), "tests3:bucket/docs/a.txt", "a.txt", False)["state"] == "mismatch",
+                  "skutočný rclone: overenie odhalí poškodený súbor rovnakej veľkosti")
+            check(cloud.stat("tests3", "bucket/docs/a.txt")["dir"] is False and cloud.stat("tests3", "bucket/docs/nope") is None and cloud.stat("tests3", "bucket/docs")["dir"], "skutočný rclone: stat súboru, chýbajúcej položky, priečinka")
+            cloud.rename("tests3", "bucket/docs/a.txt", "renamed.txt")
+            listing = [e["name"] for e in cloud.list_dir("tests3", "bucket/docs")["entries"]]
+            check("renamed.txt" in listing and "a.txt" not in listing, "skutočný rclone: premenovanie")
+            try:
+                cloud.rename("tests3", "bucket/docs/renamed.txt", "local")
+                check(False, "premenovanie na existujúci priečinok sa odmietne")
+            except rc.CloudError:
+                check(True, "skutočný rclone: premenovanie na existujúce meno sa odmietne")
+            check(cloud.about("tests3") is None or isinstance(cloud.about("tests3"), dict), "skutočný rclone: about nezhodí")
+            check(cloud.hashes("tests3") == ["md5"], f"skutočný rclone: S3 má md5 ({cloud.hashes('tests3')})")
+            # zrušenie väčšieho kopírovania
+            big = top / "big.bin"
+            with open(big, "wb") as handle:
+                handle.truncate(0)
+                for _ in range(60):
+                    handle.write(os.urandom(1 << 20))
+            cancel = threading.Event()
+            box = {}
+
+            def big_copy() -> None:
+                try:
+                    cloud.copy("up", str(big), "tests3", "bucket/big", cancel=cancel, verify=False,
+                               on_progress=lambda s: box.setdefault("first", s))
+                    box["result"] = "finished"
+                except rc.Cancelled:
+                    box["result"] = "cancelled"
+                except rc.CloudError as problem:
+                    box["result"] = f"error {problem}"
+            # obmedzená rýchlosť, aby sa dalo zrušiť: cez prostredie sa to nedá, preto sa zruší hneď po prvom pokroku alebo po 1 s
+            runner = threading.Thread(target=big_copy)
+            runner.start()
+            time.sleep(0.4)
+            cancel.set()
+            runner.join(30)
+            check(box.get("result") in ("cancelled", "finished"), f"skutočný rclone: zrušenie väčšieho kopírovania skončí čisto ({box.get('result')})")
+            ps = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout
+            check(f"copyto" not in "\n".join(l for l in ps.splitlines() if str(top) in l), "skutočný rclone: po zrušení nebeží copyto")
+            cloud.delete("tests3", "bucket/docs/renamed.txt", False)
+            cloud.delete("tests3", "bucket/docs/local", True)
+            left = [e["name"] for e in cloud.list_dir("tests3", "bucket/docs")["entries"]]
+            check("renamed.txt" not in left and "local" not in left, f"skutočný rclone: zmazanie súboru a priečinka ({left})")
+            # skutočný stavový automat OAuth: prvá otázka sa zodpovie sama, rclone čaká na prehliadač, zrušenie nezanechá zdroj
+            import secrets as _secrets
+            canary, cid_canary = "cs" + _secrets.token_hex(8), "ci" + _secrets.token_hex(8) + ".example"
+            real_urls: list[str] = []
+            real_cancel = threading.Event()
+            real_box: dict = {}
+
+            def real_oauth() -> None:
+                try:
+                    cloud.add_oauth("realod", "onedrive", client_id=cid_canary, client_secret=canary, on_url=real_urls.append,
+                                    cancel=real_cancel)
+                    real_box["r"] = "done"
+                except rc.Cancelled:
+                    real_box["r"] = "cancelled"
+                except rc.CloudError as problem:
+                    real_box["r"] = f"error {problem}"
+            oauth_thread = threading.Thread(target=real_oauth)
+            oauth_thread.start()
+            for _ in range(150):
+                if real_urls or real_box:
+                    break
+                time.sleep(0.1)
+            ps_now = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout if sys.platform != "win32" else ""
+            check(bool(real_urls) and rc.local_auth_url(real_urls[0]), f"skutočný rclone: OAuth vypíše lokálny odkaz na prihlásenie ({real_urls[:1]})")
+            check(canary not in ps_now and cid_canary not in ps_now, "skutočný rclone: client_id a client_secret nie sú v zozname procesov")
+            real_cancel.set()
+            oauth_thread.join(30)
+            check(real_box.get("r") == "cancelled" and not cloud.exists("realod"), f"skutočný rclone: zrušenie prihlásenia nezanechá polovičný zdroj ({real_box})")
+            ps_after = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout if sys.platform != "win32" else ""
+            check(not [l for l in ps_after.splitlines() if " rcd " in l and str(top) in l], "skutočný rclone: po zrušení nebeží žiadny rcd")
+            cloud.remove("tests3")
+            check(cloud.remotes() == [], "skutočný rclone: remove")
+        finally:
+            with __import__("contextlib").suppress(OSError, ProcessLookupError):
+                os.killpg(srv.pid, 15)
+            with __import__("contextlib").suppress(subprocess.TimeoutExpired):
+                srv.wait(5)
+
+shutil.rmtree(base, ignore_errors=True)
+print("\nZlyhalo: %d" % failed if failed else "\nVšetko prešlo.")
+sys.exit(1 if failed else 0)
