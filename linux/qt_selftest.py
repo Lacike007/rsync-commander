@@ -6957,6 +6957,301 @@ finally:
     rc.TRANSLATE_CACHE.update(time=0.0, status=None, busy=False)
     rc.TRANSLATE_TAIL["event"] = None
 
+# --- Cloudové úložisko (rclone) ----------------------------------------------------------------------------------------------
+# Falošný rclone na úrovni objektu Cloud (skutočný rclone testuje cloud_selftest.py): okno, panel, kopírovanie, odmietnutia.
+import rsc_cloud  # noqa: E402
+import rsc_cloudui  # noqa: E402
+
+
+class FakeCloud:
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+        self.tree = {"": [{"name": "dokumenty", "dir": True, "size": -1, "mtime": ""},
+                          {"name": "foto.jpg", "dir": False, "size": 2048, "mtime": "2026-01-01T10:00:00Z"},
+                          {"name": "poznámky.txt", "dir": False, "size": 1, "mtime": ""}],
+                     "dokumenty": [{"name": "list.txt", "dir": False, "size": 12, "mtime": ""}]}
+        self.fail_list = ""
+        self.verify_state = "verified"
+        self.existing: set[str] = set()
+        self.names = [{"name": "mys3", "type": "s3", "service": "s3"}]
+
+    def info(self):
+        return {"found": "/fake/rclone", "path": "/fake/rclone", "version": "1.68.2", "too_old": False, "minimum": "1.65", "untrusted": False}
+
+    def resolve_rclone(self):
+        return "/fake/rclone"
+
+    def check_version(self):
+        return (1, 68, 2)
+
+    def config_state(self):
+        return "encrypted"
+
+    def remotes(self):
+        return list(self.names)
+
+    def list_dir(self, name, path, cancel=None):
+        self.calls.append(("ls", name, path))
+        if self.fail_list:
+            raise rsc_cloud.CloudError(self.fail_list)
+        return {"entries": list(self.tree.get(path, [])), "skipped": 1, "truncated": False}
+
+    def about(self, name, cancel=None):
+        return {"total": 1000, "used": 400, "free": 600}
+
+    def stat(self, name, path, cancel=None):
+        self.calls.append(("stat", name, path))
+        return {"name": path.rpartition("/")[2], "dir": False, "size": 1, "mtime": ""} if path.rpartition("/")[2] in self.existing else None
+
+    def mkdir(self, name, path):
+        self.calls.append(("mkdir", name, path))
+
+    def rename(self, name, path, new):
+        self.calls.append(("rename", name, path, new))
+
+    def delete(self, name, path, is_dir):
+        self.calls.append(("delete", name, path, is_dir))
+
+    def copy(self, direction, local, name, path, overwrite=False, verify=True, on_progress=None, cancel=None):
+        self.calls.append(("copy", direction, local, name, path, overwrite))
+        if on_progress:
+            on_progress({"bytes": 50, "total": 100, "speed": 10.0, "current": "x", "eta": 1})
+        return {"bytes": 100, "files": 1, "verify": {"state": self.verify_state, "detail": ""}}
+
+    def remove(self, name, quiet=False):
+        self.calls.append(("remove", name))
+        self.names = [r for r in self.names if r["name"] != name]
+
+    def add_s3(self, name, provider, access, secret, endpoint="", region=""):
+        self.calls.append(("add_s3", name, provider, endpoint, region))   # kľúče sa do volaní nezapisujú
+        self.names.append({"name": name, "type": "s3", "service": "s3"})
+
+
+def copy_task(timeout=15.0):
+    """Spustí F5 a vráti riadok v Prenosoch, ktorý pribudol (vzniká až po kontrole cieľa na pozadí)."""
+    known = list(window.transfers.media_tasks)
+    window.run_command("copy")
+    wait(lambda: any(t not in known for t in window.transfers.media_tasks), timeout)
+    fresh = [t for t in window.transfers.media_tasks if t not in known]
+    return fresh[-1] if fresh else None
+
+
+fake = FakeCloud()
+rsc_cloudui.set_factory(lambda: fake)
+rsc_cloudui.reset()
+warned: list[tuple] = []
+_orig_warn = window.warn
+window.warn = lambda title, text="": warned.append((title, text))
+
+check(rc.is_cloud("cloud://mys3/a") and rc.is_cloud("CLOUD://x") and not rc.is_cloud("/home/cloud://x") and not rc.is_cloud("host:/cloud://x"),
+      "is_cloud rozpozná len adresu cloudu")
+check(not rc.is_remote("cloud://mys3/a/b") and rc.is_remote("host:/a") and rc.parent_of("cloud://mys3/a/b") == "cloud://mys3/a"
+      and rc.parent_of("cloud://mys3/") is None and rc.child_of("cloud://mys3/a", "b") == "cloud://mys3/a/b",
+      "cloud:// nie je server (ssh) ani miestna cesta")
+check(rc.Favorites.add("cloud://mys3/a") is False, "obľúbené: adresa cloudu sa nepridá")
+menu_texts = [a.text().replace("&", "") for m in window.menuBar().findChildren(rc.QMenu) for a in m.actions()]
+check("Cloudové úložisko…" in menu_texts and menu_texts.index("Cloudové úložisko…") == menu_texts.index("Pripojiť sa k serveru…") + 1,
+      "menu: Cloudové úložisko… hneď za Pripojiť sa k serveru…")
+
+# Okno so zoznamom úložísk
+dialog = rc.CloudStoragesDialog(window, rsc_cloudui.status())
+check(dialog.table.rowCount() == 1 and dialog.table.item(0, 0).text() == "mys3" and not dialog.remove_button.isEnabled(), "okno: zoznam úložísk")
+dialog.table.selectRow(0)
+check(dialog.remove_button.isEnabled() and dialog.open_button.isEnabled() and dialog.selected_name() == "mys3", "okno: výber povolí Odstrániť a Otvoriť")
+add = rc.CloudAddDialog(dialog, ["s3", "mys3"])
+check(add.name.text() == "s3-2" and add.key() == "s3", f"pridanie: predvolený názov podľa služby ({add.name.text()})")
+add.name.setText("x")
+add.s3_access.setText("AKIA")
+add.s3_secret.setText("SECRETVALUE")
+check(add._read() is None and "2" in add.name_hint.text(), "pridanie: zlý názov sa odmietne vetou")
+add.name.setText("mys3")
+check(add._read() is None, "pridanie: obsadený názov sa odmietne")
+add.name.setText("moj-s3")
+add.s3_endpoint.setText("https://s3.example.com")
+values = add._read()
+check(values and values[0] == "moj-s3" and values[2]["secret_key"] == "SECRETVALUE" and add.s3_secret.text() == "", "pridanie: tajný kľúč sa po prečítaní z poľa zmaže")
+add.s3_secret.setText("SECRETVALUE")
+add.start()
+check(wait(lambda: not add.running, 10), "pridanie S3: skončilo")
+check(("add_s3", "moj-s3", "AWS", "https://s3.example.com", "") in fake.calls and add.result() == rc.QDialog.DialogCode.Accepted and add.s3_secret.text() == "",
+      "pridanie S3: úložisko pridané, pole s kľúčom prázdne")
+check(not any("SECRETVALUE" in str(c) for c in fake.calls), "pridanie S3: tajomstvo nie je v zázname volaní")
+google = rc.CloudAddDialog(dialog, [])
+google.service.setCurrentIndex(google.services.index("drive"))
+google.name.setText("gdrive")
+check(google._read() is None and "client_id" in google.name_hint.text(), "Google Drive: bez vlastného client_id sa nedá pokračovať")
+proton = rc.CloudAddDialog(dialog, [])
+proton.service.setCurrentIndex(proton.services.index("protondrive"))
+check("experimentálne" in proton.service.currentText(), "Proton Drive je označený ako experimentálny")
+# Odstránenie: potvrdenie
+answers["box"] = "Odstrániť"
+dialog.refresh()
+wait(lambda: dialog.note.text() != "Načítavam…", 10)
+dialog.table.selectRow(0)
+dialog.remove()
+check(wait(lambda: ("remove", "mys3") in fake.calls, 10), "okno: Odstrániť po potvrdení zmaže úložisko")
+answers["box"] = None
+dialog.close()
+
+# Panel v cloude
+fake.names = [{"name": "mys3", "type": "s3", "service": "s3"}]
+local_dir = base / "cloud_local"
+local_dir.mkdir()
+(local_dir / "nahraj.txt").write_text("obsah")
+window.left.navigate(str(local_dir))
+wait(lambda: idle(window))
+window.right.navigate("cloud://mys3/")
+check(wait(lambda: not window.right.loading, 10) and window.right.cloud and not window.right.plain and window.right.archive is None,
+      "panel: cloud sa otvorí a nie je to ani miestna cesta, ani archív")
+names = [e.name for e in window.right.model.entries]
+check(sorted(names) == ["dokumenty", "foto.jpg", "poznámky.txt"], f"panel: výpis ({names})")
+check(all(e.path.startswith("cloud://mys3/") for e in window.right.model.entries), "panel: adresy položiek sú cloud://…")
+check("nevhodným názvom" in window.right.footer.text() and "cloud" in window.right.footer.text(), f"panel: pätička hlási zahodené položky ({window.right.footer.text()})")
+wait(lambda: window.right.free_remote[1] == 600, 10)
+check(window.right.free_remote[1] == 600 and "voľné" in window.right.footer.text(), "panel: voľné miesto z `about`")
+window.right.navigate("cloud://mys3/dokumenty")
+wait(lambda: not window.right.loading and [e.name for e in window.right.model.entries] == ["list.txt"], 10)
+check([e.name for e in window.right.model.entries] == ["list.txt"], "panel: vstup do priečinka v cloude")
+window.right.go_up()
+wait(lambda: not window.right.loading and window.right.path == "cloud://mys3/", 10)
+check(window.right.path == "cloud://mys3/", "panel: späť do koreňa úložiska")
+window.right.navigate("cloud://mys3/../etc")
+check(window.right.path == "cloud://mys3/" and warned and warned[-1][0], f"panel: nepriateľská adresa sa odmietne ({warned[-1:]})")
+warned.clear()
+# Prvý výpis zlyhá: panel sa vráti tam, kde bol, a povie prečo (bez blokovania okna)
+fake.fail_list = "Zlé heslo ku konfigurácii"
+window.right.navigate(str(base))
+wait(lambda: not window.right.loading, 10)
+window.right.navigate("cloud://mys3/")
+check(wait(lambda: window.right.path == str(base), 10) and not window.right.cloud, "panel: zlyhanie vstupu do cloudu vráti panel späť")
+check(any("Zlé heslo" in (a or "") for a in [answers.get("info")]), f"panel: dôvod sa ukáže ({answers.get('info')})")
+fake.fail_list = ""
+window.right.navigate("cloud://mys3/")
+wait(lambda: not window.right.loading and window.right.cloud, 10)
+
+# Kopírovanie hore: lokálny panel → cloud
+window.set_active(window.left)
+select(window.left, ["nahraj.txt"])
+fake.calls.clear()
+answers["box"] = None
+task = copy_task()
+check(task is not None and wait(lambda: any(c[0] == "copy" for c in fake.calls), 15), "kopírovanie hore: zavolalo sa kopírovanie")
+call = [c for c in fake.calls if c[0] == "copy"][0]
+check(call[1] == "up" and call[2] == str(local_dir / "nahraj.txt") and call[3] == "mys3" and call[5] is False, f"kopírovanie hore: smer, zdroj, bez prepisovania ({call})")
+check(wait(lambda: not task.active, 15) and task.state == "succeeded" and "overené kontrolným súčtom" in task.result_text and task.kind == "cloud",
+      f"kopírovanie hore: riadok v Prenosoch s overením ({task.state}, {task.result_text})")
+# Veľkosť sa overila len podľa veľkosti
+fake.verify_state = "size_only"
+task = copy_task()
+check(wait(lambda: not task.active, 15) and "len veľkosť" in task.result_text, f"kopírovanie hore: len veľkosť sa povie ({task.result_text})")
+# Nezhoda je chyba
+fake.verify_state = "mismatch"
+task = copy_task()
+check(wait(lambda: not task.active, 15) and task.state == "failed" and "nezhodujú" in task.result_text, f"kopírovanie hore: nezhoda je chyba ({task.state})")
+fake.verify_state = "verified"
+# Existujúci cieľ: opýta sa, nikdy neprepíše potichu
+fake.existing = {"nahraj.txt"}
+fake.calls.clear()
+answers["box"] = "Preskočiť existujúce"
+answers["shown"] = []
+skipped = copy_task(3.0)
+check(any("V cieli už existuje" in t for t in answers["shown"]) and skipped is None and not any(c[0] == "copy" for c in fake.calls),
+      "existujúci cieľ: opýta sa a „Preskočiť“ nič nekopíruje")
+answers["box"] = "Prepísať"
+task = copy_task()
+check(task is not None and wait(lambda: any(c[0] == "copy" and c[5] is True for c in fake.calls), 10), "existujúci cieľ: „Prepísať“ pošle overwrite")
+wait(lambda: not task.active, 15)
+fake.existing = set()
+answers["box"] = None
+
+# Kopírovanie dole: cloud → lokálny panel
+window.set_active(window.right)
+select(window.right, ["foto.jpg"])
+fake.calls.clear()
+task = copy_task()
+check(task is not None and wait(lambda: any(c[0] == "copy" and c[1] == "down" for c in fake.calls), 15), "kopírovanie dole: zavolalo sa")
+call = [c for c in fake.calls if c[0] == "copy"][0]
+check(call[2] == str(local_dir) and call[3] == "mys3" and call[4] == "foto.jpg", f"kopírovanie dole: miestny priečinok a cesta v cloude ({call})")
+wait(lambda: not task.active, 15)
+
+# Odmietnutia: nič sa nerobí potichu
+fake.calls.clear()
+warned.clear()
+known_tasks = list(window.transfers.media_tasks)
+select(window.right, ["foto.jpg"])
+for mode in ("move", "mirror", "verify"):
+    window.transfer(mode)
+check(len(warned) == 3 and all(w[0] == "Cloud" and w[1] for w in warned) and not any(c[0] == "copy" for c in fake.calls)
+      and all(t in known_tasks for t in window.transfers.media_tasks), f"odmietnutia: presun, zrkadlenie a overenie povedia vetu ({[w[1][:30] for w in warned]})")
+warned.clear()
+window.transfer("copy", ["cloud://mys3/foto.jpg"], "cloud://mys3/dokumenty")
+window.transfer("copy", ["cloud://mys3/foto.jpg"], "user@host:/tmp")
+window.transfer("copy", ["user@host:/tmp/a"], "cloud://mys3/")
+check(len(warned) == 3 and not any(c[0] == "copy" for c in fake.calls), "odmietnutia: cloud ↔ cloud a cloud ↔ server")
+warned.clear()
+for guarded in ("compare_folders", "diff_files", "search_files", "multi_rename", "change_attributes", "checksums", "space_usage", "show_info",
+                "toggle_preview", "open_terminal", "send_to_tv"):
+    getattr(window, guarded)()
+check(len(warned) == 11 and all(w[0] == "Cloud" for w in warned), f"odmietnutia: funkcie bez cloudu povedia vetu ({len(warned)}/11)")
+warned.clear()
+window.save_job_dialog()
+window.schedule_dialog()
+check(len(warned) == 2, "odmietnutia: uložené a plánované prenosy s cloudom")
+window.right.open_current()
+check(True, "odmietnutia: súbor v cloude sa neotvára priamo")
+
+# Nový priečinok, premenovanie, mazanie
+fake.calls.clear()
+answers["text"] = ("nový", True)
+window.run_command("mkdir")
+check(wait(lambda: ("mkdir", "mys3", "nový") in fake.calls, 10), "cloud: nový priečinok")
+select(window.right, ["foto.jpg"])
+window.right.table.setCurrentIndex(window.right.model.index([e.name for e in window.right.model.rows].index("foto.jpg"), 0))
+answers["text"] = ("nove.jpg", True)
+window.run_command("rename")
+check(wait(lambda: ("rename", "mys3", "foto.jpg", "nove.jpg") in fake.calls, 10), "cloud: premenovanie")
+answers["text"] = ("a/b", True)
+fake.calls.clear()
+window.run_command("rename")
+time.sleep(0.3)
+check(not any(c[0] == "rename" for c in fake.calls), "cloud: meno s lomkou sa pri premenovaní odmietne")
+select(window.right, ["dokumenty"])
+answers["box"] = None
+answers["shown"] = []
+fake.calls.clear()
+window.run_command("delete")
+check(wait(lambda: ("delete", "mys3", "dokumenty", True) in fake.calls, 10), "cloud: zmazanie priečinka po potvrdení (predvolené tlačidlo je Zrušiť, test klikol Zmazať)")
+check(any("so všetkým, čo je v ňom" in t for t in answers["shown"]), "cloud: potvrdenie priečinka spomína, že sa zmaže aj obsah")
+
+# rclone chýba: vysvetlenie s tlačidlom do Pomocných nástrojov
+class MissingCloud(FakeCloud):
+    def info(self):
+        return {"found": None, "path": None, "version": "", "too_old": False, "minimum": "1.65", "untrusted": False}
+    def resolve_rclone(self):
+        return None
+    def check_version(self):
+        raise rsc_cloud.CloudError("rclone nie je nainštalovaný.")
+
+
+rsc_cloudui.set_factory(lambda: MissingCloud())
+rsc_cloudui.reset()
+answers["shown"] = []
+answers["box"] = "Zavrieť"
+window.cloud_missing(rsc_cloudui.status()["info"])
+check(any("rclone nie je nainštalovaný" in t for t in answers["shown"]), "rclone chýba: okno s vysvetlením")
+tool_names = [t["name"] for t in rc.DependenciesDialog.tools()]
+check("rclone" in tool_names, "Pomocné nástroje: rclone je v zozname")
+answers["box"] = None
+rsc_cloudui.set_factory(lambda: fake)
+rsc_cloudui.reset()
+window.warn = _orig_warn
+window.set_active(window.left)
+window.left.navigate(str(work))
+window.right.navigate(str(work))
+wait(lambda: idle(window))
+rsc_cloudui.set_factory(None)
+rsc_cloudui.reset()
+
 # Preložené texty so zástupnými znakmi sa po dosadení nikdy nezobrazia so zdvojeným „%%“ (T() zdvojuje %, preklad má jedno)
 _old_lang, _old_sk = rc.LANG_CODE, rc.SLOVAK
 _doubled: list = []

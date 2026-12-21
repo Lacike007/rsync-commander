@@ -1477,7 +1477,30 @@ Rsync Commander vie pracovať s cloudovými úložiskami cez [rclone](https://rc
 
 Appka má **vlastnú konfiguráciu rclone**, oddelenú od vášho `rclone.conf`. Je zašifrovaná rclone; náhodné heslo k nej je v kľúčenke systému (Kľúčenka, Secret Service, Správca poverení) a rclone ho dostane len v prostredí potomka, nikdy v argumentoch ani v logu. Prihlasujete sa vždy vy sami, v prehliadači: appka heslo nevidí. Aplikácie s AI pripojené cez `rscc mcp` do cloudu nemajú prístup.
 
-V termináli (`rscc cloud --help`):
+### V okne (Linux a Windows)
+
+**Súbor → Cloudové úložisko…** ukáže nastavené úložiská (názov a služba). **Pridať…** sa opýta na službu (S3, OneDrive, Dropbox, Google Drive, Proton Drive – posledná je označená ako *experimentálne*), na **názov** úložiska a na údaje služby:
+
+- **S3:** poskytovateľ, adresa servera (endpoint), región, prístupový a tajný kľúč (tajný kľúč je zakrytý a pole sa po odoslaní vyprázdni).
+- **OneDrive, Dropbox:** netreba nič (voliteľne vlastný client_id a client_secret). Appka ukáže *Prihláste sa v prehliadači…* a odkaz na prihlásenie otvorí vo vašom prehliadači; **Zastaviť** ho zruší a nič polovičné nezostane. Otvorí sa vždy len odkaz na tento počítač (`127.0.0.1` / `localhost`). Ak sa rclone opýta ešte niečo (napríklad ktorý disk OneDrivu), objaví sa okno s výberom.
+- **Google Drive:** treba vlastný client_id a client_secret (pozri nižšie); v okne je tlačidlo, ktoré otvorí Google Cloud Console.
+- **Proton Drive (experimentálne):** používateľ, heslo a prípadne kód dvojfázového overenia. rclone má tento modul v beta verzii; jediné kópie dôležitých súborov tam nedržte.
+
+Názov si volíte sami (písmená, číslice, `_` a `-`, 2 až 32 znakov); okno navrhne `onedrive`, `s3-2` a pod. a vetou povie, keď názov nie je platný alebo už existuje. **Odstrániť…** sa opýta na potvrdenie; súbory v cloude ostanú, odstráni sa len prístup appky. **Otvoriť v paneli** (alebo dvojklik) ukáže úložisko v aktívnom paneli.
+
+Ak rclone chýba, je príliš starý alebo nie je dôveryhodný, položka menu to vysvetlí, ukáže ako ho nainštalovať a má tlačidlo do **Pomocných nástrojov**, kde je rclone s verziou a tlačidlom **Aktualizovať**.
+
+### Práca v paneloch
+
+Úložisko je v paneli ako `cloud://názov/priečinok`; tú adresu môžete napísať aj do poľa s cestou. Výpis beží na pozadí a prejdením inam sa zahodí; ak sa úložisko nedá otvoriť, panel sa vráti tam, kde bol, a povie prečo. Pohyb, obnovenie, **Nový priečinok**, **Premenovať** a **Zmazať** fungujú ako na serveri (mazanie sa pýta na potvrdenie, je natrvalo a priečinok sa zmaže so všetkým, čo je v ňom). Voľné miesto sa ukáže tam, kde ho služba hlási.
+
+**F5** (alebo ťahanie) medzi cloudovým a miestnym panelom kopíruje oboma smermi. V okne **Prenosy** je to riadok s bajtmi, percentami a rýchlosťou a tlačidlom **Stop**; skončí vetou o overení: *overené kontrolným súčtom* alebo *overená len veľkosť – táto služba kontrolné súčty neposkytuje*. Nezhoda je chyba. Ak cieľ už obsahuje položku, appka sa opýta: **Prepísať**, **Preskočiť existujúce** alebo **Zrušiť** – nič sa neprepíše potichu. Naraz beží jeden cloudový prenos.
+
+Toto appka odmietne vetou (nikdy potichu): presun (F6), zrkadlenie a overenie, prenos medzi dvoma cloudmi a medzi cloudom a serverom, plánované a uložené prenosy, obľúbené s cloudovou cestou a archívy, rýchle akcie, náhľad, úpravy a preklad súborov v cloude. Súbory najprv skopírujte do tohto počítača. Cloudové miesta sa pri štarte appky neobnovujú.
+
+### V termináli
+
+`rscc cloud --help`; adresa z panela `cloud://názov/cesta` sa berie všade a v `rscc cloud` aj `názov:cesta`:
 
     rscc cloud add s3 mybucket --provider Minio --endpoint https://s3.example.org --access-key AKIA…     # tajný kľúč sa opýta
     rscc cloud add onedrive od                      # otvorí sa prehliadač, prihláste sa a povoľte prístup
@@ -1496,9 +1519,9 @@ Spoločný client_id rclone od Googlu sa v roku 2026 ruší, takže každý pou�
 2. *APIs & Services → Library*: nájdite **Google Drive API** a zapnite ju.
 3. *APIs & Services → OAuth consent screen*: zvoľte *External*, vyplňte názov appky a svoj e-mail, pridajte seba ako *test user* (alebo appku publikujte, inak prihlásenie vyprší každých 7 dní).
 4. *Credentials → Create credentials → OAuth client ID*, typ **Desktop app**. Skopírujte client ID a client secret.
-5. `rscc cloud add drive gd --client-id … --client-secret …` (rovnaké dve polia sú v okne *Pridať cloud* v appke).
+5. V appke: *Súbor → Cloudové úložisko… → Pridať…* → Google Drive a vložte tie dve hodnoty. V termináli: `rscc cloud add drive gd --client-id … --client-secret …`.
 
-Client secret desktopovej aplikácie podľa Googlu nie je dôverný, no počas prihlasovania je vidno v zozname procesov.
+Client secret desktopovej aplikácie podľa Googlu nie je dôverný. Appka ho odovzdá rclone cez jeho overené ovládacie rozhranie, takže nie je v príkazovom riadku rclone; vidno ho len vtedy, ak ho napíšete do príkazu `rscc`, a to v riadku tohto príkazu.
 
 ## Keď niečo nejde
 

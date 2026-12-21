@@ -5314,7 +5314,8 @@ class Secrets:
             for service in (Secrets.SERVICE, Secrets.OLD_SERVICE):
                 code, output = Secrets._run(["search", "--all", "service", service])
                 accounts += re.findall(r"^attribute\.account = (.+)$", output, re.M) if code == 0 else []
-        return sorted({a for a in accounts if not a.startswith("ai-api:")})
+        # Heslo ku konfigurácii cloudu nie je heslo k serveru: v zozname uložených hesiel sa neukazuje a „zmazať všetky“ ho nezmaže.
+        return sorted({a for a in accounts if not a.startswith("ai-api:") and a != rsc_cloud.ACCOUNT})
 
     @staticmethod
     def delete_server_passwords() -> int:

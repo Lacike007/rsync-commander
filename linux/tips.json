@@ -225,6 +225,24 @@
      "cs": "Ve Windows přibyla nabídka Vysunout pro bezpečné odpojení USB disků a médií přímo z aplikace.",
      "pl": "W Windows pojawiło się menu Wysuń do bezpiecznego odłączania pendrive'ów i dysków prosto z aplikacji."
     }
+   },
+   {
+    "title": {
+     "sk": "Cloudové úložiská cez rclone",
+     "en": "Cloud storage through rclone",
+     "fr": "Stockage cloud via rclone",
+     "es": "Almacenamiento en la nube con rclone",
+     "cs": "Cloudová úložiště přes rclone",
+     "pl": "Magazyny w chmurze przez rclone"
+    },
+    "text": {
+     "sk": "Súbor → Cloudové úložisko…: S3, OneDrive, Dropbox, Google Drive a (experimentálne) Proton Drive sa otvoria v paneli ako cloud://názov/ a kopírujú sa oboma smermi s overením kontrolným súčtom. Potrebný je program rclone (Pomocné nástroje).",
+     "en": "File → Cloud Storage…: S3, OneDrive, Dropbox, Google Drive and (experimental) Proton Drive open in a pane as cloud://name/ and copy both ways with checksum verification. It needs the rclone program (Helper Tools).",
+     "fr": "Fichier → Stockage cloud… : S3, OneDrive, Dropbox, Google Drive et (expérimental) Proton Drive s'ouvrent dans un panneau sous la forme cloud://nom/ et se copient dans les deux sens avec vérification par somme de contrôle. Le programme rclone est nécessaire (Outils auxiliaires).",
+     "es": "Archivo → Almacenamiento en la nube…: S3, OneDrive, Dropbox, Google Drive y (experimental) Proton Drive se abren en un panel como cloud://nombre/ y se copian en ambos sentidos con verificación por suma de comprobación. Hace falta el programa rclone (Herramientas auxiliares).",
+     "cs": "Soubor → Cloudové úložiště…: S3, OneDrive, Dropbox, Google Drive a (experimentálně) Proton Drive se otevřou v panelu jako cloud://název/ a kopírují se oběma směry s ověřením kontrolním součtem. Je potřeba program rclone (Pomocné nástroje).",
+     "pl": "Plik → Magazyn w chmurze…: S3, OneDrive, Dropbox, Google Drive i (eksperymentalnie) Proton Drive otwierają się w panelu jako cloud://nazwa/ i są kopiowane w obie strony z weryfikacją sumą kontrolną. Potrzebny jest program rclone (Narzędzia pomocnicze)."
+    }
    }
   ]
  }
