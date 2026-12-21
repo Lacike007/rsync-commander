@@ -380,6 +380,8 @@ EN = {
     "Čaká na rad…": "Waiting for its turn…",
     "zostáva ~%s": "about %s left",
     "Preložené: %s": "Translated: %s",
+    "Kontrolujem uložený preklad…": "Checking the saved translation…",
+    "zisťujem…": "checking…",
     "Zrušené – rozpracovaný preklad sa uložil (%d z %d). Môžete v ňom pokračovať.": "Cancelled – the unfinished translation was saved (%d of %d). You can continue it.",
     "Rozpracovaný preklad sa uložil (%d z %d).": "The unfinished translation was saved (%d of %d).",
     "Preskočené: predchádzajúci preklad zlyhal.": "Skipped: the previous translation failed.",
@@ -6105,6 +6107,7 @@ class Pane(QWidget):
         self.table.customContextMenuRequested.connect(self._context_menu)
 
         self.footer = QLabel()
+        self.footer.setTextFormat(Qt.TextFormat.PlainText)   # názvy súborov v správach nikdy nie sú HTML
         self.footer.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
 
         layout = QVBoxLayout(self)
@@ -6917,7 +6920,8 @@ class Pane(QWidget):
                 finally:
                     mine.set()
 
-            def finish(task: MediaTask, result: dict, folder=folder) -> None:
+            def finish(task: MediaTask, result: dict, folder=folder, mine=mine) -> None:
+                mine.set()   # aj keď práca nikdy nebežala (zrušená/zlyhaná úloha), ďalší súbor sa nezasekne
                 if result.get("paths") and self.path == folder:
                     self.pending_select = {os.path.basename(p) for p in result["paths"]}
                     self.load()
@@ -6926,7 +6930,11 @@ class Pane(QWidget):
                     self.flash_timer.start(12000)
                 elif not result.get("cancelled"):
                     plain_warning(self.window_ref, T("Preklad súborov"), result.get("error") or "?")
-            start_media_task(self.window_ref, T("Prekladám: „%s“") % os.path.basename(path), work, finish, folder)
+            try:
+                start_media_task(self.window_ref, T("Prekladám: „%s“") % os.path.basename(path), work, finish, folder)
+            except Exception:
+                mine.set()   # úloha sa nespustila: ďalšie súbory v reťazci nesmú čakať donekonečna
+                raise
 
     def run_media_job(self, title: str, work, folder: str) -> None:
         """Úloha s MKV ako riadok v Prenosoch; po skončení sa panel (ak je ešte v tom istom priečinku) obnoví a vyberie nové súbory."""
@@ -21226,7 +21234,7 @@ def start_media_task(window, title: str, work, finish=None, folder: str = "", ki
 # Rozpracovaný preklad sa po Stop alebo chybe uloží do data_dir()/translate a dá sa dokončiť.
 
 TRANSLATE_TTL = 30.0   # stav Ollamy sa drží v pamäti takto dlho
-TRANSLATE_CACHE: dict = {"time": 0.0, "status": None, "busy": False}
+TRANSLATE_CACHE: dict = {"time": 0.0, "status": None, "busy": False, "version": ""}
 TRANSLATE_TAIL: dict = {"event": None}   # koniec reťazca úloh: prekladá sa vždy len jeden súbor naraz (jeden model naraz)
 TRANSLATE_LANGUAGES = tuple(sorted(rsc_translate.LANGUAGES.items(), key=lambda item: item[1]))
 
@@ -21261,11 +21269,56 @@ def translate_status_peek() -> dict | None:
 
         def run() -> None:
             try:
+                TRANSLATE_CACHE["version"] = translate_version_now()
                 translate_status_now()
             finally:
                 TRANSLATE_CACHE["busy"] = False
         threading.Thread(target=run, daemon=True).start()
     return TRANSLATE_CACHE["status"]
+
+
+def translate_version_now() -> str:
+    """Verzia Ollamy (`ollama --version`, až 5 s): len z vlákna na pozadí, nikdy z hlavného vlákna."""
+    program = which_safe("ollama")
+    if not program:
+        return ""
+    try:
+        result = subprocess.run([program, "--version"], capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL, **NO_WINDOW)
+        match = re.search(r"\d+\.\d+[.\w-]*", result.stdout + " " + result.stderr)
+        return match.group(0) if match else ""
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def translate_checking() -> bool:
+    """Stav Ollamy ešte nie je známy alebo sa práve obnovuje na pozadí (Pomocné nástroje ukážu „zisťujem…“ a doplnia sa neskôr)."""
+    return TRANSLATE_CACHE["status"] is None or bool(TRANSLATE_CACHE["busy"])
+
+
+def run_in_thread(parent: QWidget, work, done) -> None:
+    """`work()` vo vlákne (okno ostáva živé), potom v hlavnom vlákne `done(výsledok alebo výnimka)`; po zániku okna sa nevolá."""
+    box: dict = {}
+
+    def run() -> None:
+        try:
+            box["value"] = work()
+        except Exception as problem:  # noqa: BLE001 – výnimka sa odovzdá, nezhodí vlákno
+            box["value"] = problem
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    timer = QTimer(parent)
+
+    def tick() -> None:
+        if thread.is_alive():
+            return
+        timer.stop()
+        timer.deleteLater()
+        try:
+            done(box.get("value"))
+        except RuntimeError:   # okno medzitým zaniklo
+            pass
+    timer.timeout.connect(tick)
+    timer.start(50)
 
 
 def translate_status_async(parent: QWidget, done, force: bool = False) -> None:
@@ -21324,12 +21377,17 @@ def translate_state_path(source: str, code: str) -> Path:
 
 
 def translate_saved(source: str, code: str) -> dict | None:
-    """Uložený rozpracovaný preklad tohto súboru do tohto jazyka (zdroj sa nesmel zmeniť), inak None."""
+    """Uložený rozpracovaný preklad tohto súboru do tohto jazyka (zdroj sa nesmel zmeniť), inak None. Číta a počíta hash celého
+    zdroja: volať len z vlákna na pozadí. Stav so zmeneným zdrojom sa zmaže."""
     path = translate_state_path(source, code)
     if not path.exists():
         return None
     try:
         state = rsc_translate.load_state(str(path), source)
+    except rsc_translate.SourceChanged:
+        with contextlib.suppress(OSError):   # zdroj sa zmenil: uložený preklad je nepoužiteľný, nech tu nezostáva
+            path.unlink()
+        return None
     except (rsc_translate.TranslateError, OSError, ValueError):
         return None
     done = sum(1 for t in state["translations"] if t is not None)
@@ -21403,10 +21461,12 @@ class TranslateInstallDialog(QDialog):
         intro.setWordWrap(True)
         layout.addWidget(intro)
         self.status_label = QLabel()
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)
         self.status_label.setWordWrap(True)
         self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.status_label)
         self.steps = QLabel()
+        self.steps.setTextFormat(Qt.TextFormat.PlainText)
         self.steps.setWordWrap(True)
         self.steps.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         layout.addWidget(self.steps)
@@ -21469,7 +21529,9 @@ class TranslateDialog(QDialog):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(20, 18, 20, 18)
         names = QLabel(os.path.basename(paths[0]) if len(paths) == 1 else T("Súbory: %d") % len(paths))
+        names.setTextFormat(Qt.TextFormat.PlainText)
         names.setWordWrap(True)
+        self.names = names
         layout.addWidget(names)
         note = QLabel(T("Nový súbor vznikne vedľa originálu, originál ostane. Všetko beží na tomto počítači."))
         note.setWordWrap(True)
@@ -21494,6 +21556,7 @@ class TranslateDialog(QDialog):
         chosen = self.model.findData(status.get("model"))
         self.model.setCurrentIndex(max(0, chosen))
         self.model_note = QLabel()
+        self.model_note.setTextFormat(Qt.TextFormat.PlainText)
         self.model_note.setWordWrap(True)
         self.model_note.setStyleSheet("color: palette(mid);")
         self.model.currentIndexChanged.connect(self.show_model_note)
@@ -21504,6 +21567,7 @@ class TranslateDialog(QDialog):
         form.addRow("", self.model_note)
         glossary_row = QHBoxLayout()
         self.glossary_field = QLabel(T("Bez slovníka"))
+        self.glossary_field.setTextFormat(Qt.TextFormat.PlainText)
         self.glossary_field.setStyleSheet("color: palette(mid);")
         self.glossary_pick = QPushButton(T("Vybrať…"))
         self.glossary_pick.setAutoDefault(False)
@@ -21517,6 +21581,7 @@ class TranslateDialog(QDialog):
         form.addRow(T("Slovník (nepovinný)"), glossary_row)
         layout.addLayout(form)
         self.glossary_error = QLabel()
+        self.glossary_error.setTextFormat(Qt.TextFormat.PlainText)
         self.glossary_error.setWordWrap(True)
         self.glossary_error.setStyleSheet("color: #e5484d;")
         self.glossary_error.hide()
@@ -21536,6 +21601,13 @@ class TranslateDialog(QDialog):
         self.resume_note.setWordWrap(True)
         resume_layout.addWidget(self.resume_note)
         layout.addWidget(self.resume_box)
+        self.check_label = QLabel(T("Kontrolujem uložený preklad…"))
+        self.check_label.setStyleSheet("color: palette(mid);")
+        self.check_label.hide()
+        layout.addWidget(self.check_label)
+        self.checking = 0   # počet bežiacich kontrol (uložený preklad / slovník) na pozadí
+        self.find_serial = 0
+        self.gloss_serial = 0
         self.resume_yes.toggled.connect(self.update_enabled)
         self.target.currentIndexChanged.connect(self.find_saved)
         self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
@@ -21564,30 +21636,70 @@ class TranslateDialog(QDialog):
             self.set_glossary(path)
 
     def set_glossary(self, path: str) -> None:
-        """Slovník sa overí tým istým čítačom ako v `rscc translate`; chyba sa ukáže hneď pod poľom a tlačidlo Preložiť sa vypne."""
+        """Slovník sa overí tým istým čítačom ako v `rscc translate`, vo vlákne (pomalý disk nezamrzí okno); chyba sa ukáže hneď
+        pod poľom a tlačidlo Preložiť sa vypne."""
         self.glossary, self.glossary_path = None, ""
-        error = ""
-        if path:
-            try:
-                self.glossary = rsc_translate.load_glossary(path) or None
-                self.glossary_path = path
-            except rsc_translate.TranslateError as problem:
-                error = str(problem)
-        self.glossary_field.setText(os.path.basename(path) if path and not error else T("Bez slovníka"))
-        self.glossary_error.setText(error)
-        self.glossary_error.setVisible(bool(error))
+        self.gloss_serial += 1
+        serial = self.gloss_serial
+        self.glossary_field.setText(os.path.basename(path) if path else T("Bez slovníka"))
+        self.glossary_error.setText("")
+        self.glossary_error.setVisible(False)
+        if not path:
+            self.update_enabled()
+            return
+        self.checking += 1
         self.update_enabled()
 
+        def done(value) -> None:
+            self.checking -= 1
+            if serial == self.gloss_serial:
+                error = ""
+                if isinstance(value, rsc_translate.TranslateError):
+                    error = str(value)
+                elif isinstance(value, BaseException):
+                    error = T("Slovník sa nepodarilo prečítať.")
+                else:
+                    self.glossary, self.glossary_path = value or None, path
+                if error:
+                    self.glossary_field.setText(T("Bez slovníka"))
+                self.glossary_error.setText(error)
+                self.glossary_error.setVisible(bool(error))
+            self.update_enabled()
+        run_in_thread(self, lambda: rsc_translate.load_glossary(path), done)
+
     def find_saved(self) -> None:
+        """Uložené preklady sa hľadajú vo vlákne (hash celého zdroja môže trvať); medzitým sa ukáže „Kontrolujem…“."""
         code = self.target.currentData()
         self.saved = {}
-        for path in self.paths:
-            try:
-                state = translate_saved(path, code)
-            except Exception:  # noqa: BLE001 – poškodený stav len nenaponúkne pokračovanie
-                state = None
-            if state:
-                self.saved[path] = state
+        self.resume_box.setVisible(False)
+        self.find_serial += 1
+        serial = self.find_serial
+        self.checking += 1
+        self.check_label.show()
+        self.update_enabled()
+        paths = list(self.paths)
+
+        def work() -> dict:
+            found: dict[str, dict] = {}
+            for path in paths:
+                try:
+                    state = translate_saved(path, code)
+                except Exception:  # noqa: BLE001 – poškodený stav len nenaponúkne pokračovanie
+                    state = None
+                if state:
+                    found[path] = state
+            return found
+
+        def done(value) -> None:
+            self.checking -= 1
+            if serial == self.find_serial:
+                self.saved = value if isinstance(value, dict) else {}
+                self.show_saved()
+                self.check_label.hide()
+            self.update_enabled()
+        run_in_thread(self, work, done)
+
+    def show_saved(self) -> None:
         self.resume_box.setVisible(bool(self.saved))
         if self.saved:
             if len(self.paths) == 1:
@@ -21597,7 +21709,6 @@ class TranslateDialog(QDialog):
             else:
                 self.resume_yes.setText(T("Pokračovať v rozpracovaných prekladoch (%d súborov)") % len(self.saved))
             self.resume_yes.setChecked(True)
-        self.update_enabled()
 
     def resuming(self) -> bool:
         return bool(self.saved) and self.resume_yes.isChecked()
@@ -21608,7 +21719,7 @@ class TranslateDialog(QDialog):
             widget.setEnabled(not resuming)
         # Jazyk ostáva voliteľný aj pri pokračovaní: zmena jazyka znamená iný (alebo žiadny) uložený stav.
         self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(
-            (resuming or not self.glossary_error.text()) and self.model.count() > 0)
+            (resuming or not self.glossary_error.text()) and self.model.count() > 0 and not self.checking)
 
     def options(self) -> dict:
         """Voľby pre `translate_one`; `resume` platí len pre súbory, ktoré majú uložený stav (zoznam `saved`)."""
@@ -21619,15 +21730,13 @@ class TranslateDialog(QDialog):
 def translate_tools() -> list[dict]:
     """Ollama a prekladový model pre Pomocné nástroje: čo je nainštalované, na čo to je, ako doplniť a čo odporúča pamäť RAM."""
     program = which_safe("ollama")
-    version = ""
-    if program:
-        try:
-            result = subprocess.run([program, "--version"], capture_output=True, text=True, timeout=5, stdin=subprocess.DEVNULL, **NO_WINDOW)
-            match = re.search(r"\d+\.\d+[.\w-]*", result.stdout + " " + result.stderr)
-            version = match.group(0) if match else ""
-        except (OSError, subprocess.TimeoutExpired):
-            version = ""
-    status = translate_status_cached() or translate_status_now()
+    version = TRANSLATE_CACHE.get("version") or ""
+    status = translate_status_peek()   # nikdy nečaká (ani HTTP, ani `ollama --version`); obnova beží na pozadí
+    if status is None:
+        wait = T("zisťujem…")
+        return [{"name": "Ollama", "purpose": T("program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)"),
+                 "found": wait, "hint": "", "bulk": False},
+                {"name": T("Prekladový model"), "purpose": T("preklad súborov bez internetu; %s") % wait, "found": wait, "hint": "", "bulk": False}]
     running = status.get("state") != "not_running"
     found = None
     if program:
@@ -21789,6 +21898,9 @@ class DependenciesDialog(QDialog):
         self.mkv_button.setAutoDefault(False)
         self.mkv_button.clicked.connect(self.install_mkv)
         self.mkv_process: subprocess.Popen | None = None
+        self.recheck = QTimer(self)
+        self.recheck.setInterval(300)
+        self.recheck.timeout.connect(self._recheck)
         self.ffmpeg_timer = QTimer(self)
         self.ffmpeg_timer.setInterval(2000)
         self.ffmpeg_timer.timeout.connect(self._ffmpeg_poll)
@@ -21848,12 +21960,19 @@ class DependenciesDialog(QDialog):
         self.ffmpeg_process = self.mkv_process = None
         self.fill()
 
+    def _recheck(self) -> None:
+        if not translate_checking():
+            self.recheck.stop()
+            self.fill()
+
     def fill(self) -> None:
         while self.body.count():
             item = self.body.takeAt(0)
             if item.widget():
                 item.widget().deleteLater()
         tools = self.tools()
+        if translate_checking() and not self.recheck.isActive():
+            self.recheck.start()   # stav Ollamy sa zisťuje na pozadí: riadky sa doplnia, hneď ako je známy
         self.missing = self.missing_packages(tools)
         self.install.setVisible(bool(self.missing) and apt_installer() is not None)
         self.ffmpeg_button.setVisible(ON_WINDOWS and not whisper_tool("ffmpeg") and ffmpeg_install_command() is not None)

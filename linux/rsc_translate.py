@@ -1084,6 +1084,8 @@ def parse_glossary(text: str) -> dict[str, str]:
 
 def load_glossary(path: str) -> dict[str, str]:
     try:
+        if not stat.S_ISREG(os.stat(path).st_mode):   # rúra, zariadenie alebo priečinok by mohli čítanie zablokovať
+            raise TranslateError(T("Slovník sa nepodarilo prečítať."))
         if os.path.getsize(path) > GLOSSARY_FILE_MAX:
             raise TranslateError(T("Slovník je príliš veľký."))
         with open(path, "rb") as handle:
