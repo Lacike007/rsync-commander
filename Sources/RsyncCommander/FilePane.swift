@@ -2203,7 +2203,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             // Kto disk drží: diskutil povie jeden program, lsof doplní ďalšie (len procesy tohto používateľa).
             var users = outcome.users
             if !outcome.ok {
-                let held = outcome.busy.isEmpty ? [known] + siblings : ([known] + siblings).filter { outcome.busy.contains($0.name) }
+                let held = outcome.busy.isEmpty ? fresh : fresh.filter { outcome.busy.contains($0.name) }
                 for app in EjectGroup.users(of: held.map { $0.mount }) where !users.contains(app) { users.append(app) }
             }
             DispatchQueue.main.async {
