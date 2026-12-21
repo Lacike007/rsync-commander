@@ -10,7 +10,8 @@ Zásady (nemeniť bez testov):
   (RCLONE_CONFIG_PASS), nikdy v argumentoch ani v logu. Heslo sa pri vytvorení nastaví cez `--password-command`
   (rclone spustí príkaz, ktorý ho vypíše z premennej prostredia potomka; v argumentoch nie je).
 - Žiadne tajomstvo (prístupový kľúč S3, heslo Proton Drive) nejde cez argumenty príkazového riadka (vidno ich v `ps`):
-  zakladanie takých zdrojov ide cez `rclone rcd` na 127.0.0.1 s náhodným prihlásením (prostredie potomka) a telo JSON.
+  zakladanie takých zdrojov ide cez `rclone rcd` na unix sockete v súkromnom priečinku (Windows: 127.0.0.1 s portom, ktorý
+  vyberie rclone) s povinným náhodným prihlásením (prostredie potomka) a telom JSON; podrobnosti pri rc_create().
   Jediná výnimka: `client_id` a `client_secret` vlastnej aplikácie OAuth (Google Cloud…) pri `rclone config create` –
   podľa dokumentácie poskytovateľov to nie sú dôverné údaje (inštalovaná aplikácia) a vidno ich v `ps` len počas
   prihlasovania v prehliadači.
@@ -32,6 +33,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import signal
 import socket
 import stat
@@ -40,8 +42,6 @@ import sys
 import tempfile
 import threading
 import time
-import urllib.error
-import urllib.request
 import base64
 from pathlib import Path
 
@@ -323,21 +323,36 @@ def safe_cwd() -> str:
 
 # --- vyhľadanie rclone --------------------------------------------------------------------------------------------------
 
-def _usable(path: str) -> bool:
-    """Obyčajný spustiteľný súbor; priečinok, v ktorom leží, nie je zapisovateľný pre iných (podhodený program)."""
+def _dir_trusted(folder: str, uid: int) -> bool:
+    """Priečinok patrí rootovi alebo mne a nikto iný (skupina, ostatní) doň nezapíše; výnimka: root-vlastnený priečinok s
+    právom zápisu pre skupinu (napr. /usr/local/bin root:admin 775), ak do neho nezapisujú ostatní."""
     try:
-        info = os.stat(path)
-        if not stat.S_ISREG(info.st_mode) or not os.access(path, os.X_OK):
-            return False
-        if not ON_WINDOWS:
-            parent = os.stat(os.path.dirname(path))
-            if parent.st_mode & 0o002 and not parent.st_mode & 0o1000:
-                return False
-            if info.st_mode & 0o022 and info.st_uid not in (0, os.getuid()):
-                return False
+        info = os.stat(folder)
     except OSError:
         return False
-    return True
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid) or info.st_mode & 0o002:
+        return False
+    return not (info.st_mode & 0o020 and info.st_uid != 0)
+
+
+def _usable(path: str, uid: int | None = None) -> bool:
+    """Obyčajný spustiteľný súbor, ktorý nemohol podhodiť niekto iný: súbor aj jeho priečinok (po rozlíšení odkazov, a aj priečinok
+    odkazu samého) patria rootovi alebo mne; súbor nie je zapisovateľný pre skupinu ani ostatných (nech ho vlastní ktokoľvek);
+    priečinok nie je zapisovateľný pre ostatných (ani s „sticky“ bitom) ani pre skupinu, ak ho nevlastní root.
+    `uid` len pre testy (predstiera iného používateľa)."""
+    try:
+        real = os.path.realpath(path)
+        info = os.stat(real)
+        if not stat.S_ISREG(info.st_mode) or not os.access(real, os.X_OK):
+            return False
+        if ON_WINDOWS:
+            return True
+        me = os.getuid() if uid is None else uid
+        if info.st_uid not in (0, me) or info.st_mode & 0o022:
+            return False
+        return _dir_trusted(os.path.dirname(real), me) and _dir_trusted(os.path.dirname(os.path.abspath(path)), me)
+    except OSError:
+        return False
 
 
 def find_rclone(path_env: str | None = None) -> str | None:
@@ -355,6 +370,8 @@ def find_rclone(path_env: str | None = None) -> str | None:
     dirs = list(fixed)
     for entry in (os.environ.get("PATH", "") if path_env is None else path_env).split(os.pathsep):
         entry = entry.strip().strip('"')
+        if ON_WINDOWS and (not os.path.splitdrive(entry)[0] or entry.startswith(("\\\\", "//"))):
+            continue   # Windows: len položky s diskom (nie relatívne ani sieťové \\server)
         if entry and os.path.isabs(entry) and entry not in dirs:
             dirs.append(entry)
     for folder in dirs:
@@ -607,6 +624,10 @@ def password_command() -> str:
     raise CloudError(T("Heslo ku konfigurácii cloudu sa nedá uložiť do kľúčenky systému, preto sa cloud nepoužije."))
 
 
+def shutil_rmtree(folder: str) -> None:
+    shutil.rmtree(folder, ignore_errors=True)
+
+
 def free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 0))
@@ -770,58 +791,120 @@ class Cloud:
         if not self.exists(name):
             raise CloudError(T("Zdroj „%s“ neexistuje.") % name)
 
-    def rc_create(self, name: str, rclone_type: str, parameters: dict, obscure: bool = False) -> None:
-        """Založí zdroj cez `rclone rcd` na 127.0.0.1 (náhodné prihlásenie len v prostredí potomka, telo JSON): tajomstvá
-        nejdú cez argumenty príkazového riadka."""
+    def rc_create(self, name: str, rclone_type: str, parameters: dict, obscure: bool = False, use_tcp: bool = False) -> None:
+        """Založí zdroj cez `rclone rcd`, aby tajomstvá nešli cez argumenty príkazového riadka (vidno ich v `ps`).
+
+        Prečo rcd a nie `rclone config create`: ten berie hodnoty len z argumentov (nič z prostredia ani zo stdin), takže tajný
+        kľúč S3 alebo heslo by bolo vidno v zozname procesov. Rozhranie rcd má najmenší možný povrch:
+        - POSIX: unix socket v čerstvom súkromnom priečinku (mkdtemp, 0700) – žiadny sieťový port, nikto iný sa k nemu nedostane
+          ani ho nemôže obsadiť; na Windowse (alebo pri príliš dlhej ceste) `127.0.0.1:0`: port vyberie samotný rclone a my
+          prečítame adresu z jeho vlastného riadka „Serving remote control on …“ (nikdy nie vopred zistený voľný port);
+        - vždy s povinným prihlásením (náhodné meno a heslo na každý beh, len cez prostredie potomka, nikdy v argumentoch);
+        - pred odoslaním tajomstva: potomok stále beží, server odmietne požiadavku bez prihlásenia (listener, ktorý odpovedá
+          na všetko, sa tým prezradí) a prijme tú s naším prihlásením."""
+        import http.client
         self.ensure_config()
-        port = free_port()
-        user, token = "rsc", secrets.token_urlsafe(24)
-        argv = self.argv(["rcd", "--rc-addr", f"127.0.0.1:{port}", "--rc-user", user])
-        env = self.env({"RCLONE_RC_PASS": token})
+        user, token = "rsc" + secrets.token_hex(4), secrets.token_urlsafe(24)
+        folder = None
+        sock_path = None
+        if not ON_WINDOWS and not use_tcp:
+            folder = tempfile.mkdtemp(prefix="rsc-rc-")   # 0700, patrí mne, vzniká atomicky
+            sock_path = os.path.join(folder, "s")
+            if len(sock_path) > 100:
+                shutil_rmtree(folder)
+                folder = sock_path = None
+        addr = f"unix://{sock_path}" if sock_path else "127.0.0.1:0"
+        argv = self.argv(["rcd", "--rc-addr", addr])
+        env = self.env({"RCLONE_RC_USER": user, "RCLONE_RC_PASS": token})
         kwargs: dict = dict(NO_WINDOW)
         if ON_WINDOWS:
             kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000200
         else:
             kwargs["start_new_session"] = True
+        announced: list[str] = []
         try:
-            process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
+            process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
                                        cwd=safe_cwd(), **kwargs)
         except OSError as problem:
+            if folder:
+                shutil_rmtree(folder)
             raise CloudError(clean_text(problem)) from None
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # nikdy cez proxy z prostredia
+
+        def watch() -> None:
+            try:
+                while True:
+                    raw = process.stderr.readline(65536)
+                    if not raw:
+                        return
+                    match = re.search(r"Serving remote control on http://(127\.0\.0\.1):(\d{2,5})/", raw.decode("utf-8", "replace"))
+                    if match and not announced:
+                        announced.append(match.group(2))
+            except (OSError, ValueError):
+                return
+        threading.Thread(target=watch, daemon=True).start()
+
+        class UnixConnection(http.client.HTTPConnection):
+            def connect(self) -> None:
+                self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                self.sock.settimeout(self.timeout)
+                self.sock.connect(sock_path)
+
         auth = "Basic " + base64.b64encode(f"{user}:{token}".encode()).decode()
 
-        def call(method: str, body: dict, timeout: float) -> dict:
-            request = urllib.request.Request(f"http://127.0.0.1:{port}/{method}", data=json.dumps(body).encode(), method="POST",
-                                             headers={"Content-Type": "application/json", "Authorization": auth})
+        def call(method: str, body: dict, timeout: float, credentials: bool = True) -> tuple[int, dict]:
+            if sock_path:
+                connection = UnixConnection("localhost", timeout=timeout)
+            else:
+                connection = http.client.HTTPConnection("127.0.0.1", int(announced[0]), timeout=timeout)   # nikdy cez proxy
+            headers = {"Content-Type": "application/json"}
+            if credentials:
+                headers["Authorization"] = auth
             try:
-                with opener.open(request, timeout=timeout) as reply:
-                    data = reply.read(1 << 20)
-            except urllib.error.HTTPError as problem:
-                try:
-                    detail = json.loads(problem.read(1 << 16)).get("error", "")
-                except (ValueError, AttributeError, OSError):
-                    detail = ""
-                raise CloudError(clean_text(detail or problem.reason)) from None
-            except (OSError, urllib.error.URLError) as problem:
+                connection.request("POST", "/" + method, json.dumps(body).encode(), headers)
+                reply = connection.getresponse()
+                data = reply.read(1 << 20)
+                status = reply.status
+            except (OSError, http.client.HTTPException) as problem:
                 raise CloudError(clean_text(problem)) from None
+            finally:
+                connection.close()
             try:
-                return json.loads(data or b"{}")
+                parsed = json.loads(data or b"{}")
             except ValueError:
-                return {}
+                parsed = {}
+            return status, parsed if isinstance(parsed, dict) else {}
+
+        def ready() -> bool:
+            if process.poll() is not None or (not sock_path and not announced):
+                return False
+            try:
+                status, _ = call("rc/noop", {}, 2)
+            except CloudError:
+                return False
+            return status == 200
+
         try:
             deadline = time.monotonic() + 15
-            while True:
-                try:
-                    call("rc/noop", {}, 2)
-                    break
-                except CloudError:
-                    if process.poll() is not None or time.monotonic() > deadline:
-                        raise CloudError(T("Rozhranie rclone sa nespustilo.")) from None
-                    time.sleep(0.15)
-            call("config/create", {"name": name, "type": rclone_type, "parameters": parameters, "opt": {"obscure": obscure}}, 60)
+            while not ready():
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise CloudError(T("Rozhranie rclone sa nespustilo."))
+                time.sleep(0.15)
+            # server musí odmietnuť požiadavku bez prihlásenia a náš potomok musí stále bežať: až potom ide tajomstvo
+            try:
+                bare, _ = call("rc/noop", {}, 2, credentials=False)
+            except CloudError:
+                bare = 0
+            if bare != 401 or process.poll() is not None:
+                raise CloudError(T("Rozhranie rclone sa nespustilo."))
+            status, reply = call("config/create", {"name": name, "type": rclone_type, "parameters": parameters, "opt": {"obscure": obscure}}, 60)
+            if status != 200:
+                raise CloudError(clean_text(reply.get("error") or "rclone", 300))
         finally:
             _terminate(process, 3.0)
+            with contextlib.suppress(OSError, ValueError):
+                process.stderr.close()
+            if folder:
+                shutil_rmtree(folder)
             self.fix_permissions()
 
     def add_s3(self, name: str, provider: str, access_key: str, secret_key: str, endpoint: str = "", region: str = "") -> None:

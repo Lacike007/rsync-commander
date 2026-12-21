@@ -111,21 +111,34 @@ if cmds[:2] == ["config", "create"]:
 if cmds[:2] == ["config", "delete"]:
     r = remotes(); r.pop(cmds[2], None); json.dump(r, open(remotes_path, "w")); sys.exit(0)
 if cmd == "rcd":
-    addr = opt("--rc-addr"); host, port = addr.rsplit(":", 1)
-    user, pw = opt("--rc-user"), os.environ.get("RCLONE_RC_PASS", "")
+    import socketserver
+    addr = opt("--rc-addr")
+    user, pw = os.environ.get("RCLONE_RC_USER", ""), os.environ.get("RCLONE_RC_PASS", "")
+    spec = canned("rcd")
+    if spec.get("mode") == "die":   # ohlási cudzí port a skončí (obsadí ho niekto iný)
+        sys.stderr.write("NOTICE: Serving remote control on http://127.0.0.1:%d/\n" % spec["decoy"]); sys.stderr.flush(); os._exit(0)
     class H(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a): pass
         def do_POST(self):
             body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             want = "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
-            if self.headers.get("Authorization") != want:
-                self.send_response(401); self.end_headers(); return
+            if not user or self.headers.get("Authorization") != want:
+                self.send_response(401); self.send_header("Content-Length", "0"); self.end_headers(); return
             if self.path == "/config/create":
                 data = json.loads(body)
                 open(os.path.join(D, "rc_body.jsonl"), "a").write(json.dumps(data) + "\n")
                 r = remotes(); r[data["name"]] = data["type"]; json.dump(r, open(remotes_path, "w"))
-            self.send_response(200); self.send_header("Content-Type", "application/json"); self.end_headers(); self.wfile.write(b"{}")
-    http.server.ThreadingHTTPServer((host, int(port)), H).serve_forever()
+            self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", "2"); self.end_headers(); self.wfile.write(b"{}")
+    if addr.startswith("unix://"):
+        path = addr[len("unix://"):]
+        info = os.stat(os.path.dirname(path))
+        json.dump({"dir_mode": info.st_mode & 0o777, "dir_uid": info.st_uid, "path": path}, open(os.path.join(D, "rcd_info.json"), "w"))
+        class S(socketserver.ThreadingMixIn, socketserver.UnixStreamServer): pass
+        S(path, H).serve_forever()
+    host, port = addr.rsplit(":", 1)
+    server = http.server.ThreadingHTTPServer((host, int(port)), H)
+    sys.stderr.write("NOTICE: Serving remote control on http://%s:%d/\n" % (host, server.server_address[1])); sys.stderr.flush()
+    server.serve_forever()
 if cmd == "lsjson":
     spec = canned("lsjson_stat") if "--stat" in argv else canned("lsjson")
     finish(spec, "[]")
@@ -413,7 +426,7 @@ check(cloud.about("mys3") is None, "about: služba bez podpory = None")
 all_argv = [e["argv"] for e in log_of(folder)]
 check(all("--no-check-certificate" not in a and "--auto-confirm" not in a for a in all_argv), "žiaden príkaz nemá --no-check-certificate ani --auto-confirm")
 check(all("--ask-password=false" in a and "--config" in a for a in all_argv if "version" not in a), "každý príkaz má --config a --ask-password=false")
-check(all(set(e["env"]) - {"RSC_TEST_RCLONE"} <= {"RCLONE_CONFIG_PASS", "RSC_CLOUD_PW", "RCLONE_RC_PASS"} for e in log_of(folder)),
+check(all(set(e["env"]) - {"RSC_TEST_RCLONE"} <= {"RCLONE_CONFIG_PASS", "RSC_CLOUD_PW", "RCLONE_RC_PASS", "RCLONE_RC_USER"} for e in log_of(folder)),
       f"potomok dostal z RCLONE_* len naše premenné ({sorted({k for e in log_of(folder) for k in e['env']})})")
 check(all(e["cwd"] == "/" for e in log_of(folder)) if sys.platform != "win32" else True, "potomok beží v neutrálnom priečinku")
 
@@ -426,8 +439,14 @@ body = json.loads((folder / "fake" / "rc_body.jsonl").read_text().splitlines()[0
 check(body["name"] == "mys3" and body["type"] == "s3" and body["parameters"]["secret_access_key"] == "SecretKey/with+chars="
       and body["parameters"]["provider"] == "Minio" and body["opt"]["obscure"] is False, "S3: tajný kľúč ide v tele JSON do rcd")
 rcd = [e for e in entries_log if "rcd" in e["argv"]][0]
-check(rcd["env"].get("RCLONE_RC_PASS") and rcd["env"]["RCLONE_RC_PASS"] not in json.dumps(rcd["argv"]) and "127.0.0.1" in " ".join(rcd["argv"]),
-      "rcd: počúva na 127.0.0.1, heslo rozhrania len v prostredí")
+rc_argv = json.dumps(rcd["argv"])
+check(rcd["env"].get("RCLONE_RC_PASS") and rcd["env"]["RCLONE_RC_PASS"] not in rc_argv and rcd["env"].get("RCLONE_RC_USER") not in rc_argv
+      and "--rc-addr" in rcd["argv"] and rcd["argv"][rcd["argv"].index("--rc-addr") + 1].startswith("unix://") and "--rc-pass" not in rc_argv,
+      "rcd: unix socket (žiadny sieťový port), prihlásenie len v prostredí potomka")
+if sys.platform != "win32":
+    info = json.loads((folder / "fake" / "rcd_info.json").read_text())
+    check(info["dir_mode"] == 0o700 and info["dir_uid"] == os.getuid() and not os.path.exists(info["path"]) and not os.path.exists(os.path.dirname(info["path"])),
+          "rcd: socket je v súkromnom priečinku 0700, po skončení sa priečinok zmaže")
 check(cloud.exists("mys3"), "S3 zdroj sa objaví v zozname")
 for kwargs in ({"provider": "Evil"}, {"access_key": "a b"}, {"secret_key": "x\ny"}, {"endpoint": "http://a b"}, {"endpoint": "file:///etc"}, {"region": "x;y"}):
     args = {"name": "t3", "provider": "Minio", "access_key": "AK", "secret_key": "SK", "endpoint": "", "region": ""}
@@ -476,6 +495,113 @@ cloud.remove("od")
 check(not cloud.exists("od"), "remove odstráni zdroj")
 check(rc.SERVICES["protondrive"]["experimental"] and not rc.SERVICES["s3"]["experimental"] and list(rc.SERVICES)[:5] == ["s3", "onedrive", "dropbox", "drive", "protondrive"],
       "služby v dohodnutom poradí, Proton Drive je experimentálny")
+
+# --- rcd: obsadený port, cudzí poslucháč, TCP záloha ---------------------------------------------------------------------
+import http.server  # noqa: E402
+import socketserver  # noqa: E402
+
+
+class Decoy(http.server.BaseHTTPRequestHandler):
+    """Cudzí poslucháč: na požiadavku s prihlásením odpovie 200, bez prihlásenia 401 (najhorší prípad) a zapíše všetko, čo dostal."""
+    received: list = []
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers.get("Content-Length", 0)))
+        Decoy.received.append((self.path, dict(self.headers), body))
+        self.send_response(200 if self.headers.get("Authorization") else 401)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+
+decoy = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Decoy)
+threading.Thread(target=decoy.serve_forever, daemon=True).start()
+cloud, folder = new_cloud("squat")
+canned(folder, "rcd", {"mode": "die", "decoy": decoy.server_address[1]})
+try:
+    cloud.rc_create("sq", "s3", {"secret_access_key": "TOPSECRET-VALUE"}, use_tcp=True)
+    check(False, "rcd, ktorý skončil a ohlásil cudzí port, sa odmietne")
+except rc.CloudError:
+    check(True, "rcd, ktorý skončil a ohlásil cudzí port, sa odmietne")
+check(not any(b"TOPSECRET" in body for _p, _h, body in Decoy.received) and not any(p == "/config/create" for p, _h, _b in Decoy.received),
+      f"cudzí poslucháč na ohlásenom porte nedostal tajomstvo (dostal {len(Decoy.received)} požiadaviek)")
+Decoy.received.clear()
+canned(folder, "rcd", {})
+cloud.rc_create("tcp1", "s3", {"secret_access_key": "TOPSECRET-VALUE"}, use_tcp=True)
+rcd_calls = [e for e in log_of(folder) if "rcd" in e["argv"]]
+tcp_arg = rcd_calls[-1]["argv"][rcd_calls[-1]["argv"].index("--rc-addr") + 1]
+check(tcp_arg == "127.0.0.1:0" and cloud.exists("tcp1") and not Decoy.received, f"TCP záloha: port 0 (vyberie ho rclone), nič nešlo cudziemu poslucháčovi ({tcp_arg})")
+check(all("TOPSECRET" not in json.dumps(e["argv"]) for e in log_of(folder)), "TCP záloha: tajomstvo nie je v argumentoch")
+# rozhranie, ktoré neodmieta požiadavky bez prihlásenia, nedostane tajomstvo
+class OpenServer(http.server.BaseHTTPRequestHandler):
+    seen: list = []
+
+    def log_message(self, *a):
+        pass
+
+    def do_POST(self):
+        OpenServer.seen.append(self.rfile.read(int(self.headers.get("Content-Length", 0))))
+        self.send_response(200)
+        self.send_header("Content-Length", "2")
+        self.end_headers()
+        self.wfile.write(b"{}")
+
+
+open_server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), OpenServer)
+threading.Thread(target=open_server.serve_forever, daemon=True).start()
+canned(folder, "rcd", {"mode": "open", "decoy": open_server.server_address[1]})
+fake_text = (folder / "bin" / "rclone").read_text().replace('if spec.get("mode") == "die":', 'if spec.get("mode") in ("die", "open"):').replace(
+    "os._exit(0)", 'time.sleep(5 if spec.get("mode") == "open" else 0); os._exit(0)')
+(folder / "bin" / "rclone").write_text(fake_text)
+try:
+    cloud.rc_create("op", "s3", {"secret_access_key": "TOPSECRET-VALUE"}, use_tcp=True)
+    check(False, "rozhranie bez povinného prihlásenia sa odmietne")
+except rc.CloudError:
+    check(not any(b"TOPSECRET" in b for b in OpenServer.seen), "rozhranie, ktoré neodmieta požiadavky bez prihlásenia, nedostane tajomstvo")
+decoy.shutdown()
+open_server.shutdown()
+
+# --- nájdenie rclone: podhodený program a voľné práva ------------------------------------------------------------------------
+if sys.platform != "win32":
+    me = os.getuid()
+    good = base / "trust" / "good"
+    good.mkdir(parents=True)
+    for folder_ in (base / "trust", good):
+        os.chmod(folder_, 0o755)
+    binary = good / "rclone"
+    shutil.copy(script, binary)
+    os.chmod(binary, 0o755)
+    check(rc._usable(str(binary)), "rclone v bežnom priečinku patriacom mne sa prijme")
+    check(not rc._usable(str(binary), uid=me + 1234), "súbor a priečinok niekoho iného (nie root, nie ja) sa odmietnu")
+    os.chmod(binary, 0o775)
+    check(not rc._usable(str(binary)), "súbor zapisovateľný pre skupinu sa odmietne (aj keď je môj)")
+    os.chmod(binary, 0o757)
+    check(not rc._usable(str(binary)), "súbor zapisovateľný pre všetkých sa odmietne")
+    os.chmod(binary, 0o755)
+    for mode, what in ((0o777, "pre všetkých"), (0o1777, "pre všetkých so sticky bitom"), (0o775, "pre skupinu (priečinok mám ja, nie root)")):
+        os.chmod(good, mode)
+        check(not rc._usable(str(binary)) and rc.find_rclone(str(good)) is None, f"priečinok zapisovateľný {what} sa odmietne")
+    os.chmod(good, 0o755)
+    # odkaz v voľnom priečinku na dobrý program: odkaz sa dá vymeniť, preto sa odmietne
+    loose = base / "trust" / "loose"
+    loose.mkdir()
+    os.symlink(binary, loose / "rclone")
+    check(rc._usable(str(loose / "rclone")), "odkaz v bežnom priečinku na dobrý program sa prijme")
+    os.chmod(loose, 0o1777)
+    check(not rc._usable(str(loose / "rclone")), "odkaz vo voľnom priečinku sa odmietne, hoci cieľ je dobrý")
+    os.chmod(loose, 0o755)
+    # odkaz na zlý (zapisovateľný) cieľ
+    bad_target = base / "trust" / "bad"
+    bad_target.mkdir()
+    os.chmod(bad_target, 0o755)
+    shutil.copy(script, bad_target / "rclone")
+    os.chmod(bad_target / "rclone", 0o777)
+    os.symlink(bad_target / "rclone", loose / "evil")
+    check(not rc._usable(str(loose / "evil")), "odkaz na súbor zapisovateľný pre všetkých sa odmietne")
+    check(rc.find_rclone(str(good)) == str(binary), "find_rclone nájde dobrý program")
 
 # --- kopírovanie, pokrok, overenie, zrušenie ----------------------------------------------------------------------------------
 cloud, folder = new_cloud("copy")
@@ -709,6 +835,9 @@ else:
             check(b"SecretTestKey123" not in raw and b"AKIATESTKEY" not in raw and cloud.config_state() == "encrypted", "skutočný rclone: konfigurácia je zašifrovaná, kľúče v súbore nie sú čitateľné")
             if sys.platform != "win32":
                 check(stat.S_IMODE(os.stat(cloud.config).st_mode) == 0o600, "skutočný rclone: konfigurácia má 0600")
+            cloud.rc_create("tcpreal", "s3", {"provider": "Other", "access_key_id": "A", "secret_access_key": "S"}, use_tcp=True)
+            check(cloud.exists("tcpreal"), "skutočný rclone: rcd cez TCP (port vyberie rclone) založí zdroj")
+            cloud.remove("tcpreal")
             check([r["name"] for r in cloud.remotes()] == ["tests3"], "skutočný rclone: listremotes")
             # iný objekt Cloud s heslom z kľúčenky číta tú istú konfiguráciu
             again = rc.Cloud(top / "cloud", keys, real)
