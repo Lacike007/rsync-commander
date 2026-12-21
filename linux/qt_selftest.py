@@ -6795,7 +6795,8 @@ class _FakeJob:
     gate = threading.Event()
     created: list = []
 
-    def __init__(self, path, target, source_lang=None, tone=None, model=None, client=None, limits=None, state=None, glossary=None):
+    def __init__(self, path, target, source_lang=None, tone=None, model=None, client=None, limits=None, state=None, glossary=None, autosave=None, **extra):
+        self.extra = extra
         self.path = os.path.abspath(path)
         self.warning = None
         self.resumed = state is not None
@@ -6842,7 +6843,10 @@ try:
     _pane.navigate(str(_tr_dir))
     check(wait(lambda: _pane.path == str(_tr_dir)), "preklad: panel je v priečinku so súbormi")
     check(rc.is_translatable("x.SRT") and rc.is_translatable("k.epub") and rc.is_translatable("d.docx") and rc.is_translatable("m.md")
-          and not rc.is_translatable("c.png") and not rc.is_translatable("f.pdf"), "preklad: podporované sú srt, vtt, txt, md, docx, odt, epub")
+          and not rc.is_translatable("f.mka") and not rc.is_translatable("f.mp4") and not rc.is_translatable("g.xlsx"),
+          "preklad: podporované sú srt, vtt, txt, md, docx, odt, epub, film, PDF a obrázky; mka, mp4 a xlsx nie")
+    check(rc.is_translatable("f.MKV") and rc.is_translatable("f.pdf") and rc.is_translatable("c.png") and rc.is_translatable("p.HEIC")
+          and rc.translate_media_kind("f.webm") == "mkv" and rc.translate_media_kind("a.txt") is None, "preklad: film, PDF a obrázky sú na preklad")
     # ponuka: bez Ollamy je „Preložiť…“ vypnuté a pod ním je „Ako nainštalovať prekladač…“
     rc.TRANSLATE_CACHE.update(time=0.0, status=None, busy=False)
     _menu = rc.QMenu()
@@ -7085,6 +7089,41 @@ try:
     _dlg4 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
     check(_dlg4.model.currentData() == "translategemma:4b" and _dlg4.target.currentData() == "pl" and _dlg4.tone.currentData() == "informal",
           "preklad: predvolený model, jazyk a tón z Nastavení predvyplnia okno")
+    # film: výber stopy, vypnuté obrazové titulky, predvolená stopa podľa jazyka, poznámka k ASS; PDF a obrázok: poznámka o texte
+    _film = _tr_dir / "f.mkv"
+    _film.write_bytes(b"film")
+    _tracks = [{"id": 0, "lang": "en", "name": "English", "codec": "SubRip/SRT", "codec_id": "S_TEXT/UTF8", "forced": False, "default": True, "text": True, "reason": ""},
+               {"id": 1, "lang": "cs", "name": "", "codec": "SubStationAlpha", "codec_id": "S_TEXT/ASS", "forced": False, "default": False, "text": True, "reason": ""},
+               {"id": 2, "lang": "sk", "name": "", "codec": "HDMV PGS", "codec_id": "S_HDMV/PGS", "forced": False, "default": False, "text": False,
+                "reason": _rt.T("obrazové titulky sa nedajú preložiť")}]
+    _fd = rc.TranslateDialog(window, [str(_film)], _tr_ready, {str(_film): _tracks})
+    _box = _fd.track_boxes[str(_film)]
+    check(_box.count() == 3 and _box.currentData() == 0 and _box.model().item(0).isEnabled() and _box.model().item(1).isEnabled() and not _box.model().item(2).isEnabled()
+          and _tracks[2]["reason"] in _box.itemText(2) and _fd.options()["tracks"] == {str(_film): 0}, "preklad film: výber stopy, obrazové titulky sú vypnuté s dôvodom, predvolená je prvá textová")
+    check("Film.sk.srt" in _fd.source_note.text() and "ASS" not in _fd.source_note.text() and _fd.source_note.textFormat() == _plain, "preklad film: poznámka o mene výsledku, bez ASS pri SRT")
+    _fd.source.setCurrentIndex(_fd.source.findData("cs"))
+    check(_box.currentData() == 1 and _fd.options()["tracks"] == {str(_film): 1} and "ASS" in _fd.source_note.text(), "preklad film: zdrojový jazyk zmení predvolenú stopu, ASS má poznámku")
+    _box.setCurrentIndex(0)
+    _box.activated.emit(0)
+    _fd.source.setCurrentIndex(_fd.source.findData("en"))
+    _fd.source.setCurrentIndex(_fd.source.findData("cs"))
+    check(_box.currentData() == 0, "preklad film: stopa vybraná používateľom sa pri zmene jazyka nemení")
+    _fd2 = rc.TranslateDialog(window, [str(_tr_dir / "doc.pdf"), str(_tr_dir / "c.png")], _tr_ready, {})
+    check(rc.T("Preloží sa text dokumentu; výsledok bude textový súbor.") in _fd2.source_note.text() and _fd2.options()["tracks"] == {} and not _fd2.track_boxes,
+          "preklad PDF a obrázok: poznámka o texte dokumentu, žiadny výber stopy")
+    check("PGS" not in rc.translate_track_title(_tracks[0]) and _tracks[2]["reason"] in rc.translate_track_title(_tracks[2]) and rc.translate_track_title(_tracks[0]).startswith("0 · en · English"),
+          "preklad film: text položky stopy")
+    _real_ocr = rc.ocr_tool
+    rc.ocr_tool = lambda: None
+    try:
+        _menu = rc.QMenu()
+        _pane.add_translate_actions(_menu, [str(_tr_dir / "c.png")])
+        check(not _menu.actions()[-1].isEnabled() and rc.T("(treba tesseract)") in _menu.actions()[-1].text() and rc.translate_needs_ocr("x.heic") and not rc.translate_needs_ocr("x.pdf"),
+              "preklad: obrázok bez rozpoznávania textu má položku vypnutú s dôvodom, PDF nie")
+    finally:
+        rc.ocr_tool = _real_ocr
+    check(rc.translate_state_path("/m/f.mkv", "sk", 1) != rc.translate_state_path("/m/f.mkv", "sk", 2) and rc.translate_state_path("/m/a.srt", "sk") == rc.translate_state_path("/m/a.srt", "sk", None),
+          "preklad: stav filmu patrí ku stope")
     _tab = rc.TranslateSettingsTab()
     _tab.fill(_tr_ready, True, "0.5.0")
     check(_tab.default_model.currentData() == "translategemma:4b" and _tab.default_target.currentData() == "pl" and _tab.default_tone.currentData() == "informal"

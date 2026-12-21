@@ -46,21 +46,131 @@ enum Translate {
     }
 
     static let extensions: Set<String> = ["srt", "vtt", "txt", "md", "markdown", "docx", "odt", "epub"]
+    /// Filmy (titulky z vybranej textovej stopy), PDF a obrázky (text dokumentu); zhodu s jadrom kontroluje --translate-selftest.
+    static let filmExtensions: Set<String> = ["mkv", "mks", "webm"]
+    static let pdfExtensions: Set<String> = ["pdf"]
+    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "tif", "tiff", "heic"]
 
-    static func isTranslatable(_ path: String) -> Bool {
-        extensions.contains((path as NSString).pathExtension.lowercased())
+    /// Čo je za zdroj: súbor s textom/dokument, film, PDF alebo obrázok.
+    enum Source: Equatable { case text, film, pdf, image }
+
+    static func source(_ path: String) -> Source? {
+        let ext = (path as NSString).pathExtension.lowercased()
+        if extensions.contains(ext) { return .text }
+        if filmExtensions.contains(ext) { return .film }
+        if pdfExtensions.contains(ext) { return .pdf }
+        if imageExtensions.contains(ext) { return .image }
+        return nil
+    }
+
+    static func isTranslatable(_ path: String) -> Bool { source(path) != nil }
+
+    // Stropy pre nedôveryhodné dokumenty (rovnaké ako v jadre, linux/rsc_translate_media.py).
+    static let maxPDFBytes: Int64 = 200 << 20
+    static let maxImageBytes: Int64 = 100 << 20
+    static let maxPages = 500
+    static let maxTextBytes = 8 << 20
+    static let ocrTotalSeconds: TimeInterval = 1800
+    /// Najviac filmov v jednom okne (každý má vlastný výber stopy).
+    static let maxFilms = 6
+
+    /// Titulková stopa filmu z udalosti `tracks`; `text` je false pri obrazových titulkoch (PGS, VobSub) a neznámych formátoch.
+    struct SubtitleTrack: Equatable {
+        var id: Int
+        var lang: String
+        var name: String
+        var codec: String
+        var codecID: String
+        var forced: Bool
+        var isDefault: Bool
+        var text: Bool
+        var reason: String
+
+        /// ASS/SSA sa pri preklade prevedie na SRT (štýly sa zahodia).
+        var isStyled: Bool { codecID == "S_TEXT/ASS" || codecID == "S_TEXT/SSA" }
+        var isWebVTT: Bool { codecID == "S_TEXT/WEBVTT" }
+
+        /// Text položky výberu: „1 · en · English · SubRip/SRT · vynútené“; pri vypnutej stope aj dôvod.
+        var title: String {
+            var parts = ["\(id)", lang, name.isEmpty ? codec : name + " (" + codec + ")"]
+            if forced { parts.append(L("vynútené")) }
+            if !text { parts.append(reason.isEmpty ? L("tento formát titulkov sa nedá preložiť") : reason) }
+            return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+    }
+
+    /// Predvolená stopa (rovnaké pravidlá ako `default_track` v jadre): prvá textová v zdrojovom jazyku, inak prvá textová; stopa
+    /// v cieľovom jazyku sa vynechá, kým je iná možnosť; „forced“ sa vezme, až keď nie je iná.
+    static func defaultTrack(_ tracks: [SubtitleTrack], source: String?, target: String?) -> Int? {
+        func base(_ code: String?) -> String { (code ?? "").lowercased().split(separator: "-").first.map(String.init) ?? "" }
+        let texts = tracks.filter { $0.text }
+        guard !texts.isEmpty else { return nil }
+        var pool = texts.filter { base($0.lang) != base(target) }
+        if pool.isEmpty { pool = texts }
+        let unforced = pool.filter { !$0.forced }
+        if !unforced.isEmpty { pool = unforced }
+        if let source, !source.isEmpty, let match = pool.first(where: { base($0.lang) == base(source) }) { return match.id }
+        return pool.first?.id
+    }
+
+    /// Súbor s textami strán pre jadro (appka PDF a obrázok prečíta sama: PDFKit a Vision): `<stav>/translate/extract-<32 hex>.txt`,
+    /// práva 0600, strany oddelené znakom \u{0C}. Jadro ho po prečítaní zmaže. Priečinok sa nikdy nevytvára cez odkaz.
+    static func writePagesFile(_ pages: [String], stateBase: String = Translate.stateBase) throws -> String {
+        let folder = stateBase + "/translate"
+        let fm = FileManager.default
+        var info = stat()
+        if lstat(folder, &info) != 0 {
+            try fm.createDirectory(atPath: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            guard lstat(folder, &info) == 0 else { throw QuickActions.OCRFailure(message: L("Priečinok pre rozpracované preklady nie je bezpečný: \(folder)")) }
+        }
+        guard (info.st_mode & S_IFMT) == S_IFDIR, info.st_uid == getuid() else {
+            throw QuickActions.OCRFailure(message: L("Priečinok pre rozpracované preklady nie je bezpečný: \(folder)"))
+        }
+        let text = pages.map(cleanPage).joined(separator: "\u{0C}") + "\u{0C}"
+        let data = Data(text.utf8)
+        guard data.count <= 2 * maxTextBytes else { throw QuickActions.OCRFailure(message: L("Text dokumentu je príliš dlhý.")) }
+        let path = folder + "/extract-" + UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased() + ".txt"
+        let fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
+        guard fd >= 0 else { throw QuickActions.OCRFailure(message: L("Súbor sa nepodarilo uložiť do „\(folder)“.")) }
+        let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+        do { try handle.write(contentsOf: data) } catch {
+            try? handle.close()
+            unlink(path)
+            throw QuickActions.OCRFailure(message: L("Súbor sa nepodarilo uložiť do „\(folder)“."))
+        }
+        try? handle.close()
+        return path
+    }
+
+    /// Text strany pre jadro: bez znaku konca strany (je to oddeľovač), bez nulového znaku a ostatných riadiacich znakov.
+    static func cleanPage(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.filter {
+            $0 == "\n" || $0 == "\t" || !($0.properties.generalCategory == .control || $0.properties.generalCategory == .format)
+        }))
     }
 
     static func languageName(_ code: String) -> String? { languages.first { $0.code == code }?.name }
 
     /// Meno výsledku vedľa originálu („zmluva.docx“ + sk → „zmluva (sk).docx“), rovnako ako `output_name` v jadre. Ak také meno
     /// už existuje, jadro pridá číslo; toto je meno pre prípad, že je voľné.
-    static func outputName(path: String, code: String) -> String {
+    /// PDF a obrázok dajú textový súbor („zmluva (sk).txt“), film „Film.sk.srt“ (jazyk za názvom, aby titulky načítal prehrávač;
+    /// „.vtt“, keď je stopa WebVTT).
+    static func outputName(path: String, code: String, webVTT: Bool = false) -> String {
         let name = (path as NSString).lastPathComponent
-        let ext = (name as NSString).pathExtension
+        var ext = (name as NSString).pathExtension
         var stem = (name as NSString).deletingPathExtension
         if stem.isEmpty { stem = name }
         let safe = String(code.lowercased().filter { ($0 >= "a" && $0 <= "z") || ($0 >= "0" && $0 <= "9") || $0 == "-" })
+        switch source(path) {
+        case .pdf?, .image?:
+            ext = "txt"
+        case .film?:
+            let parts = safe.split(separator: "-", maxSplits: 1).map(String.init)
+            let shown = parts.count == 2 ? parts[0] + "-" + parts[1].uppercased() : safe
+            return String(stem.prefix(150)) + "." + shown + "." + (webVTT ? "vtt" : "srt")
+        default:
+            break
+        }
         return String(stem.prefix(150)) + " (" + safe + ")" + (ext.isEmpty ? "" : "." + ext)
     }
 
@@ -225,6 +335,9 @@ enum TranslateEvent: Equatable {
     case finished(path: String, output: String, warning: String)
     case partial(path: String, output: String, done: Int, total: Int)
     case glossary(path: String, entries: Int, message: String)
+    case tracks(path: String, tag: Int, tracks: [Translate.SubtitleTrack], missing: Bool, message: String)
+    /// Chýba MKVToolNix (film sa nedá prečítať): appka ponúkne Pomocné nástroje.
+    case missingTool(path: String, message: String)
     case failed(path: String, cancelled: Bool, message: String, saved: (done: Int, total: Int)?, isPartial: Bool)
     case error(String)
 
@@ -256,7 +369,22 @@ enum TranslateEvent: Equatable {
             return .partial(path: path, output: (body["output"] as? String) ?? "", done: int(body["done"]) ?? 0, total: int(body["total"]) ?? 0)
         case "glossary":
             return .glossary(path: path, entries: int(body["entries"]) ?? 0, message: FileInfo.clean((body["message"] as? String) ?? "", limit: 300))
+        case "tracks":
+            var list: [Translate.SubtitleTrack] = []
+            for case let item as [String: Any] in ((body["tracks"] as? [Any]) ?? []).prefix(500) {
+                guard let id = int(item["id"], max: 1000) else { continue }
+                list.append(Translate.SubtitleTrack(
+                    id: id, lang: FileInfo.clean((item["lang"] as? String) ?? "", limit: 12), name: FileInfo.clean((item["name"] as? String) ?? "", limit: 100),
+                    codec: FileInfo.clean((item["codec"] as? String) ?? "", limit: 60), codecID: FileInfo.clean((item["codec_id"] as? String) ?? "", limit: 60),
+                    forced: (item["forced"] as? Bool) == true, isDefault: (item["default"] as? Bool) == true, text: (item["text"] as? Bool) == true,
+                    reason: FileInfo.clean((item["reason"] as? String) ?? "", limit: 120)))
+            }
+            return .tracks(path: path, tag: int(body["tag"]) ?? 0, tracks: list, missing: (body["missing"] as? Bool) == true,
+                           message: FileInfo.clean((body["message"] as? String) ?? "", limit: 600))
         case "failed":
+            if (body["missing_tool"] as? Bool) == true {
+                return .missingTool(path: path, message: FileInfo.clean((body["message"] as? String) ?? "", limit: 600))
+            }
             var saved: (Int, Int)?
             if let s = body["saved"] as? [String: Any], let d = int(s["done"]), let t = int(s["total"]), d > 0, d < t { saved = (d, t) }
             return .failed(path: path, cancelled: (body["cancelled"] as? Bool) == true,
@@ -281,12 +409,15 @@ struct TranslateOptions {
     var resume = false
     /// Súbory, ktoré majú rozpracovaný preklad (pokračuje sa len v nich).
     var resumable: Set<String> = []
+    /// Film → číslo vybranej textovej stopy titulkov.
+    var tracks: [String: Int] = [:]
 
     /// Požiadavka `start` pre jadro.
     func request(path: String) -> [String: Any] {
         var r: [String: Any] = ["cmd": "start", "path": path, "target": target, "model": model,
                                 "resume": resume && resumable.contains(path), "state_dir": Translate.stateBase]
         if let source { r["source"] = source }
+        if let track = tracks[path] { r["track"] = track }
         if let tone { r["tone"] = tone }
         if let glossary { r["glossary"] = glossary }
         return r
@@ -422,6 +553,47 @@ final class TranslateController {
 
     static let statusChanged = Notification.Name("TranslateStatusChanged")
 
+    // MARK: Titulkové stopy filmov
+
+    /// Výsledok zisťovania stôp jedného filmu: zoznam, `missing` = chýba MKVToolNix, inak `message` s dôvodom.
+    struct TrackListing {
+        var tracks: [Translate.SubtitleTrack] = []
+        var missing = false
+        var message = ""
+    }
+
+    /// Zistí titulkové stopy filmov (jadro: mkvmerge -J, na pozadí); `done` príde raz na hlavnom vlákne.
+    func loadTracks(paths: [String], done: @escaping ([String: TrackListing]) -> Void) {
+        guard !paths.isEmpty else { return done([:]) }
+        var results: [String: TrackListing] = [:]
+        var finished = false
+        guard let connection = TranslateConnection() else {
+            return done(Dictionary(uniqueKeysWithValues: paths.map { ($0, TrackListing(message: L("Jadro prekladu sa nepodarilo spustiť: ") + L("Chýba súčasť aplikácie (rscc.py)."))) }))
+        }
+        func end() {
+            guard !finished else { return }
+            finished = true
+            for path in paths where results[path] == nil { results[path] = TrackListing(message: L("Jadro prekladu neodpovedalo včas.")) }
+            connection.onEvent = nil
+            connection.onExit = nil
+            connection.close()
+            done(results)
+        }
+        connection.onEvent = { event in
+            if case .tracks(let path, _, let tracks, let missing, let message) = event, paths.contains(path) {
+                results[path] = TrackListing(tracks: tracks, missing: missing, message: message)
+                if results.count == paths.count { end() }
+            }
+        }
+        connection.onExit = { end() }
+        do { try connection.launch() } catch {
+            results = Dictionary(uniqueKeysWithValues: paths.map { ($0, TrackListing(message: L("Jadro prekladu sa nepodarilo spustiť: ") + error.localizedDescription)) })
+            return end()
+        }
+        for path in paths { connection.send(["cmd": "tracks", "path": path]) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 90) { end() }
+    }
+
     // MARK: Fronta úloh
 
     /// Zaradí súbory do Prenosov (jeden riadok na súbor). `done` dostane cesty vzniknutých súborov (hlavné vlákno).
@@ -474,7 +646,7 @@ final class TranslateController {
             guard let self, !finished else { return }
             // Udalosti iných súborov (a cudzie) sa ignorujú; `error` bez cesty patrí tejto úlohe.
             switch event {
-            case .progress(let p, _, _, _, _, _), .finished(let p, _, _), .failed(let p, _, _, _, _), .partial(let p, _, _, _):
+            case .progress(let p, _, _, _, _, _), .finished(let p, _, _), .failed(let p, _, _, _, _), .partial(let p, _, _, _), .missingTool(let p, _):
                 guard URL(fileURLWithPath: p).standardizedFileURL.path == URL(fileURLWithPath: pending.path).standardizedFileURL.path else { return }
             default: break
             }
@@ -502,6 +674,9 @@ final class TranslateController {
                 } else {
                     self.fail(pending, message: message + (savedText.isEmpty ? "" : " " + savedText), connection: connection)
                 }
+            case .missingTool(_, let message):
+                finished = true
+                self.fail(pending, message: message, connection: connection, offerTools: true)
             case .error(let message):
                 finished = true
                 self.fail(pending, message: message, connection: connection)
@@ -519,12 +694,48 @@ final class TranslateController {
                 self.fail(pending, message: L("Jadro prekladu skončilo bez výsledku."), connection: connection)
             }
         }
-        do { try connection.launch() } catch {
-            current = nil
-            return fail(pending, message: L("Jadro prekladu sa nepodarilo spustiť: ") + error.localizedDescription)
+        func launchNow(pagesFile: String?) {
+            do { try connection.launch() } catch {
+                current = nil
+                return fail(pending, message: L("Jadro prekladu sa nepodarilo spustiť: ") + error.localizedDescription)
+            }
+            var request = pending.options.request(path: pending.path)
+            if let pagesFile { request["pages_file"] = pagesFile }
+            connection.send(request)
+            if task.isCancelled { connection.cancel() }
         }
-        connection.send(pending.options.request(path: pending.path))
-        if task.isCancelled { connection.cancel() }
+        // PDF a obrázok si appka prečíta sama (PDFKit, Vision – na tomto počítači); jadro dostane len text strán. Pri pokračovaní
+        // je text už v uloženom stave, takže sa nič nerozpoznáva znova.
+        let kind = Translate.source(pending.path)
+        let resuming = pending.options.resume && pending.options.resumable.contains(pending.path)
+        if (kind == .pdf || kind == .image) && !resuming {
+            task.note = L("Čítam text dokumentu…")
+            let path = pending.path
+            DispatchQueue.global(qos: .userInitiated).async {
+                let result = Result { try QuickActions.documentPages(path, limits: true, cancelled: { task.isCancelled }) }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, !finished, self.current?.pending.task === task else { return }
+                    if task.isCancelled {
+                        finished = true
+                        task.state = .cancelled
+                        self.complete(connection, pending, outputs: [])
+                        return
+                    }
+                    switch result {
+                    case .failure(let error):
+                        finished = true
+                        self.fail(pending, message: error.localizedDescription, connection: connection)
+                    case .success(let pages):
+                        do { launchNow(pagesFile: try Translate.writePagesFile(pages)) } catch {
+                            finished = true
+                            self.fail(pending, message: error.localizedDescription, connection: connection)
+                        }
+                    }
+                }
+            }
+        } else {
+            launchNow(pagesFile: nil)
+        }
     }
 
     private func complete(_ connection: TranslateConnection, _ pending: Pending, outputs: [String]) {
@@ -537,7 +748,7 @@ final class TranslateController {
         startNext()
     }
 
-    private func fail(_ pending: Pending, message: String, connection: TranslateConnection? = nil) {
+    private func fail(_ pending: Pending, message: String, connection: TranslateConnection? = nil, offerTools: Bool = false) {
         pending.task.state = .failed(message)
         pending.task.errors = [message]
         pending.batch.failed = true
@@ -551,9 +762,10 @@ final class TranslateController {
         alert.messageText = L("Preklad súborov")
         alert.informativeText = message
         alert.addButton(withTitle: "OK")
+        if offerTools { alert.addButton(withTitle: L("Pomocné nástroje…")) }
         alert.alertStyle = .warning
         NSApp.activate(ignoringOtherApps: true)
-        DispatchQueue.main.async { _ = alert.runKeyed() }
+        DispatchQueue.main.async { if alert.runKeyed() == .alertSecondButtonReturn { Dependencies.show() } }
         startNext()
     }
 
@@ -561,13 +773,13 @@ final class TranslateController {
     private func offerPartial(_ pending: Pending) {
         let code = pending.options.target
         pending.task.extraAction = (L("Uložiť doterajší preklad…"), { [weak self] in
-            self?.savePartial(path: pending.path, target: code) { pending.done($0) }
+            self?.savePartial(path: pending.path, target: code, track: pending.options.tracks[pending.path]) { pending.done($0) }
         })
     }
 
     /// Z uloženého stavu vznikne súbor „zmluva (sk, čiastočný).docx“ vedľa originálu (nepreložené úseky ostanú v pôvodnom
     /// jazyku); stav ostáva, takže „Pokračovať“ ďalej funguje. `done` dostane vzniknuté súbory (hlavné vlákno).
-    func savePartial(path: String, target: String, done: @escaping ([String]) -> Void) {
+    func savePartial(path: String, target: String, track: Int? = nil, done: @escaping ([String]) -> Void) {
         func report(_ text: String, warning: Bool) {
             let alert = NSAlert()
             alert.messageText = L("Preklad súborov")
@@ -600,7 +812,9 @@ final class TranslateController {
         }
         connection.onExit = { if !finished { end(); report(L("Jadro prekladu skončilo bez výsledku."), warning: true) } }
         do { try connection.launch() } catch { return report(L("Jadro prekladu sa nepodarilo spustiť: ") + error.localizedDescription, warning: true) }
-        connection.send(["cmd": "partial", "path": path, "target": target, "state_dir": Translate.stateBase])
+        var request: [String: Any] = ["cmd": "partial", "path": path, "target": target, "state_dir": Translate.stateBase]
+        if let track { request["track"] = track }
+        connection.send(request)
     }
 
     /// Pri ukončení appky: jadro dostane SIGTERM a niekoľko sekúnd na zrušenie práce, uloženie stavu a zmazanie dočasných

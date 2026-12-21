@@ -7485,8 +7485,9 @@ class Pane(QWidget):
         known = translate_status_peek()
         ready = known is None or known.get("state") == "ready"
         title = T("Preložiť (%d)…") % len(translate_files) if len(translate_files) > 1 else T("Preložiť…")
-        action = quick.addAction(title + ("" if ready else " " + T("(treba Ollamu a model)")))
-        action.setEnabled(ready)
+        no_ocr = any(translate_needs_ocr(p) for p in translate_files)   # obrázok sa bez rozpoznávania textu nedá prečítať
+        action = quick.addAction(title + ("" if ready else " " + T("(treba Ollamu a model)")) + (" " + T("(treba tesseract)") if no_ocr else ""))
+        action.setEnabled(ready and not no_ocr)
         action.triggered.connect(lambda _=False: self.quick_translate(translate_files))
         if not ready:
             quick.addAction(T("Ako nainštalovať prekladač…")).triggered.connect(lambda _=False: self.translate_install_help())
@@ -7496,6 +7497,10 @@ class Pane(QWidget):
         paths = [p for p in paths if is_translatable(p)]
         if not paths:
             return
+        films = [p for p in paths if translate_media_kind(p) == "mkv"]
+        if len(films) > 6:
+            plain_warning(self.window_ref, T("Preklad súborov"), T("Naraz sa dá preložiť najviac %d filmov.") % 6 + " " + T("Každý film má vlastný výber titulkov. Označte menej filmov."))
+            return
         if translate_status_cached() is None:
             self.flash(T("Kontrolujem, či beží Ollama…"))
         translate_status_async(self, lambda status: self._translate_ready(paths, status))
@@ -7504,7 +7509,38 @@ class Pane(QWidget):
         if status.get("state") != "ready":
             TranslateInstallDialog(self, status).exec()
             return
-        dialog = TranslateDialog(self, paths, status)
+        films = [p for p in paths if translate_media_kind(p) == "mkv"]
+        if not films:
+            self._translate_dialog(paths, status, {})
+            return
+        if not mkv_tools():   # MKVToolNix chýba: rovnaký postup ako pri úprave stôp (vysvetlenie, ponuka inštalácie)
+            offer_mkvtoolnix(self, lambda: None)
+            return
+        tools = translate_tools_dict()
+
+        def work() -> dict:
+            found: dict = {}
+            for film in films:
+                try:
+                    found[film] = rsc_translate.subtitle_tracks(film, tools)
+                except Exception as problem:  # noqa: BLE001 – chyba jedného filmu sa ukáže ako text
+                    found[film] = str(problem)
+            return found
+
+        def done(value) -> None:
+            listings = value if isinstance(value, dict) else {}
+            for film in films:
+                tracks = listings.get(film)
+                if not isinstance(tracks, list) or not any(t["text"] for t in tracks):
+                    reason = tracks if isinstance(tracks, str) else T("„%s“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).") % os.path.basename(film)
+                    plain_warning(self.window_ref, T("Preklad súborov"), reason)
+                    return
+            self._translate_dialog(paths, status, listings)
+        self.flash(T("Čítam titulky filmu…"))
+        run_in_thread(self, work, done)
+
+    def _translate_dialog(self, paths: list[str], status: dict, listings: dict) -> None:
+        dialog = TranslateDialog(self, paths, status, listings)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return
         self.run_translate(paths, dialog.options())
@@ -7512,7 +7548,7 @@ class Pane(QWidget):
     def translate_install_help(self) -> None:
         translate_status_async(self, lambda status: TranslateInstallDialog(self, status).exec())
 
-    def save_partial_translation(self, path: str, code: str) -> None:
+    def save_partial_translation(self, path: str, code: str, track: int | None = None) -> None:
         """„Uložiť doterajší preklad…“: z uloženého stavu vznikne súbor „… (sk, čiastočný).…“ vedľa originálu; stav ostáva."""
         def done(value) -> None:
             if isinstance(value, Exception):
@@ -7523,7 +7559,7 @@ class Pane(QWidget):
                 self.load()
             self.footer.setText(T("Uložený doterajší preklad: %s") % os.path.basename(value))
             self.flash_timer.start(12000)
-        run_in_thread(self, lambda: translate_partial(path, code), done)
+        run_in_thread(self, lambda: translate_partial(path, code, track), done)
 
     def run_translate(self, paths: list[str], options: dict) -> None:
         """Jeden riadok v Prenosoch na súbor; súbory sa prekladajú po jednom (každý čaká na predchádzajúci). Po chybe sa zvyšok
@@ -7563,8 +7599,10 @@ class Pane(QWidget):
                     self.flash_timer.start(12000)
                 elif not result.get("cancelled"):
                     plain_warning(self.window_ref, T("Preklad súborov"), result.get("error") or "?")
+                    if result.get("missing_tool"):
+                        offer_mkvtoolnix(self.window_ref, lambda: None)
                 if result.get("resumable"):   # zastavený alebo zlyhaný preklad s uloženým stavom: dá sa uložiť doterajší výsledok
-                    task.extra_action = (T("Uložiť doterajší preklad…"), lambda p=path, c=result["resumable"]: self.save_partial_translation(p, c))
+                    task.extra_action = (T("Uložiť doterajší preklad…"), lambda p=path, c=result["resumable"], t=(own.get("tracks") or {}).get(path): self.save_partial_translation(p, c, t))
                     transfers_changed = getattr(self.window_ref.transfers, "changed", None)
                     if transfers_changed is not None:
                         transfers_changed.emit()
@@ -22203,7 +22241,24 @@ def translate_default_tone() -> str:
 
 
 def is_translatable(path: str) -> bool:
-    return os.path.splitext(path)[1].lower() in rsc_translate.EXTENSIONS
+    """Text, dokument, titulky, film (titulky z vybranej stopy), PDF a obrázok (text dokumentu)."""
+    return rsc_translate.is_supported(path)
+
+
+def translate_media_kind(path: str) -> str | None:
+    """„mkv“, „pdf“, „image“ alebo None (obyčajný text a dokumenty)."""
+    return rsc_translate.media.media_kind(path)
+
+
+def translate_tools_dict() -> dict:
+    """MKVToolNix pre preklad titulkov z filmu (prázdny slovník, keď chýba)."""
+    tools = mkv_tools()
+    return {"mkvmerge": tools[0], "mkvextract": tools[1]} if tools else {}
+
+
+def translate_needs_ocr(path: str) -> bool:
+    """Obrázok sa bez rozpoznávania textu prečítať nedá (PDF s textovou vrstvou áno)."""
+    return translate_media_kind(path) == "image" and not ocr_tool()
 
 
 def translate_status_now() -> dict:
@@ -22333,16 +22388,73 @@ def translate_howto_url() -> str:
             + (".md#preklad-súborov-bez-internetu" if LANG_CODE in ("sk", "cs") else ".md#offline-file-translation"))
 
 
-def translate_state_path(source: str, code: str) -> Path:
-    """Súbor s rozpracovaným prekladom: podľa cesty zdroja (hash) a cieľového jazyka."""
-    key = hashlib.sha256(os.path.abspath(source).encode("utf-8", "surrogateescape")).hexdigest()[:32]
-    return data_dir() / "translate" / f"{key}-{re.sub(r'[^a-z0-9-]', '', code)}.json"
+def translate_state_path(source: str, code: str, track: int | None = None) -> Path:
+    """Súbor s rozpracovaným prekladom: podľa cesty zdroja (hash), cieľového jazyka a pri filme aj stopy (jadro: state_path)."""
+    return Path(rsc_translate.state_path(str(data_dir()), source, code, track))
 
 
-def translate_saved(source: str, code: str) -> dict | None:
+def translate_track_title(track: dict) -> str:
+    """Text položky výberu stopy: „1 · en · English (SubRip/SRT) · vynútené“; vypnutá stopa nesie dôvod. Texty sú z cudzieho súboru:
+    len obyčajný text."""
+    parts = [str(track["id"]), str(track.get("lang") or "und"),
+             (f"{track['name']} ({track['codec']})" if track.get("name") else str(track.get("codec") or ""))]
+    if track.get("forced"):
+        parts.append(T("vynútené"))
+    if not track.get("text"):
+        parts.append(track.get("reason") or T("tento formát titulkov sa nedá preložiť"))
+    return " · ".join(p for p in parts if p)
+
+
+def translate_document_pages(path: str, kind: str, cancel, source: str | None, report) -> list[str]:
+    """Text strán PDF alebo obrázka pre preklad. Linux: jadro (pypdf alebo pdftotext, tesseract; výstupy ohraničené). Windows a HEIC:
+    to isté ako „Rozpoznať text“ v okne (systémové rozpoznávanie, čítač obrázkov Qt), strana po strane so zrušením a stropmi."""
+    media = rsc_translate.media
+
+    def note(text: str) -> None:
+        report(0, text)
+    if not ON_WINDOWS and os.path.splitext(path)[1].lower() != ".heic":
+        return media.document_pages(path, kind, cancel, source, LANG_CODE, note)
+    try:
+        if os.path.getsize(path) > (media.MAX_PDF_BYTES if kind == "pdf" else media.MAX_IMAGE_BYTES):
+            raise rsc_translate.TranslateError(T("PDF je príliš veľké.") if kind == "pdf" else T("Obrázok je príliš veľký."))
+        if kind == "pdf" and rsc_pdf.pdf_page_count(path) > media.MAX_PAGES:
+            raise rsc_translate.TranslateError(T("PDF má priveľa strán (najviac %d).") % media.MAX_PAGES)
+        note(T("Čítam text dokumentu…"))
+        with tempfile.TemporaryDirectory(prefix="rsc-ocr-") as folder:
+            if kind == "pdf":
+                pages = ocr_pdf_pages(path, folder)
+            else:
+                png = os.path.join(folder, "image.png")
+                ocr_flatten(read_image(path), png)
+                pages = [(None, png)]
+            texts: list[str] = []
+            total = 0
+            wanted = sum(1 for _, png in pages if png)
+            done = 0
+            for text, png in pages:
+                if cancel.is_set():
+                    raise rsc_translate.Cancelled(T("Zrušené."))
+                if png:
+                    done += 1
+                    note(T("Rozpoznávam text, strana %d z %d…") % (done, wanted))
+                    text = ocr_images([png])[0]
+                total += len(text.encode("utf-8", "replace"))
+                if total > media.MAX_TEXT_BYTES * 2:
+                    raise rsc_translate.TranslateError(T("Text dokumentu je príliš dlhý."))
+                texts.append(text)
+            return texts
+    except RuntimeError as error:
+        if isinstance(error, rsc_translate.TranslateError):
+            raise
+        raise rsc_translate.TranslateError(str(error)) from None
+    except media.MediaError as error:
+        raise rsc_translate.TranslateError(str(error)) from None
+
+
+def translate_saved(source: str, code: str, track: int | None = None) -> dict | None:
     """Uložený rozpracovaný preklad tohto súboru do tohto jazyka (zdroj sa nesmel zmeniť), inak None. Číta a počíta hash celého
     zdroja: volať len z vlákna na pozadí. Stav so zmeneným zdrojom sa zmaže."""
-    path = translate_state_path(source, code)
+    path = translate_state_path(source, code, track)
     if not path.exists():
         return None
     try:
@@ -22357,10 +22469,10 @@ def translate_saved(source: str, code: str) -> dict | None:
     return state if state.get("target") == code and 0 < done < len(state["translations"]) else None
 
 
-def translate_partial(path: str, code: str) -> str:
+def translate_partial(path: str, code: str, track: int | None = None) -> str:
     """Uloží doterajší preklad súboru do jazyka `code` ako „… (sk, čiastočný).…“ (vo vlákne; stav ostáva, dá sa pokračovať)."""
     engine = rsc_translate
-    state_file = translate_state_path(path, code)
+    state_file = translate_state_path(path, code, track)
     engine.prepare_state_folder(str(state_file.parent))
     state = engine.load_state(str(state_file), path)
     return engine.Job(path, code, state=state).save_partial()
@@ -22383,11 +22495,15 @@ def translate_one(path: str, options: dict, report, cancel) -> dict:
     saved = ""
     try:
         code = engine.normalize_language(options["target"])[0]
-        state_file = translate_state_path(path, code)
+        track = (options.get("tracks") or {}).get(path)
+        state_file = translate_state_path(path, code, track)
         engine.prepare_state_folder(str(state_file.parent))
         state = engine.load_state(str(state_file), path) if options.get("resume") else None
+        kind = translate_media_kind(path)
+        pages = translate_document_pages(path, kind, cancel, options.get("source"), report) if kind in ("pdf", "image") and state is None else None
         job = engine.Job(path, options["target"], options.get("source"), options.get("tone"), options.get("model"),
-                         glossary=options.get("glossary"), state=state, autosave=str(state_file))   # stav sa ukladá po každej požiadavke
+                         glossary=options.get("glossary"), state=state, autosave=str(state_file),   # stav sa ukladá po každej požiadavke
+                         track=track, pages=pages, tools=translate_tools_dict(), cancel=cancel, notify=lambda text: report(0, text), ui=LANG_CODE)
 
         def progress(done: int, total: int, last: str) -> None:
             percent = min(99, done * 100 // max(1, total))
@@ -22415,7 +22531,7 @@ def translate_one(path: str, options: dict, report, cancel) -> dict:
                              if saved else T("Zrušené – nedokončený súbor sa zmazal"))}
         message = str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}"
         return {"ok": False, "cancelled": False, "paths": [], "warnings": [], "error": message + (" " + saved if saved else ""),
-                "resumable": job.code if saved else ""}
+                "resumable": job.code if saved else "", "missing_tool": isinstance(problem, engine.ToolMissing)}
     with contextlib.suppress(OSError):
         os.remove(state_file)
     warnings = [job.warning] if job.warning else []
@@ -22493,10 +22609,13 @@ class TranslateInstallDialog(QDialog):
 class TranslateDialog(QDialog):
     """Okno „Preložiť…“: cieľový a zdrojový jazyk, tón, model, slovník a (ak je) pokračovanie rozpracovaného prekladu."""
 
-    def __init__(self, parent: QWidget, paths: list[str], status: dict) -> None:
+    def __init__(self, parent: QWidget, paths: list[str], status: dict, listings: dict | None = None) -> None:
         super().__init__(parent)
         self.paths = paths
         self.status = status
+        self.listings = listings or {}
+        self.track_boxes: dict[str, QComboBox] = {}
+        self.picked_by_user: set[str] = set()
         self.glossary: dict | None = None
         self.glossary_path = ""
         self.setWindowTitle(T("Preložiť súbory (%d)") % len(paths) if len(paths) > 1 else T("Preložiť súbor"))
@@ -22548,6 +22667,22 @@ class TranslateDialog(QDialog):
         self.model.currentIndexChanged.connect(self.show_model_note)
         form.addRow(T("Preložiť do"), self.target)
         form.addRow(T("Z jazyka"), self.source)
+        films = [p for p in paths if translate_media_kind(p) == "mkv"]
+        for film in films:   # každý film má vlastný výber textovej stopy titulkov; obrazové sú vypnuté s dôvodom
+            box = QComboBox()
+            box.setMinimumContentsLength(30)
+            for track in self.listings.get(film) or []:
+                box.addItem(translate_track_title(track), track["id"])
+                if not track["text"]:
+                    box.model().item(box.count() - 1).setEnabled(False)
+            box.activated.connect(lambda _i=0, film=film: (self.picked_by_user.add(film), self.show_source_note(), self.find_saved()))
+            self.track_boxes[film] = box
+            form.addRow(T("Titulky filmu") if len(films) == 1 else os.path.basename(film)[:24], box)
+        self.source_note = QLabel()
+        self.source_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.source_note.setWordWrap(True)
+        self.source_note.setStyleSheet("color: palette(mid);")
+        form.addRow("", self.source_note)
         form.addRow(T("Tón"), self.tone)
         form.addRow(T("Model"), self.model)
         form.addRow("", self.model_note)
@@ -22607,10 +22742,46 @@ class TranslateDialog(QDialog):
         self.buttons.accepted.connect(self.accept)
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
+        self.source.currentIndexChanged.connect(lambda _i=0: self.refresh_default_tracks())
+        self.target.currentIndexChanged.connect(lambda _i=0: self.refresh_default_tracks())
         self.show_model_note()
         self.show_language_note()
+        self.refresh_default_tracks(search=False)
         self.find_saved()
         self.resize(520, 10)
+
+    def chosen_track(self, path: str) -> dict | None:
+        box = self.track_boxes.get(path)
+        if box is None or box.currentIndex() < 0:
+            return None
+        return next((t for t in self.listings.get(path) or [] if t["id"] == box.currentData()), None)
+
+    def refresh_default_tracks(self, search: bool = True) -> None:
+        """Predvolené stopy podľa zdrojového a cieľového jazyka (len tam, kde používateľ nevybral sám); keď sa niektorá zmení,
+        uložené preklady sa hľadajú znova (patria ku stope)."""
+        changed = False
+        for path, box in self.track_boxes.items():
+            if path in self.picked_by_user:
+                continue
+            wanted = rsc_translate.media.default_track(self.listings.get(path) or [], self.source.currentData(), self.target.currentData())
+            if wanted is not None and box.currentData() != wanted:
+                box.setCurrentIndex(max(0, box.findData(wanted)))
+                changed = True
+        self.show_source_note()
+        if changed and search:
+            self.find_saved()
+
+    def show_source_note(self) -> None:
+        """Čo sa stane s filmom, PDF a obrázkom (a poznámka k ASS/SSA)."""
+        lines = []
+        if self.track_boxes:
+            lines.append(T("Titulky vzniknú vedľa filmu (Film.sk.srt), prehrávač ich načíta sám. Film sa nezmení."))
+            if any((self.chosen_track(p) or {}).get("codec_id") in ("S_TEXT/ASS", "S_TEXT/SSA") for p in self.track_boxes):
+                lines.append(T("ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia."))
+        if any(translate_media_kind(p) in ("pdf", "image") for p in self.paths):
+            lines.append(T("Preloží sa text dokumentu; výsledok bude textový súbor."))
+        self.source_note.setText("\n".join(lines))
+        self.source_note.setVisible(bool(lines))
 
     def show_language_note(self) -> None:
         """Upozornenie (nič neblokuje), keď vybraný model podľa svojej dokumentácie nepodporuje zdrojový alebo cieľový jazyk."""
@@ -22676,12 +22847,13 @@ class TranslateDialog(QDialog):
         self.check_label.show()
         self.update_enabled()
         paths = list(self.paths)
+        tracks = {p: (self.chosen_track(p) or {}).get("id") for p in self.track_boxes}
 
         def work() -> dict:
             found: dict[str, dict] = {}
             for path in paths:
                 try:
-                    state = translate_saved(path, code)
+                    state = translate_saved(path, code, tracks.get(path))
                 except Exception:  # noqa: BLE001 – poškodený stav len nenaponúkne pokračovanie
                     state = None
                 if state:
@@ -22712,13 +22884,14 @@ class TranslateDialog(QDialog):
         """Uloží doterajší preklad každého rozpracovaného súboru ako „… (sk, čiastočný).…“; stav ostáva (Pokračovať ďalej funguje)."""
         code = self.target.currentData()
         paths = list(self.saved)
+        tracks = {p: (self.chosen_track(p) or {}).get("id") for p in self.track_boxes}
         self.partial_button.setEnabled(False)
 
         def work() -> list:
             made = []
             for path in paths:
                 try:
-                    made.append(translate_partial(path, code))
+                    made.append(translate_partial(path, code, tracks.get(path)))
                 except Exception as problem:  # noqa: BLE001 – chyba jedného súboru nezastaví ostatné
                     made.append(problem)
             return made
@@ -22744,7 +22917,8 @@ class TranslateDialog(QDialog):
     def options(self) -> dict:
         """Voľby pre `translate_one`; `resume` platí len pre súbory, ktoré majú uložený stav (zoznam `saved`)."""
         return {"target": self.target.currentData(), "source": self.source.currentData(), "tone": self.tone.currentData(),
-                "model": self.model.currentData(), "glossary": self.glossary, "resume": self.resuming(), "resumable": set(self.saved)}
+                "model": self.model.currentData(), "glossary": self.glossary, "resume": self.resuming(), "resumable": set(self.saved),
+                "tracks": {p: t["id"] for p in self.track_boxes if (t := self.chosen_track(p))}}
 
 
 class TranslateSettingsTab(QWidget):
@@ -24654,7 +24828,7 @@ class MainWindow(QMainWindow):
             rows = [entry] if entry and not entry.is_parent else []
         files = [e.path for e in rows if not e.is_dir and is_translatable(e.path)]
         if not files:
-            self.warn(T("Nie sú označené súbory na preklad"), T("Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt) alebo knihu (epub)."))
+            self.warn(T("Nie sú označené súbory na preklad"), T("Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami."))
             return
         pane.quick_translate(files)
 
