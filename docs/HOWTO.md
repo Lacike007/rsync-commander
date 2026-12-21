@@ -377,7 +377,9 @@ volume first goes back to the home folder. If the same physical disk holds other
 (for example a USB SSD with several partitions), a short list of them appears with **Eject All** (default),
 **Only "name"** and **Cancel**, as in Finder. Eject All unmounts every volume of the disk without force and
 names any volume that is still in use (the disk then stays connected). Internal and network disks are
-never offered this way. On Linux it uses `udisksctl` (unmount, then power off); Eject All is available on macOS and Linux only (Windows has no eject menu). If a task is running on any volume of the disk, or the list of volumes changed after you confirmed, nothing is ejected and you are told so.
+never offered this way. On Linux it uses `udisksctl` (unmount, then power off). On Windows the Eject menu lists USB sticks, cards and USB disks (not mounted VHD/ISO files); Windows always ejects the whole device, so when one disk has several drive letters you get only **Eject All** or **Cancel**. If a task is running on any volume of the disk, or the list of volumes changed after you confirmed, nothing is ejected and you are told so.
+
+When a disk cannot be ejected because another app is working with it (an open file, a virtual machine, a terminal in a folder on the disk), the app says so and, where it can, names that app (macOS: from `diskutil` and `lsof`, Linux: from `/proc`, Windows: from the system's answer). If a volume is already known to be in use, none of the volumes is unmounted. System processes of other users (such as Spotlight) cannot be named.
 
 A mounted volume behaves like a local folder, so everything works on it, including Quick
 Look and the Trash (if the volume supports it). You can add a folder on it to Favorites.
