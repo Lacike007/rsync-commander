@@ -106,6 +106,8 @@ ukládání hesel k serverům je ve výchozím stavu vypnuté a oblíbené na kl
 disku. SmartScreen ve Windows při prvním spuštění varuje před nepodepsaným programem (Další informace → Přesto
 spustit). Zip pro Mac běží odkudkoli už teď. Jen pro terminál (rscc i se dvěma panely, bez okna), menší: `…-windows-x64-cli-portable.zip` a `…-linux-x86_64-cli-portable.tar.gz`. Podrobnosti: `portable.txt` v archivu.
 
+**AppImage** (Linux x86_64, jeden soubor, s vlastním Pythonem i Qt): `chmod +x rsync-commander-<verze>-linux-x86_64.AppImage && ./rsync-commander-<verze>-linux-x86_64.AppImage` – ze systému potřebuje rsync a ssh a FUSE (nebo `--appimage-extract-and-run`); viz [docs/INSTALL.md](docs/INSTALL.md#appimage-linux-x86_64).
+
 Více: **[docs/INSTALL.md](docs/INSTALL.md)** – požadavky, jiné distribuce Linuxu, sestavení ze zdrojových kódů.
 
 ## Dokumentace

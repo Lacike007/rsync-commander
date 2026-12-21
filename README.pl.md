@@ -107,6 +107,8 @@ zapisywanie haseł do serwerów jest domyślnie wyłączone, a ulubione na pendr
 literę dysku. Przy pierwszym uruchomieniu SmartScreen w Windows ostrzega przed niepodpisanym programem (Więcej
 informacji → Uruchom mimo to). Zip dla Maca działa z dowolnego miejsca już teraz. Tylko dla terminala (rscc z dwoma panelami, bez okna), mniejsze: `…-windows-x64-cli-portable.zip` i `…-linux-x86_64-cli-portable.tar.gz`. Szczegóły: `portable.txt` w archiwum.
 
+**AppImage** (Linux x86_64, jeden plik, z własnym Pythonem i Qt): `chmod +x rsync-commander-<wersja>-linux-x86_64.AppImage && ./rsync-commander-<wersja>-linux-x86_64.AppImage` – z systemu potrzebuje rsync i ssh oraz FUSE (albo `--appimage-extract-and-run`); zob. [docs/INSTALL.md](docs/INSTALL.md#appimage-linux-x86_64).
+
 Więcej: **[docs/INSTALL.md](docs/INSTALL.md)** – wymagania, inne dystrybucje Linuxa, budowanie ze źródeł.
 
 ## Dokumentacja

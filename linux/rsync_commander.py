@@ -85,6 +85,8 @@ VERSION = "3.4.0"
 ON_WINDOWS = sys.platform == "win32"
 # Balík Flatpak (Flathub): aktualizácie robí Flathub, nie appka.
 IN_FLATPAK = os.path.exists("/.flatpak-info")
+# Súbor AppImage (GitHub, stránka vydaní): beží z pripojeného obrazu, nová verzia = nový súbor (appka sa sama nenahrádza).
+IN_APPIMAGE = rsc_paths.package_kind() == "appimage"
 
 
 def plain(text: str) -> str:
@@ -596,6 +598,8 @@ EN = {
     "GitHub neodpovedal. Skúste to neskôr alebo si pozrite stránku vydaní.": "GitHub did not answer. Try again later or look at the releases page.",
     "Otvoriť stránku vydaní": "Open Releases Page", "Máte najnovšiu verziu": "You have the latest version",
     "Aktualizácie inštaluje Flathub": "Updates come from Flathub",
+    "Máte verziu %s. Stiahnite nový súbor AppImage zo stránky vydania a nahraďte ním súbor, z ktorého appka beží. Nastavenia ostanú.":
+        "You have version %s. Download the new AppImage file from the release page and replace the file the app runs from with it. Your settings stay.",
     "Máte verziu %s. Rsync Commander z Flathubu aktualizuje Discover alebo Softvér, prípadne príkaz flatpak update.":
         "You have version %s. Rsync Commander from Flathub is updated by Discover or Software, or with the command flatpak update.",
     "Rsync Commander %s je aktuálny.": "Rsync Commander %s is up to date.", "Je dostupná verzia %s": "Version %s is available",
@@ -24870,6 +24874,9 @@ class MainWindow(QMainWindow):
                                      "(systém si vypýta heslo správcu) a appku znova spustí. Ostatné balíky sa nemenia.") % VERSION)
             install = box.addButton(T("Aktualizovať teraz"), QMessageBox.ButtonRole.AcceptRole)
             page = box.addButton(T("Otvoriť stránku vydania"), QMessageBox.ButtonRole.ActionRole)
+        elif IN_APPIMAGE:
+            box.setInformativeText(T("Máte verziu %s. Stiahnite nový súbor AppImage zo stránky vydania a nahraďte ním súbor, z ktorého appka beží. Nastavenia ostanú.") % VERSION)
+            page = box.addButton(T("Otvoriť stránku vydania"), QMessageBox.ButtonRole.AcceptRole)
         else:
             box.setInformativeText(T("Máte verziu %s. Appka nič nesťahuje sama – otvorí stránku vydania v prehliadači.") % VERSION)
             page = box.addButton(T("Otvoriť stránku vydania"), QMessageBox.ButtonRole.AcceptRole)
@@ -26855,6 +26862,9 @@ def main() -> int:
     if "--version" in sys.argv:
         print(f"Rsync Commander {VERSION} (Qt)")
         return 0
+    if IN_APPIMAGE:
+        # Podprocesy (rsync, ssh, terminál, prehliadač) nemajú zdediť premenné AppImage; druh balíka už je zapamätaný.
+        rsc_paths.forget_appimage_variables()
     scrub_agent_session(os.environ)
     migrate_old_name()
     if "--update-now" in sys.argv and SelfUpdate._test():

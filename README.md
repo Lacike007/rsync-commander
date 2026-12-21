@@ -106,6 +106,8 @@ saved server passwords are off by default, and favorites on the stick still work
 Windows SmartScreen warns about the unsigned program the first time (More info → Run anyway). The Mac zip runs from
 anywhere already. For the terminal only (rscc with its two panes, no window), smaller: `…-windows-x64-cli-portable.zip` and `…-linux-x86_64-cli-portable.tar.gz`. Details: `portable.txt` in the archive.
 
+**AppImage** (Linux x86_64, one file, brings its own Python and Qt): `chmod +x rsync-commander-<version>-linux-x86_64.AppImage && ./rsync-commander-<version>-linux-x86_64.AppImage` – needs rsync and ssh from your system and FUSE (or `--appimage-extract-and-run`); see [docs/INSTALL.md](docs/INSTALL.md#appimage-linux-x86_64).
+
 More: **[docs/INSTALL.md](docs/INSTALL.md)** – requirements, other Linux distributions, building from source.
 
 ## Documentation

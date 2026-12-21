@@ -109,6 +109,8 @@ fonctionnent même si elle reçoit une autre lettre de lecteur. Au premier lance
 le programme n’est pas signé (Informations complémentaires → Exécuter quand même). Le zip pour Mac s’exécute déjà depuis
 n’importe où. Pour le terminal seul (rscc avec ses deux panneaux, sans fenêtre), plus léger : `…-windows-x64-cli-portable.zip` et `…-linux-x86_64-cli-portable.tar.gz`. Détails : `portable.txt` dans l’archive.
 
+**AppImage** (Linux x86_64, un seul fichier, avec son propre Python et Qt) : `chmod +x rsync-commander-<version>-linux-x86_64.AppImage && ./rsync-commander-<version>-linux-x86_64.AppImage` – il faut rsync et ssh du système et FUSE (ou `--appimage-extract-and-run`) ; voir [docs/INSTALL.md](docs/INSTALL.md#appimage-linux-x86_64).
+
 Plus de détails : **[docs/INSTALL.md](docs/INSTALL.md)** – prérequis, autres distributions Linux, compilation depuis les sources.
 
 ## Documentation

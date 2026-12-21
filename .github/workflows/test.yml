@@ -55,6 +55,17 @@ jobs:
           retention-days: 1
       - name: Package (deb rsync-commander-cli + rsync-commander, tar.gz)
         run: ./scripts/linux/package.sh
+      # AppImage (jeden súbor s Pythonom a Qt) z rovnakého jadra a na najstaršom podporovanom základe (Ubuntu 24.04, glibc 2.39).
+      # Runtime a Python sa sťahujú len z pripnutých adries s overeným SHA-256; kým nie je pripnutý Python (TODO v
+      # scripts/linux/appimage.sh), krok sa preskočí a súbor vo vydaní nebude.
+      - name: AppImage
+        run: |
+          if grep -q '^PYTHON_SHA256=""' scripts/linux/appimage.sh; then
+            echo "::notice::AppImage sa nezostavil: Python nie je pripnutý (scripts/linux/appimage.sh)"
+            exit 0
+          fi
+          apt-get install -y --no-install-recommends squashfs-tools curl ca-certificates
+          ./scripts/linux/appimage.sh --fetch-tools --fetch-python
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: rsync-commander-linux-packages
