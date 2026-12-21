@@ -797,6 +797,111 @@ time.sleep(0.3)
 ps = subprocess.run(["ps", "-axo", "command"], capture_output=True, text=True).stdout if sys.platform != "win32" else ""
 check(str(folder / "bin" / "rclone") not in ps.replace("\n", " ") or "copyto" not in ps, "po zrušení nebeží žiadny rclone copyto")
 
+# --- rsc_cloudui: texty, výpis, kopírovanie pre okno --------------------------------------------------------------------------
+import rsc_cloudui as ui
+
+check(ui.display_text("a\x1b[31mb\nc\u202ed") == "a[31mbcd", f"display_text: riadiace a bidi znaky preč ({ui.display_text(chr(97) + chr(27) + 'b' + chr(0x202e) + 'c')!r})")
+long = ui.display_text("x" * 500, 40)
+check(len(long) <= 40 and "…" in long, "display_text: dlhý názov sa v strede skráti")
+check(ui.parse_mtime("2026-01-01T10:20:30.123456789Z") == 1767262830 and ui.parse_mtime("2026-01-01T10:20:30+01:00") == 1767259230
+      and ui.parse_mtime("") is None and ui.parse_mtime("junk") is None and ui.parse_mtime(5) is None, "parse_mtime")
+entries = ui.listing_entries("mys3", "a", {"entries": [{"name": "d", "dir": True, "size": -1, "mtime": ""},
+                                                        {"name": "f.txt", "dir": False, "size": 5, "mtime": "2026-01-01T00:00:00Z"},
+                                                        {"name": "bad/name", "dir": False, "size": 1, "mtime": ""}]})
+check([e["path"] for e in entries if e["name"] != "bad/name"] == ["cloud://mys3/a/d", "cloud://mys3/a/f.txt"] and entries[0]["size"] is None
+      and entries[1]["size"] == 5 and all(e["path"].startswith("cloud://mys3/") for e in entries), f"listing_entries: adresy sa skladajú v kóde ({entries})")
+check(ui.parent_address("cloud://mys3/a/b") == "cloud://mys3/a" and ui.parent_address("cloud://mys3/a") == "cloud://mys3/"
+      and ui.parent_address("cloud://mys3/") is None and ui.child_address("cloud://mys3/a", "x y") == "cloud://mys3/a/x y",
+      "parent_address / child_address")
+for bad_address in ("cloud://", "cloud://x/../etc", "cloud://a b/c", "cloud://mys3/a\nb"):
+    try:
+        ui.parent_address(bad_address)
+        check(False, f"nepriateľská adresa sa odmietne: {bad_address!r}")
+    except rc.CloudError:
+        check(True, "nepriateľská adresa sa odmietne")
+check(ui.tab_title("cloud://mys3/") == "mys3" and ui.tab_title("cloud://mys3/a/b") == "b", "tab_title")
+check(all(callable(getattr(ui.Refusals, n)) and getattr(ui.Refusals, n)() for n in ("move", "mirror", "between", "scheduled", "feature", "open_file")),
+      "odmietnutia majú vetu")
+check(ui.verify_summary(["verified", "verified"])[0] == "verified" and ui.verify_summary(["verified", "size_only"])[0] == "size_only"
+      and ui.verify_summary(["verified", "mismatch"])[0] == "mismatch" and ui.verify_summary(["error"])[0] == "error"
+      and ui.verify_summary([])[0] == "none", "verify_summary")
+
+_kept = (cloud, folder)
+cloud, folder = new_cloud("ui")
+cloud.add_s3("mys3", "Minio", "AK", "SK")
+ui.set_factory(lambda: cloud)
+ui.reset()
+check(ui.get() is cloud, "set_factory: okno dostane pripravený objekt")
+canned(folder, "lsjson", {"out": json.dumps([{"Name": "dup.txt", "IsDir": False, "Size": 1}])})
+work_ui = base / "ui_work"
+work_ui.mkdir()
+(work_ui / "dup.txt").write_text("x")
+(work_ui / "new.txt").write_text("y")
+check(ui.existing_targets(cloud, "up", [str(work_ui / "dup.txt"), str(work_ui / "new.txt")], "", "mys3") == ["dup.txt"],
+      "existing_targets (nahrávanie): len existujúce v cloude")
+check(ui.existing_targets(cloud, "down", ["bucket/dup.txt", "bucket/zzz.txt"], str(work_ui), "mys3") == ["dup.txt"],
+      "existing_targets (sťahovanie): len existujúce na disku")
+# run_copy: výsledky a text pre riadok v Prenosoch
+notes: list[tuple[int, str]] = []
+canned(folder, "copy", {"ticks": 3})
+canned(folder, "check", {"out": "= new.txt\n"})
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"]})})
+canned(folder, "lsjson", {"out": "[]"})
+res = ui.run_copy(cloud, "up", [str(work_ui / "new.txt")], "dir", "mys3", False, lambda pct, note: notes.append((pct, note)), threading.Event())
+check(res["ok"] and res["verify"] == "verified" and "overené kontrolným súčtom" in res["text"] and not res["cancelled"], f"run_copy: overené ({res})")
+check(notes and all(0 <= n[0] <= 99 for n in notes) and any("Nahrávam" in n[1] and "%" in n[1] for n in notes), f"run_copy: priebeh má bajty a percentá ({notes[-1:]})")
+check("\x1b" not in "".join(n[1] for n in notes), "run_copy: v texte priebehu nie sú riadiace znaky")
+canned(folder, "features", {"out": json.dumps({"Hashes": []})})
+res = ui.run_copy(cloud, "up", [str(work_ui / "new.txt")], "dir", "mys3", False, lambda *a: None, threading.Event())
+check(res["ok"] and res["verify"] == "size_only" and "len veľkosť" in res["text"], f"run_copy: len veľkosť sa povie ({res['text']})")
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"]})})
+canned(folder, "check", {"rc": 1, "out": "* new.txt\n", "err": ["ERROR : new.txt: md5 differ"]})
+res = ui.run_copy(cloud, "up", [str(work_ui / "new.txt")], "dir", "mys3", False, lambda *a: None, threading.Event())
+check(not res["ok"] and res["verify"] == "mismatch" and not res["cancelled"] and "nezhodujú" in res["text"], f"run_copy: nezhoda je chyba ({res['text']})")
+canned(folder, "check", {"out": "= dl.txt\n"})
+canned(folder, "lsjson", {"out": json.dumps([{"Name": "dl.txt", "IsDir": False, "Size": 3}])})
+res = ui.run_copy(cloud, "down", ["bucket/dl.txt"], str(work_ui), "mys3", False, lambda *a: None, threading.Event())
+check(res["ok"] and "Skopírované: 1" in res["text"], f"run_copy: sťahovanie ({res['text']})")
+canned(folder, "copy", {"rc": 1, "err": [json.dumps({"level": "error", "msg": "Failed to copy: token=SEKRET boom"})]})
+res = ui.run_copy(cloud, "up", [str(work_ui / "new.txt"), str(work_ui / "dup.txt")], "dir", "mys3", False, lambda *a: None, threading.Event())
+check(not res["ok"] and "SEKRET" not in json.dumps(res) and "new.txt" in res["error"] and "dup.txt" in res["error"],
+      f"run_copy: zlyhanie jednej položky nezastaví ostatné a nevyzradí tajomstvo ({res['error'][:80]})")
+canned(folder, "copy", {"ticks": 600, "tick": 0.1})
+stop = threading.Event()
+box_ui: dict = {}
+thread_ui = threading.Thread(target=lambda: box_ui.update(r=ui.run_copy(cloud, "up", [str(work_ui / "new.txt"), str(work_ui / "dup.txt")], "dir", "mys3",
+                                                                      False, lambda *a: None, stop)))
+began = time.monotonic()
+thread_ui.start()
+time.sleep(1.0)
+stop.set()
+thread_ui.join(20)
+check(box_ui.get("r", {}).get("cancelled") and not box_ui["r"]["ok"] and time.monotonic() - began < 15, f"run_copy: zrušenie ({box_ui})")
+canned(folder, "copy", {"ticks": 1})
+# AnswerBridge
+asked: list = []
+bridge = ui.AnswerBridge(asked.append, threading.Event())
+got: dict = {}
+waiter = threading.Thread(target=lambda: got.update(v=bridge.ask({"text": "q"})))
+waiter.start()
+time.sleep(0.3)
+bridge.answer("odpoveď")
+waiter.join(5)
+check(asked == [{"text": "q"}] and got.get("v") == "odpoveď", "AnswerBridge: otázka dôjde oknu, odpoveď vláknu")
+stopper = threading.Event()
+bridge = ui.AnswerBridge(lambda q: None, stopper)
+got = {}
+waiter = threading.Thread(target=lambda: got.update(v=bridge.ask({"text": "q"})))
+waiter.start()
+time.sleep(0.3)
+stopper.set()
+waiter.join(5)
+check(not waiter.is_alive() and got.get("v") is None, "AnswerBridge: zrušenie uvoľní čakajúce vlákno")
+check(ui.status()["info"]["found"] and [r["name"] for r in ui.status()["remotes"]] == ["mys3"], "status(): rclone a zoznam úložísk pre okno")
+ui.set_factory(None)
+ui.reset()
+cloud, folder = _kept
+
 # --- cloud-serve a CLI ----------------------------------------------------------------------------------------------------
 sys.path.insert(0, str(HERE))
 import rscc  # noqa: E402
@@ -980,6 +1085,12 @@ import inspect  # noqa: E402
 
 check("RSC_TEST_RCLONE" not in inspect.getsource(rc), "výrobný kód rsc_cloud.py nečíta žiadnu testovaciu premennú prostredia")
 check("RSC_TEST_RCLONE" not in open(HERE / "rscc.py", encoding="utf-8").read(), "rscc.py nečíta testovaciu premennú prostredia")
+
+check(rc.suggest_name("onedrive", []) == "onedrive" and rc.suggest_name("s3", ["s3"]) == "s3-2" and rc.suggest_name("s3", ["S3", "s3-2"]) == "s3-3"
+      and rc.suggest_name("drive", []) == "gdrive" and rc.valid_name(rc.suggest_name("protondrive", [])) and rc.valid_name(rc.suggest_name("zz", [])),
+      "predvolený názov úložiska: onedrive, s3-2, s3-3")
+check(rc.name_problem("ok-name", ["other"]) is None and rc.name_problem("Other", ["other"]) and rc.name_problem("a", []) and rc.name_problem("-x", [])
+      and rc.name_problem("a b", []) and rc.name_problem("", []), "názov úložiska: neplatný alebo obsadený (aj inou veľkosťou písmen) má vysvetlenie")
 
 # --- adresy cloud://MENO/cesta ----------------------------------------------------------------------------------------------
 check(rc.parse_address("cloud://my-s3/a/b/c.txt") == ("my-s3", "a/b/c.txt") and rc.parse_address("cloud://my-s3") == ("my-s3", "")

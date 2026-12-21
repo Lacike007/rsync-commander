@@ -195,6 +195,26 @@ def join_path(base: str, name: str) -> str:
     return clean_path(base + "/" + name if base else name)
 
 
+def suggest_name(service: str, existing) -> str:
+    """Predvolený názov nového úložiska podľa služby: „onedrive“, a keď je obsadený „onedrive-2“, „onedrive-3“ …"""
+    base = {"drive": "gdrive", "protondrive": "proton"}.get(service, service if valid_name(service) else "cloud")
+    taken = {n.lower() for n in existing}
+    candidate, number = base, 1
+    while candidate.lower() in taken:
+        number += 1
+        candidate = f"{base}-{number}"
+    return candidate
+
+
+def name_problem(name: str, existing) -> str | None:
+    """Text o tom, prečo sa názov nedá použiť (neplatný alebo obsadený – bez ohľadu na veľkosť písmen), alebo None."""
+    if not valid_name(name):
+        return T("Názov úložiska smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov).")
+    if name.lower() in {n.lower() for n in existing}:
+        return T("Úložisko „%s“ už existuje.") % name
+    return None
+
+
 SCHEME = "cloud://"
 
 
@@ -1148,20 +1168,20 @@ class Cloud:
             raise CloudError(T("Úložisko sa nedá odstrániť: %s") % error_text(done.err_lines))
 
     # -- práca v zdroji
-    def list_dir(self, name: str, path: str = "") -> dict:
+    def list_dir(self, name: str, path: str = "", cancel=None) -> dict:
         spec = remote_spec(name, path)
-        done = self.run_ok(["lsjson", "--no-mimetype", "--", spec], timeout=SHORT_TIMEOUT, cap=LIST_CAP)
+        done = self.run_ok(["lsjson", "--no-mimetype", "--", spec], timeout=SHORT_TIMEOUT, cap=LIST_CAP, cancel=cancel)
         entries, skipped, truncated = parse_lsjson(done.out.decode("utf-8", "replace"))
         return {"entries": entries, "skipped": skipped, "truncated": truncated}
 
-    def stat(self, name: str, path: str) -> dict | None:
+    def stat(self, name: str, path: str, cancel=None) -> dict | None:
         """Položka {name, dir, size, mtime} alebo None, keď neexistuje. Hľadá sa vo výpise nadradeného priečinka: `lsjson --stat`
         na objektových úložiskách (S3) vráti „priečinok“ aj pre cestu, ktorá neexistuje, takže sa naň nedá spoliehať."""
         path = clean_path(path)
         if not path:
             return {"name": "", "dir": True, "size": -1, "mtime": ""}
         parent, _, leaf = path.rpartition("/")
-        done = self.run(["lsjson", "--no-mimetype", "--", remote_spec(name, parent)], cap=LIST_CAP)
+        done = self.run(["lsjson", "--no-mimetype", "--", remote_spec(name, parent)], cap=LIST_CAP, cancel=cancel)
         if done.rc in (3, 4):
             return None
         if done.rc != 0:
@@ -1200,9 +1220,9 @@ class Cloud:
             raise CloudError(T("Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
         self.run_ok(["purge" if is_dir else "deletefile", "--", remote_spec(name, path)])
 
-    def about(self, name: str) -> dict | None:
+    def about(self, name: str, cancel=None) -> dict | None:
         """{total, used, free} (bajty, chýbajúce sú None) alebo None, keď ich služba nevie."""
-        done = self.run(["about", "--json", "--", remote_spec(name, "")])
+        done = self.run(["about", "--json", "--", remote_spec(name, "")], cancel=cancel)
         if done.rc != 0:
             text = error_text(done.err_lines)
             if re.search(r"(?i)doesn't support|not support|unsupported", text):
