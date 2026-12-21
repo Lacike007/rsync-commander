@@ -480,6 +480,9 @@ def _tiff_sizes(stream, head: bytes) -> list[tuple[int, int]] | None:
                 return None
             tag, kind = struct.unpack(end + "HH", entry[:4])
             if tag in (256, 257):
+                # Dvojitý záznam šírky/výšky alebo iný počet hodnôt než 1: čítačky sa nezhodnú, ktorý platí → odmietnuť.
+                if tag in found or struct.unpack(end + "I", entry[4:8])[0] != 1:
+                    return None
                 if kind == 3:
                     found[tag] = struct.unpack(end + "H", entry[8:10])[0]
                 elif kind == 4:

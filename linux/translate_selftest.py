@@ -2139,6 +2139,18 @@ for name, ok in (("multi-ok.tif", True), ("multi-bomb.tif", False), ("multi-sum.
     except media.MediaError:
         got = False
     check(got == ok, f"TIFF {name}: {'prejde' if ok else 'sa odmietne'} (všetky IFD, slučka, počet, BigTIFF)")
+import struct as _st
+# Dvojitá šírka v jednom IFD (malá, potom obrovská) a šírka s počtom hodnôt 2: čítačky sa nezhodnú → odmietnuť.
+(pics / "dup.tif").write_bytes(b"II*\x00" + _st.pack("<I", 8) + _st.pack("<H", 3) + _st.pack("<HHII", 256, 4, 1, 10) + _st.pack("<HHII", 256, 4, 1, 60000)
+                               + _st.pack("<HHII", 257, 4, 1, 60000) + b"\0\0\0\0")
+(pics / "count2.tif").write_bytes(b"II*\x00" + _st.pack("<I", 8) + _st.pack("<H", 2) + _st.pack("<HHII", 256, 3, 2, 10) + _st.pack("<HHII", 257, 4, 1, 10) + b"\0\0\0\0")
+for name in ("dup.tif", "count2.tif"):
+    try:
+        media.check_image_size(str(pics / name))
+        got = True
+    except media.MediaError:
+        got = False
+    check(not got, f"TIFF {name}: dvojitý alebo viachodnotový záznam rozmeru sa odmietne")
 (pics / "ok.png").write_bytes(png_header(1000, 800))
 (pics / "bomb.png").write_bytes(png_header(20000, 20000))
 (pics / "bomb.tif").write_bytes(tiff_header(60000, 60000))
