@@ -2357,7 +2357,24 @@ def _translations() -> dict:
         try:
             _TRANSLATIONS.update(json.loads((HERE / "l10n.json").read_text(encoding="utf-8")))
         except (OSError, ValueError):
-            _TRANSLATIONS["_"] = {}
+            _TRANSLATIONS["_"] = {    "Naraz sa dá preložiť najviac %d filmov.": "At most %d films can be translated at once.",
+    "Každý film má vlastný výber titulkov. Označte menej filmov.": "Each film has its own subtitle choice. Select fewer films.",
+    "„%s“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).": "“%s” has no text subtitles that can be translated (picture subtitles cannot be).",
+    "Čítam titulky filmu…": "Reading the film's subtitles…",
+    "vynútené": "forced",
+    "tento formát titulkov sa nedá preložiť": "this subtitle format cannot be translated",
+    "PDF je príliš veľké.": "The PDF is too large.",
+    "Obrázok je príliš veľký.": "The image is too large.",
+    "PDF má priveľa strán (najviac %d).": "The PDF has too many pages (at most %d).",
+    "Čítam text dokumentu…": "Reading the text of the document…",
+    "Rozpoznávam text, strana %d z %d…": "Recognizing text, page %d of %d…",
+    "Text dokumentu je príliš dlhý.": "The text of the document is too long.",
+    "Titulky filmu": "Film subtitles",
+    "Titulky vzniknú vedľa filmu (Film.sk.srt), prehrávač ich načíta sám. Film sa nezmení.": "The subtitles are created next to the film (Film.sk.srt); the player loads them by itself. The film is not changed.",
+    "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "ASS/SSA is converted to SRT: the text and timings stay, the styles are dropped.",
+    "Preloží sa text dokumentu; výsledok bude textový súbor.": "The text of the document is translated; the result is a text file.",
+    "Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami.": "Select subtitles (srt, vtt), text (txt, md), a document (docx, odt, pdf), a book (epub), an image, or a film (mkv) with subtitles.",
+}
     return _TRANSLATIONS
 
 
