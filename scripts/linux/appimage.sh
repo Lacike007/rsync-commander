@@ -301,6 +301,8 @@ fi
 install -m 644 "$ROOT/LICENSE" "$APPDIR/usr/share/doc/rsync-commander/LICENSE"
 install -m 644 "$NOTICES" "$APPDIR/usr/share/doc/rsync-commander/THIRD-PARTY-NOTICES.txt"
 for text in $ENGINE_LICENSES; do install -m 644 "$LICENSES/$text" "$APPDIR/usr/share/doc/rsync-commander/licenses/$text"; done
+# Qt, PySide6 a shiboken6 sú pod LGPL-3.0 (odkazuje na GPL-3.0), runtime obsahuje libfuse3 (LGPL-2.1): plné texty licencií.
+for text in LGPL-3.0.txt GPL-3.0.txt LGPL-2.1.txt; do install -m 644 "$LICENSES/$text" "$APPDIR/usr/share/doc/rsync-commander/licenses/$text"; done
 install -m 644 "$REQUIREMENTS" "$APPDIR/usr/share/doc/rsync-commander/requirements.txt"
 install -m 644 "$MANPAGE" "$APPDIR/usr/share/man/man1/rscc.1"
 chmod -R u=rwX,go=rX "$APPDIR"

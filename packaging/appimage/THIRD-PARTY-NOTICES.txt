@@ -27,6 +27,7 @@ The AppImage is a single file: a type-2 AppImage runtime followed by a SquashFS 
    Sources: https://code.qt.io/cgit/pyside/pyside-setup.git, https://download.qt.io.
    cryptography – Apache-2.0 OR BSD-3-Clause; cffi – MIT; pycparser – BSD-3-Clause.
    Exact versions with hashes: usr/share/doc/rsync-commander/requirements.txt.
+   Full licence texts: usr/share/doc/rsync-commander/licenses/LGPL-3.0.txt, GPL-3.0.txt (and LGPL-2.1.txt for libfuse3).
 
 6. Textual and its dependencies (usr/lib/rsync-commander/vendor) – MIT, Pygments BSD-2-Clause, typing_extensions PSF-2.0;
    texts in vendor/*.dist-info.
