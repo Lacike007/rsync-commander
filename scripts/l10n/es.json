@@ -2532,5 +2532,5 @@
  "Používa ho: %@": "Lo está usando: %@",
  "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "El disco no se puede expulsar porque se está usando.",
  "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo.",
- "Používa ho: %s": "Lo usa: %s"
+ "Používa ho: %@": "Lo usa: %@"
 }
