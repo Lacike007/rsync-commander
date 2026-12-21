@@ -1739,8 +1739,8 @@ enum Translations {
             "Check for Updates…",
         "Raz denne skontrolovať, či vyšla nová verzia":
             "Check once a day whether a new version is out",
-        "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov.":
-            "At launch, at most once a day, the app asks GitHub for the number of the latest release. It sends nothing about you or your files (GitHub only sees your IP address, as with any page visit) and downloads nothing by itself. It is the app's only connection to anything but your servers.",
+        "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov. Jediná výnimka: raz za deň si z toho istého vydania na GitHube stiahne aj malý podpísaný manifest aktualizácie (súbory .json a .sig) s najnižšími bezpečnými verziami nástrojov; je to zoznam, nie program.":
+            "At launch, at most once a day, the app asks GitHub for the number of the latest release. It sends nothing about you or your files (GitHub only sees your IP address, as with any page visit) and downloads nothing by itself. It is the app's only connection to anything but your servers. One exception: once a day it also downloads the small signed update manifest (.json and .sig files) from the same GitHub release, with the lowest safe tool versions; it is a list, not a program.",
         "Aktualizácie sa nepodarilo skontrolovať":
             "Could not check for updates",
         "GitHub neodpovedal. Skúste to neskôr alebo si pozrite stránku vydaní.":
@@ -3831,6 +3831,16 @@ enum Translations {
         "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "ASS/SSA is converted to SRT: the text and timings stay, the styles are dropped.",
         "Preloží sa text dokumentu; výsledok bude textový súbor.": "The text of the document is translated; the result is a text file.",
         "Titulky filmu": "Film subtitles",
+        "Raz týždenne skontrolovať novšie verzie nástrojov": "Check for newer tool versions once a week",
+        "Skontrolovať novšie verzie": "Check for Newer Versions",
+        "Kontrolujem novšie verzie…": "Checking for newer versions…",
+        "Je novšia verzia %@": "A newer version is available: %@",
+        "Novšia verzia: nedá sa zistiť (nainštalované ručne) –": "Newer version: cannot be determined (installed manually) –",
+        "Novšia verzia: nedá sa zistiť": "Newer version: cannot be determined",
+        "Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len Homebrew, či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.": "Off by default. Once every 7 days, at launch and in the background, the app asks only Homebrew whether any helper tool has a newer version, and downloads the signed list of the lowest safe versions from the GitHub release. Nothing is downloaded or installed; the result is shown quietly in Helper Tools.",
+        "Podľa Homebrew je aktuálna": "Up to date according to Homebrew",
+        "Posledná kontrola novších verzií: %@. Pýta sa len Homebrew, ktorým bol nástroj nainštalovaný, z jeho lokálnych zoznamov (brew update ich obnoví); nič sa nesťahuje ani neinštaluje.": "Last check for newer versions: %@. Only Homebrew, which installed the tool, is asked, from its local lists (brew update refreshes them); nothing is downloaded or installed.",
+        "Ghostscript %@ je príliš starý (treba %@ alebo novší). Aktualizujte ho.": "Ghostscript %@ is too old (%@ or newer is required). Please update it.",
     ]
     static let fr: [String: String] = [
         "Ďalej": "Suivant",
@@ -4358,7 +4368,7 @@ enum Translations {
         "Presunúť sem": "Déplacer ici",
         "Presunúť „%@“ do koša?": "Placer « %@ » dans la Corbeille ?",
         "Pri formáte %@ sa kvalita nenastavuje (ukladá sa bez strát).": "%@ n’a pas de réglage de qualité (il est enregistré sans perte).",
-        "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov.": "Au lancement, au plus une fois par jour, l’app demande à GitHub le numéro de la dernière version. Elle n’envoie rien sur vous ni sur vos fichiers (GitHub ne voit que votre adresse IP, comme pour toute visite de page) et ne télécharge rien d’elle-même. C’est la seule connexion de l’app à autre chose que vos serveurs.",
+        "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov. Jediná výnimka: raz za deň si z toho istého vydania na GitHube stiahne aj malý podpísaný manifest aktualizácie (súbory .json a .sig) s najnižšími bezpečnými verziami nástrojov; je to zoznam, nie program.": "Au lancement, au plus une fois par jour, l’app demande à GitHub le numéro de la dernière version. Elle n’envoie rien sur vous ni sur vos fichiers (GitHub ne voit que votre adresse IP, comme pour toute visite de page) et ne télécharge rien d’elle-même. C’est la seule connexion de l’app à autre chose que vos serveurs. Une seule exception : une fois par jour, elle télécharge aussi le petit manifeste de mise à jour signé (fichiers .json et .sig) depuis la même version publiée sur GitHub, avec les versions minimales sûres des outils ; c’est une liste, pas un programme.",
         "Pribaliť aj heslá k serverom uložené v Kľúčenke (%@)": "Inclure les mots de passe de serveur enregistrés dans le trousseau (%@)",
         "Pridané do obľúbených (%@): ": "Ajouté aux favoris (%@) : ",
         "Pridané do obľúbených: %@": "Ajouté aux favoris : %@",
@@ -6153,6 +6163,16 @@ enum Translations {
         "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "L'ASS/SSA est converti en SRT : le texte et les minutages sont conservés, les styles sont abandonnés.",
         "Preloží sa text dokumentu; výsledok bude textový súbor.": "Le texte du document sera traduit ; le résultat sera un fichier texte.",
         "Titulky filmu": "Sous-titres du film",
+        "Raz týždenne skontrolovať novšie verzie nástrojov": "Vérifier une fois par semaine les versions plus récentes des outils",
+        "Skontrolovať novšie verzie": "Rechercher des versions plus récentes",
+        "Kontrolujem novšie verzie…": "Recherche de versions plus récentes…",
+        "Je novšia verzia %@": "Une version plus récente est disponible : %@",
+        "Novšia verzia: nedá sa zistiť (nainštalované ručne) –": "Version plus récente : impossible à déterminer (installé manuellement) –",
+        "Novšia verzia: nedá sa zistiť": "Version plus récente : impossible à déterminer",
+        "Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len Homebrew, či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.": "Désactivé par défaut. Une fois tous les 7 jours, au démarrage et en arrière-plan, l’app demande uniquement à Homebrew si un outil auxiliaire a une version plus récente, et télécharge la liste signée des versions minimales sûres depuis la version publiée sur GitHub. Rien n’est téléchargé ni installé ; le résultat s’affiche discrètement dans Outils auxiliaires.",
+        "Podľa Homebrew je aktuálna": "À jour selon Homebrew",
+        "Posledná kontrola novších verzií: %@. Pýta sa len Homebrew, ktorým bol nástroj nainštalovaný, z jeho lokálnych zoznamov (brew update ich obnoví); nič sa nesťahuje ani neinštaluje.": "Dernière recherche de versions plus récentes : %@. Seul Homebrew, qui a installé l’outil, est interrogé, d’après ses listes locales (brew update les actualise) ; rien n’est téléchargé ni installé.",
+        "Ghostscript %@ je príliš starý (treba %@ alebo novší). Aktualizujte ho.": "Ghostscript %@ est trop ancien (%@ ou plus récent requis). Mettez-le à jour.",
     ]
     static let es: [String: String] = [
         "Ďalej": "Siguiente",
@@ -6680,7 +6700,7 @@ enum Translations {
         "Presunúť sem": "Mover aquí",
         "Presunúť „%@“ do koša?": "¿Mover “%@” a la papelera?",
         "Pri formáte %@ sa kvalita nenastavuje (ukladá sa bez strát).": "%@ no tiene ajuste de calidad (se guarda sin pérdida).",
-        "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov.": "Al iniciarse, como máximo una vez al día, la app pregunta a GitHub el número de la última versión. No envía nada sobre ti ni sobre tus archivos (GitHub solo ve tu dirección IP, como en cualquier visita a una página) y no descarga nada por sí sola. Es la única conexión de la app con algo que no sean tus servidores.",
+        "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov. Jediná výnimka: raz za deň si z toho istého vydania na GitHube stiahne aj malý podpísaný manifest aktualizácie (súbory .json a .sig) s najnižšími bezpečnými verziami nástrojov; je to zoznam, nie program.": "Al iniciarse, como máximo una vez al día, la app pregunta a GitHub el número de la última versión. No envía nada sobre ti ni sobre tus archivos (GitHub solo ve tu dirección IP, como en cualquier visita a una página) y no descarga nada por sí sola. Es la única conexión de la app con algo que no sean tus servidores. Una sola excepción: una vez al día también descarga el pequeño manifiesto de actualización firmado (archivos .json y .sig) de la misma versión publicada en GitHub, con las versiones mínimas seguras de las herramientas; es una lista, no un programa.",
         "Pribaliť aj heslá k serverom uložené v Kľúčenke (%@)": "Incluir las contraseñas de servidor guardadas en el llavero (%@)",
         "Pridané do obľúbených (%@): ": "Añadido a Favoritos (%@): ",
         "Pridané do obľúbených: %@": "Añadido a Favoritos: %@",
@@ -8475,6 +8495,16 @@ enum Translations {
         "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "El ASS/SSA se convierte a SRT: se conservan el texto y los tiempos, los estilos se descartan.",
         "Preloží sa text dokumentu; výsledok bude textový súbor.": "Se traducirá el texto del documento; el resultado será un archivo de texto.",
         "Titulky filmu": "Subtítulos de la película",
+        "Raz týždenne skontrolovať novšie verzie nástrojov": "Comprobar una vez por semana si hay versiones más recientes de las herramientas",
+        "Skontrolovať novšie verzie": "Buscar versiones más recientes",
+        "Kontrolujem novšie verzie…": "Buscando versiones más recientes…",
+        "Je novšia verzia %@": "Hay una versión más reciente: %@",
+        "Novšia verzia: nedá sa zistiť (nainštalované ručne) –": "Versión más reciente: no se puede determinar (instalado manualmente) –",
+        "Novšia verzia: nedá sa zistiť": "Versión más reciente: no se puede determinar",
+        "Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len Homebrew, či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.": "Desactivado de forma predeterminada. Una vez cada 7 días, al iniciar y en segundo plano, la app pregunta solo a Homebrew si alguna herramienta auxiliar tiene una versión más reciente y descarga la lista firmada de las versiones mínimas seguras desde la versión publicada en GitHub. No se descarga ni se instala nada; el resultado se muestra discretamente en Herramientas auxiliares.",
+        "Podľa Homebrew je aktuálna": "Actualizada según Homebrew",
+        "Posledná kontrola novších verzií: %@. Pýta sa len Homebrew, ktorým bol nástroj nainštalovaný, z jeho lokálnych zoznamov (brew update ich obnoví); nič sa nesťahuje ani neinštaluje.": "Última comprobación de versiones más recientes: %@. Solo se consulta a Homebrew, que instaló la herramienta, con sus listas locales (brew update las actualiza); no se descarga ni se instala nada.",
+        "Ghostscript %@ je príliš starý (treba %@ alebo novší). Aktualizujte ho.": "Ghostscript %@ es demasiado antiguo (se requiere %@ o posterior). Actualícelo.",
     ]
     static let cs: [String: String] = [
         "Ďalej": "Dále",
@@ -9002,7 +9032,7 @@ enum Translations {
         "Presunúť sem": "Přesunout sem",
         "Presunúť „%@“ do koša?": "Přesunout „%@“ do koše?",
         "Pri formáte %@ sa kvalita nenastavuje (ukladá sa bez strát).": "U formátu %@ se kvalita nenastavuje (ukládá se bezeztrátově).",
-        "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov.": "Při spuštění, nejvýše jednou denně, se aplikace zeptá GitHubu na číslo posledního vydání. Neposílá přitom nic o vás ani o vašich souborech (GitHub vidí jen vaši IP adresu, jako při návštěvě stránky) a nic sama nestahuje. Je to její jediné spojení mimo vaše servery.",
+        "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov. Jediná výnimka: raz za deň si z toho istého vydania na GitHube stiahne aj malý podpísaný manifest aktualizácie (súbory .json a .sig) s najnižšími bezpečnými verziami nástrojov; je to zoznam, nie program.": "Při spuštění, nejvýše jednou denně, se aplikace zeptá GitHubu na číslo posledního vydání. Neposílá přitom nic o vás ani o vašich souborech (GitHub vidí jen vaši IP adresu, jako při návštěvě stránky) a nic sama nestahuje. Je to její jediné spojení mimo vaše servery. Jediná výjimka: jednou denně si ze stejného vydání na GitHubu stáhne také malý podepsaný manifest aktualizace (soubory .json a .sig) s nejnižšími bezpečnými verzemi nástrojů; je to seznam, ne program.",
         "Pribaliť aj heslá k serverom uložené v Kľúčenke (%@)": "Přibalit i hesla k serverům uložená v Klíčence (%@)",
         "Pridané do obľúbených (%@): ": "Přidáno do oblíbených (%@): ",
         "Pridané do obľúbených: %@": "Přidáno do oblíbených: %@",
@@ -10797,6 +10827,16 @@ enum Translations {
         "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "ASS/SSA se převede na SRT: zůstane text a časy, styly se zahodí.",
         "Preloží sa text dokumentu; výsledok bude textový súbor.": "Přeloží se text dokumentu; výsledkem bude textový soubor.",
         "Titulky filmu": "Titulky filmu",
+        "Raz týždenne skontrolovať novšie verzie nástrojov": "Jednou týdně zkontrolovat novější verze nástrojů",
+        "Skontrolovať novšie verzie": "Zkontrolovat novější verze",
+        "Kontrolujem novšie verzie…": "Kontroluji novější verze…",
+        "Je novšia verzia %@": "Je dostupná novější verze: %@",
+        "Novšia verzia: nedá sa zistiť (nainštalované ručne) –": "Novější verze: nelze zjistit (nainstalováno ručně) –",
+        "Novšia verzia: nedá sa zistiť": "Novější verze: nelze zjistit",
+        "Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len Homebrew, či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.": "Ve výchozím stavu vypnuto. Jednou za 7 dní, při spuštění a na pozadí, se aplikace zeptá pouze Homebrew, zda některý pomocný nástroj nemá novější verzi, a stáhne podepsaný seznam nejnižších bezpečných verzí z vydání na GitHubu. Nic se nestahuje ani neinstaluje; výsledek se nenápadně zobrazí v Pomocných nástrojích.",
+        "Podľa Homebrew je aktuálna": "Podle Homebrew je aktuální",
+        "Posledná kontrola novších verzií: %@. Pýta sa len Homebrew, ktorým bol nástroj nainštalovaný, z jeho lokálnych zoznamov (brew update ich obnoví); nič sa nesťahuje ani neinštaluje.": "Poslední kontrola novějších verzí: %@. Ptá se pouze Homebrew, kterým byl nástroj nainstalován, z jeho místních seznamů (brew update je obnoví); nic se nestahuje ani neinstaluje.",
+        "Ghostscript %@ je príliš starý (treba %@ alebo novší). Aktualizujte ho.": "Ghostscript %@ je příliš starý (potřeba %@ nebo novější). Aktualizujte ho.",
     ]
     static let pl: [String: String] = [
         "Ďalej": "Dalej",
@@ -11324,7 +11364,7 @@ enum Translations {
         "Presunúť sem": "Przenieś tutaj",
         "Presunúť „%@“ do koša?": "Przenieść „%@” do kosza?",
         "Pri formáte %@ sa kvalita nenastavuje (ukladá sa bez strát).": "%@ nie ma ustawienia jakości (jest zapisywany bezstratnie).",
-        "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov.": "Przy uruchomieniu, najwyżej raz dziennie, aplikacja pyta GitHub o numer najnowszego wydania. Nie wysyła nic o Tobie ani Twoich plikach (GitHub widzi tylko Twój adres IP, jak przy każdej wizycie na stronie) i sama niczego nie pobiera. To jedyne połączenie aplikacji z czymkolwiek poza Twoimi serwerami.",
+        "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov. Jediná výnimka: raz za deň si z toho istého vydania na GitHube stiahne aj malý podpísaný manifest aktualizácie (súbory .json a .sig) s najnižšími bezpečnými verziami nástrojov; je to zoznam, nie program.": "Przy uruchomieniu, najwyżej raz dziennie, aplikacja pyta GitHub o numer najnowszego wydania. Nie wysyła nic o Tobie ani Twoich plikach (GitHub widzi tylko Twój adres IP, jak przy każdej wizycie na stronie) i sama niczego nie pobiera. To jedyne połączenie aplikacji z czymkolwiek poza Twoimi serwerami. Jedyny wyjątek: raz dziennie pobiera też z tego samego wydania na GitHubie mały podpisany manifest aktualizacji (pliki .json i .sig) z najniższymi bezpiecznymi wersjami narzędzi; to lista, nie program.",
         "Pribaliť aj heslá k serverom uložené v Kľúčenke (%@)": "Dołącz hasła do serwerów zapisane w pęku kluczy (%@)",
         "Pridané do obľúbených (%@): ": "Dodano do Ulubionych (%@): ",
         "Pridané do obľúbených: %@": "Dodano do Ulubionych: %@",
@@ -13119,6 +13159,16 @@ enum Translations {
         "ASS/SSA sa prevedie na SRT: ostane text a časy, štýly sa zahodia.": "ASS/SSA zostanie przekonwertowany na SRT: tekst i czasy zostaną, style zostaną odrzucone.",
         "Preloží sa text dokumentu; výsledok bude textový súbor.": "Zostanie przetłumaczony tekst dokumentu; wynikiem będzie plik tekstowy.",
         "Titulky filmu": "Napisy filmu",
+        "Raz týždenne skontrolovať novšie verzie nástrojov": "Raz w tygodniu sprawdzać nowsze wersje narzędzi",
+        "Skontrolovať novšie verzie": "Sprawdź nowsze wersje",
+        "Kontrolujem novšie verzie…": "Sprawdzanie nowszych wersji…",
+        "Je novšia verzia %@": "Dostępna jest nowsza wersja: %@",
+        "Novšia verzia: nedá sa zistiť (nainštalované ručne) –": "Nowsza wersja: nie można ustalić (zainstalowano ręcznie) –",
+        "Novšia verzia: nedá sa zistiť": "Nowsza wersja: nie można ustalić",
+        "Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len Homebrew, či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.": "Domyślnie wyłączone. Raz na 7 dni, przy uruchomieniu i w tle, aplikacja pyta wyłącznie Homebrew, czy któreś narzędzie pomocnicze ma nowszą wersję, i pobiera podpisaną listę najniższych bezpiecznych wersji z wydania na GitHubie. Nic nie jest pobierane ani instalowane; wynik pojawia się dyskretnie w Narzędziach pomocniczych.",
+        "Podľa Homebrew je aktuálna": "Według Homebrew jest aktualna",
+        "Posledná kontrola novších verzií: %@. Pýta sa len Homebrew, ktorým bol nástroj nainštalovaný, z jeho lokálnych zoznamov (brew update ich obnoví); nič sa nesťahuje ani neinštaluje.": "Ostatnie sprawdzenie nowszych wersji: %@. Pytany jest tylko Homebrew, którym zainstalowano narzędzie, na podstawie jego lokalnych list (brew update je odświeża); nic nie jest pobierane ani instalowane.",
+        "Ghostscript %@ je príliš starý (treba %@ alebo novší). Aktualizujte ho.": "Ghostscript %@ jest za stary (wymagany %@ lub nowszy). Zaktualizuj go.",
     ]
 
     static func table(_ language: String) -> [String: String] {

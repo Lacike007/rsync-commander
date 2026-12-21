@@ -565,8 +565,8 @@ EN = {
     "Nový prenos počká, kým dobehne ten, čo práve beží. Čakajúci sa dá spustiť hneď z okna Prenosy.":
         "A new transfer waits until the running one finishes. A waiting transfer can be started right away from the Transfers window.",
     "Raz denne skontrolovať, či vyšla nová verzia": "Check once a day whether a new version is out",
-    "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov.":
-        "At launch, at most once a day, the app asks GitHub for the number of the latest release. It sends nothing about you or your files (GitHub only sees your IP address, as with any page visit) and downloads nothing by itself. It is the app's only connection to anything but your servers.",
+    "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov. Jediná výnimka: raz za deň si z toho istého vydania na GitHube stiahne aj malý podpísaný manifest aktualizácie (súbory .json a .sig) s najnižšími bezpečnými verziami nástrojov; je to zoznam, nie program.":
+        "At launch, at most once a day, the app asks GitHub for the number of the latest release. It sends nothing about you or your files (GitHub only sees your IP address, as with any page visit) and downloads nothing by itself. It is the app's only connection to anything but your servers. One exception: once a day it also downloads the small signed update manifest (.json and .sig files) from the same GitHub release, with the lowest safe tool versions; it is a list, not a program.",
     "Ďalej": "Next",
     "Naspäť": "Back",
     "Čo je nové…": "What’s New…",
@@ -2177,6 +2177,26 @@ EN = {
         "The system Ghostscript %s was used. A newer one (10.03.1 or later) is recommended – it is safer.",
     "Ghostscript %s je príliš starý (treba %s alebo novší). Aktualizujte ho.":
         "Ghostscript %s is too old (%s or newer is required). Please update it.",
+    "Raz týždenne skontrolovať novšie verzie nástrojov":
+        "Check for newer tool versions once a week",
+    "Skontrolovať novšie verzie":
+        "Check for Newer Versions",
+    "Kontrolujem novšie verzie…":
+        "Checking for newer versions…",
+    "Je novšia verzia %s":
+        "A newer version is available: %s",
+    "Novšia verzia: nedá sa zistiť (nainštalované ručne) –":
+        "Newer version: cannot be determined (installed manually) –",
+    "Novšia verzia: nedá sa zistiť":
+        "Newer version: cannot be determined",
+    "Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len správcu balíkov (apt, winget), či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.":
+        "Off by default. Once every 7 days, at launch and in the background, the app asks only the package manager (apt, winget) whether any helper tool has a newer version, and downloads the signed list of the lowest safe versions from the GitHub release. Nothing is downloaded or installed; the result is shown quietly in Helper Tools.",
+    "Podľa správcu balíkov je aktuálna":
+        "Up to date according to the package manager",
+    "Posledná kontrola novších verzií: %s. Pýta sa len správca balíkov, ktorým bol nástroj nainštalovaný; nič sa nesťahuje ani neinštaluje.":
+        "Last check for newer versions: %s. Only the package manager that installed the tool is asked; nothing is downloaded or installed.",
+    "Ghostscript %s je pod odporúčanou najnižšou verziou %s. Aktualizujte ho.":
+        "Ghostscript %s is below the recommended minimum version %s. Please update it.",
     "Rozdelenie môže zabrať až ~%s, voľných je %s.":
         "Splitting may take up to ~%s, %s free.",
     "„%s“ má %d strán. Rozdelením vznikne toľko súborov.":
@@ -5363,7 +5383,7 @@ class ConvertDialog(QDialog):
 
 class Prefs:
     """Voľby z okna Nastavenia (tie isté kľúče ako na macOS)."""
-    DEFAULTS = {"askBeforeOverwrite": True, "queueTransfers": False, "checkForUpdates": True, "showMenuBarIcon": True,
+    DEFAULTS = {"askBeforeOverwrite": True, "queueTransfers": False, "checkForUpdates": True, "showMenuBarIcon": True, "weeklyToolCheck": False,
                 # Prenosná verzia na cudzom počítači heslá do jeho peňaženky predvolene neukladá (dá sa zapnúť).
                 "saveServerPasswords": not rsc_paths.portable(), "portableDeleteLogs": False}
 
@@ -21718,7 +21738,9 @@ class SettingsDialog(QDialog):
         self.offer_eject = toggle("Pri odchode panela zo sieťového disku ponúknuť jeho vysunutie", OFFER_EJECT_KEY,
                                   "Keď panel opustí sieťový disk a nepoužíva ho druhý panel ani prenos, appka sa spýta, či ho vysunúť. Kým je disk pripojený, systém sa k serveru môže sám znova prihlásiť, aj na inej sieti.")
         self.updates = toggle("Raz denne skontrolovať, či vyšla nová verzia", "checkForUpdates",
-                              "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov.")
+                              "Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov. Jediná výnimka: raz za deň si z toho istého vydania na GitHube stiahne aj malý podpísaný manifest aktualizácie (súbory .json a .sig) s najnižšími bezpečnými verziami nástrojov; je to zoznam, nie program.")
+        self.tool_check = toggle("Raz týždenne skontrolovať novšie verzie nástrojov", "weeklyToolCheck",
+                                 "Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len správcu balíkov (apt, winget), či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.")
         self.recent_limit = QComboBox()
         for count in Recents.CHOICES:
             self.recent_limit.addItem(T("Nezobrazovať") if count == 0 else str(count), count)
@@ -21777,6 +21799,7 @@ class SettingsDialog(QDialog):
         language_form.addRow("Jazyk / Language:", self.language)
         layout.addLayout(language_form)
         layout.addWidget(self.updates)
+        layout.addWidget(self.tool_check)
         tools_row = QHBoxLayout()
         tools_row.addWidget(tools)
         tools_row.addStretch(1)
@@ -23575,10 +23598,59 @@ class TipsDialog(QDialog):
             TipsDialog.show_whats_new(parent)
 
 
+def load_tool_minimums() -> None:
+    """Minimá z podpísaného manifestu uloženého pri poslednej kontrole; podpis sa overí znova pri každom načítaní."""
+    parsed = rsc_toolupdates.unpack_manifest(Prefs.text("toolMinimumsManifest"), SelfUpdate.public_key())
+    rsc_toolupdates.set_manifest_minimums(parsed[1] if parsed else None)
+
+
+def refresh_tool_minimums(stored: str | None = None) -> str | None:
+    """Stiahne a overí manifest posledného vydania (volať z vlákna na pozadí; nič nezapisuje). `stored`: uložený text (z hlavného
+    vlákna); starší manifest ho neprepíše. Vráti text na uloženie alebo None."""
+    return rsc_toolupdates.refresh_minimums(SelfUpdate.base(), SelfUpdate.fetch, Prefs.text("toolMinimumsManifest") if stored is None else stored,
+                                            SelfUpdate.public_key())
+
+
+def store_tool_check(results: dict, installed: dict, packed: str | None) -> bool:
+    """Hlavné vlákno: uloží výsledok kontroly novších verzií a nové minimá z manifestu. Vráti True, keď sa minimá zmenili."""
+    now = time.time()
+    if results:
+        Prefs.set("toolLatest", rsc_toolupdates.serialize_latest(results, installed, now))
+        Prefs.set("lastToolCheck", now)
+    if packed and packed != Prefs.text("toolMinimumsManifest"):
+        Prefs.set("toolMinimumsManifest", packed)
+        Prefs.set("lastMinimumsCheck", now)
+        load_tool_minimums()
+        return True
+    if packed:
+        Prefs.set("lastMinimumsCheck", now)
+    return False
+
+
+def tool_check_items() -> list[tuple]:
+    """Nástroje, ktoré sa dajú skontrolovať: [(Spec, absolútna cesta)]. Len hľadanie súborov (bez spúšťania); volá sa z vlákna
+    na pozadí. Na Windowse sú rsync a ssh pribalené k appke, tie sa aktualizujú s ňou."""
+    seven = next((p for p in (os.path.join(os.environ.get(v, ""), "7-Zip", "7z.exe") for v in ("ProgramFiles", "ProgramFiles(x86)"))
+                  if os.path.isfile(p)), None) if ON_WINDOWS else (which_safe("7zz") or which_safe("7z") or which_safe("7za"))
+    finders = {"Ghostscript": ghostscript_tool, "qpdf": lambda: which_safe("qpdf"), "ffmpeg": lambda: whisper_tool("ffmpeg"),
+               "7-Zip": lambda: seven, "MKVToolNix": lambda: (mkv_tools() or (None,))[0], "rclone": rsc_cloudui.rclone_found,
+               "tesseract": lambda: which_safe("tesseract"), **({} if ON_WINDOWS else {"rsync": lambda: which_safe("rsync")})}
+    items = []
+    for name, finder in finders.items():
+        try:
+            path = finder()
+        except Exception:  # noqa: BLE001 – jeden nenájdený nástroj nesmie zhodiť kontrolu ostatných
+            path = None
+        if isinstance(path, str) and os.path.isabs(path) and os.path.isfile(path) and name in rsc_toolupdates.SPECS:
+            items.append((rsc_toolupdates.SPECS[name], path))
+    return items
+
+
 class DependenciesDialog(QDialog):
     """Prehľad pomocných nástrojov, na ktorých stoja funkcie okna: čo je nainštalované, na čo to je a ako doplniť, čo chýba."""
 
     enriched = Signal(int, object)   # (poradie obnovenia, zoznam rsc_toolupdates.Info): verzie a správca balíkov zistené na pozadí
+    latestChecked = Signal(object, object, object)   # (výsledky novších verzií, nainštalované verzie, nové minimá z manifestu alebo None)
 
     @staticmethod
     def tools() -> list[dict]:
@@ -23726,6 +23798,13 @@ class DependenciesDialog(QDialog):
         self.mkv_button.setAutoDefault(False)
         self.mkv_button.clicked.connect(self.install_mkv)
         self.mkv_process: subprocess.Popen | None = None
+        # Novšie verzie podľa správcu balíkov: ukladá sa posledný výsledok, ukáže sa potichu v riadku nástroja.
+        self.latest_button = buttons.addButton(T("Skontrolovať novšie verzie"), QDialogButtonBox.ButtonRole.ActionRole)
+        self.latest_button.setAutoDefault(False)
+        self.latest_button.clicked.connect(self.check_latest)
+        self.latest_checked_at, self.latest, self.latest_installed = rsc_toolupdates.parse_latest(Prefs.text("toolLatest"))
+        self.latest_busy = False
+        self.latestChecked.connect(self._latest_done)
         self.update_process: subprocess.Popen | None = None
         self.update_qprocess: QProcess | None = None
         self._cache = rsc_toolupdates.LookupCache()   # verzie, balíky a winget na jedno otvorenie okna (aj neúspechy)
@@ -23797,6 +23876,18 @@ class DependenciesDialog(QDialog):
             tool["spec"], tool["real_path"], tool["pending"] = spec, path, True
         return items
 
+    @staticmethod
+    def tool_minimum(spec, path: str) -> tuple:
+        """(najnižšia verzia, záznam z podpísaného manifestu, ktorý ju zvýšil, alebo None): zabudované minimum je dolná hranica,
+        manifest ho môže len zvýšiť. Ghostscript z balíka distribúcie (/usr/bin/gs) sa riadi len svojím pravidlom."""
+        builtin = spec.minimum
+        if spec.name == "Ghostscript":
+            builtin = rsc_pdf.ghostscript_builtin_minimum(path)   # jedno pravidlo s Linux/distribúciou, ako pri zmenšení PDF
+            if rsc_pdf.is_distro_ghostscript(path):
+                return builtin, None
+        tool_id = rsc_toolupdates.ID_OF.get(spec.name)
+        return rsc_toolupdates.effective_minimum(tool_id, builtin) if tool_id else (builtin, None)
+
     def enrich_apply(self, items: list[tuple[dict, object, str]], infos: list) -> None:
         """Doplní verzie, upozornenie „príliš stará“ a tlačidlo Aktualizovať / Otvoriť stránku z výsledkov zisťovania."""
         for (tool, spec, path), info in zip(items, infos):
@@ -23804,12 +23895,11 @@ class DependenciesDialog(QDialog):
             version = info.version
             if version:
                 tool["version_text"] = rsc_toolupdates.format_version(version)
-            minimum = spec.minimum
-            if spec.name == "Ghostscript":
-                minimum = rsc_pdf.ghostscript_minimum(path)   # jedno pravidlo s Linux/distribúciou, ako pri zmenšení PDF
+            minimum, raised = self.tool_minimum(spec, path)
             if rsc_toolupdates.is_too_old(version, minimum) and not tool.get("warning"):
+                reason = rsc_toolupdates.reason_text(raised, "sk" if SLOVAK else "en") if raised else (T(spec.reason) if spec.reason else "")
                 tool["warning"] = (T("príliš stará verzia %s (treba %s alebo novšiu)") % (tool["version_text"], rsc_toolupdates.format_version(minimum))
-                                   + (" – " + T(spec.reason) if spec.reason else ""))
+                                   + (" – " + reason if reason else ""))
             if ON_WINDOWS:
                 tool["winget_listed"] = bool(info.winget_listed)
                 if spec.name != "rsync":   # rsync a ssh sú pribalené k appke: aktualizujú sa s ňou
@@ -23929,6 +24019,60 @@ class DependenciesDialog(QDialog):
         process.start(run[0], run[1:])
         self._render(self._tools)
 
+    def latest_line(self, tool: dict) -> str:
+        """Tichý riadok „Je novšia verzia X“ pod nástrojom (HTML, všetko z cudzích údajov je escapované). Prázdny, kým sa nekontrolovalo."""
+        spec = tool.get("spec")
+        if not spec or not self.latest_checked_at or tool.get("pending"):
+            return ""
+        found = rsc_toolupdates.visible_latest(self.latest, self.latest_installed, str(tool["name"]), tool.get("version_text", ""))
+        if found.kind == "newer":
+            return f"<br><b>{html.escape(T('Je novšia verzia %s') % found.version)}</b>"
+        if found.kind == "current":
+            return f"<br>{html.escape(T('Podľa správcu balíkov je aktuálna'))}"
+        if tool.get("update_label") == T("Otvoriť stránku") and rsc_toolupdates.https_only(spec.url):
+            url = html.escape(spec.url)
+            return f"<br>{html.escape(T('Novšia verzia: nedá sa zistiť (nainštalované ručne) –'))} <a href=\"{url}\">{url}</a>"
+        return f"<br>{html.escape(T('Novšia verzia: nedá sa zistiť'))}"
+
+    def check_latest(self) -> None:
+        """Tlačidlo Skontrolovať novšie verzie: na pozadí sa opýta správcu balíkov (apt-cache policy, winget upgrade), potichu."""
+        if self.latest_busy or self._closed or any(t.get("pending") for t in self._tools):
+            return
+        specs = [t for t in self._tools if t.get("spec") and t.get("version_text")]
+        entries = [{"name": str(t["name"]), "apt_package": t.get("apt_package"),
+                    "winget_id": t["spec"].winget if t.get("winget_listed") else None} for t in specs]
+        installed = {str(t["name"]): t["version_text"] for t in specs}
+        winget = (ffmpeg_install_command() or [None])[0] if ON_WINDOWS else None
+        stored = Prefs.text("toolMinimumsManifest")
+        self.latest_busy = True
+        self._render(self._tools)
+
+        def work() -> None:
+            try:
+                results = rsc_toolupdates.latest_for(entries, winget)
+            except Exception:  # noqa: BLE001 – kontrola nesmie nechať okno visieť
+                results = {}
+            try:
+                packed = refresh_tool_minimums(stored)
+            except Exception:  # noqa: BLE001
+                packed = None
+            try:
+                self.latestChecked.emit(results, installed, packed)
+            except RuntimeError:
+                pass   # okno už neexistuje
+        threading.Thread(target=work, daemon=True).start()
+
+    def _latest_done(self, results: dict, installed: dict, packed) -> None:
+        self.latest_busy = False
+        changed = store_tool_check(results, installed, packed)
+        self.latest_checked_at, self.latest, self.latest_installed = rsc_toolupdates.parse_latest(Prefs.text("toolLatest"))
+        if self._closed:
+            return
+        if changed:
+            self.fill()   # nové minimá z manifestu: upozornenia „príliš stará verzia“ sa prepočítajú
+        else:
+            self._render(self._tools)
+
     def install_missing(self) -> None:
         offer_packages(self, self.missing, T("všetky funkcie appky"), self.fill)
 
@@ -23987,6 +24131,8 @@ class DependenciesDialog(QDialog):
         self.ffmpeg_button.setEnabled(self.ffmpeg_process is None)
         self.mkv_button.setVisible(ON_WINDOWS and not mkv_tools() and ffmpeg_install_command("MoritzBunkus.MKVToolNix") is not None)
         self.mkv_button.setEnabled(self.mkv_process is None)
+        self.latest_button.setEnabled(not self.latest_busy and not any(t.get("pending") for t in tools) and any(t.get("spec") for t in tools))
+        self.latest_button.setText(T("Kontrolujem novšie verzie…") if self.latest_busy else T("Skontrolovať novšie verzie"))
         fine = all(t["found"] and not t.get("warning") for t in tools)
         intro = QLabel(T("Všetko, čo appka vie využiť, je nainštalované.") if fine else
                        T("Appka funguje aj bez označených nástrojov, len niektoré funkcie budú obmedzené. Príkazy spustite v Termináli a potom dajte Skontrolovať znova."))
@@ -23999,14 +24145,16 @@ class DependenciesDialog(QDialog):
                 state = html.escape(str(tool["found"])) + (
                     f"<br>{html.escape(T('Verzia'))} {html.escape(tool['version_text'])}" if tool.get("version_text")
                     else (f"<br><i>{html.escape(T('zisťujem verziu…'))}</i>" if tool.get("pending") else "")) + (
-                    f"<br>{html.escape(str(tool['warning']))}<br><code>{html.escape(str(tool['hint']))}</code>" if tool.get("warning") else "")
+                    f"<br>{html.escape(str(tool['warning']))}<br><code>{html.escape(str(tool['hint']))}</code>" if tool.get("warning") else "") + self.latest_line(tool)
             else:
                 state = f"{T('chýba')} – <code>{html.escape(str(tool['hint']))}</code>"
             label = QLabel(f"<table><tr><td style='color:{color}; font-size:16pt; padding-right:10px'>{mark}</td>"
                            f"<td><b>{html.escape(str(tool['name']))}</b><br><span style='color:gray'>{html.escape(str(tool['purpose']))}</span><br>{state}</td></tr></table>")
             label.setTextFormat(Qt.TextFormat.RichText)
             label.setWordWrap(True)
-            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+            label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.LinksAccessibleByMouse)
+            label.setOpenExternalLinks(False)
+            label.linkActivated.connect(lambda url: open_external(url) if rsc_toolupdates.https_only(url) else None)
             if tool.get("update_label"):
                 holder = QWidget()
                 column = QVBoxLayout(holder)
@@ -24024,6 +24172,13 @@ class DependenciesDialog(QDialog):
                 self.body.addWidget(holder)
             else:
                 self.body.addWidget(label)
+        if self.latest_checked_at:
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(self.latest_checked_at))
+            note = QLabel(T("Posledná kontrola novších verzií: %s. Pýta sa len správca balíkov, ktorým bol nástroj nainštalovaný; nič sa nesťahuje ani neinštaluje.") % when)
+            note.setWordWrap(True)
+            note.setTextFormat(Qt.TextFormat.PlainText)
+            note.setStyleSheet("color: gray")
+            self.body.addWidget(note)
         more = QLabel(T("Chcete viac? Samostatný program %s prekladá bez internetu.") % '<a href="https://offlinetranslator.app">Perfect Offline Translator</a>')
         more.setTextFormat(Qt.TextFormat.RichText)
         more.setWordWrap(True)
@@ -24850,6 +25005,7 @@ def open_https_link(url: str) -> None:
 
 class MainWindow(QMainWindow):
     updateChecked = Signal(object, bool)
+    toolCheckDone = Signal(object, object, object)   # (výsledky novších verzií, nainštalované verzie, nové minimá z manifestu)
     updateProgress = Signal(int, int)
     updateReady = Signal(object)
     remoteDone = Signal(object)  # dokončenie príkazu na serveri (funkcia, ktorá sa spustí v hlavnom vlákne)
@@ -24863,6 +25019,7 @@ class MainWindow(QMainWindow):
         self.quitting = False
         self.tray: Tray | None = None
         self.updateChecked.connect(self._update_checked)
+        self.toolCheckDone.connect(lambda results, installed, packed: store_tool_check(results, installed, packed))
         self.updateProgress.connect(self._update_progress)
         self.updateReady.connect(self._update_ready)
         self.remoteDone.connect(lambda finish: finish())
@@ -25892,6 +26049,45 @@ class MainWindow(QMainWindow):
             if time.time() - last < 24 * 3600:
                 return
         threading.Thread(target=lambda: self.updateChecked.emit(UpdateCheck.fetch(), manual), daemon=True).start()
+
+    def tool_checks_at_start(self) -> None:
+        """Pri štarte na pozadí a potichu: (1) podpísaný zoznam najnižších bezpečných verzií nástrojov, najviac raz za deň, keď je
+        zapnutá kontrola novej verzie alebo týždenná kontrola nástrojov; (2) novšie verzie nástrojov podľa správcu balíkov, najviac raz
+        za 7 dní a len keď to používateľ v Nastaveniach zapol (predvolene vypnuté). Výsledok sa len uloží, nič sa neukazuje."""
+        weekly = Prefs.flag("weeklyToolCheck") and rsc_toolupdates.weekly_due(self._setting_float("lastToolCheck"), time.time())
+        daily = (Prefs.flag("checkForUpdates") or Prefs.flag("weeklyToolCheck")) \
+            and rsc_toolupdates.weekly_due(self._setting_float("lastMinimumsCheck"), time.time(), 24 * 3600) \
+            and rsc_toolupdates.weekly_due(self._setting_float("lastMinimumsAttempt"), time.time(), 6 * 3600)   # po neúspechu aspoň 6 h pokoj
+        if not weekly and not daily:
+            return
+        if daily or weekly:
+            self.settings.setValue("lastMinimumsAttempt", time.time())
+        winget = (ffmpeg_install_command() or [None])[0] if ON_WINDOWS and weekly else None
+        stored = Prefs.text("toolMinimumsManifest")
+
+        def work() -> None:
+            results, installed, packed = {}, {}, None
+            try:
+                if weekly:
+                    results, installed = rsc_toolupdates.check_installed_latest(tool_check_items(), winget)
+            except Exception:  # noqa: BLE001
+                results, installed = {}, {}
+            try:
+                if daily or weekly:
+                    packed = refresh_tool_minimums(stored)
+            except Exception:  # noqa: BLE001
+                packed = None
+            try:
+                self.toolCheckDone.emit(results, installed, packed)
+            except RuntimeError:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _setting_float(self, key: str) -> float:
+        try:
+            return float(self.settings.value(key, 0) or 0)
+        except (TypeError, ValueError):
+            return 0.0
 
     def _update_checked(self, version, manual: bool) -> None:
         if version is None:
@@ -28316,10 +28512,13 @@ def main() -> int:
             if WINDOWS:
                 WINDOWS[0].show_window()
         notifier.activated.connect(lambda *_: raised())
+    load_tool_minimums()   # najnižšie bezpečné verzie nástrojov z uloženého podpísaného manifestu (podpis sa overí znova)
     if "--screenshot" not in sys.argv:
         window.apply_tray()
         # Najviac raz denne, potichu; ozve sa len pri novšej verzii (dá sa vypnúť v Nastaveniach).
         QTimer.singleShot(3000, lambda: WINDOWS and WINDOWS[0].check_updates(manual=False))
+        # Najviac raz za 7 dní (len keď to používateľ zapol) a raz za deň podpísaný zoznam minimálnych verzií; na pozadí a potichu.
+        QTimer.singleShot(20000, lambda: WINDOWS and WINDOWS[0].tool_checks_at_start())
         # Ručná kópia vedľa novšieho balíka z apt: ponúkne jej odstránenie.
         QTimer.singleShot(1500, lambda: WINDOWS and DuplicateInstall.offer(WINDOWS[0]))
         # Aktualizácia cez apt počas behu: raz za 15 minút pozrie verziu na disku (len pri viditeľnom okne).

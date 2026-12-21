@@ -15,6 +15,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
     private let overwriteToggle = NSButton(checkboxWithTitle: L("Pred prepísaním súborov v cieli sa opýtať"), target: nil, action: nil)
     private let confirmToggle = NSButton(checkboxWithTitle: L("Pred použitím uloženého hesla žiadať Touch ID alebo heslo k Macu"), target: nil, action: nil)
     private let updateToggle = NSButton(checkboxWithTitle: L("Raz denne skontrolovať, či vyšla nová verzia"), target: nil, action: nil)
+    private let toolCheckToggle = NSButton(checkboxWithTitle: L("Raz týždenne skontrolovať novšie verzie nástrojov"), target: nil, action: nil)
     private let toolsButton = NSButton(title: L("Pomocné nástroje…"), target: nil, action: nil)
     private let savePasswordsToggle = NSButton(checkboxWithTitle: L("Ukladať heslá k serverom do Kľúčenky"), target: nil, action: nil)
     private let machinePolicyLabel = NSTextField(labelWithString: "")
@@ -162,7 +163,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
         updateToggle.target = self
         updateToggle.action = #selector(updateToggled)
         updateToggle.state = Preferences.checkForUpdates ? .on : .off
-        updateToggle.toolTip = L("Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov.")
+        updateToggle.toolTip = L("Pri štarte, najviac raz za deň, sa appka spýta GitHubu na číslo posledného vydania. Neposiela pri tom nič o vás ani o vašich súboroch (GitHub vidí len vašu IP adresu, ako pri návšteve stránky) a nič sama nesťahuje. Je to jej jediné spojenie mimo vašich serverov. Jediná výnimka: raz za deň si z toho istého vydania na GitHube stiahne aj malý podpísaný manifest aktualizácie (súbory .json a .sig) s najnižšími bezpečnými verziami nástrojov; je to zoznam, nie program.")
+
+        toolCheckToggle.target = self
+        toolCheckToggle.action = #selector(toolCheckToggled)
+        toolCheckToggle.state = ToolLatest.weeklyEnabled ? .on : .off
+        toolCheckToggle.toolTip = L("Predvolene vypnuté. Raz za 7 dní, pri štarte a na pozadí, sa appka spýta len Homebrew, či má niektorý pomocný nástroj novšiu verziu, a stiahne podpísaný zoznam najnižších bezpečných verzií z vydania na GitHube. Nič sa nesťahuje ani neinštaluje; výsledok sa ukáže potichu v Pomocných nástrojoch.")
 
         toolsButton.target = self
         toolsButton.action = #selector(toolsTapped)
@@ -269,7 +275,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
             return holder
         }
 
-        let general = page(column([iconToggle, note, quitToggle, languageRow, updateToggle, toolsButton, version], notes: [note]))
+        let general = page(column([iconToggle, note, quitToggle, languageRow, updateToggle, toolCheckToggle, toolsButton, version], notes: [note]))
         let looks = page(column([appearanceRow, themeRow, customBox]))
         let startNote = NSTextField(wrappingLabelWithString: L("Použije sa pri spustení a keď disk s otvoreným priečinkom zmizne (napr. po vytiahnutí USB kľúča)."))
         startNote.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
@@ -659,6 +665,10 @@ final class SettingsWindowController: NSObject, NSWindowDelegate, NSTabViewDeleg
 
     @objc private func updateToggled() {
         Preferences.checkForUpdates = updateToggle.state == .on
+    }
+
+    @objc private func toolCheckToggled() {
+        ToolLatest.weeklyEnabled = toolCheckToggle.state == .on
     }
 
     @objc private func busyChosen() {

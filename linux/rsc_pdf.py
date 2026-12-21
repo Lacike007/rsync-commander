@@ -30,6 +30,8 @@ import threading
 import time
 from typing import Callable
 
+import rsc_toolupdates
+
 T: Callable[[str], str] = lambda text: text  # noqa: E731
 
 # Angličtina pre rscc (okno Qt má vlastný slovník EN v rsync_commander.py, ten istý obsah); pdf_selftest hlási text bez prekladu.
@@ -55,6 +57,7 @@ EN_TEXTS = {
     "Priečinok sa nepodarilo vytvoriť.": "The folder could not be created.",
     "Ghostscript %s je príliš starý (treba %s alebo novší). Aktualizujte ho.": "Ghostscript %s is too old (%s or newer is required). Please update it.",
     "Súbor nie je PDF.": "The file is not a PDF.",
+    "Ghostscript %s je pod odporúčanou najnižšou verziou %s. Aktualizujte ho.": "Ghostscript %s is below the recommended minimum version %s. Please update it.",
     "Na zmenšenie PDF treba Ghostscript. Nainštalujete ho príkazom:\n\n%s": "Reducing a PDF needs Ghostscript. Install it with this command:\n\n%s",
     "„%s“ nie je číslo strany ani rozsah (napríklad 1-3,7).": "“%s” is not a page number or a range (for example 1-3,7).",
     "Strana %d v dokumente nie je – dokument má strán: %d.": "Page %d is not in the document – the document has %d pages.",
@@ -870,12 +873,27 @@ GS_DISTRO_MINIMUM = (9, 55)
 GS_DISTRO_PATHS = ("/usr/bin/gs",)   # balík distribúcie na Linuxe: opravy sa tam spätne portujú, preto stačí staršie číslo
 
 
-def ghostscript_minimum(tool: str, linux: bool | None = None) -> tuple[int, ...]:
-    """Linux: gs z balíka distribúcie (/usr/bin/gs) od 9.55 (LTS distribúcie opravy preberajú); inde (Homebrew, MacPorts,
-    Windows, /usr/local, domovský priečinok) od 10.03.1."""
+def is_distro_ghostscript(tool: str, linux: bool | None = None) -> bool:
     if linux is None:
         linux = sys.platform.startswith("linux")
-    return GS_DISTRO_MINIMUM if linux and tool in GS_DISTRO_PATHS else GS_MINIMUM
+    return linux and tool in GS_DISTRO_PATHS
+
+
+def ghostscript_builtin_minimum(tool: str, linux: bool | None = None) -> tuple[int, ...]:
+    """Zabudované minimum (dolná hranica): Linux: gs z balíka distribúcie (/usr/bin/gs) od 9.55 (LTS distribúcie opravy preberajú);
+    inde (Homebrew, MacPorts, Windows, /usr/local, domovský priečinok) od 10.03.1."""
+    return GS_DISTRO_MINIMUM if is_distro_ghostscript(tool, linux) else GS_MINIMUM
+
+
+def ghostscript_minimum(tool: str, linux: bool | None = None) -> tuple[int, ...]:
+    """Minimum, pod ktorým sa nepracuje: zabudované; podpísaný manifest vydania ho môže len zvýšiť, a len s block=true (inak je to
+    len upozornenie v Pomocných nástrojoch). Pri gs z distribúcie sa zoznam z manifestu nepoužije (opravy sa tam spätne portujú)."""
+    builtin = ghostscript_builtin_minimum(tool, linux)
+    if is_distro_ghostscript(tool, linux):
+        return builtin
+    return rsc_toolupdates.blocking_minimum("ghostscript", builtin)
+
+
 _GS_VERSIONS: dict[tuple, tuple[int, ...]] = {}
 
 
@@ -908,8 +926,9 @@ def ghostscript_check_version(tool: str) -> None:
     version = ghostscript_version(tool)
     minimum = ghostscript_minimum(tool)
     if version < minimum:
+        needed = "10.03.1" if minimum == GS_MINIMUM else ("9.55" if minimum == GS_DISTRO_MINIMUM else ".".join(str(n) for n in minimum))
         raise RuntimeError(T("Ghostscript %s je príliš starý (treba %s alebo novší). Aktualizujte ho.")
-                           % (".".join(str(n) for n in version) if version else "?", "10.03.1" if minimum == GS_MINIMUM else "9.55"))
+                           % (".".join(str(n) for n in version) if version else "?", needed))
 
 
 def ghostscript_note(tool: str) -> str:
@@ -917,6 +936,13 @@ def ghostscript_note(tool: str) -> str:
     version = ghostscript_version(tool)
     if version and version < GS_MINIMUM and version >= ghostscript_minimum(tool):
         return T("Použil sa systémový Ghostscript %s. Odporúčame novší (10.03.1 alebo vyšší) – je bezpečnejší.") % ".".join(str(n) for n in version)
+    if version and tool not in GS_DISTRO_PATHS:
+        # Podpísaný manifest vydania zvýšil minimum, ale bez zákazu (block): upozornenie raz za beh appky.
+        entry = rsc_toolupdates.session_warning("ghostscript", version, GS_MINIMUM)
+        if entry is not None:
+            reason = rsc_toolupdates.reason_text(entry, "sk" if T("Súbor nie je PDF.") == "Súbor nie je PDF." else "en")
+            return (T("Ghostscript %s je pod odporúčanou najnižšou verziou %s. Aktualizujte ho.")
+                    % (".".join(str(n) for n in version), ".".join(str(n) for n in entry.version)) + (" " + reason if reason else ""))
     return ""
 
 

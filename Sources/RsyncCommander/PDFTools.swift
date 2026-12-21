@@ -550,9 +550,14 @@ enum PDFTools {
     static let ghostscriptMinimum = [10, 3, 1]
     static func checkGhostscriptVersion(_ tool: String) throws {
         let version = toolVersion(tool, environment: ghostscriptEnvironment())
-        if versionLess(version, ghostscriptMinimum) {
+        // Podpísaný manifest vydania môže minimum len zvýšiť, a len s block=true (inak je to len upozornenie v Pomocných nástrojoch).
+        let minimum = ToolMinimums.blockingMinimum(toolName: "Ghostscript", builtin: ghostscriptMinimum)
+        if versionLess(version, minimum) {
             let shown = version.isEmpty ? "?" : version.map(String.init).joined(separator: ".")
-            throw Failure(message: L("Ghostscript \(shown) je príliš starý (treba 10.03.1 alebo novší). Aktualizujte ho."))
+            if minimum == ghostscriptMinimum {
+                throw Failure(message: L("Ghostscript \(shown) je príliš starý (treba 10.03.1 alebo novší). Aktualizujte ho."))
+            }
+            throw Failure(message: L("Ghostscript \(shown) je príliš starý (treba \(minimum.map(String.init).joined(separator: ".")) alebo novší). Aktualizujte ho."))
         }
     }
 

@@ -1178,6 +1178,27 @@ password window; Windows: in a console window). Nothing updates by itself. A too
 **Open Page** instead, which opens its download page. The tools bundled with the Windows installer (rsync, ssh)
 are updated together with the app.
 
+**Check for Newer Versions** (button in Helper Tools) asks only the package manager each tool was installed with
+whether a newer version exists – Homebrew on macOS (`brew outdated`, from its local lists, without `brew update`),
+apt on Linux (`apt-cache policy`, from the local package lists; no root, no `apt update`), winget on Windows
+(`winget upgrade`). Nothing is downloaded or installed; the result appears quietly under the tool as *A newer
+version is available: X*. For a tool installed by hand the version cannot be determined – the row says so and shows
+the tool's download page. The result is stored with the version it was checked for, so it disappears once you update.
+**Settings → Check for newer tool versions once a week** (off by default) does the same check in the background at
+most once every 7 days when the app starts; it never shows a pop-up.
+
+**Lowest safe versions.** The app has a built-in minimum for some tools (Ghostscript 10.03.1, rclone 1.65). Each
+release may additionally carry a short list of higher minimums inside its signed update manifest
+(`rsync-commander-update.json`, Ed25519 signature). The app reads it only when the signature verifies, validates it
+strictly and takes the higher of the two – a manifest can only raise a minimum, never lower it. A tool below the
+raised minimum is flagged in Helper Tools with the reason; for tools that open files from untrusted sources
+(Ghostscript, qpdf, ffmpeg, MKVToolNix, 7-Zip, LibreOffice, tesseract) a release can also make the app refuse to use
+it (where the app already refuses a too-old Ghostscript, it uses the raised number). The manifest is fetched from the
+latest release on GitHub at most once a day – when *Check once a day for a new version* or the weekly tool check is
+on, and whenever you press **Check for Newer Versions** – and kept locally (its signature is checked again every time
+it is loaded). Older app versions ignore the extra field. Models (speech-to-text, translation) are never updated
+automatically and no "newer model" check exists.
+
 ## Rename several items at once
 
 1. Select the items and choose **Tools → Batch Rename…** (`⇧⌘R`).
@@ -1386,6 +1407,8 @@ window offers **Open Release Page**, **Later** or **Skip This Version**; the app
 downloads or installs anything by itself. To check right away use **Check for Updates…** in
 the app menu or the menu bar icon's menu. The daily check can be turned off in
 **Settings → General → Check once a day whether a new version is out**.
+
+Besides the release number, the same daily check also downloads the small signed update manifest (`rsync-commander-update.json` and its `.sig`, a few kilobytes) from the same GitHub release. It is a list, not a program: the app verifies its signature and takes the lowest safe versions of the helper tools from it (see [Helper tools](#helper-tools)). Nothing else is downloaded.
 
 On Windows and on Linux installed from the apt repository the window also has **Update Now**.
 Windows downloads the signed installer and verifies it; Linux installs the new version through apt

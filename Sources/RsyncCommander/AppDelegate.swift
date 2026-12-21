@@ -45,6 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     var openedWithFiles = CommandLine.arguments.dropFirst().contains { !$0.hasPrefix("-") && FileManager.default.fileExists(atPath: $0) }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ToolMinimums.load()   // najnižšie bezpečné verzie z podpísaného manifestu, uloženého pri poslednej kontrole (podpis sa overí znova)
         TimeMachine.startWatching()
         RsyncJob.cleanupInBackground = true
         Preferences.applyAppearance()
@@ -78,6 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             self?.askAboutBackgroundOnce()
             Dependencies.checkAtFirstLaunch()
             UpdateCheck.checkAtLaunch()
+            // Potichu na pozadí: raz za deň podpísaný zoznam najnižších verzií nástrojov, raz za 7 dní (len ak to používateľ zapol) novšie verzie.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 18) { ToolLatest.runAtLaunch() }
             Tips.openDeferredFeatures()   // „Vybrať funkcie…“ z poslednej karty tipov: až po ostatných úvodných oknách
         }
         // Naplánované prenosy: appka ich spúšťa sama, kým beží.

@@ -274,6 +274,7 @@ enum ToolUpdates {
         setenv("GS_OPTIONS", "-dSAFER", 1)
         check("GS_OPTIONS is not passed to gs", installedVersion(gs, path: envTool) == [10, 5, 0])
         unsetenv("GS_OPTIONS")
+        selfTestNewer(check)
         print(failed == 0 ? "all passed" : "\(failed) failed")
         return failed == 0
     }

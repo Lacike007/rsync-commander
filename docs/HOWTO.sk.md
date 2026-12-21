@@ -1154,6 +1154,26 @@ heslo; Windows: v okne konzoly). Nič sa neaktualizuje samo. Ručne nainštalova
 stránku**, ktorá otvorí jeho stránku na stiahnutie. Nástroje pribalené k Windows inštalátoru (rsync, ssh) sa aktualizujú
 spolu s appkou.
 
+**Skontrolovať novšie verzie** (tlačidlo v Pomocných nástrojoch) sa pýta len správcu balíkov, ktorým bol nástroj
+nainštalovaný, či existuje novšia verzia – Homebrew na macOS (`brew outdated`, z jeho lokálnych zoznamov, bez `brew
+update`), apt na Linuxe (`apt-cache policy`, z lokálnych zoznamov balíkov; bez roota a bez `apt update`), winget na
+Windowse (`winget upgrade`). Nič sa nesťahuje ani neinštaluje; výsledok sa potichu objaví pod nástrojom ako *Je novšia
+verzia X*. Pri ručne nainštalovanom nástroji sa to zistiť nedá – riadok to povie a ukáže stránku nástroja. Výsledok sa
+ukladá spolu s verziou, pre ktorú platí, takže po aktualizácii zmizne. **Nastavenia → Raz týždenne skontrolovať
+novšie verzie nástrojov** (predvolene vypnuté) spraví tú istú kontrolu na pozadí najviac raz za 7 dní pri štarte appky
+a nikdy nevyskakuje okno.
+
+**Najnižšie bezpečné verzie.** Appka má pri niektorých nástrojoch zabudované minimum (Ghostscript 10.03.1, rclone
+1.65). Každé vydanie môže v podpísanom manifeste aktualizácie (`rsync-commander-update.json`, podpis Ed25519) niesť
+navyše krátky zoznam vyšších minimálnych verzií. Appka ho číta len keď podpis sedí, prísne ho overí a platí vyššie z
+oboch čísel – manifest minimum len zvýši, nikdy nezníži. Nástroj pod zvýšeným minimom sa v Pomocných nástrojoch označí
+aj s dôvodom; pri nástrojoch, čo otvárajú súbory z nedôveryhodných zdrojov (Ghostscript, qpdf, ffmpeg, MKVToolNix,
+7-Zip, LibreOffice, tesseract), môže vydanie aj zakázať ich použitie (kde appka už dnes odmieta príliš starý
+Ghostscript, použije zvýšené číslo). Manifest sa sťahuje z posledného vydania na GitHube najviac raz za deň – keď je
+zapnuté *Raz denne skontrolovať, či vyšla nová verzia* alebo týždenná kontrola nástrojov, a vždy po stlačení
+**Skontrolovať novšie verzie** – a ukladá sa lokálne (podpis sa pri každom načítaní overí znova). Staršie verzie appky
+pridané pole ignorujú. Modely (prepis reči, preklad) sa nikdy neaktualizujú samy a kontrola „novšieho modelu“ neexistuje.
+
 ## Premenovať viac položiek naraz
 
 1. Označte položky a zvoľte **Nástroje → Hromadne premenovať…** (`⇧⌘R`).
@@ -1356,6 +1376,8 @@ ponúkne **Otvoriť stránku vydania**, **Neskôr** alebo **Preskočiť túto ve
 nikdy nič nesťahuje ani neinštaluje. Hneď to skontrolujete cez **Skontrolovať
 aktualizácie…** v menu appky alebo v menu ikony v lište. Dennú kontrolu vypnete v
 **Nastavenia → Všeobecné → Raz denne skontrolovať, či vyšla nová verzia**.
+
+Okrem čísla vydania táto denná kontrola stiahne z toho istého vydania na GitHube aj malý podpísaný manifest aktualizácie (`rsync-commander-update.json` a jeho `.sig`, pár kilobajtov). Je to zoznam, nie program: appka overí jeho podpis a berie z neho najnižšie bezpečné verzie pomocných nástrojov (pozri [Pomocné nástroje](#pomocné-nástroje)). Nič iné sa nesťahuje.
 
 Na Windowse a na Linuxe nainštalovanom z apt repozitára je v okne aj **Aktualizovať teraz**.
 Windows stiahne podpísaný inštalátor a overí ho; Linux nainštaluje novú verziu cez apt (systém
