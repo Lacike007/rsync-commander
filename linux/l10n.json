@@ -2352,7 +2352,7 @@
 "Používa ho: %@": "Utilisé par : %@",
 "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Le disque ne peut pas être éjecté car il est en cours d’utilisation.",
 "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez.",
-"Používa ho: %s": "Utilisé par : %s"
+"Používa ho: %@": "Utilisé par : %@"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4707,7 +4707,7 @@
 "Používa ho: %@": "Lo está usando: %@",
 "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "El disco no se puede expulsar porque se está usando.",
 "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo.",
-"Používa ho: %s": "Lo usa: %s"
+"Používa ho: %@": "Lo usa: %@"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -7062,7 +7062,7 @@
 "Používa ho: %@": "Používá ho: %@",
 "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Disk nelze vysunout, protože se s ním právě pracuje.",
 "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu.",
-"Používa ho: %s": "Používá ho: %s"
+"Používa ho: %@": "Používá ho: %@"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -9417,6 +9417,6 @@
 "Používa ho: %@": "Używa go: %@",
 "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Nie można wysunąć dysku, bo właśnie jest używany.",
 "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zamknij to, co masz otwarte z dysku, lub zakończ tę aplikację i spróbuj ponownie.",
-"Používa ho: %s": "Używa go: %s"
+"Používa ho: %@": "Używa go: %@"
 }
 }

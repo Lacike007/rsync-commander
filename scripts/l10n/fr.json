@@ -2634,5 +2634,5 @@
  "Používa ho: %@": "Utilisé par : %@",
  "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Le disque ne peut pas être éjecté car il est en cours d’utilisation.",
  "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez.",
- "Používa ho: %s": "Utilisé par : %s"
+ "Používa ho: %@": "Utilisé par : %@"
 }

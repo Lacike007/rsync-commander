@@ -2129,7 +2129,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     func eject(volumePath: String, name: String) {
         // Najprv sa zistí, či na tom istom fyzickom disku nie sú ďalšie zväzky (diskutil, mimo hlavného vlákna).
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let siblings = EjectGroup.siblings(of: volumePath, in: EjectGroup.discover())
+            let first = EjectGroup.discover()
+            let siblings = EjectGroup.siblings(of: volumePath, in: first)
+            let clicked = first.first(where: { $0.mount == volumePath })  // zväzok, ktorý používateľ videl pri prvom zistení
             DispatchQueue.main.async {
                 guard let self else { return }
                 if siblings.isEmpty { self.ejectOne(volumePath: volumePath, name: name); return }
@@ -2137,7 +2139,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 let known = EjectGroup.Volume(mount: volumePath, name: name, bsd: "", whole: "")
                 let busy = EjectGroup.busyNames(siblings + [known], taskPaths: self.taskPaths?() ?? []) { NetworkVolumes.isUsed($0, by: $1) }
                 if !busy.isEmpty { self.showEjectBusy(busy); return }
-                self.askEjectAll(volumePath: volumePath, name: name, siblings: siblings)
+                self.askEjectAll(volumePath: volumePath, name: name, clicked: clicked, siblings: siblings)
             }
         }
     }
@@ -2154,7 +2156,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }
 
     /// Zoznam ostatných zväzkov toho istého disku a otázka: vysunúť všetky, len tento, alebo nič.
-    private func askEjectAll(volumePath: String, name: String, siblings: [EjectGroup.Volume]) {
+    private func askEjectAll(volumePath: String, name: String, clicked: EjectGroup.Volume?, siblings: [EjectGroup.Volume]) {
         guard let window else { ejectOne(volumePath: volumePath, name: name); return }
         let alert = NSAlert()
         alert.messageText = L("Na tom istom disku sú ďalšie zväzky")
@@ -2165,7 +2167,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         alert.beginKeyedSheet(for: window) { [weak self] response in
             guard let self else { return }
             switch response {
-            case .alertFirstButtonReturn: self.ejectAll(volumePath: volumePath, name: name, siblings: siblings)
+            case .alertFirstButtonReturn: self.ejectAll(volumePath: volumePath, name: name, clicked: clicked, siblings: siblings)
             case .alertSecondButtonReturn: self.ejectOne(volumePath: volumePath, name: name)
             default: break
             }
@@ -2173,7 +2175,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     }
 
     /// Odpojí všetky zväzky disku (bez sily) a vysunie ho; zväzok, ktorý sa nedá odpojiť, sa pomenuje.
-    private func ejectAll(volumePath: String, name: String, siblings: [EjectGroup.Volume]) {
+    private func ejectAll(volumePath: String, name: String, clicked: EjectGroup.Volume?, siblings: [EjectGroup.Volume]) {
         // Sieťové zväzky sa sem nedostanú (EjectGroup.eligible), takže tracker sa netýka súrodencov.
         let paths = [volumePath] + siblings.map { $0.mount }
         for p in paths { NotificationCenter.default.post(name: FilePane.volumeEjecting, object: p) }
@@ -2181,8 +2183,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             // Po potvrdení sa všetko zistí znova: zoznam musí byť presne ten, ktorý používateľ potvrdil (inak sa nevysunie nič).
             let now = EjectGroup.discover()
+            // Kliknutý zväzok sa porovná s tým z prvého zistenia (iný bsd/disk = zmena); vysúva sa podľa čerstvého zoznamu.
             guard let known = now.first(where: { $0.mount == volumePath }), !known.bsd.isEmpty,
-                  EjectGroup.sameGroup(confirmed: [known] + siblings, now: now) else {
+                  let clicked, EjectGroup.sameGroup(confirmed: [clicked] + siblings, now: now) else {
                 DispatchQueue.main.async {
                     guard let self else { return }
                     self.flashFooter(L("Disk sa nepodarilo vysunúť"))
@@ -2195,11 +2198,12 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 }
                 return
             }
-            let outcome = EjectGroup.heldBefore([known] + siblings) ?? EjectGroup.ejectAll([known] + siblings, run: EjectGroup.realRun)
+            let fresh = [known] + EjectGroup.siblings(of: volumePath, in: now)
+            let outcome = EjectGroup.heldBefore(fresh) ?? EjectGroup.ejectAll(fresh, run: EjectGroup.realRun)
             // Kto disk drží: diskutil povie jeden program, lsof doplní ďalšie (len procesy tohto používateľa).
             var users = outcome.users
             if !outcome.ok {
-                let held = outcome.busy.isEmpty ? [known] + siblings : ([known] + siblings).filter { outcome.busy.contains($0.name) }
+                let held = outcome.busy.isEmpty ? fresh : fresh.filter { outcome.busy.contains($0.name) }
                 for app in EjectGroup.users(of: held.map { $0.mount }) where !users.contains(app) { users.append(app) }
             }
             DispatchQueue.main.async {
