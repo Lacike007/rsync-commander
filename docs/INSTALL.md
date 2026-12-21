@@ -196,8 +196,46 @@ in Settings. Settings are in `~/.config/rsync-commander`, logs in `~/.local/stat
 
 **For the maintainer:** `./scripts/linux/package.sh` builds the `.deb` and `.tar.gz` into `dist/`
 (GitHub Actions also uploads them as the `rsync-commander-linux-packages` artifact), and
+`./scripts/linux/appimage.sh` builds the AppImage (needs the pinned type-2 runtime and a relocatable Python, see the header of the script; GitHub Actions builds it once the Python pin is filled in), and
 `./scripts/linux/apt-repo.sh --publish` builds and publishes the apt repository (the signing key is in
 `~/.config/rsync-commander-release/gnupg`).
+
+## AppImage (Linux x86_64)
+
+One file that brings its own Python and Qt (PySide6), so it does not depend on the Python or Qt packages of your
+distribution. Download `rsync-commander-<version>-linux-x86_64.AppImage` from the
+[releases page](https://github.com/Lacike007/rsync-commander/releases/latest), then:
+
+```sh
+chmod +x rsync-commander-<version>-linux-x86_64.AppImage
+./rsync-commander-<version>-linux-x86_64.AppImage
+```
+
+The terminal command is in the same file: `./rsync-commander-<version>-linux-x86_64.AppImage --rscc --help`
+(or make a symlink named `rscc` to it).
+
+**What it takes from your system** (it is not inside the file):
+
+- `rsync` and `ssh` (`openssh-client`), and the other helper tools of the app (bsdtar, 7z, pdfunite, …) from the `PATH`,
+  exactly as in the other packages;
+- glibc 2.38 or newer (Ubuntu 24.04+, Debian 13+, Fedora 39+) and libcurl – the same baseline as the engine in the `.deb`;
+- **FUSE** to mount the image: `libfuse2` (Ubuntu 22.04+: `sudo apt install libfuse2t64`) or FUSE 3 – the current runtime
+  works with both. Without FUSE start it with `--appimage-extract-and-run` (the file unpacks itself to a temporary
+  folder, needs ~400 MB there and does not work if that folder is mounted `noexec`);
+- the system libraries Qt always needs: OpenGL/EGL, fontconfig, libxkbcommon, and on X11 `libxcb-cursor0` (`sudo apt install
+  libxcb-cursor0`); on Wayland the Wayland client libraries.
+  After unpacking with `--appimage-extract`, `squashfs-root/AppRun --check-libs` lists missing libraries.
+
+**Settings** stay in the usual places (`~/.config/rsync-commander`, logs in `~/.local/state/rsynccommander`), so you can
+switch between the AppImage, the `.deb` and the tar.gz without losing anything. The file does not install itself:
+there is no menu entry until a tool such as AppImageLauncher or your file manager's "Integrate" adds one.
+
+**Updating:** Help → Check for Updates… tells you about a new version and opens the release page; download the new file
+and replace the old one (the app does not replace itself). **Removing:** delete the file (settings can stay or be
+removed from the two folders above).
+
+Only the x86_64 build exists. The image is not signed; check the SHA-256 in the release notes. What is inside is listed
+in `usr/share/doc/rsync-commander/THIRD-PARTY-NOTICES.txt` (`--appimage-extract` unpacks it).
 
 ## Portable version (Windows and Linux)
 

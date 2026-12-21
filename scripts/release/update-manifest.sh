@@ -37,6 +37,10 @@ if arm64 == "1":
     names.update({"windows-arm64": f"rsync-commander-{version}-windows-arm64-setup.exe",
                   "windows-arm64-portable": f"rsync-commander-{version}-windows-arm64-portable.zip",
                   "windows-arm64-cli-portable": f"rsync-commander-{version}-windows-arm64-cli-portable.zip"})
+# AppImage (Linux): do manifestu ide, len keď je vo vydaní (zostavuje sa v CI, až keď je pripnutý Python).
+appimage = f"rsync-commander-{version}-linux-x86_64.AppImage"
+if os.path.isfile(f"{folder}/{appimage}"):
+    names["appimage"] = appimage
 missing = [name for name in names.values() if not os.path.isfile(f"{folder}/{name}")]
 if missing:
     # get.sh od 2.8 bez podpísaného súčtu inštaláciu odmietne – manifest musí pokryť všetky súbory.

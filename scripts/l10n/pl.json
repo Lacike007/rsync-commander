@@ -270,6 +270,7 @@
  "Máte verziu %@. Aktualizovať teraz stiahne inštalátor z GitHubu, overí jeho podpis, nainštaluje ho a Rsync Commander znova spustí.": "Masz wersję %@. Aktualizuj teraz pobiera instalator z GitHub, sprawdza jego podpis, instaluje go i ponownie uruchamia Rsync Commander.",
  "Máte verziu %@. Appka nič nesťahuje sama – otvorí stránku vydania v prehliadači, kde nájdete zip aj jeho kontrolný súčet.": "Masz wersję %@. Aplikacja sama niczego nie pobiera – otwiera stronę wydania w przeglądarce, gdzie znajdziesz plik zip i jego sumę kontrolną.",
  "Máte verziu %@. Appka nič nesťahuje sama – otvorí stránku vydania v prehliadači.": "Masz wersję %@. Aplikacja sama niczego nie pobiera – otwiera stronę wydania w przeglądarce.",
+ "Máte verziu %@. Stiahnite nový súbor AppImage zo stránky vydania a nahraďte ním súbor, z ktorého appka beží. Nastavenia ostanú.": "Masz wersję %@. Pobierz nowy plik AppImage ze strony wydania i zastąp nim plik, z którego działa aplikacja. Ustawienia zostaną zachowane.",
  "Môj príklad: dátum na začiatok": "Mój przykład: najpierw data",
  "Na %@ treba balík %@": "%@ wymaga pakietu %@",
  "Na Windowse sa dajú pripojiť zdieľané priečinky SMB (Windows, NAS). Pre AFP alebo NFS použite SSH.": "W systemie Windows można podłączać udziały SMB (Windows, NAS). Dla AFP lub NFS użyj SSH.",

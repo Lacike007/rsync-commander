@@ -225,3 +225,42 @@ def child_environment(env: dict) -> dict:
 def _forget() -> None:
     """Len pre testy: zabudne zistený koreň (ďalšie volanie ho zistí znova)."""
     _cache.clear()
+
+
+# --- Druh balíka (ako sa appka dostala do počítača) ---------------------------------------------------------------
+# AppImage: spúšťač AppRun nastaví APPDIR (priečinok pripojeného obrazu) a runtime APPIMAGE (cesta k súboru .AppImage).
+# Premenné samotné nestačia (zdedené z cudzieho procesu by klamali): AppImage je to len vtedy, keď skripty appky
+# naozaj ležia v APPDIR a APPIMAGE je existujúci súbor.
+APPIMAGE_VARIABLES = ("APPIMAGE", "APPDIR", "ARGV0", "OWD")
+
+
+def package_kind(here: Path | None = None, environ=None, flatpak_info: str = "/.flatpak-info") -> str:
+    """"flatpak", "appimage", "portable", "deb" (skripty v /usr/lib/rsync-commander) alebo "manual" (ostatné)."""
+    environ = os.environ if environ is None else environ
+    here = Path(os.path.realpath(here if here is not None else Path(__file__).parent))
+    if os.path.exists(flatpak_info):
+        return "flatpak"
+    appdir, image = environ.get("APPDIR", ""), environ.get("APPIMAGE", "")
+    if appdir and image and os.path.isabs(appdir) and os.path.isabs(image) and os.path.isfile(image):
+        root = Path(os.path.realpath(appdir))
+        if here == root or root in here.parents:
+            return "appimage"
+    if portable():
+        return "portable"
+    if here == Path("/usr/lib/rsync-commander"):
+        return "deb"
+    return "manual"
+
+
+def appimage_file(environ=None) -> str | None:
+    """Cesta k súboru .AppImage, z ktorého appka beží (len keď package_kind() == "appimage")."""
+    environ = os.environ if environ is None else environ
+    return environ.get("APPIMAGE") or None
+
+
+def forget_appimage_variables(environ=None) -> None:
+    """Odstráni premenné AppImage z prostredia: podprocesy (rsync, ssh, terminál, prehliadač, ďalšie appky) ich nezdedia.
+    Volá sa po tom, čo si appka druh balíka zistila a zapamätala."""
+    environ = os.environ if environ is None else environ
+    for name in APPIMAGE_VARIABLES:
+        environ.pop(name, None)

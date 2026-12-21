@@ -109,6 +109,8 @@ funcionan aunque reciba otra letra de unidad. La primera vez, SmartScreen de Win
 firmado (Más información → Ejecutar de todas formas). El zip para Mac ya funciona desde cualquier lugar. Solo para la terminal (rscc con sus dos paneles, sin ventana), más pequeño: `…-windows-x64-cli-portable.zip` y `…-linux-x86_64-cli-portable.tar.gz`. Detalles:
 `portable.txt` en el archivo.
 
+**AppImage** (Linux x86_64, un solo archivo, con su propio Python y Qt): `chmod +x rsync-commander-<versión>-linux-x86_64.AppImage && ./rsync-commander-<versión>-linux-x86_64.AppImage` – necesita rsync y ssh del sistema y FUSE (o `--appimage-extract-and-run`); véase [docs/INSTALL.md](docs/INSTALL.md#appimage-linux-x86_64).
+
 Más información: **[docs/INSTALL.md](docs/INSTALL.md)** – requisitos, otras distribuciones de Linux, compilación desde el código fuente.
 
 ## Documentación
