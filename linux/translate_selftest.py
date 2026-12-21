@@ -795,6 +795,127 @@ _, out = run_job(server, d4 / "notes.epub")
 page = members_of(out)["OEBPS/toc.xhtml"].decode()
 check('id="np-8">T:CHAPTER 3. The Inn.</a>' in page and "<li>\n  <a" in page, f"epub: preklad položky obsahu ostane v odkaze ({page[-120:]})")
 
+# ---------------------------------------------------------------- rscc translate-serve (protokol JSON riadkov pre appku na macOS)
+class Sink(io.StringIO):
+    """Výstup jadra: každý riadok je udalosť."""
+    def __init__(self) -> None:
+        super().__init__()
+        self.events: list[dict] = []
+        self.gate = threading.Lock()
+
+    def write(self, text: str) -> int:
+        with self.gate:
+            for line in text.splitlines():
+                if line.strip():
+                    self.events.append(json.loads(line))
+        return len(text)
+
+
+server.models, server.show_extra, server.chats[:] = [{"name": "translategemma:4b"}], {}, []
+state_dir = base / "serve-state"
+sink = Sink()
+r_fd, w_fd = os.pipe()
+serve = rscc.TranslateServe(os.fdopen(r_fd, "rb"), sink, rscc.translate_engine())
+serve_thread = threading.Thread(target=serve.run, daemon=True)
+serve_thread.start()
+writer = os.fdopen(w_fd, "wb", buffering=0)
+
+
+def send(request) -> None:
+    writer.write((request if isinstance(request, bytes) else json.dumps(request).encode()) + b"\n")
+
+
+def wait_for(kind: str, timeout: float = 20.0, after: int = 0, **match):
+    end = time.time() + timeout
+    while time.time() < end:
+        with sink.gate:
+            for event in sink.events[after:]:
+                if event.get("event") == kind and all(event.get(k) == v for k, v in match.items()):
+                    return event
+        time.sleep(0.02)
+    return None
+
+
+def count() -> int:
+    with sink.gate:
+        return len(sink.events)
+
+
+d = folder("serve")
+(d / "a.txt").write_text("Dobrý deň\n")
+mark = count()
+send({"cmd": "status"})
+event = wait_for("status", after=mark)
+check(bool(event) and event["state"] == "ready" and event["model"] == "translategemma:4b" and isinstance(event["catalog"], list)
+      and event["catalog"][1]["installed_as"] == "translategemma:4b", "translate-serve: status = pripravené, katalóg s nainštalovaným modelom")
+mark = count()
+send({"cmd": "bogus"})
+send(b"toto nie je json")
+send({"cmd": "start", "path": "relative.txt", "target": "en"})
+send({"cmd": "start", "path": str(d / "missing.txt"), "target": "en"})
+send({"cmd": "start", "path": str(d / "a.txt"), "target": "klingon"})
+send({"cmd": "start", "path": str(d / "a.txt"), "target": "en", "tone": "rude"})
+send({"cmd": "start", "path": str(d), "target": "en"})
+send({"cmd": "saved", "path": "x", "target": "en"})
+end = time.time() + 10
+while count() - mark < 8 and time.time() < end:
+    time.sleep(0.02)
+with sink.gate:
+    errors = [e for e in sink.events[mark:] if e.get("event") == "error"]
+check(len(errors) == 8 and not (d / "a (en).txt").exists(), f"translate-serve: zlé požiadavky = udalosť error, nič sa nepreloží ({len(errors)})")
+mark = count()
+send({"cmd": "saved", "path": str(d / "a.txt"), "target": "sk", "state_dir": str(state_dir)})
+event = wait_for("saved", after=mark)
+check(bool(event) and event["done"] == 0 and event["total"] == 0, "translate-serve: bez uloženého stavu saved = 0")
+mark = count()
+send({"cmd": "start", "path": str(d / "a.txt"), "target": "sk", "model": "translategemma:4b", "state_dir": str(state_dir)})
+event = wait_for("finished", after=mark)
+check(bool(event) and event["output"] == str(d / "a (sk).txt") and (d / "a (sk).txt").read_text() == "T:Dobrý deň\n"
+      and wait_for("progress", after=mark) is not None, "translate-serve: preklad súboru, priebeh a výsledok „a (sk).txt“")
+# Stop uprostred: hotové úseky sa uložia, saved ich nájde, resume dokončí a stav sa zmaže.
+(d / "b.txt").write_text("".join(f"Veta číslo {i} je tu.\n" for i in range(12)))
+
+
+def slow(text: str, call: int) -> str:
+    time.sleep(0.15)
+    return "T:" + text
+
+
+server.answer = slow
+mark = count()
+send({"cmd": "start", "path": str(d / "b.txt"), "target": "en", "state_dir": str(state_dir)})
+seen = 0
+end = time.time() + 20
+while time.time() < end and seen < 2:
+    event = wait_for("progress", after=mark, timeout=5)
+    seen = (event or {}).get("done") or 0
+    if seen < 2:
+        time.sleep(0.05)
+        mark = max(mark, count() - 1)
+send({"cmd": "stop"})
+failed_event = wait_for("failed", after=0, path=str(d / "b.txt"))
+check(bool(failed_event) and failed_event["cancelled"] is True and failed_event["saved"] and 0 < failed_event["saved"]["done"] < failed_event["saved"]["total"]
+      and not (d / "b (en).txt").exists(), f"translate-serve: Stop uloží rozpracovaný preklad ({failed_event and failed_event.get('saved')})")
+check(any((state_dir / "translate").glob("*.json")) and oct((state_dir / "translate").stat().st_mode & 0o777) == "0o700", "translate-serve: stav je v priečinku s právami 0700")
+mark = count()
+send({"cmd": "saved", "path": str(d / "b.txt"), "target": "en", "state_dir": str(state_dir)})
+event = wait_for("saved", after=mark)
+check(bool(event) and 0 < event["done"] < event["total"], "translate-serve: saved nájde rozpracovaný preklad")
+server.answer = default_answer
+mark = count()
+send({"cmd": "start", "path": str(d / "b.txt"), "target": "en", "resume": True, "state_dir": str(state_dir)})
+event = wait_for("finished", after=mark)
+done_text = (d / "b (en).txt").read_text() if event else ""
+check(bool(event) and done_text == "".join(f"T:Veta číslo {i} je tu.\n" for i in range(12)) and not any((state_dir / "translate").glob("*.json")),
+      "translate-serve: pokračovanie dokončí preklad a zmaže stav")
+mark = count()
+send({"cmd": "start", "path": str(d / "b.txt"), "target": "en", "resume": True, "state_dir": str(state_dir)})
+check(wait_for("failed", after=mark) is not None, "translate-serve: pokračovanie bez uloženého stavu zlyhá hlásením")
+send({"cmd": "quit"})
+serve_thread.join(10)
+check(not serve_thread.is_alive(), "translate-serve: quit ukončí jadro")
+writer.close()
+
 # ---------------------------------------------------------------- každý text T() má anglický preklad
 source = Path(rt.__file__).read_text(encoding="utf-8")
 keys = set(re.findall(r'T\("((?:[^"\\]|\\.)*)"\)', source))

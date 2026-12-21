@@ -92,6 +92,9 @@ final class CastClient {
     var onDiscoverDone: (() -> Void)?
     var onStatus: ((CastStatus) -> Void)?
     var onError: ((String) -> Void)?
+    /// Protokol prekladu používa ten istý klient (JSON riadky): keď je nastavené, dostane každú udalosť (názov a celé telo) a
+    /// typované spätné volania cast sa nepoužijú.
+    var onRaw: ((String, [String: Any]) -> Void)?
     var onExit: (() -> Void)?
 
     private let executable: String
@@ -158,6 +161,7 @@ final class CastClient {
 
     private func dispatch(_ name: String, _ body: [String: Any]) {
         guard !stopped else { return }
+        if let onRaw { return onRaw(name, body) }
         switch name {
         case "device": if let device = CastDevice.from(body) { onDevice?(device) }
         case "discover_done": onDiscoverDone?()

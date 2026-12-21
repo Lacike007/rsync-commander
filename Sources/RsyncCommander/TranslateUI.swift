@@ -1,0 +1,225 @@
+// Len macOS: tento súbor potrebuje AppKit.
+#if canImport(AppKit)
+import AppKit
+
+/// Rýchla akcia „Preložiť…“: okno s jazykom, tónom a modelom, potom jeden riadok v Prenosoch na súbor. Keď Ollama nebeží alebo
+/// chýba model, ukáže sa Pomocné nástroje (Ollama a model zvlášť, s postupom); appka nič neinštaluje ani nesťahuje.
+enum TranslateUI {
+    /// Položky ponuky Rýchle akcie: „Preložiť…“ (vypnuté, kým nie je Ollama a model) a „Ako nainštalovať prekladač…“.
+    static func menuState() -> (ready: Bool, suffix: String) {
+        let known = TranslateController.shared.statusPeek()
+        let ready = known == nil || known?.isReady == true   // kým stav nie je známy, položka je zapnutá a zistí sa po kliknutí
+        return (ready, ready ? "" : " " + L("(treba Ollamu a model)"))
+    }
+
+    static func begin(paths: [String], window: NSWindow?, done: @escaping ([String]) -> Void) {
+        let files = paths.filter(Translate.isTranslatable)
+        guard !files.isEmpty else { return }
+        TranslateController.shared.refresh(force: false) { status in
+            guard status.isReady else {
+                showInstallHelp(status: status)
+                return
+            }
+            let dialog = TranslateDialog(paths: files, status: status)
+            guard let options = dialog.run() else { return }
+            TranslateController.shared.enqueue(paths: files, options: options, done: done)
+        }
+    }
+
+    /// „Ako nainštalovať prekladač…“: Pomocné nástroje s čerstvým stavom Ollamy a modelu.
+    static func showInstallHelp(status: TranslateStatus? = nil) {
+        TranslateController.shared.refresh(force: true) { _ in Dependencies.show() }
+    }
+}
+
+final class TranslateDialog: NSObject {
+    private let paths: [String]
+    private let status: TranslateStatus
+    private let alert = NSAlert()
+    private let target = NSPopUpButton()
+    private let source = NSPopUpButton()
+    private let tone = NSPopUpButton()
+    private let model = NSPopUpButton()
+    private let modelNote = NSTextField(wrappingLabelWithString: "")
+    private let checkLabel = NSTextField(wrappingLabelWithString: "")
+    private let resumeYes = NSButton(radioButtonWithTitle: "", target: nil, action: nil)
+    private let resumeNo = NSButton(radioButtonWithTitle: L("Začať odznova"), target: nil, action: nil)
+    private let resumeBox = NSStackView()
+    private let areaWidth: CGFloat = 440
+    private var connection: TranslateConnection?
+    private var saved: [String: (done: Int, total: Int)] = [:]
+    private var pending = 0
+
+    init(paths: [String], status: TranslateStatus) {
+        self.paths = paths
+        self.status = status
+        super.init()
+    }
+
+    private var targetCode: String { (target.selectedItem?.representedObject as? String) ?? "en" }
+
+    private func small(_ field: NSTextField) {
+        field.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        field.textColor = .secondaryLabelColor
+        field.preferredMaxLayoutWidth = areaWidth
+    }
+
+    /// Ukáže okno; nil = zrušené.
+    func run() -> TranslateOptions? {
+        alert.messageText = paths.count > 1 ? L("Preložiť súbory (\(paths.count))") : L("Preložiť súbor")
+        alert.informativeText = (paths.count == 1 ? (paths[0] as NSString).lastPathComponent : L("Súbory: \(paths.count)"))
+            + "\n" + L("Nový súbor vznikne vedľa originálu, originál ostane. Všetko beží na tomto počítači.")
+        for (code, name) in Translate.languages.map({ ($0.code, $0.name) }) {
+            for popup in [target, source] {
+                popup.addItem(withTitle: "\(name) (\(code))")
+                popup.lastItem?.representedObject = code
+            }
+        }
+        source.insertItem(withTitle: L("Automaticky"), at: 0)
+        source.item(at: 0)?.representedObject = nil
+        source.selectItem(at: 0)
+        let own = Lang.current
+        target.selectItem(at: target.itemArray.firstIndex { ($0.representedObject as? String) == (Translate.languageName(own) != nil ? own : "en") } ?? 0)
+        for (title, key) in [(L("neutrálny"), ""), (L("formálny"), "formal"), (L("neformálny"), "informal")] {
+            tone.addItem(withTitle: title)
+            tone.lastItem?.representedObject = key
+        }
+        for name in status.installed { model.addItem(withTitle: name) }
+        if let current = status.model, let index = model.itemTitles.firstIndex(of: current) { model.selectItem(at: index) }
+        model.target = self
+        model.action = #selector(modelChanged)
+        target.target = self
+        target.action = #selector(targetChanged)
+        small(modelNote)
+        small(checkLabel)
+        checkLabel.stringValue = L("Kontrolujem uložený preklad…")
+
+        resumeYes.target = self
+        resumeYes.action = #selector(resumeChanged)
+        resumeNo.target = self
+        resumeNo.action = #selector(resumeChanged)
+        resumeBox.orientation = .vertical
+        resumeBox.alignment = .leading
+        resumeBox.spacing = 4
+        let resumeNote = NSTextField(wrappingLabelWithString: L("Pokračovanie používa pôvodné voľby (jazyky, tón, model)."))
+        small(resumeNote)
+        for view in [resumeYes, resumeNo, resumeNote] as [NSView] { resumeBox.addArrangedSubview(view) }
+        resumeBox.isHidden = true
+
+        func row(_ title: String, _ view: NSView) -> [NSView] {
+            let label = NSTextField(labelWithString: title)
+            label.alignment = .right
+            return [label, view]
+        }
+        let grid = NSGridView(views: [row(L("Preložiť do"), target), row(L("Z jazyka"), source), row(L("Tón"), tone),
+                                      row(L("Model"), model), [NSGridCell.emptyContentView, modelNote]])
+        grid.rowSpacing = 8
+        grid.columnSpacing = 10
+        grid.column(at: 0).xPlacement = .trailing
+        grid.column(at: 1).width = 300
+        // Pre „Kontrolujem…“ a pre voľbu pokračovania je vyhradené pevné miesto, aby sa okno po ukázaní nemuselo meniť.
+        let resumeArea = NSView()
+        resumeArea.translatesAutoresizingMaskIntoConstraints = false
+        for view in [checkLabel, resumeBox] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            resumeArea.addSubview(view)
+            view.topAnchor.constraint(equalTo: resumeArea.topAnchor).isActive = true
+            view.leadingAnchor.constraint(equalTo: resumeArea.leadingAnchor).isActive = true
+            view.trailingAnchor.constraint(lessThanOrEqualTo: resumeArea.trailingAnchor).isActive = true
+        }
+        resumeArea.heightAnchor.constraint(equalToConstant: 76).isActive = true
+        resumeArea.widthAnchor.constraint(equalToConstant: areaWidth).isActive = true
+        let area = NSStackView(views: [grid, resumeArea])
+        area.orientation = .vertical
+        area.alignment = .leading
+        area.spacing = 10
+        area.layoutSubtreeIfNeeded()
+        area.setFrameSize(NSSize(width: areaWidth, height: area.fittingSize.height))
+        alert.accessoryView = area
+        alert.addButton(withTitle: L("Preložiť"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        showModelNote()
+        findSaved()
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runKeyed()
+        connection?.close()
+        connection = nil
+        guard response == .alertFirstButtonReturn, let chosen = model.titleOfSelectedItem else { return nil }
+        let resuming = isResuming
+        return TranslateOptions(target: targetCode, source: source.selectedItem?.representedObject as? String,
+                                tone: (tone.selectedItem?.representedObject as? String).flatMap { $0.isEmpty ? nil : $0 },
+                                model: chosen, resume: resuming, resumable: Set(saved.keys))
+    }
+
+    private var isResuming: Bool { !saved.isEmpty && resumeYes.state == .on }
+
+    @objc private func modelChanged() { showModelNote() }
+
+    /// Poznámka ku katalógovému modelu (napr. že 4B je slabší); neznámy model nemá poznámku.
+    private func showModelNote() {
+        let name = model.titleOfSelectedItem
+        guard let item = status.catalog.first(where: { name != nil && $0.installedAs == name }) else {
+            modelNote.stringValue = ""
+            return
+        }
+        var text = Translate.localizedNote(item.note)
+        if item.id == status.recommended { text = L("odporúčaný") + " – " + text }
+        modelNote.stringValue = text
+    }
+
+    @objc private func targetChanged() { findSaved() }
+
+    @objc private func resumeChanged(_ sender: NSButton) {
+        resumeYes.state = sender === resumeYes ? .on : .off
+        resumeNo.state = sender === resumeYes ? .off : .on
+        updateEnabled()
+    }
+
+    /// Rozpracované preklady do zvoleného jazyka sa hľadajú v jadre (hash celého zdroja môže chvíľu trvať).
+    private func findSaved() {
+        saved = [:]
+        resumeBox.isHidden = true
+        let code = targetCode
+        if connection == nil {
+            connection = TranslateConnection()
+            connection?.onEvent = { [weak self] event in
+                guard let self, case .saved(let path, let target, let done, let total) = event, target == self.targetCode,
+                      self.paths.contains(path) else { return }
+                self.pending = max(0, self.pending - 1)
+                if done > 0 { self.saved[path] = (done, total) }
+                self.showSaved()
+            }
+            do { try connection?.launch() } catch { connection = nil }
+        }
+        guard let connection else {
+            pending = 0
+            showSaved()
+            return
+        }
+        pending = paths.count
+        checkLabel.isHidden = false
+        updateEnabled()
+        for path in paths {
+            connection.send(["cmd": "saved", "path": path, "target": code, "state_dir": Translate.stateBase])
+        }
+    }
+
+    private func showSaved() {
+        checkLabel.isHidden = pending == 0
+        resumeBox.isHidden = saved.isEmpty || pending != 0
+        if let only = saved.first, paths.count == 1 {
+            resumeYes.title = L("Pokračovať v rozpracovanom preklade (\(only.value.done) z \(only.value.total))")
+        } else {
+            resumeYes.title = L("Pokračovať v rozpracovaných prekladoch (\(saved.count) súborov)")
+        }
+        if !saved.isEmpty { resumeYes.state = .on; resumeNo.state = .off }
+        updateEnabled()
+    }
+
+    private func updateEnabled() {
+        let resuming = isResuming
+        for control in [source, tone, model] { control.isEnabled = !resuming }
+        alert.buttons.first?.isEnabled = pending == 0 && model.numberOfItems > 0
+    }
+}
+#endif

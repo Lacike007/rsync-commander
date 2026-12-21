@@ -12,6 +12,7 @@ Návratové kódy: 0 hotovo, 1 prenos zlyhal, 2 overenie alebo kontrolné súčt
 from __future__ import annotations
 
 import binascii
+import contextlib
 import getpass
 import hashlib
 import json
@@ -478,6 +479,9 @@ EN = {
     "Použitie: rscc cast --list": "Usage: rscc cast --list",
     "Použitie: rscc cast [--to NÁZOV|IP] [--transcode] SÚBOR…": "Usage: rscc cast [--to NAME|IP] [--transcode] FILE…",
     "Použitie: rscc cast-serve": "Usage: rscc cast-serve",
+    "Použitie: rscc translate-serve": "Usage: rscc translate-serve",
+    "Cesta musí byť absolútna a ukazovať na bežný súbor.": "The path must be absolute and point to a regular file.",
+    "Preklad už beží.": "A translation is already running.",
     "Požiadavka nemá príkaz.": "The request has no command.",
     "Preskočené (nepodporovaný druh): %s": "Skipped (unsupported kind): %s",
     "Priečinok sa nedá prečítať: %s": "The folder cannot be read: %s",
@@ -3465,6 +3469,8 @@ Počítač ostane hore, kým sa vysiela; po konci sa server zavrie. Firewall mô
 Kód 0 = hotovo, 1 = zariadenie sa nenašlo alebo zlyhalo, 3 = zlé použitie, 130 = prerušené (Ctrl+C).""",
         "cast-serve": """rscc cast-serve
 Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
+        "translate-serve": """rscc translate-serve
+Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Uložené heslá k serverom pre celý počítač. Zmeniť môže len root alebo správca (sudo, vo Windowse terminál
@@ -3649,6 +3655,8 @@ The computer stays awake while sending; the server closes at the end. The firewa
 Code 0 = done, 1 = no device found or it failed, 3 = bad usage, 130 = interrupted (Ctrl+C).""",
         "cast-serve": """rscc cast-serve
 For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
+        "translate-serve": """rscc translate-serve
+For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Saved server passwords for the whole computer. Only root or an administrator can change it (sudo, on Windows a
@@ -3816,6 +3824,8 @@ Touches : espace pause · ←/→ ∓10 s · ↓/↑ ∓1 min · +/- volume · 
 L’ordinateur reste éveillé pendant l’envoi ; le serveur se ferme à la fin. Le pare-feu peut demander d’autoriser les connexions entrantes.
 Code 0 = fait, 1 = aucun appareil trouvé ou échec, 3 = mauvais usage, 130 = interrompu (Ctrl+C).""",
         "cast-serve": """rscc cast-serve
+Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
+        "translate-serve": """rscc translate-serve
 Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
@@ -3986,6 +3996,8 @@ El ordenador permanece activo mientras se envía; el servidor se cierra al final
 Código 0 = hecho, 1 = no se encontró dispositivo o falló, 3 = mal uso, 130 = interrumpido (Ctrl+C).""",
         "cast-serve": """rscc cast-serve
 Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
+        "translate-serve": """rscc translate-serve
+Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Contraseñas de servidor guardadas para todo el equipo. Solo root o un administrador puede cambiarlo (sudo, en Windows un
@@ -4152,6 +4164,8 @@ Počítač zůstane vzhůru, dokud se vysílá; po skončení se server zavře. 
 Kód 0 = hotovo, 1 = zařízení se nenašlo nebo selhalo, 3 = špatné použití, 130 = přerušeno (Ctrl+C).""",
         "cast-serve": """rscc cast-serve
 Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
+        "translate-serve": """rscc translate-serve
+Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Uložená hesla k serverům pro celý počítač. Změnit je může jen root nebo správce (sudo, ve Windows terminál „jako
@@ -4317,6 +4331,8 @@ Sterowanie z klawiatury: spacja pauza · ←/→ ∓10 s · ↓/↑ ∓1 min · 
 Komputer pozostaje aktywny podczas wysyłania; po zakończeniu serwer się zamyka. Zapora może zapytać o zgodę na połączenia przychodzące.
 Kod 0 = gotowe, 1 = nie znaleziono urządzenia lub niepowodzenie, 3 = złe użycie, 130 = przerwano (Ctrl+C).""",
         "cast-serve": """rscc cast-serve
+Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
+        "translate-serve": """rscc translate-serve
 Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
@@ -5102,10 +5118,178 @@ def cmd_translate_main(args: list[str]) -> int:
     return result_lines("translate", results, as_json)
 
 
+def translate_state_path(base: Path, source: str, code: str) -> Path:
+    """Súbor s rozpracovaným prekladom: podľa cesty zdroja (hash) a cieľového jazyka (rovnako ako okno Qt)."""
+    key = hashlib.sha256(os.path.abspath(source).encode("utf-8", "surrogateescape")).hexdigest()[:32]
+    return base / "translate" / f"{key}-{re.sub(r'[^a-z0-9-]', '', code)}.json"
+
+
+class TranslateServe(CastServe):
+    """`rscc translate-serve`: jadro prekladu pre appku na macOS (JSON riadky). Požiadavky: status, saved, start, stop, quit.
+    Udalosti: status, saved, progress, finished, failed, error. Naraz beží najviac jedna úloha."""
+
+    def __init__(self, stdin, stdout, engine):
+        super().__init__(stdin, stdout, engine)
+        self.cancel = threading.Event()
+        self.worker: threading.Thread | None = None
+
+    def shutdown(self) -> None:
+        self.cancel.set()
+        worker = self.worker
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(timeout=30)   # úloha pri zrušení uloží rozpracovaný stav
+
+    def base_dir(self, request: dict) -> Path:
+        given = request.get("state_dir")
+        if given is None:
+            return data_dir()
+        if not isinstance(given, str) or not os.path.isabs(given) or "\0" in given or len(given) > 4096:
+            raise ValueError(T("Cesta musí byť absolútna a ukazovať na bežný súbor."))
+        return Path(given)
+
+    def source_file(self, value) -> str:
+        if not isinstance(value, str) or not os.path.isabs(value) or "\0" in value or len(value) > 4096:
+            raise ValueError(T("Cesta musí byť absolútna a ukazovať na bežný súbor."))
+        try:
+            ok = stat.S_ISREG(os.lstat(value).st_mode)
+        except OSError:
+            ok = False
+        if not ok:
+            raise ValueError(T("Súbor sa nedá otvoriť: %s") % os.path.basename(value)[:60])
+        return value
+
+    def handle(self, cmd: str, request: dict) -> bool:
+        if cmd == "quit":
+            return True
+        if cmd == "stop":
+            self.cancel.set()
+            return False
+        if cmd == "status":
+            model = request.get("model")
+            if model is not None and (not isinstance(model, str) or len(model) > 200):
+                self.error(T("Neplatná hodnota: %s") % "model")
+                return False
+            threading.Thread(target=self.send_status, args=(model,), daemon=True).start()
+            return False
+        if cmd == "saved":
+            try:
+                path, base = self.source_file(request.get("path")), self.base_dir(request)
+                code = self.engine.normalize_language(request.get("target"))[0]
+            except (ValueError, TypeError) as problem:
+                self.error(str(problem))
+                return False
+            threading.Thread(target=self.find_saved, args=(path, code, base), daemon=True).start()
+            return False
+        if cmd == "start":
+            self.start(request)
+            return False
+        self.error(T("Neznámy príkaz: %s") % cmd[:40])
+        return False
+
+    def send_status(self, model) -> None:
+        try:
+            info = self.engine.status(model=model)
+        except Exception as problem:   # noqa: BLE001 – stav nesmie zhodiť jadro
+            info = {"state": "not_running", "model": None, "installed": [], "skipped_cloud": [], "ram": None, "recommended": None,
+                    "catalog": [], "message": str(problem)}
+        self.emit(dict(info, event="status"))
+
+    def find_saved(self, path: str, code: str, base: Path) -> None:
+        done = total = 0
+        try:
+            state = self.engine.load_state(str(translate_state_path(base, path, code)), path)
+            if state.get("target") == code:
+                done = sum(1 for t in state["translations"] if t is not None)
+                total = len(state["translations"])
+                if not 0 < done < total:
+                    done = total = 0
+        except self.engine.SourceChanged:
+            with contextlib.suppress(OSError):
+                os.remove(translate_state_path(base, path, code))
+        except (self.engine.TranslateError, OSError, ValueError):
+            pass
+        self.emit({"event": "saved", "path": path, "target": code, "done": done, "total": total})
+
+    def start(self, request: dict) -> None:
+        if self.worker is not None and self.worker.is_alive():
+            return self.error(T("Preklad už beží."))
+        engine = self.engine
+        try:
+            path, base = self.source_file(request.get("path")), self.base_dir(request)
+            target = request.get("target")
+            code = engine.normalize_language(target)[0]
+            source = request.get("source")
+            if source is not None:
+                engine.normalize_language(source)
+            tone, model = request.get("tone"), request.get("model")
+            if tone not in (None, "formal", "informal") or not (model is None or isinstance(model, str) and len(model) <= 200):
+                raise ValueError(T("Neplatná hodnota: %s") % "tone")
+            resume = request.get("resume", False)
+            if not isinstance(resume, bool):
+                raise ValueError(T("Neplatná hodnota: %s") % "resume")
+            glossary = None
+            if request.get("glossary") is not None:
+                glossary = engine.load_glossary(self.source_file(request["glossary"]))
+        except (ValueError, TypeError, engine.TranslateError) as problem:
+            return self.error(str(problem))
+        self.cancel = threading.Event()
+        self.worker = threading.Thread(target=self.work, args=(path, target, source, tone, model, resume, glossary, code, base), daemon=True)
+        self.worker.start()
+
+    def work(self, path, target, source, tone, model, resume, glossary, code, base) -> None:
+        engine, cancel = self.engine, self.cancel
+        job = None
+        state_file = translate_state_path(base, path, code)
+        try:
+            state = engine.load_state(str(state_file), path) if resume else None
+            job = engine.Job(path, target, source, tone, model, glossary=glossary, state=state)
+            self.emit({"event": "progress", "path": path, "done": job.done, "total": job.total, "percent": min(99, job.done * 100 // max(1, job.total)),
+                       "eta": None, "last": ""})
+
+            def progress(done: int, total: int, last: str) -> None:
+                eta = job.eta()
+                sentence = " ".join(str(last).split())
+                self.emit({"event": "progress", "path": path, "done": done, "total": total, "percent": min(99, done * 100 // max(1, total)),
+                           "eta": round(eta) if eta is not None else None, "last": sentence[:117] + "…" if len(sentence) > 120 else sentence})
+            output = job.run(progress, cancel)
+        except Exception as problem:   # noqa: BLE001 – každá chyba sa ukáže ako udalosť; pád vlákna nesmie vyzerať ako úspech
+            cancelled = isinstance(problem, engine.Cancelled)
+            saved = None
+            if job is not None and 0 < job.done < job.total:
+                try:
+                    state_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    engine.save_state(job.state, str(state_file))
+                    saved = {"done": job.done, "total": job.total}
+                except (OSError, ValueError, TypeError):
+                    saved = None
+            message = str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}"
+            self.emit({"event": "failed", "path": path, "cancelled": cancelled, "message": message[:300], "saved": saved})
+            return
+        with contextlib.suppress(OSError):
+            os.remove(state_file)
+        self.emit({"event": "finished", "path": path, "output": output, "warning": job.warning or ""})
+
+
+def cmd_translate_serve(args: list[str]) -> int:
+    positional, options = parse("translate-serve", args, {"--help", "-h"})
+    if options.get("--help") or options.get("-h"):
+        print(help_text("translate-serve"))
+        return EXIT_OK
+    if positional:
+        raise UsageError(T("Použitie: rscc translate-serve"))
+    old = terminate_as_interrupt()   # appka na macOS ukončuje potomka cez SIGTERM
+    try:
+        return TranslateServe(sys.stdin.buffer, sys.stdout, translate_engine()).run()
+    except KeyboardInterrupt:
+        return EXIT_OK
+    finally:
+        restore_signals(old)
+
+
 COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,
             "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm,
             "pair": cmd_pair, "wipe-device": cmd_wipe_device, "label-device": cmd_label_device,
-            "cast": cmd_cast, "cast-serve": cmd_cast_serve, "pdf": cmd_pdf, "mkv": cmd_mkv, "translate": cmd_translate}
+            "cast": cmd_cast, "cast-serve": cmd_cast_serve, "pdf": cmd_pdf, "mkv": cmd_mkv, "translate": cmd_translate, "translate-serve": cmd_translate_serve}
 
 
 PANES_JUST_ENABLED = False  # rozhranie ukáže, ako sa predvoľba vypína

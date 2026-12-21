@@ -2633,5 +2633,13 @@
  "Windows tento disk teraz nedovolí vysunúť.": "Windows tento disk teď nedovolí vysunout.",
  "Používa ho: %@": "Používá ho: %@",
  "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Disk nelze vysunout, protože se s ním právě pracuje.",
- "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu."
+ "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu.",
+ "Jadro prekladu skončilo bez odpovede.": "Jádro překladu skončilo bez odpovědi.",
+ "Jadro prekladu sa nepodarilo spustiť: ": "Jádro překladu se nepodařilo spustit: ",
+ "Jadro prekladu skončilo bez výsledku.": "Jádro překladu skončilo bez výsledku.",
+ "Pokračovanie používa pôvodné voľby (jazyky, tón, model).": "Pokračování používá původní volby (jazyky, tón, model).",
+ "odporúčaný": "doporučený",
+ "potom ho spustite: ollama serve (alebo aplikácia Ollama)": "pak ji spusťte: ollama serve (nebo aplikace Ollama)",
+ "nebeží – spustite ju: ollama serve": "neběží – spusťte ji: ollama serve",
+ "preklad súborov bez internetu; zisťujem…": "překlad souborů bez internetu; zjišťuji…"
 }

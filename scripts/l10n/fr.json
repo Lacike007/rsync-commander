@@ -2633,5 +2633,13 @@
  "Windows tento disk teraz nedovolí vysunúť.": "Windows n’autorise pas l’éjection de ce disque pour le moment.",
  "Používa ho: %@": "Utilisé par : %@",
  "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Le disque ne peut pas être éjecté car il est en cours d’utilisation.",
- "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez."
+ "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez.",
+ "Jadro prekladu skončilo bez odpovede.": "Le moteur de traduction s’est arrêté sans réponse.",
+ "Jadro prekladu sa nepodarilo spustiť: ": "Le moteur de traduction n’a pas pu être démarré : ",
+ "Jadro prekladu skončilo bez výsledku.": "Le moteur de traduction s’est arrêté sans résultat.",
+ "Pokračovanie používa pôvodné voľby (jazyky, tón, model).": "La reprise utilise les choix d’origine (langues, ton, modèle).",
+ "odporúčaný": "recommandé",
+ "potom ho spustite: ollama serve (alebo aplikácia Ollama)": "puis lancez-le : ollama serve (ou l’app Ollama)",
+ "nebeží – spustite ju: ollama serve": "arrêté – lancez-le : ollama serve",
+ "preklad súborov bez internetu; zisťujem…": "traduction de fichiers sans Internet ; vérification…"
 }

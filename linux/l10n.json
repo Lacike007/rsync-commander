@@ -2351,7 +2351,10 @@
 "Windows tento disk teraz nedovolí vysunúť.": "Windows n’autorise pas l’éjection de ce disque pour le moment.",
 "Používa ho: %@": "Utilisé par : %@",
 "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Le disque ne peut pas être éjecté car il est en cours d’utilisation.",
-"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez."
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez.",
+"Použitie: rscc translate-serve": "Utilisation : rscc translate-serve",
+"Cesta musí byť absolútna a ukazovať na bežný súbor.": "Le chemin doit être absolu et désigner un fichier ordinaire.",
+"Preklad už beží.": "Une traduction est déjà en cours."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4705,7 +4708,10 @@
 "Windows tento disk teraz nedovolí vysunúť.": "Windows no permite expulsar este disco en este momento.",
 "Používa ho: %@": "Lo usa: %@",
 "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "El disco no se puede expulsar porque se está usando.",
-"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo."
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo.",
+"Použitie: rscc translate-serve": "Uso: rscc translate-serve",
+"Cesta musí byť absolútna a ukazovať na bežný súbor.": "La ruta debe ser absoluta y apuntar a un archivo normal.",
+"Preklad už beží.": "Ya hay una traducción en curso."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -7059,7 +7065,10 @@
 "Windows tento disk teraz nedovolí vysunúť.": "Windows tento disk teď nedovolí vysunout.",
 "Používa ho: %@": "Používá ho: %@",
 "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Disk nelze vysunout, protože se s ním právě pracuje.",
-"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu."
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu.",
+"Použitie: rscc translate-serve": "Použití: rscc translate-serve",
+"Cesta musí byť absolútna a ukazovať na bežný súbor.": "Cesta musí být absolutní a ukazovat na běžný soubor.",
+"Preklad už beží.": "Překlad už běží."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -9413,6 +9422,9 @@
 "Windows tento disk teraz nedovolí vysunúť.": "Windows nie pozwala teraz wysunąć tego dysku.",
 "Používa ho: %@": "Używa go: %@",
 "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Nie można wysunąć dysku, bo właśnie jest używany.",
-"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zamknij to, co masz otwarte z dysku, lub zakończ tę aplikację i spróbuj ponownie."
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zamknij to, co masz otwarte z dysku, lub zakończ tę aplikację i spróbuj ponownie.",
+"Použitie: rscc translate-serve": "Użycie: rscc translate-serve",
+"Cesta musí byť absolútna a ukazovať na bežný súbor.": "Ścieżka musi być bezwzględna i wskazywać zwykły plik.",
+"Preklad už beží.": "Tłumaczenie już trwa."
 }
 }
