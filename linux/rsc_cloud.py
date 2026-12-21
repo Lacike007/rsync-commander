@@ -44,6 +44,8 @@ import time
 import base64
 from pathlib import Path
 
+import rsc_mkv  # _wait_exit: čakanie na koniec procesu bez zberu
+
 ON_WINDOWS = sys.platform == "win32"
 ON_MAC = sys.platform == "darwin"
 NO_WINDOW: dict = {"creationflags": 0x08000000} if ON_WINDOWS else {}
@@ -597,11 +599,13 @@ def format_version(version: tuple[int, ...]) -> str:
 
 def _terminate(process: subprocess.Popen, grace: float = 5.0) -> None:
     """Skupina procesov: najprv slušne (SIGTERM, rclone upratá čiastočné súbory), po `grace` násilne."""
-    if process.poll() is not None:
+    if rsc_mkv._wait_exit(process, 0):   # bez zberu (WNOWAIT): zombie drží pid, killpg nezasiahne cudziu skupinu
         # rodič skončil, ale potomkovia môžu držať rúru
         with contextlib.suppress(OSError, ProcessLookupError, AttributeError):
             if not ON_WINDOWS:
                 os.killpg(process.pid, signal.SIGKILL)
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            process.wait(timeout=5)
         return
     try:
         if ON_WINDOWS:

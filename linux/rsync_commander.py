@@ -22750,7 +22750,7 @@ def translate_document_pages(path: str, kind: str, cancel, source: str | None, r
 
     def note(text: str) -> None:
         report(0, text)
-    if not ON_WINDOWS and os.path.splitext(path)[1].lower() != ".heic":
+    if not ON_WINDOWS and os.path.splitext(path)[1].lower() != ".heic" and not (kind == "image" and media.needs_rotation(path)):
         return media.document_pages(path, kind, cancel, source, LANG_CODE, note)
     try:
         if os.path.getsize(path) > (media.MAX_PDF_BYTES if kind == "pdf" else media.MAX_IMAGE_BYTES):
@@ -22763,6 +22763,8 @@ def translate_document_pages(path: str, kind: str, cancel, source: str | None, r
                 pages = ocr_pdf_pages(path, folder)
             else:
                 png = os.path.join(folder, "image.png")
+                if os.path.splitext(path)[1].lower() != ".heic":
+                    media.check_image_size(path)   # JPEG/TIFF s orientáciou: Qt ho dekóduje, tak najprv strop bodov
                 ocr_flatten(read_image(path), png)
                 pages = [(None, png)]
             texts: list[str] = []

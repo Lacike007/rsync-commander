@@ -2160,6 +2160,32 @@ for name in ("dup.tif", "count2.tif"):
 check(media.image_sizes(str(pics / "ok.png")) == [(1000, 800)] and media.image_sizes(str(pics / "ok-be.tif")) == [(100, 100)]
       and media.image_sizes(str(pics / "bomb.tif")) == [(60000, 60000)] and media.image_sizes(str(pics / "weird.png")) is None and media.image_sizes(str(pics / "trunc.jpg")) is None,
       "obrázok: rozmery PNG/TIFF z hlavičky, neznámy formát a odrezaný súbor sú None")
+# orientácia EXIF: JPEG (APP1) a TIFF s orientáciou ≠ 1 sa pošlú cez čítač okna (tesseract ju ignoruje)
+def jpeg_exif(orientation: int) -> bytes:
+    import struct
+    tiff = b"II*\x00" + struct.pack("<I", 8) + struct.pack("<H", 1) + struct.pack("<HHIHH", 0x0112, 3, 1, orientation, 0) + b"\0\0\0\0"
+    body = b"Exif\x00\x00" + tiff
+    return b"\xff\xd8\xff\xe1" + struct.pack(">H", len(body) + 2) + body + b"\xff\xc0\x00\x0b\x08\x00\x10\x00\x10\x01\x01\x11\x00" + b"\xff\xda"
+(pics / "rot6.jpg").write_bytes(jpeg_exif(6))
+(pics / "rot1.jpg").write_bytes(jpeg_exif(1))
+(pics / "noexif.jpg").write_bytes(b"\xff\xd8\xff\xc0\x00\x0b\x08\x00\x10\x00\x10\x01\x01\x11\x00\xff\xda")
+(pics / "rot8.tif").write_bytes(b"II*\x00" + _st.pack("<I", 8) + _st.pack("<H", 3) + _st.pack("<HHII", 256, 4, 1, 10) + _st.pack("<HHII", 257, 4, 1, 10)
+                                + _st.pack("<HHIHH", 0x0112, 3, 1, 8, 0) + b"\0\0\0\0")
+(pics / "padded.jpg").write_bytes(b"\xff\xd8" + b"\xff" * (media.MAX_JPEG_PADDING + 10) + b"\xc0\x00\x0b\x08\x00\x10\x00\x10\x01\x01\x11\x00")
+check(media.exif_orientation(str(pics / "rot6.jpg")) == 6 and media.exif_orientation(str(pics / "rot1.jpg")) == 1
+      and media.exif_orientation(str(pics / "noexif.jpg")) == 1 and media.exif_orientation(str(pics / "rot8.tif")) == 8
+      and media.exif_orientation(str(pics / "ok.png")) == 1 and media.exif_orientation(str(pics / "trunc.jpg")) == 1,
+      "EXIF: orientácia z JPEG a TIFF, inak 1")
+check(media.needs_rotation(str(pics / "rot6.jpg")) and media.needs_rotation(str(pics / "rot8.tif"))
+      and not media.needs_rotation(str(pics / "rot1.jpg")) and not media.needs_rotation(str(pics / "noexif.jpg")) and not media.needs_rotation(str(pics / "ok.png")),
+      "otočený JPEG/TIFF ide cez čítač okna (rovnako ako HEIC), neotočený priamo k tesseractu")
+check(media.image_sizes(str(pics / "padded.jpg")) is None and media.exif_orientation(str(pics / "padded.jpg")) == 1, "JPEG: nekonečná výplň 0xFF sa po strope vzdá")
+try:
+    media.check_image_size(str(pics / "many.tif"))
+    msg = ""
+except media.MediaError as error:
+    msg = str(error)
+check("príliš veľký" in msg or "too large" in msg.lower(), "TIFF s priveľa stranami: presná správa, nie „formát sa nečíta“")
 for name, ok in (("ok.png", True), ("bomb.png", False), ("bomb.tif", False), ("weird.png", False), ("trunc.jpg", False)):
     try:
         media.check_image_size(str(pics / name))

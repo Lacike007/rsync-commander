@@ -129,8 +129,15 @@ enum Translate {
             throw QuickActions.OCRFailure(message: L("Priečinok pre rozpracované preklady nie je bezpečný: \(folder)"))
         }
         // Text dokumentu patrí len nám: priečinok, do ktorého by mohol zapisovať niekto iný (skupina, ostatní), sa sprísni na 0700 (je náš).
-        if (info.st_mode & 0o077) != 0, chmod(folder, 0o700) != 0 {
-            throw QuickActions.OCRFailure(message: L("Priečinok pre rozpracované preklady nie je bezpečný: \(folder)"))
+        if (info.st_mode & 0o077) != 0 {
+            // Cez deskriptor otvorený bez nasledovania odkazu: priečinok vymenený za odkaz po lstat sa nezmení.
+            let dirFd = open(folder, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+            var opened = stat()
+            let ok = dirFd >= 0 && fstat(dirFd, &opened) == 0 && (opened.st_mode & S_IFMT) == S_IFDIR && opened.st_uid == getuid() && fchmod(dirFd, 0o700) == 0
+            if dirFd >= 0 { close(dirFd) }
+            guard ok else {
+                throw QuickActions.OCRFailure(message: L("Priečinok pre rozpracované preklady nie je bezpečný: \(folder)"))
+            }
         }
         let text = pages.map(cleanPage).joined(separator: "\u{0C}") + "\u{0C}"
         let data = Data(text.utf8)

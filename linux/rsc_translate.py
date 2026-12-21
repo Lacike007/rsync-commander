@@ -1302,7 +1302,14 @@ def prepare_state_folder(folder: str) -> None:
         if hasattr(os, "getuid") and info.st_uid != os.getuid():
             raise OSError("foreign owner")
         if hasattr(os, "getuid") and info.st_mode & 0o077:
-            os.chmod(folder, 0o700)
+            if os.chmod in os.supports_follow_symlinks:
+                os.chmod(folder, 0o700, follow_symlinks=False)   # odkaz vymenený po lstat sa nenasleduje
+            else:
+                fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+                try:
+                    os.fchmod(fd, 0o700)
+                finally:
+                    os.close(fd)
     except OSError:
         raise TranslateError(T("Priečinok pre rozpracované preklady nie je bezpečný: %s") % folder) from None
 

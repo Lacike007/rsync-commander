@@ -210,13 +210,15 @@ def pid_alive(pid: int) -> bool:
     if ON_WINDOWS:
         try:
             import ctypes
-            handle = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+            kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel.OpenProcess.restype = ctypes.c_void_p
+            handle = kernel.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
             if handle:
-                ctypes.windll.kernel32.CloseHandle(handle)
+                kernel.CloseHandle(ctypes.c_void_p(handle))
                 return True
+            return ctypes.get_last_error() != 87   # ERROR_INVALID_PARAMETER = taký proces nie je; odmietnutý prístup (5) a iné = žije
         except (OSError, AttributeError):
             return True
-        return False
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
@@ -458,6 +460,7 @@ def ocr_languages(tool: str, source: str | None = None, ui: str | None = None) -
 
 
 MAX_TIFF_IMAGES = 64
+MAX_JPEG_PADDING = 64 << 10   # výplň 0xFF medzi značkami JPEG (spolu na celý súbor sa ráta po značkách; jedna výplň najviac toľko)
 
 
 def _tiff_sizes(stream, head: bytes) -> list[tuple[int, int]] | None:
@@ -468,7 +471,9 @@ def _tiff_sizes(stream, head: bytes) -> list[tuple[int, int]] | None:
     seen: set[int] = set()
     sizes: list[tuple[int, int]] = []
     while offset:
-        if offset in seen or len(sizes) >= MAX_TIFF_IMAGES:
+        if len(sizes) >= MAX_TIFF_IMAGES:
+            raise MediaError(T("Obrázok je príliš veľký."))
+        if offset in seen:
             return None
         seen.add(offset)
         stream.seek(offset)
@@ -514,7 +519,11 @@ def image_sizes(path: str) -> list[tuple[int, int]] | None:
                 stream.seek(2)
                 for _ in range(2000):   # značky ide skúmať po jednej; hlavička bez rozmerov sa vzdá
                     marker = stream.read(1)
+                    padding = 0
                     while marker == b"\xff":
+                        padding += 1
+                        if padding > MAX_JPEG_PADDING:
+                            return None
                         marker = stream.read(1)
                     if not marker or marker[0] == 0:
                         return None
@@ -540,6 +549,89 @@ def image_sizes(path: str) -> list[tuple[int, int]] | None:
     except (OSError, struct.error):
         pass
     return None
+
+
+def exif_orientation(path: str) -> int:
+    """Orientácia EXIF (1 – 8) z hlavičky JPEG alebo prvého IFD TIFF; 1, keď chýba, súbor je iný alebo poškodený. Číta len
+    ohraničený začiatok súboru (bez dekódovania obrazu)."""
+    import struct
+
+    def from_tiff(blob: bytes) -> int:
+        if blob[:4] not in (b"II*\x00", b"MM\x00*"):
+            return 1
+        end = "<" if blob[:2] == b"II" else ">"
+        offset = struct.unpack(end + "I", blob[4:8])[0]
+        if offset + 2 > len(blob):
+            return 1
+        count = struct.unpack(end + "H", blob[offset:offset + 2])[0]
+        for index in range(min(count, 512)):
+            entry = blob[offset + 2 + index * 12:offset + 14 + index * 12]
+            if len(entry) < 12:
+                return 1
+            tag, kind, number = struct.unpack(end + "HHI", entry[:8])
+            if tag == 0x0112:
+                value = struct.unpack(end + "H", entry[8:10])[0] if kind == 3 and number == 1 else 0
+                return value if 1 <= value <= 8 else 1
+        return 1
+    try:
+        with open(path, "rb") as stream:
+            head = stream.read(8)
+            if head[:4] in (b"II*\x00", b"MM\x00*"):
+                stream.seek(0)
+                return from_tiff(stream.read(1 << 16))   # IFD0 leží hneď za hlavičkou; ďalej sa nehľadá
+            if head[:2] != b"\xff\xd8":
+                return 1
+            stream.seek(2)
+            for _ in range(64):
+                marker = stream.read(1)
+                padding = 0
+                while marker == b"\xff":
+                    padding += 1
+                    if padding > MAX_JPEG_PADDING:
+                        return 1
+                    marker = stream.read(1)
+                if not marker or marker[0] in (0, 0xDA, 0xD9):
+                    return 1
+                if marker[0] in (0xD8, 0x01) or 0xD0 <= marker[0] <= 0xD7:
+                    continue
+                size = stream.read(2)
+                if len(size) < 2:
+                    return 1
+                length = struct.unpack(">H", size)[0]
+                if marker[0] == 0xE1:
+                    body = stream.read(min(max(length - 2, 0), 1 << 16))
+                    return from_tiff(body[6:]) if body[:6] == b"Exif\x00\x00" else 1
+                stream.seek(max(0, length - 2), 1)
+    except (OSError, struct.error):
+        pass
+    return 1
+
+
+def needs_rotation(path: str) -> bool:
+    """JPEG alebo jednostranový TIFF s orientáciou EXIF inou než 1: tesseract ju ignoruje, takže obrázok treba najprv otočiť."""
+    ext = os.path.splitext(path)[1].lower()
+    if ext not in (".jpg", ".jpeg", ".tif", ".tiff") or exif_orientation(path) == 1:
+        return False
+    if ext in (".tif", ".tiff"):
+        try:
+            return len(image_sizes(path) or []) == 1   # viacstranový TIFF: Qt číta len prvú stranu, tak ostane pri tesseracte
+        except MediaError:
+            return False
+    return True
+
+
+def rotated_copy(path: str, folder: str) -> str | None:
+    """Otočenú podľa EXIF kópiu ako PNG v `folder` cez Pillow, ak je; inak None (volajúci pokračuje s pôvodným súborom)."""
+    try:
+        from PIL import Image, ImageOps   # type: ignore
+        Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
+        with Image.open(path) as image:
+            fixed = ImageOps.exif_transpose(image)
+            target = os.path.join(folder, "rotated.png")
+            fixed.convert("RGB").save(target, "PNG")
+            return target
+    except Exception:   # chýbajúci Pillow, poškodený súbor, priveľký obrázok: bez otočenia
+        return None
 
 
 def check_image_size(path: str) -> None:
@@ -791,6 +883,12 @@ def document_pages(path: str, kind: str, cancel: threading.Event | None = None, 
             raise MediaError(T("Dokument nemá textovú vrstvu a rozpoznanie textu tu nie je k dispozícii (treba tesseract, a pri PDF aj poppler-utils)."))
         check_image_size(path)
         say(T("Rozpoznávam text, strana %d z %d…") % (1, 1))
+        if needs_rotation(path):   # tesseract ignoruje orientáciu EXIF; v okne to rieši čítač Qt, tu Pillow, ak je
+            work = private_workdir(None)
+            try:
+                return [ocr.image(rotated_copy(path, work) or path)]
+            finally:
+                remove_workdir(work)
         return [ocr.image(path)]
     if os.path.getsize(path) > MAX_PDF_BYTES:
         raise MediaError(T("PDF je príliš veľké."))
