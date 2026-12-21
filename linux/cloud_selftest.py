@@ -672,6 +672,7 @@ if sys.platform != "win32":
     # odkaz v voľnom priečinku na dobrý program: odkaz sa dá vymeniť, preto sa odmietne
     loose = base / "trust" / "loose"
     loose.mkdir()
+    os.chmod(loose, 0o755)    # mkdir dedí umask; na stroji s umask 002 by bol priečinok zapisovateľný pre skupinu a odmietol by sa právom
     os.symlink(binary, loose / "rclone")
     check(rc._usable(str(loose / "rclone")), "odkaz v bežnom priečinku na dobrý program sa prijme")
     os.chmod(loose, 0o1777)
@@ -1309,15 +1310,24 @@ if sys.platform.startswith("linux") and pdeath is not None:
     parent_script.write_text(
         "import os, sys, subprocess, time\nsys.path.insert(0, %r)\nimport rsc_cloud as rc\n"
         "child = subprocess.Popen([sys.executable, '-c', 'import os,time\\nopen(%r,\"w\").write(str(os.getpid()))\\ntime.sleep(60)'],"
-        " preexec_fn=rc.parent_death_signal(), start_new_session=True)\ntime.sleep(1.0)\nos._exit(0)\n" % (str(HERE), str(probe_file)))
+        " preexec_fn=rc.parent_death_signal(), start_new_session=True)\n"
+        "end = time.time() + 30\nwhile not os.path.exists(%r) and time.time() < end:\n    time.sleep(0.05)\n"
+        "time.sleep(0.5)\nos._exit(0)\n" % (str(HERE), str(probe_file), str(probe_file)))
     subprocess.run([sys.executable, str(parent_script)], timeout=30)
-    time.sleep(1.0)
     orphan_pid = int(probe_file.read_text()) if probe_file.exists() else 0
-    try:
-        os.kill(orphan_pid, 0)
-        orphan_alive = True
-    except OSError:
-        orphan_alive = False
+
+    def _orphan_running() -> bool:
+        # zabitý potomok, ktorého nikto neuprace (init bez reapovania), ostane ako zombie: ten už nebeží
+        try:
+            os.kill(orphan_pid, 0)
+            return Path(f"/proc/{orphan_pid}/stat").read_text().rsplit(")", 1)[1].split()[0] != "Z"
+        except OSError:
+            return False
+    for _ in range(100):
+        orphan_alive = _orphan_running()
+        if not orphan_alive:
+            break
+        time.sleep(0.1)
     check(orphan_pid > 0 and not orphan_alive, "Linux: potomok neprežije zánik rodiča (PR_SET_PDEATHSIG)")
 
 # B2: premenovanie na zhodu bez ohľadu na veľkosť písmen a normalizáciu Unicode
