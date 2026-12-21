@@ -2529,8 +2529,7 @@
  "Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n": "Windows expulsa todo el dispositivo a la vez, junto con estos volúmenes:\n\n",
  "Niektorý program má na disku otvorený súbor alebo priečinok.": "Un programa tiene un archivo o una carpeta abierta en el disco.",
  "Windows tento disk teraz nedovolí vysunúť.": "Windows no permite expulsar este disco en este momento.",
- "Používa ho: %@": "Lo está usando: %@",
+ "Používa ho: %@": "Lo usa: %@",
  "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "El disco no se puede expulsar porque se está usando.",
- "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo.",
- "Používa ho: %@": "Lo usa: %@"
+ "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo."
 }
