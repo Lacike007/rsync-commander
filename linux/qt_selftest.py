@@ -6779,6 +6779,7 @@ class _FakeJob:
 
     def __init__(self, path, target, source_lang=None, tone=None, model=None, client=None, limits=None, state=None, glossary=None, autosave=None):
         self.path = os.path.abspath(path)
+        self.code = _rt.normalize_language(target)[0] if target else state["target"]    # okno ho vracia ako „dá sa pokračovať“
         self.autosave = autosave    # skutočné jadro tu priebežne ukladá stav; okno ho musí odovzdať
         self.warning = None
         self.resumed = state is not None
