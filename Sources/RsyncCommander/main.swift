@@ -3620,6 +3620,23 @@ if modeFlag("--eject-selftest") != nil {
     print(failures.isEmpty ? "ok" : "zlyhalo: \(failures.count)")
     exit(failures.isEmpty ? 0 : 1)
 }
+// --eject-all <prípojný bod>: skúška na skutočnom disku (ako „Vysunúť všetky“ v okne, bez otázky); vypíše výsledok a text pre používateľa
+if let flag = modeFlag("--eject-all") {
+    guard flag + 1 < CommandLine.arguments.count else { print("chýba prípojný bod"); exit(2) }
+    let mount = CommandLine.arguments[flag + 1]
+    let volumes = EjectGroup.discover()
+    guard let known = volumes.first(where: { $0.mount == mount }), !known.bsd.isEmpty else { print("zväzok nie je pripojený: \(mount)"); exit(2) }
+    let group = [known] + EjectGroup.siblings(of: mount, in: volumes)
+    print("skupina: " + group.map { "\($0.name) (\($0.bsd))" }.joined(separator: ", "))
+    let outcome = EjectGroup.heldBefore(group) ?? EjectGroup.ejectAll(group, run: EjectGroup.realRun)
+    var users = outcome.users
+    if !outcome.ok {
+        for app in EjectGroup.users(of: group.map { $0.mount }) where !users.contains(app) { users.append(app) }
+    }
+    print("ok: \(outcome.ok) používané: \(outcome.busy) nepripojené späť: \(outcome.notRemounted) chyba: \(outcome.ejectError ?? "-") aplikácie: \(users)")
+    if !outcome.ok { print(EjectGroup.busyText(users: users)) }
+    exit(outcome.ok ? 0 : 1)
+}
 #endif
 if modeFlag("--label-selftest") != nil {
     let failures = DeviceLabel.selfTest()

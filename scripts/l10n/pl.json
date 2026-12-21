@@ -2627,5 +2627,12 @@
  "Slovník: najviac %@ položiek.": "Słownik: najwyżej %@ pozycji.",
  "Slovník je príliš veľký.": "Słownik jest zbyt duży.",
  "Kontrolujem uložený preklad…": "Sprawdzam zapisane tłumaczenie…",
- "zisťujem…": "sprawdzam…"
+ "zisťujem…": "sprawdzam…",
+ "Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n": "Windows wysuwa całe urządzenie naraz, razem z tymi woluminami:\n\n",
+ "Niektorý program má na disku otvorený súbor alebo priečinok.": "Jakiś program ma otwarty plik lub folder na dysku.",
+ "Windows tento disk teraz nedovolí vysunúť.": "Windows nie pozwala teraz wysunąć tego dysku.",
+ "Používa ho: %@": "Używa go: %@",
+ "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Nie można wysunąć dysku, bo właśnie jest używany.",
+ "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zamknij to, co masz otwarte z dysku, lub zakończ tę aplikację i spróbuj ponownie.",
+ "Používa ho: %s": "Używa go: %s"
 }

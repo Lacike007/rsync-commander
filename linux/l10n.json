@@ -2345,7 +2345,14 @@
 "Slovník: najviac %@ položiek.": "Glossaire : %@ entrées au maximum.",
 "Slovník je príliš veľký.": "Le glossaire est trop volumineux.",
 "Kontrolujem uložený preklad…": "Vérification de la traduction enregistrée…",
-"zisťujem…": "vérification…"
+"zisťujem…": "vérification…",
+"Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n": "Windows éjecte tout l’appareil d’un coup, avec ces volumes :\n\n",
+"Niektorý program má na disku otvorený súbor alebo priečinok.": "Un programme a un fichier ou un dossier ouvert sur le disque.",
+"Windows tento disk teraz nedovolí vysunúť.": "Windows n’autorise pas l’éjection de ce disque pour le moment.",
+"Používa ho: %@": "Utilisé par : %@",
+"Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Le disque ne peut pas être éjecté car il est en cours d’utilisation.",
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez.",
+"Používa ho: %s": "Utilisé par : %s"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4693,7 +4700,14 @@
 "Slovník: najviac %@ položiek.": "Glosario: como máximo %@ entradas.",
 "Slovník je príliš veľký.": "El glosario es demasiado grande.",
 "Kontrolujem uložený preklad…": "Comprobando la traducción guardada…",
-"zisťujem…": "comprobando…"
+"zisťujem…": "comprobando…",
+"Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n": "Windows expulsa todo el dispositivo a la vez, junto con estos volúmenes:\n\n",
+"Niektorý program má na disku otvorený súbor alebo priečinok.": "Un programa tiene un archivo o una carpeta abierta en el disco.",
+"Windows tento disk teraz nedovolí vysunúť.": "Windows no permite expulsar este disco en este momento.",
+"Používa ho: %@": "Lo está usando: %@",
+"Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "El disco no se puede expulsar porque se está usando.",
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo.",
+"Používa ho: %s": "Lo usa: %s"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -7041,7 +7055,14 @@
 "Slovník: najviac %@ položiek.": "Slovník: nejvýše %@ položek.",
 "Slovník je príliš veľký.": "Slovník je příliš velký.",
 "Kontrolujem uložený preklad…": "Kontroluji uložený překlad…",
-"zisťujem…": "zjišťuji…"
+"zisťujem…": "zjišťuji…",
+"Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n": "Windows vysune celé zařízení najednou, spolu s těmito svazky:\n\n",
+"Niektorý program má na disku otvorený súbor alebo priečinok.": "Některý program má na disku otevřený soubor nebo složku.",
+"Windows tento disk teraz nedovolí vysunúť.": "Windows tento disk teď nedovolí vysunout.",
+"Používa ho: %@": "Používá ho: %@",
+"Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Disk nelze vysunout, protože se s ním právě pracuje.",
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu.",
+"Používa ho: %s": "Používá ho: %s"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -9389,6 +9410,13 @@
 "Slovník: najviac %@ položiek.": "Słownik: najwyżej %@ pozycji.",
 "Slovník je príliš veľký.": "Słownik jest zbyt duży.",
 "Kontrolujem uložený preklad…": "Sprawdzam zapisane tłumaczenie…",
-"zisťujem…": "sprawdzam…"
+"zisťujem…": "sprawdzam…",
+"Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n": "Windows wysuwa całe urządzenie naraz, razem z tymi woluminami:\n\n",
+"Niektorý program má na disku otvorený súbor alebo priečinok.": "Jakiś program ma otwarty plik lub folder na dysku.",
+"Windows tento disk teraz nedovolí vysunúť.": "Windows nie pozwala teraz wysunąć tego dysku.",
+"Používa ho: %@": "Używa go: %@",
+"Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Nie można wysunąć dysku, bo właśnie jest używany.",
+"Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zamknij to, co masz otwarte z dysku, lub zakończ tę aplikację i spróbuj ponownie.",
+"Používa ho: %s": "Używa go: %s"
 }
 }

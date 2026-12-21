@@ -2195,17 +2195,25 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 }
                 return
             }
-            let outcome = EjectGroup.ejectAll([known] + siblings, run: EjectGroup.realRun)
+            let outcome = EjectGroup.heldBefore([known] + siblings) ?? EjectGroup.ejectAll([known] + siblings, run: EjectGroup.realRun)
+            // Kto disk drží: diskutil povie jeden program, lsof doplní ďalšie (len procesy tohto používateľa).
+            var users = outcome.users
+            if !outcome.ok {
+                let held = outcome.busy.isEmpty ? [known] + siblings : ([known] + siblings).filter { outcome.busy.contains($0.name) }
+                for app in EjectGroup.users(of: held.map { $0.mount }) where !users.contains(app) { users.append(app) }
+            }
             DispatchQueue.main.async {
                 guard let self else { return }
                 if outcome.ok { self.flashFooter(L("Vysunuté: \(name)")); return }
                 let text: String
                 if !outcome.busy.isEmpty {
-                    var t = L("Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: \(outcome.busy.joined(separator: ", ")). Disk zostal pripojený.")
+                    var t = EjectGroup.busyText(users: users, lead: L("Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: \(outcome.busy.joined(separator: ", ")). Disk zostal pripojený."))
                     if !outcome.notRemounted.isEmpty {
                         t += "\n\n" + L("Zväzky sa nepodarilo pripojiť späť: \(outcome.notRemounted.joined(separator: ", ")). Sú odpojené, ale disk je stále pripojený.")
                     }
                     text = t
+                } else if !users.isEmpty {
+                    text = EjectGroup.busyText(users: users)
                 } else {
                     text = L("\(outcome.ejectError ?? "")\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.")
                 }
@@ -2227,10 +2235,15 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         flashFooter(L("Vysúvam…"))
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             var failure: String?
+            var users: [String] = []
             do {
                 try NSWorkspace.shared.unmountAndEjectDevice(at: URL(fileURLWithPath: volumePath))
             } catch {
                 failure = error.localizedDescription
+                // Kto disk drží (lsof, len lokálne zväzky pod /Volumes; sieťové sa preskočia)
+                if !NetworkVolumes.mounts().contains(where: { $0.point == volumePath && $0.network }) {
+                    users = EjectGroup.users(of: [volumePath])
+                }
             }
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -2239,7 +2252,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                     let alert = NSAlert()
                     alert.alertStyle = .warning
                     alert.messageText = L("Disk sa nepodarilo vysunúť")
-                    alert.informativeText = L("\(failure)\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.")
+                    alert.informativeText = users.isEmpty
+                        ? L("\(failure)\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.")
+                        : EjectGroup.busyText(users: users)
                     alert.addButton(withTitle: "OK")
                     if let window = self.window { alert.beginKeyedSheet(for: window) }
                 } else {
