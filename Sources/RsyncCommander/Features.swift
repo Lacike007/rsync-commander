@@ -337,6 +337,8 @@ enum ToolUpdatesText {
 #if canImport(AppKit)
 extension Features {
     /// Okno je otvorené (prvé spustenie: Pomocné nástroje sa nikdy neukážu cez neho).
+    /// Okno Funkcie sa zavrelo (prvé spustenie: počká na to prehľad jadra).
+    static let closed = Notification.Name("RSCFeaturesClosed")
     static var isOpen: Bool { FeaturesWindowController.shared?.window.isVisible ?? false }
 
     static func show() {
@@ -410,7 +412,10 @@ final class FeaturesWindowController: NSObject, NSWindowDelegate {
         NotificationCenter.default.addObserver(forName: Features.changed, object: nil, queue: .main) { [weak self] _ in self?.render() }
     }
 
-    func windowWillClose(_ notification: Notification) { generation += 1 }
+    func windowWillClose(_ notification: Notification) {
+        generation += 1
+        NotificationCenter.default.post(name: Features.closed, object: nil)
+    }
 
     /// Pre test: obrázok okna s danými stavmi nástrojov (bez zobrazenia na obrazovke).
     func snapshot(states fake: [String: Features.ToolState], expanded open: Set<String> = []) -> NSBitmapImageRep? {

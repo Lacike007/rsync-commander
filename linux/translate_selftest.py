@@ -934,6 +934,22 @@ end = time.time() + 10
 while time.time() < end and serve.glossary_thread is not None:
     time.sleep(0.02)
 check(slow.seen[-1] == str(glossaries[1]) and serve.glossary_thread is None, "translate-serve: slovník – po dobehnutí sa nová požiadavka spracuje")
+# L7: keď zlyhá odoslanie odpovede, vlákno sa aj tak uvoľní (inak by sa overovanie slovníka už nikdy nespustilo)
+_real_emit, _real_hook, _hooked = serve.emit, threading.excepthook, []
+serve.emit = lambda event: (_ for _ in ()).throw(BrokenPipeError("pipe"))
+threading.excepthook = lambda args: _hooked.append(args.exc_type)
+serve.handle("check_glossary", {"path": str(glossaries[2])})
+end = time.time() + 10
+while time.time() < end and (serve.glossary_thread is not None or not _hooked):
+    time.sleep(0.02)
+threading.excepthook = _real_hook
+serve.emit = _real_emit
+check(serve.glossary_thread is None and _hooked == [BrokenPipeError], "translate-serve: slovník – výnimka pri odpovedi uvoľní vlákno")
+serve.handle("check_glossary", {"path": str(glossaries[3])})
+end = time.time() + 10
+while time.time() < end and (serve.glossary_thread is not None or slow.seen[-1] != str(glossaries[3])):
+    time.sleep(0.02)
+check(slow.seen[-1] == str(glossaries[3]), "translate-serve: slovník – po výnimke sa ďalšia požiadavka spracuje")
 server.chats.clear()
 mark = count()
 send({"cmd": "start", "path": str(d / "i.txt"), "target": "de", "source": "en", "model": "translategemma:4b", "glossary": str(d / "g.txt"),

@@ -9,8 +9,10 @@ so stavmi, protokol JSON riadkov. Len dočasné súbory. Spúšťa scripts/test.
 """
 from __future__ import annotations
 
+import inspect
 import json
 import os
+import shutil
 import signal
 import stat
 import subprocess
@@ -778,6 +780,32 @@ if not ON_WINDOWS:
     check(not alive_pid(whisper_pid), "po zabití `rscc transcribe-serve` (SIGKILL) nezostane bežať whisper-cli")
     if alive_pid(whisper_pid):
         os.kill(whisper_pid, signal.SIGKILL)
+
+# L2: ffprobe/ffmpeg s -format_whitelist: playlist vydávajúci sa za .mp3 sa odmietne (HLS aj concat); skutočný ffmpeg/ffprobe, ak sú
+_real_ffmpeg, _real_ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+if _real_ffmpeg and _real_ffprobe and not ON_WINDOWS:
+    _real_audio = base / "real.wav"
+    subprocess.run([_real_ffmpeg, "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "sine=d=1", str(_real_audio)], check=True)
+    _fake_mp3 = base / "disguised.mp3"
+    _fake_mp3.write_text("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\n" + str(_real_audio) + "\n#EXT-X-ENDLIST\n")
+    _concat_mp3 = base / "concat.mp3"
+    _concat_mp3.write_text("ffconcat version 1.0\nfile 'real.wav'\n")   # relatívna cesta: bez whitelistu by ho ffmpeg prečítal
+    _good_mp3 = base / "good.mp3"
+    _made = subprocess.run([_real_ffmpeg, "-nostdin", "-loglevel", "error", "-i", str(_real_audio), str(_good_mp3)]).returncode == 0
+    check(rt.probe_duration(_real_ffprobe, str(_real_audio)) is not None, "ffprobe s whitelistom stále číta skutočný WAV")
+    if _made:
+        check(rt.probe_duration(_real_ffprobe, str(_good_mp3)) is not None, "ffprobe s whitelistom stále číta skutočný MP3")
+    check(rt.probe_duration(_real_ffprobe, str(_fake_mp3)) is None and rt.probe_duration(_real_ffprobe, str(_concat_mp3)) is None,
+          "ffprobe odmietne HLS a concat zoznam skrytý v .mp3")
+    for _bad in (_fake_mp3, _concat_mp3):
+        _out = base / ("conv-" + _bad.name + ".wav")
+        _code, _o, _e = rt.run_process([_real_ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-protocol_whitelist", "file",
+                                        "-format_whitelist", rt.FFPROBE_FORMATS, "-i", "file:" + str(_bad), "-vn", str(_out)], str(base), None)
+        check(_code != 0 and not _out.exists(), f"ffmpeg s whitelistom odmietne {_bad.name} (kód {_code})")
+check("-format_whitelist" in inspect.getsource(rt.Job.prepare_audio) and "-format_whitelist" in inspect.getsource(rt.probe_duration),
+      "obe volania ffmpeg/ffprobe majú -format_whitelist")
+check(rt._parent_death_prefix() in ([], [rt.SETPRIV, "--pdeathsig", "KILL", "--"]) and "preexec_fn" not in inspect.getsource(rt.run_process),
+      "run_process nepoužíva preexec_fn (len voliteľný setpriv)")
 
 print()
 print("Zlyhalo: %d" % failed if failed else "Všetko v poriadku.")

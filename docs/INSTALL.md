@@ -221,7 +221,8 @@ The terminal command is in the same file: `./rsync-commander-<version>-linux-x86
 - glibc 2.38 or newer (Ubuntu 24.04+, Debian 13+, Fedora 39+) and libcurl – the same baseline as the engine in the `.deb`;
 - **FUSE** to mount the image: `libfuse2` (Ubuntu 22.04+: `sudo apt install libfuse2t64`) or FUSE 3 – the current runtime
   works with both. Without FUSE start it with `--appimage-extract-and-run` (the file unpacks itself to a temporary
-  folder, needs ~400 MB there and does not work if that folder is mounted `noexec`);
+  folder, needs ~400 MB there and does not work if that folder is mounted `noexec`; FUSE is preferred, because
+  nothing is unpacked and nothing is left behind);
 - the system libraries Qt always needs: OpenGL/EGL, fontconfig, libxkbcommon, and on X11 `libxcb-cursor0` (`sudo apt install
   libxcb-cursor0`); on Wayland the Wayland client libraries.
   After unpacking with `--appimage-extract`, `squashfs-root/AppRun --check-libs` lists missing libraries.

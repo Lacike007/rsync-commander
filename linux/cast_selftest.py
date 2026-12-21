@@ -1565,6 +1565,20 @@ with tempfile.TemporaryDirectory() as tmp_name:
             ok_trial, speed, _tail = rsc_cast.trial_encode(ffmpeg, hdr_src, dict(hplan, tonemap="basic", encoder="libx264", preset="ultrafast"), 0.0, 1.0)
             bad_trial = rsc_cast.trial_encode(ffmpeg, str(tmp / "missing-film.mkv"), dict(hplan, tonemap="basic"), 0.0, 1.0)
             check(ok_trial and speed and speed > 0 and bad_trial[0] is False, "trial_encode: meria rýchlosť a hlási zlyhanie")
+            # L9: chybový výstup má pevný strop (záplava sa nezhromažďuje) a čas sa dodrží aj pri visiacom ffmpeg
+            if sys.platform != "win32":
+                flood = tmp / "flood-ffmpeg"
+                flood.write_text("#!/bin/sh\ni=0\nwhile [ $i -lt 20000 ]; do echo 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' >&2; i=$((i+1)); done\necho END >&2\nexit 1\n")
+                flood.chmod(0o755)
+                sleeper = tmp / "sleep-ffmpeg"
+                sleeper.write_text("#!/bin/sh\nsleep 30\n")
+                sleeper.chmod(0o755)
+                flooded = rsc_cast.trial_encode(str(flood), str(tmp / "any.mkv"), dict(hplan, tonemap="basic"), 0.0, 1.0)
+                check(flooded[0] is False and len(flooded[2]) <= 2100 and flooded[2].rstrip().endswith("END"), f"trial_encode: chybový výstup sa orezá na koniec ({len(flooded[2])} znakov)")
+                began_trial = time.monotonic()
+                slept = rsc_cast.trial_encode(str(sleeper), str(tmp / "any.mkv"), dict(hplan, tonemap="basic"), 0.0, 1.0, timeout=1.0)
+                check(slept[0] is False and time.monotonic() - began_trial < 10, "trial_encode: časový limit sa dodrží (visiaci ffmpeg sa zabije)")
+            check(rsc_cast.TRIAL_BUDGET >= rsc_cast.TRIAL_TIMEOUT, "trial: celkový rozpočet času je určený")
 
     # odmietnutie zariadením: jasná správa (čo sa skúšalo a čo robiť), log relácie
     direct = str(tmp / "direct.mp4")   # 4:2:0 8-bit: Chromecast ho prijme priamo

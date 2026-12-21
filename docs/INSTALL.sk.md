@@ -217,7 +217,8 @@ Terminálový príkaz je v tom istom súbore: `./rsync-commander-<verzia>-linux-
 - glibc 2.38 alebo novší (Ubuntu 24.04+, Debian 13+, Fedora 39+) a libcurl – rovnaký základ ako jadro v `.deb`;
 - **FUSE** na pripojenie obrazu: `libfuse2` (Ubuntu 22.04+: `sudo apt install libfuse2t64`) alebo FUSE 3 – súčasný runtime
   funguje s oboma. Bez FUSE spustite s `--appimage-extract-and-run` (súbor sa rozbalí do dočasného priečinka, treba tam
-  ~400 MB a nefunguje, ak je priečinok pripojený s `noexec`);
+  ~400 MB a nefunguje, ak je priečinok pripojený s `noexec`; FUSE je lepšie, lebo sa nič nerozbaľuje a nič nezostane
+  na disku);
 - systémové knižnice, ktoré Qt vždy potrebuje: OpenGL/EGL, fontconfig, libxkbcommon a na X11 `libxcb-cursor0`
   (`sudo apt install libxcb-cursor0`); na Waylande klientske knižnice Waylandu. Po rozbalení cez `--appimage-extract`
   vypíše chýbajúce knižnice `squashfs-root/AppRun --check-libs`.

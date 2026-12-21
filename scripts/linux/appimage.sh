@@ -3,7 +3,7 @@
 #
 #   ./scripts/linux/appimage.sh [voľby]
 #     --runtime SÚBOR       runtime AppImage typu 2 (runtime-x86_64); inak RSC_APPIMAGE_RUNTIME, inak build/appimage-tools/
-#     --appimagetool SÚBOR  voliteľné: appimagetool; inak RSC_APPIMAGETOOL. Bez neho sa obraz zloží z mksquashfs + runtime.
+#     --appimagetool SÚBOR  voliteľné: appimagetool (vždy spolu s --runtime); inak RSC_APPIMAGETOOL. Bez neho sa obraz zloží z mksquashfs + runtime.
 #     --python-dir PRIEČINOK  presúvateľný Python (python-build-standalone, „install_only“, vnútri bin/python3); RSC_APPIMAGE_PYTHON
 #     --python-archive SÚBOR  to isté ako archív .tar.gz (rozbalí sa; súčet sa overí podľa PYTHON_SHA256 nižšie)
 #     --no-wheels           nesťahovať PySide6 a spol. z packaging/linux/requirements.txt (Python už má PySide6; len na skúšky)
@@ -100,8 +100,9 @@ mkdir -p "$DIST"
 # Zdroje nástrojov: runtime a Python
 if [ "$APPDIR_ONLY" = 0 ]; then
     if [ -z "$RUNTIME" ] && [ -f "$TOOLS/runtime-x86_64" ]; then RUNTIME="$TOOLS/runtime-x86_64"; fi
-    if [ -z "$APPIMAGETOOL" ] && { [ -z "$RUNTIME" ] || [ ! -f "$RUNTIME" ]; }; then
-        echo "Chýba runtime AppImage: --runtime SÚBOR, RSC_APPIMAGE_RUNTIME, alebo --fetch-tools." >&2
+    if [ -z "$RUNTIME" ] || [ ! -f "$RUNTIME" ]; then
+        # Ani s appimagetool sa runtime nesmie nechať na ňom (vložil by si vlastný a pripnutý SHA-256 by sa obišiel).
+        echo "Chýba runtime AppImage: --runtime SÚBOR, RSC_APPIMAGE_RUNTIME, alebo --fetch-tools (povinný aj s --appimagetool)." >&2
         exit 1
     fi
     # Runtime sa vkladá do výsledného súboru: nech je to presne pripnutý súbor (alebo to používateľ vedome prepísal).
@@ -339,6 +340,9 @@ if [ "$APPDIR_ONLY" = 1 ]; then echo "AppDir: $APPDIR"; exit 0; fi
 # --- Obraz: squashfs + runtime (alebo appimagetool) ----------------------------------------------------------------------
 NAME="rsync-commander-$VERSION-linux-x86_64.AppImage"
 OUT="$DIST/$NAME"
+# Rovnaké časy súborov pri každom behu (obraz je potom bajt po bajte rovnaký): všetko na SOURCE_DATE_EPOCH. Voľby mksquashfs
+# -mkfs-time/-all-time sa nedávajú: premenná SOURCE_DATE_EPOCH ich nahrádza a spolu s ňou ich mksquashfs odmietne.
+find "$APPDIR" -exec touch -h -d "@$SOURCE_DATE_EPOCH" {} +
 COMP="${RSC_APPIMAGE_COMP:-zstd}"
 if [ -n "$APPIMAGETOOL" ]; then
     # appimagetool vloží runtime sám (vlastný, alebo --runtime-file); AppStream sa kontroluje, keď je appstreamcli.

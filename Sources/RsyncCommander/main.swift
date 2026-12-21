@@ -1355,6 +1355,10 @@ if (modeFlag("--tips-selftest") != nil) {
     check(Tips.decide(lastSeen: nil, current: "3.5.0", existingSettings: true, content: content, pendingTour: true) == .tour, "prvý štart bol preskočený (súbory) → ďalší štart ukáže tour")
     check(Tips.decide(lastSeen: "3.6.0", current: "3.5.0", existingSettings: true, content: content) == .none
           && Tips.decide(lastSeen: "3.5.0", current: "3.4.0", existingSettings: true, content: content) == .none, "návrat na staršiu verziu neukáže Čo je nové")
+    check(Dependencies.firstLaunchAction(featuresOpen: true, coreProblem: true) == .waitForFeatures
+          && Dependencies.firstLaunchAction(featuresOpen: false, coreProblem: true) == .show
+          && Dependencies.firstLaunchAction(featuresOpen: true, coreProblem: false) == .nothing,
+          "prvé spustenie: chýbajúce jadro sa neprehliadne ani pri otvorenom okne Funkcie (počká na zavretie)")
     check(Tips.shouldMarkPending(lastSeen: nil, existingSettings: false, pendingTour: false) && !Tips.shouldMarkPending(lastSeen: nil, existingSettings: true, pendingTour: false)
           && !Tips.shouldMarkPending(lastSeen: "3.5.0", existingSettings: false, pendingTour: false) && !Tips.shouldMarkPending(lastSeen: nil, existingSettings: false, pendingTour: true),
           "poznačenie „tour čaká“ len na úplne prvom štarte")

@@ -48,6 +48,7 @@ import stat as stat_mod
 import struct
 import subprocess
 import sys
+import contextlib
 import tempfile
 import threading
 import time
@@ -681,6 +682,7 @@ H264_LEVELS = ((30, 1620, 40500), (31, 3600, 108000), (32, 5120, 216000), (41, 8
                (50, 22080, 589824), (51, 36864, 983040), (52, 36864, 2073600))
 TRIAL_SECONDS = 9.0        # koľko filmu sa skúšobne prevedie, aby sa zmeral rýchlosť prevodu
 TRIAL_TIMEOUT = 45.0
+TRIAL_BUDGET = 60.0         # celkový čas všetkých skúšobných prevodov pri jednom výbere (viac krokov rebríčka sa nesčítava)
 REALTIME_MIN = 1.3         # prevod musí bežať aspoň 1,3× rýchlejšie ako prehrávanie
 LOAD_TIMEOUT = 45.0        # po tomto čase bez prehrávania (zariadenie niečo dostalo, no nezačalo) je to odmietnutie
 HEAVY_PIXEL_RATE = 1920 * 1080 * 24 / 2   # od tohto počtu bodov za sekundu sa rýchlosť prevodu najprv zmeria
@@ -967,16 +969,15 @@ def trial_encode(ffmpeg: str, path: str, config: dict, start: float, seconds: fl
     ukážke zhoršilo. Ohraničené časom a zrušiteľné."""
     command = build_ffmpeg_command(ffmpeg, path, config, start, limit=seconds)
     command[1:1] = ["-progress", "pipe:1", "-stats_period", "0.5"]
-    try:
-        err = tempfile.TemporaryFile()
-    except OSError:
-        return False, None, ""
     began = time.monotonic()
     try:
-        proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=err, **_no_window())
+        # Chybový výstup ide cez rúru a drží sa len jeho koniec (pevný strop pamäte aj disku; dočasný súbor by mohol rásť donekonečna).
+        proc = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **_no_window())
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        err.close()
         return False, None, clean_text(str(error), 200)
+    err_box = [b""]
+    err_reader = threading.Thread(target=_tail_reader, args=(proc.stderr, err_box, 2000), daemon=True)
+    err_reader.start()
     points: list[tuple[float, float]] = []   # (čas behu, spracovaný čas filmu)
 
     def read_progress() -> None:
@@ -1002,13 +1003,14 @@ def trial_encode(ffmpeg: str, path: str, config: dict, start: float, seconds: fl
         except subprocess.SubprocessError:
             pass
         reader.join(1)
+        err_reader.join(1)
         wall = max(0.01, time.monotonic() - began)
-        err.seek(max(0, err.seek(0, 2) - 2000))
-        tail = err.read().decode("utf-8", "replace")
+        tail = err_box[0].decode("utf-8", "replace")
     finally:
-        err.close()
-        if proc.stdout:
-            proc.stdout.close()
+        for pipe in (proc.stdout, proc.stderr):
+            if pipe:
+                with contextlib.suppress(OSError, ValueError):
+                    pipe.close()
     ok = proc.returncode == 0
     if not ok:
         return False, None, tail
@@ -2505,16 +2507,23 @@ class CastSession:
         self._hint = T("Skúšam rýchlosť prevodu…")
         self._emit()
         best = None
+        budget_end = time.monotonic() + TRIAL_BUDGET
+
+        def left() -> float:
+            return min(TRIAL_TIMEOUT, budget_end - time.monotonic())
         for encoder, preset in ladder:
             self._check()
+            if left() < 2.0:
+                self.log.write("trial: time budget used up, keeping the best result so far")
+                break
             config["encoder"], config["preset"] = encoder, preset
-            ok, speed, tail = trial_encode(self.ffmpeg, item["path"], config, sample, TRIAL_SECONDS, self._stopping)
+            ok, speed, tail = trial_encode(self.ffmpeg, item["path"], config, sample, TRIAL_SECONDS, self._stopping, timeout=left())
             self._check()
             if not ok and config.get("tonemap") == "placebo":   # libplacebo sa nespustilo (napr. bez Vulkanu): bežné filtre
                 self.log.write("trial: libplacebo failed, using the basic filters; " + tail[-300:])
                 config["tonemap"] = "basic"
                 self._set_notice(config)
-                ok, speed, tail = trial_encode(self.ffmpeg, item["path"], config, sample, TRIAL_SECONDS, self._stopping)
+                ok, speed, tail = trial_encode(self.ffmpeg, item["path"], config, sample, TRIAL_SECONDS, self._stopping, timeout=max(2.0, left()))
                 self._check()
             self.log.write(f"trial: {encoder}/{preset} -> " + (f"{speed:.2f}x real time" if ok else "FAILED " + tail[-300:]))
             if not ok:
