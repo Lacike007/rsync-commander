@@ -822,8 +822,16 @@ class Settings:
         return raw if isinstance(raw, type(default)) else default
 
 
+def is_cloud_address(path) -> bool:
+    """„cloud://MENO/cesta“ je adresa cloudového úložiska (rscc cloud, panel okna), nie server ani miestna cesta."""
+    return isinstance(path, str) and path[:8].lower() == "cloud://"
+
+
 def is_remote(path: str) -> bool:
-    """„server:/cesta“ alebo „user@server:cesta“; „C:\\…“ vo Windowse a cesty s lomkou pred dvojbodkou nie sú server."""
+    """„server:/cesta“ alebo „user@server:cesta“; „C:\\…“ vo Windowse a cesty s lomkou pred dvojbodkou nie sú server.
+    „cloud://…“ nie je server (inak by sa „cloud“ pokladal za meno servera pre ssh)."""
+    if is_cloud_address(path):
+        return False
     if ON_WINDOWS and re.match(r"^[A-Za-z]:([\\/]|$)", path):
         return False
     colon = path.find(":")
@@ -1658,6 +1666,8 @@ def parse(command: str, args: list[str], flags: dict, valued: tuple = ()) -> tup
 
 def local_path(path: str) -> str:
     """Miestna cesta na absolútnu (lomka na konci ostane – pre rsync znamená „obsah priečinka“)."""
+    if is_cloud_address(path):
+        raise UsageError(T("Cloudové úložisko sa tu nepoužíva (cloud://…): použite `rscc cloud` alebo okno appky."))
     if is_remote(path):
         return path
     trailing = path.endswith(("/", "\\")) and len(path) > 1
@@ -3481,13 +3491,14 @@ Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepo
 Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
         "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
 Cloudové úložiská cez rclone (voliteľný nástroj, appka ho nebalí: rclone.org). Appka má vlastnú zašifrovanú konfiguráciu
-(heslo k nej je v kľúčenke systému), oddelenú od vášho rclone.conf. Zdroj sa píše MENO:cesta (MENO = zdroj z `rscc cloud list`).
+(heslo k nej je v kľúčenke systému), oddelenú od vášho rclone.conf. Zdroj sa píše MENO:cesta alebo cloud://MENO/cesta
+(MENO = zdroj z `rscc cloud list`).
   rscc cloud list [--json]                 nastavené zdroje
   rscc cloud status                        nájdený rclone a jeho verzia
   rscc cloud add s3 MENO --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KĽÚČ
                   [--endpoint URL] [--region R] [--secret-stdin]      tajný kľúč sa pýta na výzvu (alebo z stdin)
   rscc cloud add onedrive|dropbox|drive MENO [--client-id X --client-secret Y]
-                                           prihlásenie v prehliadači (rclone ho otvorí sám; heslo nevidíme)
+                                           prihlásenie v prehliadači (heslo nevidíme; client-id aj secret idú cez rozhranie rclone, nie cez argumenty)
   rscc cloud add protondrive MENO --user ÚČET [--2fa KÓD] [--secret-stdin]     EXPERIMENTÁLNE (rclone ho má v beta verzii)
   rscc cloud remove MENO [--yes]           odstráni zdroj z appky (súbory v cloude ostanú)
   rscc cloud ls MENO:cesta [--json]        výpis priečinka
@@ -3697,13 +3708,13 @@ For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant
         "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
 Cloud storage through rclone (an optional tool the app does not bundle: rclone.org). The app has its own encrypted
 configuration (its password is in the system keychain), separate from your rclone.conf. A storage is written NAME:path
-(NAME = a storage from `rscc cloud list`).
+or cloud://NAME/path (NAME = a storage from `rscc cloud list`).
   rscc cloud list [--json]                 configured storages
   rscc cloud status                        the rclone found and its version
   rscc cloud add s3 NAME --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KEY
                   [--endpoint URL] [--region R] [--secret-stdin]      the secret key is asked at the prompt (or read from stdin)
   rscc cloud add onedrive|dropbox|drive NAME [--client-id X --client-secret Y]
-                                           browser sign-in (rclone opens it itself; we never see your password)
+                                           browser sign-in (we never see your password; client id and secret go through rclone's interface, not arguments)
   rscc cloud add protondrive NAME --user ACCOUNT [--2fa CODE] [--secret-stdin]     EXPERIMENTAL (rclone has it in beta)
   rscc cloud remove NAME [--yes]           removes the storage from the app (the files in the cloud stay)
   rscc cloud ls NAME:path [--json]         list a folder
@@ -3747,6 +3758,7 @@ Utilisation :
   rscc label-device …        renommer une clé USB, carte mémoire ou un disque externe (seulement le nom, les fichiers restent)
   rscc pdf …                 modifier un PDF : diviser, extraire des pages, pivoter, réduire, verrouiller, déverrouiller : rscc pdf --help
   rscc mkv …                 pistes audio et sous-titres des vidéos MKV : rscc mkv --help
+  rscc cloud …               stockage cloud via rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive) : rscc cloud --help
   rscc cast [--to X] FICHIER…  envoyer une vidéo, des photos ou une présentation vers une TV ou un projecteur (DLNA, Chromecast) : rscc cast --help
   rscc mcp                   outils pour les applications d’IA (Claude …) : rscc mcp --help
   rscc ui [GAUCHE [DROIT]]   deux panneaux comme dans mc (F5 copier, F6 déplacer, F10 quitter)
@@ -3885,6 +3897,28 @@ Code 0 = fait, 1 = aucun appareil trouvé ou échec, 3 = mauvais usage, 130 = in
 Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
         "translate-serve": """rscc translate-serve
 Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
+        "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
+Stockage cloud via rclone (outil facultatif que l’app n’embarque pas : rclone.org). L’app a sa propre configuration chiffrée
+(son mot de passe est dans le trousseau du système), séparée de votre rclone.conf. Un stockage s’écrit NOM:chemin ou
+cloud://NOM/chemin (NOM = un stockage de `rscc cloud list`).
+  rscc cloud list [--json]                 stockages configurés
+  rscc cloud status                        rclone trouvé et sa version
+  rscc cloud add s3 NOM --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key CLÉ
+                  [--endpoint URL] [--region R] [--secret-stdin]      la clé secrète est demandée (ou lue sur stdin)
+  rscc cloud add onedrive|dropbox|drive NOM [--client-id X --client-secret Y]
+                                           connexion dans le navigateur (nous ne voyons jamais votre mot de passe ; client id et secret
+                                           passent par l’interface de rclone, pas par les arguments)
+  rscc cloud add protondrive NOM --user COMPTE [--2fa CODE] [--secret-stdin]     EXPÉRIMENTAL (rclone l’a en version bêta)
+  rscc cloud remove NOM [--yes]            retire le stockage de l’app (les fichiers dans le cloud restent)
+  rscc cloud ls NOM:chemin [--json]        liste un dossier
+  rscc cloud copy SOURCE DEST [--overwrite] [--no-verify] [--json]
+                                           un côté NOM:chemin (le DOSSIER de destination, ou la source), l’autre un chemin local ;
+                                           ensuite les sommes de contrôle sont comparées (si le service en a ; sinon seulement la taille, et c’est dit)
+  rscc cloud mkdir NOM:chemin | rename NOM:chemin NOUVEAU_NOM | delete NOM:chemin [--yes] | about NOM
+Google Drive : le client_id commun de rclone disparaît en 2026. Chaque utilisateur a besoin de son propre client_id et client_secret
+de la Google Cloud Console (un projet, activer « Google Drive API », l’écran de consentement OAuth, un client de type « Desktop app »)
+et les donne avec --client-id et --client-secret. Pas à pas : docs/HOWTO.md.
+Les mots de passe ne sont jamais donnés en argument. Code 0 = terminé, 1 = échec, 2 = les fichiers diffèrent après la copie, 3 = mauvaise utilisation.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Mots de passe de serveur enregistrés pour tout l’ordinateur. Seul root ou un administrateur peut le modifier (sudo, sous
@@ -3919,6 +3953,7 @@ Uso:
   rscc label-device …        renombrar una memoria USB, tarjeta o disco externo (solo el nombre, los archivos se quedan)
   rscc pdf …                 editar PDF: dividir, extraer páginas, girar, reducir, proteger, desbloquear: rscc pdf --help
   rscc mkv …                 pistas de audio y subtítulos de vídeos MKV: rscc mkv --help
+  rscc cloud …               almacenamiento en la nube con rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
   rscc cast [--to X] ARCHIVO…  enviar un vídeo, fotos o una presentación a una TV o un proyector (DLNA, Chromecast): rscc cast --help
   rscc mcp                      herramientas para aplicaciones de IA (Claude …): rscc mcp --help
   rscc ui [IZQUIERDO [DERECHO]] dos paneles como en mc (F5 copiar, F6 mover, F10 salir)
@@ -4056,6 +4091,28 @@ Código 0 = hecho, 1 = no se encontró dispositivo o falló, 3 = mal uso, 130 = 
 Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
         "translate-serve": """rscc translate-serve
 Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
+        "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
+Almacenamiento en la nube con rclone (herramienta opcional que la app no incluye: rclone.org). La app tiene su propia configuración
+cifrada (su contraseña está en el llavero del sistema), separada de su rclone.conf. Un almacenamiento se escribe NOMBRE:ruta o
+cloud://NOMBRE/ruta (NOMBRE = un almacenamiento de `rscc cloud list`).
+  rscc cloud list [--json]                 almacenamientos configurados
+  rscc cloud status                        rclone encontrado y su versión
+  rscc cloud add s3 NOMBRE --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key CLAVE
+                  [--endpoint URL] [--region R] [--secret-stdin]      la clave secreta se pide (o se lee de stdin)
+  rscc cloud add onedrive|dropbox|drive NOMBRE [--client-id X --client-secret Y]
+                                           inicio de sesión en el navegador (nunca vemos su contraseña; client id y secret
+                                           pasan por la interfaz de rclone, no por argumentos)
+  rscc cloud add protondrive NOMBRE --user CUENTA [--2fa CÓDIGO] [--secret-stdin]     EXPERIMENTAL (rclone lo tiene en beta)
+  rscc cloud remove NOMBRE [--yes]         quita el almacenamiento de la app (los archivos en la nube se conservan)
+  rscc cloud ls NOMBRE:ruta [--json]       lista una carpeta
+  rscc cloud copy ORIGEN DESTINO [--overwrite] [--no-verify] [--json]
+                                           un lado NOMBRE:ruta (la CARPETA de destino, o el origen), el otro una ruta local;
+                                           después se comparan las sumas de verificación (si el servicio las tiene; si no, solo el tamaño, y se dice)
+  rscc cloud mkdir NOMBRE:ruta | rename NOMBRE:ruta NUEVO_NOMBRE | delete NOMBRE:ruta [--yes] | about NOMBRE
+Google Drive: el client_id común de rclone se retira en 2026. Cada usuario necesita su propio client_id y client_secret de la
+Google Cloud Console (un proyecto, activar «Google Drive API», la pantalla de consentimiento OAuth, un cliente de tipo «Desktop app»)
+y los da con --client-id y --client-secret. Paso a paso: docs/HOWTO.md.
+Las contraseñas nunca se dan como argumento. Código 0 = hecho, 1 = falló, 2 = los archivos difieren tras copiar, 3 = uso incorrecto.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Contraseñas de servidor guardadas para todo el equipo. Solo root o un administrador puede cambiarlo (sudo, en Windows un
@@ -4088,6 +4145,7 @@ Použití:
   rscc label-device …        přejmenovat USB flash disk, paměťovou kartu nebo externí disk (jen název, soubory zůstanou)
   rscc pdf …                 úpravy PDF: rozdělit, vybrat strany, otočit, zmenšit, zamknout, odemknout: rscc pdf --help
   rscc mkv …                 zvukové stopy a titulky ve videích MKV: rscc mkv --help
+  rscc cloud …               cloudová úložiště přes rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
   rscc cast [--to X] SOUBOR…  poslat video, fotky nebo prezentaci na TV či projektor (DLNA, Chromecast): rscc cast --help
   rscc mcp                   nástroje pro aplikace s AI (Claude …): rscc mcp --help
   rscc ui [LEVÝ [PRAVÝ]]     dva panely jako v mc (F5 kopírovat, F6 přesunout, F10 konec)
@@ -4224,6 +4282,28 @@ Kód 0 = hotovo, 1 = zařízení se nenašlo nebo selhalo, 3 = špatné použit�
 Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
         "translate-serve": """rscc translate-serve
 Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
+        "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
+Cloudová úložiště přes rclone (volitelný nástroj, který aplikace nebalí: rclone.org). Aplikace má vlastní šifrovanou konfiguraci
+(její heslo je v klíčence systému), oddělenou od vašeho rclone.conf. Úložiště se píše JMÉNO:cesta nebo cloud://JMÉNO/cesta
+(JMÉNO = úložiště z `rscc cloud list`).
+  rscc cloud list [--json]                 nastavená úložiště
+  rscc cloud status                        nalezený rclone a jeho verze
+  rscc cloud add s3 JMÉNO --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KLÍČ
+                  [--endpoint URL] [--region R] [--secret-stdin]      tajný klíč se zeptá (nebo čte ze stdin)
+  rscc cloud add onedrive|dropbox|drive JMÉNO [--client-id X --client-secret Y]
+                                           přihlášení v prohlížeči (heslo nikdy nevidíme; client id i secret
+                                           jdou přes rozhraní rclone, ne přes argumenty)
+  rscc cloud add protondrive JMÉNO --user ÚČET [--2fa KÓD] [--secret-stdin]     EXPERIMENTÁLNÍ (rclone ho má v beta verzi)
+  rscc cloud remove JMÉNO [--yes]          odebere úložiště z aplikace (soubory v cloudu zůstanou)
+  rscc cloud ls JMÉNO:cesta [--json]       výpis složky
+  rscc cloud copy ZDROJ CÍL [--overwrite] [--no-verify] [--json]
+                                           jedna strana JMÉNO:cesta (cílová SLOŽKA, nebo zdroj), druhá místní cesta;
+                                           po kopírování se porovnají kontrolní součty (kde je služba má; jinak jen velikost, a řekne se to)
+  rscc cloud mkdir JMÉNO:cesta | rename JMÉNO:cesta NOVÉ_JMÉNO | delete JMÉNO:cesta [--yes] | about JMÉNO
+Google Drive: společný client_id rclone se v roce 2026 ruší. Každý uživatel potřebuje vlastní client_id a client_secret z
+Google Cloud Console (projekt, zapnout „Google Drive API“, obrazovka OAuth, klient typu „Desktop app“) a zadá je jako
+--client-id a --client-secret. Podrobný návod: docs/HOWTO.md.
+Hesla se nikdy nezadávají jako argument příkazu. Kód 0 = hotovo, 1 = selhalo, 2 = po kopírování se soubory neshodují, 3 = špatné použití.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Uložená hesla k serverům pro celý počítač. Změnit je může jen root nebo správce (sudo, ve Windows terminál „jako
@@ -4255,6 +4335,7 @@ Użycie:
   rscc label-device …        zmienić nazwę pendrive'a, karty pamięci lub dysku zewnętrznego (tylko nazwa, pliki zostają)
   rscc pdf …                 edycja PDF: podział, wybór stron, obrót, zmniejszanie, blokada, odblokowanie: rscc pdf --help
   rscc mkv …                 ścieżki dźwiękowe i napisy w filmach MKV: rscc mkv --help
+  rscc cloud …               magazyny w chmurze przez rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
   rscc cast [--to X] PLIK…    wysłać wideo, zdjęcia lub prezentację na telewizor lub projektor (DLNA, Chromecast): rscc cast --help
   rscc mcp                   narzędzia dla aplikacji AI (Claude …): rscc mcp --help
   rscc ui [LEWY [PRAWY]]     dwa panele jak w mc (F5 kopiuj, F6 przenieś, F10 koniec)
@@ -4392,6 +4473,28 @@ Kod 0 = gotowe, 1 = nie znaleziono urządzenia lub niepowodzenie, 3 = złe użyc
 Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
         "translate-serve": """rscc translate-serve
 Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
+        "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
+Magazyny w chmurze przez rclone (narzędzie opcjonalne, którego aplikacja nie dołącza: rclone.org). Aplikacja ma własną zaszyfrowaną
+konfigurację (jej hasło jest w pęku kluczy systemu), oddzieloną od Twojego rclone.conf. Magazyn zapisuje się NAZWA:ścieżka lub
+cloud://NAZWA/ścieżka (NAZWA = magazyn z `rscc cloud list`).
+  rscc cloud list [--json]                 skonfigurowane magazyny
+  rscc cloud status                        znaleziony rclone i jego wersja
+  rscc cloud add s3 NAZWA --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KLUCZ
+                  [--endpoint URL] [--region R] [--secret-stdin]      tajny klucz jest pytany (lub czytany ze stdin)
+  rscc cloud add onedrive|dropbox|drive NAZWA [--client-id X --client-secret Y]
+                                           logowanie w przeglądarce (nigdy nie widzimy hasła; client id i secret
+                                           idą przez interfejs rclone, nie przez argumenty)
+  rscc cloud add protondrive NAZWA --user KONTO [--2fa KOD] [--secret-stdin]     EKSPERYMENTALNE (rclone ma go w wersji beta)
+  rscc cloud remove NAZWA [--yes]          usuwa magazyn z aplikacji (pliki w chmurze zostają)
+  rscc cloud ls NAZWA:ścieżka [--json]     lista folderu
+  rscc cloud copy ŹRÓDŁO CEL [--overwrite] [--no-verify] [--json]
+                                           jedna strona NAZWA:ścieżka (FOLDER docelowy lub źródło), druga lokalna ścieżka;
+                                           potem porównywane są sumy kontrolne (jeśli usługa je ma; inaczej tylko rozmiar, i jest to powiedziane)
+  rscc cloud mkdir NAZWA:ścieżka | rename NAZWA:ścieżka NOWA_NAZWA | delete NAZWA:ścieżka [--yes] | about NAZWA
+Google Drive: wspólny client_id rclone jest wycofywany w 2026. Każdy użytkownik potrzebuje własnego client_id i client_secret z
+Google Cloud Console (projekt, włączyć „Google Drive API”, ekran zgody OAuth, klient typu „Desktop app”) i podaje je jako
+--client-id i --client-secret. Krok po kroku: docs/HOWTO.md.
+Hasła nigdy nie są podawane jako argument polecenia. Kod 0 = gotowe, 1 = niepowodzenie, 2 = po kopiowaniu pliki się różnią, 3 = złe użycie.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Zapisane hasła do serwerów dla całego komputera. Zmienić je może tylko root lub administrator (sudo, w Windows terminal
@@ -5438,6 +5541,11 @@ CLOUD_EN = {
     "Zmazať %s z cloudu natrvalo? Napíšte meno zdroja na potvrdenie: ": "Delete %s from the cloud for good? Type the storage name to confirm: ",
     "Odstrániť zdroj „%s“ z appky? Súbory v cloude ostanú. [a/N] ": "Remove the storage “%s” from the app? The files in the cloud stay. [y/N] ",
     "Nezmazané.": "Not deleted.",
+    "Cloudové úložisko sa tu nepoužíva (cloud://…): použite `rscc cloud` alebo okno appky.":
+        "Cloud storage is not used here (cloud://…): use `rscc cloud` or the app window.",
+    "Otázka: %s": "Question: %s",
+    "  %d) %s": "  %d) %s",
+    "Vaša voľba [%s]: ": "Your choice [%s]: ",
     "Zmazané: %s": "Deleted: %s",
     "Vytvorené: %s": "Created: %s",
     "Premenované: %s": "Renamed: %s",
@@ -5481,7 +5589,15 @@ def cloud_instance(rclone: str | None = None):
 
 
 def cloud_split(text: str, names: set[str]) -> tuple[str, str] | None:
-    """„MENO:cesta“ je cloud len ak MENO je nastavený zdroj; inak je to miestna cesta (miestny súbor s takým menom: ./meno:x)."""
+    """„cloud://MENO/cesta“ alebo „MENO:cesta“. Druhý tvar je cloud len ak MENO je nastavený zdroj; inak je to miestna cesta
+    (miestny súbor s takým menom: ./meno:x). Zlá adresa „cloud://…“ sa nikdy nebere ako miestna cesta (UsageError)."""
+    if is_cloud_address(text):
+        engine = cloud_engine()
+        try:
+            name, path = engine.parse_address(text)
+        except engine.CloudError as problem:
+            raise UsageError(str(problem)) from None
+        return name, path
     match = re.fullmatch(r"([A-Za-z0-9_][A-Za-z0-9_-]{1,31}):(.*)", text, re.S)
     if match and match.group(1) in names:
         return match.group(1), match.group(2)
@@ -5654,6 +5770,38 @@ def cmd_cloud_main(args: list[str]) -> int:
     return EXIT_OK
 
 
+def open_local_url(url: str) -> None:
+    """Odkaz na prihlásenie otvorí prehliadač len pre localhost; vo Windowse ho otvára rclone sám (jeho PATH nemeníme)."""
+    engine = cloud_engine()
+    if ON_WINDOWS or not engine.local_auth_url(url):
+        return
+    try:
+        import webbrowser
+        webbrowser.open(url)
+    except Exception:   # noqa: BLE001 – odkaz je vypísaný, používateľ ho otvorí sám
+        pass
+
+
+def cloud_ask(question: dict) -> str | None:
+    """Ďalšia otázka rclone pri prihlásení (napr. ktorý disk OneDrive) na termináli; bez terminálu platí predvolená odpoveď."""
+    default = question.get("default", "")
+    if not is_terminal(sys.stdin):
+        return default
+    print(T("Otázka: %s") % safe(question.get("text") or question.get("name", "")), file=sys.stderr)
+    options = question.get("options", [])
+    for number, item in enumerate(options, 1):
+        print(T("  %d) %s") % (number, safe(item["value"] + (" – " + item["help"] if item.get("help") else ""))), file=sys.stderr)
+    try:
+        raw = input(T("Vaša voľba [%s]: ") % safe(default)).strip()
+    except EOFError:
+        return None
+    if not raw:
+        return default
+    if raw.isdigit() and 1 <= int(raw) <= len(options):
+        return options[int(raw) - 1]["value"]
+    return raw
+
+
 def cloud_add(cloud, engine, positional: list[str], options: dict, last) -> int:
     if len(positional) != 2 or positional[0] not in engine.SERVICES:
         raise UsageError(T("cloud: chýba názov zdroja alebo služba."))
@@ -5672,7 +5820,8 @@ def cloud_add(cloud, engine, positional: list[str], options: dict, last) -> int:
     else:
         print(T("Prehliadač sa otvorí sám; prihláste sa a povoľte prístup. Potom sa vráťte sem."), file=sys.stderr)
         cloud.add_oauth(name, service, last("--client-id"), last("--client-secret"),
-                        on_url=lambda url: print(T("Otvorte tento odkaz v prehliadači a prihláste sa: %s") % safe(url), file=sys.stderr))
+                        on_url=lambda url: (print(T("Otvorte tento odkaz v prehliadači a prihláste sa: %s") % safe(url), file=sys.stderr),
+                                            open_local_url(url)), ask=cloud_ask)
     print(T("Zdroj „%s“ je pridaný.") % safe(name))
     return EXIT_OK
 
@@ -5697,10 +5846,17 @@ class CloudServe(CastServe):
                                                              alebo {"event":"failed","id":N,"cancelled":bool,"message"}
                                                              verify.state: verified | size_only | mismatch | error
       {"cmd":"add","id":N,"service":"s3","name",...}      polia podľa služby: s3: provider, access_key, secret_key, endpoint, region;
-                                                              onedrive|dropbox|drive: client_id, client_secret (voliteľné);
-                                                              protondrive: user, password, two_factor
-                                                          -> {"event":"auth_url","id":N,"url"} (OAuth: odkaz, keby sa prehliadač neotvoril),
-                                                             potom done alebo failed
+                                                              onedrive|dropbox|drive: client_id, client_secret (voliteľné; idú cez
+                                                              rcd, nie cez argumenty); protondrive: user, password, two_factor
+                                                          -> OAuth: {"event":"auth_url","id":N,"url","rclone_opens":bool} (url je vždy
+                                                             http://127.0.0.1:PORT/… alebo localhost; appka ho má otvoriť v prehliadači,
+                                                             ak "rclone_opens" je false; true = otvára ho rclone sám, appka ho len ukáže),
+                                                             ďalšie otázky rclone (napr. ktorý disk OneDrive):
+                                                             {"event":"question","id":N,"qid":K,"name","text","type","default","exclusive":bool,
+                                                              "options":[{value,help}]} -> odpoveď {"cmd":"answer","id":N,"qid":K,"value":"…"}
+                                                             (exclusive = len niektorá z options; cancel: "stop"),
+                                                             potom done alebo failed (zrušenie nezanechá polovičný zdroj)
+      {"cmd":"answer","id":N,"qid":K,"value":"text"}      odpoveď na otázku (pozri vyššie)
       {"cmd":"remove","id":N,"remote","confirm":true}     -> done
       {"cmd":"stop","id":N}                               zruší úlohu N (bez id všetky: prenos, prihlásenie)
       {"cmd":"quit"}
@@ -5713,6 +5869,8 @@ class CloudServe(CastServe):
         super().__init__(stdin, stdout, engine)
         self.cloud = cloud
         self.jobs: dict[int, threading.Event] = {}
+        self.answers: dict[int, queue.Queue] = {}
+        self.question_counter = 0
         self.transfer_busy = False
         self.guard = threading.Lock()
 
@@ -5729,6 +5887,13 @@ class CloudServe(CastServe):
     def handle(self, cmd: str, request: dict) -> bool:
         if cmd == "quit":
             return True
+        if cmd == "answer":
+            with self.guard:
+                box = self.answers.get(self.job_id(request))
+            value = request.get("value")
+            if box is not None and isinstance(value, str) and isinstance(request.get("qid"), int):
+                box.put((request["qid"], value))
+            return False
         if cmd == "stop":
             with self.guard:
                 wanted = request.get("id")
@@ -5838,8 +6003,30 @@ class CloudServe(CastServe):
         elif service == "protondrive":
             self.cloud.add_login(name, service, self.text(request, "user", 300), self.text(request, "password", 600), self.text(request, "two_factor", 16))
         else:
-            self.cloud.add_oauth(name, service, self.text(request, "client_id", 300), self.text(request, "client_secret", 300),
-                                 on_url=lambda url: self.emit({"event": "auth_url", "id": number, "url": url}), cancel=cancel)
+            box: queue.Queue = queue.Queue()
+            with self.guard:
+                self.answers[number] = box
+
+            def ask(question: dict):
+                with self.guard:
+                    self.question_counter += 1
+                    qid = self.question_counter
+                self.emit({"event": "question", "id": number, "qid": qid, **question})
+                while not cancel.is_set():
+                    try:
+                        got_qid, value = box.get(timeout=0.2)
+                    except queue.Empty:
+                        continue
+                    if got_qid == qid:
+                        return value
+                return None
+            try:
+                self.cloud.add_oauth(name, service, self.text(request, "client_id", 300), self.text(request, "client_secret", 300),
+                                     on_url=lambda url: self.emit({"event": "auth_url", "id": number, "url": url, "rclone_opens": ON_WINDOWS}),
+                                     cancel=cancel, ask=ask)
+            finally:
+                with self.guard:
+                    self.answers.pop(number, None)
         self.emit({"event": "done", "id": number, "op": "add"})
 
 

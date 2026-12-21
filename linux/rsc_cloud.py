@@ -12,9 +12,8 @@ Zásady (nemeniť bez testov):
 - Žiadne tajomstvo (prístupový kľúč S3, heslo Proton Drive) nejde cez argumenty príkazového riadka (vidno ich v `ps`):
   zakladanie takých zdrojov ide cez `rclone rcd` na unix sockete v súkromnom priečinku (Windows: 127.0.0.1 s portom, ktorý
   vyberie rclone) s povinným náhodným prihlásením (prostredie potomka) a telom JSON; podrobnosti pri rc_create().
-  Jediná výnimka: `client_id` a `client_secret` vlastnej aplikácie OAuth (Google Cloud…) pri `rclone config create` –
-  podľa dokumentácie poskytovateľov to nie sú dôverné údaje (inštalovaná aplikácia) a vidno ich v `ps` len počas
-  prihlasovania v prehliadači.
+  Ani `client_id` a `client_secret` vlastnej aplikácie OAuth nejdú cez argumenty: aj prihlásenie v prehliadači ide cez rcd
+  (config/create a config/update s neinteraktívnym režimom; ďalšie otázky rclone prechádzajú ako udalosti do okna).
 - Meno zdroja len [A-Za-z0-9_-], 2 až 32 znakov, nezačína „-“ (jedno písmeno by Windows čítal ako disk). Vzdialená cesta je
   vždy „MENO:cesta“ zložená tu; miestna cesta je vždy absolútna; za prepínačmi vždy `--`; nikdy shell.
 - Pevná sada globálnych prepínačov; `--no-check-certificate` NIKDY; `--auto-confirm` sa nepoužíva. Z prostredia potomka
@@ -59,12 +58,12 @@ EN_TEXTS = {
         "rclone is not installed. It is an optional tool that the app does not bundle; install it from rclone.org.",
     "rclone je príliš starý (%s, treba aspoň %s). Aktualizujte ho (rclone.org).":
         "rclone is too old (%s, at least %s is needed). Update it (rclone.org).",
-    "Názov zdroja smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov).":
+    "Názov úložiska smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov).":
         "A storage name may only contain letters, digits, “_” and “-” (2 to 32 characters).",
-    "Zdroj „%s“ už existuje.": "The storage “%s” already exists.",
-    "Zdroj „%s“ neexistuje.": "The storage “%s” does not exist.",
+    "Úložisko „%s“ už existuje.": "The storage “%s” already exists.",
+    "Úložisko „%s“ neexistuje.": "The storage “%s” does not exist.",
     "Neplatná cesta v cloude.": "Invalid path in the cloud.",
-    "Koreň zdroja sa takto meniť nedá (treba cestu k súboru alebo priečinku).":
+    "Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku).":
         "The root of a storage cannot be changed this way (a path to a file or folder is needed).",
     "Cieľ „%s“ už existuje, nič sa neprepísalo.": "The target “%s” already exists, nothing was overwritten.",
     "Miestna cesta musí byť absolútna a bez riadiacich znakov.": "The local path must be absolute and without control characters.",
@@ -74,7 +73,7 @@ EN_TEXTS = {
     "Cieľový priečinok na tomto počítači neexistuje.": "The destination folder on this computer does not exist.",
     "Heslo ku konfigurácii cloudu sa nedá uložiť do kľúčenky systému, preto sa cloud nepoužije.":
         "The password of the cloud configuration cannot be stored in the system keychain, so the cloud is not used.",
-    "Konfigurácia cloudu je zašifrovaná, ale jej heslo v kľúčenke chýba. Zdroje treba pridať znova (zmažte súbor %s).":
+    "Konfigurácia cloudu je zašifrovaná, ale jej heslo v kľúčenke chýba. Úložiská treba pridať znova (zmažte súbor %s).":
         "The cloud configuration is encrypted but its password is missing from the keychain. Add the storages again (delete the file %s).",
     "Konfigurácia cloudu sa nepodarilo zašifrovať, preto sa nepoužije.": "The cloud configuration could not be encrypted, so it is not used.",
     "Priečinok s nastaveniami cloudu nie je bezpečný (musí patriť vám a nesmie ho čítať nikto iný).":
@@ -87,15 +86,20 @@ EN_TEXTS = {
     "Neplatná hodnota: %s": "Invalid value: %s",
     "Táto služba tu nie je podporovaná: %s": "This service is not supported here: %s",
     "Prihlásenie v prehliadači nebolo dokončené.": "The sign-in in the browser was not completed.",
-    "Zdroj sa vytvoril, ale nepodarilo sa ho nájsť v zozname.": "The storage was created but could not be found in the list.",
+    "Úložisko sa vytvorilo, ale nepodarilo sa ho nájsť v zozname.": "The storage was created but could not be found in the list.",
     "Služba nepodporuje voľné miesto.": "The service does not report free space.",
-    "Zdroj sa nedá odstrániť: %s": "The storage cannot be removed: %s",
+    "Úložisko sa nedá odstrániť: %s": "The storage cannot be removed: %s",
     "Služba nemá kontrolné súčty: overená je len veľkosť.": "The service has no checksums: only the size was verified.",
     "Súbory sa po skopírovaní zhodujú (kontrolné súčty).": "The files match after copying (checksums).",
     "Súbory sa po skopírovaní nezhodujú: %s": "The files do not match after copying: %s",
     "Overenie sa nepodarilo: %s": "The verification failed: %s",
     "Rozhranie rclone sa nespustilo.": "The rclone interface did not start.",
     "Heslo musí byť zadané.": "A password is required.",
+    "rclone na zadanej ceste nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie ho môcť meniť nikto iný).":
+        "The rclone at the given path is not trustworthy (it must belong to you or to the administrator and nobody else may be able to change it).",
+    "Adresa v cloude musí mať tvar cloud://MENO/cesta.": "A cloud address must look like cloud://NAME/path.",
+    "rclone sa spýtal na niečo, čo tu nie je podporované.": "rclone asked something that is not supported here.",
+    "Prihlásenie vyžaduje viac krokov, než appka podporuje.": "The sign-in needs more steps than the app supports.",
 }
 
 
@@ -132,6 +136,12 @@ SERVICES: dict[str, dict] = {
 }
 S3_PROVIDERS = ("AWS", "Ceph", "Cloudflare", "DigitalOcean", "Minio", "Wasabi", "Other")
 OAUTH_VALUE = re.compile(r"[A-Za-z0-9._~@/+=-]{1,300}")
+LOCAL_URL = re.compile(r"https?://(?:127\.0\.0\.1|localhost)(?::\d{2,5})?/auth[^\s\"']*")   # odkaz na prihlásenie; iné lokálne odkazy v logu nie
+
+
+def local_auth_url(url) -> bool:
+    """Odkaz na prihlásenie, ktorý sa smie otvoriť: len http(s)://127.0.0.1 alebo localhost (rclone počúva lokálne)."""
+    return isinstance(url, str) and len(url) <= 600 and not has_control(url) and LOCAL_URL.fullmatch(url) is not None
 
 
 def service_of_type(rclone_type: str) -> str | None:
@@ -185,10 +195,35 @@ def join_path(base: str, name: str) -> str:
     return clean_path(base + "/" + name if base else name)
 
 
+SCHEME = "cloud://"
+
+
+def is_cloud_address(text) -> bool:
+    """Adresa panelu „cloud://MENO/cesta“ (schéma bez ohľadu na veľkosť písmen)."""
+    return isinstance(text, str) and text[:len(SCHEME)].lower() == SCHEME
+
+
+def parse_address(text) -> tuple[str, str]:
+    """„cloud://MENO/cesta“ -> (MENO, cesta bez úvodnej lomky). Nepriateľský vstup (prázdne meno, „..“, riadiace znaky, meno s
+    dvojbodkou) = CloudError. Nič sa nedekóduje (%xx ostane doslovne); „?“ a „#“ sú obyčajné znaky mena."""
+    if not is_cloud_address(text) or len(text) > 4200:
+        raise CloudError(T("Adresa v cloude musí mať tvar cloud://MENO/cesta."))
+    rest = text[len(SCHEME):]
+    name, _, path = rest.partition("/")
+    if not valid_name(name):
+        raise CloudError(T("Názov úložiska smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
+    return name, clean_path(path)
+
+
+def format_address(name: str, path: str = "") -> str:
+    """(MENO, cesta) -> „cloud://MENO/cesta“ (koreň: „cloud://MENO/“)."""
+    return f"{SCHEME}{remote_spec(name, path).split(':', 1)[0]}/{clean_path(path)}"
+
+
 def remote_spec(name: str, path: str = "") -> str:
     """„MENO:cesta“, vždy zložené tu (nikdy z textu od používateľa)."""
     if not valid_name(name):
-        raise CloudError(T("Názov zdroja smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
+        raise CloudError(T("Názov úložiska smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
     return f"{name}:{clean_path(path)}"
 
 
@@ -634,24 +669,201 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
+class RcSession:
+    """Jeden beh `rclone rcd` s najmenším možným povrchom:
+    - POSIX: unix socket v čerstvom súkromnom priečinku (mkdtemp, 0700) – žiadny sieťový port, nikto iný sa k nemu nedostane
+      ani ho nemôže obsadiť; na Windowse (alebo pri príliš dlhej ceste) `127.0.0.1:0`: port vyberie samotný rclone a my
+      prečítame adresu z jeho vlastného riadka „Serving remote control on …“ (nikdy nie vopred zistený voľný port);
+    - vždy s povinným prihlásením (náhodné meno a heslo na každý beh, len cez prostredie potomka, nikdy v argumentoch);
+    - pred prvou požiadavkou s tajomstvom: potomok stále beží, server odmietne požiadavku bez prihlásenia (listener, ktorý
+      odpovedá na všetko, sa tým prezradí) a prijme tú s naším prihlásením.
+    `no_browser` (len POSIX): potomok dostane prázdne PATH, takže rclone nenájde program na otvorenie prehliadača a odkaz na
+    prihlásenie len vypíše; otvoriť ho má volajúci (po kontrole, že vedie na 127.0.0.1/localhost)."""
+
+    def __init__(self, cloud: "Cloud", use_tcp: bool = False, no_browser: bool = False, on_line=None) -> None:
+        self.cloud = cloud
+        self.use_tcp = use_tcp
+        self.no_browser = no_browser and not ON_WINDOWS
+        self.on_line = on_line
+        self.process: subprocess.Popen | None = None
+        self.folder: str | None = None
+        self.sock_path: str | None = None
+        self.announced: list[str] = []
+        self.user, self.token = "rsc" + secrets.token_hex(4), secrets.token_urlsafe(24)
+        self.auth = "Basic " + base64.b64encode(f"{self.user}:{self.token}".encode()).decode()
+        self.aborted = False
+
+    def __enter__(self) -> "RcSession":
+        cloud = self.cloud
+        if not ON_WINDOWS and not self.use_tcp:
+            self.folder = tempfile.mkdtemp(prefix="rsc-rc-")   # 0700, patrí mne, vzniká atomicky
+            self.sock_path = os.path.join(self.folder, "s")
+            if len(self.sock_path) > 100:
+                shutil_rmtree(self.folder)
+                self.folder = self.sock_path = None
+        addr = f"unix://{self.sock_path}" if self.sock_path else "127.0.0.1:0"
+        argv = cloud.argv(["rcd", "--rc-addr", addr])
+        extra = {"RCLONE_RC_USER": self.user, "RCLONE_RC_PASS": self.token}
+        if self.no_browser:
+            extra["PATH"] = "/nonexistent-rsc"
+        env = cloud.env(extra)
+        kwargs: dict = dict(NO_WINDOW)
+        if ON_WINDOWS:
+            kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000200
+        else:
+            kwargs["start_new_session"] = True
+        try:
+            self.process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
+                                            cwd=safe_cwd(), **kwargs)
+        except OSError as problem:
+            self.close()
+            raise CloudError(clean_text(problem)) from None
+        threading.Thread(target=self._watch, daemon=True).start()
+        try:
+            deadline = time.monotonic() + 15
+            while not self._ready():
+                if self.process.poll() is not None or time.monotonic() > deadline:
+                    raise CloudError(T("Rozhranie rclone sa nespustilo."))
+                time.sleep(0.15)
+            # server musí odmietnuť požiadavku bez prihlásenia a náš potomok musí stále bežať: až potom ide tajomstvo
+            try:
+                bare, _ = self._call("rc/noop", {}, 2, credentials=False)
+            except CloudError:
+                bare = 0
+            if bare != 401 or self.process.poll() is not None:
+                raise CloudError(T("Rozhranie rclone sa nespustilo."))
+        except BaseException:
+            self.close()
+            raise
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def _watch(self) -> None:
+        process = self.process
+        try:
+            while True:
+                raw = process.stderr.readline(65536)
+                if not raw:
+                    return
+                text = raw.decode("utf-8", "replace")
+                match = re.search(r"Serving remote control on http://(127\.0\.0\.1):(\d{2,5})/", text)
+                if match and not self.announced:
+                    self.announced.append(match.group(2))
+                if self.on_line is not None:
+                    with contextlib.suppress(Exception):
+                        self.on_line(text.rstrip("\r\n"))
+        except (OSError, ValueError):
+            return
+
+    def _call(self, method: str, body: dict, timeout: float, credentials: bool = True) -> tuple[int, dict]:
+        import http.client
+        sock_path = self.sock_path
+
+        class UnixConnection(http.client.HTTPConnection):
+            def connect(self) -> None:
+                self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                self.sock.settimeout(self.timeout)
+                self.sock.connect(sock_path)
+        if sock_path:
+            connection = UnixConnection("localhost", timeout=timeout)
+        else:
+            connection = http.client.HTTPConnection("127.0.0.1", int(self.announced[0]), timeout=timeout)   # nikdy cez proxy
+        headers = {"Content-Type": "application/json"}
+        if credentials:
+            headers["Authorization"] = self.auth
+        try:
+            connection.request("POST", "/" + method, json.dumps(body).encode(), headers)
+            reply = connection.getresponse()
+            data = reply.read(1 << 20)
+            status = reply.status
+        except (OSError, http.client.HTTPException) as problem:
+            raise CloudError(clean_text(problem)) from None
+        finally:
+            connection.close()
+        try:
+            parsed = json.loads(data or b"{}")
+        except ValueError:
+            parsed = {}
+        return status, parsed if isinstance(parsed, dict) else {}
+
+    def _ready(self) -> bool:
+        if self.process.poll() is not None or (not self.sock_path and not self.announced):
+            return False
+        try:
+            status, _ = self._call("rc/noop", {}, 2)
+        except CloudError:
+            return False
+        return status == 200
+
+    def call(self, method: str, body: dict, timeout: float, cancel: threading.Event | None = None) -> tuple[int, dict]:
+        """Volanie rcd. S `cancel` sa čaká po častiach a pri zrušení sa potomok zabije (volanie, čo čaká na prihlásenie
+        v prehliadači, sa inak prerušiť nedá); vtedy Cancelled."""
+        if cancel is None:
+            return self._call(method, body, timeout)
+        box: dict = {}
+
+        def work() -> None:
+            try:
+                box["result"] = self._call(method, body, timeout)
+            except CloudError as problem:
+                box["error"] = problem
+        runner = threading.Thread(target=work, daemon=True)
+        runner.start()
+        while runner.is_alive():
+            runner.join(0.1)
+            if cancel.is_set():
+                self.aborted = True
+                if self.process is not None:
+                    _terminate(self.process, 1.0)
+                runner.join(5)
+                raise Cancelled(T("Zrušené."))
+        if "error" in box:
+            raise box["error"]
+        return box["result"]
+
+    def close(self) -> None:
+        if self.process is not None:
+            _terminate(self.process, 3.0)
+            with contextlib.suppress(OSError, ValueError):
+                self.process.stderr.close()
+        if self.folder:
+            shutil_rmtree(self.folder)
+            self.folder = None
+        self.cloud.fix_permissions()
+
+
 # --- hlavná trieda ---------------------------------------------------------------------------------------------------------
 
 class Cloud:
     """Všetko okolo rclone pre jednu konfiguráciu. Vlákna: metódy sa dajú volať súbežne (zoznam počas prenosu)."""
 
-    def __init__(self, config_dir, keystore=None, rclone: str | None = None) -> None:
+    def __init__(self, config_dir, keystore=None, rclone: str | None = None, *, test_override: bool = False) -> None:
+        """`rclone` = explicitná cesta (napr. od okna, ktoré ju už našlo): prechádza tými istými kontrolami dôveryhodnosti ako
+        nájdená v PATH. Jediná výnimka je `test_override=True`, ktorý používajú len samotné testy (nie je to premenná prostredia,
+        takže ho bežný štart appky nijako nevyvolá)."""
         self.dir = Path(config_dir)
         self.config = self.dir / "rclone.conf"
         self.keystore = keystore if keystore is not None else default_keystore()
         self._rclone = rclone
+        self._test_override = bool(test_override and rclone)
         self._password: str | None = os.environ.pop("RSCC_CLOUD_PASS", None) or None   # Mac appka ho môže dodať sama
         self._lock = threading.Lock()
         self._ready = False
 
     # -- nástroj
+    def resolve_rclone(self) -> str | None:
+        """Cesta k rclone alebo None. Aj explicitne zadaná cesta musí prejsť kontrolou dôveryhodnosti (_usable)."""
+        if self._rclone:
+            return self._rclone if self._test_override or _usable(self._rclone) else None
+        return find_rclone()
+
     def rclone_path(self) -> str:
-        path = self._rclone or find_rclone()
+        path = self.resolve_rclone()
         if not path:
+            if self._rclone:
+                raise CloudError(T("rclone na zadanej ceste nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie ho môcť meniť nikto iný)."))
             raise CloudError(T("rclone nie je nainštalovaný. Je to voliteľný nástroj, ktorý appka nebalí; nainštalujte ho z rclone.org."))
         return path
 
@@ -668,15 +880,16 @@ class Cloud:
 
     def info(self) -> dict:
         """Stav pre okno: nájdený, verzia, či je dosť nový."""
-        path = self._rclone or find_rclone()
+        path = self.resolve_rclone()
         if not path:
-            return {"found": False, "path": None, "version": None, "too_old": False, "minimum": format_version(MIN_VERSION)}
+            return {"found": False, "path": None, "version": None, "too_old": False, "minimum": format_version(MIN_VERSION),
+                    "untrusted": bool(self._rclone)}
         try:
             version = self.version()
         except CloudError:
             version = ()
         return {"found": True, "path": path, "version": format_version(version) if version else None,
-                "too_old": bool(version) and version < MIN_VERSION, "minimum": format_version(MIN_VERSION)}
+                "too_old": bool(version) and version < MIN_VERSION, "minimum": format_version(MIN_VERSION), "untrusted": False}
 
     # -- konfigurácia a heslo
     def config_state(self) -> str:
@@ -702,7 +915,7 @@ class Cloud:
             self._password = stored
             return stored
         if not create:
-            raise CloudError(T("Konfigurácia cloudu je zašifrovaná, ale jej heslo v kľúčenke chýba. Zdroje treba pridať znova (zmažte súbor %s).") % self.config)
+            raise CloudError(T("Konfigurácia cloudu je zašifrovaná, ale jej heslo v kľúčenke chýba. Úložiská treba pridať znova (zmažte súbor %s).") % self.config)
         fresh = secrets.token_urlsafe(32)
         if not self.keystore.set(ACCOUNT, fresh) or self.keystore.get(ACCOUNT) != fresh:
             raise CloudError(T("Heslo ku konfigurácii cloudu sa nedá uložiť do kľúčenky systému, preto sa cloud nepoužije."))
@@ -787,129 +1000,28 @@ class Cloud:
 
     def require(self, name: str) -> None:
         if not valid_name(name):
-            raise CloudError(T("Názov zdroja smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
+            raise CloudError(T("Názov úložiska smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
         if not self.exists(name):
-            raise CloudError(T("Zdroj „%s“ neexistuje.") % name)
+            raise CloudError(T("Úložisko „%s“ neexistuje.") % name)
+
+    def rcd_session(self, use_tcp: bool = False, no_browser: bool = False, on_line=None) -> "RcSession":
+        """Ovládacie rozhranie rclone (`rclone rcd`) na jedno použitie: `with cloud.rcd_session() as rcd: rcd.call(…)`."""
+        self.ensure_config()
+        return RcSession(self, use_tcp, no_browser, on_line)
 
     def rc_create(self, name: str, rclone_type: str, parameters: dict, obscure: bool = False, use_tcp: bool = False) -> None:
         """Založí zdroj cez `rclone rcd`, aby tajomstvá nešli cez argumenty príkazového riadka (vidno ich v `ps`).
 
         Prečo rcd a nie `rclone config create`: ten berie hodnoty len z argumentov (nič z prostredia ani zo stdin), takže tajný
-        kľúč S3 alebo heslo by bolo vidno v zozname procesov. Rozhranie rcd má najmenší možný povrch:
-        - POSIX: unix socket v čerstvom súkromnom priečinku (mkdtemp, 0700) – žiadny sieťový port, nikto iný sa k nemu nedostane
-          ani ho nemôže obsadiť; na Windowse (alebo pri príliš dlhej ceste) `127.0.0.1:0`: port vyberie samotný rclone a my
-          prečítame adresu z jeho vlastného riadka „Serving remote control on …“ (nikdy nie vopred zistený voľný port);
-        - vždy s povinným prihlásením (náhodné meno a heslo na každý beh, len cez prostredie potomka, nikdy v argumentoch);
-        - pred odoslaním tajomstva: potomok stále beží, server odmietne požiadavku bez prihlásenia (listener, ktorý odpovedá
-          na všetko, sa tým prezradí) a prijme tú s naším prihlásením."""
-        import http.client
-        self.ensure_config()
-        user, token = "rsc" + secrets.token_hex(4), secrets.token_urlsafe(24)
-        folder = None
-        sock_path = None
-        if not ON_WINDOWS and not use_tcp:
-            folder = tempfile.mkdtemp(prefix="rsc-rc-")   # 0700, patrí mne, vzniká atomicky
-            sock_path = os.path.join(folder, "s")
-            if len(sock_path) > 100:
-                shutil_rmtree(folder)
-                folder = sock_path = None
-        addr = f"unix://{sock_path}" if sock_path else "127.0.0.1:0"
-        argv = self.argv(["rcd", "--rc-addr", addr])
-        env = self.env({"RCLONE_RC_USER": user, "RCLONE_RC_PASS": token})
-        kwargs: dict = dict(NO_WINDOW)
-        if ON_WINDOWS:
-            kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000200
-        else:
-            kwargs["start_new_session"] = True
-        announced: list[str] = []
-        try:
-            process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
-                                       cwd=safe_cwd(), **kwargs)
-        except OSError as problem:
-            if folder:
-                shutil_rmtree(folder)
-            raise CloudError(clean_text(problem)) from None
-
-        def watch() -> None:
-            try:
-                while True:
-                    raw = process.stderr.readline(65536)
-                    if not raw:
-                        return
-                    match = re.search(r"Serving remote control on http://(127\.0\.0\.1):(\d{2,5})/", raw.decode("utf-8", "replace"))
-                    if match and not announced:
-                        announced.append(match.group(2))
-            except (OSError, ValueError):
-                return
-        threading.Thread(target=watch, daemon=True).start()
-
-        class UnixConnection(http.client.HTTPConnection):
-            def connect(self) -> None:
-                self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-                self.sock.settimeout(self.timeout)
-                self.sock.connect(sock_path)
-
-        auth = "Basic " + base64.b64encode(f"{user}:{token}".encode()).decode()
-
-        def call(method: str, body: dict, timeout: float, credentials: bool = True) -> tuple[int, dict]:
-            if sock_path:
-                connection = UnixConnection("localhost", timeout=timeout)
-            else:
-                connection = http.client.HTTPConnection("127.0.0.1", int(announced[0]), timeout=timeout)   # nikdy cez proxy
-            headers = {"Content-Type": "application/json"}
-            if credentials:
-                headers["Authorization"] = auth
-            try:
-                connection.request("POST", "/" + method, json.dumps(body).encode(), headers)
-                reply = connection.getresponse()
-                data = reply.read(1 << 20)
-                status = reply.status
-            except (OSError, http.client.HTTPException) as problem:
-                raise CloudError(clean_text(problem)) from None
-            finally:
-                connection.close()
-            try:
-                parsed = json.loads(data or b"{}")
-            except ValueError:
-                parsed = {}
-            return status, parsed if isinstance(parsed, dict) else {}
-
-        def ready() -> bool:
-            if process.poll() is not None or (not sock_path and not announced):
-                return False
-            try:
-                status, _ = call("rc/noop", {}, 2)
-            except CloudError:
-                return False
-            return status == 200
-
-        try:
-            deadline = time.monotonic() + 15
-            while not ready():
-                if process.poll() is not None or time.monotonic() > deadline:
-                    raise CloudError(T("Rozhranie rclone sa nespustilo."))
-                time.sleep(0.15)
-            # server musí odmietnuť požiadavku bez prihlásenia a náš potomok musí stále bežať: až potom ide tajomstvo
-            try:
-                bare, _ = call("rc/noop", {}, 2, credentials=False)
-            except CloudError:
-                bare = 0
-            if bare != 401 or process.poll() is not None:
-                raise CloudError(T("Rozhranie rclone sa nespustilo."))
-            status, reply = call("config/create", {"name": name, "type": rclone_type, "parameters": parameters, "opt": {"obscure": obscure}}, 60)
+        kľúč S3 alebo heslo by bolo vidno v zozname procesov. Rozhranie rcd má najmenší možný povrch (pozri RcSession)."""
+        with self.rcd_session(use_tcp) as rcd:
+            status, reply = rcd.call("config/create", {"name": name, "type": rclone_type, "parameters": parameters, "opt": {"obscure": obscure}}, 60)
             if status != 200:
                 raise CloudError(clean_text(reply.get("error") or "rclone", 300))
-        finally:
-            _terminate(process, 3.0)
-            with contextlib.suppress(OSError, ValueError):
-                process.stderr.close()
-            if folder:
-                shutil_rmtree(folder)
-            self.fix_permissions()
 
     def add_s3(self, name: str, provider: str, access_key: str, secret_key: str, endpoint: str = "", region: str = "") -> None:
         if not valid_name(name):
-            raise CloudError(T("Názov zdroja smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
+            raise CloudError(T("Názov úložiska smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
         if provider not in S3_PROVIDERS:
             raise CloudError(T("Neplatná hodnota: %s") % "provider")
         if not re.fullmatch(r"[A-Za-z0-9/+=_.@-]{1,200}", access_key or "") or not re.fullmatch(r"[A-Za-z0-9/+=_.@~-]{1,200}", secret_key or ""):
@@ -919,7 +1031,7 @@ class Cloud:
         if region and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", region):
             raise CloudError(T("Neplatná hodnota: %s") % "region")
         if self.exists(name):
-            raise CloudError(T("Zdroj „%s“ už existuje.") % name)
+            raise CloudError(T("Úložisko „%s“ už existuje.") % name)
         parameters = {"provider": provider, "access_key_id": access_key, "secret_access_key": secret_key, "env_auth": "false"}
         if endpoint:
             parameters["endpoint"] = endpoint
@@ -937,52 +1049,103 @@ class Cloud:
         if two_factor and not re.fullmatch(r"\d{6,8}", two_factor):
             raise CloudError(T("Neplatná hodnota: %s") % "2fa")
         if self.exists(name):
-            raise CloudError(T("Zdroj „%s“ už existuje.") % name)
+            raise CloudError(T("Úložisko „%s“ už existuje.") % name)
         parameters = {"username": username, "password": password}
         if two_factor:
             parameters["2fa"] = two_factor
         self.rc_create(name, "protondrive", parameters, obscure=True)
         self._created(name)
 
-    def add_oauth(self, name: str, service: str, client_id: str = "", client_secret: str = "", on_url=None, cancel=None) -> None:
-        """OneDrive, Dropbox, Google Drive: `rclone config create MENO TYP` – rclone sám otvorí prehliadač a počúva na
-        127.0.0.1:53682 (používateľ sa prihlási sám, heslo nikdy nevidíme). `on_url(url)` dostane odkaz na prihlásenie, ktorý
-        rclone vypíše (pre prípad, že sa prehliadač neotvorí)."""
+    OAUTH_AUTO = {"config_is_local": "true"}   # odpovede, ktoré appka dá sama (prihlasuje sa vždy v prehliadači na tomto počítači)
+    OAUTH_MAX_STEPS = 30
+
+    @staticmethod
+    def question_of(option: dict) -> dict:
+        """Otázka rclone na bezpečný tvar pre okno: {name, text, type, default, exclusive, options:[{value, help}]}; všetko čistý text."""
+        examples = option.get("Examples")
+        options = []
+        if isinstance(examples, list):
+            for item in examples[:100]:
+                if isinstance(item, dict) and isinstance(item.get("Value"), str):
+                    options.append({"value": clean_text(item["Value"], 200), "help": clean_text(item.get("Help", ""), 200)})
+        default = option.get("DefaultStr") if isinstance(option.get("DefaultStr"), str) else ""
+        if not default and isinstance(option.get("ValueStr"), str):
+            default = option["ValueStr"]
+        kind = option.get("Type") if isinstance(option.get("Type"), str) else "string"
+        return {"name": clean_text(option.get("Name", ""), 60), "text": clean_text(option.get("Help", ""), 700), "type": clean_text(kind, 20),
+                "default": clean_text(default, 200), "exclusive": option.get("Exclusive") is True and bool(options), "options": options}
+
+    def add_oauth(self, name: str, service: str, client_id: str = "", client_secret: str = "", on_url=None, cancel=None, ask=None) -> None:
+        """OneDrive, Dropbox, Google Drive cez `rclone rcd` (config/create a config/update v neinteraktívnom režime rclone): žiadne
+        údaje (ani client_id a client_secret) nejdú cez argumenty. rclone počúva na 127.0.0.1:53682 a prihlásenie sa robí v
+        prehliadači (heslo nikdy nevidíme). `on_url(url)` dostane odkaz na prihlásenie (len http://127.0.0.1 alebo localhost);
+        prehliadač rclone sám neotvára (na POSIX), otvára ho volajúci. Ďalšie otázky rclone (napr. ktorý disk OneDrive) idú do
+        `ask(question) -> odpoveď` (None alebo Cancelled = zrušenie); bez `ask` sa berie predvolená odpoveď. Zrušenie (`cancel`)
+        preruší čakanie na prehliadač a nezanechá polovične založený zdroj."""
         info = SERVICES.get(service)
         if not info or info["kind"] != "oauth" or not valid_name(name):
             raise CloudError(T("Táto služba tu nie je podporovaná: %s") % service)
         if self.exists(name):
-            raise CloudError(T("Zdroj „%s“ už existuje.") % name)
-        pairs: list[str] = []
+            raise CloudError(T("Úložisko „%s“ už existuje.") % name)
+        parameters: dict = {}
         for key, value in (("client_id", client_id), ("client_secret", client_secret)):
             if value:
                 if not OAUTH_VALUE.fullmatch(value):
                     raise CloudError(T("Neplatná hodnota: %s") % key)
-                pairs.append(f"{key}={value}")
+                parameters[key] = value
         if service == "drive":
-            pairs.append("scope=drive")
+            parameters["scope"] = "drive"
 
         def line(text: str) -> None:
-            match = re.search(r"https?://(?:127\.0\.0\.1|localhost)(?::\d{2,5})?/[^\s\"']*", text)
-            if match and on_url is not None:
+            match = LOCAL_URL.search(text)
+            if match and on_url is not None and local_auth_url(match.group(0)):
                 on_url(match.group(0))
-        done = self.run(["config", "create", name, info["type"], *pairs], timeout=AUTH_TIMEOUT, on_line=line, cancel=cancel)
-        if done.rc != 0:
+        try:
+            with self.rcd_session(no_browser=True, on_line=line) as rcd:
+                status, reply = rcd.call("config/create", {"name": name, "type": info["type"], "parameters": parameters,
+                                                            "opt": {"nonInteractive": True}}, AUTH_TIMEOUT, cancel)
+                for _step in range(self.OAUTH_MAX_STEPS + 1):
+                    if status != 200 or reply.get("Error"):
+                        raise CloudError(clean_text(reply.get("error") or reply.get("Error") or "rclone", 300))
+                    state = reply.get("State")
+                    if not state:
+                        break
+                    if _step >= self.OAUTH_MAX_STEPS or not isinstance(state, str) or len(state) > 2000:
+                        raise CloudError(T("Prihlásenie vyžaduje viac krokov, než appka podporuje."))
+                    option = reply.get("Option")
+                    if not isinstance(option, dict) or option.get("IsPassword") is True or option.get("Sensitive") is True:
+                        raise CloudError(T("rclone sa spýtal na niečo, čo tu nie je podporované."))
+                    answer = self.OAUTH_AUTO.get(option.get("Name")) if isinstance(option.get("Name"), str) else None
+                    if answer is None:
+                        question = self.question_of(option)
+                        answer = ask(question) if ask is not None else question["default"]
+                        if answer is None:
+                            raise Cancelled(T("Zrušené."))
+                        if (not isinstance(answer, str) or len(answer) > 500 or has_control(answer)
+                                or (question["exclusive"] and answer not in [o["value"] for o in question["options"]])):
+                            raise CloudError(T("Neplatná hodnota: %s") % question["name"])
+                    status, reply = rcd.call("config/update", {"name": name, "parameters": {}, "opt": {"nonInteractive": True, "continue": True,
+                                                                "state": state, "result": answer}}, AUTH_TIMEOUT, cancel)
+        except BaseException as problem:
+            # rclone zapíše zdroj už pri prvom kroku; nezanechať polovičný (zdroj pred začiatkom neexistoval, to sme overili)
             with contextlib.suppress(CloudError):
                 self.remove(name, quiet=True)
-            raise CloudError(error_text(done.err_lines) or T("Prihlásenie v prehliadači nebolo dokončené."))
+            if isinstance(problem, CloudError) and not isinstance(problem, Cancelled):
+                text = str(problem)
+                raise CloudError(text if text and not re.search(r"(?i)timed out|connection|EOF", text) else T("Prihlásenie v prehliadači nebolo dokončené.")) from None
+            raise
         self._created(name)
 
     def _created(self, name: str) -> None:
         if not self.exists(name):
-            raise CloudError(T("Zdroj sa vytvoril, ale nepodarilo sa ho nájsť v zozname."))
+            raise CloudError(T("Úložisko sa vytvorilo, ale nepodarilo sa ho nájsť v zozname."))
 
     def remove(self, name: str, quiet: bool = False) -> None:
         if not valid_name(name):
-            raise CloudError(T("Názov zdroja smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
+            raise CloudError(T("Názov úložiska smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
         done = self.run(["config", "delete", name])
         if done.rc != 0 and not quiet:
-            raise CloudError(T("Zdroj sa nedá odstrániť: %s") % error_text(done.err_lines))
+            raise CloudError(T("Úložisko sa nedá odstrániť: %s") % error_text(done.err_lines))
 
     # -- práca v zdroji
     def list_dir(self, name: str, path: str = "") -> dict:
@@ -1014,14 +1177,14 @@ class Cloud:
 
     def mkdir(self, name: str, path: str) -> None:
         if not clean_path(path):
-            raise CloudError(T("Koreň zdroja sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
+            raise CloudError(T("Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
         self.run_ok(["mkdir", "--", remote_spec(name, path)])
 
     def rename(self, name: str, path: str, new_name: str) -> None:
         """Premenovanie v tom istom priečinku (`moveto`). Existujúci cieľ sa NEprepíše (kontrola vopred)."""
         path = clean_path(path)
         if not path:
-            raise CloudError(T("Koreň zdroja sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
+            raise CloudError(T("Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
         parent = path.rpartition("/")[0]
         target = join_path(parent, new_name)
         if target == path:
@@ -1034,7 +1197,7 @@ class Cloud:
         """Súbor: `deletefile`; priečinok: `purge` (aj s obsahom). Potvrdenie pýta volajúci. Koreň sa nikdy nemaže."""
         path = clean_path(path)
         if not path:
-            raise CloudError(T("Koreň zdroja sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
+            raise CloudError(T("Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
         self.run_ok(["purge" if is_dir else "deletefile", "--", remote_spec(name, path)])
 
     def about(self, name: str) -> dict | None:
@@ -1097,7 +1260,7 @@ class Cloud:
         else:
             src_path = clean_path(path)
             if not src_path:
-                raise CloudError(T("Koreň zdroja sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
+                raise CloudError(T("Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
             dest_dir = local_arg(local)
             if not os.path.isdir(dest_dir):
                 raise CloudError(T("Cieľový priečinok na tomto počítači neexistuje."))
