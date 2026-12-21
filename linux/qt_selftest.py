@@ -6951,6 +6951,61 @@ try:
           and len(_warned_tr) == 1 and _warned_tr[0][0] == rc.T("Preklad súborov"), "preklad: po chybe sa zvyšok dávky preskočí a chyba sa ukáže raz")
     check(rc.translate_saved(str(_tr_dir / "b.txt"), "de") is not None, "preklad: po chybe s hotovým úsekom sa stav uloží")
     rc.plain_warning = _real_pw
+    # --- AI → Preložiť…, karta Nastavenia → AI → Preklad, jazyky a upozornenie na jazyk modelu
+    rc.TRANSLATE_CACHE.update(time=rc.time.monotonic(), status=_tr_down, busy=False)
+    window.update_ai_menu()
+    check(not window.ai_translate_action.isEnabled() and rc.T("(treba Ollamu a model)") in window.ai_translate_action.text()
+          and window.ai_translate_help.isVisible(),
+          "preklad: menu AI bez Ollamy – Preložiť… vypnuté s dovetkom a pod ním Ako nainštalovať prekladač…")
+    rc.TRANSLATE_CACHE.update(time=rc.time.monotonic(), status=_tr_ready, busy=False)
+    window.update_ai_menu()
+    check(window.ai_translate_action.isEnabled() and rc.T("(treba Ollamu a model)") not in window.ai_translate_action.text()
+          and not window.ai_translate_help.isVisible(), "preklad: menu AI s pripravenou Ollamou – Preložiť… zapnuté bez dovetku")
+    check(len(rc.translate_languages()) >= 51 and [n.casefold() for _c, n in rc.translate_languages()] == sorted(n.casefold() for _c, n in rc.translate_languages()),
+          "preklad: zoznam jazykov má všetkých 51 jazykov zoradených podľa názvu v jazyku rozhrania")
+    _dlg = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+    _dlg.model.setCurrentIndex(_dlg.model.findData("translategemma:12b"))
+    _dlg.source.setCurrentIndex(_dlg.source.findData("en"))
+    _dlg.target.setCurrentIndex(_dlg.target.findData("fr"))
+    check(_dlg.options()["source"] == "en" and _dlg.options()["target"] == "fr" and not _dlg.language_note.text(),
+          "preklad: ľubovoľná dvojica (en → fr) sa dá zvoliť, TranslateGemma nemá upozornenie")
+    _dlg.target.setCurrentIndex(_dlg.target.findData("de"))
+    check(_dlg.options()["target"] == "de" and _dlg.options()["source"] == "en", "preklad: aj en → de")
+    _hy = {**_tr_ready, "installed": ["hy-mt3:1.8b"], "catalog": [{**c, "installed_as": "hy-mt3:1.8b" if c.get("match") else None} for c in _rt.CATALOG]}
+    _dlg2 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _hy)
+    check(_dlg2.language_note.text() and "hy-mt3:1.8b" in _dlg2.language_note.text() and _dlg2.buttons.button(rc.QDialogButtonBox.StandardButton.Ok).isEnabled(),
+          "preklad: model s neznámymi jazykmi ukáže všeobecné upozornenie a Preložiť ostane zapnuté")
+    _saved_cat = _rt.CATALOG
+    _rt.CATALOG = tuple({**c, "languages": ("en", "sk")} if c.get("name") == "translategemma:12b" else c for c in _saved_cat)
+    try:
+        _dlg3 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+        _dlg3.model.setCurrentIndex(_dlg3.model.findData("translategemma:12b"))
+        _dlg3.target.setCurrentIndex(_dlg3.target.findData("de"))
+        check(bool(_dlg3.language_note.text()) and "translategemma:12b" in _dlg3.language_note.text(), "preklad: nepodporovaný jazyk modelu ukáže upozornenie")
+        _dlg3.target.setCurrentIndex(_dlg3.target.findData("sk"))
+        check(not _dlg3.language_note.text(), "preklad: podporovaný jazyk nemá upozornenie")
+    finally:
+        _rt.CATALOG = _saved_cat
+    # predvolené voľby z Nastavení predvyplnia okno
+    rc.Prefs.set("translateModel", "translategemma:4b")
+    rc.Prefs.set("translateTarget", "pl")
+    rc.Prefs.set("translateTone", "informal")
+    _dlg4 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _tr_ready)
+    check(_dlg4.model.currentData() == "translategemma:4b" and _dlg4.target.currentData() == "pl" and _dlg4.tone.currentData() == "informal",
+          "preklad: predvolený model, jazyk a tón z Nastavení predvyplnia okno")
+    _tab = rc.TranslateSettingsTab()
+    _tab.fill(_tr_ready, True, "0.5.0")
+    check(_tab.default_model.currentData() == "translategemma:4b" and _tab.default_target.currentData() == "pl" and _tab.default_tone.currentData() == "informal"
+          and _tab.catalog_box.count() == len(_rt.CATALOG) and "0.5.0" in _tab.state_label.text(), "preklad: karta Preklad ukáže stav, predvolené voľby a katalóg")
+    _tab.default_model.setCurrentIndex(_tab.default_model.findData(""))
+    _tab.default_model.activated.emit(_tab.default_model.currentIndex())
+    check(rc.translate_default_model() == "", "preklad: zmena predvoleného modelu sa uloží")
+    _fields = [w.text() for w in _tab.findChildren(rc.QLineEdit)]
+    check("ollama pull translategemma:12b" in _fields and all(f.startswith("ollama pull ") for f in _fields), "preklad: katalóg ukáže príkaz ollama pull na skopírovanie")
+    _tab.fill(_tr_down, False, "")
+    check(rc.T("Ollama: nie je nainštalovaná") == _tab.state_label.text(), "preklad: karta ukáže, že Ollama nie je nainštalovaná")
+    for _k in ("translateModel", "translateTarget", "translateTone"):
+        rc.Prefs.set(_k, "")
 finally:
     _rt.status, _rt.Job = _real_status, _real_job
     _FakeJob.gate.set()

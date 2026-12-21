@@ -2702,6 +2702,11 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     @objc private func quickTranslate(_ sender: NSMenuItem) {
         guard let files = sender.representedObject as? [String] else { return }
+        startTranslate(files)
+    }
+
+    /// Okno Preložiť… pre tieto súbory (z rýchlej akcie aj z menu AI); po skončení sa panel obnoví a vyberie nové súbory.
+    func startTranslate(_ files: [String]) {
         let folder = path
         TranslateUI.begin(paths: files, window: window) { [weak self] made in
             guard let self, self.path == folder else { return }

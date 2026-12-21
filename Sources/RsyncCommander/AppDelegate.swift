@@ -1213,6 +1213,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if menuItem.tag == WindowCommand.pauseJob.rawValue || menuItem.tag == WindowCommand.cancelJob.rawValue {
             guard commander?.hasControllableJob == true else { return false }
         }
+        if menuItem.tag == WindowCommand.translate.rawValue {
+            let state = TranslateUI.menuState()
+            let count = commander?.translatableSelection.count ?? 0
+            menuItem.title = (count > 1 ? L("Preložiť (\(count))…") : L("Preložiť…")) + state.suffix
+            guard state.ready else { return false }
+        }
+        if menuItem.tag == WindowCommand.translateHelp.rawValue {
+            menuItem.isHidden = TranslateUI.menuState().ready
+        }
         if menuItem.tag == WindowCommand.toggleHidden.rawValue {
             menuItem.state = commander?.showsHidden == true ? .on : .off
         }
@@ -1308,6 +1317,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         aiMenu.addItem(.separator())
         aiMenu.addItem(command(L("Roztriediť priečinok (AI)…"), .tidy, ""))
         aiMenu.addItem(command(L("Čo s označenými? (AI)…"), .aiPlan, ""))
+        aiMenu.addItem(.separator())
+        // Preložiť…: bez Ollamy a modelu je vypnuté (dovetok sa dopĺňa pri otvorení menu) a pod ním je „Ako nainštalovať prekladač…“.
+        aiMenu.addItem(command(L("Preložiť…"), .translate, ""))
+        aiMenu.addItem(command(L("Ako nainštalovať prekladač…"), .translateHelp, ""))
         aiMenu.addItem(.separator())
         let aiSettings = NSMenuItem(title: L("Nastavenia AI…"), action: #selector(showAISettings), keyEquivalent: "")
         aiSettings.target = self

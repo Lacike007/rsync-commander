@@ -1394,6 +1394,53 @@ if (modeFlag("--translate-selftest") != nil) {
     check(Translate.isTranslatable("/x/A.DOCX") && Translate.isTranslatable("b.markdown") && !Translate.isTranslatable("c.pdf") && !Translate.isTranslatable("d"),
           "prípony na preklad")
 
+    // Jazyky: úplný zoznam, názvy v jazykoch rozhrania, ľubovoľná dvojica jazykov, podpora jazykov modelom, slovník v požiadavke.
+    check(Translate.languages.count >= 51 && Translate.languageName("zu") == "Zulu" && Translate.languageName("fil") == "Filipino"
+          && Translate.languageName("de") == "German" && Translate.languageName("fr") == "French", "jazyky: \(Translate.languages.count) jazykov vrátane nových (bn, fa, fil, gu, kn, ml, mr, pa, sw, ta, te, ur, zu)")
+    var emptyNames: [String] = []
+    for ui in Lang.codes {
+        for entry in Translate.languages where Translate.languageLabel(entry.code, ui: ui).trimmingCharacters(in: .whitespaces).isEmpty { emptyNames.append(ui + ":" + entry.code) }
+    }
+    check(emptyNames.isEmpty, "jazyky: každý jazyk má názov vo všetkých jazykoch rozhrania \(emptyNames.prefix(3))")
+    check(Translate.languageLabel("fr", ui: "sk") == "Francúzština" && Translate.languageLabel("de", ui: "fr") == "Allemand"
+          && Translate.languageLabel("es", ui: "es") == "Español" && Translate.languageLabel("pl", ui: "cs") == "Polština" && Translate.languageLabel("cs", ui: "pl") == "Czeski",
+          "jazyky: názvy v jazyku rozhrania (sk, fr, es, cs, pl) s veľkým prvým písmenom")
+    let sorted = Translate.sortedLanguages(ui: "sk").map(\.label)
+    check(sorted == sorted.sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending } && sorted.count == Translate.languages.count, "jazyky: zoznam je zoradený podľa názvu v jazyku rozhrania")
+    let langCatalog: [[String: Any]] = [
+        ["id": "translategemma:12b", "label": "TG 12B", "tier": "recommended", "name": "translategemma:12b", "languages": "all", "installed_as": "translategemma:12b"],
+        ["id": "hy-mt3-1.8b", "label": "Hy-MT3", "tier": "minimum", "match": "hy-mt", "languages": "unknown", "installed_as": "hy-mt3:1.8b"],
+        ["id": "x", "label": "X", "tier": "", "name": "xm", "languages": ["en", "de"], "installed_as": "xm"]]
+    let langStatus = TranslateStatus.from(["state": "ready", "installed": ["translategemma:12b", "hy-mt3:1.8b", "xm"], "catalog": langCatalog])
+    check(langStatus.catalog.map(\.languages) == ["all", "unknown", "list"] && langStatus.catalog[2].languageList == ["en", "de"]
+          && langStatus.catalog[0].pullName == "translategemma:12b" && langStatus.catalog[1].pullName == nil, "katalóg: pole languages a názov pre ollama pull sa načítajú")
+    check(langStatus.supports(model: "translategemma:12b", language: "de") == true && langStatus.supports(model: "translategemma:12b", language: "pt-br") == true
+          && langStatus.supports(model: "translategemma:12b", language: "xx") == false && langStatus.supports(model: "hy-mt3:1.8b", language: "de") == nil
+          && langStatus.supports(model: "xm", language: "fr") == false && langStatus.supports(model: "xm", language: "de") == true
+          && langStatus.supports(model: "cudzí:1b", language: "de") == nil, "podpora jazykov modelom: všetky / neznáme / vlastný zoznam / model mimo katalógu")
+    check(langStatus.languageWarning(model: "translategemma:12b", languages: [nil, "de"]).isEmpty
+          && !langStatus.languageWarning(model: "xm", languages: ["en", "fr"]).isEmpty && langStatus.languageWarning(model: "xm", languages: ["en", "fr"]).contains("xm")
+          && !langStatus.languageWarning(model: "hy-mt3:1.8b", languages: ["en"]).isEmpty && langStatus.languageWarning(model: "hy-mt3:1.8b", languages: [nil]).isEmpty
+          && langStatus.languageWarning(model: "cudzí:1b", languages: ["xx"]).isEmpty, "upozornenie na jazyk modelu: len pre nepodporovaný/neznámy jazyk, model mimo katalógu a „Automaticky“ bez upozornenia")
+    for (src, tgt) in [("en", "de"), ("en", "fr"), (nil, "de"), (nil, "fr")] as [(String?, String)] {
+        let req = TranslateOptions(target: tgt, source: src, tone: nil, model: "translategemma:12b", glossary: "/g.txt").request(path: "/a/x.txt")
+        check((req["target"] as? String) == tgt && (req["source"] as? String) == src && (req["glossary"] as? String) == "/g.txt",
+              "požiadavka pre jadro: \(src ?? "automaticky") → \(tgt) so slovníkom")
+    }
+    check(TranslateOptions(target: "de", model: "m").request(path: "/a")["glossary"] == nil, "požiadavka bez slovníka nemá pole glossary")
+    if case .glossary(let gp, let entries, let gm)? = TranslateEvent.from("glossary", ["path": "/g", "entries": 3, "message": "x\u{7}y"]) {
+        check(gp == "/g" && entries == 3 && gm == "xy", "udalosť glossary: počet položiek a vyčistená správa")
+    } else { check(false, "udalosť glossary sa nerozpoznala") }
+    let savedDefaults = (Translate.defaultModel, Translate.defaultTarget, Translate.defaultTone)
+    Translate.defaultModel = "m:1"; Translate.defaultTarget = "zz"; Translate.defaultTone = "evil"
+    check(Translate.defaultModel == "m:1" && Translate.defaultTarget == "" && Translate.defaultTone == "", "predvolené voľby: neplatný jazyk a tón sa ignorujú")
+    Translate.defaultTarget = "fr"; Translate.defaultTone = "informal"
+    check(Translate.defaultTarget == "fr" && Translate.defaultTone == "informal", "predvolené voľby: jazyk a tón sa uložia")
+    (Translate.defaultModel, Translate.defaultTarget, Translate.defaultTone) = savedDefaults
+    let pane = TranslateSettingsPane()
+    pane.fill(langStatus, program: true)
+    check(pane.view.arrangedSubviews.count >= 10, "karta Preklad: zostaví sa a ukáže katalóg")
+
     // Čistenie a overenie udalostí.
     let st = TranslateStatus.from(["state": "hack", "model": 5, "installed": ["a\u{7}b", 3, "translategemma:4b"], "ram": -4, "recommended": "x",
                                    "message": "Ollama\u{202E} nebeží\u{1B}[31m", "catalog": [["id": "i", "label": "L", "tier": "evil", "note": "n", "disk": 1e99, "ram": "x"], ["label": "bez id"], 7]])
@@ -1473,6 +1520,17 @@ if (modeFlag("--translate-selftest") != nil) {
             c.send(["cmd": "start", "path": base, "target": "sk"])
             spin(10) { events.count >= 4 }
             check(events.count == 4 && events.allSatisfy { if case .error = $0 { return true } else { return false } }, "rscc translate-serve: zlé požiadavky dajú udalosť error")
+            events.removeAll()
+            let glossaryFile = base + "/gloss.txt"
+            try? "printer = Drucker\n".write(toFile: glossaryFile, atomically: true, encoding: .utf8)
+            try? "zlý riadok\n".write(toFile: base + "/gloss-bad.txt", atomically: true, encoding: .utf8)
+            c.send(["cmd": "check_glossary", "path": glossaryFile])
+            c.send(["cmd": "check_glossary", "path": base + "/gloss-bad.txt"])
+            spin(10) { events.count >= 2 }
+            var glossaryResults: [String: (Int, String)] = [:]
+            for case .glossary(let gp, let n, let m) in events { glossaryResults[gp] = (n, m) }
+            check(glossaryResults[glossaryFile]?.0 == 1 && glossaryResults[glossaryFile]?.1 == "" && !(glossaryResults[base + "/gloss-bad.txt"]?.1 ?? "").isEmpty,
+                  "rscc translate-serve: check_glossary spočíta položky a ohlási zlý slovník")
             events.removeAll()
             c.send(["cmd": "saved", "path": file, "target": "sk", "state_dir": base + "/state", "tag": 7])
             spin(10) { !events.isEmpty }

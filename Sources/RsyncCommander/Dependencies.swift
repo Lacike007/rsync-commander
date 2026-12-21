@@ -23,7 +23,7 @@ enum Dependencies {
         var isFine: Bool { found != nil && warning == nil }
     }
 
-    private static func firstExecutable(_ names: [String]) -> String? {
+    static func firstExecutable(_ names: [String]) -> String? {
         for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/bin"] {
             for name in names where FileManager.default.isExecutableFile(atPath: dir + "/" + name) { return dir + "/" + name }
         }

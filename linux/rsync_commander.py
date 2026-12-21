@@ -73,7 +73,7 @@ from PySide6.QtCore import (QAbstractTableModel, QEvent, QPoint, QDate, QDateTim
 from PySide6.QtGui import (QAction, QColor, QDesktopServices, QFontDatabase, QFontMetrics, QIcon, QImageReader, QKeySequence, QPainter, QPalette, QTextCursor,
                            QPixmap, QShortcut, QTextOption)
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QBoxLayout, QCheckBox, QColorDialog, QComboBox, QDialog,
-                               QDialogButtonBox, QGridLayout,
+                               QDialogButtonBox, QFrame, QGridLayout,
                                QDateTimeEdit, QDoubleSpinBox, QGroupBox, QButtonGroup, QSpinBox, QFileDialog, QFileIconProvider, QFormLayout, QHBoxLayout, QHeaderView,
                                QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMenu, QRadioButton, QScrollArea, QSlider,
                                QMessageBox, QPlainTextEdit, QProgressBar, QTextEdit, QProgressDialog, QPushButton, QSizePolicy, QSpacerItem, QSplitter, QStyle, QTableView,
@@ -2264,6 +2264,31 @@ EN = {
     "Nič sa nezmení, kým to nepotvrdíte.": "Nothing changes until you confirm.",
     "Spustite ho v Termináli:": "Run it in a terminal:",
     "Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "This tool was not installed by a package manager, so it is not updated from here. The download page will open.",
+    "Preklad funguje so súbormi na tomto počítači": "Translation works with files on this computer",
+    "Nie sú označené súbory na preklad": "No files to translate are selected",
+    "Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt) alebo knihu (epub).": "Select subtitles (srt, vtt), text (txt, md), a document (docx, odt) or a book (epub).",
+    "Preklad": "Translation",
+    "Preklad súborov (offline)": "File translation (offline)",
+    "Preklad súborov beží celý na tomto počítači cez program Ollama, nič sa neposiela na internet. Appka Ollamu ani modely nikdy sama neinštaluje ani nesťahuje: príkaz nižšie si skopírujte a spustite sami v termináli. Preložiť… nájdete v menu AI a v rýchlych akciách po pravom kliku na súbor.": "File translation runs entirely on this computer through the Ollama program; nothing is sent to the internet. The app never installs or downloads Ollama or models by itself: copy the command below and run it yourself in a terminal. You will find Translate… in the AI menu and in the quick actions when you right-click a file.",
+    "Zisťujem stav Ollamy…": "Checking the state of Ollama…",
+    "Ollama: beží": "Ollama: running",
+    "Ollama: nebeží (je nainštalovaná – spustite ju)": "Ollama: not running (it is installed – start it)",
+    "Ollama: nie je nainštalovaná": "Ollama: not installed",
+    "Nainštalované modely: %s": "Installed models: %s",
+    "žiadne": "none",
+    "Predvolený cieľový jazyk": "Default target language",
+    "Predvolený tón": "Default tone",
+    "podľa jazyka appky": "same as the app language",
+    "Automaticky (najlepší nainštalovaný)": "Automatic (best installed)",
+    "nenainštalovaný": "not installed",
+    "Predvolené voľby sa predvyplnia v okne Preložiť…; tam ich môžete vždy zmeniť.": "The defaults are pre-filled in the Translate… window, where you can always change them.",
+    "Katalóg modelov": "Model catalog",
+    "nainštalovaný": "installed",
+    "na disku %s · pamäť RAM od %s": "%s on disk · RAM from %s",
+    "Jazyky: všetky z ponuky": "Languages: all in the list",
+    "Jazyky: nie sú známe (preklad sa nezakazuje)": "Languages: not known (translation is not blocked)",
+    "Presný názov si overte v knižnici Ollamy (ollama.com/library); appka ho nevymýšľa.": "Check the exact name in the Ollama library (ollama.com/library); the app does not guess it.",
+    "Jazyky:": "Languages:",
 }
 
 
@@ -20868,6 +20893,8 @@ class SettingsDialog(QDialog):
         self.ai_tabs.addTab(self.mcp_tab, "MCP")
         self.whisper_tab = WhisperSettingsTab()
         self.ai_tabs.addTab(self.whisper_tab, T("Prepis reči"))
+        self.translate_tab = TranslateSettingsTab()
+        self.ai_tabs.addTab(self.translate_tab, T("Preklad"))
 
         self.tabs = QTabWidget()
         self.tabs.addTab(general, T("Všeobecné"))
@@ -20879,6 +20906,9 @@ class SettingsDialog(QDialog):
         if tab == "aiapi" or (tab == "ai" and AIAPI.enabled()):
             self.tabs.setCurrentWidget(self.ai_tabs)
             self.ai_tabs.setCurrentWidget(self.ai_api_tab)
+        elif tab == "translate":
+            self.tabs.setCurrentWidget(self.ai_tabs)
+            self.ai_tabs.setCurrentWidget(self.translate_tab)
         elif tab == "ai":
             self.tabs.setCurrentWidget(self.ai_tabs)
         close = QPushButton(T("Zavrieť"))
@@ -21474,7 +21504,27 @@ def start_media_task(window, title: str, work, finish=None, folder: str = "", ki
 TRANSLATE_TTL = 30.0   # stav Ollamy sa drží v pamäti takto dlho
 TRANSLATE_CACHE: dict = {"time": 0.0, "status": None, "busy": False, "version": ""}
 TRANSLATE_TAIL: dict = {"event": None}   # koniec reťazca úloh: prekladá sa vždy len jeden súbor naraz (jeden model naraz)
-TRANSLATE_LANGUAGES = tuple(sorted(rsc_translate.LANGUAGES.items(), key=lambda item: item[1]))
+
+
+def translate_languages() -> list[tuple[str, str]]:
+    """Jazyky prekladu (kód, názov v jazyku rozhrania), zoradené podľa tohto názvu."""
+    labels = [(code, rsc_translate.language_label(code, LANG_CODE)) for code in rsc_translate.LANGUAGES]
+    return sorted(labels, key=lambda item: item[1].casefold())
+
+
+def translate_default_model() -> str:
+    """Predvolený model z Nastavení → AI → Preklad (prázdne = najlepší nainštalovaný)."""
+    return Prefs.text("translateModel", "")
+
+
+def translate_default_target() -> str:
+    value = Prefs.text("translateTarget", "")
+    return value if value in rsc_translate.LANGUAGES else ""
+
+
+def translate_default_tone() -> str:
+    value = Prefs.text("translateTone", "")
+    return value if value in ("formal", "informal") else ""
 
 
 def is_translatable(path: str) -> bool:
@@ -21790,20 +21840,32 @@ class TranslateDialog(QDialog):
         self.target = QComboBox()
         self.source = QComboBox()
         self.source.addItem(T("Automaticky"), None)
-        for code, name in TRANSLATE_LANGUAGES:
+        for code, name in translate_languages():
             self.target.addItem(f"{name} ({code})", code)
             self.source.addItem(f"{name} ({code})", code)
-        index = self.target.findData(LANG_CODE)
+        index = self.target.findData(translate_default_target() or LANG_CODE)
         self.target.setCurrentIndex(index if index >= 0 else max(0, self.target.findData("en")))
         self.tone = QComboBox()
         for title, key in ((T("neutrálny"), None), (T("formálny"), "formal"), (T("neformálny"), "informal")):
             self.tone.addItem(title, key)
+        wanted_tone = translate_default_tone() or None
+        for position in range(self.tone.count()):
+            if self.tone.itemData(position) == wanted_tone:
+                self.tone.setCurrentIndex(position)
         self.model = QComboBox()
         local = [str(n) for n in status.get("installed") or []]
         for name in local:
             self.model.addItem(name, name)
-        chosen = self.model.findData(status.get("model"))
+        chosen = self.model.findData(translate_default_model())
+        if chosen < 0:
+            chosen = self.model.findData(status.get("model"))
         self.model.setCurrentIndex(max(0, chosen))
+        self.language_note = QLabel()
+        self.language_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.language_note.setWordWrap(True)
+        self.language_note.setStyleSheet("color: #b7791f;")
+        for combo in (self.model, self.target, self.source):
+            combo.currentIndexChanged.connect(lambda _i=0: self.show_language_note())
         self.model_note = QLabel()
         self.model_note.setTextFormat(Qt.TextFormat.PlainText)
         self.model_note.setWordWrap(True)
@@ -21814,6 +21876,7 @@ class TranslateDialog(QDialog):
         form.addRow(T("Tón"), self.tone)
         form.addRow(T("Model"), self.model)
         form.addRow("", self.model_note)
+        form.addRow("", self.language_note)
         glossary_row = QHBoxLayout()
         self.glossary_field = QLabel(T("Bez slovníka"))
         self.glossary_field.setTextFormat(Qt.TextFormat.PlainText)
@@ -21870,8 +21933,15 @@ class TranslateDialog(QDialog):
         self.buttons.rejected.connect(self.reject)
         layout.addWidget(self.buttons)
         self.show_model_note()
+        self.show_language_note()
         self.find_saved()
         self.resize(520, 10)
+
+    def show_language_note(self) -> None:
+        """Upozornenie (nič neblokuje), keď vybraný model podľa svojej dokumentácie nepodporuje zdrojový alebo cieľový jazyk."""
+        text = rsc_translate.language_warning(self.model.currentData(), [self.source.currentData(), self.target.currentData()])
+        self.language_note.setText(text)
+        self.language_note.setVisible(bool(text))
 
     def show_model_note(self) -> None:
         """Poznámka ku katalógovému modelu (napr. že 4B je slabší); neznámy model nemá poznámku."""
@@ -22000,6 +22070,188 @@ class TranslateDialog(QDialog):
         """Voľby pre `translate_one`; `resume` platí len pre súbory, ktoré majú uložený stav (zoznam `saved`)."""
         return {"target": self.target.currentData(), "source": self.source.currentData(), "tone": self.tone.currentData(),
                 "model": self.model.currentData(), "glossary": self.glossary, "resume": self.resuming(), "resumable": set(self.saved)}
+
+
+class TranslateSettingsTab(QWidget):
+    """Karta Preklad v Nastaveniach (AI): stav Ollamy, nainštalované prekladové modely, odporúčanie podľa pamäte RAM, predvolený model,
+    jazyk a tón (predvyplnia okno Preložiť…) a katalóg modelov s príkazom `ollama pull …` na skopírovanie. Appka nič nesťahuje ani
+    neinštaluje; stav sa číta na pozadí, hlavné vlákno nikdy nečaká."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.status: dict | None = None
+        self.refresh_serial = 0
+        self.loading = False
+
+        def heading(text: str) -> QLabel:
+            label = QLabel(text)
+            font = label.font()
+            font.setBold(True)
+            label.setFont(font)
+            return label
+
+        def small(text: str = "") -> QLabel:
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setTextFormat(Qt.TextFormat.PlainText)   # text môže pochádzať z Ollamy (mená modelov, chyby)
+            label.setStyleSheet("color: palette(placeholder-text)")
+            return label
+
+        self.state_label = QLabel()
+        self.state_label.setWordWrap(True)
+        self.state_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.models_label = small()
+        self.hardware_label = small()
+        self.default_model = QComboBox()
+        self.default_target = QComboBox()
+        self.default_target.addItem(T("podľa jazyka appky"), "")
+        for code, name in translate_languages():
+            self.default_target.addItem(f"{name} ({code})", code)
+        self.default_tone = QComboBox()
+        for title, key in ((T("neutrálny"), ""), (T("formálny"), "formal"), (T("neformálny"), "informal")):
+            self.default_tone.addItem(title, key)
+        self.default_target.setCurrentIndex(max(0, self.default_target.findData(translate_default_target())))
+        self.default_tone.setCurrentIndex(max(0, self.default_tone.findData(translate_default_tone())))
+        self.default_model.activated.connect(lambda _i: Prefs.set("translateModel", self.default_model.currentData() or ""))
+        self.default_target.activated.connect(lambda _i: Prefs.set("translateTarget", self.default_target.currentData() or ""))
+        self.default_tone.activated.connect(lambda _i: Prefs.set("translateTone", self.default_tone.currentData() or ""))
+        form = QFormLayout()
+        form.addRow(T("Predvolený model"), self.default_model)
+        form.addRow(T("Predvolený cieľový jazyk"), self.default_target)
+        form.addRow(T("Predvolený tón"), self.default_tone)
+        self.catalog_box = QVBoxLayout()
+        self.catalog_box.setSpacing(8)
+        self.recheck = QPushButton(T("Skontrolovať znova"))
+        self.recheck.clicked.connect(self.refresh)
+        site = QPushButton(T("Otvoriť ollama.com"))
+        site.clicked.connect(lambda: open_external("https://ollama.com"))
+        guide = QPushButton(T("Ako nainštalovať prekladač…"))
+        guide.clicked.connect(self.open_guide)
+        buttons = QHBoxLayout()
+        for button in (self.recheck, site, guide):
+            buttons.addWidget(button)
+        buttons.addStretch(1)
+
+        content = QWidget()
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(9)
+        layout.addWidget(heading(T("Preklad súborov (offline)")))
+        layout.addWidget(CollapsibleNote(T("Preklad súborov beží celý na tomto počítači cez program Ollama, nič sa neposiela na internet. Appka Ollamu ani modely nikdy sama neinštaluje ani nesťahuje: príkaz nižšie si skopírujte a spustite sami v termináli. Preložiť… nájdete v menu AI a v rýchlych akciách po pravom kliku na súbor.")))
+        layout.addWidget(self.state_label)
+        layout.addWidget(self.models_label)
+        layout.addWidget(self.hardware_label)
+        layout.addLayout(form)
+        layout.addWidget(small(T("Predvolené voľby sa predvyplnia v okne Preložiť…; tam ich môžete vždy zmeniť.")))
+        layout.addWidget(heading(T("Katalóg modelov")))
+        layout.addLayout(self.catalog_box)
+        layout.addLayout(buttons)
+        layout.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(content)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(scroll)
+        self.state_label.setText(T("Zisťujem stav Ollamy…"))
+        self.refresh()
+
+    def open_guide(self) -> None:
+        translate_status_async(self, lambda status: TranslateInstallDialog(self.window(), status).exec())
+
+    def refresh(self) -> None:
+        """Stav sa zisťuje vo vlákne (HTTP na 127.0.0.1 a `ollama --version`); okno medzitým ostáva živé."""
+        self.refresh_serial += 1
+        serial = self.refresh_serial
+        self.recheck.setEnabled(False)
+
+        def work() -> dict:
+            status = translate_status_now()
+            return {"status": status, "installed": bool(which_safe("ollama")), "version": translate_version_now()}
+
+        def done(value) -> None:
+            if serial != self.refresh_serial:
+                return
+            self.recheck.setEnabled(True)
+            if isinstance(value, dict):
+                self.fill(value["status"], value["installed"], value["version"])
+            else:
+                self.fill({"state": "not_running", "installed": [], "catalog": [], "message": str(value or "")}, False, "")
+        run_in_thread(self, work, done)
+
+    def fill(self, status: dict, program: bool, version: str) -> None:
+        self.status = status
+        running = status.get("state") != "not_running"
+        if running:
+            self.state_label.setText(T("Ollama: beží") + (" (" + T("verzia %s") % version + ")" if version else ""))
+        elif program:
+            self.state_label.setText(T("Ollama: nebeží (je nainštalovaná – spustite ju)"))
+        else:
+            self.state_label.setText(T("Ollama: nie je nainštalovaná"))
+        local = [str(n) for n in status.get("installed") or []]
+        self.models_label.setText(T("Nainštalované modely: %s") % (", ".join(local[:12]) if local else T("žiadne")))
+        self.hardware_label.setText(translate_hardware_line(status))
+        wanted = translate_default_model()
+        self.default_model.clear()
+        self.default_model.addItem(T("Automaticky (najlepší nainštalovaný)"), "")
+        for name in local:
+            self.default_model.addItem(name, name)
+        if wanted and self.default_model.findData(wanted) < 0:
+            self.default_model.addItem(wanted + " (" + T("nenainštalovaný") + ")", wanted)   # voľba sa nestratí, kým je Ollama vypnutá
+        self.default_model.setCurrentIndex(max(0, self.default_model.findData(wanted)))
+        while self.catalog_box.count():
+            item = self.catalog_box.takeAt(0)
+            if item.widget() is not None:
+                item.widget().deleteLater()
+        for entry in status.get("catalog") or []:
+            self.catalog_box.addWidget(self.catalog_row(entry, status))
+
+    def catalog_row(self, entry: dict, status: dict) -> QWidget:
+        box = QFrame()
+        box.setFrameShape(QFrame.Shape.StyledPanel)
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSpacing(4)
+        title = str(entry.get("label", ""))
+        if entry.get("installed_as"):
+            title += "  ✓ " + T("nainštalovaný")
+        if entry.get("id") == status.get("recommended"):
+            title += "  · " + T("odporúčaný pre tento počítač")
+        head = QLabel(title)
+        head.setTextFormat(Qt.TextFormat.PlainText)
+        font = head.font()
+        font.setBold(True)
+        head.setFont(font)
+        layout.addWidget(head)
+        languages = entry.get("languages")
+        facts = [T("na disku %s · pamäť RAM od %s") % (human_size(int(entry.get("disk") or 0)), human_size(int(entry.get("ram") or 0))),
+                 T("Jazyky: všetky z ponuky") if languages == "all"
+                 else T("Jazyky:") + " " + ", ".join(str(c) for c in languages) if isinstance(languages, (list, tuple))
+                 else T("Jazyky: nie sú známe (preklad sa nezakazuje)")]
+        if entry.get("note"):
+            facts.append(T(str(entry["note"])))
+        info = QLabel("\n".join(facts))
+        info.setWordWrap(True)
+        info.setTextFormat(Qt.TextFormat.PlainText)
+        info.setStyleSheet("color: palette(placeholder-text)")
+        layout.addWidget(info)
+        name = entry.get("name")
+        row = QHBoxLayout()
+        if name:
+            field = QLineEdit("ollama pull " + str(name))
+            field.setReadOnly(True)
+            copy = QPushButton(T("Kopírovať"))
+            copy.clicked.connect(lambda _=False, text=field.text(): QApplication.clipboard().setText(text))
+            row.addWidget(field, 1)
+            row.addWidget(copy)
+        else:
+            hint = QLabel(T("Presný názov si overte v knižnici Ollamy (ollama.com/library); appka ho nevymýšľa."))
+            hint.setWordWrap(True)
+            hint.setTextFormat(Qt.TextFormat.PlainText)
+            row.addWidget(hint, 1)
+        layout.addLayout(row)
+        return box
 
 
 def translate_tools() -> list[dict]:
@@ -22878,8 +23130,13 @@ class MainWindow(QMainWindow):
         add(ai, "Roztriediť priečinok (AI)…", self.tidy_folder)
         add(ai, "Čo s označenými? (AI)…", self.ai_plan)
         ai.addSeparator()
+        # Preložiť…: súbory označené v aktívnom paneli; bez Ollamy a modelu je vypnuté a pod ním je „Ako nainštalovať prekladač…“.
+        self.ai_translate_action = add(ai, "Preložiť…", self.translate_selection)
+        self.ai_translate_help = add(ai, "Ako nainštalovať prekladač…", self.translate_install_help)
+        ai.addSeparator()
         add(ai, "Nastavenia AI…", lambda: self.open_settings("ai"))
         self.ai_menu = ai
+        ai.aboutToShow.connect(self.update_ai_menu)
 
         self.jobs_menu = bar.addMenu(T("Úlohy"))
         self.jobs_menu.setToolTipsVisible(True)
@@ -23365,6 +23622,36 @@ class MainWindow(QMainWindow):
             self.open_settings("ai")
         elif dialog.wants_api_settings:
             self.open_settings("aiapi")
+
+    def translate_selection(self) -> None:
+        """AI → Preložiť…: súbory na preklad označené v aktívnom paneli (rovnaké okno ako rýchla akcia po pravom kliku)."""
+        pane = self.active
+        if pane.remote or pane.archive:
+            self.warn(T("Preklad funguje so súbormi na tomto počítači"), T("Súbory zo servera alebo z archívu najprv skopírujte na disk."))
+            return
+        rows = [e for e in pane.selected_entries() if not e.is_parent]
+        if not rows:
+            entry = pane.current_entry()
+            rows = [entry] if entry and not entry.is_parent else []
+        files = [e.path for e in rows if not e.is_dir and is_translatable(e.path)]
+        if not files:
+            self.warn(T("Nie sú označené súbory na preklad"), T("Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt) alebo knihu (epub)."))
+            return
+        pane.quick_translate(files)
+
+    def translate_install_help(self) -> None:
+        self.active.translate_install_help()
+
+    def update_ai_menu(self) -> None:
+        """Stav položky Preložiť… (zisťuje sa na pozadí, menu nikdy nečaká): bez Ollamy a modelu vypnutá a s návodom pod ňou."""
+        known = translate_status_peek()
+        ready = known is None or known.get("state") == "ready"
+        pane = self.active
+        count = len([e for e in pane.selected_entries() if not e.is_parent and not e.is_dir and is_translatable(e.path)])
+        title = T("Preložiť (%d)…") % count if count > 1 else T("Preložiť…")
+        self.ai_translate_action.setText(title + ("" if ready else " " + T("(treba Ollamu a model)")))
+        self.ai_translate_action.setEnabled(ready and not pane.remote and not pane.archive)
+        self.ai_translate_help.setVisible(not ready)
 
     def tidy_folder(self) -> None:
         """Roztriedenie súborov aktívneho priečinka do podpriečinkov podľa návrhu AI (len názvy, s náhľadom)."""

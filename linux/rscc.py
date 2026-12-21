@@ -5225,6 +5225,11 @@ class TranslateServe(CastServe):
         if cmd == "start":
             self.start(request)
             return False
+        if cmd == "check_glossary":
+            # Slovník vybraný v okne sa overí tým istým čítačom ako pri preklade; odpoveď „glossary“ nesie počet položiek alebo chybu.
+            path = request.get("path")
+            threading.Thread(target=self.check_glossary, args=(path,), daemon=True).start()
+            return False
         if cmd == "partial":
             try:
                 path, base = self.source_file(request.get("path")), self.base_dir(request)
@@ -5240,6 +5245,16 @@ class TranslateServe(CastServe):
             return False
         self.error(T("Neznámy príkaz: %s") % cmd[:40])
         return False
+
+    def check_glossary(self, path) -> None:
+        entries, message = 0, ""
+        try:
+            entries = len(self.engine.load_glossary(self.source_file(path)))
+        except (ValueError, TypeError, self.engine.TranslateError) as problem:
+            message = str(problem)[:300]
+        except Exception as problem:   # noqa: BLE001 – overenie nesmie zhodiť jadro
+            message = f"{type(problem).__name__}: {problem}"[:300]
+        self.emit({"event": "glossary", "path": path if isinstance(path, str) else "", "entries": entries, "message": message})
 
     def send_status(self, model) -> None:
         try:

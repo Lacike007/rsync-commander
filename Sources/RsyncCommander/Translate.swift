@@ -14,8 +14,37 @@ enum Translate {
         ("sv", "Swedish"), ("da", "Danish"), ("no", "Norwegian"), ("fi", "Finnish"), ("el", "Greek"), ("tr", "Turkish"),
         ("ar", "Arabic"), ("he", "Hebrew"), ("hi", "Hindi"), ("ja", "Japanese"), ("ko", "Korean"), ("zh", "Chinese"),
         ("vi", "Vietnamese"), ("th", "Thai"), ("id", "Indonesian"), ("lt", "Lithuanian"), ("lv", "Latvian"), ("et", "Estonian"),
-        ("ca", "Catalan"), ("is", "Icelandic"),
+        ("ca", "Catalan"), ("is", "Icelandic"), ("bn", "Bengali"), ("fa", "Persian"), ("fil", "Filipino"), ("gu", "Gujarati"),
+        ("kn", "Kannada"), ("ml", "Malayalam"), ("mr", "Marathi"), ("pa", "Punjabi"), ("sw", "Swahili"), ("ta", "Tamil"),
+        ("te", "Telugu"), ("ur", "Urdu"), ("zu", "Zulu"),
     ].sorted { $0.1 < $1.1 }
+    /// Názov jazyka v jazyku rozhrania (systémové názvy; keď ich systém nepozná, anglický), s veľkým prvým písmenom.
+    static func languageLabel(_ code: String, ui: String = Lang.current) -> String {
+        let english = languageName(code) ?? code
+        guard let name = Locale(identifier: ui).localizedString(forLanguageCode: code), !name.isEmpty else { return english }
+        return name.prefix(1).uppercased() + name.dropFirst()
+    }
+
+    /// Jazyky zoradené podľa názvu v jazyku rozhrania (kód, názov).
+    static func sortedLanguages(ui: String = Lang.current) -> [(code: String, label: String)] {
+        languages.map { ($0.code, languageLabel($0.code, ui: ui)) }
+            .sorted { $0.1.localizedCaseInsensitiveCompare($1.1) == .orderedAscending }
+    }
+
+    // Predvolené voľby z Nastavení → AI → Preklad (okno Preložiť… ich predvyplní).
+    static var defaultModel: String {
+        get { UserDefaults.standard.string(forKey: "translateModel") ?? "" }
+        set { UserDefaults.standard.set(newValue, forKey: "translateModel") }
+    }
+    static var defaultTarget: String {
+        get { let v = UserDefaults.standard.string(forKey: "translateTarget") ?? ""; return languageName(v) != nil ? v : "" }
+        set { UserDefaults.standard.set(newValue, forKey: "translateTarget") }
+    }
+    static var defaultTone: String {
+        get { let v = UserDefaults.standard.string(forKey: "translateTone") ?? ""; return ["formal", "informal"].contains(v) ? v : "" }
+        set { UserDefaults.standard.set(newValue, forKey: "translateTone") }
+    }
+
     static let extensions: Set<String> = ["srt", "vtt", "txt", "md", "markdown", "docx", "odt", "epub"]
 
     static func isTranslatable(_ path: String) -> Bool {
@@ -79,6 +108,11 @@ struct TranslateStatus: Equatable {
         var installedAs: String?
         var disk: Int64
         var ram: Int64
+        /// "all" (všetky jazyky z ponuky), "unknown" (katalóg jazyky modelu nepozná) alebo "list" (len `languageList`).
+        var languages = "unknown"
+        var languageList: [String] = []
+        /// Meno pre `ollama pull` (nil, keď presný názov nie je známy – Hy-MT3).
+        var pullName: String?
     }
 
     var state = "not_running"
@@ -103,6 +137,15 @@ struct TranslateStatus: Equatable {
         ((value as? [Any]) ?? []).prefix(200).compactMap { ($0 as? String).map { FileInfo.clean($0, limit: 120) } }.filter { !$0.isEmpty }
     }
 
+    private static func languageKind(_ value: Any?) -> String {
+        if let text = value as? String { return text == "all" ? "all" : "unknown" }
+        return value is [Any] ? "list" : "unknown"
+    }
+
+    private static func languageCodes(_ value: Any?) -> [String] {
+        ((value as? [Any]) ?? []).prefix(200).compactMap { ($0 as? String).map { FileInfo.clean($0, limit: 12) } }
+    }
+
     static func from(_ body: [String: Any]) -> TranslateStatus {
         var s = TranslateStatus()
         if let state = body["state"] as? String, ["not_running", "missing", "ready"].contains(state) { s.state = state }
@@ -120,7 +163,9 @@ struct TranslateStatus: Equatable {
                 tier: ["minimum", "lowest", "recommended", "best"].contains(tier) ? tier : "",
                 note: FileInfo.clean((item["note"] as? String) ?? "", limit: 300),
                 installedAs: (item["installed_as"] as? String).map { FileInfo.clean($0, limit: 120) }.flatMap { $0.isEmpty ? nil : $0 },
-                disk: Int64(max(0, min(number(item["disk"]) ?? 0, 1e13))), ram: Int64(max(0, min(number(item["ram"]) ?? 0, 1e13)))))
+                disk: Int64(max(0, min(number(item["disk"]) ?? 0, 1e13))), ram: Int64(max(0, min(number(item["ram"]) ?? 0, 1e13))),
+                languages: Self.languageKind(item["languages"]), languageList: Self.languageCodes(item["languages"]),
+                pullName: (item["name"] as? String).map { FileInfo.clean($0, limit: 120) }.flatMap { $0.isEmpty ? nil : $0 }))
         }
         return s
     }
@@ -140,6 +185,34 @@ struct TranslateStatus: Equatable {
         return L("Pamäť RAM: \(Translate.size(ram)) · nestačí ani na najmenší model z katalógu")
     }
 
+    /// Položka katalógu pre meno modelu z Ollamy (nil = model nie je v katalógu).
+    func catalogItem(forModel name: String?) -> CatalogItem? {
+        guard let name else { return nil }
+        return catalog.first { $0.installedAs == name }
+    }
+
+    /// Podporuje model (podľa katalógu) jazyk? nil = katalóg to nevie (neznámy model alebo „unknown“).
+    func supports(model: String?, language code: String) -> Bool? {
+        guard let item = catalogItem(forModel: model) else { return nil }
+        let base = String(code.split(separator: "-").first ?? "")
+        switch item.languages {
+        case "all": return Translate.languageName(base) != nil
+        case "list": return item.languageList.contains(base)
+        default: return nil
+        }
+    }
+
+    /// Upozornenie pre okno (prázdne = netreba): model nepodporuje niektorý jazyk, alebo katalóg jeho jazyky nepozná. Nič neblokuje.
+    func languageWarning(model: String?, languages codes: [String?]) -> String {
+        let wanted = codes.compactMap { $0 }
+        guard let item = catalogItem(forModel: model), !wanted.isEmpty, let model else { return "" }
+        if item.languages == "unknown" { return L("Model \(model) nemá v katalógu uvedené podporované jazyky; výsledok pre vybrané jazyky nie je overený.") }
+        if wanted.contains(where: { supports(model: model, language: $0) == false }) {
+            return L("Model \(model) tento jazyk podľa svojej dokumentácie nepodporuje; výsledok môže byť zlý.")
+        }
+        return ""
+    }
+
     /// Nainštalované modely z katalógu (najlepší posledný).
     var catalogModels: [CatalogItem] { catalog.filter { $0.installedAs != nil } }
 }
@@ -151,6 +224,7 @@ enum TranslateEvent: Equatable {
     case progress(path: String, done: Int, total: Int, percent: Int, eta: Int?, last: String)
     case finished(path: String, output: String, warning: String)
     case partial(path: String, output: String, done: Int, total: Int)
+    case glossary(path: String, entries: Int, message: String)
     case failed(path: String, cancelled: Bool, message: String, saved: (done: Int, total: Int)?, isPartial: Bool)
     case error(String)
 
@@ -180,6 +254,8 @@ enum TranslateEvent: Equatable {
                              warning: FileInfo.clean((body["warning"] as? String) ?? "", limit: 400))
         case "partial":
             return .partial(path: path, output: (body["output"] as? String) ?? "", done: int(body["done"]) ?? 0, total: int(body["total"]) ?? 0)
+        case "glossary":
+            return .glossary(path: path, entries: int(body["entries"]) ?? 0, message: FileInfo.clean((body["message"] as? String) ?? "", limit: 300))
         case "failed":
             var saved: (Int, Int)?
             if let s = body["saved"] as? [String: Any], let d = int(s["done"]), let t = int(s["total"]), d > 0, d < t { saved = (d, t) }
@@ -200,6 +276,8 @@ struct TranslateOptions {
     var source: String?
     var tone: String?
     var model: String
+    /// Cesta k slovníku („zdroj = cieľ“ na riadok), nil = bez slovníka.
+    var glossary: String?
     var resume = false
     /// Súbory, ktoré majú rozpracovaný preklad (pokračuje sa len v nich).
     var resumable: Set<String> = []
@@ -210,6 +288,7 @@ struct TranslateOptions {
                                 "resume": resume && resumable.contains(path), "state_dir": Translate.stateBase]
         if let source { r["source"] = source }
         if let tone { r["tone"] = tone }
+        if let glossary { r["glossary"] = glossary }
         return r
     }
 }
