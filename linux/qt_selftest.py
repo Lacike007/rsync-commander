@@ -6917,6 +6917,23 @@ class _FakeJob:
         return rc.place_free(temp, folder, stem, ext)
 
 
+class _FakeHost:
+    """Falošná Ollama pre okno prekladu: nič sa nespúšťa ani nevolá (na stroji bez Ollamy by inak acquire zlyhalo a úloha by sa nezačala)."""
+    ours, leases = False, 0
+
+    def add_listener(self, fn): pass
+    def remove_listener(self, fn): pass
+    def acquire(self, cancel=None, auto=True):
+        _FakeHost.leases += 1
+        return "external"
+    def release(self): _FakeHost.leases -= 1
+    def snapshot(self): return {"state": "external", "ours": False, "kept": False, "refs": _FakeHost.leases, "external": True}
+    def keep(self): pass
+    def stop_now(self): pass
+
+
+_real_host = _rt.ollama_host
+_rt.ollama_host = lambda *a, **k: _FakeHost()
 _rt.status, _rt.Job = _fake_status, _FakeJob
 try:
     _pane = window.left
@@ -7217,6 +7234,7 @@ try:
     _tab.fill(_tr_down, False, "")
     check(rc.T("Ollama: nie je nainštalovaná") == _tab.state_label.text(), "preklad: karta ukáže, že Ollama nie je nainštalovaná")
     # Ollamu spustí a zastaví appka sama: nastavenie, poznámky, Pomocné nástroje (NESPUSTENÉ na tomto Macu: skúška pre Qt okno)
+    _rt.ollama_host = _real_host   # odtiaľto skutočný hostiteľ (jeho vlastnosť `ours` sa tu podmieňuje)
     _auto_down = {**_tr_down, "can_start": True}
     # „Zastaviť teraz“ sa ponúka len keď Ollamu nepoužíva žiadny preklad (rovnaké pravidlo ako v appke na macOS)
     _rt = rc.rsc_translate
@@ -7257,6 +7275,7 @@ try:
         rc.Prefs.set(_k, "")
 finally:
     _rt.status, _rt.Job = _real_status, _real_job
+    _rt.ollama_host = _real_host
     _FakeJob.gate.set()
     rc.TRANSLATE_CACHE.update(time=0.0, status=None, busy=False)
     rc.TRANSLATE_TAIL["event"] = None
