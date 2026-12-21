@@ -911,8 +911,8 @@ CHECK_LISTENER_OWNER = ON_WINDOWS   # Windows: pred každým spojením s rcd na 
 _WIN_ROW = 24                       # MIB_TCPROW_OWNER_PID: state, localAddr, localPort, remoteAddr, remotePort, owningPid (6 × DWORD)
 
 
-def parse_tcp_listeners(raw: bytes) -> list[tuple[int, int]] | None:
-    """Tabuľka `GetExtendedTcpTable(TCP_TABLE_OWNER_PID_LISTENER)` (MIB_TCPTABLE_OWNER_PID) na [(lokálny port, pid)]; None = poškodená."""
+def _parse_tcp_rows(raw: bytes) -> list[tuple[int, int, int, int]] | None:
+    """MIB_TCPTABLE_OWNER_PID na [(stav, lokálny port, vzdialený port, pid)] (porty z sieťového poradia); None = poškodená."""
     import struct
     if len(raw) < 4:
         return None
@@ -921,9 +921,31 @@ def parse_tcp_listeners(raw: bytes) -> list[tuple[int, int]] | None:
         return None
     rows = []
     for index in range(count):
-        _state, _addr, port, _raddr, _rport, pid = struct.unpack_from("<6I", raw, 4 + index * _WIN_ROW)
-        rows.append((((port & 0xFF) << 8) | ((port >> 8) & 0xFF), pid))   # port je v sieťovom poradí
+        state, _addr, port, _raddr, rport, pid = struct.unpack_from("<6I", raw, 4 + index * _WIN_ROW)
+        rows.append((state, ((port & 0xFF) << 8) | ((port >> 8) & 0xFF), ((rport & 0xFF) << 8) | ((rport >> 8) & 0xFF), pid))
     return rows
+
+
+def parse_tcp_listeners(raw: bytes) -> list[tuple[int, int]] | None:
+    """Tabuľka `GetExtendedTcpTable(TCP_TABLE_OWNER_PID_LISTENER)` na [(lokálny port, pid)]; None = poškodená."""
+    rows = _parse_tcp_rows(raw)
+    return None if rows is None else [(port, pid) for _state, port, _rport, pid in rows]
+
+
+def parse_tcp_connections(raw: bytes) -> list[tuple[int, int, int]] | None:
+    """Tabuľka `GetExtendedTcpTable(TCP_TABLE_OWNER_PID_CONNECTIONS)` na [(lokálny port, vzdialený port, pid)]; None = poškodená."""
+    rows = _parse_tcp_rows(raw)
+    return None if rows is None else [(port, rport, pid) for _state, port, rport, pid in rows]
+
+
+def connection_verdict(rows, server_port: int, client_port: int, pid: int) -> bool:
+    """Server strana NAŠEJ pripojenej spojky (lokálny port = port rcd, vzdialený = náš zdrojový port) patrí presne jednému procesu a
+    je to náš potomok `pid`. Overuje sa až po `connect()` a pred odoslaním tajomstva, takže výmena poslucháča medzi kontrolou
+    a pripojením nepomôže (None = tabuľku sa nepodarilo prečítať = nedôverovať)."""
+    if rows is None:
+        return False
+    mine = [row for row in rows if row[0] == server_port and row[1] == client_port]
+    return len(mine) == 1 and mine[0][2] == pid
 
 
 def listener_verdict(rows, port: int, pid: int) -> bool:
@@ -935,8 +957,7 @@ def listener_verdict(rows, port: int, pid: int) -> bool:
     return len(mine) == 1 and mine[0][1] == pid
 
 
-def windows_listener_table() -> list[tuple[int, int]] | None:
-    """Len Windows (ctypes, iphlpapi): [(port, pid)] všetkých IPv4 poslucháčov, alebo None pri chybe. Izolované, aby sa zvyšok testoval."""
+def _windows_tcp_table(table_class: int) -> bytes | None:
     try:
         import ctypes
         from ctypes import wintypes
@@ -944,14 +965,32 @@ def windows_listener_table() -> list[tuple[int, int]] | None:
         size = wintypes.DWORD(0)
         for _attempt in range(6):
             buffer = ctypes.create_string_buffer(max(size.value, 1))
-            status = api.GetExtendedTcpTable(buffer, ctypes.byref(size), False, 2, 3, 0)   # AF_INET, TCP_TABLE_OWNER_PID_LISTENER
+            status = api.GetExtendedTcpTable(buffer, ctypes.byref(size), False, 2, table_class, 0)   # AF_INET
             if status == 0:
-                return parse_tcp_listeners(buffer.raw[:size.value])
+                return buffer.raw[:size.value]
             if status != 122:   # ERROR_INSUFFICIENT_BUFFER
                 return None
         return None
     except Exception:   # noqa: BLE001
         return None
+
+
+def windows_connection_table() -> list[tuple[int, int, int]] | None:
+    """Len Windows: [(lokálny port, vzdialený port, pid)] všetkých IPv4 spojení (TCP_TABLE_OWNER_PID_CONNECTIONS = 4) alebo None."""
+    raw = _windows_tcp_table(4)
+    return None if raw is None else parse_tcp_connections(raw)
+
+
+def connection_table() -> list[tuple[int, int, int]] | None:
+    return windows_connection_table()
+
+
+def windows_listener_table() -> list[tuple[int, int]] | None:
+    """Len Windows (ctypes, iphlpapi): [(port, pid)] všetkých IPv4 poslucháčov (TCP_TABLE_OWNER_PID_LISTENER = 3), alebo None pri chybe.
+    Poznámka: rclone spustený cez „shim“ (Scoop) počúva ako DIEŤA nášho potomka, nie ako náš potomok: takýto rclone sa odmietne
+    (spoľahlivo zistiť rodiča by chcelo snímku procesov); nainštalujte rclone cez winget alebo z rclone.org."""
+    raw = _windows_tcp_table(3)
+    return None if raw is None else parse_tcp_listeners(raw)
 
 
 def listener_table() -> list[tuple[int, int]] | None:
@@ -1081,6 +1120,16 @@ class RcSession:
         if credentials:
             headers["Authorization"] = self.auth
         try:
+            if not sock_path and CHECK_LISTENER_OWNER:
+                # pripoj → over, kto je na druhej strane TEJTO spojky → až potom pošli hlavičku s prihlásením (aj telo s tajomstvom)
+                connection.connect()
+                client_port = connection.sock.getsockname()[1]
+                for _attempt in range(6):   # riadok spojky sa v tabuľke môže objaviť o chvíľu neskôr
+                    if connection_verdict(connection_table(), int(self.announced[0]), client_port, self.process.pid if self.process else -1):
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise CloudError(T("Rozhranie rclone sa nespustilo."))
             connection.request("POST", "/" + method, json.dumps(body).encode(), headers)
             reply = connection.getresponse()
             data = reply.read(1 << 20)

@@ -1347,6 +1347,17 @@ check(rc.listener_verdict([(5000, 42)], 5000, 42) and not rc.listener_verdict([(
       and not rc.listener_verdict([(5000, 42), (5000, 99)], 5000, 42) and not rc.listener_verdict([(5000, 99), (5000, 42)], 5000, 42)
       and not rc.listener_verdict([], 5000, 42) and not rc.listener_verdict(None, 5000, 42) and rc.listener_verdict([(1, 9), (5000, 42)], 5000, 42),
       "listener_verdict: presne jeden poslucháč a je to náš pid")
+ctable = struct.pack("<I", 2) + struct.pack("<6I", 5, 0x0100007F, 0x9A14, 0x0100007F, 0x3CC3, 4242) + struct.pack("<6I", 5, 0x0100007F, 0x3CC3, 0x0100007F, 0x9A14, 77)
+crows = rc.parse_tcp_connections(ctable)
+check(crows == [(0x149A, 0xC33C, 4242), (0xC33C, 0x149A, 77)], f"GetExtendedTcpTable (spojenia): lokálny a vzdialený port a pid ({crows})")
+check(rc.parse_tcp_connections(b"") is None and rc.parse_tcp_connections(struct.pack("<I", 9)) is None, "GetExtendedTcpTable (spojenia): poškodená tabuľka = None")
+srv_side = [(5000, 40000, 42), (40000, 5000, 77)]   # server (rcd, pid 42) vidí náš port 40000; klient (my, pid 77) opačne
+check(rc.connection_verdict(srv_side, 5000, 40000, 42) and not rc.connection_verdict(srv_side, 5000, 40000, 77)
+      and not rc.connection_verdict([(5000, 40000, 99)], 5000, 40000, 42)
+      and not rc.connection_verdict([(5000, 40000, 42), (5000, 40000, 99)], 5000, 40000, 42)
+      and not rc.connection_verdict([], 5000, 40000, 42) and not rc.connection_verdict(None, 5000, 40000, 42)
+      and not rc.connection_verdict([(5000, 40001, 42)], 5000, 40000, 42),
+      "connection_verdict: server strana TEJTO spojky patrí presne nášmu pid (cudzí, dvojitý, chýbajúci riadok = odmietnuť)")
 lsof = shutil.which("lsof")
 if lsof and sys.platform != "win32":
     def lsof_table():
@@ -1364,12 +1375,43 @@ if lsof and sys.platform != "win32":
     try:
         cloud, folder = new_cloud("owner")
         rc.listener_table = lsof_table
+        def lsof_connections():
+            out = subprocess.run([lsof, "-nP", "-iTCP", "-sTCP:ESTABLISHED", "-F", "pn"], capture_output=True, text=True).stdout
+            result_rows, current = [], None
+            for line in out.splitlines():
+                if line.startswith("p"):
+                    current = int(line[1:])
+                elif line.startswith("n") and "->" in line and current is not None:
+                    left, right = line[1:].split("->")
+                    result_rows.append((int(left.rsplit(":", 1)[1]), int(right.rsplit(":", 1)[1]), current))
+            return result_rows
+        real_conn = rc.connection_table
+        rc.connection_table = lsof_connections
         cloud.rc_create("own1", "s3", {"secret_access_key": "OWNERSECRET-1"}, use_tcp=True)
         check(cloud.exists("own1"), "TCP rcd: poslucháč patrí nášmu potomkovi, spojenie prebehne")
         squat = lambda: lsof_table() + [(port, 1) for port, pid in lsof_table() if pid != os.getpid()][:0]   # noqa: E731
         def squatted():
             found = lsof_table()
             return found + [(port, pid + 1000000) for port, pid in found if "rclone" in str(pid) or True][:0] + [(p, 99999999) for p, _pid in found if p not in (0,)][:50]
+        # spojenie: server strana našej spojky musí patriť nášmu potomkovi; výmena poslucháča po kontrole poslucháča sa zachytí
+        try:
+            cloud.rc_create("own1b", "s3", {"secret_access_key": "OWNERSECRET-1B"}, use_tcp=True)
+            check(cloud.exists("own1b"), "TCP rcd: server strana spojky patrí nášmu potomkovi, tajomstvo ide")
+            rc.connection_table = lambda: [(a, b, pid + 1000000) for a, b, pid in lsof_connections()]
+            (folder / "fake" / "rc_body.jsonl").unlink(missing_ok=True)
+            try:
+                cloud.rc_create("own1c", "s3", {"secret_access_key": "OWNERSECRET-1C"}, use_tcp=True)
+                check(False, "TCP rcd: cudzia server strana spojky = odmietnutie")
+            except rc.CloudError:
+                check(not (folder / "fake" / "rc_body.jsonl").exists(), "TCP rcd: ak server strana spojky nepatrí nášmu potomkovi, tajomstvo nikam nešlo")
+            rc.connection_table = lambda: None
+            try:
+                cloud.rc_create("own1d", "s3", {"secret_access_key": "OWNERSECRET-1D"}, use_tcp=True)
+                check(False, "TCP rcd: nečitateľná tabuľka spojení = odmietnutie")
+            except rc.CloudError:
+                check(True, "TCP rcd: nečitateľná tabuľka spojení = odmietnutie")
+        finally:
+            rc.connection_table = lsof_connections
         rc.listener_table = squatted
         (folder / "fake" / "rc_body.jsonl").unlink(missing_ok=True)
         try:
@@ -1379,6 +1421,7 @@ if lsof and sys.platform != "win32":
             check(not (folder / "fake" / "rc_body.jsonl").exists(), "TCP rcd: pri cudzom poslucháčovi na porte tajomstvo nikam nešlo")
     finally:
         rc.CHECK_LISTENER_OWNER, rc.listener_table, rc.RcSession.START_TIMEOUT = rc.ON_WINDOWS, real_table, real_start
+        rc.connection_table = real_conn
 else:
     print("skip  lsof sa nenašiel: beh s overením poslucháča sa preskočil")
 
