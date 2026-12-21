@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
-"""Týždenná kontrola programov z MSYS2 pribalených vo Windows inštalátore (rsync, ssh, bsdtar a ich knižnice).
+"""Týždenná kontrola pribalených súčastí: programov z MSYS2 vo Windows inštalátore (rsync, ssh, bsdtar a ich knižnice),
+pripnutých Python balíkov (packaging/*/requirements.txt, podľa OSV.dev) a pripnutej zostavy whisper.cpp (GitHub advisories).
 
 Spúšťa ju .github/workflows/security-check.yml (aj ručne):
-    python3 scripts/security/check_bundled.py [--days 8] [--packages súbor.txt]
+    python3 scripts/security/check_bundled.py [--days 8] [--packages súbor.txt] [--no-extra] | --selftest
 
 1. Zoznam balíkov a verzií vezme z posledného vydania (súbor rsync-commander-windows-packages.txt,
    ktorý vzniká pri zostavení inštalátora; lokálne ho dá --packages).
 2. Porovná ich s aktuálnymi verziami v MSYS2 (databáza repozitára msys/x86_64).
 3. V databáze zraniteľností NVD hľadá CVE zverejnené za posledných `--days` dní pre každý balík.
+4. Pripnuté Python balíky (názov==verzia) pošle do OSV.dev (PyPI) a pripnutú zostavu whisper.cpp porovná s
+   publikovanými bezpečnostnými upozorneniami projektu na GitHube; ukáže aj, či existuje novšie vydanie.
 Výsledok zapíše do súhrnu behu ($GITHUB_STEP_SUMMARY) a do report.md. Kód 2 = našli sa nové CVE
 (workflow potom založí issue), 0 = nič nové.
 """
 import argparse
+import glob
 import io
 import json
 import os
@@ -131,18 +135,204 @@ def cves(package: str, start: datetime, end: datetime) -> list[dict]:
     return found
 
 
+OSV = "https://api.osv.dev/v1/query"
+WHISPER_REPO = "ggml-org/whisper.cpp"
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def post_json(url: str, payload: dict, timeout: int = 60) -> dict:
+    request = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={**AGENT, "Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        return json.loads(response.read())
+
+
+def pinned_wheels(root: str = ROOT) -> dict[str, str]:
+    """Názov → verzia z riadkov „name==1.2.3“ v packaging/*/requirements.txt (bez duplicít; hashe a komentáre sa preskočia)."""
+    pins: dict[str, str] = {}
+    for path in sorted(glob.glob(os.path.join(root, "packaging", "*", "requirements.txt"))):
+        for line in open(path, encoding="utf-8", errors="replace"):
+            match = re.match(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([0-9][^\s;\\]*)", line)
+            if match:
+                pins[re.sub(r"[-_.]+", "-", match.group(1)).lower()] = match.group(2)
+    return pins
+
+
+def whisper_pin(root: str = ROOT) -> str | None:
+    """Pripnutá zostava whisper.cpp (napr. b5907) zo zdroja okna."""
+    try:
+        text = open(os.path.join(root, "linux", "rsync_commander.py"), encoding="utf-8", errors="replace").read()
+    except OSError:
+        return None
+    match = re.search(r"ggml-org/whisper\.cpp/releases/download/(b\d+)/", text)
+    return match.group(1) if match else None
+
+
+def clean(text: str) -> str:
+    return text.replace("|", "/").replace("\n", " ")[:220].replace("@", "@\u200b")
+
+
+def osv_vulns(name: str, version: str, post=post_json) -> list[dict]:
+    """Zraniteľnosti z OSV.dev, ktoré sa týkajú presne tejto verzie balíka z PyPI. Chyba siete = výnimka."""
+    data = post(OSV, {"package": {"name": name, "ecosystem": "PyPI"}, "version": version})
+    found = []
+    for vuln in data.get("vulns", []):
+        fixed = sorted({e["fixed"] for a in vuln.get("affected", []) for r in a.get("ranges", []) for e in r.get("events", []) if "fixed" in e})
+        found.append({"id": re.sub(r"[^\w.-]", "", str(vuln.get("id", "?"))), "summary": clean(vuln.get("summary") or vuln.get("details") or ""), "fixed": fixed})
+    return found
+
+
+def build_number(tag: str) -> int | None:
+    match = re.fullmatch(r"b(\d+)", tag.strip())
+    return int(match.group(1)) if match else None
+
+
+def whisper_affected(range_text: str, pin: str) -> bool | None:
+    """Týka sa rozsah z GitHub advisory („< b6000“, „>= b100, < b200“) pripnutej zostavy? None = rozsahu nerozumieme."""
+    have = build_number(pin)
+    if have is None or not range_text:
+        return None
+    result = True
+    for part in range_text.split(","):
+        match = re.fullmatch(r"\s*(<=|>=|<|>|=)\s*(b\d+)\s*", part)
+        if not match:
+            return None
+        bound = build_number(match.group(2))
+        ok = {"<": have < bound, "<=": have <= bound, ">": have > bound, ">=": have >= bound, "=": have == bound}[match.group(1)]
+        result = result and ok
+    return result
+
+
+def whisper_findings(pin: str, get=fetch) -> tuple[list[dict], list[dict], str | None]:
+    """(týka sa pripnutej zostavy, na kontrolu, najnovšie vydanie). Chyba siete = výnimka."""
+    advisories = json.loads(get(f"https://api.github.com/repos/{WHISPER_REPO}/security-advisories?per_page=100"))
+    hits, review = [], []
+    for adv in advisories if isinstance(advisories, list) else []:
+        entry = {"id": re.sub(r"[^\w.-]", "", str(adv.get("cve_id") or adv.get("ghsa_id") or "?")), "summary": clean(adv.get("summary") or "")}
+        verdicts = [whisper_affected(v.get("vulnerable_version_range") or "", pin) for v in adv.get("vulnerabilities", [])]
+        if True in verdicts:
+            hits.append(entry)
+        elif not verdicts or None in verdicts:
+            review.append(entry)
+    latest = None
+    try:
+        latest = json.loads(get(f"https://api.github.com/repos/{WHISPER_REPO}/releases/latest")).get("tag_name")
+    except Exception:  # noqa: BLE001 – novšie vydanie je len doplnok
+        pass
+    return hits, review, latest
+
+
+def extra_section(lines: list[str], root: str = ROOT, post=post_json, get=fetch) -> tuple[list, bool]:
+    """Pripnuté Python balíky a whisper.cpp; pripíše sekcie do `lines`. Vráti (zhody pre issue, zlyhala kontrola)."""
+    hits, failed = [], False
+    wheels = pinned_wheels(root)
+    lines += ["", "# Pripnuté Python balíky (packaging/*/requirements.txt, OSV.dev)", ""]
+    if not wheels:
+        lines.append("Žiadne pripnuté balíky sa nenašli.")
+    else:
+        lines += ["| Balík | Pripnutá verzia | Zraniteľnosti (OSV) |", "|---|---|---|"]
+    for name, version in sorted(wheels.items()):
+        try:
+            found = osv_vulns(name, version, post)
+        except Exception as error:  # noqa: BLE001
+            failed = True
+            lines.append(f"| {name} | {version} | OSV neodpovedalo ({type(error).__name__}) |")
+            continue
+        lines.append(f"| {name} | {version} | {', '.join(v['id'] for v in found) or '–'} |")
+        hits += [(name, {"id": v["id"], "score": "", "summary": v["summary"] + (f" (opravené vo {', '.join(v['fixed'])})" if v["fixed"] else "")}) for v in found]
+    pin = whisper_pin(root)
+    lines += ["", "# whisper.cpp (pripnutá zostava vo Windows okne)", ""]
+    if pin is None:
+        lines.append("Pripnutá zostava sa v zdroji nenašla.")
+        return hits, failed
+    try:
+        w_hits, w_review, latest = whisper_findings(pin, get)
+    except Exception as error:  # noqa: BLE001
+        lines.append(f"Pripnuté {pin}: GitHub neodpovedalo ({type(error).__name__}).")
+        return hits, True
+    lines.append(f"Pripnuté: {pin}; najnovšie vydanie: {latest or '?'}" + (" (je novšie – zvážte posun pinu)" if latest and latest != pin else ""))
+    hits += [("whisper.cpp", {"id": a["id"], "score": "", "summary": a["summary"]}) for a in w_hits]
+    if w_review:
+        lines += ["", "Upozornenia na ručnú kontrolu (rozsah verzií sa nedal vyhodnotiť): " + ", ".join(a["id"] for a in w_review)]
+    return hits, failed
+
+
+def selftest() -> int:
+    import tempfile
+    failures = []
+
+    def check(name, ok):
+        if not ok:
+            failures.append(name)
+    with tempfile.TemporaryDirectory() as root:
+        os.makedirs(os.path.join(root, "packaging", "a"))
+        os.makedirs(os.path.join(root, "linux"))
+        open(os.path.join(root, "packaging", "a", "requirements.txt"), "w").write(
+            "# comment\nPySide6-Essentials==6.12.1 \\\n    --hash=sha256:abc\npywin32_ctypes==0.2.3 \\\n    --hash=sha256:def\n")
+        open(os.path.join(root, "linux", "rsync_commander.py"), "w").write('X = "https://github.com/ggml-org/whisper.cpp/releases/download/b5907/"\n')
+        check("pins", pinned_wheels(root) == {"pyside6-essentials": "6.12.1", "pywin32-ctypes": "0.2.3"})
+        check("whisper pin", whisper_pin(root) == "b5907")
+        check("whisper pin missing", whisper_pin(os.path.join(root, "nope")) is None)
+
+        def fake_post(url, payload):
+            assert url == OSV and payload["package"]["ecosystem"] == "PyPI"
+            if payload["package"]["name"] == "pyside6-essentials":
+                return {"vulns": [{"id": "GHSA-xxxx", "summary": "bad | thing @user",
+                                   "affected": [{"ranges": [{"events": [{"introduced": "0"}, {"fixed": "6.13.0"}]}]}]}]}
+            return {}
+
+        def fake_get(url, timeout=60):
+            if url.endswith("releases/latest"):
+                return b'{"tag_name": "b6100"}'
+            return json.dumps([
+                {"cve_id": "CVE-2099-2", "summary": "hit", "vulnerabilities": [{"vulnerable_version_range": "< b6000"}]},
+                {"cve_id": "CVE-2099-3", "summary": "fixed", "vulnerabilities": [{"vulnerable_version_range": "< b5000"}]},
+                {"ghsa_id": "GHSA-odd", "summary": "odd", "vulnerabilities": [{"vulnerable_version_range": "< 1.7.5"}]},
+            ]).encode()
+        lines: list[str] = []
+        hits, failed = extra_section(lines, root, fake_post, fake_get)
+        text = "\n".join(lines)
+        check("hits", sorted(h[1]["id"] for h in hits) == ["CVE-2099-2", "GHSA-xxxx"])
+        check("not failed", not failed)
+        check("fixed version shown", any("opravené vo 6.13.0" in h[1]["summary"] for h in hits))
+        check("escaping", any("@\u200buser" in h[1]["summary"] and "|" not in h[1]["summary"] for h in hits))
+        check("newer release shown", "b6100" in text and "novšie" in text)
+        check("odd range to review", "GHSA-odd" in text)
+
+        def boom(*a, **k):
+            raise OSError("offline")
+        lines = []
+        hits, failed = extra_section(lines, root, boom, boom)
+        check("network failure flagged", failed and not hits)
+    check("range ok", whisper_affected(">= b100, < b200", "b150") is True and whisper_affected(">= b100, < b200", "b250") is False)
+    check("range unknown", whisper_affected("< 1.7.5", "b5907") is None and whisper_affected("", "b1") is None)
+    for name in failures:
+        print("FAIL", name)
+    print("check_bundled selftest:", "FAILED" if failures else "OK")
+    return 1 if failures else 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--days", type=int, default=8)
     parser.add_argument("--packages")
+    parser.add_argument("--no-extra", action="store_true", help="preskočiť Python balíky a whisper.cpp")
+    parser.add_argument("--selftest", action="store_true", help="vnútorné testy bez siete")
     args = parser.parse_args()
+    if args.selftest:
+        return selftest()
 
     packages, tag = bundled(args.packages)
     lines = [f"# Pribalené programy z MSYS2 vo Windows inštalátore ({tag})", ""]
     if not packages:
         lines.append(f"Posledné vydanie nemá súbor `{ASSET}` – zoznam pribalených balíkov pribudne s ďalším vydaním.")
+        if args.no_extra:
+            write(lines)
+            return 0
+        extra_hits, extra_failed = extra_section(lines)
+        if extra_hits:
+            lines += ["", "## Zraniteľnosti pripnutých súčastí", ""] + [f"- **{c['id']}** ({n}): {c['summary']}" for n, c in extra_hits]
         write(lines)
-        return 0
+        return 2 if extra_hits else 3 if extra_failed else 0
     current = msys_versions()
     end = datetime.now(timezone.utc)
     start = end - timedelta(days=args.days)
@@ -176,6 +366,12 @@ def main() -> int:
                   "klikom. Časť CVE sa týka len servera (sshd, rsync daemon), ktorý appka nepoužíva."]
     if review:
         lines += ["", "## Na kontrolu (NVD neuvádza rozsah verzií alebo ide o zhodu podľa slova)", ""] + [entry(*r) for r in review]
+    if not args.no_extra:
+        extra_hits, extra_failed = extra_section(lines)
+        if extra_hits:
+            lines += ["", "## Zraniteľnosti pripnutých súčastí (Python balíky, whisper.cpp)", ""] + [f"- **{c['id']}** ({n}): {c['summary']}" for n, c in extra_hits]
+        hits += extra_hits
+        failed = failed or extra_failed
     write(lines)
     return 2 if hits else 3 if failed else 0
 

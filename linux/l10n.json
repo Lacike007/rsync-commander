@@ -2358,7 +2358,17 @@
 "Čo je nové vo verzii %@": "Nouveautés de la version %@",
 "Tipy na začiatok…": "Conseils de démarrage…",
 "Tipy na začiatok": "Conseils de démarrage",
-"Hľadám disky…": "Recherche des disques…"
+"Hľadám disky…": "Recherche des disques…",
+"Aktualizovať": "Mettre à jour",
+"Otvoriť stránku": "Ouvrir la page",
+"Verzia": "Version",
+"príliš stará verzia %@ (treba %@ alebo novšiu)": "version %@ trop ancienne (%@ ou plus récente requise)",
+"staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)": "les anciennes versions ont des failles connues dans -dSAFER (l’app ne les utilise pas)",
+"Aktualizovať %@?": "Mettre à jour %@ ?",
+"Spustí sa tento príkaz:": "Cette commande sera lancée :",
+"Nič sa nezmení, kým to nepotvrdíte.": "Rien ne change tant que vous n’avez pas confirmé.",
+"Spustite ho v Termináli:": "Lancez-la dans un terminal :",
+"Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "Cet outil n’a pas été installé par un gestionnaire de paquets ; il n’est donc pas mis à jour d’ici. La page de téléchargement va s’ouvrir."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4719,7 +4729,17 @@
 "Čo je nové vo verzii %@": "Novedades de la versión %@",
 "Tipy na začiatok…": "Consejos para empezar…",
 "Tipy na začiatok": "Consejos para empezar",
-"Hľadám disky…": "Buscando discos…"
+"Hľadám disky…": "Buscando discos…",
+"Aktualizovať": "Actualizar",
+"Otvoriť stránku": "Abrir la página",
+"Verzia": "Versión",
+"príliš stará verzia %@ (treba %@ alebo novšiu)": "la versión %@ es demasiado antigua (se requiere %@ o posterior)",
+"staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)": "las versiones antiguas tienen fallos conocidos en -dSAFER (la app no trabaja con ellas)",
+"Aktualizovať %@?": "¿Actualizar %@?",
+"Spustí sa tento príkaz:": "Se ejecutará este comando:",
+"Nič sa nezmení, kým to nepotvrdíte.": "No cambia nada hasta que lo confirme.",
+"Spustite ho v Termináli:": "Ejecútelo en un terminal:",
+"Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "Esta herramienta no se instaló con un gestor de paquetes, por lo que no se actualiza desde aquí. Se abrirá la página de descarga."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -7080,7 +7100,17 @@
 "Čo je nové vo verzii %@": "Co je nového ve verzi %@",
 "Tipy na začiatok…": "Tipy pro začátek…",
 "Tipy na začiatok": "Tipy pro začátek",
-"Hľadám disky…": "Hledám disky…"
+"Hľadám disky…": "Hledám disky…",
+"Aktualizovať": "Aktualizovat",
+"Otvoriť stránku": "Otevřít stránku",
+"Verzia": "Verze",
+"príliš stará verzia %@ (treba %@ alebo novšiu)": "verze %@ je příliš stará (potřeba %@ nebo novější)",
+"staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)": "staré verze mají známé díry v -dSAFER (aplikace s nimi nepracuje)",
+"Aktualizovať %@?": "Aktualizovat %@?",
+"Spustí sa tento príkaz:": "Spustí se tento příkaz:",
+"Nič sa nezmení, kým to nepotvrdíte.": "Nic se nezmění, dokud to nepotvrdíte.",
+"Spustite ho v Termináli:": "Spusťte ho v terminálu:",
+"Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "Nástroj není nainstalován správcem balíčků, proto se odsud neaktualizuje. Otevře se stránka ke stažení."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -9441,6 +9471,16 @@
 "Čo je nové vo verzii %@": "Co nowego w wersji %@",
 "Tipy na začiatok…": "Wskazówki na początek…",
 "Tipy na začiatok": "Wskazówki na początek",
-"Hľadám disky…": "Szukam dysków…"
+"Hľadám disky…": "Szukam dysków…",
+"Aktualizovať": "Zaktualizuj",
+"Otvoriť stránku": "Otwórz stronę",
+"Verzia": "Wersja",
+"príliš stará verzia %@ (treba %@ alebo novšiu)": "wersja %@ jest za stara (wymagana %@ lub nowsza)",
+"staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)": "stare wersje mają znane luki w -dSAFER (aplikacja z nimi nie pracuje)",
+"Aktualizovať %@?": "Zaktualizować %@?",
+"Spustí sa tento príkaz:": "Zostanie uruchomione to polecenie:",
+"Nič sa nezmení, kým to nepotvrdíte.": "Nic się nie zmieni, dopóki tego nie potwierdzisz.",
+"Spustite ho v Termináli:": "Uruchom je w terminalu:",
+"Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "To narzędzie nie zostało zainstalowane menedżerem pakietów, więc nie jest stąd aktualizowane. Otworzy się strona pobierania."
 }
 }

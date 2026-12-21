@@ -1139,6 +1139,14 @@ only when they are installed. Run the command in Terminal and press
 **Check Again**. The window opens by itself once, on first launch, if something recommended
 is missing.
 
+Each installed tool also shows its **version**. A tool below the minimum the app can work with (for example
+Ghostscript before 10.03.1, which has known holes in its safe mode) is flagged as too old. **Update** uses
+the package manager the tool was installed with – Homebrew on macOS, apt on Linux, winget on Windows – and first
+shows you the exact command; it runs only after you confirm (macOS: in Terminal; Linux: with the system's
+password window; Windows: in a console window). Nothing updates by itself. A tool installed by hand has
+**Open Page** instead, which opens its download page. The tools bundled with the Windows installer (rsync, ssh)
+are updated together with the app.
+
 ## Rename several items at once
 
 1. Select the items and choose **Tools → Batch Rename…** (`⇧⌘R`).

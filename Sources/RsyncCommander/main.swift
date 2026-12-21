@@ -2142,6 +2142,11 @@ if (modeFlag("--update-selftest") != nil) {
     exit(failed == 0 ? 0 : 1)
 }
 
+// Verzie pomocných nástrojov, minimá, správca balíkov z cesty, príkaz aktualizácie (nič sa nespúšťa): --toolupdates-selftest
+if (modeFlag("--toolupdates-selftest") != nil) {
+    exit(ToolUpdates.selfTest() ? 0 : 1)
+}
+
 // Skutočná otázka na GitHub, vypíše posledné vydanie: --update-check
 if (modeFlag("--update-check") != nil) {
     UpdateCheck.fetchLatest { version in

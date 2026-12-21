@@ -33,7 +33,7 @@ b = Analysis(
     [str(ROOT / "linux" / "rscc.py")],
     pathex=[str(ROOT / "linux")],
     datas=[(str(ROOT / "linux" / "l10n.json"), ".")] + collect_data_files("textual"),
-    hiddenimports=["rscc_tui", "rsc_devices", "rsc_shred", "rsc_wipe", "rsc_label", "rsc_paths", "rsc_info", "rsc_mkv", "rsc_pdf", "rsc_translate", "rsc_cast", "rsc_tips", "rscc_mcp", "truststore"] + collect_submodules("textual") + collect_submodules("rich")
+    hiddenimports=["rscc_tui", "rsc_devices", "rsc_shred", "rsc_wipe", "rsc_label", "rsc_paths", "rsc_info", "rsc_mkv", "rsc_toolupdates", "rsc_pdf", "rsc_translate", "rsc_cast", "rsc_tips", "rscc_mcp", "truststore"] + collect_submodules("textual") + collect_submodules("rich")
     + collect_submodules("pygments"),
     excludes=["tkinter", "pytest", "PyInstaller", "PIL", "pillow_heif", "PySide6", "shiboken6", "cryptography", "pypdf"],
     noarchive=False,

@@ -2639,5 +2639,19 @@
  "Čo je nové…": "Co nowego…",
  "Čo je nové vo verzii %@": "Co nowego w wersji %@",
  "Tipy na začiatok…": "Wskazówki na początek…",
- "Tipy na začiatok": "Wskazówki na początek"
+ "Tipy na začiatok": "Wskazówki na początek",
+ "Spustí sa tento príkaz:": "Zostanie uruchomione to polecenie:",
+ "Spustite ho v Termináli:": "Uruchom je w terminalu:",
+ "Nástroj nie je nainštalovaný správcom balíkov, preto sa neaktualizuje odtiaľto. Otvorí sa stránka na stiahnutie.": "To narzędzie nie zostało zainstalowane menedżerem pakietów, więc nie jest stąd aktualizowane. Otworzy się strona pobierania.",
+ "Aktualizovať": "Zaktualizuj",
+ "Otvoriť stránku": "Otwórz stronę",
+ "Verzia": "Wersja",
+ "príliš stará verzia %@ (treba %@ alebo novšiu)": "wersja %@ jest za stara (wymagana %@ lub nowsza)",
+ "staré verzie majú známe diery v -dSAFER (appka s nimi nepracuje)": "stare wersje mają znane luki w -dSAFER (aplikacja z nimi nie pracuje)",
+ "Aktualizovať %@?": "Zaktualizować %@?",
+ "Spustí sa tento príkaz v Termináli (Homebrew, ktorým bol nástroj nainštalovaný):": "To polecenie zostanie uruchomione w Terminalu (Homebrew, którym zainstalowano narzędzie):",
+ "Nič sa nezmení, kým to nepotvrdíte.": "Nic się nie zmieni, dopóki tego nie potwierdzisz.",
+ "Rsync Commander – aktualizácia": "Rsync Commander – aktualizacja",
+ "Hotovo. Vráťte sa do Rsync Commandera a dajte Skontrolovať znova.": "Gotowe. Wróć do Rsync Commandera i wybierz Sprawdź ponownie.",
+ "Aktualizácia zlyhala.": "Aktualizacja nie powiodła się."
 }

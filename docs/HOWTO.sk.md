@@ -1115,6 +1115,14 @@ nainštalovaný a akým príkazom sa doplní. Voliteľné nástroje appka neprib
 **Skontrolovať znova**. Okno sa raz, pri prvom spustení, otvorí samo, ak niečo odporúčané
 chýba.
 
+Pri každom nainštalovanom nástroji je aj jeho **verzia**. Nástroj pod najnižšou verziou, s ktorou appka vie pracovať
+(napr. Ghostscript pod 10.03.1, ktorý má známe diery v bezpečnom režime), sa označí ako príliš starý. Tlačidlo
+**Aktualizovať** použije správcu balíkov, ktorým bol nástroj nainštalovaný – Homebrew na macOS, apt na Linuxe, winget
+na Windowse – a najprv ukáže presný príkaz; spustí sa až po potvrdení (macOS: v Termináli; Linux: s oknom systému na
+heslo; Windows: v okne konzoly). Nič sa neaktualizuje samo. Ručne nainštalovaný nástroj má namiesto toho **Otvoriť
+stránku**, ktorá otvorí jeho stránku na stiahnutie. Nástroje pribalené k Windows inštalátoru (rsync, ssh) sa aktualizujú
+spolu s appkou.
+
 ## Premenovať viac položiek naraz
 
 1. Označte položky a zvoľte **Nástroje → Hromadne premenovať…** (`⇧⌘R`).
