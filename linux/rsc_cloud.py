@@ -650,7 +650,7 @@ def death_prefix() -> list[str]:
             for candidate in ("/usr/bin/setpriv", "/bin/setpriv"):
                 if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
                     try:
-                        ok = subprocess.run([candidate, "--pdeathsig", "KILL", "true"], stdin=subprocess.DEVNULL, capture_output=True,
+                        ok = subprocess.run([candidate, "--pdeathsig", "KILL", "true"], stdin=subprocess.DEVNULL, capture_output=True,  # console-ok: Linux only (setpriv)
                                             timeout=10).returncode == 0
                     except (OSError, subprocess.SubprocessError):
                         ok = False
