@@ -29,11 +29,10 @@ TOOLS="$ROOT/build/appimage-tools"
 # runtime-x86_64.sig (GPG, signing-pubkey.asc) – ten sa tu neoveruje.
 RUNTIME_URL="https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64"
 RUNTIME_SHA256="2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d"
-# TODO(pin): python-build-standalone (github.com/astral-sh/python-build-standalone, licencia PSF-2.0 + licencie súčastí),
-# súbor cpython-3.12.<x>+<dátum>-x86_64-unknown-linux-gnu-install_only.tar.gz. Adresu a SHA-256 treba doplniť z
-# vydania, ktoré človek skontroluje (kým sú prázdne, --fetch-python odmietne). NEOVERENÉ.
-PYTHON_URL=""
-PYTHON_SHA256=""
+# python-build-standalone (github.com/astral-sh/python-build-standalone, licencia PSF-2.0 + licencie súčastí),
+# vydanie 20261215, CPython 3.12.16; SHA-256 = digest, ktorý GitHub zverejňuje pre tento súbor vydania (2026-12-21).
+PYTHON_URL="https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.12.16%2B20261215-x86_64-unknown-linux-gnu-install_only.tar.gz"
+PYTHON_SHA256="bcf13b51a5db1de95ae4e72498c0d46f14dd79a7fee55b58cb7f4166687b9093"
 # appimagetool sa nesťahuje (netreba ho). Keby sa použil: github.com/AppImage/appimagetool, vydanie 1.9.x, licencia MIT.
 
 RUNTIME="${RSC_APPIMAGE_RUNTIME:-}"
