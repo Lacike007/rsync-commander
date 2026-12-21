@@ -2344,20 +2344,7 @@ EN = {
     "Pri inštalácii ste vybrali: %s. Pri každej z týchto skupín kliknite na Nainštalovať.": "You chose during installation: %s. For each of these groups click Install.",
     "Pri inštalácii ste nevybrali žiadnu skupinu: ponuky ostali skryté. Zapnete ich tu.": "You chose no group during installation: the menus stay hidden. Turn them on here.",
     "vybrané pri inštalácii": "chosen during installation",
-}
-
-
-_TRANSLATIONS: dict = {}
-
-
-def _translations() -> dict:
-    """Preklady do ďalších jazykov (francúzština, španielčina, čeština, poľština) z l10n.json vedľa okna;
-    kľúč je slovenský text s %@ namiesto %s a %d. Generuje ho scripts/l10n/catalog.py --build."""
-    if not _TRANSLATIONS:
-        try:
-            _TRANSLATIONS.update(json.loads((HERE / "l10n.json").read_text(encoding="utf-8")))
-        except (OSError, ValueError):
-            _TRANSLATIONS["_"] = {    "Naraz sa dá preložiť najviac %d filmov.": "At most %d films can be translated at once.",
+    "Naraz sa dá preložiť najviac %d filmov.": "At most %d films can be translated at once.",
     "Každý film má vlastný výber titulkov. Označte menej filmov.": "Each film has its own subtitle choice. Select fewer films.",
     "„%s“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).": "“%s” has no text subtitles that can be translated (picture subtitles cannot be).",
     "Čítam titulky filmu…": "Reading the film's subtitles…",
@@ -2375,6 +2362,19 @@ def _translations() -> dict:
     "Preloží sa text dokumentu; výsledok bude textový súbor.": "The text of the document is translated; the result is a text file.",
     "Označte titulky (srt, vtt), text (txt, md), dokument (docx, odt, pdf), knihu (epub), obrázok alebo film (mkv) s titulkami.": "Select subtitles (srt, vtt), text (txt, md), a document (docx, odt, pdf), a book (epub), an image, or a film (mkv) with subtitles.",
 }
+
+
+_TRANSLATIONS: dict = {}
+
+
+def _translations() -> dict:
+    """Preklady do ďalších jazykov (francúzština, španielčina, čeština, poľština) z l10n.json vedľa okna;
+    kľúč je slovenský text s %@ namiesto %s a %d. Generuje ho scripts/l10n/catalog.py --build."""
+    if not _TRANSLATIONS:
+        try:
+            _TRANSLATIONS.update(json.loads((HERE / "l10n.json").read_text(encoding="utf-8")))
+        except (OSError, ValueError):
+            _TRANSLATIONS["_"] = {}
     return _TRANSLATIONS
 
 
