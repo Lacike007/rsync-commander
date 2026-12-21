@@ -291,7 +291,14 @@ enum EjectGroup {
         expect(!sameGroup(confirmed: ssd, now: ssd + [v("/Volumes/Novy", "disk4s5", whole: "disk4")]), "pribudol zväzok: nič sa nevysunie")
         var otherDisk = ssd; otherDisk[0] = v("/Volumes/Lab", "disk4s1", whole: "disk9")
         expect(!sameGroup(confirmed: ssd, now: otherDisk), "iný fyzický disk: nič sa nevysunie")
-        // úloha na súrodencovi blokuje vysunutie všetkých
+        // Kliknutý zväzok sa drží aj pri zmene skupiny medzi otázkou a činom: poradie nezáleží, výmena súrodenca alebo zmiznutie kliknutého zruší všetko
+        let clickedVolume = ssd[0]
+        let confirmedGroup = [clickedVolume] + siblings(of: clickedVolume.mount, in: ssd)
+        expect(sameGroup(confirmed: confirmedGroup, now: Array(ssd.reversed())), "iné poradie zistenia: skupina je tá istá")
+        expect(!sameGroup(confirmed: confirmedGroup, now: Array(ssd.dropFirst())), "kliknutý zväzok zmizol: nič sa nevysunie")
+        var swapped = ssd; swapped[2] = v("/Volumes/Iny", "disk4s9", whole: "disk4")
+        expect(!sameGroup(confirmed: confirmedGroup, now: swapped), "súrodenec vymenený: nič sa nevysunie")
+        expect(!sameGroup(confirmed: [], now: ssd), "prázdna potvrdená skupina: nič sa nevysunie")
         expect(busyNames(ssd, taskPaths: ["/Volumes/Prenos/x"], used: { r, p in p.contains { $0.hasPrefix(r + "/") } }) == ["Prenos"], "úloha na súrodencovi sa pomenuje")
         expect(busyNames(ssd, taskPaths: [], used: { _, _ in false }).isEmpty, "bez úlohy nič neblokuje")
         // chyba posledného vysunutia: odpojené zväzky sa pripoja späť
