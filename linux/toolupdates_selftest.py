@@ -164,5 +164,213 @@ if os.name == "posix":
         check(res == [(9, 50, 1), (10, 5, 0)], "viac nástrojov súbežne, poradie zachované")
         check(tu.versions_for([]) == [], "prázdny zoznam")
 
+# --- novšie verzie: týždenný plán, apt, winget, uložený výsledok ---------------------------------------------------------
+NOW = 1_800_000_000.0
+check(tu.weekly_due(None, NOW) and tu.weekly_due(0, NOW) and tu.weekly_due("x", NOW) and tu.weekly_due(float("nan"), NOW)
+      and tu.weekly_due(-5, NOW) and tu.weekly_due(True, NOW), "týždenne: neznámy čas poslednej kontroly = spustiť")
+check(not tu.weekly_due(NOW - 3600, NOW) and not tu.weekly_due(NOW - 6.99 * 86400, NOW) and tu.weekly_due(NOW - 7 * 86400, NOW)
+      and tu.weekly_due(NOW - 30 * 86400, NOW), "týždenne: najviac raz za 7 dní")
+check(tu.weekly_due(NOW + 10 * 86400, NOW) and not tu.weekly_due(NOW + 60, NOW), "týždenne: hodiny späť = spustiť, malý posun nie")
+
+POLICY = """ghostscript:
+  Installed: 9.55.0~dfsg1-0ubuntu5.9
+  Candidate: 9.55.0~dfsg1-0ubuntu5.10
+  Version table:
+ *** 9.55.0~dfsg1-0ubuntu5.9 500
+        500 http://archive.ubuntu.com/ubuntu jammy-updates/main amd64 Packages
+"""
+check(tu.parse_apt_policy(POLICY) == ("9.55.0~dfsg1-0ubuntu5.9", "9.55.0~dfsg1-0ubuntu5.10"), "apt policy: nainštalovaná a kandidát")
+check(tu.parse_apt_policy("qpdf:\n  Installed: (none)\n  Candidate: 11.1\n") == (None, "11.1"), "apt policy: (none)")
+check(tu.parse_apt_policy("") == (None, None) and tu.parse_apt_policy("N: Unable to locate package x") == (None, None), "apt policy: nezmysel")
+check(tu.parse_apt_policy("  Installed: -evil\n  Candidate: a b\n") == (None, None), "apt policy: nebezpečná verzia sa zahodí")
+check(tu.parse_apt_policy("x\n" * 5000 + "  Installed: 1\n") == (None, None), "apt policy: obrovský výstup, hlavička je len na začiatku")
+check(tu.apt_upstream("1:9.55.0~dfsg1-0ubuntu5.10") == "9.55.0~dfsg1" and tu.apt_upstream("2.1") == "2.1" and tu.apt_upstream("a;b") == "",
+      "apt: verzia na zobrazenie bez epochy a revízie")
+
+
+def fake_rc(policy, compare_code):
+    seen = []
+
+    def run(command, timeout, cap=0, env=None):
+        seen.append((command, env))
+        if command[0] == "apt-cache":
+            return (0, policy) if policy is not None else (100, "E: no")
+        return compare_code, ""
+    run.seen = seen
+    return run
+
+
+rc = fake_rc(POLICY, 0)
+check(tu.apt_latest("ghostscript", rc) == tu.Latest("newer", "9.55.0~dfsg1"), "apt: je novšia verzia")
+check(rc.seen[0][0] == ["apt-cache", "policy", "ghostscript"] and rc.seen[0][1].get("LC_ALL") == "C" and "PYTHONPATH" not in rc.seen[0][1],
+      "apt: bez shellu, bez root, prostredie C")
+check(tu.apt_latest("ghostscript", fake_rc(POLICY, 1)) == tu.Latest("current"), "apt: kandidát nie je novší (pin) = aktuálne")
+check(tu.apt_latest("ghostscript", fake_rc(POLICY, None)) == tu.UNKNOWN, "apt: porovnanie sa nepodarilo = nedá sa zistiť")
+check(tu.apt_latest("ghostscript", fake_rc("x:\n  Installed: 1\n  Candidate: 1\n", 1)) == tu.Latest("current"), "apt: rovnaké verzie = aktuálne")
+check(tu.apt_latest("ghostscript", fake_rc(None, 0)) == tu.UNKNOWN and tu.apt_latest("-o", fake_rc(POLICY, 0)) == tu.UNKNOWN, "apt: chyba a zlý názov")
+check(tu.apt_latest("x", lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError())) == tu.UNKNOWN, "apt: chýba apt-cache nepadne")
+
+WGTABLE = """Name        Id                       Version  Available  Source
+-----------------------------------------------------------------
+Ghostscript ArtifexSoftware.GhostScript 10.03.1  10.04.0    winget
+1 upgrades available.
+"""
+check(tu.parse_winget_upgrade(WGTABLE, "ArtifexSoftware.GhostScript") == tu.Latest("newer", "10.04.0"), "winget: je novšia verzia")
+check(tu.parse_winget_upgrade("FFmpeg Gyan.FFmpeg < 6.0 7.1.1 winget", "Gyan.FFmpeg") == tu.Latest("newer", "7.1.1"), "winget: „<“ pred verziou")
+check(tu.parse_winget_upgrade("Nebola nájdená aktualizácia.\nŽiadna novšia verzia.", "Gyan.FFmpeg") is None, "winget: bez riadka s id (iný jazyk)")
+check(tu.parse_winget_upgrade("x Gyan.FFmpeg 7.1 winget", "Gyan.FFmpeg") is None, "winget: riadok bez stĺpca Dostupná")
+check(tu.parse_winget_upgrade("a Gyan.FFmpeg 8.0 7.0 winget", "Gyan.FFmpeg") == tu.Latest("current"), "winget: dostupná nie je novšia")
+check(tu.parse_winget_upgrade("a Gyan.FFmpeg 1.0 " + "9" * 500 + " w", "Gyan.FFmpeg") is None, "winget: obrovské číslo verzie sa nezobrazí")
+check(tu.parse_winget_upgrade("x\n" * 100000 + WGTABLE, "ArtifexSoftware.GhostScript") is None, "winget: obrovský výstup – číta sa len začiatok")
+for code, expect in ((0, tu.Latest("current")), (tu.WINGET_NO_UPGRADE, tu.Latest("current")), (1, tu.UNKNOWN), (None, tu.UNKNOWN),
+                     (-1978335189, tu.Latest("current"))):
+    check(tu.winget_latest("Gyan.FFmpeg", "/x/winget.exe", lambda c, t, cap=0, env=None, code=code: (code, "Nenájdené"),) == expect, f"winget: kód {code} bez riadka")
+seen_env = {}
+check(tu.winget_latest("ArtifexSoftware.GhostScript", "/x/winget.exe", lambda c, t, cap=0, env=None: seen_env.update(env or {}) or (0, WGTABLE))
+      == tu.Latest("newer", "10.04.0") and "PYTHONPATH" not in seen_env, "winget: výsledok a minimálne prostredie")
+check(tu.winget_latest("x; calc", WG, lambda *a, **k: (0, "")) == tu.UNKNOWN and tu.winget_latest("Gyan.FFmpeg", "winget", lambda *a, **k: (0, "")) == tu.UNKNOWN,
+      "winget: nebezpečné id a relatívna cesta")
+
+entries = [{"name": "a", "apt_package": "ghostscript"}, {"name": "b"}, {"name": "c", "apt_package": "qpdf"}]
+if not tu.ON_WINDOWS:
+    out = tu.latest_for(entries, run_rc=fake_rc(POLICY, 0))
+    check(out["a"].kind == "newer" and out["b"] == tu.UNKNOWN and out["c"].kind == "newer", "latest_for: ručne nainštalovaný = nedá sa zistiť")
+    check(tu.latest_for([{"name": "z", "apt_package": "q"}], run_rc=lambda *a, **k: 1 / 0) == {"z": tu.UNKNOWN}, "latest_for: výnimka nezhodí kontrolu")
+check(tu.latest_for([]) == {}, "latest_for: prázdny zoznam")
+
+stored = tu.serialize_latest({"Ghostscript": tu.Latest("newer", "10.4.0"), "qpdf": tu.Latest("current")}, {"Ghostscript": "10.3.1", "qpdf": "11.9.0"}, NOW)
+when, results, installed_then = tu.parse_latest(stored)
+check(when == NOW and results["Ghostscript"] == tu.Latest("newer", "10.4.0") and installed_then["qpdf"] == "11.9.0", "uložený výsledok: tam a späť")
+check(tu.visible_latest(results, installed_then, "Ghostscript", "10.3.1").kind == "newer", "uložený výsledok platí pre tú istú verziu")
+check(tu.visible_latest(results, installed_then, "Ghostscript", "10.4.0") == tu.UNKNOWN and tu.visible_latest(results, installed_then, "Ghostscript", "") == tu.UNKNOWN,
+      "uložený výsledok po aktualizácii neklame")
+check(tu.parse_latest("nezmysel") == (0.0, {}, {}) and tu.parse_latest(None) == (0.0, {}, {}) and tu.parse_latest('{"tools": 5}') == (0.0, {}, {})
+      and tu.parse_latest("x" * 200000) == (0.0, {}, {}), "uložený výsledok: poškodené údaje")
+check(tu.parse_latest('{"checked": 1, "tools": {"a": {"kind": "newer", "version": "<script>"}, "b": {"kind": "evil"}, "c": {"kind": "current"}}}')[1]
+      == {"c": tu.Latest("current")}, "uložený výsledok: cudzia verzia a druh sa zahodia")
+
+# --- minimá z podpísaného manifestu ------------------------------------------------------------------------------------
+check(tu.PUBLIC_KEY == "9bbca8eb2b5735f6ece3b524115ad201f64504799a8eaeca9372c02846c87d52", "verejný kľúč manifestu")
+KEYS = {"ghostscript", "qpdf", "ffmpeg", "7zip", "mkvtoolnix", "libreoffice", "tesseract", "rsync", "rclone"}
+check(set(tu.TOOL_IDS) == KEYS, "id nástrojov v manifeste")
+check(all(name in tu.SPECS or name == "LibreOffice" for name in tu.TOOL_IDS.values()), "každé id vedie na známy nástroj")
+good = {"ghostscript": {"min": "10.4.0", "reason_sk": "diera v gs", "reason_en": "hole in gs", "block": True},
+        "ffmpeg": {"min": "7.1"}, "rclone": {"min": "1.70", "block": True}}
+mins = tu.parse_tool_minimums(good)
+check(mins["ghostscript"] == tu.Minimum((10, 4, 0), "diera v gs", "hole in gs", True) and mins["ffmpeg"] == tu.Minimum((7, 1)), "minimá: platný záznam")
+check(mins["rclone"].block is False, "minimá: block len pri nástrojoch otvárajúcich cudzie súbory (rclone je len upozornenie)")
+check(tu.parse_tool_minimums({"evil-tool": {"min": "9"}, "../x": {"min": "1"}}) == {}, "minimá: neznáme id sa zahodí")
+for bad in ("10.4.0.0.1", "10..4", "v10.4", "10.4-beta", "", "١٠.٤", "99999.1", " 10.4", "10.4\n", None, 10.4, ["10"]):
+    check(tu.parse_tool_minimums({"ghostscript": {"min": bad}}) == {}, f"minimá: zlé číslo {bad!r}")
+check(tu.parse_tool_minimums({"ghostscript": {"min": "10.4", "reason_sk": "x" * 161, "reason_en": "<b>x</b>"}})["ghostscript"].reason_sk == ""
+      and tu.parse_tool_minimums({"ghostscript": {"min": "10.4", "reason_en": "<b>x</b>"}})["ghostscript"].reason_en == ""
+      and tu.parse_tool_minimums({"ghostscript": {"min": "10.4", "reason_en": "a\x1b[31mb"}})["ghostscript"].reason_en == ""
+      and tu.parse_tool_minimums({"ghostscript": {"min": "10.4", "reason_en": 5}})["ghostscript"].reason_en == "", "minimá: dôvod len obyčajný text do 160 znakov")
+check(tu.parse_tool_minimums({"ghostscript": {"min": "10.4", "block": "true"}})["ghostscript"].block is False, "minimá: block musí byť pravda")
+for junk in (None, 5, "x", [], [1, 2], {"ghostscript": "10.4"}, {"ghostscript": [1]}):
+    check(tu.parse_tool_minimums(junk) == {}, f"minimá: nezmysel {junk!r}")
+check(len(tu.parse_tool_minimums({f"k{i}": {"min": "1"} for i in range(500)})) == 0, "minimá: obrovský zoznam s neznámymi id")
+# slučovanie: len zvyšuje
+check(tu.merge_minimum("ghostscript", (10, 3, 1), mins)[0] == (10, 4, 0), "minimum sa zvýši")
+check(tu.merge_minimum("ghostscript", (10, 3, 1), {"ghostscript": tu.Minimum((9, 0))}) == ((10, 3, 1), None), "pokus o ZNÍŽENIE sa ignoruje")
+check(tu.merge_minimum("ghostscript", (10, 3, 1), {"ghostscript": tu.Minimum((10, 3, 1), block=True)}) == ((10, 3, 1), None), "rovnaké minimum nič nemení")
+check(tu.merge_minimum("qpdf", None, mins) == (None, None) and tu.merge_minimum("ffmpeg", None, mins)[0] == (7, 1), "bez zabudovaného minima platí manifest")
+tu.set_manifest_minimums(mins)
+check(tu.blocking_minimum("ghostscript", (10, 3, 1)) == (10, 4, 0) and tu.blocking_minimum("ffmpeg", (1,)) == (1,),
+      "blokuje sa len pri block=true")
+check(tu.reason_text(mins["ghostscript"], "sk") == "diera v gs" and tu.reason_text(mins["ghostscript"], "en") == "hole in gs"
+      and tu.reason_text(tu.Minimum((1,), reason_en="only en"), "sk") == "only en", "dôvod v jazyku appky")
+check(tu.session_warning("ffmpeg", (7, 0)) is not None and tu.session_warning("ffmpeg", (7, 0)) is None, "upozornenie pri použití len raz za beh")
+check(tu.session_warning("ghostscript", (10, 5, 0), (10, 3, 1)) is None and tu.session_warning("qpdf", (1,)) is None, "bez upozornenia, keď je verzia dosť nová")
+tu.set_manifest_minimums(None)
+check(tu.blocking_minimum("ghostscript", (10, 3, 1)) == (10, 3, 1), "bez manifestu platí zabudované minimum")
+
+# Ed25519: vektory z RFC 8032 (vlastné overenie) a skutočný podpis z openssl
+RFC = [("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a", "",
+        "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"),
+       ("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c", "72",
+        "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00")]
+import base64 as _b64  # noqa: E402
+for key_hex, message, sig_hex in RFC:
+    sig = bytes.fromhex(sig_hex)
+    check(tu._ed25519_verify(bytes.fromhex(key_hex), sig, bytes.fromhex(message)) is True, "ed25519 (RFC 8032): správny podpis")
+    check(tu._ed25519_verify(bytes.fromhex(key_hex), sig, bytes.fromhex(message) + b"x") is False
+          and tu._ed25519_verify(bytes.fromhex(key_hex), sig[:-1] + bytes([sig[-1] ^ 1]), bytes.fromhex(message)) is False, "ed25519 (RFC 8032): zmenený text či podpis")
+    check(tu.verify_signature(bytes.fromhex(message), _b64.b64encode(sig), key_hex), "verify_signature (RFC 8032)")
+check(not tu.verify_signature(b"", b"!!!", RFC[0][0]) and not tu.verify_signature(b"", _b64.b64encode(b"x" * 63), RFC[0][0])
+      and not tu.verify_signature(b"", _b64.b64encode(bytes(64)), "zz"), "verify_signature: nezmyselný podpis a kľúč")
+
+import shutil  # noqa: E402
+openssl = shutil.which("openssl")
+
+
+def openssl_pair(folder: str):
+    key = os.path.join(folder, "k.pem")
+    subprocess.run([openssl, "genpkey", "-algorithm", "ed25519", "-out", key], check=True, capture_output=True)
+    der = subprocess.run([openssl, "pkey", "-in", key, "-pubout", "-outform", "DER"], check=True, capture_output=True).stdout
+    return key, der[-32:].hex()
+
+
+def openssl_sign(folder: str, key: str, data: bytes) -> bytes:
+    src, out = os.path.join(folder, "m"), os.path.join(folder, "s")
+    Path(src).write_bytes(data)
+    subprocess.run([openssl, "pkeyutl", "-sign", "-rawin", "-inkey", key, "-in", src, "-out", out], check=True, capture_output=True)
+    return _b64.b64encode(Path(out).read_bytes())
+
+
+import json as _json  # noqa: E402
+if openssl:
+    with tempfile.TemporaryDirectory(prefix="rsc-tu-sign-") as folder:
+        try:
+            key_file, pub = openssl_pair(folder)
+            other_key, other_pub = None, None
+        except (subprocess.CalledProcessError, OSError):
+            key_file = None
+        if key_file:
+            def manifest_bytes(version="3.6.0", minimums=None, app="rsync-commander"):
+                data = {"app": app, "version": version, "files": {}, "sha256": {}}
+                if minimums is not None:
+                    data["tool_minimums"] = minimums
+                return (_json.dumps(data, indent=1) + "\n").encode()
+            m = manifest_bytes(minimums=good)
+            sig = openssl_sign(folder, key_file, m)
+            check(tu.verify_signature(m, sig, pub), "openssl podpis sedí (vlastné aj cryptography overenie)")
+            got = tu.minimums_from_manifest(m, sig, pub)
+            check(got is not None and got[0] == "3.6.0" and got[1]["ghostscript"].version == (10, 4, 0), "manifest s platným podpisom: minimá sa prečítajú")
+            check(tu.minimums_from_manifest(m + b" ", sig, pub) is None, "zmenený manifest = podpis nesedí = žiadne minimá")
+            check(tu.minimums_from_manifest(m, sig, "00" * 32) is None and tu.minimums_from_manifest(m, sig, tu.PUBLIC_KEY) is None, "cudzí kľúč = žiadne minimá")
+            bad = manifest_bytes(app="other")
+            check(tu.minimums_from_manifest(bad, openssl_sign(folder, key_file, bad), pub) is None, "manifest inej appky sa odmietne")
+            old = manifest_bytes(version="not-a-version")
+            check(tu.minimums_from_manifest(old, openssl_sign(folder, key_file, old), pub) is None, "zlé číslo verzie vydania sa odmietne")
+            plain = manifest_bytes()
+            check(tu.minimums_from_manifest(plain, openssl_sign(folder, key_file, plain), pub) == ("3.6.0", {}), "manifest bez tool_minimums = žiadne minimá (staré vydania)")
+            # sťahovanie: https, aktuálnejší manifest vyhrá, starší sa neprijme
+            def served(manifest, signature):
+                def fetch(url, limit):
+                    if url.endswith(".sig"):
+                        return signature
+                    if url.endswith("update.json"):
+                        return manifest
+                    raise AssertionError(url)
+                return fetch
+            fetch_new = served(m, sig)
+            packed = tu.refresh_minimums("https://x/releases", fetch_new, None, pub)
+            check(packed is not None and tu.unpack_manifest(packed, pub)[1]["ghostscript"].block, "obnovenie: stiahnuté a uložené")
+            older = manifest_bytes(version="3.5.0", minimums={})
+            check(tu.refresh_minimums("https://x/releases", served(older, openssl_sign(folder, key_file, older)), packed, pub) is None,
+                  "obnovenie: starší manifest minimá neznižuje")
+            check(tu.refresh_minimums("https://x/releases", served(m, b"AAAA"), packed, pub) is None
+                  and tu.refresh_minimums("https://x/releases", lambda u, l: 1 / 0, packed, pub) is None, "obnovenie: zlý podpis a chyba siete")
+            check(tu.unpack_manifest(packed, pub) is not None and tu.unpack_manifest(packed.replace('"m": "', '"m": "AA'), pub) is None
+                  and tu.unpack_manifest("{}", pub) is None and tu.unpack_manifest(None, pub) is None and tu.unpack_manifest("x" * 300000, pub) is None,
+                  "uložený manifest sa overí znova; upravený sa zahodí")
+            # upravený uložený text s nižšími minimami nepomôže: podpis by nesedel
+            tampered = _json.loads(packed)
+            tampered["m"] = _b64.b64encode(manifest_bytes(minimums={"ghostscript": {"min": "1"}})).decode()
+            check(tu.unpack_manifest(_json.dumps(tampered), pub) is None, "podvrhnutý uložený manifest sa zahodí")
+else:
+    print("preskočené: openssl nie je k dispozícii (podpisy)")
+
 print("všetko prešlo" if failed == 0 else f"zlyhalo: {failed}")
 sys.exit(1 if failed else 0)
