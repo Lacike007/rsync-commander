@@ -7282,7 +7282,9 @@ class Pane(QWidget):
         except (OSError, subprocess.TimeoutExpired) as error:
             failure = str(error)
         if failure:
-            self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"),
+            # Kto disk drží (podľa /proc, len procesy tohto používateľa); keď to nevidno, pôvodné hlásenie gio
+            users = rsc_devices.EjectGroup.linux_users([root])
+            self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), rsc_devices.EjectGroup.busy_text(users) if users else
                                        T("%s\n\nNajčastejšie ho ešte používa iná aplikácia alebo prebiehajúci prenos.") % failure)
         else:
             self.footer.setText(T("Vysunuté: %s") % title)
@@ -7331,7 +7333,16 @@ class Pane(QWidget):
             if not rsc_devices.EjectGroup.same_group(disk, volumes, now_disk, now):
                 self.ejectFinished.emit(title, "changed", None)
                 return
-            self.ejectFinished.emit(title, "done", rsc_devices.EjectGroup.linux_eject_all(volumes, disk, run))
+            # Ak už vopred vidno, že niektorý zväzok niečo drží, neodpojí sa nič (ostatné by sa zbytočne odpájali a pripájali späť).
+            held = [(v, rsc_devices.EjectGroup.linux_users([v["mount"]])) for v in volumes]
+            held = [(v, users) for v, users in held if users]
+            if held:
+                users = list(dict.fromkeys(u for _v, us in held for u in us))
+                self.ejectFinished.emit(title, "done", ([v["title"] for v, _u in held], "", [], users))
+                return
+            busy, failure, not_back = rsc_devices.EjectGroup.linux_eject_all(volumes, disk, run)
+            users = rsc_devices.EjectGroup.linux_users([v["mount"] for v in volumes if v["title"] in busy]) if busy else []
+            self.ejectFinished.emit(title, "done", (busy, failure, not_back, users))
         threading.Thread(target=work, daemon=True).start()
 
     def _eject_finished(self, title: str, kind: str, result) -> None:
@@ -7339,9 +7350,10 @@ class Pane(QWidget):
             self.footer.setText("")
             self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), T("Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova."))
             return
-        busy, failure, not_back = result
+        busy, failure, not_back, users = result
         if busy:
-            text = T("Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %s. Disk zostal pripojený.") % ", ".join(busy)
+            text = rsc_devices.EjectGroup.busy_text(
+                users, T("Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %s. Disk zostal pripojený.") % ", ".join(busy))
             if not_back:
                 text += "\n\n" + T("Zväzky sa nepodarilo pripojiť späť: %s. Sú odpojené, ale disk je stále pripojený.") % ", ".join(not_back)
             self.window_ref.warn_plain(T("Disk sa nepodarilo vysunúť"), text)

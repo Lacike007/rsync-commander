@@ -511,6 +511,60 @@ class EjectGroup:
         return os.path.basename(mount.rstrip("/")) or mount
 
     @staticmethod
+    def linux_users(mounts: list, proc: str = "/proc", limit: float = 5.0) -> list:
+        """Programy, ktoré majú na zväzkoch otvorený súbor alebo v nich pracujú (aktuálny priečinok), podľa /proc
+        (len procesy, ktoré smie tento používateľ čítať; časový limit). Mená z /proc/PID/comm, bez opakovania."""
+        import time
+        roots = [m.rstrip("/") or "/" for m in mounts if m]
+        def inside(target: str) -> bool:
+            return any(target == r or target.startswith(r + "/") for r in roots)
+        names: list = []
+        deadline = time.monotonic() + limit
+        try:
+            pids = [e for e in os.listdir(proc) if e.isdigit()]
+        except OSError:
+            return names
+        own = str(os.getpid())
+        for pid in pids:
+            if time.monotonic() > deadline:
+                break
+            base = os.path.join(proc, pid)
+            links = []
+            for name in ("cwd", "root"):
+                links.append(os.path.join(base, name))
+            try:
+                links += [os.path.join(base, "fd", f) for f in os.listdir(os.path.join(base, "fd"))]
+            except OSError:
+                pass
+            held = False
+            for link in links:
+                try:
+                    if inside(os.readlink(link)):
+                        held = True
+                        break
+                except OSError:
+                    continue
+            if not held:
+                continue
+            try:
+                with open(os.path.join(base, "comm"), encoding="utf-8", errors="replace") as handle:
+                    comm = handle.read().strip()
+            except OSError:
+                comm = ""
+            label = "Rsync Commander" if pid == own else (comm or "PID " + pid)
+            if label not in names:
+                names.append(label)
+        return names
+
+    @staticmethod
+    def busy_text(users: list, lead: str = "") -> str:
+        """Text pre používateľa: disk sa nedá vysunúť, lebo sa s ním pracuje (a kto, ak sa to dá zistiť)."""
+        shown = ", ".join(users[:5]) + (", …" if len(users) > 5 else "")
+        return ((lead or T("Disk sa nedá vysunúť, lebo sa s ním práve pracuje.")) + "\n\n"
+                + (T("Používa ho: %s") % shown if users else T("Niektorý program má na disku otvorený súbor alebo priečinok.")) + "\n\n"
+                + T("Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova."))
+
+    @staticmethod
     def linux_group(lsblk_json: str, root: str) -> tuple[str, list[dict]]:
         """(fyzický disk, VŠETKY pripojené zväzky toho disku vrátane `root`) alebo ("", []). Skupina sa nevytvorí (= vysunie sa
         len jeden zväzok), ak disk nie je vymeniteľný/zasúvací, `root` na ňom nie je, alebo je ktorýkoľvek pripojený zväzok disku

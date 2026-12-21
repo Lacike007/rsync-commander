@@ -68,7 +68,9 @@ enum EjectGroup {
     /// Zoznam pripojených zväzkov mimo systémových (len pod /Volumes). Volá sa mimo hlavného vlákna.
     static func discover(mounts: [NetworkVolumes.Mount] = NetworkVolumes.mounts(),
                          info: (String) -> [String: Any]? = { DeviceWipe.plist(["info", "-plist", $0]) }) -> [Volume] {
-        mounts.filter { $0.point.hasPrefix("/Volumes/") }.compactMap { m in
+        // Skryté prípojné body (/Volumes/.timemachine/… = zálohy Time Machine) nie sú zväzky používateľa a diskutil info
+        // na nich zlyhá; inak by celá skupina vyšla „neznáma“. Vysunutie disku ich odpojí spolu s ním.
+        mounts.filter { $0.point.hasPrefix("/Volumes/") && !$0.point.hasPrefix("/Volumes/.") }.compactMap { m in
             // Zlyhané diskutil info = neznámy zväzok (skupina sa nenavrhne), nie zväzok, ktorý sa dá potichu vynechať.
             guard let data = info(m.point) else {
                 return Volume(mount: m.point, name: (m.point as NSString).lastPathComponent, bsd: "", whole: "", network: m.network, unknown: true)
@@ -96,6 +98,7 @@ enum EjectGroup {
         var ejectError: String?        // chyba posledného kroku (vysunutie disku)
         var notRemounted: [String] = []  // zväzky odpojené nami, ktoré sa nepodarilo pripojiť späť (disk ostal pripojený)
         var changed = false              // zoznam zväzkov sa po potvrdení zmenil: nič sa nevysunulo
+        var users: [String] = []         // aplikácie, ktoré podľa diskutil bránia odpojeniu
         var ok: Bool { busy.isEmpty && ejectError == nil }
     }
 
@@ -108,7 +111,10 @@ enum EjectGroup {
         for v in volumes {
             if let d = physicalDisk(v), !disks.contains(d) { disks.append(d) }
             let r = run(["unmount", v.mount])
-            if r.status != 0 { outcome.busy.append(v.name) } else { unmounted.append(v) }
+            if r.status != 0 {
+                outcome.busy.append(v.name)
+                for app in dissenters(r.message).map(appName) where !outcome.users.contains(app) { outcome.users.append(app) }
+            } else { unmounted.append(v) }
         }
         guard outcome.busy.isEmpty else {
             // Disk ostáva pripojený, preto sa späť pripoja zväzky, ktoré sme odpojili my (len tie, v poradí odpojenia).
@@ -119,7 +125,11 @@ enum EjectGroup {
         }
         for d in disks {
             let r = run(["eject", d])
-            if r.status != 0 { outcome.ejectError = r.message.isEmpty ? d : r.message; break }
+            if r.status != 0 {
+                outcome.ejectError = r.message.isEmpty ? d : r.message
+                for app in dissenters(r.message).map(appName) where !outcome.users.contains(app) { outcome.users.append(app) }
+                break
+            }
         }
         if outcome.ejectError != nil {
             // Disk zostal pripojený, takže zväzky odpojené týmto volaním sa pripoja späť (ako pri používanom zväzku).
@@ -128,6 +138,73 @@ enum EjectGroup {
             }
         }
         return outcome
+    }
+
+    /// Cesty programov, ktoré podľa diskutil bránia odpojeniu: „… dissented by PID 123 (/Applications/X.app/…/x)“.
+    static func dissenters(_ message: String) -> [String] {
+        guard let re = try? NSRegularExpression(pattern: #"dissented by PID [0-9]+ \(([^)\n]*)\)"#) else { return [] }
+        let ns = message as NSString
+        return re.matches(in: message, range: NSRange(location: 0, length: ns.length)).compactMap { m in
+            let path = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)
+            return path.isEmpty ? nil : path
+        }
+    }
+
+    /// „/Applications/VMware Fusion.app/Contents/Library/vmware-vmx“ → „VMware Fusion“; mimo aplikácie názov súboru.
+    static func appName(_ path: String) -> String {
+        let parts = path.split(separator: "/")
+        if let app = parts.first(where: { $0.hasSuffix(".app") && $0.count > 4 }) { return String(app.dropLast(4)) }
+        return parts.last.map(String.init) ?? path
+    }
+
+    /// Čísla procesov z `lsof -F p` (riadky „p123“).
+    static func lsofPids(_ output: String) -> [Int32] {
+        var pids: [Int32] = []
+        for line in output.split(separator: "\n") where line.hasPrefix("p") {
+            if let pid = Int32(line.dropFirst()), !pids.contains(pid) { pids.append(pid) }
+        }
+        return pids
+    }
+
+    /// Aplikácie, ktoré majú na zväzkoch otvorený súbor alebo priečinok, podľa zväzku (lsof, len procesy tohto
+    /// používateľa; systémové, napr. Spotlight, nevidno – tie ohlási až diskutil). Volá sa mimo hlavného vlákna.
+    static func usersByMount(_ mounts: [String]) -> [(mount: String, apps: [String])] {
+        mounts.filter { $0.hasPrefix("/Volumes/") }.compactMap { mount in
+            guard let o = DeviceWipe.run("/usr/sbin/lsof", ["-F", "p", "+f", "--", mount], timeout: 10) else { return nil }
+            var names: [String] = []
+            for pid in lsofPids(o.out) {
+                var buffer = [CChar](repeating: 0, count: 4096)
+                let path = proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 ? String(cString: buffer) : ""
+                let name = path.isEmpty ? "PID \(pid)" : appName(path)
+                if !names.contains(name) { names.append(name) }
+            }
+            return names.isEmpty ? nil : (mount, names)
+        }
+    }
+
+    static func users(of mounts: [String]) -> [String] {
+        var names: [String] = []
+        for entry in usersByMount(mounts) { for app in entry.apps where !names.contains(app) { names.append(app) } }
+        return names
+    }
+
+    /// Pred odpájaním: ak už vopred vidno, že niektorý zväzok niečo drží, neodpojí sa nič (inak by sa ostatné zväzky
+    /// zbytočne odpojili a pripájali späť). nil = nič nevidno, môže sa skúsiť odpojiť.
+    static func heldBefore(_ volumes: [Volume], usersByMount: ([String]) -> [(mount: String, apps: [String])] = usersByMount) -> Outcome? {
+        let held = usersByMount(volumes.map { $0.mount })
+        guard !held.isEmpty else { return nil }
+        var outcome = Outcome()
+        outcome.busy = volumes.filter { v in held.contains { $0.mount == v.mount } }.map { $0.name }
+        for entry in held { for app in entry.apps where !outcome.users.contains(app) { outcome.users.append(app) } }
+        return outcome
+    }
+
+    /// Text pre používateľa: disk sa nedá vysunúť, lebo s ním pracuje… (zoznam aplikácií, ak sa dá zistiť).
+    static func busyText(users: [String], lead: String? = nil) -> String {
+        let shown = users.prefix(5).joined(separator: ", ") + (users.count > 5 ? ", …" : "")
+        return (lead ?? L("Disk sa nedá vysunúť, lebo sa s ním práve pracuje.")) + "\n\n"
+            + (users.isEmpty ? L("Niektorý program má na disku otvorený súbor alebo priečinok.") : L("Používa ho: \(shown)")) + "\n\n"
+            + L("Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.")
     }
 
     static func realRun(_ args: [String]) -> (status: Int32, message: String) {
@@ -172,6 +249,10 @@ enum EjectGroup {
                                       NetworkVolumes.Mount(point: "/System/Volumes/Data", type: "apfs", network: false)],
                              info: { _ in ["MountPoint": "/Volumes/Lab", "DeviceIdentifier": "disk4s1", "ParentWholeDisk": "disk4", "Internal": false] })
         expect(found.count == 1 && found[0].mount == "/Volumes/Lab", "discover: len zväzky pod /Volumes")
+        let withSnapshot = discover(mounts: [NetworkVolumes.Mount(point: "/Volumes/Lab", type: "apfs", network: false),
+                                             NetworkVolumes.Mount(point: "/Volumes/.timemachine/X/2026-12-20.backup", type: "apfs", network: false)],
+                                    info: { $0 == "/Volumes/Lab" ? ["MountPoint": "/Volumes/Lab", "DeviceIdentifier": "disk4s1", "ParentWholeDisk": "disk4", "Internal": false] : nil })
+        expect(withSnapshot.count == 1 && !withSnapshot[0].unknown, "discover: záloha Time Machine pod /Volumes/.timemachine sa preskočí")
         // vysunutie: poradie krokov, používaný zväzok, nikdy force
         var calls: [[String]] = []
         let good = ejectAll(ssd) { calls.append($0); return (0, "") }
@@ -218,6 +299,19 @@ enum EjectGroup {
         let ejectFail = ejectAll(ssd) { calls.append($0); return ($0.first == "eject" ? 1 : 0, "chyba") }
         expect(ejectFail.ejectError == "chyba" && calls.suffix(4).map { $0.joined(separator: " ") } == ["eject disk4", "mount disk4s1", "mount disk5s1", "mount disk5s2"] && ejectFail.notRemounted.isEmpty,
                "chyba vysunutia: odpojené zväzky sa pripoja späť")
+        // kto drží disk
+        let vm = "Volume Lab on disk5s1 failed to unmount: dissented by PID 26354 (/Applications/VMware Fusion.app/Contents/Library/vmware-vmx)\nDissenter parent PPID 1 (/sbin/launchd)"
+        expect(dissenters(vm) == ["/Applications/VMware Fusion.app/Contents/Library/vmware-vmx"], "diskutil: cesta programu, ktorý bráni")
+        expect(dissenters("Unmount failed for /Volumes/X").isEmpty, "diskutil bez mena programu")
+        expect(appName("/Applications/VMware Fusion.app/Contents/Library/vmware-vmx") == "VMware Fusion" && appName("/bin/sleep") == "sleep"
+               && appName("/Applications/.app/x") == "x", "meno aplikácie z cesty")
+        expect(lsofPids("p12\nf3\nn/Volumes/A/x\np12\np40\n") == [12, 40], "lsof: čísla procesov bez opakovania")
+        let held = ejectAll(ssd) { ($0 == ["unmount", "/Volumes/Lab"] ? 1 : 0, vm) }
+        expect(held.users == ["VMware Fusion"] && held.busy == ["Lab"], "používaný zväzok: pomenuje sa aj aplikácia")
+        let pre = heldBefore(ssd) { _ in [("/Volumes/Prenos", ["Preview"])] }
+        expect(pre?.busy == ["Prenos"] && pre?.users == ["Preview"] && pre?.ok == false, "vopred držaný zväzok: nič sa neodpojí")
+        expect(heldBefore(ssd) { _ in [] } == nil, "nič nedrží: odpája sa")
+        expect(busyText(users: ["VMware Fusion"]).contains("VMware Fusion") && !busyText(users: []).isEmpty, "text o používanom disku")
         return failures
     }
 }
