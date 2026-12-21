@@ -3414,18 +3414,26 @@ ak ho niečo používa, premenovanie sa odmietne a nič sa nezmení. Chýbajúci
 Vo Windowse sa písmeno jednotky nemení; ak Windows žiada práva správcu, spustite program ako správca.
 Tesne pred zápisom sa overí, že je to stále ten istý zväzok. Bez potvrdzovania. Kód 0 = hotovo, 1 = zlyhalo, 3 = zlé použitie, 130 = prerušené (Ctrl+C: premenovanie sa nechá dokončiť, aby zväzok nezostal odpojený).""",
         "translate": """rscc translate SÚBOR… --to JAZYK [voľby]
+rscc translate --tracks FILM… [--json]
 rscc translate --status [--json]
 Preklad súborov úplne offline cez Ollamu na tomto počítači (127.0.0.1; text nikam neodíde, modely „v cloude“ sa odmietnu).
 Ollamu ani model appka neinštaluje ani nesťahuje: --status povie, či Ollama beží, či je model a čo nainštalovať. Formáty:
 srt, vtt (čísla a časy sa nemenia), txt, md, docx, odt, epub (formátovanie ostáva). Výsledok je nový súbor vedľa originálu
 („zmluva (en).docx“, obsadené meno dostane číslo), originál sa nikdy neprepíše.
+Film MKV (mkv, mks, webm): preloží sa jedna TEXTOVÁ stopa titulkov (SRT, ASS/SSA, WebVTT; obrazové PGS a VobSub nie) a výsledok je
+„Film.sk.srt“ vedľa filmu, ktorý prehrávače načítajú samy (ASS/SSA sa prevedie na SRT: časy a text ostanú, štýly sa zahodia). Film sa len
+číta; treba MKVToolNix (mkvmerge, mkvextract). Bez --track sa vezme prvá textová stopa v jazyku --from (inak prvá textová).
+PDF a obrázky (png, jpg, tif): preloží sa text dokumentu (textová vrstva cez pypdf alebo pdftotext, sken a obrázok cez tesseract) a výsledok
+je TEXTOVÝ súbor „zmluva (en).txt“ so stranami oddelenými riadkom „--- N ---“, nikdy preložené PDF.
   --to JAZYK        cieľový jazyk: kód (sk, en, de, pt-br…) alebo anglický názov (povinné)
   --from JAZYK      zdrojový jazyk (inak sa určí sám)
   --tone formal|informal   oslovenie
   --glossary SÚBOR  slovník výrazov (UTF-8, riadky „zdroj = cieľ“, # komentár, najviac 200 položiek po 100 znakov); posielajú sa len výrazy, ktoré sa v úseku nachádzajú
   --model NÁZOV     model Ollamy (inak najlepší nainštalovaný z odporúčaných: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
+  --track ČÍSLO     film: číslo stopy s titulkami (zoznam: --tracks); inak predvolená
+  --tracks          vypíše titulkové stopy filmov (textové sa dajú preložiť, obrazové s dôvodom) a skončí
   --status          stav Ollamy a modelov, odporúčanie podľa pamäte RAM a poznámka ku každému modelu
-  --resume          pokračovať v rozpracovanom preklade toho istého súboru do toho istého jazyka
+  --resume          pokračovať v rozpracovanom preklade toho istého súboru do toho istého jazyka (film: tej istej stopy)
   --save-partial    nepreloží nič nové: doterajší preklad uloží ako súbor „zmluva (en, čiastočný).docx“ (nepreložené úseky ostanú
                     v pôvodnom jazyku); uložený stav ostáva, takže --resume ďalej funguje
   --json            jeden objekt JSON (pre skripty)
@@ -3650,18 +3658,27 @@ if something is using it the rename is refused and nothing changes. A missing to
 On Windows the drive letter stays; if Windows asks for administrator rights, run the program as administrator.
 Right before writing it checks that it is still the same volume. No confirmation. Code 0 = done, 1 = failed, 3 = bad usage, 130 = interrupted (Ctrl+C: the rename is allowed to finish so the volume is not left unmounted).""",
         "translate": """rscc translate FILE… --to LANGUAGE [options]
+rscc translate --tracks FILM… [--json]
 rscc translate --status [--json]
 Translates files fully offline through Ollama on this computer (127.0.0.1; the text never leaves it, models "in the cloud" are refused).
 The app neither installs nor downloads Ollama or a model: --status tells whether Ollama runs, whether a model is there and what to
 install. Formats: srt, vtt (numbers and timings are not changed), txt, md, docx, odt, epub (formatting is kept). The result is a new
 file next to the original ("contract (en).docx", a taken name gets a number); the original is never overwritten.
+MKV films (mkv, mks, webm): one TEXT subtitle track is translated (SRT, ASS/SSA, WebVTT; picture subtitles PGS and VobSub are not) and the
+result is "Film.sk.srt" next to the film, which players load by themselves (ASS/SSA is converted to SRT: timings and text stay, styles are
+dropped). The film is only read; MKVToolNix (mkvmerge, mkvextract) is needed. Without --track the first text track in the --from language
+(otherwise the first text track) is taken.
+PDFs and images (png, jpg, tif): the text of the document is translated (text layer through pypdf or pdftotext, scans and images through
+tesseract) and the result is a TEXT file "contract (en).txt" with the pages separated by a line "--- N ---", never a translated PDF.
   --to LANGUAGE     target language: a code (sk, en, de, pt-br…) or the English name (required)
   --from LANGUAGE   source language (detected automatically otherwise)
   --tone formal|informal   register
   --glossary FILE   glossary of terms (UTF-8, lines “source = target”, # comments, at most 200 entries of 100 characters); only terms found in a segment are sent
   --model NAME      Ollama model (otherwise the best installed of the recommended: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
+  --track NUMBER    film: the number of the subtitle track (list: --tracks); otherwise the default one
+  --tracks          lists the subtitle tracks of films (text ones can be translated, picture ones with the reason) and exits
   --status          state of Ollama and the models, recommendation by memory (RAM) and a note on each model
-  --resume          continue the partial translation of the same file into the same language
+  --resume          continue the partial translation of the same file into the same language (film: of the same track)
   --save-partial    translates nothing new: saves what has been translated so far as a file "contract (en, čiastočný).docx"
                     (segments not translated yet stay in the original language; the name uses the Slovak word for "partial");
                     the saved state stays, so --resume still works
@@ -5208,6 +5225,10 @@ TRANSLATE_EN = {
     "minimum": "minimum", "najnižší": "lowest", "odporúčaný": "recommended", "najlepší": "best",
     "nainštalované ako %s": "installed as %s", "nenainštalované": "not installed",
     "neznáme": "unknown",
+    "translate: --track patrí len k jednému filmu.": "translate: --track belongs to a single film only.",
+    "translate: --track musí byť číslo stopy (rscc translate --tracks FILM).": "translate: --track must be a track number (rscc translate --tracks FILM).",
+    "translate: --tracks sa nedá spojiť s inými voľbami.": "translate: --tracks cannot be combined with other options.",
+    "„%s“: nie je v ňom textová stopa titulkov, ktorú sa dá preložiť.": "“%s”: it has no text subtitle track that can be translated.",
 }
 
 
@@ -5218,6 +5239,60 @@ def translate_engine():
     EN.update(rsc_translate.EN_TEXTS)
     EN.update(TRANSLATE_EN)
     return rsc_translate
+
+
+def translate_tools_missing() -> str:
+    """Text pre chýbajúci MKVToolNix pri preklade titulkov (s licenciou a príkazom na inštaláciu)."""
+    rest = mkv_missing().split("\n", 1)[1]
+    return (T("Na preklad titulkov z filmu treba MKVToolNix (mkvmerge a mkvextract).") + " "
+            + T("MKVToolNix (licencia GPL) appka nepribaľuje, len ho spúšťa.") + "\n" + rest)
+
+
+def translate_tools() -> dict:
+    """MKVToolNix pre preklad titulkov z filmu (rovnaké vyhľadanie ako `rscc mkv`); chýbajúci program tu nie je."""
+    found = {"mkvmerge": mkv_tool("mkvmerge"), "mkvextract": mkv_tool("mkvextract")}
+    return {k: v for k, v in found.items() if v}
+
+
+def translate_track(engine, path: str, wanted, source, target, tools: dict) -> int | None:
+    """Číslo stopy pre film: zadané (--track) alebo predvolená; None pre iný druh súboru. Chyby s textom (UsageError, TranslateError)."""
+    if engine.file_kind(path) != "mkv":
+        return None
+    if wanted is not None:
+        return wanted
+    choices = engine.subtitle_tracks(path, tools)
+    chosen = engine.media.default_track(choices, source, target)
+    if chosen is None:
+        raise engine.TranslateError(T("„%s“: nie je v ňom textová stopa titulkov, ktorú sa dá preložiť.") % os.path.basename(path))
+    return chosen
+
+
+def cmd_translate_tracks(engine, paths: list[str], as_json: bool) -> int:
+    """`rscc translate --tracks FILM…`: titulkové stopy (textové sa dajú preložiť, obrazové s dôvodom)."""
+    results = []
+    tools = translate_tools()
+    for path in paths:
+        try:
+            if engine.file_kind(path) != "mkv":
+                raise engine.TranslateError(T("Formát „%s“ sa zatiaľ neprekladá (podporované: %s).") % (os.path.splitext(path)[1].lower() or "?", "mkv"))
+            choices = engine.subtitle_tracks(path, tools)
+            results.append({"file": path, "ok": True, "tracks": choices})
+            if not as_json:
+                print(safe(path))
+                for item in choices:
+                    detail = ", ".join(x for x in (item["codec"], item["name"], "forced" if item["forced"] else "") if x)
+                    print(f"  {item['id']}  {item['lang']}  {safe(detail)}" + ("" if item["text"] else "  (" + item["reason"] + ")"))
+        except engine.ToolMissing:
+            results.append({"file": path, "ok": False, "error": translate_tools_missing()})
+        except (engine.TranslateError, OSError) as error:
+            results.append({"file": path, "ok": False, "error": str(error)})
+    if as_json:
+        print(json.dumps({"command": "translate tracks", "results": results}, ensure_ascii=False))
+        return EXIT_FAILED if any(not r["ok"] for r in results) else EXIT_OK
+    for item in results:
+        if not item["ok"]:
+            fail(safe(item["error"]))
+    return EXIT_FAILED if any(not r["ok"] for r in results) else EXIT_OK
 
 
 def cmd_translate(args: list[str]) -> int:
@@ -5257,6 +5332,13 @@ def format_eta(seconds: float) -> str:
     return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}" if seconds >= 3600 else f"{seconds // 60}:{seconds % 60:02d}"
 
 
+def translate_note(text: str) -> None:
+    """Čo sa práve robí (rozbaľovanie titulkov, rozpoznávanie textu) na stderr, len v termináli."""
+    if is_terminal(sys.stderr):
+        sys.stderr.write("\r\033[K" + safe(text))
+        sys.stderr.flush()
+
+
 def translate_progress(job, done: int, total: int) -> None:
     """Priebeh na stderr, len v termináli; job None = zmaž riadok."""
     if not is_terminal(sys.stderr):
@@ -5274,7 +5356,8 @@ def cmd_translate_main(args: list[str]) -> int:
     if args[:1] in (["--help"], ["-h"], ["help"]) or {"--help", "-h"} & set(args):
         print(help_text("translate"))
         return EXIT_OK
-    positional, options = parse("translate", args, {"--json", "--status", "--resume", "--save-partial", "--help", "-h"}, valued=("--to", "--from", "--tone", "--model", "--glossary"))
+    positional, options = parse("translate", args, {"--json", "--status", "--resume", "--save-partial", "--tracks", "--help", "-h"},
+                                valued=("--to", "--from", "--tone", "--model", "--glossary", "--track"))
     engine = translate_engine()
     last = lambda name: (options.get(name) or [None])[-1]  # noqa: E731
     as_json = bool(options.get("--json"))
@@ -5289,6 +5372,23 @@ def cmd_translate_main(args: list[str]) -> int:
         return EXIT_CONNECTION if info["state"] == "not_running" else (EXIT_OK if info["state"] == "ready" else EXIT_FAILED)
     if not positional:
         raise UsageError(T("Použitie: rscc translate SÚBOR… --to JAZYK (pomoc: rscc translate --help)"))
+    if options.get("--tracks"):
+        if len(options) > (2 if options.get("--json") else 1):
+            raise UsageError(T("translate: --tracks sa nedá spojiť s inými voľbami."))
+        listed = [local_file("translate", p) for p in positional]
+        missing = next((p for p in listed if not os.path.isfile(p)), None)
+        if missing is not None:
+            fail(T("%s: neexistuje") % missing)
+            return EXIT_FAILED
+        return cmd_translate_tracks(engine, listed, as_json)
+    wanted_track = None
+    if last("--track") is not None:
+        if len(positional) != 1:
+            raise UsageError(T("translate: --track patrí len k jednému filmu."))
+        text = last("--track")
+        if not text.isascii() or not text.isdigit() or int(text) >= 500:
+            raise UsageError(T("translate: --track musí byť číslo stopy (rscc translate --tracks FILM)."))
+        wanted_track = int(text)
     if not last("--to"):
         raise UsageError(T("translate: chýba --to (cieľový jazyk, napríklad --to en)."))
     try:
@@ -5316,7 +5416,8 @@ def cmd_translate_main(args: list[str]) -> int:
         results = []
         for path in paths:
             try:
-                state_file = engine.state_path(str(state_base), path, code)
+                track = translate_track(engine, path, wanted_track, last("--from"), code, translate_tools()) if engine.file_kind(path) == "mkv" else None
+                state_file = engine.state_path(str(state_base), path, code, track)
                 engine.prepare_state_folder(os.path.dirname(state_file))
                 if not os.path.exists(state_file):
                     raise engine.TranslateError(T("Pre tento súbor a jazyk nie je uložený rozpracovaný preklad."))
@@ -5330,16 +5431,19 @@ def cmd_translate_main(args: list[str]) -> int:
         fail(info["message"])
         return EXIT_CONNECTION if info["state"] == "not_running" else EXIT_FAILED
     results: list[dict] = []
+    tools = translate_tools()
     for path in paths:
         job = None
-        state_file = engine.state_path(str(state_base), path, code)
         try:
+            track = translate_track(engine, path, wanted_track, last("--from"), code, tools)
+            state_file = engine.state_path(str(state_base), path, code, track)
             engine.prepare_state_folder(os.path.dirname(state_file))
             state = engine.load_state(state_file, path) if options.get("--resume") else None
             if options.get("--resume") and state is None:
                 raise engine.TranslateError(T("Pre tento súbor a jazyk nie je uložený rozpracovaný preklad."))
             job = engine.Job(path, last("--to"), source_lang=last("--from"), tone=last("--tone"), model=info["model"],
-                             glossary=glossary, state=state, autosave=state_file)
+                             glossary=glossary, state=state, autosave=state_file, track=track, tools=tools,
+                             ui=LANG_CODE, notify=lambda text: translate_note(text))
             try:
                 made = mkv_run(lambda _progress, cancel, job=job: job.run(
                     lambda done, total, _text, job=job: translate_progress(job, done, total), cancel))
@@ -5350,6 +5454,8 @@ def cmd_translate_main(args: list[str]) -> int:
             results.append({"file": path, "ok": True, "created": [made]})
             if job.warning:
                 results[-1].update(warning=job.warning, note=job.warning)
+        except engine.ToolMissing:
+            results.append({"file": path, "ok": False, "error": translate_tools_missing()})
         except (engine.TranslateError, OSError) as error:
             if job is not None:
                 job.save_now()   # rozpracované ostáva uložené: pokračovanie cez --resume
@@ -5358,9 +5464,9 @@ def cmd_translate_main(args: list[str]) -> int:
     return result_lines("translate", results, as_json)
 
 
-def translate_state_path(base: Path, source: str, code: str) -> Path:
-    """Súbor s rozpracovaným prekladom (rovnaké meno ako v okne Qt): <base>/translate/<hash zdroja>-<jazyk>.json."""
-    return Path(translate_engine().state_path(str(base), source, code))
+def translate_state_path(base: Path, source: str, code: str, track: int | None = None) -> Path:
+    """Súbor s rozpracovaným prekladom (rovnaké meno ako v okne Qt): <base>/translate/<hash zdroja>-<jazyk>.json; film aj so stopou."""
+    return Path(translate_engine().state_path(str(base), source, code, track))
 
 
 class TranslateServe(CastServe):
@@ -5422,11 +5528,55 @@ class TranslateServe(CastServe):
             raise ValueError(T("Súbor sa nedá otvoriť: %s") % os.path.basename(value)[:60])
         return value
 
+    @staticmethod
+    def track_of(request: dict) -> int | None:
+        """Číslo stopy filmu z požiadavky (alebo None); neplatná hodnota je chyba."""
+        value = request.get("track")
+        if value is None:
+            return None
+        if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value < 500:
+            raise ValueError(T("Neplatná hodnota: %s") % "track")
+        return value
+
+    def pages_from_file(self, request: dict, base: Path) -> list[str] | None:
+        """Texty strán od appky (PDF a obrázky, ktoré appka prečítala sama – PDFKit a Vision): súbor v priečinku stavov s presným
+        tvarom mena `extract-<hex>.txt`, bežný súbor tohto používateľa, strany oddelené znakom \f. Po prečítaní sa zmaže."""
+        given = request.get("pages_file")
+        if given is None:
+            return None
+        folder = os.path.join(str(base), "translate")
+        if (not isinstance(given, str) or not os.path.isabs(given) or "\0" in given or len(given) > 4096
+                or os.path.dirname(given) != folder or not re.fullmatch(r"extract-[0-9a-f]{8,64}\.txt", os.path.basename(given))):
+            raise ValueError(T("Cesta musí byť absolútna a ukazovať na bežný súbor."))
+        try:
+            info = os.lstat(given)
+            if not stat.S_ISREG(info.st_mode) or (hasattr(os, "getuid") and info.st_uid != os.getuid()) or info.st_size > 2 * self.engine.media.MAX_TEXT_BYTES:
+                raise OSError("bad file")
+            with open(given, "rb") as handle:
+                data = handle.read(2 * self.engine.media.MAX_TEXT_BYTES + 1)
+            text = data.decode("utf-8")
+        except (OSError, UnicodeDecodeError):
+            raise ValueError(T("Súbor sa nedá otvoriť: %s") % os.path.basename(given)[:60]) from None
+        finally:
+            with contextlib.suppress(OSError):
+                os.remove(given)
+        return self.engine.media.split_pages(text)
+
     def handle(self, cmd: str, request: dict) -> bool:
         if cmd == "quit":
             return True
         if cmd == "stop":
             self.cancel.set()
+            return False
+        if cmd == "tracks":
+            try:
+                path = self.source_file(request.get("path"))
+            except ValueError as problem:
+                self.error(str(problem))
+                return False
+            tag = request.get("tag")
+            tag = tag if isinstance(tag, int) and not isinstance(tag, bool) and 0 <= tag < 1 << 31 else 0
+            threading.Thread(target=self.send_tracks, args=(path, tag), daemon=True).start()
             return False
         if cmd == "status":
             model = request.get("model")
@@ -5439,12 +5589,13 @@ class TranslateServe(CastServe):
             try:
                 path, base = self.source_file(request.get("path")), self.base_dir(request)
                 code = self.engine.normalize_language(request.get("target"))[0]
+                track = self.track_of(request)
             except (ValueError, TypeError) as problem:
                 self.error(str(problem))
                 return False
             tag = request.get("tag")
             tag = tag if isinstance(tag, int) and not isinstance(tag, bool) and 0 <= tag < 1 << 31 else 0
-            threading.Thread(target=self.find_saved, args=(path, code, base, tag), daemon=True).start()
+            threading.Thread(target=self.find_saved, args=(path, code, base, tag, track), daemon=True).start()
             return False
         if cmd == "start":
             self.start(request)
@@ -5457,13 +5608,14 @@ class TranslateServe(CastServe):
             try:
                 path, base = self.source_file(request.get("path")), self.base_dir(request)
                 code = self.engine.normalize_language(request.get("target"))[0]
+                track = self.track_of(request)
             except (ValueError, TypeError) as problem:
                 self.error(str(problem))
                 return False
             if self.worker is not None and self.worker.is_alive():
                 self.error(T("Preklad už beží."))
                 return False
-            self.worker = threading.Thread(target=self.save_partial, args=(path, code, base), daemon=True)
+            self.worker = threading.Thread(target=self.save_partial, args=(path, code, base, track), daemon=True)
             self.worker.start()
             return False
         self.error(T("Neznámy príkaz: %s") % cmd[:40])
@@ -5487,16 +5639,29 @@ class TranslateServe(CastServe):
                     "catalog": [], "message": str(problem)}
         self.emit(dict(info, event="status"))
 
-    def find_saved(self, path: str, code: str, base: Path, tag: int = 0) -> None:
+    def send_tracks(self, path: str, tag: int) -> None:
+        """Titulkové stopy filmu na výber; `missing` = chýba MKVToolNix (appka ponúkne doplnenie)."""
+        event: dict = {"event": "tracks", "path": path, "tag": tag, "tracks": [], "missing": False, "message": ""}
+        try:
+            if self.engine.file_kind(path) != "mkv":
+                raise self.engine.TranslateError(T("Formát „%s“ sa zatiaľ neprekladá (podporované: %s).") % (os.path.splitext(path)[1].lower() or "?", "mkv"))
+            event["tracks"] = self.engine.subtitle_tracks(path, translate_tools())
+        except self.engine.ToolMissing:
+            event.update(missing=True, message=translate_tools_missing())
+        except Exception as problem:   # noqa: BLE001 – zoznam stôp nesmie zhodiť jadro
+            event["message"] = (str(problem) if isinstance(problem, (self.engine.TranslateError, OSError)) else f"{type(problem).__name__}: {problem}")[:300]
+        self.emit(event)
+
+    def find_saved(self, path: str, code: str, base: Path, tag: int = 0, track: int | None = None) -> None:
         done = total = 0
         try:
-            self.engine.prepare_state_folder(str(translate_state_path(base, path, code).parent))
+            self.engine.prepare_state_folder(str(translate_state_path(base, path, code, track).parent))
         except self.engine.TranslateError as problem:   # nebezpečný priečinok so stavmi; odpoveď „saved“ aj tak príde (appka na ňu čaká)
             self.error(str(problem))
             self.emit({"event": "saved", "path": path, "target": code, "done": 0, "total": 0, "tag": tag})
             return
         try:
-            state = self.engine.load_state(str(translate_state_path(base, path, code)), path)
+            state = self.engine.load_state(str(translate_state_path(base, path, code, track)), path)
             if state.get("target") == code:
                 done = sum(1 for t in state["translations"] if t is not None)
                 total = len(state["translations"])
@@ -5504,16 +5669,16 @@ class TranslateServe(CastServe):
                     done = total = 0
         except self.engine.SourceChanged:
             with contextlib.suppress(OSError):
-                os.remove(translate_state_path(base, path, code))
+                os.remove(translate_state_path(base, path, code, track))
         except (self.engine.TranslateError, OSError, ValueError):
             pass
         self.emit({"event": "saved", "path": path, "target": code, "done": done, "total": total, "tag": tag})
 
-    def save_partial(self, path: str, code: str, base: Path) -> None:
+    def save_partial(self, path: str, code: str, base: Path, track: int | None = None) -> None:
         """Doterajší preklad ako súbor „… (sk, čiastočný).…“; stav ostáva, dá sa pokračovať."""
         engine = self.engine
         try:
-            state = engine.load_state(str(translate_state_path(base, path, code)), path)
+            state = engine.load_state(str(translate_state_path(base, path, code, track)), path)
             if state.get("target") != code:
                 raise engine.TranslateError(T("Pre tento súbor a jazyk nie je uložený rozpracovaný preklad."))
             job = engine.Job(path, code, state=state)
@@ -5529,6 +5694,7 @@ class TranslateServe(CastServe):
         engine = self.engine
         try:
             path, base = self.source_file(request.get("path")), self.base_dir(request)
+            track = self.track_of(request)
             target = request.get("target")
             code = engine.normalize_language(target)[0]
             source = request.get("source")
@@ -5543,20 +5709,28 @@ class TranslateServe(CastServe):
             glossary = None
             if request.get("glossary") is not None:
                 glossary = engine.load_glossary(self.source_file(request["glossary"]))
+            pages = self.pages_from_file(request, base)
         except (ValueError, TypeError, engine.TranslateError) as problem:
             return self.error(str(problem))
         self.cancel = threading.Event()
-        self.worker = threading.Thread(target=self.work, args=(path, target, source, tone, model, resume, glossary, code, base), daemon=True)
+        self.worker = threading.Thread(target=self.work, args=(path, target, source, tone, model, resume, glossary, code, base, track, pages), daemon=True)
         self.worker.start()
 
-    def work(self, path, target, source, tone, model, resume, glossary, code, base) -> None:
+    def work(self, path, target, source, tone, model, resume, glossary, code, base, track=None, pages=None) -> None:
         engine, cancel = self.engine, self.cancel
         job = None
-        state_file = translate_state_path(base, path, code)
+        state_file = translate_state_path(base, path, code, track)
+
+        def notify(text: str) -> None:   # rozbaľovanie titulkov, čítanie a rozpoznávanie textu: ešte nie je žiadny úsek
+            self.emit({"event": "progress", "path": path, "done": 0, "total": 0, "percent": 0, "eta": None, "last": str(text)[:200]})
         try:
             engine.prepare_state_folder(str(state_file.parent))
+            if engine.file_kind(path) == "mkv" and track is None:   # appka stopu posiela vždy; bez nej sa vezme predvolená
+                track = translate_track(engine, path, None, source, code, translate_tools())
+                state_file = translate_state_path(base, path, code, track)
             state = engine.load_state(str(state_file), path) if resume else None
-            job = engine.Job(path, target, source, tone, model, client=self.client, glossary=glossary, state=state, autosave=str(state_file))
+            job = engine.Job(path, target, source, tone, model, client=self.client, glossary=glossary, state=state, autosave=str(state_file),
+                             track=track, pages=pages, tools=translate_tools(), cancel=cancel, notify=notify, ui=LANG_CODE)
             self.emit({"event": "progress", "path": path, "done": job.done, "total": job.total, "percent": min(99, job.done * 100 // max(1, job.total)),
                        "eta": None, "last": ""})
 
@@ -5576,8 +5750,9 @@ class TranslateServe(CastServe):
                     saved = {"done": job.done, "total": job.total}
                 except (OSError, ValueError, TypeError, engine.TranslateError):
                     saved = None
-            message = str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}"
-            self.emit({"event": "failed", "path": path, "cancelled": cancelled, "message": message[:300], "saved": saved})
+            missing = isinstance(problem, engine.ToolMissing)
+            message = translate_tools_missing() if missing else str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}"
+            self.emit({"event": "failed", "path": path, "cancelled": cancelled, "message": message[:600 if missing else 300], "saved": saved, "missing_tool": missing})
             return
         with contextlib.suppress(OSError):
             os.remove(state_file)

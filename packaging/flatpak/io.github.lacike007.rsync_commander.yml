@@ -115,6 +115,7 @@ modules:
       - install -Dm644 linux/rsc_translate.py /app/lib/rsync-commander/rsc_translate.py
       - install -Dm644 linux/rsc_cloud.py /app/lib/rsync-commander/rsc_cloud.py
       - install -Dm644 linux/rsc_cloudui.py /app/lib/rsync-commander/rsc_cloudui.py
+      - install -Dm644 linux/rsc_translate_media.py /app/lib/rsync-commander/rsc_translate_media.py
       - install -Dm644 linux/rsc_transcribe.py /app/lib/rsync-commander/rsc_transcribe.py
       - install -Dm644 linux/rsc_cast.py /app/lib/rsync-commander/rsc_cast.py
       - install -Dm644 linux/l10n.json /app/lib/rsync-commander/l10n.json

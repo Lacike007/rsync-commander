@@ -208,34 +208,66 @@ enum QuickActions {
     }
 
     static func ocrText(_ path: String) throws -> String {
+        try documentPages(path).joined(separator: "\n\n")
+    }
+
+    /// Text po stranách: PDF strana po strane (strana, ktorá už text má, sa nečíta znova; sken sa vykreslí a rozpozná Vision), obrázok
+    /// ako jedna „strana“. Používa to rozpoznanie textu aj preklad dokumentu. `limits` (preklad) obmedzí veľkosť súboru, počet strán
+    /// a celý čas a odmietne PDF zamknuté heslom; `cancelled` sa pýta pred každou stranou.
+    static func documentPages(_ path: String, limits: Bool = false, cancelled: () -> Bool = { false }) throws -> [String] {
         let url = URL(fileURLWithPath: path)
+        let name = (path as NSString).lastPathComponent
+        if limits {
+            let size = ((try? FileManager.default.attributesOfItem(atPath: path)[.size]) as? NSNumber)?.int64Value ?? 0
+            if size > (isPDF(path) ? Translate.maxPDFBytes : Translate.maxImageBytes) {
+                throw OCRFailure(message: isPDF(path) ? L("PDF je príliš veľké.") : L("Obrázok je príliš veľký."))
+            }
+        }
         if isPDF(path) {
             guard let document = PDFDocument(url: url) else {
-                throw OCRFailure(message: L("„\((path as NSString).lastPathComponent)“ sa nedá otvoriť."))
+                throw OCRFailure(message: L("„\(name)“ sa nedá otvoriť."))
             }
+            if limits {
+                if document.isLocked { throw OCRFailure(message: L("„\(name)“ je zamknuté heslom. Najprv ho odomknite (PDF → Odomknúť…).")) }
+                if document.pageCount > Translate.maxPages { throw OCRFailure(message: L("PDF má priveľa strán (najviac \(Translate.maxPages)).")) }
+            }
+            let deadline = Date().addingTimeInterval(Translate.ocrTotalSeconds)
             var pages: [String] = []
+            var total = 0
             for index in 0..<document.pageCount {
-                guard let page = document.page(at: index) else { continue }
-                // Strana, ktorá už text má (nie je to sken), sa nečíta znova.
-                if let existing = page.string, existing.trimmingCharacters(in: .whitespacesAndNewlines).count > 20 {
-                    pages.append(existing)
+                if cancelled() { throw OCRFailure(message: L("Zrušené.")) }
+                if limits, Date() > deadline { throw OCRFailure(message: L("Rozpoznanie textu trvalo príliš dlho.")) }
+                guard let page = document.page(at: index) else {
+                    if limits { pages.append("") }
                     continue
                 }
-                let bounds = page.bounds(for: .mediaBox)
-                let scale = min(3, 2400 / max(bounds.width, bounds.height, 1))
-                let image = page.thumbnail(of: NSSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox)
-                guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
-                pages.append(try recognize(cgImage, orientation: .up))
+                var text: String
+                // Strana, ktorá už text má (nie je to sken), sa nečíta znova.
+                if let existing = page.string, existing.trimmingCharacters(in: .whitespacesAndNewlines).count > 20 {
+                    text = existing
+                } else {
+                    let bounds = page.bounds(for: .mediaBox)
+                    let scale = min(3, 2400 / max(bounds.width, bounds.height, 1))
+                    let image = page.thumbnail(of: NSSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox)
+                    guard let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
+                        if limits { pages.append("") }
+                        continue
+                    }
+                    text = try recognize(cgImage, orientation: .up)
+                }
+                total += text.utf8.count
+                if limits, total > Translate.maxTextBytes { throw OCRFailure(message: L("Text dokumentu je príliš dlhý.")) }
+                pages.append(text)
             }
-            return pages.joined(separator: "\n\n")
+            return pages
         }
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil) else {
-            throw OCRFailure(message: L("„\((path as NSString).lastPathComponent)“ sa nedá otvoriť ako obrázok."))
+            throw OCRFailure(message: L("„\(name)“ sa nedá otvoriť ako obrázok."))
         }
         let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
         let raw = (properties?[kCGImagePropertyOrientation] as? UInt32) ?? 1
-        return try recognize(image, orientation: CGImagePropertyOrientation(rawValue: raw) ?? .up)
+        return [try recognize(image, orientation: CGImagePropertyOrientation(rawValue: raw) ?? .up)]
     }
 
     static func recognize(_ image: CGImage, orientation: CGImagePropertyOrientation) throws -> String {

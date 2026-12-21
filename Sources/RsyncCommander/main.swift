@@ -1486,8 +1486,57 @@ if (modeFlag("--translate-selftest") != nil) {
     check(Translate.outputName(path: "/a/README", code: "en") == "README (en)", "meno: bez prípony")
     check(Translate.outputName(path: "/a/x.txt", code: "sk/../'x; rm") == "x (skxrm).txt", "meno: z kódu ostanú len a-z, 0-9 a pomlčka")
     check(Translate.outputName(path: "/a/" + String(repeating: "á", count: 400) + ".txt", code: "en").count < 170, "meno: dlhé meno sa skráti")
-    check(Translate.isTranslatable("/x/A.DOCX") && Translate.isTranslatable("b.markdown") && !Translate.isTranslatable("c.pdf") && !Translate.isTranslatable("d"),
-          "prípony na preklad")
+    check(Translate.isTranslatable("/x/A.DOCX") && Translate.isTranslatable("b.markdown") && !Translate.isTranslatable("d")
+          && !Translate.isTranslatable("a.mka") && !Translate.isTranslatable("a.mp4") && !Translate.isTranslatable("a.xlsx"), "prípony na preklad")
+    check(Translate.source("/x/F.MKV") == .film && Translate.source("a.webm") == .film && Translate.source("a.PDF") == .pdf && Translate.source("a.HEIC") == .image
+          && Translate.source("a.tiff") == .image && Translate.source("a.srt") == .text && Translate.source("a.gif") == nil, "druh zdroja: film, PDF, obrázok, text")
+    // Mená výsledkov pre film (Film.sk.srt), PDF a obrázok (.txt).
+    check(Translate.outputName(path: "/m/Film (2020).mkv", code: "sk") == "Film (2020).sk.srt" && Translate.outputName(path: "/m/Film.mkv", code: "pt-br") == "Film.pt-BR.srt"
+          && Translate.outputName(path: "/m/Film.webm", code: "sk", webVTT: true) == "Film.sk.vtt" && Translate.outputName(path: "/m/zmluva.pdf", code: "sk") == "zmluva (sk).txt"
+          && Translate.outputName(path: "/m/foto.HEIC", code: "en") == "foto (en).txt" && Translate.outputName(path: "/m/a.srt", code: "sk") == "a (sk).srt",
+          "meno: film Film.sk.srt, PDF a obrázok .txt, text ako predtým")
+    // Titulkové stopy: predvolená stopa (rovnaké pravidlá ako default_track v jadre) a text položky.
+    func track(_ id: Int, _ lang: String, text: Bool = true, forced: Bool = false, codecID: String = "S_TEXT/UTF8", reason: String = "") -> Translate.SubtitleTrack {
+        Translate.SubtitleTrack(id: id, lang: lang, name: "", codec: "SubRip/SRT", codecID: codecID, forced: forced, isDefault: false, text: text, reason: reason)
+    }
+    let tracks = [track(1, "en"), track(2, "cs", codecID: "S_TEXT/ASS"), track(3, "sk", text: false, codecID: "S_HDMV/PGS", reason: "obrazové titulky sa nedajú preložiť"),
+                  track(4, "en", forced: true), track(5, "de", codecID: "S_TEXT/WEBVTT")]
+    check(Translate.defaultTrack(tracks, source: nil, target: nil) == 1 && Translate.defaultTrack(tracks, source: "cs", target: nil) == 2
+          && Translate.defaultTrack(tracks, source: "de", target: "sk") == 5 && Translate.defaultTrack(tracks, source: "sk", target: nil) == 1
+          && Translate.defaultTrack(tracks, source: "en", target: "en") == 2 && Translate.defaultTrack(tracks.filter { !$0.text }, source: nil, target: nil) == nil
+          && Translate.defaultTrack([tracks[3], tracks[2]], source: nil, target: nil) == 4 && Translate.defaultTrack(tracks, source: "PT-BR", target: nil) == 1,
+          "predvolená stopa: jazyk zdroja, prvá textová, cieľový jazyk a forced až keď nie je iná")
+    check(tracks[1].isStyled && !tracks[0].isStyled && tracks[4].isWebVTT && tracks[2].title.contains(tracks[2].reason) && tracks[0].title.hasPrefix("1 · en · SubRip/SRT"),
+          "text položky stopy: číslo, jazyk, kodek a dôvod pri obrazových")
+    if case .tracks(let tp, let tag, let list, let missing, let message)? = TranslateEvent.from("tracks", ["path": "/a.mkv", "tag": 4, "missing": false, "message": "",
+        "tracks": [["id": 0, "lang": "en\u{1B}", "name": "N", "codec": "SubRip/SRT", "codec_id": "S_TEXT/UTF8", "forced": true, "default": true, "text": true, "reason": ""],
+                   ["id": -1, "text": true], ["id": 7, "lang": "sk", "text": "yes", "reason": "x"], "zle"]]) {
+        check(tp == "/a.mkv" && tag == 4 && !missing && message.isEmpty && list.count == 2 && list[0].lang == "en"
+              && list[0].forced && list[0].isDefault && list[0].text && list[1].id == 7 && !list[1].text, "udalosť tracks: overenie typov, záporné čísla a cudzie položky sa zahodia")
+    } else { check(false, "udalosť tracks sa nerozpoznala") }
+    check(TranslateEvent.from("failed", ["path": "/a.mkv", "missing_tool": true, "message": "Treba MKVToolNix"]) == .missingTool(path: "/a.mkv", message: "Treba MKVToolNix")
+          && TranslateEvent.from("tracks", ["path": "/a.mkv", "missing": true, "message": "m"]) == .tracks(path: "/a.mkv", tag: 0, tracks: [], missing: true, message: "m"),
+          "udalosti: chýbajúci MKVToolNix")
+    var filmOptions = TranslateOptions(target: "sk", source: nil, tone: nil, model: "m")
+    filmOptions.tracks = ["/a.mkv": 3]
+    check((filmOptions.request(path: "/a.mkv")["track"] as? Int) == 3 && filmOptions.request(path: "/b.txt")["track"] == nil, "požiadavka start nesie stopu filmu")
+    // Súbor s textami strán pre jadro: 0600, presný tvar mena, strany oddelené \u{0C}, odkaz namiesto priečinka sa odmietne.
+    let pagesBase = base + "/pages-state"
+    try? fm.createDirectory(atPath: pagesBase, withIntermediateDirectories: true)
+    if let file = try? Translate.writePagesFile(["Prvá\u{0C}strana\u{7}", "Druhá"], stateBase: pagesBase) {
+        let name = (file as NSString).lastPathComponent
+        var st = stat()
+        let mode = lstat(file, &st) == 0 ? Int(st.st_mode & 0o777) : -1
+        let text = (try? String(contentsOfFile: file, encoding: .utf8)) ?? ""
+        check(file.hasPrefix(pagesBase + "/translate/extract-") && name.range(of: "^extract-[0-9a-f]{32}\\.txt$", options: .regularExpression) != nil && mode == 0o600
+              && text == "Prvástrana\u{0C}Druhá\u{0C}", "súbor so stranami: meno, práva 0600, strany oddelené \\f, riadiace znaky preč")
+    } else { check(false, "súbor so stranami sa nevytvoril") }
+    let linkBase = base + "/pages-link", linkTarget = base + "/pages-elsewhere"
+    try? fm.createDirectory(atPath: linkBase, withIntermediateDirectories: true)
+    try? fm.createDirectory(atPath: linkTarget, withIntermediateDirectories: true)
+    try? fm.createSymbolicLink(atPath: linkBase + "/translate", withDestinationPath: linkTarget)
+    check((try? Translate.writePagesFile(["x"], stateBase: linkBase)) == nil && ((try? fm.contentsOfDirectory(atPath: linkTarget)) ?? ["x"]).isEmpty, "súbor so stranami: odkaz namiesto priečinka so stavmi sa odmietne")
+    check(Translate.cleanPage("a\u{0C}b\u{0}c\u{202E}d\ne\tf") == "abcd\ne\tf", "text strany: bez konca strany, nuly a smerových znakov")
 
     // Jazyky: úplný zoznam, názvy v jazykoch rozhrania, ľubovoľná dvojica jazykov, podpora jazykov modelom, slovník v požiadavke.
     check(Translate.languages.count >= 51 && Translate.languageName("zu") == "Zulu" && Translate.languageName("fil") == "Filipino"
@@ -1597,7 +1646,7 @@ if (modeFlag("--translate-selftest") != nil) {
     if fm.fileExists(atPath: linux + "/rscc.py") {
         let probe = Process()
         probe.executableURL = URL(fileURLWithPath: python)
-        probe.arguments = ["-I", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); import rsc_translate as r; print(json.dumps({'l': r.LANGUAGES, 'e': sorted(r.EXTENSIONS)}))", linux]
+        probe.arguments = ["-I", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); import rsc_translate as r; print(json.dumps({'l': r.LANGUAGES, 'e': sorted(r.EXTENSIONS), 'm': [sorted(r.media.MKV_EXTENSIONS), sorted(r.media.PDF_EXTENSIONS), sorted(r.media.IMAGE_EXTENSIONS)], 'p': [r.media.MAX_PAGES, r.media.MAX_PDF_BYTES, r.media.MAX_IMAGE_BYTES, r.media.MAX_TEXT_BYTES]}))", linux]
         let pipe = Pipe()
         probe.standardOutput = pipe
         probe.standardError = FileHandle.nullDevice
@@ -1610,6 +1659,10 @@ if (modeFlag("--translate-selftest") != nil) {
         check(!pyLanguages.isEmpty && Dictionary(uniqueKeysWithValues: Translate.languages.map { ($0.code, $0.name) }) == pyLanguages,
               "zoznam jazykov v appke sa zhoduje s jadrom (linux/rsc_translate.py)")
         check(!pyExtensions.isEmpty && Translate.extensions == pyExtensions, "zoznam prípon v appke sa zhoduje s jadrom")
+        let pyMedia = ((info?["m"] as? [[String]]) ?? []).map { Set($0.map { String($0.dropFirst()) }) }
+        check(pyMedia.count == 3 && pyMedia[0] == Translate.filmExtensions && pyMedia[1] == Translate.pdfExtensions && pyMedia[2] == Translate.imageExtensions, "prípony filmov, PDF a obrázkov sa zhodujú s jadrom")
+        let pyLimits = (info?["p"] as? [NSNumber])?.map { $0.int64Value } ?? []
+        check(pyLimits == [Int64(Translate.maxPages), Translate.maxPDFBytes, Translate.maxImageBytes, Int64(Translate.maxTextBytes)], "stropy dokumentov sa zhodujú s jadrom")
 
         // Skutočný rscc translate-serve: stav (podľa toho, či Ollama beží), zlé požiadavky, uložený stav bez súboru.
         let file = base + "/real.txt"
@@ -1659,6 +1712,14 @@ if (modeFlag("--translate-selftest") != nil) {
             spin(10) { events.count >= 2 }
             check(events.contains { if case .error = $0 { return true } else { return false } } && events.contains(.saved(path: file, target: "sk", done: 0, total: 0, tag: 1))
                   && ((try? fm.contentsOfDirectory(atPath: target)) ?? ["x"]).isEmpty, "rscc translate-serve: odkaz namiesto priečinka so stavmi sa odmietne")
+            // Titulkové stopy: súbor, čo nie je film, dá správu (nie pád); neplatná stopa a pages_file sú zlé požiadavky.
+            events.removeAll()
+            c.send(["cmd": "tracks", "path": file, "tag": 5])
+            c.send(["cmd": "start", "path": file, "target": "sk", "track": 9999])
+            c.send(["cmd": "start", "path": file, "target": "sk", "pages_file": base + "/state/translate/notes.txt"])
+            spin(15) { events.count >= 3 }
+            check(events.contains { if case .tracks(_, 5, let list, _, let message) = $0 { return list.isEmpty && !message.isEmpty } else { return false } }
+                  && events.filter { if case .error = $0 { return true } else { return false } }.count == 2, "rscc translate-serve: tracks pri súbore, čo nie je film, a zlé požiadavky track a pages_file")
             c.close()
             spin(3) { !c.isRunning }
             check(!c.isRunning, "rscc translate-serve skončí po quit")
@@ -1722,6 +1783,48 @@ if (modeFlag("--translate-selftest") != nil) {
     let starts = requests.filter { ($0["cmd"] as? String) == "start" }
     check(starts.count == 2 && (starts[0]["path"] as? String) == base + "/quick.txt" && (starts[1]["path"] as? String) == base + "/slow.txt"
           && starts.allSatisfy { ($0["model"] as? String) == "translategemma:4b" && ($0["target"] as? String) == "sk" && ($0["resume"] as? Bool) == false }, "motor dostal požiadavky start len pre 2 súbory (tretí sa nikdy nespustil)")
+    // PDF: appka text prečíta sama (PDFKit) a jadro dostane len súbor so stranami; film: požiadavka nesie stopu.
+    let pdfPath = base + "/doc.pdf"
+    var mediaBox = CGRect(x: 0, y: 0, width: 400, height: 300)
+    if let pdfContext = CGContext(URL(fileURLWithPath: pdfPath) as CFURL, mediaBox: &mediaBox, nil) {
+        pdfContext.beginPDFPage(nil)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: pdfContext, flipped: false)
+        NSString(string: "Hello there, this is the first page of the contract.").draw(at: NSPoint(x: 20, y: 150), withAttributes: [.font: NSFont.systemFont(ofSize: 12)])
+        NSGraphicsContext.restoreGraphicsState()
+        pdfContext.endPDFPage()
+        pdfContext.closePDF()
+    }
+    if let pages = try? QuickActions.documentPages(pdfPath, limits: true), pages.count == 1 {
+        check(pages[0].contains("Hello there"), "PDF: text strany sa prečíta z textovej vrstvy")
+    } else { check(false, "PDF sa nepodarilo prečítať") }
+    try? Data(count: 10).write(to: URL(fileURLWithPath: base + "/bad.pdf"))
+    check((try? QuickActions.documentPages(base + "/bad.pdf", limits: true)) == nil, "PDF: poškodený súbor sa odmietne")
+    check((try? QuickActions.documentPages(pdfPath, limits: true, cancelled: { true })) == nil, "PDF: zrušenie sa overí pred každou stranou")
+    try? FileManager.default.removeItem(atPath: log)
+    let docTasksBefore = ShredTasks.all.count
+    controller.enqueue(paths: [pdfPath], options: TranslateOptions(target: "sk", source: nil, tone: nil, model: "translategemma:4b")) { _ in }
+    let docTask = ShredTasks.all.dropFirst(docTasksBefore).first
+    spin(15) { (try? String(contentsOfFile: log, encoding: .utf8))?.contains("pages_file") == true }
+    let docRequests = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    let pagesPath = docRequests.first?["pages_file"] as? String ?? ""
+    let pagesText = (try? String(contentsOfFile: pagesPath, encoding: .utf8)) ?? ""
+    check((docRequests.first?["path"] as? String) == pdfPath && pagesPath.contains("/translate/extract-") && pagesText.contains("Hello there") && pagesText.hasSuffix("\u{0C}"),
+          "PDF: motor dostane pages_file s textom strán (appka ho prečítala sama)")
+    docTask?.cancel()
+    spin(10) { !(docTask?.isActive ?? false) }
+    try? fm.removeItem(atPath: pagesPath)
+    try? FileManager.default.removeItem(atPath: log)
+    var filmOpts = TranslateOptions(target: "sk", source: nil, tone: nil, model: "translategemma:4b")
+    filmOpts.tracks = [base + "/Film.mkv": 4]
+    let filmTasksBefore = ShredTasks.all.count
+    controller.enqueue(paths: [base + "/Film.mkv"], options: filmOpts) { _ in }
+    let filmTask = ShredTasks.all.dropFirst(filmTasksBefore).first
+    spin(15) { (try? String(contentsOfFile: log, encoding: .utf8))?.contains("Film.mkv") == true }
+    let filmRequests = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    check((filmRequests.first?["track"] as? Int) == 4 && filmRequests.first?["pages_file"] == nil, "film: motor dostane stopu a žiadny pages_file")
+    filmTask?.cancel()
+    spin(10) { !(filmTask?.isActive ?? false) }
     ShredTasks.removeFinished()
     exit(failed == 0 ? 0 : 1)
 }
