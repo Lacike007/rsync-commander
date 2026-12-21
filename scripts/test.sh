@@ -191,6 +191,7 @@ check "panel sa obnoví sám pri zmene v priečinku (--watch-selftest)" "$BIN" -
 check "informácie o súbore: práva, Quick Look, ffprobe, počítanie priečinka (--info-selftest)" "$BIN" --info-selftest
 check "posielanie do TV: klient JSON riadkov proti falošnému motoru, nepriateľské riadky, zabitie podprocesu, výber a snímky (--cast-selftest)" "$BIN" --cast-selftest
 check "preklad súborov v appke: udalosti, mená, zhoda s jadrom, fronta, Stop, skutočný rscc translate-serve (--translate-selftest)" "$BIN" --translate-selftest
+check "cloudové úložisko v appke: adresy cloud://, udalosti, odmietnutia, fronta a Stop, skutočný rscc cloud-serve a rclone (--cloud-selftest)" "$BIN" --cloud-selftest
 optional "Kľúčenka (--keychain-selftest)" "$BIN" --keychain-selftest
 optional "vydávanie hesla (--askpass-selftest)" "$BIN" --askpass-selftest
 

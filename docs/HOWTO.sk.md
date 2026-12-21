@@ -1477,7 +1477,9 @@ Rsync Commander vie pracovať s cloudovými úložiskami cez [rclone](https://rc
 
 Appka má **vlastnú konfiguráciu rclone**, oddelenú od vášho `rclone.conf`. Je zašifrovaná rclone; náhodné heslo k nej je v kľúčenke systému (Kľúčenka, Secret Service, Správca poverení) a rclone ho dostane len v prostredí potomka, nikdy v argumentoch ani v logu. Prihlasujete sa vždy vy sami, v prehliadači: appka heslo nevidí. Aplikácie s AI pripojené cez `rscc mcp` do cloudu nemajú prístup.
 
-### V okne (Linux a Windows)
+### V okne (Linux, Windows a macOS)
+
+Na Macu je to isté okno v ponuke **Panel → Cloudové úložisko…** (vedľa *Pripojiť sa k serveru…*); na Linuxe a vo Windows je to **Súbor → Cloudové úložisko…**. V appke pre Mac má panel v cloude aj vlastnú ponuku pravého tlačidla (Otvoriť, Kopírovať do druhého panela (F5), Nový priečinok, Premenovať, Zmazať, Obnoviť), polia s tajomstvom sú zakryté a po odoslaní sa vyprázdnia a ukončenie appky počas prenosu do cloudu sa najprv opýta a potom rclone čisto zastaví. Ak rclone chýba, **Panel → Cloudové úložisko…** to vysvetlí a okno **Pomocné nástroje** ukazuje rclone s verziou a tlačidlom **Aktualizovať**.
 
 **Súbor → Cloudové úložisko…** ukáže nastavené úložiská (názov a služba). **Pridať…** sa opýta na službu (S3, OneDrive, Dropbox, Google Drive, Proton Drive – posledná je označená ako *experimentálne*), na **názov** úložiska a na údaje služby:
 

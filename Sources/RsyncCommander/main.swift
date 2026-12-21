@@ -1554,6 +1554,366 @@ if (modeFlag("--translate-selftest") != nil) {
     ShredTasks.removeFinished()
     exit(failed == 0 ? 0 : 1)
 }
+// Cloudové úložisko (rclone): adresy cloud://, overenie udalostí, odmietnutia, fronta a Stop proti falošnému jadru, skutočný
+// `rscc cloud-serve` a (ak existuje skutočný rclone) celý okruh proti vlastnému S3 serveru rclone na 127.0.0.1: --cloud-selftest
+if (modeFlag("--cloud-selftest") != nil) {
+    _ = NSApplication.shared
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    func spin(_ seconds: Double, until: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !until() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    }
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent("rsc-cloud-ui-test-\(Platform.pid)").path
+    try? fm.createDirectory(atPath: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    defer { try? fm.removeItem(atPath: base) }
+
+    // Adresy cloud://MENO/cesta.
+    check(CloudAddress.parse("cloud://mys3/a/b.txt")?.name == "mys3" && CloudAddress.parse("cloud://mys3/a/b.txt")?.path == "a/b.txt", "adresa: meno a cesta")
+    check(CloudAddress.parse("cloud://mys3")?.path == "" && CloudAddress.parse("cloud://mys3/")?.path == "" && CloudAddress.parse("CLOUD://mys3/x")?.path == "x", "adresa: koreň, veľké písmená schémy")
+    for bad in ["cloud://", "cloud:///x", "cloud://../x", "cloud://NAME/../..", "cloud://mys3/../x", "cloud://mys3/a/../../b", "cloud://a/x", "cloud://-evil/x",
+                "cloud://my s3/x", "cloud://mys3/a\u{0}b", "cloud://mys3/a\u{202E}b", "cloud://my:s3/x", "cloud://" + String(repeating: "a", count: 40) + "/x",
+                "cloud://mys3/" + String(repeating: "a", count: 5000), "/tmp/cloud://mys3", "cloud:/mys3/x", ""] {
+        if CloudAddress.parse(bad) != nil { check(false, "adresa sa musí odmietnuť: \(bad.prefix(40).debugDescription)") }
+    }
+    check(["cloud://", "cloud://../x", "cloud://NAME/../..", "cloud://a/x", "cloud://-evil/x", "cloud://mys3/a\u{0}b"].allSatisfy { CloudAddress.parse($0) == nil },
+          "adresa: prázdne meno, „..“, krátke meno, meno s pomlčkou na začiatku a riadiace znaky sa odmietnu")
+    check(CloudAddress.format("mys3", "a/./b//c") == "cloud://mys3/a/b/c" && CloudAddress.format("mys3", "") == "cloud://mys3/" && CloudAddress.format("mys3", "../x") == nil && CloudAddress.format("x", "") == nil,
+          "adresa: zloženie a normalizácia")
+    check(CloudAddress.parent("cloud://mys3/a/b") == "cloud://mys3/a" && CloudAddress.parent("cloud://mys3/a") == "cloud://mys3/" && CloudAddress.parent("cloud://mys3/") == nil
+          && CloudAddress.leaf("cloud://mys3/a/b.txt") == "b.txt" && CloudAddress.child("cloud://mys3/a", "b") == "cloud://mys3/a/b" && CloudAddress.child("cloud://mys3/a", "x/y") == nil
+          && CloudAddress.child("cloud://mys3/a", "..") == nil && CloudAddress.child("cloud://mys3/", "x") == "cloud://mys3/x", "adresa: rodič, názov, potomok (názov s lomkou alebo „..“ sa odmietne)")
+    let shown = CloudAddress.display("a\u{202E}b\u{0}c\u{1B}[31m\u{200B}" + String(repeating: "x", count: 300), limit: 40)
+    check(shown.count <= 40 && shown.hasPrefix("abc") && !shown.unicodeScalars.contains { $0.value < 32 || $0.value == 0x202E || $0.value == 0x200B || $0.value == 0x1B }, "zobrazený text: bez riadiacich a obojsmerných znakov, skrátený")
+    check(Cloud.nameProblem("ab", existing: []) == nil && Cloud.nameProblem("a", existing: []) != nil && Cloud.nameProblem("My-S3", existing: ["my-s3"]) != nil && Cloud.nameProblem("x:y", existing: []) != nil
+          && Cloud.suggestName(service: "onedrive", existing: ["onedrive"]) == "onedrive-2" && Cloud.suggestName(service: "drive", existing: []) == "gdrive", "názov úložiska: overenie a predvolený názov")
+    check(Cloud.isLocalAuthURL("http://127.0.0.1:53682/auth?state=abc") && Cloud.isLocalAuthURL("http://localhost:53682/auth") && !Cloud.isLocalAuthURL("https://evil.example/auth")
+          && !Cloud.isLocalAuthURL("http://127.0.0.1.evil.com/auth") && !Cloud.isLocalAuthURL("http://127.0.0.1:53682/x") && !Cloud.isLocalAuthURL("file:///etc/passwd")
+          && !Cloud.isLocalAuthURL("http://127.0.0.1:53682/auth\nx") && !Cloud.isLocalAuthURL("javascript:alert(1)"), "odkaz na prihlásenie: len lokálny rclone")
+
+    // cloud:// nikdy nie je server ani miestna cesta.
+    check(!RsyncCommand.isRemote("cloud://mys3/a") && RemoteLocation("cloud://mys3/a") == nil && RsyncCommand.isSafeExternalPath("cloud://mys3/a") && !RsyncCommand.isSafeExternalPath("cloud://../x"),
+          "cloud://: nie je vzdialená cesta (ssh), bezpečná je len platná adresa")
+    check(RsyncCommand.remoteProblem(in: ["/tmp/a", "cloud://mys3/x"]) != nil && RsyncCommand.remoteProblem(in: ["cloud://mys3/x", "/tmp"]) != nil && RsyncCommand.remoteProblem(in: ["/tmp/a", "/tmp/b"]) == nil,
+          "cloud:// v rsync úlohe sa odmietne")
+    var jobOptions = JobOptions()
+    jobOptions.sources = ["/tmp/a"]
+    jobOptions.destination = "cloud://mys3/x"
+    let job = RsyncJob(options: jobOptions, tool: RsyncTool.current)
+    job.start()
+    check({ if case .failed = job.state { return true } else { return false } }(), "RsyncJob s cloud:// cieľom skončí chybou bez spustenia")
+    check(PaneHome.availability("cloud://mys3/x", networkRoot: { _ in nil }, isMountPoint: { _ in true }, isDirectory: { _ in true }) == .absent, "cloud:// sa po štarte neobnovuje")
+    check(Keychain.isServerAccount("user@host") && !Keychain.isServerAccount(Keychain.cloudConfigAccount) && !Keychain.isServerAccount("ai-api:x") && Keychain.cloudConfigAccount == "cloud-rclone-config",
+          "Kľúčenka: „zmazať všetky heslá serverov“ nezmaže heslo ku konfigurácii cloudu")
+    check(CloudRefusal.move != CloudRefusal.mirror && !CloudRefusal.between.isEmpty && !CloudRefusal.feature.isEmpty && !CloudRefusal.scheduled.isEmpty && !CloudRefusal.openFile.isEmpty,
+          "odmietnutia: každé má vlastnú vetu")
+
+    // Overenie udalostí z jadra (nepriateľské vstupy).
+    let hostileList = CloudEvent.from("listing", ["id": 4, "entries": [["name": "ok.txt", "dir": false, "size": 5, "mtime": "2026-01-02T03:04:05Z"], ["name": "..", "dir": true], ["name": "a/b"], ["name": ""],
+                                                                    ["name": "ev\u{202E}il"], ["name": "ctl\u{1B}x"], ["name": 5], ["name": "neg", "size": -3], ["name": "big", "size": 1e30], ["name": "dir", "dir": true, "size": 9], "x", ["name": "bool", "dir": "yes"]],
+                                          "skipped": -1, "truncated": "x"])
+    if case .listing(let id, let entries, let skipped, let truncated)? = hostileList {
+        check(id == 4 && entries.map(\.name) == ["ok.txt", "neg", "big", "dir", "bool"] && entries[0].size == 5 && entries[1].size == nil && entries[2].size == nil && entries[3].isDir && entries[3].size == nil && !entries[4].isDir
+              && skipped == 0 && !truncated, "udalosť listing: zlé názvy (.., lomka, riadiace, bidi), zlé typy a rozsahy sa zahodia")
+    } else { check(false, "udalosť listing sa nerozpoznala") }
+    check(CloudEvent.from("progress", ["id": 1, "bytes": 99, "total": 10, "speed": 1e99, "eta": -3, "current": "a\u{0}b\u{202E}"]) == .progress(id: 1, bytes: 10, total: 10, speed: 1e13, eta: nil, current: "ab"), "udalosť progress: hotové najviac celkom, rýchlosť obmedzená")
+    check(CloudEvent.from("progress", ["id": "x", "bytes": "y", "total": [1]]) == .progress(id: 0, bytes: 0, total: 0, speed: 0, eta: nil, current: ""), "udalosť progress: zlé typy")
+    check(CloudEvent.from("auth_url", ["id": 1, "url": "https://evil.example/auth"]) == nil && CloudEvent.from("auth_url", ["id": 1, "url": "http://127.0.0.1:55/auth?x=1", "rclone_opens": true]) == .authURL(id: 1, url: "http://127.0.0.1:55/auth?x=1", rcloneOpens: true),
+          "udalosť auth_url: cudzí odkaz sa zahodí")
+    check(CloudEvent.from("finished", ["id": 2, "bytes": 5, "files": 1, "verify": ["state": "evil", "detail": "x"]]) == .finished(id: 2, bytes: 5, files: 1, verify: nil)
+          && CloudEvent.from("finished", ["id": 2, "bytes": 5, "files": 1, "verify": ["state": "verified", "detail": "d\u{7}"]]) == .finished(id: 2, bytes: 5, files: 1, verify: CloudVerify(state: "verified", detail: "d")), "udalosť finished: neznámy stav overenia sa zahodí")
+    check(CloudEvent.from("failed", ["id": 3, "cancelled": 1, "message": "m\u{1B}[31m"]) == .failed(id: 3, cancelled: false, message: "m[31m") && CloudEvent.from("mystery", [:]) == nil && CloudEvent.from("error", ["message": "x\u{0}"]) == .error("x"),
+          "udalosti failed, neznáma a error")
+    if case .question(_, let q)? = CloudEvent.from("question", ["id": 1, "qid": 7, "name": "drive_id", "text": "Vyber", "type": "string", "default": "d\u{1B}", "exclusive": true,
+                                                              "options": [["value": "ok", "help": "h"], ["value": "bad\nvalue"], ["value": String(repeating: "v", count: 400)], 5]]) {
+        check(q.qid == 7 && q.defaultValue == "" && q.exclusive && q.options == [.init(value: "ok", help: "h")], "udalosť question: hodnoty s riadiacimi znakmi alebo príliš dlhé sa vynechajú")
+    } else { check(false, "udalosť question sa nerozpoznala") }
+    check(CloudEvent.from("question", ["id": 1, "qid": "x"]) == nil, "udalosť question: bez čísla otázky sa zahodí")
+    let st = CloudStatus.self
+    _ = st
+    if case .status(let s)? = CloudEvent.from("status", ["rclone": ["found": true, "path": "/x/rclone", "version": "1.76.1", "too_old": "yes", "minimum": "1.65", "untrusted": true, "message": "m\u{0}"],
+                                                         "remotes": [["name": "mys3", "type": "s3", "service": "s3"], ["name": "bad name", "type": "s3"], 5], "services": [["id": "s3", "label": "S3", "kind": "keys", "experimental": false], ["id": "x"]]]) {
+        check(s.found && s.untrusted && !s.tooOld && !s.isReady && s.remotes.map(\.name) == ["mys3"], "udalosť status: nedôveryhodný rclone nie je pripravený, zlé názvy úložísk sa zahodia")
+    } else { check(false, "udalosť status sa nerozpoznala") }
+    check(Cloud.verifySummary(["verified", "verified"]).state == "verified" && Cloud.verifySummary(["verified", "size_only"]).state == "size_only" && Cloud.verifySummary(["verified", "mismatch"]).state == "mismatch"
+          && Cloud.verifySummary(["error"]).state == "error" && Cloud.verifySummary([]).state == "none", "súhrn overenia")
+
+    guard let python = TerminalCommand.python() else {
+        print("preskočené: bez Pythonu 3 sa nedá skúsiť jadro ani falošný motor")
+        exit(failed == 0 ? 0 : 1)
+    }
+    var root = ProcessInfo.processInfo.environment["RSC_ROOT"] ?? ""
+    if root.isEmpty || !fm.fileExists(atPath: root + "/linux/rscc.py") {
+        root = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
+    }
+    if !fm.fileExists(atPath: root + "/linux/rscc.py") { root = fm.currentDirectoryPath }
+    let linux = root + "/linux"
+    guard fm.fileExists(atPath: linux + "/rscc.py") else {
+        print("preskočené: linux/rscc.py sa nenašiel (RSC_ROOT)")
+        exit(failed == 0 ? 0 : 1)
+    }
+    // Zhoda zoznamu služieb s jadrom.
+    func pythonOutput(_ code: String) -> String {
+        let probe = Process()
+        probe.executableURL = URL(fileURLWithPath: python)
+        probe.arguments = ["-I", "-c", code, linux]
+        let pipe = Pipe()
+        probe.standardOutput = pipe
+        probe.standardError = FileHandle.nullDevice
+        try? probe.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        probe.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
+    }
+    let pyServices = (try? JSONSerialization.jsonObject(with: Data(pythonOutput("import sys, json; sys.path.insert(0, sys.argv[1]); import rsc_cloud as r; print(json.dumps([list(r.SERVICES), list(r.S3_PROVIDERS)]))").utf8))) as? [[String]]
+    check(pyServices?.count == 2 && pyServices?[0] == Cloud.knownServices && pyServices?[1] == Cloud.s3Providers, "zoznam služieb a poskytovateľov S3 v appke sa zhoduje s jadrom (linux/rsc_cloud.py)")
+
+    // Falošné jadro: stav, výpis, zrušenie výpisu, prenos s priebehom, Stop prenosu.
+    let log = base + "/requests.log"
+    let script = base + "/fake_cloud.py"
+    let fake = """
+    import sys, json, time
+    def out(o):
+        sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+    log = open(sys.argv[1], "a")
+    hung = {}
+    for line in sys.stdin:
+        log.write(line); log.flush()
+        req = json.loads(line)
+        cmd, i = req.get("cmd"), req.get("id")
+        if cmd == "status":
+            out({"event": "status", "rclone": {"found": True, "path": "/fake/rclone", "version": "1.76.1", "too_old": False, "minimum": "1.65", "untrusted": False},
+                 "remotes": [{"name": "fake1", "type": "s3", "service": "s3"}], "services": [{"id": "s3", "label": "S3", "kind": "keys", "experimental": False}]})
+        elif cmd == "ls":
+            if req.get("path") == "slow":
+                hung[i] = True
+            elif req.get("path") == "big":
+                out({"event": "listing", "id": i, "remote": req["remote"], "path": "big", "entries": [{"name": "n%d" % k, "dir": False, "size": k, "mtime": None} for k in range(40000)], "skipped": 0, "truncated": False})
+            else:
+                out({"event": "listing", "id": i, "remote": req["remote"], "path": req.get("path", ""), "entries": [{"name": "a.txt", "dir": False, "size": 3, "mtime": None}, {"name": "d", "dir": True, "size": None, "mtime": None}], "skipped": 0, "truncated": False})
+        elif cmd == "copy":
+            out({"event": "progress", "id": i, "bytes": 5, "total": 10, "speed": 1.0, "eta": 5, "files": 0, "total_files": 1, "current": "x"})
+            if "hang" in (req.get("local", "") + req.get("path", "")):
+                hung[i] = True
+            else:
+                out({"event": "finished", "id": i, "bytes": 10, "files": 1, "verify": {"state": "verified", "detail": ""}})
+        elif cmd == "mkdir":
+            out({"event": "done", "id": i, "op": "mkdir"})
+        elif cmd == "stop":
+            if req.get("id") in hung:
+                out({"event": "failed", "id": req["id"], "cancelled": True, "message": "Zrušené."})
+                del hung[req["id"]]
+        elif cmd == "quit":
+            break
+    """
+    try? fake.write(toFile: script, atomically: true, encoding: .utf8)
+    CloudConnection.testCommand = (python, ["-I", script, log])
+    let controller = CloudController.shared
+    var status: CloudStatus?
+    controller.refresh(force: true) { status = $0 }
+    spin(15) { status != nil }
+    check(status?.isReady == true && status?.remotes.map(\.name) == ["fake1"] && status?.version == "1.76.1", "falošné jadro: stav rclone a zoznam úložísk")
+    var listed: [String] = []
+    controller.list(address: "cloud://fake1/x") { if case .success(let r) = $0 { listed = r.entries.map(\.name) } }
+    spin(10) { !listed.isEmpty }
+    check(listed == ["a.txt", "d"], "falošné jadro: výpis priečinka")
+    var badResult: CloudFailure?
+    controller.list(address: "cloud://../x") { if case .failure(let f) = $0 { badResult = f } }
+    spin(5) { badResult != nil }
+    check(badResult != nil, "výpis zlej adresy sa jadru nikdy nepošle")
+    var slowSuccess = false, slowCancelled = false
+    let slow = controller.list(address: "cloud://fake1/slow") { if case .success = $0 { slowSuccess = true } else if case .failure(let f) = $0 { slowCancelled = f.cancelled } }
+    spin(1) { false }
+    slow.cancel()
+    spin(5) { slowCancelled }
+    check(!slowSuccess && slowCancelled, "zrušený výpis: jadro dostane stop a výpis skončí ako zrušený (nie ako chyba)")
+    var bigCount = -1
+    controller.list(address: "cloud://fake1/big") { if case .success(let r) = $0 { bigCount = r.entries.count } }
+    spin(15) { bigCount >= 0 }
+    check(bigCount == 40000, "veľký výpis (jeden dlhý riadok) sa nestratí")
+    var made: String?? = .none
+    controller.perform(["cmd": "mkdir", "remote": "fake1", "path": "q"]) { made = .some($0) }
+    spin(5) { made != nil }
+    check(made == .some(nil), "falošné jadro: mkdir")
+
+    // Prenos: dva súbory, jeden riadok v Prenosoch, priebeh, výsledok; druhý prenos naraz sa odmietne.
+    let src1 = base + "/one.txt", src2 = base + "/two.txt", hang = base + "/hang.txt"
+    for f in [src1, src2, hang] { try? "data".write(toFile: f, atomically: true, encoding: .utf8) }
+    let before = ShredTasks.all.count
+    var outcome: CloudTransferOutcome?
+    let task = controller.startTransfer(direction: "up", items: [src1, src2], destination: "cloud://fake1/dest", overwrite: false) { outcome = $0 }
+    check(task != nil && task!.isCloud && task!.isQuick && ShredTasks.all.count == before + 1 && controller.hasTransfer, "prenos: jeden riadok v Prenosoch")
+    check(controller.startTransfer(direction: "up", items: [src1], destination: "cloud://fake1/dest", overwrite: false, done: { _ in }) == nil && ShredTasks.all.count == before + 1, "druhý prenos naraz sa odmietne")
+    check(controller.startTransfer(direction: "up", items: [src1], destination: "cloud://../x", overwrite: false, done: { _ in }) == nil, "prenos so zlou adresou sa nespustí")
+    spin(15) { outcome != nil }
+    check(outcome?.ok == true && outcome?.verify == "verified" && (outcome?.text ?? "").hasPrefix(L("Skopírované: 2")) && (outcome?.text ?? "").contains(L("overené kontrolným súčtom")) && !controller.hasTransfer,
+          "prenos: výsledok s textom o overení (\(outcome?.text ?? "-"))")
+    // Stop bežiaceho prenosu: rozpracovaná položka sa zruší, ďalšie sa nespustia.
+    outcome = nil
+    let task2 = controller.startTransfer(direction: "up", items: [hang, src1], destination: "cloud://fake1/dest", overwrite: false) { outcome = $0 }
+    spin(10) { (task2?.note ?? "").contains("5 B") || (task2?.note ?? "").contains("5 bajt") || (task2?.note ?? "").contains("%") }
+    check((task2?.note ?? "").contains("%") && task2?.isActive == true, "prenos: riadok ukazuje bajty a percentá (\(task2?.note ?? "-"))")
+    task2?.cancel()
+    spin(10) { outcome != nil }
+    check(outcome?.cancelled == true && outcome?.ok == false && !controller.hasTransfer, "Stop prenosu: skončí ako zrušený")
+    let sent = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    let copies = sent.filter { ($0["cmd"] as? String) == "copy" }
+    check(copies.count == 3 && copies.allSatisfy { ($0["verify"] as? Bool) == true } && (copies.last?["local"] as? String) == hang,
+          "falošné jadro dostalo len požiadavky copy po jednej (po Stop sa druhá položka nespustila)")
+    check(!sent.contains { ($0["path"] as? String)?.hasPrefix("cloud://") == true }, "jadru nikdy nejde adresa cloud://… ako cesta")
+    ShredTasks.removeFinished()
+    controller.shutdownForQuit()
+    spin(5) { !controller.isConnected }
+    check(!controller.isConnected, "ukončenie: jadro skončí")
+
+    // Skutočný `rscc cloud-serve` s dočasným HOME (bez rclone): stav a zlé požiadavky.
+    let home = base + "/home"
+    try? fm.createDirectory(atPath: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    CloudConnection.testCommand = (python, ["-I", linux + "/rscc.py", "cloud-serve"])
+    CloudConnection.testEnvironment = ["HOME": home, "PATH": "/usr/bin:/bin", "RSCC_CLOUD_PASS": "selftest-password-not-secret", "RSYNCCOMMANDER_LANG": "en"]
+    var realStatus: CloudStatus?
+    controller.refresh(force: true) { realStatus = $0 }
+    spin(30) { realStatus != nil }
+    let rcloneHere = realStatus?.found == true
+    check(realStatus != nil && realStatus?.engineProblem == nil && realStatus?.services.map(\.id) == Cloud.knownServices, "rscc cloud-serve: stav (rclone \(rcloneHere ? "je" : "nie je") v PATH) a zoznam služieb")
+    var rejected: String?
+    controller.perform(["cmd": "delete", "remote": "nothere", "path": "a", "dir": false]) { rejected = $0 ?? "" }
+    spin(15) { rejected != nil }
+    check(rejected != nil && rejected != "", "rscc cloud-serve: zmazanie bez potvrdenia alebo bez úložiska zlyhá")
+    var rejected2: String?
+    controller.perform(["cmd": "mkdir", "remote": "bad:name", "path": "x"]) { rejected2 = $0 ?? "" }
+    spin(15) { rejected2 != nil }
+    check(rejected2 != nil && rejected2 != "", "rscc cloud-serve: zlé meno úložiska zlyhá, jadro žije")
+    check(controller.isConnected, "rscc cloud-serve po zlých požiadavkách stále beží")
+    controller.shutdownForQuit()
+    spin(10) { !controller.isConnected }
+
+    // Skutočný rclone: celý okruh proti `rclone serve s3` na 127.0.0.1 (kľúče sú len pre tento test, konfigurácia v dočasnom HOME).
+    var rcloneBinary = ProcessInfo.processInfo.environment["RSC_TEST_RCLONE"] ?? ""
+    if rcloneBinary.isEmpty || !fm.isExecutableFile(atPath: rcloneBinary) {
+        rcloneBinary = ["/opt/homebrew/bin/rclone", "/usr/local/bin/rclone"].first { fm.isExecutableFile(atPath: $0) } ?? ""
+    }
+    if rcloneBinary.isEmpty {
+        print("preskočené: bez skutočného rclone (RSC_TEST_RCLONE) sa okruh proti S3 serveru neskúša")
+    } else {
+        let srvRoot = base + "/srv"
+        try? fm.createDirectory(atPath: srvRoot + "/bucket", withIntermediateDirectories: true)
+        let sock = socket(AF_INET, SOCK_STREAM, 0)
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        addr.sin_port = 0
+        _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(sock, $0, &len) } }
+        let port = UInt16(bigEndian: addr.sin_port)
+        close(sock)
+        let server = Process()
+        server.executableURL = URL(fileURLWithPath: rcloneBinary)
+        server.arguments = ["serve", "s3", srvRoot, "--addr", "127.0.0.1:\(port)", "--auth-key", "AKIATESTKEY,SecretTestKey123"]
+        server.standardOutput = FileHandle.nullDevice
+        server.standardError = FileHandle.nullDevice
+        server.standardInput = FileHandle.nullDevice
+        server.environment = ["HOME": home, "PATH": "/usr/bin:/bin"]
+        do { try server.run() } catch { check(false, "rclone serve s3 sa nespustil: \(error)") }
+        defer { if server.isRunning { kill(server.processIdentifier, SIGTERM) } }
+        spin(10) { false }
+        let rcloneDir = (rcloneBinary as NSString).deletingLastPathComponent
+        CloudConnection.testEnvironment = ["HOME": home, "PATH": rcloneDir + ":/usr/bin:/bin", "RSCC_CLOUD_PASS": "selftest-password-not-secret", "RSYNCCOMMANDER_LANG": "en"]
+        var live: CloudStatus?
+        controller.refresh(force: true) { live = $0 }
+        spin(30) { live != nil }
+        check(live?.found == true && live?.isReady == true, "skutočný rclone: nájdený a dôveryhodný (\(live?.version ?? "-"))")
+        if live?.isReady == true {
+            var addDone: (String?, Bool)?
+            var secretSeenInUI = false
+            _ = controller.add(["service": "s3", "name": "tests3", "provider": "Other", "access_key": "AKIATESTKEY", "secret_key": "SecretTestKey123", "endpoint": "http://127.0.0.1:\(port)", "region": ""],
+                               onAuthURL: { _, _ in }, onQuestion: { _ in }, completion: { addDone = ($0, $1) })
+            spin(60) { addDone != nil }
+            check(addDone?.0 == nil && addDone?.1 == false, "skutočný rclone: pridanie S3 úložiska (\(addDone?.0 ?? "ok"))")
+            var after: CloudStatus?
+            controller.refresh(force: true) { after = $0 }
+            spin(30) { after != nil }
+            check(after?.remotes.map(\.name) == ["tests3"], "skutočný rclone: úložisko je v zozname")
+            let configRaw = (try? Data(contentsOf: URL(fileURLWithPath: home + "/Library/Application Support/RsyncCommander/cloud/rclone.conf"))) ?? Data()
+            check(!String(decoding: configRaw, as: UTF8.self).contains("SecretTestKey123") && !String(decoding: configRaw, as: UTF8.self).contains("AKIATESTKEY"), "skutočný rclone: kľúče v konfigurácii nie sú čitateľné")
+            var root: [String] = []
+            controller.list(address: "cloud://tests3/") { if case .success(let r) = $0 { root = r.entries.map(\.name) } }
+            spin(30) { !root.isEmpty }
+            check(root == ["bucket"], "skutočný rclone: výpis koreňa (vedrá)")
+            var mk: String?? = .none
+            controller.perform(["cmd": "mkdir", "remote": "tests3", "path": "bucket/docs"]) { mk = .some($0) }
+            spin(30) { mk != nil }
+            check(mk == .some(nil), "skutočný rclone: nový priečinok")
+            let up = base + "/up"
+            try? fm.createDirectory(atPath: up + "/sub", withIntermediateDirectories: true)
+            let payload = String(repeating: "hello cloud ", count: 5000)
+            try? payload.write(toFile: up + "/a.txt", atomically: true, encoding: .utf8)
+            try? "b".write(toFile: up + "/sub/b.txt", atomically: true, encoding: .utf8)
+            try? "h".write(toFile: up + "/-dash:colon  x.txt", atomically: true, encoding: .utf8)
+            var upOutcome: CloudTransferOutcome?
+            controller.startTransfer(direction: "up", items: [up + "/a.txt", up + "/sub", up + "/-dash:colon  x.txt"], destination: "cloud://tests3/bucket/docs", overwrite: false) { upOutcome = $0 }
+            spin(120) { upOutcome != nil }
+            check(upOutcome?.ok == true && upOutcome?.verify == "verified", "skutočný rclone: nahratie súboru, priečinka a súboru s divným názvom, overené súčtom (\(upOutcome?.text ?? "-"))")
+            check(((try? String(contentsOfFile: srvRoot + "/bucket/docs/a.txt", encoding: .utf8)) ?? "") == payload && fm.fileExists(atPath: srvRoot + "/bucket/docs/sub/b.txt"), "skutočný rclone: súbory sú na serveri s rovnakým obsahom")
+            var exists: [String] = []
+            controller.existingTargets(direction: "up", items: [up + "/a.txt", up + "/new.txt"], remote: "tests3", destination: "cloud://tests3/bucket/docs") { if case .success(let r) = $0 { exists = r } }
+            spin(30) { !exists.isEmpty }
+            check(exists == ["a.txt"], "skutočný rclone: existujúce ciele sa nájdu pred kopírovaním")
+            let down = base + "/down"
+            try? fm.createDirectory(atPath: down, withIntermediateDirectories: true)
+            var downOutcome: CloudTransferOutcome?
+            controller.startTransfer(direction: "down", items: ["cloud://tests3/bucket/docs/a.txt", "cloud://tests3/bucket/docs/sub"], destination: down, overwrite: false) { downOutcome = $0 }
+            spin(120) { downOutcome != nil }
+            check(downOutcome?.ok == true && ((try? String(contentsOfFile: down + "/a.txt", encoding: .utf8)) ?? "") == payload && fm.fileExists(atPath: down + "/sub/b.txt"), "skutočný rclone: stiahnutie súboru a priečinka (\(downOutcome?.text ?? "-"))")
+            var rn: String?? = .none
+            controller.perform(["cmd": "rename", "remote": "tests3", "path": "bucket/docs/a.txt", "new_name": "renamed.txt"]) { rn = .some($0) }
+            spin(30) { rn != nil }
+            check(rn == .some(nil) && fm.fileExists(atPath: srvRoot + "/bucket/docs/renamed.txt"), "skutočný rclone: premenovanie")
+            var noConfirm: String?
+            controller.perform(["cmd": "delete", "remote": "tests3", "path": "bucket/docs/renamed.txt", "dir": false]) { noConfirm = $0 ?? "" }
+            spin(30) { noConfirm != nil }
+            check(noConfirm != nil && noConfirm != "" && fm.fileExists(atPath: srvRoot + "/bucket/docs/renamed.txt"), "skutočný rclone: zmazanie bez potvrdenia sa nevykoná")
+            var del: String?? = .none
+            controller.perform(["cmd": "delete", "remote": "tests3", "path": "bucket/docs/renamed.txt", "dir": false, "confirm": true]) { del = .some($0) }
+            spin(30) { del != nil }
+            var delDir: String?? = .none
+            controller.perform(["cmd": "delete", "remote": "tests3", "path": "bucket/docs/sub", "dir": true, "confirm": true]) { delDir = .some($0) }
+            spin(30) { delDir != nil }
+            check(del == .some(nil) && delDir == .some(nil) && !fm.fileExists(atPath: srvRoot + "/bucket/docs/renamed.txt") && !fm.fileExists(atPath: srvRoot + "/bucket/docs/sub/b.txt"), "skutočný rclone: zmazanie súboru a priečinka s potvrdením")
+            var rm: String?? = .none
+            controller.perform(["cmd": "remove", "remote": "tests3", "confirm": true]) { rm = .some($0) }
+            spin(30) { rm != nil }
+            var gone: CloudStatus?
+            controller.refresh(force: true) { gone = $0 }
+            spin(30) { gone != nil }
+            check(rm == .some(nil) && gone?.remotes.isEmpty == true, "skutočný rclone: odstránenie úložiska z appky")
+            _ = secretSeenInUI
+        }
+        // Po ukončení nesmie ostať žiadny osirelý rclone okrem servera, ktorý sme spustili my.
+        controller.shutdownForQuit()
+        spin(15) { !controller.isConnected }
+        let listing = Process()
+        listing.executableURL = URL(fileURLWithPath: "/bin/ps")
+        listing.arguments = ["-ax", "-o", "pid=,command="]
+        let pipe = Pipe()
+        listing.standardOutput = pipe
+        try? listing.run()
+        let psData = pipe.fileHandleForReading.readDataToEndOfFile()
+        listing.waitUntilExit()
+        let strays = String(decoding: psData, as: UTF8.self).split(separator: "\n").filter { $0.contains(home) && $0.contains("rclone") && !$0.contains("serve s3") }
+        check(strays.isEmpty, "po ukončení nezostal osirelý rclone (\(strays.count))")
+        kill(server.processIdentifier, SIGTERM)
+        server.waitUntilExit()
+    }
+    CloudConnection.testCommand = nil
+    CloudConnection.testEnvironment = [:]
+    exit(failed == 0 ? 0 : 1)
+}
 // Posielanie do TV: klient protokolu JSON riadkov proti falošnému podprocesu, výber a príprava položiek: --cast-selftest
 if (modeFlag("--cast-selftest") != nil) {
     _ = NSApplication.shared

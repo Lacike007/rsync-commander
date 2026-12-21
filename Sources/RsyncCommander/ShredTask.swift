@@ -29,6 +29,8 @@ final class ShredTask {
     var isMedia = false
     /// Rýchla akcia nad súbormi (PDF, obrázky, rozpoznanie textu…): ako `isMedia`, ale s vlastným textom pri ukončení appky.
     var isQuick = false
+    /// Prenos do cloudu alebo z cloudu (rclone): je aj `isMedia` a `isQuick`, ale pri ukončení appky má vlastnú otázku.
+    var isCloud = false
     /// Miestne cesty, na ktorých úloha pracuje (zdroje, priečinok): sieťový disk pod nimi sa nesmie vysunúť ani odpojiť.
     var paths: [String] = []
     /// Tlačidlo v riadku po skončení úlohy (napr. „Uložiť doterajší preklad…“ po zastavenom preklade); len hlavné vlákno.

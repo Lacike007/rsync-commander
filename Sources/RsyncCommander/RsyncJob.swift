@@ -211,6 +211,12 @@ final class RsyncJob {
             }
         }
 
+        // Cloudová adresa sa do rsync nikdy nedostane (ani cez uloženú úlohu, ani cez ssh).
+        if (options.sources + [options.destination]).contains(where: { CloudAddress.isCloud($0) }) {
+            finish(.failed(CloudRefusal.feature))
+            return
+        }
+
         // Posledná poistka pre úlohy, ktoré neprešli oknom (uložené úlohy, príkazový riadok).
         if options.viaSSH != true,
            let problem = RsyncCommand.remoteProblem(in: options.sources + [options.destination], tool: tool) {

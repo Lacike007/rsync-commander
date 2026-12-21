@@ -5873,11 +5873,20 @@ class CloudServe(CastServe):
         self.question_counter = 0
         self.transfer_busy = False
         self.guard = threading.Lock()
+        self.threads: set[threading.Thread] = set()
+
+    SHUTDOWN_WAIT = 12.0   # najviac toľko sekúnd sa čaká na zastavenie rclone (SIGTERM skupine, po 5 s SIGKILL)
 
     def shutdown(self) -> None:
+        """Koniec vstupu alebo SIGTERM: každá úloha dostane zrušenie a jadro počká, kým jej rclone nezastaví (inak by po skončení
+        jadra ostal rclone bežať sám – úlohy sú vlákna démona a skončili by spolu s procesom bez upratania skupiny procesov)."""
         with self.guard:
             for event in self.jobs.values():
                 event.set()
+            waiting = list(self.threads)
+        deadline = time.monotonic() + self.SHUTDOWN_WAIT
+        for thread in waiting:
+            thread.join(max(0.0, deadline - time.monotonic()))
 
     @staticmethod
     def job_id(request: dict) -> int:
@@ -5909,6 +5918,7 @@ class CloudServe(CastServe):
             return False
         number = self.job_id(request)
         cancel = threading.Event()
+        thread = threading.Thread(target=self.run_job, args=(cmd, action, request, number, cancel), daemon=True)
         with self.guard:
             if cmd == "copy":
                 if self.transfer_busy:
@@ -5916,7 +5926,8 @@ class CloudServe(CastServe):
                     return False
                 self.transfer_busy = True
             self.jobs[number] = cancel
-        threading.Thread(target=self.run_job, args=(cmd, action, request, number, cancel), daemon=True).start()
+            self.threads.add(thread)
+        thread.start()
         return False
 
     def run_job(self, cmd, action, request, number, cancel) -> None:
@@ -5932,6 +5943,7 @@ class CloudServe(CastServe):
         finally:
             with self.guard:
                 self.jobs.pop(number, None)
+                self.threads.discard(threading.current_thread())
                 if cmd == "copy":
                     self.transfer_busy = False
 
@@ -5956,7 +5968,7 @@ class CloudServe(CastServe):
 
     def do_ls(self, request, number, cancel) -> None:
         remote, path = self.text(request, "remote", 40), self.text(request, "path")
-        data = self.cloud.list_dir(remote, path)
+        data = self.cloud.list_dir(remote, path, cancel=cancel)
         self.emit({"event": "listing", "id": number, "remote": remote, "path": path, **data})
 
     def do_mkdir(self, request, number, cancel) -> None:
@@ -5974,7 +5986,7 @@ class CloudServe(CastServe):
         self.emit({"event": "done", "id": number, "op": "delete"})
 
     def do_about(self, request, number, cancel) -> None:
-        data = self.cloud.about(self.text(request, "remote", 40))
+        data = self.cloud.about(self.text(request, "remote", 40), cancel=cancel)
         self.emit({"event": "about", "id": number, "supported": data is not None,
                    **(data or {"total": None, "used": None, "free": None})})
 

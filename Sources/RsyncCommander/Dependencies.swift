@@ -102,6 +102,7 @@ enum Dependencies {
             // Ollama a model sú dve veci: program (appka ho nepribaľuje ani neinštaluje) a prekladový model.
             translateOllamaTool(brew: brew),
             translateModelTool(),
+            cloudTool(brew: brew),
             Tool(name: "Homebrew", purpose: L("inštalácia chýbajúcich nástrojov príkazom brew"),
                  found: brew, warning: nil, hint: "https://brew.sh"),
         ]
@@ -118,6 +119,21 @@ enum Dependencies {
         let found: String? = program.map { $0 + " · " + (running ? L("beží") : L("nebeží")) } ?? (running ? L("beží na tomto počítači") : nil)
         return Tool(name: "Ollama", purpose: purpose, found: found,
                     warning: found != nil && !running ? L("nebeží – spustite ju: ollama serve") : nil, hint: hint)
+    }
+
+    /// rclone (cloudové úložisko): voliteľný program, appka ho nepribaľuje. Stav sa zisťuje na pozadí cez jadro.
+    private static func cloudTool(brew: String?) -> Tool {
+        let purpose = L("cloudové úložisko (S3, OneDrive, Dropbox, Google Drive, Proton Drive; licencia MIT, appka ho nepribaľuje)")
+        let hint = brew != nil ? "brew install rclone" : "https://rclone.org/downloads/"
+        guard let status = CloudController.shared.statusPeek() else {
+            return Tool(name: "rclone", purpose: purpose, found: L("zisťujem…"), warning: nil, hint: hint)
+        }
+        guard status.found, let path = status.path else {
+            return Tool(name: "rclone", purpose: purpose, found: nil, warning: nil, hint: hint)
+        }
+        let warning: String? = status.untrusted ? L("nedôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)")
+            : status.tooOld ? L("príliš starý (treba aspoň \(status.minimum))") : nil
+        return Tool(name: "rclone", purpose: purpose, found: path + (status.version.map { " · " + $0 } ?? ""), warning: warning, hint: hint, path: path)
     }
 
     private static func translateModelTool() -> Tool {
@@ -137,6 +153,7 @@ enum Dependencies {
     /// „Skontrolovať znova“ ho otvorí nanovo s čerstvým stavom (Ollama a model sa najprv zistia nanovo).
     static func show() {
         _ = TranslateController.shared.statusPeek()   // stav Ollamy sa obnoví na pozadí
+        _ = CloudController.shared.statusPeek()       // rclone sa zistí na pozadí
         let base = baseTools()
         let alert = NSAlert()
         alert.messageText = L("Pomocné nástroje")
@@ -164,7 +181,9 @@ enum Dependencies {
         withExtendedLifetime(handlers) {}
         if answer == .alertSecondButtonReturn {
             // Ollama a model sa zisťujú podprocesom: najprv čerstvý stav, potom nové okno.
-            TranslateController.shared.refresh(force: true) { _ in show() }
+            TranslateController.shared.refresh(force: true) { _ in
+                CloudController.shared.refresh(force: true) { _ in show() }
+            }
         }
     }
 
@@ -245,7 +264,7 @@ enum Dependencies {
         defaults.set(true, forKey: "dependenciesShown")
         // Homebrew samotný nie je dôvod – stačí, keď chýba nástroj, ktorý appka využije.
         toolsInBackground { list in
-            if list.contains(where: { !$0.isFine && $0.name != "Homebrew" && $0.name != "Ollama" && $0.name != L("Prekladový model") }) { show() }
+            if list.contains(where: { !$0.isFine && $0.name != "Homebrew" && $0.name != "Ollama" && $0.name != "rclone" && $0.name != L("Prekladový model") }) { show() }
         }
     }
 }

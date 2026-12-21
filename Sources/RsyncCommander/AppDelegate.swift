@@ -219,6 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         RemoteEditor.shared.cleanUpOnQuit()
         CastController.shared.shutdownForQuit()
         TranslateController.shared.shutdownForQuit()
+        CloudController.shared.shutdownForQuit()
     }
 
     /// Zmaže zvyšky po minulých behoch v dočasnom priečinku: skripty pre Terminál, zoznamy pre rsync
@@ -289,8 +290,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
             questions.append {
                 NSApp.activate(ignoringOtherApps: true)
                 let alert = NSAlert()
-                alert.messageText = L("Rýchla akcia ešte beží")
-                alert.informativeText = L("Ak appku ukončíte teraz, rozrobená práca sa preruší: časť súborov ostane nespracovaná a môže ostať neúplný výsledok.")
+                let cloudOnly = quick.allSatisfy { $0.isCloud }
+                alert.messageText = cloudOnly ? L("Prenos do cloudu ešte beží") : L("Rýchla akcia ešte beží")
+                alert.informativeText = cloudOnly
+                    ? L("Ak appku ukončíte teraz, prenos sa preruší: časť súborov ostane neprenesená a v cieli môže ostať neúplný súbor.")
+                    : L("Ak appku ukončíte teraz, rozrobená práca sa preruší: časť súborov ostane nespracovaná a môže ostať neúplný výsledok.")
                 alert.addButton(withTitle: L("Počkať"))
                 alert.addButton(withTitle: L("Zrušiť a ukončiť"))
                 return alert.runKeyed() == .alertSecondButtonReturn
@@ -1261,6 +1265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let paneMenu = NSMenu(title: L("Panel"))
         // Rovnaké položky má okno na Linuxe a Windowse (tam v menu Súbor a Panel).
         paneMenu.addItem(command(L("Pripojiť sa k serveru…"), .connect, "k"))
+        paneMenu.addItem(command(L("Cloudové úložisko…"), .cloud))
         paneMenu.addItem(command(L("Zrušiť prístup medzi servermi…"), .forgetPair, ""))
         paneMenu.addItem(command(L("Otvoriť zoznam súborov…"), .openList, ""))
         paneMenu.addItem(command(L("Náhľad"), .preview, "y"))

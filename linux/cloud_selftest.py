@@ -1008,6 +1008,35 @@ runner.join(10)
 os.close(writer)
 canned(folder, "oauth", {})
 
+# koniec vstupu počas prenosu: jadro počká, kým sa rclone zastaví (inak by ostal bežať sám, keď jadro skončí)
+cloud_eof, folder_eof = new_cloud("serveeof")
+cloud_eof.add_s3("mys3", "Minio", "AK", "SK")
+canned(folder_eof, "copy", {"ticks": 600, "tick": 0.1})
+reader, writer = os.pipe()
+stdout4 = Out()
+server4 = rscc.CloudServe(os.fdopen(reader, "rb"), stdout4, engine, cloud_eof)
+runner = threading.Thread(target=server4.run, daemon=True)
+runner.start()
+os.write(writer, (json.dumps({"cmd": "copy", "id": 30, "direction": "up", "local": str(work / "plain.txt"), "remote": "mys3", "path": ""}) + "\n").encode())
+for _ in range(60):
+    if '"progress"' in stdout4.getvalue():
+        break
+    time.sleep(0.1)
+
+
+def fake_running(folder_path: Path) -> list[str]:
+    out = subprocess.run(["ps", "-axo", "pid,command"], capture_output=True, text=True).stdout
+    return [line for line in out.splitlines() if str(folder_path / "bin") in line and (" copyto " in line or " copy " in line)]
+
+
+check(bool(fake_running(folder_eof)), "serve: rclone počas prenosu beží")
+os.close(writer)   # koniec vstupu (appka skončila)
+runner.join(20)
+check(not runner.is_alive() and not fake_running(folder_eof) and not server4.jobs and not server4.threads,
+      "serve: po konci vstupu jadro skončí až po zastavení rclone (žiadny osirelý rclone)")
+check(any(json.loads(l).get("event") == "failed" and json.loads(l).get("id") == 30 and json.loads(l).get("cancelled") for l in stdout4.getvalue().splitlines()),
+      "serve: po konci vstupu je prenos hlásený ako zrušený")
+
 # CLI: tajomstvo nikdy ako argument; nastavenie zdrojov, výpis
 for bad in (["cloud", "add", "s3", "x1", "--provider", "Minio", "--access-key", "A", "--secret-key", "S"], ["cloud", "add", "s3", "x1", "--secret=S"],
             ["cloud", "add", "protondrive", "x1", "--user", "u", "--password", "p"]):

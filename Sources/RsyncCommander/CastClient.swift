@@ -63,6 +63,8 @@ struct CastStatus: Equatable {
 /// Rozdeľovač riadkov z rúry: riadok nad limit sa zahodí celý (aj jeho pokračovanie), nedôverčivé dáta nerastú bez hraníc.
 struct CastLineSplitter {
     static let maxLine = 1 << 20
+    /// Najdlhší povolený riadok tohto rozdeľovača (cloud: výpis veľkého priečinka je jeden riadok a môže mať niekoľko MiB).
+    var limit = CastLineSplitter.maxLine
     private var buffer = Data()
     private var skipping = false
     private(set) var dropped = 0
@@ -75,7 +77,7 @@ struct CastLineSplitter {
                 buffer.removeAll(keepingCapacity: true)
             } else if !skipping {
                 buffer.append(byte)
-                if buffer.count > Self.maxLine {
+                if buffer.count > limit {
                     skipping = true
                     dropped += 1
                     buffer.removeAll(keepingCapacity: false)
@@ -96,6 +98,8 @@ final class CastClient {
     /// typované spätné volania cast sa nepoužijú.
     var onRaw: ((String, [String: Any]) -> Void)?
     var onExit: (() -> Void)?
+    /// Riadok nad limitom sa zahodil (zavolá sa na hlavnom vlákne).
+    var onOverflow: (() -> Void)?
 
     private let executable: String
     private let arguments: [String]
@@ -104,6 +108,13 @@ final class CastClient {
     private let writeQueue = DispatchQueue(label: "rsc.cast.write")
     /// Premenné prostredia navyše pre podproces (napr. jazyk rozhrania).
     var extraEnvironment: [String: String] = [:]
+    /// Premenné, ktoré sa podprocesu z prostredia appky nepodajú.
+    var dropEnvironment: [String] = []
+    /// Najdlhší prijatý riadok (bajty); dlhší sa zahodí celý.
+    var maxLine: Int {
+        get { splitter.limit }
+        set { splitter.limit = newValue }
+    }
     private(set) var stopped = false
     private var splitter = CastLineSplitter()
 
@@ -134,6 +145,7 @@ final class CastClient {
         var env = ProcessInfo.processInfo.environment
         for key in env.keys where key.hasPrefix("PYTHON") { env.removeValue(forKey: key) }
         env["PYTHONUNBUFFERED"] = "1"
+        for key in dropEnvironment { env.removeValue(forKey: key) }
         for (key, value) in extraEnvironment { env[key] = value }
         p.environment = env
         outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
@@ -144,10 +156,13 @@ final class CastClient {
                 DispatchQueue.main.async { self.onExit?() }
                 return
             }
+            let before = self.splitter.dropped
+            let limit = self.splitter.limit
             for line in self.splitter.feed(data) {
-                guard let event = CastClient.parse(line) else { continue }
+                guard let event = CastClient.parse(line, limit: limit) else { continue }
                 DispatchQueue.main.async { self.dispatch(event.name, event.body) }
             }
+            if self.splitter.dropped != before { DispatchQueue.main.async { self.onOverflow?() } }
         }
         try p.run()
         process = p
@@ -155,8 +170,8 @@ final class CastClient {
     }
 
     /// Jeden riadok → (udalosť, telo); neplatný JSON, iný typ než objekt či chýbajúca udalosť dá nil.
-    static func parse(_ line: Data) -> (name: String, body: [String: Any])? {
-        guard line.count <= CastLineSplitter.maxLine,
+    static func parse(_ line: Data, limit: Int = CastLineSplitter.maxLine) -> (name: String, body: [String: Any])? {
+        guard line.count <= limit,
               let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
               let name = object["event"] as? String else { return nil }
         return (name, object)

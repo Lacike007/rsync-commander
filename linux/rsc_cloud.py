@@ -598,7 +598,7 @@ class MacKeychain:
 
     def get(self, account: str) -> str | None:
         try:
-            done = subprocess.run([self.TOOL, "find-generic-password", "-s", self.SERVICE, "-a", account, "-w"],
+            done = subprocess.run([self.TOOL, "find-generic-password", "-s", self.SERVICE, "-a", account, "-w"],  # console-ok: macOS only (security)
                                   capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
             return None
@@ -609,7 +609,7 @@ class MacKeychain:
         if not re.fullmatch(r"[A-Za-z0-9_-]{16,200}", password) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", account):
             return False
         try:
-            done = subprocess.run([self.TOOL, "-i"], input=f'add-generic-password -U -s "{self.SERVICE}" -a "{account}" -w "{password}"\n',
+            done = subprocess.run([self.TOOL, "-i"], input=f'add-generic-password -U -s "{self.SERVICE}" -a "{account}" -w "{password}"\n',  # console-ok: macOS only (security)
                                   capture_output=True, text=True, timeout=30)
         except (OSError, subprocess.SubprocessError):
             return False
@@ -622,7 +622,7 @@ class SecretTool:
 
     def get(self, account: str) -> str | None:
         try:
-            done = subprocess.run(["secret-tool", "lookup", "service", self.SERVICE, "account", account],
+            done = subprocess.run(["secret-tool", "lookup", "service", self.SERVICE, "account", account],  # console-ok: not on Windows (secret-tool)
                                   capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
         except (OSError, subprocess.SubprocessError):
             return None
@@ -631,7 +631,7 @@ class SecretTool:
 
     def set(self, account: str, password: str) -> bool:
         try:
-            return subprocess.run(["secret-tool", "store", f"--label=Rsync Commander: {account}", "service", self.SERVICE, "account", account],
+            return subprocess.run(["secret-tool", "store", f"--label=Rsync Commander: {account}", "service", self.SERVICE, "account", account],  # console-ok: not on Windows (secret-tool)
                                   input=password, text=True, capture_output=True, timeout=30).returncode == 0
         except (OSError, subprocess.SubprocessError):
             return False

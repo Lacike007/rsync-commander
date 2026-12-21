@@ -1504,7 +1504,9 @@ Rsync Commander can work with cloud storage through [rclone](https://rclone.org)
 
 The app keeps **its own rclone configuration**, separate from your own `rclone.conf`. It is encrypted by rclone; the random password sits in the system keychain (Keychain, Secret Service, Credential Manager) and is passed to rclone only in the environment of the child process, never in arguments or logs. You always sign in yourself, in your browser: the app never sees your password. AI applications connected through `rscc mcp` have no access to the cloud.
 
-### In the window (Linux and Windows)
+### In the window (Linux, Windows and macOS)
+
+On the Mac the same window is **Panel → Cloud Storage…** (next to *Connect to Server…*); on Linux and Windows it is **File → Cloud Storage…**. In the Mac app a pane in the cloud also has its own right-click menu (Open, Copy to the other pane (F5), New folder, Rename, Delete, Refresh), secret fields are masked and emptied after sending, and quitting the app while a cloud transfer runs asks first and then stops rclone cleanly. If rclone is missing, **Panel → Cloud Storage…** explains it and the **Helper Tools** window lists rclone with its version and an **Update** button.
 
 **File → Cloud Storage…** lists the storages that are set up (name and service). **Add…** asks for the service (S3, OneDrive, Dropbox, Google Drive, Proton Drive – the last one is marked *experimental*), a **name** for the storage and the details of the service:
 

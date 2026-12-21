@@ -10,6 +10,9 @@ enum Keychain {
     /// použití presunie pod súčasné. Má prednosť pred heslom pod súčasným menom, lebo to môže byť
     /// zvyšok z verzie 2.4 (vtedy sa appka volala rovnako ako dnes).
     private static let legacyService = "RS Commander"
+    /// Heslo ku konfigurácii cloudu (Python strana, účet `cloud-rclone-config`) nie je heslo k serveru: nikde sa neukazuje
+    /// a „Zmazať všetky uložené heslá“ ho nezmaže (inak by sa cloudové úložiská stali nečitateľnými).
+    static let cloudConfigAccount = "cloud-rclone-config"
 
     private static func query(_ account: String, service: String = service) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
@@ -57,7 +60,7 @@ enum Keychain {
     }
 
     /// Zmaže všetky uložené heslá k serverom z Kľúčenky tohto používateľa (aj pod starým menom appky).
-    /// API kľúče k AI (účet „ai-api:…“) ostanú. Vráti počet zmazaných.
+    /// API kľúče k AI (účet „ai-api:…“) a heslo ku konfigurácii cloudu ostanú. Vráti počet zmazaných.
     @discardableResult
     static func deleteServerPasswords() -> Int {
         var removed = 0
@@ -70,12 +73,17 @@ enum Keychain {
             guard SecItemCopyMatching(request as CFDictionary, &found) == errSecSuccess,
                   let items = found as? [[String: Any]] else { continue }
             for item in items {
-                guard let account = item[kSecAttrAccount as String] as? String, !account.hasPrefix("ai-api:") else { continue }
+                guard let account = item[kSecAttrAccount as String] as? String, isServerAccount(account) else { continue }
                 request = query(account, service: name)
                 if SecItemDelete(request as CFDictionary) == errSecSuccess { removed += 1 }
             }
         }
         return removed
+    }
+
+    /// Účet je heslo k serveru (nie kľúč AI ani heslo ku konfigurácii cloudu).
+    static func isServerAccount(_ account: String) -> Bool {
+        !account.hasPrefix("ai-api:") && account != cloudConfigAccount
     }
 
     @discardableResult

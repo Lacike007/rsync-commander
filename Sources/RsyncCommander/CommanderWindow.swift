@@ -10,7 +10,7 @@ enum WindowCommand: Int {
     case multiRename, search, terminal, toggleHidden
     case pauseJob, cancelJob, scheduleJob
     case connect, preview, checksums, askAI, aiAgent, diffFiles, duplicates, tftp, serialConsole, attributes, spaceUsage
-    case tidy, forgetPair, wipeDevice, aiPlan, openList, renameDevice, info, sendToTV
+    case tidy, forgetPair, wipeDevice, aiPlan, openList, renameDevice, info, sendToTV, cloud
 }
 
 extension NSTextField {
@@ -469,17 +469,23 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// Premietne aktuálny výber do náhľadu príkazu.
     private func syncDraft() {
-        let selection = active.selectedPaths
+        // Cloudová adresa sa do náčrtu rsync príkazu nedostane (cloud nejde cez rsync).
+        let selection = active.selectedPaths.filter { !CloudAddress.isCloud($0) }
+        let destination = CloudAddress.isCloud(passive.path) ? "" : passive.path
         if draft.options.sources != selection { draft.options.sources = selection }
-        if draft.options.destination != passive.path { draft.options.destination = passive.path }
+        if draft.options.destination != destination { draft.options.destination = destination }
         if draft.options.contentsOnly { draft.options.contentsOnly = false }
     }
 
     private func savePaths() {
-        UserDefaults.standard.set(left.path, forKey: "leftPath")
-        UserDefaults.standard.set(right.path, forKey: "rightPath")
-        UserDefaults.standard.set(left.tabState.paths, forKey: "leftTabs")
-        UserDefaults.standard.set(right.tabState.paths, forKey: "rightTabs")
+        // Cloudové úložisko sa neukladá: po štarte sa nepripája samo (panel by sa otvoril v predošlom miestnom priečinku).
+        func stored(_ path: String) -> String? { CloudAddress.isCloud(path) ? nil : path }
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let defaults = UserDefaults.standard
+        if let value = stored(left.path) { defaults.set(value, forKey: "leftPath") }
+        if let value = stored(right.path) { defaults.set(value, forKey: "rightPath") }
+        defaults.set(left.tabState.paths.map { stored($0) ?? home }, forKey: "leftTabs")
+        defaults.set(right.tabState.paths.map { stored($0) ?? home }, forKey: "rightTabs")
     }
 
     /// Úloha, ktorej sa týkajú tlačidlá v stavovom riadku: bežiaca alebo pozastavená, inak čakajúca vo fronte.
@@ -846,6 +852,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         switch command {
         case .filter: active.toggleFilter()
         case .connect: connectDialog()
+        case .cloud: cloudDialog()
         case .openList: openFileList()
         case .forgetPair: forgetPairDialog()
         case .preview: active.togglePreview()
@@ -961,6 +968,8 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     /// Archív je len na čítanie: všetko, čo by doň zapisovalo alebo s ním pracovalo ako s priečinkom
     /// na disku, sa odmietne s vysvetlením. Vráti true, ak sa panel týka archívu.
     private func refusesArchive(_ panes: FilePane...) -> Bool {
+        // Cloud tu nič z toho nevie (nástroje nad súbormi, porovnanie, úpravy, uložené prenosy): povie sa to vetou.
+        if refusesCloud(panes) { return true }
         guard panes.contains(where: { $0.isArchive }) else { return false }
         warn(L("Archív je len na čítanie"),
              L("Vnútri archívu sa dá prechádzať, otvárať súbory a kopírovať ich von (F5). Meniť obsah archívu ani v ňom spúšťať nástroje appka nevie."))
@@ -1006,6 +1015,16 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
         }
         if source.isVirtual, let clash = Self.sameNames(source.selectedPaths) {
             warn(L("Viac položiek má rovnaký názov"), L("„\(clash)“ je medzi označenými viackrát (z rôznych priečinkov). Do jedného priečinka sa naraz preniesť nedajú – jedna by prepísala druhú. Označte len jednu z nich."))
+            return
+        }
+        if source.isCloud || target.isCloud {
+            // Cloud: len kopírovanie medzi cloudom a miestnym panelom (rclone, nie rsync).
+            if mode != .copy { warn(CloudRefusal.title, mode == .move ? CloudRefusal.move : CloudRefusal.mirror); return }
+            guard !source.selectedPaths.isEmpty else {
+                warn(L("Nie je nič označené"), L("Označte v aktívnom paneli súbory alebo priečinky, ktoré chcete skopírovať."))
+                return
+            }
+            cloudTransfer(sources: source.selectedPaths, destination: target.path, move: false)
             return
         }
         if source.isArchive {
@@ -1191,6 +1210,10 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             warn(L("Tieto položky sa preniesť nedajú"), L("Schránka alebo ťahaný obsah neobsahuje platné cesty k súborom."))
             return
         }
+        if CloudAddress.isCloud(destination) || sources.contains(where: { CloudAddress.isCloud($0) }) {
+            cloudTransfer(sources: sources, destination: destination, move: move)
+            return
+        }
         if Archives.isInside(destination) || (move && sources.contains(where: { Archives.isInside($0) })) {
             warn(L("Archív je len na čítanie"), L("Do archívu sa nedá kopírovať a položky sa z neho nedajú presunúť – dajú sa len skopírovať von."))
             return
@@ -1316,6 +1339,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// Dátum zmeny a atribúty označených položiek (lokálne).
     private func changeAttributes() {
+        if refusesCloud([active]) { return }
         let pane = active
         guard !pane.isRemote, !pane.isArchive else {
             warn(L("Atribúty sa menia na tomto počítači"), L("Otvorte v paneli priečinok na disku."))
@@ -1334,6 +1358,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// TFTP: označený súbor do zariadenia (switch, router …) alebo súbor zo zariadenia do priečinka panela.
     private func tftp() {
+        if refusesCloud([active]) { return }
         let pane = active
         guard !pane.isRemote, !pane.isArchive, !pane.path.isEmpty else {
             warn(L("TFTP pracuje s priečinkom na tomto počítači"), L("Otvorte v paneli priečinok na disku."))
@@ -1349,13 +1374,14 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     /// Sériová konzola switcha a pod. cez USB kábel; záznam relácie ide do lokálneho priečinka aktívneho panela.
     private func serialConsole() {
         let pane = active
-        let controller = SerialConsoleController(folder: pane.isRemote || pane.isArchive || pane.path.isEmpty ? nil : pane.path)
+        let controller = SerialConsoleController(folder: pane.isRemote || pane.isArchive || pane.isCloud || pane.path.isEmpty ? nil : pane.path)
         serialWindow = controller
         controller.begin(on: window)
     }
 
     /// Čo zaberá miesto v priečinku aktívneho panela (aj na serveri).
     private func spaceUsage() {
+        if refusesCloud([active]) { return }
         let pane = active
         guard !pane.isArchive, !pane.path.isEmpty, !pane.isRemote || RemoteLocation(pane.path) != nil else {
             warn(L("Veľkosti sa v archíve nepočítajú"), L("Otvorte v paneli priečinok na disku alebo na serveri."))
@@ -1377,6 +1403,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     /// Roztriedenie súborov aktívneho priečinka do podpriečinkov podľa návrhu AI (len názvy, s náhľadom).
     /// AI → Čo s označenými? (AI): AI navrhne kroky z pevného zoznamu akcií, vykonajú sa po odsúhlasení.
     private func aiPlan() {
+        if refusesCloud([active]) { return }
         let pane = active
         guard !pane.isRemote, !pane.isArchive, !pane.isVirtual, !pane.path.isEmpty else {
             warn(L("Návrh funguje pre položky na tomto počítači"), L("Otvorte v paneli priečinok na disku a označte súbory."))
@@ -1408,6 +1435,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     }
 
     private func tidyFolder() {
+        if refusesCloud([active]) { return }
         let pane = active
         guard !pane.isRemote, !pane.isArchive, !pane.isVirtual, !pane.path.isEmpty else {
             warn(L("Roztriediť sa dá priečinok na tomto počítači"), L("Otvorte v paneli priečinok na disku."))
@@ -1429,6 +1457,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// Duplicity (rovnaký obsah) v priečinku aktívneho panela a jeho podpriečinkoch.
     private func findDuplicates() {
+        if refusesCloud([active]) { return }
         let pane = active
         guard !pane.isRemote, !pane.isArchive, !pane.path.isEmpty else {
             warn(L("Duplicity sa hľadajú na tomto počítači"), L("Otvorte v paneli priečinok na disku."))
@@ -1453,6 +1482,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// Dva súbory podľa obsahu: dva označené v aktívnom paneli, alebo súbor v aktívnom a v druhom paneli.
     private func diffFiles() {
+        if refusesCloud([active, passive]) { return }
         guard !active.isRemote, !active.isArchive, !passive.isArchive else {
             warn(L("Porovnať sa dajú súbory na tomto počítači"), L("Súbory zo servera alebo z archívu najprv skopírujte na disk."))
             return
@@ -1470,6 +1500,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// Označené súbory do Claude, ChatGPT či Gemini s otázkou (okno služby v prehliadači, súbory v schránke).
     private func askAI() {
+        if refusesCloud([active]) { return }
         let pane = active
         let files = pane.selectedEntries.filter { !$0.isDirectory }.map(\.path)
         guard !pane.isRemote, !pane.isArchive else {
@@ -1487,6 +1518,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// Claude Code (alebo Gemini CLI, Codex) v Termináli v priečinku aktívneho panela.
     private func openAIAgent() {
+        if refusesCloud([active]) { return }
         let pane = active
         guard !pane.isRemote, !pane.isArchive, !pane.path.isEmpty else {
             warn(L("AI agent sa spúšťa v priečinku na tomto počítači"), L("Na serveri ho spustíte sami v Termináli (Nástroje → Otvoriť Terminál v tomto priečinku), ak je tam nainštalovaný."))
@@ -1533,6 +1565,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// Uloží prenos z aktívneho panela do druhého ako pomenovanú úlohu.
     private func saveJobDialog() {
+        if refusesCloud([active, passive], message: CloudRefusal.scheduled) { return }
         if refusesArchive(active, passive) { return }
         let source = active
         let target = passive
@@ -1581,6 +1614,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// Úlohy → Naplánovať prenos…: označené položky (alebo obsah priečinka) do druhého panela v zvolený čas.
     private func scheduleDialog() {
+        if refusesCloud([active, passive], message: CloudRefusal.scheduled) { return }
         if refusesArchive(active, passive) { return }
         let source = active
         let target = passive
@@ -1695,6 +1729,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     // MARK: - Nový priečinok a mazanie
 
     @objc private func newFolder() {
+        if active.isCloud { cloudNewFolder(active); return }
         if refusesArchive(active) { return }
         let pane = active
         if pane.isVirtual {
@@ -1747,6 +1782,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     }
 
     @objc private func renameSelection() {
+        if active.isCloud { cloudRename(active); return }
         if refusesArchive(active) { return }
         let pane = active
         let paths = pane.selectedPaths
@@ -1828,6 +1864,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
     }
 
     @objc private func deleteSelection() {
+        if active.isCloud { cloudDelete(active); return }
         if refusesArchive(active) { return }
         let pane = active
         let paths = pane.selectedPaths
@@ -2324,4 +2361,259 @@ final class DividerView: NSView {
         lastY = y
     }
 }
+
+// MARK: - Cloudové úložisko (rclone)
+
+extension CommanderWindowController {
+    /// Funkcia, ktorá cloud zatiaľ nepozná: povie to vetou a nič nerobí (nikdy potichu a nikdy cez cloud://… ako cestu).
+    fileprivate func refusesCloud(_ panes: [FilePane], message: String? = nil) -> Bool {
+        guard panes.contains(where: { $0.isCloud }) else { return false }
+        warn(CloudRefusal.title, message ?? CloudRefusal.feature)
+        return true
+    }
+
+    /// Panel → Cloudové úložisko…: stav rclone a zoznam úložísk sa zisťuje na pozadí (jadro, rclone).
+    fileprivate func cloudDialog() {
+        statusLabel.stringValue = L("Zisťujem cloud…")
+        CloudController.shared.refresh(force: true) { [weak self] status in
+            guard let self else { return }
+            self.statusLabel.stringValue = ""
+            guard status.isReady else {
+                CloudUI.showMissing(status, window: self.window)
+                return
+            }
+            CloudUI.showStorages(status: status, parent: self.window) { [weak self] name in
+                guard let self, let address = CloudAddress.format(name) else { return }
+                self.active.navigate(to: address)
+                self.active.focus()
+            }
+        }
+    }
+
+    fileprivate func cloudMessage(_ text: String) -> String { CloudAddress.display(text, limit: 600) }
+
+    fileprivate func cloudNewFolder(_ pane: FilePane) {
+        guard let (remote, base) = CloudAddress.parse(pane.path) else { return }
+        let alert = NSAlert()
+        alert.messageText = L("Nový priečinok")
+        alert.informativeText = L("Vytvorí sa v: \(CloudAddress.display(pane.path, limit: 120))")
+        let field = NSTextField.singleLine(L("Nový priečinok"), width: 420)
+        alert.accessoryView = field
+        alert.addButton(withTitle: L("Vytvoriť"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        alert.window.initialFirstResponder = field
+        alert.beginKeyedSheet(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty else { return }
+            guard !name.contains("\\"), let full = CloudAddress.cleanPath(base.isEmpty ? name : base + "/" + name), !full.isEmpty else {
+                self.warn(L("Priečinok sa nepodarilo vytvoriť"), L("Neplatná cesta v cloude."))
+                return
+            }
+            let first = name.split(separator: "/").first.map(String.init) ?? name
+            self.statusLabel.stringValue = L("Pracujem s cloudom…")
+            CloudController.shared.perform(["cmd": "mkdir", "remote": remote, "path": full]) { [weak self] error in
+                guard let self else { return }
+                self.statusLabel.stringValue = ""
+                if let error { self.warn(L("Nepodarilo sa"), self.cloudMessage(error)) }
+                if pane.path == CloudAddress.format(remote, base) { pane.navigate(to: pane.path, select: [first]) }
+                pane.focus()
+            }
+        }
+    }
+
+    fileprivate func cloudRename(_ pane: FilePane) {
+        let paths = pane.selectedPaths
+        guard paths.count == 1, let (remote, path) = CloudAddress.parse(paths[0]), !path.isEmpty else {
+            warn(paths.isEmpty ? L("Nie je nič označené") : L("Označených je viac položiek"),
+                 L("Na premenovanie označte v aktívnom paneli práve jednu položku."))
+            return
+        }
+        let oldName = (path as NSString).lastPathComponent
+        let alert = NSAlert()
+        alert.messageText = L("Premenovať")
+        alert.informativeText = L("Nový názov:")
+        let field = NSTextField.singleLine(oldName, width: 420)
+        alert.accessoryView = field
+        alert.addButton(withTitle: L("Premenovať"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        alert.window.initialFirstResponder = field
+        alert.beginKeyedSheet(for: window) { [weak self] response in
+            guard let self, response == .alertFirstButtonReturn else { return }
+            let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+            guard !name.isEmpty, name != oldName else { return }
+            guard !name.contains("\\"), !CloudAddress.badEntryName(name) else {
+                self.warn(L("Nepodarilo sa"), L("Neplatná cesta v cloude."))
+                return
+            }
+            self.statusLabel.stringValue = L("Pracujem s cloudom…")
+            CloudController.shared.perform(["cmd": "rename", "remote": remote, "path": path, "new_name": name]) { [weak self] error in
+                guard let self else { return }
+                self.statusLabel.stringValue = ""
+                if let error { self.warn(L("Nepodarilo sa"), self.cloudMessage(error)) }
+                pane.navigate(to: pane.path, select: [name])
+                pane.focus()
+            }
+        }
+    }
+
+    /// Zmazanie v cloude: potvrdenie, že ide o natrvalo (predvolené je Zrušiť); priečinok sa maže aj s obsahom.
+    fileprivate func cloudDelete(_ pane: FilePane) {
+        let chosen = pane.selectedEntries
+        guard !chosen.isEmpty else {
+            warn(L("Nie je nič označené"), L("Označte v aktívnom paneli položky, ktoré chcete zmazať."))
+            return
+        }
+        let items = chosen.compactMap { entry -> (remote: String, path: String, isDir: Bool)? in
+            guard let (remote, path) = CloudAddress.parse(entry.path), !path.isEmpty else { return nil }
+            return (remote, path, entry.isDirectory)
+        }
+        guard items.count == chosen.count else {
+            warn(L("Nepodarilo sa"), L("Neplatná cesta v cloude."))
+            return
+        }
+        var list = chosen.prefix(8).map { "• " + CloudAddress.display($0.name, limit: 80) }.joined(separator: "\n")
+        if chosen.count > 8 { list += "\n…" }
+        var text = L("V cloude sa zmažú natrvalo:") + "\n\n" + list
+        if chosen.contains(where: { $0.isDirectory }) { text += "\n\n" + L("Priečinok sa zmaže aj so všetkým, čo je v ňom.") }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = L("Zmazať položky (\(chosen.count))?")
+        alert.informativeText = text
+        alert.addButton(withTitle: L("Zrušiť"))
+        alert.addButton(withTitle: L("Zmazať"))
+        alert.buttons[1].hasDestructiveAction = true
+        alert.buttons[0].keyEquivalent = "\r"
+        alert.buttons[1].keyEquivalent = ""
+        alert.beginKeyedSheet(for: window) { [weak self] response in
+            guard let self, response == .alertSecondButtonReturn else { return }
+            self.statusLabel.stringValue = L("Pracujem s cloudom…")
+            var errors: [String] = []
+            func next(_ index: Int) {
+                guard index < items.count else {
+                    self.statusLabel.stringValue = ""
+                    if !errors.isEmpty { self.warn(L("Nepodarilo sa"), self.cloudMessage(errors.prefix(5).joined(separator: "\n"))) }
+                    pane.reload()
+                    pane.focus()
+                    return
+                }
+                let item = items[index]
+                CloudController.shared.perform(["cmd": "delete", "remote": item.remote, "path": item.path, "dir": item.isDir, "confirm": true]) { error in
+                    if let error { errors.append("\(CloudAddress.display((item.path as NSString).lastPathComponent, limit: 60)): \(error)") }
+                    next(index + 1)
+                }
+            }
+            next(0)
+        }
+    }
+
+    /// F5 a ťahanie medzi cloudom a miestnym panelom (oba smery). Všetko ostatné sa odmietne vetou: presun, zrkadlenie,
+    /// cloud ↔ cloud, cloud ↔ server, archívy.
+    func cloudTransfer(sources: [String], destination: String, move: Bool) {
+        let title = CloudRefusal.title
+        if move { warn(title, CloudRefusal.move); return }
+        if CloudController.shared.hasTransfer {
+            warn(title, L("Prenos do cloudu alebo z cloudu už beží. Počkajte, kým skončí, alebo ho zrušte v okne Prenosy."))
+            return
+        }
+        if let clash = Self.sameNames(sources) {
+            warn(L("Viac položiek má rovnaký názov"), L("„\(clash)“ je medzi označenými viackrát (z rôznych priečinkov). Do jedného priečinka sa naraz preniesť nedajú – jedna by prepísala druhú. Označte len jednu z nich."))
+            return
+        }
+        let up = CloudAddress.isCloud(destination)
+        let fromCloud = sources.map { CloudAddress.isCloud($0) }
+        if (up && fromCloud.contains(true)) || (!up && !fromCloud.allSatisfy { $0 }) {
+            warn(title, CloudRefusal.between)
+            return
+        }
+        let remote: String
+        let target: String
+        if up {
+            guard let parsed = CloudAddress.parse(destination) else { warn(title, L("Neplatná cesta v cloude.")); return }
+            remote = parsed.name
+            target = destination
+            if sources.contains(where: { RsyncCommand.isRemote($0) || !Platform.isAbsoluteLocal($0) }) { warn(title, CloudRefusal.between); return }
+            if sources.contains(where: { Archives.isInside($0) }) {
+                warn(title, L("Z archívu sa do cloudu zatiaľ kopírovať nedá. Najprv ho rozbaľte."))
+                return
+            }
+            if let missing = sources.first(where: { (try? FileManager.default.attributesOfItem(atPath: $0)) == nil }) {
+                warn(title, L("Zdroj „\(CloudAddress.display((missing as NSString).lastPathComponent, limit: 80))“ neexistuje na tomto počítači."))
+                return
+            }
+        } else {
+            let parsed = sources.compactMap { CloudAddress.parse($0) }
+            guard parsed.count == sources.count, let first = parsed.first else { warn(title, L("Neplatná cesta v cloude.")); return }
+            if Set(parsed.map(\.name)).count > 1 { warn(title, CloudRefusal.between); return }
+            if parsed.contains(where: { $0.path.isEmpty }) {
+                warn(title, L("Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
+                return
+            }
+            if RsyncCommand.isRemote(destination) || !Platform.isAbsoluteLocal(destination) { warn(title, CloudRefusal.between); return }
+            if Archives.isInside(destination) {
+                warn(L("Archív je len na čítanie"), L("Z archívu sa dá len kopírovať von."))
+                return
+            }
+            if !RsyncCommand.isDirectory(destination) {
+                warn(title, L("Cieľový priečinok na tomto počítači neexistuje."))
+                return
+            }
+            remote = first.name
+            target = destination
+        }
+        let direction = up ? "up" : "down"
+        statusLabel.stringValue = L("Kontrolujem cieľ…")
+        CloudController.shared.existingTargets(direction: direction, items: sources, remote: remote, destination: target) { [weak self] result in
+            guard let self else { return }
+            self.statusLabel.stringValue = ""
+            switch result {
+            case .failure(let failure):
+                self.warn(title, self.cloudMessage(failure.message))
+            case .success(let existing):
+                self.cloudConfirmed(direction: direction, items: sources, destination: target, existing: existing)
+            }
+        }
+    }
+
+    /// Po kontrole cieľa: existujúce položky sa nikdy neprepíšu potichu – opýta sa (prepísať / preskočiť / zrušiť).
+    private func cloudConfirmed(direction: String, items: [String], destination: String, existing: [String]) {
+        func leaf(_ item: String) -> String { direction == "up" ? (item as NSString).lastPathComponent : CloudAddress.leaf(item) }
+        func start(_ items: [String], overwrite: Bool) {
+            guard !items.isEmpty else {
+                statusLabel.stringValue = L("Nič sa neskopírovalo – všetko už v cieli je.")
+                return
+            }
+            let started = CloudController.shared.startTransfer(direction: direction, items: items, destination: destination, overwrite: overwrite) { [weak self] outcome in
+                guard let self else { return }
+                self.left.reload()
+                self.right.reload()
+                if !outcome.ok && !outcome.cancelled {
+                    self.warn(L("Kopírovanie do cloudu a z cloudu"), self.cloudMessage(outcome.text))
+                } else {
+                    self.statusLabel.stringValue = outcome.text
+                }
+            }
+            if started == nil { warn(CloudRefusal.title, L("Prenos do cloudu alebo z cloudu už beží. Počkajte, kým skončí, alebo ho zrušte v okne Prenosy.")) }
+            else { onShowTransfers?() }
+        }
+        guard !existing.isEmpty else { return start(items, overwrite: false) }
+        let names = existing.prefix(8).map { "• " + CloudAddress.display($0, limit: 80) }.joined(separator: "\n") + (existing.count > 8 ? "\n…" : "")
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = L("Cieľ už obsahuje položky")
+        alert.informativeText = L("V cieli už existuje:") + "\n\n" + names
+        alert.addButton(withTitle: L("Preskočiť existujúce"))
+        alert.addButton(withTitle: L("Prepísať"))
+        alert.addButton(withTitle: L("Zrušiť"))
+        alert.buttons[1].hasDestructiveAction = true
+        alert.beginKeyedSheet(for: window) { response in
+            switch response {
+            case .alertFirstButtonReturn: start(items.filter { !existing.contains(leaf($0)) }, overwrite: false)
+            case .alertSecondButtonReturn: start(items, overwrite: true)
+            default: break
+            }
+        }
+    }
+}
+
 #endif
