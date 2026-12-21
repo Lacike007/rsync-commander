@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import AppKit
 
 /// Time Machine na pripojenom disku (len macOS): zistenie, či je zväzok cieľ zálohovania, stav zálohy, spustenie a zastavenie.
 /// Všetko ide výhradne cez `tmutil` (bez shellu, bez súkromných rozhraní); výstup `-X` sa číta cez PropertyListSerialization.
@@ -125,27 +126,90 @@ enum TimeMachine {
         DeviceWipe.run("/usr/bin/tmutil", args, timeout: timeout)
     }
 
-    static func destination(forVolume mount: String) -> Destination? {
-        guard let r = tmutil(["destinationinfo", "-X"]), r.status == 0 else { return nil }
-        return destination(forMount: mount, in: parseDestinations(r.out))
+    /// Všetko, čo menu potrebuje vedieť: ciele, stav a cesta poslednej zálohy podľa prípojného bodu.
+    struct Snapshot: Equatable {
+        var destinations: [Destination] = []
+        var status: Status?
+        var latest: [String: String] = [:]
     }
 
-    /// Pripojené ciele zálohovania (s prípojným bodom).
-    static func connectedDestinations() -> [Destination] {
-        guard let r = tmutil(["destinationinfo", "-X"]), r.status == 0 else { return [] }
-        return parseDestinations(r.out).filter { !$0.mount.isEmpty }
+    /// Načíta snímku cez tmutil. Volá sa len mimo hlavného vlákna, alebo s krátkym limitom (`timeout`).
+    static func fetchSnapshot(timeout: TimeInterval) -> Snapshot {
+        var snap = Snapshot()
+        if let r = tmutil(["destinationinfo", "-X"], timeout: timeout), r.status == 0 {
+            snap.destinations = parseDestinations(r.out).filter { !$0.mount.isEmpty }
+        }
+        guard !snap.destinations.isEmpty else { return snap }
+        if let r = tmutil(["status", "-X"], timeout: timeout), r.status == 0 { snap.status = parseStatus(r.out) }
+        for d in snap.destinations {
+            if let r = tmutil(["latestbackup", "-d", d.mount], timeout: timeout), r.status == 0,
+               let line = r.out.split(separator: "\n").first.map({ $0.trimmingCharacters(in: .whitespaces) }), line.hasPrefix("/") {
+                snap.latest[d.mount] = line
+            }
+        }
+        return snap
     }
 
-    static func currentStatus() -> Status? {
-        guard let r = tmutil(["status", "-X"]), r.status == 0 else { return nil }
-        return parseStatus(r.out)
+    /// Medzipamäť pre menu: menu ukáže hneď, čo je v nej; obnova beží na pozadí a platí pri ďalšom otvorení.
+    /// Pri prvom otvorení (nič ešte nie je) sa použije krátky limit, nikdy nie dlhé čakanie na hlavnom vlákne.
+    final class Cache {
+        private let lock = NSLock()
+        private var value: Snapshot?
+        private var refreshing = false
+        private let fetch: (TimeInterval) -> Snapshot
+        private let queue: DispatchQueue
+
+        init(queue: DispatchQueue = DispatchQueue(label: "rsc.timemachine", qos: .utility),
+             fetch: @escaping (TimeInterval) -> Snapshot = { TimeMachine.fetchSnapshot(timeout: $0) }) {
+            self.queue = queue
+            self.fetch = fetch
+        }
+
+        var isLoaded: Bool { lock.lock(); defer { lock.unlock() }; return value != nil }
+
+        /// Obnova na pozadí (súbežné žiadosti sa zlúčia). `done` sa zavolá na pozadí po uložení.
+        func refresh(done: (() -> Void)? = nil) {
+            lock.lock()
+            if refreshing { lock.unlock(); return }
+            refreshing = true
+            lock.unlock()
+            queue.async { [self] in
+                let fresh = fetch(8)
+                lock.lock(); value = fresh; refreshing = false; lock.unlock()
+                done?()
+            }
+        }
+
+        /// Hodnoty pre menu: z medzipamäte, a keď tam nič nie je, rýchla snímka s limitom `firstTimeout` (a obnova).
+        func snapshotForMenu(firstTimeout: TimeInterval = 1) -> Snapshot {
+            lock.lock()
+            let cached = value
+            lock.unlock()
+            if let cached { refresh(); return cached }
+            let quick = fetch(firstTimeout)
+            lock.lock(); value = quick; lock.unlock()
+            refresh()
+            return quick
+        }
     }
 
-    /// Cesta poslednej zálohy na tomto zväzku, nil keď nie je (alebo chýba oprávnenie).
-    static func latestBackupPath(mount: String) -> String? {
-        guard let r = tmutil(["latestbackup", "-d", mount]), r.status == 0 else { return nil }
-        let line = r.out.split(separator: "\n").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
-        return line.hasPrefix("/") ? line : nil
+    static let cache = Cache()
+    private static var observers: [NSObjectProtocol] = []
+
+    /// Pri štarte appky a pri pripojení či odpojení disku obnoví medzipamäť (na pozadí).
+    static func startWatching() {
+        guard observers.isEmpty else { return }
+        cache.refresh()
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            observers.append(center.addObserver(forName: name, object: nil, queue: nil) { _ in cache.refresh() })
+        }
+    }
+
+    /// Odstráni riadiace znaky z cudzieho textu (názov zväzku) pred použitím v menu.
+    static func safeTitle(_ text: String) -> String {
+        let cleaned = text.unicodeScalars.map { $0.properties.generalCategory == .control ? " " : String($0) }.joined()
+        return cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Spustí obyčajnú zálohu Time Machine na tento cieľ; vráti chybovú správu alebo nil.
@@ -210,6 +274,27 @@ enum TimeMachine {
         expect(statusLine(busy, latest: nil, destinationMatches: false) == L("Zálohuje sa na iný disk"), "záloha na iný cieľ sa pomenuje")
         expect(statusLine(idle, latest: nil) == L("Posledná záloha: žiadna nie je dostupná"), "bez zálohy sa to povie")
         expect(statusLine(idle, latest: Date()).hasPrefix(L("Posledná záloha: ")), "čas poslednej zálohy sa ukáže")
+
+        expect(safeTitle("Disk\u{1B}[31m\n\u{7}x ") == "Disk [31m  x", "názov zväzku bez riadiacich znakov")
+        // Medzipamäť: prvé otvorenie je rýchle a s krátkym limitom, ďalšie berie uložené bez čakania.
+        var timeouts: [TimeInterval] = []
+        let tLock = NSLock()
+        let sample = Snapshot(destinations: [Destination(id: "A", name: "TM", mount: "/Volumes/TM")], status: idle, latest: ["/Volumes/TM": latest])
+        let q = DispatchQueue(label: "tm.test")
+        let cc = Cache(queue: q) { t in tLock.lock(); timeouts.append(t); tLock.unlock(); return sample }
+        expect(!cc.isLoaded, "medzipamäť je na začiatku prázdna")
+        expect(cc.snapshotForMenu() == sample, "prvé otvorenie vráti snímku")
+        q.sync {}
+        expect(timeouts.first == 1 && timeouts.dropFirst().allSatisfy { $0 == 8 } && timeouts.count == 2, "prvé volanie má limit 1 s, obnova na pozadí 8 s")
+        expect(cc.isLoaded && cc.snapshotForMenu() == sample, "druhé otvorenie berie uložené")
+        q.sync {}
+        let gate = DispatchSemaphore(value: 0)
+        let slow = Cache(queue: DispatchQueue(label: "tm.slow")) { t in if t == 8 { gate.wait() }; return sample }
+        _ = slow.snapshotForMenu()   // rýchla snímka (limit 1), obnova sa zasekne na bráne
+        let started = Date()
+        let again = slow.snapshotForMenu()
+        expect(again == sample && Date().timeIntervalSince(started) < 1, "zaseknutá obnova neblokuje otvorenie menu")
+        gate.signal(); gate.signal()
         return failures
     }
 }

@@ -2025,8 +2025,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             menu.addItem(.separator())
             header(L("Disky"))
             // Ciele Time Machine (tmutil, rýchle); stav zálohy sa pýta len keď je nejaký pripojený.
-            let backupTargets = TimeMachine.connectedDestinations()
-            let backupStatus = backupTargets.isEmpty ? nil : TimeMachine.currentStatus()
+            let backup = TimeMachine.cache.snapshotForMenu()
+            let backupTargets = backup.destinations
+            let backupStatus = backup.status
             for volume in volumes {
                 let values = try? volume.resourceValues(forKeys: Set(volumeKeys))
                 let name = values?.volumeName ?? volume.lastPathComponent
@@ -2054,7 +2055,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
                 let item = NSMenuItem()
                 item.view = row
                 menu.addItem(item)
-                if let backupTarget { menu.addItem(timeMachineItem(backupTarget, status: backupStatus)) }
+                if let backupTarget { menu.addItem(timeMachineItem(backupTarget, status: backupStatus, latest: backup.latest[backupTarget.mount])) }
             }
             // Sieťové disky, ktoré appka pripojila a sú odpojené: znova ich pripojí až klik.
             for record in NetworkMountTracker.shared.reconnectList {
@@ -2135,8 +2136,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
     // MARK: - Time Machine
 
     /// Položka „Time Machine“ s podponukou pod diskom, ktorý je cieľom zálohovania.
-    private func timeMachineItem(_ target: TimeMachine.Destination, status: TimeMachine.Status?) -> NSMenuItem {
-        let latest = TimeMachine.latestBackupPath(mount: target.mount)
+    private func timeMachineItem(_ target: TimeMachine.Destination, status: TimeMachine.Status?, latest: String?) -> NSMenuItem {
         let thisRuns = status?.running == true && (status?.destinationID == nil || status?.destinationID == target.id)
         let sub = NSMenu()
         sub.autoenablesItems = false
@@ -2155,7 +2155,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         open.target = self
         open.representedObject = [target.mount, latest ?? ""]
         sub.addItem(open)
-        let item = NSMenuItem(title: L("Time Machine: \(target.name)"), action: nil, keyEquivalent: "")
+        let item = NSMenuItem(title: L("Time Machine: \(TimeMachine.safeTitle(target.name))"), action: nil, keyEquivalent: "")
         item.image = NSImage(systemSymbolName: "arrow.triangle.2.circlepath", accessibilityDescription: nil)
         item.submenu = sub
         return item
@@ -2166,8 +2166,9 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         flashFooter(L("Spúšťa sa záloha Time Machine…"))
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             // Cieľ sa znova zistí podľa ID, aby sa nespustilo nič na zastaranom údaji.
-            let target = TimeMachine.connectedDestinations().first { $0.id == id }
+            let target = TimeMachine.fetchSnapshot(timeout: 8).destinations.first { $0.id == id }
             let error = target.flatMap { TimeMachine.startBackup($0) } ?? (target == nil ? L("Disk Time Machine už nie je pripojený.") : nil)
+            TimeMachine.cache.refresh()
             DispatchQueue.main.async { self?.timeMachineDone(error, started: L("Záloha Time Machine sa spustila")) }
         }
     }
@@ -2176,6 +2177,7 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         flashFooter(L("Zastavuje sa záloha Time Machine…"))
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let error = TimeMachine.stopBackup()
+            TimeMachine.cache.refresh()
             DispatchQueue.main.async { self?.timeMachineDone(error, started: L("Záloha Time Machine sa zastavuje")) }
         }
     }
