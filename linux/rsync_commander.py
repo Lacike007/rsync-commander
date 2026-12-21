@@ -59,6 +59,7 @@ import rsc_wipe  # „Vymazať USB kľúč, kartu alebo externý disk“, spolo�
 import rsc_label  # „Premenovať USB kľúč, kartu alebo externý disk“ (len meno zväzku), spoločné s rscc a rscc_tui
 import rsc_info  # „Informácie“ o súbore (Alt+Enter): údaje, počítanie priečinka, ffprobe, EXIF, spoločné s rscc_tui
 import rsc_pdf  # PDF nástroje bez Qt (strany, otočenie, heslo, zmenšenie); spoločné s `rscc pdf`
+import rsc_transcribe  # „Prepísať reč na text“: priebežne ukladaný prepis cez whisper.cpp (rovnaké jadro ako `rscc transcribe`)
 import rsc_translate  # „Preložiť…“: offline preklad súborov cez lokálnu Ollamu (rovnaké jadro ako `rscc translate`)
 import rsc_toolupdates  # verzie pomocných nástrojov, minimá a aktualizácia cez apt / winget (bez Qt)
 import rsc_mkv  # „Zvukové stopy a titulky…“ pre MKV: výber stôp (mkvmerge), titulky zvlášť (mkvextract)
@@ -2345,6 +2346,8 @@ rsc_mkv.human_size = lambda size: human_size(size)
 rsc_translate.T = T
 rsc_translate.human_size = lambda size: human_size(size)
 EN.update(rsc_translate.EN_TEXTS)   # hlásenia jadra prekladu (mimo katalógu okna)
+rsc_transcribe.T = T
+EN.update(rsc_transcribe.EN_TEXTS)   # hlásenia jadra prepisu (mimo katalógu okna)
 # PDF logika je v rsc_pdf.py; tieto mená ostávajú pre okno, rýchle akcie a testy
 from rsc_pdf import (free_path, ghostscript_note, ghostscript_tool, pdf_compress, pdf_extract, pdf_library, pdf_lock,  # noqa: E402
                      pdf_rotate, pdf_split, pdf_split_warnings, pdf_tool_available, pdf_unlock, place_free,
@@ -4338,6 +4341,439 @@ def transcribe_audio(paths: list[str]) -> list[str]:
             raise RuntimeError(T("V súbore „%s“ sa nenašla žiadna reč.") % name)
         made.append(write_text_free(os.path.dirname(path), os.path.splitext(name)[0], text))
     return made
+
+
+# MARK: - Prepis reči: nastavenia, stav a živý prepis ----------------------------------------------------------
+# Rovnaké jadro ako `rscc transcribe` (rsc_transcribe.py): whisper-cli sa číta počas behu, každý hotový segment sa hneď uloží
+# (priečinok <dáta>/transcribe), Stop stav nechá a „Pokračovať“ naňho nadviaže. Okno ukazuje text naživo.
+
+TRANSCRIBE_TAIL: dict = {"event": None}   # koniec reťazca úloh: prepisuje sa vždy len jeden súbor naraz (jeden model naraz)
+TRANSCRIBE_LANGUAGES = tuple(sorted(rsc_transcribe.LANGUAGES.items(), key=lambda item: item[1]))
+
+
+def transcribe_clock(ms: int | None) -> str:
+    seconds = max(0, int(ms or 0)) // 1000
+    return f"{seconds // 3600}:{seconds % 3600 // 60:02d}:{seconds % 60:02d}" if seconds >= 3600 else f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def transcribe_model_note(path: str) -> str:
+    """Poznámka z katalógu modelov (rovnaká ako v Nastaveniach); vlastný model ju nemá."""
+    name = os.path.basename(path)
+    for entry in WHISPER_CATALOG:
+        if entry[0] == name:
+            return T(entry[4])
+    return T("vlastný model")
+
+
+class TranscribeSession:
+    """Stav jedného prepisu pre okno: segmenty pribúdajú z vlákna úlohy, okno ich číta časovačom (zámok drží len krátko)."""
+
+    def __init__(self, path: str, options: dict) -> None:
+        self.path = path
+        self.options = options
+        self.lock = threading.Lock()
+        self.segments: list[tuple[int, int, str]] = []
+        self.rebuild = False
+        self.percent: int | None = None
+        self.done_ms = 0
+        self.duration_ms: int | None = None
+        self.state = "waiting"   # waiting, running, finished, stopped, failed
+        self.message = ""
+        self.outputs: list[str] = []
+        self.task: MediaTask | None = None
+        self.window: QDialog | None = None
+
+    def on_segment(self, index: int, start: int, end: int, text: str) -> None:
+        with self.lock:
+            if index < len(self.segments):
+                self.segments[index] = (start, end, text)
+                self.rebuild = True
+            else:
+                self.segments.append((start, end, text))
+
+    def on_progress(self, percent: int | None, done_ms: int, duration_ms: int | None) -> None:
+        self.percent, self.done_ms, self.duration_ms = percent, done_ms, duration_ms
+
+    def snapshot(self) -> tuple[list, bool]:
+        with self.lock:
+            rebuild, self.rebuild = self.rebuild, False
+            return list(self.segments), rebuild
+
+    def text(self) -> str:
+        with self.lock:
+            return rsc_transcribe.render(self.segments, "txt")
+
+
+def transcribe_base() -> str:
+    return str(data_dir())
+
+
+def transcribe_job(path: str, options: dict, **extra) -> "rsc_transcribe.Job":
+    return rsc_transcribe.Job(path, options["model"], options.get("language") or "auto", bool(options.get("translate")),
+                              options.get("formats") or ("txt",), base=transcribe_base(), resume=bool(options.get("resume")),
+                              cli=whisper_tool("whisper-cli") or whisper_tool("whisper-cpp"), ffmpeg=whisper_tool("ffmpeg"),
+                              ffprobe=whisper_tool("ffprobe"), **extra)
+
+
+def transcribe_one(session: TranscribeSession, report, cancel) -> dict:
+    """Prepíše jeden súbor (volá sa vo vlákne úlohy); vráti výsledok pre `start_media_task`. Pri Stop alebo chybe po aspoň
+    jednom hotovom segmente ostane uložený stav, aby sa dal prepis dokončiť."""
+    engine = rsc_transcribe
+    job = None
+
+    def progress(percent, done_ms, duration_ms) -> None:
+        session.on_progress(percent, done_ms, duration_ms)
+        note = f"{percent} %" if percent is not None else transcribe_clock(done_ms)
+        with session.lock:
+            last = session.segments[-1][2] if session.segments else ""
+        if last:
+            note += " · " + (last[:117] + "…" if len(last) > 120 else last)
+        report(percent or 0, note)
+    try:
+        job = transcribe_job(session.path, session.options, on_segment=session.on_segment, on_progress=progress)
+        session.state = "running"
+        outputs = job.run(cancel)
+    except Exception as problem:  # noqa: BLE001 – každá chyba sa ukáže ako text, pád vlákna nesmie vyzerať ako úspech
+        count = len(job.segments) if job is not None and not isinstance(problem, engine.SourceChanged) else 0
+        if isinstance(problem, engine.Cancelled):
+            text = (T("Zastavené – prepis sa uložil (%d segmentov). Môžete v ňom pokračovať.") % count if count
+                    else T("Zrušené – nedokončený súbor sa zmazal"))
+            return {"ok": False, "cancelled": True, "paths": [], "warnings": [], "error": "", "resumable": bool(count), "text": text}
+        message = str(problem) if isinstance(problem, engine.TranscribeError) else f"{type(problem).__name__}: {problem}"
+        return {"ok": False, "cancelled": False, "paths": [], "warnings": [], "resumable": bool(count),
+                "error": message + (" " + T("Rozpracovaný prepis sa uložil (%d segmentov).") % count if count else "")}
+    names = ", ".join(os.path.basename(p) for p in outputs)
+    return {"ok": True, "cancelled": False, "paths": outputs, "warnings": [], "error": "", "text": T("Prepísané: %s") % names}
+
+
+def transcribe_partial(path: str, options: dict) -> list[str]:
+    """Doterajší prepis ako „meno (čiastočný).txt“ (a srt/vtt podľa volieb) vedľa originálu; stav ostáva (vo vlákne)."""
+    job = transcribe_job(path, {**options, "resume": True})
+    return job.save_partial(options.get("formats") or ("txt",))
+
+
+class TranscribeDialog(QDialog):
+    """Okno „Prepísať reč na text“: model (zoznam nainštalovaných, predvolený je vybraný), jazyk reči, výstup (txt, srt, vtt),
+    preklad do angličtiny a – ak je uložený rozpracovaný prepis – pokračovanie."""
+
+    def __init__(self, parent: QWidget, paths: list[str]) -> None:
+        super().__init__(parent)
+        self.paths = paths
+        self.saved: dict[str, dict] = {}
+        self.checking = 0
+        self.find_serial = 0
+        self.setWindowTitle(T("Prepísať reč na text (%s)") % len(paths) if len(paths) > 1 else T("Prepísať reč na text"))
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 18, 20, 18)
+        names = QLabel(os.path.basename(paths[0]) if len(paths) == 1 else T("Súbory: %d") % len(paths))
+        names.setTextFormat(Qt.TextFormat.PlainText)
+        names.setWordWrap(True)
+        layout.addWidget(names)
+        note = QLabel(T("Nový súbor vznikne vedľa originálu, originál ostane. Všetko beží na tomto počítači."))
+        note.setWordWrap(True)
+        note.setStyleSheet("color: palette(mid);")
+        layout.addWidget(note)
+        form = QFormLayout()
+        self.default_model = whisper_model()
+        models = whisper_installed_models()
+        if self.default_model and self.default_model not in models:
+            models.insert(0, self.default_model)
+        self.model = QComboBox()
+        for path in models:
+            self.model.addItem(f"{os.path.basename(path)} – {transcribe_model_note(path)}", path)
+        self.model.setCurrentIndex(max(0, self.model.findData(self.default_model)))
+        self.model_note = QLabel()
+        self.model_note.setTextFormat(Qt.TextFormat.PlainText)
+        self.model_note.setWordWrap(True)
+        self.model_note.setStyleSheet("color: palette(mid);")
+        self.language = QComboBox()
+        self.language.addItem(T("Automaticky"), "auto")
+        for code, name in TRANSCRIBE_LANGUAGES:
+            self.language.addItem(f"{name} ({code})", code)
+        self.language.setCurrentIndex(0)   # automaticky: reč v súbore nemusí byť v jazyku appky
+        self.txt = QCheckBox(T("Text (.txt)"))
+        self.txt.setChecked(True)
+        self.srt = QCheckBox(T("Titulky s časmi (.srt)"))
+        self.vtt = QCheckBox(T("Titulky s časmi (.vtt)"))
+        formats = QVBoxLayout()
+        for box in (self.txt, self.srt, self.vtt):
+            formats.addWidget(box)
+            box.toggled.connect(self.update_enabled)
+        self.translate = QCheckBox(T("Preložiť reč do angličtiny (vstavaný preklad whisperu, len viacjazyčné modely)"))
+        self.translate.toggled.connect(self.find_saved)
+        form.addRow(T("Model"), self.model)
+        form.addRow("", self.model_note)
+        form.addRow(T("Jazyk reči"), self.language)
+        form.addRow(T("Výstup"), formats)
+        form.addRow("", self.translate)
+        layout.addLayout(form)
+        self.problem = QLabel()
+        self.problem.setTextFormat(Qt.TextFormat.PlainText)
+        self.problem.setWordWrap(True)
+        self.problem.setStyleSheet("color: #e5484d;")
+        self.problem.hide()
+        layout.addWidget(self.problem)
+        self.resume_box = QWidget()
+        resume_layout = QVBoxLayout(self.resume_box)
+        resume_layout.setContentsMargins(0, 0, 0, 0)
+        self.resume_yes = QRadioButton()
+        self.resume_no = QRadioButton(T("Začať odznova"))
+        self.resume_yes.setChecked(True)
+        resume_layout.addWidget(self.resume_yes)
+        resume_layout.addWidget(self.resume_no)
+        resume_note = QLabel(T("Pokračovanie používa pôvodné voľby (model, jazyk, preklad)."))
+        resume_note.setStyleSheet("color: palette(mid);")
+        resume_note.setWordWrap(True)
+        resume_layout.addWidget(resume_note)
+        self.partial_button = QPushButton(T("Uložiť doterajší prepis…"))
+        self.partial_button.setAutoDefault(False)
+        self.partial_button.clicked.connect(self.save_partial)
+        resume_layout.addWidget(self.partial_button, 0, Qt.AlignmentFlag.AlignLeft)
+        layout.addWidget(self.resume_box)
+        self.resume_box.hide()
+        self.check_label = QLabel(T("Kontrolujem uložený prepis…"))
+        self.check_label.setStyleSheet("color: palette(mid);")
+        self.check_label.hide()
+        layout.addWidget(self.check_label)
+        self.resume_yes.toggled.connect(self.update_enabled)
+        self.model.currentIndexChanged.connect(self.model_changed)
+        self.language.currentIndexChanged.connect(self.find_saved)
+        self.buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setText(T("Prepísať"))
+        self.buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(T("Zrušiť"))
+        self.buttons.accepted.connect(self.accept)
+        self.buttons.rejected.connect(self.reject)
+        layout.addWidget(self.buttons)
+        self.setMinimumWidth(480)
+        self.model_changed()
+
+    def model_path(self) -> str:
+        return self.model.currentData() or ""
+
+    def model_changed(self) -> None:
+        path = self.model_path()
+        english = bool(path) and whisper_english_only(path)
+        self.translate.setEnabled(bool(path) and not english)
+        if english:
+            self.translate.setChecked(False)
+        if path:
+            text = T("Použije sa model: %s") % os.path.basename(path) + (" (" + T("predvolený model") + ")" if path == self.default_model else "")
+            if english:
+                text += "\n" + T("Model %s vie len angličtinu – slovenčinu, češtinu ani iné jazyky neprepíše. Stiahnite viacjazyčný model (bez .en v názve), napr. ggml-large-v3-turbo-q5_0.bin.") % os.path.basename(path)
+            self.model_note.setText(text)
+        else:
+            self.model_note.setText("")
+        self.find_saved()
+
+    def selected_formats(self) -> list[str]:
+        return [name for name, box in (("txt", self.txt), ("srt", self.srt), ("vtt", self.vtt)) if box.isChecked()]
+
+    def resuming(self) -> bool:
+        return bool(self.saved) and self.resume_yes.isChecked()
+
+    def find_saved(self, *_args) -> None:
+        """Rozpracované prepisy zvoleného modelu a jazyka sa hľadajú na pozadí (zmena zdroja stav zneplatní)."""
+        self.find_serial += 1
+        serial = self.find_serial
+        self.saved = {}
+        self.resume_box.hide()
+        model, language, translate, paths = self.model_path(), self.language.currentData(), self.translate.isChecked(), list(self.paths)
+        if not model:
+            self.update_enabled()
+            return
+        self.checking += 1
+        self.check_label.show()
+        self.update_enabled()
+
+        def work() -> dict:
+            found: dict[str, dict] = {}
+            for path in paths:
+                try:
+                    info = rsc_transcribe.find_saved(transcribe_base(), path, model, language, translate)
+                except Exception:  # noqa: BLE001 – poškodený stav len nenaponúkne pokračovanie
+                    info = None
+                if info:
+                    found[path] = info
+            return found
+
+        def done(value) -> None:
+            self.checking -= 1
+            if serial == self.find_serial:
+                self.saved = value if isinstance(value, dict) else {}
+                self.show_saved()
+                self.check_label.setVisible(self.checking > 0)
+            self.update_enabled()
+        run_in_thread(self, work, done)
+
+    def show_saved(self) -> None:
+        self.resume_box.setVisible(bool(self.saved))
+        if self.saved:
+            if len(self.paths) == 1:
+                info = next(iter(self.saved.values()))
+                self.resume_yes.setText(T("Pokračovať v rozpracovanom prepise (%d segmentov, do %s)") % (info["segments"], transcribe_clock(info["done_ms"])))
+            else:
+                self.resume_yes.setText(T("Pokračovať v rozpracovaných prepisoch (%d súborov)") % len(self.saved))
+            self.resume_yes.setChecked(True)
+
+    def save_partial(self) -> None:
+        """Uloží doterajší prepis každého rozpracovaného súboru ako „… (čiastočný).txt“; stav ostáva (Pokračovať ďalej funguje)."""
+        options = self.options()
+        paths = list(self.saved)
+        self.partial_button.setEnabled(False)
+
+        def work() -> list:
+            made = []
+            for path in paths:
+                try:
+                    made.extend(os.path.basename(p) for p in transcribe_partial(path, options))
+                except Exception as problem:  # noqa: BLE001 – chyba jedného súboru nezastaví ostatné
+                    made.append(str(problem) if isinstance(problem, rsc_transcribe.TranscribeError) else f"{type(problem).__name__}: {problem}")
+            return made
+
+        def done(value) -> None:
+            self.partial_button.setEnabled(True)
+            lines = value if isinstance(value, list) else [str(value)]
+            QMessageBox.information(self, T("Prepísať reč na text"), T("Uložený doterajší prepis:") + "\n" + "\n".join(lines))
+        run_in_thread(self, work, done)
+
+    def update_enabled(self, *_args) -> None:
+        path = self.model_path()
+        english = bool(path) and whisper_english_only(path)
+        language = self.language.currentData()
+        wrong = english and language not in ("auto", "en")
+        self.problem.setVisible(wrong)
+        if wrong:
+            self.problem.setText(T("Model %s vie len angličtinu – slovenčinu, češtinu ani iné jazyky neprepíše. Stiahnite viacjazyčný model (bez .en v názve), napr. ggml-large-v3-turbo-q5_0.bin.") % os.path.basename(path))
+        self.buttons.button(QDialogButtonBox.StandardButton.Ok).setEnabled(bool(path) and bool(self.selected_formats()) and not wrong and not self.checking)
+
+    def options(self) -> dict:
+        """Voľby pre `transcribe_one`; `resume` platí len pre súbory, ktoré majú uložený stav (zoznam `resumable`)."""
+        return {"model": self.model_path(), "language": self.language.currentData(), "translate": self.translate.isChecked(),
+                "formats": self.selected_formats(), "resume": self.resuming(), "resumable": set(self.saved)}
+
+
+class TranscribeWindow(QDialog):
+    """Stavové okno prepisu: priebeh, text prepísaný DOTERAZ (naživo, dá sa označiť a skopírovať), Zastaviť, Pokračovať
+    a Uložiť doterajší prepis. Okno sa dá zavrieť; prepis beží ďalej a riadok v Prenosoch ho ukáže znova."""
+
+    def __init__(self, parent: QWidget, session: TranscribeSession, pane) -> None:
+        super().__init__(parent)
+        self.session = session
+        self.pane = pane
+        self.shown = 0
+        self.setWindowTitle(T("Prepis: %s") % os.path.basename(session.path))
+        self.setWindowFlag(Qt.WindowType.WindowMinimizeButtonHint, True)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 14, 16, 14)
+        title = QLabel(os.path.basename(session.path))
+        title.setTextFormat(Qt.TextFormat.PlainText)
+        font = title.font()
+        font.setBold(True)
+        title.setFont(font)
+        layout.addWidget(title)
+        self.status = QLabel()
+        self.status.setTextFormat(Qt.TextFormat.PlainText)
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 100)
+        self.progress.setTextVisible(False)
+        self.progress.setMaximumHeight(8)
+        layout.addWidget(self.progress)
+        self.text = QPlainTextEdit()
+        self.text.setReadOnly(True)
+        self.text.setUndoRedoEnabled(False)
+        self.text.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        self.text.setMinimumSize(520, 260)
+        layout.addWidget(self.text, 1)
+        buttons = QHBoxLayout()
+        self.copy_button = QPushButton(T("Kopírovať"))
+        self.copy_button.clicked.connect(self.copy_text)
+        self.stop_button = QPushButton(T("Zastaviť"))
+        self.stop_button.clicked.connect(self.stop)
+        self.continue_button = QPushButton(T("Pokračovať"))
+        self.continue_button.clicked.connect(self.resume)
+        self.partial_button = QPushButton(T("Uložiť doterajší prepis…"))
+        self.partial_button.clicked.connect(self.save_partial)
+        close = QPushButton(T("Zavrieť"))
+        close.clicked.connect(self.close)
+        for button in (self.copy_button, self.stop_button, self.continue_button, self.partial_button):
+            button.setAutoDefault(False)
+            buttons.addWidget(button)
+        buttons.addStretch(1)
+        buttons.addWidget(close)
+        layout.addLayout(buttons)
+        self.timer = QTimer(self)
+        self.timer.setInterval(250)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start()
+        self.resize(640, 460)
+        self.refresh()
+
+    def copy_text(self) -> None:
+        QApplication.clipboard().setText(self.session.text())
+
+    def stop(self) -> None:
+        task = self.session.task
+        if task is not None and task.active:
+            task.cancel()
+            self.pane.window_ref.transfers.changed.emit()
+
+    def resume(self) -> None:
+        self.pane.continue_transcript(self.session)
+
+    def save_partial(self) -> None:
+        self.pane.save_partial_transcript(self.session)
+
+    def refresh(self) -> None:
+        session = self.session
+        segments, rebuild = session.snapshot()
+        bar = self.text.verticalScrollBar()
+        at_end = bar.value() >= bar.maximum() - 4
+        if rebuild or len(segments) < self.shown:
+            self.text.clear()
+            self.shown = 0
+        if len(segments) > self.shown:
+            fresh = segments[self.shown:]
+            # Obyčajný text (nikdy HTML): text zo whisperu je nedôveryhodný.
+            self.text.appendPlainText("\n".join(f"[{transcribe_clock(start)}] {text}" for start, _end, text in fresh))
+            self.shown = len(segments)
+            if at_end:
+                bar.setValue(bar.maximum())
+        state = session.state
+        task = session.task
+        running = state in ("waiting", "running") and (task is None or task.active)
+        if running and task is not None and task.cancel_event.is_set():
+            line = T("Ruším…")
+        elif state == "waiting":
+            line = T("Čaká na rad…")
+        elif running:
+            line = T("Prepisujem…") + " " + (f"{session.percent} %" if session.percent is not None else transcribe_clock(session.done_ms))
+        else:
+            line = session.message or ""
+        if session.duration_ms:
+            line += f" · {transcribe_clock(session.done_ms)} / {transcribe_clock(session.duration_ms)}"
+        self.status.setText((line + " · " if line else "") + T("Segmentov: %d") % len(segments))
+        if running and session.percent is None:
+            self.progress.setRange(0, 0)
+        else:
+            self.progress.setRange(0, 100)
+            self.progress.setValue(100 if state == "finished" else (session.percent or 0))
+        self.progress.setVisible(running or state == "finished")
+        self.stop_button.setVisible(running)
+        stopped = not running and state in ("stopped", "failed") and bool(segments)
+        self.continue_button.setVisible(stopped)
+        self.partial_button.setVisible(stopped)
+        self.copy_button.setEnabled(bool(segments))
+
+    def showEvent(self, event) -> None:  # noqa: N802
+        self.timer.start()
+        self.refresh()
+        super().showEvent(event)
+
+    def closeEvent(self, event) -> None:  # noqa: N802
+        self.timer.stop()
+        super().closeEvent(event)
 
 
 def rotate_images(paths: list[str], degrees: int) -> list[str]:
@@ -6985,6 +7421,113 @@ class Pane(QWidget):
                 mine.set()   # úloha sa nespustila: ďalšie súbory v reťazci nesmú čakať donekonečna
                 raise
 
+    def quick_transcribe(self, paths: list[str]) -> None:
+        """„Prepísať reč na text“: najprv okno s modelom, jazykom a výstupom, potom jeden riadok v Prenosoch na súbor a okno
+        s textom naživo. Bez whisper.cpp (len OpenAI Whisper) ostáva jednoduchý prepis do .txt."""
+        engine, missing = whisper_engine()
+        if engine is None:
+            self.warn(T("Prepísať reč na text"), missing)
+            return
+        if engine[0] != "cpp":
+            self.run_quick(lambda: transcribe_audio(paths))
+            return
+        dialog = TranscribeDialog(self, paths)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self.run_transcribe(paths, dialog.options())
+
+    def run_transcribe(self, paths: list[str], options: dict) -> None:
+        """Jeden riadok v Prenosoch na súbor; súbory sa prepisujú po jednom (každý čaká na predchádzajúci). Po chybe sa zvyšok
+        dávky preskočí (zlyhala by rovnako); Stop zruší len ten jeden súbor a nechá jeho stav (dá sa pokračovať)."""
+        batch = {"failed": False}
+        first = True
+        for path in paths:
+            wait_for, mine = TRANSCRIBE_TAIL["event"], threading.Event()
+            TRANSCRIBE_TAIL["event"] = mine
+            folder = os.path.dirname(os.path.abspath(path))
+            own = {**options, "resume": bool(options.get("resume")) and path in options.get("resumable", ())}
+            session = TranscribeSession(path, own)
+
+            def work(report, cancel, session=session, wait_for=wait_for, mine=mine) -> dict:
+                try:
+                    while wait_for is not None and not wait_for.wait(0.2):
+                        if cancel.is_set():
+                            return {"ok": False, "cancelled": True, "paths": [], "warnings": [], "error": ""}
+                        report(0, T("Čaká na rad…"))
+                    if cancel.is_set():
+                        return {"ok": False, "cancelled": True, "paths": [], "warnings": [], "error": ""}
+                    if batch["failed"]:
+                        return {"ok": False, "cancelled": True, "paths": [], "warnings": [], "error": "",
+                                "text": T("Preskočené: predchádzajúci prepis zlyhal.")}
+                    result = transcribe_one(session, report, cancel)
+                    if not result["ok"] and not result["cancelled"]:
+                        batch["failed"] = True
+                    return result
+                finally:
+                    mine.set()
+
+            def finish(task: MediaTask, result: dict, session=session, folder=folder, mine=mine) -> None:
+                mine.set()   # aj keď práca nikdy nebežala (zrušená/zlyhaná úloha), ďalší súbor sa nezasekne
+                session.outputs = list(result.get("paths") or [])
+                if result.get("ok"):
+                    session.state, session.message = "finished", result.get("text", "")
+                elif result.get("cancelled"):
+                    session.state, session.message = "stopped", result.get("text", "")
+                else:
+                    session.state, session.message = "failed", result.get("error") or "?"
+                if result.get("paths") and self.path == folder:
+                    self.pending_select = {os.path.basename(p) for p in result["paths"]}
+                    self.load()
+                if result.get("ok"):
+                    self.footer.setText(result.get("text", ""))
+                    self.flash_timer.start(12000)
+                elif not result.get("cancelled"):
+                    plain_warning(self.window_ref, T("Prepísať reč na text"), result.get("error") or "?")
+            try:
+                task = start_media_task(self.window_ref, T("Prepisujem: „%s“") % os.path.basename(path), work, finish, folder, show=False)
+            except Exception:
+                mine.set()   # úloha sa nespustila: ďalšie súbory v reťazci nesmú čakať donekonečna
+                raise
+            session.task = task
+            task.extra_while_active = True   # tlačidlo „Zobraziť prepis“ je v riadku aj počas behu
+            task.extra_action = (T("Zobraziť prepis"), lambda s=session: self.show_transcript(s))
+            if first:
+                first = False
+                self.show_transcript(session)
+
+    def show_transcript(self, session: TranscribeSession) -> None:
+        if session.window is None:
+            session.window = TranscribeWindow(self.window_ref, session, self)
+        session.window.show()
+        session.window.raise_()
+        session.window.activateWindow()
+
+    def continue_transcript(self, session: TranscribeSession) -> None:
+        """„Pokračovať“ v zastavenom prepise: nová úloha nadviaže na uložené segmenty (od konca posledného hotového)."""
+        if session.task is not None and session.task.active:
+            return
+        old = session.window
+        options = {**session.options, "resume": True, "resumable": {session.path}}
+        if old is not None:
+            old.close()
+        self.run_transcribe([session.path], options)
+
+    def save_partial_transcript(self, session: TranscribeSession) -> None:
+        """„Uložiť doterajší prepis…“: z uloženého stavu vznikne „meno (čiastočný).txt“ vedľa originálu; stav ostáva."""
+        folder = os.path.dirname(os.path.abspath(session.path))
+
+        def done(value) -> None:
+            if isinstance(value, Exception):
+                plain_warning(self.window_ref, T("Prepísať reč na text"),
+                              str(value) if isinstance(value, rsc_transcribe.TranscribeError) else f"{type(value).__name__}: {value}")
+                return
+            if self.path == folder:
+                self.pending_select = {os.path.basename(v) for v in value}
+                self.load()
+            self.footer.setText(T("Uložený doterajší prepis: %s") % ", ".join(os.path.basename(v) for v in value))
+            self.flash_timer.start(12000)
+        run_in_thread(self, lambda: transcribe_partial(session.path, session.options), done)
+
     def run_media_job(self, title: str, work, folder: str) -> None:
         """Úloha s MKV ako riadok v Prenosoch; po skončení sa panel (ak je ešte v tom istom priečinku) obnoví a vyberie nové súbory."""
         def finish(task: MediaTask, result: dict) -> None:
@@ -7831,7 +8374,7 @@ class Pane(QWidget):
             if not pdf_sources:
                 quick.addSeparator()
             action = quick.addAction(T("Prepísať reč na text (%s)") % len(audio) if len(audio) > 1 else T("Prepísať reč na text"))
-            action.triggered.connect(lambda _=False: self.run_quick(lambda: transcribe_audio(audio)))
+            action.triggered.connect(lambda _=False: self.quick_transcribe(audio))
         mkv_files = [p for p in files if rsc_mkv.is_mkv(p)]
         if self.plain and mkv_files and len(mkv_files) == len(rows):
             if not pdf_sources and not audio:
@@ -10954,7 +11497,7 @@ class TransfersWindow(QDialog):
         parts["progress"].setVisible(active)
         parts["progress"].setValue(task.percent)
         parts["status"].setText(task.status_text())
-        action = None if active else getattr(task, "extra_action", None)
+        action = getattr(task, "extra_action", None) if (not active or getattr(task, "extra_while_active", False)) else None
         parts["extra"].setVisible(bool(action))
         if action:
             parts["extra"].setText(action[0])

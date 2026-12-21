@@ -2433,6 +2433,68 @@ if not WIN:
                 os.environ[k] = v
         rc.whisper_tool_dirs, rc.whisper_model_dirs = saved_dirs
 
+# Prepísať reč na text (nové okno): nastavenia, živý prepis, Stop a pokračovanie proti falošnému whisper-cli (skript s #!)
+if not WIN:
+    _tdir = base / "transcribe-ui"
+    (_tdir / "bin").mkdir(parents=True)
+    _tcli = _tdir / "bin" / "whisper-cli"
+    _tcli.write_text(f"#!{sys.executable}\nimport sys, time\nargs = sys.argv[1:]\n"
+                     "off = int(args[args.index('-ot') + 1]) if '-ot' in args else 0\n"
+                     "for s, e, t in ((0, 2000, 'Prva veta.'), (2000, 4000, 'Druha veta.'), (4000, 6000, 'Tretia veta.')):\n"
+                     "    if s >= off:\n"
+                     "        print('[00:00:%02d.%03d --> 00:00:%02d.%03d]   %s' % (s // 1000, s % 1000, e // 1000, e % 1000, t), flush=True)\n"
+                     "        time.sleep(0.2)\n")
+    _tcli.chmod(0o755)
+    (_tdir / "ggml-tiny.bin").write_bytes(b"lmgg" + bytes(64))
+    (_tdir / "ggml-small.en.bin").write_bytes(b"lmgg" + bytes(64))
+    (_tdir / "hlas.wav").write_bytes(b"RIFF" + bytes(2000))
+    _saved_t = (rc.whisper_tool, rc.whisper_installed_models, rc.whisper_model, rc.data_dir)
+    rc.whisper_tool = lambda name: str(_tcli) if name in ("whisper-cli", "whisper-cpp") else None
+    rc.whisper_installed_models = lambda: [str(_tdir / "ggml-small.en.bin"), str(_tdir / "ggml-tiny.bin")]
+    rc.whisper_model = lambda: str(_tdir / "ggml-tiny.bin")
+    rc.data_dir = lambda: _tdir / "data"
+    try:
+        _tdlg = rc.TranscribeDialog(window, [str(_tdir / "hlas.wav")])
+        check(_tdlg.model.count() == 2 and _tdlg.model_path().endswith("ggml-tiny.bin") and "ggml-tiny.bin" in _tdlg.model_note.text(),
+              "prepis reči: okno ponúka nainštalované modely a vopred vyberie predvolený")
+        check(_tdlg.options()["formats"] == ["txt"] and _tdlg.options()["language"] == "auto" and _tdlg.options()["translate"] is False,
+              "prepis reči: predvolené voľby (txt, automatický jazyk, bez prekladu)")
+        _tdlg.srt.setChecked(True)
+        _tdlg.txt.setChecked(False)
+        check(_tdlg.options()["formats"] == ["srt"], "prepis reči: výber srt")
+        _tdlg.srt.setChecked(False)
+        check(not _tdlg.buttons.button(rc.QDialogButtonBox.StandardButton.Ok).isEnabled(), "prepis reči: bez zvoleného výstupu sa nedá spustiť")
+        _tdlg.txt.setChecked(True)
+        _tdlg.model.setCurrentIndex(_tdlg.model.findData(str(_tdir / "ggml-small.en.bin")))
+        check(not _tdlg.translate.isEnabled(), "prepis reči: anglický model nemá preklad do angličtiny")
+        _tdlg.language.setCurrentIndex(_tdlg.language.findData("sk"))
+        check(not _tdlg.buttons.button(rc.QDialogButtonBox.StandardButton.Ok).isEnabled() and not _tdlg.problem.isHidden(),
+              "prepis reči: anglický model so slovenčinou sa odmietne")
+        _tdlg.deleteLater()
+        _topts = {"model": str(_tdir / "ggml-tiny.bin"), "language": "auto", "translate": False, "formats": ["txt", "srt"], "resume": False}
+        _sess = rc.TranscribeSession(str(_tdir / "hlas.wav"), _topts)
+        _cancel = threading.Event()
+        _reports: list = []
+        _stopper = threading.Timer(0.3, _cancel.set)
+        _stopper.start()
+        _res = rc.transcribe_one(_sess, lambda pc, note: _reports.append((pc, note)), _cancel)
+        check(_res["cancelled"] and _res["resumable"] and 1 <= len(_sess.segments) < 3, "prepis reči: Stop uprostred nechá uložené segmenty")
+        _win = rc.TranscribeWindow(window, _sess, window.left)
+        _sess.state = "stopped"
+        _win.refresh()
+        check("Prva veta." in _win.text.toPlainText() and not _win.continue_button.isHidden() and _win.copy_button.isEnabled(), "prepis reči: okno ukazuje text doteraz a Pokračovať")
+        _win.copy_text()
+        check(QApplication.clipboard().text().startswith("Prva veta.\n"), "prepis reči: Kopírovať dá čistý text")
+        _win.deleteLater()
+        _part = rc.transcribe_partial(str(_tdir / "hlas.wav"), _topts)
+        check([Path(x).name for x in _part] == ["hlas (čiastočný).txt", "hlas (čiastočný).srt"], "prepis reči: uložiť doterajší prepis")
+        _sess2 = rc.TranscribeSession(str(_tdir / "hlas.wav"), {**_topts, "resume": True})
+        _res2 = rc.transcribe_one(_sess2, lambda pc, note: None, threading.Event())
+        check(_res2["ok"] and [Path(x).name for x in _res2["paths"]] == ["hlas.txt", "hlas.srt"] and len(_sess2.segments) == 3
+              and Path(_res2["paths"][0]).read_text(encoding="utf-8") == "Prva veta.\nDruha veta.\nTretia veta.\n", "prepis reči: pokračovanie dokončí všetky segmenty")
+    finally:
+        rc.whisper_tool, rc.whisper_installed_models, rc.whisper_model, rc.data_dir = _saved_t
+
 # Výber modelu: viacjazyčný má prednosť pred anglickým .en (ten slovenčinu ani češtinu neprepíše), inak najväčší.
 _models = base / "whisper-models"
 _models.mkdir(exist_ok=True)
