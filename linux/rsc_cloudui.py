@@ -28,6 +28,8 @@ human_size = lambda size: str(size)   # noqa: E731 – okno si nastaví vlastné
 
 # Anglické znenia textov tohto modulu (okno ich pridá k svojim; preklady fr/es/cs/pl sú v l10n.json).
 EN_TEXTS = {
+    "overená len veľkosť – kontrolný súčet sa tu nedal spoľahlivo použiť":
+        "only the size was verified – a checksum could not be reliably used here",
     "Cloud nie je v tomto okne nastavený.": "Cloud is not set up in this window.",
     "Presun do cloudu ani z cloudu zatiaľ nejde – skopírujte položky (F5) a pôvodné potom zmažte sami.":
         "Moving to or from the cloud does not work yet – copy the items (F5) and delete the originals yourself.",
@@ -248,16 +250,19 @@ def existing_targets(cloud, direction: str, items: list[str], dest: str, name: s
 
 
 def verify_summary(states: list[str]) -> tuple[str, str]:
-    """Stavy overenia jednotlivých položiek na (stav, veta): verified | size_only | mismatch | error | none."""
+    """Stavy overenia jednotlivých položiek na (stav, veta): verified | size_only | nothing | mismatch | error | none."""
     if not states:
         return "none", ""
     if "mismatch" in states:
         return "mismatch", T("Po skopírovaní sa súbory nezhodujú s originálom (kontrolný súčet).")
     if "error" in states:
         return "error", T("Skopírované, ale overenie sa nepodarilo.")
-    if all(s == "verified" for s in states):
+    real = [s for s in states if s != "nothing"]   # prázdny priečinok nemá čo overovať
+    if not real:
+        return "none", ""
+    if all(s == "verified" for s in real):
         return "verified", T("overené kontrolným súčtom")
-    return "size_only", T("overená len veľkosť – táto služba kontrolné súčty neposkytuje")
+    return "size_only", T("overená len veľkosť – kontrolný súčet sa tu nedal spoľahlivo použiť")
 
 
 def run_copy(cloud, direction: str, items: list[str], dest: str, name: str, overwrite: bool, report, cancel: threading.Event,

@@ -54,6 +54,8 @@ def T(text: str) -> str:
 
 
 EN_TEXTS = {
+    "Po stiahnutí sú v priečinku položky, ktoré treba skontrolovať (odkaz mimo cieľa alebo nebezpečný názov): %@":
+        "After the download, the folder contains items that need checking (a link leaving the target or an unsafe name): %s",
     "rclone nie je nainštalovaný. Je to voliteľný nástroj, ktorý appka nebalí; nainštalujte ho z rclone.org.":
         "rclone is not installed. It is an optional tool that the app does not bundle; install it from rclone.org.",
     "rclone je príliš starý (%s, treba aspoň %s). Aktualizujte ho (rclone.org).":
@@ -130,6 +132,10 @@ NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{1,31}")
 LIST_CAP = 32 * 1024 * 1024                      # najviac bajtov výstupu `lsjson`
 LIST_LIMIT = 200_000                             # najviac položiek v jednom priečinku
 SHORT_TIMEOUT = 120.0
+# Zámok pri nastavovaní: držiteľ najdlhšie ~90 s (kľúčenka: čítanie, zápis, kontrola po 30 s) + ENCRYPT_TIMEOUT; čakajúci čaká dlhšie
+ENCRYPT_TIMEOUT = 30.0
+LOCK_HOLD_MAX = 90.0 + ENCRYPT_TIMEOUT
+LOCK_WAIT = LOCK_HOLD_MAX + 30.0
 AUTH_TIMEOUT = 600.0
 
 # Pevná sada globálnych prepínačov. Nič z nich nezávisí od vstupu.
@@ -192,7 +198,7 @@ def bad_entry_name(name) -> bool:
 
 
 _WIN_BAD_CHARS = set('<>:"|?*\\/')
-_WIN_RESERVED = re.compile(r"(?i)(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9\u00b9\u00b2\u00b3]|LPT[1-9\u00b9\u00b2\u00b3])")
+_WIN_RESERVED = re.compile(r"(?i)(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9\u00b9\u00b2\u00b3]|LPT[0-9\u00b9\u00b2\u00b3])")
 CHECK_WIN_NAMES = ON_WINDOWS   # kontrola názvov pri ukladaní do miestneho priečinka Windowsu (čistá funkcia nižšie sa testuje všade)
 
 
@@ -210,6 +216,30 @@ def child_inside(parent: str, target: str, pm=os.path) -> bool:
     """Cieľ je PRIAMO v priečinku `parent` (po normalizácii; žiadne „..“, žiadna zmena disku). `pm` = os.path alebo ntpath (testy)."""
     p, t = pm.normcase(pm.normpath(parent)), pm.normcase(pm.normpath(target))
     return bool(pm.basename(t)) and pm.dirname(t) == p and pm.splitdrive(t)[0] == pm.splitdrive(p)[0]
+
+
+def audit_tree(root: str, pm=os.path, walker=os.walk, real=os.path.realpath, win: bool = CHECK_WIN_NAMES, limit: int = 20) -> list[str]:
+    """Po stiahnutí priečinka: prejde strom pod `root` a vráti (po `limit`) cesty, ktoré treba skontrolovať: položka, ktorej skutočná
+    cesta (realpath) neleží tam, kde sa zdá (odkaz, spojenie priečinkov, presmerovanie mimo cieľa), a pri Windowse aj meno, ktoré
+    tam nie je bezpečné (rezervované, so zakázaným znakom, koncová bodka/medzera). Do odkazov sa nevstupuje."""
+    found: list[str] = []
+    top = pm.normcase(real(root))
+    for dirpath, dirnames, filenames in walker(root, followlinks=False):
+        here = real(dirpath)
+        if pm.normcase(here) != top and not pm.normcase(here).startswith(top.rstrip("\\/") + pm.sep):
+            found.append(clean_text(pm.relpath(dirpath, root) if dirpath != root else ".", 120))
+            dirnames[:] = []
+            continue
+        for name in list(dirnames) + list(filenames):
+            full = pm.join(dirpath, name)
+            shown = clean_text(pm.relpath(full, root), 120)
+            if pm.normcase(real(full)) != pm.normcase(pm.join(here, name)) or (win and win_unsafe_name(name)):
+                found.append(shown)
+                if name in dirnames:
+                    dirnames.remove(name)
+        if len(found) >= limit:
+            break
+    return found[:limit]
 
 
 def local_child(parent: str, name: str) -> str:
@@ -408,6 +438,13 @@ def parse_combined(text: str) -> dict:
     return counts
 
 
+# Celé slová v názve otázky, ktoré znamenajú tajomstvo („encoding“ ani „pinned“ to nie sú)
+SECRET_WORDS = frozenset({"pass", "password", "passwd", "passphrase", "secret", "token", "code", "2fa", "otp", "pin"})
+
+# Služby, kde kontrolný súčet je metadátum zapísané nahrávajúcim klientom (nie vždy to, čo server skutočne drží)
+CLIENT_HASH_TYPES = frozenset({"s3", "b2", "azureblob", "swift", "webdav"})
+DOWNLOAD_VERIFY_LIMIT = 1 << 30   # do tohto objemu sa overuje sťahovaním dát späť (`check --download`)
+
 NO_HASH_NOTICE = re.compile(r"(?i)hashes could not be checked|no common hash|hash unsupported|sizes identical|hashes? (?:are )?not supported")
 
 
@@ -597,24 +634,30 @@ class Result:
         self.overflow = False
 
 
-def parent_death_signal():
-    """Linux: `preexec_fn`, po ktorom potomok dostane SIGKILL, keď zanikne rodič (tvrdé zabitie appky či `rscc`; rclone by inak ostal
-    bežať sám). Signál sa viaže na VLÁKNO, ktoré potomka spustilo: potomkovia sa spúšťajú vo vlákne, ktoré na nich počká.
-    Inde (macOS, Windows) nič nie je: osirelý rclone dobehne prenos (macOS/Windows nemajú ekvivalent bez pozorovacieho procesu)."""
-    if not sys.platform.startswith("linux"):
-        return None
-    try:
-        import ctypes
-        prctl = ctypes.CDLL(None, use_errno=True).prctl
-    except (OSError, AttributeError, ImportError):
-        return None
-    parent = os.getpid()
+_DEATH_PREFIX: list[str] | None = None
 
-    def apply() -> None:
-        prctl(1, signal.SIGKILL, 0, 0, 0)   # PR_SET_PDEATHSIG
-        if os.getppid() != parent:           # rodič zanikol medzi forkom a prctl
-            os._exit(1)
-    return apply
+
+def death_prefix() -> list[str]:
+    """Linux: predpona príkazu `setpriv --pdeathsig KILL`, po ktorej potomok dostane SIGKILL, keď zanikne rodič (tvrdé zabitie appky či
+    `rscc`; rclone by inak ostal bežať sám). Bez `preexec_fn` (ten sa v procese s vláknami nesmie používať): robí to samostatný
+    program. Signál sa viaže na VLÁKNO, ktoré potomka spustilo: potomkovia sa spúšťajú vo vlákne, ktoré na nich počká.
+    Inde (macOS, Windows) alebo bez setpriv je prázdna: potom platí len zabíjanie pri zrušení a pri skončení appky
+    (osirelý rclone dobehne prenos)."""
+    global _DEATH_PREFIX
+    if _DEATH_PREFIX is None:
+        _DEATH_PREFIX = []
+        if sys.platform.startswith("linux"):
+            for candidate in ("/usr/bin/setpriv", "/bin/setpriv"):
+                if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                    try:
+                        ok = subprocess.run([candidate, "--pdeathsig", "KILL", "true"], stdin=subprocess.DEVNULL, capture_output=True,  # console-ok: Linux only (setpriv)
+                                            timeout=10).returncode == 0
+                    except (OSError, subprocess.SubprocessError):
+                        ok = False
+                    if ok:
+                        _DEATH_PREFIX = [candidate, "--pdeathsig", "KILL"]
+                    break
+    return list(_DEATH_PREFIX)
 
 
 def run_process(argv: list[str], env: dict, timeout: float, cap: int = 1 << 20, on_line=None, cancel: threading.Event | None = None,
@@ -626,8 +669,7 @@ def run_process(argv: list[str], env: dict, timeout: float, cap: int = 1 << 20, 
         kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000200   # CREATE_NEW_PROCESS_GROUP
     else:
         kwargs["start_new_session"] = True
-        if parent_death_signal() is not None:
-            kwargs["preexec_fn"] = parent_death_signal()
+        argv = death_prefix() + argv
     result = Result()
     try:
         process = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
@@ -796,11 +838,12 @@ def default_keystore():
 
 
 @contextlib.contextmanager
-def _file_lock(path):
-    """Súbor so zámkom medzi procesmi (POSIX flock, Windows msvcrt.locking); čaká najviac ~60 s, potom CloudError."""
+def _file_lock(path, wait: float = LOCK_WAIT, cancel: threading.Event | None = None):
+    """Súbor so zámkom medzi procesmi (POSIX flock, Windows msvcrt.locking); čaká najviac `wait` (dlhšie, než môže držiteľ držať),
+    potom CloudError s jasnou vetou; `cancel` čakanie preruší (Cancelled)."""
     handle = open(path, "a+b")
     try:
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + wait
         while True:
             try:
                 if ON_WINDOWS:
@@ -812,8 +855,10 @@ def _file_lock(path):
                     fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except OSError:
+                if cancel is not None and cancel.is_set():
+                    raise Cancelled(T("Zrušené.")) from None
                 if time.monotonic() > deadline:
-                    raise CloudError(T("rclone neodpovedal včas.")) from None
+                    raise CloudError(T("Iný proces práve nastavuje cloudové úložisko. Skúste to o chvíľu znova.")) from None
                 time.sleep(0.1)
         yield
     finally:
@@ -866,8 +911,8 @@ CHECK_LISTENER_OWNER = ON_WINDOWS   # Windows: pred každým spojením s rcd na 
 _WIN_ROW = 24                       # MIB_TCPROW_OWNER_PID: state, localAddr, localPort, remoteAddr, remotePort, owningPid (6 × DWORD)
 
 
-def parse_tcp_listeners(raw: bytes) -> list[tuple[int, int]] | None:
-    """Tabuľka `GetExtendedTcpTable(TCP_TABLE_OWNER_PID_LISTENER)` (MIB_TCPTABLE_OWNER_PID) na [(lokálny port, pid)]; None = poškodená."""
+def _parse_tcp_rows(raw: bytes) -> list[tuple[int, int, int, int]] | None:
+    """MIB_TCPTABLE_OWNER_PID na [(stav, lokálny port, vzdialený port, pid)] (porty z sieťového poradia); None = poškodená."""
     import struct
     if len(raw) < 4:
         return None
@@ -876,9 +921,31 @@ def parse_tcp_listeners(raw: bytes) -> list[tuple[int, int]] | None:
         return None
     rows = []
     for index in range(count):
-        _state, _addr, port, _raddr, _rport, pid = struct.unpack_from("<6I", raw, 4 + index * _WIN_ROW)
-        rows.append((((port & 0xFF) << 8) | ((port >> 8) & 0xFF), pid))   # port je v sieťovom poradí
+        state, _addr, port, _raddr, rport, pid = struct.unpack_from("<6I", raw, 4 + index * _WIN_ROW)
+        rows.append((state, ((port & 0xFF) << 8) | ((port >> 8) & 0xFF), ((rport & 0xFF) << 8) | ((rport >> 8) & 0xFF), pid))
     return rows
+
+
+def parse_tcp_listeners(raw: bytes) -> list[tuple[int, int]] | None:
+    """Tabuľka `GetExtendedTcpTable(TCP_TABLE_OWNER_PID_LISTENER)` na [(lokálny port, pid)]; None = poškodená."""
+    rows = _parse_tcp_rows(raw)
+    return None if rows is None else [(port, pid) for _state, port, _rport, pid in rows]
+
+
+def parse_tcp_connections(raw: bytes) -> list[tuple[int, int, int]] | None:
+    """Tabuľka `GetExtendedTcpTable(TCP_TABLE_OWNER_PID_CONNECTIONS)` na [(lokálny port, vzdialený port, pid)]; None = poškodená."""
+    rows = _parse_tcp_rows(raw)
+    return None if rows is None else [(port, rport, pid) for _state, port, rport, pid in rows]
+
+
+def connection_verdict(rows, server_port: int, client_port: int, pid: int) -> bool:
+    """Server strana NAŠEJ pripojenej spojky (lokálny port = port rcd, vzdialený = náš zdrojový port) patrí presne jednému procesu a
+    je to náš potomok `pid`. Overuje sa až po `connect()` a pred odoslaním tajomstva, takže výmena poslucháča medzi kontrolou
+    a pripojením nepomôže (None = tabuľku sa nepodarilo prečítať = nedôverovať)."""
+    if rows is None:
+        return False
+    mine = [row for row in rows if row[0] == server_port and row[1] == client_port]
+    return len(mine) == 1 and mine[0][2] == pid
 
 
 def listener_verdict(rows, port: int, pid: int) -> bool:
@@ -890,8 +957,7 @@ def listener_verdict(rows, port: int, pid: int) -> bool:
     return len(mine) == 1 and mine[0][1] == pid
 
 
-def windows_listener_table() -> list[tuple[int, int]] | None:
-    """Len Windows (ctypes, iphlpapi): [(port, pid)] všetkých IPv4 poslucháčov, alebo None pri chybe. Izolované, aby sa zvyšok testoval."""
+def _windows_tcp_table(table_class: int) -> bytes | None:
     try:
         import ctypes
         from ctypes import wintypes
@@ -899,14 +965,32 @@ def windows_listener_table() -> list[tuple[int, int]] | None:
         size = wintypes.DWORD(0)
         for _attempt in range(6):
             buffer = ctypes.create_string_buffer(max(size.value, 1))
-            status = api.GetExtendedTcpTable(buffer, ctypes.byref(size), False, 2, 3, 0)   # AF_INET, TCP_TABLE_OWNER_PID_LISTENER
+            status = api.GetExtendedTcpTable(buffer, ctypes.byref(size), False, 2, table_class, 0)   # AF_INET
             if status == 0:
-                return parse_tcp_listeners(buffer.raw[:size.value])
+                return buffer.raw[:size.value]
             if status != 122:   # ERROR_INSUFFICIENT_BUFFER
                 return None
         return None
     except Exception:   # noqa: BLE001
         return None
+
+
+def windows_connection_table() -> list[tuple[int, int, int]] | None:
+    """Len Windows: [(lokálny port, vzdialený port, pid)] všetkých IPv4 spojení (TCP_TABLE_OWNER_PID_CONNECTIONS = 4) alebo None."""
+    raw = _windows_tcp_table(4)
+    return None if raw is None else parse_tcp_connections(raw)
+
+
+def connection_table() -> list[tuple[int, int, int]] | None:
+    return windows_connection_table()
+
+
+def windows_listener_table() -> list[tuple[int, int]] | None:
+    """Len Windows (ctypes, iphlpapi): [(port, pid)] všetkých IPv4 poslucháčov (TCP_TABLE_OWNER_PID_LISTENER = 3), alebo None pri chybe.
+    Poznámka: rclone spustený cez „shim“ (Scoop) počúva ako DIEŤA nášho potomka, nie ako náš potomok: takýto rclone sa odmietne
+    (spoľahlivo zistiť rodiča by chcelo snímku procesov); nainštalujte rclone cez winget alebo z rclone.org."""
+    raw = _windows_tcp_table(3)
+    return None if raw is None else parse_tcp_listeners(raw)
 
 
 def listener_table() -> list[tuple[int, int]] | None:
@@ -932,8 +1016,10 @@ class RcSession:
 
     START_TIMEOUT = 15.0   # najviac toľko sekúnd sa čaká na spustenie rcd
 
-    def __init__(self, cloud: "Cloud", use_tcp: bool = False, no_browser: bool = False, on_line=None) -> None:
+    def __init__(self, cloud: "Cloud", use_tcp: bool = False, no_browser: bool = False, on_line=None,
+                 cancel: threading.Event | None = None) -> None:
         self.cloud = cloud
+        self.cancel = cancel   # kľúč pre Cloud.hard_cancel: úloha, ktorej tento rcd patrí
         self.use_tcp = use_tcp
         self.no_browser = no_browser and not ON_WINDOWS
         self.on_line = on_line
@@ -964,14 +1050,16 @@ class RcSession:
             kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000200
         else:
             kwargs["start_new_session"] = True
-            if parent_death_signal() is not None:
-                kwargs["preexec_fn"] = parent_death_signal()
+            argv = death_prefix() + argv
         try:
             self.process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
                                             cwd=safe_cwd(), **kwargs)
         except OSError as problem:
             self.close()
             raise CloudError(clean_text(problem)) from None
+        if self.cancel is not None:
+            with cloud._sessions_lock:
+                cloud._sessions[self.cancel] = self
         threading.Thread(target=self._watch, daemon=True).start()
         try:
             deadline = time.monotonic() + self.START_TIMEOUT
@@ -1032,6 +1120,16 @@ class RcSession:
         if credentials:
             headers["Authorization"] = self.auth
         try:
+            if not sock_path and CHECK_LISTENER_OWNER:
+                # pripoj → over, kto je na druhej strane TEJTO spojky → až potom pošli hlavičku s prihlásením (aj telo s tajomstvom)
+                connection.connect()
+                client_port = connection.sock.getsockname()[1]
+                for _attempt in range(6):   # riadok spojky sa v tabuľke môže objaviť o chvíľu neskôr
+                    if connection_verdict(connection_table(), int(self.announced[0]), client_port, self.process.pid if self.process else -1):
+                        break
+                    time.sleep(0.05)
+                else:
+                    raise CloudError(T("Rozhranie rclone sa nespustilo."))
             connection.request("POST", "/" + method, json.dumps(body).encode(), headers)
             reply = connection.getresponse()
             data = reply.read(1 << 20)
@@ -1081,7 +1179,24 @@ class RcSession:
             raise box["error"]
         return box["result"]
 
+    def kill_now(self) -> bool:
+        """Okamžité SIGKILL skupine procesov tohto rcd (bez čakania na slušné skončenie)."""
+        process = self.process
+        if process is None or process.poll() is not None:
+            return False
+        self.aborted = True
+        with contextlib.suppress(OSError, ProcessLookupError):
+            if ON_WINDOWS:
+                process.kill()
+            else:
+                os.killpg(process.pid, signal.SIGKILL)
+        return True
+
     def close(self) -> None:
+        if self.cancel is not None:
+            with self.cloud._sessions_lock:
+                if self.cloud._sessions.get(self.cancel) is self:
+                    del self.cloud._sessions[self.cancel]
         if self.process is not None:
             _terminate(self.process, 3.0)
             with contextlib.suppress(OSError, ValueError):
@@ -1110,6 +1225,8 @@ class Cloud:
         self._supplied = bool(self._password)
         self._lock = threading.Lock()
         self._ready = False
+        self._sessions: dict[threading.Event, "RcSession"] = {}   # bežiace rcd podľa zrušenia úlohy (pre hard_cancel)
+        self._sessions_lock = threading.Lock()
 
     # -- nástroj
     def resolve_rclone(self) -> str | None:
@@ -1192,14 +1309,25 @@ class Cloud:
             if self.config.exists() and os.stat(self.config).st_mode & 0o077:
                 os.chmod(self.config, 0o600)
 
-    def ensure_config(self) -> None:
-        """Súkromný priečinok + šifrovaný konfiguračný súbor. Zlyhanie šifrovania = cloud sa nepoužije (nikdy nešifrovaný)."""
-        with self._lock:
+    def ensure_config(self, cancel: threading.Event | None = None, wait: float = LOCK_WAIT, hold: float = LOCK_HOLD_MAX) -> None:
+        """Súkromný priečinok + šifrovaný konfiguračný súbor. Zlyhanie šifrovania = cloud sa nepoužije (nikdy nešifrovaný).
+        Čakanie na zámky (vlákno aj iný proces) je ohraničené a dá sa zrušiť (`cancel`)."""
+        if self._ready and self.config_state() == "encrypted":
+            return
+        deadline = time.monotonic() + wait + hold   # vlákno pred nami môže samo čakať na zámok súboru a potom držať
+        while not self._lock.acquire(timeout=0.1):   # zámok vlákien: čaká sa po kúskoch, aby sa dalo zrušiť
+            if cancel is not None and cancel.is_set():
+                raise Cancelled(T("Zrušené."))
+            if time.monotonic() > deadline:
+                raise CloudError(T("Iný proces práve nastavuje cloudové úložisko. Skúste to o chvíľu znova."))
+        try:
             if self._ready and self.config_state() == "encrypted":
                 return
             private_dir(self.dir)
-            with _file_lock(self.dir / ".lock"):   # druhý proces (okno + rscc) nesmie založiť druhé heslo ani druhú konfiguráciu
+            with _file_lock(self.dir / ".lock", wait, cancel):   # druhý proces (okno + rscc) nesmie založiť druhé heslo ani druhú konfiguráciu
                 self._ensure_config_locked()
+        finally:
+            self._lock.release()
 
     def _ensure_config_locked(self) -> None:
         state = self.config_state()
@@ -1216,7 +1344,7 @@ class Cloud:
             self.fix_permissions()
             argv = [self.rclone_path(), "--config", str(self.config), "--ask-password=false",
                     "--password-command", password_command(), "config", "encryption", "set"]
-            done = run_process(argv, child_env({"RSC_CLOUD_PW": password}), SHORT_TIMEOUT, cap=1 << 16)
+            done = run_process(argv, child_env({"RSC_CLOUD_PW": password}), ENCRYPT_TIMEOUT, cap=1 << 16)
             if done.rc != 0 or self.config_state() != "encrypted":
                 if created:   # zmaže sa len súbor, ktorý práve založil tento beh (nikdy už existujúca konfigurácia)
                     with contextlib.suppress(OSError):
@@ -1236,7 +1364,7 @@ class Cloud:
 
     def run(self, tail: list[str], timeout: float = SHORT_TIMEOUT, cap: int = 1 << 20, on_line=None, cancel=None,
             extra_env: dict | None = None, stdin_data: bytes | None = None) -> Result:
-        self.ensure_config()
+        self.ensure_config(cancel)
         done = run_process(self.argv(tail), self.env(extra_env), timeout, cap, on_line, cancel, stdin_data)
         self.fix_permissions()
         if done.cancelled:
@@ -1273,10 +1401,18 @@ class Cloud:
         if not self.exists(name):
             raise CloudError(T("Úložisko „%s“ neexistuje.") % name)
 
-    def rcd_session(self, use_tcp: bool = False, no_browser: bool = False, on_line=None) -> "RcSession":
+    def rcd_session(self, use_tcp: bool = False, no_browser: bool = False, on_line=None, cancel: threading.Event | None = None) -> "RcSession":
         """Ovládacie rozhranie rclone (`rclone rcd`) na jedno použitie: `with cloud.rcd_session() as rcd: rcd.call(…)`."""
-        self.ensure_config()
-        return RcSession(self, use_tcp, no_browser, on_line)
+        self.ensure_config(cancel)
+        return RcSession(self, use_tcp, no_browser, on_line, cancel)
+
+    def hard_cancel(self, cancel: threading.Event) -> bool:
+        """Tvrdé zrušenie JEDNEJ úlohy (napr. pridanie úložiska): nastaví jej zrušenie a hneď zabije len jej rcd. Ostatné úlohy (prenos,
+        výpisy) bežia ďalej. True = nejaký rcd sa zabil."""
+        cancel.set()
+        with self._sessions_lock:
+            session = self._sessions.get(cancel)
+        return session.kill_now() if session is not None else False
 
     def rc_create(self, name: str, rclone_type: str, parameters: dict, obscure: bool = False, use_tcp: bool = False,
                   cancel: threading.Event | None = None) -> None:
@@ -1285,7 +1421,7 @@ class Cloud:
         Prečo rcd a nie `rclone config create`: ten berie hodnoty len z argumentov (nič z prostredia ani zo stdin), takže tajný
         kľúč S3 alebo heslo by bolo vidno v zozname procesov. Rozhranie rcd má najmenší možný povrch (pozri RcSession)."""
         try:
-            with self.rcd_session(use_tcp) as rcd:
+            with self.rcd_session(use_tcp, cancel=cancel) as rcd:
                 status, reply = rcd.call("config/create", {"name": name, "type": rclone_type, "parameters": parameters, "opt": {"obscure": obscure}},
                                          60, cancel)
         except Cancelled:
@@ -1354,7 +1490,7 @@ class Cloud:
         name = clean_text(option.get("Name", ""), 60)
         # otázka na heslo alebo kód sa v okne ukáže v poli, ktoré písmená skrýva; predvolená hodnota sa pre ňu neposiela
         secret = (option.get("IsPassword") is True or option.get("Sensitive") is True
-                  or re.search(r"(?i)pass|secret|token|code|2fa|otp|pin", name) is not None)
+                  or SECRET_WORDS.intersection(re.split(r"[^a-z0-9]+", re.sub(r"([a-z])([A-Z])", r"\1_\2", name).lower())))
         return {"name": name, "text": clean_text(option.get("Help", ""), 700), "type": clean_text(kind, 20), "secret": bool(secret),
                 "default": "" if secret else clean_text(default, 200), "exclusive": option.get("Exclusive") is True and bool(options),
                 "options": [] if secret else options}
@@ -1386,7 +1522,7 @@ class Cloud:
             if match and on_url is not None and local_auth_url(match.group(0)):
                 on_url(match.group(0))
         try:
-            with self.rcd_session(no_browser=True, on_line=line) as rcd:
+            with self.rcd_session(no_browser=True, on_line=line, cancel=cancel) as rcd:
                 status, reply = rcd.call("config/create", {"name": name, "type": info["type"], "parameters": parameters,
                                                             "opt": {"nonInteractive": True}}, AUTH_TIMEOUT, cancel)
                 for _step in range(self.OAUTH_MAX_STEPS + 1):
@@ -1460,6 +1596,11 @@ class Cloud:
         for entry in entries:
             if entry["name"] == leaf:
                 return entry
+        if self.case_insensitive(name) is True:   # služba nerozlišuje veľkosť písmen: „A.TXT“ je ten istý súbor ako „a.txt“
+            want = _fold(leaf)
+            for entry in entries:
+                if _fold(entry["name"]) == want:
+                    return entry
         return None
 
     def mkdir(self, name: str, path: str) -> None:
@@ -1604,19 +1745,74 @@ class Cloud:
         if done.rc != 0:
             raise CloudError(clean_text(" | ".join(dict.fromkeys(state["errors"][-3:])), 400) or error_text(done.err_lines)
                              or T("rclone zlyhal (kód %d).") % done.rc)
+        if direction == "down" and is_dir:   # aj bez overenia: rclone nesmie zapísať nič mimo cieľa ani pod nebezpečným menom
+            odd = audit_tree(dst_arg)
+            if odd:
+                raise CloudError(T("Po stiahnutí sú v priečinku položky, ktoré treba skontrolovať (odkaz mimo cieľa alebo nebezpečný názov): %s")
+                                 % ", ".join(odd[:5]))
         last = state["last"] or {}
         result = {"bytes": last.get("bytes", 0), "files": last.get("files", 0), "verify": None}
         if verify:
             result["verify"] = self.verify(name, src_parent, dst_parent, src_arg, dst_arg, item, is_dir, cancel)
         return result
 
+    def count_items(self, spec: str, cancel=None) -> tuple[int, int] | None:
+        """(počet súborov, bajty) pod `spec` (`rclone size --json`); None = nevedno zistiť."""
+        try:
+            done = self.run(["size", "--json", "--", spec], timeout=3600.0, cancel=cancel)
+        except Cancelled:
+            raise
+        except CloudError:
+            return None
+        if done.rc != 0:
+            return None
+        try:
+            data = json.loads(done.out.decode("utf-8", "replace"))
+        except ValueError:
+            return None
+        count, size = (data.get("count"), data.get("bytes")) if isinstance(data, dict) else (None, None)
+        if all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (count, size)):
+            return count, size
+        return None
+
+    def remote_type(self, name: str) -> str | None:
+        for entry in self.remotes():
+            if entry["name"] == name:
+                return entry["type"]
+        return None
+
     def verify(self, name: str, src_parent: str, dst_parent: str, src_full: str, dst_full: str, item: str, is_dir: bool,
                cancel=None) -> dict:
-        """Porovnanie po kopírovaní: `rclone check --one-way` (kontrolné súčty, kde ich služba má). Výsledok:
-        {"state": "verified" | "size_only" | "mismatch" | "error", "detail": text}."""
+        """Porovnanie po kopírovaní: `rclone check --one-way`. Výsledok:
+        {"state": "verified" | "size_only" | "nothing" | "mismatch" | "error", "detail": text}.
+        „verified“ len keď má služba kontrolné súčty, všetky súbory sú v zhode a ich počet je presne počet skopírovaných.
+        Služby, ktorých súčet je len metadátum zapísané klientom (S3 pri viaczložkovom nahrávaní a pod.), sa porovnávajú
+        sťahovaním dát späť (`--download`) do DOWNLOAD_VERIFY_LIMIT; väčšie dostanú poctivo „len veľkosť“."""
         hashes = self.hashes(name)
+        expected = 1
+        total_bytes: int | None = None
+        counted = self.count_items(src_full, cancel)
+        if is_dir:
+            if counted is None:
+                return {"state": "error", "detail": T("Overenie sa nepodarilo: %s") % T("nevedno zistiť počet súborov")}
+            expected = counted[0]
+            if expected == 0:
+                return {"state": "nothing", "detail": T("V priečinku nie je žiadny súbor, nie je čo overovať.")}
+        if counted is not None:
+            total_bytes = counted[1]
+        download = False
+        if hashes is None:
+            return {"state": "size_only", "detail": T("Kontrolné súčty služby sa nepodarilo zistiť: overená je len veľkosť.")}
+        if not hashes:
+            return {"state": "size_only", "detail": T("Služba nemá kontrolné súčty: overená je len veľkosť.")}
+        if self.remote_type(name) in CLIENT_HASH_TYPES:
+            if total_bytes is None or total_bytes > DOWNLOAD_VERIFY_LIMIT:
+                return {"state": "size_only", "detail": T("Kontrolný súčet tejto služby zapisuje program, ktorý nahráva; pri takto veľkých dátach sa porovnáva len veľkosť.")}
+            download = True
         list_file = None
         tail = ["check", "--one-way", "--stats", "0", "--use-json-log", "--combined", "-"]
+        if download:
+            tail.append("--download")
         try:
             if not is_dir:
                 if bad_entry_name(item):
@@ -1646,8 +1842,12 @@ class Cloud:
                     os.remove(list_file)
         counts = parse_combined(done.out.decode("utf-8", "replace"))
         if done.rc == 0 and not counts["missing"] and not counts["differ"] and not counts["errors"]:
-            if hashes == [] or notices:
+            if notices and not download:
                 return {"state": "size_only", "detail": T("Služba nemá kontrolné súčty: overená je len veľkosť.")}
+            if counts["equal"] != expected:
+                return {"state": "error", "detail": T("Overenie sa nepodarilo: %s") % T("počet porovnaných súborov nesedí s počtom skopírovaných")}
+            if download:
+                return {"state": "verified", "detail": T("Súbory sa po skopírovaní zhodujú (dáta sa stiahli späť a porovnali).")}
             return {"state": "verified", "detail": T("Súbory sa po skopírovaní zhodujú (kontrolné súčty).")}
         if counts["missing"] or counts["differ"]:
             return {"state": "mismatch", "detail": T("Súbory sa po skopírovaní nezhodujú: %s")

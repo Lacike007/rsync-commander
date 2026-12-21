@@ -522,14 +522,15 @@ final class CloudAddDialog: NSObject {
 
     private var stopToken = 0
 
-    /// Jadro po zrušení neodpovedá (visí rclone): okno sa zavrie samo a jadro sa zabije.
+    /// Pridávanie po zrušení neodpovedá (visí rclone): okno sa zavrie samo a zruší sa natvrdo len toto pridávanie. Jadro sa
+    /// nezabíja (bežiaci prenos by zanikol), len keď samo prestane odpovedať a žiadny prenos nebeží.
     private func scheduleStopTimeout() {
         stopToken += 1
         let token = stopToken
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.stopTimeout) { [weak self] in
             guard let self, self.running, self.stopToken == token else { return }
             self.timedOut = true
-            CloudController.shared.restartHelper()
+            if let session = self.session { CloudController.shared.abandonAdd(session) }
             self.progressBar.stopAnimation(nil)
             self.end(added: false)
         }
