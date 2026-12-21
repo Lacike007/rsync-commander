@@ -89,6 +89,8 @@ struct TranslateStatus: Equatable {
     var recommended: String?
     var message = ""
     var catalog: [CatalogItem] = []
+    /// Pomocník (Python, rscc.py) sa nedal spustiť – to nie je „Ollama nebeží“; krátky text do ponuky.
+    var engineProblem: String?
 
     var isReady: Bool { state == "ready" }
 
@@ -145,10 +147,11 @@ struct TranslateStatus: Equatable {
 /// Udalosť z `rscc translate-serve`; každé pole je overené podľa typu, texty vyčistené.
 enum TranslateEvent: Equatable {
     case status(TranslateStatus)
-    case saved(path: String, target: String, done: Int, total: Int)
+    case saved(path: String, target: String, done: Int, total: Int, tag: Int)
     case progress(path: String, done: Int, total: Int, percent: Int, eta: Int?, last: String)
     case finished(path: String, output: String, warning: String)
-    case failed(path: String, cancelled: Bool, message: String, saved: (done: Int, total: Int)?)
+    case partial(path: String, output: String, done: Int, total: Int)
+    case failed(path: String, cancelled: Bool, message: String, saved: (done: Int, total: Int)?, isPartial: Bool)
     case error(String)
 
     static func == (lhs: TranslateEvent, rhs: TranslateEvent) -> Bool { String(describing: lhs) == String(describing: rhs) }
@@ -166,7 +169,7 @@ enum TranslateEvent: Equatable {
             return .status(TranslateStatus.from(body))
         case "saved":
             return .saved(path: path, target: FileInfo.clean((body["target"] as? String) ?? "", limit: 20),
-                          done: int(body["done"]) ?? 0, total: int(body["total"]) ?? 0)
+                          done: int(body["done"]) ?? 0, total: int(body["total"]) ?? 0, tag: int(body["tag"]) ?? 0)
         case "progress":
             let total = int(body["total"]) ?? 0
             let done = min(int(body["done"]) ?? 0, total)
@@ -175,11 +178,14 @@ enum TranslateEvent: Equatable {
         case "finished":
             return .finished(path: path, output: (body["output"] as? String) ?? "",
                              warning: FileInfo.clean((body["warning"] as? String) ?? "", limit: 400))
+        case "partial":
+            return .partial(path: path, output: (body["output"] as? String) ?? "", done: int(body["done"]) ?? 0, total: int(body["total"]) ?? 0)
         case "failed":
             var saved: (Int, Int)?
             if let s = body["saved"] as? [String: Any], let d = int(s["done"]), let t = int(s["total"]), d > 0, d < t { saved = (d, t) }
             return .failed(path: path, cancelled: (body["cancelled"] as? Bool) == true,
-                           message: FileInfo.clean((body["message"] as? String) ?? "", limit: 300), saved: saved.map { (done: $0.0, total: $0.1) })
+                           message: FileInfo.clean((body["message"] as? String) ?? "", limit: 300), saved: saved.map { (done: $0.0, total: $0.1) },
+                           isPartial: (body["partial"] as? Bool) == true)
         case "error":
             return .error(FileInfo.clean((body["message"] as? String) ?? "", limit: 300))
         default:
@@ -228,6 +234,7 @@ final class TranslateConnection {
         } else {
             return nil
         }
+        client.extraEnvironment = ["RSYNCCOMMANDER_LANG": Lang.current]   // texty jadra (chyby, poznámky) v jazyku appky
         client.onRaw = { [weak self] name, body in
             if let event = TranslateEvent.from(name, body) { self?.onEvent?(event) }
         }
@@ -244,8 +251,9 @@ final class TranslateConnection {
     func cancel() { client.send(["cmd": "stop"]) }
     /// Skončí jadro: požiada o koniec a po sekunde ho zabije.
     func close() { client.stop() }
-    /// Pri ukončení appky: SIGTERM, jadro stihne uložiť rozpracovaný preklad.
-    func killNow() { client.killNow() }
+    /// Pri ukončení appky: SIGTERM; jadro zruší prácu, uloží rozpracovaný preklad a zmaže dočasné súbory. Dostane na to
+    /// najviac `wait` sekúnd (vráti sa hneď po skončení jadra), až potom SIGKILL.
+    func killNow(wait: TimeInterval = 8) { client.killNow(wait: wait) }
     var isRunning: Bool { client.isRunning }
 }
 
@@ -297,15 +305,16 @@ final class TranslateController {
             list.forEach { $0(status) }
             NotificationCenter.default.post(name: Self.statusChanged, object: nil)
         }
-        func failure(_ text: String) -> TranslateStatus {
+        func failure(_ text: String, short: String = L("(prekladač sa nedá spustiť)")) -> TranslateStatus {
             var s = TranslateStatus()
             s.message = text
+            s.engineProblem = short
             return s
         }
         guard let connection = TranslateConnection() else {
-            let text = TerminalCommand.script == nil ? L("Chýba súčasť aplikácie (rscc.py).")
-                : L("Chýba Python 3 – nainštalujte ho (brew install python alebo xcode-select --install) a skúste znova.")
-            return finish(failure(text))
+            return finish(TerminalCommand.script == nil ? failure(L("Chýba súčasť aplikácie (rscc.py)."), short: L("(prekladač sa nedá spustiť: chýba súčasť aplikácie)"))
+                          : failure(L("Chýba Python 3 – nainštalujte ho (brew install python alebo xcode-select --install) a skúste znova."),
+                                    short: L("(prekladač sa nedá spustiť: chýba Python)")))
         }
         connection.onEvent = { event in
             if case .status(let status) = event {
@@ -322,7 +331,9 @@ final class TranslateController {
         connection.send(["cmd": "status"])
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) {
             if self.refreshing {
-                finish(failure(L("Ollama neodpovedala včas.")))
+                var late = TranslateStatus()
+                late.message = L("Ollama neodpovedala včas.")
+                finish(late)
                 connection.onEvent = nil
                 connection.onExit = nil
                 connection.close()
@@ -382,6 +393,12 @@ final class TranslateController {
         var finished = false
         connection.onEvent = { [weak self] event in
             guard let self, !finished else { return }
+            // Udalosti iných súborov (a cudzie) sa ignorujú; `error` bez cesty patrí tejto úlohe.
+            switch event {
+            case .progress(let p, _, _, _, _, _), .finished(let p, _, _), .failed(let p, _, _, _, _), .partial(let p, _, _, _):
+                guard URL(fileURLWithPath: p).standardizedFileURL.path == URL(fileURLWithPath: pending.path).standardizedFileURL.path else { return }
+            default: break
+            }
             switch event {
             case .progress(_, _, _, let percent, let eta, let last):
                 guard task.isActive else { return }
@@ -395,9 +412,10 @@ final class TranslateController {
                 task.resultText = L("Preložené: \(name)") + (warning.isEmpty ? "" : " · " + L("Varovania: \(warning)"))
                 task.state = .succeeded
                 self.complete(connection, pending, outputs: [output])
-            case .failed(_, let cancelled, let message, let saved):
+            case .failed(_, let cancelled, let message, let saved, _):
                 finished = true
                 let savedText = saved.map { L("Rozpracovaný preklad sa uložil (\($0.done) z \($0.total)).") } ?? ""
+                if saved != nil { self.offerPartial(pending) }
                 if cancelled || task.isCancelled {
                     task.resultText = saved.map { L("Zrušené – rozpracovaný preklad sa uložil (\($0.done) z \($0.total)). Môžete v ňom pokračovať.") }
                     task.state = .cancelled
@@ -460,7 +478,54 @@ final class TranslateController {
         startNext()
     }
 
-    /// Pri ukončení appky: rozpracovaný preklad sa uloží (jadro dostane SIGTERM).
+    /// Riadok zastaveného alebo zlyhaného prekladu s uloženým stavom dostane tlačidlo „Uložiť doterajší preklad…“.
+    private func offerPartial(_ pending: Pending) {
+        let code = pending.options.target
+        pending.task.extraAction = (L("Uložiť doterajší preklad…"), { [weak self] in
+            self?.savePartial(path: pending.path, target: code) { pending.done($0) }
+        })
+    }
+
+    /// Z uloženého stavu vznikne súbor „zmluva (sk, čiastočný).docx“ vedľa originálu (nepreložené úseky ostanú v pôvodnom
+    /// jazyku); stav ostáva, takže „Pokračovať“ ďalej funguje. `done` dostane vzniknuté súbory (hlavné vlákno).
+    func savePartial(path: String, target: String, done: @escaping ([String]) -> Void) {
+        func report(_ text: String, warning: Bool) {
+            let alert = NSAlert()
+            alert.messageText = L("Preklad súborov")
+            alert.informativeText = text
+            alert.alertStyle = warning ? .warning : .informational
+            alert.addButton(withTitle: "OK")
+            NSApp.activate(ignoringOtherApps: true)
+            DispatchQueue.main.async { _ = alert.runKeyed() }
+        }
+        guard let connection = TranslateConnection() else { return report(L("Jadro prekladu sa nepodarilo spustiť: "), warning: true) }
+        var finished = false
+        func end() {
+            finished = true
+            connection.onEvent = nil
+            connection.onExit = nil
+            connection.close()
+        }
+        connection.onEvent = { event in
+            guard !finished else { return }
+            switch event {
+            case .partial(_, let output, _, _):
+                end()
+                report(L("Uložený doterajší preklad: \((output as NSString).lastPathComponent)"), warning: false)
+                done([output])
+            case .failed(_, _, let message, _, true), .error(let message):
+                end()
+                report(message, warning: true)
+            default: break
+            }
+        }
+        connection.onExit = { if !finished { end(); report(L("Jadro prekladu skončilo bez výsledku."), warning: true) } }
+        do { try connection.launch() } catch { return report(L("Jadro prekladu sa nepodarilo spustiť: ") + error.localizedDescription, warning: true) }
+        connection.send(["cmd": "partial", "path": path, "target": target, "state_dir": Translate.stateBase])
+    }
+
+    /// Pri ukončení appky: jadro dostane SIGTERM a niekoľko sekúnd na zrušenie práce, uloženie stavu a zmazanie dočasných
+    /// súborov (appka sa už pred ukončením pýta na bežiace úlohy); po lehote ho zabije SIGKILL (stav je aj tak uložený po každej požiadavke).
     func shutdownForQuit() {
         current?.connection.killNow()
     }

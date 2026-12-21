@@ -3413,8 +3413,13 @@ srt, vtt (čísla a časy sa nemenia), txt, md, docx, odt, epub (formátovanie o
   --glossary SÚBOR  slovník výrazov (UTF-8, riadky „zdroj = cieľ“, # komentár, najviac 200 položiek po 100 znakov); posielajú sa len výrazy, ktoré sa v úseku nachádzajú
   --model NÁZOV     model Ollamy (inak najlepší nainštalovaný z odporúčaných: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
   --status          stav Ollamy a modelov, odporúčanie podľa pamäte RAM a poznámka ku každému modelu
+  --resume          pokračovať v rozpracovanom preklade toho istého súboru do toho istého jazyka
+  --save-partial    nepreloží nič nové: doterajší preklad uloží ako súbor „zmluva (en, čiastočný).docx“ (nepreložené úseky ostanú
+                    v pôvodnom jazyku); uložený stav ostáva, takže --resume ďalej funguje
   --json            jeden objekt JSON (pre skripty)
-Kód 0 = hotovo, 1 = zlyhalo (aj chýbajúci model), 3 = zlé použitie, 4 = Ollama nebeží, 130 = prerušené (Ctrl+C: nič nezostane).""",
+Preklad sa ukladá priebežne (po každej hotovej požiadavke do súkromného priečinka appky), takže po páde či prerušení sa stratí najviac
+rozpracovaná požiadavka.
+Kód 0 = hotovo, 1 = zlyhalo (aj chýbajúci model), 3 = zlé použitie, 4 = Ollama nebeží, 130 = prerušené (Ctrl+C: nedokončený súbor sa zmaže, rozpracovaný preklad ostane uložený).""",
         "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock SÚBOR… [voľby]
 Úpravy PDF na tomto počítači, tie isté ako v okne appky. Originál sa nikdy neprepíše: výsledok vznikne vedľa neho
 („zmluva (strany 1-3).pdf“, pri obsadenom mene s číslom). Každý súbor sa spracuje zvlášť; nové súbory sa vypíšu po jednom na riadok.
@@ -3600,8 +3605,14 @@ file next to the original ("contract (en).docx", a taken name gets a number); th
   --glossary FILE   glossary of terms (UTF-8, lines “source = target”, # comments, at most 200 entries of 100 characters); only terms found in a segment are sent
   --model NAME      Ollama model (otherwise the best installed of the recommended: Hy-MT3 1.8B, TranslateGemma 4B, 12B, 27B)
   --status          state of Ollama and the models, recommendation by memory (RAM) and a note on each model
+  --resume          continue the partial translation of the same file into the same language
+  --save-partial    translates nothing new: saves what has been translated so far as a file "contract (en, čiastočný).docx"
+                    (segments not translated yet stay in the original language; the name uses the Slovak word for "partial");
+                    the saved state stays, so --resume still works
   --json            one JSON object (for scripts)
-Code 0 = done, 1 = failed (also a missing model), 3 = bad usage, 4 = Ollama is not running, 130 = interrupted (Ctrl+C: nothing is left behind).""",
+The translation is saved continuously (after every finished request, in a private folder of the app), so a crash or an interruption
+loses at most the request in flight.
+Code 0 = done, 1 = failed (also a missing model), 3 = bad usage, 4 = Ollama is not running, 130 = interrupted (Ctrl+C: the unfinished file is deleted, the partial translation stays saved).""",
         "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock FILE… [options]
 PDF edits on this computer, the same as in the app window. The original is never overwritten: the result is created next to
 it (“contract (pages 1-3).pdf”, with a number when the name is taken). Each file is processed separately; new files are printed one per line.
@@ -4983,6 +4994,8 @@ TRANSLATE_EN = {
     "Použitie: rscc translate SÚBOR… --to JAZYK (pomoc: rscc translate --help)": "Usage: rscc translate FILE… --to LANGUAGE (help: rscc translate --help)",
     "translate: chýba --to (cieľový jazyk, napríklad --to en).": "translate: --to is missing (the target language, for example --to en).",
     "translate: --status sa nedá spojiť so súbormi.": "translate: --status cannot be combined with files.",
+    "Pre tento súbor a jazyk nie je uložený rozpracovaný preklad.": "There is no saved partial translation for this file and language.",
+    "Rozpracovaný preklad je uložený (%d z %d); pokračujte cez --resume.": "The partial translation is saved (%d of %d); continue with --resume.",
     "Ollama: beží, model: %s": "Ollama: running, model: %s",
     "Ollama: beží, model chýba": "Ollama: running, model missing",
     "Ollama: nebeží": "Ollama: not running",
@@ -5060,7 +5073,7 @@ def cmd_translate_main(args: list[str]) -> int:
     if args[:1] in (["--help"], ["-h"], ["help"]) or {"--help", "-h"} & set(args):
         print(help_text("translate"))
         return EXIT_OK
-    positional, options = parse("translate", args, {"--json", "--status", "--help", "-h"}, valued=("--to", "--from", "--tone", "--model", "--glossary"))
+    positional, options = parse("translate", args, {"--json", "--status", "--resume", "--save-partial", "--help", "-h"}, valued=("--to", "--from", "--tone", "--model", "--glossary"))
     engine = translate_engine()
     last = lambda name: (options.get(name) or [None])[-1]  # noqa: E731
     as_json = bool(options.get("--json"))
@@ -5096,32 +5109,57 @@ def cmd_translate_main(args: list[str]) -> int:
     if missing is not None:
         fail(T("%s: neexistuje") % missing)
         return EXIT_FAILED
+    code = engine.normalize_language(last("--to"))[0]
+    state_base = data_dir()
+    if options.get("--save-partial"):   # doterajší preklad ako súbor „… (sk, čiastočný).…“; stav ostáva
+        results = []
+        for path in paths:
+            try:
+                state_file = engine.state_path(str(state_base), path, code)
+                engine.prepare_state_folder(os.path.dirname(state_file))
+                if not os.path.exists(state_file):
+                    raise engine.TranslateError(T("Pre tento súbor a jazyk nie je uložený rozpracovaný preklad."))
+                job = engine.Job(path, code, state=engine.load_state(state_file, path))
+                results.append({"file": path, "ok": True, "created": [job.save_partial()]})
+            except (engine.TranslateError, OSError) as error:
+                results.append({"file": path, "ok": False, "error": str(error)})
+        return result_lines("translate", results, as_json)
     info = engine.status(model=last("--model"))
     if info["state"] != "ready":
         fail(info["message"])
         return EXIT_CONNECTION if info["state"] == "not_running" else EXIT_FAILED
     results: list[dict] = []
     for path in paths:
+        job = None
+        state_file = engine.state_path(str(state_base), path, code)
         try:
+            engine.prepare_state_folder(os.path.dirname(state_file))
+            state = engine.load_state(state_file, path) if options.get("--resume") else None
+            if options.get("--resume") and state is None:
+                raise engine.TranslateError(T("Pre tento súbor a jazyk nie je uložený rozpracovaný preklad."))
             job = engine.Job(path, last("--to"), source_lang=last("--from"), tone=last("--tone"), model=info["model"],
-                             glossary=glossary)
+                             glossary=glossary, state=state, autosave=state_file)
             try:
                 made = mkv_run(lambda _progress, cancel, job=job: job.run(
                     lambda done, total, _text, job=job: translate_progress(job, done, total), cancel))
             finally:
                 translate_progress(None, 0, 0)
+            with contextlib.suppress(OSError):
+                os.remove(state_file)
             results.append({"file": path, "ok": True, "created": [made]})
             if job.warning:
                 results[-1].update(warning=job.warning, note=job.warning)
         except (engine.TranslateError, OSError) as error:
-            results.append({"file": path, "ok": False, "error": str(error)})
+            if job is not None:
+                job.save_now()   # rozpracované ostáva uložené: pokračovanie cez --resume
+            note = (" " + T("Rozpracovaný preklad je uložený (%d z %d); pokračujte cez --resume.") % (job.done, job.total)) if job is not None and job.done else ""
+            results.append({"file": path, "ok": False, "error": str(error) + note})
     return result_lines("translate", results, as_json)
 
 
 def translate_state_path(base: Path, source: str, code: str) -> Path:
-    """Súbor s rozpracovaným prekladom: podľa cesty zdroja (hash) a cieľového jazyka (rovnako ako okno Qt)."""
-    key = hashlib.sha256(os.path.abspath(source).encode("utf-8", "surrogateescape")).hexdigest()[:32]
-    return base / "translate" / f"{key}-{re.sub(r'[^a-z0-9-]', '', code)}.json"
+    """Súbor s rozpracovaným prekladom (rovnaké meno ako v okne Qt): <base>/translate/<hash zdroja>-<jazyk>.json."""
+    return Path(translate_engine().state_path(str(base), source, code))
 
 
 class TranslateServe(CastServe):
@@ -5132,6 +5170,8 @@ class TranslateServe(CastServe):
         super().__init__(stdin, stdout, engine)
         self.cancel = threading.Event()
         self.worker: threading.Thread | None = None
+        port = os.environ.get("RSCC_TRANSLATE_PORT")   # len pre testy: falošná Ollama na inom porte
+        self.client = engine.Ollama(port=int(port)) if port and port.isdigit() and 0 < int(port) < 65536 else None
 
     def shutdown(self) -> None:
         self.cancel.set()
@@ -5178,24 +5218,45 @@ class TranslateServe(CastServe):
             except (ValueError, TypeError) as problem:
                 self.error(str(problem))
                 return False
-            threading.Thread(target=self.find_saved, args=(path, code, base), daemon=True).start()
+            tag = request.get("tag")
+            tag = tag if isinstance(tag, int) and not isinstance(tag, bool) and 0 <= tag < 1 << 31 else 0
+            threading.Thread(target=self.find_saved, args=(path, code, base, tag), daemon=True).start()
             return False
         if cmd == "start":
             self.start(request)
+            return False
+        if cmd == "partial":
+            try:
+                path, base = self.source_file(request.get("path")), self.base_dir(request)
+                code = self.engine.normalize_language(request.get("target"))[0]
+            except (ValueError, TypeError) as problem:
+                self.error(str(problem))
+                return False
+            if self.worker is not None and self.worker.is_alive():
+                self.error(T("Preklad už beží."))
+                return False
+            self.worker = threading.Thread(target=self.save_partial, args=(path, code, base), daemon=True)
+            self.worker.start()
             return False
         self.error(T("Neznámy príkaz: %s") % cmd[:40])
         return False
 
     def send_status(self, model) -> None:
         try:
-            info = self.engine.status(model=model)
+            info = self.engine.status(self.client, model=model)
         except Exception as problem:   # noqa: BLE001 – stav nesmie zhodiť jadro
             info = {"state": "not_running", "model": None, "installed": [], "skipped_cloud": [], "ram": None, "recommended": None,
                     "catalog": [], "message": str(problem)}
         self.emit(dict(info, event="status"))
 
-    def find_saved(self, path: str, code: str, base: Path) -> None:
+    def find_saved(self, path: str, code: str, base: Path, tag: int = 0) -> None:
         done = total = 0
+        try:
+            self.engine.prepare_state_folder(str(translate_state_path(base, path, code).parent))
+        except self.engine.TranslateError as problem:   # nebezpečný priečinok so stavmi; odpoveď „saved“ aj tak príde (appka na ňu čaká)
+            self.error(str(problem))
+            self.emit({"event": "saved", "path": path, "target": code, "done": 0, "total": 0, "tag": tag})
+            return
         try:
             state = self.engine.load_state(str(translate_state_path(base, path, code)), path)
             if state.get("target") == code:
@@ -5208,7 +5269,21 @@ class TranslateServe(CastServe):
                 os.remove(translate_state_path(base, path, code))
         except (self.engine.TranslateError, OSError, ValueError):
             pass
-        self.emit({"event": "saved", "path": path, "target": code, "done": done, "total": total})
+        self.emit({"event": "saved", "path": path, "target": code, "done": done, "total": total, "tag": tag})
+
+    def save_partial(self, path: str, code: str, base: Path) -> None:
+        """Doterajší preklad ako súbor „… (sk, čiastočný).…“; stav ostáva, dá sa pokračovať."""
+        engine = self.engine
+        try:
+            state = engine.load_state(str(translate_state_path(base, path, code)), path)
+            if state.get("target") != code:
+                raise engine.TranslateError(T("Pre tento súbor a jazyk nie je uložený rozpracovaný preklad."))
+            job = engine.Job(path, code, state=state)
+            output = job.save_partial(self.cancel)
+        except (engine.TranslateError, OSError, ValueError) as problem:
+            self.emit({"event": "failed", "path": path, "cancelled": False, "message": str(problem)[:300], "saved": None, "partial": True})
+            return
+        self.emit({"event": "partial", "path": path, "output": output, "done": job.done, "total": job.total})
 
     def start(self, request: dict) -> None:
         if self.worker is not None and self.worker.is_alive():
@@ -5241,8 +5316,9 @@ class TranslateServe(CastServe):
         job = None
         state_file = translate_state_path(base, path, code)
         try:
+            engine.prepare_state_folder(str(state_file.parent))
             state = engine.load_state(str(state_file), path) if resume else None
-            job = engine.Job(path, target, source, tone, model, glossary=glossary, state=state)
+            job = engine.Job(path, target, source, tone, model, client=self.client, glossary=glossary, state=state, autosave=str(state_file))
             self.emit({"event": "progress", "path": path, "done": job.done, "total": job.total, "percent": min(99, job.done * 100 // max(1, job.total)),
                        "eta": None, "last": ""})
 
@@ -5257,10 +5333,10 @@ class TranslateServe(CastServe):
             saved = None
             if job is not None and 0 < job.done < job.total:
                 try:
-                    state_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    engine.prepare_state_folder(str(state_file.parent))
                     engine.save_state(job.state, str(state_file))
                     saved = {"done": job.done, "total": job.total}
-                except (OSError, ValueError, TypeError):
+                except (OSError, ValueError, TypeError, engine.TranslateError):
                     saved = None
             message = str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}"
             self.emit({"event": "failed", "path": path, "cancelled": cancelled, "message": message[:300], "saved": saved})

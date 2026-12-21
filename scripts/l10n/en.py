@@ -1885,4 +1885,9 @@ EN = {
 "Preložiť (%@)…": "Translate (%@)…",
 "Preložiť…": "Translate…",
 "Ako nainštalovať prekladač…": "How to Install the Translator…",
+"(prekladač sa nedá spustiť)": "(translator cannot be started)",
+"(prekladač sa nedá spustiť: chýba súčasť aplikácie)": "(translator cannot be started: an app component is missing)",
+"(prekladač sa nedá spustiť: chýba Python)": "(translator cannot be started: Python is missing)",
+"Uložiť doterajší preklad…": "Save Translation So Far…",
+"Uložený doterajší preklad: %@": "Saved the translation so far: %@",
 }

@@ -1347,8 +1347,7 @@ if (modeFlag("--translate-selftest") != nil) {
     check(Translate.outputName(path: "/a/zmluva.docx", code: "sk") == "zmluva (sk).docx", "meno: zmluva.docx + sk → zmluva (sk).docx")
     check(Translate.outputName(path: "/a/titulky.cs.srt", code: "pt-br") == "titulky.cs (pt-br).srt", "meno: viac bodiek, kód s pomlčkou")
     check(Translate.outputName(path: "/a/README", code: "en") == "README (en)", "meno: bez prípony")
-    check(Translate.outputName(path: "/a/x.txt", code: "sk/../'x; rm").hasSuffix("(sk..xrm).txt") || Translate.outputName(path: "/a/x.txt", code: "sk/../'x; rm") == "x (skxrm).txt",
-          "meno: z kódu ostanú len a-z, 0-9 a pomlčka")
+    check(Translate.outputName(path: "/a/x.txt", code: "sk/../'x; rm") == "x (skxrm).txt", "meno: z kódu ostanú len a-z, 0-9 a pomlčka")
     check(Translate.outputName(path: "/a/" + String(repeating: "á", count: 400) + ".txt", code: "en").count < 170, "meno: dlhé meno sa skráti")
     check(Translate.isTranslatable("/x/A.DOCX") && Translate.isTranslatable("b.markdown") && !Translate.isTranslatable("c.pdf") && !Translate.isTranslatable("d"),
           "prípony na preklad")
@@ -1366,11 +1365,14 @@ if (modeFlag("--translate-selftest") != nil) {
     check(TranslateEvent.from("progress", ["path": "/a", "done": 99, "total": 10, "percent": 500, "eta": -3, "last": "a\u{0}b"]) == .progress(path: "/a", done: 10, total: 10, percent: 99, eta: nil, last: "ab"),
           "udalosť progress: hotové najviac celkom, percentá do 99, záporný odhad sa zahodí")
     check(TranslateEvent.from("progress", ["done": true, "total": "x"]) == .progress(path: "", done: 0, total: 0, percent: 0, eta: nil, last: ""), "udalosť progress: zlé typy")
-    check(TranslateEvent.from("failed", ["path": "/a", "cancelled": 1, "message": "x", "saved": ["done": 5, "total": 5]]) == .failed(path: "/a", cancelled: false, message: "x", saved: nil),
+    check(TranslateEvent.from("failed", ["path": "/a", "cancelled": 1, "message": "x", "saved": ["done": 5, "total": 5]]) == .failed(path: "/a", cancelled: false, message: "x", saved: nil, isPartial: false),
           "udalosť failed: uložený stav musí byť čiastočný, cancelled len ako bool")
-    check(TranslateEvent.from("failed", ["cancelled": true, "saved": ["done": 2, "total": 9]]) == .failed(path: "", cancelled: true, message: "", saved: (2, 9)), "udalosť failed: zrušené s uloženým stavom")
+    check(TranslateEvent.from("failed", ["cancelled": true, "saved": ["done": 2, "total": 9]]) == .failed(path: "", cancelled: true, message: "", saved: (2, 9), isPartial: false), "udalosť failed: zrušené s uloženým stavom")
+    check(TranslateEvent.from("partial", ["path": "/a", "output": "/a (sk, čiastočný).txt", "done": 2, "total": 5]) == .partial(path: "/a", output: "/a (sk, čiastočný).txt", done: 2, total: 5)
+          && TranslateEvent.from("failed", ["path": "/a", "message": "m", "partial": true]) == .failed(path: "/a", cancelled: false, message: "m", saved: nil, isPartial: true),
+          "udalosti partial a failed pri ukladaní doterajšieho prekladu")
     check(TranslateEvent.from("finished", ["path": "/a", "output": "/a (sk).txt", "warning": "w\u{7}"]) == .finished(path: "/a", output: "/a (sk).txt", warning: "w"), "udalosť finished")
-    check(TranslateEvent.from("saved", ["path": "/a", "target": "sk", "done": 3, "total": 8]) == .saved(path: "/a", target: "sk", done: 3, total: 8)
+    check(TranslateEvent.from("saved", ["path": "/a", "target": "sk", "done": 3, "total": 8]) == .saved(path: "/a", target: "sk", done: 3, total: 8, tag: 0)
           && TranslateEvent.from("mystery", [:]) == nil && TranslateEvent.from("error", ["message": "m"]) == .error("m"), "udalosti saved, error a neznáma")
     check(Translate.progressNote(percent: 42, eta: 200, last: "  veta   s\nmedzerami ") == "42 % · " + L("zostáva ~\(Translate.etaText(200))") + " · veta s medzerami"
           && Translate.progressNote(percent: 1, eta: nil, last: "") == "1 %" && Translate.etaText(0) == "1 s" && Translate.etaText(90) == "2 min" && Translate.etaText(7500) == "2 h 5 min", "text priebehu a odhadu")
@@ -1430,10 +1432,20 @@ if (modeFlag("--translate-selftest") != nil) {
             spin(10) { events.count >= 4 }
             check(events.count == 4 && events.allSatisfy { if case .error = $0 { return true } else { return false } }, "rscc translate-serve: zlé požiadavky dajú udalosť error")
             events.removeAll()
-            c.send(["cmd": "saved", "path": file, "target": "sk", "state_dir": base + "/state"])
+            c.send(["cmd": "saved", "path": file, "target": "sk", "state_dir": base + "/state", "tag": 7])
             spin(10) { !events.isEmpty }
-            check(events.first == .saved(path: file, target: "sk", done: 0, total: 0), "rscc translate-serve: bez uloženého stavu saved = 0")
+            check(events.first == .saved(path: file, target: "sk", done: 0, total: 0, tag: 7), "rscc translate-serve: bez uloženého stavu saved = 0")
             check(!fm.fileExists(atPath: base + "/real (sk).txt"), "nič sa nepreložilo bez požiadavky")
+            // Priečinok so stavmi, ktorý je odkaz, sa odmietne (nikdy sa doň nezapisuje).
+            let evil = base + "/evil", target = base + "/elsewhere"
+            try? fm.createDirectory(atPath: evil, withIntermediateDirectories: true)
+            try? fm.createDirectory(atPath: target, withIntermediateDirectories: true)
+            try? fm.createSymbolicLink(atPath: evil + "/translate", withDestinationPath: target)
+            events.removeAll()
+            c.send(["cmd": "saved", "path": file, "target": "sk", "state_dir": evil, "tag": 1])
+            spin(10) { events.count >= 2 }
+            check(events.contains { if case .error = $0 { return true } else { return false } } && events.contains(.saved(path: file, target: "sk", done: 0, total: 0, tag: 1))
+                  && ((try? fm.contentsOfDirectory(atPath: target)) ?? ["x"]).isEmpty, "rscc translate-serve: odkaz namiesto priečinka so stavmi sa odmietne")
             c.close()
             spin(3) { !c.isRunning }
             check(!c.isRunning, "rscc translate-serve skončí po quit")
@@ -1450,19 +1462,21 @@ if (modeFlag("--translate-selftest") != nil) {
     def out(o):
         sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
     log = open(sys.argv[1], "a")
+    req_path = ""
     for line in sys.stdin:
         log.write(line); log.flush()
         req = json.loads(line)
         cmd = req.get("cmd")
         if cmd == "start":
             p = req["path"]
+            req_path = p
             if p.endswith("quick.txt"):
                 out({"event": "progress", "path": p, "done": 1, "total": 2, "percent": 50, "eta": 5, "last": "pol"})
                 out({"event": "finished", "path": p, "output": p + ".out", "warning": "pozor"})
             else:
                 out({"event": "progress", "path": p, "done": 1, "total": 4, "percent": 25, "eta": None, "last": "prvá veta"})
         elif cmd == "stop":
-            out({"event": "failed", "path": "x", "cancelled": True, "message": "Zrušené.", "saved": {"done": 1, "total": 4}})
+            out({"event": "failed", "path": req_path, "cancelled": True, "message": "Zrušené.", "saved": {"done": 1, "total": 4}})
         elif cmd == "quit":
             break
     """

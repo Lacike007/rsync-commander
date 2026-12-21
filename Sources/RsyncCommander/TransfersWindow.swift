@@ -16,11 +16,14 @@ final class TransferRow: NSView {
     private let stop = NSButton()
     /// Viditeľné tlačidlo s textom, kým vymazanie po zrušení čaká na macOS (krížik s bublinou si nikto nevšimne).
     private let stopWait = NSButton(title: "", target: nil, action: nil)
+    /// Dodatočná akcia úlohy po jej skončení (`ShredTask.extraAction`).
+    private let extra = NSButton(title: "", target: nil, action: nil)
 
     var onPause: (() -> Void)?
     var onMore: ((NSButton) -> Void)?
     var onStop: (() -> Void)?
     var onStopWait: (() -> Void)?
+    var onExtra: (() -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -58,13 +61,19 @@ final class TransferRow: NSView {
         stopWait.isHidden = true
         stopWait.lineBreakMode = .byTruncatingTail
         stopWait.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        extra.bezelStyle = .rounded
+        extra.controlSize = .small
+        extra.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
+        extra.target = self
+        extra.action = #selector(extraTapped)
+        extra.isHidden = true
 
         let top = NSStackView(views: [title, pause, more, stop])
         top.orientation = .horizontal
         top.spacing = 8
         let separator = NSBox()
         separator.boxType = .separator
-        let column = NSStackView(views: [top, progress, status, stopWait, separator])
+        let column = NSStackView(views: [top, progress, status, stopWait, extra, separator])
         column.orientation = .vertical
         column.alignment = .leading
         column.spacing = 5
@@ -116,6 +125,8 @@ final class TransferRow: NSView {
         stopWait.title = L("Prestať čakať – zariadenie ostane nenaformátované a bude treba ho znova naformátovať")
         stopWait.toolTip = stopWait.title
         stopWait.isHidden = !offerStopWait
+        extra.isHidden = task.isActive || task.extraAction == nil
+        extra.title = task.extraAction?.title ?? ""
         stopWait.isEnabled = !task.isStopWaitRequested
         progress.isHidden = !task.isActive && !settling
         if settling {
@@ -207,6 +218,7 @@ final class TransferRow: NSView {
     @objc private func moreTapped() { onMore?(more) }
     @objc private func stopTapped() { onStop?() }
     @objc private func stopWaitTapped() { onStopWait?() }
+    @objc private func extraTapped() { onExtra?() }
 }
 
 /// Riadok naplánovaného prenosu: „⏰ Naplánované na 12:00“ s tlačidlami Spustiť teraz, Zmeniť čas, Zrušiť.
@@ -460,6 +472,7 @@ final class TransfersWindowController: NSObject, NSWindowDelegate {
                     NotificationCenter.default.post(name: ShredTasks.changed, object: task)
                 } else { ShredTasks.remove(task) }
             }
+            row.onExtra = { [weak task] in task?.extraAction?.run() }
             row.onStopWait = { [weak task] in
                 guard let task, task.isActive else { return }
                 task.stopWaitingNow()

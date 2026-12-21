@@ -3564,6 +3564,11 @@ enum Translations {
         "Preložiť (%@)…": "Translate (%@)…",
         "Preložiť…": "Translate…",
         "Ako nainštalovať prekladač…": "How to Install the Translator…",
+        "(prekladač sa nedá spustiť)": "(translator cannot be started)",
+        "(prekladač sa nedá spustiť: chýba súčasť aplikácie)": "(translator cannot be started: an app component is missing)",
+        "(prekladač sa nedá spustiť: chýba Python)": "(translator cannot be started: Python is missing)",
+        "Uložiť doterajší preklad…": "Save Translation So Far…",
+        "Uložený doterajší preklad: %@": "Saved the translation so far: %@",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -5633,6 +5638,11 @@ enum Translations {
         "Preložiť (%@)…": "Traduire (%@)…",
         "Preložiť…": "Traduire…",
         "Ako nainštalovať prekladač…": "Comment installer le traducteur…",
+        "(prekladač sa nedá spustiť)": "(le traducteur ne peut pas démarrer)",
+        "(prekladač sa nedá spustiť: chýba súčasť aplikácie)": "(le traducteur ne peut pas démarrer : un composant de l’app est absent)",
+        "(prekladač sa nedá spustiť: chýba Python)": "(le traducteur ne peut pas démarrer : Python est absent)",
+        "Uložiť doterajší preklad…": "Enregistrer la traduction actuelle…",
+        "Uložený doterajší preklad: %@": "Traduction actuelle enregistrée : %@",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -7702,6 +7712,11 @@ enum Translations {
         "Preložiť (%@)…": "Traducir (%@)…",
         "Preložiť…": "Traducir…",
         "Ako nainštalovať prekladač…": "Cómo instalar el traductor…",
+        "(prekladač sa nedá spustiť)": "(no se puede iniciar el traductor)",
+        "(prekladač sa nedá spustiť: chýba súčasť aplikácie)": "(no se puede iniciar el traductor: falta un componente de la app)",
+        "(prekladač sa nedá spustiť: chýba Python)": "(no se puede iniciar el traductor: falta Python)",
+        "Uložiť doterajší preklad…": "Guardar la traducción actual…",
+        "Uložený doterajší preklad: %@": "Traducción actual guardada: %@",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -9771,6 +9786,11 @@ enum Translations {
         "Preložiť (%@)…": "Přeložit (%@)…",
         "Preložiť…": "Přeložit…",
         "Ako nainštalovať prekladač…": "Jak nainstalovat překladač…",
+        "(prekladač sa nedá spustiť)": "(překladač nelze spustit)",
+        "(prekladač sa nedá spustiť: chýba súčasť aplikácie)": "(překladač nelze spustit: chybí součást aplikace)",
+        "(prekladač sa nedá spustiť: chýba Python)": "(překladač nelze spustit: chybí Python)",
+        "Uložiť doterajší preklad…": "Uložit dosavadní překlad…",
+        "Uložený doterajší preklad: %@": "Dosavadní překlad uložen: %@",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -11840,6 +11860,11 @@ enum Translations {
         "Preložiť (%@)…": "Przetłumacz (%@)…",
         "Preložiť…": "Przetłumacz…",
         "Ako nainštalovať prekladač…": "Jak zainstalować tłumacza…",
+        "(prekladač sa nedá spustiť)": "(nie można uruchomić tłumacza)",
+        "(prekladač sa nedá spustiť: chýba súčasť aplikácie)": "(nie można uruchomić tłumacza: brakuje składnika aplikacji)",
+        "(prekladač sa nedá spustiť: chýba Python)": "(nie można uruchomić tłumacza: brakuje Pythona)",
+        "Uložiť doterajší preklad…": "Zapisz dotychczasowe tłumaczenie…",
+        "Uložený doterajší preklad: %@": "Zapisano dotychczasowe tłumaczenie: %@",
     ]
 
     static func table(_ language: String) -> [String: String] {

@@ -903,6 +903,26 @@ event = wait_for("saved", after=mark)
 check(bool(event) and 0 < event["done"] < event["total"], "translate-serve: saved nájde rozpracovaný preklad")
 server.answer = default_answer
 mark = count()
+state_before = [(f.name, f.stat().st_size) for f in (state_dir / "translate").glob("*.json")]
+send({"cmd": "partial", "path": str(d / "b.txt"), "target": "en", "state_dir": str(state_dir)})
+event = wait_for("partial", after=mark)
+part_file = Path(event["output"]) if event else None
+part_lines = part_file.read_text().splitlines() if part_file and part_file.exists() else []
+done_n = event["done"] if event else 0
+check(bool(event) and part_file.name == "b (en, čiastočný).txt" and len(part_lines) == 12
+      and part_lines[:done_n] == [f"T:Veta číslo {i} je tu." for i in range(done_n)]
+      and part_lines[done_n:] == [f"Veta číslo {i} je tu." for i in range(done_n, 12)],
+      f"translate-serve: čiastočný súbor má preložené úseky a zvyšok v origináli ({part_file and part_file.name}, {done_n}/12)")
+check(state_before == [(f.name, f.stat().st_size) for f in (state_dir / "translate").glob("*.json")] and not (d / "b (en).txt").exists(),
+      "translate-serve: čiastočné uloženie nezmení stav a nevytvorí konečný súbor")
+mark = count()
+send({"cmd": "partial", "path": str(d / "b.txt"), "target": "en", "state_dir": str(state_dir)})
+event = wait_for("partial", after=mark)
+check(bool(event) and event["output"] != str(part_file) and part_file.exists() and Path(event["output"]).exists(), "translate-serve: druhé čiastočné uloženie nič neprepíše (voľné meno)")
+mark = count()
+send({"cmd": "partial", "path": str(d / "a.txt"), "target": "de", "state_dir": str(state_dir)})
+check(wait_for("failed", after=mark, partial=True) is not None, "translate-serve: čiastočné uloženie bez uloženého stavu zlyhá hlásením")
+mark = count()
 send({"cmd": "start", "path": str(d / "b.txt"), "target": "en", "resume": True, "state_dir": str(state_dir)})
 event = wait_for("finished", after=mark)
 done_text = (d / "b (en).txt").read_text() if event else ""
@@ -915,6 +935,175 @@ send({"cmd": "quit"})
 serve_thread.join(10)
 check(not serve_thread.is_alive(), "translate-serve: quit ukončí jadro")
 writer.close()
+
+# ---------------------------------------------------------------- priebežné ukladanie, čiastočný výstup, zvyšky, bezpečný priečinok stavov
+import signal  # noqa: E402
+import subprocess  # noqa: E402
+
+server.models, server.show_extra, server.chats[:] = [{"name": "translategemma:4b"}], {}, []
+rt.GROUP_MAX = 1
+d5 = folder("autosave")
+(d5 / "c.txt").write_text("".join(f"Riadok {i} textu.\n" for i in range(10)))
+sd = base / "auto-state"
+sf = rt.state_path(str(sd), str(d5 / "c.txt"), "en")
+calls = {"n": 0}
+
+
+def counting(text: str, call: int) -> str:
+    calls["n"] += 1
+    time.sleep(0.01)
+    return "T:" + text
+
+
+server.answer = counting
+cancel_after = threading.Event()
+snapshots: list[int] = []
+
+
+def watch(done: int, total: int, last: str) -> None:
+    # po každej požiadavke je stav už na disku (atómovo uložený) a zhoduje sa s priebehom
+    if os.path.exists(sf):
+        snapshots.append(sum(1 for t in json.loads(Path(sf).read_text())["translations"] if t is not None))
+    if done >= 4:
+        cancel_after.set()
+
+
+job5 = rt.Job(str(d5 / "c.txt"), "en", client=server.client(), autosave=sf)
+try:
+    job5.run(watch, cancel_after)
+except rt.Cancelled:
+    pass
+check(snapshots[:4] == [1, 2, 3, 4] and not (d5 / "c (en).txt").exists(), f"autosave: stav je na disku po každej požiadavke ({snapshots[:5]})")
+check(oct(os.stat(os.path.dirname(sf)).st_mode & 0o777) == "0o700" and not [f for f in os.listdir(os.path.dirname(sf)) if f.startswith(".rsc-translate-state-")],
+      "autosave: súkromný priečinok 0700 a žiadne dočasné súbory")
+# čiastočný výstup z nového Job (ako po reštarte appky)
+job6 = rt.Job(str(d5 / "c.txt"), "en", client=server.client(), state=rt.load_state(sf, str(d5 / "c.txt")))
+partial_path = job6.save_partial()
+lines = Path(partial_path).read_text().splitlines()
+check(Path(partial_path).name == "c (en, čiastočný).txt" and lines[:4] == [f"T:Riadok {i} textu." for i in range(4)]
+      and lines[4:] == [f"Riadok {i} textu." for i in range(4, 10)], "čiastočný výstup: preložené + pôvodné úseky")
+check(rt.load_state(sf, str(d5 / "c.txt"))["translations"].count(None) == 6, "čiastočný výstup: stav ostal nedotknutý")
+try:
+    rt.Job(str(d5 / "c.txt"), "de", client=server.client()).save_partial()
+    check(False, "čiastočný výstup bez prekladu zlyhá")
+except rt.TranslateError:
+    check(True, "čiastočný výstup bez prekladu zlyhá")
+# docx: preložený odsek je preložený, ostatné v pôvodnom jazyku, balík je platný
+dd = folder("partialdocx")
+zipped(dd / "z.docx", [("word/document.xml", b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>'
+       b'<w:p><w:r><w:t>Prvy odsek</w:t></w:r></w:p><w:p><w:r><w:t>Druhy odsek</w:t></w:r></w:p></w:body></w:document>')])
+jd = rt.Job(str(dd / "z.docx"), "en", client=server.client())
+jd.state["translations"][0] = "First paragraph"
+outd = jd.save_partial()
+xml = members_of(outd)["word/document.xml"].decode()
+check(Path(outd).name == "z (en, čiastočný).docx" and "First paragraph" in xml and "Druhy odsek" in xml and "Prvy odsek" not in xml, "čiastočný výstup docx: preložený a pôvodný odsek")
+# zvyšky po zabitom jadre: len presný tvar mena, obyčajné súbory, staršie než lehota
+sdir = os.path.dirname(sf)
+old_part, new_part, odd = d5 / ".rsc-translate-abcd1234.part", d5 / ".rsc-translate-new00000.part", d5 / ".rsc-translate-nie.txt"
+for f in (old_part, new_part, odd):
+    f.write_text("x")
+os.symlink(str(odd), str(d5 / ".rsc-translate-link0001.part"))
+old_state = Path(sdir) / ".rsc-translate-state-abcd1234"
+old_state.write_text("x")
+long_ago = time.time() - 3600
+for f in (old_part, old_state):
+    os.utime(f, (long_ago, long_ago))
+os.utime(d5 / ".rsc-translate-link0001.part", (long_ago, long_ago), follow_symlinks=False)
+job7 = rt.Job(str(d5 / "c.txt"), "en", client=server.client(), state=rt.load_state(sf, str(d5 / "c.txt")), autosave=sf)
+job7.run(None, None)
+check(not old_part.exists() and not old_state.exists() and new_part.exists() and odd.exists() and os.path.islink(d5 / ".rsc-translate-link0001.part"),
+      "zvyšky: zmaže sa starý .part a state súbor; nový, cudzí a odkaz ostanú")
+# nebezpečný priečinok stavov
+evil = base / "evil-state"
+(evil).mkdir()
+(base / "elsewhere").mkdir()
+os.symlink(str(base / "elsewhere"), str(evil / "translate"))
+for label, fn in (("odkaz", lambda: rt.prepare_state_folder(str(evil / "translate"))),):
+    try:
+        fn()
+        check(False, f"priečinok stavov: {label} sa odmietne")
+    except rt.TranslateError:
+        check(True, f"priečinok stavov: {label} sa odmietne")
+loose = base / "loose-state"
+loose.mkdir()
+(loose / "translate").mkdir(mode=0o755)
+os.chmod(loose / "translate", 0o755)
+rt.prepare_state_folder(str(loose / "translate"))
+check(oct(os.stat(loose / "translate").st_mode & 0o777) == "0o700", "priečinok stavov: práva sa sprísnia na 0700")
+filef = base / "file-state"
+filef.write_text("x")
+try:
+    rt.prepare_state_folder(str(filef))
+    check(False, "priečinok stavov: obyčajný súbor sa odmietne")
+except rt.TranslateError:
+    check(True, "priečinok stavov: obyčajný súbor sa odmietne")
+huge = base / "huge.json"
+with open(huge, "wb") as handle:
+    handle.truncate((64 << 20) + 1)
+try:
+    rt.load_state(str(huge))
+    check(False, "load_state: súbor nad 64 MiB sa odmietne")
+except rt.TranslateError:
+    check(True, "load_state: súbor nad 64 MiB sa odmietne")
+huge.unlink()
+
+# skutočný podproces: SIGTERM a SIGKILL uprostred práce
+def spawn(state_root: Path):
+    env = dict(os.environ, RSCC_TRANSLATE_PORT=str(server.port), RSYNCCOMMANDER_LANG="en", PYTHONUNBUFFERED="1")
+    return subprocess.Popen([sys.executable, str(Path(rt.__file__).resolve().parent / "rscc.py"), "translate-serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, env=env)
+
+
+def read_until(proc, kinds: set, timeout: float = 30.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        line = proc.stdout.readline()
+        if not line:
+            return None
+        event = json.loads(line)
+        if event.get("event") in kinds and (event.get("event") != "progress" or event.get("done", 0) >= 2):
+            return event
+    return None
+
+
+def slow2(text: str, call: int) -> str:
+    time.sleep(0.12)
+    return "T:" + text
+
+
+server.answer = slow2
+for sig, name in ((signal.SIGTERM, "SIGTERM"), (signal.SIGKILL, "SIGKILL")):
+    dd2 = folder("kill" + name)
+    (dd2 / "k.txt").write_text("".join(f"Veta {i} je tu.\n" for i in range(14)))
+    sroot = base / ("kill-state-" + name)
+    proc = spawn(sroot)
+    proc.stdin.write((json.dumps({"cmd": "start", "path": str(dd2 / "k.txt"), "target": "en", "state_dir": str(sroot)}) + "\n").encode())
+    proc.stdin.flush()
+    got = read_until(proc, {"progress", "failed", "finished"})
+    proc.send_signal(sig)
+    try:
+        proc.wait(20)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+    files = list((sroot / "translate").glob("*.json")) if (sroot / "translate").exists() else []
+    try:
+        done_k = sum(1 for t in json.loads(files[0].read_text())["translations"] if t is not None) if files else 0
+    except ValueError:
+        done_k = -1
+    leftovers = [f.name for f in dd2.iterdir() if f.name.startswith(".rsc-translate-")] + \
+        ([f.name for f in (sroot / "translate").iterdir() if f.name.startswith(".rsc-translate-state-")] if files else [])
+    check(bool(got) and got["event"] == "progress" and len(files) == 1 and done_k >= 2 and not leftovers and not (dd2 / "k (en).txt").exists()
+          and (sig == signal.SIGKILL or proc.returncode == 0),
+          f"podproces + {name} uprostred: stav je uložený ({done_k} z 14), nič nezostalo, výsledný súbor nevznikol (kód {proc.returncode}, {leftovers})")
+server.answer = default_answer
+proc = spawn(base)
+proc.stdin.write((json.dumps({"cmd": "start", "path": str(d5 / "c.txt"), "target": "en", "state_dir": str(evil)}) + "\n").encode())
+proc.stdin.flush()
+got = read_until(proc, {"failed", "finished", "error"})
+proc.stdin.close()
+proc.wait(20)
+check(bool(got) and got["event"] == "failed" and not list((base / "elsewhere").iterdir()), f"translate-serve: odkaz namiesto priečinka so stavmi sa odmietne, nič sa nezapíše ({got and got.get('message')})")
 
 # ---------------------------------------------------------------- každý text T() má anglický preklad
 source = Path(rt.__file__).read_text(encoding="utf-8")

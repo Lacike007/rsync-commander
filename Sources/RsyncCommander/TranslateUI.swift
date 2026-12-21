@@ -9,6 +9,7 @@ enum TranslateUI {
     static func menuState() -> (ready: Bool, suffix: String) {
         let known = TranslateController.shared.statusPeek()
         let ready = known == nil || known?.isReady == true   // kým stav nie je známy, položka je zapnutá a zistí sa po kliknutí
+        if let problem = known?.engineProblem { return (false, " " + problem) }   // pomocník sa nedá spustiť: nie je to Ollama
         return (ready, ready ? "" : " " + L("(treba Ollamu a model)"))
     }
 
@@ -28,7 +29,18 @@ enum TranslateUI {
 
     /// „Ako nainštalovať prekladač…“: Pomocné nástroje s čerstvým stavom Ollamy a modelu.
     static func showInstallHelp(status: TranslateStatus? = nil) {
-        TranslateController.shared.refresh(force: true) { _ in Dependencies.show() }
+        TranslateController.shared.refresh(force: true) { fresh in
+            if fresh.engineProblem != nil {   // chýba Python alebo súčasť appky: Pomocné nástroje by tvrdili, že chýba Ollama
+                let alert = NSAlert()
+                alert.messageText = L("Preklad súborov")
+                alert.informativeText = fresh.message
+                alert.addButton(withTitle: "OK")
+                NSApp.activate(ignoringOtherApps: true)
+                _ = alert.runKeyed()
+                return
+            }
+            Dependencies.show()
+        }
     }
 }
 
@@ -49,6 +61,9 @@ final class TranslateDialog: NSObject {
     private var connection: TranslateConnection?
     private var saved: [String: (done: Int, total: Int)] = [:]
     private var pending = 0
+    private var pendingPaths: Set<String> = []   // súbory, od ktorých čakáme odpoveď pre aktuálny jazyk (každá platí raz)
+    private var generation = 0   // číslo hľadania uložených prekladov; odpovede z prechádzajúceho jazyka sa zahodia
+    private let partialButton = NSButton(title: L("Uložiť doterajší preklad…"), target: nil, action: nil)
 
     init(paths: [String], status: TranslateStatus) {
         self.paths = paths
@@ -103,7 +118,11 @@ final class TranslateDialog: NSObject {
         resumeBox.spacing = 4
         let resumeNote = NSTextField(wrappingLabelWithString: L("Pokračovanie používa pôvodné voľby (jazyky, tón, model)."))
         small(resumeNote)
-        for view in [resumeYes, resumeNo, resumeNote] as [NSView] { resumeBox.addArrangedSubview(view) }
+        partialButton.bezelStyle = .rounded
+        partialButton.controlSize = .small
+        partialButton.target = self
+        partialButton.action = #selector(savePartialClicked)
+        for view in [resumeYes, resumeNo, resumeNote, partialButton] as [NSView] { resumeBox.addArrangedSubview(view) }
         resumeBox.isHidden = true
 
         func row(_ title: String, _ view: NSView) -> [NSView] {
@@ -169,6 +188,14 @@ final class TranslateDialog: NSObject {
 
     @objc private func targetChanged() { findSaved() }
 
+    /// Doterajší preklad rozpracovaných súborov ako súbory „… (sk, čiastočný).…“; stav ostáva.
+    @objc private func savePartialClicked() {
+        let code = targetCode
+        for path in saved.keys.sorted() {
+            TranslateController.shared.savePartial(path: path, target: code) { _ in }
+        }
+    }
+
     @objc private func resumeChanged(_ sender: NSButton) {
         resumeYes.state = sender === resumeYes ? .on : .off
         resumeNo.state = sender === resumeYes ? .off : .on
@@ -177,15 +204,17 @@ final class TranslateDialog: NSObject {
 
     /// Rozpracované preklady do zvoleného jazyka sa hľadajú v jadre (hash celého zdroja môže chvíľu trvať).
     private func findSaved() {
+        generation += 1
         saved = [:]
         resumeBox.isHidden = true
         let code = targetCode
         if connection == nil {
             connection = TranslateConnection()
             connection?.onEvent = { [weak self] event in
-                guard let self, case .saved(let path, let target, let done, let total) = event, target == self.targetCode,
-                      self.paths.contains(path) else { return }
-                self.pending = max(0, self.pending - 1)
+                guard let self, case .saved(let path, let target, let done, let total, let tag) = event, target == self.targetCode, tag == self.generation,
+                      self.paths.contains(path), self.pendingPaths.contains(path) else { return }
+                self.pendingPaths.remove(path)
+                self.pending = self.pendingPaths.count
                 if done > 0 { self.saved[path] = (done, total) }
                 self.showSaved()
             }
@@ -197,10 +226,11 @@ final class TranslateDialog: NSObject {
             return
         }
         pending = paths.count
+        pendingPaths = Set(paths)
         checkLabel.isHidden = false
         updateEnabled()
         for path in paths {
-            connection.send(["cmd": "saved", "path": path, "target": code, "state_dir": Translate.stateBase])
+            connection.send(["cmd": "saved", "path": path, "target": code, "state_dir": Translate.stateBase, "tag": generation])
         }
     }
 

@@ -263,7 +263,11 @@ the cloud are refused, so the text never leaves the computer). Options: \fB\-\-f
 \fB\-\-tone\fR \fBformal\fR|\fBinformal\fR, \fB\-\-model\fR \fINAME\fR, \fB\-\-glossary\fR \fIFILE\fR
 (UTF\-8, one entry per line \(lqsource = target\(rq, # starts a comment, at most 200 entries of at most 100 characters per side; only the terms
 found in a segment are sent to the model), \fB\-\-json\fR (a possible \fBwarning\fR, for example many segments returned unchanged, is included). The result is a new file next to the original
-(\fIcontract (en).docx\fR; a taken name gets a number); the original is never overwritten and Ctrl+C leaves nothing behind.
+(\fIcontract (en).docx\fR; a taken name gets a number); the original is never overwritten and Ctrl+C deletes the unfinished file.
+The translation is saved continuously (after every finished request, in a private folder of the app), so a crash or an interruption loses at most
+the request in flight; \fB\-\-resume\fR continues the partial translation of the same file into the same language. \fB\-\-save\-partial\fR translates
+nothing new: it saves what has been translated so far as a file such as \fIcontract (en, čiastočný).docx\fR (segments not translated yet stay in the
+original language; the name uses the Slovak word for \(lqpartial\(rq); the saved state stays, so \fB\-\-resume\fR still works.
 \fBrscc translate \-\-status\fR shows whether Ollama runs and which model is used, recommends a model for the memory (RAM) of this computer and prints a one-line note on every model of the catalog (exit code 4 when Ollama is not running).
 Ollama and the models are never installed or downloaded by the application.
 .TP

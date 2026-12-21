@@ -102,6 +102,8 @@ final class CastClient {
     private var process: Process?
     private var input: FileHandle?
     private let writeQueue = DispatchQueue(label: "rsc.cast.write")
+    /// Premenné prostredia navyše pre podproces (napr. jazyk rozhrania).
+    var extraEnvironment: [String: String] = [:]
     private(set) var stopped = false
     private var splitter = CastLineSplitter()
 
@@ -132,6 +134,7 @@ final class CastClient {
         var env = ProcessInfo.processInfo.environment
         for key in env.keys where key.hasPrefix("PYTHON") { env.removeValue(forKey: key) }
         env["PYTHONUNBUFFERED"] = "1"
+        for (key, value) in extraEnvironment { env[key] = value }
         p.environment = env
         outPipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             let data = handle.availableData
@@ -198,10 +201,10 @@ final class CastClient {
     }
 
     /// Hneď (pri ukončení aplikácie): podproces dostane SIGTERM a ak ostane, SIGKILL.
-    func killNow() {
+    func killNow(wait: TimeInterval = 1.5) {
         stopped = true
         try? input?.close()
-        CastClient.kill(process, wait: 1.5)   // motor na SIGTERM zastaví zariadenie; čaká sa najviac 1,5 s, vráti sa hneď po skončení
+        CastClient.kill(process, wait: wait)   // motor na SIGTERM zastaví zariadenie; čaká sa najviac 1,5 s, vráti sa hneď po skončení
     }
 
     private static func kill(_ p: Process?, wait: TimeInterval = 0.2) {

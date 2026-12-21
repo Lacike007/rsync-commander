@@ -2641,5 +2641,11 @@
  "odporúčaný": "recommandé",
  "potom ho spustite: ollama serve (alebo aplikácia Ollama)": "puis lancez-le : ollama serve (ou l’app Ollama)",
  "nebeží – spustite ju: ollama serve": "arrêté – lancez-le : ollama serve",
- "preklad súborov bez internetu; zisťujem…": "traduction de fichiers sans Internet ; vérification…"
+ "preklad súborov bez internetu; zisťujem…": "traduction de fichiers sans Internet ; vérification…",
+ "(prekladač sa nedá spustiť)": "(le traducteur ne peut pas démarrer)",
+ "(prekladač sa nedá spustiť: chýba súčasť aplikácie)": "(le traducteur ne peut pas démarrer : un composant de l’app est absent)",
+ "(prekladač sa nedá spustiť: chýba Python)": "(le traducteur ne peut pas démarrer : Python est absent)",
+ "Uložiť doterajší preklad…": "Enregistrer la traduction actuelle…",
+ "Uložený doterajší preklad: %@": "Traduction actuelle enregistrée : %@",
+ "Uložený doterajší preklad:": "Traduction actuelle enregistrée :"
 }

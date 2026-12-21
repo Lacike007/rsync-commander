@@ -2641,5 +2641,11 @@
  "odporúčaný": "doporučený",
  "potom ho spustite: ollama serve (alebo aplikácia Ollama)": "pak ji spusťte: ollama serve (nebo aplikace Ollama)",
  "nebeží – spustite ju: ollama serve": "neběží – spusťte ji: ollama serve",
- "preklad súborov bez internetu; zisťujem…": "překlad souborů bez internetu; zjišťuji…"
+ "preklad súborov bez internetu; zisťujem…": "překlad souborů bez internetu; zjišťuji…",
+ "(prekladač sa nedá spustiť)": "(překladač nelze spustit)",
+ "(prekladač sa nedá spustiť: chýba súčasť aplikácie)": "(překladač nelze spustit: chybí součást aplikace)",
+ "(prekladač sa nedá spustiť: chýba Python)": "(překladač nelze spustit: chybí Python)",
+ "Uložiť doterajší preklad…": "Uložit dosavadní překlad…",
+ "Uložený doterajší preklad: %@": "Dosavadní překlad uložen: %@",
+ "Uložený doterajší preklad:": "Dosavadní překlad uložen:"
 }
