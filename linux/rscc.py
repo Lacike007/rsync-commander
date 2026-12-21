@@ -4821,6 +4821,8 @@ def cast_play(engine, device: dict, paths: list[str], transcode: bool, tty: bool
             sys.stdout.flush()
     if latest.get("error"):
         fail(str(latest["error"]))
+        if latest.get("hint"):
+            print(safe(str(latest["hint"])), file=sys.stderr)   # čo sa skúšalo, čo robiť ďalej a kde je log
         return EXIT_FAILED
     return result
 

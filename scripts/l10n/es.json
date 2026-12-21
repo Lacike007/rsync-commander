@@ -2751,5 +2751,19 @@
  "Nainštalované modely:": "Modelos instalados:",
  "predvolený": "predeterminado",
  "Rozpracovaný prepis je uložený (%@ segmentov, do %@); pokračujte cez --resume.": "La transcripción inacabada está guardada (%@ segmentos, hasta %@); continúe con --resume.",
- "Tento súbor sa práve prepisuje inde.": "Este archivo se está transcribiendo en otro lugar."
+ "Tento súbor sa práve prepisuje inde.": "Este archivo se está transcribiendo en otro lugar.",
+ "priamo": "directamente",
+ "po prevode": "tras la conversión",
+ "po prevode kontajnera a zvuku": "tras convertir el contenedor y el audio",
+ "po prevode na H.264 (%@)": "tras la conversión a H.264 (%@)",
+ "najviac 1920 bodov na šírku": "como máximo 1920 píxeles de ancho",
+ "Farby môžu byť menej presné: ffmpeg nemá filter zscale.": "Los colores pueden ser menos precisos: ffmpeg no tiene el filtro zscale.",
+ "Farby HDR sa nedajú správne previesť, obraz môže byť bledý: ffmpeg nemá potrebné filtre.": "Los colores HDR no se pueden convertir correctamente y la imagen puede verse pálida: a ffmpeg le faltan los filtros necesarios.",
+ "Skúšam rýchlosť prevodu…": "Probando la velocidad de conversión…",
+ "Prevod je pomalší ako prehrávanie, obraz sa môže zasekávať.": "La conversión es más lenta que la reproducción, la imagen puede entrecortarse.",
+ "Skúšané: %@.": "Probado: %@.",
+ "Skúste iný súbor alebo iné zariadenie. Podrobnosti sú v logu: %@": "Pruebe con otro archivo u otro dispositivo. Los detalles están en el registro: %@",
+ "Skúste zapnúť „Previesť pre TV“, iný súbor alebo iné zariadenie. Podrobnosti sú v logu: %@": "Pruebe a activar «Convertir para la TV», otro archivo u otro dispositivo. Los detalles están en el registro: %@",
+ "Zariadenie súbor odmietlo (%@).": "El dispositivo rechazó el archivo (%@).",
+ "žiadna odpoveď": "sin respuesta"
 }

@@ -25,6 +25,12 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import rsc_cast  # noqa: E402
 
+import atexit  # noqa: E402
+
+LOG_ROOT = tempfile.mkdtemp(prefix="cast-selftest-logs-")   # logy relácií z testov nejdú do skutočného priečinka logov
+os.environ["RSC_CAST_LOG_DIR"] = LOG_ROOT
+atexit.register(shutil.rmtree, LOG_ROOT, True)
+
 failed = 0
 POSIX = os.name == "posix"
 LOOP = "127.0.0.1"
@@ -304,6 +310,7 @@ class FakeCast:
         self.t0 = time.monotonic()
         self.pings_answered = 0
         self.fetched: list[tuple] = []
+        self.refuse: str | None = None   # "load_failed" | "idle_error": zariadenie médium odmietne
         self.lock = threading.Lock()
         self.stop = False
         threading.Thread(target=self.accept, daemon=True).start()
@@ -388,6 +395,17 @@ class FakeCast:
                 self.launched = False
             self.send(conn, namespace, dict(self.receiver_status(), requestId=rid))
         elif namespace == rsc_cast.NS_MEDIA:
+            if kind == "LOAD" and self.refuse == "load_failed":
+                self.send(conn, namespace, {"type": "LOAD_FAILED", "detailedErrorCode": 905, "requestId": rid}, "tr-1")
+                return
+            if kind == "LOAD" and self.refuse == "idle_error":
+                self.player, self.pos = "IDLE", 0.0
+                url = payload["media"]["contentId"]
+                threading.Thread(target=self.fetch, args=(url,), daemon=True).start()
+                bad = {"mediaSessionId": 1, "playerState": "IDLE", "idleReason": "ERROR", "currentTime": 0.0,
+                       "extendedStatus": {"detailedErrorCode": 104}, "media": {"duration": 60.0}}
+                self.send(conn, namespace, {"type": "MEDIA_STATUS", "status": [bad], "requestId": rid}, "tr-1")
+                return
             if kind == "LOAD":
                 self.player, self.pos, self.t0 = "PLAYING", float(payload.get("currentTime") or 0), time.monotonic()
                 url = payload["media"]["contentId"]
@@ -494,7 +512,7 @@ with tempfile.TemporaryDirectory() as tmp_name:
     check(command[0] == "/x/ffmpeg" and "-nostdin" in command and command[command.index("-protocol_whitelist") + 1] == "file"
           and "-format_whitelist" in command and command[command.index("-i") + 1] == "file:" + os.path.abspath("/a b/c.mkv") and command[-1] == "pipe:1"
           and command[command.index("-ss") + 1] == "95.500" and command.index("-ss") < command.index("-i")
-          and "frag_keyframe+empty_moov" in command and "libx264" in command and all(isinstance(c, str) for c in command),
+          and any(c.startswith("frag_keyframe+empty_moov") for c in command) and "libx264" in command and all(isinstance(c, str) for c in command),
           "ffmpeg: argumenty (file:, whitelist, -ss pred -i, fragmentované MP4)")
     check("copy" in rsc_cast.build_ffmpeg_command("f", "/a.mkv", {"mode": "video", "vcopy": True})
           and "-ss" not in rsc_cast.build_ffmpeg_command("f", "/a.mkv", {"mode": "video", "vcopy": True}, 0), "ffmpeg: copy pre H.264")
@@ -808,8 +826,7 @@ with tempfile.TemporaryDirectory() as tmp_name:
         pass
     check(foreign == [LOOP] and getattr(other, "_foreign_told", False), "server: hlásenie sa nezopakuje")
     other.stop()
-    session_hint = rsc_cast.CastSession.__new__(rsc_cast.CastSession)
-    session_hint._hint, session_hint.on_status = "", None
+    session_hint = rsc_cast.CastSession({"kind": "dlna", "host": LOOP, "name": "x"}, [])
     session_hint._foreign_peer("192.168.0.9")
     check("192.168.0.9" in session_hint._hint and "inej adresy" in session_hint._hint, "relácia: hint o inej adrese zariadenia")
     try:
@@ -1426,6 +1443,203 @@ with tempfile.TemporaryDirectory() as tmp_name:
     check(done.returncode == 0 and "--transcode" in done.stdout, "rscc cast --help")
     done = subprocess.run([sys.executable, str(HERE / "rscc.py"), "--help"], capture_output=True, text=True, timeout=60, env=env)
     check("rscc cast" in done.stdout and "cast-serve" not in done.stdout, "rscc --help: cast je v zozname, cast-serve nie")
+
+    # --- Chromecast: cieľ prevodu (1080p SDR H.264), HDR → SDR, odmietnutie zariadením, log relácie
+    film = {"container": "matroska", "duration": 3444.0,
+            "video": [{"codec": "hevc", "width": 3840, "height": 1600, "fps": 24.0, "pix_fmt": "yuv420p10le", "profile": "Main 10",
+                       "level": 153, "color_transfer": "smpte2084", "color_primaries": "bt2020", "color_space": "bt2020nc"}],
+            "audio": [{"codec": "eac3", "channels": 6}, {"codec": "eac3", "channels": 6}], "subs": ["cze", "eng"]}
+    plain_cast = {"kind": "chromecast", "model": "Chromecast"}
+    uhd_cast = {"kind": "chromecast", "model": "Chromecast Ultra"}
+    check(rsc_cast.device_caps(plain_cast) == {"uhd": False, "hevc": False} and rsc_cast.device_caps({"kind": "chromecast", "model": ""})["uhd"] is False
+          and rsc_cast.device_caps(uhd_cast)["uhd"] and rsc_cast.device_caps({"kind": "chromecast", "model": "Google TV Streamer"})["hevc"]
+          and not rsc_cast.device_caps({"kind": "dlna", "model": "Ultra"})["uhd"] and not rsc_cast.device_caps(None)["uhd"],
+          "zariadenie: neznámy model = bezpečný základ, 4K len pre známe modely")
+    plan = dt("chromecast", "video", "mkv", film, False, True, rsc_cast.device_caps(plain_cast))
+    check(plan["vcopy"] is False and (plan["width"], plan["height"]) == (1920, 800) and plan["level"] == "4.1" and plan["hdr"] == "pq"
+          and plan["target"] == "chromecast" and plan.get("fps_cap") is None, "film: 4K HDR HEVC → prevod na 1920×800 SDR, úroveň 4.1")
+    forced = dt("chromecast", "video", "mp4", film, True, True, rsc_cast.device_caps(uhd_cast))
+    check(forced["vcopy"] is False and forced["width"] == 1920, "film: aj vynútený prevod na modeli 4K má bezpečný cieľ 1080p")
+    film_aac = dict(film, audio=[{"codec": "aac", "channels": 2}])
+    check(dt("chromecast", "video", "mp4", film_aac, False, True, rsc_cast.device_caps(uhd_cast)) is None
+          and dt("chromecast", "video", "mp4", film_aac, False, True, rsc_cast.device_caps(plain_cast)) is not None
+          and dt("chromecast", "video", "mkv", film_aac, False, True, rsc_cast.device_caps(uhd_cast)) is not None,
+          "HEVC: priamo len na modeli s 4K a v mp4, inak prevod")
+    h264_1080 = {"container": "matroska", "duration": 60.0, "video": [{"codec": "h264", "width": 1920, "height": 1080, "fps": 24.0,
+                                                                         "pix_fmt": "yuv420p", "level": 41}],
+                 "audio": [{"codec": "aac"}], "subs": []}
+    check(dt("chromecast", "video", "mkv", h264_1080, False, True) == {"mode": "video", "vcopy": True}
+          and dt("chromecast", "video", "mp4", h264_1080, False, True) is None, "H.264 1080p 8-bit: video sa kopíruje (mkv) alebo ide priamo (mp4)")
+    h264_4k = {**h264_1080, "video": [{**h264_1080["video"][0], "width": 3840, "height": 2160, "level": 51}]}
+    r4k = dt("chromecast", "video", "mp4", h264_4k, False, True)
+    check(r4k and r4k["vcopy"] is False and (r4k["width"], r4k["height"]) == (1920, 1080), "H.264 4K: prekóduje sa na 1080p")
+    h264_10 = {**h264_1080, "video": [{**h264_1080["video"][0], "pix_fmt": "yuv420p10le"}]}
+    r10 = dt("chromecast", "video", "mp4", h264_10, False, True)
+    check(r10 and r10["vcopy"] is False and r10.get("pixconv"), "H.264 10-bit: prekóduje sa na 8-bit")
+    h264_l52 = {**h264_1080, "video": [{**h264_1080["video"][0], "level": 52}]}
+    check(dt("chromecast", "video", "mp4", h264_l52, False, True)["vcopy"] is False, "H.264 úroveň nad 4.2: prekóduje sa")
+    sd = {**h264_1080, "video": [{**h264_1080["video"][0], "width": 640, "height": 360}]}
+    psd = rsc_cast.video_plan({"codec": "mpeg4", "width": 640, "height": 360, "fps": 25.0}, "chromecast")
+    check(psd["scale"] is False and (psd["width"], psd["height"]) == (640, 360) and psd["level"] == "4.1", "plán: malé video sa nezväčšuje")
+    p60 = rsc_cast.video_plan({"width": 3840, "height": 2160, "fps": 60.0}, "chromecast")
+    p1080_60 = rsc_cast.video_plan({"width": 1920, "height": 1080, "fps": 59.94}, "chromecast")
+    p120 = rsc_cast.video_plan({"width": 1920, "height": 1080, "fps": 120.0}, "chromecast")
+    check(p60["fps_cap"] == 30 and p1080_60.get("fps_cap") is None and p1080_60["level"] == "4.2" and p120["fps_cap"] == 60
+          and p60["width"] == 1920 and p60["height"] == 1080, "plán: strop snímok (4K → 30, 1080p → 60), úroveň 4.2 pre 1080p60")
+    odd = rsc_cast.video_plan({"width": 2001, "height": 1125, "fps": 25.0}, "chromecast")
+    check(odd["width"] % 2 == 0 and odd["height"] % 2 == 0 and odd["width"] <= 1920 and odd["height"] <= 1080, "plán: párne rozmery")
+    dplan = dt("dlna", "video", "mkv", film, True, True)
+    check((dplan["width"], dplan["height"]) == (3840, 1600) and dplan["level"] == "5.1" and dplan["vcopy"] is False and dplan["hdr"] == "pq"
+          and dt("dlna", "video", "mkv", film, False, True) is None, "DLNA: rozlíšenie ostáva, vynútený prevod HDR → 8-bit SDR s úrovňou podľa rozlíšenia")
+    check(rsc_cast.h264_level(1920, 1080, 30) == "4.1" and rsc_cast.h264_level(1920, 1080, 60) == "4.2"
+          and rsc_cast.h264_level(1280, 720, 30) == "3.1" and rsc_cast.h264_level(3840, 2160, 30) == "5.1"
+          and rsc_cast.h264_level(3840, 2160, 60) == "5.2", "úroveň H.264 podľa rozmerov a snímok")
+    # voľba filtra podľa toho, čo ffmpeg má
+    feat = lambda *names: {"filters": set(names), "encoders": {"libx264"}}  # noqa: E731
+    check(rsc_cast.choose_tonemap("pq", feat("zscale", "tonemap", "libplacebo", "lutrgb")) == "zscale"
+          and rsc_cast.choose_tonemap("pq", feat("tonemap", "libplacebo", "lutrgb", "colorchannelmixer", "scale")) == "placebo"
+          and rsc_cast.choose_tonemap("hlg", feat("tonemap", "lutrgb", "colorchannelmixer", "scale")) == "basic"
+          and rsc_cast.choose_tonemap("pq", feat("scale")) == "plain" and rsc_cast.choose_tonemap(None, feat("zscale")) is None
+          and rsc_cast.choose_tonemap("wide", feat("colorspace")) == "colorspace" and rsc_cast.choose_tonemap("wide", feat()) == "plain",
+          "HDR → SDR: výber zscale / libplacebo / bežné filtre / nič")
+    base_cfg = dict(plan, encoder="libx264", preset="veryfast")
+    for method in ("zscale", "basic", "placebo", "plain"):
+        cmd = rsc_cast.build_ffmpeg_command("/x/ffmpeg", "/a b/film.mkv", dict(base_cfg, tonemap=method), 0.0)
+        vf = cmd[cmd.index("-vf") + 1]
+        good = "-level" in cmd and cmd[cmd.index("-level") + 1] == "4.1" and cmd[cmd.index("-profile:v") + 1] == "high" \
+            and cmd[cmd.index("-pix_fmt") + 1] == "yuv420p" and vf.endswith("format=yuv420p") and "-sn" in cmd \
+            and cmd[cmd.index("-map") + 1] == "0:v:0" and "0:a:0?" in cmd and cmd[cmd.index("-ac") + 1] == "2" \
+            and "-force_key_frames" in cmd and any(c.startswith("frag_keyframe+empty_moov") for c in cmd) and cmd[-1] == "pipe:1"
+        if method == "zscale":
+            good = good and vf.startswith("scale=1920:800") and "zscale=tin=smpte2084" in vf and "tonemap=tonemap=hable" in vf and "lutrgb" not in vf
+        elif method == "basic":
+            good = good and "lutrgb" in vf and "colorchannelmixer" in vf and "zscale" not in vf and vf.startswith("scale=1920:800:in_color_matrix=bt2020") \
+                and vf.count("scale=1920") == 1
+        elif method == "placebo":
+            good = good and "libplacebo" in vf
+        else:
+            good = good and "zscale" not in vf and "lutrgb" not in vf
+        tagged = "-color_trc" in cmd and cmd[cmd.index("-color_trc") + 1] == "bt709" if method != "plain" else "-color_trc" not in cmd
+        check(good and tagged, f"ffmpeg: HDR → SDR reťaz {method} (1920×800, úroveň 4.1, 8-bit, bt709)")
+    cmd = rsc_cast.build_ffmpeg_command("/x/ffmpeg", "/a/b.mkv", dict(base_cfg, tonemap="basic", encoder="h264_videotoolbox"), 0.0)
+    check("h264_videotoolbox" in cmd and "libx264" not in cmd and cmd[cmd.index("-level") + 1] == "4.1", "ffmpeg: hardvérový kodér h264_videotoolbox")
+    cmd = rsc_cast.build_ffmpeg_command("/x/ffmpeg", "/a/b.mkv", dict(base_cfg, tonemap="zscale"), 12.0, limit=6)
+    check(cmd[-3:] == ["-f", "null", "-"] and "-t" in cmd and "pipe:1" not in cmd and cmd[cmd.index("-ss") + 1] == "12.000", "ffmpeg: skúšobný beh do null s časovým limitom")
+    cmd = rsc_cast.build_ffmpeg_command("/x/ffmpeg", "/a/b.mkv", dict(rsc_cast.video_plan(film["video"][0], "chromecast"), mode="video",
+                                                                       tonemap="zscale", fps_cap=30), 0.0)
+    check(cmd[cmd.index("-vf") + 1].startswith("fps=30,scale="), "ffmpeg: strop snímok sa uplatní pred zmenšením")
+    cmd = rsc_cast.build_ffmpeg_command("/x/ffmpeg", "/a/b.mkv", {"mode": "video", "vcopy": True}, 0.0)
+    check("-c:v" in cmd and cmd[cmd.index("-c:v") + 1] == "copy" and "-vf" not in cmd, "ffmpeg: kopírovanie videa bez filtrov")
+    cmd = rsc_cast.build_ffmpeg_command("/x/ffmpeg", "/a/b.mkv", dict(rsc_cast.video_plan(None, "chromecast"), mode="video", vcopy=False), 0.0)
+    check(cmd[cmd.index("-vf") + 1].startswith("scale=w='min(1920,iw)'") and cmd[cmd.index("-level") + 1] == "4.1",
+          "ffmpeg: neznáme rozmery na Chromecaste = šírka najviac 1920, úroveň 4.1")
+    shown = rsc_cast.command_for_log(rsc_cast.build_ffmpeg_command("/x/ffmpeg", "/Users/secret person/film.mkv", base_cfg, 0.0), "/Users/secret person/film.mkv")
+    check("secret person" not in shown and "file:film.mkv" in shown, "log: v príkaze ffmpeg je len názov súboru, nie celá cesta")
+    fe = rsc_cast.ffmpeg_features(ffmpeg) if ffmpeg else {"filters": set(), "encoders": set()}
+    check(not ffmpeg or ({"scale", "format"} <= fe["filters"] and fe["encoders"]), "ffmpeg_features: zistí filtre a kodéry (len raz)")
+    check(rsc_cast.ffmpeg_features("/nonexistent/ffmpeg") == {"filters": set(), "encoders": set()}, "ffmpeg_features: chýbajúci ffmpeg = prázdne")
+
+    # prevod HDR 10-bit zdroja skutočným ffmpeg: výstup je 8-bit H.264 High, najviac 1920 široký, bt709
+    if have_x264 and ffprobe and ffmpeg:
+        hdr_src = str(tmp / "hdr.mkv")
+        made = subprocess.run([ffmpeg, "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=d=2:s=2560x1080:r=24",
+                               "-f", "lavfi", "-i", "sine=d=2", "-vf",
+                               "format=yuv420p10le,setparams=color_trc=smpte2084:color_primaries=bt2020:colorspace=bt2020nc",
+                               "-c:v", "ffv1", "-c:a", "aac", "-shortest", hdr_src],
+                              capture_output=True, timeout=120)
+        hinfo = rsc_cast.media_info(hdr_src, ffprobe) if made.returncode == 0 else None
+        if hinfo:
+            hplan = dt("chromecast", "video", "mkv", hinfo, False, True)
+            check(hplan and hplan["hdr"] == "pq" and hplan["width"] == 1920 and hplan["level"] == "4.1", "skutočný HDR zdroj: rozpoznaný, 1920 široký")
+            for method in ("basic", "plain"):
+                out_file = tmp / f"out-{method}.mp4"
+                cmd = rsc_cast.build_ffmpeg_command(ffmpeg, hdr_src, dict(hplan, tonemap=method, encoder="libx264", preset="veryfast"), 0.0)
+                with open(out_file, "wb") as handle:
+                    done = subprocess.run(cmd, stdout=handle, stderr=subprocess.PIPE, timeout=120, stdin=subprocess.DEVNULL)
+                oinfo = rsc_cast.media_info(str(out_file), ffprobe) if done.returncode == 0 else None
+                ov = (oinfo or {}).get("video") or [{}]
+                check(done.returncode == 0 and ov[0].get("codec") == "h264" and ov[0].get("pix_fmt") == "yuv420p" and ov[0].get("width") == 1920
+                      and ov[0].get("height") == 810 and ov[0].get("profile") == "High" and (ov[0].get("level") or 0) <= 41
+                      and (method == "plain" or (ov[0].get("color_transfer") == "bt709" and ov[0].get("color_space") == "bt709")),
+                      f"skutočný ffmpeg ({method}): výstup H.264 High, 8-bit, 1920×810, úroveň ≤ 4.1" + ("" if done.returncode == 0 else " " + done.stderr.decode()[-200:]))
+            ok_trial, speed, _tail = rsc_cast.trial_encode(ffmpeg, hdr_src, dict(hplan, tonemap="basic", encoder="libx264", preset="ultrafast"), 0.0, 1.0)
+            bad_trial = rsc_cast.trial_encode(ffmpeg, str(tmp / "missing-film.mkv"), dict(hplan, tonemap="basic"), 0.0, 1.0)
+            check(ok_trial and speed and speed > 0 and bad_trial[0] is False, "trial_encode: meria rýchlosť a hlási zlyhanie")
+
+    # odmietnutie zariadením: jasná správa (čo sa skúšalo a čo robiť), log relácie
+    direct = str(tmp / "direct.mp4")   # 4:2:0 8-bit: Chromecast ho prijme priamo
+    if have_x264 and subprocess.run([ffmpeg, "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=d=3:s=160x120:r=10", "-f", "lavfi",
+                                     "-i", "sine=d=3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", direct],
+                                    capture_output=True, timeout=60).returncode != 0:
+        direct = sample
+    if tls and fake_cast and have_x264 and os.path.exists(sample):
+        for mode, name in (("load_failed", "LOAD_FAILED"), ("idle_error", "IDLE/ERROR")):
+            fake_cast.refuse = mode
+            logdir = tmp / f"logs-{mode}"
+            colr = Collector()
+            sr = rsc_cast.CastSession(cast_device, [direct], ffmpeg=ffmpeg, ffprobe=ffprobe, on_status=colr, bind_ip=LOOP, log_dir=str(logdir))
+            sr.start()
+            check(wait_for(lambda: colr.last().get("final") and colr.last().get("state") == "error", 40), f"odmietnutie ({name}): relácia skončí chybou, nie tichom")
+            last = colr.last()
+            if not ("Skúšané:" in last.get("hint", "") and "prevode" in last.get("hint", "")):
+                print("     stav:", last, flush=True)
+            check("odmietlo" in last.get("error", "") and ("905" in last["error"] or "ERROR" in last["error"])
+                  and "Skúšané:" in last.get("hint", "") and "priamo" in last["hint"] and str(logdir) in last["hint"] and "prevode" in last["hint"],
+                  f"odmietnutie ({name}): správa s dôvodom, čo sa skúšalo a kde je log")
+            sr.stop(wait=True)
+            files = sorted(logdir.glob("cast-*.log"))
+            text = files[0].read_text(encoding="utf-8") if files else ""
+            check(len(files) == 1 and "REFUSED" in text or "ERROR" in text, f"odmietnutie ({name}): v logu je chyba")
+        fake_cast.refuse = None
+
+    # log relácie: súkromný súbor, bez tokenu a adries, bez cesty, so zariadením a rozhodnutím; rotácia
+    if tls and fake_cast and have_x264 and os.path.exists(sample):
+        logdir = tmp / "logs-ok"
+        evil = tmp / "evil\x1b[31m name.mp4"
+        try:
+            shutil.copy(sample, evil)
+        except OSError:
+            evil = Path(sample)
+        coll = Collector()
+        sl = rsc_cast.CastSession(cast_device, [str(evil)], ffmpeg=ffmpeg, ffprobe=ffprobe, on_status=coll, bind_ip=LOOP, log_dir=str(logdir),
+                                  transcode=True)
+        sl.start()
+        check(wait_for(lambda: coll.seen(state="playing"), 30), "log: relácia s vynúteným prevodom hrá")
+        if not coll.seen(state="playing"):
+            print("     stav:", coll.last(), "· zariadenie dostalo:", [p.get("type") for _, p, _ in fake_cast.messages][-6:])
+        token = sl.server.token
+        url = sl.server.url(0)
+        sl.log.write(f"test url {url} and token {token} and path {evil}")
+        sl.stop(wait=True)
+        files = list(logdir.glob("cast-*.log"))
+        text = files[0].read_text(encoding="utf-8") if files else ""
+        check(len(files) == 1 and token not in text and "http://" not in text and str(tmp) not in text and "\x1b" not in text,
+              "log: bez tokenu, adresy, cesty a riadiacich znakov")
+        check("session start" in text and "Chromecast" in text and "probe:" in text and "decision:" in text and "ffmpeg command:" in text
+              and "status:" in text and "session end" in text and "evil" in text, "log: zariadenie, model, sonda, rozhodnutie, príkaz ffmpeg, stavy, koniec")
+        check(not POSIX or (files and (files[0].stat().st_mode & 0o777) == 0o600 and (logdir.stat().st_mode & 0o077) == 0), "log: súbor 0600, priečinok bez prístupu iných")
+        rot = tmp / "logs-rot"
+        rot.mkdir()
+        for number in range(30):
+            (rot / f"cast-20200101-0000{number:02d}-1.log").write_text("old")
+        (rot / "keep-me.txt").write_text("not a log")
+        log = rsc_cast.CastLog(str(rot))
+        log.write("hello")
+        log.close()
+        names = sorted(n for n in os.listdir(rot) if n.startswith("cast-"))
+        check(len(names) == rsc_cast.LOG_KEEP and (rot / "keep-me.txt").exists() and log.path and os.path.basename(log.path) in names
+              and "cast-20200101-000000-1.log" not in names, "log: rotácia nechá posledných 20, cudzie súbory nechá")
+        log2 = rsc_cast.CastLog(str(tmp / "logs-redact"))
+        log2.add_secret("SECRETTOKEN123")
+        log2.add_path("/home/u/film name.mkv")
+        log2.write("GET http://192.168.0.5:5000/SECRETTOKEN123/0/x and SECRETTOKEN123 /home/u/film name.mkv\r\x07line2")
+        log2.close()
+        body = Path(log2.path).read_text(encoding="utf-8")
+        check("SECRETTOKEN123" not in body and "http://" not in body and "/home/u" not in body and "film name.mkv" in body and "\x07" not in body,
+              "log: redigovanie tokenu, adresy, cesty a riadiacich znakov")
+        log3 = rsc_cast.CastLog("/proc/nonexistent/x" if POSIX else "Z:\\nonexistent\\x")
+        log3.write("nothing")
+        check(log3.path is None, "log: zlý priečinok nezhodí reláciu")
 
     renderer.close()
     hostile_http.close()

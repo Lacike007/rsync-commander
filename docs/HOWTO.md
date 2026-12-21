@@ -1243,6 +1243,16 @@ Works with TVs and projectors that understand DLNA/UPnP and with Chromecast (als
 
 The operating system may ask to allow incoming connections (Mac: for Python; Windows: for the app). Allow it, otherwise the TV cannot fetch the file. On the Mac, casting needs Python 3 (`brew install python` or `xcode-select --install`).
 
+### What "Convert for TV" does for a Chromecast
+
+A Chromecast plays far less than a DLNA TV, so the app converts what it cannot play. The converted picture is always **H.264 High, 8-bit, at most 1920×1080** (smaller videos are not enlarged, 4K films are scaled down; above 60 frames per second the rate is capped, for 4K sources at 30) with **stereo AAC** sound; it needs ffmpeg. A 4K HDR film (HDR10, Dolby Vision, HLG) is turned into an ordinary SDR picture (BT.709). Chromecast models known to play 4K (Ultra, Google TV) may get an H.264/HEVC file in MP4 untouched, but converted files are always the safe 1080p, and an unknown model is treated as a plain Chromecast. The app measures the speed first; if the conversion would be slower than playing, it picks a faster setting (or the hardware encoder on a Mac) and says so in the status line. If ffmpeg lacks the `zscale` filter, the colours of HDR films may be a little less accurate (the status line tells you). The first audio track is sent; subtitles are not burned in.
+
+If the device refuses a file, the window shows "The device rejected the file", what was tried and what to do. A text log of every send (device, file name, the decision with the ffmpeg arguments, status changes, errors; never addresses with tokens) is saved, one file per send, the last 20 are kept:
+
+- Mac: `~/Library/Logs/RsyncCommander/cast/`
+- Linux: `~/.local/state/rsynccommander/logs/cast/`
+- Windows: `%LOCALAPPDATA%\Rsync Commander\Logs\cast\`
+
 ### Projector without a network
 
 - **(a) The projector's own Wi-Fi or Wi-Fi Direct hotspot:** connect the computer to it. The computer may lose its internet connection unless it is also on a cable.
