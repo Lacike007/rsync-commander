@@ -2114,7 +2114,7 @@ def png_header(width: int, height: int) -> bytes:
 def tiff_header(width: int, height: int, big: bool = False) -> bytes:
     import struct
     end = ">" if big else "<"
-    entries = struct.pack(end + "HHII", 256, 4, 1, width) + struct.pack(end + "HHHH", 257, 3, 1, height) [:8] + struct.pack(end + "HH", height, 0)
+    entries = struct.pack(end + "HHII", 256, 4, 1, width) + struct.pack(end + "HHI", 257, 3, 1) + struct.pack(end + "HH", height, 0)
     return (b"MM\x00*" if big else b"II*\x00") + struct.pack(end + "I", 8) + struct.pack(end + "H", 2) + entries + b"\0\0\0\0"
 def tiff_pages(sizes: list[tuple[int, int]], loop: bool = False) -> bytes:
     """Klasický little-endian TIFF s viac IFD (každý len šírka a výška) a prípadnou slučkou na prvý IFD."""
