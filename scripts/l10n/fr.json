@@ -2929,5 +2929,6 @@
  "vynútené": "forcés",
  "Čítam text dokumentu…": "Lecture du texte du document…",
  "Čítam titulky filmu…": "Lecture des sous-titres du film…",
- "„%@“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).": "« %@ » n'a aucun sous-titre texte traduisible (les sous-titres image ne peuvent pas l'être)."
+ "„%@“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).": "« %@ » n'a aucun sous-titre texte traduisible (les sous-titres image ne peuvent pas l'être).",
+ "Toto vydanie nemá inštalátor pre túto architektúru – stiahnite si ho zo stránky vydania.": "Cette version n’a pas d’installateur pour cette architecture – téléchargez-le depuis la page des versions."
 }

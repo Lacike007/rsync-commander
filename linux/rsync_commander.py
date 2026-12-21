@@ -742,6 +742,8 @@ EN = {
     "Aktualizáciu sa nepodarilo stiahnuť: %s": "The update could not be downloaded: %s",
     "Podpis aktualizácie nesedí – nič sa neinštaluje. Stiahnite si ju zo stránky vydania.":
         "The update signature does not match – nothing is installed. Download it from the releases page.",
+    "Toto vydanie nemá inštalátor pre túto architektúru – stiahnite si ho zo stránky vydania.":
+        "This release has no installer for this architecture – download it from the releases page.",
     "Stiahnutý inštalátor nesedí s podpísaným kontrolným súčtom – nič sa neinštaluje.":
         "The downloaded installer does not match the signed checksum – nothing is installed.",
     "O aplikácii Rsync Commander": "About Rsync Commander", "Dvojpanelový správca súborov nad rsyncom": "Two-pane file manager over rsync",
@@ -25679,6 +25681,8 @@ class MainWindow(QMainWindow):
 
     def translate_selection(self) -> None:
         """AI → Preložiť…: súbory na preklad označené v aktívnom paneli (rovnaké okno ako rýchla akcia po pravom kliku)."""
+        if self.cloud_blocked():   # cloud:// nie je miestna cesta; preklad cloudových súborov zatiaľ nepozná
+            return
         pane = self.active
         if pane.remote or pane.archive:
             self.warn(T("Preklad funguje so súbormi na tomto počítači"), T("Súbory zo servera alebo z archívu najprv skopírujte na disk."))
@@ -25704,7 +25708,7 @@ class MainWindow(QMainWindow):
         count = len([e for e in pane.selected_entries() if not e.is_parent and not e.is_dir and is_translatable(e.path)])
         title = T("Preložiť (%d)…") % count if count > 1 else T("Preložiť…")
         self.ai_translate_action.setText(title + ("" if ready else " " + T("(treba Ollamu a model)")))
-        self.ai_translate_action.setEnabled(ready and not pane.remote and not pane.archive)
+        self.ai_translate_action.setEnabled(ready and not pane.remote and not pane.archive and not is_cloud(pane.path))
         self.ai_translate_help.setVisible(not ready and not feature_hidden("translate"))
 
     def tidy_folder(self) -> None:

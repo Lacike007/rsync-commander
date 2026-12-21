@@ -2929,5 +2929,6 @@
  "vynútené": "wymuszone",
  "Čítam text dokumentu…": "Czytam tekst dokumentu…",
  "Čítam titulky filmu…": "Czytam napisy filmu…",
- "„%@“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).": "„%@” nie ma napisów tekstowych, które można przetłumaczyć (napisów obrazkowych nie można)."
+ "„%@“ nemá žiadne textové titulky, ktoré sa dajú preložiť (obrazové titulky sa nedajú).": "„%@” nie ma napisów tekstowych, które można przetłumaczyć (napisów obrazkowych nie można).",
+ "Toto vydanie nemá inštalátor pre túto architektúru – stiahnite si ho zo stránky vydania.": "To wydanie nie ma instalatora dla tej architektury – pobierz go ze strony wydań."
 }

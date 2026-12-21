@@ -7675,8 +7675,8 @@ check(all(a.isVisible() for a in window.feature_actions["tv"] + window.feature_a
 rc.set_features_hidden(_before)
 # okno Funkcie a doplnky
 _real_tools = rc.DependenciesDialog.tools
-rc.DependenciesDialog.tools = staticmethod(lambda: [{"id": "core", "name": "core", "found": "x", "hint": ""}, {"name": "ffmpeg", "found": None, "hint": "h"},
-                                                    {"name": "7-Zip", "found": "/x/7z", "hint": ""}])
+rc.DependenciesDialog.tools = staticmethod(lambda: [{"purpose": "x", "id": "core", "name": "core", "found": "x", "hint": ""}, {"purpose": "x", "name": "ffmpeg", "found": None, "hint": "h"},
+                                                    {"purpose": "x", "name": "7-Zip", "found": "/x/7z", "hint": ""}])
 _dialog = rc.FeaturesDialog(window)
 _titles = [rc.rsc_features.text(g["title"], "sk") for g in rc.rsc_features.groups_for(_data, _platform)]
 _cards = _dialog.findChildren(rc.QFrame)
@@ -7692,7 +7692,7 @@ check(_dialog.body.count() >= len(_titles) + 2, "funkcie: okno s vybranými skup
 _dialog.close()
 if not WIN:
     # Inštalácia: najprv presný príkaz, spustí sa až po potvrdení; bez potvrdenia nič.
-    rc.DependenciesDialog.tools = staticmethod(lambda: [{"name": "ffmpeg", "found": None, "hint": "h"}])
+    rc.DependenciesDialog.tools = staticmethod(lambda: [{"purpose": "x", "name": "ffmpeg", "found": None, "hint": "h"}])
     _dialog = rc.FeaturesDialog(window)
     _real_installer = rc.apt_installer
     rc.apt_installer = lambda: ["/bin/sh", "-c", 'echo "$@" > "$0"', str(base / "features-apt.txt")]
@@ -7723,11 +7723,11 @@ check(not _tips2.open_features, "tipy: Hotovo okno Funkcie neotvorí")
 _opened = []
 _real_exec = rc.DependenciesDialog.exec
 rc.DependenciesDialog.exec = lambda self: _opened.append(1) or 0
-rc.DependenciesDialog.tools = staticmethod(lambda: [{"id": "core", "name": "core", "found": "x", "hint": ""}, {"name": "ffmpeg", "found": None, "hint": "h"}])
+rc.DependenciesDialog.tools = staticmethod(lambda: [{"purpose": "x", "id": "core", "name": "core", "found": "x", "hint": ""}, {"purpose": "x", "name": "ffmpeg", "found": None, "hint": "h"}])
 rc.app_settings().remove("dependenciesShown")
 rc.DependenciesDialog.check_at_first_launch(window)
 check(not _opened, "prvé spustenie: chýbajúci voliteľný program neotvorí Pomocné nástroje")
-rc.DependenciesDialog.tools = staticmethod(lambda: [{"name": "rsync", "found": None, "hint": "h"}])
+rc.DependenciesDialog.tools = staticmethod(lambda: [{"purpose": "x", "name": "rsync", "found": None, "hint": "h"}])
 # po zavretí okna Funkcie sa jadro stále skontroluje (predtým sa kontrola po Funkciách navždy preskočila)
 check(rc.DependenciesDialog.core_problem([{"name": "rsync", "found": "/usr/bin/rsync", "warning": "openrsync"}])
       and not rc.DependenciesDialog.core_problem([{"name": "rsync", "found": "/usr/bin/rsync"}]), "prvé spustenie: slabý rsync (openrsync) je problém jadra")
