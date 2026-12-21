@@ -2357,7 +2357,8 @@
 "Čo je nové…": "Nouveautés…",
 "Čo je nové vo verzii %@": "Nouveautés de la version %@",
 "Tipy na začiatok…": "Conseils de démarrage…",
-"Tipy na začiatok": "Conseils de démarrage"
+"Tipy na začiatok": "Conseils de démarrage",
+"Hľadám disky…": "Recherche des disques…"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4717,7 +4718,8 @@
 "Čo je nové…": "Novedades…",
 "Čo je nové vo verzii %@": "Novedades de la versión %@",
 "Tipy na začiatok…": "Consejos para empezar…",
-"Tipy na začiatok": "Consejos para empezar"
+"Tipy na začiatok": "Consejos para empezar",
+"Hľadám disky…": "Buscando discos…"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -7077,7 +7079,8 @@
 "Čo je nové…": "Co je nového…",
 "Čo je nové vo verzii %@": "Co je nového ve verzi %@",
 "Tipy na začiatok…": "Tipy pro začátek…",
-"Tipy na začiatok": "Tipy pro začátek"
+"Tipy na začiatok": "Tipy pro začátek",
+"Hľadám disky…": "Hledám disky…"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -9437,6 +9440,7 @@
 "Čo je nové…": "Co nowego…",
 "Čo je nové vo verzii %@": "Co nowego w wersji %@",
 "Tipy na začiatok…": "Wskazówki na początek…",
-"Tipy na začiatok": "Wskazówki na początek"
+"Tipy na začiatok": "Wskazówki na początek",
+"Hľadám disky…": "Szukam dysków…"
 }
 }

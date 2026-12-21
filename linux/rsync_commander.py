@@ -7360,8 +7360,11 @@ class Pane(QWidget):
                                         lambda i=item: (self.window_ref.set_active(self), NETWORK_MOUNTS.reconnect(i, self.window_ref)))
                 action.setToolTip(plain(item["root"]))
         # Vysunutie externých a sieťových diskov cez gio (ako na macOS); na Windowse cez cfgmgr32 (WindowsEject), bez gio sa ponuka nezobrazí.
-        if ejectable and (ON_WINDOWS or shutil.which("gio")):
+        searching = ON_WINDOWS and Pane._windows_eject_cache["time"] == 0.0   # prvé zistenie ešte nedobehlo
+        if (ejectable or searching) and (ON_WINDOWS or shutil.which("gio")):
             eject_menu = menu.addMenu(themed("media-eject"), T("Vysunúť"))
+            if searching and not ejectable:
+                eject_menu.addAction(T("Hľadám disky…")).setEnabled(False)
             for title, root in ejectable:
                 eject_menu.addAction(title.replace("&", "&&"), lambda t=title, p=root: self.eject_volume(t, p)).setToolTip(plain(root))
         clouds = cloud_places()
@@ -7395,6 +7398,9 @@ class Pane(QWidget):
         if working:
             self.window_ref.warn(T("Disk sa nepodarilo vysunúť"), work_wait_text(working))
             return
+        if root in Pane._ejecting:   # rýchly dvojklik: druhé vysunutie toho istého disku sa ignoruje, kým prvé beží
+            return
+        Pane._ejecting.add(root)
         if ON_WINDOWS:
             def probe_windows() -> None:
                 self.ejectProbed.emit(title, root, Pane.windows_group(root))
@@ -7405,8 +7411,29 @@ class Pane(QWidget):
             self.ejectProbed.emit(title, root, self.sibling_volumes(root))
         threading.Thread(target=probe, daemon=True).start()
 
+    _ejecting: set = set()        # disky, ktorých vysunutie sa práve zisťuje alebo beží
+    _eject_running: set = set()   # z nich tie, pre ktoré už beží vlákno vysunutia
+
+    def _eject_launch(self, keys: list) -> None:
+        Pane._eject_running.update(keys)
+        Pane._ejecting.update(keys)
+
+    @staticmethod
+    def _eject_done(keys: list) -> None:
+        for key in keys:
+            Pane._eject_running.discard(key)
+            Pane._ejecting.discard(key)
+
     def _eject_probed(self, title: str, root: str, group) -> None:
-        """Príde z vlákna, ktoré zisťovalo súrodencov: sám zväzok, alebo otázka, či vysunúť všetky."""
+        """Príde z vlákna, ktoré zisťovalo súrodencov; ak sa vysúvanie nerozbehlo (zrušené, chyba), disk sa uvoľní pre ďalší pokus."""
+        try:
+            self._eject_probed_inner(title, root, group)
+        finally:
+            if root not in Pane._eject_running:
+                Pane._ejecting.discard(root)
+
+    def _eject_probed_inner(self, title: str, root: str, group) -> None:
+        """Sám zväzok, alebo otázka, či vysunúť všetky."""
         if ON_WINDOWS:
             self._eject_probed_windows(title, root, group)
             return
@@ -7495,8 +7522,16 @@ class Pane(QWidget):
                 pane.navigate(home)
         self.footer.setText(T("Vysúvam…"))
         letters = sorted(v["letter"] for v in volumes)
+        keys = list(dict.fromkeys([root] + [v["mount"] for v in volumes]))
+        self._eject_launch(keys)
 
         def work() -> None:
+            try:
+                work_inner()
+            finally:
+                Pane._eject_done(keys)
+
+        def work_inner() -> None:
             now_disk, now = Pane.windows_group(root)
             if now_disk != disk or sorted(v["letter"] for v in now) != letters:
                 self.ejectFinished.emit(title, "changed", None)
@@ -7525,8 +7560,17 @@ class Pane(QWidget):
             if not pane.remote and not pane.archive and (pane.path == root or pane.path.startswith(root.rstrip("/") + "/")):
                 pane.navigate(home)
         self.footer.setText(T("Vysúvam…"))
+        self._eject_launch([root])
 
         def work() -> None:
+            try:
+                self._eject_single_work(title, root)
+            finally:
+                Pane._eject_done([root])
+        threading.Thread(target=work, daemon=True).start()
+
+    def _eject_single_work(self, title: str, root: str) -> None:
+        if True:
             try:
                 done = subprocess.run(["gio", "mount", "-e", root], capture_output=True, text=True, timeout=60,  # console-ok: not on Windows (gio)
                                       encoding="utf-8", errors="replace", stdin=subprocess.DEVNULL)
@@ -7536,7 +7580,6 @@ class Pane(QWidget):
             # Kto disk drží (podľa /proc, len procesy tohto používateľa); keď to nevidno, pôvodné hlásenie gio
             users = rsc_devices.EjectGroup.linux_users([root]) if failure else []
             self.ejectFinished.emit(title, "single", (failure, users))
-        threading.Thread(target=work, daemon=True).start()
 
     @staticmethod
     def _lsblk_group(root: str):
@@ -7567,6 +7610,8 @@ class Pane(QWidget):
             if not pane.remote and not pane.archive and any(pane.path == p or pane.path.startswith(p.rstrip("/") + "/") for p in paths):
                 pane.navigate(home)
         self.footer.setText(T("Vysúvam…"))
+        keys = list(dict.fromkeys([root] + paths))
+        self._eject_launch(keys)
 
         def run(argv):
             try:
@@ -7577,6 +7622,12 @@ class Pane(QWidget):
                 return -1, str(error)
 
         def work() -> None:
+            try:
+                work_inner()
+            finally:
+                Pane._eject_done(keys)
+
+        def work_inner() -> None:
             now_disk, now = self._lsblk_group(root)
             if not rsc_devices.EjectGroup.same_group(disk, volumes, now_disk, now):
                 self.ejectFinished.emit(title, "changed", None)

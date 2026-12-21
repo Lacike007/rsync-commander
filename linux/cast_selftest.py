@@ -758,7 +758,27 @@ with tempfile.TemporaryDirectory() as tmp_name:
     deny = rsc_cast.MediaServer(LOOP, items, peer_ok=lambda ip: False)
     deny.start()
     check(http_request(deny.url(0))[0] == 403, "server: partner mimo siete = 403 (simulované)")
+    try:
+        http_request(deny.url(0), "POST", body=b"x" * 100)
+        closed_quick = False
+    except (http.client.HTTPException, OSError):
+        closed_quick = True
+    check(closed_quick, "server: zakázaná metóda od cudzieho partnera = spojenie sa zavrie bez odpovede")
     deny.stop()
+    capped = rsc_cast.MediaServer(LOOP, items)
+    capped.start()
+    for _ in range(8):
+        capped._deny_slots.acquire()
+    try:
+        http_request(capped.url(0), "POST", body=b"x")
+        over_cap = False
+    except (http.client.HTTPException, OSError):
+        over_cap = True
+    check(over_cap, "server: viac ako 8 odmietnutých spojení naraz = ďalšie sa hneď zavrie")
+    for _ in range(8):
+        capped._deny_slots.release()
+    check(http_request(capped.url(0), "POST", body=b"x")[0] == 405, "server: po uvoľnení miest sa odmieta znova s 405")
+    capped.stop()
     foreign: list = []
     other = rsc_cast.MediaServer(LOOP, items, peer_ok=lambda ip: False, on_foreign=foreign.append)
     other.start()

@@ -1410,6 +1410,8 @@ if (modeFlag("--cast-selftest") != nil) {
     def out(o):
         sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
     log = open(sys.argv[1], "a")
+    if stubborn:
+        log.write("#ready\\n"); log.flush()   # SIGTERM sa už ignoruje: skúška smie začať
     for line in sys.stdin:
         log.write(line); log.flush()
         try:
@@ -1480,6 +1482,7 @@ if (modeFlag("--cast-selftest") != nil) {
         // Zaseknutý motor ignoruje quit aj SIGTERM: killNow ho aj tak zastaví.
         let s = CastClient(executable: python, arguments: ["-I", script, base + "/stubborn.log", "stubborn"])
         try? s.launch()
+        spin(10) { ((try? String(contentsOfFile: base + "/stubborn.log", encoding: .utf8)) ?? "").contains("#ready") }   // pomalý stroj: Python sa len rozbieha
         s.send(["cmd": "quit"])
         spin(0.5) { false }
         check(s.isRunning, "zaseknutý motor po quit ešte beží (príprava skúšky)")
@@ -1488,6 +1491,7 @@ if (modeFlag("--cast-selftest") != nil) {
         check(!s.isRunning, "killNow zabije aj motor, ktorý ignoruje SIGTERM")
         let s2 = CastClient(executable: python, arguments: ["-I", script, base + "/stubborn2.log", "stubborn"])
         try? s2.launch()
+        spin(10) { ((try? String(contentsOfFile: base + "/stubborn2.log", encoding: .utf8)) ?? "").contains("#ready") }
         s2.stop()
         spin(5) { !s2.isRunning }
         check(!s2.isRunning, "stop zabije motor, ktorý nereaguje na quit")
@@ -1543,8 +1547,9 @@ if (modeFlag("--cast-selftest") != nil) {
         let controller = CastController.shared
         let defaults = UserDefaults.standard
         let savedID = defaults.object(forKey: "castLastDeviceID"), savedName = defaults.object(forKey: "castLastDeviceName")
-        func tempDirs() -> Set<String> { Set(((try? fm.contentsOfDirectory(atPath: NSTemporaryDirectory())) ?? []).filter { $0.hasPrefix("rsc-cast-") && !$0.hasPrefix("rsc-cast-test") }) }
-        let before = tempDirs()
+        // Dočasné priečinky tohto behu (nie všetky „rsc-cast-*“ v systémovom priečinku: druhý beh naraz, napr. na CI, by test zlomil).
+        var myTempDirs = Set<String>()
+        func noteTemp() { if let t = controller.selftestState.temp { myTempDirs.insert(t) } }
         let device = CastDevice.from(["id": "dlna-1", "kind": "dlna", "name": "Obývačka", "model": "X"])!
         func openOnce() -> CastClient {
             let c = CastClient(executable: python, arguments: ["-I", script, base + "/ctl.log"])
@@ -1557,12 +1562,14 @@ if (modeFlag("--cast-selftest") != nil) {
         let gen0 = controller.selftestState.generation
         controller.selftestSend()
         let afterFirst = controller.selftestState
+        noteTemp()
         controller.selftestSend()   // dvojklik počas prípravy
         let afterSecond = controller.selftestState
         check(afterFirst.generation == gen0 + 1 && afterSecond.generation == afterFirst.generation && afterSecond.temp == afterFirst.temp && !afterSecond.sendEnabled,
               "Poslať: druhý klik počas prípravy sa ignoruje")
         spin(10) { controller.selftestState.hasControl }
         let st1 = controller.selftestState
+        noteTemp()
         check(st1.hasControl && st1.awake && st1.deviceColumns == 3 && st1.playlistColumns == 1, "po poslaní: ovládacie okno, uspávanie zakázané, stĺpce \(st1.deviceColumns)/\(st1.playlistColumns)")
         var done = CastStatus(); done.state = "stopped"; done.isFinal = true
         controller.apply(done)
@@ -1575,6 +1582,7 @@ if (modeFlag("--cast-selftest") != nil) {
         controller.selftestSend()
         spin(10) { controller.selftestState.hasControl }
         let st3 = controller.selftestState
+        noteTemp()
         check(st3.deviceColumns == 3 && st3.playlistColumns == 1 && st3.awake, "druhé zobrazenie: stĺpce sa nezdvojili \(st3.deviceColumns)/\(st3.playlistColumns)")
         controller.shutdown()
         // Zrkadlenie obrazovky: tlačidlo je v okne zariadení, návod sa ukáže, nič sa naozaj neotvára.
@@ -1594,7 +1602,7 @@ if (modeFlag("--cast-selftest") != nil) {
               && !CastMedia.openable(media + "/Tool.app") && !CastMedia.openable(media + "/missing.mp4"), "zrkadlenie: Otvoriť pozná len obyčajné médiá, nie skripty, .command ani .app")
         controller.shutdown()
         check(!controller.selftestMirrorState.windowOpen, "zrkadlenie: zatvorenie zavrie aj malé okno")
-        check(!controller.selftestState.awake && tempDirs() == before, "zatvorenie uvoľní uspávanie a zmaže dočasné priečinky")
+        check(!controller.selftestState.awake && controller.selftestState.temp == nil && !myTempDirs.contains { fm.fileExists(atPath: $0) }, "zatvorenie uvoľní uspávanie a zmaže dočasné priečinky")
         if let v = savedID { defaults.set(v, forKey: "castLastDeviceID") } else { defaults.removeObject(forKey: "castLastDeviceID") }
         if let v = savedName { defaults.set(v, forKey: "castLastDeviceName") } else { defaults.removeObject(forKey: "castLastDeviceName") }
     }

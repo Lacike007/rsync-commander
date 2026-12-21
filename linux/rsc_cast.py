@@ -791,6 +791,7 @@ class MediaServer:
         self._procs: set = set()
         self._lock = threading.Lock()
         self._active = 0
+        self._deny_slots = threading.BoundedSemaphore(8)
         self._httpd: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self.port = 0
@@ -836,6 +837,19 @@ class MediaServer:
                 owner._handle(self, True)
 
             def _deny(self):
+                # Cudzí klient sa nezaujíma: spojenie sa hneď zavrie (bez čítania a bez odpovede).
+                self.close_connection = True
+                if not owner.peer_ok(self.client_address[0]):
+                    return
+                # Odmietnuté spojenia sú lacné a ohraničené: najviac 8 naraz, ďalšie sa hneď zavrú.
+                if not owner._deny_slots.acquire(blocking=False):
+                    return
+                try:
+                    self._deny_body()
+                finally:
+                    owner._deny_slots.release()
+
+            def _deny_body(self):
                 # Telo požiadavky sa prečíta (raz, najviac 64 KiB a 1 s): zavretie s neprečítanými dátami by na Windowse
                 # zrušilo spojenie skôr, než si druhá strana prečíta odpoveď.
                 try:
