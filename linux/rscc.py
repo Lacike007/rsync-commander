@@ -3318,6 +3318,7 @@ Použitie:
   rscc pdf …                 úpravy PDF: rozdeliť, vybrať strany, otočiť, zmenšiť, zamknúť, odomknúť: rscc pdf --help
   rscc mkv …                 zvukové stopy a titulky vo videách MKV: rscc mkv --help
   rscc translate …           preklad súborov offline cez lokálnu Ollamu: rscc translate --help
+  rscc transcribe …          prepis reči na text offline cez whisper.cpp: rscc transcribe --help
   rscc cast [--to X] SÚBOR…  poslať video, fotky alebo prezentáciu na TV či projektor (DLNA, Chromecast): rscc cast --help
   rscc pair …                prístup medzi dvoma servermi (prenos server → server): check, setup, forget
   rscc mcp                   nástroje pre aplikácie s AI (Claude …): rscc mcp --help
@@ -3420,6 +3421,23 @@ srt, vtt (čísla a časy sa nemenia), txt, md, docx, odt, epub (formátovanie o
 Preklad sa ukladá priebežne (po každej hotovej požiadavke do súkromného priečinka appky), takže po páde či prerušení sa stratí najviac
 rozpracovaná požiadavka.
 Kód 0 = hotovo, 1 = zlyhalo (aj chýbajúci model), 3 = zlé použitie, 4 = Ollama nebeží, 130 = prerušené (Ctrl+C: nedokončený súbor sa zmaže, rozpracovaný preklad ostane uložený).""",
+        "transcribe": """rscc transcribe SÚBOR… [voľby]
+rscc transcribe --models [--json]
+Prepis reči zo zvuku a videa na text úplne offline cez whisper.cpp (whisper-cli) na tomto počítači; nič sa neposiela na internet.
+whisper.cpp ani model appka cez túto príkazovú riadku neinštaluje (modely sa spravujú v Nastavenia → AI → Prepis reči). Iné formáty než
+WAV sa prevedú cez ffmpeg. Výsledok je nový súbor vedľa originálu („reč.txt“, obsadené meno dostane číslo), originál sa nikdy neprepíše.
+  --model NÁZOV     model: celá cesta k ggml-*.bin alebo skratka nainštalovaného (tiny, small, large-v3-turbo-q5_0…); inak RSC_WHISPER_MODEL,
+                    model z Nastavení, alebo najlepší nainštalovaný
+  --language KÓD    jazyk reči (sk, en, de…; predvolene auto = rozpoznať)
+  --translate       preložiť do angličtiny (vstavaný preklad whisperu, len viacjazyčné modely)
+  --format F        výstup: txt (predvolene), srt alebo vtt (titulky s časmi); dá sa opakovať alebo zapísať „txt,srt“
+  --resume          pokračovať v rozpracovanom prepise toho istého súboru, modelu a jazyka od konca posledného hotového segmentu
+  --save-partial    nič nové neprepisuje: doterajší prepis uloží ako „reč (čiastočný).txt“; uložený stav ostáva, --resume ďalej funguje
+  --models          zoznam nainštalovaných modelov a stav whisper-cli, ffmpeg a ffprobe
+  --json            jeden objekt JSON (pre skripty)
+Prepis sa ukladá priebežne (každý hotový segment do súkromného priečinka appky), takže po páde či prerušení (Ctrl+C) sa stratí najviac
+segment, ktorý sa práve rozpoznával; zmena zdrojového súboru uložený prepis zneplatní.
+Kód 0 = hotovo, 1 = zlyhalo (aj chýbajúci whisper alebo model), 3 = zlé použitie, 130 = prerušené (rozpracovaný prepis ostane uložený).""",
         "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock SÚBOR… [voľby]
 Úpravy PDF na tomto počítači, tie isté ako v okne appky. Originál sa nikdy neprepíše: výsledok vznikne vedľa neho
 („zmluva (strany 1-3).pdf“, pri obsadenom mene s číslom). Každý súbor sa spracuje zvlášť; nové súbory sa vypíšu po jednom na riadok.
@@ -3476,6 +3494,8 @@ Kód 0 = hotovo, 1 = zariadenie sa nenašlo alebo zlyhalo, 3 = zlé použitie, 1
 Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
         "translate-serve": """rscc translate-serve
 Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
+        "transcribe-serve": """rscc transcribe-serve
+Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Uložené heslá k serverom pre celý počítač. Zmeniť môže len root alebo správca (sudo, vo Windowse terminál
@@ -3509,6 +3529,7 @@ Usage:
   rscc pdf …                 PDF edits: split, pick pages, rotate, shrink, lock, unlock: rscc pdf --help
   rscc mkv …                 audio tracks and subtitles in MKV videos: rscc mkv --help
   rscc translate …           translate files offline through local Ollama: rscc translate --help
+  rscc transcribe …          speech to text offline through whisper.cpp: rscc transcribe --help
   rscc cast [--to X] FILE…   send a video, photos or a presentation to a TV or projector (DLNA, Chromecast): rscc cast --help
   rscc pair …                access between two servers (server → server transfers): check, setup, forget
   rscc mcp                   tools for AI applications (Claude …): rscc mcp --help
@@ -3613,6 +3634,24 @@ file next to the original ("contract (en).docx", a taken name gets a number); th
 The translation is saved continuously (after every finished request, in a private folder of the app), so a crash or an interruption
 loses at most the request in flight.
 Code 0 = done, 1 = failed (also a missing model), 3 = bad usage, 4 = Ollama is not running, 130 = interrupted (Ctrl+C: the unfinished file is deleted, the partial translation stays saved).""",
+        "transcribe": """rscc transcribe FILE… [options]
+rscc transcribe --models [--json]
+Speech to text from audio and video fully offline through whisper.cpp (whisper-cli) on this computer; nothing is sent to the internet.
+This command line neither installs whisper.cpp nor downloads a model (models are managed in Settings → AI → Speech to Text). Formats other
+than WAV are converted with ffmpeg. The result is a new file next to the original ("speech.txt", a taken name gets a number); the original is never overwritten.
+  --model NAME      model: the full path of a ggml-*.bin or a short name of an installed one (tiny, small, large-v3-turbo-q5_0…); otherwise RSC_WHISPER_MODEL,
+                    the model from Settings, or the best installed one
+  --language CODE   language of the speech (sk, en, de…; default auto = detect)
+  --translate       translate into English (whisper's built-in translation, multilingual models only)
+  --format F        output: txt (default), srt or vtt (subtitles with timestamps); repeatable or written as "txt,srt"
+  --resume          continue the unfinished transcript of the same file, model and language from the end of the last finished segment
+  --save-partial    transcribes nothing new: saves what exists so far as "speech (čiastočný).txt" (the name uses the Slovak word for "partial");
+                    the saved state stays, so --resume still works
+  --models          list the installed models and the state of whisper-cli, ffmpeg and ffprobe
+  --json            one JSON object (for scripts)
+The transcript is saved continuously (every finished segment into a private folder of the app), so a crash or an interruption (Ctrl+C)
+loses at most the segment being recognized; changing the source file invalidates the saved transcript.
+Code 0 = done, 1 = failed (also a missing whisper or model), 3 = bad usage, 130 = interrupted (the unfinished transcript stays saved).""",
         "pdf": """rscc pdf info|split|pages|rotate|compress|lock|unlock FILE… [options]
 PDF edits on this computer, the same as in the app window. The original is never overwritten: the result is created next to
 it (“contract (pages 1-3).pdf”, with a number when the name is taken). Each file is processed separately; new files are printed one per line.
@@ -3667,6 +3706,8 @@ Code 0 = done, 1 = no device found or it failed, 3 = bad usage, 130 = interrupte
         "cast-serve": """rscc cast-serve
 For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
         "translate-serve": """rscc translate-serve
+For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
+        "transcribe-serve": """rscc transcribe-serve
 For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
@@ -3837,6 +3878,8 @@ Code 0 = fait, 1 = aucun appareil trouvé ou échec, 3 = mauvais usage, 130 = in
         "cast-serve": """rscc cast-serve
 Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
         "translate-serve": """rscc translate-serve
+Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
+        "transcribe-serve": """rscc transcribe-serve
 Pour l’app macOS : lignes JSON sur stdin (requêtes) et stdout (événements). Ne s’utilise pas à la main.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
@@ -4009,6 +4052,8 @@ Código 0 = hecho, 1 = no se encontró dispositivo o falló, 3 = mal uso, 130 = 
 Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
         "translate-serve": """rscc translate-serve
 Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
+        "transcribe-serve": """rscc transcribe-serve
+Para la app de macOS: líneas JSON en stdin (solicitudes) y stdout (eventos). No se usa a mano.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Contraseñas de servidor guardadas para todo el equipo. Solo root o un administrador puede cambiarlo (sudo, en Windows un
@@ -4177,6 +4222,8 @@ Kód 0 = hotovo, 1 = zařízení se nenašlo nebo selhalo, 3 = špatné použit�
 Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
         "translate-serve": """rscc translate-serve
 Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
+        "transcribe-serve": """rscc transcribe-serve
+Pro aplikaci na macOS: JSON řádky na stdin (požadavky) a stdout (události). Nepoužívá se ručně.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Uložená hesla k serverům pro celý počítač. Změnit je může jen root nebo správce (sudo, ve Windows terminál „jako
@@ -4344,6 +4391,8 @@ Kod 0 = gotowe, 1 = nie znaleziono urządzenia lub niepowodzenie, 3 = złe użyc
         "cast-serve": """rscc cast-serve
 Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
         "translate-serve": """rscc translate-serve
+Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
+        "transcribe-serve": """rscc transcribe-serve
 Dla aplikacji na macOS: wiersze JSON na stdin (żądania) i stdout (zdarzenia). Nie używa się go ręcznie.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
@@ -5377,10 +5426,303 @@ def cmd_translate_serve(args: list[str]) -> int:
         restore_signals(old)
 
 
+# MARK: - Prepis reči na text (rsc_transcribe.py) ------------------------------------------------
+
+TRANSCRIBE_EN = {
+    "Prepis": "Transcribing",
+    "Použitie: rscc transcribe-serve": "Usage: rscc transcribe-serve",
+    "Prepis už beží.": "A transcription is already running.",
+    "Použitie: rscc transcribe SÚBOR… (pomoc: rscc transcribe --help)": "Usage: rscc transcribe FILE… (help: rscc transcribe --help)",
+    "transcribe: --models sa nedá spojiť so súbormi.": "transcribe: --models cannot be combined with files.",
+    "transcribe: neznámy formát „%s“ (txt, srt alebo vtt).": "transcribe: unknown format “%s” (txt, srt or vtt).",
+    "nenájdený": "not found",
+    "Nainštalované modely:": "Installed models:",
+    "žiadne": "none",
+    "predvolený": "default",
+    "len angličtina": "English only",
+    "Rozpracovaný prepis je uložený (%d segmentov, do %s); pokračujte cez --resume.": "The unfinished transcript is saved (%d segments, up to %s); continue with --resume.",
+}
+
+
+def transcribe_engine():
+    import rsc_transcribe
+    rsc_transcribe.T = T
+    EN.update(rsc_transcribe.EN_TEXTS)
+    EN.update(TRANSCRIBE_EN)
+    return rsc_transcribe
+
+
+def transcribe_state_base() -> str:
+    return str(data_dir())
+
+
+def cmd_transcribe(args: list[str]) -> int:
+    old = terminate_as_interrupt()   # SIGTERM a SIGHUP ako Ctrl+C: whisper-cli sa zabije a rozpracovaný prepis ostane uložený
+    try:
+        return cmd_transcribe_main(args)
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    finally:
+        restore_signals(old)
+
+
+def transcribe_formats(values: list[str], engine) -> list[str]:
+    out: list[str] = []
+    for value in values or ["txt"]:
+        for part in value.split(","):
+            part = part.strip().lower()
+            if part not in engine.FORMATS:
+                raise UsageError(T("transcribe: neznámy formát „%s“ (txt, srt alebo vtt).") % safe(part)[:20])
+            if part not in out:
+                out.append(part)
+    return out
+
+
+def format_ms(ms: int) -> str:
+    return format_eta(ms // 1000)
+
+
+def cmd_transcribe_main(args: list[str]) -> int:
+    if args[:1] in (["--help"], ["-h"], ["help"]) or {"--help", "-h"} & set(args):
+        print(help_text("transcribe"))
+        return EXIT_OK
+    positional, options = parse("transcribe", args, {"--json", "--models", "--resume", "--save-partial", "--translate", "--help", "-h"},
+                                valued=("--model", "--language", "--format"))
+    engine = transcribe_engine()
+    last = lambda name: (options.get(name) or [None])[-1]  # noqa: E731
+    as_json = bool(options.get("--json"))
+    configured = Settings.value("whisperModel")
+    configured = configured if isinstance(configured, str) else None
+    if options.get("--models"):
+        if positional:
+            raise UsageError(T("transcribe: --models sa nedá spojiť so súbormi."))
+        found = engine.installed_models()
+        default = engine.default_model(configured)
+        tools = {name: engine.find_tool(name) for name in ("whisper-cli", "ffmpeg", "ffprobe")}
+        tools["whisper-cli"] = tools["whisper-cli"] or engine.find_tool("whisper-cpp")
+        if as_json:
+            print(json.dumps({"command": "transcribe models", "tools": tools, "default": default,
+                              "models": [{"path": m, "name": os.path.basename(m), "english_only": engine.english_only(m)} for m in found]},
+                             ensure_ascii=False))
+        else:
+            for name, path in tools.items():
+                print(safe(f"{name}: " + (path or T("nenájdený"))))
+            print(T("Nainštalované modely:") + ("" if found else " " + T("žiadne")))
+            for model in found:
+                notes = [T("predvolený")] if model == default else []
+                notes += [T("len angličtina")] if engine.english_only(model) else []
+                print("  " + safe(model) + (" (" + ", ".join(notes) + ")" if notes else ""))
+        return EXIT_OK if tools["whisper-cli"] and found else EXIT_FAILED
+    if not positional:
+        raise UsageError(T("Použitie: rscc transcribe SÚBOR… (pomoc: rscc transcribe --help)"))
+    formats = transcribe_formats(options.get("--format") or [], engine)
+    try:
+        language = engine.normalize_language(last("--language"))
+    except engine.TranscribeError as error:
+        raise UsageError(str(error)) from None
+    paths = [local_file("transcribe", p) for p in positional]
+    missing = next((p for p in paths if not os.path.isfile(p)), None)
+    if missing is not None:
+        fail(T("%s: neexistuje") % missing)
+        return EXIT_FAILED
+    base = transcribe_state_base()
+    translate = bool(options.get("--translate"))
+    results: list[dict] = []
+    try:
+        model = engine.resolve_model(last("--model"), configured)
+    except engine.TranscribeError as error:
+        fail(safe(str(error)))
+        return EXIT_FAILED
+    for path in paths:
+        job = None
+        try:
+            job = engine.Job(path, model, language, translate, formats, base=base, resume=bool(options.get("--resume")))
+            if options.get("--save-partial"):
+                results.append({"file": path, "ok": True, "created": job.save_partial(formats)})
+                continue
+            out = Out()
+
+            def progress(percent, done_ms, _duration) -> None:
+                if out.tty:
+                    out.status(T("Prepis") + ": " + (f"{percent} %" if percent is not None else format_ms(done_ms)))
+            job.on_progress = progress
+            made = mkv_run(lambda _progress, cancel, job=job: job.run(cancel))
+            results.append({"file": path, "ok": True, "created": made})
+        except (engine.TranscribeError, OSError) as error:
+            note = ""
+            if job is not None and job.segments and not isinstance(error, engine.SourceChanged):
+                note = " " + T("Rozpracovaný prepis je uložený (%d segmentov, do %s); pokračujte cez --resume.") % (len(job.segments), format_ms(job.done_ms))
+            results.append({"file": path, "ok": False, "error": str(error) + note})
+    return result_lines("transcribe", results, as_json)
+
+
+class TranscribeServe(CastServe):
+    """`rscc transcribe-serve`: jadro prepisu pre appku na macOS (JSON riadky). Požiadavky: models, saved, start, partial, stop, quit.
+    Udalosti: models, saved, segment, progress, finished, partial, failed, error. Naraz beží najviac jedna úloha."""
+
+    def __init__(self, stdin, stdout, engine):
+        super().__init__(stdin, stdout, engine)
+        self.cancel = threading.Event()
+        self.worker: threading.Thread | None = None
+
+    def shutdown(self) -> None:
+        self.cancel.set()
+        worker = self.worker
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(timeout=30)   # úloha pri zrušení uloží rozpracovaný stav
+
+    def source_file(self, value) -> str:
+        if not isinstance(value, str) or not os.path.isabs(value) or "\0" in value or len(value) > 4096:
+            raise ValueError(T("Cesta musí byť absolútna a ukazovať na bežný súbor."))
+        try:
+            ok = stat.S_ISREG(os.stat(value).st_mode)
+        except OSError:
+            ok = False
+        if not ok:
+            raise ValueError(T("Súbor sa nedá prečítať: %s") % os.path.basename(value)[:60])
+        return value
+
+    def base_dir(self, request: dict) -> str:
+        given = request.get("state_dir")
+        if given is None:
+            return transcribe_state_base()
+        if not isinstance(given, str) or not os.path.isabs(given) or "\0" in given or len(given) > 4096:
+            raise ValueError(T("Cesta musí byť absolútna a ukazovať na bežný súbor."))
+        return given
+
+    def options(self, request: dict) -> dict:
+        engine = self.engine
+        model = request.get("model")
+        if not isinstance(model, str) or not model:
+            raise ValueError(T("Neplatná hodnota: %s") % "model")
+        translate = request.get("translate", False)
+        resume = request.get("resume", False)
+        if not isinstance(translate, bool) or not isinstance(resume, bool):
+            raise ValueError(T("Neplatná hodnota: %s") % "translate")
+        formats = request.get("formats", ["txt"])
+        if not isinstance(formats, list) or len(formats) > 3:
+            raise ValueError(T("Neplatná hodnota: %s") % "formats")
+        try:
+            return {"path": self.source_file(request.get("path")), "base": self.base_dir(request), "model": engine.resolve_model(model),
+                    "language": engine.normalize_language(request.get("language")), "translate": translate, "resume": resume,
+                    "formats": list(engine.normalize_formats(formats))}
+        except engine.TranscribeError as problem:
+            raise ValueError(str(problem)) from None
+
+    def handle(self, cmd: str, request: dict) -> bool:
+        if cmd == "quit":
+            return True
+        if cmd == "stop":
+            self.cancel.set()
+            return False
+        if cmd == "models":
+            threading.Thread(target=self.send_models, daemon=True).start()
+            return False
+        if cmd in ("saved", "partial", "start"):
+            try:
+                opts = self.options(request)
+            except (ValueError, TypeError) as problem:
+                self.error(str(problem))
+                return False
+            if cmd == "saved":
+                tag = request.get("tag")
+                tag = tag if isinstance(tag, int) and not isinstance(tag, bool) and 0 <= tag < 1 << 31 else 0
+                threading.Thread(target=self.find_saved, args=(opts, tag), daemon=True).start()
+                return False
+            if self.worker is not None and self.worker.is_alive():
+                self.error(T("Prepis už beží."))
+                return False
+            if cmd == "start":
+                self.cancel = threading.Event()
+            self.worker = threading.Thread(target=self.work if cmd == "start" else self.save_partial, args=(opts,), daemon=True)
+            self.worker.start()
+            return False
+        self.error(T("Neznámy príkaz: %s") % cmd[:40])
+        return False
+
+    def send_models(self) -> None:
+        engine = self.engine
+        try:
+            models = engine.installed_models()
+            self.emit({"event": "models", "models": [{"path": m, "name": os.path.basename(m), "english_only": engine.english_only(m)} for m in models],
+                       "default": engine.default_model(),
+                       "whisper_cli": bool(engine.find_tool("whisper-cli") or engine.find_tool("whisper-cpp")),
+                       "ffmpeg": bool(engine.find_tool("ffmpeg")), "ffprobe": bool(engine.find_tool("ffprobe"))})
+        except Exception as problem:   # noqa: BLE001 – zoznam nesmie zhodiť jadro
+            self.error(str(problem))
+
+    def find_saved(self, opts: dict, tag: int) -> None:
+        engine = self.engine
+        info = None
+        try:
+            info = engine.find_saved(opts["base"], opts["path"], opts["model"], opts["language"], opts["translate"])
+        except engine.TranscribeError as problem:   # nebezpečný priečinok so stavmi; odpoveď „saved“ aj tak príde (appka na ňu čaká)
+            self.error(str(problem))
+        info = info or {"segments": 0, "done_ms": 0, "duration_ms": None}
+        self.emit({"event": "saved", "path": opts["path"], "segments": info["segments"], "done_ms": info["done_ms"],
+                   "duration_ms": info["duration_ms"], "tag": tag})
+
+    def save_partial(self, opts: dict) -> None:
+        engine = self.engine
+        try:
+            job = engine.Job(opts["path"], opts["model"], opts["language"], opts["translate"], opts["formats"], base=opts["base"])
+            outputs = job.save_partial(opts["formats"])
+        except (engine.TranscribeError, OSError, ValueError) as problem:
+            self.emit({"event": "failed", "path": opts["path"], "cancelled": False, "message": str(problem)[:300], "saved": None, "partial": True})
+            return
+        self.emit({"event": "partial", "path": opts["path"], "outputs": outputs, "segments": len(job.segments)})
+
+    def work(self, opts: dict) -> None:
+        engine, cancel = self.engine, self.cancel
+        job = None
+        path = opts["path"]
+        last_percent = [-1, 0.0]
+
+        def on_segment(index: int, start: int, end: int, text: str) -> None:
+            self.emit({"event": "segment", "path": path, "index": index, "start": start, "end": end, "text": text})
+
+        def on_progress(percent, done_ms: int, duration) -> None:
+            now = time.monotonic()
+            if percent == last_percent[0] and now - last_percent[1] < 1.0:
+                return
+            last_percent[0], last_percent[1] = percent, now
+            self.emit({"event": "progress", "path": path, "percent": percent, "done_ms": done_ms, "duration_ms": duration})
+        try:
+            job = engine.Job(path, opts["model"], opts["language"], opts["translate"], opts["formats"], base=opts["base"], resume=opts["resume"],
+                             on_segment=on_segment, on_progress=on_progress)
+            outputs = job.run(cancel)
+        except BaseException as problem:   # noqa: BLE001 – každá chyba sa ukáže ako udalosť; pád vlákna nesmie vyzerať ako úspech
+            cancelled = isinstance(problem, engine.Cancelled)
+            saved = None
+            if job is not None and job.segments and not isinstance(problem, engine.SourceChanged):
+                saved = {"segments": len(job.segments), "done_ms": job.done_ms}
+            message = str(problem) if isinstance(problem, engine.TranscribeError) else f"{type(problem).__name__}: {problem}"
+            self.emit({"event": "failed", "path": path, "cancelled": cancelled, "message": message[:300], "saved": saved})
+            return
+        self.emit({"event": "finished", "path": path, "outputs": outputs})
+
+
+def cmd_transcribe_serve(args: list[str]) -> int:
+    positional, options = parse("transcribe-serve", args, {"--help", "-h"})
+    if options.get("--help") or options.get("-h"):
+        print(help_text("transcribe-serve"))
+        return EXIT_OK
+    if positional:
+        raise UsageError(T("Použitie: rscc transcribe-serve"))
+    old = terminate_as_interrupt()   # appka na macOS ukončuje potomka cez SIGTERM
+    try:
+        return TranscribeServe(sys.stdin.buffer, sys.stdout, transcribe_engine()).run()
+    except KeyboardInterrupt:
+        return EXIT_OK
+    finally:
+        restore_signals(old)
+
+
 COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,
             "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm,
             "pair": cmd_pair, "wipe-device": cmd_wipe_device, "label-device": cmd_label_device,
-            "cast": cmd_cast, "cast-serve": cmd_cast_serve, "pdf": cmd_pdf, "mkv": cmd_mkv, "translate": cmd_translate, "translate-serve": cmd_translate_serve}
+            "cast": cmd_cast, "cast-serve": cmd_cast_serve, "pdf": cmd_pdf, "mkv": cmd_mkv, "translate": cmd_translate, "translate-serve": cmd_translate_serve,
+            "transcribe": cmd_transcribe, "transcribe-serve": cmd_transcribe_serve}
 
 
 PANES_JUST_ENABLED = False  # rozhranie ukáže, ako sa predvoľba vypína

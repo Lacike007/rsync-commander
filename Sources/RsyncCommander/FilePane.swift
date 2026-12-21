@@ -2697,7 +2697,21 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
 
     @objc private func quickTranscribe(_ sender: NSMenuItem) {
         guard let paths = sender.representedObject as? [String] else { return }
-        runQuickAction { try Whisper.transcribe(paths) }
+        // whisper.cpp s modelom: okno s voľbami (model, jazyk, výstup, preklad) a prepis s textom naživo, Stop a Pokračovať.
+        // Inak (len OpenAI whisper, alebo nič z toho) ostáva jednoduchý prepis do .txt a vysvetlenie, čo chýba.
+        guard case .some(.cpp) = Whisper.engine().engine else {
+            runQuickAction { try Whisper.transcribe(paths) }
+            return
+        }
+        let folder = path
+        TranscribeUI.begin(paths: paths, window: window) { [weak self] made in
+            guard let self, self.path == folder else { return }
+            self.reload()
+            self.table.deselectAll(nil)
+            self.select(names: Set(made.map { ($0 as NSString).lastPathComponent }))
+            self.updateFooter()
+            self.onSelectionChange?()
+        }
     }
 
     @objc private func quickTranslate(_ sender: NSMenuItem) {
