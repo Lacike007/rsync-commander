@@ -18,8 +18,8 @@ The AppImage is a single file: a type-2 AppImage runtime followed by a SquashFS 
 
 4. Python (usr/python) – python-build-standalone distribution of CPython: PSF-2.0; the distribution bundles further
    components (OpenSSL – Apache-2.0, SQLite – public domain, zlib, bzip2, xz/liblzma, libffi, ncurses, readline, expat,
-   …) under their own licences, texts in usr/python/lib/python3.*/ and in the upstream release. (Version pinned in
-   scripts/linux/appimage.sh – TODO until filled.)
+   …) under their own licences, texts in usr/python/lib/python3.*/ and in the upstream release. (Release 20261215, CPython 3.12.16,
+   pinned with SHA-256 in scripts/linux/appimage.sh; the Python licence is usr/python/lib/python3.12/LICENSE.txt.)
 
 5. PySide6-Essentials, shiboken6 (usr/python/lib/python3.*/site-packages) – LGPL-3.0-only / GPL-3.0 / commercial
    (The Qt Company), used under LGPL-3.0; contains Qt 6 (LGPL-3.0). Because the libraries are shipped as ordinary files
