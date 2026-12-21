@@ -52,6 +52,8 @@ payload_cli() {
     install -m 644 "$ROOT/linux/rsc_cast.py" "$1/rsc_cast.py"
     install -m 644 "$ROOT/linux/rscc_mcp.py" "$1/rscc_mcp.py"
     install -m 644 "$ROOT/linux/l10n.json" "$1/l10n.json"
+    install -m 644 "$ROOT/linux/tips.json" "$1/tips.json"
+    install -m 644 "$ROOT/linux/rsc_tips.py" "$1/rsc_tips.py"
     mkdir -p "$1/vendor"
     (cd "$VENDOR" && tar -cf - --exclude .stamp --exclude __pycache__ .) | (cd "$1/vendor" && tar -xf -)
 }
@@ -163,6 +165,8 @@ install_cli() {
     install -m 644 "$HERE/lib/rsc_cast.py" "$LIB/rsc_cast.py"
     install -m 644 "$HERE/lib/rscc_mcp.py" "$LIB/rscc_mcp.py"
     install -m 644 "$HERE/lib/l10n.json" "$LIB/l10n.json"
+    install -m 644 "$HERE/lib/tips.json" "$LIB/tips.json"
+    install -m 644 "$HERE/lib/rsc_tips.py" "$LIB/rsc_tips.py"
     rm -rf "$LIB/vendor"
     cp -R "$HERE/lib/vendor" "$LIB/vendor"
     install -m 644 "$HERE/LICENSE" "$LIB/LICENSE"

@@ -2633,5 +2633,11 @@
  "Windows tento disk teraz nedovolí vysunúť.": "Windows tento disk teď nedovolí vysunout.",
  "Používa ho: %@": "Používá ho: %@",
  "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Disk nelze vysunout, protože se s ním právě pracuje.",
- "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu."
+ "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu.",
+ "Ďalej": "Dále",
+ "Naspäť": "Zpět",
+ "Čo je nové…": "Co je nového…",
+ "Čo je nové vo verzii %@": "Co je nového ve verzi %@",
+ "Tipy na začiatok…": "Tipy pro začátek…",
+ "Tipy na začiatok": "Tipy pro začátek"
 }

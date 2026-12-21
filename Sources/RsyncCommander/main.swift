@@ -1325,6 +1325,42 @@ if (modeFlag("--info-selftest") != nil) {
     exit(failed == 0 ? 0 : 1)
 }
 
+// Tipy na začiatok a „Čo je nové“: tips.json (všetky jazyky), rozhodovanie čo ukázať: --tips-selftest
+if (modeFlag("--tips-selftest") != nil) {
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    let content = Tips.load()
+    check((6...8).contains(content.tour.count), "6 až 8 kariet (\(content.tour.count))")
+    check(Tips.validate(content).isEmpty, "všetky jazyky vyplnené \(Tips.validate(content).prefix(3))")
+    check(Set(content.tour.map { $0.id }).count == content.tour.count, "id kariet sú jedinečné")
+    check(content.tour.allSatisfy { !$0.symbol.isEmpty }, "každá karta má symbol")
+    check(Tips.whatsNew(content, version: "3.5.0").count >= 3 && Tips.whatsNew(content, version: "3.5.9").count == Tips.whatsNew(content, version: "3.5.0").count, "Čo je nové pre 3.5.x")
+    check(Tips.whatsNew(content, version: "3.6.0").isEmpty, "pre 3.6 zatiaľ nič")
+    var broken = Tips.Content()
+    broken.tour = [Tips.Card(id: "x", symbol: "", emoji: "", title: ["sk": "a"], text: [:])]
+    check(Tips.validate(broken).count > 6, "chýbajúci jazyk sa zachytí")
+    check(Tips.load(from: URL(fileURLWithPath: "/nonexistent/tips.json")).tour.isEmpty, "chýbajúci súbor nepadne")
+    check(Tips.text(["sk": "x", "en": ""], "fr") == "x", "záloha na slovenčinu")
+    check(Tips.decide(lastSeen: nil, current: "3.5.0", existingSettings: false, content: content) == .tour, "prvý štart → tour")
+    check(Tips.decide(lastSeen: nil, current: "3.5.0", existingSettings: true, content: content) == .whatsNew, "starší používateľ bez uloženej verzie → čo je nové")
+    check(Tips.decide(lastSeen: "3.4.0", current: "3.5.0", existingSettings: true, content: content) == .whatsNew, "aktualizácia 3.4 → 3.5")
+    check(Tips.decide(lastSeen: "3.5.0", current: "3.5.0", existingSettings: true, content: content) == .none, "rovnaká verzia")
+    check(Tips.decide(lastSeen: "3.5.0", current: "3.5.2", existingSettings: true, content: content) == .none, "záplata")
+    check(Tips.decide(lastSeen: "3.4.0", current: "3.6.0", existingSettings: true, content: content) == .none, "nová verzia bez záznamov")
+    check(Tips.decide(lastSeen: nil, current: "3.5.0", existingSettings: false, content: Tips.Content()) == .none, "bez kariet nič")
+    _ = NSApplication.shared
+    if let rep = TipsWindow.snapshot(cards: content.tour, index: 0), let png = rep.representation(using: .png, properties: [:]) {
+        check(rep.pixelsWide >= 400 && rep.pixelsHigh >= 200, "okno s kartou sa vykreslí (\(rep.pixelsWide)×\(rep.pixelsHigh))")
+        if let out = ProcessInfo.processInfo.environment["RSC_TIPS_PNG"] { try? png.write(to: URL(fileURLWithPath: out)) }
+    } else {
+        check(false, "okno s kartou sa vykreslí")
+    }
+    exit(failed == 0 ? 0 : 1)
+}
+
 // Posielanie do TV: klient protokolu JSON riadkov proti falošnému podprocesu, výber a príprava položiek: --cast-selftest
 if (modeFlag("--cast-selftest") != nil) {
     _ = NSApplication.shared

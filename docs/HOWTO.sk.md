@@ -1312,6 +1312,10 @@ Na Windowse a na Linuxe nainštalovanom z apt repozitára je v okne aj **Aktuali
 Windows stiahne podpísaný inštalátor a overí ho; Linux nainštaluje novú verziu cez apt (systém
 si vypýta heslo správcu, aktualizuje sa len Rsync Commander). Potom sa appka znova spustí.
 
+## Tipy na začiatok a Čo je nové
+
+Pri úplne prvom spustení appka ukáže krátku prehliadku (8 kariet: medzerník, pravé tlačidlo myši, F-klávesy, menu Nástroje a AI, Prenosy, servery, obľúbené). **Preskočiť** alebo zatvorenie okna ju kedykoľvek ukončí. Po aktualizácii na novú verziu (3.5 → 3.6, nie pri záplatách) sa raz ukáže **Čo je nové**. Obe sa dajú otvoriť znova v menu Pomocník: **Tipy na začiatok…** a **Čo je nové…**. Pri otvorení appky so súbormi sa neukážu. Texty vo všetkých šiestich jazykoch sú v jednom spoločnom súbore `linux/tips.json`; novú poznámku k vydaniu pridáte ako položku v `whatsNew` pod číslom verzie s `title` a `text` v sk, en, fr, es, cs a pl (kontroluje to `linux/tips_selftest.py`).
+
 ## Terminál a skripty (rscc)
 
 **`rscc`** je Rsync Commander v termináli: to isté jadro ako okno appky, takže kopírovanie, presun,

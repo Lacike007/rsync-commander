@@ -39,6 +39,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if !paths.isEmpty { openCommander(mode: nil, sources: paths) }
     }
 
+    /// Appka sa spustila so súbormi alebo priečinkom (Finder, `open -a`): tipy na začiatok sa nezobrazia.
+    var openedWithFiles = CommandLine.arguments.dropFirst().contains { !$0.hasPrefix("-") && FileManager.default.fileExists(atPath: $0) }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         TimeMachine.startWatching()
         RsyncJob.cleanupInBackground = true
@@ -67,6 +70,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         // Prehľad nástrojov (len pri prvom spustení) je modálny; kontrola verzie začne až po ňom,
         // aby sa dve okná neukázali cez seba.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            // Tipy na začiatok / „Čo je nové“ idú ako prvé (nie pri otvorení so súbormi); ostatné okná až po nich.
+            if let self, !self.openedWithFiles { Tips.showAtStartup() }
             self?.askAboutBackgroundOnce()
             Dependencies.checkAtFirstLaunch()
             UpdateCheck.checkAtLaunch()
@@ -360,6 +365,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
     func application(_ application: NSApplication, open urls: [URL]) {
         let paths = urls.filter { $0.isFileURL }.map { $0.path }
         guard !paths.isEmpty else { return }
+        openedWithFiles = true
         if paths.count == 1, let values = try? URL(fileURLWithPath: paths[0]).resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]),
            values.isDirectory == true, values.isPackage != true {
             openCommander(mode: nil, sources: [], folder: paths[0])
@@ -985,6 +991,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         if settingsVisible { showSettings() }
     }
 
+    @objc private func showTips() { Tips.showTour() }
+    @objc private func showWhatsNew() { Tips.showWhatsNew() }
+
     @objc private func openHelp() {
         NSWorkspace.shared.open(Help.url)
     }
@@ -1330,6 +1339,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSMenu
         let guide = NSMenuItem(title: L("Návod…"), action: #selector(openHelp), keyEquivalent: "?")
         guide.target = self
         helpMenu.addItem(guide)
+        let tipsItem = NSMenuItem(title: L("Tipy na začiatok…"), action: #selector(showTips), keyEquivalent: "")
+        tipsItem.target = self
+        helpMenu.addItem(tipsItem)
+        let whatsNewItem = NSMenuItem(title: L("Čo je nové…"), action: #selector(showWhatsNew), keyEquivalent: "")
+        whatsNewItem.target = self
+        helpMenu.addItem(whatsNewItem)
         let terminal = NSMenuItem(title: L("Terminálová verzia…"), action: #selector(showTerminalCommand), keyEquivalent: "")
         terminal.target = self
         helpMenu.addItem(terminal)

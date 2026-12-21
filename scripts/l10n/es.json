@@ -2633,5 +2633,11 @@
  "Windows tento disk teraz nedovolí vysunúť.": "Windows no permite expulsar este disco en este momento.",
  "Používa ho: %@": "Lo usa: %@",
  "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "El disco no se puede expulsar porque se está usando.",
- "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo."
+ "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo.",
+ "Ďalej": "Siguiente",
+ "Naspäť": "Atrás",
+ "Čo je nové…": "Novedades…",
+ "Čo je nové vo verzii %@": "Novedades de la versión %@",
+ "Tipy na začiatok…": "Consejos para empezar…",
+ "Tipy na začiatok": "Consejos para empezar"
 }

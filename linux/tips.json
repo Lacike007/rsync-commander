@@ -1,0 +1,231 @@
+{
+ "_comment": "Shared by the macOS app and the Qt window. Add new 'whatsNew' entries under the version key (major.minor.patch of the release, matched by major.minor). Each text needs all six languages (sk,en,fr,es,cs,pl); scripts test enforces it.",
+ "tour": [
+  {
+   "id": "space",
+   "symbol": "eye",
+   "emoji": "👁",
+   "title": {
+    "sk": "Medzerník: náhľad a informácie",
+    "en": "Space bar: preview and information",
+    "fr": "Barre d'espace : aperçu et informations",
+    "es": "Barra espaciadora: vista previa e información",
+    "cs": "Mezerník: náhled a informace",
+    "pl": "Spacja: podgląd i informacje"
+   },
+   "text": {
+    "sk": "Označte súbor a stlačte medzerník – zobrazí sa náhľad. Pri priečinku sa ukáže jeho veľkosť a obsah. Podrobné informácie nájdete v ponuke pravého tlačidla myši.",
+    "en": "Select a file and press the space bar to see a preview. For a folder it shows its size and contents. Detailed information is in the right-click menu.",
+    "fr": "Sélectionnez un fichier et appuyez sur la barre d'espace pour voir un aperçu. Pour un dossier, la taille et le contenu s'affichent. Les informations détaillées se trouvent dans le menu du clic droit.",
+    "es": "Seleccione un archivo y pulse la barra espaciadora para ver una vista previa. En una carpeta muestra su tamaño y contenido. La información detallada está en el menú del botón derecho.",
+    "cs": "Označte soubor a stiskněte mezerník – zobrazí se náhled. U složky se ukáže její velikost a obsah. Podrobné informace najdete v nabídce pravého tlačítka myši.",
+    "pl": "Zaznacz plik i naciśnij spację, aby zobaczyć podgląd. Dla folderu pokaże się jego rozmiar i zawartość. Szczegółowe informacje są w menu prawego przycisku myszy."
+   }
+  },
+  {
+   "id": "rightclick",
+   "symbol": "cursorarrow.click.2",
+   "emoji": "🖱",
+   "title": {
+    "sk": "Pravé tlačidlo myši",
+    "en": "Right mouse button",
+    "fr": "Clic droit",
+    "es": "Botón derecho del ratón",
+    "cs": "Pravé tlačítko myši",
+    "pl": "Prawy przycisk myszy"
+   },
+   "text": {
+    "sk": "Na súbore alebo priečinku vám pravé tlačidlo ponúkne najčastejšie akcie: otvoriť, kopírovať, premenovať, zbaliť, poslať inam a ďalšie rýchle úpravy podľa typu súboru.",
+    "en": "On a file or folder, the right button offers the most common actions: open, copy, rename, compress, send elsewhere and more quick actions depending on the file type.",
+    "fr": "Sur un fichier ou un dossier, le clic droit propose les actions les plus courantes : ouvrir, copier, renommer, compresser, envoyer ailleurs et d'autres actions rapides selon le type de fichier.",
+    "es": "En un archivo o carpeta, el botón derecho ofrece las acciones más habituales: abrir, copiar, renombrar, comprimir, enviar a otro sitio y más acciones rápidas según el tipo de archivo.",
+    "cs": "Na souboru nebo složce nabídne pravé tlačítko nejčastější akce: otevřít, kopírovat, přejmenovat, zabalit, poslat jinam a další rychlé úpravy podle typu souboru.",
+    "pl": "Na pliku lub folderze prawy przycisk oferuje najczęstsze działania: otwórz, kopiuj, zmień nazwę, spakuj, wyślij gdzie indziej i inne szybkie akcje zależnie od typu pliku."
+   }
+  },
+  {
+   "id": "fkeys",
+   "symbol": "keyboard",
+   "emoji": "⌨",
+   "title": {
+    "sk": "Funkčné klávesy",
+    "en": "Function keys",
+    "fr": "Touches de fonction",
+    "es": "Teclas de función",
+    "cs": "Funkční klávesy",
+    "pl": "Klawisze funkcyjne"
+   },
+   "text": {
+    "sk": "Dole v okne sú tlačidlá F2 až F8: premenovať, upraviť, kopírovať (F5), presunúť (F6), nový priečinok (F7) a zmazať (F8). Dajú sa používať aj z klávesnice.",
+    "en": "The buttons at the bottom of the window are F2 to F8: rename, edit, copy (F5), move (F6), new folder (F7) and delete (F8). You can also use them from the keyboard.",
+    "fr": "Les boutons en bas de la fenêtre sont F2 à F8 : renommer, modifier, copier (F5), déplacer (F6), nouveau dossier (F7) et supprimer (F8). Ils fonctionnent aussi au clavier.",
+    "es": "Los botones de la parte inferior de la ventana son F2 a F8: renombrar, editar, copiar (F5), mover (F6), nueva carpeta (F7) y eliminar (F8). También se pueden usar con el teclado.",
+    "cs": "Dole v okně jsou tlačítka F2 až F8: přejmenovat, upravit, kopírovat (F5), přesunout (F6), nová složka (F7) a smazat (F8). Dají se používat i z klávesnice.",
+    "pl": "Na dole okna są przyciski F2–F8: zmień nazwę, edytuj, kopiuj (F5), przenieś (F6), nowy folder (F7) i usuń (F8). Można ich używać także z klawiatury."
+   }
+  },
+  {
+   "id": "tools",
+   "symbol": "wrench.and.screwdriver",
+   "emoji": "🛠",
+   "title": {
+    "sk": "Menu Nástroje",
+    "en": "Tools menu",
+    "fr": "Menu Outils",
+    "es": "Menú Herramientas",
+    "cs": "Nabídka Nástroje",
+    "pl": "Menu Narzędzia"
+   },
+   "text": {
+    "sk": "V menu Nástroje nájdete hľadanie duplicitných súborov, porovnanie priečinkov, kontrolné súčty, prepisovanie a mazanie disku a ďalšie pomocníky.",
+    "en": "The Tools menu has finding duplicate files, comparing folders, checksums, wiping a disk and other helpers.",
+    "fr": "Le menu Outils contient la recherche de doublons, la comparaison de dossiers, les sommes de contrôle, l'effacement d'un disque et d'autres assistants.",
+    "es": "El menú Herramientas incluye la búsqueda de archivos duplicados, la comparación de carpetas, las sumas de verificación, el borrado de discos y otros ayudantes.",
+    "cs": "V nabídce Nástroje najdete hledání duplicitních souborů, porovnání složek, kontrolní součty, přepisování a mazání disku a další pomocníky.",
+    "pl": "W menu Narzędzia znajdziesz wyszukiwanie duplikatów, porównywanie folderów, sumy kontrolne, nadpisywanie i czyszczenie dysku oraz innych pomocników."
+   }
+  },
+  {
+   "id": "ai",
+   "symbol": "sparkles",
+   "emoji": "✨",
+   "title": {
+    "sk": "Menu AI",
+    "en": "AI menu",
+    "fr": "Menu IA",
+    "es": "Menú IA",
+    "cs": "Nabídka AI",
+    "pl": "Menu AI"
+   },
+   "text": {
+    "sk": "Menu AI vám pomôže s úlohami slovami: napríklad zoradiť fotky, upratať priečinok alebo vysvetliť súbor. Nič sa nestane bez vášho potvrdenia.",
+    "en": "The AI menu helps with tasks described in plain words: for example sorting photos, tidying a folder or explaining a file. Nothing happens without your confirmation.",
+    "fr": "Le menu IA aide à accomplir des tâches décrites avec des mots simples : par exemple trier des photos, ranger un dossier ou expliquer un fichier. Rien ne se passe sans votre confirmation.",
+    "es": "El menú IA ayuda con tareas descritas con palabras sencillas: por ejemplo ordenar fotos, poner en orden una carpeta o explicar un archivo. No ocurre nada sin su confirmación.",
+    "cs": "Nabídka AI pomůže s úkoly popsanými slovy: například seřadit fotky, uklidit složku nebo vysvětlit soubor. Nic se nestane bez vašeho potvrzení.",
+    "pl": "Menu AI pomaga w zadaniach opisanych słowami: na przykład posortować zdjęcia, uporządkować folder lub wyjaśnić plik. Nic się nie dzieje bez Twojego potwierdzenia."
+   }
+  },
+  {
+   "id": "transfers",
+   "symbol": "arrow.left.arrow.right",
+   "emoji": "🔁",
+   "title": {
+    "sk": "Okno Prenosy",
+    "en": "Transfers window",
+    "fr": "Fenêtre Transferts",
+    "es": "Ventana Transferencias",
+    "cs": "Okno Přenosy",
+    "pl": "Okno Transfery"
+   },
+   "text": {
+    "sk": "Kopírovanie a presuny bežia na pozadí. V okne Prenosy vidíte priebeh, môžete ich pozastaviť či zrušiť a pozrieť si záznam. Dlhé prenosy môžete aj naplánovať.",
+    "en": "Copies and moves run in the background. The Transfers window shows progress, lets you pause or cancel them and view the log. Long transfers can also be scheduled.",
+    "fr": "Les copies et déplacements s'exécutent en arrière-plan. La fenêtre Transferts montre la progression, permet de les suspendre ou de les annuler et d'en voir le journal. Les longs transferts peuvent aussi être planifiés.",
+    "es": "Las copias y movimientos se ejecutan en segundo plano. La ventana Transferencias muestra el progreso, permite pausarlos o cancelarlos y ver el registro. Las transferencias largas también se pueden programar.",
+    "cs": "Kopírování a přesuny běží na pozadí. V okně Přenosy vidíte průběh, můžete je pozastavit či zrušit a prohlédnout si záznam. Dlouhé přenosy lze i naplánovat.",
+    "pl": "Kopiowanie i przenoszenie działają w tle. W oknie Transfery widać postęp, można je wstrzymać lub anulować i obejrzeć dziennik. Długie transfery można też zaplanować."
+   }
+  },
+  {
+   "id": "connect",
+   "symbol": "network",
+   "emoji": "🌐",
+   "title": {
+    "sk": "Pripojenie k serveru",
+    "en": "Connecting to a server",
+    "fr": "Connexion à un serveur",
+    "es": "Conexión a un servidor",
+    "cs": "Připojení k serveru",
+    "pl": "Łączenie z serwerem"
+   },
+   "text": {
+    "sk": "Do panelu môžete otvoriť aj vzdialený server (SSH, SFTP, zdieľaný disk). Zadajte adresu do riadka cesty alebo použite tlačidlo Pripojiť a súbory sa kopírujú rovnako ako lokálne.",
+    "en": "A pane can also show a remote server (SSH, SFTP, network share). Type the address into the path bar or use the Connect button, and files are copied just like local ones.",
+    "fr": "Un panneau peut aussi afficher un serveur distant (SSH, SFTP, partage réseau). Saisissez l'adresse dans la barre de chemin ou utilisez le bouton Connecter, et les fichiers se copient comme en local.",
+    "es": "Un panel también puede mostrar un servidor remoto (SSH, SFTP, recurso de red). Escriba la dirección en la barra de ruta o use el botón Conectar, y los archivos se copian igual que los locales.",
+    "cs": "V panelu můžete otevřít i vzdálený server (SSH, SFTP, sdílený disk). Zadejte adresu do řádku cesty nebo použijte tlačítko Připojit a soubory se kopírují stejně jako místní.",
+    "pl": "W panelu można otworzyć także zdalny serwer (SSH, SFTP, udział sieciowy). Wpisz adres w pasku ścieżki lub użyj przycisku Połącz, a pliki kopiują się tak jak lokalne."
+   }
+  },
+  {
+   "id": "favorites",
+   "symbol": "star",
+   "emoji": "⭐",
+   "title": {
+    "sk": "Obľúbené miesta",
+    "en": "Favourites",
+    "fr": "Favoris",
+    "es": "Favoritos",
+    "cs": "Oblíbená místa",
+    "pl": "Ulubione"
+   },
+   "text": {
+    "sk": "Často používané priečinky a servery si uložte medzi obľúbené – otvoria sa jedným kliknutím. Každé môže mať vlastnú ikonu a nastavenie.",
+    "en": "Save frequently used folders and servers as favourites – they open with one click. Each can have its own icon and settings.",
+    "fr": "Enregistrez vos dossiers et serveurs les plus utilisés dans les favoris : ils s'ouvrent d'un clic. Chacun peut avoir sa propre icône et ses réglages.",
+    "es": "Guarde las carpetas y servidores que más usa como favoritos: se abren con un clic. Cada uno puede tener su propio icono y ajustes.",
+    "cs": "Často používané složky a servery si uložte mezi oblíbené – otevřou se jedním kliknutím. Každé může mít vlastní ikonu a nastavení.",
+    "pl": "Często używane foldery i serwery zapisz w ulubionych – otwierają się jednym kliknięciem. Każdy może mieć własną ikonę i ustawienia."
+   }
+  }
+ ],
+ "whatsNew": {
+  "3.5.0": [
+   {
+    "title": {
+     "sk": "Preklad dokumentov a titulkov offline",
+     "en": "Offline translation of documents and subtitles",
+     "fr": "Traduction hors ligne de documents et de sous-titres",
+     "es": "Traducción sin conexión de documentos y subtítulos",
+     "cs": "Překlad dokumentů a titulků offline",
+     "pl": "Tłumaczenie dokumentów i napisów offline"
+    },
+    "text": {
+     "sk": "Dokumenty a titulky môžete preložiť priamo na svojom počítači cez lokálnu Ollamu. Nič sa nikam neposiela.",
+     "en": "You can translate documents and subtitles right on your computer through local Ollama. Nothing is sent anywhere.",
+     "fr": "Vous pouvez traduire des documents et des sous-titres directement sur votre ordinateur grâce à Ollama en local. Rien n'est envoyé ailleurs.",
+     "es": "Puede traducir documentos y subtítulos directamente en su ordenador mediante Ollama local. No se envía nada a ningún sitio.",
+     "cs": "Dokumenty a titulky můžete přeložit přímo na svém počítači přes místní Ollamu. Nic se nikam neodesílá.",
+     "pl": "Dokumenty i napisy można tłumaczyć bezpośrednio na swoim komputerze przez lokalną Ollamę. Nic nie jest nigdzie wysyłane."
+    }
+   },
+   {
+    "title": {
+     "sk": "Vysunutie všetkých zväzkov disku",
+     "en": "Eject all volumes of one disk",
+     "fr": "Éjecter tous les volumes d'un disque",
+     "es": "Expulsar todos los volúmenes de un disco",
+     "cs": "Vysunutí všech svazků disku",
+     "pl": "Wysuwanie wszystkich woluminów dysku"
+    },
+    "text": {
+     "sk": "Keď má disk viac zväzkov, vysunú sa spolu. Ak ho niečo drží, appka napíše, ktorý program ho používa.",
+     "en": "When a disk has several volumes, they are ejected together. If something is holding the disk, the app names the program that uses it.",
+     "fr": "Lorsqu'un disque a plusieurs volumes, ils sont éjectés ensemble. Si quelque chose retient le disque, l'application indique quel programme l'utilise.",
+     "es": "Cuando un disco tiene varios volúmenes, se expulsan juntos. Si algo retiene el disco, la aplicación indica qué programa lo está usando.",
+     "cs": "Když má disk více svazků, vysunou se společně. Pokud ho něco drží, aplikace napíše, který program ho používá.",
+     "pl": "Gdy dysk ma kilka woluminów, są wysuwane razem. Jeśli coś go blokuje, aplikacja podaje, który program go używa."
+    }
+   },
+   {
+    "title": {
+     "sk": "Windows: menu Vysunúť",
+     "en": "Windows: Eject menu",
+     "fr": "Windows : menu Éjecter",
+     "es": "Windows: menú Expulsar",
+     "cs": "Windows: nabídka Vysunout",
+     "pl": "Windows: menu Wysuń"
+    },
+    "text": {
+     "sk": "Vo Windowse pribudlo menu Vysunúť na bezpečné odpojenie USB kľúčov a diskov priamo z appky.",
+     "en": "Windows now has an Eject menu for safely removing USB sticks and disks right from the app.",
+     "fr": "Windows dispose désormais d'un menu Éjecter pour retirer en toute sécurité les clés USB et les disques depuis l'application.",
+     "es": "Windows incluye ahora un menú Expulsar para quitar de forma segura memorias USB y discos desde la aplicación.",
+     "cs": "Ve Windows přibyla nabídka Vysunout pro bezpečné odpojení USB disků a médií přímo z aplikace.",
+     "pl": "W Windows pojawiło się menu Wysuń do bezpiecznego odłączania pendrive'ów i dysków prosto z aplikacji."
+    }
+   }
+  ]
+ }
+}
