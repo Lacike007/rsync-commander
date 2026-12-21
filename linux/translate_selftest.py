@@ -1740,6 +1740,8 @@ if os.name == "posix":
     saved_command = media.pypdf_child_command
     media.pypdf_child_command = lambda path: [sys.executable, "-I", media.__file__, "--extract-pdf", os.path.abspath(path), libdir]
     rsc_pdf.pdf_library = lambda: fake_pypdf     # „knižnica je“: rodič ju nikdy nenačíta, číta ju len podproces
+    saved_which = rsc_pdf.which_safe             # skutočný pdftotext stroja (Linux) by mal prednosť: tu ho skryť
+    rsc_pdf.which_safe = lambda name, *rest, **more: None if name == "pdftotext" else saved_which(name, *rest, **more)
     try:
         pages = media.document_pages(mode_of("ok"), "pdf")
         check(pages == ["Prva strana ma dost textu.", "Druha strana ma tiez dost textu."], f"pypdf v podprocese: text strán {pages}")
@@ -1782,6 +1784,7 @@ if os.name == "posix":
     finally:
         media.pypdf_child_command = saved_command
         rsc_pdf.pdf_library = lambda: None
+        rsc_pdf.which_safe = saved_which
         (poppler / "pdftotext.off").rename(poppler / "pdftotext")
     # pdftotext má prednosť pred pypdf: pri oboch sa pypdf ani nespustí
     ran_child = []

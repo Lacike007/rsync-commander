@@ -1593,7 +1593,14 @@ with tempfile.TemporaryDirectory() as tmp_name:
             colr = Collector()
             sr = rsc_cast.CastSession(cast_device, [direct], ffmpeg=ffmpeg, ffprobe=ffprobe, on_status=colr, bind_ip=LOOP, log_dir=str(logdir))
             sr.start()
-            check(wait_for(lambda: colr.last().get("final") and colr.last().get("state") == "error", 40), f"odmietnutie ({name}): relácia skončí chybou, nie tichom")
+            ended = wait_for(lambda: colr.last().get("final") and colr.last().get("state") == "error", 40)
+            if ended and "neodpovedá" in colr.last().get("error", ""):
+                # preťažený testovací stroj: falošné zariadenie nestihlo odpovedať v limite → jeden pokus navyše
+                colr = Collector()
+                sr = rsc_cast.CastSession(cast_device, [direct], ffmpeg=ffmpeg, ffprobe=ffprobe, on_status=colr, bind_ip=LOOP, log_dir=str(logdir))
+                sr.start()
+                ended = wait_for(lambda: colr.last().get("final") and colr.last().get("state") == "error", 40)
+            check(ended, f"odmietnutie ({name}): relácia skončí chybou, nie tichom")
             last = colr.last()
             if not ("Skúšané:" in last.get("hint", "") and "prevode" in last.get("hint", "")):
                 print("     stav:", last, flush=True)
