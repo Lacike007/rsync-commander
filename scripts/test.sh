@@ -70,7 +70,7 @@ if (( SMOKE )); then
     check "Python sa dá preložiť (py_compile)" python3 -m py_compile linux/*.py scripts/testing/*.py
     check "verzia všade rovnaká" "$ROOT/scripts/release/set-version.sh" --check
     check "poistky proti strate dát (--guard-selftest)" "$BIN" --guard-selftest
-    for t in shred wipe label eject mkv pdf tips toolupdates; do
+    for t in shred wipe label eject mkv pdf tips toolupdates transcribe; do
         check "linux/${t}_selftest.py" python3 "$ROOT/linux/${t}_selftest.py"
     done
     print
@@ -191,6 +191,7 @@ check "panel sa obnoví sám pri zmene v priečinku (--watch-selftest)" "$BIN" -
 check "informácie o súbore: práva, Quick Look, ffprobe, počítanie priečinka (--info-selftest)" "$BIN" --info-selftest
 check "posielanie do TV: klient JSON riadkov proti falošnému motoru, nepriateľské riadky, zabitie podprocesu, výber a snímky (--cast-selftest)" "$BIN" --cast-selftest
 check "preklad súborov v appke: udalosti, mená, zhoda s jadrom, fronta, Stop, skutočný rscc translate-serve (--translate-selftest)" "$BIN" --translate-selftest
+check "prepis reči v appke: udalosti, voľby, zhoda s jadrom, skutočný rscc transcribe-serve s falošným whisper-cli, fronta, Stop, Pokračovať (--transcribe-selftest)" "$BIN" --transcribe-selftest
 optional "Kľúčenka (--keychain-selftest)" "$BIN" --keychain-selftest
 optional "vydávanie hesla (--askpass-selftest)" "$BIN" --askpass-selftest
 
@@ -715,6 +716,11 @@ if command -v python3 > /dev/null; then
         pass "preklad súborov cez lokálnu Ollamu (linux/translate_selftest.py)"
     else
         fail "preklad súborov cez lokálnu Ollamu (linux/translate_selftest.py)"; grep -v "^ok" "$WORK/translate.txt" | sed 's/^/        /'
+    fi
+    if python3 "$ROOT/linux/transcribe_selftest.py" > "$WORK/transcribe.txt" 2>&1; then
+        pass "prepis reči: segmenty naživo, uloženie, pokračovanie, čiastočný výstup, Stop a SIGTERM (linux/transcribe_selftest.py)"
+    else
+        fail "prepis reči (linux/transcribe_selftest.py)"; grep -v "^ok" "$WORK/transcribe.txt" | sed 's/^/        /'
     fi
     if python3 "$ROOT/linux/info_selftest.py" > "$WORK/info.txt" 2>&1; then
         pass "informácie o súbore (linux/info_selftest.py)"

@@ -113,10 +113,6 @@ model_en.write_bytes(b"lmgg" + b"\0" * 64)
 fake_text = base / "ggml-fake.bin"
 fake_text.write_bytes(b"not a model at all")
 
-if ON_WINDOWS:
-    print("preskočené: falošný whisper-cli je skript s #! (Windows ho nespustí); prebehne len čistá časť")
-
-
 def make_audio(name: str, data: bytes = b"RIFF....WAVEfmt " + b"\0" * 200) -> Path:
     path = base / name
     path.write_bytes(data)
@@ -184,6 +180,11 @@ for bad, what in (("nonexistent", "neznámy názov"), (str(fake_text), "súbor, 
         check(True, f"model: {what} sa odmietne")
 check(rt.best_model([str(model_en), str(model)]) == str(model) and rt.english_only(str(model_en)) and not rt.english_only(str(model)),
       "najlepší model: viacjazyčný pred anglickým (.en)")
+
+if ON_WINDOWS:   # falošný whisper-cli je skript s #! (Windows ho nespustí): ďalej sa skúša len na POSIX
+    print("preskočené: beh s falošným whisper-cli (skript s #!) sa na Windowse neskúša; čistá časť prebehla")
+    print("Zlyhalo: %d" % failed if failed else "Všetko v poriadku.")
+    sys.exit(1 if failed else 0)
 
 # ---------------------------------------------------------------- beh: segmenty naživo, stav, výstupy
 

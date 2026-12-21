@@ -5414,14 +5414,12 @@ def cmd_translate_serve(args: list[str]) -> int:
 # MARK: - Prepis reči na text (rsc_transcribe.py) ------------------------------------------------
 
 TRANSCRIBE_EN = {
-    "Prepis: %d %%": "Transcribing: %d %%",
-    "Prepis: %s": "Transcribing: %s",
+    "Prepis": "Transcribing",
+    "Použitie: rscc transcribe-serve": "Usage: rscc transcribe-serve",
+    "Prepis už beží.": "A transcription is already running.",
     "Použitie: rscc transcribe SÚBOR… (pomoc: rscc transcribe --help)": "Usage: rscc transcribe FILE… (help: rscc transcribe --help)",
     "transcribe: --models sa nedá spojiť so súbormi.": "transcribe: --models cannot be combined with files.",
     "transcribe: neznámy formát „%s“ (txt, srt alebo vtt).": "transcribe: unknown format “%s” (txt, srt or vtt).",
-    "whisper-cli: %s": "whisper-cli: %s",
-    "ffmpeg: %s": "ffmpeg: %s",
-    "ffprobe: %s": "ffprobe: %s",
     "nenájdený": "not found",
     "Nainštalované modely:": "Installed models:",
     "žiadne": "none",
@@ -5531,7 +5529,7 @@ def cmd_transcribe_main(args: list[str]) -> int:
 
             def progress(percent, done_ms, _duration) -> None:
                 if out.tty:
-                    out.status(T("Prepis: %d %%") % percent if percent is not None else T("Prepis: %s") % format_ms(done_ms))
+                    out.status(T("Prepis") + ": " + (f"{percent} %" if percent is not None else format_ms(done_ms)))
             job.on_progress = progress
             made = mkv_run(lambda _progress, cancel, job=job: job.run(cancel))
             results.append({"file": path, "ok": True, "created": made})

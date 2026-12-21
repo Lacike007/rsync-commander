@@ -192,6 +192,24 @@
    },
    {
     "title": {
+     "sk": "Prepis reči s uložením po každej vete",
+     "en": "Speech to text that saves after every sentence",
+     "fr": "Transcription vocale enregistrée à chaque phrase",
+     "es": "Transcripción de voz que se guarda tras cada frase",
+     "cs": "Přepis řeči s ukládáním po každé větě",
+     "pl": "Transkrypcja mowy zapisywana po każdym zdaniu"
+    },
+    "text": {
+     "sk": "Prepis reči má nastavenia (model, jazyk, .txt/.srt/.vtt), okno s textom naživo a riadok v Prenosoch. Stop text uloží a môžete pokračovať.",
+     "en": "Speech to text now has settings (model, language, .txt/.srt/.vtt), a window with the text live and a row in Transfers. Stop keeps the text, and you can continue later.",
+     "fr": "La transcription vocale a maintenant des réglages (modèle, langue, .txt/.srt/.vtt), une fenêtre avec le texte en direct et une ligne dans Transferts. Stop conserve le texte et vous pouvez reprendre plus tard.",
+     "es": "La transcripción de voz ahora tiene ajustes (modelo, idioma, .txt/.srt/.vtt), una ventana con el texto en directo y una fila en Transferencias. Detener conserva el texto y puede continuar más tarde.",
+     "cs": "Přepis řeči má nastavení (model, jazyk, .txt/.srt/.vtt), okno s textem naživo a řádek v Přenosech. Stop text uloží a můžete pokračovat.",
+     "pl": "Transkrypcja mowy ma teraz ustawienia (model, język, .txt/.srt/.vtt), okno z tekstem na żywo i wiersz w Transferach. Stop zachowuje tekst i można kontynuować później."
+    }
+   },
+   {
+    "title": {
      "sk": "Vysunutie všetkých zväzkov disku",
      "en": "Eject all volumes of one disk",
      "fr": "Éjecter tous les volumes d'un disque",

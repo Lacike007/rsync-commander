@@ -1092,6 +1092,17 @@ Apple M4, 24 GB RAM, Ollama 0.40.25, angličtina → slovenčina:
 
 Rýchlosť závisí od vášho počítača; silná grafická karta veľmi pomáha. **Vaše vlastné výsledky radi uvítame** (počítač, RAM/GPU, model, jazyková dvojica, čas, aká bola kvalita) ako [issue](https://github.com/Lacike007/rsync-commander/issues/new/choose) v repozitári projektu alebo e-mailom na <rsynccommander.relapse181@passmail.net>.
 
+## Prepis reči s priebežným ukladaním
+
+**Prepísať reč na text** (pravý klik na zvukový alebo video súbor → Rýchle akcie) prepíše reč na text na tomto počítači cez [whisper.cpp](https://github.com/ggml-org/whisper.cpp); nič sa neposiela na internet. Na Macu sa whisper.cpp a model spravujú v **Pomocných nástrojoch** a v **Nastavenia → AI → Prepis reči**; na Linuxe a Windowse si nainštalujete `whisper-cli` a model `ggml-*.bin` sami.
+
+- **Najprv nastavenia:** okno sa pýta na **model** (nainštalované, predvolený je vopred vybraný a riadok hovorí, ktorý model sa použije, s poznámkou o rýchlosti a kvalite), **jazyk** (**Automaticky** alebo konkrétny), **výstup** (`.txt`, voliteľne titulky `.srt` a `.vtt` s časmi) a **Preložiť reč do angličtiny** (vstavaný preklad whisperu; len viacjazyčné modely, predvolene vypnuté).
+- **Okno naživo a Prenosy:** každý súbor má riadok v Prenosoch (súbory idú po jednom) a okno s doterajším textom, ktoré sa posúva, dá sa v ňom označovať a má **Kopírovať**. Percentá sa počítajú z konca posledného segmentu a dĺžky súboru; keď dĺžka nie je známa, percentá sa neukazujú. **Zobraziť prepis** v riadku okno znova otvorí.
+- **Priebežné ukladanie:** každý hotový segment sa ihneď uloží do súkromného priečinka appky, takže ukončenie, pád alebo výpadok prúdu stratí najviac segment, ktorý práve bežal. **Stop** všetko ponechá; pri ďalšom **Prepísať…** toho istého súboru s rovnakým modelom a jazykom sa ponúkne **Pokračovať** (whisper začne od posledného hotového segmentu) alebo **Začať odznova**. Ak sa zdrojový súbor zmenil (veľkosť alebo dátum), uložený stav sa nepoužije.
+- **Uložiť, čo je hotové:** **Uložiť doterajší prepis…** zapíše `prednaska (čiastočný).txt` vedľa originálu a nič neprepíše; stav ostáva, takže **Pokračovať** ďalej funguje.
+- **Bezpečné aj s nepriateľským zvukom:** text je len čistý text, riadiace znaky sa odstránia, dĺžka riadku aj celku je obmedzená a nič sa nepodáva shellu. Stop aj ukončenie appky ukončia celý proces vrátane pomocných procesov whisperu.
+- **Terminál:** `rscc transcribe prednaska.mp3 --language sk --format txt,srt` (ďalej `--model`, `--translate`, `--json`, `--resume`, `--save-partial`, `--models`); pozri `man rscc`.
+
 ## Otvoriť archív ako priečinok
 
 Stlačte **Enter** (alebo dvojklik) na archíve – zip, tar, tar.gz / bz2 / xz / zst, 7z, rar,

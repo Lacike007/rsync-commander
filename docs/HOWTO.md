@@ -1115,6 +1115,17 @@ Apple M4, 24 GB RAM, Ollama 0.40.25, English → Slovak:
 
 Speed depends on your computer; a strong GPU helps a lot. **We welcome your own results** (computer, RAM/GPU, model, language pair, time, how good it was) as an [issue](https://github.com/Lacike007/rsync-commander/issues/new/choose) in the project repository or by e-mail to <rsynccommander.relapse181@passmail.net>.
 
+## Speech to text with live saving
+
+**Transcribe Speech to Text** (right-click an audio or video file → Quick Actions) turns speech into text on this computer with [whisper.cpp](https://github.com/ggml-org/whisper.cpp); nothing is sent to the internet. On the Mac whisper.cpp and a model are managed in **Helper Tools** and **Settings → AI → Speech to Text**; on Linux and Windows install `whisper-cli` and a `ggml-*.bin` model yourself.
+
+- **Settings first:** the dialog asks for the **model** (the installed ones, the default is preselected and a line says which model will be used, with a note on speed and quality), the **language** (**Automatic** or a specific one), the **output** (`.txt`, optionally `.srt` and `.vtt` subtitles with times) and **Translate speech into English** (whisper's built-in translation; only multilingual models, off by default).
+- **Live window and Transfers:** every file gets a row in Transfers (files go one at a time) and a window with the text so far, which scrolls, can be selected and has **Copy**. The percentage is computed from the end of the last segment and the length of the file; when the length is unknown, no percentage is shown. **Show Transcript** in the row reopens the window.
+- **Saved continuously:** each finished segment is saved at once to a private folder of the app, so quitting, a crash or a power loss loses at most the segment in flight. **Stop** keeps everything; the next **Transcribe…** of the same file with the same model and language offers **Continue** (whisper starts again from the last finished segment) or **Start Over**. If the source file changed (size or date), the saved state is not used.
+- **Save what is done so far:** **Save Transcript So Far…** writes `lecture (čiastočný).txt` (the word means "partial") next to the original and overwrites nothing; the state stays, so **Continue** still works.
+- **Safe with hostile audio:** the text is plain text only, control characters are removed, line and total length are limited, and nothing is passed to a shell. Stop and quit end the whole process, including whisper's helpers.
+- **Terminal:** `rscc transcribe lecture.mp3 --language sk --format txt,srt` (also `--model`, `--translate`, `--json`, `--resume`, `--save-partial`, `--models`); see `man rscc`.
+
 ## Open an archive like a folder
 
 Press **Enter** (or double-click) on an archive – zip, tar, tar.gz / bz2 / xz / zst, 7z, rar,
