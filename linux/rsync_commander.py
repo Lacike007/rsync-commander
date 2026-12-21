@@ -387,6 +387,8 @@ EN = {
     "Preložené: %s": "Translated: %s",
     "Kontrolujem uložený preklad…": "Checking the saved translation…",
     "zisťujem…": "checking…",
+    "zisťujem verziu…": "checking version…",
+    "Hľadám disky…": "Looking for disks…",
     "Zrušené – rozpracovaný preklad sa uložil (%d z %d). Môžete v ňom pokračovať.": "Cancelled – the unfinished translation was saved (%d of %d). You can continue it.",
     "Rozpracovaný preklad sa uložil (%d z %d).": "The unfinished translation was saved (%d of %d).",
     "Preskočené: predchádzajúci preklad zlyhal.": "Skipped: the previous translation failed.",

@@ -2670,5 +2670,6 @@
  "(prekladač sa nedá spustiť: chýba Python)": "(no se puede iniciar el traductor: falta Python)",
  "Uložiť doterajší preklad…": "Guardar la traducción actual…",
  "Uložený doterajší preklad: %@": "Traducción actual guardada: %@",
- "Uložený doterajší preklad:": "Traducción actual guardada:"
+ "Uložený doterajší preklad:": "Traducción actual guardada:",
+ "Hľadám disky…": "Buscando discos…"
 }
