@@ -24597,11 +24597,17 @@ class CloudAddDialog(QDialog):
 
     def _stop_timeout(self) -> None:
         """Jadro po zrušení neodpovedalo (rclone visí): okno sa zavrie samo. Práca beží vo vlákne démona a jej rclone dostal zrušenie
-        (zabitie skupiny procesov); ďalšie pridanie si vytvorí nové."""
+        (zabitie skupiny procesov); pri zaseknutí sa ešte zabije jej rcd (len jej); ďalšie pridanie si vytvorí nové."""
         if not self.running:
             return
         self.running = False
         self.bridge = None
+        cancel = self.cancel
+
+        def hard() -> None:   # tvrdé zrušenie len tejto úlohy: zabije sa jej rcd, bežiaci prenos a ostatné vlákna ostanú
+            with contextlib.suppress(Exception):
+                rsc_cloudui.get().hard_cancel(cancel)
+        threading.Thread(target=hard, daemon=True).start()
         self._wipe()
         super().reject()
 

@@ -977,8 +977,10 @@ class RcSession:
 
     START_TIMEOUT = 15.0   # najviac toľko sekúnd sa čaká na spustenie rcd
 
-    def __init__(self, cloud: "Cloud", use_tcp: bool = False, no_browser: bool = False, on_line=None) -> None:
+    def __init__(self, cloud: "Cloud", use_tcp: bool = False, no_browser: bool = False, on_line=None,
+                 cancel: threading.Event | None = None) -> None:
         self.cloud = cloud
+        self.cancel = cancel   # kľúč pre Cloud.hard_cancel: úloha, ktorej tento rcd patrí
         self.use_tcp = use_tcp
         self.no_browser = no_browser and not ON_WINDOWS
         self.on_line = on_line
@@ -1016,6 +1018,9 @@ class RcSession:
         except OSError as problem:
             self.close()
             raise CloudError(clean_text(problem)) from None
+        if self.cancel is not None:
+            with cloud._sessions_lock:
+                cloud._sessions[self.cancel] = self
         threading.Thread(target=self._watch, daemon=True).start()
         try:
             deadline = time.monotonic() + self.START_TIMEOUT
@@ -1125,7 +1130,24 @@ class RcSession:
             raise box["error"]
         return box["result"]
 
+    def kill_now(self) -> bool:
+        """Okamžité SIGKILL skupine procesov tohto rcd (bez čakania na slušné skončenie)."""
+        process = self.process
+        if process is None or process.poll() is not None:
+            return False
+        self.aborted = True
+        with contextlib.suppress(OSError, ProcessLookupError):
+            if ON_WINDOWS:
+                process.kill()
+            else:
+                os.killpg(process.pid, signal.SIGKILL)
+        return True
+
     def close(self) -> None:
+        if self.cancel is not None:
+            with self.cloud._sessions_lock:
+                if self.cloud._sessions.get(self.cancel) is self:
+                    del self.cloud._sessions[self.cancel]
         if self.process is not None:
             _terminate(self.process, 3.0)
             with contextlib.suppress(OSError, ValueError):
@@ -1154,6 +1176,8 @@ class Cloud:
         self._supplied = bool(self._password)
         self._lock = threading.Lock()
         self._ready = False
+        self._sessions: dict[threading.Event, "RcSession"] = {}   # bežiace rcd podľa zrušenia úlohy (pre hard_cancel)
+        self._sessions_lock = threading.Lock()
 
     # -- nástroj
     def resolve_rclone(self) -> str | None:
@@ -1331,7 +1355,15 @@ class Cloud:
     def rcd_session(self, use_tcp: bool = False, no_browser: bool = False, on_line=None, cancel: threading.Event | None = None) -> "RcSession":
         """Ovládacie rozhranie rclone (`rclone rcd`) na jedno použitie: `with cloud.rcd_session() as rcd: rcd.call(…)`."""
         self.ensure_config(cancel)
-        return RcSession(self, use_tcp, no_browser, on_line)
+        return RcSession(self, use_tcp, no_browser, on_line, cancel)
+
+    def hard_cancel(self, cancel: threading.Event) -> bool:
+        """Tvrdé zrušenie JEDNEJ úlohy (napr. pridanie úložiska): nastaví jej zrušenie a hneď zabije len jej rcd. Ostatné úlohy (prenos,
+        výpisy) bežia ďalej. True = nejaký rcd sa zabil."""
+        cancel.set()
+        with self._sessions_lock:
+            session = self._sessions.get(cancel)
+        return session.kill_now() if session is not None else False
 
     def rc_create(self, name: str, rclone_type: str, parameters: dict, obscure: bool = False, use_tcp: bool = False,
                   cancel: threading.Event | None = None) -> None:

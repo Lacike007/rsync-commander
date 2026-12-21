@@ -484,10 +484,11 @@ final class CloudController {
             return request
         }
         handlers[id] = { event in
-            // Po zrušení sa zahodí všetko okrem konca požiadavky (ten zruší aj čakajúcu prácu v okne).
+            // Po zrušení sa zahodí všetko okrem konca požiadavky (ten zruší aj čakajúcu prácu v okne). Koniec je aj „hotovo“:
+            // zrušenie tesne po `finished` by inak zahodilo poslednú udalosť a prenos by ostal visieť na „Ruším…“.
             if request.cancelled {
                 switch event {
-                case .failed, .disconnected: break
+                case .failed, .disconnected, .finished, .done: break
                 default: return
                 }
             }
@@ -646,6 +647,32 @@ final class CloudController {
             controller?.connection?.send(["cmd": "answer", "id": id, "qid": qid, "value": value])
         }
         func stop() { request?.cancel() }
+        /// Tvrdé zrušenie len tohto pridávania: jadro zabije rclone tejto úlohy (ostatné úlohy a prenos bežia ďalej).
+        func hardStop() { controller?.connection?.send(["cmd": "stop", "id": id, "hard": true]) }
+    }
+
+    /// Ako dlho sa čaká na odpoveď jadra na stavovú otázku, kým sa pokladá za nereagujúce (var len pre --cloud-selftest).
+    static var helperAnswerWait: TimeInterval = 10
+
+    /// Okno Pridať sa po „Zastaviť“ nedočkalo odpovede: pridávanie sa zruší natvrdo (zabije sa len jeho rclone) a okno sa zavrie.
+    /// Jadro sa reštartuje len vtedy, keď samo prestalo odpovedať (na stavovú otázku neprišla odpoveď včas) A nebeží prenos
+    /// (reštart by ho zabil); inak sa nechá žiť a zrušená úloha sa upratá sama.
+    func abandonAdd(_ session: AddSession, done: ((_ restarted: Bool) -> Void)? = nil) {
+        session.hardStop()
+        guard connection != nil else { done?(false); return }
+        var settled = false
+        func settle(responsive: Bool) {
+            guard !settled else { return }
+            settled = true
+            if !responsive && !self.hasTransfer {
+                self.restartHelper()
+                done?(true)
+            } else {
+                done?(false)
+            }
+        }
+        refresh(force: true) { _ in settle(responsive: true) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.helperAnswerWait) { settle(responsive: false) }
     }
 
     func add(_ body: [String: Any], onAuthURL: @escaping (String, Bool) -> Void, onQuestion: @escaping (CloudQuestion) -> Void,

@@ -6129,6 +6129,7 @@ class CloudServe(CastServe):
       {"cmd":"answer","id":N,"qid":K,"value":"text"}      odpoveď na otázku (pozri vyššie)
       {"cmd":"remove","id":N,"remote","confirm":true}     -> done
       {"cmd":"stop","id":N}                               zruší úlohu N (bez id všetky: prenos, prihlásenie)
+      {"cmd":"stop","id":N,"hard":true}                   tvrdé zrušenie: okamžite zabije rclone tejto úlohy (nie ostatné úlohy)
       {"cmd":"quit"}
     Chyby požiadavky: {"event":"error","message"}. Tajné údaje v požiadavkách (secret_key, password) sa nikdy nevracajú ani
     nelogujú. Prenos beží naraz len jeden; výpisy a ostatné príkazy bežia súbežne. Heslo ku konfigurácii appka nezapisuje: jadro si
@@ -6179,9 +6180,11 @@ class CloudServe(CastServe):
         if cmd == "stop":
             with self.guard:
                 wanted = request.get("id")
-                for number, event in self.jobs.items():
-                    if wanted is None or number == wanted:
-                        event.set()
+                targets = [event for number, event in self.jobs.items() if wanted is None or number == wanted]
+            for event in targets:
+                event.set()
+                if request.get("hard") is True:   # tvrdé zrušenie: zabije sa len rcd tejto úlohy, jadro a prenos bežia ďalej
+                    self.cloud.hard_cancel(event)
             return False
         table = {"status": self.do_status, "ls": self.do_ls, "mkdir": self.do_mkdir, "rename": self.do_rename, "delete": self.do_delete,
                  "about": self.do_about, "copy": self.do_copy, "add": self.do_add, "remove": self.do_remove}

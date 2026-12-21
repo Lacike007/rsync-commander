@@ -1999,6 +1999,8 @@ if (modeFlag("--cloud-selftest") != nil) {
             if "hang" in (req.get("local", "") + req.get("path", "")):
                 hung[i] = True
             else:
+                if "slowfin" in (req.get("local", "") + req.get("path", "")):
+                    time.sleep(1.0)   # stop príde, kým jadro ešte pracuje; koniec (finished) dorazí až po zrušení
                 out({"event": "finished", "id": i, "bytes": 10, "files": 1, "verify": {"state": "verified", "detail": ""}})
         elif cmd == "mkdir":
             out({"event": "done", "id": i, "op": "mkdir"})
@@ -2070,12 +2072,16 @@ if (modeFlag("--cloud-selftest") != nil) {
     check(controller.isConnected, "pred zastavením: jadro beží")
     stuckDialog.testStop()
     spin(5) { stuckDialog.testState.timedOut }
-    check(stuckDialog.testState.timedOut && !stuckDialog.testState.running && stuckDialog.testState.secretsEmpty && !controller.isConnected,
-          "Zastaviť bez odpovede jadra: okno sa po čase zavrie samo a jadro sa zabije")
+    spin(1) { false }
+    let sentStuck = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    check(stuckDialog.testState.timedOut && !stuckDialog.testState.running && stuckDialog.testState.secretsEmpty && controller.isConnected,
+          "Zastaviť bez odpovede úlohy: okno sa po čase zavrie samo, jadro, ktoré odpovedá, sa nezabíja")
+    check(sentStuck.contains { ($0["cmd"] as? String) == "stop" && ($0["hard"] as? Bool) == true && ($0["id"] as? Int) != nil },
+          "po čase sa pošle tvrdé zrušenie len tej úlohy (stop s hard)")
     status = nil
     controller.refresh(force: true) { status = $0 }
     spin(15) { status != nil }
-    check(status?.isReady == true && controller.isConnected, "po zabití jadro naskočí nové pri ďalšej požiadavke")
+    check(status?.isReady == true && controller.isConnected, "jadro po zrušenej úlohe ďalej odpovedá")
 
     // Ukončenie appky nečaká na zaseknuté jadro dlhšie než krátku dobu (a potom ho zabije).
     controller.shutdownForQuit()
@@ -2106,6 +2112,40 @@ if (modeFlag("--cloud-selftest") != nil) {
     CloudController.quitWait = 3
     CloudConnection.testCommand = (python, ["-I", script, log])
 
+    // Jadro, ktoré samo neodpovedá: bez prenosu sa po zrušení pridávania reštartuje, s bežiacim prenosom sa nechá (reštart by ho zabil).
+    let deafScript = base + "/deaf_cloud.py"
+    try? "import sys\nfor line in sys.stdin:\n    pass\n".write(toFile: deafScript, atomically: true, encoding: .utf8)
+    CloudConnection.testCommand = (python, ["-I", deafScript])
+    CloudController.helperAnswerWait = 0.6
+    let deafDialog = CloudAddDialog(existing: [], services: addServices)
+    deafDialog.testStart(body: ["service": "s3", "name": "deaf", "provider": "Minio", "access_key": "AK", "secret_key": "SK"])
+    spin(1) { false }
+    check(controller.isConnected, "nereagujúce jadro: beží")
+    deafDialog.testStop()
+    spin(5) { deafDialog.testState.timedOut }
+    spin(5) { !controller.isConnected }
+    check(deafDialog.testState.timedOut && !controller.isConnected, "jadro, ktoré neodpovedá a nebeží prenos, sa po zrušenom pridávaní reštartuje")
+    var deafOutcome: CloudTransferOutcome?
+    let deafSource = base + "/deaf.txt"
+    try? "data".write(toFile: deafSource, atomically: true, encoding: .utf8)
+    controller.startTransfer(direction: "up", items: [deafSource], destination: "cloud://fake1/dest", overwrite: false) { deafOutcome = $0 }
+    spin(1) { false }
+    check(controller.hasTransfer && controller.isConnected, "nereagujúce jadro: prenos je zaradený")
+    let deafDialog2 = CloudAddDialog(existing: [], services: addServices)
+    deafDialog2.testStart(body: ["service": "s3", "name": "deaf2", "provider": "Minio", "access_key": "AK", "secret_key": "SK"])
+    spin(1) { false }
+    deafDialog2.testStop()
+    spin(5) { deafDialog2.testState.timedOut }
+    spin(2) { false }
+    check(deafDialog2.testState.timedOut && controller.isConnected && controller.hasTransfer && deafOutcome == nil,
+          "pri bežiacom prenose sa jadro po zrušenom pridávaní nezabije (prenos by zanikol)")
+    controller.shutdownForQuit()
+    spin(8) { !controller.isConnected && !controller.hasTransfer }
+    check(!controller.isConnected && !controller.hasTransfer, "upratanie: jadro skončilo a prenos sa uzavrel")
+    ShredTasks.removeFinished()
+    CloudController.helperAnswerWait = 10
+    CloudConnection.testCommand = (python, ["-I", script, log])
+
     // Prenos: dva súbory, jeden riadok v Prenosoch, priebeh, výsledok; druhý prenos naraz sa odmietne.
     let src1 = base + "/one.txt", src2 = base + "/two.txt", hang = base + "/hang.txt"
     for f in [src1, src2, hang] { try? "data".write(toFile: f, atomically: true, encoding: .utf8) }
@@ -2126,9 +2166,19 @@ if (modeFlag("--cloud-selftest") != nil) {
     task2?.cancel()
     spin(10) { outcome != nil }
     check(outcome?.cancelled == true && outcome?.ok == false && !controller.hasTransfer, "Stop prenosu: skončí ako zrušený")
+    // Zrušenie tesne pred koncom položky: `finished` po zrušení sa nesmie zahodiť, inak prenos ostane visieť na „Ruším…“.
+    let slowfin = base + "/slowfin.txt"
+    try? "data".write(toFile: slowfin, atomically: true, encoding: .utf8)
+    outcome = nil
+    let task3 = controller.startTransfer(direction: "up", items: [slowfin], destination: "cloud://fake1/dest", overwrite: false) { outcome = $0 }
+    spin(0.4) { false }
+    task3?.cancel()
+    spin(10) { outcome != nil }
+    check(outcome != nil && !controller.hasTransfer && task3?.isActive == false, "zrušenie tesne pred koncom položky: prenos sa uzavrie (nezavesí sa na „Ruším…“)")
+    check(outcome?.ok == true || outcome?.cancelled == true, "zrušenie tesne pred koncom položky: výsledok je buď skopírované, alebo zrušené")
     let sent = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
     let copies = sent.filter { ($0["cmd"] as? String) == "copy" }
-    check(copies.count == 3 && copies.allSatisfy { ($0["verify"] as? Bool) == true } && (copies.last?["local"] as? String) == hang,
+    check(copies.count == 4 && copies.allSatisfy { ($0["verify"] as? Bool) == true } && (copies.dropLast().last?["local"] as? String) == hang,
           "falošné jadro dostalo len požiadavky copy po jednej (po Stop sa druhá položka nespustila)")
     check(!sent.contains { ($0["path"] as? String)?.hasPrefix("cloud://") == true }, "jadru nikdy nejde adresa cloud://… ako cesta")
     ShredTasks.removeFinished()

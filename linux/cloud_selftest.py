@@ -1028,6 +1028,25 @@ check(any(e.get("event") == "failed" and e.get("id") == 7 and e.get("cancelled")
 check(any(e.get("event") == "failed" and e.get("id") == 8 and "already" in e.get("message", "") for e in events2), "serve: druhý prenos naraz sa odmietne")
 os.close(writer)
 
+# stop s "hard": zabije sa rcd len tej úlohy
+class DummyCloud:
+    def __init__(self):
+        self.hard = []
+
+    def hard_cancel(self, event):
+        self.hard.append(event)
+        return True
+dummy = DummyCloud()
+srv_h = rscc.CloudServe(io.BytesIO(b""), Out(), engine, dummy)
+ev5, ev6 = threading.Event(), threading.Event()
+srv_h.jobs[5], srv_h.jobs[6] = ev5, ev6
+srv_h.handle("stop", {"id": 5})
+check(ev5.is_set() and not ev6.is_set() and dummy.hard == [], "stop: mäkké zrušenie nezabíja rcd")
+ev5.clear()
+srv_h.handle("stop", {"id": 5, "hard": True})
+check(ev5.is_set() and not ev6.is_set() and dummy.hard == [ev5], "stop s hard: zruší a zabije rcd len úlohy 5")
+srv_h.handle("stop", {"id": 6, "hard": "yes"})
+check(ev6.is_set() and dummy.hard == [ev5], "stop: hard musí byť presne true")
 # add OAuth cez cloud-serve: odkaz, otázka, odpoveď; potom zrušenie
 canned(folder, "oauth", {"questions": [{"Name": "config_driveid", "Help": "Choose the drive", "Type": "string", "Exclusive": True, "DefaultStr": "d1",
                                          "Examples": [{"Value": "d1", "Help": "Personal"}, {"Value": "d2", "Help": "Work"}]}], "sleep": 0.3})
@@ -1641,6 +1660,23 @@ time.sleep(1.2)
 stop9.set()
 thread9.join(20)
 check(box9.get("r") == "cancelled" and time.monotonic() - started9 < 15 and not cloud9.exists("hung"), f"zrušenie add_s3 počas čakania na rcd: rýchlo a bez zdroja ({box9})")
+
+# tvrdé zrušenie jednej úlohy: zabije sa len jej rcd, rcd druhej úlohy beží ďalej
+cloud_h, folder_h = new_cloud("hardcancel")
+cloud_h.add_s3("mys3", "Minio", "AK", "SK")
+ev_a, ev_b = threading.Event(), threading.Event()
+with cloud_h.rcd_session(cancel=ev_a) as sess_a, cloud_h.rcd_session(cancel=ev_b) as sess_b:
+    check(sess_a.process.poll() is None and sess_b.process.poll() is None, "dva rcd bežia")
+    t0 = time.monotonic()
+    check(cloud_h.hard_cancel(ev_a) is True and ev_a.is_set(), "hard_cancel: úloha A dostane zrušenie a jej rcd sa zabije")
+    for _ in range(50):
+        if sess_a.process.poll() is not None:
+            break
+        time.sleep(0.05)
+    check(sess_a.process.poll() is not None and time.monotonic() - t0 < 3 and sess_b.process.poll() is None and not ev_b.is_set(),
+          "hard_cancel: zabil sa len rcd tejto úlohy, druhý beží ďalej")
+    check(cloud_h.hard_cancel(threading.Event()) is False, "hard_cancel: neznáma úloha nič nezabije")
+check(not cloud_h._sessions, "hard_cancel: po skončení sa zoznam bežiacich rcd vyprázdni")
 
 # B7: „MENO:x“, keď existuje aj miestna položka s týmto názvom, je dvojznačné
 amb_dir = base / "amb"
