@@ -2617,5 +2617,7 @@
  "Slovník: riadok %@ nemá tvar „zdroj = cieľ“.": "Slovník: řádek %@ nemá tvar „zdroj = cíl“.",
  "Slovník: riadok %@ je príliš dlhý (najviac %@ znakov na stranu).": "Slovník: řádek %@ je příliš dlouhý (nejvýše %@ znaků na stranu).",
  "Slovník: najviac %@ položiek.": "Slovník: nejvýše %@ položek.",
- "Slovník je príliš veľký.": "Slovník je příliš velký."
+ "Slovník je príliš veľký.": "Slovník je příliš velký.",
+ "Kontrolujem uložený preklad…": "Kontroluji uložený překlad…",
+ "zisťujem…": "zjišťuji…"
 }

@@ -2335,7 +2335,9 @@
 "Slovník: riadok %@ nemá tvar „zdroj = cieľ“.": "Glossaire : la ligne %@ n’a pas la forme « source = cible ».",
 "Slovník: riadok %@ je príliš dlhý (najviac %@ znakov na stranu).": "Glossaire : la ligne %@ est trop longue (%@ caractères au maximum par côté).",
 "Slovník: najviac %@ položiek.": "Glossaire : %@ entrées au maximum.",
-"Slovník je príliš veľký.": "Le glossaire est trop volumineux."
+"Slovník je príliš veľký.": "Le glossaire est trop volumineux.",
+"Kontrolujem uložený preklad…": "Vérification de la traduction enregistrée…",
+"zisťujem…": "vérification…"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -4673,7 +4675,9 @@
 "Slovník: riadok %@ nemá tvar „zdroj = cieľ“.": "Glosario: la línea %@ no tiene la forma “origen = destino”.",
 "Slovník: riadok %@ je príliš dlhý (najviac %@ znakov na stranu).": "Glosario: la línea %@ es demasiado larga (como máximo %@ caracteres por lado).",
 "Slovník: najviac %@ položiek.": "Glosario: como máximo %@ entradas.",
-"Slovník je príliš veľký.": "El glosario es demasiado grande."
+"Slovník je príliš veľký.": "El glosario es demasiado grande.",
+"Kontrolujem uložený preklad…": "Comprobando la traducción guardada…",
+"zisťujem…": "comprobando…"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -7011,7 +7015,9 @@
 "Slovník: riadok %@ nemá tvar „zdroj = cieľ“.": "Slovník: řádek %@ nemá tvar „zdroj = cíl“.",
 "Slovník: riadok %@ je príliš dlhý (najviac %@ znakov na stranu).": "Slovník: řádek %@ je příliš dlouhý (nejvýše %@ znaků na stranu).",
 "Slovník: najviac %@ položiek.": "Slovník: nejvýše %@ položek.",
-"Slovník je príliš veľký.": "Slovník je příliš velký."
+"Slovník je príliš veľký.": "Slovník je příliš velký.",
+"Kontrolujem uložený preklad…": "Kontroluji uložený překlad…",
+"zisťujem…": "zjišťuji…"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -9349,6 +9355,8 @@
 "Slovník: riadok %@ nemá tvar „zdroj = cieľ“.": "Słownik: wiersz %@ nie ma postaci „źródło = cel”.",
 "Slovník: riadok %@ je príliš dlhý (najviac %@ znakov na stranu).": "Słownik: wiersz %@ jest zbyt długi (najwyżej %@ znaków na stronę).",
 "Slovník: najviac %@ položiek.": "Słownik: najwyżej %@ pozycji.",
-"Slovník je príliš veľký.": "Słownik jest zbyt duży."
+"Slovník je príliš veľký.": "Słownik jest zbyt duży.",
+"Kontrolujem uložený preklad…": "Sprawdzam zapisane tłumaczenie…",
+"zisťujem…": "sprawdzam…"
 }
 }

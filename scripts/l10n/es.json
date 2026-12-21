@@ -2617,5 +2617,7 @@
  "Slovník: riadok %@ nemá tvar „zdroj = cieľ“.": "Glosario: la línea %@ no tiene la forma “origen = destino”.",
  "Slovník: riadok %@ je príliš dlhý (najviac %@ znakov na stranu).": "Glosario: la línea %@ es demasiado larga (como máximo %@ caracteres por lado).",
  "Slovník: najviac %@ položiek.": "Glosario: como máximo %@ entradas.",
- "Slovník je príliš veľký.": "El glosario es demasiado grande."
+ "Slovník je príliš veľký.": "El glosario es demasiado grande.",
+ "Kontrolujem uložený preklad…": "Comprobando la traducción guardada…",
+ "zisťujem…": "comprobando…"
 }
