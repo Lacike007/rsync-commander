@@ -81,23 +81,36 @@ enum ToolPaths {
         return String(cString: resolved)
     }
 
-    /// Moja vlastná skupina (umask 002): moja primárna skupina, nikto iný v nej nie je ani ju nemá ako primárnu.
-    static func privateGroup(_ gid: gid_t, _ me: uid_t) -> Bool {
-        guard let user = getpwuid(me), user.pointee.pw_gid == gid, let group = getgrgid(gid) else { return false }
-        let name = String(cString: user.pointee.pw_name)
-        var member = group.pointee.gr_mem
-        while let current = member?.pointee {
-            if String(cString: current) != name { return false }
-            member = member! + 1
+    /// Moja vlastná skupina (umask 002): vyžaduje POZITÍVNY dôkaz z lokálnych súborov (/etc/passwd, /etc/group) – názov skupiny = moje
+    /// meno, gid = moja primárna skupina, žiadny iný člen ani iný používateľ s touto primárnou skupinou. Účty z adresárovej služby
+    /// sa pri výpise nemusia objaviť, takže „nikoho iného som nenašiel“ nič nedokazuje. Na macOS súkromné skupiny neexistujú
+    /// (staff je spoločná), tam nikdy. `passwd`/`group` = obsah súborov (pre testy).
+    static func privateGroup(_ gid: gid_t, _ me: uid_t, passwd: String? = nil, group: String? = nil, mac: Bool? = nil) -> Bool {
+        #if os(macOS)
+        let isMac = mac ?? true
+        #else
+        let isMac = mac ?? false
+        #endif
+        if isMac { return false }
+        guard let passwdText = passwd ?? (try? String(contentsOfFile: "/etc/passwd", encoding: .utf8)),
+              let groupText = group ?? (try? String(contentsOfFile: "/etc/group", encoding: .utf8)) else { return false }
+        var mine: [Substring]?
+        for line in passwdText.split(separator: "\n") where !line.hasPrefix("#") {
+            let fields = line.split(separator: ":", omittingEmptySubsequences: false)
+            guard fields.count >= 4, let uid = UInt32(fields[2]), let primary = UInt32(fields[3]) else { continue }
+            if primary == gid && uid != me { return false }
+            if uid == me { if mine != nil { return false }; mine = fields }
         }
-        setpwent()
-        defer { endpwent() }
-        var count = 0
-        while let entry = getpwent() {
-            count += 1
-            if count > 20000 || (entry.pointee.pw_gid == gid && entry.pointee.pw_uid != me) { return false }
+        guard let user = mine, UInt32(user[3]) == gid else { return false }
+        var found = false
+        for line in groupText.split(separator: "\n") where !line.hasPrefix("#") {
+            let fields = line.split(separator: ":", omittingEmptySubsequences: false)
+            guard fields.count >= 4, let id = UInt32(fields[2]), id == gid else { continue }
+            let members = fields[3].split(separator: ",").filter { $0 != user[0] }
+            if found || fields[0] != user[0] || !members.isEmpty { return false }
+            found = true
         }
-        return true
+        return found
     }
 
     /// Zápis pre skupinu: root-vlastnený priečinok (takto sa skupine dôveruje ako správcovia), na macOS môj priečinok skupiny admin

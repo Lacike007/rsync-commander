@@ -586,20 +586,21 @@ if sys.platform != "win32":
         os.chmod(_gw, 0o666)
         with _mock.patch.object(_rp, "_private_group", lambda gid, me: True):
             check(_rp.trust_problem(_gw) is not None, "súbor zapisovateľný pre všetkých sa neprijme ani so súkromnou skupinou")
-        import pwd as _pwd, grp as _grp
-        _me = os.getuid()
-        _entry = _pwd.getpwuid(_me)
-        _mine = _mock.Mock(pw_gid=_entry.pw_gid, pw_name=_entry.pw_name, pw_uid=_me)
-        _other = _mock.Mock(pw_gid=_entry.pw_gid, pw_name="druhy", pw_uid=_me + 1)
-        with _mock.patch.object(_grp, "getgrgid", lambda g: _mock.Mock(gr_mem=[_entry.pw_name])), _mock.patch.object(_pwd, "getpwall", lambda: [_mine]):
-            check(_rp._private_group(_entry.pw_gid, _me), "súkromná skupina: moja primárna a nikto iný")
-            with _mock.patch.object(_pwd, "getpwall", lambda: [_mine, _other]):
-                check(not _rp._private_group(_entry.pw_gid, _me), "skupina, ktorú má ako primárnu aj iný používateľ, nie je súkromná")
-        with _mock.patch.object(_grp, "getgrgid", lambda g: _mock.Mock(gr_mem=["niekto"])), _mock.patch.object(_pwd, "getpwall", lambda: [_mine]):
-            check(not _rp._private_group(_entry.pw_gid, _me), "skupina s ďalším členom nie je súkromná")
-        with _mock.patch.object(_pwd, "getpwall", side_effect=OSError("x")):
-            check(not _rp._private_group(_entry.pw_gid, _me), "nezistiteľné = nie je súkromná")
-        check(not _rp._private_group(_entry.pw_gid, _me + 4321), "cudzie uid nemá súkromnú skupinu")
+        # Súkromná skupina: pozitívny dôkaz z lokálnych súborov (adresárová služba = nie je súkromná); na macOS nikdy
+        _pw = "root:x:0:0:r:/root:/bin/sh\nanna:x:1000:1000:A:/home/anna:/bin/sh\nbob:x:1001:1001:B:/home/bob:/bin/sh\n"
+        _gr = "root:x:0:\nanna:x:1000:\nbob:x:1001:\n"
+        with _mock.patch.object(_rp, "IS_MAC", False), _mock.patch.object(_rp, "ON_WINDOWS", False):
+            check(_rp._private_group(1000, 1000, _pw, _gr), "súkromná skupina: názov = moje meno, gid = moja primárna, nikto iný")
+            check(not _rp._private_group(1000, 1000, _pw, "anna:x:1000:bob\n"), "skupina s ďalším členom nie je súkromná")
+            check(not _rp._private_group(1000, 1000, _pw + "carol:x:1002:1000::/h:/bin/sh\n", _gr), "skupinu ako primárnu má aj iný používateľ")
+            check(not _rp._private_group(1000, 1000, _pw, "users:x:1000:\n"), "skupina s iným menom než používateľ nie je súkromná")
+            check(not _rp._private_group(1000, 1000, "root:x:0:0:r:/root:/bin/sh\n", _gr), "používateľ nie je v lokálnom passwd (LDAP/SSSD) = nie je súkromná")
+            check(not _rp._private_group(1000, 1000, _pw, "root:x:0:\n"), "skupina nie je v lokálnom group (adresárová služba) = nie je súkromná")
+            check(not _rp._private_group(1000, 1000, _pw, _gr + "anna2:x:1000:\n"), "dva riadky skupiny s rovnakým gid = nie je súkromná")
+            check(not _rp._private_group(1001, 1000, _pw, _gr), "cudzia primárna skupina nie je súkromná")
+            check(not _rp._private_group(1000, 1000, None, None) or os.path.exists("/etc/passwd"), "chýbajúce lokálne súbory = nie je súkromná")
+        with _mock.patch.object(_rp, "IS_MAC", True):
+            check(not _rp._private_group(1000, 1000, _pw, _gr), "macOS: súkromné skupiny neexistujú (staff je spoločná)")
         # M3: pokazené nastavenie nikdy nevyhodí výnimku
         for _bad in ("[" * 200000, "[" * 60000, "x" * 70000, '{"ffmpeg": ' + "[" * 50000, "null", "5", '{"ffmpeg": {"path": 5}}'):
             _rp.set_settings_reader(lambda key, _b=_bad: _b)
@@ -708,6 +709,46 @@ if sys.platform != "win32":
         _rp.set_settings_reader(_saved_reader2)
         _tp_shutil.rmtree(_t2, ignore_errors=True)
 
+
+# SDDL a pravidlá pre Windows (čisté ladenie reťazcov, beží všade)
+_ME = "S-1-5-21-111-222-333-1001"
+_OTHER = "S-1-5-21-111-222-333-1002"
+_DOM_USERS = "S-1-5-21-111-222-333-513"
+_O = "O:BA"
+check(_rp.sddl_grants_shared_write(_O + "D:(A;;FA;;;" + _OTHER + ")", me=_ME), "SDDL: iný používateľ s FA = zdieľané")
+check(_rp.sddl_grants_shared_write(_O + "D:(A;;0x1301bf;;;" + _DOM_USERS + ")", me=_ME), "SDDL: Domain Users s modify = zdieľané")
+check(_rp.sddl_grants_shared_write(_O + "D:(A;;FA;;;AU)", me=_ME) and _rp.sddl_grants_shared_write(_O + "D:(A;;GW;;;WD)", me=_ME)
+      and _rp.sddl_grants_shared_write(_O + "D:(A;;GA;;;BU)", me=_ME) and _rp.sddl_grants_shared_write(_O + "D:(A;;FW;;;IU)", me=_ME), "SDDL: Authenticated Users/Everyone/Users/Interactive")
+check(_rp.sddl_grants_shared_write(_O + "D:(A;;FA;;;" + _OTHER + ")", me=_OTHER) is False, "SDDL: ACE pre mňa samého je dôveryhodná")
+check(not _rp.sddl_grants_shared_write("O:" + _ME + "D:(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;" + _ME + ")", me=_ME), "SDDL: vlastník aj plné práva len ja, SYSTEM a správcovia = dôveryhodné")
+check(_rp.sddl_grants_shared_write("O:" + _OTHER + "D:(A;;FA;;;SY)(A;;FA;;;BA)", me=_ME), "SDDL: vlastník je iný používateľ = zdieľané")
+check(_rp.sddl_grants_shared_write("D:(A;;FA;;;SY)", me=_ME), "SDDL: bez vlastníka v údaji = zdieľané (nečitateľné)")
+check(not _rp.sddl_grants_shared_write(_O + "D:PAI(A;OICIIO;GA;;;CO)(A;OICIIO;GA;;;AU)(A;;FA;;;SY)", me=_ME), "SDDL: ACE len na dedenie (IO), aj CREATOR OWNER, sa na objekt nevzťahuje")
+check(not _rp.sddl_grants_shared_write("O:S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464D:PAI(A;;0x1301bf;;;S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464)(A;;0x1200a9;;;BU)(A;;0x1200a9;;;AC)", me=_ME),
+      "SDDL: System32 – vlastník TrustedInstaller, Users len čítajú = dôveryhodné")
+check(not _rp.sddl_grants_shared_write(_O + "D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)", me=_ME), "SDDL: len čítanie pre Users")
+check(not _rp.sddl_grants_shared_write(_O + "D:(A;;0x120089;;;AU)(A;;0x100;;;WD)", me=_ME), "SDDL: čítanie a zápis atribútov (0x100) nie je nebezpečný zápis")
+check(_rp.sddl_grants_shared_write(_O + "D:(A;;0x10;;;WD)", me=_ME) and _rp.sddl_grants_shared_write(_O + "D:(A;;0x40000;;;" + _OTHER + ")", me=_ME)
+      and _rp.sddl_grants_shared_write(_O + "D:(A;;WO;;;WD)", me=_ME) and _rp.sddl_grants_shared_write(_O + "D:(A;;SD;;;WD)", me=_ME), "SDDL: zápis EA, WRITE_DAC, WRITE_OWNER, delete")
+check(_rp.sddl_grants_shared_write(_O + "D:(A;;0x40;;;WD)", me=_ME) and not _rp.sddl_grants_shared_write(_O + "D:(A;;0x40;;;WD)", _rp._FILE_WRITE_BITS, _ME),
+      "SDDL: zmazanie potomka sa počíta len pri priečinku")
+check(_rp.sddl_grants_shared_write(None) and _rp.sddl_grants_shared_write("O:BAG:SY"), "SDDL: nečitateľné alebo bez DACL = zdieľané")
+check(_rp.sddl_grants_shared_write(_O + "D:(D;;FA;;;WD)(A;;FA;;;S-1-5-11)", me=_ME), "SDDL: zamietacie ACE sa ignorujú, povoľovacie platí")
+check(_rp.normalize_sid("sy") == "S-1-5-18" and _rp.normalize_sid("BA") == "S-1-5-32-544" and _rp.normalize_sid("S-1-5-18") == "S-1-5-18", "SID: aliasy sa zjednotia")
+check(_rp._rights_mask("FA") == 0x1F01FF and _rp._rights_mask("FW") == 0x120116 and _rp._rights_mask("FR") == 0x120089 and _rp._rights_mask("FX") == 0x1200A0
+      and _rp._rights_mask("GW") == 0x40000000 and _rp._rights_mask("WD") == 0x40000 and _rp._rights_mask("DT") == 0x40 and _rp._rights_mask("CC") == 0x1
+      and _rp._rights_mask("LC") == 0x4 and _rp._rights_mask("SD") == 0x10000, "SDDL: tabuľka písmenových práv")
+_good = lambda p: "O:BAD:(A;;FA;;;SY)(A;;FA;;;BA)"   # noqa: E731
+_bad_parent = lambda p: "O:BAD:(A;;FA;;;SY)(A;;FA;;;WD)" if p == "/w/loose" else "O:BAD:(A;;FA;;;SY)"   # noqa: E731
+check(_rp.windows_shared_writable("/w/loose/t.exe", sddl_of=_good, me=_ME) is False and _rp.windows_shared_writable("/w/loose/t.exe", sddl_of=_bad_parent, me=_ME) is True,
+      "ACL: súbor aj každý nadradený priečinok")
+_owner_parent = lambda p: "O:" + _OTHER + "D:(A;;FA;;;SY)" if p == "/w" else "O:BAD:(A;;FA;;;SY)"   # noqa: E731
+check(_rp.windows_shared_writable("/w/loose/t.exe", sddl_of=_owner_parent, me=_ME) is True, "ACL: vlastník nadradeného priečinka je iný používateľ = zdieľané")
+# Spojenia a odkazy na pôvodnej ceste (injektovateľné čítanie atribútov a pravidla)
+check(_rp.windows_reparse_shared("/w/junc/t.exe", attributes_of=lambda p: 0x400 if p == "/w/junc" else 0, shared_of=lambda p: p == "/w/junc") is True, "spojenie v zdieľanom priečinku = zdieľané")
+check(_rp.windows_reparse_shared("/w/junc/t.exe", attributes_of=lambda p: 0x400 if p == "/w/junc" else 0, shared_of=lambda p: False) is False, "spojenie v bezpečnom priečinku nevadí")
+check(_rp.windows_reparse_shared("/w/junc/t.exe", attributes_of=lambda p: 0, shared_of=lambda p: True) is False, "bez bodov opätovného spracovania sa nič nepýta")
+
 # Windows: skúšky ACL a pravidiel pre vlastnú cestu (spúšťajú sa len na Windowse)
 if sys.platform == "win32":
     import subprocess as _sp
@@ -723,16 +764,11 @@ if sys.platform == "win32":
         check(_rp.tool_path_problem("ffmpeg", "\\\\?\\UNC\\server\\share\\ffmpeg.exe") == _rp.R_NETWORK, "Windows: \\\\?\\UNC sa odmietne ako sieť")
         check(_rp.tool_path_problem("ffmpeg", "\\\\?\\" + str(_exe)) in (None, _rp.R_SHARED) , "Windows: \\\\?\\C:\\… sa normalizuje")
         check(_rp.tool_path_problem("ffmpeg", "ffmpeg.exe") == _rp.R_RELATIVE, "Windows: relatívna cesta")
-        _sddl_users = "D:PAI(A;;FA;;;SY)(A;OICIID;0x1301bf;;;AU)(A;OICIID;FA;;;BA)"
-        check(_rp.sddl_grants_shared_write(_sddl_users), "SDDL: Authenticated Users s hex maskou modify = zdieľané")
-        check(_rp.sddl_grants_shared_write("D:(A;;GW;;;WD)") and _rp.sddl_grants_shared_write("D:(A;;GA;;;BU)") and _rp.sddl_grants_shared_write("D:(A;;FW;;;IU)"), "SDDL: písmenové práva")
-        check(not _rp.sddl_grants_shared_write("D:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;BU)"), "SDDL: len čítanie pre Users a plné práva správcov = nie zdieľané")
-        check(not _rp.sddl_grants_shared_write("D:(A;OICIIO;GA;;;AU)"), "SDDL: ACE len na dedenie (IO) sa na objekt nevzťahuje")
-        check(_rp.sddl_grants_shared_write(None) and _rp.sddl_grants_shared_write("O:BAG:SY"), "SDDL: nečitateľné alebo bez DACL = zdieľané")
-        check(_rp.windows_shared_writable(str(_exe), sddl_of=lambda p: "D:(A;;FA;;;SY)(A;;0x1200a9;;;BU)") is False
-              and _rp.windows_shared_writable(str(_exe), sddl_of=lambda p: "D:(A;;FA;;;SY)" if p == str(_exe) else "D:(A;;FA;;;WD)") is True, "ACL: súbor aj každý nadradený priečinok")
         _sddl = _rp._windows_sddl(str(_exe))
-        check(isinstance(_sddl, str) and "D:" in _sddl, f"skutočné ACL sa prečíta: {_sddl}")
+        check(isinstance(_sddl, str) and "D:" in _sddl and "O:" in _sddl, f"skutočné ACL a vlastník sa prečítajú: {_sddl}")
+        _my = _rp._current_sid()
+        print("  moje SID:", _my)
+        check(bool(_my) and _my.startswith("S-1-5-"), "Windows: SID prihláseného používateľa sa zistí cez token")
         print("  ACL scratch:", _sddl)
         # Scratch leží v profile (tam sa ACL nečíta), preto sa tu profil „vypne“, aby sa skúšalo pravidlo pre cesty mimo neho (napr. D:\\tools)
         _real_trusted = _rp._windows_trusted
@@ -755,6 +791,35 @@ if sys.platform == "win32":
             _rp._acl_cache.clear()
             check(_rp.custom_tool("ffmpeg") is None and _rp.custom_status("ffmpeg")[1] == _rp.R_SHARED, "Windows: nepotvrdená zdieľaná cesta (obyčajný reťazec) sa nepoužije")
             _rp.set_settings_reader(lambda key: None)
+            # Druhý lokálny účet (štandardný používateľ rsctest): priečinok, do ktorého môže zapisovať, je zdieľaný
+            _sp.run(["icacls", str(_w), "/remove", "*S-1-5-11"], capture_output=True)
+            _rp._acl_cache.clear()
+            check(_rp.windows_shared_writable(str(_exe)) is False, "Windows: po odobratí Authenticated Users je priečinok znova nezdieľaný")
+            _granted = _sp.run(["icacls", str(_w), "/grant", "rsctest:(OI)(CI)(M)"], capture_output=True, text=True)
+            print("  icacls rsctest:", _granted.stdout.strip().splitlines()[-1:] or _granted.stderr.strip())
+            if _granted.returncode == 0:
+                print("  ACL po grant rsctest:", _rp._windows_sddl(str(_w)))
+                check(_rp.windows_shared_writable(str(_exe)) is True and _rp.tool_path_problem("ffmpeg", str(_exe)) == _rp.R_SHARED, "Windows: priečinok zapisovateľný pre druhý lokálny účet (rsctest) je zdieľaný")
+                _sp.run(["icacls", str(_w), "/remove", "rsctest"], capture_output=True)
+            # Spojenie (junction): vykoná sa skutočná cesta; spojenie v priečinku, kam môže zapisovať iný, sa pýta
+            _target = _w / "real"
+            _target.mkdir()
+            (_target / "ffmpeg.exe").write_bytes(b"MZ")
+            _loose = _w / "loose"
+            _loose.mkdir()
+            _sp.run(["icacls", str(_loose), "/grant", "*S-1-5-11:(OI)(CI)(M)"], capture_output=True)
+            _junction = _loose / "bin"
+            _made = _sp.run(["cmd", "/c", "mklink", "/J", str(_junction), str(_target)], capture_output=True, text=True)
+            check(_made.returncode == 0 and _rp._file_attributes(str(_junction)) & _rp.REPARSE_ATTRIBUTE != 0, "Windows: spojenie (mklink /J) sa pozná ako bod opätovného spracovania")
+            _via = str(_junction / "ffmpeg.exe")
+            _rp._acl_cache.clear()
+            check(_rp.windows_reparse_shared(_via) is True, "Windows: spojenie v priečinku zapisovateľnom pre iných = zdieľané")
+            check(_rp.tool_path_problem("ffmpeg", _via) == _rp.R_SHARED, "Windows: cesta cez spojenie v zdieľanom priečinku sa pýta")
+            _rp.set_settings_reader(lambda key: _tp_json.dumps({"ffmpeg": {"path": _via, "shared": True}}))
+            _rp._acl_cache.clear()
+            check(_rp.custom_tool("ffmpeg") == os.path.realpath(_via) and "bin" not in os.path.basename(os.path.dirname(os.path.realpath(_via))), "Windows: vykoná sa skutočná (overená) cesta, nie cesta cez spojenie")
+            _rp.set_settings_reader(lambda key: None)
+            _sp.run(["cmd", "/c", "rmdir", str(_junction)], capture_output=True)
         finally:
             _rp._windows_trusted = _real_trusted
         _public = r"C:\Users\Public\x.exe"

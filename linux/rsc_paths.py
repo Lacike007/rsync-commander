@@ -313,21 +313,54 @@ R_UNTRUSTED = "súbor alebo jeho priečinok nie je dôveryhodný (musí patriť 
 HOPS = 40
 
 
-def _private_group(gid: int, me: int) -> bool:
-    """Linux: moja vlastná skupina (používateľ-súkromná skupina z umask 002): je to moja primárna skupina, nikto iný v nej nie je ani ju
-    nemá ako primárnu. Ak sa to nedá zistiť (bez modulov pwd/grp, chyba), nie je súkromná."""
-    if ON_WINDOWS:
+IS_MAC = sys.platform == "darwin"   # testy ho prepisujú
+
+
+def _read_local(path: str) -> str | None:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read(2_000_000)
+    except OSError:
+        return None
+
+
+def _private_group(gid: int, me: int, passwd: str | None = None, group: str | None = None) -> bool:
+    """Linux: moja vlastná skupina (používateľ-súkromná skupina z umask 002). Vyžaduje sa POZITÍVNY dôkaz z LOKÁLNYCH súborov
+    (/etc/passwd, /etc/group): môj riadok v passwd má túto skupinu ako primárnu, riadok skupiny s týmto gid sa volá rovnako ako ja
+    a nemá iných členov, a žiadny iný riadok v passwd ju nemá ako primárnu. Účty z adresárovej služby (LDAP/SSSD/AD) sa pri
+    `pwd.getpwall()` nemusia vypísať, takže „nikoho iného som nenašiel“ nič nedokazuje – ak účet alebo skupina nie sú v lokálnych
+    súboroch, skupina nie je súkromná. Na macOS súkromné skupiny neexistujú (staff je spoločná), tam nikdy. `passwd`/`group` = obsah
+    súborov (pre testy)."""
+    if ON_WINDOWS or IS_MAC:
         return False
     try:
-        import grp
-        import pwd
-        mine = pwd.getpwuid(me)
-        if mine.pw_gid != gid or set(grp.getgrgid(gid).gr_mem) - {mine.pw_name}:
+        passwd = _read_local("/etc/passwd") if passwd is None else passwd
+        group = _read_local("/etc/group") if group is None else group
+        if passwd is None or group is None:
             return False
-        for count, entry in enumerate(pwd.getpwall()):
-            if count > 20000 or (entry.pw_gid == gid and entry.pw_uid != me):
+        mine = None
+        for line in passwd.splitlines():
+            fields = line.split(":")
+            if len(fields) < 4 or line.startswith("#") or not fields[2].isdigit() or not fields[3].isdigit():
+                continue
+            if int(fields[3]) == gid and int(fields[2]) != me:
                 return False
-        return True
+            if int(fields[2]) == me:
+                if mine is not None:
+                    return False   # dva riadky pre mňa: nejasné
+                mine = fields
+        if mine is None or int(mine[3]) != gid:
+            return False
+        found = False
+        for line in group.splitlines():
+            fields = line.split(":")
+            if len(fields) < 4 or line.startswith("#") or not fields[2].isdigit() or int(fields[2]) != gid:
+                continue
+            members = {name for name in fields[3].strip().split(",") if name}
+            if found or fields[0] != mine[0] or members - {mine[0]}:
+                return False
+            found = True
+        return found
     except Exception:  # noqa: BLE001 – nejasné = nie je súkromná
         return False
 
@@ -633,45 +666,118 @@ no_owner_detector = [_default_no_owner]   # testy ho nahrádzajú
 
 
 # --- Windows: ACL bez pywin32 (ctypes + SDDL) -------------------------------------------------------------------------
-_SHARED_SIDS = frozenset({"WD", "AU", "BU", "IU", "S-1-1-0", "S-1-5-11", "S-1-5-32-545", "S-1-5-4"})   # Everyone, Authenticated Users, Users, Interactive
-_LETTER_RIGHTS = {"FA": 0x1F01FF, "FW": 0x120116, "GA": 0x10000000, "GW": 0x40000000, "SD": 0x10000, "WD": 0x40000, "WO": 0x80000, "DC": 0x40,
-                  "CC": 0x4, "DT": 0x40}
-# Čo na samotnom súbore a v jeho priečinku znamená „zapisovať“: zápis dát, pripojenie, zmazanie potomka, zmazanie, zmena práv/vlastníka, GENERIC_*.
-_WRITE_BITS = 0x2 | 0x4 | 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000
-# Pri nadradených priečinkoch len to, čím sa dá priečinok vymeniť (zápis nového súboru či podpriečinka existujúci nenahradí).
-_REPLACE_BITS = 0x40 | 0x10000 | 0x40000 | 0x80000 | 0x40000000 | 0x10000000
+TRUSTED_INSTALLER = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464"
+# Dobre známe skratky SDDL → úplné SID (porovnáva sa vždy v úplnom tvare).
+_SID_ALIASES = {"SY": "S-1-5-18", "BA": "S-1-5-32-544", "CO": "S-1-3-0", "OW": "S-1-3-4", "WD": "S-1-1-0", "AU": "S-1-5-11",
+                "BU": "S-1-5-32-545", "IU": "S-1-5-4", "NU": "S-1-5-2", "AN": "S-1-5-7", "LS": "S-1-5-19", "NS": "S-1-5-20",
+                "PU": "S-1-5-32-547", "BG": "S-1-5-32-546", "SU": "S-1-5-6", "RC": "S-1-5-12",
+                "CG": "S-1-3-1", "SO": "S-1-5-32-549", "AC": "S-1-15-2-1", "LU": "S-1-5-32-559", "DU": "S-1-5-32-555", "RD": "S-1-5-32-555"}
+_BASE_TRUSTED = frozenset({"S-1-5-18", "S-1-5-32-544", TRUSTED_INSTALLER, "S-1-3-0", "S-1-3-4"})   # SYSTEM, Administrators, TrustedInstaller, CREATOR OWNER, OWNER RIGHTS
+_RIGHT_CODES = {"CC": 0x1, "DC": 0x2, "LC": 0x4, "SW": 0x8, "RP": 0x10, "WP": 0x20, "DT": 0x40, "LO": 0x80, "CR": 0x100, "SD": 0x10000,
+                "RC": 0x20000, "WD": 0x40000, "WO": 0x80000, "GA": 0x10000000, "GX": 0x20000000, "GW": 0x40000000, "GR": 0x80000000,
+                "FA": 0x1F01FF, "FR": 0x120089, "FW": 0x120116, "FX": 0x1200A0}
+_GENERIC = 0x40000000 | 0x10000000
+# Zápis do súboru: zápis dát (0x2), pripojenie (0x4), zápis rozšírených atribútov (0x10), zmazanie, zmena práv, zmena vlastníka, GENERIC_WRITE/ALL.
+# (Zápis atribútov 0x100 nie je nebezpečný, preto tam nie je.)
+_FILE_WRITE_BITS = 0x2 | 0x4 | 0x10 | 0x10000 | 0x40000 | 0x80000 | _GENERIC
+_DIR_WRITE_BITS = _FILE_WRITE_BITS | 0x40   # priečinok navyše: zmazanie potomka
+_WRITE_BITS = _DIR_WRITE_BITS               # (staré meno)
+# Pri nadradených priečinkoch len to, čím sa dá priečinok alebo súbor v ňom vymeniť (nový súbor či podpriečinok existujúci nenahradí).
+_REPLACE_BITS = 0x40 | 0x10000 | 0x40000 | 0x80000 | _GENERIC
+
+_current_sid_cache: list = []
+
+
+def normalize_sid(sid: str) -> str:
+    sid = sid.strip().upper()
+    return _SID_ALIASES.get(sid, sid)
 
 
 def _rights_mask(text: str) -> int:
     text = text.strip()
-    if text[:2].lower() == "0x" or text.isdigit():
-        return int(text, 0)
+    if text[:2].lower() == "0x":
+        return int(text, 16)
+    if text.isdigit():
+        return int(text)
     mask = 0
     for index in range(0, len(text) - 1, 2):
-        mask |= _LETTER_RIGHTS.get(text[index:index + 2], 0)
+        mask |= _RIGHT_CODES.get(text[index:index + 2].upper(), 0)
     return mask
 
 
-def sddl_grants_shared_write(sddl: str | None, bits: int = _WRITE_BITS) -> bool:
-    """Dá SDDL zápis skupinám Everyone / Authenticated Users / Users / Interactive? Žiadny DACL (NULL) = všetkým; nečitateľné = áno
-    (radšej sa opýtať). ACE „len dedí“ (IO) sa na samotný objekt nevzťahuje. Zamietacie ACE sa ignorujú (konzervatívne)."""
+def _current_sid() -> str | None:
+    """SID prihláseného používateľa (token procesu) – len Windows; None, ak sa nedá zistiť."""
+    if _current_sid_cache:
+        return _current_sid_cache[0]
+    try:
+        import ctypes
+        from ctypes import wintypes
+        advapi = ctypes.WinDLL("advapi32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)  # type: ignore[attr-defined]
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel.LocalFree.argtypes = [ctypes.c_void_p]
+        kernel.LocalFree.restype = ctypes.c_void_p
+        advapi.OpenProcessToken.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(ctypes.c_void_p)]
+        advapi.OpenProcessToken.restype = wintypes.BOOL
+        advapi.GetTokenInformation.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)]
+        advapi.GetTokenInformation.restype = wintypes.BOOL
+        advapi.ConvertSidToStringSidW.argtypes = [ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+        advapi.ConvertSidToStringSidW.restype = wintypes.BOOL
+        token = ctypes.c_void_p()
+        if not advapi.OpenProcessToken(kernel.GetCurrentProcess(), 0x8, ctypes.byref(token)):   # TOKEN_QUERY
+            return None
+        try:
+            size = wintypes.DWORD(0)
+            advapi.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))   # TokenUser
+            buffer = ctypes.create_string_buffer(size.value)
+            if not advapi.GetTokenInformation(token, 1, buffer, size, ctypes.byref(size)):
+                return None
+            sid_pointer = ctypes.c_void_p.from_buffer(buffer).value
+            text = ctypes.c_void_p()
+            if not sid_pointer or not advapi.ConvertSidToStringSidW(sid_pointer, ctypes.byref(text)):
+                return None
+            try:
+                _current_sid_cache.append(normalize_sid(ctypes.wstring_at(text.value)))
+            finally:
+                kernel.LocalFree(text)
+        finally:
+            kernel.CloseHandle(token)
+    except (AttributeError, OSError, ValueError):
+        return None
+    return _current_sid_cache[0] if _current_sid_cache else None
+
+
+def sddl_grants_shared_write(sddl: str | None, bits: int = _DIR_WRITE_BITS, me: str | None = None, check_owner: bool = True) -> bool:
+    """Povoľovací zoznam: je objekt zapisovateľný aj pre niekoho iného než SYSTEM, Administrators, TrustedInstaller, mňa (`me` = moje SID)
+    a CREATOR OWNER? Takýmto „iným“ je akékoľvek ďalšie SID (iný používateľ, vlastná skupina, Domain Users, Everyone, Users…), ktoré má
+    povoľovacie ACE s právami zo `bits`. Vlastník objektu musí byť tiež z dôveryhodnej množiny. NULL DACL = všetci; nečitateľné
+    alebo bez DACL = áno (radšej sa opýtať). ACE „len dedí“ (IO) sa na samotný objekt nevzťahuje. Zamietacie ACE sa ignorujú
+    (konzervatívne)."""
     if sddl is None:
         return True
     start = sddl.find("D:")
     if start < 0:
         return True
+    trusted = set(_BASE_TRUSTED)
+    if me:
+        trusted.add(normalize_sid(me))
+    if check_owner:
+        found = re.match(r"O:(S-[0-9-]+|[A-Z]{2})", sddl)
+        if not found or normalize_sid(found.group(1)) not in trusted:
+            return True
     for body in re.findall(r"\(([^()]*)\)", sddl[start:]):
         fields = body.split(";")
         flags = [fields[1][i:i + 2] for i in range(0, len(fields[1]), 2)] if len(fields) > 1 else []
         if len(fields) < 6 or fields[0] not in ("A", "OA") or "IO" in flags:
             continue
-        if fields[5].strip() in _SHARED_SIDS and _rights_mask(fields[2]) & bits:
+        if normalize_sid(fields[5]) not in trusted and _rights_mask(fields[2]) & bits:
             return True
     return False
 
 
 def _windows_sddl(path: str) -> str | None:
-    """DACL súboru alebo priečinka ako SDDL; None = nedá sa prečítať (volajúci to berie ako „zdieľané“)."""
+    """Vlastník a DACL súboru alebo priečinka ako SDDL; None = nedá sa prečítať (volajúci to berie ako „zdieľané“)."""
     try:
         import ctypes
         from ctypes import wintypes
@@ -686,11 +792,12 @@ def _windows_sddl(path: str) -> str | None:
                                                                                 ctypes.POINTER(ctypes.c_void_p), ctypes.c_void_p]
         advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW.restype = wintypes.BOOL
         descriptor = ctypes.c_void_p()
-        if advapi.GetNamedSecurityInfoW(path, 1, 4, None, None, None, None, ctypes.byref(descriptor)) != 0:   # SE_FILE_OBJECT, DACL_SECURITY_INFORMATION
+        info = 1 | 4   # OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION
+        if advapi.GetNamedSecurityInfoW(path, 1, info, None, None, None, None, ctypes.byref(descriptor)) != 0:   # SE_FILE_OBJECT
             return None
         try:
             text = ctypes.c_void_p()
-            if not advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, 4, ctypes.byref(text), None):
+            if not advapi.ConvertSecurityDescriptorToStringSecurityDescriptorW(descriptor, 1, info, ctypes.byref(text), None):
                 return None
             try:
                 return ctypes.wstring_at(text.value)
@@ -702,22 +809,54 @@ def _windows_sddl(path: str) -> str | None:
         return None
 
 
-def windows_shared_writable(real: str, sddl_of=None) -> bool:
-    """Môže do súboru, jeho priečinka (zápis) alebo do niektorého nadradeného priečinka (výmena) zapisovať aj niekto iný ako správca
-    (Everyone, Authenticated Users, Users, Interactive)? Nečitateľné ACL = áno."""
+def windows_shared_writable(real: str, sddl_of=None, me: str | None = None) -> bool:
+    """Môže do súboru, jeho priečinka (zápis) alebo do niektorého nadradeného priečinka (výmena) zapisovať aj niekto iný než SYSTEM,
+    správcovia, TrustedInstaller a ja – a patrí súbor aj každý nadradený priečinok týmto dôveryhodným? Nečitateľné ACL = áno."""
     read = sddl_of or _windows_sddl
-    if sddl_grants_shared_write(read(real)):
+    me = me if me is not None else (_current_sid() if sddl_of is None else None)
+    if sddl_of is None and me is None:
+        return True   # nepoznám svoje SID: radšej sa opýtať
+    if sddl_grants_shared_write(read(real), _FILE_WRITE_BITS, me):
         return True
     folder = os.path.dirname(real)
     first = True
     while folder:
-        if sddl_grants_shared_write(read(folder), _WRITE_BITS if first else _REPLACE_BITS):
+        if sddl_grants_shared_write(read(folder), _DIR_WRITE_BITS if first else _REPLACE_BITS, me):
             return True
         first = False
         parent = os.path.dirname(folder)
         if parent == folder:
             break
         folder = parent
+    return False
+
+
+REPARSE_ATTRIBUTE = 0x400
+
+
+def _file_attributes(path: str) -> int:
+    try:
+        return getattr(os.lstat(path), "st_file_attributes", 0)
+    except OSError:
+        return 0
+
+
+def windows_reparse_shared(path: str, attributes_of=None, shared_of=None) -> bool:
+    """Leží na pôvodnej ceste (pred realpath) spojenie (junction) alebo symbolický odkaz v priečinku, kde ho môže niekto iný
+    prepísať? Každý článok sa skontroluje samostatne; pre každý bod opätovného spracovania sa skúša ACL odkazu aj jeho priečinka."""
+    attributes_of = attributes_of or _file_attributes
+    shared_of = shared_of or windows_shared_writable
+    chain = []
+    current = path
+    while current:
+        chain.append(current)
+        parent = os.path.dirname(current)
+        if parent == current:
+            break
+        current = parent
+    for part in reversed(chain):
+        if attributes_of(part) & REPARSE_ATTRIBUTE and shared_of(part):
+            return True
     return False
 
 
@@ -730,9 +869,12 @@ def _windows_own_problem(path: str, accepted: bool) -> Problem | None:
             return problem_of(R_NETWORK)
         if _drive_type(os.path.splitdrive(candidate)[0]) != 3:
             return problem_of(R_FIXED)
-    if _windows_trusted(real):
-        return None
     if accepted:
+        return None
+    # Spojenia a odkazy na pôvodnej ceste: vykoná sa vždy skutočná (overená) cesta, ale ak ich niekto iný môže prepísať, pýta sa to tiež.
+    if windows_reparse_shared(path) and not _windows_trusted(path):
+        return problem_of(R_SHARED)
+    if _windows_trusted(real):
         return None
     return problem_of(R_SHARED) if windows_shared_writable(real) else None
 
@@ -814,7 +956,8 @@ def custom_status(tool: str, uid: int | None = None) -> tuple[str | None, Proble
         if ON_WINDOWS and key in _acl_cache and time.monotonic() - _acl_cache[key][0] < 5:   # ACL sa nečíta pri každom hľadaní
             return _acl_cache[key][1]
         reason = tool_path_problem(tool, chosen[0], uid, chosen[1])
-        result = (None, reason) if reason else (chosen[0], None)
+        # Windows: vykoná sa tá istá skutočná cesta, ktorá sa overila (spojenie/odkaz v priečinku sa po overení už nedá prepísať na iný cieľ).
+        result = (None, reason) if reason else (os.path.realpath(chosen[0]) if ON_WINDOWS else chosen[0], None)
         if ON_WINDOWS:
             _acl_cache[key] = (time.monotonic(), result)
         return result

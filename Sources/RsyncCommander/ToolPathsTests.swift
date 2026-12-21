@@ -98,6 +98,15 @@ extension ToolPaths {
         noOwnerDetector = { defaultNoOwner($0) }
         check("whisper-cli neprijme meno whisper", names["whisper-cli"]?.contains("whisper") == false
               && problem(tool: "whisper-cli", path: make("wh", "whisper")) == L("názov súboru nezodpovedá programu") && problem(tool: "whisper-cli", path: make("wh", "whisper-cli")) == nil)
+        let pw = "root:x:0:0:r:/root:/bin/sh\nanna:x:1000:1000:A:/home/anna:/bin/sh\nbob:x:1001:1001:B:/home/bob:/bin/sh\n"
+        let gr = "root:x:0:\nanna:x:1000:\nbob:x:1001:\n"
+        check("súkromná skupina: pozitívny dôkaz z lokálnych súborov", privateGroup(1000, 1000, passwd: pw, group: gr, mac: false))
+        check("skupina s ďalším členom nie je súkromná", !privateGroup(1000, 1000, passwd: pw, group: "anna:x:1000:bob\n", mac: false))
+        check("iný používateľ s touto primárnou skupinou", !privateGroup(1000, 1000, passwd: pw + "carol:x:1002:1000::/h:/bin/sh\n", group: gr, mac: false))
+        check("skupina s iným menom nie je súkromná", !privateGroup(1000, 1000, passwd: pw, group: "users:x:1000:\n", mac: false))
+        check("účet mimo lokálnych súborov (adresárová služba) nie je súkromný", !privateGroup(1000, 1000, passwd: "root:x:0:0:r:/root:/bin/sh\n", group: gr, mac: false))
+        check("skupina mimo lokálnych súborov nie je súkromná", !privateGroup(1000, 1000, passwd: pw, group: "root:x:0:\n", mac: false))
+        check("macOS: súkromné skupiny neexistujú", !privateGroup(1000, 1000, passwd: pw, group: gr, mac: true))
         check("cudzie uid nie je súkromná skupina", !privateGroup(getgid(), getuid() + 4321))
 
         // Použitie v hľadaní programov
