@@ -53,8 +53,8 @@ struct CastStatus: Equatable {
         if let v = number(body["volume"]), v >= 0, v <= 100 { s.volume = Int(v.rounded()) }
         if let m = body["muted"] as? Bool { s.muted = m }
         s.device = FileInfo.clean((body["device"] as? String) ?? "")
-        s.error = FileInfo.clean((body["error"] as? String) ?? "", limit: 200)
-        s.hint = FileInfo.clean((body["hint"] as? String) ?? "", limit: 300)
+        s.error = FileInfo.clean((body["error"] as? String) ?? "", limit: 300)
+        s.hint = FileInfo.clean((body["hint"] as? String) ?? "", limit: 700)
         s.isFinal = (body["final"] as? Bool) == true
         return s
     }

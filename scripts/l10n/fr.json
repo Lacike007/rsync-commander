@@ -2698,5 +2698,19 @@
  "Jazyky: všetky z ponuky": "Langues : toutes celles de la liste",
  "Jazyky: nie sú známe (preklad sa nezakazuje)": "Langues : inconnues (la traduction n’est pas bloquée)",
  "Presný názov si overte v knižnici Ollamy (ollama.com/library); appka ho nevymýšľa.": "Vérifiez le nom exact dans la bibliothèque d’Ollama (ollama.com/library) ; l’app ne l’invente pas.",
- "Jazyky:": "Langues :"
+ "Jazyky:": "Langues :",
+ "priamo": "directement",
+ "po prevode": "après conversion",
+ "po prevode kontajnera a zvuku": "après conversion du conteneur et de l’audio",
+ "po prevode na H.264 (%@)": "après conversion en H.264 (%@)",
+ "najviac 1920 bodov na šírku": "1920 pixels de large au maximum",
+ "Farby môžu byť menej presné: ffmpeg nemá filter zscale.": "Les couleurs peuvent être moins précises : ffmpeg n’a pas le filtre zscale.",
+ "Farby HDR sa nedajú správne previesť, obraz môže byť bledý: ffmpeg nemá potrebné filtre.": "Les couleurs HDR ne peuvent pas être converties correctement, l’image peut paraître pâle : il manque des filtres à ffmpeg.",
+ "Skúšam rýchlosť prevodu…": "Test de la vitesse de conversion…",
+ "Prevod je pomalší ako prehrávanie, obraz sa môže zasekávať.": "La conversion est plus lente que la lecture, l’image peut saccader.",
+ "Skúšané: %@.": "Essayé : %@.",
+ "Skúste iný súbor alebo iné zariadenie. Podrobnosti sú v logu: %@": "Essayez un autre fichier ou un autre appareil. Détails dans le journal : %@",
+ "Skúste zapnúť „Previesť pre TV“, iný súbor alebo iné zariadenie. Podrobnosti sú v logu: %@": "Essayez d’activer « Convertir pour la TV », un autre fichier ou un autre appareil. Détails dans le journal : %@",
+ "Zariadenie súbor odmietlo (%@).": "L’appareil a refusé le fichier (%@).",
+ "žiadna odpoveď": "pas de réponse"
 }

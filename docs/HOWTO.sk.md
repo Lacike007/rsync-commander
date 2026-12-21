@@ -1206,6 +1206,16 @@ Funguje s televízormi a projektormi, ktoré rozumejú DLNA/UPnP, a s Chromecast
 
 Systém sa môže opýtať na povolenie prichádzajúcich spojení (Mac: pre Python; Windows: pre aplikáciu). Povoľte ho, inak si TV súbor nevie vziať. Na Macu si posielanie vyžaduje Python 3 (`brew install python` alebo `xcode-select --install`).
 
+### Čo robí „Previesť pre TV“ pri Chromecaste
+
+Chromecast prehrá oveľa menej než DLNA televízor, preto aplikácia prevedie to, čo neprehrá. Prevedený obraz je vždy **H.264 High, 8-bit, najviac 1920×1080** (menšie videá sa nezväčšujú, 4K filmy sa zmenšia; nad 60 snímok za sekundu sa frekvencia obmedzí, pri 4K zdroji na 30) so zvukom **AAC stereo**; vyžaduje ffmpeg. 4K HDR film (HDR10, Dolby Vision, HLG) sa zmení na bežný SDR obraz (BT.709). Modely Chromecastu, o ktorých vieme, že zvládnu 4K (Ultra, Google TV), môžu dostať súbor H.264/HEVC v MP4 bez zmeny, ale prevedené súbory sú vždy bezpečné 1080p a neznámy model sa berie ako obyčajný Chromecast. Aplikácia najprv zmeria rýchlosť; ak by prevod bol pomalší než prehrávanie, zvolí rýchlejšie nastavenie (na Macu aj hardvérový kodér) a povie to v stavovom riadku. Ak ffmpegu chýba filter `zscale`, môžu byť farby HDR filmov o niečo menej presné (stavový riadok to povie). Posiela sa prvá zvuková stopa; titulky sa do obrazu nevypaľujú.
+
+Ak zariadenie súbor odmietne, okno ukáže „Zariadenie súbor odmietlo“, čo sa skúšalo a čo robiť. Textový log každého posielania (zariadenie, názov súboru, rozhodnutie s argumentmi ffmpegu, zmeny stavu, chyby; nikdy adresy s tokenom) sa ukladá, jeden súbor na posielanie, ostáva posledných 20:
+
+- Mac: `~/Library/Logs/RsyncCommander/cast/`
+- Linux: `~/.local/state/rsynccommander/logs/cast/`
+- Windows: `%LOCALAPPDATA%\Rsync Commander\Logs\cast\`
+
 ### Projektor bez siete
 
 - **(a) Vlastná Wi-Fi alebo hotspot Wi-Fi Direct projektora:** pripojte k nemu počítač. Počítač môže stratiť internet, ak nie je zároveň na kábli.
