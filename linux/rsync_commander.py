@@ -21621,7 +21621,7 @@ def translate_tools() -> list[dict]:
         wait = T("zisťujem…")
         return [{"name": "Ollama", "purpose": T("program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)"),
                  "found": wait, "hint": "", "bulk": False},
-                {"name": T("Prekladový model"), "purpose": T("preklad súborov bez internetu"), "found": wait, "hint": "", "bulk": False}]
+                {"name": T("Prekladový model"), "purpose": T("preklad súborov bez internetu; %s") % wait, "found": wait, "hint": "", "bulk": False}]
     running = status.get("state") != "not_running"
     found = None
     if program:

@@ -6761,8 +6761,11 @@ try:
     _real_now, _real_ver = rc.translate_status_now, rc.translate_version_now
     _main_thread = threading.current_thread()
 
+    _hold = threading.Event()
+
     def _no_main_thread(real):
         def guard(*args, **kwargs):
+            _hold.wait(10)   # stav sa zistí až po kontrole „zisťujem…“
             check(threading.current_thread() is not _main_thread, "preklad: zisťovanie stavu Ollamy beží mimo hlavného vlákna")
             return real(*args, **kwargs)
         return guard
@@ -6771,6 +6774,7 @@ try:
     try:
         _unknown = {t["name"]: t for t in rc.translate_tools()}
         check(_unknown["Ollama"]["found"] == rc.T("zisťujem…") and rc.translate_checking(), "preklad: Pomocné nástroje ukážu „zisťujem…“ a nečakajú")
+        _hold.set()
         check(wait(lambda: not rc.translate_checking(), 20), "preklad: stav sa zistil na pozadí")
     finally:
         rc.translate_status_now, rc.translate_version_now = _real_now, _real_ver
