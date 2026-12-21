@@ -469,6 +469,19 @@ def safe_cwd() -> str:
 
 # --- vyhľadanie rclone --------------------------------------------------------------------------------------------------
 
+ADMIN_GID = 80   # macOS: skupina „admin“ – jej členovia sú správcovia (smú sudo), takže zápis pre ňu nie je zápis „cudzieho“
+
+
+def _group_write_ok(info: os.stat_result, uid: int) -> bool:
+    """Zápis pre skupinu sa prijme pri root-vlastnenom priečinku (napr. /usr/local/bin root:admin 775) a na macOS aj pri mojom
+    priečinku skupiny admin (bežný Homebrew na Apple Silicon: /opt/homebrew/bin ja:admin 775). Inak nie."""
+    if not info.st_mode & 0o020:
+        return True
+    if info.st_uid == 0:
+        return True
+    return sys.platform == "darwin" and info.st_uid == uid and info.st_gid == ADMIN_GID
+
+
 def _dir_trusted(folder: str, uid: int) -> bool:
     """Priečinok patrí rootovi alebo mne a nikto iný (skupina, ostatní) doň nezapíše; výnimka: root-vlastnený priečinok s
     právom zápisu pre skupinu (napr. /usr/local/bin root:admin 775), ak do neho nezapisujú ostatní."""
@@ -478,7 +491,7 @@ def _dir_trusted(folder: str, uid: int) -> bool:
         return False
     if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid) or info.st_mode & 0o002:
         return False
-    return not (info.st_mode & 0o020 and info.st_uid != 0)
+    return _group_write_ok(info, uid)
 
 
 def _ancestors_trusted(folder: str, uid: int) -> bool:
@@ -494,7 +507,7 @@ def _ancestors_trusted(folder: str, uid: int) -> bool:
             return False
         if info.st_mode & 0o002 and not (info.st_mode & 0o1000 and info.st_uid == 0):
             return False
-        if info.st_mode & 0o020 and info.st_uid != 0:
+        if not _group_write_ok(info, uid):
             return False
         parent = os.path.dirname(current)
         if parent == current:

@@ -673,6 +673,18 @@ if sys.platform != "win32":
         os.chmod(good, mode)
         check(not rc._usable(str(binary)) and rc.find_rclone(str(good)) is None, f"priečinok zapisovateľný {what} sa odmietne")
     os.chmod(good, 0o755)
+    # macOS, bežný Homebrew na Apple Silicon: priečinok ja:admin 775 (členovia admin sú správcovia) sa prijme; iná skupina nie
+    if sys.platform == "darwin" and rc.ADMIN_GID in os.getgroups():
+        before = os.stat(good).st_gid
+        other = next((g for g in os.getgroups() if g not in (rc.ADMIN_GID, 0)), None)
+        os.chown(good, -1, rc.ADMIN_GID)
+        os.chmod(good, 0o775)
+        check(rc._usable(str(binary)), "macOS: môj priečinok skupiny admin so zápisom pre skupinu (Homebrew) sa prijme")
+        if other is not None:
+            os.chown(good, -1, other)
+            check(not rc._usable(str(binary)), "macOS: môj priečinok inej skupiny so zápisom pre skupinu sa odmietne")
+        os.chown(good, -1, before)
+        os.chmod(good, 0o755)
     # odkaz v voľnom priečinku na dobrý program: odkaz sa dá vymeniť, preto sa odmietne
     loose = base / "trust" / "loose"
     loose.mkdir()
