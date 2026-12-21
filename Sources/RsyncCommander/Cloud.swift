@@ -55,6 +55,8 @@ struct CloudQuestion: Equatable {
     var defaultValue: String
     var exclusive: Bool
     var options: [Option]
+    /// Heslo alebo kód: okno ho pýta v poli, ktoré skrýva znaky (a bez predvolenej hodnoty).
+    var secret = false
 }
 
 struct CloudVerify: Equatable {
@@ -144,12 +146,16 @@ enum CloudEvent: Equatable {
             return .status(parseStatus(body))
         case "listing":
             var entries: [CloudEntry] = []
-            for case let item as [String: Any] in ((body["entries"] as? [Any]) ?? []).prefix(250_000) {
-                guard let entryName = item["name"] as? String, !CloudAddress.badEntryName(entryName) else { continue }
+            let raw = (body["entries"] as? [Any]) ?? []
+            var capped = raw.count > Cloud.displayLimit
+            var bad = 0
+            for case let item as [String: Any] in raw {
+                guard let entryName = item["name"] as? String, !CloudAddress.badEntryName(entryName) else { bad += 1; continue }
+                if entries.count >= Cloud.displayLimit { capped = true; break }
                 let isDir = bool(item["dir"]) == true
                 entries.append(CloudEntry(name: entryName, isDir: isDir, size: isDir ? nil : bytes(item["size"]), modified: parseTime(item["mtime"])))
             }
-            return .listing(id: id, entries: entries, skipped: int(body["skipped"]) ?? 0, truncated: bool(body["truncated"]) == true)
+            return .listing(id: id, entries: entries, skipped: (int(body["skipped"]) ?? 0) + bad, truncated: capped || bool(body["truncated"]) == true)
         case "done":
             let op = (body["op"] as? String) ?? ""
             return .done(id: id, op: ["mkdir", "rename", "delete", "add", "remove"].contains(op) ? op : "")
@@ -185,8 +191,8 @@ enum CloudEvent: Equatable {
             return .question(id: id, CloudQuestion(
                 qid: qid, name: CloudAddress.display((body["name"] as? String) ?? "", limit: 80),
                 text: CloudAddress.display((body["text"] as? String) ?? "", limit: 600), type: CloudAddress.display((body["type"] as? String) ?? "", limit: 20),
-                defaultValue: rawDefault.count <= 300 && !CloudAddress.hasControl(rawDefault) ? rawDefault : "",
-                exclusive: bool(body["exclusive"]) == true, options: options))
+                defaultValue: bool(body["secret"]) != true && rawDefault.count <= 300 && !CloudAddress.hasControl(rawDefault) ? rawDefault : "",
+                exclusive: bool(body["exclusive"]) == true, options: options, secret: bool(body["secret"]) == true))
         case "error":
             return .error(CloudAddress.display((body["message"] as? String) ?? "", limit: 300))
         default:
@@ -200,6 +206,10 @@ enum Cloud {
     /// Služby jadra (rsc_cloud.SERVICES); zhodu s Pythonom kontroluje --cloud-selftest.
     static let knownServices: [String] = ["s3", "onedrive", "dropbox", "drive", "protondrive"]
     static let s3Providers = ["AWS", "Ceph", "Cloudflare", "DigitalOcean", "Minio", "Wasabi", "Other"]
+    /// Najviac toľko položiek jedného priečinka sa v paneli ukáže (zvyšok sa nezobrazí a povie sa to); väčší výpis by zamrazil okno.
+    static let displayLimit = 30_000
+    /// Len pre --cloud-selftest.
+    nonisolated(unsafe) static var lastPrepareOnMainThread: Bool?
     /// Pevný odkaz na Google Cloud Console (len https).
     static let googleConsole = "https://console.cloud.google.com/apis/credentials"
 
@@ -240,6 +250,39 @@ enum Cloud {
         return nil
     }
 
+    /// Priami potomkovia procesu (pgrep -P); prázdne, keď sa nedá zistiť.
+    static func children(of pid: Int32) -> [Int32] {
+        guard pid > 0 else { return [] }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        task.arguments = ["-P", String(pid)]
+        let pipe = Pipe()
+        task.standardOutput = pipe
+        task.standardError = FileHandle.nullDevice
+        guard (try? task.run()) != nil else { return [] }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        task.waitUntilExit()
+        return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline).compactMap { Int32($0) }
+    }
+
+    /// Po zabití jadra zabije aj jeho rclone, ak ešte beží (a stále je to rclone: číslo procesu sa medzitým mohlo uvoľniť).
+    static func killLeftovers(_ pids: [Int32]) {
+        for pid in pids where kill(pid, 0) == 0 {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/bin/ps")
+            task.arguments = ["-p", String(pid), "-o", "comm="]
+            let pipe = Pipe()
+            task.standardOutput = pipe
+            task.standardError = FileHandle.nullDevice
+            guard (try? task.run()) != nil else { continue }
+            let name = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            task.waitUntilExit()
+            guard (name as NSString).lastPathComponent == "rclone" else { continue }
+            kill(-pid, SIGKILL)
+            kill(pid, SIGKILL)
+        }
+    }
+
     static func size(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 
     /// Stavy overenia jednotlivých položiek na (stav, veta): verified | size_only | mismatch | error | none.
@@ -252,9 +295,12 @@ enum Cloud {
     }
 
     /// Poznámka pod panelom: koľko položiek sa nezobrazilo a či je výpis skrátený.
-    static func listingNote(skipped: Int, truncated: Bool) -> String {
+    static func listingNote(skipped: Int, truncated: Bool, shown: Int = 0) -> String {
         var note = skipped > 0 ? L("\(skipped) položiek s nevhodným názvom sa nezobrazilo") : ""
-        if truncated { note += (note.isEmpty ? "" : " · ") + L("výpis je skrátený") }
+        if truncated {
+            let text = shown >= displayLimit ? L("zobrazených prvých \(displayLimit)") : L("výpis je skrátený")
+            note += (note.isEmpty ? "" : " · ") + text
+        }
         return note
     }
 }
@@ -289,8 +335,13 @@ final class CloudConnection {
         client.extraEnvironment = ["RSYNCCOMMANDER_LANG": Lang.current].merging(Self.testEnvironment) { _, test in test }
         client.dropEnvironment = ["RSCC_CLOUD_PASS"]
         client.maxLine = 64 << 20   // výpis veľkého priečinka je jeden riadok
-        client.onRaw = { [weak self] name, body in
-            if let event = CloudEvent.from(name, body) { self?.onEvent?(event) }
+        // Veľký výpis (stovky tisíc položiek) sa overuje a čistí mimo hlavného vlákna: okno nezamrzne.
+        client.prepare = { name, body in
+            Cloud.lastPrepareOnMainThread = Thread.isMainThread   // len pre --cloud-selftest: príprava beží mimo hlavného vlákna
+            return CloudEvent.from(name, body)
+        }
+        client.onPrepared = { [weak self] value in
+            if let event = value as? CloudEvent { self?.onEvent?(event) }
         }
         client.onExit = { [weak self] in self?.onExit?() }
         client.onOverflow = { [weak self] in self?.onOverflow?() }
@@ -305,7 +356,9 @@ final class CloudConnection {
     /// Slušný koniec: požiada jadro o koniec; ak do sekundy nevyšlo, zabije ho.
     func close() { client.stop() }
     /// Pri ukončení appky: SIGTERM, jadro zruší prácu a zastaví rclone (počká na neho), až potom SIGKILL.
-    func killNow(wait: TimeInterval = 14) { client.killNow(wait: wait) }
+    func killNow(wait: TimeInterval = 3) { client.killNow(wait: wait) }
+    /// Priami potomkovia jadra (rclone beží v samostatnej relácii, takže skupina jadra ho nezahŕňa).
+    func childProcessIDs() -> [Int32] { Cloud.children(of: client.processID) }
     var isRunning: Bool { client.isRunning }
     var processID: Int32 { client.processID }
 }
@@ -346,6 +399,7 @@ final class CloudController {
     private var nextID = 1
     private var cache: (time: Date, status: CloudStatus)?
     private var refreshing = false
+    private var refreshGeneration = 0
     private var statusWaiters: [(CloudStatus) -> Void] = []
     private(set) var transfer: TransferRun?
 
@@ -466,6 +520,8 @@ final class CloudController {
         statusWaiters.append(done)
         guard !refreshing else { return }
         refreshing = true
+        refreshGeneration += 1
+        let generation = refreshGeneration
         func finish(_ status: CloudStatus) {
             guard refreshing else { return }
             refreshing = false
@@ -499,7 +555,8 @@ final class CloudController {
         }
         self.connection?.send(["cmd": "status"])
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
-            guard let self, self.refreshing else { return }
+            // Časovač patrí k TOMUTO obnoveniu: starý časovač už skončeného obnovenia nesmie predčasne ukončiť nasledujúce.
+            guard let self, self.refreshing, self.refreshGeneration == generation else { return }
             self.handlers[0] = nil
             finish(failure(L("Jadro cloudu neodpovedalo včas.")))
         }
@@ -623,8 +680,23 @@ final class CloudController {
     var hasTransfer: Bool { transfer?.task.isActive == true }
 
     /// Pri ukončení appky: jadro dostane SIGTERM a čas na zastavenie rclone (žiadny osirelý rclone).
+    static var quitWait: TimeInterval = 3   // (var len pre --cloud-selftest)
+
     func shutdownForQuit() {
-        connection?.killNow()
+        guard let connection else { return }
+        let children = connection.childProcessIDs()   // rclone pod jadrom: pred SIGTERM, kým jadro ešte žije
+        connection.killNow(wait: Self.quitWait)        // hlavné vlákno nečaká dlhšie (jadro by čakalo na rclone až 14 s)
+        Cloud.killLeftovers(children)
+    }
+
+    /// Jadro sa nedá donútiť k odpovedi (napr. visí rclone): zabije sa a ďalšia požiadavka spustí nové. Čakajúce požiadavky
+    /// dostanú `disconnected`.
+    func restartHelper() {
+        let old = connection
+        let children = old?.childProcessIDs() ?? []
+        connectionLost(L("Jadro cloudu bolo zastavené."))
+        old?.killNow(wait: 1.5)
+        Cloud.killLeftovers(children)
     }
 
     final class TransferRun {

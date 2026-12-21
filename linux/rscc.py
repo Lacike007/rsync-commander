@@ -5588,7 +5588,7 @@ def cloud_instance(rclone: str | None = None):
     return engine.Cloud(data_dir() / "cloud", keystore, rclone), engine
 
 
-def cloud_split(text: str, names: set[str]) -> tuple[str, str] | None:
+def cloud_split(text: str, names: set[str], ambiguous_local: bool = False) -> tuple[str, str] | None:
     """„cloud://MENO/cesta“ alebo „MENO:cesta“. Druhý tvar je cloud len ak MENO je nastavený zdroj; inak je to miestna cesta
     (miestny súbor s takým menom: ./meno:x). Zlá adresa „cloud://…“ sa nikdy nebere ako miestna cesta (UsageError)."""
     if is_cloud_address(text):
@@ -5600,6 +5600,8 @@ def cloud_split(text: str, names: set[str]) -> tuple[str, str] | None:
         return name, path
     match = re.fullmatch(r"([A-Za-z0-9_][A-Za-z0-9_-]{1,31}):(.*)", text, re.S)
     if match and match.group(1) in names:
+        if ambiguous_local and os.path.lexists(text):   # „MENO:x“ je zároveň miestna položka: nehádať (mohlo by to nahrať/zmazať inam)
+            raise UsageError(T("Tento príkaz je dvojznačný: „%s“ je zároveň miestna položka. Použite cloud://MENO/cesta alebo ./%s.") % (safe(text), safe(text)))
         return match.group(1), match.group(2)
     return None
 
@@ -5692,7 +5694,7 @@ def cmd_cloud_main(args: list[str]) -> int:
         if action == "copy":
             if len(positional) != 2:
                 raise UsageError(T("cloud copy: práve jedna strana musí byť v cloude (MENO:cesta) a druhá miestna cesta."))
-            src, dst = cloud_split(positional[0], names), cloud_split(positional[1], names)
+            src, dst = cloud_split(positional[0], names, True), cloud_split(positional[1], names, True)
             if (src is None) == (dst is None):
                 raise UsageError(T("cloud copy: práve jedna strana musí byť v cloude (MENO:cesta) a druhá miestna cesta."))
             direction = "up" if dst else "down"
@@ -5788,6 +5790,11 @@ def cloud_ask(question: dict) -> str | None:
     if not is_terminal(sys.stdin):
         return default
     print(T("Otázka: %s") % safe(question.get("text") or question.get("name", "")), file=sys.stderr)
+    if question.get("secret"):   # heslo alebo kód: bez ozveny
+        try:
+            return getpass.getpass(T("Tajný údaj: "))
+        except EOFError:
+            return None
     options = question.get("options", [])
     for number, item in enumerate(options, 1):
         print(T("  %d) %s") % (number, safe(item["value"] + (" – " + item["help"] if item.get("help") else ""))), file=sys.stderr)
@@ -5871,10 +5878,12 @@ class CloudServe(CastServe):
         self.jobs: dict[int, threading.Event] = {}
         self.answers: dict[int, queue.Queue] = {}
         self.question_counter = 0
+        self.internal_ids = 0
         self.transfer_busy = False
         self.guard = threading.Lock()
         self.threads: set[threading.Thread] = set()
 
+    MAX_JOBS = 8           # najviac toľko úloh naraz (výpisy dvoch panelov, prenos, about, prihlásenie …)
     SHUTDOWN_WAIT = 12.0   # najviac toľko sekúnd sa čaká na zastavenie rclone (SIGTERM skupine, po 5 s SIGKILL)
 
     def shutdown(self) -> None:
@@ -5901,7 +5910,8 @@ class CloudServe(CastServe):
                 box = self.answers.get(self.job_id(request))
             value = request.get("value")
             if box is not None and isinstance(value, str) and isinstance(request.get("qid"), int):
-                box.put((request["qid"], value))
+                with contextlib.suppress(queue.Full):   # fronta odpovedí je obmedzená (zahlcovanie)
+                    box.put_nowait((request["qid"], value))
             return False
         if cmd == "stop":
             with self.guard:
@@ -5916,7 +5926,25 @@ class CloudServe(CastServe):
         if action is None:
             self.error(T("Neznámy príkaz: %s") % cmd[:40])
             return False
-        number = self.job_id(request)
+        raw_id = request.get("id")
+        valid_id = isinstance(raw_id, int) and not isinstance(raw_id, bool) and 1 <= raw_id < 1 << 31
+        if not valid_id and cmd != "status":   # úloha bez čísla by sa nedala ani zrušiť, ani priradiť k odpovedi
+            self.error(T("Neplatné alebo už použité číslo požiadavky."))
+            return False
+        with self.guard:
+            if valid_id and raw_id in self.jobs:
+                duplicate = True
+            else:
+                duplicate = False
+                self.internal_ids += 1
+            number = raw_id if valid_id else -self.internal_ids   # `status` bez čísla dostane vnútorné (záporné)
+            too_many = len(self.jobs) >= self.MAX_JOBS
+        if duplicate:
+            self.error(T("Neplatné alebo už použité číslo požiadavky."))   # nikdy „failed“ s cudzím číslom: patrí už bežiacej úlohe
+            return False
+        if too_many:
+            self.emit({"event": "failed", "id": number if valid_id else 0, "cancelled": False, "message": T("Príliš veľa úloh naraz.")})
+            return False
         cancel = threading.Event()
         thread = threading.Thread(target=self.run_job, args=(cmd, action, request, number, cancel), daemon=True)
         with self.guard:
@@ -6011,11 +6039,12 @@ class CloudServe(CastServe):
         self.cloud.check_version()
         if service == "s3":
             self.cloud.add_s3(name, self.text(request, "provider", 40), self.text(request, "access_key", 300), self.text(request, "secret_key", 300),
-                              self.text(request, "endpoint", 300), self.text(request, "region", 64))
+                              self.text(request, "endpoint", 300), self.text(request, "region", 64), cancel=cancel)
         elif service == "protondrive":
-            self.cloud.add_login(name, service, self.text(request, "user", 300), self.text(request, "password", 600), self.text(request, "two_factor", 16))
+            self.cloud.add_login(name, service, self.text(request, "user", 300), self.text(request, "password", 600), self.text(request, "two_factor", 16),
+                                    cancel=cancel)
         else:
-            box: queue.Queue = queue.Queue()
+            box: queue.Queue = queue.Queue(maxsize=16)
             with self.guard:
                 self.answers[number] = box
 

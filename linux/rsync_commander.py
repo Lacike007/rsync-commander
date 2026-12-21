@@ -2440,6 +2440,14 @@ def local_path(path: str) -> str:
     return os.path.normpath(path) if ON_WINDOWS and not is_remote(path) and not is_cloud(path) else path
 
 
+def cloud_remote_of(path: str) -> str | None:
+    """Meno úložiska z adresy cloud://MENO/… (alebo None); na rozpoznanie vstupu do iného úložiska."""
+    try:
+        return rsc_cloud.parse_address(path)[0]
+    except rsc_cloud.CloudError:
+        return None
+
+
 def is_cloud(path) -> bool:
     """Adresa v cloudovom úložisku (cloud://MENO/cesta). Nie je to ani server (ssh), ani miestna cesta: nikdy nejde do rsyncu,
     ssh ani do lokálnych funkcií systému súborov."""
@@ -6438,7 +6446,7 @@ class Pane(QWidget):
                                                                   and os.path.isdir(os.path.expanduser(raw))) else raw.strip()
             if not is_remote(target):
                 target = os.path.normpath(os.path.expanduser(target)) if target else str(Path.home())
-        self.cloud_entering = is_cloud(target) and not is_cloud(self.path)
+        self.cloud_entering = is_cloud(target) and (not is_cloud(self.path) or cloud_remote_of(target) != cloud_remote_of(self.path))
         if not is_cloud(target):
             self._cloud_abort()
         tab = self.tabs[self.tab_index]
@@ -23117,9 +23125,9 @@ class CloudAddDialog(QDialog):
             try:
                 cloud = rsc_cloudui.ready()
                 if service == "s3":
-                    cloud.add_s3(name, values["provider"], values["access_key"], values["secret_key"], values["endpoint"], values["region"])
+                    cloud.add_s3(name, values["provider"], values["access_key"], values["secret_key"], values["endpoint"], values["region"], cancel=cancel)
                 elif service == "protondrive":
-                    cloud.add_login(name, service, values["user"], values["password"], values["two_factor"])
+                    cloud.add_login(name, service, values["user"], values["password"], values["two_factor"], cancel=cancel)
                 else:
                     cloud.add_oauth(name, service, values.get("client_id", ""), values.get("client_secret", ""),
                                     on_url=lambda url: self.authUrl.emit(url, ON_WINDOWS), cancel=cancel, ask=bridge.ask)
@@ -23133,15 +23141,38 @@ class CloudAddDialog(QDialog):
                 self.addFinished.emit(error, cancelled)
         threading.Thread(target=work, daemon=True).start()
 
+    STOP_TIMEOUT_MS = 10_000   # tak dlho sa po „Zastaviť“ čaká na odpoveď jadra; potom sa okno zavrie samo
+
     def stop(self) -> None:
         self.cancel.set()
         self.stop_button.setEnabled(False)
         self.progress_label.setText(T("Ruším…"))
+        QTimer.singleShot(self.STOP_TIMEOUT_MS, self._stop_timeout)
+
+    def _stop_timeout(self) -> None:
+        """Jadro po zrušení neodpovedalo (rclone visí): okno sa zavrie samo. Práca beží vo vlákne démona a jej rclone dostal zrušenie
+        (zabitie skupiny procesov); ďalšie pridanie si vytvorí nové."""
+        if not self.running:
+            return
+        self.running = False
+        self.bridge = None
+        self._wipe()
+        super().reject()
+
+    def _wipe(self) -> None:
+        """Polia s tajomstvom sa vyprázdnia vždy, aj pri Zrušiť a zatvorení okna."""
+        for field in (self.s3_secret, self.oauth_secret, self.google_secret, self.proton_password, self.proton_2fa):
+            field.clear()
+
+    def done(self, result: int) -> None:
+        self._wipe()
+        super().done(result)
 
     def reject(self) -> None:
         if self.running:
             self.stop()
             return
+        self._wipe()
         super().reject()
 
     def closeEvent(self, event) -> None:  # noqa: N802
@@ -23149,6 +23180,7 @@ class CloudAddDialog(QDialog):
             self.stop()
             event.ignore()
             return
+        self._wipe()
         super().closeEvent(event)
 
     def _auth_url(self, url: str, rclone_opens: bool) -> None:
@@ -23185,7 +23217,10 @@ class CloudAddDialog(QDialog):
             if ok:
                 answer = next((options[i]["value"] for i, label in enumerate(labels) if label == choice), choice)
         else:
-            value, ok = QInputDialog.getText(self, title, text, text=question.get("default") or "")
+            # otázka na heslo alebo kód: pole, ktoré písmená skrýva (a nemá predvolenú hodnotu)
+            secret = question.get("secret") is True
+            value, ok = QInputDialog.getText(self, title, text, QLineEdit.EchoMode.Password if secret else QLineEdit.EchoMode.Normal,
+                                             "" if secret else (question.get("default") or ""))
             if ok:
                 answer = value
         if answer is None:
@@ -24037,6 +24072,8 @@ class MainWindow(QMainWindow):
 
     def tftp(self) -> None:
         """TFTP: označený súbor do zariadenia (switch, router …) alebo súbor zo zariadenia do priečinka panela."""
+        if self.cloud_blocked():
+            return
         pane = self.active
         if pane.remote or pane.archive or not pane.path:
             self.warn(T("TFTP pracuje s priečinkom na tomto počítači"), T("Otvorte v paneli priečinok na disku."))
@@ -24065,7 +24102,8 @@ class MainWindow(QMainWindow):
     def serial_console(self) -> None:
         """Sériová konzola switcha a pod. cez USB kábel; záznam relácie ide do lokálneho priečinka aktívneho panela."""
         pane = self.active
-        dialog = SerialConsoleDialog(self, None if pane.remote or pane.archive or not pane.path else pane.path)
+        # v cloude nie je miestny priečinok pre záznam relácie (ako na macOS): okno sa otvorí bez neho, cloud://… sa nikdy nepoužije ako cesta
+        dialog = SerialConsoleDialog(self, None if pane.remote or pane.archive or is_cloud(pane.path) or not pane.path else pane.path)
         self.serial_dialog = dialog
         dialog.exec()
 
@@ -24191,7 +24229,8 @@ class MainWindow(QMainWindow):
             self.open_settings("aiapi")
             return
         other_pane = self.passive
-        other = None if other_pane.remote or other_pane.archive or other_pane.is_virtual or not other_pane.path else other_pane.path
+        other = (None if other_pane.remote or other_pane.archive or other_pane.is_virtual or is_cloud(other_pane.path) or not other_pane.path
+                 else other_pane.path)   # cloud nie je cieľ „skopírovať do druhého panela“ z návrhu AI (súbory by odišli do cloudu)
         dialog = AIPlanDialog(self, selection, other)
         dialog.changed.connect(lambda: [each.reload() for each in (self.left, self.right) if each.plain])
         if other is not None:
@@ -26039,6 +26078,8 @@ class MainWindow(QMainWindow):
         def work() -> None:
             try:
                 result = rsc_cloudui.status()
+            except rsc_cloud.CloudError as problem:
+                result = {"info": None, "remotes": [], "message": str(problem) or "?"}
             except Exception as problem:  # noqa: BLE001 – nikdy nezhodí okno
                 result = {"info": None, "remotes": [], "message": type(problem).__name__}
             with contextlib.suppress(RuntimeError):
@@ -26048,7 +26089,10 @@ class MainWindow(QMainWindow):
     def _cloud_status_ready(self, result: dict) -> None:
         self.status("")
         info = result.get("info")
-        if not info or not info["found"] or info["too_old"]:
+        if not info:   # stav sa nepodarilo zistiť: skutočný dôvod (nie „rclone nie je nainštalovaný“)
+            self.warn(T("Cloudové úložisko"), rsc_cloudui.display_text(result.get("message") or "?", 600))
+            return
+        if not info["found"] or info["too_old"]:
             self.cloud_missing(info)
             return
         CloudStoragesDialog(self, result).exec()
@@ -26178,6 +26222,12 @@ class MainWindow(QMainWindow):
             pane.reload()
         self._cloud_async(work, done)
 
+    cloud_checking = False
+
+    def cloud_transfer_busy(self) -> bool:
+        """Beží prenos s cloudom, alebo sa práve kontroluje cieľ ďalšieho (jeden prenos naraz)."""
+        return self.cloud_checking or any(t.active and t.kind == "cloud" for t in self.transfers.media_tasks)
+
     def cloud_transfer(self, mode: str, sources: list[str], destination: str) -> None:
         """F5 a ťahanie medzi cloudom a miestnym panelom (oba smery). Všetko ostatné sa odmietne vetou: presun, zrkadlenie,
         cloud ↔ cloud, cloud ↔ server, archívy."""
@@ -26188,7 +26238,7 @@ class MainWindow(QMainWindow):
         if mode in ("mirror", "verify"):
             self.warn(title, refusals.mirror())
             return
-        if any(t.active and t.kind == "cloud" for t in self.transfers.media_tasks):
+        if self.cloud_transfer_busy():
             self.warn(title, T("Prenos do cloudu alebo z cloudu už beží. Počkajte, kým skončí, alebo ho zrušte v okne Prenosy."))
             return
         clash = same_names(sources)
@@ -26239,6 +26289,7 @@ class MainWindow(QMainWindow):
             return
         direction = "up" if up else "down"
         self.status(T("Kontrolujem cieľ…"))
+        self.cloud_checking = True   # miesto je zabraté už počas kontroly cieľa na pozadí (dva F5 za sebou)
 
         def check() -> None:
             existing, error = [], ""
@@ -26256,6 +26307,10 @@ class MainWindow(QMainWindow):
                          error: str) -> None:
         """Po kontrole cieľa: existujúce položky sa nikdy neprepíšu potichu – opýta sa (prepísať / preskočiť / zrušiť)."""
         self.status("")
+        self.cloud_checking = False
+        if self.cloud_transfer_busy():   # medzitým mohol začať iný prenos (kontrola cieľa je asynchrónna)
+            self.warn(T("Cloud"), T("Prenos do cloudu alebo z cloudu už beží. Počkajte, kým skončí, alebo ho zrušte v okne Prenosy."))
+            return
         if error:
             self.warn(T("Cloud"), rsc_cloudui.display_text(error, 600))
             return

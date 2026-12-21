@@ -247,6 +247,10 @@ final class CloudAddDialog: NSObject {
     private let choice = NSPopUpButton()
     private let comboChoice = NSComboBox()
     private let questionText = NSTextField(string: "")
+    private let questionSecret = NSSecureTextField(string: "")   // otázka na heslo alebo kód: znaky sa skrývajú
+    private var timedOut = false
+    /// Po „Zastaviť“ sa tak dlho čaká na odpoveď jadra; potom sa okno zavrie samo a jadro sa zabije (spustí sa nové pri ďalšom použití).
+    static var stopTimeout: TimeInterval = 10
     private let questionOK = NSButton(title: "OK", target: nil, action: nil)
 
     private var formBox = NSStackView()
@@ -344,8 +348,8 @@ final class CloudAddDialog: NSObject {
         questionOK.target = self
         questionOK.action = #selector(questionAnswered)
         questionOK.keyEquivalent = "\r"
-        for control in [choice, comboChoice, questionText] as [NSView] { control.translatesAutoresizingMaskIntoConstraints = false; control.widthAnchor.constraint(equalToConstant: 360).isActive = true }
-        questionBox = NSStackView(views: [questionLabel, choice, comboChoice, questionText, questionOK])
+        for control in [choice, comboChoice, questionText, questionSecret] as [NSView] { control.translatesAutoresizingMaskIntoConstraints = false; control.widthAnchor.constraint(equalToConstant: 360).isActive = true }
+        questionBox = NSStackView(views: [questionLabel, choice, comboChoice, questionText, questionSecret, questionOK])
         questionBox.orientation = .vertical
         questionBox.alignment = .leading
         questionBox.spacing = 10
@@ -387,7 +391,14 @@ final class CloudAddDialog: NSObject {
         window.beginSheet(panel) { _ in }
     }
 
+    /// Polia s tajomstvom sa vyprázdnia vždy: po odoslaní, pri Zrušiť, pri zavretí aj pri chybe.
+    private func wipeSecrets() {
+        for field in [s3Secret, oauthSecret, googleSecret, protonPassword, questionSecret] { field.stringValue = "" }
+        proton2FA.stringValue = ""
+    }
+
     private func end(added: Bool) {
+        wipeSecrets()
         session = nil
         running = false
         parent?.endSheet(panel)
@@ -506,11 +517,42 @@ final class CloudAddDialog: NSObject {
         questionBox.isHidden = true
         progressBox.isHidden = false
         resize()
+        scheduleStopTimeout()
     }
+
+    private var stopToken = 0
+
+    /// Jadro po zrušení neodpovedá (visí rclone): okno sa zavrie samo a jadro sa zabije.
+    private func scheduleStopTimeout() {
+        stopToken += 1
+        let token = stopToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.stopTimeout) { [weak self] in
+            guard let self, self.running, self.stopToken == token else { return }
+            self.timedOut = true
+            CloudController.shared.restartHelper()
+            self.progressBar.stopAnimation(nil)
+            self.end(added: false)
+        }
+    }
+
+    /// Len pre --cloud-selftest: viditeľné stavy okna bez zobrazenia.
+    var testState: (running: Bool, timedOut: Bool, secretsEmpty: Bool, questionSecretShown: Bool) {
+        (running, timedOut, [s3Secret, oauthSecret, googleSecret, protonPassword, questionSecret].allSatisfy { $0.stringValue.isEmpty },
+         !questionSecret.isHidden)
+    }
+    var testFields: (s3Secret: NSSecureTextField, questionSecret: NSSecureTextField, questionText: NSTextField) { (s3Secret, questionSecret, questionText) }
+    func testStart(body: [String: Any]) {
+        running = true
+        session = CloudController.shared.add(body, onAuthURL: { _, _ in }, onQuestion: { [weak self] in self?.ask($0) },
+                                             completion: { [weak self] error, cancelled in self?.finish(error: error, cancelled: cancelled) })
+    }
+    func testStop() { stopTapped() }
+    func testClose() { closeTapped() }
+    func testAsk(_ question: CloudQuestion) { running = true; ask(question) }
 
     @objc private func closeTapped() {
         if running { stopTapped(); return }
-        end(added: false)
+        end(added: false)   // end() vyprázdni polia s tajomstvom
     }
 
     private func authURL(_ url: String, rcloneOpens: Bool) {
@@ -539,6 +581,8 @@ final class CloudAddDialog: NSObject {
         choice.isHidden = true
         comboChoice.isHidden = true
         questionText.isHidden = true
+        questionSecret.isHidden = true
+        questionSecret.stringValue = ""
         let labels = question.options.map { $0.value + ($0.help.isEmpty ? "" : " – " + $0.help) }
         if !question.options.isEmpty {
             let current = question.options.firstIndex { $0.value == question.defaultValue } ?? 0
@@ -553,6 +597,8 @@ final class CloudAddDialog: NSObject {
                 comboChoice.selectItem(at: current)
                 comboChoice.isHidden = false
             }
+        } else if question.secret {
+            questionSecret.isHidden = false
         } else {
             questionText.stringValue = question.defaultValue
             questionText.isHidden = false
@@ -573,10 +619,13 @@ final class CloudAddDialog: NSObject {
                 let index = comboChoice.indexOfSelectedItem
                 answer = index >= 0 && question.options.indices.contains(index) ? question.options[index].value : comboChoice.stringValue
             }
+        } else if question.secret {
+            answer = questionSecret.stringValue
         } else {
             answer = questionText.stringValue
         }
         guard let answer else { return }
+        questionSecret.stringValue = ""
         pendingQuestion = nil
         session?.answer(qid: question.qid, value: answer)
         questionBox.isHidden = true
@@ -585,6 +634,7 @@ final class CloudAddDialog: NSObject {
     }
 
     private func finish(error: String?, cancelled: Bool) {
+        if timedOut { return }   // okno sa už zavrelo samo (jadro sa zabilo)
         progressBar.stopAnimation(nil)
         running = false
         session = nil

@@ -2770,5 +2770,15 @@
  "Označte v aktívnom paneli súbory alebo priečinky, ktoré chcete skopírovať.": "Seleccione en el panel activo los archivos o carpetas que quiere copiar.",
  "Zdroj „%@“ neexistuje na tomto počítači.": "El origen «%@» no existe en este equipo.",
  "Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku).": "La raíz del almacenamiento no se puede usar así (hace falta una ruta a un archivo o carpeta).",
- "Cieľový priečinok na tomto počítači neexistuje.": "La carpeta de destino no existe en este equipo."
+ "Cieľový priečinok na tomto počítači neexistuje.": "La carpeta de destino no existe en este equipo.",
+ "Názov „%@“ obsahuje „\\“, takýto súbor sa do cloudu nenahrá (cloud by ho čítal ako priečinok). Premenujte ho.": "El nombre «%@» contiene «\\», por lo que este archivo no se sube (la nube lo leería como una carpeta). Cámbiele el nombre.",
+ "Názov „%@“ sa na tomto počítači nedá uložiť (Windows takýto názov nepovoľuje). Premenujte ho v cloude.": "El nombre «%@» no se puede guardar en este equipo (Windows no permite un nombre así). Cámbiele el nombre en la nube.",
+ "Zmena len veľkosti písmen sa v tomto úložisku nerobí (nerozlišuje ich, položka by sa mohla stratiť). Zvoľte iný názov.": "En este almacenamiento no se cambia solo entre mayúsculas y minúsculas (no las distingue y el elemento podría perderse). Elija otro nombre.",
+ "Tento príkaz je dvojznačný: „%@“ je zároveň miestna položka. Použite cloud://MENO/cesta alebo ./%@.": "Este comando es ambiguo: «%@» es también un elemento local. Use cloud://NOMBRE/ruta o ./%@.",
+ "Neplatné alebo už použité číslo požiadavky.": "Número de solicitud no válido o ya utilizado.",
+ "Príliš veľa úloh naraz.": "Demasiadas tareas a la vez.",
+ "Jadro cloudu bolo zastavené.": "El motor de la nube se detuvo.",
+ "zobrazených prvých %@": "se muestran los primeros %@",
+ "Cloud sa do obľúbených nepridáva": "El almacenamiento en la nube no se añade a Favoritos",
+ "Otvorte ho cez položku Cloudové úložisko… v menu.": "Ábralo con el elemento de menú Almacenamiento en la nube…"
 }

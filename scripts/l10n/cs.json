@@ -2770,5 +2770,15 @@
  "Označte v aktívnom paneli súbory alebo priečinky, ktoré chcete skopírovať.": "V aktivním panelu označte soubory nebo složky, které chcete zkopírovat.",
  "Zdroj „%@“ neexistuje na tomto počítači.": "Zdroj „%@“ na tomto počítači neexistuje.",
  "Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku).": "Kořen úložiště takto použít nejde (je potřeba cesta k souboru nebo složce).",
- "Cieľový priečinok na tomto počítači neexistuje.": "Cílová složka na tomto počítači neexistuje."
+ "Cieľový priečinok na tomto počítači neexistuje.": "Cílová složka na tomto počítači neexistuje.",
+ "Názov „%@“ obsahuje „\\“, takýto súbor sa do cloudu nenahrá (cloud by ho čítal ako priečinok). Premenujte ho.": "Název „%@“ obsahuje „\\“, proto se tento soubor do cloudu nenahraje (cloud by ho četl jako složku). Přejmenujte ho.",
+ "Názov „%@“ sa na tomto počítači nedá uložiť (Windows takýto názov nepovoľuje). Premenujte ho v cloude.": "Název „%@“ nelze na tomto počítači uložit (Windows takový název nepovoluje). Přejmenujte ho v cloudu.",
+ "Zmena len veľkosti písmen sa v tomto úložisku nerobí (nerozlišuje ich, položka by sa mohla stratiť). Zvoľte iný názov.": "Změna jen velikosti písmen se v tomto úložišti neprovádí (nerozlišuje je, položka by se mohla ztratit). Zvolte jiný název.",
+ "Tento príkaz je dvojznačný: „%@“ je zároveň miestna položka. Použite cloud://MENO/cesta alebo ./%@.": "Tento příkaz je nejednoznačný: „%@“ je zároveň místní položka. Použijte cloud://JMÉNO/cesta nebo ./%@.",
+ "Neplatné alebo už použité číslo požiadavky.": "Neplatné nebo již použité číslo požadavku.",
+ "Príliš veľa úloh naraz.": "Příliš mnoho úloh najednou.",
+ "Jadro cloudu bolo zastavené.": "Jádro cloudu bylo zastaveno.",
+ "zobrazených prvých %@": "zobrazeno prvních %@",
+ "Cloud sa do obľúbených nepridáva": "Cloudové úložiště se do oblíbených nepřidává",
+ "Otvorte ho cez položku Cloudové úložisko… v menu.": "Otevřete ho položkou Cloudové úložiště… v menu."
 }

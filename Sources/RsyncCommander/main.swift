@@ -1618,7 +1618,7 @@ if (modeFlag("--cloud-selftest") != nil) {
                                           "skipped": -1, "truncated": "x"])
     if case .listing(let id, let entries, let skipped, let truncated)? = hostileList {
         check(id == 4 && entries.map(\.name) == ["ok.txt", "neg", "big", "dir", "bool"] && entries[0].size == 5 && entries[1].size == nil && entries[2].size == nil && entries[3].isDir && entries[3].size == nil && !entries[4].isDir
-              && skipped == 0 && !truncated, "udalosť listing: zlé názvy (.., lomka, riadiace, bidi), zlé typy a rozsahy sa zahodia")
+              && skipped == 6 && !truncated, "udalosť listing: zlé názvy (.., lomka, riadiace, bidi), zlé typy a rozsahy sa zahodia")
     } else { check(false, "udalosť listing sa nerozpoznala") }
     check(CloudEvent.from("progress", ["id": 1, "bytes": 99, "total": 10, "speed": 1e99, "eta": -3, "current": "a\u{0}b\u{202E}"]) == .progress(id: 1, bytes: 10, total: 10, speed: 1e13, eta: nil, current: "ab"), "udalosť progress: hotové najviac celkom, rýchlosť obmedzená")
     check(CloudEvent.from("progress", ["id": "x", "bytes": "y", "total": [1]]) == .progress(id: 0, bytes: 0, total: 0, speed: 0, eta: nil, current: ""), "udalosť progress: zlé typy")
@@ -1633,6 +1633,27 @@ if (modeFlag("--cloud-selftest") != nil) {
         check(q.qid == 7 && q.defaultValue == "" && q.exclusive && q.options == [.init(value: "ok", help: "h")], "udalosť question: hodnoty s riadiacimi znakmi alebo príliš dlhé sa vynechajú")
     } else { check(false, "udalosť question sa nerozpoznala") }
     check(CloudEvent.from("question", ["id": 1, "qid": "x"]) == nil, "udalosť question: bez čísla otázky sa zahodí")
+    // „\\“ v názve položky nesmie pomenovať iný objekt (a\\b ≠ a/b): odmietne sa v názve aj v ceste, položka sa započíta ako vynechaná.
+    check(CloudAddress.badEntryName("a\\b") && !CloudAddress.badEntryName("a b") && CloudAddress.cleanPath("a\\b") == nil && CloudAddress.cleanPath("a/b\\c") == nil
+          && CloudAddress.parse("cloud://mys3/a\\b") == nil && CloudAddress.format("mys3", "a\\b") == nil && CloudAddress.child("cloud://mys3/a", "x\\y") == nil
+          && CloudAddress.child("cloud://mys3/a", "x y") == "cloud://mys3/a/x y", "adresa: „\\“ v názve položky ani v ceste sa neprekladá na „/“")
+    if case .listing(_, let entries, let skipped, _)? = CloudEvent.from("listing", ["id": 1, "entries": [["name": "a\\b"], ["name": "ok"]], "skipped": 2]) {
+        check(entries.map(\.name) == ["ok"] && skipped == 3, "udalosť listing: položka s „\\“ sa započíta ako vynechaná")
+    } else { check(false, "udalosť listing s „\\“ sa nerozpoznala") }
+    if case .question(_, let secretQ)? = CloudEvent.from("question", ["id": 1, "qid": 8, "name": "2fa_code", "text": "Kód", "default": "zzz", "secret": true, "options": [["value": "x"]]]) {
+        check(secretQ.secret && secretQ.defaultValue == "", "udalosť question: tajná otázka je označená a bez predvolenej hodnoty")
+    } else { check(false, "tajná udalosť question sa nerozpoznala") }
+    let manyNames = (0..<(Cloud.displayLimit + 500)).map { ["name": "n\($0)", "dir": false, "size": $0] as [String: Any] }
+    if case .listing(_, let shownEntries, _, let cappedFlag)? = CloudEvent.from("listing", ["id": 1, "entries": manyNames]) {
+        check(shownEntries.count == Cloud.displayLimit && cappedFlag && Cloud.listingNote(skipped: 0, truncated: true, shown: shownEntries.count).contains("\(Cloud.displayLimit)"),
+              "udalosť listing: nad strop sa ukáže len prvých \(Cloud.displayLimit) a povie sa to")
+    } else { check(false, "obrovská udalosť listing sa nerozpoznala") }
+    check(CommanderWindowController.aiPlanTarget(path: "/tmp/x", isArchive: false, isVirtual: false, isRemote: false, isCloud: false) == "/tmp/x"
+          && CommanderWindowController.aiPlanTarget(path: "cloud://mys3/", isArchive: false, isVirtual: false, isRemote: false, isCloud: true) == nil
+          && CommanderWindowController.aiPlanTarget(path: "cloud://mys3/", isArchive: false, isVirtual: false, isRemote: false, isCloud: false) == nil
+          && CommanderWindowController.aiPlanTarget(path: "u@h:/x", isArchive: false, isVirtual: false, isRemote: true, isCloud: false) == nil,
+          "návrh AI: druhý panel v cloude (alebo na serveri) nie je cieľ „skopírovať do druhého panela“")
+    check(FavoritesTransfer.sanitized(.init(path: "cloud://mys3/x")) == nil && FavoritesTransfer.sanitized(.init(path: "CLOUD://mys3/")) == nil, "import obľúbených: cloud:// sa odmietne")
     let st = CloudStatus.self
     _ = st
     if case .status(let s)? = CloudEvent.from("status", ["rclone": ["found": true, "path": "/x/rclone", "version": "1.76.1", "too_old": "yes", "minimum": "1.65", "untrusted": true, "message": "m\u{0}"],
@@ -1703,6 +1724,14 @@ if (modeFlag("--cloud-selftest") != nil) {
                 out({"event": "finished", "id": i, "bytes": 10, "files": 1, "verify": {"state": "verified", "detail": ""}})
         elif cmd == "mkdir":
             out({"event": "done", "id": i, "op": "mkdir"})
+        elif cmd == "add":
+            if req.get("name") == "stuck":
+                pass   # jadro, ktoré neodpovedá ani na stop
+            elif req.get("name") == "asks":
+                out({"event": "question", "id": i, "qid": 1, "name": "2fa", "text": "Kód", "type": "string", "default": "", "secret": True, "exclusive": False, "options": []})
+                hung[i] = True
+            else:
+                out({"event": "done", "id": i, "op": "add"})
         elif cmd == "stop":
             if req.get("id") in hung:
                 out({"event": "failed", "id": req["id"], "cancelled": True, "message": "Zrušené."})
@@ -1734,11 +1763,70 @@ if (modeFlag("--cloud-selftest") != nil) {
     var bigCount = -1
     controller.list(address: "cloud://fake1/big") { if case .success(let r) = $0 { bigCount = r.entries.count } }
     spin(15) { bigCount >= 0 }
-    check(bigCount == 40000, "veľký výpis (jeden dlhý riadok) sa nestratí")
+    check(bigCount == Cloud.displayLimit, "veľký výpis (jeden dlhý riadok) dorazí a ukáže sa len prvých \(Cloud.displayLimit) (\(bigCount))")
+    check(Cloud.lastPrepareOnMainThread == false, "veľký výpis sa overuje a čistí mimo hlavného vlákna")
     var made: String?? = .none
     controller.perform(["cmd": "mkdir", "remote": "fake1", "path": "q"]) { made = .some($0) }
     spin(5) { made != nil }
     check(made == .some(nil), "falošné jadro: mkdir")
+
+    // Okno Pridať: tajná otázka je v poli so skrytými znakmi, tajomstvá sa zmažú aj pri Zrušiť, Zastaviť bez odpovede jadro zavrie.
+    let addServices = [CloudService(id: "s3", label: "S3", kind: "keys", experimental: false)]
+    let askDialog = CloudAddDialog(existing: [], services: addServices)
+    askDialog.testFields.s3Secret.stringValue = "TAJNE-1"
+    askDialog.testAsk(CloudQuestion(qid: 1, name: "2fa", text: "Kód", type: "string", defaultValue: "", exclusive: false, options: [], secret: true))
+    check(askDialog.testState.questionSecretShown && askDialog.testFields.questionText.isHidden, "otázka na kód: pole so skrytými znakmi, obyčajné pole schované")
+    askDialog.testFields.questionSecret.stringValue = "123456"
+    askDialog.testAsk(CloudQuestion(qid: 2, name: "drive_id", text: "Disk", type: "string", defaultValue: "d1", exclusive: false, options: [], secret: false))
+    check(!askDialog.testState.questionSecretShown && !askDialog.testFields.questionText.isHidden && askDialog.testFields.questionText.stringValue == "d1"
+          && askDialog.testFields.questionSecret.stringValue.isEmpty, "bežná otázka: obyčajné pole s predvolenou hodnotou, tajné pole sa vyprázdnilo")
+    let wipeDialog = CloudAddDialog(existing: [], services: addServices)
+    wipeDialog.testFields.s3Secret.stringValue = "TAJNE-2"
+    wipeDialog.testClose()
+    check(wipeDialog.testState.secretsEmpty && !wipeDialog.testState.running, "Zrušiť vyprázdni polia s tajomstvom")
+    CloudAddDialog.stopTimeout = 0.6
+    let stuckDialog = CloudAddDialog(existing: [], services: addServices)
+    stuckDialog.testFields.s3Secret.stringValue = "TAJNE-3"
+    stuckDialog.testStart(body: ["service": "s3", "name": "stuck", "provider": "Minio", "access_key": "AK", "secret_key": "SK"])
+    spin(1) { false }
+    check(controller.isConnected, "pred zastavením: jadro beží")
+    stuckDialog.testStop()
+    spin(5) { stuckDialog.testState.timedOut }
+    check(stuckDialog.testState.timedOut && !stuckDialog.testState.running && stuckDialog.testState.secretsEmpty && !controller.isConnected,
+          "Zastaviť bez odpovede jadra: okno sa po čase zavrie samo a jadro sa zabije")
+    status = nil
+    controller.refresh(force: true) { status = $0 }
+    spin(15) { status != nil }
+    check(status?.isReady == true && controller.isConnected, "po zabití jadro naskočí nové pri ďalšej požiadavke")
+
+    // Ukončenie appky nečaká na zaseknuté jadro dlhšie než krátku dobu (a potom ho zabije).
+    controller.shutdownForQuit()
+    spin(5) { !controller.isConnected }
+    let stubbornScript = base + "/stubborn_cloud.py"
+    let stubborn = """
+    import sys, json, signal, time
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    sys.stdin.readline()
+    sys.stdout.write(json.dumps({"event": "status", "rclone": {"found": True, "path": "/fake/rclone", "version": "1.76.1", "too_old": False, "minimum": "1.65", "untrusted": False}, "remotes": [], "services": []}) + "\\n")
+    sys.stdout.flush()
+    while True:
+        time.sleep(0.2)
+    """
+    try? stubborn.write(toFile: stubbornScript, atomically: true, encoding: .utf8)
+    CloudConnection.testCommand = (python, ["-I", stubbornScript])
+    status = nil
+    controller.refresh(force: true) { status = $0 }
+    spin(15) { status != nil }
+    let stubbornPID = controller.connectionProcessID
+    CloudController.quitWait = 1.0
+    let quitStart = Date()
+    controller.shutdownForQuit()
+    let quitTook = Date().timeIntervalSince(quitStart)
+    spin(3) { kill(stubbornPID, 0) != 0 }
+    check(stubbornPID > 0 && quitTook < 3.5 && !controller.isConnected && kill(stubbornPID, 0) != 0,
+          "ukončenie: jadro, ktoré ignoruje SIGTERM, sa po krátkej dobe zabije (\(String(format: "%.1f", quitTook)) s)")
+    CloudController.quitWait = 3
+    CloudConnection.testCommand = (python, ["-I", script, log])
 
     // Prenos: dva súbory, jeden riadok v Prenosoch, priebeh, výsledok; druhý prenos naraz sa odmietne.
     let src1 = base + "/one.txt", src2 = base + "/two.txt", hang = base + "/hang.txt"

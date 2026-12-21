@@ -100,6 +100,10 @@ final class CastClient {
     var onExit: (() -> Void)?
     /// Riadok nad limitom sa zahodil (zavolá sa na hlavnom vlákne).
     var onOverflow: (() -> Void)?
+    /// Voliteľné: náročnejšia príprava udalosti (veľký výpis) MIMO hlavného vlákna; jej výsledok dostane `onPrepared` na hlavnom vlákne
+    /// a `onRaw` sa vtedy nepoužije. Funkcia musí byť čistá (nesmie siahať na stav okna).
+    var prepare: ((String, [String: Any]) -> Any?)?
+    var onPrepared: ((Any) -> Void)?
 
     private let executable: String
     private let arguments: [String]
@@ -160,6 +164,11 @@ final class CastClient {
             let limit = self.splitter.limit
             for line in self.splitter.feed(data) {
                 guard let event = CastClient.parse(line, limit: limit) else { continue }
+                if let prepare = self.prepare {
+                    let prepared = prepare(event.name, event.body)
+                    DispatchQueue.main.async { if !self.stopped, let prepared { self.onPrepared?(prepared) } }
+                    continue
+                }
                 DispatchQueue.main.async { self.dispatch(event.name, event.body) }
             }
             if self.splitter.dropped != before { DispatchQueue.main.async { self.onOverflow?() } }

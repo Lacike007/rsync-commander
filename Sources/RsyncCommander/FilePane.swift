@@ -2915,7 +2915,7 @@ extension FilePane {
                                      size: item.size, modified: item.modified)
                 }
                 self.loadError = nil
-                self.cloudNote = Cloud.listingNote(skipped: listing.skipped, truncated: listing.truncated)
+                self.cloudNote = Cloud.listingNote(skipped: listing.skipped, truncated: listing.truncated, shown: listing.entries.count)
                 self.sortEntries()
                 self.table.reloadData()
                 self.select(names: self.pendingSelection)

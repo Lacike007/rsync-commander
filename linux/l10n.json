@@ -2530,7 +2530,13 @@
 "overená len veľkosť – táto služba kontrolné súčty neposkytuje": "seule la taille a été vérifiée – ce service ne fournit pas de sommes de contrôle",
 "Zrušené – skopírované položky: %@ z %@": "Annulé – éléments copiés : %@ sur %@",
 "Nepodarilo sa skopírovať: %@": "Échec de la copie : %@",
-"Skopírované: %@ (%@)": "Copié : %@ (%@)"
+"Skopírované: %@ (%@)": "Copié : %@ (%@)",
+"Názov „%@“ obsahuje „\\“, takýto súbor sa do cloudu nenahrá (cloud by ho čítal ako priečinok). Premenujte ho.": "Le nom « %@ » contient « \\ » ; ce fichier n’est donc pas envoyé (le cloud le lirait comme un dossier). Renommez-le.",
+"Názov „%@“ sa na tomto počítači nedá uložiť (Windows takýto názov nepovoľuje). Premenujte ho v cloude.": "Le nom « %@ » ne peut pas être enregistré sur cet ordinateur (Windows n’autorise pas un tel nom). Renommez-le dans le cloud.",
+"Zmena len veľkosti písmen sa v tomto úložisku nerobí (nerozlišuje ich, položka by sa mohla stratiť). Zvoľte iný názov.": "Changer uniquement la casse n’est pas pris en charge dans ce stockage (il ne la distingue pas, l’élément pourrait être perdu). Choisissez un autre nom.",
+"Tento príkaz je dvojznačný: „%@“ je zároveň miestna položka. Použite cloud://MENO/cesta alebo ./%@.": "Cette commande est ambiguë : « %@ » est aussi un élément local. Utilisez cloud://NOM/chemin ou ./%@.",
+"Neplatné alebo už použité číslo požiadavky.": "Numéro de requête invalide ou déjà utilisé.",
+"Príliš veľa úloh naraz.": "Trop de tâches simultanées."
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -5063,7 +5069,13 @@
 "overená len veľkosť – táto služba kontrolné súčty neposkytuje": "solo se verificó el tamaño: este servicio no ofrece sumas de comprobación",
 "Zrušené – skopírované položky: %@ z %@": "Cancelado – elementos copiados: %@ de %@",
 "Nepodarilo sa skopírovať: %@": "No se pudo copiar: %@",
-"Skopírované: %@ (%@)": "Copiado: %@ (%@)"
+"Skopírované: %@ (%@)": "Copiado: %@ (%@)",
+"Názov „%@“ obsahuje „\\“, takýto súbor sa do cloudu nenahrá (cloud by ho čítal ako priečinok). Premenujte ho.": "El nombre «%@» contiene «\\», por lo que este archivo no se sube (la nube lo leería como una carpeta). Cámbiele el nombre.",
+"Názov „%@“ sa na tomto počítači nedá uložiť (Windows takýto názov nepovoľuje). Premenujte ho v cloude.": "El nombre «%@» no se puede guardar en este equipo (Windows no permite un nombre así). Cámbiele el nombre en la nube.",
+"Zmena len veľkosti písmen sa v tomto úložisku nerobí (nerozlišuje ich, položka by sa mohla stratiť). Zvoľte iný názov.": "En este almacenamiento no se cambia solo entre mayúsculas y minúsculas (no las distingue y el elemento podría perderse). Elija otro nombre.",
+"Tento príkaz je dvojznačný: „%@“ je zároveň miestna položka. Použite cloud://MENO/cesta alebo ./%@.": "Este comando es ambiguo: «%@» es también un elemento local. Use cloud://NOMBRE/ruta o ./%@.",
+"Neplatné alebo už použité číslo požiadavky.": "Número de solicitud no válido o ya utilizado.",
+"Príliš veľa úloh naraz.": "Demasiadas tareas a la vez."
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -7596,7 +7608,13 @@
 "overená len veľkosť – táto služba kontrolné súčty neposkytuje": "ověřena jen velikost – tato služba kontrolní součty neposkytuje",
 "Zrušené – skopírované položky: %@ z %@": "Zrušeno – zkopírované položky: %@ z %@",
 "Nepodarilo sa skopírovať: %@": "Nepodařilo se zkopírovat: %@",
-"Skopírované: %@ (%@)": "Zkopírováno: %@ (%@)"
+"Skopírované: %@ (%@)": "Zkopírováno: %@ (%@)",
+"Názov „%@“ obsahuje „\\“, takýto súbor sa do cloudu nenahrá (cloud by ho čítal ako priečinok). Premenujte ho.": "Název „%@“ obsahuje „\\“, proto se tento soubor do cloudu nenahraje (cloud by ho četl jako složku). Přejmenujte ho.",
+"Názov „%@“ sa na tomto počítači nedá uložiť (Windows takýto názov nepovoľuje). Premenujte ho v cloude.": "Název „%@“ nelze na tomto počítači uložit (Windows takový název nepovoluje). Přejmenujte ho v cloudu.",
+"Zmena len veľkosti písmen sa v tomto úložisku nerobí (nerozlišuje ich, položka by sa mohla stratiť). Zvoľte iný názov.": "Změna jen velikosti písmen se v tomto úložišti neprovádí (nerozlišuje je, položka by se mohla ztratit). Zvolte jiný název.",
+"Tento príkaz je dvojznačný: „%@“ je zároveň miestna položka. Použite cloud://MENO/cesta alebo ./%@.": "Tento příkaz je nejednoznačný: „%@“ je zároveň místní položka. Použijte cloud://JMÉNO/cesta nebo ./%@.",
+"Neplatné alebo už použité číslo požiadavky.": "Neplatné nebo již použité číslo požadavku.",
+"Príliš veľa úloh naraz.": "Příliš mnoho úloh najednou."
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -10129,6 +10147,12 @@
 "overená len veľkosť – táto služba kontrolné súčty neposkytuje": "zweryfikowano tylko rozmiar – ta usługa nie udostępnia sum kontrolnych",
 "Zrušené – skopírované položky: %@ z %@": "Anulowano – skopiowane elementy: %@ z %@",
 "Nepodarilo sa skopírovať: %@": "Nie udało się skopiować: %@",
-"Skopírované: %@ (%@)": "Skopiowano: %@ (%@)"
+"Skopírované: %@ (%@)": "Skopiowano: %@ (%@)",
+"Názov „%@“ obsahuje „\\“, takýto súbor sa do cloudu nenahrá (cloud by ho čítal ako priečinok). Premenujte ho.": "Nazwa „%@” zawiera „\\”, więc ten plik nie zostanie wysłany (chmura odczytałaby ją jako folder). Zmień jego nazwę.",
+"Názov „%@“ sa na tomto počítači nedá uložiť (Windows takýto názov nepovoľuje). Premenujte ho v cloude.": "Nazwy „%@” nie można zapisać na tym komputerze (Windows nie dopuszcza takiej nazwy). Zmień ją w chmurze.",
+"Zmena len veľkosti písmen sa v tomto úložisku nerobí (nerozlišuje ich, položka by sa mohla stratiť). Zvoľte iný názov.": "Zmiana samej wielkości liter nie jest wykonywana w tym magazynie (nie rozróżnia ich, element mógłby zginąć). Wybierz inną nazwę.",
+"Tento príkaz je dvojznačný: „%@“ je zároveň miestna položka. Použite cloud://MENO/cesta alebo ./%@.": "To polecenie jest niejednoznaczne: „%@” to także element lokalny. Użyj cloud://NAZWA/ścieżka lub ./%@.",
+"Neplatné alebo už použité číslo požiadavky.": "Nieprawidłowy lub już użyty numer żądania.",
+"Príliš veľa úloh naraz.": "Zbyt wiele zadań naraz."
 }
 }

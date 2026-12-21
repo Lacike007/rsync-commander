@@ -231,10 +231,19 @@ def existing_targets(cloud, direction: str, items: list[str], dest: str, name: s
         if not leaf:
             continue
         if direction == "up":
-            if cloud.stat(name, rc.join_path(dest, leaf), cancel) is not None:
+            try:
+                target = rc.join_path(dest, leaf)
+            except rc.CloudError:
+                continue   # nepoužiteľné meno (napr. s „\\“): kopírovanie ho odmietne vlastnou vetou
+            if cloud.stat(name, target, cancel) is not None:
                 found.append(leaf)
-        elif os.path.lexists(os.path.join(dest, leaf)):
-            found.append(leaf)
+        else:
+            try:
+                present = os.path.lexists(rc.local_child(dest, leaf))
+            except rc.CloudError:
+                present = False   # nebezpečné meno sa pri kopírovaní odmietne s vlastnou vetou
+            if present:
+                found.append(leaf)
     return found
 
 

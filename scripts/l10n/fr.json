@@ -2770,5 +2770,15 @@
  "Označte v aktívnom paneli súbory alebo priečinky, ktoré chcete skopírovať.": "Sélectionnez dans le panneau actif les fichiers ou dossiers à copier.",
  "Zdroj „%@“ neexistuje na tomto počítači.": "La source « %@ » n’existe pas sur cet ordinateur.",
  "Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku).": "La racine du stockage ne peut pas être utilisée ainsi (il faut un chemin vers un fichier ou un dossier).",
- "Cieľový priečinok na tomto počítači neexistuje.": "Le dossier de destination n’existe pas sur cet ordinateur."
+ "Cieľový priečinok na tomto počítači neexistuje.": "Le dossier de destination n’existe pas sur cet ordinateur.",
+ "Názov „%@“ obsahuje „\\“, takýto súbor sa do cloudu nenahrá (cloud by ho čítal ako priečinok). Premenujte ho.": "Le nom « %@ » contient « \\ » ; ce fichier n’est donc pas envoyé (le cloud le lirait comme un dossier). Renommez-le.",
+ "Názov „%@“ sa na tomto počítači nedá uložiť (Windows takýto názov nepovoľuje). Premenujte ho v cloude.": "Le nom « %@ » ne peut pas être enregistré sur cet ordinateur (Windows n’autorise pas un tel nom). Renommez-le dans le cloud.",
+ "Zmena len veľkosti písmen sa v tomto úložisku nerobí (nerozlišuje ich, položka by sa mohla stratiť). Zvoľte iný názov.": "Changer uniquement la casse n’est pas pris en charge dans ce stockage (il ne la distingue pas, l’élément pourrait être perdu). Choisissez un autre nom.",
+ "Tento príkaz je dvojznačný: „%@“ je zároveň miestna položka. Použite cloud://MENO/cesta alebo ./%@.": "Cette commande est ambiguë : « %@ » est aussi un élément local. Utilisez cloud://NOM/chemin ou ./%@.",
+ "Neplatné alebo už použité číslo požiadavky.": "Numéro de requête invalide ou déjà utilisé.",
+ "Príliš veľa úloh naraz.": "Trop de tâches simultanées.",
+ "Jadro cloudu bolo zastavené.": "Le moteur cloud a été arrêté.",
+ "zobrazených prvých %@": "les %@ premiers sont affichés",
+ "Cloud sa do obľúbených nepridáva": "Le stockage cloud n’est pas ajouté aux favoris",
+ "Otvorte ho cez položku Cloudové úložisko… v menu.": "Ouvrez-le via l’élément de menu Stockage cloud…"
 }

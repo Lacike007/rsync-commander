@@ -2770,5 +2770,15 @@
  "Označte v aktívnom paneli súbory alebo priečinky, ktoré chcete skopírovať.": "Zaznacz w aktywnym panelu pliki lub foldery, które chcesz skopiować.",
  "Zdroj „%@“ neexistuje na tomto počítači.": "Źródło „%@” nie istnieje na tym komputerze.",
  "Koreň úložiska sa takto meniť nedá (treba cestu k súboru alebo priečinku).": "Katalogu głównego magazynu nie można tak użyć (potrzebna jest ścieżka do pliku lub folderu).",
- "Cieľový priečinok na tomto počítači neexistuje.": "Folder docelowy nie istnieje na tym komputerze."
+ "Cieľový priečinok na tomto počítači neexistuje.": "Folder docelowy nie istnieje na tym komputerze.",
+ "Názov „%@“ obsahuje „\\“, takýto súbor sa do cloudu nenahrá (cloud by ho čítal ako priečinok). Premenujte ho.": "Nazwa „%@” zawiera „\\”, więc ten plik nie zostanie wysłany (chmura odczytałaby ją jako folder). Zmień jego nazwę.",
+ "Názov „%@“ sa na tomto počítači nedá uložiť (Windows takýto názov nepovoľuje). Premenujte ho v cloude.": "Nazwy „%@” nie można zapisać na tym komputerze (Windows nie dopuszcza takiej nazwy). Zmień ją w chmurze.",
+ "Zmena len veľkosti písmen sa v tomto úložisku nerobí (nerozlišuje ich, položka by sa mohla stratiť). Zvoľte iný názov.": "Zmiana samej wielkości liter nie jest wykonywana w tym magazynie (nie rozróżnia ich, element mógłby zginąć). Wybierz inną nazwę.",
+ "Tento príkaz je dvojznačný: „%@“ je zároveň miestna položka. Použite cloud://MENO/cesta alebo ./%@.": "To polecenie jest niejednoznaczne: „%@” to także element lokalny. Użyj cloud://NAZWA/ścieżka lub ./%@.",
+ "Neplatné alebo už použité číslo požiadavky.": "Nieprawidłowy lub już użyty numer żądania.",
+ "Príliš veľa úloh naraz.": "Zbyt wiele zadań naraz.",
+ "Jadro cloudu bolo zastavené.": "Silnik chmury został zatrzymany.",
+ "zobrazených prvých %@": "wyświetlono pierwsze %@",
+ "Cloud sa do obľúbených nepridáva": "Magazyn w chmurze nie jest dodawany do Ulubionych",
+ "Otvorte ho cez položku Cloudové úložisko… v menu.": "Otwórz go przez pozycję menu Magazyn w chmurze…"
 }

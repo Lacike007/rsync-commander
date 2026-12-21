@@ -28,8 +28,9 @@ enum CloudAddress {
 
     /// Cesta vo zdroji bez úvodnej lomky, bez „.“ a „..“; prázdna = koreň. nil = neplatná.
     static func cleanPath(_ path: String) -> String? {
-        guard path.count <= maxPath, !hasControl(path) else { return nil }
-        let parts = path.replacingOccurrences(of: "\\", with: "/").split(separator: "/", omittingEmptySubsequences: true)
+        // „\\“ sa neprekladá na „/“: adresa by potom pomenovala iný objekt, než bol vypísaný (rovnako ako clean_path v jadre).
+        guard path.count <= maxPath, !hasControl(path), !path.contains("\\") else { return nil }
+        let parts = path.split(separator: "/", omittingEmptySubsequences: true)
             .map(String.init).filter { $0 != "." }
         guard !parts.contains("..") else { return nil }
         return parts.joined(separator: "/")
@@ -53,7 +54,7 @@ enum CloudAddress {
 
     /// Meno položky z cloudu, ktoré sa smie zobraziť a použiť v ceste.
     static func badEntryName(_ name: String) -> Bool {
-        name.isEmpty || name == "." || name == ".." || name.count > 1024 || name.contains("/") || hasControl(name)
+        name.isEmpty || name == "." || name == ".." || name.count > 1024 || name.contains("/") || name.contains("\\") || hasControl(name)
     }
 
     /// Nadradený priečinok; koreň úložiska nemá nadradený (nil).

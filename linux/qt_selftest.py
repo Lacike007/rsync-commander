@@ -7022,8 +7022,12 @@ class FakeCloud:
         self.calls.append(("remove", name))
         self.names = [r for r in self.names if r["name"] != name]
 
-    def add_s3(self, name, provider, access, secret, endpoint="", region=""):
+    add_delay = 0.0   # test „jadro neodpovedá po zrušení“: add_s3 sa na zrušenie nedíva
+
+    def add_s3(self, name, provider, access, secret, endpoint="", region="", cancel=None):
         self.calls.append(("add_s3", name, provider, endpoint, region))   # kľúče sa do volaní nezapisujú
+        if self.add_delay:
+            time.sleep(self.add_delay)
         self.names.append({"name": name, "type": "s3", "service": "s3"})
 
 
@@ -7222,6 +7226,161 @@ fake.calls.clear()
 window.run_command("delete")
 check(wait(lambda: ("delete", "mys3", "dokumenty", True) in fake.calls, 10), "cloud: zmazanie priečinka po potvrdení (predvolené tlačidlo je Zrušiť, test klikol Zmazať)")
 check(any("so všetkým, čo je v ňom" in t for t in answers["shown"]), "cloud: potvrdenie priečinka spomína, že sa zmaže aj obsah")
+
+# --- oprava po kontrole: nič v cloude sa nerobí inde, než sa zobrazilo ---------------------------------------------------------
+window.set_active(window.right)
+wait(lambda: not window.right.loading and window.right.cloud, 10)
+warned.clear()
+# A6: TFTP a ostatné funkcie bez cloudu povedia vetu (úplný zoznam metód s cestou panela je v kontrole nižšie)
+for guarded in ("tftp", "find_duplicates", "ask_ai", "tidy_folder", "ai_plan", "open_ai_agent", "edit"):
+    getattr(window, guarded)()
+check(len(warned) == 7 and all(w[0] == "Cloud" for w in warned), f"cloud: tftp, duplikáty, AI a úprava povedia vetu ({len(warned)}/7)")
+_serial_args: list = []
+
+
+class _FakeSerial:
+    def __init__(self, parent, folder) -> None:
+        _serial_args.append(folder)
+
+    def exec(self) -> int:
+        return 0
+
+
+_real_serial = rc.SerialConsoleDialog
+rc.SerialConsoleDialog = _FakeSerial
+try:
+    window.serial_console()
+finally:
+    rc.SerialConsoleDialog = _real_serial
+check(_serial_args == [None], f"sériová konzola v cloude: bez miestneho priečinka, cloud:// sa nepoužije ako cesta ({_serial_args})")
+# Každá metóda hlavného okna, ktorá berie cestu z panela, buď pozná cloud (is_cloud/cloud_blocked/pane.cloud), alebo nepracuje s cestou
+import inspect as _inspect  # noqa: E402
+import re as _re  # noqa: E402
+_unguarded = []
+for _name, _fn in _inspect.getmembers(rc.MainWindow, _inspect.isfunction):
+    _src = _inspect.getsource(_fn)
+    if _re.search(r"(self\.active\.path|pane\.path|selected_entries|self\.passive\.path)", _src) and not _re.search(r"cloud", _src, _re.I):
+        _unguarded.append(_name)
+check(sorted(_unguarded) == sorted(["_connecting", "_pane_moved", "connect_dialog", "forget_pair", "open_file_list", "same_path", "save_state"]),
+      f"cloud: metódy okna s cestou panela bez ohľadu na cloud sú len prehľadané bezpečné ({sorted(_unguarded)})")
+
+# A5: návrh AI nikdy nekopíruje do druhého panela, ak je ním cloud
+_plan_args: list = []
+
+
+class _FakeSignal:
+    def connect(self, _slot) -> None:
+        pass
+
+
+class _FakePlan:
+    def __init__(self, parent, selection, other) -> None:
+        _plan_args.append(other)
+        self.changed = _FakeSignal()
+        self.copy_requested = _FakeSignal()
+
+    def exec(self) -> int:
+        return 0
+
+
+_real_plan, _real_ready = rc.AIPlanDialog, rc.AIAPI.ready
+rc.AIPlanDialog, rc.AIAPI.ready = _FakePlan, staticmethod(lambda: True)
+try:
+    window.left.navigate(str(local_dir))
+    wait(lambda: not window.left.loading, 10)
+    window.set_active(window.left)
+    select(window.left, ["nahraj.txt"])
+    warned.clear()
+    window.ai_plan()
+    check(_plan_args == [None], f"AI návrh: druhý panel v cloude sa nedá ako cieľ „skopírovať do druhého panela“ ({_plan_args})")
+    window.right.navigate(str(local_dir))
+    wait(lambda: not window.right.loading and window.right.plain, 10)
+    window.set_active(window.left)
+    window.ai_plan()
+    check(_plan_args[-1] == str(local_dir), "AI návrh: miestny druhý panel sa ako cieľ ponúka")
+finally:
+    rc.AIPlanDialog, rc.AIAPI.ready = _real_plan, _real_ready
+window.right.navigate("cloud://mys3/")
+wait(lambda: not window.right.loading and window.right.cloud, 10)
+window.set_active(window.right)
+
+# A4: jeden prenos s cloudom naraz – aj počas asynchrónnej kontroly cieľa
+class _BusyTask:
+    active, kind = True, "cloud"
+
+
+warned.clear()
+fake.calls.clear()
+known_before = list(window.transfers.media_tasks)
+window.transfers.media_tasks.append(_BusyTask())
+window._cloud_confirmed("up", [str(local_dir / "nahraj.txt")], "", "mys3", "cloud://mys3/", [], "")
+check(len(warned) == 1 and "už beží" in warned[0][1] and not any(c[0] == "copy" for c in fake.calls)
+      and [t for t in window.transfers.media_tasks if not isinstance(t, _BusyTask)] == known_before,
+      "jeden prenos naraz: po kontrole cieľa sa druhý prenos nezačne")
+window.transfers.media_tasks.remove(next(t for t in window.transfers.media_tasks if isinstance(t, _BusyTask)))
+warned.clear()
+window.cloud_checking = True
+window.transfer("copy", [str(local_dir / "nahraj.txt")], "cloud://mys3/")
+check(len(warned) == 1 and "už beží" in warned[0][1] and not any(c[0] == "stat" for c in fake.calls),
+      "jeden prenos naraz: kým beží kontrola cieľa, druhý F5 sa odmietne ešte pred ňou")
+window.cloud_checking = False
+
+# B8: stav sa nepodarilo zistiť -> skutočný dôvod, nie „rclone nie je nainštalovaný“
+rsc_cloudui.set_factory(None)
+rsc_cloudui.reset()
+warned.clear()
+window.cloud_dialog()
+check(wait(lambda: bool(warned), 10) and "nie je v tomto okne nastavený" in warned[-1][1] and "nainštalovaný" not in warned[-1][1],
+      f"cloud_dialog: skutočná chyba stavu sa ukáže ({warned[-1:]})")
+rsc_cloudui.set_factory(lambda: fake)
+rsc_cloudui.reset()
+# B8: neúspešný prvý výpis pri prechode z cloudu A do cloudu B vráti panel tam, kde bol
+fake.names = [{"name": "mys3", "type": "s3", "service": "s3"}, {"name": "other", "type": "s3", "service": "s3"}]
+window.right.navigate(str(base))
+wait(lambda: not window.right.loading and window.right.plain, 10)
+window.right.navigate("cloud://mys3/")
+wait(lambda: not window.right.loading and window.right.cloud, 10)
+fake.fail_list = "úložisko B nie je dostupné"
+window.right.navigate("cloud://other/")
+check(wait(lambda: window.right.path == str(base), 10) and not window.right.cloud, f"panel: neúspešný vstup z cloudu A do cloudu B vráti panel späť ({window.right.path})")
+fake.fail_list = ""
+window.right.navigate("cloud://mys3/")
+wait(lambda: not window.right.loading and window.right.cloud, 10)
+
+# B9: dialóg pridania – tajomstvá sa zmažú aj pri Zrušiť, Zastaviť bez odpovedi jadra dialóg zavrie, tajná otázka je v poli s hviezdičkami
+cancelled_dialog = rc.CloudAddDialog(window, [])
+for field in (cancelled_dialog.s3_secret, cancelled_dialog.oauth_secret, cancelled_dialog.google_secret, cancelled_dialog.proton_password, cancelled_dialog.proton_2fa):
+    field.setText("TAJNE-1")
+cancelled_dialog.reject()
+check(all(f.text() == "" for f in (cancelled_dialog.s3_secret, cancelled_dialog.oauth_secret, cancelled_dialog.google_secret,
+                                   cancelled_dialog.proton_password, cancelled_dialog.proton_2fa)), "pridanie: Zrušiť vyprázdni všetky polia s tajomstvom")
+hung = rc.CloudAddDialog(window, [])
+hung.s3_secret.setText("TAJNE-2")
+hung.name.setText("visiace")
+hung.s3_access.setText("AK")
+hung.STOP_TIMEOUT_MS = 300
+fake.add_delay = 3.0
+hung.start()
+check(wait(lambda: hung.running, 5), "pridanie: beží")
+hung.stop()
+check(wait(lambda: not hung.running, 5) and hung.result() == rc.QDialog.DialogCode.Rejected, "pridanie: po Zastaviť bez odpovede jadra sa dialóg po čase zavrie sám")
+fake.add_delay = 0.0
+asked: list = []
+_real_get_text = QInputDialog.getText
+QInputDialog.getText = staticmethod(lambda *a, **k: (asked.append(a), ("123456", True))[1])
+try:
+    secure = rc.CloudAddDialog(window, [])
+    secure.running = True
+    secure.bridge = rsc_cloudui.AnswerBridge(lambda q: None, threading.Event())
+    secure._question({"text": "Zadajte kód", "name": "code", "secret": True, "default": "zzz", "options": []})
+    plain_q = rc.CloudAddDialog(window, [])
+    plain_q.running = True
+    plain_q.bridge = rsc_cloudui.AnswerBridge(lambda q: None, threading.Event())
+    plain_q._question({"text": "Ktorý disk", "name": "drive_id", "secret": False, "default": "d1", "options": []})
+finally:
+    QInputDialog.getText = _real_get_text
+check(len(asked) == 2 and asked[0][3] == rc.QLineEdit.EchoMode.Password and asked[0][4] == "" and asked[1][3] == rc.QLineEdit.EchoMode.Normal and asked[1][4] == "d1",
+      "otázka rclone na heslo alebo kód je v poli so skrytým textom a bez predvolenej hodnoty")
 
 # rclone chýba: vysvetlenie s tlačidlom do Pomocných nástrojov
 class MissingCloud(FakeCloud):

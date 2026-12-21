@@ -407,6 +407,10 @@ final class FavoritesEditor: NSObject, NSTableViewDataSource, NSTableViewDelegat
                 fail(L("Chýba priečinok"), L("Zadajte cestu k priečinku alebo ho vyberte tlačidlom Vybrať…"))
                 return
             }
+            guard !CloudAddress.isCloud(entered.folder.trimmingCharacters(in: .whitespaces)) else {
+                fail(L("Cloud sa do obľúbených nepridáva"), L("Otvorte ho cez položku Cloudové úložisko… v menu."))
+                return
+            }
             if RsyncCommand.isRemote(path) {
                 location = entered.folder
                 guard RsyncCommand.isRemote(location) else {

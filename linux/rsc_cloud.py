@@ -100,6 +100,16 @@ EN_TEXTS = {
     "Adresa v cloude musí mať tvar cloud://MENO/cesta.": "A cloud address must look like cloud://NAME/path.",
     "rclone sa spýtal na niečo, čo tu nie je podporované.": "rclone asked something that is not supported here.",
     "Prihlásenie vyžaduje viac krokov, než appka podporuje.": "The sign-in needs more steps than the app supports.",
+    "Názov „%s“ obsahuje „\\“, takýto súbor sa do cloudu nenahrá (cloud by ho čítal ako priečinok). Premenujte ho.":
+        "The name “%s” contains “\\”, so this file is not uploaded (the cloud would read it as a folder). Rename it.",
+    "Názov „%s“ sa na tomto počítači nedá uložiť (Windows takýto názov nepovoľuje). Premenujte ho v cloude.":
+        "The name “%s” cannot be saved on this computer (Windows does not allow such a name). Rename it in the cloud.",
+    "Zmena len veľkosti písmen sa v tomto úložisku nerobí (nerozlišuje ich, položka by sa mohla stratiť). Zvoľte iný názov.":
+        "Changing only the letter case is not done in this storage (it does not tell them apart, the item could be lost). Choose another name.",
+    "Tento príkaz je dvojznačný: „%s“ je zároveň miestna položka. Použite cloud://MENO/cesta alebo ./%s.":
+        "This command is ambiguous: “%s” is also a local item. Use cloud://NAME/path or ./%s.",
+    "Neplatné alebo už použité číslo požiadavky.": "Invalid or already used request number.",
+    "Príliš veľa úloh naraz.": "Too many jobs at once.",
 }
 
 
@@ -175,15 +185,57 @@ def clean_text(text, limit: int = 300) -> str:
 
 
 def bad_entry_name(name) -> bool:
+    """Meno položky z cloudu, ktoré sa nesmie zobraziť ani použiť v ceste. „\\“ sa odmieta (nie je oddeľovač, ale clean_path ju
+    odmieta tiež): položka `a\\b` by inak dostala adresu `a/b` a akcie by zasiahli iný objekt."""
     return (not isinstance(name, str) or not name or name in (".", "..") or len(name) > 1024
-            or "/" in name or has_control(name))
+            or "/" in name or "\\" in name or has_control(name))
+
+
+_WIN_BAD_CHARS = set('<>:"|?*\\/')
+_WIN_RESERVED = re.compile(r"(?i)(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[1-9\u00b9\u00b2\u00b3]|LPT[1-9\u00b9\u00b2\u00b3])")
+CHECK_WIN_NAMES = ON_WINDOWS   # kontrola názvov pri ukladaní do miestneho priečinka Windowsu (čistá funkcia nižšie sa testuje všade)
+
+
+def win_unsafe_name(name) -> bool:
+    """Meno, ktoré je pre miestny súbor vo Windowse nebezpečné: s <>:"|?*\\ (aj „C:foo“ a prúd „a:b“), rezervované zariadenie
+    (CON, PRN, AUX, NUL, COM1-9, LPT1-9 s príponou aj bez nej), koncová bodka alebo medzera."""
+    if not isinstance(name, str) or not name:
+        return True
+    if any(c in _WIN_BAD_CHARS for c in name) or has_control(name) or name != name.rstrip(" ."):
+        return True
+    return _WIN_RESERVED.fullmatch(name.split(".", 1)[0].rstrip(" ")) is not None
+
+
+def child_inside(parent: str, target: str, pm=os.path) -> bool:
+    """Cieľ je PRIAMO v priečinku `parent` (po normalizácii; žiadne „..“, žiadna zmena disku). `pm` = os.path alebo ntpath (testy)."""
+    p, t = pm.normcase(pm.normpath(parent)), pm.normcase(pm.normpath(target))
+    return bool(pm.basename(t)) and pm.dirname(t) == p and pm.splitdrive(t)[0] == pm.splitdrive(p)[0]
+
+
+def local_child(parent: str, name: str) -> str:
+    """Miestna cesta položky `name` v priečinku `parent`: zložená spojením (nie os.path.join, ktorý by pri „C:foo“ zahodil priečinok)
+    a overená, že leží priamo v `parent`. Pri Windowse sa navyše odmietnu mená, ktoré tam nie sú bezpečné."""
+    if bad_entry_name(name) or (CHECK_WIN_NAMES and win_unsafe_name(name)):
+        raise CloudError(T("Názov „%s“ sa na tomto počítači nedá uložiť (Windows takýto názov nepovoľuje). Premenujte ho v cloude.") % clean_text(name, 80))
+    target = parent.rstrip("\\/" if ON_WINDOWS else "/") + os.sep + name
+    if not child_inside(parent, target):
+        raise CloudError(T("Neplatná cesta v cloude."))
+    return target
+
+
+def _fold(text: str) -> str:
+    """Porovnávací tvar mena: normalizácia NFC a zhodenie veľkosti písmen (NFC po casefold, lebo casefold môže zloženie zmeniť)."""
+    import unicodedata
+    return unicodedata.normalize("NFC", unicodedata.normalize("NFC", text).casefold())
 
 
 def clean_path(path) -> str:
     """Cesta vo zdroji: bez úvodnej lomky, bez „.“ a „..“, bez riadiacich znakov; prázdna = koreň."""
     if not isinstance(path, str) or len(path) > 4096 or has_control(path):
         raise CloudError(T("Neplatná cesta v cloude."))
-    parts = [p for p in path.replace("\\", "/").split("/") if p not in ("", ".")]
+    if "\\" in path:   # „\\“ sa neprekladá na „/“: adresa by potom pomenovala iný objekt, než bol vypísaný
+        raise CloudError(T("Neplatná cesta v cloude."))
+    parts = [p for p in path.split("/") if p not in ("", ".")]
     if ".." in parts:
         raise CloudError(T("Neplatná cesta v cloude."))
     return "/".join(parts)
@@ -390,10 +442,66 @@ def _dir_trusted(folder: str, uid: int) -> bool:
     return not (info.st_mode & 0o020 and info.st_uid != 0)
 
 
+def _ancestors_trusted(folder: str, uid: int) -> bool:
+    """Každý priečinok od koreňa po `folder` (cesta je už bez odkazov) patrí rootovi alebo mne a nezapíše doň nikto cudzí: skupina len
+    ak ho vlastní root; ostatní len root-vlastnený priečinok so „sticky“ bitom (/tmp: cudzí v ňom cudzí podpriečinok nepremenuje)."""
+    current = folder
+    while True:
+        try:
+            info = os.stat(current)
+        except OSError:
+            return False
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid):
+            return False
+        if info.st_mode & 0o002 and not (info.st_mode & 0o1000 and info.st_uid == 0):
+            return False
+        if info.st_mode & 0o020 and info.st_uid != 0:
+            return False
+        parent = os.path.dirname(current)
+        if parent == current:
+            return True
+        current = parent
+
+
+def _link_chain_trusted(path: str, uid: int) -> bool:
+    """Každý odkaz v reťazci (aj odkaz na odkaz) leží v dôveryhodnom priečinku (so všetkými nadradenými) a patrí rootovi alebo mne:
+    inak by ho niekto iný mohol prepísať na iný cieľ."""
+    current = os.path.abspath(path)
+    for _hop in range(40):
+        if not os.path.islink(current):
+            return True
+        folder = os.path.realpath(os.path.dirname(current))
+        if not _dir_trusted(folder, uid) or not _ancestors_trusted(folder, uid):
+            return False
+        if os.lstat(current).st_uid not in (0, uid):
+            return False
+        current = os.path.normpath(os.path.join(folder, os.readlink(current)))
+    return False
+
+
+def _windows_trusted(real: str) -> bool:
+    """Windows (bez kontroly ACL, tá sa z čistého Pythonu nedá): dôveryhodné sú len miesta, kam bežný používateľ nezapíše (%ProgramFiles%,
+    %ProgramFiles(x86)%) a vlastný profil používateľa (%LOCALAPPDATA%, %USERPROFILE%: WinGet, Scoop; zapisuje doň len on sám a
+    správca, ostatní používatelia nie). Inde (napr. C:\\tools, ktoré býva zapisovateľné pre všetkých) sa program neprijme."""
+    roots = [os.environ.get(v) for v in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "USERPROFILE")]
+    target = os.path.normcase(os.path.realpath(real))
+    for root in roots:
+        if not root:
+            continue
+        base = os.path.normcase(os.path.realpath(root))
+        try:
+            if os.path.commonpath([base, target]) == base and target != base:
+                return True
+        except ValueError:   # iný disk
+            continue
+    return False
+
+
 def _usable(path: str, uid: int | None = None) -> bool:
-    """Obyčajný spustiteľný súbor, ktorý nemohol podhodiť niekto iný: súbor aj jeho priečinok (po rozlíšení odkazov, a aj priečinok
-    odkazu samého) patria rootovi alebo mne; súbor nie je zapisovateľný pre skupinu ani ostatných (nech ho vlastní ktokoľvek);
-    priečinok nie je zapisovateľný pre ostatných (ani s „sticky“ bitom) ani pre skupinu, ak ho nevlastní root.
+    """Obyčajný spustiteľný súbor, ktorý nemohol podhodiť niekto iný. POSIX: súbor aj jeho priečinok patria rootovi alebo mne; súbor nie je
+    zapisovateľný pre skupinu ani ostatných; priečinok súboru nie je zapisovateľný pre ostatných (ani so „sticky“ bitom) ani pre skupinu,
+    ak ho nevlastní root; KAŽDÝ nadradený priečinok (až po koreň) patrí rootovi alebo mne a nie je zapisovateľný cudzím; a to isté platí
+    pre priečinok každého odkazu v reťazci odkazov a pre vlastníka každého odkazu. Windows: pozri _windows_trusted.
     `uid` len pre testy (predstiera iného používateľa)."""
     try:
         real = os.path.realpath(path)
@@ -401,11 +509,13 @@ def _usable(path: str, uid: int | None = None) -> bool:
         if not stat.S_ISREG(info.st_mode) or not os.access(real, os.X_OK):
             return False
         if ON_WINDOWS:
-            return True
+            return _windows_trusted(real)
         me = os.getuid() if uid is None else uid
         if info.st_uid not in (0, me) or info.st_mode & 0o022:
             return False
-        return _dir_trusted(os.path.dirname(real), me) and _dir_trusted(os.path.dirname(os.path.abspath(path)), me)
+        folder = os.path.dirname(real)
+        return (_dir_trusted(folder, me) and _ancestors_trusted(folder, me)
+                and _dir_trusted(os.path.dirname(os.path.abspath(path)), me) and _link_chain_trusted(path, me))
     except OSError:
         return False
 
@@ -487,6 +597,26 @@ class Result:
         self.overflow = False
 
 
+def parent_death_signal():
+    """Linux: `preexec_fn`, po ktorom potomok dostane SIGKILL, keď zanikne rodič (tvrdé zabitie appky či `rscc`; rclone by inak ostal
+    bežať sám). Signál sa viaže na VLÁKNO, ktoré potomka spustilo: potomkovia sa spúšťajú vo vlákne, ktoré na nich počká.
+    Inde (macOS, Windows) nič nie je: osirelý rclone dobehne prenos (macOS/Windows nemajú ekvivalent bez pozorovacieho procesu)."""
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        import ctypes
+        prctl = ctypes.CDLL(None, use_errno=True).prctl
+    except (OSError, AttributeError, ImportError):
+        return None
+    parent = os.getpid()
+
+    def apply() -> None:
+        prctl(1, signal.SIGKILL, 0, 0, 0)   # PR_SET_PDEATHSIG
+        if os.getppid() != parent:           # rodič zanikol medzi forkom a prctl
+            os._exit(1)
+    return apply
+
+
 def run_process(argv: list[str], env: dict, timeout: float, cap: int = 1 << 20, on_line=None, cancel: threading.Event | None = None,
                 stdin_data: bytes | None = None, grace: float = 5.0) -> Result:
     """Program bez shellu, s časovým limitom, výstup (stdout) najviac `cap` bajtov (viac = zabitie, `overflow`), riadky stderr
@@ -496,6 +626,8 @@ def run_process(argv: list[str], env: dict, timeout: float, cap: int = 1 << 20, 
         kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000200   # CREATE_NEW_PROCESS_GROUP
     else:
         kwargs["start_new_session"] = True
+        if parent_death_signal() is not None:
+            kwargs["preexec_fn"] = parent_death_signal()
     result = Result()
     try:
         process = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
@@ -538,26 +670,36 @@ def run_process(argv: list[str], env: dict, timeout: float, cap: int = 1 << 20, 
             return
 
     readers = [threading.Thread(target=pump_out, daemon=True), threading.Thread(target=pump_err, daemon=True)]
-    for reader in readers:
-        reader.start()
-    if stdin_data is not None:
-        with contextlib.suppress(OSError, ValueError):
-            process.stdin.write(stdin_data)
-            process.stdin.close()
-    deadline = time.monotonic() + timeout
-    while process.poll() is None:
-        if cancel is not None and cancel.is_set():
-            result.cancelled = True
-            _terminate(process, grace)
-            break
-        if time.monotonic() > deadline:
-            result.timed_out = True
-            _terminate(process, grace)
-            break
-        try:
-            process.wait(timeout=0.1)
-        except subprocess.TimeoutExpired:
-            pass
+    try:
+        for reader in readers:
+            reader.start()
+        if stdin_data is not None:
+            with contextlib.suppress(OSError, ValueError):
+                process.stdin.write(stdin_data)
+                process.stdin.close()
+        deadline = time.monotonic() + timeout
+        while process.poll() is None:
+            if cancel is not None and cancel.is_set():
+                result.cancelled = True
+                _terminate(process, grace)
+                break
+            if time.monotonic() > deadline:
+                result.timed_out = True
+                _terminate(process, grace)
+                break
+            try:
+                process.wait(timeout=0.1)
+            except subprocess.TimeoutExpired:
+                pass
+    except BaseException:
+        # Ctrl-C (KeyboardInterrupt), SIGTERM zmenený na výnimku, SystemExit: rclone nesmie ostať bežať
+        with contextlib.suppress(Exception):
+            _terminate(process, min(grace, 3.0))
+        for stream in (process.stdout, process.stderr):
+            with contextlib.suppress(OSError, ValueError):
+                if stream:
+                    stream.close()
+        raise
     for reader in readers:
         reader.join(5)
     _terminate(process, 1.0)   # potomkovia, čo držia rúru
@@ -569,6 +711,13 @@ def run_process(argv: list[str], env: dict, timeout: float, cap: int = 1 << 20, 
     result.out = b"".join(chunks)
     result.err_lines = list(tail)
     return result
+
+
+def mask_values(text: str, values) -> str:
+    """Zakryje každú z odovzdaných hodnôt (kľúč, meno, heslo, kód) v texte chyby; kratšie ako 3 znaky nie (zakryl by pol vety)."""
+    for hidden in sorted({v for v in values if isinstance(v, str) and len(v) >= 3}, key=len, reverse=True):
+        text = text.replace(hidden, "***")
+    return text
 
 
 def error_text(lines: list[str], secrets_to_hide: tuple = ()) -> str:
@@ -646,6 +795,36 @@ def default_keystore():
     return None
 
 
+@contextlib.contextmanager
+def _file_lock(path):
+    """Súbor so zámkom medzi procesmi (POSIX flock, Windows msvcrt.locking); čaká najviac ~60 s, potom CloudError."""
+    handle = open(path, "a+b")
+    try:
+        deadline = time.monotonic() + 60
+        while True:
+            try:
+                if ON_WINDOWS:
+                    import msvcrt
+                    handle.seek(0)
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                else:
+                    import fcntl
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() > deadline:
+                    raise CloudError(T("rclone neodpovedal včas.")) from None
+                time.sleep(0.1)
+        yield
+    finally:
+        with contextlib.suppress(OSError, ValueError):
+            if ON_WINDOWS:
+                import msvcrt
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        handle.close()   # zatvorenie uvoľní aj flock
+
+
 # --- pomocné súbory a priečinky -------------------------------------------------------------------------------------------
 
 def private_dir(path: Path) -> Path:
@@ -683,6 +862,57 @@ def shutil_rmtree(folder: str) -> None:
     shutil.rmtree(folder, ignore_errors=True)
 
 
+CHECK_LISTENER_OWNER = ON_WINDOWS   # Windows: pred každým spojením s rcd na TCP overiť, kto na porte počúva (testy to zapínajú všade)
+_WIN_ROW = 24                       # MIB_TCPROW_OWNER_PID: state, localAddr, localPort, remoteAddr, remotePort, owningPid (6 × DWORD)
+
+
+def parse_tcp_listeners(raw: bytes) -> list[tuple[int, int]] | None:
+    """Tabuľka `GetExtendedTcpTable(TCP_TABLE_OWNER_PID_LISTENER)` (MIB_TCPTABLE_OWNER_PID) na [(lokálny port, pid)]; None = poškodená."""
+    import struct
+    if len(raw) < 4:
+        return None
+    count = struct.unpack_from("<I", raw, 0)[0]
+    if count > 100_000 or len(raw) < 4 + count * _WIN_ROW:
+        return None
+    rows = []
+    for index in range(count):
+        _state, _addr, port, _raddr, _rport, pid = struct.unpack_from("<6I", raw, 4 + index * _WIN_ROW)
+        rows.append((((port & 0xFF) << 8) | ((port >> 8) & 0xFF), pid))   # port je v sieťovom poradí
+    return rows
+
+
+def listener_verdict(rows, port: int, pid: int) -> bool:
+    """Na `port` počúva presne JEDEN proces a je to náš potomok `pid` (nik iný ho nezdieľa ani neobsadil; None = tabuľku sa nepodarilo
+    prečítať = nedôverovať)."""
+    if rows is None:
+        return False
+    mine = [row for row in rows if row[0] == port]
+    return len(mine) == 1 and mine[0][1] == pid
+
+
+def windows_listener_table() -> list[tuple[int, int]] | None:
+    """Len Windows (ctypes, iphlpapi): [(port, pid)] všetkých IPv4 poslucháčov, alebo None pri chybe. Izolované, aby sa zvyšok testoval."""
+    try:
+        import ctypes
+        from ctypes import wintypes
+        api = ctypes.WinDLL("iphlpapi")
+        size = wintypes.DWORD(0)
+        for _attempt in range(6):
+            buffer = ctypes.create_string_buffer(max(size.value, 1))
+            status = api.GetExtendedTcpTable(buffer, ctypes.byref(size), False, 2, 3, 0)   # AF_INET, TCP_TABLE_OWNER_PID_LISTENER
+            if status == 0:
+                return parse_tcp_listeners(buffer.raw[:size.value])
+            if status != 122:   # ERROR_INSUFFICIENT_BUFFER
+                return None
+        return None
+    except Exception:   # noqa: BLE001
+        return None
+
+
+def listener_table() -> list[tuple[int, int]] | None:
+    return windows_listener_table()
+
+
 def free_port() -> int:
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
         probe.bind(("127.0.0.1", 0))
@@ -699,6 +929,8 @@ class RcSession:
       odpovedá na všetko, sa tým prezradí) a prijme tú s naším prihlásením.
     `no_browser` (len POSIX): potomok dostane prázdne PATH, takže rclone nenájde program na otvorenie prehliadača a odkaz na
     prihlásenie len vypíše; otvoriť ho má volajúci (po kontrole, že vedie na 127.0.0.1/localhost)."""
+
+    START_TIMEOUT = 15.0   # najviac toľko sekúnd sa čaká na spustenie rcd
 
     def __init__(self, cloud: "Cloud", use_tcp: bool = False, no_browser: bool = False, on_line=None) -> None:
         self.cloud = cloud
@@ -732,6 +964,8 @@ class RcSession:
             kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000200
         else:
             kwargs["start_new_session"] = True
+            if parent_death_signal() is not None:
+                kwargs["preexec_fn"] = parent_death_signal()
         try:
             self.process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
                                             cwd=safe_cwd(), **kwargs)
@@ -740,7 +974,7 @@ class RcSession:
             raise CloudError(clean_text(problem)) from None
         threading.Thread(target=self._watch, daemon=True).start()
         try:
-            deadline = time.monotonic() + 15
+            deadline = time.monotonic() + self.START_TIMEOUT
             while not self._ready():
                 if self.process.poll() is not None or time.monotonic() > deadline:
                     raise CloudError(T("Rozhranie rclone sa nespustilo."))
@@ -780,6 +1014,10 @@ class RcSession:
     def _call(self, method: str, body: dict, timeout: float, credentials: bool = True) -> tuple[int, dict]:
         import http.client
         sock_path = self.sock_path
+        if not sock_path and CHECK_LISTENER_OWNER and not listener_verdict(
+                listener_table(), int(self.announced[0]) if self.announced else -1, self.process.pid if self.process else -1):
+            # Windows: TCP port nie je súkromný ako unix socket; tajomstvo ide len tomu, kto na porte počúva a je to NÁŠ rclone
+            raise CloudError(T("Rozhranie rclone sa nespustilo."))
 
         class UnixConnection(http.client.HTTPConnection):
             def connect(self) -> None:
@@ -869,6 +1107,7 @@ class Cloud:
         self._rclone = rclone
         self._test_override = bool(test_override and rclone)
         self._password: str | None = os.environ.pop("RSCC_CLOUD_PASS", None) or None   # Mac appka ho môže dodať sama
+        self._supplied = bool(self._password)
         self._lock = threading.Lock()
         self._ready = False
 
@@ -925,8 +1164,10 @@ class Cloud:
             return "encrypted"
         return "plain" if body else "empty"
 
-    def password(self, create: bool) -> str:
-        if self._password:
+    def password(self, create: bool, refresh: bool = False) -> str:
+        """Heslo ku konfigurácii. `refresh`: znovu sa prečíta z kľúčenky (iný proces ho mohol medzitým založiť); heslo dodané appkou
+        v prostredí (RSCC_CLOUD_PASS) sa nemení."""
+        if self._password and not (refresh and not self._supplied):
             return self._password
         if self.keystore is None:
             raise CloudError(T("Heslo ku konfigurácii cloudu sa nedá uložiť do kľúčenky systému, preto sa cloud nepoužije."))
@@ -934,6 +1175,8 @@ class Cloud:
         if stored:
             self._password = stored
             return stored
+        if self._password:   # kľúčenka práve neodpovedá, ale heslo už poznáme: nové sa nezakladá
+            return self._password
         if not create:
             raise CloudError(T("Konfigurácia cloudu je zašifrovaná, ale jej heslo v kľúčenke chýba. Úložiská treba pridať znova (zmažte súbor %s).") % self.config)
         fresh = secrets.token_urlsafe(32)
@@ -955,26 +1198,32 @@ class Cloud:
             if self._ready and self.config_state() == "encrypted":
                 return
             private_dir(self.dir)
-            state = self.config_state()
-            if state == "encrypted":
-                self.password(create=False)
-            else:
-                password = self.password(create=True)
-                if state == "missing":
-                    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
-                    with contextlib.suppress(FileExistsError):
-                        os.close(os.open(self.config, flags, 0o600))
-                self.fix_permissions()
-                argv = [self.rclone_path(), "--config", str(self.config), "--ask-password=false",
-                        "--password-command", password_command(), "config", "encryption", "set"]
-                done = run_process(argv, child_env({"RSC_CLOUD_PW": password}), SHORT_TIMEOUT, cap=1 << 16)
-                if done.rc != 0 or self.config_state() != "encrypted":
-                    if state in ("missing", "empty"):
-                        with contextlib.suppress(OSError):
-                            os.remove(self.config)
-                    raise CloudError(T("Konfigurácia cloudu sa nepodarilo zašifrovať, preto sa nepoužije."))
+            with _file_lock(self.dir / ".lock"):   # druhý proces (okno + rscc) nesmie založiť druhé heslo ani druhú konfiguráciu
+                self._ensure_config_locked()
+
+    def _ensure_config_locked(self) -> None:
+        state = self.config_state()
+        if state == "encrypted":
+            self.password(create=False, refresh=True)
+        else:
+            password = self.password(create=True, refresh=True)
+            created = False
+            if state == "missing":
+                flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+                with contextlib.suppress(FileExistsError):
+                    os.close(os.open(self.config, flags, 0o600))
+                    created = True
             self.fix_permissions()
-            self._ready = True
+            argv = [self.rclone_path(), "--config", str(self.config), "--ask-password=false",
+                    "--password-command", password_command(), "config", "encryption", "set"]
+            done = run_process(argv, child_env({"RSC_CLOUD_PW": password}), SHORT_TIMEOUT, cap=1 << 16)
+            if done.rc != 0 or self.config_state() != "encrypted":
+                if created:   # zmaže sa len súbor, ktorý práve založil tento beh (nikdy už existujúca konfigurácia)
+                    with contextlib.suppress(OSError):
+                        os.remove(self.config)
+                raise CloudError(T("Konfigurácia cloudu sa nepodarilo zašifrovať, preto sa nepoužije."))
+        self.fix_permissions()
+        self._ready = True
 
     # -- spúšťanie rclone
     def argv(self, tail: list[str]) -> list[str]:
@@ -1029,17 +1278,26 @@ class Cloud:
         self.ensure_config()
         return RcSession(self, use_tcp, no_browser, on_line)
 
-    def rc_create(self, name: str, rclone_type: str, parameters: dict, obscure: bool = False, use_tcp: bool = False) -> None:
+    def rc_create(self, name: str, rclone_type: str, parameters: dict, obscure: bool = False, use_tcp: bool = False,
+                  cancel: threading.Event | None = None) -> None:
         """Založí zdroj cez `rclone rcd`, aby tajomstvá nešli cez argumenty príkazového riadka (vidno ich v `ps`).
 
         Prečo rcd a nie `rclone config create`: ten berie hodnoty len z argumentov (nič z prostredia ani zo stdin), takže tajný
         kľúč S3 alebo heslo by bolo vidno v zozname procesov. Rozhranie rcd má najmenší možný povrch (pozri RcSession)."""
-        with self.rcd_session(use_tcp) as rcd:
-            status, reply = rcd.call("config/create", {"name": name, "type": rclone_type, "parameters": parameters, "opt": {"obscure": obscure}}, 60)
-            if status != 200:
-                raise CloudError(clean_text(reply.get("error") or "rclone", 300))
+        try:
+            with self.rcd_session(use_tcp) as rcd:
+                status, reply = rcd.call("config/create", {"name": name, "type": rclone_type, "parameters": parameters, "opt": {"obscure": obscure}},
+                                         60, cancel)
+        except Cancelled:
+            with contextlib.suppress(CloudError):   # zrušené uprostred: nezanechať polovičný zdroj
+                self.remove(name, quiet=True)
+            raise
+        if status != 200:
+            shown = [v for k, v in parameters.items() if k not in ("provider", "env_auth", "scope", "endpoint", "region")]
+            raise CloudError(clean_text(mask_values(str(reply.get("error") or "rclone"), shown), 300))
 
-    def add_s3(self, name: str, provider: str, access_key: str, secret_key: str, endpoint: str = "", region: str = "") -> None:
+    def add_s3(self, name: str, provider: str, access_key: str, secret_key: str, endpoint: str = "", region: str = "",
+               cancel: threading.Event | None = None) -> None:
         if not valid_name(name):
             raise CloudError(T("Názov úložiska smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
         if provider not in S3_PROVIDERS:
@@ -1057,10 +1315,11 @@ class Cloud:
             parameters["endpoint"] = endpoint
         if region:
             parameters["region"] = region
-        self.rc_create(name, "s3", parameters)
+        self.rc_create(name, "s3", parameters, cancel=cancel)
         self._created(name)
 
-    def add_login(self, name: str, service: str, username: str, password: str, two_factor: str = "") -> None:
+    def add_login(self, name: str, service: str, username: str, password: str, two_factor: str = "",
+                  cancel: threading.Event | None = None) -> None:
         """Proton Drive (experimentálne): meno a heslo (a kód 2FA) cez rcd; heslo rclone zamaskuje (obscure)."""
         if service != "protondrive" or not valid_name(name):
             raise CloudError(T("Táto služba tu nie je podporovaná: %s") % service)
@@ -1073,7 +1332,7 @@ class Cloud:
         parameters = {"username": username, "password": password}
         if two_factor:
             parameters["2fa"] = two_factor
-        self.rc_create(name, "protondrive", parameters, obscure=True)
+        self.rc_create(name, "protondrive", parameters, obscure=True, cancel=cancel)
         self._created(name)
 
     OAUTH_AUTO = {"config_is_local": "true"}   # odpovede, ktoré appka dá sama (prihlasuje sa vždy v prehliadači na tomto počítači)
@@ -1092,8 +1351,13 @@ class Cloud:
         if not default and isinstance(option.get("ValueStr"), str):
             default = option["ValueStr"]
         kind = option.get("Type") if isinstance(option.get("Type"), str) else "string"
-        return {"name": clean_text(option.get("Name", ""), 60), "text": clean_text(option.get("Help", ""), 700), "type": clean_text(kind, 20),
-                "default": clean_text(default, 200), "exclusive": option.get("Exclusive") is True and bool(options), "options": options}
+        name = clean_text(option.get("Name", ""), 60)
+        # otázka na heslo alebo kód sa v okne ukáže v poli, ktoré písmená skrýva; predvolená hodnota sa pre ňu neposiela
+        secret = (option.get("IsPassword") is True or option.get("Sensitive") is True
+                  or re.search(r"(?i)pass|secret|token|code|2fa|otp|pin", name) is not None)
+        return {"name": name, "text": clean_text(option.get("Help", ""), 700), "type": clean_text(kind, 20), "secret": bool(secret),
+                "default": "" if secret else clean_text(default, 200), "exclusive": option.get("Exclusive") is True and bool(options),
+                "options": [] if secret else options}
 
     def add_oauth(self, name: str, service: str, client_id: str = "", client_secret: str = "", on_url=None, cancel=None, ask=None) -> None:
         """OneDrive, Dropbox, Google Drive cez `rclone rcd` (config/create a config/update v neinteraktívnom režime rclone): žiadne
@@ -1108,6 +1372,7 @@ class Cloud:
         if self.exists(name):
             raise CloudError(T("Úložisko „%s“ už existuje.") % name)
         parameters: dict = {}
+        hidden_answers: list[str] = []   # odpovede na otázky o hesle alebo kóde: nikdy v texte chyby
         for key, value in (("client_id", client_id), ("client_secret", client_secret)):
             if value:
                 if not OAUTH_VALUE.fullmatch(value):
@@ -1126,14 +1391,14 @@ class Cloud:
                                                             "opt": {"nonInteractive": True}}, AUTH_TIMEOUT, cancel)
                 for _step in range(self.OAUTH_MAX_STEPS + 1):
                     if status != 200 or reply.get("Error"):
-                        raise CloudError(clean_text(reply.get("error") or reply.get("Error") or "rclone", 300))
+                        raise CloudError(clean_text(mask_values(str(reply.get("error") or reply.get("Error") or "rclone"), [client_id, client_secret, *hidden_answers]), 300))
                     state = reply.get("State")
                     if not state:
                         break
                     if _step >= self.OAUTH_MAX_STEPS or not isinstance(state, str) or len(state) > 2000:
                         raise CloudError(T("Prihlásenie vyžaduje viac krokov, než appka podporuje."))
                     option = reply.get("Option")
-                    if not isinstance(option, dict) or option.get("IsPassword") is True or option.get("Sensitive") is True:
+                    if not isinstance(option, dict):
                         raise CloudError(T("rclone sa spýtal na niečo, čo tu nie je podporované."))
                     answer = self.OAUTH_AUTO.get(option.get("Name")) if isinstance(option.get("Name"), str) else None
                     if answer is None:
@@ -1144,6 +1409,8 @@ class Cloud:
                         if (not isinstance(answer, str) or len(answer) > 500 or has_control(answer)
                                 or (question["exclusive"] and answer not in [o["value"] for o in question["options"]])):
                             raise CloudError(T("Neplatná hodnota: %s") % question["name"])
+                        if question["secret"]:
+                            hidden_answers.append(answer)
                     status, reply = rcd.call("config/update", {"name": name, "parameters": {}, "opt": {"nonInteractive": True, "continue": True,
                                                                 "state": state, "result": answer}}, AUTH_TIMEOUT, cancel)
         except BaseException as problem:
@@ -1209,7 +1476,17 @@ class Cloud:
         target = join_path(parent, new_name)
         if target == path:
             return
-        if self.stat(name, target) is not None:
+        leaf = path.rpartition("/")[2]
+        listing = self.list_dir(name, parent)
+        want = _fold(new_name)
+        # úložisko môže byť nerozlišujúce veľkosť písmen alebo normalizáciu Unicode (OneDrive, Dropbox, Google Drive): „Foo“ a „foo“ je
+        # tam jeden objekt, takže presná zhoda nestačí. Zhoda s inou položkou ako zdrojom = odmietnuť.
+        if any(_fold(entry["name"]) == want and entry["name"] != leaf for entry in listing["entries"]):
+            raise CloudError(T("Cieľ „%s“ už existuje, nič sa neprepísalo.") % new_name)
+        if _fold(leaf) == want:   # tá istá položka, mení sa len veľkosť písmen (alebo zápis znakov)
+            if self.case_insensitive(name) is not False:
+                raise CloudError(T("Zmena len veľkosti písmen sa v tomto úložisku nerobí (nerozlišuje ich, položka by sa mohla stratiť). Zvoľte iný názov."))
+        elif listing["truncated"] and self.stat(name, target) is not None:   # výpis je neúplný: ešte presná kontrola
             raise CloudError(T("Cieľ „%s“ už existuje, nič sa neprepísalo.") % new_name)
         self.run_ok(["moveto", "--", remote_spec(name, path), remote_spec(name, target)])
 
@@ -1239,6 +1516,18 @@ class Cloud:
             value = data.get(key)
             return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
         return {"total": num("total"), "used": num("used"), "free": num("free")}
+
+    def case_insensitive(self, name: str) -> bool | None:
+        """Úložisko nerozlišuje veľkosť písmen (`backend features`: CaseInsensitive); None = nevedno zistiť."""
+        done = self.run(["backend", "features", "--", remote_spec(name, "")])
+        if done.rc != 0:
+            return None
+        try:
+            data = json.loads(done.out.decode("utf-8", "replace"))
+        except ValueError:
+            return None
+        value = data.get("CaseInsensitive") if isinstance(data, dict) else None
+        return value if isinstance(value, bool) else None
 
     def hashes(self, name: str) -> list[str] | None:
         """Druhy kontrolných súčtov služby (`backend features`); None = nevedno zistiť."""
@@ -1274,6 +1563,9 @@ class Cloud:
                 raise CloudError(T("Zdroj „%s“ neexistuje na tomto počítači.") % clean_text(os.path.basename(src_local), 80))
             is_dir = os.path.isdir(src_local)
             item = os.path.basename(src_local)
+            if "\\" in item:   # na POSIX je „\\“ platný znak názvu; cloud by z neho urobil iný objekt/priečinok, preto sa neprenáša
+                raise CloudError(T("Názov „%s“ obsahuje „\\“, takýto súbor sa do cloudu nenahrá (cloud by ho čítal ako priečinok). Premenujte ho.")
+                                 % clean_text(item, 80))
             dst_path = join_path(clean_path(path), item)
             src_arg, dst_arg = src_local, remote_spec(name, dst_path)
             src_parent, dst_parent = os.path.dirname(src_local), remote_spec(name, clean_path(path))
@@ -1291,7 +1583,9 @@ class Cloud:
             item = src_path.rpartition("/")[2]
             if bad_entry_name(item):
                 raise CloudError(T("Neplatná cesta v cloude."))
-            src_arg, dst_arg = remote_spec(name, src_path), os.path.join(dest_dir, item)
+            src_arg, dst_arg = remote_spec(name, src_path), local_child(dest_dir, item)   # po zložení overené: leží priamo v dest_dir
+            if os.path.islink(dst_arg) or os.path.realpath(os.path.dirname(dst_arg)) != os.path.realpath(dest_dir):
+                raise CloudError(T("Cieľ „%s“ už existuje, nič sa neprepísalo.") % clean_text(item, 80))   # odkaz by smeroval mimo priečinka
             src_parent, dst_parent = remote_spec(name, src_path.rpartition("/")[0]), dest_dir
         state = {"last": None, "errors": [], "files": 0}
 

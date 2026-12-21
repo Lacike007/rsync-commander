@@ -1402,6 +1402,12 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
 
     /// Roztriedenie súborov aktívneho priečinka do podpriečinkov podľa návrhu AI (len názvy, s náhľadom).
     /// AI → Čo s označenými? (AI): AI navrhne kroky z pevného zoznamu akcií, vykonajú sa po odsúhlasení.
+    /// Priečinok „druhého panela“, kam smie návrh AI kopírovať: len miestny (nie archív, výsledky hľadania, server ani cloud:
+    /// súbory by inak odišli mimo tohto počítača).
+    static func aiPlanTarget(path: String, isArchive: Bool, isVirtual: Bool, isRemote: Bool, isCloud: Bool) -> String? {
+        path.isEmpty || isArchive || isVirtual || isRemote || isCloud || CloudAddress.isCloud(path) ? nil : path
+    }
+
     private func aiPlan() {
         if refusesCloud([active]) { return }
         let pane = active
@@ -1420,7 +1426,7 @@ final class CommanderWindowController: NSObject, NSWindowDelegate {
             return
         }
         // Kopírovanie len do priečinka na tomto počítači – súbory nesmú odísť na server z návrhu AI.
-        let other = passive.path.isEmpty || passive.isArchive || passive.isVirtual || passive.isRemote ? nil : passive.path
+        let other = Self.aiPlanTarget(path: passive.path, isArchive: passive.isArchive, isVirtual: passive.isVirtual, isRemote: passive.isRemote, isCloud: passive.isCloud)
         let controller = AIPlanController(paths: selection, otherPane: other)
         controller.onChange = { [weak self] in
             self?.left.reloadIfLocal()
