@@ -298,7 +298,8 @@ check(bar_titles.index("AI") == bar_titles.index(rc.T("Nástroje")) + 1 == bar_t
       and not any("AI" in t for t in tool_titles), f"menu AI medzi Nástrojmi a Úlohami ({bar_titles})")
 ai_titles = [a.text().replace("&", "").split("\t")[0] for a in window.ai_menu.actions() if a.text()]
 check(ai_titles == [rc.T(t) for t in ("Spýtať sa AI…", "Otvoriť AI agenta v tomto priečinku", "Roztriediť priečinok (AI)…",
-                                      "Čo s označenými? (AI)…", "Nastavenia AI…")], f"menu AI: položky ({ai_titles})")
+                                      "Čo s označenými? (AI)…", "Preložiť…", "Ako nainštalovať prekladač…",
+                                      "Nastavenia AI…")], f"menu AI: položky ({ai_titles})")
 
 # Overenie a zrkadlenie
 window.set_active(window.left)
@@ -2848,7 +2849,7 @@ settings_dialog.mcp_tab._copy_mcp_code()
 check(QApplication.clipboard().text().startswith("claude mcp add rsync-commander -- ") and QApplication.clipboard().text().endswith(" mcp"),
       "AI: príkaz MCP pre Claude Code")
 _ai_tab_names = [settings_dialog.ai_tabs.tabText(i) for i in range(settings_dialog.ai_tabs.count())]
-check(_ai_tab_names[-2:] == ["MCP", "Prepis reči"] and isinstance(settings_dialog.whisper_tab, rc.WhisperSettingsTab),
+check(_ai_tab_names[-3:] == ["MCP", "Prepis reči", "Preklad"] and isinstance(settings_dialog.whisper_tab, rc.WhisperSettingsTab),
       f"AI: karta Prepis reči je za MCP ({_ai_tab_names})")
 settings_dialog.ai_tab.show_box.click()
 check(not rc.AI.show_in_menu(), "AI: skrytie z menu")
