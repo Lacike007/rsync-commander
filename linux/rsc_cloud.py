@@ -54,6 +54,8 @@ def T(text: str) -> str:
 
 
 EN_TEXTS = {
+    "Po stiahnutí sú v priečinku položky, ktoré treba skontrolovať (odkaz mimo cieľa alebo nebezpečný názov): %@":
+        "After the download, the folder contains items that need checking (a link leaving the target or an unsafe name): %s",
     "rclone nie je nainštalovaný. Je to voliteľný nástroj, ktorý appka nebalí; nainštalujte ho z rclone.org.":
         "rclone is not installed. It is an optional tool that the app does not bundle; install it from rclone.org.",
     "rclone je príliš starý (%s, treba aspoň %s). Aktualizujte ho (rclone.org).":
@@ -130,6 +132,10 @@ NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{1,31}")
 LIST_CAP = 32 * 1024 * 1024                      # najviac bajtov výstupu `lsjson`
 LIST_LIMIT = 200_000                             # najviac položiek v jednom priečinku
 SHORT_TIMEOUT = 120.0
+# Zámok pri nastavovaní: držiteľ najdlhšie ~90 s (kľúčenka: čítanie, zápis, kontrola po 30 s) + ENCRYPT_TIMEOUT; čakajúci čaká dlhšie
+ENCRYPT_TIMEOUT = 30.0
+LOCK_HOLD_MAX = 90.0 + ENCRYPT_TIMEOUT
+LOCK_WAIT = LOCK_HOLD_MAX + 30.0
 AUTH_TIMEOUT = 600.0
 
 # Pevná sada globálnych prepínačov. Nič z nich nezávisí od vstupu.
@@ -628,24 +634,30 @@ class Result:
         self.overflow = False
 
 
-def parent_death_signal():
-    """Linux: `preexec_fn`, po ktorom potomok dostane SIGKILL, keď zanikne rodič (tvrdé zabitie appky či `rscc`; rclone by inak ostal
-    bežať sám). Signál sa viaže na VLÁKNO, ktoré potomka spustilo: potomkovia sa spúšťajú vo vlákne, ktoré na nich počká.
-    Inde (macOS, Windows) nič nie je: osirelý rclone dobehne prenos (macOS/Windows nemajú ekvivalent bez pozorovacieho procesu)."""
-    if not sys.platform.startswith("linux"):
-        return None
-    try:
-        import ctypes
-        prctl = ctypes.CDLL(None, use_errno=True).prctl
-    except (OSError, AttributeError, ImportError):
-        return None
-    parent = os.getpid()
+_DEATH_PREFIX: list[str] | None = None
 
-    def apply() -> None:
-        prctl(1, signal.SIGKILL, 0, 0, 0)   # PR_SET_PDEATHSIG
-        if os.getppid() != parent:           # rodič zanikol medzi forkom a prctl
-            os._exit(1)
-    return apply
+
+def death_prefix() -> list[str]:
+    """Linux: predpona príkazu `setpriv --pdeathsig KILL`, po ktorej potomok dostane SIGKILL, keď zanikne rodič (tvrdé zabitie appky či
+    `rscc`; rclone by inak ostal bežať sám). Bez `preexec_fn` (ten sa v procese s vláknami nesmie používať): robí to samostatný
+    program. Signál sa viaže na VLÁKNO, ktoré potomka spustilo: potomkovia sa spúšťajú vo vlákne, ktoré na nich počká.
+    Inde (macOS, Windows) alebo bez setpriv je prázdna: potom platí len zabíjanie pri zrušení a pri skončení appky
+    (osirelý rclone dobehne prenos)."""
+    global _DEATH_PREFIX
+    if _DEATH_PREFIX is None:
+        _DEATH_PREFIX = []
+        if sys.platform.startswith("linux"):
+            for candidate in ("/usr/bin/setpriv", "/bin/setpriv"):
+                if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                    try:
+                        ok = subprocess.run([candidate, "--pdeathsig", "KILL", "true"], stdin=subprocess.DEVNULL, capture_output=True,
+                                            timeout=10).returncode == 0
+                    except (OSError, subprocess.SubprocessError):
+                        ok = False
+                    if ok:
+                        _DEATH_PREFIX = [candidate, "--pdeathsig", "KILL"]
+                    break
+    return list(_DEATH_PREFIX)
 
 
 def run_process(argv: list[str], env: dict, timeout: float, cap: int = 1 << 20, on_line=None, cancel: threading.Event | None = None,
@@ -657,8 +669,7 @@ def run_process(argv: list[str], env: dict, timeout: float, cap: int = 1 << 20, 
         kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000200   # CREATE_NEW_PROCESS_GROUP
     else:
         kwargs["start_new_session"] = True
-        if parent_death_signal() is not None:
-            kwargs["preexec_fn"] = parent_death_signal()
+        argv = death_prefix() + argv
     result = Result()
     try:
         process = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
@@ -827,11 +838,12 @@ def default_keystore():
 
 
 @contextlib.contextmanager
-def _file_lock(path):
-    """Súbor so zámkom medzi procesmi (POSIX flock, Windows msvcrt.locking); čaká najviac ~60 s, potom CloudError."""
+def _file_lock(path, wait: float = LOCK_WAIT, cancel: threading.Event | None = None):
+    """Súbor so zámkom medzi procesmi (POSIX flock, Windows msvcrt.locking); čaká najviac `wait` (dlhšie, než môže držiteľ držať),
+    potom CloudError s jasnou vetou; `cancel` čakanie preruší (Cancelled)."""
     handle = open(path, "a+b")
     try:
-        deadline = time.monotonic() + 60
+        deadline = time.monotonic() + wait
         while True:
             try:
                 if ON_WINDOWS:
@@ -843,8 +855,10 @@ def _file_lock(path):
                     fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
                 break
             except OSError:
+                if cancel is not None and cancel.is_set():
+                    raise Cancelled(T("Zrušené.")) from None
                 if time.monotonic() > deadline:
-                    raise CloudError(T("rclone neodpovedal včas.")) from None
+                    raise CloudError(T("Iný proces práve nastavuje cloudové úložisko. Skúste to o chvíľu znova.")) from None
                 time.sleep(0.1)
         yield
     finally:
@@ -995,8 +1009,7 @@ class RcSession:
             kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000200
         else:
             kwargs["start_new_session"] = True
-            if parent_death_signal() is not None:
-                kwargs["preexec_fn"] = parent_death_signal()
+            argv = death_prefix() + argv
         try:
             self.process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
                                             cwd=safe_cwd(), **kwargs)
@@ -1223,14 +1236,25 @@ class Cloud:
             if self.config.exists() and os.stat(self.config).st_mode & 0o077:
                 os.chmod(self.config, 0o600)
 
-    def ensure_config(self) -> None:
-        """Súkromný priečinok + šifrovaný konfiguračný súbor. Zlyhanie šifrovania = cloud sa nepoužije (nikdy nešifrovaný)."""
-        with self._lock:
+    def ensure_config(self, cancel: threading.Event | None = None, wait: float = LOCK_WAIT, hold: float = LOCK_HOLD_MAX) -> None:
+        """Súkromný priečinok + šifrovaný konfiguračný súbor. Zlyhanie šifrovania = cloud sa nepoužije (nikdy nešifrovaný).
+        Čakanie na zámky (vlákno aj iný proces) je ohraničené a dá sa zrušiť (`cancel`)."""
+        if self._ready and self.config_state() == "encrypted":
+            return
+        deadline = time.monotonic() + wait + hold   # vlákno pred nami môže samo čakať na zámok súboru a potom držať
+        while not self._lock.acquire(timeout=0.1):   # zámok vlákien: čaká sa po kúskoch, aby sa dalo zrušiť
+            if cancel is not None and cancel.is_set():
+                raise Cancelled(T("Zrušené."))
+            if time.monotonic() > deadline:
+                raise CloudError(T("Iný proces práve nastavuje cloudové úložisko. Skúste to o chvíľu znova."))
+        try:
             if self._ready and self.config_state() == "encrypted":
                 return
             private_dir(self.dir)
-            with _file_lock(self.dir / ".lock"):   # druhý proces (okno + rscc) nesmie založiť druhé heslo ani druhú konfiguráciu
+            with _file_lock(self.dir / ".lock", wait, cancel):   # druhý proces (okno + rscc) nesmie založiť druhé heslo ani druhú konfiguráciu
                 self._ensure_config_locked()
+        finally:
+            self._lock.release()
 
     def _ensure_config_locked(self) -> None:
         state = self.config_state()
@@ -1247,7 +1271,7 @@ class Cloud:
             self.fix_permissions()
             argv = [self.rclone_path(), "--config", str(self.config), "--ask-password=false",
                     "--password-command", password_command(), "config", "encryption", "set"]
-            done = run_process(argv, child_env({"RSC_CLOUD_PW": password}), SHORT_TIMEOUT, cap=1 << 16)
+            done = run_process(argv, child_env({"RSC_CLOUD_PW": password}), ENCRYPT_TIMEOUT, cap=1 << 16)
             if done.rc != 0 or self.config_state() != "encrypted":
                 if created:   # zmaže sa len súbor, ktorý práve založil tento beh (nikdy už existujúca konfigurácia)
                     with contextlib.suppress(OSError):
@@ -1267,7 +1291,7 @@ class Cloud:
 
     def run(self, tail: list[str], timeout: float = SHORT_TIMEOUT, cap: int = 1 << 20, on_line=None, cancel=None,
             extra_env: dict | None = None, stdin_data: bytes | None = None) -> Result:
-        self.ensure_config()
+        self.ensure_config(cancel)
         done = run_process(self.argv(tail), self.env(extra_env), timeout, cap, on_line, cancel, stdin_data)
         self.fix_permissions()
         if done.cancelled:
@@ -1304,9 +1328,9 @@ class Cloud:
         if not self.exists(name):
             raise CloudError(T("Úložisko „%s“ neexistuje.") % name)
 
-    def rcd_session(self, use_tcp: bool = False, no_browser: bool = False, on_line=None) -> "RcSession":
+    def rcd_session(self, use_tcp: bool = False, no_browser: bool = False, on_line=None, cancel: threading.Event | None = None) -> "RcSession":
         """Ovládacie rozhranie rclone (`rclone rcd`) na jedno použitie: `with cloud.rcd_session() as rcd: rcd.call(…)`."""
-        self.ensure_config()
+        self.ensure_config(cancel)
         return RcSession(self, use_tcp, no_browser, on_line)
 
     def rc_create(self, name: str, rclone_type: str, parameters: dict, obscure: bool = False, use_tcp: bool = False,
@@ -1316,7 +1340,7 @@ class Cloud:
         Prečo rcd a nie `rclone config create`: ten berie hodnoty len z argumentov (nič z prostredia ani zo stdin), takže tajný
         kľúč S3 alebo heslo by bolo vidno v zozname procesov. Rozhranie rcd má najmenší možný povrch (pozri RcSession)."""
         try:
-            with self.rcd_session(use_tcp) as rcd:
+            with self.rcd_session(use_tcp, cancel=cancel) as rcd:
                 status, reply = rcd.call("config/create", {"name": name, "type": rclone_type, "parameters": parameters, "opt": {"obscure": obscure}},
                                          60, cancel)
         except Cancelled:
@@ -1417,7 +1441,7 @@ class Cloud:
             if match and on_url is not None and local_auth_url(match.group(0)):
                 on_url(match.group(0))
         try:
-            with self.rcd_session(no_browser=True, on_line=line) as rcd:
+            with self.rcd_session(no_browser=True, on_line=line, cancel=cancel) as rcd:
                 status, reply = rcd.call("config/create", {"name": name, "type": info["type"], "parameters": parameters,
                                                             "opt": {"nonInteractive": True}}, AUTH_TIMEOUT, cancel)
                 for _step in range(self.OAUTH_MAX_STEPS + 1):

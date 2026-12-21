@@ -1392,16 +1392,18 @@ if sys.platform != "win32":
         alive = False
     check(not alive, "po KeyboardInterrupt sa rclone (potomok) zabil")
 
-# B4: Linux: potomok dostane SIGKILL, keď zanikne rodič (inde None; samotný prctl sa dá overiť len na Linuxe)
-pdeath = rc.parent_death_signal()
-check(sys.platform.startswith("linux") or pdeath is None, "parent_death_signal: na Linuxe je funkcia pre preexec_fn, inde None")
-if sys.platform.startswith("linux") and pdeath is not None:
+# B4: Linux: potomok dostane SIGKILL, keď zanikne rodič (cez `setpriv --pdeathsig KILL`, nie preexec_fn; inde prázdna predpona)
+pdeath = rc.death_prefix()
+check(sys.platform.startswith("linux") or pdeath == [], "death_prefix: mimo Linuxu prázdna")
+check(not hasattr(rc, "parent_death_signal") and '["preexec_fn"]' not in inspect.getsource(rc) and "preexec_fn=" not in inspect.getsource(rc),
+      "rsc_cloud.py nepoužíva preexec_fn (proces má vlákna)")
+if sys.platform.startswith("linux") and pdeath:
     probe_file = base / "pdeath.txt"
     parent_script = base / "pdeath_parent.py"
     parent_script.write_text(
         "import os, sys, subprocess, time\nsys.path.insert(0, %r)\nimport rsc_cloud as rc\n"
-        "child = subprocess.Popen([sys.executable, '-c', 'import os,time\\nopen(%r,\"w\").write(str(os.getpid()))\\ntime.sleep(60)'],"
-        " preexec_fn=rc.parent_death_signal(), start_new_session=True)\ntime.sleep(1.0)\nos._exit(0)\n" % (str(HERE), str(probe_file)))
+        "child = subprocess.Popen(rc.death_prefix() + [sys.executable, '-c', 'import os,time\\nopen(%r,\"w\").write(str(os.getpid()))\\ntime.sleep(60)'],"
+        " start_new_session=True)\ntime.sleep(1.0)\nos._exit(0)\n" % (str(HERE), str(probe_file)))
     subprocess.run([sys.executable, str(parent_script)], timeout=30)
     time.sleep(1.0)
     orphan_pid = int(probe_file.read_text()) if probe_file.exists() else 0
@@ -1410,7 +1412,43 @@ if sys.platform.startswith("linux") and pdeath is not None:
         orphan_alive = True
     except OSError:
         orphan_alive = False
-    check(orphan_pid > 0 and not orphan_alive, "Linux: potomok neprežije zánik rodiča (PR_SET_PDEATHSIG)")
+    check(orphan_pid > 0 and not orphan_alive, "Linux: potomok neprežije zánik rodiča (setpriv --pdeathsig)")
+
+# zámky pri nastavovaní: čakajúci čaká dlhšie, než môže držiteľ držať; čakanie je ohraničené a dá sa zrušiť
+check(rc.LOCK_WAIT > rc.LOCK_HOLD_MAX >= 90 + rc.ENCRYPT_TIMEOUT and rc.ENCRYPT_TIMEOUT <= 30, "zámok: čakanie je dlhšie než najdlhšie držanie")
+lock_dir = base / "locktest"
+lock_dir.mkdir()
+with rc._file_lock(lock_dir / ".lock"):
+    t0 = time.monotonic()
+    try:
+        with rc._file_lock(lock_dir / ".lock", wait=0.4):
+            check(False, "zámok súboru: druhý čakajúci vyprší")
+    except rc.CloudError as problem:
+        check("Iný proces" in str(problem) and 0.3 < time.monotonic() - t0 < 5, f"zámok súboru: čakajúci vyprší s jasnou vetou ({problem})")
+    cancel_lock = threading.Event()
+    threading.Timer(0.3, cancel_lock.set).start()
+    t0 = time.monotonic()
+    try:
+        with rc._file_lock(lock_dir / ".lock", wait=30, cancel=cancel_lock):
+            check(False, "zámok súboru: zrušenie preruší čakanie")
+    except rc.Cancelled:
+        check(time.monotonic() - t0 < 5, "zámok súboru: zrušenie preruší čakanie rýchlo")
+cloud_l, folder_l = new_cloud("lockwait")
+with cloud_l._lock:
+    t0 = time.monotonic()
+    try:
+        cloud_l.ensure_config(wait=0.2, hold=0)
+        check(False, "zámok vlákien: čakajúci vyprší")
+    except rc.CloudError as problem:
+        check("Iný proces" in str(problem), "zámok vlákien: čakanie je ohraničené a veta je jasná")
+    cancel_lock = threading.Event()
+    threading.Timer(0.3, cancel_lock.set).start()
+    t0 = time.monotonic()
+    try:
+        cloud_l.ensure_config(cancel_lock)
+        check(False, "zámok vlákien: zrušenie preruší čakanie")
+    except rc.Cancelled:
+        check(time.monotonic() - t0 < 5, "zámok vlákien: zrušenie preruší čakanie rýchlo")
 
 # B2: premenovanie na zhodu bez ohľadu na veľkosť písmen a normalizáciu Unicode
 cloud, folder = new_cloud("renamecase")
