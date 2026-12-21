@@ -2485,8 +2485,8 @@ EN = {
     "cesta obsahuje nepovolené znaky": "the path contains characters that are not allowed",
     "cesta je príliš dlhá": "the path is too long",
     "program musí mať príponu .exe": "the program must have the .exe extension",
-    "program musí ležať na pevnom disku tohto počítača": "the program must be on a fixed disk of this computer",
-    "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "A disk without file owners or a network disk: copy the program to your home folder.",
+    "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "the program must be on a fixed disk of this computer (a program on a removable or network disk could be swapped)",
+    "Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "A disk without file owners, a network disk or a removable disk: the program on it could be swapped. Copy it to a local disk.",
     "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Other users of this computer can also write to this folder and could replace the program. Use it anyway?",
     "priečinok je zapisovateľný aj pre iných": "the folder is writable by others too",
     "cesta teraz vedie cez odkaz – vyberte ju znova": "the path now goes through a link – choose it again",
@@ -24272,11 +24272,12 @@ class DependenciesDialog(QDialog):
 
     def apply_tool_path(self, tool: dict, path: str | None) -> str | None:
         """Uloží (alebo pri None zruší) vlastnú cestu; vráti dôvod odmietnutia (a ukáže ho), inak None a obnoví zoznam."""
-        packed, reason = rsc_paths.changed_tool_paths(str(tool["tool_id"]), path)
-        if path is not None and reason == rsc_paths.R_SHARED:
-            if not self.confirm_shared(path):
+        packed, reason, used = rsc_paths.choose_tool_path(str(tool["tool_id"]), path)
+        if path is not None and reason == rsc_paths.R_SHARED and used:
+            # Opýta sa na VYRIEŠENÚ cestu, ktorá sa vyhodnotila; druhé volanie dostane presne ten istý reťazec (už sa nerieši znova)
+            if not self.confirm_shared(used):
                 return reason
-            packed, reason = rsc_paths.changed_tool_paths(str(tool["tool_id"]), path, accept_shared=True)
+            packed, reason, used = rsc_paths.choose_tool_path(str(tool["tool_id"]), used, accept_shared=True, resolved=True)
         if reason or packed is None:
             QMessageBox.warning(self, T("Vybrať cestu…"), rsc_paths.render(reason or rsc_paths.problem_of(rsc_paths.R_RELATIVE), T))
             return reason

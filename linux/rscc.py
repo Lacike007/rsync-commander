@@ -541,8 +541,8 @@ EN = {
     "cesta obsahuje nepovolené znaky": "the path contains characters that are not allowed",
     "cesta je príliš dlhá": "the path is too long",
     "program musí mať príponu .exe": "the program must have the .exe extension",
-    "program musí ležať na pevnom disku tohto počítača": "the program must be on a fixed disk of this computer",
-    "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "A disk without file owners or a network disk: copy the program to your home folder.",
+    "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "the program must be on a fixed disk of this computer (a program on a removable or network disk could be swapped)",
+    "Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "A disk without file owners, a network disk or a removable disk: the program on it could be swapped. Copy it to a local disk.",
     "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Other users of this computer can also write to this folder and could replace the program. Use it anyway?",
     "Potvrdíte to voľbou --accept-shared.": "Confirm it with --accept-shared.",
     "priečinok je zapisovateľný aj pre iných": "the folder is writable by others too",
@@ -800,10 +800,12 @@ class Settings:
     _cache: dict | None = None
     _loaded: float = 0.0   # kedy sa nastavenia načítali (0 = nastavené ručne, napr. v testoch)
 
+    _lock = threading.Lock()
+
     @staticmethod
-    def _load() -> dict:
-        if Settings._cache is not None:
-            return Settings._cache
+    def _read() -> tuple[dict, bool]:
+        """Prečíta nastavenia zo zdroja: (hodnoty, podarilo sa). Chýbajúci zdroj (žiadny súbor/doména/kľúč) je úspešné prázdne čítanie;
+        neočakávaná chyba je neúspech (pri opakovanom čítaní sa vtedy ponechajú staré hodnoty)."""
         values: dict = {}
         if ON_MAC:
             try:
@@ -811,7 +813,7 @@ class Settings:
                 if done.returncode == 0:
                     values = plistlib.loads(done.stdout)
             except (OSError, subprocess.TimeoutExpired, plistlib.InvalidFileException, ValueError):
-                values = {}
+                return {}, False
         elif ON_WINDOWS and not rsc_paths.portable():   # prenosná verzia: súbor INI ako na Linuxe
             try:
                 import winreg
@@ -824,8 +826,10 @@ class Settings:
                             break
                         values[name] = value
                         index += 1
-            except OSError:
+            except FileNotFoundError:
                 values = {}
+            except OSError:
+                return {}, False
         else:
             path = qt_ini_path()
             try:
@@ -842,18 +846,42 @@ class Settings:
                     if section and section != "General":
                         key = f"{section}/{key}"
                     values[key] = qt_ini_unescape(raw)
-            except OSError:
+            except FileNotFoundError:
                 values = {}
-        Settings._cache = values
-        Settings._loaded = time.monotonic()
-        return values
+            except (OSError, ValueError):
+                return {}, False
+        return values, True
+
+    @staticmethod
+    def _load() -> dict:
+        cache = Settings._cache   # jedno čítanie referencie: čitatelia pracujú s lokálnou referenciou, nikdy s hodnotou, ktorú niekto práve nuluje
+        if cache is not None:
+            return cache
+        with Settings._lock:
+            cache = Settings._cache
+            if cache is None:
+                cache, _ok = Settings._read()   # prvé čítanie: pri chybe prázdne (ako doteraz)
+                Settings._loaded = time.monotonic()
+                Settings._cache = cache
+            return cache
+
+    @staticmethod
+    def _refresh() -> None:
+        """Opakované čítanie: nový slovník sa postaví bokom a vymení naraz; pri neúspechu ostanú staré hodnoty (nič sa nevymaže)."""
+        with Settings._lock:
+            if time.monotonic() - Settings._loaded <= 5:
+                return   # medzitým ho obnovilo iné vlákno
+            values, ok = Settings._read()
+            if ok:
+                Settings._cache = values
+            Settings._loaded = time.monotonic()
 
     @staticmethod
     def value(key: str):
         # Dlho bežiace procesy (mcp, *-serve, ui) majú nastavenia z čias štartu; cestu zmenenú v okne appky uvidia najneskôr o 5 s
         # (jedno čítanie najviac raz za 5 s a len keď sa program naozaj hľadá).
-        if key == "toolPaths" and Settings._loaded and time.monotonic() - Settings._loaded > 5:
-            Settings._cache = None
+        if key == "toolPaths" and Settings._loaded and Settings._cache is not None and time.monotonic() - Settings._loaded > 5:
+            Settings._refresh()
         return Settings._load().get(key)
 
     @staticmethod
@@ -868,7 +896,8 @@ class Settings:
                 winreg.SetValueEx(handle, key, 0, winreg.REG_SZ, value)
         else:
             write_qt_ini_value(qt_ini_path(), key, value)
-        Settings._cache = None
+        with Settings._lock:
+            Settings._cache = None
 
     @staticmethod
     def json_value(key: str, default):

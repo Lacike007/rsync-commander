@@ -422,7 +422,8 @@ else:
         plain = _fake("plain", "ffmpeg", 0o644)
         check(_rp.tool_path_problem("ffmpeg", plain) == "súbor nie je spustiteľný", "vlastná cesta: nespustiteľný súbor")
         check(_rp.tool_path_problem("ffmpeg", _fake("wrong", "curl")) == "názov súboru nezodpovedá programu", "vlastná cesta: zlé meno súboru")
-        check(_rp.tool_path_problem("ffmpeg", _fake("g", "ffmpeg", 0o775)) is not None, "vlastná cesta: súbor zapisovateľný pre skupinu")
+        with __import__("unittest.mock", fromlist=["patch"]).patch.object(_rp, "_private_group", lambda *a, **k: False):   # stroj môže mať súkromnú skupinu: test na nej nezávisí
+            check(_rp.tool_path_problem("ffmpeg", _fake("g", "ffmpeg", 0o775)) is not None, "vlastná cesta: súbor zapisovateľný pre skupinu")
         _world = _fake("w", "ffmpeg")
         os.chmod(os.path.dirname(_world), 0o777)
         check(_rp.tool_path_problem("ffmpeg", _world) is not None, "vlastná cesta: priečinok zapisovateľný pre všetkých")
@@ -525,6 +526,7 @@ else:
 
 
 # --- Vlastná cesta, druhé kolo: články cesty, súkromná skupina, pokazené nastavenie, INI, disk bez vlastníkov, Windows (len na Windowse) ------
+import threading  # noqa: E402
 import unittest.mock as _mock  # noqa: E402
 
 if sys.platform != "win32":
@@ -576,7 +578,8 @@ if sys.platform != "win32":
         # M2: súkromná skupina (umask 002); dôvody pomenujú prvok
         _gw = _f2("gw", "ffmpeg", 0o775)
         os.chmod(_t2 / "gw", 0o775)
-        _gw_problem = _rp.trust_problem(_gw)
+        with _mock.patch.object(_rp, "_private_group", lambda *a, **k: False):   # nezávisle od súkromnej skupiny stroja
+            _gw_problem = _rp.trust_problem(_gw)
         check(_gw_problem is not None and _gw_problem.element in (os.path.realpath(str(_t2 / "gw")), os.path.realpath(_gw)), "dôvod pomenuje priečinok alebo súbor")
         with _mock.patch.object(_rp, "_private_group", lambda gid, me: True):
             check(_rp.trust_problem(_gw) is None, "súkromná skupina: priečinok aj súbor 775 prejdú")
@@ -671,22 +674,51 @@ if sys.platform != "win32":
         with _mock.patch("os.open", _spy_open):
             _rscc2.write_qt_ini_value(_ini, "y", "1")
         check(_spy_modes and _spy_modes[0] == (os.O_EXCL, 0o600), "INI: dočasný súbor vzniká s O_EXCL a právami 0600")
-        # L8: dlho bežiaci proces uvidí zmenu najneskôr o 5 s
-        _rscc2.Settings._cache = {"toolPaths": "{}"}
-        _rscc2.Settings._loaded = time.monotonic() - 10
-        _calls: list = []
-        _real_load = _rscc2.Settings._load
-        _rscc2.Settings._load = staticmethod(lambda: (_calls.append(1), {"toolPaths": "{\"ffmpeg\": \"/n\"}"})[1] if _rscc2.Settings._cache is None else _rscc2.Settings._cache)
+        # L8: dlho bežiaci proces uvidí zmenu najneskôr o 5 s; čítanie je bezpečné pre vlákna a pri chybe ostanú staré hodnoty
+        _S = _rscc2.Settings
+        _real_read = _S._read
+        _reads: list = []
+        _source = {"values": {"toolPaths": "{}", "foo": "1"}, "ok": True}
+        _S._read = staticmethod(lambda: (_reads.append(1), (dict(_source["values"]), _source["ok"]))[1])
         try:
-            check(_rscc2.Settings.value("toolPaths") == "{\"ffmpeg\": \"/n\"}" and _calls, "rscc: toolPaths sa po 5 s načíta znova")
-            _rscc2.Settings._cache = {"toolPaths": "{}"}
-            _rscc2.Settings._loaded = time.monotonic()
-            _calls.clear()
-            check(_rscc2.Settings.value("toolPaths") == "{}" and not _calls, "rscc: čerstvé nastavenie sa nenačítava znova")
+            _S._cache = {"toolPaths": "{}", "foo": "1"}
+            _S._loaded = time.monotonic() - 10
+            _source["values"] = {"toolPaths": "{\"ffmpeg\": \"/n\"}", "foo": "1"}
+            check(_S.value("toolPaths") == "{\"ffmpeg\": \"/n\"}" and len(_reads) == 1, "rscc: toolPaths sa po 5 s načíta znova")
+            _reads.clear()
+            check(_S.value("toolPaths") == "{\"ffmpeg\": \"/n\"}" and not _reads, "rscc: čerstvé nastavenie sa nenačítava znova")
+            _S._loaded = time.monotonic() - 10
+            _source["ok"], _source["values"] = False, {}
+            check(_S.value("toolPaths") == "{\"ffmpeg\": \"/n\"}" and _S.value("foo") == "1", "rscc: zlyhané opakované čítanie nevymaže staré hodnoty")
+            _source["ok"] = True
+            # vlákna: veľa čitateľov a vynútené opakované čítania – nikdy výnimka ani prázdna odpoveď
+            _source["values"] = {"toolPaths": "{}", "foo": "1"}
+            _S._cache = {"toolPaths": "{}", "foo": "1"}
+            _S._loaded = time.monotonic()
+            _errors: list = []
+            _stop = threading.Event()
+            def _reader_thread():
+                try:
+                    while not _stop.is_set():
+                        if _S.value("foo") != "1" or _S.value("toolPaths") is None:
+                            _errors.append("prázdna odpoveď")
+                            return
+                except Exception as problem:  # noqa: BLE001
+                    _errors.append(repr(problem))
+            _threads = [threading.Thread(target=_reader_thread) for _ in range(8)]
+            for _thread in _threads:
+                _thread.start()
+            for _ in range(300):
+                _S._loaded = time.monotonic() - 10   # vynúti opakované čítanie
+                time.sleep(0.0005)
+            _stop.set()
+            for _thread in _threads:
+                _thread.join()
+            check(not _errors, f"rscc: čitatelia z viacerých vlákien pri opakovaných čítaniach nedostanú výnimku ani prázdnu odpoveď ({_errors[:1]})")
         finally:
-            _rscc2.Settings._load = _real_load
-            _rscc2.Settings._cache = None
-            _rscc2.Settings._loaded = 0.0
+            _S._read = _real_read
+            _S._cache = None
+            _S._loaded = 0.0
         # L4: disk bez vlastníkov súborov (vymeniteľný) – vstrekovaný detektor
         _rp.set_settings_reader(lambda key: None)
         _saved_det = _rp.no_owner_detector[0]
@@ -703,6 +735,39 @@ if sys.platform != "win32":
         if sys.platform == "darwin":
             _info = _rp._mac_statfs("/tmp")
             check(_info is not None and _info[1] in ("apfs", "hfs") and not _info[0] & 0x00200000, f"macOS: statfs /tmp = {_info}")
+        # Spoločník preberá potvrdenie hlavného programu; neočakávaná výnimka z kontroly = všeobecný dôvod, nie výnimka
+        _sib = Path(_ff).with_name("ffprobe")
+        _sib.write_text("#!/bin/sh\n")
+        _sib.chmod(0o755)
+        _rp.set_settings_reader(lambda key: _tp_json.dumps({"ffmpeg": {"path": _ff, "shared": True}}))
+        check(_rp.custom_shared("ffmpeg") and _rp.custom_shared("ffprobe") and _rp.custom_tool("ffprobe") == str(_sib), "spoločník ffprobe preberá potvrdenie „zdieľané“ od ffmpeg")
+        _rp.set_settings_reader(lambda key: _tp_json.dumps({"ffmpeg": _ff}))
+        check(not _rp.custom_shared("ffprobe"), "spoločník bez potvrdenia hlavného programu nie je „zdieľaný“")
+        import ctypes as _ct
+        def _explode(*args, **kwargs):
+            raise _ct.ArgumentError("zlý argument")
+        with _mock.patch.object(_rp, "_check", _explode):
+            _res = _rp.choose_tool_path("ffmpeg", _ff)
+            check(_res[0] is None and _res[1] == _rp.R_UNTRUSTED and _rp.changed_tool_paths("ffmpeg", _ff)[0] is None, "neočakávaná výnimka z kontroly = všeobecný dôvod, nikdy výnimka")
+        with _mock.patch.object(_rp, "trust_problem", _explode):
+            check(_rp.tool_path_problem("ffmpeg", _ff) == _rp.R_UNTRUSTED, "tool_path_problem: výnimka z kontroly = všeobecný dôvod")
+        _packed3, _why3, _used3 = _rp.choose_tool_path("ffmpeg", _ff)
+        check(_why3 is None and _used3 == _ff and _tp_json.loads(_packed3) == {"ffmpeg": _ff} and _rp.choose_tool_path("ffmpeg", _ff, resolved=True)[0] == _packed3, "choose_tool_path: vyhodnotená cesta sa vráti a potvrdenie s `resolved` dá to isté")
+        # Zoznam súborových systémov a macOS
+        check(all(name in _rp.NO_OWNER_FS for name in ("virtiofs", "vboxsf", "fuse.vmhgfs-fuse", "prl_fs", "fuse.gvfsd-fuse", "fuse.rclone", "davfs", "fuse.davfs2",
+                                                       "ceph", "glusterfs", "lustre", "afs", "cifs", "nfs4", "exfat", "fuse.sshfs")) and "ext4" not in _rp.NO_OWNER_FS and "apfs" not in _rp.NO_OWNER_FS,
+              "zoznam súborových systémov bez vlastníkov/sieťových")
+        check(_rp.R_NOOWNERS.endswith("na miestny disk.") and "vymeniteľný" in _rp.R_NOOWNERS and "domovsk" not in _rp.R_NOOWNERS, "dôvod pre disk bez vlastníkov: miestny disk, nie domovský priečinok")
+        if sys.platform == "darwin":
+            _info2 = _rp._mac_statfs("/")
+            check(_info2 is not None and _info2[0] & _rp.MNT_LOCAL and not _rp._default_no_owner("/"), f"macOS: koreňový disk je miestny a má vlastníkov {_info2}")
+            _fake_ro = lambda path: (0x00000001, "smbfs")   # noqa: E731 – nie miestny
+            with _mock.patch.object(_rp, "_mac_statfs", _fake_ro):
+                check(_rp._default_no_owner("/x"), "macOS: disk bez MNT_LOCAL je sieťový")
+            with _mock.patch.object(_rp, "_mac_statfs", lambda path: (0x00001000 | _rp.MNT_IGNORE_OWNERSHIP, "msdos")):
+                check(_rp._default_no_owner("/x"), "macOS: MNT_IGNORE_OWNERSHIP = bez vlastníkov")
+            with _mock.patch.object(_rp, "_mac_statfs", lambda path: (0x00001000, "apfs")):
+                check(not _rp._default_no_owner("/x"), "macOS: miestny APFS je v poriadku")
         # L5: whisper
         check("whisper" not in _rp.TOOL_NAMES["whisper-cli"] and _rp.custom_for_name("whisper") is None, "whisper-cli neprijme meno „whisper“ (openai-whisper)")
     finally:
@@ -710,6 +775,44 @@ if sys.platform != "win32":
         _tp_shutil.rmtree(_t2, ignore_errors=True)
 
 
+# Diferenciálna tabuľka: rovnaké prípady a verdikty ako v Sources/RsyncCommander/ToolPathsTests.swift (pathVerdict); zmena pravidla znakov
+# alebo dĺžky sa musí urobiť v oboch jazykoch a v oboch tabuľkách naraz.
+_VERDICTS = [
+    ("/usr/bin/ffmpeg", "ok"), ("/opt/my folder/ffmpeg", "ok"), ("/a/\u0301b/c", "ok"), ("/a\u200db", "ok"), ("/a\u200cb", "ok"), ("/a\u00adb", "ok"),
+    ("/a\ufe0fb", "ok"), ("/a\u0627\u200c\u0628", "ok"), ("/a\u00a0b", "ok"), ("/a\u00a1b", "ok"), ("/a\u2065b", "ok"), ("/a\u206ab", "ok"),
+    ("/a\u202fb", "ok"), ("/a\U0001f600b", "ok"),
+    ("/a\u202eb", "chars"), ("/a\u202ab", "chars"), ("/a\u202bb", "chars"), ("/a\u202cb", "chars"), ("/a\u202db", "chars"),
+    ("/a\u200eb", "chars"), ("/a\u200fb", "chars"), ("/a\u061cb", "chars"), ("/a\u2066b", "chars"), ("/a\u2069b", "chars"),
+    ("/a\u2028b", "chars"), ("/a\u2029b", "chars"), ("/a\nb", "chars"), ("/a\x00b", "chars"), ("/a\x1fb", "chars"), ("/a\x7fb", "chars"),
+    ("/a\x85b", "chars"), ("/a\x9fb", "chars"), ("/a\tb", "chars"),
+    ("/" + "a" * 4095, "ok"), ("/" + "a" * 4096, "long"), ("/" + "\u00e9" * 2047, "ok"), ("/" + "\u00e9" * 2048, "long"),
+    ("/" + "\U0001f600" * 1023, "ok"), ("/" + "\U0001f600" * 1024, "long"), ("/" + "a" * 5000 + "\n", "long"),
+]
+_verdicts_bad = [(text[:20], want, _rp.path_verdict(text)) for text, want in _VERDICTS if _rp.path_verdict(text) != want]
+check(not _verdicts_bad, f"znaky a dĺžka cesty: diferenciálna tabuľka {len(_VERDICTS)} prípadov {_verdicts_bad[:3]}")
+check(_rp.path_verdict("/a\ud800b") == "chars", "znaky: osamelý surrogát (len Python)")
+check(_rp._byte_length("é") == 2 and _rp._byte_length("\U0001f600") == 4 and _rp._byte_length("\ud800") == 3, "dĺžka sa počíta v bajtoch UTF-8")
+
+# NULL DACL, podmienené a neznáme ACE, vnorené zátvorky
+check(_rp.sddl_grants_shared_write("O:BAD:NO_ACCESS_CONTROL", me="S-1-5-21-1-2-3-1001"), "SDDL: NULL DACL (NO_ACCESS_CONTROL) = všetci = zdieľané")
+check(_rp.sddl_grants_shared_write("O:BAG:SY", me="S-1-5-21-1-2-3-1001"), "SDDL: chýbajúci DACL = zdieľané")
+check(_rp.sddl_grants_shared_write("O:BAD:(XA;;FA;;;S-1-5-21-1-2-3-1002;(Member_of{SID(BA)}))", me="S-1-5-21-1-2-3-1001"), "SDDL: podmienené povoľovacie ACE (XA) pre cudzie SID = zdieľané")
+check(not _rp.sddl_grants_shared_write("O:BAD:(XA;;FA;;;BA;(Member_of{SID(BU)}))(A;;FA;;;SY)", me="S-1-5-21-1-2-3-1001"), "SDDL: podmienené ACE pre správcov je v poriadku")
+check(not _rp.sddl_grants_shared_write("O:BAD:(XD;;FA;;;WD;(Member_of{SID(BU)}))(D;;FA;;;WD)(OD;;FA;;;WD)(A;;FA;;;SY)", me="S-1-5-21-1-2-3-1001"), "SDDL: zamietacie ACE (D, OD, XD) sa ignorujú")
+check(_rp.sddl_grants_shared_write("O:BAD:(ZZ;;FA;;;S-1-5-21-1-2-3-1002)", me="S-1-5-21-1-2-3-1001"), "SDDL: neznámy povoľovací typ ACE pre cudzie SID = zdieľané")
+check(not _rp.sddl_grants_shared_write("O:BAD:(ZZ;;FA;;;BA)", me="S-1-5-21-1-2-3-1001"), "SDDL: neznámy typ ACE pre dôveryhodné SID je v poriadku")
+check(_rp.sddl_grants_shared_write("O:BAD:(A;;FA;;)", me="S-1-5-21-1-2-3-1001"), "SDDL: poškodené ACE bez SID = zdieľané")
+check(_rp.sddl_grants_shared_write("O:BAD:(A;;0xZZ;;;WD)", me="S-1-5-21-1-2-3-1001"), "SDDL: nečitateľná maska práv = zdieľané")
+check(not _rp.sddl_grants_shared_write("O:BAD:(A;;FA;;;SY)S:(AU;;FA;;;WD)", me="S-1-5-21-1-2-3-1001"), "SDDL: auditné ACE (SACL) sa nepočítajú")
+# passwd/group: len ASCII číslice, CRLF, orezané medzery členov
+with _mock.patch.object(_rp, "IS_MAC", False), _mock.patch.object(_rp, "ON_WINDOWS", False):
+    _pw2 = "anna:x:1000:1000:A:/h:/bin/sh\r\n"
+    check(_rp._private_group(1000, 1000, _pw2, "anna:x:1000: anna \r\n"), "passwd/group: CRLF a medzery okolo členov nevadia")
+    check(not _rp._private_group(1000, 1000, "anna:x:+1000:1000:A:/h:/bin/sh\n", "anna:x:1000:\n"), "passwd: „+1000“ nie je platné uid")
+    check(not _rp._private_group(1000, 1000, "anna:x:1000:\u0661\u0660\u0660\u0660:A:/h:/bin/sh\n", "anna:x:1000:\n"), "passwd: ne-ASCII číslice nie sú gid")
+    check(not _rp._private_group(1000, 1000, "anna:x:1000:12345678901:A:/h:/bin/sh\n", "anna:x:1000:\n"), "passwd: viac než 10 číslic nie je gid")
+    check(not _rp._private_group(1000, 1000, _pw2, "anna:x:\uff11\uff10\uff10\uff10:\n"), "group: celošírkové číslice nie sú gid")
+# gid z príliš veľkého súboru sa nečíta
 # SDDL a pravidlá pre Windows (čisté ladenie reťazcov, beží všade)
 _ME = "S-1-5-21-111-222-333-1001"
 _OTHER = "S-1-5-21-111-222-333-1002"

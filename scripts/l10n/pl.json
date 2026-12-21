@@ -2985,10 +2985,10 @@
  "cesta obsahuje nepovolené znaky": "ścieżka zawiera niedozwolone znaki",
  "cesta je príliš dlhá": "ścieżka jest za długa",
  "program musí mať príponu .exe": "program musi mieć rozszerzenie .exe",
- "program musí ležať na pevnom disku tohto počítača": "program musi znajdować się na dysku stałym tego komputera",
- "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Dysk bez właścicieli plików lub dysk sieciowy: skopiuj program do swojego folderu domowego.",
  "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Do tego folderu mogą zapisywać także inni użytkownicy tego komputera i mogliby podmienić program. Użyć go mimo to?",
  "priečinok je zapisovateľný aj pre iných": "folder jest zapisywalny także dla innych",
  "cesta teraz vedie cez odkaz – vyberte ju znova": "ścieżka prowadzi teraz przez dowiązanie – wybierz ją ponownie",
- "uložená skutočná cesta: %@": "zapisano rzeczywistą ścieżkę: %@"
+ "uložená skutočná cesta: %@": "zapisano rzeczywistą ścieżkę: %@",
+ "Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Dysk bez właścicieli plików, sieciowy lub wymienny: program na nim mógłby zostać podmieniony. Skopiuj go na dysk lokalny.",
+ "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "program musi znajdować się na dysku stałym tego komputera (program na dysku wymiennym lub sieciowym mógłby zostać podmieniony)"
 }

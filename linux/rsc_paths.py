@@ -316,12 +316,21 @@ HOPS = 40
 IS_MAC = sys.platform == "darwin"   # testy ho prepisujú
 
 
+LOCAL_FILE_CAP = 2_000_000
+_ID = re.compile(r"[0-9]{1,10}")   # uid/gid: len ASCII číslice (nie „+5“ ani cudzie číslice); Swift má to isté
+
+
 def _read_local(path: str) -> str | None:
     try:
-        with open(path, encoding="utf-8", errors="replace") as handle:
-            return handle.read(2_000_000)
+        with open(path, "rb") as handle:
+            data = handle.read(LOCAL_FILE_CAP + 1)
     except OSError:
         return None
+    return None if len(data) > LOCAL_FILE_CAP else data.decode("utf-8", "replace")
+
+
+def _id_of(text: str) -> int | None:
+    return int(text) if _ID.fullmatch(text) else None
 
 
 def _private_group(gid: int, me: int, passwd: str | None = None, group: str | None = None) -> bool:
@@ -330,7 +339,7 @@ def _private_group(gid: int, me: int, passwd: str | None = None, group: str | No
     a nemá iných členov, a žiadny iný riadok v passwd ju nemá ako primárnu. Účty z adresárovej služby (LDAP/SSSD/AD) sa pri
     `pwd.getpwall()` nemusia vypísať, takže „nikoho iného som nenašiel“ nič nedokazuje – ak účet alebo skupina nie sú v lokálnych
     súboroch, skupina nie je súkromná. Na macOS súkromné skupiny neexistujú (staff je spoločná), tam nikdy. `passwd`/`group` = obsah
-    súborov (pre testy)."""
+    súborov (pre testy). Riadky sa delia na \\n (koncové \\r sa odstráni), členovia sa orežú."""
     if ON_WINDOWS or IS_MAC:
         return False
     try:
@@ -339,24 +348,29 @@ def _private_group(gid: int, me: int, passwd: str | None = None, group: str | No
         if passwd is None or group is None:
             return False
         mine = None
-        for line in passwd.splitlines():
+        for line in passwd.split("\n"):
+            line = line.rstrip("\r")
             fields = line.split(":")
-            if len(fields) < 4 or line.startswith("#") or not fields[2].isdigit() or not fields[3].isdigit():
+            if len(fields) < 4 or line.startswith("#"):
                 continue
-            if int(fields[3]) == gid and int(fields[2]) != me:
+            uid_of, gid_of = _id_of(fields[2]), _id_of(fields[3])
+            if uid_of is None or gid_of is None:
+                continue
+            if gid_of == gid and uid_of != me:
                 return False
-            if int(fields[2]) == me:
+            if uid_of == me:
                 if mine is not None:
                     return False   # dva riadky pre mňa: nejasné
                 mine = fields
-        if mine is None or int(mine[3]) != gid:
+        if mine is None or _id_of(mine[3]) != gid:
             return False
         found = False
-        for line in group.splitlines():
+        for line in group.split("\n"):
+            line = line.rstrip("\r")
             fields = line.split(":")
-            if len(fields) < 4 or line.startswith("#") or not fields[2].isdigit() or int(fields[2]) != gid:
+            if len(fields) < 4 or line.startswith("#") or _id_of(fields[2]) != gid:
                 continue
-            members = {name for name in fields[3].strip().split(",") if name}
+            members = {name.strip() for name in fields[3].split(",") if name.strip()}
             if found or fields[0] != mine[0] or members - {mine[0]}:
                 return False
             found = True
@@ -549,9 +563,9 @@ R_NETWORK = "program na sieťovom disku sa nepoužije"
 R_CHARS = "cesta obsahuje nepovolené znaky"
 R_LONG = "cesta je príliš dlhá"
 R_EXE = "program musí mať príponu .exe"
-R_FIXED = "program musí ležať na pevnom disku tohto počítača"
+R_FIXED = "program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)"
 R_LINK = "cesta teraz vedie cez odkaz – vyberte ju znova"
-R_NOOWNERS = "Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka."
+R_NOOWNERS = "Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk."
 R_SHARED = "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?"
 NOTE_SHARED = "priečinok je zapisovateľný aj pre iných"
 
@@ -562,6 +576,11 @@ def set_settings_reader(reader) -> None:
     _acl_cache.clear()
 
 
+def _byte_length(text: str) -> int:
+    """Dĺžka v bajtoch UTF-8 (aj s osamelým surrogátom); rovnako ju počíta Swift (`utf8.count`)."""
+    return len(text.encode("utf-8", "surrogatepass"))
+
+
 def _entries() -> dict[str, tuple[str, bool]]:
     """Uložené vlastné cesty {id: (cesta, potvrdené ako zdieľané)}. Čokoľvek pokazené (zlý JSON, príliš veľké, výnimka zo zdroja) = žiadne cesty."""
     reader = _reader[0]
@@ -570,7 +589,7 @@ def _entries() -> dict[str, tuple[str, bool]]:
     try:
         raw = reader(SETTING_KEY)
         if isinstance(raw, str):
-            if len(raw) > MAX_SETTING:
+            if _byte_length(raw) > MAX_SETTING:
                 return {}
             raw = json.loads(raw)
         if not isinstance(raw, dict):
@@ -619,19 +638,39 @@ def _base_name(path: str) -> str:
 
 
 # --- Disk bez vlastníkov súborov a sieťový disk (FAT, exFAT, NTFS, SMB, NFS, sshfs …) ---------------------------------
-NO_OWNER_FS = frozenset({"vfat", "exfat", "ntfs", "ntfs3", "fuseblk", "msdos", "cifs", "smb3", "nfs", "nfs4", "9p", "fuse.sshfs",
-                         "smbfs", "afpfs", "webdav", "fusefs", "macfuse"})
+NO_OWNER_FS = frozenset({
+    # disky bez skutočných vlastníkov súborov
+    "vfat", "exfat", "ntfs", "ntfs3", "fuseblk", "msdos",
+    # sieťové a vzdialené
+    "cifs", "smb3", "smbfs", "nfs", "nfs4", "9p", "afpfs", "webdav", "davfs", "fuse.davfs2", "ceph", "glusterfs", "lustre", "afs",
+    # FUSE a zdieľané priečinky virtuálnych strojov
+    "fuse.sshfs", "fusefs", "macfuse", "fuse.rclone", "fuse.gvfsd-fuse", "virtiofs", "vboxsf", "fuse.vmhgfs-fuse", "prl_fs",
+})
+MNT_IGNORE_OWNERSHIP = 0x00200000
+MNT_LOCAL = 0x00001000
 
 
 def _mac_statfs(path: str) -> tuple[int, str] | None:
-    """macOS: (f_flags, názov súborového systému) cez statfs; None, ak sa nedá zistiť."""
+    """macOS: (f_flags, názov súborového systému) cez statfs so skutočnou štruktúrou (nie surové posuny); None, ak sa nedá zistiť.
+    Na Intel macOS je holé `statfs` staré rozloženie s 32-bitovými inode, preto sa hľadá `statfs$INODE64` (na arm64 neexistuje a holé
+    `statfs` je už 64-bitové). Obe rozloženia majú pole f_flags na tom istom mieste; buffer je dosť veľký pre obe."""
     import ctypes
+
+    class StatFs(ctypes.Structure):
+        _fields_ = [("f_bsize", ctypes.c_uint32), ("f_iosize", ctypes.c_int32), ("f_blocks", ctypes.c_uint64), ("f_bfree", ctypes.c_uint64),
+                    ("f_bavail", ctypes.c_uint64), ("f_files", ctypes.c_uint64), ("f_ffree", ctypes.c_uint64), ("f_fsid", ctypes.c_int32 * 2),
+                    ("f_owner", ctypes.c_uint32), ("f_type", ctypes.c_uint32), ("f_flags", ctypes.c_uint32), ("f_fssubtype", ctypes.c_uint32),
+                    ("f_fstypename", ctypes.c_char * 16), ("f_mntonname", ctypes.c_char * 1024), ("f_mntfromname", ctypes.c_char * 1024),
+                    ("f_flags_ext", ctypes.c_uint32), ("f_reserved", ctypes.c_uint32 * 7)]
+
     libc = ctypes.CDLL(None, use_errno=True)
-    buffer = ctypes.create_string_buffer(2168)   # sizeof(struct statfs) na macOS: f_flags na 64, f_fstypename na 72
-    if libc.statfs(os.fsencode(path), buffer) != 0:
+    function = getattr(libc, "statfs$INODE64", None) or libc.statfs
+    function.argtypes = [ctypes.c_char_p, ctypes.POINTER(StatFs)]
+    function.restype = ctypes.c_int
+    info = StatFs()
+    if function(os.fsencode(path), ctypes.byref(info)) != 0:
         return None
-    flags = int.from_bytes(buffer.raw[64:68], sys.byteorder)
-    return flags, buffer.raw[72:88].split(b"\0", 1)[0].decode("ascii", "replace")
+    return int(info.f_flags), info.f_fstypename.decode("ascii", "replace")
 
 
 def _linux_fstype(real: str, mountinfo: str = "/proc/self/mountinfo") -> str | None:
@@ -656,7 +695,8 @@ def _default_no_owner(real: str) -> bool:
     try:
         if sys.platform == "darwin":
             info = _mac_statfs(real)
-            return bool(info) and (bool(info[0] & 0x00200000) or info[1].lower() in NO_OWNER_FS)
+            # bez vlastníkov súborov, nie miestny (MNT_LOCAL chýba: osxfuse, fuse-t, smbfs, čokoľvek sieťové) alebo známy typ
+            return bool(info) and (bool(info[0] & MNT_IGNORE_OWNERSHIP) or not info[0] & MNT_LOCAL or info[1].lower() in NO_OWNER_FS)
         kind = _linux_fstype(real)
         return bool(kind) and kind.lower() in NO_OWNER_FS
     except Exception:  # noqa: BLE001 – nezistené = bežný disk
@@ -696,10 +736,13 @@ def normalize_sid(sid: str) -> str:
 
 def _rights_mask(text: str) -> int:
     text = text.strip()
-    if text[:2].lower() == "0x":
-        return int(text, 16)
-    if text.isdigit():
-        return int(text)
+    try:
+        if text[:2].lower() == "0x":
+            return int(text, 16)
+        if text.isascii() and text.isdigit():
+            return int(text)
+    except ValueError:
+        return 0xFFFFFFFF   # nečitateľná maska = všetky práva (konzervatívne)
     mask = 0
     for index in range(0, len(text) - 1, 2):
         mask |= _RIGHT_CODES.get(text[index:index + 2].upper(), 0)
@@ -749,16 +792,35 @@ def _current_sid() -> str | None:
     return _current_sid_cache[0] if _current_sid_cache else None
 
 
+def _aces(dacl: str) -> list[str]:
+    """Rozdelí časť DACL na jednotlivé ACE „(…)“ na najvyššej úrovni (podmienené ACE majú vo výraze vnorené zátvorky)."""
+    result, depth, begin = [], 0, 0
+    for index, char in enumerate(dacl):
+        if char == "(":
+            if depth == 0:
+                begin = index + 1
+            depth += 1
+        elif char == ")" and depth > 0:
+            depth -= 1
+            if depth == 0:
+                result.append(dacl[begin:index])
+    return result
+
+
+_DENY_TYPES = frozenset({"D", "OD", "XD", "ZD"})   # zamietacie ACE sa ignorujú (konzervatívne)
+
+
 def sddl_grants_shared_write(sddl: str | None, bits: int = _DIR_WRITE_BITS, me: str | None = None, check_owner: bool = True) -> bool:
     """Povoľovací zoznam: je objekt zapisovateľný aj pre niekoho iného než SYSTEM, Administrators, TrustedInstaller, mňa (`me` = moje SID)
     a CREATOR OWNER? Takýmto „iným“ je akékoľvek ďalšie SID (iný používateľ, vlastná skupina, Domain Users, Everyone, Users…), ktoré má
-    povoľovacie ACE s právami zo `bits`. Vlastník objektu musí byť tiež z dôveryhodnej množiny. NULL DACL = všetci; nečitateľné
-    alebo bez DACL = áno (radšej sa opýtať). ACE „len dedí“ (IO) sa na samotný objekt nevzťahuje. Zamietacie ACE sa ignorujú
-    (konzervatívne)."""
+    povoľovacie ACE s právami zo `bits`. Vlastník objektu musí byť tiež z dôveryhodnej množiny. NULL DACL (D:NO_ACCESS_CONTROL = všetci
+    majú plný prístup), chýbajúci DACL a nečitateľné = áno (radšej sa opýtať). ACE „len dedí“ (IO) sa na samotný objekt nevzťahuje.
+    Zamietacie ACE (D, OD, XD, ZD) sa ignorujú. Podmienené (XA) a ostatné povoľovacie či neznáme typy ACE sa berú ako povoľovacie pre
+    svoje SID (konzervatívne); poškodené ACE bez SID = áno."""
     if sddl is None:
         return True
     start = sddl.find("D:")
-    if start < 0:
+    if start < 0 or "NO_ACCESS_CONTROL" in sddl[start:start + 40]:
         return True
     trusted = set(_BASE_TRUSTED)
     if me:
@@ -767,10 +829,18 @@ def sddl_grants_shared_write(sddl: str | None, bits: int = _DIR_WRITE_BITS, me: 
         found = re.match(r"O:(S-[0-9-]+|[A-Z]{2})", sddl)
         if not found or normalize_sid(found.group(1)) not in trusted:
             return True
-    for body in re.findall(r"\(([^()]*)\)", sddl[start:]):
+    dacl = sddl[start:]
+    sacl = re.search(r"\)S:", dacl)
+    if sacl:
+        dacl = dacl[:sacl.start() + 1]
+    for body in _aces(dacl):
         fields = body.split(";")
-        flags = [fields[1][i:i + 2] for i in range(0, len(fields[1]), 2)] if len(fields) > 1 else []
-        if len(fields) < 6 or fields[0] not in ("A", "OA") or "IO" in flags:
+        if fields[0] in _DENY_TYPES:
+            continue
+        if len(fields) < 6 or not fields[5].strip():
+            return True
+        flags = [fields[1][i:i + 2] for i in range(0, len(fields[1]), 2)]
+        if "IO" in flags:
             continue
         if normalize_sid(fields[5]) not in trusted and _rights_mask(fields[2]) & bits:
             return True
@@ -860,10 +930,9 @@ def _windows_own(tool: str, path: str, accepted: bool, stored: bool, out: list) 
     out.append(real)
     if stored and os.path.normcase(real) != os.path.normcase(os.path.abspath(path)):
         return problem_of(R_LINK)
-    if len(real) > MAX_PATH:
-        return problem_of(R_LONG)
-    if _bad_chars(real):
-        return problem_of(R_CHARS)
+    verdict = path_verdict(real)
+    if verdict != "ok":
+        return problem_of(R_LONG if verdict == "long" else R_CHARS)
     for candidate in (path, real):
         if candidate.startswith(("\\\\", "//")) or _on_network(candidate):
             return problem_of(R_NETWORK)
@@ -884,13 +953,27 @@ def _windows_own(tool: str, path: str, accepted: bool, stored: bool, out: list) 
     return problem_of(R_SHARED) if windows_shared_writable(real) else None
 
 
+# Jediné pravidlo pre znaky v ceste, rovnaké v Pythone aj v Swifte (výslovné množiny, nie kategórie knižnice): odmietnuté sú riadiace znaky
+# (C0, DEL, C1), oddeľovače riadku a odseku (U+2028/2029) a riadiace znaky smeru písma (U+061C, U+200E/F, U+202A–202E, U+2066–2069), ktorými sa
+# dá cesta v okne „sfalšovať“. Povolené ostávajú ZWJ/ZWNJ, U+00AD a selektory variantov (emoji, perčina, indické písma v názvoch priečinkov).
+# Zrkadlí ToolPaths.badChars v Swifte; kontrolu drží rovnaká tabuľka v oboch testoch (toolupdates_selftest, ToolPathsTests).
+_BAD_RANGES = ((0x0000, 0x001F), (0x007F, 0x009F), (0x061C, 0x061C), (0x200E, 0x200F), (0x2028, 0x2029), (0x202A, 0x202E), (0x2066, 0x2069))
+
+
 def _bad_chars(text: str) -> bool:
-    import unicodedata
     try:
         text.encode("utf-8")
     except UnicodeEncodeError:
         return True
-    return any(unicodedata.category(ch) in ("Cc", "Cs", "Zl", "Zp") for ch in text)
+    return any(low <= ord(ch) <= high for ch in text for low, high in _BAD_RANGES)
+
+
+def path_verdict(text: str) -> str:
+    """„long“ (viac ako MAX_PATH bajtov UTF-8), „chars“ (nepovolené znaky) alebo „ok“; v tomto poradí. Swift: ToolPaths.pathVerdict.
+    Rovnaká tabuľka prípadov je v toolupdates_selftest.py aj v ToolPathsTests.swift, aby sa obe pravidlá nerozišli."""
+    if _byte_length(text) > MAX_PATH:
+        return "long"
+    return "chars" if _bad_chars(text) else "ok"
 
 
 def tool_path_problem(tool: str, path: str, uid: int | None = None, accepted: bool = False, stored: bool = False, resolved: list | None = None) -> Problem | None:
@@ -901,10 +984,9 @@ def tool_path_problem(tool: str, path: str, uid: int | None = None, accepted: bo
             return problem_of(R_UNKNOWN)
         if not isinstance(path, str) or not path:
             return problem_of(R_RELATIVE)
-        if len(path) > MAX_PATH:
-            return problem_of(R_LONG)
-        if _bad_chars(path):
-            return problem_of(R_CHARS)
+        verdict = path_verdict(path)
+        if verdict != "ok":
+            return problem_of(R_LONG if verdict == "long" else R_CHARS)
         if ON_WINDOWS:
             if path.upper().startswith("\\\\?\\UNC\\"):
                 return problem_of(R_NETWORK)
@@ -938,6 +1020,8 @@ def tool_path_problem(tool: str, path: str, uid: int | None = None, accepted: bo
         return trust_problem(path, uid)
     except (OSError, ValueError):
         return problem_of(R_MISSING)
+    except Exception:  # noqa: BLE001 – napr. ctypes.ArgumentError: nikdy výnimka do volajúceho (okno, rscc); všeobecný dôvod
+        return problem_of(R_UNTRUSTED)
 
 
 def _check(tool: str, path: str, uid: int | None = None, accepted: bool = False, stored: bool = False) -> tuple[str, Problem | None]:
@@ -986,7 +1070,10 @@ def custom_status(tool: str, uid: int | None = None) -> tuple[str | None, Proble
 
 def custom_shared(tool: str) -> bool:
     """Používa sa vlastná cesta, ktorú používateľ potvrdil napriek priečinku zapisovateľnému aj pre iných? (Windows)"""
-    entry = _entries().get(tool)
+    entries = _entries()
+    entry = entries.get(tool)
+    if entry is None and tool in COMPANIONS:
+        entry = entries.get(COMPANIONS[tool])   # spoločník (ffprobe, mkvextract) preberá potvrdenie hlavného programu
     return bool(entry and entry[1] and custom_status(tool)[0])
 
 
@@ -1010,25 +1097,40 @@ def tool_id_for_name(name: str) -> str | None:
     return _BY_NAME.get(_base_name(name))
 
 
-def changed_tool_paths(tool: str, path: str | None, uid: int | None = None, accept_shared: bool = False) -> tuple[str | None, Problem | None]:
+def choose_tool_path(tool: str, path: str | None, uid: int | None = None, accept_shared: bool = False,
+                     resolved: bool = False) -> tuple[str | None, Problem | None, str | None]:
+    """Ako `changed_tool_paths`, ale vráti aj cestu, ktorá sa vyhodnotila (Windows: skutočná cesta po odkazoch; inde tá istá). `resolved=True`:
+    `path` je už vyriešená cesta z predchádzajúceho volania (potvrdenie používateľa); musí byť sama sebou, takže sa neriešia nové odkazy.
+    Nikdy nevyhodí výnimku (napr. ctypes.ArgumentError z kontroly ACL sa zmení na všeobecný dôvod)."""
+    try:
+        if tool not in TOOL_NAMES:
+            return None, problem_of(R_UNKNOWN), None
+        current: dict = {k: ({"path": p, "shared": True} if shared else p) for k, (p, shared) in _entries().items()}
+        used = path
+        if path is None:
+            current.pop(tool, None)
+        else:
+            used, reason = _check(tool, path, uid, False, stored=resolved)
+            shared = False
+            if reason == R_SHARED and accept_shared:   # (R_SHARED vzniká len vo Windowse)
+                shared, reason = True, None
+            if reason:
+                return None, reason, used
+            # Windows: ukladá sa vyriešená cesta (nikdy cesta cez odkaz); cesta bez zmeny inde.
+            current[tool] = {"path": used, "shared": True} if shared else used
+        return json.dumps(current, ensure_ascii=True, sort_keys=True), None, used
+    except Exception:  # noqa: BLE001
+        return None, problem_of(R_UNTRUSTED), None
+
+
+def changed_tool_paths(tool: str, path: str | None, uid: int | None = None, accept_shared: bool = False,
+                       resolved: bool = False) -> tuple[str | None, Problem | None]:
     """Nový obsah nastavenia po zmene: (text JSON na uloženie, None) alebo (None, dôvod odmietnutia). `path` None = vrátiť predvolené.
     Cesta sa overí hneď; neplatná sa neuloží. Dôvod `R_SHARED` znamená „opýtať sa používateľa“; po potvrdení sa zavolá znova s
-    `accept_shared=True` a potvrdenie sa uloží ako {"path": …, "shared": true}. Ostatné uložené cesty ostanú. JSON je čisto ASCII."""
-    if tool not in TOOL_NAMES:
-        return None, problem_of(R_UNKNOWN)
-    current: dict = {k: ({"path": p, "shared": True} if shared else p) for k, (p, shared) in _entries().items()}
-    if path is None:
-        current.pop(tool, None)
-    else:
-        used, reason = _check(tool, path, uid, False)
-        shared = False
-        if reason is not None and ON_WINDOWS and accept_shared and reason == R_SHARED:
-            shared, reason = True, None
-        if reason:
-            return None, reason
-        # Windows: ukladá sa vyriešená cesta (nikdy cesta cez odkaz); cesta bez zmeny inde.
-        current[tool] = {"path": used, "shared": True} if shared else used
-    return json.dumps(current, ensure_ascii=True, sort_keys=True), None
+    `accept_shared=True` (a `resolved=True` s vyriešenou cestou z `choose_tool_path`) a potvrdenie sa uloží ako {"path": …, "shared": true}.
+    Ostatné uložené cesty ostanú. JSON je čisto ASCII."""
+    packed, reason, _used = choose_tool_path(tool, path, uid, accept_shared, resolved)
+    return packed, reason
 
 
 def stored_path(packed: str | None, tool: str) -> str | None:

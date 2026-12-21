@@ -28,6 +28,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import rsc_cloud as rc  # noqa: E402
+import rsc_paths as _rsc_paths_t  # noqa: E402
+# Stroj môže mať používateľa so skutočnou súkromnou skupinou (Linux, umask 002): tam sa 775 správne prijme. Tieto testy kontrolujú pravidlo
+# bez nej; prijatie súkromnej skupiny má vlastné testy v toolupdates_selftest (s vloženým obsahom passwd/group).
+_rsc_paths_t._private_group = lambda *args, **kwargs: False
 
 failed = 0
 base = Path(tempfile.mkdtemp(prefix="rsc-cloud-"))

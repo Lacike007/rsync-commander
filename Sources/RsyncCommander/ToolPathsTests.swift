@@ -94,7 +94,7 @@ extension ToolPaths {
               && parseRaw(String(repeating: "a", count: 70000)).isEmpty)
         check("pokazené nastavenie sa ignoruje", parseRaw("nie je json").isEmpty && parseRaw("[1,2]").isEmpty && parseRaw("{\"nonsense\": \"/x\"}").isEmpty)
         noOwnerDetector = { _ in true }
-        check("disk bez vlastníkov súborov", problem(tool: "ffmpeg", path: good) == L("Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka."))
+        check("disk bez vlastníkov súborov", problem(tool: "ffmpeg", path: good) == L("Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk."))
         noOwnerDetector = { defaultNoOwner($0) }
         check("whisper-cli neprijme meno whisper", names["whisper-cli"]?.contains("whisper") == false
               && problem(tool: "whisper-cli", path: make("wh", "whisper")) == L("názov súboru nezodpovedá programu") && problem(tool: "whisper-cli", path: make("wh", "whisper-cli")) == nil)
@@ -109,6 +109,70 @@ extension ToolPaths {
         check("macOS: súkromné skupiny neexistujú", !privateGroup(1000, 1000, passwd: pw, group: gr, mac: true))
         check("cudzie uid nie je súkromná skupina", !privateGroup(getgid(), getuid() + 4321))
 
+        // Diferenciálna tabuľka: rovnaké prípady a verdikty ako _VERDICTS v linux/toolupdates_selftest.py; zmena pravidla sa robí v oboch naraz.
+        let verdicts: [(String, String)] = [
+            ("/usr/bin/ffmpeg", "ok"),
+            ("/opt/my folder/ffmpeg", "ok"),
+            ("/a/\u{301}b/c", "ok"),
+            ("/a\u{200D}b", "ok"),
+            ("/a\u{200C}b", "ok"),
+            ("/a\u{AD}b", "ok"),
+            ("/a\u{FE0F}b", "ok"),
+            ("/a\u{627}\u{200C}\u{628}", "ok"),
+            ("/a\u{A0}b", "ok"),
+            ("/a\u{A1}b", "ok"),
+            ("/a\u{2065}b", "ok"),
+            ("/a\u{206A}b", "ok"),
+            ("/a\u{202F}b", "ok"),
+            ("/a\u{1F600}b", "ok"),
+            ("/a\u{202E}b", "chars"),
+            ("/a\u{202A}b", "chars"),
+            ("/a\u{202B}b", "chars"),
+            ("/a\u{202C}b", "chars"),
+            ("/a\u{202D}b", "chars"),
+            ("/a\u{200E}b", "chars"),
+            ("/a\u{200F}b", "chars"),
+            ("/a\u{61C}b", "chars"),
+            ("/a\u{2066}b", "chars"),
+            ("/a\u{2069}b", "chars"),
+            ("/a\u{2028}b", "chars"),
+            ("/a\u{2029}b", "chars"),
+            ("/a\u{A}b", "chars"),
+            ("/a\u{0}b", "chars"),
+            ("/a\u{1F}b", "chars"),
+            ("/a\u{7F}b", "chars"),
+            ("/a\u{85}b", "chars"),
+            ("/a\u{9F}b", "chars"),
+            ("/a\u{9}b", "chars"),
+            ("/" + String(repeating: "a", count: 4095), "ok"),
+            ("/" + String(repeating: "a", count: 4096), "long"),
+            ("/" + String(repeating: "\u{E9}", count: 2047), "ok"),
+            ("/" + String(repeating: "\u{E9}", count: 2048), "long"),
+            ("/" + String(repeating: "\u{1F600}", count: 1023), "ok"),
+            ("/" + String(repeating: "\u{1F600}", count: 1024), "long"),
+            ("/" + String(repeating: "a", count: 5000) + "\n", "long"),
+        ]
+        let wrongVerdicts = verdicts.filter { pathVerdict($0.0) != $0.1 }.map { String($0.0.prefix(20)) }
+        check("znaky a dĺžka cesty: diferenciálna tabuľka \(verdicts.count) prípadov \(wrongVerdicts)", wrongVerdicts.isEmpty)
+        // Cesta s kombinujúcim znakom na začiatku názvu: komponenty sa delia po bajtoch, každý prejde lstat
+        try? fm.createDirectory(atPath: root + "/cm/\u{301}y", withIntermediateDirectories: true)
+        fm.createFile(atPath: root + "/cm/\u{301}y/ffmpeg", contents: Data("#!/bin/sh\n".utf8), attributes: [.posixPermissions: 0o755])
+        check("názov s kombinujúcim znakom na začiatku sa prejde po komponentoch", trustProblem(root + "/cm/\u{301}y/ffmpeg") == nil)
+        try? fm.createDirectory(atPath: root + "/cl", withIntermediateDirectories: true)
+        try? fm.createSymbolicLink(atPath: root + "/cl/\u{301}y", withDestinationPath: root + "/trusted")
+        chmod(root + "/cl", 0o777)
+        check("odkaz s kombinujúcim znakom vo voľnom priečinku sa odmietne", trustProblem(root + "/cl/\u{301}y/ffmpeg") != nil)
+        check("absolútna cesta s kombinujúcim znakom za „/“", isAbsolute("/\u{301}x") && !isAbsolute("x/") && !isAbsolute(""))
+        check("passwd/group: CRLF a medzery okolo členov", privateGroup(1000, 1000, passwd: "anna:x:1000:1000:A:/h:/bin/sh\r\n", group: "anna:x:1000: anna \r\n", mac: false))
+        check("passwd: +1000 nie je uid", !privateGroup(1000, 1000, passwd: "anna:x:+1000:1000:A:/h:/bin/sh\n", group: "anna:x:1000:\n", mac: false))
+        check("passwd: ne-ASCII číslice nie sú gid", !privateGroup(1000, 1000, passwd: "anna:x:1000:\u{661}\u{660}\u{660}\u{660}:A:/h:/bin/sh\n", group: "anna:x:1000:\n", mac: false))
+        check("passwd: viac než 10 číslic nie je gid", !privateGroup(1000, 1000, passwd: "anna:x:1000:12345678901:A:/h:/bin/sh\n", group: "anna:x:1000:\n", mac: false))
+        check("group: celošírkové číslice nie sú gid", !privateGroup(1000, 1000, passwd: "anna:x:1000:1000:A:/h:/bin/sh\n", group: "anna:x:\u{FF11}\u{FF10}\u{FF10}\u{FF10}:\n", mac: false))
+        let virtual = ["virtiofs", "vboxsf", "fuse.vmhgfs-fuse", "prl_fs", "fuse.gvfsd-fuse", "fuse.rclone", "davfs", "fuse.davfs2", "ceph", "glusterfs", "lustre", "afs", "cifs", "exfat"]
+        check("zoznam súborových systémov bez vlastníkov", virtual.allSatisfy { noOwnerFS.contains($0) } && !noOwnerFS.contains("apfs") && !noOwnerFS.contains("ext4"))
+        #if os(macOS)
+        check("koreňový disk macOS je miestny a má vlastníkov", !defaultNoOwner("/"))
+        #endif
         // Použitie v hľadaní programov
         overrideStored = [:]
         check("bez nastavenia nič nevracia", custom("ffmpeg") == nil && customForName("ffmpeg") == nil && Whisper.tool("ffmpeg") != good)

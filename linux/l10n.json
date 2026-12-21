@@ -2759,13 +2759,13 @@
 "cesta obsahuje nepovolené znaky": "le chemin contient des caractères non autorisés",
 "cesta je príliš dlhá": "le chemin est trop long",
 "program musí mať príponu .exe": "le programme doit avoir l’extension .exe",
-"program musí ležať na pevnom disku tohto počítača": "le programme doit se trouver sur un disque fixe de cet ordinateur",
-"Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Disque sans propriétaires de fichiers ou disque réseau : copiez le programme dans votre dossier personnel.",
 "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "D’autres utilisateurs de cet ordinateur peuvent aussi écrire dans ce dossier et pourraient remplacer le programme. L’utiliser quand même ?",
 "priečinok je zapisovateľný aj pre iných": "le dossier est modifiable aussi par d’autres",
 "Potvrdíte to voľbou --accept-shared.": "Confirmez avec --accept-shared.",
 "cesta teraz vedie cez odkaz – vyberte ju znova": "le chemin passe maintenant par un lien – choisissez-le à nouveau",
-"uložená skutočná cesta: %@": "chemin réel enregistré : %@"
+"uložená skutočná cesta: %@": "chemin réel enregistré : %@",
+"Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Disque sans propriétaires de fichiers, disque réseau ou amovible : le programme qui s’y trouve pourrait être remplacé. Copiez-le sur un disque local.",
+"program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "le programme doit se trouver sur un disque fixe de cet ordinateur (un programme sur un disque amovible ou réseau pourrait être remplacé)"
 },
 "es": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nEl origen se elimina justo después de una transferencia correcta.",
@@ -5527,13 +5527,13 @@
 "cesta obsahuje nepovolené znaky": "la ruta contiene caracteres no permitidos",
 "cesta je príliš dlhá": "la ruta es demasiado larga",
 "program musí mať príponu .exe": "el programa debe tener la extensión .exe",
-"program musí ležať na pevnom disku tohto počítača": "el programa debe estar en un disco fijo de este equipo",
-"Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Disco sin propietarios de archivos o disco de red: copie el programa en su carpeta personal.",
 "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Otros usuarios de este equipo también pueden escribir en esta carpeta y podrían sustituir el programa. ¿Usarlo de todos modos?",
 "priečinok je zapisovateľný aj pre iných": "la carpeta también es modificable por otros",
 "Potvrdíte to voľbou --accept-shared.": "Confírmelo con --accept-shared.",
 "cesta teraz vedie cez odkaz – vyberte ju znova": "la ruta ahora pasa por un enlace: elíjala de nuevo",
-"uložená skutočná cesta: %@": "se guardó la ruta real: %@"
+"uložená skutočná cesta: %@": "se guardó la ruta real: %@",
+"Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Disco sin propietarios de archivos, de red o extraíble: el programa podría sustituirse. Cópielo en un disco local.",
+"program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "el programa debe estar en un disco fijo de este equipo (un programa en un disco extraíble o de red podría sustituirse)"
 },
 "cs": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nZdroj se smaže ihned po úspěšném přenosu.",
@@ -8295,13 +8295,13 @@
 "cesta obsahuje nepovolené znaky": "cesta obsahuje nepovolené znaky",
 "cesta je príliš dlhá": "cesta je příliš dlouhá",
 "program musí mať príponu .exe": "program musí mít příponu .exe",
-"program musí ležať na pevnom disku tohto počítača": "program musí ležet na pevném disku tohoto počítače",
-"Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Disk bez vlastníků souborů nebo síťový disk: zkopírujte program do své domovské složky.",
 "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Do této složky mohou zapisovat i jiní uživatelé tohoto počítače a mohli by program vyměnit. Použít ho přesto?",
 "priečinok je zapisovateľný aj pre iných": "složka je zapisovatelná i pro ostatní",
 "Potvrdíte to voľbou --accept-shared.": "Potvrdíte to volbou --accept-shared.",
 "cesta teraz vedie cez odkaz – vyberte ju znova": "cesta nyní vede přes odkaz – vyberte ji znovu",
-"uložená skutočná cesta: %@": "uložená skutečná cesta: %@"
+"uložená skutočná cesta: %@": "uložená skutečná cesta: %@",
+"Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Disk bez vlastníků souborů, síťový nebo výměnný disk: program na něm by šel podměnit. Zkopírujte ho na místní disk.",
+"program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "program musí ležet na pevném disku tohoto počítače (program na výměnném nebo síťovém disku by šel podměnit)"
 },
 "pl": {
 "\n\nZdroj sa zmaže hneď po úspešnom prenose.": "\n\nŹródło zostanie usunięte zaraz po udanym transferze.",
@@ -11063,12 +11063,12 @@
 "cesta obsahuje nepovolené znaky": "ścieżka zawiera niedozwolone znaki",
 "cesta je príliš dlhá": "ścieżka jest za długa",
 "program musí mať príponu .exe": "program musi mieć rozszerzenie .exe",
-"program musí ležať na pevnom disku tohto počítača": "program musi znajdować się na dysku stałym tego komputera",
-"Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.": "Dysk bez właścicieli plików lub dysk sieciowy: skopiuj program do swojego folderu domowego.",
 "Do tohto priečinka môžu zapisovať aj iní používatelia tohto počítača a mohli by program vymeniť. Použiť ho aj tak?": "Do tego folderu mogą zapisywać także inni użytkownicy tego komputera i mogliby podmienić program. Użyć go mimo to?",
 "priečinok je zapisovateľný aj pre iných": "folder jest zapisywalny także dla innych",
 "Potvrdíte to voľbou --accept-shared.": "Potwierdź opcją --accept-shared.",
 "cesta teraz vedie cez odkaz – vyberte ju znova": "ścieżka prowadzi teraz przez dowiązanie – wybierz ją ponownie",
-"uložená skutočná cesta: %@": "zapisano rzeczywistą ścieżkę: %@"
+"uložená skutočná cesta: %@": "zapisano rzeczywistą ścieżkę: %@",
+"Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.": "Dysk bez właścicieli plików, sieciowy lub wymienny: program na nim mógłby zostać podmieniony. Skopiuj go na dysk lokalny.",
+"program musí ležať na pevnom disku tohto počítača (program na vymeniteľnom alebo sieťovom disku by sa dal podmeniť)": "program musi znajdować się na dysku stałym tego komputera (program na dysku wymiennym lub sieciowym mógłby zostać podmieniony)"
 }
 }

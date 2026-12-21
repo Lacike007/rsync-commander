@@ -92,26 +92,67 @@ enum ToolPaths {
         let isMac = mac ?? false
         #endif
         if isMac { return false }
-        guard let passwdText = passwd ?? (try? String(contentsOfFile: "/etc/passwd", encoding: .utf8)),
-              let groupText = group ?? (try? String(contentsOfFile: "/etc/group", encoding: .utf8)) else { return false }
-        var mine: [Substring]?
-        for line in passwdText.split(separator: "\n") where !line.hasPrefix("#") {
-            let fields = line.split(separator: ":", omittingEmptySubsequences: false)
-            guard fields.count >= 4, let uid = UInt32(fields[2]), let primary = UInt32(fields[3]) else { continue }
-            if primary == gid && uid != me { return false }
-            if uid == me { if mine != nil { return false }; mine = fields }
+        guard let passwdText = passwd ?? readLocal("/etc/passwd"), let groupText = group ?? readLocal("/etc/group") else { return false }
+        var mine: [String]?
+        for line in lines(passwdText) where line.utf8.first != 0x23 {
+            let fields = splitBytes(line, 0x3A)
+            guard fields.count >= 4, let uid = asciiID(fields[2]), let primary = asciiID(fields[3]) else { continue }
+            if primary == UInt64(gid) && uid != UInt64(me) { return false }
+            if uid == UInt64(me) { if mine != nil { return false }; mine = fields }
         }
-        guard let user = mine, UInt32(user[3]) == gid else { return false }
+        guard let user = mine, asciiID(user[3]) == UInt64(gid) else { return false }
         var found = false
-        for line in groupText.split(separator: "\n") where !line.hasPrefix("#") {
-            let fields = line.split(separator: ":", omittingEmptySubsequences: false)
-            guard fields.count >= 4, let id = UInt32(fields[2]), id == gid else { continue }
-            let members = fields[3].split(separator: ",").filter { $0 != user[0] }
-            if found || fields[0] != user[0] || !members.isEmpty { return false }
+        for line in lines(groupText) where line.utf8.first != 0x23 {
+            let fields = splitBytes(line, 0x3A)
+            guard fields.count >= 4, let id = asciiID(fields[2]), id == UInt64(gid) else { continue }
+            let members = splitBytes(fields[3], 0x2C).map { trimmed($0) }.filter { !$0.isEmpty && !sameBytes($0, user[0]) }
+            if found || !sameBytes(fields[0], user[0]) || !members.isEmpty { return false }
             found = true
         }
         return found
     }
+
+    // MARK: Pomocné funkcie nad bajtmi UTF-8 (Character by zlepil „/“ alebo „:“ s kombinujúcim znakom, a „\r\n“ je jeden Character)
+
+    static let localFileCap = 2_000_000
+
+    static func readLocal(_ path: String) -> String? {
+        guard let data = FileManager.default.contents(atPath: path), data.count <= localFileCap else { return nil }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func splitBytes(_ text: String, _ separator: UInt8) -> [String] {
+        text.utf8.split(separator: separator, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    /// Riadky podľa \n; koncové \r sa odstráni.
+    static func lines(_ text: String) -> [String] {
+        splitBytes(text, 0x0A).map { line in
+            var bytes = Array(line.utf8)
+            if bytes.last == 0x0D { bytes.removeLast() }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+    }
+
+    static func sameBytes(_ a: String, _ b: String) -> Bool { Array(a.utf8) == Array(b.utf8) }
+
+    /// Orezanie medzier (ASCII) na okrajoch, ako `str.strip()` pre bežné medzery.
+    static func trimmed(_ text: String) -> String {
+        var bytes = Array(text.utf8)
+        let spaces: Set<UInt8> = [0x20, 0x09, 0x0A, 0x0B, 0x0C, 0x0D]
+        while let last = bytes.last, spaces.contains(last) { bytes.removeLast() }
+        while let first = bytes.first, spaces.contains(first) { bytes.removeFirst() }
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    /// uid/gid: len ASCII číslice, 1 až 10 znakov (rovnako ako Python `[0-9]{1,10}`).
+    static func asciiID(_ text: String) -> UInt64? {
+        let bytes = Array(text.utf8)
+        guard (1...10).contains(bytes.count), bytes.allSatisfy({ $0 >= 0x30 && $0 <= 0x39 }) else { return nil }
+        return UInt64(String(decoding: bytes, as: UTF8.self))
+    }
+
+    static func isAbsolute(_ path: String) -> Bool { path.utf8.first == 0x2F }
 
     /// Zápis pre skupinu: root-vlastnený priečinok (takto sa skupine dôveruje ako správcovia), na macOS môj priečinok skupiny admin
     /// (Homebrew), a moja súkromná skupina.
@@ -136,7 +177,7 @@ enum ToolPaths {
         let fail = L("súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)")
         var resolved = "/"
         var count = 0
-        var stack = Array(path.split(separator: "/", omittingEmptySubsequences: false).map(String.init).reversed())
+        var stack = Array(splitBytes(path, 0x2F).reversed())
         while let part = stack.popLast() {
             if part.isEmpty || part == "." { continue }
             if let problem = dirProblem(resolved, me, strict: false) { return (problem, resolved) }
@@ -149,8 +190,8 @@ enum ToolPaths {
                 if let problem = dirProblem(resolved, me, strict: true) { return (problem, candidate) }
                 if info.st_uid != 0 && info.st_uid != me { return (L("\(candidate) nepatrí vám ani rootovi."), candidate) }
                 guard let target = try? FileManager.default.destinationOfSymbolicLink(atPath: candidate) else { return (fail, candidate) }
-                if target.hasPrefix("/") { resolved = "/" }
-                stack.append(contentsOf: target.split(separator: "/", omittingEmptySubsequences: false).map(String.init).reversed())
+                if isAbsolute(target) { resolved = "/" }
+                stack.append(contentsOf: splitBytes(target, 0x2F).reversed())
             } else {
                 resolved = candidate
             }
@@ -162,7 +203,7 @@ enum ToolPaths {
     static func trustProblem(_ path: String, uid: uid_t? = nil) -> String? {
         let me = uid ?? getuid()
         let fail = L("súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)")
-        guard path.hasPrefix("/") else { return fail }
+        guard isAbsolute(path) else { return fail }
         let chain = chainProblem(path, me)
         if let problem = chain.problem { return problem }
         let file = chain.real
@@ -179,8 +220,12 @@ enum ToolPaths {
 
     // MARK: Disk bez vlastníkov súborov a sieťový disk
 
-    static let noOwnerFS: Set<String> = ["vfat", "exfat", "ntfs", "ntfs3", "fuseblk", "msdos", "cifs", "smb3", "nfs", "nfs4", "9p", "fuse.sshfs",
-                                         "smbfs", "afpfs", "webdav", "fusefs", "macfuse"]
+    /// Zrkadlí rsc_paths.NO_OWNER_FS (Linux ho používa v Pythone; tu je tabuľka rovnaká, aby sa nerozišla).
+    static let noOwnerFS: Set<String> = [
+        "vfat", "exfat", "ntfs", "ntfs3", "fuseblk", "msdos",
+        "cifs", "smb3", "smbfs", "nfs", "nfs4", "9p", "afpfs", "webdav", "davfs", "fuse.davfs2", "ceph", "glusterfs", "lustre", "afs",
+        "fuse.sshfs", "fusefs", "macfuse", "fuse.rclone", "fuse.gvfsd-fuse", "virtiofs", "vboxsf", "fuse.vmhgfs-fuse", "prl_fs",
+    ]
 
     static func defaultNoOwner(_ real: String) -> Bool {
         #if os(macOS)
@@ -189,22 +234,36 @@ enum ToolPaths {
         let name = withUnsafePointer(to: &fs.f_fstypename) { pointer in
             pointer.withMemoryRebound(to: CChar.self, capacity: 16) { String(cString: $0) }
         }
-        return fs.f_flags & 0x00200000 != 0 || noOwnerFS.contains(name.lowercased())   // MNT_IGNORE_OWNERSHIP
+        // bez vlastníkov súborov (MNT_IGNORE_OWNERSHIP), nie miestny (MNT_LOCAL chýba: sieť, FUSE) alebo známy typ
+        return fs.f_flags & 0x00200000 != 0 || fs.f_flags & 0x00001000 == 0 || noOwnerFS.contains(name.lowercased())
         #else
         return false
         #endif
     }
 
-    private static func badChars(_ path: String) -> Bool {
-        path.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) || $0.value == 0x2028 || $0.value == 0x2029 }
+    /// Riadiace znaky (C0, DEL, C1), U+2028/2029 a riadiace znaky smeru písma; výslovné množiny rovnako ako rsc_paths._BAD_RANGES.
+    /// ZWJ, ZWNJ, U+00AD a selektory variantov sú povolené (emoji, perčina, indické písma).
+    static let badRanges: [ClosedRange<UInt32>] = [0x0000...0x001F, 0x007F...0x009F, 0x061C...0x061C, 0x200E...0x200F, 0x2028...0x2029, 0x202A...0x202E, 0x2066...0x2069]
+
+    static func badChars(_ path: String) -> Bool {
+        path.unicodeScalars.contains { scalar in badRanges.contains { $0.contains(scalar.value) } }
+    }
+
+    /// „long“ (viac než maxPath bajtov UTF-8), „chars“ alebo „ok“, v tomto poradí; rovnaká tabuľka prípadov ako v Pythone (path_verdict).
+    static func pathVerdict(_ path: String) -> String {
+        if path.utf8.count > maxPath { return "long" }
+        return badChars(path) ? "chars" : "ok"
     }
 
     /// Prečo sa cesta nedá použiť (už preložený text), alebo nil, keď je v poriadku.
     static func problem(tool: String, path: String, uid: uid_t? = nil) -> String? {
         guard let accepted = names[tool] else { return L("neznámy nástroj") }
-        guard path.utf8.count <= maxPath else { return L("cesta je príliš dlhá") }
-        guard !badChars(path) else { return L("cesta obsahuje nepovolené znaky") }
-        guard path.hasPrefix("/") else { return L("cesta musí byť úplná (absolútna)") }
+        switch pathVerdict(path) {
+        case "long": return L("cesta je príliš dlhá")
+        case "chars": return L("cesta obsahuje nepovolené znaky")
+        default: break
+        }
+        guard isAbsolute(path) else { return L("cesta musí byť úplná (absolútna)") }
         guard let info = statOf(path) else { return L("súbor neexistuje") }
         let notFile = L("nie je to obyčajný súbor (priečinok ani balík .app sa nedá použiť; vyberte program vo vnútri)")
         guard (info.st_mode & S_IFMT) == S_IFREG else { return notFile }
@@ -212,7 +271,7 @@ enum ToolPaths {
         guard (target.st_mode & S_IFMT) == S_IFREG else { return notFile }
         guard accepted.contains(baseName(path)) else { return L("názov súboru nezodpovedá programu") }
         guard access(path, X_OK) == 0 else { return L("súbor nie je spustiteľný") }
-        if noOwnerDetector(resolved) { return L("Disk bez vlastníkov súborov alebo sieťový disk: skopírujte si program do svojho domovského priečinka.") }
+        if noOwnerDetector(resolved) { return L("Disk bez vlastníkov súborov, sieťový alebo vymeniteľný disk: program na ňom by sa dal podmeniť. Skopírujte si ho na miestny disk.") }
         return trustProblem(path, uid: uid)
     }
 

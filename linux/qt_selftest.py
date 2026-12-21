@@ -895,7 +895,7 @@ if not rc.ON_WINDOWS:
         check(len(_line_long) < 200 and "…" in _line_long and _long not in _line_long, "vlastná cesta: dlhá cesta sa v riadku skráti uprostred")
         _real_problem = rc.rsc_paths.tool_path_problem
         _asked: list = []
-        rc.rsc_paths.tool_path_problem = lambda tool, path, uid=None, accepted=False: None if accepted else rc.rsc_paths.problem_of(rc.rsc_paths.R_SHARED)
+        rc.rsc_paths.tool_path_problem = lambda tool, path, uid=None, accepted=False, stored=False, resolved=None: None if accepted else rc.rsc_paths.problem_of(rc.rsc_paths.R_SHARED)
         _real_confirm = rc.DependenciesDialog.confirm_shared
         try:
             _own2 = rc.DependenciesDialog(window)
