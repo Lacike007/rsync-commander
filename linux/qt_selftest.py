@@ -7049,6 +7049,7 @@ try:
     check(_dlg.options()["target"] == "de" and _dlg.options()["source"] == "en", "preklad: aj en → de")
     _hy = {**_tr_ready, "installed": ["hy-mt3:1.8b"], "catalog": [{**c, "installed_as": "hy-mt3:1.8b" if c.get("match") else None} for c in _rt.CATALOG]}
     _dlg2 = rc.TranslateDialog(window, [str(_tr_dir / "a.srt")], _hy)
+    check(wait(lambda: not _dlg2.checking, 20), "preklad: kontrola uloženého prekladu skončí")    # kým beží, je Preložiť vypnuté
     check(_dlg2.language_note.text() and "hy-mt3:1.8b" in _dlg2.language_note.text() and _dlg2.buttons.button(rc.QDialogButtonBox.StandardButton.Ok).isEnabled(),
           "preklad: model s neznámymi jazykmi ukáže všeobecné upozornenie a Preložiť ostane zapnuté")
     _saved_cat = _rt.CATALOG
