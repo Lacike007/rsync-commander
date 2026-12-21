@@ -1471,6 +1471,35 @@ našli rozdiel, kód `4`, že sa nepodarilo spojiť so serverom.
 **Bezpečnosť.** Názvy súborov, cesty a hlásenia zo servera alebo z jadra sa vypisujú s riadiacimi znakmi
 nahradenými zápisom `\xNN`, takže zlomyseľne pomenovaný súbor nemôže ovládať váš terminál.
 
+## Cloudové úložiská (rclone)
+
+Rsync Commander vie pracovať s cloudovými úložiskami cez [rclone](https://rclone.org) (licencia MIT). rclone je **voliteľný vonkajší nástroj**: appka ho nepribaľuje, nainštalujete si ho sami (macOS: `brew install rclone`; Windows: `winget install Rclone.Rclone`; Linux: správca balíkov alebo rclone.org), verzia 1.65 alebo novšia. Služby: S3 (akákoľvek služba kompatibilná s S3), OneDrive, Dropbox, Google Drive a Proton Drive (**experimentálne**: rclone má tento modul v beta verzii).
+
+Appka má **vlastnú konfiguráciu rclone**, oddelenú od vášho `rclone.conf`. Je zašifrovaná rclone; náhodné heslo k nej je v kľúčenke systému (Kľúčenka, Secret Service, Správca poverení) a rclone ho dostane len v prostredí potomka, nikdy v argumentoch ani v logu. Prihlasujete sa vždy vy sami, v prehliadači: appka heslo nevidí. Aplikácie s AI pripojené cez `rscc mcp` do cloudu nemajú prístup.
+
+V termináli (`rscc cloud --help`):
+
+    rscc cloud add s3 mybucket --provider Minio --endpoint https://s3.example.org --access-key AKIA…     # tajný kľúč sa opýta
+    rscc cloud add onedrive od                      # otvorí sa prehliadač, prihláste sa a povoľte prístup
+    rscc cloud ls od:Dokumenty
+    rscc cloud copy ~/Fotky/vylet.jpg od:Obrázky    # nahratie; potom sa porovnajú kontrolné súčty
+    rscc cloud copy od:Obrázky/vylet.jpg ~/Stiahnuté
+    rscc cloud mkdir|rename|delete …
+
+Po kopírovaní sa porovnajú kontrolné súčty, kde ich služba má. Kde ich nemá (alebo len pri niektorých súboroch), appka otvorene povie, že sa overila len veľkosť. Zatiaľ nie je: presun, zrkadlenie, kopírovanie medzi dvoma cloudmi a plánované cloudové prenosy.
+
+### Google Drive potrebuje vlastný client ID
+
+Spoločný client_id rclone od Googlu sa v roku 2026 ruší, takže každý používateľ potrebuje vlastný:
+
+1. Otvorte [Google Cloud Console](https://console.cloud.google.com/), vytvorte projekt (ľubovoľné meno).
+2. *APIs & Services → Library*: nájdite **Google Drive API** a zapnite ju.
+3. *APIs & Services → OAuth consent screen*: zvoľte *External*, vyplňte názov appky a svoj e-mail, pridajte seba ako *test user* (alebo appku publikujte, inak prihlásenie vyprší každých 7 dní).
+4. *Credentials → Create credentials → OAuth client ID*, typ **Desktop app**. Skopírujte client ID a client secret.
+5. `rscc cloud add drive gd --client-id … --client-secret …` (rovnaké dve polia sú v okne *Pridať cloud* v appke).
+
+Client secret desktopovej aplikácie podľa Googlu nie je dôverný, no počas prihlasovania je vidno v zozname procesov.
+
 ## Keď niečo nejde
 
 **Appka sa nedá otvoriť („nedá sa overiť vývojár").** Nie je podpísaná certifikátom Apple.

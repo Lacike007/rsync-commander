@@ -1498,6 +1498,35 @@ found a difference, code `4` that the server could not be reached.
 **Security.** File names, paths and messages that come from a server or from the engine are printed with
 control characters escaped as `\xNN`, so a crafted file name cannot drive your terminal.
 
+## Cloud storage (rclone)
+
+Rsync Commander can work with cloud storage through [rclone](https://rclone.org) (MIT licence). rclone is an **optional external tool**: the app does not bundle it, you install it yourself (macOS: `brew install rclone`; Windows: `winget install Rclone.Rclone`; Linux: your package manager or rclone.org), version 1.65 or newer. Services: S3 (any S3-compatible service), OneDrive, Dropbox, Google Drive and Proton Drive (**experimental**: rclone has that backend in beta).
+
+The app keeps **its own rclone configuration**, separate from your own `rclone.conf`. It is encrypted by rclone; the random password sits in the system keychain (Keychain, Secret Service, Credential Manager) and is passed to rclone only in the environment of the child process, never in arguments or logs. You always sign in yourself, in your browser: the app never sees your password. AI applications connected through `rscc mcp` have no access to the cloud.
+
+In the terminal (`rscc cloud --help`):
+
+    rscc cloud add s3 mybucket --provider Minio --endpoint https://s3.example.org --access-key AKIA…     # the secret key is asked
+    rscc cloud add onedrive od                      # the browser opens, sign in, allow the access
+    rscc cloud ls od:Documents
+    rscc cloud copy ~/Photos/trip.jpg od:Pictures   # up; afterwards the checksums are compared
+    rscc cloud copy od:Pictures/trip.jpg ~/Downloads
+    rscc cloud mkdir|rename|delete …
+
+After copying, the checksums are compared where the service has them. Where it has none (or only for some files), the app says openly that only the size was verified. Not available yet: move, mirror, cloud-to-cloud copies and scheduled cloud transfers.
+
+### Google Drive needs your own client ID
+
+rclone's shared Google client_id is being retired in 2026, so every user needs an own one:
+
+1. Open the [Google Cloud Console](https://console.cloud.google.com/), create a project (any name).
+2. *APIs & Services → Library*: find **Google Drive API** and enable it.
+3. *APIs & Services → OAuth consent screen*: choose *External*, fill in the app name and your e-mail, add yourself as a *test user* (or publish the app, otherwise the sign-in expires every 7 days).
+4. *Credentials → Create credentials → OAuth client ID*, type **Desktop app**. Copy the client ID and the client secret.
+5. `rscc cloud add drive gd --client-id … --client-secret …` (the same two fields are in the *Add cloud* window of the app).
+
+The client secret of a desktop application is not confidential in Google's own terms, but it is visible in the process list while you sign in.
+
 ## When something doesn't work
 
 **The app won't open (“developer cannot be verified”).** It is not signed with an Apple

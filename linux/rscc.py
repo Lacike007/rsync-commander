@@ -3318,6 +3318,7 @@ Použitie:
   rscc pdf …                 úpravy PDF: rozdeliť, vybrať strany, otočiť, zmenšiť, zamknúť, odomknúť: rscc pdf --help
   rscc mkv …                 zvukové stopy a titulky vo videách MKV: rscc mkv --help
   rscc translate …           preklad súborov offline cez lokálnu Ollamu: rscc translate --help
+  rscc cloud …               cloudové úložiská cez rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
   rscc cast [--to X] SÚBOR…  poslať video, fotky alebo prezentáciu na TV či projektor (DLNA, Chromecast): rscc cast --help
   rscc pair …                prístup medzi dvoma servermi (prenos server → server): check, setup, forget
   rscc mcp                   nástroje pre aplikácie s AI (Claude …): rscc mcp --help
@@ -3476,6 +3477,28 @@ Kód 0 = hotovo, 1 = zariadenie sa nenašlo alebo zlyhalo, 3 = zlé použitie, 1
 Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
         "translate-serve": """rscc translate-serve
 Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
+        "cloud-serve": """rscc cloud-serve
+Pre appku na macOS: JSON riadky na stdin (požiadavky) a stdout (udalosti). Nepoužíva sa ručne.""",
+        "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
+Cloudové úložiská cez rclone (voliteľný nástroj, appka ho nebalí: rclone.org). Appka má vlastnú zašifrovanú konfiguráciu
+(heslo k nej je v kľúčenke systému), oddelenú od vášho rclone.conf. Zdroj sa píše MENO:cesta (MENO = zdroj z `rscc cloud list`).
+  rscc cloud list [--json]                 nastavené zdroje
+  rscc cloud status                        nájdený rclone a jeho verzia
+  rscc cloud add s3 MENO --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KĽÚČ
+                  [--endpoint URL] [--region R] [--secret-stdin]      tajný kľúč sa pýta na výzvu (alebo z stdin)
+  rscc cloud add onedrive|dropbox|drive MENO [--client-id X --client-secret Y]
+                                           prihlásenie v prehliadači (rclone ho otvorí sám; heslo nevidíme)
+  rscc cloud add protondrive MENO --user ÚČET [--2fa KÓD] [--secret-stdin]     EXPERIMENTÁLNE (rclone ho má v beta verzii)
+  rscc cloud remove MENO [--yes]           odstráni zdroj z appky (súbory v cloude ostanú)
+  rscc cloud ls MENO:cesta [--json]        výpis priečinka
+  rscc cloud copy ZDROJ CIEĽ [--overwrite] [--no-verify] [--json]
+                                           jedna strana MENO:cesta (cieľový PRIEČINOK, alebo zdroj), druhá miestna cesta;
+                                           po kopírovaní sa porovnajú kontrolné súčty (kde ich služba má; inak len veľkosť, a povie sa to)
+  rscc cloud mkdir MENO:cesta | rename MENO:cesta NOVÉ_MENO | delete MENO:cesta [--yes] | about MENO
+Google Drive: spoločný client_id rclone sa v 2026 ruší. Každý používateľ potrebuje vlastný client_id a client_secret z
+Google Cloud Console (projekt, zapnúť „Google Drive API“, OAuth obrazovka, klient typu „Desktop app“) a zadá ich ako
+--client-id a --client-secret. Podrobný návod: docs/HOWTO.sk.md.
+Heslá sa nikdy nezadávajú ako argument príkazu. Kód 0 = hotovo, 1 = zlyhalo, 2 = po kopírovaní sa súbory nezhodujú, 3 = zlé použitie.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Uložené heslá k serverom pre celý počítač. Zmeniť môže len root alebo správca (sudo, vo Windowse terminál
@@ -3509,6 +3532,7 @@ Usage:
   rscc pdf …                 PDF edits: split, pick pages, rotate, shrink, lock, unlock: rscc pdf --help
   rscc mkv …                 audio tracks and subtitles in MKV videos: rscc mkv --help
   rscc translate …           translate files offline through local Ollama: rscc translate --help
+  rscc cloud …               cloud storage through rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
   rscc cast [--to X] FILE…   send a video, photos or a presentation to a TV or projector (DLNA, Chromecast): rscc cast --help
   rscc pair …                access between two servers (server → server transfers): check, setup, forget
   rscc mcp                   tools for AI applications (Claude …): rscc mcp --help
@@ -3668,6 +3692,29 @@ Code 0 = done, 1 = no device found or it failed, 3 = bad usage, 130 = interrupte
 For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
         "translate-serve": """rscc translate-serve
 For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
+        "cloud-serve": """rscc cloud-serve
+For the macOS app: JSON lines on stdin (requests) and stdout (events). Not meant to be run by hand.""",
+        "cloud": """rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about
+Cloud storage through rclone (an optional tool the app does not bundle: rclone.org). The app has its own encrypted
+configuration (its password is in the system keychain), separate from your rclone.conf. A storage is written NAME:path
+(NAME = a storage from `rscc cloud list`).
+  rscc cloud list [--json]                 configured storages
+  rscc cloud status                        the rclone found and its version
+  rscc cloud add s3 NAME --provider AWS|Minio|Wasabi|Cloudflare|DigitalOcean|Ceph|Other --access-key KEY
+                  [--endpoint URL] [--region R] [--secret-stdin]      the secret key is asked at the prompt (or read from stdin)
+  rscc cloud add onedrive|dropbox|drive NAME [--client-id X --client-secret Y]
+                                           browser sign-in (rclone opens it itself; we never see your password)
+  rscc cloud add protondrive NAME --user ACCOUNT [--2fa CODE] [--secret-stdin]     EXPERIMENTAL (rclone has it in beta)
+  rscc cloud remove NAME [--yes]           removes the storage from the app (the files in the cloud stay)
+  rscc cloud ls NAME:path [--json]         list a folder
+  rscc cloud copy SOURCE DEST [--overwrite] [--no-verify] [--json]
+                                           one side NAME:path (the destination FOLDER, or the source), the other a local path;
+                                           afterwards checksums are compared (where the service has them; otherwise only the size, and it says so)
+  rscc cloud mkdir NAME:path | rename NAME:path NEW_NAME | delete NAME:path [--yes] | about NAME
+Google Drive: rclone's shared client_id is being retired in 2026. Every user needs their own client_id and client_secret from
+the Google Cloud Console (a project, enable the “Google Drive API”, the OAuth consent screen, a client of type “Desktop app”)
+and gives them as --client-id and --client-secret. Step by step: docs/HOWTO.md.
+Passwords are never given as a command argument. Code 0 = done, 1 = failed, 2 = the files differ after copying, 3 = bad usage.""",
         "policy": """rscc policy
 rscc policy saved-passwords on|off
 Saved server passwords for the whole computer. Only root or an administrator can change it (sudo, on Windows a
@@ -5362,10 +5409,462 @@ def cmd_translate_serve(args: list[str]) -> int:
         restore_signals(old)
 
 
+# MARK: - Cloud cez rclone (rsc_cloud.py) -----------------------------------------------------------
+
+CLOUD_EN = {
+    "Použitie: rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about (pomoc: rscc cloud --help)":
+        "Usage: rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about (help: rscc cloud --help)",
+    "Použitie: rscc cloud-serve": "Usage: rscc cloud-serve",
+    "cloud: %s: treba cestu v cloude (MENO:cesta).": "cloud: %s: a path in the cloud is needed (NAME:path).",
+    "cloud copy: práve jedna strana musí byť v cloude (MENO:cesta) a druhá miestna cesta.":
+        "cloud copy: exactly one side must be in the cloud (NAME:path) and the other a local path.",
+    "cloud: chýba názov zdroja alebo služba.": "cloud: the storage name or the service is missing.",
+    "cloud add s3: treba --provider, --access-key a tajný kľúč (--secret-stdin alebo výzva).":
+        "cloud add s3: --provider, --access-key and the secret key (--secret-stdin or the prompt) are needed.",
+    "cloud add protondrive: treba --user a heslo (--secret-stdin alebo výzva).":
+        "cloud add protondrive: --user and the password (--secret-stdin or the prompt) are needed.",
+    "Tajný údaj sa nezadáva ako argument príkazu (bolo by ho vidno v zozname procesov). Napíšte ho na výzvu, alebo ho pošlite na stdin s --secret-stdin.":
+        "A secret is never given as a command argument (it would be visible in the process list). Type it at the prompt or send it on stdin with --secret-stdin.",
+    "Tajný údaj: ": "Secret: ",
+    "Na vstupe nie je tajný údaj.": "There is no secret on the input.",
+    "Tajný údaj sa tu nedá opýtať (vstup nie je terminál). Pošlite ho na stdin s --secret-stdin.":
+        "The secret cannot be asked here (the input is not a terminal). Send it on stdin with --secret-stdin.",
+    "Služba %s je experimentálna (rclone ju má v beta verzii).": "The service %s is experimental (rclone has it in beta).",
+    "Otvorte tento odkaz v prehliadači a prihláste sa: %s": "Open this link in a browser and sign in: %s",
+    "Prehliadač sa otvorí sám; prihláste sa a povoľte prístup. Potom sa vráťte sem.":
+        "The browser opens by itself; sign in and allow the access. Then come back here.",
+    "Zdroj „%s“ je pridaný.": "The storage “%s” was added.",
+    "Zdroj „%s“ je odstránený (súbory v cloude ostali).": "The storage “%s” was removed (the files in the cloud stay).",
+    "Zmazať %s z cloudu natrvalo? Napíšte meno zdroja na potvrdenie: ": "Delete %s from the cloud for good? Type the storage name to confirm: ",
+    "Odstrániť zdroj „%s“ z appky? Súbory v cloude ostanú. [a/N] ": "Remove the storage “%s” from the app? The files in the cloud stay. [y/N] ",
+    "Nezmazané.": "Not deleted.",
+    "Zmazané: %s": "Deleted: %s",
+    "Vytvorené: %s": "Created: %s",
+    "Premenované: %s": "Renamed: %s",
+    "Skopírované: %s (%s, %d súborov)": "Copied: %s (%s, %d files)",
+    "Voľné: %s z %s": "Free: %s of %s",
+    "Služba voľné miesto nehlási.": "The service does not report free space.",
+    "rclone: %s": "rclone: %s",
+    "rclone: nenájdený": "rclone: not found",
+    "(žiadne zdroje)": "(no storages)",
+    "Zdroje v cloude:": "Cloud storages:",
+    "  … zahodených %d položiek s nevhodným menom": "  … %d entries with an unsuitable name were left out",
+    "  … výpis je skrátený": "  … the listing is truncated",
+    "Neznámy príkaz: %s": "Unknown command: %s",
+    "Prenos už beží.": "A transfer is already running.",
+}
+
+
+def cloud_engine():
+    import rsc_cloud
+    rsc_cloud.T = T
+    EN.update(rsc_cloud.EN_TEXTS)
+    EN.update(CLOUD_EN)
+    return rsc_cloud
+
+
+class CloudKeys:
+    """Kľúčenka pre heslo ku konfigurácii cloudu mimo macOS: Linux secret-tool, Windows Správca poverení – tá istá peňaženka a
+    rovnaké pravidlá (policy, ssh, bez plochy) ako heslá serverov (Secrets)."""
+    def get(self, account: str) -> str | None:
+        return Secrets.get(account) if Secrets.available() else None
+
+    def set(self, account: str, password: str) -> bool:
+        return Secrets.set(account, password) if Secrets.available() else False
+
+
+def cloud_instance(rclone: str | None = None):
+    """Cesta k rclone sa berie len z pevných miest a PATH; `rclone` (explicitná cesta) je pre testy a pre appku, ktorá ju už našla."""
+    engine = cloud_engine()
+    keystore = engine.MacKeychain() if ON_MAC else CloudKeys()
+    return engine.Cloud(data_dir() / "cloud", keystore, rclone), engine
+
+
+def cloud_split(text: str, names: set[str]) -> tuple[str, str] | None:
+    """„MENO:cesta“ je cloud len ak MENO je nastavený zdroj; inak je to miestna cesta (miestny súbor s takým menom: ./meno:x)."""
+    match = re.fullmatch(r"([A-Za-z0-9_][A-Za-z0-9_-]{1,31}):(.*)", text, re.S)
+    if match and match.group(1) in names:
+        return match.group(1), match.group(2)
+    return None
+
+
+def read_secret(from_stdin: bool) -> str:
+    if from_stdin:
+        line = sys.stdin.readline()
+        if not line:
+            raise UsageError(T("Na vstupe nie je tajný údaj."))
+        return line.rstrip("\r\n")
+    if not is_terminal(sys.stdin):
+        raise UsageError(T("Tajný údaj sa tu nedá opýtať (vstup nie je terminál). Pošlite ho na stdin s --secret-stdin."))
+    try:
+        return getpass.getpass(T("Tajný údaj: "))
+    except EOFError as stop:
+        raise UsageError(T("Na vstupe nie je tajný údaj.")) from stop
+
+
+def cmd_cloud(args: list[str]) -> int:
+    old = terminate_as_interrupt()
+    try:
+        return cmd_cloud_main(args)
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+    finally:
+        restore_signals(old)
+
+
+def cloud_progress_line(stats: dict) -> None:
+    if not is_terminal(sys.stderr):
+        return
+    percent = min(99, stats["bytes"] * 100 // stats["total"]) if stats.get("total") else 0
+    sys.stderr.write("\r%3d %%  %s/s   %s\x1b[K" % (percent, human_size(int(stats.get("speed", 0))), safe(stats.get("current", ""))[:40]))
+    sys.stderr.flush()
+
+
+def cmd_cloud_main(args: list[str]) -> int:
+    if not args or args[0] in ("--help", "-h", "help") or (len(args) > 1 and args[-1] in ("--help", "-h")):
+        print(help_text("cloud"))
+        return EXIT_OK
+    actions = {"list", "status", "add", "remove", "ls", "copy", "mkdir", "rename", "delete", "about"}
+    if args[0] not in actions:
+        raise UsageError(T("Použitie: rscc cloud list|status|add|remove|ls|copy|mkdir|rename|delete|about (pomoc: rscc cloud --help)"))
+    action = args[0]
+    if [a for a in args if a.split("=", 1)[0] in ("--secret", "--secret-key", "--password", "--passwd", "--pass", "--pw", "-p")]:
+        raise UsageError(T("Tajný údaj sa nezadáva ako argument príkazu (bolo by ho vidno v zozname procesov). Napíšte ho na výzvu, alebo ho pošlite na stdin s --secret-stdin."))
+    flags = {"--json", "--help", "-h", "--yes", "-y", "--overwrite", "--no-verify", "--secret-stdin"}
+    valued = ("--provider", "--endpoint", "--region", "--access-key", "--client-id", "--client-secret", "--user", "--2fa")
+    positional, options = parse("cloud " + action, args[1:], flags, valued=valued)
+    as_json = bool(options.get("--json"))
+
+    def last(name: str) -> str:
+        return (options.get(name) or [""])[-1]
+    cloud, engine = cloud_instance()
+    try:
+        if action == "status":
+            info = cloud.info()
+            if as_json:
+                print(json.dumps(info))
+            elif info["found"]:
+                print(T("rclone: %s") % safe(f"{info['path']} {info['version'] or '?'}"))
+            else:
+                print(T("rclone: nenájdený"))
+            return EXIT_OK if info["found"] and not info["too_old"] else EXIT_FAILED
+        cloud.check_version()
+        if action == "list":
+            remotes = cloud.remotes() if cloud.config_state() != "missing" else []
+            if as_json:
+                print(json.dumps({"remotes": remotes}))
+            elif not remotes:
+                print(T("(žiadne zdroje)"))
+            else:
+                print(T("Zdroje v cloude:"))
+                for item in remotes:
+                    print(f"  {safe(item['name'])}  {safe(item['type'])}")
+            return EXIT_OK
+        if action == "add":
+            return cloud_add(cloud, engine, positional, options, last)
+        names = {r["name"] for r in cloud.remotes()} if cloud.config_state() != "missing" else set()
+        if action == "remove":
+            if len(positional) != 1:
+                raise UsageError(T("cloud: chýba názov zdroja alebo služba."))
+            cloud.require(positional[0])
+            if not options.get("--yes") and not options.get("-y"):
+                if not is_terminal(sys.stdin) or not yes(input(T("Odstrániť zdroj „%s“ z appky? Súbory v cloude ostanú. [a/N] ") % safe(positional[0]))):
+                    return EXIT_FAILED
+            cloud.remove(positional[0])
+            print(T("Zdroj „%s“ je odstránený (súbory v cloude ostali).") % safe(positional[0]))
+            return EXIT_OK
+        if action == "copy":
+            if len(positional) != 2:
+                raise UsageError(T("cloud copy: práve jedna strana musí byť v cloude (MENO:cesta) a druhá miestna cesta."))
+            src, dst = cloud_split(positional[0], names), cloud_split(positional[1], names)
+            if (src is None) == (dst is None):
+                raise UsageError(T("cloud copy: práve jedna strana musí byť v cloude (MENO:cesta) a druhá miestna cesta."))
+            direction = "up" if dst else "down"
+            name, path = dst or src
+            local = os.path.abspath(os.path.expanduser(positional[0] if direction == "up" else positional[1]))
+            result = cloud.copy(direction, local, name, path, overwrite=bool(options.get("--overwrite")), verify=not options.get("--no-verify"),
+                                on_progress=cloud_progress_line)
+            if is_terminal(sys.stderr):
+                sys.stderr.write("\r\x1b[K")
+            verify = result.get("verify")
+            if as_json:
+                print(json.dumps({"command": "cloud copy", "ok": True, **result}))
+            else:
+                print(T("Skopírované: %s (%s, %d súborov)") % (safe(os.path.basename(local) if direction == "up" else path), human_size(result["bytes"]), result["files"]))
+                if verify:
+                    print(safe(verify["detail"]))
+            if verify and verify["state"] == "mismatch":
+                return EXIT_DIFFERENCES
+            return EXIT_FAILED if verify and verify["state"] == "error" else EXIT_OK
+        # ostatné príkazy berú jednu cestu v cloude
+        if not positional:
+            raise UsageError(T("cloud: %s: treba cestu v cloude (MENO:cesta).") % action)
+        target = cloud_split(positional[0], names)
+        if target is None:
+            raise UsageError(T("cloud: %s: treba cestu v cloude (MENO:cesta).") % safe(positional[0]))
+        name, path = target
+        if action == "ls":
+            data = cloud.list_dir(name, path)
+            if as_json:
+                print(json.dumps(data, ensure_ascii=False))
+                return EXIT_OK
+            for entry in sorted(data["entries"], key=lambda e: (not e["dir"], e["name"].lower())):
+                size = "" if entry["dir"] else human_size(entry["size"]) if entry["size"] >= 0 else "?"
+                print(f"{'d' if entry['dir'] else '-'} {size:>10} {safe(entry['mtime'])[:19]:19} {safe(entry['name'])}{'/' if entry['dir'] else ''}")
+            if data["skipped"]:
+                print(T("  … zahodených %d položiek s nevhodným menom") % data["skipped"])
+            if data["truncated"]:
+                print(T("  … výpis je skrátený"))
+            return EXIT_OK
+        if action == "mkdir":
+            cloud.mkdir(name, path)
+            print(T("Vytvorené: %s") % safe(positional[0]))
+            return EXIT_OK
+        if action == "rename":
+            if len(positional) != 2:
+                raise UsageError(T("cloud: %s: treba cestu v cloude (MENO:cesta).") % action)
+            cloud.rename(name, path, positional[1])
+            print(T("Premenované: %s") % safe(positional[0]))
+            return EXIT_OK
+        if action == "delete":
+            found = cloud.stat(name, path)
+            if found is None:
+                raise engine.CloudError(T("Neplatná cesta v cloude."))
+            if not options.get("--yes") and not options.get("-y"):
+                if not is_terminal(sys.stdin) or input(T("Zmazať %s z cloudu natrvalo? Napíšte meno zdroja na potvrdenie: ") % safe(positional[0])).strip() != name:
+                    print(T("Nezmazané."))
+                    return EXIT_FAILED
+            cloud.delete(name, path, found["dir"])
+            print(T("Zmazané: %s") % safe(positional[0]))
+            return EXIT_OK
+        if action == "about":
+            data = cloud.about(name)
+            if as_json:
+                print(json.dumps({"about": data}))
+            elif data is None or data.get("free") is None:
+                print(T("Služba voľné miesto nehlási."))
+            else:
+                print(T("Voľné: %s z %s") % (human_size(data["free"]), human_size(data["total"]) if data.get("total") is not None else "?"))
+            return EXIT_OK
+    except engine.Cancelled:
+        return EXIT_INTERRUPTED
+    except engine.CloudError as problem:
+        fail(str(problem))
+        return EXIT_FAILED
+    return EXIT_OK
+
+
+def cloud_add(cloud, engine, positional: list[str], options: dict, last) -> int:
+    if len(positional) != 2 or positional[0] not in engine.SERVICES:
+        raise UsageError(T("cloud: chýba názov zdroja alebo služba."))
+    service, name = positional
+    if engine.SERVICES[service]["experimental"]:
+        print(T("Služba %s je experimentálna (rclone ju má v beta verzii).") % engine.SERVICES[service]["label"], file=sys.stderr)
+    stdin_secret = bool(options.get("--secret-stdin"))
+    if service == "s3":
+        if not last("--provider") or not last("--access-key"):
+            raise UsageError(T("cloud add s3: treba --provider, --access-key a tajný kľúč (--secret-stdin alebo výzva)."))
+        cloud.add_s3(name, last("--provider"), last("--access-key"), read_secret(stdin_secret), last("--endpoint"), last("--region"))
+    elif service == "protondrive":
+        if not last("--user"):
+            raise UsageError(T("cloud add protondrive: treba --user a heslo (--secret-stdin alebo výzva)."))
+        cloud.add_login(name, service, last("--user"), read_secret(stdin_secret), last("--2fa"))
+    else:
+        print(T("Prehliadač sa otvorí sám; prihláste sa a povoľte prístup. Potom sa vráťte sem."), file=sys.stderr)
+        cloud.add_oauth(name, service, last("--client-id"), last("--client-secret"),
+                        on_url=lambda url: print(T("Otvorte tento odkaz v prehliadači a prihláste sa: %s") % safe(url), file=sys.stderr))
+    print(T("Zdroj „%s“ je pridaný.") % safe(name))
+    return EXIT_OK
+
+
+class CloudServe(CastServe):
+    """`rscc cloud-serve`: jadro cloudu pre appku na macOS (JSON riadky: požiadavky na stdin, udalosti na stdout).
+
+    Protokol (každá požiadavka je jeden JSON objekt na riadku; `id` je celé číslo, ktoré appka zvolí a ktoré sa vráti vo všetkých
+    udalostiach k tej požiadavke; riadok nad 1 MiB sa zahodí):
+      {"cmd":"status"}                                    -> {"event":"status","rclone":{found,path,version,too_old,minimum},
+                                                              "remotes":[{name,type,service}],"services":[{id,label,kind,experimental}]}
+      {"cmd":"ls","id":N,"remote":"meno","path":"a/b"}    -> {"event":"listing","id":N,"remote","path","entries":[{name,dir,size,mtime}],
+                                                              "skipped":n,"truncated":bool}
+      {"cmd":"mkdir","id":N,"remote","path"}              -> {"event":"done","id":N,"op":"mkdir"}
+      {"cmd":"rename","id":N,"remote","path","new_name"}  -> {"event":"done","id":N,"op":"rename"}
+      {"cmd":"delete","id":N,"remote","path","dir":bool,"confirm":true}   (bez "confirm":true sa nič nezmaže) -> done
+      {"cmd":"about","id":N,"remote"}                     -> {"event":"about","id":N,"supported":bool,"total","used","free"}
+                                                              (chýbajúce sú null)
+      {"cmd":"copy","id":N,"direction":"up"|"down","local":"/abs","remote","path","overwrite":false,"verify":true}
+                                                          -> {"event":"progress","id":N,"bytes","total","speed","eta","files","total_files","current"}
+                                                             …, potom {"event":"finished","id":N,"bytes","files","verify":{state,detail}|null}
+                                                             alebo {"event":"failed","id":N,"cancelled":bool,"message"}
+                                                             verify.state: verified | size_only | mismatch | error
+      {"cmd":"add","id":N,"service":"s3","name",...}      polia podľa služby: s3: provider, access_key, secret_key, endpoint, region;
+                                                              onedrive|dropbox|drive: client_id, client_secret (voliteľné);
+                                                              protondrive: user, password, two_factor
+                                                          -> {"event":"auth_url","id":N,"url"} (OAuth: odkaz, keby sa prehliadač neotvoril),
+                                                             potom done alebo failed
+      {"cmd":"remove","id":N,"remote","confirm":true}     -> done
+      {"cmd":"stop","id":N}                               zruší úlohu N (bez id všetky: prenos, prihlásenie)
+      {"cmd":"quit"}
+    Chyby požiadavky: {"event":"error","message"}. Tajné údaje v požiadavkách (secret_key, password) sa nikdy nevracajú ani
+    nelogujú. Prenos beží naraz len jeden; výpisy a ostatné príkazy bežia súbežne. Heslo ku konfigurácii appka nezapisuje: jadro si
+    ho vezme z Kľúčenky samo (služba „Rsync Commander“, účet cloud-rclone-config); appka ho môže poslať aj v premennej prostredia
+    RSCC_CLOUD_PASS pri spustení (jadro ju hneď odstráni z prostredia)."""
+
+    def __init__(self, stdin, stdout, engine, cloud):
+        super().__init__(stdin, stdout, engine)
+        self.cloud = cloud
+        self.jobs: dict[int, threading.Event] = {}
+        self.transfer_busy = False
+        self.guard = threading.Lock()
+
+    def shutdown(self) -> None:
+        with self.guard:
+            for event in self.jobs.values():
+                event.set()
+
+    @staticmethod
+    def job_id(request: dict) -> int:
+        value = request.get("id", 0)
+        return value if isinstance(value, int) and not isinstance(value, bool) and 0 <= value < 1 << 31 else 0
+
+    def handle(self, cmd: str, request: dict) -> bool:
+        if cmd == "quit":
+            return True
+        if cmd == "stop":
+            with self.guard:
+                wanted = request.get("id")
+                for number, event in self.jobs.items():
+                    if wanted is None or number == wanted:
+                        event.set()
+            return False
+        table = {"status": self.do_status, "ls": self.do_ls, "mkdir": self.do_mkdir, "rename": self.do_rename, "delete": self.do_delete,
+                 "about": self.do_about, "copy": self.do_copy, "add": self.do_add, "remove": self.do_remove}
+        action = table.get(cmd)
+        if action is None:
+            self.error(T("Neznámy príkaz: %s") % cmd[:40])
+            return False
+        number = self.job_id(request)
+        cancel = threading.Event()
+        with self.guard:
+            if cmd == "copy":
+                if self.transfer_busy:
+                    self.emit({"event": "failed", "id": number, "cancelled": False, "message": T("Prenos už beží.")})
+                    return False
+                self.transfer_busy = True
+            self.jobs[number] = cancel
+        threading.Thread(target=self.run_job, args=(cmd, action, request, number, cancel), daemon=True).start()
+        return False
+
+    def run_job(self, cmd, action, request, number, cancel) -> None:
+        engine = self.engine
+        try:
+            action(request, number, cancel)
+        except engine.Cancelled:
+            self.emit({"event": "failed", "id": number, "cancelled": True, "message": T("Zrušené.")})
+        except engine.CloudError as problem:
+            self.emit({"event": "failed", "id": number, "cancelled": False, "message": str(problem)[:400]})
+        except Exception as problem:   # noqa: BLE001 – chyba jednej úlohy nesmie zhodiť jadro
+            self.emit({"event": "failed", "id": number, "cancelled": False, "message": type(problem).__name__[:100]})
+        finally:
+            with self.guard:
+                self.jobs.pop(number, None)
+                if cmd == "copy":
+                    self.transfer_busy = False
+
+    @staticmethod
+    def text(request: dict, key: str, limit: int = 4096) -> str:
+        value = request.get(key, "")
+        if not isinstance(value, str) or len(value) > limit:
+            raise ValueError(key)
+        return value
+
+    def do_status(self, request, number, cancel) -> None:
+        info = self.cloud.info()
+        remotes = []
+        if info["found"] and not info["too_old"] and self.cloud.config_state() != "missing":
+            try:
+                remotes = self.cloud.remotes()
+            except self.engine.CloudError as problem:
+                info["message"] = str(problem)[:300]
+        services = [{"id": key, "label": value["label"], "kind": value["kind"], "experimental": value["experimental"]}
+                    for key, value in self.engine.SERVICES.items()]
+        self.emit({"event": "status", "rclone": info, "remotes": remotes, "services": services})
+
+    def do_ls(self, request, number, cancel) -> None:
+        remote, path = self.text(request, "remote", 40), self.text(request, "path")
+        data = self.cloud.list_dir(remote, path)
+        self.emit({"event": "listing", "id": number, "remote": remote, "path": path, **data})
+
+    def do_mkdir(self, request, number, cancel) -> None:
+        self.cloud.mkdir(self.text(request, "remote", 40), self.text(request, "path"))
+        self.emit({"event": "done", "id": number, "op": "mkdir"})
+
+    def do_rename(self, request, number, cancel) -> None:
+        self.cloud.rename(self.text(request, "remote", 40), self.text(request, "path"), self.text(request, "new_name", 1024))
+        self.emit({"event": "done", "id": number, "op": "rename"})
+
+    def do_delete(self, request, number, cancel) -> None:
+        if request.get("confirm") is not True:
+            raise self.engine.CloudError(T("Nezmazané."))
+        self.cloud.delete(self.text(request, "remote", 40), self.text(request, "path"), request.get("dir") is True)
+        self.emit({"event": "done", "id": number, "op": "delete"})
+
+    def do_about(self, request, number, cancel) -> None:
+        data = self.cloud.about(self.text(request, "remote", 40))
+        self.emit({"event": "about", "id": number, "supported": data is not None,
+                   **(data or {"total": None, "used": None, "free": None})})
+
+    def do_copy(self, request, number, cancel) -> None:
+        def progress(stats: dict) -> None:
+            self.emit({"event": "progress", "id": number, **{k: stats[k] for k in ("bytes", "total", "speed", "eta", "files", "total_files", "current")}})
+        result = self.cloud.copy(request.get("direction"), self.text(request, "local"), self.text(request, "remote", 40), self.text(request, "path"),
+                                 overwrite=request.get("overwrite") is True, verify=request.get("verify") is not False,
+                                 on_progress=progress, cancel=cancel)
+        self.emit({"event": "finished", "id": number, **result})
+
+    def do_remove(self, request, number, cancel) -> None:
+        if request.get("confirm") is not True:
+            raise self.engine.CloudError(T("Nezmazané."))
+        self.cloud.remove(self.text(request, "remote", 40))
+        self.emit({"event": "done", "id": number, "op": "remove"})
+
+    def do_add(self, request, number, cancel) -> None:
+        service, name = self.text(request, "service", 20), self.text(request, "name", 40)
+        if service not in self.engine.SERVICES:
+            raise self.engine.CloudError(T("Táto služba tu nie je podporovaná: %s") % service[:20])
+        self.cloud.check_version()
+        if service == "s3":
+            self.cloud.add_s3(name, self.text(request, "provider", 40), self.text(request, "access_key", 300), self.text(request, "secret_key", 300),
+                              self.text(request, "endpoint", 300), self.text(request, "region", 64))
+        elif service == "protondrive":
+            self.cloud.add_login(name, service, self.text(request, "user", 300), self.text(request, "password", 600), self.text(request, "two_factor", 16))
+        else:
+            self.cloud.add_oauth(name, service, self.text(request, "client_id", 300), self.text(request, "client_secret", 300),
+                                 on_url=lambda url: self.emit({"event": "auth_url", "id": number, "url": url}), cancel=cancel)
+        self.emit({"event": "done", "id": number, "op": "add"})
+
+
+def cmd_cloud_serve(args: list[str]) -> int:
+    positional, options = parse("cloud-serve", args, {"--help", "-h"})
+    if options.get("--help") or options.get("-h"):
+        print(help_text("cloud-serve"))
+        return EXIT_OK
+    if positional:
+        raise UsageError(T("Použitie: rscc cloud-serve"))
+    old = terminate_as_interrupt()
+    try:
+        cloud, engine = cloud_instance()
+        return CloudServe(sys.stdin.buffer, sys.stdout, engine, cloud).run()
+    except KeyboardInterrupt:
+        return EXIT_OK
+    finally:
+        restore_signals(old)
+
+
 COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None, "mirror": None, "verify": None,
             "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm,
             "pair": cmd_pair, "wipe-device": cmd_wipe_device, "label-device": cmd_label_device,
-            "cast": cmd_cast, "cast-serve": cmd_cast_serve, "pdf": cmd_pdf, "mkv": cmd_mkv, "translate": cmd_translate, "translate-serve": cmd_translate_serve}
+            "cast": cmd_cast, "cast-serve": cmd_cast_serve, "pdf": cmd_pdf, "mkv": cmd_mkv, "translate": cmd_translate, "translate-serve": cmd_translate_serve,
+            "cloud": cmd_cloud, "cloud-serve": cmd_cloud_serve}
 
 
 PANES_JUST_ENABLED = False  # rozhranie ukáže, ako sa predvoľba vypína

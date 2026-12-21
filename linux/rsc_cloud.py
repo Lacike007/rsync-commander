@@ -1,0 +1,1095 @@
+"""Cloudové úložiská cez rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): jadro bez Qt a bez shellu.
+
+rclone je VOLITEĽNÝ vonkajší nástroj (licencia MIT); appka ho nebalí, používateľ si ho nainštaluje sám. Modul len spúšťa
+`rclone` ako potomka a číta jeho výstup. Testuje sa samostatne (linux/cloud_selftest.py) s falošným rclone.
+
+Zásady (nemeniť bez testov):
+- Vlastný konfiguračný súbor appky (<priečinok appky>/cloud/rclone.conf, priečinok 0700, súbor 0600), oddelený od bežného
+  rclone.conf používateľa. Súbor je ŠIFROVANÝ rclone (config encryption). Heslo k nemu vznikne náhodne a leží v kľúčenke
+  systému (Kľúčenka / peňaženka cez secret-tool / Správca poverení); rclone ho dostane len v prostredí potomka
+  (RCLONE_CONFIG_PASS), nikdy v argumentoch ani v logu. Heslo sa pri vytvorení nastaví cez `--password-command`
+  (rclone spustí príkaz, ktorý ho vypíše z premennej prostredia potomka; v argumentoch nie je).
+- Žiadne tajomstvo (prístupový kľúč S3, heslo Proton Drive) nejde cez argumenty príkazového riadka (vidno ich v `ps`):
+  zakladanie takých zdrojov ide cez `rclone rcd` na 127.0.0.1 s náhodným prihlásením (prostredie potomka) a telo JSON.
+  Jediná výnimka: `client_id` a `client_secret` vlastnej aplikácie OAuth (Google Cloud…) pri `rclone config create` –
+  podľa dokumentácie poskytovateľov to nie sú dôverné údaje (inštalovaná aplikácia) a vidno ich v `ps` len počas
+  prihlasovania v prehliadači.
+- Meno zdroja len [A-Za-z0-9_-], 2 až 32 znakov, nezačína „-“ (jedno písmeno by Windows čítal ako disk). Vzdialená cesta je
+  vždy „MENO:cesta“ zložená tu; miestna cesta je vždy absolútna; za prepínačmi vždy `--`; nikdy shell.
+- Pevná sada globálnych prepínačov; `--no-check-certificate` NIKDY; `--auto-confirm` sa nepoužíva. Z prostredia potomka
+  sa zahodí všetko RCLONE_* (aby používateľské prostredie nepresmerovalo konfiguráciu ani nepridalo prepínače), LD_*, DYLD_*.
+- Mená zo zoznamu sú nedôveryhodné: s „/“ alebo riadiacim znakom sa zahodia.
+- Pokrok: `--use-json-log --stats 1s --stats-log-level NOTICE` (JSON riadky so štatistikami na stderr). Dôvod, prečo nie `rc`
+  API: žiadny otvorený port ani heslo na prenosy, stačí čítať rúru; zrušenie je zabitie skupiny procesov.
+
+Texty pre používateľa idú cez T(); volajúci si nastaví vlastný preklad (rsc_cloud.T = …). Výnimky nesú už preložený text.
+"""
+from __future__ import annotations
+
+import collections
+import contextlib
+import json
+import os
+import re
+import secrets
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+import base64
+from pathlib import Path
+
+ON_WINDOWS = sys.platform == "win32"
+ON_MAC = sys.platform == "darwin"
+NO_WINDOW: dict = {"creationflags": 0x08000000} if ON_WINDOWS else {}
+
+
+def T(text: str) -> str:
+    return text
+
+
+EN_TEXTS = {
+    "rclone nie je nainštalovaný. Je to voliteľný nástroj, ktorý appka nebalí; nainštalujte ho z rclone.org.":
+        "rclone is not installed. It is an optional tool that the app does not bundle; install it from rclone.org.",
+    "rclone je príliš starý (%s, treba aspoň %s). Aktualizujte ho (rclone.org).":
+        "rclone is too old (%s, at least %s is needed). Update it (rclone.org).",
+    "Názov zdroja smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov).":
+        "A storage name may only contain letters, digits, “_” and “-” (2 to 32 characters).",
+    "Zdroj „%s“ už existuje.": "The storage “%s” already exists.",
+    "Zdroj „%s“ neexistuje.": "The storage “%s” does not exist.",
+    "Neplatná cesta v cloude.": "Invalid path in the cloud.",
+    "Koreň zdroja sa takto meniť nedá (treba cestu k súboru alebo priečinku).":
+        "The root of a storage cannot be changed this way (a path to a file or folder is needed).",
+    "Cieľ „%s“ už existuje, nič sa neprepísalo.": "The target “%s” already exists, nothing was overwritten.",
+    "Miestna cesta musí byť absolútna a bez riadiacich znakov.": "The local path must be absolute and without control characters.",
+    "Sieťové cesty (\\\\server) sa tu nepoužívajú.": "Network paths (\\\\server) are not used here.",
+    "Zdroj „%s“ neexistuje na tomto počítači.": "“%s” does not exist on this computer.",
+    "Symbolický odkaz sa neprenáša: %s": "A symbolic link is not transferred: %s",
+    "Cieľový priečinok na tomto počítači neexistuje.": "The destination folder on this computer does not exist.",
+    "Heslo ku konfigurácii cloudu sa nedá uložiť do kľúčenky systému, preto sa cloud nepoužije.":
+        "The password of the cloud configuration cannot be stored in the system keychain, so the cloud is not used.",
+    "Konfigurácia cloudu je zašifrovaná, ale jej heslo v kľúčenke chýba. Zdroje treba pridať znova (zmažte súbor %s).":
+        "The cloud configuration is encrypted but its password is missing from the keychain. Add the storages again (delete the file %s).",
+    "Konfigurácia cloudu sa nepodarilo zašifrovať, preto sa nepoužije.": "The cloud configuration could not be encrypted, so it is not used.",
+    "Priečinok s nastaveniami cloudu nie je bezpečný (musí patriť vám a nesmie ho čítať nikto iný).":
+        "The folder with the cloud settings is not safe (it must belong to you and nobody else may read it).",
+    "rclone neodpovedal včas.": "rclone did not answer in time.",
+    "Výstup rclone je príliš veľký.": "The rclone output is too large.",
+    "rclone odpovedal neočakávane.": "rclone answered unexpectedly.",
+    "Zrušené.": "Cancelled.",
+    "rclone zlyhal (kód %d).": "rclone failed (code %d).",
+    "Neplatná hodnota: %s": "Invalid value: %s",
+    "Táto služba tu nie je podporovaná: %s": "This service is not supported here: %s",
+    "Prihlásenie v prehliadači nebolo dokončené.": "The sign-in in the browser was not completed.",
+    "Zdroj sa vytvoril, ale nepodarilo sa ho nájsť v zozname.": "The storage was created but could not be found in the list.",
+    "Služba nepodporuje voľné miesto.": "The service does not report free space.",
+    "Zdroj sa nedá odstrániť: %s": "The storage cannot be removed: %s",
+    "Služba nemá kontrolné súčty: overená je len veľkosť.": "The service has no checksums: only the size was verified.",
+    "Súbory sa po skopírovaní zhodujú (kontrolné súčty).": "The files match after copying (checksums).",
+    "Súbory sa po skopírovaní nezhodujú: %s": "The files do not match after copying: %s",
+    "Overenie sa nepodarilo: %s": "The verification failed: %s",
+    "Rozhranie rclone sa nespustilo.": "The rclone interface did not start.",
+    "Heslo musí byť zadané.": "A password is required.",
+}
+
+
+class CloudError(Exception):
+    """Chyba s textom pre používateľa (už preložený, bez tajomstiev)."""
+
+
+class Cancelled(CloudError):
+    pass
+
+
+# --- konštanty ---------------------------------------------------------------------------------------------------------
+
+MIN_VERSION = (1, 65)
+ACCOUNT = "cloud-rclone-config"                  # položka kľúčenky s heslom ku konfigurácii
+ENC_HEADER = b"RCLONE_ENCRYPT_V0:"
+NAME_RE = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_-]{1,31}")
+LIST_CAP = 32 * 1024 * 1024                      # najviac bajtov výstupu `lsjson`
+LIST_LIMIT = 200_000                             # najviac položiek v jednom priečinku
+SHORT_TIMEOUT = 120.0
+AUTH_TIMEOUT = 600.0
+
+# Pevná sada globálnych prepínačov. Nič z nich nezávisí od vstupu.
+FIXED_FLAGS = ["--ask-password=false", "--contimeout", "30s", "--timeout", "2m", "--retries", "2", "--low-level-retries", "3"]
+FORBIDDEN_FLAGS = ("--no-check-certificate", "--auto-confirm")   # test sa na ne pozrie: nikdy v príkaze
+
+# Služby v poradí ponuky. type = typ rclone, kind = spôsob zriadenia.
+SERVICES: dict[str, dict] = {
+    "s3": {"type": "s3", "kind": "keys", "label": "S3 (compatible)", "experimental": False},
+    "onedrive": {"type": "onedrive", "kind": "oauth", "label": "OneDrive", "experimental": False},
+    "dropbox": {"type": "dropbox", "kind": "oauth", "label": "Dropbox", "experimental": False},
+    "drive": {"type": "drive", "kind": "oauth", "label": "Google Drive", "experimental": False},
+    "protondrive": {"type": "protondrive", "kind": "login", "label": "Proton Drive", "experimental": True},
+}
+S3_PROVIDERS = ("AWS", "Ceph", "Cloudflare", "DigitalOcean", "Minio", "Wasabi", "Other")
+OAUTH_VALUE = re.compile(r"[A-Za-z0-9._~@/+=-]{1,300}")
+
+
+def service_of_type(rclone_type: str) -> str | None:
+    for key, info in SERVICES.items():
+        if info["type"] == rclone_type:
+            return key
+    return None
+
+
+# --- čistá logika (bez spúšťania programov) -----------------------------------------------------------------------------
+
+def valid_name(name) -> bool:
+    return isinstance(name, str) and NAME_RE.fullmatch(name) is not None
+
+
+_BIDI = set("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069\u200e\u200f\u061c\u2028\u2029")
+
+
+def has_control(text: str) -> bool:
+    """Riadiace (aj C1), oddeľovače riadkov a znaky meniace smer písma: v mene ani ceste nemajú čo robiť."""
+    return any(ord(c) < 32 or ord(c) == 127 or 0x80 <= ord(c) <= 0x9F or c in _BIDI for c in text)
+
+
+def clean_text(text, limit: int = 300) -> str:
+    """Text zo siete alebo z rclone do správy: riadiace znaky na medzeru, zkrátené, tajomstvá zakryté."""
+    text = "".join(" " if has_control(c) else c for c in str(text))
+    text = re.sub(r"(?i)\b(access[_-]?token|refresh[_-]?token|client[_-]?secret|secret[_-]?access[_-]?key|password|passwd|authorization|bearer|token)"
+                  r"(\"?\s*[:=]\s*\"?|\s+)[^\s\",;&]+", r"\1\2***", text)
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 1] + "…"
+
+
+def bad_entry_name(name) -> bool:
+    return (not isinstance(name, str) or not name or name in (".", "..") or len(name) > 1024
+            or "/" in name or has_control(name))
+
+
+def clean_path(path) -> str:
+    """Cesta vo zdroji: bez úvodnej lomky, bez „.“ a „..“, bez riadiacich znakov; prázdna = koreň."""
+    if not isinstance(path, str) or len(path) > 4096 or has_control(path):
+        raise CloudError(T("Neplatná cesta v cloude."))
+    parts = [p for p in path.replace("\\", "/").split("/") if p not in ("", ".")]
+    if ".." in parts:
+        raise CloudError(T("Neplatná cesta v cloude."))
+    return "/".join(parts)
+
+
+def join_path(base: str, name: str) -> str:
+    if bad_entry_name(name):
+        raise CloudError(T("Neplatná cesta v cloude."))
+    return clean_path(base + "/" + name if base else name)
+
+
+def remote_spec(name: str, path: str = "") -> str:
+    """„MENO:cesta“, vždy zložené tu (nikdy z textu od používateľa)."""
+    if not valid_name(name):
+        raise CloudError(T("Názov zdroja smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
+    return f"{name}:{clean_path(path)}"
+
+
+def local_arg(path) -> str:
+    """Miestna cesta pre rclone: vždy absolútna (nikdy sa nezačína „-“, ani nevyzerá ako „meno:cesta“)."""
+    if not isinstance(path, str) or not path or "\0" in path or has_control(path):
+        raise CloudError(T("Miestna cesta musí byť absolútna a bez riadiacich znakov."))
+    if ON_WINDOWS and (path.startswith(("\\\\", "//")) or path.replace("/", "\\").startswith("\\\\")):
+        raise CloudError(T("Sieťové cesty (\\\\server) sa tu nepoužívajú."))
+    if not os.path.isabs(path) or (ON_WINDOWS and not os.path.splitdrive(path)[0]):
+        raise CloudError(T("Miestna cesta musí byť absolútna a bez riadiacich znakov."))
+    return os.path.abspath(path)
+
+
+def parse_lsjson(text: str, limit: int = LIST_LIMIT) -> tuple[list[dict], int, bool]:
+    """Výstup `lsjson` na [{name, dir, size, mtime}], počet zahodených (zlé meno) a či sa výpis skrátil."""
+    try:
+        data = json.loads(text)
+    except (ValueError, RecursionError):
+        raise CloudError(T("rclone odpovedal neočakávane.")) from None
+    if not isinstance(data, list):
+        raise CloudError(T("rclone odpovedal neočakávane."))
+    entries: list[dict] = []
+    skipped = 0
+    truncated = False
+    for item in data:
+        if not isinstance(item, dict):
+            skipped += 1
+            continue
+        name = item.get("Name")
+        if bad_entry_name(name):
+            skipped += 1
+            continue
+        if len(entries) >= limit:
+            truncated = True
+            break
+        is_dir = item.get("IsDir") is True
+        size = item.get("Size")
+        size = size if isinstance(size, int) and not isinstance(size, bool) and size >= 0 else -1
+        mtime = item.get("ModTime")
+        mtime = mtime if isinstance(mtime, str) and len(mtime) <= 40 and not has_control(mtime) else ""
+        entries.append({"name": name, "dir": is_dir, "size": -1 if is_dir else size, "mtime": mtime})
+    return entries, skipped, truncated
+
+
+def parse_stat(text: str) -> dict | None:
+    """`lsjson --stat` jednej položky: {name, dir, size, mtime} alebo None, keď nemá zmysluplný tvar."""
+    try:
+        item = json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(item, dict):
+        return None
+    if item.get("Name") == "" and item.get("IsDir") is True:   # rclone dáva priečinku pri --stat prázdne meno
+        item = dict(item, Name="_")
+    entries, skipped, _ = parse_lsjson(json.dumps([item]))
+    return entries[0] if entries and not skipped else None
+
+
+def parse_stats_line(line: str) -> dict | None:
+    """Riadok JSON logu rclone so štatistikami -> {bytes, total, speed, eta, files, total_files, current} alebo None."""
+    if not line.startswith("{"):
+        return None
+    try:
+        data = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    stats = data.get("stats") if isinstance(data, dict) else None
+    if not isinstance(stats, dict):
+        return None
+
+    def number(key, default=0):
+        value = stats.get(key)
+        return value if isinstance(value, (int, float)) and not isinstance(value, bool) and value >= 0 else default
+
+    eta = stats.get("eta")
+    current = ""
+    moving = stats.get("transferring")
+    if isinstance(moving, list) and moving and isinstance(moving[0], dict) and isinstance(moving[0].get("name"), str):
+        current = clean_text(moving[0]["name"], 120)
+    return {"bytes": int(number("bytes")), "total": int(number("totalBytes")), "speed": float(number("speed")),
+            "eta": int(eta) if isinstance(eta, (int, float)) and not isinstance(eta, bool) and eta >= 0 else None,
+            "files": int(number("transfers")), "total_files": int(number("totalTransfers")), "errors": int(number("errors")),
+            "current": current}
+
+
+def log_message(line: str) -> tuple[str, str] | None:
+    """Riadok JSON logu -> (úroveň, text) alebo None."""
+    if not line.startswith("{"):
+        return None
+    try:
+        data = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    if isinstance(data, dict) and isinstance(data.get("msg"), str):
+        return str(data.get("level", "")), data["msg"]
+    return None
+
+
+def parse_combined(text: str) -> dict:
+    """Správa `check --combined -`: riadky „= cesta“, „- cesta“ (len v cieli), „+ cesta“ (chýba v cieli), „* cesta“ (líši sa),
+    „! cesta“ (chyba čítania). -> {equal, missing, differ, errors} počty."""
+    counts = {"equal": 0, "missing": 0, "differ": 0, "errors": 0, "extra": 0}
+    for line in text.splitlines():
+        if len(line) < 2 or line[1] != " ":
+            continue
+        key = {"=": "equal", "+": "missing", "*": "differ", "!": "errors", "-": "extra"}.get(line[0])
+        if key:
+            counts[key] += 1
+    return counts
+
+
+NO_HASH_NOTICE = re.compile(r"(?i)hashes could not be checked|no common hash|hash unsupported|sizes identical|hashes? (?:are )?not supported")
+
+
+def child_env(extra: dict | None = None) -> dict[str, str]:
+    """Prostredie potomka: zdedené bez RCLONE_*, LD_*, DYLD_* a pod. (aby ním používateľ nepresmeroval konfiguráciu ani
+    nepridal prepínače); k tomu naše premenné."""
+    env: dict[str, str] = {}
+    for key, value in os.environ.items():
+        up = key.upper()
+        if up.startswith(("RCLONE_", "LD_", "DYLD_")) or up in ("GODEBUG", "GOFLAGS", "RSC_CLOUD_PW", "RSCC_CLOUD_PASS", "SSLKEYLOGFILE"):
+            continue
+        env[key] = value
+    env.update(extra or {})
+    return env
+
+
+def safe_cwd() -> str:
+    return (os.environ.get("SystemRoot") or "C:\\Windows") if ON_WINDOWS else "/"
+
+
+# --- vyhľadanie rclone --------------------------------------------------------------------------------------------------
+
+def _usable(path: str) -> bool:
+    """Obyčajný spustiteľný súbor; priečinok, v ktorom leží, nie je zapisovateľný pre iných (podhodený program)."""
+    try:
+        info = os.stat(path)
+        if not stat.S_ISREG(info.st_mode) or not os.access(path, os.X_OK):
+            return False
+        if not ON_WINDOWS:
+            parent = os.stat(os.path.dirname(path))
+            if parent.st_mode & 0o002 and not parent.st_mode & 0o1000:
+                return False
+            if info.st_mode & 0o022 and info.st_uid not in (0, os.getuid()):
+                return False
+    except OSError:
+        return False
+    return True
+
+
+def find_rclone(path_env: str | None = None) -> str | None:
+    """Pevné systémové miesta, potom položky PATH s absolútnou cestou (bez aktuálneho priečinka)."""
+    names = ["rclone.exe"] if ON_WINDOWS else ["rclone"]
+    fixed: list[str] = []
+    if ON_WINDOWS:
+        for var in ("ProgramFiles", "ProgramFiles(x86)"):
+            if os.environ.get(var):
+                fixed.append(os.path.join(os.environ[var], "rclone"))
+        if os.environ.get("LOCALAPPDATA"):
+            fixed.append(os.path.join(os.environ["LOCALAPPDATA"], "Microsoft", "WinGet", "Links"))
+    else:
+        fixed = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/snap/bin", "/var/lib/flatpak/exports/bin"]
+    dirs = list(fixed)
+    for entry in (os.environ.get("PATH", "") if path_env is None else path_env).split(os.pathsep):
+        entry = entry.strip().strip('"')
+        if entry and os.path.isabs(entry) and entry not in dirs:
+            dirs.append(entry)
+    for folder in dirs:
+        for name in names:
+            candidate = os.path.join(folder, name)
+            if _usable(candidate):
+                return candidate
+    return None
+
+
+def parse_version(text: str) -> tuple[int, ...]:
+    match = re.search(r"(?m)^rclone\s+v?(\d+(?:\.\d+)+)", text or "")
+    return tuple(int(n) for n in match.group(1).split(".")) if match else ()
+
+
+def format_version(version: tuple[int, ...]) -> str:
+    return ".".join(str(n) for n in version)
+
+
+# --- spustenie programu --------------------------------------------------------------------------------------------------
+
+def _terminate(process: subprocess.Popen, grace: float = 5.0) -> None:
+    """Skupina procesov: najprv slušne (SIGTERM, rclone upratá čiastočné súbory), po `grace` násilne."""
+    if process.poll() is not None:
+        # rodič skončil, ale potomkovia môžu držať rúru
+        with contextlib.suppress(OSError, ProcessLookupError, AttributeError):
+            if not ON_WINDOWS:
+                os.killpg(process.pid, signal.SIGKILL)
+        return
+    try:
+        if ON_WINDOWS:
+            process.terminate()
+        else:
+            os.killpg(process.pid, signal.SIGTERM)
+    except (OSError, ProcessLookupError):
+        pass
+    try:
+        process.wait(timeout=grace)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(OSError, ProcessLookupError):
+            if ON_WINDOWS:
+                process.kill()
+            else:
+                os.killpg(process.pid, signal.SIGKILL)
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.wait(timeout=5)
+
+
+class Result:
+    __slots__ = ("rc", "out", "err_lines", "timed_out", "cancelled", "overflow")
+
+    def __init__(self) -> None:
+        self.rc = -1
+        self.out = b""
+        self.err_lines: list[str] = []
+        self.timed_out = False
+        self.cancelled = False
+        self.overflow = False
+
+
+def run_process(argv: list[str], env: dict, timeout: float, cap: int = 1 << 20, on_line=None, cancel: threading.Event | None = None,
+                stdin_data: bytes | None = None, grace: float = 5.0) -> Result:
+    """Program bez shellu, s časovým limitom, výstup (stdout) najviac `cap` bajtov (viac = zabitie, `overflow`), riadky stderr
+    sa posielajú do `on_line` a posledných 200 sa vráti. `cancel` zabije skupinu procesov."""
+    kwargs: dict = dict(NO_WINDOW)
+    if ON_WINDOWS:
+        kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000200   # CREATE_NEW_PROCESS_GROUP
+    else:
+        kwargs["start_new_session"] = True
+    result = Result()
+    try:
+        process = subprocess.Popen(argv, stdin=subprocess.PIPE if stdin_data is not None else subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=safe_cwd(), **kwargs)
+    except OSError as problem:
+        raise CloudError(clean_text(problem)) from None
+    chunks: list[bytes] = []
+    size = 0
+    tail: collections.deque = collections.deque(maxlen=200)
+
+    def pump_out() -> None:
+        nonlocal size
+        try:
+            while True:
+                data = process.stdout.read(65536)
+                if not data:
+                    return
+                if size < cap:
+                    chunks.append(data[:cap - size])
+                size += len(data)
+                if size > cap:
+                    result.overflow = True
+                    _terminate(process, 1.0)
+                    return
+        except (OSError, ValueError):
+            return
+
+    def pump_err() -> None:
+        try:
+            while True:
+                raw = process.stderr.readline(65536)
+                if not raw:
+                    return
+                text = raw.decode("utf-8", "replace").rstrip("\r\n")
+                tail.append(text)
+                if on_line is not None:
+                    with contextlib.suppress(Exception):
+                        on_line(text)
+        except (OSError, ValueError):
+            return
+
+    readers = [threading.Thread(target=pump_out, daemon=True), threading.Thread(target=pump_err, daemon=True)]
+    for reader in readers:
+        reader.start()
+    if stdin_data is not None:
+        with contextlib.suppress(OSError, ValueError):
+            process.stdin.write(stdin_data)
+            process.stdin.close()
+    deadline = time.monotonic() + timeout
+    while process.poll() is None:
+        if cancel is not None and cancel.is_set():
+            result.cancelled = True
+            _terminate(process, grace)
+            break
+        if time.monotonic() > deadline:
+            result.timed_out = True
+            _terminate(process, grace)
+            break
+        try:
+            process.wait(timeout=0.1)
+        except subprocess.TimeoutExpired:
+            pass
+    for reader in readers:
+        reader.join(5)
+    _terminate(process, 1.0)   # potomkovia, čo držia rúru
+    for stream in (process.stdout, process.stderr):
+        with contextlib.suppress(OSError, ValueError):
+            if stream:
+                stream.close()
+    result.rc = process.returncode if process.returncode is not None else -1
+    result.out = b"".join(chunks)
+    result.err_lines = list(tail)
+    return result
+
+
+def error_text(lines: list[str], secrets_to_hide: tuple = ()) -> str:
+    """Posledné chyby z logu rclone ako jedna bezpečná veta."""
+    messages: list[str] = []
+    for line in lines:
+        parsed = log_message(line)
+        if parsed is not None:
+            level, text = parsed
+            if level in ("error", "critical", "fatal") and text.strip():
+                messages.append(text)
+        elif line.strip() and not line.startswith("{"):
+            messages.append(line)
+    text = " | ".join(dict.fromkeys(messages[-3:])) if messages else ""
+    for hidden in secrets_to_hide:
+        if hidden:
+            text = text.replace(hidden, "***")
+    return clean_text(text, 400)
+
+
+# --- kľúčenky ------------------------------------------------------------------------------------------------------------
+
+class MacKeychain:
+    """Kľúčenka macOS cez `security`; heslo sa ukladá cez `security -i` (príkaz zo stdin, nie z argumentov)."""
+    SERVICE = "Rsync Commander"
+    TOOL = "/usr/bin/security"
+
+    def get(self, account: str) -> str | None:
+        try:
+            done = subprocess.run([self.TOOL, "find-generic-password", "-s", self.SERVICE, "-a", account, "-w"],
+                                  capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        value = done.stdout.rstrip("\n")
+        return value if done.returncode == 0 and value else None
+
+    def set(self, account: str, password: str) -> bool:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,200}", password) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", account):
+            return False
+        try:
+            done = subprocess.run([self.TOOL, "-i"], input=f'add-generic-password -U -s "{self.SERVICE}" -a "{account}" -w "{password}"\n',
+                                  capture_output=True, text=True, timeout=30)
+        except (OSError, subprocess.SubprocessError):
+            return False
+        return done.returncode == 0
+
+
+class SecretTool:
+    """Peňaženka Linuxu cez secret-tool (rovnaká služba ako pre heslá serverov)."""
+    SERVICE = "Rsync Commander"
+
+    def get(self, account: str) -> str | None:
+        try:
+            done = subprocess.run(["secret-tool", "lookup", "service", self.SERVICE, "account", account],
+                                  capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        value = done.stdout.rstrip("\n")
+        return value if done.returncode == 0 and value else None
+
+    def set(self, account: str, password: str) -> bool:
+        try:
+            return subprocess.run(["secret-tool", "store", f"--label=Rsync Commander: {account}", "service", self.SERVICE, "account", account],
+                                  input=password, text=True, capture_output=True, timeout=30).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            return False
+
+
+def default_keystore():
+    """macOS: Kľúčenka; Linux: secret-tool; Windows: musí ju dodať volajúci (Správca poverení – Secrets v rscc.py)."""
+    if ON_MAC:
+        return MacKeychain()
+    if not ON_WINDOWS:
+        return SecretTool()
+    return None
+
+
+# --- pomocné súbory a priečinky -------------------------------------------------------------------------------------------
+
+def private_dir(path: Path) -> Path:
+    """Priečinok len pre tohto používateľa (0700, nie odkaz, patrí mne)."""
+    try:
+        path.mkdir(parents=True, exist_ok=True, mode=0o700)
+        info = os.lstat(path)
+        if stat.S_ISLNK(info.st_mode) or not stat.S_ISDIR(info.st_mode):
+            raise OSError("not a folder")
+        if not ON_WINDOWS:
+            if info.st_uid != os.getuid():
+                raise OSError("not mine")
+            if info.st_mode & 0o077:
+                os.chmod(path, 0o700)
+                if os.lstat(path).st_mode & 0o077:
+                    raise OSError("not private")
+    except OSError:
+        raise CloudError(T("Priečinok s nastaveniami cloudu nie je bezpečný (musí patriť vám a nesmie ho čítať nikto iný).")) from None
+    return path
+
+
+def password_command() -> str:
+    """Príkaz pre `--password-command`: vypíše heslo z premennej RSC_CLOUD_PW prostredia potomka (v argumentoch nie je)."""
+    if ON_WINDOWS:
+        root = os.environ.get("SystemRoot") or "C:\\Windows"
+        shell = os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+        return f'"{shell}" -NoProfile -NonInteractive -Command "[Console]::Out.Write($env:RSC_CLOUD_PW)"'
+    for tool in ("/usr/bin/printenv", "/bin/printenv"):
+        if os.path.isfile(tool):
+            return f"{tool} RSC_CLOUD_PW"
+    raise CloudError(T("Heslo ku konfigurácii cloudu sa nedá uložiť do kľúčenky systému, preto sa cloud nepoužije."))
+
+
+def free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+# --- hlavná trieda ---------------------------------------------------------------------------------------------------------
+
+class Cloud:
+    """Všetko okolo rclone pre jednu konfiguráciu. Vlákna: metódy sa dajú volať súbežne (zoznam počas prenosu)."""
+
+    def __init__(self, config_dir, keystore=None, rclone: str | None = None) -> None:
+        self.dir = Path(config_dir)
+        self.config = self.dir / "rclone.conf"
+        self.keystore = keystore if keystore is not None else default_keystore()
+        self._rclone = rclone
+        self._password: str | None = os.environ.pop("RSCC_CLOUD_PASS", None) or None   # Mac appka ho môže dodať sama
+        self._lock = threading.Lock()
+        self._ready = False
+
+    # -- nástroj
+    def rclone_path(self) -> str:
+        path = self._rclone or find_rclone()
+        if not path:
+            raise CloudError(T("rclone nie je nainštalovaný. Je to voliteľný nástroj, ktorý appka nebalí; nainštalujte ho z rclone.org."))
+        return path
+
+    def version(self) -> tuple[int, ...]:
+        done = run_process([self.rclone_path(), "version"], child_env(), 20, cap=1 << 16)
+        return parse_version(done.out.decode("utf-8", "replace"))
+
+    def check_version(self) -> tuple[int, ...]:
+        version = self.version()
+        if version and version < MIN_VERSION:
+            raise CloudError(T("rclone je príliš starý (%s, treba aspoň %s). Aktualizujte ho (rclone.org).")
+                             % (format_version(version), format_version(MIN_VERSION)))
+        return version
+
+    def info(self) -> dict:
+        """Stav pre okno: nájdený, verzia, či je dosť nový."""
+        path = self._rclone or find_rclone()
+        if not path:
+            return {"found": False, "path": None, "version": None, "too_old": False, "minimum": format_version(MIN_VERSION)}
+        try:
+            version = self.version()
+        except CloudError:
+            version = ()
+        return {"found": True, "path": path, "version": format_version(version) if version else None,
+                "too_old": bool(version) and version < MIN_VERSION, "minimum": format_version(MIN_VERSION)}
+
+    # -- konfigurácia a heslo
+    def config_state(self) -> str:
+        """missing | empty | plain | encrypted"""
+        try:
+            with open(self.config, "rb") as handle:
+                head = handle.read(512)
+        except OSError:
+            return "missing"
+        # novšie rclone píše pred hlavičku komentár „# Encrypted rclone configuration File“
+        body = [line for line in head.splitlines() if line.strip() and not line.startswith(b"#")]
+        if body and body[0].startswith(ENC_HEADER):
+            return "encrypted"
+        return "plain" if body else "empty"
+
+    def password(self, create: bool) -> str:
+        if self._password:
+            return self._password
+        if self.keystore is None:
+            raise CloudError(T("Heslo ku konfigurácii cloudu sa nedá uložiť do kľúčenky systému, preto sa cloud nepoužije."))
+        stored = self.keystore.get(ACCOUNT)
+        if stored:
+            self._password = stored
+            return stored
+        if not create:
+            raise CloudError(T("Konfigurácia cloudu je zašifrovaná, ale jej heslo v kľúčenke chýba. Zdroje treba pridať znova (zmažte súbor %s).") % self.config)
+        fresh = secrets.token_urlsafe(32)
+        if not self.keystore.set(ACCOUNT, fresh) or self.keystore.get(ACCOUNT) != fresh:
+            raise CloudError(T("Heslo ku konfigurácii cloudu sa nedá uložiť do kľúčenky systému, preto sa cloud nepoužije."))
+        self._password = fresh
+        return fresh
+
+    def fix_permissions(self) -> None:
+        if ON_WINDOWS:
+            return
+        with contextlib.suppress(OSError):
+            if self.config.exists() and os.stat(self.config).st_mode & 0o077:
+                os.chmod(self.config, 0o600)
+
+    def ensure_config(self) -> None:
+        """Súkromný priečinok + šifrovaný konfiguračný súbor. Zlyhanie šifrovania = cloud sa nepoužije (nikdy nešifrovaný)."""
+        with self._lock:
+            if self._ready and self.config_state() == "encrypted":
+                return
+            private_dir(self.dir)
+            state = self.config_state()
+            if state == "encrypted":
+                self.password(create=False)
+            else:
+                password = self.password(create=True)
+                if state == "missing":
+                    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+                    with contextlib.suppress(FileExistsError):
+                        os.close(os.open(self.config, flags, 0o600))
+                self.fix_permissions()
+                argv = [self.rclone_path(), "--config", str(self.config), "--ask-password=false",
+                        "--password-command", password_command(), "config", "encryption", "set"]
+                done = run_process(argv, child_env({"RSC_CLOUD_PW": password}), SHORT_TIMEOUT, cap=1 << 16)
+                if done.rc != 0 or self.config_state() != "encrypted":
+                    if state in ("missing", "empty"):
+                        with contextlib.suppress(OSError):
+                            os.remove(self.config)
+                    raise CloudError(T("Konfigurácia cloudu sa nepodarilo zašifrovať, preto sa nepoužije."))
+            self.fix_permissions()
+            self._ready = True
+
+    # -- spúšťanie rclone
+    def argv(self, tail: list[str]) -> list[str]:
+        argv = [self.rclone_path(), "--config", str(self.config), *FIXED_FLAGS, *tail]
+        assert not any(a in FORBIDDEN_FLAGS for a in argv)
+        return argv
+
+    def env(self, extra: dict | None = None) -> dict:
+        return child_env({"RCLONE_CONFIG_PASS": self.password(create=False), **(extra or {})})
+
+    def run(self, tail: list[str], timeout: float = SHORT_TIMEOUT, cap: int = 1 << 20, on_line=None, cancel=None,
+            extra_env: dict | None = None, stdin_data: bytes | None = None) -> Result:
+        self.ensure_config()
+        done = run_process(self.argv(tail), self.env(extra_env), timeout, cap, on_line, cancel, stdin_data)
+        self.fix_permissions()
+        if done.cancelled:
+            raise Cancelled(T("Zrušené."))
+        if done.timed_out:
+            raise CloudError(T("rclone neodpovedal včas."))
+        if done.overflow:
+            raise CloudError(T("Výstup rclone je príliš veľký."))
+        return done
+
+    def run_ok(self, tail: list[str], **kwargs) -> Result:
+        done = self.run(tail, **kwargs)
+        if done.rc != 0:
+            raise CloudError(error_text(done.err_lines, (self._password or "",)) or T("rclone zlyhal (kód %d).") % done.rc)
+        return done
+
+    # -- zdroje
+    def remotes(self) -> list[dict]:
+        """[{name, type, service}] (zdroj s menom, ktoré nespĺňa pravidlá, sa zahodí; tajomstvá sa nikdy nevypisujú)."""
+        done = self.run_ok(["listremotes", "--long"], cap=1 << 20)
+        out = []
+        for line in done.out.decode("utf-8", "replace").splitlines():
+            match = re.fullmatch(r"([^\s:]+):\s+(\S+)", line.strip())
+            if match and valid_name(match.group(1)):
+                out.append({"name": match.group(1), "type": match.group(2), "service": service_of_type(match.group(2))})
+        return out
+
+    def exists(self, name: str) -> bool:
+        return any(r["name"] == name for r in self.remotes())
+
+    def require(self, name: str) -> None:
+        if not valid_name(name):
+            raise CloudError(T("Názov zdroja smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
+        if not self.exists(name):
+            raise CloudError(T("Zdroj „%s“ neexistuje.") % name)
+
+    def rc_create(self, name: str, rclone_type: str, parameters: dict, obscure: bool = False) -> None:
+        """Založí zdroj cez `rclone rcd` na 127.0.0.1 (náhodné prihlásenie len v prostredí potomka, telo JSON): tajomstvá
+        nejdú cez argumenty príkazového riadka."""
+        self.ensure_config()
+        port = free_port()
+        user, token = "rsc", secrets.token_urlsafe(24)
+        argv = self.argv(["rcd", "--rc-addr", f"127.0.0.1:{port}", "--rc-user", user])
+        env = self.env({"RCLONE_RC_PASS": token})
+        kwargs: dict = dict(NO_WINDOW)
+        if ON_WINDOWS:
+            kwargs["creationflags"] = kwargs.get("creationflags", 0) | 0x00000200
+        else:
+            kwargs["start_new_session"] = True
+        try:
+            process = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
+                                       cwd=safe_cwd(), **kwargs)
+        except OSError as problem:
+            raise CloudError(clean_text(problem)) from None
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # nikdy cez proxy z prostredia
+        auth = "Basic " + base64.b64encode(f"{user}:{token}".encode()).decode()
+
+        def call(method: str, body: dict, timeout: float) -> dict:
+            request = urllib.request.Request(f"http://127.0.0.1:{port}/{method}", data=json.dumps(body).encode(), method="POST",
+                                             headers={"Content-Type": "application/json", "Authorization": auth})
+            try:
+                with opener.open(request, timeout=timeout) as reply:
+                    data = reply.read(1 << 20)
+            except urllib.error.HTTPError as problem:
+                try:
+                    detail = json.loads(problem.read(1 << 16)).get("error", "")
+                except (ValueError, AttributeError, OSError):
+                    detail = ""
+                raise CloudError(clean_text(detail or problem.reason)) from None
+            except (OSError, urllib.error.URLError) as problem:
+                raise CloudError(clean_text(problem)) from None
+            try:
+                return json.loads(data or b"{}")
+            except ValueError:
+                return {}
+        try:
+            deadline = time.monotonic() + 15
+            while True:
+                try:
+                    call("rc/noop", {}, 2)
+                    break
+                except CloudError:
+                    if process.poll() is not None or time.monotonic() > deadline:
+                        raise CloudError(T("Rozhranie rclone sa nespustilo.")) from None
+                    time.sleep(0.15)
+            call("config/create", {"name": name, "type": rclone_type, "parameters": parameters, "opt": {"obscure": obscure}}, 60)
+        finally:
+            _terminate(process, 3.0)
+            self.fix_permissions()
+
+    def add_s3(self, name: str, provider: str, access_key: str, secret_key: str, endpoint: str = "", region: str = "") -> None:
+        if not valid_name(name):
+            raise CloudError(T("Názov zdroja smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
+        if provider not in S3_PROVIDERS:
+            raise CloudError(T("Neplatná hodnota: %s") % "provider")
+        if not re.fullmatch(r"[A-Za-z0-9/+=_.@-]{1,200}", access_key or "") or not re.fullmatch(r"[A-Za-z0-9/+=_.@~-]{1,200}", secret_key or ""):
+            raise CloudError(T("Neplatná hodnota: %s") % "key")
+        if endpoint and (not re.fullmatch(r"(https?://)?[A-Za-z0-9.-]+(:\d{1,5})?(/[A-Za-z0-9._~/-]*)?", endpoint) or len(endpoint) > 300):
+            raise CloudError(T("Neplatná hodnota: %s") % "endpoint")
+        if region and not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", region):
+            raise CloudError(T("Neplatná hodnota: %s") % "region")
+        if self.exists(name):
+            raise CloudError(T("Zdroj „%s“ už existuje.") % name)
+        parameters = {"provider": provider, "access_key_id": access_key, "secret_access_key": secret_key, "env_auth": "false"}
+        if endpoint:
+            parameters["endpoint"] = endpoint
+        if region:
+            parameters["region"] = region
+        self.rc_create(name, "s3", parameters)
+        self._created(name)
+
+    def add_login(self, name: str, service: str, username: str, password: str, two_factor: str = "") -> None:
+        """Proton Drive (experimentálne): meno a heslo (a kód 2FA) cez rcd; heslo rclone zamaskuje (obscure)."""
+        if service != "protondrive" or not valid_name(name):
+            raise CloudError(T("Táto služba tu nie je podporovaná: %s") % service)
+        if not username or len(username) > 200 or has_control(username) or not password or len(password) > 500 or "\0" in password:
+            raise CloudError(T("Heslo musí byť zadané."))
+        if two_factor and not re.fullmatch(r"\d{6,8}", two_factor):
+            raise CloudError(T("Neplatná hodnota: %s") % "2fa")
+        if self.exists(name):
+            raise CloudError(T("Zdroj „%s“ už existuje.") % name)
+        parameters = {"username": username, "password": password}
+        if two_factor:
+            parameters["2fa"] = two_factor
+        self.rc_create(name, "protondrive", parameters, obscure=True)
+        self._created(name)
+
+    def add_oauth(self, name: str, service: str, client_id: str = "", client_secret: str = "", on_url=None, cancel=None) -> None:
+        """OneDrive, Dropbox, Google Drive: `rclone config create MENO TYP` – rclone sám otvorí prehliadač a počúva na
+        127.0.0.1:53682 (používateľ sa prihlási sám, heslo nikdy nevidíme). `on_url(url)` dostane odkaz na prihlásenie, ktorý
+        rclone vypíše (pre prípad, že sa prehliadač neotvorí)."""
+        info = SERVICES.get(service)
+        if not info or info["kind"] != "oauth" or not valid_name(name):
+            raise CloudError(T("Táto služba tu nie je podporovaná: %s") % service)
+        if self.exists(name):
+            raise CloudError(T("Zdroj „%s“ už existuje.") % name)
+        pairs: list[str] = []
+        for key, value in (("client_id", client_id), ("client_secret", client_secret)):
+            if value:
+                if not OAUTH_VALUE.fullmatch(value):
+                    raise CloudError(T("Neplatná hodnota: %s") % key)
+                pairs.append(f"{key}={value}")
+        if service == "drive":
+            pairs.append("scope=drive")
+
+        def line(text: str) -> None:
+            match = re.search(r"https?://(?:127\.0\.0\.1|localhost)(?::\d{2,5})?/[^\s\"']*", text)
+            if match and on_url is not None:
+                on_url(match.group(0))
+        done = self.run(["config", "create", name, info["type"], *pairs], timeout=AUTH_TIMEOUT, on_line=line, cancel=cancel)
+        if done.rc != 0:
+            with contextlib.suppress(CloudError):
+                self.remove(name, quiet=True)
+            raise CloudError(error_text(done.err_lines) or T("Prihlásenie v prehliadači nebolo dokončené."))
+        self._created(name)
+
+    def _created(self, name: str) -> None:
+        if not self.exists(name):
+            raise CloudError(T("Zdroj sa vytvoril, ale nepodarilo sa ho nájsť v zozname."))
+
+    def remove(self, name: str, quiet: bool = False) -> None:
+        if not valid_name(name):
+            raise CloudError(T("Názov zdroja smie mať len písmená, číslice, „_“ a „-“ (2 až 32 znakov)."))
+        done = self.run(["config", "delete", name])
+        if done.rc != 0 and not quiet:
+            raise CloudError(T("Zdroj sa nedá odstrániť: %s") % error_text(done.err_lines))
+
+    # -- práca v zdroji
+    def list_dir(self, name: str, path: str = "") -> dict:
+        spec = remote_spec(name, path)
+        done = self.run_ok(["lsjson", "--no-mimetype", "--", spec], timeout=SHORT_TIMEOUT, cap=LIST_CAP)
+        entries, skipped, truncated = parse_lsjson(done.out.decode("utf-8", "replace"))
+        return {"entries": entries, "skipped": skipped, "truncated": truncated}
+
+    def stat(self, name: str, path: str) -> dict | None:
+        """Položka {name, dir, size, mtime} alebo None, keď neexistuje. Hľadá sa vo výpise nadradeného priečinka: `lsjson --stat`
+        na objektových úložiskách (S3) vráti „priečinok“ aj pre cestu, ktorá neexistuje, takže sa naň nedá spoliehať."""
+        path = clean_path(path)
+        if not path:
+            return {"name": "", "dir": True, "size": -1, "mtime": ""}
+        parent, _, leaf = path.rpartition("/")
+        done = self.run(["lsjson", "--no-mimetype", "--", remote_spec(name, parent)], cap=LIST_CAP)
+        if done.rc in (3, 4):
+            return None
+        if done.rc != 0:
+            text = error_text(done.err_lines)
+            if re.search(r"(?i)not found|doesn't exist|does not exist", text):
+                return None
+            raise CloudError(text or T("rclone zlyhal (kód %d).") % done.rc)
+        entries, _skipped, _truncated = parse_lsjson(done.out.decode("utf-8", "replace"))
+        for entry in entries:
+            if entry["name"] == leaf:
+                return entry
+        return None
+
+    def mkdir(self, name: str, path: str) -> None:
+        if not clean_path(path):
+            raise CloudError(T("Koreň zdroja sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
+        self.run_ok(["mkdir", "--", remote_spec(name, path)])
+
+    def rename(self, name: str, path: str, new_name: str) -> None:
+        """Premenovanie v tom istom priečinku (`moveto`). Existujúci cieľ sa NEprepíše (kontrola vopred)."""
+        path = clean_path(path)
+        if not path:
+            raise CloudError(T("Koreň zdroja sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
+        parent = path.rpartition("/")[0]
+        target = join_path(parent, new_name)
+        if target == path:
+            return
+        if self.stat(name, target) is not None:
+            raise CloudError(T("Cieľ „%s“ už existuje, nič sa neprepísalo.") % new_name)
+        self.run_ok(["moveto", "--", remote_spec(name, path), remote_spec(name, target)])
+
+    def delete(self, name: str, path: str, is_dir: bool) -> None:
+        """Súbor: `deletefile`; priečinok: `purge` (aj s obsahom). Potvrdenie pýta volajúci. Koreň sa nikdy nemaže."""
+        path = clean_path(path)
+        if not path:
+            raise CloudError(T("Koreň zdroja sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
+        self.run_ok(["purge" if is_dir else "deletefile", "--", remote_spec(name, path)])
+
+    def about(self, name: str) -> dict | None:
+        """{total, used, free} (bajty, chýbajúce sú None) alebo None, keď ich služba nevie."""
+        done = self.run(["about", "--json", "--", remote_spec(name, "")])
+        if done.rc != 0:
+            text = error_text(done.err_lines)
+            if re.search(r"(?i)doesn't support|not support|unsupported", text):
+                return None
+            raise CloudError(text or T("rclone zlyhal (kód %d).") % done.rc)
+        try:
+            data = json.loads(done.out.decode("utf-8", "replace"))
+        except ValueError:
+            raise CloudError(T("rclone odpovedal neočakávane.")) from None
+        if not isinstance(data, dict):
+            raise CloudError(T("rclone odpovedal neočakávane."))
+
+        def num(key):
+            value = data.get(key)
+            return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+        return {"total": num("total"), "used": num("used"), "free": num("free")}
+
+    def hashes(self, name: str) -> list[str] | None:
+        """Druhy kontrolných súčtov služby (`backend features`); None = nevedno zistiť."""
+        done = self.run(["backend", "features", "--", remote_spec(name, "")])
+        if done.rc != 0:
+            return None
+        try:
+            data = json.loads(done.out.decode("utf-8", "replace"))
+        except ValueError:
+            return None
+        value = data.get("Hashes") if isinstance(data, dict) else None
+        if not isinstance(value, list):
+            return None
+        return [h for h in value if isinstance(h, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,30}", h)]
+
+    # -- kopírovanie a overenie
+    def copy(self, direction: str, local: str, name: str, path: str = "", overwrite: bool = False, verify: bool = True,
+             on_progress=None, cancel: threading.Event | None = None) -> dict:
+        """Skopíruje JEDNU položku (súbor alebo priečinok) `local` do priečinka `path` zdroja (up), alebo položku `path`
+        zo zdroja do miestneho priečinka `local` (down). Neprepisuje (`--ignore-existing`), kým nie je `overwrite`.
+        Vráti {bytes, files, verify: {state, detail}}; Cancelled pri zrušení."""
+        if direction not in ("up", "down"):
+            raise CloudError(T("Neplatná hodnota: %s") % "direction")
+        self.require(name)
+        base_flags = ["--use-json-log", "--stats", "1s", "--stats-log-level", "NOTICE"]
+        if not overwrite:
+            base_flags.append("--ignore-existing")
+        if direction == "up":
+            src_local = local_arg(local)
+            if os.path.islink(src_local):
+                raise CloudError(T("Symbolický odkaz sa neprenáša: %s") % clean_text(os.path.basename(src_local), 80))
+            if not os.path.lexists(src_local):
+                raise CloudError(T("Zdroj „%s“ neexistuje na tomto počítači.") % clean_text(os.path.basename(src_local), 80))
+            is_dir = os.path.isdir(src_local)
+            item = os.path.basename(src_local)
+            dst_path = join_path(clean_path(path), item)
+            src_arg, dst_arg = src_local, remote_spec(name, dst_path)
+            src_parent, dst_parent = os.path.dirname(src_local), remote_spec(name, clean_path(path))
+        else:
+            src_path = clean_path(path)
+            if not src_path:
+                raise CloudError(T("Koreň zdroja sa takto meniť nedá (treba cestu k súboru alebo priečinku)."))
+            dest_dir = local_arg(local)
+            if not os.path.isdir(dest_dir):
+                raise CloudError(T("Cieľový priečinok na tomto počítači neexistuje."))
+            found = self.stat(name, src_path)
+            if found is None:
+                raise CloudError(T("Neplatná cesta v cloude."))
+            is_dir = found["dir"]
+            item = src_path.rpartition("/")[2]
+            if bad_entry_name(item):
+                raise CloudError(T("Neplatná cesta v cloude."))
+            src_arg, dst_arg = remote_spec(name, src_path), os.path.join(dest_dir, item)
+            src_parent, dst_parent = remote_spec(name, src_path.rpartition("/")[0]), dest_dir
+        state = {"last": None, "errors": [], "files": 0}
+
+        def on_line(text: str) -> None:
+            stats = parse_stats_line(text)
+            if stats is not None:
+                state["last"] = stats
+                if on_progress is not None:
+                    on_progress(stats)
+                return
+            message = log_message(text)
+            if message and message[0] in ("error", "critical"):
+                state["errors"].append(message[1])
+        command = "copy" if is_dir else "copyto"
+        done = self.run([command, *base_flags, "--", src_arg, dst_arg], timeout=24 * 3600.0, on_line=on_line, cancel=cancel)
+        if done.rc != 0:
+            raise CloudError(clean_text(" | ".join(dict.fromkeys(state["errors"][-3:])), 400) or error_text(done.err_lines)
+                             or T("rclone zlyhal (kód %d).") % done.rc)
+        last = state["last"] or {}
+        result = {"bytes": last.get("bytes", 0), "files": last.get("files", 0), "verify": None}
+        if verify:
+            result["verify"] = self.verify(name, src_parent, dst_parent, src_arg, dst_arg, item, is_dir, cancel)
+        return result
+
+    def verify(self, name: str, src_parent: str, dst_parent: str, src_full: str, dst_full: str, item: str, is_dir: bool,
+               cancel=None) -> dict:
+        """Porovnanie po kopírovaní: `rclone check --one-way` (kontrolné súčty, kde ich služba má). Výsledok:
+        {"state": "verified" | "size_only" | "mismatch" | "error", "detail": text}."""
+        hashes = self.hashes(name)
+        list_file = None
+        tail = ["check", "--one-way", "--stats", "0", "--use-json-log", "--combined", "-"]
+        try:
+            if not is_dir:
+                if bad_entry_name(item):
+                    return {"state": "error", "detail": T("Overenie sa nepodarilo: %s") % T("Neplatná cesta v cloude.")}
+                private_dir(self.dir)
+                handle, list_file = tempfile.mkstemp(prefix="check-", suffix=".txt", dir=self.dir)
+                with os.fdopen(handle, "wb") as out:
+                    out.write(item.encode("utf-8") + b"\n")
+                tail += ["--files-from-raw", list_file]
+                tail += ["--", src_parent, dst_parent]
+            else:
+                tail += ["--", src_full, dst_full]
+            notices: list[str] = []
+
+            def on_line(text: str) -> None:
+                message = log_message(text)
+                if message and NO_HASH_NOTICE.search(message[1]):
+                    notices.append(message[1])
+            done = self.run(tail, timeout=24 * 3600.0, on_line=on_line, cancel=cancel, cap=8 << 20)
+        except Cancelled:
+            raise
+        except CloudError as problem:
+            return {"state": "error", "detail": T("Overenie sa nepodarilo: %s") % str(problem)}
+        finally:
+            if list_file:
+                with contextlib.suppress(OSError):
+                    os.remove(list_file)
+        counts = parse_combined(done.out.decode("utf-8", "replace"))
+        if done.rc == 0 and not counts["missing"] and not counts["differ"] and not counts["errors"]:
+            if hashes == [] or notices:
+                return {"state": "size_only", "detail": T("Služba nemá kontrolné súčty: overená je len veľkosť.")}
+            return {"state": "verified", "detail": T("Súbory sa po skopírovaní zhodujú (kontrolné súčty).")}
+        if counts["missing"] or counts["differ"]:
+            return {"state": "mismatch", "detail": T("Súbory sa po skopírovaní nezhodujú: %s")
+                    % ("%d" % (counts["missing"] + counts["differ"]))}
+        return {"state": "error", "detail": T("Overenie sa nepodarilo: %s") % (error_text(done.err_lines) or str(done.rc))}

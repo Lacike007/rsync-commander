@@ -70,7 +70,7 @@ if (( SMOKE )); then
     check "Python sa dá preložiť (py_compile)" python3 -m py_compile linux/*.py scripts/testing/*.py
     check "verzia všade rovnaká" "$ROOT/scripts/release/set-version.sh" --check
     check "poistky proti strate dát (--guard-selftest)" "$BIN" --guard-selftest
-    for t in shred wipe label eject mkv pdf tips toolupdates; do
+    for t in shred wipe label eject mkv pdf tips toolupdates cloud; do
         check "linux/${t}_selftest.py" python3 "$ROOT/linux/${t}_selftest.py"
     done
     print
@@ -715,6 +715,12 @@ if command -v python3 > /dev/null; then
         pass "preklad súborov cez lokálnu Ollamu (linux/translate_selftest.py)"
     else
         fail "preklad súborov cez lokálnu Ollamu (linux/translate_selftest.py)"; grep -v "^ok" "$WORK/translate.txt" | sed 's/^/        /'
+    fi
+    # Cloud cez rclone: falošný rclone; skutočný okruh proti `rclone serve s3` len ak je rclone (RSC_TEST_RCLONE alebo na zvyčajných miestach).
+    if python3 "$ROOT/linux/cloud_selftest.py" > "$WORK/cloud.txt" 2>&1; then
+        pass "cloud cez rclone (linux/cloud_selftest.py)"; grep "^skip" "$WORK/cloud.txt" | sed 's/^/        /'
+    else
+        fail "cloud cez rclone (linux/cloud_selftest.py)"; grep -v "^ok" "$WORK/cloud.txt" | sed 's/^/        /'
     fi
     if python3 "$ROOT/linux/info_selftest.py" > "$WORK/info.txt" 2>&1; then
         pass "informácie o súbore (linux/info_selftest.py)"

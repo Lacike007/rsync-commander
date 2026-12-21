@@ -77,6 +77,10 @@ rscc, rsync-commander-cli \- Rsync Commander in the terminal
 .br
 .B rscc translate \-\-status
 .br
+.B rscc cloud
+.RB { list | status | add | remove | ls | copy | mkdir | rename | delete | about }
+.RI [ ARGUMENTS ]
+.br
 .B rscc mkv
 .RB { info | keep | subs }
 .RI [ OPTIONS ]
@@ -270,6 +274,22 @@ nothing new: it saves what has been translated so far as a file such as \fIcontr
 original language; the name uses the Slovak word for \(lqpartial\(rq); the saved state stays, so \fB\-\-resume\fR still works.
 \fBrscc translate \-\-status\fR shows whether Ollama runs and which model is used, recommends a model for the memory (RAM) of this computer and prints a one-line note on every model of the catalog (exit code 4 when Ollama is not running).
 Ollama and the models are never installed or downloaded by the application.
+.TP
+.B cloud
+Cloud storage (S3 and compatible, OneDrive, Dropbox, Google Drive, Proton Drive \- experimental) through \fBrclone\fR, an optional tool that the
+application does not bundle (MIT licence; install it from rclone.org). The application keeps its own rclone configuration, separate from yours,
+encrypted by rclone; its random password is stored in the system keychain and handed to rclone only in the environment of the child process.
+A storage is written \fINAME\fR:\fIpath\fR. \fBcloud list\fR [\fB\-\-json\fR] and \fBcloud status\fR show the storages and the rclone found.
+\fBcloud add s3\fR \fINAME\fR \fB\-\-provider\fR \fIP\fR \fB\-\-access\-key\fR \fIKEY\fR [\fB\-\-endpoint\fR \fIURL\fR] [\fB\-\-region\fR \fIR\fR] asks for the
+secret key at the prompt (or \fB\-\-secret\-stdin\fR); secrets are never accepted as arguments. \fBcloud add onedrive|dropbox|drive\fR \fINAME\fR opens the
+sign-in of the service in your browser (rclone does it; the application never sees your password); for Google Drive give your own
+\fB\-\-client\-id\fR and \fB\-\-client\-secret\fR (rclone's shared Google client_id is being retired in 2026). \fBcloud add protondrive\fR \fINAME\fR
+\fB\-\-user\fR \fIACCOUNT\fR is experimental (rclone has it in beta). \fBcloud ls\fR \fINAME:path\fR, \fBcloud mkdir\fR, \fBcloud rename\fR \fINAME:path NEW_NAME\fR (nothing
+is overwritten), \fBcloud delete\fR \fINAME:path\fR (asks you to type the storage name, or \fB\-\-yes\fR; a folder is deleted with its content),
+\fBcloud about\fR \fINAME\fR (free space where the service reports it). \fBcloud copy\fR \fISOURCE DEST\fR copies one item; exactly one side is
+\fINAME:path\fR (a destination folder, or the source), the other a local path; existing files are kept unless \fB\-\-overwrite\fR. Afterwards the
+checksums are compared (\fBrclone check\fR); where the service has none, only the size is verified and it says so (\fB\-\-no\-verify\fR skips the step).
+Exit code 2: the files differ after copying. Cloud locations are not available to AI applications (\fBrscc mcp\fR refuses them).
 .TP
 .B policy \fR[\fBsaved\-passwords on\fR|\fBoff\fR]
 Show or change whether saved server passwords are allowed on this computer. Changing it requires root or an

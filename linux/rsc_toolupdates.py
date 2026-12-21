@@ -43,6 +43,8 @@ SPECS: dict[str, Spec] = {s.name: s for s in (
     Spec("7-Zip", ("i",), r"7-Zip[^\n]*?(\d+(?:\.\d+)+)", url="https://www.7-zip.org/download.html", winget="7zip.7zip"),
     Spec("MKVToolNix", ("--version",), r"\bv(\d+(?:\.\d+)+)", url="https://mkvtoolnix.download/downloads.html",
          winget="MoritzBunkus.MKVToolNix"),
+    Spec("rclone", ("version",), r"(?m)^rclone\s+v?(\d+(?:\.\d+)+)", minimum=(1, 65),
+         url="https://rclone.org/downloads/", winget="Rclone.Rclone"),
     Spec("tesseract", ("--version",), r"(?m)^tesseract\s+v?(\d+(?:\.\d+)+)", url="https://github.com/tesseract-ocr/tesseract"),
 )}
 

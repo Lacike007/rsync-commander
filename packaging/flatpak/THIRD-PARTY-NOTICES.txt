@@ -39,3 +39,6 @@ Fluent Emoji (/app/lib/rsync-commander/emoji/*.png) – Microsoft, MIT – text:
 
 The build manifest with the exact source of every component:
 https://github.com/Lacike007/rsync-commander/blob/HEAD/packaging/flatpak/io.github.lacike007.rsync_commander.yml
+
+rclone (optional external tool, NOT included in this package / voliteľný externý nástroj, v balíku NIE JE) – MIT – https://rclone.org
+  Rsync Commander only starts a copy of rclone that the user installed separately, for the cloud-storage feature.
