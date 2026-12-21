@@ -381,5 +381,147 @@ if openssl:
 else:
     print("preskočené: openssl nie je k dispozícii (podpisy)")
 
+
+# --- Vlastná cesta k pomocnému programu (rsc_paths.custom_tool): kontrola cesty a použitie v každom hľadaní programu -------------
+import json as _tp_json  # noqa: E402
+import shutil as _tp_shutil  # noqa: E402
+import rsc_paths as _rp  # noqa: E402
+import rsc_cast as _cast  # noqa: E402
+import rsc_cloud as _cloud  # noqa: E402
+import rsc_info as _info  # noqa: E402
+import rsc_transcribe as _transcribe  # noqa: E402
+import rsc_translate as _translate  # noqa: E402
+
+if sys.platform == "win32":
+    check(_rp._on_network("\\\\server\\share\\ffmpeg.exe") and _rp._on_network("//server/share/x.exe"), "Windows: cesta UNC je sieťová")
+    print("preskočené: vlastné cesty (POSIX časť)")
+else:
+    _tp = Path(tempfile.mkdtemp(prefix="rsc-toolpaths-"))
+    _tp.chmod(0o755)
+
+    def _fake(folder: str, name: str, mode: int = 0o755) -> str:
+        directory = _tp / folder
+        directory.mkdir(parents=True, exist_ok=True)
+        directory.chmod(0o755)
+        path = directory / name
+        path.write_text("#!/bin/sh\necho 1\n")
+        path.chmod(mode)
+        return str(path)
+
+    def _use(mapping: dict | None) -> None:
+        _rp.set_settings_reader(lambda key: _tp_json.dumps(mapping) if mapping is not None and key == "toolPaths" else None)
+
+    _saved_reader = _rp._reader[0]
+    try:
+        _use({})
+        good = _fake("good", "ffmpeg")
+        check(_rp.tool_path_problem("ffmpeg", good) is None, "vlastná cesta: platný súbor")
+        check(_rp.tool_path_problem("ffmpeg", "good/ffmpeg") == "cesta musí byť úplná (absolútna)", "vlastná cesta: relatívna sa odmietne")
+        check(_rp.tool_path_problem("ffmpeg", str(_tp / "good" / "none")) == "súbor neexistuje", "vlastná cesta: chýbajúci súbor")
+        check("obyčajný súbor" in str(_rp.tool_path_problem("ffmpeg", str(_tp / "good"))), "vlastná cesta: priečinok (alebo balík .app) sa odmietne")
+        plain = _fake("plain", "ffmpeg", 0o644)
+        check(_rp.tool_path_problem("ffmpeg", plain) == "súbor nie je spustiteľný", "vlastná cesta: nespustiteľný súbor")
+        check(_rp.tool_path_problem("ffmpeg", _fake("wrong", "curl")) == "názov súboru nezodpovedá programu", "vlastná cesta: zlé meno súboru")
+        check(_rp.tool_path_problem("ffmpeg", _fake("g", "ffmpeg", 0o775)) is not None, "vlastná cesta: súbor zapisovateľný pre skupinu")
+        _world = _fake("w", "ffmpeg")
+        os.chmod(os.path.dirname(_world), 0o777)
+        check(_rp.tool_path_problem("ffmpeg", _world) is not None, "vlastná cesta: priečinok zapisovateľný pre všetkých")
+        (_tp / "loose").mkdir()
+        os.chmod(_tp / "loose", 0o777)
+        os.symlink(good, _tp / "loose" / "ffmpeg")
+        check(_rp.tool_path_problem("ffmpeg", str(_tp / "loose" / "ffmpeg")) is not None, "vlastná cesta: odkaz vo voľnom priečinku")
+        check(_rp.tool_path_problem("ffmpeg", good, uid=os.getuid() + 4321) is not None, "vlastná cesta: súbor cudzieho používateľa")
+        check(_rp.tool_path_problem("nonsense", good) == "neznámy nástroj", "vlastná cesta: neznámy nástroj")
+        check(_cloud._usable is _rp.trusted_executable and _cloud.ADMIN_GID == _rp.ADMIN_GID, "kontrola dôveryhodnosti je jedna (rsc_cloud ju len preberá)")
+
+        # Každé hľadanie programu: bez nastavenia ako doteraz, s platnou cestou ju vráti, s neplatnou sa vráti k bežnému hľadaniu
+        os.environ.pop("RSC_GS", None)
+        _bin = {"ffmpeg": good, "ffprobe": _fake("good", "ffprobe"), "whisper-cli": _fake("wh", "whisper-cli"), "rclone": _fake("rc", "rclone"),
+                "ollama": _fake("ol", "ollama"), "git": _fake("gt", "git"), "soffice": _fake("lo", "soffice"), "gs": _fake("gsd", "gs"),
+                "qpdf": _fake("qp", "qpdf"), "pdftoppm": _fake("pp", "pdftoppm"), "pdftotext": _fake("pp", "pdftotext"),
+                "tesseract": _fake("te", "tesseract"), "7z": _fake("sz", "7zz"), "mkvmerge": _fake("mk", "mkvmerge"), "pdfunite": _fake("pp", "pdfunite")}
+        finders = {
+            "ffmpeg": [lambda: rsc_pdf.which_safe("ffmpeg"), lambda: _cast.find_tool("ffmpeg"), lambda: _transcribe.find_tool("ffmpeg")],
+            "ffprobe": [lambda: _cast.find_tool("ffprobe"), lambda: _transcribe.find_tool("ffprobe")],
+            "whisper-cli": [lambda: _transcribe.find_tool("whisper-cli"), lambda: _transcribe.find_tool("whisper-cpp"), lambda: rsc_pdf.which_safe("whisper-cli")],
+            "rclone": [lambda: _cloud.find_rclone()], "ollama": [lambda: _translate.find_ollama()],
+            "git": [lambda: _info.find_git(rsc_pdf.which_safe)],
+            "soffice": [lambda: _cast.find_tool("soffice"), lambda: rsc_pdf.which_safe("libreoffice")],
+            "gs": [lambda: rsc_pdf.ghostscript_tool(), lambda: rsc_pdf.which_safe("gs")],
+            "qpdf": [lambda: rsc_pdf.which_safe("qpdf")], "pdftoppm": [lambda: _cast.find_tool("pdftoppm"), lambda: rsc_pdf.which_safe("pdftoppm")],
+            "pdftotext": [lambda: rsc_pdf.which_safe("pdftotext")], "tesseract": [lambda: rsc_pdf.which_safe("tesseract")],
+            "7z": [lambda: rsc_pdf.which_safe("7zz")], "mkvmerge": [lambda: rsc_pdf.which_safe("mkvmerge")], "pdfunite": [lambda: rsc_pdf.which_safe("pdfunite")],
+        }
+        try:
+            import rscc_tui as _tui  # noqa: E402 – potrebuje „rich“; bez neho sa táto skúška preskočí
+            finders["ffprobe"].append(lambda: _tui.find_ffprobe())
+        except ImportError:
+            print("preskočené: rscc_tui.find_ffprobe (chýba rich)")
+        for tool, funcs in finders.items():
+            _use({})
+            before = [f() for f in funcs]
+            _use({tool: _bin[tool]})
+            check(all(f() == _bin[tool] for f in funcs), f"vlastná cesta: každé hľadanie ({tool}) vráti nastavenú cestu")
+            _use({tool: plain if tool == "ffmpeg" else _fake("bad-" + tool, "x" + tool, 0o755)})
+            check([f() for f in funcs] == before, f"vlastná cesta: neplatná ({tool}) sa nepoužije, hľadá sa ako doteraz")
+            _use({})
+            check([f() for f in funcs] == before, f"vlastná cesta: bez nastavenia ({tool}) je výsledok rovnaký")
+        # Spoločník: ffprobe vedľa ffmpeg, mkvextract vedľa mkvmerge
+        _use({"ffmpeg": good})
+        check(_rp.custom_tool("ffprobe") == _bin["ffprobe"] and _cast.find_tool("ffprobe") == _bin["ffprobe"], "vlastná cesta: ffprobe z priečinka ffmpeg")
+        _fake("mk", "mkvextract")
+        _use({"mkvmerge": _bin["mkvmerge"]})
+        check(_rp.custom_tool("mkvextract") == str(_tp / "mk" / "mkvextract"), "vlastná cesta: mkvextract z priečinka mkvmerge")
+        _use({"qpdf": _bin["qpdf"]})
+        check(_rp.custom_tool("mkvextract") is None and _rp.custom_tool("ffprobe") is None, "vlastná cesta: spoločník bez hlavného programu sa nehľadá")
+        # Stav a zmena nastavenia
+        _use({"ffmpeg": plain})
+        check(_rp.custom_status("ffmpeg") == (None, "súbor nie je spustiteľný"), "vlastná cesta: stav neplatnej cesty nesie dôvod")
+        _use({"ffmpeg": good, "rclone": _bin["rclone"]})
+        packed, reason = _rp.changed_tool_paths("qpdf", _bin["qpdf"])
+        check(reason is None and _tp_json.loads(packed) == {"ffmpeg": good, "rclone": _bin["rclone"], "qpdf": _bin["qpdf"]}, "vlastná cesta: pridanie nechá ostatné cesty")
+        check(_rp.changed_tool_paths("qpdf", plain) == (None, "názov súboru nezodpovedá programu"), "vlastná cesta: neplatná sa neuloží")
+        packed, reason = _rp.changed_tool_paths("ffmpeg", None)
+        check(reason is None and _tp_json.loads(packed) == {"rclone": _bin["rclone"]}, "vlastná cesta: vrátenie predvoleného")
+        _rp.set_settings_reader(lambda key: "toto nie je JSON")
+        check(_rp.tool_paths() == {} and _rp.custom_tool("ffmpeg") is None, "vlastná cesta: pokazené nastavenie sa ticho ignoruje")
+        _rp.set_settings_reader(lambda key: _tp_json.dumps({"ffmpeg": 5, "nonsense": good, "gs": ""}))
+        check(_rp.tool_paths() == {}, "vlastná cesta: cudzie kľúče a nesprávne hodnoty sa vynechajú")
+
+        # rscc: číta nastavenie, `rscc tools path` ho mení len cez príkaz; MCP ho zmeniť nevie
+        import rscc  # noqa: E402
+        check(_rp._reader[0] is not None, "rscc nastaví zdroj nastavení pre vlastné cesty")
+        rscc.Settings._cache = {"toolPaths": _tp_json.dumps({"ffmpeg": good})}
+        _rp.set_settings_reader(rscc.Settings.value)
+        check(_rp.custom_tool("ffmpeg") == good, "rscc: vlastná cesta sa číta z nastavení okna")
+        saved: list = []
+        _real_write = rscc.Settings.write_text
+        rscc.Settings.write_text = staticmethod(lambda key, value: saved.append((key, value)))
+        try:
+            import contextlib as _ctx, io as _io
+            with _ctx.redirect_stdout(_io.StringIO()), _ctx.redirect_stderr(_io.StringIO()):
+                check(rscc.cmd_tools(["path", "qpdf", _bin["qpdf"]]) == rscc.EXIT_OK and saved and saved[-1][0] == "toolPaths"
+                      and _tp_json.loads(saved[-1][1]) == {"ffmpeg": good, "qpdf": _bin["qpdf"]}, "rscc tools path TOOL CESTA uloží platnú cestu")
+                count = len(saved)
+                check(rscc.cmd_tools(["path", "qpdf", plain]) == rscc.EXIT_FAILED and len(saved) == count, "rscc tools path: neplatná cesta sa neuloží")
+                check(rscc.cmd_tools(["path", "ffmpeg", "--reset"]) == rscc.EXIT_OK and _tp_json.loads(saved[-1][1]) == {}, "rscc tools path TOOL --reset")
+                check(rscc.cmd_tools(["path"]) == rscc.EXIT_OK and rscc.cmd_tools(["path", "--json"]) == rscc.EXIT_OK, "rscc tools path vypíše zoznam")
+                for bad in (["path", "nonsense", good], ["path", "ffmpeg"], ["list"], []):
+                    try:
+                        rscc.cmd_tools(bad)
+                        check(False, f"rscc tools: zlé použitie {bad}")
+                    except rscc.UsageError:
+                        check(True, f"rscc tools: zlé použitie {bad}")
+        finally:
+            rscc.Settings.write_text = _real_write
+            rscc.Settings._cache = None
+        mcp_source = (Path(__file__).resolve().parent / "rscc_mcp.py").read_text(encoding="utf-8")
+        check(all(word not in mcp_source for word in ("toolPaths", "cmd_tools", "write_text", "changed_tool_paths", "set_tool_path")),
+              "MCP: nastavenie vlastných ciest sa cez MCP zmeniť nedá")
+        check("tools" in rscc.COMMANDS and "tools path" in rscc.help_text("tools") and "rscc tools" in rscc.help_text("main"), "rscc: príkaz tools je v pomoci")
+    finally:
+        _rp.set_settings_reader(_saved_reader)
+        _tp_shutil.rmtree(_tp, ignore_errors=True)
+
 print("všetko prešlo" if failed == 0 else f"zlyhalo: {failed}")
 sys.exit(1 if failed else 0)

@@ -18,12 +18,14 @@ Značku `portable.txt` dáva len balík prenosnej verzie; inštalátor ani balí
 from __future__ import annotations
 
 import contextlib
+import json
 import os
 import stat
 import re
 import sys
 from pathlib import Path
 
+ON_WINDOWS = sys.platform == "win32"
 MARKER = "portable.txt"
 ENV = "RSC_PORTABLE_DIR"   # priečinok prenosnej appky (ten so značkou), odovzdáva sa podprocesom
 _cache: list[Path | None] = []
@@ -279,3 +281,244 @@ def forget_appimage_variables(environ=None) -> None:
     environ = os.environ if environ is None else environ
     for name in APPIMAGE_VARIABLES:
         environ.pop(name, None)
+
+
+# --- Dôveryhodnosť spustiteľných súborov (rclone, Ollama, vlastné cesty k pomocným programom) -------------------------
+ADMIN_GID = 80   # macOS: skupina „admin“ – jej členovia sú správcovia (smú sudo), takže zápis pre ňu nie je zápis „cudzieho“
+
+
+def _group_write_ok(info: os.stat_result, uid: int) -> bool:
+    """Zápis pre skupinu sa prijme pri root-vlastnenom priečinku (napr. /usr/local/bin root:admin 775) a na macOS aj pri mojom
+    priečinku skupiny admin (bežný Homebrew na Apple Silicon: /opt/homebrew/bin ja:admin 775). Inak nie."""
+    if not info.st_mode & 0o020:
+        return True
+    if info.st_uid == 0:
+        return True
+    return sys.platform == "darwin" and info.st_uid == uid and info.st_gid == ADMIN_GID
+
+
+def _dir_trusted(folder: str, uid: int) -> bool:
+    """Priečinok patrí rootovi alebo mne a nikto iný (skupina, ostatní) doň nezapíše; výnimka: root-vlastnený priečinok s
+    právom zápisu pre skupinu (napr. /usr/local/bin root:admin 775), ak do neho nezapisujú ostatní."""
+    try:
+        info = os.stat(folder)
+    except OSError:
+        return False
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid) or info.st_mode & 0o002:
+        return False
+    return _group_write_ok(info, uid)
+
+
+def _ancestors_trusted(folder: str, uid: int) -> bool:
+    """Každý priečinok od koreňa po `folder` (cesta je už bez odkazov) patrí rootovi alebo mne a nezapíše doň nikto cudzí: skupina len
+    ak ho vlastní root; ostatní len root-vlastnený priečinok so „sticky“ bitom (/tmp: cudzí v ňom cudzí podpriečinok nepremenuje)."""
+    current = folder
+    while True:
+        try:
+            info = os.stat(current)
+        except OSError:
+            return False
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid):
+            return False
+        if info.st_mode & 0o002 and not (info.st_mode & 0o1000 and info.st_uid == 0):
+            return False
+        if not _group_write_ok(info, uid):
+            return False
+        parent = os.path.dirname(current)
+        if parent == current:
+            return True
+        current = parent
+
+
+def _link_chain_trusted(path: str, uid: int) -> bool:
+    """Každý odkaz v reťazci (aj odkaz na odkaz) leží v dôveryhodnom priečinku (so všetkými nadradenými) a patrí rootovi alebo mne:
+    inak by ho niekto iný mohol prepísať na iný cieľ."""
+    current = os.path.abspath(path)
+    for _hop in range(40):
+        if not os.path.islink(current):
+            return True
+        folder = os.path.realpath(os.path.dirname(current))
+        if not _dir_trusted(folder, uid) or not _ancestors_trusted(folder, uid):
+            return False
+        if os.lstat(current).st_uid not in (0, uid):
+            return False
+        current = os.path.normpath(os.path.join(folder, os.readlink(current)))
+    return False
+
+
+def _windows_trusted(real: str) -> bool:
+    """Windows (bez kontroly ACL, tá sa z čistého Pythonu nedá): dôveryhodné sú len miesta, kam bežný používateľ nezapíše (%ProgramFiles%,
+    %ProgramFiles(x86)%) a vlastný profil používateľa (%LOCALAPPDATA%, %USERPROFILE%: WinGet, Scoop; zapisuje doň len on sám a
+    správca, ostatní používatelia nie). Inde (napr. C:\\tools, ktoré býva zapisovateľné pre všetkých) sa program neprijme."""
+    roots = [os.environ.get(v) for v in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "USERPROFILE")]
+    target = os.path.normcase(os.path.realpath(real))
+    for root in roots:
+        if not root:
+            continue
+        base = os.path.normcase(os.path.realpath(root))
+        try:
+            if os.path.commonpath([base, target]) == base and target != base:
+                return True
+        except ValueError:   # iný disk
+            continue
+    return False
+
+
+def trusted_executable(path: str, uid: int | None = None) -> bool:
+    """Obyčajný spustiteľný súbor, ktorý nemohol podhodiť niekto iný. POSIX: súbor aj jeho priečinok patria rootovi alebo mne; súbor nie je
+    zapisovateľný pre skupinu ani ostatných; priečinok súboru nie je zapisovateľný pre ostatných (ani so „sticky“ bitom) ani pre skupinu,
+    ak ho nevlastní root; KAŽDÝ nadradený priečinok (až po koreň) patrí rootovi alebo mne a nie je zapisovateľný cudzím; a to isté platí
+    pre priečinok každého odkazu v reťazci odkazov a pre vlastníka každého odkazu. Windows: pozri _windows_trusted.
+    `uid` len pre testy (predstiera iného používateľa)."""
+    try:
+        real = os.path.realpath(path)
+        info = os.stat(real)
+        if not stat.S_ISREG(info.st_mode) or not os.access(real, os.X_OK):
+            return False
+        if ON_WINDOWS:
+            return _windows_trusted(real)
+        me = os.getuid() if uid is None else uid
+        if info.st_uid not in (0, me) or info.st_mode & 0o022:
+            return False
+        folder = os.path.dirname(real)
+        return (_dir_trusted(folder, me) and _ancestors_trusted(folder, me)
+                and _dir_trusted(os.path.dirname(os.path.abspath(path)), me) and _link_chain_trusted(path, me))
+    except OSError:
+        return False
+
+
+# --- Vlastná cesta k pomocnému programu („Vybrať cestu…“ v Pomocných nástrojoch, rscc tools path) ----------------------
+# Nastavenie `toolPaths` (JSON: {id nástroja: absolútna cesta}) je spoločné pre okno macOS, okno Qt a rscc. Bez nastavenej cesty sa
+# nič nemení: každé hľadanie programu sa najprv opýta `custom_tool(id)`, a keď vráti None, hľadá ako doteraz.
+# Cesta sa použije LEN ako argv[0] (bez shellu, bez argumentov) a LEN keď prejde kontrolou nižšie; inak sa ticho ignoruje.
+SETTING_KEY = "toolPaths"
+
+# id nástroja → mená súboru, ktoré sú pre ten nástroj prijateľné (bez .exe, malými písmenami); rovnaké mená hľadá bežné hľadanie.
+TOOL_NAMES: dict[str, tuple[str, ...]] = {
+    "ffmpeg": ("ffmpeg",), "ffprobe": ("ffprobe",), "mkvmerge": ("mkvmerge",), "mkvextract": ("mkvextract",),
+    "qpdf": ("qpdf",), "gs": ("gs", "gswin64c", "gswin32c"), "pdftotext": ("pdftotext",), "pdftoppm": ("pdftoppm",),
+    "pdfinfo": ("pdfinfo",), "pdfunite": ("pdfunite",), "tesseract": ("tesseract",),
+    "whisper-cli": ("whisper-cli", "whisper-cpp", "whisper"), "rclone": ("rclone",), "ollama": ("ollama",), "git": ("git",),
+    "soffice": ("soffice", "libreoffice"), "7z": ("7zz", "7z", "7za"), "bsdtar": ("bsdtar",),
+}
+# Spoločníci: nástroj, ktorý vždy leží vedľa iného (MKVToolNix, ffmpeg). Bez vlastnej cesty sa berie súbor v tom istom priečinku.
+COMPANIONS: dict[str, str] = {"mkvextract": "mkvmerge", "ffprobe": "ffmpeg"}
+_BY_NAME = {name: tool for tool, names in TOOL_NAMES.items() for name in names}
+_reader = [None]   # funkcia kľúč → uložená hodnota (okno: Prefs, rscc: Settings.value); bez nej sa nič nenastaví
+
+
+def set_settings_reader(reader) -> None:
+    """Zdroj nastavení pre `custom_tool` (okno Qt, rscc, testy). `reader(key)` vráti text JSON alebo slovník, inak None."""
+    _reader[0] = reader
+
+
+def tool_paths() -> dict[str, str]:
+    """Uložené vlastné cesty {id: cesta}; nečitateľné alebo nepoužiteľné záznamy sa vynechajú."""
+    reader = _reader[0]
+    if reader is None:
+        return {}
+    try:
+        raw = reader(SETTING_KEY)
+        data = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, OSError, TypeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {k: v for k, v in data.items() if k in TOOL_NAMES and isinstance(v, str) and v.strip()}
+
+
+def _on_network(path: str) -> bool:
+    """Windows: cesta UNC alebo disk, ktorý je sieťový (GetDriveTypeW == DRIVE_REMOTE)."""
+    if path.startswith(("\\\\", "//")):
+        return True
+    drive = os.path.splitdrive(path)[0]
+    if not drive:
+        return False
+    try:
+        import ctypes
+        return ctypes.windll.kernel32.GetDriveTypeW(drive + "\\") == 4   # type: ignore[attr-defined]
+    except (AttributeError, OSError):
+        return False
+
+
+def _base_name(path: str) -> str:
+    name = os.path.basename(path.replace("\\", "/") if ON_WINDOWS else path).lower()
+    return name[:-4] if ON_WINDOWS and name.endswith(".exe") else name
+
+
+def tool_path_problem(tool: str, path: str, uid: int | None = None) -> str | None:
+    """Prečo sa vlastná cesta nedá použiť (slovenský text, volajúci ho preloží cez T()), alebo None, keď je v poriadku."""
+    if tool not in TOOL_NAMES:
+        return "neznámy nástroj"
+    if not isinstance(path, str) or not path or "\x00" in path or not os.path.isabs(path) or (ON_WINDOWS and not os.path.splitdrive(path)[0]):
+        return "cesta musí byť úplná (absolútna)"
+    if ON_WINDOWS and _on_network(path):
+        return "program na sieťovom disku sa nepoužije"
+    try:
+        info = os.stat(path)
+    except OSError:
+        return "súbor neexistuje"
+    if not stat.S_ISREG(info.st_mode):
+        return "nie je to obyčajný súbor (priečinok ani balík .app sa nedá použiť; vyberte program vo vnútri)"
+    try:
+        if not stat.S_ISREG(os.stat(os.path.realpath(path)).st_mode):
+            return "nie je to obyčajný súbor (priečinok ani balík .app sa nedá použiť; vyberte program vo vnútri)"
+    except OSError:
+        return "súbor neexistuje"
+    if _base_name(path) not in TOOL_NAMES[tool]:
+        return "názov súboru nezodpovedá programu"
+    if not os.access(path, os.X_OK) and not ON_WINDOWS:
+        return "súbor nie je spustiteľný"
+    if not trusted_executable(path, uid):
+        return "súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)"
+    return None
+
+
+def custom_status(tool: str, uid: int | None = None) -> tuple[str | None, str | None]:
+    """(cesta, dôvod): cesta, ktorá sa použije (alebo None), a dôvod, prečo nastavená cesta neplatí (alebo None, ak nie je nastavená
+    alebo platí)."""
+    paths = tool_paths()
+    chosen = paths.get(tool)
+    if chosen is None and tool in COMPANIONS and COMPANIONS[tool] in paths:
+        # Spoločník (mkvextract k mkvmerge, ffprobe k ffmpeg): súbor vo vlastnom priečinku hlavného programu; chýba ⇒ bežné hľadanie.
+        main = paths[COMPANIONS[tool]]
+        chosen = os.path.join(os.path.dirname(main), tool + (".exe" if ON_WINDOWS else ""))
+        if tool_path_problem(tool, chosen, uid):
+            return None, None
+    if chosen is None:
+        return None, None
+    reason = tool_path_problem(tool, chosen, uid)
+    return (None, reason) if reason else (chosen, None)
+
+
+def custom_tool(tool: str) -> str | None:
+    """Vlastná cesta k nástroju, ak je nastavená a prejde kontrolou; inak None (volajúci hľadá ako doteraz)."""
+    return custom_status(tool)[0]
+
+
+def custom_for_name(name: str) -> str | None:
+    """Ako `custom_tool`, ale podľa mena programu, ktoré hľadá volajúci (7zz, libreoffice, gswin64c…); holé meno bez priečinka."""
+    if not name or os.path.dirname(name.replace("\\", "/")):
+        return None
+    tool = _BY_NAME.get(_base_name(name))
+    return custom_tool(tool) if tool else None
+
+
+def tool_id_for_name(name: str) -> str | None:
+    return _BY_NAME.get(_base_name(name))
+
+
+def changed_tool_paths(tool: str, path: str | None, uid: int | None = None) -> tuple[str | None, str | None]:
+    """Nový obsah nastavenia po zmene: (text JSON na uloženie, None) alebo (None, dôvod odmietnutia). `path` None = vrátiť predvolené.
+    Cesta sa overí hneď; neplatná sa neuloží. Ostatné uložené cesty ostanú tak, ako sú."""
+    if tool not in TOOL_NAMES:
+        return None, "neznámy nástroj"
+    current = dict(tool_paths())
+    if path is None:
+        current.pop(tool, None)
+    else:
+        reason = tool_path_problem(tool, path, uid)
+        if reason:
+            return None, reason
+        current[tool] = path
+    return json.dumps(current, ensure_ascii=False, sort_keys=True), None

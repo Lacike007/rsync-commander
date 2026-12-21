@@ -265,6 +265,8 @@ def _kill(proc: subprocess.Popen) -> None:
 def find_tool(name: str) -> str | None:
     """Nástroj (ffmpeg, ffprobe, pdftoppm, soffice) z PATH a známych priečinkov. Vo Windowse len položky s plnou cestou
     a len .exe (shutil.which tam hľadá aj v aktuálnom priečinku, takže podhodený program by sa spustil)."""
+    if custom := rsc_paths.custom_for_name(name):   # vlastná cesta z Pomocných nástrojov (len keď prešla kontrolou)
+        return custom
     home = os.path.expanduser("~")
     extra = [os.path.join(home, ".local", "bin"), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
     if not ON_WINDOWS:

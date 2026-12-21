@@ -2963,5 +2963,20 @@
  "Ollama sa nespustila včas.": "Ollama no se inició a tiempo.",
  "Ollama skončila hneď po spustení.": "Ollama se cerró justo después de iniciarse.",
  "Ollama zastavená.": "Ollama detenida.",
- "Nechať Ollamu bežať": "Dejar Ollama en marcha"
+ "Nechať Ollamu bežať": "Dejar Ollama en marcha",
+ "Vybrať cestu…": "Elegir ruta…",
+ "Vrátiť predvolené": "Restaurar predeterminado",
+ "vlastná cesta: %@": "ruta propia: %@",
+ "vlastná cesta neplatí: %@": "la ruta propia no es válida: %@",
+ "používa sa %@": "se usa %@",
+ "nenašlo sa": "no se encontró",
+ "vlastná cesta – aktualizujte si ho sami": "ruta propia: actualícelo usted mismo",
+ "cesta musí byť úplná (absolútna)": "la ruta debe ser completa (absoluta)",
+ "súbor neexistuje": "el archivo no existe",
+ "nie je to obyčajný súbor (priečinok ani balík .app sa nedá použiť; vyberte program vo vnútri)": "no es un archivo normal (no se puede usar una carpeta ni un paquete .app; elija el programa que hay dentro)",
+ "súbor nie je spustiteľný": "el archivo no es ejecutable",
+ "názov súboru nezodpovedá programu": "el nombre del archivo no corresponde al programa",
+ "súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)": "el archivo o su carpeta no es de confianza (debe pertenecerle a usted o a un administrador y no puede ser modificable por otros)",
+ "program na sieťovom disku sa nepoužije": "no se usa un programa de un disco de red",
+ "neznámy nástroj": "herramienta desconocida"
 }

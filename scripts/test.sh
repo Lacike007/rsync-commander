@@ -182,6 +182,7 @@ check "panel po zmiznutí disku, východzie priečinky (--panehome-selftest)" "$
 check "poistky proti strate dát: cieľ je zdroj, prázdny zdroj, presun cez ssh, zoznam z porovnania (--guard-selftest)" "$BIN" --guard-selftest
 check "porovnanie verzií (--update-selftest)" "$BIN" --update-selftest
 [[ $MAC == 1 ]] && check "pomocné nástroje: verzie, minimá, správca balíkov (--toolupdates-selftest)" "$BIN" --toolupdates-selftest
+[[ $MAC == 1 ]] && check "pomocné nástroje: vlastné cesty k programom (--toolpaths-selftest)" "$BIN" --toolpaths-selftest
 check "podpísaný manifest vydania s najnižšími verziami nástrojov (scripts/testing/update_manifest_test.sh)" sh "$ROOT/scripts/testing/update_manifest_test.sh"
 check "týždenná kontrola pribalených súčastí (check_bundled.py --selftest)" python3 -I "$ROOT/scripts/security/check_bundled.py" --selftest
 check "výpis servera bez rsyncu (--shell-list-selftest)" "$BIN" --shell-list-selftest

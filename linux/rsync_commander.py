@@ -2464,6 +2464,21 @@ EN = {
     "Zastaviť teraz": "Stop Now",
     "Spúšťam Ollamu na čas prekladu…": "Starting Ollama for the time of the translation…",
     "Nechať Ollamu bežať": "Keep Ollama running",
+    "Vybrať cestu…": "Choose Path…",
+    "Vrátiť predvolené": "Restore Default",
+    "vlastná cesta: %s": "own path: %s",
+    "vlastná cesta neplatí: %s": "own path is not valid: %s",
+    "používa sa %s": "using %s",
+    "nenašlo sa": "nothing found",
+    "vlastná cesta – aktualizujte si ho sami": "own path – update it yourself",
+    "cesta musí byť úplná (absolútna)": "the path must be complete (absolute)",
+    "súbor neexistuje": "the file does not exist",
+    "nie je to obyčajný súbor (priečinok ani balík .app sa nedá použiť; vyberte program vo vnútri)": "it is not a regular file (a folder or an .app bundle cannot be used; choose the program inside it)",
+    "súbor nie je spustiteľný": "the file is not executable",
+    "názov súboru nezodpovedá programu": "the file name does not match the program",
+    "súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)": "the file or its folder is not trusted (it must belong to you or an administrator and must not be writable by others)",
+    "program na sieťovom disku sa nepoužije": "a program on a network drive is not used",
+    "neznámy nástroj": "unknown tool",
 }
 
 
@@ -2861,6 +2876,8 @@ def which_safe(name: str, path: str | None = None, batch: bool = False) -> str |
     priečinka, bez „.“ a bez relatívnych položiek, takže podhodený program v otvorenom priečinku sa nespustí. Inde je to shutil.which.
     Na Windowse sa dávkové súbory (.cmd, .bat) vynechajú, ak volajúci výslovne nechce batch=True (cmd.exe by argumenty, teda aj
     mená súborov, rozobral po svojom); taký volajúci si dávkový súbor sám nahradí skutočným programom alebo ho odmietne."""
+    if path is None and not batch and (custom := rsc_paths.custom_for_name(name)):
+        return custom   # vlastná cesta z Pomocných nástrojov (len keď prešla kontrolou), inak hľadanie ako doteraz
     if not ON_WINDOWS:
         return shutil.which(name, path=path)
     if not name or (not batch and is_batch_file(name)):
@@ -3853,7 +3870,7 @@ def ocr_tool() -> str | None:
     """Čím sa rozpoznáva text: na Windowse OCR systému (Windows.Media.Ocr), inde tesseract, ak je nainštalovaný."""
     if ON_WINDOWS:
         return "windows"
-    return os.environ.get("RSYNCCOMMANDER_TESSERACT") or shutil.which("tesseract")
+    return os.environ.get("RSYNCCOMMANDER_TESSERACT") or rsc_paths.custom_for_name("tesseract") or shutil.which("tesseract")
 
 
 def ocr_languages(tool: str) -> str:
@@ -3958,10 +3975,12 @@ def ocr_pdf_pages(path: str, folder: str) -> list[tuple[str | None, str | None]]
                 ocr_flatten(read_image(os.path.join(folder, f"page-{index}.png")), flat)
                 pages.append((None, flat))
         return pages
-    if not shutil.which("pdftoppm"):
+    pdftoppm = rsc_paths.custom_for_name("pdftoppm") or shutil.which("pdftoppm")
+    pdftotext = rsc_paths.custom_for_name("pdftotext") or shutil.which("pdftotext")
+    if not pdftoppm:
         raise RuntimeError(T("Na čítanie PDF treba poppler-utils: sudo apt install poppler-utils"))
-    text = subprocess.run(["pdftotext", "-layout", "--", path, "-"], capture_output=True, timeout=300, **NO_WINDOW).stdout.decode("utf-8", "replace") \
-        if shutil.which("pdftotext") else ""
+    text = subprocess.run([pdftotext, "-layout", "--", path, "-"], capture_output=True, timeout=300, **NO_WINDOW).stdout.decode("utf-8", "replace") \
+        if pdftotext else ""
     # Po stranách (pdftotext ich delí znakom \f), ako na macOS a Windowse: v zmiešanom PDF sa naskenované
     # strany rozpoznajú a strany s textom sa len prevezmú.
     texts = text.split("\f")
@@ -3969,7 +3988,7 @@ def ocr_pdf_pages(path: str, folder: str) -> list[tuple[str | None, str | None]]
         texts.pop()
     if texts and all(len(t.strip()) > 20 for t in texts):
         return [(t, None) for t in texts]
-    done = subprocess.run(["pdftoppm", "-r", "200", "-png", "--", path, os.path.join(folder, "page")], capture_output=True, timeout=600, check=False, **NO_WINDOW)
+    done = subprocess.run([pdftoppm, "-r", "200", "-png", "--", path, os.path.join(folder, "page")], capture_output=True, timeout=600, check=False, **NO_WINDOW)
     rendered = {int(m.group(1)): os.path.join(folder, name) for name in os.listdir(folder) if (m := re.fullmatch(r"page-0*(\d+)\.png", name))}
     if done.returncode != 0:   # aj čiastočne vykreslené strany: chýbajúce by v prepise ticho vypadli
         raise RuntimeError(T("„%s“ sa nedá otvoriť.") % os.path.basename(path))
@@ -4081,6 +4100,8 @@ def is_regular_file(path: str) -> bool:
 
 
 def whisper_tool(name: str) -> str | None:
+    if custom := rsc_paths.custom_for_name(name):   # vlastná cesta z Pomocných nástrojov (len keď prešla kontrolou)
+        return custom
     if ON_WINDOWS:
         # Na Windowse shutil.which hľadá najprv v aktuálnom priečinku – podhodený whisper-cli.exe/ffmpeg.exe by sa spustil.
         # Hľadáme preto len v PATH a v známych priečinkoch, bez prázdnych položiek, "." a aktuálneho priečinka.
@@ -5119,10 +5140,10 @@ def seven_zip_writer() -> list[str] | None:
         folder = os.environ.get("RSC_TOOLS_DIR") or (str(Path(ENGINE).parent / "tools" / "usr" / "bin") if ENGINE else "")
         bsdtar = os.path.join(folder, "bsdtar.exe")
         return [bsdtar] if folder and os.path.isfile(bsdtar) else None
-    seven = shutil.which("7zz") or shutil.which("7z") or shutil.which("7za")
+    seven = rsc_paths.custom_tool("7z") or shutil.which("7zz") or shutil.which("7z") or shutil.which("7za")
     if seven:
         return [seven]
-    bsdtar = shutil.which("bsdtar")
+    bsdtar = rsc_paths.custom_tool("bsdtar") or shutil.which("bsdtar")
     return [bsdtar] if bsdtar else None
 
 
@@ -5424,6 +5445,9 @@ class Prefs:
         if value in ("ask", "queue", "now"):
             return value
         return "queue" if Prefs.flag("queueTransfers") else "ask"
+
+
+rsc_paths.set_settings_reader(lambda key: Prefs.text(key))   # vlastné cesty k pomocným programom (rsc_paths.custom_tool)
 
 
 class Recents:
@@ -23805,8 +23829,26 @@ class DependenciesDialog(QDialog):
     enriched = Signal(int, object)   # (poradie obnovenia, zoznam rsc_toolupdates.Info): verzie a správca balíkov zistené na pozadí
     latestChecked = Signal(object, object, object)   # (výsledky novších verzií, nainštalované verzie, nové minimá z manifestu alebo None)
 
+    # Riadok → id nástroja pre vlastnú cestu (rsc_paths.TOOL_NAMES); riadky bez id (rsync, ssh, jadro) vlastnú cestu nemajú.
+    ROW_TOOL_IDS = {"7-Zip": "7z", "bsdtar": "bsdtar", "qpdf": "qpdf", "pdfunite": "pdfunite", "Ghostscript": "gs", "tesseract": "tesseract",
+                    "whisper.cpp": "whisper-cli", "ffmpeg": "ffmpeg", "rclone": "rclone", "MKVToolNix": "mkvmerge", "Ollama": "ollama",
+                    "LibreOffice": "soffice", "Office": "soffice"}
+
     @staticmethod
     def tools() -> list[dict]:
+        """Riadky Pomocných nástrojov; riadok s podporovaným programom nesie `tool_id` a `custom` = (použitá vlastná cesta, dôvod, prečo neplatí)."""
+        rows = DependenciesDialog.tools_base()
+        for row in rows:
+            tool_id = DependenciesDialog.ROW_TOOL_IDS.get(str(row.get("name")))
+            if tool_id and not row.get("tool_id"):
+                row["tool_id"] = tool_id
+                path, reason = rsc_paths.custom_status(tool_id)
+                if path or reason:
+                    row["custom"] = (path, reason)
+        return rows
+
+    @staticmethod
+    def tools_base() -> list[dict]:
         def found(*names: str) -> str | None:
             if ON_WINDOWS:
                 # Pribalené nástroje z MSYS2 ležia vedľa ssh; ostatné sa hľadajú v PATH.
@@ -24053,7 +24095,9 @@ class DependenciesDialog(QDialog):
                 reason = rsc_toolupdates.reason_text(raised, "sk" if SLOVAK else "en") if raised else (T(spec.reason) if spec.reason else "")
                 tool["warning"] = (T("príliš stará verzia %s (treba %s alebo novšiu)") % (tool["version_text"], rsc_toolupdates.format_version(minimum))
                                    + (" – " + reason if reason else ""))
-            if ON_WINDOWS:
+            if (tool.get("custom") or (None, None))[0]:
+                tool.pop("update_label", None)   # program z vlastnej cesty: appka ho neaktualizuje (správca balíkov o ňom nevie)
+            elif ON_WINDOWS:
                 tool["winget_listed"] = bool(info.winget_listed)
                 if spec.name != "rsync":   # rsync a ssh sú pribalené k appke: aktualizujú sa s ňou
                     tool["update_label"] = T("Aktualizovať") if spec.winget else T("Otvoriť stránku")
@@ -24171,6 +24215,39 @@ class DependenciesDialog(QDialog):
         process.finished.connect(finished)
         process.start(run[0], run[1:])
         self._render(self._tools)
+
+    @staticmethod
+    def custom_line(tool: dict) -> str:
+        """Riadok o vlastnej ceste k programu (HTML, cesta aj dôvod sa escapujú): platná, alebo neplatná s tým, čo sa používa namiesto nej."""
+        path, reason = tool.get("custom") or (None, None)
+        if path:
+            return (f"<br>{html.escape(T('vlastná cesta: %s') % path)}<br><i>{html.escape(T('vlastná cesta – aktualizujte si ho sami'))}</i>")
+        if reason:
+            instead = T("používa sa %s") % tool["found"] if tool.get("found") else T("nenašlo sa")
+            return f"<br>{html.escape(T('vlastná cesta neplatí: %s') % T(reason) + ' – ' + instead)}"
+        return ""
+
+    def choose_tool_path(self, tool: dict) -> None:
+        """„Vybrať cestu…“: súbor sa vyberie v dialógu (začína v priečinku nájdeného programu) a overí sa hneď; neplatný sa neuloží."""
+        current = (tool.get("custom") or (None, None))[0] or tool.get("path") or tool.get("found")
+        start = os.path.dirname(str(current)) if isinstance(current, str) and os.path.isabs(current) else (
+            os.environ.get("ProgramFiles", "C:\\") if ON_WINDOWS else "/usr/local/bin")
+        chosen, _filter = QFileDialog.getOpenFileName(self, T("Vybrať cestu…"), start)
+        if chosen:
+            self.apply_tool_path(tool, chosen)
+
+    def apply_tool_path(self, tool: dict, path: str | None) -> str | None:
+        """Uloží (alebo pri None zruší) vlastnú cestu; vráti dôvod odmietnutia (a ukáže ho), inak None a obnoví zoznam."""
+        packed, reason = rsc_paths.changed_tool_paths(str(tool["tool_id"]), path)
+        if reason or packed is None:
+            QMessageBox.warning(self, T("Vybrať cestu…"), T(reason or "cesta musí byť úplná (absolútna)"))
+            return reason
+        Prefs.set(rsc_paths.SETTING_KEY, packed)
+        self.fill()
+        return None
+
+    def reset_tool_path(self, tool: dict) -> None:
+        self.apply_tool_path(tool, None)
 
     def latest_line(self, tool: dict) -> str:
         """Tichý riadok „Je novšia verzia X“ pod nástrojom (HTML, všetko z cudzích údajov je escapované). Prázdny, kým sa nekontrolovalo."""
@@ -24301,6 +24378,7 @@ class DependenciesDialog(QDialog):
                     f"<br>{html.escape(str(tool['warning']))}<br><code>{html.escape(str(tool['hint']))}</code>" if tool.get("warning") else "") + self.latest_line(tool)
             else:
                 state = f"{T('chýba')} – <code>{html.escape(str(tool['hint']))}</code>"
+            state += self.custom_line(tool)
             label = QLabel(f"<table><tr><td style='color:{color}; font-size:16pt; padding-right:10px'>{mark}</td>"
                            f"<td><b>{html.escape(str(tool['name']))}</b><br><span style='color:gray'>{html.escape(str(tool['purpose']))}</span><br>{state}</td></tr></table>")
             label.setTextFormat(Qt.TextFormat.RichText)
@@ -24308,18 +24386,29 @@ class DependenciesDialog(QDialog):
             label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse | Qt.TextInteractionFlag.LinksAccessibleByMouse)
             label.setOpenExternalLinks(False)
             label.linkActivated.connect(lambda url: open_external(url) if rsc_toolupdates.https_only(url) else None)
-            if tool.get("update_label"):
+            if tool.get("update_label") or tool.get("tool_id"):
                 holder = QWidget()
                 column = QVBoxLayout(holder)
                 column.setContentsMargins(0, 0, 0, 0)
                 column.addWidget(label)
                 row = QHBoxLayout()
                 row.setContentsMargins(30, 0, 0, 0)
-                button = QPushButton(tool["update_label"])
-                button.setAutoDefault(False)
-                button.setEnabled(not self.update_busy())
-                button.clicked.connect(lambda _=False, t=tool: self.update_tool(t))
-                row.addWidget(button)
+                if tool.get("update_label"):
+                    button = QPushButton(tool["update_label"])
+                    button.setAutoDefault(False)
+                    button.setEnabled(not self.update_busy())
+                    button.clicked.connect(lambda _=False, t=tool: self.update_tool(t))
+                    row.addWidget(button)
+                if tool.get("tool_id"):
+                    pick = QPushButton(T("Vybrať cestu…"))
+                    pick.setAutoDefault(False)
+                    pick.clicked.connect(lambda _=False, t=tool: self.choose_tool_path(t))
+                    row.addWidget(pick)
+                    if (tool.get("custom") or (None, None))[0] or (tool.get("custom") or (None, None))[1]:
+                        reset = QPushButton(T("Vrátiť predvolené"))
+                        reset.setAutoDefault(False)
+                        reset.clicked.connect(lambda _=False, t=tool: self.reset_tool_path(t))
+                        row.addWidget(reset)
                 row.addStretch(1)
                 column.addLayout(row)
                 self.body.addWidget(holder)

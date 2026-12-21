@@ -1200,6 +1200,12 @@ on, and whenever you press **Check for Newer Versions** – and kept locally (it
 it is loaded). Older app versions ignore the extra field. Models (speech-to-text, translation) are never updated
 automatically and no "newer model" check exists.
 
+### Own path to a helper program
+
+The app finds its helper programs (ffmpeg, qpdf, Ghostscript, MKVToolNix, 7-Zip, LibreOffice, rclone, Ollama, whisper.cpp, tesseract, git …) in the usual places, exactly as before. If yours lives somewhere else, click **Choose Path…** in its row and pick the program; **Restore Default** goes back to the normal search. Nothing changes for a tool without an own path. The same setting is shared by the Mac app, the Linux/Windows window and the terminal tool: `rscc tools path` lists the paths, `rscc tools path ffmpeg /opt/tools/ffmpeg` sets one and `rscc tools path ffmpeg --reset` removes it.
+
+The choice is checked at once and an invalid path is not saved (the reason is shown): the path must be complete, the file must have the right name (`ffmpeg`, `qpdf`, `gs` …), be executable, and – the safety rule – **belong to you or to an administrator (root) and not be writable by anyone else**, and so must its folders (on Windows: the program must be in Program Files or your own profile, never on a network drive). On the Mac choose the program inside an `.app` (for example `LibreOffice.app/Contents/MacOS/soffice`), not the `.app` itself. If a chosen path stops being valid (the disk is unplugged, the file is gone) the app falls back to the normal search and the row says so. The version checks apply to such a tool as usual; the **Update** button is not offered for it – update it yourself. For MKVToolNix choose `mkvmerge` (`mkvextract` is taken from the same folder) and for ffmpeg choose `ffmpeg` (`ffprobe` likewise).
+
 ## Rename several items at once
 
 1. Select the items and choose **Tools → Batch Rename…** (`⇧⌘R`).

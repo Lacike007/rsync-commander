@@ -2963,5 +2963,20 @@
  "Ollama sa nespustila včas.": "Ollama se nespustila včas.",
  "Ollama skončila hneď po spustení.": "Ollama skončila hned po spuštění.",
  "Ollama zastavená.": "Ollama zastavena.",
- "Nechať Ollamu bežať": "Nechat Ollamu běžet"
+ "Nechať Ollamu bežať": "Nechat Ollamu běžet",
+ "Vybrať cestu…": "Vybrat cestu…",
+ "Vrátiť predvolené": "Vrátit výchozí",
+ "vlastná cesta: %@": "vlastní cesta: %@",
+ "vlastná cesta neplatí: %@": "vlastní cesta neplatí: %@",
+ "používa sa %@": "používá se %@",
+ "nenašlo sa": "nenalezeno",
+ "vlastná cesta – aktualizujte si ho sami": "vlastní cesta – aktualizujte si ho sami",
+ "cesta musí byť úplná (absolútna)": "cesta musí být úplná (absolutní)",
+ "súbor neexistuje": "soubor neexistuje",
+ "nie je to obyčajný súbor (priečinok ani balík .app sa nedá použiť; vyberte program vo vnútri)": "není to běžný soubor (složku ani balíček .app nelze použít; vyberte program uvnitř)",
+ "súbor nie je spustiteľný": "soubor není spustitelný",
+ "názov súboru nezodpovedá programu": "název souboru neodpovídá programu",
+ "súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)": "soubor nebo jeho složka není důvěryhodná (musí patřit vám nebo správci a nesmí být zapisovatelná pro ostatní)",
+ "program na sieťovom disku sa nepoužije": "program na síťovém disku se nepoužije",
+ "neznámy nástroj": "neznámý nástroj"
 }

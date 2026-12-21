@@ -22,11 +22,16 @@ enum Dependencies {
         var manager: ToolUpdates.Manager = .manual
         /// Stabilné id riadka pre okno Funkcie a doplnky, keď je názov preložený („model:translate“).
         var key: String? = nil
+        /// id nástroja pre vlastnú cestu (ToolPaths); nil = riadok vlastnú cestu nemá.
+        var toolID: String? = nil
+        /// Vlastná cesta: použitá cesta a dôvod, prečo nastavená cesta neplatí.
+        var custom: (path: String?, reason: String?) = (nil, nil)
         var id: String { key ?? name }
         var isFine: Bool { found != nil && warning == nil }
     }
 
     static func firstExecutable(_ names: [String]) -> String? {
+        for name in names { if let own = ToolPaths.customForName(name) { return own } }   // vlastná cesta z Pomocných nástrojov
         for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin", "/bin"] {
             for name in names where FileManager.default.isExecutableFile(atPath: dir + "/" + name) { return dir + "/" + name }
         }
@@ -67,6 +72,8 @@ enum Dependencies {
                 updated = Tool(name: tool.name, purpose: tool.purpose, found: tool.found,
                                warning: L("príliš stará verzia \(ToolUpdates.format(version)) (treba \(need) alebo novšiu)") + (why.isEmpty ? "" : " – " + why),
                                hint: tool.hint, path: path, version: version, manager: updated.manager, key: tool.key)
+                updated.toolID = tool.toolID
+                updated.custom = tool.custom
             }
             lock.lock(); result[index] = updated; lock.unlock()
         }
@@ -76,7 +83,43 @@ enum Dependencies {
     /// Id riadkov tabuľky (pre kontrolu zhody so skupinami v okne Funkcie a doplnky; nič sa nespúšťa, len čítajú sa názvy).
     static func rowIDs() -> [String] { baseTools().map { $0.id } }
 
+    /// Riadok → id nástroja pre vlastnú cestu (rovnaké ako v okne Qt); rsync, ssh, tar a Homebrew vlastnú cestu nemajú.
+    static let rowToolIDs = ["7-Zip": "7z", "LibreOffice": "soffice", "Ghostscript": "gs", "qpdf": "qpdf", "whisper.cpp": "whisper-cli",
+                             "ffmpeg": "ffmpeg", "MKVToolNix": "mkvmerge", "Ollama": "ollama", "rclone": "rclone"]
+
+    /// Doplní riadkom id nástroja a stav jeho vlastnej cesty.
+    static func annotate(_ list: [Tool]) -> [Tool] {
+        list.map { tool in
+            var result = tool
+            if let id = rowToolIDs[tool.name], tool.key == nil {
+                result.toolID = id
+                result.custom = ToolPaths.status(id)
+            }
+            return result
+        }
+    }
+
+    /// Riadok o vlastnej ceste pod nástrojom: platná, alebo neplatná s tým, čo sa používa namiesto nej.
+    static func customLine(_ tool: Tool) -> String? {
+        if let path = tool.custom.path { return L("vlastná cesta: \(path)") }
+        guard let reason = tool.custom.reason else { return nil }
+        let instead = tool.found.map { L("používa sa \($0)") } ?? L("nenašlo sa")
+        return L("vlastná cesta neplatí: \(reason)") + " – " + instead
+    }
+
+    /// Uloží (alebo pri nil zruší) vlastnú cestu; vráti dôvod odmietnutia (nič sa neuloží), inak nil.
+    static func applyPath(toolID: String, path: String?) -> String? {
+        let result = ToolPaths.changed(tool: toolID, path: path)
+        guard let json = result.json else { return result.reason ?? L("neznámy nástroj") }
+        ToolPaths.save(json)
+        return nil
+    }
+
     static func baseTools() -> [Tool] {
+        annotate(baseToolsRaw())
+    }
+
+    private static func baseToolsRaw() -> [Tool] {
         let rsync = RsyncTool.current
         let brew = firstExecutable(["brew"])
         return [
@@ -172,7 +215,7 @@ enum Dependencies {
     /// Stav otvoreného okna Pomocné nástroje (trieda, aby sa dal zachytiť do zatvorení bez premenných).
     private final class ToolsWindow {
         let alert = NSAlert()
-        let base: [Tool]
+        var base: [Tool]
         var handlers: [NSObject] = []
         var latest = ToolLatest.stored   // posledný uložený výsledok kontroly novších verzií (potichu v riadkoch)
         var checking = false
@@ -184,9 +227,33 @@ enum Dependencies {
             alert.informativeText = !pending && list.allSatisfy { $0.isFine }
                 ? L("Všetko, čo appka vie využiť, je nainštalované.")
                 : L("Appka funguje aj bez označených nástrojov, len niektoré funkcie budú obmedzené. Príkazy spustite v Termináli a potom dajte Skontrolovať znova.")
-            let built = Dependencies.grid(for: list, pending: pending, latest: latest, checking: checking, onCheck: { [weak self] in self?.startCheck() })
+            let built = Dependencies.grid(for: list, pending: pending, latest: latest, checking: checking, onCheck: { [weak self] in self?.startCheck() },
+                                          onPath: { [weak self] tool, path in self?.changePath(tool, path) })
             handlers = built.handlers
             alert.accessoryView = built.view
+        }
+
+        /// „Vybrať cestu…“ / „Vrátiť predvolené“ v riadku: overí sa hneď, neplatná cesta sa neuloží a ukáže sa dôvod; inak sa zoznam obnoví.
+        func changePath(_ tool: Tool, _ path: String?) {
+            guard let id = tool.toolID else { return }
+            if let reason = Dependencies.applyPath(toolID: id, path: path) {
+                let problem = NSAlert()
+                problem.messageText = L("Vybrať cestu…")
+                problem.informativeText = reason
+                problem.runModal()
+                return
+            }
+            let fresh = Dependencies.baseTools()
+            base = fresh
+            current = fresh
+            fill(fresh, pending: true)
+            alert.layout()
+            Dependencies.toolsInBackground(base: fresh) { [self] list in
+                guard !closed else { return }
+                current = list
+                fill(list, pending: false)
+                alert.layout()
+            }
         }
 
         /// Tlačidlo „Skontrolovať novšie verzie“: na pozadí sa opýta Homebrew a výsledok sa potichu pripíše pod nástroje.
@@ -258,8 +325,8 @@ enum Dependencies {
         }
     }
 
-    private static func grid(for list: [Tool], pending: Bool, latest: (checked: Date?, results: [String: ToolLatest.Result], installed: [String: String]),
-                             checking: Bool, onCheck: @escaping () -> Void) -> (view: NSView, handlers: [NSObject]) {
+    static func grid(for list: [Tool], pending: Bool, latest: (checked: Date?, results: [String: ToolLatest.Result], installed: [String: String]),
+                             checking: Bool, onCheck: @escaping () -> Void, onPath: @escaping (Tool, String?) -> Void = { _, _ in }) -> (view: NSView, handlers: [NSObject]) {
         func label(_ text: String, small: Bool = false, bold: Bool = false, selectable: Bool = false) -> NSTextField {
             let field = NSTextField(wrappingLabelWithString: text)
             field.font = bold ? NSFont.boldSystemFont(ofSize: NSFont.systemFontSize)
@@ -308,7 +375,12 @@ enum Dependencies {
                     }
                 }
             }
-            if !pending, tool.found != nil, let spec = ToolUpdates.spec(named: tool.name) {
+            if let line = customLine(tool) {
+                views.append(label(line, small: true))
+                if tool.custom.path != nil { views.append(label(L("vlastná cesta – aktualizujte si ho sami"), small: true)) }
+            }
+            var buttons: [NSView] = []
+            if !pending, tool.found != nil, tool.custom.path == nil, let spec = ToolUpdates.spec(named: tool.name) {
                 let handler = UpdateButtonHandler(tool: tool, spec: spec)
                 handlers.append(handler)
                 let button: NSButton
@@ -320,7 +392,27 @@ enum Dependencies {
                 }
                 button.bezelStyle = .rounded
                 button.controlSize = .small
-                views.append(button)
+                buttons.append(button)
+            }
+            if !pending, tool.toolID != nil {
+                let handler = PathButtonHandler(tool: tool, onPath: onPath)
+                handlers.append(handler)
+                let pick = NSButton(title: L("Vybrať cestu…"), target: handler, action: #selector(PathButtonHandler.choose))
+                pick.bezelStyle = .rounded
+                pick.controlSize = .small
+                buttons.append(pick)
+                if tool.custom.path != nil || tool.custom.reason != nil {
+                    let reset = NSButton(title: L("Vrátiť predvolené"), target: handler, action: #selector(PathButtonHandler.reset))
+                    reset.bezelStyle = .rounded
+                    reset.controlSize = .small
+                    buttons.append(reset)
+                }
+            }
+            if !buttons.isEmpty {
+                let line = NSStackView(views: buttons)
+                line.orientation = .horizontal
+                line.spacing = 6
+                views.append(line)
             }
             let text = NSStackView(views: views)
             text.orientation = .vertical
@@ -364,6 +456,26 @@ enum Dependencies {
         let action: () -> Void
         init(_ action: @escaping () -> Void) { self.action = action }
         @objc func run() { action() }
+    }
+
+    /// Cieľ tlačidiel „Vybrať cestu…“ / „Vrátiť predvolené“ v riadku nástroja.
+    private final class PathButtonHandler: NSObject {
+        let tool: Tool
+        let onPath: (Tool, String?) -> Void
+        init(tool: Tool, onPath: @escaping (Tool, String?) -> Void) { self.tool = tool; self.onPath = onPath }
+        @objc func choose() {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = false
+            panel.allowsMultipleSelection = false
+            panel.treatsFilePackagesAsDirectories = true   // program leží vo vnútri balíka .app (Contents/MacOS)
+            panel.message = L("Vybrať cestu…") + " – " + tool.name
+            let current = tool.custom.path ?? tool.path ?? ""
+            panel.directoryURL = URL(fileURLWithPath: current.hasPrefix("/") ? (current as NSString).deletingLastPathComponent : "/usr/local/bin")
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            onPath(tool, url.path)
+        }
+        @objc func reset() { onPath(tool, nil) }
     }
 
     /// Cieľ tlačidiel „Aktualizovať“ / „Otvoriť stránku“ v riadku nástroja.

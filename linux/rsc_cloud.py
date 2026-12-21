@@ -44,6 +44,7 @@ import time
 import base64
 from pathlib import Path
 
+import rsc_paths
 import rsc_mkv  # _wait_exit: čakanie na koniec procesu bez zberu
 
 ON_WINDOWS = sys.platform == "win32"
@@ -469,111 +470,16 @@ def safe_cwd() -> str:
 
 # --- vyhľadanie rclone --------------------------------------------------------------------------------------------------
 
-ADMIN_GID = 80   # macOS: skupina „admin“ – jej členovia sú správcovia (smú sudo), takže zápis pre ňu nie je zápis „cudzieho“
-
-
-def _group_write_ok(info: os.stat_result, uid: int) -> bool:
-    """Zápis pre skupinu sa prijme pri root-vlastnenom priečinku (napr. /usr/local/bin root:admin 775) a na macOS aj pri mojom
-    priečinku skupiny admin (bežný Homebrew na Apple Silicon: /opt/homebrew/bin ja:admin 775). Inak nie."""
-    if not info.st_mode & 0o020:
-        return True
-    if info.st_uid == 0:
-        return True
-    return sys.platform == "darwin" and info.st_uid == uid and info.st_gid == ADMIN_GID
-
-
-def _dir_trusted(folder: str, uid: int) -> bool:
-    """Priečinok patrí rootovi alebo mne a nikto iný (skupina, ostatní) doň nezapíše; výnimka: root-vlastnený priečinok s
-    právom zápisu pre skupinu (napr. /usr/local/bin root:admin 775), ak do neho nezapisujú ostatní."""
-    try:
-        info = os.stat(folder)
-    except OSError:
-        return False
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid) or info.st_mode & 0o002:
-        return False
-    return _group_write_ok(info, uid)
-
-
-def _ancestors_trusted(folder: str, uid: int) -> bool:
-    """Každý priečinok od koreňa po `folder` (cesta je už bez odkazov) patrí rootovi alebo mne a nezapíše doň nikto cudzí: skupina len
-    ak ho vlastní root; ostatní len root-vlastnený priečinok so „sticky“ bitom (/tmp: cudzí v ňom cudzí podpriečinok nepremenuje)."""
-    current = folder
-    while True:
-        try:
-            info = os.stat(current)
-        except OSError:
-            return False
-        if not stat.S_ISDIR(info.st_mode) or info.st_uid not in (0, uid):
-            return False
-        if info.st_mode & 0o002 and not (info.st_mode & 0o1000 and info.st_uid == 0):
-            return False
-        if not _group_write_ok(info, uid):
-            return False
-        parent = os.path.dirname(current)
-        if parent == current:
-            return True
-        current = parent
-
-
-def _link_chain_trusted(path: str, uid: int) -> bool:
-    """Každý odkaz v reťazci (aj odkaz na odkaz) leží v dôveryhodnom priečinku (so všetkými nadradenými) a patrí rootovi alebo mne:
-    inak by ho niekto iný mohol prepísať na iný cieľ."""
-    current = os.path.abspath(path)
-    for _hop in range(40):
-        if not os.path.islink(current):
-            return True
-        folder = os.path.realpath(os.path.dirname(current))
-        if not _dir_trusted(folder, uid) or not _ancestors_trusted(folder, uid):
-            return False
-        if os.lstat(current).st_uid not in (0, uid):
-            return False
-        current = os.path.normpath(os.path.join(folder, os.readlink(current)))
-    return False
-
-
-def _windows_trusted(real: str) -> bool:
-    """Windows (bez kontroly ACL, tá sa z čistého Pythonu nedá): dôveryhodné sú len miesta, kam bežný používateľ nezapíše (%ProgramFiles%,
-    %ProgramFiles(x86)%) a vlastný profil používateľa (%LOCALAPPDATA%, %USERPROFILE%: WinGet, Scoop; zapisuje doň len on sám a
-    správca, ostatní používatelia nie). Inde (napr. C:\\tools, ktoré býva zapisovateľné pre všetkých) sa program neprijme."""
-    roots = [os.environ.get(v) for v in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA", "USERPROFILE")]
-    target = os.path.normcase(os.path.realpath(real))
-    for root in roots:
-        if not root:
-            continue
-        base = os.path.normcase(os.path.realpath(root))
-        try:
-            if os.path.commonpath([base, target]) == base and target != base:
-                return True
-        except ValueError:   # iný disk
-            continue
-    return False
-
-
-def _usable(path: str, uid: int | None = None) -> bool:
-    """Obyčajný spustiteľný súbor, ktorý nemohol podhodiť niekto iný. POSIX: súbor aj jeho priečinok patria rootovi alebo mne; súbor nie je
-    zapisovateľný pre skupinu ani ostatných; priečinok súboru nie je zapisovateľný pre ostatných (ani so „sticky“ bitom) ani pre skupinu,
-    ak ho nevlastní root; KAŽDÝ nadradený priečinok (až po koreň) patrí rootovi alebo mne a nie je zapisovateľný cudzím; a to isté platí
-    pre priečinok každého odkazu v reťazci odkazov a pre vlastníka každého odkazu. Windows: pozri _windows_trusted.
-    `uid` len pre testy (predstiera iného používateľa)."""
-    try:
-        real = os.path.realpath(path)
-        info = os.stat(real)
-        if not stat.S_ISREG(info.st_mode) or not os.access(real, os.X_OK):
-            return False
-        if ON_WINDOWS:
-            return _windows_trusted(real)
-        me = os.getuid() if uid is None else uid
-        if info.st_uid not in (0, me) or info.st_mode & 0o022:
-            return False
-        folder = os.path.dirname(real)
-        return (_dir_trusted(folder, me) and _ancestors_trusted(folder, me)
-                and _dir_trusted(os.path.dirname(os.path.abspath(path)), me) and _link_chain_trusted(path, me))
-    except OSError:
-        return False
+# Kontrola dôveryhodnosti programu je spoločná (rsc_paths): rclone, Ollama aj vlastné cesty k pomocným programom.
+from rsc_paths import (ADMIN_GID, _ancestors_trusted, _dir_trusted, _group_write_ok, _link_chain_trusted,  # noqa: E402,F401
+                       _windows_trusted, trusted_executable as _usable)
 
 
 def find_rclone(path_env: str | None = None) -> str | None:
-    """Pevné systémové miesta, potom položky PATH s absolútnou cestou (bez aktuálneho priečinka)."""
+    """Vlastná cesta z Pomocných nástrojov (ak je nastavená a prejde kontrolou), potom pevné systémové miesta a položky PATH
+    s absolútnou cestou (bez aktuálneho priečinka)."""
+    if path_env is None and (custom := rsc_paths.custom_tool("rclone")):
+        return custom
     names = ["rclone.exe"] if ON_WINDOWS else ["rclone"]
     fixed: list[str] = []
     if ON_WINDOWS:

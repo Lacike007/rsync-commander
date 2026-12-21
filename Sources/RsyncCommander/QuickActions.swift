@@ -65,6 +65,7 @@ enum QuickActions {
         if let forced = ProcessInfo.processInfo.environment["RSYNCCOMMANDER_SOFFICE"] {
             return fm.isExecutableFile(atPath: forced) ? forced : nil
         }
+        if let own = ToolPaths.custom("soffice") { return own }   // vlastná cesta z Pomocných nástrojov
         var apps = ["/Applications/LibreOffice.app", NSHomeDirectory() + "/Applications/LibreOffice.app"]
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "org.libreoffice.script") {
             apps.append(url.path)

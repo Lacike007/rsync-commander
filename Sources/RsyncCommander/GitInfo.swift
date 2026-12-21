@@ -52,7 +52,7 @@ enum GitInfo {
     }()
 
     /// Cesta ku gitu alebo nil (vtedy sa oddiel potichu vynechá).
-    static func findGit() -> String? { located }
+    static func findGit() -> String? { ToolPaths.custom("git") ?? located }   // vlastná cesta z Pomocných nástrojov, inak ako doteraz
 
     static func environment() -> [String: String] {
         var env = ProcessInfo.processInfo.environment.filter { !$0.key.uppercased().hasPrefix("GIT_") }

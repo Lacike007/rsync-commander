@@ -37,6 +37,7 @@ import time
 import unicodedata
 from typing import Callable
 
+import rsc_paths
 import rsc_pdf
 from rsc_info import FFPROBE_FORMATS
 
@@ -232,6 +233,8 @@ def tool_dirs() -> list[str]:
 
 def find_tool(name: str) -> str | None:
     """Program z PATH (len absolútne položky, nie aktuálny priečinok) alebo zo známych priečinkov; na Windowse len .exe."""
+    if custom := rsc_paths.custom_for_name(name):   # vlastná cesta z Pomocných nástrojov (len keď prešla kontrolou)
+        return custom
     entries = [e for e in os.environ.get("PATH", "").split(os.pathsep) if e and e != "." and os.path.isabs(e)] + tool_dirs()
     for entry in entries:
         for candidate in ([name + ".exe"] if ON_WINDOWS and not name.lower().endswith(".exe") else [name]):

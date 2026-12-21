@@ -1175,6 +1175,12 @@ zapnuté *Raz denne skontrolovať, či vyšla nová verzia* alebo týždenná ko
 **Skontrolovať novšie verzie** – a ukladá sa lokálne (podpis sa pri každom načítaní overí znova). Staršie verzie appky
 pridané pole ignorujú. Modely (prepis reči, preklad) sa nikdy neaktualizujú samy a kontrola „novšieho modelu“ neexistuje.
 
+### Vlastná cesta k pomocnému programu
+
+Appka hľadá pomocné programy (ffmpeg, qpdf, Ghostscript, MKVToolNix, 7-Zip, LibreOffice, rclone, Ollama, whisper.cpp, tesseract, git …) na obvyklých miestach, presne ako doteraz. Ak je ten váš inde, kliknite v jeho riadku na **Vybrať cestu…** a vyberte program; **Vrátiť predvolené** sa vráti k bežnému hľadaniu. Nástroj bez vlastnej cesty sa nemení. Nastavenie je spoločné pre appku na Macu, okno na Linuxe a vo Windowse aj terminálový nástroj: `rscc tools path` vypíše cesty, `rscc tools path ffmpeg /opt/tools/ffmpeg` jednu nastaví a `rscc tools path ffmpeg --reset` ju zruší.
+
+Voľba sa overí hneď a neplatná cesta sa neuloží (ukáže sa dôvod): cesta musí byť úplná, súbor musí mať správne meno (`ffmpeg`, `qpdf`, `gs` …), byť spustiteľný a – bezpečnostné pravidlo – **patriť vám alebo správcovi (root) a nesmie byť zapisovateľný pre nikoho iného**; to isté platí pre jeho priečinky (vo Windowse musí program ležať v Program Files alebo vo vašom profile, nikdy na sieťovom disku). Na Macu vyberte program vo vnútri balíka `.app` (napr. `LibreOffice.app/Contents/MacOS/soffice`), nie samotné `.app`. Ak vybraná cesta prestane platiť (odpojený disk, zmazaný súbor), appka sa vráti k bežnému hľadaniu a riadok to povie. Kontrola verzií platí pre taký nástroj ako zvyčajne; tlačidlo **Aktualizovať** sa preň neponúka – aktualizujte ho sami. Pri MKVToolNix vyberte `mkvmerge` (`mkvextract` sa vezme z toho istého priečinka), pri ffmpeg vyberte `ffmpeg` (rovnako `ffprobe`).
+
 ## Premenovať viac položiek naraz
 
 1. Označte položky a zvoľte **Nástroje → Hromadne premenovať…** (`⇧⌘R`).

@@ -87,6 +87,7 @@ enum Whisper {
     }
 
     static func tool(_ name: String) -> String? {
+        if let own = ToolPaths.customForName(name) { return own }   // vlastná cesta z Pomocných nástrojov (len keď prešla kontrolou)
         for dir in searchPath where dir.hasPrefix("/") {
             let path = (dir as NSString).appendingPathComponent(name)
             if FileManager.default.isExecutableFile(atPath: path) { return path }

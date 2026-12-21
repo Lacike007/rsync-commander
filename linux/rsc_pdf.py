@@ -30,6 +30,7 @@ import threading
 import time
 from typing import Callable
 
+import rsc_paths
 import rsc_toolupdates
 
 T: Callable[[str], str] = lambda text: text  # noqa: E731
@@ -101,6 +102,8 @@ def which_safe(name: str, path: str | None = None, batch: bool = False) -> str |
     """Ako shutil.which, ale na Windowse len v položkách PATH s plnou cestou (bez aktuálneho priečinka a relatívnych
     položiek: podhodený program v otvorenom priečinku sa nespustí) a bez dávkových súborov. Inde je to shutil.which.
     (Rovnaké správanie ako which_safe v rsync_commander.py.)"""
+    if path is None and not batch and (custom := rsc_paths.custom_for_name(name)):
+        return custom   # vlastná cesta z Pomocných nástrojov (len keď prešla kontrolou), inak hľadanie ako doteraz
     if not ON_WINDOWS:
         return shutil.which(name, path=path)
     if not name or (not batch and is_batch_file(name)):

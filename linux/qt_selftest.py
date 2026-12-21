@@ -841,6 +841,58 @@ if not rc.ON_WINDOWS:
     _items2 = _dlg2.enrich_prepare(_fake2)
     check(_fake2[0].get("pending") is True, "pomocné nástroje: kým verzia nie je známa, riadok je „zisťuje sa“")
 
+# Vlastná cesta k pomocnému programu (Pomocné nástroje: Vybrať cestu…, Vrátiť predvolené) – NESPUSTENÉ na macOS (bez PySide6), píše sa podľa okolitých skúšok
+if not rc.ON_WINDOWS:
+    _own_dir = work / "own-tools"
+    _own_dir.mkdir(exist_ok=True)
+    _own_dir.chmod(0o755)
+    _own_ffmpeg = _own_dir / "ffmpeg"
+    _own_ffmpeg.write_text("#!/bin/sh\necho ffmpeg version 7.0 Copyright\n")
+    _own_ffmpeg.chmod(0o755)
+    _own_bad = _own_dir / "curl"   # zlé meno súboru pre ffmpeg
+    _own_bad.write_text("#!/bin/sh\necho x\n")
+    _own_bad.chmod(0o755)
+    check(rc.rsc_paths.tool_path_problem("ffmpeg", str(_own_ffmpeg)) is None, "vlastná cesta: skúšobný ffmpeg prejde kontrolou")
+    rc.Prefs.set("toolPaths", "")
+    _normal_ffmpeg = rc.whisper_tool("ffmpeg")
+    _warned: list = []
+    _real_warning = rc.QMessageBox.warning
+    rc.QMessageBox.warning = staticmethod(lambda _parent, _title, text, *_a, **_k: _warned.append(text))
+    try:
+        _own = rc.DependenciesDialog(window)
+        _own_row = next(t for t in _own._tools if t["name"] == "ffmpeg")
+        check(_own_row.get("tool_id") == "ffmpeg" and "custom" not in _own_row, "vlastná cesta: riadok ffmpeg má id nástroja a bez nastavenia nič navyše")
+        check(_own.body.count() == len(_own._tools) + 2, "vlastná cesta: počet riadkov sa nezmenil")
+        check(any(b.text() == rc.T("Vybrať cestu…") for b in _own.findChildren(rc.QPushButton))
+              and not any(b.text() == rc.T("Vrátiť predvolené") for b in _own.findChildren(rc.QPushButton)),
+              "vlastná cesta: riadok má „Vybrať cestu…“, „Vrátiť predvolené“ až keď je cesta nastavená")
+        check(_own.apply_tool_path(_own_row, str(_own_bad)) is not None and len(_warned) == 1 and rc.Prefs.text("toolPaths") == "",
+              "vlastná cesta: neplatná cesta sa neuloží a ukáže sa dôvod")
+        check(_own.apply_tool_path(_own_row, "ffmpeg") is not None and rc.Prefs.text("toolPaths") == "", "vlastná cesta: relatívna cesta sa neuloží")
+        check(_own.apply_tool_path(_own_row, str(_own_ffmpeg)) is None and json.loads(rc.Prefs.text("toolPaths")) == {"ffmpeg": str(_own_ffmpeg)},
+              "vlastná cesta: platná cesta sa uloží")
+        check(rc.whisper_tool("ffmpeg") == str(_own_ffmpeg), "vlastná cesta: hľadanie ffmpeg ju vráti")
+        _own_row = next(t for t in _own._tools if t["name"] == "ffmpeg")
+        check(_own_row["found"] == str(_own_ffmpeg) and _own_row["custom"] == (str(_own_ffmpeg), None) and str(_own_ffmpeg) in rc.DependenciesDialog.custom_line(_own_row)
+              and rc.T("vlastná cesta – aktualizujte si ho sami") in rc.DependenciesDialog.custom_line(_own_row), "vlastná cesta: riadok ukáže cestu a poznámku o aktualizácii")
+        check(any(b.text() == rc.T("Vrátiť predvolené") for b in _own.findChildren(rc.QPushButton)), "vlastná cesta: po nastavení je „Vrátiť predvolené“")
+        _rows = rc.DependenciesDialog.tools()
+        rc.DependenciesDialog(window).enrich(_rows)
+        check("update_label" not in next(t for t in _rows if t["name"] == "ffmpeg"), "vlastná cesta: program z vlastnej cesty nedostane tlačidlo Aktualizovať")
+        _own_ffmpeg.unlink()
+        _own.fill()
+        _own_row = next(t for t in _own._tools if t["name"] == "ffmpeg")
+        _line = rc.DependenciesDialog.custom_line(_own_row)
+        check(_own_row["custom"][0] is None and _own_row["custom"][1] and rc.T("vlastná cesta neplatí: %s") % rc.T(_own_row["custom"][1]) in _line
+              and rc.whisper_tool("ffmpeg") == _normal_ffmpeg and _own_row["found"] == _normal_ffmpeg, "vlastná cesta: zmizla – ukáže sa dôvod a používa sa bežné hľadanie")
+        check(any(b.text() == rc.T("Vrátiť predvolené") for b in _own.findChildren(rc.QPushButton)), "vlastná cesta: neplatnú cestu sa dá vrátiť")
+        _own.reset_tool_path(_own_row)
+        check(json.loads(rc.Prefs.text("toolPaths")) == {} and "custom" not in next(t for t in _own._tools if t["name"] == "ffmpeg"),
+              "vlastná cesta: vrátenie predvoleného")
+    finally:
+        rc.QMessageBox.warning = _real_warning
+        rc.Prefs.set("toolPaths", "")
+
 # Novšie verzie nástrojov a najnižšie verzie z podpísaného manifestu (okno Pomocné nástroje, Nastavenia)
 _tu = rc.rsc_toolupdates
 check(rc.SelfUpdate.PUBLIC_KEY == _tu.PUBLIC_KEY, "minimá: verejný kľúč manifestu je rovnaký ako pri aktualizácii jedným klikom")

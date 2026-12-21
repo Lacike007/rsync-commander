@@ -518,6 +518,23 @@ EN = {
     "„%s“: všetky stopy sa ponechávajú, nie je čo odstrániť.": "“%s”: all tracks are kept, there is nothing to remove.",
     "„%s“: nie sú v ňom žiadne titulky na uloženie.": "“%s”: it has no subtitles to save.",
     "mkv subs: stopa %s nie je titulková.": "mkv subs: track %s is not a subtitle track.",
+    "vlastná cesta: %s": "own path: %s",
+    "vlastná cesta neplatí: %s": "own path is not valid: %s",
+    "cesta musí byť úplná (absolútna)": "the path must be complete (absolute)",
+    "súbor neexistuje": "the file does not exist",
+    "nie je to obyčajný súbor (priečinok ani balík .app sa nedá použiť; vyberte program vo vnútri)": "it is not a regular file (a folder or an .app bundle cannot be used; choose the program inside it)",
+    "súbor nie je spustiteľný": "the file is not executable",
+    "názov súboru nezodpovedá programu": "the file name does not match the program",
+    "súbor alebo jeho priečinok nie je dôveryhodný (musí patriť vám alebo správcovi a nesmie byť zapisovateľný pre iných)": "the file or its folder is not trusted (it must belong to you or an administrator and must not be writable by others)",
+    "program na sieťovom disku sa nepoužije": "a program on a network drive is not used",
+    "neznámy nástroj": "unknown tool",
+    "Použitie: rscc tools path [NÁSTROJ CESTA | NÁSTROJ --reset]": "Usage: rscc tools path [TOOL PATH | TOOL --reset]",
+    "Žiadna vlastná cesta nie je nastavená. Dostupné nástroje: %s": "No own path is set. Available tools: %s",
+    "Neznámy nástroj „%s“. Dostupné: %s": "Unknown tool “%s”. Available: %s",
+    "Cesta sa nepoužije: %s": "The path is not used: %s",
+    "Nastavenie sa nepodarilo uložiť: %s": "The setting could not be saved: %s",
+    "Vrátené predvolené hľadanie: %s": "Default search restored: %s",
+    "Uložené: %s → %s": "Saved: %s → %s",
 }
 
 LANG_CODE = "en"
@@ -811,6 +828,20 @@ class Settings:
         return Settings._load().get(key)
 
     @staticmethod
+    def write_text(key: str, value: str) -> None:
+        """Zapíše jeden textový kľúč tam, odkiaľ ho číta okno appky (macOS: nastavenia appky, Linux: súbor QSettings, Windows: register).
+        Voláva sa len z príkazov používateľa v termináli (rscc tools path), nikdy z MCP ani zo súboru."""
+        if ON_MAC:
+            subprocess.run(["defaults", "write", MAC_DOMAIN, key, "-string", value], check=True, capture_output=True, timeout=10)  # console-ok: not on Windows
+        elif ON_WINDOWS and not rsc_paths.portable():
+            import winreg
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, WIN_SETTINGS_KEY) as handle:
+                winreg.SetValueEx(handle, key, 0, winreg.REG_SZ, value)
+        else:
+            write_qt_ini_value(qt_ini_path(), key, value)
+        Settings._cache = None
+
+    @staticmethod
     def json_value(key: str, default):
         raw = Settings.value(key)
         if isinstance(raw, str):
@@ -820,6 +851,9 @@ class Settings:
                 return default
             return parsed if isinstance(parsed, type(default)) else default
         return raw if isinstance(raw, type(default)) else default
+
+
+rsc_paths.set_settings_reader(Settings.value)   # vlastné cesty k pomocným programom (rsc_paths.custom_tool)
 
 
 def is_cloud_address(path) -> bool:
@@ -2841,6 +2875,55 @@ def cmd_policy(args: list[str]) -> int:
     return EXIT_OK
 
 
+def cmd_tools(args: list[str]) -> int:
+    """rscc tools path [--json] | path NÁSTROJ CESTA | path NÁSTROJ --reset: vlastná cesta k pomocnému programu (spoločná s oknom appky).
+    Mení nastavenie len tento príkaz a okno; nikdy MCP, súbor ani odpoveď AI."""
+    positional, options = parse("tools", args, {"--json", "--reset", "--help", "-h"})
+    if options.get("--help") or options.get("-h"):
+        print(help_text("tools"))
+        return EXIT_OK
+    if positional[:1] != ["path"] or len(positional) > 3:
+        raise UsageError(T("Použitie: rscc tools path [NÁSTROJ CESTA | NÁSTROJ --reset]"))
+    known = ", ".join(sorted(rsc_paths.TOOL_NAMES))
+    if len(positional) == 1:
+        rows = []
+        for tool in sorted(rsc_paths.TOOL_NAMES):
+            chosen = rsc_paths.tool_paths().get(tool)
+            used, reason = rsc_paths.custom_status(tool)
+            rows.append({"tool": tool, "path": chosen, "valid": bool(used), "problem": T(reason) if reason else None})
+        if options.get("--json"):
+            print(json.dumps(rows, ensure_ascii=False))
+            return EXIT_OK
+        shown = [r for r in rows if r["path"]]
+        if not shown:
+            print(T("Žiadna vlastná cesta nie je nastavená. Dostupné nástroje: %s") % known)
+        for row in shown:
+            print(safe(f"{row['tool']:<12} " + (T("vlastná cesta: %s") % row["path"] if row["valid"]
+                                                 else T("vlastná cesta neplatí: %s") % row["problem"] + f" ({row['path']})")))
+        return EXIT_OK
+    tool = positional[1]
+    if tool not in rsc_paths.TOOL_NAMES:
+        raise UsageError(T("Neznámy nástroj „%s“. Dostupné: %s") % (safe(tool), known))
+    if options.get("--reset"):
+        if len(positional) != 2:
+            raise UsageError(T("Použitie: rscc tools path [NÁSTROJ CESTA | NÁSTROJ --reset]"))
+        packed, reason = rsc_paths.changed_tool_paths(tool, None)
+    else:
+        if len(positional) != 3:
+            raise UsageError(T("Použitie: rscc tools path [NÁSTROJ CESTA | NÁSTROJ --reset]"))
+        packed, reason = rsc_paths.changed_tool_paths(tool, positional[2])
+    if reason or packed is None:
+        fail(T("Cesta sa nepoužije: %s") % T(reason or "neznámy nástroj"))
+        return EXIT_FAILED
+    try:
+        Settings.write_text(rsc_paths.SETTING_KEY, packed)
+    except (OSError, subprocess.SubprocessError) as problem:
+        fail(T("Nastavenie sa nepodarilo uložiť: %s") % safe(problem))
+        return EXIT_FAILED
+    print(T("Vrátené predvolené hľadanie: %s") % tool if options.get("--reset") else T("Uložené: %s → %s") % (tool, safe(positional[2])))
+    return EXIT_OK
+
+
 def cmd_fav(args: list[str]) -> int:
     positional, options = parse("fav", args, {"--json", "--help", "-h"}, valued=("--name",))
     if options.get("--help") or options.get("-h"):
@@ -3329,6 +3412,7 @@ Použitie:
   rscc mkv …                 zvukové stopy a titulky vo videách MKV: rscc mkv --help
   rscc translate …           preklad súborov offline cez lokálnu Ollamu: rscc translate --help
   rscc cloud …               cloudové úložiská cez rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
+  rscc tools …               vlastná cesta k pomocnému programu (ffmpeg, qpdf…): rscc tools --help
   rscc transcribe …          prepis reči na text offline cez whisper.cpp: rscc transcribe --help
   rscc cast [--to X] SÚBOR…  poslať video, fotky alebo prezentáciu na TV či projektor (DLNA, Chromecast): rscc cast --help
   rscc pair …                prístup medzi dvoma servermi (prenos server → server): check, setup, forget
@@ -3493,6 +3577,14 @@ Zmaže položky na tomto počítači (nie na serveri). Predvolene ich presunie d
                     spoľahlivé na USB kľúči, karte a pevnom disku, nie na SSD ani sieťovom disku.
                     Odkazy sa nesledujú, súbor s ďalším menom (pevný odkaz) sa neprepíše. Ctrl+C zruší.
   -y, --yes         bez otázky (inak sa pýta; pri --overwrite treba vypočítať malý súčet)""",
+        "tools": """rscc tools path [NÁSTROJ CESTA | NÁSTROJ --reset] [--json]
+Vlastná cesta k pomocnému programu (rovnaká ako „Vybrať cestu…“ v Pomocných nástrojoch appky). Bez nej sa programy hľadajú ako doteraz.
+  rscc tools path                    zoznam nastavených ciest (a či platia)
+  rscc tools path ffmpeg /opt/x/ffmpeg   použiť tento program (musí mať správne meno, patriť vám alebo správcovi a nesmie byť
+                                     zapisovateľný pre iných; neplatná cesta sa neuloží)
+  rscc tools path ffmpeg --reset     vrátiť predvolené hľadanie
+Nástroje: ffmpeg, ffprobe, mkvmerge, mkvextract, qpdf, gs, pdftotext, pdftoppm, pdfinfo, pdfunite, tesseract, whisper-cli, rclone,
+ollama, git, soffice, 7z, bsdtar. Nástroj z vlastnej cesty appka neaktualizuje; ak cesta prestane platiť, hľadá sa ako doteraz.""",
         "fav": """rscc fav [--json]
 rscc fav add CESTA [--name MENO]
 rscc fav remove MENO|CESTA
@@ -3573,6 +3665,7 @@ Usage:
   rscc mkv …                 audio tracks and subtitles in MKV videos: rscc mkv --help
   rscc translate …           translate files offline through local Ollama: rscc translate --help
   rscc cloud …               cloud storage through rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
+  rscc tools …               own path to a helper program (ffmpeg, qpdf…): rscc tools --help
   rscc transcribe …          speech to text offline through whisper.cpp: rscc transcribe --help
   rscc cast [--to X] FILE…   send a video, photos or a presentation to a TV or projector (DLNA, Chromecast): rscc cast --help
   rscc pair …                access between two servers (server → server transfers): check, setup, forget
@@ -3741,6 +3834,14 @@ Deletes items on this computer (not on a server). By default they go to the Tras
                     reliable on a USB stick, card and hard disk, not on an SSD or a network disk.
                     Links are not followed, a file with another name (hard link) is not overwritten. Ctrl+C cancels.
   -y, --yes         no question (otherwise it asks; --overwrite needs a small sum to be solved)""",
+        "tools": """rscc tools path [TOOL PATH | TOOL --reset] [--json]
+Own path to a helper program (the same as "Choose path…" in the app's Helper Tools). Without it programs are found as before.
+  rscc tools path                    list the saved paths (and whether they are valid)
+  rscc tools path ffmpeg /opt/x/ffmpeg   use this program (it must have the right name, belong to you or an administrator and
+                                     not be writable by others; an invalid path is not saved)
+  rscc tools path ffmpeg --reset     back to the default search
+Tools: ffmpeg, ffprobe, mkvmerge, mkvextract, qpdf, gs, pdftotext, pdftoppm, pdfinfo, pdfunite, tesseract, whisper-cli, rclone,
+ollama, git, soffice, 7z, bsdtar. A tool from an own path is not updated by the app; if the path stops being valid, the normal search is used.""",
         "fav": """rscc fav [--json]
 rscc fav add PATH [--name NAME]
 rscc fav remove NAME|PATH
@@ -3819,6 +3920,7 @@ Utilisation :
   rscc pdf …                 modifier un PDF : diviser, extraire des pages, pivoter, réduire, verrouiller, déverrouiller : rscc pdf --help
   rscc mkv …                 pistes audio et sous-titres des vidéos MKV : rscc mkv --help
   rscc cloud …               stockage cloud via rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive) : rscc cloud --help
+  rscc tools …               chemin personnalisé d’un programme auxiliaire (ffmpeg, qpdf…) : rscc tools --help
   rscc cast [--to X] FICHIER…  envoyer une vidéo, des photos ou une présentation vers une TV ou un projecteur (DLNA, Chromecast) : rscc cast --help
   rscc mcp                   outils pour les applications d’IA (Claude …) : rscc mcp --help
   rscc ui [GAUCHE [DROIT]]   deux panneaux comme dans mc (F5 copier, F6 déplacer, F10 quitter)
@@ -4016,6 +4118,7 @@ Uso:
   rscc pdf …                 editar PDF: dividir, extraer páginas, girar, reducir, proteger, desbloquear: rscc pdf --help
   rscc mkv …                 pistas de audio y subtítulos de vídeos MKV: rscc mkv --help
   rscc cloud …               almacenamiento en la nube con rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
+  rscc tools …               ruta propia de un programa auxiliar (ffmpeg, qpdf…): rscc tools --help
   rscc cast [--to X] ARCHIVO…  enviar un vídeo, fotos o una presentación a una TV o un proyector (DLNA, Chromecast): rscc cast --help
   rscc mcp                      herramientas para aplicaciones de IA (Claude …): rscc mcp --help
   rscc ui [IZQUIERDO [DERECHO]] dos paneles como en mc (F5 copiar, F6 mover, F10 salir)
@@ -4210,6 +4313,7 @@ Použití:
   rscc pdf …                 úpravy PDF: rozdělit, vybrat strany, otočit, zmenšit, zamknout, odemknout: rscc pdf --help
   rscc mkv …                 zvukové stopy a titulky ve videích MKV: rscc mkv --help
   rscc cloud …               cloudová úložiště přes rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
+  rscc tools …               vlastní cesta k pomocnému programu (ffmpeg, qpdf…): rscc tools --help
   rscc cast [--to X] SOUBOR…  poslat video, fotky nebo prezentaci na TV či projektor (DLNA, Chromecast): rscc cast --help
   rscc mcp                   nástroje pro aplikace s AI (Claude …): rscc mcp --help
   rscc ui [LEVÝ [PRAVÝ]]     dva panely jako v mc (F5 kopírovat, F6 přesunout, F10 konec)
@@ -4402,6 +4506,7 @@ Użycie:
   rscc pdf …                 edycja PDF: podział, wybór stron, obrót, zmniejszanie, blokada, odblokowanie: rscc pdf --help
   rscc mkv …                 ścieżki dźwiękowe i napisy w filmach MKV: rscc mkv --help
   rscc cloud …               magazyny w chmurze przez rclone (S3, OneDrive, Dropbox, Google Drive, Proton Drive): rscc cloud --help
+  rscc tools …               własna ścieżka programu pomocniczego (ffmpeg, qpdf…): rscc tools --help
   rscc cast [--to X] PLIK…    wysłać wideo, zdjęcia lub prezentację na telewizor lub projektor (DLNA, Chromecast): rscc cast --help
   rscc mcp                   narzędzia dla aplikacji AI (Claude …): rscc mcp --help
   rscc ui [LEWY [PRAWY]]     dwa panele jak w mc (F5 kopiuj, F6 przenieś, F10 koniec)
@@ -6888,7 +6993,7 @@ COMMANDS = {"ui": None, "mcp": None, "policy": None, "copy": None, "move": None,
             "ls": cmd_ls, "compare": cmd_compare, "sum": cmd_sum, "fav": cmd_fav, "rm": cmd_rm,
             "pair": cmd_pair, "wipe-device": cmd_wipe_device, "label-device": cmd_label_device,
             "cast": cmd_cast, "cast-serve": cmd_cast_serve, "pdf": cmd_pdf, "mkv": cmd_mkv, "translate": cmd_translate, "translate-serve": cmd_translate_serve,
-            "cloud": cmd_cloud, "cloud-serve": cmd_cloud_serve,
+            "cloud": cmd_cloud, "cloud-serve": cmd_cloud_serve, "tools": cmd_tools,
             "transcribe": cmd_transcribe, "transcribe-serve": cmd_transcribe_serve}
 
 

@@ -2936,6 +2936,8 @@ def _windows_registry_path() -> list[str]:
 def find_ffprobe() -> str | None:
     """ffprobe (súčasť ffmpeg) rovnako opatrne ako whisper_tool v okne: na Windowse nie shutil.which (hľadá aj v aktuálnom
     priečinku, takže podhodený ffprobe.exe by sa spustil), len položky PATH a známe priečinky s plnou cestou a len .exe."""
+    if custom := rsc_paths.custom_tool("ffprobe"):   # vlastná cesta z Pomocných nástrojov (len keď prešla kontrolou)
+        return custom
     if not core.ON_WINDOWS:
         home = os.path.expanduser("~")
         # Len položky PATH s plnou cestou: prázdna či „.“ by ffprobe hľadala v aktuálnom priečinku.

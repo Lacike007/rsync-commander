@@ -450,6 +450,7 @@ enum PDFTools {
         if let forced = ProcessInfo.processInfo.environment["RSYNCCOMMANDER_QPDF"] {
             return fm.isExecutableFile(atPath: forced) ? forced : nil
         }
+        if let own = ToolPaths.custom("qpdf") { return own }   // vlastná cesta z Pomocných nástrojov
         return ["/opt/homebrew/bin/qpdf", "/usr/local/bin/qpdf", "/opt/local/bin/qpdf"].first { fm.isExecutableFile(atPath: $0) }
     }
 
@@ -536,6 +537,7 @@ enum PDFTools {
         if let forced = ProcessInfo.processInfo.environment["RSYNCCOMMANDER_GS"] {
             return fm.isExecutableFile(atPath: forced) ? forced : nil
         }
+        if let own = ToolPaths.custom("gs") { return own }   // vlastná cesta z Pomocných nástrojov
         return ["/opt/homebrew/bin/gs", "/usr/local/bin/gs", "/opt/local/bin/gs", "/usr/bin/gs"].first { fm.isExecutableFile(atPath: $0) }
     }
 

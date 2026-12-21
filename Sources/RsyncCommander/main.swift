@@ -148,6 +148,19 @@ if let flag = modeFlag("--dialog-snapshots"), flag + 1 < CommandLine.arguments.c
     let folder = work.path
     let names = ["faktura_2024_03.pdf", "IMG_4411.jpg", "poznámky.txt"]
     window(SearchController(folder: folder, showHidden: false).panel, "search")
+    do {   // Pomocné nástroje: riadky s vlastnou cestou (platná, neplatná) a bez nej
+        var fine = Dependencies.Tool(name: "ffmpeg", purpose: L("prevod zvuku a videa pre Prepísať reč na text"), found: "/Users/anna/tools/ffmpeg", warning: nil, hint: "brew install ffmpeg",
+                                     path: "/Users/anna/tools/ffmpeg")
+        fine.toolID = "ffmpeg"; fine.custom = ("/Users/anna/tools/ffmpeg", nil)
+        var broken = Dependencies.Tool(name: "qpdf", purpose: L("zamknutie PDF silným šifrovaním AES-256 (bez neho sa použije slabšie RC4 128-bit)"), found: "/opt/homebrew/bin/qpdf", warning: nil,
+                                       hint: "brew install qpdf", path: "/opt/homebrew/bin/qpdf")
+        broken.toolID = "qpdf"; broken.custom = (nil, L("súbor neexistuje"))
+        var plain = Dependencies.Tool(name: "Ghostscript", purpose: L("zmenšenie PDF v rýchlej akcii PDF (licencia AGPL; appka ho len volá, nepribaľuje)"), found: nil, warning: nil, hint: "brew install ghostscript")
+        plain.toolID = "gs"
+        let grid = Dependencies.grid(for: [fine, broken, plain], pending: false, latest: (nil, [:], [:]), checking: false, onCheck: {}).view
+        grid.appearance = NSAppearance(named: .aqua)
+        snap(grid, "dependencies")
+    }
     window(TidyController(folder: folder, showHidden: false).panel, "tidy")
     window(CompareController(left: folder, right: other.path, options: JobOptions()).panel, "compare")
     window(DuplicatesController(folder: folder).panel, "duplicates")
@@ -3545,6 +3558,9 @@ if (modeFlag("--update-selftest") != nil) {
 #if canImport(AppKit)
 if (modeFlag("--toolupdates-selftest") != nil) {
     exit(ToolUpdates.selfTest() ? 0 : 1)
+}
+if (modeFlag("--toolpaths-selftest") != nil) {
+    exit(ToolPaths.selfTest() ? 0 : 1)
 }
 #endif
 

@@ -81,6 +81,11 @@ rscc, rsync-commander-cli \- Rsync Commander in the terminal
 .RB { list | status | add | remove | ls | copy | mkdir | rename | delete | about }
 .RI [ ARGUMENTS ]
 .br
+.B rscc tools path
+.RI [ TOOL
+.IR PATH " | " TOOL
+.BR \-\-reset ]
+.br
 .B rscc transcribe
 .RI [ OPTIONS ]
 .IR FILE ...
@@ -296,6 +301,12 @@ nothing new: it saves what has been translated so far as a file such as \fIcontr
 original language; the name uses the Slovak word for \(lqpartial\(rq); the saved state stays, so \fB\-\-resume\fR still works.
 \fBrscc translate \-\-status\fR shows whether Ollama runs and which model is used, recommends a model for the memory (RAM) of this computer and prints a one-line note on every model of the catalog (exit code 4 when Ollama is not running).
 Ollama and the models are never installed or downloaded by the application.
+.TP
+.B tools path
+Own path to a helper program, the same setting as \(lqChoose Path\&...\(rq in the Helper Tools window of the application (shared by the Mac app, the Linux/Windows window and \fBrscc\fR). Without arguments it lists the saved paths and whether they are valid; \fBtools path\fR \fITOOL PATH\fR saves a path, \fBtools path\fR \fITOOL\fR \fB\-\-reset\fR returns to the normal search; \fB\-\-json\fR prints the list as JSON.
+\fITOOL\fR is one of ffmpeg, ffprobe, mkvmerge, mkvextract, qpdf, gs, pdftotext, pdftoppm, pdfinfo, pdfunite, tesseract, whisper\-cli, rclone, ollama, git, soffice, 7z, bsdtar.
+The path must be absolute, the file must have the right name, be executable, belong to you or to root and not be writable by others (the same rule applies to its folders; on Windows the program must be in Program Files or your profile, not on a network drive); an invalid path is refused and nothing is saved.
+If a saved path later stops being valid, the normal search is used. The setting is never changed by \fBrscc mcp\fR or by anything but this command and the application window.
 .TP
 .B cloud
 Cloud storage (S3 and compatible, OneDrive, Dropbox, Google Drive, Proton Drive \- experimental) through \fBrclone\fR, an optional tool that the

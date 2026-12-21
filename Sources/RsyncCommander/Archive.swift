@@ -44,6 +44,7 @@ enum Archives {
         }
         return nil
         #else
+        if let own = ToolPaths.custom("7z") { return own }   // vlastná cesta z Pomocných nástrojov
         for dir in ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin", "/usr/bin"] {
             for name in ["7zz", "7z", "7za", "7zr"] {
                 let path = dir + "/" + name

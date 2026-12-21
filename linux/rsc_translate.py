@@ -611,6 +611,10 @@ def find_ollama(path: str | None = None, extra_dirs: list[str] | None = None, ap
     program vnútri aplikácie Ollama (macOS). Kandidát musí byť bežný spustiteľný súbor, ktorý neprešiel cudzou rukou (`trusted`; testy
     to vypínajú len pri skúške samotného hľadania)."""
     on_windows = os.name == "nt"
+    if path is None and extra_dirs is None and app_binaries is None and trusted:
+        import rsc_paths
+        if custom := rsc_paths.custom_tool("ollama"):   # vlastná cesta z Pomocných nástrojov (len keď prešla kontrolou)
+            return custom
     entries = [e for e in (os.environ.get("PATH", "") if path is None else path).split(os.pathsep) if e and e != "." and os.path.isabs(e)]
     candidates = [os.path.join(e, "ollama.exe" if on_windows else "ollama") for e in (ollama_tool_dirs() if extra_dirs is None else extra_dirs) + entries]
     candidates += ollama_app_binaries() if app_binaries is None else app_binaries
