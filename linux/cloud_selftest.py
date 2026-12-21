@@ -1307,12 +1307,12 @@ check(sys.platform.startswith("linux") or pdeath is None, "parent_death_signal: 
 if sys.platform.startswith("linux") and pdeath is not None:
     probe_file = base / "pdeath.txt"
     parent_script = base / "pdeath_parent.py"
+    child_code = "import os, time\nopen(%r, 'w').write(str(os.getpid()))\ntime.sleep(60)\n" % str(probe_file)
     parent_script.write_text(
         "import os, sys, subprocess, time\nsys.path.insert(0, %r)\nimport rsc_cloud as rc\n"
-        "child = subprocess.Popen([sys.executable, '-c', 'import os,time\\nopen(%r,\"w\").write(str(os.getpid()))\\ntime.sleep(60)'],"
-        " preexec_fn=rc.parent_death_signal(), start_new_session=True)\n"
+        "child = subprocess.Popen([sys.executable, '-c', %r], preexec_fn=rc.parent_death_signal(), start_new_session=True)\n"
         "end = time.time() + 30\nwhile not os.path.exists(%r) and time.time() < end:\n    time.sleep(0.05)\n"
-        "time.sleep(0.5)\nos._exit(0)\n" % (str(HERE), str(probe_file), str(probe_file)))
+        "time.sleep(0.5)\nos._exit(0)\n" % (str(HERE), child_code, str(probe_file)))
     subprocess.run([sys.executable, str(parent_script)], timeout=30)
     orphan_pid = int(probe_file.read_text()) if probe_file.exists() else 0
 
@@ -1328,7 +1328,12 @@ if sys.platform.startswith("linux") and pdeath is not None:
         if not orphan_alive:
             break
         time.sleep(0.1)
-    check(orphan_pid > 0 and not orphan_alive, "Linux: potomok neprežije zánik rodiča (PR_SET_PDEATHSIG)")
+    _state = ""
+    try:
+        _state = Path(f"/proc/{orphan_pid}/stat").read_text().rsplit(")", 1)[1].split()[0]
+    except (OSError, IndexError):
+        pass
+    check(orphan_pid > 0 and not orphan_alive, f"Linux: potomok neprežije zánik rodiča (PR_SET_PDEATHSIG) [pid {orphan_pid}, stav {_state or '-'}]")
 
 # B2: premenovanie na zhodu bez ohľadu na veľkosť písmen a normalizáciu Unicode
 cloud, folder = new_cloud("renamecase")
