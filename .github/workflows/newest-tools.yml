@@ -1,0 +1,102 @@
+name: Newest helper tools
+
+# Raz týždenne (a ručne): nainštaluje NAJNOVŠIE verzie pomocných nástrojov (macOS: Homebrew, Ubuntu: apt) a prejde skúšky, ktoré s
+# nimi pracujú (PDF, MKV, ffmpeg / televízor, informácie o súbore, preklad a prepis reči s falošným modelom, verzie nástrojov).
+# Len hlási: pri zlyhaní zlyhá beh (červený stav, e-mail od GitHubu), nič sa nezakladá ani nepíše do repozitára. Bez tajomstiev.
+# Zlyhanie po novej verzii nástroja znamená, že treba pozrieť, či treba upraviť rozbor výstupu alebo zvýšiť najnižšiu verziu
+# (scripts/release/update-manifest.sh, tretí argument).
+# NEOVERENÉ: tento súbor sa nedal spustiť mimo GitHubu; prvý beh cez workflow_dispatch overí kroky.
+on:
+  schedule:
+    - cron: "43 5 * * 3"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install the newest tools (Homebrew)
+        env:
+          HOMEBREW_NO_ANALYTICS: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_ENV_HINTS: "1"
+        run: |
+          brew update
+          # install = najnovšie vo vzorcoch; upgrade = ak ich runner už mal staršie
+          brew install ghostscript qpdf ffmpeg mkvtoolnix sevenzip tesseract || true
+          brew upgrade ghostscript qpdf ffmpeg mkvtoolnix sevenzip tesseract || true
+      - name: Versions
+        run: |
+          {
+            echo "### Tool versions (macOS)"
+            echo '```'
+            gs --version || true
+            qpdf --version | head -1 || true
+            ffmpeg -version | head -1 || true
+            mkvmerge --version || true
+            7zz i | head -2 || true
+            tesseract --version | head -1 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Build
+        run: swift build
+      - name: Tool self-tests of the Mac app
+        run: |
+          status=0
+          for test in toolupdates pdf mkv cast info translate transcribe features; do
+            echo "::group::--${test}-selftest"
+            .build/debug/RsyncCommander "--${test}-selftest" < /dev/null || { echo "::error::--${test}-selftest failed"; status=1; }
+            echo "::endgroup::"
+          done
+          exit $status
+      - name: Tool self-tests of the Python part
+        run: |
+          status=0
+          for test in toolupdates pdf mkv cast info translate transcribe features; do
+            echo "::group::${test}_selftest.py"
+            python3 "linux/${test}_selftest.py" < /dev/null || { echo "::error::${test}_selftest.py failed"; status=1; }
+            echo "::endgroup::"
+          done
+          exit $status
+
+  ubuntu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Install the newest tools (apt)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ghostscript qpdf ffmpeg mkvtoolnix 7zip tesseract-ocr poppler-utils python3-pypdf
+          sudo apt-get install -y --only-upgrade ghostscript qpdf ffmpeg mkvtoolnix 7zip tesseract-ocr || true
+      - name: Versions
+        run: |
+          {
+            echo "### Tool versions (Ubuntu)"
+            echo '```'
+            gs --version || true
+            qpdf --version | head -1 || true
+            ffmpeg -version | head -1 || true
+            mkvmerge --version || true
+            (7zz i || 7z i) 2>/dev/null | head -2 || true
+            tesseract --version 2>&1 | head -1 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Tool self-tests of the Python part
+        run: |
+          status=0
+          for test in toolupdates pdf mkv cast info translate transcribe features; do
+            echo "::group::${test}_selftest.py"
+            python3 "linux/${test}_selftest.py" < /dev/null || { echo "::error::${test}_selftest.py failed"; status=1; }
+            echo "::endgroup::"
+          done
+          exit $status
