@@ -3508,6 +3508,10 @@ enum Translations {
         "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "These volumes could not be mounted back: %@. They are unmounted, but the disk is still connected.",
         "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "A task is running on the volume “%@”, so the disk is not ejected with all its volumes.",
         "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "The disks changed in the meantime, so nothing was ejected. Try again.",
+        "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "The disk cannot be ejected because something is working with it.",
+        "Niektorý program má na disku otvorený súbor alebo priečinok.": "A program has a file or folder open on the disk.",
+        "Používa ho: %@": "In use by: %@",
+        "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Close what you have open from the disk, or quit that app, and try again.",
     ]
     static let fr: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nCertains volumes n’ont pas de Corbeille – essayez Supprimer définitivement.",
@@ -5521,6 +5525,10 @@ enum Translations {
         "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Ces volumes n’ont pas pu être remontés : %@. Ils sont démontés, mais le disque est toujours connecté.",
         "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "Une tâche est en cours sur le volume « %@ » ; le disque n’est donc pas éjecté avec tous ses volumes.",
         "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Les disques ont changé entre-temps, rien n’a été éjecté. Réessayez.",
+        "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Le disque ne peut pas être éjecté car il est en cours d’utilisation.",
+        "Niektorý program má na disku otvorený súbor alebo priečinok.": "Un programme a un fichier ou un dossier ouvert sur le disque.",
+        "Používa ho: %@": "Utilisé par : %@",
+        "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez.",
     ]
     static let es: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nAlgunos volúmenes no tienen Papelera; prueba Eliminar permanentemente.",
@@ -7534,6 +7542,10 @@ enum Translations {
         "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "No se pudieron volver a montar estos volúmenes: %@. Están desmontados, pero el disco sigue conectado.",
         "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "Hay una tarea en curso en el volumen «%@»; el disco no se expulsa con todos sus volúmenes.",
         "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Los discos cambiaron entretanto, por lo que no se expulsó nada. Inténtelo de nuevo.",
+        "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "El disco no se puede expulsar porque se está usando.",
+        "Niektorý program má na disku otvorený súbor alebo priečinok.": "Un programa tiene un archivo o una carpeta abierta en el disco.",
+        "Používa ho: %@": "Lo usa: %@",
+        "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Cierre lo que tenga abierto del disco, o cierre esa aplicación, e inténtelo de nuevo.",
     ]
     static let cs: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNěkteré disky Koš nemají – zkuste Smazat natrvalo.",
@@ -9547,6 +9559,10 @@ enum Translations {
         "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Tyto svazky se nepodařilo znovu připojit: %@. Jsou odpojené, ale disk je stále připojený.",
         "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "Na svazku „%@“ právě běží úloha, proto se disk nevysune se všemi svazky.",
         "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Disky se mezitím změnily, proto se nic nevysunulo. Zkuste to znovu.",
+        "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Disk nelze vysunout, protože se s ním právě pracuje.",
+        "Niektorý program má na disku otvorený súbor alebo priečinok.": "Některý program má na disku otevřený soubor nebo složku.",
+        "Používa ho: %@": "Používá ho: %@",
+        "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zavřete, co máte z disku otevřené, nebo ukončete tu aplikaci, a zkuste to znovu.",
     ]
     static let pl: [String: String] = [
         "\n\nNa niektorých diskoch Kôš nie je – skúste Zmazať natrvalo.": "\n\nNiektóre woluminy nie mają kosza – spróbuj Usuń trwale.",
@@ -11560,6 +11576,10 @@ enum Translations {
         "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Nie udało się ponownie zamontować tych woluminów: %@. Są odmontowane, ale dysk jest nadal podłączony.",
         "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "Na woluminie „%@” trwa zadanie, dlatego dysk nie zostanie wysunięty razem ze wszystkimi woluminami.",
         "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Dyski zmieniły się w międzyczasie, więc nic nie zostało wysunięte. Spróbuj ponownie.",
+        "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Nie można wysunąć dysku, bo właśnie jest używany.",
+        "Niektorý program má na disku otvorený súbor alebo priečinok.": "Jakiś program ma otwarty plik lub folder na dysku.",
+        "Používa ho: %@": "Używa go: %@",
+        "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Zamknij to, co masz otwarte z dysku, lub zakończ tę aplikację i spróbuj ponownie.",
     ]
 
     static func table(_ language: String) -> [String: String] {

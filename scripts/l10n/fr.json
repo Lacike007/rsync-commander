@@ -2525,5 +2525,12 @@
  "Tieto zväzky sa nepodarilo odpojiť, lebo ich niečo používa: %@. Disk zostal pripojený.": "Ces volumes n’ont pas pu être démontés car ils sont utilisés : %@. Le disque reste connecté.",
  "Zväzky sa nepodarilo pripojiť späť: %@. Sú odpojené, ale disk je stále pripojený.": "Ces volumes n’ont pas pu être remontés : %@. Ils sont démontés, mais le disque est toujours connecté.",
  "Na zväzku „%@“ práve beží úloha, preto sa disk nevysunie so všetkými zväzkami.": "Une tâche est en cours sur le volume « %@ » ; le disque n’est donc pas éjecté avec tous ses volumes.",
- "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Les disques ont changé entre-temps, rien n’a été éjecté. Réessayez."
+ "Disky sa medzitým zmenili, preto sa nič nevysunulo. Skúste to znova.": "Les disques ont changé entre-temps, rien n’a été éjecté. Réessayez.",
+ "Windows vysunie celé zariadenie naraz, spolu s týmito zväzkami:\n\n": "Windows éjecte tout l’appareil d’un coup, avec ces volumes :\n\n",
+ "Niektorý program má na disku otvorený súbor alebo priečinok.": "Un programme a un fichier ou un dossier ouvert sur le disque.",
+ "Windows tento disk teraz nedovolí vysunúť.": "Windows n’autorise pas l’éjection de ce disque pour le moment.",
+ "Používa ho: %@": "Utilisé par : %@",
+ "Disk sa nedá vysunúť, lebo sa s ním práve pracuje.": "Le disque ne peut pas être éjecté car il est en cours d’utilisation.",
+ "Zatvorte, čo z disku máte otvorené, alebo ukončite tú aplikáciu, a skúste to znova.": "Fermez ce que vous avez ouvert sur le disque, ou quittez cette application, puis réessayez.",
+ "Používa ho: %s": "Utilisé par : %s"
 }
