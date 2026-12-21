@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Test príkazu rscc bez siete: prenosy cez jadro (RSYNCCOMMANDER_ENGINE), návratové kódy, obľúbené (+meno),
 čítanie nastavení okna Qt a kontrolné súčty. Spúšťa ho scripts/test.sh; každý riadok „ok …“ alebo „FAIL …“."""
+import atexit
+import contextlib
 import json
 import os
 import shutil
@@ -28,6 +30,21 @@ def check(name: str, condition: bool, detail: str = "") -> None:
 
 
 work = Path(tempfile.mkdtemp(prefix="rscc-test-"))
+
+
+def _cleanup_work() -> None:
+    """Pracovný priečinok testu sa zmaže aj po zlyhaní (inak ostáva ~40 MB v /tmp pri každom behu a tmpfs sa raz zaplní);
+    priečinky bez práva zápisu (testy práv) sa najprv odomknú."""
+    def unlock(func, path, _info):
+        with contextlib.suppress(OSError):
+            os.chmod(os.path.dirname(path), 0o700)
+            os.chmod(path, 0o700)
+            func(path)
+    if os.environ.get("RSC_KEEP_TEST_WORK") != "1":
+        shutil.rmtree(work, onerror=unlock)
+
+
+atexit.register(_cleanup_work)
 env = dict(os.environ, RSYNCCOMMANDER_LANG="sk", NO_COLOR="1", XDG_CONFIG_HOME=str(work / "config"))
 
 
