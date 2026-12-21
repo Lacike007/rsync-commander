@@ -1367,6 +1367,193 @@ if (modeFlag("--tips-selftest") != nil) {
     exit(failed == 0 ? 0 : 1)
 }
 
+// Preklad súborov: protokol JSON riadkov (overenie a čistenie udalostí), mená výsledkov, zhoda s jadrom v Pythone, fronta úloh
+// a Stop proti falošnému motoru, a skutočný `rscc translate-serve` (bez Ollamy): --translate-selftest
+if (modeFlag("--translate-selftest") != nil) {
+    _ = NSApplication.shared
+    var failed = 0
+    func check(_ ok: Bool, _ what: String) {
+        if !ok { failed += 1 }
+        print(ok ? "ok  " : "FAIL", what)
+    }
+    func spin(_ seconds: Double, until: () -> Bool) {
+        let end = Date().addingTimeInterval(seconds)
+        while !until() && Date() < end { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    }
+    let fm = FileManager.default
+    let base = fm.temporaryDirectory.appendingPathComponent("rsc-translate-ui-test-\(Platform.pid)").path
+    try? fm.createDirectory(atPath: base, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    defer { try? fm.removeItem(atPath: base) }
+
+    // Mená výsledkov (rovnako ako output_name v jadre).
+    check(Translate.outputName(path: "/a/zmluva.docx", code: "sk") == "zmluva (sk).docx", "meno: zmluva.docx + sk → zmluva (sk).docx")
+    check(Translate.outputName(path: "/a/titulky.cs.srt", code: "pt-br") == "titulky.cs (pt-br).srt", "meno: viac bodiek, kód s pomlčkou")
+    check(Translate.outputName(path: "/a/README", code: "en") == "README (en)", "meno: bez prípony")
+    check(Translate.outputName(path: "/a/x.txt", code: "sk/../'x; rm") == "x (skxrm).txt", "meno: z kódu ostanú len a-z, 0-9 a pomlčka")
+    check(Translate.outputName(path: "/a/" + String(repeating: "á", count: 400) + ".txt", code: "en").count < 170, "meno: dlhé meno sa skráti")
+    check(Translate.isTranslatable("/x/A.DOCX") && Translate.isTranslatable("b.markdown") && !Translate.isTranslatable("c.pdf") && !Translate.isTranslatable("d"),
+          "prípony na preklad")
+
+    // Čistenie a overenie udalostí.
+    let st = TranslateStatus.from(["state": "hack", "model": 5, "installed": ["a\u{7}b", 3, "translategemma:4b"], "ram": -4, "recommended": "x",
+                                   "message": "Ollama\u{202E} nebeží\u{1B}[31m", "catalog": [["id": "i", "label": "L", "tier": "evil", "note": "n", "disk": 1e99, "ram": "x"], ["label": "bez id"], 7]])
+    check(st.state == "not_running" && st.model == nil && st.installed == ["ab", "translategemma:4b"] && st.ram == nil && st.recommended == "x"
+          && !st.message.unicodeScalars.contains { $0.value < 32 || $0.value == 0x202E } && st.catalog.count == 1 && st.catalog[0].tier == "" && st.catalog[0].disk <= 10_000_000_000_000 && st.catalog[0].ram == 0,
+          "stav: zlé typy, riadiace znaky a rozsahy sa nahradia bezpečnými hodnotami")
+    let ok = TranslateStatus.from(["state": "ready", "model": "translategemma:12b", "installed": ["translategemma:12b"], "ram": 17_179_869_184.0,
+                                   "recommended": "translategemma:12b", "catalog": [["id": "translategemma:12b", "label": "TranslateGemma 12B", "tier": "recommended", "note": "x", "installed_as": "translategemma:12b", "disk": 8_100_000_000, "ram": 17_179_869_184]]])
+    check(ok.isReady && ok.pullName == "translategemma:12b" && ok.catalogModels.count == 1 && ok.hardwareLine.contains("TranslateGemma 12B")
+          && TranslateStatus().pullName == "translategemma:12b" && TranslateStatus.from(["recommended": "translategemma:4b"]).pullName == "translategemma:4b", "stav: pripravené, odporúčaný model, názov na stiahnutie")
+    check(TranslateEvent.from("progress", ["path": "/a", "done": 99, "total": 10, "percent": 500, "eta": -3, "last": "a\u{0}b"]) == .progress(path: "/a", done: 10, total: 10, percent: 99, eta: nil, last: "ab"),
+          "udalosť progress: hotové najviac celkom, percentá do 99, záporný odhad sa zahodí")
+    check(TranslateEvent.from("progress", ["done": true, "total": "x"]) == .progress(path: "", done: 0, total: 0, percent: 0, eta: nil, last: ""), "udalosť progress: zlé typy")
+    check(TranslateEvent.from("failed", ["path": "/a", "cancelled": 1, "message": "x", "saved": ["done": 5, "total": 5]]) == .failed(path: "/a", cancelled: false, message: "x", saved: nil, isPartial: false),
+          "udalosť failed: uložený stav musí byť čiastočný, cancelled len ako bool")
+    check(TranslateEvent.from("failed", ["cancelled": true, "saved": ["done": 2, "total": 9]]) == .failed(path: "", cancelled: true, message: "", saved: (2, 9), isPartial: false), "udalosť failed: zrušené s uloženým stavom")
+    check(TranslateEvent.from("partial", ["path": "/a", "output": "/a (sk, čiastočný).txt", "done": 2, "total": 5]) == .partial(path: "/a", output: "/a (sk, čiastočný).txt", done: 2, total: 5)
+          && TranslateEvent.from("failed", ["path": "/a", "message": "m", "partial": true]) == .failed(path: "/a", cancelled: false, message: "m", saved: nil, isPartial: true),
+          "udalosti partial a failed pri ukladaní doterajšieho prekladu")
+    check(TranslateEvent.from("finished", ["path": "/a", "output": "/a (sk).txt", "warning": "w\u{7}"]) == .finished(path: "/a", output: "/a (sk).txt", warning: "w"), "udalosť finished")
+    check(TranslateEvent.from("saved", ["path": "/a", "target": "sk", "done": 3, "total": 8]) == .saved(path: "/a", target: "sk", done: 3, total: 8, tag: 0)
+          && TranslateEvent.from("mystery", [:]) == nil && TranslateEvent.from("error", ["message": "m"]) == .error("m"), "udalosti saved, error a neznáma")
+    check(Translate.progressNote(percent: 42, eta: 200, last: "  veta   s\nmedzerami ") == "42 % · " + L("zostáva ~\(Translate.etaText(200))") + " · veta s medzerami"
+          && Translate.progressNote(percent: 1, eta: nil, last: "") == "1 %" && Translate.etaText(0) == "1 s" && Translate.etaText(90) == "2 min" && Translate.etaText(7500) == "2 h 5 min", "text priebehu a odhadu")
+    let opts = TranslateOptions(target: "sk", source: "en", tone: "formal", model: "m:1", resume: true, resumable: ["/a"])
+    let ra = opts.request(path: "/a"), rb = opts.request(path: "/b")
+    check((ra["cmd"] as? String) == "start" && (ra["resume"] as? Bool) == true && (rb["resume"] as? Bool) == false && (ra["source"] as? String) == "en"
+          && (ra["tone"] as? String) == "formal" && (ra["state_dir"] as? String) == Translate.stateBase && TranslateOptions(target: "en", model: "m").request(path: "/a")["tone"] == nil,
+          "požiadavka start: pokračovanie len pre súbory s uloženým stavom, voliteľné polia")
+    check(CastClient.encode(ra) != nil, "požiadavka sa dá zakódovať do JSON riadku")
+
+    guard let python = TerminalCommand.python() else {
+        print("preskočené: bez Pythonu 3 sa nedá skúsiť jadro ani falošný motor")
+        exit(failed == 0 ? 0 : 1)
+    }
+    // Zhoda zoznamov s jadrom v Pythone (linux/rsc_translate.py) a skutočný rscc translate-serve.
+    var root = ProcessInfo.processInfo.environment["RSC_ROOT"] ?? ""
+    if root.isEmpty || !fm.fileExists(atPath: root + "/linux/rscc.py") {
+        root = URL(fileURLWithPath: CommandLine.arguments[0]).standardizedFileURL.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
+    }
+    if !fm.fileExists(atPath: root + "/linux/rscc.py") { root = fm.currentDirectoryPath }
+    let linux = root + "/linux"
+    if fm.fileExists(atPath: linux + "/rscc.py") {
+        let probe = Process()
+        probe.executableURL = URL(fileURLWithPath: python)
+        probe.arguments = ["-I", "-c", "import sys, json; sys.path.insert(0, sys.argv[1]); import rsc_translate as r; print(json.dumps({'l': r.LANGUAGES, 'e': sorted(r.EXTENSIONS)}))", linux]
+        let pipe = Pipe()
+        probe.standardOutput = pipe
+        probe.standardError = FileHandle.nullDevice
+        try? probe.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        probe.waitUntilExit()
+        let info = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let pyLanguages = info?["l"] as? [String: String] ?? [:]
+        let pyExtensions = Set(((info?["e"] as? [String]) ?? []).map { String($0.dropFirst()) })
+        check(!pyLanguages.isEmpty && Dictionary(uniqueKeysWithValues: Translate.languages.map { ($0.code, $0.name) }) == pyLanguages,
+              "zoznam jazykov v appke sa zhoduje s jadrom (linux/rsc_translate.py)")
+        check(!pyExtensions.isEmpty && Translate.extensions == pyExtensions, "zoznam prípon v appke sa zhoduje s jadrom")
+
+        // Skutočný rscc translate-serve: stav (podľa toho, či Ollama beží), zlé požiadavky, uložený stav bez súboru.
+        let file = base + "/real.txt"
+        try? "Ahoj\n".write(toFile: file, atomically: true, encoding: .utf8)
+        if let c = TranslateConnection(arguments: [linux + "/rscc.py", "translate-serve"], executable: python) {
+            var events: [TranslateEvent] = []
+            c.onEvent = { events.append($0) }
+            do { try c.launch() } catch { check(false, "rscc translate-serve sa nespustil \(error)") }
+            c.send(["cmd": "status"])
+            spin(25) { events.contains { if case .status = $0 { return true } else { return false } } }
+            var gotStatus: TranslateStatus?
+            for case .status(let s) in events { gotStatus = s }
+            check(gotStatus.map { ["not_running", "missing", "ready"].contains($0.state) && !$0.catalog.isEmpty } == true && gotStatus?.catalog.count == 4,
+                  "rscc translate-serve: udalosť status s katalógom modelov (\(gotStatus?.state ?? "žiadna"))")
+            events.removeAll()
+            c.send(["cmd": "bogus"])
+            c.send(["cmd": "start", "path": "relative.txt", "target": "sk"])
+            c.send(["cmd": "start", "path": file, "target": "klingon"])
+            c.send(["cmd": "start", "path": base, "target": "sk"])
+            spin(10) { events.count >= 4 }
+            check(events.count == 4 && events.allSatisfy { if case .error = $0 { return true } else { return false } }, "rscc translate-serve: zlé požiadavky dajú udalosť error")
+            events.removeAll()
+            c.send(["cmd": "saved", "path": file, "target": "sk", "state_dir": base + "/state", "tag": 7])
+            spin(10) { !events.isEmpty }
+            check(events.first == .saved(path: file, target: "sk", done: 0, total: 0, tag: 7), "rscc translate-serve: bez uloženého stavu saved = 0")
+            check(!fm.fileExists(atPath: base + "/real (sk).txt"), "nič sa nepreložilo bez požiadavky")
+            // Priečinok so stavmi, ktorý je odkaz, sa odmietne (nikdy sa doň nezapisuje).
+            let evil = base + "/evil", target = base + "/elsewhere"
+            try? fm.createDirectory(atPath: evil, withIntermediateDirectories: true)
+            try? fm.createDirectory(atPath: target, withIntermediateDirectories: true)
+            try? fm.createSymbolicLink(atPath: evil + "/translate", withDestinationPath: target)
+            events.removeAll()
+            c.send(["cmd": "saved", "path": file, "target": "sk", "state_dir": evil, "tag": 1])
+            spin(10) { events.count >= 2 }
+            check(events.contains { if case .error = $0 { return true } else { return false } } && events.contains(.saved(path: file, target: "sk", done: 0, total: 0, tag: 1))
+                  && ((try? fm.contentsOfDirectory(atPath: target)) ?? ["x"]).isEmpty, "rscc translate-serve: odkaz namiesto priečinka so stavmi sa odmietne")
+            c.close()
+            spin(3) { !c.isRunning }
+            check(!c.isRunning, "rscc translate-serve skončí po quit")
+        } else { check(false, "TranslateConnection sa nevytvorila") }
+    } else {
+        print("preskočené: linux/rscc.py sa nenašiel (RSC_ROOT)")
+    }
+
+    // Falošný motor: fronta, priebeh, výsledok, Stop bežiaceho aj čakajúceho súboru.
+    let log = base + "/requests.log"
+    let script = base + "/fake_translate.py"
+    let fake = """
+    import sys, json, time
+    def out(o):
+        sys.stdout.write(json.dumps(o) + "\\n"); sys.stdout.flush()
+    log = open(sys.argv[1], "a")
+    req_path = ""
+    for line in sys.stdin:
+        log.write(line); log.flush()
+        req = json.loads(line)
+        cmd = req.get("cmd")
+        if cmd == "start":
+            p = req["path"]
+            req_path = p
+            if p.endswith("quick.txt"):
+                out({"event": "progress", "path": p, "done": 1, "total": 2, "percent": 50, "eta": 5, "last": "pol"})
+                out({"event": "finished", "path": p, "output": p + ".out", "warning": "pozor"})
+            else:
+                out({"event": "progress", "path": p, "done": 1, "total": 4, "percent": 25, "eta": None, "last": "prvá veta"})
+        elif cmd == "stop":
+            out({"event": "failed", "path": req_path, "cancelled": True, "message": "Zrušené.", "saved": {"done": 1, "total": 4}})
+        elif cmd == "quit":
+            break
+    """
+    try? fake.write(toFile: script, atomically: true, encoding: .utf8)
+    TranslateConnection.testCommand = (python, ["-I", script, log])
+    defer { TranslateConnection.testCommand = nil }
+    var made: [[String]] = []
+    let controller = TranslateController.shared
+    let before = ShredTasks.all.count
+    controller.enqueue(paths: [base + "/quick.txt", base + "/slow.txt", base + "/third.txt"],
+                       options: TranslateOptions(target: "sk", source: nil, tone: nil, model: "translategemma:4b")) { made.append($0) }
+    let tasks = Array(ShredTasks.all.dropFirst(before))
+    check(tasks.count == 3 && tasks.allSatisfy { $0.isMedia && $0.isQuick } && tasks[0].title == L("Prekladám: „quick.txt“"), "fronta: jeden riadok v Prenosoch na súbor")
+    spin(15) { if case .succeeded = tasks[0].state { return tasks[1].note.hasPrefix("25 %") } else { return false } }
+    if case .succeeded = tasks[0].state {
+        check(tasks[0].done == 100 && (tasks[0].resultText ?? "").hasPrefix(L("Preložené: quick.txt.out")) && (tasks[0].resultText ?? "").contains("pozor") && made == [[base + "/quick.txt.out"]],
+              "prvý súbor: výsledok, varovanie a zoznam vzniknutých súborov")
+    } else { check(false, "prvý súbor sa nedokončil: \(tasks[0].statusText)") }
+    check(tasks[1].isActive && tasks[1].note.hasPrefix("25 %") && tasks[1].done == 25 && tasks[2].isActive && tasks[2].note == L("Čaká na rad…"),
+          "druhý súbor beží s priebehom, tretí čaká na rad (jeden naraz)")
+    tasks[2].cancel()
+    spin(5) { !tasks[2].isActive }
+    check({ if case .cancelled = tasks[2].state { return true } else { return false } }() && tasks[1].isActive, "Stop čakajúceho súboru: zruší sa bez spustenia, bežiaci ide ďalej")
+    tasks[1].cancel()
+    spin(10) { !tasks[1].isActive }
+    check({ if case .cancelled = tasks[1].state { return true } else { return false } }()
+          && tasks[1].statusText == L("Zrušené – rozpracovaný preklad sa uložil (1 z 4). Môžete v ňom pokračovať."), "Stop bežiaceho súboru: motor uloží stav a riadok to povie")
+    spin(3) { false }
+    let requests = ((try? String(contentsOfFile: log, encoding: .utf8)) ?? "").split(separator: "\n").compactMap { try? JSONSerialization.jsonObject(with: Data($0.utf8)) as? [String: Any] }
+    let starts = requests.filter { ($0["cmd"] as? String) == "start" }
+    check(starts.count == 2 && (starts[0]["path"] as? String) == base + "/quick.txt" && (starts[1]["path"] as? String) == base + "/slow.txt"
+          && starts.allSatisfy { ($0["model"] as? String) == "translategemma:4b" && ($0["target"] as? String) == "sk" && ($0["resume"] as? Bool) == false }, "motor dostal požiadavky start len pre 2 súbory (tretí sa nikdy nespustil)")
+    ShredTasks.removeFinished()
+    exit(failed == 0 ? 0 : 1)
+}
 // Posielanie do TV: klient protokolu JSON riadkov proti falošnému podprocesu, výber a príprava položiek: --cast-selftest
 if (modeFlag("--cast-selftest") != nil) {
     _ = NSApplication.shared

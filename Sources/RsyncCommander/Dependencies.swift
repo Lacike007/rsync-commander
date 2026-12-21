@@ -99,14 +99,44 @@ enum Dependencies {
             Tool(name: "MKVToolNix", purpose: L("rýchla akcia Zvukové stopy a titulky… (GPL, appka ho nepribaľuje, iba volá)"),
                  found: MKV.tool("mkvmerge").flatMap { _ in MKV.tool("mkvextract") }, warning: nil, hint: "brew install mkvtoolnix",
                  path: MKV.tool("mkvmerge")),
+            // Ollama a model sú dve veci: program (appka ho nepribaľuje ani neinštaluje) a prekladový model.
+            translateOllamaTool(brew: brew),
+            translateModelTool(),
             Tool(name: "Homebrew", purpose: L("inštalácia chýbajúcich nástrojov príkazom brew"),
                  found: brew, warning: nil, hint: "https://brew.sh"),
         ]
     }
 
+    private static func translateOllamaTool(brew: String?) -> Tool {
+        let purpose = L("program, v ktorom beží prekladový model (rýchla akcia Preložiť…; všetko ostáva na tomto počítači)")
+        let program = firstExecutable(["ollama"]) ?? (FileManager.default.fileExists(atPath: "/Applications/Ollama.app") ? "/Applications/Ollama.app" : nil)
+        let hint = (brew != nil ? "brew install ollama" : "https://ollama.com") + " · " + L("potom ho spustite: ollama serve (alebo aplikácia Ollama)")
+        guard let status = TranslateController.shared.statusPeek() else {
+            return Tool(name: "Ollama", purpose: purpose, found: L("zisťujem…"), warning: nil, hint: hint)   // zistí sa na pozadí
+        }
+        let running = status.state != "not_running"
+        let found: String? = program.map { $0 + " · " + (running ? L("beží") : L("nebeží")) } ?? (running ? L("beží na tomto počítači") : nil)
+        return Tool(name: "Ollama", purpose: purpose, found: found,
+                    warning: found != nil && !running ? L("nebeží – spustite ju: ollama serve") : nil, hint: hint)
+    }
+
+    private static func translateModelTool() -> Tool {
+        let name = L("Prekladový model")
+        guard let status = TranslateController.shared.statusPeek() else {
+            return Tool(name: name, purpose: L("preklad súborov bez internetu; zisťujem…"), found: L("zisťujem…"), warning: nil, hint: "")
+        }
+        let models = status.catalogModels
+        let found = models.isEmpty ? (status.installed.isEmpty ? nil : status.installed.prefix(3).joined(separator: ", "))
+            : models.compactMap { $0.installedAs }.joined(separator: ", ")
+        let weak = models.count == 1 && models[0].tier == "lowest" ? Translate.localizedNote(models[0].note) : nil
+        return Tool(name: name, purpose: L("preklad súborov bez internetu; \(status.hardwareLine)"), found: found, warning: weak,
+                    hint: "ollama pull " + status.pullName)
+    }
+
     /// Okno s prehľadom. Zobrazí sa hneď; verzie a správca balíkov sa dočítajú na pozadí a riadky sa doplnia.
-    /// „Skontrolovať znova“ ho otvorí nanovo s čerstvým stavom.
+    /// „Skontrolovať znova“ ho otvorí nanovo s čerstvým stavom (Ollama a model sa najprv zistia nanovo).
     static func show() {
+        _ = TranslateController.shared.statusPeek()   // stav Ollamy sa obnoví na pozadí
         let base = baseTools()
         let alert = NSAlert()
         alert.messageText = L("Pomocné nástroje")
@@ -133,7 +163,8 @@ enum Dependencies {
         closed = true
         withExtendedLifetime(handlers) {}
         if answer == .alertSecondButtonReturn {
-            DispatchQueue.main.async { show() }
+            // Ollama a model sa zisťujú podprocesom: najprv čerstvý stav, potom nové okno.
+            TranslateController.shared.refresh(force: true) { _ in show() }
         }
     }
 
@@ -214,7 +245,7 @@ enum Dependencies {
         defaults.set(true, forKey: "dependenciesShown")
         // Homebrew samotný nie je dôvod – stačí, keď chýba nástroj, ktorý appka využije.
         toolsInBackground { list in
-            if list.contains(where: { !$0.isFine && $0.name != "Homebrew" }) { show() }
+            if list.contains(where: { !$0.isFine && $0.name != "Homebrew" && $0.name != "Ollama" && $0.name != L("Prekladový model") }) { show() }
         }
     }
 }

@@ -95,6 +95,8 @@ EN_TEXTS = {
     "Slovník: riadok %d je príliš dlhý (najviac %d znakov na stranu).": "Glossary: line %d is too long (at most %d characters per side).",
     "Slovník: najviac %d položiek.": "Glossary: at most %d entries.",
     "Slovník je príliš veľký.": "The glossary is too large.",
+    "Priečinok pre rozpracované preklady nie je bezpečný: %s": "The folder for partial translations is not safe: %s",
+    "Zatiaľ nie je nič preložené.": "Nothing has been translated yet.",
 }
 
 HOST = "127.0.0.1"
@@ -1098,12 +1100,65 @@ def load_glossary(path: str) -> dict[str, str]:
         raise TranslateError(T("Slovník nie je text v UTF-8.")) from None
 
 
-def output_name(path: str, code: str) -> tuple[str, str, str]:
-    """(priečinok, základ mena, prípona): „zmluva“ + sk → „zmluva (sk)“ + „.docx“."""
+PARTIAL_WORD = "čiastočný"   # súčasť mena čiastočného výsledku: „zmluva (sk, čiastočný).docx“
+
+
+def output_name(path: str, code: str, partial: bool = False) -> tuple[str, str, str]:
+    """(priečinok, základ mena, prípona): „zmluva“ + sk → „zmluva (sk)“ + „.docx“; čiastočný: „zmluva (sk, čiastočný)“."""
     folder, name = os.path.split(os.path.abspath(path))
     stem, ext = os.path.splitext(name)
     stem = stem[:150]
-    return folder, f"{stem} ({re.sub(r'[^a-z0-9-]', '', code)})", ext[1:]
+    mark = f", {PARTIAL_WORD}" if partial else ""
+    return folder, f"{stem} ({re.sub(r'[^a-z0-9-]', '', code)}{mark})", ext[1:]
+
+
+SAVE_EVERY = 5.0      # stav sa uloží najneskôr po takto dlhej pauze, aj keď je zápis drahý
+STALE_AGE = 600.0    # zvyšky po zabitom jadre sa mažú, až keď sú takto staré (iný beh môže práve zapisovať)
+_LEFTOVER_PART = re.compile(r"^\.rsc-translate-[A-Za-z0-9_]{1,16}\.part$")
+_LEFTOVER_STATE = re.compile(r"^\.rsc-translate-state-[A-Za-z0-9_]{1,16}$")
+
+
+def state_path(base: str, source: str, code: str) -> str:
+    """Súbor s rozpracovaným prekladom: <base>/translate/<hash cesty zdroja>-<jazyk>.json (rovnako pre okná aj rscc)."""
+    key = hashlib.sha256(os.path.abspath(source).encode("utf-8", "surrogateescape")).hexdigest()[:32]
+    return os.path.join(base, "translate", f"{key}-{re.sub(r'[^a-z0-9-]', '', code)}.json")
+
+
+def prepare_state_folder(folder: str) -> None:
+    """Priečinok so stavmi musí byť skutočný priečinok (nie odkaz) tohto používateľa; práva sa sprísnia na 0700. Inak TranslateError."""
+    try:
+        try:
+            info = os.lstat(folder)
+        except FileNotFoundError:
+            os.makedirs(os.path.dirname(folder), exist_ok=True)
+            os.mkdir(folder, 0o700)
+            info = os.lstat(folder)
+        if not stat.S_ISDIR(info.st_mode):
+            raise OSError("not a directory")
+        if hasattr(os, "getuid") and info.st_uid != os.getuid():
+            raise OSError("foreign owner")
+        if hasattr(os, "getuid") and info.st_mode & 0o077:
+            os.chmod(folder, 0o700)
+    except OSError:
+        raise TranslateError(T("Priečinok pre rozpracované preklady nie je bezpečný: %s") % folder) from None
+
+
+def clean_leftovers(source_folder: str, state_folder: str | None) -> None:
+    """Zmaže zvyšky po násilne ukončenom jadre: skryté .rsc-translate-*.part vo priečinku prekladaného súboru a
+    .rsc-translate-state-* v priečinku stavov. Len obyčajné súbory (nie odkazy) presného tvaru mena a starší než STALE_AGE."""
+    now = time.time()
+    for folder, pattern in ((source_folder, _LEFTOVER_PART), (state_folder, _LEFTOVER_STATE)):
+        if not folder:
+            continue
+        with contextlib.suppress(OSError):
+            for name in os.listdir(folder):
+                if not pattern.match(name):
+                    continue
+                path = os.path.join(folder, name)
+                with contextlib.suppress(OSError):
+                    info = os.lstat(path)
+                    if stat.S_ISREG(info.st_mode) and now - info.st_mtime > STALE_AGE:
+                        os.remove(path)
 
 
 class Job:
@@ -1112,8 +1167,11 @@ class Job:
 
     def __init__(self, path: str, target: str, source_lang: str | None = None, tone: str | None = None,
                  model: str | None = None, client: Ollama | None = None, limits: Limits | None = None,
-                 state: dict | None = None, glossary: dict | None = None) -> None:
+                 state: dict | None = None, glossary: dict | None = None, autosave: str | None = None) -> None:
         self.path = os.path.abspath(path)
+        self.autosave = autosave    # cesta súboru so stavom: po každej hotovej požiadavke sa stav uloží (atómovo)
+        self._saved_at = 0.0
+        self._save_cost = 0.0
         self.client = client or Ollama()
         self.limits = limits or Limits()
         if state is not None:
@@ -1233,6 +1291,26 @@ class Job:
         rest = sum(len(t) for t, d in zip(self.state["segments"], self.state["translations"]) if d is None)
         return rest / (self._run_chars / self._run_secs)
 
+    def save_now(self) -> bool:
+        """Uloží stav (ak je cieľ nastavený a niečo je hotové); najviac čas jednej požiadavky sa môže stratiť."""
+        if not self.autosave or self.done == 0:
+            return False
+        began = time.monotonic()
+        try:
+            save_state(self.state, self.autosave)
+        except (OSError, ValueError, TypeError):
+            return False
+        self._saved_at = time.monotonic()
+        self._save_cost = self._saved_at - began
+        return True
+
+    def _autosave(self, elapsed: float) -> None:
+        """Po každej hotovej požiadavke (trvala `elapsed`). Pri veľmi veľkom dokumente, kde zápis stavu trvá dlhšie než polovica
+        požiadavky, sa zápis vynechá, no najneskôr po SAVE_EVERY sekundách sa uloží vždy."""
+        now = time.monotonic()
+        if self.autosave and (elapsed >= self._save_cost * 2 or now - self._saved_at >= SAVE_EVERY):
+            self.save_now()
+
     def _check_unchanged(self) -> None:
         self.warning = None
         judged = [(s, t) for s, t in zip(self.state["segments"], self.state["translations"])
@@ -1245,6 +1323,9 @@ class Job:
         """Preloží zvyšné úseky a uloží nový súbor vedľa originálu; vráti jeho cestu. Pri zrušení či chybe nezostane nič pod
         konečným menom a hotové úseky ostanú v self.state."""
         cancel = cancel or threading.Event()
+        if self.autosave:
+            prepare_state_folder(os.path.dirname(self.autosave))
+            clean_leftovers(os.path.dirname(self.path), os.path.dirname(self.autosave))
         if not self.state["model"]:
             self.state["model"] = status(self.client)["model"]
             if not self.state["model"]:
@@ -1277,6 +1358,7 @@ class Job:
                 self._run_chars += len(self.state["segments"][i + k])
                 self._run_count += 1
             i += size
+            self._autosave(time.monotonic() - began)
             if progress:
                 progress(self.done, self.total, results[-1])
         self._check_unchanged()
@@ -1286,15 +1368,25 @@ class Job:
             raise SourceChanged(T("Zdrojový súbor sa zmenil, preklad sa nedá obnoviť ani dokončiť."))
         return self._write(cancel)
 
-    def _write(self, cancel) -> str:
-        folder, base, ext = output_name(self.path, self.code)
+    def save_partial(self, cancel: threading.Event | None = None) -> str:
+        """Zapíše doterajší preklad ako skutočný súbor vedľa originálu („zmluva (sk, čiastočný).docx“): preložené úseky sú
+        preložené, ostatné ostanú v pôvodnom jazyku. Stav sa nemení a nič sa neprepíše (voľné meno), takže sa dá pokračovať."""
+        if self.done == 0:
+            raise TranslateError(T("Zatiaľ nie je nič preložené."))
+        if hash_file(self.path) != self.digest:
+            raise SourceChanged(T("Zdrojový súbor sa zmenil, preklad sa nedá obnoviť ani dokončiť."))
+        return self._write(cancel or threading.Event(), partial=True)
+
+    def _write(self, cancel, partial: bool = False) -> str:
+        folder, base, ext = output_name(self.path, self.code, partial)
         try:
             handle, temp = tempfile.mkstemp(prefix=".rsc-translate-", suffix=".part", dir=folder)
         except OSError:
             raise TranslateError(T("Súbor sa nepodarilo uložiť do „%s“.") % folder) from None
         try:
             with os.fdopen(handle, "wb") as out:
-                self.doc.render(self.state["translations"], out, cancel)
+                texts = [t if t is not None else src for src, t in zip(self.state["segments"], self.state["translations"])]
+                self.doc.render(texts, out, cancel)
             with contextlib.suppress(OSError):
                 os.chmod(temp, stat.S_IMODE(os.stat(self.path).st_mode) & 0o666 | 0o600)
             return rsc_pdf.place_free(temp, folder, base, ext)
@@ -1340,7 +1432,7 @@ def save_state(state: dict, path: str) -> None:
 def load_state(path: str, source_path: str | None = None) -> dict:
     """Načíta uložený stav; so source_path overí, že sa zdroj nezmenil (inak SourceChanged)."""
     try:
-        if os.path.getsize(path) > 512 << 20:
+        if os.path.getsize(path) > 64 << 20:
             raise ValueError
         with open(path, encoding="utf-8") as handle:
             state = json.load(handle)

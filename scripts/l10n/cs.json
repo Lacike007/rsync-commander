@@ -2656,5 +2656,19 @@
  "Aktualizácia zlyhala.": "Aktualizace selhala.",
  "zisťujem verziu…": "zjišťuji verzi…",
  "Prebieha záloha Time Machine": "Probíhá záloha Time Machine",
- "Time Machine: zisťujem…": "Time Machine: zjišťuji…"
+ "Time Machine: zisťujem…": "Time Machine: zjišťuji…",
+ "Jadro prekladu skončilo bez odpovede.": "Jádro překladu skončilo bez odpovědi.",
+ "Jadro prekladu sa nepodarilo spustiť: ": "Jádro překladu se nepodařilo spustit: ",
+ "Jadro prekladu skončilo bez výsledku.": "Jádro překladu skončilo bez výsledku.",
+ "Pokračovanie používa pôvodné voľby (jazyky, tón, model).": "Pokračování používá původní volby (jazyky, tón, model).",
+ "odporúčaný": "doporučený",
+ "potom ho spustite: ollama serve (alebo aplikácia Ollama)": "pak ji spusťte: ollama serve (nebo aplikace Ollama)",
+ "nebeží – spustite ju: ollama serve": "neběží – spusťte ji: ollama serve",
+ "preklad súborov bez internetu; zisťujem…": "překlad souborů bez internetu; zjišťuji…",
+ "(prekladač sa nedá spustiť)": "(překladač nelze spustit)",
+ "(prekladač sa nedá spustiť: chýba súčasť aplikácie)": "(překladač nelze spustit: chybí součást aplikace)",
+ "(prekladač sa nedá spustiť: chýba Python)": "(překladač nelze spustit: chybí Python)",
+ "Uložiť doterajší preklad…": "Uložit dosavadní překlad…",
+ "Uložený doterajší preklad: %@": "Dosavadní překlad uložen: %@",
+ "Uložený doterajší preklad:": "Dosavadní překlad uložen:"
 }

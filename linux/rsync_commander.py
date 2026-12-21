@@ -350,6 +350,9 @@ EN = {
     "zvukové stopy a titulky v MKV (rýchla akcia Zvukové stopy a titulky…)": "audio tracks and subtitles in MKV (the Audio Tracks and Subtitles… quick action)",
     "Nainštalovať MKVToolNix": "Install MKVToolNix",
     # Preložiť… (offline preklad súborov cez Ollamu)
+    "Uložiť doterajší preklad…": "Save Translation So Far…",
+    "Uložený doterajší preklad: %s": "Saved the translation so far: %s",
+    "Uložený doterajší preklad:": "Saved the translation so far:",
     "Preložiť…": "Translate…",
     "Preložiť (%d)…": "Translate (%d)…",
     "(treba Ollamu a model)": "(needs Ollama and a model)",
@@ -6918,6 +6921,19 @@ class Pane(QWidget):
     def translate_install_help(self) -> None:
         translate_status_async(self, lambda status: TranslateInstallDialog(self, status).exec())
 
+    def save_partial_translation(self, path: str, code: str) -> None:
+        """„Uložiť doterajší preklad…“: z uloženého stavu vznikne súbor „… (sk, čiastočný).…“ vedľa originálu; stav ostáva."""
+        def done(value) -> None:
+            if isinstance(value, Exception):
+                plain_warning(self.window_ref, T("Preklad súborov"), str(value) if isinstance(value, rsc_translate.TranslateError) else f"{type(value).__name__}: {value}")
+                return
+            if self.path == os.path.dirname(os.path.abspath(path)):
+                self.pending_select = {os.path.basename(value)}
+                self.load()
+            self.footer.setText(T("Uložený doterajší preklad: %s") % os.path.basename(value))
+            self.flash_timer.start(12000)
+        run_in_thread(self, lambda: translate_partial(path, code), done)
+
     def run_translate(self, paths: list[str], options: dict) -> None:
         """Jeden riadok v Prenosoch na súbor; súbory sa prekladajú po jednom (každý čaká na predchádzajúci). Po chybe sa zvyšok
         dávky preskočí (zlyhala by rovnako); Stop zruší len ten jeden súbor."""
@@ -6956,6 +6972,11 @@ class Pane(QWidget):
                     self.flash_timer.start(12000)
                 elif not result.get("cancelled"):
                     plain_warning(self.window_ref, T("Preklad súborov"), result.get("error") or "?")
+                if result.get("resumable"):   # zastavený alebo zlyhaný preklad s uloženým stavom: dá sa uložiť doterajší výsledok
+                    task.extra_action = (T("Uložiť doterajší preklad…"), lambda p=path, c=result["resumable"]: self.save_partial_translation(p, c))
+                    transfers_changed = getattr(self.window_ref.transfers, "changed", None)
+                    if transfers_changed is not None:
+                        transfers_changed.emit()
             try:
                 start_media_task(self.window_ref, T("Prekladám: „%s“") % os.path.basename(path), work, finish, folder)
             except Exception:
@@ -10101,6 +10122,7 @@ class MediaTask:
         self.errors: list[str] = []
         self.warnings: list[str] = []
         self.cancel_event = threading.Event()
+        self.extra_action: tuple[str, object] | None = None   # (text, funkcia): tlačidlo v riadku po skončení (napr. Uložiť doterajší preklad…)
         self.thread: threading.Thread | None = None
         self.folder = ""   # priečinok, v ktorom úloha pracuje (vysunutie disku s ním počká)
         self.real_folders: list[str] = []   # jeho skutočná cesta; zisťuje sa vo vlákne úlohy (mŕtvy sieťový disk by zmrazil okno)
@@ -10895,6 +10917,10 @@ class TransfersWindow(QDialog):
         stop = QToolButton()
         stop.setAutoRaise(True)
         stop.clicked.connect(lambda _=False, t=task: self._stop_shred(t))
+        extra = QPushButton()
+        extra.setFlat(True)
+        extra.setVisible(False)
+        extra.clicked.connect(lambda _=False, t=task: (getattr(t, "extra_action", None) or (None, lambda: None))[1]())
         progress = QProgressBar()
         progress.setTextVisible(False)
         progress.setMaximumHeight(6)
@@ -10905,6 +10931,7 @@ class TransfersWindow(QDialog):
         status.setStyleSheet("color: palette(placeholder-text)")
         top = QHBoxLayout()
         top.addWidget(title, 1)
+        top.addWidget(extra)
         top.addWidget(stop)
         column = QVBoxLayout(widget)
         column.setContentsMargins(12, 8, 12, 8)
@@ -10912,7 +10939,7 @@ class TransfersWindow(QDialog):
         column.addLayout(top)
         column.addWidget(progress)
         column.addWidget(status)
-        return widget, {"stop": stop, "progress": progress, "status": status, "row": widget}
+        return widget, {"stop": stop, "extra": extra, "progress": progress, "status": status, "row": widget}
 
     def _update_shred(self, task: ShredTask, parts: dict) -> None:
         active = task.active
@@ -10925,6 +10952,10 @@ class TransfersWindow(QDialog):
         parts["progress"].setVisible(active)
         parts["progress"].setValue(task.percent)
         parts["status"].setText(task.status_text())
+        action = None if active else getattr(task, "extra_action", None)
+        parts["extra"].setVisible(bool(action))
+        if action:
+            parts["extra"].setText(action[0])
 
     def _stop_shred(self, task) -> None:
         if task.active:
@@ -21599,6 +21630,15 @@ def translate_saved(source: str, code: str) -> dict | None:
     return state if state.get("target") == code and 0 < done < len(state["translations"]) else None
 
 
+def translate_partial(path: str, code: str) -> str:
+    """Uloží doterajší preklad súboru do jazyka `code` ako „… (sk, čiastočný).…“ (vo vlákne; stav ostáva, dá sa pokračovať)."""
+    engine = rsc_translate
+    state_file = translate_state_path(path, code)
+    engine.prepare_state_folder(str(state_file.parent))
+    state = engine.load_state(str(state_file), path)
+    return engine.Job(path, code, state=state).save_partial()
+
+
 def translate_eta_text(seconds: float) -> str:
     seconds = int(seconds)
     if seconds < 60:
@@ -21617,9 +21657,10 @@ def translate_one(path: str, options: dict, report, cancel) -> dict:
     try:
         code = engine.normalize_language(options["target"])[0]
         state_file = translate_state_path(path, code)
+        engine.prepare_state_folder(str(state_file.parent))
         state = engine.load_state(str(state_file), path) if options.get("resume") else None
         job = engine.Job(path, options["target"], options.get("source"), options.get("tone"), options.get("model"),
-                         glossary=options.get("glossary"), state=state)
+                         glossary=options.get("glossary"), state=state, autosave=str(state_file))   # stav sa ukladá po každej požiadavke
 
         def progress(done: int, total: int, last: str) -> None:
             percent = min(99, done * 100 // max(1, total))
@@ -21639,14 +21680,15 @@ def translate_one(path: str, options: dict, report, cancel) -> dict:
                 state_file.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
                 engine.save_state(job.state, str(state_file))
                 saved = T("Rozpracovaný preklad sa uložil (%d z %d).") % (job.done, job.total)
-            except (OSError, ValueError, TypeError):
+            except (OSError, ValueError, TypeError, engine.TranslateError):
                 saved = ""
         if cancelled:
-            return {"ok": False, "cancelled": True, "paths": [], "warnings": [], "error": "",
+            return {"ok": False, "cancelled": True, "paths": [], "warnings": [], "error": "", "resumable": job.code if saved else "",
                     "text": (T("Zrušené – rozpracovaný preklad sa uložil (%d z %d). Môžete v ňom pokračovať.") % (job.done, job.total)
                              if saved else T("Zrušené – nedokončený súbor sa zmazal"))}
         message = str(problem) if isinstance(problem, engine.TranslateError) else f"{type(problem).__name__}: {problem}"
-        return {"ok": False, "cancelled": False, "paths": [], "warnings": [], "error": message + (" " + saved if saved else "")}
+        return {"ok": False, "cancelled": False, "paths": [], "warnings": [], "error": message + (" " + saved if saved else ""),
+                "resumable": job.code if saved else ""}
     with contextlib.suppress(OSError):
         os.remove(state_file)
     warnings = [job.warning] if job.warning else []
@@ -21805,6 +21847,10 @@ class TranslateDialog(QDialog):
         self.resume_note.setStyleSheet("color: palette(mid);")
         self.resume_note.setWordWrap(True)
         resume_layout.addWidget(self.resume_note)
+        self.partial_button = QPushButton(T("Uložiť doterajší preklad…"))
+        self.partial_button.setAutoDefault(False)
+        self.partial_button.clicked.connect(self.save_partial)
+        resume_layout.addWidget(self.partial_button, 0, Qt.AlignmentFlag.AlignLeft)
         layout.addWidget(self.resume_box)
         self.check_label = QLabel(T("Kontrolujem uložený preklad…"))
         self.check_label.setStyleSheet("color: palette(mid);")
@@ -21914,6 +21960,28 @@ class TranslateDialog(QDialog):
             else:
                 self.resume_yes.setText(T("Pokračovať v rozpracovaných prekladoch (%d súborov)") % len(self.saved))
             self.resume_yes.setChecked(True)
+
+    def save_partial(self) -> None:
+        """Uloží doterajší preklad každého rozpracovaného súboru ako „… (sk, čiastočný).…“; stav ostáva (Pokračovať ďalej funguje)."""
+        code = self.target.currentData()
+        paths = list(self.saved)
+        self.partial_button.setEnabled(False)
+
+        def work() -> list:
+            made = []
+            for path in paths:
+                try:
+                    made.append(translate_partial(path, code))
+                except Exception as problem:  # noqa: BLE001 – chyba jedného súboru nezastaví ostatné
+                    made.append(problem)
+            return made
+
+        def done(value) -> None:
+            self.partial_button.setEnabled(True)
+            lines = [os.path.basename(v) if isinstance(v, str) else (str(v) if isinstance(v, rsc_translate.TranslateError) else f"{type(v).__name__}: {v}")
+                     for v in (value if isinstance(value, list) else [value])]
+            QMessageBox.information(self, T("Preklad súborov"), T("Uložený doterajší preklad:") + "\n" + "\n".join(lines))
+        run_in_thread(self, work, done)
 
     def resuming(self) -> bool:
         return bool(self.saved) and self.resume_yes.isChecked()

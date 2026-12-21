@@ -2610,6 +2610,16 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
             add(audio.count > 1 ? L("Prepísať reč na text (\(audio.count))") : L("Prepísať reč na text"),
                 #selector(quickTranscribe(_:)), audio, to: menu)
         }
+        // Preložiť…: len keď sú všetky označené položky súbory na preklad; bez Ollamy a modelu je vypnutá a pod ňou je návod.
+        let translatable = files.filter(Translate.isTranslatable)
+        if !translatable.isEmpty, translatable.count == selected.count {
+            if menu.items.last.map({ !$0.isSeparatorItem }) == true { menu.addItem(.separator()) }
+            let state = TranslateUI.menuState()
+            add((translatable.count > 1 ? L("Preložiť (\(translatable.count))…") : L("Preložiť…")) + state.suffix,
+                #selector(quickTranslate(_:)), translatable, enabled: state.ready, to: menu)
+            if !state.ready { add(L("Ako nainštalovať prekladač…"), #selector(quickTranslateHelp(_:)), nil, to: menu) }
+            menu.addItem(.separator())
+        }
         if selected.count == 1, files.count == 1, MKV.isSupported(files[0]) {
             add(L("Zvukové stopy a titulky…"), #selector(quickMKV(_:)), files[0], to: menu)
         } else if files.count > 1, files.count == selected.count, files.allSatisfy(MKV.isSupported) {
@@ -2689,6 +2699,21 @@ final class FilePane: NSView, NSTableViewDataSource, NSTableViewDelegate, NSSear
         guard let paths = sender.representedObject as? [String] else { return }
         runQuickAction { try Whisper.transcribe(paths) }
     }
+
+    @objc private func quickTranslate(_ sender: NSMenuItem) {
+        guard let files = sender.representedObject as? [String] else { return }
+        let folder = path
+        TranslateUI.begin(paths: files, window: window) { [weak self] made in
+            guard let self, self.path == folder else { return }
+            self.reload()
+            self.table.deselectAll(nil)
+            self.select(names: Set(made.map { ($0 as NSString).lastPathComponent }))
+            self.updateFooter()
+            self.onSelectionChange?()
+        }
+    }
+
+    @objc private func quickTranslateHelp(_ sender: NSMenuItem) { TranslateUI.showInstallHelp() }
 
     @objc private func quickMKV(_ sender: NSMenuItem) {
         guard let file = sender.representedObject as? String else { return }
