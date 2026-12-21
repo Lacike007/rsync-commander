@@ -408,6 +408,10 @@ def parse_combined(text: str) -> dict:
     return counts
 
 
+# Služby, kde kontrolný súčet je metadátum zapísané nahrávajúcim klientom (nie vždy to, čo server skutočne drží)
+CLIENT_HASH_TYPES = frozenset({"s3", "b2", "azureblob", "swift", "webdav"})
+DOWNLOAD_VERIFY_LIMIT = 1 << 30   # do tohto objemu sa overuje sťahovaním dát späť (`check --download`)
+
 NO_HASH_NOTICE = re.compile(r"(?i)hashes could not be checked|no common hash|hash unsupported|sizes identical|hashes? (?:are )?not supported")
 
 
@@ -1610,13 +1614,63 @@ class Cloud:
             result["verify"] = self.verify(name, src_parent, dst_parent, src_arg, dst_arg, item, is_dir, cancel)
         return result
 
+    def count_items(self, spec: str, cancel=None) -> tuple[int, int] | None:
+        """(počet súborov, bajty) pod `spec` (`rclone size --json`); None = nevedno zistiť."""
+        try:
+            done = self.run(["size", "--json", "--", spec], timeout=3600.0, cancel=cancel)
+        except Cancelled:
+            raise
+        except CloudError:
+            return None
+        if done.rc != 0:
+            return None
+        try:
+            data = json.loads(done.out.decode("utf-8", "replace"))
+        except ValueError:
+            return None
+        count, size = (data.get("count"), data.get("bytes")) if isinstance(data, dict) else (None, None)
+        if all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in (count, size)):
+            return count, size
+        return None
+
+    def remote_type(self, name: str) -> str | None:
+        for entry in self.remotes():
+            if entry["name"] == name:
+                return entry["type"]
+        return None
+
     def verify(self, name: str, src_parent: str, dst_parent: str, src_full: str, dst_full: str, item: str, is_dir: bool,
                cancel=None) -> dict:
-        """Porovnanie po kopírovaní: `rclone check --one-way` (kontrolné súčty, kde ich služba má). Výsledok:
-        {"state": "verified" | "size_only" | "mismatch" | "error", "detail": text}."""
+        """Porovnanie po kopírovaní: `rclone check --one-way`. Výsledok:
+        {"state": "verified" | "size_only" | "nothing" | "mismatch" | "error", "detail": text}.
+        „verified“ len keď má služba kontrolné súčty, všetky súbory sú v zhode a ich počet je presne počet skopírovaných.
+        Služby, ktorých súčet je len metadátum zapísané klientom (S3 pri viaczložkovom nahrávaní a pod.), sa porovnávajú
+        sťahovaním dát späť (`--download`) do DOWNLOAD_VERIFY_LIMIT; väčšie dostanú poctivo „len veľkosť“."""
         hashes = self.hashes(name)
+        expected = 1
+        total_bytes: int | None = None
+        counted = self.count_items(src_full, cancel)
+        if is_dir:
+            if counted is None:
+                return {"state": "error", "detail": T("Overenie sa nepodarilo: %s") % T("nevedno zistiť počet súborov")}
+            expected = counted[0]
+            if expected == 0:
+                return {"state": "nothing", "detail": T("V priečinku nie je žiadny súbor, nie je čo overovať.")}
+        if counted is not None:
+            total_bytes = counted[1]
+        download = False
+        if hashes is None:
+            return {"state": "size_only", "detail": T("Kontrolné súčty služby sa nepodarilo zistiť: overená je len veľkosť.")}
+        if not hashes:
+            return {"state": "size_only", "detail": T("Služba nemá kontrolné súčty: overená je len veľkosť.")}
+        if self.remote_type(name) in CLIENT_HASH_TYPES:
+            if total_bytes is None or total_bytes > DOWNLOAD_VERIFY_LIMIT:
+                return {"state": "size_only", "detail": T("Kontrolný súčet tejto služby zapisuje program, ktorý nahráva; pri takto veľkých dátach sa porovnáva len veľkosť.")}
+            download = True
         list_file = None
         tail = ["check", "--one-way", "--stats", "0", "--use-json-log", "--combined", "-"]
+        if download:
+            tail.append("--download")
         try:
             if not is_dir:
                 if bad_entry_name(item):
@@ -1646,8 +1700,12 @@ class Cloud:
                     os.remove(list_file)
         counts = parse_combined(done.out.decode("utf-8", "replace"))
         if done.rc == 0 and not counts["missing"] and not counts["differ"] and not counts["errors"]:
-            if hashes == [] or notices:
+            if notices and not download:
                 return {"state": "size_only", "detail": T("Služba nemá kontrolné súčty: overená je len veľkosť.")}
+            if counts["equal"] != expected:
+                return {"state": "error", "detail": T("Overenie sa nepodarilo: %s") % T("počet porovnaných súborov nesedí s počtom skopírovaných")}
+            if download:
+                return {"state": "verified", "detail": T("Súbory sa po skopírovaní zhodujú (dáta sa stiahli späť a porovnali).")}
             return {"state": "verified", "detail": T("Súbory sa po skopírovaní zhodujú (kontrolné súčty).")}
         if counts["missing"] or counts["differ"]:
             return {"state": "mismatch", "detail": T("Súbory sa po skopírovaní nezhodujú: %s")

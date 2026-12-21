@@ -173,6 +173,10 @@ if cmd in ("copy", "copyto"):
     for line in spec.get("err", []):
         sys.stderr.write(line + "\n")
     sys.exit(spec.get("rc", 0))
+if cmd == "size":
+    spec = canned("size")
+    open(os.path.join(D, "size_argv.json"), "w").write(json.dumps(argv))
+    finish(spec, json.dumps({"count": 1, "bytes": 100, "sizeless": 0}))
 if cmd == "check":
     spec = canned("check")
     if "--files-from-raw" in argv:
@@ -739,6 +743,8 @@ try:
 except rc.CloudError:
     check(True, "chýbajúci cieľový priečinok sa odmietne")
 # overenie
+remotes_before = (folder / "fake" / "remotes.json").read_text()
+(folder / "fake" / "remotes.json").write_text(json.dumps({"mys3": "s3", "mysftp": "sftp"}))
 check_log_before = len(log_of(folder))
 canned(folder, "check", {"out": "= f.txt\n"})
 v = cloud.copy("up", str(work / "plain.txt"), "mys3", "", verify=True)["verify"]
@@ -746,7 +752,7 @@ ck = [e["argv"] for e in log_of(folder) if "check" in e["argv"]][-1]
 check(v["state"] == "verified" and "--one-way" in ck and "--combined" in ck and "--files-from-raw" in ck and ck[-3:-2] == ["--"], f"overenie: check --one-way ({ck[-6:]})")
 check((folder / "fake" / "files_from.txt").read_text() == "plain.txt\n" and not list(cloud.dir.glob("check-*")), "overenie súboru: zoznam s presným menom, dočasný súbor sa zmaže")
 canned(folder, "check", {"out": "= plain.txt\n", "err": [json.dumps({"level": "notice", "msg": "S3 bucket: 1 hashes could not be checked"})]})
-check(cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]["state"] == "size_only", "overenie: bez spoločného hashu = len veľkosť, povie sa to")
+check(cloud.copy("up", str(work / "plain.txt"), "mysftp", "")["verify"]["state"] == "size_only", "overenie: bez spoločného hashu = len veľkosť, povie sa to")
 canned(folder, "features", {"out": json.dumps({"Hashes": []})})
 canned(folder, "check", {"out": "= plain.txt\n"})
 check(cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]["state"] == "size_only", "overenie: služba bez hashov = len veľkosť")
@@ -763,6 +769,44 @@ canned(folder, "check", {"out": "= folder/a\n"})
 v = cloud.copy("up", str(work / "folder"), "mys3", "d")["verify"]
 ck = [e["argv"] for e in log_of(folder) if "check" in e["argv"]][-1]
 check(v["state"] == "verified" and "--files-from-raw" not in ck and ck[-2:] == [str(work / "folder"), "mys3:d/folder"], f"overenie priečinka porovná priečinky ({ck[-2:]})")
+# overenie: kontrolný súčet zapísaný klientom (S3) sa porovnáva stiahnutím dát; fail-closed pravidlá
+canned(folder, "check", {"out": "= plain.txt\n"})
+canned(folder, "size", {"out": json.dumps({"count": 1, "bytes": 1000})})
+check(cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]["state"] == "verified"
+      and "--download" in [e["argv"] for e in log_of(folder) if "check" in e["argv"]][-1], "overenie S3: kontrolný súčet sa berie sťahovaním dát (--download)")
+check(cloud.copy("up", str(work / "plain.txt"), "mysftp", "")["verify"]["state"] == "verified"
+      and "--download" not in [e["argv"] for e in log_of(folder) if "check" in e["argv"]][-1], "overenie služby so serverovým súčtom: bez --download")
+canned(folder, "size", {"out": json.dumps({"count": 1, "bytes": rc.DOWNLOAD_VERIFY_LIMIT + 1})})
+n_checks = len([e for e in log_of(folder) if "check" in e["argv"]])
+v = cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]
+check(v["state"] == "size_only" and len([e for e in log_of(folder) if "check" in e["argv"]]) == n_checks, "overenie S3 nad 1 GiB: len veľkosť, nič sa nesťahuje")
+canned(folder, "size", {"rc": 1, "err": ["ERROR : boom"]})
+check(cloud.copy("up", str(work / "plain.txt"), "mys3", "")["verify"]["state"] == "size_only", "overenie S3 bez známej veľkosti: len veľkosť")
+check(cloud.copy("up", str(work / "plain.txt"), "mysftp", "")["verify"]["state"] == "verified", "overenie súboru bez `size`: počet 1")
+canned(folder, "size", {"out": json.dumps({"count": 1, "bytes": 100})})
+canned(folder, "features", {"rc": 1, "err": ["ERROR : no features"]})
+canned(folder, "check", {"out": "= plain.txt\n"})
+check(cloud.copy("up", str(work / "plain.txt"), "mysftp", "")["verify"]["state"] == "size_only", "overenie: súčty sa nezistili (hashes None) = len veľkosť, nie verified")
+canned(folder, "features", {"out": json.dumps({"Hashes": ["md5"]})})
+canned(folder, "check", {"out": ""})
+v = cloud.copy("up", str(work / "plain.txt"), "mysftp", "")["verify"]
+check(v["state"] == "error", f"overenie: nula porovnaní nie je verified ({v})")
+canned(folder, "check", {"out": "= a\n= b\n"})
+check(cloud.copy("up", str(work / "plain.txt"), "mysftp", "")["verify"]["state"] == "error", "overenie: viac porovnaní, než sa skopírovalo, nie je verified")
+canned(folder, "size", {"out": json.dumps({"count": 3, "bytes": 100})})
+canned(folder, "check", {"out": "= folder/a\n= folder/b\n"})
+check(cloud.copy("up", str(work / "folder"), "mysftp", "d")["verify"]["state"] == "error", "overenie priečinka: 2 z 3 porovnaných nie je verified")
+canned(folder, "check", {"out": "= folder/a\n= folder/b\n= folder/c\n"})
+check(cloud.copy("up", str(work / "folder"), "mysftp", "d")["verify"]["state"] == "verified", "overenie priečinka: 3 z 3 je verified")
+canned(folder, "size", {"out": json.dumps({"count": 0, "bytes": 0})})
+canned(folder, "check", {"out": ""})
+v = cloud.copy("up", str(work / "folder"), "mysftp", "d")["verify"]
+check(v["state"] == "nothing", f"overenie prázdneho priečinka: nič na overenie ({v})")
+canned(folder, "size", {"rc": 1, "err": ["ERROR : x"]})
+check(cloud.copy("up", str(work / "folder"), "mysftp", "d")["verify"]["state"] == "error", "overenie priečinka bez počtu: error")
+canned(folder, "size", {"out": json.dumps({"count": 1, "bytes": 100})})
+(folder / "fake" / "remotes.json").write_text(remotes_before)
+canned(folder, "check", {"out": "= folder/a\n"})
 # neúspešné kopírovanie
 canned(folder, "copy", {"rc": 1, "err": [json.dumps({"level": "error", "msg": "Failed to copy: secret_access_key=XYZ quota exceeded"})]})
 try:
@@ -1616,6 +1660,19 @@ else:
                 check(True, "skutočný rclone: premenovanie na existujúce meno sa odmietne")
             check(cloud.about("tests3") is None or isinstance(cloud.about("tests3"), dict), "skutočný rclone: about nezhodí")
             check(cloud.hashes("tests3") == ["md5"], f"skutočný rclone: S3 má md5 ({cloud.hashes('tests3')})")
+            # viaczložkové nahratie (znížený upload cutoff): kontrolný súčet S3 je klientské metadátum, preto sa overuje sťahovaním dát
+            cloud.rc_create("mp3", "s3", {"provider": "Other", "access_key_id": "AKIATESTKEY", "secret_access_key": "SecretTestKey123",
+                                          "endpoint": f"http://127.0.0.1:{port}", "upload_cutoff": "5M", "chunk_size": "5M"})
+            multipart = top / "multipart.bin"
+            multipart.write_bytes(os.urandom(12 * 1000 * 1000))
+            res = cloud.copy("up", str(multipart), "mp3", "bucket/mp")
+            check(res["verify"]["state"] == "verified" and "stiahli" in res["verify"]["detail"], f"skutočný rclone: viaczložkové nahratie (12 MB nad cutoff 5 MB) sa overí sťahovaním ({res['verify']})")
+            (top / "srv" / "bucket" / "mp" / "multipart.bin").write_bytes(b"\0" * (12 * 1000 * 1000))
+            check(cloud.verify("mp3", str(top), "mp3:bucket/mp", str(multipart), "mp3:bucket/mp/multipart.bin", "multipart.bin", False)["state"] == "mismatch",
+                  "skutočný rclone: poškodený viaczložkový súbor rovnakej veľkosti sa pri overení sťahovaním odhalí")
+            check(cloud.count_items("mp3:bucket/mp") == (1, 12 * 1000 * 1000), "skutočný rclone: `size --json` dá počet a bajty")
+            check(cloud.count_items(str(multipart)) == (1, 12 * 1000 * 1000), "skutočný rclone: `size --json` aj pre jeden miestny súbor")
+            cloud.remove("mp3")
             # zrušenie väčšieho kopírovania
             big = top / "big.bin"
             with open(big, "wb") as handle:

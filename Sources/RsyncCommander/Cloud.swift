@@ -60,7 +60,7 @@ struct CloudQuestion: Equatable {
 }
 
 struct CloudVerify: Equatable {
-    var state: String         // verified | size_only | mismatch | error
+    var state: String         // verified | size_only | nothing | mismatch | error
     var detail: String
 }
 
@@ -170,7 +170,7 @@ enum CloudEvent: Equatable {
                              current: CloudAddress.display((body["current"] as? String) ?? "", limit: 120))
         case "finished":
             var verify: CloudVerify?
-            if let v = body["verify"] as? [String: Any], let state = v["state"] as? String, ["verified", "size_only", "mismatch", "error"].contains(state) {
+            if let v = body["verify"] as? [String: Any], let state = v["state"] as? String, ["verified", "size_only", "nothing", "mismatch", "error"].contains(state) {
                 verify = CloudVerify(state: state, detail: CloudAddress.display((v["detail"] as? String) ?? "", limit: 300))
             }
             return .finished(id: id, bytes: bytes(body["bytes"]) ?? 0, files: int(body["files"]) ?? 0, verify: verify)
@@ -290,8 +290,10 @@ enum Cloud {
         if states.isEmpty { return ("none", "") }
         if states.contains("mismatch") { return ("mismatch", L("Po skopírovaní sa súbory nezhodujú s originálom (kontrolný súčet).")) }
         if states.contains("error") { return ("error", L("Skopírované, ale overenie sa nepodarilo.")) }
-        if states.allSatisfy({ $0 == "verified" }) { return ("verified", L("overené kontrolným súčtom")) }
-        return ("size_only", L("overená len veľkosť – táto služba kontrolné súčty neposkytuje"))
+        let real = states.filter { $0 != "nothing" }   // prázdny priečinok nemá čo overovať
+        if real.isEmpty { return ("none", "") }
+        if real.allSatisfy({ $0 == "verified" }) { return ("verified", L("overené kontrolným súčtom")) }
+        return ("size_only", L("overená len veľkosť – kontrolný súčet sa tu nedal spoľahlivo použiť"))
     }
 
     /// Poznámka pod panelom: koľko položiek sa nezobrazilo a či je výpis skrátený.
