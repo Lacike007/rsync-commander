@@ -196,7 +196,7 @@ in Settings. Settings are in `~/.config/rsync-commander`, logs in `~/.local/stat
 
 **For the maintainer:** `./scripts/linux/package.sh` builds the `.deb` and `.tar.gz` into `dist/`
 (GitHub Actions also uploads them as the `rsync-commander-linux-packages` artifact), and
-`./scripts/linux/appimage.sh` builds the AppImage (needs the pinned type-2 runtime and a relocatable Python, see the header of the script; GitHub Actions builds it once the Python pin is filled in), and
+`./scripts/linux/appimage.sh` builds the AppImage (needs the pinned type-2 runtime and a relocatable Python, see the header of the script; GitHub Actions builds it too), and
 `./scripts/linux/apt-repo.sh --publish` builds and publishes the apt repository (the signing key is in
 `~/.config/rsync-commander-release/gnupg`).
 
